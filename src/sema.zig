@@ -6350,6 +6350,17 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try indexAllMembers(&ctx);
     if (!ctx.hasErrors()) try recordTypeWitnesses(&ctx);
     if (!ctx.hasErrors()) try recordPlainFacts(&ctx);
+    if (std.c.getenv("RIG_LEAF_STATS") != null) if (ctx.parser) |p| {
+        var tl: usize = 0;
+        for (ctx.facts.types.leaves.items) |v| if (v != std.math.maxInt(TypeId)) {
+            tl += 1;
+        };
+        var nl: usize = 0;
+        for (ctx.facts.names.leaves.items) |v| if (v != std.math.maxInt(SymbolId)) {
+            nl += 1;
+        };
+        std.debug.print("LEAFSTATS leaves {d} nodes {d} types_leaf {d} names {d} declares {d} symbols {d} symsize {d} typescap {d} namescap {d}\n", .{ p.base.leafCount(), p.base.nodeCount(), tl, nl, ctx.facts.declares.count(), ctx.symbols.items.len, @sizeOf(Symbol), ctx.facts.types.leaves.capacity, ctx.facts.names.leaves.capacity });
+    };
     return ctx;
 }
 
