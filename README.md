@@ -98,7 +98,7 @@ which are not planned.
 
 Rig needs [Zig](https://ziglang.org/download/) 0.17.0, which
 `mise.toml` pins (`mise install` gets it), and
-[Nexus](https://github.com/shreeve/nexus) 2.0, the parser generator.
+[Nexus](https://github.com/shreeve/nexus) 2.4, the parser generator.
 The parser is generated from `rig.grammar` at build time, so every
 build needs Nexus. Clone it beside this checkout and build it there:
 
