@@ -18,6 +18,7 @@
 //! memory of each lives in an arena freed when it is answered.
 
 const std = @import("std");
+const stable = @import("stable.zig");
 const build_options = @import("build_options");
 const diag = @import("diag.zig");
 const modules = @import("modules.zig");
@@ -688,7 +689,7 @@ const Server = struct {
             if (end <= start) continue;
             try out.append(a, .{ .startLine = start, .endLine = end, .kind = if (f.comment) "comment" else null });
         }
-        std.mem.sort(FoldingRange, out.items, {}, struct {
+        try stable.sort(FoldingRange, a, out.items, {}, struct {
             fn lt(_: void, x: FoldingRange, y: FoldingRange) bool {
                 return x.startLine < y.startLine or (x.startLine == y.startLine and x.endLine > y.endLine);
             }

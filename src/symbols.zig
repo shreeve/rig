@@ -15,6 +15,7 @@
 //! `0xFFFF_FFFF` is never given.
 
 const std = @import("std");
+const stable = @import("stable.zig");
 const parser = @import("parser.zig");
 const rig = @import("rig.zig");
 const nametable = @import("nametable.zig");
@@ -34,7 +35,7 @@ pub fn collect(a: std.mem.Allocator, sources: []const Source) ![]const []const u
     defer seen.deinit(a);
     var names: std.ArrayList([]const u8) = .empty;
     for (sources) |s| try walk(a, s.source, s.ir, &seen, &names);
-    std.mem.sort([]const u8, names.items, {}, lessThan);
+    try stable.sort([]const u8, a, names.items, {}, lessThan);
     return names.items;
 }
 

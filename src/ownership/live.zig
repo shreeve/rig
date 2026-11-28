@@ -11,6 +11,7 @@
 //! it may still be used where the code goes on.
 
 const std = @import("std");
+const stable = @import("../stable.zig");
 const parser = @import("../parser.zig");
 const sema = @import("../sema.zig");
 const lir = @import("../lir.zig");
@@ -222,7 +223,7 @@ pub fn build(self: *const Checker, b: *const lowered.Body, a: std.mem.Allocator)
         fill[e[1]] += 1;
     }
     // The events, by symbol and then point.
-    std.mem.sort(Flow.Event, bd.events.items, {}, struct {
+    try stable.sort(Flow.Event, a, bd.events.items, {}, struct {
         fn lt(_: void, x: Flow.Event, y: Flow.Event) bool {
             return if (x.sym != y.sym) x.sym < y.sym else x.p < y.p;
         }

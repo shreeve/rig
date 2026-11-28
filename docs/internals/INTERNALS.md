@@ -256,6 +256,7 @@ failed; after a panic it is non-zero, with no count.
 | `src/split.zig` | the runtime's side of a split build, written beside it as `rig/split.zig`: each module-level variable of the runtime a cell unit 0 defines, its thread-locals a block unit 0 defines, calls between units, and each unit's start ([Split builds](#split-builds)) |
 | `src/alloc.zig` | the allocator of release builds, a heap per thread, written beside the runtime as `rig/alloc.zig` (`defaultAllocator`, [The runtime](#the-runtime)) |
 | `src/fastmap.zig` | the compiler's hash maps keyed by integers, enums, pointers, and objects of them (`fastmap.Map`, `fastmap.DenseMap`), hashed by one 128-bit multiply, for the fact tables and memos |
+| `src/stable.zig` | the compiler's stable sort, which merges through a buffer: `std.mem.sort` is a block sort written again, about 7,000 LLVM instructions, for each order it is given |
 | `src/ordered.zig` | the table behind `Map` and `Set`: entries in the order their keys were first put, a grouped tag index, and no index up to 16 live entries; written beside the runtime as `rig/ordered.zig` ([The built-in Map and Set](#the-built-in-map-and-set)) |
 | `src/unordered.zig` | the table behind `HashMap` and `HashSet`: boost's flat open-addressing layout, slots in groups with a tag and an overflow byte each; written beside the runtime as `rig/unordered.zig` ([The built-in HashMap and HashSet](#the-built-in-hashmap-and-hashset)) |
 | `src/nametable.zig` | the table of names a plain enum's `E.from_text` reads, built by the compiler and emitted as constant data |

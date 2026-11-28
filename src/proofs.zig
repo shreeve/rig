@@ -60,6 +60,7 @@
 //! module no write slips between a fact and its use unseen.
 
 const std = @import("std");
+const stable = @import("stable.zig");
 const parser = @import("parser.zig");
 const rig = @import("rig.zig");
 const sema = @import("sema.zig");
@@ -2121,7 +2122,7 @@ pub fn writeDump(ctx: *const SemContext, a: std.mem.Allocator, root: Sexp, w: *s
             try out.append(a, .{ .start = span.start, .text = text.written() });
         }
     }
-    std.mem.sort(Line, out.items, {}, Line.lessThan);
+    try stable.sort(Line, a, out.items, {}, Line.lessThan);
     for (out.items) |l| try w.print("{s}\n", .{l.text});
 }
 

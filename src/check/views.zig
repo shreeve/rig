@@ -3,6 +3,7 @@
 //! against an expected type.
 
 const std = @import("std");
+const stable = @import("../stable.zig");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
@@ -3453,7 +3454,7 @@ pub fn spliced(self: *Checker, whole: Sexp, parts: []const Sexp, withs: []const 
     if (whole.isKind(.call) and ir.Call.callee(whole).isKind(.member)) w.start = @min(w.start, self.ctx.span(ir.Member.object(ir.Call.callee(whole))).start);
     const order = try a.alloc(usize, parts.len);
     for (order, 0..) |*o, i| o.* = i;
-    std.mem.sort(usize, order, Checker.SpanOrder{ .ctx = self.ctx, .parts = parts }, Checker.SpanOrder.less);
+    try stable.sort(usize, a, order, Checker.SpanOrder{ .ctx = self.ctx, .parts = parts }, Checker.SpanOrder.less);
     var out: std.ArrayList(u8) = .empty;
     var at = w.start;
     for (order) |i| {

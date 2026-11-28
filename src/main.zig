@@ -7,6 +7,7 @@
 //! the Zig toolchain.
 
 const std = @import("std");
+const stable = @import("stable.zig");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
 const parser = @import("parser.zig");
@@ -702,7 +703,7 @@ fn printLocalTasks(allocator: std.mem.Allocator, io: std.Io, graph: *modules.Mod
         var list: std.ArrayList(sema.LocalTask) = .empty;
         var it = m.sema.facts.local_tasks.valueIterator();
         while (it.next()) |t| try list.append(allocator, t.*);
-        std.mem.sort(sema.LocalTask, list.items, {}, struct {
+        try stable.sort(sema.LocalTask, allocator, list.items, {}, struct {
             fn lessThan(_: void, a: sema.LocalTask, b: sema.LocalTask) bool {
                 return a.pos < b.pos;
             }
@@ -819,7 +820,7 @@ fn warnFramesIn(allocator: std.mem.Allocator, io: std.Io, graph: *modules.Module
                     break;
                 }
             }
-            std.mem.sort(Callee, callees.items, {}, struct {
+            try stable.sort(Callee, allocator, callees.items, {}, struct {
                 fn moreThan(_: void, a: Callee, b: Callee) bool {
                     return a.bytes > b.bytes;
                 }
@@ -2646,7 +2647,7 @@ fn placeBatchFiles(allocator: std.mem.Allocator, sub: []const u8, root: []const 
                 if (index.get(target)) |j| try found.append(allocator, .{ .start = start, .end = end, .target = j });
             }
         }
-        std.mem.sort(Import, found.items, {}, struct {
+        try stable.sort(Import, allocator, found.items, {}, struct {
             fn lessThan(_: void, x: Import, y: Import) bool {
                 return x.start < y.start;
             }
@@ -3206,13 +3207,13 @@ fn trimCache(allocator: std.mem.Allocator, io: std.Io, home: []const u8, current
     if (aged > 0) std.debug.print("rig: removed {d} package{s} unused for {d} days from {s}\n", .{ aged, if (aged == 1) "" else "s", cache_keep_days, home });
     var capped: usize = 0;
     if (cap > 0 and total > cap) {
-        std.mem.sort(Item, live.items, {}, struct {
+        stable.sort(Item, allocator, live.items, {}, struct {
             fn before(_: void, a: Item, b: Item) bool {
                 const x = if (a.used) |t| t.nanoseconds else std.math.maxInt(i96);
                 const y = if (b.used) |t| t.nanoseconds else std.math.maxInt(i96);
                 return x < y;
             }
-        }.before);
+        }.before) catch return;
         for (live.items) |e| {
             if (total <= cap) break;
             if (eql(e.name, current)) continue;
@@ -3297,6 +3298,7 @@ test {
     _ = pgo;
     _ = bolt;
     _ = @import("inlining.zig");
+    _ = stable;
     _ = map_trace;
     _ = @import("ownership.zig");
     _ = @import("lir.zig");
