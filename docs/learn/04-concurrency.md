@@ -280,6 +280,42 @@ changes a frozen value again, so it holds only what never changes: no
 checked where it happens; a value that cannot be frozen is a compile
 error, never a race.
 
+## A map many tasks fill
+
+A frozen value is made once. A table of names that tasks find as they
+go, such as the ids of the files they read, needs a map they can all
+add to. `std.shared` has one:
+
+```rig
+use std.shared
+
+sub load(ids: *shared.Map[String, Int], w: Int)
+  for i in 0..10
+    _ = !ids.ensure(String("file", i), w * 100 + i)
+
+sub main()
+  ids = shared.Map[String, Int].new()
+  ts = Tasks[Void]()
+  for w in 0..4
+    !ts.add(load(+ids, w)&)
+  >ts
+  print(ids.len(), ids.has("file3"), ids.has("file10"))
+  print((ids.get("file3") ?? -1) % 100)
+```
+
+```output
+10 true false
+3
+```
+
+Each task holds its own handle, `+ids`. `!ids.ensure(k, v)` puts `v`
+under `k` when `k` is new and gives a view of the value under `k`:
+`v`, or the one another task put first. A key keeps its first value,
+so nothing a task views is ever replaced, and `get` reads it with no
+lock. A put locks one of 64 shards, chosen by the key's hash, so tasks
+putting different keys rarely wait for one another. Its keys and values
+go to any task: text, numbers, and objects of them, but no view.
+
 ## Channels
 
 Tasks that hand values along a line use a channel. `*Chan[T](n)` holds
@@ -553,8 +589,33 @@ sub main()
 
 `par.map` gives its results in the order of `xs`, and `par.each` hands
 each task a write view of its own elements. `limit:` caps how many
-tasks run at once. Every task calls the same closure, so a capture
-of a write view is rejected:
+tasks run at once. To size it to the machine, `task.cpus()` of
+`std.task` counts what the program may run on:
+
+```rig
+use std.task
+
+sub main()
+  cpus = task.cpus()
+  print(cpus.fast_cores <= cpus.cores, cpus.cores <= cpus.threads)
+  quota = cpus.quota ?? Float(cpus.threads)
+  print(quota > 0.0)
+```
+
+```output
+true true
+true
+```
+
+`threads` counts the logical CPUs, `cores` the physical cores,
+`fast_cores` the cores of the fastest kind, such as an Apple chip's
+performance cores, and `fast_threads` their threads. `quota` is a container's CPU quota,
+`none` outside one. Each count keeps within the process's CPU mask and
+its quota, and `limit: cpus.fast_cores` runs no more tasks at once
+than the machine has fast cores.
+
+Every task calls the same closure, so a capture of a write view is
+rejected:
 
 ```rig reject
 use std.par
@@ -714,6 +775,7 @@ sub main()
 | count across tasks | `*Cell(0)`, `!c.add(1)` |
 | share larger state | `*Actor(x)`, `!a.method()` |
 | share what never changes | `*Frozen(x)`, `+f` to any task |
+| fill one map from many tasks | `shared.Map[K, V].new()`, `!m.ensure(k, v)` |
 | pass values along | `*Chan[T](n)`, `!ch.send(<v)!`, `!ch.recv()!`, `task.select` |
 | stop a bug at a boundary | `task.isolate(f)`, `*Actor.supervised(make)` |
 | stop a task | `<t.cancel()` |
@@ -722,6 +784,7 @@ sub main()
 | hand a task a function | a `fun(A) -> R` value, never a closure |
 | hand a task an object | `^{Job + Sends}`, or `*{Shape + Syncs}` to many |
 | spread a loop over cores | `par.map(?xs, f)`, `par.each(!xs, f)` |
+| count the cores | `task.cpus()`, then `.cores`, `.fast_cores` |
 
 A task is a call whose views last until its result is taken, so the
 views of the earlier chapters keep tasks from racing.

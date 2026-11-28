@@ -112,6 +112,49 @@ a `FileError.is_directory`. `remove` says whether it removed anything,
 and removes a directory only when it is empty. A task waiting on the
 disk leaves the other tasks running.
 
+## A file built into the program
+
+A table the tool always needs, such as its starting stock, can travel
+inside the program instead of beside it. Here is the file:
+
+```rig file=stock.txt
+a3
+b1
+c5
+```
+
+And a program that reads it as records:
+
+```rig
+obj Line exact
+  item: U8
+  qty: U8
+  end: U8
+
+STOCK = $embed("stock.txt")
+
+sub main()
+  lines: List[Line] = List()
+  !lines.extend_from_bytes(STOCK)
+  total = 0
+  for line in lines
+    total += Int(line.qty - 48)
+  print(STOCK.len, lines.len, total)
+```
+
+```output
+9 3 9
+```
+
+`$embed(path)` gives a file's bytes as a `Static`, read when the
+program is compiled; the path is named from the file that holds the
+call, and may not leave the program's directory. `exact` lays an
+object's fields out as declared, one after another with nothing between
+them, so `Line` is three bytes, as each line of the file is.
+`extend_from_bytes` makes records of the bytes in one copy, and makes
+them only of an `exact` object. A field that needs hidden padding is a
+compile error that names it, so the layout is always the one written.
+
 ## Orders from JSON
 
 Next the orders must become values. `std.json` reads a document into a
@@ -716,6 +759,7 @@ The same spread updates an object, `Net(retries: 0, ..slow)`, a copy of
 |---|---|
 | read arguments and variables | `os.args()`, `os.env("NAME") ?? "x"` |
 | write, read, remove a file | `file.write(p, s)!`, `file.read(p)!`, `file.remove(p)!` |
+| build a file into the program | `$embed("f.txt")`, read as records of an `obj Name exact` |
 | read JSON | `json.parse(?src)!`, then `doc.kind(i)`, `doc.string(i)`, `doc.next(i)` |
 | count by key | `(!m).ensure(k, 0) += 1` |
 | keep each key once | `!s.add(k)` |

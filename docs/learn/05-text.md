@@ -167,6 +167,35 @@ true
 Ada: 6 6
 ```
 
+Text over several lines, such as a usage message, opens with three
+quotes at the end of a line and closes with the same three:
+
+```rig
+sub main()
+  usage = """
+    usage: tally [flags] FILE
+      -v  say more
+    """
+  path = '''
+    C:\orders\new
+    '''
+  print(usage)
+  print(path, usage.len)
+```
+
+```output
+usage: tally [flags] FILE
+  -v  say more
+C:\orders\new 40
+```
+
+The closer's column is the margin: the spaces up to it are layout, and
+the spaces past it are text. So the text keeps its own indentation
+however deep the code around it sits. `"""` reads escapes as `"..."`
+does, and `'''` takes every byte as written, as `'...'` does. Either is
+a `Static`. A backtick that ends its line opens a template over several
+lines the same way.
+
 A view follows the rules from the chapter on ownership. It leaves
 the String it came from read-only, so that String cannot change while the
 view lives:
