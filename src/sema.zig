@@ -49,6 +49,7 @@
 //! everything so one mistake doesn't cascade.
 
 const std = @import("std");
+const stable = @import("stable.zig");
 const zig_builtin = @import("builtin");
 const arith = @import("arith.zig");
 const parser = @import("parser.zig");
@@ -3140,7 +3141,7 @@ pub fn writeFactsDump(ctx: *const SemContext, a: std.mem.Allocator, root: Sexp, 
             try out.append(a, .{ .fact = fact, .start = span.start, .end = span.end, .text = text.written() });
         }
     }
-    std.mem.sort(Line, out.items, {}, Line.lessThan);
+    try stable.sort(Line, a, out.items, {}, Line.lessThan);
     for (out.items) |l| try w.print("{s}\n", .{l.text});
 }
 
@@ -3195,7 +3196,7 @@ pub fn writeStorageDump(ctx: *const SemContext, a: std.mem.Allocator, root: Sexp
             }
         }
     }
-    std.mem.sort(Line, out.items, {}, Line.lessThan);
+    try stable.sort(Line, a, out.items, {}, Line.lessThan);
     for (out.items) |l| try w.print("{s}\n", .{l.text});
 }
 
@@ -6121,7 +6122,7 @@ pub const SemContext = struct {
             for (home.paramEntries(list, p.sym)) |i| try out.append(self.allocator, .{ .home = home, .index = i });
         };
         if (params.len < 2) return;
-        std.mem.sort(HomeEntry, out.items, {}, HomeEntry.lessThan);
+        try stable.sort(HomeEntry, self.allocator, out.items, {}, HomeEntry.lessThan);
         var n: usize = 0;
         for (out.items) |e| if (n == 0 or out.items[n - 1].home != e.home or out.items[n - 1].index != e.index) {
             out.items[n] = e;
@@ -7532,7 +7533,7 @@ fn computeReach(ctx: *SemContext) std.mem.Allocator.Error!void {
         ctx.symbols.items[id].contents.views = r.views;
         if (r != Reach{}) try work.append(ctx.allocator, id);
     }
-    std.mem.sort(ReachEdge, edges.items, {}, ReachEdge.lessThan);
+    try stable.sort(ReachEdge, ctx.allocator, edges.items, {}, ReachEdge.lessThan);
     while (work.pop()) |from| {
         const r = Reach.of(ctx.symbols.items[from].contents);
         var i = std.sort.partitionPoint(ReachEdge, edges.items, from, ReachEdge.before);

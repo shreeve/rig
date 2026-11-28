@@ -768,6 +768,7 @@ No script rewrites these; Trig and loco have none.
 
 ### Compiler
 
+- **The compiler sorts by one small stable merge sort** (`src/stable.zig`), in place of `std.mem.sort` at its 18 calls. `std.mem.sort` is a block sort, which LLVM optimizes again for each element type and order, about 7,000 instructions each; the merge sort is a few hundred. Building `bin/rig` runs 4.2% fewer instructions (1,093 G to 1,048 G on the Mac) and 3.1% fewer cycles, and `bin/rig` is 2.5% smaller (12,035,768 to 11,740,352 bytes). Both sorts are stable, so they order the same items the same way: the emitted Zig is the same.
 - **The compiler rebuild** ([docs/internals/rebuild.md](docs/internals/rebuild.md),
   its [ledger](docs/history/records/rebuild/ledger.md)): rebuilt pass
   by pass, each step's emitted Zig identical or every difference

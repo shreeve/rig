@@ -5,6 +5,7 @@
 //! says which file holds what.
 
 const std = @import("std");
+const stable = @import("../stable.zig");
 const parser = @import("../parser.zig");
 const lir = @import("../lir.zig");
 const sema = @import("../sema.zig");
@@ -1076,7 +1077,7 @@ pub const Checker = struct {
         for (self.trail.items[p.trail..]) |c| {
             if (c.id < len and c.id < self.flows.items.len) try self.scratch.append(self.gpa, c.id);
         }
-        std.mem.sort(VarId, self.scratch.items, {}, std.sort.asc(VarId));
+        try stable.sort(VarId, self.gpa, self.scratch.items, {}, std.sort.asc(VarId));
         var entries: std.ArrayList(Entry) = .empty;
         var prev: ?VarId = null;
         for (self.scratch.items) |id| {

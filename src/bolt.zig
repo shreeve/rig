@@ -29,6 +29,7 @@
 //! test/cli/bolt.sh.
 
 const std = @import("std");
+const stable = @import("stable.zig");
 const builtin = @import("builtin");
 
 /// What the build passes Zig: keep the relocations.
@@ -275,7 +276,7 @@ fn seal(allocator: std.mem.Allocator, names: *const Names, bytes: []u8) !void {
         if (program) try ranges.append(allocator, .{ lo, hi });
     }
     if (ranges.items.len == 0) return error.NoProgramCode;
-    std.mem.sort([2]u64, ranges.items, {}, struct {
+    try stable.sort([2]u64, allocator, ranges.items, {}, struct {
         fn less(_: void, a: [2]u64, b: [2]u64) bool {
             return a[0] < b[0];
         }

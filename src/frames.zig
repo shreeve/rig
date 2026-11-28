@@ -23,6 +23,7 @@
 //! Mach-O (macOS) and ELF (Linux) executables; any other gives none.
 
 const std = @import("std");
+const stable = @import("stable.zig");
 
 /// A function of the executable and the bytes its prologue reserves;
 /// `name` is empty for one the symbol table does not name.
@@ -85,7 +86,7 @@ pub fn read(allocator: std.mem.Allocator, bytes: []const u8) ![]Frame {
 
     for (texts.items[0..texts.len]) |t| try symbols.append(allocator, .{ .name = "", .addr = t.addr });
     // Of several at one address the last is read, a named one.
-    std.mem.sort(Symbol, symbols.items, {}, struct {
+    try stable.sort(Symbol, allocator, symbols.items, {}, struct {
         fn lessThan(_: void, a: Symbol, b: Symbol) bool {
             return a.addr < b.addr or (a.addr == b.addr and a.name.len == 0 and b.name.len != 0);
         }
