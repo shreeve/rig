@@ -2247,7 +2247,7 @@ test "task.worker_count is at least one, deterministic runs among them", seeds: 
   print(before >= 1, task.worker_count() >= 1)
 
 test "task.cpus counts are at least one, in order, and at most one thread per logical core", "true true true true"
-  # A program with a task has one worker per logical core.
+  # A program with a task has one worker per logical core, up to 64.
   use std.task
   fun one() -> Int
     1
@@ -2256,7 +2256,7 @@ test "task.cpus counts are at least one, in order, and at most one thread per lo
   c = task.cpus()
   ordered = 1 <= c.fast_cores and c.fast_cores <= c.cores
   fast = c.fast_cores <= c.fast_threads and c.fast_threads <= c.threads
-  print(ordered, c.cores <= c.threads, fast, c.threads <= task.worker_count() or c.quota != none)
+  print(ordered, c.cores <= c.threads, fast, c.threads <= task.worker_count() or task.worker_count() == 64 or c.quota != none)
 
 test "task.cpus needs no task and gives one answer", seeds: 20, "true true"
   use std.task

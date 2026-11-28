@@ -4488,6 +4488,9 @@ const placed_for = split.cell(&placed_for_var, "sched.placed_for");
 /// runs on them all keeps them all: only which thread of each changes.
 fn placeWorkers(n: usize) void {
     if (builtin.os.tag != .linux or deterministic.* or n < 2) return;
+    // `task.cpus()` reads the calling thread's mask once and keeps it:
+    // read before any worker's thread, `main`'s among them, is narrowed.
+    _ = rt.cpus();
     const p = rt.workerPlacement() orelse return;
     placed_for.store(n, .seq_cst);
     const set = p.cpusFor(n);
