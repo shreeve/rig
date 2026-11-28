@@ -94,6 +94,8 @@ pub var rule: struct {
     owner_frame: u128 = max_inlined_frame_bytes,
     trace: bool = false,
     hot: []const u8 = "",
+    pin_reach: u128 = 0,
+    pin_sites: u32 = 0,
 } = .{};
 
 fn listed(list: []const u8, file: []const u8, name: []const u8) bool {
@@ -117,6 +119,8 @@ pub fn setRule(text: []const u8) void {
         if (std.mem.eql(u8, k, "trace")) rule.trace = true;
         if (std.mem.eql(u8, k, "multi")) rule.multi = true;
         if (std.mem.eql(u8, k, "fnframe")) rule.fn_frame = std.fmt.parseInt(u128, v, 10) catch max_inlined_frame_bytes;
+        if (std.mem.eql(u8, k, "pinreach")) rule.pin_reach = std.fmt.parseInt(u128, v, 10) catch 0;
+        if (std.mem.eql(u8, k, "pinsites")) rule.pin_sites = std.fmt.parseInt(u32, v, 10) catch 0;
         if (std.mem.eql(u8, k, "ownerframe")) rule.owner_frame = std.fmt.parseInt(u128, v, 10) catch max_inlined_frame_bytes;
     }
 }
@@ -803,7 +807,7 @@ const Pass = struct {
         while (i < self.owners.items.len) {
             const o: u32 = @intCast(i);
             if (self.owners.items[i].fun) |v| {
-                const lim = if (!rule.multi or self.fns.items[v].call_sites > 1) rule.fn_frame else max_inlined_frame_bytes;
+                const lim = if (!self.fns.items[v].pinned and (!rule.multi or self.fns.items[v].call_sites > 1)) rule.fn_frame else max_inlined_frame_bytes;
                 if (self.byRule(v) and try self.frame(v) > lim) {
                     try self.uninline(v);
                     continue;
@@ -1545,8 +1549,9 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph, max: u3
         if (!f.eligible or f.used_as_value or pass.isCyclic(@intCast(v)) or f.size > max) continue;
         if (!rule.dropok and f.drops and f.call_sites > 1) continue;
         const own = pass.owners.items[f.owner].own orelse continue;
-        const lim = if (!rule.multi or f.call_sites > 1) rule.fn_frame else max_inlined_frame_bytes;
         if (rule.hot.len > 0 and listed(rule.hot, mods[f.module].out_basename, f.name)) f.pinned = true;
+        if (rule.pin_reach > 0 and own.reach + pass.owners.items[f.owner].params + pass.owners.items[f.owner].marked.reach <= rule.pin_reach and f.call_sites >= rule.pin_sites) f.pinned = true;
+        const lim = if (!f.pinned and (!rule.multi or f.call_sites > 1)) rule.fn_frame else max_inlined_frame_bytes;
         if (own.reach + pass.owners.items[f.owner].params + pass.owners.items[f.owner].marked.reach > lim or mods[f.module].sema.large_frames.contains(f.pos)) continue;
         f.inlined = true;
     }
