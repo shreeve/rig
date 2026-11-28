@@ -10,6 +10,14 @@ P-cores and their siblings plus core 13 isolated by the race's drain; swap 0; me
 | slot 774 | void: every part closed fragmented, swap 2.2 GB | |
 | slot 775 (clean, 12 rounds) | stack + worker placement + #1385 | 62 win, 2 level (nuxt c4 0.987, c8 0.922), 0 loss |
 | slot 776 (declared before it ran: nuxt c4/c8 only, 60 rounds) | the same build | nuxt c4 0.979 [0.970, 0.989] win; nuxt c8 0.897 [0.880, 0.961] win |
+| slot 777 (one full board, 24 rounds, all four parts; order-9 free blocks 495-564 at close) | Trig main 0a49f9a0 on Rig d9872e83e | 64 win, 0 level, 0 loss: nuxt c4 0.982 [0.974, 0.996], c8 0.881, c2 0.949, c1 0.916 |
+| Mac board, 2026-11-28 about 14:45 MST (Mac PGO) | the same build | valid: exact cells 56 win, 0 tie, 0 loss; fast cells 7 of 7 win; tsrs within 0.4% of its standing median; A/A check 5 of 63 |
+
+## The confirming boards
+
+Slots 775 and 776 together showed the claim; slot 777 and the Mac board confirm it on one build, each as one board
+rather than a patchwork. The claim stands on slot 777, one full pup board with all 64 cells won and memory in good
+shape at the close of every part, and on the Mac board of the same build.
 
 ## What decided it
 
@@ -26,4 +34,4 @@ Lowering `task.workers(n)` after parsing (archive/workers-lower; with placement,
 back while checkers run (archive/table-giveback-defer, archive/hold-giveback: flushes down, wall flat, RSS up);
 donation re-use (#1364: a new loss); the Table heads (#1356: slower).
 
-Sources: Trig's notes races/s775.txt and races/pup-776nuxt.runs; Rig's round log.
+Sources: Trig's notes races/s775.txt, races/s777.txt and races/pup-776nuxt.runs; Rig's round log.
