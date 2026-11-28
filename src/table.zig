@@ -14,8 +14,9 @@
 //!   pages and the rest asks for huge ones while the system has free
 //!   2 MiB blocks to spare (`reserve`). The system gives each page as
 //!   zeros when it is first touched, so a slot never written costs no
-//!   memory. It is never one of `alloc.zig`'s blocks, which are reused
-//!   unzeroed and faulted in ahead.
+//!   memory, but for the few pages past `len` that `push` faults in
+//!   ahead on Linux (`aheadFrom`). It is never one of `alloc.zig`'s
+//!   blocks, which are reused unzeroed and faulted in ahead.
 //! - **Made.** Any other `T`: `n` slots on the heap, each `T()`, dropped
 //!   all `n` when the table is, since `t[s] = x` may write past `len`.
 //! - **Committed.** A reserved table on a target with no lazily zeroed
@@ -143,13 +144,39 @@ fn reserve(bytes: usize) [*]align(page) u8 {
 const madv_populate_write = 23;
 
 /// Faults in the pages of `base[lo..hi]`, a range of a reservation, for
-/// writing (`Table.grow`); the range widens to whole pages, which the
-/// reservation holds. A refusal leaves the pages to fault in as they are
-/// touched, so it is ignored.
+/// writing (`Table.grow`, `aheadFrom`); the range widens to whole
+/// pages, which the reservation holds. A refusal leaves the pages to
+/// fault in as they are touched, so it is ignored.
 fn populate(base: [*]u8, lo: usize, hi: usize) void {
     const start = std.mem.alignBackward(usize, @intFromPtr(base) + lo, page);
     const stop = std.mem.alignForward(usize, @intFromPtr(base) + hi, page);
     _ = std.os.linux.madvise(@ptrFromInt(start), stop - start, madv_populate_write);
+}
+
+/// The most pages `push` faults in at once (`aheadFrom`).
+const ahead_pages: usize = 8;
+
+/// A push has reached page `q` of a reservation of `bytes` at `base`
+/// (`Table.push`): from a page that starts a run, that run is faulted in
+/// for writing with one `MADV_POPULATE_WRITE` (`populate`), where a
+/// write to each page would fault it in with a trap of its own. The runs
+/// double from page 2, each as long as the pages before it, up to
+/// `ahead_pages`, and are `ahead_pages` long after: a table faults in
+/// ahead at most what it has written and at most `ahead_pages` pages,
+/// and one that reaches no further than page 1 makes no system call.
+/// Only in the first 2 MiB, which keep small pages (`reserve`); past
+/// them a table faults in a huge page at a time while it has them.
+/// Trig's checkers push into 55 tables each: on nuxt, 70 to 77% fewer
+/// page faults at one to eight checkers, for 0.5 to 0.8 MiB a checker
+/// faulted in and never written; runs of 16 pages faulted no fewer and
+/// left twice as much.
+noinline fn aheadFrom(base: [*]u8, bytes: usize, q: usize) void {
+    @branchHint(.cold);
+    if (q < 2 or q >= huge / page) return;
+    const run = if (q < ahead_pages)
+        (if (std.math.isPowerOfTwo(q)) q else return)
+    else if (q % ahead_pages == 0) ahead_pages else return;
+    populate(base, q * page, @min((q + run) * page, bytes));
 }
 
 fn unreserve(p: [*]align(page) u8, bytes: usize) void {
@@ -222,10 +249,26 @@ pub fn Table(comptime T: type, comptime n: u64) type {
             rt.invariant(self.len < n);
             const s: Index = @truncate(self.len);
             const p = self.slot(s);
+            if (comptime faults_ahead) faultAhead(self.slots, @intCast(self.len));
             if (comptime rt.needsDrop(T)) rt.dropElement(T, p);
             p.* = value;
             self.len += 1;
             return s;
+        }
+
+        /// Whether `push` faults in pages ahead of the slots it writes: a
+        /// reserved table on Linux whose slots each fit a page.
+        const faults_ahead = how == .reserved and builtin.os.tag == .linux and @sizeOf(T) > 0 and @sizeOf(T) <= page;
+
+        /// Slot `i` is about to be pushed: if it is the first to reach
+        /// its page, that page may start a run to fault in at once
+        /// (`aheadFrom`). A push stays in a page already reached for all
+        /// but one slot in `page / @sizeOf(T)`, at the cost of one test.
+        inline fn faultAhead(base: [*]T, i: usize) void {
+            const lo = i * @sizeOf(T);
+            const in_page = lo & (page - 1);
+            if (in_page != 0 and in_page + @sizeOf(T) <= page) return;
+            aheadFrom(@ptrCast(base), bytes, (lo + @sizeOf(T) - 1) / page);
         }
 
         /// `par.push`'s push of `total` slots at once (`tasks.parPushInto`):
@@ -374,4 +417,29 @@ test "grow pushes slots that read as T(), and push follows them" {
     try std.testing.expectEqual(@as(u64, 3), m.len);
     try std.testing.expectEqual(@as(f64, 0), m.at(2));
     try std.testing.expectEqual(@as(Slot(8), 3), m.push(1.5));
+}
+
+test "push faults in runs of pages ahead, each as long as what it follows" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    var t = Table(u64, 1 << 20).init();
+    defer t.__rig_drop();
+    const base: usize = @intFromPtr(t.slots);
+    const resident = struct {
+        fn at(b: usize, q: usize) bool {
+            var v: [1]u8 = undefined;
+            std.posix.mincore(@ptrFromInt(b + q * page), page, &v) catch return false;
+            return v[0] & 1 == 1;
+        }
+    }.at;
+    const per = page / @sizeOf(u64);
+    while (t.len < 2 * per) _ = t.push(1);
+    try std.testing.expect(!resident(base, 2));
+    // The first slot of page 2 faults in pages 2 and 3; of page 4, 4 to 7.
+    _ = t.push(1);
+    try std.testing.expect(resident(base, 3) and !resident(base, 4));
+    while (t.len < 4 * per + 1) _ = t.push(1);
+    try std.testing.expect(resident(base, 7) and !resident(base, 8));
+    // Past `ahead_pages`, runs of `ahead_pages`.
+    while (t.len < 2 * ahead_pages * per + 1) _ = t.push(1);
+    try std.testing.expect(resident(base, 3 * ahead_pages - 1) and !resident(base, 3 * ahead_pages));
 }

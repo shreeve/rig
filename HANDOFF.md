@@ -115,6 +115,11 @@ A new session, human or agent, takes these steps in order:
 - **The docs revamp** (#1393 Learn Rig, #1394 SPEC, #1395 the release
   notes, and this file): the last step before the v0.4.0 tag.
 
+- **A Table's `push` faults in ahead** (branch `push-ahead`): 70 to
+  77% fewer page faults for Trig on nuxt, for 0.5 to 0.8 MiB a checker;
+  it lands after a pup race shows no new loss
+  (`~/Data/Code/Claude/rig/rig/cleanup/push-ahead.md`).
+
 Nothing else is on a branch. Decided and not built:
 
 - **The view vocabulary, PRs 3 to 5** (owner, 2026-11-20): the words
