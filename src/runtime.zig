@@ -12132,9 +12132,17 @@ fn linuxCpus() Cpus {
     return settleCpus(found, quota);
 }
 
-/// One thread of each physical core among a mask, the first of each:
-/// `all` holds every core's, `fast` the fast cores' (`countCpus`).
-pub const CoreThreads = struct { all: CpuSet = .empty, fast: CpuSet = .empty };
+/// The threads of each physical core among a mask (`countCpus`): `all`
+/// holds every core's first thread, `fast` the fast cores' first, and
+/// `order` every thread of the mask, the cores' first threads before
+/// their second and seconds before thirds, each fast core's before a
+/// slower core's of the same rank: the order whole cores fill in.
+pub const CoreThreads = struct {
+    all: CpuSet = .empty,
+    fast: CpuSet = .empty,
+    order: [CpuSet.bit_length]u16 = undefined,
+    len: usize = 0,
+};
 
 /// Where the scheduler's workers run on Linux (`sched.placeWorkers`): the
 /// process's affinity mask as its workers first started, and one thread
@@ -12146,12 +12154,18 @@ pub const Placement = struct {
     /// The CPUs `n` workers run on: one thread of each fast core while
     /// there are no more workers than fast cores, of each core while no
     /// more than cores, so no two workers share a core's threads while a
-    /// core is free; past that, the whole mask. Each worker may run on
-    /// any of them, and the kernel moves it off a busy one.
-    pub fn cpusFor(p: *const Placement, n: usize) *const CpuSet {
-        if (n <= p.cores.fast.count()) return &p.cores.fast;
-        if (n <= p.cores.all.count()) return &p.cores.all;
-        return &p.allowed;
+    /// core is free; past that, the first `n` threads of `order`, every
+    /// core's first and then the second threads of as many cores as the
+    /// workers outnumber the cores, fast cores first, so which cores' two
+    /// threads both hold a worker is chosen, not left to the kernel. Each
+    /// worker may run on any of them, and the kernel moves it off a busy
+    /// one.
+    pub fn cpusFor(p: *const Placement, n: usize) CpuSet {
+        if (n <= p.cores.fast.count()) return p.cores.fast;
+        if (n <= p.cores.all.count()) return p.cores.all;
+        var set: CpuSet = .empty;
+        for (p.cores.order[0..@min(n, p.cores.len)]) |cpu| set.set(cpu);
+        return set;
     }
 };
 
@@ -12206,17 +12220,47 @@ fn countCpus(allowed: *const CpuSet, files: anytype, firsts: ?*CoreThreads) erro
     var counted: CpuSet = .empty;
     var cores: usize = 0;
     var fast_cores: usize = 0;
+    // For `firsts.order`: each allowed thread's rank in its core, 0 for
+    // the core's first, and the allowed threads of the fast cores.
+    var rank: [CpuSet.bit_length]u8 = @splat(0);
+    var ranks: usize = 1;
+    var of_fast: CpuSet = .empty;
     var each = allowed.iterator(.{});
     while (each.next()) |cpu| {
         if (counted.isSet(cpu)) continue;
         const text = files.siblings(cpu, &buffer) catch return error.Unreadable;
-        counted.setUnion(parseCpuList(text) orelse return error.Unreadable);
+        var core = parseCpuList(text) orelse return error.Unreadable;
+        counted.setUnion(core);
         cores += 1;
         if (fast.isSet(cpu)) fast_cores += 1;
         if (firsts) |f| {
             f.all.set(cpu);
-            if (fast.isSet(cpu)) f.fast.set(cpu);
+            // The core's other allowed threads rank 1, 2, ... in order.
+            core.setIntersection(allowed.*);
+            core.unset(cpu);
+            if (fast.isSet(cpu)) {
+                f.fast.set(cpu);
+                of_fast.set(cpu);
+                of_fast.setUnion(core);
+            }
+            var r: u8 = 0;
+            var threads = core.iterator(.{});
+            while (threads.next()) |t| {
+                r +|= 1;
+                rank[t] = r;
+            }
+            ranks = @max(ranks, @as(usize, r) + 1);
         }
+    }
+    if (firsts) |f| {
+        f.len = 0;
+        for (0..ranks) |r| for ([2]bool{ true, false }) |want_fast| {
+            var them = allowed.iterator(.{});
+            while (them.next()) |cpu| if (rank[cpu] == r and of_fast.isSet(cpu) == want_fast) {
+                f.order[f.len] = @intCast(cpu);
+                f.len += 1;
+            };
+        };
     }
     return .{ .threads = allowed.count(), .cores = cores, .fast_cores = fast_cores, .fast_threads = fast.count() };
 }
@@ -12505,28 +12549,60 @@ test "a file that cannot be read gives up" {
 fn expectPlaced(expected: []const u8, n: usize, allowed: []const u8, files: TestCpuFiles) !void {
     var p: Placement = .{ .allowed = testCpuSet(allowed) };
     _ = try countCpus(&p.allowed, files, &p.cores);
-    try std.testing.expect(std.meta.eql(testCpuSet(expected), p.cpusFor(n).*));
+    try std.testing.expect(std.meta.eql(testCpuSet(expected), p.cpusFor(n)));
 }
 
-test "workers run on one thread of each fast core, then of each core, then on the whole mask" {
+test "workers run on one thread of each fast core, then of each core, then fill whole cores" {
     // pup: six fast cores of two threads, ten slower cores of one.
     try expectPlaced("0,1,3,6,8,10", 4, "0-21", test_hybrid);
     try expectPlaced("0,1,3,6,8,10", 6, "0-21", test_hybrid);
     try expectPlaced("0,1,3,6,8,10,12-21", 7, "0-21", test_hybrid);
     try expectPlaced("0,1,3,6,8,10,12-21", 16, "0-21", test_hybrid);
-    try expectPlaced("0-21", 17, "0-21", test_hybrid);
-    // pup's fast cores alone (cpuq drain --cpus 0-11): six, then all twelve.
+    // Past the cores, a fast core's second thread for each worker more.
+    try expectPlaced("0-3,6,8,10,12-21", 17, "0-21", test_hybrid);
+    try expectPlaced("0-4,6,8,10,12-21", 18, "0-21", test_hybrid);
+    try expectPlaced("0-21", 22, "0-21", test_hybrid);
+    try expectPlaced("0-21", 64, "0-21", test_hybrid);
+    // pup's fast cores alone (the race's 0-11): six, then their second
+    // threads one by one.
     try expectPlaced("0,1,3,6,8,10", 6, "0-11", test_hybrid);
-    try expectPlaced("0-11", 8, "0-11", test_hybrid);
+    try expectPlaced("0-3,6,8,10", 7, "0-11", test_hybrid);
+    try expectPlaced("0-4,6,8,10", 8, "0-11", test_hybrid);
+    try expectPlaced("0-11", 12, "0-11", test_hybrid);
+    try expectPlaced("0-11", 13, "0-11", test_hybrid);
+    // With a slower core too, its one thread before a second fast one.
+    try expectPlaced("0,1,3,6,8,10,13", 7, "0-11,13", test_hybrid);
+    try expectPlaced("0-3,6,8,10,13", 8, "0-11,13", test_hybrid);
     // Its slower cores alone are the fast ones there, a thread each.
     try expectPlaced("12-19", 8, "12-19", test_hybrid);
+    try expectPlaced("12-19", 9, "12-19", test_hybrid);
     // A core with one thread allowed is placed on it.
     try expectPlaced("3,5", 2, "5,3,4", test_hybrid);
+    try expectPlaced("3-5", 3, "5,3,4", test_hybrid);
     // burst: 48 cores of two threads, `i` and `i + 48`, all fast.
     try expectPlaced("0-47", 4, "0-95", test_epyc);
     try expectPlaced("0-47", 48, "0-95", test_epyc);
-    try expectPlaced("0-95", 49, "0-95", test_epyc);
+    try expectPlaced("0-48", 49, "0-95", test_epyc);
+    try expectPlaced("0-51", 52, "0-95", test_epyc);
+    try expectPlaced("0-95", 96, "0-95", test_epyc);
     try expectPlaced("0-3", 4, "0-3,48-51", test_epyc);
+    try expectPlaced("0-3,48,49", 6, "0-3,48-51", test_epyc);
+}
+
+test "past the cores, every core's second thread comes before any core's third" {
+    // A fast core and a slower one of four threads each.
+    const siblings = [_]?[]const u8{ "0-3", "0-3", "0-3", "0-3", "4-7", "4-7", "4-7", "4-7" };
+    const files: TestCpuFiles = .{ .fast_text = "0-3", .cpu_siblings = &siblings };
+    try expectPlaced("0", 1, "0-7", files);
+    try expectPlaced("0,4", 2, "0-7", files);
+    try expectPlaced("0,1,4", 3, "0-7", files);
+    try expectPlaced("0,1,4,5", 4, "0-7", files);
+    try expectPlaced("0-2,4,5", 5, "0-7", files);
+    try expectPlaced("0-7", 8, "0-7", files);
+    // Its order holds every allowed thread once.
+    var p: Placement = .{ .allowed = testCpuSet("0-7") };
+    _ = try countCpus(&p.allowed, files, &p.cores);
+    try std.testing.expectEqualSlices(u16, &.{ 0, 4, 1, 5, 2, 6, 3, 7 }, p.cores.order[0..p.cores.len]);
 }
 
 test "every count is at least 1 and in order, and a quota caps them rounded up" {

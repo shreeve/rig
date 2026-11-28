@@ -4479,13 +4479,17 @@ const placed_for = split.cell(&placed_for_var, "sched.placed_for");
 /// no more than the fast cores, else one of each core while no more than
 /// the cores, so two workers never share a core's two threads, where the
 /// kernel, placing threads as they wake, at times leaves two on one core
-/// for a whole run, both slowed. Each may run on any CPU of
-/// the set, never one alone, so the kernel still moves a worker off a CPU
-/// another program keeps busy. Past the cores, the whole mask, as before.
-/// As the workers start (`startWorkers`) and each time their number rises
-/// (`growWorkers`); a worker not yet running places itself
-/// (`placeSelf`). The set holds a thread of every core, so a program that
-/// runs on them all keeps them all: only which thread of each changes.
+/// for a whole run, both slowed. Past the cores, one thread of each core
+/// and the second threads of as many fast cores as the workers outnumber
+/// the cores, `n` CPUs in all, so the pairs of workers that share a core
+/// are as few as the count forces, where the kernel at times put three
+/// pairs on cores while it left others' second threads idle. Each may
+/// run on any CPU of the set, never one alone, so the kernel still moves
+/// a worker off a CPU another program keeps busy. As the workers start
+/// (`startWorkers`) and each time their number rises (`growWorkers`); a
+/// worker not yet running places itself (`placeSelf`). The set holds a
+/// thread of every core, so a program that runs on them all keeps them
+/// all: only which threads of each changes.
 fn placeWorkers(n: usize) void {
     if (builtin.os.tag != .linux or deterministic.* or n < 2) return;
     const p = rt.workerPlacement() orelse return;
@@ -4493,7 +4497,7 @@ fn placeWorkers(n: usize) void {
     const set = p.cpusFor(n);
     for (workersNow()) |*w| {
         const tid = w.tid.load(.seq_cst);
-        if (tid != 0) rt.runThreadOn(tid, set);
+        if (tid != 0) rt.runThreadOn(tid, &set);
     }
 }
 
@@ -4507,7 +4511,8 @@ fn placeSelf(w: *Worker) void {
     var n = placed_for.load(.seq_cst);
     while (n != 0) {
         const p = rt.workerPlacement() orelse return;
-        rt.runThreadOn(0, p.cpusFor(n));
+        const set = p.cpusFor(n);
+        rt.runThreadOn(0, &set);
         const now = placed_for.load(.seq_cst);
         if (now == n) return;
         n = now;
