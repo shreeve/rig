@@ -50,8 +50,11 @@ A new session, human or agent, takes these steps in order:
 
 - **Release:** `v0.4.0-rc1` (2026-11-27) is the latest tag, a release
   candidate; v0.4.0 final follows the docs revamp (Zig 0.17.0, Nexus
-  2.0.0). Trig beats tsrs in all 64 cells on pup with Rig `rig-64of64`
-  ([record](docs/history/records/2026-11/64-of-64/README.md)). Its summary is
+  2.0.0). Trig beats tsrs in all 64 cells on pup, and the claim stands on one
+  full pup board (slot 777: 64 win, 0 level, 0 loss) and the Mac board of
+  the same build (56 of 56 exact cells, 7 of 7 fast cells)
+  ([record](docs/history/records/2026-11/64-of-64/README.md)). `main` is
+  `dceed0067`. Its summary is
   [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md). What changed since
   `v0.3.0`, with every form 0.3.0 accepted that 0.4.0 rejects, is in
   [CHANGELOG.md](CHANGELOG.md), and
