@@ -137,7 +137,7 @@ bin/rig run hello.rig -- a b           # the same, passing the program `a` and `
 bin/rig run --release hello.rig        # the same, optimized (safe)
 bin/rig build -o hello hello.rig       # a native executable
 bin/rig build --release hello.rig      # the same, optimized (safe)
-bin/rig build --release --pgo -o app app.rig -- ./train.sh   # optimized by a profile (Linux)
+bin/rig build --release --pgo -o app app.rig -- ./train.sh   # optimized by a profile
 bin/rig test hello.rig                 # run the file's own `test` blocks
 bin/rig test --seeds=20 hello.rig      # the same, under 20 schedules
 bin/rig check hello.rig                # check only

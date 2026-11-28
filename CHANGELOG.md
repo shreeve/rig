@@ -12,7 +12,7 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 
 ## v0.4.0 (release candidate `v0.4.0-rc1`, 2026-11-27)
 
-`v0.4.0` follows `v0.3.0` (Zig 0.17.0, Nexus 2.0.0); its summary is
+`v0.4.0` follows `v0.3.0` (Zig 0.17.0, Nexus 2.4.0); its summary is
 [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md).
 
 ### Upgrading from v0.3.0
@@ -773,11 +773,12 @@ No script rewrites these; Trig and loco have none.
 - **The compiler rebuild** ([docs/internals/rebuild.md](docs/internals/rebuild.md),
   its [ledger](docs/history/records/rebuild/ledger.md)): rebuilt pass
   by pass, each step's emitted Zig identical or every difference
-  explained. `rig check` of Trig took 1.95 s and 397 MB at main
-  87e9b559a, where it took 3.95 s and 620 MB at the tag `revamp-base`
-  (fastest of 7 on burst, a shared x86-64 Linux VM, under load); on
-  the Mac, Trig's `rig check` retired 16.41G instructions before typed
-  operations and 16.18G after the last-use step. Every module interns in one type
+  explained. `rig check` of Trig is 2.07x faster than at the tag
+  `revamp-base` on the Mac (1,128 ms and 407 MB, against 2,333 ms and
+  674 MB) and 1.93x on pup (1,649 ms and 390 MB, against 3,180 ms and
+  609 MB), each side alternating with the other in one session, and
+  bench/check runs 23% fewer instructions
+  ([record](docs/history/records/2026-11/v0.4.0-rc1-vs-revamp-base/README.md)). Every module interns in one type
   store for the program, a type names its symbol by its declaration's
   ref, and the built-ins are registered once; the facts about a leaf,
   and the name it binds, are keyed by its leaf id in dense arrays; one

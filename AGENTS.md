@@ -71,7 +71,7 @@ The compiler is one pipeline; [docs/internals/INTERNALS.md](docs/internals/INTER
 | `src/ordered.zig`, `unordered.zig` | the hash tables behind `Map` and `Set` (ordered) and `HashMap` and `HashSet` (unordered), written beside the runtime |
 | `src/main.zig`, `lsp.zig`, `editor.zig` | the CLI (`rig --help`), the language server, editor support |
 | `src/fastmap.zig`, `stable.zig`, `timing.zig`, `map_trace.zig`, `lib.zig` | the compiler's own integer-keyed hash maps; its stable sort; the per-pass times of `rig check --time`; the Map trace of `RIG_MAP_TRACE=1`; the compiler as a library for `bin/rig-oracle` |
-| `src/frames.zig`, `bolt.zig`, `pgo.zig` | what `rig build` does to an executable: reads each function's frame to warn of one larger than a page, lays it out again with BOLT (`--bolt`, Linux), and optimizes it by a profile (`--pgo`, Linux) |
+| `src/frames.zig`, `bolt.zig`, `pgo.zig` | what `rig build` does to an executable: reads each function's frame to warn of one larger than a page, lays it out again with BOLT (`--bolt`, Linux), and optimizes it by a profile (`--pgo`) |
 | `std/` | the standard library (`.rig`, with Zig shims), embedded in `bin/rig`; `std/prelude.rig` is the built-in `Map` and `Set`, which no program imports |
 | `test/rig/*.rig.test` | the behavior and rejection cases, one file per area |
 | `test/cli/*.sh`, `test/torture/`, `test/oracle/` | command-line scripts, bad input, the reference ownership checker |
