@@ -16,6 +16,7 @@
 //! escaping that emit needs (`writeZigIdent`).
 
 const std = @import("std");
+const stable = @import("stable.zig");
 const parser = @import("parser.zig");
 const diag = @import("diag.zig");
 const ir = parser.ir;
@@ -5739,7 +5740,7 @@ pub const Parser = struct {
         }
         // A function's bindings stand in the order of its groups.
         const bound = binds.items[first..];
-        std.mem.sort(Flattened, bound, {}, struct {
+        try stable.sort(Flattened, a, bound, {}, struct {
             fn less(_: void, x: Flattened, y: Flattened) bool {
                 return x.site.name > y.site.name;
             }

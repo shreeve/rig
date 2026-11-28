@@ -38,6 +38,7 @@
 //! errors are reported.
 
 const std = @import("std");
+const stable = @import("stable.zig");
 const native_endian = @import("builtin").cpu.arch.endian();
 const parser = @import("parser.zig");
 const rig = @import("rig.zig");
@@ -650,7 +651,7 @@ pub const ModuleGraph = struct {
             if (id == null) try self.dirError(id, at, "the directory `{s}` holds no `.rig` file", .{display_dir}) else try self.dirError(id, at, "module `{s}` is the directory `{s}`, which holds no `.rig` file", .{ qualified, display_dir });
             return null;
         }
-        std.mem.sort([]const u8, names.items, {}, struct {
+        try stable.sort([]const u8, a, names.items, {}, struct {
             fn lt(_: void, x: []const u8, y: []const u8) bool {
                 return std.mem.order(u8, x, y) == .lt;
             }
