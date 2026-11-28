@@ -2,7 +2,8 @@
 //! keeps one, whose small blocks take no lock. A heap hands out small
 //! blocks (up to
 //! `max_small` bytes) from free lists, one per size class, which it fills
-//! from pages of its own segments; a block freed on the thread whose heap
+//! from pages of its own segments, a class's first blocks from a page
+//! its classes share (`nextCarve`); a block freed on the thread whose heap
 //! made it goes back on that heap's list with no atomic operation, and
 //! one freed on another thread (a task's value that moved to another
 //! core) goes on the owning heap's remote list, for the owner to take
@@ -147,6 +148,18 @@ const segment_size: usize = 4 << 20;
 /// Small blocks are carved from pages of this size, one class per page.
 const page_size: usize = 64 << 10;
 const pages_per_segment = segment_size / page_size;
+
+/// A class's first range to carve, of a class of at most `starter_max`
+/// bytes, is `starter_len` bytes of a page its heap's classes share
+/// (`Heap.nextCarve`), 8 KiB aligned, which aligns any block of such a
+/// class as its own page would.
+const starter_len: usize = 8 << 10;
+const starter_max: usize = 4 << 10;
+
+comptime {
+    std.debug.assert(page_size % starter_len == 0);
+    std.debug.assert(starter_max <= starter_len);
+}
 
 /// Linux's `MADV_POPULATE_WRITE` (5.14 and later), which Zig's
 /// `std.os.linux.MADV` does not name.
@@ -347,6 +360,9 @@ const Segment = struct {
     /// Its pages below this one were faulted in ahead, a window at a
     /// time (`faultFresh`).
     faulted: usize = 0,
+    /// Its pages whose ranges several classes carve, a bit each
+    /// (`Heap.nextCarve`), which `trimIdle` never gives back.
+    starter: u64 = 0,
     /// `trimIdle`'s count of each page's blocks on its heap's free
     /// lists, and their class, valid while `trim` is the heap's `trims`;
     /// and the next segment that count has reached.
@@ -367,6 +383,10 @@ pub const Heap = struct {
     /// The page each class carves its next blocks from, and where.
     carve: [class_count]usize = @splat(0),
     carve_end: [class_count]usize = @splat(0),
+    /// The page whose ranges classes carve their first blocks from, from
+    /// `starter` on (`nextCarve`).
+    starter: usize = 0,
+    starter_end: usize = 0,
     /// The segment pages come from.
     segment: ?*Segment = null,
     /// Large blocks that are mappings of their own (`span_max`), freed
@@ -454,19 +474,57 @@ pub const Heap = struct {
                 h.free[c] = list.next;
                 return @ptrCast(list);
             };
-            // A class on its second page or later fills its pages, so the
-            // new one is faulted in whole; of a class's first page, only
-            // the first block's system pages, as most classes of a small
-            // program write a few of its 4 KiB pages and never the rest.
-            const again = h.carve_end[c] != 0;
-            const page = h.newPage(if (again) page_size else std.mem.alignForward(usize, size, std.heap.pageSize())) orelse return null;
-            h.carve[c] = page;
-            h.carve_end[c] = page + page_size - page_size % size;
+            if (!h.nextCarve(c, size)) return null;
         }
         if (carved) |f| f.* = true;
         const p = h.carve[c];
         h.carve[c] += size;
         return @ptrFromInt(p);
+    }
+
+    /// Gives class `c`, of blocks of `size` bytes, its next range to
+    /// carve: false when the system has no memory for it. A class's first
+    /// range, of a class of at most `starter_max` bytes, is `starter_len`
+    /// bytes of a page the heap's classes share (`Heap.starter`), as
+    /// most classes of a small program hold a few blocks: a heap's first
+    /// blocks of its 56 such classes then take 7 pages where they took
+    /// 56, a light heap keeps to one segment, and in a segment of huge
+    /// pages they share one 2 MiB page, not three. A class past its
+    /// first range, or larger, takes a page of its own: a class past its
+    /// first page fills its pages, so the next is faulted in whole; of a
+    /// class's first page, only the first block's system pages, as a
+    /// class that outgrew 8 KiB may still hold a few more blocks.
+    fn nextCarve(h: *Heap, c: usize, size: usize) bool {
+        @branchHint(.unlikely);
+        const again = h.carve_end[c] != 0;
+        if (!again and size <= starter_max) {
+            if (h.starter == h.starter_end) {
+                const page = h.newPage(starter_len) orelse return false;
+                const s = segmentOf(@ptrFromInt(page));
+                s.starter |= @as(u64, 1) << @intCast((page - @intFromPtr(s)) / page_size);
+                h.starter = page;
+                h.starter_end = page + page_size;
+            } else {
+                const s = segmentOf(@ptrFromInt(h.starter));
+                h.faultFresh(s, h.starter, starter_len);
+            }
+            h.carve[c] = h.starter;
+            h.carve_end[c] = h.starter + starter_len - starter_len % size;
+            h.starter += starter_len;
+            return true;
+        }
+        const fills = again and !inStarter(h.carve_end[c] - 1);
+        const page = h.newPage(if (fills) page_size else std.mem.alignForward(usize, size, std.heap.pageSize())) orelse return false;
+        h.carve[c] = page;
+        h.carve_end[c] = page + page_size - page_size % size;
+        return true;
+    }
+
+    /// Whether the byte at `p`, of a segment of small blocks, is in a
+    /// page several classes carve (`Segment.starter`).
+    fn inStarter(p: usize) bool {
+        const s = segmentOf(@ptrFromInt(p));
+        return s.starter >> @intCast((p - @intFromPtr(s)) / page_size) & 1 != 0;
     }
 
     /// A page for a class to carve, which is about to write its first
@@ -762,7 +820,8 @@ fn trimPages(h: *Heap, touched: ?*Segment, tails: *[class_count]?*Block, b: *Bat
     while (it) |s| : (it = s.next_trimmed) {
         for (1..s.used) |k| {
             const n = s.free_count[k];
-            if (n == 0 or n != page_size / classSize(s.class[k])) {
+            // A page several classes carve is never wholly one class's.
+            if (n == 0 or n != page_size / classSize(s.class[k]) or s.starter >> @intCast(k) & 1 != 0) {
                 s.free_count[k] = 0;
             } else whole_classes |= @as(u128, 1) << s.class[k];
         }
@@ -3636,8 +3695,9 @@ test "on Linux a class's first page faults in only its first block, and its next
 test "on Linux a segment that asks for huge pages is never faulted in ahead, and one of small pages is, a page at a time" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
     defer useBuddyinfoForTest(null);
-    // Forty pages of one class, in a segment of each kind.
-    const c = 25;
+    // Forty pages of one class, in a segment of each kind: a class past
+    // `starter_max`, whose first page is its own.
+    const c = classOf(5 << 10, .@"8").?;
     const blocks = 40 * (page_size / classSize(c));
     for ([_]bool{ true, false }) |plenty| {
         useBuddyinfoForTest(if (plenty) buddyinfo_plenty else buddyinfo_fragmented);
@@ -3665,7 +3725,8 @@ test "on Linux a heap that has taken 64 MiB faults in a segment of small pages 1
     var h = testHeap();
     h.taken = prefault_windows_from;
     const before = prefaults_for_test;
-    const c = 25;
+    // A class past `starter_max`, whose first page is its own.
+    const c = classOf(5 << 10, .@"8").?;
     const per = page_size / classSize(c);
     const first = @intFromPtr(h.alloc(c) orelse return error.OutOfMemory);
     const seg = first & ~(segment_size - 1);
@@ -5096,6 +5157,9 @@ test "an idle heap gives back its kept large blocks' pages and, on Linux, its wh
     const per = page_size / classSize(c);
     var blocks: [3 * 64][*]u8 = undefined;
     try std.testing.expectEqual(@as(usize, 64), per);
+    // The class's first blocks, in the page classes share, which no trim
+    // gives back, stay handed out.
+    for (0..starter_len / classSize(c)) |_| _ = h.alloc(c).?;
     for (&blocks) |*p| {
         p.* = h.alloc(c).?;
         @memset(p.*[0..1024], 0x5a);
@@ -5180,6 +5244,40 @@ test "a heap is worth trimming once it has grown by half since its last trim, an
     try std.testing.expect(worthTrimming(&h));
     h.donor.store(false, .monotonic);
     _ = donors.fetchSub(1, .monotonic);
+}
+
+test "a heap's first blocks of its classes up to starter_max share pages, aligned as their own would be, which no trim gives back" {
+    var h = testHeap();
+    var blocks: [class_count][*]u8 = undefined;
+    var n: usize = 0;
+    while (classSize(n) <= starter_max) : (n += 1) {
+        const size = classSize(n);
+        blocks[n] = h.alloc(n).?;
+        // Aligned to the largest power of two that divides its size,
+        // as any request its class serves is.
+        const a = @as(usize, 1) << @intCast(@ctz(size));
+        try std.testing.expectEqual(@as(usize, 0), @intFromPtr(blocks[n]) % a);
+        @memset(blocks[n][0..size], 0x5a);
+    }
+    try std.testing.expectEqual(@as(usize, 56), n);
+    // The header's page, and seven pages where each class took its own.
+    const s = segmentOf(blocks[0]);
+    try std.testing.expectEqual(1 + n * starter_len / page_size, s.used);
+    try std.testing.expectEqual(@as(u64, 0xfe), s.starter);
+    // A class's blocks past its first range take a page of its own.
+    const c = classOf(64, .@"8").?;
+    var last: [*]u8 = blocks[c];
+    for (0..starter_len / classSize(c)) |_| last = h.alloc(c).?;
+    try std.testing.expectEqual(@as(usize, 0), (@intFromPtr(last) - @intFromPtr(s)) % page_size);
+    try std.testing.expectEqual(1 + n * starter_len / page_size + 1, s.used);
+    // Every block freed, a trim gives back no page several classes share.
+    h.freeSmall(last, c);
+    for (blocks[0..n], 0..) |p, k| h.freeSmall(p, k);
+    _ = trimHeap(&h);
+    try std.testing.expectEqual(@as(u64, 0), s.released & s.starter);
+    h.donor.store(false, .monotonic);
+    _ = donors.fetchSub(1, .monotonic);
+    trimAllForTest(&h);
 }
 
 /// Give back every block `h` keeps, and forget its free spans and its
