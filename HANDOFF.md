@@ -112,8 +112,8 @@ A new session, human or agent, takes these steps in order:
 
 ## In flight
 
-- **The docs revamp** (#1393 Learn Rig, #1394 SPEC, and the release
-  notes and this file): the last step before the v0.4.0 tag.
+- **The docs revamp** (#1393 Learn Rig, #1394 SPEC, #1395 the release
+  notes, and this file): the last step before the v0.4.0 tag.
 
 Nothing else is on a branch. Decided and not built:
 
