@@ -1377,7 +1377,10 @@ it pays nothing. The workers do not follow it: there is one per logical
 CPU unless `task.workers(n)` or `RIG_WORKERS` says otherwise. On Linux,
 while there are no more workers than fast cores, they run on one thread
 of each fast core, and while no more than cores, on one thread of each
-core, so two workers never share a core while one is free. Which count
+core, so two workers never share a core while one is free. Past the
+cores they fill whole cores: one thread of each core and the second
+threads of as many cores as they outnumber the cores, fast cores first,
+so no more pairs of workers share a core than their count forces. Which count
 to size by is the program's own rule, as one checker per core where no
 two may share a core's threads:
 
