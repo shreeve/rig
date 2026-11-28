@@ -12169,6 +12169,9 @@ pub fn workerPlacement() ?*const Placement {
     if (builtin.os.tag != .linux) return null;
     if (placement_state.* == 0) {
         placement_state.* = 2;
+        // `cpus()` reads the calling thread's mask once and keeps it:
+        // read before the placement narrows any worker's, `main`'s among them.
+        _ = @call(.never_inline, cpus, .{});
         const linux = std.os.linux;
         if (linux.errno(linux.sched_getaffinity(0, @sizeOf(@TypeOf(placement.allowed.masks)), &placement.allowed.masks)) == .SUCCESS) {
             if (countCpus(&placement.allowed, LinuxCpuFiles{}, &placement.cores)) |_| {
