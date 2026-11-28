@@ -125,6 +125,7 @@ A new session, human or agent, takes these steps in order:
 
 ## In flight
 
+- **Small heaps share their classes' first pages** (branch `small-rss`, draft PR): a class's first blocks take 8 KiB of a shared page (`alloc.nextCarve`), so Trig's light worker heaps keep to one segment; Compiler's peak memory is 11 to 14% lower at four and eight checkers. Waits on its pup timing (small and large projects, c1/c4/c8) and the gates.
 - **CORE review 3** (owner approved the defaults 2026-11-26; branch
   `core-three`, draft PR): CORE states that a call evaluates its
   arguments in the order it writes them, that a `drop` body's drop is
