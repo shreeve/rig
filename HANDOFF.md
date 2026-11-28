@@ -118,7 +118,9 @@ A new session, human or agent, takes these steps in order:
   Trig's release build runs 13% fewer instructions in Zig and peaks
   1.3 GB lower, its check within 0.05% of the instructions or fewer; it
   changes emitted code, so it lands after a board against tsrs and the
-  owner's word.
+  owner's word. Branch `inline-rule-cap` adds, on top, a frame over
+  1 KiB inlined only where one call reaches it: 24% fewer instructions
+  in Zig and 11.9 GB at the peak.
 - **The docs revamp** (#1393 Learn Rig, #1394 SPEC, #1395 the release
   notes, and this file): the last step before the v0.4.0 tag.
 

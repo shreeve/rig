@@ -27,6 +27,9 @@
 //!     takes an owned value, whose drop runs at each of its exits, so its
 //!     work outweighs a call, and each copy Zig writes of it costs the
 //!     build as much again,
+//!   - one call at most reaches it if its frame, with the inlined calls
+//!     in it, passes `max_shared_frame_bytes`: Zig gives each copy's
+//!     locals slots of their own in the caller's frame,
 //!   - and the frame of every frame owner it lands in stays within its
 //!     account's limits (`fit`).
 //!
@@ -85,6 +88,14 @@ pub const max_size = 60;
 /// which `accounts.count` holds the owner's own frame to, and its
 /// reach within `sema.max_frame_reach`: inlining stops short of either.
 pub const max_inlined_frame_bytes: u128 = 64 << 10;
+
+/// The most reach (`frame`) a function the rule inlines may have, with
+/// the inlined calls in it, when more than one call reaches it. Zig gives
+/// each copy's locals and temporaries slots of their own in the caller's
+/// frame, which LLVM does not overlap, and writes and optimizes the body
+/// again at each: one call costs neither, so a function reached by one
+/// call is held only to `max_inlined_frame_bytes`.
+pub const max_shared_frame_bytes: u128 = 1 << 10;
 
 /// The most operations an inlined function may expand to at a call, counting
 /// the inlined calls in it (each of them as often as it is called):
@@ -765,7 +776,8 @@ const Pass = struct {
         while (i < self.owners.items.len) {
             const o: u32 = @intCast(i);
             if (self.owners.items[i].fun) |v| {
-                if (self.byRule(v) and try self.frame(v) > max_inlined_frame_bytes) {
+                const limit = if (self.fns.items[v].call_sites > 1) max_shared_frame_bytes else max_inlined_frame_bytes;
+                if (self.byRule(v) and try self.frame(v) > limit) {
                     try self.uninline(v);
                     continue;
                 }
@@ -1489,7 +1501,8 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph, max: u3
         if (!f.eligible or f.used_as_value or pass.isCyclic(@intCast(v)) or f.size > max) continue;
         if (f.drops and f.call_sites > 1) continue;
         const own = pass.owners.items[f.owner].own orelse continue;
-        if (own.reach + pass.owners.items[f.owner].params + pass.owners.items[f.owner].marked.reach > max_inlined_frame_bytes or mods[f.module].sema.large_frames.contains(f.pos)) continue;
+        const limit = if (f.call_sites > 1) max_shared_frame_bytes else max_inlined_frame_bytes;
+        if (own.reach + pass.owners.items[f.owner].params + pass.owners.items[f.owner].marked.reach > limit or mods[f.module].sema.large_frames.contains(f.pos)) continue;
         f.inlined = true;
     }
     try pass.fit();

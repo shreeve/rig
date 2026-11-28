@@ -5431,6 +5431,13 @@ that is a recorded fact.
     of line took 13% of Zig's instructions and 1.3 GB of its peak
     memory, and Trig's check retires within 0.05% of the instructions
     it did with them, or fewer;
+  - if its reach, with the inlined calls in it, passes 1 KiB
+    (`max_shared_frame_bytes`), one call at most reaches it: Zig gives
+    each copy's locals and temporaries slots of their own in the
+    caller's frame, which LLVM does not overlap, and writes and
+    optimizes the body again at each, where one call costs neither.
+    With the rule above, it takes Trig's release build on the Mac from 9,907 G instructions in Zig
+    to 7,509 G and from 14.3 GB at its peak to 11.9 GB;
   - its reach (`accounts.count`), with the inlined calls in it, is at most
     64 KiB, and no frame owner ([Frame owners](#frame-owners)) gets more
     than that added by the inlined calls in it, each counted at every

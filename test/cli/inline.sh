@@ -373,35 +373,41 @@ expect_has "$out" 'pub inline fn calls(' "a body of 40 calls"
 
 # A function holds at most 13 MiB of values on its stack, and Zig puts the
 # frame of an inlined call in its caller's: a function that keeps much,
-# and calls that add much to a frame, are not inlined.
-cat >frames.rig <<'RIG'
-fun keeps() -> Int
-  a = [10000 of 1]
-  a[3]
-
-fun small() -> Int
-  a = [2048 of 1]
-  a[3]
-
-sub main()
-  print(keeps())
-  print(small() + small() + small())
-RIG
-out=$(emit frames.rig)
-expect_has "$out" 'pub fn keeps(' "a function with a large frame"
-expect_has "$out" 'pub inline fn small(' "calls that add 48 KiB to a frame"
+# and calls that add much to a frame, are not inlined. Each function
+# below is called once, so its 16 KiB frame passes 1 KiB
+# (`max_shared_frame_bytes`) and is still inlined.
 {
-    echo 'fun small() -> Int'
-    echo '  a = [2048 of 1]'
+    echo 'fun keeps() -> Int'
+    echo '  a = [10000 of 1]'
     echo '  a[3]'
+    for i in 1 2 3; do
+        echo
+        echo "fun small$i() -> Int"
+        echo '  a = [2048 of 1]'
+        echo '  a[3]'
+    done
     echo
     echo 'sub main()'
-    echo -n '  print(small()'
-    for i in 1 2 3 4 5; do echo -n ' + small()'; done
-    echo ')'
+    echo '  print(keeps())'
+    echo '  print(small1() + small2() + small3())'
+} >frames.rig
+out=$(emit frames.rig)
+expect_has "$out" 'pub fn keeps(' "a function with a large frame"
+expect_has "$out" 'pub inline fn small1(' "calls that add 48 KiB to a frame"
+expect_has "$out" 'pub inline fn small3(' "calls that add 48 KiB to a frame"
+{
+    for i in 1 2 3 4 5 6; do
+        echo "fun small$i() -> Int"
+        echo '  a = [2048 of 1]'
+        echo '  a[3]'
+        echo
+    done
+    echo 'sub main()'
+    echo '  print(small1() + small2() + small3() + small4() + small5() + small6())'
 } >frames5.rig
 out=$(emit frames5.rig)
-expect_has "$out" 'pub fn small(' "calls that would add 96 KiB to a frame"
+expect_has "$out" 'pub fn small1(' "calls that would add 96 KiB to a frame"
+expect_has "$out" 'pub inline fn small6(' "calls that would add 96 KiB to a frame, less one"
 
 # A chain of functions that each call the next twice would have Zig analyze
 # the innermost 2^n times: a function that expands to more than
@@ -638,3 +644,27 @@ expect_has "$out" 'pub fn squares(' "a function that holds a List, called twice"
 expect_has "$out" 'pub inline fn built(' "a function that holds a List, called once"
 expect_has "$out" 'pub fn taken(' "a function that takes a List, called twice"
 expect_has "$out" 'pub inline fn plain(' "a small function with nothing to drop, called twice"
+
+# A function whose frame passes 1 KiB is inlined only where one call
+# reaches it: Zig gives each copy's locals slots of their own in the
+# caller's frame.
+{
+    echo 'fun wide(n: Int) -> Int'
+    echo '  xs = [200 of n]'
+    echo '  xs[3] + xs[7]'
+    echo
+    echo 'fun once(n: Int) -> Int'
+    echo '  xs = [200 of n]'
+    echo '  xs[5]'
+    echo
+    echo 'fun narrow(n: Int) -> Int'
+    echo '  xs = [8 of n]'
+    echo '  xs[3]'
+    echo
+    echo 'sub main()'
+    echo '  print(wide(1) + wide(2) + once(3) + narrow(1) + narrow(2))'
+} >frame.rig
+out=$(emit frame.rig)
+expect_has "$out" 'pub fn wide(' "a frame over 1 KiB, called twice"
+expect_has "$out" 'pub inline fn once(' "a frame over 1 KiB, called once"
+expect_has "$out" 'pub inline fn narrow(' "a small frame, called twice"
