@@ -22,6 +22,11 @@
 //!   - no mention of it is anything but the callee of a call: it is
 //!     never passed, stored, returned, or made into a closure,
 //!   - it is not the program's `main`, and holds no closure,
+//!   - one call at most reaches it if a parameter or local of it holds
+//!     a value it drops (`sema.FrameOwner.drops`): such a body builds or
+//!     takes an owned value, whose drop runs at each of its exits, so its
+//!     work outweighs a call, and each copy Zig writes of it costs the
+//!     build as much again,
 //!   - and the frame of every frame owner it lands in stays within its
 //!     account's limits (`fit`).
 //!
@@ -103,6 +108,8 @@ const Fn = struct {
     /// Where the name is declared, which `Facts.isInlined` asks by.
     pos: u32,
     size: u32 = 0,
+    /// A parameter or local of it holds a value it drops.
+    drops: bool = false,
     /// Whether the declaration alone allows the rule to inline it.
     eligible: bool,
     /// Its marker: `inline` inlines it at every call, `called` and a
@@ -418,6 +425,7 @@ const Pass = struct {
             .eligible = eligible,
             .marker = marker,
             .size = if (body != .nil) o.ops else 0,
+            .drops = o.drops,
             .group = gop.value_ptr.*,
         });
         try self.by_pos.put(self.a, .{ .module = self.mods[module].id, .at = o.pos }, idx);
@@ -1479,6 +1487,7 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph, max: u3
             continue;
         }
         if (!f.eligible or f.used_as_value or pass.isCyclic(@intCast(v)) or f.size > max) continue;
+        if (f.drops and f.call_sites > 1) continue;
         const own = pass.owners.items[f.owner].own orelse continue;
         if (own.reach + pass.owners.items[f.owner].params + pass.owners.items[f.owner].marked.reach > max_inlined_frame_bytes or mods[f.module].sema.large_frames.contains(f.pos)) continue;
         f.inlined = true;

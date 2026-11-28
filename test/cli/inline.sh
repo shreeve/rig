@@ -607,3 +607,34 @@ expect_has "$out" 'pub fn plain(' "the same expansion, called from an ordinary f
 out=$(emit proven.rig)
 expect_has "$out" 'pub inline fn scan(' "a function with a proven read"
 expect_has "$out" 'rig.simdReadProven(' "the read stays proven when inlined"
+
+# A function that holds a value it drops is inlined only where one call
+# reaches it: its drops run at each of its exits, and each copy Zig
+# writes costs the build again. One that takes an owned value counts too.
+{
+    echo 'fun squares(n: Int) -> Int'
+    echo '  xs = List[Int]()'
+    echo '  for i in 0..n'
+    echo '    !xs.push(i * i)'
+    echo '  xs.len'
+    echo
+    echo 'fun built(n: Int) -> Int'
+    echo '  xs = List[Int]()'
+    echo '  !xs.push(n)'
+    echo '  xs.len'
+    echo
+    echo 'fun taken(xs: List[Int]) -> Int'
+    echo '  xs.len'
+    echo
+    echo 'fun plain(n: Int) -> Int'
+    echo '  n * 2'
+    echo
+    echo 'sub main()'
+    echo '  print(squares(3) + squares(4) + built(1) + plain(1) + plain(2))'
+    echo '  print(taken(List[Int]()) + taken(List[Int]()))'
+} >drops.rig
+out=$(emit drops.rig)
+expect_has "$out" 'pub fn squares(' "a function that holds a List, called twice"
+expect_has "$out" 'pub inline fn built(' "a function that holds a List, called once"
+expect_has "$out" 'pub fn taken(' "a function that takes a List, called twice"
+expect_has "$out" 'pub inline fn plain(' "a small function with nothing to drop, called twice"

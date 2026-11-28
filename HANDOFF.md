@@ -153,6 +153,13 @@ A new session, human or agent, takes these steps in order:
 
 ## In flight
 
+- **Inlining keeps drops out of line** (branch `inline-rule`, a draft
+  PR): a function a parameter or local of which holds a value it drops
+  is inlined only where one call reaches it (INTERNALS, "Inlining").
+  Trig's release build runs 13% fewer instructions in Zig and peaks
+  1.3 GB lower, its check within 0.05% of the instructions or fewer; it
+  changes emitted code, so it lands after a board against tsrs and the
+  owner's word.
 - **Datetime** (owner's design v3, 2026-11-17, amended 2026-11-20 and 2026-11-22;
   [design/datetime.md](docs/design/datetime.md)): phase 0 measured the
   `Duration` layout, generated and checked the zone tables, and built the

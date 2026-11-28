@@ -5418,6 +5418,19 @@ that is a recorded fact.
     instance. One no instance the program makes binds is a frame Zig
     never writes, and holds the rule to nothing (`compiled` is false);
     one whose instances made no count is unknown, never none;
+  - if a parameter or local of it holds a value it drops
+    (`FrameOwner.drops`, which the frame count's walk records: a
+    binding `lower.bindingDrop` gives a drop, of a type with drop glue;
+    a type parameter's value does not count, since each instance
+    answers for itself and the function is decided once for all of
+    them), one call at most reaches it. Such a body builds or takes an owned value, whose drop runs at
+    each of its exits, so its work outweighs a call; and Zig writes the
+    body, its drops, and its locals again at every call, so each copy
+    costs the build as much again and adds its locals to the caller's
+    frame. Over Trig's release build, the 398 functions this keeps out
+    of line took 13% of Zig's instructions and 1.3 GB of its peak
+    memory, and Trig's check retires within 0.05% of the instructions
+    it did with them, or fewer;
   - its reach (`accounts.count`), with the inlined calls in it, is at most
     64 KiB, and no frame owner ([Frame owners](#frame-owners)) gets more
     than that added by the inlined calls in it, each counted at every

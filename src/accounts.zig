@@ -26,7 +26,9 @@
 //! The same walk counts each body's operations (`sema.FrameOwner.ops`),
 //! the size `inlining.decide` measures a function by: each step but a
 //! region and an expression statement's, whose operations count, and
-//! each operation, coercion, hold, branch, choice, and closure.
+//! each operation, coercion, hold, branch, choice, and closure; and
+//! whether a binding of the body holds a value it drops
+//! (`sema.FrameOwner.drops`), which the rule also reads.
 //!
 //! A frame whose types mention generic parameters is checked at each
 //! instance (`check/generics.zig`, `checkInstanceFrames`). The module's
@@ -115,6 +117,7 @@ fn ownerFrame(ctx: *SemContext, m: *const lowering.Module, index: u32) Error!voi
     defer w.deinit();
     try w.func();
     ctx.frame_owners.items[index].ops = w.ops;
+    ctx.frame_owners.items[index].drops = w.drops;
     // A function's parameters, copied where the rule inlines it.
     var params: Walker.Slots = .empty;
     defer params.deinit(ctx.allocator);
@@ -169,6 +172,8 @@ const Walker = struct {
     height: u32 = 0,
     /// The operations the body runs (`sema.FrameOwner.ops`).
     ops: u32 = 0,
+    /// A binding of the body holds a value it drops (`sema.FrameOwner.drops`).
+    drops: bool = false,
     slots: Slots = .empty,
     /// The value each hidden var a part is held in first is bound to,
     /// where a `var` expression reads that var in the part's place: the
@@ -224,6 +229,7 @@ const Walker = struct {
             switch (v.name) {
                 .binding => |id| {
                     const s = w.sym(id);
+                    if (lowering.bindingDrop(ctx, id) != null and sema.typeHasDropGlue(ctx, s.ty)) w.drops = true;
                     if (keeps(s)) try slots.append(ctx.allocator, .{ .ty = s.ty, .name = s.name });
                 },
                 .hidden => |k| if (k == .task_record) {
