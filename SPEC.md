@@ -116,6 +116,18 @@ Zig's builtins and extern functions ([§15](#15-raw-code-and-ffi)). A test the c
 proves already passed (a guard or an earlier check made it on every
 path, and nothing it tested changed since) is not repeated.
 
+`rig build` writes a native executable, and its options change how it
+is built, never what it does: `--strip` leaves out debug information,
+which Zig spends most of a large release build writing, so a failure's
+trace and a debug build's panic show no places; `--release --pgo`
+optimizes by a profile gathered as a workload, written after `--`,
+runs the program (Linux and the Mac); `--release --bolt` lays the
+executable out again by where a workload runs it (Linux); and
+`--units=N` compiles the program as `N` units, each on its own core,
+whose Zig compiles run under the command `RIG_UNIT_LAUNCHER` names
+when it is set. `rig --help` lists every option and environment
+variable.
+
 ---
 
 ## 2. Types
@@ -14712,7 +14724,7 @@ sub main()
 long without waiting does not keep the others waiting behind it. On
 x86-64 Linux and arm64 macOS the runtime stops such a task with a
 signal once it has run a slice (10 ms) while other work waits. Elsewhere,
-for local tasks ([Local tasks](#local-tasks)), and in `rig test`'s
+for local tasks ([What a task may take](#what-a-task-may-take)), and in `rig test`'s
 seeded runs, the task yields at checks the compiler puts in its loops
 and on its cycles of recursive calls. A program never chooses which:
 the code is the same either way.
@@ -15063,7 +15075,9 @@ The set must hold `task.Stop`, which every wait may fail with, as a task
 of a declared set's does; otherwise, or when no one of the sets holds
 the others, the wait fails with any error (`error`).
 
-**What a task may take.** A task may run on another core, so each
+### What a task may take
+
+A task may run on another core, so each
 argument, and a method's self (`@`), must be able to go there as it is
 passed. A value *sends* when it can be handed whole to another thread,
 and *syncs* when another thread may read it through a view while this
@@ -15212,12 +15226,18 @@ be fallible, `Task[Int!]` ([§13](#13-errors)).
 
 **Running.** A program that makes tasks runs them on Rig's scheduler:
 each is a fiber on a stack of its own at least as large as `main`'s, run by a
-worker thread per core (`task.workers(n)` before the first task, or
-`RIG_WORKERS`, sets how many), with a guard
+worker thread per logical CPU (`RIG_WORKERS`, or `task.workers(n)` before
+the first task, sets how many, and `task.workers(n)` after it can raise
+them), with a guard
 below it at least twice the program's largest frame. A task its waiter
 reaches before it has started may run on the waiter's stack instead,
 when the room left there is at least what it is promised on a stack of
-its own.
+its own. On Linux, while the workers are no more than the fast cores,
+they run on one thread of each fast core, and while no more than the
+cores, on one thread of each core, so two workers never share a core
+while one is free. `task.cpus()` gives the threads, cores, and fast
+cores the program may run on, for a program that sizes its work by
+them ([STD, "The CPUs"](docs/STD.md#the-cpus)).
 A long loop or
 recursion lets other tasks run when they are waiting
 ([docs/internals/scheduler.md](docs/internals/scheduler.md)).
