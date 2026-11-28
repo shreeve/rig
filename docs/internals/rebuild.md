@@ -126,10 +126,12 @@ backend needs belongs here, if `architecture.md` puts it here.
 The docs revamp, the CHANGELOG, HANDOFF, and the release. A final
 board against `revamp-base`, recorded.
 
-The rebuild closed with v0.4.0. Two passes ended over their budgets:
-emit with facts and ownership, whose remaining lines go to the cleanup
-round; the ledger's entry of 2026-11-26 to 27 gives the numbers and
-what would reach each budget.
+The rebuild closed with v0.4.0. Emit with facts and ownership ended
+over the budgets the rebuild first set them, about 12,000 and 9,000
+lines; their budgets are now about 13,400 and 11,400, set again from
+what the identity steps reached (architecture.md, "Line budgets"), and
+both stand at them. The ledger's line scoreboard and its entry of
+2026-11-26 to 27 give the numbers.
 
 ## Two kinds of step
 
