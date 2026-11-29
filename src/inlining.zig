@@ -96,6 +96,7 @@ pub var rule: struct {
     hot: []const u8 = "",
     pin_reach: u128 = 0,
     pin_sites: u32 = 0,
+    pin_free: bool = false,
 } = .{};
 
 fn listed(list: []const u8, file: []const u8, name: []const u8) bool {
@@ -118,6 +119,7 @@ pub fn setRule(text: []const u8) void {
         if (std.mem.eql(u8, k, "dropok")) rule.dropok = true;
         if (std.mem.eql(u8, k, "trace")) rule.trace = true;
         if (std.mem.eql(u8, k, "multi")) rule.multi = true;
+        if (std.mem.eql(u8, k, "pinfree")) rule.pin_free = true;
         if (std.mem.eql(u8, k, "fnframe")) rule.fn_frame = std.fmt.parseInt(u128, v, 10) catch max_inlined_frame_bytes;
         if (std.mem.eql(u8, k, "pinreach")) rule.pin_reach = std.fmt.parseInt(u128, v, 10) catch 0;
         if (std.mem.eql(u8, k, "pinsites")) rule.pin_sites = std.fmt.parseInt(u32, v, 10) catch 0;
@@ -776,12 +778,25 @@ const Pass = struct {
     /// calls land in it are checked in each caller's, so only the rule's
     /// part is held to its 64 KiB here, as it is again in each caller at
     /// each call (`added`).
+    /// What the rule inlines into owner `o`, its pinned functions not
+    /// counted (experiment: the owner cap holds only the others).
+    fn capAdded(self: *Pass, o: u32) Error!u128 {
+        var total: u128 = 0;
+        for (self.owners.items[o].calls.items) |e| {
+            if (e.callee & group_bit == 0 and self.fns.items[e.callee].pinned) continue;
+            total += e.copies * try self.calleeFrame(e.callee);
+        }
+        return total;
+    }
+
     fn fits(self: *Pass, o: u32, cap: u128) Error!bool {
         if (!self.owners.items[o].compiled) return true;
         if (self.owners.items[o].fun) |v| if (self.fns.items[v].marker == .@"inline") return try self.added(o) <= max_inlined_frame_bytes;
         const auto = try self.added(o);
         const own = self.owners.items[o].own orelse return auto == 0;
         const marked = self.owners.items[o].marked;
+        if (cap < max_inlined_frame_bytes and rule.pin_free and try self.capAdded(o) > cap) return false;
+        if (cap < max_inlined_frame_bytes and rule.pin_free) return auto <= max_inlined_frame_bytes and own.bytes + marked.bytes + auto <= sema.max_frame_bytes and (own.reach + marked.reach + auto) * sema.reach_factor <= sema.max_frame_reach;
         return auto <= @min(max_inlined_frame_bytes, cap) and own.bytes + marked.bytes + auto <= sema.max_frame_bytes and (own.reach + marked.reach + auto) * sema.reach_factor <= sema.max_frame_reach;
     }
 
