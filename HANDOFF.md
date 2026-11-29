@@ -112,22 +112,14 @@ A new session, human or agent, takes these steps in order:
 
 ## In flight
 
-- **Inlining keeps drops out of line** (branch `inline-rule`, a draft
-  PR): a function a parameter or local of which holds a value it drops
-  is inlined only where one call reaches it (INTERNALS, "Inlining").
-  Trig's release build runs 13% fewer instructions in Zig and peaks
-  1.3 GB lower, its check within 0.05% of the instructions or fewer; it
-  changes emitted code, so it lands after a board against tsrs and the
-  owner's word. Branch `inline-rule-cap` adds, on top, a frame over
-  1 KiB inlined only where one call reaches it: 24% fewer instructions
-  in Zig and 11.9 GB at the peak. Branch `inline-cap4k` adds, on top of
-  both, at most 4 KiB inlined into any one frame owner: 70.5% fewer
-  instructions in Zig and 8.4 GB at the peak; Trig's check built with
-  `--pgo` within 0.3% on the Mac and up to 0.73% more on pup. The
-  1 KiB and 4 KiB limits hold only in `--pgo` builds, where LLVM wins
-  back the hot inlines; a build without a profile emits what it did.
-- **The docs revamp** (#1393 Learn Rig, #1394 SPEC, #1395 the release
-  notes, and this file): the last step before the v0.4.0 tag.
+- **v0.4.0 final:** the docs revamp has landed (#1393 to #1396). Left:
+  the full gates (Rig's `all`, Trig's full suite on pup, Trig's
+  `tools/release-check`, loco's light gate), then the docs' rc wording
+  becomes final, and the owner tags.
+- **Bounds checks** (Route A): Trig measured them at 3.4 to 5.2% of its
+  wall time in a build with no profile. A pair built with `--pgo` and
+  BOLT sets the real prize next; then Trig's node store (its item 16),
+  then Rig's proof steps where a hot check survives it.
 
 Nothing else is on a branch. Decided and not built:
 
