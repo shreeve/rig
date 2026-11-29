@@ -10,7 +10,7 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## v0.4.0 (release candidate `v0.4.0-rc1`, 2026-11-27)
+## v0.4.0 (2026-11-29)
 
 `v0.4.0` follows `v0.3.0` (Zig 0.17.0, Nexus 2.4.0); its summary is
 [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md).
