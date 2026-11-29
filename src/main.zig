@@ -147,6 +147,8 @@ const usage =
     \\                         C library, with llvm-profdata and the
     \\                         profile runtime of Zig's LLVM; on the Mac,
     \\                         with Apple's command-line tools)
+    \\                         `rig emit --pgo` shows the Zig such a
+    \\                         build compiles, which inlines less
     \\  --pgo-profile=<file>   Keep the profile in <file>; with no
     \\                         workload, optimize the build by <file>
     \\  -h, --help             Show this help
@@ -487,7 +489,7 @@ pub fn main(init: std.process.Init) !void {
         },
         .check => {
             var times: timing.Timing = .{ .io = io };
-            var graph = try loadProject(allocator, io, env, opts.path, .module, opts.tests, if (opts.time) &times else null);
+            var graph = try loadProject(allocator, io, env, opts.path, .module, opts.tests, false, if (opts.time) &times else null);
             defer graph.deinit();
             if (opts.tasks) try printLocalTasks(allocator, io, &graph);
             switch (opts.facts) {
@@ -530,7 +532,7 @@ pub fn main(init: std.process.Init) !void {
                 },
             }
         },
-        .emit => try emitCommand(allocator, io, env, opts.path),
+        .emit => try emitCommand(allocator, io, env, opts.path, opts.pgo),
         .run, .build, .@"test" => {
             // Before the build, so a missing tool fails at once.
             const tools = if (opts.bolt) try bolt.Tools.find(allocator, io, env.get("PATH") orelse "/usr/bin:/bin", opts.program_args.len > 0) else null;
@@ -661,10 +663,11 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
     if (lay_out and mode == .debug and !bolt_input) usageError("`--bolt` lays out a release build: add `--release`", .{});
     if (bolt_profile != null and !lay_out) usageError("`--bolt-profile` goes with `--bolt`", .{});
     if (lay_out and program_args.len == 0 and bolt_profile == null) usageError("`--bolt` needs a workload after `--` (`rig build --release --bolt -o prog prog.rig -- ./prog input`), or a saved `--bolt-profile=FILE`", .{});
-    if (profiled and cmd != .build) usageError("`--pgo` applies to build", .{});
-    if (profiled and mode == .debug) usageError("`--pgo` optimizes a release build: add `--release`", .{});
+    if (profiled and cmd != .build and cmd != .emit) usageError("`--pgo` applies to build, and to emit, which shows the Zig a `--pgo` build compiles", .{});
+    if (pgo_profile != null and cmd == .emit) usageError("`rig emit --pgo` needs no profile: it shows the Zig any `--pgo` build compiles", .{});
+    if (profiled and cmd == .build and mode == .debug) usageError("`--pgo` optimizes a release build: add `--release`", .{});
     if (pgo_profile != null and !profiled) usageError("`--pgo-profile` goes with `--pgo`", .{});
-    if (profiled and program_args.len == 0 and pgo_profile == null) usageError("`--pgo` needs a workload after `--` (`rig build --release --pgo -o prog prog.rig -- ./prog input`), or a saved `--pgo-profile=FILE`", .{});
+    if (profiled and cmd == .build and program_args.len == 0 and pgo_profile == null) usageError("`--pgo` needs a workload after `--` (`rig build --release --pgo -o prog prog.rig -- ./prog input`), or a saved `--pgo-profile=FILE`", .{});
     if (lay_out and profiled and program_args.len == 0 and (bolt_profile == null or pgo_profile == null)) usageError("`--bolt` and `--pgo` together need a workload after `--`, or a saved profile for each", .{});
     if (tests and cmd != .check) usageError("`--tests` applies to check; `rig test` builds the tests already", .{});
     if (seed != null and cmd != .run and cmd != .@"test") usageError("`--seed` applies to run and test", .{});
@@ -1001,8 +1004,8 @@ fn printFacts(io: std.Io, m: *const modules.Module) !void {
 /// `rig check` checks it.
 /// With `times`, add each pass's time to it and print them after the
 /// diagnostics.
-fn loadProject(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const u8, root: Root, with_tests: bool, times: ?*timing.Timing) !modules.ModuleGraph {
-    return (try loadChecked(allocator, io, env, path, root, with_tests, times)) orelse std.process.exit(1);
+fn loadProject(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const u8, root: Root, with_tests: bool, profiled: bool, times: ?*timing.Timing) !modules.ModuleGraph {
+    return (try loadChecked(allocator, io, env, path, root, with_tests, profiled, times)) orelse std.process.exit(1);
 }
 
 /// What a path names as the root: the file or directory itself, or for
@@ -1011,13 +1014,15 @@ fn loadProject(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const
 const Root = enum { path, module, std_module };
 
 /// The program at `path`, checked, or `null` when the checkers reject it,
-/// once its diagnostics are on stderr.
-fn loadChecked(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const u8, root: Root, with_tests: bool, times: ?*timing.Timing) !?modules.ModuleGraph {
+/// once its diagnostics are on stderr; `profiled` when it is built
+/// optimized by a profile (`ModuleGraph.profiled`).
+fn loadChecked(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const u8, root: Root, with_tests: bool, profiled: bool, times: ?*timing.Timing) !?modules.ModuleGraph {
     const t0 = timing.start(times);
     var graph = modules.ModuleGraph.init(allocator, io);
     errdefer graph.deinit();
     graph.std_dir = env.get("RIG_STD");
     graph.timing = times;
+    graph.profiled = profiled;
     if (root == .std_module) {
         graph.with_tests = with_tests;
         try graph.loadStdRoot(path["std.".len..]);
@@ -1046,10 +1051,10 @@ fn loadChecked(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const
 
 /// `rig emit`: the root module's Zig on stdout; the whole package
 /// (imports and runtime) is written to the output directory.
-fn emitCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const u8) !void {
-    var graph = try loadProject(allocator, io, env, path, .path, false, null);
+fn emitCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const u8, profiled: bool) !void {
+    var graph = try loadProject(allocator, io, env, path, .path, false, profiled, null);
     defer graph.deinit();
-    const pkg = try emitPackage(allocator, env, &graph, .{});
+    const pkg = try emitPackage(allocator, env, &graph, .{ .pgo = profiled });
     const dir = try outputDir(allocator, env, graph.root());
     try writePackage(allocator, io, dir, pkg.files.items);
 
@@ -1074,7 +1079,7 @@ fn buildCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, opts: Option
             else => notRun("cannot clear RIG_RUN_STARTED `{s}`: {s}", .{ path, @errorName(err) }),
         };
     };
-    var graph = try loadProject(allocator, io, env, opts.path, if (opts.std_module) .std_module else .path, opts.command == .@"test", null);
+    var graph = try loadProject(allocator, io, env, opts.path, if (opts.std_module) .std_module else .path, opts.command == .@"test", opts.pgo, null);
     defer graph.deinit();
     if (opts.command != .@"test" and !declaresMain(graph.root())) fatal("{s}:1:1: error: no `sub main()` to run", .{graph.root().display});
     program_pending = opts.command != .build;
@@ -1528,7 +1533,7 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
     var placed: std.ArrayList(PackageFile) = .empty;
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     for (files, 0..) |file, n| {
-        var graph = (loadChecked(allocator, io, env, file, .path, false, null) catch |err| {
+        var graph = (loadChecked(allocator, io, env, file, .path, false, false, null) catch |err| {
             std.debug.print("error: cannot load `{s}`: {s}\n", .{ file, @errorName(err) });
             continue;
         }) orelse continue;

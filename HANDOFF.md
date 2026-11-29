@@ -112,8 +112,14 @@ A new session, human or agent, takes these steps in order:
 
 ## In flight
 
-- **The docs revamp** (#1393 Learn Rig, #1394 SPEC, #1395 the release
-  notes, and this file): the last step before the v0.4.0 tag.
+- **v0.4.0 final:** the docs revamp has landed (#1393 to #1396). Left:
+  the full gates (Rig's `all`, Trig's full suite on pup, Trig's
+  `tools/release-check`, loco's light gate), then the docs' rc wording
+  becomes final, and the owner tags.
+- **Bounds checks** (Route A): Trig measured them at 3.4 to 5.2% of its
+  wall time in a build with no profile. A pair built with `--pgo` and
+  BOLT sets the real prize next; then Trig's node store (its item 16),
+  then Rig's proof steps where a hot check survives it.
 
 Nothing else is on a branch. Decided and not built:
 

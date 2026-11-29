@@ -248,6 +248,11 @@ pub const FrameOwner = struct {
     /// The operations its LIR runs (`accounts.count`): the size
     /// `inlining.decide` measures a function by.
     ops: u32 = 0,
+    /// Whether a parameter or local of its body holds a value the body
+    /// drops, of a type with drop glue (`accounts.count`):
+    /// `inlining.decide` inlines such a function only where one call
+    /// reaches it.
+    drops: bool = false,
     /// Its frame with what the automatic rule inlines into it, which
     /// `inlining.decide` fills (`SemContext.account`).
     account: Account = .{ .own = null },
