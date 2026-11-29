@@ -150,6 +150,10 @@ pub const ModuleGraph = struct {
     /// directory module, has its `_test.rig` files. An imported module
     /// never does.
     with_tests: bool = false,
+    /// The program is built optimized by a profile (`rig build --pgo`,
+    /// and `rig emit --pgo`, which shows that build's Zig): inlining holds
+    /// the functions it chooses to the narrower limits (`inlining.Limits`).
+    profiled: bool = false,
     /// Where the root's imports are: the root file's directory, or a
     /// directory root's parent (null for the current directory).
     import_dir: ?[]const u8 = null,

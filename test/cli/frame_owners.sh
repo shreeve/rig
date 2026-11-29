@@ -3,23 +3,23 @@
 # (docs/internals/INTERNALS.md, "Frame owners"): a function or method, each instance
 # of a generic one, a closure, a test block, a `drop` body, and `main`.
 # The functions the automatic rule inlines into an owner are held to its
-# account: at most 4 KiB (`inlining.max_owner_added_bytes`), each counted
-# at every call and at every copy Zig writes of the call. A pile of 1,300
-# calls of an 816-byte helper the rule would otherwise inline (1 MB), in
-# each kind of owner and in each body that belongs to the owner around it
-# (a `defer` and an `errdefer` body, a match arm, a loop over an iterator,
-# an iterator's `next`), and one call in a `defer` written at 1,200 exits,
-# must stop the rule from inlining it there: each program runs
-# sanitizer-clean, and every owner's account (`rig check --facts=frames`)
-# adds at most 4 KiB.
+# account: at most 64 KiB, each counted at every call and at every copy Zig
+# writes of the call. A pile of 1,300 calls of a 56 KB helper the rule
+# would otherwise inline (73 MB, more than the program's stack), in each
+# kind of owner and in each body that belongs to the owner around it (a
+# `defer` and an `errdefer` body, a match arm, a loop over an iterator, an
+# iterator's `next`), and one call in a `defer` written at 1,200 exits, must
+# stop the rule from inlining it there: each program runs sanitizer-clean,
+# and every owner's account (`rig check --facts=frames`) adds at most
+# 64 KiB.
 # builds: shared
 source "$ROOT/test/cli/_lib.sh"
 
 helper='fun w(i: Int) -> Int
-  t = [100 of 0]
-  for k in 0..100
+  t = [7000 of 0]
+  for k in 0..7000
     t[k] = k + i
-  t[i % 100]'
+  t[i % 7000]'
 
 # pile <indent> [lines]: calls of `w`, 10 to a line (130 lines, 1,300
 # calls, by default), added to `s`.
@@ -32,16 +32,16 @@ pile() {
     done
 }
 
-# The sum of a pile at i = 0: w(j) = j + j % 100.
-want=908700
+# The sum of a pile at i = 0: w(j) = 2j.
+want=1688700
 
 # accounts <file> [check options]: every owner's account adds at most
-# 4 KiB; prints the accounts.
+# 64 KiB; prints the accounts.
 accounts() {
     local file=$1 facts
     shift
     facts=$(rig check "$@" --facts=frames "$file" 2>&1) || fail "facts $file: $facts"
-    awk '$NF > 4096 { bad = 1 } END { exit bad }' <<<"$facts" || fail "$file: an owner's account adds more than 4 KiB: $facts"
+    awk '$NF > 65536 { bad = 1 } END { exit bad }' <<<"$facts" || fail "$file: an owner's account adds more than 64 KiB: $facts"
     printf '%s' "$facts"
 }
 
@@ -186,7 +186,7 @@ accounts genericpile.rig >/dev/null
     echo '  print(later(0))'
     echo '  print(failing(1) catch 7)'
 } >deferpile.rig
-runs deferpile.rig "$want"$'\n0\n'"$((want + 1300))"$'\n7' "a pile in a defer and an errdefer body"
+runs deferpile.rig "$want"$'\n0\n'"$((want + 2600))"$'\n7' "a pile in a defer and an errdefer body"
 accounts deferpile.rig >/dev/null
 
 # A `defer` body Zig writes at each of 1,200 exits: one call there is

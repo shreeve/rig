@@ -27,12 +27,22 @@
 //!     takes an owned value, whose drop runs at each of its exits, so its
 //!     work outweighs a call, and each copy Zig writes of it costs the
 //!     build as much again,
-//!   - one call at most reaches it if its frame, with the inlined calls
-//!     in it, passes `max_shared_frame_bytes`: Zig gives each copy's
-//!     locals slots of their own in the caller's frame,
+//!   - in a build optimized by a profile (`rig build --pgo`), one call
+//!     at most reaches it if its frame, with the inlined calls in it,
+//!     passes `max_shared_frame_bytes`: Zig gives each copy's locals
+//!     slots of their own in the caller's frame,
 //!   - and the frame of every frame owner it lands in stays within its
 //!     account's limits, the functions the rule inlines into it adding
-//!     at most `max_owner_added_bytes` (`fit`).
+//!     at most `max_inlined_frame_bytes`, or `max_owner_added_bytes`
+//!     in a build optimized by a profile (`fit`).
+//!
+//! The two limits of a profiled build cut the Zig a large program hands
+//! LLVM by most of it: an owner that would hold hundreds of inlined
+//! copies sheds the largest. They would cost a build with no profile the
+//! small, hot calls the giant owners shed; with a profile, LLVM inlines
+//! those calls itself, where the profile shows them hot. So a build with
+//! no profile keeps the wider limits, and `rig emit --pgo` shows the Zig
+//! a profiled build compiles.
 //!
 //! A generic function, and a member of a generic type, is one
 //! declaration Zig writes once for all its instances, so it is decided
@@ -95,7 +105,8 @@ pub const max_inlined_frame_bytes: u128 = 64 << 10;
 /// each copy's locals and temporaries slots of their own in the caller's
 /// frame, which LLVM does not overlap, and writes and optimizes the body
 /// again at each: one call costs neither, so a function reached by one
-/// call is held only to `max_inlined_frame_bytes`.
+/// call is held only to `max_inlined_frame_bytes`. Only in a build
+/// optimized by a profile (`Limits`).
 pub const max_shared_frame_bytes: u128 = 1 << 10;
 
 /// The most reach the functions the rule inlines may add to the frame
@@ -107,8 +118,33 @@ pub const max_shared_frame_bytes: u128 = 1 << 10;
 /// Where an owner passes it, `fit` stops inlining the largest of the
 /// functions in it until it fits. A marked `inline` function's own part
 /// is held to `max_inlined_frame_bytes`, and to this again in each owner
-/// it lands in.
+/// it lands in. Only in a build optimized by a profile (`Limits`).
 pub const max_owner_added_bytes: u128 = 4 << 10;
+
+/// The limits on the frames of the functions the rule inlines: in a
+/// build optimized by a profile (`ModuleGraph.profiled`), the narrow
+/// ones, whose cost LLVM wins back where the profile shows a call hot;
+/// otherwise the frame of each, and what they add to one owner, are
+/// held to `max_inlined_frame_bytes`.
+const Limits = struct {
+    /// The most reach a function may have when more than one call
+    /// reaches it.
+    shared: u128,
+    /// The most reach the functions the rule inlines may add to one owner.
+    owner: u128,
+
+    fn of(profiled: bool) Limits {
+        return if (profiled)
+            .{ .shared = max_shared_frame_bytes, .owner = max_owner_added_bytes }
+        else
+            .{ .shared = max_inlined_frame_bytes, .owner = max_inlined_frame_bytes };
+    }
+
+    /// The most reach a function that `calls` calls reach may have.
+    fn frame(self: Limits, calls: anytype) u128 {
+        return if (calls > 1) self.shared else max_inlined_frame_bytes;
+    }
+};
 
 /// The most operations an inlined function may expand to at a call, counting
 /// the inlined calls in it (each of them as often as it is called):
@@ -320,6 +356,7 @@ const Pass = struct {
     max: u32,
     /// Whether this build compiles the root module's tests.
     with_tests: bool,
+    limits: Limits,
     /// The calls met so far.
     seq: u32 = 0,
     // Tarjan's, over the functions and the groups: `nodeOf` numbers them.
@@ -748,7 +785,7 @@ const Pass = struct {
     }
 
     /// Whether owner `o`'s account fits: the functions the rule inlines
-    /// into it add at most `max_owner_added_bytes`, its own frame with
+    /// into it add at most `limits.owner`, its own frame with
     /// what marked calls land in it and them stays within
     /// `sema.max_frame_bytes`, and its reach with them within
     /// `sema.max_frame_reach` (`reach_factor` times over). An owner whose
@@ -757,14 +794,14 @@ const Pass = struct {
     /// function's frame Zig never writes: its own values and what marked
     /// calls land in it are checked in each caller's, so only the rule's
     /// part is held here, to `max_inlined_frame_bytes`, and again in each
-    /// caller at each call, to `max_owner_added_bytes` (`added`).
+    /// caller at each call, to `limits.owner` (`added`).
     fn fits(self: *Pass, o: u32) Error!bool {
         if (!self.owners.items[o].compiled) return true;
         if (self.owners.items[o].fun) |v| if (self.fns.items[v].marker == .@"inline") return try self.added(o) <= max_inlined_frame_bytes;
         const auto = try self.added(o);
         const own = self.owners.items[o].own orelse return auto == 0;
         const marked = self.owners.items[o].marked;
-        return auto <= max_owner_added_bytes and own.bytes + marked.bytes + auto <= sema.max_frame_bytes and (own.reach + marked.reach + auto) * sema.reach_factor <= sema.max_frame_reach;
+        return auto <= self.limits.owner and own.bytes + marked.bytes + auto <= sema.max_frame_bytes and (own.reach + marked.reach + auto) * sema.reach_factor <= sema.max_frame_reach;
     }
 
     /// Stop inlining until no function the rule inlines expands to more
@@ -789,8 +826,7 @@ const Pass = struct {
         while (i < self.owners.items.len) {
             const o: u32 = @intCast(i);
             if (self.owners.items[i].fun) |v| {
-                const limit = if (self.fns.items[v].call_sites > 1) max_shared_frame_bytes else max_inlined_frame_bytes;
-                if (self.byRule(v) and try self.frame(v) > limit) {
+                if (self.byRule(v) and try self.frame(v) > self.limits.frame(self.fns.items[v].call_sites)) {
                     try self.uninline(v);
                     continue;
                 }
@@ -1472,6 +1508,7 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph, max: u3
         .owner_base = try a.alloc(u32, mods.len),
         .max = max,
         .with_tests = graph.with_tests,
+        .limits = Limits.of(graph.profiled),
     };
     // Each generic owner's frame at its instances, wherever they are made:
     // the largest, and the parameters some instance binds.
@@ -1514,7 +1551,7 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph, max: u3
         if (!f.eligible or f.used_as_value or pass.isCyclic(@intCast(v)) or f.size > max) continue;
         if (f.drops and f.call_sites > 1) continue;
         const own = pass.owners.items[f.owner].own orelse continue;
-        const limit = if (f.call_sites > 1) max_shared_frame_bytes else max_inlined_frame_bytes;
+        const limit = pass.limits.frame(f.call_sites);
         if (own.reach + pass.owners.items[f.owner].params + pass.owners.items[f.owner].marked.reach > limit or mods[f.module].sema.large_frames.contains(f.pos)) continue;
         f.inlined = true;
     }

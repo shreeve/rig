@@ -7,9 +7,10 @@ source "$ROOT/test/cli/_lib.sh"
 # expect_lacks <text> <substring> <what>
 expect_lacks() { ! grep -qF -- "$2" <<<"$1" || fail "$3: has [$2] in: $1"; }
 
+# emit <file> [options]: the root module's Zig, by `rig emit [options]`.
 emit() {
     local out
-    out=$(rig emit "$1" 2>/dev/null) || fail "rig emit $1"
+    out=$(rig emit "${@:2}" "$1" 2>/dev/null) || fail "rig emit ${*:2} $1"
     printf '%s' "$out"
 }
 
@@ -373,41 +374,35 @@ expect_has "$out" 'pub inline fn calls(' "a body of 40 calls"
 
 # A function holds at most 13 MiB of values on its stack, and Zig puts the
 # frame of an inlined call in its caller's: a function that keeps much,
-# and calls that add more than 4 KiB to a frame (`max_owner_added_bytes`),
-# are not inlined. Each function below is called once, so its 1 KiB
-# frame passes 1 KiB (`max_shared_frame_bytes`) and is still inlined.
-{
-    echo 'fun keeps() -> Int'
-    echo '  a = [10000 of 1]'
-    echo '  a[3]'
-    for i in 1 2 3; do
-        echo
-        echo "fun small$i() -> Int"
-        echo '  a = [128 of 1]'
-        echo '  a[3]'
-    done
-    echo
-    echo 'sub main()'
-    echo '  print(keeps())'
-    echo '  print(small1() + small2() + small3())'
-} >frames.rig
+# and calls that add much to a frame, are not inlined.
+cat >frames.rig <<'RIG'
+fun keeps() -> Int
+  a = [10000 of 1]
+  a[3]
+
+fun small() -> Int
+  a = [2048 of 1]
+  a[3]
+
+sub main()
+  print(keeps())
+  print(small() + small() + small())
+RIG
 out=$(emit frames.rig)
 expect_has "$out" 'pub fn keeps(' "a function with a large frame"
-expect_has "$out" 'pub inline fn small1(' "calls that add 3 KiB to a frame"
-expect_has "$out" 'pub inline fn small3(' "calls that add 3 KiB to a frame"
+expect_has "$out" 'pub inline fn small(' "calls that add 48 KiB to a frame"
 {
-    for i in 1 2 3 4 5 6; do
-        echo "fun small$i() -> Int"
-        echo '  a = [128 of 1]'
-        echo '  a[3]'
-        echo
-    done
+    echo 'fun small() -> Int'
+    echo '  a = [2048 of 1]'
+    echo '  a[3]'
+    echo
     echo 'sub main()'
-    echo '  print(small1() + small2() + small3() + small4() + small5() + small6())'
+    echo -n '  print(small()'
+    for i in 1 2 3 4 5; do echo -n ' + small()'; done
+    echo ')'
 } >frames5.rig
 out=$(emit frames5.rig)
-expect_has "$out" 'pub fn small1(' "calls that would add 6 KiB to a frame"
-expect_has "$out" 'pub inline fn small6(' "calls that would add 6 KiB to a frame, less three"
+expect_has "$out" 'pub fn small(' "calls that would add 96 KiB to a frame"
 
 # A chain of functions that each call the next twice would have Zig analyze
 # the innermost 2^n times: a function that expands to more than
@@ -645,9 +640,13 @@ expect_has "$out" 'pub inline fn built(' "a function that holds a List, called o
 expect_has "$out" 'pub fn taken(' "a function that takes a List, called twice"
 expect_has "$out" 'pub inline fn plain(' "a small function with nothing to drop, called twice"
 
-# A function whose frame passes 1 KiB is inlined only where one call
-# reaches it: Zig gives each copy's locals slots of their own in the
-# caller's frame.
+# A build optimized by a profile (`rig build --pgo`, whose Zig `rig emit
+# --pgo` shows) holds the functions the rule inlines to narrower limits,
+# and a build with no profile does not (`inlining.Limits`).
+#
+# There a function whose frame passes 1 KiB (`max_shared_frame_bytes`) is
+# inlined only where one call reaches it: Zig gives each copy's locals
+# slots of their own in the caller's frame.
 {
     echo 'fun wide(n: Int) -> Int'
     echo '  xs = [200 of n]'
@@ -664,14 +663,17 @@ expect_has "$out" 'pub inline fn plain(' "a small function with nothing to drop,
     echo 'sub main()'
     echo '  print(wide(1) + wide(2) + once(3) + narrow(1) + narrow(2))'
 } >frame.rig
+out=$(emit frame.rig --pgo)
+expect_has "$out" 'pub fn wide(' "profiled: a frame over 1 KiB, called twice"
+expect_has "$out" 'pub inline fn once(' "profiled: a frame over 1 KiB, called once"
+expect_has "$out" 'pub inline fn narrow(' "profiled: a small frame, called twice"
 out=$(emit frame.rig)
-expect_has "$out" 'pub fn wide(' "a frame over 1 KiB, called twice"
-expect_has "$out" 'pub inline fn once(' "a frame over 1 KiB, called once"
-expect_has "$out" 'pub inline fn narrow(' "a small frame, called twice"
+expect_has "$out" 'pub inline fn wide(' "no profile: a frame over 1 KiB, called twice"
 
-# The functions the rule inlines add at most 4 KiB to one frame owner:
-# sixteen calls of a 328-byte frame pass it, so that function is called;
-# three calls of one as large stay inlined.
+# There the functions the rule inlines add at most 4 KiB
+# (`max_owner_added_bytes`) to one frame owner: sixteen calls of a
+# 328-byte frame pass it, so that function is called; three calls of one
+# as large stay inlined.
 cat >owner.rig <<'RIG'
 fun piled(n: Int) -> Int
   xs = [40 of n]
@@ -690,6 +692,31 @@ called fun many(n: Int) -> Int
 sub main()
   print(many(1) + few(1) + few(2) + few(3))
 RIG
+out=$(emit owner.rig --pgo)
+expect_has "$out" 'pub fn piled(' "profiled: sixteen copies of a 328-byte frame in one owner"
+expect_has "$out" 'pub inline fn few(' "profiled: three copies of a 328-byte frame"
 out=$(emit owner.rig)
-expect_has "$out" 'pub fn piled(' "sixteen copies of a 328-byte frame in one owner"
-expect_has "$out" 'pub inline fn few(' "three copies of a 328-byte frame"
+expect_has "$out" 'pub inline fn piled(' "no profile: sixteen copies of a 328-byte frame in one owner"
+
+# Each function below is called once, so its 1 KiB frame is inlined even
+# where it passes 1 KiB; three of them add 3 KiB to `main`, and six would
+# add 6 KiB, so there `fit` stops inlining some until `main` fits.
+{
+    for i in 1 2 3 4 5 6; do
+        echo "fun small$i() -> Int"
+        echo '  a = [128 of 1]'
+        echo '  a[3]'
+        echo
+    done
+    echo 'sub main()'
+    echo '  print(small1() + small2() + small3() + small4() + small5() + small6())'
+} >frames6.rig
+out=$(emit frames6.rig --pgo)
+expect_has "$out" 'pub fn small1(' "profiled: calls that would add 6 KiB to a frame"
+expect_has "$out" 'pub inline fn small6(' "profiled: calls that would add 6 KiB to a frame, less three"
+out=$(emit frames6.rig)
+expect_has "$out" 'pub inline fn small1(' "no profile: calls that add 6 KiB to a frame"
+
+# `rig emit --pgo` takes no profile: the Zig is any profiled build's.
+err=$(rig emit --pgo --pgo-profile=x.profdata frames6.rig 2>&1) && fail "emit with a profile: $err"
+expect_has "$err" 'needs no profile' "emit with a profile"

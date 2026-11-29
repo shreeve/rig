@@ -69,7 +69,7 @@ HELPERS = ("fun bump(s: ?String, at: Int) -> Int\n  i = at\n" + SIX + "  i\n\nsu
 CT_INSTANCE = ("fun bump[k: Int](s: ?String, at: Int) -> Int\n  i = at\n" + SIX + "  i + k - 1\n\nsub main()\n  s = \"abcdefghijklmnopqrstuvwxyz\"\n  n = 0\n"
                + "  n = bump[1](s, 0) + n - bump[1](s, 0)\n" * 120 + "  print(n)\n")
 OVER = "fun inc(x: Int) -> Int\n  x + 1\n\nsub main()\n  n = 0\n" + "  n = inc(n)\n" * 300 + "  print(n)\n"
-UNDER = ("inline fun bump(s: ?String, at: Int) -> Int\n  i = at\n" + SIX + "  i - at\n\nsub main()\n  s = \"abcdefghijklmnopqrstuvwxyz\"\n  n = 0\n"
+UNDER = ("fun bump(s: ?String, at: Int) -> Int\n  i = at\n" + SIX + "  i - at\n\nsub main()\n  s = \"abcdefghijklmnopqrstuvwxyz\"\n  n = 0\n"
          + "  n = n + bump(s, 0)\n" * 250 + "  print(n)\n")
 
 
@@ -98,9 +98,8 @@ def text():
         case("code \"inline budget 300 calls stay inlined\", \"pub inline fn inc(\"",
              ["No count of calls stops inlining: 300 calls of a helper leave it inlined."], OVER),
         case("code \"inline budget 250 calls of six adds stay inlined\", \"pub inline fn bump(\", \"rig.addProven(\"",
-             ["Nor do 250 calls of a marked one holding six proven adds (1,750 inline",
-              "calls in main; unmarked, its copies would pass the 4 KiB the rule may add",
-              "to one frame owner), and the adds stay proven."], UNDER),
+             ["Nor do 250 calls of one holding six proven adds (1,750 inline calls in",
+              "main), and the adds stay proven."], UNDER),
         case("test \"inline budget 250 calls of six adds\", \"1500\", release: true",
              ["What those 1,750 inline calls in main compute."], UNDER),
         case("code \"inline budget marked helper over the size limit\", \"pub inline fn fbump(\", /(?:rig\\.addProven\\([\\s\\S]*?){12}/",

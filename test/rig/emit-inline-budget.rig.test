@@ -2813,11 +2813,10 @@ code "inline budget 300 calls stay inlined", "pub inline fn inc("
     print(n)
 
 code "inline budget 250 calls of six adds stay inlined", "pub inline fn bump(", "rig.addProven("
-  # Nor do 250 calls of a marked one holding six proven adds (1,750 inline
-  # calls in main; unmarked, its copies would pass the 4 KiB the rule may add
-  # to one frame owner), and the adds stay proven.
+  # Nor do 250 calls of one holding six proven adds (1,750 inline calls in
+  # main), and the adds stay proven.
 
-  inline fun bump(s: ?String, at: Int) -> Int
+  fun bump(s: ?String, at: Int) -> Int
     i = at
     if i + 1 <= s.len
       i += 1
@@ -3091,7 +3090,7 @@ code "inline budget 250 calls of six adds stay inlined", "pub inline fn bump(", 
 test "inline budget 250 calls of six adds", "1500", release: true
   # What those 1,750 inline calls in main compute.
 
-  inline fun bump(s: ?String, at: Int) -> Int
+  fun bump(s: ?String, at: Int) -> Int
     i = at
     if i + 1 <= s.len
       i += 1
