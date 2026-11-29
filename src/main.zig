@@ -464,6 +464,10 @@ pub fn main(init: std.process.Init) !void {
     const allocator = std.heap.smp_allocator;
     const io = init.io;
     const env: Env = .{ .map = init.environ_map };
+    // Experiment (branch inline-hot): the hot list's file.
+    if (env.get("RIG_INLINE_HOT")) |path| {
+        @import("inlining.zig").hot_list = std.Io.Dir.cwd().readFileAlloc(io, path, std.heap.smp_allocator, .limited(1 << 24)) catch |e| std.debug.panic("RIG_INLINE_HOT: {s}: {s}", .{ path, @errorName(e) });
+    }
     const args = try init.minimal.args.toSlice(allocator);
     // `rig lsp` serves an editor until it says `exit`.
     if (args.len > 1 and eql(args[1], "lsp")) {

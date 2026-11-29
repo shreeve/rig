@@ -110,6 +110,23 @@ pub const max_shared_frame_bytes: u128 = 1 << 10;
 /// it lands in.
 pub const max_owner_added_bytes: u128 = 4 << 10;
 
+/// Experiment (branch inline-hot): the functions a profile finds hot, one
+/// `file\tname` line each (`RIG_INLINE_HOT` names the file; main reads
+/// it). A hot function is held to `max_inlined_frame_bytes` alone, not
+/// to `max_shared_frame_bytes`, and the owner cap does not count it.
+pub var hot_list: []const u8 = "";
+
+fn listedHot(file: []const u8, name: []const u8) bool {
+    var it = std.mem.tokenizeScalar(u8, hot_list, '\n');
+    while (it.next()) |line| {
+        var p = std.mem.splitScalar(u8, line, '\t');
+        const f = p.first();
+        const n = p.next() orelse continue;
+        if (std.mem.eql(u8, f, file) and std.mem.eql(u8, n, name)) return true;
+    }
+    return false;
+}
+
 /// The most operations an inlined function may expand to at a call, counting
 /// the inlined calls in it (each of them as often as it is called):
 /// otherwise a chain of functions that each call the next twice would make
@@ -134,6 +151,8 @@ const Fn = struct {
     size: u32 = 0,
     /// A parameter or local of it holds a value it drops.
     drops: bool = false,
+    /// Named by the hot list (experiment).
+    hot: bool = false,
     /// Whether the declaration alone allows the rule to inline it.
     eligible: bool,
     /// Its marker: `inline` inlines it at every call, `called` and a
@@ -336,6 +355,8 @@ const Pass = struct {
     // `uninline`: its steps, and the functions and groups it has yet to
     // visit.
     epoch: u32 = 0,
+    /// `largest` passes over hot functions (experiment).
+    skip_hot: bool = false,
     work: std.ArrayList(Callee) = .empty,
     /// The cycles of marked `inline` functions reported.
     cycles: u32 = 0,
@@ -758,12 +779,33 @@ const Pass = struct {
     /// calls land in it are checked in each caller's, so only the rule's
     /// part is held here, to `max_inlined_frame_bytes`, and again in each
     /// caller at each call, to `max_owner_added_bytes` (`added`).
+    /// What the rule inlines into owner `o`, hot functions not counted.
+    fn capAdded(self: *Pass, o: u32) Error!u128 {
+        var total: u128 = 0;
+        for (self.owners.items[o].calls.items) |e| {
+            if (e.callee & group_bit == 0 and self.fns.items[e.callee].hot) continue;
+            total += e.copies * try self.calleeFrame(e.callee);
+        }
+        return total;
+    }
+
+    /// Whether owner `o` fits but for the owner cap.
+    fn fitsUncapped(self: *Pass, o: u32) Error!bool {
+        if (!self.owners.items[o].compiled) return true;
+        if (self.owners.items[o].fun) |v| if (self.fns.items[v].marker == .@"inline") return true;
+        const auto = try self.added(o);
+        const own = self.owners.items[o].own orelse return auto == 0;
+        const marked = self.owners.items[o].marked;
+        return auto <= max_inlined_frame_bytes and own.bytes + marked.bytes + auto <= sema.max_frame_bytes and (own.reach + marked.reach + auto) * sema.reach_factor <= sema.max_frame_reach;
+    }
+
     fn fits(self: *Pass, o: u32) Error!bool {
         if (!self.owners.items[o].compiled) return true;
         if (self.owners.items[o].fun) |v| if (self.fns.items[v].marker == .@"inline") return try self.added(o) <= max_inlined_frame_bytes;
         const auto = try self.added(o);
         const own = self.owners.items[o].own orelse return auto == 0;
         const marked = self.owners.items[o].marked;
+        if (hot_list.len > 0) return try self.capAdded(o) <= max_owner_added_bytes and try self.fitsUncapped(o);
         return auto <= max_owner_added_bytes and own.bytes + marked.bytes + auto <= sema.max_frame_bytes and (own.reach + marked.reach + auto) * sema.reach_factor <= sema.max_frame_reach;
     }
 
@@ -789,7 +831,7 @@ const Pass = struct {
         while (i < self.owners.items.len) {
             const o: u32 = @intCast(i);
             if (self.owners.items[i].fun) |v| {
-                const limit = if (self.fns.items[v].call_sites > 1) max_shared_frame_bytes else max_inlined_frame_bytes;
+                const limit = if (self.fns.items[v].call_sites > 1 and !self.fns.items[v].hot) max_shared_frame_bytes else max_inlined_frame_bytes;
                 if (self.byRule(v) and try self.frame(v) > limit) {
                     try self.uninline(v);
                     continue;
@@ -802,8 +844,17 @@ const Pass = struct {
             // The largest of the functions the rule inlines into it, the
             // first of them in the order of the calls and of a group's
             // functions, through the marked functions it calls.
-            const biggest = (try self.largestIn(o)) orelse
+            self.skip_hot = hot_list.len > 0 and try self.fitsUncapped(o);
+            const found = try self.largestIn(o);
+            const skipped = self.skip_hot;
+            self.skip_hot = false;
+            const biggest = found orelse {
+                if (skipped) {
+                    i += 1;
+                    continue;
+                }
                 std.debug.panic("internal error: {s} does not fit its frame, and the rule inlines nothing into it", .{self.ownerName(o)});
+            };
             try self.uninline(biggest);
         }
     }
@@ -858,11 +909,19 @@ const Pass = struct {
     /// largest it holds, or the first of a group's in its order.
     fn largest(self: *Pass, t: Callee) Error!?u32 {
         if (t & group_bit == 0) {
-            if (self.byRule(t)) return t;
+            if (self.byRule(t)) return if (self.skip_hot and self.fns.items[t].hot) null else t;
             if (self.fns.items[t].marker == .@"inline") return self.largestIn(self.fns.items[t].owner);
             return null;
         }
         const gi = t & ~group_bit;
+        if (self.skip_hot) {
+            var b: ?u32 = null;
+            for (self.groups.items[gi].members.items) |w| {
+                if (!self.byRule(w) or self.fns.items[w].hot) continue;
+                if (b == null or try self.frame(w) > try self.frame(b.?)) b = w;
+            }
+            return b;
+        }
         if (self.groups.items[gi].top) |top| return top.fun;
         var best: ?u32 = null;
         for (self.groups.items[gi].members.items) |w| {
@@ -1514,7 +1573,8 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph, max: u3
         if (!f.eligible or f.used_as_value or pass.isCyclic(@intCast(v)) or f.size > max) continue;
         if (f.drops and f.call_sites > 1) continue;
         const own = pass.owners.items[f.owner].own orelse continue;
-        const limit = if (f.call_sites > 1) max_shared_frame_bytes else max_inlined_frame_bytes;
+        f.hot = hot_list.len > 0 and listedHot(mods[f.module].out_basename, f.name);
+        const limit = if (f.call_sites > 1 and !f.hot) max_shared_frame_bytes else max_inlined_frame_bytes;
         if (own.reach + pass.owners.items[f.owner].params + pass.owners.items[f.owner].marked.reach > limit or mods[f.module].sema.large_frames.contains(f.pos)) continue;
         f.inlined = true;
     }
