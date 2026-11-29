@@ -5,7 +5,7 @@
 # it, for every kind of owner (a function, each instance of a generic one,
 # a closure, a test block, a `drop` body, `main`) and every body that
 # belongs to the owner around it (a `defer` body at each exit, a match
-# arm), each with the calls of a 16 KB helper the rule inlines; and for
+# arm), each with three calls of a 968-byte helper the rule inlines; and for
 # owners that call marked functions in every way a call can (a chain,
 # generic instances, a compile-time value, a method directly and through
 # a box, an iterator, a parameter by value), and owners the rule must
@@ -104,7 +104,7 @@ pkg=$RIG_OUT_DIR/programs/ev
 # in the one build.
 echo 'comptime { _ = &__rig_tests; }' >>"$pkg/__rig_main.zig"
 (cd "$pkg" && zig_once "$PWD/../ev.s" -- . -- "${ZIG:-zig}" build-obj -O Debug -femit-asm="$PWD/../ev.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail "asm: $(cat build.log)"
-python3 check.py accounts.txt "$pkg/../ev.s" -- 16000 \
+python3 check.py accounts.txt "$pkg/../ev.s" -- 2500 \
     '`gen`=gen__func_\d+' \
     '`drop`=Res\.__rig_user_drop' \
     '`plain`=plain' \
@@ -127,6 +127,6 @@ for mode in Debug ReleaseSafe; do
     # accord.
     [[ $mode == Debug ]] || continue
     python3 check.py iv-accounts.txt "$pkg/../iv-$mode.s" -- 0 '`wrapped`=wrapped' '`piled`=piled' || fail "$mode"
-    python3 check.py iv-accounts.txt "$pkg/../iv-$mode.s" -- 40000 '`byrule`=byrule' || fail "$mode"
+    python3 check.py iv-accounts.txt "$pkg/../iv-$mode.s" -- 3000 '`byrule`=byrule' || fail "$mode"
 done
 exit 0

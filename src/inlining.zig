@@ -31,7 +31,8 @@
 //!     in it, passes `max_shared_frame_bytes`: Zig gives each copy's
 //!     locals slots of their own in the caller's frame,
 //!   - and the frame of every frame owner it lands in stays within its
-//!     account's limits (`fit`).
+//!     account's limits, the functions the rule inlines into it adding
+//!     at most `max_owner_added_bytes` (`fit`).
 //!
 //! A generic function, and a member of a generic type, is one
 //! declaration Zig writes once for all its instances, so it is decided
@@ -96,6 +97,18 @@ pub const max_inlined_frame_bytes: u128 = 64 << 10;
 /// again at each: one call costs neither, so a function reached by one
 /// call is held only to `max_inlined_frame_bytes`.
 pub const max_shared_frame_bytes: u128 = 1 << 10;
+
+/// The most reach the functions the rule inlines may add to the frame
+/// of one function, a closure's body, or a `drop` body, each counted at
+/// every call and at every copy Zig writes of it (`added`). Zig writes
+/// and optimizes an inlined body again at each call, and LLVM's work on
+/// a function grows faster than its size: a few owners that would hold
+/// hundreds of inlined copies took most of a large program's build.
+/// Where an owner passes it, `fit` stops inlining the largest of the
+/// functions in it until it fits. A marked `inline` function's own part
+/// is held to `max_inlined_frame_bytes`, and to this again in each owner
+/// it lands in.
+pub const max_owner_added_bytes: u128 = 4 << 10;
 
 /// The most operations an inlined function may expand to at a call, counting
 /// the inlined calls in it (each of them as often as it is called):
@@ -735,7 +748,7 @@ const Pass = struct {
     }
 
     /// Whether owner `o`'s account fits: the functions the rule inlines
-    /// into it add at most `max_inlined_frame_bytes`, its own frame with
+    /// into it add at most `max_owner_added_bytes`, its own frame with
     /// what marked calls land in it and them stays within
     /// `sema.max_frame_bytes`, and its reach with them within
     /// `sema.max_frame_reach` (`reach_factor` times over). An owner whose
@@ -743,15 +756,15 @@ const Pass = struct {
     /// the rule; one this build does not compile fits. A marked `inline`
     /// function's frame Zig never writes: its own values and what marked
     /// calls land in it are checked in each caller's, so only the rule's
-    /// part is held to its 64 KiB here, as it is again in each caller at
-    /// each call (`added`).
+    /// part is held here, to `max_inlined_frame_bytes`, and again in each
+    /// caller at each call, to `max_owner_added_bytes` (`added`).
     fn fits(self: *Pass, o: u32) Error!bool {
         if (!self.owners.items[o].compiled) return true;
         if (self.owners.items[o].fun) |v| if (self.fns.items[v].marker == .@"inline") return try self.added(o) <= max_inlined_frame_bytes;
         const auto = try self.added(o);
         const own = self.owners.items[o].own orelse return auto == 0;
         const marked = self.owners.items[o].marked;
-        return auto <= max_inlined_frame_bytes and own.bytes + marked.bytes + auto <= sema.max_frame_bytes and (own.reach + marked.reach + auto) * sema.reach_factor <= sema.max_frame_reach;
+        return auto <= max_owner_added_bytes and own.bytes + marked.bytes + auto <= sema.max_frame_bytes and (own.reach + marked.reach + auto) * sema.reach_factor <= sema.max_frame_reach;
     }
 
     /// Stop inlining until no function the rule inlines expands to more

@@ -5439,10 +5439,19 @@ that is a recorded fact.
     With the rule above, it takes Trig's release build on the Mac from 9,907 G instructions in Zig
     to 7,509 G and from 14.3 GB at its peak to 11.9 GB;
   - its reach (`accounts.count`), with the inlined calls in it, is at most
-    64 KiB, and no frame owner ([Frame owners](#frame-owners)) gets more
-    than that added by the inlined calls in it, each counted at every
-    call and every copy Zig writes of the call
-    (`max_inlined_frame_bytes`), and no owner's own frame with the reach
+    64 KiB (`max_inlined_frame_bytes`), and no frame owner
+    ([Frame owners](#frame-owners)) gets more than 4 KiB added by the
+    inlined calls in it, each counted at every call and every copy Zig
+    writes of the call (`max_owner_added_bytes`): Zig writes and
+    optimizes an inlined body again at each call, and LLVM's work on a
+    function grows faster than its size, so a few owners holding
+    hundreds of inlined copies took most of a large program's build.
+    With the two rules above, it takes Trig's release build on the Mac
+    from 9,907 G instructions in Zig to 2,920 G and from 14.3 GB at its
+    peak to 8.4 GB; Trig's check, built with `--pgo` as Trig races,
+    retires within 0.3% of the instructions it did on the Mac and up to
+    0.73% more on pup, and without a profile 1.1 to 1.8% more. No
+    owner's own frame with the reach
     of the inlined calls in it passes `sema.max_frame_bytes` (13 MiB),
     since Zig writes an inlined body, its locals and temporaries, again
     at each call, in its caller's frame; a test block, a closure, and a
@@ -5450,7 +5459,7 @@ that is a recorded fact.
     its frame is not large (`large_frames`, which emit also writes
     `noinline`, [Sema](#sema)). What the rule inlines into a marked
     `inline` function lands in each caller of it, at each call and copy,
-    so it counts in the caller's 64 KiB too (`added`), and is the first
+    so it counts in the caller's 4 KiB too (`added`), and is the first
     to stop inlining when that owner does not fit (`largestIn` looks
     through the marked functions it calls); a marked function's own
     values are the account's marked part, which typecheck counted, so
@@ -6467,7 +6476,7 @@ a call itself. Each owner has one account (`sema.Account`,
 
 `accounts.count` holds own + marked to `sema.max_frame_bytes` and their
 reach to `sema.max_frame_reach`. `inlining.decide` fills `auto` and
-keeps it within 64 KiB (`max_inlined_frame_bytes`), own + marked + auto
+keeps it within 4 KiB (`max_owner_added_bytes`), own + marked + auto
 within `sema.max_frame_bytes`, and (own reach + marked reach + auto)
 times `sema.reach_factor` within `sema.max_frame_reach`; it never
 inlines into an owner whose own count is unknown. A function is inlined

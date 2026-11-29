@@ -1,8 +1,9 @@
 # emit: what the programs of test/cli/frames.sh print, whose frame
 # owners' accounts that script checks against the stack Zig's code
-# reserves: an owner of every kind, each calling a 16 KB helper the rule
-# inlines; and owners that call functions marked `inline` in every way a
-# call can. The script reads these programs from the cases' tree.
+# reserves: an owner of every kind, each calling a 968-byte helper the
+# rule inlines three times; and owners that call functions marked
+# `inline` in every way a call can. The script reads these programs from
+# the cases' tree.
 
 test "frames every owner", ''', whole: true
   0
@@ -11,10 +12,10 @@ test "frames every owner", ''', whole: true
   6
 '''
   fun v(i: Int) -> Int
-    t = [2000 of 0]
-    for k in 0..2000
+    t = [120 of 0]
+    for k in 0..120
       t[k] = k + i
-    t[i % 2000]
+    t[i % 120]
 
   fun gen[T](x: T, i: Int) -> Int
     y = x
@@ -151,13 +152,13 @@ test "frames inline callers", ''', whole: true
     a: [20000]Int
 
   obj Mid
-    a: [2600]Int
+    a: [200]Int
 
   inline fun take(b: Big, i: Int) -> Int
     b.a[i % 20000]
 
   fun pick(m: Mid, i: Int) -> Int
-    m.a[i % 2600]
+    m.a[i % 200]
 
   called fun byvalue(b: ?Big, i: Int) -> Int
     take(b, i) + take(b, i + 1)
@@ -174,5 +175,5 @@ test "frames inline callers", ''', whole: true
     wrapped(1)
     piled(1)
     hb = ^Big(a: [20000 of 1])
-    hm = ^Mid(a: [2600 of 3])
+    hm = ^Mid(a: [200 of 3])
     print(byvalue(hb, 1), byrule(hm, 1))

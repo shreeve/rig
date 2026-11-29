@@ -120,7 +120,11 @@ A new session, human or agent, takes these steps in order:
   changes emitted code, so it lands after a board against tsrs and the
   owner's word. Branch `inline-rule-cap` adds, on top, a frame over
   1 KiB inlined only where one call reaches it: 24% fewer instructions
-  in Zig and 11.9 GB at the peak.
+  in Zig and 11.9 GB at the peak. Branch `inline-cap4k` adds, on top of
+  both, at most 4 KiB inlined into any one frame owner: 70.5% fewer
+  instructions in Zig and 8.4 GB at the peak; Trig's check built with
+  `--pgo` within 0.3% on the Mac and up to 0.73% more on pup, 1.1 to
+  1.8% more without a profile.
 - **The docs revamp** (#1393 Learn Rig, #1394 SPEC, #1395 the release
   notes, and this file): the last step before the v0.4.0 tag.
 
