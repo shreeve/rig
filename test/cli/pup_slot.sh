@@ -16,10 +16,12 @@ export PUP_SLOT_LOG=$PWD/slots.log PUP_SLOT_CORRECTNESS=$PWD/corr
 buddy() { echo "Node 0, zone   Normal 1 1 1 1 1 1 1 1 1 $1 0" >"$PWD/buddy"; }
 export PUP_SLOT_BUDDYINFO=$PWD/buddy
 pstate() { ps -o stat= -p "$1" | cut -c1; }
+# named PID NAME: wait (50 ms at a time, up to 5 s) until PID has exec'd as NAME.
+named() { local i; for ((i = 0; i < 100; i++)); do [[ $(ps -o args= -p "$1" 2>/dev/null) == "$2"* ]] && return 0; sleep 0.05; done; fail "$2 never started"; }
 
 bash -c 'exec -a pupslottest-build sleep 60' &
 b=$!
-sleep 0.3
+named $b pupslottest-build
 
 # A board slot with room pauses the build; close resumes it.
 buddy 100
@@ -33,7 +35,7 @@ expect_has "$("$S" state)" "paused=1 running=0 late=0" "state counts the paused,
 # A build that starts in the slot: the guard pauses it and counts it late.
 bash -c 'exec -a pupslottest-build sleep 60' &
 l=$!
-for _ in $(seq 30); do [[ $(pstate $l) == T ]] && break; sleep 0.2; done
+for _ in $(seq 120); do [[ $(pstate $l) == T ]] && break; sleep 0.05; done
 expect_eq "$(pstate $l)" T "a build started in the slot is paused"
 expect_has "$("$S" state)" "late=1" "and counted late"
 out=$("$S" close 7); rc=$?
@@ -81,7 +83,7 @@ expect_has "$(grep 'open 5' slots.log)" 'frag=fragmented' "the threshold is the 
 buddy 100
 bash -c 'exec -a pupslottest-suite sleep 60' &
 s=$!
-sleep 0.3
+named $s pupslottest-suite
 export PUP_SLOT_TMP=$PWD/t3; mkdir -p "$PUP_SLOT_TMP"
 out=$("$S" open 9 5 board 2>&1); rc=$?
 expect_rc $rc 75 "a slot while a suite runs"
@@ -94,7 +96,7 @@ kill $s
 mkdir -p corr
 bash -c 'exec -a pupslottest-corr sleep 60' &
 c=$!
-sleep 0.3
+named $c pupslottest-corr
 start=$(sed 's/^.*) //' /proc/$c/stat | awk '{ print $20 }')
 echo "run $start" >corr/$c
 export PUP_SLOT_TMP=$PWD/t4; mkdir -p "$PUP_SLOT_TMP"
@@ -113,8 +115,8 @@ kill $c
 # when they start inside the slot; every other build is paused.
 bash -c 'exec -a pupslottest-build sleep 60 & wait' &
 o=$!
-sleep 0.3
-ob=$(pgrep -P $o)
+for _ in $(seq 100); do ob=$(pgrep -P $o) && break; sleep 0.05; done
+named $ob pupslottest-build
 export PUP_SLOT_TMP=$PWD/t6; mkdir -p "$PUP_SLOT_TMP"
 out=$(PUP_SLOT_OWNER=$o "$S" open 12 5 ab); rc=$?
 expect_rc $rc 0 "an ab slot with an owner opens"
@@ -122,7 +124,7 @@ expect_eq "$(pstate $ob)" S "the owner's build runs on"
 expect_eq "$(pstate $b)" T "another build is paused"
 bash -c 'exec -a pupslottest-build sleep 60' &
 l=$!
-for _ in $(seq 30); do [[ $(pstate $l) == T ]] && break; sleep 0.2; done
+for _ in $(seq 120); do [[ $(pstate $l) == T ]] && break; sleep 0.05; done
 expect_eq "$(pstate $l)" T "a build outside the owner, started in the slot, is paused"
 expect_eq "$(pstate $ob)" S "the owner's build still runs"
 "$S" close 12 >/dev/null
