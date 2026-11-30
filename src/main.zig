@@ -1142,6 +1142,7 @@ fn buildCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, opts: Option
             .work = try std.fs.path.join(allocator, &.{ dir, "pgo" }),
             .seal = sealTrained,
             .apart = if (pkg.keepsCodeApart()) keepCodeApart else null,
+            .reach = checkCodeReach,
         }, opts.program_args, opts.pgo_profile);
         if (pkg.writesDsym()) writeDsym(allocator, io, out);
         if (home) |h| recordSize(allocator, io, h, dir);
@@ -1287,6 +1288,7 @@ fn buildSplit(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
         std.debug.print("note: emitted Zig is in {s}\n", .{dir});
         std.process.exit(code);
     }
+    if (pkg.keepsCodeApart()) checkCodeReach(allocator, io, exe);
     if (pkg.writesDsym()) writeDsym(allocator, io, exe);
     if (kept) |k| keepBuild(allocator, io, k, exe, zig_cache, &.{});
 }
@@ -1336,6 +1338,7 @@ fn buildApart(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
             std.process.exit(code);
         }
     }
+    checkCodeReach(allocator, io, exe);
     if (pkg.writesDsym()) writeDsym(allocator, io, exe);
     if (kept) |k| keepBuild(allocator, io, k, exe, zig_cache, &.{});
 }
@@ -1423,6 +1426,66 @@ fn keepCodeApart(allocator: std.mem.Allocator, io: std.Io, object: []const u8, a
         at += lc.cmdsize;
     }
     try writeFile(io, apart, bytes);
+}
+
+/// How far an arm64 call (`bl`) reaches either way: 128 MiB.
+const call_reach: u64 = 128 << 20;
+
+/// Fail the build of `exe`, linked from objects whose program section
+/// was kept apart (`keepCodeApart`), when its code spans more than an
+/// arm64 call reaches (`call_reach`), and remove it. Zig's linker carries
+/// a call farther through a stub it makes only for a section marked as
+/// holding instructions, which the program's section is not, so such a
+/// call would land in the wrong code. Within the reach no call needs a
+/// stub. An executable with no program section passes.
+fn checkCodeReach(allocator: std.mem.Allocator, io: std.Io, exe: []const u8) void {
+    const span = codeSpan(allocator, io, exe) orelse return;
+    if (span <= call_reach) return;
+    std.Io.Dir.cwd().deleteFile(io, exe) catch {};
+    fatal("error: `{s}`'s code spans {d} MiB, more than the {d} MiB an arm64 call reaches; Zig's macOS linker cannot carry a call from a preempted program's code that far, so it is not built. Build it with `--release`, which makes less code, or on Linux", .{ exe, span >> 20, call_reach >> 20 });
+}
+
+/// The bytes from the first to the end of the last section of code in
+/// the Mach-O executable `exe`'s `__TEXT` segment, the program's section
+/// (`__rig_text`) among them; null when it has no program section or
+/// cannot be read.
+fn codeSpan(allocator: std.mem.Allocator, io: std.Io, exe: []const u8) ?u64 {
+    const macho = std.macho;
+    const f = std.Io.Dir.cwd().openFile(io, exe, .{}) catch return null;
+    defer f.close(io);
+    var head: [@sizeOf(macho.mach_header_64)]u8 = undefined;
+    if ((f.readPositionalAll(io, &head, 0) catch return null) != head.len) return null;
+    const header = std.mem.bytesToValue(macho.mach_header_64, &head);
+    if (header.magic != macho.MH_MAGIC_64) return null;
+    const cmds = allocator.alloc(u8, header.sizeofcmds) catch return null;
+    defer allocator.free(cmds);
+    if ((f.readPositionalAll(io, cmds, head.len) catch return null) != cmds.len) return null;
+    const code = macho.S_ATTR_PURE_INSTRUCTIONS | macho.S_ATTR_SOME_INSTRUCTIONS;
+    var low: u64 = std.math.maxInt(u64);
+    var high: u64 = 0;
+    var apart = false;
+    var at: usize = 0;
+    for (0..header.ncmds) |_| {
+        if (at + @sizeOf(macho.load_command) > cmds.len) return null;
+        const lc = std.mem.bytesToValue(macho.load_command, cmds[at..][0..@sizeOf(macho.load_command)]);
+        if (lc.cmd == .SEGMENT_64 and at + @sizeOf(macho.segment_command_64) <= cmds.len) {
+            const seg = std.mem.bytesToValue(macho.segment_command_64, cmds[at..][0..@sizeOf(macho.segment_command_64)]);
+            var s = at + @sizeOf(macho.segment_command_64);
+            if (eql(seg.segName(), "__TEXT")) for (0..seg.nsects) |_| {
+                if (s + @sizeOf(macho.section_64) > cmds.len) return null;
+                const sect = std.mem.bytesToValue(macho.section_64, cmds[s..][0..@sizeOf(macho.section_64)]);
+                const program = eql(sect.sectName(), "__rig_text");
+                apart = apart or program;
+                if (program or sect.flags & code != 0) {
+                    low = @min(low, sect.addr);
+                    high = @max(high, sect.addr +| sect.size);
+                }
+                s += @sizeOf(macho.section_64);
+            };
+        }
+        at += lc.cmdsize;
+    }
+    return if (apart) high - low else null;
 }
 
 /// Run the program `rig run` or `rig test` built, by `argv`, with
@@ -1526,7 +1589,7 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
     var largest_frame: u64 = 0;
     var built: usize = 0;
     var inputs = std.crypto.hash.sha2.Sha256.init(.{});
-    hashPart(&inputs, "rig batch 2");
+    hashPart(&inputs, "rig batch 3");
     hashPart(&inputs, if (preempt) "preempt" else "checks");
     // Every program's files, each at its place in the batch
     // (`placeBatchFiles`).
@@ -1674,6 +1737,7 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
             try keepCodeApart(allocator, io, object, apart);
             code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ &.{ env.zig(), "build-exe", mode.zigFlag() }, flags, &.{ "--cache-dir", zig_cache, apart, try allocator.print("-femit-bin={s}", .{entry_bin}) }, libc }));
             if (code != 0) return code;
+            checkCodeReach(allocator, io, entry_bin);
             writeDsym(allocator, io, entry_bin);
         } else {
             const argv = try std.mem.concat(allocator, []const u8, &.{
@@ -1736,7 +1800,7 @@ fn keptBuild(allocator: std.mem.Allocator, io: std.Io, env: Env, zig_cache: []co
             hash.update(bytes);
         }
     };
-    Part.add(&h, "rig build kept 1");
+    Part.add(&h, "rig build kept 2");
     Part.add(&h, identity);
     for (zig_args) |arg| Part.add(&h, arg);
     Part.add(&h, name);
@@ -3321,4 +3385,44 @@ test "the Zig spelling of a renamed Rig name reads back as the name" {
     try rig.writeZigIdent(&w, "rig", .rig);
     try std.testing.expectEqualStrings("@\"rig" ++ names.renamed_mark ++ "\"", w.buffered());
     try std.testing.expectEqualStrings("rig", names.rigName(w.buffered()[2 .. w.buffered().len - 1]));
+}
+
+test "the code span of a Mach-O executable runs from its first section of code to the end of its last" {
+    const macho = std.macho;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Image = extern struct { header: macho.mach_header_64, seg: macho.segment_command_64, text: macho.section_64, apart: macho.section_64 };
+    const base: u64 = 0x1_0000_0000;
+    const section = struct {
+        fn of(name: []const u8, addr: u64, flags: u32) macho.section_64 {
+            var s = std.mem.zeroes(macho.section_64);
+            @memcpy(s.sectname[0..name.len], name);
+            @memcpy(s.segname[0..6], "__TEXT");
+            s.addr = addr;
+            s.size = 0x1000;
+            s.flags = flags;
+            return s;
+        }
+    }.of;
+    var image = std.mem.zeroes(Image);
+    image.header.magic = macho.MH_MAGIC_64;
+    image.header.ncmds = 1;
+    image.header.sizeofcmds = @sizeOf(Image) - @sizeOf(macho.mach_header_64);
+    image.seg.cmd = .SEGMENT_64;
+    image.seg.cmdsize = image.header.sizeofcmds;
+    @memcpy(image.seg.segname[0..6], "__TEXT");
+    image.seg.nsects = 2;
+    image.text = section("__text", base, macho.S_ATTR_PURE_INSTRUCTIONS | macho.S_ATTR_SOME_INSTRUCTIONS);
+    image.apart = section("__rig_text", base + (130 << 20), macho.S_REGULAR);
+    try tmp.dir.writeFile(io, .{ .sub_path = "far", .data = std.mem.asBytes(&image) });
+    image.apart = section("__cstring", base + (130 << 20), macho.S_CSTRING_LITERALS);
+    try tmp.dir.writeFile(io, .{ .sub_path = "plain", .data = std.mem.asBytes(&image) });
+    const far = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/far", .{tmp.sub_path});
+    defer std.testing.allocator.free(far);
+    const plain = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/plain", .{tmp.sub_path});
+    defer std.testing.allocator.free(plain);
+    try std.testing.expectEqual(@as(?u64, (130 << 20) + 0x1000), codeSpan(std.testing.allocator, io, far));
+    try std.testing.expect(codeSpan(std.testing.allocator, io, far).? > call_reach);
+    try std.testing.expectEqual(@as(?u64, null), codeSpan(std.testing.allocator, io, plain));
 }
