@@ -157,8 +157,11 @@ const madv_populate_write = 23;
 /// Faults in the pages of `base[lo..hi]`, a range of a reservation, for
 /// writing (`Table.grow`); the range widens to whole pages, which the
 /// reservation holds. A refusal leaves the pages to fault in as they are
-/// touched, so it is ignored.
+/// touched, so it is ignored. A release build leaves it to the allocator
+/// (`populateTable`), which faults a kept table's 2 MiB pieces wholly
+/// inside the range in huge, as a table that asks gets them.
 fn populate(base: [*]u8, lo: usize, hi: usize) void {
+    if (comptime !leak_checked) return rt.fast_alloc.populateTable(@intFromPtr(base), lo, hi);
     const start = std.mem.alignBackward(usize, @intFromPtr(base) + lo, page);
     const stop = std.mem.alignForward(usize, @intFromPtr(base) + hi, page);
     _ = std.os.linux.madvise(@ptrFromInt(start), stop - start, madv_populate_write);

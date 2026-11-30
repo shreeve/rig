@@ -2541,19 +2541,21 @@ pub fn unreserveTable(p: [*]u8, bytes: usize) bool {
     _ = table_live.fetchSub(1, .monotonic);
     switch (kept) {
         .not_kept => {},
-        .forgotten => len = keptTaken(bytes),
+        .forgotten, .forgotten_advised => len = keptTaken(bytes),
         .keeper_gives_back => return true,
     }
-    giveTableBack(at, len);
+    giveTableBack(at, len, kept == .forgotten_advised);
     return true;
 }
 
 /// Give the `len` bytes at `at`, a Table's range no longer used, back:
 /// its pages to the system, and the range to the next Table
-/// (`unreserveTable`).
-fn giveTableBack(at: usize, len: usize) void {
+/// (`unreserveTable`). A kept Table some of whose pieces asked for huge
+/// pages (`populateTable`) is mapped afresh, as under `always`, which
+/// leaves its range asking for nothing again, as no advice does.
+fn giveTableBack(at: usize, len: usize, advised: bool) void {
     const range: [*]align(huge_page) u8 = @ptrFromInt(at);
-    if (builtin.os.tag == .linux and adviceFor(thpMode(), .small) != .small) {
+    if (builtin.os.tag == .linux and !advised and adviceFor(thpMode(), .small) != .small) {
         std.posix.madvise(range, len, std.os.linux.MADV.DONTNEED) catch {};
     } else if (!mapTableRangeAfresh(range, len)) {
         if (builtin.os.tag == .linux) loseTableRange(range, len);
@@ -2765,8 +2767,17 @@ const KeptTable = struct {
     /// Looks in a row that found its tripwire untouched: it is looked
     /// at once in 2^`idle` turns.
     idle: u8 = 0,
-    /// The turn it is next looked at.
+    /// The turn it is next looked at, and the turn the keeper last saw
+    /// it written further.
     due: u64 = 0,
+    seen: u64 = 0,
+    /// The pieces from `grown_from` to `grown_to` a `grow` faulted in
+    /// huge (`populateTable`), which need no collapse; and whether any
+    /// piece of it asked for huge pages, so its range is mapped afresh
+    /// as it is given back.
+    grown_from: usize = 0,
+    grown_to: usize = 0,
+    advised: bool = false,
     used: bool = false,
     /// The keeper works on it, outside `tables_lock`.
     busy: bool = false,
@@ -2801,7 +2812,7 @@ const keep_period_ns: i96 = std.time.ns_per_ms;
 /// at a busy worker, may put off the keeper's turn.
 const keep_late_ns: i96 = 4 * std.time.ns_per_ms;
 /// The Tables looked at in a turn.
-const keep_looks_most = 64;
+const keep_looks_most = 128;
 /// The bytes filled ahead in a turn, in all: about 250 µs of the
 /// kernel's work (burst), and twice what Trig's Tables grow by in a
 /// millisecond at eight checkers.
@@ -2817,8 +2828,11 @@ const collapse_gap_ns: i96 = 2 * std.time.ns_per_ms;
 /// How far past its tripwire a look reads a Table's pages in a turn,
 /// in windows of a piece each, one `mincore` a window.
 const keep_windows_most = 8;
-/// A Table untouched for a while is looked at once in 2^this turns.
-const keep_idle_most = 6;
+/// A Table untouched for a while is looked at once in 2^this turns: a
+/// Table that grows again after a pause is faulted in by the program
+/// until its next look, so the wait stays short, and a look at an idle
+/// one is a `mincore` of one page, a fraction of a microsecond.
+const keep_idle_most = 3;
 /// The step at least and at most, as a Table grows, and doubled at most
 /// this many times while the program outruns it (`stepFor`).
 const keep_step_least: usize = 16 << 10;
@@ -2896,8 +2910,48 @@ fn reserveKept(bytes: usize) ?[*]align(huge_page) u8 {
     return @ptrFromInt(at);
 }
 
+/// Fault in the pages of the bytes `lo` to `hi` of the reserved Table at
+/// `base` for writing (`MADV_POPULATE_WRITE`), as `table.zig`'s `grow`
+/// does for the slots it pushes at once; the range widens to whole
+/// pages. A kept Table's pieces wholly inside it ask for huge pages
+/// first (`MADV_HUGEPAGE`), while a reading has free blocks for them and
+/// `huge_floor` more (`hugeFreeFor`), so they fault in 2 MiB at a time,
+/// as a Table that asks does: the pages are committed either way, and
+/// small, each 2 MiB would take 512 faults on the program's thread where
+/// a Table that asked takes one, and a collapse later. The keeper then
+/// takes them as collapsed (`grown_from`), and the Table's range is
+/// mapped afresh as it is given back (`giveTableBack`). A refusal (a
+/// kernel before 5.14) leaves the pages to fault in as they are written.
+pub fn populateTable(base: usize, lo: usize, hi: usize) void {
+    if (builtin.os.tag != .linux) return;
+    const page = std.heap.pageSize();
+    const start = std.mem.alignBackward(usize, base + lo, page);
+    const stop = std.mem.alignForward(usize, base + hi, page);
+    const first = std.mem.alignForward(usize, start, huge_page);
+    const last = std.mem.alignBackward(usize, stop, huge_page);
+    if (last > first and keeping.load(.monotonic) and keptAt(base) and hugeFreeFor((last - first) / huge_page)) {
+        tables_lock.lock();
+        for (keeper.tables[0..keeper.high]) |*t| if (t.used and t.start == base) {
+            t.advised = true;
+            t.grown_from = (first - base) / huge_page;
+            t.grown_to = (last - base) / huge_page;
+        };
+        tables_lock.unlock();
+        _ = std.os.linux.madvise(@ptrFromInt(first), last - first, std.os.linux.MADV.HUGEPAGE);
+    }
+    _ = std.os.linux.madvise(@ptrFromInt(start), stop - start, madv_populate_write);
+}
+
+/// Whether the Table at `base` is kept.
+fn keptAt(base: usize) bool {
+    tables_lock.lock();
+    defer tables_lock.unlock();
+    for (keeper.tables[0..keeper.high]) |t| if (t.used and t.start == base) return true;
+    return false;
+}
+
 /// What `forgetKept` did with a Table given back.
-const Forgot = enum { not_kept, forgotten, keeper_gives_back };
+const Forgot = enum { not_kept, forgotten, forgotten_advised, keeper_gives_back };
 
 /// The Table at `at` is given back, under `tables_lock`: the keeper
 /// forgets it, or, as it works on it now, gives its range back once its
@@ -2910,9 +2964,10 @@ fn forgetKept(at: usize) Forgot {
             t.dropped = true;
             return .keeper_gives_back;
         }
+        const advised = t.advised;
         t.* = .{};
         while (k.high > 0 and !k.tables[k.high - 1].used) k.high -= 1;
-        return .forgotten;
+        return if (advised) .forgotten_advised else .forgotten;
     }
     return .not_kept;
 }
@@ -2967,12 +3022,19 @@ fn keepTurn(now: i96) void {
         next.busy = false;
         tables_lock.lock();
         const dropped = t.dropped;
+        const advised = t.advised;
         if (dropped) {
             t.* = .{};
             while (k.high > 0 and !k.tables[k.high - 1].used) k.high -= 1;
-        } else t.* = next;
+        } else {
+            // What a `grow` recorded meanwhile (`populateTable`) stays.
+            next.advised = advised;
+            next.grown_from = t.grown_from;
+            next.grown_to = t.grown_to;
+            t.* = next;
+        }
         tables_lock.unlock();
-        if (dropped) giveKeptBack(was.start, keptTaken(was.len));
+        if (dropped) giveKeptBack(was.start, keptTaken(was.len), advised);
     }
     if (turn.collapsed) k.last_collapse = now;
     k.cursor += j;
@@ -2993,6 +3055,12 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
     const piece = plan.collapse orelse return n;
     if (!turn.may_collapse) return n;
     const at = t.start + piece * huge_page;
+    if (piece >= t.grown_from and piece < t.grown_to) {
+        // Faulted in huge by a `grow`.
+        n.collapsed = piece + 1;
+        n.fails = 0;
+        return n;
+    }
     if (!wholeResident(at)) {
         n.collapsed = piece + 1;
         n.fails = 0;
@@ -3068,7 +3136,7 @@ const Plan = struct { next: KeptTable, fill_from: usize = 0, fill_to: usize = 0,
 /// of `page` bytes:
 ///
 /// - Untouched past its tripwire: nothing to fill, and it is looked at
-///   again in 2, 4, ... 64 turns (`keep_idle_most`), its step halved
+///   again in 2, 4, then every 8 turns (`keep_idle_most`), its step halved
 ///   each time.
 /// - Written past it: the frontier moves to the end of what the look
 ///   found, and it is filled ahead from there by a step (`stepFor`),
@@ -3093,8 +3161,13 @@ fn planTable(t: KeptTable, look: Look, fill_left: usize, turn: u64, page: usize)
         if (look.lead > page) n.boost = @min(t.boost + 1, keep_boost_most);
         n.written = t.filled + look.lead;
         n.filled = n.written;
+        n.seen = turn;
+        // What it was written by a turn since the keeper last saw it move,
+        // twice over: the fill then reaches past the next turn's writes.
+        const rate = (n.written -| t.written) / @max(1, turn -| t.seen);
+        const step = @min(@max(stepFor(n.written, n.boost, page), std.mem.alignForward(usize, 2 * rate, page)), huge_page);
         if (!look.past and n.written < t.len) {
-            const to = @min(t.len, n.written + @min(stepFor(n.written, n.boost, page), fill_left));
+            const to = @min(t.len, n.written + @min(step, fill_left));
             if (to > n.written) {
                 plan.fill_from = n.written;
                 plan.fill_to = to;
@@ -3174,12 +3247,12 @@ fn keepCollapse(p: usize) Collapse {
 
 /// Give back the range of a kept Table dropped while the keeper worked
 /// on it (`forgetKept`).
-fn giveKeptBack(at: usize, taken: usize) void {
+fn giveKeptBack(at: usize, taken: usize, advised: bool) void {
     if (builtin.is_test) if (keep_fake_for_test) |f| {
         f.given_back = at;
         return;
     };
-    giveTableBack(at, taken);
+    giveTableBack(at, taken, advised);
 }
 
 /// Test only: what a test calls as a collapse begins, and the pages the
@@ -6199,9 +6272,10 @@ test "the keeper never collapses a kept Table's frontier piece or the piece behi
     plan = planTable(full, .{ .lead = page }, keep_fill_most, 1, page);
     try std.testing.expectEqual(@as(?usize, null), plan.collapse);
     try std.testing.expectEqual(plan.fill_from, plan.fill_to);
-    // The step, with the program at its tripwire.
+    // The step, with the program at its tripwire, a page past where the
+    // keeper last saw it a turn ago.
     for ([_]usize{ 4 << 10, 64 << 10, 256 << 10, 1 * mib, 2 * mib, 8 * mib, 100 * mib }) |w| {
-        const at: KeptTable = .{ .len = 1 << 30, .filled = w - page, .used = true };
+        const at: KeptTable = .{ .len = 1 << 30, .filled = w - page, .written = w - page, .used = true };
         const p = planTable(at, .{ .lead = page }, keep_fill_most, 1, page);
         const step = p.fill_to - p.fill_from;
         try std.testing.expectEqual(w, p.fill_from);
@@ -6235,11 +6309,43 @@ test "the keeper never collapses a kept Table's frontier piece or the piece behi
     try std.testing.expectEqual(plan.fill_from, plan.fill_to);
 }
 
-test "the keeper looks at a Table whose tripwire is untouched in 2, 4, ... 64 turns, and every turn once it moves or has a piece to collapse" {
+test "the keeper fills a Table ahead by at least twice what it was written by a turn since its last look, up to 2 MiB" {
+    const page: usize = 4096;
+    const mib: usize = 1 << 20;
+    // 600 KiB written in the 3 turns since the keeper last saw it move.
+    const t: KeptTable = .{ .len = 1 << 30, .filled = 1 * mib, .written = 1 * mib - 600 * 1024 + page, .seen = 7, .used = true };
+    const p = planTable(t, .{ .lead = page }, keep_fill_most, 10, page);
+    try std.testing.expectEqual(@as(u64, 10), p.next.seen);
+    try std.testing.expect(p.fill_to - p.fill_from >= 400 * 1024);
+    try std.testing.expect(p.fill_to - p.fill_from <= huge_page);
+    const fast: KeptTable = .{ .len = 1 << 30, .filled = 64 * mib, .written = 32 * mib, .seen = 9, .used = true };
+    try std.testing.expectEqual(huge_page, planTable(fast, .{ .lead = page }, keep_fill_most, 10, page).fill_to - (64 * mib + page));
+}
+
+test "the keeper takes the pieces a grow faulted in huge as collapsed, with no collapse" {
+    const mib: usize = 1 << 20;
+    var f: FakePages = .{ .base = fake_base };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    tables_lock.lock();
+    keeper.tables[0].grown_from = 1;
+    keeper.tables[0].grown_to = 3;
+    keeper.tables[0].advised = true;
+    tables_lock.unlock();
+    f.write(0, 11 * mib);
+    _ = keepTurnsForTest(1 << 40, 8);
+    try std.testing.expectEqualSlices(usize, &.{ 0, 3 }, f.collapsed_at[0..f.collapses]);
+    const t = keptForTest(f.base).?;
+    try std.testing.expectEqual(@as(usize, 4), t.collapsed);
+    try std.testing.expect(t.advised);
+    try std.testing.expectEqual(Forgot.forgotten_advised, forgetForTest(f.base));
+}
+
+test "the keeper looks at a Table whose tripwire is untouched in 2, 4, then every 8 turns, and every turn once it moves or has a piece to collapse" {
     const page: usize = 4096;
     var t: KeptTable = .{ .len = 64 << 20, .filled = 8 * page, .written = 4 * page, .used = true };
     var turn: u64 = 10;
-    for ([_]u64{ 2, 4, 8, 16, 32, 64, 64 }) |wait| {
+    for ([_]u64{ 2, 4, 8, 8 }) |wait| {
         const p = planTable(t, .{ .lead = 0 }, keep_fill_most, turn, page);
         try std.testing.expectEqual(turn + wait, p.next.due);
         try std.testing.expectEqual(t.filled, p.next.filled);
@@ -6326,7 +6432,7 @@ test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fe
     try std.testing.expectEqual(@as(usize, 3), f.collapses);
     // On Linux the reading itself, from /proc/buddyinfo: at the floor,
     // none. The Table, untouched since its pieces were collapsed, is
-    // looked at once in up to 64 turns; once it has seen the program
+    // looked at once in up to 8 turns; once it has seen the program
     // write on, a piece held back by the reading keeps it due every
     // turn, and it is collapsed at the first turn with blocks for it.
     const linux = builtin.os.tag == .linux;
@@ -6700,4 +6806,36 @@ test "on Linux a kept Table dropped while the keeper collapses its piece is give
     defer _ = unreserveTable(u, 8 * mib);
     try std.testing.expectEqual(@intFromPtr(t), @intFromPtr(u));
     for (u[0 .. 6 * mib]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
+}
+
+test "on Linux a grow of a kept Table faults its pieces wholly inside what it pushes in huge, which the keeper does not collapse again, and the Table's range given back asks for nothing" {
+    if (!keeperRunsHereForTest()) return error.SkipZigTest;
+    const mib: usize = 1 << 20;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    keeper.* = .{};
+    defer keeper.* = .{};
+    keeping.store(true, .monotonic);
+    defer keeping.store(false, .monotonic);
+    const t = reserveTable(16 * mib).?;
+    const at = @intFromPtr(t);
+    // From 1 MiB to 9 MiB: pieces 1 to 3 whole.
+    populateTable(at, 1 * mib, 9 * mib);
+    try std.testing.expectEqual(8 * mib, try residentForTest(t + 1 * mib, 8 * mib));
+    try std.testing.expect(try advisedHugeForTest(at + 2 * mib));
+    try std.testing.expect(!try advisedHugeForTest(at));
+    try std.testing.expect(!try advisedHugeForTest(at + 8 * mib));
+    try std.testing.expectEqual(3 * huge_page, (try mappingForTest(at + 2 * mib)).huge);
+    @memset(t[0 .. 1 * mib], 3);
+    _ = keepTurnsForTest(1 << 40, 8);
+    const k = keptForTest(at).?;
+    try std.testing.expectEqual(@as(usize, 1), k.grown_from);
+    try std.testing.expectEqual(@as(usize, 4), k.grown_to);
+    try std.testing.expect(k.collapsed >= 2);
+    try std.testing.expect(unreserveTable(t, 16 * mib));
+    const u = reserveTable(16 * mib).?;
+    defer _ = unreserveTable(u, 16 * mib);
+    try std.testing.expectEqual(at, @intFromPtr(u));
+    try std.testing.expect(!try advisedHugeForTest(at + 2 * mib));
+    for (u[0 .. 9 * mib]) |byte| try std.testing.expectEqual(@as(u8, 0), byte);
 }
