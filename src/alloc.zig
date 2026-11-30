@@ -7233,10 +7233,13 @@ test "on Linux while Tables are kept a new segment and span segment ask for noth
     try std.testing.expect(last > first);
     try std.testing.expect(try advisedSmallForTest(first));
     try std.testing.expectEqual(last - first, after - before);
+    // The segment's advice is as it was before the reading: an earlier
+    // test's withdrawal may have left the whole region small already.
+    const was_small = try advisedSmallForTest(p);
     huge_asked.store(true, .monotonic);
     useBuddyinfoForTest(buddyinfo_fragmented);
     try std.testing.expect(!hugeFree());
-    try std.testing.expect(!try advisedSmallForTest(p));
+    try std.testing.expectEqual(was_small, try advisedSmallForTest(p));
     freeLarge(&h, span, 8 * mib);
     trimAllForTest(&h);
 }
