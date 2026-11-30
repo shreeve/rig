@@ -13,11 +13,11 @@
 //!   `reserveTable`), elsewhere a mapping of its own. On Linux its first 2 MiB keep small
 //!   pages and the rest asks for huge ones while the system has free
 //!   2 MiB blocks to spare (`reserve`); in a program with a preemption
-//!   monitor, under `madvise` for huge pages, it asks for nothing, and
-//!   the allocator's keeper fills it ahead and makes each 2 MiB piece
-//!   wholly written a huge page (`alloc.zig`, `keepTables`), so it holds
-//!   no more than the keeper's step past what it has written (an eighth
-//!   of it, 16 to 256 KiB, `stepFor`). `push` is
+//!   monitor, under `madvise` for huge pages, once a huge fault on the
+//!   host has fallen back to small pages, it asks for nothing, and the
+//!   allocator's keeper fills it ahead and makes each 2 MiB piece wholly
+//!   written a huge page (`alloc.zig`, `keepTables`), so no fault of the
+//!   program's compacts memory for it. `push` is
 //!   the same either way. The system gives each page as zeros when it is
 //!   first touched, so a slot never written costs no
 //!   memory. It is never one of `alloc.zig`'s blocks, which are reused
@@ -121,12 +121,13 @@ const huge: usize = 2 << 20;
 /// the heap that reserved it does much of the program's work
 /// (`tableWaits`), and whose advice a later reading that finds the
 /// blocks gone withdraws (`withdrawHuge`); where the program runs a
-/// preemption monitor, it asks for nothing and the table is kept
-/// (`reserveKept`): its first 2 MiB and the rest fault small pages, the
-/// monitor's thread faults them in ahead of the writes, and each 2 MiB
-/// piece wholly written behind the one being written becomes a huge
-/// page (`keepTables`). A debug build, and any table it cannot place,
-/// maps its own, whose advice lasts its life.
+/// preemption monitor, once a huge fault on the host has fallen back,
+/// it asks for nothing and the table is kept (`reserveKept`), as are
+/// those reserved before, whose advice is withdrawn: their pages fault
+/// small, the monitor's thread faults them in ahead of the writes, and
+/// each 2 MiB piece wholly written behind the one being written becomes
+/// a huge page (`keepTables`). A debug build, and any table it cannot
+/// place, maps its own, whose advice lasts its life.
 fn reserve(bytes: usize) [*]align(page) u8 {
     if (comptime !leak_checked) if (rt.fast_alloc.reserveTable(bytes)) |p| return p;
     const prot: std.posix.PROT = .{ .READ = true, .WRITE = true };

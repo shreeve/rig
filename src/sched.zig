@@ -1671,9 +1671,11 @@ fn stopMonitor() void {
 /// that the rule above hurries; 1 ms while any worker runs a fiber; and
 /// twice as long each period every worker spends without, up to 10 ms.
 /// After its look it gives the allocator's keeper its turn
-/// (`fast_alloc.keepTables`), which fills kept Tables ahead and makes
-/// their whole pieces huge pages, a millisecond's work at most, put off
-/// while it hurries. It ends as `main` ends (`stopMonitor`).
+/// (`fast_alloc.keepTables`), put off while it hurries: until a huge
+/// fault on the host falls back to small pages, a reading of their count
+/// once in 4 ms; from then, filling kept Tables ahead and making their
+/// whole pieces huge pages, a millisecond's work at most. It ends as
+/// `main` ends (`stopMonitor`).
 fn watchSlices(slice: i96, wait: i96) void {
     var seen: [max_workers]u32 = @splat(0);
     var since: [max_workers]i96 = @splat(0);
@@ -4336,7 +4338,8 @@ fn initWorker(i: usize) void {
 fn startWorkers() void {
     started.* = true;
     // The monitor starts with the workers, now or on worker 1 (`startRest`),
-    // and the Tables reserved from now are kept on its thread.
+    // and the Tables reserved from now are its keeper's to keep once huge
+    // faults fall back.
     if (preempt and !deterministic.*) rt.fast_alloc.startKeeper();
     const n = if (deterministic.*) 1 else @min(workerCount(), all_workers.*.len);
     const ws = all_workers.*[0..n];

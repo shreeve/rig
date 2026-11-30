@@ -805,11 +805,16 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   each interrupting the call. As `main` ends, `runMain` wakes it and
   waits for it to end before it frees the workers (`stopMonitor`).
   After each look, on Linux, the monitor gives the allocator's keeper
-  its turn (`alloc.keepTables`): it faults each growing Table's next
-  pages in ahead of the program and makes each 2 MiB piece the
-  program has wholly written a huge page, at most one a turn and none
-  within 2 ms of the last (INTERNALS, "Tables"), so the workers never
-  fault a huge page in nor wait on compaction for one.
+  its turn (`alloc.keepTables`). Until a 2 MiB huge fault on the host
+  falls back to small pages, the turn reads the count of those fallen
+  back (`hugepages-2048kB/stats/anon_fault_fallback`, about 2 µs) once
+  in 4 ms, and Tables ask for huge pages as they are reserved. At the
+  first count past its first it switches, once: the advice of every
+  range that asked is withdrawn, and from then the keeper faults each
+  growing Table's next pages in ahead of the program and makes each
+  2 MiB piece the program has wholly written a huge page, at most one
+  a turn and none within 2 ms of the last (INTERNALS, "Tables"), so the
+  workers never wait on compaction for one.
 - **The handler** stops the fiber only where its program counter is in
   the program's own code, the section `rig_text` (`__TEXT,__rig_text` on
   the Mac), and its worker holds no lock: there the fiber is at a point
