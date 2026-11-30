@@ -55,6 +55,11 @@ A new session, human or agent, takes these steps in order:
   [CHANGELOG.md](CHANGELOG.md), and
   [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md) migrates a 0.2 program
   to 0.3 and, in its last section, a 0.3.0 program to 0.4.0.
+  One known limit: a preempted program whose code spans more than 128
+  MiB does not build on arm64 macOS, as Zig 0.17's linker carries no
+  call that far from Rig's program section; Rig rejects it, Trig's
+  debug test pack among them (136 MiB). The fix is the first item of
+  Next.
 - **Trig against tsrs:** Trig beats tsrs in all 64 cells on pup, on one
   full board (slot 777: 64 win, 0 level, 0 loss), and in every cell of
   the Mac board of the same build (56 of 56 exact cells, 7 of 7 fast
@@ -140,20 +145,25 @@ Nothing else is on a branch. Decided and not built:
 
 ## Next, in order
 
-1. **The v1.0 language list,** under review by the owner
+1. **Mac builds past 128 MiB of code:** a design round for keeping the
+   program's section apart and reachable (stubs for it, Apple's linker,
+   or marking its code another way), so Trig's debug test pack builds on
+   the Mac again; and a report to Zig, its text shown to the owner first
+   (`~/Data/Code/Claude/rig/rig/zig-macho-thunks-report.md`).
+2. **The v1.0 language list,** under review by the owner
    (`~/Data/Code/Claude/rig/rig/v1-review/SYNTHESIS.md`, not yet
    approved): did-you-mean errors that name the std function, one
    spelling each for constructors and membership, `for k, v` over a
    Map, typed std error sets, checked format specs in templates, and
    the rest of its list.
-2. **The slow rows** kept for larger wins
+3. **The slow rows** kept for larger wins
    (`~/Data/Code/Claude/rig/rig/slow-rows-ledger.md`), each back to
    level or better.
-3. **HashMap's layout:** a String key's slot of 40 bytes and no
+4. **HashMap's layout:** a String key's slot of 40 bytes and no
    prefetch, where text-key rows trail zig-hash 1.2 to 2.6 times.
-4. **Checks the checker proves,** through handles into stores
+5. **Checks the checker proves,** through handles into stores
    (docs/ROADMAP.md).
-5. **The LLVM backend,** planned for December 2026 (docs/ROADMAP.md).
+6. **The LLVM backend,** planned for December 2026 (docs/ROADMAP.md).
 
 Waiting on the owner's go, each in a fresh session:
 
