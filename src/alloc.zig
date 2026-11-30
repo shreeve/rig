@@ -7278,7 +7278,8 @@ test "on Linux the keeper makes a heap's piece, once the heap has moved two piec
     const before = try anonHugeForTest();
     try std.testing.expectEqual(RunCollapse.collapsed, collapseRun(&r, false, &tries));
     try std.testing.expectEqual(huge_page, try anonHugeForTest() - before);
-    for (bytes[0 .. 2 * mib]) |byte| try std.testing.expectEqual(@as(u8, 4), byte);
+    // Its bytes past the segment's header, which the test wrote over them.
+    for (bytes[@sizeOf(Segment) .. 2 * mib]) |byte| try std.testing.expectEqual(@as(u8, 4), byte);
     // Piece 1, the lag piece until now, a trim gave a page of.
     followRun(&r, a + segment_size, segment_size, a + segment_size + 2 * mib);
     try std.testing.expectEqual(@as(?usize, a + 2 * mib), r.first());
