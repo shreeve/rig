@@ -3239,7 +3239,9 @@ fn leftSmall(piece: usize, spans: bool) bool {
         const seg = spanSegmentOf(piece);
         if (seg.huge_pieces.load(.monotonic) >> @intCast((piece - @intFromPtr(seg)) / huge_page) & 1 != 0) return true;
     } else {
-        const s = segmentOf(@ptrFromInt(piece));
+        // Its segment: a piece may start at the header's page, which no
+        // block lies in (`segmentOf`).
+        const s: *Segment = @ptrFromInt(piece & ~(segment_size - 1));
         if (@atomicLoad(u8, &s.trimmed, .monotonic) >> @intCast((piece - @intFromPtr(s)) / huge_page) & 1 != 0) return true;
     }
     return !halfResident(piece);
@@ -7271,8 +7273,11 @@ test "on Linux the keeper makes a heap's piece, once the heap has moved two piec
     followRun(&r, a + segment_size, segment_size, a + segment_size + 64 * 1024);
     try std.testing.expectEqual(@as(?usize, a), r.first());
     var tries: usize = 0;
+    // The process's huge pages, before and after: the range's mapping may
+    // join others of the process.
+    const before = try anonHugeForTest();
     try std.testing.expectEqual(RunCollapse.collapsed, collapseRun(&r, false, &tries));
-    try std.testing.expectEqual(huge_page, (try mappingForTest(a)).huge);
+    try std.testing.expectEqual(huge_page, try anonHugeForTest() - before);
     for (bytes[0 .. 2 * mib]) |byte| try std.testing.expectEqual(@as(u8, 4), byte);
     // Piece 1, the lag piece until now, a trim gave a page of.
     followRun(&r, a + segment_size, segment_size, a + segment_size + 2 * mib);
