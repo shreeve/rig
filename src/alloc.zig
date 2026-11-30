@@ -6936,6 +6936,16 @@ test "Tables are kept only on Linux, under `madvise` for huge pages with a `defr
     }
 }
 
+/// Test only: the bytes of the process in huge pages
+/// (/proc/self/smaps_rollup, `AnonHugePages`).
+fn anonHugeForTest() !usize {
+    var buf: [4096]u8 = undefined;
+    const text = readSmallFile("/proc/self/smaps_rollup", &buf);
+    const at = std.mem.indexOf(u8, text, "AnonHugePages:") orelse return error.NoSmaps;
+    var words = std.mem.tokenizeScalar(u8, text[at + "AnonHugePages:".len ..], ' ');
+    return (try std.fmt.parseInt(usize, words.next() orelse return error.NoSmaps, 10)) << 10;
+}
+
 /// Test only: the mapping that holds `p`, from /proc/self/smaps: its
 /// bounds, and its bytes in huge pages (`AnonHugePages`).
 fn mappingForTest(p: usize) !struct { lo: usize, hi: usize, huge: usize } {
@@ -7209,13 +7219,20 @@ test "on Linux while Tables are kept a new segment and span segment ask for noth
     try std.testing.expect(s.kept and s.huge);
     try std.testing.expect(!try advisedHugeForTest(p));
     try std.testing.expectEqual(@as(usize, 0), try residentForTest(@ptrFromInt(p), page_size));
+    // The process's huge pages, before and after: the range's mapping
+    // may join others that asked for small pages, of earlier tests.
+    const before = try anonHugeForTest();
     const span = allocLarge(&h, 8 * mib).?;
+    const after = try anonHugeForTest();
     try std.testing.expect(isSpan(@intFromPtr(span)));
     try std.testing.expect(spanSegmentOf(@intFromPtr(span)).kept);
     const at = @intFromPtr(span);
+    const filled = likelyFilled(8 * mib - 2 * mib);
     const first = std.mem.alignForward(usize, at, huge_page);
+    const last = std.mem.alignBackward(usize, at + filled, huge_page);
+    try std.testing.expect(last > first);
     try std.testing.expect(try advisedSmallForTest(first));
-    try std.testing.expectEqual(huge_page, (try mappingForTest(first)).huge);
+    try std.testing.expectEqual(last - first, after - before);
     huge_asked.store(true, .monotonic);
     useBuddyinfoForTest(buddyinfo_fragmented);
     try std.testing.expect(!hugeFree());
