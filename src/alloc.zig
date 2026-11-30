@@ -85,9 +85,8 @@
 //! (`keepTables`), so a Table holds no more than a step it has not
 //! written, where a huge page held up to 2 MiB. So are the segments and
 //! span segments mapped meanwhile: they ask for nothing, their heap
-//! faults them in as it does segments of small pages, and the keeper
-//! makes each piece the heap has moved past, one behind, a huge page
-//! (`keepHeaps`).
+//! faults them in a window at a time (`faultKept`), and the keeper
+//! makes each piece the heap has moved past a huge page (`keepHeaps`).
 //! Reserved Tables (`table.zig`) take ranges of an address space of
 //! their own, which none of this touches (`reserveTable`). On the Mac,
 //! `os.exit` may unmap the segments' region and the Tables' regions on
@@ -206,6 +205,16 @@ const prefault_windows_from: usize = 64 << 20;
 /// segment of small pages, in bytes and in pages.
 const prefault_window: usize = 1 << 20;
 const window_pages = prefault_window / page_size;
+
+/// What a kept segment's heap that has taken less than
+/// `prefault_windows_from` faults in at once (`faultKept`), in pages:
+/// 256 KiB.
+const kept_window_pages = 4;
+
+comptime {
+    std.debug.assert((2 << 20) / page_size % window_pages == 0);
+    std.debug.assert(window_pages % kept_window_pages == 0);
+}
 
 /// Of a large block's pages, how many bytes to fault in at once: a List
 /// that doubles into a block fills, on average, its old elements and
@@ -598,8 +607,8 @@ pub const Heap = struct {
         // segment's first window, or alone, each page then faulting in
         // as its class takes it (`faultFresh`).
         const windows = h.taken >= prefault_windows_from;
-        if (!huge) prefault(h, @intFromPtr(s), if (windows) prefault_window else std.heap.pageSize());
-        s.* = .{ .heap = h, .used = 2, .huge = huge, .kept = kept, .faulted = if (windows) window_pages else 0 };
+        if (!huge and !kept) prefault(h, @intFromPtr(s), if (windows) prefault_window else std.heap.pageSize());
+        s.* = .{ .heap = h, .used = 2, .huge = huge, .kept = kept, .faulted = if (windows and !kept) window_pages else 0 };
         @atomicStore(?*Segment, &h.segment, s, .release);
         h.faultFresh(s, @intFromPtr(s) + page_size, fill);
         return @intFromPtr(s) + page_size;
@@ -625,11 +634,30 @@ pub const Heap = struct {
     /// `prefault_window`, which the heap's classes take next.
     fn faultFresh(h: *Heap, s: *Segment, page: usize, fill: usize) void {
         if (builtin.os.tag != .linux or s.huge) return;
+        if (s.kept) return faultKept(h, s, page);
         if (h.taken < prefault_windows_from) return prefault(h, page, fill);
         const k = (page - @intFromPtr(s)) / page_size;
         if (k < s.faulted) return;
         const end = (k / window_pages + 1) * window_pages;
         prefault(h, page, (end - k) * page_size);
+        s.faulted = end;
+    }
+
+    /// Fault in ahead `page` of `s`, a kept segment (`Segment.kept`), with
+    /// the rest of its window, whatever its heap does (`faultsAhead`): a
+    /// segment that asked for huge pages would have faulted in 2 MiB at
+    /// its first write, and its window, `kept_window_pages` until the
+    /// heap has taken `prefault_windows_from` and then
+    /// `window_pages`, never passes the piece's end. So the heap takes
+    /// no trap of its own in it but its header's, and holds at most a
+    /// window it has not handed out.
+    fn faultKept(h: *Heap, s: *Segment, page: usize) void {
+        const k = (page - @intFromPtr(s)) / page_size;
+        if (k < s.faulted) return;
+        const w: usize = if (h.taken < prefault_windows_from) kept_window_pages else window_pages;
+        const end = (k / w + 1) * w;
+        if (builtin.is_test) prefaults_for_test += 1;
+        _ = std.os.linux.madvise(@ptrFromInt(page), (end - k) * page_size, madv_populate_write);
         s.faulted = end;
     }
 
@@ -3044,9 +3072,10 @@ const Turn = struct { fill_left: usize, may_collapse: bool, collapsed: bool = fa
 // segments, and of span segments, is a growing range whose frontier
 // `used` gives exactly, read on the keeper's thread (a plain store on
 // the heap's: `newPage`; under the spans' lock: `carveSpan`). The heap
-// faults its pages in itself, as it does a segment of small pages
-// (`faultFresh`, `prefaultCarved`), and the keeper makes each piece the
-// heap has moved past, one behind its frontier's piece, a huge page,
+// faults its pages in itself, a window at a time (`faultKept`,
+// `prefaultCarved`), and the keeper makes each piece the heap has moved
+// past, one behind its frontier's piece for a while (`ageLag`), a huge
+// page,
 // unless it is left small (`leftSmall`): a piece of pages a trim gave
 // back, of spans freed cold, or a span segment's rest past its last
 // span. Large blocks mapped on their own keep `ask`'s rule.
@@ -3057,9 +3086,11 @@ const KeptRun = struct {
     /// The range the frontier was last seen in, and its size.
     base: usize = 0,
     size: usize = 0,
-    /// The frontier's piece, and the piece behind it (the lag).
+    /// The frontier's piece, the piece behind it (the lag), and the turn
+    /// it became the lag.
     front: usize = 0,
     lag: usize = 0,
+    lag_turn: u64 = 0,
     /// The pieces the heap has moved past, to collapse, oldest first,
     /// and the collapses of the first that failed. One more than fit is
     /// left small.
@@ -3089,6 +3120,8 @@ const KeptRun = struct {
 /// one mapping, so a collapse there holds every heap's faults in it for
 /// its copy, about 0.6 ms: at most about one part in seven of the time.
 const heap_collapse_gap_ns: i96 = 4 * std.time.ns_per_ms;
+/// The turns a heap's lag piece stays small (`ageLag`).
+const heap_lag_turns = 8;
 /// The pieces looked at for a collapse in a turn, of those that may be
 /// left small.
 const heap_tries_most = 8;
@@ -3114,7 +3147,8 @@ fn keepHeaps(turn: *Turn, now: i96) void {
         heaps += 1;
         if (@atomicLoad(?*Segment, &h.segment, .acquire)) |s| if (s.kept) {
             const used = @min(@atomicLoad(usize, &s.used, .monotonic), pages_per_segment);
-            followRun(&h.kept_small, @intFromPtr(s), segment_size, @intFromPtr(s) + used * page_size);
+            followRun(&h.kept_small, @intFromPtr(s), segment_size, @intFromPtr(s) + used * page_size, k.turn);
+            ageLag(&h.kept_small, k.turn);
         };
         const sp = &h.spans;
         sp.lock.lock();
@@ -3122,7 +3156,10 @@ fn keepHeaps(turn: *Turn, now: i96) void {
         const units = if (seg) |g| g.used else 0;
         const kept = if (seg) |g| g.kept else false;
         sp.lock.unlock();
-        if (kept) followRun(&h.kept_spans, @intFromPtr(seg.?), span_segment_size, @intFromPtr(seg.?) + units * span_unit);
+        if (kept) {
+            followRun(&h.kept_spans, @intFromPtr(seg.?), span_segment_size, @intFromPtr(seg.?) + units * span_unit, k.turn);
+            ageLag(&h.kept_spans, k.turn);
+        }
     }
     if (heaps == 0 or !turn.may_collapse or now - k.last_heap_collapse < heap_collapse_gap_ns) return;
     k.heap_cursor +%= 1;
@@ -3161,7 +3198,7 @@ fn keepHeaps(turn: *Turn, now: i96) void {
 /// the old lag piece and the others go to be collapsed. A frontier at a
 /// range's end has no piece of its own there: the range's last piece is
 /// its lag.
-fn followRun(r: *KeptRun, base: usize, size: usize, at: usize) void {
+fn followRun(r: *KeptRun, base: usize, size: usize, at: usize, turn: u64) void {
     const front = std.mem.alignBackward(usize, at, huge_page);
     if (r.base == base and front <= r.front) return;
     var passed: [2 * span_segment_size / huge_page]usize = undefined;
@@ -3182,10 +3219,21 @@ fn followRun(r: *KeptRun, base: usize, size: usize, at: usize) void {
         if (r.lag != 0) r.push(r.lag);
         for (passed[0 .. n - 1]) |q| r.push(q);
         r.lag = passed[n - 1];
+        r.lag_turn = turn;
     }
     r.base = base;
     r.size = size;
     r.front = front;
+}
+
+/// A heap's lag piece that has been one for `heap_lag_turns` goes to be
+/// collapsed too: the heap writes it most just after it moves on, and
+/// little once it has carved on a while, and so many lag pieces, two a
+/// heap, would otherwise stay small.
+fn ageLag(r: *KeptRun, turn: u64) void {
+    if (r.lag == 0 or turn -| r.lag_turn < heap_lag_turns) return;
+    r.push(r.lag);
+    r.lag = 0;
 }
 
 /// What `collapseRun` did: nothing, or tried what stops the turn's
@@ -3259,8 +3307,8 @@ fn halfResident(at: usize) bool {
 }
 
 /// Fault in, for writing, the `len` bytes at `p` of a span just carved
-/// (`allocLargeFrom`, `growSpan`), while `h` faults in ahead: as
-/// `prefault` does, but of a kept span segment, whose pieces wholly
+/// (`allocLargeFrom`, `growSpan`): as `prefault` does while `h` faults
+/// in ahead, but of a kept span segment always, whose pieces wholly
 /// inside the range are faulted in huge, while a reading has blocks for
 /// them (`hugeFreeFor`), as a span segment that asks gets them, and
 /// then ask for small pages, so a span freed cold there and taken again
@@ -3268,7 +3316,9 @@ fn halfResident(at: usize) bool {
 /// region as it is). The pages are committed either way.
 fn prefaultCarved(h: *const Heap, p: usize, len: usize) void {
     if (builtin.os.tag != .linux or !spanSegmentOf(p).kept) return prefault(h, p, len);
-    if (len == 0 or !faultsAhead(h)) return;
+    // Whatever `h` does, as a span segment that asked would fault in
+    // 2 MiB at a write.
+    if (len == 0) return;
     const linux = std.os.linux;
     const page = std.heap.pageSize();
     const start = std.mem.alignBackward(usize, p, page);
@@ -6828,22 +6878,22 @@ test "the keeper follows a heap's run of segments: the pieces it moved past go t
     var r: KeptRun = .{};
     const a: usize = 1 << 40;
     const b = a + 4 * mib;
-    followRun(&r, a, segment_size, a + 2 * page_size);
+    followRun(&r, a, segment_size, a + 2 * page_size, 0);
     try std.testing.expectEqual(@as(u8, 0), r.count);
     try std.testing.expectEqual(@as(usize, 0), r.lag);
-    followRun(&r, a, segment_size, a + 2 * mib + page_size);
+    followRun(&r, a, segment_size, a + 2 * mib + page_size, 0);
     try std.testing.expectEqual(a, r.lag);
     try std.testing.expectEqual(@as(u8, 0), r.count);
     // Into a new segment: the old one's last piece is the lag, its first
     // goes to be collapsed.
-    followRun(&r, b, segment_size, b + page_size);
+    followRun(&r, b, segment_size, b + page_size, 0);
     try std.testing.expectEqual(a + 2 * mib, r.lag);
     try std.testing.expectEqual(@as(?usize, a), r.first());
-    followRun(&r, b, segment_size, b + 2 * mib);
+    followRun(&r, b, segment_size, b + 2 * mib, 0);
     try std.testing.expectEqual(b, r.lag);
     try std.testing.expectEqual(@as(u8, 2), r.count);
     // At its end, the segment's last piece is the lag.
-    followRun(&r, b, segment_size, b + 4 * mib);
+    followRun(&r, b, segment_size, b + 4 * mib, 0);
     try std.testing.expectEqual(b + 2 * mib, r.lag);
     try std.testing.expectEqual(@as(u8, 3), r.count);
     const want = [_]usize{ a, a + 2 * mib, b };
@@ -6853,10 +6903,27 @@ test "the keeper follows a heap's run of segments: the pieces it moved past go t
     }
     // A span segment's frontier seen first 5 MiB in.
     var t: KeptRun = .{};
-    followRun(&t, a, span_segment_size, a + 5 * mib);
+    followRun(&t, a, span_segment_size, a + 5 * mib, 0);
     try std.testing.expectEqual(a + 2 * mib, t.lag);
     try std.testing.expectEqual(@as(?usize, a), t.first());
     try std.testing.expectEqual(@as(u8, 1), t.count);
+}
+
+test "a heap's lag piece goes to be collapsed once it has been one for 8 turns" {
+    const mib: usize = 1 << 20;
+    var r: KeptRun = .{};
+    const a: usize = 1 << 40;
+    followRun(&r, a, segment_size, a + 2 * mib + page_size, 5);
+    try std.testing.expectEqual(a, r.lag);
+    ageLag(&r, 5 + heap_lag_turns - 1);
+    try std.testing.expectEqual(@as(u8, 0), r.count);
+    ageLag(&r, 5 + heap_lag_turns);
+    try std.testing.expectEqual(@as(?usize, a), r.first());
+    try std.testing.expectEqual(@as(usize, 0), r.lag);
+    // Moving on later queues no lag twice.
+    followRun(&r, a + 4 * mib, segment_size, a + 4 * mib + page_size, 20);
+    try std.testing.expectEqual(a + 2 * mib, r.lag);
+    try std.testing.expectEqual(@as(u8, 1), r.count);
 }
 
 test "the keeper collapses the pieces a heap's run moved past, at least half resident, while a reading has blocks for them, and leaves the rest small" {
@@ -6866,8 +6933,8 @@ test "the keeper collapses the pieces a heap's run moved past, at least half res
     keep_fake_for_test = &f;
     defer keep_fake_for_test = null;
     var r: KeptRun = .{};
-    followRun(&r, f.base, segment_size, f.base + 3 * mib);
-    followRun(&r, f.base + 4 * mib, segment_size, f.base + 6 * mib + page_size);
+    followRun(&r, f.base, segment_size, f.base + 3 * mib, 0);
+    followRun(&r, f.base + 4 * mib, segment_size, f.base + 6 * mib + page_size, 0);
     try std.testing.expectEqual(@as(u8, 2), r.count);
     // Piece 0 with less than half its pages resident, piece 1 with half.
     f.write(0, 1 * mib - page);
@@ -7269,8 +7336,8 @@ test "on Linux the keeper makes a heap's piece, once the heap has moved two piec
     const s: *Segment = @ptrFromInt(a);
     s.* = .{ .heap = undefined, .used = pages_per_segment, .kept = true };
     var r: KeptRun = .{};
-    followRun(&r, a, segment_size, a + 3 * mib);
-    followRun(&r, a + segment_size, segment_size, a + segment_size + 64 * 1024);
+    followRun(&r, a, segment_size, a + 3 * mib, 0);
+    followRun(&r, a + segment_size, segment_size, a + segment_size + 64 * 1024, 0);
     try std.testing.expectEqual(@as(?usize, a), r.first());
     var tries: usize = 0;
     // The process's huge pages, before and after: the range's mapping may
@@ -7281,7 +7348,7 @@ test "on Linux the keeper makes a heap's piece, once the heap has moved two piec
     // Its bytes past the segment's header, which the test wrote over them.
     for (bytes[@sizeOf(Segment) .. 2 * mib]) |byte| try std.testing.expectEqual(@as(u8, 4), byte);
     // Piece 1, the lag piece until now, a trim gave a page of.
-    followRun(&r, a + segment_size, segment_size, a + segment_size + 2 * mib);
+    followRun(&r, a + segment_size, segment_size, a + segment_size + 2 * mib, 0);
     try std.testing.expectEqual(@as(?usize, a + 2 * mib), r.first());
     s.trimmed = 2;
     try std.testing.expect(leftSmall(a + 2 * mib, false));
@@ -7296,4 +7363,22 @@ test "on Linux the keeper makes a heap's piece, once the heap has moved two piec
     @memset(@as([*]u8, @ptrFromInt(sa + 2 * huge_page))[0 .. 2 * huge_page], 1);
     try std.testing.expect(!leftSmall(sa + 2 * huge_page, true));
     try std.testing.expect(leftSmall(sa + 3 * huge_page, true));
+}
+
+test "on Linux a kept segment's heap faults its pages in a window at a time, though it does not fault in ahead, and never past the piece" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    keeping.store(true, .monotonic);
+    defer keeping.store(false, .monotonic);
+    var h = testHeap();
+    try std.testing.expect(!faultsAhead(&h));
+    const p = h.newPage(64).?;
+    const s = segmentOf(@ptrFromInt(p));
+    try std.testing.expect(s.kept);
+    try std.testing.expectEqual((kept_window_pages - 1) * page_size, try residentForTest(@ptrFromInt(p), (kept_window_pages - 1) * page_size));
+    // Pages 1 to 31: windows end at the piece, 32.
+    while (s.used < 32) _ = h.newPage(64).?;
+    try std.testing.expectEqual(@as(usize, 32), s.faulted);
+    try std.testing.expectEqual(@as(usize, 0), try residentForTest(@ptrFromInt(@intFromPtr(s) + 32 * page_size), page_size));
 }
