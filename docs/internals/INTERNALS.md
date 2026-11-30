@@ -3212,7 +3212,12 @@ The table owns its slots' memory (`symbolContents` gives it glue,
 `isHeapBuiltin` puts its slots behind it), so its slots are places
 behind the table as a List's elements are, and `push` and `grow` are
 write calls on it; `grow` is `table.zig`'s `pushRuns`, then on Linux one
-`MADV_POPULATE_WRITE` over a reserved table's grown slots. Which slots are written is a fact: `Checker.requireAccess`, which
+`MADV_POPULATE_WRITE` over a reserved table's grown slots. On Linux each
+reserved table is a mapping of its own in a region of Tables; in a
+program with a preemption monitor its pages stay small until the
+monitor's keeper (`alloc.keepTables`, [scheduler.md](scheduler.md),
+"The monitor") finds a whole 2 MiB piece written and makes it a huge
+page, so a table never holds a huge page it has not filled. Which slots are written is a fact: `Checker.requireAccess`, which
 every write of a place passes, records each table index on the written
 place's path (`Facts.table_writes`), and emit reaches those with `slot` and
 every other slot with `constSlot` or `at` (the node fact `isTableWrite`), so a

@@ -804,6 +804,12 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   system call, as a write to a full pipe blocks, took one every 50 µs,
   each interrupting the call. As `main` ends, `runMain` wakes it and
   waits for it to end before it frees the workers (`stopMonitor`).
+  After each look, on Linux, the monitor gives the allocator's keeper
+  its turn (`alloc.keepTables`): it faults each growing Table's next
+  pages in ahead of the program and makes each 2 MiB piece the
+  program has wholly written a huge page, at most one a turn and none
+  within 2 ms of the last (INTERNALS, "Tables"), so the workers never
+  fault a huge page in nor wait on compaction for one.
 - **The handler** stops the fiber only where its program counter is in
   the program's own code, the section `rig_text` (`__TEXT,__rig_text` on
   the Mac), and its worker holds no lock: there the fiber is at a point
