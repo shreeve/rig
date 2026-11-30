@@ -311,14 +311,15 @@ until its rule is built. docs/internals/tests.md has the rest.
 
 Machine-specific practice (the owner's machines):
 
-- **Running work.** On the Mac and pup, builds and suites run as plain
-  commands: `zig build`, and `swarm test/rig.rip -w 4 -q` on the Mac.
-  On burst, mete pools the work: the suite runs plainly on burst as
+- **Running work.** On pup, builds and suites run as plain commands
+  (`zig build`, `swarm test/rig.rip -q`). On the Mac and burst, mete
+  pools the work: the Mac's pool has 8 tokens and no pinning, and the
+  suite runs there as `swarm test/rig.rip -w 8 -q`; on burst as
   `RIG_UNIT_LAUNCHER="mete run -l rig:unit -t 5m --" swarm test/rig.rip
   -w 94 -q`, and a build as `mete run -l rig:build -t 30m -- zig build
-  -j1`. Where `mete` is on `PATH` and its status says a pool runs, the
-  runner uses that launcher unset; `RIG_UNIT_LAUNCHER=""` forces plain
-  runs (docs/internals/tests.md). Every command test/rig.rip and tools/baseline start
+  -j1`. Where `mete` is on `PATH` and the first line of its status
+  starts `pool: running`, the runner uses that launcher unset;
+  `RIG_UNIT_LAUNCHER=""` forces plain runs (docs/internals/tests.md). Every command test/rig.rip and tools/baseline start
   runs with none of git's variables that name a repository, so a script
   that makes a scratch repository never writes into Rig's. The suite's
   build store lives in Rig's git directory, which `tools/gitdir` finds:
@@ -349,7 +350,7 @@ Machine-specific practice (the owner's machines):
   `taskset` to the slot's P-cores) and with the Mac otherwise idle. Never
   pause a running job (SIGSTOP) that has a timeout: it is killed the
   moment it resumes.
-- **The Mac:** suites run plain, with `-w 4`.
+- **The Mac:** suites run through mete, with `-w 8`.
 - **burst** is billed by the minute: use it in short bursts, and shut it
   down (`sudo -n shutdown -h now`) when nothing runs on it.
 - **One session per worktree and branch.** A session never rebases,
