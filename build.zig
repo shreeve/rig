@@ -152,8 +152,8 @@ pub fn build(b: *std.Build) void {
     b.step("oracle", "Build bin/rig-oracle, the reference ownership checker").dependOn(&oracle_bin.step);
 }
 
-/// The Nexus binary named by the environment variable NEXUS (cpuq's packs
-/// set it), relative to where `zig build` runs. The configuration cache does
+/// The Nexus binary named by the environment variable NEXUS (the suite's
+/// packs set it), relative to where `zig build` runs. The configuration cache does
 /// not see the environment, so reading it poisons the cache. Null when NEXUS
 /// is unset or empty.
 fn nexusFromEnv(b: *std.Build) ?[]const u8 {

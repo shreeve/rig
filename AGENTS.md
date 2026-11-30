@@ -208,11 +208,10 @@ until its rule is built. docs/internals/tests.md has the rest.
    26 projects at 1, 2, 4, and 8 checkers, ending `release-check SHA9
    GREEN` or `RED` (about 21 minutes).
    It also passes loco's light gate:
-   from a loc checkout (`~/Data/Code/loc`, pulled), `cpuq run --driver
-   --label loc:light -t 30m -- rig/tools/light RIG=/path/to/bin/rig`
-   builds loco with that Rig, runs its tests, and compares its output
-   with the Rust loc's on 122 runs over several trees, each a cpuq task,
-   ending GREEN or RED (about two minutes). A change to tools, tests, or
+   from a loc checkout (`~/Data/Code/loc`, pulled), `rig/tools/light
+   RIG=/path/to/bin/rig` builds loco with that Rig, runs its tests, and
+   compares its output with the Rust loc's on 122 runs over several
+   trees, ending GREEN or RED (about two minutes). A change to tools, tests, or
    docs alone needs neither light gate, and its PR says so. A change to the
    runtime or scheduler is also checked on pup (below). A change to the
    compiler, emit, the runtime, or std also shows std.json's numbers in
@@ -312,13 +311,14 @@ until its rule is built. docs/internals/tests.md has the rest.
 
 Machine-specific practice (the owner's machines):
 
-- **Several agents on one machine** share its CPUs through cpuq, on
-  the Mac, pup, and burst alike. A build runs as `cpuq run --label
-  rig:TASK -t LIMIT -- zig build -j1` (a task holds one CPU); a Swarm
-  run as `cpuq run --driver --label rig:test -- swarm test/rig.rip -w N
-  -q`, whose cases each take a CPU of their own (test/rig.rip); a gate a
-  merge waits on adds `--urgent`. `cpuq status` shows who holds what and
-  why each waits. Every command test/rig.rip and tools/baseline start
+- **Running work.** On the Mac and pup, builds and suites run as plain
+  commands: `zig build`, and `swarm test/rig.rip -w 4 -q` on the Mac.
+  On burst, mete pools the work: the suite runs plainly on burst as
+  `RIG_UNIT_LAUNCHER="mete run -l rig:unit -t 5m --" swarm test/rig.rip
+  -w 94 -q`, and a build as `mete run -l rig:build -t 30m -- zig build
+  -j1`. Where `mete` is on `PATH` and its status says a pool runs, the
+  runner uses that launcher unset; `RIG_UNIT_LAUNCHER=""` forces plain
+  runs (docs/internals/tests.md). Every command test/rig.rip and tools/baseline start
   runs with none of git's variables that name a repository, so a script
   that makes a scratch repository never writes into Rig's. The suite's
   build store lives in Rig's git directory, which `tools/gitdir` finds:
@@ -333,8 +333,8 @@ Machine-specific practice (the owner's machines):
   `bench/tasks`, `bench/actors`, `bench/net`, and `bench/http`, whose
   PROGRESS.md files get a row for the Mac and for pup. Time arm64 on the
   Mac and x86 on pup, never on burst, a shared VM.
-- **Sharing pup:** start a timing run or a gate only when `ssh pup cpuq
-  status` shows no holder, never by an estimated end time. One timing
+- **Sharing pup:** start a timing run or a gate only when `ssh pup uptime`
+  shows no other timing run or gate, never by an estimated end time. One timing
   job runs at a time, on P-cores (6, or 0, 6, 8, 10), in a slot that
   only Rig opens: `tools/pup-slot open NN MINUTES board|ab LABEL`
   (installed as `/zfs/trig-pup/bin/pup-slot`). A board slot, a race
@@ -345,15 +345,11 @@ Machine-specific practice (the owner's machines):
   state; everything else runs on E-cores 12-19. `/tmp` is a 16 GB tmpfs shared
   with other projects' gates: binaries and outputs go on `/zfs`.
   `tools/pup-rig COMMIT` builds the Rig under test in its own folder.
-- **Timing** runs under `cpuq drain`: `-c N --label rig:TASK -t LIMIT --
-  CMD` gathers N CPUs ahead of the line and runs CMD alone on them,
-  pinned on Linux (`$CPUQ_CPUS` lists them; pin to those, never to CPUs
-  named by hand, or name them with `--cpus`), while the rest of the
-  machine keeps working; a board that needs every core asks for them all
-  with `-c`. `--max T` gives up waiting (exit 75). Never pause a
-  running job (SIGSTOP) that has a timeout: it is killed the moment it
-  resumes.
-- **The Mac:** suites run with `-w 4` under `cpuq run --driver`.
+- **Timing** runs plain, alone, in a pup slot on Linux (pinned with
+  `taskset` to the slot's P-cores) and with the Mac otherwise idle. Never
+  pause a running job (SIGSTOP) that has a timeout: it is killed the
+  moment it resumes.
+- **The Mac:** suites run plain, with `-w 4`.
 - **burst** is billed by the minute: use it in short bursts, and shut it
   down (`sudo -n shutdown -h now`) when nothing runs on it.
 - **One session per worktree and branch.** A session never rebases,
