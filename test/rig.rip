@@ -466,7 +466,7 @@ put = (path, text) ->
 meteLauncher = ->
   return '' unless Bun.which('mete')
   first = (Bun.spawnSync({ cmd: ['mete', 'status'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().split('\n')[0] ?? '')
-  if /pool/i.test(first) and not /\b(no|not|none)\b/i.test(first) then 'mete run -l rig:unit -t 5m --' else ''
+  if first.startsWith('pool: running') then 'mete run -l rig:unit -t 5m --' else ''
 launcher = (process.env.RIG_UNIT_LAUNCHER ?? meteLauncher()).trim().split(/\s+/).filter(Boolean)
 
 # A zig build's -j: under a launcher, one (it holds one CPU, and zig build

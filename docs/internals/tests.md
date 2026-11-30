@@ -182,7 +182,7 @@ runs, the pack compiles among them, and the build of `rig` (which takes
 a later `-t 30m` in place of the launcher's own limit); all build at
 `-j1`, as a pooled task holds one CPU. Unset, it is that same mete
 launcher where `mete` is on `PATH` and the first line of `mete status`
-says a pool runs (asked once per run); set but empty, it forces plain
+starts with `pool: running` (asked once per run); set but empty, it forces plain
 runs. A script marked `# cpus: N`, which measures work spread over
 several CPUs, runs plain, since one pooled CPU cannot show it.
 
