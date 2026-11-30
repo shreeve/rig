@@ -1635,13 +1635,17 @@ const watch_word = split.cell(&watch_word_var, "sched.watch_word");
 fn startMonitor() void {
     if (rt.process.*) |p| preempt_trace = if (p.environ.getPosix("RIG_PREEMPT_TRACE")) |v| std.mem.eql(u8, v, "1") else false;
     installPreempt();
-    watch_thread.* = std.Thread.spawn(.{ .stack_size = 64 << 10 }, watchSlices, .{ sliceNs(), envUs("RIG_PREEMPT_WAIT_US", 50) }) catch return;
+    watch_thread.* = std.Thread.spawn(.{ .stack_size = 64 << 10 }, watchSlices, .{ sliceNs(), envUs("RIG_PREEMPT_WAIT_US", 50) }) catch {
+        rt.fast_alloc.stopKeeper();
+        return;
+    };
 }
 
 /// As `main` ends, once `stopping` is set: wake the monitor and wait for
 /// it to end, so it reads no worker after `runMain` frees them, and the
 /// next run, in a test, starts a monitor of its own.
 fn stopMonitor() void {
+    rt.fast_alloc.stopKeeper();
     const t = watch_thread.* orelse return;
     _ = watch_word.fetchAdd(1, .seq_cst);
     rt.io().futexWake(u32, &watch_word.raw, 1);
@@ -1665,7 +1669,11 @@ fn stopMonitor() void {
 /// busy, runs on unstopped. The period is the wait
 /// (`RIG_PREEMPT_WAIT_US`, 50 µs) while a busy worker's queues hold work
 /// that the rule above hurries; 1 ms while any worker runs a fiber; and
-/// twice as long each period every worker spends without, up to 10 ms. It ends as `main` ends (`stopMonitor`).
+/// twice as long each period every worker spends without, up to 10 ms.
+/// After its look it gives the allocator's keeper its turn
+/// (`fast_alloc.keepTables`), which fills kept Tables ahead and makes
+/// their whole pieces huge pages, a millisecond's work at most, put off
+/// while it hurries. It ends as `main` ends (`stopMonitor`).
 fn watchSlices(slice: i96, wait: i96) void {
     var seen: [max_workers]u32 = @splat(0);
     var since: [max_workers]i96 = @splat(0);
@@ -1732,6 +1740,8 @@ fn watchSlices(slice: i96, wait: i96) void {
             pre.signaling.unlockApart();
         }
         period = if (hurry) wait else if (busy) std.time.ns_per_ms else @min(2 * period, 10 * std.time.ns_per_ms);
+        // Not while `os.exit` gives the Tables' pages back.
+        if (!tears_down or exit_state.phase.load(.monotonic) == .idle) rt.fast_alloc.keepTables(now, hurry);
     }
 }
 
@@ -4325,6 +4335,9 @@ fn initWorker(i: usize) void {
 /// (docs/history/records/2026-11/concurrency-startup).
 fn startWorkers() void {
     started.* = true;
+    // The monitor starts with the workers, now or on worker 1 (`startRest`),
+    // and the Tables reserved from now are kept on its thread.
+    if (preempt and !deterministic.*) rt.fast_alloc.startKeeper();
     const n = if (deterministic.*) 1 else @min(workerCount(), all_workers.*.len);
     const ws = all_workers.*[0..n];
     for (1..n) |i| initWorker(i);
@@ -4366,11 +4379,14 @@ fn startRest(n: usize) void {
         mapFirstStacks(v);
     }
     for (ws[2..]) |*v| {
-        if (programEnding()) return;
+        if (programEnding()) break;
         v.thread = std.Thread.spawn(.{}, workerMain, .{ v, 0 }) catch rt.oom();
         if (builtin.is_test) test_started += 1;
     }
-    if (programEnding()) return;
+    if (programEnding()) {
+        rt.fast_alloc.stopKeeper();
+        return;
+    }
     // A deterministic run starts no worker 1.
     if (preempt) startMonitor();
 }

@@ -12,8 +12,14 @@
 //!   range of the allocator's address space for tables (`alloc.zig`,
 //!   `reserveTable`), elsewhere a mapping of its own. On Linux its first 2 MiB keep small
 //!   pages and the rest asks for huge ones while the system has free
-//!   2 MiB blocks to spare (`reserve`). The system gives each page as
-//!   zeros when it is first touched, so a slot never written costs no
+//!   2 MiB blocks to spare (`reserve`); in a program with a preemption
+//!   monitor, under `madvise` for huge pages, it asks for nothing, and
+//!   the allocator's keeper fills it ahead and makes each 2 MiB piece
+//!   wholly written a huge page (`alloc.zig`, `keepTables`), so it holds
+//!   no more than the keeper's step past what it has written (an eighth
+//!   of it, 16 to 256 KiB, `stepFor`). `push` is
+//!   the same either way. The system gives each page as zeros when it is
+//!   first touched, so a slot never written costs no
 //!   memory. It is never one of `alloc.zig`'s blocks, which are reused
 //!   unzeroed and faulted in ahead.
 //! - **Made.** Any other `T`: `n` slots on the heap, each `T()`, dropped
@@ -114,8 +120,13 @@ const huge: usize = 2 << 20;
 /// `reserveTable`, which on Linux asks as this does, and waits to until
 /// the heap that reserved it does much of the program's work
 /// (`tableWaits`), and whose advice a later reading that finds the
-/// blocks gone withdraws (`withdrawHuge`); a debug build, and any table
-/// it cannot place, maps its own, whose advice lasts its life.
+/// blocks gone withdraws (`withdrawHuge`); where the program runs a
+/// preemption monitor, it asks for nothing and the table is kept
+/// (`reserveKept`): its first 2 MiB and the rest fault small pages, the
+/// monitor's thread faults them in ahead of the writes, and each 2 MiB
+/// piece wholly written behind the one being written becomes a huge
+/// page (`keepTables`). A debug build, and any table it cannot place,
+/// maps its own, whose advice lasts its life.
 fn reserve(bytes: usize) [*]align(page) u8 {
     if (comptime !leak_checked) if (rt.fast_alloc.reserveTable(bytes)) |p| return p;
     const prot: std.posix.PROT = .{ .READ = true, .WRITE = true };
