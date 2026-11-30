@@ -6324,16 +6324,29 @@ test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fe
     try std.testing.expectEqual(@as(usize, 2), f.collapses);
     now = keepTurnsForTest(now, 8);
     try std.testing.expectEqual(@as(usize, 3), f.collapses);
-    if (builtin.os.tag != .linux) return;
-    // The reading itself, from /proc/buddyinfo: at the floor, none.
-    f.blocks = null;
-    useBuddyinfoForTest(buddyinfo_fragmented);
-    defer useBuddyinfoForTest(null);
+    // On Linux the reading itself, from /proc/buddyinfo: at the floor,
+    // none. The Table, untouched since its pieces were collapsed, is
+    // looked at once in up to 64 turns; once it has seen the program
+    // write on, a piece held back by the reading keeps it due every
+    // turn, and it is collapsed at the first turn with blocks for it.
+    const linux = builtin.os.tag == .linux;
+    defer if (linux) useBuddyinfoForTest(null);
+    if (linux) {
+        f.blocks = null;
+        useBuddyinfoForTest(buddyinfo_fragmented);
+    } else f.blocks = 8;
     f.write(9 * mib, 12 * mib);
+    now = keepTurnsForTest(now, 1 << keep_idle_most);
+    try std.testing.expectEqual(12 * mib, keptForTest(f.base).?.written);
+    try std.testing.expectEqual(@as(usize, 3), f.collapses);
     now = keepTurnsForTest(now, 8);
     try std.testing.expectEqual(@as(usize, 3), f.collapses);
-    useBuddyinfoForTest(buddyinfo_plenty);
-    _ = keepTurnsForTest(now, 8);
+    try std.testing.expectEqual(keeper.turn + 1, keptForTest(f.base).?.due);
+    if (linux) useBuddyinfoForTest(buddyinfo_plenty) else f.blocks = 64;
+    now += collapse_gap_ns;
+    keepTurn(now);
+    try std.testing.expectEqual(@as(usize, 4), f.collapses);
+    _ = keepTurnsForTest(now, 1);
     try std.testing.expectEqual(@as(usize, 5), f.collapses);
 }
 
