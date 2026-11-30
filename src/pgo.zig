@@ -134,6 +134,10 @@ pub const Build = struct {
     /// as `rig build` does before it links. The processor reserves x15
     /// for such a program.
     apart: ?*const fn (std.mem.Allocator, std.Io, []const u8, []const u8) anyerror!void = null,
+    /// Check an executable Zig linked from objects kept apart, as `rig
+    /// build` does: fail its build when its code spans more than a call
+    /// reaches.
+    reach: ?*const fn (std.mem.Allocator, std.Io, []const u8) void = null,
 };
 
 /// `object`, or its copy with the program section kept apart.
@@ -202,6 +206,7 @@ pub fn build(allocator: std.mem.Allocator, io: std.Io, tools: Tools, b: Build, w
     const optimized_apart = try apartFrom(allocator, io, b, optimized);
     const libc: []const []const u8 = if (mac) &.{"-lc"} else &.{};
     try runZig(allocator, io, &.{ &.{ b.zig, "build-exe" }, b.flags, &.{ "--cache-dir", b.cache, optimized_apart, none_o }, libc, b.link, &.{try allocPrint(allocator, "-femit-bin={s}", .{b.out})} });
+    if (b.apart != null) if (b.reach) |check| check(allocator, io, b.out);
 }
 
 /// What clang says of a profile that does not fit the build, said as a
