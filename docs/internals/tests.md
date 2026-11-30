@@ -177,7 +177,11 @@ holds no CPU of its own: `cpuq run --driver --label rig:test -- swarm
 test/rig.rip -w N`; a build runs as `cpuq run --label rig:build -- zig
 build -j1`. Where cpuq is on `PATH`, each command a case runs is started
 as `cpuq run -- CMD`, so a running case holds one CPU of the pool;
-`RIG_NO_CPUQ=1` starts them plain. A script marked `# cpus: N`, which
+`RIG_NO_CPUQ=1` starts them plain. `RIG_UNIT_LAUNCHER` names another
+pool: its words, such as `mete run -l rig:unit -t 5m --`, start each of
+those commands, the pack compiles among them, and the build of `rig`
+(which takes a later `-t 30m` in place of the launcher's own limit); all
+build at `-j1`, as a pooled task holds one CPU. A script marked `# cpus: N`, which
 measures work spread over several CPUs, runs plain as well, since one
 pooled CPU cannot show it.
 
