@@ -107,14 +107,15 @@ const huge: usize = 2 << 20;
 /// their own, at the cost of the part of its last huge page not yet
 /// written (docs/history/records/2026-10/perf-stage/fault-ahead/). It
 /// asks only while the system has free 2 MiB blocks to spare
-/// (`alloc.zig`'s `hugeFree`), tested once, here: a table grown after
-/// memory fragments faults in through the compactor, as every range that
-/// asks does (docs/history/records/2026-10/perf-stage/thp-fragmented.md).
+/// (`alloc.zig`'s `hugeFree`), tested here, as every range that asks
+/// with none free faults in through the compactor
+/// (docs/history/records/2026-10/perf-stage/thp-fragmented.md).
 /// A release build on Linux and the Mac takes the range from
 /// `reserveTable`, which on Linux asks as this does, and waits to until
 /// the heap that reserved it does much of the program's work
-/// (`tableWaits`); a debug build, and any table it cannot place, maps its
-/// own.
+/// (`tableWaits`), and whose advice a later reading that finds the
+/// blocks gone withdraws (`withdrawHuge`); a debug build, and any table
+/// it cannot place, maps its own, whose advice lasts its life.
 fn reserve(bytes: usize) [*]align(page) u8 {
     if (comptime !leak_checked) if (rt.fast_alloc.reserveTable(bytes)) |p| return p;
     const prot: std.posix.PROT = .{ .READ = true, .WRITE = true };

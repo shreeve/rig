@@ -59,7 +59,10 @@
 //! counted on the node of the thread that asks (`freeHugeBlocks`): on
 //! Trig they take 41 to 67% fewer cycles walking page tables, for 2.5
 //! to 3.4% more peak memory on a large project and 6 to 8% on a tiny
-//! one (`huge_large`). A
+//! one (`huge_large`). The advice lasts a range's life, so a reading
+//! that finds 8 free blocks or fewer withdraws it from every segment,
+//! span segment, and reserved Table that asked (`withdrawHuge`), whose
+//! later faults would otherwise compact memory to find a 2 MiB block. A
 //! segment that gets huge pages is never faulted in ahead, as its first
 //! write to each 2 MiB faults all of it in; one of small pages is, a
 //! class's page at a time, and 1 MiB at a time once its heap has taken
@@ -102,6 +105,7 @@ comptime {
     if (split.on and split.main) _ = .{
         taken_all,
         kept_reading,
+        huge_asked,
         region_next,
         region_end,
         region_lock,
@@ -1146,7 +1150,9 @@ fn mapPages(size: usize) ?usize {
 /// wants huge pages asks for them (`MADV_HUGEPAGE`) while the system has
 /// free 2 MiB blocks for them and `huge_floor` more (`hugeFreeFor`); a
 /// new segment, span segment, or large block asks just before its first
-/// pages fault, so the count is current when it needs the blocks. Under
+/// pages fault, so the count is current when it needs the blocks; a range
+/// of the segments' region that asked keeps the advice until a reading
+/// finds the blocks gone (`withdrawHuge`). Under
 /// `always`, a range that wants small pages says so (`MADV_NOHUGEPAGE`).
 /// A system that cannot leaves them as they are. It gives whether the
 /// range gets huge pages: it asked for them, or wants them where every
@@ -1163,7 +1169,9 @@ fn ask(p: usize, len: usize, want: Want) bool {
     };
     const at: [*]align(std.heap.page_size_min) u8 = @ptrFromInt(p);
     std.posix.madvise(at, len, advice) catch return false;
-    return advice == linux.MADV.HUGEPAGE;
+    if (advice != linux.MADV.HUGEPAGE) return false;
+    askedHuge();
+    return true;
 }
 
 /// Ask that the `len` bytes at `p` get small pages, where the system
@@ -1329,7 +1337,11 @@ const huge_spare: usize = 64;
 /// segments asking at this floor ran Trig's zod3 2.6% faster and the
 /// small projects 3.2 to 5.4%, level when memory was quiet, with no
 /// compaction stall (docs/history/records/2026-10/perf-stage/
-/// table-huge.md).
+/// table-huge.md). A reading of this many or fewer, at which no range
+/// may ask, withdraws the advice of those that did (`withdrawHuge`):
+/// their faults would soon find no free block. A floor as high as the
+/// Tables' spare would withdraw it from the segments that ask, as
+/// measured, with 12 to 17 free.
 const huge_floor: usize = 8;
 
 /// Whether Linux has more than `huge_spare` free blocks of 2 MiB or more
@@ -1348,6 +1360,8 @@ const huge_floor: usize = 8;
 /// Table takes no block as it is reserved, only as it is later written,
 /// over the whole run, and `huge_spare` is there for what memory gives
 /// up meanwhile; a reading a few milliseconds older adds nothing to that.
+/// Where memory gives up more, a later reading at `huge_floor` withdraws
+/// the advice (`withdrawHuge`).
 ///
 /// Where no fault compacts (`defrag` `defer` or `never`) it holds with no
 /// reading, and where asking is not how a range gets huge pages
@@ -1422,13 +1436,77 @@ fn keptReading() ?usize {
     return @intCast(k & count_max);
 }
 
-/// Read /proc/buddyinfo, keep the reading, and give its free blocks.
+/// Read /proc/buddyinfo, keep the reading, and give its free blocks. A
+/// reading of `huge_floor` blocks or fewer, at which no range may ask,
+/// withdraws the advice of the ranges that asked (`withdrawHuge`).
 fn readNow() usize {
     const r = freeHugeNow();
     const now = clockUnits();
     if (now != 0 and r.node <= every_node) kept_reading.store(now << time_shift | r.node << count_bits | @min(r.blocks, count_max), .monotonic);
+    if (r.blocks <= huge_floor and huge_asked.load(.monotonic)) withdrawHuge();
     return r.blocks;
 }
+
+/// Whether any range has asked for huge pages since the advice was last
+/// withdrawn (`withdrawHuge`). Set just after a range's advice is given
+/// (`askedHuge`), so a withdrawal that finds it clear comes after no
+/// advice it would miss: advice given meanwhile sets it again, for the
+/// next.
+var huge_asked_var: std.atomic.Value(bool) = .init(false);
+const huge_asked = split.cell(&huge_asked_var, "alloc.huge_asked");
+
+/// A range has just asked for huge pages (`huge_asked`).
+fn askedHuge() void {
+    huge_asked.store(true, .release);
+}
+
+/// Withdraw the advice for huge pages (`MADV_NOHUGEPAGE`) of every range
+/// that asked since the last withdrawal, as a reading shows `huge_floor`
+/// free 2 MiB blocks or fewer: a range's advice lasts its life, and a
+/// fault in an advised range that finds no free block compacts memory,
+/// in the fault. Tables ask as they are reserved and are written over
+/// the whole run, and a span segment is carved over seconds, so with the
+/// advice alone gated, on a host whose free blocks run out as the
+/// program grows (pup, Trig's mikro-orm at two checkers), their faults
+/// compact for seconds after the blocks are gone: 0.95 s in the kernel
+/// where a host with blocks to spare spends 0.14, 10 to 15% slower.
+/// Huge pages already faulted
+/// in stay, as the advice does not split them; the rest of each range
+/// faults small pages. Nothing asks again until a reading has blocks
+/// for it (`hugeFreeFor`, `hugeFree`), and its advice is withdrawn at
+/// the next reading at the floor, once.
+///
+/// It advises the segments' region and each Tables region whole but for
+/// their holes (`exitRanges`), so it keeps no list of the ranges that
+/// asked, and a Table given back needs no care: the ranges that never
+/// asked, a Table's first 2 MiB among them, have small pages already,
+/// which the advice keeps. One batch (`Batch`), a few calls, as a region
+/// is past what one `process_madvise` takes. The regions are read under
+/// `tables_lock`, and advised after it. A large block mapped on its
+/// own, and a segment or Table mapped on its own where the regions have
+/// no room, lie outside them and keep their advice. Only under `madvise`
+/// with a `defrag` that compacts (`adviceFor`'s `huge_if_free`), the one
+/// mode that reads /proc/buddyinfo.
+noinline fn withdrawHuge() void {
+    @branchHint(.cold);
+    if (builtin.os.tag != .linux) return;
+    if (builtin.is_test and !withdraws_for_test) return;
+    if (!huge_asked.swap(false, .acq_rel)) return;
+    if (builtin.is_test) withdrawals_for_test += 1;
+    var out: [exit_ranges_max]Range = undefined;
+    tables_lock.lock();
+    const ranges = exitRanges(&out).ranges;
+    tables_lock.unlock();
+    var b: Batch = .{ .advice = std.os.linux.MADV.NOHUGEPAGE };
+    for (ranges) |r| _ = b.add(r.start - 1, r.len + 1);
+    b.flush();
+}
+
+/// Test only: whether a reading withdraws advice, which the tests of
+/// what asks leave off, as it changes the advice of every test's ranges;
+/// and how many times it has. Never in a split build, so plain variables.
+var withdraws_for_test: bool = false;
+var withdrawals_for_test: usize = 0;
 
 /// Take `need` blocks from the reading kept, as a range that asked for
 /// them is about to fault them in.
@@ -2175,7 +2253,8 @@ fn mapOwnSegment() ?*Segment {
 /// pages once, under `madvise` for huge pages (`adviceFor`). A Table
 /// takes a range of whole 2 MiB blocks from one (`reserveTable`), which
 /// makes no system call while memory has no free 2 MiB blocks to spare,
-/// and on Linux one `madvise` while it does; a Table dropped gives its
+/// and on Linux one `madvise` while it does, withdrawn with every
+/// region's when the blocks run out (`withdrawHuge`); a Table dropped gives its
 /// pages back to the system, with `MADV_DONTNEED` on Linux and by
 /// mapping its range again in place on the Mac (`MAP_FIXED`), which
 /// leaves the range reading as zeros, and its range to the next Table
@@ -2268,7 +2347,8 @@ const tables_here = builtin.os.tag == .linux or builtin.os.tag.isDarwin();
 /// A range of at least `bytes`, from a 2 MiB boundary, for a reserved
 /// Table: zeros, none committed. Its first 2 MiB keep small pages, and
 /// the rest asks for huge pages while the system has free 2 MiB blocks
-/// to spare (`hugeFree`), as `table.zig`'s `reserve` describes (on
+/// to spare (`hugeFree`), until a reading finds them gone
+/// (`withdrawHuge`), as `table.zig`'s `reserve` describes (on
 /// Linux; the Mac has no huge pages to ask for), at once for a heap that
 /// does much of the program's work and later for one that does not yet
 /// (`tableWaits`). Under `always`, the rest has huge pages unasked and
@@ -2350,18 +2430,21 @@ fn askWaitingTables(h: *Heap) void {
     if (builtin.os.tag != .linux) return;
     const blocks_spare = hugeFree();
     var b: Batch = .{ .advice = std.os.linux.MADV.HUGEPAGE };
-    defer b.flush();
+    var asked = false;
     while (true) {
         tables_lock.lock();
         const t = takeWaitingTable(h);
         tables_lock.unlock();
-        const w = t orelse return;
+        const w = t orelse break;
         if (!blocks_spare) continue;
         tables_asked_huge.store(true, .monotonic);
         // From the byte before its second 2 MiB: `add` takes the pages
         // past the one that holds its first byte.
         _ = b.add(w.start + huge_page - 1, w.bytes - huge_page + 1);
+        asked = true;
     }
+    b.flush();
+    if (asked) askedHuge();
 }
 
 /// One of the Tables waiting on `h`, no longer waiting, under
@@ -2394,6 +2477,7 @@ fn stopWaitingTable(at: usize) void {
 fn askTableHuge(at: usize, bytes: usize) void {
     tables_asked_huge.store(true, .monotonic);
     std.posix.madvise(@ptrFromInt(at + huge_page), bytes - huge_page, std.os.linux.MADV.HUGEPAGE) catch {};
+    askedHuge();
 }
 
 /// Give back the range of a Table of `bytes` at `p`, if it is one
@@ -2583,12 +2667,15 @@ pub const exit_ranges_max = 2 + table_regions_max + table_holes_max;
 /// never touched as the process ends. Each was mapped once and is never
 /// unmapped while the program runs, so no other mapping holds any of its
 /// addresses. Read once every thread
-/// that could take a segment or a Table has stopped.
+/// that could take a segment or a Table has stopped, or under
+/// `tables_lock`, by which the Tables regions and holes change, to
+/// withdraw their advice for huge pages (`withdrawHuge`).
 pub fn exitRanges(out: *[exit_ranges_max]Range) struct { ranges: []Range, dense: usize } {
     var n: usize = 0;
     var dense: usize = 0;
+    // `region_end` is set before `region_next` is.
     const next = region_next.load(.acquire);
-    if (region_end.* != 0 and next > 1) {
+    if (next > 1 and region_end.* != 0) {
         const start = region_end.* - region_size;
         if (next > start) {
             out[n] = .{ .start = start, .len = next - start };
@@ -5376,4 +5463,89 @@ test "a record's block is aligned as its type, small or large" {
             freeRecord(p, len, a);
         }
     }
+}
+
+test "on Linux a reading of 8 free 2 MiB blocks or fewer withdraws the advice of every segment, span segment, and Table that asked for huge pages, once, and keeps what they hold" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    // After the tests of what asks: the withdrawal advises every range of
+    // the regions, theirs among them.
+    withdraws_for_test = true;
+    defer withdraws_for_test = false;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    const mib: usize = 1 << 20;
+    // A segment, a span segment, and a Table ask, with blocks to spare.
+    const mine = try allocator.alloc(u8, prefault_big);
+    defer allocator.free(mine);
+    var busy = testHeap();
+    busy.taken = prefault_big;
+    const seg = busy.newPage(0).? & ~(segment_size - 1);
+    var h = testHeap();
+    const span = allocLarge(&h, 8 * mib).?;
+    try std.testing.expect(isSpan(@intFromPtr(span)));
+    const lead = leadForTest();
+    defer lead.end();
+    const t = reserveTable(24 * mib).?;
+    @memset(t[0 .. 6 * mib], 7);
+    const asked = [_]usize{ seg, @intFromPtr(span), @intFromPtr(t) + 2 * mib };
+    for (asked) |p| try std.testing.expect(try advisedHugeForTest(p));
+    const before = withdrawals_for_test;
+    // 17 free: too few for a Table to ask, more than the floor.
+    useBuddyinfoForTest(buddyinfo_low);
+    try std.testing.expect(!hugeFree());
+    try std.testing.expectEqual(before, withdrawals_for_test);
+    for (asked) |p| try std.testing.expect(try advisedHugeForTest(p));
+    // 2 free: each range that asked takes small pages from now on, and
+    // keeps the pages it holds.
+    useBuddyinfoForTest(buddyinfo_fragmented);
+    try std.testing.expect(!hugeFree());
+    try std.testing.expectEqual(before + 1, withdrawals_for_test);
+    for (asked) |p| {
+        try std.testing.expect(!try advisedHugeForTest(p));
+        try std.testing.expect(try advisedSmallForTest(p));
+    }
+    try std.testing.expect(try advisedSmallForTest(@intFromPtr(t)));
+    try std.testing.expectEqual(6 * mib, try residentForTest(t, 6 * mib));
+    for (t[0 .. 6 * mib]) |byte| try std.testing.expectEqual(@as(u8, 7), byte);
+    // Another reading at the floor, with nothing asked since: nothing to
+    // withdraw.
+    useBuddyinfoForTest(buddyinfo_fragmented);
+    try std.testing.expect(!hugeFree());
+    try std.testing.expectEqual(before + 1, withdrawals_for_test);
+    // Blocks free again: a new Table asks, a withdrawn one does not ask
+    // again, and a new segment's reading at the floor withdraws the new
+    // Table's advice and asks for none of its own.
+    useBuddyinfoForTest(buddyinfo_plenty);
+    const u = reserveTable(24 * mib).?;
+    try std.testing.expect(try advisedHugeForTest(@intFromPtr(u) + 2 * mib));
+    try std.testing.expect(!try advisedHugeForTest(@intFromPtr(t) + 2 * mib));
+    useBuddyinfoForTest(buddyinfo_fragmented);
+    var late = testHeap();
+    late.taken = prefault_big;
+    const q = late.newPage(0).?;
+    try std.testing.expectEqual(before + 2, withdrawals_for_test);
+    try std.testing.expect(!try advisedHugeForTest(@intFromPtr(u) + 2 * mib));
+    try std.testing.expect(!try advisedHugeForTest(q));
+    try std.testing.expect(unreserveTable(u, 24 * mib));
+    try std.testing.expect(unreserveTable(t, 24 * mib));
+    freeLarge(&h, span, 8 * mib);
+    trimAllForTest(&h);
+}
+
+test "on Linux under `madvise` with `defrag` `defer`, and under `always`, no reading is taken, so no advice is withdrawn" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    withdraws_for_test = true;
+    defer withdraws_for_test = false;
+    useBuddyinfoForTest(buddyinfo_fragmented);
+    defer useBuddyinfoForTest(null);
+    const before = withdrawals_for_test;
+    const reads = buddyinfo_reads;
+    huge_asked.store(true, .monotonic);
+    defer huge_asked.store(false, .monotonic);
+    useThpForTest(thp_enabled_madvise, thpDefragForTest("defer"));
+    try std.testing.expect(hugeFree());
+    useThpForTest(thp_enabled_always, thpDefragForTest("madvise"));
+    try std.testing.expect(!hugeFree());
+    try std.testing.expectEqual(before, withdrawals_for_test);
+    try std.testing.expectEqual(reads, buddyinfo_reads);
 }
