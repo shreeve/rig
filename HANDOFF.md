@@ -48,14 +48,18 @@ A new session, human or agent, takes these steps in order:
 
 ## Current state
 
-- **Release:** `v0.4.0-rc1` (2026-11-27) is the latest tag, a release
-  candidate; v0.4.0 final follows the docs revamp (Zig 0.17.0, Nexus
-  2.4.0). Its summary is
+- **Release:** `v0.4.0` (2026-11-29) is the latest tag (Zig 0.17.0,
+  Nexus 2.4.0), after the release candidate `v0.4.0-rc1`. Its summary is
   [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md). What changed since
   `v0.3.0`, with every form 0.3.0 accepted that 0.4.0 rejects, is in
   [CHANGELOG.md](CHANGELOG.md), and
   [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md) migrates a 0.2 program
   to 0.3 and, in its last section, a 0.3.0 program to 0.4.0.
+  One known limit: a preempted program whose code spans more than 128
+  MiB does not build on arm64 macOS, as Zig 0.17's linker carries no
+  call that far from Rig's program section; Rig rejects it, Trig's
+  debug test pack among them (136 MiB). The fix is the first item of
+  Next.
 - **Trig against tsrs:** Trig beats tsrs in all 64 cells on pup, on one
   full board (slot 777: 64 win, 0 level, 0 loss), and in every cell of
   the Mac board of the same build (56 of 56 exact cells, 7 of 7 fast
@@ -112,14 +116,12 @@ A new session, human or agent, takes these steps in order:
 
 ## In flight
 
-- **v0.4.0 final:** the docs revamp has landed (#1393 to #1396). Left:
-  the full gates (Rig's `all`, Trig's full suite on pup, Trig's
-  `tools/release-check`, loco's light gate), then the docs' rc wording
-  becomes final, and the owner tags.
-- **Bounds checks** (Route A): Trig measured them at 3.4 to 5.2% of its
-  wall time in a build with no profile. A pair built with `--pgo` and
-  BOLT sets the real prize next; then Trig's node store (its item 16),
-  then Rig's proof steps where a hot check survives it.
+- **Bounds checks** (Route A): they cost Trig 3.3 to 4.8% of its wall
+  time in a build with `--pgo` and BOLT, and 3.4 to 5.2% in one with no
+  profile. Trig's single node store (its item 16) is closed: a parallel
+  parse cannot fill one store in place. Rig's proof steps come next, in
+  a design round that first measures how many hot checks they reach, as
+  a handle read from data is not provable by them.
 
 Nothing else is on a branch. Decided and not built:
 
@@ -143,16 +145,25 @@ Nothing else is on a branch. Decided and not built:
 
 ## Next, in order
 
-1. **Tag v0.4.0** when the owner says, after the docs revamp.
+1. **Mac builds past 128 MiB of code:** a design round for keeping the
+   program's section apart and reachable (stubs for it, Apple's linker,
+   or marking its code another way), so Trig's debug test pack builds on
+   the Mac again; and a report to Zig, its text shown to the owner first
+   (`~/Data/Code/Claude/rig/rig/zig-macho-thunks-report.md`).
 2. **The v1.0 language list,** under review by the owner
    (`~/Data/Code/Claude/rig/rig/v1-review/SYNTHESIS.md`, not yet
    approved): did-you-mean errors that name the std function, one
    spelling each for constructors and membership, `for k, v` over a
    Map, typed std error sets, checked format specs in templates, and
    the rest of its list.
-3. **Checks the checker proves,** through handles into stores
+3. **The slow rows** kept for larger wins
+   (`~/Data/Code/Claude/rig/rig/slow-rows-ledger.md`), each back to
+   level or better.
+4. **HashMap's layout:** a String key's slot of 40 bytes and no
+   prefetch, where text-key rows trail zig-hash 1.2 to 2.6 times.
+5. **Checks the checker proves,** through handles into stores
    (docs/ROADMAP.md).
-4. **The LLVM backend,** planned for December 2026 (docs/ROADMAP.md).
+6. **The LLVM backend,** planned for December 2026 (docs/ROADMAP.md).
 
 Waiting on the owner's go, each in a fresh session:
 
