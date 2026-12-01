@@ -3175,7 +3175,8 @@ fn planTable(t: KeptTable, look: Look, fill_left: usize, turn: u64, page: usize)
             }
         }
     }
-    if (n.collapsed + 2 <= n.written / huge_page) plan.collapse = n.collapsed;
+    // Spike 3: one piece behind the frontier's, not two.
+    if (n.collapsed + 1 <= n.written / huge_page) plan.collapse = n.collapsed;
     const wait: u64 = if (plan.collapse != null or n.idle == 0) 1 else @as(u64, 1) << @intCast(n.idle);
     n.due = turn + wait;
     plan.next = n;
@@ -6262,7 +6263,10 @@ test "the keeper never collapses a kept Table's frontier piece or the piece behi
     t.collapsed = 2;
     try std.testing.expectEqual(@as(?usize, 2), planTable(t, .{ .lead = 0 }, keep_fill_most, 2, page).collapse);
     t.collapsed = 3;
+    try std.testing.expectEqual(@as(?usize, 3), planTable(t, .{ .lead = 0 }, keep_fill_most, 2, page).collapse);
+    t.collapsed = 4;
     try std.testing.expectEqual(@as(?usize, null), planTable(t, .{ .lead = 0 }, keep_fill_most, 2, page).collapse);
+    t.collapsed = 3;
     // At 10 MiB, exactly the start of piece 5, piece 4 is the lag piece.
     t.filled = 10 * mib - page;
     plan = planTable(t, .{ .lead = page }, keep_fill_most, 3, page);
@@ -6395,9 +6399,9 @@ test "a kept Table written 9 MiB, its keeper turning as it grows, has pieces 0 t
     try std.testing.expect(f.filled > 0);
     now = keepTurnsForTest(now, 8);
     const t = keptForTest(f.base).?;
-    try std.testing.expectEqual(@as(usize, 3), f.collapses);
-    try std.testing.expectEqualSlices(usize, &.{ 0, 1, 2 }, f.collapsed_at[0..3]);
-    try std.testing.expectEqual(@as(usize, 3), t.collapsed);
+    try std.testing.expectEqual(@as(usize, 4), f.collapses);
+    try std.testing.expectEqualSlices(usize, &.{ 0, 1, 2, 3 }, f.collapsed_at[0..4]);
+    try std.testing.expectEqual(@as(usize, 4), t.collapsed);
     try std.testing.expect(t.written <= 9 * mib);
     try std.testing.expect(t.filled <= 9 * mib + huge_page);
     var resident: usize = 0;
@@ -6406,8 +6410,8 @@ test "a kept Table written 9 MiB, its keeper turning as it grows, has pieces 0 t
     // Written to its end, every piece but its last is collapsed.
     f.write(9 * mib, 16 * mib);
     _ = keepTurnsForTest(now, 16);
-    try std.testing.expectEqual(@as(usize, 7), f.collapses);
-    try std.testing.expectEqual(@as(usize, 7), keptForTest(f.base).?.collapsed);
+    try std.testing.expectEqual(@as(usize, 8), f.collapses);
+    try std.testing.expectEqual(@as(usize, 8), keptForTest(f.base).?.collapsed);
 }
 
 test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fewer, then one piece a turn, none within 2 ms of the last" {
@@ -6429,7 +6433,7 @@ test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fe
     keepTurn(now);
     try std.testing.expectEqual(@as(usize, 2), f.collapses);
     now = keepTurnsForTest(now, 8);
-    try std.testing.expectEqual(@as(usize, 3), f.collapses);
+    try std.testing.expectEqual(@as(usize, 4), f.collapses);
     // On Linux the reading itself, from /proc/buddyinfo: at the floor,
     // none. The Table, untouched since its pieces were collapsed, is
     // looked at once in up to 8 turns; once it has seen the program
@@ -6444,16 +6448,16 @@ test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fe
     f.write(9 * mib, 12 * mib);
     now = keepTurnsForTest(now, 1 << keep_idle_most);
     try std.testing.expectEqual(12 * mib, keptForTest(f.base).?.written);
-    try std.testing.expectEqual(@as(usize, 3), f.collapses);
+    try std.testing.expectEqual(@as(usize, 4), f.collapses);
     now = keepTurnsForTest(now, 8);
-    try std.testing.expectEqual(@as(usize, 3), f.collapses);
+    try std.testing.expectEqual(@as(usize, 4), f.collapses);
     try std.testing.expectEqual(keeper.turn + 1, keptForTest(f.base).?.due);
     if (linux) useBuddyinfoForTest(buddyinfo_plenty) else f.blocks = 64;
     now += collapse_gap_ns;
     keepTurn(now);
-    try std.testing.expectEqual(@as(usize, 4), f.collapses);
-    _ = keepTurnsForTest(now, 1);
     try std.testing.expectEqual(@as(usize, 5), f.collapses);
+    _ = keepTurnsForTest(now, 1);
+    try std.testing.expectEqual(@as(usize, 6), f.collapses);
 }
 
 test "the keeper fills nothing ahead of a Table written out of order, follows it past its gaps, and leaves small a piece it did not write whole" {
