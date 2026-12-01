@@ -3165,7 +3165,11 @@ fn planTable(t: KeptTable, look: Look, fill_left: usize, turn: u64, page: usize)
         // What it was written by a turn since the keeper last saw it move,
         // twice over: the fill then reaches past the next turn's writes.
         const rate = (n.written -| t.written) / @max(1, turn -| t.seen);
-        const step = @min(@max(stepFor(n.written, n.boost, page), std.mem.alignForward(usize, 2 * rate, page)), huge_page);
+        // Spike 5: in its first 2 MiB, a Table is filled ahead by the
+        // least step only, with no boost and no rate: most Tables never
+        // leave it, and what is filled past their last write is memory
+        // held for nothing.
+        const step = if (n.written < huge_page) std.mem.alignForward(usize, keep_step_least, page) else @min(@max(stepFor(n.written, n.boost, page), std.mem.alignForward(usize, 2 * rate, page)), huge_page);
         if (!look.past and n.written < t.len) {
             const to = @min(t.len, n.written + @min(step, fill_left));
             if (to > n.written) {
@@ -6279,6 +6283,10 @@ test "the keeper never collapses a kept Table's frontier piece or the piece behi
         const p = planTable(at, .{ .lead = page }, keep_fill_most, 1, page);
         const step = p.fill_to - p.fill_from;
         try std.testing.expectEqual(w, p.fill_from);
+        if (w < huge_page) {
+            try std.testing.expectEqual(keep_step_least, step);
+            continue;
+        }
         try std.testing.expect(step <= @max(w / 8, keep_step_least));
         try std.testing.expect(step <= keep_step_most);
         try std.testing.expect(step >= @min(w / 8, keep_step_most) -| page);
@@ -6313,7 +6321,7 @@ test "the keeper fills a Table ahead by at least twice what it was written by a 
     const page: usize = 4096;
     const mib: usize = 1 << 20;
     // 600 KiB written in the 3 turns since the keeper last saw it move.
-    const t: KeptTable = .{ .len = 1 << 30, .filled = 1 * mib, .written = 1 * mib - 600 * 1024 + page, .seen = 7, .used = true };
+    const t: KeptTable = .{ .len = 1 << 30, .filled = 3 * mib, .written = 3 * mib - 600 * 1024 + page, .seen = 7, .used = true };
     const p = planTable(t, .{ .lead = page }, keep_fill_most, 10, page);
     try std.testing.expectEqual(@as(u64, 10), p.next.seen);
     try std.testing.expect(p.fill_to - p.fill_from >= 400 * 1024);
