@@ -2812,7 +2812,8 @@ const keep_period_ns: i96 = std.time.ns_per_ms;
 /// at a busy worker, may put off the keeper's turn.
 const keep_late_ns: i96 = 4 * std.time.ns_per_ms;
 /// The Tables looked at in a turn.
-const keep_looks_most = 128;
+// Spike 7: 32, from 128.
+const keep_looks_most = 32;
 /// The bytes filled ahead in a turn, in all: about 250 µs of the
 /// kernel's work (burst), and twice what Trig's Tables grow by in a
 /// millisecond at eight checkers.
@@ -2832,7 +2833,8 @@ const keep_windows_most = 8;
 /// Table that grows again after a pause is faulted in by the program
 /// until its next look, so the wait stays short, and a look at an idle
 /// one is a `mincore` of one page, a fraction of a microsecond.
-const keep_idle_most = 3;
+// Spike 7: 6, from 3: an idle Table is looked at once in 64 turns.
+const keep_idle_most = 6;
 /// The step at least and at most, as a Table grows, and doubled at most
 /// this many times while the program outruns it (`stepFor`).
 const keep_step_least: usize = 16 << 10;
@@ -6341,11 +6343,11 @@ test "the keeper takes the pieces a grow faulted in huge as collapsed, with no c
     try std.testing.expectEqual(Forgot.forgotten_advised, forgetForTest(f.base));
 }
 
-test "the keeper looks at a Table whose tripwire is untouched in 2, 4, then every 8 turns, and every turn once it moves or has a piece to collapse" {
+test "the keeper looks at a Table whose tripwire is untouched in 2, 4, 8, 16, 32, then every 64 turns, and every turn once it moves or has a piece to collapse" {
     const page: usize = 4096;
     var t: KeptTable = .{ .len = 64 << 20, .filled = 8 * page, .written = 4 * page, .used = true };
     var turn: u64 = 10;
-    for ([_]u64{ 2, 4, 8, 8 }) |wait| {
+    for ([_]u64{ 2, 4, 8, 16, 32, 64, 64 }) |wait| {
         const p = planTable(t, .{ .lead = 0 }, keep_fill_most, turn, page);
         try std.testing.expectEqual(turn + wait, p.next.due);
         try std.testing.expectEqual(t.filled, p.next.filled);
