@@ -270,7 +270,7 @@ class Results:
         # With `own`, the driver is left out, as the runtime's files are.
         self.fixed = fixed_inputs()
         driver = b"" if own else open(os.path.join(ROOT, "src", "main.zig"), "rb").read()
-        self.base = sha256("rig results 2 matrix", "own" if own else "full", *verdict, RUN_SECONDS, RUN_OUTPUT, RUN_MB, CAP_MODE,
+        self.base = sha256("rig results 2 matrix", "own" if own else "full", *verdict, RUN_SECONDS, RUN_OUTPUT, RUN_MB,
                            driver, zig, zenv.stdout, *settings)
 
     def key(self, path, expect, release):
@@ -3985,47 +3985,9 @@ def tree_rss(pgid):
     return total
 
 
-def find_cap():
-    """`cpuq cap`, where it stops programs, else None (the watchdog).
-    It is used wherever cpuq is installed; RIG_CAP=0 refuses it.
-    Probed once."""
-    want, path = os.environ.get("RIG_CAP", ""), shutil.which("cpuq")
-    if want == "0" or not path:
-        return None
-    try:
-        ok = subprocess.run([path, "cap", "--time", "10s", "--", "true"], capture_output=True,
-                            stdin=subprocess.DEVNULL, timeout=30).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        ok = False
-    if not ok:
-        print("note: `cpuq cap` failed its probe; the watchdog stops programs", file=sys.stderr)
-    return path if ok else None
-
-
-CPUQ = find_cap()
-
-
-def cap_protocol():
-    """What `cpuq cap` does, as cpuq numbers it (`cpuq cap --protocol`, cpuq 0.26.1 and later):
-    it changes only when cap's behavior does, so a cpuq release that leaves cap alone keeps the
-    results cache warm. An older cpuq has no number; its version stands in."""
-    r = subprocess.run([CPUQ, "cap", "--protocol"], capture_output=True, text=True)
-    if r.returncode == 0 and r.stdout.strip().isdigit():
-        return "protocol " + r.stdout.strip()
-    return subprocess.run([CPUQ, "--version"], capture_output=True, text=True).stdout.strip()
-
-
-# How programs are stopped, in the results cache's key.
-CAP_MODE = "watchdog" if not CPUQ else "cap %s %s" % (cap_protocol(), "cgroup" if os.environ.get("CPUQ_CGROUP") else "tree")
-
-
-def run_capped(cmd, env, cap=True):
+def run_capped(cmd, env):
     """Run `cmd` with its output in files, stopping it as RUN_* say: by
-    `cpuq cap` where cpuq is installed (inside a `cpuq run --driver` runner on
-    Linux the kernel enforces the memory limit, and nothing polls), else by the
-    watchdog below (CI, and machines without cpuq)."""
-    if CPUQ and cap:
-        return run_capped_cpuq(cmd, env)
+    a watchdog, which polls the program's tree."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen(cmd, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
         start = time.monotonic()
@@ -4060,39 +4022,6 @@ def run_capped(cmd, env, cap=True):
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(cmd, p.returncode, out.read().decode(errors="replace"), err.read().decode(errors="replace"))
-
-
-
-def run_capped_cpuq(cmd, env):
-    """`run_capped` through `cpuq cap`, which stops the program and
-    everything it started. Its output must go to files: cap refuses
-    pipes."""
-    capped = [CPUQ, "cap", "--mem", f"{RUN_MB}M", "--time", f"{RUN_SECONDS}s", "--output", str(RUN_OUTPUT), "--"] + cmd
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        p = subprocess.Popen(capped, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
-        try:
-            p.wait(timeout=RUN_SECONDS + 60)
-        except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
-            raise MemoryError("stopped: cpuq cap did not return (a harness failure)")
-        out.seek(0)
-        err.seek(0)
-        stdout = out.read().decode(errors="replace")
-        stderr = err.read().decode(errors="replace")
-    # cap's own line, when it has one, is the last.
-    last = stderr.rstrip("\n").rpartition("\n")[2]
-    if last.startswith("cpuq cap: stopped "):
-        if p.returncode == 124:
-            raise subprocess.TimeoutExpired(cmd, RUN_SECONDS)
-        if p.returncode == 122:
-            raise MemoryError(f"stopped: used more than {RUN_MB} MB")
-        if p.returncode == 121:
-            raise MemoryError(f"stopped: printed more than {RUN_OUTPUT} bytes")
-    elif p.returncode == 125 and last.startswith("cpuq cap: "):
-        print(f"note: {last}; the watchdog runs it", file=sys.stderr)
-        return run_capped(cmd, env, cap=False)
-    return subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
 
 # The programs a run builds go in packs: one `rig batch build` of up to
 # PACK_SIZE programs for each build (debug, `--release`), since most of a
@@ -4253,43 +4182,14 @@ def first_error(s):
 
 
 # Every function a program's verdict reads (Results hashes their code).
-VERDICT_CODE = (tree_rss, run_capped, run_capped_cpuq, find_cap, build_pack, run_command, run_one, run_built, first_line, first_error, run_proof, run_proof_built, proof_dump_at, run_unit)
+VERDICT_CODE = (tree_rss, run_capped, build_pack, run_command, run_one, run_built, first_line, first_error, run_proof, run_proof_built, proof_dump_at, run_unit)
 
 
 
-# cpuq names a file in CPUQ_PROGRESS where a run reports how far it has
-# got. Only this run writes it: the programs it runs never see it.
-PROGRESS = os.environ.pop("CPUQ_PROGRESS", None)
 # RIG_NO_CRASH_REPORT=1 keeps a crash from being reported; only the
 # `proof.` cells that must panic set it (run_proof_built), so no other
 # program inherits it from the caller.
 os.environ.pop("RIG_NO_CRASH_REPORT", None)
-
-
-class Progress:
-    """Replaces PROGRESS with one line, `DONE TOTAL FAILING`: the programs
-    with a verdict, all this run will have, and those that failed so far;
-    at most once a second, and once more at the end."""
-
-    def __init__(self, total):
-        self.total, self.done, self.failing, self.last = total, 0, 0, 0.0
-        self.write(True)
-
-    def add(self, failed):
-        self.done += 1
-        self.failing += failed
-        self.write(False)
-
-    def write(self, now):
-        if not PROGRESS or (not now and time.monotonic() - self.last < 1.0):
-            return
-        self.last = time.monotonic()
-        try:
-            with open(PROGRESS + ".tmp", "w") as f:
-                f.write(f"{self.done} {self.total} {self.failing}\n")
-            os.replace(PROGRESS + ".tmp", PROGRESS)
-        except OSError:
-            pass
 
 
 def main():
@@ -4767,12 +4667,8 @@ def main():
                  pool.submit(run_one, p, bool(args.keep), started_dir, expects.get(i), "also" if i in also else i in release, plan)] = i
         for fut in concurrent.futures.as_completed(futs):
             results[futs[fut]] = fut.result()
-            if results[futs[fut]][0] != "plan":
-                progress.add(results[futs[fut]][0] == "fail")
-        progress.write(True)
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.j) as pool:
-            progress = Progress(len(cells))
             # Check every program, then build those that must run in
             # packs, a build at a time (each compile uses every core), and
             # run them.
