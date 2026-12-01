@@ -6271,10 +6271,10 @@ test "the keeper never collapses a kept Table's frontier piece or the piece behi
     t.filled = 10 * mib - page;
     plan = planTable(t, .{ .lead = page }, keep_fill_most, 3, page);
     try std.testing.expectEqual(@as(?usize, 3), plan.collapse);
-    // A Table written whole never has its last piece collapsed.
+    // Spike 3: a Table written whole has its last piece collapsed.
     const full: KeptTable = .{ .len = 6 * mib, .filled = 6 * mib - page, .written = 5 * mib, .collapsed = 2, .used = true };
     plan = planTable(full, .{ .lead = page }, keep_fill_most, 1, page);
-    try std.testing.expectEqual(@as(?usize, null), plan.collapse);
+    try std.testing.expectEqual(@as(?usize, 2), plan.collapse);
     try std.testing.expectEqual(plan.fill_from, plan.fill_to);
     // The step, with the program at its tripwire, a page past where the
     // keeper last saw it a turn ago.
@@ -6338,9 +6338,9 @@ test "the keeper takes the pieces a grow faulted in huge as collapsed, with no c
     tables_lock.unlock();
     f.write(0, 11 * mib);
     _ = keepTurnsForTest(1 << 40, 8);
-    try std.testing.expectEqualSlices(usize, &.{ 0, 3 }, f.collapsed_at[0..f.collapses]);
+    try std.testing.expectEqualSlices(usize, &.{ 0, 3, 4 }, f.collapsed_at[0..f.collapses]);
     const t = keptForTest(f.base).?;
-    try std.testing.expectEqual(@as(usize, 4), t.collapsed);
+    try std.testing.expectEqual(@as(usize, 5), t.collapsed);
     try std.testing.expect(t.advised);
     try std.testing.expectEqual(Forgot.forgotten_advised, forgetForTest(f.base));
 }
@@ -6479,8 +6479,8 @@ test "the keeper fills nothing ahead of a Table written out of order, follows it
         f.resident[(1 * mib - page) / page] = false;
         now = keepTurnsForTest(now, 1);
     }
-    try std.testing.expectEqualSlices(usize, &.{ 1, 2 }, f.collapsed_at[0..f.collapses]);
-    try std.testing.expectEqual(@as(usize, 3), keptForTest(f.base).?.collapsed);
+    try std.testing.expectEqualSlices(usize, &.{ 1, 2, 3 }, f.collapsed_at[0..f.collapses]);
+    try std.testing.expectEqual(@as(usize, 4), keptForTest(f.base).?.collapsed);
 }
 
 var dropped_for_test: Forgot = .not_kept;
@@ -6731,11 +6731,11 @@ test "on Linux, with the keeper turning, a kept Table written 9 MiB has pieces 0
     }
     now = keepTurnsForTest(now, 8);
     const k = keptForTest(at).?;
-    try std.testing.expectEqual(@as(usize, 3), k.collapsed);
+    try std.testing.expectEqual(@as(usize, 4), k.collapsed);
     const m = try mappingForTest(at);
     try std.testing.expect(m.lo <= at);
     try std.testing.expectEqual(at + 16 * mib, m.hi);
-    try std.testing.expectEqual(3 * huge_page, m.huge);
+    try std.testing.expectEqual(4 * huge_page, m.huge);
     try std.testing.expect(try residentForTest(t, 16 * mib) <= 9 * mib + huge_page);
     for (t[0 .. 9 * mib], 0..) |byte, j| try std.testing.expectEqual(keptByteForTest(j, 0), byte);
 }
