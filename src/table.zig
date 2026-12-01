@@ -197,6 +197,9 @@ pub fn Table(comptime T: type, comptime n: u64) type {
         len: u64 = 0,
         /// The slots held, below which a committed table reads its own.
         cap: if (how == .committed) usize else void = if (how == .committed) 0 else {},
+        /// Spike 6: how far a reserved table's `grow`s have faulted its
+        /// pages in, a step past the last (`grow`), on Linux.
+        populated: if (how == .reserved and builtin.os.tag == .linux) usize else void = if (how == .reserved and builtin.os.tag == .linux) 0 else {},
         /// The leak checker's record of the mapping (`token`).
         token: if (how == .reserved and leak_checked) [*]u8 else void = undefined,
 
@@ -270,7 +273,19 @@ pub fn Table(comptime T: type, comptime n: u64) type {
             const total = std.math.cast(u64, k) orelse @panic("negative size");
             if (total == 0) return;
             const first = self.pushRuns(total);
-            if (comptime how == .reserved and builtin.os.tag == .linux and @sizeOf(T) > 0) populate(@ptrCast(self.slots), first * @sizeOf(T), (first + total) * @sizeOf(T));
+            if (comptime how == .reserved and builtin.os.tag == .linux and @sizeOf(T) > 0) {
+                // Spike 6: fault in a step past the slots pushed, an
+                // eighth of the table's bytes so far (a power of two), from 64 KiB to
+                // 1 MiB, so the grows that follow find their pages and
+                // make no call: a few large calls in place of many small.
+                const hi = (first + total) * @sizeOf(T);
+                if (hi > self.populated) {
+                    const step = std.math.clamp(std.math.floorPowerOfTwo(usize, @max(hi / 8, 1)), 64 << 10, 1 << 20);
+                    const to = @min(std.mem.alignForward(usize, hi, step), bytes);
+                    populate(@ptrCast(self.slots), @max(first * @sizeOf(T), self.populated), to);
+                    self.populated = to;
+                }
+            }
         }
 
         /// A slot's offset: below `n` by its type, which a debug build
