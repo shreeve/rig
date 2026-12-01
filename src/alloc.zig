@@ -2783,6 +2783,9 @@ const KeptTable = struct {
     busy: bool = false,
     /// Dropped while `busy`: the keeper gives its range back.
     dropped: bool = false,
+    /// Spike 2: its pieces are a mapping of their own (`splitKept`),
+    /// made just before its first collapse.
+    split: bool = false,
 };
 
 /// The kept Tables, under `tables_lock`, and the keeper's own state,
@@ -2901,13 +2904,24 @@ fn reserveKept(bytes: usize) ?[*]align(huge_page) u8 {
     tables_lock.unlock();
     const at = p orelse return null;
     _ = table_live.fetchAdd(1, .monotonic);
-    if (builtin.os.tag == .linux) {
-        const linux = std.os.linux;
-        const pieces = taken - huge_page;
-        _ = linux.madvise(@ptrFromInt(at), pieces, linux.MADV.DODUMP);
-        _ = linux.madvise(@ptrFromInt(at + pieces), huge_page, linux.MADV.DONTDUMP);
-    }
     return @ptrFromInt(at);
+}
+
+/// Spike 2: make the pieces of the kept Table `t` a mapping of their
+/// own, as `reserveKept` did as each was reserved, on the keeper's
+/// thread just before its first collapse: its gap asks to be left out of
+/// a core dump (`MADV_DONTDUMP`), and its pieces to be dumped
+/// (`MADV_DODUMP`), so a collapse's lock on its mapping stops faults in
+/// no other Table. Two calls that take the address space's lock for
+/// writing, made for the Tables that are collapsed, not for each as a
+/// worker reserves it.
+fn splitKept(t: KeptTable) void {
+    if (builtin.is_test) return;
+    if (builtin.os.tag != .linux) return;
+    const linux = std.os.linux;
+    const pieces = keptTaken(t.len) - huge_page;
+    _ = linux.madvise(@ptrFromInt(t.start), pieces, linux.MADV.DODUMP);
+    _ = linux.madvise(@ptrFromInt(t.start + pieces), huge_page, linux.MADV.DONTDUMP);
 }
 
 /// Fault in the pages of the bytes `lo` to `hi` of the reserved Table at
@@ -3068,6 +3082,10 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
     }
     turn.may_collapse = false;
     if (!collapseFree()) return n;
+    if (!n.split) {
+        splitKept(t);
+        n.split = true;
+    }
     turn.collapsed = true;
     switch (keepCollapse(at)) {
         .done => {
