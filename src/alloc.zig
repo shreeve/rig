@@ -2832,6 +2832,11 @@ const KeepStats = struct {
     fill_bytes: u64 = 0,
 };
 
+/// Spike 8: a kept Table's first piece is never collapsed, as a Table's
+/// first 2 MiB keep small pages on main; outside the unit tests of the
+/// keeper's collapses, which count it.
+const piece0_small = !builtin.is_test;
+
 /// Spike 1: the back-off after a piece made huge ahead fell back to
 /// small pages, at least and at most; it doubles with each failure.
 const ahead_backoff_least: i96 = 4 * std.time.ns_per_ms;
@@ -2840,7 +2845,8 @@ const ahead_backoff_most: i96 = std.time.ns_per_s;
 /// compacted memory.
 const ahead_slow_ns: u64 = 2 * std.time.ns_per_ms;
 /// Spike 1: how near its next piece the frontier must be for the keeper
-/// to make that piece huge ahead, at least.
+/// to make that piece huge ahead (spike 8: and no further; a fill that
+/// would reach it sooner stops at the piece's start).
 const ahead_near: usize = 512 << 10;
 const keeper = split.cell(&keeper_var, "alloc.keeper");
 
@@ -3107,8 +3113,9 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
     const piece = plan.collapse orelse return n;
     if (!turn.may_collapse) return n;
     const at = t.start + piece * huge_page;
-    if (piece < 64 and n.huge_ahead & (@as(u64, 1) << @intCast(piece)) != 0) {
-        // Made huge ahead.
+    if ((piece == 0 and piece0_small) or (piece < 64 and n.huge_ahead & (@as(u64, 1) << @intCast(piece)) != 0)) {
+        // Made huge ahead, or spike 8's piece 0, which stays small as a
+        // Table's first 2 MiB do on main.
         n.collapsed = piece + 1;
         n.fails = 0;
         return n;
@@ -3169,21 +3176,36 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
     var b: usize = undefined;
     var small_from: usize = 0;
     if (look.lead == 0) {
-        if (!t.pending or t.filled < 2 * huge_page) return false;
-        // Looked at every other turn while it holds a piece unseen.
+        if (!t.pending or t.filled < huge_page) return false;
+        // Looked at every other turn while it holds pages unseen.
         n.idle = @min(n.idle, 1);
         n.due = @min(n.due, keeper.turn + 2);
-        const mid = t.filled - huge_page / 2;
-        if (!aheadProbe(t.start + mid)) return false;
+        // Spike 8: read `ahead_near` before the next piece, three
+        // quarters into a piece made huge, or in the small pages filled
+        // up to it.
+        const probe = t.filled - ahead_near;
+        if (!aheadProbe(t.start + probe)) return false;
         keeper.stats.probes_hit += 1;
-        n.written = @max(n.written, mid);
+        n.written = @max(n.written, probe);
         b = t.filled;
         small_from = b;
     } else {
         if (look.past or plan.fill_to <= plan.fill_from) return false;
         const w = plan.fill_from;
         b = std.mem.alignForward(usize, w, huge_page);
-        if (b < huge_page or b - w > @max(plan.fill_to - w, ahead_near)) return false;
+        if (b < huge_page or b + huge_page > t.len) return false;
+        if (b - w > ahead_near) {
+            // Spike 8: a fill that would cross into the next piece stops at
+            // its start, and the keeper reads for the program there.
+            if (plan.fill_to <= b) return false;
+            keepFill(t.start + w, b - w);
+            turn.fill_left -|= b - w;
+            keeper.stats.fill_bytes += b - w;
+            n.filled = b;
+            n.pending = true;
+            n.due = keeper.turn + 1;
+            return true;
+        }
         small_from = w;
     }
     if (b + huge_page > t.len) return false;
