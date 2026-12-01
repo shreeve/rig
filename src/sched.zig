@@ -1646,6 +1646,7 @@ fn startMonitor() void {
 /// next run, in a test, starts a monitor of its own.
 fn stopMonitor() void {
     rt.fast_alloc.stopKeeper();
+    if (statsWanted()) rt.fast_alloc.keepReport();
     const t = watch_thread.* orelse return;
     _ = watch_word.fetchAdd(1, .seq_cst);
     rt.io().futexWake(u32, &watch_word.raw, 1);
@@ -5239,6 +5240,7 @@ fn unmapForExit(start: usize, len: usize) void {
 /// worker can be stopped first; otherwise return at once. With
 /// `RIG_SCHED_STATS=1` set it says which it did.
 pub noinline fn tearDown() void {
+    if (statsWanted()) rt.fast_alloc.keepReport();
     if (!tears_down) return;
     const stats = statsWanted();
     const began = nowReal();
