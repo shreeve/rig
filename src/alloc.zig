@@ -2998,7 +2998,9 @@ const Turn = struct { fill_left: usize, may_collapse: bool, collapsed: bool = fa
 fn keepTurn(now: i96) void {
     const k = keeper;
     k.turn += 1;
-    var turn: Turn = .{ .fill_left = keep_fill_most, .may_collapse = !k.collapse_refused and now - k.last_collapse >= collapse_gap_ns };
+    // Spike 4: a probe of what collapses cost, never a candidate: the
+    // keeper only fills ahead, outside the tests of its collapses.
+    var turn: Turn = .{ .fill_left = keep_fill_most, .may_collapse = builtin.is_test and !k.collapse_refused and now - k.last_collapse >= collapse_gap_ns };
     var j: usize = 0;
     var looks: usize = 0;
     while (looks < keep_looks_most) : (looks += 1) {
