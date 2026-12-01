@@ -2952,7 +2952,6 @@ fn reserveKept(bytes: usize) ?[*]align(huge_page) u8 {
 /// writing, made for the Tables that are collapsed, not for each as a
 /// worker reserves it.
 fn splitKept(t: KeptTable) void {
-    if (builtin.is_test) return;
     if (builtin.os.tag != .linux) return;
     const linux = std.os.linux;
     const pieces = keptTaken(t.len) - huge_page;
@@ -6906,7 +6905,10 @@ test "on Linux a kept Table asks for nothing, is a mapping of its own beside ano
         try std.testing.expect(!try advisedHugeForTest(p));
         try std.testing.expect(!try advisedSmallForTest(p));
     }
-    // Each its own mapping, its gap past it left out of a core dump.
+    // Split, as the keeper does before a first collapse: each its own
+    // mapping, its gap past it left out of a core dump.
+    splitKept(keptForTest(at).?);
+    splitKept(keptForTest(@intFromPtr(u)).?);
     try std.testing.expect(try vmFlagForTest(at + 24 * mib, "dd"));
     try std.testing.expect(!try vmFlagForTest(at, "dd"));
     // The first Table of a region shares its mapping with the region's
