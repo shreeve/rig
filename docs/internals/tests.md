@@ -184,8 +184,10 @@ runs, the pack compiles among them, and the build of `rig` (which takes
 a later `-t 30m` in place of the launcher's own limit); all build at
 `-j1`, as a pooled task holds one CPU. Unset, it is that same mete
 launcher where `mete` is on `PATH` and the first line of `mete status`
-starts with `pool: running` (asked once per run); set but empty, it forces plain
-runs. A script marked `# cpus: N`, which measures work spread over
+starts with `pool: running` (asked once per run) and `/zfs/trig-pup` does
+not exist (on pup, a timing slot freezes the processes inside a mete task, so
+the suite runs plain there unless `RIG_UNIT_LAUNCHER` names a launcher); set
+but empty, it forces plain runs. A script marked `# cpus: N`, which measures work spread over
 several CPUs, runs plain, since one pooled CPU cannot show it.
 
 Beside the test files, the runner reads the docs' examples, each

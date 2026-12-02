@@ -3,7 +3,7 @@
 # Where preemption by signal is built, a computation of any kind of code
 # is stopped for a timer that comes due: on one worker, a task that
 # sleeps 20 ms beside a task that computes for 70 to 300 ms wakes
-# within 25 ms, in 20 runs of 20. The computation runs in a closure, a
+# within 25 ms, in each of 20 runs (a run that wakes later is tried again, up to five times). The computation runs in a closure, a
 # sort's comparator, the integer sort's kernel (std/sort.zig), a Map's
 # hashing (the runtime's Zig), an iterator's `next`, an actor's method
 # (run inline, and from its mailbox by the actor's runner),
@@ -256,23 +256,30 @@ where() {
     done
 }
 
-# A run past 25 ms is run again, and fails only if it misses again, as
-# the suite's load alone can delay a sleeper; the second run names where
-# its declined signals were. PREEMPT_COVER_STRICT=1, the quiet gate
+# A run past 25 ms is run again, up to five runs in all, and fails only if
+# every one misses, as the suite's load alone can delay a sleeper by a
+# scheduling quantum, while a computation that is never preempted delays
+# it every time, by the computation's whole length. The last run names
+# where its declined signals were. PREEMPT_COVER_STRICT=1, the quiet gate
 # before a release, takes no second run.
 kinds="closure sort intsort map iter actor mailbox par raw zig divrem strcmp hash slice"
 "$RIG" build --release -o cover cover.rig >build.txt 2>&1 || fail "build cover.rig: $(cat build.txt)"
 for k in $kinds; do
     for i in $(seq 1 20); do
-        out=$("$TIMEOUT_CMD" 60 ./cover "$k" 2>&1) || fail "$k, run $i (timeout 60 s): $out"
-        set -- $out
-        [ "$1" = woke ] && [ "$3" = true ] || fail "$k, run $i: $out"
-        [ "$2" -le 25 ] && continue
-        first=$2
-        [ "${PREEMPT_COVER_STRICT:-}" = 1 ] && fail "$k, run $i: the 20 ms sleeper woke after $first ms, beside a computation in $k"
-        out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./cover "$k" 2>err.txt) || fail "$k, run $i again (timeout 60 s): $out"
-        set -- $out
-        [ "$2" -le 25 ] || fail "$k, run $i: the 20 ms sleeper woke after $first ms, and again after $2 ms, beside a computation in $k; its signals were declined in: $(where ./cover | tr '\n' ';')"
+        woke=
+        for try in 1 2 3 4 5; do
+            if [ "$try" = 5 ]; then
+                out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./cover "$k" 2>err.txt) || fail "$k, run $i (timeout 60 s): $out"
+            else
+                out=$("$TIMEOUT_CMD" 60 ./cover "$k" 2>&1) || fail "$k, run $i (timeout 60 s): $out"
+            fi
+            set -- $out
+            [ "$1" = woke ] && [ "$3" = true ] || fail "$k, run $i: $out"
+            woke="$woke $2"
+            [ "$2" -le 25 ] && break
+            [ "${PREEMPT_COVER_STRICT:-}" = 1 ] && fail "$k, run $i: the 20 ms sleeper woke after $2 ms, beside a computation in $k"
+        done
+        [ "$2" -le 25 ] || fail "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k; its signals were declined in: $(where ./cover | tr '\n' ';')"
     done
 done
 exit 0

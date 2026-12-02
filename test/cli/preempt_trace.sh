@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Stack traces through preempted code: the trampoline
 # in a preempted fiber's trace, and the program's lines through the
-# `.dSYM` written for its section kept apart.
+# `.dSYM` written for its section kept apart. Each program is built
+# apart from its timed run, so a loaded machine's slow compile counts
+# against the script's limit and not against a run.
+# timeout: 300
 source "$ROOT/test/cli/_lib.sh"
 
 cat > spin.rig <<'RIG'
@@ -37,7 +40,8 @@ case "$(uname -s)/$(uname -m)" in
     *) entry= ;;
 esac
 if [[ -n $entry ]]; then
-    out=$(RIG_PREEMPT_TRACE=1 "$TIMEOUT_CMD" 120 "$RIG" run spin.rig 2>trace.txt) || fail "spin.rig, debug, with the trace: $out $(cat trace.txt)"
+    "$RIG" build -o spin spin.rig >build.txt 2>&1 || fail "build spin.rig: $(cat build.txt)"
+    out=$(RIG_PREEMPT_TRACE=1 "$TIMEOUT_CMD" 60 ./spin 2>trace.txt) || fail "spin.rig, debug, with the trace: $out $(cat trace.txt)"
     expect_eq "$out" "0 1" "spin.rig, debug, with the trace"
     grep -q " in $entry " trace.txt || fail "spin.rig: the trace has no trampoline: $(cat trace.txt)"
     n=$(grep -c " in $entry " trace.txt)
@@ -68,7 +72,8 @@ sub main()
   t = work(10)&
   print(>t)
 RIG
-    RIG_NO_CRASH_REPORT=1 "$TIMEOUT_CMD" 120 "$RIG" run boom.rig >boom.out 2>&1 && fail "boom.rig did not panic: $(cat boom.out)"
+    "$RIG" build -o boom boom.rig >build.txt 2>&1 || fail "build boom.rig: $(cat build.txt)"
+    RIG_NO_CRASH_REPORT=1 "$TIMEOUT_CMD" 60 ./boom >boom.out 2>&1 && fail "boom.rig did not panic: $(cat boom.out)"
     grep -qE '__rig_main\.zig:[0-9]+:[0-9]+: 0x[0-9a-f]+ in deep ' boom.out || fail "boom.rig: the trace has no line for deep: $(head -30 boom.out)"
     # `dsymutil` runs once a link: the same build again copies the kept
     # executable, whose `.dSYM` is still its own.
