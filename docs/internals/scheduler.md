@@ -805,11 +805,27 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   each interrupting the call. As `main` ends, `runMain` wakes it and
   waits for it to end before it frees the workers (`stopMonitor`).
   After each look, on Linux, the monitor gives the allocator's keeper
-  its turn (`alloc.keepTables`): it faults each growing Table's next
-  pages in ahead of the program and makes each 2 MiB piece the
-  program has wholly written a huge page, at most one a turn and none
-  within 2 ms of the last (INTERNALS, "Tables"), so the workers never
-  fault a huge page in nor wait on compaction for one.
+  its turn (`alloc.keepTables`, at most once a millisecond, put off up
+  to 4 ms while the monitor hurries): it faults each growing Table's
+  next pages in ahead of the program and makes each 2 MiB piece past a
+  Table's first a huge page just before the program reaches it, one
+  huge fault on the monitor's thread, while free 2 MiB blocks are to
+  be had. Where one falls back to small pages, as memory is fragmented,
+  it backs off, 4 ms doubling up to 1 s, and meanwhile makes each piece
+  the program has wholly written a huge page (`MADV_COLLAPSE`), at most
+  one a turn and none within 2 ms of the last ([INTERNALS](INTERNALS.md),
+  "The runtime", `defaultAllocator`). So the workers never fault a huge
+  page in nor wait on compaction for one. With `RIG_SCHED_STATS=1` the
+  keeper's counts follow the workers' as the program ends:
+
+  ```
+  rig: keeper: ahead tries=N huge=N small=N closed=N us=N max_us=N probes=N collapses=N fill_kb=N
+  ```
+
+  the pieces it tried to make huge ahead, those made huge and those
+  that fell back, the tries a back-off or a reading closed, the time
+  the tries took and the longest in microseconds, the reads that found
+  the program's writes, the collapses, and the KiB filled small.
 - **The handler** stops the fiber only where its program counter is in
   the program's own code, the section `rig_text` (`__TEXT,__rig_text` on
   the Mac), and its worker holds no lock: there the fiber is at a point
