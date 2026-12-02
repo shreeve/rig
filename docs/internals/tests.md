@@ -172,10 +172,11 @@ waits only for its own pack. Each job checks one case and lands in
 `done/` or, with its reason in `errors.log`, in `died/`. Swarm runs a
 job per CPU at once (`-w N` chooses another number; more than the CPUs
 is slower, as each job waits on a process of its own), and each job's
-time goes to `.swarm/times`. On the Mac, pup and burst it runs through
+time goes to `.swarm/times`. On the Mac and burst it runs through
 mete, which pools the work: the Mac's pool has 8 tokens and no pinning,
-and pup's 8, one pinned to each E-core, so `swarm test/rig.rip -w 8 -q`
-on both, and on burst
+so `swarm test/rig.rip -w 8 -q` there (pup's pool, one token pinned to
+each E-core, takes the suite where swarm is installed; pup has none
+today), and on burst
 `RIG_UNIT_LAUNCHER="mete run -l rig:unit -t 5m --" swarm test/rig.rip
 -w 94 -q`, run plainly on burst, with a build as
 `mete run -l rig:build -t 30m -- zig build -j1`.
