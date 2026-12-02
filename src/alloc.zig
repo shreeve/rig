@@ -2849,6 +2849,11 @@ const Keeper = struct {
     /// Linux refused a collapse (before 6.1, or a mapping that may not
     /// have huge pages): the keeper only fills ahead.
     collapse_refused: bool = false,
+    /// The last reading that a collapse waited on had no free blocks for
+    /// it (`collapseFree`): until a turn that may collapse finds blocks
+    /// again, a Table with a piece to collapse backs off as an idle one
+    /// (`waitFor`).
+    collapse_closed: bool = false,
     /// No piece is made huge ahead before this time, and the back-off
     /// the next failure sets; and what the keeper did, for `keepReport`.
     ahead_after: i96 = 0,
@@ -2873,6 +2878,9 @@ const KeepStats = struct {
     /// Pieces that asked (`hintAhead`) and that the program faulted in
     /// itself before the keeper did.
     late: u64 = 0,
+    /// Pieces that asked and that the program faulted in whole before the
+    /// keeper looked again: it never populated them.
+    reached: u64 = 0,
     /// Pieces left to a later turn, as the turn had filled its 2 MiB.
     ahead_deferred: u64 = 0,
     collapses: u64 = 0,
@@ -2936,6 +2944,11 @@ const keep_idle_most = 3;
 /// The same while a Table's next piece asks for huge pages and the
 /// keeper reads 32 KiB before it (`aheadProbe`): every other turn.
 const keep_idle_asked = 1;
+/// The same while the keeper reads 512 KiB before a Table's next piece,
+/// which has not asked (`aheadProbe`): every 4 turns, so a Table that
+/// resumes at up to 128 KiB a millisecond is seen before it reaches the
+/// piece.
+const keep_idle_pending = 2;
 /// The step at least and at most, as a Table grows, and doubled at most
 /// this many times while the program outruns it (`stepFor`).
 const keep_step_least: usize = 16 << 10;
@@ -3124,6 +3137,16 @@ fn keepTurn(now: i96) void {
     k.turn += 1;
     k.stats.turns += 1;
     var turn: Turn = .{ .fill_left = keep_fill_most, .may_collapse = !k.collapse_refused and now - k.last_collapse >= collapse_gap_ns, .now = now };
+    if (k.collapse_closed and turn.may_collapse and collapseFree()) {
+        // A reading has blocks again: the Tables that backed off with a
+        // piece to collapse are due now.
+        k.collapse_closed = false;
+        tables_lock.lock();
+        for (k.tables[0..k.high]) |*t| if (t.used and collapseDue(t.*)) {
+            t.due = @min(t.due, k.turn);
+        };
+        tables_lock.unlock();
+    }
     var j: usize = 0;
     var looks: usize = 0;
     while (looks < keep_looks_most) : (looks += 1) {
@@ -3172,7 +3195,9 @@ fn keepTurn(now: i96) void {
         if (dropped) giveKeptBack(was.start, keptTaken(was.len), advised);
     }
     if (turn.collapsed) k.last_collapse = now;
-    k.cursor += j;
+    // A turn that looked at every due Table starts the next one slot on,
+    // so the same Tables do not spend the fill first each turn.
+    k.cursor += if (looks < keep_looks_most) j + 1 else j;
 }
 
 /// The keeper's work on one Table `t` this turn, and what it now knows
@@ -3210,7 +3235,10 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
             continue;
         }
         turn.may_collapse = false;
-        if (!collapseFree()) break;
+        if (!collapseFree()) {
+            keeper.collapse_closed = true;
+            break;
+        }
         if (!n.split) {
             splitKept(t);
             n.split = true;
@@ -3241,10 +3269,10 @@ fn collapseDue(t: KeptTable) bool {
 }
 
 /// The turns until `t` is looked at again: the next, while it moves
-/// (`idle` 0) or a piece waits to be collapsed (`collapseDue`), else
-/// 2^`idle`.
+/// (`idle` 0) or a piece waits to be collapsed (`collapseDue`) and the
+/// last reading had blocks for it (`collapse_closed`), else 2^`idle`.
 fn waitFor(t: KeptTable) u64 {
-    return if (collapseDue(t) or t.idle == 0) 1 else @as(u64, 1) << @intCast(t.idle);
+    return if ((collapseDue(t) and !keeper.collapse_closed) or t.idle == 0) 1 else @as(u64, 1) << @intCast(t.idle);
 }
 
 /// Make `t`'s next piece huge before the program reaches it, in place of
@@ -3297,17 +3325,19 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
         // Read `ahead_near` before the next piece, three quarters into a
         // piece made huge, or in the small pages filled up to it; once
         // the piece asks, `ahead_populate` before it. A miss leaves the
-        // Table idle (`planTable`); a hit has it looked at next turn.
+        // Table idle (`planTable`), as does a hit while pieces may not be
+        // made huge ahead (`aheadOpen`); a hit that acts has it looked at
+        // next turn.
         const hinted = t.hint == t.filled;
         const probe = t.filled - (if (hinted) ahead_populate else ahead_near);
         if (!aheadProbe(t.start + probe)) return false;
         keeper.stats.probes_hit += 1;
-        n.idle = 0;
         n.written = @max(n.written, probe);
         b = t.filled;
         small_from = b;
         if (!hinted) {
             if (!aheadOpen(turn.now)) return false;
+            n.idle = 0;
             hintAhead(t.start, b, n);
             return true;
         }
@@ -3316,6 +3346,7 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
             // The program reached the piece that asks before the keeper
             // faulted it in, and faulted it in huge itself: a look sees
             // it whole, and its frontier lies somewhere inside.
+            keeper.stats.reached += 1;
             n.hint = 0;
             n.written = t.hint;
             n.filled = t.hint + huge_page;
@@ -3362,6 +3393,7 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
     }
     if (b + huge_page > t.len) return false;
     if (!aheadOpen(turn.now)) return false;
+    n.idle = 0;
     if (turn.fill_left == 0) {
         // The turn has filled its 2 MiB: the piece asks, if it has not,
         // and is faulted in at a later turn, by the keeper or the program.
@@ -3519,17 +3551,19 @@ fn hugeFallbacks() ?u64 {
 
 /// Say what the keeper did, on standard error, as the program ends with
 /// `RIG_SCHED_STATS=1` (`sched.tearDown`, `sched.stopMonitor`): its
-/// turns and the Tables they looked at, the pieces it tried to make huge ahead, those made huge and those that fell
-/// back, the tries a back-off or a reading closed, the time the tries
-/// took and the longest, the reads that found the program's writes, the
-/// pieces that asked, those the program faulted in first, and those left
-/// to a later turn by the fill budget, the collapses, and the bytes
-/// filled small.
+/// turns and the Tables they looked at, the pieces it tried to make huge
+/// ahead, those made huge and those that fell back, the tries a back-off
+/// or a reading closed, the time the tries took and the longest, the
+/// reads that found the program's writes, the pieces that asked, those
+/// the program had begun to fault in as the keeper populated them
+/// (`late`) and those it faulted in whole before the keeper looked again
+/// (`reached`), those left to a later turn by the fill budget, the
+/// collapses, and the bytes filled small.
 pub fn keepReport() void {
     if (builtin.os.tag != .linux) return;
     const s = keeper.stats;
     var buf: [400]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, "rig: keeper: turns={d} looks={d} ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} late={d} deferred={d} collapses={d} fill_kb={d}\n", .{ s.turns, s.looks, s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.late, s.ahead_deferred, s.collapses, s.fill_bytes >> 10 }) catch return;
+    const line = std.fmt.bufPrint(&buf, "rig: keeper: turns={d} looks={d} ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} late={d} reached={d} deferred={d} collapses={d} fill_kb={d}\n", .{ s.turns, s.looks, s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.late, s.reached, s.ahead_deferred, s.collapses, s.fill_bytes >> 10 }) catch return;
     _ = std.posix.system.write(2, line.ptr, line.len);
 }
 
@@ -3601,7 +3635,7 @@ fn planTable(t: KeptTable, look: Look, fill_left: usize, turn: u64, page: usize)
     if (look.lead == 0) {
         // While its next piece asks, the keeper reads 32 KiB before it
         // (`aheadProbe`), which leaves little time: every other turn.
-        const most: u8 = if (t.pending and t.hint == t.filled) keep_idle_asked else keep_idle_most;
+        const most: u8 = if (!t.pending) keep_idle_most else if (t.hint == t.filled) keep_idle_asked else keep_idle_pending;
         n.idle = @min(t.idle + 1, most);
         n.boost = t.boost -| 1;
     } else {
@@ -7069,6 +7103,8 @@ test "the keeper stops a fill at the start of the next piece while the frontier 
     try std.testing.expectEqual(8 * mib, t.hint);
     try expectAheadForTest(t, 0b11100);
     try std.testing.expectEqual(@as(u64, 3), keeper.stats.hints);
+    try std.testing.expectEqual(@as(u64, 1), keeper.stats.reached);
+    try std.testing.expectEqual(@as(u64, 0), keeper.stats.late);
 }
 
 test "a piece made huge ahead that falls back closes huge-ahead for a back-off of 4 ms, doubling with each fall-back up to 1 s, and a success opens it at 4 ms again" {
@@ -7148,9 +7184,9 @@ test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fe
     try std.testing.expectEqual(@as(usize, 3), f.collapses);
     // On Linux the reading itself, from /proc/buddyinfo: at the floor,
     // none. The Table, untouched since its pieces were collapsed, is
-    // looked at once in up to 8 turns; once it has seen the program
-    // write on, a piece held back by the reading keeps it due every
-    // turn, and it is collapsed at the first turn with blocks for it.
+    // looked at once in up to 8 turns; a piece held back by the reading
+    // lets it back off as well, and it is collapsed at the first turn
+    // with blocks for it.
     const linux = builtin.os.tag == .linux;
     defer if (linux) useBuddyinfoForTest(null);
     if (linux) {
@@ -7163,7 +7199,6 @@ test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fe
     try std.testing.expectEqual(@as(usize, 3), f.collapses);
     now = keepTurnsForTest(now, 8);
     try std.testing.expectEqual(@as(usize, 3), f.collapses);
-    try std.testing.expectEqual(keeper.turn + 1, keptForTest(f.base).?.due);
     if (linux) useBuddyinfoForTest(buddyinfo_plenty) else f.blocks = 64;
     now += collapse_gap_ns;
     keepTurn(now);
@@ -7291,7 +7326,7 @@ test "the keeper collapses no more once Linux refuses a collapse, passes over ev
     try std.testing.expectEqual(@as(usize, 5), keptForTest(f.base).?.collapsed);
 }
 
-test "a Table that stops growing while the keeper reads before its end for the program's writes is looked at in 2, 4, then every 8 turns, and every other turn once its next piece asks" {
+test "a Table that stops growing while the keeper reads before its end for the program's writes is looked at in 2, then every 4 turns, and every other turn once its next piece asks" {
     const mib: usize = 1 << 20;
     const kib: usize = 1 << 10;
     aheads_for_test = true;
@@ -7306,11 +7341,11 @@ test "a Table that stops growing while the keeper reads before its end for the p
     try std.testing.expect(keptForTest(f.base).?.pending);
     var looks = keeper.stats.looks;
     now = keepTurnsForTest(now, 32);
-    try std.testing.expect(keeper.stats.looks - looks <= 6);
-    // Written at 3.5 MiB: piece 2 asks within 8 turns, and the keeper
+    try std.testing.expectEqual(@as(u64, 9), keeper.stats.looks - looks);
+    // Written at 3.5 MiB: piece 2 asks within 4 turns, and the keeper
     // reads 32 KiB before it every other turn.
     f.write(3 * mib, 3 * mib + 512 * kib + 64);
-    now = keepTurnsForTest(now, 8);
+    now = keepTurnsForTest(now, 4);
     try std.testing.expectEqual(4 * mib, keptForTest(f.base).?.hint);
     looks = keeper.stats.looks;
     now = keepTurnsForTest(now, 32);
@@ -7340,6 +7375,46 @@ test "a Table written to its end, its last piece made huge ahead, is looked at i
     const looks = keeper.stats.looks;
     _ = keepTurnsForTest(now, 32);
     try std.testing.expect(keeper.stats.looks - looks <= 6);
+}
+
+test "a Table whose read before its next piece finds the program's writes while no piece may be made huge ahead backs off as one whose read finds none" {
+    const mib: usize = 1 << 20;
+    const kib: usize = 1 << 10;
+    aheads_for_test = true;
+    defer aheads_for_test = false;
+    var f: FakePages = .{ .base = fake_base };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    f.write(0, 3 * mib);
+    var now = keepTurnsForTest(1 << 40, 1);
+    try std.testing.expect(keptForTest(f.base).?.pending);
+    // Written past the read, with a reading at the floor.
+    f.write(3 * mib, 3 * mib + 512 * kib + 64);
+    f.blocks = 8;
+    const looks = keeper.stats.looks;
+    now = keepTurnsForTest(now, 32);
+    try std.testing.expect(keeper.stats.looks - looks <= 9);
+    try std.testing.expectEqual(@as(usize, 0), keptForTest(f.base).?.hint);
+    // Blocks again: the piece asks within 4 turns.
+    f.blocks = 64;
+    _ = keepTurnsForTest(now, 4);
+    try std.testing.expectEqual(4 * mib, keptForTest(f.base).?.hint);
+}
+
+test "while a reading has no free blocks for a collapse, a Table with pieces to collapse backs off as an idle one, and is collapsed at the first turn with blocks" {
+    const mib: usize = 1 << 20;
+    var f: FakePages = .{ .base = fake_base, .blocks = 8 };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    f.write(0, 9 * mib);
+    var now = keepTurnsForTest(1 << 40, 1);
+    const looks = keeper.stats.looks;
+    now = keepTurnsForTest(now, 32);
+    try std.testing.expect(keeper.stats.looks - looks <= 6);
+    try std.testing.expectEqual(@as(usize, 0), f.collapses);
+    f.blocks = 64;
+    _ = keepTurnsForTest(now, 1);
+    try std.testing.expectEqual(@as(usize, 1), f.collapses);
 }
 
 test "the keeper passes over at once the pieces that need no collapse, the first and those a grow faulted in huge, in a turn that may not collapse, and stops at the first that does" {
