@@ -93,7 +93,10 @@ EOF2
 # Past a deadline, or canceled, a call fails before it reaches the pool;
 # and a call already waiting on the pool, here opening a FIFO no one
 # writes, ends its wait at the deadline or the cancel, and the call
-# itself ends then too, so the program ends with none left waiting.
+# itself ends then too, so the program ends with none left waiting. A
+# canceled task sleeps for a minute, far longer than a loaded machine
+# delays the cancel, so only the cancel can end its wait; the last line
+# checks that no wait lasted anywhere near as long.
 cat >stop.rig <<'EOF2'
 use std.file
 use std.task
@@ -106,7 +109,7 @@ fun late() -> Int!
   0
 
 fun waits() -> Int!
-  time.sleep(1)!
+  time.sleep(60)!
   file.write("never.txt", "x")!
   0
 
@@ -138,7 +141,7 @@ sub main()!
   r = slow()&
   time.sleep(ms: 50)!
   print(<r.cancel() catch |e| -4)
-  print(t0.elapsed() < time.duration(5))
+  print(t0.elapsed() < time.duration(30))
 EOF2
 
 # A FIFO opened with `wait: false`, which no writer has opened: the open

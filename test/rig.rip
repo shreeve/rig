@@ -462,8 +462,12 @@ put = (path, text) ->
 # the work is then pooled by that launcher, one CPU a command, at one job.
 # Unset, it is `mete run -l rig:unit -t 5m --` where `mete` is on PATH and
 # the first line of `mete status` says a pool runs (asked once per run); set
-# but empty, it forces plain runs.
+# but empty, it forces plain runs. Where /zfs/trig-pup exists (pup), it is
+# never taken by itself: pup's timing slots freeze the processes inside a
+# mete task, which kills a build, so pup runs plain unless the variable names
+# a launcher.
 meteLauncher = ->
+  return '' if existsSync('/zfs/trig-pup')
   return '' unless Bun.which('mete')
   first = (Bun.spawnSync({ cmd: ['mete', 'status'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().split('\n')[0] ?? '')
   if first.startsWith('pool: running') then 'mete run -l rig:unit -t 5m --' else ''
