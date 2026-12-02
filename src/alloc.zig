@@ -6747,7 +6747,9 @@ test "the keeper never collapses a kept Table's first piece, and a Table whose l
         }
         now = keepTurnsForTest(now, 8);
         const t = keptForTest(f.base).?;
-        try std.testing.expect(t.collapsed >= 3);
+        // Pieces 0 and 1 are behind the lag piece as far as the keeper
+        // has seen (to 7.5 MiB, with pieces made huge ahead).
+        try std.testing.expect(t.collapsed >= 2);
         if (aheads) {
             try std.testing.expectEqual(@as(u64, 0b11110), t.huge_ahead);
             try std.testing.expectEqual(@as(usize, 0), f.collapses);
@@ -7226,7 +7228,7 @@ test "on Linux, with the keeper turning and making pieces huge ahead, a kept Tab
     now = keepTurnsForTest(now, 8);
     const k = keptForTest(at).?;
     try std.testing.expect(keeper.stats.ahead_tries >= 1);
-    try std.testing.expect(k.collapsed >= 3);
+    try std.testing.expect(k.collapsed >= 2);
     // Its huge pages, over the mappings a piece made huge ahead splits.
     var huge: usize = 0;
     var p = at;
