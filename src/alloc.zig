@@ -3218,9 +3218,10 @@ fn keepTurn(now: i96) void {
 /// (`keepAhead`) or else the pages it fills ahead, and its pieces behind
 /// the lag piece (`planTable`): it passes over at once those that need
 /// no collapse, the first piece, those made huge ahead or by a `grow`,
-/// those not wholly resident (a program wrote them with gaps), and every
-/// one once Linux refuses a collapse; and collapses the next, if the turn
-/// may, while a reading has free 2 MiB blocks for it (`collapseFree`),
+/// and every one once Linux refuses a collapse; and, if the turn may
+/// collapse, those not wholly resident (a program wrote them with gaps),
+/// and collapses the next while a reading has free 2 MiB blocks for it
+/// (`collapseFree`),
 /// splitting the Table's mapping before its first collapse
 /// (`splitKept`). It is due next turn while a piece waits to be
 /// collapsed (`waitFor`).
