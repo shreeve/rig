@@ -2710,7 +2710,7 @@ fn giveTableRange(p: usize, len: usize) void {
 }
 
 // -----------------------------------------------------------------------------
-// The keeper: huge pages for a kept Table's whole pieces
+// The keeper: huge pages for a kept Table's pieces, ahead of the program
 // -----------------------------------------------------------------------------
 
 // A Table that asks for huge pages faults in 2 MiB at its first touch of
@@ -2719,11 +2719,16 @@ fn giveTableRange(p: usize, len: usize) void {
 // Tables' frontier pieces (a census of its peak, burst). A
 // kept Table asks for nothing, so it faults small pages, and the keeper,
 // on the preemption monitor's thread (`sched.watchSlices`), faults its
-// next pages in ahead of the program (`MADV_POPULATE_WRITE`) and turns
-// each 2 MiB piece wholly written, one piece behind its frontier, into a
-// huge page (`MADV_COLLAPSE`). The program's own threads take a fault
-// only at the page past what the keeper filled, its tripwire, or where
-// they outrun it; the copy a collapse makes runs on the monitor's.
+// next pages in ahead of the program (`MADV_POPULATE_WRITE`). Its first
+// piece keeps small pages; once the frontier nears the start of a later
+// piece, the keeper makes that whole piece a huge page before the
+// program reaches it (`keepAhead`), one huge fault on the monitor's
+// thread. Where it cannot, as memory is fragmented, it falls back to
+// turning each 2 MiB piece wholly written, one piece behind the
+// frontier, into a huge page (`MADV_COLLAPSE`). The program's own
+// threads take a fault only at the page past what the keeper filled, its
+// tripwire, or where they outrun it; the zeroing of a piece made huge
+// ahead, and the copy a collapse makes, run on the monitor's.
 
 /// Whether a keeper runs, or is about to: on Linux, from when a program
 /// decides to start its preemption monitor, whose thread the keeper
@@ -2783,14 +2788,16 @@ const KeptTable = struct {
     busy: bool = false,
     /// Dropped while `busy`: the keeper gives its range back.
     dropped: bool = false,
-    /// Spike 1: the pieces (0 to 63) the keeper made huge ahead of the
-    /// program (`hugeAhead`), which need no collapse; and whether the last
-    /// of them lies at `filled`'s end, unseen by a look, so the keeper
-    /// reads its middle for the program's writes (`aheadProbe`).
+    /// The pieces (0 to 63) the keeper made huge ahead of the program
+    /// (`hugeAhead`), which need no collapse; and whether the keeper
+    /// reads `ahead_near` before `filled`'s end for the program's writes
+    /// (`aheadProbe`), as a look sees none in pages already resident: a
+    /// piece made huge ahead, or small pages filled up to the start of
+    /// the next piece.
     huge_ahead: u64 = 0,
     pending: bool = false,
-    /// Spike 2: its pieces are a mapping of their own (`splitKept`),
-    /// made just before its first collapse.
+    /// Its pieces are a mapping of their own (`splitKept`), made just
+    /// before its first collapse.
     split: bool = false,
 };
 
@@ -2810,16 +2817,15 @@ const Keeper = struct {
     /// Linux refused a collapse (before 6.1, or a mapping that may not
     /// have huge pages): the keeper only fills ahead.
     collapse_refused: bool = false,
-    /// Spike 1: no piece is made huge ahead before this time, and the
-    /// back-off a failed one sets; and what the keeper did, for
-    /// `keepReport`.
+    /// No piece is made huge ahead before this time, and the back-off
+    /// the next failure sets; and what the keeper did, for `keepReport`.
     ahead_after: i96 = 0,
     ahead_backoff: i96 = ahead_backoff_least,
     stats: KeepStats = .{},
 };
 var keeper_var: Keeper = .{};
 
-/// Spike 1: what the keeper did, counted for `keepReport`.
+/// What the keeper did, counted for `keepReport`.
 const KeepStats = struct {
     ahead_tries: u64 = 0,
     ahead_huge: u64 = 0,
@@ -2832,21 +2838,22 @@ const KeepStats = struct {
     fill_bytes: u64 = 0,
 };
 
-/// Spike 8: a kept Table's first piece is never collapsed, as a Table's
-/// first 2 MiB keep small pages on main; outside the unit tests of the
-/// keeper's collapses, which count it.
+/// A kept Table's first piece is never collapsed, as a Table that asks
+/// keeps its first 2 MiB small (`reserveTable`): most Tables never pass
+/// it, and a collapse preempts every worker. The unit tests of the
+/// keeper's collapses count it.
 const piece0_small = !builtin.is_test;
 
-/// Spike 1: the back-off after a piece made huge ahead fell back to
-/// small pages, at least and at most; it doubles with each failure.
+/// The back-off after a piece made huge ahead fell back to small pages,
+/// at least and at most; it doubles with each failure.
 const ahead_backoff_least: i96 = 4 * std.time.ns_per_ms;
 const ahead_backoff_most: i96 = std.time.ns_per_s;
-/// Spike 1: a populate slower than this counts as a failure, as one that
-/// compacted memory.
+/// A piece made huge ahead slower than this backs off as a failure does,
+/// as one that compacted memory.
 const ahead_slow_ns: u64 = 2 * std.time.ns_per_ms;
-/// Spike 1: how near its next piece the frontier must be for the keeper
-/// to make that piece huge ahead (spike 8: and no further; a fill that
-/// would reach it sooner stops at the piece's start).
+/// How near its next piece the frontier must be for the keeper to make
+/// that piece huge ahead, and no nearer: a fill that would reach the
+/// piece sooner stops at its start.
 const ahead_near: usize = 512 << 10;
 const keeper = split.cell(&keeper_var, "alloc.keeper");
 
@@ -2867,8 +2874,8 @@ const keep_fill_most: usize = 2 << 20;
 /// copies, about 0.6 ms, and every `mmap`, `munmap`, and `madvise` of
 /// the process waits on it, as does every fault in the mapping it is in:
 /// so at most about a quarter of the time is spent so, never in a burst.
-/// Trig's mikro-orm makes about 70 a second at two checkers and 150 at
-/// eight; this allows 500.
+/// Collapsing every whole piece, Trig's mikro-orm makes about 70 a
+/// second at two checkers and 150 at eight; this allows 500.
 const collapse_gap_ns: i96 = 2 * std.time.ns_per_ms;
 /// How far past its tripwire a look reads a Table's pages in a turn,
 /// in windows of a piece each, one `mincore` a window.
@@ -2918,15 +2925,12 @@ fn keptTaken(bytes: usize) usize {
 
 /// A range for a Table of `bytes`, kept: from a region of kept Tables,
 /// which never asks for huge pages (`newTableRegion`), with no advice,
-/// so its faults take small pages and the keeper may collapse its
-/// pieces. Its gap, a piece past them that no Table takes, asks to be
-/// left out of a core dump (`MADV_DONTDUMP`), which changes nothing as
-/// nothing touches it, and the pieces to be dumped (`MADV_DODUMP`), as
-/// an earlier Table's gap may lie among them: so the pieces of two kept
-/// Tables are never one mapping. A collapse holds its mapping's lock
-/// for its whole copy, and every fault in that mapping waits on it,
-/// where faults in others do not: only the Table it collapses waits.
-/// Null if `kept_max` Tables are kept, or no range is to be had.
+/// so its faults take small pages and the keeper may make its pieces
+/// huge. Past its pieces lies a gap of one piece that no Table takes,
+/// which the keeper makes a mapping apart before it first collapses one
+/// of them (`splitKept`); until then the kept Tables of a region may
+/// share a mapping, and their reservation makes no system call. Null if
+/// `kept_max` Tables are kept, or no range is to be had.
 fn reserveKept(bytes: usize) ?[*]align(huge_page) u8 {
     const taken = keptTaken(bytes);
     if (taken > table_region_size) return null;
@@ -2949,14 +2953,17 @@ fn reserveKept(bytes: usize) ?[*]align(huge_page) u8 {
     return @ptrFromInt(at);
 }
 
-/// Spike 2: make the pieces of the kept Table `t` a mapping of their
-/// own, as `reserveKept` did as each was reserved, on the keeper's
-/// thread just before its first collapse: its gap asks to be left out of
-/// a core dump (`MADV_DONTDUMP`), and its pieces to be dumped
-/// (`MADV_DODUMP`), so a collapse's lock on its mapping stops faults in
-/// no other Table. Two calls that take the address space's lock for
-/// writing, made for the Tables that are collapsed, not for each as a
-/// worker reserves it.
+/// Make the pieces of the kept Table `t` a mapping of their own, on the
+/// keeper's thread just before its first collapse: its gap, which
+/// nothing touches, asks to be left out of a core dump (`MADV_DONTDUMP`),
+/// and its pieces to be dumped (`MADV_DODUMP`), as an earlier Table's
+/// gap may lie among them. A collapse holds its mapping's lock for its
+/// whole copy, and every fault in that mapping waits on it, so it then
+/// stops faults in no other Table. Two calls that take the address
+/// space's lock for writing, made only for the Tables the keeper
+/// collapses, not for each as a worker reserves it: on Trig's Compiler at
+/// eight checkers (burst), its calls that take that lock for writing fall
+/// from 914 a run to 25.
 fn splitKept(t: KeptTable) void {
     if (builtin.os.tag != .linux) return;
     const linux = std.os.linux;
@@ -3096,10 +3103,13 @@ fn keepTurn(now: i96) void {
 }
 
 /// The keeper's work on one Table `t` this turn, and what it now knows
-/// of it: its look and plan (`planTable`), the pages it fills ahead, and
-/// the piece it collapses, if the turn may: one wholly resident, as one
-/// a program wrote with gaps stays small, while a reading has free 2 MiB
-/// blocks for it (`collapseFree`).
+/// of it: its look and plan (`planTable`), the piece it makes huge ahead
+/// (`keepAhead`) or else the pages it fills ahead, and the piece it
+/// collapses, if the turn may: one wholly resident, as one a program
+/// wrote with gaps stays small, while a reading has free 2 MiB blocks for
+/// it (`collapseFree`). It never collapses the first piece, nor one made
+/// huge ahead or by a `grow`, and splits the Table's mapping before its
+/// first collapse (`splitKept`).
 fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
     const look = lookAt(t);
     const plan = planTable(t, look, turn.fill_left, keeper.turn, std.heap.pageSize());
@@ -3113,9 +3123,8 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
     const piece = plan.collapse orelse return n;
     if (!turn.may_collapse) return n;
     const at = t.start + piece * huge_page;
-    if ((piece == 0 and piece0_small) or (piece < 64 and n.huge_ahead & (@as(u64, 1) << @intCast(piece)) != 0)) {
-        // Made huge ahead, or spike 8's piece 0, which stays small as a
-        // Table's first 2 MiB do on main.
+    if ((piece == 0 and (piece0_small or (builtin.is_test and piece0_small_for_test))) or (piece < 64 and n.huge_ahead & (@as(u64, 1) << @intCast(piece)) != 0)) {
+        // Made huge ahead, or the first piece, which stays small.
         n.collapsed = piece + 1;
         n.fails = 0;
         return n;
@@ -3156,20 +3165,27 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
     return n;
 }
 
-/// Spike 1: make `t`'s next piece huge before the program reaches it, in
-/// place of the small fill `plan` holds, and give whether it did. Two
-/// cases:
+/// Make `t`'s next piece huge before the program reaches it, in place of
+/// the small fill `plan` holds, and give whether it did (or filled small
+/// up to the piece instead). Never the first piece. Three cases:
 ///
-/// - The fill reaches the start of a piece past the first (or the
-///   frontier lies within `ahead_near` of it): the rest of the frontier's
-///   piece is filled small, and the next made huge (`hugeAhead`).
-/// - The last piece made huge lies at `filled`'s end, where a look sees
-///   no writes (`pending`), and its middle holds the program's writes
-///   (`aheadProbe`): the piece after it is made huge.
+/// - The program wrote past the tripwire, and the frontier lies within
+///   `ahead_near` of the start of the next piece: the rest of the
+///   frontier's piece is filled small, and the next made huge
+///   (`hugeAhead`).
+/// - It lies further back, and the plan's fill would cross into the next
+///   piece: the fill stops at the piece's start, and the keeper reads
+///   for the program `ahead_near` before it from then on (`pending`).
+/// - Nothing past the tripwire, as a look sees no writes in pages already
+///   resident, and the cache line `ahead_near` before `filled`'s end is
+///   written (`aheadProbe`): three quarters into the last piece made
+///   huge, or in the small pages filled up to the next. The piece at
+///   `filled` is made huge.
 ///
 /// Only while no failure's back-off runs and a reading has free 2 MiB
-/// blocks (`aheadOpen`). A piece that fell back to small pages is wholly
-/// resident, and collapsed later as any.
+/// blocks for it (`aheadOpen`); otherwise the plan's small fill runs. A
+/// piece that fell back to small pages is wholly resident, and collapsed
+/// later as any.
 fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) bool {
     if (builtin.is_test and !aheads_for_test) return false;
     if (builtin.os.tag != .linux and !builtin.is_test) return false;
@@ -3180,9 +3196,8 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
         // Looked at every other turn while it holds pages unseen.
         n.idle = @min(n.idle, 1);
         n.due = @min(n.due, keeper.turn + 2);
-        // Spike 8: read `ahead_near` before the next piece, three
-        // quarters into a piece made huge, or in the small pages filled
-        // up to it.
+        // Read `ahead_near` before the next piece, three quarters into a
+        // piece made huge, or in the small pages filled up to it.
         const probe = t.filled - ahead_near;
         if (!aheadProbe(t.start + probe)) return false;
         keeper.stats.probes_hit += 1;
@@ -3195,8 +3210,8 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
         b = std.mem.alignForward(usize, w, huge_page);
         if (b < huge_page or b + huge_page > t.len) return false;
         if (b - w > ahead_near) {
-            // Spike 8: a fill that would cross into the next piece stops at
-            // its start, and the keeper reads for the program there.
+            // A fill that would cross into the next piece stops at its
+            // start, and the keeper reads for the program before it.
             if (plan.fill_to <= b) return false;
             keepFill(t.start + w, b - w);
             turn.fill_left -|= b - w;
@@ -3229,9 +3244,9 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
     return true;
 }
 
-/// Spike 1: whether a piece may be made huge ahead now: no failure's
-/// back-off runs, and a reading taken now has free 2 MiB blocks for it
-/// and `huge_floor` more (`hugeFreeFor`).
+/// Whether a piece may be made huge ahead now: no failure's back-off
+/// runs, and a reading taken now has free 2 MiB blocks for it and
+/// `huge_floor` more (`collapseFree`).
 fn aheadOpen(now: i96) bool {
     const k = keeper;
     if (now < k.ahead_after) {
@@ -3245,10 +3260,11 @@ fn aheadOpen(now: i96) bool {
     return true;
 }
 
-/// Spike 1: whether the program has written the cache line at `p`, a
-/// resident page of a piece made huge ahead, zero until written: any of
-/// its words not zero. A Table whose slots hold zeros reads unwritten,
-/// and its program faults the next piece small, as without this.
+/// Whether the program has written the cache line at `p`, in a page the
+/// keeper made resident, zero until written: any of its words not zero.
+/// A Table whose slots hold zeros there reads unwritten, and its program
+/// faults on into the next piece's small pages, which the keeper's looks
+/// then follow.
 fn aheadProbe(p: usize) bool {
     if (builtin.is_test) if (keep_fake_for_test) |f| return p - f.base < f.top;
     const line: [*]const volatile u64 = @ptrFromInt(p);
@@ -3260,13 +3276,14 @@ fn aheadProbe(p: usize) bool {
 /// How a piece made huge ahead went: huge, or small (it fell back).
 const Ahead = enum { huge, small };
 
-/// Spike 1: make the 2 MiB piece at `p`, untouched, a huge page now, on
-/// the keeper's thread: ask for huge pages for it (`MADV_HUGEPAGE`) and
+/// Make the 2 MiB piece at `p`, untouched, a huge page now, on the
+/// keeper's thread: ask for huge pages for it (`MADV_HUGEPAGE`) and
 /// fault it in (`MADV_POPULATE_WRITE`), one huge fault that zeroes it.
 /// It fell back to small pages where the host's count of huge faults
-/// fallen back rose meanwhile (`hugeFallbacks`), and counts as failed
-/// where it did or took longer than `ahead_slow_ns`: no piece is made
-/// huge ahead for a back-off, doubled with each failure.
+/// fallen back rose meanwhile (`hugeFallbacks`), and then no piece is
+/// made huge ahead for a back-off (`aheadFailed`); one that took longer
+/// than `ahead_slow_ns` is huge but backs off the same. A fast success
+/// resets the back-off to its least.
 fn hugeAhead(p: usize, now: i96) Ahead {
     const k = keeper;
     k.stats.ahead_tries += 1;
@@ -3298,6 +3315,9 @@ fn hugeAhead(p: usize, now: i96) Ahead {
     return .huge;
 }
 
+/// A piece made huge ahead fell back to small pages: no piece is made
+/// huge ahead for the back-off, which doubles, up to
+/// `ahead_backoff_most`.
 fn aheadFailed(now: i96) Ahead {
     const k = keeper;
     k.stats.ahead_small += 1;
@@ -3306,6 +3326,7 @@ fn aheadFailed(now: i96) Ahead {
     return .small;
 }
 
+/// The monotonic clock, in nanoseconds; 0 if it cannot be read.
 fn monoNs() u64 {
     var ts: std.os.linux.timespec = undefined;
     if (std.os.linux.clock_gettime(.MONOTONIC, &ts) != 0) return 0;
@@ -3320,8 +3341,12 @@ fn hugeFallbacks() ?u64 {
     return std.fmt.parseInt(u64, std.mem.trimEnd(u8, text, "\n"), 10) catch null;
 }
 
-/// Spike 1: say what the keeper did, on standard error, as the program
-/// ends with `RIG_SCHED_STATS=1` (`sched.tearDown`, `sched.stopMonitor`).
+/// Say what the keeper did, on standard error, as the program ends with
+/// `RIG_SCHED_STATS=1` (`sched.tearDown`, `sched.stopMonitor`): the
+/// pieces it tried to make huge ahead, those made huge and those that fell
+/// back, the tries a back-off or a reading closed, the time the tries
+/// took and the longest, the reads that found the program's writes, the
+/// collapses, and the bytes filled small.
 pub fn keepReport() void {
     if (builtin.os.tag != .linux) return;
     const s = keeper.stats;
@@ -3508,8 +3533,12 @@ var collapse_hook_for_test: ?*const fn () void = null;
 var keeps_for_test: bool = false;
 var keep_fake_for_test: ?*FakePages = null;
 /// Test only: whether the keeper makes pieces huge ahead (`keepAhead`),
-/// which the tests of its small fill leave off.
+/// which the tests of its small fill and its collapses leave off.
 var aheads_for_test: bool = false;
+/// Test only: whether the keeper leaves a kept Table's first piece small
+/// (`piece0_small`), as outside the tests; the tests of its collapses
+/// leave it off.
+var piece0_small_for_test: bool = false;
 
 /// Test only: a Table's pages, from `base`, as the keeper's system calls
 /// would find them: which are resident, what it filled and collapsed,
@@ -6667,7 +6696,7 @@ test "a kept Table written 9 MiB, its keeper turning as it grows, has pieces 0 t
     try std.testing.expectEqual(@as(usize, 7), keptForTest(f.base).?.collapsed);
 }
 
-test "spike 1: a kept Table written 9 MiB has pieces 1 to 4 made huge ahead as it nears each, and only piece 0 collapsed; one that falls back backs off and is collapsed" {
+test "a kept Table written 9 MiB has pieces 1 to 4 made huge ahead as it nears each, and only piece 0 collapsed; one that falls back backs off and is collapsed" {
     const mib: usize = 1 << 20;
     aheads_for_test = true;
     defer aheads_for_test = false;
@@ -6696,6 +6725,149 @@ test "spike 1: a kept Table written 9 MiB has pieces 1 to 4 made huge ahead as i
             try std.testing.expect(keeper.ahead_backoff > ahead_backoff_least);
         }
     }
+}
+
+test "the keeper never collapses a kept Table's first piece, and a Table whose later pieces are all made huge ahead is never collapsed, so its mapping is never split" {
+    const mib: usize = 1 << 20;
+    piece0_small_for_test = true;
+    defer piece0_small_for_test = false;
+    defer aheads_for_test = false;
+    // Collapses alone, the fallback: pieces 1 and 2, not 0, and the
+    // Table split before the first.
+    for ([_]bool{ false, true }) |aheads| {
+        aheads_for_test = aheads;
+        var f: FakePages = .{ .base = fake_base };
+        try fakeKeeperForTest(&f, 16 * mib);
+        defer endFakeKeeperForTest(&f);
+        var now: i96 = 1 << 40;
+        var written: usize = 0;
+        while (written < 9 * mib) : (written += 256 << 10) {
+            f.write(written, written + (256 << 10));
+            now = keepTurnsForTest(now, 1);
+        }
+        now = keepTurnsForTest(now, 8);
+        const t = keptForTest(f.base).?;
+        try std.testing.expect(t.collapsed >= 3);
+        if (aheads) {
+            try std.testing.expectEqual(@as(u64, 0b11110), t.huge_ahead);
+            try std.testing.expectEqual(@as(usize, 0), f.collapses);
+            try std.testing.expect(!t.split);
+        } else {
+            try std.testing.expectEqualSlices(usize, &.{ 1, 2 }, f.collapsed_at[0..f.collapses]);
+            try std.testing.expectEqual(@as(u64, 0), t.huge_ahead);
+            try std.testing.expect(t.split);
+        }
+    }
+}
+
+test "the keeper splits a kept Table's mapping just before its first collapse, once, and not a Table it never collapses" {
+    const mib: usize = 1 << 20;
+    var f: FakePages = .{ .base = fake_base, .blocks = 8 };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    f.write(0, 9 * mib);
+    // A reading at the floor: no collapse, so no split.
+    var now = keepTurnsForTest(1 << 40, 4);
+    try std.testing.expectEqual(@as(usize, 0), f.collapses);
+    try std.testing.expect(!keptForTest(f.base).?.split);
+    f.blocks = 64;
+    now = keepTurnsForTest(now, 1);
+    try std.testing.expectEqual(@as(usize, 1), f.collapses);
+    try std.testing.expect(keptForTest(f.base).?.split);
+    _ = keepTurnsForTest(now, 4);
+    try std.testing.expectEqual(@as(usize, 3), f.collapses);
+    try std.testing.expect(keptForTest(f.base).?.split);
+}
+
+test "the keeper stops a fill at the start of the next piece while the frontier is more than 512 KiB from it, then makes the piece huge once the program writes 512 KiB before it" {
+    const mib: usize = 1 << 20;
+    aheads_for_test = true;
+    defer aheads_for_test = false;
+    var f: FakePages = .{ .base = fake_base };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    // 1 MiB in a turn: the step reaches past 2 MiB, so the fill stops there.
+    f.write(0, 1 * mib);
+    var now = keepTurnsForTest(1 << 40, 1);
+    var t = keptForTest(f.base).?;
+    try std.testing.expectEqual(2 * mib, t.filled);
+    try std.testing.expect(t.pending);
+    try std.testing.expectEqual(@as(usize, 0), f.aheads);
+    // Nothing written at 1.5 MiB: nothing made huge.
+    now = keepTurnsForTest(now, 2);
+    try std.testing.expectEqual(@as(usize, 0), f.aheads);
+    try std.testing.expectEqual(2 * mib, keptForTest(f.base).?.filled);
+    // Written at 1.5 MiB, in pages already filled: piece 1 is made huge.
+    f.write(1 * mib, 1 * mib + (512 << 10) + 64);
+    now = keepTurnsForTest(now, 2);
+    t = keptForTest(f.base).?;
+    try std.testing.expectEqual(@as(usize, 1), f.aheads);
+    try std.testing.expectEqual(@as(u64, 0b10), t.huge_ahead);
+    try std.testing.expectEqual(4 * mib, t.filled);
+    try std.testing.expect(t.pending);
+    // Three quarters into piece 1: piece 2 is made huge.
+    f.write(1 * mib, 3 * mib + (512 << 10) + 64);
+    _ = keepTurnsForTest(now, 2);
+    t = keptForTest(f.base).?;
+    try std.testing.expectEqual(@as(usize, 2), f.aheads);
+    try std.testing.expectEqual(@as(u64, 0b110), t.huge_ahead);
+    try std.testing.expectEqual(6 * mib, t.filled);
+}
+
+test "a piece made huge ahead that falls back closes huge-ahead for a back-off of 4 ms, doubling with each fall-back up to 1 s, and a success opens it at 4 ms again" {
+    var f: FakePages = .{ .base = fake_base, .ahead_small = true };
+    try fakeKeeperForTest(&f, 16 << 20);
+    defer endFakeKeeperForTest(&f);
+    const now: i96 = 1 << 40;
+    try std.testing.expect(aheadOpen(now));
+    var want: i96 = ahead_backoff_least;
+    for (0..12) |_| {
+        try std.testing.expectEqual(Ahead.small, hugeAhead(fake_base + huge_page, now));
+        try std.testing.expectEqual(now + want, keeper.ahead_after);
+        try std.testing.expect(!aheadOpen(now + want - 1));
+        try std.testing.expect(aheadOpen(now + want));
+        want = @min(2 * want, ahead_backoff_most);
+    }
+    try std.testing.expectEqual(ahead_backoff_most, keeper.ahead_backoff);
+    f.ahead_small = false;
+    try std.testing.expectEqual(Ahead.huge, hugeAhead(fake_base + huge_page, now + ahead_backoff_most));
+    try std.testing.expectEqual(ahead_backoff_least, keeper.ahead_backoff);
+    try std.testing.expectEqual(@as(u64, 12), keeper.stats.ahead_small);
+    try std.testing.expectEqual(@as(u64, 1), keeper.stats.ahead_huge);
+    // A reading at the floor closes it too.
+    f.blocks = 8;
+    try std.testing.expect(!aheadOpen(now + 2 * ahead_backoff_most));
+}
+
+test "while a reading has 8 free 2 MiB blocks or fewer the keeper makes no piece huge ahead and fills small, and once blocks are free it makes the next huge and collapses those filled small" {
+    const mib: usize = 1 << 20;
+    aheads_for_test = true;
+    defer aheads_for_test = false;
+    var f: FakePages = .{ .base = fake_base, .blocks = 8 };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    var now: i96 = 1 << 40;
+    var written: usize = 0;
+    while (written < 6 * mib) : (written += 256 << 10) {
+        f.write(written, written + (256 << 10));
+        now = keepTurnsForTest(now, 1);
+    }
+    try std.testing.expectEqual(@as(usize, 0), f.aheads);
+    try std.testing.expectEqual(@as(usize, 0), f.collapses);
+    try std.testing.expect(f.filled > 0);
+    try std.testing.expectEqual(@as(u64, 0), keptForTest(f.base).?.huge_ahead);
+    f.blocks = 64;
+    while (written < 12 * mib) : (written += 256 << 10) {
+        f.write(written, written + (256 << 10));
+        now = keepTurnsForTest(now, 1);
+    }
+    _ = keepTurnsForTest(now, 8);
+    const t = keptForTest(f.base).?;
+    try std.testing.expect(f.aheads >= 1);
+    try std.testing.expect(t.huge_ahead != 0);
+    // Pieces 0 to 2, filled small while blocks were short, are collapsed.
+    try std.testing.expectEqualSlices(usize, &.{ 0, 1, 2 }, f.collapsed_at[0..3]);
+    try std.testing.expect(t.huge_ahead & 0b111 == 0);
 }
 
 test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fewer, then one piece a turn, none within 2 ms of the last" {
@@ -6927,6 +7099,9 @@ test "on Linux a kept Table asks for nothing, is a mapping of its own beside ano
         try std.testing.expect(!try advisedHugeForTest(p));
         try std.testing.expect(!try advisedSmallForTest(p));
     }
+    // Reserved with no system call: its gap is not yet apart.
+    try std.testing.expect(!try vmFlagForTest(at + 24 * mib, "dd"));
+    try std.testing.expect(!keptForTest(at).?.split);
     // Split, as the keeper does before a first collapse: each its own
     // mapping, its gap past it left out of a core dump.
     splitKept(keptForTest(at).?);
@@ -7019,12 +7194,50 @@ test "on Linux, with the keeper turning, a kept Table written 9 MiB has pieces 0
     now = keepTurnsForTest(now, 8);
     const k = keptForTest(at).?;
     try std.testing.expectEqual(@as(usize, 3), k.collapsed);
+    try std.testing.expect(k.split);
     const m = try mappingForTest(at);
     try std.testing.expect(m.lo <= at);
     try std.testing.expectEqual(at + 16 * mib, m.hi);
     try std.testing.expectEqual(3 * huge_page, m.huge);
     try std.testing.expect(try residentForTest(t, 16 * mib) <= 9 * mib + huge_page);
     for (t[0 .. 9 * mib], 0..) |byte, j| try std.testing.expectEqual(keptByteForTest(j, 0), byte);
+}
+
+test "on Linux, with the keeper turning and making pieces huge ahead, a kept Table written 9 MiB has pieces 0 to 2 huge pages at least, no more resident than its next piece past 512 KiB before it, and its bytes" {
+    if (!keeperRunsHereForTest()) return error.SkipZigTest;
+    const mib: usize = 1 << 20;
+    aheads_for_test = true;
+    defer aheads_for_test = false;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    keeper.* = .{};
+    defer keeper.* = .{};
+    keeping.store(true, .monotonic);
+    defer keeping.store(false, .monotonic);
+    const t = reserveTable(16 * mib).?;
+    defer _ = unreserveTable(t, 16 * mib);
+    const at = @intFromPtr(t);
+    var now: i96 = 1 << 40;
+    var i: usize = 0;
+    while (i < 9 * mib) : (i += 1) {
+        t[i] = keptByteForTest(i, 7);
+        if (i % (64 << 10) == 0) now = keepTurnsForTest(now, 1);
+    }
+    now = keepTurnsForTest(now, 8);
+    const k = keptForTest(at).?;
+    try std.testing.expect(keeper.stats.ahead_tries >= 1);
+    try std.testing.expect(k.collapsed >= 3);
+    // Its huge pages, over the mappings a piece made huge ahead splits.
+    var huge: usize = 0;
+    var p = at;
+    while (p < at + 16 * mib) {
+        const m = try mappingForTest(p);
+        huge += m.huge;
+        p = m.hi;
+    }
+    try std.testing.expect(huge >= 3 * huge_page);
+    try std.testing.expect(try residentForTest(t, 16 * mib) <= 9 * mib + ahead_near + huge_page);
+    for (t[0 .. 9 * mib], 0..) |byte, j| try std.testing.expectEqual(keptByteForTest(j, 7), byte);
 }
 
 const KeptRun = struct {

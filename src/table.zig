@@ -14,10 +14,11 @@
 //!   pages and the rest asks for huge ones while the system has free
 //!   2 MiB blocks to spare (`reserve`); in a program with a preemption
 //!   monitor, under `madvise` for huge pages, it asks for nothing, and
-//!   the allocator's keeper fills it ahead and makes each 2 MiB piece
-//!   wholly written a huge page (`alloc.zig`, `keepTables`), so it holds
-//!   no more than the keeper's step past what it has written (an eighth
-//!   of it, 16 to 256 KiB, `stepFor`). `push` is
+//!   the allocator's keeper fills it ahead (an eighth of what it has
+//!   written, 16 to 256 KiB, `stepFor`), keeps its first 2 MiB small,
+//!   and makes each later 2 MiB piece a huge page once what is written
+//!   comes within 512 KiB of it, or, where it cannot, once the piece is
+//!   wholly written (`alloc.zig`, `keepTables`). `push` is
 //!   the same either way. The system gives each page as zeros when it is
 //!   first touched, so a slot never written costs no
 //!   memory. It is never one of `alloc.zig`'s blocks, which are reused
@@ -122,10 +123,11 @@ const huge: usize = 2 << 20;
 /// (`tableWaits`), and whose advice a later reading that finds the
 /// blocks gone withdraws (`withdrawHuge`); where the program runs a
 /// preemption monitor, it asks for nothing and the table is kept
-/// (`reserveKept`): its first 2 MiB and the rest fault small pages, the
-/// monitor's thread faults them in ahead of the writes, and each 2 MiB
-/// piece wholly written behind the one being written becomes a huge
-/// page (`keepTables`). A debug build, and any table it cannot place,
+/// (`reserveKept`): its first 2 MiB keep small pages, which the
+/// monitor's thread faults in ahead of the writes, and it makes each
+/// later 2 MiB piece a huge page just before the writes reach it, or,
+/// where it cannot, once the piece is wholly written behind the one being
+/// written (`keepTables`). A debug build, and any table it cannot place,
 /// maps its own, whose advice lasts its life.
 fn reserve(bytes: usize) [*]align(page) u8 {
     if (comptime !leak_checked) if (rt.fast_alloc.reserveTable(bytes)) |p| return p;

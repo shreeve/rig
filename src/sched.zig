@@ -1672,9 +1672,10 @@ fn stopMonitor() void {
 /// that the rule above hurries; 1 ms while any worker runs a fiber; and
 /// twice as long each period every worker spends without, up to 10 ms.
 /// After its look it gives the allocator's keeper its turn
-/// (`fast_alloc.keepTables`), which fills kept Tables ahead and makes
-/// their whole pieces huge pages, a millisecond's work at most, put off
-/// while it hurries. It ends as `main` ends (`stopMonitor`).
+/// (`fast_alloc.keepTables`), which fills kept Tables ahead, makes each
+/// growing one's next piece a huge page before the program reaches it,
+/// and, where it cannot, collapses its whole pieces into huge pages, a
+/// millisecond's work at most, put off while it hurries. It ends as `main` ends (`stopMonitor`).
 fn watchSlices(slice: i96, wait: i96) void {
     var seen: [max_workers]u32 = @splat(0);
     var since: [max_workers]i96 = @splat(0);
