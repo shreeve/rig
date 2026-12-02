@@ -362,6 +362,13 @@ A change that may move speed is judged by time, not by a count:
   function can move its hot loop and its time by 5-7% with the same
   instructions retired. Only interleaved timing judges a change to a
   hot loop.
+- **A loop across 4 KiB can be a row's whole change.** A short hot loop
+  whose bytes cross a 4 KiB boundary ran 15% slower on the M5 (qsort)
+  and 4.5% slower on pup's E-cores (bench/tasks' fanout, after #1408
+  added runtime code elsewhere); pup's P-cores showed no cost. When a
+  row moves with no change to its code, run `tools/straddle` on both
+  arms' executables (Mac or Linux), naming the timed functions, before
+  reading it as a regression.
 - **Fewer instructions can be slower.** A position computed from loaded
   data waits for its load, where a branch the predictor learns does
   not: a vector whitespace skip that retired 12-29% fewer instructions

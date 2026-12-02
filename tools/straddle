@@ -1,55 +1,218 @@
 #!/usr/bin/env python3
-"""tools/straddle [--all] BIN [FUNC...]: the short loops of an arm64 Mac
-executable that cross a 4 KiB boundary, by function. A loop is a
-backward branch and its target, at most 256 bytes; an Apple core runs one
-that crosses a 4 KiB boundary slower (docs/history/records/2026-11/
-code-align, measure.md: qsort 15% slower at one worker). It reads the
-program's section, `__rig_text` (with --all, all of `__TEXT`); given FUNC
-names, only those functions' loops (a substring of the symbol). Exits 1
-when a loop it reports crosses, so a board can rebuild or flag an arm
-whose timed function has one."""
+"""tools/straddle [--all] [--max N] [--line] [--window] BIN [FUNC...]: the
+short loops of an executable that cross a 4 KiB boundary, by function.
+BIN is an arm64 Mac executable (Mach-O) or a Linux x86-64 or arm64 one
+(ELF). A loop runs from a backward branch's target (its top) to the end
+of the last branch back to that top within the length limit:
+
+- arm64: 256 bytes. An Apple core runs a loop that crosses 4 KiB slower
+  (docs/history/records/2026-11/code-align, measure.md: qsort 15% slower
+  at one worker).
+- x86-64: 128 bytes. bench/tasks' fanout ran 4.5% slower on pup's
+  E-cores (Crestmont) when #1408 moved its 55-byte loop across 4 KiB, and
+  no slower on a P-core; code-align's x86 run found no cost on a P-core.
+
+It reads the program's section, `__rig_text` on a Mac and `rig_text` on
+Linux, or all its code when it has none (a program without tasks; with
+--all, every section of code always); given FUNC names, only those
+functions' loops (a substring of the symbol). --max N reads loops of at
+most N bytes. --line also lists the loops that cross a 64-byte line but
+no 4 KiB boundary, and --window those that cross a 32-byte window alone;
+each listed loop then says what it crosses (4K, 64, 32). It counts and
+does not judge: most crossing loops are cold, and a crossing costs only
+on some cores. A branch back into an earlier function (a tail call) is
+no loop. Exits 1 when it lists a loop, so a board can rebuild or flag an
+arm whose timed function has one; 2 when it cannot read BIN, or BIN has
+no symbols and no loop is listed. A stripped binary's loops are listed
+by section, its first line says so, and a tail call reads as a loop
+there. GNU's objdump reads x86-64 only; an arm64 ELF needs LLVM's."""
 import re
+import shutil
 import subprocess
 import sys
 
-MAX = 256
+
+def arch_of(path):
+    """("macho" or "elf", "arm64" or "x86-64"), from the file's header."""
+    with open(path, "rb") as f:
+        h = f.read(20)
+    if h[:4] == b"\xcf\xfa\xed\xfe":
+        cpu = int.from_bytes(h[4:8], "little")
+        return "macho", {0x0100000C: "arm64", 0x01000007: "x86-64"}.get(cpu)
+    if h[:4] == b"\x7fELF" and h[4] == 2 and h[5] == 1:
+        machine = int.from_bytes(h[18:20], "little")
+        return "elf", {0xB7: "arm64", 0x3E: "x86-64"}.get(machine)
+    return None, None
+
+
+def objdump():
+    """LLVM's objdump where there is one, else GNU's (Linux, x86-64)."""
+    if sys.platform == "darwin":
+        return ["xcrun", "llvm-objdump"]
+    for name in ["llvm-objdump"] + ["llvm-objdump-%d" % v for v in range(30, 13, -1)]:
+        if shutil.which(name):
+            return [name]
+    return ["objdump"]
+
+
+# A branch: its mnemonic, and its target as objdump prints it, GNU
+# (`jne    10b0ff0 <f+0x30>`) or LLVM (`jne 0x10b0ff0 <f+0x30>`), the
+# symbol left out when the binary has none.
+BRANCH = {
+    "arm64": re.compile(r"(?:b\.\w+|b|cbn?z|tbn?z)$"),
+    "x86-64": re.compile(r"(?:j\w+|loop\w*)$"),
+}
+TARGET = re.compile(r"(?:0x)?([0-9a-f]+)(?: <(.+)>)?\s*$")
+INSN = re.compile(r"\s*([0-9a-f]+):\s+(.*)")
+FUNC = re.compile(r"([0-9a-f]+) <(.*)>:")
+PREFIXES = ("bnd", "notrack", "ds", "cs", "rex", "rex.W")
+
+
+def loops(text, arch):
+    """(function, target, end) for each backward branch within a function:
+    the loop runs from target up to end, the byte after the branch. A
+    branch to an earlier function (a tail call) is no loop."""
+    branch, fn, pending = BRANCH[arch], None, None
+    for line in text.splitlines():
+        m = FUNC.match(line)
+        if m:
+            fn = m.group(2)
+            continue
+        m = INSN.match(line)
+        if not m:
+            # GNU prints `...` for a run of zeros: where the branch
+            # before it ends is unknown, so it is not counted.
+            if line.strip() == "...":
+                pending = None
+            continue
+        at = int(m.group(1), 16)
+        if pending:
+            # x86's instructions vary in length: a branch ends where the
+            # next instruction starts.
+            yield pending[0], pending[1], at
+            pending = None
+        words = m.group(2).split()
+        # GNU prints prefixes as words (`bnd jmp`, `notrack jmp`).
+        while len(words) > 1 and words[0] in PREFIXES:
+            words = words[1:]
+        # An indirect jump (`jmp *0x10(%rip) # 0x... <sym>`) has no target.
+        if len(words) < 2 or not branch.match(words[0]) or words[1].startswith("*"):
+            continue
+        t = TARGET.search(m.group(2).split(" # ")[0].split(" // ")[0])
+        if not t:
+            continue
+        to, name = int(t.group(1), 16), t.group(2)
+        if name is not None and re.sub(r"\+0x[0-9a-f]+$", "", name) != fn:
+            continue
+        if to > at:
+            continue
+        if arch == "arm64":
+            yield fn, to, at + 4
+        else:
+            pending = (fn, to)
+    # A section that ends in a backward branch: where it ends is unknown.
+
+
+def sections(cmd, binary):
+    """The names of BIN's sections (`objdump -h`)."""
+    out = subprocess.run(cmd + ["-h", binary], capture_output=True, text=True).stdout
+    return {m.group(1) for m in re.finditer(r"^\s*\d+\s+(\S+)\s+[0-9a-f]+", out, re.M)}
+
+
+def crosses(start, end, size):
+    return start // size != (end - 1) // size
+
 
 def main(argv):
-    allsec = "--all" in argv
-    args = [a for a in argv if a != "--all"]
+    opts, args, mx = set(), [], None
+    it = iter(argv)
+    for a in it:
+        if a in ("--all", "--line", "--window"):
+            opts.add(a)
+        elif a == "--max":
+            mx = int(next(it, "0"), 0)
+        elif a.startswith("--max="):
+            mx = int(a.split("=", 1)[1], 0)
+        else:
+            args.append(a)
     if not args or args[0] in ("-h", "--help"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     binary, funcs = args[0], args[1:]
-    cmd = ["xcrun", "llvm-objdump", "-d", "--no-show-raw-insn"] + ([] if allsec else ["--section=__rig_text"]) + [binary]
-    out = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        fmt, arch = arch_of(binary)
+    except OSError as e:
+        print("straddle: %s" % e, file=sys.stderr)
+        return 2
+    if arch is None:
+        print("straddle: %s is not an arm64 or x86-64 Mach-O or ELF executable" % binary, file=sys.stderr)
+        return 2
+    if mx is None:
+        mx = 256 if arch == "arm64" else 128
+    section = "__rig_text" if fmt == "macho" else "rig_text"
+    tool = objdump()
+    cmd = tool + ["-d", "--no-show-raw-insn"] + ([] if "--all" in opts else ["--section=" + section]) + [binary]
+    where = ""
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True)
+        if out.returncode == 0 and "--all" not in opts and "not found" in out.stderr:
+            # A program with no tasks has no section of its own: its code
+            # sits with the runtime's and std's, so read all of it.
+            where = " (no %s: all code)" % section
+            out = subprocess.run([a for a in cmd if not a.startswith("--section=")], capture_output=True, text=True)
+    except OSError as e:
+        print("straddle: %s: %s" % (cmd[0], e), file=sys.stderr)
+        return 2
     if out.returncode != 0:
         print("straddle: %s" % out.stderr.strip(), file=sys.stderr)
         return 2
-    fn, loops, hits = None, 0, []
-    for line in out.stdout.splitlines():
-        m = re.match(r"([0-9a-f]+) <(.*)>:", line)
-        if m:
-            fn = m.group(2)
-            continue
+    # A stripped binary's only names are its sections': each section then
+    # reads as one function, and FUNC names match nothing.
+    names = set(re.findall(r"^[0-9a-f]+ <(.*)>:$", out.stdout, re.M))
+    stripped = not names or names <= sections(tool, binary)
+    if stripped:
+        where += " (no symbols: each section reads as one function)"
+    # A loop is its top: of the branches back to one top (a loop's
+    # latches), the last within --max bytes sets where it ends.
+    heads = {}
+    for fn, to, end in loops(out.stdout, arch):
         if funcs and not (fn and any(f in fn for f in funcs)):
             continue
-        m = re.match(r"\s*([0-9a-f]+):\s+(b\.\w+|b|cbn?z|tbn?z)\s+(.*)", line)
-        if not m:
+        key = (fn, to)
+        if end - to <= mx:
+            heads[key] = max(end, heads.get(key) or 0)
+        else:
+            heads.setdefault(key, None)
+    n, hits, counts = len(heads), [], {"4K": 0, "64": 0, "32": 0}
+    for (fn, to), end in sorted(heads.items(), key=lambda kv: kv[0][1]):
+        if end is None:
             continue
-        t = re.search(r"0x([0-9a-f]+) <", m.group(3))
-        if not t:
+        what = None
+        if crosses(to, end, 4096):
+            what = "4K"
+        elif crosses(to, end, 64):
+            what = "64"
+        elif crosses(to, end, 32):
+            what = "32"
+        if what is None:
             continue
-        at, to = int(m.group(1), 16), int(t.group(1), 16)
-        if to > at:
-            continue
-        loops += 1
-        if to // 4096 != at // 4096 and at + 4 - to <= MAX:
-            hits.append("%s %x..%x (%d bytes)" % (fn, to, at + 4, at + 4 - to))
-    print("%s: %d loops, %d cross 4 KiB" % (binary, loops, len(hits)))
-    for h in hits:
-        print("    " + h)
+        counts[what] += 1
+        if what == "4K" or (what == "64" and "--line" in opts) or (what == "32" and "--window" in opts):
+            hits.append((what, fn, to, end))
+    head = "%s%s: %d loops, %d of at most %d bytes cross 4 KiB" % (binary, where, n, counts["4K"], mx)
+    if "--line" in opts:
+        head += ", %d a 64-byte line" % counts["64"]
+    if "--window" in opts:
+        head += ", %d a 32-byte window" % counts["32"]
+    print(head)
+    tag = len(opts - {"--all"}) > 0
+    for what, fn, to, end in hits:
+        print("    %s%s %x..%x (%d bytes)" % (what + " " if tag else "", fn, to, end, end - to))
+    if stripped and not hits:
+        print("straddle: %s has no symbols, so no loop can be named" % binary, file=sys.stderr)
+        return 2
     return 1 if hits else 0
+
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
