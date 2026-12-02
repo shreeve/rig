@@ -3257,7 +3257,10 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
         keeper.stats.collapses += 1;
         switch (keepCollapse(at)) {
             .done => n.passTo(piece + 1),
-            .refused => keeper.collapse_refused = true,
+            .refused => {
+                keeper.collapse_refused = true;
+                segments_refused.store(true, .monotonic);
+            },
             .failed => {
                 n.fails += 1;
                 if (n.fails < keep_fails_most) break;
@@ -3986,6 +3989,12 @@ fn keepSegments(turn: *Turn) void {
         }
         for (0..pieces_per_segment) |piece| {
             if (e.done[piece]) continue;
+            if (k.collapse_refused) {
+                // Linux refuses collapses: the piece stays small.
+                e.done[piece] = true;
+                k.stats.seg_small += 1;
+                continue;
+            }
             if (used < (piece + 1) * pages_per_piece) break;
             if (e.full_at[piece] == 0) {
                 e.full_at[piece] = k.turn;
