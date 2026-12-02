@@ -6,8 +6,10 @@
 #   pup-slot open NN MINUTES board|ab [LABEL]   open slot NN
 #   pup-slot close NN                           close it early
 #   pup-slot status                             the slot, the machine, the queue
-#   pup-slot state                              one line of machine state for a race row
+#   pup-slot state [--since MARK]               one line of machine state for a race row
 #   pup-slot board                              exit 0 while a board slot is open or waits to open
+#   pup-slot mete-idle [SECONDS]                wait until mete runs no task (75 past SECONDS)
+#   pup-slot mete-mark                          a MARK: where mete's log ends now
 #   pup-slot watch NN DEADLINE                  (internal) the slot's guard
 #   pup-slot install                            copy this script to /zfs/trig-pup/bin
 #
@@ -41,6 +43,14 @@
 # no slot pauses a build it can't place outside the pool. Work sent to
 # mete stays out of board slots by asking `pup-slot board` first, as
 # test/rig.rip does on pup.
+#
+# A race run without a slot (Trig's parts, inside `cpuq drain`) counts
+# mete's starts itself: `pup-slot mete-idle` waits until mete runs no
+# task (every 2 s; 75 after SECONDS, default 45 minutes), `pup-slot
+# mete-mark` prints MARK, the byte offset where mete's log ends, and
+# after the part `pup-slot state --since MARK` adds `mete_started=K`, the
+# tasks mete started since MARK. A part with K above 0 ran beside mete
+# work (pup's pool has a worker on CPU 13) and is void.
 #
 # Either kind waits, rather than pausing, while a test suite runs (a
 # paused suite fails its timed cases), and 35 seconds after the last
@@ -135,7 +145,14 @@ mete_read() {
 # gained since then (the log, its size and the time in ms, from open).
 started() {
     local log off ms
-    read -r log off ms 2>/dev/null <"$ST/mete-log" && [[ -f $log ]] || { echo 0; return; }
+    read -r log off ms 2>/dev/null <"$ST/mete-log" || { echo 0; return; }
+    starts "$log" "$off" "$ms"
+}
+# starts LOG OFFSET [MS]: the `start` lines of LOG after byte OFFSET (at or
+# after time MS). A log shorter than OFFSET was replaced: all of it counts.
+starts() {
+    local log=$1 off=$2 ms=${3:-0}
+    [[ -f $log ]] || { echo 0; return; }
     (($(stat -c %s "$log") < off)) && off=0
     tail -c +$((off + 1)) "$log" | awk -v ms="$ms" '$2 == "start" && $1 >= ms { n++ } END { print n + 0 }'
 }
@@ -345,13 +362,35 @@ status)
     else echo "mete: no pool"; fi
     for p in $(builds); do echo "build $p: $(rssmb "$p") MB, $(ps -o args= -p "$p" | cut -c1-80)"; done
     ;;
-state) state ;;
+state)
+    if [[ ${2:-} == --since ]]; then
+        [[ ${3:-} =~ ^[0-9]+$ ]] || { echo "pup-slot: --since takes a MARK from mete-mark" >&2; exit 2; }
+        mete_read; echo "$(state) mete_started=$(starts "$METEDIR/log" "$3")"
+    else
+        state
+    fi
+    ;;
+mete-mark)
+    mete_read; stat -c %s "$METEDIR/log" 2>/dev/null || echo 0
+    ;;
+mete-idle)
+    SECS=${2:-$WAIT}; [[ $SECS =~ ^[0-9]+$ ]] || { echo "pup-slot: mete-idle takes seconds" >&2; exit 2; }
+    start=$(date +%s); told=$((start + 60))
+    while :; do
+        mete_read
+        ((METERUN == 0)) && [[ -z $METEUNKNOWN ]] && exit 0
+        why=${METEUNKNOWN:-mete tasks running ($METERUN)}; now=$(date +%s)
+        if ((now - start >= SECS)); then echo "pup-slot: gave up after $((SECS / 60)) min waiting for: $why" >&2; exit 75; fi
+        if ((now >= told)); then echo "pup-slot: waiting $(((now - start) / 60)) min for: $why" >&2; told=$((now + 600)); fi
+        sleep 2
+    done
+    ;;
 board) board ;;
 install)
     mkdir -p /zfs/trig-pup/bin && cp "$0" /zfs/trig-pup/bin/pup-slot && chmod +x /zfs/trig-pup/bin/pup-slot && echo "installed /zfs/trig-pup/bin/pup-slot"
     ;;
 *)
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
     ;;
 esac

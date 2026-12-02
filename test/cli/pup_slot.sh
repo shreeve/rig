@@ -243,4 +243,22 @@ out=$("$S" board); rc=$?
 expect_rc $rc 0 "a waiting board opener"
 expect_has "$out" "a board slot waits to open (PIDs $o)" "which"
 kill $a $o 2>/dev/null
+
+# Without a slot (a race run inside `cpuq drain`): mete-idle waits for an
+# idle pool, and state --since counts the tasks mete started after a mark.
+echo $$ >pool; echo 1 >run
+out=$("$S" mete-idle 1 2>&1); rc=$?
+expect_rc $rc 75 "mete-idle while mete runs a task"
+expect_has "$out" "mete tasks running (1)" "the reason"
+echo 0 >run
+"$S" mete-idle 1; rc=$?
+expect_rc $rc 0 "mete-idle on an idle pool"
+m=$("$S" mete-mark)
+expect_eq "$m" "$(wc -c <metehome/log | tr -d ' ')" "the mark is where mete's log ends"
+expect_has "$("$S" state --since "$m")" "mete=0 mete_started=0" "nothing started since the mark"
+echo "$(date +%s%3N) start 3 t:t two" >>metehome/log
+echo "$(date +%s%3N) end 3 t:t two exit 0 0.010s" >>metehome/log
+expect_has "$("$S" state --since "$m")" "mete_started=1" "a task started since the mark"
+"$S" state --since x >/dev/null 2>&1; rc=$?
+expect_rc $rc 2 "a MARK is a number"
 exit 0
