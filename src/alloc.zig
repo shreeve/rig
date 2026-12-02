@@ -2534,9 +2534,15 @@ pub fn unreserveTable(p: [*]u8, bytes: usize) bool {
     var mine = false;
     for (table_regions[0..table_region_count.*]) |r| mine = mine or (r.start <= at and at < r.start + r.len);
     for (table_holes[0..table_hole_count.*]) |r| mine = mine and !(r.start <= at and at < r.start + r.len);
+    var record: ?KeptTable = null;
+    if (mine and census_on) for (keeper.tables[0..keeper.high]) |t| if (t.used and t.start == at and !t.dropped) {
+        record = t;
+    };
     const kept: Forgot = if (mine) forgetKept(at) else .not_kept;
     if (mine) stopWaitingTable(at);
+    if (kept != .not_kept) census.live -|= 1;
     tables_lock.unlock();
+    if (record) |r| censusOf(r, false);
     if (!mine) return false;
     _ = table_live.fetchSub(1, .monotonic);
     switch (kept) {
@@ -2900,6 +2906,7 @@ const madv_collapse: u32 = 25;
 pub fn startKeeper() void {
     if (builtin.os.tag != .linux) return;
     if (builtin.is_test and !keeps_for_test) return;
+    if (!builtin.is_test) census_on = sched.statsWanted();
     keeping.store(true, .monotonic);
 }
 
@@ -2942,7 +2949,10 @@ fn reserveKept(bytes: usize) ?[*]align(huge_page) u8 {
         const i = slot.?;
         k.tables[i] = .{ .start = at, .len = std.mem.alignForward(usize, bytes, std.heap.pageSize()), .used = true };
         k.high = @max(k.high, i + 1);
-    }
+        census.reserved += 1;
+        census.live += 1;
+        census.live_max = @max(census.live_max, census.live);
+    } else census.overflow += 1;
     tables_lock.unlock();
     const at = p orelse return null;
     _ = table_live.fetchAdd(1, .monotonic);
@@ -3332,9 +3342,121 @@ fn hugeFallbacks() ?u64 {
 /// ends with `RIG_SCHED_STATS=1` (`sched.tearDown`, `sched.stopMonitor`).
 pub fn keepReport() void {
     if (builtin.os.tag != .linux) return;
+    censusReport();
     const s = keeper.stats;
     var buf: [400]u8 = undefined;
     const line = std.fmt.bufPrint(&buf, "rig: keeper: ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} collapses={d} fill_kb={d}\n", .{ s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.collapses, s.fill_bytes >> 10 }) catch return;
+    _ = std.posix.system.write(2, line.ptr, line.len);
+}
+
+/// Census (RIG_SCHED_STATS=1, a measurement): each kept Table as it is
+/// given back, and those still kept at the report, measured against
+/// what main would hold for the same writes (piece 0 the pages written,
+/// each later piece written into a whole huge page).
+var census_on: bool = false;
+const Census = struct {
+    reserved: u64 = 0,
+    live: u64 = 0,
+    live_max: u64 = 0,
+    overflow: u64 = 0,
+    seen: u64 = 0,
+    seen_live: u64 = 0,
+    /// By the piece the last write lies in: 0, 1, 2, 3, 4-7, 8 and up.
+    by_piece: [6]u64 = @splat(0),
+    /// Tables whose last write lies in the last `ahead_near` of its piece.
+    near_end: u64 = 0,
+    ahead: u64 = 0,
+    ahead_unwritten: u64 = 0,
+    resident_kb: u64 = 0,
+    main_kb: u64 = 0,
+    over_kb: u64 = 0,
+    under_kb: u64 = 0,
+    p0_slack_kb: u64 = 0,
+    ahead_unwritten_kb_live: u64 = 0,
+    over_kb_live: u64 = 0,
+    resident_kb_live: u64 = 0,
+    main_kb_live: u64 = 0,
+};
+var census: Census = .{};
+var census_reported: std.atomic.Value(bool) = .init(false);
+
+fn censusOf(t: KeptTable, live: bool) void {
+    if (builtin.os.tag != .linux or builtin.is_test) return;
+    const page = std.heap.pageSize();
+    var vec: [huge_page / 4096]u8 = undefined;
+    var top: usize = 0;
+    var res: usize = 0;
+    var p0_res: usize = 0;
+    var at: usize = 0;
+    while (at < t.len) : (at += huge_page) {
+        const len = @min(huge_page, t.len - at);
+        const pages = std.mem.alignForward(usize, len, page) / page;
+        if (std.os.linux.mincore(@ptrFromInt(t.start + at), pages * page, vec[0..pages].ptr) != 0) break;
+        var any = false;
+        for (vec[0..pages], 0..) |v, i| if (v & 1 != 0) {
+            any = true;
+            res += page;
+            if (at == 0) p0_res += page;
+            top = at + (i + 1) * page;
+        };
+        if (!any and at >= t.filled) break;
+    }
+    // The end of the last word not zero below `top`: the last write.
+    var ext: usize = top;
+    while (ext >= 8) {
+        const w: *const volatile u64 = @ptrFromInt(t.start + ext - 8);
+        if (w.* != 0) break;
+        ext -= 8;
+    }
+    if (ext < 8) ext = 0;
+    var main_bytes: usize = std.mem.alignForward(usize, @min(ext, huge_page), page);
+    var p: usize = 1;
+    while (p * huge_page < ext) : (p += 1) main_bytes += huge_page;
+    var ahead: u64 = 0;
+    var unwritten: u64 = 0;
+    for (0..64) |b| if (t.huge_ahead & (@as(u64, 1) << @intCast(b)) != 0) {
+        ahead += 1;
+        if (b * huge_page >= ext) unwritten += 1;
+    };
+    const piece = if (ext == 0) 0 else (ext - 1) / huge_page;
+    const bucket: usize = if (piece < 4) piece else if (piece < 8) 4 else 5;
+    const in_piece = ext - piece * huge_page;
+    tables_lock.lock();
+    defer tables_lock.unlock();
+    const c = &census;
+    c.seen += 1;
+    if (live) c.seen_live += 1;
+    c.by_piece[bucket] += 1;
+    if (ext > 0 and in_piece + ahead_near > huge_page) c.near_end += 1;
+    c.ahead += ahead;
+    c.ahead_unwritten += unwritten;
+    c.resident_kb += res >> 10;
+    c.main_kb += main_bytes >> 10;
+    if (res > main_bytes) c.over_kb += (res - main_bytes) >> 10 else c.under_kb += (main_bytes - res) >> 10;
+    if (ext < huge_page and p0_res > main_bytes) c.p0_slack_kb += (p0_res - main_bytes) >> 10;
+    if (live) {
+        c.ahead_unwritten_kb_live += unwritten * (huge_page >> 10);
+        c.resident_kb_live += res >> 10;
+        c.main_kb_live += main_bytes >> 10;
+        if (res > main_bytes) c.over_kb_live += (res - main_bytes) >> 10;
+    }
+}
+
+/// The census of the Tables still kept, then its line.
+fn censusReport() void {
+    if (!census_on or census_reported.swap(true, .monotonic)) return;
+    var live: [kept_max]KeptTable = undefined;
+    var n: usize = 0;
+    tables_lock.lock();
+    for (keeper.tables[0..keeper.high]) |t| if (t.used and !t.dropped) {
+        live[n] = t;
+        n += 1;
+    };
+    tables_lock.unlock();
+    for (live[0..n]) |t| censusOf(t, true);
+    const c = census;
+    var buf: [600]u8 = undefined;
+    const line = std.fmt.bufPrint(&buf, "rig: census: reserved={d} live_max={d} overflow={d} seen={d} live={d} by_piece={d}/{d}/{d}/{d}/{d}/{d} near_end={d} ahead={d} ahead_unwritten={d} res_kb={d} main_kb={d} over_kb={d} under_kb={d} p0_slack_kb={d} live_res_kb={d} live_main_kb={d} live_over_kb={d} live_ahead_unwritten_kb={d}\n", .{ c.reserved, c.live_max, c.overflow, c.seen, c.seen_live, c.by_piece[0], c.by_piece[1], c.by_piece[2], c.by_piece[3], c.by_piece[4], c.by_piece[5], c.near_end, c.ahead, c.ahead_unwritten, c.resident_kb, c.main_kb, c.over_kb, c.under_kb, c.p0_slack_kb, c.resident_kb_live, c.main_kb_live, c.over_kb_live, c.ahead_unwritten_kb_live }) catch return;
     _ = std.posix.system.write(2, line.ptr, line.len);
 }
 
