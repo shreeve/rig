@@ -2834,6 +2834,9 @@ var keeper_var: Keeper = .{};
 
 /// What the keeper did, counted for `keepReport`.
 const KeepStats = struct {
+    /// The keeper's turns, and the Tables they looked at in all.
+    turns: u64 = 0,
+    looks: u64 = 0,
     ahead_tries: u64 = 0,
     ahead_huge: u64 = 0,
     ahead_small: u64 = 0,
@@ -3077,6 +3080,7 @@ const Turn = struct { fill_left: usize, may_collapse: bool, collapsed: bool = fa
 fn keepTurn(now: i96) void {
     const k = keeper;
     k.turn += 1;
+    k.stats.turns += 1;
     var turn: Turn = .{ .fill_left = keep_fill_most, .may_collapse = !k.collapse_refused and now - k.last_collapse >= collapse_gap_ns, .now = now };
     var j: usize = 0;
     var looks: usize = 0;
@@ -3093,6 +3097,7 @@ fn keepTurn(now: i96) void {
             break;
         };
         j += 1;
+        k.stats.looks += 1;
         const t = &k.tables[i];
         t.busy = true;
         const was = t.*;
@@ -3444,8 +3449,8 @@ fn hugeFallbacks() ?u64 {
 }
 
 /// Say what the keeper did, on standard error, as the program ends with
-/// `RIG_SCHED_STATS=1` (`sched.tearDown`, `sched.stopMonitor`): the
-/// pieces it tried to make huge ahead, those made huge and those that fell
+/// `RIG_SCHED_STATS=1` (`sched.tearDown`, `sched.stopMonitor`): its
+/// turns and the Tables they looked at, the pieces it tried to make huge ahead, those made huge and those that fell
 /// back, the tries a back-off or a reading closed, the time the tries
 /// took and the longest, the reads that found the program's writes, the
 /// collapses, and the bytes filled small.
@@ -3453,7 +3458,7 @@ pub fn keepReport() void {
     if (builtin.os.tag != .linux) return;
     const s = keeper.stats;
     var buf: [400]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, "rig: keeper: ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} late={d} collapses={d} fill_kb={d}\n", .{ s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.late, s.collapses, s.fill_bytes >> 10 }) catch return;
+    const line = std.fmt.bufPrint(&buf, "rig: keeper: turns={d} looks={d} ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} late={d} collapses={d} fill_kb={d}\n", .{ s.turns, s.looks, s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.late, s.collapses, s.fill_bytes >> 10 }) catch return;
     _ = std.posix.system.write(2, line.ptr, line.len);
 }
 

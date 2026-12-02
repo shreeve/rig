@@ -827,10 +827,11 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   line (`tearDown`):
 
   ```
-  rig: keeper: ahead tries=N huge=N small=N closed=N us=N max_us=N probes=N hints=N late=N collapses=N fill_kb=N
+  rig: keeper: turns=N looks=N ahead tries=N huge=N small=N closed=N us=N max_us=N probes=N hints=N late=N collapses=N fill_kb=N
   ```
 
-  the pieces it tried to make huge ahead, those made huge and those
+  its turns and the Tables they looked at in all, the pieces it tried
+  to make huge ahead, those made huge and those
   that fell back, the tries a back-off or a reading closed, the time
   the tries took and the longest in microseconds, the reads that found
   the program's writes, the pieces that asked for huge pages and those
