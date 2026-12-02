@@ -249,6 +249,11 @@ for p in tasks actors calls; do
             --cache-dir "$RIG_OUT_DIR/preempt-section-cache" __rig_main.zig -femit-bin="../$p") >build.err 2>&1 ||
             fail "build bench/$p for x86-64 Linux: $(cat build.err)"
     fi
+    # On Linux too the section starts on a 16 KiB boundary
+    # (`rt.programSectionAnchor`): #1408's runtime code moved fanout's
+    # spin loop across a page, 4.5% slower on pup's E-cores.
+    addr=$(objdump -h "$p" | awk '$2 == "rig_text" {print $4}')
+    [[ -n $addr ]] && (( 0x$addr % 16384 == 0 )) || fail "bench/$p: the executable's rig_text starts at 0x$addr, not on a 16 KiB boundary"
     check "$p" rig_text "$p"
     calls "$p" rig_text "$p"
     outside "$p" rig_text "$p"
