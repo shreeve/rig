@@ -932,6 +932,27 @@ test "json partial tape", '''
   again = "{\"x\": [\"\\u00e9\", 1.5"
   (!doc).load(?again) catch |e| print(e, doc.len)
 
+test "json floats past the fast paths keep their sign", '''
+  -9.495784171366e-311 true
+  9.495784171366e-311 true
+  -1.2345678901234568e22 true
+  JsonError.range(at: 0)
+'''
+  # A number of 19 digits or fewer that both Eisel-Lemire forms leave
+  # undecided (found by tools/json-undecided.py), and one of more than 19
+  # digits: each the bits of std.text.parse_float (Zig's parseFloat), sign
+  # and all. Too large is a range error either way.
+  for s in ["-9495784171365944765e-329", "9495784171365944765e-329", "-12345678901234567890123.5"]
+    doc = json.parse(?s) catch |e|
+      print(e)
+      continue
+    want = text.parse_float(?s) catch 0.0
+    print(doc.float(0), doc.float(0).to_bits() == want.to_bits())
+  big = "-9724429689633648307e292"
+  _ = json.parse(?big) catch |e|
+    print(e)
+    json.Doc()
+
 test "json load fails with the error and its offset", '''
   3
   JsonError.unexpected(at: 4)
