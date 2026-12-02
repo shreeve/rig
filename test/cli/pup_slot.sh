@@ -210,6 +210,23 @@ expect_has "$("$S" state)" "paused=1 running=1 late=0 mete=1" "a mete task in a 
 expect_has "$(tail -1 slots.log)" "close 15 early" "closed"
 expect_has "$(tail -1 slots.log)" "mete_started=1" "the close counts the tasks mete started"
 expect_eq "$(pstate $b)" S "close resumes the build"
+# A flag with no slot of pup-slot's behind it (a race part made it):
+# board answers busy, and state counts no mete starts, even from a mark
+# left behind (as an older close left it).
+g=$(cat "$PUP_SLOT_TMP/pup-slot/watcher")
+touch "$PUP_SLOT_TMP/slot-active"
+for _ in $(seq 60); do kill -0 $g 2>/dev/null || break; sleep 0.05; done
+kill -0 $g 2>/dev/null && fail "a closed slot's guard runs on under a new flag"
+echo "$PWD/metehome/log 0 0" >"$PUP_SLOT_TMP/pup-slot/mete-log"
+expect_has "$("$S" state)" "mete=0" "no count outside an open slot"
+out=$("$S" board); rc=$?
+expect_rc $rc 0 "board: a flag with no slot behind it"
+expect_has "$out" "a race holds the machine" "which"
+rm -f "$PUP_SLOT_TMP/slot-active"
+export PUP_SLOT_TMP=$PWD/t13; mkdir -p "$PUP_SLOT_TMP"; touch "$PUP_SLOT_TMP/slot-active"
+"$S" board >/dev/null; rc=$?
+expect_rc $rc 0 "board: a flag with no kind file"
+rm -f "$PUP_SLOT_TMP/slot-active"
 
 # A pool that seems to run (its folder is there) but can't be read: a
 # board slot waits, and an ab slot pauses no build, as none can be placed

@@ -42,7 +42,9 @@
 # to run but `mete status` can't be read, a board slot does not open, and
 # no slot pauses a build it can't place outside the pool. Work sent to
 # mete stays out of board slots by asking `pup-slot board` first, as
-# test/rig.rip does on pup.
+# test/rig.rip does on pup. `pup-slot board` also answers 0 while
+# /tmp/slot-active exists with no slot of pup-slot's behind it (no kind
+# file, or no live guard): a race part that made the flag itself.
 #
 # A race run without a slot (Trig's parts, inside `cpuq drain`) counts
 # mete's starts itself: `pup-slot mete-idle` waits until mete runs no
@@ -221,14 +223,24 @@ state() {
         slot=$(cat "$ST/open" 2>/dev/null || echo none)
         paused=$(sort -u "$ST/paused" 2>/dev/null | grep -c .)
         late=$(sort -u "$ST/late" 2>/dev/null | grep -c .)
-        mt=$(started)
+        ours && mt=$(started)
     fi
     echo "blocks=$(blocks) swap_mb=$(swapmb) slot=$slot paused=$paused running=$(($(outside | grep -c .) + METERUN)) late=$late mete=$mt"
 }
 # Whether a board slot is open or a `pup-slot open NN MINUTES board` waits
 # to open one; says which.
+# Whether the flag is a slot pup-slot opened: its guard, named in
+# $ST/watcher, still watches the slot $ST/open names.
+ours() {
+    local g
+    [[ -e $FLAG && -e $ST/kind ]] && g=$(cat "$ST/watcher" 2>/dev/null) && [[ -n $g ]] &&
+        [[ $(ps -o args= -p "$g" 2>/dev/null) == *" watch $(cat "$ST/open" 2>/dev/null) "* ]]
+}
 board() {
     local w
+    if [[ -e $FLAG ]] && ! ours; then
+        echo "a race holds the machine ($FLAG, with no slot of pup-slot's open)"; return 0
+    fi
     if [[ -e $FLAG && $(cat "$ST/kind" 2>/dev/null) == board ]]; then
         echo "board slot $(cat "$ST/open" 2>/dev/null) is open"; return 0
     fi
@@ -312,6 +324,7 @@ open)
     cp "$ST/paused" "$TMPD/quiet-pids$N"
     touch "$FLAG"
     nohup "$0" watch "$N" "$deadline" >/dev/null 2>&1 </dev/null &
+    echo $! >"$ST/watcher"
     note "open $N $KIND ${M}min ${LABEL:+label=\"$LABEL\" }blocks=$b swap_mb=$(swapmb) paused=$(grep -c . "$ST/paused") $(orders) $(frag)"
     if [[ $(frag) == frag=fragmented ]]; then
         echo "pup-slot: WARNING slot $N is fragmented: $(o9total) free order-9 blocks (< $MINO9) after compacting; a race scored from it can be voided" >&2
@@ -319,11 +332,13 @@ open)
     echo "slot $N ($KIND) open until $(date -d "@$deadline" +%T); free 2 MiB blocks: $b; paused: $(echo $(cat "$ST/paused"))"
     ;;
 watch)
-    N=$2 END=$3 read_at=0
-    while [[ -e $FLAG && $(cat "$ST/open" 2>/dev/null) == "$N" ]]; do
+    N=$2 END=$3 read_at=0 began=$(date +%s)
+    # A close (it writes $ST/closed) ends the guard even if a race part
+    # makes the flag again before the guard's next look.
+    while [[ -e $FLAG && $(cat "$ST/open" 2>/dev/null) == "$N" ]] && (($(cat "$ST/closed" 2>/dev/null || echo 0) < began)); do
         if (($(date +%s) >= END)); then
             rm -f "$FLAG" "$ST/owner"; resume "$ST/paused"; date +%s >"$ST/closed"
-            note "close $N deadline blocks=$(blocks) mete_started=$(started) $(orders) $(frag)"
+            note "close $N deadline blocks=$(blocks) mete_started=$(started) $(orders) $(frag)"; rm -f "$ST/mete-log"
             exit 0
         fi
         kind=$(cat "$ST/kind")
@@ -348,7 +363,7 @@ close)
     N=${2:?slot number}
     [[ $(cat "$ST/open" 2>/dev/null) == "$N" && -e $FLAG ]] || { echo "pup-slot: slot $N is not open" >&2; exit 1; }
     rm -f "$FLAG" "$ST/owner"; resume "$ST/paused"; date +%s >"$ST/closed"
-    note "close $N early blocks=$(blocks) swap_mb=$(swapmb) mete_started=$(started) $(orders) $(frag)"
+    note "close $N early blocks=$(blocks) swap_mb=$(swapmb) mete_started=$(started) $(orders) $(frag)"; rm -f "$ST/mete-log"
     echo "slot $N closed; resumed: $(echo $(cat "$ST/paused"))"
     ;;
 status)
