@@ -3940,6 +3940,8 @@ fn keepSegmentSlot() ?usize {
     if (builtin.is_test and !keeps_segments_for_test) return null;
     if (!keepsTables() or segments_refused.load(.monotonic)) return null;
     for (kept_segments, 0..) |*e, i| {
+        // Uncounted: a slot taken for good, not a lock; nothing waits
+        // on it.
         if (e.at.cmpxchgStrong(0, 1, .acquire, .monotonic) == null) return i;
     }
     _ = segments_unkept.fetchAdd(1, .monotonic);
@@ -7451,6 +7453,7 @@ test "the keeper fills nothing ahead of a Table written out of order, follows it
 /// (`keepSegmentSlot`, `keepSegment`).
 fn keepSegmentForTest(at: usize) !void {
     for (kept_segments) |*e| {
+        // Uncounted: a slot, as `keepSegmentSlot` takes one.
         if (e.at.cmpxchgStrong(0, 1, .acquire, .monotonic) == null) {
             e.at.store(at, .release);
             return;
