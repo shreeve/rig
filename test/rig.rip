@@ -35,7 +35,7 @@
 import { swarm, init, todo, args } from 'rip/swarm'
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
-import { constants as osConstants } from 'os'
+import { constants as osConstants, tmpdir } from 'os'
 
 root = resolve(import.meta.dir, '..')
 rig  = join(root, 'bin', 'rig')
@@ -457,9 +457,21 @@ put = (path, text) ->
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, text) unless existsSync(path) and readFileSync(path, 'utf8') is text
 
-# A zig build's -j: inside a cpuq task, one (it holds one CPU, and zig build
+# RIG_UNIT_LAUNCHER (say `mete run -l rig:unit -t 5m --`) is a command's words
+# that start every command a case, a pack compile, or the build of rig runs:
+# the work is then pooled by that launcher, one CPU a command, at one job.
+# Unset, it is `mete run -l rig:unit -t 5m --` where `mete` is on PATH and
+# the first line of `mete status` says a pool runs (asked once per run); set
+# but empty, it forces plain runs.
+meteLauncher = ->
+  return '' unless Bun.which('mete')
+  first = (Bun.spawnSync({ cmd: ['mete', 'status'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().split('\n')[0] ?? '')
+  if first.startsWith('pool: running') then 'mete run -l rig:unit -t 5m --' else ''
+launcher = (process.env.RIG_UNIT_LAUNCHER ?? meteLauncher()).trim().split(/\s+/).filter(Boolean)
+
+# A zig build's -j: under a launcher, one (it holds one CPU, and zig build
 # would otherwise start a thread for every CPU); elsewhere, Zig's own.
-zigJobs = -> if process.env.CPUQ_OP then ["-j1"] else []
+zigJobs = -> if launcher.length then ["-j1"] else []
 
 # This runner's hash: what it writes changes with it.
 runner = Bun.CryptoHasher.new('sha256').update(readFileSync(join(root, 'test', 'rig.rip'))).digest('hex')
@@ -543,22 +555,15 @@ setup = ->
   listed = mirror(parsed)
   started = Date.now()
   timer = setTimeout((-> process.stdout.write("building rig and rig-oracle (zig build)...\n")), 1000)
-  # Where cpuq is installed (and the runner is not inside a task already),
-  # each step builds as a `cpuq run` of its own at -j1, the three side by
-  # side, so the line sees every CPU the build takes.
-  buildPool = if process.env.RIG_NO_CPUQ or process.env.CPUQ_OP then null else Bun.which('cpuq')
   zigBuild = (steps) ->
     cmd = ['zig', 'build', '-Dself-check=true', ...zigJobs(), ...steps]
-    cmd = [buildPool, 'run', '--label', 'rig:build', '-t', '30m', '--', ...cmd, '-j1'] if buildPool
+    # The build takes longer than a case: a later -t of 30m ends the launcher's.
+    cmd = [...(if launcher.at(-1) is '--' then launcher.slice(0, -1) else launcher), '-t', '30m', '--', ...cmd] if launcher.length
     zb = Bun.spawn({ cmd, cwd: root, stdout: 'pipe', stderr: 'pipe' })
     text = await Response.new(zb.stderr).text()
     { code: await zb.exited, text }
-  if buildPool
-    [zi, zo] = await Promise.all([zigBuild(['install']), zigBuild(['oracle']), (if wanted('unit') then zigBuild(['test']) else Promise.resolve({ code: 0, text: '' }))])
-    zb = if zi.code isnt 0 then zi else zo
-  else
-    zb = await zigBuild(['install', 'oracle', ...(if wanted('unit') then ['test'] else [])])
-    zb = await zigBuild(['install', 'oracle']) if zb.code isnt 0 and wanted('unit')
+  zb = await zigBuild(['install', 'oracle', ...(if wanted('unit') then ['test'] else [])])
+  zb = await zigBuild(['install', 'oracle']) if zb.code isnt 0 and wanted('unit')
   clearTimeout(timer)
   throw Error.new("zig build failed:\n#{zb.text}") unless zb.code is 0
   process.stdout.write("rig.rip: built rig and rig-oracle in #{Math.round((Date.now() - started) / 1000)} s\n") if Date.now() - started > 1000
@@ -770,12 +775,6 @@ setup = ->
 
 # ---- Checking a case -------------------------------------------------------
 
-# Where cpuq is installed (and RIG_NO_CPUQ is not set), each command runs as
-# `cpuq run -- CMD`, so a running case holds one CPU of the pool. A script
-# marked `# cpus: N` measures work spread over several CPUs, which one
-# pooled CPU cannot show, so it runs directly.
-cpuq = if process.env.RIG_NO_CPUQ then null else Bun.which('cpuq')
-
 # The environment a command runs in: the suite's, with none of git's
 # variables that name a repository, so a script that makes a scratch
 # repository of its own never writes into one the suite was started from.
@@ -787,14 +786,23 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # ("timed out after 120s"), or a signal did ("killed by signal SIGABRT
 # (6) after 0.4s").
 run = (cmd, env, seconds, cwd = root, pooled = true) ->
-  cmd = [cpuq, 'run', '--', ...cmd] if cpuq and pooled
+  # Under a launcher the command's stderr goes to a file of its own: a
+  # launcher may merge it into stdout, and writes lines of its own to
+  # stderr (mete's "waiting for a free worker"), which are no part of
+  # the command's output and are kept only when the command never ran.
+  errFile = if pooled and launcher.length then join(tmpdir(), "rig-run-#{crypto.randomUUID()}.err") else null
+  cmd = [...launcher, 'sh', '-c', 'exec "$@" 2>"$0"', errFile, ...cmd] if errFile
   start = performance.now()
   r = Bun.spawnSync({ cmd, cwd, env: { ...baseEnv, ...env }, stdout: 'pipe', stderr: 'pipe', timeout: seconds * 1000 })
   ended = null
   unless r.exitCode?
     took = ((performance.now() - start) / 1000).toFixed(1)
     ended = if r.exitedDueToTimeout then "timed out after #{seconds}s" else signalEnd(r.signalCode, took)
-  { code: r.exitCode, ended, out: r.stdout.toString(), err: r.stderr.toString() }
+  err = r.stderr.toString()
+  if errFile
+    err = readFileSync(errFile, "utf8") if existsSync(errFile)
+    rmSync(errFile, { force: true })
+  { code: r.exitCode, ended, out: r.stdout.toString(), err }
 
 # How a signal ended a command, by its name and number: Bun names a
 # signal it knows, and gives the number of one it does not.

@@ -180,7 +180,7 @@ const usage =
     \\  RIG_UNIT_LAUNCHER
     \\                   A command, split on spaces, that a split build
     \\                   (--units=N, N > 1) runs each unit's Zig compile
-    \\                   under: `cpuq run --` runs `cpuq run -- zig
+    \\                   under: `mete run --` runs `mete run -- zig
     \\                   build-obj ...`. The link, and a build of one
     \\                   unit, run Zig directly
     \\  RIG_RUN_STARTED  A file run and test delete at once, and create
@@ -2105,7 +2105,7 @@ extern "c" var NDR_record: [8]u8;
 /// filed for them, by the user's ReportCrash or the system's. Their crash exceptions (EXC_CRASH,
 /// EXC_CORPSE_NOTIFY) come to a port of this process's, which they inherit across spawn and exec,
 /// and a thread replies to each. `restore` puts this process's own handlers back once the child
-/// is started. As cpuq's `cpuq cap --no-crash-report` does (its src/sys.zig).
+/// is started.
 const CrashCatcher = struct {
     const mask: c_uint = (1 << 10) | (1 << 13);
     const max = 32;

@@ -35,7 +35,7 @@ RIG
 
 # The debug build: on x86-64 Linux, LLVM's (`-fllvm`), which preemption
 # is built for, and whose leaf functions leave the stack pointer
-# unaligned. One CPU, as cpuq gives a test case, where it can be had.
+# unaligned. One CPU, where it can be had.
 "$RIG" build -o align align.rig >build.txt 2>&1 || fail "build align.rig: $(cat build.txt)"
 pin=env
 if command -v taskset >/dev/null 2>&1; then pin="taskset -c $(taskset -pc $$ | sed 's/.*: //; s/[-,].*//')"; fi

@@ -172,14 +172,21 @@ waits only for its own pack. Each job checks one case and lands in
 `done/` or, with its reason in `errors.log`, in `died/`. Swarm runs a
 job per CPU at once (`-w N` chooses another number; more than the CPUs
 is slower, as each job waits on a process of its own), and each job's
-time goes to `.swarm/times`. Under cpuq the suite runs as a driver, which
-holds no CPU of its own: `cpuq run --driver --label rig:test -- swarm
-test/rig.rip -w N`; a build runs as `cpuq run --label rig:build -- zig
-build -j1`. Where cpuq is on `PATH`, each command a case runs is started
-as `cpuq run -- CMD`, so a running case holds one CPU of the pool;
-`RIG_NO_CPUQ=1` starts them plain. A script marked `# cpus: N`, which
-measures work spread over several CPUs, runs plain as well, since one
-pooled CPU cannot show it.
+time goes to `.swarm/times`. On pup the suite runs plain,
+`swarm test/rig.rip -q`. On the Mac and burst it runs through mete,
+which pools the work: the Mac's pool has 8 tokens and no pinning, so
+`swarm test/rig.rip -w 8 -q` there, and on burst
+`RIG_UNIT_LAUNCHER="mete run -l rig:unit -t 5m --" swarm test/rig.rip
+-w 94 -q`, run plainly on burst, with a build as
+`mete run -l rig:build -t 30m -- zig build -j1`.
+`RIG_UNIT_LAUNCHER` names the pool: its words start each command a case
+runs, the pack compiles among them, and the build of `rig` (which takes
+a later `-t 30m` in place of the launcher's own limit); all build at
+`-j1`, as a pooled task holds one CPU. Unset, it is that same mete
+launcher where `mete` is on `PATH` and the first line of `mete status`
+starts with `pool: running` (asked once per run); set but empty, it forces plain
+runs. A script marked `# cpus: N`, which measures work spread over
+several CPUs, runs plain, since one pooled CPU cannot show it.
 
 Beside the test files, the runner reads the docs' examples, each
 ```` ```rig ```` block of a Markdown file a case (below), and two
@@ -334,7 +341,7 @@ timing round.
 
 The base compiler comes from `tools/baseline SHA`, which prints the path
 of a `rig` built at that commit. It builds one the first time, in a
-detached worktree in a temp dir, as a `cpuq run` where cpuq is installed, with Nexus from
+detached worktree in a temp dir, with Nexus from
 `$NEXUS` or the nearest parent directory's `nexus/bin/nexus`, and keeps
 it in `rig-baseline/<full hash>/` in the repository's git directory,
 where every worktree finds it: a comparison never runs a stale

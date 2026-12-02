@@ -8515,7 +8515,7 @@ pub fn start(init: std.process.Init.Minimal) void {
     // panics on purpose: Linux passes its death to no crash handler
     // (apport). It still dies by its signal, its report on stderr
     // unchanged. On macOS the process that starts it answers its crash
-    // (`rig run`, `rig test`, `cpuq cap --no-crash-report`): clearing its
+    // (`rig run`, `rig test`): clearing its
     // own handler here would stop only the user's report, and undo theirs.
     if (builtin.os.tag == .linux) {
         if (init.environ.getPosix("RIG_NO_CRASH_REPORT")) |v| {
@@ -12518,7 +12518,7 @@ test "workers run on one thread of each fast core, then of each core, then on th
     try expectPlaced("0,1,3,6,8,10,12-21", 7, "0-21", test_hybrid);
     try expectPlaced("0,1,3,6,8,10,12-21", 16, "0-21", test_hybrid);
     try expectPlaced("0-21", 17, "0-21", test_hybrid);
-    // pup's fast cores alone (cpuq drain --cpus 0-11): six, then all twelve.
+    // pup's fast cores alone (CPUs 0-11): six, then all twelve.
     try expectPlaced("0,1,3,6,8,10", 6, "0-11", test_hybrid);
     try expectPlaced("0-11", 8, "0-11", test_hybrid);
     // Its slower cores alone are the fast ones there, a thread each.
