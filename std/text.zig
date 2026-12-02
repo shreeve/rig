@@ -621,11 +621,12 @@ fn parseLong(digits: []const u8, base: u64, negative: bool) ParseError!i64 {
 }
 
 pub fn parse_float(s: []const u8) ParseError!f64 {
-    // `std.fmt` also reads hexadecimal floats and `_` between digits.
+    // `fp.parse` (Zig's coming `std.fmt.parseFloat`) also reads
+    // hexadecimal floats and `_` between digits.
     const rest = if (s.len > 0 and (s[0] == '+' or s[0] == '-')) s[1..] else s;
     if (std.mem.findScalar(u8, rest, '_') != null) return error.@"std.text.ParseError.invalid";
     if (rest.len >= 2 and rest[0] == '0' and (rest[1] == 'x' or rest[1] == 'X')) return error.@"std.text.ParseError.invalid";
-    const x = std.fmt.parseFloat(f64, s) catch return error.@"std.text.ParseError.invalid";
+    const x = rig.fp.parse(f64, s) catch return error.@"std.text.ParseError.invalid";
     if (std.math.isInf(x) and std.ascii.toLower(rest[0]) != 'i') return error.@"std.text.ParseError.overflow";
     return x;
 }

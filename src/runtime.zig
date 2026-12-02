@@ -831,6 +831,10 @@ pub const Table = table_zig.Table;
 pub const SlotOf = table_zig.Slot;
 pub const slotOf = table_zig.slotOf;
 
+// Float formatting and parsing (`fp/fp.zig`): Zig's coming
+// `std.fmt.float`, vendored until Rig's Zig ships it.
+pub const fp = @import("fp/fp.zig");
+
 // The table behind `Map` and `Set` (`ordered.zig`): the built-ins
 // `OrderedMap[K, V]` and `OrderedSet[K]`.
 const ordered_zig = @import("ordered.zig");
@@ -855,6 +859,7 @@ test {
     _ = ordered_zig;
     _ = unordered_zig;
     _ = table_zig;
+    _ = fp;
 }
 
 // -----------------------------------------------------------------------------
@@ -10502,29 +10507,20 @@ fn escapedRune(r: u21) bool {
 }
 
 /// A float as Rig writes it, which reads back as a Rig literal of the
-/// same value: the shortest digits that do (Zig's Ryu, `std.fmt.float`),
-/// laid out by Rig (`floatText`). A NaN is `nan`, the infinities `inf`
-/// and `-inf`.
+/// same value: the shortest digits that do (`fp.shortest`, Zig's coming
+/// `std.fmt.float`), laid out by Rig (`floatText`). A NaN is `nan`, the
+/// infinities `inf` and `-inf`.
 fn writeFloat(w: *std.Io.Writer, value: anytype) std.Io.Writer.Error!void {
-    const T = @TypeOf(value);
     // A NaN's sign bit differs by platform and means nothing.
     if (std.math.isNan(value)) return w.writeAll("nan");
     if (std.math.isInf(value)) return w.writeAll(if (value < 0) "-inf" else "inf");
-    const D = if (@bitSizeOf(T) <= 64) u64 else u128;
-    const tables = if (D == u128)
-        &std.fmt.float.Backend128_Tables
-    else if (builtin.mode == .small)
-        &std.fmt.float.Backend64_TablesSmall
-    else
-        &std.fmt.float.Backend64_TablesFull;
-    const explicit = std.math.floatMantissaBits(T) != std.math.floatFractionalBits(T);
-    const bits: @Int(.unsigned, @bitSizeOf(T)) = @bitCast(value);
-    const d = std.fmt.float.binaryToDecimal(D, bits, std.math.floatMantissaBits(T), std.math.floatExponentBits(T), explicit, tables);
-    var digits: [40]u8 = undefined;
-    const shown = std.fmt.bufPrint(&digits, "{d}", .{d.mantissa}) catch unreachable;
-    const n: i32 = if (d.mantissa == 0) 1 else d.exponent + @as(i32, @intCast(shown.len));
     var buf: [64]u8 = undefined;
-    try w.writeAll(floatText(&buf, d.sign, shown, n));
+    const negative = std.math.signbit(value);
+    if (value == 0) return w.writeAll(floatText(&buf, negative, "0", 1));
+    const d = fp.shortest(value);
+    var digits: [40]u8 = undefined;
+    const shown = std.fmt.bufPrint(&digits, "{d}", .{d.m}) catch unreachable;
+    try w.writeAll(floatText(&buf, negative, shown, d.e + @as(i32, @intCast(shown.len))));
 }
 
 /// `writeFloat`'s layout of the shortest `digits` (no trailing zero, or

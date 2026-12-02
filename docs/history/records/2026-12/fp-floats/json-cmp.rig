@@ -1,0 +1,37 @@
+# For each line of the file: std.json's Float against std.text.parse_float.
+use std.file
+use std.json
+use std.os
+use std.text
+
+fun main() -> Int
+  path = os.args()[1]
+  whole = file.read(?path) catch |_|
+    print("cannot read", path)
+    return 2
+  src = <whole ?? String()
+  checked = 0
+  bad = 0
+  for line in text.lines(?src)
+    continue if line.len == 0
+    doc = json.parse(line) catch |_|
+      # out of range: std.text must say overflow too
+      t = text.parse_float(line) catch |_|
+        checked += 1
+        continue
+      bad += 1
+      print("json range error, text", line, t) if bad <= 20
+      continue
+    continue if doc.kind(0) != .float
+    checked += 1
+    a = doc.float(0)
+    b = text.parse_float(line) catch |_|
+      bad += 1
+      print("text error, json", line, a) if bad <= 20
+      continue
+    if a.to_bits() != b.to_bits()
+      bad += 1
+      print("MISMATCH", line, "json", a, "text", b) if bad <= 20
+  print(path, "checked", checked, "mismatches", bad)
+  return 1 if bad > 0
+  0
