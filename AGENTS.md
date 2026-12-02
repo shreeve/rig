@@ -315,8 +315,8 @@ Machine-specific practice (the owner's machines):
   (`zig build`), which a timing slot pauses and resumes. On the Mac,
   pup and burst, mete pools the suite's work: the Mac's pool has 8
   tokens and no pinning, pup's 8 are its E-cores, and the suite runs on
-  both as `swarm test/rig.rip -w 8 -q` (on pup it stops with 75 while a
-  board slot is open or waits); on burst as
+  the Mac and pup as `swarm test/rig.rip -w 8 -q` (on pup it stops with
+  75 while a board slot is open or waits); on burst as
   `RIG_UNIT_LAUNCHER="mete run -l rig:unit -t 5m --" swarm test/rig.rip
   -w 94 -q`, and a build as `mete run -l rig:build -t 30m -- zig build
   -j1`. Where `mete` is on `PATH` and the first line of its status

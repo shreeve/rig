@@ -1,30 +1,37 @@
 # tools/pup-slot (Linux only; elsewhere it checks the script parses): a
 # board slot pauses a build and close resumes it; a board slot waits, and
 # gives up with 75, when too few free 2 MiB blocks remain or a test suite
-# runs, leaving nothing paused; a slot's owner's builds run on; no slot pauses a mete task, and a
-# board slot waits while mete runs one. Its state, log, block count, mete pool and the processes it
-# may touch are the test's own, so no real build is paused.
-# timeout: 90
+# runs, leaving nothing paused; a slot's owner's builds run on; no slot pauses a mete task, a
+# board slot waits while mete runs one (also after compacting) or can't be read, and counts the
+# tasks mete starts in it. Its state, log, block count, mete pool and the processes it may touch
+# are the test's own, so no real build is paused, and it runs pup-slot under another name, so a
+# real `pup-slot board` never takes the test's board slots for real ones.
+# timeout: 120
 source "$ROOT/test/cli/_lib.sh"
 
-S=$ROOT/tools/pup-slot
-bash -n "$S" || fail "pup-slot does not parse"
+bash -n "$ROOT/tools/pup-slot" || fail "pup-slot does not parse"
 [[ $(uname) == Linux && -r /proc/buddyinfo ]] || exit 0
+ln -s "$ROOT/tools/pup-slot" pupslottest-slot
+S=$PWD/pupslottest-slot
 
 export PUP_SLOT_NOSUDO=1 PUP_SLOT_TICK=1 PUP_SLOT_WAIT=4
 export PUP_SLOT_BUILD_RE='[p]upslottest-build' PUP_SLOT_SUITE_RE='[p]upslottest-suite'
-export PUP_SLOT_OPEN_RE='[p]upslottest-open [^ ]+ [^ ]+ board( |$)'
+export PUP_SLOT_OPEN_RE='^ *[0-9]+ pupslottest-open [^ ]+ [^ ]+ board( |$)'
 # A stand-in for `mete status`: the pool in ./pool (none while it is
-# empty) running the tasks in ./run, so the test never reads a real pool,
-# which may be running the test itself.
+# empty) running the tasks in ./run, its folder ./metehome, so the test
+# never reads a real pool, which may be running the test itself. From the
+# call numbered in ./flip on, it reports one task more.
 cat >fake-mete <<'EOF'
 #!/bin/bash
-p=$(cat "${0%/*}/pool" 2>/dev/null)
-[[ -n $p ]] || { echo "pool: not running"; exit 0; }
-printf 'pool: running (pid %s), 8 workers, folder /x\n\nrunning: %s of 8\n' "$p" "$(cat "${0%/*}/run")"
+d=${0%/*}
+n=$(($(cat "$d/calls" 2>/dev/null || echo 0) + 1)); echo $n >"$d/calls"
+p=$(cat "$d/pool" 2>/dev/null)
+[[ -n $p ]] || { echo "pool: not running (start it with \`mete pool\`), folder $d/metehome"; exit 0; }
+r=$(cat "$d/run"); [[ -s $d/flip ]] && ((n >= $(cat "$d/flip"))) && r=$((r + 1))
+printf 'pool: running (pid %s), 8 workers, folder %s\n\nrunning: %s of 8\n' "$p" "$d/metehome" "$r"
 EOF
-chmod +x fake-mete; : >pool
-export PUP_SLOT_METE=$PWD/fake-mete
+chmod +x fake-mete; : >pool; mkdir metehome; : >metehome/log
+export PUP_SLOT_METE=$PWD/fake-mete PUP_SLOT_METE_HOME=$PWD/metehome
 export PUP_SLOT_LOG=$PWD/slots.log PUP_SLOT_CORRECTNESS=$PWD/corr
 buddy() { echo "Node 0, zone   Normal 1 1 1 1 1 1 1 1 1 $1 0" >"$PWD/buddy"; }
 export PUP_SLOT_BUDDYINFO=$PWD/buddy
@@ -154,9 +161,10 @@ named $b pupslottest-build
 bash -c 'exec -a "mete run -l t:t -- pupslottest-build" sleep 60' &
 w=$!
 named $w "mete run"
-bash -c 'exec -a pupslottest-build sleep 60 & wait' &
+# The pool runs a task (a shell) whose child builds, as a real task's do.
+bash -c 'bash -c "exec -a pupslottest-build sleep 60 & wait" & wait' &
 pool=$!
-for _ in $(seq 100); do mb=$(pgrep -P $pool) && break; sleep 0.05; done
+for _ in $(seq 100); do task=$(pgrep -P $pool) && mb=$(pgrep -P $task) && break; sleep 0.05; done
 named $mb pupslottest-build
 echo $pool >pool; echo 1 >run
 export PUP_SLOT_TMP=$PWD/t7; mkdir -p "$PUP_SLOT_TMP"
@@ -176,6 +184,16 @@ expect_rc $rc 75 "a board slot while mete runs a task"
 expect_has "$out" "mete tasks running (1)" "the reason"
 expect_eq "$(pstate $b)" S "nothing paused while mete runs"
 echo 0 >run
+# A task that starts while the opener pauses and compacts: mete's second
+# read (the first is the check before pausing) reports it.
+echo 0 >calls; echo 2 >flip
+export PUP_SLOT_TMP=$PWD/t10; mkdir -p "$PUP_SLOT_TMP"
+out=$(PUP_SLOT_WAIT=0 "$S" open 16 5 board 2>&1); rc=$?
+expect_rc $rc 75 "a board slot whose mete starts a task as it compacts"
+expect_has "$out" "mete tasks running (1) after compacting" "the reason"
+expect_eq "$(pstate $b)" S "the paused build is resumed"
+: >flip
+echo "1 start 1 t:t before" >>metehome/log
 export PUP_SLOT_TMP=$PWD/t9; mkdir -p "$PUP_SLOT_TMP"
 out=$("$S" open 15 5 board); rc=$?
 expect_rc $rc 0 "a board slot opens on an idle pool"
@@ -185,14 +203,32 @@ expect_eq "$(pstate $w)" S "nor a waiting mete run"
 out=$("$S" board); rc=$?
 expect_rc $rc 0 "board: a board slot is open"
 expect_has "$out" "board slot 15 is open" "which"
-echo 1 >run
-for _ in $(seq 100); do [[ $("$S" state) == *mete=1* ]] && break; sleep 0.05; done
+expect_has "$("$S" state)" "running=0 late=0 mete=0" "an idle pool, and no task started since the open"
+echo 1 >run; echo "$(date +%s%3N) start 1 t:t one" >>metehome/log
 expect_has "$("$S" state)" "paused=1 running=1 late=0 mete=1" "a mete task in a board slot runs on and counts"
 "$S" close 15 >/dev/null
 expect_has "$(tail -1 slots.log)" "close 15 early" "closed"
-expect_has "$(tail -1 slots.log)" "mete=1" "the close records the mete task"
+expect_has "$(tail -1 slots.log)" "mete_started=1" "the close counts the tasks mete started"
 expect_eq "$(pstate $b)" S "close resumes the build"
-kill $b $w $mb $pool 2>/dev/null
+
+# A pool that seems to run (its folder is there) but can't be read: a
+# board slot waits, and an ab slot pauses no build, as none can be placed
+# outside the pool.
+export PUP_SLOT_METE=$PWD/no-such-mete
+export PUP_SLOT_TMP=$PWD/t11; mkdir -p "$PUP_SLOT_TMP"
+out=$("$S" open 17 5 board 2>&1); rc=$?
+expect_rc $rc 75 "a board slot while mete can't be read"
+expect_has "$out" "WARNING cannot read" "the warning"
+expect_has "$out" "mete's pool can't be read" "the reason"
+export PUP_SLOT_TMP=$PWD/t12; mkdir -p "$PUP_SLOT_TMP"
+out=$("$S" open 18 5 ab 2>&1); rc=$?
+expect_rc $rc 0 "an ab slot opens"
+expect_has "$out" "pauses no build" "and says it pauses nothing"
+expect_eq "$(pstate $b)" S "the build outside mete runs on"
+expect_eq "$(pstate $mb)" S "and the task"
+"$S" close 18 >/dev/null
+export PUP_SLOT_METE=$PWD/fake-mete
+kill $b $w $mb $task $pool 2>/dev/null
 
 # board: a board slot's opener that waits counts, and an ab one does not.
 bash -c 'exec -a "pupslottest-open 99 5 ab" sleep 60' &
