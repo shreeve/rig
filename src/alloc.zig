@@ -3359,6 +3359,10 @@ const Census = struct {
     near_end: u64 = 0,
     ahead: u64 = 0,
     ahead_unwritten: u64 = 0,
+    ahead_unwritten1: u64 = 0,
+    /// Piece-0 slack of the Tables that stay in piece 0, by its size:
+    /// under 64 KiB, under 256 KiB, more.
+    p0_slack_n: [3]u64 = @splat(0),
     resident_kb: u64 = 0,
     main_kb: u64 = 0,
     over_kb: u64 = 0,
@@ -3409,6 +3413,7 @@ fn censusOf(t: KeptTable, live: bool) void {
     for (0..64) |b| if (t.huge_ahead & (@as(u64, 1) << @intCast(b)) != 0) {
         ahead += 1;
         if (b * huge_page >= ext) unwritten += 1;
+        if (b == 1 and huge_page >= ext) census.ahead_unwritten1 += 1;
     };
     const piece = if (ext == 0) 0 else (ext - 1) / huge_page;
     const bucket: usize = if (piece < 4) piece else if (piece < 8) 4 else 5;
@@ -3425,7 +3430,11 @@ fn censusOf(t: KeptTable, live: bool) void {
     c.resident_kb += res >> 10;
     c.main_kb += main_bytes >> 10;
     if (res > main_bytes) c.over_kb += (res - main_bytes) >> 10 else c.under_kb += (main_bytes - res) >> 10;
-    if (ext < huge_page and p0_res > main_bytes) c.p0_slack_kb += (p0_res - main_bytes) >> 10;
+    if (ext < huge_page and p0_res > main_bytes) {
+        const slack = p0_res - main_bytes;
+        c.p0_slack_kb += slack >> 10;
+        c.p0_slack_n[if (slack < 64 << 10) 0 else if (slack < 256 << 10) 1 else 2] += 1;
+    }
     if (live) {
         c.ahead_unwritten_kb_live += unwritten * (huge_page >> 10);
         c.resident_kb_live += res >> 10;
@@ -3448,7 +3457,7 @@ fn censusReport() void {
     for (live[0..n]) |t| censusOf(t, true);
     const c = census;
     var buf: [600]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, "rig: census: reserved={d} live_max={d} overflow={d} seen={d} live={d} by_piece={d}/{d}/{d}/{d}/{d}/{d} near_end={d} ahead={d} ahead_unwritten={d} res_kb={d} main_kb={d} over_kb={d} under_kb={d} p0_slack_kb={d} live_res_kb={d} live_main_kb={d} live_over_kb={d} live_ahead_unwritten_kb={d}\n", .{ c.reserved, c.live_max, c.overflow, c.seen, c.seen_live, c.by_piece[0], c.by_piece[1], c.by_piece[2], c.by_piece[3], c.by_piece[4], c.by_piece[5], c.near_end, c.ahead, c.ahead_unwritten, c.resident_kb, c.main_kb, c.over_kb, c.under_kb, c.p0_slack_kb, c.resident_kb_live, c.main_kb_live, c.over_kb_live, c.ahead_unwritten_kb_live }) catch return;
+    const line = std.fmt.bufPrint(&buf, "rig: census: reserved={d} live_max={d} overflow={d} seen={d} live={d} by_piece={d}/{d}/{d}/{d}/{d}/{d} near_end={d} ahead={d} ahead_unwritten={d} unwritten1={d} p0_slack_n={d}/{d}/{d} res_kb={d} main_kb={d} over_kb={d} under_kb={d} p0_slack_kb={d} live_res_kb={d} live_main_kb={d} live_over_kb={d} live_ahead_unwritten_kb={d}\n", .{ c.reserved, c.live_max, c.overflow, c.seen, c.seen_live, c.by_piece[0], c.by_piece[1], c.by_piece[2], c.by_piece[3], c.by_piece[4], c.by_piece[5], c.near_end, c.ahead, c.ahead_unwritten, c.ahead_unwritten1, c.p0_slack_n[0], c.p0_slack_n[1], c.p0_slack_n[2], c.resident_kb, c.main_kb, c.over_kb, c.under_kb, c.p0_slack_kb, c.resident_kb_live, c.main_kb_live, c.over_kb_live, c.ahead_unwritten_kb_live }) catch return;
     _ = std.posix.system.write(2, line.ptr, line.len);
 }
 
