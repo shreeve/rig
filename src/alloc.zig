@@ -3394,6 +3394,7 @@ fn censusOf(t: KeptTable, live: bool) void {
     var top: usize = 0;
     var res: usize = 0;
     var p0_res: usize = 0;
+    var piece_res: [64]bool = @splat(false);
     var at: usize = 0;
     while (at < t.len) : (at += huge_page) {
         const len = @min(huge_page, t.len - at);
@@ -3404,6 +3405,7 @@ fn censusOf(t: KeptTable, live: bool) void {
             any = true;
             res += page;
             if (at == 0) p0_res += page;
+            if (at / huge_page < 64) piece_res[at / huge_page] = true;
             top = at + (i + 1) * page;
         };
         if (!any and at >= t.filled) break;
@@ -3423,8 +3425,9 @@ fn censusOf(t: KeptTable, live: bool) void {
     var unwritten: u64 = 0;
     for (0..64) |b| if (t.huge_ahead & (@as(u64, 1) << @intCast(b)) != 0) {
         ahead += 1;
-        if (b * huge_page >= ext) unwritten += 1;
-        if (b == 1 and huge_page >= ext) census.ahead_unwritten1 += 1;
+        // Unwritten and resident: a piece only advised holds nothing.
+        if (b * huge_page >= ext and piece_res[b]) unwritten += 1;
+        if (b == 1 and huge_page >= ext and piece_res[b]) census.ahead_unwritten1 += 1;
     };
     const piece = if (ext == 0) 0 else (ext - 1) / huge_page;
     const bucket: usize = if (piece < 4) piece else if (piece < 8) 4 else 5;
