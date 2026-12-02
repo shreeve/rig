@@ -3475,7 +3475,7 @@ fn planTable(t: KeptTable, look: Look, fill_left: usize, turn: u64, page: usize)
         // What it was written by a turn since the keeper last saw it move,
         // twice over: the fill then reaches past the next turn's writes.
         const rate = (n.written -| t.written) / @max(1, turn -| t.seen);
-        const step = @min(@max(stepFor(n.written, n.boost, page), std.mem.alignForward(usize, 2 * rate, page)), huge_page);
+        const step = if (n.written < huge_page) firstStep(n.written, rate, page) else @min(@max(stepFor(n.written, n.boost, page), std.mem.alignForward(usize, 2 * rate, page)), huge_page);
         if (!look.past and n.written < t.len) {
             const to = @min(t.len, n.written + @min(step, fill_left));
             if (to > n.written) {
@@ -3501,6 +3501,19 @@ fn stepFor(written: usize, boost: u8, page: usize) usize {
     const base = std.mem.alignForward(usize, std.math.clamp(written / 8, keep_step_least, keep_step_most), page);
     return @min(base << @intCast(boost), huge_page);
 }
+
+/// Spike 9d: the step in a Table's first piece, which main faults in only
+/// as it is written, and where most of Trig's Tables stop: none below
+/// `first_fill_from` written, then an eighth of what is written, at most
+/// `first_step_most`, or the rate seen per turn, at most twice that, with
+/// no boost; whole pages of `page` bytes.
+fn firstStep(written: usize, rate: usize, page: usize) usize {
+    if (written < first_fill_from) return 0;
+    const base = std.mem.alignForward(usize, std.math.clamp(written / 8, keep_step_least, first_step_most), page);
+    return @max(base, @min(std.mem.alignForward(usize, rate, page), 2 * first_step_most));
+}
+const first_fill_from: usize = 64 << 10;
+const first_step_most: usize = 64 << 10;
 
 /// Whether the 2 MiB piece at `at` is wholly resident.
 fn wholeResident(at: usize) bool {
