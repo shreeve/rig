@@ -2846,8 +2846,10 @@ const ahead_backoff_most: i96 = std.time.ns_per_s;
 const ahead_slow_ns: u64 = 2 * std.time.ns_per_ms;
 /// Spike 1: how near its next piece the frontier must be for the keeper
 /// to make that piece huge ahead (spike 8: and no further; a fill that
-/// would reach it sooner stops at the piece's start).
-const ahead_near: usize = 512 << 10;
+/// would reach it sooner stops at the piece's start). Spike 9c: 128 KiB,
+/// so a Table that stops growing holds a piece it never writes a
+/// sixteenth of the time, not a quarter.
+const ahead_near: usize = 128 << 10;
 const keeper = split.cell(&keeper_var, "alloc.keeper");
 
 /// How often the keeper takes a turn: the monitor's period while a
@@ -3177,9 +3179,10 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
     var small_from: usize = 0;
     if (look.lead == 0) {
         if (!t.pending or t.filled < huge_page) return false;
-        // Looked at every other turn while it holds pages unseen.
-        n.idle = @min(n.idle, 1);
-        n.due = @min(n.due, keeper.turn + 2);
+        // Looked at every turn while it holds pages unseen (spike 8:
+        // every other), as the nearer probe leaves less time to act.
+        n.idle = 0;
+        n.due = keeper.turn + 1;
         // Spike 8: read `ahead_near` before the next piece, three
         // quarters into a piece made huge, or in the small pages filled
         // up to it.
