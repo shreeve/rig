@@ -172,10 +172,10 @@ waits only for its own pack. Each job checks one case and lands in
 `done/` or, with its reason in `errors.log`, in `died/`. Swarm runs a
 job per CPU at once (`-w N` chooses another number; more than the CPUs
 is slower, as each job waits on a process of its own), and each job's
-time goes to `.swarm/times`. On pup the suite runs plain,
-`swarm test/rig.rip -q`. On the Mac and burst it runs through mete,
-which pools the work: the Mac's pool has 8 tokens and no pinning, so
-`swarm test/rig.rip -w 8 -q` there, and on burst
+time goes to `.swarm/times`. On the Mac, pup and burst it runs through
+mete, which pools the work: the Mac's pool has 8 tokens and no pinning,
+and pup's 8, one pinned to each E-core, so `swarm test/rig.rip -w 8 -q`
+on both, and on burst
 `RIG_UNIT_LAUNCHER="mete run -l rig:unit -t 5m --" swarm test/rig.rip
 -w 94 -q`, run plainly on burst, with a build as
 `mete run -l rig:build -t 30m -- zig build -j1`.
@@ -184,10 +184,13 @@ runs, the pack compiles among them, and the build of `rig` (which takes
 a later `-t 30m` in place of the launcher's own limit); all build at
 `-j1`, as a pooled task holds one CPU. Unset, it is that same mete
 launcher where `mete` is on `PATH` and the first line of `mete status`
-starts with `pool: running` (asked once per run) and `/zfs/trig-pup` does
-not exist (on pup, a timing slot freezes the processes inside a mete task, so
-the suite runs plain there unless `RIG_UNIT_LAUNCHER` names a launcher); set
-but empty, it forces plain runs. A script marked `# cpus: N`, which measures work spread over
+starts with `pool: running` (asked once per run); set but empty, it
+forces plain runs. On pup a timing slot (`tools/pup-slot`) never pauses a
+process inside a mete task, whose time limit would run on while it was
+stopped: an ab slot leaves mete's tasks running on the E-cores, and a
+board slot opens only while mete runs no task. So a run on pup stops at
+once with status 75 while a board slot is open or waits to open
+(`tools/pup-slot board`), rather than run its cases beside the race. A script marked `# cpus: N`, which measures work spread over
 several CPUs, runs plain, since one pooled CPU cannot show it.
 
 Beside the test files, the runner reads the docs' examples, each
