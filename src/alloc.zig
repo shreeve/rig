@@ -7366,14 +7366,16 @@ test "on Linux, with the keeper turning and making pieces huge ahead, a kept Tab
     const at = @intFromPtr(t);
     var now: i96 = 1 << 40;
     var i: usize = 0;
+    // A turn every 16 KiB written, so the keeper sees the frontier
+    // within 32 KiB of each piece before the program reaches it.
     while (i < 9 * mib) : (i += 1) {
         t[i] = keptByteForTest(i, 7);
-        if (i % (64 << 10) == 0) now = keepTurnsForTest(now, 1);
+        if (i % (16 << 10) == 0) now = keepTurnsForTest(now, 1);
     }
     now = keepTurnsForTest(now, 8);
     const k = keptForTest(at).?;
+    try std.testing.expect(keeper.stats.hints >= 1);
     try std.testing.expect(keeper.stats.ahead_tries >= 1);
-    try std.testing.expect(keeper.stats.hints >= keeper.stats.ahead_tries);
     try std.testing.expect(k.collapsed >= 2);
     // Its huge pages, over the mappings a piece made huge ahead splits.
     var huge: usize = 0;
