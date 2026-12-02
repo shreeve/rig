@@ -99,7 +99,9 @@ _start:
   syscall
 EOF
 "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o x86 x86.s >build.log 2>&1 || fail "assemble x86-64: $(cat build.log)"
-if [[ $(uname -s) == Darwin ]] || command -v objdump >/dev/null || command -v llvm-objdump >/dev/null; then
+if [[ $(uname -s) != Darwin ]] && ! command -v objdump >/dev/null && ! compgen -c llvm-objdump | grep -q .; then
+    echo "skip: no objdump here, so the x86-64 cases are not checked"
+else
     check x86 x86-64
 
     # A program with no section of its own (no tasks): all its code.
@@ -107,6 +109,95 @@ if [[ $(uname -s) == Darwin ]] || command -v objdump >/dev/null || command -v ll
     "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o plain plain.s >build.log 2>&1 || fail "assemble plain: $(cat build.log)"
     out=$("$STRADDLE" plain 2>&1); expect_rc $? 1 "plain: a crossing loop"
     expect_has "$out" "plain (no rig_text: all code): 5 loops, 1 of at most 128 bytes" "plain: the count"
+
+    # The edges. ends_at's loop ends exactly on 4 KiB (its last byte is
+    # 4095) and crosses nothing; over's last byte is at 4096. latches has
+    # two branches back to one top, the second across 4 KiB: one loop, to
+    # the second. tail_g's jump back to tail_f, just before it and across
+    # 4 KiB, is a tail call, not a loop.
+    cat >edge.s <<'EOF'
+.section rig_text,"ax",@progbits
+.p2align 12
+.globl ends_at
+ends_at:
+  .space 4079, 0x90
+1: add $1, %rax
+  add $2, %rdx
+  add $3, %rsi
+  dec %rcx
+  jne 1b
+  ret
+.p2align 12
+.globl over
+over:
+  .space 4080, 0x90
+1: add $1, %rax
+  add $2, %rdx
+  add $3, %rsi
+  dec %rcx
+  jne 1b
+  ret
+.p2align 12
+.globl latches
+latches:
+  .space 4064, 0x90
+1: add $1, %rax
+  dec %rcx
+  jne 1b
+  add $2, %rdx
+  add $3, %rsi
+  add $4, %rdi
+  add $5, %r8
+  add $6, %r9
+  dec %r10
+  jne 1b
+  ret
+.p2align 12
+.globl pad
+pad:
+  .space 4090, 0x90
+  ret
+.globl tail_f
+tail_f:
+  add $1, %rax
+  ret
+.globl tail_g
+tail_g:
+  jmp tail_f
+.globl after
+after:
+  ret
+.text
+.globl _start
+_start:
+  mov $60, %eax
+  xor %edi, %edi
+  syscall
+EOF
+    "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o edge edge.s >build.log 2>&1 || fail "assemble edge: $(cat build.log)"
+    out=$("$STRADDLE" --line --window edge 2>&1); expect_rc $? 1 "edge: crossing loops"
+    expect_has "$out" "edge: 3 loops, 2 of at most 128 bytes cross 4 KiB, 0 a 64-byte line, 0 a 32-byte window" "edge: the counts"
+    [[ $out == *ends_at* || $out == *tail_* ]] && fail "edge: lists a loop ending on 4 KiB or a tail call: $out"
+    # Where each listed loop starts and ends within its page.
+    for want in "over 4080 4097" "latches 4064 4098"; do
+        set -- $want
+        line=$(grep " $1 " <<<"$out") || fail "edge: no $1 in: $out"
+        read -r top end <<<"$(sed -E 's/.* ([0-9a-f]+)\.\.([0-9a-f]+) .*/\1 \2/' <<<"$line")"
+        expect_eq "$((16#$top % 4096)) $((16#$end - 16#$top + 16#$top % 4096))" "$2 $3" "edge: where $1 sits"
+    done
+
+    # Stripped: loops are listed by section, and the first line says so;
+    # with none listed it exits 2 rather than report nothing.
+    "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -s -o stripped edge.s >build.log 2>&1 || fail "assemble stripped: $(cat build.log)"
+    out=$("$STRADDLE" stripped 2>&1); expect_rc $? 1 "stripped: crossing loops"
+    expect_has "$out" "stripped (no symbols: each section reads as one function)" "stripped: the first line"
+    out=$("$STRADDLE" --max 8 stripped 2>&1); expect_rc $? 2 "stripped, nothing listed"
+    expect_has "$out" "has no symbols" "stripped, nothing listed: the message"
+
+    # No objdump at all: exit 2, with the reason.
+    py=$(command -v python3)
+    out=$(PATH=/nonexistent "$py" "$STRADDLE" x86 2>&1); expect_rc $? 2 "no objdump"
+    expect_has "$out" "straddle: " "no objdump: the message"
 fi
 
 # arm64 Mac: the same places, the same shapes.
