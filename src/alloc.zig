@@ -138,6 +138,10 @@ comptime {
         table_live,
         keeping,
         keeper,
+        kept_segments,
+        segments_kept,
+        segments_unkept,
+        segments_refused,
         total_live,
         total_peak,
         total_allocs,
@@ -378,6 +382,13 @@ const Segment = struct {
     /// Its pages below this one were faulted in ahead, a window at a
     /// time (`faultFresh`).
     faulted: usize = 0,
+    /// Whether the keeper makes its pieces huge once its heap has handed
+    /// out all their pages (`keepSegment`): it asked for nothing, and its
+    /// pages fault small. Its pages below `populated` the keeper has
+    /// faulted in, small, on the monitor's thread (`keepSegments`); its
+    /// heap faults in those past them itself (`faultFresh`).
+    kept: bool = false,
+    populated: usize = 0,
     /// Its pages whose ranges several classes carve, a bit each
     /// (`Heap.nextCarve`), which `trimIdle` never gives back.
     starter: u64 = 0,
@@ -561,12 +572,22 @@ pub const Heap = struct {
         }
         if (h.segment) |s| if (s.used < pages_per_segment) {
             const p = @intFromPtr(s) + s.used * page_size;
-            s.used += 1;
+            // The keeper reads it (`keepSegments`).
+            @atomicStore(usize, &s.used, s.used + 1, .monotonic);
             h.faultFresh(s, p, fill);
             return p;
         };
         const s = mapSegment() orelse return null;
         h.took(segment_size);
+        // In a program whose monitor keeps Tables, its pieces are made
+        // huge once full, by the keeper (`keepSegment`).
+        if (builtin.os.tag == .linux) if (keepSegmentSlot()) |slot| {
+            s.* = .{ .heap = h, .used = 2, .kept = true };
+            keepSegment(slot, @intFromPtr(s));
+            h.segment = s;
+            h.faultFresh(s, @intFromPtr(s) + page_size, fill);
+            return @intFromPtr(s) + page_size;
+        };
         // Every segment asks for huge pages, a heap's first as its
         // later ones: a TLB entry then covers 2 MiB of its blocks, and a
         // fault fills 2 MiB, which costs a heap that keeps to one
@@ -606,6 +627,14 @@ pub const Heap = struct {
     /// `prefault_window`, which the heap's classes take next.
     fn faultFresh(h: *Heap, s: *Segment, page: usize, fill: usize) void {
         if (builtin.os.tag != .linux or s.huge) return;
+        if (s.kept) {
+            // The keeper faults in its pages ahead; one it has not
+            // reached, the heap faults in as it would a page of a segment
+            // of small pages, but never a window ahead, which would commit
+            // what the keeper keeps small.
+            if ((page - @intFromPtr(s)) / page_size < @atomicLoad(usize, &s.populated, .monotonic)) return;
+            return prefault(h, page, fill);
+        }
         if (h.taken < prefault_windows_from) return prefault(h, page, fill);
         const k = (page - @intFromPtr(s)) / page_size;
         if (k < s.faulted) return;
@@ -2877,6 +2906,14 @@ const KeepStats = struct {
     ahead_deferred: u64 = 0,
     collapses: u64 = 0,
     fill_bytes: u64 = 0,
+    /// Of kept segments (`keepSegments`): the pieces made huge, the
+    /// collapses that failed and those refused, the pieces left small,
+    /// and the bytes faulted in small ahead of their heaps.
+    seg_huge: u64 = 0,
+    seg_failed: u64 = 0,
+    seg_refused: u64 = 0,
+    seg_small: u64 = 0,
+    seg_fill_bytes: u64 = 0,
 };
 
 /// A kept Table's first piece is never collapsed, as a Table that asks
@@ -3111,7 +3148,7 @@ pub fn keepTables(now: i96, hurried: bool) void {
 
 /// What a turn has left to spend: bytes to fill, and whether it may
 /// still collapse a piece.
-const Turn = struct { fill_left: usize, may_collapse: bool, collapsed: bool = false, now: i96 = 0 };
+const Turn = struct { fill_left: usize, may_collapse: bool, collapsed: bool = false, now: i96 = 0, heap_fill_left: usize = heap_fill_most };
 
 /// One turn of the keeper: up to `keep_looks_most` Tables that are due,
 /// from where the last turn stopped, each looked at (`lookAt`), filled
@@ -3171,6 +3208,7 @@ fn keepTurn(now: i96) void {
         tables_lock.unlock();
         if (dropped) giveKeptBack(was.start, keptTaken(was.len), advised);
     }
+    keepSegments(&turn);
     if (turn.collapsed) k.last_collapse = now;
     k.cursor += j;
 }
@@ -3528,6 +3566,8 @@ pub fn keepReport() void {
     if (builtin.os.tag != .linux) return;
     const s = keeper.stats;
     var buf: [400]u8 = undefined;
+    const heap_line = std.fmt.bufPrint(&buf, "rig: heap keeper: segments={d} unkept={d} huge={d} failed={d} refused={d} small={d} fill_kb={d}\n", .{ segments_kept.load(.monotonic), segments_unkept.load(.monotonic), s.seg_huge, s.seg_failed, s.seg_refused, s.seg_small, s.seg_fill_bytes >> 10 }) catch return;
+    _ = std.posix.system.write(2, heap_line.ptr, heap_line.len);
     const line = std.fmt.bufPrint(&buf, "rig: keeper: turns={d} looks={d} ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} late={d} deferred={d} collapses={d} fill_kb={d}\n", .{ s.turns, s.looks, s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.late, s.ahead_deferred, s.collapses, s.fill_bytes >> 10 }) catch return;
     _ = std.posix.system.write(2, line.ptr, line.len);
 }
@@ -3722,6 +3762,10 @@ var collapse_hook_for_test: ?*const fn () void = null;
 /// Test only: what a test calls as a piece asks for huge pages or is
 /// made huge ahead, in the fake's place (`hintAhead`, `hugeAhead`).
 var ahead_hook_for_test: ?*const fn () void = null;
+/// Test only: whether a heap's new segments may be kept
+/// (`keepSegmentSlot`), which the allocator's other tests leave off, as
+/// it changes how every test's segments fault.
+var keeps_segments_for_test: bool = false;
 /// Test only: whether `startKeeper` keeps Tables, which the scheduler's
 /// tests leave off, as it changes where every test's Tables lie.
 var keeps_for_test: bool = false;
@@ -3756,6 +3800,9 @@ const FakePages = struct {
     given_back_advised: bool = false,
     /// The pieces made huge ahead, and whether they fall back.
     aheads: usize = 0,
+    /// The pages handed out of a kept segment at `base`, which
+    /// `segmentUsed` reads, or null: a real segment.
+    segment_used: ?usize = null,
     ahead_small: bool = false,
 
     fn pageOf(f: *const FakePages, p: usize) usize {
@@ -3831,6 +3878,173 @@ fn keepTurnsForTest(now: i96, turns: usize) i96 {
         keepTurn(t);
     }
     return t;
+}
+
+// -----------------------------------------------------------------------------
+// Kept segments: a heap's pieces made huge once full
+// -----------------------------------------------------------------------------
+
+/// A segment of small blocks the keeper makes huge a piece at a time,
+/// once its heap has handed out every page of the piece
+/// (`keepSegments`). `at` is the segment, 0 for a free slot, or 1 while a
+/// heap takes the slot and writes the segment's header; the rest only
+/// the keeper reads and writes, and it clears them before it frees the
+/// slot.
+const KeptSegment = struct {
+    at: std.atomic.Value(usize) = .init(0),
+    /// Its pages below this one the keeper has faulted in.
+    populated: usize = 0,
+    /// For each piece, the keeper's turn that first saw it full, or 0;
+    /// and whether it is huge or stays small for good.
+    full_at: [pieces_per_segment]u64 = @splat(0),
+    done: [pieces_per_segment]bool = @splat(false),
+    fails: u8 = 0,
+};
+const pieces_per_segment = segment_size / huge_page;
+const pages_per_piece = huge_page / page_size;
+
+/// The segments kept at most: one is each heap's current segment and a
+/// few retired ones whose last piece waits out its lag, so Trig's 48
+/// workers on burst keep about 60. Past it, a segment asks for huge pages
+/// as it is mapped.
+const kept_segments_max = 256;
+var kept_segments_var: [kept_segments_max]KeptSegment = @splat(.{});
+const kept_segments = split.cell(&kept_segments_var, "alloc.kept_segments");
+/// The segments kept, and those mapped while the keeper kept segments
+/// that found no slot.
+var segments_kept_var: std.atomic.Value(u64) = .init(0);
+const segments_kept = split.cell(&segments_kept_var, "alloc.segments_kept");
+var segments_unkept_var: std.atomic.Value(u64) = .init(0);
+const segments_unkept = split.cell(&segments_unkept_var, "alloc.segments_unkept");
+
+/// How far past its heap's `used` the keeper faults a kept segment's
+/// pages in each turn: two pages, 128 KiB, so the heap seldom faults
+/// one itself, and the segment holds at most that unwritten.
+const heap_ahead_pages = 2;
+/// The bytes of kept segments the keeper faults in a turn, in all, apart
+/// from the Tables' `keep_fill_most`: a heap hands out about a page a
+/// millisecond at most in Trig's checks.
+const heap_fill_most: usize = 1 << 20;
+/// Turns a piece waits, full, before the keeper collapses it: its
+/// classes' last pages, handed out just before it filled, are carved
+/// meanwhile, and a collapse stops every access to the piece it copies.
+const heap_lag_turns = 4;
+
+/// A slot for a segment a heap is about to map, while the keeper keeps
+/// segments: in a program whose monitor keeps Tables (`keepsTables`),
+/// while no collapse was refused. Null where the segment asks for huge
+/// pages as it is mapped, today's rule: no monitor, another mode for
+/// huge pages, the Mac, or every slot taken.
+fn keepSegmentSlot() ?usize {
+    if (builtin.os.tag != .linux) return null;
+    if (builtin.is_test and !keeps_segments_for_test) return null;
+    if (!keepsTables() or segments_refused.load(.monotonic)) return null;
+    for (kept_segments, 0..) |*e, i| {
+        if (e.at.cmpxchgStrong(0, 1, .acquire, .monotonic) == null) return i;
+    }
+    _ = segments_unkept.fetchAdd(1, .monotonic);
+    return null;
+}
+
+/// The segment at `at`, its header written, takes its slot.
+fn keepSegment(slot: usize, at: usize) void {
+    _ = segments_kept.fetchAdd(1, .monotonic);
+    kept_segments[slot].at.store(at, .release);
+}
+
+/// The keeper's work on kept segments in a turn (`keepTurn`): for each,
+/// its pages faulted in up to `heap_ahead_pages` past what its heap has
+/// handed out (`Segment.used`), within `heap_fill_most` a turn; and each
+/// piece whose pages are all handed out, `heap_lag_turns` after it
+/// filled, made huge, as the Tables' collapses are: one a turn, none
+/// within 2 ms of the last, while a reading has free blocks for it.
+/// Before the collapse the piece asks for huge pages, so it is a
+/// mapping of its own, and a collapse holds only its lock, not the lock
+/// of a mapping every heap's faults take; and so a reading at the floor
+/// that withdrew the advice of the segments' region does not refuse it.
+/// It has a page table already, so no fault in it takes a huge page.
+/// A piece whose collapse fails three times stays small; a refusal stops
+/// the keeping of new segments. A segment whose pieces are done frees
+/// its slot.
+fn keepSegments(turn: *Turn) void {
+    const k = keeper;
+    for (kept_segments) |*e| {
+        const at = e.at.load(.acquire);
+        if (at <= 1) continue;
+        const used = segmentUsed(at);
+        const want = @min(used + heap_ahead_pages, pages_per_segment);
+        const pages = @min(want -| e.populated, turn.heap_fill_left / page_size);
+        if (pages > 0) {
+            keepFill(at + e.populated * page_size, pages * page_size);
+            turn.heap_fill_left -= pages * page_size;
+            k.stats.seg_fill_bytes += pages * page_size;
+            e.populated += pages;
+            setSegmentPopulated(at, e.populated);
+        }
+        for (0..pieces_per_segment) |piece| {
+            if (e.done[piece]) continue;
+            if (used < (piece + 1) * pages_per_piece) break;
+            if (e.full_at[piece] == 0) {
+                e.full_at[piece] = k.turn;
+                break;
+            }
+            if (k.turn < e.full_at[piece] + heap_lag_turns or !turn.may_collapse) break;
+            turn.may_collapse = false;
+            if (!collapseFree()) break;
+            turn.collapsed = true;
+            const p = at + piece * huge_page;
+            adviseForCollapse(p);
+            switch (keepCollapse(p)) {
+                .done => {
+                    e.done[piece] = true;
+                    e.fails = 0;
+                    k.stats.seg_huge += 1;
+                },
+                .refused => {
+                    e.done[piece] = true;
+                    k.stats.seg_refused += 1;
+                    k.stats.seg_small += 1;
+                    segments_refused.store(true, .monotonic);
+                },
+                .failed => {
+                    k.stats.seg_failed += 1;
+                    e.fails += 1;
+                    if (e.fails >= keep_fails_most) {
+                        e.done[piece] = true;
+                        e.fails = 0;
+                        k.stats.seg_small += 1;
+                    }
+                },
+            }
+            break;
+        }
+        if (std.mem.allEqual(bool, &e.done, true)) {
+            e.* = .{ .at = .init(at) };
+            e.at.store(0, .release);
+        }
+    }
+}
+
+/// A collapse of a kept segment's piece was refused: segments mapped
+/// from now ask for huge pages as they are mapped.
+var segments_refused_var: std.atomic.Value(bool) = .init(false);
+const segments_refused = split.cell(&segments_refused_var, "alloc.segments_refused");
+
+/// The pages the heap of the kept segment at `at` has handed out.
+fn segmentUsed(at: usize) usize {
+    if (builtin.is_test) if (keep_fake_for_test) |f| if (f.segment_used) |u| return u;
+    return @atomicLoad(usize, &@as(*Segment, @ptrFromInt(at)).used, .monotonic);
+}
+
+fn setSegmentPopulated(at: usize, pages: usize) void {
+    if (builtin.is_test) if (keep_fake_for_test) |f| if (f.segment_used != null) return;
+    @atomicStore(usize, &@as(*Segment, @ptrFromInt(at)).populated, pages, .monotonic);
+}
+
+/// The piece at `p` asks for huge pages just before its collapse.
+fn adviseForCollapse(p: usize) void {
+    if (builtin.is_test) if (keep_fake_for_test != null) return;
+    _ = std.os.linux.madvise(@ptrFromInt(p), huge_page, std.os.linux.MADV.HUGEPAGE);
 }
 
 // -----------------------------------------------------------------------------
@@ -4987,6 +5201,45 @@ test "on Linux a segment that asks for huge pages is never faulted in ahead, and
         try std.testing.expectEqual(plenty, segmentOf(@ptrFromInt(first)).huge);
         // With small pages: the header's page, and each of the forty.
         try std.testing.expectEqual(@as(usize, if (plenty) 0 else 41), calls);
+    }
+}
+
+test "on Linux, while the keeper keeps Tables, a heap's new segment asks for nothing and is kept, faults in each page as its class takes it, never a window ahead, and none the keeper faulted in; with no keeper it asks" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    keeps_segments_for_test = true;
+    defer keeps_segments_for_test = false;
+    defer endKeptSegmentsForTest();
+    const c = classOf(5 << 10, .@"8").?;
+    const per = page_size / classSize(c);
+    for ([_]bool{ true, false }) |keeps| {
+        keeping.store(keeps, .monotonic);
+        defer keeping.store(false, .monotonic);
+        var h = testHeap();
+        h.taken = prefault_windows_from;
+        const before = prefaults_for_test;
+        var first: usize = 0;
+        for (0..20 * per) |i| {
+            const p = h.alloc(c) orelse return error.OutOfMemory;
+            if (i == 0) first = @intFromPtr(p);
+            p[0] = 1;
+        }
+        const s = segmentOf(@ptrFromInt(first));
+        try std.testing.expectEqual(keeps, s.kept);
+        try std.testing.expectEqual(!keeps, s.huge);
+        try std.testing.expectEqual(!keeps, try advisedHugeForTest(first));
+        try std.testing.expectEqual(keeps, segmentKeptForTest(@intFromPtr(s)));
+        if (!keeps) continue;
+        // A page each, as its class takes it.
+        try std.testing.expectEqual(@as(usize, 20), prefaults_for_test - before);
+        try std.testing.expect(try residentForTest(@ptrCast(s), segment_size) <= 22 * page_size);
+        // Pages the keeper faulted in, the heap does not.
+        s.populated = s.used + 10;
+        const again = prefaults_for_test;
+        for (0..5 * per) |_| _ = h.alloc(c) orelse return error.OutOfMemory;
+        try std.testing.expectEqual(again, prefaults_for_test);
+        endKeptSegmentsForTest();
     }
 }
 
@@ -7192,6 +7445,126 @@ test "the keeper fills nothing ahead of a Table written out of order, follows it
     }
     try std.testing.expectEqualSlices(usize, &.{ 1, 2 }, f.collapsed_at[0..f.collapses]);
     try std.testing.expectEqual(@as(usize, 3), keptForTest(f.base).?.collapsed);
+}
+
+/// Test only: keep the segment at `at`, as a heap does as it maps one
+/// (`keepSegmentSlot`, `keepSegment`).
+fn keepSegmentForTest(at: usize) !void {
+    for (kept_segments) |*e| {
+        if (e.at.cmpxchgStrong(0, 1, .acquire, .monotonic) == null) {
+            e.at.store(at, .release);
+            return;
+        }
+    }
+    return error.NoSlot;
+}
+
+/// Test only: whether the segment at `at` is kept.
+fn segmentKeptForTest(at: usize) bool {
+    for (kept_segments) |*e| if (e.at.load(.acquire) == at) return true;
+    return false;
+}
+
+fn endKeptSegmentsForTest() void {
+    for (kept_segments) |*e| e.* = .{};
+    segments_refused.store(false, .monotonic);
+}
+
+test "the keeper faults a kept segment's pages in two pages past what its heap has handed out, at most 1 MiB a turn, and makes each piece huge 4 turns after its heap fills it, then forgets the segment" {
+    const mib: usize = 1 << 20;
+    var f: FakePages = .{ .base = fake_base, .segment_used = 2 };
+    keep_fake_for_test = &f;
+    keeper.* = .{};
+    defer endFakeKeeperForTest(&f);
+    defer endKeptSegmentsForTest();
+    try keepSegmentForTest(f.base);
+    var now = keepTurnsForTest(1 << 40, 1);
+    try std.testing.expectEqual(4 * page_size, f.filled);
+    // 18 pages handed out in a turn: 1 MiB of them faulted in, the rest
+    // the next turn.
+    f.segment_used = 20;
+    now = keepTurnsForTest(now, 1);
+    try std.testing.expectEqual(4 * page_size + mib, f.filled);
+    now = keepTurnsForTest(now, 1);
+    try std.testing.expectEqual(22 * page_size, f.filled);
+    // Piece 0 full: made huge 4 turns on, and nothing past 2 pages more.
+    f.segment_used = 32;
+    now = keepTurnsForTest(now, 4);
+    try std.testing.expectEqual(@as(usize, 0), f.collapses);
+    now = keepTurnsForTest(now, 1);
+    try std.testing.expectEqualSlices(usize, &.{0}, f.collapsed_at[0..f.collapses]);
+    try std.testing.expectEqual(34 * page_size, f.filled);
+    try std.testing.expect(segmentKeptForTest(f.base));
+    // Piece 1 full: made huge, and the segment forgotten.
+    f.segment_used = 64;
+    now = keepTurnsForTest(now, 8);
+    try std.testing.expectEqualSlices(usize, &.{ 0, 1 }, f.collapsed_at[0..f.collapses]);
+    try std.testing.expectEqual(segment_size, f.filled);
+    try std.testing.expect(!segmentKeptForTest(f.base));
+    try std.testing.expectEqual(@as(u64, 2), keeper.stats.seg_huge);
+    _ = keepTurnsForTest(now, 4);
+    try std.testing.expectEqual(@as(usize, 2), f.collapses);
+}
+
+test "the keeper makes a kept segment's piece huge only in a turn that may collapse, while a reading has free blocks, and a refusal leaves it small and keeps no more segments" {
+    var f: FakePages = .{ .base = fake_base, .segment_used = 40, .blocks = 8 };
+    keep_fake_for_test = &f;
+    keeper.* = .{};
+    defer endFakeKeeperForTest(&f);
+    defer endKeptSegmentsForTest();
+    try keepSegmentForTest(f.base);
+    // A reading at the floor: nothing.
+    var now = keepTurnsForTest(1 << 40, 8);
+    try std.testing.expectEqual(@as(usize, 0), f.collapses);
+    // Within 2 ms of the last collapse: nothing.
+    f.blocks = 64;
+    keeper.last_collapse = now + keep_period_ns;
+    keepTurn(now + keep_period_ns);
+    try std.testing.expectEqual(@as(usize, 0), f.collapses);
+    now = keepTurnsForTest(now + keep_period_ns, 1);
+    try std.testing.expectEqual(@as(usize, 1), f.collapses);
+    // Refused: piece 1 stays small, and no new segment is kept.
+    f.refuse = true;
+    f.segment_used = 64;
+    _ = keepTurnsForTest(now, 8);
+    try std.testing.expectEqual(@as(u64, 1), keeper.stats.seg_refused);
+    try std.testing.expectEqual(@as(u64, 1), keeper.stats.seg_small);
+    try std.testing.expect(!segmentKeptForTest(f.base));
+    try std.testing.expect(segments_refused.load(.monotonic));
+    try std.testing.expectEqual(@as(?usize, null), keepSegmentSlot());
+}
+
+test "on Linux the keeper makes a kept segment's first piece one huge page once its heap has handed out its pages, keeps its bytes, and leaves its second small while it fills" {
+    if (!keeperRunsHereForTest()) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    keeper.* = .{};
+    defer keeper.* = .{};
+    defer endKeptSegmentsForTest();
+    const raw = try std.posix.mmap(null, 2 * segment_size, .{ .READ = true, .WRITE = true }, .{ .TYPE = .PRIVATE, .ANONYMOUS = true }, -1, 0);
+    defer std.posix.munmap(raw);
+    const at = std.mem.alignForward(usize, @intFromPtr(raw.ptr), segment_size);
+    const seg: *Segment = @ptrFromInt(at);
+    seg.* = .{ .heap = undefined, .used = 2, .kept = true };
+    try keepSegmentForTest(at);
+    const bytes: [*]u8 = @ptrFromInt(at);
+    var now: i96 = 1 << 40;
+    // The heap hands out its pages and writes them, a turn every page.
+    var page: usize = 2;
+    while (page < 40) : (page += 1) {
+        @atomicStore(usize, &seg.used, page + 1, .monotonic);
+        for (bytes[page * page_size ..][0..page_size], 0..) |*b, j| b.* = keptByteForTest(page * page_size + j, 3);
+        now = keepTurnsForTest(now, 1);
+    }
+    now = keepTurnsForTest(now, 8);
+    try std.testing.expectEqual(@as(u64, 1), keeper.stats.seg_huge);
+    try std.testing.expectEqual(huge_page, (try mappingForTest(at)).huge);
+    try std.testing.expectEqual(@as(usize, 0), (try mappingForTest(at + huge_page)).huge);
+    try std.testing.expect(try residentForTest(bytes + huge_page, huge_page) <= (40 + heap_ahead_pages - pages_per_piece) * page_size);
+    var page2: usize = 2;
+    while (page2 < 40) : (page2 += 1) {
+        for (bytes[page2 * page_size ..][0..page_size], 0..) |b, j| try std.testing.expectEqual(keptByteForTest(page2 * page_size + j, 3), b);
+    }
 }
 
 var dropped_for_test: Forgot = .not_kept;
