@@ -588,7 +588,9 @@ pub obj Doc
     # More than 19 digits overflow `m`; std.text reads those (rare) ones.
     v = 0.0
     if digits <= 19
-      v = decimal_to_float(m, exp - frac_digits, digits) ?? slow_float(src[at..i])
+      # Eisel-Lemire leaves two `m` and `q` undecided (tools/json-undecided.py);
+      # std.text reads their digits without the sign, which is added once here.
+      v = decimal_to_float(m, exp - frac_digits, digits) ?? slow_float(src[first..i])
       v = -v if negative
     else
       v = slow_float(src[at..i])
