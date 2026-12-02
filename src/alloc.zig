@@ -2832,6 +2832,9 @@ const KeepStats = struct {
     ahead_ns_max: u64 = 0,
     probes_hit: u64 = 0,
     hints: u64 = 0,
+    /// Spike 9e: pieces that asked and that the program had faulted in
+    /// itself before the keeper did.
+    late: u64 = 0,
     collapses: u64 = 0,
     fill_bytes: u64 = 0,
 };
@@ -2857,7 +2860,7 @@ const ahead_near: usize = 512 << 10;
 /// once the frontier is within this much of it: a Table that stops
 /// growing between the two holds no page it never wrote, and one that
 /// outruns the keeper faults the piece in huge itself, as on main.
-const ahead_populate: usize = 128 << 10;
+const ahead_populate: usize = 32 << 10;
 const keeper = split.cell(&keeper_var, "alloc.keeper");
 
 /// How often the keeper takes a turn: the monitor's period while a
@@ -3347,7 +3350,10 @@ fn hugeAhead(p: usize, now: i96, asked: bool) Ahead {
     const linux = std.os.linux;
     const before = hugeFallbacks();
     const t0 = monoNs();
-    if (!asked) _ = linux.madvise(@ptrFromInt(p), huge_page, linux.MADV.HUGEPAGE);
+    if (asked) {
+        var v: [1]u8 = undefined;
+        if (linux.mincore(@ptrFromInt(p), std.heap.pageSize(), &v) == 0 and v[0] & 1 != 0) k.stats.late += 1;
+    } else _ = linux.madvise(@ptrFromInt(p), huge_page, linux.MADV.HUGEPAGE);
     _ = linux.madvise(@ptrFromInt(p), huge_page, madv_populate_write);
     const took = monoNs() -| t0;
     const after = hugeFallbacks();
@@ -3372,7 +3378,11 @@ fn aheadFailed(now: i96) Ahead {
     return .small;
 }
 
+/// The monotonic clock, in nanoseconds; 0 if it cannot be read. Only
+/// the keeper reads it, and the keeper runs only on Linux; elsewhere it
+/// is 0, so the allocator's tests compile on every host.
 fn monoNs() u64 {
+    if (comptime builtin.os.tag != .linux) return 0;
     var ts: std.os.linux.timespec = undefined;
     if (std.os.linux.clock_gettime(.MONOTONIC, &ts) != 0) return 0;
     return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
@@ -3392,7 +3402,7 @@ pub fn keepReport() void {
     if (builtin.os.tag != .linux) return;
     const s = keeper.stats;
     var buf: [400]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, "rig: keeper: ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} collapses={d} fill_kb={d}\n", .{ s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.collapses, s.fill_bytes >> 10 }) catch return;
+    const line = std.fmt.bufPrint(&buf, "rig: keeper: ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} late={d} collapses={d} fill_kb={d}\n", .{ s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.late, s.collapses, s.fill_bytes >> 10 }) catch return;
     _ = std.posix.system.write(2, line.ptr, line.len);
 }
 
@@ -3513,7 +3523,7 @@ fn firstStep(written: usize, rate: usize, page: usize) usize {
     return @max(base, @min(std.mem.alignForward(usize, rate, page), 2 * first_step_most));
 }
 const first_fill_from: usize = 64 << 10;
-const first_step_most: usize = 64 << 10;
+const first_step_most: usize = 32 << 10;
 
 /// Whether the 2 MiB piece at `at` is wholly resident.
 fn wholeResident(at: usize) bool {
