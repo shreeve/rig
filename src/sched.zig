@@ -5254,7 +5254,7 @@ pub noinline fn tearDown() void {
     _ = std.posix.system.write(2, line.ptr, line.len);
 }
 
-fn statsWanted() bool {
+pub fn statsWanted() bool {
     const p = rt.process.* orelse return false;
     const v = p.environ.getPosix("RIG_SCHED_STATS") orelse return false;
     return std.mem.eql(u8, v, "1");
