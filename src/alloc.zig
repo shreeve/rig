@@ -2846,8 +2846,10 @@ const ahead_backoff_most: i96 = std.time.ns_per_s;
 const ahead_slow_ns: u64 = 2 * std.time.ns_per_ms;
 /// Spike 1: how near its next piece the frontier must be for the keeper
 /// to make that piece huge ahead (spike 8: and no further; a fill that
-/// would reach it sooner stops at the piece's start).
-const ahead_near: usize = 512 << 10;
+/// would reach it sooner stops at the piece's start). Spike 9c: 128 KiB,
+/// so a Table that stops growing holds a piece it never writes a
+/// sixteenth of the time, not a quarter.
+const ahead_near: usize = 128 << 10;
 const keeper = split.cell(&keeper_var, "alloc.keeper");
 
 /// How often the keeper takes a turn: the monitor's period while a
