@@ -2792,12 +2792,14 @@ const KeptTable = struct {
     busy: bool = false,
     /// Dropped while `busy`: the keeper gives its range back.
     dropped: bool = false,
-    /// The pieces (0 to 63) the keeper made huge ahead of the program, or
-    /// that ask for huge pages (`hintAhead`, `hugeAhead`), which need no
-    /// collapse; and whether the keeper reads before `filled`'s end for
-    /// the program's writes (`aheadProbe`), as a look sees none in pages
-    /// already resident: a piece made huge ahead, or small pages filled
-    /// up to the start of the next piece.
+    /// The pieces from `collapsed` on, a bit each for 64 of them, that need
+    /// no collapse: made huge ahead of the program, or asking for huge
+    /// pages (`hintAhead`, `hugeAhead`), or of an earlier `grow` than the
+    /// last (`markGrown`); and whether the keeper reads before `filled`'s
+    /// end for the program's writes (`aheadProbe`), as a look sees none in
+    /// pages already resident: a piece made huge ahead, or small pages
+    /// filled up to the start of the next piece. A piece 64 or more past
+    /// `collapsed` gets no bit, and is collapsed as any, at worst again.
     huge_ahead: u64 = 0,
     pending: bool = false,
     /// The offset of the next piece, which asks for huge pages
@@ -2806,6 +2808,29 @@ const KeptTable = struct {
     /// Its pieces are a mapping of their own (`splitKept`), made just
     /// before its first collapse.
     split: bool = false,
+
+    /// Whether `piece` needs no collapse: a `grow` faulted it in huge, or
+    /// its bit says so (`huge_ahead`).
+    fn madeHuge(t: KeptTable, piece: usize) bool {
+        if (piece >= t.grown_from and piece < t.grown_to) return true;
+        if (piece < t.collapsed or piece - t.collapsed >= 64) return false;
+        return t.huge_ahead >> @intCast(piece - t.collapsed) & 1 != 0;
+    }
+
+    /// Mark `piece` as needing no collapse, or as needing one.
+    fn markHuge(t: *KeptTable, piece: usize, huge: bool) void {
+        if (piece < t.collapsed or piece - t.collapsed >= 64) return;
+        const bit = @as(u64, 1) << @intCast(piece - t.collapsed);
+        if (huge) t.huge_ahead |= bit else t.huge_ahead &= ~bit;
+    }
+
+    /// The pieces below `to` are huge, or stay small for good.
+    fn passTo(t: *KeptTable, to: usize) void {
+        const by = to - t.collapsed;
+        t.huge_ahead = if (by >= 64) 0 else t.huge_ahead >> @intCast(by);
+        t.collapsed = to;
+        t.fails = 0;
+    }
 };
 
 /// The kept Tables, under `tables_lock`, and the keeper's own state,
@@ -2848,6 +2873,8 @@ const KeepStats = struct {
     /// Pieces that asked (`hintAhead`) and that the program faulted in
     /// itself before the keeper did.
     late: u64 = 0,
+    /// Pieces left to a later turn, as the turn had filled its 2 MiB.
+    ahead_deferred: u64 = 0,
     collapses: u64 = 0,
     fill_bytes: u64 = 0,
 };
@@ -2885,7 +2912,8 @@ const keep_period_ns: i96 = std.time.ns_per_ms;
 const keep_late_ns: i96 = 4 * std.time.ns_per_ms;
 /// The Tables looked at in a turn.
 const keep_looks_most = 128;
-/// The bytes filled ahead in a turn, in all: about 250 µs of the
+/// The bytes filled ahead in a turn, in all, small pages and pieces
+/// faulted in huge (`hugeAhead`, 2 MiB each): about 250 µs of the
 /// kernel's work (burst), and twice what Trig's Tables grow by in a
 /// millisecond at eight checkers.
 const keep_fill_most: usize = 2 << 20;
@@ -2905,6 +2933,9 @@ const keep_windows_most = 8;
 /// until its next look, so the wait stays short, and a look at an idle
 /// one is a `mincore` of one page, a fraction of a microsecond.
 const keep_idle_most = 3;
+/// The same while a Table's next piece asks for huge pages and the
+/// keeper reads 32 KiB before it (`aheadProbe`): every other turn.
+const keep_idle_asked = 1;
 /// The step at least and at most, as a Table grows, and doubled at most
 /// this many times while the program outruns it (`stepFor`).
 const keep_step_least: usize = 16 << 10;
@@ -3012,16 +3043,27 @@ pub fn populateTable(base: usize, lo: usize, hi: usize) void {
     const first = std.mem.alignForward(usize, start, huge_page);
     const last = std.mem.alignBackward(usize, stop, huge_page);
     if (last > first and keeping.load(.monotonic) and keptAt(base) and hugeFreeFor((last - first) / huge_page)) {
-        tables_lock.lock();
-        for (keeper.tables[0..keeper.high]) |*t| if (t.used and t.start == base) {
-            t.advised = true;
-            t.grown_from = (first - base) / huge_page;
-            t.grown_to = (last - base) / huge_page;
-        };
-        tables_lock.unlock();
+        markGrown(base, (first - base) / huge_page, (last - base) / huge_page);
         _ = std.os.linux.madvise(@ptrFromInt(first), last - first, std.os.linux.MADV.HUGEPAGE);
     }
     _ = std.os.linux.madvise(@ptrFromInt(start), stop - start, madv_populate_write);
+}
+
+/// A `grow` of the kept Table at `base` asks for huge pages for its
+/// pieces `from` to `to` (`populateTable`): the keeper takes them as
+/// collapsed, and its range is mapped afresh as it is given back. The
+/// pieces of the grow before it keep their mark in `huge_ahead`, those
+/// within its 64.
+fn markGrown(base: usize, from: usize, to: usize) void {
+    tables_lock.lock();
+    defer tables_lock.unlock();
+    for (keeper.tables[0..keeper.high]) |*t| if (t.used and t.start == base) {
+        t.advised = true;
+        var piece = @max(t.grown_from, t.collapsed);
+        while (piece < @min(t.grown_to, t.collapsed + 64)) : (piece += 1) t.markHuge(piece, true);
+        t.grown_from = from;
+        t.grown_to = to;
+    };
 }
 
 /// Whether the Table at `base` is kept.
@@ -3114,10 +3156,16 @@ fn keepTurn(now: i96) void {
             t.* = .{};
             while (k.high > 0 and !k.tables[k.high - 1].used) k.high -= 1;
         } else {
-            // What a `grow` recorded meanwhile (`populateTable`) stays.
+            // What a `grow` recorded meanwhile (`markGrown`) stays: its
+            // pieces, and the earlier grow's it marked, from `collapsed`
+            // as it was.
             next.advised = advised;
             next.grown_from = t.grown_from;
             next.grown_to = t.grown_to;
+            var grew = t.*;
+            grew.huge_ahead &= ~was.huge_ahead;
+            grew.passTo(next.collapsed);
+            next.huge_ahead |= grew.huge_ahead;
             t.* = next;
         }
         tables_lock.unlock();
@@ -3129,12 +3177,15 @@ fn keepTurn(now: i96) void {
 
 /// The keeper's work on one Table `t` this turn, and what it now knows
 /// of it: its look and plan (`planTable`), the piece it makes huge ahead
-/// (`keepAhead`) or else the pages it fills ahead, and the piece it
-/// collapses, if the turn may: one wholly resident, as one a program
-/// wrote with gaps stays small, while a reading has free 2 MiB blocks for
-/// it (`collapseFree`). It never collapses the first piece, nor one made
-/// huge ahead or by a `grow`, and splits the Table's mapping before its
-/// first collapse (`splitKept`).
+/// (`keepAhead`) or else the pages it fills ahead, and its pieces behind
+/// the lag piece (`planTable`): it passes over at once those that need
+/// no collapse, the first piece, those made huge ahead or by a `grow`,
+/// those not wholly resident (a program wrote them with gaps), and every
+/// one once Linux refuses a collapse; and collapses the next, if the turn
+/// may, while a reading has free 2 MiB blocks for it (`collapseFree`),
+/// splitting the Table's mapping before its first collapse
+/// (`splitKept`). It is due next turn while a piece waits to be
+/// collapsed (`waitFor`).
 fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
     const look = lookAt(t);
     const plan = planTable(t, look, turn.fill_left, keeper.turn, std.heap.pageSize());
@@ -3145,49 +3196,54 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
         turn.fill_left -= plan.fill_to - plan.fill_from;
         keeper.stats.fill_bytes += plan.fill_to - plan.fill_from;
     }
-    const piece = plan.collapse orelse return n;
-    if (!turn.may_collapse) return n;
-    const at = t.start + piece * huge_page;
-    if ((piece == 0 and (piece0_small or (builtin.is_test and piece0_small_for_test))) or (piece < 64 and n.huge_ahead & (@as(u64, 1) << @intCast(piece)) != 0)) {
-        // Made huge ahead, or the first piece, which stays small.
-        n.collapsed = piece + 1;
-        n.fails = 0;
-        return n;
+    while (collapseDue(n)) {
+        const piece = n.collapsed;
+        if (keeper.collapse_refused or (piece == 0 and (piece0_small or (builtin.is_test and piece0_small_for_test))) or n.madeHuge(piece)) {
+            n.passTo(piece + 1);
+            continue;
+        }
+        if (!turn.may_collapse) break;
+        const at = t.start + piece * huge_page;
+        if (!wholeResident(at)) {
+            n.passTo(piece + 1);
+            continue;
+        }
+        turn.may_collapse = false;
+        if (!collapseFree()) break;
+        if (!n.split) {
+            splitKept(t);
+            n.split = true;
+        }
+        turn.collapsed = true;
+        keeper.stats.collapses += 1;
+        switch (keepCollapse(at)) {
+            .done => n.passTo(piece + 1),
+            .refused => keeper.collapse_refused = true,
+            .failed => {
+                n.fails += 1;
+                if (n.fails < keep_fails_most) break;
+                n.passTo(piece + 1);
+            },
+        }
     }
-    if (piece >= t.grown_from and piece < t.grown_to) {
-        // Faulted in huge by a `grow`.
-        n.collapsed = piece + 1;
-        n.fails = 0;
-        return n;
-    }
-    if (!wholeResident(at)) {
-        n.collapsed = piece + 1;
-        n.fails = 0;
-        return n;
-    }
-    turn.may_collapse = false;
-    if (!collapseFree()) return n;
-    if (!n.split) {
-        splitKept(t);
-        n.split = true;
-    }
-    turn.collapsed = true;
-    keeper.stats.collapses += 1;
-    switch (keepCollapse(at)) {
-        .done => {
-            n.collapsed = piece + 1;
-            n.fails = 0;
-        },
-        .refused => keeper.collapse_refused = true,
-        .failed => {
-            n.fails += 1;
-            if (n.fails >= keep_fails_most) {
-                n.collapsed = piece + 1;
-                n.fails = 0;
-            }
-        },
-    }
+    n.due = keeper.turn + waitFor(n);
     return n;
+}
+
+/// Whether `t` has a piece to collapse or pass over: the first not yet
+/// collapsed, if it lies below the lag piece, the one just behind the
+/// frontier's, which the program still writes and reads most (a
+/// collapse stops every access to the piece it copies). The frontier's
+/// piece is never collapsed, nor the last of a Table that stops growing.
+fn collapseDue(t: KeptTable) bool {
+    return t.collapsed + 2 <= t.written / huge_page;
+}
+
+/// The turns until `t` is looked at again: the next, while it moves
+/// (`idle` 0) or a piece waits to be collapsed (`collapseDue`), else
+/// 2^`idle`.
+fn waitFor(t: KeptTable) u64 {
+    return if (collapseDue(t) or t.idle == 0) 1 else @as(u64, 1) << @intCast(t.idle);
 }
 
 /// Make `t`'s next piece huge before the program reaches it, in place of
@@ -3220,8 +3276,10 @@ fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
 ///
 /// Only while no failure's back-off runs and a reading has free 2 MiB
 /// blocks for it (`aheadOpen`); otherwise the plan's small fill runs. A
-/// piece that fell back to small pages is wholly resident, and collapsed
-/// later as any.
+/// piece faulted in counts 2 MiB against the turn's fill
+/// (`keep_fill_most`): once the turn has filled that, the piece asks and
+/// waits for a later turn. A piece that fell back to small pages is
+/// wholly resident, and collapsed later as any.
 fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) bool {
     if (builtin.is_test and !aheads_for_test) return false;
     if (builtin.os.tag != .linux and !builtin.is_test) return false;
@@ -3229,24 +3287,27 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
     var small_from: usize = 0;
     if (look.lead == 0) {
         if (!t.pending or t.filled < huge_page) return false;
-        // Looked at every turn while it holds pages unseen, as the probe
-        // `ahead_populate` before the piece leaves little time to act.
-        n.idle = 0;
-        n.due = keeper.turn + 1;
+        if (t.filled + huge_page > t.len) {
+            // No piece left past `filled`: nothing to read for, and the
+            // tripwire finds the program's writes in the rest.
+            n.pending = false;
+            return false;
+        }
         // Read `ahead_near` before the next piece, three quarters into a
         // piece made huge, or in the small pages filled up to it; once
-        // the piece asks, `ahead_populate` before it.
+        // the piece asks, `ahead_populate` before it. A miss leaves the
+        // Table idle (`planTable`); a hit has it looked at next turn.
         const hinted = t.hint == t.filled;
         const probe = t.filled - (if (hinted) ahead_populate else ahead_near);
         if (!aheadProbe(t.start + probe)) return false;
         keeper.stats.probes_hit += 1;
+        n.idle = 0;
         n.written = @max(n.written, probe);
         b = t.filled;
         small_from = b;
         if (!hinted) {
-            if (b + huge_page > t.len or !aheadOpen(turn.now)) return false;
+            if (!aheadOpen(turn.now)) return false;
             hintAhead(t.start, b, n);
-            n.due = keeper.turn + 1;
             return true;
         }
     } else {
@@ -3258,12 +3319,14 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
             n.written = t.hint;
             n.filled = t.hint + huge_page;
             n.pending = true;
-            n.due = keeper.turn + 1;
             return true;
         }
         if (n.written > t.hint) n.hint = 0;
-        if (look.past or plan.fill_to <= plan.fill_from) return false;
-        const w = plan.fill_from;
+        if (look.past) return false;
+        // No fill planned: nothing to do, unless the turn has filled its
+        // 2 MiB, and the next piece may still ask.
+        if (plan.fill_to <= plan.fill_from and turn.fill_left > 0) return false;
+        const w = n.written;
         b = std.mem.alignForward(usize, w, huge_page);
         if (b < huge_page or b + huge_page > t.len) return false;
         if (b - w > ahead_near) {
@@ -3275,7 +3338,6 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
             keeper.stats.fill_bytes += b - w;
             n.filled = b;
             n.pending = true;
-            n.due = keeper.turn + 1;
             return true;
         }
         if (b - w > ahead_populate) {
@@ -3285,24 +3347,32 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
                 if (!aheadOpen(turn.now)) return false;
                 hintAhead(t.start, b, n);
             }
-            const to = @min(plan.fill_to, b);
-            keepFill(t.start + w, to - w);
-            turn.fill_left -|= to - w;
-            keeper.stats.fill_bytes += to - w;
+            const to = @max(w, @min(plan.fill_to, b));
+            if (to > w) {
+                keepFill(t.start + w, to - w);
+                turn.fill_left -|= to - w;
+                keeper.stats.fill_bytes += to - w;
+            }
             n.filled = to;
             n.pending = to == b;
-            n.due = keeper.turn + 1;
             return true;
         }
         small_from = w;
     }
     if (b + huge_page > t.len) return false;
     if (!aheadOpen(turn.now)) return false;
+    if (turn.fill_left == 0) {
+        // The turn has filled its 2 MiB: the piece asks, if it has not,
+        // and is faulted in at a later turn, by the keeper or the program.
+        keeper.stats.ahead_deferred += 1;
+        if (n.hint != b) hintAhead(t.start, b, n);
+        return true;
+    }
     if (b > small_from) {
         keepFill(t.start + small_from, b - small_from);
-        turn.fill_left -|= b - small_from;
         keeper.stats.fill_bytes += b - small_from;
     }
+    turn.fill_left -|= b - small_from + huge_page;
     const piece = b / huge_page;
     const asked = n.hint == b;
     n.hint = 0;
@@ -3310,16 +3380,15 @@ fn keepAhead(t: KeptTable, look: Look, plan: Plan, n: *KeptTable, turn: *Turn) b
     n.filled = b + huge_page;
     switch (hugeAhead(t.start + b, turn.now, asked)) {
         .huge => {
-            if (piece < 64) n.huge_ahead |= @as(u64, 1) << @intCast(piece);
+            n.markHuge(piece, true);
             n.pending = true;
         },
         .small => {
             // Fell back: collapsed later as any, though it asked first.
-            if (piece < 64) n.huge_ahead &= ~(@as(u64, 1) << @intCast(piece));
+            n.markHuge(piece, false);
             n.pending = false;
         },
     }
-    n.due = keeper.turn + 1;
     return true;
 }
 
@@ -3332,8 +3401,7 @@ fn hintAhead(start: usize, b: usize, n: *KeptTable) void {
     keeper.stats.hints += 1;
     n.hint = b;
     n.advised = true;
-    const piece = b / huge_page;
-    if (piece < 64) n.huge_ahead |= @as(u64, 1) << @intCast(piece);
+    n.markHuge(b / huge_page, true);
     if (builtin.is_test) if (keep_fake_for_test != null) {
         if (ahead_hook_for_test) |hook| hook();
         return;
@@ -3363,7 +3431,7 @@ fn aheadOpen(now: i96) bool {
 /// faults on into the next piece's small pages, which the keeper's looks
 /// then follow.
 fn aheadProbe(p: usize) bool {
-    if (builtin.is_test) if (keep_fake_for_test) |f| return p - f.base < f.top;
+    if (builtin.is_test) if (keep_fake_for_test) |f| return f.wrote[f.pageOf(p)];
     const line: [*]const volatile u64 = @ptrFromInt(p);
     var any: u64 = 0;
     for (0..8) |i| any |= line[i];
@@ -3453,12 +3521,14 @@ fn hugeFallbacks() ?u64 {
 /// turns and the Tables they looked at, the pieces it tried to make huge ahead, those made huge and those that fell
 /// back, the tries a back-off or a reading closed, the time the tries
 /// took and the longest, the reads that found the program's writes, the
-/// collapses, and the bytes filled small.
+/// pieces that asked, those the program faulted in first, and those left
+/// to a later turn by the fill budget, the collapses, and the bytes
+/// filled small.
 pub fn keepReport() void {
     if (builtin.os.tag != .linux) return;
     const s = keeper.stats;
     var buf: [400]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, "rig: keeper: turns={d} looks={d} ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} late={d} collapses={d} fill_kb={d}\n", .{ s.turns, s.looks, s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.late, s.collapses, s.fill_bytes >> 10 }) catch return;
+    const line = std.fmt.bufPrint(&buf, "rig: keeper: turns={d} looks={d} ahead tries={d} huge={d} small={d} closed={d} us={d} max_us={d} probes={d} hints={d} late={d} deferred={d} collapses={d} fill_kb={d}\n", .{ s.turns, s.looks, s.ahead_tries, s.ahead_huge, s.ahead_small, s.ahead_closed, s.ahead_ns / 1000, s.ahead_ns_max / 1000, s.probes_hit, s.hints, s.late, s.ahead_deferred, s.collapses, s.fill_bytes >> 10 }) catch return;
     _ = std.posix.system.write(2, line.ptr, line.len);
 }
 
@@ -3513,7 +3583,8 @@ const Plan = struct { next: KeptTable, fill_from: usize = 0, fill_to: usize = 0,
 ///
 /// - Untouched past its tripwire: nothing to fill, and it is looked at
 ///   again in 2, 4, then every 8 turns (`keep_idle_most`), its step halved
-///   each time.
+///   each time; every other turn while its next piece asks and the keeper
+///   reads before it for the program's writes (`keep_idle_asked`).
 /// - Written past it: the frontier moves to the end of what the look
 ///   found, and it is filled ahead from there by a step (`stepFor`),
 ///   doubled when the program wrote past the tripwire's own page, as it
@@ -3521,16 +3592,16 @@ const Plan = struct { next: KeptTable, fill_from: usize = 0, fill_to: usize = 0,
 ///   out of order, or where it may lie past what was looked at, nothing
 ///   is filled: the keeper fills only ahead of a dense run, and where it
 ///   falls behind the program faults its pages itself.
-/// - Its next piece to collapse: the first not yet collapsed, if it lies
-///   below the lag piece, the one just behind the frontier's, which the
-///   program still writes and reads most (a collapse stops every access
-///   to the piece it copies). The frontier's piece is never collapsed,
-///   nor the last of a Table that stops growing.
+/// - Its next piece to collapse (`collapseDue`), which keeps it due
+///   next turn (`waitFor`).
 fn planTable(t: KeptTable, look: Look, fill_left: usize, turn: u64, page: usize) Plan {
     var n = t;
     var plan: Plan = .{ .next = undefined };
     if (look.lead == 0) {
-        n.idle = @min(t.idle + 1, keep_idle_most);
+        // While its next piece asks, the keeper reads 32 KiB before it
+        // (`aheadProbe`), which leaves little time: every other turn.
+        const most: u8 = if (t.pending and t.hint == t.filled) keep_idle_asked else keep_idle_most;
+        n.idle = @min(t.idle + 1, most);
         n.boost = t.boost -| 1;
     } else {
         n.idle = 0;
@@ -3551,9 +3622,8 @@ fn planTable(t: KeptTable, look: Look, fill_left: usize, turn: u64, page: usize)
             }
         }
     }
-    if (n.collapsed + 2 <= n.written / huge_page) plan.collapse = n.collapsed;
-    const wait: u64 = if (plan.collapse != null or n.idle == 0) 1 else @as(u64, 1) << @intCast(n.idle);
-    n.due = turn + wait;
+    if (collapseDue(n)) plan.collapse = n.collapsed;
+    n.due = turn + waitFor(n);
     plan.next = n;
     return plan;
 }
@@ -3664,13 +3734,18 @@ var aheads_for_test: bool = false;
 /// leave it off.
 var piece0_small_for_test: bool = false;
 
+/// Test only: the pages `FakePages` holds, 256 MiB of 4 KiB pages.
+const fake_pages = 1 << 16;
+
 /// Test only: a Table's pages, from `base`, as the keeper's system calls
 /// would find them: which are resident, what it filled and collapsed,
 /// the free 2 MiB blocks a reading finds (null: read /proc/buddyinfo as
 /// `hugeFreeFor` does), and the range it gave back.
 const FakePages = struct {
     base: usize,
-    resident: [4096]bool = @splat(false),
+    resident: [fake_pages]bool = @splat(false),
+    /// The pages the program has written, which `aheadProbe` reads.
+    wrote: [fake_pages]bool = @splat(false),
     blocks: ?usize = 64,
     filled: usize = 0,
     collapses: usize = 0,
@@ -3679,9 +3754,7 @@ const FakePages = struct {
     given_back: ?usize = null,
     /// Whether the range given back is mapped afresh (`advised`).
     given_back_advised: bool = false,
-    /// How far the program has written, which `aheadProbe` reads; the
-    /// pieces made huge ahead, and whether they fall back.
-    top: usize = 0,
+    /// The pieces made huge ahead, and whether they fall back.
     aheads: usize = 0,
     ahead_small: bool = false,
 
@@ -3697,7 +3770,8 @@ const FakePages = struct {
 
     /// The program writes `from` to `to`, offsets.
     fn write(f: *FakePages, from: usize, to: usize) void {
-        f.top = @max(f.top, to);
+        const page = std.heap.pageSize();
+        for (from / page..std.mem.alignForward(usize, to, page) / page) |i| f.wrote[i] = true;
         f.mark(from, to);
     }
 
@@ -6786,6 +6860,18 @@ test "the keeper looks at a Table whose tripwire is untouched in 2, 4, then ever
     try std.testing.expectEqual(turn + 1, p.next.due);
 }
 
+/// Test only: that the pieces of `t` from its `collapsed` on, below 64,
+/// that need no collapse but for a `grow`'s, are those of `pieces` (a bit
+/// each); the keeper forgets those below `collapsed`.
+fn expectAheadForTest(t: KeptTable, pieces: u64) !void {
+    var mask: u64 = 0;
+    for (0..64) |piece| if (t.madeHuge(piece) and !(piece >= t.grown_from and piece < t.grown_to)) {
+        mask |= @as(u64, 1) << @intCast(piece);
+    };
+    const below: u64 = if (t.collapsed >= 64) ~@as(u64, 0) else (@as(u64, 1) << @intCast(t.collapsed)) - 1;
+    try std.testing.expectEqual(pieces & ~below, mask);
+}
+
 /// Test only: an address no mapping holds, for a kept Table of
 /// `FakePages`, which the keeper reaches only through its fakes.
 const fake_base: usize = 1 << 44;
@@ -6852,13 +6938,13 @@ test "a kept Table written 9 MiB has pieces 1 to 4 made huge ahead as it nears e
         const t = keptForTest(f.base).?;
         if (!small) {
             try std.testing.expectEqual(@as(usize, 4), f.aheads);
-            try std.testing.expectEqual(@as(u64, 0b11110), t.huge_ahead);
+            try expectAheadForTest(t, 0b11110);
             try std.testing.expectEqual(@as(usize, 1), f.collapses);
             try std.testing.expectEqual(@as(usize, 0), f.collapsed_at[0]);
             try std.testing.expectEqual(10 * mib, t.filled);
         } else {
             try std.testing.expect(f.aheads >= 1);
-            try std.testing.expectEqual(@as(u64, 0), t.huge_ahead);
+            try expectAheadForTest(t, 0);
             try std.testing.expect(f.collapses >= 2);
             try std.testing.expect(keeper.ahead_backoff > ahead_backoff_least);
         }
@@ -6889,12 +6975,12 @@ test "the keeper never collapses a kept Table's first piece, and a Table whose l
         // has seen (to 7.5 MiB, with pieces made huge ahead).
         try std.testing.expect(t.collapsed >= 2);
         if (aheads) {
-            try std.testing.expectEqual(@as(u64, 0b11110), t.huge_ahead);
+            try expectAheadForTest(t, 0b11110);
             try std.testing.expectEqual(@as(usize, 0), f.collapses);
             try std.testing.expect(!t.split);
         } else {
             try std.testing.expectEqualSlices(usize, &.{ 1, 2 }, f.collapsed_at[0..f.collapses]);
-            try std.testing.expectEqual(@as(u64, 0), t.huge_ahead);
+            try expectAheadForTest(t, 0);
             try std.testing.expect(t.split);
         }
     }
@@ -6946,7 +7032,7 @@ test "the keeper stops a fill at the start of the next piece while the frontier 
     t = keptForTest(f.base).?;
     try std.testing.expectEqual(@as(u64, 1), keeper.stats.hints);
     try std.testing.expectEqual(4 * mib, t.hint);
-    try std.testing.expectEqual(@as(u64, 0b100), t.huge_ahead);
+    try expectAheadForTest(t, 0b100);
     try std.testing.expectEqual(@as(usize, 0), f.aheads);
     try std.testing.expectEqual(4 * mib, t.filled);
     // Written up to 64 KiB before it: still only asking.
@@ -6959,7 +7045,7 @@ test "the keeper stops a fill at the start of the next piece while the frontier 
     now = keepTurnsForTest(now, 2);
     t = keptForTest(f.base).?;
     try std.testing.expectEqual(@as(usize, 1), f.aheads);
-    try std.testing.expectEqual(@as(u64, 0b100), t.huge_ahead);
+    try expectAheadForTest(t, 0b100);
     try std.testing.expectEqual(6 * mib, t.filled);
     try std.testing.expectEqual(@as(usize, 0), t.hint);
     try std.testing.expect(t.pending);
@@ -6968,18 +7054,19 @@ test "the keeper stops a fill at the start of the next piece while the frontier 
     now = keepTurnsForTest(now, 2);
     t = keptForTest(f.base).?;
     try std.testing.expectEqual(6 * mib, t.hint);
-    try std.testing.expectEqual(@as(u64, 0b1100), t.huge_ahead);
+    try expectAheadForTest(t, 0b1100);
     try std.testing.expectEqual(@as(usize, 1), f.aheads);
     // The program reaches piece 3 first and faults it in whole: the
     // keeper faults in nothing, takes its frontier as inside the piece,
-    // and has piece 4 ask three quarters into it.
+    // and has piece 4 ask three quarters into it (piece 3, asking, is
+    // looked at every other turn).
     f.write(5 * mib + 512 * kib, 8 * mib);
-    _ = keepTurnsForTest(now, 2);
+    _ = keepTurnsForTest(now, 3);
     t = keptForTest(f.base).?;
     try std.testing.expectEqual(@as(usize, 1), f.aheads);
     try std.testing.expectEqual(8 * mib, t.filled);
     try std.testing.expectEqual(8 * mib, t.hint);
-    try std.testing.expectEqual(@as(u64, 0b11100), t.huge_ahead);
+    try expectAheadForTest(t, 0b11100);
     try std.testing.expectEqual(@as(u64, 3), keeper.stats.hints);
 }
 
@@ -7024,7 +7111,7 @@ test "while a reading has 8 free 2 MiB blocks or fewer the keeper makes no piece
     try std.testing.expectEqual(@as(usize, 0), f.aheads);
     try std.testing.expectEqual(@as(usize, 0), f.collapses);
     try std.testing.expect(f.filled > 0);
-    try std.testing.expectEqual(@as(u64, 0), keptForTest(f.base).?.huge_ahead);
+    try expectAheadForTest(keptForTest(f.base).?, 0);
     f.blocks = 64;
     while (written < 12 * mib) : (written += 256 << 10) {
         f.write(written, written + (256 << 10));
@@ -7033,10 +7120,9 @@ test "while a reading has 8 free 2 MiB blocks or fewer the keeper makes no piece
     _ = keepTurnsForTest(now, 8);
     const t = keptForTest(f.base).?;
     try std.testing.expect(f.aheads >= 1);
-    try std.testing.expect(t.huge_ahead != 0);
     // Pieces 0 to 2, filled small while blocks were short, are collapsed.
     try std.testing.expectEqualSlices(usize, &.{ 0, 1, 2 }, f.collapsed_at[0..3]);
-    try std.testing.expect(t.huge_ahead & 0b111 == 0);
+    for (0..3) |piece| try std.testing.expect(!t.madeHuge(piece));
 }
 
 test "the keeper collapses nothing while a reading has 8 free 2 MiB blocks or fewer, then one piece a turn, none within 2 ms of the last" {
@@ -7182,16 +7268,165 @@ test "a kept Table dropped while the keeper has a piece of it ask for huge pages
     }
 }
 
-test "the keeper collapses no more once Linux refuses a collapse, and keeps filling ahead" {
+test "the keeper collapses no more once Linux refuses a collapse, passes over every piece it would have collapsed, keeps filling ahead, and looks at a Table untouched since in 2, 4, then every 8 turns" {
     const mib: usize = 1 << 20;
     var f: FakePages = .{ .base = fake_base, .refuse = true };
     try fakeKeeperForTest(&f, 16 * mib);
     defer endFakeKeeperForTest(&f);
     f.write(0, 6 * mib);
-    _ = keepTurnsForTest(1 << 40, 4);
+    var now = keepTurnsForTest(1 << 40, 4);
     try std.testing.expect(keeper.collapse_refused);
-    try std.testing.expectEqual(@as(usize, 0), keptForTest(f.base).?.collapsed);
+    try std.testing.expectEqual(@as(u64, 1), keeper.stats.collapses);
+    // Written to 6 MiB: pieces 0 and 1 lie behind the lag piece.
+    try std.testing.expectEqual(@as(usize, 2), keptForTest(f.base).?.collapsed);
     try std.testing.expect(f.filled > 0);
+    const looks = keeper.stats.looks;
+    now = keepTurnsForTest(now, 32);
+    try std.testing.expect(keeper.stats.looks - looks <= 6);
+    // Written on, it is filled ahead, and nothing is collapsed.
+    f.write(6 * mib, 12 * mib);
+    _ = keepTurnsForTest(now, 16);
+    try std.testing.expectEqual(@as(u64, 1), keeper.stats.collapses);
+    try std.testing.expectEqual(@as(usize, 5), keptForTest(f.base).?.collapsed);
+}
+
+test "a Table that stops growing while the keeper reads before its end for the program's writes is looked at in 2, 4, then every 8 turns, and every other turn once its next piece asks" {
+    const mib: usize = 1 << 20;
+    const kib: usize = 1 << 10;
+    aheads_for_test = true;
+    defer aheads_for_test = false;
+    var f: FakePages = .{ .base = fake_base };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    // 3 MiB in a turn: the fill stops at 4 MiB, and the keeper reads
+    // 512 KiB before it.
+    f.write(0, 3 * mib);
+    var now = keepTurnsForTest(1 << 40, 1);
+    try std.testing.expect(keptForTest(f.base).?.pending);
+    var looks = keeper.stats.looks;
+    now = keepTurnsForTest(now, 32);
+    try std.testing.expect(keeper.stats.looks - looks <= 6);
+    // Written at 3.5 MiB: piece 2 asks within 8 turns, and the keeper
+    // reads 32 KiB before it every other turn.
+    f.write(3 * mib, 3 * mib + 512 * kib + 64);
+    now = keepTurnsForTest(now, 8);
+    try std.testing.expectEqual(4 * mib, keptForTest(f.base).?.hint);
+    looks = keeper.stats.looks;
+    now = keepTurnsForTest(now, 32);
+    try std.testing.expectEqual(@as(u64, 16), keeper.stats.looks - looks);
+    try std.testing.expectEqual(@as(usize, 0), f.aheads);
+    // Written 32 KiB before it: faulted in within two turns.
+    f.write(3 * mib + 512 * kib, 4 * mib - 32 * kib + 64);
+    _ = keepTurnsForTest(now, 2);
+    try std.testing.expectEqual(@as(usize, 1), f.aheads);
+}
+
+test "a Table written to its end, its last piece made huge ahead, is looked at in 2, 4, then every 8 turns" {
+    const mib: usize = 1 << 20;
+    aheads_for_test = true;
+    defer aheads_for_test = false;
+    var f: FakePages = .{ .base = fake_base };
+    try fakeKeeperForTest(&f, 6 * mib);
+    defer endFakeKeeperForTest(&f);
+    var now: i96 = 1 << 40;
+    var written: usize = 0;
+    while (written < 6 * mib) : (written += 128 << 10) {
+        f.write(written, written + (128 << 10));
+        now = keepTurnsForTest(now, 1);
+    }
+    try std.testing.expectEqual(@as(usize, 2), f.aheads);
+    now = keepTurnsForTest(now, 8);
+    const looks = keeper.stats.looks;
+    _ = keepTurnsForTest(now, 32);
+    try std.testing.expect(keeper.stats.looks - looks <= 6);
+}
+
+test "the keeper passes over at once the pieces that need no collapse, the first and those a grow faulted in huge, in a turn that may not collapse, and stops at the first that does" {
+    const mib: usize = 1 << 20;
+    piece0_small_for_test = true;
+    defer piece0_small_for_test = false;
+    var f: FakePages = .{ .base = fake_base };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    markGrown(f.base, 1, 4);
+    f.write(0, 13 * mib);
+    // Within 2 ms of the last collapse: no turn may collapse.
+    const now: i96 = 1 << 40;
+    keeper.last_collapse = now;
+    keepTurn(now + keep_period_ns);
+    try std.testing.expectEqual(@as(usize, 0), f.collapses);
+    try std.testing.expectEqual(@as(usize, 4), keptForTest(f.base).?.collapsed);
+    keepTurn(now + collapse_gap_ns);
+    try std.testing.expectEqualSlices(usize, &.{4}, f.collapsed_at[0..f.collapses]);
+}
+
+test "the keeper collapses no piece of an earlier grow" {
+    const mib: usize = 1 << 20;
+    // Two grows, of pieces 1 and 2, then 4 and 5: pieces 0 and 3 are
+    // collapsed, the lag piece 5.
+    var f: FakePages = .{ .base = fake_base };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    markGrown(f.base, 1, 3);
+    markGrown(f.base, 4, 6);
+    f.write(0, 13 * mib);
+    _ = keepTurnsForTest(1 << 40, 8);
+    try std.testing.expectEqualSlices(usize, &.{ 0, 3 }, f.collapsed_at[0..f.collapses]);
+    try std.testing.expectEqual(@as(usize, 5), keptForTest(f.base).?.collapsed);
+}
+
+test "the keeper collapses no piece past the 64th that it made huge ahead" {
+    const mib: usize = 1 << 20;
+    // A Table written to 130 MiB, its pieces to 64 collapsed: piece 65,
+    // the frontier's, fills small and may be collapsed, and none later.
+    {
+        aheads_for_test = true;
+        defer aheads_for_test = false;
+        var f: FakePages = .{ .base = fake_base };
+        try fakeKeeperForTest(&f, 200 * mib);
+        defer endFakeKeeperForTest(&f);
+        f.write(0, 130 * mib);
+        tables_lock.lock();
+        keeper.tables[0].filled = 130 * mib;
+        keeper.tables[0].written = 130 * mib;
+        keeper.tables[0].collapsed = 65;
+        tables_lock.unlock();
+        var now: i96 = 1 << 40;
+        var written: usize = 130 * mib;
+        while (written < 142 * mib) : (written += 128 << 10) {
+            f.write(written, written + (128 << 10));
+            now = keepTurnsForTest(now, 1);
+        }
+        _ = keepTurnsForTest(now, 8);
+        try std.testing.expect(f.aheads >= 4);
+        for (f.collapsed_at[0..@min(f.collapses, f.collapsed_at.len)]) |piece| try std.testing.expectEqual(@as(usize, 65), piece);
+        try std.testing.expect(keptForTest(f.base).?.collapsed >= 68);
+    }
+}
+
+test "the keeper's fill budget of 2 MiB a turn counts the pieces it faults in huge: of two Tables reaching theirs in one turn, the second asks, and is faulted in at a later turn" {
+    const mib: usize = 1 << 20;
+    const kib: usize = 1 << 10;
+    aheads_for_test = true;
+    defer aheads_for_test = false;
+    var f: FakePages = .{ .base = fake_base };
+    try fakeKeeperForTest(&f, 16 * mib);
+    defer endFakeKeeperForTest(&f);
+    const other = 32 * mib;
+    try std.testing.expect(keepForTest(f.base + other, 16 * mib));
+    defer _ = forgetForTest(f.base + other);
+    // Both written to 16 KiB before piece 1 in a turn: one is faulted in,
+    // and the other's piece asks.
+    f.write(0, 2 * mib - 16 * kib);
+    f.write(other, other + 2 * mib - 16 * kib);
+    const now = keepTurnsForTest(1 << 40, 1);
+    try std.testing.expectEqual(@as(usize, 1), f.aheads);
+    try std.testing.expectEqual(2 * mib, keptForTest(f.base + other).?.hint);
+    try std.testing.expectEqual(@as(u64, 1), keeper.stats.hints);
+    // Written on, the second is faulted in.
+    f.write(other + 2 * mib - 16 * kib, other + 2 * mib - 8 * kib);
+    _ = keepTurnsForTest(now, 1);
+    try std.testing.expectEqual(@as(usize, 2), f.aheads);
 }
 
 test "the keeper takes a turn at most once a millisecond while Tables are kept, and a monitor in a hurry puts it off up to 4" {

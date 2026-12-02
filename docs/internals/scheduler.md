@@ -827,7 +827,7 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   line (`tearDown`):
 
   ```
-  rig: keeper: turns=N looks=N ahead tries=N huge=N small=N closed=N us=N max_us=N probes=N hints=N late=N collapses=N fill_kb=N
+  rig: keeper: turns=N looks=N ahead tries=N huge=N small=N closed=N us=N max_us=N probes=N hints=N late=N deferred=N collapses=N fill_kb=N
   ```
 
   its turns and the Tables they looked at in all, the pieces it tried
@@ -835,8 +835,9 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   that fell back, the tries a back-off or a reading closed, the time
   the tries took and the longest in microseconds, the reads that found
   the program's writes, the pieces that asked for huge pages and those
-  of them the program faulted in before the keeper did, the
-  collapses, and the KiB filled small.
+  of them the program faulted in before the keeper did, the pieces left
+  to a later turn as the turn had filled its 2 MiB, the collapses, and
+  the KiB filled small.
 - **The handler** stops the fiber only where its program counter is in
   the program's own code, the section `rig_text` (`__TEXT,__rig_text` on
   the Mac), and its worker holds no lock: there the fiber is at a point
