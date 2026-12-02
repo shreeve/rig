@@ -1610,12 +1610,13 @@ test "format historic bugs" {
     }) |e| try expectRender(e[0], e[1], e[2], e[3]);
 }
 
-// Rig: the shortest decimal of a finite, nonzero `f`, the digits `m`
+// Rig: the shortest decimal of a finite, nonzero `f` (asserted), the digits `m`
 // (with no trailing zero) times ten to the `e`, its sign aside: what
 // `render` lays out when no precision is given. Rig lays the digits out
 // its own way (`floatText` in runtime.zig) and keeps them as numbers
 // (`shortest_bits` in std/math.zig), so it calls the engine directly.
 pub fn shortest(f: anytype) Engine(@TypeOf(f)).Decimal {
+    std.debug.assert(std.math.isFinite(f) and f != 0);
     const F = @TypeOf(f);
     const engine = Engine(F);
     const W = @bitSizeOf(engine.Backing);

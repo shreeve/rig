@@ -49,7 +49,10 @@ is exactly 23050366945349879183806443392946114560, whose 35 digits round
 to `...6115`; fp writes `...6115`, Ryu `...6114`. Rig has no F128.
 
 Rig's own float tests (types-float, runtime-print, std-text, std-misc,
-the doc examples) pass in the core suite.
+the doc examples) pass in the core suite. `zig build test` checks
+`fp.shortest` against fixed values at the edges (the least subnormal and
+normal, the largest finite, trailing zeros, F16 to F128) and against
+`render`'s digits for 20,000 random floats of each type.
 
 ## Speed (Apple M5, Zig 0.17.0, ReleaseSafe, fastest of 21 interleaved rounds)
 
@@ -126,13 +129,24 @@ of 19 digits or fewer, so that `none` is never reached.
 
 ## Size
 
-`bin/rig` 11,855,968 to 12,004,016 bytes (+148,048, the embedded text;
-its `__text` is the same). A `--release` program that prints a float,
-parses one and calls `math.shortest`: 501,608 bytes either way (with
-`parse_float` on `fp.parse` it was 478,280, 4.7% smaller). `fbench`:
-496,224 to 496,216.
-A program with no float: identical. std.json's bench programs 22,560
-bytes smaller.
+At the final head, on the Mac, `--release`:
+
+| | main | this branch |
+|---|---:|---:|
+| `bin/rig` | 11,855,968 | 12,004,016 (+148,048: the embedded text; `__text` the same) |
+| prints a float, parses one, calls `math.shortest` | 501,608 | 501,608 |
+| `fbench.rig` (prints floats only) | 496,224 | 496,216 |
+| prints an Int only | 460,328 | 460,328 |
+
+While `parse_float` was on `fp.parse` (d49295967), the first program was
+478,280 bytes and std.json's bench programs 22,560 bytes smaller, both
+from dropping Zig 0.17's `parse_float`; neither holds now that
+`parse_float` is back on it. The time `rig build` takes was not measured;
+a package now holds 2,791 more lines of Zig, which Zig caches.
+
+Ryu's choice of its small tables in a `ReleaseSmall` build is gone with
+it; Rig builds no `ReleaseSmall`, so it is moot (fp has a compact table
+of its own for that mode).
 
 ## The other guards
 
@@ -141,7 +155,7 @@ within 0.1% on every row.
 
 ## x86
 
-pup was not used. What to time there is in the PR.
+Every speed above is the Mac's. pup was not used; what to time there is in the PR.
 
 ## Files
 

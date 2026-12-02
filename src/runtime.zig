@@ -10552,6 +10552,71 @@ noinline fn floatText(buf: []u8, negative: bool, digits: []const u8, n: i32) []c
     return out.buffered();
 }
 
+/// `fp.shortest`'s digits and power of ten, against `fp.render`'s
+/// shortest scientific text of the same float: its digits without the
+/// point, and its exponent less the digits after the point.
+fn expectShortestAsRender(f: anytype) !void {
+    const d = fp.shortest(f);
+    var buf: [64]u8 = undefined;
+    const text = try fp.render(&buf, @abs(f), .{});
+    const e_at = std.mem.findScalar(u8, text, 'e').?;
+    var m: u128 = 0;
+    var n: i32 = 0;
+    for (text[0..e_at]) |c| if (c != '.') {
+        m = m * 10 + (c - '0');
+        n += 1;
+    };
+    const e = try std.fmt.parseInt(i32, text[e_at + 1 ..], 10) - (n - 1);
+    try std.testing.expectEqual(m, @as(u128, d.m));
+    try std.testing.expectEqual(e, d.e);
+    try std.testing.expect(d.m % 10 != 0);
+}
+
+test "fp.shortest: the digits render shows, at the edges of each float type" {
+    const cases = .{
+        .{ @as(f64, 5e-324), 5, -324 }, // the least subnormal
+        .{ @as(f64, 2.2250738585072014e-308), 22250738585072014, -324 }, // the least normal
+        .{ std.math.floatMax(f64), 17976931348623157, 292 },
+        .{ @as(f64, 100.0), 1, 2 }, // trailing zeros go to the exponent
+        .{ @as(f64, 0.1), 1, -1 },
+        .{ @as(f64, -1.5), 15, -1 }, // the sign is not the digits'
+        .{ @as(f64, 9007199254740992.0), 9007199254740992, 0 },
+        .{ @as(f32, 1e-45), 1, -45 },
+        .{ std.math.floatMin(f32), 11754944, -45 },
+        .{ std.math.floatMax(f32), 34028235, 31 },
+        .{ @as(f32, 0.1), 1, -1 },
+        .{ @as(f16, 6e-8), 6, -8 },
+        .{ std.math.floatMax(f16), 655, 2 }, // 65504, whose neighbours are 32 apart
+        .{ @as(f80, 1.0), 1, 0 },
+        .{ @as(f128, 1.0), 1, 0 },
+    };
+    inline for (cases) |c| {
+        const d = fp.shortest(c[0]);
+        try std.testing.expectEqual(@as(u128, c[1]), @as(u128, d.m));
+        try std.testing.expectEqual(@as(i32, c[2]), d.e);
+        try expectShortestAsRender(c[0]);
+    }
+    inline for (.{ f16, f32, f64, f80, f128 }) |F| {
+        try expectShortestAsRender(std.math.floatTrueMin(F));
+        try expectShortestAsRender(std.math.floatMin(F));
+        try expectShortestAsRender(std.math.floatMax(F));
+        try expectShortestAsRender(-std.math.floatMax(F));
+        // Random finite, nonzero bit patterns, every float type.
+        const U = @Int(.unsigned, @bitSizeOf(F));
+        var prng: std.Random.DefaultPrng = .init(0x5eed);
+        var k: usize = 0;
+        while (k < 20000) {
+            var u = prng.random().int(U);
+            // f80's explicit integer bit set exactly when its exponent is not 0.
+            if (F == f80) u = if ((u >> 64) & 0x7fff != 0) u | (1 << 63) else u & ~@as(U, 1 << 63);
+            const f: F = @bitCast(u);
+            if (!std.math.isFinite(f) or f == 0) continue;
+            try expectShortestAsRender(f);
+            k += 1;
+        }
+    }
+}
+
 fn writeFields(w: *std.Io.Writer, value: anytype) std.Io.Writer.Error!void {
     inline for (@typeInfo(@TypeOf(value)).@"struct".field_names, 0..) |f, i| {
         if (i > 0) try w.writeAll(", ");
