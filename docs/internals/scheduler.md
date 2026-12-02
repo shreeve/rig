@@ -820,8 +820,11 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   page (`MADV_COLLAPSE`), at most one a turn and none within 2 ms of
   the last ([INTERNALS](INTERNALS.md), "The runtime",
   `defaultAllocator`). So the workers seldom fault a huge page in or
-  wait on compaction for one. With `RIG_SCHED_STATS=1` the keeper's
-  counts follow the workers' as the program ends:
+  wait on compaction for one. With `RIG_SCHED_STATS=1`, on Linux, the
+  keeper's counts print once as the program ends, in every program,
+  all zeros where no Table was kept: as `main` returns, before the
+  workers' lines (`stopMonitor`), or at `os.exit`, before the exit's
+  line (`tearDown`):
 
   ```
   rig: keeper: ahead tries=N huge=N small=N closed=N us=N max_us=N probes=N hints=N late=N collapses=N fill_kb=N
