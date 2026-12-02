@@ -3280,10 +3280,10 @@ fn hugeAhead(p: usize, now: i96) Ahead {
     };
     const linux = std.os.linux;
     const before = hugeFallbacks();
-    const t0 = monoNs();
+    const t0 = threadNs();
     _ = linux.madvise(@ptrFromInt(p), huge_page, linux.MADV.HUGEPAGE);
     _ = linux.madvise(@ptrFromInt(p), huge_page, madv_populate_write);
-    const took = monoNs() -| t0;
+    const took = threadNs() -| t0;
     const after = hugeFallbacks();
     k.stats.ahead_ns += took;
     k.stats.ahead_ns_max = @max(k.stats.ahead_ns_max, took);
@@ -3304,6 +3304,14 @@ fn aheadFailed(now: i96) Ahead {
     k.ahead_after = now + k.ahead_backoff;
     k.ahead_backoff = @min(2 * k.ahead_backoff, ahead_backoff_most);
     return .small;
+}
+
+/// Measurement only: the keeper thread's own CPU time, which a CPU
+/// shared with the workers does not stretch, as it does the wall clock.
+fn threadNs() u64 {
+    var ts: std.os.linux.timespec = undefined;
+    if (std.os.linux.clock_gettime(.THREAD_CPUTIME_ID, &ts) != 0) return 0;
+    return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
 }
 
 fn monoNs() u64 {
