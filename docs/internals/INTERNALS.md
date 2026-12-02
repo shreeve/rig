@@ -6841,7 +6841,7 @@ to Rig.
 | `src/sema.zig`, `resolve.zig`, `typecheck.zig`, `ownership.zig` | unmanaged `ArrayList` / `HashMap` with `.empty`, `ArenaAllocator`, `@backingInt` / `@fromBackingInt` |
 | `src/emit.zig` | `std.Io.Writer.Allocating`, `Allocator.print` |
 | `src/runtime.zig` | `std.heap.smp_allocator`, `std.heap.SafeAllocator`, a custom `std.mem.Allocator`, `std.Io.Threaded.global_single_threaded`, `std.process.Init.Minimal`, `std.debug.FullPanic`, `@typeInfo` reflection, `@Tuple`, `@Int` |
-| `std/*.zig` | `std.mem.find*`, `std.fmt.parseInt`, `rig.fp.parse` and `rig.fp.shortest` (not Zig's: below), `std.Io.Timestamp.now`, `io.sleep`, `io.random`, `init.environ.getPosix` |
+| `std/*.zig` | `std.mem.find*`, `std.fmt.parseInt`, `std.fmt.parseFloat`, `rig.fp.shortest` (not Zig's: below), `std.Io.Timestamp.now`, `io.sleep`, `io.random`, `init.environ.getPosix` |
 | Emitted programs | `pub fn main(__rig_init: std.process.Init.Minimal) void` (`u8` for `fun main() -> Int`), `pub const panic = rig.panic;`, `anyerror!T`, `@divTrunc`, `@rem`, `@intCast`, `@floatFromInt`, `@trunc`, `@backingInt`, `@splat` |
 | `build.zig` | `b.createModule`, `b.addExecutable(.{ .root_module = ... })`, `b.addOptions`, `b.addUpdateSourceFiles`, `b.installArtifact`, `run.addPassthruArgs()`, `b.addSystemCommand`, `b.addTest`, `b.root`, `b.graph.io` |
 
@@ -6855,7 +6855,9 @@ that code in `src/fp/` as `rig.fp`, upstream's text unchanged but for
 the MIT notice and one public function, `fp.shortest`, the shortest
 digits and power of ten that `render` keeps to itself: `writeFloat`
 lays them out its own way, and std.math's `shortest_bits` keeps them as
-numbers. `std.text.parse_float` reads with `fp.parse`. Their output is
+numbers. `fp.parse` is carried but not called: `std.text.parse_float`
+stays on 0.17's `parseFloat` until `fp.parse` is as fast on every input
+(it is slower on short integer text), or the Zig upgrade. The output is
 the old one byte for byte, every F32 and 17 billion random F64s
 (docs/history/records/2026-12/fp-floats/README.md). When Rig moves to a Zig that ships it,
 `rig.fp` becomes `std.fmt.float` (`shortest` stays Rig's, or goes

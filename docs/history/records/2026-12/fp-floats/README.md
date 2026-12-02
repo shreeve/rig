@@ -22,8 +22,10 @@ ahead of the upgrade.
 - `writeFloat` and `shortest_bits` call `fp.shortest`; zero is handled
   before it, as Ryu's mantissa 0 was. `shortest_bits` no longer strips
   trailing zeros: `short` never returns one.
-- `std.text.parse_float` calls `fp.parse` (its checks for `_` and hex
-  before it are unchanged).
+- `std.text.parse_float` stays on Zig 0.17's `parseFloat`. `fp.parse` is
+  vendored but unused: it is slower on short integer text (below), and
+  it moves over when it is at least as fast as Zig 0.17's `parseFloat` on every row, or at the Zig upgrade, with the integer rows fixed. This was first switched, then put back the same day
+  (coordinator, 2026-12-02: no row may get slower).
 - std.json keeps its own Eisel-Lemire (below).
 
 ## Byte identity
@@ -113,7 +115,9 @@ within 0.1% on all six files, and old against new (built by main's rig
 and this branch's), fastest of 20 interleaved: twitter 4649/4661,
 twitterescaped 3822/3823, canada 2267/2262, citm 5861/5905, gsoc
 8228/8244, github_events 5292/5286, mesh 1498/1503, marine_ik 1683/1695,
-numbers 2149/2140, all within 0.8%.
+numbers 2149/2140, all within 0.8% (measured with `parse_float` on
+`fp.parse`, std.json's path past 19 digits; with it put back, the guard
+is again within 0.1% on all six).
 
 Noticed on the way: in `number`, when `decimal_to_float` gives `none`,
 `slow_float(src[at..i])` reads the sign and `v = -v if negative` negates
@@ -124,8 +128,9 @@ of 19 digits or fewer, so that `none` is never reached.
 
 `bin/rig` 11,855,968 to 12,004,016 bytes (+148,048, the embedded text;
 its `__text` is the same). A `--release` program that prints a float,
-parses one and calls `math.shortest`: 501,608 to 478,280 bytes (4.7%
-smaller, `__text` 4,848 bytes smaller). `fbench`: 496,224 to 496,208.
+parses one and calls `math.shortest`: 501,608 bytes either way (with
+`parse_float` on `fp.parse` it was 478,280, 4.7% smaller). `fbench`:
+496,224 to 496,216.
 A program with no float: identical. std.json's bench programs 22,560
 bytes smaller.
 
