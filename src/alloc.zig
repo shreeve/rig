@@ -3326,8 +3326,11 @@ fn aheadFailed(now: i96) Ahead {
     return .small;
 }
 
-/// The monotonic clock, in nanoseconds; 0 if it cannot be read.
+/// The monotonic clock, in nanoseconds; 0 if it cannot be read. Only
+/// the keeper reads it, and the keeper runs only on Linux; elsewhere it
+/// is 0, so the allocator's tests compile on every host.
 fn monoNs() u64 {
+    if (comptime builtin.os.tag != .linux) return 0;
     var ts: std.os.linux.timespec = undefined;
     if (std.os.linux.clock_gettime(.MONOTONIC, &ts) != 0) return 0;
     return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
