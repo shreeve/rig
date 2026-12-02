@@ -3475,7 +3475,7 @@ fn planTable(t: KeptTable, look: Look, fill_left: usize, turn: u64, page: usize)
         // What it was written by a turn since the keeper last saw it move,
         // twice over: the fill then reaches past the next turn's writes.
         const rate = (n.written -| t.written) / @max(1, turn -| t.seen);
-        const step = @min(@max(stepFor(n.written, n.boost, page), std.mem.alignForward(usize, 2 * rate, page)), huge_page);
+        const step = if (n.written < huge_page) firstStep(n.written, rate, page) else @min(@max(stepFor(n.written, n.boost, page), std.mem.alignForward(usize, 2 * rate, page)), huge_page);
         if (!look.past and n.written < t.len) {
             const to = @min(t.len, n.written + @min(step, fill_left));
             if (to > n.written) {
@@ -3501,6 +3501,19 @@ fn stepFor(written: usize, boost: u8, page: usize) usize {
     const base = std.mem.alignForward(usize, std.math.clamp(written / 8, keep_step_least, keep_step_most), page);
     return @min(base << @intCast(boost), huge_page);
 }
+
+/// Spike 9d: the step in a Table's first piece, which main faults in only
+/// as it is written, and where most of Trig's Tables stop: none below
+/// `first_fill_from` written, then an eighth of what is written, at most
+/// `first_step_most`, or the rate seen per turn, at most twice that, with
+/// no boost; whole pages of `page` bytes.
+fn firstStep(written: usize, rate: usize, page: usize) usize {
+    if (written < first_fill_from) return 0;
+    const base = std.mem.alignForward(usize, std.math.clamp(written / 8, keep_step_least, first_step_most), page);
+    return @max(base, @min(std.mem.alignForward(usize, rate, page), 2 * first_step_most));
+}
+const first_fill_from: usize = 64 << 10;
+const first_step_most: usize = 64 << 10;
 
 /// Whether the 2 MiB piece at `at` is wholly resident.
 fn wholeResident(at: usize) bool {
@@ -6601,6 +6614,13 @@ test "the keeper never collapses a kept Table's frontier piece or the piece behi
         const at: KeptTable = .{ .len = 1 << 30, .filled = w - page, .written = w - page, .used = true };
         const p = planTable(at, .{ .lead = page }, keep_fill_most, 1, page);
         const step = p.fill_to - p.fill_from;
+        if (w < huge_page) {
+            // Spike 9d: in piece 0, nothing below 64 KiB, then at most 64 KiB.
+            try std.testing.expectEqual(firstStep(w, page, page), step);
+            try std.testing.expect(step <= first_step_most);
+            try std.testing.expectEqual(w < first_fill_from, step == 0);
+            continue;
+        }
         try std.testing.expectEqual(w, p.fill_from);
         try std.testing.expect(step <= @max(w / 8, keep_step_least));
         try std.testing.expect(step <= keep_step_most);
@@ -6636,11 +6656,15 @@ test "the keeper fills a Table ahead by at least twice what it was written by a 
     const page: usize = 4096;
     const mib: usize = 1 << 20;
     // 600 KiB written in the 3 turns since the keeper last saw it move.
-    const t: KeptTable = .{ .len = 1 << 30, .filled = 1 * mib, .written = 1 * mib - 600 * 1024 + page, .seen = 7, .used = true };
+    const t: KeptTable = .{ .len = 1 << 30, .filled = 3 * mib, .written = 3 * mib - 600 * 1024 + page, .seen = 7, .used = true };
     const p = planTable(t, .{ .lead = page }, keep_fill_most, 10, page);
     try std.testing.expectEqual(@as(u64, 10), p.next.seen);
     try std.testing.expect(p.fill_to - p.fill_from >= 400 * 1024);
     try std.testing.expect(p.fill_to - p.fill_from <= huge_page);
+    // Spike 9d: in piece 0, the rate once, at most 128 KiB.
+    const first: KeptTable = .{ .len = 1 << 30, .filled = 1 * mib, .written = 1 * mib - 600 * 1024 + page, .seen = 7, .used = true };
+    const q = planTable(first, .{ .lead = page }, keep_fill_most, 10, page);
+    try std.testing.expectEqual(2 * first_step_most, q.fill_to - q.fill_from);
     const fast: KeptTable = .{ .len = 1 << 30, .filled = 64 * mib, .written = 32 * mib, .seen = 9, .used = true };
     try std.testing.expectEqual(huge_page, planTable(fast, .{ .lead = page }, keep_fill_most, 10, page).fill_to - (64 * mib + page));
 }
