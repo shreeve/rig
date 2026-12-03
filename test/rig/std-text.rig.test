@@ -846,11 +846,12 @@ test "parse_float rounds long and signed numbers near a tie exactly", '''
   19219681132044
   9223391256535907852
 '''
-  # Each the bits of the float nearest it, as tools/fp-diff.py's exact
-  # reference gives them: just past a tie (2^53 + 1, half the least
-  # subnormal) with the sign either way, the last finite text and the
-  # first past it, 30 digits, an exponent with many leading zeros, and a 19-digit
-  # number std.json's Eisel-Lemire leaves undecided, signed and not.
+  # Each line is the bits of the float nearest the text, as
+  # tools/fp-diff.py's exact reference gives them: just past a tie
+  # (2^53 + 1, half the least subnormal) with the sign either way, the
+  # last finite text and the first past it, 30 digits, an exponent with
+  # many leading zeros, and a 19-digit number std.json's Eisel-Lemire
+  # leaves undecided, signed and not.
 
   use std.text
 

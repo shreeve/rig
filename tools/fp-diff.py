@@ -20,9 +20,14 @@ definitions alone:
             float's mantissa is even), and of those the one nearest the
             float, ties to even; for f64, Python's repr too.
   print     the shortest digits laid out as STD.md says `print` writes a
-            float, which Python's float() must read back as the float.
-  literal   a Rig program whose literals are the printed floats and
-            decimals near ties: each must be the float nearest it.
+            float, which Python's float() must read back as the float;
+            `nan` for a NaN of either sign, `inf` and `-inf`.
+  literal   Rig programs whose literals are the printed floats and
+            decimals near ties, some with `_`: each, as written, negated,
+            times 1.0, and as a type parameter's literal (Float and F32),
+            must be the float nearest it; one past the largest float's
+            tie must be rejected. A program that does not build is split
+            until the literal Rig rejects is found and reported.
 
 The grammar Zig documents for parseFloat: an optional sign, then `inf`,
 `infinity`, or `nan` in any case, or decimal digits with an optional
@@ -40,7 +45,7 @@ half-way points between neighbours and decimals one unit beside them at
 last nonzero digit far out, huge and tiny exponents, signs, underscores,
 hex floats, and malformed text.
 
-usage: tools/fp-diff.py [zig] [rig] [-n N] [--literals N] [--seed S] [--keep DIR]
+usage: tools/fp-diff.py [zig] [rig] [-n N] [--literals N] [--seed S] [--keep DIR] [--show-known]
   zig, rig       the parts to run (default both): zig builds
                  tools/fp_diff.zig (ReleaseSafe, -j1) on src/fp; rig builds
                  tools/fp_diff.rig with $RIG (default bin/rig, --release)
@@ -51,9 +56,17 @@ usage: tools/fp-diff.py [zig] [rig] [-n N] [--literals N] [--seed S] [--keep DIR
   --seed S       the generator's seed (default 1)
   --keep D       leave the drivers' input, output, and programs in D
 
+  --show-known   list the differences that are Zig's alone (below)
+
 It prints each mismatch and a count per part, type, and kind; exit
-status 1 when any case differs. The full default run takes a few
-minutes on one CPU.
+status 1 when any case differs but those that are Zig's alone:
+std.parseFloat for f16 and f80, which Rig never calls (it has no F16 or
+F80 and reads text only as f32, f64, and f128). Zig 0.17's rounds some
+f16 ties up (`2.98023223876953125e-8`, half the least subnormal, gives 1
+where ties to even give 0) and `33662849863649052431e-22` to the
+farther f80; src/fp gets them right. They are counted apart. The zig
+part's default run takes about 6 minutes on one CPU, the rig part's
+about 4.
 """
 import argparse, ctypes, os, random, re, struct, subprocess, sys, tempfile
 from fractions import Fraction
@@ -385,7 +398,8 @@ def rig_part(a, tmp, rnd):
     for b in f64_bits(rnd, a.n):
         lines.append("w %d" % (b - (1 << 64) if b >> 63 else b))
         checks.append(("print", F64, b))
-    for b in edge_bits(F32) + [random_bits(rnd, F32) for _ in range(a.n)]:
+    f32_special = [F32.inf, F32.inf | 1, F32.inf | (1 << 22), F32.inf | (1 << 22) | 5]
+    for b in edge_bits(F32) + f32_special + [random_bits(rnd, F32) for _ in range(a.n)]:
         for x in (b, b | F32.sign):
             lines.append("v %d" % (x - (1 << 32) if x >> 31 else x))
             checks.append(("print", F32, x))
@@ -396,8 +410,8 @@ def rig_part(a, tmp, rnd):
     inp = os.path.join(tmp, "rig-input.txt")
     with open(inp, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    out = subprocess.run([exe, inp], capture_output=True, check=True).stdout.decode().split("\n")
-    assert len(out) >= len(checks), (len(out), len(checks))
+    out = lines_of(subprocess.run([exe, inp], capture_output=True, check=True).stdout)
+    assert len(out) == len(checks), (len(out), len(checks))
     results = []
     printed = []
     for (kind, fmt, x), got in zip(checks, out):
@@ -428,40 +442,93 @@ def rig_part(a, tmp, rnd):
             elif got != str(want):
                 problems.append("gives %s, want %d" % (got, want))
         results.append(("rig " + kind, fmt.width, repr(x) if kind == "parse_float" else "%x" % x, problems))
-    # Every printed float, read back as a literal of a Rig program.
-    lits = [p for p in printed if not p[0].startswith("-")]
+    # Every printed float, read back as a literal of a Rig program, and
+    # decimals near ties: as written, negated, in arithmetic, and as a
+    # type parameter's literal.
+    lits = [(64 if not t.endswith(":F32") else 32, t.replace(":F32", ""), b) for t, b in printed if not t.startswith("-")]
     rnd.shuffle(lits)
     lits = lits[: a.literals]
-    for fmt, tag in ((F64, ""), (F32, ":F32")):
+    for fmt in (F64, F32):
         for t in parse_inputs(rnd, fmt, 200):
             # Rig's float literal: a point or an exponent, no leading zero,
-            # and digits after a point.
-            if RIG_FLOAT.match(t) and t[0] not in "+-" and len(t) < 60 and re.search("[.eE]", t) \
-                    and not re.match("0[0-9]", t) and not re.search(r"\.($|[eE])", t):
-                lits.append((t + tag, ref_parse(fmt, t)))
-    for i in range(0, len(lits), 2000):
-        results += literal_batch(rig, tmp, lits[i:i + 2000], i // 2000)
+            # and digits after a point; `_` only between digits.
+            if RIG_FLOAT.match(t.replace("_", "")) and t[0] not in "+-" and len(t) < 80 \
+                    and re.search("[.eE]", t) and not re.match("0[0-9]", t) \
+                    and not re.search(r"\.($|[eE])", t) and not re.search(r"(^|[^0-9])_|_($|[^0-9])", t):
+                lits.append((fmt.width, t, ref_parse(fmt, t.replace("_", ""))))
+    # Some with `_` between their digits, which Zig's parseFloat misreads.
+    for w, t, b in list(lits[-400:]):
+        if "_" not in t and "e" not in t and len(t) > 20:
+            lits.append((w, re.sub(r"([0-9]{3})(?=[0-9])", r"\1_", t), b))
+    big = [(w, t, b) for w, t, b in lits if b & ~FORMATS_BY[w].sign == FORMATS_BY[w].inf]
+    lits = [l for l in lits if l not in big]
+    for i in range(0, len(lits), 500):
+        results += literal_batch(rig, tmp, lits[i:i + 500], "%d" % (i // 500))
+    # Past the half-way point beyond the largest float: rejected.
+    for w, t, b in big[:40]:
+        results.append(literal_rejected(rig, tmp, w, t))
     return results
 
-def literal_batch(rig, tmp, lits, k):
-    """Literals in a Rig program: each `TEXT:F32` an F32, the rest Floats."""
-    f64 = [(t, b) for t, b in lits if not t.endswith(":F32") and b & ~F64.sign != F64.inf]
-    f32 = [(t[:-4], b) for t, b in lits if t.endswith(":F32") and b & ~F32.sign != F32.inf]
-    src = ["sub main()"]
-    if f64: src.append("  xs: [%d]Float = [%s]" % (len(f64), ", ".join(t for t, _ in f64)))
-    if f64: src.append("  for x in xs\n    print(x.to_bits())")
-    if f32: src.append("  ys: [%d]F32 = [%s]" % (len(f32), ", ".join(t for t, _ in f32)))
-    if f32: src.append("  for y in ys\n    print(y.to_bits())")
-    path = os.path.join(tmp, "literals%d.rig" % k)
+FORMATS_BY = {64: F64, 32: F32}
+
+def literal_program(lits):
+    """A program printing the bits of each literal (width, text, bits) as
+    written, negated, times 1.0, and through a type parameter, as Float
+    and F32; and the bits it must print."""
+    src, want = [], []
+    both = [(w, t, b) for w, t, b in lits if w == 64 and ref_parse(F32, t.replace("_", "")) & ~F32.sign != F32.inf]
+    if both:
+        src.append("fun gen[T](one: T) -> [%d]T" % len(both))
+        src.append("  [%s]" % ", ".join("one * " + t for _, t, _ in both))
+    src.append("sub main()")
+    for w, name in ((64, "Float"), (32, "F32")):
+        group = [(t, b) for v, t, b in lits if v == w]
+        if not group: continue
+        fmt = FORMATS_BY[w]
+        for form, value in (("%s", lambda b: b), ("-%s", lambda b: b ^ fmt.sign), ("%s * 1.0", lambda b: b)):
+            src.append("  xs%d: [%d]%s = [%s]" % (len(want), len(group), name, ", ".join(form % t for t, _ in group)))
+            src.append("  for x in xs%d\n    print(x.to_bits())" % len(want))
+            want += [(w, form % t, value(b)) for t, b in group]
+    if both:
+        src.append("  for g in gen(1.0)\n    print(g.to_bits())")
+        want += [(64, "gen[Float] " + t, b) for _, t, b in both]
+        src.append("  for g in gen(F32(1.0))\n    print(g.to_bits())")
+        want += [(32, "gen[F32] " + t, ref_parse(F32, t.replace("_", ""))) for _, t, _ in both]
+    return "\n".join(src) + "\n", want
+
+def literal_batch(rig, tmp, lits, tag):
+    """Run `literal_program` of `lits`; when it does not build, split it,
+    down to the one literal Rig rejects, which is reported."""
+    src, want = literal_program(lits)
+    path = os.path.join(tmp, "literals%s.rig" % tag)
     with open(path, "w") as f:
-        f.write("\n".join(src) + "\n")
+        f.write(src)
     r = subprocess.run([rig, "run", path], capture_output=True, cwd=tmp)
     if r.returncode != 0:
-        return [("rig literal", 64, path, ["the program fails: %s" % r.stderr.decode()[-2000:]])]
-    out = r.stdout.decode().split()
-    tagged = [(64, t, b) for t, b in f64] + [(32, t, b) for t, b in f32]
+        if len(lits) > 1:
+            h = len(lits) // 2
+            return literal_batch(rig, tmp, lits[:h], tag + "a") + literal_batch(rig, tmp, lits[h:], tag + "b")
+        w, t, _ = lits[0]
+        err = [l for l in r.stderr.decode().splitlines() if "error" in l][:1]
+        return [("rig literal", w, t, ["rejected: %s" % (err[0] if err else r.stderr.decode()[-300:])])]
+    out = lines_of(r.stdout)
+    if len(out) != len(want):
+        return [("rig literal", 64, path, ["prints %d lines, want %d" % (len(out), len(want))])]
     return [("rig literal", w, t, [] if int(got) == b else ["reads as bits %x, want %x" % (int(got), b)])
-            for (w, t, b), got in zip(tagged, out)]
+            for (w, t, b), got in zip(want, out)]
+
+def literal_rejected(rig, tmp, w, t):
+    """A literal past the largest float of its type must be rejected."""
+    path = os.path.join(tmp, "big.rig")
+    with open(path, "w") as f:
+        f.write("sub main()\n  x: %s = %s\n  print(x)\n" % ("Float" if w == 64 else "F32", t))
+    r = subprocess.run([rig, "check", path], capture_output=True, cwd=tmp)
+    ok = r.returncode != 0 and (b"too large" in r.stderr or b"does not fit" in r.stderr)
+    return ("rig literal range", w, t, [] if ok else ["accepted, though it is past the largest float"])
+
+def lines_of(stdout):
+    out = stdout.decode().split("\n")
+    return out[:-1] if out and out[-1] == "" else out
 
 # ---- Running -------------------------------------------------------------
 
@@ -491,8 +558,8 @@ def zig_part(a, tmp, rnd):
     inp = os.path.join(tmp, "input.txt")
     with open(inp, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    out = subprocess.run([exe, inp], capture_output=True, check=True).stdout.decode().split("\n")
-    assert len(out) >= len(checks), (len(out), len(checks))
+    out = lines_of(subprocess.run([exe, inp], capture_output=True, check=True).stdout)
+    assert len(out) == len(checks), (len(out), len(checks))
     results = []
     for (kind, fmt, x), got in zip(checks, out):
         problems = []
@@ -527,6 +594,14 @@ def zig_part(a, tmp, rnd):
         results.append((kind, fmt.width, repr(x) if kind == "parse" else "%x" % x, problems))
     return results
 
+def zig_only(kind, width, problem):
+    """Whether a difference is Zig's alone: std.parseFloat for f16 or f80,
+    which Rig never calls (it has no F16 or F80, and reads text only as
+    f32, f64, and f128). Zig 0.17's rounds some f16 ties up
+    (`2.98023223876953125e-8` gives 1, want 0) and an f80 number to the
+    farther float (`33662849863649052431e-22`); src/fp gets them right."""
+    return kind == "parse" and width in (16, 80) and problem.startswith("std.parseFloat")
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("parts", nargs="*", choices=("zig", "rig"), default=[])
@@ -535,6 +610,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--keep")
     ap.add_argument("--max-show", type=int, default=40)
+    ap.add_argument("--show-known", action="store_true", help="list the differences that are Zig's alone")
     a = ap.parse_args()
     tmp = a.keep or tempfile.mkdtemp(prefix="fp-diff-")
     os.makedirs(tmp, exist_ok=True)
@@ -542,18 +618,25 @@ def main():
     for part in a.parts or ("zig", "rig"):
         rnd = random.Random("%d-%s" % (a.seed, part))
         results += (zig_part if part == "zig" else rig_part)(a, tmp, rnd)
-    counts, bad = {}, []
+    counts, bad, known = {}, [], []
     for kind, width, x, problems in results:
-        c = counts.setdefault((kind, width), [0, 0])
+        c = counts.setdefault((kind, width), [0, 0, 0])
         c[0] += 1
-        if problems:
+        mine = [p for p in problems if not zig_only(kind, width, p)]
+        theirs = [p for p in problems if zig_only(kind, width, p)]
+        if mine:
             c[1] += 1
-            bad.append("%s f%d %s: %s" % (kind, width, x, "; ".join(problems)))
+            bad.append("%s f%d %s: %s" % (kind, width, x, "; ".join(mine)))
+        if theirs:
+            c[2] += 1
+            known.append("%s f%d %s: %s" % (kind, width, x, "; ".join(theirs)))
     for b in bad[:a.max_show]:
         print(b)
     if len(bad) > a.max_show: print("... and %d more" % (len(bad) - a.max_show))
-    for (kind, width), (n, k) in sorted(counts.items()):
-        print("%-16s f%-3d %7d cases, %d differ" % (kind, width, n, k))
+    if a.show_known:
+        for k in known: print("known, Zig's alone:", k)
+    for (kind, width), (n, k, z) in sorted(counts.items()):
+        print("%-18s f%-3d %7d cases, %d differ%s" % (kind, width, n, k, ", %d Zig's alone (--show-known)" % z if z else ""))
     if not a.keep: subprocess.run(["rm", "-rf", tmp])
     sys.exit(1 if bad else 0)
 

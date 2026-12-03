@@ -432,8 +432,8 @@ def as_arrays(prefix, sets):
 
 def signs_group():
     """Negative numbers of every form `floats` has, each taken past every
-    fast path (the sign was once lost past them), and the integer and
-    zero edges with signs."""
+    fast path, where the sign must survive the slow one too, and the
+    integer and zero edges with signs."""
     import fractions
     rnd = random.Random(20261202)
     xs = []

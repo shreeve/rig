@@ -25,6 +25,9 @@ bench/json/check/compare.py -j 1 --fuzz-seed 2 --fuzz-scale 50 fuzz mutate
                                          # 600,000 random documents, about 4 minutes
 ```
 
+Every generated group draws from a fixed seed, so each run reads the
+same inputs; `--fuzz-seed` moves only `fuzz` and `mutate`.
+
 `--subset` keeps about a tenth of the inputs, in every group, for a
 quick run; with no option every input runs.
 
@@ -52,8 +55,8 @@ missing or changed file a failure instead. The `JSON` variable points
 | `floats` | 31,987 numbers in 84 arrays (seeded, so the same each run): random doubles printed shortest, `%.17e`, `%.16e` and `%.15g`; exact halfway points between neighbouring doubles and 17- to 19-digit numbers next to them; random 1- to 19-digit decimals with exponents from -345 to 310; powers of ten; integers around 2^50 to 2^64 | Python |
 | `signs` | 13,367 negative numbers in 35 arrays (seeded): random doubles shortest and `%.17e`, mantissas of up to 19 digits with `E+` and `e-` exponents, exact half-way points and 17- to 25-digit numbers beside them, each past every fast path; the signed integer and zero edges (`-0`, `-0.0e-5`, `Int.min` and one past it, 2^59 for the tape's small integers, 19 and 20 digits) | Python |
 | `long` | 5,603 numbers past 19 digits in 15 arrays (seeded), which std.text reads: integers of 20 to 329 digits, fractions with up to 400 leading zeros, mantissas with up to 400 trailing zeros, exact half-way points with hundreds of digits and a last digit just past them, and exponents of many digits and at the 100000 the parser counts to | Python |
-| `fuzz` | 4,000 random documents (seeded; `--fuzz-seed`, and `--fuzz-scale K` for K times as many): nesting, duplicate keys, numbers of every size, escapes, `\u` pairs and lone surrogates, UTF-8 of every length, random whitespace (952 of them errors) | Python |
-| `mutate` | 8,000 random documents with one to three byte edits each (a byte deleted, inserted, or replaced from bytes that matter to JSON, a cut, a span repeated; 6,619 of them errors) | Python |
+| `fuzz` | 4,000 random documents (seeded; `--fuzz-seed`, and `--fuzz-scale K` for K times as many): nesting, duplicate keys, numbers of every size, escapes, `\u` pairs and lone surrogates, UTF-8 of every length, random whitespace (952 of them errors) | Python: a valid document's dump; an error only as rejected, not its kind or offset |
+| `mutate` | 8,000 random documents with one to three byte edits each (a byte deleted, inserted, or replaced from bytes that matter to JSON, a cut, a span repeated; 6,619 of them errors) | Python: a valid document's dump; an error only as rejected, not its kind or offset |
 | `checker` | `data/simd-json/{pass,fail,crash}` (JSON_checker and fuzzer inputs; 132 files) | Python |
 | `deep` | nesting at, and one past, the depth limit of 1024 | Python, and the depth error's offset |
 | `corpus` | every `.json` file in `data/simd-json` and `data/simdjson` (21 files, 17.8 MB) | Python |
