@@ -3565,8 +3565,10 @@ pub fn checkFloatConstant(self: *Checker, e: Sexp, target: TypeId) Error!void {
         .src => {
             const s = self.text(e);
             if (sema.isFloatLiteralText(s)) {
+                // In range when it rounds to a finite F32: `3.4028235e38`,
+                // F32.max as printed, is above it as a Float.
                 const v = sema.cteval.floatLiteralAs(f64, s);
-                if (bits == 32 and std.math.isFinite(v) and @abs(v) > std.math.floatMax(f32)) {
+                if (bits == 32 and std.math.isFinite(v) and std.math.isInf(sema.cteval.floatLiteralAs(f32, s))) {
                     try self.errAt(e, "float literal `{s}` does not fit in `{s}`", .{ s, try self.tyName(target) });
                 }
             } else if (sema.isIntLiteralText(s)) {

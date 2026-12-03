@@ -21,6 +21,7 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 ### Fixed
 
 - **std.json reads a negative number that Eisel-Lemire leaves undecided with its sign** (`Doc.number`). Of the numbers of 19 digits or fewer, two mantissa-exponent pairs, 9495784171365944765e-329 and 9724429689633648307e292, are left undecided by both of std.json's Eisel-Lemire forms (an exact search, `tools/json-undecided.py`); for those it read the text with its minus sign through `std.text.parse_float` and then negated the result again, so `-9495784171365944765e-329` parsed as positive. It now reads the digits without the sign. The second is out of range either way.
+- **An F32 literal fits when it rounds to a finite F32** (`checkFloatConstant`). The range check compared the literal read as a Float with F32.max, so `x: F32 = 3.4028235e38`, the text `print` writes for `F32.max`, was rejected as out of range though it rounds to F32.max. A literal is now out of an F32's range when it rounds to infinity: at or past 3.40282356779733661637539395458142568448e38, the half-way point to 2^128. Found by `tools/fp-diff.py`, reading printed F32s back as literals.
 
 ## v0.4.0 (2026-11-29)
 
