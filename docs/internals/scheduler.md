@@ -377,16 +377,24 @@ worker after.
   yield check, in a build with them; or the monitor's stop, in a build
   preempted by signal, about a millisecond after it is made while a
   worker ran at the monitor's last look, and up to about 10 ms just after
-  every worker idled. A quiet maker stays quiet until its next wait; in
-  a build with yield checks, they start the task. The two fields these
-  rules keep in a fiber are a byte each, which fit in the padding it had:
-  every task's record holds a fiber, and 16 bytes more was the one
-  change on `chain`'s path as it ran 8.5 to 9% slower on pup's E-cores
-  (`sched.fiber_size`, checked as the runtime compiles). Without the wake every such task waits so: on the Mac a task
-  made by a fiber that computes on for 3 ms starts 3 ms late
-  (`bench/tasks/wake.rig`; 9 µs with the wake), Trig's early bind task
-  0.1 to 1.8 ms late, and a `par` call on four workers, whose helpers
-  all fit in the slots, runs on one worker until its maker waits
+  every worker idled. That stop reaches only the program's own code: a
+  maker blocked in a foreign call, as a C function that waits, is not
+  stopped, and its task waits until the call returns, however long that
+  is, as every task so made does without the wake. A call that waits for
+  what the task does never returns. A quiet maker stays quiet until it
+  next sleeps in a wait, a wait in which a task it handed its worker to
+  stopped (`handoff`) among them; in a build with yield checks, they
+  start its task. A fork run inline (`runHere`) runs on its waiter's
+  fiber, and shares both fields with it: from a quiet waiter it runs
+  quiet, and one that takes a task back leaves its waiter quiet. The two
+  fields are a byte each, which fit in the padding a fiber had: every
+  task's record holds a fiber, and 16 bytes more was the one change
+  found on `chain`'s path as it ran 8.5 to 9% slower on pup's E-cores (a
+  unit test holds the size). Without the wake every such task waits so:
+  on the Mac a task made by a fiber that computes on for 3 ms starts
+  3 ms late (`bench/tasks/wake.rig`; 9 µs with the wake), Trig's early
+  bind task 0.1 to 1.8 ms late, and a `par` call on four workers, whose
+  helpers all fit in the slots, runs on one worker until its maker waits
   (`wake.rig`'s `par` at four workers, 0.8 ms of work a worker: 3.3 ms,
   0.86 with the wake). A fork, waited for in its maker's frame and most
   often at once, as in `chain` and a fork-join, is left to the monitor,
