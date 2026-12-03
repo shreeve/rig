@@ -669,10 +669,17 @@ const monitor_now = split.cell(&monitor_now_var, "sched.monitor_now");
 var made_owed_var: Flag = .{};
 const made_owed = split.cell(&made_owed_var, "sched.made_owed");
 
-/// Whether a made task's notice stands, clearing it: read after the
-/// reader stopped counting itself as searching, or listed itself asleep.
+/// Whether a made task's notice stood, clearing it, and a fiber still
+/// waits in some worker's "run next" slots: read after the reader stopped
+/// counting itself as searching, or listed itself asleep. A maker that
+/// makes tasks and waits for each at once, as an actor's calls made as
+/// tasks do, leaves a notice at each while a worker searches, and the
+/// task is gone by the time the notice is read: a reader that searched
+/// again for each never slept, and on one CPU held it from the maker.
 fn takeMadeOwed() bool {
-    return made_owed.load(.seq_cst) != 0 and made_owed.swap(0, .seq_cst) != 0;
+    if (made_owed.load(.seq_cst) == 0 or made_owed.swap(0, .seq_cst) == 0) return false;
+    for (workersNow()) |*v| if (nextHeld(v, .seq_cst)) return true;
+    return false;
 }
 
 /// Where a worker puts the fibers one batch makes ready: the events of
