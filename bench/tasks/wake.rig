@@ -10,6 +10,12 @@
 # - `par`: `par.map` over PAR_ITEMS items of ITEM_US each, from rest:
 #   its wall time, which a ramp at width one stretches.
 #
+# And what a task made and waited for at once costs, while the other
+# workers sleep, CHAIN of them in a row, each a task that is not a fork,
+# which may wake a worker as it is made: `moved`, `u = leaf(i)&` moved
+# to another name before its wait, and `call`, an actor's method as a
+# task, `t = !c.add(1)&`; `chain` is the same loop with a fork.
+#
 # Prints `NAME NS` per round.
 
 use std.hint
@@ -18,10 +24,22 @@ use std.par
 use std.time
 
 ROUNDS = 100
+COST_ROUNDS = 20
+CHAIN = 10000
 NAP_MS = 3
 SPIN_US = 3000
 PAR_ITEMS = 64
 ITEM_US = 50
+
+obj Counter
+  hits: Int
+
+  fun add(!@, n: Int) -> Int
+    @hits += n
+    @hits
+
+fun leaf(i: Int) -> Int
+  hint.opaque(i)
 
 fun now() -> Int
   Int(time.since_start().ns())
@@ -73,9 +91,36 @@ sub par_map()
     out = par.map(?items, item)
     print("par", now() - t0, out.len)
 
+sub chains()
+  c = *Actor(Counter(hits: 0))
+  for 0..COST_ROUNDS
+    nap()
+    t0 = now()
+    sum = 0
+    for i in 0..CHAIN
+      u = leaf(i)&
+      sum += >u
+    print("chain", now() - t0, sum)
+    nap()
+    t0 = now()
+    sum = 0
+    for i in 0..CHAIN
+      u = leaf(i)&
+      v = <u
+      sum += >v
+    print("moved", now() - t0, sum)
+    nap()
+    t0 = now()
+    last = 0
+    for 0..CHAIN
+      t = !c.add(1)&
+      last = >t
+    print("call", now() - t0, last)
+
 sub main()
   args = os.args()
   which = args[1] if args.len > 1 else "all"
   made() if which == "all" or which == "made"
   fork() if which == "all" or which == "fork"
   par_map() if which == "all" or which == "par"
+  chains() if which == "all" or which == "chains"
