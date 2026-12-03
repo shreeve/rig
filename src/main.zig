@@ -2222,6 +2222,13 @@ const runtime_files = [_]PackageFile{
     .{ .path = emit.arith_filename, .contents = emit.arith_source },
     .{ .path = emit.names_filename, .contents = emit.names_source },
     .{ .path = split_filename, .contents = split_source },
+} ++ fp_runtime_files;
+
+/// The vendored float formatting and parsing (`emit.fp_files`).
+const fp_runtime_files = blk: {
+    var files: [emit.fp_files.len]PackageFile = undefined;
+    for (emit.fp_files, &files) |f, *out| out.* = .{ .path = f.path, .contents = f.source };
+    break :blk files;
 };
 
 /// Whether a program built here may be preempted by signal: on x86-64

@@ -1,0 +1,33 @@
+# Formats floats into a String, as print does (writeFloat): random doubles,
+# short decimals, and F32s. Prints ns per float, best of 15 rounds.
+use std.random
+use std.time
+
+fun fill(kind: Int) -> List[Float]
+  r = random.Random.seeded(7)
+  xs = List[Float]()
+  for _ in 0..100000
+    if kind == 0
+      !xs.push(Float.from_bits(!r.next() & 0x7FEFFFFFFFFFFFFF))
+    else
+      !xs.push(Float(!r.int(0, 100000)) / 100.0)
+  xs
+
+fun run(xs: ?List[Float]) -> Int
+  best = Int.max
+  for _ in 0..15
+    s = String()
+    start = time.monotonic()
+    for _ in 0..10
+      !s.clear()
+      for x in xs
+        !s.add(x)
+    ns = Int(start.elapsed().ns())
+    best = ns if ns < best
+  best
+
+sub main()
+  a = fill(0)
+  b = fill(1)
+  print("random doubles ns/float", Float(run(?a)) / 1000000.0)
+  print("short decimals ns/float", Float(run(?b)) / 1000000.0)

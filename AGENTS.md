@@ -69,6 +69,7 @@ The compiler is one pipeline; [docs/internals/INTERNALS.md](docs/internals/INTER
 | `src/units.zig`, `split.zig` | split builds: which unit owns each function, and the runtime's state shared across units |
 | `src/runtime.zig`, `sched.zig`, `tasks.zig`, `net.zig`, `alloc.zig` | the runtime, scheduler, tasks and actors, sockets, and the allocator of release builds (a heap per thread), embedded in `bin/rig` and written beside each program |
 | `src/ordered.zig`, `unordered.zig` | the hash tables behind `Map` and `Set` (ordered) and `HashMap` and `HashSet` (unordered), written beside the runtime |
+| `src/fp/` | float formatting and parsing, vendored from Zig's coming `std.fmt.float` (MIT, its notice in `fp.zig`); written beside the runtime, and dropped for `std` once Rig's Zig ships it |
 | `src/main.zig`, `lsp.zig`, `editor.zig` | the CLI (`rig --help`), the language server, editor support |
 | `src/fastmap.zig`, `stable.zig`, `timing.zig`, `map_trace.zig`, `lib.zig` | the compiler's own integer-keyed hash maps; its stable sort; the per-pass times of `rig check --time`; the Map trace of `RIG_MAP_TRACE=1`; the compiler as a library for `bin/rig-oracle` |
 | `src/frames.zig`, `bolt.zig`, `pgo.zig` | what `rig build` does to an executable: reads each function's frame to warn of one larger than a page, lays it out again with BOLT (`--bolt`, Linux), and optimizes it by a profile (`--pgo`) |
