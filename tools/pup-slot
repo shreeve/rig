@@ -219,11 +219,15 @@ note() { echo "$(date '+%F %T') $*" >>"$LOG" 2>/dev/null; }
 state() {
     local slot=none paused=0 late=0 mt=0
     mete_read
-    if [[ -e $FLAG ]]; then
+    # A flag with no slot of pup-slot's behind it (a race part made it)
+    # is `slot=race`: the files of the last slot describe that one, not it.
+    if ours; then
         slot=$(cat "$ST/open" 2>/dev/null || echo none)
         paused=$(sort -u "$ST/paused" 2>/dev/null | grep -c .)
         late=$(sort -u "$ST/late" 2>/dev/null | grep -c .)
-        ours && mt=$(started)
+        mt=$(started)
+    elif [[ -e $FLAG ]]; then
+        slot=race
     fi
     echo "blocks=$(blocks) swap_mb=$(swapmb) slot=$slot paused=$paused running=$(($(outside | grep -c .) + METERUN)) late=$late mete=$mt"
 }
