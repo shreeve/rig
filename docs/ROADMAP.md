@@ -46,6 +46,9 @@ decided are kept in [IDEAS](IDEAS.md) until he approves or rejects them.
 - **Zig 0.18**: LLVM's loop vectorizer, which Zig 0.17 turns off
   (the Zig 0.17 workarounds in [INTERNALS](internals/INTERNALS.md)), is back; measure plain loops again,
   and move std/terminal.zig's `widen` back into std/terminal.rig.
+  Its `std.fmt.float` is the fp that Rig carries in `src/fp/` ([records/2026-12/fp-floats](history/records/2026-12/fp-floats/README.md)):
+  `rig.fp` becomes `std.fmt.float`, `src/fp/` goes, and `fp.shortest` moves upstream or
+  into the runtime.
 - **An LLVM backend** (planned for December 2026; the owner, 2026-11-04): a lowered IR first, private to Rig, with a text form a Nexus grammar parses back for round-trip tests and yield points as explicit operations; then LLVM behind a flag, beside the Zig backend.
 - **Checker-proved check elimination** through handles into stores (`@store.lists[Int(list.start) + k]`), which no local fact bounds; locals, Lists, field paths, `for` ranges, and flags are built ([internals/INTERNALS](internals/INTERNALS.md), "Proven checks").
 - **Bounds proofs from a guard's false edge** (`return 0 if i >= s.len` before `s[i]`) and constant indexes after a length test (`xs[0]` inside `if xs.len >= 2`): measured on Trig at about 0.1% (121 constant indexes after a test, beside 437 proven; `RIG_NO_PROOFS=1` costs ts-pattern 0.5% and zod3 0.7%), so they wait for a program they pay for.
