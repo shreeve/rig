@@ -6229,9 +6229,7 @@ pub const Emitter = struct {
         defer self.literal_ty = literal_ty;
         switch (sexp) {
             .src => if (literal_ty != null and isNumberText(self.srcText(sexp))) {
-                const text = self.srcText(sexp);
-                try self.writeAsOpen(literal_ty.?);
-                try self.w.print("{s}{s})", .{ if (text[0] == '.') "0" else "", text });
+                try self.writeTypedNumber(literal_ty.?, self.srcText(sexp));
             } else try self.emitName(sexp, tail),
             .list => try self.emitList(sexp, tail, bare, literal_ty),
             else => return self.unsupported(sexp, "this expression"),
@@ -6348,7 +6346,8 @@ pub const Emitter = struct {
                 } else if (first == .erase and operand == .src and isNumberText(self.srcText(operand))) {
                     // A number viewed where it is written, held by Zig, typed.
                     const e = self.facts.node(.erasureOf, sexp) orelse return self.unsupported(sexp, "an API object no check recorded");
-                    try self.w.print("&@as({s}, {s})", .{ try self.typeText(e.from), self.srcText(operand) });
+                    try self.w.writeAll("&");
+                    try self.writeTypedNumber(e.from, self.srcText(operand));
                 } else {
                     const saved_read = self.read_place;
                     defer self.read_place = saved_read;
@@ -6513,14 +6512,7 @@ pub const Emitter = struct {
         if (name[0] == '\'') return writeSingleQuoted(self.w, name);
         if (facts.syntax.isFloatLiteralText(name)) {
             // Typed, so arithmetic on literals rounds like run-time Float math.
-            const ty = self.typeOf(sexp) orelse self.facts.types.float_id;
-            try self.writeAsOpen(ty);
-            switch (self.floatBitsOf(ty)) {
-                32 => try writeFloatLiteral(f32, self.w, name),
-                64 => try writeFloatLiteral(f64, self.w, name),
-                else => try self.w.print("{s}{s}", .{ if (name[0] == '.') "0" else "", name }),
-            }
-            return self.w.writeAll(")");
+            return self.writeTypedNumber(self.typeOf(sexp) orelse self.facts.types.float_id, name);
         }
         if (isLiteralText(name)) return self.w.writeAll(name);
         // A built-in type named in an expression: `Endian.big`.
@@ -6534,8 +6526,51 @@ pub const Emitter = struct {
         try self.writeModuleName(name);
     }
 
+    /// `@as(T, v)` for the number literal `text` given type `ty`, its
+    /// value written by `writeFloatValue` for a float literal.
+    fn writeTypedNumber(self: *Emitter, ty: TypeId, text: []const u8) Error!void {
+        try self.writeAsOpen(ty);
+        if (facts.syntax.isFloatLiteralText(text)) try self.writeFloatValue(text, ty) else try self.w.writeAll(text);
+        try self.w.writeAll(")");
+    }
+
+    /// The float literal `text`, of type `ty`, as Zig reads it to the value
+    /// every checker reads (`facts.syntax.floatLiteralValue`): as written,
+    /// unless Zig would read it as another value
+    /// (`zigMisreadsFloatLiteral`), then that value's exact hexadecimal
+    /// form. Of a type parameter, which may be F32 or Float, a literal Zig
+    /// misreads as either is chosen by the type: `if (T == f32) A else B`.
+    fn writeFloatValue(self: *Emitter, text: []const u8, ty: TypeId) Error!void {
+        var inner = ty;
+        while (self.facts.types.get(inner) == .optional) inner = self.facts.types.get(inner).optional;
+        switch (self.floatBitsOf(inner)) {
+            32 => return self.writeFloatAs(f32, text),
+            64 => return self.writeFloatAs(f64, text),
+            else => {},
+        }
+        if (!facts.syntax.zigMisreadsFloatLiteral(f32, text) and !facts.syntax.zigMisreadsFloatLiteral(f64, text)) return self.writePlainFloat(text);
+        try self.w.writeAll("if (");
+        try self.emitTypeTy(inner);
+        try self.w.writeAll(" == f32) ");
+        try self.writeFloatAs(f32, text);
+        try self.w.writeAll(" else ");
+        try self.writeFloatAs(f64, text);
+    }
+
+    /// The float literal `text` as Zig reads it to its value in `F`.
+    fn writeFloatAs(self: *Emitter, comptime F: type, text: []const u8) Error!void {
+        if (!facts.syntax.zigMisreadsFloatLiteral(F, text)) return self.writePlainFloat(text);
+        // Exact in f128, so Zig reads it as this value.
+        try self.w.print("{x}", .{facts.syntax.floatLiteralValue(F, text).?});
+    }
+
+    /// A float literal as written, `.5` as `0.5`, which Zig has.
+    fn writePlainFloat(self: *Emitter, text: []const u8) Error!void {
+        try self.w.print("{s}{s}", .{ if (text[0] == '.') "0" else "", text });
+    }
+
     /// The width of the float type `ty` is, or holds as an optional; 0
-    /// for any other type.
+    /// for any other type, a type parameter among them.
     fn floatBitsOf(self: *Emitter, ty: TypeId) u16 {
         return switch (self.facts.types.get(ty)) {
             .float_literal => 64,
@@ -10210,6 +10245,18 @@ pub const Emitter = struct {
             self.uses_symbols = true;
             return self.w.print("__rig_sym.Symbol.@\"{s}\"", .{rig.leafText(decl.source, ir.Symbol.name(e).src)});
         }
+        // A float literal, or its negation: its value in the type it
+        // fills, as every literal is written (`writeFloatValue`).
+        const number = if (e.isKind(.neg)) ir.Neg.operand(e) else e;
+        if (number == .src and facts.syntax.isFloatLiteralText(rig.leafText(decl.source, number.src))) {
+            const text = rig.leafText(decl.source, number.src);
+            if (e.isKind(.neg)) try self.w.writeAll("-");
+            if (target != facts.type_invalid) return self.writeFloatValue(text, target);
+            // An array fill's value, of its own type in its module.
+            const t = decl.node(.typeOf, number);
+            const single = if (t) |ty| decl.types.get(ty) == .float and decl.types.get(ty).float.bits == 32 else false;
+            return if (single) self.writeFloatAs(f32, text) else self.writeFloatAs(f64, text);
+        }
         if (isDefaultLiteralNode(decl.source, e)) {
             if (self_check and e == .src) if (decl.node(.typeOf, e)) |t| if (decl.nominalDecl(t) != null and decl.node(.isNoneLeaf, e)) return self.unsupported(e, "`none` with an enum type");
             return writeLiteral(self.w, self.arena.allocator(), decl.source, e);
@@ -12125,20 +12172,6 @@ fn isIntZeroText(t: []const u8) bool {
 }
 
 const isLiteralText = facts.syntax.isLiteralText;
-
-/// The float literal `text` as Zig reads it to the float of type `F`
-/// nearest its value. Zig reads a literal as a comptime_float (f128) and
-/// rounds that to `F`, and a literal closer to a tie between two floats
-/// of `F` than f128 can tell lands on the tie and rounds to the even one,
-/// though the literal lies past it: so one that would is written as the
-/// exact hexadecimal form of the nearest float, and any other as written.
-fn writeFloatLiteral(comptime F: type, w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
-    const nearest = std.fmt.parseFloat(F, text) catch unreachable;
-    const twice: F = @floatCast(std.fmt.parseFloat(f128, text) catch unreachable);
-    const Bits = @Int(.unsigned, @bitSizeOf(F));
-    if (@as(Bits, @bitCast(nearest)) != @as(Bits, @bitCast(twice))) return w.print("{x}", .{nearest});
-    return w.print("{s}{s}", .{ if (text[0] == '.') "0" else "", text });
-}
 
 /// An integer or float literal.
 fn isNumberText(t: []const u8) bool {

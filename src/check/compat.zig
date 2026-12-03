@@ -558,7 +558,7 @@ pub fn constFloatOf(source: []const u8, e: Sexp) ?f64 {
     if (e.isKind(.neg)) return -(constFloatOf(source, ir.Neg.operand(e)) orelse return null);
     const t = identAt(source, e) orelse return null;
     if (!sema.isFloatLiteralText(t)) return null;
-    return std.fmt.parseFloat(f64, t) catch null;
+    return sema.floatLiteralValue(f64, t);
 }
 
 /// `if c` with no `else`: a statement, never a value.
