@@ -841,7 +841,7 @@ pub fn numericOperands(self: *Checker, e: Sexp, op: []const u8, req: Requirement
         }
         const param = self.ctx.types.get(tv).type_var;
         try require(self, self.ctx.localSym(param), req, pos, op);
-        try requireHoldsLiteral(self, self.ctx.localSym(param), other, if (ta == .type_var) operands[1] else operands[0], pos, op);
+        try requireHoldsLiteral(self, tv, other, if (ta == .type_var) operands[1] else operands[0], pos, op);
         return tv;
     }
 
@@ -1014,9 +1014,22 @@ pub fn boundedHeader(self: *Checker, keyword: []const u8, name: []const u8, tpar
 /// A literal operand next to a generic `T` becomes a `T`, so every
 /// `T` must hold it: a float literal needs a float `T`, an integer
 /// one a `T` that holds its value.
-pub fn requireHoldsLiteral(self: *Checker, param: SymbolId, lit_ty: TypeId, lit: Sexp, pos: u32, op: []const u8) Error!void {
+pub fn requireHoldsLiteral(self: *Checker, tv: TypeId, lit_ty: TypeId, lit: Sexp, pos: u32, op: []const u8) Error!void {
+    const param = self.ctx.localSym(self.ctx.types.get(tv).type_var);
     if (ViewCheck.integerOnlyOp(lit)) |int_op| try require(self, param, .integer, self.startOf(int_op), @tagName(int_op.kind().?));
-    if (lit_ty == self.t().float_literal_id) try require(self, param, .float, pos, op);
+    if (lit_ty == self.t().float_literal_id) {
+        try require(self, param, .float, pos, op);
+        // The literal is a `T`, as it is beside an F32 or a Float: each
+        // instance reads it in its own type, so an F32's needs it in
+        // range (`checkFloatConstant`, which a `T` passes by).
+        try self.ctx.recordType(lit, tv);
+        const fits = switch (sema.cteval.foldFloat(f32, self.ctx, lit, false)) {
+            .value => |v| std.math.isFinite(v),
+            .not_finite => false,
+            .unknown => true,
+        };
+        if (!fits) try require(self, param, .wide_float, pos, op);
+    }
     if (lit_ty == self.t().int_literal_id) if (constInt(self, lit)) |v| try require(self, param, .{ .fits = v }, pos, op);
     if (CompatCheck.wholeDivision(self.ctx.source, lit)) |div| try require(self, param, .whole_division, self.startOf(div), CallCheck.sourceText(self, div));
 }
@@ -1266,7 +1279,7 @@ pub fn finishEquality(self: *Checker, e: Sexp, l: Sexp, r: Sexp, a_ty: TypeId, b
         }
         const tv = self.ctx.types.get(tv_ty).type_var;
         try require(self, self.ctx.localSym(tv), .equatable, self.startOf(l), op);
-        if (ta == .type_var) try requireHoldsLiteral(self, self.ctx.localSym(tv), b, r, self.startOf(l), op) else try requireHoldsLiteral(self, self.ctx.localSym(tv), a, l, self.startOf(l), op);
+        if (ta == .type_var) try requireHoldsLiteral(self, tv_ty, b, r, self.startOf(l), op) else try requireHoldsLiteral(self, tv_ty, a, l, self.startOf(l), op);
         return self.t().bool_id;
     }
     // Any error compares with a member of any error set, and a union
@@ -1400,7 +1413,7 @@ pub fn comparesWithOptional(self: *Checker, opt: TypeId, value: TypeId, value_no
     const widens = sema.isErrorSet(self.ctx, value) and sema.isErrorSet(self.ctx, inner) and sema.errorSubset(self.ctx, value, inner) and
         !sema.setHasFields(self.ctx, value) and !sema.setHasFields(self.ctx, inner);
     if (value != inner and !widens and !sema.readsAsStringView(self.ctx, value, inner) and !(literal and (param != null or CompatCheck.compatible(self.ctx, value, inner)))) return false;
-    if (param) |tv| try requireHoldsLiteral(self, tv, value, value_node, self.startOf(at), op);
+    if (param != null) try requireHoldsLiteral(self, inner, value, value_node, self.startOf(at), op);
     try ViewCheck.recordAdapted(self, value_node, value, inner);
     return true;
 }

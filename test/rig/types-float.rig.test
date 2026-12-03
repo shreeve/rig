@@ -294,3 +294,46 @@ test "a large float literal near a tie, with few places, is the nearest float", 
   # places, but large enough that f128 rounds it onto the tie.
   x: F32 = 63382533789304656370551331225600001e-5
   print(x.to_bits(), x > 633825337893046563705513312256.0)
+
+test "a float literal beside a type parameter's value is of that type", "true false true false true true false true true true"
+  # As beside an F32 or a Float, in a comparison, beside an optional, in
+  # a compound assignment, and as constant arithmetic: an F32 instance
+  # reads 0.1 as the F32 0.1, a Float instance as the Float 0.1.
+  fun eq[T](x: T) -> Bool
+    x == 0.1
+
+  fun gt[T](x: T) -> Bool
+    x > 0.1
+
+  fun eqo[T](x: T?) -> Bool
+    x == 0.1
+
+  fun inc[T](x: T) -> T
+    y = x
+    y += 0.1
+    y
+
+  fun le3[T](x: T) -> Bool
+    x <= 0.1 * 3.0
+
+  a: F32 = 0.1
+  b: F32? = a
+  c: F32 = 0.2
+  d: F32 = 0.3
+  print(eq(a), gt(a), eq(0.1), gt(0.1), eqo(b), inc(c) == 0.3, inc(0.2) == 0.3, le3(d), le3(0.30000000000000004), a == 0.1)
+
+fail "an F32 instance cannot take a float literal past F32's range", "cannot use `T = F32`: the generic body applies `+` to a `T` and a float literal past `F32`'s range, which `F32` cannot hold"
+  # As `x: F32 = 1.0 + 1e39` is rejected. A Float instance holds it.
+  fun g[T](x: T) -> T
+    x + 1e39
+
+  print(g(1.0), g(F32(1.0)))
+
+test "a Float instance takes a float literal past F32's range", "1e39 false"
+  fun g[T](x: T) -> T
+    x + 1e39
+
+  fun big[T](x: T) -> Bool
+    x > 1e300 * 10.0
+
+  print(g(1.0), big(1.0))
