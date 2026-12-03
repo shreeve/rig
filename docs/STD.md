@@ -4146,7 +4146,7 @@ JsonError.unexpected(at: 3)
 10
 ```
 
-`bench/json/check/compare.py` checks it against Python's `json` module on 10,511
+`bench/json/check/compare.py` checks it against Python's `json` module on 22,561
 inputs, sanitizer-clean (`bench/json/check/README.md`); the design and the
 measurements are in [docs/design/json.md](design/json.md) and
 [docs/history/records/2026-10/json/json-results.md](history/records/2026-10/json/json-results.md).

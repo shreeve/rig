@@ -835,6 +835,31 @@ test "text parse", '''
     over = text.parse_int("1x") catch |e| (0 if e == text.ParseError.overflow else 1)
     print(n, over, text.parse_int(text.trim("  64\n"))!)
 
+test "parse_float rounds long and signed numbers near a tie exactly", '''
+  14069245235905429505
+  1
+  9223372036854775808
+  9218868437227405311
+  ParseError.overflow
+  4593560419847042655
+  13830554455654793216
+  19219681132044
+  9223391256535907852
+'''
+  # Each the bits of the float nearest it, as tools/fp-diff.py's exact
+  # reference gives them: just past a tie (2^53 + 1, half the least
+  # subnormal) with the sign either way, the last finite text and the
+  # first past it, 30 digits, an exponent with many leading zeros, and a 19-digit
+  # number std.json's Eisel-Lemire leaves undecided, signed and not.
+
+  use std.text
+
+  for s in ["-9007199254740993.0000000000000000000000001", "2.4703282292062327208828439643411068618252990130716238221279284125033775364e-324", "-2.4703282292062327208828439643411068618252990130716238221279284125033775363e-324", "1.7976931348623158e308", "-1.7976931348623159e308", "123456789012345678901234567890e-30", "-0.0000000000000000000000000000001e+00000000000000000000000000031", "9495784171365944765e-329", "-9495784171365944765e-329"]
+    x = text.parse_float(s) catch |e|
+      print(e)
+      continue
+    print(x.to_bits())
+
 fail "text parse fails", "5:5: fallible call to `text.parse_int` must be wrapped with `!` (propagate) or `catch` (handle)", "6:6: `!` needs a fallible operand; this expression has type `Int?` and cannot fail", "7:61: no member `empty` on type `std.text.ParseError`", errors: 3
   # std.text's parsers can fail, and say so: a call handles the failure or
   # propagates it, a search that cannot fail takes neither, and the

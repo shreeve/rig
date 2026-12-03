@@ -1,0 +1,32 @@
+# The Rig half of tools/fp-diff.py: reads the lines of the file its
+# argument names and prints one line for each, what Rig makes of it, for
+# the Python half to check against an exact reference.
+#
+#   w BITS   the Float of these 64 bits (as a signed Int): `print`'s text
+#            of it, then `math.shortest`'s sign, digits, and exponent
+#   v BITS   the F32 of these 32 bits: `print`'s text of it
+#   p TEXT   `text.parse_float(TEXT)`: the result's bits, or `error` and
+#            the error
+use std.file
+use std.math
+use std.os
+use std.text
+
+sub main()!
+  src = file.read(os.args()[1])! ?? String()
+  for line in text.lines(?src)
+    op = line[..2]
+    rest = line[2..]
+    if op == "w "
+      f = Float.from_bits(U64.wrap(text.parse_int(rest)!))
+      if math.shortest(f) as d
+        print(f, d.neg, d.digits, d.exp)
+      else
+        print(f, "none")
+    else if op == "v "
+      print(F32.from_bits(U32.wrap(text.parse_int(rest)!)))
+    else if op == "p "
+      x = text.parse_float(rest) catch |e|
+        print("error", e)
+        continue
+      print(x.to_bits())
