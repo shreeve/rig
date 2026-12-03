@@ -1008,11 +1008,11 @@ pub fn checkCompound(self: *Checker, kind: rig.BindingKind, target_ty: TypeId, r
         _ = try ExprCheck.checkShiftAmount(self, rhs, target_ty, spelled);
         return;
     }
-    if (tv) |param| {
+    if (tv != null) {
         // A generic `T` target takes another `T` or a literal it holds.
         const ty = try ViewCheck.synthOperandValue(self, rhs);
         if (ExprCheck.meetsTypeVar(self, target_ty, ty, req)) {
-            try ExprCheck.requireHoldsLiteral(self, param, ty, rhs, pos, spelled);
+            try ExprCheck.requireHoldsLiteral(self, target_ty, ty, rhs, pos, spelled);
         } else if (!self.isPoison(ty)) try ViewCheck.mismatch(self, rhs, target_ty, ty);
     } else try ViewCheck.checkExpr(self, rhs, target_ty);
     _ = try ExprCheck.checkDivisor(self, op, target_ty, rhs);

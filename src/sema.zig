@@ -3411,6 +3411,9 @@ pub const Requirement = union(enum) {
     /// A type that holds this integer exactly: the body combines the
     /// value with an integer literal.
     fits: Wide,
+    /// A float as wide as `Float`: the body combines the value with a
+    /// float literal, or constant float arithmetic, past F32's range.
+    wide_float,
     /// An integer wider than this many bits: the body shifts the value
     /// by a constant amount.
     shift: Wide,
@@ -3493,6 +3496,7 @@ pub const Requirement = union(enum) {
             .signed => "negation",
             .float => "a float literal",
             .fits => "an integer literal",
+            .wide_float => "a float literal past F32's range",
             .shift => "a constant shift",
             .copies => "a value that copies",
             .clones => "a value that clones",

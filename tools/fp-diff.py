@@ -25,7 +25,8 @@ definitions alone:
   literal   Rig programs whose literals are the printed floats and
             decimals near ties, some with `_`: each, as written, negated,
             times 1.0, and as a type parameter's literal (Float and F32),
-            must be the float nearest it; one past the largest float's
+            must be the float nearest it, and compared with a type
+            parameter's value (`x == lit`, `x < lit`) it is of that type; one past the largest float's
             tie must be rejected. A program that does not build is split
             until the literal Rig rejects is found and reported.
 
@@ -464,9 +465,13 @@ def rig_part(a, tmp, rnd):
     lits = [l for l in lits if l not in big]
     for i in range(0, len(lits), 500):
         results += literal_batch(rig, tmp, lits[i:i + 500], "%d" % (i // 500))
-    # Past the half-way point beyond the largest float: rejected.
+    # Past the half-way point beyond the largest float: rejected; and
+    # past F32's in a type parameter's F32 instance.
     for w, t, b in big[:40]:
         results.append(literal_rejected(rig, tmp, w, t))
+    wide = [t for w, t, b in lits if w == 64 and ref_parse(F32, t.replace("_", "")) & ~F32.sign == F32.inf]
+    for t in wide[:20]:
+        results.append(literal_rejected(rig, tmp, 32, t, generic=True))
     return results
 
 FORMATS_BY = {64: F64, 32: F32}
@@ -480,6 +485,9 @@ def literal_program(lits):
     if both:
         src.append("fun gen[T](one: T) -> [%d]T" % len(both))
         src.append("  [%s]" % ", ".join("one * " + t for _, t, _ in both))
+        # Compared with a `T`, the literal is a `T` too: equal to itself.
+        src.append("fun same[T](one: T) -> [%d]Bool" % len(both))
+        src.append("  [%s]" % ", ".join("one * %s == %s and not (one * %s < %s)" % (t, t, t, t) for _, t, _ in both))
     src.append("sub main()")
     for w, name in ((64, "Float"), (32, "F32")):
         group = [(t, b) for v, t, b in lits if v == w]
@@ -494,6 +502,9 @@ def literal_program(lits):
         want += [(64, "gen[Float] " + t, b) for _, t, b in both]
         src.append("  for g in gen(F32(1.0))\n    print(g.to_bits())")
         want += [(32, "gen[F32] " + t, ref_parse(F32, t.replace("_", ""))) for _, t, _ in both]
+        for name, one in (("Float", "1.0"), ("F32", "F32(1.0)")):
+            src.append("  for k in same(%s)\n    print(1 if k else 0)" % one)
+            want += [(64 if name == "Float" else 32, "same[%s] %s == %s" % (name, t, t), 1) for _, t, _ in both]
     return "\n".join(src) + "\n", want
 
 def literal_batch(rig, tmp, lits, tag):
@@ -514,17 +525,21 @@ def literal_batch(rig, tmp, lits, tag):
     out = lines_of(r.stdout)
     if len(out) != len(want):
         return [("rig literal", 64, path, ["prints %d lines, want %d" % (len(out), len(want))])]
-    return [("rig literal", w, t, [] if int(got) == b else ["reads as bits %x, want %x" % (int(got), b)])
+    return [("rig literal", w, t, [] if int(got) == b else ["is false" if t.startswith("same[") else "reads as bits %x, want %x" % (int(got), b)])
             for (w, t, b), got in zip(want, out)]
 
-def literal_rejected(rig, tmp, w, t):
-    """A literal past the largest float of its type must be rejected."""
+def literal_rejected(rig, tmp, w, t, generic=False):
+    """A literal past the largest float of its type must be rejected, also
+    as a type parameter's literal in an F32 instance (`generic`)."""
     path = os.path.join(tmp, "big.rig")
     with open(path, "w") as f:
-        f.write("sub main()\n  x: %s = %s\n  print(x)\n" % ("Float" if w == 64 else "F32", t))
+        if generic:
+            f.write("fun g[T](x: T) -> T\n  x + %s\n\nsub main()\n  print(g(F32(1.0)))\n" % t)
+        else:
+            f.write("sub main()\n  x: %s = %s\n  print(x)\n" % ("Float" if w == 64 else "F32", t))
     r = subprocess.run([rig, "check", path], capture_output=True, cwd=tmp)
-    ok = r.returncode != 0 and (b"too large" in r.stderr or b"does not fit" in r.stderr)
-    return ("rig literal range", w, t, [] if ok else ["accepted, though it is past the largest float"])
+    ok = r.returncode != 0 and any(m in r.stderr for m in (b"too large", b"does not fit", b"past `F32`'s range"))
+    return ("rig literal range", w, ("g[F32] " if generic else "") + t, [] if ok else ["accepted, though it is past the largest float"])
 
 def lines_of(stdout):
     out = stdout.decode().split("\n")
