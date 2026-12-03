@@ -3823,6 +3823,14 @@ test "a float literal fits F32 when it rounds to a finite F32", "3.4028235e38 tr
   y: F32 = -3.4028235677973366e38
   print(x, x == F32.max, y, y == F32.min)
 
+test "an F32 literal just below the tie past F32.max is F32.max", "3.4028235e38 -3.4028235e38 3.4028235e38"
+  # Below the half-way point to 2^128 by less than f128 tells apart: it
+  # fits, and is F32.max, also negated and in arithmetic.
+  a: F32 = 3.402823567797336616375393954581425684479999e38
+  b: F32 = -3.402823567797336616375393954581425684479999e38
+  c: F32 = 3.4028235677973366163753939545814256844799e38 * 1.0
+  print(a, b, c)
+
 fail "a float literal past F32's last tie does not fit", "1:10: float literal `3.40282356779733661637539395458142568448e38` does not fit in `F32`", "2:11: float literal `3.4028236e38` does not fit in `F32`"
   a: F32 = 3.40282356779733661637539395458142568448e38
   b: F32 = -3.4028236e38
