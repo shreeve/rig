@@ -95,6 +95,11 @@ pub const Fiber = struct {
     /// slots are full goes to the ring's tail (`wakeMade`). Only the
     /// fiber's own thread reads or writes it.
     made_spills: u8 = 0,
+    /// Whether a task it made woke a sleeping worker (`wakeForMade`) since
+    /// it last slept in a wait or ran a task it waits for inline, as
+    /// `made_spills` counts: a burst wakes one worker, its first task's.
+    /// Only the fiber's own thread reads or writes it.
+    made_woke: bool = false,
     /// What its worker does once it has switched away for good: publish
     /// its end (`Header`), or nothing for `main`.
     done: ?*const fn (*Fiber) void = null,
@@ -445,7 +450,8 @@ fn currentOf() ?*Fiber {
 /// Make `f` ready to run, next on this worker: in its "run next" slot,
 /// whose fiber before it moves to the ring, where it waits behind `f`,
 /// so a worker asleep is woken for that one when none is looking
-/// (`notifyNew`). Filling the slot wakes no worker: this one runs `f`
+/// (`notifyNew`). Filling the slot wakes no worker, but for a task made
+/// that is not a fork (`wakeForMade`): this one runs `f`
 /// next when it woke `f` itself, from its poller or a timer as it looks
 /// for work, at a task's end, or at a yield check, which yields to it
 /// when no idle worker could take it (`servicing`, `leftToIdle`); and a
@@ -565,9 +571,54 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
         if (w.current == null) w.quiet_fill = true;
         return countQuiet();
     }
+    // A task made into an empty slot, its maker running on, wakes a
+    // sleeping worker when none looks, which takes it from the slot
+    // (`stealNext`), as Go's `newproc` calls `wakep` (`wakeForMade`).
+    if (kind == .made) wakeForMade(w.current.?);
     // After the slot is filled, so a worker that cleared `waiting` either
     // sees the slot full or sees the flag clear here (`takeWaiting`).
     if (waiting.load(.seq_cst) == 0) waiting.store(1, .monotonic);
+}
+
+/// For a task just made into an empty "run next" slot by `maker`, which
+/// runs on (`wakeQueued`): wake one sleeping worker, unless none sleeps,
+/// one already looks for work (`notify`), or a task `maker` made woke
+/// one since it last waited (`Fiber.made_woke`), as Go's `newproc` calls
+/// `wakep` while a processor is idle and no thread spins. The woken
+/// worker takes the task from the slot after `steal_next_after`, so a
+/// task made and waited for at once still runs on its maker's worker by
+/// handoff, and, once it finds work, wakes the next while more waits
+/// (`loop`, `workPending`): a `par` call's helpers, or a burst of
+/// `Tasks.add`, spread from the first. Without it the task waited for
+/// its maker to wait or reach a yield check, or for the monitor's stop,
+/// which, the workers having slept, came late or never: on the Mac a
+/// task made by a fiber that computed on 3 ms started as its maker
+/// waited, 3 ms late (bench/tasks/wake.rig; 9 µs with the wake), Trig's
+/// early bind task 0.1 to 1.8 ms late, and `par` on four workers, its
+/// helpers all in the slots, ran on one worker until then (3.3 ms
+/// against 0.86 with the wake).
+///
+/// One wake a burst: a kick costs the maker a system call and, on the
+/// Mac, about 3 µs, and a maker that makes a task between stretches of
+/// its own work, each taken by a worker that sleeps in between
+/// (bench/tasks `produce`), woke one a task and ran 12% slower; with
+/// one a burst it runs as before, the worker woken taking each next
+/// task from the slot as it finishes the last. Waits reset the flag
+/// where they reset `made_spills`. While every worker runs, it costs one
+/// load and a branch.
+///
+/// Forks are left out: a fork is waited for in its maker's frame, most
+/// often at once, as `chain`'s and a fork-join's halves are, so a wake
+/// for each, the maker waiting between, would cost a kick a fork while
+/// the woken worker found nothing; the monitor spreads forks over idle
+/// workers instead (`watchSlices`). So is a fiber woken into a slot,
+/// which its waker most often waits for soon after, as two tasks that
+/// answer each other do (`wake`).
+inline fn wakeForMade(maker: *Fiber) void {
+    if (sleepers.count.load(.monotonic) == 0 or maker.made_woke) return;
+    if (searching.load(.seq_cst) != 0) return;
+    maker.made_woke = true;
+    @call(.never_inline, notify, .{});
 }
 
 /// Where a worker puts the fibers one batch makes ready: the events of
@@ -1946,6 +1997,7 @@ fn commitWaitIn(epoch: u32, deadline: ?i96) void {
     const f = current().?;
     // Its next tasks made are a burst of their own (`wakeMade`).
     f.made_spills = 0;
+    f.made_woke = false;
     if (deadline) |d| {
         f.wait.timer.due = d;
         f.wait.timer_epoch = epoch;
@@ -4664,7 +4716,8 @@ fn runFiber(w: *Worker, f: *Fiber) void {
 /// As `w` switches to a fiber, at its loop or by a handoff: when other
 /// work still waits in its "run next" slots or its ring while a worker
 /// sleeps and none looks for work, wake one for it (`notify`). A fiber
-/// made ready into a slot wakes no worker (`wakeIn`), and a fiber that
+/// woken into a slot, or a fork made there, wakes no worker (`wakeIn`),
+/// a task made wakes one only while none looks (`wakeForMade`), and a fiber that
 /// makes several tasks and waits for the first, or for anything, leaves
 /// the others there as its worker runs on: the woken worker takes them
 /// (`stealNext`). A build preempted by signal has no yield check that
@@ -6390,6 +6443,7 @@ fn handoff(w: *Worker, h: *Header, cancel: ?*const std.atomic.Value(bool), compt
     pausePoint();
     // It sleeps as it hands its worker over (`commitWaitIn`).
     waiter.made_spills = 0;
+    waiter.made_woke = false;
     const e = if (cancel != null) beginWait(true) else beginPlainWait(waiter);
     if (cancel) |c| if (c.load(.seq_cst)) return;
     // Taken by a worker with nothing else to do meanwhile: wait for it the
@@ -6497,7 +6551,10 @@ fn runHere(h: *Header, cancel: ?*const std.atomic.Value(bool), task_cancel: ?*st
     // The task makes its own bursts, as one handed the worker does, and
     // the waiter has waited when it ends (`endInline`, `handoff`). Read
     // first, so the common run, with no burst behind it, stores nothing.
-    if (f.made_spills != 0) f.made_spills = 0;
+    if (f.made_spills != 0 or f.made_woke) {
+        f.made_spills = 0;
+        f.made_woke = false;
+    }
     // A cancel of the waiter that came after its look above: the task
     // starts canceled, as the waiter's wait would have passed it on.
     if (cancel) |c| if (c.load(.seq_cst)) if (task_cancel) |t| t.store(true, .seq_cst);
@@ -6522,7 +6579,10 @@ pub fn endInline(f: *Fiber, in: *Inline) void {
     f.home = in.home;
     f.held = in.held;
     f.inline_top = in.parent;
-    if (f.made_spills != 0) f.made_spills = 0;
+    if (f.made_spills != 0 or f.made_woke) {
+        f.made_spills = 0;
+        f.made_woke = false;
+    }
     if (in.parent) |p| p.child = null;
     in.header.fiber.host.store(null, .seq_cst);
 }
@@ -9707,7 +9767,49 @@ test "a look at a poller leaves its kick for the worker that sleeps in it" {
     try std.testing.expect(nowNs() - start < std.time.ns_per_s);
 }
 
-test "a run-next fiber that wakes no worker is handed on at its maker's next recursive check" {
+test "a task made into an empty run-next slot wakes a sleeping worker, which runs it beside its maker with no check" {
+    if (builtin.target.os.tag != .macos and builtin.target.os.tag != .linux) return error.SkipZigTest;
+    const Run = struct {
+        var child_on = std.atomic.Value(?*Worker).init(null);
+        var ok = false;
+        const Unit = struct {};
+        fn child(_: *Unit) u8 {
+            child_on.store(me(), .seq_cst);
+            return 0;
+        }
+        fn first(_: *anyopaque) callconv(.c) void {
+            _ = workersRunning();
+            // Rounds go on until one makes the task while the other
+            // worker sleeps, or ten have not: that worker may be between
+            // its search and its sleep, counted busy, as the task is made.
+            var rounds: u32 = 0;
+            while (rounds < 10 and !ok) : (rounds += 1) {
+                testNapUntilOthersSleep();
+                const home = me();
+                child_on.store(null, .seq_cst);
+                const j = spawn(u8, Unit, child, .{}, .{}, false, false, false).job;
+                // Computing with no yield check, as a build preempted by
+                // signal does between the monitor's stops (no monitor
+                // stops a test's fiber): the task runs beside it only if
+                // its making woke the other worker.
+                const until = nowNs() + 2 * std.time.ns_per_s;
+                while (child_on.load(.seq_cst) == null and nowNs() < until) std.atomic.spinLoopHint();
+                const on = child_on.load(.seq_cst);
+                ok = on != null and on != home and me() == home;
+                _ = j.join();
+                j.free();
+            }
+        }
+    };
+    workers_override.* = 2;
+    defer workers_override.* = null;
+    const s = takeStack();
+    var dummy: u8 = 0;
+    runMain(&dummy, Run.first, s.top(), .{});
+    try std.testing.expect(Run.ok);
+}
+
+test "a run-next fork, which wakes no worker, is handed on at its maker's next recursive check" {
     if (builtin.target.os.tag != .macos and builtin.target.os.tag != .linux) return error.SkipZigTest;
     const Run = struct {
         var ran = std.atomic.Value(bool).init(false);
@@ -9720,7 +9822,9 @@ test "a run-next fiber that wakes no worker is handed on at its maker's next rec
         fn first(_: *anyopaque) callconv(.c) void {
             _ = workersRunning();
             testNapUntilOthersSleep();
-            const j = spawn(u8, Unit, mark, .{}, .{}, false, false, false).job;
+            // A fork: a task that is not one wakes the sleeper
+            // (`wakeForMade`), which would take it before any check.
+            const j = spawn(u8, Unit, mark, .{}, .{}, false, false, true).job;
             // Computing in recursion: each call reads `waiting`, as
             // `rt.tickCall` does.
             const until = nowNs() + 2 * std.time.ns_per_s;
@@ -10005,8 +10109,9 @@ test "tasks made in turn and waited for in order start on the idle workers, woke
                 begun.store(0, .seq_cst);
                 test_spreads.store(0, .seq_cst);
                 // All four wait in this worker's "run next" slots, which
-                // no sleeper looks in, and filling them wakes no worker
-                // (`wakeIn`).
+                // no sleeper looks in: the first's making wakes one
+                // worker (`wakeForMade`), which counts as looking, so the
+                // rest wake none.
                 const j1 = spawn(u8, Unit, lead, .{}, .{}, false, false, false).job;
                 const j2 = spawn(u8, Unit, rest, .{}, .{}, false, false, false).job;
                 const j3 = spawn(u8, Unit, rest, .{}, .{}, false, false, false).job;

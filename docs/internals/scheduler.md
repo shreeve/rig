@@ -339,8 +339,31 @@ worker after.
   circle: a new one takes the slot after the newest, which holds the
   oldest or nothing, by one swap, and the oldest it displaces goes to
   the ring. The worker runs the newest,
-  at most 3 in a row. Filling a slot wakes no worker (`sched.wake`); the
-  task pushed out to the ring does, when none is looking. Of the tasks
+  at most 3 in a row. Filling a slot with a fiber woken, or with a fork,
+  wakes no worker (`sched.wake`); the task pushed out to the ring does,
+  when none is looking. A task made that is not a fork, its maker
+  running on, wakes one sleeping worker when none is looking, as Go's
+  `newproc` calls `wakep` (`sched.wakeForMade`), once a burst: a task
+  its maker made since it last waited that woke one wakes no other
+  (`Fiber.made_woke`). The woken worker takes the task from the slot
+  after 3 µs (`sched.stealNext`, below), so a task made and waited for
+  at once still runs by handoff, and once it finds work wakes the next
+  while more waits, so a `par` call's helpers spread from the first.
+  While every worker runs it costs one load and a branch. Before, such
+  a task waited for its maker to wait or reach a yield check, or for
+  the monitor's stop, which, the workers having slept, came late or
+  never: on the Mac a task made by a fiber that computed on for 3 ms
+  started 3 ms late (`bench/tasks/wake.rig`; 9 µs with the wake), Trig's
+  early bind task 0.1 to 1.8 ms late, and a `par` call on four workers,
+  whose helpers all fit in the slots, ran on one worker until its maker
+  waited (`wake.rig`'s `par` at four workers, 0.8 ms of work a worker:
+  3.3 ms, 0.86 with the wake). A wake for every task made cost a maker
+  that makes one between stretches of its own work a kick each, about
+  3 µs on the Mac: `produce` ran 12% slower. A fork, waited for in its
+  maker's frame and most often at once, as in `chain` and a fork-join,
+  is left to the monitor, which spreads forks over idle workers
+  (Preemption, below), and a fiber woken is most often waited for by
+  its waker soon after, as two tasks that answer each other are. Of the tasks
   one look at a poller, or one firing of timers, makes ready, only the
   first takes a slot; the rest go to the ring, where a worker woken as
   this one switches to the first (`sched.spread`) steals them at once,
@@ -371,8 +394,9 @@ worker after.
   worker for them when none is looking (`sched.spread`). So tasks made
   in turn and waited for in order, as Trig makes its checkers, start at
   once on the idle workers, where they waited about 1 ms for the
-  monitor's stop; a maker that makes one task and goes on computing
-  hands it on at that stop. A worker with nothing else to steal
+  monitor's stop; a maker that makes one fork and goes on computing
+  hands it on at that stop (a task made that is not a fork wakes a
+  worker as it is made, above). A worker with nothing else to steal
   also takes the oldest task left in another's slots 3 µs
   (`sched.stealNext`), as Go takes a `runnext`. A task made while
   every slot is full takes the newest's slot and moves the newest to the

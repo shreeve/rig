@@ -1,0 +1,81 @@
+# How long a task made while the other workers sleep waits to start
+# (docs/internals/scheduler.md, "Queues"). Each round lets every worker
+# go to sleep, then makes a task that reads the clock as it starts and
+# computes on, never waiting, for SPIN_US: the task's start lag is the
+# time from its making to that reading.
+#
+# - `made`: a task added to a set, `!ts.add(stamp()&)`, as Trig makes
+#   its early bind task.
+# - `fork`: a fork, `t = stamp()&`, waited for in its maker's frame.
+# - `par`: `par.map` over PAR_ITEMS items of ITEM_US each, from rest:
+#   its wall time, which a ramp at width one stretches.
+#
+# Prints `NAME NS` per round.
+
+use std.hint
+use std.os
+use std.par
+use std.time
+
+ROUNDS = 100
+NAP_MS = 3
+SPIN_US = 3000
+PAR_ITEMS = 64
+ITEM_US = 50
+
+fun now() -> Int
+  Int(time.since_start().ns())
+
+fun stamp() -> Int
+  now()
+
+# Compute until the clock reaches `until`, never waiting: a few
+# microseconds of arithmetic between reads, so a signal finds the fiber
+# in the program's own code, as it finds a real computation.
+fun spin_until(until: Int) -> Int
+  n = hint.opaque(1)
+  while now() < until
+    for i in 0..2000
+      n = (n + i * 7) % 1000003
+  n
+
+fun item(i: Int) -> Int
+  spin_until(now() + ITEM_US * 1000) + i
+
+sub nap()
+  time.sleep(ms: NAP_MS) catch panic("sleep failed")
+
+sub made()
+  for 0..ROUNDS
+    nap()
+    ts = Tasks[Int]()
+    t0 = now()
+    !ts.add(stamp()&)
+    spin_until(t0 + SPIN_US * 1000)
+    xs = >ts
+    print("made", xs[0] - t0)
+
+sub fork()
+  for 0..ROUNDS
+    nap()
+    t0 = now()
+    t = stamp()&
+    spin_until(t0 + SPIN_US * 1000)
+    print("fork", >t - t0)
+
+sub par_map()
+  items: List[Int] = List()
+  for i in 0..PAR_ITEMS
+    !items.push(i)
+  for 0..ROUNDS
+    nap()
+    t0 = now()
+    out = par.map(?items, item)
+    print("par", now() - t0, out.len)
+
+sub main()
+  args = os.args()
+  which = args[1] if args.len > 1 else "all"
+  made() if which == "all" or which == "made"
+  fork() if which == "all" or which == "fork"
+  par_map() if which == "all" or which == "par"

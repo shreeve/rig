@@ -61,6 +61,18 @@ task that makes tasks between its own work runs: the time to its own last
 step is its own work's alone when idle workers take what it makes,
 and more when each task it makes displaces it.
 
+`wake.rig`, Rig alone and not part of the driver, measures how soon a
+task starts once made while the other workers sleep, its maker
+computing on: a task added to a set (`made`), a fork (`fork`), and a
+`par.map` from rest (`par`, its wall time). It prints `NAME NS` a round;
+run it as is and with `RIG_WORKERS=4`, where `par`'s helpers all fit in
+the "run next" slots (docs/internals/scheduler.md, "Queues").
+
+```sh
+bin/rig build --release bench/tasks/wake.rig -o /tmp/wake
+/tmp/wake; RIG_WORKERS=4 /tmp/wake
+```
+
 ## The rules
 
 So the numbers compare like with like:
