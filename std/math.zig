@@ -1,6 +1,7 @@
 //! `std.math`: the Float functions and `pow`, on Zig's builtins and `std.math`.
 
 const std = @import("std");
+const rig = @import("../runtime.zig");
 
 pub fn sqrt(x: f64) f64 {
     return @sqrt(x);
@@ -68,13 +69,8 @@ pub fn power_of(comptime T: type, base: T, power: T) T {
 /// The shortest decimal of a finite `x`, with trailing zeros moved into the
 /// exponent: its digits in the low 64 bits, and its exponent's in the high.
 pub fn shortest_bits(x: f64) u128 {
-    const d = std.fmt.float.binaryToDecimal(u64, @as(u64, @bitCast(x)), 52, 11, false, &std.fmt.float.Backend64_TablesFull);
-    if (d.mantissa == 0) return 0;
-    var m = d.mantissa;
-    var e: i64 = d.exponent;
-    while (m % 10 == 0) {
-        m /= 10;
-        e += 1;
-    }
-    return @as(u128, @as(u64, @bitCast(e))) << 64 | m;
+    if (x == 0) return 0;
+    const d = rig.fp.shortest(x);
+    const e: i64 = d.e;
+    return @as(u128, @as(u64, @bitCast(e))) << 64 | d.m;
 }

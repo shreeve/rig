@@ -129,6 +129,14 @@ pub const ordered_source = @embedFile("ordered.zig");
 /// written beside the runtime.
 pub const unordered_filename = "rig/unordered.zig";
 pub const unordered_source = @embedFile("unordered.zig");
+/// Float formatting and parsing (`src/fp/`, Zig's coming
+/// `std.fmt.float`, vendored), written beside the runtime.
+pub const fp_files = [_]struct { path: []const u8, source: []const u8 }{
+    .{ .path = "rig/fp/fp.zig", .source = @embedFile("fp/fp.zig") },
+    .{ .path = "rig/fp/fp_bigint.zig", .source = @embedFile("fp/fp_bigint.zig") },
+    .{ .path = "rig/fp/pow10_f64.zig", .source = @embedFile("fp/pow10_f64.zig") },
+    .{ .path = "rig/fp/pow10_f128.zig", .source = @embedFile("fp/pow10_f128.zig") },
+};
 /// The rules of arithmetic (`src/arith.zig`) and the names
 /// (`src/names.zig`) the compiler shares with the runtime, written beside
 /// it.
