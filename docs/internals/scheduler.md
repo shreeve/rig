@@ -344,7 +344,7 @@ worker after.
   when none is looking. A task made that is not a fork (a fork is a
   task whose record the compiler put in its maker's frame, which waits
   for it there: `t = f(x)&` named after only by `>t`, with a record of
-  1 KiB or less; `Fiber.fork`), its maker running on, wakes one sleeping
+  1 KiB or less, never an actor's method; `Fiber.fork`), its maker running on, wakes one sleeping
   worker when one sleeps and none looks, as Go's `newproc` calls `wakep`
   (`sched.wakeForMade`). The woken worker takes the task from the slot
   after 3 µs (`sched.stealNext`, below), so a task made and waited for
@@ -354,22 +354,24 @@ worker after.
   already looked at the maker's slots, the maker's notice
   (`sched.made_owed`), which the last searcher reads as it stops and a
   worker reads as it goes to sleep, sends it back to look, or the maker,
-  finding no searcher, wakes one itself. Only a worker between its
-  search's end and its sleep, while every other runs, can miss the task,
-  which then waits as before, for the monitor that looks every
-  millisecond while a worker runs. A maker wakes at most one worker in
-  1 to 2 ms by the monitor's clock (`made_wake_every`, `monitor_now`;
-  no system call) until it sleeps in a wait: a kick costs it
+  finding no searcher, wakes one itself. The notice is left even when
+  the bound below keeps the maker from waking one. Only a worker between
+  its search's end and its sleep, while every other runs, can miss the
+  task, which then waits for the maker's next yield check, or for the
+  monitor's stop, within about a millisecond while workers run and up to
+  about 10 ms just after every worker idled. A maker wakes at most one
+  worker in 1 to 2 ms by the monitor's clock (`made_wake_every`,
+  `monitor_now`; no system call) until it sleeps in a wait: a kick costs it
   a system call, about 3 µs on the Mac, and a wake for every task made
   cost `produce`, whose maker makes a task between stretches of its own
   work, 12%. While every worker runs it costs two loads and a branch.
-  Before, such a task waited for its maker to wait or reach a yield
+  Without the wake, such a task waits for its maker to wait or reach a yield
   check, or for the monitor's stop, which, the workers having slept,
-  came late or never: on the Mac a task made by a fiber that computed on
-  for 3 ms started 3 ms late (`bench/tasks/wake.rig`; 9 µs with the
+  comes late or never: on the Mac a task made by a fiber that computes on
+  for 3 ms starts 3 ms late (`bench/tasks/wake.rig`; 9 µs with the
   wake), Trig's early bind task 0.1 to 1.8 ms late, and a `par` call on
-  four workers, whose helpers all fit in the slots, ran on one worker
-  until its maker waited (`wake.rig`'s `par` at four workers, 0.8 ms of
+  four workers, whose helpers all fit in the slots, runs on one worker
+  until its maker waits (`wake.rig`'s `par` at four workers, 0.8 ms of
   work a worker: 3.3 ms, 0.86 with the wake). A fork, waited for in its
   maker's frame and most often at once, as in `chain` and a fork-join,
   is left to the monitor, which spreads forks over idle workers
