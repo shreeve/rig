@@ -17202,13 +17202,15 @@ pub fn zigMisreadsFloatLiteral(comptime F: type, text: []const u8) bool {
     return @as(Bits, @bitCast(value)) != @as(Bits, @bitCast(zig));
 }
 
-/// Whether f128's reading of the plain decimal `text`, `m * 10^q` with `m`
-/// its significant digits, cannot land on a tie of `F` it is not on, so
-/// the f128 parse (some microseconds) is not needed. For q >= 0 it is
-/// exact in f128 when m * 5^q < 2^113. For q = -k < 0, a value not on a
-/// tie M / 2^j of `F` (M below 2^(p+1), p the bits of `F`'s significand)
-/// is at least 1 / (10^k * 2^j) from it, relatively 1 / (M * 10^k) or
-/// more, past f128's half step of 2^-113 when 10^k <= 2^(112 - p).
+/// Whether f128's reading of the plain decimal `text`, `x = m * 10^q`
+/// with `m` its significant digits, cannot land on a tie of `F` it is not
+/// on, so the f128 parse (some microseconds) is not needed. For q >= 0, x
+/// is exact in f128 when m * 5^q < 2^113. For q = -k < 0, take a tie
+/// M * 2^g of `F` (M below 2^(p+1), p the bits of `F`'s significand) that
+/// x is not on: for g < 0, x is at least 1 / (10^k * 2^-g) from it,
+/// relatively 1 / (M * 10^k) or more; for g >= 0, at least 1 / 10^k,
+/// relatively 1 / (x * 10^k) >= 1 / m or more. Both are past f128's half
+/// step of 2^-113 when 10^k * 2^(p+1) <= 2^112 and m < 2^112.
 fn f128ReadsExactly(comptime F: type, text: []const u8) bool {
     const max_k: u32 = if (F == f32) 26 else 17;
     var m: u128 = 0;
@@ -17248,7 +17250,7 @@ fn f128ReadsExactly(comptime F: type, text: []const u8) bool {
         m /= 10;
         q += 1;
     }
-    if (q < 0) return -q <= max_k;
+    if (q < 0) return -q <= max_k and m < 1 << 112;
     var v = m;
     var k: i64 = 0;
     while (k < q) : (k += 1) {

@@ -288,3 +288,9 @@ test "a float literal as a default or a fill is the nearest float", "90071992547
   ys = [3 of 9007199254740993.0000000000000000000000001]
   zs: [2]F32 = [2 of 16777217.000000000000000000000000000001]
   print(P().v, h(), ys[0], zs[0])
+
+test "a large float literal near a tie, with few places, is the nearest float", "1895825409 true"
+  # 2^99 + 2^75, half-way between two F32s, and 1e-5 more: only five
+  # places, but large enough that f128 rounds it onto the tie.
+  x: F32 = 63382533789304656370551331225600001e-5
+  print(x.to_bits(), x > 633825337893046563705513312256.0)
