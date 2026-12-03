@@ -6,6 +6,16 @@
 #
 # - `made`: a task added to a set, `!ts.add(stamp()&)`, as Trig makes
 #   its early bind task.
+# - `strand`: as `made`, but its maker first makes a task that is not a
+#   fork and waits for it at once (`v = <u; >v`), so it runs that one
+#   itself, then computes GAP_US, long enough for a worker its first
+#   task woke to sleep again: a maker that ran its own task lately is
+#   taken to wait for what it makes soon (`sched.wakeForMade`,
+#   `Fiber.made_quiet`).
+# - `pair`: two tasks made back to back, neither waited for until its
+#   maker has computed SPIN_US: the second's lag (`pair`) and the
+#   first's (`pairA`). The first's making takes the maker's one wake; the
+#   worker it wakes, finding the second left, wakes the next.
 # - `fork`: a fork, `t = stamp()&`, waited for in its maker's frame.
 # - `par`: `par.map` over PAR_ITEMS items of ITEM_US each, from rest:
 #   its wall time, which a ramp at width one stretches.
@@ -28,6 +38,7 @@ COST_ROUNDS = 20
 CHAIN = 10000
 NAP_MS = 3
 SPIN_US = 3000
+GAP_US = 300
 PAR_ITEMS = 64
 ITEM_US = 50
 
@@ -72,6 +83,32 @@ sub made()
     spin_until(t0 + SPIN_US * 1000)
     xs = >ts
     print("made", xs[0] - t0)
+
+sub strand()
+  for 0..ROUNDS
+    nap()
+    u = leaf(0)&
+    v = <u
+    first = >v
+    spin_until(now() + GAP_US * 1000)
+    ts = Tasks[Int]()
+    t0 = now()
+    !ts.add(stamp()&)
+    spin_until(t0 + SPIN_US * 1000)
+    xs = >ts
+    print("strand", xs[0] - t0 + first)
+
+sub pair()
+  for 0..ROUNDS
+    nap()
+    ts = Tasks[Int]()
+    t0 = now()
+    !ts.add(stamp()&)
+    !ts.add(stamp()&)
+    spin_until(t0 + SPIN_US * 1000)
+    xs = >ts
+    print("pairA", xs[0] - t0)
+    print("pair", xs[1] - t0)
 
 sub fork()
   for 0..ROUNDS
@@ -121,6 +158,8 @@ sub main()
   args = os.args()
   which = args[1] if args.len > 1 else "all"
   made() if which == "all" or which == "made"
+  strand() if which == "all" or which == "strand"
+  pair() if which == "all" or which == "pair"
   fork() if which == "all" or which == "fork"
   par_map() if which == "all" or which == "par"
   chains() if which == "all" or which == "chains"

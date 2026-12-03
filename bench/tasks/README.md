@@ -63,7 +63,10 @@ and more when each task it makes displaces it.
 
 `wake.rig`, Rig alone and not part of the driver, measures how soon a
 task starts once made while the other workers sleep, its maker
-computing on: a task added to a set (`made`), a fork (`fork`), and a
+computing on: a task added to a set (`made`), the same after its maker
+ran a task of its own and computed 300 µs (`strand`), two tasks made
+back to back (`pair`, the second's lag; `pairA`, the first's), a fork
+(`fork`), and a
 `par.map` from rest (`par`, its wall time), and what loops of tasks made
 and waited for at once cost meanwhile: a fork (`chain`), a task moved to
 another name before its wait (`moved`), and an actor's method as a task
