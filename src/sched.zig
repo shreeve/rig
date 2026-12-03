@@ -67,6 +67,8 @@ comptime {
         watch_thread,
         watch_word,
         monitor_looks,
+        monitor_now,
+        made_owed,
         exit_state,
     };
 }
