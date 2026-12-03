@@ -6513,8 +6513,14 @@ pub const Emitter = struct {
         if (name[0] == '\'') return writeSingleQuoted(self.w, name);
         if (facts.syntax.isFloatLiteralText(name)) {
             // Typed, so arithmetic on literals rounds like run-time Float math.
-            try self.writeAsOpen(self.typeOf(sexp) orelse self.facts.types.float_id);
-            return self.w.print("{s}{s})", .{ if (name[0] == '.') "0" else "", name });
+            const ty = self.typeOf(sexp) orelse self.facts.types.float_id;
+            try self.writeAsOpen(ty);
+            switch (self.floatBitsOf(ty)) {
+                32 => try writeFloatLiteral(f32, self.w, name),
+                64 => try writeFloatLiteral(f64, self.w, name),
+                else => try self.w.print("{s}{s}", .{ if (name[0] == '.') "0" else "", name }),
+            }
+            return self.w.writeAll(")");
         }
         if (isLiteralText(name)) return self.w.writeAll(name);
         // A built-in type named in an expression: `Endian.big`.
@@ -6526,6 +6532,17 @@ pub const Emitter = struct {
             return self.w.writeAll(")");
         }
         try self.writeModuleName(name);
+    }
+
+    /// The width of the float type `ty` is, or holds as an optional; 0
+    /// for any other type.
+    fn floatBitsOf(self: *Emitter, ty: TypeId) u16 {
+        return switch (self.facts.types.get(ty)) {
+            .float_literal => 64,
+            .float => |f| if (f.bits == 0) 64 else f.bits,
+            .optional => |inner| self.floatBitsOf(inner),
+            else => 0,
+        };
     }
 
     /// A module constant, or a generic type's value parameter: a
@@ -12108,6 +12125,20 @@ fn isIntZeroText(t: []const u8) bool {
 }
 
 const isLiteralText = facts.syntax.isLiteralText;
+
+/// The float literal `text` as Zig reads it to the float of type `F`
+/// nearest its value. Zig reads a literal as a comptime_float (f128) and
+/// rounds that to `F`, and a literal closer to a tie between two floats
+/// of `F` than f128 can tell lands on the tie and rounds to the even one,
+/// though the literal lies past it: so one that would is written as the
+/// exact hexadecimal form of the nearest float, and any other as written.
+fn writeFloatLiteral(comptime F: type, w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
+    const nearest = std.fmt.parseFloat(F, text) catch unreachable;
+    const twice: F = @floatCast(std.fmt.parseFloat(f128, text) catch unreachable);
+    const Bits = @Int(.unsigned, @bitSizeOf(F));
+    if (@as(Bits, @bitCast(nearest)) != @as(Bits, @bitCast(twice))) return w.print("{x}", .{nearest});
+    return w.print("{s}{s}", .{ if (text[0] == '.') "0" else "", text });
+}
 
 /// An integer or float literal.
 fn isNumberText(t: []const u8) bool {

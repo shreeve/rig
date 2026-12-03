@@ -237,3 +237,13 @@ test "float own order", "false true .equal .less"
   rs = [a, b]
   sort.sort(!rs)
   print(a < b, b < a, a.order(?a), rs[0].value.total_order(?rs[1].value))
+
+test "a float literal is the nearest float, even just past a tie", "9007199254740994.0 16777218.0 5e-324 0.1"
+  # Each literal lies just above the half-way point between two floats
+  # (2^53 + 1, 2^24 + 1, half the least subnormal), closer than the 113
+  # bits of Zig's comptime_float tell apart: read there and rounded
+  # again, each would round down to the even float.
+  a = 9007199254740993.0000000000000000000000001
+  b: F32 = 16777217.000000000000000000000000000001
+  c = 2.4703282292062327208828439643411068618252990130716238221279284125033775364e-324
+  print(a, b, c, 0.1)
