@@ -9063,11 +9063,12 @@ test "a timer stays covered when the sleeper that woke for an earlier one leaves
                 if (!spinFor(w, null, nowNs() + 100 * std.time.ns_per_ms)) continue;
                 // Each napper runs here and sets its timer in this
                 // worker's heap: the first kicks one sleeper, which sleeps
-                // again until it; the second, later, kicks no one.
+                // again until it; the second, later, kicks no one. Forks,
+                // whose making wakes no sleeper (`wakeForMade`).
                 const t0 = nowNs() + 20 * std.time.ns_per_ms;
-                const a = spawn(u8, Unit, firstNapper, .{t0}, .{}, false, false, false).job;
+                const a = spawn(u8, Unit, firstNapper, .{t0}, .{}, false, false, true).job;
                 yield();
-                const b = spawn(u8, Unit, secondNapper, .{t0 + 20 * std.time.ns_per_ms}, .{}, false, false, false).job;
+                const b = spawn(u8, Unit, secondNapper, .{t0 + 20 * std.time.ns_per_ms}, .{}, false, false, true).job;
                 yield();
                 set = w.timers.heap.items.len == 2 and spinFor(w, @intCast(t0), t0 - 5 * std.time.ns_per_ms);
                 // This worker computes without a check: at the first
