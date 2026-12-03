@@ -723,6 +723,10 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         },
         .float => ctx.types.get(ty) == .float,
         .fits => |v| sema.isNumeric(ctx, ty) and CompatCheck.holdsInt(ctx, ty, v),
+        .wide_float => switch (ctx.types.get(ty)) {
+            .float => |f| f.bits != 32,
+            else => false,
+        },
         .shift => |v| switch (ctx.types.get(ty)) {
             .int => |info| v < info.width(),
             else => false,

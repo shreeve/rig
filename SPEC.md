@@ -158,7 +158,8 @@ A length read as an `Int` is below 2^62; a longer one panics (no target
 holds one).
 A literal takes the numeric type its context expects, and must fit it
 (a float literal, its range; an integer literal given a float type,
-exactly). Constant arithmetic is checked at compile time. Arithmetic on
+exactly). A float literal is the value of its type nearest it, ties to
+the even one, however many digits it has. Constant arithmetic is checked at compile time. Arithmetic on
 literals given a float type is computed in that type, so it rounds like
 run-time arithmetic and must not overflow it: `x: F32 = 1e38 * 10.0` is
 rejected.

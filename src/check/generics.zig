@@ -626,6 +626,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .records => try ctx.err(at, cannot ++ "makes a `{s}` from bytes with `extend_from_bytes`, and not every bit pattern is {s} `{s}`: give `{s}` an integer, a float, or an object or array of them with no padding", .{ inst, pname, aname, pname, CompatCheck.article(aname), aname, pname }),
                 .fits => |v| try ctx.err(at, cannot ++ "applies `{s}` to a `{s}` and the literal `{d}`, which `{s}` cannot hold", .{ inst, pname, aname, req.op, pname, v, aname }),
                 .float => try ctx.err(at, cannot ++ "applies `{s}` to a `{s}` and a float literal, which `{s}` cannot hold", .{ inst, pname, aname, req.op, pname, aname }),
+                .wide_float => try ctx.err(at, cannot ++ "applies `{s}` to a `{s}` and a float literal past `F32`'s range, which `{s}` cannot hold", .{ inst, pname, aname, req.op, pname, aname }),
                 .shift => |v| try ctx.err(at, cannot ++ "shifts a `{s}` by {d} bits, which `{s}` is too narrow for", .{ inst, pname, aname, pname, v, aname }),
                 .printable => if (try sema.objectUnprinted(ctx, arg)) |held|
                     try ctx.err(at, cannot ++ "{s}s a value that holds a `{s}`, and `{s}` cannot be {s}: its type is erased, and its braces and API name no `Print`", .{ inst, pname, aname, req.op, pname, try sema.formatType(ctx, held), if (std.mem.eql(u8, req.op, "write")) "written" else "printed" })
@@ -656,7 +657,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .array_len => try ctx.noteIn(req.module_id, req.pos, "`{s}` used as an array length here", .{pname}),
                 .lane_count => try ctx.noteIn(req.module_id, req.pos, "`{s}` used as a lane count here", .{pname}),
                 .slot_count => try ctx.noteIn(req.module_id, req.pos, "`{s}` used as a slot count here", .{pname}),
-                .bytes, .fits, .float, .shift, .whole_division => try ctx.noteIn(req.module_id, req.pos, "`{s}` used here", .{req.op}),
+                .bytes, .fits, .float, .wide_float, .shift, .whole_division => try ctx.noteIn(req.module_id, req.pos, "`{s}` used here", .{req.op}),
                 .not_error => try ctx.noteIn(req.module_id, req.pos, "`{s}!` returned here", .{pname}),
                 .error_set => try ctx.noteIn(req.module_id, req.pos, "`!{s}` here", .{pname}),
                 .not_function => try ctx.noteIn(req.module_id, req.pos, "`{s}{s}` here", .{ req.op[1..2], pname }),
@@ -924,7 +925,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .shift, .array_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task => null,
+        .float, .fits, .wide_float, .shift, .array_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task => null,
     };
 }
 

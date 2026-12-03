@@ -1369,9 +1369,9 @@ fn isNotFinite(ctx: *const SemContext, e: Sexp) bool {
 }
 
 /// The value of a float literal in `F` (`inf` when it is out of `F`'s
-/// range).
+/// range): `sema.floatLiteralValue`.
 pub fn floatLiteralAs(comptime F: type, lit: []const u8) F {
-    return std.fmt.parseFloat(F, lit) catch 0;
+    return sema.floatLiteralValue(F, lit) orelse 0;
 }
 
 /// `v` as a float, rounded. (LLVM has no conversion from an integer as

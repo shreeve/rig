@@ -219,6 +219,7 @@ for _ in $(seq 60); do kill -0 $g 2>/dev/null || break; sleep 0.05; done
 kill -0 $g 2>/dev/null && fail "a closed slot's guard runs on under a new flag"
 echo "$PWD/metehome/log 0 0" >"$PUP_SLOT_TMP/pup-slot/mete-log"
 expect_has "$("$S" state)" "mete=0" "no count outside an open slot"
+expect_has "$("$S" state)" "slot=race paused=0" "nor the closed slot's number or pauses"
 out=$("$S" board); rc=$?
 expect_rc $rc 0 "board: a flag with no slot behind it"
 expect_has "$out" "a race holds the machine" "which"

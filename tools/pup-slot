@@ -44,7 +44,8 @@
 # mete stays out of board slots by asking `pup-slot board` first, as
 # test/rig.rip does on pup. `pup-slot board` also answers 0 while
 # /tmp/slot-active exists with no slot of pup-slot's behind it (no kind
-# file, or no live guard): a race part that made the flag itself.
+# file, or no live guard): a race part that made the flag itself, which
+# `pup-slot state` reads as `slot=race`.
 #
 # A race run without a slot (Trig's parts, inside `cpuq drain`) counts
 # mete's starts itself: `pup-slot mete-idle` waits until mete runs no
@@ -219,11 +220,15 @@ note() { echo "$(date '+%F %T') $*" >>"$LOG" 2>/dev/null; }
 state() {
     local slot=none paused=0 late=0 mt=0
     mete_read
-    if [[ -e $FLAG ]]; then
+    # A flag with no slot of pup-slot's behind it (a race part made it)
+    # is `slot=race`: the files of the last slot describe that one, not it.
+    if ours; then
         slot=$(cat "$ST/open" 2>/dev/null || echo none)
         paused=$(sort -u "$ST/paused" 2>/dev/null | grep -c .)
         late=$(sort -u "$ST/late" 2>/dev/null | grep -c .)
-        ours && mt=$(started)
+        mt=$(started)
+    elif [[ -e $FLAG ]]; then
+        slot=race
     fi
     echo "blocks=$(blocks) swap_mb=$(swapmb) slot=$slot paused=$paused running=$(($(outside | grep -c .) + METERUN)) late=$late mete=$mt"
 }

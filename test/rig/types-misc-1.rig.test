@@ -3813,6 +3813,29 @@ fail "float literal out of range", "4:10: float literal `1e40` does not fit in `
     x: Float = 1e400
     print(z, w, x, k, f(1e39))
 
+test "a float literal fits F32 when it rounds to a finite F32", "3.4028235e38 true -3.4028235e38 true"
+  # `print(F32.max)` writes 3.4028235e38, which is above F32.max as a
+  # Float but rounds to it as an F32: it reads back as an F32 literal.
+  # The half-way point to 2^128, 3.40282356779733661637539395458142568448e38,
+  # and anything past it round to infinity, which does not fit; below
+  # it, the literal rounds to F32.max.
+  x: F32 = 3.4028235e38
+  y: F32 = -3.4028235677973366e38
+  print(x, x == F32.max, y, y == F32.min)
+
+test "an F32 literal just below the tie past F32.max is F32.max", "3.4028235e38 -3.4028235e38 3.4028235e38"
+  # Below the half-way point to 2^128 by less than f128 tells apart: it
+  # fits, and is F32.max, also negated and in arithmetic.
+  a: F32 = 3.402823567797336616375393954581425684479999e38
+  b: F32 = -3.402823567797336616375393954581425684479999e38
+  c: F32 = 3.4028235677973366163753939545814256844799e38 * 1.0
+  print(a, b, c)
+
+fail "a float literal past F32's last tie does not fit", "1:10: float literal `3.40282356779733661637539395458142568448e38` does not fit in `F32`", "2:11: float literal `3.4028236e38` does not fit in `F32`"
+  a: F32 = 3.40282356779733661637539395458142568448e38
+  b: F32 = -3.4028236e38
+  print(a, b)
+
 bomb "float nan to int panics", "integer part of floating point value out of bounds", prints: "2"
   # Converting a NaN to an integer type panics, like a float whose integer
   # part does not fit.
