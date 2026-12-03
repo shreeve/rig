@@ -44,7 +44,8 @@
 # mete stays out of board slots by asking `pup-slot board` first, as
 # test/rig.rip does on pup. `pup-slot board` also answers 0 while
 # /tmp/slot-active exists with no slot of pup-slot's behind it (no kind
-# file, or no live guard): a race part that made the flag itself.
+# file, or no live guard): a race part that made the flag itself, which
+# `pup-slot state` reads as `slot=race`.
 #
 # A race run without a slot (Trig's parts, inside `cpuq drain`) counts
 # mete's starts itself: `pup-slot mete-idle` waits until mete runs no
