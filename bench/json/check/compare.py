@@ -17,6 +17,15 @@ Groups (default: all):
             them, ended by a near-whitespace byte or by the end of the input
   floats    generated numbers that stress correct rounding (seeded, so the
             same every run): random doubles, halfway points, boundaries
+  signs     the same forms negative, past every fast path, and the signed
+            integer and zero edges
+  long      numbers past 19 digits: long integers and fractions, leading
+            and trailing zeros, half-way points with hundreds of digits,
+            exponents of many digits and at the 100000 the parser counts to
+  fuzz      random documents (seeded): nesting, duplicate keys, numbers,
+            escapes, surrogates, UTF-8 of every length, whitespace
+  mutate    random documents with one to three byte edits each; Python
+            decides which are errors
   checker   data/simd-json/{pass,fail,crash}: JSON_checker and fuzzer inputs
   deep      nesting at and past the depth limit (1024)
   corpus    the benchmark files and simdjson's examples, whole
@@ -407,8 +416,193 @@ def spaces_group():
         out.append((name + "comma-eof", b"[1," + w, "error eof %d" % (3 + n)))
     return out
 
+def exact_text(x):
+    """The exact decimal of the fraction x > 0 (x = m / 2^k), as JSON."""
+    k = x.denominator.bit_length() - 1
+    m = x.numerator * 5 ** k
+    return "%de-%d" % (m, k) if k else "%d" % m
+
+def as_arrays(prefix, sets):
+    out = []
+    for name, nums in sets.items():
+        for i in range(0, len(nums), 400):
+            text = "[" + ", ".join(nums[i:i + 400]) + "]"
+            out.append(("%s-%s-%d" % (prefix, name, i // 400), text.encode(), None))
+    return out
+
+def signs_group():
+    """Negative numbers of every form `floats` has, each taken past every
+    fast path, where the sign must survive the slow one too, and the
+    integer and zero edges with signs."""
+    import fractions
+    rnd = random.Random(20261202)
+    xs = []
+    while len(xs) < 1500:
+        f = struct.unpack("<d", struct.pack("<Q", rnd.getrandbits(63)))[0]
+        if math.isfinite(f) and f: xs.append(f)
+    sets = {}
+    sets["shortest"] = ["-" + repr(f) for f in xs]
+    sets["e17"] = ["-%.17e" % f for f in xs]
+    sets["exp-forms"] = ["-%dE+%d" % (rnd.randint(1, 10 ** 19 - 1), rnd.randint(0, 300)) for _ in range(800)] + \
+                        ["-%d.%de-%d" % (rnd.randint(0, 9), rnd.randint(0, 10 ** 18), rnd.randint(0, 330)) for _ in range(800)]
+    half = []
+    for f in xs[:800]:
+        g = math.nextafter(f, math.inf)
+        if not math.isfinite(g): continue
+        mid = (fractions.Fraction(f) + fractions.Fraction(g)) / 2
+        t = exact_text(mid)
+        half.append("-" + t)
+        digits, _, e = t.partition("e")
+        e = int(e or "0")
+        for k in (17, 18, 19, 20, 25):
+            if len(digits) > k:
+                for bump in (0, 1):
+                    half.append("-%de%d" % (int(digits[:k]) + bump, e + len(digits) - k))
+    sets["halfway"] = half
+    sets["ints"] = ["-0", "-0.0", "-0e0", "-0E+5", "-0.0e-5", "-0.000", "0", "0.0", "-1", "-9223372036854775807",
+                    "-9223372036854775808", "-9223372036854775809", "-9223372036854775810", "9223372036854775807",
+                    "9223372036854775808", "-18446744073709551615", "-18446744073709551616", "-99999999999999999999",
+                    "-576460752303423487", "-576460752303423488", "-576460752303423489", "576460752303423488",
+                    "-999999999999999999", "-1000000000000000000", "-9999999999999999999", "-10000000000000000000",
+                    "-1234567890123456789.5", "-1.234567890123456789", "-0.1234567890123456789",
+                    "-9495784171365944765e-329", "-4.9e-324", "-2.4703282292062328e-324", "-2.4703282292062327e-324",
+                    "-1.7976931348623157e308", "-1.7976931348623158e308"]
+    return as_arrays("signs", sets)
+
+def long_group():
+    """Numbers past 19 digits, which std.text reads: long integers and
+    fractions, leading and trailing zeros, exact half-way points with
+    hundreds of digits, exponents of many digits, and the edges of the
+    exponent the parser stops counting at (100000)."""
+    import fractions
+    rnd = random.Random(20261203)
+    sets = {}
+    sign = lambda: "-" if rnd.random() < 0.5 else ""
+    sets["ints"] = [sign() + str(rnd.randint(10 ** (n - 1), 10 ** n - 1)) for n in range(20, 330) for _ in range(2)]
+    sets["leading"] = ["%s0.%s%d" % (sign(), "0" * rnd.randint(1, 400), rnd.randint(1, 10 ** rnd.randint(1, 30)))
+                       + rnd.choice(("", "e%d" % rnd.randint(-50, 400), "E+%d" % rnd.randint(0, 400)))
+                       for _ in range(1200)]
+    sets["trailing"] = ["%s%d%s%s" % (sign(), rnd.randint(1, 10 ** rnd.randint(1, 19)), "0" * rnd.randint(1, 400),
+                                      rnd.choice(("", ".0", ".000")) + "e-%d" % rnd.randint(0, 720))
+                        for _ in range(1200)]
+    half = []
+    for _ in range(600):
+        f = struct.unpack("<d", struct.pack("<Q", rnd.getrandbits(63)))[0]
+        g = math.nextafter(f, math.inf)
+        if not (math.isfinite(f) and math.isfinite(g)): continue
+        mid = (fractions.Fraction(f) + fractions.Fraction(g)) / 2
+        t = exact_text(mid)
+        digits, _, e = t.partition("e")
+        e = int(e or "0")
+        z = "0" * rnd.randint(0, 50)
+        half.append(sign() + t)
+        half.append("%s%s%s1e%d" % (sign(), digits, z, e - len(z) - 1))
+        half.append("%s%s.%s%s1e%d" % (sign(), digits[0], digits[1:], z, e + len(digits) - 1))
+        half.append("%s%s%se%d" % (sign(), digits[:-1], str(int(digits[-1]) - 1) + "9" * 30, e - 30))
+    sets["halfway"] = half
+    exps = []
+    for m in ("1", "7.5", "123456789012345678901", "0", "0.0", "0.000000000000000000001"):
+        for e in ("e99999", "e100000", "e100001", "e-99999", "e-100000", "e-100001", "e999999999999999999999",
+                  "e-999999999999999999999", "e000000000000000000000000000001", "e-000000000000000000000000000308",
+                  "e+0000000000000000000000000000000308", "e308", "e309", "e-324", "e-325"):
+            exps.append(m + e)
+            exps.append("-" + m + e)
+    exps += ["0." + "0" * 100005 + "1e100010", "1" + "0" * 100005 + "e-100000", "1" + "0" * 400 + "e-400"]
+    sets["exponents"] = exps
+    return as_arrays("long", sets)
+
+# ---- Random documents --------------------------------------------------
+
+SPACE_BYTES = (b" ", b"\t", b"\n", b"\r")
+
+def rand_ws(rnd):
+    if rnd.random() < 0.6: return b""
+    return b"".join(rnd.choice(SPACE_BYTES) for _ in range(rnd.randint(1, 4)))
+
+def rand_number(rnd):
+    r = rnd.random()
+    if r < 0.3: return str(rnd.randint(-1000, 1000))
+    if r < 0.45: return str(rnd.randint(-2 ** 70, 2 ** 70))
+    if r < 0.7:
+        f = struct.unpack("<d", struct.pack("<Q", rnd.getrandbits(64)))[0]
+        return repr(f) if math.isfinite(f) else "1.5"
+    if r < 0.85: return "%s%d.%de%s%d" % (rnd.choice(("", "-")), rnd.randint(0, 9), rnd.randint(0, 10 ** rnd.randint(1, 25)),
+                                          rnd.choice(("", "+", "-")), rnd.randint(0, 400))
+    return rnd.choice(("0", "-0", "0.0", "-0.0", "1e308", "-1e-400", "2.2250738585072011e-308", "1E2", "0e0"))
+
+ESCAPES = [b'\\"', b"\\\\", b"\\/", b"\\b", b"\\f", b"\\n", b"\\r", b"\\t"]
+
+def rand_string(rnd):
+    parts = []
+    for _ in range(rnd.choice((0, 1, 2, 4, 8, 20))):
+        r = rnd.random()
+        if r < 0.4: parts.append(bytes(rnd.randint(0x20, 0x7E) for _ in range(rnd.randint(1, 20))).replace(b"\\", b"").replace(b'"', b""))
+        elif r < 0.55: parts.append(rnd.choice(ESCAPES))
+        elif r < 0.65: parts.append(b"\\u%04x" % rnd.choice((rnd.randint(0, 0xD7FF), rnd.randint(0xE000, 0xFFFF), 0, 0x1F, 0x7F, 0x80)))
+        elif r < 0.72:
+            c = rnd.randint(0x10000, 0x10FFFF) - 0x10000
+            parts.append(b"\\u%04X\\u%04x" % (0xD800 + (c >> 10), 0xDC00 + (c & 0x3FF)))
+        elif r < 0.74: parts.append(b"\\u%04x" % rnd.randint(0xD800, 0xDFFF))  # lone
+        else:
+            c = rnd.choice((rnd.randint(0x80, 0x7FF), rnd.randint(0x800, 0xD7FF), rnd.randint(0xE000, 0xFFFF), rnd.randint(0x10000, 0x10FFFF)))
+            parts.append(chr(c).encode("utf-8"))
+    return b'"' + b"".join(parts) + b'"'
+
+def rand_value(rnd, depth):
+    r = rnd.random()
+    if depth > 6 or r < 0.25: return rand_number(rnd).encode()
+    if r < 0.45: return rand_string(rnd)
+    if r < 0.52: return rnd.choice((b"null", b"true", b"false"))
+    if r < 0.76:
+        items = [rand_ws(rnd) + rand_value(rnd, depth + 1) + rand_ws(rnd) for _ in range(rnd.choice((0, 1, 2, 3, 6)))]
+        return b"[" + b",".join(items) + (rand_ws(rnd) if not items else b"") + b"]"
+    keys = [rand_string(rnd) for _ in range(rnd.choice((0, 1, 2, 3, 6)))]
+    if keys and rnd.random() < 0.2: keys.append(keys[0])  # a duplicate key
+    items = [rand_ws(rnd) + k + rand_ws(rnd) + b":" + rand_ws(rnd) + rand_value(rnd, depth + 1) + rand_ws(rnd) for k in keys]
+    return b"{" + b",".join(items) + (rand_ws(rnd) if not items else b"") + b"}"
+
+def rand_doc(rnd):
+    return rand_ws(rnd) + rand_value(rnd, 0) + rand_ws(rnd)
+
+# --fuzz-seed and --fuzz-scale: another seed for `fuzz` and `mutate`,
+# and that many times their documents, for a corpus-sized run by hand.
+FUZZ_SEED = 0
+FUZZ_SCALE = 1
+
+def fuzz_group():
+    """Random documents (seeded): nested arrays and objects, duplicate
+    keys, numbers of every size, strings of escapes, `\\u` pairs and
+    lone surrogates, and UTF-8 of every length, with random whitespace."""
+    rnd = random.Random(20261204 + FUZZ_SEED)
+    return [("fuzz-%d" % i, rand_doc(rnd), None) for i in range(4000 * FUZZ_SCALE)]
+
+NOISE = b'"\\,:[]{}-+.eE0123456789 \t\n\r\x00\x0b\x1f\x7f\x80\xbb\xbf\xc0\xc2\xe0\xed\xef\xf0\xf4\xf5\xffu'
+
+def mutate_group():
+    """Random documents with one to three edits each: a byte deleted,
+    inserted, or replaced (from bytes that matter to JSON), a cut short,
+    or a span repeated. Most are errors, which Python decides."""
+    rnd = random.Random(20261205 + FUZZ_SEED)
+    out = []
+    for i in range(8000 * FUZZ_SCALE):
+        d = bytearray(rand_doc(rnd))
+        for _ in range(rnd.randint(1, 3)):
+            if not d: break
+            at = rnd.randrange(len(d))
+            r = rnd.random()
+            if r < 0.25: del d[at]
+            elif r < 0.5: d.insert(at, rnd.choice(NOISE))
+            elif r < 0.75: d[at] = rnd.choice(NOISE)
+            elif r < 0.85: del d[at:]
+            else:
+                n = rnd.randint(1, 8)
+                d[at:at] = d[at:at + n]
+        out.append(("mutate-%d" % i, bytes(d), None))
+    return out
+
 GROUPS = {"cases": cases_group, "scan": scan_group, "edges": edges_group, "blocks": blocks_group,
-          "spaces": spaces_group, "floats": float_group,
+          "spaces": spaces_group, "floats": float_group, "signs": signs_group, "long": long_group,
+          "fuzz": fuzz_group, "mutate": mutate_group,
           "checker": checker_group, "deep": deep_group, "corpus": corpus_group}
 
 # ---- The Rig program -------------------------------------------------
@@ -470,7 +664,7 @@ def split_sections(out):
 # fixed and spread over the group. A file group keeps the files no
 # larger than MAX_FILE.
 STEPS = {"cases": 1, "scan": 12, "edges": 12, "blocks": 16, "spaces": 8,
-         "floats": 8, "checker": 1, "deep": 1, "corpus": 1}
+         "floats": 8, "signs": 4, "long": 4, "fuzz": 10, "mutate": 10, "checker": 1, "deep": 1, "corpus": 1}
 ALWAYS = ("-valid", "-keys")
 MAX_FILE = 700000
 
@@ -515,8 +709,12 @@ def main():
     ap.add_argument("--stub", metavar="FILE", help="write the driver with one trivial case to FILE and exit")
     ap.add_argument("--check-data", action="store_true", help="exit 1 and say why if the third-party data cannot be used")
     ap.add_argument("--only", default="", help="cases whose name contains this")
+    ap.add_argument("--fuzz-seed", type=int, default=0, help="another seed for fuzz and mutate")
+    ap.add_argument("--fuzz-scale", type=int, default=1, help="that many times the fuzz and mutate documents")
     ap.add_argument("groups", nargs="*")
     a = ap.parse_args()
+    global FUZZ_SEED, FUZZ_SCALE
+    FUZZ_SEED, FUZZ_SCALE = a.fuzz_seed, a.fuzz_scale
     if a.list_groups:
         print(" ".join(GROUPS))
         return 0
