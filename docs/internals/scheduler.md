@@ -361,8 +361,8 @@ worker after.
   call, about 3 µs on the Mac, and a wake for every task made cost
   `produce`, whose maker makes a task between stretches of its own
   work, 12%. A maker that took back a task it waits for, not a fork,
-  before any worker started it (`handoff`), within the same bound, is
-  quiet (`Fiber.made_quiet`): its tasks wake no one and leave no
+  before any worker started it (`handoff`), is quiet until it next
+  sleeps in a wait (`Fiber.made_quiet`): its tasks wake no one and leave no
   notice, on the guess that it waits for what it makes soon and runs it
   itself, where a look past the fast path for each task cost `wake.rig`'s
   `moved` and `call` loops 3.5% on pup. While no worker sleeps it costs
@@ -377,9 +377,12 @@ worker after.
   yield check, in a build with them; or the monitor's stop, in a build
   preempted by signal, about a millisecond after it is made while a
   worker ran at the monitor's last look, and up to about 10 ms just after
-  every worker idled. With no monitor the clock stands still, so a quiet
-  maker stays quiet until its next wait, and its yield checks start the
-  task. Without the wake every such task waits so: on the Mac a task
+  every worker idled. A quiet maker stays quiet until its next wait; in
+  a build with yield checks, they start the task. The two fields these
+  rules keep in a fiber are a byte each, which fit in the padding it had:
+  every task's record holds a fiber, and 16 bytes more was the one
+  change on `chain`'s path as it ran 8.5 to 9% slower on pup's E-cores
+  (`sched.fiber_size`, checked as the runtime compiles). Without the wake every such task waits so: on the Mac a task
   made by a fiber that computes on for 3 ms starts 3 ms late
   (`bench/tasks/wake.rig`; 9 µs with the wake), Trig's early bind task
   0.1 to 1.8 ms late, and a `par` call on four workers, whose helpers
