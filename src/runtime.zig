@@ -8295,8 +8295,9 @@ fn claimReport() void {
 
 /// Wait, in a fault's handler, for another thread's report to end the
 /// program. Ten seconds at most, since this thread may hold a lock the
-/// report takes: it then goes on to report its own fault. Every signal is
-/// blocked, so none starts the wait again.
+/// report takes: it then goes on to its own report, which writes what
+/// `print` has buffered first, and so waits as long as stdout stays full.
+/// Every signal is blocked, so none starts the ten seconds again.
 fn awaitReport() void {
     var old = std.posix.sigemptyset();
     std.posix.sigprocmask(std.posix.SIG.BLOCK, &std.posix.sigfillset(), &old);
