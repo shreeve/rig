@@ -355,16 +355,22 @@ worker after.
   (`sched.made_owed`), which the last searcher reads as it stops and a
   worker reads as it goes to sleep, sends it back to look, or the maker,
   finding no searcher, wakes one itself. The notice is left even when
-  the bound below keeps the maker from waking one. Only a worker between
-  its search's end and its sleep, while every other runs, can miss the
-  task, which then waits for the maker's next yield check, or for the
+  the bound below keeps the maker from waking one. A maker looks past
+  its first load only while a worker sleeps, so a worker that searches,
+  or is between its search's end and its sleep, while none sleeps, can
+  miss the task, which then waits for the maker's next yield check, or for the
   monitor's stop, within about a millisecond while workers run and up to
   about 10 ms just after every worker idled. A maker wakes at most one
   worker in 1 to 2 ms by the monitor's clock (`made_wake_every`,
   `monitor_now`; no system call) until it sleeps in a wait: a kick costs it
   a system call, about 3 µs on the Mac, and a wake for every task made
   cost `produce`, whose maker makes a task between stretches of its own
-  work, 12%. While every worker runs it costs two loads and a branch.
+  work, 12%. A maker that took back a task it waits for, not a fork,
+  before any worker started it (`handoff`), within the same bound, makes
+  tasks that wake no one (`Fiber.made_quiet`): it waits for what it makes
+  soon and runs it itself, where a look past the fast path for each task
+  cost `wake.rig`'s `moved` and `call` loops 3.5% on pup. While no
+  worker sleeps it costs one load and a branch.
   Without the wake, such a task waits for its maker to wait or reach a yield
   check, or for the monitor's stop, which, the workers having slept,
   comes late or never: on the Mac a task made by a fiber that computes on
