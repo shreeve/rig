@@ -7782,6 +7782,7 @@ const Sanitizer = struct {
         for (signals, previous) |s, *old| std.posix.sigaction(s, old, null);
         const addr = faultAddress(info);
         if (!sanitizer.owns(addr)) return;
+        claimReport();
         flushInHandler();
         var buf: [256]u8 = undefined;
         // The live blocks are named only while no other thread changes
@@ -8255,7 +8256,7 @@ fn onOverflow(sig: std.posix.SIG, info: *const std.posix.siginfo_t, ctx: ?*anyop
     // another thread waits for the report to.
     const self = threadId();
     const reporter = overflow_reporter.load(.seq_cst);
-    if (reporter != 0) endAfterReport(reporter == self);
+    if (reporter != 0) if (reporter == self) std.process.abort() else awaitReport();
     const addr = faultAddress(info);
     // The fault is the faulting thread's, which runs this handler, so the
     // guard to check is the task's it runs.
@@ -8264,7 +8265,8 @@ fn onOverflow(sig: std.posix.SIG, info: *const std.posix.siginfo_t, ctx: ?*anyop
         for (Sanitizer.signals, overflow_previous) |s, *old| std.posix.sigaction(s, old, null);
         return;
     }
-    if (overflow_reporter.cmpxchgStrong(0, self, .seq_cst, .seq_cst) != null) endAfterReport(false);
+    claimReport();
+    overflow_reporter.store(self, .seq_cst);
     flushInHandler();
     const msg = "error: rig: stack overflow\n";
     _ = std.posix.system.write(std.posix.STDERR_FILENO, msg.ptr, msg.len);
@@ -8281,17 +8283,26 @@ fn onOverflow(sig: std.posix.SIG, info: *const std.posix.siginfo_t, ctx: ?*anyop
     std.process.abort();
 }
 
-/// End the program after an overflow's report: at once on the thread that
-/// reports it (`here`). Another thread leaves that to the report, so the
-/// message is never cut off, for at most ten seconds, with every signal
-/// blocked: it may hold a lock the report takes.
-fn endAfterReport(here: bool) noreturn {
-    if (!here) {
-        std.posix.sigprocmask(std.posix.SIG.BLOCK, &std.posix.sigfillset(), null);
-        var none: [0]std.posix.pollfd = .{};
-        _ = std.posix.poll(&none, 10_000) catch {};
-    }
-    std.process.abort();
+/// Take, in a fault's handler, the one report that ends the program, as a
+/// panic does (`beginPanic`): a panic, or another fault, on another thread
+/// then waits for it. When another thread has it, wait for that report.
+fn claimReport() void {
+    if (!concurrent or panicking_here().*) return;
+    // Never let go, since the program ends: uncounted for preemption.
+    if (panic_stage.cmpxchgStrong(0, 1, .seq_cst, .seq_cst) != null) awaitReport();
+    panicking_here().* = true;
+}
+
+/// Wait, in a fault's handler, for another thread's report to end the
+/// program. Ten seconds at most, since this thread may hold a lock the
+/// report takes: it then goes on to report its own fault. Every signal is
+/// blocked, so none starts the wait again.
+fn awaitReport() void {
+    var old = std.posix.sigemptyset();
+    std.posix.sigprocmask(std.posix.SIG.BLOCK, &std.posix.sigfillset(), &old);
+    defer std.posix.sigprocmask(std.posix.SIG.SETMASK, &old, null);
+    var none: [0]std.posix.pollfd = .{};
+    _ = std.posix.poll(&none, 10_000) catch {};
 }
 
 // The handler of a SIGILL or SIGFPE, in a build whose root has Zig's
@@ -10048,7 +10059,7 @@ pub const panic = std.debug.FullPanic(panicAfterFlush);
 var panic_stage_var: std.atomic.Value(u8) = .init(0);
 const panic_stage = split.cell(&panic_stage_var, "runtime.panic_stage");
 
-/// This thread is the one reporting a panic.
+/// This thread is the one reporting a panic, or a fault (`claimReport`).
 threadlocal var panicking_here_var: bool = false;
 inline fn panicking_here() *bool {
     return split.local(&panicking_here_var, "runtime.panicking_here");
@@ -10057,8 +10068,8 @@ inline fn panicking_here() *bool {
 /// What every panic does before its report: name the test it ended, if
 /// one is running, with the count so far, and write out what `print`
 /// has buffered. A second panic, while the first is reported, skips it.
-/// A panic in another task while one is reported waits for the program
-/// to end with the first report.
+/// A panic in another task while one, or a fault (`claimReport`), is
+/// reported waits for the program to end with the first report.
 fn beginPanic() void {
     if (concurrent and !panicking_here().*) {
         // A panic once, which ends the program: uncounted for preemption.
