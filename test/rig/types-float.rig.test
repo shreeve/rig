@@ -237,3 +237,60 @@ test "float own order", "false true .equal .less"
   rs = [a, b]
   sort.sort(!rs)
   print(a < b, b < a, a.order(?a), rs[0].value.total_order(?rs[1].value))
+
+test "a float literal is the nearest float, even just past a tie", "9007199254740994.0 16777218.0 5e-324 0.1"
+  # Each literal lies just above the half-way point between two floats
+  # (2^53 + 1, 2^24 + 1, half the least subnormal), closer than the 113
+  # bits of Zig's comptime_float tell apart: read there and rounded
+  # again, each would round down to the even float.
+  a = 9007199254740993.0000000000000000000000001
+  b: F32 = 16777217.000000000000000000000000000001
+  c = 2.4703282292062327208828439643411068618252990130716238221279284125033775364e-324
+  print(a, b, c, 0.1)
+
+test "a negated float literal, and one in arithmetic, is the nearest float", "-9007199254740994.0 9007199254740996.0 -16777218.0 -5e-324"
+  # The literals of the case before, through a minus and an operator.
+  n = -9007199254740993.0000000000000000000000001
+  s = 1.0 + 9007199254740993.0000000000000000000000001
+  b: F32 = -16777217.000000000000000000000000000001
+  c = -2.4703282292062327208828439643411068618252990130716238221279284125033775364e-324
+  print(n, s, b, c)
+
+test "a float literal of a type parameter is the nearest float of its type", "9007199254740996.0 9007199000000000.0"
+  # As a Float, 2^53 + 1 and a little rounds up to 2^53 + 2; as an F32,
+  # it is 2^53, which 1 more leaves.
+  fun g[T](x: T) -> T
+    x + 9007199254740993.0000000000000000000000001
+
+  print(g(1.0), g(F32(1.0)))
+
+test "a float literal with `_` is the nearest float to it without them", "9007199254740994.0 16777218.0 9007199254740994.0"
+  a = 9_007_199_254_740_993.000_000_000_000_000_000_000_1
+  b: F32 = 16_777_217.000_000_000_000_000_000_000_000_001
+  c = -(-9_007_199_254_740_993.000_000_000_000_000_000_000_1)
+  print(a, b, c)
+
+test "a float literal just below the tie past Float.max is Float.max", "true true true"
+  # Below the half-way point to 2^1024 by less than f128 tells apart: it
+  # fits, and is Float.max, also negated and in arithmetic.
+  x = 1.797693134862315807937289714053034150799341327100378269361737789804449682927647509466e308
+  y = -1.797693134862315807937289714053034150799341327100378269361737789804449682927647509466e308
+  z = 0.0 + 1.797693134862315807937289714053034150799341327100378269361737789804449682927647509466e308
+  print(x == Float.max, y == Float.min, z == Float.max)
+
+test "a float literal as a default or a fill is the nearest float", "9007199254740994.0 -16777218.0 9007199254740994.0 16777218.0"
+  obj P
+    v: Float = 9007199254740993.0000000000000000000000001
+
+  fun h(a: F32 = -16777217.000000000000000000000000000001) -> F32
+    a
+
+  ys = [3 of 9007199254740993.0000000000000000000000001]
+  zs: [2]F32 = [2 of 16777217.000000000000000000000000000001]
+  print(P().v, h(), ys[0], zs[0])
+
+test "a large float literal near a tie, with few places, is the nearest float", "1895825409 true"
+  # 2^99 + 2^75, half-way between two F32s, and 1e-5 more: only five
+  # places, but large enough that f128 rounds it onto the tie.
+  x: F32 = 63382533789304656370551331225600001e-5
+  print(x.to_bits(), x > 633825337893046563705513312256.0)

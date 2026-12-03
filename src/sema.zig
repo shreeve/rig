@@ -17167,6 +17167,98 @@ pub fn isFloatLiteralText(text: []const u8) bool {
     return std.mem.findAny(u8, text, ".eE") != null;
 }
 
+/// The value of the float literal `text` in float type `F`, f32 or f64:
+/// the `F` nearest it, ties to the even one, `inf` past `F`'s range; null
+/// for text Zig's parseFloat does not read, which the lexer never makes.
+/// Every reader of a literal's value takes it from here, the checkers and
+/// emit alike (`zigMisreadsFloatLiteral`). Its `_`s are dropped first:
+/// Zig's parseFloat misreads a long literal that has them.
+pub fn floatLiteralValue(comptime F: type, text: []const u8) ?F {
+    if (std.mem.findScalar(u8, text, '_') == null) return std.fmt.parseFloat(F, text) catch null;
+    var buf: [512]u8 = undefined;
+    const long = text.len > buf.len;
+    const plain = if (long) std.heap.page_allocator.alloc(u8, text.len) catch @panic("out of memory") else buf[0..text.len];
+    defer if (long) std.heap.page_allocator.free(plain);
+    var n: usize = 0;
+    for (text) |c| if (c != '_') {
+        plain[n] = c;
+        n += 1;
+    };
+    return std.fmt.parseFloat(F, plain[0..n]) catch null;
+}
+
+/// Whether Zig, given the float literal `text` as written where an `F` is
+/// expected, makes another value than `floatLiteralValue`. Zig reads a
+/// literal as a comptime_float, f128 (`std.fmt.parseFloat`), and rounds
+/// that to `F`: a literal closer to a tie between two floats of `F` than
+/// f128 tells apart lands on the tie and rounds to the even float, and a
+/// long literal with `_` is misread. Emit writes such a literal as the
+/// exact hexadecimal form of its value.
+pub fn zigMisreadsFloatLiteral(comptime F: type, text: []const u8) bool {
+    if (std.mem.findScalar(u8, text, '_') == null and f128ReadsExactly(F, text)) return false;
+    const value = floatLiteralValue(F, text) orelse return false;
+    const zig: F = @floatCast(std.fmt.parseFloat(f128, text) catch return false);
+    const Bits = @Int(.unsigned, @bitSizeOf(F));
+    return @as(Bits, @bitCast(value)) != @as(Bits, @bitCast(zig));
+}
+
+/// Whether f128's reading of the plain decimal `text`, `x = m * 10^q`
+/// with `m` its significant digits, cannot land on a tie of `F` it is not
+/// on, so the f128 parse (some microseconds) is not needed. For q >= 0, x
+/// is exact in f128 when m * 5^q < 2^113. For q = -k < 0, take a tie
+/// M * 2^g of `F` (M below 2^(p+1), p the bits of `F`'s significand) that
+/// x is not on: for g < 0, x is at least 1 / (10^k * 2^-g) from it,
+/// relatively 1 / (M * 10^k) or more; for g >= 0, at least 1 / 10^k,
+/// relatively 1 / (x * 10^k) >= 1 / m or more. Both are past f128's half
+/// step of 2^-113 when 10^k * 2^(p+1) <= 2^112 and m < 2^112.
+fn f128ReadsExactly(comptime F: type, text: []const u8) bool {
+    const max_k: u32 = if (F == f32) 26 else 17;
+    var m: u128 = 0;
+    var digits: u32 = 0;
+    var frac: i64 = 0;
+    var i: usize = 0;
+    var point = false;
+    while (i < text.len) : (i += 1) {
+        const c = text[i];
+        if (c == '.') {
+            point = true;
+        } else if (c >= '0' and c <= '9') {
+            if (m == 0 and c == '0') {
+                if (point) frac += 1;
+                continue;
+            }
+            if (digits == 38) return false;
+            m = m * 10 + (c - '0');
+            digits += 1;
+            if (point) frac += 1;
+        } else break;
+    }
+    var exp: i64 = 0;
+    if (i < text.len) {
+        i += 1; // `e` or `E`
+        const negative = i < text.len and text[i] == '-';
+        if (i < text.len and (text[i] == '-' or text[i] == '+')) i += 1;
+        while (i < text.len) : (i += 1) {
+            if (exp > 100000) return false;
+            exp = exp * 10 + (text[i] - '0');
+        }
+        if (negative) exp = -exp;
+    }
+    if (m == 0) return true;
+    var q = exp - frac;
+    while (m % 10 == 0) {
+        m /= 10;
+        q += 1;
+    }
+    if (q < 0) return -q <= max_k and m < 1 << 112;
+    var v = m;
+    var k: i64 = 0;
+    while (k < q) : (k += 1) {
+        v = std.math.mul(u128, v, 5) catch return false;
+    }
+    return v < 1 << 113;
+}
+
 // =============================================================================
 // Tests
 // =============================================================================

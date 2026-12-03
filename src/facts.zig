@@ -652,6 +652,8 @@ pub const syntax = struct {
     pub const ownApiMethod = sema.ownApiMethod;
     pub const isIntLiteralText = sema.isIntLiteralText;
     pub const isFloatLiteralText = sema.isFloatLiteralText;
+    pub const floatLiteralValue = sema.floatLiteralValue;
+    pub const zigMisreadsFloatLiteral = sema.zigMisreadsFloatLiteral;
     pub const isNumericTypeName = resolve.isNumericTypeName;
 };
 
