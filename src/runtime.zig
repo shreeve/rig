@@ -61,7 +61,7 @@ comptime {
         Sanitizer.previous,
         isolates_begun,
         overflow_previous,
-        overflow_handling,
+        overflow_reporter,
         trap_previous,
         started_ns,
         process,
@@ -7782,7 +7782,7 @@ const Sanitizer = struct {
         for (signals, previous) |s, *old| std.posix.sigaction(s, old, null);
         const addr = faultAddress(info);
         if (!sanitizer.owns(addr)) return;
-        flushQuietly();
+        flushInHandler();
         var buf: [256]u8 = undefined;
         // The live blocks are named only while no other thread changes
         // them: the handler cannot wait for the lock. Uncounted for
@@ -8230,12 +8230,14 @@ pub fn switchStack(arg: *anyopaque, run: *const fn (*anyopaque) callconv(.c) voi
 // sanitizer's does, and returns, so the access faults again into them.
 // A SIGSEGV or SIGBUS that was sent, not raised by the faulting
 // instruction, has no access to run again: it ends the program by that
-// signal (`sentSignal`).
+// signal (`sentSignal`). The handler runs on the thread's alternate
+// signal stack and never leaves it (`flushInHandler`).
 
 var overflow_previous_var: [2]std.posix.Sigaction = undefined;
 const overflow_previous = split.cell(&overflow_previous_var, "runtime.overflow_previous");
-var overflow_handling_var: bool = false;
-const overflow_handling = split.cell(&overflow_handling_var, "runtime.overflow_handling");
+/// The thread that reports a stack overflow (`threadId`); 0 for none.
+var overflow_reporter_var: std.atomic.Value(usize) = .init(0);
+const overflow_reporter = split.cell(&overflow_reporter_var, "runtime.overflow_reporter");
 
 fn installOverflowHandler() void {
     const act: std.posix.Sigaction = .{
@@ -8248,8 +8250,12 @@ fn installOverflowHandler() void {
 
 fn onOverflow(sig: std.posix.SIG, info: *const std.posix.siginfo_t, ctx: ?*anyopaque) callconv(.c) void {
     if (sentSignal(sig, info, ctx)) dieOf(sig);
-    // A fault inside the handler that prints the trace.
-    if (@atomicLoad(bool, overflow_handling, .seq_cst)) std.process.abort();
+    // Once an overflow is reported, a fault on the thread that reports it
+    // came from the report (the trace's walk): it ends the program. One on
+    // another thread waits for the report to.
+    const self = threadId();
+    const reporter = overflow_reporter.load(.seq_cst);
+    if (reporter != 0) endAfterReport(reporter == self);
     const addr = faultAddress(info);
     // The fault is the faulting thread's, which runs this handler, so the
     // guard to check is the task's it runs.
@@ -8258,8 +8264,8 @@ fn onOverflow(sig: std.posix.SIG, info: *const std.posix.siginfo_t, ctx: ?*anyop
         for (Sanitizer.signals, overflow_previous) |s, *old| std.posix.sigaction(s, old, null);
         return;
     }
-    @atomicStore(bool, overflow_handling, true, .seq_cst);
-    flushQuietly();
+    if (overflow_reporter.cmpxchgStrong(0, self, .seq_cst, .seq_cst) != null) endAfterReport(false);
+    flushInHandler();
     const msg = "error: rig: stack overflow\n";
     _ = std.posix.system.write(std.posix.STDERR_FILENO, msg.ptr, msg.len);
     // Only a debug build calls Zig's handler, for its trace. An optimized
@@ -8271,6 +8277,19 @@ fn onOverflow(sig: std.posix.SIG, info: *const std.posix.siginfo_t, ctx: ?*anyop
         if (s != sig) continue;
         const prev = old.handler.sigaction;
         if (old.flags & std.posix.SA.SIGINFO != 0 and @intFromPtr(prev) > 1) prev.?(sig, info, ctx);
+    }
+    std.process.abort();
+}
+
+/// End the program after an overflow's report: at once on the thread that
+/// reports it (`here`). Another thread leaves that to the report, so the
+/// message is never cut off, for at most ten seconds, with every signal
+/// blocked: it may hold a lock the report takes.
+fn endAfterReport(here: bool) noreturn {
+    if (!here) {
+        std.posix.sigprocmask(std.posix.SIG.BLOCK, &std.posix.sigfillset(), null);
+        var none: [0]std.posix.pollfd = .{};
+        _ = std.posix.poll(&none, 10_000) catch {};
     }
     std.process.abort();
 }
@@ -9529,6 +9548,20 @@ fn writeWhatFits(w: *std.Io.Writer, kind: OutKind) error{WriteFailed}!void {
 /// comes.
 fn flushQuietly() void {
     if (stdout_writer.*) |*w| flushOff(&w.interface) catch {};
+}
+
+/// `flushQuietly` in a fault's handler, which runs on the thread's
+/// alternate signal stack (`AltStack`): here the writer runs in place,
+/// never on the worker's stack (`flushOff`). Linux takes a thread whose
+/// stack pointer is off that stack to be done with it, and puts the next
+/// signal's frame at its top, over the handler's own frames. The output
+/// lock is taken if it is free, and kept, so no idle worker writes the
+/// same bytes (`stdoutRoom`); when it is not, its holder may be this
+/// thread, and the bytes are written all the same. Uncounted for
+/// preemption: the program ends.
+fn flushInHandler() void {
+    if (concurrent) _ = output_lock.tryLock();
+    if (stdout_writer.*) |*w| w.interface.flush() catch {};
 }
 
 /// What the system's `write` gives: `isize` from the C library, `usize`
