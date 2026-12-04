@@ -189,7 +189,8 @@ const usage =
     \\                   prints `rig: the program did not run` and exits
     \\                   125
     \\  RIG_SEED         A program started with it set runs as `--seed`
-    \\                   does, with that seed
+    \\                   does, with that seed; an executable from build
+    \\                   may then switch tasks only where one waits
     \\  RIG_LEAK_TRACE   Set to 1 when building to report each leaked
     \\                   allocation with its stack trace (slower)
     \\  RIG_HEAP_PROFILE Set to 1 when building to report, at exit, what

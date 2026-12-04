@@ -5116,7 +5116,11 @@ The seed is 1, `--seed=N` gives another, and `--seeds=K` runs the
 tests with each seed from 1 to K, stopping at the first that fails. A
 run with failures ends with the seed that runs it the same way again.
 `rig run --seed=N`, or a program started with `RIG_SEED=N` set, runs
-so too. The wall clock, `datetime.now()`, stays real.
+so too. But an executable from `rig build` may have no yield checks
+([Tasks](#18-tasks)), and a seeded run sends no signal in their place:
+its tasks then switch only where one waits, so a loop that never waits
+keeps the others from running. The wall clock, `datetime.now()`, stays
+real.
 
 ```rig
 error Parse
