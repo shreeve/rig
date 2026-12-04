@@ -36,6 +36,7 @@ and [DESIGN](DESIGN.md) say why; [SYNTAX](SYNTAX.md),
 | How do I work with dates, times, and zones? | [learn/12-dates.md](learn/12-dates.md), then [STD.md, std.datetime](STD.md#stddatetime) and [design/datetime.md](design/datetime.md) |
 | Where do things stand right now? | [HANDOFF.md](../HANDOFF.md) |
 | How do I work on the compiler? | [AGENTS.md](../AGENTS.md), then [internals/](internals/) and its [weak spots](internals/weak-spots.md) |
+| What made Rig faster or lighter? | [internals/tweaks.md](internals/tweaks.md): every speed and memory change, its gain, and its code |
 | How do I write code once for many types? | [learn/07-generics.md](learn/07-generics.md), then [SPEC, Generic bodies](../SPEC.md#generic-bodies) and [design/apis.md](design/apis.md) |
 | How do types share a contract, and one list hold many kinds? | [learn/08-apis.md](learn/08-apis.md), then [SPEC, APIs](../SPEC.md#apis) and [API objects](../SPEC.md#api-objects) |
 | How do I test Rig code? | [learn/09-tests.md](learn/09-tests.md), then [SPEC, Tests](../SPEC.md#tests) |
