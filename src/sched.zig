@@ -547,13 +547,23 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
         test_waking = .no;
     };
     const here = me();
-    if (f.home) |home| if (home != here) return wakeHome(f, home);
+    // A task just made is pinned here or nowhere (`pinHereIn`), and only
+    // the running fiber makes one: never as this worker services its
+    // timers and poller, or hands out what a batch made ready.
+    if (kind != .woken and (builtin.is_test or builtin.optimize == .debug)) {
+        std.debug.assert(f.home == null or f.home == here);
+        if (here) |w| std.debug.assert(w.batch == .none and !w.servicing);
+    }
+    if (kind == .woken) if (f.home) |home| if (home != here) return wakeHome(f, home);
     const w = here orelse {
         global.push(f);
         return notifyNew();
     };
     if (kind == .fork) noteFork(w, f);
-    if (w.batch != .none and f.home == null) {
+    // Read before a slot holds `f`: a worker may take it from there, run
+    // it, and free it, as an actor's runner frees itself at its end.
+    const pinned = f.home != null;
+    if (kind == .woken and w.batch != .none and !pinned) {
         if (w.batch == .rest) {
             _ = w.ring.push(f);
             if (w.servicing) return notifyNew();
@@ -571,7 +581,7 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
     var i = (w.lifo_head.raw +% 1) % run_next_slots;
     // Read on its owner's thread, which alone fills a slot: a fiber seen
     // here that a worker took meanwhile only sends this one to the ring.
-    if (kind == .made and f.home == null and w.lifo[i].raw != null) if (w.current) |maker| {
+    if (kind == .made and !pinned and w.lifo[i].raw != null) if (w.current) |maker| {
         if (maker.made.spills >= run_next_slots) {
             _ = w.ring.push(f);
             if (keeps_short and w.short.held_since.raw != 0) w.short.held_since.store(0, .monotonic);
@@ -593,7 +603,7 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
             return notifyNew();
         }
     }
-    if (f.home != null or w.current == null or w.servicing) {
+    if (pinned or w.current == null or (kind == .woken and w.servicing)) {
         if (w.current == null) w.quiet_fill = true;
         return countQuiet();
     }
