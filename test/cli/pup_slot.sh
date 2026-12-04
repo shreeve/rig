@@ -5,7 +5,7 @@
 # slot of either kind waits while mete runs one (also after compacting) or can't be read, and
 # counts the tasks mete starts in it. Its state, log, block count, mete pool and the processes it may touch
 # are the test's own, so no real build is paused, and it runs pup-slot under another name, so a
-# real `pup-slot board` never takes the test's board slots for real ones.
+# real `pup-slot board` never takes the test's slots for real ones.
 # timeout: 120
 source "$ROOT/test/cli/_lib.sh"
 
