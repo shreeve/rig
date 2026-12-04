@@ -10054,7 +10054,7 @@ test "a cancel that comes while a task its maker handed its worker to runs ends 
         var maker = std.atomic.Value(?*Fiber).init(null);
         var over = std.atomic.Value(bool).init(false);
         var flag = std.atomic.Value(bool).init(false);
-        var cancels: u64 = 0;
+        var cancels = std.atomic.Value(u64).init(0);
         var wrong: u32 = 0;
         const rounds = 20_000;
         const Unit = struct {};
@@ -10073,7 +10073,7 @@ test "a cancel that comes while a task its maker handed its worker to runs ends 
         fn canceler() void {
             while (!over.load(.seq_cst)) {
                 if (maker.load(.seq_cst)) |f| interruptForCancelIn(f);
-                cancels += 1;
+                _ = cancels.fetchAdd(1, .monotonic);
             }
         }
         fn first(_: *anyopaque) callconv(.c) void {
@@ -10081,6 +10081,8 @@ test "a cancel that comes while a task its maker handed its worker to runs ends 
             const f = current().?;
             const th = std.Thread.spawn(.{}, canceler, .{}) catch return;
             maker.store(f, .seq_cst);
+            // Its thread may be slow to start on a busy machine.
+            while (cancels.load(.monotonic) == 0) std.Thread.yield() catch {};
             for (0..rounds) |i| {
                 const n: u32 = @intCast(i);
                 const j = spawn(u32, Unit, child, .{n}, .{}, false, false, false).job;
@@ -10100,7 +10102,6 @@ test "a cancel that comes while a task its maker handed its worker to runs ends 
     const s = takeStack();
     var dummy: u8 = 0;
     runMain(&dummy, Run.first, s.top(), .{});
-    try std.testing.expect(Run.cancels > 0);
     try std.testing.expectEqual(@as(u32, 0), Run.wrong);
 }
 
