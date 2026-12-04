@@ -362,11 +362,13 @@ worker after.
   `produce`, whose maker makes a task between stretches of its own
   work, 12%. A maker that took back a task it waits for, not a fork,
   before any worker started it (`handoff`), is quiet until it next
-  sleeps in a wait (`Fiber.made_quiet`): its tasks wake no one and leave no
+  sleeps in a wait (`Made.quiet`): its tasks wake no one and leave no
   notice, on the guess that it waits for what it makes soon and runs it
   itself, where a look past the fast path for each task cost `wake.rig`'s
-  `moved` and `call` loops 3.5% on pup. While no worker sleeps it costs
-  one load and a branch, and no notice is left either.
+  `moved` and `call` loops 3.5% on pup. A quiet maker's task reads one
+  byte of its maker, which the take-back wrote in the store that ended the
+  maker's burst (`sched.Made`); any other's reads the sleepers' count too,
+  and while no worker sleeps no notice is left either.
 
   So a task made into an empty slot, its maker running on, may wait:
   while no worker sleeps and the searchers missed it; when its maker
@@ -389,8 +391,10 @@ worker after.
   next sleeps in a wait, a wait in which a task it handed its worker to
   stopped (`handoff`) among them; in a build with yield checks, they
   start its task. A fork run inline (`runHere`) runs on its waiter's
-  fiber, and shares both fields with it: from a quiet waiter it runs
-  quiet, and one that takes a task back leaves its waiter quiet. The two
+  fiber but is quiet by its own tasks: it begins not quiet, and its
+  waiter is as it was once the fork ends (`Made.quiet_below`), or not
+  quiet when the fork slept or took a task back. The two share the bound
+  on wakes (`Fiber.made_woke`). The two
   fields are a byte each, which fit in the padding a fiber had: every
   task's record holds a fiber, and 16 bytes more was the one change
   found on `chain`'s path as it ran 8.5 to 9% slower on pup's E-cores (a
@@ -444,7 +448,7 @@ worker after.
   ring, until its maker has made four tasks that so moved one since it
   last slept in a wait; while the slots stay full
   after that, a task it makes goes to the ring's tail, not into a slot
-  (`sched.wakeMade`, `Fiber.made_spills`), however often the workers
+  (`sched.wakeMade`, `Made.spills`), however often the workers
   searching empty a slot meanwhile. So a burst of
   tasks that starts with the slots empty fills them, swaps the newest
   as many times again, and is stolen from the ring. One of up to eight
@@ -468,7 +472,9 @@ worker after.
   is still in one of its worker's slots, or is the newest in its ring,
   hands the worker straight to it, on the task's own stack, and the task
   switches straight back when it ends, past the queues
-  (`sched.handoff`). The ring's newest is taken back as a Chase-Lev
+  (`sched.handoff`). When no cancel can end the waiter's wait, the task
+  marks it asleep and awake by plain stores, as its own end is the wait's
+  one waker (`movePlain`). The ring's newest is taken back as a Chase-Lev
   owner pops (`Ring.takeLast`): a fork-join's halves made past the four
   slots are waited for in turn, newest first, so its walk stays depth
   first, as Rayon's `join` pops its own deque, where a waiter that parked
@@ -963,12 +969,13 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
 Everywhere else the yield checks run: on other targets, in a debug
 build for Linux (Zig's own backend, which preemption does not support),
 in a program that makes local tasks (`firstLocalTask`), whose tasks take
-turns on one thread at the checks, in `rig test`'s seeded runs, and in
-the test runner's packs of seeded cases, whose root's `Config` sets no
-`preempt`, so a seed chooses among the same yields as `rig test`
-does. The runner's other packs are preempted, as each program would be
-built alone (`rig batch build --preempt`, docs/internals/tests.md). How the
-design was measured, and what it costs on Trig, is in
+turns on one thread at the checks, in the seeded runs of `rig test` and
+`rig run`, which start no monitor, and in the test runner's packs of
+seeded cases, whose root's `Config` sets no `preempt`, so a seed chooses
+among the same yields as `rig test` does. The runner's other packs are
+preempted, as each program would be built alone (`rig batch build
+--preempt`, docs/internals/tests.md). How the design was measured, and
+what it costs on Trig, is in
 [records/2026-11/preempt/](../history/records/2026-11/preempt/design.md).
 
 ## Yield checks

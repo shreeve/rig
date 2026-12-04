@@ -189,7 +189,8 @@ const usage =
     \\                   prints `rig: the program did not run` and exits
     \\                   125
     \\  RIG_SEED         A program started with it set runs as `--seed`
-    \\                   does, with that seed
+    \\                   does, with that seed; an executable from build
+    \\                   may then switch tasks only where one waits
     \\  RIG_LEAK_TRACE   Set to 1 when building to report each leaked
     \\                   allocation with its stack trace (slower)
     \\  RIG_HEAP_PROFILE Set to 1 when building to report, at exit, what
@@ -1055,7 +1056,7 @@ fn emitCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const
     var graph = try loadProject(allocator, io, env, path, .path, false, profiled, null);
     defer graph.deinit();
     const pkg = try emitPackage(allocator, env, &graph, .{ .pgo = profiled });
-    const dir = try outputDir(allocator, env, graph.root());
+    const dir = try outputDir(allocator, env, graph.root(), false);
     try writePackage(allocator, io, dir, pkg.files.items);
 
     var buffer: [4096]u8 = undefined;
@@ -1085,9 +1086,10 @@ fn buildCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, opts: Option
     program_pending = opts.command != .build;
     const split = splitCount(opts, &graph);
     if (split > 1) try units.decide(allocator, &graph, split);
+    const seeded = opts.command == .run and (opts.seed != null or env.get("RIG_SEED") != null);
     // A program `rig run` builds starts by creating the file
     // RIG_PROGRAM_STARTED names; `rig test`'s driver is its root instead.
-    var pkg = try emitPackage(allocator, env, &graph, .{ .hook = opts.command == .run, .pgo = opts.pgo, .units = split });
+    var pkg = try emitPackage(allocator, env, &graph, .{ .hook = opts.command == .run, .pgo = opts.pgo, .seeded = seeded, .units = split });
     pkg.strip = opts.strip;
     // The frame warning reads each function's frame by its name
     // (`warnFrames`), and a stripped executable names none.
@@ -1110,7 +1112,7 @@ fn buildCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, opts: Option
         dir = try std.fs.path.join(allocator, &.{ zig_cache, "package" });
         try writeFile(io, try std.fs.path.join(allocator, &.{ zig_cache, "used" }), "");
     } else {
-        dir = try outputDir(allocator, env, graph.root());
+        dir = try outputDir(allocator, env, graph.root(), seeded);
         zig_cache = try std.fs.path.join(allocator, &.{ dir, ".zig-cache" });
     }
     // A package in the cache home is held, under a shared lock, and
@@ -2340,6 +2342,9 @@ const PackageKind = struct {
     /// `rig build --pgo`: the root module asks the runtime to write the
     /// profile as the program ends (src/pgo.zig).
     pgo: bool = false,
+    /// `rig run` in a deterministic run (`--seed`, RIG_SEED), which stops
+    /// no task by signal: the program keeps its yield checks.
+    seeded: bool = false,
     /// A split build's count of units (`units.decide`), whose roots,
     /// entry, and error seed the package holds (`splitFiles`).
     units: u16 = 1,
@@ -2363,8 +2368,9 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
     const reads = readsOf(graph);
     const glue = declaresErrorFields(graph);
     // Preemption by signal, where it is built, for a program that makes
-    // tasks and no local task: local tasks take turns at yield checks.
-    const preempting = preempt_host and tasks and firstLocalTask(graph) == null;
+    // tasks and no local task: local tasks take turns at yield checks, as
+    // every task does in a seeded run.
+    const preempting = preempt_host and tasks and !kind.seeded and firstLocalTask(graph) == null;
     for (graph.modules.items, 0..) |*m, i| {
         var file_buffer: std.Io.Writer.Allocating = .init(allocator);
         var em = emit.Emitter.init(allocator, m.source, &file_buffer.writer, emit_facts.Facts.of(m.sema));
@@ -2799,12 +2805,15 @@ fn writeFile(io: std.Io, path: []const u8, contents: []const u8) !void {
     file.replace(io) catch |err| fatal("error: cannot write `{s}`: {s}", .{ path, @errorName(err) });
 }
 
-/// `$RIG_OUT_DIR` when set (used as is). Otherwise a directory private to
-/// this user and project under the cache home.
-fn outputDir(allocator: std.mem.Allocator, env: Env, root: *const modules.Module) ![]const u8 {
-    if (env.get("RIG_OUT_DIR")) |dir| return dir;
+/// `$RIG_OUT_DIR` when set. Otherwise a directory private to
+/// this user and project under the cache home. A seeded package, whose
+/// files have the same names and other contents (`PackageKind.seeded`),
+/// has a directory of its own, so neither build takes the other's files
+/// or replaces them.
+fn outputDir(allocator: std.mem.Allocator, env: Env, root: *const modules.Module, seeded: bool) ![]const u8 {
+    if (env.get("RIG_OUT_DIR")) |dir| return if (seeded) std.fs.path.join(allocator, &.{ dir, "seeded" }) else dir;
     const base = (try cacheHome(allocator, env)) orelse fatal("error: set RIG_OUT_DIR, XDG_CACHE_HOME, or HOME for emitted Zig", .{});
-    const project = try allocator.print("{s}-{x:0>16}", .{ root.name, std.hash.Wyhash.hash(0, root.path) });
+    const project = try allocator.print("{s}{s}-{x:0>16}", .{ root.name, if (seeded) "-seeded" else "", std.hash.Wyhash.hash(0, root.path) });
     return std.fs.path.join(allocator, &.{ base, project });
 }
 

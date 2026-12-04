@@ -11,7 +11,7 @@
 #   itself, then computes GAP_US, long enough for a worker its first
 #   task woke to sleep again: a maker that ran its own task lately is
 #   taken to wait for what it makes soon (`sched.wakeForMade`,
-#   `Fiber.made_quiet`).
+#   `Made.quiet`).
 # - `pair`: two tasks made back to back, neither waited for until its
 #   maker has computed SPIN_US: the second's lag (`pair`) and the
 #   first's (`pairA`). The first's making takes the maker's one wake; the
