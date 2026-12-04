@@ -285,7 +285,9 @@ theorem late_waker (w : W) (e : Nat) (c : Bool) (h : e ≠ w.epoch) : w.interrup
   simp [W.interrupt, h]
 
 /-- A wait no cancel may end: a cancel changes nothing, nor does a waker of
-another wait. -/
+another wait. That the end of the task waited for is the one waker that
+names this wait's epoch is not proved here: it rests on `sched.handoff`,
+which gives the epoch to that task alone (`Done`). -/
 theorem only_waker (w : W) (e : Nat) (c : Bool) (hc : w.cancelable = false)
     (h : c = true ∨ e ≠ w.epoch) : w.interrupt e c = w := by
   rcases h with h | h <;> simp [W.interrupt, h, hc]

@@ -160,9 +160,10 @@ const Made = packed struct(u8) {
     /// worker (`wakeForMade`), on the guess that it waits for what it
     /// makes soon and runs it itself.
     quiet: bool = false,
-    /// It runs a fork inline (`runHere`) and was quiet as it began to: it
-    /// is again once the fork ends (`endInline`), unless it slept, or took
-    /// a task back, meanwhile.
+    /// It runs a fork inline (`runHere`), and was quiet as it began to, or
+    /// had this set by a fork around it: what it was lies in the fork's own
+    /// record (`Fiber.made`), and it is so again once the fork ends
+    /// (`endInline`), unless it slept, or took a task back, meanwhile.
     quiet_below: bool = false,
     /// How many tasks took a full "run next" slot and moved the slot's
     /// newest fiber to the ring: at most `run_next_slots`, past which a
@@ -2215,7 +2216,7 @@ fn claim(f: *Fiber, epoch: u32) bool {
 /// (`interrupt`, formal/LambdaRig/Wait.lean's `only_waker`), or fails its
 /// compare-and-swap, which names an epoch gone by. So a task made and
 /// waited for at once, by a maker no cancel reaches, takes no locked
-/// instruction here, where it took one as it started and one as it ended.
+/// instruction here.
 ///
 /// The epoch is compared too. A cancel that ended the wait leaves the
 /// calling fiber holding it as it runs on, and `f` may be in a later wait
@@ -6755,7 +6756,9 @@ fn runHere(h: *Header, cancel: ?*const std.atomic.Value(bool), task_cancel: ?*st
     // no burst behind it, stores nothing.
     if (f.made != Made{}) {
         @branchHint(.unlikely);
-        f.made = .{ .quiet_below = f.made.quiet };
+        // In the fork's own record, which runs no fiber of its own.
+        h.fiber.made = .{ .quiet = f.made.quiet, .quiet_below = f.made.quiet_below };
+        f.made = .{ .quiet_below = h.fiber.made != Made{} };
     }
     // A cancel of the waiter that came after its look above: the task
     // starts canceled, as the waiter's wait would have passed it on.
@@ -6783,7 +6786,7 @@ pub fn endInline(f: *Fiber, in: *Inline) void {
     f.inline_top = in.parent;
     if (f.made != Made{}) {
         @branchHint(.unlikely);
-        f.made = .{ .quiet = f.made.quiet_below };
+        f.made = if (f.made.quiet_below) in.header.fiber.made else .{};
     }
     if (in.parent) |p| p.child = null;
     in.header.fiber.host.store(null, .seq_cst);
@@ -10347,6 +10350,7 @@ test "a fork run inline by a quiet maker wakes a worker for what it makes, and e
         var quiet_before = false;
         var quiet_inside = true;
         var quiet_after = false;
+        var quiet_nested = false;
         var beside = false;
         var taker_quiet = false;
         var quiet_left = true;
@@ -10359,6 +10363,11 @@ test "a fork run inline by a quiet maker wakes a worker for what it makes, and e
             const f = current().?;
             inlined = inlined and f.inline_top != null;
             quiet_inside = f.made.quiet;
+            return 0;
+        }
+        /// Runs a fork of its own inline.
+        fn nest(_: *Unit) u8 {
+            fork(look);
             return 0;
         }
         fn maker(_: *Unit) u8 {
@@ -10399,6 +10408,8 @@ test "a fork run inline by a quiet maker wakes a worker for what it makes, and e
             inlined = true;
             fork(look);
             quiet_after = f.made.quiet;
+            fork(nest);
+            quiet_nested = f.made.quiet;
             // The quiet stays below while the fork makes a task.
             f.made_woke = 0;
             child_on.store(null, .seq_cst);
@@ -10427,6 +10438,7 @@ test "a fork run inline by a quiet maker wakes a worker for what it makes, and e
     try std.testing.expect(Run.quiet_before);
     try std.testing.expect(!Run.quiet_inside);
     try std.testing.expect(Run.quiet_after);
+    try std.testing.expect(Run.quiet_nested);
     try std.testing.expect(Run.beside);
     try std.testing.expect(Run.taker_quiet);
     try std.testing.expect(!Run.quiet_left);
