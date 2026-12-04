@@ -596,8 +596,9 @@ few waits run, runs on the worker's own stack (`walkFrom`, about 16 KiB
 of waits, steps and message), below the point the worker switched to
 the task, unused while the task runs. So do stdout's flushes and a
 panic's report on stderr, whose frames, through the writer's vtable,
-are no task's to bound. They all go through `sched.onWorkerStack`, as
-Go's `systemstack` does, under its rules:
+are no task's to bound. They all go through `sched.onWorkerStack` (but a flush in a fault's
+handler, which stays on the alternate signal stack: INTERNALS, "The
+message"), as Go's `systemstack` does, under its rules:
 - no signal stops the task while the call runs;
 - the call never parks or switches tasks, which a safe build checks;
 - a panic in it goes on on the task's own stack;
