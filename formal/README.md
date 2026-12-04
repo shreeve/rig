@@ -305,7 +305,10 @@ is a run. Of every state reached:
   ended has queued it, so no wakeup is lost;
 - `cancel_delivered`: a cancel that comes while the fiber sleeps in a
   wait a cancel may end queues it;
-- `late_waker`: a waker of an earlier wait changes nothing.
+- `late_waker`: a waker of an earlier wait changes nothing;
+- `only_waker`: a wait no cancel may end is changed by a waker of that wait
+  alone, so the fiber whose end is that waker writes the word by a plain
+  store (`sched.movePlain`).
 
 It also gives the word's layout (`pack`: the epoch, the bit a cancel
 may end the wait by, the state) and proves its parts never overlap
