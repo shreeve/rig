@@ -2203,24 +2203,30 @@ fn claim(f: *Fiber, epoch: u32) bool {
 }
 
 /// Move the wait `epoch` of `f` from the state `from` to `to` by a plain
-/// store, when no cancel can end it; whether it did. Called by the fiber
-/// `f` handed its worker to (`handoff`), as it starts and as it ends still
-/// holding the wait (`Fiber.handoff`). That fiber's end is the wait's one
-/// waker, so no one else writes the word meanwhile: a cancel, or a waker of
-/// an earlier wait, reads it and writes nothing (`interrupt`,
-/// formal/LambdaRig/Wait.lean's `only_waker`), or fails its
+/// store, when it is in that wait and no cancel can end it; whether it did.
+/// Called by the fiber `f` handed its worker to (`handoff`), as it starts
+/// and as it ends still holding the wait (`Fiber.handoff`). That fiber's
+/// end is the wait's one waker, so no one else writes the word meanwhile: a
+/// cancel, or a waker of an earlier wait, reads it and writes nothing
+/// (`interrupt`, formal/LambdaRig/Wait.lean's `only_waker`), or fails its
 /// compare-and-swap, which names an epoch gone by. So a task made and
 /// waited for at once, by a maker no cancel reaches, takes no locked
 /// instruction here, where it took one as it started and one as it ended.
+///
+/// The epoch is compared too. A cancel that ended the wait leaves the
+/// calling fiber holding it as it runs on, and `f` may be in a later wait
+/// by then, one no cancel can end and for the same task (`Task.waitInto`),
+/// which the task's end wakes the usual way (`Done.finish`). No stale read
+/// passes for the wait: whether a cancel may end it never changes.
+///
 /// The store is a release: whoever reads `asleep` and queues `f`, which
 /// takes the calling fiber to have stopped and ended elsewhere, sees the
-/// stack pointer `f` left. The load needs no order: the word was last
+/// stack pointer `f` left, and what it wrote before it switched away
+/// (`Fiber.made`). The load needs no order: a word that matches was last
 /// written by this fiber, or on this worker before it started.
 inline fn movePlain(f: *Fiber, epoch: u32, comptime from: u64, comptime to: u64) bool {
-    const w = f.wait.word.load(.monotonic);
-    if (w & Wait.cancelable_bit != 0) return false;
-    if (builtin.mode == .debug) std.debug.assert(w == Wait.pack(epoch, false, from));
-    f.wait.word.store(w ^ (from ^ to), .release);
+    if (f.wait.word.load(.monotonic) != Wait.pack(epoch, false, from)) return false;
+    f.wait.word.store(Wait.pack(epoch, false, to), .release);
     return true;
 }
 
@@ -9964,6 +9970,71 @@ test "a look at a poller leaves its kick for the worker that sleeps in it" {
     const start = nowNs();
     _ = p.poll(2 * std.time.ns_per_s);
     try std.testing.expect(nowNs() - start < std.time.ns_per_s);
+}
+
+test "a maker canceled as it waits, which then waits for the same task in a wait no cancel ends, is woken by the task's end" {
+    if (builtin.target.os.tag != .macos and builtin.target.os.tag != .linux) return error.SkipZigTest;
+    const Run = struct {
+        var maker = std.atomic.Value(?*Fiber).init(null);
+        var home: ?*Worker = null;
+        var started_on = std.atomic.Value(?*Worker).init(null);
+        var flag = std.atomic.Value(bool).init(false);
+        var over = std.atomic.Value(bool).init(false);
+        var waits_again = std.atomic.Value(bool).init(false);
+        var again = false;
+        var canceled = false;
+        var got: u8 = 0;
+        const Unit = struct {};
+        /// Handed its maker's worker, it never stops, and ends only once
+        /// its maker sleeps in its second wait (`Task.waitInto`).
+        fn child(_: *Unit) u8 {
+            started_on.store(me(), .seq_cst);
+            const until = nowNs() + 2 * std.time.ns_per_s;
+            while (!waits_again.load(.seq_cst) and nowNs() < until) std.atomic.spinLoopHint();
+            // The maker's worker has nothing else to run once it sleeps.
+            again = waits_again.load(.seq_cst) and testSpinUntilOthersSleep();
+            return 7;
+        }
+        /// Cancels the maker once its task runs, and fails the test when
+        /// the task's end never wakes it.
+        fn canceler() void {
+            while (started_on.load(.seq_cst) == null) std.atomic.spinLoopHint();
+            flag.store(true, .seq_cst);
+            interruptForCancelIn(maker.load(.seq_cst).?);
+            const until = nowNs() + 10 * std.time.ns_per_s;
+            while (!over.load(.seq_cst)) {
+                if (nowNs() > until) @panic("the maker was never woken from its second wait");
+                std.Thread.yield() catch {};
+            }
+        }
+        fn first(_: *anyopaque) callconv(.c) void {
+            _ = workersRunning();
+            const f = current().?;
+            maker.store(f, .seq_cst);
+            const th = std.Thread.spawn(.{}, canceler, .{}) catch return;
+            testNapUntilOthersSleep();
+            home = me();
+            // Its making wakes no worker, which could take the task first.
+            f.made_woke = madeWakeStamp();
+            const j = spawn(u8, Unit, child, .{}, .{}, false, false, false).job;
+            canceled = !j.waitEnd(&flag, null, null);
+            waits_again.store(true, .seq_cst);
+            _ = j.waitEnd(null, null, null);
+            got = j.taken();
+            j.free();
+            over.store(true, .seq_cst);
+            th.join();
+        }
+    };
+    workers_override.* = 2;
+    defer workers_override.* = null;
+    const s = takeStack();
+    var dummy: u8 = 0;
+    runMain(&dummy, Run.first, s.top(), .{});
+    try std.testing.expect(Run.started_on.load(.seq_cst) == Run.home);
+    try std.testing.expect(Run.canceled);
+    try std.testing.expect(Run.again);
+    try std.testing.expectEqual(@as(u8, 7), Run.got);
 }
 
 test "a cancel that comes while a task its maker handed its worker to runs ends only a wait a cancel may end" {

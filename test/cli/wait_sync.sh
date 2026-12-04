@@ -121,10 +121,11 @@ for f in 'fn interruptForCancelIn[(]' 'fn come[(]'; do
 done
 
 # movePlain: fallAsleep, and claim, by a plain store, of a wait no cancel
-# can end, by the fiber whose end is its one waker (Wait.lean, only_waker).
+# can end, by the fiber whose end is its one waker (Wait.lean, only_waker),
+# its epoch compared, as in each step.
 need "Wait.lean only_waker" "$(lbody "$lean" '^theorem only_waker ')" "w.cancelable = false" "w.interrupt e c = w"
 need "sched.zig movePlain" "$(zbody "$zig" 'inline fn movePlain[(]')" \
-    "if (w & Wait.cancelable_bit != 0) return false;" "w ^ (from ^ to), .release)"
+    "!= Wait.pack(epoch, false, from)) return false;" "Wait.pack(epoch, false, to), .release)"
 need "sched.zig fiberMain's plain step" "$(zbody "$zig" 'fn fiberMain[(]')" "movePlain(back, e, Wait.about, Wait.asleep)"
 need "sched.zig claim's plain step" "$(zbody "$zig" 'fn claim[(]')" "movePlain(f, epoch, Wait.asleep, Wait.woken)"
 
