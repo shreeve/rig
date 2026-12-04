@@ -289,6 +289,9 @@ until its rule is built. docs/internals/tests.md has the rest.
   comparison within 2% is noise ([tests.md, "Timing"](docs/internals/tests.md#timing));
   a gain of 1.5 to 2% counts only when it holds over at least 20
   interleaved rounds, with cycles backing the time.
+- **Speed and memory changes are listed.** A PR that makes Rig faster or
+  lighter adds its own row at the top of its part of
+  [tweaks.md](docs/internals/tweaks.md).
 - **Concurrency** cases run under `seeds: 20`, deterministic schedules
   that fail the same way twice.
 - **Messages to the owner** are short, with decisions as a numbered list
