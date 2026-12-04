@@ -14,19 +14,19 @@ each part.
 - **Not here:** what was tried and dropped ([records](../history/records/INDEX.md)),
   and work older than the first pull request.
 
-- [Generated code](#generated-code) (30)
-- [Build settings and inlining](#build-settings-and-inlining) (20)
-- [Lists, Tables and slices](#lists-tables-and-slices) (19)
-- [Maps and sets](#maps-and-sets) (8)
-- [Strings and text](#strings-and-text) (23)
-- [JSON](#json) (13)
-- [Numbers, printing and I/O](#numbers-printing-and-io) (9)
-- [Hashing, sorting and crypto](#hashing-sorting-and-crypto) (5)
-- [Tasks and scheduler](#tasks-and-scheduler) (52)
-- [Memory allocator](#memory-allocator) (33)
-- [Network and HTTP](#network-and-http) (9)
-- [Compiler speed](#compiler-speed) (20)
-- [Replaced since](#replaced-since) (13)
+- [Generated code](#generated-code)
+- [Build settings and inlining](#build-settings-and-inlining)
+- [Lists, Tables and slices](#lists-tables-and-slices)
+- [Maps and sets](#maps-and-sets)
+- [Strings and text](#strings-and-text)
+- [JSON](#json)
+- [Numbers, printing and I/O](#numbers-printing-and-io)
+- [Hashing, sorting and crypto](#hashing-sorting-and-crypto)
+- [Tasks and scheduler](#tasks-and-scheduler)
+- [Memory allocator](#memory-allocator)
+- [Network and HTTP](#network-and-http)
+- [Compiler speed](#compiler-speed)
+- [Replaced since](#replaced-since)
 
 ## Generated code
 
