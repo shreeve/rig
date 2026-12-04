@@ -463,7 +463,7 @@ put = (path, text) ->
 # Unset, it is `mete run -l rig:unit -t 5m --` where `mete` is on PATH and
 # the first line of `mete status` says a pool runs (asked once per run); set
 # but empty, it forces plain runs. On pup too: its timing slots never pause
-# a mete task (tools/pup-slot), and a run stays out of board slots (setup).
+# a mete task (tools/pup-slot), and a run stays out of them (setup).
 meteLauncher = ->
   return '' unless Bun.which('mete')
   first = (Bun.spawnSync({ cmd: ['mete', 'status'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().split('\n')[0] ?? '')
@@ -521,9 +521,9 @@ setup = ->
     listed = mirror(parsed)
     writeFileSync(join(work, 'tree.list'), listed.map((t) -> "#{t.name}\t#{join(work, 'tree', t.file)}").join('\n') + '\n')
     process.exit(0)
-  # On pup (/zfs/trig-pup), a board slot, a race against tsrs, that is
-  # open or waits to open stops the run with 75: its cases would run beside
-  # the race, and a run that waited would be a suite the slot waits on.
+  # On pup (/zfs/trig-pup), a timing slot that is open or waits to open
+  # stops the run with 75: its cases would run beside what is timed, and a
+  # run that waited would be a suite the slot waits on.
   if existsSync('/zfs/trig-pup')
     r = Bun.spawnSync({ cmd: [join(root, 'tools', 'pup-slot'), 'board'], stdout: 'pipe', stderr: 'pipe' })
     if r.exitCode is 0

@@ -188,11 +188,10 @@ launcher where `mete` is on `PATH` and the first line of `mete status`
 starts with `pool: running` (asked once per run); set but empty, it
 forces plain runs. On pup a timing slot (`tools/pup-slot`) never pauses a
 process inside a mete task, whose time limit would run on while it was
-stopped: an ab slot leaves mete's tasks running on the E-cores, and a
-board slot opens only while mete runs no task. So a run on pup, through
-mete or plain, stops at once with status 75 while a board slot is open
-or waits to open (`tools/pup-slot board`), rather than run its cases
-beside the race. A script marked `# cpus: N`, which measures work spread over
+stopped: a slot, board or ab, opens only while mete runs no task. So a
+run on pup, through mete or plain, stops at once with status 75 while a
+slot is open or waits to open (`tools/pup-slot board`), rather than run
+its cases beside what is timed. A script marked `# cpus: N`, which measures work spread over
 several CPUs, runs plain, since one pooled CPU cannot show it.
 
 Beside the test files, the runner reads the docs' examples, each
