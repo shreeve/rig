@@ -268,7 +268,9 @@ task 1 task 2 task 3
 
 `rig test` always runs this way, with seed 1 unless told another. A
 program started with `RIG_SEED=N` in its environment runs as `--seed=N`
-does. A seed is a whole number, and `--seed` applies to `run` and
+does, except that an executable from `rig build` may switch tasks only
+where one waits, so a loop that never waits can keep the others from
+running. A seed is a whole number, and `--seed` applies to `run` and
 `test`. Different seeds are different schedules, so a range of seeds
 walks through many of the orders a real run could have chosen.
 

@@ -55,9 +55,9 @@ the compiler adds a yield check to every loop nest, which calls the
 scheduler every 1,024 turns, and to every cycle of recursive calls,
 where one function reads a flag on entry. A check never fails, and
 yields only when other work waits. Either way a task queued behind a
-long computation waits for a slice of it, not all of it. Seeded test
-runs, Linux debug builds, and a program that makes local tasks keep the
-yield checks ([ROADMAP](ROADMAP.md), "Concurrency").
+long computation waits for a slice of it, not all of it. The seeded runs
+of `rig test` and `rig run`, Linux debug builds, and a program that makes
+local tasks keep the yield checks ([ROADMAP](ROADMAP.md), "Concurrency").
 
 ### 2. Async I/O, as in Tokio
 
