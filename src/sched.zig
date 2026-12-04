@@ -103,6 +103,10 @@ pub const Fiber = struct {
     /// whose fiber it runs on. Only the fiber's own thread reads or
     /// writes it.
     made_woke: u8 = 0,
+    /// Unused. It keeps the fields after it where a fork's making and
+    /// start run fastest: a byte lower, `bench/tasks/wake.rig`'s `chain`
+    /// took 6 more instructions a fork on the Mac and ran 1% slower.
+    spare: u8 = 0,
     /// What its worker does once it has switched away for good: publish
     /// its end (`Header`), or nothing for `main`.
     done: ?*const fn (*Fiber) void = null,
