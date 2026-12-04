@@ -345,7 +345,8 @@ Machine-specific practice (the owner's machines):
   (installed as `/zfs/trig-pup/bin/pup-slot`). A board slot, a race
   against tsrs, pauses every build and opens only with no build over
   2 GB resident and 64 free 2 MiB blocks after compacting; an ab slot
-  lets builds pinned to E-cores 12-19 run on. Neither pauses a running
+  lets builds pinned to E-cores 12-19 run on. Both open only while mete
+  runs no task. Neither pauses a running
   test suite, and every open and close is logged with the machine's
   state; everything else runs on E-cores 12-19. `/tmp` is a 16 GB tmpfs shared
   with other projects' gates: binaries and outputs go on `/zfs`.

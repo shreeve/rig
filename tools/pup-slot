@@ -7,7 +7,7 @@
 #   pup-slot close NN                           close it early
 #   pup-slot status                             the slot, the machine, the queue
 #   pup-slot state [--since MARK]               one line of machine state for a race row
-#   pup-slot board                              exit 0 while a board slot is open or waits to open
+#   pup-slot board                              exit 0 while a slot of either kind is open or waits to open
 #   pup-slot mete-idle [SECONDS]                wait until mete runs no task (75 past SECONDS)
 #   pup-slot mete-mark                          a MARK: where mete's log ends now
 #   pup-slot watch NN DEADLINE                  (internal) the slot's guard
@@ -21,7 +21,9 @@
 #   build keeps its memory, and free 2 MiB blocks with it), and, after
 #   caches are dropped and memory compacted, only with at least 64 free
 #   2 MiB blocks; otherwise it resumes what it paused and waits.
-# - ab: an A/B between Trig arms. Builds pinned to E-cores 12-19 run on.
+# - ab: an A/B between Trig arms. Builds outside mete that are pinned to
+#   E-cores 12-19 run on; mete's tasks are waited for, as for a board
+#   slot, since the pool runs them on the cores being timed.
 #
 # A slot's own job may build: `PUP_SLOT_OWNER=PID pup-slot open ...`
 # names the process whose descendants the guard never pauses, so a job
@@ -31,17 +33,16 @@
 # mete, the machine's CPU pool (~/Data/Code/mete/GUIDE.md), runs tasks
 # with time limits that run on while a task is stopped, so no slot pauses
 # a process inside a mete task (one descended from the pool's PID, which
-# `mete status` names), nor a waiting `mete run`. An ab slot leaves mete's
-# tasks running (pup's pool has only the E-cores). A board slot opens only
-# while mete runs no task (`running: 0` in `mete status`), checked before
-# it pauses and again after compacting. A task that starts in an open
-# board slot runs on; `state`'s `running` counts mete's tasks running at
+# `mete status` names), nor a waiting `mete run`. A slot of either kind
+# opens only while mete runs no task (`running: 0` in `mete status`),
+# checked before it pauses and again after compacting. A task that starts
+# in an open slot runs on; `state`'s `running` counts mete's tasks running at
 # that moment, and its `mete` (and a close line's `mete_started`) counts
 # every task mete started since the slot opened, from the `start` lines
 # of mete's log (FOLDER/log, FOLDER from `mete status`). Where a pool seems
-# to run but `mete status` can't be read, a board slot does not open, and
-# no slot pauses a build it can't place outside the pool. Work sent to
-# mete stays out of board slots by asking `pup-slot board` first, as
+# to run but `mete status` can't be read, no slot opens, and an open one
+# pauses no build it can't place outside the pool. Work sent to
+# mete stays out of slots by asking `pup-slot board` first, as
 # test/rig.rip does on pup. `pup-slot board` also answers 0 while
 # /tmp/slot-active exists with no slot of pup-slot's behind it (no kind
 # file, or no live guard): a race part that made the flag itself, which
@@ -108,16 +109,19 @@ o9total() { awk '{ o9 += $(NF-1) } END { print o9 + 0 }' "$BUDDY"; }
 # "frag=ok" or "frag=fragmented": order-9 blocks below PUP_SLOT_MIN_O9
 # (default 256) after compaction void a race scored from the slot.
 frag() { if (($(o9total) < MINO9)); then echo "frag=fragmented"; else echo "frag=ok"; fi; }
+# Milliseconds since the epoch. Not `date +%s%3N`: uutils' date (Ubuntu's)
+# drops the zeros that start the milliseconds.
+msnow() { local t=${EPOCHREALTIME/[.,]/}; echo "${t%???}"; }
 swapmb() { free -m | awk '/Swap/ { print $3 }'; }
 # PIDs of builds: Zig compiles, Rig builds, release-slot wrappers.
-# PUP_SLOT_BUILD_RE, PUP_SLOT_SUITE_RE and PUP_SLOT_OPEN_RE (a board
-# slot's opener, waiting) replace the patterns, for the tests, which must
+# PUP_SLOT_BUILD_RE, PUP_SLOT_SUITE_RE and PUP_SLOT_OPEN_RE (a slot's
+# opener, waiting) replace the patterns, for the tests, which must
 # touch no real build.
 BUILD_RE=${PUP_SLOT_BUILD_RE:-" (([^ ]*/)?zig (build-exe|build-obj|build|clang|cc|test)|[^ ]*/rig build|(/bin/)?sh [^ ]*release-slot)( |$)"}
 SUITE_RE=${PUP_SLOT_SUITE_RE:-"[s]warm(\.rip)? "}
-# A board opener is pup-slot itself, run directly or by a shell, not a
+# An opener is pup-slot itself, run directly or by a shell, not a
 # wrapper whose command line names it (`bash -c 'pup-slot open ...; ...'`).
-OPEN_RE=${PUP_SLOT_OPEN_RE:-"^ *[0-9]+ (([^ ]*/)?(ba|z)?sh )?([^ ]*/)?pup-slot open [^ ]+ [^ ]+ board( |\$)"}
+OPEN_RE=${PUP_SLOT_OPEN_RE:-"^ *[0-9]+ (([^ ]*/)?(ba|z)?sh )?([^ ]*/)?pup-slot open [^ ]+ [^ ]+ (board|ab)( |\$)"}
 # A waiting `mete run` is not a build: its task, in the pool, is.
 builds() {
     ps -eo pid=,stat=,args= | awk '$2 !~ /^T/ && $3 !~ /^([^ ]*\/)?mete$/' | grep -E "$BUILD_RE" | awk '{ print $1 }'
@@ -212,9 +216,9 @@ pause() {
 resume() { local p; for p in $(cat "$1" 2>/dev/null); do kill -CONT "$p" 2>/dev/null; done; }
 note() { echo "$(date '+%F %T') $*" >>"$LOG" 2>/dev/null; }
 # `running` counts the builds not paused and mete's running tasks: in an
-# ab slot, those on E-cores; in a board slot, any build that started
-# since the guard's last look (2 s) and any mete task, either of which
-# voids a board race (decision 14). `late` counts the builds the guard
+# ab slot, the builds on E-cores and any mete task; in a board slot, any
+# build that started since the guard's last look (2 s) and any mete task,
+# either of which voids a board race (decision 14). `late` counts the builds the guard
 # paused after the slot opened: each ran beside the race until it was
 # paused. `mete` counts the tasks mete started since the slot opened.
 state() {
@@ -232,8 +236,6 @@ state() {
     fi
     echo "blocks=$(blocks) swap_mb=$(swapmb) slot=$slot paused=$paused running=$(($(outside | grep -c .) + METERUN)) late=$late mete=$mt"
 }
-# Whether a board slot is open or a `pup-slot open NN MINUTES board` waits
-# to open one; says which.
 # Whether the flag is a slot pup-slot opened: its guard, named in
 # $ST/watcher, still watches the slot $ST/open names.
 ours() {
@@ -241,16 +243,18 @@ ours() {
     [[ -e $FLAG && -e $ST/kind ]] && g=$(cat "$ST/watcher" 2>/dev/null) && [[ -n $g ]] &&
         [[ $(ps -o args= -p "$g" 2>/dev/null) == *" watch $(cat "$ST/open" 2>/dev/null) "* ]]
 }
+# Whether a slot of either kind is open, or a `pup-slot open` waits to open
+# one; says which. The command is named for the board slot it first told of.
 board() {
     local w
     if [[ -e $FLAG ]] && ! ours; then
         echo "a race holds the machine ($FLAG, with no slot of pup-slot's open)"; return 0
     fi
-    if [[ -e $FLAG && $(cat "$ST/kind" 2>/dev/null) == board ]]; then
-        echo "board slot $(cat "$ST/open" 2>/dev/null) is open"; return 0
+    if [[ -e $FLAG ]]; then
+        echo "$(cat "$ST/kind" 2>/dev/null) slot $(cat "$ST/open" 2>/dev/null) is open"; return 0
     fi
     w=$(ps -eo pid=,args= | grep -E "$OPEN_RE" | awk '{ print $1 }')
-    [[ -n $w ]] && { echo "a board slot waits to open (PIDs $(echo $w))"; return 0; }
+    [[ -n $w ]] && { echo "a slot waits to open (PIDs $(echo $w))"; return 0; }
     return 1
 }
 
@@ -278,14 +282,10 @@ open)
             why="${why:+$why; }the correctness window (PIDs $(echo $waiting) waiting)"
         fi
         mete_read
-        if [[ $KIND == board ]]; then
-            ((METERUN > 0)) && why="${why:+$why; }mete tasks running ($METERUN)"
-            if [[ -n $METEUNKNOWN ]]; then
-                why="${why:+$why; }mete's pool can't be read ($METEUNKNOWN)"
-                ((now - start < 10)) && echo "pup-slot: WARNING $METEUNKNOWN; a board slot waits until mete's pool can be read" >&2
-            fi
-        elif [[ -n $METEUNKNOWN && -z $POOL ]] && ((now - start < 10)); then
-            echo "pup-slot: WARNING $METEUNKNOWN; this ab slot pauses no build, as none can be placed outside mete's pool" >&2
+        ((METERUN > 0)) && why="${why:+$why; }mete tasks running ($METERUN)"
+        if [[ -n $METEUNKNOWN ]]; then
+            why="${why:+$why; }mete's pool can't be read ($METEUNKNOWN)"
+            ((now - start < 10)) && echo "pup-slot: WARNING $METEUNKNOWN; a slot waits until mete's pool can be read" >&2
         fi
         if [[ $KIND == board && -z $why ]]; then
             for p in $(outside); do
@@ -303,8 +303,8 @@ open)
             fi
             b=$(blocks)
             # mete again: a task may have started while this paused and compacted.
-            [[ $KIND == board ]] && mete_read
-            if [[ $KIND == board ]] && { ((METERUN > 0)) || [[ -n $METEUNKNOWN ]]; }; then
+            mete_read
+            if ((METERUN > 0)) || [[ -n $METEUNKNOWN ]]; then
                 why="mete tasks running (${METERUN}) after compacting${METEUNKNOWN:+ ($METEUNKNOWN)}"
             elif [[ $KIND == ab ]] || ((b >= 64)); then
                 break
@@ -320,7 +320,7 @@ open)
     deadline=$((now + M * 60))
     echo "$SLOT_OWNER" >"$ST/owner"
     echo "$N" >"$ST/open"; echo "$KIND" >"$ST/kind"; : >"$ST/late"
-    echo "$METEDIR/log $(stat -c %s "$METEDIR/log" 2>/dev/null || echo 0) $(date +%s%3N)" >"$ST/mete-log"
+    echo "$METEDIR/log $(stat -c %s "$METEDIR/log" 2>/dev/null || echo 0) $(msnow)" >"$ST/mete-log"
     if [[ $KIND == board ]]; then
         (( $(cat "$ST/board-since" 2>/dev/null || echo 0) > 0 && now - $(cat "$ST/closed" 2>/dev/null || echo 0) < 900 )) || echo "$now" >"$ST/board-since"
     else
@@ -355,7 +355,8 @@ watch)
         # A build that started after the slot opened: paused, and counted
         # in `late`, which a board race's row reads.
         pause "$kind" | tee -a "$ST/late" >>"$ST/paused"
-        sort -u "$ST/paused" -o "$ST/paused"; cp "$ST/paused" "$TMPD/quiet-pids$N"
+        # Replaced whole: `state` or a close may be reading it.
+        sort -u "$ST/paused" >"$ST/paused.new" && mv "$ST/paused.new" "$ST/paused"; cp "$ST/paused" "$TMPD/quiet-pids$N"
         # A close that ran during this look resumed the list as it stood;
         # what this look paused after that is resumed here.
         [[ -e $FLAG ]] || { resume "$ST/paused"; exit 0; }
