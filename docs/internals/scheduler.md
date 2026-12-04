@@ -381,9 +381,13 @@ worker after.
   worker ran at the monitor's last look, and up to about 10 ms just after
   every worker idled. That stop reaches only the program's own code: a
   maker blocked in a foreign call, as a C function that waits, is not
-  stopped, and its task waits until the call returns, however long that
-  is, as every task so made does without the wake. A call that waits for
-  what the task does never returns. A quiet maker stays quiet until it
+  stopped, and at the second signal in a row with the same task waiting
+  the monitor wakes a sleeping worker, which takes the task
+  (`sched.watchSlices`). While no worker sleeps, as with one worker, or
+  when every other is blocked too, and in a build with yield checks, which
+  has no monitor, the task waits until the call returns or another worker
+  comes free, and a call that waits for what the task does may never
+  return. A quiet maker stays quiet until it
   next sleeps in a wait, a wait in which a task it handed its worker to
   stopped (`handoff`) among them; in a build with yield checks, they
   start its task. A fork run inline (`runHere`) runs on its waiter's
@@ -870,7 +874,11 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   After four in a row that it declined, each signal waits twice as long
   as the one before, up to 1 ms (`resignalAfter`): a worker blocked in a
   system call, as a write to a full pipe blocks, took one every 50 µs,
-  each interrupting the call. As `main` ends, `runMain` wakes it and
+  each interrupting the call. From the second in a row, when the fiber
+  has run nothing since the one before and the same fiber waits in its
+  worker's "run next" slots, the monitor also wakes a sleeping worker, if
+  there is one, to take it: so a task starts whose maker is blocked in a
+  foreign call (test/cli/preempt_foreign.sh). As `main` ends, `runMain` wakes it and
   waits for it to end before it frees the workers (`stopMonitor`).
   After each look, on Linux, the monitor gives the allocator's keeper
   its turn (`alloc.keepTables`, at most once a millisecond, put off up

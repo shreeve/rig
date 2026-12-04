@@ -94,7 +94,8 @@ pub const Fiber = struct {
     /// What its next task made does (`Made`). A byte, as `made_woke` is,
     /// so the two fit in the padding between the fields around them (a
     /// unit test holds the fiber's size). Only the fiber's own thread
-    /// reads or writes it.
+    /// reads or writes it. A fork run inline has no fiber that runs, so
+    /// its byte holds what its waiter's was (`runHere`).
     made: Made = .{},
     /// When a task it made last woke a sleeping worker (`wakeForMade`),
     /// by the monitor's clock in about milliseconds, wrapping
@@ -284,8 +285,9 @@ const Worker = struct {
     /// What it did, which `RIG_SCHED_STATS=1` prints as `main` ends
     /// (`printStats`): fibers it ran, of them pinned ones, fibers it
     /// stole, times it slept, and tasks run inline (`inlined`). The
-    /// watcher reads `slept` too
-    /// (`watchWanted`).
+    /// watcher reads `slept` too (`watchWanted`), and the monitor `ran`
+    /// and `inlined`, to tell a fiber that has run nothing since its last
+    /// signal (`watchSlices`), so their owner stores them atomically.
     ran: u64 = 0,
     ran_pinned: u64 = 0,
     /// Tasks its fibers ran on their own stacks (`runHere`).
@@ -668,8 +670,9 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
 /// task is made while a worker ran at the monitor's last look, up to
 /// about 10 ms just after every worker idled (the monitor's period is
 /// back to 1 ms only after a look, and its stop takes two). That stop
-/// reaches only the program's own code: a maker blocked in a foreign call
-/// strands its task until the call returns, as it does without the wake.
+/// reaches only the program's own code: for a maker blocked in a foreign
+/// call the monitor wakes a sleeping worker instead (`watchSlices`), and
+/// while none sleeps, as with one worker, the task waits on.
 /// `wake.rig`'s `strand` (a maker that runs a task of its own, computes
 /// 300 µs, then makes one) shows the wait: 3 ms, its maker's.
 ///
@@ -1867,7 +1870,10 @@ fn stopMonitor() void {
 /// whose timers are due or whose poller holds events. So forks alone are
 /// left to the slice only while every worker is busy, when no other could
 /// take them: a fork-join on one worker, or one that keeps every worker
-/// busy, runs on unstopped. The period is the wait
+/// busy, runs on unstopped. A fiber in a foreign call is stopped by no
+/// signal: from its second in a row, a sleeping worker, if there is one,
+/// is woken to take what has waited in the worker's slots since the one
+/// before, the fiber having run nothing meanwhile. The period is the wait
 /// (`RIG_PREEMPT_WAIT_US`, 50 µs) while a busy worker's queues hold work
 /// that the rule above hurries; 1 ms while any worker runs a fiber; and
 /// twice as long each period every worker spends without, up to 10 ms.
@@ -1888,6 +1894,10 @@ fn watchSlices(slice: i96, wait: i96) void {
     // signaled next once it has declined `resignal_free` of them.
     var tries: [max_workers]u32 = @splat(0);
     var next_at: [max_workers]i96 = @splat(0);
+    // At each worker's last signal, the oldest fiber its slots held and
+    // how many it had run, those its fibers ran inline among them.
+    var held_at: [max_workers]?*Fiber = @splat(null);
+    var ran_at: [max_workers]u64 = @splat(0);
     var period: i96 = std.time.ns_per_ms;
     while (true) {
         const word = watch_word.load(.seq_cst);
@@ -1941,6 +1951,17 @@ fn watchSlices(slice: i96, wait: i96) void {
             pre.signaling.lockApart();
             signalThread(pre.tid);
             pre.signaling.unlockApart();
+            // The second signal in a row, or a later one, its fiber having
+            // run nothing since the one before, with the same fiber waiting
+            // in its slots: it may be in a foreign call, which no signal
+            // stops, so a sleeping worker, if any, is woken to take what
+            // waits. The count tells a task made and waited for
+            // at once from the one before, whose record it may reuse.
+            const held = if (oldestNext(w)) |slot| slot.load(.monotonic) else null;
+            const ran = @atomicLoad(u64, &w.ran, .monotonic) +% @atomicLoad(u64, &w.inlined, .monotonic);
+            if (tries[i] > 1 and held != null and held == held_at[i] and ran == ran_at[i]) notify();
+            held_at[i] = held;
+            ran_at[i] = ran;
         }
         period = if (hurry) wait else if (busy) std.time.ns_per_ms else @min(2 * period, 10 * std.time.ns_per_ms);
         // Not while `os.exit` gives the Tables' pages back.
@@ -4868,7 +4889,7 @@ fn loop(w: *Worker) void {
 }
 
 fn runFiber(w: *Worker, f: *Fiber) void {
-    w.ran += 1;
+    @atomicStore(u64, &w.ran, w.ran + 1, .monotonic);
     noteStarted(w, f);
     if (preempt) preOf(w).runs.store(preOf(w).runs.raw +% 1, .monotonic);
     if (f.home != null) w.ran_pinned += 1;
@@ -6652,7 +6673,7 @@ fn handoff(w: *Worker, h: *Header, cancel: ?*const std.atomic.Value(bool), compt
     prepare(w, f);
     spread(w);
     w.current = f;
-    w.ran += 1;
+    @atomicStore(u64, &w.ran, w.ran + 1, .monotonic);
     // A fiber taken back from the ring is one the worker's loop would
     // have run from there, after the waiter parked: the monitor counts
     // it so, and does not stop a fork-join that takes back its own
@@ -6772,7 +6793,8 @@ fn runHere(h: *Header, cancel: ?*const std.atomic.Value(bool), task_cancel: ?*st
     // Its last access: nothing reads the record after, and the waiter
     // goes on as from a wait that read `ended`.
     h.done.status.store(Done.ended, .release);
-    me().?.inlined += 1;
+    const on = me().?;
+    @atomicStore(u64, &on.inlined, on.inlined + 1, .monotonic);
     return true;
 }
 
