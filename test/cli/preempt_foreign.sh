@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A task whose maker blocks in a foreign call, where no signal stops it,
-# starts on another worker while the call lasts (`sched.watchSlices`). The
+# starts on a sleeping worker while the call lasts (`sched.watchSlices`). The
 # call returns only once the task has run, so without that the program
 # hangs; no time is measured. Each maker first runs a task of its own
 # itself, after which what it makes wakes no worker (`sched.wakeForMade`).
