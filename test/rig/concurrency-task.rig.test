@@ -3372,3 +3372,39 @@ bomb "task inline deadlock names the task", "deadlock: these calls wait on each 
   h = *Actor(Hub(n: 3))
   print("before")
   print((!h).run(+h))
+
+test "task that a local task's maker waits for may go on elsewhere", timeout: 60, '''
+  done 1
+'''
+  # `main` made a local task, so it stays on its worker. It hands that
+  # worker to `mid`, which hands it on to `nap`; `nap` sleeps and may end
+  # on another worker, where `mid` goes on and ends. `main` still goes on
+  # on its own.
+  use std.task
+  use std.time
+
+  obj Node
+    n: Int
+
+  fun tick(c: *Node) -> Int
+    c.n
+
+  fun nap(i: Int) -> Int
+    time.sleep(ms: 1) catch return -1
+    i
+
+  fun mid(i: Int) -> Int
+    a = nap(i)&
+    b = <a
+    >b
+
+  task.workers(4)
+  c = *Node(n: 1)
+  t = tick(+c)&
+  _ = >t
+  for i in 0..500
+    m = mid(i)&
+    n = <m
+    if >n != i
+      print("wrong", i)
+  print("done", c.n)
