@@ -6685,6 +6685,10 @@ fn handoff(w: *Worker, h: *Header, cancel: ?*const std.atomic.Value(bool), compt
         // in any wait (`commitWaitIn`).
         waiter.made = .{};
         waiter.made_woke = 0;
+        // Its own end then wakes its waiter the usual way, as the end of
+        // any fiber that stopped does (`stopIn`): it may be on another
+        // worker by then, and its waiter pinned to the one it left.
+        waiter.handoff = null;
     }
 }
 
