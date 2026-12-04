@@ -379,9 +379,11 @@ worker after.
   worker ran at the monitor's last look, and up to about 10 ms just after
   every worker idled. That stop reaches only the program's own code: a
   maker blocked in a foreign call, as a C function that waits, is not
-  stopped, and its task waits until the call returns, however long that
-  is, as every task so made does without the wake. A call that waits for
-  what the task does never returns. A quiet maker stays quiet until it
+  stopped, and once it has declined two signals with the same task
+  waiting, the monitor wakes a sleeping worker, which takes the task
+  (`sched.watchSlices`). A build with yield checks has no monitor: there
+  the task waits until the call returns, and a call that waits for what
+  the task does never does. A quiet maker stays quiet until it
   next sleeps in a wait, a wait in which a task it handed its worker to
   stopped (`handoff`) among them; in a build with yield checks, they
   start its task. A fork run inline (`runHere`) runs on its waiter's

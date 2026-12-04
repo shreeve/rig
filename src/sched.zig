@@ -631,8 +631,8 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
 /// task is made while a worker ran at the monitor's last look, up to
 /// about 10 ms just after every worker idled (the monitor's period is
 /// back to 1 ms only after a look, and its stop takes two). That stop
-/// reaches only the program's own code: a maker blocked in a foreign call
-/// strands its task until the call returns, as it does without the wake.
+/// reaches only the program's own code: for a maker blocked in a foreign
+/// call the monitor wakes a sleeping worker instead (`watchSlices`).
 /// `wake.rig`'s `strand` (a maker that runs a task of its own, computes
 /// 300 µs, then makes one) shows the wait: 3 ms, its maker's.
 ///
@@ -1854,6 +1854,10 @@ fn watchSlices(slice: i96, wait: i96) void {
     // signaled next once it has declined `resignal_free` of them.
     var tries: [max_workers]u32 = @splat(0);
     var next_at: [max_workers]i96 = @splat(0);
+    // At each worker's last signal, the oldest fiber its slots held and
+    // how many it had run, those its fibers ran inline among them.
+    var held_at: [max_workers]?*Fiber = @splat(null);
+    var ran_at: [max_workers]u64 = @splat(0);
     var period: i96 = std.time.ns_per_ms;
     while (true) {
         const word = watch_word.load(.seq_cst);
@@ -1907,6 +1911,16 @@ fn watchSlices(slice: i96, wait: i96) void {
             pre.signaling.lockApart();
             signalThread(pre.tid);
             pre.signaling.unlockApart();
+            // Its fiber declined the last signal too, has run nothing since,
+            // and the same fiber waits in its slots: it may be in a foreign
+            // call, which no signal stops, so a sleeping worker is woken to
+            // take what waits. The count tells a task made and waited for
+            // at once from the one before, whose record it may reuse.
+            const held = if (oldestNext(w)) |slot| slot.load(.monotonic) else null;
+            const ran = @atomicLoad(u64, &w.ran, .monotonic) +% @atomicLoad(u64, &w.inlined, .monotonic);
+            if (tries[i] > 1 and held != null and held == held_at[i] and ran == ran_at[i]) notify();
+            held_at[i] = held;
+            ran_at[i] = ran;
         }
         period = if (hurry) wait else if (busy) std.time.ns_per_ms else @min(2 * period, 10 * std.time.ns_per_ms);
         // Not while `os.exit` gives the Tables' pages back.
