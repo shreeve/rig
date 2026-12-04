@@ -6644,7 +6644,12 @@ thread-local one), and which a child process forked on macOS loses, so
 `onOwnStack` sets it again in one, through `pthread_atfork`, where libc
 is linked. For a fault in the
 guard it flushes `print`'s output and writes `error: rig: stack
-overflow`. An optimized build then aborts with the message alone, as a
+overflow`. The flush runs in place (`flushInHandler`), not on the
+worker's stack as every other one does: on Linux the kernel puts the next
+signal's frame at the top of the alternate stack whenever the thread's
+stack pointer is off it, over the handler's own frames. An overflow takes the one report
+that ends the program, as a panic does (`claimReport`), so a panic or an
+overflow on another thread waits for it. `test/cli/overflow_report.sh` checks both. An optimized build then aborts with the message alone, as a
 runtime panic does: there Zig's handler walks the trace by frame
 pointers, which can fault again at the top of the program's stack. A debug build calls the handler
 it replaced (Zig's, which prints the stack trace and aborts) and stays
