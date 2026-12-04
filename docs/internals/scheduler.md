@@ -365,8 +365,11 @@ worker after.
   sleeps in a wait (`Fiber.made_quiet`): its tasks wake no one and leave no
   notice, on the guess that it waits for what it makes soon and runs it
   itself, where a look past the fast path for each task cost `wake.rig`'s
-  `moved` and `call` loops 3.5% on pup. While no worker sleeps it costs
-  one load and a branch, and no notice is left either.
+  `moved` and `call` loops 3.5% on pup. While no worker sleeps no notice
+  is left either. Such a task is queued by a path of its own
+  (`sched.wakeMade`), which asks for no batch and no service, as none is
+  open while a fiber runs, and reads its maker's quiet before anything
+  another worker writes.
 
   So a task made into an empty slot, its maker running on, may wait:
   while no worker sleeps and the searchers missed it; when its maker
@@ -377,11 +380,12 @@ worker after.
   yield check, in a build with them; or the monitor's stop, in a build
   preempted by signal, about a millisecond after it is made while a
   worker ran at the monitor's last look, and up to about 10 ms just after
-  every worker idled. That stop reaches only the program's own code: a
-  maker blocked in a foreign call, as a C function that waits, is not
-  stopped, and its task waits until the call returns, however long that
-  is, as every task so made does without the wake. A call that waits for
-  what the task does never returns. A quiet maker stays quiet until it
+  every worker idled. That stop reaches only the program's own code: when
+  a maker declines it, and has run no task since the monitor's last
+  signal, it may be blocked in a foreign call, as a C function that waits,
+  and the monitor wakes a sleeping worker, which takes the task
+  (`watchSlices`). In a build with yield checks, which has no monitor,
+  the task waits until the call returns. A quiet maker stays quiet until it
   next sleeps in a wait, a wait in which a task it handed its worker to
   stopped (`handoff`) among them; in a build with yield checks, they
   start its task. A fork run inline (`runHere`) runs on its waiter's

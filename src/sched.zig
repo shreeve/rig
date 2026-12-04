@@ -519,14 +519,60 @@ fn wakeIn(f: *Fiber) void {
 /// a thief took it first, and the maker slept while its worker ran the
 /// burst's newest. The newest is still in a slot, where a wait for it
 /// takes it back (`Header.waitEnd`).
+///
+/// Made by a fiber running on a worker, it is queued here and not by
+/// `wakeQueued`: no batch is open and no service runs while a fiber does
+/// (`Worker.batch`, `Worker.servicing`), so it asks for neither.
 fn wakeMade(f: *Fiber) void {
-    return wakeQueued(f, .made);
+    if (deterministic.* or f.home != null) return wakeIn(f);
+    const w = me() orelse return wakeIn(f);
+    const maker = w.current orelse return wakeIn(f);
+    if (builtin.is_test) std.debug.assert(w.batch == .none and !w.servicing);
+    countWake(f);
+    defer if (builtin.is_test) {
+        test_waking = .no;
+    };
+    const i = (w.lifo_head.raw +% 1) % run_next_slots;
+    // Read on its owner's thread, which alone fills a slot: a fiber seen
+    // here that a worker took meanwhile only sends another to the ring.
+    if (w.lifo[i].raw == null) {
+        w.lifo_head.store(i, .monotonic);
+        // Null until its owner fills it, so a store, not a swap: in the
+        // one order of the loads below and of a clearer's swap and reads
+        // (`takeWaiting`, `takeMadeOwed`).
+        w.lifo[i].store(f, .seq_cst);
+    } else {
+        if (maker.made_spills >= run_next_slots) {
+            _ = w.ring.push(f);
+            if (keeps_short and w.short.held_since.raw != 0) w.short.held_since.store(0, .monotonic);
+            return notifyNew();
+        }
+        maker.made_spills += 1;
+        // Into the newest's slot, which goes to the ring: the burst's
+        // first tasks stay in the slots, where a maker that waits for
+        // the burst in the order it made it finds the first and runs it
+        // on its own worker (`handoff`), past the thieves, who take a
+        // slot's fiber only once every ring is empty (`stealNext`).
+        if (w.lifo[w.lifo_head.raw].swap(f, .seq_cst)) |b| {
+            if (b.home != null) w.pinned.push(b) else {
+                _ = w.ring.push(b);
+                if (keeps_short and w.short.held_since.raw != 0) w.short.held_since.store(0, .monotonic);
+                return notifyNew();
+            }
+        }
+    }
+    // In a slot, its maker running on: a sleeping worker is woken when
+    // none looks, and takes it from the slot (`stealNext`), as Go's
+    // `newproc` calls `wakep` (`wakeForMade`).
+    if (!maker.made_quiet) wakeForMade(maker);
+    // After the slot is filled, as in `wakeQueued`.
+    if (waiting.load(.seq_cst) == 0) waiting.store(1, .monotonic);
 }
 
-/// `wakeIn` for `f`: a fiber `woken`, a task just `made`, or a `fork`
-/// just made (`Fiber.fork`, `spawn`), which is counted
-/// (`Worker.queued_forks`) so the monitor can leave it to the slice.
-inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void {
+/// `wakeIn` for `f`: a fiber `woken`, or a `fork` just made
+/// (`Fiber.fork`, `spawn`), which is counted (`Worker.queued_forks`) so
+/// the monitor can leave it to the slice.
+inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, fork }) void {
     if (deterministic.*) return ready.append(std.heap.smp_allocator, f) catch rt.oom();
     countWake(f);
     defer if (builtin.is_test) {
@@ -554,23 +600,7 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
     }
     // Into the slot after the newest, which holds the oldest or nothing:
     // the oldest goes to the ring.
-    var i = (w.lifo_head.raw +% 1) % run_next_slots;
-    // Read on its owner's thread, which alone fills a slot: a fiber seen
-    // here that a worker took meanwhile only sends this one to the ring.
-    if (kind == .made and f.home == null and w.lifo[i].raw != null) if (w.current) |maker| {
-        if (maker.made_spills >= run_next_slots) {
-            _ = w.ring.push(f);
-            if (keeps_short and w.short.held_since.raw != 0) w.short.held_since.store(0, .monotonic);
-            return notifyNew();
-        }
-        maker.made_spills += 1;
-        // Into the newest's slot, which goes to the ring: the burst's
-        // first tasks stay in the slots, where a maker that waits for
-        // the burst in the order it made it finds the first and runs it
-        // on its own worker (`handoff`), past the thieves, who take a
-        // slot's fiber only once every ring is empty (`stealNext`).
-        i = w.lifo_head.raw;
-    };
+    const i = (w.lifo_head.raw +% 1) % run_next_slots;
     w.lifo_head.store(i, .monotonic);
     if (w.lifo[i].swap(f, .seq_cst)) |b| {
         if (b.home != null) w.pinned.push(b) else {
@@ -583,17 +613,13 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
         if (w.current == null) w.quiet_fill = true;
         return countQuiet();
     }
-    // A task made into an empty slot, its maker running on, wakes a
-    // sleeping worker when none looks, which takes it from the slot
-    // (`stealNext`), as Go's `newproc` calls `wakep` (`wakeForMade`).
-    if (kind == .made) wakeForMade(w.current.?);
     // After the slot is filled, so a worker that cleared `waiting` either
     // sees the slot full or sees the flag clear here (`takeWaiting`).
     if (waiting.load(.seq_cst) == 0) waiting.store(1, .monotonic);
 }
 
 /// For a task just made into an empty "run next" slot by `maker`, which
-/// runs on (`wakeQueued`): wake one sleeping worker, as Go's `newproc`
+/// is not quiet and runs on (`wakeMade`): wake one sleeping worker, as Go's `newproc`
 /// calls `wakep`, unless no worker sleeps, `maker` woke one lately
 /// (`made_wake_every`), or `maker` ran a task of its own itself since it
 /// last slept in a wait (`Fiber.made_quiet`). The woken worker takes the
@@ -631,8 +657,9 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
 /// task is made while a worker ran at the monitor's last look, up to
 /// about 10 ms just after every worker idled (the monitor's period is
 /// back to 1 ms only after a look, and its stop takes two). That stop
-/// reaches only the program's own code: a maker blocked in a foreign call
-/// strands its task until the call returns, as it does without the wake.
+/// reaches only the program's own code: for a maker blocked in a foreign
+/// call the monitor wakes a sleeping worker instead (`watchSlices`); in a
+/// build with yield checks the task waits until the call returns.
 /// `wake.rig`'s `strand` (a maker that runs a task of its own, computes
 /// 300 µs, then makes one) shows the wait: 3 ms, its maker's.
 ///
@@ -648,18 +675,12 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
 ///
 /// A maker that took back a task it waits for, not a fork, before any
 /// worker started it (`handoff`), is quiet until it next sleeps in a wait
-/// (`commitWaitIn`, or `handoff` when the task it runs stops): its tasks wake no worker and leave no notice, checked
-/// inline (`Fiber.made_quiet`), on the guess that it waits for what it
-/// makes soon and runs it itself. Where the guess is wrong, the task waits
-/// as above. In `wake.rig`'s `moved` and `call` loops, as pup measured
-/// them at ceb85003a, each of their 10,000 tasks called `wakeForMadeIdle`
-/// and they ran 3.5% slower; quiet, 49 of 400,000 tasks did (Mac counts),
-/// one at each loop's start, as its maker slept before it. A quiet that
-/// ended with the monitor's clock, as it did at aa9d05217, cost each task
-/// a load of that clock, and each take-back a load and a store; untimed,
-/// the take-back stores once, and the test reads the fiber alone. While
-/// no worker sleeps it costs one load and a branch, and while one does, a
-/// quiet maker's task two loads.
+/// (`commitWaitIn`, or `handoff` when the task it runs stops): its tasks
+/// wake no worker and leave no notice (`Fiber.made_quiet`), on the guess
+/// that it waits for what it makes soon and runs it itself. Where the guess is wrong, the task waits
+/// as above. `wakeMade` reads `made_quiet` first, on a line its take-back
+/// wrote, so a quiet maker's task reads nothing other workers write for
+/// this; another's reads the count of sleepers.
 ///
 /// Forks (`Fiber.fork`: a task whose record the compiler put in its
 /// maker's frame, waited for there, never an actor's method) are left
@@ -669,7 +690,6 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
 /// (`wake`).
 inline fn wakeForMade(maker: *Fiber) void {
     if (sleepers.count.load(.seq_cst) == 0) return;
-    if (maker.made_quiet) return;
     @call(.never_inline, wakeForMadeIdle, .{maker});
 }
 
@@ -1837,6 +1857,9 @@ fn stopMonitor() void {
 /// (`RIG_PREEMPT_WAIT_US`, 50 µs) while a busy worker's queues hold work
 /// that the rule above hurries; 1 ms while any worker runs a fiber; and
 /// twice as long each period every worker spends without, up to 10 ms.
+/// A worker that declines a signal, whose fiber has waited for no task
+/// since the one before, may be in a foreign call, which no signal stops:
+/// the monitor then wakes a sleeper, which takes what its slots hold.
 /// After its look it gives the allocator's keeper its turn
 /// (`fast_alloc.keepTables`), which fills kept Tables ahead, makes each
 /// growing one's next piece a huge page before the program reaches it,
@@ -1854,6 +1877,9 @@ fn watchSlices(slice: i96, wait: i96) void {
     // signaled next once it has declined `resignal_free` of them.
     var tries: [max_workers]u32 = @splat(0);
     var next_at: [max_workers]i96 = @splat(0);
+    // The tasks each worker had run at its last signal, those its fibers
+    // ran for their waits among them.
+    var ran_at: [max_workers]u64 = @splat(0);
     var period: i96 = std.time.ns_per_ms;
     while (true) {
         const word = watch_word.load(.seq_cst);
@@ -1907,6 +1933,13 @@ fn watchSlices(slice: i96, wait: i96) void {
             pre.signaling.lockApart();
             signalThread(pre.tid);
             pre.signaling.unlockApart();
+            // The fiber declined the last signal, and has waited for no
+            // task since, so it may be in a foreign call, which no signal
+            // stops: a worker asleep is woken for what its worker's slots
+            // hold, which the stop would have handed on.
+            const ran = @atomicLoad(u64, &w.ran, .monotonic) +% @atomicLoad(u64, &w.inlined, .monotonic);
+            if (tries[i] > 1 and ran == ran_at[i] and nextHeld(w, .monotonic)) notify();
+            ran_at[i] = ran;
         }
         period = if (hurry) wait else if (busy) std.time.ns_per_ms else @min(2 * period, 10 * std.time.ns_per_ms);
         // Not while `os.exit` gives the Tables' pages back.
@@ -6579,7 +6612,7 @@ fn handoff(w: *Worker, h: *Header, cancel: ?*const std.atomic.Value(bool), compt
     if (!(if (from == .next) takeFromNext(w, f) else w.ring.takeLast(f))) return;
     // A task it waits for, taken back before any other worker took it:
     // its next tasks wake none until it sleeps (`wakeForMade`).
-    if (!f.fork and !waiter.made_quiet) waiter.made_quiet = true;
+    if (!waiter.made_quiet and !f.fork) waiter.made_quiet = true;
     // Read on this thread, or by the worker that ends the task once it has
     // stopped and been woken elsewhere: every step of that hand-over is a
     // seq_cst read-modify-write or a queue's release and acquire, so these
