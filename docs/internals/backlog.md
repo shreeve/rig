@@ -272,6 +272,22 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   seed picks which worker runs and when one steals, so a fiber lost or
   left waiting fails under the same seed every time. Source: Rig,
   reviewing #1001.
+- **An executable built to be preempted starves tasks under `RIG_SEED`.**
+  `rig build` leaves out the yield checks where a signal stops a task
+  (x86-64 Linux, arm64 macOS), and a seeded run starts no monitor, so a
+  loop that never waits (a spin on a Cell, a select with a closed
+  channel) runs forever while the task that would end it is ready. `rig
+  run --seed` and `rig test` build with the checks. Decide what such an
+  executable promises: turns only at waiting points, said in SPEC §3, or
+  a build option that keeps the checks. A signal would depend on time,
+  so the same seed would not repeat the run.
+- **Recursion never yields in a seeded run.** A recursive call yields
+  only when `sched.waiting` is set (`rt.tickCall`), and a seeded run,
+  whose ready fibers sit in one list, never sets it, so a recursion that
+  looks for a Cell another task sets runs on alone, in `rig test` too,
+  though SPEC §18 says it yields. Counting calls as a loop counts turns
+  (`rt.turn`) would change the interleavings of every seeded test that
+  recurses far enough.
 - **A unit test needs more than 8 MB of main-thread stack.** Run
   directly, outside `zig build`, the debug unit-test binary overflows
   the default 8 MB stack at `src/sema.zig`'s "check: a long chain of
