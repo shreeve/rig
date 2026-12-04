@@ -67,7 +67,7 @@ need "sched.zig Wait.pack" "$(zbody "$zig" 'fn pack[(]')" "if (cancelable) cance
 zfns=$(awk '
     /^ *(pub )?(inline |noinline )?fn [a-zA-Z_]+\(/ { s = $0; sub(/^ *(pub )?(inline |noinline )?fn /, "", s); sub(/\(.*/, "", s); cur = s }
     /wait\.word/ { print cur }' "$zig" | sort -u | tr '\n' ' ')
-want="beginPlainWait beginWait claim come fallAsleep fiberMain interruptForCancelIn interruptIn "
+want="beginPlainWait beginWait claim come fallAsleep fiberMain interruptForCancelIn interruptIn movePlain "
 expect_eq "$(tr ' ' '\n' <<<"$zfns" | sed '/^$/d' | sort | tr '\n' ' ')" "$want" \
     "the functions of src/sched.zig that touch a wait's word: each must be a step of Wait.lean, listed here"
 
@@ -119,6 +119,14 @@ for f in 'fn interruptForCancelIn[(]' 'fn come[(]'; do
     writes=$(zbody "$zig" "$f" | grep -F 'wait.word.' | grep -vF 'wait.word.load(.seq_cst)')
     [[ -z $writes ]] || fail "sched.zig $f: touches the word other than to read it: $writes"
 done
+
+# movePlain: fallAsleep, and claim, by a plain store, of a wait no cancel
+# can end, by the fiber whose end is its one waker (Wait.lean, only_waker).
+need "Wait.lean only_waker" "$(lbody "$lean" '^theorem only_waker ')" "w.cancelable = false" "w.interrupt e c = w"
+need "sched.zig movePlain" "$(zbody "$zig" 'inline fn movePlain[(]')" \
+    "if (w & Wait.cancelable_bit != 0) return false;" "w ^ (from ^ to), .release)"
+need "sched.zig fiberMain's plain step" "$(zbody "$zig" 'fn fiberMain[(]')" "movePlain(back, e, Wait.about, Wait.asleep)"
+need "sched.zig claim's plain step" "$(zbody "$zig" 'fn claim[(]')" "movePlain(f, epoch, Wait.asleep, Wait.woken)"
 
 # claim: a wait of its epoch, asleep, becomes woken, run at once.
 need "Wait.lean claim" "$(lbody "$lean" '^  [|] claim ')" "e = w.epoch ∧ w.st = .asleep" "st := .woken"

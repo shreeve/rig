@@ -403,6 +403,14 @@ noinline fn me() ?*Worker {
     return me_slot().*;
 }
 
+/// `me` for `fiberMain`, which only a switch enters, so the program's own
+/// code never holds a copy of it, and the check `me` makes of that is left
+/// out of every task's end. A call too, never inlined: the fiber may have
+/// moved to another thread since it last looked.
+noinline fn meAtEnd() ?*Worker {
+    return me_slot().*;
+}
+
 /// Test only: how many workers `runMain` starts, in place of
 /// `RIG_WORKERS` or the core count.
 var workers_override_var: ?usize = null;
@@ -2186,11 +2194,34 @@ fn interruptIn(f: *Fiber, epoch: u32, cancel: bool) bool {
 /// queueing `f`: for the fiber `f` handed its worker to, which switches
 /// straight back to it (`fiberMain`). False when a waker took it first.
 fn claim(f: *Fiber, epoch: u32) bool {
+    if (movePlain(f, epoch, Wait.asleep, Wait.woken)) return true;
     var w = f.wait.word.load(.seq_cst);
     while (Wait.epochOf(w) == epoch and w & Wait.states == Wait.asleep) {
         w = f.wait.word.cmpxchgWeak(w, (w & ~Wait.states) | Wait.woken, .seq_cst, .seq_cst) orelse return true;
     }
     return false;
+}
+
+/// Move the wait `epoch` of `f` from the state `from` to `to` by a plain
+/// store, when no cancel can end it; whether it did. Called by the fiber
+/// `f` handed its worker to (`handoff`), as it starts and as it ends still
+/// holding the wait (`Fiber.handoff`). That fiber's end is the wait's one
+/// waker, so no one else writes the word meanwhile: a cancel, or a waker of
+/// an earlier wait, reads it and writes nothing (`interrupt`,
+/// formal/LambdaRig/Wait.lean's `only_waker`), or fails its
+/// compare-and-swap, which names an epoch gone by. So a task made and
+/// waited for at once, by a maker no cancel reaches, takes no locked
+/// instruction here, where it took one as it started and one as it ended.
+/// The store is a release: whoever reads `asleep` and queues `f`, which
+/// takes the calling fiber to have stopped and ended elsewhere, sees the
+/// stack pointer `f` left. The load needs no order: the word was last
+/// written by this fiber, or on this worker before it started.
+inline fn movePlain(f: *Fiber, epoch: u32, comptime from: u64, comptime to: u64) bool {
+    const w = f.wait.word.load(.monotonic);
+    if (w & Wait.cancelable_bit != 0) return false;
+    if (builtin.mode == .debug) std.debug.assert(w == Wait.pack(epoch, false, from));
+    f.wait.word.store(w ^ (from ^ to), .release);
+    return true;
 }
 
 /// A cancel of the task `f` runs: end its present wait, if a cancel may.
@@ -4919,7 +4950,7 @@ fn endStack(w: *Worker, f: *Fiber) void {
 /// keeps it for the next when the fiber ends.
 fn prepare(w: *Worker, f: *Fiber) void {
     if (f.sp != 0) return;
-    const s = (if (f.dense) takeDense(w) else null) orelse takeStack();
+    const s = (if (f.dense) takeDense(w) else null) orelse takeStackOn(w);
     f.stack = s;
     f.state.stack_guard = .{ .lo = s.base, .hi = s.base + s.guard, .len = s.len };
     f.sp = initialFrame(f, s.top());
@@ -7164,7 +7195,11 @@ const chunk = 16;
 /// one. The stacks of a reservation stay untouched until a fiber runs on
 /// each, so they hold no page, nor the table that would map it.
 fn takeStack() Stack {
-    const w = me();
+    return takeStackOn(me());
+}
+
+/// `takeStack` for a thread whose worker, `w`, is known.
+fn takeStackOn(w: ?*Worker) Stack {
     const guard = rt.task_guard;
     const len = rt.task_stack_size;
     const span = guard + len + std.heap.pageSize();
@@ -7708,16 +7743,18 @@ fn fiberMain(f: *Fiber) callconv(.c) noreturn {
     // usual way.
     if (f.handoff) |back| {
         const e = f.handoff_epoch;
-        const about = back.wait.word.load(.seq_cst);
-        const asleep_now = Wait.epochOf(about) == e and about & Wait.states == Wait.about and
-            back.wait.word.cmpxchgStrong(about, (about & ~Wait.states) | Wait.asleep, .seq_cst, .seq_cst) == null;
-        if (!asleep_now) {
-            f.handoff = null;
-            wake(back);
+        if (!movePlain(back, e, Wait.about, Wait.asleep)) {
+            const about = back.wait.word.load(.seq_cst);
+            const asleep_now = Wait.epochOf(about) == e and about & Wait.states == Wait.about and
+                back.wait.word.cmpxchgStrong(about, (about & ~Wait.states) | Wait.asleep, .seq_cst, .seq_cst) == null;
+            if (!asleep_now) {
+                f.handoff = null;
+                wake(back);
+            }
         }
     }
     f.run(f);
-    finishFiber(f);
+    finishFiber(f, meAtEnd());
 }
 
 /// End the running fiber `f` for good: back to its worker, which
@@ -7725,9 +7762,9 @@ fn fiberMain(f: *Fiber) callconv(.c) noreturn {
 /// worker. A fiber that panicked ends so too, its frames left as they
 /// were (`abandon`). Inline: a call here costs every task's end several
 /// nanoseconds (`bench/tasks` chain).
-inline fn finishFiber(f: *Fiber) noreturn {
+inline fn finishFiber(f: *Fiber, here: ?*Worker) noreturn {
     f.finished = true;
-    const w = me().?;
+    const w = here.?;
     // Handed over and never stopped: straight back to the fiber that
     // handed it over, which finishes it (`handoff`), unless a cancel has
     // woken that fiber already, when this one ends the usual way.
@@ -7808,7 +7845,7 @@ pub fn leaveApart(home: usize) noreturn {
 /// End the running fiber, one `spawnDetached` started, where it stands,
 /// its frames left as they were: an actor's runner whose method panicked.
 pub fn abandonDetached() noreturn {
-    finishFiber(current().?);
+    finishFiber(current().?, me());
 }
 
 /// End the running fiber where it stands, its frames left as they are:
@@ -7823,7 +7860,7 @@ pub fn abandon(ended: *const fn (*Fiber) void) noreturn {
     f.handoff = null;
     const h: *Header = @fieldParentPtr("fiber", f);
     h.panicked.store(true, .seq_cst);
-    finishFiber(f);
+    finishFiber(f, me());
 }
 
 test "a ring's owner takes back its newest fiber, and a thief and the owner never both take one" {
@@ -9927,6 +9964,62 @@ test "a look at a poller leaves its kick for the worker that sleeps in it" {
     const start = nowNs();
     _ = p.poll(2 * std.time.ns_per_s);
     try std.testing.expect(nowNs() - start < std.time.ns_per_s);
+}
+
+test "a cancel that comes while a task its maker handed its worker to runs ends only a wait a cancel may end" {
+    if (builtin.target.os.tag != .macos and builtin.target.os.tag != .linux) return error.SkipZigTest;
+    const Run = struct {
+        var maker = std.atomic.Value(?*Fiber).init(null);
+        var over = std.atomic.Value(bool).init(false);
+        var flag = std.atomic.Value(bool).init(false);
+        var cancels: u64 = 0;
+        var wrong: u32 = 0;
+        const rounds = 20_000;
+        const Unit = struct {};
+        /// It ends straight back at its maker, or stops first, and then
+        /// ends on either worker.
+        fn leaf(_: *Unit, n: u32) u32 {
+            if (n % 7 == 0) yield();
+            return n + 1;
+        }
+        /// It hands its worker on in turn, while its maker waits.
+        fn child(_: *Unit, n: u32) u32 {
+            const j = spawn(u32, Unit, leaf, .{n}, .{}, false, false, false).job;
+            defer j.free();
+            return j.join();
+        }
+        fn canceler() void {
+            while (!over.load(.seq_cst)) {
+                if (maker.load(.seq_cst)) |f| interruptForCancelIn(f);
+                cancels += 1;
+            }
+        }
+        fn first(_: *anyopaque) callconv(.c) void {
+            _ = workersRunning();
+            const f = current().?;
+            const th = std.Thread.spawn(.{}, canceler, .{}) catch return;
+            maker.store(f, .seq_cst);
+            for (0..rounds) |i| {
+                const n: u32 = @intCast(i);
+                const j = spawn(u32, Unit, child, .{n}, .{}, false, false, false).job;
+                // Every other wait is one a cancel may end, its flag never
+                // set, so it waits again; the rest, whose word moves by
+                // plain stores (`movePlain`), never notice.
+                if (n & 1 == 0) _ = j.join() else _ = j.waitEnd(&flag, null, null);
+                if (j.taken() != n + 1) wrong += 1;
+                j.free();
+            }
+            over.store(true, .seq_cst);
+            th.join();
+        }
+    };
+    workers_override.* = 2;
+    defer workers_override.* = null;
+    const s = takeStack();
+    var dummy: u8 = 0;
+    runMain(&dummy, Run.first, s.top(), .{});
+    try std.testing.expect(Run.cancels > 0);
+    try std.testing.expectEqual(@as(u32, 0), Run.wrong);
 }
 
 test "a task made into an empty run-next slot wakes a sleeping worker, which runs it beside its maker with no check" {
