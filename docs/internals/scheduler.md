@@ -464,7 +464,9 @@ worker after.
   is still in one of its worker's slots, or is the newest in its ring,
   hands the worker straight to it, on the task's own stack, and the task
   switches straight back when it ends, past the queues
-  (`sched.handoff`). The ring's newest is taken back as a Chase-Lev
+  (`sched.handoff`). When no cancel can end the waiter's wait, the task
+  marks it asleep and awake by plain stores, as its own end is the wait's
+  one waker (`movePlain`). The ring's newest is taken back as a Chase-Lev
   owner pops (`Ring.takeLast`): a fork-join's halves made past the four
   slots are waited for in turn, newest first, so its walk stays depth
   first, as Rayon's `join` pops its own deque, where a waiter that parked

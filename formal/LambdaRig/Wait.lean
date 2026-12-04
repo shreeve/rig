@@ -31,7 +31,10 @@ protocol. What is proved, of every state reached:
   wait a cancel may end queues it;
 - `present_delivered`: a waker of the present wait, as a deadline's
   timer is, that comes while the fiber sleeps queues it;
-- `late_waker`: a waker of an earlier wait changes nothing.
+- `late_waker`: a waker of an earlier wait changes nothing;
+- `only_waker`: a wait no cancel may end is changed by a waker of that wait
+  alone, so the one fiber that can be it may write the word by a plain
+  store (`sched.movePlain`).
 
 The word itself is `pack` below: the epoch, the bit a cancel may end the
 wait by, and the state, as `Wait.pack` lays them out; `unpack_epoch`,
@@ -280,6 +283,12 @@ theorem present_delivered {w : W} (h : Reach w) (ha : w.phase = .away) (hq : w.q
 /-- A waker of an earlier wait changes nothing. -/
 theorem late_waker (w : W) (e : Nat) (c : Bool) (h : e ≠ w.epoch) : w.interrupt e c = w := by
   simp [W.interrupt, h]
+
+/-- A wait no cancel may end: a cancel changes nothing, nor does a waker of
+another wait. -/
+theorem only_waker (w : W) (e : Nat) (c : Bool) (hc : w.cancelable = false)
+    (h : c = true ∨ e ≠ w.epoch) : w.interrupt e c = w := by
+  rcases h with h | h <;> simp [W.interrupt, h, hc]
 
 /-- A run: a cancelable wait, the fiber asleep, then a cancel, which
 queues it. -/
