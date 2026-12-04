@@ -272,6 +272,13 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   seed picks which worker runs and when one steals, so a fiber lost or
   left waiting fails under the same seed every time. Source: Rig,
   reviewing #1001.
+- **Recursion never yields in a seeded run.** A recursive call yields
+  only when `sched.waiting` is set (`rt.tickCall`), and a seeded run,
+  whose ready fibers sit in one list, never sets it, so a recursion that
+  looks for a Cell another task sets runs on alone, in `rig test` too
+  (SPEC §18 says seeded runs yield in loops). Counting calls as a loop
+  counts turns (`rt.turn`) would change the interleavings of every
+  seeded test that recurses far enough.
 - **A unit test needs more than 8 MB of main-thread stack.** Run
   directly, outside `zig build`, the debug unit-test binary overflows
   the default 8 MB stack at `src/sema.zig`'s "check: a long chain of

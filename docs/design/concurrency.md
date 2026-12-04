@@ -622,9 +622,10 @@ arm64 macOS, a signal from a monitor thread stops a task that has run a
 slice while other work waits, so loops run with no checks
 ([records/2026-11/preempt/](../history/records/2026-11/preempt/design.md)).
 Elsewhere the compiler puts yield checks in every loop and on every
-cycle of recursive calls. Seeded test runs and a program that makes
-local tasks keep the checks everywhere, since a seed's interleavings
-must not depend on time and local tasks take turns at the checks.
+cycle of recursive calls. The seeded runs of `rig test` and `rig run`,
+and a program that makes local tasks, keep the checks everywhere, since a
+seed's interleavings must not depend on time and local tasks take turns
+at the checks.
 *Planned:* the signal on every target that can interrupt a thread
 (Linux arm64, Windows by suspending the thread), and the checks only
 where none can, as in WebAssembly and freestanding code

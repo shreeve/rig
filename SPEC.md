@@ -5116,7 +5116,11 @@ The seed is 1, `--seed=N` gives another, and `--seeds=K` runs the
 tests with each seed from 1 to K, stopping at the first that fails. A
 run with failures ends with the seed that runs it the same way again.
 `rig run --seed=N`, or a program started with `RIG_SEED=N` set, runs
-so too. The wall clock, `datetime.now()`, stays real.
+so too. But an executable from `rig build` may have no yield checks
+([Tasks](#18-tasks)), and a seeded run sends no signal in their place:
+its tasks then switch only where one waits, so a loop that never waits
+keeps the others from running. The wall clock, `datetime.now()`, stays
+real.
 
 ```rig
 error Parse
@@ -14725,10 +14729,11 @@ sub main()
 long without waiting does not keep the others waiting behind it. On
 x86-64 Linux and arm64 macOS the runtime stops such a task with a
 signal once it has run a slice (10 ms) while other work waits. Elsewhere,
-for local tasks ([What a task may take](#what-a-task-may-take)), and in `rig test`'s
-seeded runs, the task yields at checks the compiler puts in its loops
-and on its cycles of recursive calls. A program never chooses which:
-the code is the same either way.
+and for local tasks ([What a task may take](#what-a-task-may-take)), the
+task yields at checks the compiler puts in its loops and on its cycles of
+recursive calls; in the seeded runs of `rig test` and `rig run`, at those
+in its loops. A program never chooses which: the code is the same either
+way.
 
 **Views.** A task keeps the views of its arguments and its self in
 use until it ends: `total(?xs)&` makes a read view of `xs` for the
