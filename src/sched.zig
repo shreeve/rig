@@ -91,27 +91,18 @@ pub const Fiber = struct {
     /// (`storage.taskStaysInFrame`, `tasks.Task(T).frame`). The
     /// preemption monitor leaves it to the slice (`watchSlices`).
     fork: bool = false,
-    /// How many tasks it made took a full "run next" slot and moved the
-    /// slot's newest fiber to the ring since it last slept in a wait or
-    /// ran a task it waits for inline (`runHere`): at most `run_next_slots`, past which a task it makes while the
-    /// slots are full goes to the ring's tail (`wakeMade`). Only the
-    /// fiber's own thread reads or writes it.
-    made_spills: u8 = 0,
+    /// What its next task made does (`Made`). A byte, as `made_woke` is,
+    /// so the two fit in the padding between the fields around them (a
+    /// unit test holds the fiber's size). Only the fiber's own thread
+    /// reads or writes it.
+    made: Made = .{},
     /// When a task it made last woke a sleeping worker (`wakeForMade`),
     /// by the monitor's clock in about milliseconds, wrapping
     /// (`madeWakeStamp`), never 0; 0 when none has since it last slept in
-    /// a wait. A byte, as `made_quiet` is, so the two fit in the padding
-    /// the fiber had (a unit test holds its size). Only the fiber's own
-    /// thread reads or writes it.
+    /// a wait. A fork run inline (`runHere`) shares it with its waiter,
+    /// whose fiber it runs on. Only the fiber's own thread reads or
+    /// writes it.
     made_woke: u8 = 0,
-    /// Whether it took back a task it waits for that is not a fork, before
-    /// any other worker started it (`handoff`), since it last slept in a
-    /// wait: a task it makes then wakes no worker (`wakeForMade`), on the
-    /// guess that it waits for what it makes soon and runs it itself. A
-    /// fork run inline (`runHere`) runs on its waiter's fiber, and so
-    /// shares this and `made_woke` with it, both ways. Only the fiber's
-    /// own thread reads or writes it.
-    made_quiet: bool = false,
     /// What its worker does once it has switched away for good: publish
     /// its end (`Header`), or nothing for `main`.
     done: ?*const fn (*Fiber) void = null,
@@ -152,6 +143,29 @@ pub const Fiber = struct {
     /// its next wait a cancel may end passes the cancel down the tasks it
     /// runs inline first (`passCancelDown`).
     cancel_below: std.atomic.Value(bool) = .init(false),
+};
+
+/// What a fiber's next task made does, by what became of those it made
+/// since it last slept in a wait. One byte, so a wait that hands its
+/// worker to the task waited for ends one burst and turns the fiber quiet
+/// by one store (`handoff`), and a sleep ends all of it by another
+/// (`commitWaitIn`).
+const Made = packed struct(u8) {
+    /// It took back a task it waits for that is not a fork, before any
+    /// other worker started it (`handoff`): a task it makes then wakes no
+    /// worker (`wakeForMade`), on the guess that it waits for what it
+    /// makes soon and runs it itself.
+    quiet: bool = false,
+    /// It runs a fork inline (`runHere`) and was quiet as it began to: it
+    /// is again once the fork ends (`endInline`), unless it slept, or took
+    /// a task back, meanwhile.
+    quiet_below: bool = false,
+    /// How many tasks took a full "run next" slot and moved the slot's
+    /// newest fiber to the ring: at most `run_next_slots`, past which a
+    /// task it makes while the slots are full goes to the ring's tail
+    /// (`wakeMade`). The top bits, so comparing the count compares the
+    /// byte.
+    spills: u6 = 0,
 };
 
 /// Give back a stack a task that panicked left to its boundary
@@ -501,7 +515,7 @@ fn wakeIn(f: *Fiber) void {
 /// takes an empty slot as every fiber made ready does; when the slots
 /// are full it takes the newest's slot and moves the newest to the
 /// ring, until its maker has made `run_next_slots` tasks that so moved
-/// one since the maker last slept in a wait (`Fiber.made_spills`);
+/// one since the maker last slept in a wait (`Made.spills`);
 /// after that, while every slot is full, it goes to the ring's tail
 /// instead. A burst of tasks (`Tasks.add` in a loop) that starts with
 /// the slots empty so fills them, swaps the newest as many times again,
@@ -558,12 +572,12 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
     // Read on its owner's thread, which alone fills a slot: a fiber seen
     // here that a worker took meanwhile only sends this one to the ring.
     if (kind == .made and f.home == null and w.lifo[i].raw != null) if (w.current) |maker| {
-        if (maker.made_spills >= run_next_slots) {
+        if (maker.made.spills >= run_next_slots) {
             _ = w.ring.push(f);
             if (keeps_short and w.short.held_since.raw != 0) w.short.held_since.store(0, .monotonic);
             return notifyNew();
         }
-        maker.made_spills += 1;
+        maker.made.spills += 1;
         // Into the newest's slot, which goes to the ring: the burst's
         // first tasks stay in the slots, where a maker that waits for
         // the burst in the order it made it finds the first and runs it
@@ -596,7 +610,7 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
 /// runs on (`wakeQueued`): wake one sleeping worker, as Go's `newproc`
 /// calls `wakep`, unless no worker sleeps, `maker` woke one lately
 /// (`made_wake_every`), or `maker` ran a task of its own itself since it
-/// last slept in a wait (`Fiber.made_quiet`). The woken worker takes the
+/// last slept in a wait (`Made.quiet`). The woken worker takes the
 /// task from the slot after `steal_next_after`, so a task made and waited
 /// for at once still runs on its maker's worker by handoff, and, once it
 /// finds work, wakes the next while more waits (`loop`, `workPending`): a `par` call's
@@ -648,18 +662,15 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
 ///
 /// A maker that took back a task it waits for, not a fork, before any
 /// worker started it (`handoff`), is quiet until it next sleeps in a wait
-/// (`commitWaitIn`, or `handoff` when the task it runs stops): its tasks wake no worker and leave no notice, checked
-/// inline (`Fiber.made_quiet`), on the guess that it waits for what it
-/// makes soon and runs it itself. Where the guess is wrong, the task waits
-/// as above. In `wake.rig`'s `moved` and `call` loops, as pup measured
-/// them at ceb85003a, each of their 10,000 tasks called `wakeForMadeIdle`
-/// and they ran 3.5% slower; quiet, 49 of 400,000 tasks did (Mac counts),
-/// one at each loop's start, as its maker slept before it. A quiet that
-/// ended with the monitor's clock, as it did at aa9d05217, cost each task
-/// a load of that clock, and each take-back a load and a store; untimed,
-/// the take-back stores once, and the test reads the fiber alone. While
-/// no worker sleeps it costs one load and a branch, and while one does, a
-/// quiet maker's task two loads.
+/// (`commitWaitIn`, or `handoff` when the task it runs stops): its tasks
+/// wake no worker and leave no notice, checked inline (`Made.quiet`), on
+/// the guess that it waits for what it makes soon and runs it itself.
+/// Where the guess is wrong, the task waits as above. In `wake.rig`'s
+/// `moved` and `call` loops only the first task after each sleep calls
+/// `wakeForMadeIdle`; with every task calling it they ran 3.5% slower on
+/// pup. A quiet maker's task reads its maker's byte and no more, and the
+/// take-back writes that byte in the store that ends the maker's burst
+/// (`Made`). Any other maker's reads the sleepers' count too.
 ///
 /// Forks (`Fiber.fork`: a task whose record the compiler put in its
 /// maker's frame, waited for there, never an actor's method) are left
@@ -668,8 +679,8 @@ inline fn wakeQueued(f: *Fiber, comptime kind: enum { woken, made, fork }) void 
 /// often waits for soon after, as two tasks that answer each other do
 /// (`wake`).
 inline fn wakeForMade(maker: *Fiber) void {
+    if (maker.made.quiet) return;
     if (sleepers.count.load(.seq_cst) == 0) return;
-    if (maker.made_quiet) return;
     @call(.never_inline, wakeForMadeIdle, .{maker});
 }
 
@@ -2111,10 +2122,10 @@ noinline fn commitWaitApart(epoch: u32, deadline: ?i96) void {
 
 fn commitWaitIn(epoch: u32, deadline: ?i96) void {
     const f = current().?;
-    // Its next tasks made are a burst of their own (`wakeMade`).
-    f.made_spills = 0;
+    // Its next tasks made are a burst of their own (`wakeMade`), and wake
+    // a worker again (`wakeForMade`).
+    f.made = .{};
     f.made_woke = 0;
-    f.made_quiet = false;
     if (deadline) |d| {
         f.wait.timer.due = d;
         f.wait.timer_epoch = epoch;
@@ -6570,16 +6581,11 @@ fn handoff(w: *Worker, h: *Header, cancel: ?*const std.atomic.Value(bool), compt
     const waiter = w.current.?;
     const f = &h.fiber;
     pausePoint();
-    // It sleeps as it hands its worker over (`commitWaitIn`).
-    waiter.made_spills = 0;
     const e = if (cancel != null) beginWait(true) else beginPlainWait(waiter);
     if (cancel) |c| if (c.load(.seq_cst)) return;
     // Taken by a worker with nothing else to do meanwhile: wait for it the
     // usual way.
     if (!(if (from == .next) takeFromNext(w, f) else w.ring.takeLast(f))) return;
-    // A task it waits for, taken back before any other worker took it:
-    // its next tasks wake none until it sleeps (`wakeForMade`).
-    if (!f.fork and !waiter.made_quiet) waiter.made_quiet = true;
     // Read on this thread, or by the worker that ends the task once it has
     // stopped and been woken elsewhere: every step of that hand-over is a
     // seq_cst read-modify-write or a queue's release and acquire, so these
@@ -6602,7 +6608,15 @@ fn handoff(w: *Worker, h: *Header, cancel: ?*const std.atomic.Value(bool), compt
     // goes on the waiter's count, so a fiber that makes tasks and waits
     // for each at once is stopped as one that computes.
     if (preempt and from == .ring) preOf(w).runs.store(preOf(w).runs.raw +% 1, .monotonic);
-    noteStarted(w, f);
+    // The waiter sleeps as it hands its worker over, which ends its burst
+    // (`commitWaitIn`). Having taken back a task that is not a fork before
+    // any other worker started it, it is quiet until it sleeps
+    // (`wakeForMade`). The test is `noteStarted`'s: of the fibers queued
+    // here and not started, the forks are the counted ones (`noteFork`).
+    if (f.counted) {
+        noteStarted(w, f);
+        waiter.made.spills = 0;
+    } else waiter.made = .{ .quiet = true };
     if (f.home != null) w.ran_pinned += 1;
     checkOffOwnStack(w);
     switchTo(&waiter.sp, f.sp);
@@ -6617,8 +6631,8 @@ fn handoff(w: *Worker, h: *Header, cancel: ?*const std.atomic.Value(bool), compt
     } else {
         // The task stopped, or a cancel woke this fiber: it has slept, as
         // in any wait (`commitWaitIn`).
+        waiter.made = .{};
         waiter.made_woke = 0;
-        waiter.made_quiet = false;
     }
 }
 
@@ -6684,10 +6698,14 @@ fn runHere(h: *Header, cancel: ?*const std.atomic.Value(bool), task_cancel: ?*st
     if (in.parent) |p| p.child = &in;
     f.inline_top = &in;
     f.state = .{ .stack_guard = in.state.stack_guard };
-    // The task makes its own bursts, as one handed the worker does, and
-    // the waiter has waited when it ends (`endInline`, `handoff`). Read
-    // first, so the common run, with no burst behind it, stores nothing.
-    if (f.made_spills != 0) f.made_spills = 0;
+    // The task makes its own bursts, and wakes workers for what it makes,
+    // as one handed the worker does, and the waiter has waited when it
+    // ends (`endInline`, `handoff`). Read first, so the common run, with
+    // no burst behind it, stores nothing.
+    if (f.made != Made{}) {
+        @branchHint(.unlikely);
+        f.made = .{ .quiet_below = f.made.quiet };
+    }
     // A cancel of the waiter that came after its look above: the task
     // starts canceled, as the waiter's wait would have passed it on.
     if (cancel) |c| if (c.load(.seq_cst)) if (task_cancel) |t| t.store(true, .seq_cst);
@@ -6712,7 +6730,10 @@ pub fn endInline(f: *Fiber, in: *Inline) void {
     f.home = in.home;
     f.held = in.held;
     f.inline_top = in.parent;
-    if (f.made_spills != 0) f.made_spills = 0;
+    if (f.made != Made{}) {
+        @branchHint(.unlikely);
+        f.made = .{ .quiet = f.made.quiet_below };
+    }
     if (in.parent) |p| p.child = null;
     in.header.fiber.host.store(null, .seq_cst);
 }
@@ -9520,7 +9541,7 @@ test "a maker's count of swaps survives a slot emptied under it, and a wait rest
             const w = me().?;
             const f = current().?;
             for (0..k) |i| ts[i] = spawn(u8, Unit, leaf, .{}, .{}, false, false, false).job;
-            after_burst = f.made_spills;
+            after_burst = f.made.spills;
             // A worker searching takes the oldest task left in a slot, as
             // `stealNext` does; here it goes to the ring, to run later.
             const oldest = &ts[0].header.fiber;
@@ -9529,15 +9550,15 @@ test "a maker's count of swaps survives a slot emptied under it, and a wait rest
             // the slots full and goes to the ring's tail.
             ts[k] = spawn(u8, Unit, leaf, .{}, .{}, false, false, false).job;
             ts[k + 1] = spawn(u8, Unit, leaf, .{}, .{}, false, false, false).job;
-            after_emptied = f.made_spills;
+            after_emptied = f.made.spills;
             last_to_tail = w.ring.lastIs(&ts[k + 1].header.fiber);
             // A sleep: the worker runs the tasks meanwhile.
             commitWait(beginWait(false), nowNs() + std.time.ns_per_ms);
-            after_wait = f.made_spills;
+            after_wait = f.made.spills;
             // The worker ran every task as this one slept: the next four
             // fill the slots, and the fifth swaps, counted from zero.
             for (k + 2..ts.len) |i| ts[i] = spawn(u8, Unit, leaf, .{}, .{}, false, false, false).job;
-            after_next = f.made_spills;
+            after_next = f.made.spills;
             for (ts) |j| {
                 _ = j.join();
                 j.free();
@@ -10019,7 +10040,7 @@ test "a maker that took back its own task makes tasks that wake no worker, one a
             const a = makeAndSpin(2000);
             _ = a.job.join();
             a.job.free();
-            stolen_quiet = f.made_quiet;
+            stolen_quiet = f.made.quiet;
             // A task taken back before any worker started it: its making
             // woke no one, as the maker's bound held (`made_woke`).
             testNapUntilOthersSleep();
@@ -10027,7 +10048,7 @@ test "a maker that took back its own task makes tasks that wake no worker, one a
             const b = spawn(u8, Unit, child, .{}, .{}, false, false, false).job;
             _ = b.join();
             b.free();
-            taken_quiet = f.made_quiet;
+            taken_quiet = f.made.quiet;
             // Quiet: the next task wakes no sleeper and leaves no notice;
             // with no monitor and no check it waits for the maker's wait.
             made_owed.store(0, .seq_cst);
@@ -10049,7 +10070,7 @@ test "a maker that took back its own task makes tasks that wake no worker, one a
             testNap(std.time.ns_per_ms);
             woke_left = f.made_woke;
             testNapUntilOthersSleep();
-            after_wait = f.made_quiet;
+            after_wait = f.made.quiet;
             // A wait may resume this fiber on either worker.
             const home = me();
             const d = makeAndSpin(2000);
@@ -10114,7 +10135,7 @@ test "a maker that slept while a task it handed its worker to waited has slept: 
                 const n = spawn(u8, Unit, napper, .{}, .{}, false, false, false).job;
                 _ = n.join();
                 n.free();
-                quiet_left = f.made_quiet;
+                quiet_left = f.made.quiet;
                 woke_left = f.made_woke;
             }
             // Computing, with no wait, until the other worker sleeps.
@@ -10138,6 +10159,99 @@ test "a maker that slept while a task it handed its worker to waited has slept: 
     try std.testing.expect(!Run.quiet_left);
     try std.testing.expectEqual(@as(u8, 0), Run.woke_left);
     try std.testing.expect(Run.beside);
+}
+
+test "a fork run inline by a quiet maker wakes a worker for what it makes, and each is quiet by its own tasks" {
+    if (builtin.target.os.tag != .macos and builtin.target.os.tag != .linux) return error.SkipZigTest;
+    const Run = struct {
+        var child_on = std.atomic.Value(?*Worker).init(null);
+        var inlined = true;
+        var quiet_before = false;
+        var quiet_inside = true;
+        var quiet_after = false;
+        var beside = false;
+        var taker_quiet = false;
+        var quiet_left = true;
+        const Unit = struct {};
+        fn child(_: *Unit) u8 {
+            child_on.store(me(), .seq_cst);
+            return 0;
+        }
+        fn look(_: *Unit) u8 {
+            const f = current().?;
+            inlined = inlined and f.inline_top != null;
+            quiet_inside = f.made.quiet;
+            return 0;
+        }
+        fn maker(_: *Unit) u8 {
+            inlined = inlined and current().?.inline_top != null;
+            const here = me();
+            const j = spawn(u8, Unit, child, .{}, .{}, false, false, false).job;
+            const until = nowNs() + 2 * std.time.ns_per_s;
+            while (child_on.load(.seq_cst) == null and nowNs() < until) std.atomic.spinLoopHint();
+            const on = child_on.load(.seq_cst);
+            beside = on != null and on != here;
+            _ = j.join();
+            j.free();
+            return 0;
+        }
+        /// Takes back a task it waits for.
+        fn taker(_: *Unit) u8 {
+            const f = current().?;
+            inlined = inlined and f.inline_top != null;
+            const j = spawn(u8, Unit, child, .{}, .{}, false, false, false).job;
+            _ = j.join();
+            j.free();
+            taker_quiet = f.made.quiet;
+            return 0;
+        }
+        fn fork(comptime f: anytype) void {
+            const j = spawn(u8, Unit, f, .{}, .{}, false, true, true).job;
+            _ = j.join();
+            j.free();
+        }
+        /// On a task's own stack, which has room for a fork's.
+        fn outer(_: *Unit) u8 {
+            const f = current().?;
+            // Quiet: it took back its own task, whose making woke no one.
+            testNapUntilOthersSleep();
+            f.made_woke = madeWakeStamp();
+            _ = taker(&unit);
+            quiet_before = f.made.quiet;
+            inlined = true;
+            fork(look);
+            quiet_after = f.made.quiet;
+            // The quiet stays below while the fork makes a task.
+            f.made_woke = 0;
+            child_on.store(null, .seq_cst);
+            fork(maker);
+            // The other way: a maker not quiet stays so past a fork that is.
+            testNapUntilOthersSleep();
+            f.made_woke = madeWakeStamp();
+            fork(taker);
+            quiet_left = f.made.quiet;
+            return 0;
+        }
+        var unit: Unit = .{};
+        fn first(_: *anyopaque) callconv(.c) void {
+            _ = workersRunning();
+            const o = spawn(u8, Unit, outer, .{}, .{}, false, false, false).job;
+            _ = o.join();
+            o.free();
+        }
+    };
+    workers_override.* = 2;
+    defer workers_override.* = null;
+    const s = takeStack();
+    var dummy: u8 = 0;
+    runMain(&dummy, Run.first, s.top(), .{});
+    try std.testing.expect(Run.inlined);
+    try std.testing.expect(Run.quiet_before);
+    try std.testing.expect(!Run.quiet_inside);
+    try std.testing.expect(Run.quiet_after);
+    try std.testing.expect(Run.beside);
+    try std.testing.expect(Run.taker_quiet);
+    try std.testing.expect(!Run.quiet_left);
 }
 
 test "a run-next fork, which wakes no worker, is handed on at its maker's next recursive check" {
