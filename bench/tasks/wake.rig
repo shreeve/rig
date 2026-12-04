@@ -1,0 +1,165 @@
+# How long a task made while the other workers sleep waits to start
+# (docs/internals/scheduler.md, "Queues"). Each round lets every worker
+# go to sleep, then makes a task that reads the clock as it starts and
+# computes on, never waiting, for SPIN_US: the task's start lag is the
+# time from its making to that reading.
+#
+# - `made`: a task added to a set, `!ts.add(stamp()&)`, as Trig makes
+#   its early bind task.
+# - `strand`: as `made`, but its maker first makes a task that is not a
+#   fork and waits for it at once (`v = <u; >v`), so it runs that one
+#   itself, then computes GAP_US, long enough for a worker its first
+#   task woke to sleep again: a maker that ran its own task lately is
+#   taken to wait for what it makes soon (`sched.wakeForMade`,
+#   `Fiber.made_quiet`).
+# - `pair`: two tasks made back to back, neither waited for until its
+#   maker has computed SPIN_US: the second's lag (`pair`) and the
+#   first's (`pairA`). The first's making takes the maker's one wake; the
+#   worker it wakes, finding the second left, wakes the next.
+# - `fork`: a fork, `t = stamp()&`, waited for in its maker's frame.
+# - `par`: `par.map` over PAR_ITEMS items of ITEM_US each, from rest:
+#   its wall time, which a ramp at width one stretches.
+#
+# And what a task made and waited for at once costs, while the other
+# workers sleep, CHAIN of them in a row, each a task that is not a fork,
+# which may wake a worker as it is made: `moved`, `u = leaf(i)&` moved
+# to another name before its wait, and `call`, an actor's method as a
+# task, `t = !c.add(1)&`; `chain` is the same loop with a fork.
+#
+# Prints `NAME NS` per round.
+
+use std.hint
+use std.os
+use std.par
+use std.time
+
+ROUNDS = 100
+COST_ROUNDS = 20
+CHAIN = 10000
+NAP_MS = 3
+SPIN_US = 3000
+GAP_US = 300
+PAR_ITEMS = 64
+ITEM_US = 50
+
+obj Counter
+  hits: Int
+
+  fun add(!@, n: Int) -> Int
+    @hits += n
+    @hits
+
+fun leaf(i: Int) -> Int
+  hint.opaque(i)
+
+fun now() -> Int
+  Int(time.since_start().ns())
+
+fun stamp() -> Int
+  now()
+
+# Compute until the clock reaches `until`, never waiting: a few
+# microseconds of arithmetic between reads, so a signal finds the fiber
+# in the program's own code, as it finds a real computation.
+fun spin_until(until: Int) -> Int
+  n = hint.opaque(1)
+  while now() < until
+    for i in 0..2000
+      n = (n + i * 7) % 1000003
+  n
+
+fun item(i: Int) -> Int
+  spin_until(now() + ITEM_US * 1000) + i
+
+sub nap()
+  time.sleep(ms: NAP_MS) catch panic("sleep failed")
+
+sub made()
+  for 0..ROUNDS
+    nap()
+    ts = Tasks[Int]()
+    t0 = now()
+    !ts.add(stamp()&)
+    spin_until(t0 + SPIN_US * 1000)
+    xs = >ts
+    print("made", xs[0] - t0)
+
+sub strand()
+  for 0..ROUNDS
+    nap()
+    u = leaf(0)&
+    v = <u
+    first = >v
+    spin_until(now() + GAP_US * 1000)
+    ts = Tasks[Int]()
+    t0 = now()
+    !ts.add(stamp()&)
+    spin_until(t0 + SPIN_US * 1000)
+    xs = >ts
+    print("strand", xs[0] - t0 + first)
+
+sub pair()
+  for 0..ROUNDS
+    nap()
+    ts = Tasks[Int]()
+    t0 = now()
+    !ts.add(stamp()&)
+    !ts.add(stamp()&)
+    spin_until(t0 + SPIN_US * 1000)
+    xs = >ts
+    print("pairA", xs[0] - t0)
+    print("pair", xs[1] - t0)
+
+sub fork()
+  for 0..ROUNDS
+    nap()
+    t0 = now()
+    t = stamp()&
+    spin_until(t0 + SPIN_US * 1000)
+    print("fork", >t - t0)
+
+sub par_map()
+  items: List[Int] = List()
+  for i in 0..PAR_ITEMS
+    !items.push(i)
+  for 0..ROUNDS
+    nap()
+    t0 = now()
+    out = par.map(?items, item)
+    print("par", now() - t0, out.len)
+
+sub chains()
+  c = *Actor(Counter(hits: 0))
+  for 0..COST_ROUNDS
+    nap()
+    t0 = now()
+    sum = 0
+    for i in 0..CHAIN
+      u = leaf(i)&
+      sum += >u
+    print("chain", now() - t0, sum)
+    nap()
+    t0 = now()
+    sum = 0
+    for i in 0..CHAIN
+      u = leaf(i)&
+      v = <u
+      sum += >v
+    print("moved", now() - t0, sum)
+    nap()
+    t0 = now()
+    last = 0
+    for 0..CHAIN
+      t = !c.add(1)&
+      last = >t
+    print("call", now() - t0, last)
+
+sub main()
+  args = os.args()
+  which = args[1] if args.len > 1 else "all"
+  made() if which == "all" or which == "made"
+  strand() if which == "all" or which == "strand"
+  pair() if which == "all" or which == "pair"
+  fork() if which == "all" or which == "fork"
+  par_map() if which == "all" or which == "par"
+  chains() if which == "all" or which == "chains"

@@ -339,8 +339,68 @@ worker after.
   circle: a new one takes the slot after the newest, which holds the
   oldest or nothing, by one swap, and the oldest it displaces goes to
   the ring. The worker runs the newest,
-  at most 3 in a row. Filling a slot wakes no worker (`sched.wake`); the
-  task pushed out to the ring does, when none is looking. Of the tasks
+  at most 3 in a row. Filling a slot with a fiber woken, or with a fork,
+  wakes no worker (`sched.wake`); the task pushed out to the ring does,
+  when none is looking. A task made that is not a fork (a fork is a
+  task whose record the compiler put in its maker's frame, which waits
+  for it there: `t = f(x)&` named after only by `>t`, with a record of
+  1 KiB or less, never an actor's method; `Fiber.fork`), its maker
+  running on, wakes one sleeping worker when one sleeps and none looks,
+  as Go's `newproc` calls `wakep` (`sched.wakeForMade`). The woken worker
+  takes the task from the slot after 3 µs (`sched.stealNext`, below), so
+  a task made and waited for at once still runs by handoff, and once it
+  finds work wakes the next while more waits, so a `par` call's helpers,
+  or two tasks made back to back, spread from the first. A worker that
+  searches keeps the maker from waking another; if it has already
+  looked at the maker's slots, the maker's notice (`sched.made_owed`),
+  which the last searcher reads as it stops and a worker reads as it
+  goes to sleep, sends it back to look, or the maker, finding no
+  searcher, wakes one itself. A maker wakes at most one worker in 1 to
+  2 ms by the monitor's clock (`made_wake_every`, `monitor_now`; no
+  system call) until it sleeps in a wait: a kick costs it a system
+  call, about 3 µs on the Mac, and a wake for every task made cost
+  `produce`, whose maker makes a task between stretches of its own
+  work, 12%. A maker that took back a task it waits for, not a fork,
+  before any worker started it (`handoff`), is quiet until it next
+  sleeps in a wait (`Fiber.made_quiet`): its tasks wake no one and leave no
+  notice, on the guess that it waits for what it makes soon and runs it
+  itself, where a look past the fast path for each task cost `wake.rig`'s
+  `moved` and `call` loops 3.5% on pup. While no worker sleeps it costs
+  one load and a branch, and no notice is left either.
+
+  So a task made into an empty slot, its maker running on, may wait:
+  while no worker sleeps and the searchers missed it; when its maker
+  woke a worker within the bound; and when its maker is quiet (in
+  `wake.rig`'s `strand`, a maker that runs a task of its own, computes
+  300 µs and then makes one, the task waits 3 ms, for its maker's wait).
+  It then starts at the first of: its maker's wait; its maker's next
+  yield check, in a build with them; or the monitor's stop, in a build
+  preempted by signal, about a millisecond after it is made while a
+  worker ran at the monitor's last look, and up to about 10 ms just after
+  every worker idled. That stop reaches only the program's own code: a
+  maker blocked in a foreign call, as a C function that waits, is not
+  stopped, and its task waits until the call returns, however long that
+  is, as every task so made does without the wake. A call that waits for
+  what the task does never returns. A quiet maker stays quiet until it
+  next sleeps in a wait, a wait in which a task it handed its worker to
+  stopped (`handoff`) among them; in a build with yield checks, they
+  start its task. A fork run inline (`runHere`) runs on its waiter's
+  fiber, and shares both fields with it: from a quiet waiter it runs
+  quiet, and one that takes a task back leaves its waiter quiet. The two
+  fields are a byte each, which fit in the padding a fiber had: every
+  task's record holds a fiber, and 16 bytes more was the one change
+  found on `chain`'s path as it ran 8.5 to 9% slower on pup's E-cores (a
+  unit test holds the size). Without the wake every such task waits so:
+  on the Mac a task made by a fiber that computes on for 3 ms starts
+  3 ms late (`bench/tasks/wake.rig`; 9 µs with the wake), Trig's early
+  bind task 0.1 to 1.8 ms late, and a `par` call on four workers, whose
+  helpers all fit in the slots, runs on one worker until its maker waits
+  (`wake.rig`'s `par` at four workers, 0.8 ms of work a worker: 3.3 ms,
+  0.86 with the wake). A fork, waited for in its maker's frame and most
+  often at once, as in `chain` and a fork-join, is left to the monitor,
+  which spreads forks over idle workers (Preemption, below), and a fiber
+  woken is most often waited for by its waker soon after, as two tasks
+  that answer each other are. Of the tasks
   one look at a poller, or one firing of timers, makes ready, only the
   first takes a slot; the rest go to the ring, where a worker woken as
   this one switches to the first (`sched.spread`) steals them at once,
@@ -371,8 +431,9 @@ worker after.
   worker for them when none is looking (`sched.spread`). So tasks made
   in turn and waited for in order, as Trig makes its checkers, start at
   once on the idle workers, where they waited about 1 ms for the
-  monitor's stop; a maker that makes one task and goes on computing
-  hands it on at that stop. A worker with nothing else to steal
+  monitor's stop; a maker that makes one fork and goes on computing
+  hands it on at that stop (a task made that is not a fork wakes a
+  worker as it is made, above). A worker with nothing else to steal
   also takes the oldest task left in another's slots 3 µs
   (`sched.stealNext`), as Go takes a `runnext`. A task made while
   every slot is full takes the newest's slot and moves the newest to the
