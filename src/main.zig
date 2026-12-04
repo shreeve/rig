@@ -1055,7 +1055,7 @@ fn emitCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const
     var graph = try loadProject(allocator, io, env, path, .path, false, profiled, null);
     defer graph.deinit();
     const pkg = try emitPackage(allocator, env, &graph, .{ .pgo = profiled });
-    const dir = try outputDir(allocator, env, graph.root());
+    const dir = try outputDir(allocator, env, graph.root(), false);
     try writePackage(allocator, io, dir, pkg.files.items);
 
     var buffer: [4096]u8 = undefined;
@@ -1111,7 +1111,7 @@ fn buildCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, opts: Option
         dir = try std.fs.path.join(allocator, &.{ zig_cache, "package" });
         try writeFile(io, try std.fs.path.join(allocator, &.{ zig_cache, "used" }), "");
     } else {
-        dir = try outputDir(allocator, env, graph.root());
+        dir = try outputDir(allocator, env, graph.root(), seeded);
         zig_cache = try std.fs.path.join(allocator, &.{ dir, ".zig-cache" });
     }
     // A package in the cache home is held, under a shared lock, and
@@ -2804,12 +2804,15 @@ fn writeFile(io: std.Io, path: []const u8, contents: []const u8) !void {
     file.replace(io) catch |err| fatal("error: cannot write `{s}`: {s}", .{ path, @errorName(err) });
 }
 
-/// `$RIG_OUT_DIR` when set (used as is). Otherwise a directory private to
-/// this user and project under the cache home.
-fn outputDir(allocator: std.mem.Allocator, env: Env, root: *const modules.Module) ![]const u8 {
-    if (env.get("RIG_OUT_DIR")) |dir| return dir;
+/// `$RIG_OUT_DIR` when set. Otherwise a directory private to
+/// this user and project under the cache home. A seeded package, whose
+/// files have the same names and other contents (`PackageKind.seeded`),
+/// has a directory of its own, so neither build takes the other's files
+/// or replaces them.
+fn outputDir(allocator: std.mem.Allocator, env: Env, root: *const modules.Module, seeded: bool) ![]const u8 {
+    if (env.get("RIG_OUT_DIR")) |dir| return if (seeded) std.fs.path.join(allocator, &.{ dir, "seeded" }) else dir;
     const base = (try cacheHome(allocator, env)) orelse fatal("error: set RIG_OUT_DIR, XDG_CACHE_HOME, or HOME for emitted Zig", .{});
-    const project = try allocator.print("{s}-{x:0>16}", .{ root.name, std.hash.Wyhash.hash(0, root.path) });
+    const project = try allocator.print("{s}{s}-{x:0>16}", .{ root.name, if (seeded) "-seeded" else "", std.hash.Wyhash.hash(0, root.path) });
     return std.fs.path.join(allocator, &.{ base, project });
 }
 

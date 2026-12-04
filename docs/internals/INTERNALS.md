@@ -83,8 +83,10 @@ input: the root module as `__rig_main.zig`, every other module as
 and the runtime as `rig/runtime.zig`. The package goes
 to `$RIG_OUT_DIR` when it is set, otherwise to
 `~/.cache/rig/<name>-<hash>/` (or under `$XDG_CACHE_HOME`, which,
-like `$HOME`, counts only as an absolute path), the cache home. Rig
-writes a `CACHEDIR.TAG` in a cache home it makes, or in one that holds
+like `$HOME`, counts only as an absolute path), the cache home. A seeded
+`rig run` (`--seed`, `RIG_SEED`), which keeps its yield checks, has a
+package of its own: `$RIG_OUT_DIR/seeded/`, or
+`<name>-seeded-<hash>/` in the cache home. Rig writes a `CACHEDIR.TAG` in a cache home it makes, or in one that holds
 its packages or its stamp and nothing else, and the trim and `rig clean` act only on
 a home that holds the tag and is no link. Before a build writes its
 package there, it takes a shared lock on the package's `.lock` file

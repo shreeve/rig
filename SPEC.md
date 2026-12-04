@@ -14725,10 +14725,11 @@ sub main()
 long without waiting does not keep the others waiting behind it. On
 x86-64 Linux and arm64 macOS the runtime stops such a task with a
 signal once it has run a slice (10 ms) while other work waits. Elsewhere,
-for local tasks ([What a task may take](#what-a-task-may-take)), and in
-the seeded runs of `rig test` and `rig run`, the task yields at checks
-the compiler puts in its loops and on its cycles of recursive calls. A
-program never chooses which: the code is the same either way.
+and for local tasks ([What a task may take](#what-a-task-may-take)), the
+task yields at checks the compiler puts in its loops and on its cycles of
+recursive calls; in the seeded runs of `rig test` and `rig run`, at those
+in its loops. A program never chooses which: the code is the same either
+way.
 
 **Views.** A task keeps the views of its arguments and its self in
 use until it ends: `total(?xs)&` makes a read view of `xs` for the
