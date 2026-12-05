@@ -1247,7 +1247,8 @@ fn buildSplit(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
     if (pkg.keepsCodeApart()) for (linked, 0..) |*o, k| {
         o.* = try std.fs.path.join(allocator, &.{ dir, try allocator.print("__rig_unit_{d}-apart.o", .{k}) });
     };
-    const link = try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, try std.fs.path.join(allocator, &.{ dir, "__rig_entry.zig" }) }, linked, libc });
+    const entry = try std.fs.path.join(allocator, &.{ dir, "__rig_entry.zig" });
+    const link = try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, entry }, linked, libc });
     const lock = lockObjects(allocator, io, zig_cache);
     defer if (lock) |f| f.close(io);
     const kept = try keptBuild(allocator, io, env, zig_cache, mode, exe, link, pkg.files.items);
@@ -1290,9 +1291,25 @@ fn buildSplit(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
         std.debug.print("note: emitted Zig is in {s}\n", .{dir});
         std.process.exit(code);
     }
-    if (pkg.keepsCodeApart()) checkCodeReach(allocator, io, exe);
-    if (pkg.writesDsym()) writeDsym(allocator, io, exe);
+    // Past the reach, a debug build is linked again from the objects as
+    // Zig wrote them, without preemption (`pastReach`).
+    var apart = pkg.keepsCodeApart();
+    if (apart and pastReach(allocator, io, env, mode, exe)) {
+        try relink(allocator, io, dir, try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, entry }, objects, libc }), exe);
+        apart = false;
+    }
+    if (apart and pkg.writesDsym()) writeDsym(allocator, io, exe);
     if (kept) |k| keepBuild(allocator, io, k, exe, zig_cache, &.{});
+}
+
+/// Link `exe` again by `link`, its objects as Zig wrote them, for a
+/// debug build past the reach (`pastReach`).
+fn relink(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, link: []const []const u8, exe: []const u8) !void {
+    const code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ link, &.{try allocator.print("-femit-bin={s}", .{exe})} }));
+    if (code != 0) {
+        std.debug.print("note: emitted Zig is in {s}\n", .{dir});
+        std.process.exit(code);
+    }
 }
 
 /// The lock a split or kept-apart build (`buildSplit`, `buildApart`)
@@ -1340,8 +1357,11 @@ fn buildApart(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
             std.process.exit(code);
         }
     }
-    checkCodeReach(allocator, io, exe);
-    if (pkg.writesDsym()) writeDsym(allocator, io, exe);
+    // Past the reach, a debug build is linked again from the object as
+    // Zig wrote it, without preemption (`pastReach`).
+    if (pastReach(allocator, io, env, mode, exe))
+        try relink(allocator, io, dir, try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, object }, libc }), exe)
+    else if (pkg.writesDsym()) writeDsym(allocator, io, exe);
     if (kept) |k| keepBuild(allocator, io, k, exe, zig_cache, &.{});
 }
 
@@ -1356,10 +1376,19 @@ fn buildApart(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
 /// only when no `.dSYM` beside it is for the same image, by the Mach-O
 /// UUID the linker gave it, which the copy keeps.
 fn keepDsym(allocator: std.mem.Allocator, io: std.Io, exe: []const u8) void {
+    // One linked again past the reach (`pastReach`) has its stabs.
+    if (codeSpan(allocator, io, exe) == null) return dropDsym(allocator, io, exe);
     const dwarf = std.fmt.allocPrint(allocator, "{s}.dSYM/Contents/Resources/DWARF/{s}", .{ exe, std.fs.path.basename(exe) }) catch return writeDsym(allocator, io, exe);
     const have = machoUuid(allocator, io, dwarf) orelse return writeDsym(allocator, io, exe);
     const want = machoUuid(allocator, io, exe) orelse return writeDsym(allocator, io, exe);
     if (!std.mem.eql(u8, &have, &want)) writeDsym(allocator, io, exe);
+}
+
+/// Remove the `.dSYM` an earlier build wrote beside `exe`, linked again
+/// past the reach (`pastReach`): it is for other code, and the stabs of
+/// `exe` hold the lines.
+fn dropDsym(allocator: std.mem.Allocator, io: std.Io, exe: []const u8) void {
+    std.Io.Dir.cwd().deleteTree(io, std.fmt.allocPrint(allocator, "{s}.dSYM", .{exe}) catch return) catch {};
 }
 
 /// The UUID of the Mach-O file at `path` (`LC_UUID`), or null.
@@ -1398,7 +1427,10 @@ fn writeDsym(allocator: std.mem.Allocator, io: std.Io, exe: []const u8) void {
 /// `__TEXT,__text`, and one marked so in a section of its own, still in
 /// the segment of code: where the runtime finds the code a signal may
 /// stop a task in (`sched.findCode`). An object with no such section
-/// is copied as it is.
+/// is copied as it is. Zig makes no stub that carries a call past an
+/// arm64 call's reach for such a section, so an executable linked from
+/// the copy whose code spans more is linked again from `object`, or
+/// rejected (`pastReach`).
 fn keepCodeApart(allocator: std.mem.Allocator, io: std.Io, object: []const u8, apart: []const u8) !void {
     const macho = std.macho;
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, object, allocator, .unlimited) catch |err|
@@ -1431,20 +1463,50 @@ fn keepCodeApart(allocator: std.mem.Allocator, io: std.Io, object: []const u8, a
 }
 
 /// How far an arm64 call (`bl`) reaches either way: 128 MiB.
+/// `RIG_TEST_CALL_REACH`, a count of bytes read only here, lowers it for
+/// test/cli/preempt_reach.sh, where a small program is then past it.
 const call_reach: u64 = 128 << 20;
 
-/// Fail the build of `exe`, linked from objects whose program section
-/// was kept apart (`keepCodeApart`), when its code spans more than an
-/// arm64 call reaches (`call_reach`), and remove it. Zig's linker carries
-/// a call farther through a stub it makes only for a section marked as
-/// holding instructions, which the program's section is not, so such a
-/// call would land in the wrong code. Within the reach no call needs a
-/// stub. An executable with no program section passes.
+fn callReach(env: Env) u64 {
+    const value = env.get("RIG_TEST_CALL_REACH") orelse return call_reach;
+    return std.fmt.parseInt(u64, value, 10) catch call_reach;
+}
+
+/// Whether `exe`, linked from objects whose program section was kept
+/// apart (`keepCodeApart`), is to be linked again from the objects as
+/// Zig wrote them: when its code spans more than an arm64 call reaches
+/// (`callReach`). Zig's linker carries a call farther through a stub it
+/// makes only for a section marked as holding instructions, which the
+/// program's section is not, so such a call would land in the wrong
+/// code. A debug build is linked again, with a note: Zig then folds the
+/// section into `__text` and makes its stubs, and with no `__rig_text`
+/// the runtime finds no code to stop a task in (`sched.findCode`), so
+/// the program runs without preemption, its tasks yielding only at
+/// their waiting points. A release build fails, and `exe` is removed.
+/// Within the reach no call needs a stub. An executable with no program
+/// section passes.
+fn pastReach(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, exe: []const u8) bool {
+    const span = codeSpan(allocator, io, exe) orelse return false;
+    const reach = callReach(env);
+    if (span <= reach) return false;
+    if (mode == .debug) {
+        std.debug.print("note: `{s}`'s code spans {d} MiB, past the {d} MiB an arm64 call reaches, so it is built without preemption: its tasks yield only at their waiting points\n", .{ exe, span >> 20, reach >> 20 });
+        dropDsym(allocator, io, exe);
+        return true;
+    }
+    failPastReach(io, exe, span, reach);
+}
+
+fn failPastReach(io: std.Io, exe: []const u8, span: u64, reach: u64) noreturn {
+    std.Io.Dir.cwd().deleteFile(io, exe) catch {};
+    fatal("error: `{s}`'s code spans {d} MiB, more than the {d} MiB an arm64 call reaches; Zig's macOS linker cannot carry a call from a preempted program's code that far, so it is not built. A debug build of it runs without preemption, and Linux builds it", .{ exe, span >> 20, reach >> 20 });
+}
+
+/// `pastReach` for a `--pgo` build, always a release: it fails past
+/// the reach.
 fn checkCodeReach(allocator: std.mem.Allocator, io: std.Io, exe: []const u8) void {
     const span = codeSpan(allocator, io, exe) orelse return;
-    if (span <= call_reach) return;
-    std.Io.Dir.cwd().deleteFile(io, exe) catch {};
-    fatal("error: `{s}`'s code spans {d} MiB, more than the {d} MiB an arm64 call reaches; Zig's macOS linker cannot carry a call from a preempted program's code that far, so it is not built. Build it with `--release`, which makes less code, or on Linux", .{ exe, span >> 20, call_reach >> 20 });
+    if (span > call_reach) failPastReach(io, exe, span, call_reach);
 }
 
 /// The bytes from the first to the end of the last section of code in
@@ -1739,8 +1801,12 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
             try keepCodeApart(allocator, io, object, apart);
             code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ &.{ env.zig(), "build-exe", mode.zigFlag() }, flags, &.{ "--cache-dir", zig_cache, apart, try allocator.print("-femit-bin={s}", .{entry_bin}) }, libc }));
             if (code != 0) return code;
-            checkCodeReach(allocator, io, entry_bin);
-            writeDsym(allocator, io, entry_bin);
+            // Past the reach, a debug batch is linked again from the
+            // object as Zig wrote it, without preemption (`pastReach`).
+            if (pastReach(allocator, io, env, mode, entry_bin)) {
+                code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ &.{ env.zig(), "build-exe", mode.zigFlag() }, flags, &.{ "--cache-dir", zig_cache, object, try allocator.print("-femit-bin={s}", .{entry_bin}) }, libc }));
+                if (code != 0) return code;
+            } else writeDsym(allocator, io, entry_bin);
         } else {
             const argv = try std.mem.concat(allocator, []const u8, &.{
                 &.{ env.zig(), "build-exe", mode.zigFlag() },
