@@ -48,9 +48,10 @@ A new session, human or agent, takes these steps in order:
 
 ## Current state
 
-- **Release:** `v0.4.0` (2026-11-29) is the latest tag (Zig 0.17.0,
-  Nexus 2.4.0), after the release candidate `v0.4.0-rc1`. Its summary is
-  [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md). What changed since
+- **Release:** `v0.4.1` (2026-12-04) is the latest tag (Zig 0.17.0,
+  Nexus 2.4.0), a patch to `v0.4.0`. Their summaries are
+  [docs/releases/v0.4.1.md](docs/releases/v0.4.1.md) and
+  [v0.4.0.md](docs/releases/v0.4.0.md). What changed since
   `v0.3.0`, with every form 0.3.0 accepted that 0.4.0 rejects, is in
   [CHANGELOG.md](CHANGELOG.md), and
   [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md) migrates a 0.2 program
