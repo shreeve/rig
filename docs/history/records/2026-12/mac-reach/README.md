@@ -51,23 +51,33 @@ Yes: one run for each object, with the linker's stubs told apart by name.
 
 By name (src/macho_seal.zig): the program's functions are the objects'
 symbols defined in `__rig_text` and in no other section of code; in the
-executable, each function of `__text` runs to the next symbol, and the
-ranges are the runs of the program's functions, cut by any other symbol
-(the runtime's, Zig's library's, a stub). A name in both sets counts as
-the runtime's, the safe side. The ranges go into the runtime's word,
-found by its magic; the page that holds it is hashed again in each code
-directory of the linker's ad hoc signature (`codesign -v` passes; no
-external tool). The runtime reads the word on the Mac as it does after
+executable, the ranges are the runs of the program's functions, cut by
+any other symbol (the runtime's, Zig's library's, a stub). Each run
+ends where its last function does, as long as the function's object
+says (to its next symbol in `__rig_text`); past that, up to the next
+symbol, only the linker's zero padding may lie, or the seal fails: code
+that a future linker added without a symbol, such as a stub, never
+falls in a range. A name in both sets counts as the runtime's, the safe
+side. The ranges go into the runtime's word (src/code_word.zig, shared
+by the runtime and `bin/rig`), alone in the section `__DATA,__rig_word`
+on the Mac, since a release build merges the runtime's variables and
+leaves it no symbol; the page that holds it is hashed again in each
+code directory of the linker's ad hoc signature, and every page is
+checked against its hash before the file is written (`codesign -v
+--strict` passes; no external tool). The runtime reads the word on the Mac as it does after
 BOLT (`fromWord`); `max_code_ranges` grows from 8 to 64.
 
 Robustness: it needs the executable's local symbols, which every build
 has but a `--strip` one; a stripped build keeps its section apart, and
 Part 1's rule. Any failure to find the code (no symbols, no word, more
-than 64 ranges, an unknown signature) prints a note and falls back to
-the apart link. It depends on Zig 0.17's layout (object by object,
-named stubs): test/cli/preempt_section.sh checks, on the sealed
-executable, that every range starts on a 16 KiB boundary or just past a
-group of stubs, and that no stub lies in a range.
+than 64 ranges, code with no name, an unknown signature) prints a note
+saying which, and falls back to the apart link. It depends on Zig
+0.17's layout (object by object), which the sealer itself checks as
+above; test/cli/_sealed.py checks each sealed executable apart from
+the sealer (preempt_section.sh, preempt_reach.sh): every symbol in a
+range is one of the program's functions, only zeros follow each
+range's last function to the next symbol, and a range starts on a 16
+KiB boundary unless something else cut its run there.
 
 ## 3. x15 and thread-locals
 
@@ -128,11 +138,10 @@ reads the word on Mach-O (`findSection`, `fromWord`); `max_code_ranges`
   line with no dSYM, and no build runs `dsymutil`): all pass.
   `zig build test` passes. The core suite was not run (the Mac was
   loaded to 30-120).
-- **Not done:** a unit test of macho_seal.zig on a small Mach-O image;
-  `--pgo` sealing; emit-diff (only `rig/sched.zig` changes in emitted
-  code, by construction); a check against Zig upgrades beyond 0.17,
-  whose layout and stub names this relies on (preempt_section.sh
-  would catch a change in either).
+- **Not done:** `--pgo` sealing. A Zig upgrade that changes the layout
+  makes the seal fail with a note (or more ranges), and one that adds
+  code without a symbol fails it too (`UnnamedCode`); test/cli/_sealed.py
+  checks each sealed executable apart from the sealer.
 
 Verdict: the evidence is clean. The spike is ready to be reviewed as a
 PR on top of Part 1.

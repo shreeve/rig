@@ -926,8 +926,9 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   128 MiB (`<target>__thunk`). So `bin/rig` links the objects as Zig
   wrote them and then writes where the program's code lies into the
   executable (`linkSealed`, src/macho_seal.zig): a range for each
-  object, the functions its `__rig_text` defined, cut wherever a group
-  of stubs fell, read as `main` starts as after BOLT (`CodeWord`). It
+  object, the functions its `__rig_text` defined, each as long as its
+  object says, cut wherever anything else lies among them, and failing,
+  to the apart link below, if code with no name follows one. It
   finds them by their names, so a `--strip` build instead links a copy
   of its objects with the section marked as holding no instructions,
   kept apart in the executable, for which the linker makes no stub: past
@@ -945,11 +946,16 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   (`atWaitingPoint`), as do the allocator's slow path and the growth of
   a List, a Map, or a HashMap as they return (`settleAt`).
   The runtime reads where that code lies as `main` starts
-  (`findCode`): the section's bounds, or, in an executable BOLT laid
-  out again (`rig build --bolt`), the ranges `bin/rig` wrote into it
-  (`CodeWord`): BOLT lays out only the program's functions, moving
-  those its profile names into sections of its own, and `bin/rig`
-  fails the build if a section of code holds functions of both.
+  (`findCode`): the section's bounds, or the ranges `bin/rig` wrote
+  into the executable (`CodeWord`, src/code_word.zig): on the Mac after
+  every link, as above, and in an executable BOLT laid out again (`rig
+  build --bolt`), where BOLT lays out only the program's functions,
+  moving those its profile names into sections of its own, and
+  `bin/rig` fails the build if a section of code holds functions of
+  both. The word holds 64 ranges: on the Mac one goes to the split
+  entry's anchor and one to each unit, and one more to each group of
+  stubs that falls among a unit's functions, so a build in 63 units or
+  more may not fit; it is then kept apart, with a note.
 - **The emitted code** carries the yield checks of the next section, but
   `rig.turn` and `rig.tickCall` compile to nothing, so loops run with no
   check, and the program's functions are placed in `rig_text`.

@@ -6039,6 +6039,12 @@ What a stripped executable lacks:
   (`panicWith`); a release build prints none anyway. The status is 134
   as ever. A failure that leaves `main` shows no trace either
   ([Failure traces](#failure-traces)).
+- **Preemption past 128 MiB on the Mac.** `bin/rig` finds a preempted
+  program's code in the linked executable by its functions' names
+  (`linkSealed`), so a stripped one keeps its section apart instead,
+  where Zig's linker makes no stub for a far call: one whose code and
+  constants span more than 128 MiB builds without preemption in debug
+  and fails in release (`pastReach`).
 - **The frame warning.** `main.warnFrames` finds a function's frame by
   its name, so a stripped release build warns of no frame larger than a
   page, and says so in a note as it starts.
