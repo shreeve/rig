@@ -1837,9 +1837,7 @@ const watch_word = split.cell(&watch_word_var, "sched.watch_word");
 
 fn startMonitor() void {
     if (rt.process.*) |p| preempt_trace = if (p.environ.getPosix("RIG_PREEMPT_TRACE")) |v| std.mem.eql(u8, v, "1") else false;
-    // With no code of the program's found (`findCode`), no signal could
-    // stop a task: none is sent, and the monitor runs for the keeper.
-    if (code_ranges.n != 0) installPreempt();
+    installPreempt();
     watch_thread.* = std.Thread.spawn(.{ .stack_size = 64 << 10 }, watchSlices, .{ sliceNs(), envUs("RIG_PREEMPT_WAIT_US", 50) }) catch {
         rt.fast_alloc.stopKeeper();
         return;
@@ -1901,11 +1899,6 @@ fn watchSlices(slice: i96, wait: i96) void {
     var held_at: [max_workers]?*Fiber = @splat(null);
     var ran_at: [max_workers]u64 = @splat(0);
     var period: i96 = std.time.ns_per_ms;
-    // Whether a signal could stop a task: the program's code was found
-    // (`findCode`, before the monitor starts). Without, as in a debug
-    // build linked past an arm64 call's reach on the Mac (`bin/rig`'s
-    // `pastReach`), every signal would find the fiber outside it.
-    const stops = code_ranges.n != 0;
     while (true) {
         const word = watch_word.load(.seq_cst);
         if (stopping.load(.seq_cst)) return;
@@ -1933,7 +1926,7 @@ fn watchSlices(slice: i96, wait: i96) void {
             const work = queuedHere(w);
             const pinned = w.pinned.count.load(.monotonic) != 0;
             defer had[i] = work;
-            if (running and work and stops) {
+            if (running and work) {
                 if (woken or pinned or idle) hurry = true;
             }
             if (!running or runs != seen[i]) {
@@ -1944,7 +1937,6 @@ fn watchSlices(slice: i96, wait: i96) void {
                 continue;
             }
             busy = true;
-            if (!stops) continue;
             const waited = work and had[i] and ((woken and woken_had) or pinned or (idle and idle_had));
             if (!waited and !serviceDue(w, now) and (now - since[i] < slice or !workWaits(w))) continue;
             // Again until it stops: a signal that finds the fiber outside
