@@ -95,4 +95,44 @@ Trig, 16 units, debug, on the loaded Mac:
 
 ## Results of the prototype
 
-(below)
+Branch `mac-reach-spike` (on `mac-reach` after the review's fixes):
+src/macho_seal.zig; `linkSealed` in `buildSplit`, `buildApart` (`rig
+build` of one unit, `rig run`, `rig test`) and `rig batch build
+--preempt`; `--pgo` (release only) keeps the section apart; the runtime
+reads the word on Mach-O (`findSection`, `fromWord`); `max_code_ranges`
+64 in sched.zig and bolt.zig.
+
+- **Trig, 16 units, debug** (ts71-rc, the spike's bin/rig): built in
+  1017 s with no note, no `__rig_text`, no dSYM; 17 ranges, 88.6 MiB of
+  the program's code; `codesign -v` passes. On 300 generated files
+  with `--fast`, 6 runs print the same 300 diagnostics as the folded
+  build without preemption, with 4 to 8 preemptions a run (one run: 39
+  signals, 30 outside the program's code).
+- **A stub group inside the program's code:** the same objects linked
+  after a 23 MiB padding object (144 MiB of `__text`): 761 stubs, a group
+  of 654 at 0x107b05e14 inside unit 13's run, which the sealer cut (18
+  ranges; range 14 starts just past the group); no stub in any range;
+  3 runs print the same diagnostics, preempted 4 to 6 times.
+- **Span, before and after:** 139 MiB apart (code and the 18 MiB of
+  constants between) against 121 MiB of `__text` folded. After Trig's
+  own trims (its NEEDS.md item 93: 111.3 MiB debug, 118.4 MiB for the
+  light-gate pack at 16 units, apart) the folded spans are about 18 MiB
+  smaller still; the spike's builds have no limit at 128 MiB either way.
+- **Tests** (one at a time, as the suite runs them): preempt_reach
+  (sealed builds preempted past a lowered reach through each path, the
+  kept build, a valid signature; `--strip` builds under Part 1's rule,
+  fair at waiting points), preempt_section (the object's checks, and on
+  the sealed executables: ranges on 16 KiB boundaries or just past a
+  stub group, no stub inside), preempt_cover, _reads, _align, _spin,
+  _forks, _foreign, preempt_trace (a panic's trace shows the program's
+  line with no dSYM, and no build runs `dsymutil`): all pass.
+  `zig build test` passes. The core suite was not run (the Mac was
+  loaded to 30-120).
+- **Not done:** a unit test of macho_seal.zig on a small Mach-O image;
+  `--pgo` sealing; emit-diff (only `rig/sched.zig` changes in emitted
+  code, by construction); a check against Zig upgrades beyond 0.17,
+  whose layout and stub names this relies on (preempt_section.sh
+  would catch a change in either).
+
+Verdict: the evidence is clean. The spike is ready to be reviewed as a
+PR on top of Part 1.
