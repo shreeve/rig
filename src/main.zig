@@ -1331,7 +1331,12 @@ fn relink(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, link: []con
 /// caller links the objects with their sections kept apart
 /// (`keepCodeApart`) instead.
 fn linkSealed(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, link: []const []const u8, exe: []const u8, objects: []const []const u8) !bool {
-    try relink(allocator, io, dir, link, exe);
+    const code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ link, &.{try allocator.print("-femit-bin={s}", .{exe})} }));
+    if (code != 0) {
+        std.Io.Dir.cwd().deleteFile(io, exe) catch {};
+        std.debug.print("note: emitted Zig is in {s}\n", .{dir});
+        std.process.exit(code);
+    }
     _ = macho_seal.seal(allocator, io, exe, objects) catch |err| {
         std.debug.print("note: the program's code in `{s}` was not found ({s}), so it is linked with its section apart\n", .{ exe, @errorName(err) });
         return false;
