@@ -11,10 +11,12 @@ and in no other section; past the last of them, as long as its object says
 to EXE's next symbol: the linker's padding, never code without a name, such
 as a stub the runtime's code calls through. Each range starts on a 16 KiB
 boundary (rt.programSectionAnchor) unless something else cut the run there.
-Prints what fails, and exits 1."""
+Prints what fails, and exits 1. `_sealed.py --count EXE` prints how many
+ranges the word holds, 0 when none were written or there is no word."""
 import re, struct, subprocess, sys
 
-exe, objs = sys.argv[1], sys.argv[2:]
+count = sys.argv[1] == "--count"
+exe, objs = sys.argv[1 + count], sys.argv[2 + count:]
 
 
 def nm(path):
@@ -57,6 +59,9 @@ program -= other
 
 b, sects = sections(exe)
 word = sects.get(("__DATA", "__rig_word"))
+if count:
+    print(struct.unpack_from("<Q", b, word[2] + 16)[0] if word else 0)
+    sys.exit(0)
 if not word:
     sys.exit("no section __DATA,__rig_word")
 w = word[2]

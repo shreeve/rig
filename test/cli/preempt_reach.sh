@@ -42,14 +42,7 @@ signaled() { grep -oE 'signaled [0-9]+' "$1" | awk '{s += $2} END {print s + 0}'
 
 # word BIN: how many ranges of the program's code `bin/rig` wrote into
 # BIN (`sched.CodeWord`), 0 when none.
-word() {
-    python3 -I -c '
-import struct, sys
-b = open(sys.argv[1], "rb").read()
-i = b.find(b"rig-code-ranges!")
-print(0 if i < 0 else struct.unpack_from("<Q", b, i + 16)[0])
-' "$1"
-}
+word() { python3 -I "$ROOT/test/cli/_sealed.py" --count "$1"; }
 
 # Sealed, whatever the reach, split in two units: no section, no dSYM,
 # the ranges written, a valid signature, and the busy worker signaled
