@@ -920,16 +920,23 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   the program's own code, the section `rig_text` (`__TEXT,__rig_text` on
   the Mac), and its worker holds no lock: there the fiber is at a point
   the compiler could have put a check, and the handler switches it out.
-  On the Mac the section is marked as holding no instructions, as Zig's
-  linker folds every section of instructions into `__text`; it makes the
-  stubs that carry a call more than 128 MiB only for those. So when a
-  program's code and the constants between span more (`pastReach`), a
-  debug build is linked again from its objects as Zig wrote them, with
-  a note: the section is folded into `__text`, the runtime finds no
-  `__rig_text`, and every signal finds the fiber outside the program's
+  On the Mac Zig's linker folds every section of instructions into
+  `__text`, each object's functions of the section together after its
+  other code, and makes there the stubs that carry a call more than
+  128 MiB (`<target>__thunk`). So `bin/rig` links the objects as Zig
+  wrote them and then writes where the program's code lies into the
+  executable (`linkSealed`, src/macho_seal.zig): a range for each
+  object, the functions its `__rig_text` defined, each as long as its
+  object says, cut wherever anything else lies among them, and failing,
+  to the apart link below, if code with no name follows one. It
+  finds them by their names, so a `--strip` build instead links a copy
+  of its objects with the section marked as holding no instructions,
+  kept apart in the executable, for which the linker makes no stub: past
+  the reach (`pastReach`) a debug one is linked again as Zig wrote it,
+  with a note, and every signal finds the fiber outside the program's
   code, so a task is never stopped mid-computation but pays the check
-  it leaves owed at its next waiting point, as below. A release build
-  past the reach is rejected (test/cli/preempt_reach.sh).
+  it leaves owed at its next waiting point, as below; a release one is
+  rejected (test/cli/preempt_reach.sh).
   On x86-64 the stopped stack pointer may be any address, since a
   function that calls none may move it by any count of bytes; the
   trampoline starts on the 16-byte boundary below the red zone and
@@ -939,11 +946,16 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   (`atWaitingPoint`), as do the allocator's slow path and the growth of
   a List, a Map, or a HashMap as they return (`settleAt`).
   The runtime reads where that code lies as `main` starts
-  (`findCode`): the section's bounds, or, in an executable BOLT laid
-  out again (`rig build --bolt`), the ranges `bin/rig` wrote into it
-  (`CodeWord`): BOLT lays out only the program's functions, moving
-  those its profile names into sections of its own, and `bin/rig`
-  fails the build if a section of code holds functions of both.
+  (`findCode`): the section's bounds, or the ranges `bin/rig` wrote
+  into the executable (`CodeWord`, src/code_word.zig): on the Mac after
+  every link, as above, and in an executable BOLT laid out again (`rig
+  build --bolt`), where BOLT lays out only the program's functions,
+  moving those its profile names into sections of its own, and
+  `bin/rig` fails the build if a section of code holds functions of
+  both. The word holds 64 ranges: on the Mac one goes to the split
+  entry's anchor and one to each unit, and one more to each group of
+  stubs that falls among a unit's functions, so a build in 63 units or
+  more may not fit; it is then kept apart, with a note.
 - **The emitted code** carries the yield checks of the next section, but
   `rig.turn` and `rig.tickCall` compile to nothing, so loops run with no
   check, and the program's functions are placed in `rig_text`.

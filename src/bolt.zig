@@ -314,9 +314,9 @@ fn seal(allocator: std.mem.Allocator, names: *const Names, bytes: []u8) !void {
 }
 
 /// The word the runtime reads the program's code ranges from, and how
-/// many it holds (`sched.CodeWord`, `sched.max_code_ranges`).
-const code_magic = "rig-code-ranges!";
-const max_code_ranges = 8;
+/// many it holds (code_word.zig).
+const code_magic = @import("code_word.zig").magic;
+const max_code_ranges = @import("code_word.zig").max_ranges;
 
 fn sealError(err: anyerror) []const u8 {
     return switch (err) {

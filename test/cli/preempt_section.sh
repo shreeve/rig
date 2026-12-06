@@ -35,8 +35,8 @@
 # the benches are built as `rig build` builds them; elsewhere `rig emit`
 # writes their package and Zig compiles it for x86-64 Linux, with `rig
 # build --release`'s flags. On arm64 macOS they are also built
-# natively, and the object `bin/rig` links (`__rig_program-apart.o`,
-# whose `__TEXT,__rig_text` is the section, with its debug lines) is
+# natively, and the object `bin/rig` links (`__rig_program.o`, whose
+# `__TEXT,__rig_text` is the section, with its debug lines) is
 # read: there no instruction in the section may use x15, the register
 # the trampoline returns by, nor read a thread-local (a TLVP relocation),
 # whose address a fiber resumed on another worker would still hold. An
@@ -223,14 +223,16 @@ for p in tasks actors calls; do
     if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]]; then
         RIG_OUT_DIR="$PWD/mac-$p" "$RIG" build --release -o "mac-$p.bin" "$(src $p)" >/dev/null 2>build.err ||
             fail "build bench/$p: $(cat build.err)"
-        obj="mac-$p/__rig_program-apart.o"
+        obj="mac-$p/__rig_program.o"
         [[ -f $obj ]] || fail "bench/$p: no object $obj"
-        objdump -h "mac-$p.bin" | grep -q ' __rig_text ' || fail "bench/$p: the executable has no __rig_text section"
-        # The section starts on a 16 KiB boundary (`rt.programSectionAnchor`),
-        # so the program's code keeps its place within a page whatever the
-        # runtime's size.
-        addr=$(otool -l "mac-$p.bin" | awk '/sectname __rig_text/ {s=1} s && /addr/ {print $2; exit}')
-        (( addr % 16384 == 0 )) || fail "bench/$p: the executable's __rig_text starts at $addr, not on a 16 KiB boundary"
+        # The section is folded into `__text`, and `bin/rig` wrote where it
+        # lies (`linkSealed`): each range holds only the program's
+        # functions, followed by nothing but the linker's padding, and
+        # starts on a 16 KiB boundary (`rt.programSectionAnchor`), so the
+        # program's code keeps its place within a page whatever the
+        # runtime's size, unless something else cut its run there
+        # (test/cli/_sealed.py).
+        python3 -I "$ROOT/test/cli/_sealed.py" "mac-$p.bin" "$obj" >seal.err 2>&1 || fail "bench/$p: $(head -3 seal.err)"
         check "$obj" __rig_text "$p"
         calls "$obj" __rig_text "mac-$p"
         outside "$obj" __rig_text "mac-$p"

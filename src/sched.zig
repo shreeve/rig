@@ -1214,9 +1214,12 @@ const macho = builtin.object_format == .macho;
 /// Where the program's own code lies in the loaded image, which
 /// `findCode` reads before any other thread starts: one range, the
 /// section, unless BOLT laid the executable out again, which moves the
-/// program's functions into sections of its own (`CodeWord`).
+/// program's functions into sections of its own, or, on the Mac, Zig's
+/// linker folded the section into `__text`, a run for each object
+/// (`CodeWord`).
 const CodeRanges = struct { n: usize = 0, at: [max_code_ranges][2]usize = @splat(.{ 0, 0 }) };
-const max_code_ranges = 8;
+const code_word_file = @import("code_word.zig");
+const max_code_ranges = code_word_file.max_ranges;
 var code_ranges_var: CodeRanges = .{};
 const code_ranges = split.cell(&code_ranges_var, "sched.code_ranges");
 
@@ -1228,26 +1231,36 @@ inline fn inCode(pc: usize) bool {
     return false;
 }
 
-/// The ranges of the program's own code in an executable BOLT laid out
-/// again, which `bin/rig` writes after BOLT (src/bolt.zig, `seal`): BOLT
-/// moves the functions it lays out into new sections, `.text` and
+/// The ranges of the program's own code that `bin/rig` writes after the
+/// link (code_word.zig), in an executable BOLT laid out again
+/// (src/bolt.zig, `seal`) or one linked on the Mac (src/macho_seal.zig).
+/// BOLT moves the functions it lays out into new sections, `.text` and
 /// `.text.cold`, leaves the rest where they were, and rewrites the
-/// linker's bounds of `preempt_section` as if they named functions. It
+/// linker's bounds of `preempt_section` as if they named functions; it
 /// lays out only the program's functions, so the new sections hold
-/// nothing else. `bin/rig` finds the word by `magic`; `n` of zero, as it
-/// is built, means the linker's bounds stand. The ranges are addresses
-/// as linked, and `self` the word's own: where a position-independent
-/// executable is loaded, each moves by as much as the word did.
-const CodeWord = extern struct { magic: [16]u8, n: u64, self: u64, at: [max_code_ranges][2]u64 };
-var code_word: if (preempt and !macho) CodeWord else void = if (preempt and !macho) .{ .magic = "rig-code-ranges!".*, .n = 0, .self = 0, .at = @splat(.{ 0, 0 }) } else {};
+/// nothing else. Zig's Mach-O linker folds `preempt_section` into
+/// `__text`, where each object's functions of the section lie together
+/// after its other code: a range for each object, cut wherever another
+/// symbol lies among them. On ELF `bin/rig` finds the word by its magic;
+/// on Mach-O it is alone in a section of its own. `n` of zero, as it is
+/// built, means the linker's bounds, or the Mach-O section, stand.
+const CodeWord = code_word_file.CodeWord;
+const code_word: *CodeWord = if (macho) &MachoWord.word else &ElfWord.word;
+const word_built: CodeWord = .{ .magic = code_word_file.magic.*, .n = 0, .self = 0, .at = @splat(.{ 0, 0 }) };
+const MachoWord = struct {
+    var word: CodeWord linksection(code_word_file.macho_segment ++ "," ++ code_word_file.macho_section) = word_built;
+};
+const ElfWord = struct {
+    var word: CodeWord = word_built;
+};
 
 extern "c" fn getsectiondata(header: *const anyopaque, segment: [*:0]const u8, section: [*:0]const u8, size: *c_ulong) ?[*]const u8;
 extern "c" fn _dyld_get_image_header(image: u32) ?*const anyopaque;
 
-/// Read where the loaded image holds the program's own code: on ELF, the
-/// ranges `bin/rig` wrote after BOLT, else the linker's bounds of
-/// `preempt_section`; on Mach-O, where the executable, dyld's first
-/// image, holds the section. It runs as `main` starts (`runMain`),
+/// Read where the loaded image holds the program's own code: the ranges
+/// `bin/rig` wrote after the link (`CodeWord`), else, on ELF, the
+/// linker's bounds of `preempt_section`, and on Mach-O, where the
+/// executable, dyld's first image, holds the section. It runs as `main` starts (`runMain`),
 /// before any other thread: the bounds are words, and a worker that read
 /// them as they were written could see an old low bound of 0 with a new
 /// high one, and take every address below the section, the scheduler's
@@ -1260,6 +1273,9 @@ fn findCode() void {
 fn findSection() void {
     const c = code_ranges;
     c.n = 0;
+    // Read through a volatile pointer: the word is written after the link.
+    const word: *volatile CodeWord = code_word;
+    if (word.n != 0) return fromWord(word);
     const header = _dyld_get_image_header(0) orelse return;
     var size: c_ulong = 0;
     const at = getsectiondata(header, "__TEXT", "__rig_text", &size) orelse return;
@@ -1271,7 +1287,7 @@ fn findRanges() void {
     const c = code_ranges;
     c.n = 0;
     // Read through a volatile pointer: the word is written after the link.
-    const word: *volatile CodeWord = &code_word;
+    const word: *volatile CodeWord = code_word;
     const n: usize = @intCast(@min(word.n, max_code_ranges + 1));
     if (n == 0) {
         if (@intFromPtr(code_start) >= @intFromPtr(code_end)) return;
@@ -1279,6 +1295,14 @@ fn findRanges() void {
         c.n = 1;
         return;
     }
+    fromWord(word);
+}
+
+/// The ranges `bin/rig` wrote (`CodeWord`), each moved by as much as the
+/// word was where the executable is loaded.
+fn fromWord(word: *volatile CodeWord) void {
+    const c = code_ranges;
+    const n: usize = @intCast(@min(word.n, max_code_ranges + 1));
     // A word no `bin/rig` wrote, from any other tool's hands, stops nothing.
     if (n > max_code_ranges or word.self == 0) return;
     const moved = @intFromPtr(word) -% @as(usize, @intCast(word.self));
