@@ -1218,7 +1218,8 @@ const macho = builtin.object_format == .macho;
 /// linker folded the section into `__text`, a run for each object
 /// (`CodeWord`).
 const CodeRanges = struct { n: usize = 0, at: [max_code_ranges][2]usize = @splat(.{ 0, 0 }) };
-const max_code_ranges = 64;
+const code_word_file = @import("code_word.zig");
+const max_code_ranges = code_word_file.max_ranges;
 var code_ranges_var: CodeRanges = .{};
 const code_ranges = split.cell(&code_ranges_var, "sched.code_ranges");
 
@@ -1231,22 +1232,27 @@ inline fn inCode(pc: usize) bool {
 }
 
 /// The ranges of the program's own code that `bin/rig` writes after the
-/// link, in an executable BOLT laid out again (src/bolt.zig, `seal`) or
-/// one linked on the Mac (src/macho_seal.zig). BOLT moves the functions
-/// it lays out into new sections, `.text` and `.text.cold`, leaves the
-/// rest where they were, and rewrites the linker's bounds of
-/// `preempt_section` as if they named functions; it lays out only the
-/// program's functions, so the new sections hold nothing else. Zig's
-/// Mach-O linker folds `preempt_section` into `__text`, where each
-/// object's functions of the section lie together after its other code:
-/// a run for each object, cut where the linker put a stub (`__thunk`).
-/// `bin/rig` finds the word by `magic`; `n` of zero, as it is built,
-/// means the linker's bounds, or the Mach-O section, stand. The ranges
-/// are addresses as linked, and `self` the word's own: where a
-/// position-independent executable is loaded, each moves by as much as
-/// the word did.
-const CodeWord = extern struct { magic: [16]u8, n: u64, self: u64, at: [max_code_ranges][2]u64 };
-var code_word: if (preempt) CodeWord else void = if (preempt) .{ .magic = "rig-code-ranges!".*, .n = 0, .self = 0, .at = @splat(.{ 0, 0 }) } else {};
+/// link (code_word.zig), in an executable BOLT laid out again
+/// (src/bolt.zig, `seal`) or one linked on the Mac (src/macho_seal.zig).
+/// BOLT moves the functions it lays out into new sections, `.text` and
+/// `.text.cold`, leaves the rest where they were, and rewrites the
+/// linker's bounds of `preempt_section` as if they named functions; it
+/// lays out only the program's functions, so the new sections hold
+/// nothing else. Zig's Mach-O linker folds `preempt_section` into
+/// `__text`, where each object's functions of the section lie together
+/// after its other code: a range for each object, cut wherever another
+/// symbol lies among them. On ELF `bin/rig` finds the word by its magic;
+/// on Mach-O it is alone in a section of its own. `n` of zero, as it is
+/// built, means the linker's bounds, or the Mach-O section, stand.
+const CodeWord = code_word_file.CodeWord;
+const code_word: *CodeWord = if (macho) &MachoWord.word else &ElfWord.word;
+const word_built: CodeWord = .{ .magic = code_word_file.magic.*, .n = 0, .self = 0, .at = @splat(.{ 0, 0 }) };
+const MachoWord = struct {
+    var word: CodeWord linksection(code_word_file.macho_segment ++ "," ++ code_word_file.macho_section) = word_built;
+};
+const ElfWord = struct {
+    var word: CodeWord = word_built;
+};
 
 extern "c" fn getsectiondata(header: *const anyopaque, segment: [*:0]const u8, section: [*:0]const u8, size: *c_ulong) ?[*]const u8;
 extern "c" fn _dyld_get_image_header(image: u32) ?*const anyopaque;
@@ -1268,7 +1274,7 @@ fn findSection() void {
     const c = code_ranges;
     c.n = 0;
     // Read through a volatile pointer: the word is written after the link.
-    const word: *volatile CodeWord = &code_word;
+    const word: *volatile CodeWord = code_word;
     if (word.n != 0) return fromWord(word);
     const header = _dyld_get_image_header(0) orelse return;
     var size: c_ulong = 0;
@@ -1281,7 +1287,7 @@ fn findRanges() void {
     const c = code_ranges;
     c.n = 0;
     // Read through a volatile pointer: the word is written after the link.
-    const word: *volatile CodeWord = &code_word;
+    const word: *volatile CodeWord = code_word;
     const n: usize = @intCast(@min(word.n, max_code_ranges + 1));
     if (n == 0) {
         if (@intFromPtr(code_start) >= @intFromPtr(code_end)) return;

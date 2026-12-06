@@ -36,6 +36,11 @@ const map_trace = @import("map_trace.zig");
 const split_filename = "rig/split.zig";
 const split_source = @embedFile("split.zig");
 
+/// The word where `bin/rig` writes the program's code ranges
+/// (`src/code_word.zig`), written beside the runtime, which reads it.
+const code_word_filename = "rig/code_word.zig";
+const code_word_source = @embedFile("code_word.zig");
+
 const usage =
     \\Rig: a systems language with visible ownership, compiled to Zig.
     \\
@@ -1338,7 +1343,17 @@ fn linkSealed(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, link: [
         std.process.exit(code);
     }
     _ = macho_seal.seal(allocator, io, exe, objects) catch |err| {
-        std.debug.print("note: the program's code in `{s}` was not found ({s}), so it is linked with its section apart\n", .{ exe, @errorName(err) });
+        const why = switch (err) {
+            error.NoSymbols => "the executable names no functions",
+            error.NoProgramCode => "none of the program's functions is in `__text`",
+            error.UnnamedCode => "code with no name of its own follows one of the program's functions",
+            error.TooManyRanges => std.fmt.comptimePrint("its code lies in more than {d} runs, one for each unit and more where the linker's stubs fall among them", .{macho_seal.max_code_ranges}),
+            error.NoCodeWord => "it has no section `__DATA,__rig_word` holding the runtime's word",
+            error.UnknownSignature => "its signature is not the linker's ad hoc one, or does not hold",
+            error.NotMachO => "it is not a 64-bit Mach-O executable",
+            else => @errorName(err),
+        };
+        std.debug.print("note: `bin/rig` could not write where the program's code lies in `{s}`: {s}; so it is linked with its section apart, where it is preempted only if its code spans at most 128 MiB\n", .{ exe, why });
         return false;
     };
     // An earlier build's `.dSYM` is for other code; the stabs hold the lines.
@@ -2321,9 +2336,6 @@ const Package = struct {
         return std.mem.concat(allocator, []const u8, &.{ mode.releaseFlags(env), apart, strip });
     }
 
-    /// Whether `rig build` writes a `.dSYM` beside the executable
-    /// (`writeDsym`): its program section is kept apart, and it has debug
-    /// information to hold.
     /// Whether it is linked as Zig wrote its objects and sealed
     /// (`linkSealed`): one built to be preempted on arm64 macOS, unless
     /// stripped, as the program's functions are found by their names.
@@ -2331,6 +2343,10 @@ const Package = struct {
         return pkg.keepsCodeApart() and !pkg.strip;
     }
 
+    /// Whether `rig build` writes a `.dSYM` beside the executable
+    /// (`writeDsym`) when its program section is kept apart and it has
+    /// debug information to hold: a `--pgo` build, or one whose seal
+    /// failed (`linkSealed`). A sealed one needs none.
     fn writesDsym(pkg: *const Package) bool {
         return pkg.keepsCodeApart() and !pkg.strip;
     }
@@ -2361,6 +2377,7 @@ const runtime_files = [_]PackageFile{
     .{ .path = emit.arith_filename, .contents = emit.arith_source },
     .{ .path = emit.names_filename, .contents = emit.names_source },
     .{ .path = split_filename, .contents = split_source },
+    .{ .path = code_word_filename, .contents = code_word_source },
 } ++ fp_runtime_files;
 
 /// The vendored float formatting and parsing (`emit.fp_files`).
