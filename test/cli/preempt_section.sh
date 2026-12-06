@@ -226,28 +226,13 @@ for p in tasks actors calls; do
         obj="mac-$p/__rig_program.o"
         [[ -f $obj ]] || fail "bench/$p: no object $obj"
         # The section is folded into `__text`, and `bin/rig` wrote where it
-        # lies (`linkSealed`): each range starts on a 16 KiB boundary
-        # (`rt.programSectionAnchor`), so the program's code keeps its place
-        # within a page whatever the runtime's size, unless a group of the
-        # linker's stubs (`__thunk`) cut it there; and holds none of them,
-        # since the runtime's code may call through them.
-        python3 -I -c '
-import re, struct, subprocess, sys
-exe = sys.argv[1]
-b = open(exe, "rb").read()
-i = b.find(b"rig-code-ranges!")
-if i < 0: sys.exit("no word for the ranges of the program code")
-n = struct.unpack_from("<Q", b, i + 16)[0]
-if n == 0: sys.exit("no ranges written")
-ranges = [struct.unpack_from("<QQ", b, i + 32 + 16 * k) for k in range(n)]
-syms = [(int(f[0], 16), f[2]) for f in (l.split() for l in subprocess.run(["nm", "-n", exe], capture_output=True, text=True).stdout.splitlines()) if len(f) == 3]
-for a, name in syms:
-    if name.endswith("__thunk") and any(lo <= a < hi for lo, hi in ranges): sys.exit("the stub %s lies in the program code" % name)
-# A range starts on the boundary, or just past a group of stubs that cut it.
-for lo, hi in ranges:
-    before = [name for a, name in syms if a < lo]
-    if lo % 16384 and not (before and before[-1].endswith("__thunk")): sys.exit("a range starts at %#x, not on a 16 KiB boundary" % lo)
-' "mac-$p.bin" >seal.err 2>&1 || fail "bench/$p: $(tail -1 seal.err)"
+        # lies (`linkSealed`): each range holds only the program's
+        # functions, followed by nothing but the linker's padding, and
+        # starts on a 16 KiB boundary (`rt.programSectionAnchor`), so the
+        # program's code keeps its place within a page whatever the
+        # runtime's size, unless something else cut its run there
+        # (test/cli/_sealed.py).
+        python3 -I "$ROOT/test/cli/_sealed.py" "mac-$p.bin" "$obj" >seal.err 2>&1 || fail "bench/$p: $(head -3 seal.err)"
         check "$obj" __rig_text "$p"
         calls "$obj" __rig_text "mac-$p"
         outside "$obj" __rig_text "mac-$p"
