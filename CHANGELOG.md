@@ -10,6 +10,12 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Fixed
+
+- **A debug build on arm64 macOS whose code spans more than 128 MiB builds, without preemption** (`pastReach`). A program that makes tasks is built there to be preempted, its code kept in a section of its own (`__rig_text`) that Zig's linker makes no range-extension stubs for, so past the 128 MiB an arm64 call reaches (measured from the first code to the end of that section, the constants between included) `rig build`, `rig run`, `rig test`, and `rig batch build --preempt` failed. A debug build is now linked again from its objects as Zig wrote them, one more link and no recompile, only past the reach: Zig folds the section into `__text` and makes its stubs, and a note says the program is built without preemption. The runtime finds no section, so a signal never stops a task mid-computation; it leaves the yield check owed, which the task pays at its next waiting point. If the second link fails, no executable is left. A release build past the reach is still rejected. Trig's debug packs, 139 MiB at 16 units, build again. `RIG_TEST_CALL_REACH` lowers the reach, and only lowers it, for test/cli/preempt_reach.sh; a build under it is never reused by another.
+
 ## v0.4.1 (2026-12-04)
 
 `v0.4.1` follows `v0.4.0` (Zig 0.17.0, Nexus 2.4.0); its summary is

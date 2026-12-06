@@ -146,10 +146,11 @@ Nothing else is on a branch. Decided and not built:
 
 ## Next, in order
 
-1. **Mac builds past 128 MiB of code:** a design round for keeping the
-   program's section apart and reachable (stubs for it, Apple's linker,
-   or marking its code another way), so Trig's debug test pack builds on
-   the Mac again; and a report to Zig, its text shown to the owner first
+1. **Mac builds past 128 MiB of code:** a debug build past the reach
+   now builds without preemption (`pastReach`), so Trig's debug test
+   pack builds on the Mac again; a spike looks at keeping preemption
+   there (the section linked as code, its range found after the link);
+   and a report to Zig, its text shown to the owner first
    (`~/Data/Code/Claude/rig/rig/zig-macho-thunks-report.md`).
 2. **The v1.0 language list,** under review by the owner
    (`~/Data/Code/Claude/rig/rig/v1-review/SYNTHESIS.md`, not yet

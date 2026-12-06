@@ -922,8 +922,14 @@ compiles with LLVM: all of them on the Mac, the optimized ones on Linux
   the compiler could have put a check, and the handler switches it out.
   On the Mac the section is marked as holding no instructions, as Zig's
   linker folds every section of instructions into `__text`; it makes the
-  stubs that carry a call more than 128 MiB only for those, so `rig
-  build` rejects a program whose code spans more (`checkCodeReach`).
+  stubs that carry a call more than 128 MiB only for those. So when a
+  program's code and the constants between span more (`pastReach`), a
+  debug build is linked again from its objects as Zig wrote them, with
+  a note: the section is folded into `__text`, the runtime finds no
+  `__rig_text`, and every signal finds the fiber outside the program's
+  code, so a task is never stopped mid-computation but pays the check
+  it leaves owed at its next waiting point, as below. A release build
+  past the reach is rejected (test/cli/preempt_reach.sh).
   On x86-64 the stopped stack pointer may be any address, since a
   function that calls none may move it by any count of bytes; the
   trampoline starts on the 16-byte boundary below the red zone and
