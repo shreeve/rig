@@ -20,6 +20,7 @@ const emit = @import("emit.zig");
 const symbols = @import("symbols.zig");
 const units = @import("units.zig");
 const bolt = @import("bolt.zig");
+const macho_seal = @import("macho_seal.zig");
 const pgo = @import("pgo.zig");
 const timing = @import("timing.zig");
 const emit_facts = @import("facts.zig");
@@ -1285,6 +1286,12 @@ fn buildSplit(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
         std.debug.print("{s}note: unit {d} of a split build failed; the emitted Zig is in {s}\n", .{ text, k, dir });
         std.process.exit(1);
     }
+    // A program preempted on arm64 macOS is linked from its objects as Zig
+    // wrote them, and where its code lies written in (`linkSealed`).
+    if (pkg.seals() and try linkSealed(allocator, io, dir, try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, entry }, objects, libc }), exe, objects)) {
+        if (kept) |k| keepBuild(allocator, io, k, exe, zig_cache, &.{});
+        return;
+    }
     if (pkg.keepsCodeApart()) for (objects, linked) |object, apart| try keepCodeApart(allocator, io, object, apart);
     const code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ link, &.{try allocator.print("-femit-bin={s}", .{exe})} }));
     if (code != 0) {
@@ -1310,6 +1317,24 @@ fn relink(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, link: []con
         std.debug.print("note: emitted Zig is in {s}\n", .{dir});
         std.process.exit(code);
     }
+}
+
+/// Link `exe` by `link`, from `objects` as Zig wrote them, the program's
+/// section folded into `__text`, where Zig's linker makes the stubs that
+/// carry a call past an arm64 call's reach; then write where the
+/// program's code lies (`macho_seal.seal`), for the runtime to find
+/// (`sched.CodeWord`). False, with a note, when it cannot be found: the
+/// caller links the objects with their sections kept apart
+/// (`keepCodeApart`) instead.
+fn linkSealed(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, link: []const []const u8, exe: []const u8, objects: []const []const u8) !bool {
+    try relink(allocator, io, dir, link, exe);
+    _ = macho_seal.seal(allocator, io, exe, objects) catch |err| {
+        std.debug.print("note: the program's code in `{s}` was not found ({s}), so it is linked with its section apart\n", .{ exe, @errorName(err) });
+        return false;
+    };
+    // An earlier build's `.dSYM` is for other code; the stabs hold the lines.
+    dropDsym(allocator, io, exe);
+    return true;
 }
 
 /// The lock a split or kept-apart build (`buildSplit`, `buildApart`)
@@ -1350,6 +1375,10 @@ fn buildApart(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
     const kept = try keptBuild(allocator, io, env, zig_cache, mode, exe, try std.mem.concat(allocator, []const u8, &.{ compile, link }), pkg.files.items);
     if (kept) |k| if (reuseBuild(allocator, io, k, exe)) return if (pkg.writesDsym()) keepDsym(allocator, io, exe);
     for ([_][]const []const u8{ compile, link }, 0..) |argv, step| {
+        if (step == 1 and pkg.seals() and try linkSealed(allocator, io, dir, try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, object }, libc }), exe, &.{object})) {
+            if (kept) |k| keepBuild(allocator, io, k, exe, zig_cache, &.{});
+            return;
+        }
         if (step == 1) try keepCodeApart(allocator, io, object, apart);
         const code = try runZig(io, if (step == 0) argv else try std.mem.concat(allocator, []const u8, &.{ argv, &.{try allocator.print("-femit-bin={s}", .{exe})} }));
         if (code != 0) {
@@ -1798,6 +1827,12 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
             const compile = try std.mem.concat(allocator, []const u8, &.{ &.{ env.zig(), "build-obj", mode.zigFlag() }, flags, &.{ "--cache-dir", zig_cache, try allocator.print("-femit-bin={s}", .{object}) }, libc, modules_args });
             var code = try runZig(io, compile);
             if (code != 0) return code;
+            const sealed_link = try std.mem.concat(allocator, []const u8, &.{ &.{ env.zig(), "build-exe", mode.zigFlag() }, flags, &.{ "--cache-dir", zig_cache, object }, libc });
+            if (try linkSealed(allocator, io, package_dir, sealed_link, entry_bin, &.{object})) {
+                if (zig_identity != null) try writeFile(io, inputs_path, &hex);
+                if (store != null) std.Io.Dir.cwd().symLinkAtomic(io, entry_bin, bin, .{}) catch |err| fatal("error: cannot link `{s}` to `{s}`: {s}", .{ bin, entry_bin, @errorName(err) });
+                return 0;
+            }
             try keepCodeApart(allocator, io, object, apart);
             code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ &.{ env.zig(), "build-exe", mode.zigFlag() }, flags, &.{ "--cache-dir", zig_cache, apart, try allocator.print("-femit-bin={s}", .{entry_bin}) }, libc }));
             if (code != 0) return code;
@@ -2260,6 +2295,13 @@ const Package = struct {
     /// Whether `rig build` writes a `.dSYM` beside the executable
     /// (`writeDsym`): its program section is kept apart, and it has debug
     /// information to hold.
+    /// Whether it is linked as Zig wrote its objects and sealed
+    /// (`linkSealed`): one built to be preempted on arm64 macOS, unless
+    /// stripped, as the program's functions are found by their names.
+    fn seals(pkg: *const Package) bool {
+        return pkg.keepsCodeApart() and !pkg.strip;
+    }
+
     fn writesDsym(pkg: *const Package) bool {
         return pkg.keepsCodeApart() and !pkg.strip;
     }
