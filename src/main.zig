@@ -3536,6 +3536,7 @@ test {
     _ = frames;
     _ = pgo;
     _ = bolt;
+    _ = macho_seal;
     _ = @import("inlining.zig");
     _ = stable;
     _ = map_trace;
