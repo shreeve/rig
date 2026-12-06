@@ -1301,22 +1301,26 @@ fn buildSplit(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
     // Past the reach, a debug build is linked again from the objects as
     // Zig wrote them, without preemption (`pastReach`).
     var apart = pkg.keepsCodeApart();
-    if (apart and pastReach(allocator, io, env, mode, exe)) {
-        try relink(allocator, io, dir, try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, entry }, objects, libc }), exe);
+    if (apart) if (pastReach(allocator, io, env, mode, exe)) |past| {
+        try relink(allocator, io, dir, try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, entry }, objects, libc }), exe, past);
         apart = false;
-    }
+    };
     if (apart and pkg.writesDsym()) writeDsym(allocator, io, exe);
     if (kept) |k| keepBuild(allocator, io, k, exe, zig_cache, &.{});
 }
 
 /// Link `exe` again by `link`, its objects as Zig wrote them, for a
-/// debug build past the reach (`pastReach`).
-fn relink(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, link: []const []const u8, exe: []const u8) !void {
+/// debug build past the reach (`pastReach`), and say so. The executable
+/// linked apart goes first, so a failed link leaves none whose far calls
+/// land in the wrong code.
+fn relink(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, link: []const []const u8, exe: []const u8, past: Past) !void {
+    std.Io.Dir.cwd().deleteFile(io, exe) catch {};
     const code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ link, &.{try allocator.print("-femit-bin={s}", .{exe})} }));
     if (code != 0) {
         std.debug.print("note: emitted Zig is in {s}\n", .{dir});
         std.process.exit(code);
     }
+    past.note(exe);
 }
 
 /// Link `exe` by `link`, from `objects` as Zig wrote them, the program's
@@ -1388,8 +1392,8 @@ fn buildApart(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, di
     }
     // Past the reach, a debug build is linked again from the object as
     // Zig wrote it, without preemption (`pastReach`).
-    if (pastReach(allocator, io, env, mode, exe))
-        try relink(allocator, io, dir, try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, object }, libc }), exe)
+    if (pastReach(allocator, io, env, mode, exe)) |past|
+        try relink(allocator, io, dir, try std.mem.concat(allocator, []const u8, &.{ &.{ zig, "build-exe", flag }, release, &.{ "--cache-dir", zig_cache, object }, libc }), exe, past)
     else if (pkg.writesDsym()) writeDsym(allocator, io, exe);
     if (kept) |k| keepBuild(allocator, io, k, exe, zig_cache, &.{});
 }
@@ -1492,43 +1496,57 @@ fn keepCodeApart(allocator: std.mem.Allocator, io: std.Io, object: []const u8, a
 }
 
 /// How far an arm64 call (`bl`) reaches either way: 128 MiB.
-/// `RIG_TEST_CALL_REACH`, a count of bytes read only here, lowers it for
-/// test/cli/preempt_reach.sh, where a small program is then past it.
+/// `RIG_TEST_CALL_REACH`, a count of bytes read only here, lowers it, and
+/// never raises it, for test/cli/preempt_reach.sh, where a small program
+/// is then past it; a build under it is kept apart from others
+/// (`keptBuild`). `--pgo`, always a release, ignores it.
 const call_reach: u64 = 128 << 20;
 
 fn callReach(env: Env) u64 {
     const value = env.get("RIG_TEST_CALL_REACH") orelse return call_reach;
-    return std.fmt.parseInt(u64, value, 10) catch call_reach;
+    return @min(std.fmt.parseInt(u64, value, 10) catch call_reach, call_reach);
 }
+
+/// A debug build past the reach (`pastReach`): the bytes from its first
+/// code to the end of its program's section, constants between included,
+/// and the reach.
+const Past = struct {
+    span: u64,
+    reach: u64,
+
+    /// Once it is linked again from the objects as Zig wrote them.
+    fn note(past: Past, exe: []const u8) void {
+        std.debug.print("note: `{s}`'s code and constants span {d} MiB, past the {d} MiB an arm64 call reaches, so it is built without preemption: its tasks yield at their waiting points, not in the middle of a computation\n", .{ exe, past.span >> 20, past.reach >> 20 });
+    }
+};
 
 /// Whether `exe`, linked from objects whose program section was kept
 /// apart (`keepCodeApart`), is to be linked again from the objects as
-/// Zig wrote them: when its code spans more than an arm64 call reaches
-/// (`callReach`). Zig's linker carries a call farther through a stub it
+/// Zig wrote them (`relink`): when its code spans more than an arm64
+/// call reaches (`callReach`). Zig's linker carries a call farther through a stub it
 /// makes only for a section marked as holding instructions, which the
 /// program's section is not, so such a call would land in the wrong
 /// code. A debug build is linked again, with a note: Zig then folds the
 /// section into `__text` and makes its stubs, and with no `__rig_text`
-/// the runtime finds no code to stop a task in (`sched.findCode`), so
-/// the program runs without preemption, its tasks yielding only at
-/// their waiting points. A release build fails, and `exe` is removed.
+/// the runtime finds no code to stop a task in (`sched.findCode`); a
+/// signal leaves the yield check owed, which the task pays at its next
+/// waiting point. A release build fails, and `exe` is removed.
 /// Within the reach no call needs a stub. An executable with no program
 /// section passes.
-fn pastReach(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, exe: []const u8) bool {
-    const span = codeSpan(allocator, io, exe) orelse return false;
+fn pastReach(allocator: std.mem.Allocator, io: std.Io, env: Env, mode: Mode, exe: []const u8) ?Past {
+    const span = codeSpan(allocator, io, exe) orelse return null;
     const reach = callReach(env);
-    if (span <= reach) return false;
+    if (span <= reach) return null;
     if (mode == .debug) {
-        std.debug.print("note: `{s}`'s code spans {d} MiB, past the {d} MiB an arm64 call reaches, so it is built without preemption: its tasks yield only at their waiting points\n", .{ exe, span >> 20, reach >> 20 });
         dropDsym(allocator, io, exe);
-        return true;
+        return .{ .span = span, .reach = reach };
     }
     failPastReach(io, exe, span, reach);
 }
 
 fn failPastReach(io: std.Io, exe: []const u8, span: u64, reach: u64) noreturn {
     std.Io.Dir.cwd().deleteFile(io, exe) catch {};
-    fatal("error: `{s}`'s code spans {d} MiB, more than the {d} MiB an arm64 call reaches; Zig's macOS linker cannot carry a call from a preempted program's code that far, so it is not built. A debug build of it runs without preemption, and Linux builds it", .{ exe, span >> 20, reach >> 20 });
+    fatal("error: `{s}`'s code and constants span {d} MiB, more than the {d} MiB an arm64 call reaches; Zig's macOS linker cannot carry a call from a preempted program's code that far, so it is not built. A debug build of it runs without preemption, and Linux builds it", .{ exe, span >> 20, reach >> 20 });
 }
 
 /// `pastReach` for a `--pgo` build, always a release: it fails past
@@ -1838,9 +1856,13 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
             if (code != 0) return code;
             // Past the reach, a debug batch is linked again from the
             // object as Zig wrote it, without preemption (`pastReach`).
-            if (pastReach(allocator, io, env, mode, entry_bin)) {
+            if (pastReach(allocator, io, env, mode, entry_bin)) |past| {
+                // The executable linked apart goes first, so a failed link
+                // leaves none for `batch run`.
+                removeBin(io, entry_bin);
                 code = try runZig(io, try std.mem.concat(allocator, []const u8, &.{ &.{ env.zig(), "build-exe", mode.zigFlag() }, flags, &.{ "--cache-dir", zig_cache, object, try allocator.print("-femit-bin={s}", .{entry_bin}) }, libc }));
                 if (code != 0) return code;
+                past.note(entry_bin);
             } else writeDsym(allocator, io, entry_bin);
         } else {
             const argv = try std.mem.concat(allocator, []const u8, &.{
@@ -1907,6 +1929,8 @@ fn keptBuild(allocator: std.mem.Allocator, io: std.Io, env: Env, zig_cache: []co
     Part.add(&h, identity);
     for (zig_args) |arg| Part.add(&h, arg);
     Part.add(&h, name);
+    // A build under the test's lower reach is never another's.
+    if (env.get("RIG_TEST_CALL_REACH") != null) Part.add(&h, try allocator.print("reach {d}", .{callReach(env)}));
     for (files) |f| {
         Part.add(&h, f.path);
         Part.add(&h, f.contents);

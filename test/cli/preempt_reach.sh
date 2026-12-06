@@ -8,8 +8,8 @@
 # A stripped build, whose functions have no names to find, keeps its
 # section apart (`keepCodeApart`), for which Zig's linker makes no stub:
 # past the reach a debug one is linked again from the objects as Zig
-# wrote them, without preemption, with a note, and the monitor sends no
-# signal; a release one fails. Building a program that large is too
+# wrote them, without preemption, with a note, its tasks paying the
+# checks signals leave owed at their waiting points; a release one fails. Building a program that large is too
 # slow for the suite, so RIG_TEST_CALL_REACH (`call_reach` in
 # src/main.zig, read only by `bin/rig`) lowers the reach to a few bytes.
 # Each path that links such a program is covered: `rig build` split in
@@ -90,9 +90,66 @@ RIG_WORKERS=1 RIG_SCHED_STATS=1 ./near >near.run 2>near.stats || fail "run a str
 out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail "a stripped build past the reach: $out"
 expect_has "$out" "past the 0 MiB an arm64 call reaches, so it is built without preemption" "the note past the reach"
 ! section strip || fail "a stripped build past the reach still has __rig_text"
-RIG_WORKERS=1 RIG_SCHED_STATS=1 ./strip >strip.run 2>strip.stats || fail "run a stripped build past the reach: $(cat strip.run strip.stats)"
+RIG_WORKERS=1 ./strip >strip.run 2>&1 || fail "run a stripped build past the reach: $(cat strip.run)"
 expect_eq "$(cat strip.run)" "true true" "output past the reach"
-expect_eq "$(signaled strip.stats)" 0 "signals sent past the reach"
+
+# The same build again copies the executable kept: no link, no note.
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail "the same build again: $out"
+expect_eq "$out" "" "the same build again, kept"
+RIG_WORKERS=1 ./strip >strip.run 2>&1 || fail "run the kept build past the reach: $(cat strip.run)"
+expect_eq "$(cat strip.run)" "true true" "the kept build's output past the reach"
+
+# A normal build of the same package is not the one kept under the lower
+# reach: its section is apart, preempted.
+out=$(RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail "the same build at the real reach: $out"
+section strip || fail "the build at the real reach reused the one kept under the lower reach"
+
+# Past the reach, a signal still leaves the yield check owed, which a
+# task pays at its next waiting point (`atWaitingPoint`): eight tasks
+# that loop on `file.read` hand over their workers there, and a task
+# sleeping 20 ms beside them on four workers wakes (test/cli/preempt_reads.sh).
+printf 'some bytes to read\n' > small.txt
+cat > reads.rig <<'RIG'
+use std.file
+use std.task
+use std.time
+
+fun reader(k: Int, stop: *Cell[Int]) -> Int!
+  n = 0
+  while stop.get() == 0
+    s = file.read("small.txt")! ?? String()
+    n += s.len
+    time.sleep(ms: k % 2)!
+  n
+
+fun sleeper() -> Int!
+  t = time.monotonic()
+  time.sleep(ms: 20)!
+  Int(t.elapsed().ms())
+
+sub main()!
+  task.workers(4)
+  stop = *Cell(0)
+  r0 = reader(0, +stop)&
+  r1 = reader(1, +stop)&
+  r2 = reader(2, +stop)&
+  r3 = reader(3, +stop)&
+  r4 = reader(4, +stop)&
+  r5 = reader(5, +stop)&
+  r6 = reader(6, +stop)&
+  r7 = reader(7, +stop)&
+  q = sleeper()&
+  ms = >q!
+  !stop.add(1)
+  total = >r0! + >r1! + >r2! + >r3! + >r4! + >r5! + >r6! + >r7!
+  print("woke", ms < 2000, total > 0)
+RIG
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-reads" "$RIG" build --strip -o reads reads.rig 2>&1) || fail "build reads.rig past the reach: $out"
+expect_has "$out" "built without preemption" "reads.rig's note past the reach"
+for i in 1 2 3; do
+    out=$("$TIMEOUT_CMD" 60 ./reads 2>&1) || fail "reads.rig past the reach, run $i (timeout 60 s): $out"
+    expect_eq "$out" "woke true true" "reads.rig past the reach, run $i"
+done
 
 # A stripped release build past the reach fails, and leaves no executable.
 out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-rel" "$RIG" build --release --strip -o rel reach.rig 2>&1) && fail "a stripped release build past the reach built: $out"
