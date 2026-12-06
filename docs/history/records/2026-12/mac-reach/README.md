@@ -143,5 +143,37 @@ reads the word on Mach-O (`findSection`, `fromWord`); `max_code_ranges`
   code without a symbol fails it too (`UnnamedCode`); test/cli/_sealed.py
   checks each sealed executable apart from the sealer.
 
+## Review round (2026-12-06)
+
+An independent review found no bug and asked for guards; all are in:
+
+- Each range ends where its last function does, as long as one of its
+  objects says; past it only zeros may lie up to the next symbol, or the
+  seal fails (`UnnamedCode`). Units can hold copies of one name with
+  different lengths (Trig: `create_promise_type` at 0xa0 and 0x1c0), so
+  the sealer takes the shortest length followed only by zeros.
+- test/cli/_sealed.py checks each sealed executable apart from the
+  sealer (preempt_section.sh, preempt_reach.sh); on Trig's 16-unit
+  build it passes, and it fails on a copy whose range was made longer or
+  started earlier.
+- Unit tests of macho_seal.zig: ranges from a synthetic object and
+  executable (padding, a stub, a name shared with the runtime's, code
+  with no name, a stripped executable, 65 runs), and a page of the
+  test's own executable changed and hashed again, which
+  `codesign -v --strict` accepts, and rejects unhashed.
+- One definition of the word for the runtime and `bin/rig`
+  (src/code_word.zig, written beside the runtime). On the Mac it is
+  alone in `__DATA,__rig_word`: a release build merged it into
+  `__MergedGlobals`, with no symbol, and a program holding the magic's
+  text fell back.
+- Every page is checked against its hash before the file is written,
+  the signature's tables are read with bounds, and only the word and
+  the signature are written back.
+- A failed seal's note says why in words.
+
+After it, Trig's 16-unit debug build is sealed in 17 ranges, passes
+`codesign -v --strict` and _sealed.py, and on the 300 generated files
+prints the same diagnostics in 3 runs, preempted 4 to 5 times each.
+
 Verdict: the evidence is clean. The spike is ready to be reviewed as a
 PR on top of Part 1.
