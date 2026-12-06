@@ -35,8 +35,8 @@
 # the benches are built as `rig build` builds them; elsewhere `rig emit`
 # writes their package and Zig compiles it for x86-64 Linux, with `rig
 # build --release`'s flags. On arm64 macOS they are also built
-# natively, and the object `bin/rig` links (`__rig_program-apart.o`,
-# whose `__TEXT,__rig_text` is the section, with its debug lines) is
+# natively, and the object `bin/rig` links (`__rig_program.o`, whose
+# `__TEXT,__rig_text` is the section, with its debug lines) is
 # read: there no instruction in the section may use x15, the register
 # the trampoline returns by, nor read a thread-local (a TLVP relocation),
 # whose address a fiber resumed on another worker would still hold. An
@@ -223,14 +223,31 @@ for p in tasks actors calls; do
     if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]]; then
         RIG_OUT_DIR="$PWD/mac-$p" "$RIG" build --release -o "mac-$p.bin" "$(src $p)" >/dev/null 2>build.err ||
             fail "build bench/$p: $(cat build.err)"
-        obj="mac-$p/__rig_program-apart.o"
+        obj="mac-$p/__rig_program.o"
         [[ -f $obj ]] || fail "bench/$p: no object $obj"
-        objdump -h "mac-$p.bin" | grep -q ' __rig_text ' || fail "bench/$p: the executable has no __rig_text section"
-        # The section starts on a 16 KiB boundary (`rt.programSectionAnchor`),
-        # so the program's code keeps its place within a page whatever the
-        # runtime's size.
-        addr=$(otool -l "mac-$p.bin" | awk '/sectname __rig_text/ {s=1} s && /addr/ {print $2; exit}')
-        (( addr % 16384 == 0 )) || fail "bench/$p: the executable's __rig_text starts at $addr, not on a 16 KiB boundary"
+        # The section is folded into `__text`, and `bin/rig` wrote where it
+        # lies (`linkSealed`): each range starts on a 16 KiB boundary
+        # (`rt.programSectionAnchor`), so the program's code keeps its place
+        # within a page whatever the runtime's size, unless a group of the
+        # linker's stubs (`__thunk`) cut it there; and holds none of them,
+        # since the runtime's code may call through them.
+        python3 -I -c '
+import re, struct, subprocess, sys
+exe = sys.argv[1]
+b = open(exe, "rb").read()
+i = b.find(b"rig-code-ranges!")
+if i < 0: sys.exit("no word for the ranges of the program code")
+n = struct.unpack_from("<Q", b, i + 16)[0]
+if n == 0: sys.exit("no ranges written")
+ranges = [struct.unpack_from("<QQ", b, i + 32 + 16 * k) for k in range(n)]
+syms = [(int(f[0], 16), f[2]) for f in (l.split() for l in subprocess.run(["nm", "-n", exe], capture_output=True, text=True).stdout.splitlines()) if len(f) == 3]
+for a, name in syms:
+    if name.endswith("__thunk") and any(lo <= a < hi for lo, hi in ranges): sys.exit("the stub %s lies in the program code" % name)
+# A range starts on the boundary, or just past a group of stubs that cut it.
+for lo, hi in ranges:
+    before = [name for a, name in syms if a < lo]
+    if lo % 16384 and not (before and before[-1].endswith("__thunk")): sys.exit("a range starts at %#x, not on a 16 KiB boundary" % lo)
+' "mac-$p.bin" >seal.err 2>&1 || fail "bench/$p: $(tail -1 seal.err)"
         check "$obj" __rig_text "$p"
         calls "$obj" __rig_text "mac-$p"
         outside "$obj" __rig_text "mac-$p"
