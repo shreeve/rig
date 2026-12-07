@@ -349,3 +349,29 @@ expect_has "$out" 'rig.addProven(i, 8) <= rig.lenOf(s)' "a guard's add proven by
 expect_has "$out" 'i = rig.addProven(i, 8);' "a proven +="
 expect_has "$out" 'if (!((i + 8) <= rig.lenOf(s))) break;' "a loop guard's own add stays checked"
 expect_has "$out" 'return rig.at(s, i);' "an index with nothing proven"
+
+# A count over a List's or a slice's elements, by hand or by a chain, adds
+# with `rig.addProven` in a release build: its counter is 0 as the loop
+# starts and gains 1 an iteration at most, so it stays below the length
+# (docs/internals/INTERNALS.md, "Proven checks"), and LLVM may vectorize
+# the loop.
+cat >count.rig <<'EOF2'
+fun hand(xs: []Int) -> Int
+  c = 0
+  for x in xs
+    if x % 3 == 0
+      c += 1
+  c
+
+fun chain(xs: []Int) -> Int
+  xs.filter(|x| x % 3 == 0).count()
+
+sub main()
+  a = [3, 4, 6]
+  print(hand(a[..]), chain(a[..]))
+EOF2
+RIG_OUT_DIR=$PWD/count-out "$RIG" build --release -o count count.rig >/dev/null 2>&1 || fail "rig build --release count.rig"
+out=$(cat count-out/__rig_main.zig)
+expect_has "$out" 'c = rig.addProven(c, 1);' "a hand count's proven add"
+expect_has "$out" '@"chain value" = rig.addProven(@"chain value", 1);' "a chain count's proven add"
+expect_eq "$(./count)" "2 2" "the counts"

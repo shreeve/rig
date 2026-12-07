@@ -32,6 +32,7 @@ each part.
 
 | What it does | Gain | Code | PR |
 |---|---|---|---|
+| A counter of a `for` over a List's or a slice's elements, 0 as the loop starts and added to once an iteration at most, adds without an overflow test, so LLVM vectorizes the loop | 50M-Int `filter(...).count()` 98 ms down to 7 ms on Mac, release | `src/proofs.zig` `countFacts` | (pending) |
 | A signed integer narrowed to an unsigned type is bit-cast and tested once instead of twice | not measured | `src/emit.zig` `openUnsignedCast` | [#1350](https://github.com/shreeve/rig/pull/1350) |
 | On the Mac the program's code starts on a 16 KiB page, so runtime changes leave its loops put | not measured | `src/runtime.zig` `programSectionAnchor` | [#1180](https://github.com/shreeve/rig/pull/1180) |
 | A function that never returns is written with Zig's noreturn result so the compiler ends the path at calls | not measured | `src/returns.zig` `decide` | [#1089](https://github.com/shreeve/rig/pull/1089) |

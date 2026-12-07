@@ -12,6 +12,10 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 
 ## Unreleased
 
+### Compiler
+
+- **A count over a List's or a slice's elements adds without an overflow test** (`proofs.countFacts`). A counter `c` that is 0 as a `for x in s` starts, and whose one write in the loop is `c += 1` or `c = c + 1` run at most once an iteration (in the body, through blocks, `if` branches, and `match` arms; not in a nested loop, a closure, or a `defer`), is at most the iterations done, so `c + 1 <= s.len` as each iteration starts. The proof pass now knows that, and emit writes the add as `rig.addProven`, which a debug build still asserts; with the add unchecked, LLVM vectorizes the loop. A chain's `count` over a List or a slice is that loop (`xs.filter(f).count()`), and so are its `skip`, `take`, and `enumerate` counters. An index `s[c]` before the add is proven too. On the Mac, release, 50 million Ints, `x % 3 == 0`: the hand loop takes 7 ms where it took 96, and `filter(...).count()` 7 ms where it took 98; a range's count, which this does not cover, is unchanged (16 ms). Trig's emitted Zig proves 25 more counters, and bench/hash/map.rig two.
+
 ### Fixed
 
 - **A debug build asserts each proven add inline** (`rt.addProven`). A debug build checks every add the compiler proved cannot overflow, and did so by calling `std.math.add`, which a debug build keeps as a call returning an error union, on every such add: a range chain's cursor steps by one, so `(0..n).filter(f).count()` called it once per item and ran three to four times slower than its hand-written loop. It now tests `@addWithOverflow`'s flag, destructured, as a debug build copies a whole tuple through the stack to read one field. A debug build of 50 million items, `i % 3 == 0`: on the Mac the chain takes 198 ms where it took 341 (the hand loop 108); on pup (x86-64, LLVM, one P-core) 191 ms where it took 676 (the hand loop 158 to 170). The proof is still asserted, with the same panic; a release build, which asserts none unless built with `RIG_VERIFY_PROOFS=1`, emits the same code. test/cli/proven_add_call.sh checks a debug range chain calls no `std.math.add`.
