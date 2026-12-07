@@ -422,3 +422,33 @@ test "isolate gives back a panicked maker's stack only after its fork's record i
 
   for k in 0..4
     print(k, task.isolate(|| outer()) catch -9, after())
+
+test "isolate a subscriber that panics leaves its signal working", seeds: 20, timeout: 30, '''
+  Stop.panicked
+  seen 2
+  late sub
+'''
+  # The round of `set` the panic abandoned ends with it: a later `set`
+  # reaches the subscribers, and a later `subscribe` is no nested one.
+  use std.task
+
+  fun pick(i: Int) -> Int
+    xs = [1, 2, 3]
+    xs[i]
+
+  s = *Signal(0)
+  seen = *Cell(0)
+  !s.subscribe(*|~s, +seen|
+    !seen.add(1)
+    if *s as t
+      if t.get() == 1
+        print(pick(7))
+  )
+  s2 = +s
+  task.isolate(|+s2| !s2.set(1)) catch |e|
+    print(e)
+  !s.set(2)
+  print("seen", seen.get())
+  !s.subscribe(*|| print("late sub"))
+  !s.set(3)
+
