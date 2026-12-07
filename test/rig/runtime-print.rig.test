@@ -90,3 +90,98 @@ test "print method with a long loop in three tasks", seeds: 20, timeout: 30, who
     u = show(3000)&
     v = show(3000)&
     print(>t + >u + >v)
+
+test "print method of a value known at compile time shows its line first", whole: true, '''
+  inner line
+  outer P1 end
+'''
+  # A constructor of constants is a value known at compile time; its
+  # `print` method still runs before the line, with no lock held.
+  obj P: Print
+    n: Int
+
+    sub print(?@, out: !Printer)
+      print("inner line")
+      !out.text(String("P", @n))
+
+  sub main()
+    print("outer", P(n: 1), "end")
+
+test "print method of a value known at compile time inside a list", whole: true, '''
+  inner 3
+  c [P3]
+'''
+  obj P: Print
+    n: Int
+
+    sub print(?@, out: !Printer)
+      print("inner", @n)
+      !out.text(String("P", @n))
+
+  sub main()
+    print("c", [P(n: 3)])
+
+test "print method of a value known at compile time that waits for a task", timeout: 30, whole: true, '''
+  helper runs
+  value P8
+  done
+'''
+  fun helper() -> Int
+    print("helper runs")
+    7
+
+  obj P: Print
+    n: Int
+
+    sub print(?@, out: !Printer)
+      t = helper()&
+      v = >t
+      !out.text(String("P", @n + v))
+
+  sub main()
+    print("value", P(n: 1))
+    print("done")
+
+test "print method of a value known at compile time in a program with tasks", seeds: 20, timeout: 30, whole: true, '''
+  1
+  inner line
+  outer P1 end
+'''
+  obj P: Print
+    n: Int
+
+    sub print(?@, out: !Printer)
+      print("inner line")
+      !out.text(String("P", @n))
+
+  fun one() -> Int
+    1
+
+  sub main()
+    t = one()&
+    print(>t)
+    print("outer", P(n: 1), "end")
+
+test "print method of a value known at compile time that panics in an isolate", seeds: 20, timeout: 30, whole: true, '''
+  Stop.panicked
+  next line P(2)
+  P(1)
+'''
+  # The panic leaves no lock held: the next `print` goes on.
+  use std.task
+
+  obj P: Print
+    n: Int
+
+    sub print(?@, out: !Printer)
+      !out.text("P(")
+      xs = [1, 2]
+      !out.text(String(xs[@n]))
+      !out.text(")")
+
+  sub main()
+    task.isolate(|| print("before", P(n: 5), "after")) catch |e|
+      print(e)
+    print("next line", P(n: 1))
+    s = String(P(n: 0))
+    print(s)

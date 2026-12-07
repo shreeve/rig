@@ -3536,7 +3536,12 @@ pub fn Signal(comptime T: type) type {
                 return;
             }
             self.notifying = true;
-            defer self.notifying = false;
+            var round: Round = .{ .signal = self };
+            round.reset.begin();
+            defer {
+                round.reset.end();
+                self.notifying = false;
+            }
             var next: ?T = value;
             while (next) |v| {
                 self.value = v;
@@ -3545,6 +3550,20 @@ pub fn Signal(comptime T: type) type {
                 next = self.pending;
             }
         }
+
+        /// A round of notifying, which a panic in a subscriber that stops
+        /// at an isolate ends: a later `set` notifies again, and the
+        /// value it queued is dropped with the round (`Reset`).
+        const Round = struct {
+            reset: Reset = .{ .run = abandon },
+            signal: *Self,
+
+            fn abandon(r: *Reset) void {
+                const round: *Round = @fieldParentPtr("reset", r);
+                round.signal.notifying = false;
+                round.signal.pending = null;
+            }
+        };
 
         /// Takes ownership of `cb`; the caller passes its own strong
         /// handle (`sig.subscribe(+cb)` to keep one).
@@ -6703,9 +6722,11 @@ fn inCode(comptime R: type, comptime f: anytype, args: anytype) linksection(pree
 /// points fail after (`time.within`), on the monotonic clock in
 /// nanoseconds.
 pub const TaskState = struct {
-    drop_depth: u32 = 0,
+    /// Narrow, so the state and `resets` fit a fiber's 304 bytes: the
+    /// depths stop at `max_drop_depth` and `max_print_depth`.
+    drop_depth: u16 = 0,
     drop_queue: std.ArrayList(PendingDrop) = .empty,
-    print_depth: u32 = 0,
+    print_depth: u16 = 0,
     stack_guard: StackGuard = .{},
     control: ?*Control = null,
     /// The task's own `Control`, which an actor's method run inline does
@@ -6722,7 +6743,97 @@ pub const TaskState = struct {
     /// Set while the task is an actor's runner, where a panic in a method
     /// stops (`tasks.panicStops`).
     runner: bool = false,
+    /// The newest of the steps its frames would run on the way out, which
+    /// a panic that abandons them runs instead (`Reset`).
+    resets: ?*Reset = null,
 };
+
+/// A step a frame runs on its way out, to end what it began on a value
+/// that outlives it (a `Signal`'s round of notifying): pushed on the
+/// running task's list as the frame begins it, and taken off as the
+/// frame ends it. A panic that stops at an isolate abandons the frames
+/// above it with their `defer`s, and runs their steps instead
+/// (`resetTo`), so the value is left as no frame was in it. Only for
+/// values a frame may hold of its caller's: `task.isolate` leaves `f`'s
+/// own half-changed.
+pub const Reset = struct {
+    next: ?*Reset = null,
+    run: *const fn (*Reset) void,
+
+    /// The frame begins what `run` ends. A program that makes no task
+    /// isolates nothing, and keeps no list.
+    pub inline fn begin(self: *Reset) void {
+        if (!scheduled) return;
+        const t = task();
+        self.next = t.resets;
+        t.resets = self;
+    }
+
+    /// The frame ends it itself, on its way out.
+    pub inline fn end(self: *Reset) void {
+        if (!scheduled) return;
+        task().resets = self.next;
+    }
+};
+
+/// A panic abandons the running task's frames: run their steps (`Reset`),
+/// newest first, down to `mark`, the newest of a frame it leaves running.
+pub fn resetTo(mark: ?*Reset) void {
+    const t = task();
+    while (t.resets) |r| {
+        if (r == mark) break;
+        t.resets = r.next;
+        r.run(r);
+    }
+}
+
+/// What a running task's frames change of its `TaskState` and put back on
+/// their way out: its cancel and deadline (an actor's method run inline,
+/// `time.within`), its depths of nested releases and prints and the
+/// releases queued, and its steps (`Reset`). `task.isolate` marks them as
+/// it begins, and a panic that stops at it puts them back (`backTo`).
+pub const TaskMark = struct {
+    control: ?*Control,
+    deadline: ?i96,
+    drop_depth: u16,
+    queued: usize,
+    print_depth: u16,
+    resets: ?*Reset,
+};
+
+pub fn taskMark() TaskMark {
+    const t = task();
+    return .{
+        .control = t.control,
+        .deadline = t.deadline,
+        .drop_depth = t.drop_depth,
+        .queued = t.drop_queue.items.len,
+        .print_depth = t.print_depth,
+        .resets = t.resets,
+    };
+}
+
+/// A panic stopped at the isolate that took `m`: run the steps of the
+/// frames it abandoned, and put back what they changed. A release they
+/// queued and never reached is left by the panic, as what they own is.
+pub fn backTo(m: TaskMark) void {
+    resetTo(m.resets);
+    const t = task();
+    t.control = m.control;
+    t.deadline = m.deadline;
+    t.drop_depth = m.drop_depth;
+    t.print_depth = m.print_depth;
+    const left = t.drop_queue.items;
+    if (left.len > m.queued) {
+        if (leak_checked) {
+            LeakChecker.lock();
+            defer LeakChecker.unlock();
+            const fresh = left[m.queued..];
+            leak_checker.leaveFrom(@intFromPtr(fresh.ptr), fresh.len * @sizeOf(PendingDrop));
+        }
+        if (m.queued == 0) t.drop_queue.clearAndFree(defaultAllocator()) else t.drop_queue.shrinkRetainingCapacity(m.queued);
+    }
+}
 
 threadlocal var thread_task_var: TaskState = .{};
 inline fn thread_task() *TaskState {
@@ -7507,6 +7618,18 @@ const LeakChecker = struct {
         }
     }
 
+    /// At the end: what an allocation a panic left leads to now is left
+    /// too, as what a handle the abandoned frames hold leads to, though
+    /// it was put there after the panic (a subscriber added to a Signal
+    /// such a handle keeps).
+    fn leaveReached(self: *LeakChecker) void {
+        var lefts: std.ArrayList(usize) = .empty;
+        defer lefts.deinit(table_allocator);
+        var it = self.tags.iterator();
+        while (it.next()) |e| if (e.value_ptr.* == left) lefts.append(table_allocator, e.key_ptr.*) catch oom();
+        for (lefts.items) |p| self.leaveFrom(p, self.live.get(p) orelse continue);
+    }
+
     /// Whether isolate `id` is `ancestor` or inside it.
     fn within(self: *LeakChecker, id: u32, ancestor: u32) bool {
         var step = id;
@@ -7556,9 +7679,18 @@ const LeakChecker = struct {
     /// The recorded size of `memory`, which must be a live allocation.
     fn entry(self: *LeakChecker, memory: []u8) *usize {
         const size = self.live.getPtr(@intFromPtr(memory.ptr)) orelse
-            @panic("rig: double free or free of memory that was never allocated");
-        if (size.* != memory.len) @panic("rig: free with the wrong size");
+            badFree("rig: double free or free of memory that was never allocated");
+        if (size.* != memory.len) badFree("rig: free with the wrong size");
         return size;
+    }
+
+    /// A free the table does not match panics, with the lock let go
+    /// first: the panic's own steps take it (`isolatePanicked`), and an
+    /// isolate that stops it lets the program go on.
+    fn badFree(msg: []const u8) noreturn {
+        @branchHint(.cold);
+        unlock();
+        @panic(msg);
     }
 
     fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
@@ -8797,6 +8929,9 @@ pub fn finish() void {
     unlockOutput();
     if (heap_profile) heap_profiler.report();
     if (leak_checked and leak_checker.left_count > 0) {
+        LeakChecker.lock();
+        leak_checker.leaveReached();
+        LeakChecker.unlock();
         const n = leak_checker.left_count;
         std.debug.print("note: rig: {d} allocation{s} ({d} bytes) left by a panic that `task.isolate` or an actor stopped\n", .{ n, if (n == 1) "" else "s", leak_checker.left_bytes });
     }
@@ -9636,13 +9771,10 @@ noinline fn printRendered(pieces: anytype) void {
 const rendered_stack = 4096;
 
 /// Whether one of the values of a `print` with pieces `P` may run the
-/// program's own code as it is printed.
+/// program's own code as it is printed: one known at compile time too,
+/// such as an object of constants whose type has its own `print`.
 fn piecesRunCode(comptime P: type) bool {
-    const s = @typeInfo(P).@"struct";
-    for (s.field_types, s.field_attrs) |T, a| {
-        if (!a.@"comptime" and printRunsCode(T, print_code_depth)) return true;
-    }
-    return false;
+    return typesRunCode(@typeInfo(P).@"struct".field_types, print_code_depth);
 }
 
 /// How many levels of types `printRunsCode` looks through.
@@ -10160,6 +10292,7 @@ pub fn panicEnds() bool {
 fn stopPanic() void {
     tasks.endInlineLevels();
     if (tasks.actorsDie()) {
+        resetTo(null);
         leaveFrames();
         sched.abandonDetached();
     }

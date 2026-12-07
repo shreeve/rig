@@ -22,6 +22,10 @@
 //! An insert first looks the key up as a lookup does, and only when it is
 //! missing takes the shard's lock (the scheduler's spin lock, never held
 //! across a wait), looks again, writes the entry, and publishes its slot.
+//! No program code runs under the lock: a key's own `hash` runs before
+//! it, and a key whose `eq` may be its own is compared only by the first
+//! look (`put`), so the lock is never held across a panic, a wait, or a
+//! put into the same map.
 //! A new block of entries and a larger index are allocated under the
 //! lock, so the insert that takes one holds the lock that long, as
 //! seldom as a block fills or the shard's index doubles.
@@ -118,6 +122,14 @@ fn Table(comptime K: type, comptime V: type) type {
             return rig.hash(k);
         }
 
+        /// Whether keys compare by their bits or bytes alone, so the
+        /// look under the lock may compare them: never by `rig.eql`,
+        /// which may run a key's own `eq`.
+        const plain_key = text_key or switch (@typeInfo(K)) {
+            .int, .bool, .@"enum" => true,
+            else => false,
+        };
+
         inline fn keyMatches(e: *const Entry, k: KeyView) bool {
             if (text_key) return rig.bytesEql(rig.stringBytes(e.key), rig.stringBytes(k));
             return switch (@typeInfo(K)) {
@@ -175,6 +187,39 @@ fn Table(comptime K: type, comptime V: type) type {
             return probe(@atomicLoad(*Index, &t.indexes[shardOf(h)], .acquire), h, k);
         }
 
+        /// `lookup`, which also counts in `seen` the entries of hash `h`
+        /// it compared `k` with and found unequal.
+        fn lookupCounting(t: *const Self, h: u64, k: KeyView, seen: *usize) ?*const Entry {
+            const ix = @atomicLoad(*Index, &t.indexes[shardOf(h)], .acquire);
+            const tag = tagOf(h);
+            var i = homeOf(h) & ix.mask;
+            while (true) : (i = (i + 1) & ix.mask) {
+                const w = @atomicLoad(u64, &ix.slots[i], .acquire);
+                if (w == 0) return null;
+                if (w >> addr_bits == tag) {
+                    const e = entryOf(w);
+                    if (e.hash == h) {
+                        if (keyMatches(e, k)) return e;
+                        seen.* += 1;
+                    }
+                }
+            }
+        }
+
+        /// Under the shard's lock: how many entries of hash `h` its
+        /// index `ix` holds. They all lie between the hash's home slot
+        /// and the first free one, since none is ever taken.
+        fn countHash(ix: *const Index, h: u64) usize {
+            const tag = tagOf(h);
+            var n: usize = 0;
+            var i = homeOf(h) & ix.mask;
+            while (ix.slots[i] != 0) : (i = (i + 1) & ix.mask) {
+                const w = ix.slots[i];
+                if (w >> addr_bits == tag and entryOf(w).hash == h) n += 1;
+            }
+            return n;
+        }
+
         // inserts ///////////////////////////////////////////////////////
 
         fn newIndex(slots: usize, older: ?*Index) *Index {
@@ -217,24 +262,36 @@ fn Table(comptime K: type, comptime V: type) type {
 
         /// The entry under `k`: `k` and `v`'s, when `k` was new, or the
         /// one put first, when they are dropped; and whether it was new.
-        fn put(t: *Self, k: K, v: V) struct { *const Entry, bool } {
+        fn put(t: *Self, k: K, v: V) Put {
             var key = k;
             var value = v;
             const h = hashKey(rig.readView(&key));
-            if (lookup(t, h, rig.readView(&key))) |e| {
-                rig.dropElement(K, &key);
-                rig.dropElement(V, &value);
-                return .{ e, false };
-            }
             const s = shardOf(h);
             const sh = &t.shards[s];
-            sh.lock.lock();
-            var ix = t.indexes[s];
-            if (probe(ix, h, rig.readView(&key))) |e| {
+            var ix: *Index = undefined;
+            if (plain_key) {
+                if (lookup(t, h, rig.readView(&key))) |e| return kept(e, &key, &value);
+                sh.lock.lock();
+                ix = t.indexes[s];
+                if (probe(ix, h, rig.readView(&key))) |e| {
+                    sh.lock.unlock();
+                    return kept(e, &key, &value);
+                }
+            } else while (true) {
+                // The key's own `eq` runs here, with no lock held. Entries
+                // are only ever added, so when the shard holds as many
+                // entries of this hash as the look compared, it holds no
+                // other, and the key is missing; else one was put since,
+                // and the look runs again. An `eq` that itself puts a new
+                // key of the same hash on every call keeps the count
+                // moving and the put looking forever: the program's own
+                // loop, as any recursion without an end.
+                var seen: usize = 0;
+                if (lookupCounting(t, h, rig.readView(&key), &seen)) |e| return kept(e, &key, &value);
+                sh.lock.lock();
+                ix = t.indexes[s];
+                if (countHash(ix, h) == seen) break;
                 sh.lock.unlock();
-                rig.dropElement(K, &key);
-                rig.dropElement(V, &value);
-                return .{ e, false };
             }
             if ((sh.count + 1) * load_den > (ix.mask + 1) * load_num) ix = grow(t, s, ix);
             const e = newEntry(sh);
@@ -249,6 +306,17 @@ fn Table(comptime K: type, comptime V: type) type {
             @atomicStore(usize, &sh.count, sh.count + 1, .monotonic);
             sh.lock.unlock();
             return .{ e, true };
+        }
+
+        /// What `put` gives: the entry under the key, and whether it is new.
+        const Put = struct { *const Entry, bool };
+
+        /// `e`, the entry put first under the key, with `key` and `value`
+        /// dropped, with no lock held.
+        inline fn kept(e: *const Entry, key: *K, value: *V) Put {
+            rig.dropElement(K, key);
+            rig.dropElement(V, value);
+            return .{ e, false };
         }
 
         // making and freeing ////////////////////////////////////////////

@@ -1664,6 +1664,9 @@ pub const Isolate = struct {
     /// the runner's methods start: a panic on the runner stops at the
     /// runner, and one in such a task passes to the method that waits.
     runner: bool = false,
+    /// What the task that began it had of its state then, which a panic
+    /// that stops here puts back (`rt.backTo`); none for a runner's.
+    mark: ?rt.TaskMark = null,
     /// Set once a panic reached it.
     panicked: std.atomic.Value(bool) = .init(false),
     /// Its id, for the leak checker's count of what a panic leaves; 0
@@ -1805,7 +1808,7 @@ fn isolateWith(f: anytype, slot: rt.ErrSlot) IsolateOut(@TypeOf(f)) {
     const R = ReturnOf(F);
     const state = task();
     const fiber = rt.sched.current();
-    var rec: Isolate = .{ .fiber = fiber, .at = if (fiber) |x| x.inline_top else null, .held = if (fiber) |x| x.held else null, .outer = state.isolate, .id = rt.isolateBegins(state.isolate) };
+    var rec: Isolate = .{ .fiber = fiber, .at = if (fiber) |x| x.inline_top else null, .held = if (fiber) |x| x.held else null, .outer = state.isolate, .id = rt.isolateBegins(state.isolate), .mark = rt.taskMark() };
     const Run = struct {
         f: F,
         rec: *Isolate,
@@ -1899,8 +1902,12 @@ pub fn panicked(iso: *Isolate) noreturn {
         task().unwinding = true;
         iso.stop(true);
         task().unwinding = false;
+        // The frames above the isolate are abandoned, still in place:
+        // their steps run, and the task's state is what it was.
+        if (iso.mark) |m| rt.backTo(m) else rt.resetTo(null);
         rt.sched.leaveApart(iso.home);
     }
+    rt.resetTo(null);
     // Tasks under the isolate may view this task's frames: the
     // task's stack goes to the isolate, which gives it back once they have
     // ended, and is counted leaving before the task's end can wake it.
@@ -3210,6 +3217,7 @@ pub fn endInlineLevels() void {
             rt.isolatePanicked(x.id);
             x.stop(false);
         }
+        rt.resetTo(null);
         if (state.own) |c| c.finish();
         rt.sched.endInlinePanicked(f, in);
         if (rt.panicEnds()) rt.passPanic();
