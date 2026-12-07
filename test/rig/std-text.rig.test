@@ -1157,11 +1157,13 @@ test "text replace", '''
   a::b::c a.b.c bnn XcX héllo world
   b<>nana hello -abc - [] ba ab
   true true
+  true 7
 '''
   # std.text's replace and replace_first: no match, overlapping
   # candidates (found from the left, without overlaps), `old` equal to
   # `new`, `old` longer than `s`, and an empty `old` over ASCII,
-  # multibyte, and invalid UTF-8, where each bad byte is one rune.
+  # multibyte, and invalid UTF-8, where each bad byte is one rune, also
+  # a sequence cut short at the very end.
   print(text.replace("hello", "x", "X"), text.replace("aaa", "aa", "b"), text.replace("aaaa", "aa", "b"), text.replace("banana", "an", "an"), text.replace("ab", "abc", "x"))
   print(text.replace("abc", "", "-"), text.replace("", "", "-"), String("[", text.replace("", "x", "-"), "]"), text.replace("☺é", "", "|"))
   bad = text.replace("a\xff\xe0\xa0b", "", "|")
@@ -1169,6 +1171,8 @@ test "text replace", '''
   print(text.replace("a.b.c", ".", "::"), text.replace("a::b::c", "::", "."), text.replace("banana", "a", ""), text.replace("abcab", "ab", "X"), text.replace("héllo wörld", "ö", "o"))
   print(text.replace_first("banana", "a", "<>"), text.replace_first("hello", "x", "X"), text.replace_first("abc", "", "-"), text.replace_first("", "", "-"), String("[", text.replace_first("", "x", "-"), "]"), text.replace_first("aaa", "aa", "b"), text.replace_first("ab", "abc", "x"))
   print(text.replace_first("a\xffb", "\xff", "é") == "aéb", text.replace("\xff\xff", "\xff", "") == "")
+  cut = text.replace("a\xe2\x82", "", "|")
+  print(cut == "|a|\xe2|\x82|", cut.len)
 
 test "text case", '''
   HELLO, WORLD! 123 _-~ hello, world! 123 _-~
