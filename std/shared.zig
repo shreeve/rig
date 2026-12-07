@@ -282,7 +282,10 @@ fn Table(comptime K: type, comptime V: type) type {
                 // are only ever added, so when the shard holds as many
                 // entries of this hash as the look compared, it holds no
                 // other, and the key is missing; else one was put since,
-                // and the look runs again.
+                // and the look runs again. An `eq` that itself puts a new
+                // key of the same hash on every call keeps the count
+                // moving and the put looking forever: the program's own
+                // loop, as any recursion without an end.
                 var seen: usize = 0;
                 if (lookupCounting(t, h, rig.readView(&key), &seen)) |e| return kept(e, &key, &value);
                 sh.lock.lock();

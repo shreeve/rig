@@ -15283,7 +15283,8 @@ so the call fails as `f` fails too; it always can fail.
   not show what it writes, or a value that holds a write view. A shared
   `*Cell` it changes, or an owned closure it calls, keeps the changes
   made before the panic. A `Signal` it sets ends that round of
-  notifying with the panic, so a later `set` reaches its subscribers;
+  notifying with the panic, so a later `set` reaches its subscribers (a
+  value set during the abandoned round is dropped);
   and the task's cancel and deadline are again the ones it had before
   the call.
 - A task started in `f` ends in it: `f` gives no value that holds one,
