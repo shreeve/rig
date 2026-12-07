@@ -81,6 +81,9 @@ build_in t1 test main.rig >t1.txt 2>&1; rc1=$?
 build_in t2 test --units=2 main.rig >t2.txt 2>&1; rc2=$?
 expect_eq "$(cat t2.txt)" "$(cat t1.txt)" "rig test, two units against one"
 expect_rc $rc2 $rc1 "rig test, two units against one"
+# `rig test` is never preempted (its driver asks for none), so its code
+# is not kept apart for the Mac's link to seal (`PackageKind.tests`).
+grep -q "could not write where the program's code lies" t1.txt t2.txt && fail "rig test was linked to be preempted: $(cat t1.txt)"
 expect_has "$(cat t2.txt)" "2 passed, 1 failed" "rig test --units=2"
 
 build_in b build --units=2 -o prog main.rig || fail "rig build --units=2"

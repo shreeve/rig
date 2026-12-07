@@ -1095,7 +1095,7 @@ fn buildCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, opts: Option
     const seeded = opts.command == .run and (opts.seed != null or env.get("RIG_SEED") != null);
     // A program `rig run` builds starts by creating the file
     // RIG_PROGRAM_STARTED names; `rig test`'s driver is its root instead.
-    var pkg = try emitPackage(allocator, env, &graph, .{ .hook = opts.command == .run, .pgo = opts.pgo, .seeded = seeded, .units = split });
+    var pkg = try emitPackage(allocator, env, &graph, .{ .hook = opts.command == .run, .pgo = opts.pgo, .seeded = seeded, .tests = opts.command == .@"test", .units = split });
     pkg.strip = opts.strip;
     // The frame warning reads each function's frame by its name
     // (`warnFrames`), and a stripped executable names none.
@@ -2499,6 +2499,11 @@ const PackageKind = struct {
     /// `rig run` in a deterministic run (`--seed`, RIG_SEED), which stops
     /// no task by signal: the program keeps its yield checks.
     seeded: bool = false,
+    /// `rig test`'s package, whose driver (`testDriver`) asks for no
+    /// preemption, as `rig test` runs deterministically: its code is not
+    /// kept apart, or the Mac's link would look for the word of a
+    /// runtime that never reads it (`linkSealed`).
+    tests: bool = false,
     /// A split build's count of units (`units.decide`), whose roots,
     /// entry, and error seed the package holds (`splitFiles`).
     units: u16 = 1,
@@ -2523,8 +2528,8 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
     const glue = declaresErrorFields(graph);
     // Preemption by signal, where it is built, for a program that makes
     // tasks and no local task: local tasks take turns at yield checks, as
-    // every task does in a seeded run.
-    const preempting = preempt_host and tasks and !kind.seeded and firstLocalTask(graph) == null;
+    // every task does in a seeded run and in `rig test`.
+    const preempting = preempt_host and tasks and !kind.seeded and !kind.tests and firstLocalTask(graph) == null;
     for (graph.modules.items, 0..) |*m, i| {
         var file_buffer: std.Io.Writer.Allocating = .init(allocator);
         var em = emit.Emitter.init(allocator, m.source, &file_buffer.writer, emit_facts.Facts.of(m.sema));
