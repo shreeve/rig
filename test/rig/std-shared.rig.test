@@ -210,3 +210,43 @@ test "shared map views survive every change", seeds: 20, '''
   >t
   print(a, b)
   print(m.len(), m.has(49999))
+
+test "shared map key whose eq panics in an isolate", seeds: 20, timeout: 30, whole: true, '''
+  Stop.panicked
+  after isolate
+  done 3
+'''
+  # A key's own `eq` runs with no shard locked: its panic, stopped by
+  # an isolate, leaves the map to later puts. The second call panics.
+  use std.shared
+  use std.task
+
+  obj Key: Eq + Hash
+    n: Int
+    calls: *Cell[Int]
+
+    fun eq(?@, other: ?Key) -> Bool
+      mine = +@calls
+      k = !mine.add(1)
+      if k == 2
+        xs = [1, 2]
+        print(xs[k + other.n])
+      @n == other.n
+
+    sub hash_into(?@, h: !Hasher)
+      !h.add(7)
+
+  sub main()
+    calls = *Cell(0)
+    m = shared.Map[Key, Int].new()
+    _ = !m.put_new(Key(n: 1, calls: +calls), 10)
+    m2 = +m
+    c2 = +calls
+    task.isolate(|+m2, +c2|
+      _ = !m2.put_new(Key(n: 2, calls: +c2), 20)
+      _ = !m2.put_new(Key(n: 3, calls: +c2), 30)
+    ) catch |e|
+      print(e)
+    print("after isolate")
+    _ = !m.put_new(Key(n: 4, calls: +calls), 40)
+    print("done", m.len())
