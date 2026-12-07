@@ -174,7 +174,7 @@ test "count", "3 2 3"
     t = 0
     for x in xs
       if x > 0
-        t += xs[c] # proves: index lower upper
+        t += xs[c] # proves: index lower
         c += 1
     t
 
@@ -184,8 +184,9 @@ test "count", "3 2 3"
   print(hand([3, 4, 6, 9, 1][..]), pairs(l), firsts(l))
 
 test "count chain", "2 4 1", release: true
-  # A chain's `count` over a List or a slice is that loop, and so are the
-  # counters of its `skip` and `take`.
+  # A chain's `count` over a List or a slice is that loop; its `skip` and
+  # `take` counters are read by their own tests, so only the count is a
+  # pure count.
 
   fun thirds(xs: []Int) -> Int
     xs.filter(|x| x % 3 == 0).count() # proves: += no_overflow

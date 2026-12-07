@@ -1630,6 +1630,12 @@ const Pass = struct {
     ///   into selects that the reads then wait on (bench/hash/map.rig's
     ///   `str16 remove`, whose `j` picks the next map, ran 20% slower).
     ///
+    /// `fits(s)` here comes from no length read: every List, String, and
+    /// slice is at most `max_len` long by construction (`rig.heldLen`), and
+    /// an array's length is a constant below 2^32; only a slice of
+    /// zero-bit elements is unbounded, and no Rig program makes one that
+    /// long.
+    ///
     /// Emit walks `s` with Zig's `for`, which reads the length once, as
     /// the loop starts, so the body runs at most `s.len` times, and
     /// iteration `t` (from 0) runs only when `t + 1 <= s.len`. It starts
