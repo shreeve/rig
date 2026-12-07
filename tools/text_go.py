@@ -26,6 +26,11 @@ and every value from -3 to 0x110003 goes into one hash of all of those.
 Go prints its lines. The Rig program, given no argument, prints the
 count and a hash of each section's lines, which this computes from Go's
 lines, and given `lines`, prints the lines as Go does.
+
+A second case checks std.text's join, replace, replace_first,
+upper_case, and lower_case on the rows of Go's strings tables that fit
+them (JOIN_ROWS and those below it), each against Go's answer, which a
+second Go program gives and this writes into the case.
 """
 import argparse
 import os
@@ -352,17 +357,151 @@ def expected(lines):
     return out
 
 
-def cases(lines):
+# Rows of Go's tables for strings.Join, Replace, ToUpper, and ToLower
+# (strings_test.go and example_test.go) that fit std.text's join,
+# replace, replace_first, upper_case, and lower_case: Join's rows are the
+# parts Split's table gives (`n` of -1) joined again by their separator;
+# Replace's rows with `n` of -1 are `replace`'s and with `n` of 1
+# `replace_first`'s; and the case rows are those whose letters are ASCII,
+# since std.text's case is ASCII's. The answers are Go's, from the
+# program STRINGS_GO.
+FACES = "☺☻☹"
+JOIN_ROWS = [
+    (["a", "b", "c", "d"], ""),
+    ([c for c in FACES], ""),
+    (["☺", "�", "☹"], ""),
+    (["", "bcd"], "a"),
+    (["abcd"], "z"),
+    (["1", "2", "3", "4"], ","),
+    (["1", ".2", ".3", ".4"], "..."),
+    (["☺☻", ""], "☹"),
+    ([FACES], "~"),
+    (["1", "2"], " "),
+    ([""], "T"),
+    (["\udcff", "-", "\udcff"], ""),
+    (["\udcff", "\udcff"], "-"),
+    (["foo", "bar", "baz"], ", "),
+]
+REPLACE_ROWS = [
+    ("hello", "l", "L", -1),
+    ("hello", "x", "X", -1),
+    ("", "x", "X", -1),
+    ("radar", "r", "<r>", -1),
+    ("", "", "<>", -1),
+    ("banana", "a", "<>", -1),
+    ("banana", "a", "<>", 1),
+    ("banana", "an", "<>", -1),
+    ("banana", "ana", "<>", -1),
+    ("banana", "", "<>", -1),
+    ("banana", "", "<>", 1),
+    ("banana", "a", "a", -1),
+    ("banana", "a", "a", 1),
+    (FACES, "", "<>", -1),
+]
+UPPER_ROWS = ["", "ONLYUPPER", "abc", "AbC123", "azAZ09_", "longStrinGwitHmixofsmaLLandcAps",
+              "RENAN BASTOS 93 AOSDAJDJAIDJAIDAJIaidsjjaidijadsjiadjiOOKKO", "a\u0080\U0010FFFF"]
+LOWER_ROWS = ["", "abc", "AbC123", "azAZ09_", "longStrinGwitHmixofsmaLLandcAps",
+              "renan bastos 93 AOSDAJDJAIDJAIDAJIaidsjjaidijadsjiadjiOOKKO", "A\u0080\U0010FFFF"]
+
+
+def raw(s):
+    """The bytes of `s`, a lone surrogate U+DC80 to U+DCFF standing for
+    the byte that is not UTF-8 (Python's surrogateescape)."""
+    return s.encode("utf-8", "surrogateescape")
+
+
+def lit(b):
+    """`b` as a string literal Go and Rig both read: printable ASCII as
+    it is, and every other byte, `"` and the backslash among them, as
+    `\\x` and two hex digits."""
+    return '"' + "".join(chr(c) if 32 <= c < 127 and c not in (34, 92) else f"\\x{c:02x}" for c in b) + '"'
+
+
+def string_calls():
+    """Each row as (Go's call, Rig's call), with literal arguments."""
+    rows = []
+    for parts, sep in JOIN_ROWS:
+        ps = ", ".join(lit(raw(x)) for x in parts)
+        rows.append((f"strings.Join([]string{{{ps}}}, {lit(raw(sep))})", f"text.join([{ps}], {lit(raw(sep))})"))
+    for s, old, new, n in REPLACE_ROWS:
+        args = f"{lit(raw(s))}, {lit(raw(old))}, {lit(raw(new))}"
+        rows.append((f"strings.Replace({args}, {n})", f"text.{'replace' if n < 0 else 'replace_first'}({args})"))
+    for s in UPPER_ROWS:
+        rows.append((f"strings.ToUpper({lit(raw(s))})", f"text.upper_case({lit(raw(s))})"))
+    for s in LOWER_ROWS:
+        rows.append((f"strings.ToLower({lit(raw(s))})", f"text.lower_case({lit(raw(s))})"))
+    return rows
+
+
+STRINGS_GO = """package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	for _, s := range []string{
+@ROWS@
+	} {
+		fmt.Printf("%x\\n", s)
+	}
+}
+"""
+
+
+def go_strings():
+    """Go's answer for each row of string_calls, as bytes."""
+    calls = string_calls()
+    with tempfile.TemporaryDirectory() as d:
+        main = os.path.join(d, "main.go")
+        with open(main, "w") as f:
+            f.write(STRINGS_GO.replace("@ROWS@", "\n".join(f"\t\t{g}," for g, _ in calls)))
+        r = subprocess.run(["go", "run", main], capture_output=True, env=dict(os.environ, GOFLAGS=""))
+        if r.returncode:
+            sys.exit("go run: " + r.stderr.decode()[:2000])
+    out = [bytes.fromhex(x) for x in r.stdout.decode().split("\n")[:-1]]
+    if len(out) != len(calls):
+        sys.exit(f"Go printed {len(out)} rows, not {len(calls)}")
+    return out
+
+
+def strings_case(answers):
+    q = "'" * 3
+    checks = "\n".join(f"  check(!t, {k + 1}, {rig}, {lit(a)})" for k, ((_, rig), a) in enumerate(zip(string_calls(), answers)))
+    return (
+        f'\ntest "std.text\'s join, replace, and case copies agree with Go\'s strings", "{len(answers)} rows agree", whole: true\n'
+        "  use std.text\n\n"
+        "  # The rows whose result is Go's.\n"
+        "  obj Tally\n"
+        "    n: Int = 0\n\n"
+        "  # Count row `k` if `got` is Go's answer, `want`, else print it.\n"
+        "  sub check(t: !Tally, k: Int, got: ?String, want: ?String)\n"
+        "    if got == want\n"
+        "      t.n += 1\n"
+        "    else\n"
+        '      print("row", k, "gives", got, "not", want)\n\n'
+        "  sub main()\n"
+        "    t = Tally()\n"
+        + checks.replace("\n  check", "\n    check").replace("  check", "    check", 1)
+        + '\n    print(t.n, "rows agree")\n'
+    )
+
+
+def cases(lines, answers):
     q = "'" * 3
     body = "\n".join(("  " + l) if l else "" for l in fill(RIG).rstrip("\n").split("\n"))
     want = "\n".join("  " + l for l in expected(lines))
     return (
         "# std: std.utf8, std.utf16, and std.unicode's white space against Go's\n"
-        "# unicode/utf8, unicode/utf16, and unicode.IsSpace, which define them.\n"
+        "# unicode/utf8, unicode/utf16, and unicode.IsSpace, which define them,\n"
+        "# and std.text's join, replace, and case copies against the rows of\n"
+        "# Go's strings tables that fit them.\n"
         "# Written by tools/text_go.py from Go's answers: run it to write this\n"
         "# file again after a change to the program, which it holds.\n\n"
         f'test "std.utf8, std.utf16, and is_space agree with Go", {q}, whole: true, release: true, timeout: 300\n'
         f"{want}\n{q}\n{body}\n"
+        + strings_case(answers)
     )
 
 
@@ -387,7 +526,7 @@ def main():
             sys.exit(f"rig printed {len(got)} lines, Go {len(lines)}")
         print(f"{len(lines)} lines agree")
         return
-    text = cases(lines)
+    text = cases(lines, go_strings())
     if a.check:
         with open(CASES) as f:
             if f.read() != text:
