@@ -9636,13 +9636,10 @@ noinline fn printRendered(pieces: anytype) void {
 const rendered_stack = 4096;
 
 /// Whether one of the values of a `print` with pieces `P` may run the
-/// program's own code as it is printed.
+/// program's own code as it is printed: one known at compile time too,
+/// such as an object of constants whose type has its own `print`.
 fn piecesRunCode(comptime P: type) bool {
-    const s = @typeInfo(P).@"struct";
-    for (s.field_types, s.field_attrs) |T, a| {
-        if (!a.@"comptime" and printRunsCode(T, print_code_depth)) return true;
-    }
-    return false;
+    return typesRunCode(@typeInfo(P).@"struct".field_types, print_code_depth);
 }
 
 /// How many levels of types `printRunsCode` looks through.
