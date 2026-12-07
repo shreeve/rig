@@ -8522,6 +8522,8 @@ const process_args = split.cell(&process_args_var, "runtime.process_args");
 /// gathered into `Static`s once, freed by `finish`.
 pub fn start(init: std.process.Init.Minimal) void {
     process.* = init;
+    // The allocator's page policy, before anything allocates.
+    fast_alloc.choosePages(init.environ);
     holdStandardDescriptors();
     // A write to a closed pipe (`prog | head`) or socket fails with
     // BrokenPipe, instead of killing the program by SIGPIPE: a socket's

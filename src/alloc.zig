@@ -133,6 +133,7 @@ comptime {
         table_waiting,
         table_waiting_count,
         thp_mode,
+        page_policy,
         table_holes,
         table_hole_count,
         table_live,
@@ -437,6 +438,10 @@ pub const Heap = struct {
     /// Whether its first segment keeps small pages for its first 2 MiB
     /// (`startSmall`).
     start_small: bool = false,
+    /// Under `RIG_HUGE_MIN_MB` (`Policy.heap_min`): whether it has taken
+    /// more than the policy's `min` bytes, from when its ranges ask for
+    /// huge pages; read by the keeper for its kept Tables.
+    past_min: std.atomic.Value(bool) = .init(false),
     /// Its first segment with pages `trimIdle` gave back.
     released: ?*Segment = null,
     /// How many times `trimIdle` has counted its free blocks.
@@ -461,7 +466,15 @@ pub const Heap = struct {
     fn took(h: *Heap, n: usize) void {
         h.taken += n;
         _ = taken_all.fetchAdd(n, .monotonic);
+        if (page_policy.arm == .heap_min) return h.tookUnderMin();
         if (h.tables_wait and faultsAhead(h)) askWaitingTables(h);
+    }
+
+    /// `took`, under `RIG_HUGE_MIN_MB`: the heap passes the policy's
+    /// `min` once, and its waiting Tables ask only from then on.
+    fn tookUnderMin(h: *Heap) void {
+        if (h.taken > page_policy.min and !h.past_min.load(.monotonic)) h.past_min.store(true, .release);
+        if (h.tables_wait and h.past_min.load(.monotonic) and faultsAhead(h)) askWaitingTables(h);
     }
 
     fn alloc(h: *Heap, c: usize) ?[*]u8 {
@@ -574,7 +587,21 @@ pub const Heap = struct {
         // written. A worker started ahead of the work keeps small pages
         // for its first segment's first 2 MiB (`startSmall`).
         const first_small = h.start_small and h.segment == null;
-        const huge = builtin.os.tag == .linux and if (first_small) firstHalfSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge);
+        const huge = builtin.os.tag == .linux and switch (page_policy.arm) {
+            .today => if (first_small) firstHalfSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge),
+            // Small pages, said outright, as tsrs's mimalloc heap has.
+            .split => splitSmall(@intFromPtr(s), segment_size),
+            .heap_min => if (heapWants(h, 0) == .small) ask(@intFromPtr(s), segment_size, .small) else if (first_small) firstHalfSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge),
+        };
+        if (page_policy.arm == .split) {
+            // The header's page with the segment's first batch, the rest
+            // a batch at a time as classes take its pages (`faultFresh`).
+            if (builtin.os.tag == .linux) populate(@intFromPtr(s), split_batch);
+            s.* = .{ .heap = h, .used = 2, .huge = false, .faulted = split_batch_pages };
+            h.segment = s;
+            h.faultFresh(s, @intFromPtr(s) + page_size, fill);
+            return @intFromPtr(s) + page_size;
+        }
         // The header's page, of a segment of small pages: with the
         // segment's first window, or alone, each page then faulting in
         // as its class takes it (`faultFresh`).
@@ -606,11 +633,23 @@ pub const Heap = struct {
     /// `prefault_window`, which the heap's classes take next.
     fn faultFresh(h: *Heap, s: *Segment, page: usize, fill: usize) void {
         if (builtin.os.tag != .linux or s.huge) return;
+        if (page_policy.arm == .split) return faultBatch(s, page);
         if (h.taken < prefault_windows_from) return prefault(h, page, fill);
         const k = (page - @intFromPtr(s)) / page_size;
         if (k < s.faulted) return;
         const end = (k / window_pages + 1) * window_pages;
         prefault(h, page, (end - k) * page_size);
+        s.faulted = end;
+    }
+
+    /// `faultFresh` under `RIG_PAGES=split`: every page from `page`, of
+    /// the segment `s` of small pages, to the end of its `split_batch`,
+    /// in one call, whatever the heap has taken and whether it leads.
+    fn faultBatch(s: *Segment, page: usize) void {
+        const k = (page - @intFromPtr(s)) / page_size;
+        if (k < s.faulted) return;
+        const end = (k / split_batch_pages + 1) * split_batch_pages;
+        populate(page, (end - k) * page_size);
         s.faulted = end;
     }
 
@@ -1109,6 +1148,7 @@ inline fn allocLargeFrom(h: *Heap, len: usize, alignment: usize, mapped: ?*bool)
     }
     if (n != 0) if (carveSpan(h, n)) |p| {
         if (mapped) |f| f.* = true;
+        if (page_policy.arm == .split) askSpanHuge(p, n * span_unit);
         h.took(n * span_unit);
         _ = coolSpans(h, false, null);
         prefault(h, p, likelyFilled(units - units / 4));
@@ -1116,7 +1156,7 @@ inline fn allocLargeFrom(h: *Heap, len: usize, alignment: usize, mapped: ?*bool)
     };
     const got = mapLarge(size) orelse return null;
     if (mapped) |f| f.* = true;
-    if (size >= huge_page) _ = ask(got, size, .huge);
+    if (size >= huge_page) _ = ask(got, size, if (page_policy.arm == .heap_min) heapWants(h, size) else .huge);
     h.took(size);
     handedOut(h, size);
     trimKept(h);
@@ -1279,6 +1319,150 @@ fn chosenWord(text: []const u8) []const u8 {
 /// the host, changed by its administrator, not by the load. 0 unread.
 var thp_mode_var: std.atomic.Value(u8) = .init(0);
 const thp_mode = split.cell(&thp_mode_var, "alloc.thp_mode");
+
+// -----------------------------------------------------------------------------
+// Page policies for a race (scratch)
+// -----------------------------------------------------------------------------
+
+/// Which page policy a program runs under, read once as it starts
+/// (`choosePages`): today's, unless the environment names another.
+///
+/// - `RIG_PAGES=split` (`split`), tsrs's split of arena chunks on huge
+///   pages and a mimalloc heap on small ones: segments of small blocks
+///   and span segments take small pages (`MADV_NOHUGEPAGE`), and a
+///   segment's pages fault in `split_batch` at a time
+///   (`MADV_POPULATE_WRITE`) as its classes take them, whichever heap it
+///   is (`Heap.faultBatch`); a span of 2 MiB or more carved afresh asks
+///   for huge pages for its whole 2 MiB pieces (`askSpanHuge`); large
+///   blocks mapped on their own and Tables keep today's rule.
+/// - `RIG_HUGE_MIN_MB=N` (`heap_min`): a heap's ranges take small pages
+///   until it has taken more than N MiB from the system (`Heap.taken`,
+///   the range asking counted), and from then on ask as today: its new
+///   segments, span segments, and large blocks, and its Tables, which
+///   wait for it to pass N (`Heap.tookUnderMin`), or, kept, are only
+///   filled small by the keeper until it does (`keepOneSmall`).
+///
+/// Both set is an error. Neither set is today's rule, call for call.
+const Policy = struct {
+    arm: Arm = .today,
+    /// Under `heap_min`, the bytes a heap passes before it asks.
+    min: usize = 0,
+
+    const Arm = enum(u8) { today, split, heap_min };
+};
+var page_policy_var: Policy = .{};
+const page_policy = split.cell(&page_policy_var, "alloc.page_policy");
+
+/// A segment's pages faulted in at once under `RIG_PAGES=split`: 1 MiB,
+/// 16 of its 64 KiB pages, a quarter of a segment. It is the window a
+/// heap past `prefault_windows_from` already faults in today, so on a
+/// large heap the split changes the page size alone, not the batching;
+/// one call fills 256 small pages, so its cost is the zeroing, not the
+/// call; and a heap commits at most 1 MiB it has not written, half of
+/// what one huge page of a segment commits today.
+const split_batch: usize = 1 << 20;
+const split_batch_pages = split_batch / page_size;
+
+comptime {
+    std.debug.assert(split_batch % page_size == 0);
+    std.debug.assert(pages_per_segment % split_batch_pages == 0);
+}
+
+/// Read the page policy from the program's environment, as it starts
+/// (`runtime.start`), before it allocates; a bad value, or both
+/// variables, end the program with a message.
+pub fn choosePages(environ: std.process.Environ) void {
+    switch (policyOf(environ.getPosix("RIG_PAGES"), environ.getPosix("RIG_HUGE_MIN_MB"))) {
+        .ok => |p| page_policy.* = p,
+        .bad => |why| {
+            std.debug.print("rig: {s}\n", .{why});
+            std.process.exit(2);
+        },
+    }
+}
+
+/// The policy `RIG_PAGES` and `RIG_HUGE_MIN_MB` name, or why they name
+/// none.
+fn policyOf(pages: ?[]const u8, min_mb: ?[]const u8) union(enum) { ok: Policy, bad: []const u8 } {
+    if (pages != null and min_mb != null) return .{ .bad = "RIG_PAGES and RIG_HUGE_MIN_MB each choose a page policy: set one" };
+    if (pages) |v| {
+        if (std.mem.eql(u8, v, "split")) return .{ .ok = .{ .arm = .split } };
+        return .{ .bad = "RIG_PAGES must be `split`" };
+    }
+    if (min_mb) |v| {
+        const mib = std.fmt.parseInt(usize, v, 10) catch return .{ .bad = "RIG_HUGE_MIN_MB must be a whole number of MiB" };
+        if (mib > 1 << 30) return .{ .bad = "RIG_HUGE_MIN_MB must be a whole number of MiB" };
+        return .{ .ok = .{ .arm = .heap_min, .min = mib << 20 } };
+    }
+    return .{ .ok = .{} };
+}
+
+test "RIG_PAGES and RIG_HUGE_MIN_MB choose one page policy" {
+    try std.testing.expectEqual(Policy{}, policyOf(null, null).ok);
+    try std.testing.expectEqual(Policy{ .arm = .split }, policyOf("split", null).ok);
+    try std.testing.expectEqual(Policy{ .arm = .heap_min, .min = 32 << 20 }, policyOf(null, "32").ok);
+    try std.testing.expectEqual(Policy{ .arm = .heap_min, .min = 0 }, policyOf(null, "0").ok);
+    try std.testing.expect(policyOf("split", "32") == .bad);
+    try std.testing.expect(policyOf("huge", null) == .bad);
+    try std.testing.expect(policyOf("", null) == .bad);
+    try std.testing.expect(policyOf(null, "8x") == .bad);
+    try std.testing.expect(policyOf(null, "") == .bad);
+    try std.testing.expect(policyOf(null, "-1") == .bad);
+}
+
+/// What a range of `h` wants under `RIG_HUGE_MIN_MB`, `more` bytes it is
+/// about to take counted: huge pages once the heap has taken more than
+/// the policy's `min`, else small ones.
+fn heapWants(h: *const Heap, more: usize) Want {
+    return if (h.taken + more > page_policy.min) .huge else .small;
+}
+
+/// The `len` bytes at `p` take small pages (`MADV_NOHUGEPAGE`), under
+/// `RIG_PAGES=split`, in every mode but `never`, where none are huge.
+/// Gives false, a range of small pages, as `ask` does.
+fn splitSmall(p: usize, len: usize) bool {
+    if (builtin.os.tag != .linux) return false;
+    if (thpMode().off) return false;
+    std.posix.madvise(@ptrFromInt(p), len, std.os.linux.MADV.NOHUGEPAGE) catch {};
+    return false;
+}
+
+/// Fault in the `len` bytes at `p` for writing (`MADV_POPULATE_WRITE`)
+/// in one call, on Linux.
+fn populate(p: usize, len: usize) void {
+    if (builtin.os.tag != .linux) return;
+    if (builtin.is_test) prefaults_for_test += 1;
+    std.posix.madvise(@ptrFromInt(p), len, madv_populate_write) catch {};
+}
+
+/// A span of `len` bytes at `p`, carved afresh under `RIG_PAGES=split`
+/// from a span segment of small pages: at 2 MiB or more, its whole 2 MiB
+/// pieces ask for huge pages as today's span segments do (`ask`). A free
+/// span taken again keeps the advice its range has.
+fn askSpanHuge(p: usize, len: usize) void {
+    if (builtin.os.tag != .linux or len < huge_page) return;
+    const lo = std.mem.alignForward(usize, p, huge_page);
+    const hi = std.mem.alignBackward(usize, p + len, huge_page);
+    if (hi > lo) _ = ask(lo, hi - lo, .huge);
+}
+
+/// Whether the running thread's heap has passed the policy's `min`
+/// (`RIG_HUGE_MIN_MB`), as a Table it reserves asks.
+fn tableHeapPastMin() bool {
+    const h = heap() orelse return false;
+    return h.past_min.load(.monotonic);
+}
+
+/// The heap a Table reserved below `min` waits on (`reserveTable`): the
+/// running thread's, while asking is how a range gets huge pages, else
+/// none, and the Table keeps small pages.
+fn minWaits() ?*Heap {
+    const h = heap() orelse return null;
+    return switch (adviceFor(thpMode(), .huge)) {
+        .huge, .huge_if_free => h,
+        .nothing, .small => null,
+    };
+}
 
 fn thpMode() Thp {
     const m = thp_mode.load(.monotonic);
@@ -2028,7 +2212,13 @@ fn carveSpan(h: *Heap, n: usize) ?usize {
     const seg = mapSpanSegment() orelse return null;
     // Huge pages, for all of it, as a segment of small blocks asks: a
     // span's room it has not filled commits up to 2 MiB with them.
-    _ = ask(@intFromPtr(seg), span_segment_size, .huge);
+    switch (page_policy.arm) {
+        .today => _ = ask(@intFromPtr(seg), span_segment_size, .huge),
+        // Small pages, as a segment of small blocks has; a span of 2 MiB
+        // or more asks for its own (`askSpanHuge`).
+        .split => _ = splitSmall(@intFromPtr(seg), span_segment_size),
+        .heap_min => _ = ask(@intFromPtr(seg), span_segment_size, heapWants(h, span_segment_size)),
+    }
     seg.heap = h;
     seg.used = span_first + n;
     handOutSpan(seg, span_first, n);
@@ -2141,6 +2331,7 @@ fn growSpan(h: *Heap, p: usize, old_size: usize, new_size: usize, fresh: bool) b
         // in at once.
         const bytes = carved * span_unit;
         _ = span_spare.fetchSub(bytes, .monotonic);
+        if (page_policy.arm == .split) askSpanHuge(p, (n + extra) * span_unit);
         h.took(bytes);
         _ = coolSpans(seg.heap, false, null);
         prefault(h, spanAt(seg, next + after), likelyFilled(bytes / 2));
@@ -2394,14 +2585,25 @@ pub fn reserveTable(bytes: usize) ?[*]align(huge_page) u8 {
     if (builtin.os.tag == .linux) _ = thpMode();
     if (keepsTables()) if (reserveKept(bytes)) |p| return p;
     const wants = builtin.os.tag == .linux and len > huge_page;
-    const waits_on = if (wants) tableWaits() else null;
+    // Under `RIG_HUGE_MIN_MB`, a Table of a heap that has not passed
+    // `min` waits on it until it does (`Heap.tookUnderMin`).
+    const below = wants and page_policy.arm == .heap_min and !tableHeapPastMin();
+    const waits_on = if (wants) (if (below) minWaits() else tableWaits()) else null;
     tables_lock.lock();
     const p = takeTableRange(len, false);
     const waiting = p != null and waits_on != null and addWaitingTable(waits_on.?, p.?, bytes);
     tables_lock.unlock();
     const at = p orelse return null;
     _ = table_live.fetchAdd(1, .monotonic);
-    if (wants) {
+    if (below) {
+        // Small pages until its heap passes `min`: a range a dropped
+        // Table asked huge pages for gives up the advice, and under
+        // `always` the rest asks for small pages.
+        if (tables_asked_huge.load(.monotonic))
+            std.posix.madvise(@ptrFromInt(at + huge_page), len - huge_page, std.os.linux.MADV.NOHUGEPAGE) catch {}
+        else
+            _ = ask(at + huge_page, len - huge_page, .small);
+    } else if (wants) {
         const spare = hugeFree();
         if (!waiting and spare) {
             askTableHuge(at, bytes);
@@ -2788,6 +2990,10 @@ const KeptTable = struct {
     grown_to: usize = 0,
     advised: bool = false,
     used: bool = false,
+    /// Under `RIG_HUGE_MIN_MB`, the heap of the thread that reserved it:
+    /// until that heap passes `min`, the keeper only fills it, small
+    /// (`keepOneSmall`).
+    heap: ?*Heap = null,
     /// The keeper works on it, outside `tables_lock`.
     busy: bool = false,
     /// Dropped while `busy`: the keeper gives its range back.
@@ -2998,6 +3204,7 @@ fn keptTaken(bytes: usize) usize {
 fn reserveKept(bytes: usize) ?[*]align(huge_page) u8 {
     const taken = keptTaken(bytes);
     if (taken > table_region_size) return null;
+    const owner: ?*Heap = if (page_policy.arm == .heap_min) heap() else null;
     const k = keeper;
     tables_lock.lock();
     var slot: ?usize = null;
@@ -3008,7 +3215,7 @@ fn reserveKept(bytes: usize) ?[*]align(huge_page) u8 {
     const p = if (slot != null) takeTableRange(taken, true) else null;
     if (p) |at| {
         const i = slot.?;
-        k.tables[i] = .{ .start = at, .len = std.mem.alignForward(usize, bytes, std.heap.pageSize()), .used = true };
+        k.tables[i] = .{ .start = at, .len = std.mem.alignForward(usize, bytes, std.heap.pageSize()), .used = true, .heap = owner };
         k.high = @max(k.high, i + 1);
     }
     tables_lock.unlock();
@@ -3055,7 +3262,7 @@ pub fn populateTable(base: usize, lo: usize, hi: usize) void {
     const stop = std.mem.alignForward(usize, base + hi, page);
     const first = std.mem.alignForward(usize, start, huge_page);
     const last = std.mem.alignBackward(usize, stop, huge_page);
-    if (last > first and keeping.load(.monotonic) and keptAt(base) and hugeFreeFor((last - first) / huge_page)) {
+    if (last > first and keeping.load(.monotonic) and keptAsksAt(base) and hugeFreeFor((last - first) / huge_page)) {
         markGrown(base, (first - base) / huge_page, (last - base) / huge_page);
         _ = std.os.linux.madvise(@ptrFromInt(first), last - first, std.os.linux.MADV.HUGEPAGE);
     }
@@ -3085,6 +3292,42 @@ fn keptAt(base: usize) bool {
     defer tables_lock.unlock();
     for (keeper.tables[0..keeper.high]) |t| if (t.used and t.start == base) return true;
     return false;
+}
+
+/// `keptAt`, and the Table may ask for huge pages: always, but under
+/// `RIG_HUGE_MIN_MB` only once its heap has passed `min` (`keptPastMin`).
+fn keptAsksAt(base: usize) bool {
+    if (page_policy.arm != .heap_min) return keptAt(base);
+    tables_lock.lock();
+    defer tables_lock.unlock();
+    for (keeper.tables[0..keeper.high]) |t| if (t.used and t.start == base) return keptPastMin(t);
+    return false;
+}
+
+/// Whether the heap that reserved the kept Table `t` has passed the
+/// policy's `min` (`Heap.past_min`); a Table reserved with no heap never
+/// does.
+fn keptPastMin(t: KeptTable) bool {
+    const h = t.heap orelse return false;
+    return h.past_min.load(.acquire);
+}
+
+/// `keepOne` for a Table whose heap has not passed `min`
+/// (`RIG_HUGE_MIN_MB`): the plan's small fill, no piece made huge ahead
+/// and none collapsed, and looked at again as an idle Table is, not
+/// each turn for a collapse it will not make.
+fn keepOneSmall(t: KeptTable, turn: *Turn) KeptTable {
+    const look = lookAt(t);
+    const plan = planTable(t, look, turn.fill_left, keeper.turn, std.heap.pageSize());
+    var n = plan.next;
+    if (look.lead > 0) n.pending = false;
+    if (plan.fill_to > plan.fill_from) {
+        keepFill(t.start + plan.fill_from, plan.fill_to - plan.fill_from);
+        turn.fill_left -= plan.fill_to - plan.fill_from;
+        keeper.stats.fill_bytes += plan.fill_to - plan.fill_from;
+    }
+    n.due = keeper.turn + (if (n.idle == 0) 1 else @as(u64, 1) << @intCast(n.idle));
+    return n;
 }
 
 /// What `forgetKept` did with a Table given back.
@@ -3213,6 +3456,7 @@ fn keepTurn(now: i96) void {
 /// (`splitKept`). It is due next turn while a piece waits to be
 /// collapsed (`waitFor`).
 fn keepOne(t: KeptTable, turn: *Turn) KeptTable {
+    if (page_policy.arm == .heap_min and !keptPastMin(t)) return keepOneSmall(t, turn);
     const look = lookAt(t);
     const plan = planTable(t, look, turn.fill_left, keeper.turn, std.heap.pageSize());
     var n = plan.next;
@@ -4665,7 +4909,11 @@ fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: u
     // grew from, so a block that had asked asks again only as it moves
     // to pages aligned for huge ones, as the system may have had no free
     // 2 MiB blocks for it when it asked.
-    if (new_pages >= huge_page and (to != 0 or old_pages < huge_page)) _ = ask(rc, new_pages, .huge);
+    if (page_policy.arm == .heap_min) {
+        // Under `RIG_HUGE_MIN_MB` a block made below the heap's `min`
+        // never asked, so each growth asks as the heap now wants.
+        if (new_pages >= huge_page) _ = ask(rc, new_pages, heapWants(h, new_pages - old_pages));
+    } else if (new_pages >= huge_page and (to != 0 or old_pages < huge_page)) _ = ask(rc, new_pages, .huge);
     // The pages moved stay; of the new ones, those a List is likely to
     // fill are faulted in at once.
     h.took(new_pages - old_pages);
