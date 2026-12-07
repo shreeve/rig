@@ -3534,10 +3534,30 @@ pub const Parser = struct {
         if (tok.cat != .indent or lexer.prev_cat != .fat_arrow) return null;
         const src = self.base.source;
         const at = lexer.prev_pos;
-        const start = textStart(src, lineStart(src, at));
-        const pattern = std.mem.trimEnd(u8, src[start..at], " \t");
-        if (pattern.len == 0) return null;
-        return .{ .severity = .@"error", .pos = at, .end = at + 2, .message = self.format("an arm whose body is a block below it takes no `=>`: remove the `=>` after `{s}`", .{pattern}) };
+        const line = lineStart(src, at);
+        const pattern = std.mem.trimEnd(u8, src[textStart(src, line)..at], " \t");
+        const fix = "an arm whose body is a block below it takes no `=>`: remove the `=>`";
+        // A pattern that starts on an earlier line is not quoted.
+        if (pattern.len == 0 or continuesLine(src, line, pattern)) return .{ .severity = .@"error", .pos = at, .end = at + 2, .message = fix };
+        return .{ .severity = .@"error", .pos = at, .end = at + 2, .message = self.format("{s} after `{s}`", .{ fix, pattern }) };
+    }
+
+    /// Whether `text`, the start of the line at `line`, continues the
+    /// line above: it closes a bracket it did not open, or the line
+    /// above ends in `,` or an open bracket.
+    fn continuesLine(src: []const u8, line: u32, text: []const u8) bool {
+        var depth: i32 = 0;
+        for (text) |c| switch (c) {
+            '(', '[' => depth += 1,
+            ')', ']' => {
+                depth -= 1;
+                if (depth < 0) return true;
+            },
+            else => {},
+        };
+        if (line == 0) return false;
+        const above = std.mem.trimEnd(u8, src[lineStart(src, line - 1) .. line - 1], " \t\r");
+        return above.len > 0 and std.mem.findScalar(u8, ",([", above[above.len - 1]) != null;
     }
 
     /// A keyword written as a variant's name, `sub` in `enum Op`, where

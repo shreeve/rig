@@ -18,10 +18,10 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 - **A keyword as a variant's name** is named: "`sub` is a keyword, so it cannot name a variant; choose another name" (it was "unexpected end of block; expected a name").
 - **A name and its type with no `:`** (`x Int` in an object, a parameter list, or a binding) gets the `:` put in: "missing `:` between `x` and its type: write `x: Int`" (it was "expected `==`" or "unexpected name `Int`").
 - **A string literal where another type goes** says what it is: "expected `Int`, got `Static` (a string literal)".
-- **An optional, or a view of one, where its value goes** says how to unwrap it: "expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and pass `s`".
-- **A missing field or method of a built-in type** gets the "did you mean" a declared type's gets, over the members no declaration lists: `len` (near `length` and `size` too), `is_empty`, a String's `add`, `push`, `reserve`, `clear`, and the element methods: "type `String` has no field `lenght`; did you mean `len`?"; a method near `len` is shown read with no call, `s.len`.
+- **An optional, or a view of one, where its value goes** says how to unwrap it: "expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and use `s`".
+- **A missing field or method of a built-in type** gets the "did you mean" a declared type's gets, over the members no declaration lists: `len` (near `length` and `size` too), `is_empty`, a String's `add`, `push`, `reserve`, `clear`, and the element methods, each offered only on a type that has it: "type `String` has no field `lenght`; did you mean `len`?"; a method near `len` is shown read with no call, `s.len`.
 - **An assignment's target written with a sigil**, `!h.label = s`, is reported with the target unmarked: "an assignment's target takes no `!`: write `h.label = s`" (it was "cannot assign to this expression").
-- **An `if` with no `else` that ends a function returning a value** says so: "this `if` ends a function that returns `Int`, and gives no value when no branch is taken: add an `else` branch, or a value after the `if`" (it was "`if` used as a value requires an `else` branch", at the last branch).
+- **An `if` with no `else` that ends a function returning a value** says so: "this `if` ends a function that returns `Int`, and gives no value when no branch is taken: add an `else` branch, or a value after the `if`", the value offered only where every branch ends with `return` (it was "`if` used as a value requires an `else` branch", at the last branch).
 
 ### Fixed
 

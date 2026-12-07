@@ -2558,6 +2558,8 @@ pub fn optionalHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) E
         .optional => |o| o,
         else => return "",
     };
+    // An optional goes where an optional its value fits goes.
+    if (self.ctx.types.get(expected) == .optional and CompatCheck.compatible(self.ctx, inner, expected)) return "";
     const view = switch (self.ctx.types.get(expected)) {
         .read_view, .write_view, .string_view => true,
         else => false,
@@ -2574,7 +2576,7 @@ pub fn optionalHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) E
     };
     const name: []const u8 = if (text) "s" else "v";
     const sigil: []const u8 = if (!view) "" else if (self.ctx.types.get(expected) == .write_view) "!" else "?";
-    return self.ctx.arena.allocator().print("; `{s}` may be `none`: unwrap it first, `if {s}{s} as {s}`, and pass `{s}`", .{ shown, sigil, shown, name, name });
+    return self.ctx.arena.allocator().print("; `{s}` may be `none`: unwrap it first, `if {s}{s} as {s}`, and use `{s}`", .{ shown, sigil, shown, name, name });
 }
 
 /// Where a `String` is expected and a `?String` (or a `Static`) is

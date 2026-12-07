@@ -839,7 +839,7 @@ test "a moved or cloned none where an optional goes", "true true true true true 
 fail "a read view of none printed", "1:7: cannot print a bare `none`"
   print(?none)
 
-fail "optional passed where its value goes", "7:23: type mismatch: expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and pass `s`", "19:14: type mismatch: expected `?String`, got `String?`; `p` may be `none`: unwrap it first, `if ?p as s`, and pass `s`", "21:15: type mismatch: expected `Int`, got `Int?`; `q` may be `none`: unwrap it first, `if q as v`, and pass `v`", errors: 3, whole: true
+fail "optional passed where its value goes", "7:23: type mismatch: expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and use `s`", "19:14: type mismatch: expected `?String`, got `String?`; `p` may be `none`: unwrap it first, `if ?p as s`, and use `s`", "21:15: type mismatch: expected `Int`, got `Int?`; `q` may be `none`: unwrap it first, `if q as v`, and use `v`", errors: 3, whole: true
   # An optional, or a view of one, where its value goes may be `none`:
   # the message says how to unwrap it.
   use std.text
@@ -862,3 +862,13 @@ fail "optional passed where its value goes", "7:23: type mismatch: expected `?St
     q: Int? = 4
     print(twice(q))
     print(lines(String("a")))
+
+fail "optional returned where its value goes", "2:10: type mismatch: expected `Int`, got `Int?`; `q` may be `none`: unwrap it first, `if q as v`, and use `v`", "5:3: type mismatch: expected `Int?`, got `(Int?)?`", errors: 2, whole: true
+  fun f(q: Int?) -> Int
+    return q
+
+  fun g(q: (Int?)?) -> Int?
+    q
+
+  sub main()
+    print(f(1), g(none) ?? 0)

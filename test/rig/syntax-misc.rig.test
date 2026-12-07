@@ -5402,3 +5402,14 @@ fail "binding type without colon", "2:3: missing `:` between `x` and its type: w
   sub main()
     x Int? = 3
     print(x)
+
+fail "arm arrow before a block after a pattern of two lines", "4:9: an arm whose body is a block below it takes no `=>`: remove the `=>`", errors: 1, whole: true
+  fun f(o: Int) -> Int
+    match o
+      (1,
+       2) =>
+        1
+      _ => 0
+
+  sub main()
+    print(f(1))

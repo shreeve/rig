@@ -128,7 +128,7 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
             try weakReach(self, obj, peeled, pos);
         } else {
             var near: sema.Suggest = .{ .name = field };
-            builtinMembers(self, peeled, .field, &near);
+            try builtinMembers(self, obj_ty, peeled, .field, &near);
             try self.err(pos, "type `{s}` has no field `{s}`{s}", .{ try self.tyName(obj_ty), field, try near.hint(self.ctx.arena.allocator()) });
         }
         return self.t().invalid_id;
@@ -151,7 +151,7 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
         try self.err(pos, "opaque type `{s}` has no accessible fields", .{owner.name});
     } else {
         var near = ExprCheck.memberSuggest(owner.fields.?, field, .field);
-        builtinMembers(self, peeled, .field, &near);
+        try builtinMembers(self, obj_ty, peeled, .field, &near);
         const hint = sema.stdRenamed(decl.ctx, owner.name, field) orelse try near.hint(self.ctx.arena.allocator());
         try self.err(pos, "no field `{s}` on type `{s}`{s}", .{ field, try declName(self, decl), hint });
         try PatternCheck.noteDeclaredAt(self, decl);
@@ -264,11 +264,15 @@ pub fn findMethod(self: *Checker, obj_ty: TypeId, name: []const u8) Error!?Check
     return .{ .field = f, .fn_ty = ty.function, .owner = decl.symbol().name, .nominal_sym = sema.symbol_invalid, .source = foreign.source, .owner_sym = decl.symbol(), .module = module_id };
 }
 
-/// Offer `near` the members of built-in type `ty` that no declaration
-/// lists, for a "did you mean": the field `len` of text, arrays,
-/// slices, and Lists (near `length` and `size` too, other languages'
-/// words for it), and, for a method, the built-in methods of each.
-pub fn builtinMembers(self: *Checker, ty: TypeId, want: Checker.MemberKind, near: *sema.Suggest) void {
+/// Offer `near` the members of built-in type `ty` (views peeled from
+/// `obj_ty`) that no declaration lists, for a "did you mean": the field
+/// `len` of text, arrays, slices, and Lists (near `length` and `size`
+/// too, other languages' words for it), and, for a method, the built-in
+/// methods `ty` has: `is_empty`; a String's `add`, `push`, `reserve`,
+/// and `clear`; `prefetch`; `get` of an array, a slice, or text; `copy`,
+/// `fill`, and `swap` of elements that may be written; `read` of bytes
+/// and `write` of bytes that may be written; `sum` of numbers.
+pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.MemberKind, near: *sema.Suggest) Error!void {
     if (!StdFormCheck.hasBuiltinLen(self, ty)) return;
     near.offer("len");
     near.offerAs("length", "len");
@@ -279,8 +283,23 @@ pub fn builtinMembers(self: *Checker, ty: TypeId, want: Checker.MemberKind, near
         for ([_][]const u8{ "add", "push", "reserve", "clear", "prefetch" }) |m| near.offer(m);
         return;
     }
-    for ([_][]const u8{ "copy", "fill", "swap", "read", "write", "sum", "prefetch" }) |m| near.offer(m);
-    if (ty != self.t().string_view_id and ty != self.t().static_id) near.offer("get");
+    const elem, const writes = switch (self.ctx.types.get(ty)) {
+        .string_view, .static => .{ try ViewCheck.byteType(self), false },
+        .array => |a| .{ a.elem, true },
+        .slice => |sl| .{ sl.elem, sema.writeSliceElem(self.ctx, obj_ty) != null },
+        else => .{ sema.listElem(self.ctx, ty) orelse return, true },
+    };
+    near.offer("prefetch");
+    if (sema.listElem(self.ctx, ty) == null) near.offer("get");
+    if (writes) for ([_][]const u8{ "copy", "fill", "swap" }) |m| near.offer(m);
+    if (elem == try ViewCheck.byteType(self)) {
+        near.offer("read");
+        if (writes) near.offer("write");
+    }
+    switch (self.ctx.types.get(elem)) {
+        .int, .float => near.offer("sum"),
+        else => {},
+    }
 }
 
 /// The "did you mean" of a method not found, `near`'s: the field
@@ -4405,7 +4424,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         } else if (sema.nominalDecl(self.ctx, peeled)) |decl| {
             const sym = decl.symbol();
             var near = ExprCheck.memberSuggest(sym.fields orelse &.{}, method, .method);
-            builtinMembers(self, peeled, .method, &near);
+            try builtinMembers(self, obj_ty, peeled, .method, &near);
             const hint = sema.stdRenamed(decl.ctx, sym.name, method) orelse try methodHint(self, obj, near);
             try self.err(pos, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), hint });
             try PatternCheck.noteDeclaredAt(self, decl);
@@ -4413,7 +4432,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
             try weakReach(self, obj, peeled, pos);
         } else {
             var near: sema.Suggest = .{ .name = method };
-            builtinMembers(self, peeled, .method, &near);
+            try builtinMembers(self, obj_ty, peeled, .method, &near);
             try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try methodHint(self, obj, near) });
         }
         return skipCall(self, args);

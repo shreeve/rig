@@ -4560,7 +4560,7 @@ fail "assigned target with a sigil", "7:3: an assignment's target takes no `!`: 
     !h.label = <s
     print(h.label)
 
-fail "if ending a function with no else", "4:8: this `if` ends a function that returns `Int`, and gives no value when no branch is taken: add an `else` branch, or a value after the `if`", "8:3: this `if` ends a function that returns `Int`", errors: 2, whole: true
+fail "if ending a function with no else", "4:8: this `if` ends a function that returns `Int`, and gives no value when no branch is taken: add an `else` branch, or a value after the `if`", "8:3: this `if` ends a function that returns `Int`, and gives no value when no branch is taken: add an `else` branch", errors: 2, whole: true
   fun sign(n: Int) -> Int
     if n > 0
       return 1
