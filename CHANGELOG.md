@@ -12,6 +12,12 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 
 ## Unreleased
 
+### Diagnostics
+
+- **An arm's `=>` before a block below it** is reported at the `=>`, with the fix: "an arm whose body is a block below it takes no `=>`: remove the `=>` after `.plus`" (it was "unexpected indentation", or the guard's message after `n if n > 0 =>`).
+- **A keyword as a variant's name** is named: "`sub` is a keyword, so it cannot name a variant; choose another name" (it was "unexpected end of block; expected a name").
+- **A name and its type with no `:`** (`x Int` in an object, a parameter list, or a binding) gets the `:` put in: "missing `:` between `x` and its type: write `x: Int`" (it was "expected `==`" or "unexpected name `Int`").
+
 ### Fixed
 
 - **`rig test` on arm64 macOS no longer notes that it could not write where the program's code lies** (`PackageKind.tests`). Its driver asks the runtime for no preemption, as `rig test` runs deterministically, so the runtime never reads the word the Mac's link writes (`linkSealed`, below), and the linker dropped it: a test of a program that makes tasks printed the note, naming its own build directory, and test/cli/units.sh failed. A `rig test` package is now emitted as a seeded run's is, its code not kept apart, as no signal stops its tasks.
