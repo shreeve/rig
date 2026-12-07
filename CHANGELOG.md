@@ -19,6 +19,7 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 - **A name and its type with no `:`** (`x Int` in an object, a parameter list, or a binding) gets the `:` put in: "missing `:` between `x` and its type: write `x: Int`" (it was "expected `==`" or "unexpected name `Int`").
 - **A string literal where another type goes** says what it is: "expected `Int`, got `Static` (a string literal)".
 - **An optional, or a view of one, where its value goes** says how to unwrap it: "expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and pass `s`".
+- **A missing field or method of a built-in type** gets the "did you mean" a declared type's gets, over the members no declaration lists: `len` (near `length` and `size` too), `is_empty`, a String's `add`, `push`, `reserve`, `clear`, and the element methods: "type `String` has no field `lenght`; did you mean `len`?"; a method near `len` is shown read with no call, `s.len`.
 
 ### Fixed
 

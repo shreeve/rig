@@ -4538,3 +4538,14 @@ fail "string literal where a number goes", "5:14: type mismatch: expected `Int`,
   sub main()
     x = double("four")
     print(x)
+
+fail "field typo near len", "3:11: type `String` has no field `lenght`; did you mean `len`?", "5:12: no field `size` on type `List`; did you mean `len`?", "7:11: type `[2]Int` has no field `lenght`; did you mean `len`?", "9:11: type `?String` has no field `lenght`; did you mean `len`?", errors: 4, whole: true
+  sub main()
+    s = String("abc")
+    print(s.lenght)
+    xs = List[Int]()
+    print(xs.size)
+    a = [1, 2]
+    print(a.lenght)
+    v = ?s
+    print(v.lenght)

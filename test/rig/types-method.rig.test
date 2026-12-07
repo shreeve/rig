@@ -368,3 +368,12 @@ fail "method write without bang", "method `rename` needs a write view of `self`"
 
   u = User(name: "Steve")
   u.rename("Bob")
+
+fail "method typo near a built-in member", "3:11: type `String` has no method `lenght`; did you mean the field `len`, read with no call: `s.len`?", "5:12: no method `size` on type `List`; did you mean the field `len`, read with no call: `xs.len`?", "6:12: no method `is_empy` on type `List`; did you mean `is_empty`?", "7:6: type `!String` has no method `pussh`; did you mean `push`?", errors: 4, whole: true
+  sub main()
+    s = String("abc")
+    print(s.lenght())
+    xs = List[Int]()
+    print(xs.size())
+    print(xs.is_empy())
+    !s.pussh(65)
