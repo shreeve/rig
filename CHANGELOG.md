@@ -17,6 +17,8 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 - **An arm's `=>` before a block below it** is reported at the `=>`, with the fix: "an arm whose body is a block below it takes no `=>`: remove the `=>` after `.plus`" (it was "unexpected indentation", or the guard's message after `n if n > 0 =>`).
 - **A keyword as a variant's name** is named: "`sub` is a keyword, so it cannot name a variant; choose another name" (it was "unexpected end of block; expected a name").
 - **A name and its type with no `:`** (`x Int` in an object, a parameter list, or a binding) gets the `:` put in: "missing `:` between `x` and its type: write `x: Int`" (it was "expected `==`" or "unexpected name `Int`").
+- **A string literal where another type goes** says what it is: "expected `Int`, got `Static` (a string literal)".
+- **An optional, or a view of one, where its value goes** says how to unwrap it: "expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and pass `s`".
 
 ### Fixed
 

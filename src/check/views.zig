@@ -2540,7 +2540,41 @@ pub fn mismatch(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error
     }
     const match_hint = if (self.ctx.types.get(expected) == .write_view) try PatternCheck.readMatchHint(self, place.sym) else "";
     if (match_hint.len > 0) return self.errAt(e, "type mismatch: expected `{s}`, got `{s}`{s}", .{ try self.tyName(expected), try self.tyName(actual), match_hint });
-    try self.errAt(e, "type mismatch: expected `{s}`, got `{s}`{s}{s}{s}", .{ try self.tyName(expected), try self.tyName(actual), try FlowCheck.loopOrderHint(self, e, expected), staticHint(self, e, expected, actual), try ownerHint(self, e, expected, actual) });
+    try self.errAt(e, "type mismatch: expected `{s}`, got {s}{s}{s}{s}{s}", .{ try self.tyName(expected), try gotText(self, e, actual), try FlowCheck.loopOrderHint(self, e, expected), staticHint(self, e, expected, actual), try ownerHint(self, e, expected, actual), try optionalHint(self, e, expected, actual) });
+}
+
+/// What a mismatch got, `e` of type `actual`: its type, and for a
+/// string literal, what the `Static` is.
+fn gotText(self: *Checker, e: Sexp, actual: TypeId) Error![]const u8 {
+    const literal = actual == self.t().static_id and e == .src and sema.isStringLiteralText(self.text(e));
+    return self.ctx.arena.allocator().print("`{s}`{s}", .{ try self.tyName(actual), if (literal) " (a string literal)" else "" });
+}
+
+/// Where a `T` or a view of one is expected and `e` is a `T?` (or a
+/// view of one, `?o` of an `o: T?`): it may be `none`, so it is
+/// unwrapped first, `if o as v`, or viewed, `if ?o as s`.
+pub fn optionalHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error![]const u8 {
+    const inner = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, actual))) {
+        .optional => |o| o,
+        else => return "",
+    };
+    const view = switch (self.ctx.types.get(expected)) {
+        .read_view, .write_view, .string_view => true,
+        else => false,
+    };
+    const fits = if (view)
+        CompatCheck.compatible(self.ctx, inner, sema.unwrapViews(self.ctx, expected)) or (expected == self.t().string_view_id and (inner == self.t().string_id or inner == self.t().static_id))
+    else
+        CompatCheck.compatible(self.ctx, inner, expected);
+    if (!fits) return "";
+    const shown = try plainText(self, CompatCheck.stripSigil(e));
+    const text = switch (self.ctx.types.get(inner)) {
+        .string, .string_view, .static => true,
+        else => false,
+    };
+    const name: []const u8 = if (text) "s" else "v";
+    const sigil: []const u8 = if (!view) "" else if (self.ctx.types.get(expected) == .write_view) "!" else "?";
+    return self.ctx.arena.allocator().print("; `{s}` may be `none`: unwrap it first, `if {s}{s} as {s}`, and pass `{s}`", .{ shown, sigil, shown, name, name });
 }
 
 /// Where a `String` is expected and a `?String` (or a `Static`) is
