@@ -446,6 +446,10 @@ pub const Checker = struct {
         /// The last line of a function that gives several results, which
         /// gives them with `return`.
         results_tail: Sexp = .nil,
+        /// The last line of the function body being checked, whose value
+        /// the function returns, and the function's result type.
+        fn_tail: Sexp = .nil,
+        fn_ret: TypeId = sema.type_invalid,
         /// The call `if c as x` binds one name of, for the hint that binds
         /// each of several results.
         as_call: Sexp = .nil,
@@ -1833,6 +1837,14 @@ pub const Checker = struct {
         const saved_tail = self.expect.results_tail;
         defer self.expect.results_tail = saved_tail;
         if (sema.resultsOf(self.ctx, ret) != null) self.expect.results_tail = CompatCheck.resultCall(s) orelse .nil;
+        const saved_fn_tail = self.expect.fn_tail;
+        const saved_fn_ret = self.expect.fn_ret;
+        defer {
+            self.expect.fn_tail = saved_fn_tail;
+            self.expect.fn_ret = saved_fn_ret;
+        }
+        self.expect.fn_tail = s;
+        self.expect.fn_ret = ret;
         try self.checkTail(s, ret);
     }
 

@@ -20,6 +20,8 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 - **A string literal where another type goes** says what it is: "expected `Int`, got `Static` (a string literal)".
 - **An optional, or a view of one, where its value goes** says how to unwrap it: "expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and pass `s`".
 - **A missing field or method of a built-in type** gets the "did you mean" a declared type's gets, over the members no declaration lists: `len` (near `length` and `size` too), `is_empty`, a String's `add`, `push`, `reserve`, `clear`, and the element methods: "type `String` has no field `lenght`; did you mean `len`?"; a method near `len` is shown read with no call, `s.len`.
+- **An assignment's target written with a sigil**, `!h.label = s`, is reported with the target unmarked: "an assignment's target takes no `!`: write `h.label = s`" (it was "cannot assign to this expression").
+- **An `if` with no `else` that ends a function returning a value** says so: "this `if` ends a function that returns `Int`, and gives no value when no branch is taken: add an `else` branch, or a value after the `if`" (it was "`if` used as a value requires an `else` branch", at the last branch).
 
 ### Fixed
 

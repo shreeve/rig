@@ -4549,3 +4549,27 @@ fail "field typo near len", "3:11: type `String` has no field `lenght`; did you 
     print(a.lenght)
     v = ?s
     print(v.lenght)
+
+fail "assigned target with a sigil", "7:3: an assignment's target takes no `!`: write `h.label = <s`", errors: 1, whole: true
+  obj Holder
+    label: String
+
+  sub main()
+    h = Holder(label: String("a"))
+    s = String("tag")
+    !h.label = <s
+    print(h.label)
+
+fail "if ending a function with no else", "4:8: this `if` ends a function that returns `Int`, and gives no value when no branch is taken: add an `else` branch, or a value after the `if`", "8:3: this `if` ends a function that returns `Int`", errors: 2, whole: true
+  fun sign(n: Int) -> Int
+    if n > 0
+      return 1
+    else if n < 0
+      return -1
+
+  fun pos(n: Int) -> Int
+    if n > 0
+      1
+
+  sub main()
+    print(sign(3), pos(1))
