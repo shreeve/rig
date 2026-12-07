@@ -5229,8 +5229,16 @@ pub inline fn addIf(a: Int, b: Int, ok: bool) Int {
 /// `a + b` that the compiler proved cannot overflow: an add LLVM may
 /// assume does not wrap.
 pub inline fn addProven(a: Int, b: Int) Int {
-    if (verify_proofs) _ = std.math.add(Int, a, b) catch proofPanic();
-    // The compiler's proof, asserted under `verify_proofs`.
+    // The compiler's proof, asserted under `verify_proofs`: by the
+    // builtin, which a debug build keeps inline, not `std.math.add`,
+    // which it calls on every add (a range chain's every item), and
+    // destructured, as a debug build copies a whole tuple through the
+    // stack for one field.
+    if (verify_proofs) {
+        const total, const over = @addWithOverflow(a, b);
+        if (over != 0) proofPanic();
+        return total;
+    }
     @setRuntimeSafety(proven_checks);
     return a + b;
 }
@@ -10750,6 +10758,16 @@ const DropOrder = struct {
         self.n.* += 1;
     }
 };
+
+test "addProven: the sum at and near both ends of Int, the assertion on or off" {
+    const max = std.math.maxInt(Int);
+    const min = std.math.minInt(Int);
+    const cases = [_][3]Int{ .{ 2, 3, 5 }, .{ max - 1, 1, max }, .{ min + 1, -1, min }, .{ max, min, -1 }, .{ 0, max, max }, .{ min, 0, min }, .{ -7, 7, 0 } };
+    for (cases) |c| {
+        try testing.expectEqual(c[2], addProven(c[0], c[1]));
+        try testing.expectEqual(c[2], addIf(c[0], c[1], true));
+    }
+}
 
 test "bytesEql: every length to 200, every alignment, a difference at every byte" {
     var a: [264]u8 = undefined;
