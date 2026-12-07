@@ -6787,21 +6787,52 @@ pub fn resetTo(mark: ?*Reset) void {
     }
 }
 
-/// The steps a running task's frames have on its list as `task.isolate`
-/// begins (`Reset`), which a panic that stops at it runs down to
-/// (`backTo`).
+/// What a running task's frames change of its `TaskState` and put back on
+/// their way out: its cancel and deadline (an actor's method run inline,
+/// `time.within`), its depths of nested releases and prints and the
+/// releases queued, and its steps (`Reset`). `task.isolate` marks them as
+/// it begins, and a panic that stops at it puts them back (`backTo`).
 pub const TaskMark = struct {
+    control: ?*Control,
+    deadline: ?i96,
+    drop_depth: u16,
+    queued: usize,
+    print_depth: u16,
     resets: ?*Reset,
 };
 
 pub fn taskMark() TaskMark {
-    return .{ .resets = task().resets };
+    const t = task();
+    return .{
+        .control = t.control,
+        .deadline = t.deadline,
+        .drop_depth = t.drop_depth,
+        .queued = t.drop_queue.items.len,
+        .print_depth = t.print_depth,
+        .resets = t.resets,
+    };
 }
 
 /// A panic stopped at the isolate that took `m`: run the steps of the
-/// frames it abandoned.
+/// frames it abandoned, and put back what they changed. A release they
+/// queued and never reached is left by the panic, as what they own is.
 pub fn backTo(m: TaskMark) void {
     resetTo(m.resets);
+    const t = task();
+    t.control = m.control;
+    t.deadline = m.deadline;
+    t.drop_depth = m.drop_depth;
+    t.print_depth = m.print_depth;
+    const left = t.drop_queue.items;
+    if (left.len > m.queued) {
+        if (leak_checked) {
+            LeakChecker.lock();
+            defer LeakChecker.unlock();
+            const fresh = left[m.queued..];
+            leak_checker.leaveFrom(@intFromPtr(fresh.ptr), fresh.len * @sizeOf(PendingDrop));
+        }
+        if (m.queued == 0) t.drop_queue.clearAndFree(defaultAllocator()) else t.drop_queue.shrinkRetainingCapacity(m.queued);
+    }
 }
 
 threadlocal var thread_task_var: TaskState = .{};
@@ -7648,9 +7679,18 @@ const LeakChecker = struct {
     /// The recorded size of `memory`, which must be a live allocation.
     fn entry(self: *LeakChecker, memory: []u8) *usize {
         const size = self.live.getPtr(@intFromPtr(memory.ptr)) orelse
-            @panic("rig: double free or free of memory that was never allocated");
-        if (size.* != memory.len) @panic("rig: free with the wrong size");
+            badFree("rig: double free or free of memory that was never allocated");
+        if (size.* != memory.len) badFree("rig: free with the wrong size");
         return size;
+    }
+
+    /// A free the table does not match panics, with the lock let go
+    /// first: the panic's own steps take it (`isolatePanicked`), and an
+    /// isolate that stops it lets the program go on.
+    fn badFree(msg: []const u8) noreturn {
+        @branchHint(.cold);
+        unlock();
+        @panic(msg);
     }
 
     fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {

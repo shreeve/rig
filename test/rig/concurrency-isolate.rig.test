@@ -452,3 +452,108 @@ test "isolate a subscriber that panics leaves its signal working", seeds: 20, ti
   !s.subscribe(*|| print("late sub"))
   !s.set(3)
 
+test "isolate puts back the deadline of a time.within it stopped", seeds: 20, timeout: 30, '''
+  Stop.panicked
+  slept
+'''
+  use std.task
+  use std.time
+
+  fun pick(i: Int) -> Int
+    xs = [1, 2]
+    xs[i]
+
+  fun work() -> Int!
+    time.within(ms: 20, || pick(5))!
+
+  task.isolate(|| work()!) catch |e|
+    print(e)
+  time.sleep(ms: 50)!
+  print("slept")
+
+test "isolate puts back the print depth of print methods it stopped", seeds: 20, timeout: 30, whole: true, "[[1, 2]]"
+  # Each panic stops two levels into a value; 40 of them leave no
+  # depth behind, so the last line prints whole, not as `...`.
+  use std.task
+
+  obj P: Print
+    n: Int
+
+    sub print(?@, out: !Printer)
+      xs = [1, 2]
+      !out.text(String(xs[@n]))
+
+  sub main()
+    for i in 0..40
+      n = i + 5
+      task.isolate(|+n| print([[P(n: n)]])) catch |e|
+        _ = n
+    print([[1, 2]])
+
+test "isolate puts back the queue of releases a drop stopped", seeds: 20, timeout: 30, whole: true, '''
+  releasing 999
+  Stop.panicked
+  built 11999
+'''
+  # A drop panics 700 releases deep, where releases are queued: the
+  # releases of a later chain are still drained, and none leaks.
+  use std.task
+
+  obj Node
+    n: Int
+    next: (*Node)?
+
+    drop(!@)
+      if @n == 300
+        xs = [1, 2]
+        print(xs[@n])
+
+  fun chain(len: Int, base: Int) -> (*Node)?
+    head: (*Node)? = none
+    i = 0
+    while i < len
+      head = *Node(n: base + i, next: <head)
+      i += 1
+    head
+
+  fun first(c: ?(*Node)?) -> Int
+    if c as n
+      return n.n
+    -1
+
+  sub release(c: (*Node)?)
+    print("releasing", first(?c))
+
+  sub main()
+    task.isolate(|| release(chain(1000, 0))) catch |e|
+      print(e)
+    d = chain(2000, 10000)
+    print("built", first(?d))
+
+test "isolate leaves a task cancelable after an actor's method panics inline", seeds: 20, timeout: 30, whole: true, '''
+  isolated Stop.panicked
+  -1
+'''
+  # The method ran inline under no cancel or deadline; the isolate gives
+  # the task back its own.
+  use std.task
+  use std.time
+
+  obj Box
+    n: Int
+
+    fun bad(!@) -> Int
+      xs = [1, 2]
+      xs[@n]
+
+  fun worker(a: *Actor[Box]) -> Int!
+    task.isolate(|+a| !a.bad()) catch |e|
+      print("isolated", e)
+    time.sleep(60)!
+    1
+
+  sub main()
+    a = *Actor(Box(n: 5))
+    t = worker(+a)&
+    time.sleep(ms: 50)!
+    print(<t.cancel() catch -1)
