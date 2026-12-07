@@ -3307,7 +3307,8 @@ reads as a `?String`: UTF-8 bytes by convention, and nothing here checks
 that it is. Every index is a byte index; a count names its unit; and
 whitespace and case are ASCII's. A function that returns a `?String`
 returns a part of the `?String` it was given, a view of the same bytes,
-so nothing here allocates but `format_int`, which returns a new String,
+so nothing here allocates but `join`, `replace`, `replace_first`,
+`upper_case`, `lower_case`, and `format_int`, which return a new String,
 `chunks`, which returns a new List, `edit_distance`, which grows the
 `row` it is given, and an `Interner`, which holds its strings' text and
 its table. A `?String` taken from a `String`
@@ -3346,6 +3347,10 @@ functions return.
 | `is_digit(b: U8) -> Bool`, `is_alpha(b: U8) -> Bool` | whether `b` is an ASCII digit, or an ASCII letter |
 | `is_space(b: U8) -> Bool` | whether `b` is ASCII whitespace: a space, tab, line feed, vertical tab, form feed, or carriage return |
 | `to_upper(b: U8) -> U8`, `to_lower(b: U8) -> U8` | `b` in upper, or lower, case when it is an ASCII letter, else `b` |
+| `join[T: Print](parts: []T, sep: ?String) -> String` | the parts with `sep` between each pair, a new String; `""` for no parts; the inverse of `split`. The parts may be `String`s, `?String`s (a List of either, or an array), or any values that print, each as `print` writes it; the String grows as they are added |
+| `replace(s: ?String, old: ?String, new: ?String) -> String` | `s` with every occurrence of `old` replaced by `new`, found from the left without overlaps (`replace("aaa", "aa", "b")` is `"ba"`), a new String; an empty `old` occurs at every rune boundary, before the first rune and after the last (`replace("abc", "", "-")` is `"-a-b-c-"`), a byte that is not UTF-8 being one rune |
+| `replace_first(s: ?String, old: ?String, new: ?String) -> String` | `s` with its first occurrence of `old` replaced by `new`, or a copy of `s` when there is none; an empty `old` puts `new` in front |
+| `upper_case(s: ?String) -> String`, `lower_case(s: ?String) -> String` | a copy of `s` with its ASCII letters in upper, or lower, case and every other byte as it is: case is ASCII's only, for now (`"é"` stays `"é"`) |
 | `edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) -> Int` | the Levenshtein distance between `a` and `b` over runes (insert, delete, and substitute cost 1); `row` is the caller's scratch; with `max >= 0`, `max + 1` once the distance passes `max` |
 
 ```rig
@@ -3401,6 +3406,28 @@ x false
 1 true
 y false
 2 true
+```
+
+`join`, `replace`, `replace_first`, `upper_case`, and `lower_case`
+build a new String, which the caller owns; `join` undoes `split`:
+
+```rig
+use std.text
+
+sub main()
+  parts = text.split("ann,bob,,cy", ",").collect()
+  print(text.join(?parts, " | "), text.join(?parts, ",") == "ann,bob,,cy")
+  names = [String("Ada"), String("Grace")]
+  print(text.join(?names, " and "), text.join([1, 2, 3], "+"))
+  print(text.replace("banana", "an", "AN"), text.replace_first("banana", "an", "AN"), text.replace("abc", "", "."))
+  print(text.upper_case("Ünïcode stays, ascii goes: abc"), text.lower_case("ÀB C"))
+```
+
+```output
+ann | bob |  | cy true
+Ada and Grace 1+2+3
+bANANa bANana .a.b.c.
+ÜNïCODE STAYS, ASCII GOES: ABC Àb c
 ```
 
 A parser fails with the module's error set, `ParseError`: `invalid`

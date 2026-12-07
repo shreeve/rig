@@ -1,5 +1,7 @@
 # std: std.utf8, std.utf16, and std.unicode's white space against Go's
-# unicode/utf8, unicode/utf16, and unicode.IsSpace, which define them.
+# unicode/utf8, unicode/utf16, and unicode.IsSpace, which define them,
+# and std.text's join, replace, and case copies against the rows of
+# Go's strings tables that fit them.
 # Written by tools/text_go.py from Go's answers: run it to write this
 # file again after a change to the program, which it holds.
 
@@ -132,3 +134,64 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
     print("values", values.n, values.h)
     print("pairs", pairs.n, pairs.h)
     print("every value", hash_all())
+
+test "std.text's join, replace, and case copies agree with Go's strings", "43 rows agree", whole: true
+  use std.text
+
+  # The rows whose result is Go's.
+  obj Tally
+    n: Int = 0
+
+  # Count row `k` if `got` is Go's answer, `want`, else print it.
+  sub check(t: !Tally, k: Int, got: ?String, want: ?String)
+    if got == want
+      t.n += 1
+    else
+      print("row", k, "gives", got, "not", want)
+
+  sub main()
+    t = Tally()
+    check(!t, 1, text.join(["a", "b", "c", "d"], ""), "abcd")
+    check(!t, 2, text.join(["\xe2\x98\xba", "\xe2\x98\xbb", "\xe2\x98\xb9"], ""), "\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9")
+    check(!t, 3, text.join(["\xe2\x98\xba", "\xef\xbf\xbd", "\xe2\x98\xb9"], ""), "\xe2\x98\xba\xef\xbf\xbd\xe2\x98\xb9")
+    check(!t, 4, text.join(["", "bcd"], "a"), "abcd")
+    check(!t, 5, text.join(["abcd"], "z"), "abcd")
+    check(!t, 6, text.join(["1", "2", "3", "4"], ","), "1,2,3,4")
+    check(!t, 7, text.join(["1", ".2", ".3", ".4"], "..."), "1....2....3....4")
+    check(!t, 8, text.join(["\xe2\x98\xba\xe2\x98\xbb", ""], "\xe2\x98\xb9"), "\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9")
+    check(!t, 9, text.join(["\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9"], "~"), "\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9")
+    check(!t, 10, text.join(["1", "2"], " "), "1 2")
+    check(!t, 11, text.join([""], "T"), "")
+    check(!t, 12, text.join(["\xff", "-", "\xff"], ""), "\xff-\xff")
+    check(!t, 13, text.join(["\xff", "\xff"], "-"), "\xff-\xff")
+    check(!t, 14, text.join(["foo", "bar", "baz"], ", "), "foo, bar, baz")
+    check(!t, 15, text.replace("hello", "l", "L"), "heLLo")
+    check(!t, 16, text.replace("hello", "x", "X"), "hello")
+    check(!t, 17, text.replace("", "x", "X"), "")
+    check(!t, 18, text.replace("radar", "r", "<r>"), "<r>ada<r>")
+    check(!t, 19, text.replace("", "", "<>"), "<>")
+    check(!t, 20, text.replace("banana", "a", "<>"), "b<>n<>n<>")
+    check(!t, 21, text.replace_first("banana", "a", "<>"), "b<>nana")
+    check(!t, 22, text.replace("banana", "an", "<>"), "b<><>a")
+    check(!t, 23, text.replace("banana", "ana", "<>"), "b<>na")
+    check(!t, 24, text.replace("banana", "", "<>"), "<>b<>a<>n<>a<>n<>a<>")
+    check(!t, 25, text.replace_first("banana", "", "<>"), "<>banana")
+    check(!t, 26, text.replace("banana", "a", "a"), "banana")
+    check(!t, 27, text.replace_first("banana", "a", "a"), "banana")
+    check(!t, 28, text.replace("\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9", "", "<>"), "<>\xe2\x98\xba<>\xe2\x98\xbb<>\xe2\x98\xb9<>")
+    check(!t, 29, text.upper_case(""), "")
+    check(!t, 30, text.upper_case("ONLYUPPER"), "ONLYUPPER")
+    check(!t, 31, text.upper_case("abc"), "ABC")
+    check(!t, 32, text.upper_case("AbC123"), "ABC123")
+    check(!t, 33, text.upper_case("azAZ09_"), "AZAZ09_")
+    check(!t, 34, text.upper_case("longStrinGwitHmixofsmaLLandcAps"), "LONGSTRINGWITHMIXOFSMALLANDCAPS")
+    check(!t, 35, text.upper_case("RENAN BASTOS 93 AOSDAJDJAIDJAIDAJIaidsjjaidijadsjiadjiOOKKO"), "RENAN BASTOS 93 AOSDAJDJAIDJAIDAJIAIDSJJAIDIJADSJIADJIOOKKO")
+    check(!t, 36, text.upper_case("a\xc2\x80\xf4\x8f\xbf\xbf"), "A\xc2\x80\xf4\x8f\xbf\xbf")
+    check(!t, 37, text.lower_case(""), "")
+    check(!t, 38, text.lower_case("abc"), "abc")
+    check(!t, 39, text.lower_case("AbC123"), "abc123")
+    check(!t, 40, text.lower_case("azAZ09_"), "azaz09_")
+    check(!t, 41, text.lower_case("longStrinGwitHmixofsmaLLandcAps"), "longstringwithmixofsmallandcaps")
+    check(!t, 42, text.lower_case("renan bastos 93 AOSDAJDJAIDJAIDAJIaidsjjaidijadsjiadjiOOKKO"), "renan bastos 93 aosdajdjaidjaidajiaidsjjaidijadsjiadjiookko")
+    check(!t, 43, text.lower_case("A\xc2\x80\xf4\x8f\xbf\xbf"), "a\xc2\x80\xf4\x8f\xbf\xbf")
+    print(t.n, "rows agree")

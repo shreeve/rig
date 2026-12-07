@@ -1118,6 +1118,74 @@ test "text views", '''
   dir = text.strip_suffix(text.trim(path), "/bin") ?? "/"
   print(show(dir), dir.len, dir == "/usr/local")
 
+test "text join", '''
+  [] []
+  [a] [a, b, c] [abc] [a--b]
+  [,a,,] [] [,]
+  [x, y] [xy]
+  [a,b,,c] [] 4 1
+  [p q r]
+  [1+2+3]
+'''
+  # std.text's join: no parts, one, many, empty parts and an empty
+  # separator, over an array, a List[String], and a List[?String], which
+  # collecting `split` gives; `join` undoes `split`.
+
+  nothing = List[String]()
+  views = List[?String]()
+  print(String("[", text.join(?nothing, ", "), "] [", text.join(?views, ""), "]"))
+  print(String("[", text.join(["a"], ", "), "] [", text.join(["a", "b", "c"], ", "), "] [", text.join(["a", "b", "c"], ""), "] [", text.join(["a", "b"], "--"), "]"))
+  print(String("[", text.join(["", "a", "", ""], ","), "] [", text.join([""], ","), "] [", text.join(["", ""], ","), "]"))
+  owned = List[String]()
+  !owned.push(String("x"))
+  !owned.push(String("y"))
+  print(String("[", text.join(?owned, ", "), "] [", text.join(?owned, ""), "]"))
+  parts = text.split("a,b,,c", ",").collect()
+  empty = text.split("", ",").collect()
+  print(String("[", text.join(?parts, ","), "] [", text.join(?empty, ","), "]"), parts.len, empty.len)
+  !views.push("p")
+  !views.push("q")
+  !views.push("r")
+  print(String("[", text.join(?views, " "), "]"))
+  numbers = [1, 2, 3]
+  print(String("[", text.join(?numbers, "+"), "]"))
+
+test "text replace", '''
+  hello ba bb banana ab
+  -a-b-c- - [] |☺|é|
+  true 11
+  a::b::c a.b.c bnn XcX héllo world
+  b<>nana hello -abc - [] ba ab
+  true true
+'''
+  # std.text's replace and replace_first: no match, overlapping
+  # candidates (found from the left, without overlaps), `old` equal to
+  # `new`, `old` longer than `s`, and an empty `old` over ASCII,
+  # multibyte, and invalid UTF-8, where each bad byte is one rune.
+  print(text.replace("hello", "x", "X"), text.replace("aaa", "aa", "b"), text.replace("aaaa", "aa", "b"), text.replace("banana", "an", "an"), text.replace("ab", "abc", "x"))
+  print(text.replace("abc", "", "-"), text.replace("", "", "-"), String("[", text.replace("", "x", "-"), "]"), text.replace("☺é", "", "|"))
+  bad = text.replace("a\xff\xe0\xa0b", "", "|")
+  print(bad == "|a|\xff|\xe0|\xa0|b|", bad.len)
+  print(text.replace("a.b.c", ".", "::"), text.replace("a::b::c", "::", "."), text.replace("banana", "a", ""), text.replace("abcab", "ab", "X"), text.replace("héllo wörld", "ö", "o"))
+  print(text.replace_first("banana", "a", "<>"), text.replace_first("hello", "x", "X"), text.replace_first("abc", "", "-"), text.replace_first("", "", "-"), String("[", text.replace_first("", "x", "-"), "]"), text.replace_first("aaa", "aa", "b"), text.replace_first("ab", "abc", "x"))
+  print(text.replace_first("a\xffb", "\xff", "é") == "aéb", text.replace("\xff\xff", "\xff", "") == "")
+
+test "text case", '''
+  HELLO, WORLD! 123 _-~ hello, world! 123 _-~
+  `AZ{@AZ[ `az{@az[
+  HéLLO ÀÉ ☺ hÉllo àé ☺
+  [] []
+  true true
+'''
+  # std.text's upper_case and lower_case: ASCII letters change, and
+  # digits, punctuation, the bytes beside the letters, multibyte text,
+  # and bytes that are not UTF-8 stay as they are.
+  print(text.upper_case("Hello, World! 123 _-~"), text.lower_case("Hello, World! 123 _-~"))
+  print(text.upper_case("`az{@AZ["), text.lower_case("`az{@AZ["))
+  print(text.upper_case("héllo ÀÉ ☺"), text.lower_case("HÉLLO àé ☺"))
+  print(String("[", text.upper_case(""), "] [", text.lower_case(""), "]"))
+  print(text.upper_case("a\xff\xc3b") == "A\xff\xc3B", text.lower_case("A\xff\xc3B") == "a\xff\xc3b")
+
 # Written by hand, in the shortest forms.
 
 test "building a string from parts", "ab"

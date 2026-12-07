@@ -2,10 +2,11 @@
 # function reads as a `?String`: UTF-8 bytes by convention, and nothing
 # here checks that it is. Every index is a byte index; a count names its
 # unit. Every function that returns a `?String` returns a view of the
-# `?String` it was given, so nothing here allocates but `format_int`,
-# which returns a new String, `chunks`, which returns a new List,
-# `edit_distance`, which grows the `row` it is given, and an `Interner`,
-# which holds its strings' text and its table.
+# `?String` it was given, so nothing here allocates but `join`,
+# `replace`, `replace_first`, `upper_case`, `lower_case`, and
+# `format_int`, which return a new String, `chunks`, which returns a new
+# List, `edit_distance`, which grows the `row` it is given, and an
+# `Interner`, which holds its strings' text and its table.
 #
 # A char is what a reader sees as one character: a Unicode extended
 # grapheme cluster (UAX #29), of one rune or several, by the tables of
@@ -244,6 +245,86 @@ pub obj Words
 # The words of `s`: the nonempty runs of bytes between ASCII whitespace.
 pub fun words(s: ?String) -> Words
   Words(rest: s)
+
+# ---- Building ----------------------------------------------------------
+
+# The parts with `sep` between each pair, as a new String; "" for no
+# parts. The inverse of `split`: with `parts = text.split(s,
+# sep).collect()`, `text.join(?parts, sep)` is `s`. The parts may be
+# `String`s, `?String`s, or any values that print, each joined as `print`
+# writes it. A generic body cannot read a part's length, so the String
+# grows as the parts are added rather than being sized once.
+pub fun join[T: Print](parts: []T, sep: ?String) -> String
+  out = String()
+  for i in 0..parts.len
+    !out.add(sep) if i > 0
+    !out.add(parts[i])
+  out
+
+# `s` with every occurrence of `old` replaced by `new`, found from the
+# left without overlaps, as a new String: `replace("aaa", "aa", "b")` is
+# "ba". An empty `old` occurs at every rune boundary, before the first
+# rune and after the last, so `replace("abc", "", "-")` is "-a-b-c-"; a
+# byte that is not UTF-8 is one rune.
+pub fun replace(s: ?String, old: ?String, new: ?String) -> String
+  return replace_runes(s, new) if old.len == 0
+  # The result fits in `s.len` bytes unless `new` is the longer: then
+  # count the occurrences first, so the String is sized once.
+  size = s.len
+  size += count(s, old) * (new.len - old.len) if new.len > old.len
+  out = String()
+  !out.reserve(size)
+  i = 0
+  while find(s[i..], old) as at
+    !out.add(s[i..i + at], new)
+    i += at + old.len
+  !out.add(s[i..])
+  out
+
+# `s` with its first occurrence of `old` replaced by `new`, as a new
+# String; a copy of `s` when `old` does not occur. An empty `old` occurs
+# first before the first rune, so `new` goes in front.
+pub fun replace_first(s: ?String, old: ?String, new: ?String) -> String
+  out = String()
+  if find(s, old) as at
+    !out.reserve(s.len - old.len + new.len)
+    !out.add(s[..at], new, s[at + old.len..])
+  else
+    !out.reserve(s.len)
+    !out.add(s)
+  out
+
+# `s` with `new` before each rune and after the last.
+fun replace_runes(s: ?String, new: ?String) -> String
+  out = String()
+  !out.reserve(s.len + (utf8.rune_count(s) + 1) * new.len)
+  !out.add(new)
+  i = 0
+  while i < s.len
+    n = utf8.rune_after(s, i).size
+    !out.add(s[i..i + n], new)
+    i += n
+  out
+
+# `s` with each ASCII lower-case letter in upper case and every other
+# byte as it is, as a new String. Case is ASCII's only, for now: "é"
+# stays "é". `to_upper` changes one byte.
+pub fun upper_case(s: ?String) -> String
+  out = String()
+  !out.reserve(s.len)
+  for b in s
+    !out.push(to_upper(b))
+  out
+
+# `s` with each ASCII upper-case letter in lower case and every other
+# byte as it is, as a new String. Case is ASCII's only, for now: "É"
+# stays "É". `to_lower` changes one byte.
+pub fun lower_case(s: ?String) -> String
+  out = String()
+  !out.reserve(s.len)
+  for b in s
+    !out.push(to_lower(b))
+  out
 
 # ---- Chars -------------------------------------------------------------
 
