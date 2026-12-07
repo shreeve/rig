@@ -26,7 +26,8 @@
 //!
 //! A counter `c` of a `for x in s` (`Pass.countFacts`) has `zero(c)` as
 //! the loop starts and one write in it, `c += 1` or `c = c + 1`, that
-//! runs at most once an iteration: each iteration starts with `c + 1 <=
+//! runs at most once an iteration, and no other read of it there (a pure
+//! count): each iteration starts with `c + 1 <=
 //! s.len`, the room the loop's own binding of `0..s.len` would have.
 //!
 //! A mask `m` is `s.len - 1` (or `-% 1`) under `nonempty(s)`, or a binding
@@ -1621,7 +1622,13 @@ const Pass = struct {
     ///   the closures and `defer`s in it) is `c += 1` or `c = c + 1`
     ///   (`isIncrement`), a statement of the body reached only through
     ///   blocks, the branches of an `if`, and the arm bodies of a
-    ///   `match` (`oncePerTurn`), so it runs at most once an iteration.
+    ///   `match` (`oncePerTurn`), so it runs at most once an iteration;
+    /// - and the loop reads `c` nowhere but in that statement (`usesOf`):
+    ///   a pure count. That is what gains from the proof, a loop LLVM may
+    ///   vectorize once the add cannot fail; a counter the loop also reads
+    ///   gains nothing, and LLVM may turn the branch around its write
+    ///   into selects that the reads then wait on (bench/hash/map.rig's
+    ///   `str16 remove`, whose `j` picks the next map, ran 20% slower).
     ///
     /// Emit walks `s` with Zig's `for`, which reads the length once, as
     /// the loop starts, so the body runs at most `s.len` times, and
@@ -1646,6 +1653,7 @@ const Pass = struct {
             const c = f.fact.zero;
             const set = p.onlyWrite(loop, c) orelse continue;
             if (!p.isIncrement(set, c) or !oncePerTurn(ir.For.body(loop), set)) continue;
+            if (p.usesOf(loop, c) != p.usesOf(set, c)) continue;
             try body.add(p.a, .{ .fits = s }, 0);
             try body.add(p.a, .{ .below = .{ .i = c, .k = 1, .b = .{ .len = s } } }, 0);
         }
@@ -1682,6 +1690,15 @@ const Pass = struct {
             found.* = node;
         };
         for (node.items()) |child| p.writesOf(child, c, found, many);
+    }
+
+    /// How many leaves under `node` name `c`.
+    fn usesOf(p: *const Pass, node: Sexp, c: SymbolId) usize {
+        if (node == .src) return @intFromBool(p.ctx.symbolOf(node) == c);
+        if (node != .list) return 0;
+        var n: usize = 0;
+        for (node.items()) |child| n += p.usesOf(child, c);
+        return n;
     }
 
     /// `c += 1` or `c = c + 1`: a statement that adds 1 to the own `Int`
@@ -2827,10 +2844,11 @@ test "Lists: a binding, a field path, a `for` range, and a bound through a bound
 }
 
 test "counts: a counter of a `for` over a place has room below its length" {
-    // `c` is 0 as each loop starts, and its one write adds 1 once an
-    // iteration at most: the hand loop's `+=`, `c = c + 1` and what reads
-    // `c` before it, a `match` arm's `+=`, and a chain's `count`, `skip`,
-    // and `take` counters, over a slice and a List.
+    // `c` is 0 as each loop starts, its one write adds 1 once an
+    // iteration at most, and the loop reads it nowhere else: the hand
+    // loop's `+=`, `c = c + 1`, a `match` arm's `+=`, and a chain's
+    // `count` over a slice and a List (its `skip` and `take` counters are
+    // read by their tests, so they are not pure counts).
     try expectDump(
         \\fun hand(xs: []Int) -> Int
         \\  c = 0
@@ -2847,12 +2865,12 @@ test "counts: a counter of a `for` over a place has room below its length" {
         \\    else if x == 0
         \\      continue
         \\    else
-        \\      print(c + 1, xs[c])
+        \\      print(x)
         \\  n = 0
         \\  for b in s
         \\    match b
         \\      32 => n += 1
-        \\      _ => print(s[n])
+        \\      _ => print(b)
         \\  c + n
         \\
         \\fun chain(xs: []Int) -> Int
@@ -2864,12 +2882,8 @@ test "counts: a counter of a `for` over a place has room below its length" {
     ,
         \\5:7 += no_overflow
         \\12:11 + no_overflow
-        \\16:13 + no_overflow
-        \\16:20 index lower upper
         \\20:13 += no_overflow
-        \\21:18 index lower upper
         \\25:3 += no_overflow
-        \\28:3 += no_overflow
         \\28:3 += no_overflow
         \\28:3 += no_overflow
         \\
@@ -2877,7 +2891,7 @@ test "counts: a counter of a `for` over a place has room below its length" {
 }
 
 test "counts: a near miss proves nothing" {
-    // A counter written twice, in a nested loop, in a closure, through a
+    // A counter read in the loop beside its count (`read`); one written twice, in a nested loop, in a closure, through a
     // write view, or in a `defer`; one not 0 as the loop starts; one that
     // adds 2; a loop that takes its List; a loop that writes what holds
     // its List; a `while`; and a range: only the `while`'s own `i += 1`
@@ -2962,6 +2976,14 @@ test "counts: a near miss proves nothing" {
         \\  !xs.push(c)
         \\  c
         \\
+        \\fun read(xs: []Int) -> Int
+        \\  c = 0
+        \\  for x in xs
+        \\    print(xs[c])
+        \\    if x > 0
+        \\      c += 1
+        \\  c
+        \\
         \\fun counted(xs: []Int) -> Int
         \\  c = 0
         \\  i = 0
@@ -2978,7 +3000,8 @@ test "counts: a near miss proves nothing" {
         \\
     ,
         \\76:5 += no_overflow
-        \\85:5 += no_overflow
+        \\83:11 index lower
+        \\93:5 += no_overflow
         \\
     );
 }
