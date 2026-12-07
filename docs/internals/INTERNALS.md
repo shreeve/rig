@@ -2356,11 +2356,11 @@ a held self or argument, a hoisted value), every write it runs is in
 `K(u)`, and no fact `u` makes is visible to its own checks. A unit
 nested in `u` starts from `E - K(u)` too.
 
-**Facts.** The pass tracks six facts, about bindings, by symbol:
-`nonneg(i)`, `0 <= i`; `below(i, k, b)`, `i + k <= b` exactly;
-`fits(s)`, `s.len <= 2^62 - 1`; `eq(n, s)`, `n == s.len`;
-`upto(d, f, h)`, `0 <= d.f <= h`; and `nonempty(s)`, `1 <= s.len`. `i` and
-`n` are locals or parameters of type `Int` of the body being walked (not
+**Facts.** The pass tracks seven facts, about bindings, by symbol:
+`nonneg(i)`, `0 <= i`; `zero(c)`, `c == 0`; `below(i, k, b)`,
+`i + k <= b` exactly; `fits(s)`, `s.len <= 2^62 - 1`; `eq(n, s)`,
+`n == s.len`; `upto(d, f, h)`, `0 <= d.f <= h`; and `nonempty(s)`,
+`1 <= s.len`. `i`, `c`, and `n` are locals or parameters of type `Int` of the body being walked (not
 a capture, a view, or a field); a bound `b` is `len(s)` or `int(n)`,
 where `s` is a place: such a binding of type `?String`, `[]T`, or
 `![]T`, such a binding that is a `List[T]` or a view of one, or a field
@@ -2382,7 +2382,7 @@ and then what the store makes.
 | a guard part, on its true edge | `i < b`: `below(i, 1, b)`; `i <= b`: `below(i, 0, b)`; `i + k < b` or `k + i < b`: `below(i, k + 1, b)`; `i + k <= b`: `below(i, k, b)`; `0 <= i` or `0 < i`: `nonneg(i)`; `0 < s.len`, `c <= s.len` with a literal `c >= 1`, or `s.len != 0`: `nonempty(s)` and `fits(s)`; each either way round. `b` is written `s.len` (which also gives `fits(s)`: a length read, `rig.lenOf`, is at most `max_len`) or `n`, `k` is an integer literal, and the `+` is checked (`+%` is another operator) |
 | `x = s[i]`, `x = s.read[T, e](i)`, or the statement `!s.write[T, e](i, v)`, `T` concrete: the check ran | `nonneg(i)`, `below(i, width, len(s))`, before the store |
 | `x = s[i + c]`, `c` a literal: the check ran | `below(i, c + 1, len(s))`, before the store |
-| `i = c` with a literal `c`, `i = j` with `nonneg(j)`, `i = Int(u)` of an unsigned `u` | `nonneg(i)`, after the store |
+| `i = c` with a literal `c`, `i = j` with `nonneg(j)`, `i = Int(u)` of an unsigned `u` | `nonneg(i)`, and `zero(i)` for `i = 0`, after the store |
 | `n = s.len` | `nonneg(n)`, `fits(s)`, and `eq(n, s)`, after the store |
 | `m = s.len - 1` or `m = s.len -% 1` | `below(m, 1, len(s))`, which holds for an empty `s` too (`-1 + 1 <= 0`), and `fits(s)`; with `nonempty(s)` before it, `nonneg(m)`; after the store |
 | `i = e & m`, `m` a mask (not `i`) | `nonneg(i)`, and `below(i, k, b)` for each `below(m, k, b)` (`i <= m`), after the store; for the mask `s.len - 1`, `below(i, 1, len(s))` and `fits(s)` |
@@ -2455,7 +2455,7 @@ a fact emit and the ownership checker read too:
 | block | its statements in order; at its end, the kills of its `defer`s |
 | `if` | the guard parts in order, each from the true edge of the one before (`rig.eachGuardPart`, `rig.eachGuardOperand`); `then` from the last one's; `else` from `E - K(condition)`; after it, `E - K(if)` |
 | `while` | `L = E - K(loop)`, keeping `nonneg(i)` when every write of `i` in the loop adds a constant, and `i`'s `nonneg(i)` and `below(i, k, b)` from `E` when every write of `i` in the loop is `i = e & m` with one mask `m` that holds in `L` (the `below` with no more room than `m` has in `L`, or 1 for `s.len - 1`): each write makes them again, and the loop writes neither `m` nor `b`; the guard parts from `L` each iteration; the body from the last part's true edge; the step from the facts at the body's end met with what each `continue` to the step carries; after it, `E - K(loop)` |
-| `for` | the source unit; then `L` as for `while`, a masked `i` kept as there, the body from `L`; a `for` binding of `lo..hi` gets `nonneg(k)` when `lo` is a literal or a binding with `nonneg`, and `below(k, 1, b)` when `hi` is a bound `b` the loop writes nothing of (`below(k, 0, b)` for `lo..=hi`; emit reads both ends once, before the first iteration), or `b / c` with a literal `c >= 1` and `b` a length or `lo` a literal (`lo..hi` only: `b / c <= b` for `b >= 0`, and a body that runs has `0 <= k < b / c`, so `b > 0`; `k <= -1 / 2` holds at `k = 0`); any other `for` binding gets no facts |
+| `for` | the source unit; then `L` as for `while`, a masked `i` kept as there, the body from `L`; a `for` binding of `lo..hi` gets `nonneg(k)` when `lo` is a literal or a binding with `nonneg`, and `below(k, 1, b)` when `hi` is a bound `b` the loop writes nothing of (`below(k, 0, b)` for `lo..=hi`; emit reads both ends once, before the first iteration), or `b / c` with a literal `c >= 1` and `b` a length or `lo` a literal (`lo..hi` only: `b / c <= b` for `b >= 0`, and a body that runs has `0 <= k < b / c`, so `b > 0`; `k <= -1 / 2` holds at `k = 0`); any other `for` binding gets no facts. A counter `c` of a loop over the elements of a place `s` (`for x in s` or `for x, j in s`, viewed or written, not taken), or of an own binding that is a read view of a slice, as a chain holds its source, gets `below(c, 1, len(s))` and `fits(s)` as the body starts, when no write in the loop moves `s`'s length and none is `raw`, `zero(c)` holds once the source has run, and the one write of `c` in the loop is `c += 1` or `c = c + 1`, a statement of the body reached only through blocks, `if` branches, and `match` arms, and the loop reads `c` nowhere else, a pure count (`Pass.countFacts`; a counter the loop also reads gains nothing from the proof, and LLVM may make the branch around its write selects the reads wait on): Zig's `for` reads the length once, iteration `t` (from 0) runs only when `t + 1 <= s.len`, and it starts with `c <= t`, since each iteration before it added 1 at most. A chain's `count` over a List or a slice is such a loop; its `skip`, `take`, and `enumerate` counters are read by their own tests, so they are not |
 | statement `match` | the selection unit, then each arm from its exit; a subject the match reads again after picking an arm (`lower.matchRereads`) proves nothing; after it, `E - K(match)` |
 | `break`, `continue` | carries the facts where it runs, less what every pending `defer` of the body writes, to where its `JumpDest` goes; only a step joins them (a head starts from `L`, an exit from the join after the loop) |
 | `return`, a failing `e!` or `e?` | leaves the body, carrying nothing; after a `return`, `break`, `continue`, or `panic` statement nothing is reached |

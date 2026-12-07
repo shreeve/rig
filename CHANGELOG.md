@@ -12,6 +12,10 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 
 ## Unreleased
 
+### Compiler
+
+- **A count over a List's or a slice's elements adds without an overflow test** (`proofs.countFacts`). A counter `c` that is 0 as a `for x in s` starts, and whose one write in the loop is `c += 1` or `c = c + 1` run at most once an iteration (in the body, through blocks, `if` branches, and `match` arms; not in a nested loop, a closure, or a `defer`), is at most the iterations done, so `c + 1 <= s.len` as each iteration starts. The proof pass now knows that, and emit writes the add as `rig.addProven`, which a debug build still asserts; with the add unchecked, LLVM vectorizes the loop. The loop must read `c` nowhere else: a pure count, which is what LLVM vectorizes. A counter the loop also reads gains nothing, and LLVM may then turn the branch around its write into selects the reads wait on, which made bench/hash/map.rig's `str16 remove` 20% slower. A chain's `count` over a List or a slice is that loop (`xs.filter(f).count()`). On the Mac, release, 50 million Ints, `x % 3 == 0`: the hand loop takes 7 ms where it took 96, and `filter(...).count()` 7 ms where it took 98; a range's count, which this does not cover, is unchanged (16 ms). Trig's emitted Zig proves 25 more counters, and bench/hash/map.rig two.
+
 ### Diagnostics
 
 - **An arm's `=>` before a block below it** is reported at the `=>`, with the fix: "an arm whose body is a block below it takes no `=>`: remove the `=>` after `.plus`" (it was "unexpected indentation", or the guard's message after `n if n > 0 =>`).

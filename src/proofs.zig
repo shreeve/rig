@@ -10,9 +10,10 @@
 //! (`SemContext.recordProven`). Emit omits those tests; a debug build
 //! still makes each one, as an assertion of the proof.
 //!
-//! The pass tracks six facts about bindings, by symbol:
+//! The pass tracks seven facts about bindings, by symbol:
 //!
 //! - `nonneg(i)`: `0 <= i`;
+//! - `zero(c)`: `c == 0`, after `c = 0`;
 //! - `below(i, k, b)`: `i + k <= b`, exactly, where the bound `b` is
 //!   `len(s)`, the length of a slice view `s`, or `int(n)`, the value of
 //!   an `Int` binding `n`;
@@ -22,6 +23,12 @@
 //! - `upto(d, f, h)`: `0 <= d.f <= h`, after `d = g(...)` where `g`
 //!   bounds the field `f` of its result;
 //! - `nonempty(s)`: `1 <= s.len`, from a guard `s.len > 0`.
+//!
+//! A counter `c` of a `for x in s` (`Pass.countFacts`) has `zero(c)` as
+//! the loop starts and one write in it, `c += 1` or `c = c + 1`, that
+//! runs at most once an iteration, and no other read of it there (a pure
+//! count): each iteration starts with `c + 1 <=
+//! s.len`, the room the loop's own binding of `0..s.len` would have.
 //!
 //! A mask `m` is `s.len - 1` (or `-% 1`) under `nonempty(s)`, or a binding
 //! with `nonneg(m)`: `e & m` is then `0 <= e & m <= m`, whatever `e` is,
@@ -114,6 +121,7 @@ const Eq = struct { n: SymbolId, s: Place };
 
 const Fact = union(enum) {
     nonneg: SymbolId,
+    zero: SymbolId,
     below: Below,
     fits: Place,
     eq: Eq,
@@ -231,7 +239,7 @@ const State = struct {
     /// it added anything.
     fn put(st: *State, a: std.mem.Allocator, fact: Fact, flag: NodeKey) std.mem.Allocator.Error!bool {
         switch (fact) {
-            .nonneg, .fits, .eq, .nonempty => if (st.holds(fact, flag)) return false,
+            .nonneg, .zero, .fits, .eq, .nonempty => if (st.holds(fact, flag)) return false,
             .upto => |nu| for (st.facts.items) |*e| if (e.flag == flag and e.fact == .upto and sameUpto(e.fact.upto, nu.d, nu.name)) {
                 if (nu.hi >= e.fact.upto.hi) return false;
                 e.fact.upto.hi = nu.hi;
@@ -356,6 +364,7 @@ const Kills = struct {
         if (k.all) return true;
         return switch (f) {
             .nonneg => |i| if (k.effectOn(i)) |e| !e.keeps_nonneg else false,
+            .zero => |c| k.effectOn(c) != null,
             .fits => |s| k.movesLen(s),
             .below => |b| k.effectOn(b.i) != null or switch (b.b) {
                 .len => |s| k.movesLen(s),
@@ -1069,7 +1078,8 @@ const Pass = struct {
         try out.add(p.a, .{ .below = .{ .i = i, .k = c + width, .b = .{ .len = s } } }, 0);
     }
 
-    /// G3, E1, and E2, after an assignment's store: `i = c` (a literal),
+    /// G3, E1, and E2, after an assignment's store: `i = c` (a literal,
+    /// and `zero(i)` for `c = 0`),
     /// `i = j` with `0 <= j` before it, `n = s.len`, which also gives
     /// `eq(n, s)` and, from the length read, `fits(s)`, and `d = g(...)`,
     /// which gives `upto(d, f, hi)` of each field `g` bounds.
@@ -1086,7 +1096,12 @@ const Pass = struct {
         }
         const i = p.intLocal(ir.Set.target(set)) orelse return;
         const value = ir.Set.value(set);
-        if (p.intLiteral(value) != null or p.fromUnsigned(value)) return out.add(p.a, .{ .nonneg = i }, 0);
+        if (p.intLiteral(value)) |c| {
+            try out.add(p.a, .{ .nonneg = i }, 0);
+            if (c == 0) try out.add(p.a, .{ .zero = i }, 0);
+            return;
+        }
+        if (p.fromUnsigned(value)) return out.add(p.a, .{ .nonneg = i }, 0);
         if (try p.lenOf(value)) |s| {
             try out.add(p.a, .{ .nonneg = i }, 0);
             try out.add(p.a, .{ .fits = s }, 0);
@@ -1565,6 +1580,7 @@ const Pass = struct {
         try p.keepMasked(&entry, &kills, &head);
         var b = try head.clone(p.a);
         try p.rangeFacts(node, source_node, &head, &kills, &b);
+        try p.countFacts(node, source_node, &entry, &kills, &b);
         try p.walkBranch(body, &b);
         applyKills(st, &kills);
         st.dead = false;
@@ -1590,6 +1606,119 @@ const Pass = struct {
         if (kills.ends(fact)) return;
         if (b == .len) try body.add(p.a, .{ .fits = b.len }, 0);
         try body.add(p.a, fact, 0);
+    }
+
+    /// What `for x in s` (or `for x, j in s`) gives its body about a
+    /// counter `c`, for every iteration: `below(c, 1, len(s))` and
+    /// `fits(s)`, when
+    ///
+    /// - the loop walks `s` in place, viewed or written, and does not
+    ///   take it (`for x in <s`, `lower.forConsumes`);
+    /// - `s` is a place (`lenPlace`), or a read view of a slice
+    ///   (`sliceViewed`), whose length no write in the loop moves
+    ///   (`Kills.movesLen`), and nothing in the loop is `raw`;
+    /// - `zero(c)` holds as the loop starts, once its source has run;
+    /// - the one write of `c` anywhere in the loop (its source, its body,
+    ///   the closures and `defer`s in it) is `c += 1` or `c = c + 1`
+    ///   (`isIncrement`), a statement of the body reached only through
+    ///   blocks, the branches of an `if`, and the arm bodies of a
+    ///   `match` (`oncePerTurn`), so it runs at most once an iteration;
+    /// - and the loop reads `c` nowhere but in that statement (`usesOf`):
+    ///   a pure count. That is what gains from the proof, a loop LLVM may
+    ///   vectorize once the add cannot fail; a counter the loop also reads
+    ///   gains nothing, and LLVM may turn the branch around its write
+    ///   into selects that the reads then wait on (bench/hash/map.rig's
+    ///   `str16 remove`, whose `j` picks the next map, ran 20% slower).
+    ///
+    /// `fits(s)` here comes from no length read: every List, String, and
+    /// slice is at most `max_len` long by construction (`rig.heldLen`), and
+    /// an array's length is a constant below 2^32; only a slice of
+    /// zero-bit elements is unbounded, and no Rig program makes one that
+    /// long.
+    ///
+    /// Emit walks `s` with Zig's `for`, which reads the length once, as
+    /// the loop starts, so the body runs at most `s.len` times, and
+    /// iteration `t` (from 0) runs only when `t + 1 <= s.len`. It starts
+    /// with `c <= t`: `c` was 0 as the loop started, and each iteration
+    /// before it added 1 at most, or panicked. So `c + 1 <= s.len`, with
+    /// `s.len` unchanged since, as each iteration starts; the write ends
+    /// the fact where it runs. A chain's `count` over a List or a slice
+    /// (`Parser.lowerConsumer`) is this loop, and so is each `take`,
+    /// `skip`, and `enumerate` counter of a chain over one.
+    fn countFacts(p: *Pass, loop: Sexp, source_node: Sexp, entry: *const State, kills: *const Kills, body: *State) Error!void {
+        if (kills.all or source_node.isKind(.@"..")) return;
+        switch (ir.For.mode(loop).tag) {
+            .iter, .read, .write => {},
+            else => return,
+        }
+        if (lowering.forConsumes(p.ctx, loop)) return;
+        const s = (try p.lenPlace(source_node)) orelse p.sliceViewed(source_node) orelse return;
+        if (kills.movesLen(s)) return;
+        for (entry.facts.items) |f| {
+            if (f.flag != 0 or f.fact != .zero) continue;
+            const c = f.fact.zero;
+            const set = p.onlyWrite(loop, c) orelse continue;
+            if (!p.isIncrement(set, c) or !oncePerTurn(ir.For.body(loop), set)) continue;
+            if (p.usesOf(loop, c) != p.usesOf(set, c)) continue;
+            try body.add(p.a, .{ .fits = s }, 0);
+            try body.add(p.a, .{ .below = .{ .i = c, .k = 1, .b = .{ .len = s } } }, 0);
+        }
+    }
+
+    /// An own binding that is a read view of a slice (`?[]T`), as a
+    /// chain holds its source (`Parser.lowerIterChain`): its length
+    /// changes only when the binding is assigned, since the slice it
+    /// views cannot be written while the view lives (Core sentences 5
+    /// and 6).
+    fn sliceViewed(p: *const Pass, e: Sexp) ?Place {
+        if (e != .src) return null;
+        const sym = p.ctx.symbolOf(e) orelse return null;
+        if (!p.ownBinding(sym)) return null;
+        return switch (p.ctx.types.get(p.ctx.symbols.items[sym].ty)) {
+            .read_view => |inner| if (p.ctx.types.get(inner) == .slice) .{ .root = sym } else null,
+            else => null,
+        };
+    }
+
+    /// The one node under `node` that writes `c` (`SemContext.writeSiteOf`),
+    /// or null when there is none or more than one.
+    fn onlyWrite(p: *const Pass, node: Sexp, c: SymbolId) ?Sexp {
+        var found: ?Sexp = null;
+        var many = false;
+        p.writesOf(node, c, &found, &many);
+        return if (many) null else found;
+    }
+
+    fn writesOf(p: *const Pass, node: Sexp, c: SymbolId, found: *?Sexp, many: *bool) void {
+        if (node != .list or many.*) return;
+        if (p.ctx.writeSiteOf(node)) |w| if (w.sym == c) {
+            if (found.* != null) many.* = true;
+            found.* = node;
+        };
+        for (node.items()) |child| p.writesOf(child, c, found, many);
+    }
+
+    /// How many leaves under `node` name `c`.
+    fn usesOf(p: *const Pass, node: Sexp, c: SymbolId) usize {
+        if (node == .src) return @intFromBool(p.ctx.symbolOf(node) == c);
+        if (node != .list) return 0;
+        var n: usize = 0;
+        for (node.items()) |child| n += p.usesOf(child, c);
+        return n;
+    }
+
+    /// `c += 1` or `c = c + 1`: a statement that adds 1 to the own `Int`
+    /// binding `c`.
+    fn isIncrement(p: *const Pass, set: Sexp, c: SymbolId) bool {
+        if (!set.isKind(.set) or p.intLocal(ir.Set.target(set)) != c) return false;
+        const w = p.ctx.writeSiteOf(set) orelse return false;
+        if (w.sym != c) return false;
+        const value = ir.Set.value(set);
+        return switch (w.kind) {
+            .compound => rig.bindingKindOf(ir.Set.op(set)) == .@"+=" and p.intLiteral(value) == 1,
+            .assign => if (p.plusConst(value, false)) |pc| pc.i == c and pc.c == 1 else false,
+            else => false,
+        };
     }
 
     /// The bound `b` of `lo..b / c`, with a literal `c >= 1` and a bound
@@ -1783,6 +1912,22 @@ const Pass = struct {
         st.dead = false;
     }
 };
+
+/// Whether statement `set` is `e`, or a statement of `e` reached only
+/// through blocks, the branches of an `if`, and the arm bodies of a
+/// `match` (a positive list): each runs at most once each time `e` does.
+/// A loop, a closure's body, and a `defer`'s are not on it.
+fn oncePerTurn(e: Sexp, set: Sexp) bool {
+    if (e != .list or set != .list or set.list.id == 0) return false;
+    if (e.list.id == set.list.id) return true;
+    switch (e.kind() orelse return false) {
+        .block => for (ir.Block.stmts(e)) |s| if (oncePerTurn(s, set)) return true,
+        .@"if" => return oncePerTurn(ir.If.then(e), set) or oncePerTurn(ir.If.@"else"(e), set),
+        .match => for (ir.Match.arms(e)) |arm| if (oncePerTurn(ir.Arm.body(arm), set)) return true,
+        else => {},
+    }
+    return false;
+}
 
 /// Whether the store `set` writes into an element of the binding `sym`
 /// (`v[j] = x`, `v[j].f = x`): the step of its target next to the binding
@@ -2700,6 +2845,169 @@ test "Lists: a binding, a field path, a `for` range, and a bound through a bound
         \\14:12 index lower upper
         \\19:5 index lower
         \\21:5 index lower
+        \\
+    );
+}
+
+test "counts: a counter of a `for` over a place has room below its length" {
+    // `c` is 0 as each loop starts, its one write adds 1 once an
+    // iteration at most, and the loop reads it nowhere else: the hand
+    // loop's `+=`, `c = c + 1`, a `match` arm's `+=`, and a chain's
+    // `count` over a slice and a List (its `skip` and `take` counters are
+    // read by their tests, so they are not pure counts).
+    try expectDump(
+        \\fun hand(xs: []Int) -> Int
+        \\  c = 0
+        \\  for x in xs
+        \\    if x % 3 == 0
+        \\      c += 1
+        \\  c
+        \\
+        \\fun pairs(xs: ?List[Int], s: ?String) -> Int
+        \\  c = 0
+        \\  for x, i in xs
+        \\    if x > i
+        \\      c = c + 1
+        \\    else if x == 0
+        \\      continue
+        \\    else
+        \\      print(x)
+        \\  n = 0
+        \\  for b in s
+        \\    match b
+        \\      32 => n += 1
+        \\      _ => print(b)
+        \\  c + n
+        \\
+        \\fun chain(xs: []Int) -> Int
+        \\  xs.filter(|x| x % 3 == 0).count()
+        \\
+        \\fun stages(xs: ?List[Int]) -> Int
+        \\  xs.skip(1).take(2).count()
+        \\
+    ,
+        \\5:7 += no_overflow
+        \\12:11 + no_overflow
+        \\20:13 += no_overflow
+        \\25:3 += no_overflow
+        \\28:3 += no_overflow
+        \\28:3 += no_overflow
+        \\
+    );
+}
+
+test "counts: a near miss proves nothing" {
+    // A counter read in the loop beside its count (`read`); one written twice, in a nested loop, in a closure, through a
+    // write view, or in a `defer`; one not 0 as the loop starts; one that
+    // adds 2; a loop that takes its List; a loop that writes what holds
+    // its List; a `while`; and a range: only the `while`'s own `i += 1`
+    // is proven, and the counter of a loop whose List grows after it.
+    try expectDump(
+        \\sub bump(n: !Int)
+        \\  n += 1
+        \\
+        \\obj Bag
+        \\  n: Int
+        \\  items: List[Int]
+        \\
+        \\fun twice(xs: []Int) -> Int
+        \\  c = 0
+        \\  for x in xs
+        \\    c += 1
+        \\    if x > 0
+        \\      c += 1
+        \\  c
+        \\
+        \\fun nested(xs: []Int) -> Int
+        \\  c = 0
+        \\  for _ in xs
+        \\    for _ in xs
+        \\      c += 1
+        \\  c
+        \\
+        \\fun closure(xs: []Int) -> Int
+        \\  c = 0
+        \\  for _ in xs
+        \\    g = |!c| c += 1
+        \\    g()
+        \\  c
+        \\
+        \\fun viewed(xs: []Int) -> Int
+        \\  c = 0
+        \\  for _ in xs
+        \\    c += 1
+        \\    bump(!c)
+        \\  c
+        \\
+        \\fun deferred(xs: []Int) -> Int
+        \\  c = 0
+        \\  for x in xs
+        \\    defer c += 1
+        \\    print(x)
+        \\  c
+        \\
+        \\fun from(xs: []Int, at: Int) -> Int
+        \\  c = 1
+        \\  for _ in xs
+        \\    c += 1
+        \\  d = at
+        \\  for _ in xs
+        \\    d += 1
+        \\  c + d
+        \\
+        \\fun by_two(xs: []Int) -> Int
+        \\  c = 0
+        \\  for _ in xs
+        \\    c += 2
+        \\  c
+        \\
+        \\fun taken(xs: List[Int]) -> Int
+        \\  c = 0
+        \\  for x in <xs
+        \\    print(x)
+        \\    c += 1
+        \\  c
+        \\
+        \\fun field(b: !Bag) -> Int
+        \\  c = 0
+        \\  for x in b.items
+        \\    b.n = x
+        \\    c += 1
+        \\  c
+        \\
+        \\fun grown(xs: !List[Int]) -> Int
+        \\  c = 0
+        \\  for _ in xs
+        \\    c += 1
+        \\  !xs.push(c)
+        \\  c
+        \\
+        \\fun read(xs: []Int) -> Int
+        \\  c = 0
+        \\  for x in xs
+        \\    print(xs[c])
+        \\    if x > 0
+        \\      c += 1
+        \\  c
+        \\
+        \\fun counted(xs: []Int) -> Int
+        \\  c = 0
+        \\  i = 0
+        \\  while i < xs.len
+        \\    c += 1
+        \\    i += 1
+        \\  c
+        \\
+        \\fun ranged(n: Int) -> Int
+        \\  c = 0
+        \\  for _ in 0..n
+        \\    c += 1
+        \\  c
+        \\
+    ,
+        \\76:5 += no_overflow
+        \\83:11 index lower
+        \\93:5 += no_overflow
         \\
     );
 }
