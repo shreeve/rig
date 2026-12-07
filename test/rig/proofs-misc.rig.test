@@ -150,6 +150,71 @@ bomb "closure mut", "index out of bounds", release: true
 
   print(pick("abc", 2))
 
+test "count", "3 2 3"
+  # A counter 0 as a `for` over a place starts, added to once an
+  # iteration at most, is below the place's length: in a debug build, the
+  # proven add asserts it.
+
+  fun hand(xs: []Int) -> Int
+    c = 0
+    for x in xs
+      if x % 3 == 0
+        c += 1 # proves: += no_overflow
+    c
+
+  fun pairs(xs: ?List[Int]) -> Int
+    c = 0
+    for x, i in xs
+      if x > i
+        c = c + 1 # proves: + no_overflow
+    c
+
+  fun firsts(xs: ?List[Int]) -> Int
+    c = 0
+    t = 0
+    for x in xs
+      if x > 0
+        t += xs[c] # proves: index lower
+        c += 1
+    t
+
+  l = List[Int]()
+  for x in [3, 0, 9]
+    !l.push(x)
+  print(hand([3, 4, 6, 9, 1][..]), pairs(l), firsts(l))
+
+test "count chain", "2 4 1", release: true
+  # A chain's `count` over a List or a slice is that loop; its `skip` and
+  # `take` counters are read by their own tests, so only the count is a
+  # pure count.
+
+  fun thirds(xs: []Int) -> Int
+    xs.filter(|x| x % 3 == 0).count() # proves: += no_overflow
+
+  fun all(xs: ?List[Int]) -> Int
+    xs.count() # proves: += no_overflow
+
+  fun middle(xs: ?List[Int]) -> Int
+    xs.skip(1).take(1).count() # proves: += no_overflow
+
+  l = List[Int]()
+  for x in [3, 0, 9, 2]
+    !l.push(x)
+  print(thirds([3, 4, 6, 1][..]), all(l), middle(l))
+
+bomb "count from mut", "integer overflow", release: true
+  # A counter that is not 0 as the loop starts proves nothing: from
+  # `Int.max - 1`, the second add overflows.
+
+  fun count(xs: []Int, at: Int) -> Int
+    c = at
+    for x in xs
+      if x > 0
+        c += 1 # keeps: += no_overflow
+    c
+
+  print(count([1, 2, 3][..], Int.max - 1))
+
 test "cond continue", "5", release: true
   # Without a `continue` in the condition, every path to the step passed the
   # guard.

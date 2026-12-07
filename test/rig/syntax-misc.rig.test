@@ -4225,7 +4225,7 @@ fail "reserved word as param", "4:10: `const` is a keyword and cannot name a par
 
   show(1)
 
-fail "reserved word as variant", "4:3: unexpected keyword `async`"
+fail "reserved word as variant", "4:3: `async` is a keyword, so it cannot name a variant; choose another name"
   # `async` is reserved and cannot name an enum variant.
 
   enum Mode
@@ -5327,3 +5327,89 @@ fail "zig block reserved", "unexpected keyword `zig`", "inline Zig is reserved"
   # `raw` blocks and `extern` declarations are the escape hatches.
 
   zig "const x = 42; std.debug.print(\"{any}\\n\", .{x});"
+
+fail "arm arrow before a block", "9:11: an arm whose body is a block below it takes no `=>`: remove the `=>` after `.plus`", errors: 1, whole: true
+  # An arm is `pattern => statement` on one line, or the pattern alone
+  # with its block below it: a `=>` before a block is reported at it.
+  enum Op
+    plus
+    minus
+
+  fun run(o: Op) -> Int
+    match o
+      .plus =>
+        x = 1
+        x + 1
+      .minus => 0
+
+  sub main()
+    print(run(.plus))
+
+fail "arm arrow before a block with a guard", "4:16: an arm whose body is a block below it takes no `=>`: remove the `=>` after `n if n > 0`", errors: 1, whole: true
+  # The arm's guard is part of its pattern.
+  fun sign(m: Int) -> Int
+    match m
+      n if n > 0 =>
+        1
+      _ => 0
+
+  sub main()
+    print(sign(2))
+
+fail "keyword variant name", "4:3: `sub` is a keyword, so it cannot name a variant; choose another name", errors: 1, whole: true
+  # A keyword names no variant, last in the enum or before another.
+  enum Op
+    add
+    sub
+
+  sub main()
+    print(1)
+
+fail "keyword variant name with fields", "2:3: `use` is a keyword, so it cannot name a variant; choose another name", errors: 1, whole: true
+  enum Step
+    use(n: Int)
+    stop
+
+  sub main()
+    print(1)
+
+fail "field type without colon", "4:3: missing `:` between `x` and its type: write `x: Int`", errors: 1, whole: true
+  # A name and its type are joined by `:`, in a field, a parameter, and
+  # a binding; the message puts it in.
+  obj Point
+    x Int
+    y: Int
+
+  sub main()
+    p = Point(x: 1, y: 2)
+    print(p.x)
+
+fail "field type without colon generic", "2:3: missing `:` between `xs` and its type: write `xs: List[?String]`", errors: 1, whole: true
+  obj Bag
+    xs List[?String]
+
+  sub main()
+    print(1)
+
+fail "parameter type without colon", "1:15: missing `:` between `x` and its type: write `x: Int`", errors: 1, whole: true
+  fun f(a: Int, x Int) -> Int
+    a + x
+
+  sub main()
+    print(f(1, 2))
+
+fail "binding type without colon", "2:3: missing `:` between `x` and its type: write `x: Int?`", errors: 1, whole: true
+  sub main()
+    x Int? = 3
+    print(x)
+
+fail "arm arrow before a block after a pattern of two lines", "4:9: an arm whose body is a block below it takes no `=>`: remove the `=>`", errors: 1, whole: true
+  fun f(o: Int) -> Int
+    match o
+      (1,
+       2) =>
+        1
+      _ => 0
+
+  sub main()
+    print(f(1))

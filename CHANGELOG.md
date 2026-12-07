@@ -12,6 +12,21 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 
 ## Unreleased
 
+### Compiler
+
+- **A count over a List's or a slice's elements adds without an overflow test** (`proofs.countFacts`). A counter `c` that is 0 as a `for x in s` starts, and whose one write in the loop is `c += 1` or `c = c + 1` run at most once an iteration (in the body, through blocks, `if` branches, and `match` arms; not in a nested loop, a closure, or a `defer`), is at most the iterations done, so `c + 1 <= s.len` as each iteration starts. The proof pass now knows that, and emit writes the add as `rig.addProven`, which a debug build still asserts; with the add unchecked, LLVM vectorizes the loop. The loop must read `c` nowhere else: a pure count, which is what LLVM vectorizes. A counter the loop also reads gains nothing, and LLVM may then turn the branch around its write into selects the reads wait on, which made bench/hash/map.rig's `str16 remove` 20% slower. A chain's `count` over a List or a slice is that loop (`xs.filter(f).count()`). On the Mac, release, 50 million Ints, `x % 3 == 0`: the hand loop takes 7 ms where it took 96, and `filter(...).count()` 7 ms where it took 98; a range's count, which this does not cover, is unchanged (16 ms). Trig's emitted Zig proves 25 more counters, and bench/hash/map.rig two.
+
+### Diagnostics
+
+- **An arm's `=>` before a block below it** is reported at the `=>`, with the fix: "an arm whose body is a block below it takes no `=>`: remove the `=>` after `.plus`" (it was "unexpected indentation", or the guard's message after `n if n > 0 =>`).
+- **A keyword as a variant's name** is named: "`sub` is a keyword, so it cannot name a variant; choose another name" (it was "unexpected end of block; expected a name").
+- **A name and its type with no `:`** (`x Int` in an object, a parameter list, or a binding) gets the `:` put in: "missing `:` between `x` and its type: write `x: Int`" (it was "expected `==`" or "unexpected name `Int`").
+- **A string literal where another type goes** says what it is: "expected `Int`, got `Static` (a string literal)".
+- **An optional, or a view of one, where its value goes** says how to unwrap it: "expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and use `s`".
+- **A missing field or method of a built-in type** gets the "did you mean" a declared type's gets, over the members no declaration lists: `len` (near `length` and `size` too), `is_empty`, a String's `add`, `push`, `reserve`, `clear`, and the element methods, each offered only on a type that has it: "type `String` has no field `lenght`; did you mean `len`?"; a method near `len` is shown read with no call, `s.len`.
+- **An assignment's target written with a sigil**, `!h.label = s`, is reported with the target unmarked: "an assignment's target takes no `!`: write `h.label = s`" (it was "cannot assign to this expression").
+- **An `if` with no `else` that ends a function returning a value** says so: "this `if` ends a function that returns `Int`, and gives no value when no branch is taken: add an `else` branch, or a value after the `if`", the value offered only where every branch ends with `return` (it was "`if` used as a value requires an `else` branch", at the last branch).
+
 ### Fixed
 
 - **A value known at compile time whose type has its own `print` prints its line whole, with no lock held** (`piecesRunCode`). Emit writes a constructor of constants, `print("outer", P(n: 1), "end")`, as a piece known at compile time, and `print` passed over such pieces when it asked whether printing may run the program's own code, so the method ran under the output lock, in the middle of the line. Its own `print` came out inside the line (`outer inner line` / `P1 end`), a method that printed in a program with tasks, or waited for a task, hung, and one that panicked under `task.isolate` left the lock held, so the next `print` hung. Every piece is now asked; such a line is rendered first, as one of a value made at run time is.

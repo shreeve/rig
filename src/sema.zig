@@ -1877,11 +1877,18 @@ pub const Suggest = struct {
     }
 
     pub fn offer(s: *Suggest, candidate: []const u8) void {
-        if (s.name.len <= 2 or candidate.len == 0 or std.mem.eql(u8, candidate, s.name) or std.mem.eql(u8, candidate, "_")) return;
+        if (std.mem.eql(u8, candidate, s.name)) return;
+        s.offerAs(candidate, candidate);
+    }
+
+    /// `offer` of `spelled`, another language's word for `meant`, which
+    /// is suggested where `spelled` is near: `length` for `len`.
+    pub fn offerAs(s: *Suggest, spelled: []const u8, meant: []const u8) void {
+        if (s.name.len <= 2 or spelled.len == 0 or std.mem.eql(u8, spelled, "_")) return;
         const limit: usize = if (s.name.len >= 6) 2 else 1;
-        const d = editDistance(s.name, candidate, limit) orelse return;
+        const d = editDistance(s.name, spelled, limit) orelse return;
         if (d < s.dist) {
-            s.best = candidate;
+            s.best = meant;
             s.dist = d;
         }
     }
