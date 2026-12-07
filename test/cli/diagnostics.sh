@@ -140,3 +140,20 @@ printf 'pub obj Wrap[T]\n  v: T\n' >lib.rig
 printf 'use lib\n\nsub main()\n  print(lib.Wrap[Int].nope())\n' >main.rig
 out=$("$RIG" check main.rig 2>&1); expect_rc $? 1 "rig check of a missing method of another module's generic"
 expect_has "$out" "lib.rig:1:9:   note: \`lib.Wrap\` declared here" "a declaration note names its file"
+
+# A missing method's "did you mean" offers only the built-in methods its
+# type has: no `write` of text, which is read-only, and no `sum` of a
+# List of text, which adds numbers.
+cat >near.rig <<'EOF2'
+sub main()
+  s = "abc"
+  print(s.rite(0))
+  t = List[?String]()
+  print(t.summ())
+  n = List[Int]()
+  print(n.summ())
+EOF2
+out=$("$RIG" check near.rig 2>&1); expect_rc $? 1 "rig check of missing built-in methods"
+expect_eq "$(grep error: <<<"$out")" "near.rig:3:11: error: type \`Static\` has no method \`rite\`
+near.rig:5:11: error: no method \`summ\` on type \`List\`
+near.rig:7:11: error: no method \`summ\` on type \`List\`; did you mean \`sum\`?" "built-in methods offered by type"

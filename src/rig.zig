@@ -3472,6 +3472,9 @@ pub const Parser = struct {
         if (self.foreignWord(tok)) |d| return d;
         if (self.headerColon(tok)) |d| return d;
         if (self.bareResults(tok)) |d| return d;
+        if (self.arrowBlock(tok)) |d| return d;
+        if (self.keywordMember(tok)) |d| return d;
+        if (self.typeColon(tok)) |d| return d;
         if (self.guardBlock(tok)) |d| return d;
         const message: []const u8 = switch (tok.cat) {
             .err => return .{ .severity = .@"error", .pos = pos, .end = end, .message = switch (lexer.err) {
@@ -3521,6 +3524,160 @@ pub const Parser = struct {
         if (tok.pos > 0 and std.mem.findScalar(u8, "?!^*~", src[tok.pos - 1]) != null) return true;
         const in_brackets = lexer.nesting > 0 and src[lexer.brackets[lexer.nesting - 1]] == '[';
         return in_brackets and (lexer.before_cat == .lbracket or lexer.before_cat == .comma);
+    }
+
+    /// An arm's `=>` with the arm's block below it, `.plus =>`: `=>`
+    /// comes before a statement on the arm's line, and an arm whose body
+    /// is a block ends at its pattern. Reported at the `=>`.
+    fn arrowBlock(self: *Parser, tok: Token) ?diag.Diagnostic {
+        const lexer = &self.base.lexer;
+        if (tok.cat != .indent or lexer.prev_cat != .fat_arrow) return null;
+        const src = self.base.source;
+        const at = lexer.prev_pos;
+        const line = lineStart(src, at);
+        const pattern = std.mem.trimEnd(u8, src[textStart(src, line)..at], " \t");
+        const fix = "an arm whose body is a block below it takes no `=>`: remove the `=>`";
+        // A pattern that starts on an earlier line is not quoted.
+        if (pattern.len == 0 or continuesLine(src, line, pattern)) return .{ .severity = .@"error", .pos = at, .end = at + 2, .message = fix };
+        return .{ .severity = .@"error", .pos = at, .end = at + 2, .message = self.format("{s} after `{s}`", .{ fix, pattern }) };
+    }
+
+    /// Whether `text`, the start of the line at `line`, continues the
+    /// line above: it closes a bracket it did not open, or the line
+    /// above ends in `,` or an open bracket.
+    fn continuesLine(src: []const u8, line: u32, text: []const u8) bool {
+        var depth: i32 = 0;
+        for (text) |c| switch (c) {
+            '(', '[' => depth += 1,
+            ')', ']' => {
+                depth -= 1;
+                if (depth < 0) return true;
+            },
+            else => {},
+        };
+        if (line == 0) return false;
+        const above = std.mem.trimEnd(u8, src[lineStart(src, line - 1) .. line - 1], " \t\r");
+        return above.len > 0 and std.mem.findScalar(u8, ",([", above[above.len - 1]) != null;
+    }
+
+    /// A keyword written as a variant's name, `sub` in `enum Op`, where
+    /// the parse failed. Reported at the keyword.
+    fn keywordMember(self: *Parser, tok: Token) ?diag.Diagnostic {
+        const src = self.base.source;
+        const at = self.failedAt(tok);
+        const line = lineStart(src, at);
+        const start = textStart(src, line);
+        const word = wordAt(src, start);
+        if (word.len == 0 or keyword(word) == null) return null;
+        var after = start + @as(u32, @intCast(word.len));
+        while (after < src.len and (src[after] == ' ' or src[after] == '\t')) after += 1;
+        const next: u8 = if (after < src.len) src[after] else '\n';
+        // The parse failed at the keyword or right after it.
+        if (at < start or at > after) return null;
+        if (!std.mem.startsWith(u8, enclosingHeader(src, line), "enum ") or std.mem.findScalar(u8, "\r\n#(=", next) == null) return null;
+        return .{ .severity = .@"error", .pos = start, .end = start + @as(u32, @intCast(word.len)), .message = self.format("`{s}` is a keyword, so it cannot name a variant; choose another name", .{word}) };
+    }
+
+    /// A name and its type with no `:` between them, `x Int` in an
+    /// object, a parameter list, or a binding, where the parse failed
+    /// on the type or at the end of its line. Reported at the name and
+    /// the type, with the `:` put in.
+    fn typeColon(self: *Parser, tok: Token) ?diag.Diagnostic {
+        const src = self.base.source;
+        const at = self.failedAt(tok);
+        var i = lineStart(src, at);
+        while (i < at) {
+            // A name first on its line, or after `(` or `,`.
+            const begins = blk: {
+                var b = i;
+                while (b > 0 and (src[b - 1] == ' ' or src[b - 1] == '\t')) b -= 1;
+                break :blk b == 0 or src[b - 1] == '\n' or src[b - 1] == '(' or src[b - 1] == ',';
+            };
+            if (!begins or !(std.ascii.isLower(src[i]) or src[i] == '_') or (i > 0 and isIdentCont(src[i - 1]))) {
+                i += 1;
+                continue;
+            }
+            const name = wordAt(src, i);
+            var t = i + @as(u32, @intCast(name.len));
+            // A declaration's word is no name: `obj Wrap(T)`.
+            const declares = for ([_][]const u8{ "obj", "enum", "api", "add", "type", "use" }) |w| {
+                if (std.mem.eql(u8, name, w)) break true;
+            } else false;
+            if (keyword(name) != null or declares or t >= src.len or src[t] != ' ') {
+                i = t;
+                continue;
+            }
+            while (t < src.len and src[t] == ' ') t += 1;
+            const ty = typeTextAt(src, t);
+            if (ty.len > 0 and t <= at and at <= t + ty.len) {
+                return .{ .severity = .@"error", .pos = i, .end = t + @as(u32, @intCast(ty.len)), .message = self.format("missing `:` between `{s}` and its type: write `{s}: {s}`", .{ name, name, ty }) };
+            }
+            i = t;
+        }
+        return null;
+    }
+
+    /// Where the parse failed: at the token (a newline's is the end of
+    /// its line), or, at the end of a block or file, at the end of the
+    /// last real token.
+    fn failedAt(self: *Parser, tok: Token) u32 {
+        return switch (tok.cat) {
+            .outdent, .eof, .indent => self.base.lexer.prev_end,
+            else => tok.pos,
+        };
+    }
+
+    /// The start of the line that holds `at`.
+    fn lineStart(src: []const u8, at: u32) u32 {
+        return if (std.mem.findScalarLast(u8, src[0..@min(at, src.len)], '\n')) |nl| @intCast(nl + 1) else 0;
+    }
+
+    /// The first character after the spaces at `at`.
+    fn textStart(src: []const u8, at: u32) u32 {
+        var p = at;
+        while (p < src.len and (src[p] == ' ' or src[p] == '\t')) p += 1;
+        return p;
+    }
+
+    /// The header of the block that holds the line starting at `line`
+    /// (its text from its first character): the nearest line above it
+    /// that starts left of it, past any `pub`. Empty when there is none.
+    fn enclosingHeader(src: []const u8, line: u32) []const u8 {
+        const col = textStart(src, line) - line;
+        var end = line;
+        while (end > 0) {
+            const start = lineStart(src, end - 1);
+            const first = textStart(src, start);
+            end = start;
+            if (first >= src.len or src[first] == '\n' or src[first] == '\r' or src[first] == '#') continue;
+            if (first - start >= col) continue;
+            var text = src[first..];
+            if (std.mem.startsWith(u8, text, "pub ")) text = src[textStart(src, first + 4)..];
+            return text;
+        }
+        return "";
+    }
+
+    /// The type spelled at `at`, as a name's type is (`Int`, `?String`,
+    /// `List[Int]`, `[]U8`, `*Node?`), or "" when no type starts there:
+    /// one starts with a capital or a type's sigil.
+    fn typeTextAt(src: []const u8, at: u32) []const u8 {
+        var e = at;
+        while (e < src.len and std.mem.findScalar(u8, "?!*~^", src[e]) != null) e += 1;
+        if (e >= src.len or !(std.ascii.isUpper(src[e]) or src[e] == '[')) return "";
+        var depth: u32 = 0;
+        while (e < src.len) : (e += 1) {
+            const c = src[e];
+            if (c == '[') {
+                depth += 1;
+            } else if (c == ']') {
+                if (depth == 0) break;
+                depth -= 1;
+            } else if (depth == 0 and !(isIdentCont(c) or c == '.' or c == '?' or c == '!')) break;
+            if (c == '\n') return "";
+        }
+        if (depth > 0) return "";
+        return src[at..e];
     }
 
     /// A deeper line after a statement that ends in a guard,

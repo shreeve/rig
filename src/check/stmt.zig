@@ -871,6 +871,10 @@ pub fn checkPlaceAssign(self: *Checker, kind: rig.BindingKind, target: Sexp, typ
         if (head == .propagate or head == .propagate_none) {
             _ = try PatternCheck.synthExpr(self, ir.get(target, .value));
             try self.errAt(target, "cannot assign to `{s}`: only a call that returns a write view (`!T`), or that call's `!` or `?`, is assigned through", .{CallCheck.sourceText(self, target)});
+        } else if (head == .write or head == .read or head == .move) {
+            // `!h.label = s`: a place is assigned as it is written.
+            const sigil: []const u8 = if (head == .write) "!" else if (head == .read) "?" else "<";
+            try self.errAt(target, "an assignment's target takes no `{s}`: write `{s} = {s}`", .{ sigil, CallCheck.sourceText(self, ir.get(target, .operand)), CallCheck.sourceText(self, rhs) });
         } else try self.errAt(target, "cannot assign to this expression", .{});
         _ = try PatternCheck.synthExpr(self, rhs);
         return;

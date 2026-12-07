@@ -4724,14 +4724,22 @@ fail "if expr branch types", "incompatible types `Int` and `Static`"
     "no"
   print(x)
 
-fail "if value without else", "5:5: `if` used as a value requires an `else` branch", errors: 1
-  # An `if` used as a value needs an `else`.
+fail "if value without else", "5:3: this `if` ends a function that returns `Int`, and gives no value when no branch is taken", errors: 1
+  # An `if` used as a value needs an `else`: here the last line of a
+  # function that returns a value.
 
   fun f(c: Bool) -> Int
     if c
       1
 
   print(f(true))
+
+fail "if value without else in a binding", "4:5: `if` used as a value requires an `else` branch", errors: 1, whole: true
+  sub main()
+    c = true
+    y = if c
+      1
+    print(y)
 
 test "implicit argument views", '''
   1 1 3 3

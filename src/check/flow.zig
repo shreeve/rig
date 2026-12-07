@@ -50,6 +50,33 @@ pub fn endQuiet(self: *Checker, m: sema.Mark) Error!usize {
     return made;
 }
 
+/// Whether `if` node `node` is the last line of the function body being
+/// checked, or an `else if` of it, so its value is the function's.
+fn endsFunction(self: *Checker, node: Sexp) bool {
+    var at = self.expect.fn_tail;
+    while (at != .nil and at.isKind(.@"if")) : (at = ir.If.@"else"(at)) {
+        if (CompatCheck.sameNode(at, node)) return true;
+    }
+    return false;
+}
+
+/// Whether every branch of the `if` chain that ends the function body
+/// being checked ends with `return`, so a value after the `if` would
+/// be the function's when no branch is taken.
+fn branchesReturn(self: *Checker) bool {
+    var at = self.expect.fn_tail;
+    while (at != .nil and at.isKind(.@"if")) : (at = ir.If.@"else"(at)) {
+        const then = ir.If.then(at);
+        const last = if (then.isKind(.block)) blk: {
+            const stmts = ir.Block.stmts(then);
+            if (stmts.len == 0) return false;
+            break :blk stmts[stmts.len - 1];
+        } else then;
+        if (!last.isKind(.@"return")) return false;
+    }
+    return true;
+}
+
 /// Returns the if's type in value position.
 pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Checker.Position) Error!TypeId {
     const cond = ir.If.cond(node);
@@ -86,7 +113,9 @@ pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Che
         return self.t().void_id;
     }
     if (else_node == .nil) {
-        try self.errAt(then_node, "`if` used as a value requires an `else` branch", .{});
+        if (endsFunction(self, node)) {
+            try self.errAt(node, "this `if` ends a function that returns `{s}`, and gives no value when no branch is taken: add an `else` branch{s}", .{ try self.tyName(self.expect.fn_ret), if (branchesReturn(self)) ", or a value after the `if`" else "" });
+        } else try self.errAt(then_node, "`if` used as a value requires an `else` branch", .{});
         return self.t().invalid_id;
     }
     const else_ty = try elseBranch(self, cond, else_node, expected, position);
