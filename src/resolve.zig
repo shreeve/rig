@@ -3163,7 +3163,7 @@ pub const TypeResolver = struct {
             .parameter => try self.ctx.errAt(node, "`{s}` takes its length from the value given it, and a parameter has none: take a slice, `[]{s}`, or name the length", .{ spelled, elem }),
             .field => try self.ctx.errAt(node, "`{s}` takes its length from the value given it, and a field has none: name the length", .{spelled}),
             .result => try self.ctx.errAt(node, "`{s}` takes its length from the value given it, and a result has none: return a `List[{s}]`, or name the length", .{ spelled, elem }),
-            .other => try self.ctx.errAt(node, "`{s}` takes its length from the value a binding is given, and none is given here: name the length", .{spelled}),
+            .other => try self.ctx.errAt(node, "`{s}` takes its length from a value, and only a binding's annotation is given one: name the length", .{spelled}),
         }
         return self.ctx.types.invalid_id;
     }

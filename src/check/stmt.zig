@@ -630,7 +630,8 @@ pub fn inferredArray(self: *Checker, r: *resolve.TypeResolver, node: Sexp, value
         const arr = switch (self.ctx.types.get(k)) {
             .array => |a| a,
             else => {
-                try self.errAt(value, "`{s}` takes its length from an array, and a `{s}` is not one", .{ spelled, try self.tyName(k) });
+                const name = try self.tyName(k);
+                try self.errAt(value, "`{s}` takes its length from an array, and {s} `{s}` is not one", .{ spelled, CompatCheck.article(name), name });
                 return self.t().invalid_id;
             },
         };
@@ -654,7 +655,10 @@ pub fn inferredArray(self: *Checker, r: *resolve.TypeResolver, node: Sexp, value
         try inferredArray(self, r, elem_node, inner_value, inner_from)
     else
         try r.resolveType(elem_node);
-    if (self.isPoison(elem) or try r.misplacedAt(elem_node, elem, .element)) return self.t().invalid_id;
+    // A row reported, `[_][_]Int = [[], []]`: the rows still go where
+    // an element goes, so the one error is all its value gives.
+    if (self.isPoison(elem)) return self.ctx.intern(.{ .array = .{ .elem = elem, .len = len } });
+    if (try r.misplacedAt(elem_node, elem, .element)) return self.t().invalid_id;
     const ty = try self.ctx.intern(.{ .array = .{ .elem = elem, .len = len } });
     return if (try sema.checkArrayBytes(self.ctx, self.startOf(node), ty)) ty else self.t().invalid_id;
 }
@@ -761,7 +765,13 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     var declared = self.t().unknown_id;
     if (type_node != .nil) {
         var r = self.resolver();
-        declared = if (rig.hasInferredLength(self.ctx.source, type_node)) try inferredArray(self, &r, type_node, rhs, null) else try r.resolveType(type_node);
+        declared = if (rig.hasInferredLength(self.ctx.source, type_node))
+            try inferredArray(self, &r, type_node, rhs, null)
+        else if (rig.innerInferredLength(self.ctx.source, type_node)) |inner| blk: {
+            // `([_]Int)?`: the value is the optional's, not the array's.
+            try self.errAt(inner, "`{s}` takes its length from the value only as a binding's whole type, and here it is within `{s}`: name the length", .{ diag.textOf(self.ctx.source, self.ctx.span(inner)), diag.textOf(self.ctx.source, self.ctx.span(type_node)) });
+            break :blk self.t().invalid_id;
+        } else try r.resolveType(type_node);
         if (try r.misplacedAt(type_node, declared, .binding)) declared = self.t().invalid_id;
         if (!is_decl and sym.ty != self.t().unknown_id and declared != sym.ty) {
             try self.errAt(target, "`{s}` is already a `{s}`; a later assignment cannot re-annotate it", .{ name, try self.tyName(sym.ty) });

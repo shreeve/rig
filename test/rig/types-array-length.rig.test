@@ -86,3 +86,19 @@ fail "array literal bound as a slice", "an array literal is an array, and a `[]I
 
   items: []Item = [.(weight: 1), .(weight: 2)]
   print(items.len)
+
+fail "array length from an empty row", "`[_]Int` takes its length from the value given it, and `[]` has none: name the length, `[0]Int`", errors: 1
+  g: [_][_]Int = [[], []]
+  print(g)
+
+fail "array length of a closure parameter", "`[_]Int` takes its length from the value given it, and a parameter has none: take a slice, `[]Int`, or name the length", errors: 1
+  f = |xs: [_]Int| xs.len
+  print(f([1]))
+
+fail "array length within an optional", "`[_]Int` takes its length from the value only as a binding's whole type, and here it is within `([_]Int)?`: name the length", errors: 1
+  a: ([_]Int)? = [1, 2]
+  print(a)
+
+fail "array length from a number", "`[_]Int` takes its length from an array, and an `Int` is not one", errors: 1
+  a: [_]Int = 3
+  print(a)

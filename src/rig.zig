@@ -339,6 +339,20 @@ pub fn hasInferredLength(source: []const u8, t: Sexp) bool {
     return t.isKind(.array_type) and hasInferredLength(source, ir.ArrayType.type(t));
 }
 
+/// The first `[_]T` spelled inside type `t` but not as its own array
+/// chain (`([_]Int)?`, `List[[_]Int]`), which no value gives a length.
+pub fn innerInferredLength(source: []const u8, t: Sexp) ?Sexp {
+    if (hasInferredLength(source, t)) return null;
+    return findInferredLength(source, t);
+}
+
+fn findInferredLength(source: []const u8, t: Sexp) ?Sexp {
+    if (inferredLength(source, t)) return t;
+    if (t != .list) return null;
+    for (t.items()) |c| if (findInferredLength(source, c)) |f| return f;
+    return null;
+}
+
 /// Whether range `r`, a `..` or a range pattern, includes its end:
 /// `a..=b`.
 pub fn isInclusive(r: Sexp) bool {
