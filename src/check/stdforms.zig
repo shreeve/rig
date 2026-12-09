@@ -256,6 +256,13 @@ pub fn synthCallInner(self: *Checker, node: Sexp) Error!TypeId {
 
     // `f[...](args)`, `Wrap[Int](args)`: compile-time arguments.
     var ct: ?Sexp = null;
+    // `max[Int](a, b)`: the built-in infers its type from its arguments.
+    if (rig.isBracketList(callee)) {
+        const named = ir.get(callee, .object);
+        if (named == .src and CallCheck.lookupQuiet(self, named) == null) if (std.meta.stringToEnum(sema.Extreme, self.text(named))) |op| {
+            return CallCheck.badCall(self, args, callee, "`{s}` takes no compile-time arguments: its type is its arguments', `{s}`", .{ @tagName(op), extremeForm(op) });
+        };
+    }
     if (rig.isBracketList(callee)) if (try CallCheck.instTarget(self, ir.get(callee, .object))) |target| switch (target) {
         .generic => |nt| return if (nt.ref(self.ctx) == self.ctx.builtins.simd)
             simdConvert(self, try CallCheck.typeInstance(self, callee, nt), args, self.startOf(callee))
@@ -284,6 +291,7 @@ pub fn synthCallInner(self: *Checker, node: Sexp) Error!TypeId {
             if (std.meta.stringToEnum(Output, name)) |to| return checkPrint(self, node, args, to);
             if (std.mem.eql(u8, name, "String")) return checkStringNew(self, node, args);
             if (std.mem.eql(u8, name, "swap")) return CallCheck.checkSwap(self, node, callee, args);
+            if (std.meta.stringToEnum(sema.Extreme, name)) |op| if (ct == null) return extremeCall(self, node, callee, op, args);
             if (resolve.isNumericTypeName(name)) {
                 try self.ctx.record(.builtins, node, .conversion);
                 var r = self.resolver();
@@ -1121,6 +1129,216 @@ pub fn orderCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, pos: u
     return try noteMethod(self, callee, .read, order_ty);
 }
 
+/// How a call of the built-in `op` is written, for messages.
+pub fn extremeForm(op: sema.Extreme) []const u8 {
+    return switch (op) {
+        .max => "max(a, b)",
+        .min => "min(a, b)",
+        .clamp => "clamp(x, lo, hi)",
+    };
+}
+
+/// `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`, the built-in
+/// functions a name calls unless a declaration hides it, typed as if
+/// `fun max[T: Ord](a: T, b: T) -> T`: `T` is inferred from the
+/// arguments as for any generic call, a literal taking the other side's
+/// type, and may be a float too (`extremeType`). Each argument is taken
+/// as a parameter of type `T` takes it, and the result is one of them,
+/// so it views what they view. What the call is is recorded
+/// (`SemContext.builtinOf`) for lowering and emit.
+pub fn extremeCall(self: *Checker, call: Sexp, callee: Sexp, op: sema.Extreme, args: []const Sexp) Error!TypeId {
+    const name = @tagName(op);
+    const n: usize = if (op == .clamp) 3 else 2;
+    const kwarg = for (args) |a| {
+        if (a.isKind(.kwarg)) break true;
+    } else false;
+    if (args.len != n or kwarg) {
+        if (op == .clamp) return CallCheck.badCall(self, args, callee, "`clamp` takes a value and two bounds of one type: `clamp(x, lo, hi)`", .{});
+        return CallCheck.badCall(self, args, callee, "`{s}` takes two values of one type: `{s}`", .{ name, extremeForm(op) });
+    }
+    const pos = callee.src.pos;
+    const t_ref = self.ctx.builtins.extreme_t;
+    const tv = try self.ctx.intern(.{ .type_var = t_ref });
+    const declared: []const TypeId = &.{ tv, tv, tv };
+    const names: []const []const u8 = if (op == .clamp) &.{ "x", "lo", "hi" } else &.{ "a", "b" };
+    const info: Checker.ParamInfo = .{ .names = names };
+    // Beside a type parameter, a literal is one of its values, as beside
+    // `<` (below): `T` is inferred from the other arguments.
+    var typed: [3]Sexp = undefined;
+    var typed_n: usize = 0;
+    var generic_arg = false;
+    for (args) |a| {
+        const at = try CallCheck.argType(self, a);
+        if (at == self.t().int_literal_id or at == self.t().float_literal_id) continue;
+        if (self.ctx.types.get(sema.unwrapViews(self.ctx, at)) == .type_var) generic_arg = true;
+        typed[typed_n] = a;
+        typed_n += 1;
+    }
+    const inferred_from = if (generic_arg and typed_n < n) typed[0..typed_n] else args;
+    const saved = self.expect.no_brackets;
+    self.expect.no_brackets = true;
+    const from_generic: FunctionType = .{ .params = declared[0..inferred_from.len], .returns = tv, .is_sub = false, .ct_params = &.{tv}, .ct_syms = &.{t_ref} };
+    const inferred = (try CallCheck.inferCallTypeArgs(self, from_generic, &.{t_ref}, inferred_from, .{ .names = names[0..inferred_from.len] }, 0, name, pos)) orelse {
+        self.expect.no_brackets = saved;
+        return CallCheck.skipCall(self, args);
+    };
+    self.expect.no_brackets = saved;
+    const ty = inferred[0];
+    if (!try extremeType(self, self.startOf(callee), ty, op, name)) return CallCheck.skipCall(self, args);
+    try self.ctx.record(.builtins, call, .{ .extreme = op });
+    const params = try self.ctx.arena.allocator().alloc(TypeId, n);
+    @memset(params, ty);
+    // A literal beside a type parameter is one of its values, as beside
+    // `<`: every instance must hold it.
+    if (self.ctx.types.get(ty) == .type_var) for (args, params) |a, *p| {
+        const at = try CallCheck.argType(self, a);
+        if (at != self.t().int_literal_id and at != self.t().float_literal_id) continue;
+        try ExprCheck.requireHoldsLiteral(self, ty, at, a, self.startOf(a), name);
+        p.* = at;
+    };
+    const f: FunctionType = .{ .params = params, .returns = ty, .is_sub = false };
+    try noteCallee(self, f);
+    self.expect.view_call = true;
+    try CallCheck.checkArgs(self, args, f, info, name, pos, .{ .origins = .{ .stores = 0 }, .declared = params });
+    return ty;
+}
+
+/// Whether `ty` is a type `max`, `min`, and `clamp` (`op`, spelled
+/// `what`) take: one that provides `Ord`, a float, or a type parameter
+/// whose bounds or instances order it (`<` orders a number, a float as
+/// IEEE 754 does, so a `[T: Num]` body may call them). A float's read
+/// view, `max(?a, ?b)`, is read as its value, as beside `<`. Reports a
+/// type they do not take, at `at`.
+fn extremeType(self: *Checker, at: u32, ty: TypeId, op: sema.Extreme, what: []const u8) Error!bool {
+    if (self.isPoison(ty)) return false;
+    const value = sema.unwrapViews(self.ctx, ty);
+    switch (self.ctx.types.get(value)) {
+        .type_var => |tv| {
+            try ExprCheck.require(self, self.ctx.localSym(tv), if (value == ty) .ordered else .order, at, what);
+            return true;
+        },
+        .float, .float_literal => if (value == ty) return true,
+        else => {},
+    }
+    const lack = (try sema.lacks(self.ctx, value, .Ord)) orelse return true;
+    const count = if (op == .clamp) "three" else "two";
+    try self.err(at, "`{s}` takes {s} values of a type that provides `Ord`, or {s} floats, and `{s}` cannot be ordered{s}", .{ what, count, count, try self.tyName(value), try sema.lackDetail(self.ctx, self.ctx.arena.allocator(), value, .Ord, lack) });
+    return false;
+}
+
+/// `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)` of a type that
+/// provides `Ord` and declares no method of the name: the built-in
+/// function, with self its first argument (`max(a, b)`). A literal self
+/// takes the arguments' type, as in `max(3, U8(4))`. A self that copies,
+/// a view among them, is read, as a float's is (`floatCall`), and a view
+/// of a value that copies is read as the value; an owned one is taken,
+/// as a `<@` method takes it. A float's are its own. Null when `method`
+/// names none of them.
+pub fn extremeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    const op = std.meta.stringToEnum(sema.Extreme, method) orelse return null;
+    // A bound API's own method is the type parameter's (`typeParamCall`).
+    switch (self.ctx.types.get(sema.unwrapViews(self.ctx, obj_ty))) {
+        .type_var => |tv| {
+            const psym = sema.symbolAt(self.ctx, tv).*;
+            if (sema.hasBounds(psym) and (try apiMethodsIn(self, psym.user_apis, method)).len > 0) return null;
+        },
+        else => {},
+    }
+    const n: usize = if (op == .clamp) 3 else 2;
+    const names: []const []const u8 = if (op == .clamp) &.{ "lo", "hi" } else &.{"other"};
+    var ty = obj_ty;
+    if (ty == self.t().int_literal_id) {
+        ty = self.t().int_id;
+        if (args.len == n - 1) {
+            const t_ref = self.ctx.builtins.extreme_t;
+            const tv = try self.ctx.intern(.{ .type_var = t_ref });
+            const declared: []const TypeId = &.{ tv, tv };
+            const generic: FunctionType = .{ .params = declared[0 .. n - 1], .returns = tv, .is_sub = false, .ct_params = &.{tv}, .ct_syms = &.{t_ref} };
+            const saved = self.expect.no_brackets;
+            defer self.expect.no_brackets = saved;
+            self.expect.no_brackets = true;
+            const inferred = (try CallCheck.inferCallTypeArgs(self, generic, &.{t_ref}, args, .{ .names = names }, 0, method, pos)) orelse return try CallCheck.skipCall(self, args);
+            // A number type; another is reported as the argument's
+            // mismatch with an `Int` self.
+            if (inferred[0] != self.t().int_literal_id and (sema.isNumeric(self.ctx, inferred[0]) or inferred[0] == self.t().float_literal_id)) ty = inferred[0];
+        }
+        if (ty == self.t().float_literal_id) ty = self.t().float_id;
+        try ViewCheck.recordLiteralType(self, obj, ty);
+        try BuiltinCheck.checkLiteralFits(self, obj, ty);
+    }
+    switch (self.ctx.types.get(ty)) {
+        .read_view, .write_view => |inner| if (sema.moves(self.ctx, inner) == .no) {
+            ty = inner;
+        },
+        else => {},
+    }
+    if (!try extremeType(self, pos, ty, op, method)) return try CallCheck.skipCall(self, args);
+    // A type parameter's own `max`, which an instance's type may
+    // declare, would be called by concrete code; the body's is the
+    // built-in, so such an instance is rejected.
+    switch (self.ctx.types.get(sema.unwrapViews(self.ctx, ty))) {
+        .type_var => |tv| try ExprCheck.require(self, self.ctx.localSym(tv), .{ .extreme = op }, pos, method),
+        else => {},
+    }
+    const params = try self.ctx.arena.allocator().alloc(TypeId, n);
+    @memset(params, ty);
+    // A literal argument beside a type parameter is one of its values,
+    // as in `max(a, 0)`.
+    if (self.ctx.types.get(ty) == .type_var and args.len == n - 1) for (args, params[1..]) |a, *p| {
+        if (a.isKind(.kwarg)) continue;
+        const at = try CallCheck.argType(self, a);
+        if (at != self.t().int_literal_id and at != self.t().float_literal_id) continue;
+        try ExprCheck.requireHoldsLiteral(self, ty, at, a, self.startOf(a), method);
+        p.* = at;
+    };
+    try noteCallee(self, .{ .params = params, .returns = ty, .is_sub = false });
+    // A self that copies is read, as a `?@` method's is, and a view is
+    // read through, as a `?@` method of what it views is; an owned self
+    // is taken, as a `<@` method's is.
+    const mode: sema.SelfMode = if (sema.moves(self.ctx, ty) == .no) .read else .value;
+    // A self that is or holds a view: the function form, whose result
+    // views what either argument views.
+    if (mode == .read and sema.mayHoldView(self.ctx, ty)) {
+        const gpa = self.ctx.arena.allocator();
+        var call: std.ArrayList(u8) = .empty;
+        const bare = CompatCheck.stripSigil(obj);
+        const view: []const u8 = if (obj.isKind(.read) or (bare.isKind(.read))) "?" else "";
+        try call.print(gpa, "{s}({s}{s}", .{ method, view, try ViewCheck.plainText(self, if (bare.isKind(.read)) ir.get(bare, .operand) else bare) });
+        for (args) |a| try call.print(gpa, ", {s}", .{CallCheck.sourceText(self, a)});
+        try call.append(gpa, ')');
+        return try CallCheck.badCall(self, args, pos, "`{s}` of views is the function, whose result views what either argument views: write `{s}`", .{ method, call.items });
+    }
+    const recv = switch (self.ctx.types.get(ty)) {
+        .read_view => ty,
+        else => if (mode == .read) try self.ctx.intern(.{ .read_view = ty }) else ty,
+    };
+    _ = try noteMethod(self, callee, mode, ty);
+    const misplaced = try ViewCheck.checkSelfSigil(self, obj, mode, ty, method);
+    if (mode == .value) try ViewCheck.recordUse(self, obj, .take);
+    if (mode == .read and !misplaced and !ViewCheck.hands(self, obj).hasStorage()) try ViewCheck.readLeaf(self, obj);
+    if (!misplaced) {
+        const saved_of = self.expect.self_of;
+        defer self.expect.self_of = saved_of;
+        self.expect.self_of = callee;
+        const kind: CompatCheck.SelfTypeKind = switch (self.ctx.types.get(obj_ty)) {
+            .read_view => .read_view,
+            .write_view => .write_view,
+            else => .other,
+        };
+        try ViewCheck.checkSelfMode(self, obj, mode, kind, method, pos, ty);
+    }
+    const rest: FunctionType = .{ .params = params[1..], .returns = ty, .is_sub = false };
+    self.expect.view_call = true;
+    self.expect.view_recv = recv;
+    try CallCheck.checkArgs(self, args, rest, .{ .names = names }, method, pos, .{ .has_self = true, .origins = .{ .stores = 0 }, .declared = params[1..] });
+    try self.ctx.record(.builtin_calls, callee, switch (op) {
+        .max => .max,
+        .min => .min,
+        .clamp => .clamp,
+    });
+    return ty;
+}
+
 /// `!h.add(x)`: the hash of `x`, any value that provides `Hash`, mixed
 /// into the hash a Hasher makes. `x` is only read.
 pub fn hasherAdd(self: *Checker, callee: Sexp, obj: Sexp, pos: u32, args: []const Sexp) Error!TypeId {
@@ -1206,7 +1424,16 @@ pub fn floatCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
     const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return null;
     if (!op.isFloat()) return null;
     var value = sema.unwrapViews(self.ctx, obj_ty);
-    if (value == self.t().float_literal_id) value = self.t().float_id;
+    if (value == self.t().float_literal_id) {
+        value = self.t().float_id;
+        // A literal self takes the argument's float type, as in
+        // `max(3.0, F32(1))`.
+        if (op != .total_order and args.len >= 1) {
+            const at = sema.unwrapViews(self.ctx, try CallCheck.argType(self, if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]));
+            if (self.ctx.types.get(at) == .float) value = at;
+        }
+        try ViewCheck.recordLiteralType(self, obj, value);
+    }
     if (self.ctx.types.get(value) != .float) return null;
     if (ViewCheck.isSelfSigil(self, obj)) try ViewCheck.misplacedSigil(self, obj, method, "does not consume `self`");
     _ = try ViewCheck.readThrough(self, obj, obj_ty, value);
@@ -1247,6 +1474,13 @@ pub fn numberTypeCall(self: *Checker, callee: Sexp, obj: Sexp, target: TypeId, m
         try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = target, .num = target });
         return target;
     }
+    // `Int.max(3, 4)`: a type's limit called as the built-in `max`.
+    if (std.meta.stringToEnum(sema.Extreme, method)) |op| if (op != .clamp) {
+        const gpa = self.ctx.arena.allocator();
+        const call = if (args.len == 2) try std.fmt.allocPrint(gpa, "{s}({s}, {s})", .{ method, CallCheck.sourceText(self, args[0]), CallCheck.sourceText(self, args[1]) }) else extremeForm(op);
+        const words: [2][]const u8 = if (op == .max) .{ "largest", "larger" } else .{ "smallest", "smaller" };
+        return CallCheck.badCall(self, args, pos, "`{s}.{s}` is the {s} {s}; for the {s} of two, write `{s}`", .{ shown, method, words[0], shown, words[1], call });
+    };
     if ((is_wrap and tt != .int) or (is_bits and tt != .float) or !(is_wrap or is_bits)) {
         const fns: []const u8 = if (tt == .int) "`wrap`" else "`from_bits`, `nan`, and `inf`";
         return CallCheck.badCall(self, args, pos, "`{s}` has no function `{s}`; its function is {s}, and its limits are `{s}.min` and `{s}.max`", .{ shown, method, fns, shown, shown });
@@ -3332,6 +3566,11 @@ pub fn chainArgs(self: *Checker, callee: Sexp, name: []const u8, args: []const S
         return false;
     };
     if (args.len != want.n) {
+        // `xs.max(ys)`: the larger of two is the built-in function.
+        if (want.n == 0 and args.len == 1 and (std.mem.eql(u8, name, "max") or std.mem.eql(u8, name, "min"))) {
+            try self.errAt(ir.Member.name(callee), "`{s}` in a chain takes nothing: `xs.{s}()` is its {s} item; for the {s} of two, write `{s}({s}, {s})`", .{ name, name, if (name[1] == 'a') "largest" else "smallest", if (name[1] == 'a') "larger" else "smaller", name, CallCheck.sourceText(self, ir.Member.object(callee)), CallCheck.sourceText(self, args[0]) });
+            return false;
+        }
         try self.errAt(ir.Member.name(callee), "`{s}` in a chain takes {s}", .{ name, want.what });
         return false;
     }

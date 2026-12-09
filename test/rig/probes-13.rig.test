@@ -257,9 +257,9 @@ test "r3-s36-containers-l08 math min text", '''
   2
   a
 '''
-  print(math.min(3, 2))
+  print(min(3, 2))
   s = "b"
-  print(math.min(s, "a"))
+  print(min(s, "a"))
 
 test "r3-s36-containers-o02 order more", '''
   value self-vec

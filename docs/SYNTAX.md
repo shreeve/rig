@@ -291,8 +291,8 @@ not in Rig, such as Zig's `var` and `fn`, are ordinary names.
 
 The built-in types `Cell`, `List`, `String`, `Signal`, `Simd`, and
 `Endian` are reserved names. The built-in types `Map`, `Set`, `Table`,
-`Slot`, `Order`, `Hasher`, and `Printer`, and the built-in functions `print`, `warn`, and
-`swap`, are names a declaration may hide.
+`Slot`, `Order`, `Hasher`, and `Printer`, and the built-in functions `print`, `warn`,
+`swap`, `max`, `min`, and `clamp`, are names a declaration may hide.
 
 ## 4. Literals
 
@@ -775,7 +775,7 @@ sign -1
   -> ?String from s keeps s`, `sub save(p: !Page, s: ?String)!
   keeps s` ([CORE sentence 7](CORE.md#2-the-core-in-ten-sentences)).
 - Compile-time parameters go in brackets after the name:
-  `fun max[T](a: T, b: T) -> T`, `sub show[n: Int]()`
+  `fun larger[T](a: T, b: T) -> T`, `sub show[n: Int]()`
   ([Generics](#generics-and-compile-time-parameters)).
 - A marker before `fun` or `sub` says how calls compile, and changes no
   meaning: `inline fun number(s: ?String, i: Int) -> Num` inlines the
@@ -1080,8 +1080,8 @@ one ([SPEC, Bounds](../SPEC.md#bounds)). There is no `<T>` and no
 | | Declared | Used |
 |---|---|---|
 | generic type | `obj Pair[T, U]`, `enum Option[T]` | `Pair[Int, ?String]`, `Pair(first: 1, second: "x")`, `Option[Int].some(7)` |
-| generic function | `fun max[T](a: T, b: T) -> T` | `max(3, 7)`, `max[Float](1, 2)` |
-| with bounds | `fun max[T: Ord](a: T, b: T) -> T`, `obj Index[K: Hash + Print]` | `max(3, 7)` |
+| generic function | `fun larger[T](a: T, b: T) -> T` | `larger(3, 7)`, `larger[Float](1, 2)` |
+| with bounds | `fun larger[T: Ord](a: T, b: T) -> T`, `obj Index[K: Hash + Print]` | `larger(3, 7)` |
 | generic method | `fun map[U](?@, f: fun(T) -> U) -> Wrap[U]` | `b.map(label)` |
 | compile-time value | `fun check[mode: Mode](n: Int)` | `check[.strict](5)` |
 | both | `sub rep[T, n: Int](x: T)` | `rep[?String, 3]("hi")` |
@@ -1106,7 +1106,7 @@ obj Wrap[T]
   fun map[U](?@, f: fun(T) -> U) -> Wrap[U]
     Wrap(v: f(@v))
 
-fun max[T](a: T, b: T) -> T
+fun larger[T](a: T, b: T) -> T
   a if a > b else b
 
 sub rep[T, n: Int](x: T)
@@ -1118,7 +1118,7 @@ fun label(n: Int) -> ?String
 
 sub main()
   b = Wrap(v: 12)
-  print(b.map(label).v, max(3, 7), max[Float](1, 2))
+  print(b.map(label).v, larger(3, 7), larger[Float](1, 2))
   rep[?String, 2]("hi")
 ```
 

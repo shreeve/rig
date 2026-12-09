@@ -49,7 +49,7 @@ fun total[n: Int](xs: [n]Int) -> Int
 fun minutes(t: ?*Tape) -> Int
   t.minutes
 
-fun max[T](a: T, b: T) -> T
+fun larger[T](a: T, b: T) -> T
   a if a > b else b
 
 fun pick[T](a: T, b: T, first: Bool) -> T
@@ -62,12 +62,12 @@ sub main()
   !tapes.push(*Tape(label: "jazz", minutes: 45))
   !tapes.push(*Tape(label: "rock", minutes: 38))
   lengths =! tapes.map(minutes)
-  print(lengths.items, max(lengths.items[0], lengths.items[1]))
+  print(lengths.items, larger(lengths.items[0], lengths.items[1]))
   spare =! pick(Tape(label: "demo", minutes: 3), Tape(label: "blank", minutes: 0), false)
   print("spare", spare.label)
   if !tapes.pop() as t
     print("played", t.label)
-  print("left", tapes.items.len, max[Float](1, 2))
+  print("left", tapes.items.len, larger[Float](1, 2))
   recent = Ring[Int, HISTORY](items: [HISTORY of 0])
   for m in [45, 38, 60, 12]
     !recent.put(m)

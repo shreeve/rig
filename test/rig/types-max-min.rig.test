@@ -1,0 +1,343 @@
+# types: the built-in functions `max(a, b)`, `min(a, b)`, and
+# `clamp(x, lo, hi)`, and their methods `a.max(b)`, `a.min(b)`, and
+# `x.clamp(lo, hi)` on every type that provides `Ord`.
+
+
+test "max min numbers", "9 3 5 1.0 200 -4"
+  # Two values of one type; a literal takes the other side's type.
+
+  x = I8(5)
+  print(max(3, 9), min(3, 9), max(-1, x), min(2.5, 1), max(U8(200), 7), min(-4, 0))
+
+test "max min float nan loses", "1.5 1.5 -2.0 2.5 true"
+  # Of floats, a NaN loses to a number, whichever side it is on, as a
+  # float's own `a.max(b)`; two NaNs give a NaN.
+
+  nan = Float.nan()
+  both = max(nan, nan)
+  print(max(nan, 1.5), max(1.5, nan), min(nan, -2.0), max(F32(1.5), 2.5), both != both)
+
+test "max min ordered types", '''
+  pear fig .large .medium true
+  [1, 3] 3 none 10
+'''
+  # Text, enums, `Bool`, arrays, optionals, and objects whose header
+  # names `Ord`, ordered as `<` orders them.
+
+  enum Size: Ord
+    small
+    medium
+    large
+
+  obj Version: Ord
+    major: Int
+    minor: Int
+
+  a: Int? = none
+  b: Int? = 3
+  print(max("pear", "fig"), min("pear", "fig"), max(Size.small, .large), min(.large, Size.medium), max(false, true))
+  print(max([1, 2], [1, 3]), max(a, b), min(a, b), max(Version(major: 1, minor: 2), Version(major: 1, minor: 10)).minor)
+
+test "max min ties give a", "a a a"
+  # Two values `<` calls equal: `a`, the first, comes back.
+
+  obj P: Ord
+    key: Int
+    tag: Static
+
+    fun order(?@, other: ?P) -> Order
+      @key.order(?other.key)
+
+  p = P(key: 1, tag: "a")
+  q = P(key: 1, tag: "b")
+  print(max(p, q).tag, min(p, q).tag, clamp(p, q, q).tag)
+
+test "max min views and owners", '''
+  pear fig
+  b
+  b
+'''
+  # Of views, the result views either side; owned values move in, and
+  # the one that loses is dropped.
+
+  s = String("pear")
+  t = String("fig")
+  m = max(?s, ?t)
+  print(m, min(?s, ?t))
+  print(max(String("ab"), String("b")))
+  u = String("a")
+  v = String("b")
+  print(max(<u, <v))
+
+test "clamp", "10 0 4 5 .medium 1.0 k 0.5"
+  # `lo` below `lo`, `hi` above `hi`, and `x` otherwise.
+
+  enum Size: Ord
+    small
+    medium
+    large
+
+  print(clamp(15, 0, 10), clamp(-3, 0, 10), clamp(4, 0, 10), clamp(5, 5, 5), clamp(Size.large, Size.small, Size.medium), clamp(2.5, 0.0, 1.0), clamp("m", "a", "k"), clamp(0.5, 0, 1))
+
+bomb "clamp bounds", "clamp: the low bound is above the high bound"
+  # No value lies between bounds the wrong way round.
+
+  print(clamp(5, 10, 1))
+
+bomb "clamp bounds of text", "clamp: the low bound is above the high bound"
+  # So for any ordered type.
+
+  print(clamp("m", "z", "a"))
+
+test "max min methods chain", '''
+  9 3 10 4
+  .large pear 2.5
+'''
+  # `a.max(b)` is `max(a, b)`, so a chain takes the largest of several.
+
+  enum Size: Ord
+    small
+    medium
+    large
+
+  a = 3
+  s = Size.small
+  print(a.max(9).max(4), a.min(9), 15.clamp(0, 10), I8(4).max(-2))
+  print(s.max(.large), "fig".max("pear"), 1.5.max(2.5))
+
+test "max min in generic bodies", "5 1.5 c 7"
+  # A `[T: Num]` body takes floats and integers alike; a `[T: Ord]` one
+  # any ordered type.
+
+  fun biggest[T: Copy + Num](a: T, b: T, c: T) -> T
+    max(a, max(b, c))
+
+  fun top[T: Ord + Copy](a: T, b: T, c: T) -> T
+    max(a, b).max(c)
+
+  print(biggest(1, 5, 3), biggest(1.5, Float.nan(), 0.5), top("a", "c", "b"), top(3, 7, 5))
+
+test "a local named max hides the built-in", "4 7"
+  # A parameter or local named `max` is no error; the name is its, in
+  # its body.
+
+  fun limit(x: Int, max: Int) -> Int
+    x if x < max else max
+
+  max = 7
+  print(limit(9, 4), max)
+
+test "a module's own max hides the built-in", "3"
+  # Its own function is the one called.
+
+  fun max(a: Int, b: Int) -> Int
+    a + b
+
+  print(max(1, 2))
+
+test "a type's own max, min, and clamp methods stay its own", "own max 2 own min 1 own clamp 9"
+  # An ordered type that declares methods by these names keeps them: the
+  # built-in methods are for types that declare none.
+
+  obj Score: Ord
+    n: Int
+
+    fun max(?@, other: ?Score) -> ?String
+      "own max"
+
+    fun min(?@, other: ?Score) -> ?String
+      "own min"
+
+    fun clamp(?@, lo: Int, hi: Int) -> ?String
+      "own clamp"
+
+  a = Score(n: 1)
+  b = Score(n: 2)
+  print(a.max(?b), max(a, b).n, a.min(?b), min(a, b).n, a.clamp(0, 1), max(4, 9))
+
+code "max of numbers lowers to @max", "@max("
+  a = 3
+  b = 9
+  print(max(a, b))
+
+code "min of floats lowers to @min", "@min("
+  a = 3.5
+  b = 9.5
+  print(min(a, b))
+
+fail "max hidden by a local", "2:7: `max` is an `Int` here, not a function: it hides the built-in `max(a, b)`; rename it to call the built-in"
+  max = 3
+  print(max(1, 2))
+
+fail "max of two types", "conflicting types for `T` in the call to `max`"
+  print(max(1, "a"))
+
+fail "max of an unordered object", "4:7: `max` takes two values of a type that provides `Ord`, or two floats, and `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`"
+  obj Point
+    x: Int
+
+  print(max(Point(x: 1), Point(x: 2)).x)
+
+fail "max of optional floats", "`max` takes two values of a type that provides `Ord`, or two floats, and `Float?` cannot be ordered"
+  a: Float? = 1.0
+  print(max(a, a))
+
+test "max of float views", "2.5 1.5 1.5"
+  # A float's read view is read as its value, as beside `<`, and a NaN
+  # still loses.
+
+  a = 1.5
+  b = Float.nan()
+  c = 2.5
+  print(max(?a, ?c), min(?b, ?a), (?a).max(?b))
+
+fail "max arity", "`max` takes two values of one type: `max(a, b)`", "`min` takes two values of one type: `min(a, b)`", "`clamp` takes a value and two bounds of one type: `clamp(x, lo, hi)`", "`max` takes two values of one type: `max(a, b)`", errors: 4
+  print(max(1))
+  print(min(1, 2, 3))
+  print(clamp(1, 2))
+  print(max(a: 1, b: 2))
+
+fail "max method of an unordered object", "`max` takes two values of a type that provides `Ord`, or two floats, and `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`"
+  obj Point
+    x: Int
+
+  p = Point(x: 1)
+  print(p.max(Point(x: 2)).x)
+
+fail "math max is built in", "no member `max` in module `math`; `max` is built in, with no `use`: `max(a, b)`"
+  use std.math
+
+  print(math.max(1, 2))
+
+fail "max with compile-time arguments", "`max` takes no compile-time arguments: its type is its arguments', `max(a, b)`"
+  print(max[Int](1, 2))
+
+fail "a type's limit called as max", "2:11: `Int.max` is the largest Int; for the larger of two, write `max(3, 4)`", "`U8.min` is the smallest U8; for the smaller of two, write `min(x, 2)`", "`Float.max` is the largest Float", errors: 3
+  x: U8 = 1
+  print(Int.max(3, 4), U8.min(x, 2), Float.max(1.0, 2.0))
+
+test "max method of a read view and of a literal", "5 4 3.0"
+  # A read self that copies is read, a view of one through it; a literal
+  # self takes the argument's type, as in `max(3, U8(4))`.
+
+  a = 5
+  u: U8 = 3.max(U8(4))
+  print((?a).max(1), u, 3.max(2.5))
+
+fail "max method of views", "2:5: `max` of views is the function, whose result views what either argument views: write `max(a, b)`"
+  fun pick(a: ?String, b: ?String) -> ?String
+    a.max(b)
+
+  s = String("pear")
+  t = String("fig")
+  print(pick(?s, ?t))
+
+fail "max of views keeps them", "cannot change `s` while a read view of it is still in use"
+  # The result views what either argument views.
+
+  s = String("pear")
+  t = String("fig")
+  v = ?s
+  r = max(v, ?t)
+  !s.push("x")
+  print(r)
+
+fail "max offers no brackets", "cannot infer `T` for `max` from its arguments or the type expected of its result; give an argument a type"
+  print(max(none, none))
+
+test "max of a literal in a generic body", "0 2.5"
+  # Beside a `T`, a literal is a `T`, as beside `<`.
+
+  fun clip[T: Copy + Num](a: T) -> T
+    max(a, 0)
+
+  print(clip(-3), clip(2.5))
+
+fail "max literal a generic instance cannot hold", "`clip[U8]` cannot use `T = U8`: the generic body applies `max` to a `T` and the literal `300`, which `U8` cannot hold"
+  fun clip[T: Copy + Num](a: T) -> T
+    max(a, 300)
+
+  print(clip(U8(3)))
+
+fail "max method of a type whose max is its own function", "`Duration.max()` is a function of the type, not a method; for the larger of two, write `max(d, e)`", "`max` in a chain takes nothing: `xs.max()` is its largest item; for the larger of two, write `max(a, b)`", errors: 2
+  use std.time
+
+  d = time.duration(1)
+  e = time.duration(2)
+  print(d.max(e))
+  a = [1, 2]
+  b = [3, 4]
+  print(a.max(b), b)
+
+fail "max method in a generic body of a type with its own max", "`top[Score]` cannot use `T = Score`: the generic body calls the built-in `max` as a method of a `T`, and `Score` declares its own `max`, which the method call would mean for a `Score`: write `max(a, b)` for the built-in"
+  # A body's `a.max(b)` is the built-in, which concrete code would not
+  # call for a type with its own `max`: such an instance is rejected.
+
+  obj Score: Ord
+    n: Int
+
+    fun max(?@, other: ?Score) -> Int
+      7
+
+  fun top[T: Ord + Copy](a: T, b: T) -> T
+    a.max(b)
+
+  print(top(3, 4), top(Score(n: 1), Score(n: 2)).n)
+
+fail "max method of a literal and another type", "2:13: type mismatch: expected `Int`, got `Bool`", "type mismatch: expected `Int`, got `String`", errors: 2
+  # A literal self takes a number type from its argument, and no other.
+  print(3.max(true))
+  print(3.max(String("a")))
+
+test "max method of a bound api", "105 105 3"
+  # A bound API's own `max` is the type parameter's, as a type's own is.
+
+  api Big
+    fun max(?@, other: Int) -> Int
+      other + 100
+
+  obj N: Ord + Big
+    n: Int
+
+  fun via_ord[T: Big + Ord](a: ?T) -> Int
+    a.max(5)
+
+  fun via_big[T: Big](a: ?T) -> Int
+    a.max(5)
+
+  a = N(n: 1)
+  print(via_ord(?a), via_big(?a), max(a.n, 3))
+
+fail "max method of a view offers a call that compiles", "`max` of views is the function, whose result views what either argument views: write `max(?s, ?t)`"
+  s = String("pear")
+  t = String("zz")
+  print((?s).max(?t))
+
+test "max method in a generic body of an enum with a variant max", "true true"
+  # A variant is no method: the body's `a.max(b)` is the built-in.
+
+  enum Lvl: Ord
+    min
+    mid
+    max
+
+  fun top[T: Ord + Copy](a: T, b: T) -> T
+    a.max(b)
+
+  print(Lvl.min.max(.mid) == .mid, top(Lvl.min, Lvl.mid) == .mid)
+
+test "max method of a float literal and of a literal in a generic body", "3.0 0 2.5"
+  # A float literal self takes the argument's float type; beside a `T`,
+  # a literal argument is a `T`.
+
+  fun clip[T: Copy + Num](a: T) -> T
+    a.max(0)
+
+  print(3.0.max(F32(1)), clip(-3), clip(2.5))
+
+test "max method of a float literal and a view", "1.0 3.0 4"
+  # A literal self takes the type of a view argument too, and of one
+  # given by name.
+
+  f = F32(1)
+  print(3.0.min(?f), 3.0.max(?f), 3.max(other: U8(4)))

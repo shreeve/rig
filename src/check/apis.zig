@@ -758,5 +758,6 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         .task => |reach| (try sema.taskBlocker(ctx, ty, reach)) == null,
         .meets => |api| (try sema.lacks(ctx, ty, api)) == null,
         .order => (try sema.lacks(ctx, ty, .Ord)) == null,
+        .extreme => |op| !try sema.declaresMember(ctx, ty, @tagName(op)),
     };
 }

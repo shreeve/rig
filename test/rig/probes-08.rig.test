@@ -1,7 +1,6 @@
 # Probes from past reviews and audits, 8 of 41: copies-fill-f13 to fold-grid-for-vec-clear.
 
 use std.json
-use std.math
 use std.sort
 
 fail "copies-fill-f13", "cannot reassign `m` while a read view of it is still in use"
@@ -639,7 +638,7 @@ test "enumorder-a06 lit args", '''
   fun lt[T](a: T, b: T) -> Bool
     a < b
 
-  print(math.max(Size.small, .large), math.min(.large, Size.medium))
+  print(max(Size.small, .large), min(.large, Size.medium))
   print(lt(Size.small, .medium), lt(.large, Size.medium))
   xs = [Size.large, Size.small, Size.medium]
   sort.sort(!xs)
@@ -708,7 +707,7 @@ test "enumorder-a17 generic chain", '''
 
   fun outer[T](a: T, b: T) -> T
     if lt(a, b)
-      return math.max(b, a)
+      return max(b, a)
     a
 
   obj Pair[T]
@@ -951,7 +950,6 @@ test "enumorder-xgen", '''
     print(b.least(), c.least())
 
   file "gen.rig"
-    use std.math
     use std.sort
 
     pub fun lt[T: Ord](a: T, b: T) -> Bool
@@ -959,7 +957,7 @@ test "enumorder-xgen", '''
 
     pub fun outer[T: Copy + Ord](a: T, b: T) -> T
       if lt(a, b)
-        return math.max(b, a)
+        return max(b, a)
       a
 
     pub sub order[T: Ord](xs: ![]T)
@@ -970,7 +968,7 @@ test "enumorder-xgen", '''
       pub b: T
 
       pub fun least(?@) -> T
-        math.min(@a, @b)
+        min(@a, @b)
 
   file "lib.rig"
     pub enum Level
@@ -985,11 +983,10 @@ test "enumorder-xmod", '''
   # The same imported enum reached through two modules is one type.
   use lib
   use mid
-  use std.math
 
   sub main()
     print(mid.top() > lib.Level.low, lib.Level.low < mid.top(), mid.top() >= .high)
-    print(math.min(mid.top(), lib.Level.low))
+    print(min(mid.top(), lib.Level.low))
 
   file "lib.rig"
     pub enum Level

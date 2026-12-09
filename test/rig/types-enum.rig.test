@@ -1,6 +1,5 @@
 # types: tests whose names start `enum`.
 
-use std.math
 use std.sort
 use std.target
 
@@ -529,9 +528,9 @@ test "enum order explicit", '''
   print(a <= a, a >= a, a < a, a > a)
   print((Int(a) > Int(b)) == (a > b))
 
-fail "enum order generic builtin", "9:3: operator `<` orders a declared enum's values; the built-in enum `Arch` has no integer value", "13:7: operator `<` orders a plain enum's values; `Tag[Int]` is a generic enum, whose variants have no integer value", "13:14: operator `>=` orders a plain enum's values; `Tag[Int]` is a generic enum", "14:7: operator `>=` orders a declared enum's values; the built-in enum `Arch` has no integer value", "15:12: max[Arch]` cannot use `T = Arch`", "16:12: min[Tag[Int]]` cannot use `T = Tag[Int]`"
+fail "enum order generic builtin", "9:3: operator `<` orders a declared enum's values; the built-in enum `Arch` has no integer value", "13:7: operator `<` orders a plain enum's values; `Tag[Int]` is a generic enum, whose variants have no integer value", "13:14: operator `>=` orders a plain enum's values; `Tag[Int]` is a generic enum", "14:7: operator `>=` orders a declared enum's values; the built-in enum `Arch` has no integer value", "15:7: `max` takes two values of a type that provides `Ord`, or two floats, and `Arch` cannot be ordered", "16:7: `min` takes two values of a type that provides `Ord`, or two floats, and `Tag[Int]` cannot be ordered"
   # A generic enum has no order, even of bare variants only, nor has the
-  # built-in enum `Arch`, in an ordering or a generic body's.
+  # built-in enum `Arch`, in an ordering or in `max` and `min`.
 
   enum Tag[T]
     a
@@ -544,8 +543,8 @@ fail "enum order generic builtin", "9:3: operator `<` orders a declared enum's v
   y: Tag[Int] = .b
   print(x < y, x >= .b)
   print(target.arch >= .aarch64, f(target.arch))
-  print(math.max(target.arch, target.arch))
-  print(math.min(x, y))
+  print(max(target.arch, target.arch))
+  print(min(x, y))
 
 test "enum order implicit", '''
   true true false true

@@ -11,21 +11,6 @@ pub E = 2.718281828459045
 pub fun abs[T: Signed](x: T) -> T
   x if x > 0 else (-x if x < 0 else x - x)
 
-# The smaller of `a` and `b`, by `<`; `a` when they are equal.
-pub fun min[T: Ord](a: T, b: T) -> T
-  b if b < a else a
-
-# The larger of `a` and `b`, by `<`; `a` when they are equal.
-pub fun max[T: Ord](a: T, b: T) -> T
-  b if a < b else a
-
-# `x` limited to `lo..hi`, both ends included: `lo` when `x < lo`, `hi`
-# when `x > hi`. Panics when `hi < lo`.
-pub fun clamp[T: Ord](x: T, lo: T, hi: T) -> T
-  if hi < lo
-    panic("math.clamp: the low bound is above the high bound")
-  lo if x < lo else (hi if hi < x else x)
-
 # The greatest common divisor, never negative; `gcd(0, 0)` is 0. Panics
 # when `a` or `b` is `Int.min`, whose magnitude no `Int` holds.
 pub fun gcd(a: Int, b: Int) -> Int

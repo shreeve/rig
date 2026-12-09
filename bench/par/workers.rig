@@ -12,7 +12,6 @@
 # the fastest of REPS counts. Prints `NAME US CHECK` per form, and each
 # state's share of the work for the last run of each.
 
-use std.math
 use std.par
 use std.sort
 use std.time
@@ -103,7 +102,7 @@ fun run_chan(weights: ?List[Int], order: ?List[Int], work: !List[Int]) -> List[I
   out: List[Int] = List()
   for _ in 0..ITEMS
     !out.push(0)
-  queue = *Chan[Int](math.max(order.len, 1))
+  queue = *Chan[Int](max(order.len, 1))
   for i in order
     !queue.send(i) catch print("the queue is full")
   !queue.close()

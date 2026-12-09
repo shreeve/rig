@@ -2183,7 +2183,7 @@ instance of a function with compile-time parameters, and a method
 takes one as any function does, in its type's body or outside it.
 
 ```rig
-inline fun clamp(x: Int, lo: Int, hi: Int) -> Int
+inline fun limit(x: Int, lo: Int, hi: Int) -> Int
   lo if x < lo else hi if x > hi else x
 
 fun report(n: Int) -> Int
@@ -2195,9 +2195,9 @@ called fun scan[strict: Bool](xs: ?List[Int]) -> Int
   total = 0
   for x in xs
     if x > 99
-      total += report(x) if strict else clamp(x, 0, 99)
+      total += report(x) if strict else limit(x, 0, 99)
     else
-      total += clamp(x, 0, 99)
+      total += limit(x, 0, 99)
   total
 
 sub main()
@@ -2877,14 +2877,12 @@ values: `a < b` is `Int(a) < Int(b)`, so explicit values order the
 variants whatever order they are declared in, and without them the
 order is the declaration's. A `.variant` on either side takes its type
 from the other, as beside `==`. A plain enum meets a generic body's
-ordering, so `std.math.max` and `std.sort.sort` take one
+ordering, so `max` and `std.sort.sort` take one
 ([Generic bodies](#generic-bodies)). Two different enums, an enum and a
 number, an enum with a payload variant, a built-in enum (`Endian`,
 `Arch`, `Os`, `Feature`), and an error set have no order.
 
 ```rig
-use std.math
-
 enum Target
   es2015 = 2015
   es5 = 5
@@ -2893,7 +2891,7 @@ enum Target
 sub main()
   t: Target = .es2015
   print(t >= .es2015, .es2020 < t, Target.es5 < t)
-  print(math.max(Target.es2020, Target.es5))
+  print(max(Target.es2020, Target.es5))
 ```
 
 ```output
@@ -3299,12 +3297,12 @@ generic type `List` expects 1 type argument, got 2
 
 A type parameter among a function's compile-time parameters
 ([§16](#16-compile-time-parameters)) makes it generic:
-`fun max[T](a: T, b: T) -> T`. A `sub`, a method, and an associated
+`fun larger[T](a: T, b: T) -> T`. A `sub`, a method, and an associated
 function take them too, and a method's own sit after its type's: a
 method `fun map[U](?@, u: U)` of `Wrap[T]` has both.
 
 A call gives every compile-time argument in brackets
-(`max[Float](1, 2)`), or none. With none, they are inferred in this
+(`larger[Float](1, 2)`), or none. With none, they are inferred in this
 order:
 
 1. **From the arguments.** Each parameter's type is matched against
@@ -3378,7 +3376,7 @@ obj Wrap[T]
   fun with[U](?@, u: U) -> U
     u
 
-fun max[T](a: T, b: T) -> T
+fun larger[T](a: T, b: T) -> T
   a if a > b else b
 
 fun sum[n: Int](xs: [n]Int) -> Int
@@ -3397,8 +3395,8 @@ fun pick[T](a: T, b: T, first: Bool) -> T
 
 sub main()
   small: U8 = 200
-  z: U8 = max(1, 2)
-  print(max(3, 7), max(small, 9), max(3, 2.5), max[Float](1, 2), z)
+  z: U8 = larger(1, 2)
+  print(larger(3, 7), larger(small, 9), larger(3, 2.5), larger[Float](1, 2), z)
   print(Wrap(v: 1).with("s"), Wrap(v: 1).with[Bool](true))
   r = pick(Res(n: 1), Res(n: 2), true)
   print("kept", r.n)
@@ -3416,7 +3414,7 @@ drop 1
 ```
 
 ```rig
-fun max[T](a: T, b: T) -> T
+fun larger[T](a: T, b: T) -> T
   a if a > b else b
 
 fun empty[T]() -> List[T]
@@ -3436,9 +3434,9 @@ sub main()
   v: List[Int] = empty()
   !v.push(3)
   o: Int? = id(nothing())
-  print(v.len, max(max(1, 2), small), o)
+  print(v.len, larger(larger(1, 2), small), o)
   f: Float = half(7)
-  print(half(7), f, max(half(7), 2.5))
+  print(half(7), f, larger(half(7), 2.5))
 ```
 
 ```output
@@ -3447,7 +3445,7 @@ sub main()
 ```
 
 ```rig reject
-fun max[T](a: T, b: T) -> T
+fun larger[T](a: T, b: T) -> T
   a if a > b else b
 
 fun make[T](n: Int) -> Int
@@ -3458,17 +3456,17 @@ fun both[n: Int](a: [n]Int, b: [n]Int) -> Int
 
 sub main()
   n: I32 = 1
-  print(max(n, 2.5), make(3))
-  z: U8 = max(n, 2)
-  f = max
+  print(larger(n, 2.5), make(3))
+  z: U8 = larger(n, 2)
+  f = larger
   print(both([1, 2], [1, 2, 3]))
 ```
 
 ```error
-conflicting types for `T` in the call to `max`: `I32` (argument 1) and `Float` (argument 2)
+conflicting types for `T` in the call to `larger`: `I32` (argument 1) and `Float` (argument 2)
 cannot infer `T` for `make` from its arguments or the type expected of its result
-type mismatch: expected `U8`, got `I32`; `max` takes `T = I32` from argument 1
-`max` takes compile-time parameters, so it can only be called, not used as a value
+type mismatch: expected `U8`, got `I32`; `larger` takes `T = I32` from argument 1
+`larger` takes compile-time parameters, so it can only be called, not used as a value
 conflicting values for `n` in the call to `both`: `2` (argument 1) and `3` (argument 2)
 ```
 
@@ -3790,7 +3788,7 @@ instance's type arguments nest more than 24 deep.
 obj Point
   x: Int
 
-fun max[T](a: T, b: T) -> T
+fun bigger[T](a: T, b: T) -> T
   a if a > b else b
 
 fun larger[T](a: ?T, b: !T) -> Bool
@@ -3799,14 +3797,14 @@ fun larger[T](a: ?T, b: !T) -> Bool
 sub main()
   n = 3
   m = 4
-  print(larger(?n, !m), max(true, false))
-  p = max(Point(x: 1), Point(x: 2))
+  print(larger(?n, !m), bigger(true, false))
+  p = bigger(Point(x: 1), Point(x: 2))
   q = Point(x: 3)
   print(p.x, larger(?p, !q))
 ```
 
 ```error
-`max[Point]` cannot use `T = Point`: the generic body applies `>` to `T`, which `Point` does not support
+`bigger[Point]` cannot use `T = Point`: the generic body applies `>` to `T`, which `Point` does not support
 `>` used on `T` here (ordering comparison)
 `larger[Point]` cannot use `T = Point`: the generic body applies `>` to `T`, which `Point` does not support
 ```
@@ -3976,12 +3974,12 @@ obj Version: Ord
   major: Int
   minor: Int
 
-fun max[T: Ord](a: T, b: T) -> T
+fun larger[T: Ord](a: T, b: T) -> T
   a if a > b else b
 
 sub main()
-  v = max(Version(major: 1, minor: 2), Version(major: 1, minor: 10))
-  print(v.minor, max(String("ab"), String("b")), max(false, true))
+  v = larger(Version(major: 1, minor: 2), Version(major: 1, minor: 10))
+  print(v.minor, larger(String("ab"), String("b")), larger(false, true))
 ```
 
 ```output
@@ -3993,14 +3991,14 @@ obj Point
   x: Int
   y: Int
 
-fun max[T: Ord](a: T, b: T) -> T
+fun larger[T: Ord](a: T, b: T) -> T
   a if a > b else b
 
 fun add[T: Ord](a: T, b: T) -> T
   a + b
 
 sub main()
-  print(max(Point(x: 1, y: 2), Point(x: 2, y: 1)).x, add(1, 2))
+  print(larger(Point(x: 1, y: 2), Point(x: 2, y: 1)).x, add(1, 2))
 ```
 
 ```error
@@ -4012,15 +4010,15 @@ obj Point
   x: Int
   y: Int
 
-fun max[T: Ord](a: T, b: T) -> T
+fun larger[T: Ord](a: T, b: T) -> T
   a if a > b else b
 
 sub main()
-  print(max(Point(x: 1, y: 2), Point(x: 2, y: 1)).x)
+  print(larger(Point(x: 1, y: 2), Point(x: 2, y: 1)).x)
 ```
 
 ```error
-`max[Point]` cannot use `T = Point`: `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`
+`larger[Point]` cannot use `T = Point`: `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`
 ```
 
 ### Own meanings
@@ -4125,6 +4123,86 @@ sub main()
 
 ```error
 `Version.order` takes `other` as `Version`, but `Ord` fixes `fun order(?@, other: ?Self) -> Order`
+```
+
+### Max, min, and clamp
+
+The built-in functions `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`
+pick one of their arguments by `<`, and need no `use`, as `print`
+needs none. Their arguments are values of one type that provides `Ord`
+([Bounds](#bounds)), or of one float type, `Float` or `F32` (not `Float?`
+or `[]Float`); a literal takes the others' type, as beside `<`. `max`
+is `b` when `a < b` and `a` otherwise, so of two equal values it is
+`a`; `min` is `b` when `b < a` and `a` otherwise; `clamp` is `lo` when
+`x < lo`, `hi` when `hi < x`, and `x` otherwise, and panics when
+`hi < lo`. Of floats a NaN loses to a number, whichever side it is on,
+and of `0.0` and `-0.0` either may come back, as the floats' own
+methods say ([Floats in order](#floats-in-order)); `clamp` of floats
+also panics at a NaN bound. Neither takes more than two values:
+`max(a, max(b, c))`.
+
+Each argument is taken as a parameter of their type takes it: a value
+that copies is copied, an owned one moves in (`max(<s, <t)`), and the
+one not given back is dropped. A result of views views what either
+argument views (`max(?s, ?t)`). A generic body calls them on a type
+parameter its bounds order: `[T: Ord]`, or `[T: Num]`, whose floats
+are ordered as above.
+
+The same three are methods of every type that provides `Ord`, as they
+are of floats: `a.max(b)` is `max(a, b)`, `a.min(b)` is `min(a, b)`, and
+`x.clamp(lo, hi)` is `clamp(x, lo, hi)`, so a chain takes the largest of
+several, `a.max(b).max(c)`, and a literal self takes the argument's
+type, as in `max(3, U8(4))`. A self that copies is read, as a `?@`
+method's is (`(?n).max(1)`); an owned one is taken, as a `<@` method's
+is: `<s.max(<t)` for owned text. Of views, whose result views what
+either one views, the function is the form: `max(?s, ?t)`, not
+`(?s).max(?t)`. A type that declares a member of its own by one of
+these names keeps it: `Int.max` is the largest `Int`, and
+`time.Duration.max()` the longest Duration, so `d.max(e)` is rejected
+with `max(d, e)` offered. In a generic body, `a.max(b)` is a bound API's
+`max` when one declares it, and otherwise the built-in, so an instance
+whose type declares its own `max` (a method or a field, not a variant)
+is rejected; `max(a,
+b)` is the built-in for every instance. Beside a type parameter, a
+literal argument is a value of it, as beside `<`: `max(x, 0)` in a
+`[T: Num]` body.
+
+```rig
+enum Size: Ord
+  small
+  medium
+  large
+
+sub main()
+  s = String("pear")
+  t = String("fig")
+  print(max(3, 9), min(2.5, Float.nan()), clamp(15, 0, 10), max(?s, ?t))
+  print(Size.small.max(.large).min(.medium), 3.max(9).max(4), Int.max)
+```
+
+```output
+9 2.5 10 pear
+.medium 9 9223372036854775807
+```
+
+A local or a parameter named `max`, `min`, or `clamp` is no error
+(`fun read(n: Int, max: Int)`): in its scope the name is the local's,
+and a call of it says that it hides the built-in. A module's own `fun
+max` hides the built-in in that module, as a module's own `Order` hides
+the built-in type.
+
+```rig reject
+obj Point
+  x: Int
+
+sub main()
+  max = 3
+  print(max(1, 2), min(Point(x: 1), Point(x: 2)).x)
+```
+
+```error
+`max` is an `Int` here, not a function: it hides the built-in `max(a, b)`; rename it to call the built-in
+`min` takes two values of a type that provides `Ord`, or two floats, and `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`
 ```
 
 ### APIs
@@ -6127,11 +6205,13 @@ to any float, itself included, so `<`, `<=`, `>`, `>=`, and `==` beside
 a NaN are false. So a float provides no `Ord` ([Bounds](#bounds)), as
 it provides no `Hash`, and as Rust's floats are `PartialOrd` and not
 `Ord`: `<` cannot sort floats, and `order` would have no answer for a
-NaN. A bound `T: Ord` (`sort.sort`, `math.max`), an `obj` or `enum`
+NaN. A bound `T: Ord` (`sort.sort`), an `obj` or `enum`
 whose header names `Ord` with a float field, a float's `x.order(?y)`,
 and `<` on an optional, an array, or a slice of floats are rejected,
 with the fix. A float's own methods compare it where a NaN must
-have a place. `x.min(y)` and `x.max(y)` are the smaller and the larger,
+have a place, and the built-in functions `max(a, b)`, `min(a, b)`, and
+`clamp(x, lo, hi)` are those methods for floats ([Max, min, and
+clamp](#max-min-and-clamp)). `x.min(y)` and `x.max(y)` are the smaller and the larger,
 where a NaN loses to a number (IEEE 754's minimumNumber and
 maximumNumber), so neither depends on which side a NaN is on; of `0.0`
 and `-0.0`, either may come back. `x.clamp(lo, hi)` is `lo` below

@@ -1811,6 +1811,10 @@ pub const Builtins = struct {
     arch: SymbolRef = .{},
     os: SymbolRef = .{},
     feature: SymbolRef = .{},
+    /// The type parameter `T` of the built-in functions `max(a, b)`,
+    /// `min(a, b)`, and `clamp(x, lo, hi)` (`Checker.extremeCall`),
+    /// which inference binds and no scope names.
+    extreme_t: SymbolRef = .{},
 };
 
 /// Module `module` (null for `ctx` itself).
@@ -2633,6 +2637,12 @@ pub const BuiltinCall = enum {
     /// `set`, `swap`, `compare_swap`, `add`, and `sub` of a Cell reached
     /// by value or by a view, which change it through its address.
     cell_change,
+    /// `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)` of a type that
+    /// provides `Ord`: `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`
+    /// (`Checker.extremeMethod`). A float's are its own (`ElemOp`).
+    max,
+    min,
+    clamp,
 };
 
 /// A built-in method on the elements of a slice, an array, a List, or a
@@ -3287,6 +3297,7 @@ fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Write
         StringCall, Use, Upgrade, ParCall, SelectArm, BuiltinCall, ViewKind => try w.print(" {s}", .{@tagName(v)}),
         Builtin => switch (v) {
             .swap => |swap| try w.print(" swap {s}", .{@tagName(swap)}),
+            .extreme => |op| try w.print(" {s}", .{@tagName(op)}),
             else => try w.print(" {s}", .{@tagName(v)}),
         },
         Duration => if (v.unit_ns == 0) try w.writeAll(" value") else try w.print(" {d}ns {s}{s}", .{ v.unit_ns, if (v.float) "Float" else "Int", if (v.ty == type_invalid) "" else " Duration" }),
@@ -3491,6 +3502,10 @@ pub const Requirement = union(enum) {
     /// (`Owned`, `Print`, `Clone`, or another its API builds on), which
     /// the parameter's bounds do not decide.
     meets: Api,
+    /// Declares no member by this name: the body calls the built-in
+    /// method `a.max(b)` on the parameter, where concrete code would
+    /// call a type's own `max`.
+    extreme: Extreme,
 
     pub fn describe(self: Requirement) []const u8 {
         return switch (self) {
@@ -3524,6 +3539,7 @@ pub const Requirement = union(enum) {
             .no_task => "a value that holds no task",
             .task => "a value that goes to a task",
             .meets => "a value that meets an API object's bound",
+            .extreme => "a built-in method",
         };
     }
 };
@@ -6277,6 +6293,9 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.json", "", "Error", "; each reason is a member of `JsonError` with its offset, `JsonError.eof(at: 5)`" },
         .{ "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
         .{ "std.math", "", "powf", "; `math.pow` takes floats too: `math.pow(x, y)`" },
+        .{ "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`" },
+        .{ "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`" },
+        .{ "std.math", "", "clamp", "; `clamp` is built in, with no `use`: `clamp(x, lo, hi)`" },
         .{ "std.json", "Doc", "size", "; the number of tape entries is the field `doc.len`" },
         .{ "std.json", "Doc", "get_int", "; write `doc.int(i)`" },
         .{ "std.json", "Doc", "get_str", "; write `doc.string(i)`" },
@@ -8078,10 +8097,17 @@ pub fn returnsNothing(ctx: *const SemContext, ret: TypeId) bool {
 }
 
 /// A built-in function called by name unless a declaration hides it:
-/// `print`, `warn`, and `swap`.
+/// `print`, `warn`, `swap`, `max`, `min`, and `clamp`.
 pub fn isBuiltinCallName(name: []const u8) bool {
-    return std.mem.eql(u8, name, "print") or std.mem.eql(u8, name, "warn") or std.mem.eql(u8, name, "swap");
+    return std.mem.eql(u8, name, "print") or std.mem.eql(u8, name, "warn") or std.mem.eql(u8, name, "swap") or std.meta.stringToEnum(Extreme, name) != null;
 }
+
+/// The built-in functions that pick one of their arguments by `<`:
+/// `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`, of two or three
+/// values of one type that provides `Ord`, or of floats, where a NaN
+/// loses to a number (`Checker.extremeCall`). As methods, `a.max(b)`,
+/// `a.min(b)`, and `x.clamp(lo, hi)` are the same operations.
+pub const Extreme = enum { max, min, clamp };
 
 /// What a call of the built-in `swap` exchanges: two places, `swap(!a,
 /// !b)`, or a place and a value it puts there, giving back what was
@@ -8091,8 +8117,9 @@ pub const SwapCall = enum { places, value };
 /// The built-in function a call names, decided once, where typecheck
 /// checks the call, and read by every later pass: `print(...)`,
 /// `warn(...)`, a conversion to a number type named by its built-in
-/// name (`I32(x)`), or `swap`, with what it exchanges.
-pub const Builtin = union(enum) { print, warn, conversion, swap: SwapCall };
+/// name (`I32(x)`), `swap`, with what it exchanges, or `max`, `min`, or
+/// `clamp`.
+pub const Builtin = union(enum) { print, warn, conversion, swap: SwapCall, extreme: Extreme };
 
 /// `none`, the absent optional, as a leaf.
 pub fn isNoneLeaf(ctx: *const SemContext, e: Sexp) bool {
@@ -10592,14 +10619,10 @@ pub fn isFloatType(ctx: *const SemContext, ty: TypeId) bool {
 }
 
 /// The fix for a float given where `Ord` is needed, after
-/// `floatUnordered`, by what the instance `inst` is: a float's own
-/// `min`, `max`, or `clamp` for `math`'s, and `sort_by` with
+/// `floatUnordered`, by what the instance `inst` is: `sort_by` with
 /// `total_order` for `sort` and `sort_by_key`.
 pub fn floatOrderFix(inst: []const u8) []const u8 {
     const fixes = [_]struct { []const u8, []const u8 }{
-        .{ "math.min[", "; a float's own `a.min(b)` takes `math.min`'s place, and a NaN loses to a number there" },
-        .{ "math.max[", "; a float's own `a.max(b)` takes `math.max`'s place, and a NaN loses to a number there" },
-        .{ "math.clamp[", "; a float's own `x.clamp(lo, hi)` takes `math.clamp`'s place" },
         .{ "sort.sort[", "; sort floats with `sort.sort_by(!xs, |a, b| a.total_order(?b) == .less)`" },
         .{ "sort.sort_by_key[", "; sort by a float key with `sort.sort_by(!xs, |a, b| key(a).total_order(?key(b)) == .less)`" },
     };
@@ -11124,6 +11147,17 @@ pub fn nominalDecl(ctx: *const SemContext, ty_id: TypeId) ?NominalDecl {
         .parameterized_nominal => |pn| .{ .ctx = homeOf(ctx, pn.sym), .sym = pn.sym.sym, .module_id = if (ctx.owns(pn.sym)) null else pn.sym.module_id },
         else => null,
     };
+}
+
+/// Whether the `obj` or `enum` that `ty` names declares a member
+/// called `name`: a field, a method, or a function of the type; not a
+/// variant, which no call on a value reaches.
+pub fn declaresMember(ctx: *const SemContext, ty: TypeId, name: []const u8) std.mem.Allocator.Error!bool {
+    const decl = nominalDecl(ctx, ty) orelse return false;
+    for (decl.symbol().fields orelse &.{}) |f| {
+        if (!f.is_variant and std.mem.eql(u8, f.name, name)) return true;
+    }
+    return false;
 }
 
 /// Generic-parameter substitution: `params[i]` maps to `args[i]`.

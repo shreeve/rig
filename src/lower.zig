@@ -2690,6 +2690,7 @@ pub fn classifyCall(ctx: *const SemContext, c: Sexp, stack_closures: *const sema
         .warn => .warn,
         .conversion => .conversion,
         .swap => .swap,
+        .extreme => .extreme,
     };
     if (stringCall(ctx, c) != null) return .string;
     if (isAliasCallee(ctx, callee)) {

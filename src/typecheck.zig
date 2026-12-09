@@ -533,6 +533,11 @@ pub const Checker = struct {
         /// array as a `[]T` argument (a function or method, not a closure),
         /// with a method's self parameter.
         view_call: bool = false,
+        /// Set by a built-in whose call takes no compile-time arguments
+        /// (`max(a, b)`) around inferring its type: the messages then
+        /// offer no `name[T](...)`. Read once as inference begins, so a
+        /// generic call among the arguments keeps its own.
+        no_brackets: bool = false,
         view_recv: ?TypeId = null,
         /// Checking an expression where a rejected type is expected, or an
         /// argument of a call that cannot be checked: a size it would have is

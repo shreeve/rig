@@ -5207,3 +5207,4 @@ doc/CORE/025ddb90a0d7 main
 doc/CORE/d08b6d0d33f1 main
 test/reject/concurrency/chan_poll_sends_what_it_moves.rig main
 test/reject/concurrency/chan_poll_arms_hold_their_channels.rig main
+test/reject/types/max_of_views_keeps_them.rig main

@@ -462,8 +462,8 @@ test "apis std bounds", '''
   ann 3
   a
 '''
-  # std takes bounds: `sort` and `math.max` take `T: Ord`,
-  # `slices.contains` takes `T: Eq`, `math.abs` takes
+  # std takes bounds: `sort` takes `T: Ord`, as the built-in `max`
+  # does, `slices.contains` takes `T: Eq`, `math.abs` takes
   # `T: Signed`, and `sort_by_key` sorts by a key that provides
   # `Ord`.
 
@@ -484,7 +484,7 @@ test "apis std bounds", '''
     print(xs, sort.search(?xs, 2), slices.contains(?xs, 3), math.abs(-4))
     ps = [Player(name: "bob", score: 9), Player(name: "ann", score: 7)]
     sort.sort_by_key(!ps, |p| p.score)
-    print(ps[0].name, math.max(-1, 3))
+    print(ps[0].name, max(-1, 3))
     names = [String("b"), String("a")]
     sort.sort(!names)
     print(names[0])

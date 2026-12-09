@@ -1566,8 +1566,15 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
 pub fn callValue(self: *Checker, callee: Sexp, ty: TypeId, args: []const Sexp, name: []const u8) Error!TypeId {
     const pos = self.startOf(callee);
     if (self.isPoison(ty)) return skipCall(self, args);
-    const f = sema.calledFn(self.ctx, ty) orelse
+    const f = sema.calledFn(self.ctx, ty) orelse {
+        // A value named as a built-in function hides it (`max`, `min`,
+        // `clamp`).
+        if (std.meta.stringToEnum(sema.Extreme, name)) |op| {
+            const shown = try self.tyName(ty);
+            return badCall(self, args, pos, "`{s}` is {s} `{s}` here, not a function: it hides the built-in `{s}`; rename it to call the built-in", .{ name, CompatCheck.article(shown), shown, StdFormCheck.extremeForm(op) });
+        }
         return badCall(self, args, pos, "`{s}` has type `{s}` and cannot be called", .{ name, try self.tyName(ty) });
+    };
     var scratch = std.heap.ArenaAllocator.init(self.ctx.allocator);
     defer scratch.deinit();
     try checkArgs(self, args, f, .{}, name, pos, .{ .origins = try sema.defaultOrigins(self.ctx, scratch.allocator(), f) });
@@ -3343,10 +3350,12 @@ pub fn boundFrom(self: *Checker, arg: u32) Error![]const u8 {
 /// diagnostic.
 pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32) Error!?[]TypeId {
     const call = self.expect.current_call orelse Sexp.nil;
+    const brackets_offered = !self.expect.no_brackets;
+    self.expect.no_brackets = false;
     const inf = try inferBindings(self, own, args, .{ .params = .{ .params = f.params[@min(skip, f.params.len)..], .names = info.names, .defaults = info.defaults } }, expectedResult(self, f.returns));
     const result = try self.ctx.arena.allocator().alloc(TypeId, own.len);
     for (inf.bound, result) |b, *r| r.* = b.ty;
-    if (call == .list and call.list.id != 0) try noteResultBinding(self, call.list.id, f, own, inf, callee);
+    if (call == .list and call.list.id != 0) try noteResultBinding(self, call.list.id, f, own, inf, callee, brackets_offered);
     const parens = if (f.params.len > skip) "(...)" else "()";
     var ok = true;
     var lambdas_reported: u64 = 0;
@@ -3365,7 +3374,8 @@ pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef
                 try self.err(pos, "type mismatch: expected `{s}`, but `{s}` returns `{s}`", .{ try self.tyName(self.expect.result_expected.ty), callee, try self.tyName(f.returns) });
                 break;
             }
-            try self.err(pos, "cannot infer `{s}` for `{s}` from its arguments or the type expected of its result; {s}", .{ pname, callee, try inferHint(self, f, own, result, i, callee, parens) });
+            const hint = if (brackets_offered) try inferHint(self, f, own, result, i, callee, parens) else "give an argument a type";
+            try self.err(pos, "cannot infer `{s}` for `{s}` from its arguments or the type expected of its result; {s}", .{ pname, callee, hint });
         } else if (b.conflict != sema.type_invalid) {
             ok = false;
             if (sema.symbolAt(self.ctx, param).*.kind == .param) {
@@ -3377,7 +3387,7 @@ pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef
             // argument can have it; otherwise a conversion.
             const c = try conflictText(self, b);
             const literal = onlyLiterals(self, inf, i, c.first_arg);
-            if (if (literal) literalFits(self, c.first_ty, c.later) else CompatCheck.compatible(self.ctx, c.first_ty, c.later)) {
+            if (brackets_offered and (if (literal) literalFits(self, c.first_ty, c.later) else CompatCheck.compatible(self.ctx, c.first_ty, c.later))) {
                 const fix = if (try bracketHint(self, result, i, c.later)) |brackets|
                     try self.ctx.arena.allocator().print("give it in brackets: `{s}[{s}]{s}`", .{ callee, brackets, parens })
                 else
@@ -3454,7 +3464,7 @@ pub fn inferredTypeFits(self: *Checker, b: Checker.Bound, args: []const Sexp) Er
 /// argument gives the parameter another type than the expected one,
 /// the fix for the mismatch that follows (`result_hints`): converting
 /// the result.
-pub fn noteResultBinding(self: *Checker, id: parser.NodeId, f: FunctionType, own: []const SymbolRef, inf: Checker.Inference, callee: []const u8) Error!void {
+pub fn noteResultBinding(self: *Checker, id: parser.NodeId, f: FunctionType, own: []const SymbolRef, inf: Checker.Inference, callee: []const u8, brackets_offered: bool) Error!void {
     _ = self.literal_results.remove(id);
     _ = self.result_hints.remove(id);
     const path: Checker.ResultPath, const value = switch (self.ctx.types.get(f.returns)) {
@@ -3492,7 +3502,7 @@ pub fn noteResultBinding(self: *Checker, id: parser.NodeId, f: FunctionType, own
     // where it goes, such as a nested generic call.
     const types = try a.alloc(TypeId, inf.bound.len);
     for (inf.bound, types) |bound, *ty| ty.* = bound.ty;
-    const brackets = (try bracketHint(self, types, i, b.wanted)) orelse return self.result_hints.put(self.ctx.allocator, id, took);
+    const brackets = (if (brackets_offered) try bracketHint(self, types, i, b.wanted) else null) orelse return self.result_hints.put(self.ctx.allocator, id, took);
     try self.result_hints.put(self.ctx.allocator, id, try a.print("{s}; to pass `{s}` on to it, give it in brackets: `{s}[{s}](...)`", .{ took, try self.tyName(b.wanted), callee, brackets }));
 }
 
@@ -4316,6 +4326,9 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (ct == null and std.mem.eql(u8, method, "value") and sema.unwrapViews(self.ctx, obj_ty) == try self.ctx.intern(.{ .nominal = self.ctx.builtins.printer })) return StdFormCheck.printerValue(self, callee, obj, obj_ty, pos, args);
     // A method no type declares, which an API the type provides does.
     if (resolved_method == null) if (try StdFormCheck.apiShorthand(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return ty;
+    // `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)`, unless the type
+    // declares its own or an API it provides does.
+    if (resolved_method == null and ct == null and !try StdFormCheck.hasDataField(self, obj_ty, method)) if (try StdFormCheck.extremeMethod(self, callee, obj, obj_ty, method, pos, args)) |ty| return ty;
     // `x.f[i](args)` where `f` is a field: its element is called. A
     // type parameter's value has no fields, and its methods take
     // compile-time arguments through a bound (`typeParamCall`).
@@ -4469,6 +4482,11 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         // An `@` without a sigil was reported where it is declared.
         const names = resolved.field.param_names orelse &.{};
         if (names.len == 0 or !std.mem.eql(u8, names[0], "@")) {
+            // `d.max(e)` of a type whose `max()` is its largest value.
+            if (std.meta.stringToEnum(sema.Extreme, method)) |op| if (op != .clamp and args.len == 1) {
+                try self.err(pos, "`{s}.{s}()` is a function of the type, not a method; for the {s} of two, write `{s}({s}, {s})`", .{ resolved.owner, method, if (op == .max) "larger" else "smaller", method, sourceText(self, CompatCheck.stripSigil(obj)), sourceText(self, args[0]) });
+                return skipCall(self, args);
+            };
             try self.err(pos, "method `{s}` takes no self; call as `{s}.{s}(...)`", .{ method, resolved.owner, method });
         }
         try synthArgs(self, args);

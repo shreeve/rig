@@ -1,7 +1,5 @@
 # types: tests whose names start `generic`.
 
-use std.math
-
 fail "generic array of resources", "`Wrap[*Int]` cannot use `T = *Int`: the generic body keeps in an array a value that holds a `T`"
   # `[N]T` in a generic type needs plain data for `T`: an instance whose
   # argument owns a resource is rejected.
@@ -2393,15 +2391,15 @@ fail "generic ordering", "11:7: `max[Point]` cannot use `T = Point`: the generic
   print(max("a", "b"))
   print(max(Point(x: 1), Point(x: 2)))
 
-fail "generic ordering payload enum", "8:12: `math.max[Shape]` cannot use `T = Shape`: `Shape` cannot be ordered; name `Ord` on its header: `enum Shape: Ord`"
-  # A generic body's `<` takes a plain enum but not one with a payload
-  # variant.
+fail "generic ordering payload enum", "8:7: `max` takes two values of a type that provides `Ord`, or two floats, and `Shape` cannot be ordered; name `Ord` on its header: `enum Shape: Ord`"
+  # `max` takes a plain enum, which `<` orders, but not one with a
+  # payload variant.
 
   enum Shape
     dot
     circle(r: Int)
 
-  print(math.max(Shape.dot, Shape.dot))
+  print(max(Shape.dot, Shape.dot))
 
 fail "generic param names", "generic parameter `Item` has the same name as the module-level declaration `Item`", "generic parameter `Int` has the name of a built-in type", "generic parameter `List` has the name of a built-in type", "generic parameter `T` has the same name as a method of the type", "parameter `U` has the name of the generic parameter `U`"
   # A generic parameter needs a name of its own: not a built-in type, not
