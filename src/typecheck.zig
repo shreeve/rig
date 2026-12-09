@@ -2216,6 +2216,10 @@ pub const Checker = struct {
         /// The lengths slice patterns cover: inclusive intervals, in the
         /// order of their arms, `max_slice_len` standing for no end.
         lens: std.ArrayList([2]Wide) = .empty,
+        /// Where the arm being checked starts in `lens`, and whether
+        /// its pattern is alternatives.
+        arm_lens: usize = 0,
+        in_alts: bool = false,
         has_default: bool = false,
         /// An arm's pattern was rejected without saying what it meant to
         /// cover: whether the arms cover every value is not known.

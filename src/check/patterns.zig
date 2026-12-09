@@ -127,6 +127,8 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
         const partial = guard != .nil;
         const into = if (partial) &guarded else &cov;
         into.arm_alts.clearRetainingCapacity();
+        into.arm_lens = into.lens.items.len;
+        into.in_alts = alts.len > 1;
         for (alts) |alt| try checkPattern(self, alt, scrutinee, into, mode);
         if (alts.len > 1) try checkAlternativeTypes(self, alts);
         if (partial) {
@@ -184,7 +186,7 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
         try self.errAt(temp, "the pattern's bindings would outlive the temporary `{s}`, which the `match` subject drops; bind it to a name first", .{CallCheck.sourceText(self, temp)});
     };
     if (result) |r| for (arm_values.items) |av| try FlowCheck.adaptLiteral(self, av.node, av.ty, r);
-    const exhaustive = coversAll(self, &cov, scrutinee);
+    const exhaustive = coversAll(self, &cov, scrutinee) or try genericLenCovered(self, &cov, scrutinee);
     if (exhaustive) try self.ctx.record(.exhaustive, node, {});
     if (matchable and !cov.has_default and !cov.rejected and !exhaustive and !self.isPoison(scrutinee)) try notExhaustive(self, &cov, scrutinee, scrut_pos);
     if (position == .statement) return self.t().void_id;
@@ -918,21 +920,24 @@ pub fn checkSlicePattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: 
         return;
     };
     try self.ctx.recordType(pattern, sema.unwrapViews(self.ctx, scrutinee));
+    // A match that writes: `match !xs`, or a subject that makes a write
+    // view (`match !xs if c else !ys`), whose bindings write as `!xs`'s.
+    const writes = try matchReach(self, mode) == .written;
     var bound: ?Sexp = null;
     var rejected = false;
     for (elems) |e| {
         const b = rig.sliceBinding(e);
         if (b != .src or std.mem.eql(u8, self.text(b), "_") or self.ctx.symbolOf(b) == null) continue;
-        if (mode == .write) {
+        if (writes) {
             if (bound) |first| {
-                if (!rejected) try self.errAt(b, "under `match !{s}` a slice pattern binds one name: `{s}` and `{s}` would both write `{s}`, which one write view covers whole; bind one, and match again for the other", .{ try ViewCheck.plainText(self, CompatCheck.stripSigil(ir.Match.subject(self.expect.matching))), self.text(first), self.text(b), try ViewCheck.plainText(self, CompatCheck.stripSigil(ir.Match.subject(self.expect.matching))) });
+                if (!rejected) try oneWriteBinding(self, first, b, mode);
                 rejected = true;
             }
             bound = b;
         }
-        // The rest is a `[]T`, or under `match !xs` a `![]T`.
+        // The rest is a `[]T`, or in a match that writes a `![]T`.
         const rest_ty = if (e.isKind(.rest_pattern)) try self.ctx.intern(.{ .slice = .{ .elem = elem } }) else null;
-        const reached = if (rest_ty) |r| (if (mode == .write) try self.ctx.intern(.{ .write_view = r }) else r) else elem;
+        const reached = if (rest_ty) |r| (if (writes) try self.ctx.intern(.{ .write_view = r }) else r) else elem;
         const ty = try bindMatchView(self, b, mode, reached);
         try self.ctx.recordType(b, ty);
         // A binding that views a copy of the subject is usable in its
@@ -948,25 +953,60 @@ pub fn checkSlicePattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: 
     const named: Wide = @intCast(elems.len - @intFromBool(rig.sliceRest(pattern) != null));
     var lo = named;
     var hi: Wide = if (rig.sliceRest(pattern) != null) max_slice_len else named;
+    // A generic `[n]T`'s length is any, as a slice's: an arm that one
+    // instance never reaches is no error, as `_` is none
+    // (`genericLenCovered`).
     const all = sliceLens(self, sema.unwrapViews(self.ctx, scrutinee)).?;
-    // An array whose length a compile-time parameter gives: each
-    // instance's length must be one the arm matches.
-    if (self.ctx.types.get(sema.unwrapViews(self.ctx, scrutinee)) == .array) {
-        const len = self.ctx.types.get(sema.unwrapViews(self.ctx, scrutinee)).array.len;
-        if (self.ctx.types.get(len) == .ct_param and self.ctx.owns(self.ctx.types.get(len).ct_param)) {
-            try ExprCheck.require(self, self.ctx.localSym(self.ctx.types.get(len).ct_param), .{ .pattern_len = .{ lo, hi } }, self.startOf(pattern), "a slice pattern");
-        }
-    }
     // After arms that cover every value, `checkMatchIn` says so.
     const defaulted = cov.has_default or (cov.before != null and cov.before.?.has_default);
     if (defaulted or cov.uncoveredLen(all[0], all[1]) == null) return;
+    const never = if (cov.in_alts) "this alternative never matches" else "this arm never runs";
     if (all[1] < lo or all[0] > hi) {
-        return self.errAt(pattern, "this arm never runs: `{s}` has {d} elements", .{ try self.tyName(sema.unwrapViews(self.ctx, scrutinee)), all[0] });
+        return self.errAt(pattern, "{s}: `{s}` has {d} elements", .{ never, try self.tyName(sema.unwrapViews(self.ctx, scrutinee)), all[0] });
     }
     lo = @max(lo, all[0]);
     hi = @min(hi, all[1]);
-    if (cov.uncoveredLen(lo, hi) == null) return self.errAt(pattern, "this arm never runs: the arms before it cover every length it matches", .{});
+    // Alternatives match different lengths, as they match different
+    // values.
+    for (cov.lens.items[cov.arm_lens..]) |iv| if (iv[0] <= hi and iv[1] >= lo) {
+        return self.errAt(pattern, "this alternative matches lengths an earlier one does: alternatives match different values", .{});
+    };
+    if (cov.uncoveredLen(lo, hi) == null) return self.errAt(pattern, "{s}: the arms before it cover every length it matches", .{never});
     try cov.lens.append(self.ctx.allocator, .{ lo, hi });
+}
+
+/// `first` and `b` are two bindings of a slice pattern of a match that
+/// writes: one write view covers its subject whole (docs/CORE.md,
+/// sentence 5), so the pattern binds one.
+fn oneWriteBinding(self: *Checker, first: Sexp, b: Sexp, mode: tc.MatchMode) Error!void {
+    const subject = CompatCheck.stripSigil(ir.Match.subject(self.expect.matching));
+    const fix = "which one write view covers whole; bind one, and match again for the other";
+    if (mode == .write) {
+        const s = try ViewCheck.plainText(self, subject);
+        return self.errAt(b, "under `match !{s}` a slice pattern binds one name: `{s}` and `{s}` would both write `{s}`, " ++ fix, .{ s, self.text(first), self.text(b), s });
+    }
+    try self.errAt(b, "the subject is a write view, so a slice pattern binds one name: `{s}` and `{s}` would both write what it views, " ++ fix, .{ self.text(first), self.text(b) });
+}
+
+/// Whether the arms of a match on an array of a generic length `[n]T`
+/// cover it at each instance, checked where each is made: the lengths
+/// they match, a `Requirement.matched_len` on `n`. False for any other
+/// subject, and when the arms cover every length.
+fn genericLenCovered(self: *Checker, cov: *const Checker.MatchCoverage, scrutinee: TypeId) Error!bool {
+    if (cov.lens.items.len == 0 or cov.has_default or cov.rejected) return false;
+    const ty = sema.unwrapViews(self.ctx, scrutinee);
+    const arr = switch (self.ctx.types.get(ty)) {
+        .array => |a| a,
+        else => return false,
+    };
+    const n = switch (self.ctx.types.get(arr.len)) {
+        .ct_param => |p| p,
+        else => return false,
+    };
+    if (!self.ctx.owns(n)) return false;
+    const lens = try self.ctx.arena.allocator().dupe([2]Wide, cov.lens.items);
+    try ExprCheck.require(self, self.ctx.localSym(n), .{ .matched_len = lens }, self.startOf(ir.Match.subject(self.expect.matching)), "a slice pattern");
+    return true;
 }
 
 /// A string as a pattern matches text with the same bytes: the

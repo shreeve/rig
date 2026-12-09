@@ -1434,9 +1434,19 @@ const SymbolResolver = struct {
             } else if (pattern.isKind(.slice_pattern)) {
                 // Each element a name binds, and the rest's name: always
                 // new names, never constants, `matches` or not.
-                for (ir.SlicePattern.elems(pattern)) |e| {
+                const elems = ir.SlicePattern.elems(pattern);
+                for (elems, 0..) |e, i| {
                     const b = rig.sliceBinding(e);
-                    if (b == .src and !std.mem.eql(u8, identAt(self.ctx.source, b) orelse "_", "_")) _ = try self.bindFresh(b, "pattern binding");
+                    const name = identAt(self.ctx.source, b) orelse continue;
+                    if (b != .src or std.mem.eql(u8, name, "_")) continue;
+                    const twice = for (elems[0..i]) |o| {
+                        if (std.mem.eql(u8, identAt(self.ctx.source, rig.sliceBinding(o)) orelse "", name)) break true;
+                    } else false;
+                    if (twice) {
+                        try self.ctx.errAt(b, "`{s}` is bound twice in this slice pattern: each name binds one element; write `_` for an element you do not use", .{name});
+                        continue;
+                    }
+                    _ = try self.bindFresh(b, "pattern binding");
                 }
             } else if (pattern.isKind(.set_pattern)) {
                 _ = try self.bindFresh(ir.SetPattern.name(pattern), "pattern binding");

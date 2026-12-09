@@ -619,10 +619,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                     try ctx.err(at, cannot ++ "{s} that holds a `{s}`, and `{s}` is unique", .{ inst, pname, aname, req.op, pname, aname }),
                 .clones => try ctx.err(at, cannot ++ "{s} that holds a `{s}`, and `{s}` is not `Clone`", .{ inst, pname, aname, req.op, pname, aname }),
                 .array_len => try ctx.err(at, cannot ++ "uses `{s}` as an array length, which runs from 0 to {d}", .{ inst, pname, aname, pname, sema.max_array_len }),
-                .pattern_len => |lens| if (lens[0] == lens[1])
-                    try ctx.err(at, cannot ++ "matches a `[{s}]T` with a slice pattern of {d} elements, an arm that never runs when `{s}` is {s}", .{ inst, pname, aname, pname, lens[0], pname, aname })
-                else
-                    try ctx.err(at, cannot ++ "matches a `[{s}]T` with a slice pattern of at least {d} elements, an arm that never runs when `{s}` is {s}", .{ inst, pname, aname, pname, lens[0], pname, aname }),
+                .matched_len => try ctx.err(at, cannot ++ "matches a `[{s}]T` by slice patterns that miss length {s}; add an arm for it, or `_ =>` for the rest", .{ inst, pname, aname, pname, aname }),
                 .lane_count => try ctx.err(at, cannot ++ "uses `{s}` as a lane count, a power of two from 2 to 64", .{ inst, pname, aname, pname }),
                 .slot_count => try ctx.err(at, cannot ++ "names `Slot[{s}]`, and a slot names one of `n` slots, `n` at least 1", .{ inst, pname, aname, pname }),
                 .sized => try ctx.err(at, cannot ++ "takes `${s}` of a type that holds a `{s}`, and `{s}` holds a vector, whose size and alignment differ from target to target", .{ inst, pname, aname, req.op, pname, aname }),
@@ -935,7 +932,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .wide_float, .shift, .array_len, .pattern_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task, .extreme => null,
+        .float, .fits, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task, .extreme => null,
     };
 }
 

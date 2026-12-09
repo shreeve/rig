@@ -4345,8 +4345,19 @@ pub const Emitter = struct {
         try self.closeLabeled(l);
     }
 
+    /// Whether `node` reads `sym`: by name, or through a closure's
+    /// capture of it (a capture's symbol is its own, whose `origin`,
+    /// through captures of captures, is `sym`).
     fn usesSymbol(self: *Emitter, node: Sexp, sym: SymbolId) bool {
-        if (node == .src) return if (self.facts.node(.symbolOf, node)) |s| s == sym else false;
+        if (node == .src) {
+            var at = self.facts.node(.symbolOf, node) orelse return false;
+            while (at != sym) {
+                const s = self.facts.symbols.items[at];
+                if (s.kind != .capture or s.origin == facts.symbol_invalid) return false;
+                at = s.origin;
+            }
+            return true;
+        }
         if (node != .list) return false;
         for (node.items()) |c| if (self.usesSymbol(c, sym)) return true;
         return false;

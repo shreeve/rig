@@ -7482,9 +7482,9 @@ bound:
 | Subject | Element | Rest |
 |---|---|---|
 | `match xs`, `match ?xs` | a copy of plain data, a read view `?T` of anything else | a `[]T`, as `?xs[1..]` is |
-| `match !xs` | a write view `!T` | a `![]T`, as `!xs[1..]` is |
+| `match !xs`, or a subject that makes a write view (`match !xs if c else !ys`) | a write view `!T` | a `![]T`, as `!xs[1..]` is |
 
-Under `match !xs` a pattern binds one name, an element or the rest: a
+When the match writes, a pattern binds one name, an element or the rest: a
 write view of an element covers its whole array or List
 ([CORE](docs/CORE.md), sentence 5), so two would write `xs` twice.
 `match <xs` with a slice pattern is rejected: take what you need with
@@ -7495,9 +7495,13 @@ Coverage is by lengths alone: an arm of `n` names covers length `n`,
 and one of `k` names and a rest every length from `k`; `[]` and
 `[_, ..]` together cover every length. An arm whose lengths the
 unguarded arms before it cover never runs, and is rejected; so is an
-arm of another length than an array's `N`. A generic `N` is covered as
-a slice's length is, and each instance is checked: one whose `N` an
-arm does not match is rejected where it is made. A match that misses a
+arm of another length than an array's `N`. A generic `N` is any
+length, as a slice's is, so an arm one instance never reaches is no
+error (`[] => 0` and `[x, ..] => x` serve every `N`); a match with no
+`_` is checked at each instance, and one whose `N` no arm matches is
+rejected where it is made. An alternative whose lengths the arms before
+it cover never matches, and alternatives match different lengths. A
+name is bound once in a pattern. A match that misses a
 length names the least one. Alternatives of slice patterns bind no
 names, and `matches` takes a slice pattern as it takes any
 ([§12](#testing-a-pattern-matches)).

@@ -3506,10 +3506,10 @@ pub const Requirement = union(enum) {
     /// method `a.max(b)` on the parameter, where concrete code would
     /// call a type's own `max`.
     extreme: Extreme,
-    /// A length from the first through the second: the body matches an
-    /// array `[n]T` by a slice pattern of these lengths, an arm that
-    /// never runs at an instance whose `n` is another.
-    pattern_len: [2]Wide,
+    /// A length one of these intervals holds (first through second):
+    /// the body matches an array `[n]T` by slice patterns of these
+    /// lengths, with no `_`, so they cover an instance whose `n` is one.
+    matched_len: []const [2]Wide,
 
     pub fn describe(self: Requirement) []const u8 {
         return switch (self) {
@@ -3544,7 +3544,7 @@ pub const Requirement = union(enum) {
             .task => "a value that goes to a task",
             .meets => "a value that meets an API object's bound",
             .extreme => "a built-in method",
-            .pattern_len => "a slice pattern",
+            .matched_len => "a slice pattern",
         };
     }
 };

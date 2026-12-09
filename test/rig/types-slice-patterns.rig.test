@@ -159,23 +159,125 @@ test "slice pattern write match of List elements that own", "[\"x\", \"b!\"]"
     [] => pass
   print(words)
 
-test "slice pattern on an array of a generic length", "1 7"
-  # A generic length is covered as a slice's is; each instance's length
-  # must be one every arm matches.
+test "slice pattern on an array of a generic length", "1 7 0 4"
+  # A generic length is covered as a slice's is: an arm that one
+  # instance's length never reaches is no error, as `_` is none.
   fun first[n: Int](a: [n]Int) -> Int
     match a
       [x, ..] => x
       _ => 0
 
-  print(first([1, 2]), first([7]))
+  fun head[n: Int](a: [n]Int) -> Int
+    match a
+      [] => 0
+      [x, ..] => x
 
-fail "slice pattern on an array of a generic length of another", "matches a `[n]T` with a slice pattern of 2 elements, an arm that never runs when `n` is 3"
   fun pair[n: Int](a: [n]Int) -> Int
     match a
       [x, y] => x + y
       _ => 0
 
-  print(pair([1, 2, 3]))
+  e: [0]Int = []
+  print(first([1, 2]), first([7]), head(e), pair([1, 2, 3]) + head([4]))
+
+fail "slice pattern on an array of a generic length it misses", "`first[0]` cannot use `n = 0`: the generic body matches a `[n]T` by slice patterns that miss length 0"
+  fun first[n: Int](a: [n]Int) -> Int
+    match a
+      [x, ..] => x
+
+  e: [0]Int = []
+  print(first([1, 2]), first(e))
+
+test "slice pattern write match of a branch of write views", "[9, 2, 3] [4, 5, 6]"
+  xs = [1, 2, 3]
+  ys = [4, 5, 6]
+  c = xs[0] > 0
+  match !xs if c else !ys
+    [a, ..] => a = 9
+  print(xs, ys)
+
+test "slice pattern write match of a branch of Lists that own", "[\"w\"] []"
+  xs = List[String]()
+  !xs.push(String("a"))
+  ys = List[String]()
+  c = xs.len > 0
+  match !xs if c else !ys
+    [a] => a = String("w")
+    _ => pass
+  print(xs, ys)
+
+fail "slice pattern write match of a branch binds two", "binds one name"
+  xs = [1, 2, 3]
+  ys = [4, 5, 6]
+  c = xs[0] > 0
+  match !xs if c else !ys
+    [a, b, ..rest] => print(a, b, rest)
+  print(xs, ys)
+
+test "slice pattern bindings used only in closures", "2 2"
+  xs = [1, 2, 3]
+  match xs
+    [a, ..rest] =>
+      f = |+a| a + 1
+      g = |?rest| rest.len
+      print(f(), g())
+
+test "guarded variant arm binding used only in a closure", "2"
+  enum V
+    v(s: String)
+    w
+
+  sub show(x: ?V, k: Int)
+    match x
+      .v(s) if k > 0 =>
+        f = |?s| s.len
+        print(f())
+      _ => pass
+
+  show(V.v(s: String("ab")), 1)
+
+test "slice pattern of a generic element", "b a"
+  sub ends[T: Print](xs: []T)
+    match xs
+      [first, .., last] => print(last, first)
+      _ => pass
+
+  a = [String("a"), String("b")]
+  ends(?a[..])
+
+code "slice pattern reads a generic element where it is", "rig.patElemPtr("
+  sub ends[T: Print](xs: []T)
+    match xs
+      [first, ..] => print(first)
+      _ => pass
+
+  a = [1, 2]
+  ends(?a[..])
+
+fail "slice pattern binds a name twice", "`a` is bound twice in this slice pattern"
+  xs = [1, 2]
+  match xs
+    [a, a] => print(a)
+    _ => pass
+
+fail "slice pattern alternative never matches", "this alternative never matches: the arms before it cover every length it matches"
+  fun f(xs: []Int) -> Int
+    match xs
+      [] => 0
+      [_], [] => 1
+      _ => 2
+
+  e: [0]Int = []
+  print(f(?e[..]))
+
+fail "slice pattern alternatives overlap", "this alternative matches lengths an earlier one does"
+  fun f(xs: []Int) -> Int
+    match xs
+      [_, ..], [_] => 1
+      _ => 2
+
+  e: [0]Int = []
+  print(f(?e[..]))
 
 test "slice pattern views elements that are objects", "b 2"
   obj Named

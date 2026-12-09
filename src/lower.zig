@@ -3917,18 +3917,20 @@ pub fn bindsByAddress(ctx: *const SemContext, b: Sexp, match: Sexp) bool {
 }
 
 /// Whether element `e` of a slice pattern of `match` binds a pointer to
-/// the element it names, decided once: under `match !xs`, a write view of
-/// it; under a read, a read view of an element that is no view itself,
-/// and the bytes of a String (`sema.viewsStringBytes`), read where the
-/// String is. A copy of plain data, and the rest, a slice, are bound as
-/// they are.
+/// the element it names, decided once, as `payloadByAddress` decides a
+/// payload's: a binding that writes (`SemContext.bindingAccess`); a read
+/// view of an element that is no view itself, and the bytes of a String
+/// (`sema.viewsStringBytes`), read where the String is; and a value of a
+/// type parameter, read where the subject is. A copy of plain data, and
+/// the rest, a slice, are bound as they are.
 fn sliceBindsByAddress(ctx: *const SemContext, e: Sexp, match: Sexp) bool {
     if (e.isKind(.rest_pattern)) return false;
     const sym = ctx.symbolOf(e) orelse return false;
-    if (matchMode(ctx, match) == .write) return true;
+    if (ctx.bindingAccess(sym) == .write) return true;
     const bound = known(ctx, ctx.symbols.items[sym].ty) orelse return false;
     const elem = sema.slicePatternElem(ctx, matchedType(ctx, match) orelse return false) orelse return false;
-    return (ctx.types.get(bound) == .read_view and bound != elem) or sema.viewsStringBytes(ctx, elem, bound);
+    if ((ctx.types.get(bound) == .read_view and bound != elem) or sema.viewsStringBytes(ctx, elem, bound)) return true;
+    return !sema.isReadOrWriteView(ctx, bound) and sema.copies(ctx, bound) == .depends;
 }
 
 /// Whether the catch-all binding `pattern` of a read `match` is captured by
