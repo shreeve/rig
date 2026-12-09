@@ -4961,7 +4961,13 @@ pub const Emitter = struct {
         try self.w.print("var {s}", .{name});
         if (self.typeOf(value)) |t| {
             try self.w.writeAll(": ");
-            try self.emitTypeTy(self.peelViews(t));
+            // A write slice a call returns (`![]T`) is held as the slice
+            // it is, its elements written through it.
+            const held = switch (self.facts.types.get(t)) {
+                .write_view => |inner| if (self.facts.types.get(inner) == .slice) t else self.peelViews(t),
+                else => self.peelViews(t),
+            };
+            try self.emitTypeTy(held);
         }
         try self.w.writeAll(" = ");
         const h = try self.openHeader(value);

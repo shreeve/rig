@@ -180,7 +180,7 @@ test "slice pattern on an array of a generic length", "1 7 0 4"
   e: [0]Int = []
   print(first([1, 2]), first([7]), head(e), pair([1, 2, 3]) + head([4]))
 
-fail "slice pattern on an array of a generic length it misses", "`first[0]` cannot use `n = 0`: the generic body matches a `[n]T` by slice patterns that miss length 0"
+fail "slice pattern on an array of a generic length it misses", "`first[0]` cannot use `n = 0`: the generic body matches a `[n]T` by slice patterns that miss length 0", "2:9: the match on `[n]T` here"
   fun first[n: Int](a: [n]Int) -> Int
     match a
       [x, ..] => x
@@ -205,6 +205,16 @@ test "slice pattern write match of a branch of Lists that own", "[\"w\"] []"
     [a] => a = String("w")
     _ => pass
   print(xs, ys)
+
+test "slice pattern of a write view a call returns", "[8, 2, 3]"
+  fun all(xs: ![]Int) -> ![]Int
+    xs
+
+  a = [1, 2, 3]
+  match all(!a[..])
+    [x, ..] => x = 8
+    [] => pass
+  print(a)
 
 fail "slice pattern write match of a branch binds two", "binds one name"
   xs = [1, 2, 3]

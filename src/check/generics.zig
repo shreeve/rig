@@ -673,6 +673,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .no_task, .task => {},
                 .meets => try ctx.noteIn(req.module_id, req.pos, "erased here", .{}),
                 .extreme => try ctx.noteIn(req.module_id, req.pos, "`{s}` called here", .{req.op}),
+                .matched_len => try ctx.noteIn(req.module_id, req.pos, "the match on `[{s}]T` here", .{pname}),
                 else => try ctx.noteIn(req.module_id, req.pos, "`{s}` used on `{s}` here ({s})", .{ req.op, pname, req.req.describe() }),
             }
             ok = false;
