@@ -345,6 +345,16 @@ macOS, `objdump -d` on Linux) before the speed guards. A change whose emit is
 identical cannot change how fast these programs run, so it skips its
 timing round.
 
+A change of syntax alone leaves programs the base compiler cannot read,
+so the base gets its own sources: `--base-root DIR`, a checkout of
+`BASE` (`git archive BASE examples bench | tar -x -C DIR`), gives it
+DIR's examples and benches, and `--base-trig DIR`, Trig before the
+change, its Trig, while the compiler under test reads this checkout's
+and `$TRIG`'s, migrated. Each Trig then makes its generated modules with
+its own compiler. A name emit takes from a source position
+(`__rig_set_N`) moves with the text before it, and is the one
+difference such a change may show.
+
 The base compiler comes from `tools/baseline SHA`, which prints the path
 of a `rig` built at that commit. It builds one the first time, in a
 detached worktree in a temp dir, with Nexus from

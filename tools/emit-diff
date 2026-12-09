@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""tools/emit-diff [--keep] [--rig PATH] BASE: whether the current bin/rig
-emits the same Zig as a rig built at commit BASE (tools/baseline BASE).
+"""tools/emit-diff [--keep] [--rig PATH] [--base-root DIR] [--base-trig DIR] BASE:
+whether the current bin/rig emits the same Zig as a rig built at commit
+BASE (tools/baseline BASE).
 
 Each program is emitted twice, with `rig emit` and a temp RIG_OUT_DIR,
 which receives every module's Zig and the runtime: examples/*.rig, every
@@ -20,6 +21,14 @@ both sides, or a Trig that is there but whose generated modules cannot
 be made, is named as not compared. Exits 0 when identical, 1 when not
 or when a program was not compared, 2 on a usage error or a failed
 baseline build.
+
+A change of syntax alone, whose programs BASE's rig cannot read, gives
+the base its own sources: with --base-root DIR (a checkout of BASE) the
+base emits DIR's examples and benches, and with --base-trig DIR (Trig
+before the change) DIR's Trig, while the rig under test emits this
+checkout's and $TRIG's. Each Trig copy then makes its generated modules
+with its own tools/trig/gen-libtrees and its own side's rig, both named
+for BASE, so their `buildinfo` agrees.
 """
 
 import argparse
@@ -35,8 +44,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
 
 
-def programs(work, base_sha, base_rig):
-    """(label, directory, file) for each program to emit."""
+def programs(work, base_sha, base_rig, cur_rig, base_trig):
+    """(label, directory, file, the base's directory) for each program to
+    emit; the base's directory differs only for Trig under --base-trig."""
     out = []
     for name in sorted(os.listdir(os.path.join(ROOT, "examples"))):
         if name.endswith(".rig"):
@@ -58,20 +68,23 @@ def programs(work, base_sha, base_rig):
     with open(os.path.join(std_dir, "all.rig"), "w") as f:
         f.write("".join("use std.%s\n" % m for m in mods) + "\nsub main()\n  print(%d)\n" % len(mods))
     out.append(("std (%d modules)" % len(mods), std_dir, "all.rig"))
+    out = [(label, cwd, name, cwd) for label, cwd, name in out]
     # Trig, when TRIG names it or the default checkout exists. A Trig that
     # is there but cannot be emitted is not compared, which fails the run.
     skipped = []
     trig = os.environ.get("TRIG", os.path.expanduser("~/Data/Code/trig"))
     main = os.path.join(trig, "tools", "trig", "main.rig")
     if os.path.isfile(main) and os.path.isdir(os.path.join(trig, "src")):
-        trig_dir = os.path.join(work, "trig")
-        shutil.copytree(os.path.join(trig, "src"), trig_dir)
-        shutil.copy(main, os.path.join(trig_dir, "main.rig"))
-        why = trig_modules(trig, trig_dir, base_sha, base_rig, work)
+        trig_dir = trig_copy(trig, os.path.join(work, "trig"))
+        why = trig_modules(trig, trig_dir, base_sha, cur_rig if base_trig else base_rig, os.path.join(work, "trig-rig"))
+        base_dir = trig_dir
+        if base_trig and not why:
+            base_dir = trig_copy(base_trig, os.path.join(work, "trig-base"))
+            why = trig_modules(base_trig, base_dir, base_sha, base_rig, os.path.join(work, "trig-base-rig"))
         if why:
             skipped.append("trig: %s" % why)
         else:
-            out.append(("trig", trig_dir, "main.rig"))
+            out.append(("trig", trig_dir, "main.rig", base_dir))
     elif "TRIG" in os.environ or os.path.isdir(trig):
         skipped.append("trig: %s has no src/ and tools/trig/main.rig" % trig)
     else:
@@ -79,16 +92,26 @@ def programs(work, base_sha, base_rig):
     return out, skipped
 
 
-def trig_modules(trig, trig_dir, base_sha, base_rig, work):
+def trig_copy(trig, trig_dir):
+    """Trig's src/ with tools/trig/main.rig, copied to trig_dir."""
+    shutil.copytree(os.path.join(trig, "src"), trig_dir)
+    shutil.copy(os.path.join(trig, "tools", "trig", "main.rig"), os.path.join(trig_dir, "main.rig"))
+    return trig_dir
+
+
+def trig_modules(trig, trig_dir, base_sha, rig, home):
     """Make Trig's generated modules in the copy trig_dir, as Trig's build
-    makes them (tools/trig/gen-libtrees), with the rig built at BASE. The
-    rig is named rig-SHA, the name from which Trig's tools/rig-env reads a
-    rig's commit. None when they are made, else why they were not."""
+    makes them (tools/trig/gen-libtrees), with `rig`: the rig built at
+    BASE, or under --base-trig each side's own. The rig is named rig-SHA,
+    BASE's, the name from which Trig's tools/rig-env reads a rig's commit,
+    in the new directory home. None when they are made, else why they
+    were not."""
     gen = os.path.join(trig, "tools", "trig", "gen-libtrees")
     if not os.access(gen, os.X_OK):
         return "%s has no tools/trig/gen-libtrees, so its generated modules cannot be made" % trig
-    named = os.path.join(work, "rig-" + base_sha)
-    os.symlink(base_rig, named)
+    os.makedirs(home)
+    named = os.path.join(home, "rig-" + base_sha)
+    os.symlink(rig, named)
     env = {k: v for k, v in os.environ.items() if k not in ("RIG_STD", "RIG_BUILD_STORE")}
     env.update(RIG=named, TRIG_RIG_OVERRIDE="1", RIG_NO_CRASH_REPORT="1")
     p = subprocess.run([gen, trig_dir], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -145,6 +168,8 @@ def main():
     ap.add_argument("base", help="the commit to compare with (a hash, branch, or origin/main)")
     ap.add_argument("--rig", default=os.path.join(ROOT, "bin", "rig"), help="the rig under test (default: this checkout's bin/rig)")
     ap.add_argument("--keep", action="store_true", help="keep the emitted Zig even when it is identical")
+    ap.add_argument("--base-root", help="a checkout of BASE, whose examples and benches the base emits (a change of syntax alone)")
+    ap.add_argument("--base-trig", help="the Trig the base emits, where the rig under test emits $TRIG's (a change of syntax alone)")
     a = ap.parse_args()
     if not os.access(a.rig, os.X_OK):
         sys.exit("emit-diff: no rig at %s: run zig build" % a.rig)
@@ -158,15 +183,22 @@ def main():
     base_rig = b.stdout.strip()
 
     work = tempfile.mkdtemp(prefix="rig-emit-diff.")
-    progs, skipped = programs(work, sha, base_rig)
-    sides = {"base": base_rig, "cur": a.rig}
+    progs, skipped = programs(work, sha, base_rig, a.rig, a.base_trig)
+    base_root = os.path.realpath(a.base_root) if a.base_root else None
+
+    def base_dir(cwd, theirs):
+        # Under --base-root, the base reads its own checkout's copy.
+        if base_root and cwd.startswith(ROOT + os.sep):
+            return os.path.join(base_root, os.path.relpath(cwd, ROOT))
+        return theirs
+
     status = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         jobs = []
-        for label, cwd, name in progs:
-            for side, rig in sides.items():
+        for label, cwd, name, theirs in progs:
+            for side, rig, where in (("base", base_rig, base_dir(cwd, theirs)), ("cur", a.rig, cwd)):
                 out = os.path.join(work, side, slug(label))
-                jobs.append((side, pool.submit(emit, rig, label, cwd, name, out)))
+                jobs.append((side, pool.submit(emit, rig, label, where, name, out)))
         for side, job in jobs:
             label, code, err = job.result()
             status[(side, label)] = (code, err)
@@ -176,7 +208,7 @@ def main():
     programs_differ = set()
     runtime = {}  # runtime path -> {(base hash, cur hash): [labels]}
     total = 0
-    for label, _, _ in progs:
+    for label, _, _, _ in progs:
         (bc, be), (cc, ce) = status[("base", label)], status[("cur", label)]
         if bc and cc and (bc, be) == (cc, ce):
             # Refused alike on both sides: nothing is compared, which is
