@@ -4151,10 +4151,19 @@ are ordered as above.
 The same three are methods of every type that provides `Ord`, as they
 are of floats: `a.max(b)` is `max(a, b)`, `a.min(b)` is `min(a, b)`, and
 `x.clamp(lo, hi)` is `clamp(x, lo, hi)`, so a chain takes the largest of
-several, `a.max(b).max(c)`. Self is taken as the first argument is,
-which a `<@` method's self is: `<s.max(<t)` for owned text. A type that
-declares a member of its own by one of these names keeps it: `Int.max`
-is the largest `Int`, and `time.Duration.max()` the longest Duration.
+several, `a.max(b).max(c)`, and a literal self takes the argument's
+type, as in `max(3, U8(4))`. A self that copies is read, as a `?@`
+method's is (`(?n).max(1)`); an owned one is taken, as a `<@` method's
+is: `<s.max(<t)` for owned text. Of views, whose result views what
+either one views, the function is the form: `max(?s, ?t)`, not
+`(?s).max(?t)`. A type that declares a member of its own by one of
+these names keeps it: `Int.max` is the largest `Int`, and
+`time.Duration.max()` the longest Duration, so `d.max(e)` is rejected
+with `max(d, e)` offered. In a generic body, `a.max(b)` is the built-in,
+so an instance whose type declares its own `max` is rejected; `max(a,
+b)` is the built-in for every instance. Beside a type parameter, a
+literal argument is a value of it, as beside `<`: `max(x, 0)` in a
+`[T: Num]` body.
 
 ```rig
 enum Size: Ord

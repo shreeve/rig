@@ -17,8 +17,9 @@ The rules of 0.5.0, applied in this order to each file:
             Then a `use std.math` that nothing reads any longer is
             removed. A program (a file, a case of a `.rig.test` file,
             or a ```rig block) that declares its own `fun max`, `min`,
-            or `clamp` keeps its calls, with a MANUAL line: the bare
-            name would call its own. One that also names a local or a
+            or `clamp` (or a `sub`; not a method of a type) keeps its
+            calls, with a MANUAL line: the bare name would call its own.
+            So does `math.max` as a value, which the built-in is not. One that also names a local or a
             parameter `max`, `min`, or `clamp` gets a CHECK line for each
             call rewritten: where that name is in scope, it hides the
             built-in, and the local needs another name.
@@ -39,47 +40,81 @@ KINDS = (".rig", ".rig.tmpl", ".rig.test", ".md")
 EXTREMES = ("max", "min", "clamp")
 
 
+TEXT_BLOCKS = ('"""', "'''")
+
+
 def code_mask(text, markdown):
     """For each character of `text`, whether it is code: not in a
-    string, a comment, or (in Markdown) outside a ```rig block."""
-    mask = [False] * len(text)
-    i, n = 0, len(text)
-    in_block = not markdown
-    line_start = True
+    string, a comment, or (in Markdown) outside a ```rig block. A
+    template's text is not code and its `{...}` slots are; text in
+    triple quotes and a template may run over several lines."""
+    n = len(text)
+    mask = [False] * n
+    if not markdown:
+        lex(text, 0, n, mask)
+        return mask
+    # Code only in ```rig blocks, each lexed alone.
+    i, block = 0, None
+    while i <= n:
+        end = text.find("\n", i)
+        end = n if end < 0 else end
+        line = text[i:end].strip()
+        if line.startswith("```"):
+            if block is not None:
+                lex(text, block, i, mask)
+                block = None
+            elif line[3:].strip().split(" ")[0] == "rig":
+                block = end + 1
+        i = end + 1
+    if block is not None:
+        lex(text, block, n, mask)
+    return mask
+
+
+def lex(text, i, n, mask, slot=False):
+    """Marks the code of `text[i:n]`. In a template's slot it stops
+    after the slot's closing brace, and returns where it stopped."""
+    depth = 0
     while i < n:
-        if markdown and line_start:
-            end = text.find("\n", i)
-            end = n if end < 0 else end
-            line = text[i:end].strip()
-            if line.startswith("```"):
-                in_block = (not in_block) and line[3:].strip().split(" ")[0] == "rig"
-                i = end
-                continue
-        if not in_block:
-            line_start = text[i] == "\n"
-            i += 1
-            continue
         c = text[i]
-        if text.startswith("'''", i):
-            close = text.find("'''", i + 3)
+        block = next((q for q in TEXT_BLOCKS if text.startswith(q, i)), None)
+        if block:
+            close = text.find(block, i + 3, n)
             i = n if close < 0 else close + 3
-            line_start = False
-            continue
-        if c in "\"'":
+        elif c == "`":
+            i = template(text, i + 1, n, mask)
+        elif c in "\"'":
             j = i + 1
             while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
+                j += 2 if c == '"' and text[j] == "\\" else 1
             i = j + 1
-            line_start = False
-            continue
-        if c == "#":
-            end = text.find("\n", i)
+        elif c == "#":
+            end = text.find("\n", i, n)
             i = n if end < 0 else end
-            continue
-        mask[i] = True
-        line_start = c == "\n"
-        i += 1
-    return mask
+        elif slot and c == "}" and depth == 0:
+            return i + 1
+        else:
+            if slot and c in "{}":
+                depth += 1 if c == "{" else -1
+            mask[i] = True
+            i += 1
+    return i
+
+
+def template(text, i, n, mask):
+    """Skips a template's text from `i` to past its closing backtick,
+    marking the code of its slots; returns where it stopped."""
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            i += 2
+        elif c == "`":
+            return i + 1
+        elif c == "{":
+            i = lex(text, i + 1, n, mask, slot=True)
+        else:
+            i += 1
+    return i
 
 
 def math_names(text, mask):
@@ -116,10 +151,13 @@ def extremes(path, text, notes):
     program = programs(text, kind)
     # Per program, the names it declares a function of, and those it
     # names otherwise (a local, a parameter, a keyword argument).
+    lines = text.split("\n")
     own, bound = set(), set()
     for n in EXTREMES:
-        for m in re.finditer(r"(?m)^[ \t]*(?:pub[ \t]+)?(?:inline[ \t]+)?fun[ \t]+" + n + r"\b", text):
-            own.add((program[line_of(text, m.start()) - 1], n))
+        for m in re.finditer(r"(?m)^([ \t]*)(?:pub[ \t]+)?(?:\w+[ \t]+)?(?:fun|sub)[ \t]+" + n + r"\b", text):
+            at = m.start() + len(m.group(1))
+            if mask[at] and not in_type(lines, line_of(text, at) - 1):
+                own.add((program[line_of(text, at) - 1], n))
         for m in re.finditer(r"(?<![\w.@])" + n + r"\b(?!\s*[\(\[])", text):
             if mask[m.start()]:
                 bound.add((program[line_of(text, m.start()) - 1], n))
@@ -139,7 +177,25 @@ def extremes(path, text, notes):
         out.append(fn + "(")
         last = m.end()
     out.append(text[last:])
+    # `math.max` as a value, with no call: the built-in is no value.
+    value = re.compile(r"(?<![\w.@])(" + "|".join(map(re.escape, sorted(names))) + r")\.(" + "|".join(EXTREMES) + r")\b(?!\s*[\(\[])")
+    for m in value.finditer(text):
+        if mask[m.start()]:
+            notes.append(f"MANUAL {path}:{line_of(text, m.start())}: `{m.group(1)}.{m.group(2)}` as a value stays: the built-in `{m.group(2)}` is no function value; pass a closure, `|a, b| {m.group(2)}(a, b)`")
     return drop_unused_uses("".join(out), kind)
+
+
+def in_type(lines, k):
+    """Whether line `k` is in the body of an `obj`, `enum`, or `api`: the
+    nearest line above it that is less indented declares one."""
+    indent = len(lines[k]) - len(lines[k].lstrip())
+    for j in range(k - 1, -1, -1):
+        line = lines[j]
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if len(line) - len(line.lstrip()) < indent:
+            return re.match(r"[ \t]*(?:pub[ \t]+)?(?:obj|enum|api|actor)\b", line) is not None
+    return False
 
 
 def drop_unused_uses(text, kind):
@@ -172,7 +228,7 @@ def drop_unused_uses(text, kind):
             continue
         drop.add(k)
         # The blank line that set a leading `use` apart goes with it.
-        first = k == 0 or program[k - 1] != program[k] or lines[k - 1][:1] not in ("", " ", "\t") or lines[k - 1].strip().startswith("```")
+        first = k == 0 or program[k - 1] != program[k] or lines[k - 1].strip().startswith("```") or (kind == "test" and lines[k - 1][:1] not in ("", " ", "\t"))
         if k + 1 < len(lines) and lines[k + 1].strip() == "" and (first or lines[k - 1].strip() == ""):
             drop.add(k + 1)
     return "\n".join(line for k, line in enumerate(lines) if k not in drop)

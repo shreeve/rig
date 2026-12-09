@@ -215,3 +215,71 @@ fail "max with compile-time arguments", "`max` takes no compile-time arguments: 
 fail "a type's limit called as max", "2:11: `Int.max` is the largest Int; for the larger of two, write `max(3, 4)`", "`U8.min` is the smallest U8; for the smaller of two, write `min(x, 2)`", "`Float.max` is the largest Float", errors: 3
   x: U8 = 1
   print(Int.max(3, 4), U8.min(x, 2), Float.max(1.0, 2.0))
+
+test "max method of a read view and of a literal", "5 4 3.0"
+  # A read self that copies is read, a view of one through it; a literal
+  # self takes the argument's type, as in `max(3, U8(4))`.
+
+  a = 5
+  u: U8 = 3.max(U8(4))
+  print((?a).max(1), u, 3.max(2.5))
+
+fail "max method of views", "2:5: `max` of views is the function, whose result views what either argument views: write `max(a, b)`"
+  fun pick(a: ?String, b: ?String) -> ?String
+    a.max(b)
+
+  s = String("pear")
+  t = String("fig")
+  print(pick(?s, ?t))
+
+fail "max of views keeps them", "cannot change `s` while a read view of it is still in use"
+  # The result views what either argument views.
+
+  s = String("pear")
+  t = String("fig")
+  v = ?s
+  r = max(v, ?t)
+  !s.push("x")
+  print(r)
+
+fail "max offers no brackets", "cannot infer `T` for `max` from its arguments or the type expected of its result; give an argument a type"
+  print(max(none, none))
+
+test "max of a literal in a generic body", "0 2.5"
+  # Beside a `T`, a literal is a `T`, as beside `<`.
+
+  fun clip[T: Copy + Num](a: T) -> T
+    max(a, 0)
+
+  print(clip(-3), clip(2.5))
+
+fail "max literal a generic instance cannot hold", "`clip[U8]` cannot use `T = U8`: the generic body applies `max` to a `T` and the literal `300`, which `U8` cannot hold"
+  fun clip[T: Copy + Num](a: T) -> T
+    max(a, 300)
+
+  print(clip(U8(3)))
+
+fail "max method of a type whose max is its own function", "`Duration.max()` is a function of the type, not a method; for the larger of two, write `max(d, e)`", "`max` in a chain takes nothing: `xs.max()` is its largest item; for the larger of two, write `max(a, b)`", errors: 2
+  use std.time
+
+  d = time.duration(1)
+  e = time.duration(2)
+  print(d.max(e))
+  a = [1, 2]
+  b = [3, 4]
+  print(a.max(b), b)
+
+fail "max method in a generic body of a type with its own max", "`top[Score]` cannot use `T = Score`: the generic body calls the built-in `max` as a method of a `T`, and `Score` declares its own `max`, which the method call would mean for a `Score`: write `max(a, b)` for the built-in"
+  # A body's `a.max(b)` is the built-in, which concrete code would not
+  # call for a type with its own `max`: such an instance is rejected.
+
+  obj Score: Ord
+    n: Int
+
+    fun max(?@, other: ?Score) -> Int
+      7
+
+  fun top[T: Ord + Copy](a: T, b: T) -> T
+    a.max(b)
+
+  print(top(3, 4), top(Score(n: 1), Score(n: 2)).n)

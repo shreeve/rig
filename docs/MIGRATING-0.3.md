@@ -1099,9 +1099,11 @@ call, and removes a `use std.math` nothing reads any more:
 
 It prints a line for what it leaves to you:
 
-- `MANUAL`: the program declares its own `fun max` (or `min`, `clamp`),
-  which a bare `max(` would call. Rename yours (say `larger`), then
-  call the built-in.
+- `MANUAL`: the program declares its own `fun max` or `sub max` (or
+  `min`, `clamp`; a type's method by the name does not count), which a
+  bare `max(` would call. Rename yours (say `larger`), then call the
+  built-in. Also `math.max` as a value, `f = math.max`, which the
+  built-in is not: pass a closure, `|a, b| max(a, b)`.
 - `CHECK`: the program also names a local or a parameter `max`. Where
   one is in scope, `max(a, b)` calls it and is rejected ("`max` is an
   `Int` here, not a function: it hides the built-in"); rename it.

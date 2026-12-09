@@ -644,6 +644,11 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .frozen => try ctx.err(at, cannot ++ "freezes a value that holds a `{s}`, and {s}", .{ inst, pname, aname, pname, try sema.frozenReason(ctx, arg, (try sema.frozenBlocker(ctx, arg)).?) }),
                 .no_task, .task => try reportTaskReq(ctx, req, at, inst, pname, arg),
                 .meets => |api| try ctx.err(at, cannot ++ "{s}, and `{s}` is not `{s}`", .{ inst, pname, aname, req.op, aname, @tagName(api) }),
+                .extreme => |op| try ctx.err(at, cannot ++ "calls the built-in `{s}` as a method of a `{s}`, and `{s}` declares its own `{s}`, which the method call would mean for a `{s}`: write `{s}` for the built-in", .{ inst, pname, aname, @tagName(op), pname, aname, @tagName(op), aname, switch (op) {
+                    .max => "max(a, b)",
+                    .min => "min(a, b)",
+                    .clamp => "clamp(x, lo, hi)",
+                } }),
                 .order => {
                     const lack: sema.Lack = (try sema.lacks(ctx, arg, .Ord)) orelse .{ .ty = arg };
                     try ctx.err(at, cannot ++ "orders a `{s}` with `order`, and `{s}` cannot be ordered{s}", .{ inst, pname, aname, pname, aname, try sema.lackDetail(ctx, ctx.arena.allocator(), arg, .Ord, lack) });
@@ -666,6 +671,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .frozen => try ctx.noteIn(req.module_id, req.pos, "frozen here", .{}),
                 .no_task, .task => {},
                 .meets => try ctx.noteIn(req.module_id, req.pos, "erased here", .{}),
+                .extreme => try ctx.noteIn(req.module_id, req.pos, "`{s}` called here", .{req.op}),
                 else => try ctx.noteIn(req.module_id, req.pos, "`{s}` used on `{s}` here ({s})", .{ req.op, pname, req.req.describe() }),
             }
             ok = false;
@@ -925,7 +931,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .wide_float, .shift, .array_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task => null,
+        .float, .fits, .wide_float, .shift, .array_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task, .extreme => null,
     };
 }
 

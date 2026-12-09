@@ -3502,6 +3502,10 @@ pub const Requirement = union(enum) {
     /// (`Owned`, `Print`, `Clone`, or another its API builds on), which
     /// the parameter's bounds do not decide.
     meets: Api,
+    /// Declares no member by this name: the body calls the built-in
+    /// method `a.max(b)` on the parameter, where concrete code would
+    /// call a type's own `max`.
+    extreme: Extreme,
 
     pub fn describe(self: Requirement) []const u8 {
         return switch (self) {
@@ -3535,6 +3539,7 @@ pub const Requirement = union(enum) {
             .no_task => "a value that holds no task",
             .task => "a value that goes to a task",
             .meets => "a value that meets an API object's bound",
+            .extreme => "a built-in method",
         };
     }
 };
@@ -11142,6 +11147,16 @@ pub fn nominalDecl(ctx: *const SemContext, ty_id: TypeId) ?NominalDecl {
         .parameterized_nominal => |pn| .{ .ctx = homeOf(ctx, pn.sym), .sym = pn.sym.sym, .module_id = if (ctx.owns(pn.sym)) null else pn.sym.module_id },
         else => null,
     };
+}
+
+/// Whether the `obj` or `enum` that `ty` names declares a member
+/// called `name`: a field, a method, or a function of the type.
+pub fn declaresMember(ctx: *const SemContext, ty: TypeId, name: []const u8) std.mem.Allocator.Error!bool {
+    const decl = nominalDecl(ctx, ty) orelse return false;
+    for (decl.symbol().fields orelse &.{}) |f| {
+        if (std.mem.eql(u8, f.name, name)) return true;
+    }
+    return false;
 }
 
 /// Generic-parameter substitution: `params[i]` maps to `args[i]`.

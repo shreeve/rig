@@ -5,6 +5,12 @@
 # neither below nor above a number: sort floats with `sort_by` and
 # `total_order`, `sort_by(!xs, |a, b| a.total_order(?b) == .less)`.
 
+# The smaller of `a` and `b`, `a` when they are equal: the built-in
+# `min`'s order, written as std.math's was, which emits the code the
+# sort benchmarks were measured on (`@min` reorders its operands).
+fun smaller[T: Ord](a: T, b: T) -> T
+  b if b < a else a
+
 # Sort `xs` in place, in the order of `<`, keeping equal elements that
 # can be told apart in the order they had. Allocates as `sort_by` does
 # when equal elements can be told apart, and otherwise nothing.
@@ -48,7 +54,7 @@ pub inline sub sort_by[T](xs: ![]T, less: ?fun(?T, ?T) -> Bool)
   room = Room(addr: 0, cap: 0, bytes: 0)
   s_len = scratch_len[T](n)
   eager = n <= 64
-  good = min(n - n / 2, 64) if n <= 4096 else sqrt_about(n)
+  good = smaller(n - n / 2, 64) if n <= 4096 else sqrt_about(n)
   scale = ((U64(1) << 62) + U64(n) - 1) / U64(n)
   # The runs not yet merged, each with the depth in powersort's tree of
   # the boundary after it, deeper up the stack; the first an empty run.
@@ -123,12 +129,12 @@ inline fun create_run[T](xs: ![]T, a: Int, good: Int, eager: Bool, room: !Room, 
   if run > 0
     return run * 2 + 1
   if eager
-    e = min(32, len)
+    e = smaller(32, len)
     fill_room[T](!room, s_len)
     buf = room_slots[T](!room)
     small_sort_by(!xs, a, a + e, !buf, less)
     return e * 2 + 1
-  min(good, len) * 2
+  smaller(good, len) * 2
 
 # Merge the neighbouring runs `left` and `right` that start at `a`. Two
 # unsorted runs that fit in the room together become one unsorted run;
@@ -172,7 +178,7 @@ inline sub quicksort[T](xs: ![]T, lo: Int, hi: Int, buf: ![]T, s_len: Int, less:
   ends: [48]Int = [48 of 0]
   marks: [48]Int = [48 of 0]
   top = 0
-  limit = min(2 * (63 - U64((hi - lo) | 1).leading_zeros()), 48)
+  limit = smaller(2 * (63 - U64((hi - lo) | 1).leading_zeros()), 48)
   pivot = -1
   free = 0
   loop
@@ -274,7 +280,7 @@ sub pdq[T: Ord](xs: ![]T, a: Int, b: Int, limit: Int, leftmost: Bool, balanced: 
     left = mid - a
     right = b - (mid + 1)
     partitioned = p.partitioned
-    balanced = min(left, right) >= len / 8
+    balanced = smaller(left, right) >= len / 8
     # Recurse into the smaller side, loop on the larger, so the stack
     # holds at most log2(n) frames.
     if left < right
@@ -436,10 +442,10 @@ fun partition[T: Ord](xs: ![]T, a: Int, b: Int, pivot: Int) -> Split
     unknown = j + 1 - i
     split_l = 0
     if num_l == 0
-      split_l = min(64, unknown / 2 if num_r == 0 else unknown)
+      split_l = smaller(64, unknown / 2 if num_r == 0 else unknown)
     split_r = 0
     if num_r == 0
-      split_r = min(64, unknown - split_l)
+      split_r = smaller(64, unknown - split_l)
     k = 0
     while k < split_l : k += 1
       offsets_l[num_l] = U8(k)
@@ -452,7 +458,7 @@ fun partition[T: Ord](xs: ![]T, a: Int, b: Int, pivot: Int) -> Split
       if xs[j - k] < xs[a]
         num_r += 1
     j -= split_r
-    num = min(num_l, num_r)
+    num = smaller(num_l, num_r)
     k = 0
     while k < num : k += 1
       !xs.swap(base_l + Int(offsets_l[start_l + k]), base_r - Int(offsets_r[start_r + k]))
