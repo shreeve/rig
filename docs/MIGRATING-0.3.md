@@ -6,9 +6,10 @@ forms 0.2.9 accepted. This page takes a program written for `v0.2.9` to
 rewrites, then the forms the compiler now asks you to write another
 way. [CHANGELOG](../CHANGELOG.md) ("Upgrading from v0.2.9") lists every
 form 0.2.9 accepted that 0.3.0 rejects; a later section covers
-programs written against `main` between the two releases, and the last
+programs written against `main` between the two releases, the next
 takes a 0.3.0 program to [0.4.0](#from-030-to-040), whose forms
-CHANGELOG ("Upgrading from v0.3.0") lists.
+CHANGELOG ("Upgrading from v0.3.0") lists, and the last takes a 0.4
+program to [0.5](#from-04-to-05).
 
 Commit first: each script rewrites text in place. Run them from the
 checkout of Rig whose `bin/rig` you will use, and run `rig check` on
@@ -1064,3 +1065,47 @@ A view now ends at its last use on the paths the code runs, and a
 call evaluates its arguments in the order it writes them, so 0.4.0
 accepts programs 0.3.0 rejected; neither rule changes what a program
 0.3.0 accepted does.
+
+## From 0.4 to 0.5
+
+0.5.0 is not released yet: this section grows as `main` takes its
+breaking changes, and `tools/migrate-0.5.py` gains a rule for each one
+a script can rewrite. CHANGELOG ("Unreleased", "Breaking") lists them.
+The script shows what it would change and writes nothing; `--apply`
+rewrites in place. It reads `.rig`, `.rig.tmpl`, and `.rig.test` files,
+and the `rig` blocks of Markdown, and skips strings and comments. Run
+it again after a later `main`: a rule finds nothing it has already
+done.
+
+```sh
+python3 tools/migrate-0.5.py src/            # what would change
+python3 tools/migrate-0.5.py --apply src/    # rewrite in place
+```
+
+### `max`, `min`, and `clamp` are built in
+
+`max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)` need no `use`, and
+std.math no longer has them ([SPEC](../SPEC.md#max-min-and-clamp)).
+They take what std.math's took, and floats too, where a NaN loses to
+a number. The script rewrites `math.max(`, `math.min(`, and
+`math.clamp(` (or the name a `use std.math as m` gives) to the bare
+call, and removes a `use std.math` nothing reads any more:
+
+| 0.4 | 0.5 |
+|---|---|
+| `use std.math` … `math.max(a, b)` | `max(a, b)` |
+| `math.clamp(n, 0, 10)` | `clamp(n, 0, 10)` |
+| `x.max(y)` of floats | unchanged, or `max(x, y)` |
+
+It prints a line for what it leaves to you:
+
+- `MANUAL`: the program declares its own `fun max` (or `min`, `clamp`),
+  which a bare `max(` would call. Rename yours (say `larger`), then
+  call the built-in.
+- `CHECK`: the program also names a local or a parameter `max`. Where
+  one is in scope, `max(a, b)` calls it and is rejected ("`max` is an
+  `Int` here, not a function: it hides the built-in"); rename it.
+
+A type's own member by one of these names is unchanged: `Int.max` is
+still the largest `Int`, and `time.Duration.max()` the longest
+`Duration`.

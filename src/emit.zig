@@ -9594,6 +9594,7 @@ pub const Emitter = struct {
             // names.
             .conversion, .alias_conversion => return self.emitConversion(sexp),
             .swap => return self.emitSwapCall(args, self.facts.node(.builtinOf, sexp).?.swap),
+            .extreme => return self.emitExtreme(sexp, self.facts.node(.builtinOf, sexp).?.extreme, null),
             .string => return self.emitStringCall(sexp, self.facts.node(.stringCall, sexp).?),
             .list, .alias_list => return self.emitListConstruction(sexp),
             .table => return self.emitTableConstruction(sexp),
@@ -9889,9 +9890,46 @@ pub const Emitter = struct {
                 try self.emitCellAddress(obj);
                 try self.w.print(".{f}(", .{ident(self.srcText(ir.Member.name(callee)))});
             },
+            .max, .min, .clamp => return self.emitExtreme(sexp, switch (b) {
+                .max => .max,
+                .min => .min,
+                else => .clamp,
+            }, obj),
         }
         try self.emitArgs(sexp);
         try self.w.writeAll(")");
+    }
+
+    /// `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`, and their
+    /// methods, whose self (`obj`) is the first argument: of numbers,
+    /// Zig's `@max` or `@min`, where a float's NaN loses to a number;
+    /// otherwise the runtime's `rig.maxOf(T, a, b)`, `minOf`, or
+    /// `clampOf`, which take their arguments and drop those they do not
+    /// give back. `T` is the call's type, which each argument has.
+    fn emitExtreme(self: *Emitter, sexp: Sexp, op: facts.Extreme, obj: ?Sexp) Error!void {
+        const ty = self.typeOf(sexp) orelse return self.unsupported(sexp, "an untyped `max`, `min`, or `clamp`");
+        const number = switch (self.facts.types.get(ty)) {
+            .int, .float => true,
+            else => false,
+        };
+        if (number and op != .clamp) {
+            try self.writeAsOpen(ty);
+            try self.w.writeAll(if (op == .max) "@max(" else "@min(");
+        } else {
+            try self.w.writeAll(switch (op) {
+                .max => rt(.maxOf),
+                .min => rt(.minOf),
+                .clamp => rt(.clampOf),
+            });
+            try self.w.writeAll("(");
+            try self.emitTypeTy(ty);
+            try self.w.writeAll(", ");
+        }
+        if (obj) |o| {
+            try self.emitBare(o);
+            try self.emitArgsAfter(sexp, true);
+        } else try self.emitArgs(sexp);
+        try self.w.writeAll(if (number and op != .clamp) "))" else ")");
     }
 
     /// In a self-checking build, a call of a Rig function or method that

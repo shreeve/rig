@@ -62,6 +62,7 @@ pub const ViewStep = sema.ViewStep;
 pub const StringCall = sema.StringCall;
 pub const ElemCall = sema.ElemCall;
 pub const BuiltinCall = sema.BuiltinCall;
+pub const Extreme = sema.Extreme;
 pub const Proven = sema.Proven;
 pub const ProvenIf = sema.ProvenIf;
 pub const FlagTest = sema.FlagTest;

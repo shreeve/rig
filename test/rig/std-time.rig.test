@@ -1,7 +1,6 @@
 # std.time: Duration's values, readers, arithmetic, rounding, and text,
 # and the monotonic clock.
 
-use std.math
 use std.time
 
 test "duration readers truncate toward zero", '''
@@ -244,7 +243,7 @@ test "durations compare, order, and key a Map", '''
 '''
   a = time.duration(ms: 5)
   b = time.duration(us: 5000)
-  print(a == b, a < b, a <= b, math.max(a, time.duration(1)) == time.duration(1))
+  print(a == b, a < b, a <= b, max(a, time.duration(1)) == time.duration(1))
   m = Map[time.Duration, Int]()
   !m.put(a, 1)
   !m.put(b, 2)
@@ -259,10 +258,10 @@ test "monotonic at, add, since, order", '''
 '''
   # `Monotonic.at` names a reading, for code handed the time; `add` moves
   # one by a duration form, `since` gives a Duration, and readings order
-  # by time, so `<`, `math.max`, and a Map's keys take them.
+  # by time, so `<`, `max`, and a Map's keys take them.
   a = time.Monotonic.at(ns: 5)!
   b = a.add(3)!
-  print(a < b, b <= a, a == time.Monotonic.at(ns: 5)!, math.max(a, b) == b)
+  print(a < b, b <= a, a == time.Monotonic.at(ns: 5)!, max(a, b) == b)
   print(b.since(a), a.add(ns: -2)!.since(a))
   m = Map[time.Monotonic, Int]()
   !m.put(a, 1)

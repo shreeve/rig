@@ -1566,8 +1566,15 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
 pub fn callValue(self: *Checker, callee: Sexp, ty: TypeId, args: []const Sexp, name: []const u8) Error!TypeId {
     const pos = self.startOf(callee);
     if (self.isPoison(ty)) return skipCall(self, args);
-    const f = sema.calledFn(self.ctx, ty) orelse
+    const f = sema.calledFn(self.ctx, ty) orelse {
+        // A value named as a built-in function hides it (`max`, `min`,
+        // `clamp`).
+        if (std.meta.stringToEnum(sema.Extreme, name)) |op| {
+            const shown = try self.tyName(ty);
+            return badCall(self, args, pos, "`{s}` is {s} `{s}` here, not a function: it hides the built-in `{s}`; rename it to call the built-in", .{ name, CompatCheck.article(shown), shown, StdFormCheck.extremeForm(op) });
+        }
         return badCall(self, args, pos, "`{s}` has type `{s}` and cannot be called", .{ name, try self.tyName(ty) });
+    };
     var scratch = std.heap.ArenaAllocator.init(self.ctx.allocator);
     defer scratch.deinit();
     try checkArgs(self, args, f, .{}, name, pos, .{ .origins = try sema.defaultOrigins(self.ctx, scratch.allocator(), f) });
@@ -4316,6 +4323,9 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (ct == null and std.mem.eql(u8, method, "value") and sema.unwrapViews(self.ctx, obj_ty) == try self.ctx.intern(.{ .nominal = self.ctx.builtins.printer })) return StdFormCheck.printerValue(self, callee, obj, obj_ty, pos, args);
     // A method no type declares, which an API the type provides does.
     if (resolved_method == null) if (try StdFormCheck.apiShorthand(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return ty;
+    // `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)`, unless the type
+    // declares its own or an API it provides does.
+    if (resolved_method == null and ct == null and !try StdFormCheck.hasDataField(self, obj_ty, method)) if (try StdFormCheck.extremeMethod(self, callee, obj, obj_ty, method, pos, args)) |ty| return ty;
     // `x.f[i](args)` where `f` is a field: its element is called. A
     // type parameter's value has no fields, and its methods take
     // compile-time arguments through a bound (`typeParamCall`).

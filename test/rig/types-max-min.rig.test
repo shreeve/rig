@@ -1,0 +1,217 @@
+# types: the built-in functions `max(a, b)`, `min(a, b)`, and
+# `clamp(x, lo, hi)`, and their methods `a.max(b)`, `a.min(b)`, and
+# `x.clamp(lo, hi)` on every type that provides `Ord`.
+
+
+test "max min numbers", "9 3 5 1.0 200 -4"
+  # Two values of one type; a literal takes the other side's type.
+
+  x = I8(5)
+  print(max(3, 9), min(3, 9), max(-1, x), min(2.5, 1), max(U8(200), 7), min(-4, 0))
+
+test "max min float nan loses", "1.5 1.5 -2.0 2.5 true"
+  # Of floats, a NaN loses to a number, whichever side it is on, as a
+  # float's own `a.max(b)`; two NaNs give a NaN.
+
+  nan = Float.nan()
+  both = max(nan, nan)
+  print(max(nan, 1.5), max(1.5, nan), min(nan, -2.0), max(F32(1.5), 2.5), both != both)
+
+test "max min ordered types", '''
+  pear fig .large .medium true
+  [1, 3] 3 none 10
+'''
+  # Text, enums, `Bool`, arrays, optionals, and objects whose header
+  # names `Ord`, ordered as `<` orders them.
+
+  enum Size: Ord
+    small
+    medium
+    large
+
+  obj Version: Ord
+    major: Int
+    minor: Int
+
+  a: Int? = none
+  b: Int? = 3
+  print(max("pear", "fig"), min("pear", "fig"), max(Size.small, .large), min(.large, Size.medium), max(false, true))
+  print(max([1, 2], [1, 3]), max(a, b), min(a, b), max(Version(major: 1, minor: 2), Version(major: 1, minor: 10)).minor)
+
+test "max min ties give a", "a a a"
+  # Two values `<` calls equal: `a`, the first, comes back.
+
+  obj P: Ord
+    key: Int
+    tag: Static
+
+    fun order(?@, other: ?P) -> Order
+      @key.order(?other.key)
+
+  p = P(key: 1, tag: "a")
+  q = P(key: 1, tag: "b")
+  print(max(p, q).tag, min(p, q).tag, clamp(p, q, q).tag)
+
+test "max min views and owners", '''
+  pear fig
+  b
+  b
+'''
+  # Of views, the result views either side; owned values move in, and
+  # the one that loses is dropped.
+
+  s = String("pear")
+  t = String("fig")
+  m = max(?s, ?t)
+  print(m, min(?s, ?t))
+  print(max(String("ab"), String("b")))
+  u = String("a")
+  v = String("b")
+  print(max(<u, <v))
+
+test "clamp", "10 0 4 5 .medium 1.0 k 0.5"
+  # `lo` below `lo`, `hi` above `hi`, and `x` otherwise.
+
+  enum Size: Ord
+    small
+    medium
+    large
+
+  print(clamp(15, 0, 10), clamp(-3, 0, 10), clamp(4, 0, 10), clamp(5, 5, 5), clamp(Size.large, Size.small, Size.medium), clamp(2.5, 0.0, 1.0), clamp("m", "a", "k"), clamp(0.5, 0, 1))
+
+bomb "clamp bounds", "clamp: the low bound is above the high bound"
+  # No value lies between bounds the wrong way round.
+
+  print(clamp(5, 10, 1))
+
+bomb "clamp bounds of text", "clamp: the low bound is above the high bound"
+  # So for any ordered type.
+
+  print(clamp("m", "z", "a"))
+
+test "max min methods chain", '''
+  9 3 10 4
+  .large pear 2.5
+'''
+  # `a.max(b)` is `max(a, b)`, so a chain takes the largest of several.
+
+  enum Size: Ord
+    small
+    medium
+    large
+
+  a = 3
+  s = Size.small
+  print(a.max(9).max(4), a.min(9), 15.clamp(0, 10), I8(4).max(-2))
+  print(s.max(.large), "fig".max("pear"), 1.5.max(2.5))
+
+test "max min in generic bodies", "5 1.5 c 7"
+  # A `[T: Num]` body takes floats and integers alike; a `[T: Ord]` one
+  # any ordered type.
+
+  fun biggest[T: Copy + Num](a: T, b: T, c: T) -> T
+    max(a, max(b, c))
+
+  fun top[T: Ord + Copy](a: T, b: T, c: T) -> T
+    max(a, b).max(c)
+
+  print(biggest(1, 5, 3), biggest(1.5, Float.nan(), 0.5), top("a", "c", "b"), top(3, 7, 5))
+
+test "a local named max hides the built-in", "4 7"
+  # A parameter or local named `max` is no error; the name is its, in
+  # its body.
+
+  fun limit(x: Int, max: Int) -> Int
+    x if x < max else max
+
+  max = 7
+  print(limit(9, 4), max)
+
+test "a module's own max hides the built-in", "3"
+  # Its own function is the one called.
+
+  fun max(a: Int, b: Int) -> Int
+    a + b
+
+  print(max(1, 2))
+
+test "a type's own max, min, and clamp methods stay its own", "own max 2 own min 1 own clamp 9"
+  # An ordered type that declares methods by these names keeps them: the
+  # built-in methods are for types that declare none.
+
+  obj Score: Ord
+    n: Int
+
+    fun max(?@, other: ?Score) -> ?String
+      "own max"
+
+    fun min(?@, other: ?Score) -> ?String
+      "own min"
+
+    fun clamp(?@, lo: Int, hi: Int) -> ?String
+      "own clamp"
+
+  a = Score(n: 1)
+  b = Score(n: 2)
+  print(a.max(?b), max(a, b).n, a.min(?b), min(a, b).n, a.clamp(0, 1), max(4, 9))
+
+code "max of numbers lowers to @max", "@max("
+  a = 3
+  b = 9
+  print(max(a, b))
+
+code "min of floats lowers to @min", "@min("
+  a = 3.5
+  b = 9.5
+  print(min(a, b))
+
+fail "max hidden by a local", "2:7: `max` is an `Int` here, not a function: it hides the built-in `max(a, b)`; rename it to call the built-in"
+  max = 3
+  print(max(1, 2))
+
+fail "max of two types", "conflicting types for `T` in the call to `max`"
+  print(max(1, "a"))
+
+fail "max of an unordered object", "4:7: `max` takes two values of a type that provides `Ord`, or two floats, and `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`"
+  obj Point
+    x: Int
+
+  print(max(Point(x: 1), Point(x: 2)).x)
+
+fail "max of optional floats", "`max` takes two values of a type that provides `Ord`, or two floats, and `Float?` cannot be ordered"
+  a: Float? = 1.0
+  print(max(a, a))
+
+test "max of float views", "2.5 1.5 1.5"
+  # A float's read view is read as its value, as beside `<`, and a NaN
+  # still loses.
+
+  a = 1.5
+  b = Float.nan()
+  c = 2.5
+  print(max(?a, ?c), min(?b, ?a), (?a).max(?b))
+
+fail "max arity", "`max` takes two values of one type: `max(a, b)`", "`min` takes two values of one type: `min(a, b)`", "`clamp` takes a value and two bounds of one type: `clamp(x, lo, hi)`", "`max` takes two values of one type: `max(a, b)`", errors: 4
+  print(max(1))
+  print(min(1, 2, 3))
+  print(clamp(1, 2))
+  print(max(a: 1, b: 2))
+
+fail "max method of an unordered object", "`max` takes two values of a type that provides `Ord`, or two floats, and `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`"
+  obj Point
+    x: Int
+
+  p = Point(x: 1)
+  print(p.max(Point(x: 2)).x)
+
+fail "math max is built in", "no member `max` in module `math`; `max` is built in, with no `use`: `max(a, b)`"
+  use std.math
+
+  print(math.max(1, 2))
+
+fail "max with compile-time arguments", "`max` takes no compile-time arguments: its type is its arguments', `max(a, b)`"
+  print(max[Int](1, 2))
+
+fail "a type's limit called as max", "2:11: `Int.max` is the largest Int; for the larger of two, write `max(3, 4)`", "`U8.min` is the smallest U8; for the smaller of two, write `min(x, 2)`", "`Float.max` is the largest Float", errors: 3
+  x: U8 = 1
+  print(Int.max(3, 4), U8.min(x, 2), Float.max(1.0, 2.0))

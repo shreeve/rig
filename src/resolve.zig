@@ -5811,6 +5811,20 @@ pub fn registerBuiltins(ctx: *SemContext, module_scope: ScopeId) Error!void {
             try method(ctx, "wait_first", .value, &.{s.self_ty}, st, null),
         });
     }
+
+    // The type parameter `T` of the built-in functions `max`, `min`, and
+    // `clamp`: detached, as a generic's parameters are, and bound by
+    // inference at each call (`Checker.extremeCall`).
+    {
+        const t = try ctx.addSymbol(.{
+            .name = "T",
+            .kind = .generic_param,
+            .ty = ctx.types.unknown_id,
+            .decl_pos = builtin_pos,
+            .scope = module_scope,
+        });
+        b.extreme_t = ctx.ref(t);
+    }
     ctx.builtin_end = @intCast(ctx.symbols.items.len);
 }
 

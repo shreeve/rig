@@ -5574,6 +5574,81 @@ noinline fn clampBounds() noreturn {
     @panic("clamp: the low bound is above the high bound, or a bound is NaN");
 }
 
+/// The built-in `max(a, b)` and `a.max(b)` of a `T` that provides `Ord`
+/// or is a float: a number's is Zig's `@max`, where a float's NaN loses
+/// to a number; any other's is `b` when `a < b`, else `a`, so a tie
+/// gives `a`. Both are taken, and the one not given back is dropped.
+pub inline fn maxOf(comptime T: type, a: T, b: T) T {
+    if (comptime isNumber(T)) return @max(a, b);
+    var x = a;
+    var y = b;
+    if (compare(x, .lt, y)) {
+        drop(&x);
+        return y;
+    }
+    drop(&y);
+    return x;
+}
+
+/// The built-in `min(a, b)` and `a.min(b)`, as `maxOf`: `b` when
+/// `b < a`, else `a`.
+pub inline fn minOf(comptime T: type, a: T, b: T) T {
+    if (comptime isNumber(T)) return @min(a, b);
+    var x = a;
+    var y = b;
+    if (compare(y, .lt, x)) {
+        drop(&x);
+        return y;
+    }
+    drop(&y);
+    return x;
+}
+
+/// The built-in `clamp(x, lo, hi)` and `x.clamp(lo, hi)`: `lo` when
+/// `x < lo`, `hi` when `hi < x`, else `x`. A float's is `floatClamp`.
+/// Panics when `hi < lo`. The two not given back are dropped.
+pub inline fn clampOf(comptime T: type, x: T, lo: T, hi: T) T {
+    if (comptime isFloatType(T)) return floatClamp(x, lo, hi);
+    var v = x;
+    var l = lo;
+    var h = hi;
+    if (compare(h, .lt, l)) clampOrder();
+    if (compare(v, .lt, l)) {
+        drop(&v);
+        drop(&h);
+        return l;
+    }
+    if (compare(h, .lt, v)) {
+        drop(&v);
+        drop(&l);
+        return h;
+    }
+    drop(&l);
+    drop(&h);
+    return v;
+}
+
+/// Whether `T` is an integer or float type, whose `max` and `min` are
+/// Zig's `@max` and `@min`.
+fn isNumber(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .int, .float, .comptime_int, .comptime_float => true,
+        else => false,
+    };
+}
+
+fn isFloatType(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .float, .comptime_float => true,
+        else => false,
+    };
+}
+
+noinline fn clampOrder() noreturn {
+    @branchHint(.cold);
+    @panic("clamp: the low bound is above the high bound");
+}
+
 fn fromMath(o: std.math.Order) Order {
     return switch (o) {
         .lt => .less,

@@ -61,14 +61,15 @@ never read as the library's.
 ## std.math
 
 Number helpers, written in Rig. Like the operators, they panic on
-overflow. `abs`, `min`, `max`, `clamp`, and `pow` are generic: each call
-is checked for its type, as any generic call is.
+overflow. `abs` and `pow` are generic: each call is checked for its
+type, as any generic call is. The larger and the smaller of two values,
+and a value held between bounds, are the built-in functions `max(a, b)`,
+`min(a, b)`, and `clamp(x, lo, hi)`, which need no `use`
+([SPEC](../SPEC.md#max-min-and-clamp)).
 
 | Function | Result |
 |---|---|
 | `abs[T: Signed](x: T) -> T` | `x` without its sign, for a signed number type or `Float`; a Float's zero comes back as `+0.0`; panics on a type's minimum integer (`Int.min`) |
-| `min[T: Ord](a: T, b: T) -> T`, `max[T: Ord](a: T, b: T) -> T` | the smaller or larger of `a` and `b`, by `<`; `a` when they are equal. A float provides no `Ord`: it has its own `x.min(y)` and `x.max(y)` |
-| `clamp[T: Ord](x: T, lo: T, hi: T) -> T` | `lo` when `x < lo`, `hi` when `x > hi`, else `x`; panics when `hi < lo`. A float has its own `x.clamp(lo, hi)` |
 | `gcd(a: Int, b: Int) -> Int` | the greatest common divisor, never negative; `gcd(0, 0)` is 0; panics when `a` or `b` is `Int.min` |
 | `pow[T: Copy + Num](base: T, power: T) -> T` | `base` to the power `power`, for any number type. An integer's is found by squaring and panics on overflow as `*` does; a negative `power` gives 1 divided by `base` to the power `-power`, truncated as `/` truncates: 1 for `base` 1, 1 or -1 for `base` -1, and 0 for any other but 0, which panics as dividing by 0 does. A float's is Zig's `std.math.pow`, below |
 | `mod(a: Int, b: Int) -> Int` | the floored remainder, with the sign of `b`; panics when `b` is 0 |
@@ -78,8 +79,8 @@ is checked for its type, as any generic call is.
 use std.math
 
 sub main()
-  print(math.abs(-7), math.abs(-0.5), math.clamp(15, 0, 10), math.clamp(-3, 0, 10))
-  print(math.min(4, 2), 1.5.max(2.5), math.min("pear", "fig"))
+  print(math.abs(-7), math.abs(-0.5), clamp(15, 0, 10), clamp(-3, 0, 10))
+  print(min(4, 2), 1.5.max(2.5), min("pear", "fig"))
   print(math.gcd(-12, 18), math.gcd(0, 0))
   print(math.pow(3, 4), math.pow(2, -1), math.pow(-1, -3))
   print(-7 % 3, math.mod(-7, 3), math.mod(7, -3))
@@ -97,10 +98,10 @@ true true
 
 The Float constants NaN and infinity, and `frexp` (`fraction` and `exponent`), are methods of the number types, not of this module: `Float.nan()`, `Float.inf()`, `x.fraction()`, `x.exponent()` ([SPEC](../SPEC.md#numeric-conversions)).
 A float's comparisons are its own methods too, since a float provides
-no `Ord` and so `min`, `max`, and `clamp` here take none: `x.min(y)`
-and `x.max(y)`, where a NaN loses to a number, `x.clamp(lo, hi)`, and
-`x.total_order(?y)`, IEEE 754's total order, which places every float,
-NaN too ([SPEC](../SPEC.md#floats-in-order)).
+no `Ord`: `x.min(y)` and `x.max(y)`, where a NaN loses to a number, as
+it does in the built-ins `min(a, b)` and `max(a, b)`, `x.clamp(lo,
+hi)`, and `x.total_order(?y)`, IEEE 754's total order, which places
+every float, NaN too ([SPEC](../SPEC.md#floats-in-order)).
 
 Float functions, from Zig's. They follow IEEE 754: a result out of
 range is an infinity, and an undefined one (the square root of a
@@ -825,12 +826,11 @@ true
 true
 ```
 
-Readings order by time, so `<`, `math.max`, and a `Map`'s keys take
+Readings order by time, so `<`, `max`, and a `Map`'s keys take
 them. Code handed the time, a protocol's timers or a test, names
 readings with `Monotonic.at` and moves them with `add`:
 
 ```rig
-use std.math
 use std.time
 
 sub main()
@@ -838,7 +838,7 @@ sub main()
   rekey = start.add(120)!
   reject = start.add(180)!
   now = start.add(150)!
-  print(now >= rekey, now >= reject, math.max(rekey, reject) == reject)
+  print(now >= rekey, now >= reject, max(rekey, reject) == reject)
   print(reject.since(now))
 ```
 
