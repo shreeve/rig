@@ -377,3 +377,23 @@ Parked from the assessment fixes (#1433, #1435; owner, 2026-12-08).
   `f`'s own and abandoned (SPEC "Isolating a panic"), never dropped
   and out of reach of the program, so it is sound; harden it in a later cleanup so the index
   is right at every point.
+
+Ideas from the huge-pages round (2026-11-30..12-02) that did not land as
+built; their code is kept as archive tags (records/archive-tags.md).
+
+- **A reserved Table's grow could fault in a step ahead.** Each grow of a
+  reserved table asks the kernel to fault in only what it needs, one
+  `MADV_POPULATE_WRITE` per grow. Faulting in a step past the new last
+  slot (an eighth of the table, 64 KiB to 1 MiB) cut those calls by
+  63-70% on Trig's mikro-orm c2 and c8 and by 24% on Compiler c8, with
+  the same faults and huge pages on mikro-orm, but cost 9% more RSS on
+  the small Compiler project (`archive/spike-main-6`; counts on burst,
+  never timed). It needs a smaller step or a cap per Table to be a clean
+  win, and a timing race to show the calls matter.
+- **Code placement moves the tasks fanout row.** Any change to the
+  runtime's size can move fanout's hot loop across a 4 KiB page, which
+  reads up to 4.5% slower on pup's E-cores (#1408, #1421, #1422).
+  Starting the program's section on a 16 KiB boundary on ELF, as on the
+  Mac, makes the row stable but about 2% above main's best placement
+  (`archive/fanout-fix`, `archive/fanout-fix-16k`). Zig has no
+  loop-alignment control; a real fix places hot loops on purpose.
