@@ -85,14 +85,14 @@ test "alias enum variant", '''
   c = C.green
   s = S.circle(r: 2)
   match c
-    .green
+    .green =>
       print("green")
-    .red
+    .red =>
       print("red")
   match s
-    .circle(r)
+    .circle(r) =>
       print(r)
-    .dot
+    .dot =>
       print("dot")
 
 test "alias limit default", "255 0 255"
@@ -3057,7 +3057,7 @@ fail "error value only through return", "11:3: an error value meets `Int!` only 
 
   fun deeper(k: Int) -> Int!
     return match k
-      0
+      0 =>
         print("zero")
         E.bad
       _ => k
@@ -6986,7 +6986,7 @@ test "payload by name", release: true, '''
     _ => pass
   print(r)
   match !c
-    .circle(center: k, radius: q)
+    .circle(center: k, radius: q) =>
       k += 1
       q *= 10
     _ => pass
@@ -7002,13 +7002,13 @@ test "payload by name", release: true, '''
   # A match nested in an arm, on a field bound by name.
   w: Outer = .wrap(inner: .rect(w: 2, h: 5, depth: 1), n: 3)
   match w
-    .wrap(inner: s)
+    .wrap(inner: s) =>
       match s
         .rect(w: x) => print("inner w", x)
         _ => pass
     .bare => pass
   match !w
-    .wrap(:n, inner: s)
+    .wrap(:n, inner: s) =>
       n += 1
       match !s
         .rect(depth: d) => d = 99

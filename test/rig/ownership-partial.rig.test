@@ -892,9 +892,9 @@ test "partial optional parameter field moves", seeds: 20, '''
 
   fun matched(p: Pair, e: E) -> Int
     match e
-      .a
+      .a =>
         count(<p.tags)
-      .b
+      .b =>
         p.name.len
 
   fun tasked(p: Pair) -> Int

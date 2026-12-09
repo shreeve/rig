@@ -5,6 +5,12 @@
 # drops unless that `use` led its program, says MANUAL where a program
 # declares its own `max` (a module's, or a `sub`; not a type's method)
 # or names `math.max` as a value, and changes nothing a second time.
+# Run by hand, with no ROOT, it works in a new temporary folder.
+if [[ -z "${ROOT:-}" ]]; then
+    ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+    RIG=${RIG:-$ROOT/bin/rig}
+    cd "$(mktemp -d)" || exit 1
+fi
 source "$ROOT/test/cli/_lib.sh"
 
 M="$ROOT/tools/migrate-0.5.py"
@@ -91,3 +97,213 @@ done
 
 again=$(python3 "$M" tree 2>&1 | grep -v "^MANUAL")
 expect_eq "$again" "0 files would change" "a second run changes nothing"
+
+# Every block arm takes `=>`: the script puts ` =>` after the pattern
+# (and its guard, before a comment) of each arm whose block is below it,
+# in a `.rig` file, a `.rig.test` case, and a Markdown `rig` block,
+# indented or not. It reads Rig's tokens, so text in a string, a text
+# block, a template, or a comment is left as it is; a line the lexer
+# rejects is read as blank, with a MANUAL line where it may be an arm.
+mkdir -p arms
+cat >arms/arms.rig <<'EOF'
+enum Sh
+  pair(a: Int, b: Int)
+  nil
+
+fun f(s: Sh, k: Int) -> Int
+  match s  # match s
+    .pair(:a,
+      :b)
+      a + b
+    .nil if k > 0  # note
+      match k
+        1, 2
+          3
+        _ => 0
+    .nil => match k
+      1
+        0
+      _ => 1
+
+sub main()
+  doc = """
+    match s
+      .nil
+        no
+    """
+  print(doc.len > 0, `match {doc.len}`, "x\n  .y")
+  print(f(.nil, 1), f(.pair(a: 1, b: 2), 0), f(.nil, 0))
+EOF
+cat >want-arms.rig <<'EOF'
+enum Sh
+  pair(a: Int, b: Int)
+  nil
+
+fun f(s: Sh, k: Int) -> Int
+  match s  # match s
+    .pair(:a,
+      :b) =>
+      a + b
+    .nil if k > 0 =>  # note
+      match k
+        1, 2 =>
+          3
+        _ => 0
+    .nil => match k
+      1 =>
+        0
+      _ => 1
+
+sub main()
+  doc = """
+    match s
+      .nil
+        no
+    """
+  print(doc.len > 0, `match {doc.len}`, "x\n  .y")
+  print(f(.nil, 1), f(.pair(a: 1, b: 2), 0), f(.nil, 0))
+EOF
+cat >arms/doc.md <<'EOF'
+Prose: `match x` and its arms stay.
+
+```rig
+sub main()
+  match 1
+    1
+      print("one")
+    _ => print(2)
+```
+
+- An excerpt, indented:
+
+  ```rig fragment
+    match 2
+      2
+        pass
+      _ => pass
+  ```
+
+```zig
+switch (x) {
+    1 => {},
+}
+```
+EOF
+cat >arms/cases.rig.test <<'EOF'
+# Cases.
+
+test "one", '''
+  match
+  1
+'''
+  print("match")
+  match 1
+    1
+      print(1)
+    _ => print(2)
+
+fail "two", "unexpected"
+  match 2
+    _
+      $bad
+EOF
+out=$(python3 "$M" arms 2>&1) || fail "arms dry run: $out"
+expect_has "$out" "3 files would change" "the arms dry run"
+cmp -s arms/arms.rig want-arms.rig && fail "the arms dry run changed a file"
+python3 "$M" --apply arms >out.txt 2>&1 || fail "arms apply: $(cat out.txt)"
+cmp -s arms/arms.rig want-arms.rig || fail "the arms of a .rig file: $(diff arms/arms.rig want-arms.rig)"
+(cd arms && "$RIG" run arms.rig) >run.txt 2>&1 || fail "arms.rig: $(cat run.txt)"
+expect_eq "$(cat run.txt)" "true match 21 x
+  .y
+3 3 1" "the migrated program runs"
+doc=$(cat arms/doc.md)
+expect_has "$doc" "Prose: \`match x\` and its arms stay." "prose"
+expect_has "$doc" $'  match 1\n    1 =>\n      print("one")' "a doc's block"
+expect_has "$doc" $'    match 2\n      2 =>\n        pass' "an indented block"
+cases=$(cat arms/cases.rig.test)
+expect_has "$cases" $'\'\'\'\n  match\n  1\n\'\'\'' "a case's result"
+expect_has "$cases" $'    1 =>\n      print(1)' "a case"
+expect_has "$cases" $'    _ =>\n      $bad' "a case the lexer rejects below its arm"
+again=$(python3 "$M" arms 2>&1)
+expect_eq "$again" "0 files would change" "a second run over the arms changes nothing"
+
+# A line the lexer rejects is never written into: the script leaves it
+# as it is and names it in a MANUAL line, whether or not it already had
+# its `=>` (`.c` here). A file the lexer cannot read past a line gets a
+# MANUAL line there, for the arms below it.
+mkdir -p bad
+printf 'sub main()\n  k = 1\n  match k\n    `odd`\n      pass\n    .b if `x`\n      pass\n    `odd`  # was: n =>\n      pass\n    1 if $x\n      pass\n    _ => pass\n' >bad/rejected.rig
+cp bad/rejected.rig want-rejected.rig
+cat >bad/dedent.rig <<'EOF'
+sub main()
+  if true
+      x = 1
+    y = 2
+  match 3
+    0
+      print(0)
+    _ => pass
+EOF
+cp bad/dedent.rig want-dedent.rig
+out=$(python3 "$M" --apply bad 2>&1)
+for l in 4 6 8 10; do
+    expect_has "$out" "MANUAL bad/rejected.rig:$l: " "rejected line $l is named"
+done
+expect_has "$out" "MANUAL bad/dedent.rig:4: " "the line the lexer stops at is named"
+cmp -s bad/rejected.rig want-rejected.rig || fail "a rejected line was written into: $(diff bad/rejected.rig want-rejected.rig)"
+cmp -s bad/dedent.rig want-dedent.rig || fail "a file past a lexer stop changed: $(diff bad/dedent.rig want-dedent.rig)"
+python3 "$M" --apply bad >/dev/null 2>&1
+cmp -s bad/rejected.rig want-rejected.rig || fail "a second run wrote into a rejected line: $(diff bad/rejected.rig want-rejected.rig)"
+
+# A closure laid out in a match's subject is not its arm list: the arms
+# are the block at the `match` line's own depth.
+mkdir -p closure
+cat >closure/subject.rig <<'EOF'
+fun pick(f: ?fun(Int) -> Int) -> Int
+  f(1)
+
+sub main()
+  match pick(|x|
+    if x > 0
+      print("pos")
+    x + 1
+  )
+    2
+      print("two")
+    _ => pass
+EOF
+python3 "$M" --apply closure >out.txt 2>&1 || fail "closure: $(cat out.txt)"
+expect_has "$(cat closure/subject.rig)" $'    if x > 0\n' "the closure's if"
+expect_has "$(cat closure/subject.rig)" $'    2 =>\n      print("two")' "the arm after the subject"
+(cd closure && "$RIG" run subject.rig) >run.txt 2>&1 || fail "closure/subject.rig: $(cat run.txt)"
+expect_eq "$(cat run.txt)" $'pos\ntwo' "the migrated subject runs"
+
+# A `match` in a closure in another match's subject opens its own arms.
+cat >closure/nested.rig <<'EOF'
+fun pick(f: ?fun(Int) -> Int) -> Int
+  f(1)
+
+sub main()
+  match pick(|x|
+    match x
+      1
+        print("one")
+      _ => pass
+    x + 1
+  )
+    2
+      print("two")
+    _ => pass
+EOF
+python3 "$M" --apply closure >out.txt 2>&1 || fail "nested: $(cat out.txt)"
+expect_has "$(cat closure/nested.rig)" $'      1 =>\n        print("one")' "the inner match's arm"
+expect_has "$(cat closure/nested.rig)" $'    2 =>\n      print("two")' "the outer match's arm"
+(cd closure && "$RIG" run nested.rig) >run.txt 2>&1 || fail "closure/nested.rig: $(cat run.txt)"
+expect_eq "$(cat run.txt)" $'one\ntwo' "the migrated nested match runs"
+
+# A `rig` with no `tokens` command stops the script, rather than reading
+# no arms.
+printf '#!/bin/sh\necho "unknown command: $1" >&2\nexit 2\n' >fake-rig
+chmod +x fake-rig
+RIG="$PWD/fake-rig" python3 "$M" closure >out.txt 2>&1 && fail "a rig with no tokens command passed: $(cat out.txt)"
+expect_has "$(cat out.txt)" "rig tokens" "the failure names the command"

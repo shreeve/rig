@@ -749,9 +749,9 @@ test "seam3-review1-g10 emit struct field box match", '''
   s = Shape.sq(s: 2)
   w = W(b: ^?s)
   match w.b
-    .circle(r)
+    .circle(r) =>
       print("c", r)
-    .sq(x)
+    .sq(x) =>
       print("s", x)
   t = String("q")
   ws: List[^?String] = List()

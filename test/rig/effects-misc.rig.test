@@ -272,10 +272,10 @@ test "errdefer in failing value block", '''
   fun arm(k: Int) -> Int!
     match k
       0 => 0
-      1
+      1 =>
         errdefer print("arm", k)
         return E.bad
-      _
+      _ =>
         errdefer print("arm ok", k)
         k
 

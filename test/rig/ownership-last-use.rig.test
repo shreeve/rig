@@ -38,7 +38,7 @@ test "last use of a read view before a defer that writes a match payload", "ello
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       defer !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       s = ?t[1..]
       print(s)
@@ -251,7 +251,7 @@ test "last use of a view declared before a loop and re-pointed in each pass", ''
   s: ?String = ""
   for i in 0..2
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[i..]
         print(s)
         !t.add("!")
@@ -311,7 +311,7 @@ test "last use of a read view re-pointed by a match whose arm writes", '''
   print(r[0])
   k = 0
   r = match k
-    0
+    0 =>
       grow(!v)
       ?u[0..1]
     _ => ?u[0..1]
@@ -342,7 +342,7 @@ test "last use of a view held across passes of a match on a branch", ''', known:
   keep: []Int = ?z[..]
   for i in 0..4
     match (!e if i % 2 == 0 else !d)
-      .a(r)
+      .a(r) =>
         print(keep.len)
         !r.v.push(i)
         keep = ?r.v[..]
@@ -587,7 +587,7 @@ fail "last use drop of a reassigned value reads a List a match arm grew", "canno
   h = H(v: ?v)
   k = 0
   h = match k
-    0
+    0 =>
       grow(!v)
       H(v: ?u)
     _ => H(v: ?u)

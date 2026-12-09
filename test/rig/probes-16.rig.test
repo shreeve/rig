@@ -140,7 +140,7 @@ fail "rev215-a19 match object payload", "`g` returns a view of `o`, but its sign
 
   fun g[T](o: ?Opt[T], d: T) -> T from d
     match o
-      .some(v)
+      .some(v) =>
         w = v
         w
       .nothing => d
@@ -1185,7 +1185,7 @@ test "rev230-discard-exits", "5"
 
   fun arm(e: E, i: Int) -> Int
     match <e
-      .one(:n)
+      .one(:n) =>
         return 0 if i == 100
         return 1 if i == 101
         return 2 if i == 102
@@ -2344,9 +2344,9 @@ fail "rev255-k11 store held view match", "`absorb` stores a view of `e` in `out`
 
   sub absorb(out: !List[?String], e: ?E)
     match e
-      .a(s)
+      .a(s) =>
         !out.push(s)
-      .b
+      .b =>
         pass
 
   t = String("hello")
@@ -2672,9 +2672,9 @@ fail "rev255-zc04 keeper in match guard", "cannot drop `t` while a read view of 
   t = String("hello")
   n = 3
   match n
-    3 if (!p).watch(?t)
+    3 if (!p).watch(?t) =>
       print("three")
-    _
+    _ =>
       print("other")
   <t
   print(p.src)
@@ -2783,9 +2783,9 @@ test "rev255-zi05 enum generic keeps overstrict", "hello"
   t = String("hello")
   put(!m, ?t)
   match m
-    .some(v)
+    .some(v) =>
       print(v)
-    .nothing
+    .nothing =>
       print("none")
 
 fail "rev255-zj04 table entry generic method", "cannot drop `x` while a read view of it is still in use"
@@ -2888,7 +2888,7 @@ test "review-arm-temps-2-m03 name target dropped in arm", '''
   sub run(k: Int)
     s = D(n: k)
     s = match k
-      0
+      0 =>
         <s
         D(n: 20)
       _ => D(n: 5)

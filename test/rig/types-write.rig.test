@@ -844,7 +844,7 @@ test "taken bindings given write views", '''
       print(x)
     e = Slot.full(h: *Node(n: Cell(5)))
     match <e
-      .full(h)
+      .full(h) =>
         bump(!h)
         print(h.n.get())
       .empty => pass

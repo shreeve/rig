@@ -1078,7 +1078,7 @@ fail "review-revamp-checkers-p-e4", "use of `t` after move"
   fun g(k: Int) -> Int!
     match k
       0 => 0
-      _
+      _ =>
         t = Tok(n: 2, v: List())
         !t.v.push(6)
         errdefer print("errdefer", t.v.len, t.v[0])
@@ -1470,7 +1470,7 @@ fail "review-revamp-checkers-p-s1", "cannot change `vs` while a read view of it 
   !v0.push(1)
   !vs.push(.a(v: <v0))
   match ?vs[0]
-    .a(x)
+    .a(x) =>
       !vs.push(.b)
       print(x.len)
     .b => print("b")
@@ -1484,7 +1484,7 @@ fail "review-revamp-checkers-p-s2", "cannot reassign `e` while a write view of i
   !v0.push(1)
   e: E = .a(v: <v0)
   match !e
-    .a(x)
+    .a(x) =>
       e = .b
       !x.push(2)
     .b => print("b")
@@ -1502,13 +1502,13 @@ test "review-revamp-checkers-p-s4", '''
   !v0.push(1)
   e: E = .a(v: <v0)
   match ?e
-    .a
+    .a =>
       e = .b
       print("reassigned")
     .b => print("b")
   match !e
     .a => print("a")
-    _
+    _ =>
       e = .a(v: List())
       print("set")
   match ?e
@@ -1524,7 +1524,7 @@ fail "review-revamp-checkers-p-s5", "cannot reassign `e` while a read view of it
   !v0.push(1)
   e: E = .a(v: <v0)
   match ?e
-    .a(x)
+    .a(x) =>
       y = x
       e = .b
       print(y.len)
@@ -1543,7 +1543,7 @@ fail "review-revamp-checkers-p-s6", "cannot reassign `w` while a read view of it
   e: E = .a(p: P(v: <v0))
   w = !e
   match ?w
-    .a(x)
+    .a(x) =>
       w = .b
       print(x.v.len)
     .b => print("b")
@@ -1558,7 +1558,7 @@ fail "review-revamp-checkers-p-s7", "cannot reassign `e` while a read view of it
   e: E = .a(v: <v0)
   r = ?e
   match r
-    .a(x)
+    .a(x) =>
       e = .b
       print(x.len)
     .b => print("b")

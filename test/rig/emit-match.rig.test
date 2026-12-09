@@ -33,7 +33,7 @@ test "match capture generated names", '''
 
   s = Sh.c(r: R(n: 1), k: 2)
   match <s
-    .c(:k)
+    .c(:k) =>
       payload_1 = k + 1
       whole_2 = k
       payload_0 = 0
@@ -86,10 +86,10 @@ test "match expr block", '''
 
   fun apply(op: Op, a: Int, b: Int) -> Int
     match op
-      .add
+      .add =>
         tmp = a + b
         tmp
-      .minus
+      .minus =>
         tmp = a - b
         tmp
 
@@ -110,7 +110,7 @@ test "match expr early return", '''
   fun handle(op: Op, x: Int) -> Int
     result: Int = match op
       .go => x * 2
-      .abort
+      .abort =>
         return -1
     result + 1
 
@@ -133,7 +133,7 @@ test "match expr mixed", '''
     match op
       .zero => 0
       .square => x * x
-      .cube
+      .cube =>
         sq: Int = x * x
         sq * x
 
@@ -448,7 +448,7 @@ test "match write vec element", release: true, '''
 
   sub bump(p: !List[E], i: Int)
     match !p[i]
-      .a(:n, :t)
+      .a(:n, :t) =>
         n += 1
         !t.add("p")
       .b => pass
@@ -458,7 +458,7 @@ test "match write vec element", release: true, '''
   !v.push(E.b)
   i = 0
   match !v[i]
-    .a(:n, :t)
+    .a(:n, :t) =>
       n += 10
       !t.add("x")
     .b => pass
@@ -469,14 +469,14 @@ test "match write vec element", release: true, '''
   s: List[S] = List()
   !s.push(S(e: E.a(n: 2, t: String("s"))))
   match !s[i].e
-    .a(:n, :t)
+    .a(:n, :t) =>
       n += 20
       !t.add("y")
     .b => pass
   h = H(f: List())
   !h.f.push(E.a(n: 3, t: String("h")))
   match !h.f[i]
-    .a(:n, :t)
+    .a(:n, :t) =>
       n += 30
       !t.add("z")
     .b => pass
@@ -543,15 +543,15 @@ test "match over every variant of an enum read from a List in a release build", 
 
   called fun score(ks: ?List[Kind], i: Int) -> Int
     match ks[i]
-      .red
+      .red =>
         11
-      .green
+      .green =>
         23
-      .blue
+      .blue =>
         37
-      .cyan
+      .cyan =>
         41
-      .magenta
+      .magenta =>
         59
 
   sub main()
@@ -579,21 +579,21 @@ test "match over every variant of an enum with values in a release build", "1 2 
 
   fun code(s: Status) -> Int
     match s
-      .ok
+      .ok =>
         1
-      .moved
+      .moved =>
         2
-      .missing
+      .missing =>
         3
 
   fun step(s: Step) -> Int
     raw
       match s
-        .one
+        .one =>
           10
-        .two
+        .two =>
           20
-        .three
+        .three =>
           30
 
   print(code(Status.from_int(200) ?? .missing), code(Status.from_int(301) ?? .ok), code(Status.from_int(404) ?? .ok), step(Step.from_int(6) ?? .one))
@@ -605,9 +605,9 @@ code "a match on a plain enum states its tag is named", "switch (rig.namedTag(k)
 
   fun f(k: Kind) -> Int
     match k
-      .red
+      .red =>
         1
-      .green
+      .green =>
         2
 
   print(f(.green))

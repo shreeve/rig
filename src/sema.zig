@@ -18854,7 +18854,7 @@ test "hands over: value parts, leaves, and value statements" {
         \\  x = (a if c else b) ?? 0
         \\  y = match n
         \\    0 => n
-        \\    _
+        \\    _ =>
         \\      x
         \\  z = a?
         \\  if c

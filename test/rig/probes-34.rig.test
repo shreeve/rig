@@ -1080,7 +1080,7 @@ fail "review-syntax-b-2-b02 match write payload arg", "cannot change `t` while a
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = keep(?t[1..])
       for _ in 0..50
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")

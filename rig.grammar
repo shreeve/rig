@@ -613,7 +613,7 @@ tokens
     scope-name          source.rig
     extensions          rig
     line-comment        "#"
-    indent              line-start [ \t]* ('$' [A-Za-z_] [A-Za-z0-9_]* ':' ([ \t]+ ("pub" [ \t]+)? ("called" | "inline" | "fun" | "sub" | "obj" | "enum" | "if" | "else" | "while" | "loop" | "for" | "match" | "test" | "raw" | "extern" | "defer" | "errdefer") ([ \t(] [^\n]*)?)? | ("pub" [ \t]+)? ("called" | "inline" | "fun" | "sub" | "obj" | "api" | "add" | "enum" | "if" | "else" | "while" | "loop" | "for" | "match" | "test" | "raw" | "extern" | "defer" | "errdefer") ([ \t(] [^\n]*)?) [ \t]* line-end
+    indent              line-start [ \t]* ('$' [A-Za-z_] [A-Za-z0-9_]* ':' ([ \t]+ ("pub" [ \t]+)? ("called" | "inline" | "fun" | "sub" | "obj" | "enum" | "if" | "else" | "while" | "loop" | "for" | "match" | "test" | "raw" | "extern" | "defer" | "errdefer") ([ \t(] [^\n]*)?)? | ("pub" [ \t]+)? ("called" | "inline" | "fun" | "sub" | "obj" | "api" | "add" | "enum" | "if" | "else" | "while" | "loop" | "for" | "match" | "test" | "raw" | "extern" | "defer" | "errdefer") ([ \t(] [^\n]*)? | [^\n#]* "=>" [ \t]* ("#" [^\n]*)?) [ \t]* line-end
     dedent              line-start [ \t]* "else"
 
     keyword             ("fun" | "sub") [ \t]+ function:([A-Za-z_] [A-Za-z0-9_]*)
@@ -1251,13 +1251,14 @@ arms     = arm                                      → (1)
          | arms NEWLINE arm                         → (...1 3)
          | arms NEWLINE                             → 1
 
-# An arm's pattern may list alternatives (`1, 2 =>`) and take a guard
-# (`.circle(r) if r > 0 =>`); the rewriter classifies an `if` after a
-# pattern as POST_IF, as after a statement.
+# An arm is `pattern => body`: a statement on the same line, or a block
+# below it. Its pattern may list alternatives (`1, 2 =>`) and take a
+# guard (`.circle(r) if r > 0 =>`); the rewriter classifies an `if`
+# after a pattern as POST_IF, as after a statement.
 arm      = pattern:pats "=>" body:simple            → (arm)
          | pattern:pats POST_IF guard:value "=>" body:simple → (arm)
-         | pattern:pats body:block                  → (arm)
-         | pattern:pats POST_IF guard:value body:block → (arm)
+         | pattern:pats "=>" body:block             → (arm)
+         | pattern:pats POST_IF guard:value "=>" body:block → (arm)
 
 pats     = pattern
          | alts:palts                               → (alt_pattern)

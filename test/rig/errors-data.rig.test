@@ -228,7 +228,7 @@ test "`match <e` with alternatives, a catch-all, and `g: E`", '''
       v = f(n) catch |e|
         match <e
           E.worse(m) => m.len
-          other
+          other =>
             print(other)
             -2
       print(v)
@@ -236,7 +236,7 @@ test "`match <e` with alternatives, a catch-all, and `g: E`", '''
       v = g(n) catch |e|
         match <e
           E.bad(:msg, :code) => code + msg.len
-          x: E
+          x: E =>
             print("E", x)
             -3
           _ => -4
@@ -274,7 +274,7 @@ test "guarded arms read the fields in place, and take them", '''
         match <e
           E.bad(:msg, :code) if code > 2 => code + msg.len
           other if other == E.plain => -5
-          other
+          other =>
             print(other)
             -1
       print(v)
@@ -1204,7 +1204,7 @@ fail "a narrowed error under `match e` is a view of the caught one", "cannot mov
   sub copied()
     _ = f(1) catch |e|
       match e
-        x: E
+        x: E =>
           y = x
           print(y)
         _ => print("other")

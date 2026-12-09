@@ -878,7 +878,7 @@ fail "r3-s36-views-a09 match binding of view", "cannot reassign `n` while a read
   n = 1
   h: H = .has(r: ?n)
   match h
-    .has(r)
+    .has(r) =>
       n = 2
       print(r)
     .no => print("no")
@@ -1094,7 +1094,7 @@ fail "r3-s36-views-f02 labeled break stores inner view", "`inner` does not live 
   keep = R(n: 0)
   v = V(r: ?keep)
   $blk: match 1
-    1
+    1 =>
       inner = R(n: 7)
       v = V(r: ?inner)
       break $blk
@@ -1219,7 +1219,7 @@ fail "r3-s36-views-m01 match write copy payload", "cannot reassign `h` while a w
 
   h: H = .has(n: 1)
   match !h
-    .has(n)
+    .has(n) =>
       h = .no
       n += 1
     .no => print("no")
@@ -1239,7 +1239,7 @@ test "r3-s36-views-m03 match read string payload", "a"
 
   h: H = .has(s: "a")
   match ?h
-    .has(s)
+    .has(s) =>
       h = .no
       print(s)
     .no => print("no")
@@ -1253,7 +1253,7 @@ test "r3-s36-views-m04 match read int payload", "1"
 
   h: H = .has(n: 1)
   match ?h
-    .has(n)
+    .has(n) =>
       h = .no
       print(n)
     .no => print("no")

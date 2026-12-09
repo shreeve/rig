@@ -530,7 +530,7 @@ fail "dot chain not after arm", "11:8: `.blue` is an enum variant, but the expec
 
   fun f(c: Color) -> Int
     match c
-      .red
+      .red =>
         .blue
       .blue => 2
 
@@ -650,12 +650,12 @@ test "else after block", '''
 
   sub show(k: Kind, flag: Bool)
     match k
-      .one
+      .one =>
         if flag
           print("one, flagged")
         else
           print("one")
-      _
+      _ =>
         print("not one")
 
   show(.one, true)
@@ -2427,7 +2427,7 @@ test "loop value positions", '''
   fun kind(n: Int) -> ?String
     match n
       0 => "zero"
-      _
+      _ =>
         i = 0
         loop
           break "small" if i >= n
@@ -2536,7 +2536,7 @@ test "rarely blocks", '''
   fun kind(c: Int) -> ?String
     match c
       0 => "zero"
-      _
+      _ =>
         rarely
         "other"
 
@@ -2609,7 +2609,7 @@ code "rarely emits the unlikely hint in a branch", /if \([^\n]*\) \{\n *rig\.unl
       n = n + 1
     m = match n
       1 => 2
-      _
+      _ =>
         rarely
         7
     k = get(m) catch |_|
@@ -2700,7 +2700,7 @@ test "match arms stay arms", release: true, '''
   fun name(c: Color) -> Int
     match c
       .red => 10
-      .green
+      .green =>
         20
       .blue => 30
 
@@ -2708,7 +2708,7 @@ test "match arms stay arms", release: true, '''
     match c
       .red => 1
       .green => 2
-      .blue
+      .blue =>
         new k = 3
         k
 
@@ -2716,7 +2716,7 @@ test "match arms stay arms", release: true, '''
     k = match c
       .red => 1
       .green => 2
-      .blue
+      .blue =>
         3
     return match c
       .red => k
@@ -2741,9 +2741,9 @@ fail "match else block arm", "7:3: the catch-all arm is `_`, or a name that bind
 
   x = 3
   match x
-    1
+    1 =>
       print("one")
-    else
+    else =>
       print("other")
 
 fail "match float pattern", "unexpected `1.5`", "a pattern is a name, an integer, a string, `true`, `false`, or an enum variant"
@@ -2832,7 +2832,7 @@ test "match guards and alternatives", '''
     _ => print("other")
   c = Shape.circle(r: 4)
   match !c
-    .circle(r) if r < 5
+    .circle(r) if r < 5 =>
       r *= 100
     .circle(r) => r = 0
     _ => print("no")
@@ -3093,9 +3093,9 @@ test "negation in value position", '''
 
   fun apply(s: Sign, n: Int) -> Int
     match s
-      .plus
+      .plus =>
         n
-      .minus
+      .minus =>
         -n
 
   fun tail(x: Int) -> Int
@@ -3466,7 +3466,7 @@ test "pass statement", '''
   else
     print("small")
   match i
-    3
+    3 =>
       pass
       print("three")
     _ => pass
@@ -5328,9 +5328,9 @@ fail "zig block reserved", "unexpected keyword `zig`", "inline Zig is reserved"
 
   zig "const x = 42; std.debug.print(\"{any}\\n\", .{x});"
 
-fail "arm arrow before a block", "9:11: an arm whose body is a block below it takes no `=>`: remove the `=>` after `.plus`", errors: 1, whole: true
-  # An arm is `pattern => statement` on one line, or the pattern alone
-  # with its block below it: a `=>` before a block is reported at it.
+test "arm arrow before a block", "2 0"
+  # An arm is `pattern => body`; the body is a statement on the arm's
+  # line, or a block below it.
   enum Op
     plus
     minus
@@ -5342,19 +5342,64 @@ fail "arm arrow before a block", "9:11: an arm whose body is a block below it ta
         x + 1
       .minus => 0
 
-  sub main()
-    print(run(.plus))
+  print(run(.plus), run(.minus))
 
-fail "arm arrow before a block with a guard", "4:16: an arm whose body is a block below it takes no `=>`: remove the `=>` after `n if n > 0`", errors: 1, whole: true
-  # The arm's guard is part of its pattern.
+test "arm arrow before a block with a guard", "1 0"
+  # The arm's guard comes before its `=>`.
   fun sign(m: Int) -> Int
     match m
       n if n > 0 =>
         1
       _ => 0
 
+  print(sign(2), sign(-2))
+
+test "arm arrow before a block with alternatives and a comment", "low high"
+  fun size(m: Int) -> ?String
+    match m
+      1, 2 =>  # the small ones
+        "low"
+      _ =>
+        "high"
+
+  print(size(2), size(9))
+
+fail "arm without arrow", "8:5: an arm takes `=>` after its pattern: write `.plus =>`", errors: 1, whole: true
+  # An arm with its block below it takes `=>` after its pattern too.
+  enum Op
+    plus
+    minus
+
+  fun run(o: Op) -> Int
+    match o
+      .plus
+        x = 1
+        x + 1
+      .minus => 0
+
+  sub main()
+    print(run(.plus))
+
+fail "arm without arrow with a guard and a comment", "4:5: an arm takes `=>` after its pattern: write `n if n > 0 =>`", errors: 1, whole: true
+  # The `=>` goes after the guard, before a comment.
+  fun sign(m: Int) -> Int
+    match m
+      n if n > 0  # positive
+        1
+      _ => 0
+
   sub main()
     print(sign(2))
+
+fail "arm without arrow with alternatives", "3:5: an arm takes `=>` after its pattern: write `1, 2 =>`", errors: 1, whole: true
+  fun f(o: Int) -> Int
+    match o
+      1, 2
+        1
+      _ => 0
+
+  sub main()
+    print(1)
 
 fail "keyword variant name", "4:3: `sub` is a keyword, so it cannot name a variant; choose another name", errors: 1, whole: true
   # A keyword names no variant, last in the enum or before another.
@@ -5403,13 +5448,59 @@ fail "binding type without colon", "2:3: missing `:` between `x` and its type: w
     x Int? = 3
     print(x)
 
-fail "arm arrow before a block after a pattern of two lines", "4:9: an arm whose body is a block below it takes no `=>`: remove the `=>`", errors: 1, whole: true
+test "arm arrow before a block after a pattern of two lines", "3 0"
+  enum Sh
+    pair(a: Int, b: Int)
+    nil
+
+  fun f(s: Sh) -> Int
+    match s
+      .pair(:a,
+        :b) =>
+        a + b
+      .nil => 0
+
+  print(f(.pair(a: 1, b: 2)), f(.nil))
+
+fail "arm without arrow after a pattern of two lines", "9:10: an arm takes `=>` after its pattern", errors: 1, whole: true
+  # A pattern that starts on an earlier line is not quoted.
+  enum Sh
+    pair(a: Int, b: Int)
+    nil
+
+  fun f(s: Sh) -> Int
+    match s
+      .pair(:a,
+        :b)
+        a + b
+      .nil => 0
+
+  sub main()
+    print(f(.nil))
+
+fail "arm arrow with nothing after it", "3:10: an arm's `=>` needs a statement after it, or a block indented below it", errors: 1, whole: true
   fun f(o: Int) -> Int
     match o
-      (1,
-       2) =>
-        1
+      1, 2 =>
       _ => 0
 
   sub main()
     print(f(1))
+
+fail "last arm arrow with nothing after it", "4:7: an arm's `=>` needs a statement after it, or a block indented below it", errors: 1, whole: true
+  fun f(o: Int) -> Int
+    match o
+      1 => 1
+      _ =>
+
+  sub main()
+    print(f(1))
+
+fail "arm arrow with nothing after it after a string with a hash", "3:9: an arm's `=>` needs a statement after it, or a block indented below it", errors: 1, whole: true
+  fun f(o: ?String) -> Int
+    match o
+      "#" =>
+      _ => 0
+
+  sub main()
+    print(f("#"))

@@ -1340,8 +1340,8 @@ Emit declares a slot for each where the statement starts
 var for the statement: one a handler makes, in a var made before the
 scope it opens for its name (`holdPartTemps`), so a view of it is
 checked against the statement's end, where it is dropped, not the
-handler's. An arm is a block of one statement: `pat => s` is `pat`
-followed by the block `s`, so `.has(x) => f(?mk(?x))` is `.has(x)`,
+handler's. An arm is a block of one statement: `pat => s` is `pat =>`
+with the block `s` below it, so `.has(x) => f(?mk(?x))` is `.has(x)`,
 `_t = mk(?x)`, `f(?_t)`, `<_t`, with `_t` dropped where the arm ends,
 inside the scope of `x` (emit's slot is the prong's, `emitBodyWith` or
 `emitYieldBlock`; the checker walks the body as the arm's statement,

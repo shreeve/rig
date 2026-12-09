@@ -142,12 +142,12 @@ test "review-step1-p36 payload copy", '''
 
   e = E.a(p: P(x: 1, y: 2, z: 3, w: 4))
   match e
-    .a(p)
+    .a(p) =>
       e = E.a(p: P(x: 9, y: 9, z: 9, w: 9))
       print(p.x, p.w)
     .b(n) => print(n)
   match e
-    .a(p)
+    .a(p) =>
       e = E.b(n: 5)
       print(p.x, p.w)
     .b(n) => print(n)

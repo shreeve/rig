@@ -960,11 +960,11 @@ test "imported enum's optional payload field", "0 2"
 
   e = lib.make()
   match <e
-    .got(:r?, :n)
+    .got(:r?, :n) =>
       print(r.v.len, n)
-    .got(:n)
+    .got(:n) =>
       print(0, n)
-    .idle
+    .idle =>
       print(0)
 
   file "lib.rig"

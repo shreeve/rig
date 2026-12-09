@@ -479,7 +479,7 @@ test "frozen payload moved and shared", seeds: 20, '''
   print(>t)
   g = Frame.bulk(data: *Frozen(String("xy")))
   match <g
-    .bulk(data: d)
+    .bulk(data: d) =>
       e = +d
       print(d, e)
     .null => print("null")

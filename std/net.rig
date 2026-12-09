@@ -90,7 +90,7 @@ pub obj Addr: Eq + Hash + Print
   sub print(?@, out: !Printer)
     match @ip
       .v4(b) => print_v4(!out, b)
-      .v6(b)
+      .v6(b) =>
         !out.text("[")
         print_v6(!out, b)
         !out.text("]")

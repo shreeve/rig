@@ -222,7 +222,7 @@ accounts deferexits.rig >/dev/null
     echo
     echo 'fun arm(i: Int) -> Int'
     echo '  match i'
-    echo '    0'
+    echo '    0 =>'
     echo '      s = 0'
     pile '      '
     echo '      s'

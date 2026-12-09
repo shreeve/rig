@@ -31,7 +31,7 @@ test "review-payload-view-4-e07 branch same source", ".a(r: Res(n: 1, v: [1, 0, 
   e = mk(1)
   c = true
   match (!e if c else !e)
-    .a(r)
+    .a(r) =>
       for i in 0..50
         !r.v.push(i)
     .b => pass
@@ -71,7 +71,7 @@ test "review-payload-view-4-e08 nested branch", ".a(r: Res(n: 1, v: [1])) .a(r: 
   c = false
   k = true
   match (!e if c else (!d if k else !g))
-    .a(r)
+    .a(r) =>
       !r.v.push(42)
       r.n = 100
     .b => pass
@@ -111,7 +111,7 @@ fail "review-payload-view-4-e09 nested branch live", "cannot reassign `g` while 
   c = false
   k = false
   match (!e if c else (!d if k else !g))
-    .a(r)
+    .a(r) =>
       s = ?r.v[..]
       g = mk(7)
       print(s[0])
@@ -151,12 +151,12 @@ test "review-payload-view-4-e10 catch legit", '''
   e = mk(1)
   d = mk(2)
   match tryw(!e, false) catch !d
-    .a(r)
+    .a(r) =>
       !r.v.push(42)
     .b => pass
   print(e, d)
   match tryw(!e, true) catch !d
-    .a(r)
+    .a(r) =>
       !r.v.push(43)
     .b => pass
   print(e, d)
@@ -192,7 +192,7 @@ fail "review-payload-view-4-e11 catch live", "cannot reassign `d` while a write 
   e = mk(1)
   d = mk(2)
   match tryw(!e, false) catch !d
-    .a(r)
+    .a(r) =>
       s = ?r.v[..]
       d = mk(8)
       print(s[0])
@@ -264,7 +264,7 @@ fail "review-payload-view-4-e13 coalesce live", "cannot reassign `e` while a wri
   e = mk(1)
   d = mk(2)
   match optw(!e, true) ?? !d
-    .a(r)
+    .a(r) =>
       s = ?r.v[..]
       e = mk(8)
       print(s[0])
@@ -340,7 +340,7 @@ fail "review-payload-view-4-e15 loop hold across", "cannot change `e` while a wr
   keep: []Int = ?z[..]
   for i in 0..4
     match (!e if i % 2 == 0 else !d)
-      .a(r)
+      .a(r) =>
         print(keep.len)
         !r.v.push(i)
         keep = ?r.v[..]
@@ -378,7 +378,7 @@ test "review-payload-view-4-e16 closure capture write", ".a(r: Res(n: 1, v: [1, 
   d = mk(2)
   c = true
   match (!e if c else !d)
-    .a(r)
+    .a(r) =>
       g = |!r| !r.v.push(9)
       g()
       g()
@@ -417,7 +417,7 @@ fail "review-payload-view-4-e17 closure capture then owner", "cannot reassign `e
   d = mk(2)
   c = true
   match (!e if c else !d)
-    .a(r)
+    .a(r) =>
       g = |!r| !r.v.push(9)
       e = mk(3)
       g()
@@ -460,12 +460,12 @@ fail "review-payload-view-4-e18 method call", "cannot reassign `h` while a write
 
   h = H(e: mk(1))
   match (!h).ge()
-    .a(r)
+    .a(r) =>
       !r.v.push(5)
     .b => pass
   print(h.e)
   match (!h).ge()
-    .a(r)
+    .a(r) =>
       s = ?r.v[..]
       h = H(e: mk(3))
       print(s[0])
@@ -505,12 +505,12 @@ fail "review-payload-view-4-e19 generic first", "cannot use `v` while a write vi
   v: List[E] = List()
   !v.push(mk(1))
   match first(!v)
-    .a(r)
+    .a(r) =>
       !r.v.push(5)
     .b => pass
   print(v)
   match first(!v)
-    .a(r)
+    .a(r) =>
       for i in 0..20
         !v.push(mk(i))
       !r.v.push(6)
@@ -528,9 +528,9 @@ test "review-payload-view-4-g02 call int payload guard", ".a(n: 5) .a(n: 14)"
   d = F.a(7)
   c = false
   match (!f if c else !d)
-    .a(n) if n > 6
+    .a(n) if n > 6 =>
       n = n * 2
-    .a(n)
+    .a(n) =>
       n = 0
     .b => pass
   print(f, d)
@@ -612,7 +612,7 @@ test "review-payload-view-4-i08 generic read match capture", "1"
 
   fun peek[T](g: ?G[T]) -> Int
     match g
-      .a(x)
+      .a(x) =>
         f = |?x| 1
         f()
       .b => 0
@@ -639,7 +639,7 @@ test "review-payload-view-4-i10 nongeneric write match capture", "5"
 
   g = G.a(4)
   match !g
-    .a(x)
+    .a(x) =>
       f = |?x| x + 1
       print(f())
     .b => pass
@@ -660,10 +660,10 @@ fail "review-payload-view-4-k08 match writeview param direct", "cannot change `a
 
   sub f(a: !E)
     match a
-      .a(r)
+      .a(r) =>
         s = ?r.v[..]
         match !a
-          .a(r2)
+          .a(r2) =>
             for i in 0..100
               !r2.v.push(i)
           .b => pass
@@ -693,7 +693,7 @@ fail "review-payload-view-4-m01 call two sources live", "cannot reassign `d` whi
   e = mk(1)
   d = mk(2)
   match pick(!e, !d, false)
-    .a(r)
+    .a(r) =>
       s = ?r.v[..]
       d = mk(9)
       print(s[0])
@@ -719,7 +719,7 @@ test "review-payload-view-4-m02 call two sources ok", ".a(r: Res(n: 1, v: [1])) 
   e = mk(1)
   d = mk(2)
   match pick(!e, !d, false)
-    .a(r)
+    .a(r) =>
       !r.v.push(7)
     .b => pass
   print(e, d)
@@ -744,7 +744,7 @@ fail "review-payload-view-4-m03 call nested match same", "cannot change `e` whil
   e = mk(1)
   d = mk(2)
   match pick(!e, !d, false)
-    .a(r)
+    .a(r) =>
       match pick(!e, !d, true)
         .a(r2) => !r2.v.push(3)
         .b => pass
@@ -785,10 +785,10 @@ fail "review-payload-view-5-a02 call arg bare param live", "cannot change `a` wh
 
   sub f(a: !E)
     match a
-      .a(r0)
+      .a(r0) =>
         s = ?r0.v[..]
         match getw(!a)
-          .a(r)
+          .a(r) =>
             for i in 0..100
               !r.v.push(i)
           .b => pass
@@ -832,10 +832,10 @@ fail "review-payload-view-5-a06b closure returns capture bare", "`e` is a write 
   e = mk(1)
   f = |!e| e
   match f()
-    .a(r0)
+    .a(r0) =>
       s = ?r0.v[..]
       match f()
-        .a(r)
+        .a(r) =>
           for i in 0..100
             !r.v.push(i)
         .b => pass
@@ -876,10 +876,10 @@ fail "review-payload-view-5-a06d closure then owner write", "cannot return a vie
   e = mk(1)
   f = |!e| !e
   match f()
-    .a(r0)
+    .a(r0) =>
       s = ?r0.v[..]
       match !e
-        .a(r)
+        .a(r) =>
           for i in 0..100
             !r.v.push(i)
         .b => pass
@@ -921,10 +921,10 @@ fail "review-payload-view-5-a08 loop value bare param", "bare use of write view 
     x = loop
       break a
     match x
-      .a(r0)
+      .a(r0) =>
         s = ?r0.v[..]
         match !a
-          .a(r)
+          .a(r) =>
             for i in 0..100
               !r.v.push(i)
           .b => pass
@@ -970,10 +970,10 @@ fail "review-payload-view-5-a09 match value bare param", "bare use of write view
       0 => a
       _ => b
     match x
-      .a(r0)
+      .a(r0) =>
         s = ?r0.v[..]
         match !a
-          .a(r)
+          .a(r) =>
             for i in 0..100
               !r.v.push(i)
           .b => pass
@@ -1017,7 +1017,7 @@ test "review-payload-view-5-a11 propagate call ok", ".a(r: Res(n: 1, v: [1, 0, 1
 
   fun f(x: !E) -> Int!
     match tryw(!x, true)!
-      .a(r)
+      .a(r) =>
         for i in 0..3
           !r.v.push(i)
       .b => pass
@@ -1060,10 +1060,10 @@ fail "review-payload-view-5-a12 propagate none call live", "cannot change `x` wh
 
   fun f(x: !E) -> Int?
     match optw(!x, true)?
-      .a(r0)
+      .a(r0) =>
         s = ?r0.v[..]
         match !x
-          .a(r)
+          .a(r) =>
             for i in 0..100
               !r.v.push(i)
           .b => pass
@@ -1108,10 +1108,10 @@ fail "review-payload-view-5-a16 getw of local writeview twice", "cannot change `
   e = mk(1)
   w = !e
   match getw(!w)
-    .a(r0)
+    .a(r0) =>
       s = ?r0.v[..]
       match getw(!w)
-        .a(r)
+        .a(r) =>
           for i in 0..100
             !r.v.push(i)
         .b => pass
@@ -1154,10 +1154,10 @@ fail "review-payload-view-5-a17 move local then use", "cannot change `e` while a
   w = !e
   c = true
   match (<w if c else !d)
-    .a(r0)
+    .a(r0) =>
       s = ?r0.v[..]
       match !e
-        .a(r)
+        .a(r) =>
           for i in 0..100
             !r.v.push(i)
         .b => pass
@@ -1200,10 +1200,10 @@ fail "review-payload-view-5-d01 branch of views part live", "cannot change `a.e`
 
   sub f(a: !W, b: !W, c: Bool)
     match (!a if c else !b).e
-      .a(r0)
+      .a(r0) =>
         s = ?r0.v[..]
         match !a.e
-          .a(r)
+          .a(r) =>
             for i in 0..100
               !r.v.push(i)
           .b => pass
@@ -1234,7 +1234,7 @@ fail "review-payload-view-5-d02b hint followthrough", "`!a if c else !b.e` owns 
   sub f(a: !W, b: !W, c: Bool)
     t = (!a if c else !b).e
     match !t
-      .a(r)
+      .a(r) =>
         for i in 0..3
           !r.v.push(i)
       .b => pass
@@ -1323,11 +1323,11 @@ fail "review-payload-view-5-g03 while as writeview local view", "bare use of wri
     p = !o
     while p as x
       match x
-        .a(r0)
+        .a(r0) =>
           s = ?r0.v[..]
           if !o as y
             match !y
-              .a(r)
+              .a(r) =>
                 for i in 0..100
                   !r.v.push(i)
               .b => pass
@@ -1399,7 +1399,7 @@ test "review-place-b1-p031 match move owned", "5 1"
 
   s: S = .a(r: R(v: List(), n: 1))
   match <s
-    .a(r)
+    .a(r) =>
       r.n = 5
       !r.v.push(3)
       print(r.n, r.v.len)
@@ -1431,7 +1431,7 @@ test "review-place-b1-p043 capture write of match move owned", "1"
 
   s: S = .a(r: R(v: List()))
   match <s
-    .a(r)
+    .a(r) =>
       g = |!r| !r.v.push(1)
       g()
       print(r.v.len)
@@ -1454,7 +1454,7 @@ test "review-place-b1-p047 capture write of match write", ".a(n: 2)"
 
   s: S = .a(n: 1)
   match !s
-    .a(n)
+    .a(n) =>
       g = |!n| n += 1
       g()
     .b => print("b")

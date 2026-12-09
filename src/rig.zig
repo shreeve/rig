@@ -3468,11 +3468,12 @@ pub const Parser = struct {
         var pos = tok.pos;
         var end = failure.span.end;
         if (self.openRange(tok)) |d| return d;
+        if (self.emptyArrow(tok)) |d| return d;
         if (self.foreignForm(tok)) |d| return d;
         if (self.foreignWord(tok)) |d| return d;
         if (self.headerColon(tok)) |d| return d;
         if (self.bareResults(tok)) |d| return d;
-        if (self.arrowBlock(tok)) |d| return d;
+        if (self.bareArm(tok, failure.state)) |d| return d;
         if (self.keywordMember(tok)) |d| return d;
         if (self.typeColon(tok)) |d| return d;
         if (self.guardBlock(tok)) |d| return d;
@@ -3526,20 +3527,46 @@ pub const Parser = struct {
         return in_brackets and (lexer.before_cat == .lbracket or lexer.before_cat == .comma);
     }
 
-    /// An arm's `=>` with the arm's block below it, `.plus =>`: `=>`
-    /// comes before a statement on the arm's line, and an arm whose body
-    /// is a block ends at its pattern. Reported at the `=>`.
-    fn arrowBlock(self: *Parser, tok: Token) ?diag.Diagnostic {
+    /// An arm's `=>` with nothing after it: the line ends after it, and
+    /// the next line is no deeper. Reported at the `=>`. The source is
+    /// lexed again up to the failing token, since the parser's lexer may
+    /// have read past the line's end.
+    fn emptyArrow(self: *Parser, tok: Token) ?diag.Diagnostic {
+        switch (tok.cat) {
+            .newline, .outdent, .eof => {},
+            else => return null,
+        }
+        var lexer = Lexer.init(self.base.source);
+        var last: ?Token = null;
+        while (true) {
+            const t = lexer.next();
+            if (t.cat == .eof or t.cat == .err or t.pos >= tok.pos) break;
+            if (t.len > 0) last = t;
+        }
+        const arrow = last orelse return null;
+        if (arrow.cat != .fat_arrow) return null;
+        return .{ .severity = .@"error", .pos = arrow.pos, .end = arrow.pos + 2, .message = "an arm's `=>` needs a statement after it, or a block indented below it" };
+    }
+
+    /// An arm with its block below it and no `=>` after its pattern,
+    /// `.plus` alone on its line: every arm takes `=>`. Reported at the
+    /// pattern, or where it ends when it starts on an earlier line.
+    fn bareArm(self: *Parser, tok: Token, state: u16) ?diag.Diagnostic {
         const lexer = &self.base.lexer;
-        if (tok.cat != .indent or lexer.prev_cat != .fat_arrow) return null;
+        if (tok.cat != .indent or lexer.prev_end == 0) return null;
+        var buf: [parser.maxExpected][]const u8 = undefined;
+        for (BaseParser.expectedNames(state, &buf)) |name| {
+            if (std.mem.eql(u8, name, "`=>`")) break;
+        } else return null;
         const src = self.base.source;
-        const at = lexer.prev_pos;
-        const line = lineStart(src, at);
-        const pattern = std.mem.trimEnd(u8, src[textStart(src, line)..at], " \t");
-        const fix = "an arm whose body is a block below it takes no `=>`: remove the `=>`";
+        const end = lexer.prev_end;
+        const line = lineStart(src, lexer.prev_pos);
+        const start = textStart(src, line);
+        const pattern = src[start..end];
+        const fix = "an arm takes `=>` after its pattern";
         // A pattern that starts on an earlier line is not quoted.
-        if (pattern.len == 0 or continuesLine(src, line, pattern)) return .{ .severity = .@"error", .pos = at, .end = at + 2, .message = fix };
-        return .{ .severity = .@"error", .pos = at, .end = at + 2, .message = self.format("{s} after `{s}`", .{ fix, pattern }) };
+        if (pattern.len == 0 or continuesLine(src, line, pattern)) return .{ .severity = .@"error", .pos = end, .end = end, .message = fix };
+        return .{ .severity = .@"error", .pos = start, .end = end, .message = self.format("{s}: write `{s} =>`", .{ fix, pattern }) };
     }
 
     /// Whether `text`, the start of the line at `line`, continues the
@@ -6964,7 +6991,9 @@ test "a deeper line starting with `.` continues a complete statement" {
     try expectCats("match c\n  .red", &.{ .match, .ident, .indent, .dot, .ident });
     try expectCats("fun f() -> Int\n  .x", &.{ .fun, .ident, .lparen, .rparen, .arrow, .ident, .indent, .dot, .ident });
     try expectCats("obj P\n  x: Int\n    .y", &.{ .obj, .ident, .indent, .ident, .colon, .ident, .indent, .dot, .ident });
-    // An arm written above its body: the body's first line is not a chain.
+    // An arm's block below it: the block's first line is not a chain,
+    // after the arm's `=>` or, should it be left out, after its pattern.
+    try expectCats("match c\n  .red =>\n    .blue", &.{ .match, .ident, .indent, .dot, .ident, .fat_arrow, .indent, .dot, .ident });
     try expectCats("match c\n  .red\n    .blue => 1", &.{ .match, .ident, .indent, .dot, .ident, .indent, .dot, .ident, .fat_arrow, .integer });
 }
 
@@ -7609,7 +7638,7 @@ test "parser: every form parses" {
         \\  match s
         \\    .circle(r) => print(r)
         \\    1..3 => print(-1)
-        \\    _
+        \\    _ =>
         \\      print(2)
         \\  g = |+c, <d, ~e, k: Int, j| c + k
         \\  h = *|+c| c.set($size(Int))

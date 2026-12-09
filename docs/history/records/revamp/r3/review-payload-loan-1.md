@@ -59,7 +59,7 @@ sub main()
   p = P(t: Text("hello"))
   e = WP.a(!p)
   match e
-    .a(w)
+    .a(w) =>
       r = ?w.t[1..]
       w.t = Text("other")
       print(r)
@@ -168,7 +168,7 @@ fun get(e: !E, d: !Text) -> !Text
 
 ```rig
   match !e
-    .a(t)
+    .a(t) =>
       defer !t.add("x")
       s = ?t[1..]
       print(s)

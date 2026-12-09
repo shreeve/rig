@@ -869,14 +869,14 @@ test "catch handler constructor", '''
   x = s(false) catch .box(w: 2)
   y = o(false) ?? .dot
   match x
-    .box(n)
+    .box(n) =>
       print(n)
-    _
+    _ =>
       print(0)
   match y
-    .dot
+    .dot =>
       print("dot")
-    _
+    _ =>
       print("box")
 
 test "cell holder generic handle id", release: true, '''
@@ -1750,7 +1750,7 @@ test "drop value payload", '''
 
   s: S = .one(a: B(n: 1))
   match <s
-    .one(a)
+    .one(a) =>
       <a
       print("dropped")
     .empty => print(0)
@@ -3330,11 +3330,11 @@ test "labels nested and generated", '''
     print("k", k)
   x = 3
   $m: match x
-    3
+    3 =>
       print("three")
       break $m if x > 1
       print("unreached")
-    _
+    _ =>
       print("other")
   $r: raw
     break $r if x > 1

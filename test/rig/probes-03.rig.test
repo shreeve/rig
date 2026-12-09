@@ -4339,7 +4339,7 @@ test "audit-emit-mm", '''
 
   s = Sh.c(r: R(n: 1), k: 2)
   match <s
-    .c(:k)
+    .c(:k) =>
       payload_1 = k + 1
       whole_2 = k
       print(payload_1, whole_2)

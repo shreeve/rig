@@ -112,7 +112,7 @@ marked "$facts" '`exits`' $((1201 * 16000)) "a defer body at 1,200 exits"
     echo
     echo 'fun arm(i: Int) -> Int'
     echo '  match i'
-    echo '    0'
+    echo '    0 =>'
     echo '      s = m(i)'
     pile '      '
     echo '      s'

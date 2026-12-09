@@ -491,7 +491,7 @@ fail "review-payload-view-1-p03 generic payload", "cannot reassign `v` while a r
 
   sub f[T](o: !Opt[T], x: T)
     match !o
-      .some(v)
+      .some(v) =>
         s = ?v
         v = <x
         print(s)
@@ -509,7 +509,7 @@ fail "review-payload-view-1-p05 nested in for", "cannot change `t` while a read 
   !v.push(E.a(String("hello")))
   for x in !v
     match !x
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         for _ in 0..50
           !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -524,7 +524,7 @@ fail "review-payload-view-1-p06 in closure", "cannot change `t` while a read vie
   e = E.a(String("hello"))
   f = |!e|
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         for _ in 0..50
           !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -543,9 +543,9 @@ fail "review-payload-view-1-p07 catchall named field", "cannot change `q.t` whil
 
   e = S.a(P(t: String("hello"), xs: List()))
   match !e
-    x
+    x =>
       match !x
-        .a(p: q)
+        .a(p: q) =>
           s = ?q.t[1..]
           for _ in 0..50
             !q.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -565,7 +565,7 @@ fail "review-payload-view-1-p10 call returns write bare", "cannot change `t` whi
 
   h = H(e: E.a(String("hello")))
   match get(!h)
-    .a(t)
+    .a(t) =>
       s = ?t[1..]
       for _ in 0..50
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -585,7 +585,7 @@ fail "review-payload-view-1-p11 nested path", "cannot change `t` while a read vi
 
   sub f(p: !G)
     match !p.h.e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         for _ in 0..50
           !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -602,7 +602,7 @@ fail "review-payload-view-1-p14 defer in arm", "cannot change `t` while a read v
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = ?t[1..]
       defer print(s)
       for _ in 0..50
@@ -616,7 +616,7 @@ test "review-payload-view-1-p15 defer write after view", "ello"
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       defer !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       s = ?t[1..]
       print(s)
@@ -631,7 +631,7 @@ fail "review-payload-view-1-q02 consume vec payload", "cannot change `xs` while 
   !v.push(1)
   e = V.a(<v)
   match <e
-    .a(xs)
+    .a(xs) =>
       s = ?xs[..]
       for i in 0..50
         !xs.push(i)
@@ -645,7 +645,7 @@ fail "review-payload-view-1-q05 move binding", "cannot move out of `t`: it is a 
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = ?t[1..]
       w2 = <t
       for _ in 0..50
@@ -660,7 +660,7 @@ fail "review-payload-view-1-q07 capture write", "cannot change `t` while a read 
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = ?t[1..]
       f = |!t|
         for _ in 0..50
@@ -677,9 +677,9 @@ fail "review-payload-view-1-q08 catchall whole reassign", "cannot reassign `x` w
   e = E.a(String("hello"))
   match !e
     .b => pass
-    x
+    x =>
       match x
-        .a(t)
+        .a(t) =>
           s = ?t[1..]
           x = E.a(String("other"))
           print(s)
@@ -696,9 +696,9 @@ fail "review-payload-view-1-q09 inner read match of write binding", "cannot reas
 
   o = O.a(E.a(String("hello")))
   match !o
-    .a(i)
+    .a(i) =>
       match i
-        .a(t)
+        .a(t) =>
           s = ?t[1..]
           i = E.b
           print(s)
@@ -714,7 +714,7 @@ fail "review-payload-view-1-q10 vec payload index write", "cannot assign to `xs[
   !v.push(String("hello"))
   e = V.a(<v)
   match !e
-    .a(xs)
+    .a(xs) =>
       s = ?xs[0][1..]
       xs[0] = String("other")
       print(s)
@@ -727,10 +727,10 @@ fail "review-payload-view-1-s01 catchall then inner write", "cannot change `x` w
 
   e = E.a(String("hello"))
   match !e
-    x
+    x =>
       r = ?x
       match !x
-        .a(t)
+        .a(t) =>
           for _ in 0..50
             !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         .b => pass
@@ -743,7 +743,7 @@ fail "review-payload-view-1-s02 two write views", "cannot change `t` while a wri
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       w1 = !t
       w2 = !t
       !w1.add("a")
@@ -759,7 +759,7 @@ fail "review-payload-view-1-s03 index subject", "cannot change `t` while a read 
   v: List[E] = List()
   !v.push(E.a(String("hello")))
   match !v[0]
-    .a(t)
+    .a(t) =>
       s = ?t[1..]
       for _ in 0..50
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -774,7 +774,7 @@ fail "review-payload-view-1-s05 ifas then match", "cannot change `t` while a rea
   o: E? = E.a(String("hello"))
   if !o as e
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         for _ in 0..50
           !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -788,7 +788,7 @@ fail "review-payload-view-1-s06 write view then read binding", "cannot use `t` w
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       w = !t
       print(t)
       !w.add("a")
@@ -803,7 +803,7 @@ fail "review-payload-view-1-s08 vec payload for read", "cannot reassign `xs` whi
   !v.push(String("hello"))
   e = V.a(<v)
   match !e
-    .a(xs)
+    .a(xs) =>
       for x in xs
         xs = List()
         print(x)
@@ -832,7 +832,7 @@ test "review-payload-view-1-v02 return read of payload", "hel"
 
   fun head(e: !E) -> ?String
     match !e
-      .a(t)
+      .a(t) =>
         !t.add("!")
         ?t[..3]
       .b => ""
@@ -863,7 +863,7 @@ test "review-payload-view-1-v05 view after write in arm", '''
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = keep(?t[1..])
       print(s)
       !t.add("!")
@@ -883,7 +883,7 @@ test "review-payload-view-1-v06 write payload vec field view other field", "ello
 
   e = S.a(P(t: String("hello"), xs: List()))
   match !e
-    .a(p)
+    .a(p) =>
       s = ?p.t[1..]
       !p.xs.push(1)
       print(s, p.xs.len)
@@ -916,7 +916,7 @@ ello!
   s: ?String = ""
   for i in 0..2
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[i..]
         print(s)
         !t.add("!")
@@ -935,7 +935,7 @@ test "review-payload-view-1-v11 tail value used in arm only", '''
 
   e = E.a(String("hello"))
   n = match !e
-    .a(t)
+    .a(t) =>
       s = keep(?t[1..])
       k = s.len
       !t.add("!")
@@ -957,7 +957,7 @@ test "review-payload-view-1-v12 struct payload view then write after", '''
 
   e = S.a(P(t: String("hello"), xs: List()))
   match !e
-    .a(p)
+    .a(p) =>
       r = ?p.xs[..]
       print(r)
       !p.xs.push(1)
@@ -1136,7 +1136,7 @@ fail "review-payload-view-3-a02 slice payload view of a view", "cannot change `v
   !v.push(2)
   e = E.a(?v[..])
   match e
-    .a(s)
+    .a(s) =>
       t = ?s[..1]
       !v.push(3)
       print(t)
@@ -1152,7 +1152,7 @@ fail "review-payload-view-3-a03 slice payload copy", "cannot change `v` while a 
   !v.push(2)
   e = E.a(?v[..])
   match e
-    .a(s)
+    .a(s) =>
       t = s
       !v.push(3)
       print(t)
@@ -1166,7 +1166,7 @@ fail "review-payload-view-3-a04 string payload view of a view", "cannot change `
   x = String("hello")
   e = E.a(?x)
   match e
-    .a(s)
+    .a(s) =>
       t = ?s[1..]
       !x.add(" world, long enough to realloc")
       print(t)
@@ -1200,7 +1200,7 @@ fail "review-payload-view-3-c01 readmatch owner reassign", "cannot reassign `o` 
 
   o = Opt.some(String("hello"))
   match o
-    .some(x)
+    .some(x) =>
       r = ?x
       o = Opt.nothing
       print(r)
@@ -1214,7 +1214,7 @@ fail "review-payload-view-3-c02 generic readmatch reassign", "cannot reassign `o
   fun f[T](a: Opt[T], d: Opt[T]) -> Int
     o = <a
     match o
-      .some(x)
+      .some(x) =>
         r = ?x
         o = <d
         print(r)
@@ -1231,7 +1231,7 @@ fail "review-payload-view-3-c03 generic catchall reassign", "cannot reassign `o`
   fun f[T](a: Opt[T], d: Opt[T]) -> Int
     o = <a
     match o
-      .some(x)
+      .some(x) =>
         r = ?x
         t = r
         o = <d
@@ -1249,7 +1249,7 @@ fail "review-payload-view-3-c04 generic writematch view", "cannot reassign `x` w
   fun f[T](a: Opt[T], d: T) -> Int
     o = <a
     match !o
-      .some(x)
+      .some(x) =>
         r = ?x
         x = <d
         print(r)
@@ -1506,7 +1506,7 @@ fail "review-payload-view-3-o02 defer view live", "cannot change `t` while a rea
   e = E.a(String("hello"))
   defer
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         !t.add(" and more and more and more text to realloc the buffer")
         print(s)
@@ -1521,7 +1521,7 @@ fail "review-payload-view-3-o03 labeled break value binding", "cannot reassign `
   e = E.a(String("hello"))
   s = loop
     match !e
-      .a(t)
+      .a(t) =>
         r = ?t[1..]
         break r
       .z => break "z"
@@ -1535,7 +1535,7 @@ fail "review-payload-view-3-o04 method self match write", "cannot change `t` whi
 
     sub grow(!@)
       match !@
-        .a(t)
+        .a(t) =>
           s = ?t[1..]
           !t.add(" and more and more and more text to realloc the buffer")
           print(s)
@@ -1608,7 +1608,7 @@ fail "review-payload-view-4-e03 call live reassign", "cannot reassign `e` while 
 
   e = mk(1)
   match getw(!e)
-    .a(r)
+    .a(r) =>
       s = ?r.v[..]
       e = mk(5)
       print(s[0])
@@ -1644,7 +1644,7 @@ fail "review-payload-view-4-e04 call live read owner", "cannot use `e` while a w
 
   e = mk(1)
   match getw(!e)
-    .a(r)
+    .a(r) =>
       print(e)
       r.n = 4
     .b => pass
@@ -1681,7 +1681,7 @@ fail "review-payload-view-4-e05 branch live write other", "cannot reassign `d` w
   d = mk(2)
   c = true
   match (!e if c else !d)
-    .a(r)
+    .a(r) =>
       s = ?r.v[..]
       d = mk(9)
       print(s[0])
@@ -1719,7 +1719,7 @@ fail "review-payload-view-4-e06 branch live view e", "cannot change `e` while a 
   d = mk(2)
   c = true
   match (!e if c else !d)
-    .a(r)
+    .a(r) =>
       match !e
         .a(r2) => r2.n = 3
         .b => pass

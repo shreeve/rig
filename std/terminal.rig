@@ -125,7 +125,7 @@ fun Terminal.sgr_one(!@, i: Int, n: Int) -> Int
     1 => @pen.flags |= BOLD
     2 => @pen.flags |= FAINT
     3 => @pen.flags |= ITALIC
-    4
+    4 =>
       if colon
         return i + 1 if rest < 2
         if (@seps >> (i + 1)) & 1 != 0
@@ -147,7 +147,7 @@ fun Terminal.sgr_one(!@, i: Int, n: Int) -> Int
     28 => @pen.flags &= INVISIBLE.not()
     29 => @pen.flags &= STRIKE.not()
     30..38 => @pen.fg = v - 30
-    38, 48, 58
+    38, 48, 58 =>
       if rest >= 2
         kind = @params[i + 1]
         if kind == 5 and rest >= 3
@@ -1243,14 +1243,14 @@ pub obj Terminal
     base = @map[@rot + @row] * @cols
     keep = selective or @prot_mode == PROT_ISO
     match how
-      0
+      0 =>
         from = @col - 1 if @col > 0 and @cells[base + @col] & KIND == TAIL else @col
         !@reset_wrap()
         !@erase_cells(base + from, base + @cols, keep)
-      1
+      1 =>
         to = @col + 2 if @cells[base + @col] & KIND == WIDE else @col + 1
         !@erase_cells(base, base + to, keep)
-      2
+      2 =>
         !@reset_wrap()
         !@erase_cells(base, base + @cols, keep)
       _ => return
@@ -1264,18 +1264,18 @@ pub obj Terminal
   sub erase_display(!@, how: Int, selective: Bool = false)
     keep = selective or @prot_mode == PROT_ISO
     match how
-      0
+      0 =>
         !@erase_line(0, selective: selective)
         !@erase_rows(@row + 1, @rows, keep)
-      1
+      1 =>
         !@erase_line(1, selective: selective)
         !@erase_rows(0, @row, keep)
-      2
+      2 =>
         !@erase_rows(0, @rows, keep)
         @pending_wrap = false
-      3
+      3 =>
         !@erase_history() if not @alt
-      22
+      22 =>
         !@scroll_clear()
       _ => pass
 
@@ -1574,13 +1574,13 @@ pub obj Terminal
         _ => pass
       return
     match m
-      6
+      6 =>
         @origin = on
         !@cursor_to(1, 1)
       7 => @autowrap = on
       2027 => @graphemes = on
       25 => @cursor_visible = on
-      1048
+      1048 =>
         if on
           !@save_cursor()
         else
@@ -1590,10 +1590,10 @@ pub obj Terminal
       # alternate screen on the way in, and restores the cursor on the
       # primary on the way back.
       47 => _ = !@switch_screen(on)
-      1047
+      1047 =>
         !@erase_display(2) if not on and @alt
         _ = !@switch_screen(on)
-      1049
+      1049 =>
         if on
           # The erase is of the alternate screen's own cursor; the cursor
           # coming over after it keeps its pending wrap, unless there was
@@ -1837,13 +1837,13 @@ sub Terminal.step(!@, b: U8)
     @state = .ground
     return
   match @state
-    .ground
+    .ground =>
       # Ghostty prints DEL as a character, where xterm ignores it.
       if b >= 0x20
         !@print(U32(b))
       else
         !@execute(b)
-    .escape
+    .escape =>
       if b < 0x20
         !@execute(b)
       else if b < 0x30
@@ -1861,7 +1861,7 @@ sub Terminal.step(!@, b: U8)
       else if b != DEL
         @state = .ground
         !@esc_dispatch(b)
-    .escape_intermediate
+    .escape_intermediate =>
       if b < 0x20
         !@execute(b)
       else if b < 0x30
@@ -1869,7 +1869,7 @@ sub Terminal.step(!@, b: U8)
       else if b != DEL
         @state = .ground
         !@esc_dispatch(b)
-    .csi_entry
+    .csi_entry =>
       if b < 0x20
         !@execute(b)
       else if b < 0x30
@@ -1885,7 +1885,7 @@ sub Terminal.step(!@, b: U8)
         @state = .csi_param
       else if b != DEL
         !@csi_final(b)
-    .csi_param
+    .csi_param =>
       # Ghostty executes only C0 bytes below 0x10 here, and drops the rest.
       if b < 0x10
         !@execute(b)
@@ -1900,7 +1900,7 @@ sub Terminal.step(!@, b: U8)
         @state = .csi_ignore
       else if b != DEL
         !@csi_final(b)
-    .csi_intermediate
+    .csi_intermediate =>
       if b < 0x20
         !@execute(b)
       else if b < 0x30
@@ -1909,14 +1909,14 @@ sub Terminal.step(!@, b: U8)
         @state = .csi_ignore
       else if b != DEL
         !@csi_final(b)
-    .csi_ignore
+    .csi_ignore =>
       if b < 0x20
         !@execute(b)
       else if b >= 0x40 and b != DEL
         @state = .ground
-    .osc
+    .osc =>
       @state = .ground if b == "\x07" else .osc
-    .dcs_entry
+    .dcs_entry =>
       if b >= 0x20 and b != DEL
         if b < 0x30
           @state = .dcs_intermediate
@@ -1924,13 +1924,13 @@ sub Terminal.step(!@, b: U8)
           @state = .dcs_body
         else
           @state = .dcs_param
-    .dcs_param
+    .dcs_param =>
       if b >= 0x20 and b != DEL
         if b < 0x30
           @state = .dcs_intermediate
         else if b == ':' or b >= 0x3C
           @state = .dcs_body
-    .dcs_intermediate
+    .dcs_intermediate =>
       @state = .dcs_body if b >= 0x30 and b != DEL
     .dcs_body, .apc => pass
 
@@ -1994,7 +1994,7 @@ sub Terminal.execute(!@, b: U8)
   match b
     "\x08" => !@backspace()
     "\t" => !@tab(1)
-    "\n", "\x0b", "\x0c"
+    "\n", "\x0b", "\x0c" =>
       !@index()
       !@carriage_return() if @newline
     "\r" => !@carriage_return()
@@ -2017,7 +2017,7 @@ sub Terminal.esc_dispatch(!@, b: U8)
     '7' => !@save_cursor()
     '8' => !@restore_cursor()
     'D' => !@index()
-    'E'
+    'E' =>
       !@index()
       !@carriage_return()
     'H' => !@tab_set()
@@ -2108,10 +2108,10 @@ sub Terminal.csi_final(!@, b: U8)
     'B' if move > 0 => !@cursor_down(move)
     'C' if move > 0 => !@cursor_right(move)
     'D', 'j' if move > 0 => !@cursor_left(move)
-    'E' if move > 0
+    'E' if move > 0 =>
       !@cursor_down(move)
       !@carriage_return()
-    'F' if move > 0
+    'F' if move > 0 =>
       !@cursor_up(move)
       !@carriage_return()
     'G', '`' if move > 0 => !@cursor_to(@row + 1, move)
@@ -2141,7 +2141,7 @@ sub Terminal.csi_final(!@, b: U8)
     's' if n == 0 => !@save_cursor()
     'u' => !@restore_cursor()
     'b' if count >= 0 => !@repeat(count)
-    'm'
+    'm' =>
       !@sgr()
       !@pen_changed()
     _ => pass

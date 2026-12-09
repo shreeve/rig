@@ -37,10 +37,10 @@ struct H
 
 sub f(h1: ?H, h2: ?H, c: Bool)
   match h1.w
-    .a(r0)
+    .a(r0) =>
       s = ?r0.v[..]
       match (h1.w if c else h2.w)
-        .a(r)
+        .a(r) =>
           for i in 0..100
             !r.v.push(i)
         .b => pass
@@ -95,11 +95,11 @@ if (self.ctx.types.get(ty) == .write_view and !subject_hands.hasStorage()) break
 fun g(e: !E) -> Int?
   o: (!E)? = <e
   match o?
-    .a(r)
+    .a(r) =>
       s = ?r.v[..]
       if !o as w
         match !w
-          .a(r2)
+          .a(r2) =>
             for i in 0..100
               !r2.v.push(i)
           .b => pass
@@ -154,7 +154,7 @@ fun g(e: !E) -> Int?
 ```rig
 fun poke[T](g: !G[T]) -> Int
   match !g
-    .a(x)
+    .a(x) =>
       f = |?x| 2
       f()
     .b => 0

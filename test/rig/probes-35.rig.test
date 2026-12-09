@@ -288,7 +288,7 @@ fail "review-syntax-b-2-m02 match bang bound written", "cannot change `t` while 
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = ?t[1..]
       for _ in 0..50
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -308,7 +308,7 @@ fail "review-syntax-b-2-m03 match bang readview", "cannot change `t` while a rea
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       r = ?t
       !t.add("x")
       print(r)
@@ -326,7 +326,7 @@ fail "review-syntax-b-2-m04 match bang vec payload", "cannot change `xs` while a
   !v.push(1)
   e = V.a(<v)
   match !e
-    .a(xs)
+    .a(xs) =>
       s = keepv(?xs[..])
       for i in 0..100
         !xs.push(i)
@@ -346,7 +346,7 @@ fail "review-syntax-b-2-m05 match bang param", "cannot change `t` while a read v
 
   sub f(e: !E)
     match !e
-      .a(t)
+      .a(t) =>
         s = keep(?t[1..])
         for _ in 0..50
           !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -369,7 +369,7 @@ fail "review-syntax-b-2-m06 match bang reassign payload", "cannot reassign `t` w
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = keep(?t[1..])
       t = String("other")
       print(s)
@@ -388,7 +388,7 @@ fail "review-syntax-b-2-m07 match bang reassign subject", "cannot reassign `e` w
 
   e = E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = keep(?t[1..])
       e = E.b
       print(s)
@@ -407,7 +407,7 @@ fail "review-syntax-b-2-m09 match bang struct payload", "cannot change `p.t` whi
 
   e = F.a(P(t: String("hello")))
   match !e
-    .a(p)
+    .a(p) =>
       s = keep(?p.t[1..])
       for _ in 0..50
         !p.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -424,7 +424,7 @@ fail "review-syntax-b-2-m10 match bang box payload", "cannot reassign `b` while 
 
   e = B.a(^String("hello"))
   match !e
-    .a(b)
+    .a(b) =>
       s = keep(?b[1..])
       b = ^String("other")
       print(s)
@@ -454,7 +454,7 @@ fail "review-syntax-b-2-m13 match bang box subject", "cannot change `t` while a 
 
   e = ^E.a(String("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = ?t[1..]
       for _ in 0..50
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -470,7 +470,7 @@ fail "review-syntax-b-2-m14 match bang vec written", "cannot change `xs` while a
   !v.push(1)
   e = V.a(<v)
   match !e
-    .a(xs)
+    .a(xs) =>
       r = ?xs
       for i in 0..100
         !xs.push(i)
@@ -488,7 +488,7 @@ fail "review-syntax-b-2-m15 match bang named payload", "cannot change `x` while 
 
   e = E.a(t: String("hello"), n: 1)
   match !e
-    .a(t: x)
+    .a(t: x) =>
       s = ?x[1..]
       for _ in 0..50
         !x.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -1267,7 +1267,7 @@ test "review-take-p13", '''
 
   e = E.one(s: S(a: R(n: 1)))
   match !e
-    .one(s)
+    .one(s) =>
       y = <s.a
       print(y)
     .two => print("two")
@@ -1285,7 +1285,7 @@ fail "review-take-p15", "cannot move out of `s`: it is a view of `e`"
 
   e = E.one(s: R(n: 1))
   match !e
-    .one(s)
+    .one(s) =>
       y = <s
       print(y)
     .two => print("two")
@@ -1311,7 +1311,7 @@ test "review-take-p17", '''
 
   e = E.one(s: S(a: R(n: 1)))
   match !e
-    .one(s)
+    .one(s) =>
       s.a = R(n: 5)
       x = swap(!s.a, none)
       print(x)

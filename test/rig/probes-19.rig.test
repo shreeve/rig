@@ -915,7 +915,7 @@ fail "review-box-p76", "cannot drop `t` while a read view of it is still in use"
   t = ^Ex.neg(a: ^Ex.lit(l: Leaf(n: 2)))
   match ?t
     .lit(l) => print(l.n)
-    .neg(a)
+    .neg(a) =>
       <t
       print(a)
 

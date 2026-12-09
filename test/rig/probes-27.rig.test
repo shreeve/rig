@@ -1650,7 +1650,7 @@ test "review-sc4-c1", '''
 
   fun pick(p: Pair, first: Bool) -> *B
     match <p
-      .two(:a, :b)
+      .two(:a, :b) =>
         if first
           return <a
         <b
@@ -1660,7 +1660,7 @@ test "review-sc4-c1", '''
   while i < 3
     p: Pair = .two(a: *B(n: i), b: *B(n: i + 10))
     match <p
-      .two(:a, :b)
+      .two(:a, :b) =>
         if i == 1
           keep(<a)
         else
@@ -1784,7 +1784,7 @@ fail "review-sc4-dg3", "`b` is dropped here, at the end of its scope, while a re
   z = B(n: 0)
   h = V(b: ?z)
   match <s
-    .full(b)
+    .full(b) =>
       h = V(b: ?b)
     .empty => print("e")
   print(h.b.n)
@@ -1888,7 +1888,7 @@ test "review-sc4-gen1", '''
   fun sum(t: Tree) -> Int
     match <t
       .leaf(b) => b.n
-      .node(:l, :r)
+      .node(:l, :r) =>
         a = <l.unbox()
         c = <r.unbox()
         sum(<a) + sum(<c)
@@ -2006,7 +2006,7 @@ fail "review-sc4-p2", "cannot reassign `b` while a write view of it is still in 
     .circle(r) => r = 9
     _ => print("y")
   match !b
-    .circle(r)
+    .circle(r) =>
       b = ^Shape.point
       r = 3
     _ => print("y")
@@ -2039,20 +2039,20 @@ test "review-sc4-q1", '''
 
   o: Outer = .wrap(i: .one(b: *B(n: 1)), k: 0)
   match !o
-    .wrap(:i, :k)
+    .wrap(:i, :k) =>
       k += 1
       match !i
         .one(b) => b = *B(n: 2)
         .zero => print("z")
     .nada => print("n")
   match o
-    .wrap(:i, :k)
+    .wrap(:i, :k) =>
       match i
         .one(b) => print(b.n, k)
         .zero => print("z")
     .nada => print("n")
   match <o
-    .wrap(:i)
+    .wrap(:i) =>
       match <i
         .one(b) if b.n > 5 => keep(<b)
         .one(b) => print("small", b.n)
@@ -2302,10 +2302,10 @@ fail "review-sc4-tr", "`r` is bound but never read; leave its field out of the p
   fun sum(t: Tree) -> Int
     match <t
       .leaf(b) if b.n > 3 => b.n * 10
-      .node(:l, :r) if count(?l) > 2
+      .node(:l, :r) if count(?l) > 2 =>
         a = <l.unbox()
         sum(<a)
-      .node(:l, :r)
+      .node(:l, :r) =>
         a = <l.unbox()
         c = <r.unbox()
         sum(<a) + sum(<c)
@@ -2314,7 +2314,7 @@ fail "review-sc4-tr", "`r` is bound but never read; leave its field out of the p
   sub edit(t: !Tree)
     match !t
       .leaf(b) if b.n == 3 => b = *B(n: 30)
-      .node(:l, :r) if count(?l) > 0
+      .node(:l, :r) if count(?l) > 0 =>
         edit(!l)
         edit(!r)
       _ => print("x")
@@ -2365,7 +2365,7 @@ fail "review-sc4-u2", "`q` is assigned but never read; use it, or discard the va
   z = 0
   new q = !z
   match !c2
-    .circle(r)
+    .circle(r) =>
       new q = r
     .point => print("p")
   c2 = .point
@@ -2441,7 +2441,7 @@ fail "review-sc4-w3", "cannot reassign `s` while a write view of it is still in 
 
   s: Slot = .full(b: *B(n: 1))
   match !s
-    .full(b)
+    .full(b) =>
       s = .empty
       print(b.n)
     .empty => print("e")

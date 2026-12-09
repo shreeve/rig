@@ -439,7 +439,7 @@ test "audit-fuzz-c-cf-cf00440", '''
     w7 = 0
     $l4: while w7 < 0 : w7 += 1
       match (b0 / 6)
-        0
+        0 =>
           $l5: for i8 in 0..1
             print(i8)
             continue if b0 <= (b0 * 12)
@@ -463,38 +463,38 @@ test "audit-fuzz-c-cf-cf00440", '''
             break ((-7) - b0) if (i10 >= 1) and ((c0 % 3) != (-9))
             i10 += 1
           print("lv", v9)
-        m11 if m11 == 8
+        m11 if m11 == 8 =>
           match (b0 + a0)
-            2..6
+            2..6 =>
               c0 -= 19
               c0 = c0 % 1000
               c0 -= w7
               c0 = c0 % 1000
-            m12 if m12 < 10
+            m12 if m12 < 10 =>
               break if (8 < (c0 % 6)) and (a0 < b0)
               return ((b0 / 4) + (m12 + m11)) if (-5) >= (w7 - 11)
               c0 = ((m11 - 6) - (a0 - w7)) % 1000
               continue if (b0 < (a0 - m12)) and ((6 / 1) < (c0 % 4))
-            _
+            _ =>
               break if w7 <= ((-1) - c0)
               c0 += a0
               c0 = c0 % 1000
               break $l4 if (a0 * w7) != (m11 - b0)
               a0 += c0
               a0 = a0 % 1000
-        m13 if m13 > 1
+        m13 if m13 > 1 =>
           for i14 in 2..3
             print(i14)
             print((-5))
             b0 = (a0 % 7) % 1000
             c0 -= ((b0 + a0) * ((-8) % 9))
             c0 = c0 % 1000
-        _
+        _ =>
           match ((-4) % 7)
-            14
+            14 =>
               a0 += (16 + (a0 % 3))
               a0 = a0 % 1000
-            -5, -1
+            -5, -1 =>
               print(a0, ((c0 * a0) + (2 + (-1))), ((a0 % 4) * (2 - 14)))
               a0 -= ((-1) + w7)
               a0 = a0 % 1000
@@ -502,9 +502,9 @@ test "audit-fuzz-c-cf-cf00440", '''
               a0 = a0 % 1000
               a0 -= (w7 / 4)
               a0 = a0 % 1000
-            m15 if m15 < (-5)
+            m15 if m15 < (-5) =>
               print(((w7 % 3) * 0))
-            _
+            _ =>
               b0 += (14 / 2)
               b0 = b0 % 1000
               print(((-4) + (c0 / 1)))
@@ -580,41 +580,41 @@ test "audit-fuzz-c-cf-cf00440", '''
         c0 = c0 % 1000
         print(((b0 * (-8)) - (w7 * w7)), ((i22 * w7) + (2 + (-8))))
         match (w7 + 14)
-          7..13
+          7..13 =>
             print((13 + i22), b0, i22)
-          -1..2
+          -1..2 =>
             print(i22, (9 % 3))
             b0 += (c0 % 1)
             b0 = b0 % 1000
-          3, 13
+          3, 13 =>
             b0 = i22 % 1000
-          4
+          4 =>
             print(((i22 * 2) + (b0 * 6)))
             print(1)
             b0 += ((13 % 5) * a0)
             b0 = b0 % 1000
-          _
+          _ =>
             c0 = ((w7 % 2) % 3) % 1000
       a0 -= w7
       a0 = a0 % 1000
       match a0
-        -2, 11, 13
+        -2, 11, 13 =>
           c0 -= ((c0 + a0) * (w7 / 5))
           c0 = c0 % 1000
           a0 -= ((-2) * (15 / 3))
           a0 = a0 % 1000
           b0 += ((a0 - 3) / 5)
           b0 = b0 % 1000
-        m24 if m24 < 1
+        m24 if m24 < 1 =>
           c0 = (a0 % 5) % 1000
-        m25 if m25 < (-3)
+        m25 if m25 < (-3) =>
           c0 = 16 % 1000
           print(((c0 + m25) - (-9)), (b0 % 2), ((a0 - c0) / 2))
           c0 = ((w7 * 3) / 3) % 1000
           break $l4 if (m25 / 1) != (17 * c0)
-        2, 6, 10
+        2, 6, 10 =>
           print(w7, w7, (b0 / 6))
-        _
+        _ =>
           b0 = a0 % 1000
     w26 = 0
     $l13: while w26 < 5 : w26 += 1
@@ -1801,7 +1801,7 @@ test "audit-fuzz-c-ctx2-.chk-c4248", "-9859"
     k4248 = rt_int(2)
     mk4248 = rt_int(0)
     mz4248: I16 = match mk4248
-      1
+      1 =>
         match k4248
           1 => (-32768)
           2, 3 => (-15679)
@@ -4154,7 +4154,7 @@ test "audit-fuzz-c-tmp-t00027", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -4322,7 +4322,7 @@ test "audit-fuzz-c-tmp-t00148", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -4531,7 +4531,7 @@ test "audit-fuzz-c-tmp-t00214", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -4739,7 +4739,7 @@ test "audit-fuzz-c-tmp-t00237", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -4895,7 +4895,7 @@ test "audit-fuzz-c-tmp-t00260", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -5729,7 +5729,7 @@ test "audit-fuzz-pf2-accepted-46de4c483e", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -5813,7 +5813,7 @@ test "audit-fuzz-pf2-accepted-4a0f1351aa", '''
       i2 += 1
     print("lv", v1)
     match 15
-      m3 if m3 < (-5)
+      m3 if m3 < (-5) =>
         if not (((-1) - (-3)) < (a0 - m3))
           print(13)
         if (9 % 7) < (17 + c0)
@@ -5872,7 +5872,7 @@ test "audit-fuzz-pf2-accepted-4a0f1351aa", '''
             c0 = c0 % 1000
             print((m3 % 2))
             print((-4), ((b0 * m3) % 5), b0)
-      _
+      _ =>
         print((-1), ((a0 - a0) + a0), 12)
         print((c0 * (4 / 9)))
     a0 + b0 + c0
@@ -5927,24 +5927,24 @@ test "audit-fuzz-pf2-accepted-4a0f1351aa", '''
         print("lv", v20)
       else if (b1 + (-1)) <= c1
         match 18
-          m18 if m18 < 8
+          m18 if m18 < 8 =>
             return ((18 - a1) % 8) if (m18 % 8) > (a1 + 18)
             print(m18, (1 % 8), (c1 / 9))
             a1 -= (c1 + (4 - c1))
             a1 = a1 % 1000
             print(((m18 / 5) - (m18 * 15)))
-          m19 if m19 == 14
+          m19 if m19 == 14 =>
             a1 = (-4) % 1000
             print(((18 * m19) % 4))
             print(c1)
             print(((a1 / 4) + a1))
-          10..12
+          10..12 =>
             c1 = ((a1 / 8) / 6) % 1000
             print(((8 % 7) + (-2)), (-3))
-          4
+          4 =>
             a1 -= (a1 / 5)
             a1 = a1 % 1000
-          _
+          _ =>
             print(((15 - a1) / 3))
             a1 = ((c1 + a1) % 3) % 1000
             print(((14 / 9) % 9))
@@ -6541,7 +6541,7 @@ test "audit-fuzz-pf2-accepted-65d1ddaa89", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0

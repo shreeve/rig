@@ -1095,12 +1095,12 @@ test "review-step45-r15 match write elem header temp", "322"
   v: List[E] = List()
   !v.push(E.a(t: String("hi")))
   match !v[idx(?String("a"))]
-    .a(t) if t.len > 0
+    .a(t) if t.len > 0 =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .a(t)
+    .a(t) =>
       !t.add("?")
-    .b(n)
+    .b(n) =>
       print(n)
   match v[0]
     .a(t) => print(t.len)
@@ -1118,10 +1118,10 @@ test "review-step45-r15b match write elem temp noguard", "322"
   v: List[E] = List()
   !v.push(E.a(t: String("hi")))
   match !v[idx(?String("a"))]
-    .a(t)
+    .a(t) =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .b(n)
+    .b(n) =>
       print(n)
   match v[0]
     .a(t) => print(t.len)
@@ -1139,12 +1139,12 @@ test "review-step45-r15c match write elem guard notemp", "322"
   v: List[E] = List()
   !v.push(E.a(t: String("hi")))
   match !v[0]
-    .a(t) if t.len > 0
+    .a(t) if t.len > 0 =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .a(t)
+    .a(t) =>
       !t.add("?")
-    .b(n)
+    .b(n) =>
       print(n)
   match v[0]
     .a(t) => print(t.len)
@@ -1162,12 +1162,12 @@ test "review-step45-r15d match write local header temp", "322"
   e = E.a(t: String("hi"))
   k = 0
   match !e if idx(?String("a")) == k else !e
-    .a(t) if t.len > 0
+    .a(t) if t.len > 0 =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .a(t)
+    .a(t) =>
       !t.add("?")
-    .b(n)
+    .b(n) =>
       print(n)
   match e
     .a(t) => print(t.len)
@@ -1184,11 +1184,11 @@ test "review-step45-r17 match write arr elem header temp", "[.a(n: 50)]"
 
   arr = [E.a(n: 1)]
   match !arr[idx(?String("a"))]
-    .a(n) if n > 0
+    .a(n) if n > 0 =>
       n = 50
-    .a(n)
+    .a(n) =>
       n = 60
-    .b(n)
+    .b(n) =>
       print(n)
   print(arr)
 
@@ -1230,12 +1230,12 @@ fail "review-step45-r2-a05 method receiver path", "this `match` reads the view i
   s = S(es: List())
   !s.es.push(E.a(t: String("hi")))
   match (!(!s)).at(?String("a"))
-    .a(t) if t.len > 0
+    .a(t) if t.len > 0 =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .a(t)
+    .a(t) =>
       !t.add("?")
-    .b(n)
+    .b(n) =>
       print(n)
   match s.es[0]
     .a(t) => print(t.len)

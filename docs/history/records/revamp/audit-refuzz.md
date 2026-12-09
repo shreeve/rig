@@ -65,16 +65,16 @@ sub main()
   (!x.v).push(2)
   h: Hold = .has(Ed(t: !x))
   match h
-    .has(a)
+    .has(a) =>
       for n in ?a.t.v
         match h
-          .has(b)
+          .has(b) =>
             b.t.v = Vec()
             (!b.t.v).push(0)
-          .none_
+          .none_ =>
             print("n")
         print(n)
-    .none_
+    .none_ =>
       print("none")
 ```
 

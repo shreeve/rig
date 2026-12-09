@@ -1058,7 +1058,7 @@ sub main()!
   c = *Chan[Int](2)
   !c.send(7)!
   match task.select(got: !c.on_recv())!
-    .got(v?)
+    .got(v?) =>
       c = *Chan[Int](1)
       print("got", v)
     .got(none) => print("closed")
@@ -2758,7 +2758,7 @@ fun nine() -> Int
 sub main()!
   t = nine()&
   match task.select(done: ?t.on_end())!
-    .done
+    .done =>
       t = nine()&
       print(>t)
 ```

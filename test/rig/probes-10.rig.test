@@ -1071523,7 +1071523,7 @@ test "purity-designer-u05 vec clone", "1"
 
 test "purity-designer-u09 break label match", "x"
   $m: match 3
-    3
+    3 =>
       break $m
     _ => pass
   print("x")
@@ -1071669,7 +1071669,7 @@ test "purity-newbie-expr", '''
       .add(left: l, right: r) => eval(?l)! + eval(?r)!
       .mul(left: l, right: r) => eval(?l)! * eval(?r)!
       .neg(x) => -eval(?x)!
-      .div(left: l, right: r)
+      .div(left: l, right: r) =>
         d = eval(?r)!
         return EvalError.divide_by_zero if d == 0.0
         eval(?l)! / d

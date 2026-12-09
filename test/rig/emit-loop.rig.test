@@ -400,7 +400,7 @@ test "loop label shadow match", "end 3 3"
     i += 1
     continue $a if i == 99
     $a: match i
-      1
+      1 =>
         j += 1
         break $a
       _ => j += 1
@@ -763,7 +763,7 @@ test "loop step order nested match value", '''
       k += take(<b)
       w = match m
         1 => 10
-        2
+        2 =>
           continue $outer if i % 2 == 0
           20
         _ => 30
