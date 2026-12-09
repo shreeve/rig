@@ -619,6 +619,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                     try ctx.err(at, cannot ++ "{s} that holds a `{s}`, and `{s}` is unique", .{ inst, pname, aname, req.op, pname, aname }),
                 .clones => try ctx.err(at, cannot ++ "{s} that holds a `{s}`, and `{s}` is not `Clone`", .{ inst, pname, aname, req.op, pname, aname }),
                 .array_len => try ctx.err(at, cannot ++ "uses `{s}` as an array length, which runs from 0 to {d}", .{ inst, pname, aname, pname, sema.max_array_len }),
+                .matched_len => try ctx.err(at, cannot ++ "matches a `[{s}]T` by slice patterns that miss length {s}; add an arm for it, or `_ =>` for the rest", .{ inst, pname, aname, pname, aname }),
                 .lane_count => try ctx.err(at, cannot ++ "uses `{s}` as a lane count, a power of two from 2 to 64", .{ inst, pname, aname, pname }),
                 .slot_count => try ctx.err(at, cannot ++ "names `Slot[{s}]`, and a slot names one of `n` slots, `n` at least 1", .{ inst, pname, aname, pname }),
                 .sized => try ctx.err(at, cannot ++ "takes `${s}` of a type that holds a `{s}`, and `{s}` holds a vector, whose size and alignment differ from target to target", .{ inst, pname, aname, req.op, pname, aname }),
@@ -672,6 +673,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .no_task, .task => {},
                 .meets => try ctx.noteIn(req.module_id, req.pos, "erased here", .{}),
                 .extreme => try ctx.noteIn(req.module_id, req.pos, "`{s}` called here", .{req.op}),
+                .matched_len => try ctx.noteIn(req.module_id, req.pos, "the match on `[{s}]T` here", .{pname}),
                 else => try ctx.noteIn(req.module_id, req.pos, "`{s}` used on `{s}` here ({s})", .{ req.op, pname, req.req.describe() }),
             }
             ok = false;
@@ -931,7 +933,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .wide_float, .shift, .array_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task, .extreme => null,
+        .float, .fits, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task, .extreme => null,
     };
 }
 

@@ -5193,6 +5193,35 @@ pub inline fn atProven(items: anytype, i: Int, checks: anytype) std.meta.Elem(@T
     return items.ptr[checkedOffset(i, items.len, checks, comptime lenHeld(@TypeOf(items))) orelse indexPanic()];
 }
 
+/// Element `k` of `items` a slice pattern binds (`[x, ..rest]`),
+/// counted from the start, or from the end when `back` (the last is
+/// `k == 1`): the pattern's length test proved it is there, which
+/// `verify_proofs` asserts.
+pub inline fn patElem(items: anytype, comptime k: usize, comptime back: bool) std.meta.Elem(@TypeOf(items)) {
+    return items.ptr[patIndex(items.len, k, back)];
+}
+
+/// `patElem`'s element where it is: a view of it, or a write view under
+/// `match !xs`.
+pub inline fn patElemPtr(items: anytype, comptime k: usize, comptime back: bool) @TypeOf(&items[0]) {
+    return &items.ptr[patIndex(items.len, k, back)];
+}
+
+inline fn patIndex(count: usize, comptime k: usize, comptime back: bool) usize {
+    @setRuntimeSafety(proven_checks);
+    if (verify_proofs and count < k + @intFromBool(!back)) proofPanic();
+    return if (back) count - k else k;
+}
+
+/// The rest a slice pattern binds (`[first, ..rest, last]`): the
+/// elements after the first `lo` and before the last `tail`, which its
+/// length test proved there are.
+pub inline fn patRest(items: anytype, comptime lo: usize, comptime tail: usize) @TypeOf(items[0..]) {
+    @setRuntimeSafety(proven_checks);
+    if (verify_proofs and items.len < lo + tail) proofPanic();
+    return items.ptr[lo .. items.len - tail];
+}
+
 /// `elemPtr` with the tests `checks` proves omitted.
 pub inline fn elemPtrProven(items: anytype, i: Int, checks: anytype) @TypeOf(&items[0]) {
     return &items.ptr[checkedOffset(i, items.len, checks, comptime lenHeld(@TypeOf(items))) orelse indexPanic()];

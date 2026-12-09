@@ -1,0 +1,423 @@
+# types: slice patterns, `[first, ..rest]`, which match a slice, an
+# array, or a List by its length and bind its elements and the rest.
+
+test "slice pattern knapsack", "9"
+  obj Item
+    weight: Int
+    value: Int
+
+  fun best(items: []Item, room: Int) -> Int
+    match items
+      [] => 0
+      [item, ..rest] =>
+        skip = best(rest, room)
+        return skip if item.weight > room
+        max(skip, item.value + best(rest, room - item.weight))
+
+  items = [Item(weight: 1, value: 1), Item(weight: 3, value: 4), Item(weight: 4, value: 5), Item(weight: 5, value: 7)]
+  print(best(?items[..], 7))
+
+test "slice pattern by length", '''
+  empty one first and the rest first and the rest
+  empty one first and the rest
+'''
+  fun shape(xs: []Int) -> ?String
+    match xs
+      [] => "empty"
+      [_] => "one"
+      [_, ..] => "first and the rest"
+
+  a = [1, 2, 3]
+  print(shape(?a[..0]), shape(?a[..1]), shape(?a[..2]), shape(?a[..]))
+  xs = List[Int]()
+  # A List is matched by its elements.
+  shapes = List[?String]()
+  for n in 0..3
+    s = match xs
+      [] => "empty"
+      [_] => "one"
+      [_, ..] => "first and the rest"
+    !shapes.push(s)
+    !xs.push(n)
+  print(shapes[0], shapes[1], shapes[2])
+
+test "slice pattern binds elements and the rest", '''
+  1 [2, 3]
+  [1, 2] 3
+  1 [2] 3
+  1 3
+'''
+  sub parts(xs: []Int)
+    match xs
+      [first, ..rest] => print(first, rest)
+      [] => print("none")
+    match xs
+      [..init, last] => print(init, last)
+      [] => print("none")
+    match xs
+      [first, ..mid, last] => print(first, mid, last)
+      _ => print("short")
+    match xs
+      [first, .., last] => print(first, last)
+      _ => print("short")
+
+  a = [1, 2, 3]
+  parts(?a[..])
+
+test "slice pattern on an array covers its length", "6 none"
+  fun sum3(a: [3]Int) -> Int
+    match a
+      [x, y, z] => x + y + z
+
+  fun first(a: [0]Int) -> ?String
+    match a
+      [] => "none"
+
+  print(sum3([1, 2, 3]), first([]))
+
+test "slice pattern sums by recursion on the rest", "10 0"
+  fun total(xs: []Int) -> Int
+    match xs
+      [] => 0
+      [x, ..rest] => x + total(rest)
+
+  a = [1, 2, 3, 4]
+  e: [0]Int = []
+  print(total(?a[..]), total(?e[..]))
+
+test "slice pattern with guards and alternatives", "short neg pos many"
+  fun kind(xs: []Int) -> ?String
+    match xs
+      [], [_] => "short"
+      [x, _] if x < 0 => "neg"
+      [_, _] => "pos"
+      _ => "many"
+
+  a = [5]
+  b = [-1, 2]
+  c = [1, 2]
+  d = [1, 2, 3]
+  print(kind(?a[..]), kind(?b[..]), kind(?c[..]), kind(?d[..]))
+
+test "slice pattern after matches", '''
+  1 1
+  false true
+'''
+  xs = List[Int]()
+  !xs.push(1)
+  !xs.push(2)
+  if xs matches [first, ..rest]
+    print(first, rest.len)
+  print(xs matches [], xs matches [_, _])
+
+test "slice pattern views elements that own", '''
+  a
+  1 b
+'''
+  words = List[String]()
+  !words.push(String("a"))
+  !words.push(String("b"))
+  match words
+    [w] => print(w)
+    [w, ..rest] =>
+      print(w)
+      print(rest.len, rest[0])
+    [] => print("none")
+
+test "slice pattern write match writes one element", "[10, 2, 30]"
+  # Under `match !xs` a pattern binds one name: a write view of an
+  # element, or of the rest.
+  xs = List[Int]()
+  !xs.push(1)
+  !xs.push(2)
+  !xs.push(3)
+  match !xs
+    [first, ..] => first = 10
+    [] => pass
+  match !xs
+    [.., last] => last = 30
+    [] => pass
+  print(xs)
+
+test "slice pattern write match writes the rest", "[1, 7, 7]"
+  a = [1, 2, 3]
+  match !a
+    [_, ..rest] =>
+      for x in !rest
+        x = 7
+  print(a)
+
+test "slice pattern write match of List elements that own", "[\"x\", \"b!\"]"
+  words = List[String]()
+  !words.push(String("a"))
+  !words.push(String("b"))
+  match !words
+    [first, ..] => first = String("x")
+    [] => pass
+  match !words
+    [.., last] => !last.add("!")
+    [] => pass
+  print(words)
+
+test "slice pattern on an array of a generic length", "1 7 0 4"
+  # A generic length is covered as a slice's is: an arm that one
+  # instance's length never reaches is no error, as `_` is none.
+  fun first[n: Int](a: [n]Int) -> Int
+    match a
+      [x, ..] => x
+      _ => 0
+
+  fun head[n: Int](a: [n]Int) -> Int
+    match a
+      [] => 0
+      [x, ..] => x
+
+  fun pair[n: Int](a: [n]Int) -> Int
+    match a
+      [x, y] => x + y
+      _ => 0
+
+  e: [0]Int = []
+  print(first([1, 2]), first([7]), head(e), pair([1, 2, 3]) + head([4]))
+
+fail "slice pattern on an array of a generic length it misses", "`first[0]` cannot use `n = 0`: the generic body matches a `[n]T` by slice patterns that miss length 0", "2:9: the match on `[n]T` here"
+  fun first[n: Int](a: [n]Int) -> Int
+    match a
+      [x, ..] => x
+
+  e: [0]Int = []
+  print(first([1, 2]), first(e))
+
+test "slice pattern write match of a branch of write views", "[9, 2, 3] [4, 5, 6]"
+  xs = [1, 2, 3]
+  ys = [4, 5, 6]
+  c = xs[0] > 0
+  match !xs if c else !ys
+    [a, ..] => a = 9
+  print(xs, ys)
+
+test "slice pattern write match of a branch of Lists that own", "[\"w\"] []"
+  xs = List[String]()
+  !xs.push(String("a"))
+  ys = List[String]()
+  c = xs.len > 0
+  match !xs if c else !ys
+    [a] => a = String("w")
+    _ => pass
+  print(xs, ys)
+
+test "slice pattern of a write view a call returns", "[8, 2, 3]"
+  fun all(xs: ![]Int) -> ![]Int
+    xs
+
+  a = [1, 2, 3]
+  match all(!a[..])
+    [x, ..] => x = 8
+    [] => pass
+  print(a)
+
+fail "slice pattern write match of a branch binds two", "binds one name"
+  xs = [1, 2, 3]
+  ys = [4, 5, 6]
+  c = xs[0] > 0
+  match !xs if c else !ys
+    [a, b, ..rest] => print(a, b, rest)
+  print(xs, ys)
+
+test "slice pattern bindings used only in closures", "2 2"
+  xs = [1, 2, 3]
+  match xs
+    [a, ..rest] =>
+      f = |+a| a + 1
+      g = |?rest| rest.len
+      print(f(), g())
+
+test "guarded variant arm binding used only in a closure", "2"
+  enum V
+    v(s: String)
+    w
+
+  sub show(x: ?V, k: Int)
+    match x
+      .v(s) if k > 0 =>
+        f = |?s| s.len
+        print(f())
+      _ => pass
+
+  show(V.v(s: String("ab")), 1)
+
+test "slice pattern of a generic element", "b a"
+  sub ends[T: Print](xs: []T)
+    match xs
+      [first, .., last] => print(last, first)
+      _ => pass
+
+  a = [String("a"), String("b")]
+  ends(?a[..])
+
+code "slice pattern reads a generic element where it is", "rig.patElemPtr("
+  sub ends[T: Print](xs: []T)
+    match xs
+      [first, ..] => print(first)
+      _ => pass
+
+  a = [1, 2]
+  ends(?a[..])
+
+fail "slice pattern binds a name twice", "`a` is bound twice in this slice pattern"
+  xs = [1, 2]
+  match xs
+    [a, a] => print(a)
+    _ => pass
+
+fail "slice pattern alternative never matches", "this alternative never matches: the arms before it cover every length it matches"
+  fun f(xs: []Int) -> Int
+    match xs
+      [] => 0
+      [_], [] => 1
+      _ => 2
+
+  e: [0]Int = []
+  print(f(?e[..]))
+
+fail "slice pattern alternatives overlap", "this alternative matches lengths an earlier one does"
+  fun f(xs: []Int) -> Int
+    match xs
+      [_, ..], [_] => 1
+      _ => 2
+
+  e: [0]Int = []
+  print(f(?e[..]))
+
+test "slice pattern views elements that are objects", "b 2"
+  obj Named
+    name: String
+    n: Int
+
+  sub show(xs: []Named)
+    match xs
+      [_, last] => print(last.name, last.n)
+      _ => pass
+
+  a = [Named(name: String("a"), n: 1), Named(name: String("b"), n: 2)]
+  show(?a[..])
+
+code "slice pattern reads elements its length test proved", "rig.patElem("
+  fun head(xs: []Int) -> Int
+    match xs
+      [x, ..] => x
+      [] => 0
+
+  a = [4, 5]
+  print(head(?a[..]))
+
+fail "slice pattern rest alone binds nothing", "write `_`"
+  xs = [1, 2]
+  match xs
+    [..] => print("any")
+
+fail "slice pattern rest alone named _", "write `_`"
+  xs = [1, 2]
+  match xs
+    [.._] => print("any")
+
+fail "slice pattern rest alone is the whole subject", "write `rest`"
+  xs = [1, 2]
+  match xs
+    [..rest] => print(rest)
+
+fail "slice pattern rest named _", "write `..`"
+  xs = [1, 2]
+  match xs
+    [x, .._] => print(x)
+    [] => print("none")
+
+fail "slice pattern two rests", "at most one rest"
+  xs = [1, 2]
+  match xs
+    [..a, x, ..b] => print(x)
+    _ => print("none")
+
+fail "slice pattern rest outside brackets", "inside a slice pattern"
+  xs = [1, 2]
+  match xs
+    ..rest => print(rest)
+
+fail "slice pattern missing comma", "write `[x, ..rest]`"
+  xs = [1, 2]
+  match xs
+    [x ..rest] => print(x)
+    [] => print("none")
+
+fail "slice pattern element is a name", "an element of a slice pattern is a name or `_`"
+  xs = [1, 2]
+  match xs
+    [1, ..rest] => print(rest)
+    _ => print("none")
+
+fail "slice pattern owned match", "`!xs.pop()`"
+  xs = List[Int]()
+  match <xs
+    [x, ..rest] => print(x)
+    [] => print("none")
+
+fail "slice pattern write match binds two", "binds one name"
+  xs = [1, 2]
+  match !xs
+    [a, ..rest] => a = 3
+    [] => pass
+
+fail "slice pattern not exhaustive", "misses length 1"
+  xs = [1, 2]
+  fun f(xs: []Int) -> Int
+    match xs
+      [] => 0
+      [a, b, ..] => a + b
+
+  print(f(?xs[..]))
+
+fail "slice pattern arm never runs", "this arm never runs"
+  fun f(xs: []Int) -> Int
+    match xs
+      [] => 0
+      [x, ..] => x
+      [a] => a
+
+  e: [0]Int = []
+  print(f(?e[..]))
+
+fail "slice pattern of another length than the array", "this arm never runs: `[3]Int` has 3 elements"
+  a = [1, 2, 3]
+  match a
+    [x, _] => print(x)
+    _ => print("other")
+
+fail "slice pattern on text", "a slice pattern matches a slice, an array, or a List"
+  s = String("ab")
+  match s
+    [] => print("empty")
+    _ => print("other")
+
+fail "slice pattern on an integer", "a slice pattern matches a slice, an array, or a List"
+  n = 3
+  match n
+    [] => print("empty")
+    _ => print("other")
+
+fail "slice pattern alternatives bind no names", "alternatives of slice patterns bind no names"
+  sub f(xs: []Int)
+    match xs
+      [x], [x, _] => print(x)
+      _ => print("other")
+
+  a = [1]
+  f(?a[..])
+
+fail "slice pattern rest is a view of the subject", "cannot change `xs` while a read view of it is still in use"
+  xs = List[Int]()
+  !xs.push(1)
+  match xs
+    [_, ..rest] =>
+      !xs.push(2)
+      print(rest.len)
+    [] => pass

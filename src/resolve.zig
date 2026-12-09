@@ -1431,6 +1431,23 @@ const SymbolResolver = struct {
             },
             .list => if (pattern.isKind(.variant_pattern)) {
                 for (ir.VariantPattern.bindings(pattern)) |b| try self.bindField(sema.bindingName(b));
+            } else if (pattern.isKind(.slice_pattern)) {
+                // Each element a name binds, and the rest's name: always
+                // new names, never constants, `matches` or not.
+                const elems = ir.SlicePattern.elems(pattern);
+                for (elems, 0..) |e, i| {
+                    const b = rig.sliceBinding(e);
+                    const name = identAt(self.ctx.source, b) orelse continue;
+                    if (b != .src or std.mem.eql(u8, name, "_")) continue;
+                    const twice = for (elems[0..i]) |o| {
+                        if (std.mem.eql(u8, identAt(self.ctx.source, rig.sliceBinding(o)) orelse "", name)) break true;
+                    } else false;
+                    if (twice) {
+                        try self.ctx.errAt(b, "`{s}` is bound twice in this slice pattern: each name binds one element; write `_` for an element you do not use", .{name});
+                        continue;
+                    }
+                    _ = try self.bindFresh(b, "pattern binding");
+                }
             } else if (pattern.isKind(.set_pattern)) {
                 _ = try self.bindFresh(ir.SetPattern.name(pattern), "pattern binding");
             } else if (pattern.isKind(.alt_pattern)) {
@@ -1438,9 +1455,9 @@ const SymbolResolver = struct {
                 defer seen.deinit(self.ctx.allocator);
                 for (ir.AltPattern.alts(pattern)) |alt| {
                     if (try self.constPattern(alt)) continue;
-                    const binds: []const Sexp = if (alt.isKind(.variant_pattern)) ir.VariantPattern.bindings(alt) else if (leafBinds(self.ctx.source, alt) and !in_test) (&alt)[0..1] else &.{};
+                    const binds: []const Sexp = if (alt.isKind(.variant_pattern)) ir.VariantPattern.bindings(alt) else if (alt.isKind(.slice_pattern)) ir.SlicePattern.elems(alt) else if (leafBinds(self.ctx.source, alt) and !in_test) (&alt)[0..1] else &.{};
                     for (binds) |bound| {
-                        const b = sema.bindingName(bound);
+                        const b = if (alt.isKind(.slice_pattern)) rig.sliceBinding(bound) else sema.bindingName(bound);
                         const name = identAt(self.ctx.source, b) orelse continue;
                         if (std.mem.eql(u8, name, "_")) continue;
                         const got = try seen.getOrPut(self.ctx.allocator, name);
