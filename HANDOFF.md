@@ -53,8 +53,8 @@ A new session, human or agent, takes these steps in order:
   an array sized by its value, after `v0.5.0`'s built-in `max`, `min`,
   and `clamp`, `=>` on every match arm, and slice patterns. Their
   summaries are [docs/releases/v0.5.1.md](docs/releases/v0.5.1.md) and
-  [v0.5.0.md](docs/releases/v0.5.0.md). Every form 0.4.1 accepted that 0.5.0 rejects
-  is in [CHANGELOG.md](CHANGELOG.md), and
+  [v0.5.0.md](docs/releases/v0.5.0.md). Every form 0.4.1 accepted
+  that 0.5.0 rejects is in [CHANGELOG.md](CHANGELOG.md), and
   [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md), in its last section,
   migrates a 0.4 program to 0.5.0 with `tools/migrate-0.5.py`.
 - **Trig against tsrs:** Trig beats tsrs in all 64 cells on pup, on one
