@@ -6,6 +6,32 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
 [HANDOFF](../../HANDOFF.md), and the areas that need care in
 [weak-spots](weak-spots.md).
 
+- Module constants that hold plain-data objects: `ITEMS: [_]Item =
+  [.(weight: 1, value: 1), ...]` and `ORIGIN = Point(x: 0, y: 0)` are
+  rejected today ("a module-level constant needs a value known at compile
+  time"), though Zig takes a comptime struct or array of structs as it is.
+  The change: let `isConstExpr` take a constructor (named or `.(...)`) of
+  an object whose fields are all plain data, given constants, with
+  cteval folding its fields; then `[_]T` composes with it, and a fixed
+  table lives in read-only data rather than being copied onto the stack.
+  Probes: the panel's i and j (array-tables design, 2026-12-09).
+- `List([...])` of owning elements: `List([Named(name: String("a"))])`
+  is rejected ("`List(...)` copies plain data"), though a literal is a
+  value made where it stands, whose elements could be moved into the
+  List rather than copied. The change: where `List(a)`'s argument is an
+  array literal (or fill), move each element in, one allocation, and keep
+  the copy rule for any other array or slice. Probe: the panel's y.
+- An optional field whose default is an object held with a niche, `c:
+  Own? = Own()` (or `.()`) for an object with a `String` field, fails in
+  Zig: the default is a comptime `rig.pack(rig.Opt(Own), Own{})`, and
+  `Niche.wrap` writes the value through a pointer cast of its bytes,
+  which Zig refuses at comptime for a struct with no well-defined layout.
+  It fails the same on 0.5.0. The change: give such a field no Zig
+  default and have each constructor (and `T()`) set it, or make `wrap`
+  comptime-safe (an `@inComptime()` path that builds the bytes without
+  a cast). Probe: `obj Own` with `s: String = String()`, `obj Holder`
+  with `c: Own? = Own()`, `Holder()`.
+
 - A known over-strict rejection: what a call stores from a view reached
   through a read view passed in should carry that view's loans, not a loan
   on the holder (Core sentence 7). `hold(!@, c: ?Cursor)` storing

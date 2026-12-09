@@ -2398,6 +2398,9 @@ pub const TypeResolver = struct {
     /// reaches (`Checker.bodyRef`): a generic instance spelled there is
     /// made where the method is reached (`SemContext.addUse`).
     body: ?sema.FnRef = null,
+    /// What the type being resolved is spelled for, which an array of
+    /// length `_` names when it has no value to take its length from.
+    place: enum { other, parameter, field, result } = .other,
 
     /// The type a type name not found here was likely meant as: a
     /// built-in one written in lower case (`i32`, `string`), or a type
@@ -3031,6 +3034,9 @@ pub const TypeResolver = struct {
     /// Only a function's return type may be fallible (`T!`); Zig error
     /// unions with inferred error sets exist only there.
     fn resolveReturnType(self: *TypeResolver, node: Sexp) Error!TypeId {
+        const saved_place = self.place;
+        defer self.place = saved_place;
+        self.place = .result;
         // Several results, `-> (A, B)`, also fallible or optional as a
         // whole: `-> (A, B)!`, `-> (A, B)?`.
         if (node.isKind(.results_type)) return self.resolveResults(node);
@@ -3140,6 +3146,28 @@ pub const TypeResolver = struct {
         return out.items;
     }
 
+    /// The type of a field, or of a variant's payload field.
+    fn resolveFieldType(self: *TypeResolver, node: Sexp) Error!TypeId {
+        const saved_place = self.place;
+        defer self.place = saved_place;
+        self.place = .field;
+        return self.resolveType(node);
+    }
+
+    /// `[_]T` spelled where no value gives its length: anywhere but a
+    /// binding's annotation (`Checker.inferredArray`).
+    fn lengthWithoutValue(self: *TypeResolver, node: Sexp) Error!TypeId {
+        const spelled = diag.textOf(self.ctx.source, self.ctx.span(node));
+        const elem = diag.textOf(self.ctx.source, self.ctx.span(ir.ArrayType.type(node)));
+        switch (self.place) {
+            .parameter => try self.ctx.errAt(node, "`{s}` takes its length from the value given it, and a parameter has none: take a slice, `[]{s}`, or name the length", .{ spelled, elem }),
+            .field => try self.ctx.errAt(node, "`{s}` takes its length from the value given it, and a field has none: name the length", .{spelled}),
+            .result => try self.ctx.errAt(node, "`{s}` takes its length from the value given it, and a result has none: return a `List[{s}]`, or name the length", .{ spelled, elem }),
+            .other => try self.ctx.errAt(node, "`{s}` takes its length from the value a binding is given, and none is given here: name the length", .{spelled}),
+        }
+        return self.ctx.types.invalid_id;
+    }
+
     /// `*(?T)`, `~(!T)`: a handle keeps a value alive, and a view is
     /// no value it could keep.
     fn handleOfView(self: *TypeResolver, node: Sexp, inner: TypeId) Error!TypeId {
@@ -3164,6 +3192,9 @@ pub const TypeResolver = struct {
     }
 
     pub fn resolveParamType(self: *TypeResolver, param: Sexp) Error!TypeId {
+        const saved_place = self.place;
+        defer self.place = saved_place;
+        self.place = .parameter;
         switch (param) {
             .src => |s| {
                 const name = identAt(self.ctx.source, param).?;
@@ -3546,7 +3577,7 @@ pub const TypeResolver = struct {
                                 continue;
                             }
                             if (try self.checkDuplicateMember(&names, fname, fpos, sym_name)) continue;
-                            var fty = try self.resolveType(ir.get(m, .type));
+                            var fty = try self.resolveFieldType(ir.get(m, .type));
                             if (try self.fieldCallable(ir.get(m, .type), fty) or try self.misplacedAt(ir.get(m, .type), fty, .field)) fty = self.ctx.types.invalid_id;
                             try fields.append(self.ctx.allocator, .{ .name = fname, .ty = fty, .decl_pos = fpos, .default = if (h == .default) ir.Default.value(m) else null, .is_pub = isPubMember(node, m), .read_only = isReadOnlyMember(node, m) });
                         },
@@ -4195,7 +4226,7 @@ pub const TypeResolver = struct {
                 const field_name = ir.get(p, .name);
                 const fname = identAt(self.ctx.source, field_name) orelse continue;
                 if (try self.checkDuplicateMember(&payload_names, fname, srcPos(field_name, 0), vname)) continue;
-                var fty = try self.resolveType(ir.get(p, .type));
+                var fty = try self.resolveFieldType(ir.get(p, .type));
                 if (try self.fieldCallable(ir.get(p, .type), fty) or try self.misplacedAt(ir.get(p, .type), fty, .field)) fty = self.ctx.types.invalid_id;
                 try payload.append(self.ctx.allocator, .{
                     .name = fname,
@@ -4551,6 +4582,7 @@ pub const TypeResolver = struct {
                         return self.ctx.intern(.{ .shared = inner });
                     },
                     .array_type => {
+                        if (rig.inferredLength(self.ctx.source, sexp)) return self.lengthWithoutValue(sexp);
                         const len = try self.resolveCtInt(ir.ArrayType.size(sexp), .array_len);
                         const elem_node = ir.ArrayType.type(sexp);
                         const elem = try self.resolveType(elem_node);

@@ -8,6 +8,7 @@ const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
 const sema = @import("../sema.zig");
 const lowering = @import("../lower.zig");
+const resolve = @import("../resolve.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const SemContext = sema.SemContext;
@@ -611,6 +612,53 @@ pub fn checkDiscard(self: *Checker, value: Sexp) Error!void {
     _ = try PatternCheck.synthExpr(self, value);
 }
 
+/// The array type a binding's annotation `node` spells with a length
+/// `_`, `[_]T` (at any depth, `[_][_]T`), which takes each such length
+/// from the binding's `value`: an array literal's count, or the length
+/// of the array any other value is. `from` is the type of the value
+/// an inner `[_]` takes its length from, once an outer one has it.
+pub fn inferredArray(self: *Checker, r: *resolve.TypeResolver, node: Sexp, value: Sexp, from: ?TypeId) Error!TypeId {
+    if (!rig.hasInferredLength(self.ctx.source, node)) return r.resolveType(node);
+    const spelled = diag.textOf(self.ctx.source, self.ctx.span(node));
+    const elem_node = ir.ArrayType.type(node);
+    var len: TypeId = undefined;
+    var inner_value: Sexp = .nil;
+    var inner_from: ?TypeId = null;
+    const known: ?TypeId = from orelse if (value.isKind(.array)) null else try FlowCheck.synthQuiet(self, value);
+    if (known) |k| {
+        if (self.isPoison(k)) return self.t().invalid_id;
+        const arr = switch (self.ctx.types.get(k)) {
+            .array => |a| a,
+            else => {
+                try self.errAt(value, "`{s}` takes its length from an array, and a `{s}` is not one", .{ spelled, try self.tyName(k) });
+                return self.t().invalid_id;
+            },
+        };
+        len = arr.len;
+        inner_from = arr.elem;
+    } else {
+        const elems = ir.Array.elems(value);
+        if (elems.len == 0) {
+            try self.errAt(value, "`{s}` takes its length from the value given it, and `[]` has none: name the length, `[0]{s}`", .{ spelled, diag.textOf(self.ctx.source, self.ctx.span(elem_node)) });
+            return self.t().invalid_id;
+        }
+        len = try sema.ctInt(self.ctx, elems.len);
+        inner_value = elems[0];
+    }
+    // `[2][_]T`: a named length is the one written.
+    if (!rig.inferredLength(self.ctx.source, node)) {
+        len = try r.resolveCtInt(ir.ArrayType.size(node), .array_len);
+        if (self.isPoison(len)) return self.t().invalid_id;
+    }
+    const elem = if (rig.hasInferredLength(self.ctx.source, elem_node))
+        try inferredArray(self, r, elem_node, inner_value, inner_from)
+    else
+        try r.resolveType(elem_node);
+    if (self.isPoison(elem) or try r.misplacedAt(elem_node, elem, .element)) return self.t().invalid_id;
+    const ty = try self.ctx.intern(.{ .array = .{ .elem = elem, .len = len } });
+    return if (try sema.checkArrayBytes(self.ctx, self.startOf(node), ty)) ty else self.t().invalid_id;
+}
+
 pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     const kind = rig.bindingKindOf(ir.Set.op(node));
     const target = ir.Set.target(node);
@@ -713,7 +761,7 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     var declared = self.t().unknown_id;
     if (type_node != .nil) {
         var r = self.resolver();
-        declared = try r.resolveType(type_node);
+        declared = if (rig.hasInferredLength(self.ctx.source, type_node)) try inferredArray(self, &r, type_node, rhs, null) else try r.resolveType(type_node);
         if (try r.misplacedAt(type_node, declared, .binding)) declared = self.t().invalid_id;
         if (!is_decl and sym.ty != self.t().unknown_id and declared != sym.ty) {
             try self.errAt(target, "`{s}` is already a `{s}`; a later assignment cannot re-annotate it", .{ name, try self.tyName(sym.ty) });

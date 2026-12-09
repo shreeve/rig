@@ -1299,7 +1299,6 @@ patatom  = name
          | TRUE
          | FALSE
          | "." name:name                            → (enum_lit)
-         | "." "(" args:args ")"                    → (call callee:(dot_type 1))  # `.(x: 1)`: `T(x: 1)` where a `T` goes
          | SYMBOL_COLON name:name                   → (symbol)
          | "." name:name "(" ")"                    → (variant_pattern)
          | "." name:name "(" bindings:pbinds ![","] ")" → (variant_pattern)

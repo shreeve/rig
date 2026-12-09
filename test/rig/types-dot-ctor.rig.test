@@ -301,8 +301,11 @@ fail "array literal where a List goes", "type mismatch: expected `List[Pos]`, go
   obj Pos
     x: Int
 
-  xs: List[Pos] = [.(x: 1), .(x: 2)]
-  print(xs.len)
+  obj Bag
+    xs: List[Pos]
+
+  b = Bag(xs: [.(x: 1), .(x: 2)])
+  print(b.xs.len)
 
 fail "nested array literal where a List goes", "type mismatch: expected `List[List[Color]]`", errors: 1
   enum Color
@@ -363,3 +366,56 @@ bomb "imported object naming its none, made by dot", "a `Nid` never holds `n` 0"
     pub obj Nid
       none n == 0
       pub n: Int
+
+bomb "alias of an imported object naming its none", "a `Nid` never holds `n` 0", whole: true
+  use geo
+
+  type N2 = geo.Nid
+
+  fun zero(n: Int) -> Int
+    n - n
+
+  sub main()
+    a: N2? = N2(n: zero(4))
+    print(a == none)
+
+  file "geo.rig"
+    pub obj Nid
+      none n == 0
+      pub n: Int
+
+fail "dot constructor is no pattern", "unexpected `(`"
+  n = 3
+  match n
+    .(x: 1) => print(1)
+    _ => print(2)
+
+fail "dot constructor where a handle or a task goes", "`.(...)` makes an object, and `^Pos` is a box: write `^.(...)`", "`.(...)` makes an object, and `*Pos` is a shared handle: write `*.(...)`", "`.(...)` makes an object, and `Task[Int]` is built in", errors: 3
+  obj Pos
+    x: Int
+
+  b: ^Pos = .(x: 1)
+  h: *Pos = .(x: 1)
+  t: Task[Int] = .()
+  print(b.x, h.x, >t)
+
+fail "dot constructor before a member", "`.(...)` takes its type from where it goes, and a value whose member is read goes nowhere: write `Type(...)`", errors: 1
+  obj Pos
+    x: Int
+
+  n: Int = .(x: 1).x
+  print(n)
+
+test "dot constructor fixed by a later argument or the result", "1 2"
+  obj Pos
+    x: Int
+
+  fun two[T](a: T, b: T) -> T
+    a
+
+  fun same[T](v: T) -> T
+    v
+
+  p = two(.(x: 1), Pos(x: 2))
+  q: Pos = same(.(x: 2))
+  print(p.x, q.x)

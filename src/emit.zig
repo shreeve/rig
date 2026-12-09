@@ -9673,6 +9673,7 @@ pub const Emitter = struct {
             // A value of the object an alias names.
             .alias_object => {
                 const t = self.typeOf(sexp) orelse return self.unsupported(sexp, "an untyped call through an alias");
+                if (self.facts.layout(.namedNoneOf, t) != null) return self.emitNamedNoneConstructor(sexp, null);
                 try self.emitTypeTy(t);
                 return self.emitFieldInit(args, self.declFields(t));
             },

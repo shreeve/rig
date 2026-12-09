@@ -1282,6 +1282,7 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     const field_node = ir.Member.name(e);
     const field = self.text(field_node);
     const pos = srcPos(field_node, self.startOf(obj));
+    if (try dotBeforeMember(self, obj)) return self.t().invalid_id;
     const saved_in_place = self.expect.in_place;
     defer self.expect.in_place = saved_in_place;
     self.expect.in_place = obj;
@@ -2638,10 +2639,11 @@ pub fn variantUnderView(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId
     return viewed;
 }
 
-/// The object `.(fields)` makes where a view of it goes (`?Pos`,
-/// `!Pos`, `?Pos?`): the viewed type, as `Pos(fields)` has, so the
-/// value is made where it stands, viewed as one is or rejected. Null
-/// for any other form or expected type.
+/// The object `.(fields)` makes where a view of it goes: the viewed
+/// type, as `Pos(fields)` has, so the value is made where it stands and
+/// then goes as that value goes: a `?Pos` views it, and a `!Pos` or a
+/// `?Pos?` rejects it, as it rejects `Pos(fields)`. Null for any other
+/// form or expected type.
 pub fn dotUnderView(self: *Checker, e: Sexp, expected: TypeId) ?TypeId {
     if (!e.isKind(.call) or !ir.Call.callee(e).isKind(.dot_type)) return null;
     const view = liftTarget(self, expected);
@@ -2820,8 +2822,13 @@ pub fn checkDotConstructor(self: *Checker, e: Sexp, target: TypeId) Error!TypeId
             _ = try CallCheck.badCall(self, args, callee, "`.(...)` needs a known object type, and `{s}` is a type parameter: write the type's name, `Type(...)`", .{name});
         } else if (sema.isPlainEnum(self.ctx, target) or sema.enumVariantCount(self.ctx, target) != null) {
             _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object, and `{s}` is an enum: name a variant, `.name` or `.name(...)`", .{name});
+        } else if (heldObject(self, target)) |held| {
+            _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object, and `{s}` is {s}: write `{s}.(...)`", .{ name, held.what, held.sigil });
         } else if (decl) |d| {
-            _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object a program declares, and `{s}` is built in: write `{s}(...)`", .{ name, d.symbol().name });
+            const maker = d.symbol().name;
+            if (builtInMaker(self, target, decl)) {
+                _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object a program declares, and `{s}` is built in: write `{s}(...)`", .{ name, maker });
+            } else _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object, and `{s}` is built in", .{name});
         } else {
             _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object, and `{s}` is not an object type", .{name});
         }
@@ -2833,6 +2840,39 @@ pub fn checkDotConstructor(self: *Checker, e: Sexp, target: TypeId) Error!TypeId
         else => TypeSubst.empty,
     };
     return CallCheck.construct(self, decl.?.sym, args, self.startOf(callee), subst, foreign);
+}
+
+/// `.(...).x` or `.(...).f()`: the value a member is read of gets no
+/// type from where the member goes. Reported, its arguments checked on
+/// their own; true when `obj` is one.
+pub fn dotBeforeMember(self: *Checker, obj: Sexp) Error!bool {
+    if (!obj.isKind(.call) or !ir.Call.callee(obj).isKind(.dot_type)) return false;
+    _ = try CallCheck.badCall(self, ir.Call.args(obj), ir.Call.callee(obj), "`.(...)` takes its type from where it goes, and a value whose member is read goes nowhere: write `Type(...)`", .{});
+    try self.ctx.recordType(obj, self.t().invalid_id);
+    return true;
+}
+
+/// A box or a shared handle of an object, `^Pos` or `*Pos`, which
+/// `^.(...)` or `*.(...)` makes: what it is, and its sigil; null for any
+/// other type.
+fn heldObject(self: *Checker, ty: TypeId) ?struct { what: []const u8, sigil: []const u8 } {
+    if (sema.boxedType(self.ctx, ty)) |inner| return if (sema.isObject(self.ctx, inner)) .{ .what = "a box", .sigil = "^" } else null;
+    return switch (self.ctx.types.get(ty)) {
+        .shared => |inner| if (sema.isObject(self.ctx, inner)) .{ .what = "a shared handle", .sigil = "*" } else null,
+        else => null,
+    };
+}
+
+/// Whether the built-in type `ty` is made by a call of its name, as
+/// `List()`, `Cell(0)`, `Map()`, `Set()`, `HashMap()`, and `HashSet()`
+/// are; a `Task` or a `Chan` is made otherwise.
+fn builtInMaker(self: *Checker, ty: TypeId, decl: ?sema.NominalDecl) bool {
+    if (sema.listElem(self.ctx, ty) != null) return true;
+    if (self.ctx.types.get(ty) == .parameterized_nominal and self.ctx.types.get(ty).parameterized_nominal.sym == self.ctx.builtins.cell) return true;
+    if (!fromPrelude(self, decl)) return false;
+    const name = decl.?.symbol().name;
+    for ([_][]const u8{ "Map", "Set", "HashMap", "HashSet" }) |m| if (std.mem.eql(u8, name, m)) return true;
+    return false;
 }
 
 /// Whether `decl` is a type of std.prelude (`Map`, `Set`, their

@@ -1322,7 +1322,10 @@ pub fn checkArray(self: *Checker, node: Sexp, expected: TypeId) Error!?TypeId {
     const et = self.ctx.types.get(expected);
     const elems = ir.Array.elems(node);
     if (et != .array) {
-        if (sema.listElem(self.ctx, expected) == null or elems.len == 0) return null;
+        if (elems.len == 0) return null;
+        // A slice binding's literal, as a List's anywhere.
+        const bound = CompatCheck.sameNode(node, self.expect.local_value) and self.expect.local_target == .src;
+        if (sema.listElem(self.ctx, expected) == null and !(et == .slice and bound)) return null;
         try listLiteral(self, node, expected, true);
         return self.t().invalid_id;
     }
@@ -1336,12 +1339,17 @@ pub fn checkArray(self: *Checker, node: Sexp, expected: TypeId) Error!?TypeId {
     return expected;
 }
 
-/// An array literal where `list`, a List, goes: an array, not a List
-/// (SPEC "Lists"), reported where `report` says, with the call that
-/// makes the List. Its elements take the List's element type, and an
-/// array literal among them where a List goes is reported with it.
-fn listLiteral(self: *Checker, node: Sexp, list: TypeId, report: bool) Error!void {
-    const elem = sema.listElem(self.ctx, list).?;
+/// An array literal where `want`, a List, goes, or a slice a binding
+/// declares: an array, which is neither (SPEC "Lists"), reported where
+/// `report` says, with the forms that hold it: a binding's `[_]T` on
+/// the stack, and `List[T]([...])` on the heap. Its elements take the
+/// element type, and an array literal among them where a List goes is
+/// reported with it.
+fn listLiteral(self: *Checker, node: Sexp, want: TypeId, report: bool) Error!void {
+    const elem = sema.listElem(self.ctx, want) orelse switch (self.ctx.types.get(want)) {
+        .slice => |sl| sl.elem,
+        else => unreachable,
+    };
     const elems = ir.Array.elems(node);
     for (elems) |e| {
         if (e.isKind(.array) and ir.Array.elems(e).len > 0 and sema.listElem(self.ctx, elem) != null) {
@@ -1351,7 +1359,15 @@ fn listLiteral(self: *Checker, node: Sexp, list: TypeId, report: bool) Error!voi
     }
     if (!report) return;
     const got = try self.ctx.intern(.{ .array = .{ .elem = elem, .len = try sema.ctInt(self.ctx, elems.len) } });
-    try self.errAt(node, "type mismatch: expected `{s}`, got `{s}`: an array literal is an array, not a List; make the List with `List([...])`, which shows its allocation", .{ try self.tyName(list), try self.tyName(got) });
+    const t = try self.tyName(elem);
+    if (!CompatCheck.sameNode(node, self.expect.local_value) or self.expect.local_target != .src) {
+        return self.errAt(node, "type mismatch: expected `{s}`, got `{s}`: an array literal is an array, not a List; make the List with `List([...])`, which shows its allocation", .{ try self.tyName(want), try self.tyName(got) });
+    }
+    const name = self.text(self.expect.local_target);
+    if (sema.listElem(self.ctx, want) == null) {
+        return self.errAt(node, "an array literal is an array, and a `{s}` views one that lives elsewhere: keep it on the stack, `{s}: [_]{s} = [...]`, or make the List, `List[{s}]([...])`", .{ try self.tyName(want), name, t, t });
+    }
+    try self.errAt(node, "type mismatch: expected `{s}`, got `{s}`: an array literal is an array; keep it on the stack, `{s}: [_]{s} = [...]`, or make the List, `List[{s}]([...])`", .{ try self.tyName(want), try self.tyName(got), name, t, t });
 }
 
 /// `[n of x]`: an array of `n` copies of `x`, where `n` is a
@@ -4262,6 +4278,10 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     self.expect.callee_node = callee;
     defer self.expect.callee_node = saved;
     var obj = ir.Member.object(callee);
+    if (try ViewCheck.dotBeforeMember(self, obj)) {
+        try synthArgs(self, args);
+        return self.t().invalid_id;
+    }
     const saved_in_place = self.expect.in_place;
     defer self.expect.in_place = saved_in_place;
     self.expect.in_place = obj;

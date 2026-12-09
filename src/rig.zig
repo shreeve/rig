@@ -325,6 +325,20 @@ pub fn variantPatternName(p: Sexp) Sexp {
     return if (n.isKind(.member)) ir.Member.name(n) else n;
 }
 
+/// Whether `t` is an array type of length `_`, `[_]T`, which takes its
+/// length from the value a binding is given.
+pub fn inferredLength(source: []const u8, t: Sexp) bool {
+    if (!t.isKind(.array_type)) return false;
+    const size = ir.ArrayType.size(t);
+    return size == .src and std.mem.eql(u8, leafText(source, size.src), "_");
+}
+
+/// Whether `t` spells `[_]` anywhere, `[2][_]Int` too.
+pub fn hasInferredLength(source: []const u8, t: Sexp) bool {
+    if (inferredLength(source, t)) return true;
+    return t.isKind(.array_type) and hasInferredLength(source, ir.ArrayType.type(t));
+}
+
 /// Whether range `r`, a `..` or a range pattern, includes its end:
 /// `a..=b`.
 pub fn isInclusive(r: Sexp) bool {
