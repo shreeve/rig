@@ -283,3 +283,54 @@ fail "max method in a generic body of a type with its own max", "`top[Score]` ca
     a.max(b)
 
   print(top(3, 4), top(Score(n: 1), Score(n: 2)).n)
+
+fail "max method of a literal and another type", "2:13: type mismatch: expected `Int`, got `Bool`", "type mismatch: expected `Int`, got `String`", errors: 2
+  # A literal self takes a number type from its argument, and no other.
+  print(3.max(true))
+  print(3.max(String("a")))
+
+test "max method of a bound api", "105 105 3"
+  # A bound API's own `max` is the type parameter's, as a type's own is.
+
+  api Big
+    fun max(?@, other: Int) -> Int
+      other + 100
+
+  obj N: Ord + Big
+    n: Int
+
+  fun via_ord[T: Big + Ord](a: ?T) -> Int
+    a.max(5)
+
+  fun via_big[T: Big](a: ?T) -> Int
+    a.max(5)
+
+  a = N(n: 1)
+  print(via_ord(?a), via_big(?a), max(a.n, 3))
+
+fail "max method of a view offers a call that compiles", "`max` of views is the function, whose result views what either argument views: write `max(?s, ?t)`"
+  s = String("pear")
+  t = String("zz")
+  print((?s).max(?t))
+
+test "max method in a generic body of an enum with a variant max", "true true"
+  # A variant is no method: the body's `a.max(b)` is the built-in.
+
+  enum Lvl: Ord
+    min
+    mid
+    max
+
+  fun top[T: Ord + Copy](a: T, b: T) -> T
+    a.max(b)
+
+  print(Lvl.min.max(.mid) == .mid, top(Lvl.min, Lvl.mid) == .mid)
+
+test "max method of a float literal and of a literal in a generic body", "3.0 0 2.5"
+  # A float literal self takes the argument's float type; beside a `T`,
+  # a literal argument is a `T`.
+
+  fun clip[T: Copy + Num](a: T) -> T
+    a.max(0)
+
+  print(3.0.max(F32(1)), clip(-3), clip(2.5))

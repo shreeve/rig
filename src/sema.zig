@@ -11150,11 +11150,12 @@ pub fn nominalDecl(ctx: *const SemContext, ty_id: TypeId) ?NominalDecl {
 }
 
 /// Whether the `obj` or `enum` that `ty` names declares a member
-/// called `name`: a field, a method, or a function of the type.
+/// called `name`: a field, a method, or a function of the type; not a
+/// variant, which no call on a value reaches.
 pub fn declaresMember(ctx: *const SemContext, ty: TypeId, name: []const u8) std.mem.Allocator.Error!bool {
     const decl = nominalDecl(ctx, ty) orelse return false;
     for (decl.symbol().fields orelse &.{}) |f| {
-        if (std.mem.eql(u8, f.name, name)) return true;
+        if (!f.is_variant and std.mem.eql(u8, f.name, name)) return true;
     }
     return false;
 }

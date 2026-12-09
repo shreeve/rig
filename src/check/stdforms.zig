@@ -1236,6 +1236,14 @@ fn extremeType(self: *Checker, at: u32, ty: TypeId, op: sema.Extreme, what: []co
 /// names none of them.
 pub fn extremeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
     const op = std.meta.stringToEnum(sema.Extreme, method) orelse return null;
+    // A bound API's own method is the type parameter's (`typeParamCall`).
+    switch (self.ctx.types.get(sema.unwrapViews(self.ctx, obj_ty))) {
+        .type_var => |tv| {
+            const psym = sema.symbolAt(self.ctx, tv).*;
+            if (sema.hasBounds(psym) and (try apiMethodsIn(self, psym.user_apis, method)).len > 0) return null;
+        },
+        else => {},
+    }
     const n: usize = if (op == .clamp) 3 else 2;
     const names: []const []const u8 = if (op == .clamp) &.{ "lo", "hi" } else &.{"other"};
     var ty = obj_ty;
@@ -1253,7 +1261,9 @@ pub fn extremeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
             defer self.expect.no_brackets = saved;
             self.expect.no_brackets = true;
             const inferred = (try CallCheck.inferCallTypeArgs(self, generic, &.{t_ref}, args, .{ .names = names }, 0, method, pos)) orelse return try CallCheck.skipCall(self, args);
-            if (inferred[0] != self.t().int_literal_id) ty = inferred[0];
+            // A number type; another is reported as the argument's
+            // mismatch with an `Int` self.
+            if (inferred[0] != self.t().int_literal_id and (sema.isNumeric(self.ctx, inferred[0]) or inferred[0] == self.t().float_literal_id)) ty = inferred[0];
         }
         if (ty == self.t().float_literal_id) ty = self.t().float_id;
         try ViewCheck.recordLiteralType(self, obj, ty);
@@ -1275,6 +1285,15 @@ pub fn extremeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     }
     const params = try self.ctx.arena.allocator().alloc(TypeId, n);
     @memset(params, ty);
+    // A literal argument beside a type parameter is one of its values,
+    // as in `max(a, 0)`.
+    if (self.ctx.types.get(ty) == .type_var and args.len == n - 1) for (args, params[1..]) |a, *p| {
+        if (a.isKind(.kwarg)) continue;
+        const at = try CallCheck.argType(self, a);
+        if (at != self.t().int_literal_id and at != self.t().float_literal_id) continue;
+        try ExprCheck.requireHoldsLiteral(self, ty, at, a, self.startOf(a), method);
+        p.* = at;
+    };
     try noteCallee(self, .{ .params = params, .returns = ty, .is_sub = false });
     // A self that copies is read, as a `?@` method's is, and a view is
     // read through, as a `?@` method of what it views is; an owned self
@@ -1285,7 +1304,9 @@ pub fn extremeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     if (mode == .read and sema.mayHoldView(self.ctx, ty)) {
         const gpa = self.ctx.arena.allocator();
         var call: std.ArrayList(u8) = .empty;
-        try call.print(gpa, "{s}({s}", .{ method, CallCheck.sourceText(self, CompatCheck.stripSigil(obj)) });
+        const bare = CompatCheck.stripSigil(obj);
+        const view: []const u8 = if (obj.isKind(.read) or (bare.isKind(.read))) "?" else "";
+        try call.print(gpa, "{s}({s}{s}", .{ method, view, try ViewCheck.plainText(self, if (bare.isKind(.read)) ir.get(bare, .operand) else bare) });
         for (args) |a| try call.print(gpa, ", {s}", .{CallCheck.sourceText(self, a)});
         try call.append(gpa, ')');
         return try CallCheck.badCall(self, args, pos, "`{s}` of views is the function, whose result views what either argument views: write `{s}`", .{ method, call.items });
@@ -1406,7 +1427,16 @@ pub fn floatCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
     const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return null;
     if (!op.isFloat()) return null;
     var value = sema.unwrapViews(self.ctx, obj_ty);
-    if (value == self.t().float_literal_id) value = self.t().float_id;
+    if (value == self.t().float_literal_id) {
+        value = self.t().float_id;
+        // A literal self takes the argument's float type, as in
+        // `max(3.0, F32(1))`.
+        if (op != .total_order and args.len >= 1 and !args[0].isKind(.kwarg)) {
+            const at = try CallCheck.argType(self, args[0]);
+            if (self.ctx.types.get(at) == .float) value = at;
+        }
+        try ViewCheck.recordLiteralType(self, obj, value);
+    }
     if (self.ctx.types.get(value) != .float) return null;
     if (ViewCheck.isSelfSigil(self, obj)) try ViewCheck.misplacedSigil(self, obj, method, "does not consume `self`");
     _ = try ViewCheck.readThrough(self, obj, obj_ty, value);
