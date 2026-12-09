@@ -5,6 +5,12 @@
 # drops unless that `use` led its program, says MANUAL where a program
 # declares its own `max` (a module's, or a `sub`; not a type's method)
 # or names `math.max` as a value, and changes nothing a second time.
+# Run by hand, with no ROOT, it works in a new temporary folder.
+if [[ -z "${ROOT:-}" ]]; then
+    ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+    RIG=${RIG:-$ROOT/bin/rig}
+    cd "$(mktemp -d)" || exit 1
+fi
 source "$ROOT/test/cli/_lib.sh"
 
 M="$ROOT/tools/migrate-0.5.py"
@@ -271,6 +277,29 @@ expect_has "$(cat closure/subject.rig)" $'    if x > 0\n' "the closure's if"
 expect_has "$(cat closure/subject.rig)" $'    2 =>\n      print("two")' "the arm after the subject"
 (cd closure && "$RIG" run subject.rig) >run.txt 2>&1 || fail "closure/subject.rig: $(cat run.txt)"
 expect_eq "$(cat run.txt)" $'pos\ntwo' "the migrated subject runs"
+
+# A `match` in a closure in another match's subject opens its own arms.
+cat >closure/nested.rig <<'EOF'
+fun pick(f: ?fun(Int) -> Int) -> Int
+  f(1)
+
+sub main()
+  match pick(|x|
+    match x
+      1
+        print("one")
+      _ => pass
+    x + 1
+  )
+    2
+      print("two")
+    _ => pass
+EOF
+python3 "$M" --apply closure >out.txt 2>&1 || fail "nested: $(cat out.txt)"
+expect_has "$(cat closure/nested.rig)" $'      1 =>\n        print("one")' "the inner match's arm"
+expect_has "$(cat closure/nested.rig)" $'    2 =>\n      print("two")' "the outer match's arm"
+(cd closure && "$RIG" run nested.rig) >run.txt 2>&1 || fail "closure/nested.rig: $(cat run.txt)"
+expect_eq "$(cat run.txt)" $'one\ntwo' "the migrated nested match runs"
 
 # A `rig` with no `tokens` command stops the script, rather than reading
 # no arms.

@@ -5495,3 +5495,12 @@ fail "last arm arrow with nothing after it", "4:7: an arm's `=>` needs a stateme
 
   sub main()
     print(f(1))
+
+fail "arm arrow with nothing after it after a string with a hash", "3:9: an arm's `=>` needs a statement after it, or a block indented below it", errors: 1, whole: true
+  fun f(o: ?String) -> Int
+    match o
+      "#" =>
+      _ => 0
+
+  sub main()
+    print(f("#"))

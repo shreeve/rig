@@ -3527,28 +3527,25 @@ pub const Parser = struct {
         return in_brackets and (lexer.before_cat == .lbracket or lexer.before_cat == .comma);
     }
 
-    /// An arm's `=>` with nothing after it: its line ends there, or in a
-    /// comment, and the next line is no deeper. Reported at the `=>`. The
-    /// line is read from the source, since the lexer may have read past
-    /// its end; a `=>` after a `#` is a comment's.
+    /// An arm's `=>` with nothing after it: the line ends after it, and
+    /// the next line is no deeper. Reported at the `=>`. The source is
+    /// lexed again up to the failing token, since the parser's lexer may
+    /// have read past the line's end.
     fn emptyArrow(self: *Parser, tok: Token) ?diag.Diagnostic {
-        const lexer = &self.base.lexer;
-        const src = self.base.source;
-        const at: u32 = switch (tok.cat) {
-            .newline => tok.pos,
-            .outdent, .eof => lexer.prev_end,
+        switch (tok.cat) {
+            .newline, .outdent, .eof => {},
             else => return null,
-        };
-        const line = lineStart(src, at);
-        var end = at;
-        while (end < src.len and src[end] != '\n') end += 1;
-        const text = src[line..end];
-        const arrow = std.mem.findLast(u8, text, "=>") orelse return null;
-        if (std.mem.findScalar(u8, text[0..arrow], '#') != null) return null;
-        const rest = std.mem.trimStart(u8, text[arrow + 2 ..], " \t\r");
-        if (rest.len > 0 and rest[0] != '#') return null;
-        const pos: u32 = line + @as(u32, @intCast(arrow));
-        return .{ .severity = .@"error", .pos = pos, .end = pos + 2, .message = "an arm's `=>` needs a statement after it, or a block indented below it" };
+        }
+        var lexer = Lexer.init(self.base.source);
+        var last: ?Token = null;
+        while (true) {
+            const t = lexer.next();
+            if (t.cat == .eof or t.cat == .err or t.pos >= tok.pos) break;
+            if (t.len > 0) last = t;
+        }
+        const arrow = last orelse return null;
+        if (arrow.cat != .fat_arrow) return null;
+        return .{ .severity = .@"error", .pos = arrow.pos, .end = arrow.pos + 2, .message = "an arm's `=>` needs a statement after it, or a block indented below it" };
     }
 
     /// An arm with its block below it and no `=>` after its pattern,

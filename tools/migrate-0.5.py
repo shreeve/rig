@@ -409,14 +409,15 @@ def arrows(path, text, notes):
             # the current arm has its `=>`, and the bracket depth it
             # opened at. A `match` opens its arms at the bracket depth of
             # its own line: an indent deeper in brackets, as a closure's
-            # body in the subject, is not its arm list.
+            # body in the subject, is not its arm list, and a `match` in
+            # that closure opens its own first.
             frames = []
-            header = None  # the bracket depth of a `match` whose arms are not yet open
+            pending = []  # the bracket depths of the `match`es whose arms are not yet open
             depth = 0
             last = None  # where the last real token ends, as (line, column)
             for cat, line, col, tok in toks:
                 if cat == "indent":
-                    arms = header is not None and depth == header
+                    arms = bool(pending) and pending[-1] == depth
                     top = frames[-1] if frames else None
                     if not arms and top and top[0] and not top[1] and top[2] == depth and last:
                         if last[0] - 1 in skipped:
@@ -425,21 +426,21 @@ def arrows(path, text, notes):
                             inserts.add(offset(*last))
                     frames.append([arms, False, depth])
                     if arms:
-                        header = None
+                        pending.pop()
                 elif cat == "outdent":
                     if frames:
                         frames.pop()
                 elif cat == "newline":
-                    if header is not None and depth <= header:
-                        header = None
+                    while pending and pending[-1] >= depth:
+                        pending.pop()
                     if frames:
                         frames[-1][1] = False
                 elif cat == "fat_arrow":
                     if frames:
                         frames[-1][1] = True
                 elif cat not in ("eof", "err"):
-                    if cat == "match" and header is None:
-                        header = depth
+                    if cat == "match":
+                        pending.append(depth)
                     depth += cat in OPENS
                     depth -= cat in CLOSES and depth > 0
                     parts = tok.split("\n")
