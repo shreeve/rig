@@ -144,8 +144,8 @@ Nothing else is on a branch. Decided and not built:
 1. **Mac builds past 128 MiB of code:** fixed in 0.5.0. A preempted
    program is linked with its code in `__text` and preempted at any
    size (`linkSealed`); a `--strip` debug build past the reach builds
-   without preemption (`pastReach`). Left: a report to Zig, its text shown to
-   the owner first
+   without preemption (`pastReach`). Left: a report to Zig, its text
+   shown to the owner first
    (`~/Data/Code/Claude/rig/rig/zig-macho-thunks-report.md`).
 2. **The v1.0 language list,** under review by the owner
    (`~/Data/Code/Claude/rig/rig/v1-review/SYNTHESIS.md`, not yet

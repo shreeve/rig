@@ -1070,11 +1070,10 @@ accepts programs 0.3.0 rejected; neither rule changes what a program
 
 0.5.0 (2026-12-09) has two breaking changes, and
 `tools/migrate-0.5.py` rewrites each of them; CHANGELOG ("v0.5.0",
-"Breaking") lists them. The script shows what it would change and writes nothing; `--apply`
-rewrites in place. It reads `.rig`, `.rig.tmpl`, and `.rig.test` files,
-and the `rig` blocks of Markdown, and skips strings and comments. Run
-it again after a later `main`: a rule finds nothing it has already
-done.
+"Breaking") lists them. The script shows what it would change and
+writes nothing; `--apply` rewrites in place. It reads `.rig`,
+`.rig.tmpl`, and `.rig.test` files, and the `rig` blocks of Markdown,
+and skips strings and comments. Running it again changes nothing.
 
 ```sh
 python3 tools/migrate-0.5.py src/            # what would change
