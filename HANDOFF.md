@@ -48,19 +48,14 @@ A new session, human or agent, takes these steps in order:
 
 ## Current state
 
-- **Release:** `v0.4.1` (2026-12-04) is the latest tag (Zig 0.17.0,
-  Nexus 2.4.0), a patch to `v0.4.0`. Their summaries are
-  [docs/releases/v0.4.1.md](docs/releases/v0.4.1.md) and
-  [v0.4.0.md](docs/releases/v0.4.0.md). What changed since
-  `v0.3.0`, with every form 0.3.0 accepted that 0.4.0 rejects, is in
-  [CHANGELOG.md](CHANGELOG.md), and
-  [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md) migrates a 0.2 program
-  to 0.3 and, in its last section, a 0.3.0 program to 0.4.0.
-  One known limit: a preempted program whose code spans more than 128
-  MiB does not build on arm64 macOS, as Zig 0.17's linker carries no
-  call that far from Rig's program section; Rig rejects it, Trig's
-  debug test pack among them (136 MiB). The fix is the first item of
-  Next.
+- **Release:** `v0.5.0` (2026-12-09) is the latest tag (Zig 0.17.0,
+  Nexus 2.4.0): built-in `max`, `min`, and `clamp`, `=>` on every
+  match arm, and slice patterns. Its summary is
+  [docs/releases/v0.5.0.md](docs/releases/v0.5.0.md); 0.4.1's and
+  0.4.0's are beside it. Every form 0.4.1 accepted that 0.5.0 rejects
+  is in [CHANGELOG.md](CHANGELOG.md), and
+  [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md), in its last section,
+  migrates a 0.4 program to 0.5.0 with `tools/migrate-0.5.py`.
 - **Trig against tsrs:** Trig beats tsrs in all 64 cells on pup, on one
   full board (slot 777: 64 win, 0 level, 0 loss), and in every cell of
   the Mac board of the same build (56 of 56 exact cells, 7 of 7 fast
@@ -68,7 +63,7 @@ A new session, human or agent, takes these steps in order:
   What is known about Trig's speed, and what is not to be redone, is in
   [docs/internals/trig-speed.md](docs/internals/trig-speed.md).
 - **Releases:** every change, fixes included, ships in the current
-  line, `v0.4.x`; an earlier line gets no further releases. Work lands
+  line, `v0.5.x`; an earlier line gets no further releases. Work lands
   on `main` untagged until the next tag; its release notes list each
   form the release rejects that the last one accepted, with its
   migration script.
@@ -146,11 +141,11 @@ Nothing else is on a branch. Decided and not built:
 
 ## Next, in order
 
-1. **Mac builds past 128 MiB of code:** a debug build past the reach
-   now builds without preemption (`pastReach`), so Trig's debug test
-   pack builds on the Mac again; a spike looks at keeping preemption
-   there (the section linked as code, its range found after the link);
-   and a report to Zig, its text shown to the owner first
+1. **Mac builds past 128 MiB of code:** fixed in 0.5.0. A preempted
+   program is linked with its code in `__text` and preempted at any
+   size (`linkSealed`); a `--strip` debug build past the reach builds
+   without preemption (`pastReach`). Left: a report to Zig, its text
+   shown to the owner first
    (`~/Data/Code/Claude/rig/rig/zig-macho-thunks-report.md`).
 2. **The v1.0 language list,** under review by the owner
    (`~/Data/Code/Claude/rig/rig/v1-review/SYNTHESIS.md`, not yet
