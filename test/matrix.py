@@ -779,12 +779,12 @@ TARGET_PLACES = {
 }
 TARGET_NESTS = {
     "arm": ["match k", "  0 => A", "  _ => 3"],
-    "block_arm": ["match k", "  0", "    A", "  _ => 3"],
-    "last_arm": ["match k", "  1 => 3", "  _", "    A"],
+    "block_arm": ["match k", "  0 =>", "    A", "  _ => 3"],
+    "last_arm": ["match k", "  1 => 3", "  _ =>", "    A"],
     "if_block": ["if k == 0", "  A", "else", "  3"],
     "else_block": ["if k != 0", "  3", "else", "  A"],
     "catch_block": ["fail(-1) catch |_|", "  A"],
-    "nested_last": ["match k", "  1 => 3", "  _", "    if k != 0", "      4", "    else", "      A"],
+    "nested_last": ["match k", "  1 => 3", "  _ =>", "    if k != 0", "      4", "    else", "      A"],
     "ternary": ["A if k == 0 else 3"],
     "plain": ["A"],
     "in_block": None,
@@ -1756,7 +1756,7 @@ VIEWPAY_SUBJECTS = {
 VIEWPAY_USES = {
     "ret": dict(arms=[".a(r) => r", ".b(r) => r"]),
     "guard": dict(arms=[".a(r) if ok(r) => r", "_ => d"]),
-    "arm": dict(arms=[".a(r)", "  see(r)", "  d", ".b => d"], arm=True),
+    "arm": dict(arms=[".a(r) =>", "  see(r)", "  d", ".b => d"], arm=True),
     "store": dict(arms=[".a(r) => saved = r", ".b => pass"], store=True),
     "whole": dict(arms=[".b(r) => r", "w => match w", "  .a(r) => r", "  .b(r) => r"]),
 }
@@ -1849,9 +1849,9 @@ VIEWW_TYPES = {
 # program must be rejected (`rejected`).
 VIEWW_BINDINGS = {
     "match": dict(decls="enum E\n  a(x: TY)\n  z\n", setup=["e = E.a(mk())"],
-                  head=["match !e", "  .a(b)"], depth=4, after=["  .z => pass"]),
+                  head=["match !e", "  .a(b) =>"], depth=4, after=["  .z => pass"]),
     "match_param": dict(decls="enum E\n  a(x: TY)\n  z\n", param="e: !E", arg="E.a(mk())",
-                        head=["match !e", "  .a(b)"], depth=4, after=["  .z => pass"]),
+                        head=["match !e", "  .a(b) =>"], depth=4, after=["  .z => pass"]),
     "if_as": dict(setup=["o: TY? = mk()"], head=["if !o as b"], depth=2),
     "for": dict(setup=["v: List[TY] = List()", "!v.push(mk())"], head=["for b in !v"], depth=2),
     "param": dict(param="b: !TY", arg="mk()", head=[], depth=0),
@@ -1866,25 +1866,25 @@ _VW_HH = "\nobj HH\n  e: E\n"
 _VW_GET = _VW_HH + "\nfun get(h: !HH) -> !E\n  !h.e\n"
 _VW_TWO = ["e1 = E.a(mk())", "e2 = E.a(mk())", "c = true"]
 VIEWW_BINDINGS.update({
-    "match_named": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(x: b)"], depth=4, after=["  .z => pass"]),
-    "match_box": dict(decls=_VW_E, setup=["e = ^E.a(mk())"], head=["match !e", "  .a(b)"], depth=4, after=["  .z => pass"]),
-    "match_field": dict(decls=_VW_E + _VW_HH, setup=["h = HH(e: E.a(mk()))"], head=["match !h.e", "  .a(b)"], depth=4, after=["  .z => pass"]),
-    "match_index": dict(decls=_VW_E, setup=["es: List[E] = List()", "!es.push(E.a(mk()))"], head=["match !es[0]", "  .a(b)"], depth=4, after=["  .z => pass"]),
-    "match_generic": dict(decls="enum G[T]\n  a(x: T)\n  z\n", setup=["e: G[TY] = G.a(mk())"], head=["match !e", "  .a(b)"], depth=4, after=["  .z => pass"]),
-    "match_guard": dict(decls=_VW_E, setup=["e = E.a(mk())", "c = true"], head=["match !e", "  .a(b) if c"], depth=4, after=["  _ => pass"]),
-    "match_nested": dict(decls=_VW_E + "\nenum O\n  a(i: E)\n  z\n", setup=["o = O.a(E.a(mk()))"], head=["match !o", "  .a(io)", "    match !io", "      .a(b)"], depth=8, after=["      .z => pass", "  .z => pass"]),
-    "match_call": dict(decls=_VW_E + _VW_GET, setup=["h = HH(e: E.a(mk()))"], head=["match !get(!h)", "  .a(b)"], depth=4, after=["  .z => pass"]),
+    "match_named": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(x: b) =>"], depth=4, after=["  .z => pass"]),
+    "match_box": dict(decls=_VW_E, setup=["e = ^E.a(mk())"], head=["match !e", "  .a(b) =>"], depth=4, after=["  .z => pass"]),
+    "match_field": dict(decls=_VW_E + _VW_HH, setup=["h = HH(e: E.a(mk()))"], head=["match !h.e", "  .a(b) =>"], depth=4, after=["  .z => pass"]),
+    "match_index": dict(decls=_VW_E, setup=["es: List[E] = List()", "!es.push(E.a(mk()))"], head=["match !es[0]", "  .a(b) =>"], depth=4, after=["  .z => pass"]),
+    "match_generic": dict(decls="enum G[T]\n  a(x: T)\n  z\n", setup=["e: G[TY] = G.a(mk())"], head=["match !e", "  .a(b) =>"], depth=4, after=["  .z => pass"]),
+    "match_guard": dict(decls=_VW_E, setup=["e = E.a(mk())", "c = true"], head=["match !e", "  .a(b) if c =>"], depth=4, after=["  _ => pass"]),
+    "match_nested": dict(decls=_VW_E + "\nenum O\n  a(i: E)\n  z\n", setup=["o = O.a(E.a(mk()))"], head=["match !o", "  .a(io) =>", "    match !io", "      .a(b) =>"], depth=8, after=["      .z => pass", "  .z => pass"]),
+    "match_call": dict(decls=_VW_E + _VW_GET, setup=["h = HH(e: E.a(mk()))"], head=["match !get(!h)", "  .a(b) =>"], depth=4, after=["  .z => pass"]),
     # A branch of write views is viewed.
-    "match_branch_viewed_on": dict(decls=_VW_E, setup=["e1 = E.a(mk())", "e2 = E.z", "c = true"], head=["match (!e1 if c else !e2)", "  .a(b)"], depth=4, after=["  .z => pass"]),
+    "match_branch_viewed_on": dict(decls=_VW_E, setup=["e1 = E.a(mk())", "e2 = E.z", "c = true"], head=["match (!e1 if c else !e2)", "  .a(b) =>"], depth=4, after=["  .z => pass"]),
     "while_as": dict(setup=["o: TY? = mk()", "n = 0"], head=["while !o as b"], depth=2, after=["  n += 1", "  break if n > 0"]),
     "if_as_write_param": dict(param="o: !(TY?)", arg="mk()", argty="TY?", head=["if !o as b"], depth=2),
     "if_as_field": dict(decls="obj HO\n  o: TY?\n", setup=["h = HO(o: mk())"], head=["if !h.o as b"], depth=2),
-    "if_as_payload": dict(decls="enum E\n  a(o: TY?)\n  z\n", setup=["e = E.a(mk())"], head=["match !e", "  .a(o)", "    if !o as b"], depth=6, after=["  .z => pass"]),
+    "if_as_payload": dict(decls="enum E\n  a(o: TY?)\n  z\n", setup=["e = E.a(mk())"], head=["match !e", "  .a(o) =>", "    if !o as b"], depth=6, after=["  .z => pass"]),
     "for_index": dict(setup=["v: List[TY] = List()", "!v.push(mk())"], head=["for b, j in !v"], depth=2, after=["  _ = j"]),
     "for_array": dict(setup=["v = [mk()]"], head=["for b in !v"], depth=2),
-    "closure_of_payload": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(b0)", "    g = |!b0|"], depth=6, after=["    g()", "  .z => pass"], name="b0"),
-    "held_of_payload": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(b0)", "    b = !b0"], depth=4, after=["  .z => pass"]),
-    "defer_arm": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(b)", "    defer print(\"d\")"], depth=4, after=["  .z => pass"], prints="d\n"),
+    "closure_of_payload": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(b0) =>", "    g = |!b0|"], depth=6, after=["    g()", "  .z => pass"], name="b0"),
+    "held_of_payload": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(b0) =>", "    b = !b0"], depth=4, after=["  .z => pass"]),
+    "defer_arm": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(b) =>", "    defer print(\"d\")"], depth=4, after=["  .z => pass"], prints="d\n"),
     # A read `if … as` or `while … as` binds the write view a local
     # optional holds as a read view.
     "read_as_local": dict(setup=["y = mk()", "o: (!TY)? = !y"], head=["if o as b"], depth=2, rejected=True),
@@ -1893,20 +1893,20 @@ VIEWW_BINDINGS.update({
     # place: a view of the branch, which would copy the write view out of
     # the name (`viewsBranch`).
     "read_branch_bare_write_views": dict(decls=_VW_E, setup=_VW_TWO + ["wa = !e1", "wb = !e2"],
-                                         head=["match (wa if c else wb)", "  .a(b)"], depth=4, after=["  .z => pass"], rejected=True),
+                                         head=["match (wa if c else wb)", "  .a(b) =>"], depth=4, after=["  .z => pass"], rejected=True),
     "read_coalesce_local_write_view": dict(decls=_VW_E, setup=_VW_TWO + ["o: (!E)? = !e1"],
-                                           head=["match o ?? !e2", "  .a(b)"], depth=4, after=["  .z => pass"], rejected=True),
+                                           head=["match o ?? !e2", "  .a(b) =>"], depth=4, after=["  .z => pass"], rejected=True),
     # The same, written through the place the branch would copy the
     # write view out of (`via`): a second writer.
     "copied_branch_bare_write_views": dict(decls=_VW_E, setup=_VW_TWO + ["wa = !e1", "wb = !e2"],
-                                           head=["match (wa if c else wb)", "  .a(b)"], depth=4, after=["  .z => pass"],
-                                           via=["match !wa", "  .a(x2)", "@WRITE", "  .z => pass"], rejected=True),
+                                           head=["match (wa if c else wb)", "  .a(b) =>"], depth=4, after=["  .z => pass"],
+                                           via=["match !wa", "  .a(x2) =>", "@WRITE", "  .z => pass"], rejected=True),
     "copied_branch_write_view_and_view": dict(decls=_VW_E, setup=_VW_TWO + ["wa = !e1"],
-                                              head=["match (wa if c else !e2)", "  .a(b)"], depth=4, after=["  .z => pass"],
-                                              via=["match !wa", "  .a(x2)", "@WRITE", "  .z => pass"], rejected=True),
+                                              head=["match (wa if c else !e2)", "  .a(b) =>"], depth=4, after=["  .z => pass"],
+                                              via=["match !wa", "  .a(x2) =>", "@WRITE", "  .z => pass"], rejected=True),
     "copied_coalesce_local_write_view": dict(decls=_VW_E, setup=_VW_TWO + ["o: (!E)? = !e1"],
-                                             head=["match o ?? !e2", "  .a(b)"], depth=4, after=["  .z => pass"],
-                                             via=["if !o as w2", "  match !w2", "    .a(x2)", "@WRITE", "    .z => pass"], rejected=True),
+                                             head=["match o ?? !e2", "  .a(b) =>"], depth=4, after=["  .z => pass"],
+                                             via=["if !o as w2", "  match !w2", "    .a(x2) =>", "@WRITE", "    .z => pass"], rejected=True),
 })
 
 
@@ -1999,7 +1999,7 @@ fun tg(w: !W, ok: Bool) -> (!W)!
 # reads, the view its body takes, and the lines that close it. `WRITE`
 # marks the write through the place the branch read.
 HDR_HEADERS = {
-    "match": dict(field="e", lines=["match SUBJ", "  .a(r)", "    s = ?r.v[..]", "    WRITE", "    print(s[0])", "  .b => pass"]),
+    "match": dict(field="e", lines=["match SUBJ", "  .a(r) =>", "    s = ?r.v[..]", "    WRITE", "    print(s[0])", "  .b => pass"]),
     "as": dict(field="o", lines=["if SUBJ as x", "  s = ?x[..]", "  WRITE", "  print(s[0])"]),
     "while_as": dict(field="o", lines=["while SUBJ as x", "  s = ?x[..]", "  WRITE", "  print(s[0])", "  break"]),
     "for": dict(field="v", lines=["for x in SUBJ", "  WRITE", "  print(x)"]),
@@ -3708,12 +3708,12 @@ UNIT_FORMS = {
     "while_cont_step": (["while {P1} + m < 1 and {P2?} : m += 1 + (opt({S}, 1) ?? continue)", "  {B:}"], {s: _ALL4 for s in _ALL4}),
     "if": (["if {P1?} and {P2?}", "  {T:}", "else", "  {E:}"],
            {"P1": ("P1",), "P2": ("P1", "P2"), "T": ("P1", "P2", "T"), "E": ("P1", "P2", "E")}),
-    "match": (["match {A}", "  0 if {G1?}", "    {B1:}", "  _ if {G2?}", "    {B2:}", "  _ => pass"],
+    "match": (["match {A}", "  0 if {G1?} =>", "    {B1:}", "  _ if {G2?} =>", "    {B2:}", "  _ => pass"],
               {"A": ("A", "G1", "G2"), "G1": ("A", "G1", "G2"), "G2": ("A", "G1", "G2"),
                "B1": ("A", "G1", "G2", "B1"), "B2": ("A", "G1", "G2", "B2")}),
     "value_if": (["x = {A} if flag else {B}", "print(x)"], {"A": "AB", "B": "AB"}),
     "value_and": (["ok = {A?} and {B?}", "print(ok)"], {"A": "AB", "B": "AB"}),
-    "value_match": (["x = match k", "  1", "    {X1:}", "    {V}", "  _", "    {X2:}", "    0", "print(x)"],
+    "value_match": (["x = match k", "  1 =>", "    {X1:}", "    {V}", "  _ =>", "    {X2:}", "    0", "print(x)"],
                     {"X1": ("X1", "X2", "V"), "X2": ("X1", "X2", "V"), "V": ("X1", "X2", "V")}),
     # A `defer` body is walked from no facts: a use in it is never proven.
     "defer": (["if flag", "  defer", "    {D:}", "  {I:}", "{O:}"],
