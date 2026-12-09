@@ -2369,6 +2369,70 @@ sub main()
 3 anon 5 1 0 2
 ```
 
+**`.(fields)` builds the object its place expects.** Where an object
+type `T` is expected, `.(args)` is `T(args)`: `T` is the expected type
+with any `?` or `!` taken off, so a `T?` or a `T!` builds a `T`. It
+takes exactly the arguments `T(...)` takes, by the same rules and with
+the same messages: fields by name with defaults left out, the one field
+of a one-field object by position (`.(3.5)` where a `Meters` goes),
+`name:`, and `..p`. It is resolved where a variant's `.red` and
+`.rect(w: 2, h: 5)` are ([Enums](#enums)): a typed binding, an argument,
+a result, a field, an element of a typed array or of a List made with
+`List([...])`, an assignment to a typed place, and beside `==`. The type
+comes only from there, never from the fields named, from a spread, or
+from a generic's `T` not yet fixed. A generic instance is built as it is
+expected: `.(a: 1, b: 2.5)` where a `Pair[Int, Float]` goes.
+
+```rig
+obj Item
+  weight: Int
+  value: Int
+
+obj Meters
+  value: Float
+
+obj Tagged
+  pos: Item
+  tag: Meters
+
+fun total(items: []Item) -> Int
+  t = 0
+  for i in items
+    t += i.value
+  t
+
+sub main()
+  items: [3]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4), .(weight: 4, value: 5)]
+  more = List[Item]([.(weight: 5, value: 7)])
+  !more.push(.(weight: 2, value: 3))
+  t: Tagged = .(pos: .(weight: 1, value: 2), tag: .(3.5))
+  print(total(?items[..]), total(?more[..]), t.tag.value)
+```
+
+```output
+10 10 3.5
+```
+
+With no expected type, `.(...)` is rejected as `.red` is, and where the
+type expected is no object (an `Int`, an enum, a built-in such as `List`
+or `Map`) it is rejected too. A `List[T]` is no array, so
+`xs: List[Item] = [.(weight: 1, value: 1)]` is a type mismatch, named
+with `List([...])` (see [List](#list)).
+
+```rig reject
+obj Item
+  weight: Int
+  value: Int
+
+sub main()
+  x = .(weight: 1, value: 1)
+  print(x.weight)
+```
+
+```error
+`.(...)` needs a known object type; write `Type(...)` or annotate the binding
+```
+
 **Object update** copies a stored value with the fields named set:
 `Point(x: 3, ..p)` ([docs/design/options.md](docs/design/options.md),
 "Object update"). The spread is a name, self, or a field path of exactly the type
@@ -2810,7 +2874,8 @@ A payload variant is constructed with its fields named, like an object,
 and a variant with exactly one field also takes it by position:
 `.circle(2)` is `.circle(radius: 2)`. A pattern binds the fields in
 order (`.circle(r) =>`). Enums have no constructor call (`Shape(...)`
-is an error), and compare with `==` ([§5](#operators)). A plain enum's variants may take
+is an error), and compare with `==` ([§5](#operators)). Where an object
+is expected, `.(fields)` builds it the same way ([Objects](#objects)). A plain enum's variants may take
 explicit values (`ok = 200`): constant integers from 0 to 4294967295,
 no two the same, where a variant without one takes the value after the
 previous variant's (the first, 0). Payload and generic enums take no

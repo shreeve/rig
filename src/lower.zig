@@ -2709,6 +2709,9 @@ pub fn classifyCall(ctx: *const SemContext, c: Sexp, stack_closures: *const sema
         return .alias_object;
     }
     if (callee.isKind(.enum_lit)) return .variant;
+    // `.(fields)`: a constructor of the object its type names, which
+    // is this module's, or the instance of another module's.
+    if (callee.isKind(.dot_type)) if (ty) |t| return if (sema.nominalDecl(ctx, t).?.module_id == null) .constructor else .instance;
     if (callee.isKind(.lambda)) return .inline_invoke;
     if (ctx.dispatchOf(c)) |d| switch (d) {
         .static => return .witness,

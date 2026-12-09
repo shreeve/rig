@@ -1320,8 +1320,12 @@ pub fn synthElem(self: *Checker, e: Sexp) Error!TypeId {
 
 pub fn checkArray(self: *Checker, node: Sexp, expected: TypeId) Error!?TypeId {
     const et = self.ctx.types.get(expected);
-    if (et != .array) return null;
     const elems = ir.Array.elems(node);
+    if (et != .array) {
+        if (sema.listElem(self.ctx, expected) == null or elems.len == 0) return null;
+        try listLiteral(self, node, expected, true);
+        return self.t().invalid_id;
+    }
     if (sema.arrayLen(self.ctx, et.array)) |n| {
         if (elems.len != n) try self.errAt(node, "array literal has {d} element{s}; `{s}` needs {d}", .{ elems.len, CompatCheck.plural(elems.len), try self.tyName(expected), n });
     } else if (self.ctx.types.get(et.array.len) == .ct_param) {
@@ -1330,6 +1334,24 @@ pub fn checkArray(self: *Checker, node: Sexp, expected: TypeId) Error!?TypeId {
     }
     for (elems) |e| try ViewCheck.checkExpr(self, e, et.array.elem);
     return expected;
+}
+
+/// An array literal where `list`, a List, goes: an array, not a List
+/// (SPEC "Lists"), reported where `report` says, with the call that
+/// makes the List. Its elements take the List's element type, and an
+/// array literal among them where a List goes is reported with it.
+fn listLiteral(self: *Checker, node: Sexp, list: TypeId, report: bool) Error!void {
+    const elem = sema.listElem(self.ctx, list).?;
+    const elems = ir.Array.elems(node);
+    for (elems) |e| {
+        if (e.isKind(.array) and ir.Array.elems(e).len > 0 and sema.listElem(self.ctx, elem) != null) {
+            try listLiteral(self, e, elem, false);
+            try self.ctx.recordType(e, self.t().invalid_id);
+        } else try ViewCheck.checkExpr(self, e, elem);
+    }
+    if (!report) return;
+    const got = try self.ctx.intern(.{ .array = .{ .elem = elem, .len = try sema.ctInt(self.ctx, elems.len) } });
+    try self.errAt(node, "type mismatch: expected `{s}`, got `{s}`: an array literal is an array, not a List; make the List with `List([...])`, which shows its allocation", .{ try self.tyName(list), try self.tyName(got) });
 }
 
 /// `[n of x]`: an array of `n` copies of `x`, where `n` is a

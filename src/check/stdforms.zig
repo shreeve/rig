@@ -335,6 +335,7 @@ pub fn synthCallInner(self: *Checker, node: Sexp) Error!TypeId {
     if (callee.isKind(.member)) return CallCheck.synthMemberCall(self, callee, args, ct);
 
     if (callee.isKind(.enum_lit)) return CallCheck.badCall(self, args, callee, "variant `.{s}(...)` needs a known enum type; annotate the binding", .{self.text(ir.EnumLit.name(callee))});
+    if (callee.isKind(.dot_type)) return CallCheck.badCall(self, args, callee, "`.(...)` needs a known object type; write `Type(...)` or annotate the binding", .{});
 
     const callee_ty = try ViewCheck.synthOperand(self, callee);
     return CallCheck.callValue(self, callee, callee_ty, args, CallCheck.sourceText(self, callee));

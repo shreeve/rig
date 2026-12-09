@@ -515,9 +515,9 @@ pub fn sameExpr(a: Sexp, b: Sexp) bool {
 }
 
 /// Forms whose type comes from the other operand: `.variant`,
-/// `.variant(field: value)`, `none`.
+/// `.variant(field: value)`, `.(field: value)`, `none`.
 pub fn isContextual(source: []const u8, e: Sexp) bool {
-    if (e.isKind(.call) and ir.Call.callee(e).isKind(.enum_lit)) return true;
+    if (e.isKind(.call) and (ir.Call.callee(e).isKind(.enum_lit) or ir.Call.callee(e).isKind(.dot_type))) return true;
     return e.isKind(.enum_lit) or std.mem.eql(u8, identAt(source, e) orelse "", "none");
 }
 

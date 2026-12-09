@@ -1707,7 +1707,7 @@ pub fn checkExprAgainstType(self: *Checker, e: Sexp, expected: TypeId) Error!voi
     if (try viewedTempLiteral(self, e, expected)) return;
     // A variant literal where a view held by address goes is the value
     // `E.v(...)` is, which goes there as that value goes.
-    const viewed = try variantUnderView(self, e, expected);
+    const viewed = try variantUnderView(self, e, expected) orelse dotUnderView(self, e, expected);
     if (try checkContextual(self, e, viewed orelse expected)) |ty| {
         if (try PatternCheck.cellMadeAway(self, e, ty)) return self.ctx.recordType(e, self.t().invalid_id);
         try self.ctx.recordType(e, ty);
@@ -2638,6 +2638,19 @@ pub fn variantUnderView(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId
     return viewed;
 }
 
+/// The object `.(fields)` makes where a view of it goes (`?Pos`,
+/// `!Pos`, `?Pos?`): the viewed type, as `Pos(fields)` has, so the
+/// value is made where it stands, viewed as one is or rejected. Null
+/// for any other form or expected type.
+pub fn dotUnderView(self: *Checker, e: Sexp, expected: TypeId) ?TypeId {
+    if (!e.isKind(.call) or !ir.Call.callee(e).isKind(.dot_type)) return null;
+    const view = liftTarget(self, expected);
+    return switch (self.ctx.types.get(view)) {
+        .read_view, .write_view => sema.unwrapViews(self.ctx, view),
+        else => null,
+    };
+}
+
 /// A string literal where a `U8` goes is its one byte, and where a
 /// `[N]U8` goes, its bytes, as an integer literal takes the type its
 /// context gives it: found (`bytes`) for its statement to be checked
@@ -2746,6 +2759,7 @@ pub fn checkShortForm(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
         try BuiltinCheck.checkEnumLit(self, name, ty);
         return ty;
     };
+    try self.checkShorthands(ir.Call.args(c));
     if (self.isPoison(ty)) {
         try CallCheck.synthArgs(self, ir.Call.args(c));
         return ty;
@@ -2760,6 +2774,7 @@ pub fn checkShortForm(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
 pub fn contextualCall(self: *Checker, e: Sexp, expected: TypeId, target: TypeId) Error!?TypeId {
     const callee = ir.Call.callee(e);
     if (callee.isKind(.enum_lit)) return try checkShortForm(self, e, expected, target);
+    if (callee.isKind(.dot_type)) return try checkDotConstructor(self, e, target);
     // `Wrap(...)` where a `Wrap[Int]` is expected.
     const tt = self.ctx.types.get(target);
     if (callee != .src or tt != .parameterized_nominal) return null;
@@ -2769,6 +2784,7 @@ pub fn contextualCall(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
     // (`frozenMake`, `actorMake`).
     if (self.ctx.ref(id) == self.ctx.builtins.frozen or self.ctx.ref(id) == self.ctx.builtins.actor) return null;
     _ = try ExprCheck.useName(self, callee);
+    try self.checkShorthands(ir.Call.args(e));
     if (self.ctx.ref(id) == self.ctx.builtins.signal and !CompatCheck.sameNode(e, self.expect.shared_operand)) {
         try self.errAt(callee, Checker.stack_signal, .{});
         try CallCheck.synthArgs(self, ir.Call.args(e));
@@ -2782,6 +2798,49 @@ pub fn contextualCall(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
         _ = try CallCheck.construct(self, r.sym, ir.Call.args(e), callee.src.pos, .{ .params = sema.paramRefs(self.ctx, r), .args = tt.parameterized_nominal.args }, foreign);
     }
     return target;
+}
+
+/// `.(fields)` where its context gives the object type `target` (the
+/// expected type without its `?` and `!`): the constructor call
+/// `T(fields)`, checked as that call is, by the same rules and with
+/// the same messages. Where no object type goes, it is reported.
+pub fn checkDotConstructor(self: *Checker, e: Sexp, target: TypeId) Error!TypeId {
+    const callee = ir.Call.callee(e);
+    const args = ir.Call.args(e);
+    try self.checkShorthands(args);
+    if (self.isPoison(target)) {
+        try CallCheck.synthArgs(self, args);
+        return target;
+    }
+    const decl = sema.nominalDecl(self.ctx, target);
+    if (!sema.isObject(self.ctx, target) or fromPrelude(self, decl)) {
+        const name = try self.tyName(target);
+        const kind = self.ctx.types.get(target);
+        if (kind == .type_var or kind == .ct_param) {
+            _ = try CallCheck.badCall(self, args, callee, "`.(...)` needs a known object type, and `{s}` is a type parameter: write the type's name, `Type(...)`", .{name});
+        } else if (sema.isPlainEnum(self.ctx, target) or sema.enumVariantCount(self.ctx, target) != null) {
+            _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object, and `{s}` is an enum: name a variant, `.name` or `.name(...)`", .{name});
+        } else if (decl) |d| {
+            _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object a program declares, and `{s}` is built in: write `{s}(...)`", .{ name, d.symbol().name });
+        } else {
+            _ = try CallCheck.badCall(self, args, callee, "`.(...)` makes an object, and `{s}` is not an object type", .{name});
+        }
+        return self.t().invalid_id;
+    }
+    const foreign: ?Checker.ForeignFields = if (decl.?.module_id) |m| .{ .ctx = self.ctx.foreign_semas.get(m).?, .module_id = m } else null;
+    const subst: TypeSubst = switch (self.ctx.types.get(target)) {
+        .parameterized_nominal => |pn| .{ .params = sema.paramRefs(self.ctx, pn.sym), .args = pn.args },
+        else => TypeSubst.empty,
+    };
+    return CallCheck.construct(self, decl.?.sym, args, self.startOf(callee), subst, foreign);
+}
+
+/// Whether `decl` is a type of std.prelude (`Map`, `Set`, their
+/// iterators), which a program names without declaring.
+fn fromPrelude(self: *Checker, decl: ?sema.NominalDecl) bool {
+    const m = (decl orelse return false).module_id orelse return false;
+    for (self.ctx.imports) |imp| if (std.mem.eql(u8, imp.local_name, rig.builtin_binding_name)) return imp.module_id == m;
+    return false;
 }
 
 /// A form whose type comes from context: its type, or null when `e`
