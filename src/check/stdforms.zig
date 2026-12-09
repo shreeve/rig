@@ -1249,10 +1249,7 @@ pub fn extremeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     var ty = obj_ty;
     if (ty == self.t().int_literal_id) {
         ty = self.t().int_id;
-        const kwarg = for (args) |a| {
-            if (a.isKind(.kwarg)) break true;
-        } else false;
-        if (args.len == n - 1 and !kwarg) {
+        if (args.len == n - 1) {
             const t_ref = self.ctx.builtins.extreme_t;
             const tv = try self.ctx.intern(.{ .type_var = t_ref });
             const declared: []const TypeId = &.{ tv, tv };
@@ -1431,8 +1428,8 @@ pub fn floatCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
         value = self.t().float_id;
         // A literal self takes the argument's float type, as in
         // `max(3.0, F32(1))`.
-        if (op != .total_order and args.len >= 1 and !args[0].isKind(.kwarg)) {
-            const at = try CallCheck.argType(self, args[0]);
+        if (op != .total_order and args.len >= 1) {
+            const at = sema.unwrapViews(self.ctx, try CallCheck.argType(self, if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]));
             if (self.ctx.types.get(at) == .float) value = at;
         }
         try ViewCheck.recordLiteralType(self, obj, value);

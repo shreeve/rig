@@ -334,3 +334,10 @@ test "max method of a float literal and of a literal in a generic body", "3.0 0 
     a.max(0)
 
   print(3.0.max(F32(1)), clip(-3), clip(2.5))
+
+test "max method of a float literal and a view", "1.0 3.0 4"
+  # A literal self takes the type of a view argument too, and of one
+  # given by name.
+
+  f = F32(1)
+  print(3.0.min(?f), 3.0.max(?f), 3.max(other: U8(4)))
