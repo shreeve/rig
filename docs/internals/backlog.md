@@ -385,7 +385,7 @@ built; their code is kept as archive tags (records/archive-tags.md).
   reserved table asks the kernel to fault in only what it needs, one
   `MADV_POPULATE_WRITE` per grow. Faulting in a step past the new last
   slot (an eighth of the table, 64 KiB to 1 MiB) cut those calls by
-  62-80% on Trig's mikro-orm c2 and c8 and by 24% on Compiler c8, with
+  63-70% on Trig's mikro-orm c2 and c8 and by 24% on Compiler c8, with
   the same faults and huge pages on mikro-orm, but cost 9% more RSS on
   the small Compiler project (`archive/spike-main-6`; counts on burst,
   never timed). It needs a smaller step or a cap per Table to be a clean
