@@ -91,3 +91,143 @@ done
 
 again=$(python3 "$M" tree 2>&1 | grep -v "^MANUAL")
 expect_eq "$again" "0 files would change" "a second run changes nothing"
+
+# Every block arm takes `=>`: the script puts ` =>` after the pattern
+# (and its guard, before a comment) of each arm whose block is below it,
+# in a `.rig` file, a `.rig.test` case, and a Markdown `rig` block,
+# indented or not. It reads Rig's tokens, so text in a string, a text
+# block, a template, or a comment is left as it is; a line the lexer
+# rejects is read as blank, with a MANUAL line where it may be an arm.
+mkdir -p arms
+cat >arms/arms.rig <<'EOF'
+enum Sh
+  pair(a: Int, b: Int)
+  nil
+
+fun f(s: Sh, k: Int) -> Int
+  match s  # match s
+    .pair(:a,
+      :b)
+      a + b
+    .nil if k > 0  # note
+      match k
+        1, 2
+          3
+        _ => 0
+    .nil => match k
+      1
+        0
+      _ => 1
+
+sub main()
+  doc = """
+    match s
+      .nil
+        no
+    """
+  print(doc.len > 0, `match {doc.len}`, "x\n  .y")
+  print(f(.nil, 1), f(.pair(a: 1, b: 2), 0), f(.nil, 0))
+EOF
+cat >want-arms.rig <<'EOF'
+enum Sh
+  pair(a: Int, b: Int)
+  nil
+
+fun f(s: Sh, k: Int) -> Int
+  match s  # match s
+    .pair(:a,
+      :b) =>
+      a + b
+    .nil if k > 0 =>  # note
+      match k
+        1, 2 =>
+          3
+        _ => 0
+    .nil => match k
+      1 =>
+        0
+      _ => 1
+
+sub main()
+  doc = """
+    match s
+      .nil
+        no
+    """
+  print(doc.len > 0, `match {doc.len}`, "x\n  .y")
+  print(f(.nil, 1), f(.pair(a: 1, b: 2), 0), f(.nil, 0))
+EOF
+cat >arms/doc.md <<'EOF'
+Prose: `match x` and its arms stay.
+
+```rig
+sub main()
+  match 1
+    1
+      print("one")
+    _ => print(2)
+```
+
+- An excerpt, indented:
+
+  ```rig fragment
+    match 2
+      2
+        pass
+      _ => pass
+  ```
+
+```zig
+switch (x) {
+    1 => {},
+}
+```
+EOF
+cat >arms/cases.rig.test <<'EOF'
+# Cases.
+
+test "one", '''
+  match
+  1
+'''
+  print("match")
+  match 1
+    1
+      print(1)
+    _ => print(2)
+
+fail "two", "unexpected"
+  match 2
+    _
+      $bad
+EOF
+out=$(python3 "$M" arms 2>&1) || fail "arms dry run: $out"
+expect_has "$out" "3 files would change" "the arms dry run"
+cmp -s arms/arms.rig want-arms.rig && fail "the arms dry run changed a file"
+python3 "$M" --apply arms >out.txt 2>&1 || fail "arms apply: $(cat out.txt)"
+cmp -s arms/arms.rig want-arms.rig || fail "the arms of a .rig file: $(diff arms/arms.rig want-arms.rig)"
+(cd arms && "$RIG" run arms.rig) >run.txt 2>&1 || fail "arms.rig: $(cat run.txt)"
+expect_eq "$(cat run.txt)" "true match 21 x
+  .y
+3 3 1" "the migrated program runs"
+doc=$(cat arms/doc.md)
+expect_has "$doc" "Prose: \`match x\` and its arms stay." "prose"
+expect_has "$doc" $'  match 1\n    1 =>\n      print("one")' "a doc's block"
+expect_has "$doc" $'    match 2\n      2 =>\n        pass' "an indented block"
+cases=$(cat arms/cases.rig.test)
+expect_has "$cases" $'\'\'\'\n  match\n  1\n\'\'\'' "a case's result"
+expect_has "$cases" $'    1 =>\n      print(1)' "a case"
+expect_has "$cases" $'    _ =>\n      $bad' "a case the lexer rejects below its arm"
+again=$(python3 "$M" arms 2>&1)
+expect_eq "$again" "0 files would change" "a second run over the arms changes nothing"
+
+# A line the lexer rejects, which may be an arm with its block below it.
+cat >arms/bad.rig <<'EOF'
+sub main()
+  match 1
+    1 if $x
+      pass
+    _ => pass
+EOF
+out=$(python3 "$M" arms 2>&1)
+expect_has "$out" "MANUAL arms/bad.rig:3: the lexer rejects this line" "a rejected arm line"
