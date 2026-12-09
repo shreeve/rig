@@ -357,3 +357,23 @@ Found while writing the Learn Rig journeys. Check each before fixing.
   type's own methods do (`b.area()` on a `^Square`); `b.describe()`, a
   default, says "no method `describe` on type `Square`". Decide whether
   a box takes the shorthand, and name the API in the message either way.
+
+Parked from the assessment fixes (#1433, #1435; owner, 2026-12-08).
+
+- **A module with a type error gets no ownership check.** `check` in
+  src/modules.zig skips the ownership pass for a module with any error
+  that is not a lint, so a use after a move beside a type error goes
+  unreported until the type error is fixed (the assessment's
+  m1_multi.rig). Checking it soundly needs the pass per function, with
+  the functions that reach an `invalid` type left out, and changes the
+  counts the tests expect. Design work first; sound today, only quieter.
+- **Out of memory under a runtime lock.** An isolate that stops an
+  out-of-memory panic raised under std.shared's shard spin lock or the
+  leak checker's lock leaves that lock held. User code no longer runs
+  under either lock (#1435); out of memory is fatal in practice, so this
+  waits for a program that recovers from it.
+- **`OrderedMap.retain` after a panic in `f`.** A panic in `f` leaves
+  the map's index naming dropped entries until `reindex`. The map is
+  `f`'s own and abandoned (SPEC "Isolating a panic"), never dropped
+  and out of reach of the program, so it is sound; harden it in a later cleanup so the index
+  is right at every point.
