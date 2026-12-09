@@ -221,13 +221,60 @@ expect_has "$cases" $'    _ =>\n      $bad' "a case the lexer rejects below its 
 again=$(python3 "$M" arms 2>&1)
 expect_eq "$again" "0 files would change" "a second run over the arms changes nothing"
 
-# A line the lexer rejects, which may be an arm with its block below it.
-cat >arms/bad.rig <<'EOF'
+# A line the lexer rejects is never written into: the script leaves it
+# as it is and names it in a MANUAL line, whether or not it already had
+# its `=>` (`.c` here). A file the lexer cannot read past a line gets a
+# MANUAL line there, for the arms below it.
+mkdir -p bad
+printf 'sub main()\n  k = 1\n  match k\n    `odd`\n      pass\n    .b if `x`\n      pass\n    `odd`  # was: n =>\n      pass\n    1 if $x\n      pass\n    _ => pass\n' >bad/rejected.rig
+cp bad/rejected.rig want-rejected.rig
+cat >bad/dedent.rig <<'EOF'
 sub main()
-  match 1
-    1 if $x
-      pass
+  if true
+      x = 1
+    y = 2
+  match 3
+    0
+      print(0)
     _ => pass
 EOF
-out=$(python3 "$M" arms 2>&1)
-expect_has "$out" "MANUAL arms/bad.rig:3: the lexer rejects this line" "a rejected arm line"
+cp bad/dedent.rig want-dedent.rig
+out=$(python3 "$M" --apply bad 2>&1)
+for l in 4 6 8 10; do
+    expect_has "$out" "MANUAL bad/rejected.rig:$l: " "rejected line $l is named"
+done
+expect_has "$out" "MANUAL bad/dedent.rig:4: " "the line the lexer stops at is named"
+cmp -s bad/rejected.rig want-rejected.rig || fail "a rejected line was written into: $(diff bad/rejected.rig want-rejected.rig)"
+cmp -s bad/dedent.rig want-dedent.rig || fail "a file past a lexer stop changed: $(diff bad/dedent.rig want-dedent.rig)"
+python3 "$M" --apply bad >/dev/null 2>&1
+cmp -s bad/rejected.rig want-rejected.rig || fail "a second run wrote into a rejected line: $(diff bad/rejected.rig want-rejected.rig)"
+
+# A closure laid out in a match's subject is not its arm list: the arms
+# are the block at the `match` line's own depth.
+mkdir -p closure
+cat >closure/subject.rig <<'EOF'
+fun pick(f: ?fun(Int) -> Int) -> Int
+  f(1)
+
+sub main()
+  match pick(|x|
+    if x > 0
+      print("pos")
+    x + 1
+  )
+    2
+      print("two")
+    _ => pass
+EOF
+python3 "$M" --apply closure >out.txt 2>&1 || fail "closure: $(cat out.txt)"
+expect_has "$(cat closure/subject.rig)" $'    if x > 0\n' "the closure's if"
+expect_has "$(cat closure/subject.rig)" $'    2 =>\n      print("two")' "the arm after the subject"
+(cd closure && "$RIG" run subject.rig) >run.txt 2>&1 || fail "closure/subject.rig: $(cat run.txt)"
+expect_eq "$(cat run.txt)" $'pos\ntwo' "the migrated subject runs"
+
+# A `rig` with no `tokens` command stops the script, rather than reading
+# no arms.
+printf '#!/bin/sh\necho "unknown command: $1" >&2\nexit 2\n' >fake-rig
+chmod +x fake-rig
+RIG="$PWD/fake-rig" python3 "$M" closure >out.txt 2>&1 && fail "a rig with no tokens command passed: $(cat out.txt)"
+expect_has "$(cat out.txt)" "rig tokens" "the failure names the command"

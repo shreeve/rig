@@ -5477,3 +5477,21 @@ fail "arm without arrow after a pattern of two lines", "9:10: an arm takes `=>` 
 
   sub main()
     print(f(.nil))
+
+fail "arm arrow with nothing after it", "3:10: an arm's `=>` needs a statement after it, or a block indented below it", errors: 1, whole: true
+  fun f(o: Int) -> Int
+    match o
+      1, 2 =>
+      _ => 0
+
+  sub main()
+    print(f(1))
+
+fail "last arm arrow with nothing after it", "4:7: an arm's `=>` needs a statement after it, or a block indented below it", errors: 1, whole: true
+  fun f(o: Int) -> Int
+    match o
+      1 => 1
+      _ =>
+
+  sub main()
+    print(f(1))

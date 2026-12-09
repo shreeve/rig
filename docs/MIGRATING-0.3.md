@@ -1130,7 +1130,8 @@ alternatives and its guard and before a comment:
 It finds the arms in Rig's own token stream, read with `rig tokens`
 (the `rig` that `RIG` names, else the checkout's `bin/rig`, else the one
 on `PATH`), so text in a string, a template, or a comment is never
-taken for an arm. A line the lexer rejects is skipped; where it may be
-an arm with its block below it, the script prints a `MANUAL` line for
-it. No program's meaning changes: only the syntax
+taken for an arm. A line the lexer rejects is never changed: where it
+is an arm with its block below it, the script prints a `MANUAL` line
+for it, and where the lexer cannot read past a line at all, a `MANUAL`
+line names that line, for the arms below it. No program's meaning changes: only the syntax
 does.

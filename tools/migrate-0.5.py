@@ -31,8 +31,9 @@ The rules of 0.5.0, applied in this order to each file:
             tokens`, of the `rig` that $RIG names, else this checkout's
             bin/rig, else the one on PATH), so a string, a template, or
             a comment is never read as an arm. A line the lexer rejects
-            is read as `_`, with a MANUAL line where it may be such an
-            arm.
+            is never changed: where it is such an arm, a MANUAL line
+            names it, and where the lexer cannot read past a line, a
+            MANUAL line names that line for the arms below it.
 
 Later breaking changes of 0.5.0 add their rules here.
 
@@ -272,8 +273,13 @@ def tokens(source, scratch):
     path = os.path.join(scratch, "program.rig")
     with open(path, "w", newline="") as f:
         f.write(source)
-    run = subprocess.run([rig_binary(), "tokens", path], capture_output=True)
+    rig = rig_binary()
+    run = subprocess.run([rig, "tokens", path], capture_output=True)
     out = run.stdout.decode("utf-8", "replace")
+    if not RECORD.match(out):
+        # Even an empty program has its end-of-file token.
+        err = run.stderr.decode("utf-8", "replace").strip().splitlines()
+        sys.exit(f"migrate-0.5.py: `{rig} tokens` gave no tokens ({err[0] if err else 'no output'}); set RIG to a rig of 0.4 or later")
     toks, at = [], 0
     while True:
         m = RECORD.match(out, at)
@@ -290,31 +296,26 @@ def tokens(source, scratch):
 
 
 def lexed(body, scratch):
-    """The tokens of a program, and the indexes of the lines left out of
-    it: a line the lexer rejects is read as `_` at its indent, which
-    keeps the lines around it as they were, and the program is lexed
-    again."""
-    body, skipped = list(body), []
+    """The tokens of a program; the indexes of the lines the lexer
+    rejected, each read as `_` at its indent, which keeps the lines
+    around it as they were, before the program is lexed again; and the
+    index of the line the lexer could not get past even so (layout it
+    cannot follow), or None."""
+    body, skipped = list(body), set()
     while True:
         toks, failed = tokens("\n".join(body), scratch)
+        if not failed:
+            return toks, skipped, None
         k = toks[-1][1] - 1 if toks else 0
-        if not failed or k >= len(body) or body[k].strip() in ("", "_"):
-            return toks, skipped
-        skipped.append(k)
+        if k >= len(body) or k in skipped or not body[k].strip():
+            return toks, skipped, min(k, len(body) - 1)
+        skipped.add(k)
         body[k] = body[k][:len(body[k]) - len(body[k].lstrip(" \t"))] + "_"
 
 
-def bare_arm(body, k):
-    """Whether line `k`, which the lexer rejected, may be an arm with
-    its block below it: a `match` above it, no `=>` in it, and the next
-    line that is not blank deeper."""
-    line = body[k]
-    below = next((l for l in body[k + 1:] if l.strip()), "")
-    depth = lambda l: len(l) - len(l.lstrip(" \t"))
-    return any(re.search(r"\bmatch\b", l) for l in body[:k]) and "=>" not in line and depth(below) > depth(line)
-
-
 QUOTES = ("'''", '"""')
+OPENS = ("lparen", "lbracket", "lbrace")
+CLOSES = ("rparen", "rbracket", "rbrace")
 
 
 def chunks(text, kind):
@@ -396,7 +397,7 @@ def arrows(path, text, notes):
             source = "\n".join(body)
             if not re.search(r"\bmatch\b", source):
                 continue
-            toks, skipped = lexed(body, scratch)
+            toks, skipped, stop = lexed(body, scratch)
 
             def offset(line, col):
                 # A body's line and column, in the file.
@@ -404,32 +405,47 @@ def arrows(path, text, notes):
                 shift = indent if lines[k][:indent].strip() == "" else len(lines[k]) - len(lines[k].lstrip(" \t"))
                 return starts[k] + shift + col - 1 + (bom if k == 0 else 0)
 
-            frames = []  # per open block: [whether it holds a match's arms, whether this arm has its `=>`]
-            header = False  # a `match` on this line: the next block holds arms
+            # Per open block: whether it holds a match's arms, whether
+            # the current arm has its `=>`, and the bracket depth it
+            # opened at. A `match` opens its arms at the bracket depth of
+            # its own line: an indent deeper in brackets, as a closure's
+            # body in the subject, is not its arm list.
+            frames = []
+            header = None  # the bracket depth of a `match` whose arms are not yet open
+            depth = 0
             last = None  # where the last real token ends, as (line, column)
             for cat, line, col, tok in toks:
                 if cat == "indent":
-                    if not header and frames and frames[-1][0] and not frames[-1][1] and last:
-                        inserts.add(offset(*last))
-                    frames.append([header, False])
-                    header = False
+                    arms = header is not None and depth == header
+                    top = frames[-1] if frames else None
+                    if not arms and top and top[0] and not top[1] and top[2] == depth and last:
+                        if last[0] - 1 in skipped:
+                            notes.append(f"MANUAL {path}:{first + last[0]}: the lexer rejects this arm's line, which is left as it is; put `=>` after its pattern")
+                        else:
+                            inserts.add(offset(*last))
+                    frames.append([arms, False, depth])
+                    if arms:
+                        header = None
                 elif cat == "outdent":
                     if frames:
                         frames.pop()
                 elif cat == "newline":
-                    header = False
+                    if header is not None and depth <= header:
+                        header = None
                     if frames:
                         frames[-1][1] = False
                 elif cat == "fat_arrow":
                     if frames:
                         frames[-1][1] = True
                 elif cat not in ("eof", "err"):
-                    header = header or cat == "match"
+                    if cat == "match" and header is None:
+                        header = depth
+                    depth += cat in OPENS
+                    depth -= cat in CLOSES and depth > 0
                     parts = tok.split("\n")
                     last = (line + len(parts) - 1, (col if len(parts) == 1 else 1) + len(parts[-1]))
-            for k in skipped:
-                if bare_arm(body, k):
-                    notes.append(f"MANUAL {path}:{first + k + 1}: the lexer rejects this line, which may be an arm with its block below it; if it is, put `=>` after its pattern")
+            if stop is not None and any(re.search(r"\bmatch\b", l) for l in body[stop:]):
+                notes.append(f"MANUAL {path}:{first + stop + 1}: the lexer cannot read past this line, so no arm below it is read; fix the line, or put `=>` after each block arm's pattern below it by hand")
     out, last = [], 0
     for at in sorted(inserts):
         out.append(text[last:at])
