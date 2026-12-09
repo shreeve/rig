@@ -1966,6 +1966,11 @@ const Lowerer = struct {
             const p = ir.Arm.pattern(a);
             if (arm_r.catch_all) {
                 if (l.bindings.get(ctx.symbolOf(p) orelse continue)) |v| l.f.vars.items[v].by_address = catchAllCaptured(ctx, p, m);
+            } else if (p.isKind(.slice_pattern)) {
+                for (ir.SlicePattern.elems(p)) |e| {
+                    const v = l.bindings.get(ctx.symbolOf(rig.sliceBinding(e)) orelse continue) orelse continue;
+                    l.f.vars.items[v].by_address = sliceBindsByAddress(ctx, e, m);
+                }
             } else for (prongsOf(ctx, &p)) |prong| if (prong.isKind(.variant_pattern)) {
                 for (ctx.payloadBindings(prong) orelse continue) |b| if (b != .nil) {
                     const v = l.bindings.get(ctx.symbolOf(b) orelse continue) orelse continue;
@@ -3607,10 +3612,10 @@ fn matchGuarded(match: Sexp) bool {
 }
 
 /// Whether `match` picks its arm before it runs one: an arm has a guard,
-/// or the match is on text, which a Zig `switch` cannot test. Decided
-/// once.
+/// or the match is on text or on a slice's length (`sema.matchesSlices`),
+/// which a Zig `switch` cannot test. Decided once.
 pub fn matchSelects(ctx: *const SemContext, match: Sexp) bool {
-    if (matchGuarded(match)) return true;
+    if (matchGuarded(match) or sema.matchesSlices(match)) return true;
     const ty = matchedType(ctx, match) orelse return false;
     return sema.isText(ctx, sema.unwrapViews(ctx, ty));
 }
@@ -3909,6 +3914,21 @@ pub fn throughWrite(ctx: *const SemContext, cond: Sexp) ?lir.ThroughWrite {
 
 pub fn bindsByAddress(ctx: *const SemContext, b: Sexp, match: Sexp) bool {
     return payloadByAddress(ctx, b, matchesInPlace(ctx, match));
+}
+
+/// Whether element `e` of a slice pattern of `match` binds a pointer to
+/// the element it names, decided once: under `match !xs`, a write view of
+/// it; under a read, a read view of an element that is no view itself,
+/// and the bytes of a String (`sema.viewsStringBytes`), read where the
+/// String is. A copy of plain data, and the rest, a slice, are bound as
+/// they are.
+fn sliceBindsByAddress(ctx: *const SemContext, e: Sexp, match: Sexp) bool {
+    if (e.isKind(.rest_pattern)) return false;
+    const sym = ctx.symbolOf(e) orelse return false;
+    if (matchMode(ctx, match) == .write) return true;
+    const bound = known(ctx, ctx.symbols.items[sym].ty) orelse return false;
+    const elem = sema.slicePatternElem(ctx, matchedType(ctx, match) orelse return false) orelse return false;
+    return (ctx.types.get(bound) == .read_view and bound != elem) or sema.viewsStringBytes(ctx, elem, bound);
 }
 
 /// Whether the catch-all binding `pattern` of a read `match` is captured by

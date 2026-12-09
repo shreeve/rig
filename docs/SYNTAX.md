@@ -601,7 +601,7 @@ From lowest to highest precedence:
 | `not` | |
 | `==` `!=` `<` `>` `<=` `>=` | not chainable |
 | `??` `catch` | optional and error fallback, read left to right, as Zig's `orelse` and `catch`: `f() catch none ?? -1` is `(f() catch none) ?? -1`; a handler that compares, joins, or chooses is parenthesized, `f() catch (a if c else b)`; a chain of `??` gives what `a ?? (b ?? c)` does |
-| `..` `..=` | a range, `a..b` up to and not including `b`, `a..=b` through `b`: a `for` source, a match pattern, or a slice's index, where a side may be open (`xs[a..]`, `xs[..=b]`) |
+| `..` `..=` | a range, `a..b` up to and not including `b`, `a..=b` through `b`: a `for` source, a match pattern, or a slice's index, where a side may be open (`xs[a..]`, `xs[..=b]`); in a slice pattern, the rest (`[first, ..rest]`) |
 | `\|` | bitwise or |
 | `^` | bitwise xor |
 | `&` | bitwise and |
@@ -2040,6 +2040,8 @@ expression, or a `return` value. A `raw` block may yield a value too.
 | `lo..=hi` | an integer from `lo` through `hi` |
 | `_` | everything else |
 | any other name | everything else, bound to the name |
+| `[]`, `[a, b]` | a slice, an array, or a List of that many elements, binding each to its name (`_` binds none) |
+| `[first, ..rest]`, `[..init, last]`, `[a, .., z]` | one of at least the elements it names: `..rest` binds the elements between as a slice, `..` binds none; one rest, anywhere |
 | `p, q` | any of the alternatives, which bind the same names, each of one type, or none |
 | `.name(r?)`, `.name(:f?)`, `.name(f: r?)` | a payload variant whose optional field holds a value, bound to `r` or `f` (`_?` binds none) |
 | `.name(none)`, `.name(f: none)` | a payload variant whose optional field holds none |
@@ -2051,7 +2053,10 @@ another kind, or whose value the target sets, is compared in a guard:
 any of them, `.rect(:w, h: tall)`, and only a variant with one field by
 position, `.circle(r)`; inside its parentheses `:w` names a field, never
 a symbol. A pattern that binds and tests nothing is the bare variant:
-`.rect`, never `.rect(_, _)`.
+`.rect`, never `.rect(_, _)`. A slice pattern's elements are names or
+`_`, tested in a guard (`[x, ..rest] if x > 0 =>`); `[..]` is `_`,
+`[..rest]` is `rest`, and `.._` is `..` ([SPEC, Slice
+patterns](../SPEC.md#slice-patterns)).
 
 `x matches P` tests a value against one pattern, or against
 alternatives in parentheses after a space, `x matches (.a, .b)`, with
@@ -2152,6 +2157,7 @@ pattern   = patom [(".." | "..=") patom]
 patom     = name | ["-"] integer | "true" | "false"
           | "." name ["(" [(pbind | name ":" pbind | ":" name ["?"]), ...] ")"]
           | [name "."] name "." name | ":" name           # `:` touches the name
+          | "[" [(name | ".." [name]), ...] "]"          # a slice pattern: one `..` at most
 pbind     = name | name "?"                             # `none` tests an optional field
 closure   = ["*"] bars (expr | block)
 bars      = "|" (name [":" type] | ("+" | "<" | "~" | "?" | "!") name), ... "|" | "||"

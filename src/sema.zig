@@ -3506,6 +3506,10 @@ pub const Requirement = union(enum) {
     /// method `a.max(b)` on the parameter, where concrete code would
     /// call a type's own `max`.
     extreme: Extreme,
+    /// A length from the first through the second: the body matches an
+    /// array `[n]T` by a slice pattern of these lengths, an arm that
+    /// never runs at an instance whose `n` is another.
+    pattern_len: [2]Wide,
 
     pub fn describe(self: Requirement) []const u8 {
         return switch (self) {
@@ -3540,6 +3544,7 @@ pub const Requirement = union(enum) {
             .task => "a value that goes to a task",
             .meets => "a value that meets an API object's bound",
             .extreme => "a built-in method",
+            .pattern_len => "a slice pattern",
         };
     }
 };
@@ -15931,6 +15936,29 @@ pub fn listElem(ctx: *const SemContext, ty: TypeId) ?TypeId {
     };
 }
 
+/// The element a slice pattern binds of a subject of type `ty`, its
+/// views unwrapped: `T` of a `[]T`, a `[N]T`, or a `List[T]`; null for
+/// any other type, text among them.
+pub fn slicePatternElem(ctx: *const SemContext, ty: TypeId) ?TypeId {
+    const t = unwrapViews(ctx, ty);
+    return switch (ctx.types.get(t)) {
+        .slice => |sl| sl.elem,
+        .array => |a| a.elem,
+        else => listElem(ctx, t),
+    };
+}
+
+/// Whether an arm of `match` has a slice pattern, alone or among
+/// alternatives: the match is on a slice's length.
+pub fn matchesSlices(match: Sexp) bool {
+    for (ir.Match.arms(match)) |arm| {
+        const pattern = ir.Arm.pattern(arm);
+        if (pattern.isKind(.slice_pattern)) return true;
+        if (pattern.isKind(.alt_pattern)) for (ir.AltPattern.alts(pattern)) |alt| if (alt.isKind(.slice_pattern)) return true;
+    }
+    return false;
+}
+
 // =============================================================================
 // Tables and slots
 // =============================================================================
@@ -16617,7 +16645,7 @@ fn shapeOf(source: []const u8, node: Sexp) Shape {
         // Statements, and the parts of statements, conditions, and calls.
         .set, .destructure, .results, .drop, .pass, .@"defer", .@"errdefer", .as, .as_results, .as_pattern, .as_match, .shadow, .shadow_fixed, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .kwarg, .spread => .none,
         // Patterns and arms.
-        .arm, .item_type, .item_value, .alt_pattern, .paren_alts, .range_pattern, .variant_pattern, .set_pattern, .some_pattern, .none_pattern, .matches => .none,
+        .arm, .item_type, .item_value, .alt_pattern, .paren_alts, .range_pattern, .variant_pattern, .set_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .matches => .none,
         // `>t`, `f: once T`, `(e)`'s `paren`, and `loop`, which the
         // Parser wrapper rewrites or drops first.
         .wait, .once, .paren, .loop => .none,

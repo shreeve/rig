@@ -3853,6 +3853,12 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
                     if (b == .src and !std.mem.eql(u8, types.text(self, b), "_")) _ = try bindPayload(self, b, info, scrut_value);
                 }
             }
+            // A slice pattern's names each view the matched value, as a
+            // payload's do: an element (or a copy of one) and the rest.
+            if (pattern.isKind(.slice_pattern)) for (ir.SlicePattern.elems(pattern)) |e| {
+                const b = rig.sliceBinding(e);
+                if (b == .src and !std.mem.eql(u8, types.text(self, b), "_") and self.sema.symbolOf(b) != null) _ = try bindPayload(self, b, info, scrut_value);
+            };
             // Alternatives that bind bind one symbol per name, at the
             // first alternative that binds it; every alternative binds
             // the same names with the same types, so they are bound

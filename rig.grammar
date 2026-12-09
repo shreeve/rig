@@ -487,6 +487,8 @@ tokens
     variant_pattern             name ...bindings   # `.name(...)`, or `E.name(...)`: a member
     some_pattern                name:leaf          # `.ready(r?)`: the optional field's value, bound as `r`
     none_pattern                marker:leaf @wrapper  # `.ready(none)`: the optional field holds none (`Parser.pbindNone`)
+    slice_pattern               ...elems           # `[first, ..rest]`: each element a name or `_`, and at most one rest
+    rest_pattern                name:leaf?         # `..rest` in a slice pattern, `..` when it binds nothing
     enum_lit                    name:leaf
     symbol                      name:leaf
     return                      value?
@@ -1299,6 +1301,21 @@ patatom  = name
          | SYMBOL_COLON name:name                   → (symbol)
          | "." name:name "(" ")"                    → (variant_pattern)
          | "." name:name "(" bindings:pbinds ![","] ")" → (variant_pattern)
+         | "[" "]"                                  → (slice_pattern)
+         | "[" elems:selems ![","] "]"              → (slice_pattern)
+         | ".." name:name                           → (rest_pattern)  # outside `[ ]` only to be rejected
+
+# A slice pattern's elements, written out rather than `L(selem)`, which
+# conflicts with a trailing comma. An element parses as any pattern, and
+# the Parser wrapper keeps names, `_`, and one rest (`Parser.slicePattern`):
+# `[x ..rest]`, a missing comma, parses as a range only to be rejected. A
+# `..` before `]` is DOTDOT_OPEN.
+selems   = selem                                    → (1)
+         | selems "," selem                         → (...1 3)
+
+selem    = rpattern
+         | ".."                                     → (rest_pattern)
+         | DOTDOT_OPEN                              → (rest_pattern)
 
 pqual    = object:name "." name:name                → (member)
 

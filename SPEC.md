@@ -7249,7 +7249,8 @@ a `for` or `while` loop gives no value; use `loop` with `break v`, a chain such 
 `match` runs the first arm whose pattern matches, and no other. It works
 on enums, integers, `Bool`, symbols ([Symbols](#symbols)), error
 values (`catch |err|`,
-[§13](#naming-the-error)), and text; [SYNTAX §12](docs/SYNTAX.md#12-patterns) lists
+[§13](#naming-the-error)), text, and, by slice patterns, slices,
+arrays, and Lists ([Slice patterns](#slice-patterns)); [SYNTAX §12](docs/SYNTAX.md#12-patterns) lists
 the patterns. A range pattern's bounds are constants. Every match must
 cover every value, whether its value is used
 or it is a statement: its arms name every variant or value, or a
@@ -7289,8 +7290,8 @@ it moves nothing, and makes a write view of neither the matched value
 nor a binding of the arm (as Rust's guards do not). A guarded arm covers none
 of its values: a later arm may repeat its pattern, and
 the match still needs arms for them. Alternatives
-are literals, ranges, or variants, listed without parentheses (`.a, .b
-=>`), and none may be a catch-all. They bind names only when every one
+are literals, ranges, variants, or slice patterns, listed without parentheses (`.a, .b
+=>`, `[], [_] =>`), and none may be a catch-all. They bind names only when every one
 binds the same names, each with one type (`.failed(code: c), .timed_out(c)
 => report(c)`); otherwise none binds. Alternatives match
 different values: two of one variant test its optional fields apart
@@ -7458,6 +7459,112 @@ sub main()
 
 ```error
 `match` on text is not exhaustive without `_ =>`
+```
+
+#### Slice patterns
+
+A slice pattern matches a slice `[]T` or `![]T`, an array `[N]T`, or a
+`List[T]` (its elements, as `for` walks them) by its length, and binds
+its elements. Inside `[ ]`, separated by commas, each element is a name,
+which binds the element there, or `_`; and at most one rest, anywhere,
+spans the elements the others leave: `..rest` binds them (always a new
+name, never a constant), and `..` leaves them unbound. `[]` matches
+length 0, `[a, b]` length 2, and `[first, ..rest]`, `[..init, last]`,
+and `[first, .., last]` every length of at least the elements they
+name. No element is tested in the pattern: test one in a guard,
+`[x, ..rest] if x > 0 =>`. Text is no subject: a `?String` is matched by
+strings.
+
+The subject is read where it stands, as `?xs`, never copied, and takes
+a `match`'s sigils ([match](#match)), which set how every name is
+bound:
+
+| Subject | Element | Rest |
+|---|---|---|
+| `match xs`, `match ?xs` | a copy of plain data, a read view `?T` of anything else | a `[]T`, as `?xs[1..]` is |
+| `match !xs` | a write view `!T` | a `![]T`, as `!xs[1..]` is |
+
+Under `match !xs` a pattern binds one name, an element or the rest: a
+write view of an element covers its whole array or List
+([CORE](docs/CORE.md), sentence 5), so two would write `xs` twice.
+`match <xs` with a slice pattern is rejected: take what you need with
+`!xs.pop()`, or match `?xs`. While a binding is in use the subject is
+read-only, and under `match !xs` unusable, as for any `match`.
+
+Coverage is by lengths alone: an arm of `n` names covers length `n`,
+and one of `k` names and a rest every length from `k`; `[]` and
+`[_, ..]` together cover every length. An arm whose lengths the
+unguarded arms before it cover never runs, and is rejected; so is an
+arm of another length than an array's `N`. A generic `N` is covered as
+a slice's length is, and each instance is checked: one whose `N` an
+arm does not match is rejected where it is made. A match that misses a
+length names the least one. Alternatives of slice patterns bind no
+names, and `matches` takes a slice pattern as it takes any
+([§12](#testing-a-pattern-matches)).
+
+```rig
+obj Item
+  weight: Int
+  value: Int
+
+fun best(items: []Item, room: Int) -> Int
+  match items
+    [] => 0
+    [item, ..rest] =>
+      skip = best(rest, room)
+      return skip if item.weight > room
+      max(skip, item.value + best(rest, room - item.weight))
+
+sub ends(xs: []Int)
+  match xs
+    [] => print("empty")
+    [only] => print("one", only)
+    [first, .., last] => print(first, "to", last)
+
+sub main()
+  items = [Item(weight: 1, value: 1), Item(weight: 3, value: 4), Item(weight: 4, value: 5), Item(weight: 5, value: 7)]
+  print(best(?items[..], 7))
+  a = [3, 5, 8]
+  ends(?a[..1])
+  ends(?a[..])
+  match !a
+    [.., last] => last = 13
+  print(a)
+```
+
+```output
+9
+one 3
+3 to 8
+[3, 5, 13]
+```
+
+A pattern is a length test, then reads at indexes the test proved
+(with no bounds check of their own), and one slice for the rest:
+
+```rig fragment
+match xs                       # if xs.len == 0
+  [] => A                      #   A
+  [x, ..rest] => B             # else (xs.len >= 1)
+                               #   x = xs[0]       (a copy, or ?xs[0])
+                               #   rest = ?xs[1..]
+                               #   B
+```
+
+`[..]` and `[.._]` match everything and bind nothing (write `_`),
+`[..rest]` is the whole subject (write `rest`), and `.._` binds nothing
+(write `..`); each is rejected with that spelling, as are a second rest,
+a rest outside `[ ]`, and `[x ..rest]`, a missing comma.
+
+```rig reject
+sub main()
+  xs = [1, 2]
+  match !xs
+    [first, ..rest] => first = 3
+```
+
+```error
+under `match !xs` a slice pattern binds one name
 ```
 
 One arm that falls to `else`, or a test that is a `Bool`, is written
@@ -12707,7 +12814,9 @@ cannot assign to `m.id`: `id` names the none of `Node` (`none id == ...`), so on
 
 `x matches P` is a `Bool`: whether `x` matches the pattern `P`, which is
 a `match` arm's ([SYNTAX §12](docs/SYNTAX.md#12-patterns)): `.point`,
-`.circle(r)`, `.rect(:w, :h)`, `.rect(h: tall)`, a literal, or a range. Several alternatives are a list in parentheses after a
+`.circle(r)`, `.rect(:w, :h)`, `.rect(h: tall)`, a literal, a range, or
+a slice pattern (`if xs matches [first, ..rest]`, [Slice
+patterns](#slice-patterns)). Several alternatives are a list in parentheses after a
 space, `x matches (.a, .b, .c)`, which may end with a comma and spread
 over lines. It is the `match` with `P => true` and `_ => false`, and
 costs what that `match` costs. Negation follows the comparison rule:

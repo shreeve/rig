@@ -5455,6 +5455,13 @@ pub const Emitter = struct {
             const b = try self.rangeBounds(pattern);
             return self.w.print("({s} >= {d} and {s} <= {d})", .{ subj, b[0], subj, b[1] });
         }
+        // A slice pattern tests the length: as many elements as it names,
+        // or at least that many with a rest.
+        if (pattern.isKind(.slice_pattern)) {
+            const elems = ir.SlicePattern.elems(pattern);
+            const rest = rig.sliceRest(pattern) != null;
+            return self.w.print("({s}.len {s} {d})", .{ try self.sliceItems(info, subj), if (rest) ">=" else "==", elems.len - @intFromBool(rest) });
+        }
         if (pattern.isKind(.set_pattern)) {
             const set = self.typeOf(pattern) orelse return self.unsupported(pattern, "an untyped set pattern");
             const members = try self.facts.errorSetMembers(set, self.arena.allocator());
@@ -5506,6 +5513,7 @@ pub const Emitter = struct {
             return self.emitPrelude(.{ .aliases = try self.setBinding(pattern, info, subj, guard) });
         }
         if (self.facts.node(.altsBind, pattern)) return self.emitPrelude(.{ .aliases = try self.selectedAlts(pattern, info, subj, guard) });
+        if (pattern.isKind(.slice_pattern)) return self.emitPrelude(.{ .aliases = try self.sliceAliases(pattern, info, subj, guard) });
         if (!pattern.isKind(.variant_pattern)) return;
         const vname = self.srcText(rig.variantPatternName(pattern));
         const err_value = self.matchesErrorValue(info);
@@ -5568,6 +5576,7 @@ pub const Emitter = struct {
         // checked it is.
         if (pattern.isKind(.set_pattern)) return .{ .aliases = try self.setBinding(pattern, info, subj, body) };
         if (self.facts.node(.altsBind, pattern)) return .{ .aliases = try self.selectedAlts(pattern, info, subj, body) };
+        if (pattern.isKind(.slice_pattern)) return .{ .aliases = try self.sliceAliases(pattern, info, subj, body) };
         if (!pattern.isKind(.variant_pattern)) return .{};
         const vname = self.srcText(rig.variantPatternName(pattern));
         if (self.facts.node(.payloadBindings, pattern) == null) return .{};
@@ -5577,6 +5586,47 @@ pub const Emitter = struct {
             return .{ .aliases = try self.payloadAliases(pattern, arm_info, vname, .{ .expr = try self.errorFieldsText(pattern, info, subj) }, body) };
         }
         return .{ .aliases = try self.payloadAliases(pattern, info, vname, .{ .expr = try self.fmt("{s}.{f}", .{ subj, ident(vname) }) }, body) };
+    }
+
+    /// The elements of the slice, array, or List `subj` a slice pattern
+    /// matches, as a Zig slice: a List's items, an array's elements
+    /// through its address (`rig.elems`), a slice as it is.
+    fn sliceItems(self: *Emitter, info: MatchInfo, subj: []const u8) Error![]const u8 {
+        const ty = self.peelViews(info.ty orelse return self.unsupported(info.match, "a slice pattern of an untyped subject"));
+        if (self.isListTy(ty)) return self.fmt("{s}.items()", .{subj});
+        if (self.facts.types.get(ty) == .array) return self.fmt(rt(.elems) ++ "(&{s})", .{subj});
+        return subj;
+    }
+
+    /// The bindings of slice pattern `pattern` that `used_in` uses (any,
+    /// when `.nil`), read from `subj`, whose length its test proved: an
+    /// element by its index from the start, or from the end after the
+    /// rest, copied or by address (`lower.sliceBindsByAddress`), a
+    /// String's bytes where it is; the rest, the elements between.
+    fn sliceAliases(self: *Emitter, pattern: Sexp, info: MatchInfo, subj: []const u8, used_in: Sexp) Error![]const Alias {
+        const elems = ir.SlicePattern.elems(pattern);
+        const rest = rig.sliceRest(pattern);
+        const items = try self.sliceItems(info, subj);
+        const elem_ty = self.facts.layout(.slicePatternElem, info.ty.?);
+        var out: std.ArrayList(Alias) = .empty;
+        for (elems, 0..) |e, i| {
+            const b = rig.sliceBinding(e);
+            if (b != .src) continue;
+            const local = self.usedPayloadLocal(b, used_in) orelse continue;
+            if (e.isKind(.rest_pattern)) {
+                const stored = try self.declare(local, self.srcText(b));
+                try out.append(self.arena.allocator(), .{ .zig_name = stored.zig_name, .payload = try self.fmt(rt(.patRest) ++ "({s}, {d}, {d})", .{ items, i, elems.len - i - 1 }), .field = "" });
+                continue;
+            }
+            const addr = try self.byAddress(b);
+            const bytes = if (elem_ty) |t| if (local.ty) |bound| self.facts.layout(.viewsStringBytes, .{ t, bound }) else false else false;
+            const back = rest != null and i > rest.?;
+            const k = if (back) elems.len - i else i;
+            const stored = try self.declare(payloadPointee(local, addr and !bytes), self.srcText(b));
+            const read = try self.fmt("{s}({s}, {d}, {s}){s}", .{ if (addr) rt(.patElemPtr) else rt(.patElem), items, k, if (back) "true" else "false", if (bytes) ".bytes()" else "" });
+            try out.append(self.arena.allocator(), .{ .zig_name = stored.zig_name, .payload = read, .field = "", .addr = addr });
+        }
+        return out.items;
     }
 
     /// A payload binding: `const zig_name = payload.field`, or of

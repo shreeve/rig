@@ -1274,7 +1274,8 @@ pub fn checkMatchSubject(self: *Checker, node: Sexp) Error!Checker.MatchSubject 
     if (scrutinee == self.t().int_literal_id) try ViewCheck.defaultIntLiteral(self, subject);
     // A value of a set parameter is matched as an error of any set.
     scrutinee = try PatternCheck.setParamAsError(self, scrutinee);
-    const matchable = CompatCheck.isText(self.ctx, scrutinee) or switch (self.ctx.types.get(sema.unwrapViews(self.ctx, scrutinee))) {
+    // A slice, an array, or a List is matched by slice patterns.
+    const matchable = CompatCheck.isText(self.ctx, scrutinee) or (sema.matchesSlices(node) and sema.slicePatternElem(self.ctx, scrutinee) != null) or switch (self.ctx.types.get(sema.unwrapViews(self.ctx, scrutinee))) {
         .int, .int_literal, .bool, .symbol, .invalid, .unknown, .any_error => true,
         .nominal, .parameterized_nominal => sema.enumVariantCount(self.ctx, scrutinee) != null or sema.isErrorUnion(self.ctx, sema.unwrapViews(self.ctx, scrutinee)),
         else => false,

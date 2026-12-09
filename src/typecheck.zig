@@ -2213,6 +2213,9 @@ pub const Checker = struct {
         bools: [2]bool = .{ false, false },
         /// Inclusive integer intervals, disjoint, apart, and in order.
         ints: std.ArrayList([2]Wide) = .empty,
+        /// The lengths slice patterns cover: inclusive intervals, in the
+        /// order of their arms, `max_slice_len` standing for no end.
+        lens: std.ArrayList([2]Wide) = .empty,
         has_default: bool = false,
         /// An arm's pattern was rejected without saying what it meant to
         /// cover: whether the arms cover every value is not known.
@@ -2236,6 +2239,7 @@ pub const Checker = struct {
             c.parts.deinit(a);
             c.arm_alts.deinit(a);
             c.ints.deinit(a);
+            c.lens.deinit(a);
             c.guarded.deinit(a);
         }
 
@@ -2264,6 +2268,22 @@ pub const Checker = struct {
             const at = intsAfter(ints, lo);
             if ((at > 0 and ints[at - 1][1] >= lo) or (at < ints.len and ints[at][0] <= hi)) return true;
             return if (c.before) |b| b.overlapsInts(lo, hi) else false;
+        }
+
+        /// The least length from `lo` through `hi` that no slice
+        /// pattern here or before covers; null when they cover all.
+        pub fn uncoveredLen(c: *const MatchCoverage, lo: Wide, hi: Wide) ?Wide {
+            var next = lo;
+            var moved = true;
+            while (moved and next <= hi) {
+                moved = false;
+                var at: ?*const MatchCoverage = c;
+                while (at) |cov| : (at = cov.before) for (cov.lens.items) |iv| if (iv[0] <= next and iv[1] >= next) {
+                    next = iv[1] + 1;
+                    moved = true;
+                };
+            }
+            return if (next > hi) null else next;
         }
 
         /// The first of `ints` that starts after `lo`: of an interval

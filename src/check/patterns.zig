@@ -65,6 +65,12 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
         scrutinee = self.t().invalid_id;
         matchable = true;
     }
+    if (sema.matchesSlices(node) and !self.isPoison(scrutinee)) {
+        if (try sliceSubjectRejected(self, subject, scrutinee, mode)) {
+            scrutinee = self.t().invalid_id;
+            matchable = true;
+        }
+    }
     if (!matchable) {
         // An optional, as `task.poll` gives: its `none` is no pattern of
         // the type it holds, so the value is taken out first, and the
@@ -112,6 +118,7 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
         if (tested != .nil and !rig.isHiddenLeaf(pattern)) try testCatchAll(self, subject, alts, &cov);
         if (alts.len > 1) try checkAlternatives(self, alts, tested != .nil);
         if (alts.len > 1 and !self.isPoison(scrutinee) and errors) try plainAlternatives(self, alts);
+        if (alts.len > 1) try sliceAlternatives(self, alts);
         // A guarded arm may not run for the values its pattern
         // matches, so it covers none of them; later arms may repeat
         // its pattern.
@@ -230,7 +237,7 @@ pub fn matchesRejects(self: *Checker, subject: Sexp, pattern: Sexp, scrutinee: T
         try self.errAt(subject, "`{s}` is a `{s}`: take the value out first (`if {s} as {s} and {s} matches {s}`)", .{ shown, try self.tyName(reached), shown, v, v, pat });
         return true;
     }
-    if (rig.matchesBinds(self.ctx.source, pattern) and sema.enumVariantCount(self.ctx, reached) == null) {
+    if (rig.matchesBinds(self.ctx.source, pattern) and !isSliceTest(pattern) and sema.enumVariantCount(self.ctx, reached) == null) {
         const ty = try self.tyName(reached);
         try self.errAt(subject, "`matches` with a variant pattern tests which variant an enum value is, and `{s}` is {s} `{s}`", .{ shown, CompatCheck.article(ty), ty });
         return true;
@@ -658,6 +665,7 @@ pub fn poisonBinding(self: *Checker, b: Sexp) Error!void {
 pub fn coversAll(self: *Checker, cov: *Checker.MatchCoverage, scrutinee: TypeId) bool {
     const ty = sema.unwrapViews(self.ctx, scrutinee);
     if (cov.variant_total) |total| return cov.variants.count() >= total;
+    if (cov.lens.items.len > 0) if (sliceLens(self, ty)) |all| return cov.uncoveredLen(all[0], all[1]) == null;
     switch (self.ctx.types.get(ty)) {
         .bool => return cov.bools[0] and cov.bools[1],
         .int, .int_literal => {
@@ -681,6 +689,9 @@ pub fn notExhaustive(self: *Checker, cov: *const Checker.MatchCoverage, scrutine
     const ty = sema.unwrapViews(self.ctx, scrutinee);
     const fix = "add an arm for it, or `_ =>` for the rest";
     if (CompatCheck.isText(self.ctx, ty)) return self.err(pos, "`match` on text is not exhaustive without `_ =>`: no set of strings covers every text", .{});
+    if (cov.lens.items.len > 0) if (sliceLens(self, ty)) |all| if (cov.uncoveredLen(all[0], all[1])) |n| {
+        return self.err(pos, "`match` on `{s}` is not exhaustive: it misses length {d}; add an arm for it, or `_ =>` for the rest", .{ try self.tyName(scrutinee), n });
+    };
     if (sema.nominalDecl(self.ctx, ty)) |decl| if (decl.symbol().fields) |fields| {
         var missing: std.ArrayList(u8) = .empty;
         const a = self.ctx.arena.allocator();
@@ -819,6 +830,7 @@ pub fn checkPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Chec
                 .member => try BuiltinCheck.checkQualifiedPattern(self, pattern, scrutinee, cov),
                 .variant_pattern => try checkVariantPattern(self, pattern, scrutinee, cov, mode),
                 .range_pattern => try checkRangePattern(self, pattern, scrutinee, cov),
+                .slice_pattern => try checkSlicePattern(self, pattern, scrutinee, cov, mode),
                 .set_pattern => try BuiltinCheck.checkSetPattern(self, pattern, scrutinee, cov),
                 else => {
                     try ViewCheck.checkExpr(self, pattern, scrutinee);
@@ -828,6 +840,133 @@ pub fn checkPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Chec
         },
         else => {},
     }
+}
+
+/// The length a slice pattern with a rest covers up to: no end.
+pub const max_slice_len: Wide = std.math.maxInt(u64);
+
+/// Whether `pattern` is a slice pattern, or alternatives of one.
+pub fn isSliceTest(pattern: Sexp) bool {
+    if (pattern.isKind(.slice_pattern)) return true;
+    if (pattern.isKind(.alt_pattern)) for (ir.AltPattern.alts(pattern)) |alt| if (alt.isKind(.slice_pattern)) return true;
+    return false;
+}
+
+/// The lengths a value of type `ty` (views unwrapped) may have, for
+/// slice patterns: an array's one length, or every length; null for a
+/// type no slice pattern matches. An array whose length a compile-time
+/// parameter gives may have any.
+pub fn sliceLens(self: *Checker, ty: TypeId) ?[2]Wide {
+    if (sema.slicePatternElem(self.ctx, ty) == null) return null;
+    return switch (self.ctx.types.get(ty)) {
+        .array => |a| if (sema.arrayLen(self.ctx, a)) |n| .{ n, n } else .{ 0, max_slice_len },
+        else => .{ 0, max_slice_len },
+    };
+}
+
+/// A `match` with a slice pattern reads a slice, an array, or a List
+/// where it stands: any other subject, and one the match would take,
+/// is rejected (reported). Returns whether it was.
+pub fn sliceSubjectRejected(self: *Checker, subject: Sexp, scrutinee: TypeId, mode: tc.MatchMode) Error!bool {
+    const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(subject));
+    if (sema.slicePatternElem(self.ctx, scrutinee) == null) {
+        const ty = try self.tyName(scrutinee);
+        const text = if (CompatCheck.isText(self.ctx, sema.unwrapViews(self.ctx, scrutinee))) "; text is matched by strings" else "";
+        try self.errAt(subject, "a slice pattern matches a slice, an array, or a List, and `{s}` is {s} `{s}`{s}", .{ shown, CompatCheck.article(ty), ty, text });
+        return true;
+    }
+    if (mode == .consume) {
+        if (subject.isKind(.move)) {
+            try self.errAt(subject, "`match <{s}` would take the elements out of `{s}`, which a slice pattern does not: take what you need with `!{s}.pop()`, or match `?{s}` to read them", .{ shown, shown, shown, shown });
+        } else try self.errAt(subject, "a slice pattern reads its subject where it stands, and `{s}` makes a value the match would take: bind it to a name first, and match that", .{shown});
+        return true;
+    }
+    return false;
+}
+
+/// Alternatives of slice patterns bind no names: each would read its
+/// elements at indexes of its own.
+pub fn sliceAlternatives(self: *Checker, alts: []const Sexp) Error!void {
+    if (!isSliceTest(alts[0]) and for (alts) |alt| {
+        if (alt.isKind(.slice_pattern)) break false;
+    } else true) return;
+    for (alts) |alt| if (alt.isKind(.slice_pattern)) for (ir.SlicePattern.elems(alt)) |e| {
+        const b = rig.sliceBinding(e);
+        if (b != .src or std.mem.eql(u8, self.text(b), "_")) continue;
+        try self.errAt(b, "alternatives of slice patterns bind no names: write `_`, or give each alternative an arm of its own", .{});
+        for (alts) |a| if (a.isKind(.slice_pattern)) for (ir.SlicePattern.elems(a)) |x| try poisonBinding(self, rig.sliceBinding(x));
+        return;
+    };
+}
+
+/// `[first, ..rest]`: a slice, an array, or a List of the elements it
+/// names, or at least that many with a rest. Each name binds an element
+/// as a `match` binds a payload field (`bindMatchView`): a copy of plain
+/// data or a read view, a write view under `match !xs`; the rest binds a
+/// `[]T`, or a `![]T` under `match !xs`. Under `match !xs` the pattern
+/// binds one name: a write view of an element covers its whole subject
+/// (docs/CORE.md, sentence 5). Its lengths, after earlier arms', are its
+/// coverage.
+pub fn checkSlicePattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Checker.MatchCoverage, mode: tc.MatchMode) Error!void {
+    const elems = ir.SlicePattern.elems(pattern);
+    const elem_ty = if (self.isPoison(scrutinee)) null else sema.slicePatternElem(self.ctx, scrutinee);
+    const elem = elem_ty orelse {
+        // A subject of another type is reported at the subject; a
+        // literal or variant subject is checked against it there.
+        cov.rejected = true;
+        for (elems) |e| try poisonBinding(self, rig.sliceBinding(e));
+        return;
+    };
+    try self.ctx.recordType(pattern, sema.unwrapViews(self.ctx, scrutinee));
+    var bound: ?Sexp = null;
+    var rejected = false;
+    for (elems) |e| {
+        const b = rig.sliceBinding(e);
+        if (b != .src or std.mem.eql(u8, self.text(b), "_") or self.ctx.symbolOf(b) == null) continue;
+        if (mode == .write) {
+            if (bound) |first| {
+                if (!rejected) try self.errAt(b, "under `match !{s}` a slice pattern binds one name: `{s}` and `{s}` would both write `{s}`, which one write view covers whole; bind one, and match again for the other", .{ try ViewCheck.plainText(self, CompatCheck.stripSigil(ir.Match.subject(self.expect.matching))), self.text(first), self.text(b), try ViewCheck.plainText(self, CompatCheck.stripSigil(ir.Match.subject(self.expect.matching))) });
+                rejected = true;
+            }
+            bound = b;
+        }
+        // The rest is a `[]T`, or under `match !xs` a `![]T`.
+        const rest_ty = if (e.isKind(.rest_pattern)) try self.ctx.intern(.{ .slice = .{ .elem = elem } }) else null;
+        const reached = if (rest_ty) |r| (if (mode == .write) try self.ctx.intern(.{ .write_view = r }) else r) else elem;
+        const ty = try bindMatchView(self, b, mode, reached);
+        try self.ctx.recordType(b, ty);
+        // A binding that views a copy of the subject is usable in its
+        // arm only.
+        const views = sema.isReadOrWriteView(self.ctx, ty) or self.ctx.types.get(ty) == .slice;
+        if (self.expect.arm_local and mode == .read and views) if (self.ctx.symbolOf(b)) |sym| {
+            (try self.ctx.symbolMut(sym)).flags.arm_view = true;
+        };
+    }
+    if (rejected) for (elems) |e| try poisonBinding(self, rig.sliceBinding(e));
+    // The lengths it matches: as many as its elements, or at least as
+    // many with a rest.
+    const named: Wide = @intCast(elems.len - @intFromBool(rig.sliceRest(pattern) != null));
+    var lo = named;
+    var hi: Wide = if (rig.sliceRest(pattern) != null) max_slice_len else named;
+    const all = sliceLens(self, sema.unwrapViews(self.ctx, scrutinee)).?;
+    // An array whose length a compile-time parameter gives: each
+    // instance's length must be one the arm matches.
+    if (self.ctx.types.get(sema.unwrapViews(self.ctx, scrutinee)) == .array) {
+        const len = self.ctx.types.get(sema.unwrapViews(self.ctx, scrutinee)).array.len;
+        if (self.ctx.types.get(len) == .ct_param and self.ctx.owns(self.ctx.types.get(len).ct_param)) {
+            try ExprCheck.require(self, self.ctx.localSym(self.ctx.types.get(len).ct_param), .{ .pattern_len = .{ lo, hi } }, self.startOf(pattern), "a slice pattern");
+        }
+    }
+    // After arms that cover every value, `checkMatchIn` says so.
+    const defaulted = cov.has_default or (cov.before != null and cov.before.?.has_default);
+    if (defaulted or cov.uncoveredLen(all[0], all[1]) == null) return;
+    if (all[1] < lo or all[0] > hi) {
+        return self.errAt(pattern, "this arm never runs: `{s}` has {d} elements", .{ try self.tyName(sema.unwrapViews(self.ctx, scrutinee)), all[0] });
+    }
+    lo = @max(lo, all[0]);
+    hi = @min(hi, all[1]);
+    if (cov.uncoveredLen(lo, hi) == null) return self.errAt(pattern, "this arm never runs: the arms before it cover every length it matches", .{});
+    try cov.lens.append(self.ctx.allocator, .{ lo, hi });
 }
 
 /// A string as a pattern matches text with the same bytes: the

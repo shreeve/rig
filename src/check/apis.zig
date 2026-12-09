@@ -744,6 +744,10 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
             .ct_value => |v| v.int >= 0 and v.int <= sema.max_array_len,
             else => false,
         },
+        .pattern_len => |lens| switch (ctx.types.get(ty)) {
+            .ct_value => |v| v.int >= lens[0] and v.int <= lens[1],
+            else => false,
+        },
         .equatable => sema.isEquatable(ctx, ty),
         .hashable => CompatCheck.isText(ctx, ty) or (try sema.notHashable(ctx, ty, null)) == null,
         .whole_division => sema.isInteger(ctx, ty),

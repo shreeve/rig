@@ -284,7 +284,7 @@ pub fn stmtClass(tag: Tag) StmtClass {
         .raw_block => .raw,
         // Assignments, drops, `pass`, the exits and jumps, and expressions.
         .set, .destructure, .tuple, .drop, .pass, .rarely, .@"return", .@"break", .@"continue", .panic, .propagate, .propagate_none, .@"catch", .call, .builtin, .member, .index, .inst, .ct_call, .array, .array_fill, .lambda, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .template => .unit,
-        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .fixed, .task, .shadow, .shadow_fixed, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show => .none,
+        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .fixed, .task, .shadow, .shadow_fixed, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show => .none,
         // `>t`, rewritten to a call; `f: once T`, rewritten to a
         // parameter; and `(e)`, whose `paren` is dropped; `loop`,
         // rewritten to a `while`: each before any pass reads a statement.
@@ -2677,6 +2677,20 @@ pub fn patternTests(pattern: Sexp) bool {
     return false;
 }
 
+/// The name leaf element `e` of a slice pattern binds, `_` among them:
+/// the element's own leaf, or a rest's name (`..rest`); `.nil` for `..`.
+pub fn sliceBinding(e: Sexp) Sexp {
+    if (e.isKind(.rest_pattern)) return ir.RestPattern.name(e);
+    return if (e == .src) e else .nil;
+}
+
+/// The rest of slice pattern `pattern`, `..rest` or `..`, and where it
+/// stands among the elements; null when it has none.
+pub fn sliceRest(pattern: Sexp) ?usize {
+    for (ir.SlicePattern.elems(pattern), 0..) |e, i| if (e.isKind(.rest_pattern)) return i;
+    return null;
+}
+
 /// Whether a pattern after `matches` binds a name: a payload field it
 /// names (`.ready(r)`, `.ready(r?)`), in any alternative.
 pub fn matchesBinds(source: []const u8, pattern: Sexp) bool {
@@ -2697,6 +2711,13 @@ const CountBinds = struct {
 pub fn eachPatternBinding(source: []const u8, pattern: Sexp, v: anytype) void {
     if (pattern.isKind(.alt_pattern)) {
         for (ir.AltPattern.alts(pattern)) |alt| eachPatternBinding(source, alt, v);
+        return;
+    }
+    if (pattern.isKind(.slice_pattern)) {
+        for (ir.SlicePattern.elems(pattern)) |e| {
+            const leaf = sliceBinding(e);
+            if (leaf == .src and !std.mem.eql(u8, leafText(source, leaf.src), "_")) v.bind(leaf);
+        }
         return;
     }
     if (!pattern.isKind(.variant_pattern)) return;
@@ -4391,7 +4412,9 @@ pub const Parser = struct {
             },
             .matches => self.checkMatches(out),
             .variant_pattern => try self.pbindNone(walked),
+            .slice_pattern => self.slicePattern(out),
             .arm => {
+                self.restOutside(ir.Arm.pattern(out));
                 if (ir.Arm.pattern(out).isKind(.paren_alts)) {
                     const alts = ir.rest(ir.Arm.pattern(out), .alts);
                     const first = self.span(alts[0]);
@@ -4970,6 +4993,7 @@ pub const Parser = struct {
     fn checkMatches(self: *Parser, node: Sexp) void {
         const src = self.base.source;
         const pattern = ir.get(node, .pattern);
+        self.restOutside(pattern);
         const value = self.span(ir.get(node, .value));
         const alts: []const Sexp = if (pattern.isKind(.alt_pattern)) ir.AltPattern.alts(pattern) else (&pattern)[0..1];
         if (pattern.isKind(.alt_pattern) and alts.len == 1) {
@@ -4978,6 +5002,62 @@ pub const Parser = struct {
         }
         for (alts) |alt| if (alt == .src and std.mem.eql(u8, leafText(src, alt.src), "none")) {
             return self.reject(alt, self.format("write `{s} == none`: an optional is tested against `none` with `==`, and `matches` tests a variant or a value", .{src[value.start..value.end]}));
+        };
+    }
+
+    /// A slice pattern's elements as written: each a name or `_`, and at
+    /// most one rest (`..rest`, or `..` when it binds nothing). A rest
+    /// alone, `[..rest]`, `[..]`, or `[.._]`, is the whole subject or
+    /// nothing; `.._` is `..`; and `[x ..rest]`, which parses as a range,
+    /// is a missing comma.
+    fn slicePattern(self: *Parser, node: Sexp) void {
+        const src = self.base.source;
+        const elems = ir.SlicePattern.elems(node);
+        var rest: ?Sexp = null;
+        for (elems) |e| {
+            if (e.isKind(.rest_pattern)) {
+                const name = ir.RestPattern.name(e);
+                if (rest != null) return self.reject(e, "a slice pattern takes at most one rest: `..name` or `..` spans the elements the others leave");
+                rest = e;
+                if (name == .src and std.mem.eql(u8, leafText(src, name.src), "_")) {
+                    if (elems.len == 1) return self.reject(node, "`[.._]` matches every value and binds nothing: write `_`");
+                    return self.reject(e, "`.._` binds nothing: write `..`");
+                }
+                continue;
+            }
+            if (e == .src and isNameWord(leafText(src, e.src))) continue;
+            if (e.isKind(.range_pattern) and !isInclusive(e) and ir.RangePattern.lo(e) == .src and ir.RangePattern.hi(e) == .src and isNameWord(leafText(src, ir.RangePattern.lo(e).src)) and isNameWord(leafText(src, ir.RangePattern.hi(e).src))) {
+                const lo = leafText(src, ir.RangePattern.lo(e).src);
+                const hi = leafText(src, ir.RangePattern.hi(e).src);
+                return self.reject(e, self.format("write `[{s}, ..{s}]`: a comma separates a slice pattern's elements", .{ lo, hi }));
+            }
+            const at = self.span(e);
+            return self.reject(e, self.format("an element of a slice pattern is a name or `_`, never `{s}`; test it in a guard: `[x, ..rest] if x == ...`", .{src[at.start..at.end]}));
+        }
+        if (elems.len == 1) if (rest) |r| {
+            const name = ir.RestPattern.name(r);
+            if (name == .nil) return self.reject(node, "`[..]` matches every value and binds nothing: write `_`");
+            const n = leafText(src, name.src);
+            return self.reject(node, self.format("`[..{s}]` is the whole subject: write `{s}`", .{ n, n }));
+        };
+    }
+
+    /// Whether pattern text is a name, which binds, or `_`: not a
+    /// literal (`1`, `"a"`, `true`, `none`).
+    fn isNameWord(t: []const u8) bool {
+        if (t.len == 0 or !isIdentStart(t[0])) return false;
+        for ([_][]const u8{ "true", "false", "none" }) |w| if (std.mem.eql(u8, t, w)) return false;
+        return true;
+    }
+
+    /// A rest, `..rest`, where a pattern stands alone or among
+    /// alternatives: it goes inside a slice pattern.
+    fn restOutside(self: *Parser, pattern: Sexp) void {
+        const alts: []const Sexp = if (pattern.isKind(.alt_pattern) or pattern.isKind(.paren_alts)) ir.rest(pattern, .alts) else (&pattern)[0..1];
+        for (alts) |alt| if (alt.isKind(.rest_pattern)) {
+            const name = ir.RestPattern.name(alt);
+            const n = if (name == .src) leafText(self.base.source, name.src) else "rest";
+            return self.reject(alt, self.format("a rest `..{s}` goes inside a slice pattern: `[first, ..{s}]`", .{ n, n }));
         };
     }
 
