@@ -705,6 +705,9 @@ sub main()
 (`[LIMIT]T`, `[lib.N]T`), a compile-time parameter (`[n]T`), or
 arithmetic on integers and constants with `+`, `-`, `*`, `/`, `%`, and
 parentheses (`[LIMIT * 2 + 1]U8`). `[2][3]Int` is two arrays of three.
+In a binding's annotation a length may be `_`, the length of the value
+given: `items: [_]Item = [.(weight: 1, value: 1), .(weight: 3, value:
+4)]` is a `[2]Item` ([SPEC "Arrays"](../SPEC.md#arrays)).
 
 **Function types** write the result after `->`, as the declaration they
 describe does: `fun area(w: Int, h: Int) -> Int` has the type
@@ -1774,6 +1777,15 @@ An object of plain data is updated from a stored value with a spread,
 `Point(x: 9, ..p)`: a copy of `p` with `x` set ([SPEC
 "Objects"](../SPEC.md#objects)).
 
+Where an object type is expected, `.(fields)` builds it, as `.rect(w:
+2, h: 5)` builds a variant: `p: Point = .(x: 1, y: 2)`,
+`area(.(w: 2, h: 5))`, `items: [2]Item = [.(weight: 1, value: 1),
+.(weight: 3, value: 4)]`, `.(3.5)` where a `Meters` goes. Its arguments
+are those of the named call, `name:` and `..p` among them; with no
+expected type it is rejected: write `Point(...)`, or annotate the
+binding. `items: [_]Item = [...]` keeps such rows on the stack, and
+`List[Item]([...])` on the heap.
+
 ### Members, indexes, and slices
 
 | Form | Meaning |
@@ -2126,6 +2138,7 @@ oapi      = tname | tname "[" targ, ... "]"
 tname     = name | name "." name
 targ      = type | ["-"] integer | "(" integer ")" | cexp
 dim       = ["-"] integer | "(" integer ")" | name | "(" name ")" | name "." name | cexp
+                                                    # `_`, in a binding's annotation: the value's length
 cexp      = cunit (("+" | "-" | "*" | "/" | "%") cunit)+ | "(" cexp ")"
 cunit     = integer | name | name "." name | "(" cexp ")"
 
@@ -2177,6 +2190,7 @@ postfix   = postfix ("." name | "[" expr "]" | "[" [expr] ".." [expr] "]" | "[" 
                                                     # `&` touching `)`: a task
 args      = [(name ":" expr | expr), ...] | (name ":" expr | expr), ..., tail-closure
 atom      = name | integer | float | string | "true" | "false" | "." name
+          | "." "(" args ")"                        # the expected object type's constructor
           | ":" name                                # a symbol; `:` touches the name
           | "@" name "(" args ")" | "panic" "(" args ")"
           | "[" [expr, ...] "]" | "[" expr "of" expr "]" | "(" expr ")"

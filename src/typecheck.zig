@@ -1729,8 +1729,8 @@ pub const Checker = struct {
 
     /// `List()`, `List[T]()`, `Cell(literal)`, `[n of literal]` (or of a
     /// constant), or `T()` of an object type whose every field has a
-    /// default (`T`, `lib.T`, `T[A]`, `lib.T[A]`), which is made from
-    /// those defaults.
+    /// default (`T`, `lib.T`, `T[A]`, `lib.T[A]`, `.()`), which is made
+    /// from those defaults.
     pub fn isConstructorDefault(self: *Checker, e: Sexp) Error!bool {
         if (e.isKind(.array_fill)) {
             const v = ir.ArrayFill.value(e);
@@ -1738,6 +1738,8 @@ pub const Checker = struct {
         }
         if (!e.isKind(.call)) return false;
         var callee = ir.Call.callee(e);
+        // `.()`: `T()` of the field's type `T`, which its check makes.
+        if (callee.isKind(.dot_type)) return ir.Call.args(e).len == 0;
         // `String()`: the empty text, which owns nothing yet.
         if (callee == .src and std.mem.eql(u8, self.text(callee), "String") and CallCheck.lookupQuiet(self, callee) == null) return ir.Call.args(e).len == 0;
         if (rig.isBracketList(callee)) callee = ir.get(callee, .object);

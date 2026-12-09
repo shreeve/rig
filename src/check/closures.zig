@@ -121,6 +121,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
     var params: std.ArrayList(TypeId) = .empty;
     defer params.deinit(self.ctx.allocator);
     var r = self.resolver();
+    r.place = .parameter;
     for (param_nodes, 0..) |p, i| {
         const pn = sema.paramNameNode(p) orelse continue;
         const name = self.text(pn);

@@ -514,6 +514,7 @@ tokens
 
     # Calls and access
     call                        task:tag(task)? callee ...args
+    dot_type                    marker:leaf      # the `.` of `.(fields)`: the object type its context gives, as `T` of `T(fields)`
     builtin                     name:leaf ...args
     member                      object name:leaf
     paren                       value   # `(e)`, `(T)`: the Parser wrapper reads where parentheses are, then drops it
@@ -1457,6 +1458,7 @@ atom     = name
          | TRUE
          | FALSE
          | "." name:name                            → (enum_lit)
+         | "." "(" args:args ")"                    → (call callee:(dot_type 1))  # `.(x: 1)`: `T(x: 1)` where a `T` goes
          | SYMBOL_COLON name:name                   → (symbol)
          | "$" name:name "(" args:args ")"          → (builtin)
          | PANIC "(" args:args ")"                  → (panic)  # a statement or a branch's value (typecheck)

@@ -1,0 +1,421 @@
+# types: `.(fields)`, the constructor of the object type expected where
+# it stands: `T(fields)` where a `T`, `T?` or `T!` goes, resolved where
+# `.red` and `.rect(...)` are.
+
+test "dot constructor knapsack", "9"
+  obj Item
+    weight: Int
+    value: Int
+
+  fun best(items: []Item, room: Int) -> Int
+    match items
+      [] => 0
+      [item, ..rest] =>
+        skip = best(rest, room)
+        return skip if item.weight > room
+        max(skip, item.value + best(rest, room - item.weight))
+
+  items: [4]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4), .(weight: 4, value: 5), .(weight: 5, value: 7)]
+  print(best(?items[..], 7))
+
+test "dot constructor where a type is expected", '''
+  1 2
+  7
+  0
+  6 7
+  9
+  7
+  2 3
+  1
+  5 5
+'''
+  obj Pos
+    x: Int
+    y: Int
+
+  obj Tagged
+    pos: Pos
+    n: Int = 7
+
+  fun dist(p: Pos) -> Int
+    p.x + p.y
+
+  fun origin() -> Pos
+    .(x: 0, y: 0)
+
+  # An annotation, an argument, a result, a field.
+  a: Pos = .(x: 1, y: 2)
+  print(a.x, a.y)
+  print(dist(.(x: 3, y: 4)))
+  print(origin().x)
+  t = Tagged(pos: .(x: 5, y: 6))
+  print(t.pos.y, t.n)
+  # An assignment to a typed place.
+  t.pos = .(x: 9, y: 9)
+  print(t.pos.x)
+  arr: [2]Pos = [.(x: 1, y: 1), .(x: 2, y: 2)]
+  arr[1] = .(x: 7, y: 7)
+  print(arr[1].x)
+  # An element of a List, and a method's argument.
+  l = List[Pos]([.(x: 1, y: 1)])
+  !l.push(.(x: 3, y: 3))
+  print(l.len, l[1].x)
+  m: Map[Int, Pos] = Map()
+  !m.put(1, .(x: 4, y: 4))
+  print(m.len)
+  b = a
+  b = .(x: 5, y: 5)
+  print(b.x, b.y)
+
+test "dot constructor through optionals and failures", '''
+  1
+  8
+  2
+  0
+'''
+  obj Pos
+    x: Int
+    y: Int
+
+  error Bad
+    oops
+
+  fun maybe(b: Bool) -> Pos?
+    if b
+      return .(x: 1, y: 1)
+    none
+
+  fun fallible(b: Bool) -> Pos!Bad
+    if b
+      return .(x: 2, y: 2)
+    return Bad.oops
+
+  o: Pos? = .(x: 1, y: 2)
+  print((o ?? .(x: 0, y: 0)).x)
+  print((maybe(false) ?? .(x: 8, y: 8)).x)
+  print((fallible(true) catch .(x: 0, y: 0)).x)
+  print((fallible(false) catch .(x: 0, y: 0)).x)
+
+test "dot constructor one field by position", "3.5"
+  obj Meters
+    v: Float
+
+  m: Meters = .(3.5)
+  print(m.v)
+
+test "dot constructor nested", "1 2 .red 7"
+  enum Color
+    red
+    green
+
+  obj Pos
+    x: Int
+    y: Int
+
+  obj Tagged
+    pos: Pos
+    tag: Color
+    n: Int = 7
+
+  t: Tagged = .(pos: .(x: 1, y: 2), tag: .red)
+  print(t.pos.x, t.pos.y, t.tag, t.n)
+
+test "dot constructor shorthand and spread", '''
+  5 6
+  100 6
+'''
+  obj Pos
+    x: Int
+    y: Int
+
+  x = 5
+  y = 6
+  s: Pos = .(x:, y:)
+  print(s.x, s.y)
+  u: Pos = .(x: 100, ..s)
+  print(u.x, u.y)
+
+test "dot constructor generic instance", "1 2.5"
+  obj Pair[A, B]
+    a: A
+    b: B
+
+  p: Pair[Int, Float] = .(a: 1, b: 2.5)
+  print(p.a, p.b)
+
+test "dot constructor views, handles, and owners", '''
+  4
+  5 6
+  bob 2
+  amy 0
+  lit
+'''
+  obj Pos
+    x: Int
+    y: Int
+
+  obj Named
+    name: String
+    tags: List[Int]
+
+  obj Viewing
+    label: ?String
+
+  sub show(p: ?Pos)
+    print(p.x)
+
+  sub own(n: Named)
+    print(n.name, n.tags.len)
+
+  show(.(x: 4, y: 4))
+  h: *Pos = *.(x: 5, y: 5)
+  bx: ^Pos = ^.(x: 6, y: 6)
+  print(h.x, bx.x)
+  nm = String("bob")
+  n: Named = .(name: <nm, tags: List([1, 2]))
+  own(<n)
+  own(.(name: String("amy"), tags: List[Int]()))
+  t = "lit"
+  v: Viewing = .(label: ?t)
+  print(v.label)
+
+test "dot constructor beside ==", "true false"
+  obj Pos
+    x: Int
+    y: Int
+
+  a: Pos = .(x: 1, y: 2)
+  print(a == .(x: 1, y: 2), .(x: 2, y: 2) == a)
+
+test "dot constructor field default", "3 4"
+  obj Cfg
+    n: Int = 3
+    m: Int = 4
+
+  obj Outer
+    inner: Cfg = .()
+
+  o = Outer()
+  print(o.inner.n, o.inner.m)
+
+test "dot constructor of an object naming its none", "4"
+  obj Id
+    none n == 0
+    n: Int
+
+  k = 3
+  i: Id = .(n: k + 1)
+  print(i.n)
+
+bomb "dot constructor of its none as the program runs", "a `Id` never holds `n` 0"
+  obj Id
+    none n == 0
+    n: Int
+
+  fun make(k: Int) -> Id
+    .(n: k)
+
+  print(make(0).n)
+
+code "dot constructor lowers as its named call", "var a: Pos = Pos{ .x = 1, .y = 2 };"
+  obj Pos
+    x: Int
+    y: Int
+
+  a: Pos = .(x: 1, y: 2)
+  b = Pos(x: 1, y: 2)
+  print(a.x + b.x)
+
+fail "dot constructor needs a known type", "`.(...)` needs a known object type; write `Type(...)` or annotate the binding", errors: 1
+  obj Item
+    weight: Int
+    value: Int
+
+  x = .(weight: 1, value: 1)
+  print(x)
+
+fail "dot constructor of an unfixed generic", "`.(...)` needs a known object type; write `Type(...)` or annotate the binding", errors: 1
+  obj Pos
+    x: Int
+
+  fun same[T](v: T) -> T
+    v
+
+  print(same(.(x: 1)).x)
+
+fail "dot constructor in a generic body", "`.(...)` needs a known object type, and `T` is a type parameter", errors: 1
+  fun make[T]() -> T
+    v: T = .(x: 1)
+    v
+
+  print(make[Int]())
+
+fail "dot constructor where no object goes", "`.(...)` makes an object, and `Int` is not an object type", "`.(...)` makes an object, and `Color` is an enum: name a variant, `.name` or `.name(...)`", "`.(...)` makes an object a program declares, and `List[Int]` is built in: write `List(...)`", "`.(...)` makes an object a program declares, and `Map[Int, Int]` is built in: write `Map(...)`", errors: 4
+  enum Color
+    red
+
+  n: Int = .(1)
+  c: Color = .()
+  l: List[Int] = .()
+  m: Map[Int, Int] = .()
+  print(n, c, l, m)
+
+fail "dot constructor sets several fields by name", "a type with more than one field sets them by name: `Item(weight: ...)`", errors: 1
+  obj Item
+    weight: Int
+    value: Int
+
+  i: Item = .(1, 1)
+  print(i.weight)
+
+fail "dot constructor names a missing field", "constructor of `Item` is missing field `value`", errors: 1
+  obj Item
+    weight: Int
+    value: Int
+
+  i: Item = .(weight: 1)
+  print(i.weight)
+
+fail "dot constructor shorthand needs a local", "7:14: `x:` alone needs a local or a parameter named `x`", errors: 1, whole: true
+  obj Pos
+    x: Int
+
+  x = 1
+
+  sub main()
+    p: Pos = .(x:)
+    print(p.x)
+
+fail "variant shorthand needs a local", "8:20: `w:` alone needs a local or a parameter named `w`", errors: 1, whole: true
+  enum Shape
+    rect(w: Int, h: Int)
+
+  w = 2
+
+  sub main()
+    h = 3
+    s: Shape = .rect(w:, h:)
+    print(s)
+
+fail "array literal where a List goes", "type mismatch: expected `List[Pos]`, got `[2]Pos`: an array literal is an array, not a List; make the List with `List([...])`", errors: 1
+  obj Pos
+    x: Int
+
+  obj Bag
+    xs: List[Pos]
+
+  b = Bag(xs: [.(x: 1), .(x: 2)])
+  print(b.xs.len)
+
+fail "nested array literal where a List goes", "type mismatch: expected `List[List[Color]]`", errors: 1
+  enum Color
+    red
+    green
+
+  ll: List[List[Color]] = [[.red], [.green, .red]]
+  print(ll.len)
+
+test "dot constructor of another module's object", "1 0 3 2", whole: true
+  use geo
+
+  sub main()
+    a: geo.Pt = .(x: 1)
+    b: geo.Box[Int] = .(v: 3)
+    n: geo.Nid = .(n: a.x + 1)
+    print(a.x, a.y, b.v, n.n)
+
+  file "geo.rig"
+    pub obj Pt
+      pub x: Int
+      pub y: Int = 0
+
+    pub obj Box[T]
+      pub v: T
+
+    pub obj Nid
+      none n == 0
+      pub n: Int
+
+bomb "imported object naming its none, made with it", "a `Nid` never holds `n` 0", whole: true
+  # Another module's object is checked as this module's is: the value
+  # its none names is no value it holds.
+  use geo
+
+  fun zero(n: Int) -> Int
+    n - n
+
+  sub main()
+    n = geo.Nid(n: zero(3))
+    print(n.n)
+
+  file "geo.rig"
+    pub obj Nid
+      none n == 0
+      pub n: Int
+
+bomb "imported object naming its none, made by dot", "a `Nid` never holds `n` 0", whole: true
+  use geo
+
+  fun make(k: Int) -> geo.Nid
+    .(n: k)
+
+  sub main()
+    print(make(0).n)
+
+  file "geo.rig"
+    pub obj Nid
+      none n == 0
+      pub n: Int
+
+bomb "alias of an imported object naming its none", "a `Nid` never holds `n` 0", whole: true
+  use geo
+
+  type N2 = geo.Nid
+
+  fun zero(n: Int) -> Int
+    n - n
+
+  sub main()
+    a: N2? = N2(n: zero(4))
+    print(a == none)
+
+  file "geo.rig"
+    pub obj Nid
+      none n == 0
+      pub n: Int
+
+fail "dot constructor is no pattern", "unexpected `(`"
+  n = 3
+  match n
+    .(x: 1) => print(1)
+    _ => print(2)
+
+fail "dot constructor where a handle or a task goes", "`.(...)` makes an object, and `^Pos` is a box: write `^.(...)`", "`.(...)` makes an object, and `*Pos` is a shared handle: write `*.(...)`", "`.(...)` makes an object, and `Task[Int]` is built in", errors: 3
+  obj Pos
+    x: Int
+
+  b: ^Pos = .(x: 1)
+  h: *Pos = .(x: 1)
+  t: Task[Int] = .()
+  print(b.x, h.x, >t)
+
+fail "dot constructor before a member", "`.(...)` takes its type from where it goes, and a value whose member is read goes nowhere: write `Type(...)`", errors: 1
+  obj Pos
+    x: Int
+
+  n: Int = .(x: 1).x
+  print(n)
+
+test "dot constructor fixed by a later argument or the result", "1 2"
+  obj Pos
+    x: Int
+
+  fun two[T](a: T, b: T) -> T
+    a
+
+  fun same[T](v: T) -> T
+    v
+
+  p = two(.(x: 1), Pos(x: 2))
+  q: Pos = same(.(x: 2))
+  print(p.x, q.x)

@@ -9673,6 +9673,7 @@ pub const Emitter = struct {
             // A value of the object an alias names.
             .alias_object => {
                 const t = self.typeOf(sexp) orelse return self.unsupported(sexp, "an untyped call through an alias");
+                if (self.facts.layout(.namedNoneOf, t) != null) return self.emitNamedNoneConstructor(sexp, null);
                 try self.emitTypeTy(t);
                 return self.emitFieldInit(args, self.declFields(t));
             },
@@ -9687,7 +9688,7 @@ pub const Emitter = struct {
                 try self.emitArgs(sexp);
                 return self.w.writeAll(")");
             },
-            .constructor => return self.emitConstructor(sexp, self.facts.node(.symbolOf, callee).?),
+            .constructor => return self.emitConstructor(sexp, if (callee.isKind(.dot_type)) self.facts.nominalDecl(self.typeOf(sexp).?).?.sym else self.facts.node(.symbolOf, callee).?),
             // A member callee without a type of its own names a variant
             // through its enum (`Shape.circle(r: 2)`, `m.Shape.circle(r: 2)`)
             // or a type in another module (`m.Type(field: v)`).
@@ -9699,12 +9700,15 @@ pub const Emitter = struct {
                 return self.w.writeAll(")");
             },
             .foreign_object => {
+                if (self.facts.layout(.namedNoneOf, self.typeOf(sexp).?) != null) return self.emitNamedNoneConstructor(sexp, null);
                 try self.emitMember(callee);
                 return self.emitFieldInit(args, self.declFields(self.typeOf(sexp).?));
             },
-            // `m.Wrap[Int](v: 3)`, `m.Wrap(v: 3)`: the instance sema gave it.
+            // `m.Wrap[Int](v: 3)`, `m.Wrap(v: 3)`, `.(v: 3)` where an
+            // `m.Wrap[Int]` goes: the instance sema gave it.
             .instance => {
                 const t = self.typeOf(sexp).?;
+                if (self.facts.layout(.namedNoneOf, t) != null) return self.emitNamedNoneConstructor(sexp, null);
                 try self.emitTypeTy(t);
                 return self.emitFieldInit(args, self.declFields(t));
             },
@@ -10722,18 +10726,21 @@ pub const Emitter = struct {
     }
 
     /// A constructor of an object that names its none (`none id == 0`):
-    /// its field's value, checked to be some other value.
-    fn emitNamedNoneConstructor(self: *Emitter, call: Sexp, sym_id: SymbolId) Error!void {
+    /// its field's value, checked to be some other value. The object is
+    /// this module's `sym_id`, or another module's, named by its type.
+    fn emitNamedNoneConstructor(self: *Emitter, call: Sexp, sym_id: ?SymbolId) Error!void {
         const args = ir.Call.args(call);
-        const none = self.facts.layout(.namedNoneOf, self.typeOf(call).?).?;
-        const name = self.facts.symbols.items[sym_id].name;
+        const ty = self.typeOf(call).?;
+        const none = self.facts.layout(.namedNoneOf, ty).?;
+        const decl = self.facts.nominalDecl(ty).?.symbol();
+        const name = decl.name;
         const value = if (none.variant) |v| try self.fmt(".{s}", .{v}) else try self.fmt("{d}", .{none.value});
         const why = try self.fmt("a `{s}` never holds `{s}` {s}, which is what a `{s}?` holds for `none`", .{ name, none.field, value, name });
         try self.w.writeAll(rt(.notNone) ++ "(");
-        try self.writeNominalName(sym_id);
+        if (sym_id) |id| try self.writeNominalName(id) else try self.emitTypeTy(ty);
         try self.w.print(", \"{f}\", ", .{std.zig.fmtString(why)});
-        try self.writeNominalName(sym_id);
-        try self.emitFieldInit(args, self.facts.symbols.items[sym_id].fields orelse &.{});
+        if (sym_id) |id| try self.writeNominalName(id) else try self.emitTypeTy(ty);
+        try self.emitFieldInit(args, decl.fields orelse &.{});
         try self.w.writeAll(")");
     }
 
@@ -12246,7 +12253,7 @@ fn isZigComptimeIn(em: *Emitter, e: Sexp, depth: u8) bool {
                     // without a type of its own names a variant or a
                     // type of another module (`emitCallPlain`).
                     const callee = em.facts.node(.calleeOf, e);
-                    const ctor = callee.isKind(.enum_lit) or
+                    const ctor = callee.isKind(.enum_lit) or callee.isKind(.dot_type) or
                         (callee == .src and if (em.facts.node(.symbolOf, callee)) |id| em.facts.layout(.isTypeSym, id) else false) or
                         (callee.isKind(.member) and em.facts.node(.typeOf, callee) == null);
                     if (!ctor) return false;

@@ -1,0 +1,104 @@
+# types: `[_]T`, an array whose length is the length of the value a
+# binding is given, and the messages of an array literal where a List
+# or a slice goes.
+
+test "array length from its value", '''
+  9
+  9
+'''
+  obj Item
+    weight: Int
+    value: Int
+
+  fun knapsack(items: []Item, capacity: Int) -> Int
+    match items
+      [] => 0
+      [item, ..rest] =>
+        skip = knapsack(rest, capacity)
+        return skip if item.weight > capacity
+        max(skip, item.value + knapsack(rest, capacity - item.weight))
+
+  items: [_]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4), .(weight: 4, value: 5), .(weight: 5, value: 7)]
+  print(knapsack(items, 7))
+  heap = List[Item]([.(weight: 1, value: 1), .(weight: 3, value: 4), .(weight: 4, value: 5), .(weight: 5, value: 7)])
+  print(knapsack(heap, 7))
+
+test "array length from its value, of any value", '''
+  3 [2, 3, 5]
+  2 [.red, .green]
+  4 [0, 0, 0, 0]
+  2 2 4
+  3
+'''
+  enum Color
+    red
+    green
+
+  a: [_]Int = [2, 3, 5]
+  print(a.len, a)
+  c: [_]Color = [.red, .green]
+  print(c.len, c)
+  z: [_]Int = [4 of 0]
+  print(z.len, z)
+  g: [_][_]Int = [[1, 2], [3, 4]]
+  print(g.len, g[0].len, g[1][1])
+  b: [_]Int = a
+  print(b.len)
+
+test "array length of a module constant", "3 5", whole: true
+  PRIMES: [_]Int = [2, 3, 5]
+
+  sub main()
+    print(PRIMES.len, PRIMES[2])
+
+fail "array length where no value is given", "4:13: `[_]Int` takes its length from the value given it, and a parameter has none: take a slice, `[]Int`, or name the length", "2:7: `[_]Int` takes its length from the value given it, and a field has none: name the length", "7:15: `[_]Int` takes its length from the value given it, and a result has none: return a `List[Int]`, or name the length", errors: 3, whole: true
+  obj Box
+    xs: [_]Int
+
+  fun sum(xs: [_]Int) -> Int
+    0
+
+  fun make() -> [_]Int
+    [1, 2]
+
+  sub main()
+    print(sum([1]), make())
+
+fail "array length from no array", "`[_]Int` takes its length from an array, and a `List[Int]` is not one", errors: 1
+  xs = List([1, 2])
+  a: [_]Int = xs
+  print(a)
+
+fail "array length from an empty literal", "`[_]Int` takes its length from the value given it, and `[]` has none: name the length, `[0]Int`", errors: 1
+  a: [_]Int = []
+  print(a)
+
+fail "array literal bound as a List", "type mismatch: expected `List[Item]`, got `[2]Item`: an array literal is an array; keep it on the stack, `items: [_]Item = [...]`, or make the List, `List[Item]([...])`", errors: 1
+  obj Item
+    weight: Int
+
+  items: List[Item] = [.(weight: 1), .(weight: 2)]
+  print(items.len)
+
+fail "array literal bound as a slice", "an array literal is an array, and a `[]Item` views one that lives elsewhere: keep it on the stack, `items: [_]Item = [...]`, or make the List, `List[Item]([...])`", errors: 1
+  obj Item
+    weight: Int
+
+  items: []Item = [.(weight: 1), .(weight: 2)]
+  print(items.len)
+
+fail "array length from an empty row", "`[_]Int` takes its length from the value given it, and `[]` has none: name the length, `[0]Int`", errors: 1
+  g: [_][_]Int = [[], []]
+  print(g)
+
+fail "array length of a closure parameter", "`[_]Int` takes its length from the value given it, and a parameter has none: take a slice, `[]Int`, or name the length", errors: 1
+  f = |xs: [_]Int| xs.len
+  print(f([1]))
+
+fail "array length within an optional", "`[_]Int` takes its length from the value only as a binding's whole type, and here it is within `([_]Int)?`: name the length", errors: 1
+  a: ([_]Int)? = [1, 2]
+  print(a)
+
+fail "array length from a number", "`[_]Int` takes its length from an array, and an `Int` is not one", errors: 1
+  a: [_]Int = 3
+  print(a)

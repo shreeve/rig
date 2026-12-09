@@ -783,6 +783,45 @@ array length -1 is out of range
 `[n of x]` copies its element into every slot, and a `List[Int]` owns a resource
 ```
 
+**`[_]T` takes its length from the value.** In a binding's annotation,
+local or module-level, a length written `_` is the length of the value
+the binding is given: an array literal's count, `[n of x]`'s `n`, or
+the length of any other array. `items: [_]Item = [.(weight: 1, value:
+1), .(weight: 3, value: 4)]` is an `[2]Item`, and each element takes
+`Item` as its type, as under `[2]Item`. `[_][_]Int` takes both lengths,
+the inner from the first row. Anywhere else (a parameter, a field, a
+result, a type argument) no value gives the length, and `[_]T` is
+rejected; a parameter takes a slice, `[]T`, instead.
+
+```rig
+PRIMES: [_]Int = [2, 3, 5, 7]
+
+sub main()
+  a: [_]Int = [10, 20, 30]
+  grid: [_][_]Int = [[1, 2], [3, 4], [5, 6]]
+  zeros: [_]Int = [4 of 0]
+  print(PRIMES.len, a.len, grid.len, grid[0].len, zeros)
+```
+
+```output
+4 3 3 2 [0, 0, 0, 0]
+```
+
+```rig reject
+fun sum(xs: [_]Int) -> Int
+  0
+
+sub main()
+  xs = List([1, 2])
+  a: [_]Int = xs
+  print(sum([1]), a)
+```
+
+```error
+`[_]Int` takes its length from the value given it, and a parameter has none: take a slice, `[]Int`, or name the length
+`[_]Int` takes its length from an array, and a `List[Int]` is not one
+```
+
 A value takes at most 8 MiB (8388608 bytes, a `[1048576]Int`): an
 array, an object or an enum, and each instance of a generic type or
 function, for the arrays it makes and, for a type, for itself. A
@@ -2369,6 +2408,76 @@ sub main()
 3 anon 5 1 0 2
 ```
 
+**`.(fields)` builds the object its place expects.** Where an object
+type `T` is expected, `.(args)` is `T(args)`: `T` is the expected type
+with any `?` or `!` taken off, so a `T?` or a `T!` builds a `T`. It
+takes exactly the arguments `T(...)` takes, by the same rules and with
+the same messages: fields by name with defaults left out, the one field
+of a one-field object by position (`.(3.5)` where a `Meters` goes),
+`name:`, and `..p`. It is resolved where a variant's `.red` and
+`.rect(w: 2, h: 5)` are ([Enums](#enums)): a typed binding, an argument,
+a result, a field, an element of a typed array (`[_]Item` included) or
+of a List made with `List([...])`, an assignment to a typed place, and
+beside `==`. The type comes only from there, never from the fields
+named or from a spread. A generic function's `T` gives it as it gives
+`.red` one: once fixed, by an explicit `[Pos]`, by an argument before
+or after it (`two(.(x: 1), Pos(x: 2))`), or by the type the call's
+result goes to (`p: Pos = same(.(x: 1))`); a `T` nothing fixes gives
+none. A generic instance is built as it is expected: `.(a: 1, b: 2.5)`
+where a `Pair[Int, Float]` goes.
+
+```rig
+obj Item
+  weight: Int
+  value: Int
+
+obj Meters
+  value: Float
+
+obj Tagged
+  pos: Item
+  tag: Meters
+
+fun total(items: []Item) -> Int
+  t = 0
+  for i in items
+    t += i.value
+  t
+
+sub main()
+  items: [3]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4), .(weight: 4, value: 5)]
+  more = List[Item]([.(weight: 5, value: 7)])
+  !more.push(.(weight: 2, value: 3))
+  t: Tagged = .(pos: .(weight: 1, value: 2), tag: .(3.5))
+  print(total(?items[..]), total(?more[..]), t.tag.value)
+```
+
+```output
+10 10 3.5
+```
+
+With no expected type, `.(...)` is rejected as `.red` is, and where the
+type expected is no object (an `Int`, an enum, a built-in such as `List`
+or `Map`) it is rejected too; a box or a shared handle of an object is
+made with its sigil, `^.(...)` or `*.(...)`. A `List[T]` is no array, so
+`items: List[Item] = [.(weight: 1, value: 1)]` is a type mismatch, whose
+message names both forms that hold the rows: `items: [_]Item = [...]` on
+the stack, and `List[Item]([...])` on the heap (see [List](#list)).
+
+```rig reject
+obj Item
+  weight: Int
+  value: Int
+
+sub main()
+  x = .(weight: 1, value: 1)
+  print(x.weight)
+```
+
+```error
+`.(...)` needs a known object type; write `Type(...)` or annotate the binding
+```
+
 **Object update** copies a stored value with the fields named set:
 `Point(x: 3, ..p)` ([docs/design/options.md](docs/design/options.md),
 "Object update"). The spread is a name, self, or a field path of exactly the type
@@ -2810,7 +2919,8 @@ A payload variant is constructed with its fields named, like an object,
 and a variant with exactly one field also takes it by position:
 `.circle(2)` is `.circle(radius: 2)`. A pattern binds the fields in
 order (`.circle(r) =>`). Enums have no constructor call (`Shape(...)`
-is an error), and compare with `==` ([§5](#operators)). A plain enum's variants may take
+is an error), and compare with `==` ([§5](#operators)). Where an object
+is expected, `.(fields)` builds it the same way ([Objects](#objects)). A plain enum's variants may take
 explicit values (`ok = 200`): constant integers from 0 to 4294967295,
 no two the same, where a variant without one takes the value after the
 previous variant's (the first, 0). Payload and generic enums take no
@@ -11044,7 +11154,7 @@ when they all move to the heap: a short-lived List of a few elements
 then makes no allocation at all. `n` is a constant from 1 to 1024. It
 has every member a `List[T]` has, and is a type of its own:
 `List[Int, inline: 4]` is not `List[Int]`, nor `List[Int, inline: 8]`,
-so a function that takes one names it (or a slice, `?[T]`). A move of
+so a function that takes one names it (or a slice, `[]T`). A move of
 such a List copies its inline elements; a view of one points into the
 List, which stays in place because the view leaves it read-only.
 
