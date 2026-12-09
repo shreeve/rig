@@ -1111,3 +1111,26 @@ It prints a line for what it leaves to you:
 A type's own member by one of these names is unchanged: `Int.max` is
 still the largest `Int`, and `time.Duration.max()` the longest
 `Duration`.
+
+### Every match arm takes `=>`
+
+An arm is `pattern => body`, and its body is a statement on its line or
+a block below it ([SPEC](../SPEC.md#match)). An arm whose block is
+below it now writes `=>` after its pattern too; without it, the arm is
+rejected: "an arm takes `=>` after its pattern: write `.plus =>`". The
+script puts ` =>` at the end of each such arm's pattern, after its
+alternatives and its guard and before a comment:
+
+| 0.4 | 0.5 |
+|---|---|
+| `.plus` with its block below | `.plus =>` with its block below |
+| `n if n > 0  # positive` | `n if n > 0 =>  # positive` |
+| `.a, .b` | `.a, .b =>` |
+
+It finds the arms in Rig's own token stream, read with `rig tokens`
+(the `rig` that `RIG` names, else the checkout's `bin/rig`, else the one
+on `PATH`), so text in a string, a template, or a comment is never
+taken for an arm. A line the lexer rejects is skipped; where it may be
+an arm with its block below it, the script prints a `MANUAL` line for
+it. No program's meaning changes: only the syntax
+does.
