@@ -325,7 +325,7 @@ test "taken cell holder views", release: true, '''
     touch(!k)
     touch(!k)
   match mk()
-    .a(c)
+    .a(c) =>
       touch(!c)
       f = |?c| c.hits.get()
       print(f())
@@ -1567,7 +1567,7 @@ test "value tails leave", '''
 
   fun last_match(k: Int) -> D
     match k
-      1
+      1 =>
         d = mk(6)
         d
       _ => mk(7)
@@ -1611,7 +1611,7 @@ test "value tails leave", '''
   else
     mk(21)
   z = match 1
-    1
+    1 =>
       d = mk(22)
       d
     _ => mk(23)

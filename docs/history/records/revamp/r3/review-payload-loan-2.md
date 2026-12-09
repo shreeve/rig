@@ -49,7 +49,7 @@ fun mk(p: !P) -> H from p
 sub main()
   p = P(t: Text("hello"))
   match mk(!p).e
-    .a(w)
+    .a(w) =>
       r = ?w.t[1..]
       w.t = Text("other")
       print(r)
@@ -149,7 +149,7 @@ sub main()
   i = In.a(!q)
   o = Out.a(!i)
   match o
-    .a(w)
+    .a(w) =>
       match w
         .a(k) => print(k.t)
         .z => pass

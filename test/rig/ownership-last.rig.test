@@ -87,7 +87,7 @@ test "last match payload read before its arm writes", "2 1"
   v: List[Item] = List()
   !v.push(Item(n: 1))
   match find(!v)
-    .found(it)
+    .found(it) =>
       k = it.n
       !v.push(Item(n: k))
     .missing => print("none")

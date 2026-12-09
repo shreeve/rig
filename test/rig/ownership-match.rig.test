@@ -61,7 +61,7 @@ test "match arm statement liveness", '''
     .point => pass
   y = !v
   match ?y[0]
-    .circle(r)
+    .circle(r) =>
       print("block", r, grow(!v), r)
     .point => pass
   print(v.len)
@@ -130,7 +130,7 @@ fail "match branch copies write view", "21:10: cannot make a view of `getw(!x) i
 
   sub bare_write_views(a: !E, b: !E, c: Bool)
     match (a if c else b)
-      .a(r)
+      .a(r) =>
         s = ?r.v[..]
         match !a
           .a(r2) => !r2.v.push(1)
@@ -178,7 +178,7 @@ fail "match captured payload move", "cannot move captured resource `e`", "cannot
   e2: E = .full(c: *Cell(2))
   g = *|<e2|
     match e2
-      .full(c)
+      .full(c) =>
         <c
       .empty => print(0)
     print("matched")
@@ -231,7 +231,7 @@ test "match consume", '''
 
   p: Pair = .two(a: *B(n: 1), b: *B(n: 2))
   match <p
-    .two(:a, :b)
+    .two(:a, :b) =>
       keep(<a)
       print("arm end", b.n)
     .one(a) => keep(<a)
@@ -281,7 +281,7 @@ test "match consume binding writes", '''
 
   s: Slot = .full(b: B(n: 1))
   match <s
-    .full(b)
+    .full(b) =>
       !b.bump()
       b.n += 10
       print(b.n)
@@ -349,7 +349,7 @@ fail "match field overwrite while payload live", "cannot assign to `h.s` while a
 
   sub clear(h: !Slot)
     match h
-      .full(t)
+      .full(t) =>
         h = .empty
         print(t.v[0])
       .empty => print("empty")
@@ -358,7 +358,7 @@ fail "match field overwrite while payload live", "cannot assign to `h.s` while a
   !t0.v.push(1)
   h = Holder(s: .full(*<t0))
   match h.s
-    .full(t)
+    .full(t) =>
       h.s = .empty
       print(t.v[0])
     .empty => print("empty")
@@ -389,7 +389,7 @@ fail "match field payload move", "cannot move `t` out of `h.s`", "cannot drop `t
     .empty => print("empty")
   o = Outer(h: Holder(s: .full(*Tok(n: 2))))
   match o.h.s
-    .full(t)
+    .full(t) =>
       <t
     .empty => print("empty")
 
@@ -419,7 +419,7 @@ fail "match field payload through view", "cannot move out of `t`: it is a view o
   peek(?h)
   sh = *Holder(s: .full(*Tok(n: 2)))
   match sh.s
-    .full(t)
+    .full(t) =>
       <t
     .empty => print("empty")
 
@@ -611,27 +611,27 @@ test "match made part cell holder", '''
     [E.a(c: *Counter(hits: Cell(n)))]
 
   match H(e: E.a(c: *Counter(hits: Cell(0)))).e
-    .a(c)
+    .a(c) =>
       !(+c).hit()
       print(c.hits.get())
     .b => pass
   match mkh(3).e
-    .a(c)
+    .a(c) =>
       !(+c).hit()
       print(c.hits.get())
     .b => pass
   match [E.a(c: *Counter(hits: Cell(5))), E.b][0]
-    .a(c)
+    .a(c) =>
       !(+c).hit()
       print(c.hits.get())
     .b => pass
   match mk(7)[0]
-    .a(c)
+    .a(c) =>
       !(+c).hit()
       print(c.hits.get())
     .b => pass
   match H(e: E.a(c: *Counter(hits: Cell(0)))).e
-    .a(c)
+    .a(c) =>
       !(+c).hits.set(2)
       print(c.hits.get())
     .b => pass
@@ -679,7 +679,7 @@ test "match made write view passed on", release: true, '''
   f = E.a(r: Res(n: 2, t: String("y")))
   c = e == f
   match (!e if c else !f)
-    .a(r)
+    .a(r) =>
       r.n += 1
       !r.t.add("!")
     .b => pass
@@ -816,14 +816,14 @@ test "match payload by name", release: true, '''
 
   x: Bag = .three(a: *B(n: 1), label: String("one"), xs: List())
   match <x
-    .three(:a)
+    .three(:a) =>
       keep(<a)
       print("arm end")
     _ => pass
   print("after 1")
   y: Bag = .three(a: *B(n: 2), label: String("two"), xs: List())
   match <y
-    .three(xs: v, label: t)
+    .three(xs: v, label: t) =>
       print(t, v.len)
       print("arm end")
     _ => pass
@@ -850,7 +850,7 @@ test "match payload by name", release: true, '''
   print(res(?f, ?dr).t)
   # A write match on owning fields, by name.
   match !g
-    .three(label: t, :a)
+    .three(label: t, :a) =>
       t = String("changed")
       a = *B(n: 6)
     _ => pass
@@ -914,7 +914,7 @@ test "match payload move with plain sibling", '''
   rc = *Wrap(payload: 5)
   s: Slot = .tagged(box: <rc, tag: 9)
   match <s
-    .tagged(:box, :tag)
+    .tagged(:box, :tag) =>
       print(tag)
       eat(<box)
     .empty => print(0)
@@ -1102,7 +1102,7 @@ test "match payload view in arm", '''
 
   sub local(h: ?H)
     match h.e
-      .a(r)
+      .a(r) =>
         w = ?r
         print(clobber(3000))
         print(w.n, w.t)
@@ -1433,15 +1433,15 @@ fail "match payload write view twice", "17:14: cannot change `h` while a write v
   !x.v.push(1)
   h: Hold = .has(<x)
   match !h
-    .has(a)
+    .has(a) =>
       for n in ?a.v
         match !h
-          .has(b)
+          .has(b) =>
             b.v = List()
-          .none_
+          .none_ =>
             print("n")
         print(n)
-    .none_
+    .none_ =>
       print("none")
 
 fail "match read payload assign", "11:5: cannot assign to `r`: it is a copy of a field of `c`; to change the field in place, match with `match !c`", "16:5: cannot assign to `r`: it is a read view of a field of `c`; to change the field in place, match with `match !c`"
@@ -1454,12 +1454,12 @@ fail "match read payload assign", "11:5: cannot assign to `r`: it is a copy of a
 
   c: Shape = .circle(r: 1)
   match c
-    .circle(r)
+    .circle(r) =>
       r += 1
       print(r)
     .square(s) => print(s)
   match ?c
-    .circle(r)
+    .circle(r) =>
       r = 5
       print(r)
     .square(s) => print(s)
@@ -1532,7 +1532,7 @@ test "match subject view ends with bindings", '''
 
   sub prune(t: !Tree)
     match !t
-      .node(:l)
+      .node(:l) =>
         l = ^Tree.leaf(v: 7)
         t = .leaf(v: 5)
       .leaf(v) => v += 1
@@ -1544,7 +1544,7 @@ test "match subject view ends with bindings", '''
 
   t: Tree = .node(l: ^Tree.leaf(v: 1), r: ^Tree.leaf(v: 3))
   match !t
-    .node(:l)
+    .node(:l) =>
       l = ^Tree.leaf(v: 7)
       t = .leaf(v: 4)
     .leaf(v) => v += 1
@@ -1564,14 +1564,14 @@ fail "match subject reassign while binding live", "11:5: cannot reassign `t` whi
 
   t: Tree = .node(l: ^Tree.leaf(v: 1), r: ^Tree.leaf(v: 3))
   match !t
-    .node(:l)
+    .node(:l) =>
       t = .leaf(v: 4)
       l = ^Tree.leaf(v: 7)
-    .leaf(v)
+    .leaf(v) =>
       t = .leaf(v: 9)
       v += 1
   match ?t
-    .node(:l)
+    .node(:l) =>
       t = .leaf(v: 4)
       print(l)
     _ => print("x")
@@ -1734,7 +1734,7 @@ fail "match write binding excludes", "11:11: cannot use `c` while a write view o
 
   c: Shape = .circle(r: 1)
   match !c
-    .circle(r)
+    .circle(r) =>
       print(c)
       r += 1
     _ => print("x")
@@ -1774,7 +1774,7 @@ test "match write payload", '''
   sub grow(s: !Shape)
     match !s
       .circle(r) => r += 1
-      .rect(:w, :h)
+      .rect(:w, :h) =>
         w *= 2
         h = 10
 
@@ -1795,7 +1795,7 @@ test "match write payload", '''
   print(b)
   s: Slot = .full(b: *B(n: 1), v: List())
   match !s
-    .full(b: h, :v)
+    .full(b: h, :v) =>
       h = *B(n: 2)
       !v.push(7)
     .empty => print("empty")
@@ -1897,7 +1897,7 @@ test "match write payload view ends", release: true, '''
   sub texts()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         r = ?t[1..]
         print(r)
         !t.add("!")
@@ -1914,7 +1914,7 @@ test "match write payload view ends", release: true, '''
     !v.push(1)
     e = V.a(<v)
     match !e
-      .a(xs)
+      .a(xs) =>
         r = ?xs
         print(r.len)
         !xs.push(2)
@@ -1927,7 +1927,7 @@ test "match write payload view ends", release: true, '''
   sub boxed()
     e = B.a(^String("box"))
     match !e
-      .a(b)
+      .a(b) =>
         s = keep(?b[1..])
         print(s)
         b = ^String("new")
@@ -1938,7 +1938,7 @@ test "match write payload view ends", release: true, '''
   sub parts()
     e = S.a(P(t: String("part"), xs: List()))
     match !e
-      .a(p)
+      .a(p) =>
         s = ?p.t[1..]
         print(s)
         !p.t.add("s")
@@ -1951,7 +1951,7 @@ test "match write payload view ends", release: true, '''
   sub whole()
     e = E.a(String("whole"))
     match !e
-      x
+      x =>
         r = ?x
         print(r)
         x = E.b
@@ -1960,9 +1960,9 @@ test "match write payload view ends", release: true, '''
   sub nested()
     e = O.a(E.a(String("in")))
     match !e
-      .a(i)
+      .a(i) =>
         match !i
-          .a(t)
+          .a(t) =>
             s = ?t[1..]
             print(s)
             !t.add("ner")
@@ -1972,7 +1972,7 @@ test "match write payload view ends", release: true, '''
 
   sub param(e: !E)
     match !e
-      .a(t)
+      .a(t) =>
         s = text.trim(?t)
         print(s)
         !t.add("+")
@@ -1981,7 +1981,7 @@ test "match write payload view ends", release: true, '''
   sub subjects()
     e = ^E.a(String("boxed"))
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         print(s)
         !t.add("!")
@@ -1989,14 +1989,14 @@ test "match write payload view ends", release: true, '''
     f = E.a(String("held"))
     w = !f
     match !w
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         print(s)
         !t.add("!")
       .b => pass
     h = HE(e: E.a(String("field")))
     match !h.e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         print(s)
         !t.add("!")
@@ -2006,7 +2006,7 @@ test "match write payload view ends", release: true, '''
   sub forms()
     e = E.a(String("k=v"))
     match !e
-      .a(t)
+      .a(t) =>
         f = |?t| t.len
         print(f())
         !t.add("1")
@@ -2112,7 +2112,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub slice()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2121,7 +2121,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub argument()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         s = keep(?t[1..])
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2130,7 +2130,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub whole()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         r = ?t
         !t.add("x")
         print(r)
@@ -2139,7 +2139,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub reassign()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         s = keep(?t[1..])
         t = String("other")
         print(s)
@@ -2147,7 +2147,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
 
   sub param(e: !E)
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2156,7 +2156,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub boxed_subject()
     e = ^E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2165,7 +2165,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub named()
     e = N.a(t: String("hello"), n: 1)
     match !e
-      .a(t: x)
+      .a(t: x) =>
         s = ?x[1..]
         !x.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2174,7 +2174,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub box_payload()
     e = B.a(^String("hello"))
     match !e
-      .a(b)
+      .a(b) =>
         s = keep(?b[1..])
         b = ^String("other")
         print(s)
@@ -2185,7 +2185,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
     !v.push(1)
     e = V.a(<v)
     match !e
-      .a(xs)
+      .a(xs) =>
         r = ?xs
         !xs.push(2)
         print(r.len)
@@ -2197,7 +2197,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub struct_payload()
     e = S.a(P(t: String("hello"), xs: List()))
     match !e
-      .a(p)
+      .a(p) =>
         s = ?p.t[1..]
         !p.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2209,7 +2209,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub catch_all()
     e = E.a(String("hello"))
     match !e
-      x
+      x =>
         r = ?x
         x = E.b
         print(r)
@@ -2217,9 +2217,9 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub nested()
     e = O.a(E.a(String("hello")))
     match !e
-      .a(i)
+      .a(i) =>
         match !i
-          .a(t)
+          .a(t) =>
             s = ?t[1..]
             !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
             print(s)
@@ -2229,7 +2229,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub read_call()
     e = E.a(String("  hello  "))
     match !e
-      .a(t)
+      .a(t) =>
         s = text.trim(?t)
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2239,7 +2239,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
     e = E.a(String("hello"))
     w = !e
     match !w
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2248,7 +2248,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
   sub field_subject()
     h = HE(e: E.a(String("hello")))
     match !h.e
-      .a(t)
+      .a(t) =>
         s = ?t[1..]
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2256,13 +2256,13 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
 
   sub bare_argument(e: !E, f: !V)
     match !e
-      .a(t)
+      .a(t) =>
         s = keep(?t[1..])
         t = String("other")
         print(s)
       .b => pass
     match !f
-      .a(xs)
+      .a(xs) =>
         s = keepv(?xs[..])
         !xs.push(2)
         print(s)
@@ -2305,7 +2305,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
   sub capture()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         f = |?t| t.len
         !t.add("x")
         print(f())
@@ -2314,7 +2314,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
   sub loop_over()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         for c in ?t[..]
           !t.add("x")
           print(c)
@@ -2323,7 +2323,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
   sub if_as()
     e = E.a(String("k=v"))
     match !e
-      .a(t)
+      .a(t) =>
         if text.cut(?t, "=") as kv
           !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
           print(kv.after)
@@ -2332,7 +2332,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
   sub stored()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         h = H(s: ?t[1..])
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(h.s)
@@ -2341,7 +2341,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
   sub pushed()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         v: List[?String] = List()
         !v.push(?t[1..])
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -2351,7 +2351,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
   sub method()
     e = ER.a(R(t: String("hello")))
     match !e
-      .a(r)
+      .a(r) =>
         s = r.head()
         !r.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
@@ -2360,7 +2360,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
   sub optional()
     e = E.a(String("hello"))
     match !e
-      .a(t)
+      .a(t) =>
         o: (?String)? = ?t
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(o)
@@ -2405,7 +2405,7 @@ test "match write payload views", '''
 
   sub grow(e: !E)
     match !e
-      .a(r) if r.n > 0
+      .a(r) if r.n > 0 =>
         r.n += 10
         !r.t.add("!")
       .a(r) => r.n = 0

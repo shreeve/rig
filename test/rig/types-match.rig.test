@@ -29,7 +29,7 @@ fail "match arm value is assignment", "11:7: type mismatch: expected `Int`, got 
 
   fun broken(op: Op) -> Int
     match op
-      .a
+      .a =>
         x = 5
       .b => 7
 
@@ -992,7 +992,7 @@ test "a pattern binds fields by name", '''
     if m matches .named(:label, :n)
       print(label, n)
     match !m
-      .named(:label)
+      .named(:label) =>
         label = String("wide")
       _ => pass
     if <m matches .named(:label)

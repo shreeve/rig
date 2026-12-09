@@ -61,7 +61,7 @@ test "generic closure passes match binding capture", "4 x"
 
   sub poke[T](g: !G[T], f: sub(?T))
     match !g
-      .a(x)
+      .a(x) =>
         h = |?x, ?f| f(x)
         h()
       .b => pass
@@ -503,7 +503,7 @@ test "generic view field guard", '''
 
   fun g[T](w: ?V[T], u: ?V[T]) -> Int
     match w.r
-      .some(v) if look(?v) == 1
+      .some(v) if look(?v) == 1 =>
         a = spill(7)
         k = match u.r
           .some(q) => look(?q)
@@ -557,14 +557,14 @@ test "generic view field subject", '''
 
   fun f[T](w: ?V[T]) -> Int
     match w.r
-      .some(v)
+      .some(v) =>
         k = clobber(100)
         look(?v) + k - 101
       .nothing => 0
 
   fun g[T](w: ?V[T]) -> Int
     match w.r
-      .some(v) if clobber(1) == 2 and look(?v) == 1
+      .some(v) if clobber(1) == 2 and look(?v) == 1 =>
         k = clobber(200)
         look(?v) + k - 200
       _ => 0
@@ -572,7 +572,7 @@ test "generic view field subject", '''
   fun h[T](a: ?Opt[T], b: ?Opt[T]) -> Int
     arr = [a, b]
     n = match arr[1]
-      .some(v) if look(?v) == 1
+      .some(v) if look(?v) == 1 =>
         k = clobber(300)
         look(?v) + k - 300
       _ => 0

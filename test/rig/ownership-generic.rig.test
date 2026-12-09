@@ -679,20 +679,20 @@ fail "generic payload view moved", "24:23: cannot move out of `v`: it is a view 
 
   fun returned[T](o: ?Opt[T], o2: ?Opt[T], c: Bool, d: T) -> T
     match (o if c else o2)
-      .some(v)
+      .some(v) =>
         return v
       .nothing => <d
 
   fun dropped[T](w: ?W[T], d: T) -> T
     match getw(w).o
-      .some(v) if true
+      .some(v) if true =>
         <v
         <d
       _ => <d
 
   fun whole[T](w: ?W[T]) -> Opt[T]
     match getw(w).o
-      x
+      x =>
         return x
 
   o: Opt[Int] = .some(v: 1)
@@ -1515,7 +1515,7 @@ test "generic plain narrows else if, a guard, a while, and an arm", "1 2 3 0 1 2
 
   fun h[T](x: T, n: Int) -> Int
     match n
-      0 if $plain(T)
+      0 if $plain(T) =>
         y = x
         _ = y
         return 1

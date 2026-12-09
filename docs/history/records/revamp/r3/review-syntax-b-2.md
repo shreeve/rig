@@ -54,7 +54,7 @@ enum E
 sub main()
   e = E.a(Text("hello"))
   match !e
-    .a(t)
+    .a(t) =>
       s = ?t[1..]
       for _ in 0..50
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")

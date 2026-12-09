@@ -799,7 +799,7 @@ test "audit-fuzz-pf2-accepted-93a212d1be", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -1186,7 +1186,7 @@ test "audit-fuzz-pf2-accepted-9f4fa6b95b", '''
       i3 += 1
     print("lv", v2)
     match b0
-      m4 if m4 < (-3)
+      m4 if m4 < (-3) =>
         print((-5))
         for i5 in (-1)..0
           print(i5)
@@ -1220,7 +1220,7 @@ test "audit-fuzz-pf2-accepted-9f4fa6b95b", '''
           while w11 < 0 : w11 += 1
             c0 = ((17 / 7) / 5) % 1000
             print(((4 + (-2)) + (b0 - 8)))
-      _
+      _ =>
         w12 = 0
         while w12 < 2 : w12 += 1
           w13 = 0
@@ -1239,33 +1239,33 @@ test "audit-fuzz-pf2-accepted-9f4fa6b95b", '''
           c0 = ((a0 + b0) * (b0 % 2)) % 1000
         print(((c0 * b0) - (b0 + b0)))
         match (a0 + 18)
-          7, 10
+          7, 10 =>
             match (a0 / 7)
-              7..8
+              7..8 =>
                 c0 += ((-9) - a0)
                 c0 = c0 % 1000
                 a0 += (-6)
                 a0 = a0 % 1000
-              -3
+              -3 =>
                 b0 += (0 * b0)
                 b0 = b0 % 1000
                 b0 -= (a0 * ((-6) - a0))
                 b0 = b0 % 1000
-              m14 if m14 < 12
+              m14 if m14 < 12 =>
                 print(((c0 / 7) - c0))
                 c0 = (m14 * (a0 * b0)) % 1000
-              _
+              _ =>
                 b0 += c0
                 b0 = b0 % 1000
                 print(((c0 * b0) + (3 - b0)))
                 b0 += ((b0 - (-5)) + (b0 + (-6)))
                 b0 = b0 % 1000
                 print(b0)
-          _
+          _ =>
             match (b0 / 8)
-              m15 if m15 > 14
+              m15 if m15 > 14 =>
                 return 5 if (13 % 1) < (m15 + b0)
-              _
+              _ =>
                 print((((-9) * 15) - (-2)), c0)
                 print(a0)
                 return ((9 / 5) - a0) if (-8) >= (-2)
@@ -1402,7 +1402,7 @@ test "audit-fuzz-pf2-accepted-a4356ecaae", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -1712,7 +1712,7 @@ test "audit-fuzz-pf2-accepted-c157353cf4", '''
   fun hr(e: HR) -> Int
     match <e
       .one(r) => r.look()
-      .two(:a, :b)
+      .two(:a, :b) =>
         print("use", b.id)
         a.look()
       .empty => 0
@@ -2380,7 +2380,7 @@ fail "audit-ownership-d03 match reassign while payload", "cannot reassign `s` wh
 
   s: Slot = .full(t: *Tok(n: 1))
   match s
-    .full(t)
+    .full(t) =>
       s = .empty
       print(t.n)
     _ => print("other")
@@ -2406,7 +2406,7 @@ fail "audit-ownership-d04 match drop while payload", "cannot drop `s` while a re
 
   s: Slot = .full(t: *Tok(n: 1))
   match s
-    .full(t)
+    .full(t) =>
       <s
       print(t.n)
     _ => print("other")
@@ -2432,7 +2432,7 @@ fail "audit-ownership-d05 match write payload then use root", "cannot reassign `
 
   s: Slot = .full(t: *Tok(n: 1))
   match !s
-    .full(t)
+    .full(t) =>
       t = *Tok(n: 2)
       s = .empty
       print(t.n)
@@ -2463,7 +2463,7 @@ test "audit-ownership-d06 match write payload ok", '''
 
   s: Slot = .full(t: *Tok(n: 1))
   match !s
-    .full(t)
+    .full(t) =>
       t = *Tok(n: 2)
     _ => print("other")
   match s
@@ -2497,7 +2497,7 @@ test "audit-ownership-d07 match clone payload store", '''
   keep: List[*Tok] = List()
   s: Slot = .pair(a: *Tok(n: 1), b: *Tok(n: 2))
   match s
-    .pair(:a, :b)
+    .pair(:a, :b) =>
       !keep.push(+a)
       !keep.push(+b)
     _ => print("other")

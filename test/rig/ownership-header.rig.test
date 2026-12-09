@@ -274,7 +274,7 @@ test "header branch read alternatives", release: true, '''
   sub named_branch(a: !W, b: !W, c: Bool)
     t = (!a if c else !b)
     match !t.e
-      .a(r)
+      .a(r) =>
         for i in 0..3
           !r.v.push(i)
       .b => pass
@@ -294,7 +294,7 @@ test "header branch read alternatives", release: true, '''
   g = mk(6)
   h = H(w: <g)
   match (!h).gw()
-    .a(r)
+    .a(r) =>
       for i in 0..2
         !r.v.push(i)
     .b => pass
@@ -404,14 +404,14 @@ test "header branch takes cell holder", '''
     x = E.a(c: *Counter(hits: Cell(40)))
     y = E.b
     match (<x if f else <y)
-      .a(c)
+      .a(c) =>
         !c.hit()
         print(c.hits.get())
       .b => pass
     o: E? = none
     d = E.a(c: *Counter(hits: Cell(50)))
     match (<o) ?? <d
-      .a(c)
+      .a(c) =>
         !c.hit()
         print(c.hits.get())
       .b => pass
@@ -453,7 +453,7 @@ test "header branch takes unique", '''
     x = E.a(d: Die(r: random.Random.seeded(5)))
     y = E.b
     match (<x if f else <y)
-      .a(d)
+      .a(d) =>
         new e = <d
         print((!e.r).next() % 1000 >= 0)
       .b => pass
@@ -836,21 +836,21 @@ test "header place reads cell holder", '''
   sub nested()
     f = F.w(e: E.a(c: *Counter(hits: Cell(0))))
     match f
-      .w(e)
+      .w(e) =>
         match e
           .a(c) => (!(+c)).hit()
           .b => pass
       .z => pass
     match f
-      .w(e)
+      .w(e) =>
         match e
           .a(c) => print(c.hits.get())
           .b => pass
       .z => pass
     match F.w(e: E.a(c: *Counter(hits: Cell(4))))
-      .w(e)
+      .w(e) =>
         match e
-          .a(c)
+          .a(c) =>
             !(+c).hit()
             print(c.hits.get())
           .b => pass
@@ -1765,7 +1765,7 @@ fail "header views keep their places", "22:5: cannot change `v` while a read vie
   sub boxes()
     b = ^E.a(r: Res(n: 2, t: String("b")))
     match b
-      .a(r)
+      .a(r) =>
         <b
         print(r.n)
       .b => pass

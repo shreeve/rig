@@ -1276,7 +1276,7 @@ test "view reached through pointer", '''
 
   fun poke[T](g: !G[T]) -> Int
     match !g
-      .a(x)
+      .a(x) =>
         f = |?x| 2
         f()
       .b => 0
@@ -1448,9 +1448,9 @@ test "view result values", '''
   p = P(n: wr(!y))
   sh = Shape.box(w: (!p).get())
   match sh
-    .box(w)
+    .box(w) =>
       print(p.n, w)
-    _
+    _ =>
       print(0)
   pair: [2]Int = [wr(!y), 0]
   print(pair[0], [(!p).get(), 1][0])
@@ -1472,9 +1472,9 @@ test "view result values", '''
 
   t = wr(!y) if not b else 0
   m = match y
-    3
+    3 =>
       wr(!y)
-    _
+    _ =>
       0
   l: Int = loop
     break wr(!y)
@@ -1588,15 +1588,15 @@ test "while step nested jumps", '''
       defer k += 1000
       k += take(<a)
       match i % 3
-        0
+        0 =>
           for _ in 0..2
             while mk(?v, 0) as g
               continue $outer if g.s[0] > 0
-        1
+        1 =>
           j = 1
           while j < 4: j += odd(j) ?? continue $outer
             j += 1
-        _
+        _ =>
           j = 0
           while j < 3: j += 1
             continue $outer
@@ -1663,9 +1663,9 @@ test "write view copy element", '''
   else
     0
   c = match a[0]
-    3
+    3 =>
       q
-    _
+    _ =>
       0
   print(a[0], a[1], b, c)
 
@@ -1676,9 +1676,9 @@ test "write view copy element", '''
   else
     1
   f = match d[2]
-    6
+    6 =>
       q
-    _
+    _ =>
       2
   print(d[0], d[1], d[2], e, f)
 

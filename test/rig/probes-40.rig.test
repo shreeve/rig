@@ -579,7 +579,7 @@ test "syntax-review-symmetry-p match box write", '''
 
   b = ^E.full(R(n: 1))
   match !b
-    .full(r)
+    .full(r) =>
       r.n = 5
     .empty => print("none")
   match ?b
@@ -671,7 +671,7 @@ test "syntax-review-symmetry-p match write payload", '''
 
   e = E.full(R(n: 1))
   match !e
-    .full(r)
+    .full(r) =>
       r.n = 5
     .empty => print("none")
   match ?e
@@ -1093,7 +1093,7 @@ test "syntax-review-ux-rs1", '''
     first = true
     for t in toks
       match t
-        .num(v)
+        .num(v) =>
           if first
             acc = v
             first = false

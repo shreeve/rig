@@ -25,12 +25,12 @@ test "review-step45-r2-b06 match call write temp", "322"
 
   e = E.a(t: String("hi"))
   match getw(!e, ?String("a"))
-    .a(t) if t.len > 0
+    .a(t) if t.len > 0 =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .a(t)
+    .a(t) =>
       !t.add("?")
-    .b(n)
+    .b(n) =>
       print(n)
   match e
     .a(t) => print(t.len)
@@ -87,12 +87,12 @@ test "review-step45-r2-c03 branch match temp write", "322"
   !v.push(E.a(t: String("hi")))
   c = v.len == 1
   match (!v[idx(?String("a"))] if c else !v[0])
-    .a(t) if t.len > 0
+    .a(t) if t.len > 0 =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .a(t)
+    .a(t) =>
       !t.add("?")
-    .b(n)
+    .b(n) =>
       print(n)
   match v[0]
     .a(t) => print(t.len)
@@ -819,12 +819,12 @@ test "review-step45-r24 match write elem field header temp", "322"
   v: List[S] = List()
   !v.push(S(e: E.a(t: String("hi"))))
   match !v[idx(?String("a"))].e
-    .a(t) if t.len > 0
+    .a(t) if t.len > 0 =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .a(t)
+    .a(t) =>
       !t.add("?")
-    .b(n)
+    .b(n) =>
       print(n)
   match v[0].e
     .a(t) => print(t.len)

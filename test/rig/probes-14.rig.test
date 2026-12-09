@@ -17,7 +17,7 @@ fail "r3-s36-views-text st03 payload copy keeps view", "cannot change `t` while 
   t = String("abc")
   h: H = .has(s: ?t[..])
   match h
-    .has(s)
+    .has(s) =>
       w = s
       <h
       !t.add("d")
@@ -132,7 +132,7 @@ fail "r3-s36-n07 match box payload reassign", "cannot reassign `b` while a read 
   !v.push(1)
   b = ^Sh.circle(<v)
   match ?b
-    .circle(r)
+    .circle(r) =>
       b = ^Sh.dot
       print(r.len)
     .dot => print("dot")
@@ -319,7 +319,7 @@ test "r3-s36-n31 match arm block local tail", '''
 
   k = 0
   x = match k
-    0
+    0 =>
       r = R(n: 1)
       r
     _ => R(n: 2)

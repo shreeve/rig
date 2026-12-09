@@ -7,7 +7,7 @@ the retired list."
 ## Rig today: the full match (compiles and runs on Rig main, sanitizer-clean)
 ```rig
 match <entry.state
-  .ready(r)
+  .ready(r) =>
     if <r as rendered
       !@retired.push(<rendered.image)
   _ => pass

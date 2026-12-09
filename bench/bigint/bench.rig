@@ -158,16 +158,16 @@ fun big_int_set_string(s: ?String) -> BigInt?
     if i < s.len
       # possibly one of 0b, 0B, 0o, 0O, 0x, 0X
       match s[i]
-        0x62, 0x42
+        0x62, 0x42 =>
           base = 2
           prefix = LOWER_B
-        0x6F, 0x4F
+        0x6F, 0x4F =>
           base = 8
           prefix = LOWER_O
-        0x78, 0x58
+        0x78, 0x58 =>
           base = 16
           prefix = LOWER_X
-        _
+        _ =>
           base = 8
           prefix = DIGIT_0
       count = 0  # prefix is not counted

@@ -351,7 +351,7 @@ r = <__res.1          # declare or assign; an assigned name drops its old value
 - **Owned and read results** need nothing new. They are exactly
   ```rig
   match f(x)
-    .results(q, r)
+    .results(q, r) =>
       ...
   ```
   over a one-variant enum. The rest of the block is the arm, and a

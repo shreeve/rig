@@ -1184,7 +1184,7 @@ test "review-loop-lowering-gen5-s11-0001", '''
     y0 = D(n: 0 + c0)
     print("b0", c0, h0.n)
     $a: match c0
-      _
+      _ =>
         c1 = 0
         p1 = 0
         $a: while c1 < 2: c1 = st(1, c1)
@@ -1196,7 +1196,7 @@ test "review-loop-lowering-gen5-s11-0001", '''
           _ = p1
           print("b1", c0, c1)
           $a: match c1
-            _
+            _ =>
               z2 = "ab"
               p2 = 0
               $a: for ch2, c2 in z2
@@ -1735,7 +1735,7 @@ test "review-loop-lowering-gen5-s11-1103", '''
     defer print("d0", c0)
     print("b0", c0, x0)
     $w0: match c0
-      _
+      _ =>
         c1 = 0
         p1 = 0
         r1 = 0
@@ -2084,7 +2084,7 @@ test "review-loop-lowering-gen5-s23-d3-0000", '''
     _ = ch0
     print("b0", c0)
     $a: match c0
-      _
+      _ =>
         o1 = ints(1)
         c1 = 0
         p1 = 0
@@ -2100,7 +2100,7 @@ test "review-loop-lowering-gen5-s23-d3-0000", '''
           defer print("od1", sv1[0])
           print("b1", c0, c1, h1)
           $a: match c1
-            _
+            _ =>
               c2 = 0
               p2 = 0
               while c2 < 2 and (gate(c0 == 1 and c1 == 1 and c2 == 1) ?? return) > 0: c2 = st(2, c2)
@@ -2266,7 +2266,7 @@ test "review-loop-lowering-gen5-s23-d3-1250", '''
       _ = p1
       print("b1", c0, c1, h1)
       $a: match c1
-        _
+        _ =>
           o2 = ints(1)
           c2 = 0
           p2 = 0
@@ -3965,14 +3965,14 @@ test "review-never-data-1-a06 enum payload", "9"
 
   e = *E.a(c: Cell(1))
   match !e
-    .a(c)
+    .a(c) =>
       !c.set(9)
-    .b
+    .b =>
       pass
   match e
-    .a(c)
+    .a(c) =>
       print(c.get())
-    .b
+    .b =>
       pass
 
 test "review-never-data-1-a11 generic struct cell", "7"
@@ -4049,15 +4049,15 @@ test "review-never-data-1-a17 match payload view", "1"
 
   e = *E.a(k: Counter())
   match !e
-    .a(k)
+    .a(k) =>
       !k.hit()
       !k.hit()
-    .b
+    .b =>
       pass
   match !e
-    .a(k)
+    .a(k) =>
       !k.hit()
-    .b
+    .b =>
       pass
   print(1)
 

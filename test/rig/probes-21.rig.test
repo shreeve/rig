@@ -1450,7 +1450,7 @@ test "review-enumtext-match-payload", '''
 
   sub recolor(s: !Shape)
     match !s
-      .circle(c)
+      .circle(c) =>
         print(c.text)
         c = .blue
       _ => pass

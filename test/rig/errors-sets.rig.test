@@ -840,17 +840,17 @@ test "sets a catch-all of `error` is a view of the error matched", "1 2 1"
   a: error = mk(1)
   r = 0
   match a
-    y
+    y =>
       r = look(?y)
   w = 0
   match !a
-    y
+    y =>
       w = poke(!y)
   h = 0
   match H(f: +a).f
-    X.two
+    X.two =>
       h = 5
-    y
+    y =>
       h = look(y)
   print(r, w, h)
 
@@ -876,22 +876,22 @@ test "sets a guarded catch-all and set arm of `error` read the error matched", "
   a: error = mk(1)
   r = 0
   match a
-    y if look(?y) == 1
+    y if look(?y) == 1 =>
       r = look(?y)
-    _
+    _ =>
       r = -1
   g = 0
   match a
-    k: X if look(?k) == 1
+    k: X if look(?k) == 1 =>
       g = look(?k)
-    _
+    _ =>
       g = -1
   f = 0
   b: error = mk(2)
   match b
-    k: X if look(?k) == 1
+    k: X if look(?k) == 1 =>
       f = 1
-    _
+    _ =>
       f = 0
   print(r, g, f)
 
@@ -920,11 +920,11 @@ test "sets a guarded set arm of a match that takes an error binds it", '''
   for n in [1, 2, 0]
     a: error = mk(n)
     match <a
-      k: X if look(?k) == 1 and n > 0
+      k: X if look(?k) == 1 and n > 0 =>
         print(k)
-      g: F if n > 1
+      g: F if n > 1 =>
         print(g)
-      _
+      _ =>
         print(0)
 
 fail "sets returned error of another set", "8:10: `e` is an `AB` error, which `Other`, the error set `f` declares, does not hold"

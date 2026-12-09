@@ -1423,7 +1423,7 @@ test "review-while-step-2-gen2-matchvalue-catchbreak-catchbreak", '''
       k += take(<b)
       w = match m
         1 => 10
-        2
+        2 =>
           continue $outer if i % 2 == 0
           20
         _ => 30
@@ -1548,7 +1548,7 @@ test "review-while-step-2-gen2-matchvalue-catchbreak-plain", '''
       k += take(<b)
       w = match m
         1 => 10
-        2
+        2 =>
           continue $outer if i % 2 == 0
           20
         _ => 30
@@ -1673,7 +1673,7 @@ test "review-while-step-2-gen2-matchvalue-catchnone-catchbreak", '''
       k += take(<b)
       w = match m
         1 => 10
-        2
+        2 =>
           continue $outer if i % 2 == 0
           20
         _ => 30
@@ -1798,7 +1798,7 @@ test "review-while-step-2-gen2-matchvalue-catchnone-plain", '''
       k += take(<b)
       w = match m
         1 => 10
-        2
+        2 =>
           continue $outer if i % 2 == 0
           20
         _ => 30
@@ -1923,7 +1923,7 @@ test "review-while-step-2-gen2-matchvalue-plain-catchbreak", '''
       k += take(<b)
       w = match m
         1 => 10
-        2
+        2 =>
           continue $outer if i % 2 == 0
           20
         _ => 30
@@ -1963,12 +1963,12 @@ fail "review-while-step-gen-catchbreak-match-grow", "cannot change `v` while a r
   $outer: while (mkf(?v, n) catch break) as h: k += h.s[0]
     n += 1
     match n
-      1
+      1 =>
         j = 0
         while j < 2: j += 1
           grow(!v)
           continue $outer
-      _
+      _ =>
         grow(!v)
   print(k, n)
 
@@ -2004,12 +2004,12 @@ test "review-while-step-gen-catchbreak-match-read", "4004 4"
   $outer: while (mkf(?v, n) catch break) as h: k += h.s[0]
     n += 1
     match n
-      1
+      1 =>
         j = 0
         while j < 2: j += 1
           k += 1000
           continue $outer
-      _
+      _ =>
         k += 1000
   print(k, n)
 

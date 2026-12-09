@@ -165,10 +165,10 @@ if foto as f
 
 ```rig
 match spon                                                        # [M]
-  "crossover"
+  "crossover" =>
     groups = ["crossover", "visa", "microsoft", "hp", "adc", "pure", "retail"]
     spon = pick(groups, grup, spon)
-  "powerme", "doterra"
+  "powerme", "doterra" =>
     spon = pick(["doterra", "powerme"], grup, spon)
 
 # Every group when `grup` is missing or "all", `grup` when it is one of

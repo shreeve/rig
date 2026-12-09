@@ -573,7 +573,7 @@ test "scope after nested blocks", '''
   fun pick(c: Color) -> Int
     match c
       .red => 1
-      .green
+      .green =>
         k = 2
         k
 
@@ -1690,9 +1690,9 @@ test "generic object holds an optional view of itself", '''
     while cur as at
       n += 1
       match at
-        .link(:prev)
+        .link(:prev) =>
           cur = prev
-        .stop
+        .stop =>
           cur = none
     n
 

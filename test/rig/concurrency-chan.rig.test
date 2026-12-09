@@ -591,7 +591,7 @@ test "chan made in a variant payload", seeds: 20, "7"
   sub run()!
     l = Link.ch(c: *Chan[Int](2))
     match !l
-      .ch(:c)
+      .ch(:c) =>
         !c.send(7)!
         print((!c).recv()! ?? -1)
       .null => print("null")
@@ -1541,7 +1541,7 @@ test "chan poll in a loop", seeds: 20, timeout: 10, "4950 100"
   while open
     if task.poll(got: !ch.on_recv()) as r
       match r
-        .got(v?)
+        .got(v?) =>
           sum += v
           count += 1
         .got(none) => open = false

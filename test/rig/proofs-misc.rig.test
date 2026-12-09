@@ -1639,7 +1639,7 @@ test "value block", release: true, '''
     i = at
     if i < s.len
       x = match k
-        1
+        1 =>
           print(k)
           s[i] # proves: index upper
         _ => s[i] # proves: index upper
@@ -1656,7 +1656,7 @@ bomb "value block mut", "index out of bounds", release: true
     i = at
     if i < s.len
       x = match k
-        1
+        1 =>
           i += 1
           s[i] # keeps: index upper
         _ => s[i] # keeps: index upper

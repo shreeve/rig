@@ -536,7 +536,7 @@ fail "defer runs after its block's value", "15:14: cannot use `@xs` while a writ
 
     fun matched(!@) -> !Slot from @
       match @n
-        0
+        0 =>
           defer !@xs.clear()
           !@xs[0]
         _ => !@xs[1]

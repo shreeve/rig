@@ -1509,7 +1509,8 @@ sub main()
 ### match
 
 `match subject` takes an indented list of arms. An arm is
-`pattern => statement`, or a pattern followed by an indented block. A
+`pattern => body`, where the body is a statement on the arm's line or
+an indented block below it; every arm takes its `=>`. A
 pattern may list alternatives (`0, 1 =>`), which bind the same names or
 none (`.failed(code: c), .timed_out(c) =>`), and end with a guard
 (`k if k < 0 =>`); [§12](#12-patterns) lists the patterns. A test of
@@ -1528,7 +1529,7 @@ sub main()
   print(kind(1), kind(-4), kind(7), kind(99))
   match 7
     1 => print("one")
-    other
+    other =>
       print("got", other)
 ```
 
@@ -2057,7 +2058,9 @@ alternatives in parentheses after a space, `x matches (.a, .b)`, with
 no guard: a `Bool`, whose names are bound in an `if` or `while` body and
 after `and` (`if s matches .circle(r) and r > 10`, [SPEC
 §12](../SPEC.md#testing-a-pattern-matches)). A match arm lists its
-alternatives without parentheses: `.a, .b =>`.
+alternatives without parentheses, and ends its pattern, and its guard
+if it has one, with `=>`, whether its body follows on the line or below
+it: `.a, .b =>`, `k if k < 0 =>`.
 
 ---
 
@@ -2144,7 +2147,7 @@ step      = assign | ["?" | "!" | "<"] postfix
 for       = "for" name ["," name] "in" value block ["else" block]
           | "for" value block ["else" block]            # `for _ in value`
 match     = "match" value INDENT arm* DEDENT
-arm       = pattern, ... ["if" value] ("=>" simple | block)
+arm       = pattern, ... ["if" value] "=>" (simple | block)
 pattern   = patom [(".." | "..=") patom]
 patom     = name | ["-"] integer | "true" | "false"
           | "." name ["(" [(pbind | name ":" pbind | ":" name ["?"]), ...] ")"]

@@ -11,7 +11,7 @@ fail "review-arm-temps-2-m11 name writeview compound", "cannot change `v` while 
   w = !v[0]
   k = 0
   w += match k
-    0
+    0 =>
       grow(!v)
     _ => 3
   print(v[0])
@@ -22,7 +22,7 @@ fail "review-arm-temps-2-m12 nested set owner reassigned", "cannot reassign `v` 
   w = !v[0..1]
   k = 0
   w[0] = match k
-    0
+    0 =>
       v = List()
       !v.push(9)
       3
@@ -47,7 +47,7 @@ test "review-arm-temps-2-m15 readview repoint overreject", '''
   print(r[0])
   k = 0
   r = match k
-    0
+    0 =>
       grow(!v)
       ?u[0..1]
     _ => ?u[0..1]
@@ -68,7 +68,7 @@ test "review-arm-temps-2-m16 writeview repoint", "9 6 4"
   r[0] = 6
   k = 0
   r = match k
-    0
+    0 =>
       grow(!v)
       !u[0..1]
     _ => !u[0..1]
@@ -143,7 +143,7 @@ fail "review-arm-temps-2-m21 name target old drop reads view", "cannot change `v
   h = H(v: ?v)
   k = 0
   h = match k
-    0
+    0 =>
       grow(!v)
       H(v: ?u)
     _ => H(v: ?u)
@@ -159,7 +159,7 @@ test "review-arm-temps-2-m23 arm repoints target view", "7 3"
   w = !v[0..1]
   k = 0
   w[0] = match k
-    0
+    0 =>
       w = !u[0..1]
       3
     _ => 4
@@ -179,7 +179,7 @@ test "review-arm-temps-2-m24 arm local view of name target", '''
   s = D(n: 1)
   k = 0
   s = match k
-    0
+    0 =>
       r = ?s
       D(n: r.n + 1)
     _ => D(n: 5)
@@ -197,7 +197,7 @@ fail "review-arm-temps-2-m25 outer view of name target set in arm", "cannot reas
   r = ?t
   k = 0
   s = match k
-    0
+    0 =>
       r = ?s
       D(n: 2)
     _ => D(n: 5)
@@ -314,7 +314,7 @@ test "review-arm-temps-2-m30 nested set target in arm", "5 201"
   w = !v[0..1]
   k = 0
   u[0] = match k
-    0
+    0 =>
       w[0] = match k
         0 => 5
         _ => 6
@@ -343,7 +343,7 @@ fail "review-arm-temps-2-m33 slice holder drop reads", "cannot change `v` while 
   h = H(v: ?v[0..1])
   k = 0
   h = match k
-    0
+    0 =>
       grow(!v)
       H(v: ?u[0..1])
     _ => H(v: ?u[0..1])
@@ -383,7 +383,7 @@ test "review-arm-temps-2-m35 owner place target grow in arm", "602 401"
   !v.push(7)
   k = 0
   v[0] = match k
-    0
+    0 =>
       grow(!v)
     _ => 3
   v[0] += if k == 0
@@ -428,7 +428,7 @@ fail "review-arm-temps-2-m37 payload binding target", "cannot change `b` while a
   b = Bx.has(D(v: List()))
   k = 0
   match !b
-    .has(d)
+    .has(d) =>
       !d.v.push(1)
       d.v[0] = match k
         0 => grow(!b)
@@ -450,7 +450,7 @@ test "review-arm-temps-2-m38 arm repoints then grows old", "7 201 201"
   w = !v[0..1]
   k = 0
   w[0] = match k
-    0
+    0 =>
       w = !u[0..1]
       grow(!v)
     _ => 3
@@ -464,7 +464,7 @@ fail "review-arm-temps-2-m39 arm repoints to arm local", "`u` is dropped here, a
   w = !v[0..1]
   k = 0
   w[0] = match k
-    0
+    0 =>
       u: List[Int] = List()
       !u.push(1)
       w = !u[0..1]
@@ -494,7 +494,7 @@ fail "review-arm-temps-2-m41 name target repointed to arm local", "`u` is droppe
   w = !v[0]
   k = 0
   w = match k
-    0
+    0 =>
       u: List[Int] = List()
       !u.push(1)
       w = !u[0]
@@ -529,7 +529,7 @@ fail "review-arm-temps-2-m43 last arm repoints to arm local", "`u` is dropped he
   k = 0
   w[0] = match k
     1 => 4
-    _
+    _ =>
       u: List[Int] = List()
       !u.push(1)
       w = !u[0..1]
@@ -557,7 +557,7 @@ fail "review-arm-temps-2-m45 last arm name target repointed", "`u` is dropped he
   k = 0
   w = match k
     1 => 4
-    _
+    _ =>
       u: List[Int] = List()
       !u.push(1)
       w = !u[0]
@@ -575,7 +575,7 @@ fail "review-arm-temps-2-m46 last arm index target view local", "`u` is dropped 
   k = 0
   t[w[0]] = match k
     1 => 4
-    _
+    _ =>
       u: List[Int] = List()
       !u.push(3)
       w = ?u[0..1]
@@ -598,7 +598,7 @@ test "review-arm-temps-2-m47 name target repointed then grows old", "7 201 201"
   w = !v[0]
   k = 0
   w = match k
-    0
+    0 =>
       w = !u[0]
       grow(!v)
     _ => 3
@@ -614,7 +614,7 @@ test "review-arm-temps-2-m48 name target repointed no grow", "7 3"
   w = !v[0]
   k = 0
   w = match k
-    0
+    0 =>
       w = !u[0]
       3
     _ => 4
@@ -644,7 +644,7 @@ test "review-arm-temps-2-m49 rls alias struct swap", '''
   print(w.a, w.b)
   k = 0
   w = match k
-    0
+    0 =>
       P(a: w.b, b: w.a)
     _ => P(a: 0, b: 0)
   print(v[0].a, v[0].b)
@@ -696,7 +696,7 @@ fail "review-arm-temps-l02 binding view grow block", "cannot change `v` while a 
   !v.push(.name(t: String("abc")))
   x = !v
   match ?x[0]
-    .name(t)
+    .name(t) =>
       print("block", grow(!v), t.len)
     .point => pass
   print(v.len)
@@ -842,7 +842,7 @@ fail "review-arm-temps-l13 assign target view grow block", "cannot change `v` wh
   w = !v[0..1]
   k = 0
   w[0] = match k
-    0
+    0 =>
       grow(!v)
     _ => 3
   print(v[0], v.len)
@@ -1023,7 +1023,7 @@ test "review-assign-desugar-n06 nested index value grows outer", "201 101 201"
   !a[0].push(0)
   k = 0
   a[0][1] = match k
-    0
+    0 =>
       grow(!a)
     _ => 3
   a[0][0] += grow(!a)
@@ -1037,7 +1037,7 @@ fail "review-assign-desugar-n07 name view drop referent last arm", "cannot drop 
     w = !v[0]
     w = match k
       1 => 4
-      _
+      _ =>
         <v
         3
 
@@ -1048,20 +1048,20 @@ test "review-assign-desugar-n09 local compound value sets target", "13 105"
   x = 1
   k = 0
   x += match k
-    0
+    0 =>
       x = 10
       3
     _ => 4
   v: List[Int] = List()
   !v.push(1)
   v[0] += match k
-    0
+    0 =>
       v[0] = 20
       3
     _ => 4
   w = !v[0]
   w += match k
-    0
+    0 =>
       w = 100
       5
     _ => 4
@@ -1100,7 +1100,7 @@ fail "review-assign-desugar-n11 view value held into struct", "cannot change `v`
   h = H(r: ?t[0])
   k = 0
   h = match k
-    0
+    0 =>
       grow(!v)
       H(r: ?v[0])
     _ => H(r: ?t[0])
@@ -1136,7 +1136,7 @@ test "review-assign-desugar-n12 value types", '''
   k = 0
   i = 1
   i = match k
-    0
+    0 =>
       tick(1)
       2
     _ => 3
@@ -1148,19 +1148,19 @@ test "review-assign-desugar-n12 value types", '''
     3.5
   c = Color.red
   c = match k
-    0
+    0 =>
       tick(3)
       .green
     _ => .red
   o: Int? = 4
   o = match k
-    0
+    0 =>
       tick(4)
       none
     _ => 5
   s = "a"
   s = match k
-    0
+    0 =>
       tick(5)
       "b"
     _ => "c"
@@ -1171,7 +1171,7 @@ test "review-assign-desugar-n12 value types", '''
   p = P(a: 1, b: 1.0)
   wp = !p
   wp = match k
-    0
+    0 =>
       tick(7)
       P(a: 2, b: 2.0)
     _ => P(a: 0, b: 0.0)
@@ -1179,7 +1179,7 @@ test "review-assign-desugar-n12 value types", '''
   !vc.push(Color.red)
   wc = !vc[0]
   wc = match k
-    0
+    0 =>
       tick(8)
       .green
     _ => .red
@@ -1187,7 +1187,7 @@ test "review-assign-desugar-n12 value types", '''
   !vo.push(1)
   wo = !vo[0]
   wo = match k
-    0
+    0 =>
       tick(9)
       none
     _ => 3
@@ -1206,7 +1206,7 @@ fail "review-assign-desugar-n13 payload binding name target", "cannot change `b`
   b = Bx.has(1)
   k = 0
   match !b
-    .has(d)
+    .has(d) =>
       d = match k
         0 => grow(!b)
         _ => 3
@@ -1226,9 +1226,9 @@ fail "review-assign-desugar-n14 payload vec binding name target", "cannot change
   b = Bx.has(List())
   k = 0
   match !b
-    .has(d)
+    .has(d) =>
       d = match k
-        0
+        0 =>
           grow(!b)
           List()
         _ => List()
@@ -1261,7 +1261,7 @@ fail "review-assign-desugar-n16 loop body local repoint", "`u` is dropped here, 
     w = !v[0..1]
     w[0] = match k
       1 => 4
-      _
+      _ =>
         for i in 0..2
           u: List[Int] = List()
           !u.push(i)
@@ -1281,10 +1281,10 @@ fail "review-assign-desugar-n17 nested set inner last arm", "`u` is dropped here
     w = !v[0..1]
     w[0] = match k
       1 => 4
-      _
+      _ =>
         x = match k
           1 => 5
-          _
+          _ =>
             u: List[Int] = List()
             !u.push(1)
             w = !u[0..1]
@@ -1302,7 +1302,7 @@ fail "review-assign-desugar-n18 break then target after", "`u` does not live lon
     w = !v[0..1]
     w[0] = match k
       1 => 4
-      _
+      _ =>
         for _ in 0..3
           u: List[Int] = List()
           !u.push(1)
@@ -1355,7 +1355,7 @@ fail "review-assign-desugar-n21 while step target", "`u` is dropped here, at the
     while n < 2 : n += w[0]
       w[0] = match k
         1 => 4
-        _
+        _ =>
           u: List[Int] = List()
           !u.push(1)
           w = !u[0..1]
@@ -1510,7 +1510,7 @@ test "review-assign-desugar-n26 generic writeview repoint", '''
   sub run[T](x: !List[T], y: !List[T], a: T, k: Int)
     w = !x[0]
     w = match k
-      0
+      0 =>
         w = !y[0]
         grow(!x, a)
         a
@@ -1548,7 +1548,7 @@ test "review-assign-desugar-n27 owning writeview repoint", "201 0 201"
   w = !x[0]
   k = 0
   w = match k
-    0
+    0 =>
       w = !y[0]
       n = grow(!x)
       t: List[Int] = List()
@@ -1567,7 +1567,7 @@ fail "review-assign-desugar-n28 defer block assign repoint", "`u` is dropped her
     defer
       w[0] = match k
         1 => 4
-        _
+        _ =>
           u: List[Int] = List()
           !u.push(1)
           w = !u[0..1]
@@ -1593,7 +1593,7 @@ test "review-assign-desugar-n29 defer block assign valid", '''
     w = !v[0..1]
     defer
       w[0] = match k
-        0
+        0 =>
           tick(3)
         _ => 4
       print("deferred", w[0])
@@ -1610,7 +1610,7 @@ test "review-assign-desugar-n30 labeled break value", "12"
   for i in 0..5
     w[0] = match i
       4 => 0
-      _
+      _ =>
         n = 0
         for j in 0..10
           n = j
@@ -1637,9 +1637,9 @@ fail "review-assign-desugar-n32 repoint at owned payload", "`p` is dropped here,
     w = !v[0..1]
     w[0] = match k
       1 => 4
-      _
+      _ =>
         match mk()
-          .has(p)
+          .has(p) =>
             w = !p[0..1]
             3
           .nothing => 5
@@ -1664,9 +1664,9 @@ fail "review-assign-desugar-n33 repoint at outer payload", "`p` is dropped here,
   k = 0
   w[0] = match k
     1 => 4
-    _
+    _ =>
       match !o
-        .has(p)
+        .has(p) =>
           w = !p[0..1]
           3
         .nothing => 5
@@ -1693,7 +1693,7 @@ fail "review-assign-desugar-n34 repoint at subject payload last arm", "`p` is dr
   w = !v[0..1]
   w[0] = match mk()
     .nothing => 5
-    .has(p)
+    .has(p) =>
       w = !p[0..1]
       3
   print(v[0])
@@ -1713,7 +1713,7 @@ test "review-assign-desugar-n37 field target owner replaced", "11 0"
   k = 0
   s.n = match k
     1 => 2
-    _
+    _ =>
       m = sink(<s)
       s = S(items: List(), n: 0)
       m + 10
@@ -1741,7 +1741,7 @@ test "review-assign-desugar-n38 order prints", '''
   !a[0].push(0)
   k = 0
   a[at(0, "i")][at(0, "j")] = match k
-    0
+    0 =>
       at(5, "arm")
     _ => 1
   a[at(0, "i2")][at(0, "j2")] += at(2, "value")
@@ -1763,7 +1763,7 @@ fail "review-assign-desugar-n39 field compound last arm repoint", "`u` is droppe
   k = 0
   w.n += match k
     1 => 4
-    _
+    _ =>
       u: List[S] = List()
       !u.push(S(n: 1))
       w = !u[0]
@@ -1805,7 +1805,7 @@ fail "review-assign-desugar-n41 nested index view last arm grow", "cannot change
   k = 0
   wv[0][0] = match k
     1 => 4
-    _
+    _ =>
       grow(!a)
   print(a[0][0])
 
@@ -1822,7 +1822,7 @@ test "review-assign-desugar-n42 nested index view last arm repoint outer", "0 3"
   k = 0
   wv[0][0] = match k
     1 => 4
-    _
+    _ =>
       wv = !b[0..1]
       3
   print(a[0][0], b[0][0])
@@ -1839,7 +1839,7 @@ fail "review-assign-desugar-n43 index in index view last arm", "`t` is dropped h
   k = 0
   u[w[0]][w[1]] = match k
     1 => 4
-    _
+    _ =>
       t: List[Int] = List()
       !t.push(0)
       !t.push(0)
@@ -1885,7 +1885,7 @@ fail "review-b4b-1-p03 match write push in arm", "cannot use `v` while a write v
   v: List[E] = List()
   !v.push(E.a(t: String("q")))
   match !v[idx(?String("a"))]
-    .a(t)
+    .a(t) =>
       for _ in 0..64
         !v.push(E.b(n: 5))
       !t.add("x")
@@ -1902,7 +1902,7 @@ fail "review-b4b-1-p04 match write push in arm notemp", "cannot use `v` while a 
   !v.push(E.a(t: String("q")))
   i = 0
   match !v[i]
-    .a(t)
+    .a(t) =>
       for _ in 0..64
         !v.push(E.b(n: 5))
       !t.add("x")
@@ -1919,7 +1919,7 @@ fail "review-b4b-1-p05 match write push then int", "cannot use `v` while a write
   !v.push(E.a(n: 1))
   i = 0
   match !v[i]
-    .a(n)
+    .a(n) =>
       for _ in 0..64
         !v.push(E.b(n: 5))
       n = 99
@@ -1936,7 +1936,7 @@ test "review-b4b-1-p06 match write push no later use", ".a(n: 99) 65"
   !v.push(E.a(n: 1))
   i = 0
   match !v[i]
-    .a(n)
+    .a(n) =>
       n = 99
       for _ in 0..64
         !v.push(E.b(n: 5))
@@ -1958,7 +1958,7 @@ fail "review-b4b-1-p07 read match move owner", "cannot move `v` while a read vie
   v: List[E] = List()
   !v.push(E.a(t: String("q")))
   match v[idx(?String("a"))]
-    .a(t)
+    .a(t) =>
       eat(<v)
       print(t)
     .b(n) => print(n)
@@ -2021,7 +2021,7 @@ test "review-b4b-1-p12 wm value pos", '''
   i = 0
   k = 3
   r = match !v[i]
-    .a(:n, :t) if k > 2
+    .a(:n, :t) if k > 2 =>
       n += 1
       !t.add("g")
       n

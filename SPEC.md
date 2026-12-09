@@ -7257,6 +7257,31 @@ catch-all (`_`, or a name that binds) covers the rest. Duplicate and unreachable
 arms are rejected. An arm with no work to do is `_ => pass`
 ([pass](#pass)).
 
+An arm is `pattern => body`: its body is a statement on the arm's line,
+or a block indented below it, and either way its pattern, and its
+guard if it has one, ends with `=>`. An arm without `=>` is rejected:
+"an arm takes `=>` after its pattern: write `.plus =>`".
+
+```rig
+enum Op
+  plus
+  minus
+
+fun apply(o: Op, a: Int, b: Int) -> Int
+  match o
+    .plus => a + b
+    .minus =>
+      d = a - b
+      max(d, 0)
+
+sub main()
+  print(apply(.plus, 5, 3), apply(.minus, 3, 5))
+```
+
+```output
+8 0
+```
+
 A guard `if cond` after a pattern is a `Bool` that may read the
 pattern's bindings; when it is false, the later arms are tried, as if
 the arm's pattern had not matched. A guard changes nothing it matches:
@@ -7330,7 +7355,7 @@ sub main()
     .rect(:w, :h) => print(w * h)
     .point => pass
   match !s
-    .rect(label: l, :w)
+    .rect(label: l, :w) =>
       w = 30
       l = String("wide")
     .point => pass

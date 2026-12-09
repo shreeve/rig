@@ -90,10 +90,10 @@ arrays of functions, and fields all work.
 sub main()
   x = 3
   :m match x
-    3
+    3 =>
       print("three")
       break :m
-    else
+    else =>
       print("other")
 ```
 

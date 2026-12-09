@@ -351,7 +351,7 @@ test "field match write arms write other", "3"
 
   p = P(a: .word(text: String("ab")), b: 0)
   match !p.a
-    .word(text)
+    .word(text) =>
       !text.add("c")
       p.b = text.len
     .num(n) => p.b = n

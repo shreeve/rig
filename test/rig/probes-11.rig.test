@@ -1139,7 +1139,7 @@ test "r3-or-arm-unsound", '''
 
   fun guarded_return(e: ?E, k: ?Res) -> ?Res
     match e
-      .a(p) if p.n > 0
+      .a(p) if p.n > 0 =>
         return ?p
       _ => pass
     k
@@ -1405,7 +1405,7 @@ fail "r3-or-carry-match string payload text changed", "cannot change `t` while a
   t = String("abc")
   h: H = .has(s: ?t)
   match ?h
-    .has(s)
+    .has(s) =>
       h = .no
       !t.add("x")
       print(s)
@@ -1421,7 +1421,7 @@ fail "r3-or-carry-match text payload", "cannot reassign `h` while a read view of
 
   h: H = .has(t: String("a"))
   match ?h
-    .has(t)
+    .has(t) =>
       h = .no
       print(t)
     .no => print("no")
@@ -1435,7 +1435,7 @@ fail "r3-or-carry-match write string payload", "cannot reassign `h` while a writ
 
   h: H = .has(s: "a")
   match !h
-    .has(s)
+    .has(s) =>
       h = .no
       print(s)
     .no => print("no")

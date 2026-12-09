@@ -110,12 +110,12 @@ sub main
   v: Vec[E] = Vec()
   !v.push(E.a(t: Text("hi")))
   match !v[idx(?Text("a"))]
-    .a(t) if t.len > 0
+    .a(t) if t.len > 0 =>
       for _ in 0..40
         !t.add("xxxxxxxx")
-    .a(t)
+    .a(t) =>
       !t.add("?")
-    .b(n)
+    .b(n) =>
       print(n)
   match v[0]
     .a(t) => print(t.len)

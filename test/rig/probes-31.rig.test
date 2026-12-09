@@ -64,7 +64,7 @@ test "review-step3-m01 held match break", '''
 
   fun run() -> Int
     match mkh(5).e
-      .a(r)
+      .a(r) =>
         if r.n == 5
           return r.n
         print("no")
@@ -73,7 +73,7 @@ test "review-step3-m01 held match break", '''
 
   for i in 0..3
     match mkh(i).e
-      .a(r)
+      .a(r) =>
         if r.n == 0
           continue
         if r.n == 2
@@ -203,7 +203,7 @@ test "review-step3-m06 held nested", '''
     H(e: E.a(r: Res(n: n)), f: E.a(r: Res(n: n + 1)))
 
   match mkh(5).e
-    .a(r)
+    .a(r) =>
       match mkh(r.n * 10).f
         .a(s) => print("in", r.n, s.n)
         .b => pass
@@ -250,7 +250,7 @@ fail "review-step3-m10 held base views", "cannot drop `x` while a read view of i
 
   x = Res(n: 1, t: String("a"))
   match mkh(?x).e
-    .a(r)
+    .a(r) =>
       <x
       print(r.n)
     .b => pass
@@ -272,7 +272,7 @@ fail "review-step3-m11 held base views2", "cannot reassign `x` while a read view
 
   x = Res(n: 1, t: String("a"))
   match mkh(?x).e
-    .a(r)
+    .a(r) =>
       x = Res(n: 2, t: String("b"))
       print(r.n)
     .b => pass
@@ -876,12 +876,12 @@ fail "review-step3-r2-n10 nested payload", "`i` does not live long enough"
 
   fun deep(o: ?Out, d: ?Res) -> ?Res
     match o
-      .w(:i, :t) if t.len > 0
+      .w(:i, :t) if t.len > 0 =>
         match i
           .x(r) if r.n > 0 => r
           .x(r) => r
           .y => d
-      .w(:i)
+      .w(:i) =>
         match i
           .x(r) => r
           .y => d
@@ -1000,7 +1000,7 @@ test "review-step3-s03 shared match", "hello"
   h = *E.a(r: Res(n: 1, t: String("hello")))
   g = +h
   match h
-    .a(r)
+    .a(r) =>
       print(r.t)
     .b => pass
 
@@ -1164,7 +1164,7 @@ fail "review-step3-v10 match box drop", "cannot reassign `b` while a read view o
 
   b = ^E.a(r: Res(n: 1, t: String("x")))
   match b
-    .a(r)
+    .a(r) =>
       b = ^E.b
       print(r.n)
     .b => pass
@@ -1180,7 +1180,7 @@ fail "review-step3-v11 match place move", "cannot move `e` while a read view of 
 
   e = E.a(r: Res(n: 1, t: String("x")))
   match e
-    .a(r)
+    .a(r) =>
       f = <e
       print(r.n)
     .b => pass
@@ -1284,7 +1284,7 @@ fail "review-step3-y03 view root match", "cannot assign to `s.e` while a read vi
   s = S(e: E.a(r: Res(t: String("abc"))))
   p = ?s
   match p.e
-    .a(r)
+    .a(r) =>
       s.e = E.b
       print(r.t)
     .b => pass
@@ -1300,7 +1300,7 @@ fail "review-step3-y04 view root box match", "cannot reassign `b` while a read v
   b = ^E.a(r: Res(t: String("abc")))
   p = ?b
   match p
-    .a(r)
+    .a(r) =>
       b = ^E.b
       print(r.t)
     .b => pass
@@ -1615,10 +1615,10 @@ fail "review-step45-d09 match elem push arm", "cannot change `v` while a read vi
   v: List[E] = List()
   !v.push(E.a(t: String("hi")))
   match v[0]
-    .a(t)
+    .a(t) =>
       !v.push(E.b(n: 1))
       print(t)
-    .b(n)
+    .b(n) =>
       print(n)
 
 test "review-step45-e01 arrayiter break", '''

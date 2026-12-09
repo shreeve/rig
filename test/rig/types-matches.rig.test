@@ -885,7 +885,7 @@ fail "names alternatives bind take the views one pattern takes", "12:5: cannot r
   sub moved()
     s: S = .b(t: String("long string here to be on the heap ....."))
     match <s
-      .b(t), .c(t)
+      .b(t), .c(t) =>
         eat(.b(t: <t))
         print(t)
       _ => pass

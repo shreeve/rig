@@ -38,7 +38,7 @@ struct W
 
 sub f(a: !W, b: !W, c: Bool)
   match (a if c else b).e
-    .a(r0)
+    .a(r0) =>
       s = ?r0.v[..]
       a.e = mk(9)
       print(s[0])

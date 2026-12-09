@@ -174,7 +174,7 @@ sub main()
 
 ```rig
   match (!e1 if c else !e2)
-    .a(w)
+    .a(w) =>
       w.t = Text("other")
     .b => pass
 ```

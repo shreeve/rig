@@ -451,7 +451,7 @@ CONTEXTS = {
     # A loop over a branch whose arms are arrays: each element is a copy.
     "for_branch": dict(inline="for e in ([E, mk(6)] if c else [mk(7), mk(8)])\n    print(look(?e))"),
     # A match on a part of a made value.
-    "match_part": dict(inline="match H(f: E).f\n    y\n      print(look(?y))"),
+    "match_part": dict(inline="match H(f: E).f\n    y =>\n      print(look(?y))"),
     # A header whose subject makes a temporary (`?String(...)`): it takes
     # the value a call makes there, so it binds that value.
     "match_subject_temp": dict(inline='match pass_t(E, ?String("t"))\n    y => print(look(?y))', temp=True),
@@ -545,7 +545,7 @@ WRITE_TARGETS = {"field": "h.f", "nullish": "b", "catch": "b", "destructure": "d
 # none. Each cell's form is `mk(5)`.
 TAIL_SHAPES = {
     "if": ["if c", "  BODY", "else", "  mk(8)"],
-    "match": ["match c", "  true", "    BODY", "  false => mk(8)"],
+    "match": ["match c", "  true =>", "    BODY", "  false => mk(8)"],
     "catch": ["fail(c) catch |_|", "  BODY"],
     "while_else": ["while false", "  break mk(8)", "else", "  BODY"],
     "for_else": ["for k in [1, 2]", "  break mk(8) if k > 5", "else", "  BODY"],
