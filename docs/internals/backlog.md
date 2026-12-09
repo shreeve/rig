@@ -374,6 +374,6 @@ Parked from the assessment fixes (#1433, #1435; owner, 2026-12-08).
   waits for a program that recovers from it.
 - **`OrderedMap.retain` after a panic in `f`.** A panic in `f` leaves
   the map's index naming dropped entries until `reindex`. The map is
-  `f`'s own and abandoned (SPEC "Isolating a panic"), never dropped or
-  read again, so it is sound; harden it in a later cleanup so the index
+  `f`'s own and abandoned (SPEC "Isolating a panic"), never dropped
+  and out of reach of the program, so it is sound; harden it in a later cleanup so the index
   is right at every point.
