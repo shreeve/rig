@@ -39,6 +39,28 @@ fail "imported float alias limit overflow", "8:14: this constant expression over
     pub type R = F32
     pub type D = Float
 
+test "imported alias variants are constants", ".red 1 .blue"
+  # Another module's public alias of an enum names its variants, which
+  # are constants, as the enum's own name gives them.
+
+  use colors
+
+  X = colors.Hue.red
+
+  fun h[c: colors.Hue]() -> Int
+    1 if c == .red else 2
+
+  sub main()
+    y =! colors.Hue.blue
+    print(X, h[colors.Hue.red](), y)
+
+  file "colors.rig"
+    pub enum Color
+      red
+      blue
+
+    pub type Hue = Color
+
 test "imported alias limit values", "255 0"
   # Another module's public alias of a number type names its limits, which
   # are constants, such as enum values.

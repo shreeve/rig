@@ -2262,7 +2262,7 @@ test "random", '''
   # std.random: a seeded Random gives the same sequence everywhere (splitmix64:
   # seed 0 starts with 16294208416658607535); `int` stays in its range and
   # reaches every value; `float` is in [0, 1); `shuffle` permutes; and
-  # `Random.new` is seeded from the operating system.
+  # `Random.from_os` is seeded from the operating system.
 
   r = random.Random.new(0)
   print((!r).next())
@@ -2432,16 +2432,16 @@ fail "renamed std spellings", "4:19: `Random.new` takes a seed; a generator seed
   # Each spelling std gave up names the one it took: `Random.new` takes
   # a seed, `BigInt.parse` is the type's, and std.target's names say
   # what they are.
-  a = random.Random.new()
-  b = random.Random.seeded(1)
-  n = bigint.parse("12")
-  print(target.debug, target.has(.avx2))
+  a = random.Random.new()  # migrate: keep
+  b = random.Random.seeded(1)  # migrate: keep
+  n = bigint.parse("12")  # migrate: keep
+  print(target.debug, target.has(.avx2))  # migrate: keep
 
 fail "target enums are std.target's", "1:10: use of unbound type `Os`; it is std.target's: write `use std.target`, then `target.Os`", "2:9: use of unbound name `Arch`; it is std.target's: write `use std.target`, then `target.Arch`", "4:4: use of unbound type `Feature`; it is std.target's: write `use std.target`, then `target.Feature`"
-  fun f(o: Os) -> Bool
-    print(Arch.x86_64)
+  fun f(o: Os) -> Bool  # migrate: keep
+    print(Arch.x86_64)  # migrate: keep
     true
-  g: Feature = .avx2
+  g: Feature = .avx2  # migrate: keep
   print(g)
 
 test "target enums by their module", "true .linux .x86_64 .macos 1"
@@ -2454,6 +2454,42 @@ test "target enums by their module", "true .linux .x86_64 .macos 1"
     o
 
   print(pick(target.os) == target.os, pick(.linux), target.Arch.x86_64, target.Os.from_text("macos"), lanes[target.arch]())
+
+test "target enum variants are constants", ".x86_64 true 32 1 .linux"
+  # A variant named through std.target, `target.Arch.x86_64`, is known
+  # at compile time, as a constant and a compile-time argument.
+  X = target.Arch.x86_64
+  TIER = 0 if target.arch == target.Arch.x86_64 else 16
+
+  fun lanes[a: target.Arch]() -> Int
+    32 if a == .x86_64 else 16
+
+  fun g(a: target.Arch) -> Int
+    match a
+      .x86_64 => 1
+      _ => 2
+
+  fun h[o: target.Os]() -> target.Os
+    o
+
+  y =! target.Os.linux
+  print(X, TIER >= 0, lanes[target.Arch.x86_64](), g(X), h[y]())
+
+test "alias variants are constants", ".red .red 1"
+  # A variant named through a type alias is a constant, as one named
+  # through its enum is.
+  enum Color
+    red
+    blue
+
+  type Hue = Color
+
+  X = Hue.red
+
+  fun h[c: Hue]() -> Int
+    1 if c == .red else 2
+
+  print(X, Hue.red, h[Hue.red]())
 
 test "random owned bindings", '''
   true 4

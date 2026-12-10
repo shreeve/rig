@@ -185,6 +185,24 @@ fail "os variants", "7:19: no variant `darwin` on enum `target.Os`", "10:19: `In
   print(target.Os.from_int(1))
   print($variants(target.Os).len)
 
+fail "target enums unbound", "3:10: use of unbound type `Os`; it is std.target's: write `use std.target`, then `target.Os`"
+  # A bare `Os` names std.target's enum, which the program has not
+  # imported.
+  fun f(o: Os) -> Bool  # migrate: keep
+    true
+
+  print(f(.linux))
+
+fail "target enums through an alias", "5:10: use of unbound type `Os`; it is std.target's: write `t.Os`"
+  # A program that names std.target `t` is told `t.Os`.
+
+  use std.target as t
+
+  fun f(o: Os) -> Bool  # migrate: keep
+    o == t.os
+
+  print(f(.linux))
+
 test "target os is a variant", "true"
   # `target.os` is one of `Os`'s variants: here, the Mac's or Linux's.
   use std.target

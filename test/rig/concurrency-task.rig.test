@@ -3411,4 +3411,4 @@ test "task that a local task's maker waits for may go on elsewhere", timeout: 60
 
 fail "task workers renamed", "2:12: no member `workers` in module `task`; it is `task.set_worker_count(n)`"
   use std.task
-  print(task.workers(2))
+  print(task.workers(2))  # migrate: keep

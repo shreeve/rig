@@ -8755,6 +8755,22 @@ pub fn builtinNameHint(name: []const u8) ?[]const u8 {
     return null;
 }
 
+/// `builtinNameHint` in module `ctx`: std.target's enums are named
+/// through the name the module gives std.target, when it has one
+/// (`use std.target as t`: `t.Os`).
+pub fn builtinNameHintIn(ctx: *SemContext, name: []const u8) std.mem.Allocator.Error!?[]const u8 {
+    const eq = std.mem.eql;
+    if (eq(u8, name, "Arch") or eq(u8, name, "Os") or eq(u8, name, "Feature")) {
+        var it = ctx.module_refs.iterator();
+        while (it.next()) |e| {
+            const m = ctx.foreign_semas.get(e.value_ptr.*) orelse continue;
+            if (!eq(u8, m.name, "std.target")) continue;
+            return try ctx.arena.allocator().print("; it is std.target's: write `{s}.{s}`", .{ ctx.symbols.items[e.key_ptr.*].name, name });
+        }
+    }
+    return builtinNameHint(name);
+}
+
 /// Whether a holding sigil (`^` or `*`) over `inner` holds a value that
 /// is already held on the heap, directly or inside an optional: `^^T`,
 /// `^*T`, `^~T`, `*^T`, `**T`, and `*~T`, and `*(~T?)` or `^(*T?)`. A

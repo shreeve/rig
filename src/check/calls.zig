@@ -3912,15 +3912,16 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
                     const obj = ir.Member.object(e);
                     // A number type's limits.
                     if (namesNumberType(self, obj)) break :blk true;
-                    // `lib.Mode.a`: a variant of an imported type.
+                    // `lib.Mode.a`: a variant of an imported type, or
+                    // of an alias of one (`target.Arch.x86_64`).
                     if (obj.isKind(.member)) {
                         const foreign = foreignMember(self, obj) orelse break :blk false;
-                        break :blk foreign.kind == .nominal_type;
+                        break :blk namesNominal(self, foreign);
                     }
                     if (obj != .src) break :blk false;
                     const id = lookupQuiet(self, obj) orelse break :blk false;
                     const sym = self.ctx.symbols.items[id];
-                    if (sym.kind != .module) break :blk sym.kind == .nominal_type;
+                    if (sym.kind != .module) break :blk namesNominal(self, sym);
                     // An imported module's constant.
                     const foreign = foreignMember(self, e) orelse break :blk false;
                     break :blk foreign.flags.comptime_known;
@@ -3930,6 +3931,17 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
         },
         else => return false,
     }
+}
+
+/// Whether `sym` names a nominal type, its own or through an alias
+/// (`type Hue = Color`), so that `Hue.red` is a variant as `Color.red` is.
+fn namesNominal(self: *Checker, sym: sema.Symbol) bool {
+    if (sym.kind == .nominal_type) return true;
+    if (sym.kind != .type_alias) return false;
+    return switch (self.ctx.types.get(sym.ty)) {
+        .nominal => true,
+        else => false,
+    };
 }
 
 /// A call of a function of `std.target` on constants,

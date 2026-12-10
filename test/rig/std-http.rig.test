@@ -782,8 +782,8 @@ fail "http serve takes a listener", "`http.serve` takes connections on a `net.Li
 
 fail "http renamed spellings", "2:8: no member `ok` in module `http`; a 200 response of plain text is `http.text(body)`", "3:18: no type `Type` in module `http`; a response's content type is an `http.ContentType`"
   fun ok() -> http.Response
-    http.ok(String("hi"))
-  fun kind(t: http.Type) -> Bool
+    http.ok(String("hi"))  # migrate: keep
+  fun kind(t: http.Type) -> Bool  # migrate: keep
     true
 
   print(ok().status)
