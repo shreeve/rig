@@ -1164,7 +1164,8 @@ language changes: a program calls them as any method, `s.trim()`,
   stages, ...) is an error, so a built-in always means one thing. A
   call gives no type arguments in brackets (`5.conv[Int]` reads as a
   field, and says so), so each of a method's own type parameters must
-  be one a parameter's type names, which the arguments give.
+  be one a parameter's type names, which the arguments give; one they
+  leave open, `5.opt(none)`, asks for an argument with a type.
 - **Call.** `Parser.preludeMethodNames` reads the prelude's method
   names once per graph (`ModuleGraph.prelude_methods`); a statement
   whose call names one is marked to be checked again
@@ -1190,8 +1191,9 @@ A hidden object's private methods are the prelude's alone. The
 suggestions of a misspelled method offer the prelude's methods of the
 type (`CallCheck.builtinMembers`). A prelude method is one of its
 type's own, as a built-in is (`apis.builtinMember`, through
-`sema.preludeMethod`): a program's `add String: Api` neither declares
-one nor adopts an API's default by its name, so `s.trim()` means one
+`sema.preludeMethod`, a `Static`'s being String's): a program's `add
+String: Api` or `add Static: Api` neither declares one nor adopts an
+API's default by its name, so `s.trim()` means one
 method whether called directly, through a bound, or through the API;
 neither a built-in nor a prelude method provides an API's method. A
 module that declares a function by such a name gets the hidden `use`
