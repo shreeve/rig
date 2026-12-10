@@ -52,10 +52,10 @@ fun qsort(xs: List[Int]) -> List[Int]
   out
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   m = 1 << 20
   ok = 1
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for round in 0..8
     ys: List[Int] = List(capacity: m)
     for i in 0..m
@@ -89,7 +89,7 @@ fun setter(c: *Cell[Int]) -> Int
   1
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   c = *Cell(0)
   t = setter(+c)&
   spins = 0
@@ -114,17 +114,17 @@ fun setter(c: *Cell[Int]) -> Int
   1
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   c = *Cell(0)
   d = *Cell(0)
   spins = 0
-  t0 = time.monotonic()
+  t0 = time.Stopwatch.start()
   t = setter(+c)&
   while c.get() == 0
     spins += 1
   fork_ms = t0.elapsed().ns() / 1_000_000
   ts = Tasks[Int]()
-  t1 = time.monotonic()
+  t1 = time.Stopwatch.start()
   !ts.add(setter(+d)&)
   while d.get() == 0
     spins += 1
@@ -152,7 +152,7 @@ fun work(n: Int) -> Int
   s
 
 sub main()
-  task.workers(2)
+  task.set_worker_count(2)
   time.sleep(ms: 20)!
   n = 1 << 26
   t = work(n)&

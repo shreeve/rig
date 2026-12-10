@@ -50,14 +50,14 @@ fun nothing() -> Int!
 
 # `t.elapsed()`: a clock read, giving a duration.
 called fun elapsed_a(n: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..n
     d = DurA.from_ns(Int(t.elapsed().ns()))
     hint.keep(?d)
   n
 
 called fun elapsed_b(n: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..n
     d = DurB(ns: Int(t.elapsed().ns()))
     hint.keep(?d)
@@ -65,7 +65,7 @@ called fun elapsed_b(n: Int) -> Int
 
 # `t.since(u)` between two readings.
 called fun since_a(n: Int) -> Int
-  u = time.monotonic()
+  u = time.Stopwatch.start()
   t = (u.add(ns: 1_234_567_891) catch panic("u.add(ns: 1_234_567_891) failed"))
   for _ in 0..n
     d = DurA.from_ns(Int(hint.opaque(t).since(u).ns()))
@@ -73,7 +73,7 @@ called fun since_a(n: Int) -> Int
   n
 
 called fun since_b(n: Int) -> Int
-  u = time.monotonic()
+  u = time.Stopwatch.start()
   t = (u.add(ns: 1_234_567_891) catch panic("u.add(ns: 1_234_567_891) failed"))
   for _ in 0..n
     d = DurB(ns: Int(hint.opaque(t).since(u).ns()))
@@ -82,7 +82,7 @@ called fun since_b(n: Int) -> Int
 
 # A deadline, `start.add(d)`, and its comparison with a reading.
 called fun deadline_a(n: Int) -> Int
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   probe = (start.add(ns: 60 * NS_PER_S) catch panic("start.add(ns: 60 * NS_PER_S) failed"))
   d = DurA(s: 120, ns: 5)
   hits = 0
@@ -93,7 +93,7 @@ called fun deadline_a(n: Int) -> Int
   hits + n
 
 called fun deadline_b(n: Int) -> Int
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   probe = (start.add(ns: 60 * NS_PER_S) catch panic("start.add(ns: 60 * NS_PER_S) failed"))
   d = DurB(ns: 120 * NS_PER_S + 5)
   hits = 0
@@ -186,7 +186,7 @@ fun round2(x: Float) -> Float
 
 # Case `k`, layout A (`b` false) or B, over `n` calls: its nanoseconds.
 fun run(k: Int, b: Bool, n: Int) -> Int!
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   got = 0
   if k == 0
     got = elapsed_b(n) if b else elapsed_a(n)

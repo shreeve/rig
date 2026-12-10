@@ -13,10 +13,10 @@ use std.crypto.x25519
 use std.crypto.blake2s
 
 sub main()!
-  a = x25519.Secret.new()
-  b = x25519.Secret.of([32 of 7])
+  a = x25519.Secret.random()
+  b = x25519.Secret.new([32 of 7])
   shared = a.share(b.public())!
-  c = crypto.ChaCha.of(blake2s.hash(shared))
+  c = crypto.ChaCha20Poly1305.new(blake2s.hash(shared))
   buf: [40]U8 = [40 of 1]
   nonce: [12]U8 = [12 of 0]
   nob: [0]U8 = []

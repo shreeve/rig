@@ -25,12 +25,12 @@ fun reader(k: Int, stop: *Cell[Int]) -> Int!
   n
 
 fun sleeper() -> Int!
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   time.sleep(ms: 20)!
   Int(t.elapsed().ms())
 
 sub main()!
-  task.workers(4)
+  task.set_worker_count(4)
   stop = *Cell(0)
   r0 = reader(0, +stop)&
   r1 = reader(1, +stop)&
@@ -75,12 +75,12 @@ fun searcher(k: Int, stop: *Cell[Int]) -> Int!
   n
 
 fun sleeper() -> Int!
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   time.sleep(ms: 20)!
   Int(t.elapsed().ms())
 
 sub main()!
-  task.workers(1)
+  task.set_worker_count(1)
   stop = *Cell(0)
   s0 = searcher(0, +stop)&
   s1 = searcher(1, +stop)&

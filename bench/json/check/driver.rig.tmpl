@@ -46,9 +46,9 @@ sub run(name: Static, data: Static)
   if failed.len == 0
     dump(?d, !out)
   else
-    # `JsonError.eof(at: 5)` as `error eof 5`.
+    # `json.Error.eof(at: 5)` as `error eof 5`.
     open = text.find(?failed, "(") ?? 0
-    !out.add("error ", failed[10..open], " ", failed[open + 5..failed.len - 1], "\n")
+    !out.add("error ", failed["json.Error.".len..open], " ", failed[open + 5..failed.len - 1], "\n")
   print(out)
 
 @CASES@

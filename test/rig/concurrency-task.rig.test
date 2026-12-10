@@ -1759,7 +1759,7 @@ test "task hogs", release: true, '''
     else
       !hogs.add(up(27)&)
   slices = Tasks[Int]()
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   sum = 0
   for i in 0..20
     !slices.add(spin(10000000 + i)&)
@@ -2167,7 +2167,7 @@ code "task local spawns local", ".spawnLocal(peek, "
   t = peek(?n)&
   print(>t)
 
-test "task.workers takes effect only before the first task", seeds: 20, '''
+test "task.set_worker_count takes effect only before the first task", seeds: 20, '''
   true
   false
   false
@@ -2176,23 +2176,23 @@ test "task.workers takes effect only before the first task", seeds: 20, '''
   use std.task
   fun one() -> Int
     1
-  print(task.workers(3))
+  print(task.set_worker_count(3))
   t = one()&
-  print(task.workers(2))
-  print(task.workers(0))
+  print(task.set_worker_count(2))
+  print(task.set_worker_count(0))
   print(>t)
 
-test "task.workers raises the workers a program runs on after its first task", "true 8 true false 8"
+test "task.set_worker_count raises the workers a program runs on after its first task", "true 8 true false 8"
   use std.task
   fun one() -> Int
     1
-  _ = task.workers(2)
+  _ = task.set_worker_count(2)
   t = one()&
   _ = >t
-  up = task.workers(8)
+  up = task.set_worker_count(8)
   now = task.worker_count()
-  same = task.workers(8)
-  down = task.workers(4)
+  same = task.set_worker_count(8)
+  down = task.set_worker_count(4)
   print(up, now, same, down, task.worker_count())
 
 test "a task raises the workers, and every task runs once", "6400 true 16"
@@ -2216,20 +2216,20 @@ test "a task raises the workers, and every task runs once", "6400 true 16"
   fun raise(top: Int) -> Bool
     all = true
     for n in 3..top + 1
-      all = task.workers(n) and all
+      all = task.set_worker_count(n) and all
     all
-  _ = task.workers(2)
+  _ = task.set_worker_count(2)
   a = rounds(20, 160)&
   b = rounds(20, 160)&
   r = raise(16)&
   sum = >a + >b
   print(sum, >r, task.worker_count())
 
-test "task.worker_count gives what task.workers set, before and after the first task", "3 3"
+test "task.worker_count gives what task.set_worker_count set, before and after the first task", "3 3"
   use std.task
   fun one() -> Int
     1
-  _ = task.workers(3)
+  _ = task.set_worker_count(3)
   before = task.worker_count()
   t = one()&
   _ = >t
@@ -2860,7 +2860,7 @@ test "task joins newest first on eight workers, many rounds", '''
     t8 = sq(8)&
     >t8 + >t7 + >t6 + >t5 + >t4 + >t3 + >t2 + >t1
 
-  task.workers(8)
+  task.set_worker_count(8)
   total = 0
   for _ in 0..3000
     total += round()
@@ -2898,7 +2898,7 @@ test "task deep psum on eight workers, many rounds", '''
     b = psum(xs[mid..])
     >a + b
 
-  task.workers(8)
+  task.set_worker_count(8)
   xs: List[Int] = List()
   for i in 0..65536
     !xs.push(i)
@@ -3020,9 +3020,9 @@ test "task frame records in a fork-join tree", seeds: 20, timeout: 30, '''
     !xs.push(i)
   whole = ?xs[..]
   first = psum(whole)
-  task.workers(1)
+  task.set_worker_count(1)
   second = psum(whole)
-  task.workers(4)
+  task.set_worker_count(4)
   ys: List[Int] = List()
   for i in 0..2048
     !ys.push((i *% 7919) % 2048)
@@ -3116,7 +3116,7 @@ test "task inline forks on one worker", timeout: 30, '''
     a = psum(xs[..mid])
     a + >b
 
-  task.workers(1)
+  task.set_worker_count(1)
   xs: List[Int] = List()
   for i in 0..65536
     !xs.push(i)
@@ -3163,7 +3163,7 @@ test "task inline cancel reaches the level that sleeps", timeout: 30, '''
     b = nap(k)&
     >b! + >a!
 
-  task.workers(1)
+  task.set_worker_count(1)
   for k in 0..4
     print(k, task.isolate(|+k| both(k, false)!) catch -9, task.isolate(|+k| both(k, true)!) catch -9)
 
@@ -3195,7 +3195,7 @@ test "task inline under a canceled waiter starts canceled", timeout: 30, '''
     w = waiter()&
     <w.cancel() catch -1
 
-  task.workers(1)
+  task.set_worker_count(1)
   print("canceled", cancels())
   t = outer()&
   print("waiter", >t)
@@ -3236,7 +3236,7 @@ test "task inline fork that panics, under an isolate at each level", timeout: 30
     a = psum(xs[..mid])
     a + >b
 
-  task.workers(1)
+  task.set_worker_count(1)
   print(task.isolate(|| deep(3, 9)) catch -9)
   w = outer(3)&
   print(>w)
@@ -3270,7 +3270,7 @@ test "task inline fork of an actor's method that panics", timeout: 30, '''
       t = bad(i)&
       >t + @n
 
-  task.workers(1)
+  task.set_worker_count(1)
   h = *Actor(Hub(n: 3))
   print(task.isolate(|+h| (!h).run(9)) catch -9)
   print("after")
@@ -3297,10 +3297,10 @@ test "task inline forks that sleep, on one worker and on four", timeout: 30, '''
   fun run() -> Int
     fib(10) catch -1
 
-  task.workers(1)
+  task.set_worker_count(1)
   a = run()&
   x = >a
-  task.workers(4)
+  task.set_worker_count(4)
   b = run()&
   print(x, >b)
 
@@ -3320,7 +3320,7 @@ test "task inline hands off once a waiter has used its stack's extra room", time
     t = fat(n - 1)&
     >t + big[100 + n] - n + big[1]
 
-  task.workers(1)
+  task.set_worker_count(1)
   w = fat(40)&
   print(>w)
 
@@ -3347,7 +3347,7 @@ bomb "task inline fork of an actor's method that panics, on its runner", "an act
       t = bad(i)&
       >t + @n
 
-  task.workers(1)
+  task.set_worker_count(1)
   big: [262144]Int = [262144 of 1]
   h = *Actor(Hub(n: 3))
   print(big[(!h).run(9) % 7])
@@ -3398,7 +3398,7 @@ test "task that a local task's maker waits for may go on elsewhere", timeout: 60
     b = <a
     >b
 
-  task.workers(4)
+  task.set_worker_count(4)
   c = *Node(n: 1)
   t = tick(+c)&
   _ = >t
@@ -3408,3 +3408,7 @@ test "task that a local task's maker waits for may go on elsewhere", timeout: 60
     if >n != i
       print("wrong", i)
   print("done", c.n)
+
+fail "task workers renamed", "2:12: no member `workers` in module `task`; it is `task.set_worker_count(n)`"
+  use std.task
+  print(task.workers(2))  # migrate: keep

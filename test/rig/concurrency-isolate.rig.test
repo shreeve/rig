@@ -2,7 +2,7 @@
 
 test "isolate value", seeds: 20, '''
   2
-  caught Stop.panicked
+  caught task.Error.panicked
   -2
   -3
   void
@@ -10,7 +10,7 @@ test "isolate value", seeds: 20, '''
 '''
   # `task.isolate(f)` gives what `f` gives; a panic in `f`, from the
   # runtime or `panic`, stops at it, which fails with
-  # `task.Stop.panicked`, and the program goes on.
+  # `task.Error.panicked`, and the program goes on.
   use std.task
 
   fun pick(xs: [3]Int, i: Int) -> Int
@@ -32,7 +32,7 @@ test "isolate value", seeds: 20, '''
   print("done")
 
 test "isolate tasks", seeds: 20, '''
-  caught Stop.panicked
+  caught task.Error.panicked
   still running
 '''
   # A panic in a task started under an isolate passes to its owner, up to
@@ -424,7 +424,7 @@ test "isolate gives back a panicked maker's stack only after its fork's record i
     print(k, task.isolate(|| outer()) catch -9, after())
 
 test "isolate a subscriber that panics leaves its signal working", seeds: 20, timeout: 30, '''
-  Stop.panicked
+  task.Error.panicked
   seen 2
   late sub
 '''
@@ -453,7 +453,7 @@ test "isolate a subscriber that panics leaves its signal working", seeds: 20, ti
   !s.set(3)
 
 test "isolate puts back the deadline of a time.within it stopped", seeds: 20, timeout: 30, '''
-  Stop.panicked
+  task.Error.panicked
   slept
 '''
   use std.task
@@ -492,7 +492,7 @@ test "isolate puts back the print depth of print methods it stopped", seeds: 20,
 
 test "isolate puts back the queue of releases a drop stopped", seeds: 20, timeout: 30, whole: true, '''
   releasing 999
-  Stop.panicked
+  task.Error.panicked
   built 11999
 '''
   # A drop panics 700 releases deep, where releases are queued: the
@@ -531,7 +531,7 @@ test "isolate puts back the queue of releases a drop stopped", seeds: 20, timeou
     print("built", first(?d))
 
 test "isolate leaves a task cancelable after an actor's method panics inline", seeds: 20, timeout: 30, whole: true, '''
-  isolated Stop.panicked
+  isolated task.Error.panicked
   -1
 '''
   # The method ran inline under no cancel or deadline; the isolate gives

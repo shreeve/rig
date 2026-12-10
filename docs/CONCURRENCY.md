@@ -40,7 +40,7 @@ Rig gives each through the same `&` and `>t`, on one scheduler.
 
 **Underneath,** a program that makes tasks starts one worker thread per
 core (or `RIG_WORKERS`) as `main` starts, so its first tasks find them
-running; one that sets their number with `task.workers(n)` starts them
+running; one that sets their number with `task.set_worker_count(n)` starts them
 at its first task; one that makes none starts no workers.
 `main`'s thread is worker 0, and `main` runs as the first task. Each worker keeps its ready tasks in a ring and a few "run
 next" slots, and an idle worker steals from a busy one.
@@ -190,10 +190,10 @@ one allocation, and starts faster than a goroutine ("Where it stands").
 
 **It guarantees** cancellation with no token: `<t.cancel()` cancels a
 task, waits for it, and gives what it returned. The cancel arrives as
-`Stop.canceled` at the task's next fallible waiting point (a sleep, I/O,
+`task.Error.canceled` at the task's next fallible waiting point (a sleep, I/O,
 a channel, a wait on a fallible task, `task.check()!`), so only a `Task[T!]` can be
 canceled, and it stays canceled. Past a `time.within(d, f)` deadline,
-every waiting point fails with `Stop.timeout`.
+every waiting point fails with `task.Error.timeout`.
 
 ### 5. Actors, as in Erlang
 
@@ -304,7 +304,7 @@ can fail, and waits for it. In `both`, `>bad!` fails and returns, so
 `slow` drops on the error path: it is canceled, its `defer` runs, and
 `both` returns once it ends. A deadline passes down with no context
 object, to every task its closure starts. `task.isolate(f)` stops a
-panic in `f` as the error `Stop.panicked`, once the tasks started inside
+panic in `f` as the error `task.Error.panicked`, once the tasks started inside
 are canceled and waited for; `http.serve` runs each request so.
 
 **It guarantees** that no task outlives the scope that made it. There
@@ -361,7 +361,7 @@ fiber, its completion (`sched.Done`), its cancel state, its arguments,
 and a slot for its result. Its state and reference count share one
 atomic word, so a wake is one compare-and-swap and a task is queued at
 most once. The workers start as `main` starts, or, in a program that
-sets their number with `task.workers(n)`, at its first task.
+sets their number with `task.set_worker_count(n)`, at its first task.
 
 **The stack.** A task gets a stack only when it first runs, from the
 worker that runs it. A stack is 65 MiB of address space, committed only

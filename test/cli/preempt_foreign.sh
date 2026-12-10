@@ -28,14 +28,14 @@ fun ask() -> Int
 # Long enough for a worker its first task woke to sleep again.
 fun compute() -> Int
   n = hint.opaque(1)
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   while t.elapsed().ms() < 5
     for i in 0..2000
       n = (n + i * 7) % 1000003
   n
 
 sub main()
-  task.workers(4)
+  task.set_worker_count(4)
   answered = 0
   for i in 0..20
     time.sleep(ms: 2) catch panic("sleep failed")

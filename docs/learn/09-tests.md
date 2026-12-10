@@ -406,7 +406,7 @@ test "a call inside its deadline answers"
   r == 20
 
 test "a minute of sleep is a minute of virtual time"
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(60)!
   print(start.elapsed().seconds())
   start.elapsed() >= time.duration(minutes: 1)

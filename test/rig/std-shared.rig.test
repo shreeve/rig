@@ -212,7 +212,7 @@ test "shared map views survive every change", seeds: 20, '''
   print(m.len(), m.has(49999))
 
 test "shared map key whose eq panics in an isolate", seeds: 20, timeout: 30, whole: true, '''
-  Stop.panicked
+  task.Error.panicked
   after isolate
   done 3
 '''

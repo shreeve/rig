@@ -40,7 +40,7 @@ never read as the library's.
 | [`std.io`](#stdio) | the standard streams and copying bytes between files and sockets: `stdin`, `stdout`, `stderr`, `copy` |
 | [`std.time`](#stdtime) | the monotonic clock, durations, and waiting |
 | [`std.datetime`](#stddatetime) | the calendar, the clock face, and zones: `Date`, `Time`, `DateTime`, `Weekday`, `Instant`, `TimeZone`, `ZonedDateTime`, their sums, counts, rounding, and ISO 8601 and RFC 9557 text |
-| [`std.task`](#stdtask) | stopping a task, waiting for several, and isolating a panic: `Stop`, `check`, `all`, `isolate`, `workers` |
+| [`std.task`](#stdtask) | stopping a task, waiting for several, and isolating a panic: `Error`, `check`, `all`, `isolate`, `set_worker_count` |
 | [`std.par`](#stdpar) | calling a function on each element on several tasks: `map`, `each`, `workers` |
 | [`std.shared`](#stdshared) | a map several tasks fill and read at once: `shared.Map` |
 | [`std.net`](#stdnet) | TCP connections: listening, accepting, connecting, reading, and writing; IP addresses and ports as data |
@@ -195,7 +195,7 @@ their bytes.
 
 | Member | Result |
 |---|---|
-| `bigint.parse(s: ?String, base: Int = 0) -> BigInt!` | the integer `s` writes, or `ParseError.invalid`; panics unless `base` is 0 or from 2 to 36 |
+| `bigint.BigInt.parse(s: ?String, base: Int = 10) -> BigInt!` | the integer `s` writes in base `base`, or `ParseError.invalid`; base 0 reads a prefix; panics unless `base` is 0 or from 2 to 36 |
 | `bigint.from_int(n: Int) -> BigInt` | `n` as a BigInt |
 | `a.text() -> String` | the number in base 10: a `-` when it is negative, no leading zeros |
 | `a.clone() -> BigInt` | a second BigInt of the same value |
@@ -219,14 +219,14 @@ and no `_`. Anything else, an empty text or a space included, is
 use std.bigint
 
 sub main()!
-  a = bigint.parse("123456789012345678901234567890")!
+  a = bigint.BigInt.parse("123456789012345678901234567890")!
   b = bigint.from_int(-42)
   print(a.mul(b).text())
   print(a.add(b).text(), a.sub(b).text(), a.order(?b), a == a.clone(), b < a)
-  print(bigint.parse("0xffff_ffff_ffff_ffff")!.add(bigint.from_int(1)).text())
+  print(bigint.BigInt.parse("0xffff_ffff_ffff_ffff", base: 0)!.add(bigint.from_int(1)).text())
   print(bigint.from_int(1).shl(100).text(), b.shr(4).text())
   print(bigint.from_int(3).pow(50).text(), bigint.from_int(10).pow(400).to_float())
-  print(bigint.parse("9007199254740993")!.to_float(), (bigint.parse("1_000", base: 10) catch bigint.from_int(-1)).text())
+  print(bigint.BigInt.parse("9007199254740993")!.to_float(), (bigint.BigInt.parse("1_000", base: 10) catch bigint.from_int(-1)).text())
 ```
 
 ```output
@@ -257,7 +257,7 @@ stored anywhere, in a `Cell` too, whatever `name` is.
 |---|---|
 | `args() -> []Static` | every argument, the program's name first |
 | `env(name: ?String) -> Static?` | the value of the environment variable `name`, or `none` when it is not set |
-| `cwd() -> String!` | the working directory, as an absolute path, its links resolved; fails with a `file.FileError` ([std.file](#stdfile)) when it was removed or cannot be read |
+| `cwd() -> String!` | the working directory, as an absolute path, its links resolved; fails with a `file.Error` ([std.file](#stdfile)) when it was removed or cannot be read |
 | `memory() -> Memory` | what the program's allocations come to now: `live`, the bytes of its live allocations; `peak`, the most `live` has been; and `allocs`, how many it has made |
 | `exit(code: Int)` | ends the program now, with exit status `code` |
 | `on_broken_pipe(how: BrokenPipe)` | what a write to stdout does once its reader has closed the pipe: `.exit`, the default, ends the program with status 0; `.die` kills it by SIGPIPE; `.inherit` is `.die`, or `.exit` when the program's parent ignored SIGPIPE |
@@ -335,10 +335,10 @@ error` and exit 1. The choice is
 the program's, from `main` or any task, and covers both ways of writing
 stdout: a `print`, and a write or flush of `io.stdout()`
 ([std.io](#stdio)), which by default fails with
-`file.FileError.broken_pipe` and with `.die` ends the program the same
+`file.Error.broken_pipe` and with `.die` ends the program the same
 way. It covers stdout alone: a failed write to stderr is still dropped
 or failed, and a socket whose other end closes still fails the write
-with `net.NetError.closed`. `yes` calls
+with `net.Error.closed`. `yes` calls
 `os.on_broken_pipe(.die)`, so `yes | head -1` ends it with status 141,
 as it ends GNU's.
 
@@ -400,7 +400,7 @@ directory.
 | `stat(path: ?String) -> Stat?!` | what is at `path`: its `kind`, whether it is a `link`, its `size`, and when it was `modified`; `none` when nothing is there |
 | `read_dir(path: ?String) -> List[Entry]?!` | the entries of the directory at `path`, sorted by name, each with its `name`, `kind`, and `link`; `none` when nothing is there |
 | `realpath(path: ?String) -> String?!` | the absolute path `path` names, every symbolic link in it resolved; `none` when nothing is there |
-| `read_link(path: ?String) -> String?!` | what the symbolic link at `path` holds, the path it names as written in the link, not resolved, so it may be relative to the link's directory; `none` when nothing is there, and `FileError.invalid` when `path` is not a link |
+| `read_link(path: ?String) -> String?!` | what the symbolic link at `path` holds, the path it names as written in the link, not resolved, so it may be relative to the link's directory; `none` when nothing is there, and `file.Error.invalid` when `path` is not a link |
 | `mkdir(path: ?String, parents: Bool = false)!` | makes the directory `path`; a directory there already is fine |
 | `rename(from: ?String, to: ?String)!` | moves what is at `from` to `to`, replacing a file there |
 | `remove(path: ?String) -> Bool!` | removes the file, or empty directory, at `path`, whichever is there, as C's `remove` does: `true`, or `false` when nothing was there |
@@ -431,20 +431,20 @@ sub main()!
 ```
 
 ```output
-FileError.not_directory
+file.Error.not_directory
 true true false
 ```
 
 **`parents: true` makes the missing directories on the way.** `write`,
 `append`, `create`, and `mkdir` take it, with one default everywhere,
 as Python's `Path.mkdir(parents=False)` does: without it, a directory
-on the way that is missing fails with `FileError.not_found`, so a typo
+on the way that is missing fails with `file.Error.not_found`, so a typo
 in a path is reported rather than made into a directory.
 
 **`none` means nothing is there; every other failure is an error.** A
 call that looks for something gives `none` only when nothing is at the
 path (nothing by its name, or a file where a directory on the way to it
-would be), and fails with a `FileError` for anything else: a path that may
+would be), and fails with a `file.Error` for anything else: a path that may
 not be read, a directory where a file is wanted, an I/O error. So
 `file.read(p)! ?? String()` treats a missing file as empty and still
 reports a file it may not read.
@@ -481,7 +481,7 @@ use std.file
 sub main()
   _ = file.create("no/such/dir/f") catch |e|
     match e
-      f: file.FileError => print(String("f: ", file.reason(f)))
+      f: file.Error => print(String("f: ", file.reason(f)))
       _ => print(e)
     return
 ```
@@ -499,8 +499,8 @@ only look at a path, run in the task, as Go's and Rust's do: on a local disk the
 takes less time than a trip to the pool and back, and none of them
 waits on another process. To do several at once, make them tasks and
 wait with `>`, as for any call. Like a socket's calls
-([std.net](#stdnet)), it fails with `task.Stop.canceled` in a canceled
-task and with `task.Stop.timeout` past the task's deadline
+([std.net](#stdnet)), it fails with `task.Error.canceled` in a canceled
+task and with `task.Error.timeout` past the task's deadline
 (`time.within`): before it starts, and while it waits, so a cancel or a
 deadline ends the wait for a call that blocks (a read of a pipe no one
 writes), with or without tasks. A call waiting on another process (an
@@ -530,7 +530,7 @@ bytes, before its device does; `sync` waits until the device has them,
 so a crash or power loss after it keeps them, which `dd conv=fsync` and
 `shred` need. It is a fallible waiting point on the blocking pool, as a
 read is, and a file open to read can be synced too. A pipe or a socket
-cannot be (`FileError.invalid`); a terminal can on macOS, not on Linux.
+cannot be (`file.Error.invalid`); a terminal can on macOS, not on Linux.
 `is_terminal` is one question to the system, asked on the task's own
 thread, so it is no waiting point and cannot fail: `ls` prints columns
 when `io.stdout().is_terminal()`.
@@ -648,7 +648,7 @@ sub main()!
 ```output
 # The smallest meaningful Rig program.
 true
-FileError.is_directory
+file.Error.is_directory
 ```
 
 The suite runs these examples from the repository's root, where
@@ -702,7 +702,7 @@ the program ends. A write to stderr first writes out that buffer, as
 newline shows at once. A write to a standard stream runs on the task's
 own thread, as `print` does, so it is not a waiting point.
 
-**A write that fails is an error**, a `file.FileError`
+**A write that fails is an error**, a `file.Error`
 (`broken_pipe`, `no_space`, `bad_descriptor`), and the program goes on;
 the bytes it could not write are dropped. A program that calls
 `os.on_broken_pipe(.die)` ([std.os](#stdos)) dies by SIGPIPE instead of
@@ -736,8 +736,8 @@ done
 checked
 ```
 
-It fails as the reads and writes fail, with a `file.FileError`, a
-`net.NetError`, or a `task.Stop`, once what it read before has been
+It fails as the reads and writes fail, with a `file.Error`, a
+`net.Error`, or a `task.Error`, once what it read before has been
 written. Rig has no interfaces, so the checker types the call, as it
 does `http.serve`: each end must be a `file.File` (a standard stream
 among them) or a `net.Stream`, passed as a write view.
@@ -782,23 +782,24 @@ the range, so it joins the failure of a call that returns `!`
 for a `Float` that is not finite), a wait clamps it (below), and
 anywhere else it is a compile error whose fix makes the conversion
 visible: `time.duration(minutes: n)!`. A reading of the monotonic clock
-is a `Monotonic`, which only gives the time between readings, so it
-cannot be mixed up with the wall clock; a reading is never negative and
+is a `Stopwatch`, started by `Stopwatch.start()`, which only gives the
+time between readings (`sw.elapsed()`, the time since), so it cannot be
+mixed up with the wall clock; a reading is never negative and
 stays within 146 years of the clock's zero, so the time between two
 cannot fail.
 
 | Member | Result |
 |---|---|
-| `monotonic() -> Monotonic` | the monotonic clock now: it never goes back |
+| `Stopwatch.start() -> Stopwatch` | a stopwatch started now: the monotonic clock's reading, which never goes back |
 | `duration(`*duration*`) -> Duration` | a duration form as a value: `time.duration(ms: 250)`, `time.duration(5)`. A form that cannot fail gives a `Duration`; one that can, given a number known only as the program runs, a `Duration!`: `time.duration(minutes: n)!` |
-| `Monotonic.at(`*duration*`) -> Monotonic!` | the reading a duration after the monotonic clock's zero, for a test or code handed the time rather than reading it: `Monotonic.at(0)!`. Fails with `TimeError.range` when that is negative or past 146 years |
-| `m.add(`*duration*`) -> Monotonic!` | the reading a duration after `m`, a deadline, `m.add(120)!`; before it when the duration is negative. Fails as `at` does |
-| `m.since(earlier: Monotonic) -> Duration` | the time from `earlier` to `m`; negative when `earlier` is the later one |
+| `Stopwatch.at(`*duration*`) -> Stopwatch!` | the reading a duration after the monotonic clock's zero, for a test or code handed the time rather than reading it: `Stopwatch.at(0)!`. Fails with `time.Error.range` when that is negative or past 146 years |
+| `m.add(`*duration*`) -> Stopwatch!` | the reading a duration after `m`, a deadline, `m.add(120)!`; before it when the duration is negative. Fails as `at` does |
+| `m.since(earlier: Stopwatch) -> Duration` | the time from `earlier` to `m`; negative when `earlier` is the later one |
 | `m.elapsed() -> Duration` | the time from `m` to now |
-| `sleep(`*duration*`)!task.Stop` | wait at least a duration, `time.sleep(ms: 40)`; not at all when it is not positive. In a canceled task it fails with `task.Stop.canceled` ([std.task](#stdtask)), and past a deadline with `task.Stop.timeout`, sleeping only until the deadline |
+| `sleep(`*duration*`)!task.Error` | wait at least a duration, `time.sleep(ms: 40)`; not at all when it is not positive. In a canceled task it fails with `task.Error.canceled` ([std.task](#stdtask)), and past a deadline with `task.Error.timeout`, sleeping only until the deadline |
 | `after(`*duration*`)` | a deadline arm of `task.select`, `late: time.after(ms: 50)`, which completes once the duration has passed since the select made it; it stands only in a select ([SPEC §18](../SPEC.md#channels)) |
-| `within[R](`*duration*`, f: once ?fun() -> R!) -> R!` | run `f` with a deadline a duration from now, `time.within(ms: 50, \|\| work()!)`, and give what it gives: every fallible waiting point `f` reaches after the deadline fails with `task.Stop.timeout`, and the tasks it starts keep the deadline. `f` is called once, so it may move in a task, or a set, started before it and wait for it: `time.within(2, \|<t\| >t!)`. Inside another deadline, the earlier one holds ([SPEC §18](../SPEC.md#deadlines)) |
-| `since_start() -> Duration` | the time since the program started, which a function value can read with no `Monotonic` to hold. Only a program that names it reads the clock as it starts |
+| `within[R](`*duration*`, f: once ?fun() -> R!) -> R!` | run `f` with a deadline a duration from now, `time.within(ms: 50, \|\| work()!)`, and give what it gives: every fallible waiting point `f` reaches after the deadline fails with `task.Error.timeout`, and the tasks it starts keep the deadline. `f` is called once, so it may move in a task, or a set, started before it and wait for it: `time.within(2, \|<t\| >t!)`. Inside another deadline, the earlier one holds ([SPEC §18](../SPEC.md#deadlines)) |
+| `since_start() -> Duration` | the time since the program started, which a function value can read with no `Stopwatch` to hold. Only a program that names it reads the clock as it starts |
 
 A negative constant given to `sleep`, `within`, `after`, or `per:` (of
 `task.supervise` and `*Actor.supervised`, which takes seconds or a
@@ -813,10 +814,10 @@ wait. Under the deterministic scheduler every clock here is virtual.
 use std.time
 
 sub main()!
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(ms: 5)!
   print(start.elapsed() >= time.duration(ms: 5))
-  print(time.monotonic().since(start) > time.duration(0))
+  print(time.Stopwatch.start().since(start) > time.duration(0))
   print(time.since_start() >= time.duration(ms: 5))
 ```
 
@@ -828,13 +829,13 @@ true
 
 Readings order by time, so `<`, `max`, and a `Map`'s keys take
 them. Code handed the time, a protocol's timers or a test, names
-readings with `Monotonic.at` and moves them with `add`:
+readings with `Stopwatch.at` and moves them with `add`:
 
 ```rig
 use std.time
 
 sub main()
-  start = time.Monotonic.at(0)!
+  start = time.Stopwatch.at(0)!
   rekey = start.add(120)!
   reject = start.add(180)!
   now = start.add(150)!
@@ -851,8 +852,8 @@ true false true
 
 A `Duration` compares with `==`, orders with `<`, and keys a `Map`. It
 has no operators: its arithmetic can leave the range, so each call
-that can returns `!`, failing with `TimeError.range` past either end,
-and `div(0)` with `TimeError.invalid`. A method that takes a `Duration`
+that can returns `!`, failing with `time.Error.range` past either end,
+and `div(0)` with `time.Error.invalid`. A method that takes a `Duration`
 takes a duration form: `d.add(ms: 5)!`. A total kept over a loop is
 `total = total.add(d)!`, and a mean `total.div(n)!`.
 
@@ -862,15 +863,15 @@ takes a duration form: `d.add(ms: 5)!`. A total kept over a loop is
 | `d.ms()`, `d.us()`, `d.ns()` | the whole total in each unit, an `I128`, exact: 292 billion years of nanoseconds do not fit an `Int`; `Int(d.ns())` where an `Int` is wanted and the duration is short, as a monotonic clock's are |
 | `d.float_seconds() -> Float` | the seconds, with their fraction |
 | `d.subsec_ns() -> Int` | the part below a whole second, with the duration's sign: not a total |
-| `Duration.from_parts(seconds: Int, ns: Int) -> Duration!` | the duration of `seconds` and `ns` more nanoseconds, which agree in sign and `ns` within ±999,999,999, or it fails with `TimeError.invalid`, and with `TimeError.range` for `Int.min` seconds, past the range; with constant arguments it is checked as Rig compiles and takes no `!` |
+| `Duration.from_parts(seconds: Int, ns: Int) -> Duration!` | the duration of `seconds` and `ns` more nanoseconds, which agree in sign and `ns` within ±999,999,999, or it fails with `time.Error.invalid`, and with `time.Error.range` for `Int.min` seconds, past the range; with constant arguments it is checked as Rig compiles and takes no `!` |
 | `Duration.min()`, `Duration.max()` | the shortest and the longest duration: ±(2^63 - 1) seconds and 999,999,999 nanoseconds |
-| `d.add(`*duration*`)!`, `d.sub(`*duration*`)!` | the sum and the difference; fail with `TimeError.range` beyond the range |
-| `d.times(n: Int)!`, `d.div(n: Int)!` | the duration `n` times over, failing with `TimeError.range` beyond the range; and divided by `n`, truncated toward zero, failing with `TimeError.invalid` for 0 and only then |
+| `d.add(`*duration*`)!`, `d.sub(`*duration*`)!` | the sum and the difference; fail with `time.Error.range` beyond the range |
+| `d.times(n: Int)!`, `d.div(n: Int)!` | the duration `n` times over, failing with `time.Error.range` beyond the range; and divided by `n`, truncated toward zero, failing with `time.Error.invalid` for 0 and only then |
 | `d.neg()`, `d.abs()` | the duration negated, and without its sign; they do not fail, the range being symmetric |
-| `d.round(`*unit*`: n)!`, `d.floor(`*unit*`: n)!` | the nearest multiple of `n` of one unit, from `ns:` to `hours:`, a half away from zero, and the one at or before it, toward negative infinity: `d.round(minutes: 15)!`. A call names exactly one unit by its keyword, never a duration's several, and an increment from 1 to 1,000,000,000, checked where it is called when it is a constant, and failing with `TimeError.invalid` when it is not; a result beyond the range fails with `TimeError.range`; neither is taken as a value |
+| `d.round(`*unit*`: n)!`, `d.floor(`*unit*`: n)!` | the nearest multiple of `n` of one unit, from `ns:` to `hours:`, a half away from zero, and the one at or before it, toward negative infinity: `d.round(minutes: 15)!`. A call names exactly one unit by its keyword, never a duration's several, and an increment from 1 to 1,000,000,000, checked where it is called when it is a constant, and failing with `time.Error.invalid` when it is not; a result beyond the range fails with `time.Error.range`; neither is taken as a value |
 | `print(d)`, `String(d)` | the friendly form: each unit that is not zero, from the hour down, `2h 30m`, `1ms 234us 567ns`, `-1s 500ms`, `0s`, `9600h` |
 | `d.iso() -> String` | ISO 8601: `PT2H30M`, `PT0.001234567S`, `-PT1.5S`, `PT0S`, `PT9600H` |
-| `Duration.parse(s: ?String) -> Duration!` | ISO 8601, or the friendly form as Jiff reads it: `1.5h`, `1h30m`, `1 hour, 30 minutes`, `01:30:00`, `2h 30m ago`, `1500ms`, `+1h`, `µs` as well as `us`, and a leading `-` for the whole. Units run from the hour down, each once, a fraction only on the last; a unit of a day or more is refused. Fails with `TimeError.invalid`, also beyond the range |
+| `Duration.parse(s: ?String) -> Duration!` | ISO 8601, or the friendly form as Jiff reads it: `1.5h`, `1h30m`, `1 hour, 30 minutes`, `01:30:00`, `2h 30m ago`, `1500ms`, `+1h`, `µs` as well as `us`, and a leading `-` for the whole. Units run from the hour down, each once, a fraction only on the last; a unit of a day or more is refused. Fails with `time.Error.invalid`, also beyond the range |
 
 ```rig
 use std.time
@@ -912,8 +913,8 @@ program that only sleeps or times, using `std.time` alone, loads none of
 it.
 
 A value is made from parts or text by a fallible function, which fails
-with `DateTimeError.range` when the parts are not a real value in the
-range and `DateTimeError.invalid` when the text is not the type's form.
+with `datetime.Error.range` when the parts are not a real value in the
+range and `datetime.Error.invalid` when the text is not the type's form.
 A maker from parts whose every argument is a constant is checked as Rig
 compiles and gives the plain type, with no `!`, and a constant it
 refuses is a compile error ([SPEC §13](../SPEC.md#13-errors)):
@@ -923,9 +924,9 @@ Every call is total or returns `!`, and none panics on any value
 ([design/datetime.md](design/datetime.md), "Total or visible"):
 arithmetic that walks past the range, `add`, `round`, and `floor` of a
 `Date`, a `DateTime`, an `Instant`, and a `ZonedDateTime`, and a zoned
-value's `start_of_day()`, fails with `DateTimeError.range`,
+value's `start_of_day()`, fails with `datetime.Error.range`,
 and a computed increment `round` does not take with
-`DateTimeError.invalid`. A program that wants the end of a range asks
+`datetime.Error.invalid`. A program that wants the end of a range asks
 for it by name, `d.add(days: n) catch datetime.Date.max()`, never with a
 value that gives a wrong date without a word, as `?? d` would.
 
@@ -951,7 +952,7 @@ value that gives a wrong date without a word, as `?? d` would.
 | `round(`*unit*`: n)`, `floor(`*unit*`: n)` | on a `Time` and a `DateTime`, the nearest multiple of one unit's increment, a half going to the later, and the one at or before it: `t.round(minutes: 15)`, `dt.round(minutes: 15)!`. The unit is `ns:` to `hours:`, with an increment that divides the next larger unit and is smaller than it, or on a `DateTime` `days: 1`; checked where it is called when it is a constant. A `Time` wraps past midnight and does not fail, so its increment is a constant; a `DateTime` carries into the next day, and fails with `range` past 9999-12-31 and with `invalid` for a computed increment it does not take |
 | `parse(s)!` | a `Date`, `Time`, or `DateTime` from ISO 8601 as Jiff reads it, in the type's own form only: `2026-11-17`, `08:07:03.5`, `2026-11-17T08:07`, or a date alone for a `DateTime` at midnight; no offset, `Z`, or zone, and no date with a `Time` or time with a `Date`. A second of 60 is read as 59, and a year below 0 is written `-000001` |
 | `w.iso_number()` | a `Weekday`'s number, Monday 1 to Sunday 7 |
-| `now() -> Instant` | the wall clock: the system's idea of the current instant, which can be set, so it may jump; to time something, `time.monotonic()`. It is the real clock under the deterministic scheduler too |
+| `now() -> Instant` | the wall clock: the system's idea of the current instant, which can be set, so it may jump; to time something, `time.Stopwatch.start()`. It is the real clock under the deterministic scheduler too |
 | `Instant.from_unix_s(s: Int, ns: Int = 0) -> Instant!` | the instant `s` seconds and `ns` nanoseconds after 1970-01-01T00:00Z, as Unix tools count; the two may differ in sign and are summed: `from_unix_s(0, ns: -1)` is 1969-12-31T23:59:59.999999999Z. Fails with `range` beyond the range and for an `ns` outside ±999,999,999; with constant arguments it is checked as Rig compiles and takes no `!` |
 | `Instant.from_unix_ms(ms: Int) -> Instant!`, `Instant.from_unix_us(us: Int) -> Instant!` | a JavaScript or Java time, and a count of microseconds; each fails with `range` beyond the range, and takes no `!` with a constant |
 | `Instant.from_unix_ns(ns: Int) -> Instant` | an `Int` of nanoseconds, which reaches the years 1677 to 2262, inside the range, so it does not fail: Go's `UnixNano` read back |
@@ -1013,8 +1014,8 @@ sub main()!
 2026-03-09T02:30:00 2026-03-08T02:30:00.5 2026-03-09T01:30:00
 2026-03-08T03:00:00 2026-03-08T00:00:00 01:30:00
 -22h 01:00:00
-DateTimeError.invalid
-DateTimeError.range
+datetime.Error.invalid
+datetime.Error.range
 9999-12-31
 ```
 
@@ -1088,7 +1089,7 @@ America/Denver -7h -6h
 Asia/Calcutta true
 +05:30 true true
 -44m 30s
-DateTimeError.unknown_zone
+datetime.Error.unknown_zone
 2026f 598
 ```
 
@@ -1117,7 +1118,7 @@ the length of the gap (02:30 is 03:30) and a repeated time's first;
 `.earlier` and `.later` take a repeated time's first and second, and a
 skipped time as the gap's length before it and after it (01:30-07:00
 and 03:30-06:00); `.reject` fails with
-`DateTimeError.skipped_or_repeated`. Gaps and repeats are found by
+`datetime.Error.skipped_or_repeated`. Gaps and repeats are found by
 comparing offsets, so a zone whose data flags its winter as daylight
 saving, as Dublin's does, gives the same answers.
 
@@ -1176,11 +1177,11 @@ sub main()!
 2026-03-07T05:00:00-07:00[America/Denver] 2026-03-08T05:00:00-06:00[America/Denver] 2026-03-08T06:00:00-06:00[America/Denver]
 2026-03-07 Saturday -7h -07:00
 2026-03-08T03:30:00-06:00[America/Denver] 2026-03-08T01:30:00-07:00[America/Denver]
-DateTimeError.skipped_or_repeated
+datetime.Error.skipped_or_repeated
 2026-11-01T01:45:00-07:00[America/Denver] 2026-11-01T02:00:00-07:00[America/Denver]
 2026-04-10T05:00:00-06:00[America/Denver]
 2015-10-18T01:00:00-02:00[America/Sao_Paulo]
-DateTimeError.offset_conflict
+datetime.Error.offset_conflict
 2030-12-01T11:00:00-03:00[America/Sao_Paulo]
 2026-11-17T08:07:03-07:00[America/Denver]
 7188 299 true
@@ -1196,7 +1197,7 @@ is checked against the type where it is called, so a directive the type
 lacks or one `format` does not take is a compile error naming both, and
 the call cannot fail: it gives a `String` and takes no `!`. A string
 made as the program runs is `try_format`'s, which fails with
-`DateTimeError.invalid` exactly where `format` would not compile.
+`datetime.Error.invalid` exactly where `format` would not compile.
 
 | Member | Result |
 |---|---|
@@ -1246,7 +1247,7 @@ Sunday, March 8, 2026 at 9:05 AM MDT
 2026-03-08T09:05:00.000-06:00 2026-W10-7 09:05:00
 -001 -0001-12-31
 08.03.2026
-DateTimeError.invalid
+datetime.Error.invalid
 ```
 
 A directive the type lacks is a compile error:
@@ -1269,7 +1270,7 @@ use std.time
 use std.datetime
 
 sub main()!
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(ms: 20)!
   print(start.elapsed() < time.duration(ms: 50))
   d = time.duration(minutes: 90)
@@ -1292,24 +1293,24 @@ sub main()!
 ## std.task
 
 Canceling a task ([SPEC §18](../SPEC.md#18-tasks)) asks it to stop. The
-request reaches it as `Stop.canceled` at its next fallible waiting
+request reaches it as `task.Error.canceled` at its next fallible waiting
 point: `task.check()`, `time.sleep`, a wait on a task or a set that can
 fail, a channel's send, receive, or select, a call of an actor's method
 that can fail, or a call of `std.net` or `std.file` that waits.
 It stays: every fallible waiting point the task reaches after it fails
 too, so a `catch` cannot swallow it and carry on. Everything else the
 task does finishes as it would. Past a deadline (`time.within`), the
-same waiting points fail with `Stop.timeout`.
+same waiting points fail with `task.Error.timeout`.
 
 | Member | Result |
 |---|---|
-| `error Stop` | `canceled`, the request to stop, `timeout`, and `panicked` |
-| `check()!Stop` | a waiting point that waits for nothing: fail with `Stop.canceled` when this task is canceled, or `Stop.timeout` past its deadline, and otherwise give other tasks a turn |
-| `workers(n: Int) -> Bool` | run tasks on `n` workers, at most 64, in place of one per core or `RIG_WORKERS`: a program sets it from its own arguments, say. Before the program makes its first task, which starts the workers, it sets how many start; after, it can only raise the number, and gives false for fewer than run. It gives whether it took effect. A program that names `workers` starts its workers at its first task, not as `main` starts; a deterministic run (`rig test`) runs on one thread whatever it asks |
-| `worker_count() -> Int` | the number of workers tasks run on: one per core, `RIG_WORKERS`, or what `workers(n)` set, before the first task starts them or after; 1 in a deterministic run and in a program that makes no task. A program sizes its own work by it, as one task per worker |
+| `error Error` | `canceled`, the request to stop, `timeout`, and `panicked` |
+| `check()!Error` | a waiting point that waits for nothing: fail with `task.Error.canceled` when this task is canceled, or `task.Error.timeout` past its deadline, and otherwise give other tasks a turn |
+| `set_worker_count(n: Int) -> Bool` | run tasks on `n` workers, at most 64, in place of one per core or `RIG_WORKERS`: a program sets it from its own arguments, say. Before the program makes its first task, which starts the workers, it sets how many start; after, it can only raise the number, and gives false for fewer than run. It gives whether it took effect. A program that names `set_worker_count` starts its workers at its first task, not as `main` starts; a deterministic run (`rig test`) runs on one thread whatever it asks |
+| `worker_count() -> Int` | the number of workers tasks run on: one per core, `RIG_WORKERS`, or what `set_worker_count(n)` set, before the first task starts them or after; 1 in a deterministic run and in a program that makes no task. A program sizes its own work by it, as one task per worker |
 | `cpus() -> Cpus` | the CPUs the program may run on, as counts of threads, cores, and fast cores, worked out at the first call and kept ([below](#the-cpus)) |
 | `all(a, b, ...)` | wait for two tasks or more, of any types, and give each one's value as several results, or nothing when no task gives a value (a `sub`'s); one call does not mix the two. It can fail when any task can, and then the first to fail cancels the others |
-| `isolate(f)` | run `f`, which takes nothing, and give what it gives; a panic in it, or in a task it started, stops here: its tasks are canceled, and it fails with `Stop.panicked` ([SPEC §18](../SPEC.md#isolating-a-panic)) |
+| `isolate(f)` | run `f`, which takes nothing, and give what it gives; a panic in it, or in a task it started, stops here: its tasks are canceled, and it fails with `task.Error.panicked` ([SPEC §18](../SPEC.md#isolating-a-panic)) |
 | `supervise(f, restarts: n, per: s)` | run `f` isolated, and again each time it fails or panics, at most `n` times within `s` seconds, an `Int` or a `Float` (`per: 0.5`); past that, fail as its last run failed ([SPEC §18](../SPEC.md#isolating-a-panic)) |
 | `select(name: arm, ...)` | wait until one arm, `name: !ch.on_recv()`, `name: !ch.on_send(<v)`, `name: ?t.on_end()`, or `name: time.after(ms: 50)`, can complete, commit it alone, and give a value whose variant is the winner's name, matched by `match`: a receive's carries the value as `T?`, none once the channel is closed and empty; a task's end carries nothing, and the body takes the task's result with `>t`, at once ([SPEC §18](../SPEC.md#channels)) |
 | `poll(name: arm, ...)` | a select's arms, but never waiting: commit whichever arm can complete now and give the select's value as an optional, `none` when no arm can, taken out with `if task.poll(...) as r` and matched; a send arm that does not complete drops its value. It is no waiting point, so it cannot fail, and takes no deadline arm ([SPEC §18](../SPEC.md#channels)) |
@@ -1337,7 +1338,7 @@ sub main()!
 ```
 
 ```output
-Stop.canceled
+task.Error.canceled
 -1
 ```
 
@@ -1374,7 +1375,7 @@ logical CPUs the process may use.
 
 It is worked out at the first call and kept; a program that never calls
 it pays nothing. The workers do not follow it: there is one per logical
-CPU unless `task.workers(n)` or `RIG_WORKERS` says otherwise. On Linux,
+CPU unless `task.set_worker_count(n)` or `RIG_WORKERS` says otherwise. On Linux,
 while there are no more workers than fast cores, they run on one thread
 of each fast core, and while no more than cores, on one thread of each
 core, so two workers never share a core while one is free. Which count
@@ -1642,8 +1643,8 @@ TCP connections. `listen` takes connections on an address, and
 connecting, reading, and writing are fallible waiting points
 ([SPEC §18](../SPEC.md#18-tasks)): a task waiting on one lets its
 worker run others, and in a canceled task they fail with
-`task.Stop.canceled`, past a deadline (`time.within`) with
-`task.Stop.timeout`. A program that makes no tasks waits on its own
+`task.Error.canceled`, past a deadline (`time.within`) with
+`task.Error.timeout`. A program that makes no tasks waits on its own
 thread.
 
 An address is `host:port`. The host is an IPv4 address, an IPv6
@@ -1661,10 +1662,10 @@ address as `::ffff:a.b.c.d`). `String(a)` is that text, which
 | Member | Result |
 |---|---|
 | `enum Ip`, `.v4(bits: U32)`, `.v6(bits: U128)` | an IPv4 address, `a.b.c.d` held as `a << 24 \| b << 16 \| c << 8 \| d`, or an IPv6 one, its first group the top 16 bits |
-| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `NetError.address` |
+| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `net.Error.address` |
 | `ip.prefix(n)` | the address with all but its first `n` bits zero, the network of an `/n` prefix; `n` past its width keeps all of it, and a negative `n` panics |
 | `obj Addr`, `Addr(ip: ip, port: p)` | an `Ip` and a `U16` port, its fields `ip` and `port` |
-| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `NetError.address` |
+| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `net.Error.address` |
 
 A limit by sender keys on an IPv4 address whole and on an IPv6
 address's /64, which one host may hold all of:
@@ -1695,7 +1696,7 @@ sub main()!
 
 | Member | Result |
 |---|---|
-| `error NetError` | `address` (it does not parse, or names no host this can reach), `in_use`, `refused`, `reset`, `closed`, and `failed` (anything else the system reports) |
+| `error Error` | `address` (it does not parse, or names no host this can reach), `in_use`, `refused`, `reset`, `closed`, and `failed` (anything else the system reports) |
 | `listen(addr)!` | a `Listener` taking connections on `addr` |
 | `connect(addr)!` | a `Stream` connected to `addr`, once the connection is made |
 | `l.accept()!` | the next connection, a `Stream`, once one comes; tasks that share the listener may each wait for one |
@@ -1824,10 +1825,9 @@ the server goes on.
 | `Request` | `method`, `path` (the target before any `?`), `query` (after it), `head` (the request line and headers as they came), and `body` |
 | `req.arg(name)` | the value of query parameter `name`, as written, or `none` |
 | `req.header(name)` | the value of header `name`, any case, or `none` |
-| `Response` | `status`, `type` (its content type, an `http.Type`), and `body` |
-| `Type` | `.text`, `.html`, `.json`, `.css`, `.js`, `.csv`, `.xml`, `.svg`, `.png`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.wasm`, `.bytes`, or `.other(text)`, a `Static` written as given (none when empty) |
+| `Response` | `status`, `type` (its content type, an `http.ContentType`), and `body` |
+| `ContentType` | `.text`, `.html`, `.json`, `.css`, `.js`, `.csv`, `.xml`, `.svg`, `.png`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.wasm`, `.bytes`, or `.other(text)`, a `Static` written as given (none when empty) |
 | `text(body)`, `json(body)`, `html(body)` | a 200 response of plain text, JSON written already, or HTML |
-| `ok(<body)` | a 200 response of plain text that takes the String `body`, copying nothing |
 | `status(code, body)` | a response of status `code` and plain text `body` |
 | `not_found()` | 404 |
 
@@ -1862,16 +1862,15 @@ sub main()!
 HTTP/1.1 200 OK
 ```
 
-A response's type is an `http.Type`, `.json`, which the server writes
-as its full content type; `.other(text)` writes any other. `text`,
-`json`, `html`, and `status` copy the body they read; `ok` takes a
-String built for the answer, so it is never copied.
+A response's type is an `http.ContentType`, `.json`, which the server
+writes as its full content type; `.other(text)` writes any other.
+`text`, `json`, `html`, and `status` copy the body they read.
 
 ```rig
 use std.http
 
 fun count(n: Int) -> http.Response
-  http.ok(String("count: ", n))
+  http.text(String("count: ", n))
 
 fun image(png: ?String) -> http.Response
   http.Response(status: 200, type: .png, body: String(png))
@@ -1955,26 +1954,27 @@ after which the server closes says `connection: close`.
 ## std.target
 
 The target, the machine the program is compiled for, as compile-time
-facts. `target.arch` is its processor architecture, a value of the
-built-in enum `Arch`, whose variants are Zig's names for every
-architecture it compiles for: `.x86_64`, `.aarch64`, `.wasm32`,
-`.wasm64`, `.riscv64`, and the rest. `target.os` is the operating
-system the program is compiled for, a value of the built-in enum `Os`,
-whose variants are Zig's names for every system it compiles for:
-`.macos`, `.linux`, `.freebsd`, `.windows`, `.wasi`, and the rest.
-`target.has(f)` is whether the CPU the program is compiled for has
-feature `f`, a value of the built-in enum `Feature`, whose variants are
+facts. `target.arch` is its processor architecture, a `target.Arch`,
+whose variants are Zig's names for every architecture it compiles for:
+`.x86_64`, `.aarch64`, `.wasm32`, `.wasm64`, `.riscv64`, and the rest.
+`target.os` is the operating system the program is compiled for, a
+`target.Os`, whose variants are Zig's names for every system it
+compiles for: `.macos`, `.linux`, `.freebsd`, `.windows`, `.wasi`, and
+the rest. `target.has_feature(f)` is whether the CPU the program is
+compiled for has feature `f`, a `target.Feature`, whose variants are
 Zig's names for the features of x86-64 and arm64, merged: `.avx2`,
 `.bmi2`, `.adx`, `.sse4_2`, `.avx512f`, `.pclmul`, `.sha`, `.aes`,
 `.neon`, `.sha2`, `.sha3`, `.crc`, `.dotprod`, `.sve`, `.dit`, `.lse`,
-and the rest.
+and the rest. The three enums are named through the module alone: a
+program writes `target.Os`, and may declare an `Os` of its own.
 
 | Member | Value |
 |---|---|
 | `arch: Arch` | the target's processor architecture |
 | `os: Os` | the operating system the program is compiled for |
-| `has(f: Feature) -> Bool` | whether the target's CPU has feature `f`; false when its architecture has no feature by that name |
-| `debug: Bool` | whether the build is a debug build, which checks for leaks |
+| `has_feature(f: Feature) -> Bool` | whether the target's CPU has feature `f`; false when its architecture has no feature by that name |
+| `is_debug: Bool` | whether the build is a debug build, which checks for leaks |
+| `Arch`, `Os`, `Feature` | the enums of a processor architecture, an operating system, and a CPU feature, whose variants are Zig's names |
 
 Rig knows each one's type, never its value: Zig sets it when it
 compiles the program, so `rig check` gives the same verdict on every
@@ -2013,19 +2013,19 @@ sub main()
 true true
 ```
 
-`rig build` compiles for the CPU it runs on, so `target.has` answers
-for that machine's CPU: `target.has(.avx2)` is true on an x86-64
-machine with AVX2, and false on arm64, which has no feature by that
-name, as `target.has(.neon)` is false on x86-64. A name both
-architectures have, such as `.aes`, is each one's own feature. Called
-on a variant, `target.has` is a constant, which a choice branches on as
-it does on `target.arch`:
+`rig build` compiles for the CPU it runs on, so `target.has_feature`
+answers for that machine's CPU: `target.has_feature(.avx2)` is true on
+an x86-64 machine with AVX2, and false on arm64, which has no feature
+by that name, as `target.has_feature(.neon)` is false on x86-64. A name
+both architectures have, such as `.aes`, is each one's own feature.
+Called on a variant, `target.has_feature` is a constant, which a choice
+branches on as it does on `target.arch`:
 
 ```rig
 use std.target
 
 # A constant per CPU: Zig keeps the branch the target's CPU takes.
-LANES = 8 if target.has(.avx2) or target.arch == .aarch64 else 4
+LANES = 8 if target.has_feature(.avx2) or target.arch == .aarch64 else 4
 
 sub main()
   print(LANES == 8 or LANES == 4)
@@ -2039,7 +2039,7 @@ A branch the target does not take is never compiled, so a function
 called only in it, such as an `extern fun` of one system's C library,
 is never linked where the system lacks it.
 
-`target.debug` is whether the build is a debug build: what `rig run`,
+`target.is_debug` is whether the build is a debug build: what `rig run`,
 `rig test`, and `rig build` without `--release` make, which checks for
 leaks when the program ends. It is false in a release build. A program
 that ends once its work is written out can leave its memory to the
@@ -2056,7 +2056,7 @@ sub main()
   print(results[0])
   # A release build ends here, without freeing `results`; a debug
   # build goes on to drop it and check that nothing leaked.
-  os.exit(0) if not target.debug
+  os.exit(0) if not target.is_debug
 ```
 
 ```output
@@ -2142,8 +2142,8 @@ platform. It is not for cryptography.
 
 | Member | Result |
 |---|---|
-| `Random.seeded(seed: U64) -> Random` | a generator whose sequence `seed` fixes |
-| `Random.new() -> Random` | a generator seeded from the operating system's entropy, different on each run |
+| `Random.new(seed: U64) -> Random` | a generator whose sequence `seed` fixes |
+| `Random.from_os() -> Random` | a generator seeded from the operating system's entropy, different on each run |
 | `!r.next() -> U64` | the next 64 random bits |
 | `!r.fork() -> Random` | a new generator, seeded from `r`'s next number |
 | `!r.int(lo: Int, hi: Int) -> Int` | an `Int` from `lo` up to but not including `hi`, each equally likely, for any range up to `Int.min` to `Int.max`, by Lemire's method: the top 64 bits of the next 64 bits times the range's size, one multiply, drawing again for the few values that would make some results likelier; panics unless `lo < hi` |
@@ -2154,8 +2154,8 @@ platform. It is not for cryptography.
 use std.random
 
 sub main()
-  r = random.Random.seeded(2024)
-  again = random.Random.seeded(2024)
+  r = random.Random.new(2024)
+  again = random.Random.new(2024)
   print(!r.next() == !again.next())
   roll = !r.int(1, 7)
   print(roll >= 1 and roll <= 6, !r.float() < 1.0)
@@ -2182,14 +2182,15 @@ XChaCha20-Poly1305 (RFC 8439 and draft-irtf-cfrg-xchacha), X25519 (RFC
 data-independent timing bit (DIT), a wipe the optimizer keeps, a value
 barrier, a compare that is never a branch, and the operating system's
 entropy. It is three
-modules: `use std.crypto` for the AEADs, `wipe`, `equal`, and `random`; `use std.crypto.x25519`, named
+modules: `use std.crypto` for the AEADs, `wipe`, `equal`, and `fill_random`; `use std.crypto.x25519`, named
 `x25519`; and `use std.crypto.blake2s`, named `blake2s`.
 
 Each runs in constant time: no branch and no index depends on a key, a
 message, or a tag, and a tag is compared by all its bits at once. A
-key object (`ChaCha`, `XChaCha`, `x25519.Secret`, `blake2s.Hmac`) is
-made by `of(key)`, keeps its key private, prints as `ChaCha(…)` and the
-like, and has a `drop` body that wipes it, so it moves and is never
+key object (`ChaCha20Poly1305`, `XChaCha20Poly1305`, `x25519.Secret`,
+`blake2s.Hmac`) is made from its key (`new(key)`, and `Hmac.of(key)`),
+keeps its key private, prints as `ChaCha20Poly1305(…)` and the like,
+and has a `drop` body that wipes it, so it moves and is never
 copied; copies the arithmetic leaves in registers are not wiped. X25519 sets DIT around its arithmetic on an Arm core
 that has it, and restores it after. The AEADs and BLAKE2s do not set it:
 their adds, xors, shifts, and multiplies take the same time whatever
@@ -2200,21 +2201,21 @@ bytes made them 38% slower on an Apple M5.
 
 | Member of `crypto` | Result |
 |---|---|
-| `ChaCha.of(key: [32]U8) -> ChaCha` | a ChaCha20-Poly1305 key, wiped when it drops |
-| `c.seal(!buf, nonce: [12]U8, header: []U8) -> [16]U8` | encrypts `buf` where it lies and gives the tag of it and `header`; a message holds at most 274,877,906,880 bytes (RFC 8439), and each of the four panics past that |
-| `c.open(!buf, tag: [16]U8, nonce: [12]U8, header: []U8)!Forged` | decrypts `buf` where it lies when `tag` is its tag; otherwise zeroes it and fails with `Forged.tag` |
-| `c.seal_into(!dst, src: []U8, nonce, header)` | encrypts `src`, then zeros up to 16 bytes from the end of `dst`, into `dst`, and writes the tag in its last 16 bytes; panics unless `dst.len >= src.len + 16` |
-| `c.open_into(!dst, src: []U8, nonce, header)!Forged` | decrypts `src`, a message and its 16-byte tag, into the first `src.len - 16` bytes of `dst`; when the tag is wrong, zeroes them and fails with `Forged.tag`, as it does when `src` is shorter than a tag; panics unless `src.len <= dst.len + 16` |
-| `XChaCha.of(key: [32]U8) -> XChaCha` | an XChaCha20-Poly1305 key: the same four methods, with a 24-byte nonce, enough to draw at random for each message with `random` |
+| `ChaCha20Poly1305.new(key: [32]U8) -> ChaCha20Poly1305` | a ChaCha20-Poly1305 key, wiped when it drops |
+| `c.seal(!buf, nonce: [12]U8, aad: []U8) -> [16]U8` | encrypts `buf` where it lies and gives the tag of it and `aad`, the additional data the tag covers and the message does not carry; a message holds at most 274,877,906,880 bytes (RFC 8439), and each of the four panics past that |
+| `c.open(!buf, tag: [16]U8, nonce: [12]U8, aad: []U8)!Forged` | decrypts `buf` where it lies when `tag` is its tag; otherwise zeroes it and fails with `Forged.tag` |
+| `c.seal_into(!dst, src: []U8, nonce, aad)` | encrypts `src`, then zeros up to 16 bytes from the end of `dst`, into `dst`, and writes the tag in its last 16 bytes; panics unless `dst.len >= src.len + 16` |
+| `c.open_into(!dst, src: []U8, nonce, aad)!Forged` | decrypts `src`, a message and its 16-byte tag, into the first `src.len - 16` bytes of `dst`; when the tag is wrong, zeroes them and fails with `Forged.tag`, as it does when `src` is shorter than a tag; panics unless `src.len <= dst.len + 16` |
+| `XChaCha20Poly1305.new(key: [32]U8) -> XChaCha20Poly1305` | an XChaCha20-Poly1305 key: the same four methods, with a 24-byte nonce, enough to draw at random for each message with `fill_random` |
 | `Forged` | the error set of a failed open: `Forged.tag` |
 | `wipe(b: ![]U8)` | zeroes `b` with stores the optimizer keeps |
 | `equal(a: []U8, b: []U8) -> Bool` | whether `a` and `b` hold the same bytes, in a time that depends on their lengths alone |
-| `random(b: ![]U8)` | fills `b` from the operating system's entropy, for keys and nonces; panics when the system has none |
+| `fill_random(b: ![]U8)` | fills `b` from the operating system's entropy, for keys and nonces; panics when the system has none |
 
 | Member of `x25519` | Result |
 |---|---|
-| `Secret.of(key: [32]U8) -> Secret` | a secret key, wiped when it drops |
-| `Secret.new() -> Secret` | a secret drawn from the operating system's entropy |
+| `Secret.new(key: [32]U8) -> Secret` | a secret key, wiped when it drops |
+| `Secret.random() -> Secret` | a secret drawn from the operating system's entropy |
 | `s.public() -> [32]U8` | its public key, the secret times the base point |
 | `s.share(peer: [32]U8) -> ([32]U8)!KeyError` | the secret shared with the holder of the public key `peer`; fails with `KeyError.low_order` when `peer` has low order, so the shared secret would be zero |
 
@@ -2232,23 +2233,23 @@ use std.crypto.x25519
 use std.crypto.blake2s
 
 sub main()!
-  alice = x25519.Secret.new()
-  bob = x25519.Secret.new()
+  alice = x25519.Secret.random()
+  bob = x25519.Secret.random()
   shared = alice.share(bob.public())!
   print(crypto.equal(shared, bob.share(alice.public())!))
 
-  c = crypto.ChaCha.of(blake2s.hash(shared))
+  c = crypto.ChaCha20Poly1305.new(blake2s.hash(shared))
   nonce: [12]U8 = [12 of 0]
-  header: [4]U8 = [1, 2, 3, 4]
+  aad: [4]U8 = [1, 2, 3, 4]
   hello: [5]U8 = [104, 101, 108, 108, 111]
   packet = hello
-  tag = c.seal(!packet, nonce, header)
+  tag = c.seal(!packet, nonce, aad)
   print(crypto.equal(packet, hello))
-  c.open(!packet, tag, nonce, header)!
+  c.open(!packet, tag, nonce, aad)!
   print(crypto.equal(packet, hello))
 
   tag[0] ^= 1
-  c.open(!packet, tag, nonce, header) catch |e|
+  c.open(!packet, tag, nonce, aad) catch |e|
     print(e, packet[0])
 ```
 
@@ -2265,7 +2266,7 @@ A low-order key fails rather than give a zero secret:
 use std.crypto.x25519
 
 sub main()
-  s = x25519.Secret.of([32 of 7])
+  s = x25519.Secret.new([32 of 7])
   zero: [32]U8 = [32 of 0]
   _ = s.share(zero) catch |e|
     print(e)
@@ -4067,20 +4068,20 @@ before it returns.
 
 | Name | Meaning |
 |---|---|
-| `json.parse(src: ?String) -> Doc!JsonError` | the document `src` holds, read whole into a new Doc's tape; fails with the first error |
+| `json.parse(src: ?String) -> Doc!Error` | the document `src` holds, read whole into a new Doc's tape; fails with the first error |
 | `json.Doc() -> Doc` | an empty Doc, for `load` to fill again and again |
-| `!doc.load(src: ?String)!JsonError keeps src` | read all of `src` into `doc`'s tape, reusing its lists, so a load allocates only when a list must grow; fails with the first error, leaving the tape empty |
+| `!doc.load(src: ?String)!Error keeps src` | read all of `src` into `doc`'s tape, reusing its lists, so a load allocates only when a list must grow; fails with the first error, leaving the tape empty |
 | `doc.len: Int` | the number of tape entries, a field only std.json writes |
 | `doc.kind(i: Int) -> Kind` | the entry at `i`: `null`, `bool`, `int`, `float`, `string`, `array`, `array_end`, `object`, or `object_end` |
 | `doc.bool(i: Int) -> Bool`, `doc.int(i: Int) -> Int`, `doc.float(i: Int) -> Float` | the value of a `bool`, `int`, or `float` entry |
 | `doc.string(i: Int) -> ?String` | a `string` entry, an object's key included: its decoded UTF-8 bytes |
 | `doc.next(i: Int) -> Int` | the index just past the value at `i`, past its closing entry for an array or object, to skip it |
 
-A failure is a member of `JsonError` naming the reason, each with `at`,
+A failure is a member of `json.Error` naming the reason, each with `at`,
 the byte offset of the byte that cannot be read: `empty` (only
 whitespace), `unexpected`, `eof`, `number`, `range`, `escape`,
 `surrogate`, `control`, `utf8`, `trailing`, `depth`, or `too_large`.
-It prints as `JsonError.eof(at: 5)`, and a `match` takes it apart.
+It prints as `json.Error.eof(at: 5)`, and a `match` takes it apart.
 
 An object's entries are its keys and values, alternating, between its
 `object` and `object_end` entries. A string without escapes is a view of
@@ -4141,7 +4142,7 @@ it, so its lists are reused:
 ```rig
 use std.json
 
-fun count(src: ?String) -> Int!json.JsonError
+fun count(src: ?String) -> Int!json.Error
   doc = json.parse(src)!
   doc.len
 
@@ -4166,10 +4167,10 @@ sub main()
 
 ```output
 5
-JsonError.eof(at: 5)
+json.Error.eof(at: 5)
 cut short at byte 5
 -1
-JsonError.unexpected(at: 3)
+json.Error.unexpected(at: 3)
 10
 ```
 

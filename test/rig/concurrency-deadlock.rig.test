@@ -164,7 +164,7 @@ test "deadlock chains that end", seeds: 20, '''
   print(x + y - 6)
 
 test "deadlock fails one isolate", seeds: 20, '''
-  Stop.panicked
+  task.Error.panicked
   -1 after
 '''
   # A deadlock found in an actor's method ends the actors that task runs,

@@ -671,11 +671,11 @@ fail "actor task keeps argument views", "cannot change `ys` while a read view of
 
 test "actor dies in a method run inline", seeds: 20, '''
   1
-  caught Stop.panicked
+  caught task.Error.panicked
   -1
-  caught again Stop.panicked
+  caught again task.Error.panicked
   -2
-  caught a task Stop.panicked
+  caught a task task.Error.panicked
 '''
   # A panic in an actor's method ends the actor: a call run inline
   # panics in its caller, which an isolate stops, and every later call,
@@ -714,7 +714,7 @@ test "actor dies in a method run inline", seeds: 20, '''
     -3
 
 test "actor dies on its own task", seeds: 20, '''
-  caught Stop.panicked
+  caught task.Error.panicked
   -1 1
   -2
 '''
@@ -969,7 +969,7 @@ test "actor made where its type is expected", seeds: 20, "1 2 3 4"
   print(x.get(), take(*Actor(Counter(n: 2))), b.a.get(), m)
 
 test "actor dies holding a String it grew", seeds: 20, '''
-  caught Stop.panicked
+  caught task.Error.panicked
   -2
   after
 '''
@@ -1223,7 +1223,7 @@ fail "actor slice argument shares its elements", "an actor runs its methods on a
 
 test "a panic on an actor's task stops what its method started", seeds: 20, '''
   42 42
-  caught Stop.panicked
+  caught task.Error.panicked
   -1
 '''
   # The method's stack goes when the panic ends the runner, so the task
@@ -1270,7 +1270,7 @@ test "a panic on an actor's task stops what its method started", seeds: 20, '''
 
 test "a panic on an actor's task answers its caller after what it started", seeds: 20, '''
   7 7
-  caught Stop.panicked
+  caught task.Error.panicked
   -1
 '''
   # A task the method started may view its caller's frames too, so the
@@ -1315,9 +1315,9 @@ test "a panic on an actor's task answers its caller after what it started", seed
   print(u)
 
 test "a panic in a task an actor's method started ends the actor", seeds: 20, '''
-  caught Stop.panicked
+  caught task.Error.panicked
   -1
-  caught again Stop.panicked
+  caught again task.Error.panicked
   -2
 '''
   # The task's panic passes to the method that waits for it, and the

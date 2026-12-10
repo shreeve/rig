@@ -1,13 +1,13 @@
 # std.task: stopping a task. Canceling a task asks it to stop: it fails
-# with `Stop.canceled` at its next fallible waiting point (`check`,
+# with `Error.canceled` at its next fallible waiting point (`check`,
 # `time.sleep`, a wait on a task or a set that can fail, a channel's
 # send, receive, or select, a call of an actor's method that can fail,
 # or a call of std.net or std.file that waits), and at every one after,
 # until it ends. Its `defer`s and drops run as for any failure.
 # `isolate(f)`, which the checker types, is the boundary a panic stops
-# at: it fails with `Stop.panicked`.
+# at: it fails with `Error.panicked`.
 
-pub error Stop
+pub error Error
   canceled
   timeout
   panicked
@@ -38,10 +38,10 @@ pub fun cpus() -> Cpus
   Cpus(threads: cpus_threads(), cores: cpus_cores(), fast_cores: cpus_fast_cores(), fast_threads: cpus_fast_threads(), quota: cpus_quota())
 
 extern zig "task.zig"
-  # A waiting point that waits for nothing: fail with `Stop.canceled`
+  # A waiting point that waits for nothing: fail with `Error.canceled`
   # when this task is canceled, and otherwise give other tasks a turn.
   # A long computation calls it where stopping is safe.
-  pub sub check()!Stop
+  pub sub check()!Error
 
   # Run tasks on `n` workers (at most 64), in place of one per core or
   # `RIG_WORKERS`: a program sets it from its own arguments, say. Before
@@ -49,12 +49,12 @@ extern zig "task.zig"
   # how many start; after, it can only raise the number, and gives
   # false for fewer than run. It gives whether it took effect. A
   # deterministic run (`rig test`) runs on one thread whatever it asks.
-  # A program that names `workers` starts its workers at its first task,
-  # not as `main` starts.
-  pub fun workers(n: Int) -> Bool
+  # A program that names `set_worker_count` starts its workers at its
+  # first task, not as `main` starts.
+  pub fun set_worker_count(n: Int) -> Bool
 
   # The number of workers tasks run on: one per core, `RIG_WORKERS`, or
-  # what `workers(n)` set, before the program's first task starts them or
+  # what `set_worker_count(n)` set, before the program's first task starts them or
   # after. One in a deterministic run, and in a program that makes no task.
   pub fun worker_count() -> Int
 

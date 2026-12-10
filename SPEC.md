@@ -1577,9 +1577,9 @@ sub main()
 | `Actor[T]` | a `T` that runs its methods one at a time, behind shared handles, `*Actor[T]` | [§18](#actors) |
 | `String` | owned, growable text | [§10](#string) |
 | `Endian` | built-in enum: the byte order of `read` and `write` | [§2](#bytes) |
-| `Arch` | built-in enum: the target's processor architecture, `target.arch` | [§3](#the-target) |
-| `Os` | built-in enum: the operating system the program is compiled for, `target.os` | [§3](#the-target) |
-| `Feature` | built-in enum: a CPU feature, which `target.has(f)` tests | [§3](#the-target) |
+| `target.Arch` | std.target's enum: the target's processor architecture, `target.arch` | [§3](#the-target) |
+| `target.Os` | std.target's enum: the operating system the program is compiled for, `target.os` | [§3](#the-target) |
+| `target.Feature` | std.target's enum: a CPU feature, which `target.has_feature(f)` tests | [§3](#the-target) |
 | `Simd[T, n]` | vector: `n` lanes of a number or `Bool`, operated on together; `Simd[Bool, n]` is a mask | [§2](#vectors) |
 | `Name`, `Name[T]`, `mod.Name` | user types, generic instances, imported types | [§3](#3-declarations), [§14](#14-modules) |
 
@@ -2946,9 +2946,9 @@ converts a number ([§2](#numeric-conversions)): `Int(st)`, `U16(d)`.
 The conversion is checked: a variant named through its type
 (`Status.missing`) must fit the target at compile time, and any other
 value that does not fit panics when the program runs. A payload enum
-has no integer values, nor does a built-in enum (`Endian`, `Arch`,
-`Os`, `Feature`, whose variants are Zig's), and no enum converts to a
-float directly.
+has no integer values, nor does a built-in enum (`Endian`, and
+std.target's `Arch`, `Os`, and `Feature`, whose variants are Zig's), and
+no enum converts to a float directly.
 
 ```rig
 enum Status
@@ -2989,8 +2989,9 @@ order is the declaration's. A `.variant` on either side takes its type
 from the other, as beside `==`. A plain enum meets a generic body's
 ordering, so `max` and `std.sort.sort` take one
 ([Generic bodies](#generic-bodies)). Two different enums, an enum and a
-number, an enum with a payload variant, a built-in enum (`Endian`,
-`Arch`, `Os`, `Feature`), and an error set have no order.
+number, an enum with a payload variant, a built-in enum (`Endian`, and
+std.target's `Arch`, `Os`, and `Feature`), and an error set have no
+order.
 
 ```rig
 enum Target
@@ -3100,8 +3101,8 @@ name must match whole and byte for byte, so a prefix, another case, or
 an integer value's digits find nothing. Neither allocates:
 `from_text` hashes `word` once and looks it up in a table of the
 enum's names, which the compiler builds for each enum the program
-calls it on. The built-in enums `Endian`, `Arch`, `Os`, and `Feature`
-have both too.
+calls it on. The built-in enums, `Endian` and std.target's `Arch`, `Os`,
+and `Feature`, have both too.
 
 `.text` is a member, not a method: `e.text`, not `e.text()`. It is
 read as it is, never written or viewed: the name belongs to the enum's
@@ -5293,7 +5294,7 @@ fails the same way every time:
 
 - the tasks run on one thread, and a seed picks which ready task runs
   next, and whether a long loop lets another run;
-- the monotonic clock (`time.monotonic`, `time.sleep`, deadlines) is virtual:
+- the monotonic clock (`time.Stopwatch.start()`, `time.sleep`, deadlines) is virtual:
   it starts at 0, and when no task can run, it jumps to the next timer,
   so a sleep takes no time. Each yield check and `task.check()` moves it
   1 µs, so a computation that never waits still reaches its deadline;
@@ -5441,53 +5442,54 @@ a module-level binding is already a constant; write `LIMIT = 4`
 ### The target
 
 `use std.target` names facts about the target, the machine the program
-is compiled for ([STD.md](docs/STD.md#stdtarget)). `target.arch` is its
-processor architecture, a value of the built-in enum `Arch`, whose
+is compiled for ([STD.md](docs/STD.md#stdtarget)), and the three enums
+they are values of, `target.Arch`, `target.Os`, and `target.Feature`.
+`target.arch` is its processor architecture, a `target.Arch`, whose
 variants are Zig's names for every architecture Zig compiles for
 (`std.Target.Cpu.Arch`): `.x86_64`, `.aarch64`, `.wasm32`, `.wasm64`,
-`.riscv64`, and the rest. `Arch` lowers to that Zig enum, all of it, so
-every target has a name and each name means what it means to Zig.
+`.riscv64`, and the rest. `target.Arch` lowers to that Zig enum, all of
+it, so every target has a name and each name means what it means to Zig.
 `target.os` is the operating system the program is compiled for, a
-value of the built-in enum `Os`, whose variants are Zig's
-(`std.Target.Os.Tag`): `.macos`, `.linux`, `.freebsd`, `.windows`,
-`.wasi`, and the rest, built as `Arch` is. Two of Zig's names, `3ds`
-and `switch`, are not Rig names: they print as `.3ds` and `.switch`
-and are matched only by `_`. `target.has(f)` is whether the CPU the
-program is compiled for has feature `f`, a value of the built-in enum
-`Feature`, whose variants are Zig's names for the features of x86-64
-and arm64 (`std.Target.x86.Feature` and `std.Target.aarch64.Feature`),
-merged: `.avx2`, `.bmi2`, `.sse4_2`, `.neon`, `.sha3`, `.sve`, and the
-rest. It is false when the target's architecture has no feature by that
-name, so `target.has(.avx2)` is false on arm64; a name both have, such
-as `.aes`, is each one's own feature. Five of Zig's names, such as
-`3dnow` and `64bit`, are not Rig names, and print and match as `Os`'s
-do. `Arch`, `Os`, and `Feature` are built-in names, like `Endian`, and
-are reserved.
+`target.Os`, whose variants are Zig's (`std.Target.Os.Tag`): `.macos`,
+`.linux`, `.freebsd`, `.windows`, `.wasi`, and the rest, built as
+`target.Arch` is. Two of Zig's names, `3ds` and `switch`, are not Rig
+names: they print as `.3ds` and `.switch` and are matched only by `_`.
+`target.has_feature(f)` is whether the CPU the program is compiled for
+has feature `f`, a `target.Feature`, whose variants are Zig's names for
+the features of x86-64 and arm64 (`std.Target.x86.Feature` and
+`std.Target.aarch64.Feature`), merged: `.avx2`, `.bmi2`, `.sse4_2`,
+`.neon`, `.sha3`, `.sve`, and the rest. It is false when the target's
+architecture has no feature by that name, so `target.has_feature(.avx2)`
+is false on arm64; a name both have, such as `.aes`, is each one's own
+feature. Five of Zig's names, such as `3dnow` and `64bit`, are not Rig
+names, and print and match as `target.Os`'s do. The three are built
+into the compiler, like `Endian`, but named through std.target alone: a
+bare `Os` is unbound, and a module may declare its own.
 
-`target.debug` is whether the build is a debug build, which checks
+`target.is_debug` is whether the build is a debug build, which checks
 for leaks (`rig run`, `rig test`, and `rig build` without `--release`),
 and false in a release build.
 
-`target.arch`, `target.os`, and `target.debug` are known at compile
-time, as is `target.has(f)` for an `f` known at compile time, and each
-stands wherever a constant can: in a module constant's initializer, as
-a compile-time argument of type `Arch` or `Os`, and in ordinary code,
-where `==` and `!=` compare one with a variant and `target.debug` is a
-condition. Rig never knows their
+`target.arch`, `target.os`, and `target.is_debug` are known at compile
+time, as is `target.has_feature(f)` for an `f` known at compile time,
+and each stands wherever a constant can: in a module constant's
+initializer, as a compile-time argument of type `target.Arch` or
+`target.Os`, and in ordinary code, where `==` and `!=` compare one with
+a variant and `target.is_debug` is a condition. Rig never knows their
 values: Zig sets them when it compiles the program for a target, so
 `rig check` gives a program the same verdict on every machine. Rig
 checks both branches of `a if target.arch == .x86_64 else b`, and Zig
 keeps the one the target picks, when it compiles, so a function called
 only in the other branch is never compiled or linked. A constant whose
-value names `target.arch`, `target.os`, `target.debug`, or
-`target.has` is set by the target too.
+value names `target.arch`, `target.os`, `target.is_debug`, or
+`target.has_feature` is set by the target too.
 
 ```rig
 use std.target
 
 TIER = 0 if target.arch == .x86_64 else 16
 
-fun lanes(a: Arch) -> Int
+fun lanes(a: target.Arch) -> Int
   match a
     .x86_64 => 32
     _ => 16
@@ -13778,9 +13780,9 @@ of `A` goes where an `L` or `error` goes, and is viewed where a view of
 one goes: a member without fields as itself, a constant, and one with
 fields once a binding holds it as the union (`k: L = A.x(n: 1)`, then
 `?k`). Waiting for
-a task also fails with `task.Stop`, so a task's set, and the set of an
+a task also fails with `task.Error`, so a task's set, and the set of an
 actor's method called through a handle, holds it (`time.sleep` and
-`task.check` declare `!task.Stop`).
+`task.check` declare `!task.Error`).
 
 A member may also carry fields, as an enum's variant does
 ([CORE §2](docs/CORE.md#2-the-core-in-ten-sentences), "A failure moves
@@ -13793,8 +13795,10 @@ A `catch` that binds no name drops it before its handler runs. A
 pattern names a member with its set, `E.name(fields)`, or alone,
 `.name(fields)`, where one set the subject may be has it; `E.name`
 without parentheses, a pattern or `e == E.name`, tests the member and
-compares no fields. An error prints as `E.name(field: value, ...)`, and
-`main` or a `test` that fails with one shows it so. A task, a set's
+compares no fields. An error prints as `E.name(field: value, ...)`; a
+set named `Error` that a module other than the program's root declares
+has the module's name before it, `file.Error.not_found`. `main` or a
+`test` that fails with one shows it so. A task, a set's
 waits, `task.all`, `par`, `task.isolate`, `task.supervise`,
 `time.within`, and an actor's method hand a failure's fields to whoever
 waits.
@@ -14011,7 +14015,7 @@ to `error`), and `return e` fails with it again. A signature writes the
 parameter only after `!` and only in a callable view: `e: E`,
 `List[E]`, `-> E`, and `fun(Int) -> Int!E` or `*fun(Int) -> Int!E` as
 a parameter's type are rejected. A task over such a function needs a
-set that holds `task.Stop`, as every task does.
+set that holds `task.Error`, as every task does.
 
 ```rig
 error Bad
@@ -14920,7 +14924,7 @@ program ends at once with status 0 and writes nothing more: its drops,
 there instead, as a C program does, so a shell sees status 141, and one
 that calls `os.on_broken_pipe(.inherit)` does so unless it started with
 SIGPIPE ignored; a
-socket's closed peer is still a `net.NetError.closed`. Any other failure to write stdout
+socket's closed peer is still a `net.Error.closed`. Any other failure to write stdout
 (a full disk, a closed file) ends the program the same way, with
 `error: stdout: <reason>` on stderr and status 1. A `warn` whose write
 to stderr fails writes nothing, and the program goes on.
@@ -14929,7 +14933,7 @@ to stderr fails writes nothing, and the program goes on.
 same streams as `file.File`s. A write to stdout goes into `print`'s
 buffer, and one to stderr first writes that buffer out, as `warn` does,
 so all four stay in the order written. Their writes add no newline, and
-a write or a `flush` that fails fails with a `file.FileError`
+a write or a `flush` that fails fails with a `file.Error`
 (`broken_pipe`, `no_space`) instead of ending the program.
 
 ```rig
@@ -15194,7 +15198,7 @@ sub main()
 
 **Cancellation.** Canceling a task asks it to stop. Only a task that
 can fail is canceled: `<t.cancel()` cancels it, waits for it, and gives
-what it gave, `task.Stop.canceled` from `std.task` when the request
+what it gave, `task.Error.canceled` from `std.task` when the request
 reached it ([std.task](docs/STD.md#stdtask)). A task that cannot fail
 runs to its end, and `<t.cancel()` on one is rejected.
 
@@ -15202,7 +15206,7 @@ The request reaches a task at its next fallible *waiting point*:
 `task.check()`, `time.sleep`, a wait on a task or a set that can fail,
 a channel's send, receive, or select, a call of an actor's method that
 can fail, or a call of `std.net` or `std.file` that waits. There
-it fails with `Stop.canceled`, and its `defer`s and drops run as for any
+it fails with `task.Error.canceled`, and its `defer`s and drops run as for any
 failure. The request stays: every waiting point the task reaches after
 it fails too, so `time.sleep(1) catch print("woken")` does not let the
 task carry on. Everything else the task does, its output and its
@@ -15210,7 +15214,7 @@ drops among them, finishes as it would.
 
 A task passes a cancel on to the tasks it owns. A wait passes it to the
 task waited for: waiting on a task that can fail is a waiting point,
-so the waiter fails with `Stop.canceled`, and waiting on one that
+so the waiter fails with `task.Error.canceled`, and waiting on one that
 cannot fail finishes, leaving the request for the waiter's next
 waiting point. Dropping a task cancels it when it can fail, or when the
 task dropping it is canceled. A cancel passes down, never up: canceling
@@ -15260,7 +15264,7 @@ sub main()
 
 **An interrupt cancels `main`.** An interrupt (Ctrl-C, SIGINT) or a
 request to end (SIGTERM) cancels `main` when `main` can fail, as a
-cancel reaches any task: `main` fails with `Stop.canceled` at its next
+cancel reaches any task: `main` fails with `task.Error.canceled` at its next
 waiting point, or at the one it waits in (a socket's `accept`, `read`,
 and `write`, and a file's `open`, `read`, and `write`, among them, even
 one waiting on another process, as a FIFO's open waits for a writer),
@@ -15292,9 +15296,9 @@ it holds.
   ([Deadlines](#deadlines)), which takes the set into its closure:
   `time.within(2, |<ts| >ts!)`. When the deadline passes, the tasks
   still running are canceled, and the wait fails with
-  `task.Stop.timeout`.
+  `task.Error.timeout`.
 - Waiting on tasks that can fail is a waiting point: a canceled waiter
-  cancels them all and fails with `Stop.canceled`.
+  cancels them all and fails with `task.Error.canceled`.
 - Dropping a set cancels the tasks that can fail, all of them first,
   then waits for each.
 - A set of tasks that give nothing, `Tasks[Void]`, drops each that ended
@@ -15352,7 +15356,7 @@ binds two `Void`s there, and `task.all(<a, <b)` of a `Task[T]` and a
 The call takes its tasks, and can fail when any of them can; then the
 first to fail cancels the others, those that cannot fail among them.
 A task that cannot fail meets that cancel as any task does: each of
-its waits that can fail fails with `Stop.canceled`, which it catches
+its waits that can fail fails with `task.Error.canceled`, which it catches
 as its code says, and it runs on to its end. Only a cancel it is
 handed by name, `<t.cancel()`, is rejected for it. The views its
 tasks keep end where it returns.
@@ -15376,7 +15380,7 @@ sub main()
 ```
 
 ```output
-slow saw Stop.canceled
+slow saw task.Error.canceled
 slow ends
 all: Bad.no
 ```
@@ -15405,7 +15409,7 @@ ann 0
 A wait fails with the set its work declares: `task.all` with the one of
 its tasks' sets that holds the others, `par.map` and `par.each` with
 their function's, and `task.isolate` and `task.supervise` with theirs.
-The set must hold `task.Stop`, which every wait may fail with, as a task
+The set must hold `task.Error`, which every wait may fail with, as a task
 of a declared set's does; otherwise, or when no one of the sets holds
 the others, the wait fails with any error (`error`).
 
@@ -15560,9 +15564,9 @@ be fallible, `Task[Int!]` ([§13](#13-errors)).
 
 **Running.** A program that makes tasks runs them on Rig's scheduler:
 each is a fiber on a stack of its own at least as large as `main`'s, run by a
-worker thread per logical CPU (`RIG_WORKERS`, or `task.workers(n)` before
-the first task, sets how many, and `task.workers(n)` after it can raise
-them), with a guard
+worker thread per logical CPU (`RIG_WORKERS`, or `task.set_worker_count(n)`
+before the first task, sets how many, and `task.set_worker_count(n)` after
+it can raise them), with a guard
 below it at least twice the program's largest frame. A task its waiter
 reaches before it has started may run on the waiter's stack instead,
 when the room left there is at least what it is promised on a stack of
@@ -15593,7 +15597,7 @@ runs on one thread, with no locks.
 `task.isolate(f)` of `std.task` runs `f`, which takes nothing, and gives
 what it gives. A panic in `f`, or in a task started under it, stops at
 this boundary: its report is written as ever, and `isolate` fails with
-`task.Stop.panicked`. The program goes on. `f` may propagate with `!`,
+`task.Error.panicked`. The program goes on. `f` may propagate with `!`,
 so the call fails as `f` fails too; it always can fail.
 
 - The tasks started under the isolate, by `f` or by those tasks, are
@@ -15644,7 +15648,7 @@ sub main()
 
 ```output
 2
-Stop.panicked
+task.Error.panicked
 -1
 ```
 
@@ -15676,7 +15680,7 @@ it, and where it is given decides:
   callee's own error set beyond the range, and `invalid` for a `Float`
   that is not finite. A std function fails so with its module's set; a
   program's function that may fail with any error, with std.time's
-  `TimeError`; one whose declared set has members `range` and
+  `time.Error`; one whose declared set has members `range` and
   `invalid`, with those; any other call is not one that returns `!`
   here, and nor is a task's (`f(minutes: n)&`), whose arguments are made
   as it starts;
@@ -15732,7 +15736,7 @@ value as the program runs counts as zero.
   `Duration`, `per: 0.5`.
 
 What a clock gives back is a `Duration`: `m.elapsed()` and `m.since(u)`
-of a `Monotonic`, a reading of the monotonic clock, and
+of a `Stopwatch`, a reading of the monotonic clock, and
 `time.since_start()`. A `Duration` compares and orders, and its methods
 give its totals (`d.seconds()`, an `Int`, and `d.ns()`, an `I128`), its
 arithmetic (`d.add(ms: 5)!`, which fails past the range; there are no
@@ -15745,11 +15749,11 @@ not a duration's several, checked where they are called:
 use std.time
 
 sub main()!
-  z = time.Monotonic.at(0)!
+  z = time.Stopwatch.at(0)!
   print(z.add(2)!.since(z), z.add(0.5)!.since(z), z.add(ms: 40)!.since(z))
   print(z.add(us: 1.5)!.since(z), z.add(ns: 2.5)!.since(z), time.duration(hours: 1.5))
   print(time.duration(hours: 1, minutes: 30), z.add(minutes: 1, seconds: -30)!.since(z))
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(ms: 1, us: 500)!
   print(start.elapsed() >= time.duration(ms: 1.5), start.elapsed().ns() > 0)
 ```
@@ -15794,7 +15798,7 @@ no member `MS` in module `time`; a length of time is a `time.Duration`: `time.du
 deadline `d` from now, a duration ([Durations](#durations)), and gives
 what `f` gives. `f` may
 propagate with `!`, so the call can fail. Every fallible waiting point
-`f` reaches after the deadline fails with `task.Stop.timeout`:
+`f` reaches after the deadline fails with `task.Error.timeout`:
 `time.sleep`, which sleeps only until the deadline, `task.check`, and
 a wait on a task, a set, or `task.all`, whose tasks are canceled first.
 A call that is waiting as the deadline passes fails then, with or
@@ -15931,7 +15935,7 @@ taken.
 
 A call of a method that can fail, which has not started when its caller
 is canceled or the caller's deadline passes, is withdrawn, and fails
-with `task.Stop.canceled` or `task.Stop.timeout`. A method that started
+with `task.Error.canceled` or `task.Error.timeout`. A method that started
 runs to its end, and its caller waits for it, through a cancel too.
 `time.within` sets a deadline on calls ([Deadlines](#deadlines)).
 
@@ -16048,7 +16052,7 @@ the handle's place read-only, as a Cell's does, so
 `!ch.send((!ch.recv()! ?? 0) + 5)!` passes on what it receives. Each
 is a fallible waiting point,
 as `time.sleep` is: a canceled task fails there with
-`task.Stop.canceled`, and past its deadline with `task.Stop.timeout`.
+`task.Error.canceled`, and past its deadline with `task.Error.timeout`.
 
 `task.select(name: arm, ...)` waits until one of its arms can
 complete, commits that one alone, and gives a value of its own type,
@@ -16065,7 +16069,7 @@ a `match` on the value runs the winner's body:
   since the select made it, and carries
   nothing. When it falls with the task's own deadline (`time.within`),
   the task's comes first, and the select fails with
-  `task.Stop.timeout`.
+  `task.Error.timeout`.
 - `name: ?t.on_end()` waits for the task `t` to end; its variant
   carries nothing. The arm makes a read view of `t`: the select neither waits
   for `t` nor takes its result, and `t` stays its holder's. The
@@ -16134,8 +16138,8 @@ makes every arm, in order, before it waits, so what an arm views stays
 limited, and what it sends stays taken, until the select returns. Of arms
 ready at once, the select takes them in an order that turns, so none
 starves. It is a fallible waiting point too: a canceled task fails it
-with `task.Stop.canceled`, and past its deadline with
-`task.Stop.timeout`. An arm with no name is rejected, as is
+with `task.Error.canceled`, and past its deadline with
+`task.Error.timeout`. An arm with no name is rejected, as is
 `on_recv`, `on_send`, `on_end`, or `time.after` anywhere but in a
 select (or, but for `time.after`, a poll, below).
 

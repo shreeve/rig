@@ -1,5 +1,5 @@
 # std.file.read: a file's exact bytes in a String sized to them, `none`
-# when nothing is there, and a FileError when it cannot be read; in
+# when nothing is there, and a file.Error when it cannot be read; in
 # debug (sanitized) and --release.
 # timeout: 300
 # builds: shared
@@ -66,13 +66,13 @@ printf 'a\0b\xff\n' >binary.dat
 mkdir adir
 python3 -c "import sys; sys.stdout.buffer.write(bytes(i % 251 for i in range(8 << 20)))" >big.dat
 paths=(text.txt binary.dat empty.dat missing.dat adir)
-want=$'6: 104 101 108 108 111 10\n5: 97 0 98 255 10\n0:\nnone\nFileError.is_directory'
+want=$'6: 104 101 108 108 111 10\n5: 97 0 98 255 10\n0:\nnone\nfile.Error.is_directory'
 # An unreadable file; root reads it anyway, so it is left out then.
 if [[ $(id -u) -ne 0 ]]; then
     printf 'secret\n' >locked.dat
     chmod 000 locked.dat
     paths+=(locked.dat)
-    want+=$'\nFileError.denied'
+    want+=$'\nfile.Error.denied'
 fi
 
 for mode in debug release; do

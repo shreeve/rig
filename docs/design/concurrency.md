@@ -54,7 +54,7 @@ keyword or form: `Actor`, `Chan`, and `Tasks` are types, shared with
 the `*` Rig already has.
 
 A task can be stopped early only if its result can fail: cancellation
-arrives as `Stop.canceled`, so a `Task[Int]` runs to its end and a
+arrives as `task.Error.canceled`, so a `Task[Int]` runs to its end and a
 `Task[Int!]` can be canceled.
 
 ## Rig and Tokio
@@ -103,12 +103,12 @@ place a fallible type stands as a type argument.
 - `>t` waits for the task and takes its result. A fallible
   result is passed on with `>t!` or handled with `catch`.
 - `<t.cancel()` cancels a fallible task, waits for it, and gives what it
-  returned, usually `Stop.canceled`.
+  returned, usually `task.Error.canceled`.
 - `task.all(a, b, c)` waits for several tasks of different types at
   once, and gives each one's value, or nothing when none gives one
   (`task.all(save(?a)&, save(?b)&)!`). The first error cancels the
   others, those that cannot fail among them: their waits that can fail
-  fail with `Stop.canceled`, and they run on to their end.
+  fail with `task.Error.canceled`, and they run on to their end.
 - `time.within(d, |<t| >t!)` waits with a deadline: `within` calls its
   closure once (`f: once ?fun() -> R!`), so the closure may move the
   task in.
@@ -211,7 +211,7 @@ The principles of [formal-plan.md](formal-plan.md) change in three places:
 ## Cancellation
 
 **A request, delivered as an error.** Canceling a task asks it to stop.
-The task sees the request as `Stop.canceled` at its next *fallible*
+The task sees the request as `task.Error.canceled` at its next *fallible*
 waiting point:
 - I/O;
 - a channel operation;
@@ -222,16 +222,16 @@ waiting point:
 
 Its `errdefer`s and `defer`s then run as for any failure.
 
-**Ordinary errors.** `Stop.canceled` and `Stop.timeout` are errors like
+**Ordinary errors.** `task.Error.canceled` and `task.Error.timeout` are errors like
 any other, with no special rule:
-- `std/task.rig` declares them once, in `error Stop` (`canceled`,
+- `std/task.rig` declares them once, in `error Error` (`canceled`,
   `timeout`, and `panicked`, which `task.isolate` gives for a panic);
 - each waiting operation that can be canceled or timed out has them in
   its set, as a network set already has `.timeout`
-  (`error Net = refused | reset | Stop`);
+  (`error Net = refused | reset | task.Error`);
 - a function whose set is inferred (`T!`) picks them up from the calls
   it makes, with nothing to write;
-- a function that declares its set (`-> Page!(Http | Stop)`) names them,
+- a function that declares its set (`-> Page!(Http | task.Error)`) names them,
   as it names any error its calls can raise;
 - an exhaustive `match` handles them as it handles any member, and `_`
   or passing the error on with `!` stay the short forms.
@@ -433,7 +433,7 @@ message, and the call waits for the answer.
 **Arguments.** An argument moves or is copied. A call may also pass a
 read view of a value that shares, `rooms.log(?line)`. A call of a method that can fail
 is withdrawn when it has not started and its caller is canceled or its
-deadline passes, and fails with `Stop.canceled` or `Stop.timeout`. A
+deadline passes, and fails with `task.Error.canceled` or `task.Error.timeout`. A
 method that has started runs to its end, and its caller waits for it.
 
 Canceling a caller never interrupts a method partway. An actor's state
@@ -503,7 +503,7 @@ run. A cycle of waiting calls is a deadlock.
 
 **Errors stay values.** `Task[T!]` gives back exactly the call's error
 set, with no wrapping: no `AggregateException`, no `ExecutionException`.
-`Stop.canceled` and `Stop.timeout` are in that set when the call can meet them, as
+`task.Error.canceled` and `task.Error.timeout` are in that set when the call can meet them, as
 ordinary members (see "Cancellation").
 
 **A panic is a bug, and it ends the smallest part of the program that
@@ -521,7 +521,7 @@ boundary. Three things are boundaries:
   status 134. A program with no other boundary ends where the panic
   stands, with no unwinding.
 - **`task.isolate(f)`** (built) runs `f` and gives `T!` with
-  `task.Stop.panicked` in the set; its message and location go to
+  `task.Error.panicked` in the set; its message and location go to
   stderr, and become the error's data once errors carry data. `f` is given no write view of anything outside it, so everything a panic in `f` could
   have half-changed is `f`'s own, and is abandoned: what survives is
   either untouched or was only read. `http.serve` runs each request
@@ -652,7 +652,7 @@ consistency. The edges that order it:
 - a message's send before the method it starts;
 - a method's return before its caller resumes;
 - taking an idle actor before its method runs inline;
-- a cancel request before the `Stop.canceled` it causes.
+- a cancel request before the `task.Error.canceled` it causes.
 
 **The target** is measured, not assumed, on Linux and macOS, against
 Tokio and Go (bench/tasks, bench/actors, bench/net, bench/http):

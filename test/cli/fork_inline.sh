@@ -22,7 +22,7 @@ fun psum(xs: ?[]Int) -> Int
   a + >b
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   xs: List[Int] = List()
   for i in 0..65536
     !xs.push(i)
@@ -41,7 +41,7 @@ fun fat(n: Int) -> Int
   >t + big[100 + n] - n + big[1]
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   w = fat(40)&
   print(>w)
 RIG

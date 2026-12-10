@@ -13,12 +13,29 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 
 ## Unreleased
 
+`python3 tools/migrate-0.6.py --apply PATH...` rewrites each form below;
+lines it cannot settle alone it prints as `MANUAL` or `CHECK`, and a
+line that ends with `# migrate: keep` it leaves as it is, and a call that runs over lines it leaves whole when one of them is kept.
+
+### Breaking
+
+- **std's names for 1.0, first part.** The old spellings are gone, and each one's error names the new one:
+  - std.http: `http.ok(s)` is `http.text(s)`; the enum `http.Type` is `http.ContentType`.
+  - std.crypto: `ChaCha` and `XChaCha` are `ChaCha20Poly1305` and `XChaCha20Poly1305`, which print so, made by `new(key)` (was `of(key)`); the parameter `header:` of `seal`, `open`, `seal_into`, and `open_into` is `aad:`; `crypto.random(!b)` is `crypto.fill_random(!b)`. In std.crypto.x25519, `Secret.new()` is `Secret.random()`, and `Secret.of(key)` is `Secret.new(key)`.
+  - std.random: `Random.new()` is `Random.from_os()`, and `Random.seeded(s)` is `Random.new(s)`.
+  - std.bigint: `bigint.parse(s)` is `bigint.BigInt.parse(s)`, whose base is 10 unless `base:` gives another (it was 0, which reads a prefix; the migration writes `base: 0` where no base was given).
+  - std.task: `task.workers(n)` is `task.set_worker_count(n)`.
+  - std.target: `target.debug` is `target.is_debug`, and `target.has(f)` is `target.has_feature(f)`. The enums `Arch`, `Os`, and `Feature` are std.target's, `target.Arch`, `target.Os`, and `target.Feature`: a bare `Os` is unbound ("it is std.target's: write `use std.target`, then `target.Os`"), and a module may declare its own.
+- **Each module's error set is its `Error`.** `file.FileError` is `file.Error`, `net.NetError` is `net.Error`, `json.JsonError` is `json.Error`, and `task.Stop` is `task.Error`; each old name's error names the new one through the program's name for the module ("no type `FileError` in module `f`; it is `f.Error`"), and a bare `FileError` names its module ("it is std.file's: write `use std.file`, then `file.Error`"). Such an error prints with its module's own name, `file.Error.not_found`, `task.Error.canceled`, `json.Error.eof(at: 5)` (it printed `FileError.not_found`), whatever alias the program gives the module, and so does a set named `Error` in any module but the program's root (`lib.Error.late`); in the module that declares it, the set is plain `Error`. The members are as they were. The migration does not rewrite text: it prints a CHECK for a string or a test's expected output that still says `FileError.not_found`.
+- **Time's names for 1.0.** `time.TimeError` is `time.Error` and `datetime.DateTimeError` is `datetime.Error` (plain `Error` inside std.time and std.datetime), which print as `time.Error.range` and `datetime.Error.unknown_zone`; a bare `TimeError` names its module as a bare `FileError` does. A reading of the monotonic clock is a `time.Stopwatch` (was `time.Monotonic`), started by `time.Stopwatch.start()` (was `time.monotonic()`), with `sw.elapsed()` the time since; `Stopwatch.at`, `since`, `add`, and `<` are `Monotonic`'s, unchanged. Each old name's error names the new one through the program's name for the module ("no member `monotonic` in module `time`; a stopwatch on the monotonic clock is `time.Stopwatch.start()`, ..."), and the migration prints a CHECK for a string or an expected output that still says `TimeError.range`.
+
 ### Added
 
 - **std's prelude declares methods of built-in types in Rig.** In std/prelude.rig, `pub fun String.trim(?@) -> ?String`, `pub fun U8.is_digit(?@) -> Bool`, `pub fun Float.floor(?@) -> Float`, `pub sub List[T: Ord].sort(!@)`, and `pub fun List[T: Print].join(?@, sep: ?String) -> String` are methods of every value of the type, called as the compiler's own are: `s.trim()` and `"a b".trim()` on a String, a `?String`, or a `Static`, `!xs.sort()` on a List, an array, or a slice. Self's mark, the type's bounds, and the arguments are checked as an object's method's are ("method `sort` needs a write view of `self`; write `!xs.sort()`", "`sort[Pt]` cannot use `T = Pt`: `Pt` cannot be ordered"), and a call emits the same Zig as a call of the same function in a std module. Only the prelude may declare one, and not by a name the compiler implements on the type; a program's own `fun String.m` stays an error. No language change: 0.6's std methods are declared this way (docs/internals/INTERNALS.md, "Methods of built-in types written in std"). A prelude method is the type's own, as a built-in one is: a program's `add String: Api` that declares `trim` is rejected, so `s.trim()` means one method however it is called.
 
 ### Fixed
 
+- **A variant named through a type alias is a constant**, as one named through its enum is: with `type Hue = Color`, `X = Hue.red` at module level and `h[Hue.red]()` for a compile-time parameter, and `lib.Hue.red` through another module's alias.
 - **An addition that adopts an API's default by the name of a method its type has** is rejected, as one that declares it is: with `api Clr` giving `clear` a default, `add String: Clr` made a generic `!x.clear()` run the default while `!s.clear()` ran String's own. "`add String: Clr` adopts the default `clear`, which `String` has already: an addition neither adopts nor replaces a method of its type".
 - **`__rig_prelude`, the compiler's name for std's prelude,** is rejected in a program: `__rig_prelude.Lanes` and the like reached the prelude's types by a path no program was meant to have.
 

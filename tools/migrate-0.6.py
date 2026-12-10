@@ -1,0 +1,993 @@
+#!/usr/bin/env python3
+"""Migrate Rig 0.5 programs to Rig 0.6 ("names").
+
+    migrate-0.6.py PATH...          print the diff it would make, change nothing
+    migrate-0.6.py --apply PATH...  rewrite the files in place
+
+A PATH is a directory (every `.rig`, `.rig.tmpl`, `.rig.test`, and `.md`
+file under it, except under docs/history and docs/releases, which are
+read only when a PATH names them) or a file of one of those kinds. In a
+Markdown file only the ```rig blocks are read. Each rule reads code
+only: strings, comments, and a template's text are left as they are, and
+a template's `{...}` slots are code. A second run changes nothing.
+
+The rules work on one program at a time: a file, a case of a `.rig.test`
+file (a `use` at the file's margin serves every case), or a ```rig
+block. Each first reads the program's bindings, its `use M` and `use M
+as A` lines: a rule rewrites `A.name` only where `A` is bound to the
+std module the rule is for (`m.workers(` for `use std.task as m`), and
+where the program also takes `A` as a local or a parameter, it prints a
+CHECK line at each rewrite. A rule that would add a `use` whose name
+the program already gives to another module, a local, a parameter, a
+function, or a type prints MANUAL instead.
+
+A line that ends with the comment `# migrate: keep` is left as it is:
+the old spellings a test of their errors must hold, say. A statement
+whose brackets run over lines is left whole when any of its lines is
+kept, by every rule. A file may end
+its lines with CRLF and open with a byte order mark; the lines the tool
+adds end as the file's do (with LF in a file that mixes the two). The rules, in order:
+
+  members   module members and types renamed: `http.ok` -> `http.text`,
+            `http.Type` -> `http.ContentType`, `crypto.ChaCha` ->
+            `crypto.ChaCha20Poly1305`, `crypto.XChaCha` ->
+            `crypto.XChaCha20Poly1305`, `crypto.random` ->
+            `crypto.fill_random`, `task.workers` ->
+            `task.set_worker_count`, `target.debug` -> `target.is_debug`,
+            `target.has` -> `target.has_feature`, `time.monotonic()` ->
+            `time.Stopwatch.start()`, `time.Monotonic` -> `time.Stopwatch`
+            (`Monotonic.at` -> `Stopwatch.at`).
+
+  errors    each module's error set is its `Error`: `file.FileError` ->
+            `file.Error` (`f.Error` for `use std.file as f`), and likewise
+            `net.NetError`, `json.JsonError`, `time.TimeError`,
+            `datetime.DateTimeError`, and `task.Stop`. A bare
+            `FileError`, `NetError`, `JsonError`, `TimeError`, or
+            `DateTimeError` becomes `file.Error` and the rest, and a
+            program that binds no std.file gets `use std.file`; one that
+            declares its own `FileError` keeps it. Inside the module that
+            declares it, the set is plain `Error` (`Stop` too, in
+            std.task; in each file of std.datetime). A `use
+            std.file.FileError` is MANUAL, and a string or a test's
+            expected output that holds an error as 0.5 printed it
+            (`FileError.not_found`, `TimeError.range`) is CHECK.
+
+  makers    static functions renamed, in this order, so that no call is
+            rewritten twice (a call may span lines): `Random.new()` -> `Random.from_os()`, then
+            `Random.seeded(` -> `Random.new(`; `x25519.Secret.new()` ->
+            `x25519.Secret.random()`, then `Secret.of(` -> `Secret.new(`;
+            `ChaCha20Poly1305.of(` and `XChaCha20Poly1305.of(` -> `.new(`;
+            and `bigint.parse(s)` -> `bigint.BigInt.parse(s, base: 0)`,
+            which reads a prefix as `bigint.parse` did (a call that gives
+            `base:` keeps it; one that gives a second argument by
+            position is MANUAL).
+
+  subject   (a hook: `m.f(x, ...)` -> `x.f(...)`, which later 0.6
+            changes add)
+
+  methods   (a hook: methods renamed by a name no other type declares,
+            which later 0.6 changes add)
+
+  keywords  `header:` -> `aad:` in the arguments of `.seal(`, `.open(`,
+            `.seal_into(`, and `.open_into(`, in a program that binds
+            std.crypto; MANUAL in one that declares a `fun` or `sub` of
+            one of those names.
+
+  prelude   the enums `Os`, `Arch`, and `Feature`, which are std.target's
+            now: a bare `Os` becomes `target.Os` (or `t.Os` for `use
+            std.target as t`), and a program that binds no std.target
+            gets `use std.target`. A program that declares its own `Os`
+            keeps its own; std.target itself is left alone.
+
+  uses      a `use` that the rules above left unread is removed, with the
+            blank line that set it apart.
+
+Lines it prints besides the diff:
+
+  MANUAL path:line: what  a change the tool cannot make
+  CHECK path:line: what   a change it made that may need a second look:
+                          one in a `fail` case of a `.rig.test` file
+                          that gives its errors' positions, or in a
+                          ```rig reject or ```rig pending block, say
+"""
+import difflib
+import os
+import re
+import sys
+
+KINDS = (".rig", ".rig.tmpl", ".rig.test", ".md")
+# Directories a directory PATH does not descend into: they record what
+# was, and are migrated only when a PATH names them.
+UNMIGRATED = (os.path.join("docs", "history"), os.path.join("docs", "releases"))
+
+# ---------------------------------------------------------------- tables
+
+# Rule `members`: a module's member or type, renamed, by module.
+MEMBERS = {
+    "std.http": {"ok": "text", "Type": "ContentType"},
+    "std.crypto": {"ChaCha": "ChaCha20Poly1305", "XChaCha": "XChaCha20Poly1305", "random": "fill_random"},
+    "std.task": {"workers": "set_worker_count"},
+    "std.target": {"debug": "is_debug", "has": "has_feature"},
+    "std.time": {"monotonic": "Stopwatch.start", "Monotonic": "Stopwatch"},
+}
+
+# Rule `makers`: (module, type, old, new, only a call with no argument),
+# applied one after another, in this order.
+MAKERS = [
+    ("std.random", "Random", "new", "from_os", True),
+    ("std.random", "Random", "seeded", "new", False),
+    ("std.crypto.x25519", "Secret", "new", "random", True),
+    ("std.crypto.x25519", "Secret", "of", "new", False),
+    ("std.crypto", "ChaCha20Poly1305", "of", "new", False),
+    ("std.crypto", "XChaCha20Poly1305", "of", "new", False),
+]
+
+# Rule `makers`: a module function that became a type's static function,
+# with the keyword argument that keeps its old default:
+# (module, old, type, keyword, value).
+STATICS = [
+    ("std.bigint", "parse", "BigInt", "base", "0"),
+]
+
+# Rule `errors`: an error set renamed, by module: old name -> (new name,
+# whether a bare old name outside the module is the set's). `FileError`
+# -> `Error`, so `file.Error`; a bare `Stop` is std.task's only inside it.
+ERROR_SETS = {
+    "std.file": {"FileError": ("Error", True)},
+    "std.net": {"NetError": ("Error", True)},
+    "std.json": {"JsonError": ("Error", True)},
+    "std.task": {"Stop": ("Error", False)},
+    "std.time": {"TimeError": ("Error", True)},
+    "std.datetime": {"DateTimeError": ("Error", True)},
+}
+
+# Rule `subject` (a hook): `m.f(x, rest)` -> `x.g(rest)`, by module:
+# old function -> new method.
+SUBJECT_MOVES = {}
+
+# Rule `methods` (a hook): a method renamed by a name no other type
+# declares: old -> new.
+UNIQUE_METHODS = {}
+
+# Rule `keywords`: (module a program must bind, methods, old keyword, new).
+KEYWORDS = [
+    ("std.crypto", ("seal", "open", "seal_into", "open_into"), "header", "aad"),
+]
+
+# Rule `prelude`: built-in names that moved into a module.
+PRELUDE = {"Os": "std.target", "Arch": "std.target", "Feature": "std.target"}
+
+# ---------------------------------------------------------- code and units
+
+TEXT_BLOCKS = ('"""', "'''")
+
+
+def code_mask(text, markdown, comments=None):
+    """For each character of `text`, whether it is code: not in a
+    string, a comment, or (in Markdown) outside a ```rig block. A
+    template's text is not code and its `{...}` slots are; text in
+    triple quotes and a template may run over several lines. Each
+    character of a comment is marked in `comments` when it is given."""
+    n = len(text)
+    mask = [False] * n
+    if not markdown:
+        lex(text, 0, n, mask, comments)
+        return mask
+    i, block = 0, None
+    while i <= n:
+        end = text.find("\n", i)
+        end = n if end < 0 else end
+        line = text[i:end].strip()
+        if line.startswith("```"):
+            if block is not None:
+                lex(text, block, i, mask, comments)
+                block = None
+            elif line[3:].strip().split(" ")[0] == "rig":
+                block = end + 1
+        i = end + 1
+    if block is not None:
+        lex(text, block, n, mask, comments)
+    return mask
+
+
+def lex(text, i, n, mask, comments=None, slot=False):
+    """Marks the code of `text[i:n]`. In a template's slot it stops
+    after the slot's closing brace, and returns where it stopped."""
+    depth = 0
+    while i < n:
+        c = text[i]
+        block = next((q for q in TEXT_BLOCKS if text.startswith(q, i)), None)
+        if block:
+            close = text.find(block, i + 3, n)
+            i = n if close < 0 else close + 3
+        elif c == "`":
+            i = template(text, i + 1, n, mask, comments)
+        elif c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if c == '"' and text[j] == "\\" else 1
+            i = j + 1
+        elif c == "#":
+            end = text.find("\n", i, n)
+            end = n if end < 0 else end
+            if comments is not None:
+                comments[i:end] = [True] * (end - i)
+            i = end
+        elif slot and c == "}" and depth == 0:
+            return i + 1
+        else:
+            if slot and c in "{}":
+                depth += 1 if c == "{" else -1
+            mask[i] = True
+            i += 1
+    return i
+
+
+def template(text, i, n, mask, comments=None):
+    """Skips a template's text from `i` to past its closing backtick,
+    marking the code of its slots; returns where it stopped."""
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            i += 2
+        elif c == "`":
+            return i + 1
+        elif c == "{":
+            i = lex(text, i + 1, n, mask, comments, slot=True)
+        else:
+            i += 1
+    return i
+
+
+def kind_of(path):
+    if path.endswith(".md"):
+        return "md"
+    if path.endswith(".rig.test"):
+        return "test"
+    return "rig"
+
+
+QUOTES = ("'''", '"""')
+SHARED = -1
+
+
+def unit_lines(lines, kind):
+    """Each line's program, as an index: the whole of a `.rig` file is
+    program 0; each ```rig block of Markdown, and each case of a
+    `.rig.test` file, is one. None for a line of no program (a fence, a
+    case's header and its result, a comment at a test file's margin);
+    SHARED for a `use` at a test file's margin, which serves every case."""
+    if kind == "rig":
+        return [0] * len(lines)
+    if kind == "test":
+        return test_cases(lines)[0]
+    out, current, inside = [], -1, False
+    for line in lines:
+        fence = line.lstrip()
+        if fence.startswith("```"):
+            if inside:
+                inside = False
+            elif fence[3:].strip().split(" ")[0] == "rig":
+                inside = True
+                current += 1
+            out.append(None)
+        else:
+            out.append(current if inside else None)
+    return out
+
+
+def test_cases(lines):
+    """A test file's programs (`unit_lines`), and the line of each case's
+    header: case `i`'s header is the `i`th."""
+    out, heads, k = [], [], 0
+    while k < len(lines):
+        line = lines[k]
+        if line[:1] in ("", " ", "\t"):
+            out.append(len(heads) - 1 if heads else None)
+        elif line.startswith("#"):
+            out.append(None)
+        elif re.match(r"use[ \t]", line):
+            out.append(SHARED)
+        else:
+            heads.append(k)
+            out.append(None)
+            head = line.rstrip()
+            # A result that opens a text block, whose text starts on the
+            # next line: an odd count of the quotes the header ends with
+            # (a result of one line holds both of its own).
+            if head.endswith(QUOTES) and head.count(head[-3:]) % 2 == 1:
+                k += 1
+                while k < len(lines) and lines[k].rstrip() != head[-3:]:
+                    out.append(None)
+                    k += 1
+                if k < len(lines):
+                    out.append(None)
+        k += 1
+    return out, heads
+
+
+# A line the rules leave alone ends with this comment.
+KEEP = re.compile(r"#[ \t]*migrate:[ \t]*keep[ \t\r]*$")
+
+
+class Source:
+    """A file's text as the rules read it: its lines, where each starts,
+    which characters are code, and each line's program."""
+
+    def __init__(self, path, text):
+        self.path, self.text, self.kind = path, text, kind_of(path)
+        self.lines = text.split("\n")
+        self.starts, at = [], 0
+        for line in self.lines:
+            self.starts.append(at)
+            at += len(line) + 1
+        self.comment = [False] * len(text)
+        self.mask = code_mask(text, self.kind == "md", self.comment)
+        self.unit = unit_lines(self.lines, self.kind)
+        self.of = {}
+        for k, u in enumerate(self.unit):
+            self.of.setdefault(u, []).append(k)
+        self.units = sorted(u for u in self.of if u is not None and u != SHARED)
+        self.compiled, self.rebound, self.used = {}, {}, None
+        self.kept = set()
+        for k, line in enumerate(self.lines):
+            m = KEEP.search(line)
+            if m and self.comment[self.starts[k] + m.start()]:
+                self.kept.add(k)
+
+    def line_of(self, at):
+        lo, hi = 0, len(self.starts) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if self.starts[mid] <= at:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+
+    def kept_between(self, start, end):
+        """Whether a line of the statement `start` is in, through the one
+        `end` is in, is kept: a call, or any bracketed span, that runs
+        over lines is left whole when one of its lines is. Every rule's
+        matches (`finditer`) and edits (`apply_edits`) ask this."""
+        if not self.kept:
+            return False
+        first, last = self.statement(self.line_of(start)), self.statement(self.line_of(end))
+        return any(k in self.kept for k in range(first[0], last[1] + 1))
+
+    def statement(self, k):
+        """The lines of the statement line `k` is in: from the line where
+        its brackets open to the one where they close, in its program."""
+        if not hasattr(self, "depth"):
+            # The bracket depth of code at each line's start, 0 at each
+            # program's first line.
+            self.depth, d = [], 0
+            for j, line in enumerate(self.lines):
+                if j == 0 or self.unit[j] != self.unit[j - 1]:
+                    d = 0
+                self.depth.append(d)
+                at = self.starts[j]
+                for i, c in enumerate(line):
+                    if c in "([{" and self.code(at + i):
+                        d += 1
+                    elif c in ")]}" and self.code(at + i):
+                        d = max(d - 1, 0)
+        first = k
+        while first > 0 and self.depth[first] > 0 and self.unit[first - 1] == self.unit[first]:
+            first -= 1
+        last = k
+        while last + 1 < len(self.lines) and self.depth[last + 1] > 0 and self.unit[last + 1] == self.unit[k]:
+            last += 1
+        return first, last
+
+    def unit_at(self, at):
+        return self.unit[self.line_of(at)]
+
+    def code(self, at):
+        return 0 <= at < len(self.mask) and self.mask[at]
+
+    def body(self, u):
+        """The indexes of program `u`'s own lines."""
+        return self.of.get(u, [])
+
+    def lines_of(self, u):
+        """The indexes of program `u`'s lines, a test file's margin uses
+        among them."""
+        return sorted(self.body(u) + (self.body(SHARED) if u != SHARED else []))
+
+    def finditer(self, pattern, u=None):
+        """The matches of `pattern` that start in code, on a line not
+        kept, in program `u` when one is given (whose lines run from its
+        first to its last)."""
+        rx = self.compiled.get(pattern) or self.compiled.setdefault(pattern, re.compile(pattern))
+        if u is None:
+            start, end = 0, len(self.text)
+        else:
+            lines = self.body(u)
+            if not lines:
+                return
+            start, end = self.starts[lines[0]], self.starts[lines[-1]] + len(self.lines[lines[-1]])
+        for m in rx.finditer(self.text, start, end):
+            if self.code(m.start()) and (u is None or self.unit_at(m.start()) == u) and not self.kept_between(m.start(), m.end()):
+                yield m
+
+
+USE = re.compile(r"^([ \t]*)use[ \t]+(\w+(?:\.\w+)*)(?:[ \t]+as[ \t]+(\w+))?[ \t]*(?:#.*)?\r?$")
+
+
+def uses(src, u):
+    """The `use` lines of program `u`, a test file's margin ones among
+    them, as (line index, module, the name it binds): std's modules and
+    the program's own."""
+    if src.used is None:
+        src.used = {}
+        for k, line in enumerate(src.lines):
+            m = USE.match(line)
+            if m and src.code(src.starts[k] + len(m.group(1))):
+                src.used.setdefault(src.unit[k], []).append((k, m.group(2), m.group(3) or m.group(2).rsplit(".", 1)[-1]))
+    own = src.used.get(u, [])
+    return own + src.used.get(SHARED, []) if u != SHARED else own
+
+
+def bindings(src, u):
+    """The names program `u` binds to modules: name -> module."""
+    return {name: module for _, module, name in uses(src, u)}
+
+
+def taken(src, u, name, module):
+    """What else program `u` gives `name`, which `use MODULE` would bind:
+    another module, or a local, a constant, a parameter, or a function of
+    its own. None when the name is free or MODULE's already. A rule that
+    adds a `use` asks this first."""
+    bound = bindings(src, u).get(name)
+    if bound is not None and bound != module:
+        return f"module `{bound}`"
+    if bound is None and rebinds(src, u, name):
+        return "a local, a constant, a parameter, a function, or a type of its own"
+    return None
+
+
+def home_module(path):
+    """The std module a file of the standard library is part of: a file
+    `std/x.rig` is `std.x`, and a file in the directory `std/a/b/` is
+    part of `std.a.b`. None for any other file."""
+    parts = os.path.normpath(os.path.abspath(path)).split(os.sep)
+    if "std" not in parts or not path.endswith(".rig"):
+        return None
+    i = len(parts) - 1 - parts[::-1].index("std")
+    root = os.sep.join(parts[:i + 1])
+    if not os.path.exists(os.path.join(root, "prelude.rig")):
+        return None
+    rest = parts[i + 1:]
+    names = rest[:-1] if len(rest) > 1 else [rest[0][:-len(".rig")]]
+    return "std." + ".".join(names)
+
+
+def rebinds(src, u, name):
+    """Whether program `u` also takes `name` as a local, a constant, a
+    parameter, a loop's or closure's binding, an `as` binding, or the
+    name of a function or a type of its own."""
+    if name not in src.rebound:
+        n = re.escape(name)
+        patterns = [
+            r"(?m)^[ \t]*" + n + r"[ \t]*(?:=(?!=)|:(?!:)[^\n=]*=(?!=)|,)",
+            r"\bfor[ \t]+(?:[\w \t]*,[ \t]*)?" + n + r"\b[^\n]*\bin\b",
+            r"\|[ \t]*(?:[!?<]?\w+[ \t]*,[ \t]*)*[!?<]?" + n + r"[ \t]*(?:,[^|\n]*)?\|",
+            r"\bas[ \t]+" + n + r"\b",
+            r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub)\b[^\n]*[(,][ \t]*" + n + r"[ \t]*:(?!:)",
+            r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub|enum|obj|type|api|error|actor)[ \t]+" + n + r"\b",
+        ]
+        found = set()
+        for p in patterns:
+            for m in src.finditer(p):
+                if not USE.match(src.lines[src.line_of(m.start())]):
+                    found.add(src.unit_at(m.start()))
+        src.rebound[name] = found
+    return u in src.rebound[name]
+
+
+def apply_edits(src, edits):
+    """`src`'s text with each (start, end, replacement) made, none
+    overlapping, except one that touches a kept line."""
+    text, out, last = src.text, [], 0
+    for start, end, new in sorted(edits):
+        if start < last or src.kept_between(start, end):
+            continue
+        out.append(text[last:start])
+        out.append(new)
+        last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
+def call_args(src, open_at):
+    """The arguments of the call whose `(` is at `open_at`: where its
+    `)` is, and each top-level argument's (start, end). Brackets are
+    counted in code alone, across lines. None when it has no `)`."""
+    text, depth, args, start = src.text, 0, [], open_at + 1
+    i = open_at
+    while i < len(text):
+        c = text[i]
+        if src.code(i):
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+                if depth == 0:
+                    # A trailing comma leaves no argument after it.
+                    if any(not text[j].isspace() and not src.comment[j] for j in range(start, i)):
+                        args.append((start, i))
+                    return i, args
+            elif c == "," and depth == 1:
+                args.append((start, i))
+                start = i + 1
+        i += 1
+    return None
+
+
+KEYWORD_ARG = re.compile(r"\s*(\w+)[ \t]*:(?!:)")
+
+
+def keyword_of(src, arg):
+    m = KEYWORD_ARG.match(src.text, arg[0])
+    return (m.group(1), m.start(1)) if m and m.end() <= arg[1] else (None, None)
+
+
+def note(notes, kind, src, at, what):
+    notes.append(f"{kind} {src.path}:{src.line_of(at) + 1}: {what}")
+
+
+def aliases(src, u, module):
+    return [a for a, m in bindings(src, u).items() if m == module]
+
+
+# ----------------------------------------------------------------- rules
+
+
+def members(path, text, notes):
+    """`A.old` -> `A.new` for each module member or type renamed."""
+    src = Source(path, text)
+    edits = []
+    for u in src.units:
+        for alias, module in bindings(src, u).items():
+            table = MEMBERS.get(module)
+            if not table:
+                continue
+            checked = rebinds(src, u, alias)
+            pattern = r"(?<![\w.@$])" + re.escape(alias) + r"\.(" + "|".join(map(re.escape, table)) + r")\b"
+            for m in src.finditer(pattern, u):
+                new = table[m.group(1)]
+                edits.append((m.start(1), m.end(1), new))
+                if checked:
+                    note(notes, "CHECK", src, m.start(), f"`{alias}.{new}` is std's only where no local or parameter `{alias}` is in scope")
+    # A `use std.M.member` binds no member: say what to write instead.
+    for k, line in enumerate(src.lines):
+        m = USE.match(line)
+        if not m or not src.code(src.starts[k] + len(m.group(1))) or k in src.kept:
+            continue
+        module, _, last = m.group(2).rpartition(".")
+        if last in MEMBERS.get(module, {}):
+            note(notes, "MANUAL", src, src.starts[k], f"`use {m.group(2)}` names no module: write `use {module}`, then `{module.rsplit('.', 1)[1]}.{MEMBERS[module][last]}`")
+    return apply_edits(src, edits)
+
+
+def errors(path, text, notes):
+    """The error sets' names: a qualified use, `file.FileError` ->
+    `file.Error` by ERROR_SETS; a bare one -> `<alias>.Error`, with the
+    `use` the program then needs; `Error` in the module that declares it;
+    MANUAL for a member import."""
+    src = Source(path, text)
+    home = home_module(path)
+    edits, adds = [], {}
+    for u in src.units:
+        bound = bindings(src, u)
+        for alias, module in list(bound.items()):
+            table = ERROR_SETS.get(module)
+            if not table:
+                continue
+            checked = rebinds(src, u, alias)
+            pattern = r"(?<![\w.@$])" + re.escape(alias) + r"\.(" + "|".join(map(re.escape, table)) + r")\b"
+            for m in src.finditer(pattern, u):
+                new = table[m.group(1)][0]
+                edits.append((m.start(1), m.end(1), new))
+                if checked:
+                    note(notes, "CHECK", src, m.start(), f"`{alias}.{new}` is std's only where no local or parameter `{alias}` is in scope")
+        for module, table in ERROR_SETS.items():
+            for old, (new, bare) in table.items():
+                if home != module and (not bare or declares(src, u, old)):
+                    continue
+                hits = list(src.finditer(r"(?<![\w.@$])" + re.escape(old) + r"\b", u))
+                if not hits:
+                    continue
+                if home == module:
+                    edits.extend((m.start(), m.end(), new) for m in hits)
+                    continue
+                alias = next((a for a, m in bound.items() if m == module), None)
+                if alias is None:
+                    alias = module.rsplit(".", 1)[1]
+                    other = taken(src, u, alias, module)
+                    if other:
+                        note(notes, "MANUAL", src, hits[0].start(), f"`{old}` is `{alias}.{new}` of `use {module}`, and this program gives `{alias}` to {other}: add `use {module} as other`, then write `other.{new}`")
+                        continue
+                    adds.setdefault(u, []).append(module)
+                    bound[alias] = module
+                checked = rebinds(src, u, alias)
+                for m in hits:
+                    edits.append((m.start(), m.end(), f"{alias}.{new}"))
+                    if checked:
+                        note(notes, "CHECK", src, m.start(), f"`{alias}.{new}` is std's only where no local or parameter `{alias}` is in scope")
+    # A `use std.M.Name` of a renamed set binds no module.
+    for k, line in enumerate(src.lines):
+        m = USE.match(line)
+        if not m or not src.code(src.starts[k] + len(m.group(1))) or k in src.kept:
+            continue
+        module, _, last = m.group(2).rpartition(".")
+        if last in ERROR_SETS.get(module, {}):
+            note(notes, "MANUAL", src, src.starts[k], f"`use {m.group(2)}` names no module: write `use {module}`, then `{module.rsplit('.', 1)[1]}.{ERROR_SETS[module][last][0]}`")
+    shown_text(src, notes)
+    text = apply_edits(src, edits)
+    for u in sorted(adds, reverse=True):
+        for module in adds[u]:
+            text = add_use(Source(path, text), u, module)
+    return text
+
+
+# An error as 0.5 printed it: what a string, or a test's expected output,
+# may still hold.
+SHOWN = re.compile(r"(?<![\w.])(FileError|NetError|JsonError|Stop|TimeError|DateTimeError)\.(\w+)")
+
+
+def shown_text(src, notes):
+    """A CHECK line for each string, or expected output of a `.rig.test`
+    case, that holds an error as 0.5 printed it (`FileError.not_found`),
+    which the rules do not rewrite: 0.6 prints `file.Error.not_found`."""
+    sets = {old: module for module, table in ERROR_SETS.items() for old in table}
+    for m in SHOWN.finditer(src.text):
+        at, k = m.start(), src.line_of(m.start())
+        if src.code(at) or src.comment[at] or k in src.kept:
+            continue
+        if src.kind == "md" and src.unit[k] is None:
+            continue
+        old, member = m.group(1), m.group(2)
+        if old == "Stop" and member not in ("canceled", "timeout", "panicked"):
+            continue
+        module = sets[old].rsplit(".", 1)[1]
+        note(notes, "CHECK", src, at, f"`{old}.{member}` is how 0.5 printed the error; 0.6 prints `{module}.Error.{member}`")
+
+
+def makers(path, text, notes):
+    """Static functions renamed, one rule after another, so that
+    `Random.new()` -> `Random.from_os()` comes before `Random.seeded(` ->
+    `Random.new(`; then module functions that became static ones."""
+    for module, owner, old, new, empty in MAKERS:
+        src = Source(path, text)
+        edits = []
+        for u in src.units:
+            for alias in aliases(src, u, module):
+                checked = rebinds(src, u, alias)
+                pattern = r"(?<![\w.@$])" + re.escape(alias) + r"[ \t]*\.[ \t]*" + re.escape(owner) + r"[ \t]*\.[ \t]*(" + re.escape(old) + r")[ \t]*(\()"
+                for m in src.finditer(pattern, u):
+                    found = call_args(src, m.start(2))
+                    if empty and (found is None or found[1]):
+                        continue
+                    edits.append((m.start(1), m.end(1), new))
+                    if checked:
+                        note(notes, "CHECK", src, m.start(), f"`{alias}.{owner}.{new}` is std's only where no local or parameter `{alias}` is in scope")
+        text = apply_edits(src, edits)
+    for module, old, owner, keyword, value in STATICS:
+        src = Source(path, text)
+        edits = []
+        for u in src.units:
+            for alias in aliases(src, u, module):
+                checked = rebinds(src, u, alias)
+                pattern = r"(?<![\w.@$])" + re.escape(alias) + r"\.(" + re.escape(old) + r")[ \t]*(\()"
+                for m in src.finditer(pattern, u):
+                    found = call_args(src, m.start(2))
+                    if found is None:
+                        note(notes, "MANUAL", src, m.start(), f"the call `{alias}.{old}(` has no `)` the tool can find: write `{alias}.{owner}.{old}(..., {keyword}: {value})`")
+                        continue
+                    close, args = found
+                    if len(args) > 1 and keyword_of(src, args[1])[0] is None:
+                        note(notes, "MANUAL", src, m.start(), f"`{alias}.{old}` is given a second argument by position: write `{alias}.{owner}.{old}(s, {keyword}: ...)`")
+                        continue
+                    edits.append((m.start(1), m.end(1), f"{owner}.{old}"))
+                    if args and not any(keyword_of(src, a)[0] == keyword for a in args):
+                        # After the last argument, less the spaces and
+                        # comments after it.
+                        end = args[-1][1]
+                        while end > args[-1][0] and (src.text[end - 1].isspace() or src.comment[end - 1]):
+                            end -= 1
+                        edits.append((end, end, f", {keyword}: {value}"))
+                    if checked:
+                        note(notes, "CHECK", src, m.start(), f"`{alias}.{owner}.{old}` is std's only where no local or parameter `{alias}` is in scope")
+        text = apply_edits(src, edits)
+    return text
+
+
+def subject(path, text, notes):
+    """A hook for the subject move: `A.f(first, rest...)` ->
+    `recv.g(rest...)`, where `recv` is `first` less a leading `?`, in
+    parentheses unless it is a name, a literal, or a chain of calls,
+    fields, and indexes, and a leading `!` goes to the front
+    (`!xs.sort()`). Empty until a later 0.6 change fills SUBJECT_MOVES."""
+    return text
+
+
+def methods(path, text, notes):
+    """A hook for methods renamed by a name no other std type declares:
+    `.old(` -> `.new(`, with MANUAL at each call in a program that
+    declares a `fun` or `sub` of the old name. Empty until a later 0.6
+    change fills UNIQUE_METHODS."""
+    return text
+
+
+def keywords(path, text, notes):
+    """A keyword argument renamed in the calls of some methods, in a
+    program that binds their module."""
+    src = Source(path, text)
+    edits = []
+    for module, names, old, new in KEYWORDS:
+        pattern = r"\.(" + "|".join(names) + r")[ \t]*(\()"
+        for u in src.units:
+            if not aliases(src, u, module):
+                continue
+            own = [n for n in names if declares_fun(src, u, n)]
+            for m in src.finditer(pattern, u):
+                found = call_args(src, m.start(2))
+                if found is None:
+                    continue
+                for a in found[1]:
+                    name, at = keyword_of(src, a)
+                    if name != old:
+                        continue
+                    if own:
+                        note(notes, "MANUAL", src, at, f"`{old}:` is `{new}:` on std's `{m.group(1)}`, and this program declares a `{own[0]}` of its own: rename it where the call is std's")
+                        continue
+                    edits.append((at, at + len(old), new))
+    return apply_edits(src, edits)
+
+
+def declares_fun(src, u, name):
+    """Whether program `u` declares a `fun` or `sub` named `name`, such
+    as a method of its own type, which a rule for std's of that name must
+    leave alone."""
+    n = re.escape(name)
+    return any(True for _ in src.finditer(r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub)[ \t]+" + n + r"\b", u))
+
+
+def declares(src, u, name):
+    """Whether program `u` declares its own type `name`, or a type
+    parameter of that name."""
+    n = re.escape(name)
+    own = r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:enum|obj|type|api|error|actor)[ \t]+" + n + r"\b"
+    param = r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub|obj|enum|api|type|actor)[ \t]+\w+[ \t]*\[(?:[^\]\n]*,)?[ \t]*" + n + r"[ \t]*[,:\]]"
+    return any(True for _ in src.finditer(own, u)) or any(True for _ in src.finditer(param, u))
+
+
+def prelude(path, text, notes):
+    """A bare `Os`, `Arch`, or `Feature` -> `target.Os`, and the `use` the
+    program then needs."""
+    src = Source(path, text)
+    home = home_module(path)
+    edits, adds = [], []
+    for u in src.units:
+        bound = bindings(src, u)
+        for name, module in PRELUDE.items():
+            if home == module or declares(src, u, name):
+                continue
+            hits = list(src.finditer(r"(?<![\w.@$])" + name + r"\b", u))
+            if not hits:
+                continue
+            alias = next((a for a, m in bound.items() if m == module), None)
+            if alias is None:
+                alias = module.rsplit(".", 1)[1]
+                other = taken(src, u, alias, module)
+                if other:
+                    note(notes, "MANUAL", src, hits[0].start(), f"`{name}` is `{alias}.{name}` of `use {module}`, and this program gives `{alias}` to {other}: add `use {module} as other`, then write `other.{name}`")
+                    continue
+                if u not in adds:
+                    adds.append(u)
+                bound[alias] = module
+            checked = rebinds(src, u, alias)
+            for m in hits:
+                edits.append((m.start(), m.start(), alias + "."))
+                if checked:
+                    note(notes, "CHECK", src, m.start(), f"`{alias}.{name}` is std's only where no local or parameter `{alias}` is in scope")
+    text = apply_edits(src, edits)
+    for u in sorted(adds, reverse=True):
+        text = add_use(Source(path, text), u, "std.target")
+    return text
+
+
+def add_use(src, u, module):
+    """`src`'s text with `use MODULE` added to program `u`: among the
+    `use` lines it opens with, in order, or else after the comments that
+    open it, set apart by a blank line."""
+    lines = list(src.lines)
+    body = src.body(u)
+    code = [k for k in body if lines[k].strip()]
+    if not code:
+        return src.text
+    indent = min(len(lines[k]) - len(lines[k].lstrip()) for k in code)
+    pad = lines[code[0]][:indent]
+    new = pad + "use " + module
+    top = [k for k, m, _ in uses(src, u) if k in body and len(lines[k]) - len(lines[k].lstrip()) == indent]
+    if top:
+        run = [top[0]]
+        while run[-1] + 1 in top:
+            run.append(run[-1] + 1)
+        at = next((k for k in run if USE.match(lines[k]).group(2) > module), run[-1] + 1)
+        lines.insert(at, new)
+        return "\n".join(lines)
+    k = code[0]
+    while k in body and lines[k].strip().startswith("#"):
+        k += 1
+    comments = k != code[0]
+    if comments and k in body and not lines[k].strip():
+        lines[k + 1:k + 1] = [new, ""] if k + 1 < len(lines) and lines[k + 1].strip() else [new]
+    else:
+        lines[k:k] = [new, ""] if comments or k == code[0] else [new]
+    return "\n".join(lines)
+
+
+def reads(src):
+    """How many times each `use` is read, as {(program, line of the
+    `use`'s text): count}; a margin `use` of a test file is read by
+    every case."""
+    out = {}
+    for u in src.units + ([SHARED] if src.kind == "test" else []):
+        for k, module, name in uses(src, u):
+            if (u != SHARED and src.unit[k] == SHARED) or not module.startswith("std."):
+                continue
+            where = src.lines_of(u) if u != SHARED else range(len(src.lines))
+            pattern = re.compile(r"(?<![\w.@$])" + re.escape(name) + r"\.")
+            count = 0
+            for j in where:
+                if j == k:
+                    continue
+                for m in pattern.finditer(src.lines[j]):
+                    if src.code(src.starts[j] + m.start()):
+                        count += 1
+            out[(u, src.lines[k].strip(), k)] = count
+    return out
+
+
+def drop_unread(before, text, path):
+    """Removes each `use` that was read before the rules ran and is not
+    now, with the blank line that set it apart."""
+    src = Source(path, text)
+    now = reads(src)
+    had = {}
+    for (u, line, _), count in before.items():
+        had[(u, line)] = had.get((u, line), 0) + count
+    drop = set()
+    for (u, line, k), count in now.items():
+        if count or not had.get((u, line)):
+            continue
+        lines = src.lines
+        drop.add(k)
+        first = k == 0 or src.unit[k - 1] != src.unit[k]
+        if k + 1 < len(lines) and lines[k + 1].strip() == "" and (first or lines[k - 1].strip() == ""):
+            drop.add(k + 1)
+    if not drop:
+        return text
+    return "\n".join(line for k, line in enumerate(src.lines) if k not in drop)
+
+
+RULES = [members, errors, makers, subject, methods, keywords, prelude]
+
+
+def fail_cases_moved(path, old, new, notes):
+    """In a test file, a CHECK line for each `fail` case that gives its
+    errors' positions and whose body the rules changed: the positions
+    may have moved."""
+    if kind_of(path) == "md":
+        reject_blocks_moved(path, old, new, notes)
+    if kind_of(path) != "test":
+        return
+
+    def cases(text):
+        lines = text.split("\n")
+        unit, heads = test_cases(lines)
+        bodies = [[] for _ in heads]
+        for k, u in enumerate(unit):
+            if u is not None and u != SHARED:
+                bodies[u].append(lines[k])
+        return [(k, lines[k]) for k in heads], bodies
+
+    old_heads, old_bodies = cases(old)
+    new_heads, new_bodies = cases(new)
+    if len(old_heads) != len(new_heads):
+        return
+    for (k, head), a, b in zip(new_heads, old_bodies, new_bodies):
+        if a != b and re.match(r'fail\b[^\n]*"\d+:\d+: ', head):
+            notes.append(f"CHECK {path}:{k + 1}: the rules changed this case's body: check the positions its errors give")
+
+
+BOM = "\ufeff"
+
+
+def reject_blocks_moved(path, old, new, notes):
+    """In Markdown, a CHECK line for each ```rig reject or ```rig pending
+    block whose body the rules changed: the errors it gives may differ."""
+
+    def blocks(text):
+        lines = text.split("\n")
+        found = {}
+        for k, u in enumerate(unit_lines(lines, "md")):
+            if u is not None:
+                # A block's fence is the line before its first.
+                found.setdefault(u, (k - 1, []))[1].append(lines[k])
+        return [(k, lines[k], body) for k, body in (found[u] for u in sorted(found))]
+
+    a, b = blocks(old), blocks(new)
+    if len(a) != len(b):
+        return
+    for (_, _, was), (k, fence, now) in zip(a, b):
+        if was != now and {"reject", "pending"} & set(fence.strip()[3:].split()[1:]):
+            notes.append(f"CHECK {path}:{k + 1}: the rules changed this block, which is rejected: check the errors after it")
+
+
+def migrate(path, text, notes):
+    """`text` migrated. A byte order mark is set aside and put back, and
+    the CRLF line ends of a file whose every line ends so are read as LF
+    and written as CRLF again; in a file that mixes the two, each line
+    keeps its own, and a line the tool adds ends with LF."""
+    bom = BOM if text.startswith(BOM) else ""
+    body = text[len(bom):]
+    crlf = "\r\n" in body and body.count("\r\n") == body.count("\n")
+    if crlf:
+        body = body.replace("\r\n", "\n")
+    before = reads(Source(path, body))
+    new = body
+    for rule in RULES:
+        new = rule(path, new, notes)
+    new = drop_unread(before, new, path)
+    fail_cases_moved(path, body, new, notes)
+    if new == body:
+        return text
+    return bom + (new.replace("\n", "\r\n") if crlf else new)
+
+
+def files(paths):
+    for p in paths:
+        if os.path.isdir(p):
+            for root, dirs, names in os.walk(p):
+                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("zig-out", "node_modules") and not os.path.join(root, d).endswith(UNMIGRATED))
+                for n in sorted(names):
+                    if n.endswith(KINDS):
+                        yield os.path.join(root, n)
+        elif p.endswith(KINDS):
+            yield p
+
+
+def main():
+    args = sys.argv[1:]
+    apply = "--apply" in args
+    paths = [a for a in args if a != "--apply"]
+    if not paths or any(a.startswith("-") for a in paths):
+        sys.stderr.write(__doc__)
+        return 2
+    changed = 0
+    for path in files(paths):
+        with open(path, newline="") as f:
+            old = f.read()
+        notes = []
+        new = migrate(path, old, notes)
+        for n in notes:
+            print(n)
+        if new == old:
+            continue
+        changed += 1
+        if apply:
+            with open(path, "w", newline="") as f:
+                f.write(new)
+            print(f"MIGRATED {path}")
+        else:
+            sys.stdout.writelines(difflib.unified_diff(old.splitlines(True), new.splitlines(True), path, path))
+    print(f"{changed} file{'s' if changed != 1 else ''} {'rewritten' if apply else 'would change'}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

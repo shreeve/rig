@@ -32,8 +32,8 @@ test "in_zone on a zoned value keeps the instant", "2026-11-18T00:07:03+09:00[As
   print(t, t == z)
 
 test "a time on the clock in a zone: compatible, earlier, later, reject", '''
-  2026-03-08T03:30:00-06:00[America/Denver] 2026-03-08T01:30:00-07:00[America/Denver] 2026-03-08T03:30:00-06:00[America/Denver] DateTimeError.skipped_or_repeated
-  2026-11-01T01:30:00-06:00[America/Denver] 2026-11-01T01:30:00-06:00[America/Denver] 2026-11-01T01:30:00-07:00[America/Denver] DateTimeError.skipped_or_repeated
+  2026-03-08T03:30:00-06:00[America/Denver] 2026-03-08T01:30:00-07:00[America/Denver] 2026-03-08T03:30:00-06:00[America/Denver] datetime.Error.skipped_or_repeated
+  2026-11-01T01:30:00-06:00[America/Denver] 2026-11-01T01:30:00-06:00[America/Denver] 2026-11-01T01:30:00-07:00[America/Denver] datetime.Error.skipped_or_repeated
   2026-07-01T12:00:00-06:00[America/Denver] 2026-07-01T12:00:00-06:00[America/Denver]
 '''
   fun shown(dt: datetime.DateTime, how: datetime.Resolve) -> String
@@ -97,8 +97,8 @@ test "add of no calendar amount keeps a repeated time", '''
 
 test "with keeps a repeated time's own offset", '''
   2026-11-01T01:45:00-07:00[America/Denver] 2026-11-01T01:45:00-06:00[America/Denver]
-  2026-11-01T01:45:00-07:00[America/Denver] DateTimeError.skipped_or_repeated
-  DateTimeError.range
+  2026-11-01T01:45:00-07:00[America/Denver] datetime.Error.skipped_or_repeated
+  datetime.Error.range
 '''
   fun at(z: datetime.ZonedDateTime, month: Int, day: Int, hour: Int, how: datetime.Resolve) -> String
     r = z.with(month: month, day: day, hour: hour, minute: 45, resolve: how) catch |e|
@@ -176,9 +176,9 @@ test "start_of_day where midnight is skipped or repeated", '''
 test "a day's range goes through the date", '''
   2026-03-27T00:00:00-02:00[America/Nuuk] 2026-03-28T00:00:00-02:00[America/Nuuk]
   2026-03-29T00:00:00-01:00[America/Nuuk]
-  DateTimeError.range
+  datetime.Error.range
   9999-12-31T00:00:00+09:00[Asia/Tokyo]
-  DateTimeError.range
+  datetime.Error.range
 '''
   z = datetime.ZonedDateTime.parse("2026-03-27T23:30:00-02:00[America/Nuuk]")!
   d = z.date()
@@ -237,7 +237,7 @@ fail "add takes its amounts by name", "2:11: `duration` has a default, so it is 
   z = datetime.Instant.min().in_zone(datetime.TimeZone.utc())
   _ = z.add(1, 2)!
 
-test "a computed increment that round refuses fails invalid", "DateTimeError.invalid DateTimeError.invalid 2026-11-17T08:00:00-07:00[America/Denver]"
+test "a computed increment that round refuses fails invalid", "datetime.Error.invalid datetime.Error.invalid 2026-11-17T08:00:00-07:00[America/Denver]"
   fun rounded(z: datetime.ZonedDateTime, k: Int, d: Int?) -> String
     r = z.round(minutes: k) catch |e|
       return String(`{e}`)
@@ -278,7 +278,7 @@ test "Monrovia: the offset with seconds, rounded in text, and the 30-second trap
   1968-02-01T23:15:00-00:45[Africa/Monrovia] -00:44:30 -44m 30s
   1968-02-01T23:59:30Z 1968-02-02T00:00:00Z
   1968-02-01T23:15:30-00:45[Africa/Monrovia] 1968-02-01T23:15:00-00:45[Africa/Monrovia]
-  DateTimeError.offset_conflict
+  datetime.Error.offset_conflict
 '''
   text = "1968-02-01T23:15:00-00:45[Africa/Monrovia]"
   z = datetime.ZonedDateTime.parse(text)!
@@ -290,7 +290,7 @@ test "Monrovia: the offset with seconds, rounded in text, and the 30-second trap
   datetime.ZonedDateTime.parse("1968-02-01T23:15:00-00:45:00[Africa/Monrovia]") catch |e| print(e)
 
 test "a stored string whose offset no longer fits its zone", '''
-  DateTimeError.offset_conflict
+  datetime.Error.offset_conflict
   2030-12-01T11:00:00-03:00[America/Sao_Paulo] 2030-12-01T12:00:00-03:00[America/Sao_Paulo]
   2030-12-01T09:00:00-03:00[America/Sao_Paulo]
 '''
@@ -304,9 +304,9 @@ test "text with a default zone: the four cases, and none", '''
   2026-11-17T08:07:03+09:00[Asia/Tokyo]
   2026-11-17T08:07:03-07:00[America/Denver]
   2026-11-17T08:07:03-07:00[America/Denver]
-  DateTimeError.offset_conflict
+  datetime.Error.offset_conflict
   2026-11-17T08:07:03-07:00[America/Denver]
-  DateTimeError.invalid DateTimeError.invalid
+  datetime.Error.invalid datetime.Error.invalid
 '''
   fun read(s: ?String, tz: datetime.TimeZone?) -> String
     z = datetime.ZonedDateTime.parse(s, default_zone: tz) catch |e|
@@ -326,9 +326,9 @@ test "RFC 9557 text: spellings read and refused", '''
   2024-03-10T03:30:00-06:00[America/Denver] 2024-03-10T03:30:00-06:00[America/Denver] 2024-03-10T00:00:00-07:00[America/Denver]
   2024-03-10T03:30:00-07:00[-07:00] 2024-03-10T03:30:00-07:00[-07:00] 2024-03-10T03:30:00-07:00[-07:00]
   2024-03-10T03:30:00+00:00[UTC] 2024-03-10T03:30:00+00:00[Etc/UTC] 2024-03-10T03:30:00.5-06:00[America/Denver]
-  DateTimeError.invalid DateTimeError.unknown_zone DateTimeError.unknown_zone DateTimeError.invalid
-  DateTimeError.skipped_or_repeated
-  DateTimeError.invalid DateTimeError.invalid
+  datetime.Error.invalid datetime.Error.unknown_zone datetime.Error.unknown_zone datetime.Error.invalid
+  datetime.Error.skipped_or_repeated
+  datetime.Error.invalid datetime.Error.invalid
 '''
   fun read(s: ?String) -> String
     z = datetime.ZonedDateTime.parse(s) catch |e|
@@ -353,7 +353,7 @@ test "text round trips: String(z), then parse, gives the instant and the zone", 
   print(line)
 
 test "add fails at each end of the range", '''
-  DateTimeError.range DateTimeError.range DateTimeError.range DateTimeError.range DateTimeError.range
+  datetime.Error.range datetime.Error.range datetime.Error.range datetime.Error.range datetime.Error.range
   9999-12-30T22:00:00.999999999+00:00[UTC] -009999-01-02T01:59:59+00:00[UTC]
 '''
   fun added(z: datetime.ZonedDateTime, d: time.Duration, days: Int, years: Int) -> String
@@ -369,7 +369,7 @@ test "add fails at each end of the range", '''
     print(added(last, one, 0, 0), added(first, one.neg(), 0, 0), added(last, time.duration(0), 1, 0), added(first, time.duration(0), -1, 0), added(first, time.duration(0), 0, 9_223_372_036_854_775_807))
     print(added(last, time.duration(0), 0, 0), added(first, time.duration(0), 0, 0))
 
-test "a duration form with a run-time number folds into add's !", "DateTimeError.range"
+test "a duration form with a run-time number folds into add's !", "datetime.Error.range"
   fun later(z: datetime.ZonedDateTime, h: Int) -> datetime.ZonedDateTime!
     z.add(hours: h)!
 
@@ -380,14 +380,14 @@ test "a duration form with a run-time number folds into add's !", "DateTimeError
       return
 
 test "round, floor, start_of_day, with and in_zone fail at each end of the range", '''
-  DateTimeError.range DateTimeError.range DateTimeError.range DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
+  datetime.Error.range datetime.Error.range datetime.Error.range datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
   9999-12-31T23:59:00.999999999+25:59[+25:59]
-  DateTimeError.range
+  datetime.Error.range
   -009999-01-02T00:00:00-05:00[-05:00]
-  DateTimeError.range
+  datetime.Error.range
 '''
   sub main()!
     utc = datetime.TimeZone.utc()
@@ -426,9 +426,9 @@ test "today is the date in the zone now", "true"
   print(a == b or b.days_since(a) == 1)
 
 test "round and floor to a day near the range's ends fail only when the result is beyond it", '''
-  9999-12-30T00:00:00+00:00[UTC] 9999-12-30T00:00:00+00:00[UTC] DateTimeError.range
+  9999-12-30T00:00:00+00:00[UTC] 9999-12-30T00:00:00+00:00[UTC] datetime.Error.range
   9999-12-31T00:00:00+25:59[+25:59] 9999-12-31T00:00:00+25:59[+25:59]
-  -009999-01-03T00:00:00+00:00[UTC] DateTimeError.range
+  -009999-01-03T00:00:00+00:00[UTC] datetime.Error.range
 '''
   fun shown(z: datetime.ZonedDateTime, down: Bool) -> String
     if down

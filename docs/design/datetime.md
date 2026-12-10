@@ -46,7 +46,7 @@ on any value.
 - **Ranges are chosen to make calls total.** Where a call would fail only because a
   range is a little too small, the range is widened or bounded so that the call cannot
   fail, rather than given a `!`: `Duration` holds ±292 billion years (5.1), its range is
-  symmetric so `neg()` and `abs()` cannot fail, and a `Monotonic` reading stays within
+  symmetric so `neg()` and `abs()` cannot fail, and a `Stopwatch` reading stays within
   146 years (5.7).
 - **Nothing saturates.** A result that cannot be represented is a failure, never a
   value that is quietly wrong.
@@ -212,7 +212,7 @@ use std.datetime
 
 sub main()!
   # Timing, on the monotonic clock
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(ms: 20)!
   print(start.elapsed())                           # 20ms 113us 482ns
   print(start.elapsed() < time.duration(ms: 50))   # true
@@ -249,7 +249,7 @@ sub main()!
 | Type | Make one | Read it | Change it | Compare and count |
 |---|---|---|---|---|
 | `time.Duration` | a duration form (5.2); `time.duration(…)`; `Duration.parse(s)!`; `Duration.from_parts(s, ns)!`; `min()` `max()` | `hours()` `minutes()` `seconds()`, and `ms()` `us()` `ns()` as `I128`; `float_seconds()`, `subsec_ns()`, `iso()` | `add(…)!` `sub(…)!` `times(n)!` `div(n)!` `round(…)!` `floor(…)!`, `neg()` `abs()` | `Eq` `Ord` `Hash` |
-| `time.Monotonic` | `time.monotonic()`; `Monotonic.at(…)!` | `elapsed()` | `add(…)!` | `since`; `Eq` `Ord` `Hash` |
+| `time.Stopwatch` | `time.Stopwatch.start()`; `Stopwatch.at(…)!` | `elapsed()` | `add(…)!` | `since`; `Eq` `Ord` `Hash` |
 | `datetime.Instant` | `datetime.now()`; `Instant.from_unix_s(s, ns:)!` `from_unix_ms(ms)!` `from_unix_us(us)!` `from_unix_ns(ns)` `from_unix_float(s)!`; `Instant.parse(s)!`; `min()` `max()` | `unix()` `unix_s()` `unix_ms()` `unix_us()` | `add(…)!` `round(…)!` `floor(…)!` `in_zone(tz)` | `since`; `Eq` `Ord` `Hash` |
 | `datetime.Date` | `Date.new(y, m, d)!`; `Date.parse(s)!`; `datetime.today(tz)`; `min()` `max()` | `year()` `month()` `day()` `weekday()` `day_of_year()` `days_in_month()` `iso_week()` `iso_week_year()` | `add(…)!` `with(…)!` `at(t)` `in_zone(tz)!` `first_of_month()` `last_of_month()` `nth_weekday(n, w)!` `nth_weekday_of_month(n, w)!` | the counts (6.4); `Eq` `Ord` `Hash` |
 | `datetime.Time` | `Time.new(h, m, s, ns)!`; `Time.parse(s)!`; `min()` `max()` | `hour()` `minute()` `second()` `nanosecond()` | `add(…)` (wraps) `with(…)!` `round(…)` (wraps) `floor(…)` | `since`; `Eq` `Ord` `Hash` |
@@ -288,11 +288,11 @@ What the smaller members give:
 
 | Module | Holds |
 |---|---|
-| `std.time` | the monotonic clock and waiting: `Duration`, `Monotonic`, `monotonic()`, `since_start()`, `duration(…)`, `sleep`, `within`, `after` |
+| `std.time` | the monotonic clock and waiting: `Duration`, `Stopwatch` (`Stopwatch.start()`), `since_start()`, `duration(…)`, `sleep`, `within`, `after` |
 | `std.datetime` | the calendar and the wall clock: `Instant`, `now()`, `Date`, `Time`, `DateTime`, `ZonedDateTime`, `TimeZone`, `Weekday`, `today(tz)`, `local()`, `zone_names()`, `tzdb_version()` |
 
 - **`time.now()` is removed.** Today it reads the monotonic clock. A call is a compile
-  error whose fix names both replacements: `time.monotonic()` for timing and
+  error whose fix names both replacements: `time.Stopwatch.start()` for timing and
   `datetime.now()` for the date and time. Nothing that compiled before silently changes
   clocks.
 - `time.unix_ns()` is removed, with the fix `datetime.now().unix().ns()`, an `I128`
@@ -313,7 +313,7 @@ What the smaller members give:
 | Type | Meaning | Jiff |
 |---|---|---|
 | `time.Duration` | An exact, signed length of time. | `SignedDuration` |
-| `time.Monotonic` | A reading of the monotonic clock. | (Rust's `std::time::Instant`) |
+| `time.Stopwatch` | A reading of the monotonic clock. | (Rust's `std::time::Instant`) |
 | `datetime.Instant` | An exact point on the shared timeline, in UTC. | `Timestamp` |
 | `datetime.Date` | A day on the calendar. | `civil::Date` |
 | `datetime.Time` | A time of day on the clock face. | `civil::Time` |
@@ -370,7 +370,7 @@ whole seconds are within ±(2^63 − 1), never `Int.min`, and the nanoseconds wi
   billion years do not fit an `Int`.
 - **The scheduler still speaks an `Int` of nanoseconds** underneath `sleep`, `within`,
   `after` and `per:`. A wait longer than that waits as long as the scheduler can (5.8).
-  A `Monotonic` reading stays one `Int` (5.7).
+  A `Stopwatch` reading stays one `Int` (5.7).
 - **What can still fail:** `Duration`'s own arithmetic (`add`, `sub`, `times`, `div`,
   `round`, `floor`) returns `!`, failing `.range` past ±292 billion years and `.invalid`
   for `div(0)` (5.4). The calendar types' own arithmetic, `add(days:)`, `add(months:)`
@@ -535,7 +535,7 @@ sub main()
 
 ## 5.7 The monotonic clock
 
-**[Owner]** `time.monotonic() -> Monotonic` reads the monotonic clock, which never goes
+**[Owner]** `time.Stopwatch.start() -> Stopwatch` reads the monotonic clock, which never goes
 back. It is today's `Instant`, renamed, and giving durations.
 
 - **[Owner, 2026-11-22] A reading is never negative, and stays within 146 years**
@@ -545,16 +545,16 @@ back. It is today's `Instant`, renamed, and giving durations.
 - `m.elapsed() -> Duration`: from the reading to now. Total.
 - `m.since(earlier) -> Duration`: between two readings; negative when `earlier` is the
   later one. Total.
-- `m.add(<duration form>) -> Monotonic!`: a deadline. `rekey = start.add(120)!`, and
-  later `time.monotonic() >= rekey`. It fails `.range` when the result is negative or
+- `m.add(<duration form>) -> Stopwatch!`: a deadline. `rekey = start.add(120)!`, and
+  later `time.Stopwatch.start() >= rekey`. It fails `.range` when the result is negative or
   past 146 years.
-- `Monotonic.at(<duration form>) -> Monotonic!`: a reading a duration after the clock's
+- `Stopwatch.at(<duration form>) -> Stopwatch!`: a reading a duration after the clock's
   zero, for a test or for code that is handed the time. It fails as `add` does.
 - `Eq`, `Ord` and `Hash`. It is one `Int` of nanoseconds and passes as a word. What
   `print` shows is not meaningful.
 - `time.since_start() -> Duration`: the time since the program started. Total.
 - Under the deterministic scheduler all of these are virtual.
-- A `Monotonic` and an `Instant` are different types in different modules, so the two
+- A `Stopwatch` and an `Instant` are different types in different modules, so the two
   clocks cannot be mixed.
 
 ## 5.8 Waiting
@@ -577,7 +577,7 @@ back. It is today's `Instant`, renamed, and giving durations.
 - The compiler knows these four by name. A program's own function cannot ask for the
   check.
 - **Nothing else about waiting changes.** `sleep` and `within` keep their errors
-  (`task.Stop`), cancellation, nested deadlines (the earlier one holds) and `within`'s
+  (`task.Error`), cancellation, nested deadlines (the earlier one holds) and `within`'s
   `f: once`. `after` stays an arm of a `select` only. `time.since_start` stays usable as
   a function value.
 
@@ -613,8 +613,8 @@ counts.
     name, so `z.add(seconds: 0.5)!` or `z.add(duration: 0.5)!` is half a second,
     `z.add(hours: 2)!` is two hours, and `z.add(days: 1, hours: 2)!` is both; a stored
     period is spread, `z.add(..monthly, days: 3)!`.
-  - `Instant` and `Monotonic`: `add(d: Duration)`, returning `Instant!` and
-    `Monotonic!`.
+  - `Instant` and `Stopwatch`: `add(d: Duration)`, returning `Instant!` and
+    `Stopwatch!`.
   - `Time`: `add(d: Duration) -> Time`, total: it wraps (below).
   - The calendar keywords take an `Int`.
 - **Order, in three groups:**
@@ -791,7 +791,7 @@ days = d1.days_since(d0.add(months: m)!)
 
 - **[Owner, 2026-11-22]** `a.since(b) -> Duration` is exact and total for any two
   values: a `Duration` holds the 20,000 years between the ends of the range (5.1). It
-  is defined on `Instant`, `DateTime`, `ZonedDateTime` and `Monotonic`. For two
+  is defined on `Instant`, `DateTime`, `ZonedDateTime` and `Stopwatch`. For two
   `ZonedDateTime`s the zones may differ. For a `DateTime` every day is 24 hours.
 - A `Date` has no `since`, only the counts.
 - `Time.since` is the difference on the clock face and can be negative: 01:00 since
@@ -962,14 +962,14 @@ panics**, on any value.
     `time()`, `zone()`, `offset()`, `offset_text()`, `name()`, and `Duration`'s
     totals (5.3);
   - the counts (6.4), comparison, `Eq`, `Ord` and `Hash`, and printing;
-  - `since` on every type that has one (6.6), `Monotonic.elapsed()`,
+  - `since` on every type that has one (6.6), `Stopwatch.elapsed()`,
     `time.since_start()`;
   - `Time.add`, `Time.round` and `Time.floor`, which wrap or stay within the day;
   - `Duration.neg()` and `abs()` (the range is symmetric);
   - `i.in_zone(tz)` and `z.in_zone(tz)`, `d.at(t)`, `first_of_month()`,
     `last_of_month()`, `tz.offset_at(i)`;
   - `Instant.from_unix_ns`, `unix()`, `unix_s()`, `unix_ms()`, `unix_us()` (7.8);
-  - `datetime.now()`, `datetime.today(tz)`, `time.monotonic()`, `TimeZone.utc()`,
+  - `datetime.now()`, `datetime.today(tz)`, `time.Stopwatch.start()`, `TimeZone.utc()`,
     `zone_names()`, `tzdb_version()`, `min()` and `max()`;
   - `format` with a string known at compile time (8.4), and `time.duration` of a form
     that cannot fail (5.2).
@@ -978,7 +978,7 @@ panics**, on any value.
   - **making a value from parts, text or a number:** `Date.new`, `Time.new`,
     `DateTime.new`, every `parse`, `with`, `dt.in_zone`, `d.in_zone`, `nth_weekday`,
     `nth_weekday_of_month`, `TimeZone.named`, `TimeZone.parse`, `TimeZone.fixed`,
-    `datetime.local`, `try_format`, `Duration.from_parts`, `Monotonic.at`, and
+    `datetime.local`, `try_format`, `Duration.from_parts`, `Stopwatch.at`, and
     `Instant.from_unix_s`, `from_unix_ms`, `from_unix_us`, `from_unix_float`;
     - `Date.new(year, month, day)`.
     - `Time.new(hour, minute, second, ns = 0)`, so `Time.new(8, 7, 3, ns: 500)` says
@@ -987,7 +987,7 @@ panics**, on any value.
     - `Time.new(23, 59, 60)` fails; only parsing reads `:60` as `:59`.
   - **arithmetic that can leave the range:** `add` on `Date`; `add`, `round` and
     `floor` on `DateTime`, `Instant` and `ZonedDateTime`; `z.start_of_day()`;
-    `Monotonic.add`; `Duration`'s `add`, `sub`, `times`, `div` (and `div(0)`),
+    `Stopwatch.add`; `Duration`'s `add`, `sub`, `times`, `div` (and `div(0)`),
     `round` and `floor`;
   - **a duration form given a number known only at run time** that can fail, folded
     into the call's own `!` (5.2);
@@ -1015,14 +1015,14 @@ Measured on a stand-in built with Rig.
 |---|---|
 | `Weekday` | 1 |
 | `Date`, `TimeZone` | 4 |
-| `Monotonic` | 8, and it passes as a word |
+| `Stopwatch` | 8, and it passes as a word |
 | `Time` | 8 |
 | `DateTime` | 12 |
 | `Duration` | 16: its whole seconds and its nanoseconds **[Owner, 2026-11-22]** |
 | `Instant` | 16 |
 | `ZonedDateTime` | 24: its instant, its zone and its offset in seconds |
 
-- Except `Monotonic`, none passes as a word: a type with its own `Print` never does
+- Except `Stopwatch`, none passes as a word: a type with its own `Print` never does
   (`sema.zig:11304`). This design accepts that. Relaxing the rule is a separate
   compiler question, outside this work.
 
@@ -1164,7 +1164,7 @@ program gives the same answer on every machine.
 4. Otherwise it fails, with a message that names `TZ`.
 
 **[Owner, 2026-11-22]** The error members carry no fields, so a failure prints its
-member's name (`DateTimeError.no_system_zone`, `DateTimeError.unknown_zone`); the
+member's name (`datetime.Error.no_system_zone`, `datetime.Error.unknown_zone`); the
 member's documentation and STD say to set `TZ`, and that `tzdb_version()` gives the
 data's version. "A message" below means that documentation.
 
@@ -1425,7 +1425,7 @@ A small strftime, with Jiff's meanings for each directive.
 
 # 9. Deviations from Jiff
 
-1. **Names:** `Instant` for `Timestamp`; one `Duration`; `Monotonic` where Rust has
+1. **Names:** `Instant` for `Timestamp`; one `Duration`; `Stopwatch` where Rust has
    `std::time::Instant`.
 2. **No span.** Calendar amounts are keywords, counts are `Int`s, and ISO durations
    with years, months, weeks or days are rejected (6.1).
@@ -1555,12 +1555,12 @@ type's tests of it land with the type.
 - `tools/gen-tzdb.py`, with its freshness test.
 - **Errors:** one error set for each module, in the style of `std/text.rig` and
   `std/json.rig`, which the builder follows for the signatures.
-  - `std.time`, `TimeError`: `invalid`, for bad text (`Duration.parse`), bad parts
+  - `std.time`, `time.Error`: `invalid`, for bad text (`Duration.parse`), bad parts
     (`from_parts`), a number that is not finite, a computed increment that is not
     allowed, and `div(0)`; `range`, for a result past the range (`add`, `sub`,
-    `times`, `round`, `floor`, `Monotonic.add` and `at`, and a duration form's
+    `times`, `round`, `floor`, `Stopwatch.add` and `at`, and a duration form's
     conversion).
-  - `std.datetime`, `DateTimeError`: `invalid` and `range` in the same senses, and
+  - `std.datetime`, `datetime.Error`: `invalid` and `range` in the same senses, and
     then unknown zone (`unknown_zone`), a skipped or repeated time under `.reject`
     (`skipped_or_repeated`), an offset conflict (`offset_conflict`), no system zone
     (`no_system_zone`); a bad format string given `try_format` fails `invalid`.
@@ -1610,14 +1610,14 @@ type's tests of it land with the type.
 
 | Old | New |
 |---|---|
-| `x.add(…)`, `x.round(…)`, `x.floor(…)` on `Date`, `DateTime` or `Instant`; `Monotonic.add` and `at`; `Duration`'s `add`, `sub`, `times`, `div`, `round`, `floor` | the same with `!`; in a function that cannot fail, `catch panic("…")` naming the call, so the old panic stays where it was, now in the program's source |
+| `x.add(…)`, `x.round(…)`, `x.floor(…)` on `Date`, `DateTime` or `Instant`; `Stopwatch.add` and `at`; `Duration`'s `add`, `sub`, `times`, `div`, `round`, `floor` | the same with `!`; in a function that cannot fail, `catch panic("…")` naming the call, so the old panic stays where it was, now in the program's source |
 | `x.checked_add(…)`, `checked_sub`, `checked_times` | `x.add(…)`, `sub`, `times` |
 | `t.checked_add(d)` on a `Time` | left for a person (MANUAL): there is no call that fails past midnight (6.2) |
 | `Instant.from_unix(x)`, `from_unix(seconds: x)` | `Instant.from_unix_s(x)!` for an `Int`, `from_unix_float(x)!` for a `Float` |
 | `Instant.from_unix(ms: t)`, `us:`, `ns:` | `from_unix_ms(t)!`, `from_unix_us(t)!`, `from_unix_ns(t)` |
 | `Instant.from_unix(minutes: t)`, `hours:`, several keywords | left for a person (MANUAL); rare |
 | `Instant.from_unix(d)` with a `Duration` `d` | `Instant.from_unix_s(d.seconds(), ns: d.subsec_ns())!` |
-| `d.ms()`, `d.us()`, `d.ns()` where an `Int` is wanted | the same, an `I128`; `Int(d.ns())` where the value must be an `Int` (a `Monotonic`'s difference always fits) |
+| `d.ms()`, `d.us()`, `d.ns()` where an `Int` is wanted | the same, an `I128`; `Int(d.ns())` where the value must be an `Int` (a `Stopwatch`'s difference always fits) |
 | `Date.new(2027, 1, 31)!` and the other makers of 10.6, every argument a constant | `Date.new(2027, 1, 31)` (once 10.6 has landed) |
 | a run-time `Float` given to a wait | `time.sleep(time.duration(x)!)!` |
 
@@ -1640,7 +1640,7 @@ type's tests of it land with the type.
 
 **[Owner, 2026-11-22]** A language change of its own, before the change of 10.7
 (`docs/ROADMAP.md`, Language). Under "Total or visible" a failure that leaves `main`
-prints only `error: DateTimeError.range`, where a panic's message would name the call
+prints only `error: datetime.Error.range`, where a panic's message would name the call
 and the value. So when a failure leaves `main`, Rig prints each `f()!` site it passed
 through, from Zig's error return trace. It needs no syntax.
 
@@ -1700,7 +1700,7 @@ after 10.5 and 10.6. Phases 4 to 6 are written to it from the start.
 | Site | Today | Change | Size, risk |
 |---|---|---|---|
 | `std/time.rig` `Duration` | one private `Int` field `n` of nanoseconds | private `s: Int` and `ns: I32` of one sign, symmetric (5.1); `ms()`, `us()`, `ns()` return `I128`; `add`, `sub`, `times`, `div`, `round`, `floor` return `!`; `checked_*` removed; `min()`, `max()`; `from_parts` returns `!` | std, medium: every reader and every printer |
-| `std/time.rig` `Monotonic` | `at`, `add` panic past 292 years | readings within 0 to 146 years; `at` and `add` return `!` | small |
+| `std/time.rig` `Stopwatch` | `at`, `add` panic past 292 years | readings within 0 to 146 years; `at` and `add` return `!` | small |
 | `src/runtime.zig:4731` `durationInt`, `4740` `durationFloat`, `4751` `durationSum`, `4765` `durationNs` | build the one field; panic out of range | build the two fields; a checked twin of each that returns the error for the callee's set; `durationNs` clamps for the scheduler | 100, medium |
 | `src/sema.zig:12233` `duration` | the form's unit and whether it is a `Float` | also how the form converts: total, folded into the callee's `!`, clamped in a wait, or refused (5.2), a positive list on the callee | 50, low |
 | `src/typecheck.zig:12770` `checkDurationArg` | a run-time number accepted anywhere | a form that can fail refused where the callee cannot fail, a run-time `Float` refused in a wait, each with the fix of 5.2; a program's function whose error set cannot hold the failure refused the same way | 100, medium |
@@ -1739,7 +1739,7 @@ the same compiler files.
    - The Jiff oracle (section 12).
 1. **`std.time`** (built). `Duration` with its forms (one unit keyword), reading, arithmetic,
    `round` and `floor`, `from_parts` and `subsec_ns`, printing and parsing;
-   `time.duration`; `Monotonic`; waiting; the compiler work of 10.1; the hook of 10.2
+   `time.duration`; `Stopwatch`; waiting; the compiler work of 10.1; the hook of 10.2
    with its first check.
    - `time.now()`, `time.Instant` and the constants are removed. `time.unix_ns()` stays
      for now, and the fix for `time.now()` names `time.monotonic()` and
@@ -1760,7 +1760,7 @@ the same compiler files.
 - **b. The constant-argument rule** (10.6, built), a language rule of its own.
 - **c. Total or visible** (10.7, built; `records/2026-11/datetime-tov`): the 16-byte `Duration` with its `I128` readers; the
   duration-form rule (5.2); every signature of 7.2, `!` on each `add`, `round`, `floor`,
-  `Monotonic.add` and `at`, and `Duration`'s arithmetic; `checked_*` removed; the Unix
+  `Stopwatch.add` and `at`, and `Duration`'s arithmetic; `checked_*` removed; the Unix
   makers and readers of 7.8; `min()` and `max()`; `TimeZone.fixed`'s and
   `from_parts`' `!`; no `panic(` in std, with its test; the oracle's saturation
   exclusions dropped (12); and the migration of phases 1 to 3 in Rig's tree, its live
@@ -1851,7 +1851,7 @@ clamped month end.
   | `TZ`: empty, a name, `:name`, a path, `UTC0`, `EST5`, a rule with daylight saving, nonsense | write |
   | Negative waits; a wait longer than an `Int` of nanoseconds; a run-time `Float` refused in a wait | write |
   | `Time.add` and `Time.round` wrapping; a computed increment refused on a `Time` and failing `.invalid` elsewhere | write |
-  | `Monotonic`: `elapsed`, `since`, `add`, ordering, a deadline; `at` and `add` failing below 0 and past 146 years | write |
+  | `Stopwatch`: `elapsed`, `since`, `add`, ordering, a deadline; `at` and `add` failing below 0 and past 146 years | write |
   | `Duration`: `min()` and `max()`; `neg` and `abs` of both; `add`, `times` and `round` failing past them; `div(0)`; `ms()`, `us()`, `ns()` of `max()` as `I128` | write |
   | Each duration form with a run-time number: total (`ms: t`), folded into a `!` (`i.add(minutes: t)!` failing), clamped in a wait, and refused elsewhere with its fix | write |
   | The constant-argument rule: each maker of 10.6 with constants (no `!`, and `!` refused), with one run-time argument (`!` required), and with a bad constant (a compile error) | write |
@@ -1887,7 +1887,7 @@ clamped month end.
   those rounds are tagged [Owner] above.
 - **v3** (this file): a clean rewrite. What changed from v2:
   - `Instant` and `now()` moved to `std.datetime`, and `time.now()` is removed;
-  - `Monotonic` replaces `Stopwatch`;
+  - `Monotonic` replaces `Stopwatch` (Rig 0.6 took the name back, for the 1.0 API: `time.Stopwatch`, started by `Stopwatch.start()`);
   - spellings the language requires: `Date.new(…)!`, `time.duration(…)`,
     `TimeZone.utc()`, readers with parentheses;
   - counts are stated as Jiff computes them;

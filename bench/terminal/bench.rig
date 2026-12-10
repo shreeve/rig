@@ -24,7 +24,7 @@ sub main()!
   check = U64(0)
   for i in 0..n
     t = terminal.Terminal.new(cols, rows, scrollback: scrollback)
-    start = time.monotonic()
+    start = time.Stopwatch.start()
     !t.feed(data)
     ns += Int(start.elapsed().ns())
     if i == n - 1

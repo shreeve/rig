@@ -328,7 +328,7 @@ pub fn memberSuggest(members: []const Field, name: []const u8, want: Checker.Mem
 /// language's spelling of a Rig one, or a visible name it is a typo
 /// of.
 pub fn unboundHint(self: *Checker, leaf: Sexp, name: []const u8) Error![]const u8 {
-    if (sema.builtinNameHint(name)) |hint| return hint;
+    if (try sema.builtinNameHintIn(self.ctx, name)) |hint| return hint;
     const other = try self.ctx.otherFileUse(name);
     if (other.len > 0) return other;
     const Other = struct { []const u8, []const u8 };
@@ -1805,14 +1805,14 @@ pub fn anyErrorHeader(self: *Checker) Error![]const u8 {
 }
 
 /// A task's result, or a result an actor's method gives through a
-/// handle, `ty`: waiting for it also fails with `task.Stop`, so a set
-/// it declares must hold `Stop`. False once that is reported.
+/// handle, `ty`: waiting for it also fails with `task.Error`, so a set
+/// it declares must hold `task.Error`. False once that is reported.
 pub fn waitHoldsStop(self: *Checker, pos: u32, ty: TypeId, name: []const u8) Error!bool {
     const got = self.ctx.types.get(ty);
     if (got != .fallible or self.isPoison(got.fallible.set)) return true;
     if (try sema.setHoldsStop(self.ctx, got.fallible.set, self.ctx.arena.allocator())) return true;
     const set = try self.tyName(got.fallible.set);
-    try self.err(pos, "`{s}` fails with `{s}`, and waiting for it also fails with `task.Stop`: join it into the set (`error L = {s} | task.Stop`)", .{ name, set, set });
+    try self.err(pos, "`{s}` fails with `{s}`, and waiting for it also fails with `task.Error`: join it into the set (`error L = {s} | task.Error`)", .{ name, set, set });
     return false;
 }
 

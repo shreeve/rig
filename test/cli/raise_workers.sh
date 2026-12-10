@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 120
-# `task.workers(n)` after the first task, in a release build and with
+# `task.set_worker_count(n)` after the first task, in a release build and with
 # real threads, which `seeds:` cannot give: a task raises the workers
 # one at a time while others make and steal tasks, so workers look at
 # the ring of a worker whose thread has not begun. A fiber lost hangs
@@ -37,12 +37,12 @@ fun rounds(k: Int, n: Int) -> Int
 fun raise(top: Int) -> Bool
   all = true
   for n in 3..top + 1
-    all = task.workers(n) and all
+    all = task.set_worker_count(n) and all
     time.sleep(us: 50) catch return false
   all
 
 sub main()
-  _ = task.workers(2)
+  _ = task.set_worker_count(2)
   a = rounds(30, 400)&
   b = rounds(30, 400)&
   r = raise(32)&
@@ -68,10 +68,10 @@ fun work(k: Int) -> Int
   total
 
 sub main()
-  _ = task.workers(1)
+  _ = task.set_worker_count(1)
   first = work(1)&
   _ = >first
-  print(task.workers(4))
+  print(task.set_worker_count(4))
   ts = Tasks[Int]()
   for _ in 0..64
     !ts.add(work(4000000)&)
@@ -96,11 +96,11 @@ fun nap() -> Int
 fun raise(top: Int) -> Bool
   all = true
   for n in 3..top + 1
-    all = task.workers(n) and all
+    all = task.set_worker_count(n) and all
   all
 
 sub main()
-  _ = task.workers(2)
+  _ = task.set_worker_count(2)
   ts = Tasks[Int]()
   for _ in 0..2000
     !ts.add(nap()&)
@@ -126,7 +126,7 @@ fun one() -> Int
 test "a deterministic run keeps to one thread when asked for more"
   t = one()&
   _ = >t
-  if task.workers(8)
+  if task.set_worker_count(8)
     panic("a deterministic run raised its workers")
   if task.worker_count() != 1
     panic("a deterministic run has more than one thread")

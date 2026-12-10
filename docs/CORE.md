@@ -1110,7 +1110,7 @@ use std.task
 error E
   bad(msg: String)
 
-error ES = E | task.Stop
+error ES = E | task.Error
 
 fun f() -> Int!ES
   return E.bad(msg: String("never read"))

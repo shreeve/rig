@@ -2132,15 +2132,20 @@ pub fn formFolds(self: *Checker, call: Sexp, args: []const Sexp) bool {
 /// function returning `returns` (docs/design/datetime.md §5.2): the
 /// callee's own set when it has members `range` and `invalid`; for
 /// a callee that may fail with any error, std.datetime's
-/// `DateTimeError` for its own functions (`datetime`) and std.time's
-/// `TimeError` for every other; none for a callee that cannot fail
+/// `Error` for its own functions (`datetime`) and std.time's
+/// `Error` for every other; none for a callee that cannot fail
 /// or whose set has no such members.
 pub fn durationFold(self: *Checker, returns: TypeId, datetime: bool) ?sema.FoldInto {
     const fl = switch (self.ctx.types.get(returns)) {
         .fallible => |x| x,
         else => return null,
     };
-    if (fl.set == self.t().any_error_id) return if (datetime) .{ .module = "std.datetime", .set = "DateTimeError" } else .{ .module = "std.time", .set = "TimeError" };
+    if (fl.set == self.t().any_error_id) {
+        // Named as the line below names a root's own set: by "" in the
+        // module that is the root (`rig test std.datetime`).
+        const module = if (datetime) "std.datetime" else "std.time";
+        return .{ .module = if (self.ctx.is_root and std.mem.eql(u8, self.ctx.name, module)) "" else module, .set = "Error" };
+    }
     if (sema.isSetParam(self.ctx, fl.set)) return null;
     var leaves: std.ArrayList(sema.SetKey) = .empty;
     sema.errorSetLeaves(self.ctx, fl.set, &leaves, self.ctx.arena.allocator()) catch return null;
@@ -3961,12 +3966,12 @@ pub fn writesElements(self: *Checker, obj: Sexp, obj_ty: TypeId, peeled: TypeId,
 }
 
 /// The error set a wait for work failing with `sets` fails with: the
-/// one of them that holds every other and `task.Stop`, which every
+/// one of them that holds every other and `task.Error`, which every
 /// wait may also fail with (`sema.setHoldsStop`); `error` when none
 /// does, or one is `error` or a set parameter. The one rule for
 /// `task.all`, `par.map` and `par.each`, and `task.isolate` and
 /// `task.supervise`, whose runtime fails with the sets joined and
-/// `task.Stop` (`rig.WaitErr`).
+/// `task.Error` (`rig.WaitErr`).
 pub fn waitSet(self: *Checker, sets: []const TypeId) Error!TypeId {
     const any = self.t().any_error_id;
     for (sets) |set| if (set == any or self.isPoison(set) or sema.isSetParam(self.ctx, set)) return any;
@@ -4473,7 +4478,7 @@ pub fn parPush(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
 
 /// `task.isolate(f)` of `std.task`: run `f`, which takes nothing, and
 /// give what it gives, failing as it fails and with
-/// `task.Stop.panicked` when a panic in it, or in a task it started,
+/// `task.Error.panicked` when a panic in it, or in a task it started,
 /// reached this boundary. The call is typed here, as `taskJoin` types
 /// its own: `f` is a closure written in the call, which fails when its
 /// body propagates, or a function's name. Its frames are dropped at a
@@ -5295,7 +5300,10 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
     if (!generic and std.mem.eql(u8, name, "from_int")) {
         const enum_ty = try CallCheck.namedTypeValue(self, nt);
         if (CallCheck.enumValues(self, enum_ty)) |plain| {
-            if (CallCheck.isBuiltinEnumTy(self, enum_ty)) return CallCheck.badCall(self, args, pos, "`{s}.from_int(n)` takes a declared enum; the built-in enum `{s}` has no integer value", .{ tname, tname });
+            if (CallCheck.isBuiltinEnumTy(self, enum_ty)) {
+                const shown = try self.tyName(enum_ty);
+                return CallCheck.badCall(self, args, pos, "`{s}.from_int(n)` takes a declared enum; the built-in enum `{s}` has no integer value", .{ shown, shown });
+            }
             if (plain) return enumFromIntCall(self, self.expect.callee_node orelse return CallCheck.skipCall(self, args), enum_ty, tname, pos, args, ct);
             const declared = (try sema.findMember(self.ctx, members, name, .any)) != null;
             if (!declared) return CallCheck.badCall(self, args, pos, "`{s}` has variants with payloads, which have no integer value", .{tname});

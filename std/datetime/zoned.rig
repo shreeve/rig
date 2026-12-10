@@ -15,7 +15,7 @@ use std.time
 # (02:30 becomes 03:30) and a repeated time's first; `.earlier` and
 # `.later` take a repeated time's first and second, and a skipped time
 # as the gap's length before it and after it; `.reject` fails with
-# `DateTimeError.skipped_or_repeated` for either.
+# `Error.skipped_or_repeated` for either.
 pub enum Resolve: Eq
   compatible
   earlier
@@ -24,7 +24,7 @@ pub enum Resolve: Eq
 
 # What `ZonedDateTime.parse` does with text whose offset no longer fits
 # its zone, as a string stored before the zone's rules changed:
-# `.reject`, the default, fails with `DateTimeError.offset_conflict`;
+# `.reject`, the default, fails with `Error.offset_conflict`;
 # `.keep_instant` keeps the instant the offset gives, shown in the zone;
 # `.keep_clock` keeps the time on the clock, at the zone's offset.
 pub enum Conflict: Eq
@@ -57,7 +57,7 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
   # rounded to the minute in such text, and that rounded offset agrees
   # with the zone's. Without a zone in brackets the text is placed in
   # `default_zone`, its offset agreeing with it, and is refused without
-  # one. Fails with `DateTimeError.invalid` for other text and an instant
+  # one. Fails with `Error.invalid` for other text and an instant
   # beyond the range, `unknown_zone` for a name the data does not hold,
   # `skipped_or_repeated` under `resolve: .reject`, and `offset_conflict`
   # under `conflict: .reject`.
@@ -77,20 +77,20 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
     while k < text.len and text[k] == '['
       k = key_annotation(text, k)!
     if k != text.len
-      return DateTimeError.invalid
+      return Error.invalid
     tz = TimeZone.utc()
     if zone_end > i
       tz = bracket_zone(text[i + 1..zone_end - 1])!
     else
-      tz = default_zone ?? return DateTimeError.invalid
+      tz = default_zone ?? return Error.invalid
     dt = DateTime(on: d, at: t)
     if off_at < 0
       return resolved(dt, tz, resolve, text: true)!
     if text[off_at] == 'Z' or text[off_at] == 'z'
-      return zoned_at(dt, 0, tz) ?? return DateTimeError.invalid
+      return zoned_at(dt, 0, tz) ?? return Error.invalid
     seconds = digit_count(text[off_at + 1..i]) > 4
     if conflict == .keep_instant
-      return zoned_at(dt, given, tz) ?? return DateTimeError.invalid
+      return zoned_at(dt, given, tz) ?? return Error.invalid
     if conflict == .keep_clock
       return resolved(dt, tz, resolve, text: true)!
     agreeing(dt, given, seconds, tz)!
@@ -185,17 +185,17 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
   # then the duration is added on the timeline. Each is of either sign.
   # When the months and the days each come to zero the instant is kept
   # as it is, so `z.add(days: 0)!` on a repeated time stays on it. Fails
-  # with `DateTimeError.range` when a step leaves the range.
+  # with `Error.range` when a step leaves the range.
   pub fun add(?@, duration: time.Duration? = none, ..period: Period) -> ZonedDateTime!
     m = total_months(period.years, period.months)
     n = total_days(period.weeks, period.days)
     i = @at
     if m != 0 or n != 0
-      dt = datetime_add(@on_clock(), none, m, n) ?? return DateTimeError.range
-      z = resolved(dt, @tz, .compatible) catch return DateTimeError.range
+      dt = datetime_add(@on_clock(), none, m, n) ?? return Error.range
+      z = resolved(dt, @tz, .compatible) catch return Error.range
       i = z.at
     if duration as d
-      i = i.add(d) catch return DateTimeError.range
+      i = i.add(d) catch return Error.range
     zoned_of(i, @tz)
 
   # The date and time on the clock with the fields given by name
@@ -205,7 +205,7 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
   # when it is one of the two: the second 01:30 in Denver on 2026-11-01
   # (-07:00), with the minute set to 45, is 01:45-07:00. Otherwise a
   # skipped or repeated time is as `resolve` says. Fails with
-  # `DateTimeError.range` when that is not a real date and time or lies
+  # `Error.range` when that is not a real date and time or lies
   # beyond the range, and with `skipped_or_repeated` under
   # `resolve: .reject`.
   pub fun with(?@, ..date: DateFields, ..clock: ClockFields, resolve: Resolve = .compatible) -> ZonedDateTime!
@@ -215,10 +215,10 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
   # The first instant of the value's date in its zone: 00:00 on that date,
   # or the first time after it where 00:00 is skipped (01:00 in São Paulo
   # on 2015-10-18); where 00:00 is repeated, the first 00:00. Fails with
-  # `DateTimeError.range` when that is before the first instant, on the
+  # `Error.range` when that is before the first instant, on the
   # first date of the range.
   pub fun start_of_day(?@) -> ZonedDateTime!
-    day_start(@on_clock().on, @tz) ?? return DateTimeError.range
+    day_start(@on_clock().on, @tz) ?? return Error.range
 
   # The nearest multiple of one unit's increment on the zone's clock, a
   # half going to the later: `z.round(minutes: 15)!`. A call names
@@ -231,8 +231,8 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
   # To `days: 1` the multiples are the starts of days: the latest start
   # at or before the value, or the next day's start, by the day's real
   # length, measured even where the other start lies beyond the range.
-  # Fails with `DateTimeError.invalid` for another increment and
-  # `DateTimeError.range` only for a result beyond the range.
+  # Fails with `Error.invalid` for another increment and
+  # `Error.range` only for a result beyond the range.
   pub fun round(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none, days: Int? = none) -> ZonedDateTime!
     zoned_multiple(@, clock_increment([ns, us, ms, seconds, minutes, hours], days)!, false)!
 
@@ -288,7 +288,7 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
     @try_format(pattern)!
 
   # The value written by `pattern`, a string made as the program runs.
-  # Fails with `DateTimeError.invalid` exactly where `format` would not
+  # Fails with `Error.invalid` exactly where `format` would not
   # compile.
   pub fun try_format(?@, pattern: ?String) -> String!
     dt = @on_clock()
@@ -370,7 +370,7 @@ fun local_offsets(tz: TimeZone, secs: Int) -> (Int, Int)
 
 # `dt` in `tz`, a skipped or repeated time chosen by `how` (Jiff's
 # `AmbiguousTimestamp::disambiguate`, `tz/ambiguous.rs:700`). An instant
-# beyond the range fails with `DateTimeError.range`, or `invalid` for
+# beyond the range fails with `Error.range`, or `invalid` for
 # one read from `text`.
 fun resolved(dt: DateTime, tz: TimeZone, how: Resolve, text: Bool = false) -> ZonedDateTime!
   before, after = offsets_at(tz, dt)
@@ -380,7 +380,7 @@ fun resolved(dt: DateTime, tz: TimeZone, how: Resolve, text: Bool = false) -> Zo
       .compatible => off = before
       .earlier => off = after if before < after else before
       .later => off = before if before < after else after
-      .reject => return DateTimeError.skipped_or_repeated
+      .reject => return Error.skipped_or_repeated
   zoned_at(dt, off, tz) ?? return beyond(text)
 
 # `dt` in `tz` at the offset `own` where `dt` is repeated and `own` is one
@@ -389,7 +389,7 @@ fun resolved(dt: DateTime, tz: TimeZone, how: Resolve, text: Bool = false) -> Zo
 fun keeping(dt: DateTime, own: Int, tz: TimeZone, how: Resolve) -> ZonedDateTime!
   before, after = offsets_at(tz, dt)
   if before > after and (own == before or own == after)
-    return zoned_at(dt, own, tz) ?? return DateTimeError.range
+    return zoned_at(dt, own, tz) ?? return Error.range
   resolved(dt, tz, how)!
 
 # `dt` in `tz` at the offset `given`, which must be one the zone gives
@@ -402,11 +402,11 @@ fun agreeing(dt: DateTime, given: Int, seconds: Bool, tz: TimeZone) -> ZonedDate
   before, after = offsets_at(tz, dt)
   if before == after
     if not same_offset(given, before, seconds)
-      return DateTimeError.offset_conflict
-    return zoned_at(dt, before, tz) ?? return DateTimeError.invalid
+      return Error.offset_conflict
+    return zoned_at(dt, before, tz) ?? return Error.invalid
   if before < after or not (same_offset(given, before, seconds) or same_offset(given, after, seconds))
-    return DateTimeError.offset_conflict
-  zoned_at(dt, given, tz) ?? return DateTimeError.invalid
+    return Error.offset_conflict
+  zoned_at(dt, given, tz) ?? return Error.invalid
 
 # Whether an offset read from text agrees with a zone's.
 fun same_offset(given: Int, zone: Int, seconds: Bool) -> Bool
@@ -414,10 +414,10 @@ fun same_offset(given: Int, zone: Int, seconds: Bool) -> Bool
     return given == zone
   given == rounded_minutes(zone) * 60
 
-# The failure of an instant beyond the range: `DateTimeError.range`, or
+# The failure of an instant beyond the range: `Error.range`, or
 # for one read from text, which then names no value, `invalid`.
-fun beyond(text: Bool) -> DateTimeError
-  DateTimeError.invalid if text else DateTimeError.range
+fun beyond(text: Bool) -> Error
+  Error.invalid if text else Error.range
 
 # The zone a bracket holds: an offset, as a fixed zone, or a name.
 fun bracket_zone(s: ?String) -> TimeZone!
@@ -493,9 +493,9 @@ fun zoned_multiple(z: ZonedDateTime, inc: Int, down: Bool) -> ZonedDateTime!
       hi = start_ns(n + 1, z.tz)
       if (t - lo) * 2 >= hi - lo
         out = hi
-    i = instant_of(out) ?? return DateTimeError.range
+    i = instant_of(out) ?? return Error.range
     return zoned_of(i, z.tz)
-  dt = datetime_multiple(z.on_clock(), inc, down) ?? return DateTimeError.range
+  dt = datetime_multiple(z.on_clock(), inc, down) ?? return Error.range
   keeping(dt, Int(z.off), z.tz, .compatible)!
 
 # ---- counts ---------------------------------------------------------------

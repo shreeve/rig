@@ -46,7 +46,7 @@ test "add is a value", "2026-11-17T15:07:08Z"
 test "the ends of the range", '''
   -009999-01-02T01:59:59Z 9999-12-30T22:00:00.999999999Z
   -377705023201 253402207200
-  DateTimeError.range DateTimeError.range DateTimeError.range DateTimeError.range
+  datetime.Error.range datetime.Error.range datetime.Error.range datetime.Error.range
   true true
 '''
   # Jiff `timestamp.rs:1402`: one nanosecond past either end fails.
@@ -140,16 +140,16 @@ test "round before 1970", '''
   print(datetime.Instant.from_unix_s(-43_200).round(hours: 24)!, datetime.Instant.from_unix_s(-3600).floor(hours: 24)!)
 
 test "round and floor fail", '''
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.invalid
-  DateTimeError.invalid
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.invalid
+  datetime.Error.invalid
   9999-12-30T22:00:00Z
 '''
   # §6.8 and §7.2: a multiple past either end fails with
-  # `DateTimeError.range`, and an increment known only as the program
+  # `datetime.Error.range`, and an increment known only as the program
   # runs that does not divide a day, or is past 1,000,000,000, with
-  # `DateTimeError.invalid`.
+  # `datetime.Error.invalid`.
   hi = datetime.Instant.max()
   hi.round(seconds: 1) catch |e| print(e)
   datetime.Instant.min().floor(minutes: 1) catch |e| print(e)
@@ -258,10 +258,10 @@ test "parse RFC 3339", '''
     print(datetime.Instant.parse(s)!)
 
 test "parse refuses", '''
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.invalid
 '''
   # An instant needs a time of day and an offset; the offset is at most
   # 25:59:59, of two digits each, and its fraction rounds within it; a
@@ -284,7 +284,7 @@ test "now reads the wall clock", "true true"
   together = false
   for _ in 0..5
     a = datetime.now()
-    m = time.monotonic()
+    m = time.Stopwatch.start()
     time.sleep(ms: 20)!
     wall = datetime.now().since(a)
     if wall.sub(m.elapsed())!.abs() < time.duration(ms: 500)
@@ -303,16 +303,16 @@ test "now is real under the deterministic scheduler", "true true", seeds: 3
 test "the unix makers at the edges", '''
   2264-09-14T21:20:00Z
   9999-12-30T22:00:00.999999999Z
-  DateTimeError.range
+  datetime.Error.range
   -009999-01-02T01:59:59Z
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
   2262-04-11T23:47:16.854775807Z
-  DateTimeError.invalid
-  DateTimeError.range
-  DateTimeError.range
+  datetime.Error.invalid
+  datetime.Error.range
+  datetime.Error.range
   2023-11-14T22:13:20.5Z
 '''
   # §7.8's table: each number known only as the program runs; nothing

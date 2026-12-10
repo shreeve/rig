@@ -18,7 +18,7 @@ test "a literal name is checked as Rig compiles and needs no !", '''
 
 test "a name known only as the program runs needs the !", '''
   Asia/Calcutta
-  DateTimeError.unknown_zone
+  datetime.Error.unknown_zone
 '''
   fun zone(s: ?String) -> datetime.TimeZone!
     datetime.TimeZone.named(s)!
@@ -48,8 +48,8 @@ fail "fixed takes its offset by name", "1:29: `hours` has a default, so it is an
 
 test "fixed at run time: each end of its range, and each failure", '''
   +25:59 -25:59 +25:59 -25:59
-  DateTimeError.range DateTimeError.range DateTimeError.range
-  DateTimeError.invalid DateTimeError.invalid
+  datetime.Error.range datetime.Error.range datetime.Error.range
+  datetime.Error.invalid datetime.Error.invalid
   UTC true
 '''
   fun fixed(h: Int, m: Int) -> String
@@ -118,9 +118,9 @@ test "parse reads a name or an offset of whole minutes", '''
   print(p("america/denver")!.name(), p("utc")!.name(), p("+25:59")!.name(), p("-2559")!.name())
 
 test "parse refuses an offset with seconds, one digit, or beyond ±25:59", '''
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.unknown_zone DateTimeError.unknown_zone DateTimeError.unknown_zone
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.unknown_zone datetime.Error.unknown_zone datetime.Error.unknown_zone
 '''
   fun parsed(s: ?String) -> String
     z = datetime.TimeZone.parse(s) catch |e|
@@ -243,8 +243,8 @@ fail "each fixed offset either side of a boundary: refused by a constant call", 
 
 test "each fixed offset either side of a boundary: std's fixed at run time agrees", '''
   +25:59 -25:59 +25:59 -25:59 +25:00 -25:00
-  DateTimeError.range DateTimeError.range DateTimeError.range DateTimeError.range
-  DateTimeError.range DateTimeError.range DateTimeError.invalid DateTimeError.invalid
+  datetime.Error.range datetime.Error.range datetime.Error.range datetime.Error.range
+  datetime.Error.range datetime.Error.range datetime.Error.invalid datetime.Error.invalid
 '''
   fun fixed(h: Int, m: Int) -> String
     z = datetime.TimeZone.fixed(hours: h, minutes: m) catch |e|

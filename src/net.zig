@@ -3,8 +3,8 @@
 //! (`sched`); an accept, connect, read, or write that would block waits
 //! for it to be ready (`sched.waitReady`), under the task's cancel and
 //! deadline. A program that makes no tasks waits in `poll` on its own
-//! thread. The errors are `std.net.NetError`'s, which the emitter names
-//! `error.@"std.net.NetError.name"`, and `std.task.Stop`'s.
+//! thread. The errors are `std.net.Error`'s, which the emitter names
+//! `error.@"std.net.Error.name"`, and `std.task.Error`'s.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -31,41 +31,41 @@ inline fn sockWrite(fd: i32, buf: [*]const u8, len: usize) @TypeOf(sys.write(0, 
 }
 
 pub const NetError = error{
-    @"std.net.NetError.address",
-    @"std.net.NetError.in_use",
-    @"std.net.NetError.refused",
-    @"std.net.NetError.reset",
-    @"std.net.NetError.closed",
-    @"std.net.NetError.failed",
+    @"std.net.Error.address",
+    @"std.net.Error.in_use",
+    @"std.net.Error.refused",
+    @"std.net.Error.reset",
+    @"std.net.Error.closed",
+    @"std.net.Error.failed",
 };
 pub const Error = rig.Stop || NetError;
 
-const canceled = error.@"std.task.Stop.canceled";
-const timeout = error.@"std.task.Stop.timeout";
+const canceled = error.@"std.task.Error.canceled";
+const timeout = error.@"std.task.Error.timeout";
 const darwin = builtin.os.tag.isDarwin();
 
 /// The error a failed connect reports: no local port free is a failure
 /// here, not a bad address.
 fn connectFailure(e: posix.E) NetError {
-    if (e == .ADDRNOTAVAIL) return error.@"std.net.NetError.failed";
+    if (e == .ADDRNOTAVAIL) return error.@"std.net.Error.failed";
     return failure(e);
 }
 
 /// The error a failed call reports.
 fn failure(e: posix.E) NetError {
     return switch (e) {
-        .ADDRINUSE => error.@"std.net.NetError.in_use",
-        .CONNREFUSED => error.@"std.net.NetError.refused",
-        .CONNRESET => error.@"std.net.NetError.reset",
-        .PIPE, .NOTCONN, .SHUTDOWN => error.@"std.net.NetError.closed",
-        .ADDRNOTAVAIL, .NETUNREACH, .HOSTUNREACH, .AFNOSUPPORT => error.@"std.net.NetError.address",
-        else => error.@"std.net.NetError.failed",
+        .ADDRINUSE => error.@"std.net.Error.in_use",
+        .CONNREFUSED => error.@"std.net.Error.refused",
+        .CONNRESET => error.@"std.net.Error.reset",
+        .PIPE, .NOTCONN, .SHUTDOWN => error.@"std.net.Error.closed",
+        .ADDRNOTAVAIL, .NETUNREACH, .HOSTUNREACH, .AFNOSUPPORT => error.@"std.net.Error.address",
+        else => error.@"std.net.Error.failed",
     };
 }
 
 /// `host:port`: an IPv4 address, `[IPv6]`, `localhost`, or nothing.
 fn parse(text: []const u8) NetError!IpAddress {
-    const bad = error.@"std.net.NetError.address";
+    const bad = error.@"std.net.Error.address";
     if (text.len > 0 and text[0] == '[') return IpAddress.parseLiteral(text) catch bad;
     const colon = std.mem.findScalarLast(u8, text, ':') orelse return bad;
     const host = text[0..colon];
@@ -195,7 +195,7 @@ fn waitFor(fd: i32, reg: i64, interest: u32, seen: u32, limit: Limit) Error!void
     const t = rig.task();
     const deadline = limit.deadline(t.deadline);
     if (rig.sched.current() != null) {
-        if (reg == 0) return error.@"std.net.NetError.failed";
+        if (reg == 0) return error.@"std.net.Error.failed";
         const r: *rig.sched.Registration = @ptrFromInt(@as(usize, @intCast(reg)));
         const readiness = if (limit.timer != null and deadline != null)
             rig.sched.waitReadyBy(r, interest, seen, limit.timer.?, deadline.?, true)
@@ -234,7 +234,7 @@ fn waitFor(fd: i32, reg: i64, interest: u32, seen: u32, limit: Limit) Error!void
                 out_left = rig.flushBeforePoll();
             },
             .INTR => try rig.checkStop(),
-            else => return error.@"std.net.NetError.failed",
+            else => return error.@"std.net.Error.failed",
         }
     }
 }
@@ -291,7 +291,7 @@ pub fn watch(fd: i64) i64 {
 }
 
 pub fn accept_on(fd: i64, reg: i64) Error!i64 {
-    return try acceptOne(@intCast(fd), reg) orelse error.@"std.net.NetError.failed";
+    return try acceptOne(@intCast(fd), reg) orelse error.@"std.net.Error.failed";
 }
 
 /// The next connection on `s`, once one comes, or null when the process
@@ -817,28 +817,28 @@ fn syncFd(fd: i32, _: *rig.String, how: Sync) (rig.Stop || FileError)!void {
     }
 }
 
-/// `std.file.FileError`, every member: the emitter names each
-/// `error.@"std.file.FileError.name"`, and std/file.zig fails with the
+/// `std.file.Error`, every member: the emitter names each
+/// `error.@"std.file.Error.name"`, and std/file.zig fails with the
 /// same set.
 pub const FileError = error{
-    @"std.file.FileError.not_found",
-    @"std.file.FileError.exists",
-    @"std.file.FileError.denied",
-    @"std.file.FileError.not_permitted",
-    @"std.file.FileError.read_only",
-    @"std.file.FileError.not_directory",
-    @"std.file.FileError.is_directory",
-    @"std.file.FileError.not_empty",
-    @"std.file.FileError.link_loop",
-    @"std.file.FileError.name_too_long",
-    @"std.file.FileError.busy",
-    @"std.file.FileError.cross_device",
-    @"std.file.FileError.no_space",
-    @"std.file.FileError.invalid",
-    @"std.file.FileError.bad_descriptor",
-    @"std.file.FileError.broken_pipe",
-    @"std.file.FileError.io",
-    @"std.file.FileError.failed",
+    @"std.file.Error.not_found",
+    @"std.file.Error.exists",
+    @"std.file.Error.denied",
+    @"std.file.Error.not_permitted",
+    @"std.file.Error.read_only",
+    @"std.file.Error.not_directory",
+    @"std.file.Error.is_directory",
+    @"std.file.Error.not_empty",
+    @"std.file.Error.link_loop",
+    @"std.file.Error.name_too_long",
+    @"std.file.Error.busy",
+    @"std.file.Error.cross_device",
+    @"std.file.Error.no_space",
+    @"std.file.Error.invalid",
+    @"std.file.Error.bad_descriptor",
+    @"std.file.Error.broken_pipe",
+    @"std.file.Error.io",
+    @"std.file.Error.failed",
 };
 
 /// The FileError for a failed system call's `errno`: the one place an
@@ -846,24 +846,24 @@ pub const FileError = error{
 /// here.
 pub fn fileFailure(e: posix.E) FileError {
     return switch (e) {
-        .NOENT => error.@"std.file.FileError.not_found",
-        .EXIST => error.@"std.file.FileError.exists",
-        .ACCES => error.@"std.file.FileError.denied",
-        .PERM => error.@"std.file.FileError.not_permitted",
-        .ROFS => error.@"std.file.FileError.read_only",
-        .NOTDIR => error.@"std.file.FileError.not_directory",
-        .ISDIR => error.@"std.file.FileError.is_directory",
-        .NOTEMPTY => error.@"std.file.FileError.not_empty",
-        .LOOP => error.@"std.file.FileError.link_loop",
-        .NAMETOOLONG => error.@"std.file.FileError.name_too_long",
-        .BUSY => error.@"std.file.FileError.busy",
-        .XDEV => error.@"std.file.FileError.cross_device",
-        .NOSPC => error.@"std.file.FileError.no_space",
-        .INVAL => error.@"std.file.FileError.invalid",
-        .BADF => error.@"std.file.FileError.bad_descriptor",
-        .PIPE => error.@"std.file.FileError.broken_pipe",
-        .IO => error.@"std.file.FileError.io",
-        else => error.@"std.file.FileError.failed",
+        .NOENT => error.@"std.file.Error.not_found",
+        .EXIST => error.@"std.file.Error.exists",
+        .ACCES => error.@"std.file.Error.denied",
+        .PERM => error.@"std.file.Error.not_permitted",
+        .ROFS => error.@"std.file.Error.read_only",
+        .NOTDIR => error.@"std.file.Error.not_directory",
+        .ISDIR => error.@"std.file.Error.is_directory",
+        .NOTEMPTY => error.@"std.file.Error.not_empty",
+        .LOOP => error.@"std.file.Error.link_loop",
+        .NAMETOOLONG => error.@"std.file.Error.name_too_long",
+        .BUSY => error.@"std.file.Error.busy",
+        .XDEV => error.@"std.file.Error.cross_device",
+        .NOSPC => error.@"std.file.Error.no_space",
+        .INVAL => error.@"std.file.Error.invalid",
+        .BADF => error.@"std.file.Error.bad_descriptor",
+        .PIPE => error.@"std.file.Error.broken_pipe",
+        .IO => error.@"std.file.Error.io",
+        else => error.@"std.file.Error.failed",
     };
 }
 
@@ -1129,7 +1129,7 @@ fn after(request: *std.http.Server.Request, keep_alive: bool) Next {
     return if (request.server.reader.in.bufferedLen() > 0) .linger else .close;
 }
 
-/// The content type a response's `type` (std.http's `Type`) names: a
+/// The content type a response's `type` (std.http's `ContentType`) names: a
 /// named one's text, from `content_types`, made when the program is
 /// compiled, or `other`'s text as written; null for an `other` holding
 /// a CR, LF, or NUL, which no header line may hold.
@@ -1140,7 +1140,7 @@ fn contentType(t: anytype) ?[]const u8 {
     };
 }
 
-/// The text of each content type std.http's `Type` names.
+/// The text of each content type std.http's `ContentType` names.
 const content_types = .{
     .text = "text/plain; charset=utf-8",
     .html = "text/html; charset=utf-8",

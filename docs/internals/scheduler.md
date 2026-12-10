@@ -3,13 +3,13 @@
 How Rig runs tasks fast: the engine under `f(x)&` (docs/design/concurrency.md,
 "The engine"), measured against Tokio and Go by `bench/tasks`, whose
 `PROGRESS.md` records each step. Every program that makes tasks runs on it, with one worker
-per core, or as many as the program asks for with `task.workers(n)`
+per core, or as many as the program asks for with `task.set_worker_count(n)`
 before its first task, or else `RIG_WORKERS` of them when that is set;
 a program that makes none starts no workers. The workers start as
 `main` starts (`rt.start`, `startAhead`; the program's root sets
 `Config.start_early`, from typecheck's note that it makes a task and
-never names `task.workers`); else at the first task: in a program that
-names `task.workers`, which may set their number again before its
+never names `task.set_worker_count`); else at the first task: in a program that
+names `task.set_worker_count`, which may set their number again before its
 first task, or make none (Trig asks for its workers as it reads its
 command line, long before its checkers' first task), and in a program
 of a batch, whose one runtime serves programs that make none. Started ahead,
@@ -46,7 +46,7 @@ starts (`workerMain`): the
 teardown's wait is for the workers that run, not for threads the system
 has yet to schedule. `main`'s end, which waits for worker 1 to finish before it stops the
 monitor and joins the threads (`waitStarting`), waits on no thread
-start. A later `task.workers(n)`
+start. A later `task.set_worker_count(n)`
 raises the number and never lowers it (`growWorkers`): the array of
 workers is fixed and only its length grows, so a reader takes the
 length once for a walk and a worker it finds may not have started.

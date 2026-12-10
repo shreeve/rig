@@ -241,7 +241,7 @@ test "a closure failing with the set, and a view of a value of it", '''
     0
   print(r)
 
-test "a set that holds `task.Stop` binds a task's set", '''
+test "a set that holds `task.Error` binds a task's set", '''
   2
   3
 '''
@@ -250,7 +250,7 @@ test "a set that holds `task.Stop` binds a task's set", '''
   error Bad
     empty
 
-  error L = Bad | task.Stop
+  error L = Bad | task.Error
 
   fun g(n: Int) -> Int!L
     return Bad.empty if n == 0
@@ -350,7 +350,7 @@ fail "two callbacks of different sets", "conflicting types for `E` in the call t
 
   print(two(1, f, g) catch 0)
 
-fail "a task over a set without `task.Stop`", "`spin` fails with `Bad`, and waiting for it also fails with `task.Stop`"
+fail "a task over a set without `task.Error`", "`spin` fails with `Bad`, and waiting for it also fails with `task.Error`"
   error Bad
     empty
 
@@ -381,7 +381,7 @@ test "a re-raise in a frame of a set without fields, in a program with fields", 
   error Wide
     big(n: Int)
 
-  error L = Bad | task.Stop
+  error L = Bad | task.Error
 
   fun g(n: Int) -> Int!Bad
     return Bad.empty if n == 0

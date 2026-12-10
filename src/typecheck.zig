@@ -2493,7 +2493,7 @@ pub const Checker = struct {
         /// zone (`sema.duration.zoneless`).
         zoneless: bool = false,
         /// The callee is std.datetime's, whose failures are its
-        /// `DateTimeError` (`durationFold`).
+        /// `Error` (`durationFold`).
         datetime: bool = false,
         /// The error set a duration form that can fail joins, the
         /// callee's own, when the callee returns `!` (`durationFold`).

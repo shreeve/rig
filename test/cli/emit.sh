@@ -39,7 +39,7 @@ use std.os
 use std.time
 
 sub main()
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   print(os.args().len > 0, t.elapsed() >= time.duration(0))
 EOF
 cat >reads.rig <<'EOF'

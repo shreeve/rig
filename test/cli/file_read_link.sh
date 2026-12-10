@@ -1,7 +1,7 @@
 # `file.read_link` gives what a symbolic link holds, as written in it and
 # unresolved, where `file.realpath` follows every link: a link to a
 # file, a relative link, a link that names nothing; `none` when nothing
-# is at the path, and `FileError.invalid` for a path that is not a link.
+# is at the path, and `file.Error.invalid` for a path that is not a link.
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir -p d
@@ -29,8 +29,8 @@ expect_eq "$out" "rel d/file
 dangling nowhere
 chain abs
 missing none
-d/file FileError.invalid
-d FileError.invalid
+d/file file.Error.invalid
+d file.Error.invalid
 d/file/x none" "read_link"
 
 cat >abs.rig <<'EOF2'

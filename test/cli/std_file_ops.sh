@@ -3,7 +3,7 @@
 # open and create giving a File read and written as a net.Stream is,
 # an open of a FIFO that does not wait for its writer (`wait: false`),
 # missing parents made only with `parents: true`, each failure a
-# FileError; and every call a fallible waiting point, failing in a
+# file.Error; and every call a fallible waiting point, failing in a
 # task past its deadline or canceled. In debug (sanitized) and --release.
 # timeout: 300
 # builds: shared
@@ -136,7 +136,7 @@ sub main()!
   t = waits()&
   print(<t.cancel() catch |e| -2)
   print(file.read("never.txt")! == none)
-  t0 = time.monotonic()
+  t0 = time.Stopwatch.start()
   print(slow_within() catch |e| -3)
   r = slow()&
   time.sleep(ms: 50)!
@@ -370,20 +370,20 @@ sub main()!
   print(before == after, before > 2)
 EOF2
 
-want_ops='append with no parent FileError.not_found
+want_ops='append with no parent file.Error.not_found
 hello world b
-mkdir with no parent FileError.not_found
-mkdir on a file FileError.exists
-mkdir parents on a file FileError.exists
-create with no parent FileError.not_found
+mkdir with no parent file.Error.not_found
+mkdir on a file file.Error.exists
+mkdir parents on a file file.Error.exists
+create with no parent file.Error.not_found
 true true false false false
 true hello world
-rename nothing FileError.not_found
-remove a full directory FileError.not_empty
+rename nothing file.Error.not_found
+remove a full directory file.Error.not_empty
 true false true
 b 0123456789abcdef
 true
-read a directory FileError.is_directory
+read a directory file.Error.is_directory
   copy .directory
   long.txt .file
   long2.txt .file
@@ -394,15 +394,15 @@ read a directory FileError.is_directory
 # system's reason.
 if [[ $(uname -s) == Darwin ]]; then
     want_slash='rmdir link/ true false'
-    want_dir=$'unlink dir/ FileError.not_permitted\nunlink dir/ false'
+    want_dir=$'unlink dir/ file.Error.not_permitted\nunlink dir/ false'
 else
-    want_slash=$'rmdir link/ FileError.not_directory\nrmdir link/ false true'
-    want_dir=$'unlink dir/ FileError.is_directory\nunlink dir/ false'
+    want_slash=$'rmdir link/ file.Error.not_directory\nrmdir link/ false true'
+    want_dir=$'unlink dir/ file.Error.is_directory\nunlink dir/ false'
 fi
 want_rm="true true true false
 true false
-rmdir a full directory FileError.not_empty
-rmdir a link to a directory FileError.not_directory
+rmdir a full directory file.Error.not_empty
+rmdir a link to a directory file.Error.not_directory
 $want_slash
 $want_dir
 true false false true"
@@ -422,7 +422,7 @@ for mode in debug release; do
     out=$(RIG_SANITIZE=1 rig run $flag rm.rig 2>&1); expect_rc $? 0 "$mode rm: $out"
     expect_eq "$out" "$want_rm" "$mode: unlink and rmdir"
     out=$(RIG_SANITIZE=1 rig run $flag stop.rig 2>&1); expect_rc $? 0 "$mode stop: $out"
-    expect_eq "$out" $'hello world\nsleep Stop.timeout\n-1\n-2\ntrue\n-3\n-4\ntrue' "$mode: past a deadline, and canceled, before and on the pool"
+    expect_eq "$out" $'hello world\nsleep task.Error.timeout\n-1\n-2\ntrue\n-3\n-4\ntrue' "$mode: past a deadline, and canceled, before and on the pool"
     rig build $flag -o nowait fifo.rig >build.log 2>&1 || fail "$mode build fifo: $(cat build.log)"
     rm -f p opened ready; mkfifo p
     RIG_SANITIZE=1 "$TIMEOUT_CMD" 20 ./nowait >fifo.out 2>&1 &
@@ -431,7 +431,7 @@ for mode in debug release; do
     [[ -e opened ]] && "$TIMEOUT_CMD" 10 bash -c 'exec 3>p; touch ready; sleep 0.3; printf hi >&3'
     wait $pid; rc=$?
     out=$(cat fifo.out); expect_rc $rc 0 "$mode fifo: $out"
-    expect_eq "$out" $'0\n2 hi\n0\nStop.timeout' "$mode: a FIFO opened without waiting, then read waiting"
+    expect_eq "$out" $'0\n2 hi\n0\ntask.Error.timeout' "$mode: a FIFO opened without waiting, then read waiting"
     rig build $flag -o fiforead fiforead.rig >build.log 2>&1 || fail "$mode build fiforead: $(cat build.log)"
     rm -rf q; mkdir q; mkfifo q/w q/w2 q/idle
     "$TIMEOUT_CMD" 10 sh -c 'printf hi >q/w' & w1=$!
@@ -474,7 +474,7 @@ sys.exit(p.wait())
         out=$(RIG_SANITIZE=1 rig run $flag denied.rig 2>&1); rc=$?
         chmod 700 ro shut
         expect_rc $rc 0 "$mode denied: $out"
-        expect_eq "$out" $'append FileError.denied\nremove FileError.denied\nunlink FileError.denied\nrmdir FileError.denied\nrename FileError.denied\ncreate FileError.denied\nexists FileError.denied' "$mode: denied"
+        expect_eq "$out" $'append file.Error.denied\nremove file.Error.denied\nunlink file.Error.denied\nrmdir file.Error.denied\nrename file.Error.denied\ncreate file.Error.denied\nexists file.Error.denied' "$mode: denied"
     fi
 done
 exit 0

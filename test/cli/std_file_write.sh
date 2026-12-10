@@ -1,6 +1,6 @@
 # std.file.write: a whole file written, replaced, and read back, each
 # missing directory on the way made with `parents: true` and a missing
-# one an error without, and each failure a FileError; in
+# one an error without, and each failure a file.Error; in
 # debug (sanitized) and --release, and from tasks.
 # timeout: 300
 # builds: shared
@@ -64,12 +64,12 @@ EOF2
 want='a.txt 7 true
 a.txt 1 true
 empty.txt 0 true
-deep/er/est/b.txt FileError.not_found
+deep/er/est/b.txt file.Error.not_found
 deep/er/est/b.txt 4 true
 deep/c.txt 6 true
-a.txt/c.txt FileError.not_directory
-deep FileError.is_directory
- FileError.not_found'
+a.txt/c.txt file.Error.not_directory
+deep file.Error.is_directory
+ file.Error.not_found'
 for mode in debug release; do
     flag=; [[ $mode == release ]] && flag=--release
     rm -rf a.txt empty.txt deep t
@@ -84,7 +84,7 @@ for mode in debug release; do
         out=$(RIG_SANITIZE=1 rig run $flag denied.rig 2>&1); rc=$?
         chmod 700 ro
         expect_rc $rc 0 "$mode denied: $out"
-        expect_eq "$out" $'ro/a.txt FileError.denied\nro/sub/a.txt FileError.denied' "$mode: denied"
+        expect_eq "$out" $'ro/a.txt file.Error.denied\nro/sub/a.txt file.Error.denied' "$mode: denied"
     fi
 done
 exit 0

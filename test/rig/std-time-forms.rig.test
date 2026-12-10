@@ -47,8 +47,8 @@ test "duration forms at each kind of callee", '''
   fun through[W: Waits](w: ?W) -> time.Duration!
     w.wait(ms: 10)!
 
-  z = time.Monotonic.at(0)!
-  print(z.add(2)!.since(z), z.add(ms: 40)!.since(z), time.Monotonic.at(1)!.since(z))
+  z = time.Stopwatch.at(0)!
+  print(z.add(2)!.since(z), z.add(ms: 40)!.since(z), time.Stopwatch.at(1)!.since(z))
   d = time.duration(1)
   print(time.duration(d), time.duration(d: d), twice(ms: 1.5)!, twice(d: 1)!)
   c = Clock(k: 2)
@@ -134,16 +134,16 @@ test "duration through a function value", "2s 4s"
   print(f(time.duration(1))!, f(g(time.duration(2))!)!)
 
 test "duration forms that fail", '''
-  TimeError.invalid
-  TimeError.invalid
-  TimeError.range
-  TimeError.range
-  TimeError.range
+  time.Error.invalid
+  time.Error.invalid
+  time.Error.range
+  time.Error.range
+  time.Error.range
   292271023045y
 '''
   # Known only as the program runs, a `Float` that is not finite fails
-  # with `TimeError.invalid`, and a number beyond the range with
-  # `TimeError.range`: `Int.min` seconds, one past the symmetric range,
+  # with `time.Error.invalid`, and a number beyond the range with
+  # `time.Error.range`: `Int.min` seconds, one past the symmetric range,
   # `Int.max` minutes, and 1e19 seconds; `Int.max` seconds is within it.
   fun nan() -> Float
     Float.nan()
@@ -181,10 +181,10 @@ fail "durations written outside their forms", "7:26: the unit `ms:` is given twi
   _ = task.select(got: !ch.on_recv(), late: time.after(us: 1, ms: 1, us: 2))!
   print(time.duration(hours: 3e15))
 
-fail "durations take no days or weeks", "1:21: a duration takes no `days:`, since a day is not always 24 hours: write `hours: 24`, exactly 24 hours a day", "2:21: a duration takes no `weeks:`, since a day is not always 24 hours: write `hours: 336`, exactly 168 hours a week", "3:26: a duration takes no `days:`, since a day is not always 24 hours: write `hours: 24 * n()`, exactly 24 hours a day", errors: 3
+fail "durations take no days or weeks", "1:21: a duration takes no `days:`, since a day is not always 24 hours: write `hours: 24`, exactly 24 hours a day", "2:21: a duration takes no `weeks:`, since a day is not always 24 hours: write `hours: 336`, exactly 168 hours a week", "3:32: a duration takes no `days:`, since a day is not always 24 hours: write `hours: 24 * n()`, exactly 24 hours a day", errors: 3
   print(time.duration(days: 1))
   print(time.duration(weeks: 2))
-  _ = time.monotonic().add(days: n())!
+  _ = time.Stopwatch.start().add(days: n())!
 
   fun n() -> Int
     1
@@ -238,7 +238,7 @@ test "a duration's default of none", "5s 1s"
   print(pause(), pause(d: 1))
 
 fail "a number compared with a duration", "2:25: operator `<` orders two values of one type, and `5` is an `Int` beside a `time.Duration`: a number is no duration, so write `time.duration(5)`", "3:7: cannot compare `time.Duration` with `Int`: a number is no duration, so write `time.duration(0)`", errors: 2
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   print(start.elapsed() < 5)
   print(start.elapsed() == 0)
 
@@ -283,24 +283,24 @@ test "duration round through a closure", "2s"
   f: fun(time.Duration, Int) -> time.Duration! = |d: time.Duration, k: Int| d.round(seconds: k)!
   print(f(time.duration(1.5), 1)!)
 
-fail "time's removed names", "1:12: no member `now` in module `time`; for timing, `time.monotonic()` reads the monotonic clock, and `start.elapsed()` gives a `time.Duration`; for the date and time, `datetime.now()` reads the wall clock", "2:12: no member `MS` in module `time`; a length of time is a `time.Duration`: `time.duration(ms: 1)`, or `ms: 1` where a duration is taken", "3:12: no member `SECOND` in module `time`; a length of time is a `time.Duration`: `time.duration(1)`, or a bare number of seconds where a duration is taken", "4:12: no member `NS` in module `time`; a length of time is a `time.Duration`: `time.duration(ns: 1)`, or `ns: 1` where a duration is taken", "5:12: no member `US` in module `time`; a length of time is a `time.Duration`: `time.duration(us: 1)`, or `us: 1` where a duration is taken", "6:12: no member `MINUTE` in module `time`; a length of time is a `time.Duration`: `time.duration(minutes: 1)`, or `minutes: 1` where a duration is taken", "7:9: no type `Instant` in module `time`; a reading of the monotonic clock is a `time.Monotonic`, from `time.monotonic()` or `time.Monotonic.at(d)`", "8:12: no member `unix_ns` in module `time`; the wall clock is std.datetime's: `datetime.now()` reads it, and `datetime.now().unix().ns()` gives its nanoseconds since 1970", errors: 8
+fail "time's removed names", "1:12: no member `now` in module `time`; for timing, `time.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `time.Duration`; for the date and time, `datetime.now()` reads the wall clock", "2:12: no member `MS` in module `time`; a length of time is a `time.Duration`: `time.duration(ms: 1)`, or `ms: 1` where a duration is taken", "3:12: no member `SECOND` in module `time`; a length of time is a `time.Duration`: `time.duration(1)`, or a bare number of seconds where a duration is taken", "4:12: no member `NS` in module `time`; a length of time is a `time.Duration`: `time.duration(ns: 1)`, or `ns: 1` where a duration is taken", "5:12: no member `US` in module `time`; a length of time is a `time.Duration`: `time.duration(us: 1)`, or `us: 1` where a duration is taken", "6:12: no member `MINUTE` in module `time`; a length of time is a `time.Duration`: `time.duration(minutes: 1)`, or `minutes: 1` where a duration is taken", "7:9: no type `Instant` in module `time`; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()` or `time.Stopwatch.at(d)`", "8:12: no member `unix_ns` in module `time`; the wall clock is std.datetime's: `datetime.now()` reads it, and `datetime.now().unix().ns()` gives its nanoseconds since 1970", errors: 8
   print(time.now())
   print(time.MS)
   print(time.SECOND)
   print(time.NS)
   print(time.US)
   print(time.MINUTE)
-  x: time.Instant = time.Monotonic.at(0)!
+  x: time.Instant = time.Stopwatch.at(0)!
   print(time.unix_ns())
 
-fail "a reading is not a number", "6:36: operator `-` requires numeric operands", "7:13: only the standard library's module `std.time` can construct `std.time.Monotonic`: its field `n` is private; make one with its `pub` functions", errors: 2
-  # A reading of the monotonic clock is a `Monotonic`, not a number: it
+fail "a reading is not a number", "6:36: operator `-` requires numeric operands", "7:13: only the standard library's module `std.time` can construct `std.time.Stopwatch`: its field `n` is private; make one with its `pub` functions", errors: 2
+  # A reading of the monotonic clock is a `Stopwatch`, not a number: it
   # cannot be mixed with the wall clock, nor made from its field; only
-  # `Monotonic.at` says a duration is one.
+  # `Stopwatch.at` says a duration is one.
   use std.datetime
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   print(datetime.now().unix().ns() - start)
-  fake = time.Monotonic(n: 5)
+  fake = time.Stopwatch(n: 5)
   print(fake.elapsed())
 
 fail "a duration is not a number", "1:7: operator `+` requires numeric operands", "2:12: only the standard library's module `std.time` can construct `std.time.Duration`: its fields `s`, `nano` are private; make one with its `pub` functions", errors: 2
@@ -314,8 +314,8 @@ test "several units add up", '''
   # Units' keywords add up, each unit at most once, in any order and of
   # any sign; each `Float` part is rounded to the nanosecond, a half away
   # from zero, before the parts are added (0.5 ns twice is 2 ns, not 1).
-  z = time.Monotonic.at(0)!
-  print(time.duration(hours: 1, minutes: 30), time.duration(hours: 1, minutes: -30), z.add(seconds: 1, ms: 500)!.since(z), time.Monotonic.at(minutes: 1, seconds: 1)!.since(z), time.duration(seconds: 30, minutes: -2))
+  z = time.Stopwatch.at(0)!
+  print(time.duration(hours: 1, minutes: 30), time.duration(hours: 1, minutes: -30), z.add(seconds: 1, ms: 500)!.since(z), time.Stopwatch.at(minutes: 1, seconds: 1)!.since(z), time.duration(seconds: 30, minutes: -2))
   print(time.duration(us: 0.0005, ns: 0.5), time.duration(us: -0.0005, ns: -0.5), time.duration(seconds: 1.5, ms: 0.25), time.duration(hours: 1, minutes: 0, seconds: 1.0, ms: 0, us: 0, ns: 0))
 
 test "several units at each kind of callee", '''
@@ -428,15 +428,15 @@ test "several units at the ends of the range", '''
   print(time.duration(hours: big(2562047788015215), minutes: big(30), seconds: 7, ms: 999, us: 999, ns: 999)!.ns())
 
 test "several units past the range", '''
-  TimeError.range
-  TimeError.range
+  time.Error.range
+  time.Error.range
   1h
-  TimeError.invalid
+  time.Error.invalid
 '''
-  # A sum known only as the program runs fails with `TimeError.range`
+  # A sum known only as the program runs fails with `time.Error.range`
   # past either end; each part is an exact number of nanoseconds, so
   # parts far past the range that add up within it do not fail; and a
-  # part that is not finite fails with `TimeError.invalid`.
+  # part that is not finite fails with `time.Error.invalid`.
   fun big(n: Int) -> Int
     n
 

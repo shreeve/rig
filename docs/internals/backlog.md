@@ -155,9 +155,9 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   `rig.readView(&rig.elemPtr(xs, j).*)` and `rig.eql((&p).*, (&q).*)`, and a
   generic `for x in xs` copies each element it only views. Release
   builds optimize these away.
-- **A statement under `if target.debug` leaves a trace in a release
-  build** (Trig's NEEDS 77). `target.debug` is known at compile time,
-  so `@check_node(n) if target.debug` should vanish before emit in a
+- **A statement under `if target.is_debug` leaves a trace in a release
+  build** (Trig's NEEDS 77). `target.is_debug` is known at compile time,
+  so `@check_node(n) if target.is_debug` should vanish before emit in a
   release build. Trig put that line in about 450 of its AST readers
   (trig#338): on contracts at one checker on pup, the release build ran
   0.26% more instructions and its binary was 1.56 MB larger, though Zig
@@ -167,7 +167,7 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   compile-time condition is false, and the false branch of such an
   `if`, before inlining's budget and emit see it, with no change to the
   language. The case: a function whose only statement is `f(x) if
-  target.debug` emits no call and no `f` in a release build (a `code`
+  target.is_debug` emits no call and no `f` in a release build (a `code`
   case), and Trig's 450 readers retire level instructions.
 - **Nexus's `Span.text`** in place of slicing the source by position.
 - **Runtime tests outside the runtime**: `src/runtime.zig` carries its

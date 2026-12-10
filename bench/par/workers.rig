@@ -151,7 +151,7 @@ sub main()
   for _ in 0..REPS
     for form in 0..3
       work: List[Int] = List()
-      t = time.monotonic()
+      t = time.Stopwatch.start()
       out = List[Int]()
       if form == 0
         out = run_fixed(?weights, !work)

@@ -93,7 +93,7 @@ fun work(n: Int) -> Int
   s
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   print(work(20000000) > 0)
   c = *Cell(0)
   p = setter(+c)&

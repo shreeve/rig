@@ -32,7 +32,7 @@ use std.time
 N = 20000000
 
 fun sleeper() -> Int!
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   time.sleep(ms: 20)!
   Int(t.elapsed().ms())
 
@@ -225,7 +225,7 @@ fun run(which: ?Static) -> Int
   0
 
 sub main()!
-  task.workers(1)
+  task.set_worker_count(1)
   which = os.args()[1]
   s = sleeper()&
   c = run(?which)&

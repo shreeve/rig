@@ -30,7 +30,7 @@ pub obj Request
 # A response's content type: one the server writes from a table made
 # when the program is compiled, or `other`'s text, as written (none
 # when it is empty).
-pub enum Type
+pub enum ContentType
   text            # text/plain; charset=utf-8
   html            # text/html; charset=utf-8
   json            # application/json
@@ -52,16 +52,12 @@ pub enum Type
 # 304 is sent with no type and no body, whatever these hold.
 pub obj Response
   pub status: Int
-  pub type: Type
+  pub type: ContentType
   pub body: String
 
 # A 200 response of plain text.
 pub fun text(body: ?String) -> Response
   Response(status: 200, type: .text, body: String(body))
-
-# A 200 response of plain text that takes `body`, copying nothing.
-pub fun ok(body: String) -> Response
-  Response(status: 200, type: .text, body: <body)
 
 # A 200 response of JSON, `body` written as JSON already.
 pub fun json(body: ?String) -> Response

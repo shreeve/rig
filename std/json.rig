@@ -2,7 +2,7 @@
 # a tape.
 #
 # `json.parse(?src)` reads the whole of `src` in one pass and gives a
-# `Doc` holding its tape, or fails with the first error, a `JsonError`
+# `Doc` holding its tape, or fails with the first error, an `Error`
 # member carrying the byte offset where reading stopped.
 # `!doc.load(?src)` does the same into a `Doc` made by `json.Doc()`,
 # reusing its lists. Nothing is lazy: every string's escapes are decoded
@@ -92,7 +92,7 @@ pub enum Kind
 
 # Why a document cannot be read, each with `at`, the byte offset of the
 # byte that cannot be read.
-pub error JsonError
+pub error Error
   # `src` holds no value, only whitespace.
   empty(at: Int)
   # A byte no value, separator, or closing bracket starts with.
@@ -127,7 +127,7 @@ pub obj Doc
   floats: List[Float] = List()
   ints: List[Int] = List()
   # Why the last `load` failed, which every failing path records.
-  fault: JsonError? = none
+  fault: Error? = none
   # The number of tape entries.
   pub ?len: Int = 0
 
@@ -179,7 +179,7 @@ pub obj Doc
 
   # Read all of `src` into the tape, or fail with the first error,
   # leaving the tape empty.
-  pub sub load(!@, src: ?String)!JsonError keeps src
+  pub sub load(!@, src: ?String)!Error keeps src
     @src = src
     @fault = none
     !@tape.clear()
@@ -195,7 +195,7 @@ pub obj Doc
     !@floats.clear()
     !@ints.clear()
     @len = 0
-    e = @fault ?? JsonError.unexpected(at: 0)
+    e = @fault ?? Error.unexpected(at: 0)
     return e
 
   # Parses the one value `src` holds, with whitespace around it.
@@ -258,7 +258,7 @@ pub obj Doc
     -1
 
   # Records the first error; returns -1 for the caller to pass up.
-  fun fail(!@, e: JsonError) -> Int
+  fun fail(!@, e: Error) -> Int
     @fault = e
     -1
 
@@ -611,7 +611,7 @@ pub obj Doc
 
 # The document `src` holds, its strings without escapes viewing `src`;
 # fails with the first error.
-pub fun parse(src: ?String) -> Doc!JsonError
+pub fun parse(src: ?String) -> Doc!Error
   doc = Doc()
   !doc.load(src)!
   doc

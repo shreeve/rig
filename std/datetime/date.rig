@@ -9,23 +9,23 @@ pub obj Date: Eq + Ord + Hash + Print
   m: U8
   d: U8
 
-  # The date `year`-`month`-`day`. Fails with `DateTimeError.range`
+  # The date `year`-`month`-`day`. Fails with `Error.range`
   # when it is not a real date in the range: February 29 of 2023 fails,
   # and `Date.new(2023, 2, 29)`, its arguments constants, is refused as
   # Rig compiles.
   pub fun new(year: Int, month: Int, day: Int) -> Date!
     if not within(year, MIN_YEAR, MAX_YEAR) or not within(month, 1, 12) or not within(day, 1, month_days(year, month))
-      return DateTimeError.range
+      return Error.range
     Date(y: I16(year), m: U8(month), d: U8(day))
 
   # The date `s` writes in ISO 8601, `2026-11-17` or `20261117`, and
   # nothing else: no time of day, offset, or zone. A year below 0 or
   # above 9999 is written with its sign and six digits,
-  # `-000001-01-01`. Fails with `DateTimeError.invalid`.
+  # `-000001-01-01`. Fails with `Error.invalid`.
   pub fun parse(s: ?String) -> Date!
     i, out = date_text(s, 0)!
     if i != s.len
-      return DateTimeError.invalid
+      return Error.invalid
     out
 
   # The first and the last date: -9999-01-01 and 9999-12-31.
@@ -77,28 +77,28 @@ pub obj Date: Eq + Ord + Hash + Print
 
   # The `n`-th weekday `w` after this date, or before it when `n` is
   # negative; never the date itself: `d.nth_weekday(1, .monday)!` is
-  # the next Monday. Fails with `DateTimeError.range` for an `n` of 0
+  # the next Monday. Fails with `Error.range` for an `n` of 0
   # or a result beyond the range (jiff-core `civil/date.rs:770`).
   pub fun nth_weekday(?@, n: Int, w: Weekday) -> Date!
     if n == 0
-      return DateTimeError.range
+      return Error.range
     here = WEEKDAYS[weekday_index(@number())]
     diff: I128 = 0
     if n > 0
       diff = (I128(n) - 1) * 7 + I128(weekday_since(w, WEEKDAYS[(Int(here) + 1) % 7])) + 1
     else
       diff = -((-I128(n) - 1) * 7 + I128(weekday_since(WEEKDAYS[(Int(here) + 6) % 7], w))) - 1
-    date_of(day_step(@number(), diff) ?? return DateTimeError.range)
+    date_of(day_step(@number(), diff) ?? return Error.range)
 
   # The `n`-th weekday `w` of the date's month, from its end when `n` is
   # negative: the fourth Thursday of November 2026 is
   # `Date.new(2026, 11, 1).nth_weekday_of_month(4, .thursday)!`, the
-  # 26th. Fails with `DateTimeError.range` for an `n` other than 1 to 5
+  # 26th. Fails with `Error.range` for an `n` other than 1 to 5
   # or -1 to -5, and when the month has no such day (jiff-core
   # `civil/date.rs:332`).
   pub fun nth_weekday_of_month(?@, n: Int, w: Weekday) -> Date!
     if n == 0 or n < -5 or n > 5
-      return DateTimeError.range
+      return Error.range
     if n > 0
       first = @first_of_month()
       return Date.new(Int(@y), Int(@m), weekday_since(w, first.weekday()) + 1 + (n - 1) * 7)!
@@ -110,14 +110,14 @@ pub obj Date: Eq + Ord + Hash + Print
   # months are added first, together as months, and a day past the
   # month's end becomes its last day: Jan 31 and one month is Feb 28, or
   # Feb 29 in a leap year. Then weeks and days: Jan 31, one month and one
-  # day, is Mar 1. Fails with `DateTimeError.range` when either step
+  # day, is Mar 1. Fails with `Error.range` when either step
   # leaves the range, -9999-01-01 to 9999-12-31: `d.add(days: n) catch
   # datetime.Date.max()` keeps the last date.
   pub fun add(?@, ..period: Period) -> Date!
-    date_add(@, total_months(period.years, period.months), total_days(period.weeks, period.days)) ?? return DateTimeError.range
+    date_add(@, total_months(period.years, period.months), total_days(period.weeks, period.days)) ?? return Error.range
 
   # The date with the fields given by name replaced: `d.with(day: 1)`.
-  # Fails with `DateTimeError.range` when that is not a real date:
+  # Fails with `Error.range` when that is not a real date:
   # Feb 29 of 2024 `with(year: 2023)` fails.
   pub fun with(?@, ..date: DateFields) -> Date!
     Date.new(date.year ?? Int(@y), date.month ?? Int(@m), date.day ?? Int(@d))!
@@ -130,9 +130,9 @@ pub obj Date: Eq + Ord + Hash + Print
   # zone skips it the first time after (01:00 in São Paulo on
   # 2015-10-18), and where it repeats it the first 00:00. A date the zone
   # skips whole gives the start of the next (2011-12-30 in Apia). Fails
-  # with `DateTimeError.range` when that is beyond the range of instants.
+  # with `Error.range` when that is beyond the range of instants.
   pub fun in_zone(?@, tz: TimeZone) -> ZonedDateTime!
-    day_start(@, tz) ?? return DateTimeError.range
+    day_start(@, tz) ?? return Error.range
 
   # The whole days, weeks, months, and years from `other` to this date:
   # positive when this date is the later, negative when it is the
@@ -168,7 +168,7 @@ pub obj Date: Eq + Ord + Hash + Print
     @try_format(pattern)!
 
   # The date written by `pattern`, a string made as the program runs.
-  # Fails with `DateTimeError.invalid` exactly where `format` would not
+  # Fails with `Error.invalid` exactly where `format` would not
   # compile.
   pub fun try_format(?@, pattern: ?String) -> String!
     formatted(pattern, HAS_DATE, @, clock(0, 0, 0, 0), Instant.min(), TimeZone.utc(), 0, "")!

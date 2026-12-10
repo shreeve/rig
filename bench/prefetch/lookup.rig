@@ -38,7 +38,7 @@ fun branchy(xs: []Int, keys: []Int, d: Int) -> Int
   t
 
 sub main()
-  r = random.Random.seeded(7)
+  r = random.Random.new(7)
   xs = List[Int]()
   for _ in 0..SLOTS
     !xs.push(!r.int(0, Int.max))
@@ -50,7 +50,7 @@ sub main()
   want = [flat(?xs, ?keys, 0), branchy(?xs, ?keys, 0)]
   for _ in 0..ROUNDS
     for k in 0..2 * n
-      start = time.monotonic()
+      start = time.Stopwatch.start()
       t = 0
       if k < n
         t = flat(?xs, ?keys, AHEAD[k])

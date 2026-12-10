@@ -386,7 +386,7 @@ fn keptLate() bool {
 }
 
 /// How many of `all_workers` run tasks; set by `runMain`, and raised by
-/// `task.workers` (`growWorkers`).
+/// `task.set_worker_count` (`growWorkers`).
 var workers_len_var: std.atomic.Value(usize) = .init(0);
 const workers_len = split.cell(&workers_len_var, "sched.workers_len");
 
@@ -4716,12 +4716,12 @@ fn waitStarting() void {
     while (starting.load(.acquire) != 0) rt.io().futexWait(u32, &starting.raw, 1) catch {};
 }
 
-/// How many workers the program asked for (`task.workers`), in place of
+/// How many workers the program asked for (`task.set_worker_count`), in place of
 /// `RIG_WORKERS` or one per core.
 var workers_asked_var: ?usize = null;
 const workers_asked = split.cell(&workers_asked_var, "sched.workers_asked");
 
-/// `task.workers(n)`: run tasks on `n` workers, at most `max_workers`,
+/// `task.set_worker_count(n)`: run tasks on `n` workers, at most `max_workers`,
 /// from when they start, as the program makes its first task, or from
 /// now if they have started and `n` is no fewer than run; whether it took
 /// effect. It starts no worker: a program that names it starts them at

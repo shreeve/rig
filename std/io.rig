@@ -5,8 +5,8 @@
 #
 # `io.copy(!from, !to) -> Int!` reads `from` to its end and writes all
 # of it to `to`, a block at a time: how many bytes it copied. It fails as
-# the reads and writes do, a `file.FileError`, a `net.NetError`, or a
-# `task.Stop`, with what was copied before written. The checker types
+# the reads and writes do, a `file.Error`, a `net.Error`, or a
+# `task.Error`, with what was copied before written. The checker types
 # the call, as it does `http.serve`: each end must be a `file.File` or a
 # `net.Stream`, passed as a write view.
 

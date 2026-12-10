@@ -17,7 +17,7 @@ called fun case_ns(s: ?String, pat: ?String, reps: Int) -> Int
   best = 1 << 62
   sum = 0
   for _ in 0..5
-    t0 = time.monotonic()
+    t0 = time.Stopwatch.start()
     for _ in 0..reps
       hint.keep(?s)  # so no search is moved out of the loop
       sum += text.find(s, pat) ?? 7

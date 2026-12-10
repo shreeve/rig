@@ -19,16 +19,16 @@ const rig = @import("../runtime.zig");
 const posix = std.posix;
 const sys = posix.system;
 
-/// `std.file.FileError`, which the emitter names
-/// `error.@"std.file.FileError.name"`: the runtime's, which its reads and
+/// `std.file.Error`, which the emitter names
+/// `error.@"std.file.Error.name"`: the runtime's, which its reads and
 /// writes of files fail with too.
 pub const FileError = rig.net.FileError;
 pub const Error = rig.Stop || FileError;
 
-const not_found = error.@"std.file.FileError.not_found";
+const not_found = error.@"std.file.Error.not_found";
 
 /// Run `f` on the blocking pool as a fallible waiting point: a cancel of
-/// the task, or its deadline, ends the wait with a `task.Stop` while `f`
+/// the task, or its deadline, ends the wait with a `task.Error` while `f`
 /// runs on to its end, or to its next retry of a system call a signal
 /// ended (`rig.checkStop`), and its result is dropped (`rig.blockingStop`).
 /// So `args` hold nothing the task may free meanwhile: paths and bytes,
@@ -45,26 +45,26 @@ const Fd = rig.net.Fd;
 /// The FileError for a failure of Zig's, or the FileError itself. Zig
 /// names each errno it expects; one it does not is `Unexpected`.
 fn failure(err: anyerror) FileError {
-    if (std.mem.startsWith(u8, @errorName(err), "std.file.FileError.")) return @errorCast(err);
+    if (std.mem.startsWith(u8, @errorName(err), "std.file.Error.")) return @errorCast(err);
     return switch (err) {
         error.FileNotFound => not_found,
-        error.PathAlreadyExists => error.@"std.file.FileError.exists",
-        error.AccessDenied => error.@"std.file.FileError.denied",
-        error.PermissionDenied => error.@"std.file.FileError.not_permitted",
-        error.ReadOnlyFileSystem => error.@"std.file.FileError.read_only",
-        error.NotDir => error.@"std.file.FileError.not_directory",
-        error.IsDir => error.@"std.file.FileError.is_directory",
-        error.DirNotEmpty => error.@"std.file.FileError.not_empty",
-        error.SymLinkLoop => error.@"std.file.FileError.link_loop",
-        error.NameTooLong => error.@"std.file.FileError.name_too_long",
-        error.DeviceBusy => error.@"std.file.FileError.busy",
-        error.CrossDevice => error.@"std.file.FileError.cross_device",
-        error.NoSpaceLeft => error.@"std.file.FileError.no_space",
-        error.BadPathName, error.InvalidArgument, error.NotLink => error.@"std.file.FileError.invalid",
-        error.NotOpenForReading, error.NotOpenForWriting => error.@"std.file.FileError.bad_descriptor",
-        error.BrokenPipe => error.@"std.file.FileError.broken_pipe",
-        error.InputOutput => error.@"std.file.FileError.io",
-        else => error.@"std.file.FileError.failed",
+        error.PathAlreadyExists => error.@"std.file.Error.exists",
+        error.AccessDenied => error.@"std.file.Error.denied",
+        error.PermissionDenied => error.@"std.file.Error.not_permitted",
+        error.ReadOnlyFileSystem => error.@"std.file.Error.read_only",
+        error.NotDir => error.@"std.file.Error.not_directory",
+        error.IsDir => error.@"std.file.Error.is_directory",
+        error.DirNotEmpty => error.@"std.file.Error.not_empty",
+        error.SymLinkLoop => error.@"std.file.Error.link_loop",
+        error.NameTooLong => error.@"std.file.Error.name_too_long",
+        error.DeviceBusy => error.@"std.file.Error.busy",
+        error.CrossDevice => error.@"std.file.Error.cross_device",
+        error.NoSpaceLeft => error.@"std.file.Error.no_space",
+        error.BadPathName, error.InvalidArgument, error.NotLink => error.@"std.file.Error.invalid",
+        error.NotOpenForReading, error.NotOpenForWriting => error.@"std.file.Error.bad_descriptor",
+        error.BrokenPipe => error.@"std.file.Error.broken_pipe",
+        error.InputOutput => error.@"std.file.Error.io",
+        else => error.@"std.file.Error.failed",
     };
 }
 
@@ -75,12 +75,12 @@ fn errnoFailure(e: posix.E) FileError {
 
 /// Nothing for a failure that means nothing is at the path: nothing at
 /// it, or a file on the way to it, which some systems report as one and
-/// some as the other. The error for any other failure; a `task.Stop` as
+/// some as the other. The error for any other failure; a `task.Error` as
 /// it is.
 fn absent(err: anyerror) Error!void {
-    if (std.mem.startsWith(u8, @errorName(err), "std.task.Stop.")) return @errorCast(err);
+    if (std.mem.startsWith(u8, @errorName(err), "std.task.Error.")) return @errorCast(err);
     const e = failure(err);
-    if (e == not_found or e == error.@"std.file.FileError.not_directory") return;
+    if (e == not_found or e == error.@"std.file.Error.not_directory") return;
     return e;
 }
 
@@ -135,15 +135,15 @@ fn readInline(path: []const u8) Error!Inline {
     const io = rig.io();
     if (comptime !fifo_by_descriptor) {
         const named = statAt(cwd, z, true) catch |e| {
-            if (e == not_found or e == error.@"std.file.FileError.not_directory") return .{ .got = null };
+            if (e == not_found or e == error.@"std.file.Error.not_directory") return .{ .got = null };
             return .pool;
         };
         if (named.kind != .file) return .pool;
     }
     const fd = openAt(z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NONBLOCK = true }) catch |err| {
-        if (std.mem.startsWith(u8, @errorName(err), "std.task.Stop.")) return err;
+        if (std.mem.startsWith(u8, @errorName(err), "std.task.Error.")) return err;
         const e = failure(err);
-        if (e == not_found or e == error.@"std.file.FileError.not_directory") return .{ .got = null };
+        if (e == not_found or e == error.@"std.file.Error.not_directory") return .{ .got = null };
         return .pool;
     };
     var kept = false;
@@ -230,13 +230,13 @@ fn readHere(path: []const u8) Error!?rig.String {
     defer _ = sys.close(fd);
     const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
     const st = file.stat(rig.io()) catch |err| return failure(err);
-    if (st.kind == .directory) return error.@"std.file.FileError.is_directory";
+    if (st.kind == .directory) return error.@"std.file.Error.is_directory";
     if (st.kind == .named_pipe) {
         try setNonblocking(fd, true);
         return try fifoBytes(fd, true);
     }
     return readOpen(fd, st) catch |err| switch (err) {
-        error.WouldBlock => error.@"std.file.FileError.failed",
+        error.WouldBlock => error.@"std.file.Error.failed",
         else => |e| e,
     };
 }
@@ -325,14 +325,14 @@ pub fn make_dir(path: []const u8, parents: bool) Error!void {
 fn mkdirHere(path: []const u8, parents: bool) FileError!void {
     if (!parents) {
         std.Io.Dir.cwd().createDir(rig.io(), path, .default_dir) catch |err| return switch (failure(err)) {
-            error.@"std.file.FileError.exists" => if (isFile(path)) error.@"std.file.FileError.exists" else {},
+            error.@"std.file.Error.exists" => if (isFile(path)) error.@"std.file.Error.exists" else {},
             else => |e| e,
         };
         return;
     }
     std.Io.Dir.cwd().createDirPath(rig.io(), path) catch |err| return switch (failure(err)) {
         // A file where a directory is wanted is something there already.
-        error.@"std.file.FileError.not_directory" => if (isFile(path)) error.@"std.file.FileError.exists" else error.@"std.file.FileError.not_directory",
+        error.@"std.file.Error.not_directory" => if (isFile(path)) error.@"std.file.Error.exists" else error.@"std.file.Error.not_directory",
         else => |e| e,
     };
 }
@@ -371,12 +371,12 @@ fn removeHere(path: []const u8) Error!bool {
     defer buf.free();
     const z = try buf.of(path);
     return unlinkAt(z) catch |unlinked| {
-        if (unlinked == error.@"std.task.Stop.canceled" or unlinked == error.@"std.task.Stop.timeout") return unlinked;
+        if (unlinked == error.@"std.task.Error.canceled" or unlinked == error.@"std.task.Error.timeout") return unlinked;
         // A directory, which `unlink` will not remove (EISDIR on Linux,
         // EPERM on macOS), or `unlink`'s own failure, which a path that
         // is no directory makes the one to report.
         return rmdirAt(z) catch |removed|
-            if (removed == error.@"std.file.FileError.not_directory") unlinked else removed;
+            if (removed == error.@"std.file.Error.not_directory") unlinked else removed;
     };
 }
 
@@ -450,12 +450,12 @@ fn realpathHere(path: []const u8) Error!?rig.String {
 
 /// What the symbolic link at `path` holds, the path it names as written
 /// there, or null when nothing is at `path`; a path that is not a link
-/// fails with `FileError.invalid` (EINVAL), as readlink(2) does, and so
+/// fails with `file.Error.invalid` (EINVAL), as readlink(2) does, and so
 /// does a path with a 0 byte in it. In the task, written straight into
 /// the String's room for the longest path, as `realpathHere` is.
 pub fn read_link(path: []const u8) Error!?rig.String {
     try rig.checkStop();
-    if (std.mem.findScalar(u8, path, 0) != null) return error.@"std.file.FileError.invalid";
+    if (std.mem.findScalar(u8, path, 0) != null) return error.@"std.file.Error.invalid";
     var s: rig.String = .empty;
     const room = s.roomFor(std.Io.Dir.max_path_bytes);
     const n = std.Io.Dir.cwd().readLink(rig.io(), path, room) catch |err| {
@@ -735,8 +735,8 @@ const Path = struct {
     /// system takes is `name_too_long`, one with a 0 in it `invalid`,
     /// and the empty path `not_found`, as the system reports it.
     fn of(p: *Path, path: []const u8) FileError![*:0]const u8 {
-        if (path.len >= std.Io.Dir.max_path_bytes) return error.@"std.file.FileError.name_too_long";
-        if (std.mem.findScalar(u8, path, 0) != null) return error.@"std.file.FileError.invalid";
+        if (path.len >= std.Io.Dir.max_path_bytes) return error.@"std.file.Error.name_too_long";
+        if (std.mem.findScalar(u8, path, 0) != null) return error.@"std.file.Error.invalid";
         if (path.len == 0) return not_found;
         const into: []u8 = if (path.len < p.short.len) &p.short else long: {
             p.long = rig.allocSlice(u8, path.len + 1);
@@ -776,7 +776,7 @@ fn statAt(dir: posix.fd_t, z: [*:0]const u8, follow: bool) FileError!std.Io.File
             const flags: u32 = linux.AT.NO_AUTOMOUNT | @as(u32, if (follow) 0 else linux.AT.SYMLINK_NOFOLLOW);
             var stx = std.mem.zeroes(linux.Statx);
             switch (linux.errno(linux.statx(dir, z, flags, std.Io.Threaded.linux_statx_request, &stx))) {
-                .SUCCESS => return std.Io.Threaded.statFromLinux(&stx) catch error.@"std.file.FileError.failed",
+                .SUCCESS => return std.Io.Threaded.statFromLinux(&stx) catch error.@"std.file.Error.failed",
                 .INTR => continue,
                 else => |e| return pathFailure(e),
             }
@@ -800,8 +800,8 @@ fn statAt(dir: posix.fd_t, z: [*:0]const u8, follow: bool) FileError!std.Io.File
 fn pathFailure(e: posix.E) FileError {
     return switch (e) {
         .ACCES, .PERM, .LOOP, .NOENT, .NOTDIR, .NAMETOOLONG, .INVAL => errnoFailure(e),
-        .ILSEQ => error.@"std.file.FileError.invalid",
-        else => error.@"std.file.FileError.failed",
+        .ILSEQ => error.@"std.file.Error.invalid",
+        else => error.@"std.file.Error.failed",
     };
 }
 
@@ -867,7 +867,7 @@ pub fn close(fd: i64) void {
     _ = sys.close(@intCast(fd));
 }
 
-/// `reason`'s words for the member at `member` in `FileError`'s order:
+/// `reason`'s words for the member at `member` in `file.Error`'s order:
 /// what `strerror` gives for its errno, on macOS or with glibc.
 pub fn reason_text(member: i64) []const u8 {
     const apple = builtin.os.tag.isDarwin();

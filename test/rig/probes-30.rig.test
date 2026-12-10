@@ -77,10 +77,10 @@ fail "review-step1-p29 rng", "`o` is a unique `random.Random?`, which can't be c
     y = x
     1
 
-  r = random.Random.seeded(3)
-  o: random.Random? = random.Random.seeded(4)
+  r = random.Random.new(3)
+  o: random.Random? = random.Random.new(4)
   p = o
-  w = Wrap(item: random.Random.seeded(5))
+  w = Wrap(item: random.Random.new(5))
   v = w
   print(dup(<r))
 
@@ -210,9 +210,9 @@ test "review-step1-round2-q06 made loop rng", '''
       !@hits.set(@hits.get() + 1)
 
 
-  for r in [random.Random.seeded(1), random.Random.seeded(2)]
+  for r in [random.Random.new(1), random.Random.new(2)]
     print((!r).next() % 10)
-  a = [random.Random.seeded(1), random.Random.seeded(2)]
+  a = [random.Random.new(1), random.Random.new(2)]
   for r in !a
     print((!r).next() % 10)
   for r in a
@@ -277,8 +277,8 @@ test "review-step1-round2-q40 hint", "Random(state: 1)"
   fun f(x: [2]rnd.Random) -> Int
     1
 
-  r = rnd.Random.seeded(1)
-  print(random.Random.seeded(1))
+  r = rnd.Random.new(1)
+  print(random.Random.new(1))
 
 fail "review-step1-round2-q70 rng slices", "`s[0]` is a unique `random.Random`, which can't be copied out by `return`, has no clone, and can't be moved out of what holds it"
   fun firsts(s: []random.Random) -> random.Random
@@ -290,7 +290,7 @@ fail "review-step1-round2-q70 rng slices", "`s[0]` is a unique `random.Random`, 
     x = w[0]
     print(x)
 
-  a = [random.Random.seeded(1), random.Random.seeded(2)]
+  a = [random.Random.new(1), random.Random.new(2)]
   adv(!a)
 
 test "review-step1-round2-q71 rng slices ok", '''
@@ -306,7 +306,7 @@ test "review-step1-round2-q71 rng slices ok", '''
   sub adv(w: ![]random.Random)
     for r in !w
       print((!r).next() % 100)
-    w[0] = random.Random.seeded(7)
+    w[0] = random.Random.new(7)
     print((!w[0]).next() % 100)
 
   fun peek(s: []random.Random) -> Int
@@ -316,7 +316,7 @@ test "review-step1-round2-q71 rng slices ok", '''
       n += 1
     n
 
-  a = [random.Random.seeded(1), random.Random.seeded(2)]
+  a = [random.Random.new(1), random.Random.new(2)]
   adv(!a)
   print(peek(?a))
   for r in a

@@ -16,12 +16,12 @@ obj Node
   v: Int
 
 fun nap(n: ?*Node, ms: Int) -> Int!
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   time.sleep(ms: ms)!
   Int(t.elapsed().ms())
 
 fun napfree(ms: Int) -> Int!
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   time.sleep(ms: ms)!
   Int(t.elapsed().ms())
 
@@ -40,11 +40,11 @@ sub main()
   time.sleep(ms: 20) catch print("x")
   n = *Node(v: 1)
   t = nap(?n, 10)&
-  s = time.monotonic()
+  s = time.Stopwatch.start()
   x = spin(150000000)
   print("local", Int(s.elapsed().ms()), >t catch -1, x)
   u = napfree(10)&
-  s2 = time.monotonic()
+  s2 = time.Stopwatch.start()
   y = spin(150000000)
   print("free", Int(s2.elapsed().ms()), >u catch -1, y)
 EOF
@@ -70,7 +70,7 @@ fun driver(c: net.Stream) -> Int!
   new s = <c
   worst = 0
   for 0..3
-    t = time.monotonic()
+    t = time.Stopwatch.start()
     (!s).write("ping")!
     got = String()
     while got.len < 4
@@ -92,7 +92,7 @@ sub main()!
   e = echo(<l)&
   c = net.connect(String("127.0.0.1:", port))!
   d = driver(<c)&
-  s = time.monotonic()
+  s = time.Stopwatch.start()
   x = spin(150000000)
   spun = Int(s.elapsed().us())
   print("sockets", spun, >d!, x)
