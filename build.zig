@@ -123,6 +123,13 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     }) });
     test_step.dependOn(&b.addRunArtifact(char_unit).step);
+    // `zig build test-bin` compiles the same two test binaries without
+    // running them and installs them as zig-out/bin/rig-unit and
+    // zig-out/bin/rig-char-unit, so a shared machine can build them on
+    // one CPU and run them apart (AGENTS.md, "pup").
+    const test_bin_step = b.step("test-bin", "Build the unit test binaries of `zig build test` into zig-out/bin, without running them");
+    test_bin_step.dependOn(&b.addInstallArtifact(unit, .{ .dest_sub_path = "rig-unit" }).step);
+    test_bin_step.dependOn(&b.addInstallArtifact(char_unit, .{ .dest_sub_path = "rig-char-unit" }).step);
 
     // -----------------------------------------------------------------
     // the reference ownership checker (test only)

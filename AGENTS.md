@@ -114,6 +114,7 @@ else `nexus/bin/nexus` in the nearest parent directory
 ```bash
 zig build                          # bin/rig, ReleaseSafe; -Doptimize=debug for compiler work
 zig build test                     # the Zig unit tests of the compiler and the runtime
+zig build test-bin && tools/unit-run   # the same, built and run as two steps (pup)
 bin/rig run f.rig                  # check, build (debug, leak-checked), and run
 bin/rig emit f.rig                 # the root module's Zig
 bin/rig check --time f.rig         # every checker; time per pass
@@ -341,23 +342,20 @@ Machine-specific practice (the owner's machines):
   `bench/tasks`, `bench/actors`, `bench/net`, and `bench/http`, whose
   PROGRESS.md files get a row for the Mac and for pup. Time arm64 on the
   Mac and x86 on pup, never on burst, a shared VM.
-- **Sharing pup:** start a timing run or a gate only when `ssh pup uptime`
-  shows no other timing run or gate, never by an estimated end time. One timing
-  job runs at a time, on P-cores (6, or 0, 6, 8, 10), in a slot that
-  only Rig opens: `tools/pup-slot open NN MINUTES board|ab LABEL`
-  (installed as `/zfs/trig-pup/bin/pup-slot`). A board slot, a race
-  against tsrs, pauses every build and opens only with no build over
-  2 GB resident and 64 free 2 MiB blocks after compacting; an ab slot
-  lets builds pinned to E-cores 12-19 run on. Both open only while mete
-  runs no task. Neither pauses a running
-  test suite, and every open and close is logged with the machine's
-  state; everything else runs on E-cores 12-19. `/tmp` is a 16 GB tmpfs shared
-  with other projects' gates: binaries and outputs go on `/zfs`.
-  `tools/pup-rig COMMIT` builds the Rig under test in its own folder.
-- **Timing** runs plain, alone, in a pup slot on Linux (pinned with
-  `taskset` to the slot's P-cores) and with the Mac otherwise idle. Never
-  pause a running job (SIGSTOP) that has a timeout: it is killed the
-  moment it resumes.
+- **Sharing pup:** mete runs pup's work; its rules are
+  `~/Data/Code/Claude/rig/rig/pup-rules.md` (pup-slot was retired on
+  2026-12-10). Every build, gate, and suite there is a `mete run` task,
+  never a plain process over ssh: one task gets one CPU, and a step that
+  uses more holds them only while it does. The unit tests build on one
+  CPU and run apart:
+  `mete run -l rig:unit-build -t 20m -- zig build test-bin -j1 -Doptimize=…`,
+  then `mete run -l rig:unit --hold 4 -t 30m -- tools/unit-run`. A timed
+  run is `mete run -l rig:JOB --alone -t LIMIT -- KIT` with prebuilt
+  binaries, pinned with `taskset` to P-cores (6, or 0, 6, 8, 10), with the
+  Mac otherwise idle. `/tmp` is a 16 GB tmpfs shared with other projects'
+  gates: binaries and outputs go on `/zfs`. `tools/pup-rig COMMIT` builds
+  the Rig under test in its own folder. Never pause a running job
+  (SIGSTOP) that has a timeout: it is killed the moment it resumes.
 - **The Mac:** suites run through mete, with `-w 8`.
 - **burst** is billed by the minute: use it in short bursts, and shut it
   down (`sudo -n shutdown -h now`) when nothing runs on it.
