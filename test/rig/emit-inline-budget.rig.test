@@ -5624,3 +5624,18 @@ code "inline budget raised first in each fn not inline", /(?:rig\.addProven\([\s
     s = "abcdefghijklmnopqrstuvwxyz"
     n = 0
     print(n + many(s))
+
+code "inline a len field is no function", "inline fn len(", "inline fn size("
+  # `s.len` and `xs.len` are built-in fields, so they take no function
+  # named `len` as a value: `len` is inlined as `size` is.
+
+  fun len(n: Int) -> Int
+    n + 1
+
+  fun size(n: Int) -> Int
+    n + 2
+
+  sub main()
+    s = "abc"
+    xs = [1, 2]
+    print(len(s.len), size(xs.len))

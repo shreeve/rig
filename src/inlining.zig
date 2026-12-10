@@ -550,6 +550,16 @@ const Pass = struct {
         const c = self.ctx(module);
         const name = textOf(c, ir.Member.name(e));
         const g = self.by_name.get(name) orelse return;
+        // The length of a string, an array, a slice, a list, or a table
+        // is a built-in field, never a function named `len`.
+        if (std.mem.eql(u8, name, "len")) if (c.typeOf(ir.Member.object(e))) |t| {
+            const peeled = sema.unwrapAccess(c, t);
+            switch (c.types.get(peeled)) {
+                .array, .slice, .string_view, .static, .string => return,
+                .parameterized_nominal => if (sema.listElem(c, peeled) != null or sema.tableElem(c, peeled) != null or sema.isTaskSet(c, peeled)) return,
+                else => {},
+            }
+        };
         // A data field of self's type is not a method.
         if (c.typeOf(ir.Member.object(e))) |t| if (sema.nominalDecl(c, t)) |nom| {
             if (nom.ctx.symbols.items[nom.sym].fields) |fields| {
