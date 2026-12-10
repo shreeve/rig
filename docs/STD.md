@@ -49,8 +49,7 @@ never read as the library's.
 | [`std.hint`](#stdhint) | what the optimizer must not see through, for benchmarks: `keep` |
 | [`std.random`](#stdrandom) | a seedable pseudorandom generator |
 | [`std.crypto`](#stdcrypto) | WireGuard's cryptography, in constant time: ChaCha20-Poly1305 and XChaCha20-Poly1305, X25519, BLAKE2s and HMAC-BLAKE2s, `wipe`, `equal` |
-| [`std.sort`](#stdsort) | sorting slices, and searching sorted ones |
-| [`std.slices`](#stdslices) | reversing and linear search |
+| [`std.sort`](#stdsort) | searching sorted slices: `lower_bound`, `search` |
 | [`std.text`](#stdtext) | searching, slicing, splitting, and parsing text |
 | [`std.utf8`](#stdutf8) | runes: reading, writing, counting, and checking UTF-8 |
 | [`std.utf16`](#stdutf16) | units: UTF-16 lengths and positions, and surrogate pairs |
@@ -1577,7 +1576,7 @@ count is not atomic.
 | `shared.Map[K, V].new(capacity: n)` | `pub fun new(capacity: Int = 0) -> *Map[K, V]` | an empty map behind a new handle, with room for `n` entries before a shard grows |
 | `m.get(k)` | `pub fun get(?@, k: ?K) -> (?V)? from @` | the value of `k`, viewed where the map holds it, or `none` |
 | `m.has(k)` | `pub fun has(?@, k: ?K) -> Bool` | whether the map holds `k` |
-| `(!m).put_new(k, v)` | `pub fun put_new(!@, k: K, v: V) -> Bool` | put `v` under `k` only when `k` is new: true if it did; otherwise `k` and `v` are dropped |
+| `(!m).put_if_absent(k, v)` | `pub fun put_if_absent(!@, k: K, v: V) -> Bool` | put `v` under `k` only when `k` is new: true if it did; otherwise `k` and `v` are dropped |
 | `!m.ensure(k, v)` | `pub fun ensure(!@, k: K, v: V) -> ?V from @, k, v` | put `v` under `k` when `k` is new, and view the value under `k`: `v`, or the one another task put first |
 | `m.len()` | `pub fun len(?@) -> Int` | how many entries it holds: exact when no task is putting one |
 
@@ -2278,200 +2277,32 @@ KeyError.low_order
 
 ## std.sort
 
-Sorting, and searching sorted slices, written in Rig over slices, so
-they work on arrays and on Lists alike (`!a`, `?a`, `!v`, `?v`).
-`sort`, `lower_bound`, and `search` take `T: Ord` and order elements
-with `<` ([SPEC, Bounds](../SPEC.md#bounds)), which a float is not;
-`sort_by` takes any `T` and the order a comparator gives, and
-`sort_by_key` the order of a key that provides `Ord`. `lower_bound`
-and `search` take a view of what they look for, `x: ?T`, so a List of
-Strings is searched without giving up or cloning the String sought; a
-literal or a bare name is passed as a view.
+Searching slices sorted by `<`, written in Rig over slices, so they work
+on arrays and on Lists alike (`?a`, `?v`). Both take `T: Ord` and order
+elements with `<` ([SPEC, Bounds](../SPEC.md#bounds)), which a float is
+not, and a view of what they look for, `x: ?T`, so a List of Strings is
+searched without giving up or cloning the String sought; a literal or a
+bare name is passed as a view. A List, an array, or a slice sorts itself
+([List](#list)): `!xs.sort()`.
 
 | Function | Result |
 |---|---|
-| `sort[T: Ord](xs: ![]T)` | sort `xs` in place, in the order of `<`, keeping equal elements that can be told apart in the order they had |
-| `sort_by[T](xs: ![]T, less: ?fun(?T, ?T) -> Bool)` | the same, in the order `less` gives: `less(a, b)` says whether `a` belongs before `b` |
-| `sort_by_key[T, K: Ord](xs: ![]T, key: ?fun(?T) -> K)` | the same, in the order of the keys `key` gives, by `<`; `key` is called twice for each comparison |
 | `lower_bound[T: Ord](xs: []T, x: ?T) -> Int` | in `xs` sorted by `<`, the index where `x` belongs: the first element not less than `x`, or `xs.len` |
 | `search[T: Ord](xs: []T, x: ?T) -> Int?` | in `xs` sorted by `<`, the index of the first element equal to `x`, by binary search; `none` when there is none |
-
-Every sort is stable in meaning: elements the order finds equal keep
-the order they had wherever a program could tell them apart. Where
-equal elements are the same value, nothing can tell them apart, and
-`sort` uses a quicksort, which does not keep their order. Integers sort
-by ipnsort (as Rust's `sort_unstable`: a branchless partition on a
-recursive pseudomedian, the elements equal to an earlier pivot split
-off, and sorting networks with insertion for 32 elements or fewer).
-`Bool`, text, plain enums, and the optionals, arrays, objects, and
-enums made only of these whose header derives `Ord` (`obj Point: Ord`
-with no `order` of its own) sort by pattern-defeating quicksort (as
-Zig's `std.sort.pdq`). Each compares with `<` inline, takes
-O(n log n) comparisons at worst (a heapsort past too many unbalanced
-partitions), O(n) on sorted or reversed input, and O(log n) stack, and
-allocates nothing. A long sort of integers lets other tasks run as a
-long loop does: preempted where loops are, and elsewhere checking
-every 16,384 elements (docs/internals/scheduler.md, "Yield checks").
-
-Otherwise, for a type with an `order` of its own (two keys it calls
-equal may still differ) or one holding a handle, and for `sort_by` and
-`sort_by_key` always, it sorts stably, as Rust's `sort` does
-(driftsort, by Orson Peters and Lukas Bergdoll): natural runs of
-sqrt(n) elements or more (64 up to 4,096 elements) are kept, a
-strictly falling one reversed, and merged in powersort's order; input without such runs is
-sorted by a stable quicksort, which partitions through a room in
-pieces as large as the room and splits off the elements equal to a
-pivot, so input of few distinct values sorts in a few passes; 32
-elements or fewer are sorted by sorting networks and insertion, and
-20 or fewer by insertion alone. That is O(n log n) comparisons, O(n)
-on input in order or in reverse, O(n log k) on input of k distinct
-values, and one allocation, of room for half of `xs` or, while it
-takes at most 8 MB, all of it, freed before the sort returns. It
-allocates nothing for 20 elements or fewer, or for input already in
-order or strictly in reverse; when memory runs out, the program
-panics, as at any allocation. `sort_by` and `sort_by_key` are
-compiled into each call, where the comparator is known, so it can be
-inlined into the sort. A comparator that is no order (`less(a, b)`
-and `less(b, a)` both true, say) sorts nothing in particular, but the
-slice still holds each of its elements once.
 
 ```rig
 use std.sort
 
-obj Player
-  name: ?String
-  score: Int
-
 sub main()
   scores = [30, 10, 20, 10]
-  sort.sort(!scores)
+  !scores.sort()
   print(scores, sort.search(?scores, 20), sort.search(?scores, 5))
   print(sort.lower_bound(?scores, 15), sort.lower_bound(?scores, 99))
-
-  v: List[Player] = List()
-  !v.push(Player(name: "ann", score: 7))
-  !v.push(Player(name: "bob", score: 9))
-  !v.push(Player(name: "cy", score: 7))
-  sort.sort_by(!v, |a, b| a.score > b.score)
-  for p in ?v
-    print(p.name, p.score)
-  sort.sort_by_key(!v, |p| p.name)
-  print(v[0].name)
 ```
 
 ```output
 [10, 10, 20, 30] 2 none
 2 4
-bob 9
-ann 7
-cy 7
-ann
-```
-
-An `order` of its own may call two different values equal, and `sort`
-keeps those in the order they had:
-
-```rig
-use std.sort
-
-obj Chore: Ord
-  priority: Int
-  name: ?String
-
-  fun order(?@, other: ?Chore) -> Order
-    @priority.order(?other.priority)
-
-sub main()
-  chores = [Chore(priority: 2, name: "mail"), Chore(priority: 1, name: "fix"), Chore(priority: 2, name: "lunch"), Chore(priority: 1, name: "ship")]
-  sort.sort(!chores)
-  for t in ?chores
-    print(t.priority, t.name)
-```
-
-```output
-1 fix
-1 ship
-2 mail
-2 lunch
-```
-
-A float provides no `Ord`: a NaN is neither below nor above a number,
-so `<` cannot sort floats, and `sort`, `lower_bound`, and `search` take
-none. Sort them with `sort_by` and a float's `total_order`, IEEE 754's
-total order, which places every float and a NaN last
-([SPEC](../SPEC.md#floats-in-order)):
-
-```rig
-use std.sort
-
-sub main()
-  xs = [2.0, Float.nan(), -0.0, 1.0, 0.0]
-  sort.sort_by(!xs, |a, b| a.total_order(?b) == .less)
-  print(xs)
-```
-
-```output
-[-0.0, 0.0, 1.0, 2.0, nan]
-```
-
-```rig reject
-use std.sort
-
-sub main()
-  xs = [2.0, 1.0]
-  sort.sort(!xs)
-```
-
-```error
-`sort.sort[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too; sort floats with `sort.sort_by(!xs, |a, b| a.total_order(?b) == .less)`
-```
-
-`sort` takes `T: Ord`, so its elements must be ordered:
-
-```rig reject
-use std.sort
-
-obj Player
-  name: ?String
-  score: Int
-
-sub main()
-  team = [Player(name: "ann", score: 7)]
-  sort.sort(!team)
-```
-
-```error
-`sort.sort[Player]` cannot use `T = Player`: `Player` cannot be ordered; name `Ord` on its header: `obj Player: Ord`
-```
-
-## std.slices
-
-Linear operations on slices, written in Rig, on arrays and on Lists
-through a slice. `contains` and `index_of` take `T: Eq` and compare
-elements with `==`, and a view of what they look for, `x: ?T`, as
-`sort.search` does.
-
-| Function | Result |
-|---|---|
-| `reverse(xs: ![]T)` | reverse the order of `xs` in place |
-| `contains[T: Eq](xs: []T, x: ?T) -> Bool` | whether some element equals `x` |
-| `index_of[T: Eq](xs: []T, x: ?T) -> Int?` | the index of the first element equal to `x`, or `none` |
-
-```rig
-use std.slices
-
-sub main()
-  names = ["cy", "ann", "bob"]
-  slices.reverse(!names)
-  print(names, slices.index_of(?names, "ann"), slices.contains(?names, "dee"))
-  owned = [String("cy"), String("ann")]
-  sought = String("ann")
-  print(slices.index_of(?owned, ?sought), sought)
-```
-
-```output
-["bob", "ann", "cy"] 1 false
-1 ann
 ```
 
 ## Map and Set
@@ -2500,7 +2331,7 @@ a Set.
 | `!m.edit(k)` | `fun edit(!@, k: ?K) -> (!V)? from @` | leaves `m` unusable |
 | `!m.put(k, v)` | `sub put(!@, k: K, v: V)` | puts `v` under `k`, inserting or overwriting; the old value is dropped, and a key already there keeps its place and `k` is dropped |
 | `!m.replace(k, v)` | `fun replace(!@, k: K, v: V) -> V?` | puts `v` under `k`, inserting or overwriting, and hands back the old value, or `none` when `k` is new |
-| `(!m).put_new(k, v)` | `fun put_new(!@, k: K, v: V) -> Bool` | puts `v` under `k` only when `k` is new: true if it did; otherwise `k` and `v` are dropped |
+| `(!m).put_if_absent(k, v)` | `fun put_if_absent(!@, k: K, v: V) -> Bool` | puts `v` under `k` only when `k` is new: true if it did; otherwise `k` and `v` are dropped |
 | `!m.ensure(k, v)` | `fun ensure(!@, k: K, v: V) -> !V from @, k, v` | puts `v` under `k` when `k` is new, and gives a write view of the value under `k`; otherwise `k` and `v` are dropped. The view leaves `m` unusable |
 | `!m.ensure_with(k, make)` | `fun ensure_with(!@, k: K, make: ?fun(?K) -> V) -> !V from @, k` | as `ensure`, with the value `make(k)` made only when `k` is new; when `k` is there, `make` is not called and `k` is dropped. The value `make` gives may view the key or what `make` captured, so a `V` that can hold a view (`(?String)?`, `List[?String]`) is refused ([SPEC "Generic bodies"](../SPEC.md#generic-bodies)): use a `V` that owns what it holds, or `edit` and `put`; the Map keeps nothing of `make` |
 | `!m.ensure_by(k, key, v)` | `fun ensure_by(!@, k: ?K, key: ?fun(?K) -> K, v: V) -> !V from @, k, key, v keeps k, key` | as `ensure`, with the key viewed: `key(k)` makes the key to put only when `k` is new, so a count by a viewed key, `(!m).ensure_by(word, \|w\| +w, 0) += 1`, makes no key for a word already there; otherwise `key` is not called and `v` is dropped. The key `key(k)` makes must equal `k`: one that differs panics, since the Map would hold it where `k` was looked up. Where a key may view memory (`Map[?String, V]`), the Map keeps a view of `k`; a key that owns its memory, a String or an Int, keeps nothing, though a named `k` is written `?k` |
@@ -2729,7 +2560,7 @@ A HashMap has every member of a Map, each declared as the Map's is,
 with the same ownership, but `at`, which reads entries by an order a
 HashMap does not keep: `HashMap[K, V]()` and `new(capacity: n)`,
 `reserve(n)`, the field `len`, `has`, `get`, `edit`, `put`, `replace`,
-`put_new`, `ensure`, `ensure_added`, `ensure_with`, `ensure_by` (whose
+`put_if_absent`, `ensure`, `ensure_added`, `ensure_with`, `ensure_by` (whose
 `key(k)` must equal `k`, or it panics), `take`, `clear`, `items` (each
 an `Item[?K, ?V]`, from a `HashItems[K, V]`), `keys` (`HashKeys`),
 `values` (`HashValues`), `update`, and `retain`, which keeps the
@@ -2740,8 +2571,6 @@ alike; `+m` clones each key and value. `print` writes a HashMap as
 `{"a": 1}` and a HashSet as `{1}`, the entries in the table's order.
 
 ```rig
-
-use std.sort
 
 sub main()
   ages = HashMap[String, Int]()
@@ -2758,7 +2587,7 @@ sub main()
   order: List[Int] = List()
   for n in ?seen.items()
     !order.push(n)
-  sort.sort(!order)
+  !order.sort()
   print(seen.len, order)
 ```
 
@@ -2923,19 +2752,32 @@ range is no error ([SPEC](../SPEC.md#slices)). It pays where the core
 cannot overlap the misses on its own, as when each lookup ends in a
 branch on what it read: bench/prefetch measures it.
 
+`xs.contains(x)` says whether some element equals `x`, and
 `xs.index_of(x)` is the index of the first element equal to `x`, or
-`none`, as `slices.index_of(xs, x)` is for a slice: `==` compares them,
-a type's own `eq` included, so `T` is a type `==` takes. A search by a
-test is a chain, `xs.find(|x| x > 3)`, which gives the element.
+`none`; `!xs.reverse()` reverses the elements in place. `==` compares
+them, a type's own `eq` included, so `T` is a type `==` takes, and each
+reads a view of what it looks for, `x: ?T`, so a List of Strings is
+searched without giving up or cloning the String sought. Each is a
+method of a List, an array, and a slice, std's, from the prelude, with
+no `use`. A search by a test is a chain, `xs.find(|x| x > 3)`, which
+gives the element.
 
 ```rig
 sub main()
   xs = List[Int]([3, 8, 1, 8])
   print(xs.index_of(8) ?? -1, xs.index_of(7) ?? -1, xs.find(|x| x > 5) ?? -1)
+  names = ["cy", "ann", "bob"]
+  !names.reverse()
+  print(names, names.index_of("ann"), names.contains("dee"))
+  owned = [String("cy"), String("ann")]
+  sought = String("ann")
+  print(owned.index_of(?sought), sought)
 ```
 
 ```output
 1 -1 8
+["bob", "ann", "cy"] 1 false
+1 ann
 ```
 
 `parts.join(sep)` is the parts of a List, an array, or a slice with
@@ -2999,6 +2841,154 @@ sub main()
 
 ```error
 `resize` copies its value into every element it adds, and a `List[Int]` owns a resource, so it cannot be copied
+```
+
+### Sorting
+
+A List, an array, or a write slice sorts itself in place: `!xs.sort()`
+in the order of `<`, for a `T: Ord` ([SPEC, Bounds](../SPEC.md#bounds)),
+which a float is not; `!xs.sort_by(key)` in the order of the keys `key`
+gives, by `<`, for a key that provides `Ord`, `key` called twice for
+each comparison; and `!xs.sort_with(less)` in the order a comparator
+gives, `less(a, b)` saying whether `a` belongs before `b`, for any `T`.
+Each is std's, from the prelude, with no `use`; std.sort searches what
+they sorted.
+
+Every sort is stable in meaning: elements the order finds equal keep
+the order they had wherever a program could tell them apart. Where
+equal elements are the same value, nothing can tell them apart, and
+`sort` uses a quicksort, which does not keep their order. Integers sort
+by ipnsort (as Rust's `sort_unstable`: a branchless partition on a
+recursive pseudomedian, the elements equal to an earlier pivot split
+off, and sorting networks with insertion for 32 elements or fewer).
+`Bool`, text, plain enums, and the optionals, arrays, objects, and
+enums made only of these whose header derives `Ord` (`obj Point: Ord`
+with no `order` of its own) sort by pattern-defeating quicksort (as
+Zig's `std.sort.pdq`). Each compares with `<` inline, takes
+O(n log n) comparisons at worst (a heapsort past too many unbalanced
+partitions), O(n) on sorted or reversed input, and O(log n) stack, and
+allocates nothing. A long sort of integers lets other tasks run as a
+long loop does: preempted where loops are, and elsewhere checking
+every 16,384 elements (docs/internals/scheduler.md, "Yield checks").
+
+Otherwise, for a type with an `order` of its own (two keys it calls
+equal may still differ) or one holding a handle, and for `sort_by` and
+`sort_with` always, it sorts stably, as Rust's `sort` does
+(driftsort, by Orson Peters and Lukas Bergdoll): natural runs of
+sqrt(n) elements or more (64 up to 4,096 elements) are kept, a
+strictly falling one reversed, and merged in powersort's order; input without such runs is
+sorted by a stable quicksort, which partitions through a room in
+pieces as large as the room and splits off the elements equal to a
+pivot, so input of few distinct values sorts in a few passes; 32
+elements or fewer are sorted by sorting networks and insertion, and
+20 or fewer by insertion alone. That is O(n log n) comparisons, O(n)
+on input in order or in reverse, O(n log k) on input of k distinct
+values, and one allocation, of room for half of the elements or, while it
+takes at most 8 MB, all of it, freed before the sort returns. It
+allocates nothing for 20 elements or fewer, or for input already in
+order or strictly in reverse; when memory runs out, the program
+panics, as at any allocation. `sort_by` and `sort_with` are
+compiled into each call, where the comparator is known, so it can be
+inlined into the sort. A comparator that is no order (`less(a, b)`
+and `less(b, a)` both true, say) sorts nothing in particular, but the
+List still holds each of its elements once.
+
+```rig
+obj Player
+  name: ?String
+  score: Int
+
+sub main()
+  scores = [30, 10, 20, 10]
+  !scores.sort()
+  print(scores)
+
+  v: List[Player] = List()
+  !v.push(Player(name: "ann", score: 7))
+  !v.push(Player(name: "bob", score: 9))
+  !v.push(Player(name: "cy", score: 7))
+  !v.sort_with(|a, b| a.score > b.score)
+  for p in ?v
+    print(p.name, p.score)
+  !v.sort_by(|p| p.name)
+  print(v[0].name)
+```
+
+```output
+[10, 10, 20, 30]
+bob 9
+ann 7
+cy 7
+ann
+```
+
+An `order` of its own may call two different values equal, and `sort`
+keeps those in the order they had:
+
+```rig
+obj Chore: Ord
+  priority: Int
+  name: ?String
+
+  fun order(?@, other: ?Chore) -> Order
+    @priority.order(?other.priority)
+
+sub main()
+  chores = [Chore(priority: 2, name: "mail"), Chore(priority: 1, name: "fix"), Chore(priority: 2, name: "lunch"), Chore(priority: 1, name: "ship")]
+  !chores.sort()
+  for t in ?chores
+    print(t.priority, t.name)
+```
+
+```output
+1 fix
+1 ship
+2 mail
+2 lunch
+```
+
+A float provides no `Ord`: a NaN is neither below nor above a number,
+so `<` cannot sort floats, and `sort` takes none (nor do std.sort's
+`lower_bound` and `search`). Sort them with `sort_with` and a float's
+`total_order`, IEEE 754's
+total order, which places every float and a NaN last
+([SPEC](../SPEC.md#floats-in-order)):
+
+```rig
+sub main()
+  xs = [2.0, Float.nan(), -0.0, 1.0, 0.0]
+  !xs.sort_with(|a, b| a.total_order(?b) == .less)
+  print(xs)
+```
+
+```output
+[-0.0, 0.0, 1.0, 2.0, nan]
+```
+
+```rig reject
+sub main()
+  xs = [2.0, 1.0]
+  !xs.sort()
+```
+
+```error
+`sort[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too; sort floats with `!xs.sort_with(|a, b| a.total_order(?b) == .less)`
+```
+
+`sort` takes `T: Ord`, so its elements must be ordered:
+
+```rig reject
+obj Player
+  name: ?String
+  score: Int
+
+sub main()
+  team = [Player(name: "ann", score: 7)]
+  !team.sort()
+```
+
+```error
+`sort[Player]` cannot use `T = Player`: `Player` cannot be ordered; name `Ord` on its header: `obj Player: Ord`
 ```
 
 ## Table and Slot
@@ -3522,15 +3512,13 @@ and Printer](#order-hasher-and-printer)), for a sort by a key that is a
 `?String`:
 
 ```rig
-use std.sort
-
 obj City
   name: ?String
   pop: Int
 
 sub main()
   cities = [City(name: "Oslo", pop: 7), City(name: "Bern", pop: 1), City(name: "Lima", pop: 10)]
-  sort.sort_by(!cities, |a, b| a.name.order(?b.name) == .less)
+  !cities.sort_with(|a, b| a.name.order(?b.name) == .less)
   for c in cities
     print(c.name, c.pop)
 ```

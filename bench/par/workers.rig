@@ -13,7 +13,6 @@
 # state's share of the work for the last run of each.
 
 use std.par
-use std.sort
 use std.time
 
 CHECKERS = 4
@@ -142,7 +141,7 @@ sub main()
   for i in 0..ITEMS
     !weights.push(weight(i))
     !order.push(i)
-  sort.sort_by(!order, |?weights, a, b| weights[a] > weights[b] or weights[a] == weights[b] and a < b)
+  !order.sort_with(|?weights, a, b| weights[a] > weights[b] or weights[a] == weights[b] and a < b)
   best = List([0, 0, 0])
   checks = List([0, 0, 0])
   works: List[List[Int]] = List()

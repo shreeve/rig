@@ -1493,7 +1493,7 @@ cannot change `v` while a read view of it is still in use
 
 A slice `x[a..b]` is the same view, of
 part of `x`, and goes unwritten as an argument where `x` does:
-`total(w[1..3])` is `total(?w[1..3])`. *(built)* So `sort.sort(!v)` works on a `List` as it does on an array,
+`total(w[1..3])` is `total(?w[1..3])`. *(built)* So `!v.sort()` works on a `List` as it does on an array,
 and one `fun area(s: ?Shape)` serves a `Shape`, a `^Shape`, and a
 `*Shape`. A `String` gives a `?String`, its bytes, and that is its only
 read view: `?t`, a loop or pattern binding of a `String`, and a generic
@@ -1505,11 +1505,9 @@ it never converts where the text can be written, and nothing converts a
 `?String` to a `Static`. *(built)*
 
 ```rig
-use std.sort
-
 sub main()
   a = [3, 1, 2]
-  sort.sort(!a)
+  !a.sort()
   print(a)
 ```
 
@@ -1567,13 +1565,11 @@ cannot change `t` while a read view of it is still in use
 ```
 
 ```rig
-use std.sort
-
 sub main()
   v: List[Int] = List()
   !v.push(3)
   !v.push(1)
-  sort.sort(!v)
+  !v.sort()
   print(v[0], v[1])
 ```
 

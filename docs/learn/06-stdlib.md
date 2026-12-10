@@ -304,8 +304,8 @@ a count, copy it: `units.get("ada") ?? 0`.
 
 ## Putting them in order
 
-The report lists customers by units. `std.sort` orders a slice in place,
-and works on arrays and Lists alike:
+The report lists customers by units. A List sorts itself in place, as
+an array does, with no `use`; `std.sort` searches what is sorted:
 
 ```rig
 use std.sort
@@ -330,14 +330,14 @@ sub main()
   totals = List[Total]()
   for e in ?units.items()
     !totals.push(Total(who: e.key, units: e.value))
-  sort.sort_by(!totals, |a, b| a.units > b.units)
+  !totals.sort_with(|a, b| a.units > b.units)
   for t in ?totals
     print(t.who, t.units)
 
   sizes = List[Int]()
   for o in orders
     !sizes.push(o.qty)
-  sort.sort(!sizes)
+  !sizes.sort()
   print(sizes, sort.search(?sizes, 3), sort.search(?sizes, 9), sort.lower_bound(?sizes, 4))
 ```
 
@@ -348,30 +348,29 @@ bob 1
 [1, 2, 3, 5] 2 none 3
 ```
 
-`sort_by(!totals, less)` takes a write view of the list, and `less(a, b)`
+`!totals.sort_with(less)` takes a write view of the list, and `less(a, b)`
 says whether `a` belongs before `b`. The sort is stable, so `ada` and
-`cy`, tied at 5, stay in the order the map gave them. `sort(!sizes)`
-uses `<`. On a sorted slice, `search` finds an index by binary search, or
-`none`, and `lower_bound` gives the index where a value belongs.
+`cy`, tied at 5, stay in the order the map gave them. `!sizes.sort()`
+uses `<`, and `!xs.sort_by(key)` sorts by a key. On a sorted slice,
+`sort.search` finds an index by binary search, or `none`, and
+`sort.lower_bound` gives the index where a value belongs.
 
 `sort` takes `T: Ord`, so it refuses an element that has no order; the
-error says how to give one, `obj Total: Ord`. The word `sort_by` is how
+error says how to give one, `obj Total: Ord`. The word `sort_with` is how
 you give the order yourself:
 
 ```rig reject
-use std.sort
-
 obj Total
   who: ?String
   units: Int
 
 sub main()
   totals = [Total(who: "ada", units: 5)]
-  sort.sort(!totals)
+  !totals.sort()
 ```
 
 ```error
-`sort.sort[Total]` cannot use `T = Total`: `Total` cannot be ordered; name `Ord` on its header: `obj Total: Ord`
+`sort[Total]` cannot use `T = Total`: `Total` cannot be ordered; name `Ord` on its header: `obj Total: Ord`
 ```
 
 ## How long it took
@@ -629,7 +628,7 @@ program writes one map four ways:
 sub main()
   m = Map[String, Int].new()
   !m.put(String("ada"), 1)
-  print((!m).put_new(String("ada"), 2), m.get("ada"))
+  print((!m).put_if_absent(String("ada"), 2), m.get("ada"))
   print(!m.replace(String("ada"), 3), m.get("ada"))
   print(!m.take("ada"), m.len)
   name = String("bob")
@@ -646,7 +645,7 @@ false 1
 
 All four calls write the map, and all four say so with `!`. The word
 says the policy, which is what happens when the key is there already.
-`put` overwrites. `put_new` keeps the old value and says whether it
+`put` overwrites. `put_if_absent` keeps the old value and says whether it
 put. `replace` hands back the old value, and `take` removes the key and
 hands back its value. `ensure` is one more answer.
 
@@ -763,7 +762,7 @@ The same spread updates an object, `Net(retries: 0, ..slow)`, a copy of
 | read JSON | `json.parse(?src)!`, then `doc.kind(i)`, `doc.string(i)`, `doc.next(i)` |
 | count by key | `(!m).ensure(k, 0) += 1` |
 | keep each key once | `!s.add(k)` |
-| put in order | `sort.sort(!xs)`, `sort.sort_by(!xs, less)` |
+| put in order | `!xs.sort()`, `!xs.sort_with(less)` |
 | time a step | `time.Stopwatch.start()`, `sw.elapsed()`, `time.within(d, f)` |
 | draw at random | `random.Random.new(n)`, `!r.shuffle(!xs)` |
 | count past 64 bits | `bigint.BigInt.parse(s)!`, `a.add(b)`, `a < b` |
@@ -789,6 +788,6 @@ client. `BigInt` has no division.
 - [Tests that fail the same way twice](09-tests.md) tests a tool like
   this one, concurrent parts included.
 - [STD](../STD.md) documents every module in this chapter, and the rest:
-  `std.math`, `std.slices`, `std.par`, and `text.Interner`.
+  `std.math`, `std.par`, and `text.Interner`.
 - [SPEC §14](../../SPEC.md#14-modules) states how `use std.NAME` names a
   module.

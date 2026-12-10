@@ -382,8 +382,8 @@ arguments do not cross; a channel send, an actor's argument, and
 **std.** `Map[K: Hash, V]` and `Set[K: Hash]`, with the bound
 implied wherever the type is named; `sort`, `search`, `lower_bound`,
 `min`, `max`, `clamp` take `T: Ord`; `contains` and `index_of` take
-`T: Eq`; `abs` takes `T: Signed + Ord`. `sort_by` stays unbounded, and
-`sort_by_key` joins it. `BigInt` provides `Eq`, `Ord`, and `Hash`, with
+`T: Eq`; `abs` takes `T: Signed + Ord`. `sort_with` stays unbounded, and
+`sort_by` takes `K: Ord` of its key. `BigInt` provides `Eq`, `Ord`, and `Hash`, with
 its own `order`. Counting and summing any iterator wait for `Iter`, in
 Stage 3.
 

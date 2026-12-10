@@ -326,7 +326,7 @@ one is `?fun(A) -> R`, a callable view, and it reuses the second-class
 rules for views instead of adding closure lifetimes: the
 callee calls it and passes it on, and nothing stores it. The literal is
 written bare at the call, and its captures say what views it gets for
-the call: `sort.sort_by(!v[..], |a, b| a < b)`, or `each(?v, |!total, n| total +=
+the call: `!v[..].sort_with(|a, b| a < b)`, or `each(?v, |!total, n| total +=
 n)`, where the checker's ordinary same-call conflict check rejects
 `each(?total, |!total, n| ...)`. `fun(A) -> R` stays a plain function
 pointer, a value that copies and can be stored; `*fun` is the owned closure

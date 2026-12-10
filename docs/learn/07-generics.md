@@ -566,5 +566,5 @@ inside a generic body, text parameters, and objects are on the
   as a parameter.
 - [DESIGN, Per-instance checking](../DESIGN.md#per-instance-checking-bounds-and-apis)
   gives the reasons for checking each instance.
-- [STD, reduce](../STD.md#reduce) and `std.sort` show the generic
+- [STD, reduce](../STD.md#reduce) and a List's sorts show the generic
   functions the standard library offers.
