@@ -791,8 +791,10 @@ def makers(path, text, notes):
 def subject(path, text, notes):
     """The subject move: `A.f(first, rest...)` -> `recv.g(rest...)` by
     SUBJECT_MOVES, where `A` is bound to the module. `recv` is `first`
-    less a leading `?`, which stays in front (`?s.trim()`) only on a place
-    and before a method whose result views it, and a leading `!`, which
+    less a leading `?`, which stays in front only before a method whose
+    result views it, on a place (`?s.trim()`) or a chain after its root
+    (`?r.get().split(",")`; CHECK when the root is a call), and a slice
+    gets (`?w[1..].trim()`, `(?mk()[1..]).trim()`); and a leading `!`, which
     stays in front (`!xs.sort()`); it is in parentheses unless it is a
     name, a literal, or a chain of calls, fields, and indexes. A call may
     span lines, and one inside another's arguments moves too. A call
@@ -855,6 +857,8 @@ def subject(path, text, notes):
             # A template is text only where text is written: as a self,
             # it is made a String.
             recv = "String(" + recv + ")"
+        elif site["wrap"]:
+            recv = "(?" + recv + ")"
         elif not simple(recv):
             recv = "(" + recv + ")"
         rest = render(*site["rest"]).lstrip(" \t\r\n") if site["rest"] else ""
@@ -903,12 +907,24 @@ def subject_site(src, m, alias, old, new, arity, views, checked, notes):
         # A `?` before more than one operand, `?a if c else ?b`, or
         # before `o?`, stays with them, in parentheses.
         a += 1
-        if place(text[a:b]) and views:
+        if views and place(text[a:b]):
             sigil = "?"
+        elif views and not range_slice(text[a:b]) and root_end(text[a:b]) < b - a:
+            # A chain whose result may view a place, `?r.get().split(",")`,
+            # `?at(?r).name.trim()`, keeps its `?`; one from a call's
+            # result, a temporary, may not want it.
+            sigil = "?"
+            if text[a + root_end(text[a:b]) - 1] == ")":
+                note(notes, "CHECK", src, m.start(), f"`?{text[a:b]}.{new}(...)` keeps the `?` of a view of what the call gives: drop it if the call's result is a temporary")
     # A slice of a String is a view only with its `?`, `?t[1..]`, which
-    # an argument did not need.
-    if not sigil and place(text[a:b]) and text[a:b].endswith("]") and ".." in text[a:b][text[a:b].rfind("["):]:
-        sigil = "?"
+    # an argument did not need; a slice of a temporary takes it in
+    # parentheses, `(?mk()[1..]).trim()`.
+    wrap = False
+    if not sigil and range_slice(text[a:b]):
+        if place(text[a:b]):
+            sigil = "?"
+        elif simple(text[a:b]):
+            wrap = True
     if sigil == "!" and not place(text[a:b]):
         note(notes, "MANUAL", src, m.start(), f"{call} writes its first argument, which is its self now: write `!x.{new}(...)` on a place")
         return None
@@ -918,7 +934,7 @@ def subject_site(src, m, alias, old, new, arity, views, checked, notes):
     if checked:
         note(notes, "CHECK", src, m.start(), f"`{alias}.{old}(...)` is std's only where no local or parameter `{alias}` is in scope")
     rest = (args[1][0], close) if len(args) > 1 else None
-    return {"sigil": sigil, "recv": (a, b), "rest": rest, "new": new, "views": views, "end": close + 1}
+    return {"sigil": sigil, "recv": (a, b), "rest": rest, "new": new, "views": views, "wrap": wrap, "end": close + 1}
 
 
 NAME = re.compile(r"[@$]?[A-Za-z_]\w*|@")
@@ -995,6 +1011,27 @@ def chain(t, calls):
         else:
             break
     return i
+
+
+def range_slice(t):
+    """Whether `t` ends in a slice, `[1..]`."""
+    return t.endswith("]") and ".." in t[t.rfind("["):]
+
+
+def root_end(t):
+    """Where the root of the chain `t` ends: a name and a call of it, a
+    number, a literal, or a bracketed expression."""
+    m = NAME.match(t) or NUMBER.match(t)
+    if m:
+        i = m.end()
+        if t[i:i + 1] == "(":
+            i = bracket_end(t, i, "(", ")") or len(t)
+        return i
+    if t[:1] in "\"'`":
+        return literal_end(t, 0) or len(t)
+    if t[:1] in "([":
+        return bracket_end(t, 0, t[0], ")]"[t[0] == "["]) or len(t)
+    return len(t)
 
 
 def simple(t):

@@ -1348,6 +1348,48 @@ sub main()
   for i in 0..b.char_count()
     print(i)
 EOF
+cat >r9/chains.rig <<'EOF'
+use std.text
+
+obj R
+  name: String
+
+  fun get(?@) -> ?String
+    ?@name
+
+fun mk() -> String
+  String(" abc ")
+
+fun at(r: ?R) -> ?R
+  r
+
+sub main()
+  r = R(name: String(" x y "))
+  t = text.trim(?at(?r).name)
+  print(t, text.trim(mk()[1..]), text.trim(?mk()[1..]), text.contains(?r.get(), "x"))
+  for p in text.split(?r.get(), " ")
+    print(p)
+EOF
+cat >want-chains.rig <<'EOF'
+obj R
+  name: String
+
+  fun get(?@) -> ?String
+    ?@name
+
+fun mk() -> String
+  String(" abc ")
+
+fun at(r: ?R) -> ?R
+  r
+
+sub main()
+  r = R(name: String(" x y "))
+  t = ?at(?r).name.trim()
+  print(t, (?mk()[1..]).trim(), (?mk()[1..]).trim(), r.get().contains("x"))
+  for p in ?r.get().split(" ")
+    print(p)
+EOF
 cat >r9/options.rig.test <<'EOF'
 use std.text
 
@@ -1372,6 +1414,8 @@ out9=$(python3 "$M" --apply r9 2>&1)
 cmp -s r9/words.rig want-words.rig || fail "r9/words.rig: $(diff r9/words.rig want-words.rig)"
 cmp -s r9/trig.rig want-trig.rig || fail "r9/trig.rig: $(diff r9/trig.rig want-trig.rig)"
 cmp -s r9/sigils.rig want-sigils.rig || fail "r9/sigils.rig: $(diff r9/sigils.rig want-sigils.rig)"
+cmp -s r9/chains.rig want-chains.rig || fail "r9/chains.rig: $(diff r9/chains.rig want-chains.rig)"
+expect_has "$out9" "CHECK r9/chains.rig:17: \`?at(?r).name.trim(...)\` keeps the \`?\` of a view of what the call gives: drop it if the call's result is a temporary" "a chain from a call keeps its ?"
 expect_has "$(cat r9/options.rig.test)" '  print(" a ".trim())' "a case whose header has options after its output"
 expect_eq "$(cat r9/both.rig)" "$(printf 'use std.text\n\nfun f(text: ?String) -> Bool\n  text.contains(",")\n\nsub main()\n  print(" a ".trim(), f("a,b"))')" "a local text's own call is left"
 expect_has "$out9" "CHECK r9/both.rig:7: \`text.trim(...)\` is std's only where no local or parameter \`text\` is in scope" "a parameter named text"
@@ -1403,5 +1447,10 @@ expect_eq "$(cat run-trig.txt)" "12" "the migrated Trig-like program"
 expect_eq "$(cat run-sigils.txt)" "aa xy 2
 box
 0" "the migrated sigils program"
+(cd r9 && "$RIG" run chains.rig) >run-chains.txt 2>&1 || fail "r9/chains.rig: $(cat run-chains.txt)"
+expect_eq "$(cat run-chains.txt)" "x y abc abc true
+
+x
+y" "the migrated chains program"
 again9=$(python3 "$M" r9 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again9" "0 files would change" "a second run over round nine changes nothing"
