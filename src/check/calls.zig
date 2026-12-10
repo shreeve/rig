@@ -3901,7 +3901,7 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
                 // reads when it compiles.
                 .builtin => std.mem.eql(u8, self.text(ir.Builtin.name(e)), "variants") or std.mem.eql(u8, self.text(ir.Builtin.name(e)), "embed"),
                 // `U8(65)`: a constant integer as an integer type;
-                // `target.has(.avx2)`: a fact of the target.
+                // `target.has_feature(.avx2)`: a fact of the target.
                 .call => ExprCheck.constInt(self, e) != null or isTargetCall(self, e),
                 .not => isComptimeKnown(self, ir.get(e, .operand)),
                 .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"and", .@"or" => isComptimeKnown(self, ir.get(e, .left)) and isComptimeKnown(self, ir.get(e, .right)),
@@ -3933,7 +3933,7 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
 }
 
 /// A call of a function of `std.target` on constants,
-/// `target.has(.avx2)`: known at compile time, to Zig alone
+/// `target.has_feature(.avx2)`: known at compile time, to Zig alone
 /// (`SymbolFlags.per_target`).
 pub fn isTargetCall(self: *Checker, e: Sexp) bool {
     const callee = ir.Call.callee(e);

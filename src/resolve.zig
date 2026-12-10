@@ -277,7 +277,7 @@ const SymbolResolver = struct {
                     const m: rig.Marker = if (f.isKind(.fun) or f.isKind(.sub)) rig.markerOf(f) else .none;
                     if (m != .none) try self.ctx.errAt(rig.markNode(f), "`{s}` is an `extern zig` function, whose body is Zig code: it takes no `{s}`", .{ identAt(self.ctx.source, ir.get(f, .name)) orelse "", @tagName(m) });
                     try self.walk(d);
-                    // A function of `std.target`, `target.has(f)`: its value
+                    // A function of `std.target`, `target.has_feature(f)`: its value
                     // is a fact of the target, as `target.arch` is, and a
                     // call on constants is a constant.
                     if (f.isKind(.fun) and std.mem.eql(u8, self.ctx.name, "std.target")) {

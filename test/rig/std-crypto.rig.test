@@ -576,7 +576,7 @@ fail "crypto a key is private", "private"
   c = crypto.ChaCha20Poly1305.new([32 of 1])
   print(c.key[0])
 
-test "crypto key objects print no key", "ChaCha(…) XChaCha(…) Secret(…) Hmac(…)"
+test "crypto key objects print no key", "ChaCha20Poly1305(…) XChaCha20Poly1305(…) Secret(…) Hmac(…)"
   k: [32]U8 = [32 of 1]
   print(crypto.ChaCha20Poly1305.new(k), crypto.XChaCha20Poly1305.new(k), x25519.Secret.new(k), blake2s.Hmac.of(?k))
 
@@ -630,3 +630,15 @@ bomb "crypto mac length", "blake2s: a key holds at most 32 bytes"
   key: [33]U8 = [33 of 0]
   nob: [0]U8 = []
   print(blake2s.mac[16](key, nob)[0])
+
+fail "crypto renamed spellings", "2:12: no member `ChaCha` in module `crypto`; it is `crypto.ChaCha20Poly1305`, made by `crypto.ChaCha20Poly1305.new(key)`", "3:12: no member `XChaCha` in module `crypto`; it is `crypto.XChaCha20Poly1305`, made by `crypto.XChaCha20Poly1305.new(key)`", "4:29: no method `of` on type `std.crypto.ChaCha20Poly1305`; write `ChaCha20Poly1305.new(key)`", "5:19: `Secret.new` takes a key; a secret from the operating system's entropy is `Secret.random()`", "6:19: no method `of` on type `std.crypto.x25519.Secret`; a secret from bytes is `Secret.new(key)`", "9:8: no member `random` in module `crypto`; the operating system's entropy fills `b` with `crypto.fill_random(!b)`", "10:29: `seal` has no parameter `header`; the additional data the tag covers is `aad:`"
+  # Each spelling std gave up names the one it took.
+  a = crypto.ChaCha.of([32 of 1])
+  b = crypto.XChaCha.of([32 of 1])
+  c = crypto.ChaCha20Poly1305.of([32 of 1])
+  s = x25519.Secret.new()
+  t = x25519.Secret.of([32 of 1])
+  d = crypto.ChaCha20Poly1305.new([32 of 1])
+  buf: [4]U8 = [4 of 0]
+  crypto.random(!buf)
+  _ = d.seal(!buf, [12 of 0], header: buf)

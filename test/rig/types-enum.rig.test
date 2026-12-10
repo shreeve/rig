@@ -528,9 +528,9 @@ test "enum order explicit", '''
   print(a <= a, a >= a, a < a, a > a)
   print((Int(a) > Int(b)) == (a > b))
 
-fail "enum order generic builtin", "9:3: operator `<` orders a declared enum's values; the built-in enum `Arch` has no integer value", "13:7: operator `<` orders a plain enum's values; `Tag[Int]` is a generic enum, whose variants have no integer value", "13:14: operator `>=` orders a plain enum's values; `Tag[Int]` is a generic enum", "14:7: operator `>=` orders a declared enum's values; the built-in enum `Arch` has no integer value", "15:7: `max` takes two values of a type that provides `Ord`, or two floats, and `Arch` cannot be ordered", "16:7: `min` takes two values of a type that provides `Ord`, or two floats, and `Tag[Int]` cannot be ordered"
+fail "enum order generic builtin", "9:3: operator `<` orders a declared enum's values; the built-in enum `target.Arch` has no integer value", "13:7: operator `<` orders a plain enum's values; `Tag[Int]` is a generic enum, whose variants have no integer value", "13:14: operator `>=` orders a plain enum's values; `Tag[Int]` is a generic enum", "14:7: operator `>=` orders a declared enum's values; the built-in enum `target.Arch` has no integer value", "15:7: `max` takes two values of a type that provides `Ord`, or two floats, and `target.Arch` cannot be ordered", "16:7: `min` takes two values of a type that provides `Ord`, or two floats, and `Tag[Int]` cannot be ordered"
   # A generic enum has no order, even of bare variants only, nor has the
-  # built-in enum `Arch`, in an ordering or in `max` and `min`.
+  # built-in enum `target.Arch`, in an ordering or in `max` and `min`.
 
   enum Tag[T]
     a

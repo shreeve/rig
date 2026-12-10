@@ -1127,7 +1127,7 @@ pub const SymbolFlags = packed struct(u64) {
     /// A compile-time constant whose value Zig sets for the target it
     /// compiles for: a Zig-backed constant (`target.arch`), a module
     /// constant whose value names one, or a function of `std.target`
-    /// (`target.has`), whose call on constants is one. Rig knows its
+    /// (`target.has_feature`), whose call on constants is one. Rig knows its
     /// type, never its value, so its verdict is the same on every machine.
     per_target: bool = false,
     /// A function declared `inline fun`: it has no address, so it is only
@@ -4262,7 +4262,7 @@ pub const SemContext = struct {
     /// The module names `os.memory`: the program's root sets
     /// `Config.memory`, so its allocator counts what it hands out.
     reads_memory: bool = false,
-    /// The module names `task.workers`: the program may set how many
+    /// The module names `task.set_worker_count`: the program may set how many
     /// workers run, and start none, so they start at its first task, not
     /// as `main` starts (the program's root then sets no
     /// `Config.start_early`).
@@ -15384,7 +15384,10 @@ const TypePrinter = struct {
                 try a.print("sub({s}){s}", .{ try p.list(f.params), if (f.returns == ctx.types.void_id) "" else "!" })
             else
                 try a.print("fun({s}) -> {s}", .{ try p.list(f.params), try p.id(f.returns) }),
-            .nominal => |r| if (ctx.owns(r)) ctx.symbols.items[r.sym].name else try p.foreign(r.module_id, r.sym),
+            // std.target's enums are named through it (`resolve.addTargetEnum`).
+            .nominal => |r| if (r == ctx.builtins.arch or r == ctx.builtins.os or r == ctx.builtins.feature)
+                try a.print("target.{s}", .{symbolAt(ctx, r).name})
+            else if (ctx.owns(r)) ctx.symbols.items[r.sym].name else try p.foreign(r.module_id, r.sym),
             // Another module's generic type is named as this module spells
             // it (`lib.Wrap`).
             .parameterized_nominal => |pn| if (pn.sym == ctx.builtins.box and pn.args.len == 1)
@@ -17071,7 +17074,7 @@ fn scalarOf(ctx: *const SemContext, e: Sexp, depth: u32) ?ConstScalar {
 }
 
 /// The first name or `module.name` in `e` that is set for each target
-/// (`SymbolFlags.per_target`): `target.arch`, `target.has`, or a
+/// (`SymbolFlags.per_target`): `target.arch`, `target.has_feature`, or a
 /// constant whose value names one. Null when `e` names none.
 pub fn perTargetLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
     switch (e) {

@@ -2167,7 +2167,7 @@ code "task local spawns local", ".spawnLocal(peek, "
   t = peek(?n)&
   print(>t)
 
-test "task.workers takes effect only before the first task", seeds: 20, '''
+test "task.set_worker_count takes effect only before the first task", seeds: 20, '''
   true
   false
   false
@@ -2182,7 +2182,7 @@ test "task.workers takes effect only before the first task", seeds: 20, '''
   print(task.set_worker_count(0))
   print(>t)
 
-test "task.workers raises the workers a program runs on after its first task", "true 8 true false 8"
+test "task.set_worker_count raises the workers a program runs on after its first task", "true 8 true false 8"
   use std.task
   fun one() -> Int
     1
@@ -2225,7 +2225,7 @@ test "a task raises the workers, and every task runs once", "6400 true 16"
   sum = >a + >b
   print(sum, >r, task.worker_count())
 
-test "task.worker_count gives what task.workers set, before and after the first task", "3 3"
+test "task.worker_count gives what task.set_worker_count set, before and after the first task", "3 3"
   use std.task
   fun one() -> Int
     1
@@ -3408,3 +3408,7 @@ test "task that a local task's maker waits for may go on elsewhere", timeout: 60
     if >n != i
       print("wrong", i)
   print("done", c.n)
+
+fail "task workers renamed", "2:12: no member `workers` in module `task`; it is `task.set_worker_count(n)`"
+  use std.task
+  print(task.workers(2))

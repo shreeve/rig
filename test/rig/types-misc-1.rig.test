@@ -141,8 +141,8 @@ test "alias transparent", "6"
   x: UserId = 5
   print(next(x))
 
-fail "arch reserved", "3:6: `Arch` is a reserved built-in nominal name and cannot be redefined"
-  # `Arch` is a built-in type: a module cannot declare its own.
+test "arch of a module's own", ".intel"
+  # `Arch` is std.target's, `target.Arch`: a module may declare its own.
 
   enum Arch
     intel
@@ -150,7 +150,7 @@ fail "arch reserved", "3:6: `Arch` is a reserved built-in nominal name and canno
 
   print(Arch.intel)
 
-fail "arch variants", "5:14: no variant `amd64` on enum `Arch`", "8:19: `Int(x)` takes a declared enum's value; the built-in enum `Arch` has no integer value", "8:37: `Int(x)` takes a declared enum's value; the built-in enum `Endian` has no integer value", errors: 3
+fail "arch variants", "7:21: no variant `amd64` on enum `target.Arch`", "10:19: `Int(x)` takes a declared enum's value; the built-in enum `target.Arch` has no integer value", "10:44: `Int(x)` takes a declared enum's value; the built-in enum `Endian` has no integer value", errors: 3
   # `Arch`'s variants are Zig's names for the architectures, no others,
   # and like `Endian`'s they have no integer value.
 
@@ -162,8 +162,8 @@ fail "arch variants", "5:14: no variant `amd64` on enum `Arch`", "8:19: `Int(x)`
 
   print(pick(), Int(target.Arch.x86_64), Int(Endian.big))
 
-fail "os reserved", "3:6: `Os` is a reserved built-in nominal name and cannot be redefined"
-  # `Os` is a built-in type: a module cannot declare its own.
+test "os of a module's own", ".mac"
+  # `Os` is std.target's, `target.Os`: a module may declare its own.
 
   enum Os
     mac
@@ -171,7 +171,7 @@ fail "os reserved", "3:6: `Os` is a reserved built-in nominal name and cannot be
 
   print(Os.mac)
 
-fail "os variants", "7:12: no variant `darwin` on enum `Os`", "10:19: `Int(x)` takes a declared enum's value; the built-in enum `Os` has no integer value", "11:10: `Os.from_int(n)` takes a declared enum; the built-in enum `Os` has no integer value", "12:17: `$variants(T)` takes a declared enum; `Os` is a built-in enum", errors: 4
+fail "os variants", "7:19: no variant `darwin` on enum `target.Os`", "10:19: `Int(x)` takes a declared enum's value; the built-in enum `target.Os` has no integer value", "11:17: `target.Os.from_int(n)` takes a declared enum; the built-in enum `target.Os` has no integer value", "12:17: `$variants(T)` takes a declared enum; `target.Os` is a built-in enum", errors: 4
   # `Os`'s variants are Zig's names for the systems, no others, and like
   # `Arch`'s they have no integer value, so `Os` has no `from_int` and no
   # `$variants`.
@@ -191,8 +191,9 @@ test "target os is a variant", "true"
 
   print(target.os == .macos or target.os == .linux)
 
-fail "feature reserved", "3:6: `Feature` is a reserved built-in nominal name and cannot be redefined"
-  # `Feature` is a built-in type: a module cannot declare its own.
+test "feature of a module's own", ".fast"
+  # `Feature` is std.target's, `target.Feature`: a module may declare its
+  # own.
 
   enum Feature
     fast
@@ -200,7 +201,7 @@ fail "feature reserved", "3:6: `Feature` is a reserved built-in nominal name and
 
   print(Feature.fast)
 
-fail "feature variants", "7:17: no variant `avx3` on enum `Feature`", "10:19: `Int(x)` takes a declared enum's value; the built-in enum `Feature` has no integer value", "11:15: `Feature.from_int(n)` takes a declared enum; the built-in enum `Feature` has no integer value", "12:17: `$variants(T)` takes a declared enum; `Feature` is a built-in enum", errors: 4
+fail "feature variants", "7:24: no variant `avx3` on enum `target.Feature`", "10:19: `Int(x)` takes a declared enum's value; the built-in enum `target.Feature` has no integer value", "11:22: `target.Feature.from_int(n)` takes a declared enum; the built-in enum `target.Feature` has no integer value", "12:17: `$variants(T)` takes a declared enum; `target.Feature` is a built-in enum", errors: 4
   # `Feature`'s variants are Zig's names for the CPU features of x86-64
   # and arm64, no others, and like `Arch`'s they have no integer value,
   # so `Feature` has no `from_int` and no `$variants`.
@@ -215,7 +216,7 @@ fail "feature variants", "7:17: no variant `avx3` on enum `Feature`", "10:19: `I
   print($variants(target.Feature).len)
 
 test "target has a feature or not", "true"
-  # `target.has(f)` is a Bool the target sets: here, whichever it is.
+  # `target.has_feature(f)` is a Bool the target sets: here, whichever it is.
   use std.target
 
   print(target.has_feature(.avx2) or not target.has_feature(.avx2))
@@ -698,7 +699,7 @@ test "bitwise ops", '''
   print(a ^ b)
   print(a << 1)
 
-fail "builtin enum values", "5:14: `Endian.from_int(n)` takes a declared enum; the built-in enum `Endian` has no integer value", "6:12: `Arch.from_int(n)` takes a declared enum; the built-in enum `Arch` has no integer value", "7:17: `$variants(T)` takes a declared enum; `Endian` is a built-in enum", "8:17: `$variants(T)` takes a declared enum; `Arch` is a built-in enum", errors: 4
+fail "builtin enum values", "7:14: `Endian.from_int(n)` takes a declared enum; the built-in enum `Endian` has no integer value", "8:19: `target.Arch.from_int(n)` takes a declared enum; the built-in enum `target.Arch` has no integer value", "9:17: `$variants(T)` takes a declared enum; `Endian` is a built-in enum", "10:17: `$variants(T)` takes a declared enum; `target.Arch` is a built-in enum", errors: 4
   # The built-in enums `Endian` and `Arch` have no payloads, but no
   # integer values either (`Arch`'s variants are Zig's), so neither has
   # `from_int` or `$variants`, as neither converts with `Int(x)`.

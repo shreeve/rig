@@ -266,9 +266,9 @@ test "http responses", seeds: 20, '''
   204 - 
   200 application/json {"a":1}
 '''
-  # `ok` takes the body it is given; a response's type is an `http.Type`,
-  # a named one or `.other(text)`, written as given, and an empty one
-  # sends none.
+  # `text` copies the body it is given; a response's type is an
+  # `http.ContentType`, a named one or `.other(text)`, written as given,
+  # and an empty one sends none.
   use std.text
 
   fun kind_of(path: ?String) -> http.ContentType
@@ -409,7 +409,7 @@ test "http answers 500 for what it cannot send", seeds: 20, '''
     print(path, ?got[9..12], text.trim(?got[at..]))
   _ = <t.cancel() catch -1
 
-fail "http type misspelled", "no variant `jsno` on enum `http.Type`"
+fail "http type misspelled", "no variant `jsno` on enum `http.ContentType`"
   r = http.Response(status: 200, type: .jsno, body: String())
   print(r.status)
 
@@ -779,3 +779,11 @@ fail "http serve takes a listener", "`http.serve` takes connections on a `net.Li
     0
 
   _ = run()
+
+fail "http renamed spellings", "2:8: no member `ok` in module `http`; a 200 response of plain text is `http.text(body)`", "3:18: no type `Type` in module `http`; a response's content type is an `http.ContentType`"
+  fun ok() -> http.Response
+    http.ok(String("hi"))
+  fun kind(t: http.Type) -> Bool
+    true
+
+  print(ok().status)
