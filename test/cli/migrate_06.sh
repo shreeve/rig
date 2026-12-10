@@ -912,6 +912,40 @@ sub main()
   print(text.split("a,b", ",").count())
 ```
 EOF
+cat >r6/sigils.rig <<'EOF'
+use std.text
+
+sub main()
+  a = String(" aa ")
+  b = String("b")
+  c = true
+  w = String(" xy ")
+  bx = ^String(" box ")
+  print(text.trim(?a if c else ?b), text.trim(w[1..]), text.char_count(w[..2]))
+  print(text.trim(?bx))
+  for i in 0..text.char_count(b)
+    print(i)
+EOF
+cat >want-sigils.rig <<'EOF'
+sub main()
+  a = String(" aa ")
+  b = String("b")
+  c = true
+  w = String(" xy ")
+  bx = ^String(" box ")
+  print((?a if c else ?b).trim(), ?w[1..].trim(), ?w[..2].char_count())
+  print(?bx.trim())
+  for i in 0..b.char_count()
+    print(i)
+EOF
+cat >r6/options.rig.test <<'EOF'
+use std.text
+
+test "after options", release: true, '''
+  a
+'''
+  print(text.trim(" a "))
+EOF
 cat >moves.py <<'EOF'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("m", sys.argv[1])
@@ -927,6 +961,8 @@ EOF
 out6=$(python3 "$M" --apply r6 2>&1)
 cmp -s r6/words.rig want-words.rig || fail "r6/words.rig: $(diff r6/words.rig want-words.rig)"
 cmp -s r6/trig.rig want-trig.rig || fail "r6/trig.rig: $(diff r6/trig.rig want-trig.rig)"
+cmp -s r6/sigils.rig want-sigils.rig || fail "r6/sigils.rig: $(diff r6/sigils.rig want-sigils.rig)"
+expect_has "$(cat r6/options.rig.test)" '  print(" a ".trim())' "a case whose header has options after its output"
 expect_eq "$(cat r6/both.rig)" "$(printf 'use std.text\n\nfun f(text: ?String) -> Bool\n  text.contains(",")\n\nsub main()\n  print(" a ".trim(), f("a,b"))')" "a local text's own call is left"
 expect_has "$out6" "CHECK r6/both.rig:7: \`text.trim(...)\` is std's only where no local or parameter \`text\` is in scope" "a parameter named text"
 expect_has "$out6" "MANUAL r6/manual.rig:2: \`use std.text.trim\` names no module: \`trim\` is a method now, \`x.trim(...)\`; drop the \`use\`" "a use of a member"
@@ -953,5 +989,9 @@ a,b , c text.trim(s) true 5 text.trim(s)
 true true" "the migrated words program"
 (cd r6 && "$RIG" run trig.rig) >run-trig.txt 2>&1 || fail "r6/trig.rig: $(cat run-trig.txt)"
 expect_eq "$(cat run-trig.txt)" "12" "the migrated Trig-like program"
+(cd r6 && "$RIG" run sigils.rig) >run-sigils.txt 2>&1 || fail "r6/sigils.rig: $(cat run-sigils.txt)"
+expect_eq "$(cat run-sigils.txt)" "aa xy 2
+box
+0" "the migrated sigils program"
 again6=$(python3 "$M" r6 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again6" "0 files would change" "a second run over round six changes nothing"

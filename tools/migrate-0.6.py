@@ -320,11 +320,13 @@ def test_cases(lines):
             out.append(None)
             head = line.rstrip()
             # A result that opens a text block, whose text starts on the
-            # next line: an odd count of the quotes the header ends with
-            # (a result of one line holds both of its own).
-            if head.endswith(QUOTES) and head.count(head[-3:]) % 2 == 1:
+            # next line: an odd count of its quotes in the header, which
+            # options may follow (a result of one line holds both of its
+            # own).
+            opened = next((q for q in QUOTES if head.count(q) % 2 == 1), None)
+            if opened:
                 k += 1
-                while k < len(lines) and lines[k].rstrip() != head[-3:]:
+                while k < len(lines) and lines[k].rstrip() != opened:
                     out.append(None)
                     k += 1
                 if k < len(lines):
@@ -752,7 +754,8 @@ def subject(path, text, notes):
             if not table:
                 continue
             checked = rebinds(src, u, alias)
-            pattern = r"(?<![\w.@$])" + re.escape(alias) + r"[ \t]*\.[ \t]*(" + "|".join(map(re.escape, table)) + r")\b"
+            # Not a field (`e.text.trim`), but after a range's `..`.
+            pattern = r"(?<![\w@$])(?:(?<=\.\.)|(?<!\.))" + re.escape(alias) + r"[ \t]*\.[ \t]*(" + "|".join(map(re.escape, table)) + r")\b"
             for m in src.finditer(pattern, u):
                 old = m.group(1)
                 new, arity, views = table[old]
@@ -841,10 +844,16 @@ def subject_site(src, m, alias, old, new, arity, views, checked, notes):
     sigil = ""
     if text[a] == "!" and text[a + 1:a + 2] != "=":
         sigil, a = "!", a + 1
-    elif text[a] == "?" and text[a + 1:a + 2] != "?":
+    elif text[a] == "?" and text[a + 1:a + 2] != "?" and simple(text[a + 1:b]):
+        # A `?` before more than one operand, `?a if c else ?b`, or
+        # before `o?`, stays with them, in parentheses.
         a += 1
-        if views and place(text[a:b]):
+        if place(text[a:b]) and views:
             sigil = "?"
+    # A slice of a String is a view only with its `?`, `?t[1..]`, which
+    # an argument did not need.
+    if not sigil and place(text[a:b]) and text[a:b].endswith("]") and ".." in text[a:b][text[a:b].rfind("["):]:
+        sigil = "?"
     if sigil == "!" and not place(text[a:b]):
         note(notes, "MANUAL", src, m.start(), f"{call} writes its first argument, which is its self now: write `!x.{new}(...)` on a place")
         return None
