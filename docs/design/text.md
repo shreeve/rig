@@ -48,8 +48,8 @@ bytes.
 
 | Word | Means | Spelled | Cost |
 |---|---|---|---|
-| `len` | how many elements a container stores: bytes for a String, elements for a List | a field: `s.len`, `v.len` | stored, instant |
-| `size` | how much space one thing takes, in its module's unit | `d.size`, `utf8.size(r)`, `utf8.rune_size(s, i)`, `utf16.size(r)` | instant |
+| `len` | how many elements a container stores: bytes for a String, elements for a List | a field: `s.len`, `v.len`; of one rune, the bytes or units it encodes to, `utf8.len(r)`, `utf16.len(r)` | stored, instant |
+| `size` | how much space one thing takes, in its module's unit | `d.size`, `utf8.rune_size(s, i)` | instant |
 | `count` | found by scanning; always names its unit | a call: `utf8.rune_count(s)`, `utf16.unit_count(s)`, `s.char_count()` | scans the text |
 
 A field is known; a call does work. So bytes, which a string stores, are
@@ -187,7 +187,7 @@ std.utf8](../STD.md#stdutf8).
 `obj Decoded(rune: Int, size: Int)`: the rune, and the bytes it took
 where it was read.
 
-Think of `i` as a cursor between bytes: `rune_after(s, i)` reads the
+Think of `i` as a cursor between bytes: `rune_at(s, i)` reads the
 rune just after it, `rune_before(s, i)` the rune just before it, and the
 cursor moves by `d.size`:
 
@@ -196,7 +196,7 @@ use std.utf8
 
 sub main()
   s = "h\u{e9}"
-  d = utf8.rune_after(s, 1)
+  d = utf8.rune_at(s, 1)
   print(d.rune, d.size)
   b = utf8.rune_before(s, s.len)
   print(b.rune, b.size)
@@ -209,7 +209,7 @@ sub main()
 
 **Invalid input never stops a reader.** A byte that starts no valid
 sequence reads as `Decoded(0xFFFD, 1)`, so a loop moves past one bad byte
-at a time; reading at the end (`rune_after` at `s.len`, `rune_before` at
+at a time; reading at the end (`rune_at` at `s.len`, `rune_before` at
 0) gives `Decoded(0xFFFD, 0)`. `s.runes()` and `rune_count` count each
 such byte as one rune. `!s.append_rune(r)` writes U+FFFD for a value that
 is not a rune (a surrogate, a negative, or over 0x10FFFF). A byte index outside
@@ -240,8 +240,8 @@ sub main()
   s = "a\u{1f600}b"
   print(s.len, utf16.unit_count(s))
   print(utf16.byte_index(s, -1), utf16.byte_index(s, 1), utf16.byte_index(s, 2), utf16.byte_index(s, 3), utf16.byte_index(s, 9))
-  p = utf16.pair_from_rune(0x1f600)
-  print(p.hi, p.lo, utf16.rune_from_pair(p.hi, p.lo))
+  p = utf16.encode_rune(0x1f600)
+  print(p.hi, p.lo, utf16.decode_rune(p.hi, p.lo))
 ```
 
 ```output
@@ -264,7 +264,7 @@ identifiers tsc reads. Every table names its Unicode version.
 use std.unicode
 
 sub main()
-  print(unicode.VERSION, unicode.is_id_start(0x4e2d), unicode.is_id_start(0x30), unicode.is_id_continue(0x30))
+  print(unicode.version, unicode.is_id_start(0x4e2d), unicode.is_id_start(0x30), unicode.is_id_continue(0x30))
   print(unicode.is_space(0x3000), unicode.is_space(0xfeff), unicode.width(0x4e2d), unicode.width(0x301))
 ```
 

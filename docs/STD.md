@@ -60,30 +60,31 @@ never read as the library's.
 ## std.math
 
 Number helpers, written in Rig. Like the operators, they panic on
-overflow. `abs` and `pow` are generic: each call is checked for its
-type, as any generic call is. The larger and the smaller of two values,
+overflow. `pow` is generic: each call is checked for its
+type, as any generic call is. A number's magnitude and a float's whole
+parts are the number's own methods, with no `use`: `x.abs()`,
+`x.floor()`, `x.ceil()`, and `x.trunc()` (below). The larger and the smaller of two values,
 and a value held between bounds, are the built-in functions `max(a, b)`,
 `min(a, b)`, and `clamp(x, lo, hi)`, which need no `use`
 ([SPEC](../SPEC.md#max-min-and-clamp)).
 
 | Function | Result |
 |---|---|
-| `abs[T: Signed](x: T) -> T` | `x` without its sign, for a signed number type or `Float`; a Float's zero comes back as `+0.0`; panics on a type's minimum integer (`Int.min`) |
 | `gcd(a: Int, b: Int) -> Int` | the greatest common divisor, never negative; `gcd(0, 0)` is 0; panics when `a` or `b` is `Int.min` |
 | `pow[T: Copy + Num](base: T, power: T) -> T` | `base` to the power `power`, for any number type. An integer's is found by squaring and panics on overflow as `*` does; a negative `power` gives 1 divided by `base` to the power `-power`, truncated as `/` truncates: 1 for `base` 1, 1 or -1 for `base` -1, and 0 for any other but 0, which panics as dividing by 0 does. A float's is Zig's `std.math.pow`, below |
 | `mod(a: Int, b: Int) -> Int` | the floored remainder, with the sign of `b`; panics when `b` is 0 |
-| `PI`, `E` | the Float constants |
+| `pi`, `e` | the Float constants |
 
 ```rig
 use std.math
 
 sub main()
-  print(math.abs(-7), math.abs(-0.5), clamp(15, 0, 10), clamp(-3, 0, 10))
+  print((-7).abs(), (-0.5).abs(), clamp(15, 0, 10), clamp(-3, 0, 10))
   print(min(4, 2), 1.5.max(2.5), min("pear", "fig"))
   print(math.gcd(-12, 18), math.gcd(0, 0))
   print(math.pow(3, 4), math.pow(2, -1), math.pow(-1, -3))
   print(-7 % 3, math.mod(-7, 3), math.mod(7, -3))
-  print(math.PI > 3.14, math.E < 2.72)
+  print(math.pi > 3.14, math.e < 2.72)
 ```
 
 ```output
@@ -100,7 +101,15 @@ A float's comparisons are its own methods too, since a float provides
 no `Ord`: `x.min(y)` and `x.max(y)`, where a NaN loses to a number, as
 it does in the built-ins `min(a, b)` and `max(a, b)`, `x.clamp(lo,
 hi)`, and `x.total_order(?y)`, IEEE 754's total order, which places
-every float, NaN too ([SPEC](../SPEC.md#floats-in-order)).
+every float, NaN too ([SPEC](../SPEC.md#floats-in-order)). A number's
+magnitude, a float's whole parts, and its bits are its own methods:
+
+| Method | Result |
+|---|---|
+| `x.abs()` | `x` without its sign, of a signed integer type or a float: a float's `-0.0` gives `0.0` and a NaN stays one; an integer type's minimum (`Int.min`) panics, its magnitude past the type's range |
+| `x.floor()`, `x.ceil()` | of a float: the largest whole number not above `x`, and the smallest not below it |
+| `x.trunc()` | of a float: `x` rounded toward zero, keeping its sign (`(-0.5).trunc()` is `-0.0`) |
+| `x.bits()` | of a float: its IEEE 754 bits, a `U64` (a `U32` for an `F32`); `Float.from_bits(u)` reads them back |
 
 Float functions, from Zig's. They follow IEEE 754: a result out of
 range is an infinity, and an undefined one (the square root of a
@@ -109,12 +118,9 @@ negative number) is NaN, which equals nothing, itself included.
 | Function | Result |
 |---|---|
 | `sqrt(x: Float) -> Float` | the square root |
-| `floor(x: Float) -> Float` | the largest whole number not above `x` |
-| `ceil(x: Float) -> Float` | the smallest whole number not below `x` |
-| `trunc(x: Float) -> Float` | `x` rounded toward zero, keeping its sign (`trunc(-0.5)` is `-0.0`) |
 | `copysign(x: Float, sign: Float) -> Float` | the magnitude of `x` with the sign of `sign`, a zero's or a NaN's included |
 | `exp(x: Float) -> Float` | e to the power `x` |
-| `ln(x: Float) -> Float` | the natural logarithm |
+| `log(x: Float) -> Float` | the natural logarithm |
 | `log2(x: Float) -> Float` | the base-2 logarithm |
 | `sin(x: Float) -> Float`, `cos(x: Float) -> Float` | the sine and cosine of `x` radians |
 | `pow(x, y)` of floats | `x` to the power `y`, by Zig's `std.math.pow`, with C's answers for zeros, infinities, and NaN: 1 for a `y` of 0, even for a NaN `x`; an infinity for a zero `x` and a negative `y`. Elsewhere it can differ from C's `pow` in the last digits |
@@ -123,11 +129,11 @@ negative number) is NaN, which equals nothing, itself included.
 use std.math
 
 sub main()
-  print(math.sqrt(2.0) > 1.414, math.floor(-2.5), math.ceil(-2.5))
-  print(math.exp(0.0), math.ln(math.E))
-  print(math.cos(math.PI), math.pow(2.0, 0.5) == math.sqrt(2.0))
-  print(Int(math.floor(7.9)))
-  print(math.abs(-0.0), math.trunc(-2.7), math.copysign(3.0, -1.0), math.log2(8.0))
+  print(math.sqrt(2.0) > 1.414, (-2.5).floor(), (-2.5).ceil())
+  print(math.exp(0.0), math.log(math.e))
+  print(math.cos(math.pi), math.pow(2.0, 0.5) == math.sqrt(2.0))
+  print(Int(7.9.floor()))
+  print((-0.0).abs(), (-2.7).trunc(), math.copysign(3.0, -1.0), math.log2(8.0))
 ```
 
 ```output
@@ -3263,7 +3269,7 @@ owns; and `append_rune` grows its self.
 | `s.index_of(x: ?String) -> Int?` | the byte offset of the first occurrence of `x` in `s`, or `none`; 0 for `""`; an `x` of two bytes or more is found by testing 16 places at once for two of its bytes, then comparing the whole of `x` at each place both match |
 | `s.last_index_of(x: ?String) -> Int?` | the byte offset of the last occurrence, or `none`; `s.len` for `""` |
 | `s.ascii_upper() -> String`, `s.ascii_lower() -> String` | a copy of `s` with its ASCII letters in upper, or lower, case and every other byte as it is: case is ASCII's only (`"é"` stays `"é"`) |
-| `s.runes()` | the runes of `s`, each an `Int`, in order, a byte that is not UTF-8 one U+FFFD, as `utf8.rune_after` reads them ([std.utf8](#stdutf8)) |
+| `s.runes()` | the runes of `s`, each an `Int`, in order, a byte that is not UTF-8 one U+FFFD, as `utf8.rune_at` reads them ([std.utf8](#stdutf8)) |
 | `!s.append_rune(r: Int)` | appends the UTF-8 bytes of the rune `r`, one to four, or of U+FFFD when `r` is not a rune: a negative, a surrogate, or past 0x10FFFF |
 
 A view a method returns keeps its self read-only while it lives, as
@@ -3704,18 +3710,17 @@ how runes fit with bytes, units, and chars.
 | Name | Meaning | Go |
 |---|---|---|
 | `Decoded` | a rune read from a `?String`: its `rune: Int`, and the `size: Int` in bytes it took there | |
-| `REPLACEMENT` | 0xFFFD, read in place of a byte that is not UTF-8, and written in place of a value that is not a rune | `RuneError` |
-| `RUNE_SELF` | 0x80: a byte below it is a whole rune | `RuneSelf` |
-| `rune_after(s: ?String, i: Int) -> Decoded` | the rune just after the cursor `i`, whose sequence starts at `i` | `DecodeRuneInString(s[i:])` |
+| `replacement` | 0xFFFD, read in place of a byte that is not UTF-8, and written in place of a value that is not a rune; a byte below 0x80 is a whole rune (Go's `RuneSelf`) | `RuneError` |
+| `rune_at(s: ?String, i: Int) -> Decoded` | the rune just after the cursor `i`, whose sequence starts at `i` | `DecodeRuneInString(s[i:])` |
 | `rune_before(s: ?String, i: Int) -> Decoded` | the rune just before the cursor `i`, whose sequence ends at `i` | `DecodeLastRuneInString(s[:i])` |
 | `rune_size(s: ?String, i: Int) -> Int?` | the size in bytes, 1 to 4, of the valid rune that starts at `i`, or `none` when the bytes there are not valid UTF-8 or `i` is `s.len` | |
-| `size(r: Int) -> Int?` | the bytes, 1 to 4, that `r` takes in UTF-8, or `none` when `r` is not a rune: a negative, a surrogate, or past 0x10FFFF | `RuneLen` |
+| `len(r: Int) -> Int?` | the bytes, 1 to 4, that `r` takes in UTF-8, or `none` when `r` is not a rune: a negative, a surrogate, or past 0x10FFFF | `RuneLen` |
 | `rune_count(s: ?String) -> Int` | the runes of `s`, each bad byte counted as one | `RuneCountInString` |
 | `is_valid(s: ?String) -> Bool` | whether `s` is well-formed UTF-8 | `ValidString` |
 | `is_ascii(s: ?String) -> Bool` | whether every byte of `s` is below 0x80 | |
 | `ascii_end(s: ?String, i: Int) -> Int` | the index of the first byte at or after the cursor `i` that is 0x80 or more, or `s.len`: `s[i..ascii_end(s, i)]` is the run of ASCII from `i`, each byte a whole rune | |
-| `Decoder.new() -> Decoder` | a streaming decoder, fed a byte at a time, for text that arrives in pieces; an ill-formed sequence reads as one `REPLACEMENT` per maximal subpart, as Unicode recommends and terminals do (Ghostty's DFA), where `rune_after` reads one per bad byte, as Go does | |
-| `!d.next(b: U8) -> Int?` | the rune byte `b` completes, `REPLACEMENT` where a sequence is ill-formed, or `none` while one is under way; after a `REPLACEMENT` with `d.retry` true, feed `b` again, as the start of what follows | |
+| `Decoder.new() -> Decoder` | a streaming decoder, fed a byte at a time, for text that arrives in pieces; an ill-formed sequence reads as one `replacement` per maximal subpart, as Unicode recommends and terminals do (Ghostty's DFA), where `rune_at` reads one per bad byte, as Go does | |
+| `!d.next(b: U8) -> Int?` | the rune byte `b` completes, `replacement` where a sequence is ill-formed, or `none` while one is under way; after a `replacement` with `d.retry` true, feed `b` again, as the start of what follows | |
 | `d.pending() -> Bool` | whether a sequence is under way | |
 
 **Building blocks.** Two functions serve the text modules, which share
@@ -3736,7 +3741,7 @@ test/cli/text_go.sh` asks Go again, when it is installed).
   byte, a truncated or overlong sequence, an encoded surrogate, or
   anything past U+10FFFF), the result is `Decoded(rune: 0xFFFD, size: 1)`,
   so a reader steps over one byte.
-- **Size 0:** where there is nothing to read, `rune_after(s, s.len)`
+- **Size 0:** where there is nothing to read, `rune_at(s, s.len)`
   and `rune_before(s, 0)`, the empty `?String` included, the result is
   `Decoded(rune: 0xFFFD, size: 0)`.
 - `rune_before` gives size 1 when the bytes behind `i` do not form one
@@ -3744,14 +3749,14 @@ test/cli/text_go.sh` asks Go again, when it is installed).
 - An index outside 0 to `s.len` panics, as indexing does.
 
 A valid U+FFFD in the text reads with its size, 3, so the size tells it
-from an error, while `utf8.size(REPLACEMENT)` is always 3:
+from an error, while `utf8.len(utf8.replacement)` is always 3:
 
 ```rig
 use std.utf8
 
 sub main()
   for s in ["", "\u{fffd}", "\xe2\x82", "\xed\xa0\x80", "\x80\x80\x80\x80\x80"]
-    a = utf8.rune_after(s, 0)
+    a = utf8.rune_at(s, 0)
     b = utf8.rune_before(s, s.len)
     print(s.len, a.rune, a.size, b.rune, b.size, utf8.rune_count(s), utf8.is_valid(s))
 ```
@@ -3764,7 +3769,7 @@ sub main()
 5 65533 1 65533 1 5 false
 ```
 
-`rune_after` and `rune_before` read in either direction. Bad bytes read
+`rune_at` and `rune_before` read in either direction. Bad bytes read
 one at a time, so a reader always moves; here reading back from the end
 gives the runes read forward:
 
@@ -3775,14 +3780,14 @@ sub main()
   s = "a\u{e9}\u{20ac}\xff\u{1f600}"
   i = 0
   while i < s.len
-    d = utf8.rune_after(s, i)
+    d = utf8.rune_at(s, i)
     print(d.rune, d.size)
     i += d.size
   while i > 0
     d = utf8.rune_before(s, i)
     print(d.rune, d.size)
     i -= d.size
-  print(utf8.rune_after(s, s.len).size, utf8.rune_size(s, 1) ?? 0, utf8.rune_size(s, 2) ?? 0, utf8.rune_size(s, 6) ?? 0)
+  print(utf8.rune_at(s, s.len).size, utf8.rune_size(s, 1) ?? 0, utf8.rune_size(s, 2) ?? 0, utf8.rune_size(s, 6) ?? 0)
 ```
 
 ```output
@@ -3821,7 +3826,7 @@ sub main()
   while i < s.len
     j = utf8.ascii_end(s, i)
     print(i, j, s[i..j])
-    i = j + utf8.rune_after(s, j).size if j < s.len else j
+    i = j + utf8.rune_at(s, j).size if j < s.len else j
   t = "a\u{e9}\u{1f600}\xff"
   print(utf8.rune_count(t), utf16.unit_count(t), utf8.ascii_end(s, s.len))
 ```
@@ -3832,7 +3837,7 @@ sub main()
 4 5 13
 ```
 
-`s.runes()` gives each rune of a String, as `rune_after` reads them
+`s.runes()` gives each rune of a String, as `rune_at` reads them
 (Go's `for _, r := range s`), and `!s.append_rune(r)` writes runes back,
 a value that is not a rune as U+FFFD (Go's `AppendRune`):
 
@@ -3846,7 +3851,7 @@ sub main()
   !out.append_rune(0xD800)
   print(out, out.len, ?out == "\u{e9}t\u{e9}\u{fffd}\u{fffd}", utf8.is_ascii(?out))
   for r in [0x41, 0xe9, 0x20ac, 0x1f600, 0xd800, 0x110000, -1]
-    print(r, utf8.size(r) ?? -1)
+    print(r, utf8.len(r) ?? -1)
 ```
 
 ```output
@@ -3875,14 +3880,14 @@ one U+FFFD.
 | Name | Meaning | Go |
 |---|---|---|
 | `Pair` | the two units of a rune from U+10000 up: `hi: Int` and `lo: Int` | |
-| `size(r: Int) -> Int?` | the units `r` takes, 1 or 2, or `none` when `r` is not a rune | `utf16.RuneLen` |
+| `len(r: Int) -> Int?` | the units `r` takes, 1 or 2, or `none` when `r` is not a rune | `utf16.RuneLen` |
 | `unit_count(s: ?String) -> Int` | the units of the UTF-8 text `s`: JavaScript's `length` of the same text | |
 | `byte_index(s: ?String, units: Int) -> Int` | the byte where `units` units into `s` falls; a unit inside a pair lands after its rune, 0 or less gives 0, and a count past the end gives `s.len` | |
 | `is_surrogate(u: Int) -> Bool` | whether `0xD800 <= u < 0xE000` | `utf16.IsSurrogate` |
 | `is_high_surrogate(u: Int) -> Bool` | whether `0xD800 <= u < 0xDC00`, the first unit of a pair | |
 | `is_low_surrogate(u: Int) -> Bool` | whether `0xDC00 <= u < 0xE000`, the second unit of a pair | |
-| `rune_from_pair(hi: Int, lo: Int) -> Int` | the rune a pair encodes, or 0xFFFD when `hi` is not a high surrogate or `lo` not a low one | `utf16.DecodeRune` |
-| `pair_from_rune(r: Int) -> Pair` | the pair that encodes `r`, or `Pair(hi: 0xFFFD, lo: 0xFFFD)` when `r` needs none | `utf16.EncodeRune` |
+| `decode_rune(hi: Int, lo: Int) -> Int` | the rune a pair encodes, or 0xFFFD when `hi` is not a high surrogate or `lo` not a low one | `utf16.DecodeRune` |
+| `encode_rune(r: Int) -> Pair` | the pair that encodes `r`, or `Pair(hi: 0xFFFD, lo: 0xFFFD)` when `r` needs none | `utf16.EncodeRune` |
 
 `byte_index` undoes `unit_count`: at each rune boundary `i`,
 `byte_index(s, unit_count(s[..i]))` is `i`.
@@ -3895,12 +3900,12 @@ sub main()
   print(s.len, utf16.unit_count(s), utf16.unit_count("a\xffb"))
   for u in [0, 1, 2, 3, 8, 20]
     print(u, utf16.byte_index(s, u))
-  print(utf16.size(0x41) ?? 0, utf16.size(0x1f600) ?? 0, utf16.size(0xd800) ?? 0)
-  p = utf16.pair_from_rune(0x1f600)
-  q = utf16.pair_from_rune(0x41)
+  print(utf16.len(0x41) ?? 0, utf16.len(0x1f600) ?? 0, utf16.len(0xd800) ?? 0)
+  p = utf16.encode_rune(0x1f600)
+  q = utf16.encode_rune(0x41)
   print(p.hi, p.lo, q.hi, q.lo, utf16.is_surrogate(p.hi))
   print(utf16.is_high_surrogate(p.hi), utf16.is_low_surrogate(p.hi), utf16.is_low_surrogate(p.lo))
-  print(utf16.rune_from_pair(0xd83d, 0xde00), utf16.rune_from_pair(0xde00, 0xd83d))
+  print(utf16.decode_rune(0xd83d, 0xde00), utf16.decode_rune(0xde00, 0xd83d))
 ```
 
 ```output
@@ -3922,14 +3927,14 @@ The case `utf16 go` of `test/rig/std-misc.rig.test` runs Go's `unicode/utf16` te
 ## std.unicode
 
 Properties of one rune, from the Unicode Character Database of the
-version in `unicode.VERSION`, 17.0.0. `width(r)` is the columns `r`
+version in `unicode.version`, 17.0.0. `width(r)` is the columns `r`
 takes in a terminal, by the rules of Ghostty's tables: 0 for a control,
 a line or paragraph separator, a surrogate, a nonspacing or enclosing
 mark, a Hangul vowel or trailing consonant, and a default-ignorable rune
 but the soft hyphen; 2 for an East Asian Wide or Fullwidth rune
 ([UAX #11](https://unicode.org/reports/tr11/)), a regional indicator,
 and the two- and three-em dashes; else 1. The identifier classes are of
-`unicode.ID_VERSION`, 15.1.0, the version of TypeScript's scanner, so a
+`unicode.id_version`, 15.1.0, the version of TypeScript's scanner, so a
 scanner built on them reads the identifiers tsc reads. They are those of
 [UAX #31](https://unicode.org/reports/tr31/): `is_id_start(r)` is
 ID_Start (letters, letter numbers, and Other_ID_Start) and
@@ -3944,8 +3949,8 @@ has no property.
 
 | Name | Meaning |
 |---|---|
-| `VERSION` | the Unicode version of every property but the identifier classes, `"17.0.0"` |
-| `ID_VERSION` | the Unicode version of the identifier classes, `"15.1.0"` |
+| `version` | the Unicode version of every property but the identifier classes, `"17.0.0"` |
+| `id_version` | the Unicode version of the identifier classes, `"15.1.0"` |
 | `width(r: Int) -> Int` | the columns `r` takes in a terminal, 0, 1, or 2; 0 for a value that is not a rune |
 | `is_id_start(r: Int) -> Bool`, `is_id_continue(r: Int) -> Bool` | whether `r` may begin an identifier, or continue one |
 | `is_space(r: Int) -> Bool` | whether `r` is one of the 25 runes of White_Space |
@@ -3959,7 +3964,7 @@ sub main()
   print(unicode.is_id_start(0x2E2F), unicode.is_id_continue(0x200C), unicode.is_id_start(0x4E00))
   print(unicode.is_space(0x20), unicode.is_space(0x85), unicode.is_space(0x3000), unicode.is_space(0xFEFF))
   print(unicode.width(0x61), unicode.width(0x4E00), unicode.width(0x301), unicode.width(0x1F600), unicode.width(0x200B))
-  print(unicode.VERSION, unicode.ID_VERSION)
+  print(unicode.version, unicode.id_version)
 ```
 
 ```output

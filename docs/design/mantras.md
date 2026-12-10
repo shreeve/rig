@@ -100,11 +100,11 @@ whole value", not that the checker of that other name is too strict.
 
 **Actions are verbs.** `!v.push(x)`, `!v.insert(i, x)`, `!v.clear()`.
 
-**Queries name their answer.** `v.len`, `v.get(i)`, `x.to_bits()`.
+**Queries name their answer.** `v.len`, `v.get(i)`, `x.bits()`.
 
 **A test reads as a question.** `b.is_ascii_digit()`, `q.is_empty()`.
 
-**A method, when the value is the subject.** `x.to_bits()`, not a
+**A method, when the value is the subject.** `x.bits()`, not a
 builtin taking `x`.
 
 **A stored size is `len`; a size you compute is `count`.** `s.len` is
