@@ -20,7 +20,7 @@ q="'"
 lit() { printf "'%s'" "${1//$q/$q$q}"; }
 
 types=(Date Time DateTime ZonedDateTime)
-values=("datetime.Date.new(2026, 3, 8)" "datetime.Time.new(8, 7, 3)" "datetime.DateTime.new(2026, 3, 8, hour: 8, minute: 7, second: 3)" "datetime.Instant.from_unix_s(1_700_000_000).in_zone(datetime.TimeZone.utc())")
+values=("datetime.Date.new(2026, 3, 8)" "datetime.Time.new(8, 7, 3)" "datetime.DateTime.new(2026, 3, 8, hour: 8, minute: 7, second: 3)" "datetime.Timestamp.from_unix_s(1_700_000_000).in_zone(datetime.TimeZone.utc())")
 
 # The compiler shows at most 100 errors, so the patterns are checked in
 # files of 80.

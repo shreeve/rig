@@ -2541,7 +2541,7 @@ pub fn stdArgChecks(self: *Checker, module: ?u32, owner: []const u8, method: []c
     // (docs/design/options.md, section 4).
     for (args) |a| if (a.isKind(.spread)) return true;
     return switch (sema.stdArgCheck(home, owner, method) orelse return true) {
-        .unit_increment, .clock_increment, .day_increment, .instant_increment => |kind| checkUnitIncrement(self, method, args, pos, kind),
+        .unit_increment, .clock_increment, .day_increment, .timestamp_increment => |kind| checkUnitIncrement(self, method, args, pos, kind),
         .calendar_add => checkCalendarAdd(self, method, args),
         .maker_takes_one => checkMakerTakesOne(self, owner, args, pos),
         .aad => checkAad(self, method, args),
@@ -2801,7 +2801,7 @@ pub fn stdArgTypes(self: *Checker, module: ?u32, owner: []const u8, method: []co
     const home = if (module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
     switch (sema.stdArgCheck(home, owner, method) orelse return) {
         .calendar_add, .maker_takes_one, .aad => {},
-        .unit_increment, .clock_increment, .day_increment, .instant_increment => for (args) |a| {
+        .unit_increment, .clock_increment, .day_increment, .timestamp_increment => for (args) |a| {
             if (!a.isKind(.kwarg)) continue;
             const value = ir.Kwarg.value(a);
             const ty = ExprCheck.canonical(self, self.ctx.typeOf(value) orelse continue);
@@ -2816,7 +2816,7 @@ pub fn stdArgTypes(self: *Checker, module: ?u32, owner: []const u8, method: []co
 /// exactly one unit's keyword and its increment; an increment written
 /// as a constant is from 1 to 1,000,000,000, and on a `Time` or a
 /// `DateTime` divides the next larger unit and is smaller than it, or
-/// for `days:` is 1, and on an `Instant` divides a day.
+/// for `days:` is 1, and on a `Timestamp` divides a day.
 pub fn checkUnitIncrement(self: *Checker, method: []const u8, args: []const Sexp, pos: u32, kind: sema.ArgCheck) Error!bool {
     // An argument by position gives an option, which `checkArgs`
     // refuses.
@@ -2852,10 +2852,10 @@ pub fn checkUnitIncrement(self: *Checker, method: []const u8, args: []const Sexp
         return false;
     }
     if (kind == .unit_increment) return true;
-    if (kind == .instant_increment) {
+    if (kind == .timestamp_increment) {
         if (incrementAllowed(kind, unit_ns.?, v)) return true;
         const per_day: Wide = @divTrunc(86_400_000_000_000, unit_ns.?);
-        try self.errAt(value, "an increment of `{s}` on an `Instant` divides a day, so `{s}:` takes a number that divides {s}, and `{s}` does not", .{ method, name, try groupedInt(self.ctx.arena.allocator(), per_day), try ViewCheck.plainText(self, value) });
+        try self.errAt(value, "an increment of `{s}` on a `Timestamp` divides a day, so `{s}:` takes a number that divides {s}, and `{s}` does not", .{ method, name, try groupedInt(self.ctx.arena.allocator(), per_day), try ViewCheck.plainText(self, value) });
         return false;
     }
     if (days) {
@@ -2927,12 +2927,12 @@ pub fn oneIncrement(self: *Checker, method: []const u8, args: []const Sexp, kind
 
 /// Whether `n`, from 1 to 1,000,000,000, is an increment of a unit of
 /// `unit_ns` nanoseconds that `round` and `floor` of `kind` take: any
-/// for a `Duration`; one that divides a day for an `Instant`; one that
+/// for a `Duration`; one that divides a day for a `Timestamp`; one that
 /// divides the next larger unit and is smaller than it for a `Time`
 /// and a `DateTime` (docs/design/datetime.md §6.8).
 pub fn incrementAllowed(kind: sema.ArgCheck, unit_ns: i64, n: Wide) bool {
     return switch (kind) {
-        .instant_increment => @rem(@divTrunc(@as(Wide, 86_400_000_000_000), unit_ns), n) == 0,
+        .timestamp_increment => @rem(@divTrunc(@as(Wide, 86_400_000_000_000), unit_ns), n) == 0,
         .clock_increment, .day_increment => blk: {
             const limit: Wide = switch (unit_ns) {
                 1, 1_000, 1_000_000 => 1_000,
@@ -2947,8 +2947,8 @@ pub fn incrementAllowed(kind: sema.ArgCheck, unit_ns: i64, n: Wide) bool {
 
 /// The largest increment of a unit of `unit_ns` nanoseconds at most
 /// `v` that `round` and `floor` of `kind`, a `Time`, a `DateTime`, or
-/// an `Instant`, take (`incrementAllowed`); 1 when `v` is below 1. An
-/// instant's increments divide a day, whose count in any unit has no
+/// a `Timestamp`, take (`incrementAllowed`); 1 when `v` is below 1. A
+/// timestamp's increments divide a day, whose count in any unit has no
 /// prime factor but 2, 3, and 5, so they are found among those.
 pub fn largestIncrement(kind: sema.ArgCheck, unit_ns: i64, v: Wide) Wide {
     const top = @min(v, 1_000_000_000);

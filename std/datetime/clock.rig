@@ -116,7 +116,7 @@ pub obj Time: Eq + Ord + Hash + Print
   # Fails with `Error.invalid` exactly where `format` would not
   # compile.
   pub fun try_format(?@, pattern: ?String) -> String!
-    formatted(pattern, HAS_TIME, Date.min(), @, Instant.min(), TimeZone.utc(), 0, "")!
+    formatted(pattern, HAS_TIME, Date.min(), @, Timestamp.min(), TimeZone.utc(), 0, "")!
 
   sub print(?@, out: !Printer)
     print_time(!out, @)

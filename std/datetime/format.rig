@@ -24,7 +24,7 @@ MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "
 # `format` does not take: a letter not among §8.4's, a flag but `-` or
 # `-` on a directive that does not pad, a width, a precision other than
 # one digit 1 to 9, and a `%` that ends the string.
-fun formatted(pattern: ?String, has: Int, d: Date, t: Time, at: Instant, tz: TimeZone, off: Int, abbr: ?String) -> String!
+fun formatted(pattern: ?String, has: Int, d: Date, t: Time, at: Timestamp, tz: TimeZone, off: Int, abbr: ?String) -> String!
   out = String()
   i = 0
   while i < pattern.len
@@ -82,7 +82,7 @@ fun pads(k: U8) -> Bool
     _ => false
 
 # Directive `k` of a value, the flag `-` given when `nopad`.
-sub write_directive(out: !String, k: U8, nopad: Bool, d: Date, t: Time, at: Instant, tz: TimeZone, off: Int, abbr: ?String)
+sub write_directive(out: !String, k: U8, nopad: Bool, d: Date, t: Time, at: Timestamp, tz: TimeZone, off: Int, abbr: ?String)
   match k
     'Y' => write_int(!out, Int(d.y), 4, '0', nopad)
     'm' => write_int(!out, Int(d.m), 2, '0', nopad)

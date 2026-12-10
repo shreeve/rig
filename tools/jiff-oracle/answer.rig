@@ -53,7 +53,7 @@ sub answer(op: ?String, rest: ?String)
     # its parts.
     i = instant(a[0])
     u = i.unix()
-    print(u.iso(), i.unix_s(), i.unix_ms(), i.unix_us(), show(datetime.Instant.from_unix_s(u.seconds(), ns: u.subsec_ns()) catch none))
+    print(u.iso(), i.unix_s(), i.unix_ms(), i.unix_us(), show(datetime.Timestamp.from_unix_s(u.seconds(), ns: u.subsec_ns()) catch none))
   else if op == "instant.since"
     print(instant(a[0]).since(instant(a[1])).iso())
   else if op == "zoned.add"
@@ -109,7 +109,7 @@ sub answer(op: ?String, rest: ?String)
   else if op == "zone.eq"
     print(zone(a[0]) == zone(a[1]))
   else if op == "instant.parse"
-    print(show(datetime.Instant.parse(rest) catch none))
+    print(show(datetime.Timestamp.parse(rest) catch none))
   else if op == "instant.round"
     i = instant(a[0])
     k = int(a[2])
@@ -275,8 +275,8 @@ fun short_offset(o: ?String) -> String
 fun zoned(z: ?String, at: ?String) -> datetime.ZonedDateTime
   instant(at).in_zone(zone(z))
 
-fun instant(s: ?String) -> datetime.Instant
-  datetime.Instant.parse(s) catch panic("not an instant:", s)
+fun instant(s: ?String) -> datetime.Timestamp
+  datetime.Timestamp.parse(s) catch panic("not an instant:", s)
 
 fun datetime_of(s: ?String) -> datetime.DateTime
   datetime.DateTime.parse(s) catch panic("not a datetime:", s)
@@ -328,7 +328,7 @@ fun datetime_rounded(t: datetime.DateTime, unit: ?String, k: Int, down: Bool) ->
     return t.floor(days: k) catch none
   return t.round(days: k) catch none
 
-fun instant_round(t: datetime.Instant, unit: ?String, k: Int, down: Bool) -> String
+fun instant_round(t: datetime.Timestamp, unit: ?String, k: Int, down: Bool) -> String
   if unit == "ns"
     if down
       return show(t.floor(ns: k) catch none)

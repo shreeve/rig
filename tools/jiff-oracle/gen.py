@@ -784,7 +784,7 @@ def gen_round(w, zones, alias):
     clock = {"ns": divisors(1000, 1000), "us": divisors(1000, 1000), "ms": divisors(1000, 1000),
              "seconds": divisors(60, 60), "minutes": divisors(60, 60), "hours": divisors(24, 24)}
     per = {"ns": 1, "us": 1000, "ms": 1_000_000, "seconds": NS, "minutes": 60 * NS, "hours": 3600 * NS}
-    # An Instant's: each divides 24 hours.
+    # A Timestamp's: each divides 24 hours.
     inst = {u: [k for k in divisors(DAY * NS // p, min(DAY * NS // p, NS) + 1)] for u, p in per.items()}
     units = list(clock)
 

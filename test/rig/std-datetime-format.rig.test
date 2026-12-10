@@ -78,11 +78,11 @@ test "%Z and %z: a named zone's abbreviation in capitals, a fixed zone's offset,
   +05:30 -07 -0700 -00:30
 '''
   sub main()!
-    guam = datetime.Instant.from_unix_s(1_700_000_000).in_zone(datetime.TimeZone.named("Pacific/Guam"))
+    guam = datetime.Timestamp.from_unix_s(1_700_000_000).in_zone(datetime.TimeZone.named("Pacific/Guam"))
     print(guam.format("%Z %z"))
-    monrovia = datetime.Instant.parse("1968-02-01T23:59:30Z")!.in_zone(datetime.TimeZone.named("Africa/Monrovia"))
+    monrovia = datetime.Timestamp.parse("1968-02-01T23:59:30Z")!.in_zone(datetime.TimeZone.named("Africa/Monrovia"))
     print(monrovia.format("%z %:z %Z"))
-    i = datetime.Instant.from_unix_s(0)
+    i = datetime.Timestamp.from_unix_s(0)
     print(i.in_zone(datetime.TimeZone.utc()).format("%Z %z %:z"))
     print(i.in_zone(datetime.TimeZone.fixed(hours: 5, minutes: 30)).format("%Z"), i.in_zone(datetime.TimeZone.fixed(hours: -7)).format("%Z %z"), i.in_zone(datetime.TimeZone.fixed(minutes: -30)).format("%Z"))
 
@@ -91,16 +91,16 @@ test "%s counts whole seconds toward zero, at the ends of the range too", '''
   -377705023201 253402207200
 '''
   utc = datetime.TimeZone.utc()
-  print(datetime.Instant.from_unix_s(-5, ns: -500_000_000).in_zone(utc).format("%s"), datetime.Instant.from_unix_s(0, ns: -1).in_zone(utc).format("%s"), datetime.Instant.from_unix_s(-1).in_zone(utc).format("%s"))
-  print(datetime.Instant.min().in_zone(utc).format("%s"), datetime.Instant.max().in_zone(utc).format("%s"))
+  print(datetime.Timestamp.from_unix_s(-5, ns: -500_000_000).in_zone(utc).format("%s"), datetime.Timestamp.from_unix_s(0, ns: -1).in_zone(utc).format("%s"), datetime.Timestamp.from_unix_s(-1).in_zone(utc).format("%s"))
+  print(datetime.Timestamp.min().in_zone(utc).format("%s"), datetime.Timestamp.max().in_zone(utc).format("%s"))
 
 test "a fixed width comes from a precision", '''
   2026-11-17T15:07:03.000Z 2026-11-17T15:07:03.512Z
 '''
   sub main()!
     utc = datetime.TimeZone.utc()
-    a = datetime.Instant.parse("2026-11-17T15:07:03Z")!
-    b = datetime.Instant.parse("2026-11-17T15:07:03.512094Z")!
+    a = datetime.Timestamp.parse("2026-11-17T15:07:03Z")!
+    b = datetime.Timestamp.parse("2026-11-17T15:07:03.512094Z")!
     print(a.in_zone(utc).format("%Y-%m-%dT%H:%M:%S%.3fZ"), b.in_zone(utc).format("%Y-%m-%dT%H:%M:%S%.3fZ"))
 
 test "a module constant bound to a literal is known as Rig compiles, through a chain and from another module", '''
@@ -152,7 +152,7 @@ fail "a directive a type lacks is refused, naming it and the type", "4:16: `d.fo
 fail "a directive, a flag, or a width format does not take is refused", "4:16: `%y` in the format string does not suit a `Date`: it is not a directive `format` takes", "5:16: `%_d` in the format string does not suit a `Date`: `format` takes no flag `_`; `-`, which drops the padding, is its one flag", "6:16: `%05d` in the format string does not suit a `Date`: `format` takes no flag `0`", "7:16: `%3f` in the format string does not suit a `Time`: `format` takes no width; a precision on the fraction, `%.3f`, is the one number it takes", "8:16: `%-A` in the format string does not suit a `Date`: `-` drops the padding, and `%A` has none", "9:16: `%.0f` in the format string does not suit a `Time`: a precision is one digit, 1 to 9: `%.3f`", "10:16: `%.10f` in the format string does not suit a `Time`: a precision is one digit", "11:16: `%` in the format string does not suit a `Date`: the string ends before its directive does; `%%` writes a `%`", "12:16: `%::z` in the format string does not suit a `ZonedDateTime`: it is not a directive `format` takes; a `ZonedDateTime` takes the directives of a `DateTime`, and `%z %:z %Z %s`", errors: 9
   d = datetime.Date.new(2026, 3, 8)
   t = datetime.Time.new(8, 0, 0)
-  z = datetime.Instant.from_unix_s(0).in_zone(datetime.TimeZone.utc())
+  z = datetime.Timestamp.from_unix_s(0).in_zone(datetime.TimeZone.utc())
   print(d.format("%y"))
   print(d.format("%_d"))
   print(d.format("%05d"))
@@ -183,7 +183,7 @@ test "try_format fails with datetime.Error.invalid where format would not compil
     x.try_format(s) catch |e| String(`{e}`)
 
   sub main()
-    z = datetime.Instant.from_unix_s(0).in_zone(datetime.TimeZone.utc())
+    z = datetime.Timestamp.from_unix_s(0).in_zone(datetime.TimeZone.utc())
     d = z.date()
     t = z.time()
     a = d.try_format(String("%H")) catch |e| String(`{e}`)

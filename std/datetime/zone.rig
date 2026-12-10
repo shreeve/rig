@@ -95,7 +95,7 @@ pub obj TimeZone: Eq + Hash + Print
   # The zone's offset from UTC at the instant `i`, east positive:
   # `-7h` in Denver's winter, and a historic offset's seconds exactly
   # (Monrovia's -44m 30s before 1972).
-  pub fun offset_at(?@, i: Instant) -> time.Duration
+  pub fun offset_at(?@, i: Timestamp) -> time.Duration
     if @id == FIXED_ID
       return time.Duration(s: Int(@mins) * 60, nano: 0)
     time.Duration(s: zone_offset(Int(@id), i.s), nano: 0)

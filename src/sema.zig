@@ -6292,14 +6292,20 @@ pub fn stdNameHint(foreign: *const SemContext, name: []const u8) []const u8 {
 /// `stdNameHint` for `name` written through `alias`, the name the
 /// program gives module `foreign`: an error set std renamed is named
 /// through it (`f.FileError`: "it is `f.Error`"), and so are
-/// std.time's `monotonic`, `Monotonic`, `now`, and `Instant`.
+/// std.time's `monotonic`, `Monotonic`, `now`, and `Instant`, and
+/// std.datetime's `Instant`, `now`, and `today`.
 pub fn stdMemberHint(ctx: *SemContext, foreign: *const SemContext, name: []const u8, alias: []const u8) std.mem.Allocator.Error![]const u8 {
     if (foreign.is_std and renamedSet(foreign.name, name)) return ctx.arena.allocator().print("; it is `{s}.Error`", .{alias});
     if (foreign.is_std and std.mem.eql(u8, foreign.name, "std.time")) {
         if (std.mem.eql(u8, name, "monotonic")) return ctx.arena.allocator().print("; a stopwatch on the monotonic clock is `{s}.Stopwatch.start()`, and `sw.elapsed()` the time since", .{alias});
         if (std.mem.eql(u8, name, "Monotonic")) return ctx.arena.allocator().print("; a reading of the monotonic clock is a `{s}.Stopwatch`, from `{s}.Stopwatch.start()`", .{ alias, alias });
         if (std.mem.eql(u8, name, "Instant")) return ctx.arena.allocator().print("; a reading of the monotonic clock is a `{s}.Stopwatch`, from `{s}.Stopwatch.start()` or `{s}.Stopwatch.at(d)`", .{ alias, alias, alias });
-        if (std.mem.eql(u8, name, "now")) return ctx.arena.allocator().print("; for timing, `{s}.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `{s}.Duration`; for the date and time, `datetime.now()` reads the wall clock", .{ alias, alias });
+        if (std.mem.eql(u8, name, "now")) return ctx.arena.allocator().print("; for timing, `{s}.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `{s}.Duration`; for the date and time, `datetime.Timestamp.now()` reads the wall clock", .{ alias, alias });
+    }
+    if (foreign.is_std and std.mem.eql(u8, foreign.name, "std.datetime")) {
+        if (std.mem.eql(u8, name, "Instant")) return ctx.arena.allocator().print("; an exact moment is a `{s}.Timestamp`", .{alias});
+        if (std.mem.eql(u8, name, "now")) return ctx.arena.allocator().print("; the wall clock is `{s}.Timestamp.now()`", .{alias});
+        if (std.mem.eql(u8, name, "today")) return ctx.arena.allocator().print("; the date in a zone now is `{s}.Date.today(tz)`", .{alias});
     }
     return stdNameHint(foreign, name);
 }
@@ -6336,6 +6342,10 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.task", "", "workers", "; it is `task.set_worker_count(n)`" },
         .{ "std.target", "", "debug", "; it is `target.is_debug`" },
         .{ "std.target", "", "has", "; it is `target.has_feature(f)`" },
+        .{ "std.datetime", "", "Instant", "; an exact moment is a `datetime.Timestamp`" },
+        .{ "std.datetime", "", "now", "; the wall clock is `datetime.Timestamp.now()`" },
+        .{ "std.datetime", "", "today", "; the date in a zone now is `datetime.Date.today(tz)`" },
+        .{ "std.datetime", "ZonedDateTime", "instant", "; it is `timestamp()`, the exact moment" },
         .{ "std.time", "", "monotonic", "; a stopwatch on the monotonic clock is `time.Stopwatch.start()`, and `sw.elapsed()` the time since" },
         .{ "std.time", "", "Monotonic", "; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()`" },
         .{ "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one" },
@@ -6357,8 +6367,8 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
         .{ "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`" },
         .{ "std.bigint", "BigInt", "to_f64", "; write `a.to_float()`" },
-        .{ "std.time", "", "now", "; for timing, `time.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `time.Duration`; for the date and time, `datetime.now()` reads the wall clock" },
-        .{ "std.time", "", "unix_ns", "; the wall clock is std.datetime's: `datetime.now()` reads it, and `datetime.now().unix().ns()` gives its nanoseconds since 1970" },
+        .{ "std.time", "", "now", "; for timing, `time.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `time.Duration`; for the date and time, `datetime.Timestamp.now()` reads the wall clock" },
+        .{ "std.time", "", "unix_ns", "; the wall clock is std.datetime's: `datetime.Timestamp.now()` reads it, and `datetime.Timestamp.now().unix().ns()` gives its nanoseconds since 1970" },
         .{ "std.time", "", "Instant", "; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()` or `time.Stopwatch.at(d)`" },
         .{ "std.time", "", "NS", "; a length of time is a `time.Duration`: `time.duration(ns: 1)`, or `ns: 1` where a duration is taken" },
         .{ "std.time", "", "US", "; a length of time is a `time.Duration`: `time.duration(us: 1)`, or `us: 1` where a duration is taken" },
@@ -6370,7 +6380,7 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.time", "Duration", "checked_times", "; it is `times(...)!`, which fails past the range" },
         .{ "std.datetime", "Date", "checked_add", "; it is `add(...)!`, which fails past the range" },
         .{ "std.datetime", "DateTime", "checked_add", "; it is `add(...)!`, which fails past the range" },
-        .{ "std.datetime", "Instant", "checked_add", "; it is `add(...)!`, which fails past the range" },
+        .{ "std.datetime", "Timestamp", "checked_add", "; it is `add(...)!`, which fails past the range" },
         .{ "std.datetime", "Time", "checked_add", "; a `Time`'s `add` wraps past midnight and does not fail, and a sum that must not pass midnight is a `DateTime`'s, `d.at(t).add(...)!`" },
     };
     for (table) |r| {
@@ -12351,11 +12361,11 @@ pub const duration = struct {
     }
 
     /// Whether `method` of `owner`, declared in `home`, adds a duration to
-    /// a value with no calendar, `datetime.Instant`'s `add`: a day on the
+    /// a value with no calendar, `datetime.Timestamp`'s `add`: a day on the
     /// clock needs a zone, so its fix for
     /// `days:` names `in_zone` (docs/design/datetime.md §5.2).
     pub fn zoneless(home: *const SemContext, owner: []const u8, method: []const u8) bool {
-        if (!home.is_std or !std.mem.eql(u8, home.name, "std.datetime") or !std.mem.eql(u8, owner, "Instant")) return false;
+        if (!home.is_std or !std.mem.eql(u8, home.name, "std.datetime") or !std.mem.eql(u8, owner, "Timestamp")) return false;
         return std.mem.eql(u8, method, "add");
     }
 };
@@ -12396,9 +12406,9 @@ pub const ArgCheck = enum {
     /// `add` of `datetime.Date`: no duration, by position or by a unit's
     /// keyword, since a date has no time of day.
     calendar_add,
-    /// `round` and `floor` of `datetime.Instant`: as `unit_increment`,
+    /// `round` and `floor` of `datetime.Timestamp`: as `unit_increment`,
     /// with an increment that divides a day.
-    instant_increment,
+    timestamp_increment,
     /// `random.Random.new(seed)` and `x25519.Secret.new(key)`: a call
     /// with no argument names the maker that takes none, `Random.from_os()`
     /// or `Secret.random()`.
@@ -12426,7 +12436,7 @@ pub fn stdArgCheck(home: *const SemContext, owner: []const u8, method: []const u
     if (eq(u8, owner, "Date") and adds) return .calendar_add;
     if (eq(u8, owner, "Time") and rounds) return .clock_increment;
     if ((eq(u8, owner, "DateTime") or eq(u8, owner, "ZonedDateTime")) and rounds) return .day_increment;
-    if (eq(u8, owner, "Instant") and rounds) return .instant_increment;
+    if (eq(u8, owner, "Timestamp") and rounds) return .timestamp_increment;
     return null;
 }
 
@@ -12444,11 +12454,11 @@ pub const ConstMaker = enum {
     date_time,
     /// `time.Duration.from_parts(seconds, ns)`.
     duration_parts,
-    /// `datetime.Instant.from_unix_s(s, ns)`.
+    /// `datetime.Timestamp.from_unix_s(s, ns)`.
     unix_s,
-    /// `datetime.Instant.from_unix_ms(ms)`.
+    /// `datetime.Timestamp.from_unix_ms(ms)`.
     unix_ms,
-    /// `datetime.Instant.from_unix_us(us)`.
+    /// `datetime.Timestamp.from_unix_us(us)`.
     unix_us,
     /// `datetime.TimeZone.fixed(hours:, minutes:)`.
     zone_fixed,
@@ -12483,7 +12493,7 @@ pub fn constMaker(home: *const SemContext, owner: []const u8, name: []const u8) 
         if (eq(u8, name, "named")) return .zone_named;
         return null;
     }
-    if (eq(u8, owner, "Instant")) {
+    if (eq(u8, owner, "Timestamp")) {
         if (eq(u8, name, "from_unix_s")) return .unix_s;
         if (eq(u8, name, "from_unix_ms")) return .unix_ms;
         if (eq(u8, name, "from_unix_us")) return .unix_us;

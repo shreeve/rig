@@ -773,3 +773,413 @@ expect_eq "$(cat run-clock.txt)" "true true true true datetime.Error.invalid non
 true time.monotonic()" "the migrated clock program"
 again5=$(python3 "$M" r5 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again5" "0 files would change" "a second run over round five changes nothing"
+
+# Round six: datetime's names. `datetime.Instant` is `datetime.Timestamp`,
+# `datetime.now()` is `datetime.Timestamp.now()`, and `datetime.today(tz)`
+# is `datetime.Date.today(tz)`, by the name the `use` binds. A method
+# renamed by a name no other type declares, `z.instant()` ->
+# `z.timestamp()`, is rewritten on any receiver, except in a program that
+# declares a `fun`, a `sub`, or an enum variant of that name (MANUAL at
+# each call), and except where the receiver is a module (a function of
+# the program's own module) or there is none (an enum variant, `.instant(3)`).
+mkdir -p r6
+cat >r6/when.rig <<'EOF'
+use std.datetime
+use std.datetime as dt
+
+fun stamp(z: datetime.ZonedDateTime) -> datetime.Instant
+  z.instant()
+
+sub main()
+  i: dt.Instant = datetime.now()
+  tz = datetime.TimeZone.utc()
+  d = dt.today(tz)
+  z = i.in_zone(tz)
+  read: fun() -> datetime.Instant = dt.now
+  low = datetime.Instant.min()
+  print(stamp(z) == i, z.instant() == i, d.year() >= 2026, read() >= i, low < i, "datetime.now()")
+  # datetime.Instant in a comment stays
+  print(`{dt.Instant.max() > z.instant()} z.instant()`)
+EOF
+cat >want-when.rig <<'EOF'
+use std.datetime
+use std.datetime as dt
+
+fun stamp(z: datetime.ZonedDateTime) -> datetime.Timestamp
+  z.timestamp()
+
+sub main()
+  i: dt.Timestamp = datetime.Timestamp.now()
+  tz = datetime.TimeZone.utc()
+  d = dt.Date.today(tz)
+  z = i.in_zone(tz)
+  read: fun() -> datetime.Timestamp = dt.Timestamp.now
+  low = datetime.Timestamp.min()
+  print(stamp(z) == i, z.timestamp() == i, d.year() >= 2026, read() >= i, low < i, "datetime.now()")
+  # datetime.Instant in a comment stays
+  print(`{dt.Timestamp.max() > z.timestamp()} z.instant()`)
+EOF
+cat >r6/own.rig <<'EOF'
+use std.datetime
+
+obj Clock
+  n: Int
+
+  fun instant(?@) -> Int
+    @n
+
+sub main()
+  c = Clock(n: 1)
+  z = datetime.Instant.min().in_zone(datetime.TimeZone.utc())
+  print(c.instant(), z.instant())
+EOF
+cat >want-own.rig <<'EOF'
+use std.datetime
+
+obj Clock
+  n: Int
+
+  fun instant(?@) -> Int
+    @n
+
+sub main()
+  c = Clock(n: 1)
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  print(c.instant(), z.instant())
+EOF
+cat >r6/variant.rig <<'EOF'
+enum Event
+  instant(Int)
+  later
+
+sub main()
+  e: Event = .instant(3)
+  f = Event.instant(4)
+  print(e, f)
+EOF
+cp r6/variant.rig want-variant.rig
+cat >r6/modcall.rig <<'EOF'
+use lib
+
+sub main()
+  print(lib.instant(1), lib . instant(2))
+EOF
+cp r6/modcall.rig want-modcall.rig
+cat >r6/member.rig <<'EOF'
+use std.datetime.Instant
+
+sub main()
+  print(Instant.min())
+EOF
+cat >r6/local.rig <<'EOF'
+use std.datetime
+
+fun f(datetime: Int) -> Int
+  datetime
+
+sub main()
+  t = datetime.now()
+  print(f(1), t)
+EOF
+cat >r6/kept.rig <<'EOF'
+use std.datetime
+
+sub main()
+  t = datetime.now()
+  z = t.in_zone(datetime.TimeZone.utc())
+  a = z.instant() # migrate: keep
+  b = z.instant()
+  c = max(z.instant(),
+    b)  # migrate: keep
+  print(a == b, c == b)
+EOF
+cat >want-kept.rig <<'EOF'
+use std.datetime
+
+sub main()
+  t = datetime.Timestamp.now()
+  z = t.in_zone(datetime.TimeZone.utc())
+  a = z.instant() # migrate: keep
+  b = z.timestamp()
+  c = max(z.instant(),
+    b)  # migrate: keep
+  print(a == b, c == b)
+EOF
+cat >r6/doc.md <<'EOF'
+`datetime.now()` read the wall clock, and `z.instant()` its instant, as prose.
+
+```rig
+use std.datetime
+
+sub main()
+  z = datetime.now().in_zone(datetime.TimeZone.utc())
+  print(z.instant() == z.instant())
+```
+EOF
+cat >want-doc.md <<'EOF'
+`datetime.now()` read the wall clock, and `z.instant()` its instant, as prose.
+
+```rig
+use std.datetime
+
+sub main()
+  z = datetime.Timestamp.now().in_zone(datetime.TimeZone.utc())
+  print(z.timestamp() == z.timestamp())
+```
+EOF
+cat >r6/cases.rig.test <<'EOF'
+use std.datetime
+
+test "today", "true"
+  tz = datetime.TimeZone.utc()
+  print(datetime.today(tz) == datetime.now().in_zone(tz).date())
+
+fail "an instant", "2:3: no"
+  i: datetime.Instant = datetime.now()
+  i.nope()
+EOF
+cat >want-cases.rig.test <<'EOF'
+use std.datetime
+
+test "today", "true"
+  tz = datetime.TimeZone.utc()
+  print(datetime.Date.today(tz) == datetime.Timestamp.now().in_zone(tz).date())
+
+fail "an instant", "2:3: no"
+  i: datetime.Timestamp = datetime.Timestamp.now()
+  i.nope()
+EOF
+out6=$(python3 "$M" --apply r6 2>&1)
+for f in when own variant modcall kept; do
+    cmp -s r6/$f.rig want-$f.rig || fail "r6/$f.rig: $(diff r6/$f.rig want-$f.rig)"
+done
+cmp -s r6/doc.md want-doc.md || fail "r6/doc.md: $(diff r6/doc.md want-doc.md)"
+cmp -s r6/cases.rig.test want-cases.rig.test || fail "r6/cases.rig.test: $(diff r6/cases.rig.test want-cases.rig.test)"
+expect_has "$out6" "MANUAL r6/own.rig:12: \`.instant()\` is \`.timestamp()\` on std's types, and this program declares an \`instant\` of its own: rename it where the call is std's" "a program's own instant"
+expect_eq "$(grep -c '^MANUAL r6/own.rig:12:' <<<"$out6")" "2" "MANUAL at each call"
+expect_has "$out6" "MANUAL r6/member.rig:1: \`use std.datetime.Instant\` names no module: write \`use std.datetime\`, then \`datetime.Timestamp\`" "a use of Instant"
+expect_has "$out6" "CHECK r6/local.rig:7: \`datetime.Timestamp.now\` is std's only where no local or parameter \`datetime\` is in scope" "a parameter named datetime"
+expect_has "$(cat r6/local.rig)" "  t = datetime.Timestamp.now()" "rewritten under a CHECK"
+expect_has "$out6" "CHECK r6/cases.rig.test:7: the rules changed this case's body: check the positions its errors give" "a fail case whose body changed"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r6/variant' <<<"$out6")" "MANUAL r6/variant.rig:7: \`.instant()\` is \`.timestamp()\` on std's types, and this program declares an \`instant\` of its own: rename it where the call is std's" "a variant of its own: MANUAL where a receiver is written, none without"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r6/\(modcall\|when\|doc\|kept\)' <<<"$out6")" "" "no notes on the module's function or the migrated files"
+(cd r6 && "$RIG" run when.rig) >run-when.txt 2>&1 || fail "r6/when.rig: $(cat run-when.txt)"
+expect_eq "$(cat run-when.txt)" "true true true true true datetime.now()
+true z.instant()" "the migrated datetime program"
+again6=$(python3 "$M" r6 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again6" "0 files would change" "a second run over round six changes nothing"
+
+# Round seven: rule 6 finds a receiver on the lines before. A line that
+# starts with `.instant(`, deeper than a statement that opens no block,
+# continues a chain, and inside brackets the token before it decides; a
+# keyword is no receiver (`return .instant(3)`), and a variant as a
+# function's last line is none. A method of the old name in another
+# module of the run is MANUAL at each call; a module the run does not
+# hold gets a CHECK at each rewrite. `z.instant` with no call is a
+# CHECK. A bare local `instant` declares nothing.
+mkdir -p r7
+cat >r7/chain.rig <<'EOF'
+use std.datetime
+
+fun g(z: datetime.ZonedDateTime) -> Bool
+  instant = 3
+  print(z.instant() >= datetime.Timestamp.min())
+  instant > 2
+
+sub main()
+  n = datetime.now()
+    .in_zone(datetime.TimeZone.utc())
+    .instant()
+    .unix()
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  print(n.ns() > 0, g(z), [z
+    .instant()][0] == datetime.Timestamp.min())
+EOF
+cat >want-chain.rig <<'EOF'
+use std.datetime
+
+fun g(z: datetime.ZonedDateTime) -> Bool
+  instant = 3
+  print(z.timestamp() >= datetime.Timestamp.min())
+  instant > 2
+
+sub main()
+  n = datetime.Timestamp.now()
+    .in_zone(datetime.TimeZone.utc())
+    .timestamp()
+    .unix()
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  print(n.ns() > 0, g(z), [z
+    .timestamp()][0] == datetime.Timestamp.min())
+EOF
+cat >r7/events.rig <<'EOF'
+pub enum Event
+  instant(n: Int)
+  later
+EOF
+cat >r7/variants.rig <<'EOF'
+use events
+
+fun first() -> events.Event
+  return .instant(3)
+
+fun second() -> events.Event
+  .instant(4)
+
+sub main()
+  print(first(), second(), [.instant(5)], f(
+    .instant(6)))
+EOF
+cp r7/variants.rig want-variants.rig
+cat >r7/clock.rig <<'EOF'
+pub obj Clock
+  n: Int
+
+  pub fun instant(?@) -> Int
+    @n
+EOF
+cat >r7/user.rig <<'EOF'
+use clock
+
+sub main()
+  c = clock.Clock(n: 1)
+  print(c.instant())
+EOF
+cp r7/user.rig want-user.rig
+cat >r7/far.rig.test <<'EOF'
+use std.datetime
+use faraway
+
+test "a zoned time's moment", "true"
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  print(z.instant() == datetime.Timestamp.min())
+EOF
+cat >r7/value.rig <<'EOF'
+use std.datetime
+
+sub main()
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  f = z.instant
+  print(f() == datetime.Timestamp.min())
+EOF
+cp r7/value.rig want-value.rig
+out7=$(python3 "$M" --apply r7 2>&1)
+for f in chain variants user value; do
+    cmp -s r7/$f.rig want-$f.rig || fail "r7/$f.rig: $(diff r7/$f.rig want-$f.rig)"
+done
+expect_has "$(cat r7/far.rig.test)" "  print(z.timestamp() == datetime.Timestamp.min())" "a call beside a module the run does not hold"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/\(chain\|variants\|events\|clock\)' <<<"$out7")" "" "no notes on chains, variants, or a local"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/user' <<<"$out7")" "MANUAL r7/user.rig:5: \`.instant()\` is \`.timestamp()\` on std's types, and module \`clock\` (r7/clock.rig) declares an \`instant\` of its own: rename it where the call is std's" "a method of another module of the run"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/far' <<<"$out7")" "CHECK r7/far.rig.test:6: \`.timestamp()\` is std's \`.instant()\` renamed; module \`faraway\` is not among the files migrated, and if it declares an \`instant\` of its own, this call may be its" "a module the run does not hold"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/value' <<<"$out7")" "CHECK r7/value.rig:5: \`.instant\` with no call is \`.timestamp\` on std's types: write \`.timestamp\` if the value is std's" "a method value"
+(cd r7 && "$RIG" run chain.rig) >run-chain.txt 2>&1 || fail "r7/chain.rig: $(cat run-chain.txt)"
+expect_eq "$(cat run-chain.txt)" "true
+true true true" "the migrated chain program"
+again7=$(python3 "$M" r7 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again7" "0 files would change" "a second run over round seven changes nothing"
+
+# Round eight: Rig's lexer says where a line continues the one above
+# (`rig tokens`: no indent before its `.`), so a block's first line is a
+# variant whatever opens the block (`y: ev.Ev = if c`), and `match` as a
+# method's name or in a string, or `defer`, does not hide a chain. A keep
+# marker on a chain's first line keeps the chain. A file of a directory
+# module sees the other files' declarations with no `use`: MANUAL.
+mkdir -p r8/clock
+cat >r8/ev.rig <<'EOF'
+pub enum Ev
+  instant(n: Int)
+  later
+EOF
+cat >r8/variant.rig <<'EOF'
+use ev
+
+fun pick(c: Bool) -> ev.Ev
+  y: ev.Ev = if c
+    .instant(n: 6)
+  else
+    .later
+  y
+
+sub main()
+  print(pick(true))
+EOF
+cp r8/variant.rig want8-variant.rig
+cat >r8/chain.rig <<'EOF'
+use std.datetime
+
+obj Re
+  n: Int
+
+  fun match(?@, s: Int) -> datetime.ZonedDateTime
+    datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+
+fun same(s: ?String, z: datetime.ZonedDateTime) -> datetime.ZonedDateTime
+  z
+
+sub main()
+  re = Re(n: 1)
+  z = re.match(1)
+  t = re.match(1)
+    .instant()
+  q = z # migrate: keep
+    .instant()
+  v = same("match", z)
+    .instant()
+  defer z
+    .instant()
+  print(t, q, v)
+EOF
+cat >want8-chain.rig <<'EOF'
+use std.datetime
+
+obj Re
+  n: Int
+
+  fun match(?@, s: Int) -> datetime.ZonedDateTime
+    datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+
+fun same(s: ?String, z: datetime.ZonedDateTime) -> datetime.ZonedDateTime
+  z
+
+sub main()
+  re = Re(n: 1)
+  z = re.match(1)
+  t = re.match(1)
+    .timestamp()
+  q = z # migrate: keep
+    .instant()
+  v = same("match", z)
+    .timestamp()
+  defer z
+    .timestamp()
+  print(t, q, v)
+EOF
+cat >r8/clock/a.rig <<'EOF'
+pub obj Clock
+  n: Int
+
+  pub fun instant(?@) -> Int
+    @n
+EOF
+cat >r8/clock/b.rig <<'EOF'
+pub fun twice(c: Clock) -> Int
+  c.instant() * 2
+EOF
+cat >r8/clock/b_test.rig <<'EOF'
+test "one"
+  Clock(n: 1).instant() == 1
+EOF
+cp r8/clock/b.rig want8-b.rig
+cp r8/clock/b_test.rig want8-b_test.rig
+out8=$(python3 "$M" --apply r8 2>&1)
+cmp -s r8/variant.rig want8-variant.rig || fail "r8/variant.rig: $(diff r8/variant.rig want8-variant.rig)"
+cmp -s r8/chain.rig want8-chain.rig || fail "r8/chain.rig: $(diff r8/chain.rig want8-chain.rig)"
+cmp -s r8/clock/b.rig want8-b.rig || fail "r8/clock/b.rig: $(diff r8/clock/b.rig want8-b.rig)"
+cmp -s r8/clock/b_test.rig want8-b_test.rig || fail "r8/clock/b_test.rig: $(diff r8/clock/b_test.rig want8-b_test.rig)"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r8/\(variant\|chain\|ev\)' <<<"$out8")" "" "no notes on a block's variant or the chains"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r8/clock' <<<"$out8")" "MANUAL r8/clock/b.rig:2: \`.instant()\` is \`.timestamp()\` on std's types, and this file's directory module (r8/clock/a.rig) declares an \`instant\` of its own: rename it where the call is std's
+MANUAL r8/clock/b_test.rig:2: \`.instant()\` is \`.timestamp()\` on std's types, and this file's directory module (r8/clock/a.rig) declares an \`instant\` of its own: rename it where the call is std's" "the other files of a directory module"
+(cd r8 && "$RIG" run variant.rig) >run-variant.txt 2>&1 || fail "r8/variant.rig: $(cat run-variant.txt)"
+expect_eq "$(cat run-variant.txt)" ".instant(n: 6)" "the variant program"
+again8=$(python3 "$M" r8 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again8" "0 files would change" "a second run over round eight changes nothing"

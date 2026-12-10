@@ -39,7 +39,7 @@ never read as the library's.
 | [`std.file`](#stdfile) | reading and writing files, whole or open, making, moving, and removing them, and asking what is at a path |
 | [`std.io`](#stdio) | the standard streams and copying bytes between files and sockets: `stdin`, `stdout`, `stderr`, `copy` |
 | [`std.time`](#stdtime) | the monotonic clock, durations, and waiting |
-| [`std.datetime`](#stddatetime) | the calendar, the clock face, and zones: `Date`, `Time`, `DateTime`, `Weekday`, `Instant`, `TimeZone`, `ZonedDateTime`, their sums, counts, rounding, and ISO 8601 and RFC 9557 text |
+| [`std.datetime`](#stddatetime) | the calendar, the clock face, and zones: `Date`, `Time`, `DateTime`, `Weekday`, `Timestamp`, `TimeZone`, `ZonedDateTime`, their sums, counts, rounding, and ISO 8601 and RFC 9557 text |
 | [`std.task`](#stdtask) | stopping a task, waiting for several, and isolating a panic: `Error`, `check`, `all`, `isolate`, `set_worker_count` |
 | [`std.par`](#stdpar) | calling a function on each element on several tasks: `map`, `each`, `workers` |
 | [`std.shared`](#stdshared) | a map several tasks fill and read at once: `shared.Map` |
@@ -900,13 +900,13 @@ year 0 (1 BCE, as in ISO 8601); a `Time` a time of day on the clock
 face, to the nanosecond; a `DateTime` a date and a time of day with no
 zone, as a Postgres `timestamp` or an HTML `datetime-local` holds one,
 every day of it 24 hours; a `Weekday` a day of the week, `.monday` to
-`.sunday`; an `Instant` an exact point on the shared timeline, the
+`.sunday`; a `Timestamp` an exact point on the shared timeline, the
 same everywhere, from -9999-01-02T01:59:59Z to
 9999-12-30T22:00:00.999999999Z; a `TimeZone` a named zone or a fixed
 offset ([Zones](#zones)); and a `ZonedDateTime` an instant in a zone
 ([Zoned values](#zoned-values)). Each is plain data: `==` compares two,
 `<` orders them (not zones), a `Map` keys on one, and `print` writes ISO 8601, an
-`Instant` RFC 3339 in UTC, a zone its name, and a zoned value RFC 9557. Nothing here allocates but a zone's `name()`,
+`Timestamp` RFC 3339 in UTC, a zone its name, and a zoned value RFC 9557. Nothing here allocates but a zone's `name()`,
 a zoned value's `offset_text()`, `format` and `try_format`, and `local()`. The calendar
 math is Jiff 1.0.0's ([design/datetime.md](design/datetime.md)), and a
 program that only sleeps or times, using `std.time` alone, loads none of
@@ -923,7 +923,7 @@ refuses is a compile error ([SPEC §13](../SPEC.md#13-errors)):
 Every call is total or returns `!`, and none panics on any value
 ([design/datetime.md](design/datetime.md), "Total or visible"):
 arithmetic that walks past the range, `add`, `round`, and `floor` of a
-`Date`, a `DateTime`, an `Instant`, and a `ZonedDateTime`, and a zoned
+`Date`, a `DateTime`, a `Timestamp`, and a `ZonedDateTime`, and a zoned
 value's `start_of_day()`, fails with `datetime.Error.range`,
 and a computed increment `round` does not take with
 `datetime.Error.invalid`. A program that wants the end of a range asks
@@ -935,7 +935,7 @@ value that gives a wrong date without a word, as `?? d` would.
 | `Date.new(year: Int, month: Int, day: Int) -> Date!` | the date, failing with `range` when it is not a real one; with every argument a constant, a `Date` checked as Rig compiles: `Date.new(2024, 2, 29)`, and `Date.new(2023, 2, 29)` is refused |
 | `Time.new(hour: Int, minute: Int, second: Int, ns: Int = 0) -> Time!` | the time of day, as `Date.new`: `Time.new(8, 30, 0)`, `Time.new(8, 7, 3, ns: 500)`, and `Time.new(23, 59, 60)` is refused |
 | `DateTime.new(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, second: Int = 0, ns: Int = 0) -> DateTime!` | the date and time, as `Date.new`: the date by position and the clock by name, each part 0 when left out, `DateTime.new(2026, 11, 17, hour: 8, minute: 30)` |
-| `Date.min()`, `Date.max()`, and the same of `Time`, `DateTime`, and `Instant` | the ends of each range: -9999-01-01 and 9999-12-31; 00:00 and 23:59:59.999999999; the two joined; and the first and last instant |
+| `Date.min()`, `Date.max()`, and the same of `Time`, `DateTime`, and `Timestamp` | the ends of each range: -9999-01-01 and 9999-12-31; 00:00 and 23:59:59.999999999; the two joined; and the first and last instant |
 | `d.at(t: Time) -> DateTime`, `dt.date()`, `dt.time()` | a date and a time joined, and taken apart |
 | `year()`, `month()`, `day()`, `weekday()`, `day_of_year()`, `days_in_month()`, `iso_week()`, `iso_week_year()` | a `Date`'s and a `DateTime`'s readers, each an `Int` but `weekday()`: the month is 1 to 12, the day of the year 1 to 366; 2025-12-29 is in ISO week 1 of 2026 |
 | `hour()`, `minute()`, `second()`, `nanosecond()` | a `Time`'s and a `DateTime`'s readers; `nanosecond()` is the whole part below the second, 0 to 999,999,999 |
@@ -952,17 +952,17 @@ value that gives a wrong date without a word, as `?? d` would.
 | `round(`*unit*`: n)`, `floor(`*unit*`: n)` | on a `Time` and a `DateTime`, the nearest multiple of one unit's increment, a half going to the later, and the one at or before it: `t.round(minutes: 15)`, `dt.round(minutes: 15)!`. The unit is `ns:` to `hours:`, with an increment that divides the next larger unit and is smaller than it, or on a `DateTime` `days: 1`; checked where it is called when it is a constant. A `Time` wraps past midnight and does not fail, so its increment is a constant; a `DateTime` carries into the next day, and fails with `range` past 9999-12-31 and with `invalid` for a computed increment it does not take |
 | `parse(s)!` | a `Date`, `Time`, or `DateTime` from ISO 8601 as Jiff reads it, in the type's own form only: `2026-11-17`, `08:07:03.5`, `2026-11-17T08:07`, or a date alone for a `DateTime` at midnight; no offset, `Z`, or zone, and no date with a `Time` or time with a `Date`. A second of 60 is read as 59, and a year below 0 is written `-000001` |
 | `w.iso_number()` | a `Weekday`'s number, Monday 1 to Sunday 7 |
-| `now() -> Instant` | the wall clock: the system's idea of the current instant, which can be set, so it may jump; to time something, `time.Stopwatch.start()`. It is the real clock under the deterministic scheduler too |
-| `Instant.from_unix_s(s: Int, ns: Int = 0) -> Instant!` | the instant `s` seconds and `ns` nanoseconds after 1970-01-01T00:00Z, as Unix tools count; the two may differ in sign and are summed: `from_unix_s(0, ns: -1)` is 1969-12-31T23:59:59.999999999Z. Fails with `range` beyond the range and for an `ns` outside ±999,999,999; with constant arguments it is checked as Rig compiles and takes no `!` |
-| `Instant.from_unix_ms(ms: Int) -> Instant!`, `Instant.from_unix_us(us: Int) -> Instant!` | a JavaScript or Java time, and a count of microseconds; each fails with `range` beyond the range, and takes no `!` with a constant |
-| `Instant.from_unix_ns(ns: Int) -> Instant` | an `Int` of nanoseconds, which reaches the years 1677 to 2262, inside the range, so it does not fail: Go's `UnixNano` read back |
-| `Instant.from_unix_float(s: Float) -> Instant!` | a `Float` of seconds, as Python's `time.time()` writes it, from its exact value to the nearest nanosecond, a half away from zero; fails with `invalid` for a NaN and `range` for an infinity or beyond the range. A `Float` near 1.7e9 resolves only about 240 ns |
+| `Timestamp.now() -> Timestamp` | the wall clock: the system's idea of the current instant, which can be set, so it may jump; to time something, `time.Stopwatch.start()`. It is the real clock under the deterministic scheduler too |
+| `Timestamp.from_unix_s(s: Int, ns: Int = 0) -> Timestamp!` | the instant `s` seconds and `ns` nanoseconds after 1970-01-01T00:00Z, as Unix tools count; the two may differ in sign and are summed: `from_unix_s(0, ns: -1)` is 1969-12-31T23:59:59.999999999Z. Fails with `range` beyond the range and for an `ns` outside ±999,999,999; with constant arguments it is checked as Rig compiles and takes no `!` |
+| `Timestamp.from_unix_ms(ms: Int) -> Timestamp!`, `Timestamp.from_unix_us(us: Int) -> Timestamp!` | a JavaScript or Java time, and a count of microseconds; each fails with `range` beyond the range, and takes no `!` with a constant |
+| `Timestamp.from_unix_ns(ns: Int) -> Timestamp` | an `Int` of nanoseconds, which reaches the years 1677 to 2262, inside the range, so it does not fail: Go's `UnixNano` read back |
+| `Timestamp.from_unix_float(s: Float) -> Timestamp!` | a `Float` of seconds, as Python's `time.time()` writes it, from its exact value to the nearest nanosecond, a half away from zero; fails with `invalid` for a NaN and `range` for an infinity or beyond the range. A `Float` near 1.7e9 resolves only about 240 ns |
 | `i.unix() -> time.Duration` | the time since 1970-01-01T00:00Z, negative before it, exact at any instant: `i.unix().seconds()`, which truncates, so half a second before 1970 is 0, or `i.unix().ns()`, an `I128` |
 | `i.unix_s()`, `i.unix_ms()`, `i.unix_us()` | the whole seconds, milliseconds, and microseconds since 1970, each an `Int`, floored, as Unix tools count them: half a second before 1970 is -1 second. Exact at any instant, and each the inverse of its maker |
-| `i.add(`*duration*`) -> Instant!` | the instant a duration later: `i.add(90)!`, `i.add(hours: 1, minutes: 30)!`; fails with `range` beyond the range. An instant has no calendar, so `i.add(days: 1)` is a compile error: a day on the clock is a zone's |
-| `i.since(other: Instant) -> time.Duration` | the time from `other`, exact for any two instants |
+| `i.add(`*duration*`) -> Timestamp!` | the instant a duration later: `i.add(90)!`, `i.add(hours: 1, minutes: 30)!`; fails with `range` beyond the range. An instant has no calendar, so `i.add(days: 1)` is a compile error: a day on the clock is a zone's |
+| `i.since(other: Timestamp) -> time.Duration` | the time from `other`, exact for any two instants |
 | `i.round(`*unit*`: n)!`, `i.floor(`*unit*`: n)!` | the nearest multiple of one unit's increment counted from 1970, a half going to the later, before 1970 too, and the one at or before it: `i.round(seconds: 1)!` prints without a fraction. The unit is `ns:` to `hours:`, with an increment that divides a day; fails with `range` past either end, and with `invalid` for a computed increment it does not take |
-| `Instant.parse(s)!` | an instant from RFC 3339 with any offset, as Jiff reads it: `2026-11-17T15:07:03.5Z`, `2026-11-17 08:07:03,5-07:00`, `t` and `z` in small letters. A zone in brackets after the offset is read and not used; text with no offset fails |
+| `Timestamp.parse(s)!` | an instant from RFC 3339 with any offset, as Jiff reads it: `2026-11-17T15:07:03.5Z`, `2026-11-17 08:07:03,5-07:00`, `t` and `z` in small letters. A zone in brackets after the offset is read and not used; text with no offset fails |
 
 Every argument of `add` of a `Date`, a `DateTime`, and a `ZonedDateTime`, every `with`,
 `round`, and `floor` is an option, given by
@@ -1025,13 +1025,13 @@ An instant prints in UTC, and reads any offset:
 use std.datetime
 
 sub main()!
-  i = datetime.Instant.parse("2026-11-17T08:07:03.512094-07:00[America/Denver]")!
+  i = datetime.Timestamp.parse("2026-11-17T08:07:03.512094-07:00[America/Denver]")!
   print(i, i.unix_s(), i.round(seconds: 1)!, i.floor(hours: 1)!)
-  print(i.add(minutes: 90)!, i.add(minutes: 90)!.since(i), datetime.Instant.from_unix_ms(-1500))
-  half = datetime.Instant.from_unix_s(0, ns: -500_000_000)
-  print(half.unix().seconds(), half.unix_s(), half.unix_ms(), datetime.Instant.from_unix_ns(-1))
-  print(datetime.Instant.max().since(datetime.Instant.min()).hours(), datetime.Instant.max().unix().ns())
-  print(datetime.now() > i)
+  print(i.add(minutes: 90)!, i.add(minutes: 90)!.since(i), datetime.Timestamp.from_unix_ms(-1500))
+  half = datetime.Timestamp.from_unix_s(0, ns: -500_000_000)
+  print(half.unix().seconds(), half.unix_s(), half.unix_ms(), datetime.Timestamp.from_unix_ns(-1))
+  print(datetime.Timestamp.max().since(datetime.Timestamp.min()).hours(), datetime.Timestamp.max().unix().ns())
+  print(datetime.Timestamp.now() > i)
 ```
 
 ```output
@@ -1061,7 +1061,7 @@ tables ([design/datetime.md](design/datetime.md) §7.4 to §7.7).
 | `TimeZone.parse(text: ?String) -> TimeZone!` | a name, as `named` reads one, or an offset of whole minutes, `+05:30`, `+0530`, or `+05`; `Z`, `z`, `+00:00`, and `-00:00` are `utc()`. An offset with seconds, with one digit (`-7`), or beyond ±25:59 fails with `invalid`, and a name the data does not hold, `UTC+5` among them, with `unknown_zone`. `TimeZone.parse(tz.name())!` is `tz` |
 | `tz.name() -> String` | a named zone's name as the data spells it, the one asked for, so `named("Asia/Calcutta")` stays `Asia/Calcutta`; a fixed zone's offset, `-07:00`; `UTC` for `utc()` |
 | `print(tz)`, `String(tz)`, `` `{tz}` `` | the zone's name, as `name()` gives it, written with no allocation |
-| `tz.offset_at(i: Instant) -> time.Duration` | the zone's offset from UTC at the instant, east positive, `-7h` in Denver's winter, with a historic offset's seconds, `-44m 30s` in Monrovia before 1972 |
+| `tz.offset_at(i: Timestamp) -> time.Duration` | the zone's offset from UTC at the instant, east positive, `-7h` in Denver's winter, with a historic offset's seconds, `-44m 30s` in Monrovia before 1972 |
 | `==`, `Hash` | two names of one zone are one zone: `Asia/Calcutta` equals `Asia/Kolkata`, the same primary identifier, but `Africa/Accra` does not equal `Africa/Abidjan`, whose rules are the same. A named zone never equals a fixed one (`Etc/GMT+7` and `fixed(hours: -7)`), and `utc()`, `fixed(hours: 0)`, and `named("UTC")` are one value, apart from `named("Etc/UTC")` |
 | `zone_names() -> []Static` | every name of the data, 598, in the order of their ASCII-lowercase bytes |
 | `tzdb_version() -> Static` | the data's version, `2026f` |
@@ -1072,14 +1072,14 @@ use std.datetime
 
 sub main()!
   denver = datetime.TimeZone.named("America/Denver")
-  winter = datetime.Instant.parse("2026-01-15T12:00:00Z")!
-  summer = datetime.Instant.parse("2026-07-15T12:00:00Z")!
+  winter = datetime.Timestamp.parse("2026-01-15T12:00:00Z")!
+  summer = datetime.Timestamp.parse("2026-07-15T12:00:00Z")!
   print(denver, denver.offset_at(winter), denver.offset_at(summer))
   print(datetime.TimeZone.named("asia/calcutta").name(), datetime.TimeZone.named("Asia/Calcutta") == datetime.TimeZone.named("Asia/Kolkata"))
   india = datetime.TimeZone.fixed(hours: 5, minutes: 30)
   print(india.name(), india == datetime.TimeZone.parse("+05:30")!, datetime.TimeZone.fixed(hours: 0) == datetime.TimeZone.utc())
   monrovia = datetime.TimeZone.named("Africa/Monrovia")
-  print(monrovia.offset_at(datetime.Instant.parse("1968-02-01T23:59:30Z")!))
+  print(monrovia.offset_at(datetime.Timestamp.parse("1968-02-01T23:59:30Z")!))
   _ = datetime.TimeZone.parse("Mars/Base") catch |e| print(e)
   print(datetime.tzdb_version(), datetime.zone_names().len)
 ```
@@ -1127,7 +1127,7 @@ saving, as Dublin's does, gives the same answers.
 | `i.in_zone(tz: TimeZone) -> ZonedDateTime` | the instant shown in `tz`; also on a zoned value, keeping its instant |
 | `dt.in_zone(tz: TimeZone, resolve: Resolve = .compatible) -> ZonedDateTime!` | the instant a `DateTime` shows on `tz`'s clock, a skipped or repeated time as `resolve` says; fails with `range` beyond the range of instants |
 | `d.in_zone(tz: TimeZone) -> ZonedDateTime!` | the first instant of a `Date` in `tz`: 00:00, or where the zone skips it the first time after (01:00 in São Paulo on 2015-10-18), and where it repeats it the first 00:00. A date skipped whole gives the next one's start (2011-12-30 in Apia is 2011-12-31T00:00). Fails with `range` beyond the range of instants: 9999-12-31 fails in UTC and not in Tokyo |
-| `z.instant()`, `z.datetime()`, `z.date()`, `z.time()`, `z.zone()` | its parts |
+| `z.timestamp()`, `z.datetime()`, `z.date()`, `z.time()`, `z.zone()` | its parts |
 | `z.offset() -> time.Duration`, `z.offset_text() -> String` | the zone's offset at the instant, `-7h`, and as text, `-07:00`, each with a historic offset's seconds, `-00:44:30` (Monrovia before 1972) |
 | `year()` to `iso_week_year()`, `hour()` to `nanosecond()` | the readers of the date and time on the zone's clock |
 | `z.add(duration: time.Duration? = none, ..period: Period) -> ZonedDateTime!` | years and months, then weeks and days, the group `period`, on the clock, as a `DateTime` adds them, a stored `Period` given whole, `z.add(..monthly, days: 3)!`; that time on the clock becomes an instant by `.compatible`; then the duration on the timeline. So `z.add(days: 1)!` is the same time tomorrow and `z.add(hours: 24)!` exactly 24 hours later, an hour apart across a change. When the months and the days each come to zero the instant is kept, so `add(days: 0)` on the second of a repeated time stays on it. The groups may differ in sign. Fails with `range` when a step leaves the range |
@@ -1137,14 +1137,14 @@ saving, as Dublin's does, gives the same answers.
 | `z.since(other) -> time.Duration` | the time from `other`, exact for any two, in any two zones |
 | `days_since(other)`, `weeks_since(other)`, `months_since(other)`, `years_since(other)` | the whole units, counted on the calendar of the earlier of the two, the later shown in its zone: the days are the most `earlier.add(days: n)` reaches without passing the later, so 24 hours 10 minutes across a repeated hour is 0 days; months and years as for two dates, from the earlier's date to that date and the whole days |
 | `ZonedDateTime.parse(text: ?String, default_zone: TimeZone? = none, resolve: Resolve = .compatible, conflict: Conflict = .reject) -> ZonedDateTime!` | RFC 9557 as Jiff reads it: a date, a time of day (midnight when there is none), an offset, and a zone in brackets, a name or an offset. Text with no offset is placed as `resolve` says; `Z` is that instant, shown in the zone. An offset the zone does not give that time on the clock, as in text stored before the zone's rules changed, is as `conflict` says: `.reject` fails with `offset_conflict`, `.keep_instant` keeps the instant the offset gives, `.keep_clock` the time on the clock. Text with no zone in brackets is placed in `default_zone`, its offset agreeing with it, and fails without one. Fails with `invalid` for other text and an instant beyond the range, and `unknown_zone` for a name the data does not hold |
-| `today(tz: TimeZone) -> Date` | the date in `tz` now, `now().in_zone(tz).date()` |
+| `Date.today(tz: TimeZone) -> Date` | the date in `tz` now, `Timestamp.now().in_zone(tz).date()` |
 
 A day's range runs from its start to the next date's start, taken
 through the date, `d.in_zone(tz)!` to `d.add(days: 1)!.in_zone(tz)!`: in
 Nuuk, from 2026-03-27T23:30, `z.add(days: 1)!.start_of_day()!` gives the
 29th, since 23:30 on the 28th is skipped. In RFC 9557 text an offset is
 rounded to the minute, and that rounded offset agrees with the zone's,
-but `Instant.parse` uses it and ignores the zone, so Monrovia's
+but `Timestamp.parse` uses it and ignores the zone, so Monrovia's
 `1968-02-01T23:15:00-00:45[Africa/Monrovia]` reads 30 seconds off as an
 instant and exactly as a zoned value.
 
@@ -1152,7 +1152,7 @@ instant and exactly as a zoned value.
 use std.datetime
 
 sub main()!
-  i = datetime.Instant.parse("2026-03-07T12:00:00Z")!
+  i = datetime.Timestamp.parse("2026-03-07T12:00:00Z")!
   denver = datetime.TimeZone.named("America/Denver")
   z = i.in_zone(denver)
   print(z, z.add(days: 1)!, z.add(hours: 24)!)
@@ -1277,7 +1277,7 @@ sub main()!
   print(d.hours(), d)
 
   denver = datetime.TimeZone.named("America/Denver")
-  z = datetime.now().in_zone(denver)
+  z = datetime.Timestamp.now().in_zone(denver)
   print(z.date(), z.weekday())
   print(z.add(days: 1)!)
   print(z.add(hours: 24)!)
