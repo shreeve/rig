@@ -983,7 +983,7 @@ use std.datetime
 
 fun g(z: datetime.ZonedDateTime) -> Bool
   instant = 3
-  print(z.instant() > datetime.Timestamp.min())
+  print(z.instant() >= datetime.Timestamp.min())
   instant > 2
 
 sub main()
@@ -1000,7 +1000,7 @@ use std.datetime
 
 fun g(z: datetime.ZonedDateTime) -> Bool
   instant = 3
-  print(z.timestamp() > datetime.Timestamp.min())
+  print(z.timestamp() >= datetime.Timestamp.min())
   instant > 2
 
 sub main()
