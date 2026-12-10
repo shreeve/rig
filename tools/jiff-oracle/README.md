@@ -94,7 +94,7 @@ its offset rounded to the minute), a duration in ISO 8601.
 | `zoned.add ZONE INSTANT Y M W D DUR` | ZONED | `z.add(duration: d, years:, …)` |
 | `time.add TIME DUR` | the wrapped TIME | `t.add(d)` |
 | `instant.add INSTANT DUR` | INSTANT | `i.add(d)` |
-| `instant.unix INSTANT` | DUR; the whole seconds, milliseconds and microseconds, each floored; INSTANT again from that DUR | `i.unix()`, `i.unix_s()`, `i.unix_ms()`, `i.unix_us()`, `Instant.from_unix_s(u.seconds(), ns: u.subsec_ns())` |
+| `instant.unix INSTANT` | DUR; the whole seconds, milliseconds and microseconds, each floored; INSTANT again from that DUR | `i.unix()`, `i.unix_s()`, `i.unix_ms()`, `i.unix_us()`, `Timestamp.from_unix_s(u.seconds(), ns: u.subsec_ns())` |
 | `instant.since INSTANT INSTANT` | DUR | `a.since(b)` |
 | `date.nth_weekday DATE N WEEKDAY` | DATE | `d.nth_weekday(n, w)` |
 | `date.nth_weekday_of_month DATE N WEEKDAY` | DATE | `d.nth_weekday_of_month(n, w)` |
@@ -246,7 +246,7 @@ paste -d '\t' DIR/calendar.in DIR/calendar.out DIR/calendar.rig | awk -f tools/j
 The oracle does not check where Rig differs from Jiff on purpose
 (§6.8, §9); each of these is tested directly in Rig.
 
-- **Rounding.** `round` prints `skip` for an `Instant` before 1970 that is
+- **Rounding.** `round` prints `skip` for a `Timestamp` before 1970 that is
   exactly half way (Jiff takes it away from 1970, §9 item 12); for a
   `DateTime` or `ZonedDateTime` in a year at or below 0 that reaches the
   next midnight (Jiff 1.0.0 does not carry it into the next day there,

@@ -11,8 +11,8 @@ use std.time
 fun test_zone(name: ?String) -> TimeZone
   TimeZone(id: I16(test_zone_find(name)), mins: 0)
 
-fun instant_at(text: ?String) -> Instant
-  Instant.parse(text) catch Instant.min()
+fun instant_at(text: ?String) -> Timestamp
+  Timestamp.parse(text) catch Timestamp.min()
 
 test "the test table's zones keep their names"
   test_zone("Europe/Dublin").name() == "Europe/Dublin" and test_zone("Test/Morocco").name() == "Test/Morocco"
@@ -52,7 +52,7 @@ test "Test/Morocco: daylight saving all year, +01:00 at each end of a year"
 
 test "Test/Morocco at the first and last instants"
   m = test_zone("Test/Morocco")
-  m.offset_at(Instant.min()).seconds() == 3600 and m.offset_at(Instant.max()).seconds() == 3600
+  m.offset_at(Timestamp.min()).seconds() == 3600 and m.offset_at(Timestamp.max()).seconds() == 3600
 
 # A time on the clock in a zone of the test table, each way it can be
 # resolved, as text.

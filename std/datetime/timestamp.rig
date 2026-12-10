@@ -17,7 +17,7 @@ DAY_S = 86_400
 # two, `<` orders them, a `Map` keys on one, and `print` writes RFC 3339
 # in UTC, `2026-11-17T15:07:03.512094Z`: the seconds always, and a
 # fraction only when it is not zero, without its trailing zeros.
-pub obj Instant: Eq + Ord + Hash + Print
+pub obj Timestamp: Eq + Ord + Hash + Print
   # The whole seconds since 1970-01-01T00:00Z, floored, and the
   # nanoseconds after them, 0 to 999,999,999.
   s: Int
@@ -25,21 +25,29 @@ pub obj Instant: Eq + Ord + Hash + Print
 
   # The first and the last instant: -009999-01-02T01:59:59Z and
   # 9999-12-30T22:00:00.999999999Z.
-  pub fun min() -> Instant
-    Instant(s: MIN_UNIX_S, ns: 0)
+  pub fun min() -> Timestamp
+    Timestamp(s: MIN_UNIX_S, ns: 0)
 
-  pub fun max() -> Instant
-    Instant(s: MAX_UNIX_S, ns: 999_999_999)
+  pub fun max() -> Timestamp
+    Timestamp(s: MAX_UNIX_S, ns: 999_999_999)
+
+  # The wall clock now: the system's idea of the current instant, which
+  # can be set, so it may jump; to time something, `time.Stopwatch.start()`.
+  # It is the real clock under the deterministic scheduler too. It reads
+  # an `Int` of nanoseconds since 1970, inside the range, so it does not
+  # fail.
+  pub fun now() -> Timestamp
+    Timestamp.from_unix_ns(wall_ns())
 
   # The instant `s` seconds and `ns` nanoseconds after
   # 1970-01-01T00:00Z, before it when negative, as Unix tools count:
-  # `Instant.from_unix_s(1_700_000_000)`. The two may differ in sign and
+  # `Timestamp.from_unix_s(1_700_000_000)`. The two may differ in sign and
   # are summed: `from_unix_s(0, ns: -1)` is
   # 1969-12-31T23:59:59.999999999Z. Fails with `Error.range`
   # beyond the range of instants and for an `ns` outside ±999,999,999.
   # With constant arguments it is checked as Rig compiles and takes no
   # `!`.
-  pub fun from_unix_s(s: Int, ns: Int = 0) -> Instant!
+  pub fun from_unix_s(s: Int, ns: Int = 0) -> Timestamp!
     if ns <= -SECOND_NS or ns >= SECOND_NS
       return Error.range
     instant_of(I128(s) * I128(SECOND_NS) + I128(ns)) ?? return Error.range
@@ -48,17 +56,17 @@ pub obj Instant: Eq + Ord + Hash + Print
   # or Java time, and `us` microseconds after it. Fail with
   # `Error.range` beyond the range of instants; with a constant
   # argument each is checked as Rig compiles and takes no `!`.
-  pub fun from_unix_ms(ms: Int) -> Instant!
+  pub fun from_unix_ms(ms: Int) -> Timestamp!
     instant_of(I128(ms) * 1_000_000) ?? return Error.range
 
-  pub fun from_unix_us(us: Int) -> Instant!
+  pub fun from_unix_us(us: Int) -> Timestamp!
     instant_of(I128(us) * 1_000) ?? return Error.range
 
   # The instant `ns` nanoseconds after 1970-01-01T00:00Z: an `Int` of
   # them reaches the years 1677 to 2262, inside the range, so it does
   # not fail. Go's `UnixNano` read back.
-  pub fun from_unix_ns(ns: Int) -> Instant
-    Instant(s: floor_div(ns, SECOND_NS), ns: U32(floor_mod(ns, SECOND_NS)))
+  pub fun from_unix_ns(ns: Int) -> Timestamp
+    Timestamp(s: floor_div(ns, SECOND_NS), ns: U32(floor_mod(ns, SECOND_NS)))
 
   # The instant `s` seconds after 1970-01-01T00:00Z, a `Float` as
   # Python's `time.time()` and many JSON APIs write it, from its exact
@@ -67,7 +75,7 @@ pub obj Instant: Eq + Ord + Hash + Print
   # only about 240 ns, so a finer time is given as `Int`s. Fails with
   # `Error.invalid` for a NaN and `Error.range` for an
   # infinity or a time beyond the range of instants.
-  pub fun from_unix_float(s: Float) -> Instant!
+  pub fun from_unix_float(s: Float) -> Timestamp!
     if s != s
       return Error.invalid
     if s < Float(MIN_UNIX_S - 1) or s > Float(MAX_UNIX_S + 1)
@@ -83,7 +91,7 @@ pub obj Instant: Eq + Ord + Hash + Print
   # read as 59, and a fraction of a second in the offset is rounded to
   # the second. Fails with `Error.invalid`, also for text with no
   # offset and for an instant beyond the range.
-  pub fun parse(text: ?String) -> Instant!
+  pub fun parse(text: ?String) -> Timestamp!
     i, d = date_text(text, 0)!
     if i == text.len or (text[i] != 'T' and text[i] != 't' and text[i] != ' ')
       return Error.invalid
@@ -118,7 +126,7 @@ pub obj Instant: Eq + Ord + Hash + Print
   # `i.add(90)!`, `i.add(hours: 1, minutes: 30)!`. Fails with
   # `Error.range` beyond the range. An instant has no calendar: a
   # day on the clock is a zone's.
-  pub fun add(?@, d: time.Duration) -> Instant!
+  pub fun add(?@, d: time.Duration) -> Timestamp!
     instant_of(@total() + d.ns()) ?? return Error.range
 
   # The instant shown in the zone `tz`, with its date and time of day on
@@ -128,7 +136,7 @@ pub obj Instant: Eq + Ord + Hash + Print
 
   # The time from `other` to this instant, negative when `other` is the
   # later; exact for any two instants.
-  pub fun since(?@, other: Instant) -> time.Duration
+  pub fun since(?@, other: Timestamp) -> time.Duration
     span(@total() - other.total())
 
   # The nearest multiple of one unit's increment, counted from
@@ -138,12 +146,12 @@ pub obj Instant: Eq + Ord + Hash + Print
   # divides a day, `minutes: 15`, `hours: 6`, checked where it is called
   # when it is a constant; another fails with `Error.invalid`,
   # and a result beyond the range with `Error.range`.
-  pub fun round(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none) -> Instant!
+  pub fun round(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none) -> Timestamp!
     instant_multiple(@, instant_increment([ns, us, ms, seconds, minutes, hours])!, false) ?? return Error.range
 
   # The multiple of one unit's increment at or before the instant:
   # `i.floor(hours: 1)!`. Its argument and its failures are `round`'s.
-  pub fun floor(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none) -> Instant!
+  pub fun floor(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none) -> Timestamp!
     instant_multiple(@, instant_increment([ns, us, ms, seconds, minutes, hours])!, true) ?? return Error.range
 
   sub print(?@, out: !Printer)
@@ -156,17 +164,9 @@ pub obj Instant: Eq + Ord + Hash + Print
   fun total(?@) -> I128
     I128(@s) * I128(SECOND_NS) + I128(@ns)
 
-# The wall clock now: the system's idea of the current instant, which
-# can be set, so it may jump; to time something, `time.Stopwatch.start()`.
-# It is the real clock under the deterministic scheduler too. It reads
-# an `Int` of nanoseconds since 1970, inside the range, so it does not
-# fail.
-pub fun now() -> Instant
-  Instant.from_unix_ns(wall_ns())
-
 # The instant `n` nanoseconds after 1970-01-01T00:00Z, or `none` beyond
 # the range.
-fun instant_of(n: I128) -> Instant?
+fun instant_of(n: I128) -> Timestamp?
   s = n / I128(SECOND_NS)
   r = n % I128(SECOND_NS)
   if r < 0
@@ -174,7 +174,7 @@ fun instant_of(n: I128) -> Instant?
     r += I128(SECOND_NS)
   if s < I128(MIN_UNIX_S) or s > I128(MAX_UNIX_S)
     return none
-  Instant(s: Int(s), ns: U32(r))
+  Timestamp(s: Int(s), ns: U32(r))
 
 # The nanoseconds of `x` seconds, a finite `Float` within 2^40, from its
 # exact value, rounded to the nearest, a half away from zero. A `Float`
@@ -225,7 +225,7 @@ fun instant_increment(given: [6]Int?) -> I128!
 # `TimestampRound::round`, `timestamp.rs:3471`, with a half before 1970
 # going to the later too: DATETIME-DESIGN §6.8); `none` beyond the
 # range.
-fun instant_multiple(i: Instant, inc: I128, down: Bool) -> Instant?
+fun instant_multiple(i: Timestamp, inc: I128, down: Bool) -> Timestamp?
   t = i.total()
   q = t / inc
   r = t % inc

@@ -2,7 +2,7 @@
 # (`sema.makerFault`, SPEC §13), so a constant call can be judged as Rig
 # compiles. This holds the two equal: for each constant-checked maker
 # (`Date.new`, `Time.new`, `DateTime.new`, `Duration.from_parts`,
-# `Instant.from_unix_s`, `_ms`, `_us`, `TimeZone.fixed`), every tuple of
+# `Timestamp.from_unix_s`, `_ms`, `_us`, `TimeZone.fixed`), every tuple of
 # values at and just past each edge of each part, and the cross-part
 # rules (leap years, month ends, signs, the instants' range, ±25:59), is
 # made twice: as a constant call, which `rig check` accepts or refuses,

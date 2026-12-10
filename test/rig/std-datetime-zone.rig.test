@@ -144,8 +144,8 @@ test "offsets in the US: spring forward and fall back", '''
   -7h -6h -6h -7h
   -5h -4h -4h -5h
 '''
-  fun at(s: ?String) -> datetime.Instant
-    datetime.Instant.parse(s) catch datetime.Instant.min()
+  fun at(s: ?String) -> datetime.Timestamp
+    datetime.Timestamp.parse(s) catch datetime.Timestamp.min()
 
   sub main()
     d = datetime.TimeZone.named("America/Denver")
@@ -157,8 +157,8 @@ test "Lord Howe moves its clocks by half an hour", '''
   10h 30m 11h 11h 10h 30m
   1800
 '''
-  fun at(s: ?String) -> datetime.Instant
-    datetime.Instant.parse(s) catch datetime.Instant.min()
+  fun at(s: ?String) -> datetime.Timestamp
+    datetime.Timestamp.parse(s) catch datetime.Timestamp.min()
 
   sub main()
     lh = datetime.TimeZone.named("Australia/Lord_Howe")
@@ -171,8 +171,8 @@ test "Apia skips 2011-12-30", '''
   -10h 14h
   2011-12-29T23:59:59 2011-12-31T00:00:00
 '''
-  fun at(s: ?String) -> datetime.Instant
-    datetime.Instant.parse(s) catch datetime.Instant.min()
+  fun at(s: ?String) -> datetime.Timestamp
+    datetime.Timestamp.parse(s) catch datetime.Timestamp.min()
 
   sub main()!
     apia = datetime.TimeZone.named("Pacific/Apia")
@@ -185,8 +185,8 @@ test "Apia skips 2011-12-30", '''
 test "Monrovia's historic offset keeps its seconds", '''
   -44m 30s -2670 0s
 '''
-  fun at(s: ?String) -> datetime.Instant
-    datetime.Instant.parse(s) catch datetime.Instant.min()
+  fun at(s: ?String) -> datetime.Timestamp
+    datetime.Timestamp.parse(s) catch datetime.Timestamp.min()
 
   sub main()
     m = datetime.TimeZone.named("Africa/Monrovia")
@@ -201,12 +201,12 @@ test "offset_at is total: the first and last instants in zones east and west, a 
   lo = String()
   for z in zones
     !lo.add(" ") if lo.len > 0
-    !lo.add(`{z.offset_at(datetime.Instant.min())}`)
+    !lo.add(`{z.offset_at(datetime.Timestamp.min())}`)
   print(lo)
   hi = String()
   for z in [datetime.TimeZone.named("America/Denver"), datetime.TimeZone.named("Pacific/Niue"), datetime.TimeZone.named("Asia/Tokyo"), datetime.TimeZone.named("Pacific/Kiritimati"), datetime.TimeZone.fixed(hours: 25, minutes: 59)]
     !hi.add(" ") if hi.len > 0
-    !hi.add(`{z.offset_at(datetime.Instant.max())}`)
+    !hi.add(`{z.offset_at(datetime.Timestamp.max())}`)
   print(hi)
 
 test "zone_names and tzdb_version", '''

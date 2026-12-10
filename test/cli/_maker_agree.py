@@ -87,11 +87,11 @@ def const_call(maker, v):
     if maker == "duration_parts":
         return f"time.Duration.from_parts({L(0)}, {L(1)})"
     if maker == "unix_s":
-        return f"datetime.Instant.from_unix_s({L(0)}, ns: {L(1)})"
+        return f"datetime.Timestamp.from_unix_s({L(0)}, ns: {L(1)})"
     if maker == "unix_ms":
-        return f"datetime.Instant.from_unix_ms({L(0)})"
+        return f"datetime.Timestamp.from_unix_ms({L(0)})"
     if maker == "unix_us":
-        return f"datetime.Instant.from_unix_us({L(0)})"
+        return f"datetime.Timestamp.from_unix_us({L(0)})"
     if maker == "zone_fixed":
         return f"datetime.TimeZone.fixed(hours: {L(0)}, minutes: {L(1)})"
 

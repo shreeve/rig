@@ -18,9 +18,9 @@ test "an instant in a zone, its readers, and RFC 9557", '''
   -7h -07:00 2026 11 17 Tuesday 321 30 47 2026 8 7 3 512094000
 '''
   denver = datetime.TimeZone.named("America/Denver")
-  z = datetime.Instant.parse("2026-11-17T15:07:03.512094Z")!.in_zone(denver)
+  z = datetime.Timestamp.parse("2026-11-17T15:07:03.512094Z")!.in_zone(denver)
   print(z)
-  print(z.instant(), z.datetime(), z.date(), z.time(), z.zone())
+  print(z.timestamp(), z.datetime(), z.date(), z.time(), z.zone())
   print(z.offset(), z.offset_text(), z.year(), z.month(), z.day(), z.weekday(), z.day_of_year(), z.days_in_month(), z.iso_week(), z.iso_week_year(), z.hour(), z.minute(), z.second(), z.nanosecond())
 
 test "a zoned value is 24 bytes", "24"
@@ -227,14 +227,14 @@ test "a round past midnight carries into the next day in year 0", "0000-01-02T00
   print(datetime.ZonedDateTime.parse("0000-01-01T23:30:00+00:00[UTC]")!.round(hours: 1)!)
 
 fail "a constant increment that round or floor refuses", "2:22: an increment of `round` divides the next larger unit and is smaller than it, so `minutes:` takes 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, or 30, and `7` is not one of them", "3:19: `floor` takes `days: 1` and no other number of days, and `2` is not 1", "4:13: `round` takes a unit from `ns:` to `hours:`, or `days: 1`, and its increment, and `weeks:` is none of them", "5:25: `round` takes one unit and its increment, not 2: name one of them, `round(minutes: 1)`", errors: 4
-  z = datetime.Instant.min().in_zone(datetime.TimeZone.utc())
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
   _ = z.round(minutes: 7)
   _ = z.floor(days: 2)
   _ = z.round(weeks: 1)
   _ = z.round(minutes: 1, seconds: 30)
 
 fail "add takes its amounts by name", "2:11: `duration` has a default, so it is an option, given by name: `duration: 1`", "2:14: `years` is a field of group `period` of `add`, so it is given by name: `years: 2`", errors: 2
-  z = datetime.Instant.min().in_zone(datetime.TimeZone.utc())
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
   _ = z.add(1, 2)!
 
 test "a computed increment that round refuses fails invalid", "datetime.Error.invalid datetime.Error.invalid 2026-11-17T08:00:00-07:00[America/Denver]"
@@ -257,8 +257,8 @@ test "since is exact between any two, in any zones", '''
   a = datetime.ZonedDateTime.parse("2026-11-17T08:00:00-07:00[America/Denver]")!
   b = datetime.ZonedDateTime.parse("2026-11-17T08:00:00-05:00[America/New_York]")!
   print(b.since(a), a.since(a.in_zone(datetime.TimeZone.named("Asia/Tokyo"))))
-  first = datetime.Instant.min().in_zone(datetime.TimeZone.named("Asia/Tokyo"))
-  last = datetime.Instant.max().in_zone(datetime.TimeZone.fixed(hours: -25, minutes: -59))
+  first = datetime.Timestamp.min().in_zone(datetime.TimeZone.named("Asia/Tokyo"))
+  last = datetime.Timestamp.max().in_zone(datetime.TimeZone.fixed(hours: -25, minutes: -59))
   print(last.since(first))
 
 test "equality, order and hashing go by the instant", '''
@@ -284,7 +284,7 @@ test "Monrovia: the offset with seconds, rounded in text, and the 30-second trap
   z = datetime.ZonedDateTime.parse(text)!
   print(z, z.offset_text(), z.offset())
   # As an instant the zone is not read, and the rounded offset is 30 seconds off.
-  print(z.instant(), datetime.Instant.parse(text)!)
+  print(z.timestamp(), datetime.Timestamp.parse(text)!)
   print(datetime.ZonedDateTime.parse(text, conflict: .keep_instant)!, datetime.ZonedDateTime.parse(text, conflict: .keep_clock)!)
   # An offset written with its seconds agrees only exactly.
   datetime.ZonedDateTime.parse("1968-02-01T23:15:00-00:45:00[Africa/Monrovia]") catch |e| print(e)
@@ -363,8 +363,8 @@ test "add fails at each end of the range", '''
 
   sub main()
     utc = datetime.TimeZone.utc()
-    last = datetime.Instant.max().in_zone(utc)
-    first = datetime.Instant.min().in_zone(utc)
+    last = datetime.Timestamp.max().in_zone(utc)
+    first = datetime.Timestamp.min().in_zone(utc)
     one = time.duration(ns: 1)
     print(added(last, one, 0, 0), added(first, one.neg(), 0, 0), added(last, time.duration(0), 1, 0), added(first, time.duration(0), -1, 0), added(first, time.duration(0), 0, 9_223_372_036_854_775_807))
     print(added(last, time.duration(0), 0, 0), added(first, time.duration(0), 0, 0))
@@ -374,7 +374,7 @@ test "a duration form with a run-time number folds into add's !", "datetime.Erro
     z.add(hours: h)!
 
   sub main()
-    z = datetime.Instant.min().in_zone(datetime.TimeZone.utc())
+    z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
     _ = later(z, 9_223_372_036_854_775_807) catch |e|
       print(e)
       return
@@ -391,8 +391,8 @@ test "round, floor, start_of_day, with and in_zone fail at each end of the range
 '''
   sub main()!
     utc = datetime.TimeZone.utc()
-    last = datetime.Instant.max().in_zone(utc)
-    first = datetime.Instant.min().in_zone(utc)
+    last = datetime.Timestamp.max().in_zone(utc)
+    first = datetime.Timestamp.min().in_zone(utc)
     line = String()
     last.round(seconds: 1) catch |e| !line.add(`{e} `)
     first.floor(hours: 1) catch |e| !line.add(`{e} `)
@@ -416,13 +416,13 @@ test "in_zone of an instant is total at its ends", '''
 '''
   west = datetime.TimeZone.fixed(hours: -25, minutes: -59)
   east = datetime.TimeZone.fixed(hours: 25, minutes: 59)
-  print(datetime.Instant.min().in_zone(west), datetime.Instant.max().in_zone(east))
-  print(datetime.Instant.min().in_zone(datetime.TimeZone.utc()), datetime.Instant.max().in_zone(datetime.TimeZone.utc()))
+  print(datetime.Timestamp.min().in_zone(west), datetime.Timestamp.max().in_zone(east))
+  print(datetime.Timestamp.min().in_zone(datetime.TimeZone.utc()), datetime.Timestamp.max().in_zone(datetime.TimeZone.utc()))
 
 test "today is the date in the zone now", "true"
   utc = datetime.TimeZone.utc()
-  a = datetime.today(utc)
-  b = datetime.now().in_zone(utc).date()
+  a = datetime.Date.today(utc)
+  b = datetime.Timestamp.now().in_zone(utc).date()
   print(a == b or b.days_since(a) == 1)
 
 test "round and floor to a day near the range's ends fail only when the result is beyond it", '''
@@ -443,14 +443,14 @@ test "round and floor to a day near the range's ends fail only when the result i
     utc = datetime.TimeZone.utc()
     # The next day's start, 9999-12-31T00:00Z, is past the last instant,
     # but the nearer start is not.
-    early = datetime.Instant.parse("9999-12-30T01:00:00Z")!.in_zone(utc)
-    late = datetime.Instant.parse("9999-12-30T13:00:00Z")!.in_zone(utc)
+    early = datetime.Timestamp.parse("9999-12-30T01:00:00Z")!.in_zone(utc)
+    late = datetime.Timestamp.parse("9999-12-30T13:00:00Z")!.in_zone(utc)
     print(shown(early, false), shown(late, true), shown(late, false))
     # The last date at +25:59 starts in the range, its next date does not.
-    east = datetime.Instant.parse("9999-12-30T01:00:00Z")!.in_zone(datetime.TimeZone.fixed(hours: 25, minutes: 59))
+    east = datetime.Timestamp.parse("9999-12-30T01:00:00Z")!.in_zone(datetime.TimeZone.fixed(hours: 25, minutes: 59))
     print(shown(east, false), shown(east, true))
     # The first date's start is before the first instant.
-    first = datetime.Instant.parse("-009999-01-02T13:00:00Z")!.in_zone(utc)
+    first = datetime.Timestamp.parse("-009999-01-02T13:00:00Z")!.in_zone(utc)
     print(shown(first, false), shown(first, true))
 
 test "RFC 9557 text gives the instant back, except a historic repeated time whose offsets have seconds", '''
@@ -460,10 +460,10 @@ test "RFC 9557 text gives the instant back, except a historic repeated time whos
   # 1883-11-18, which then went back to 12:00 at -05:00: 12:01:58
   # happened twice, and its first offset is written rounded to the
   # minute, which text keeps (Jiff's answer, §8.1).
-  i = datetime.Instant.parse("1883-11-18T16:58:00Z")!
+  i = datetime.Timestamp.parse("1883-11-18T16:58:00Z")!
   z = i.in_zone(datetime.TimeZone.named("America/New_York"))
   back = datetime.ZonedDateTime.parse(String(z))!
-  print(z, z.instant(), back.instant())
+  print(z, z.timestamp(), back.timestamp())
 
 test "add takes the group period and with the groups date and clock, as a DateTime's", '''
   2026-02-28T09:00:00-07:00[America/Denver] 2026-03-03T09:00:00-07:00[America/Denver] 2026-03-30T11:00:00-06:00[America/Denver]
