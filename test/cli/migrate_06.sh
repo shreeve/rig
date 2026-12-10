@@ -1454,3 +1454,103 @@ x
 y" "the migrated chains program"
 again9=$(python3 "$M" r9 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again9" "0 files would change" "a second run over round nine changes nothing"
+
+# Round ten: text's other functions and two of utf8's are methods. A
+# search is `index_of` and `last_index_of`; the case copies are
+# `ascii_upper` and `ascii_lower`, of the text and of a byte, whose
+# classes are `is_ascii_digit`, `is_ascii_alpha`, and `is_ascii_space`;
+# `text.join(parts, sep)` is `parts.join(sep)`; `utf8.push_rune(!s, r)` is
+# `!s.append_rune(r)`, and `utf8.runes(s)` is `s.runes()`. A literal is
+# not a byte, so a byte's literal self is made one, `U8(55)`. A `use`
+# nothing reads any longer goes, an alias's too; one still read stays.
+mkdir -p r10
+cat >r10/names.rig <<'EOF'
+use std.text
+use std.utf8
+
+sub put(out: !String, r: Int)
+  utf8.push_rune(!out, r)
+
+sub main()
+  s = String("Hello, World")
+  v: ?String = "a1 b"
+  parts = List[String]()
+  !parts.push(String("x"))
+  !parts.push(String("y"))
+  print(text.find(?s, "o"), text.find_last(s, "o") ?? -1, text.find(`{s}!`, "!"))
+  print(text.upper_case(s), text.lower_case(?s[7..]), text.join(?parts, "+"), text.join(["a", "b"], ""))
+  print(text.is_digit(v[1]), text.is_alpha(v[0]), text.is_space(' '), text.to_upper('q'), text.to_lower(65), text.to_upper(text.to_lower(81)))
+  out = String()
+  put(!out, 0x263A)
+  utf8.push_rune(!out, 0xE9)
+  for r in utf8.runes(?out)
+    print(r, utf8.size(r) ?? 0)
+  print(text.cut(?s, ",") != none)
+EOF
+cat >want-names.rig <<'EOF'
+use std.text
+use std.utf8
+
+sub put(out: !String, r: Int)
+  !out.append_rune(r)
+
+sub main()
+  s = String("Hello, World")
+  v: ?String = "a1 b"
+  parts = List[String]()
+  !parts.push(String("x"))
+  !parts.push(String("y"))
+  print(s.index_of("o"), s.last_index_of("o") ?? -1, String(`{s}!`).index_of("!"))
+  print(s.ascii_upper(), ?s[7..].ascii_lower(), parts.join("+"), ["a", "b"].join(""))
+  print(v[1].is_ascii_digit(), v[0].is_ascii_alpha(), U8(' ').is_ascii_space(), U8('q').ascii_upper(), U8(65).ascii_lower(), U8(81).ascii_lower().ascii_upper())
+  out = String()
+  put(!out, 0x263A)
+  !out.append_rune(0xE9)
+  for r in ?out.runes()
+    print(r, utf8.size(r) ?? 0)
+  print(text.cut(?s, ",") != none)
+EOF
+cat >r10/drop.rig <<'EOF'
+use std.text
+use std.utf8 as u
+
+sub main()
+  b = String()
+  u.push_rune(!b, 97)
+  print(text.upper_case(b), text.is_digit('7'))
+EOF
+cat >want-drop.rig <<'EOF'
+sub main()
+  b = String()
+  !b.append_rune(97)
+  print(b.ascii_upper(), U8('7').is_ascii_digit())
+EOF
+cat >r10/manual.rig <<'EOF'
+use std.text
+use std.utf8
+
+fun mk() -> String
+  String("x")
+
+sub main()
+  f = text.join
+  utf8.push_rune(!mk(), 97)
+  print(text.find("ab"))
+EOF
+out10=$(python3 "$M" --apply r10 2>&1)
+cmp -s r10/names.rig want-names.rig || fail "r10/names.rig: $(diff r10/names.rig want-names.rig)"
+cmp -s r10/drop.rig want-drop.rig || fail "r10/drop.rig: $(diff r10/drop.rig want-drop.rig)"
+expect_has "$out10" "MANUAL r10/manual.rig:8: \`text.join\` is a method of its first argument now, \`x.join(...)\`: call it so" "a function value"
+expect_has "$out10" "MANUAL r10/manual.rig:9: \`utf8.push_rune\` writes its first argument, which is its self now: write \`!x.append_rune(...)\` on a place" "a write view of a temporary"
+expect_has "$out10" "MANUAL r10/manual.rig:10: \`text.find\` is given 1 argument, and std's takes 2: write \`x.index_of(...)\`" "a wrong count"
+(cd r10 && "$RIG" run names.rig) >run-names.txt 2>&1 || fail "r10/names.rig: $(cat run-names.txt)"
+expect_eq "$(cat run-names.txt)" "4 8 12
+HELLO, WORLD world x+y ab
+true true true 81 97 81
+9786 3
+233 2
+true" "the migrated names program"
+(cd r10 && "$RIG" run drop.rig) >run-drop.txt 2>&1 || fail "r10/drop.rig: $(cat run-drop.txt)"
+expect_eq "$(cat run-drop.txt)" "A true" "the migrated drop program"
+again10=$(python3 "$M" r10 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again10" "0 files would change" "a second run over round ten changes nothing"

@@ -71,7 +71,17 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             -> `line.split(",")`, and likewise `contains`, `starts_with`,
             `ends_with`, `trim_start`, `trim_end`, `lines`, `words`,
             `chars`, `char_count`, `replace`, and `replace_first` of
-            std.text (`stdtext.trim(s)` for `use std.text as stdtext`).
+            std.text (`stdtext.trim(s)` for `use std.text as stdtext`);
+            renamed, `text.find(s, x)` -> `s.index_of(x)`, `find_last` ->
+            `last_index_of`, `upper_case` and `lower_case` ->
+            `ascii_upper` and `ascii_lower`, and `text.join(parts, sep)`
+            -> `parts.join(sep)`; of a byte, `text.to_upper(b)` and
+            `to_lower` -> `b.ascii_upper()` and `ascii_lower`, and
+            `is_digit`, `is_alpha`, and `is_space` -> `is_ascii_digit`,
+            `is_ascii_alpha`, and `is_ascii_space`, a literal made a byte
+            (`text.is_digit('7')` -> `U8('7').is_ascii_digit()`); and
+            `utf8.push_rune(!s, r)` -> `!s.append_rune(r)` and
+            `utf8.runes(s)` -> `s.runes()`.
             The first argument loses a leading `?`, which stays in front
             only on a place before a method whose result views it
             (`text.trim(?s)` -> `?s.trim()`), keeps a leading `!` in
@@ -177,9 +187,11 @@ ERROR_SETS = {
 # Rule `subject`: a module function whose first argument is now the
 # self of a method, `m.f(x, rest)` -> `x.g(rest)`, by module: old
 # function -> (new method, the arguments the function takes, whether the
-# result views its first argument). A `?` on a place before a method
-# whose result views it stays in front, `?s.trim()`; any other `?` is
-# dropped, and a `!` stays in front, `!xs.sort()`.
+# result views its first argument[, the type a literal self is made as]).
+# A `?` on a place before a method whose result views it stays in front,
+# `?s.trim()`; any other `?` is dropped, and a `!` stays in front,
+# `!xs.sort()`. A byte's methods are a `U8`'s, and a literal is not one
+# (`'a'` is text, `55` an Int), so a literal self is made one: `U8(55)`.
 TEXT_METHODS = {
     "contains": 2, "starts_with": 2, "ends_with": 2,
     "trim": 1, "trim_start": 1, "trim_end": 1,
@@ -187,8 +199,17 @@ TEXT_METHODS = {
     "replace": 3, "replace_first": 3, "char_count": 1,
 }
 TEXT_VIEWS = {"trim", "trim_start", "trim_end", "split", "lines", "words", "chars"}
+TEXT_RENAMED = {
+    "find": ("index_of", 2, False), "find_last": ("last_index_of", 2, False),
+    "upper_case": ("ascii_upper", 1, False), "lower_case": ("ascii_lower", 1, False),
+    "join": ("join", 2, False),
+    "to_upper": ("ascii_upper", 1, False, "U8"), "to_lower": ("ascii_lower", 1, False, "U8"),
+    "is_digit": ("is_ascii_digit", 1, False, "U8"), "is_alpha": ("is_ascii_alpha", 1, False, "U8"),
+    "is_space": ("is_ascii_space", 1, False, "U8"),
+}
 SUBJECT_MOVES = {
-    "std.text": {old: (old, n, old in TEXT_VIEWS) for old, n in TEXT_METHODS.items()},
+    "std.text": {**{old: (old, n, old in TEXT_VIEWS) for old, n in TEXT_METHODS.items()}, **TEXT_RENAMED},
+    "std.utf8": {"push_rune": ("append_rune", 2, False), "runes": ("runes", 1, True)},
 }
 
 # Rule `methods`: a method renamed by a name no other std type declares,
@@ -815,9 +836,10 @@ def subject(path, text, notes):
             pattern = r"(?<![\w@$])(?:(?<=\.\.)|(?<!\.))" + re.escape(alias) + r"[ \t]*\.[ \t]*(" + "|".join(map(re.escape, table)) + r")\b"
             for m in src.finditer(pattern, u):
                 old = m.group(1)
-                new, arity, views = table[old]
+                new, arity, views = table[old][:3]
                 site = subject_site(src, m, alias, old, new, arity, views, checked, notes)
                 if site:
+                    site["make"] = table[old][3] if len(table[old]) > 3 else None
                     sites[m.start()] = site
     # A `use std.text.trim` binds no member.
     for k, line in enumerate(src.lines):
@@ -853,6 +875,10 @@ def subject(path, text, notes):
             # A move inside this one's self, `text.trim(text.trim(?s))`:
             # its `?` stays in front while each result views the last.
             recv = recv if site["views"] else recv[1:]
+        elif site["make"] and (literal_end(recv, 0) == len(recv) if recv[:1] in "\"'" else NUMBER.fullmatch(recv)):
+            # A literal is a byte only where a byte is written: as a
+            # byte's self, it is made one, `U8(55).is_ascii_digit()`.
+            recv = site["make"] + "(" + recv + ")"
         elif recv.startswith("`") and literal_end(recv, 0) == len(recv):
             # A template is text only where text is written: as a self,
             # it is made a String.
@@ -1463,13 +1489,18 @@ def drop_unread(before, text, path):
     for (u, line, _), count in before.items():
         had[(u, line)] = had.get((u, line), 0) + count
     drop = set()
-    for (u, line, k), count in now.items():
+    lines = src.lines
+    for (u, line, k), count in sorted(now.items(), key=lambda e: e[0][2]):
         if count or not had.get((u, line)):
             continue
-        lines = src.lines
         drop.add(k)
-        first = k == 0 or src.unit[k - 1] != src.unit[k]
-        if k + 1 < len(lines) and lines[k + 1].strip() == "" and (first or lines[k - 1].strip() == ""):
+        # The line before, past the `use` lines dropped already: the
+        # program's start, or a blank line, takes the blank after too.
+        j = k - 1
+        while j >= 0 and j in drop and src.unit[j] == src.unit[k]:
+            j -= 1
+        first = j < 0 or src.unit[j] != src.unit[k]
+        if k + 1 < len(lines) and lines[k + 1].strip() == "" and (first or lines[j].strip() == ""):
             drop.add(k + 1)
     if not drop:
         return text
