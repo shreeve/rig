@@ -11,6 +11,12 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Added
+
+- **std's prelude declares methods of built-in types in Rig.** In std/prelude.rig, `pub fun String.trim(?@) -> ?String`, `pub fun U8.is_digit(?@) -> Bool`, `pub fun Float.floor(?@) -> Float`, `pub sub List[T: Ord].sort(!@)`, and `pub fun List[T: Print].join(?@, sep: ?String) -> String` are methods of every value of the type, called as the compiler's own are: `s.trim()` and `"a b".trim()` on a String, a `?String`, or a `Static`, `!xs.sort()` on a List, an array, or a slice. Self's mark, the type's bounds, and the arguments are checked as an object's method's are ("method `sort` needs a write view of `self`; write `!xs.sort()`", "`sort[Pt]` cannot use `T = Pt`: `Pt` cannot be ordered"), and a call emits the same Zig as a call of the same function in a std module. Only the prelude may declare one, and not by a name the compiler implements on the type; a program's own `fun String.m` stays an error. No language change: 0.6's std methods are declared this way (docs/internals/INTERNALS.md, "Methods of built-in types written in std").
+
 ## v0.5.1 (2026-12-09)
 
 The [release notes](docs/releases/v0.5.1.md) summarize it. Nothing to
