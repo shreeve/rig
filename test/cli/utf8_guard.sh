@@ -76,7 +76,7 @@ fun reference(s: ?String, wide: Bool) -> Int
   n = 0
   i = 0
   while i < s.len
-    d = utf8.rune_after(s, i)
+    d = utf8.rune_at(s, i)
     n += 2 if wide and d.size == 4 else 1
     i += d.size
   n

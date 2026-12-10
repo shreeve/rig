@@ -1,21 +1,14 @@
 # std.math: helpers for numbers written in Rig, and Float functions
 # and `pow` from Zig's.
 
-pub PI = 3.141592653589793
-pub E = 2.718281828459045
-
-# `x` without its sign, for a signed number type or `Float`; panics on
-# a type's minimum integer, whose magnitude the type does not hold. A
-# Float's zero comes back as +0.0, and a NaN stays one. (`x - x` is the
-# zero or NaN `x` is, with no sign.)
-pub fun abs[T: Signed](x: T) -> T
-  x if x > 0 else (-x if x < 0 else x - x)
+pub pi = 3.141592653589793
+pub e = 2.718281828459045
 
 # The greatest common divisor, never negative; `gcd(0, 0)` is 0. Panics
 # when `a` or `b` is `Int.min`, whose magnitude no `Int` holds.
 pub fun gcd(a: Int, b: Int) -> Int
-  x = abs(a)
-  y = abs(b)
+  x = a.abs()
+  y = b.abs()
   while y != 0
     t = x % y
     x = y
@@ -51,10 +44,10 @@ pub obj Decimal
 # The shortest decimal digits and exponent that read back as exactly `f`,
 # or `none` for NaN and the infinities. It allocates nothing.
 pub fun shortest(f: Float) -> Decimal?
-  if f.to_bits() >> 52 & 0x7FF == 0x7FF
+  if f.bits() >> 52 & 0x7FF == 0x7FF
     return none
   d = shortest_bits(f)
-  Decimal(neg: f.to_bits() >> 63 == 1, digits: U64.wrap(d), exp: Int.wrap(U64.wrap(d >> 64)))
+  Decimal(neg: f.bits() >> 63 == 1, digits: U64.wrap(d), exp: Int.wrap(U64.wrap(d >> 64)))
 
 extern zig "math.zig"
   # The digits of `shortest` for a finite `f` in the low 64 bits, and
@@ -65,20 +58,13 @@ extern zig "math.zig"
 
   # The square root; NaN for a negative `x`.
   pub fun sqrt(x: Float) -> Float
-  # The largest whole number not above `x`.
-  pub fun floor(x: Float) -> Float
-  # The smallest whole number not below `x`.
-  pub fun ceil(x: Float) -> Float
-  # `x` rounded toward zero: its whole part, with `x`'s sign (so
-  # `trunc(-0.5)` is -0.0).
-  pub fun trunc(x: Float) -> Float
   # The magnitude of `x` with the sign of `sign`, a zero's or a NaN's
   # included: `copysign(3.0, -0.0)` is -3.0.
   pub fun copysign(x: Float, sign: Float) -> Float
   # e to the power `x`.
   pub fun exp(x: Float) -> Float
   # The natural logarithm; -inf at 0 and NaN below it.
-  pub fun ln(x: Float) -> Float
+  pub fun log(x: Float) -> Float
   # The base-2 logarithm; -inf at 0 and NaN below it.
   pub fun log2(x: Float) -> Float
   # The sine of `x` radians.

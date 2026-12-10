@@ -9131,10 +9131,18 @@ pub const Emitter = struct {
             // `rig.maskBits(m)`, `rig.maskFirst(m)`, `rig.maskAny(m)`,
             // `rig.maskAll(m)`: the runtime lowers each per target.
             .bits, .first, .any, .all => {
+                const obj = ir.Member.object(callee);
+                // `@as(u64, @bitCast(@as(f64, x)))`: a float's bits.
+                if (ec.op == .bits and self.facts.types.get(ec.num) == .float) {
+                    try self.writeAsOpen(ec.elem);
+                    try self.w.writeAll("@bitCast(");
+                    try self.writeAsOpen(ec.num);
+                    try self.emitBare(obj);
+                    return self.w.writeAll(")))");
+                }
                 // `m.not().bits()` is `rig.maskBitsNot(m)`: NEON flips
                 // the bits after the reduction, where flipping the lanes
                 // first costs a vector instruction per 16 lanes.
-                const obj = ir.Member.object(callee);
                 if (ec.op == .bits and obj.isKind(.call)) if (self.facts.node(.elemCallOf, self.facts.node(.calleeOf, obj))) |inner| if (inner.op == .not) {
                     try self.w.writeAll(rt(.maskBitsNot) ++ "(");
                     try self.emitBare(ir.Member.object(self.facts.node(.calleeOf, obj)));
@@ -9239,13 +9247,18 @@ pub const Emitter = struct {
                 try self.emitBare(ir.Member.object(callee));
                 return self.w.writeAll(")))");
             },
-            // `@as(u64, @bitCast(x))`.
-            .to_bits => {
-                try self.writeAsOpen(ec.elem);
-                try self.w.writeAll("@bitCast(");
+            // `rig.abs(@as(T, x))`; a float's `@floor(@as(f64, x))`, and
+            // `@ceil` and `@trunc`.
+            .abs, .floor, .ceil, .trunc => {
+                try self.w.writeAll(switch (ec.op) {
+                    .abs => rt(.abs) ++ "(",
+                    .floor => "@floor(",
+                    .ceil => "@ceil(",
+                    else => "@trunc(",
+                });
                 try self.writeAsOpen(ec.num);
                 try self.emitBare(ir.Member.object(callee));
-                return self.w.writeAll(")))");
+                return self.w.writeAll("))");
             },
             // `@as(f64, @bitCast(@as(u64, u)))`.
             .from_bits => {

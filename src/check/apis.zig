@@ -708,7 +708,7 @@ pub fn notEquatableReason(ctx: *SemContext, n: sema.NotEquatable) Error![]const 
         .drop => a.print("`{s}` declares `drop`", .{t}),
         .unique => a.print("`{s}` is unique", .{t}),
         .lanes => a.print("`{s}` holds a vector, whose `==` compares lane by lane", .{t}),
-        .float => a.print("`==` calls `0.0` and `-0.0` equal and NaN equal to nothing; hash its bits, `x.to_bits().hash()`", .{}),
+        .float => a.print("`==` calls `0.0` and `-0.0` equal and NaN equal to nothing; hash its bits, `x.bits().hash()`", .{}),
         .own_eq => sema.ownEqUnhashed(ctx, n.ty),
         .object => a.print("two API objects may hide two types, which `==` cannot compare", .{}),
     };

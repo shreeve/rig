@@ -17,11 +17,11 @@ needs `go`, and runs no rig. The same generated strings and values are
 read by the Rig program, the case's whole program, and by a Go program
 calling Go's functions. Each string, built from pieces of valid and
 invalid UTF-8 and random bytes, makes a line of its length,
-`rune_count`, `is_valid`, `is_ascii`, `unit_count`, `rune_after`,
+`rune_count`, `is_valid`, `is_ascii`, `unit_count`, `rune_at`,
 `rune_before`, and `rune_size` at every index, its `runes()`, and
 `byte_index` from -1 to two past its units. Each value makes a line of
-`size`, `utf16.size`, `append_rune`'s bytes, `is_surrogate`,
-`pair_from_rune`, and `is_space`; pairs make lines of `rune_from_pair`;
+`len`, `utf16.len`, `append_rune`'s bytes, `is_surrogate`,
+`encode_rune`, and `is_space`; pairs make lines of `decode_rune`;
 and every value from -3 to 0x110003 goes into one hash of all of those.
 Go prints its lines. The Rig program, given no argument, prints the
 count and a hash of each section's lines, which this computes from Go's
@@ -85,10 +85,10 @@ sub value(d: !Lines, r: Int)
   b = String()
   !b.append_rune(r)
   line = String()
-  !line.add(r, " ", utf8.size(r) ?? -1, " ", utf16.size(r) ?? -1, " ")
+  !line.add(r, " ", utf8.len(r) ?? -1, " ", utf16.len(r) ?? -1, " ")
   for x in b
     !line.add(Int(x), ".")
-  p = utf16.pair_from_rune(r)
+  p = utf16.encode_rune(r)
   !line.add(" ", utf16.is_surrogate(r), " ", p.hi, " ", p.lo, " ", unicode.is_space(r))
   take(!d, ?line)
 
@@ -96,7 +96,7 @@ sub text_line(d: !Lines, s: ?String)
   line = String()
   !line.add(s.len, " ", utf8.rune_count(s), " ", utf8.is_valid(s), " ", utf8.is_ascii(s), " ", utf16.unit_count(s), " |")
   for i in 0..s.len + 1
-    e = utf8.rune_after(s, i)
+    e = utf8.rune_at(s, i)
     f = utf8.rune_before(s, i)
     !line.add(" ", e.rune, "/", e.size, "/", f.rune, "/", f.size, "/", utf8.rune_size(s, i) ?? 0)
   !line.add(" |")
@@ -109,7 +109,7 @@ sub text_line(d: !Lines, s: ?String)
 
 sub pair(d: !Lines, hi: Int, lo: Int)
   line = String()
-  !line.add(hi, " ", lo, " ", utf16.rune_from_pair(hi, lo))
+  !line.add(hi, " ", lo, " ", utf16.decode_rune(hi, lo))
   take(!d, ?line)
 
 # One hash of every value's results from -3 to 0x110003.
@@ -122,8 +122,8 @@ fun hash_all() -> Int
     !b.append_rune(r)
     for x in b
       h = (h * 31 + Int(x)) % M
-    p = utf16.pair_from_rune(r)
-    f = (utf8.size(r) ?? -1) + 2 + 8 * ((utf16.size(r) ?? -1) + 2)
+    p = utf16.encode_rune(r)
+    f = (utf8.len(r) ?? -1) + 2 + 8 * ((utf16.len(r) ?? -1) + 2)
     f = f + (64 if utf16.is_surrogate(r) else 0) + (128 if unicode.is_space(r) else 0)
     h = (h * 31 + f) % M
     h = (h * 31 + p.hi) % M

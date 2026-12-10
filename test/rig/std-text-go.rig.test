@@ -50,10 +50,10 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
     b = String()
     !b.append_rune(r)
     line = String()
-    !line.add(r, " ", utf8.size(r) ?? -1, " ", utf16.size(r) ?? -1, " ")
+    !line.add(r, " ", utf8.len(r) ?? -1, " ", utf16.len(r) ?? -1, " ")
     for x in b
       !line.add(Int(x), ".")
-    p = utf16.pair_from_rune(r)
+    p = utf16.encode_rune(r)
     !line.add(" ", utf16.is_surrogate(r), " ", p.hi, " ", p.lo, " ", unicode.is_space(r))
     take(!d, ?line)
 
@@ -61,7 +61,7 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
     line = String()
     !line.add(s.len, " ", utf8.rune_count(s), " ", utf8.is_valid(s), " ", utf8.is_ascii(s), " ", utf16.unit_count(s), " |")
     for i in 0..s.len + 1
-      e = utf8.rune_after(s, i)
+      e = utf8.rune_at(s, i)
       f = utf8.rune_before(s, i)
       !line.add(" ", e.rune, "/", e.size, "/", f.rune, "/", f.size, "/", utf8.rune_size(s, i) ?? 0)
     !line.add(" |")
@@ -74,7 +74,7 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
 
   sub pair(d: !Lines, hi: Int, lo: Int)
     line = String()
-    !line.add(hi, " ", lo, " ", utf16.rune_from_pair(hi, lo))
+    !line.add(hi, " ", lo, " ", utf16.decode_rune(hi, lo))
     take(!d, ?line)
 
   # One hash of every value's results from -3 to 0x110003.
@@ -87,8 +87,8 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
       !b.append_rune(r)
       for x in b
         h = (h * 31 + Int(x)) % M
-      p = utf16.pair_from_rune(r)
-      f = (utf8.size(r) ?? -1) + 2 + 8 * ((utf16.size(r) ?? -1) + 2)
+      p = utf16.encode_rune(r)
+      f = (utf8.len(r) ?? -1) + 2 + 8 * ((utf16.len(r) ?? -1) + 2)
       f = f + (64 if utf16.is_surrogate(r) else 0) + (128 if unicode.is_space(r) else 0)
       h = (h * 31 + f) % M
       h = (h * 31 + p.hi) % M

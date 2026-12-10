@@ -500,13 +500,13 @@ sub main()
       t = 0
       for i in 0..n
         j = i % K
-        t +%= Int.wrap(big_int_float64(pa[j]).to_bits())
+        t +%= Int.wrap(big_int_float64(pa[j]).bits())
       t
     ), measure(|?a, n|
       t = 0
       for i in 0..n
         j = i % K
-        t +%= Int.wrap(a[j].to_float().to_bits())
+        t +%= Int.wrap(a[j].to_float().bits())
       t
     ))
   for p in [[10, 22], [3, 100], [7, 500], [123, 1000]]
@@ -533,11 +533,11 @@ sub main()
       t = 0
       for i in 0..n
         ri = big_int_exp(bases[i % K], e)
-        t +%= Int.wrap(big_int_to_float_prec(?ri, 256).to_bits())
+        t +%= Int.wrap(big_int_to_float_prec(?ri, 256).bits())
       t
     ), measure(|?bases, +e, n|
       t = 0
       for i in 0..n
-        t +%= Int.wrap(bigint.from_int(bases[i % K]).pow(e).to_float().to_bits())
+        t +%= Int.wrap(bigint.from_int(bases[i % K]).pow(e).to_float().bits())
       t
     ))

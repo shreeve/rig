@@ -495,12 +495,12 @@ def literal_program(lits):
         fmt = FORMATS_BY[w]
         for form, value in (("%s", lambda b: b), ("-%s", lambda b: b ^ fmt.sign), ("%s * 1.0", lambda b: b)):
             src.append("  xs%d: [%d]%s = [%s]" % (len(want), len(group), name, ", ".join(form % t for t, _ in group)))
-            src.append("  for x in xs%d\n    print(x.to_bits())" % len(want))
+            src.append("  for x in xs%d\n    print(x.bits())" % len(want))
             want += [(w, form % t, value(b)) for t, b in group]
     if both:
-        src.append("  for g in gen(1.0)\n    print(g.to_bits())")
+        src.append("  for g in gen(1.0)\n    print(g.bits())")
         want += [(64, "gen[Float] " + t, b) for _, t, b in both]
-        src.append("  for g in gen(F32(1.0))\n    print(g.to_bits())")
+        src.append("  for g in gen(F32(1.0))\n    print(g.bits())")
         want += [(32, "gen[F32] " + t, ref_parse(F32, t.replace("_", ""))) for _, t, _ in both]
         for name, one in (("Float", "1.0"), ("F32", "F32(1.0)")):
             src.append("  for k in same(%s)\n    print(1 if k else 0)" % one)

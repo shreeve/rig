@@ -837,7 +837,7 @@ test "bigint to f64", '''
 
   sub main()!
     for x in ["0", "1", "-1", "2", "3", "4503599627370496", "9007199254740991", "9007199254740992", "9007199254740993", "9007199254740994", "9007199254740995", "9007199254740996", "9007199254740997", "-9007199254740993", "-9007199254740995", "18014398509481986", "18014398509481990", "18014398509481985", "9223372036854775808", "18446744073709551615", "18446744073709551616", "18446744073709553664", "18446744073709553665", "1267650600228229542234191560704", "1267650600228229542234191560705", "1267650600228229823709168271360", "1267650600228229823709168271359", "1606938044258990453947923680586147734807949174969684883144705", "-1606938044258990453947923680586147734807949174969684883144704", "10000000000000000000000", "100000000000000000000000", "515377520732011331036461129765621272702107522001", "-33838570200749104093688312191360663049723538032163586311882583029937928817155484694868047033872426464394494995988271332913954603498574472214519578172866008667274238025742281231442261927858597726462360331182430633401319955052400299452568317841001584180001", "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368", "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791", "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792", "-179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792", "89884656743115795386465259539451236680898848947115328636715040578866337902750481566354238661203768010560056939935696678829394884407208311246423715319737062188883946712432742638151109800623047059726541476042502884419075341171231440736956555270413618581675255342293149119973622969239858152417678164812112068608", "179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216", "-179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216", "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"]
-      print(bigint.BigInt.parse(x, base: 0)!.to_float().to_bits())
+      print(bigint.BigInt.parse(x, base: 0)!.to_float().bits())
     print(bigint.from_int(1).to_float(), bigint.from_int(-7).to_float(), (bigint.BigInt.parse("1e3", base: 0) catch bigint.from_int(0)).text())
 
 fail "bigint use after move", "7:7: use of `a` after move", errors: 1
@@ -946,7 +946,7 @@ test "json floats past the fast paths keep their sign", '''
       print(e)
       continue
     want = text.parse_float(?s) catch 0.0
-    print(doc.float(0), doc.float(0).to_bits() == want.to_bits())
+    print(doc.float(0), doc.float(0).bits() == want.bits())
   big = "-9724429689633648307e292"
   _ = json.parse(?big) catch |e|
     print(e)
@@ -2110,12 +2110,13 @@ test "math float", '''
   1024.0 2.0
   true
 '''
-  # std.math's Float functions, from its Zig file.
+  # std.math's Float functions, from its Zig file, and a float's
+  # `floor` and `ceil`.
 
   print(math.sqrt(16.0), math.sqrt(2.0) * math.sqrt(2.0) > 1.999)
-  print(math.floor(-1.5), math.floor(2.0), math.ceil(1.2), math.ceil(-1.2))
-  print(math.exp(0.0), math.ln(1.0), math.ln(math.exp(2.0)))
-  print(math.sin(0.0), math.cos(0.0), math.sin(math.PI / 2.0))
+  print((-1.5).floor(), 2.0.floor(), 1.2.ceil(), (-1.2).ceil())
+  print(math.exp(0.0), math.log(1.0), math.log(math.exp(2.0)))
+  print(math.sin(0.0), math.cos(0.0), math.sin(math.pi / 2.0))
   print(math.pow(2.0, 10.0), math.pow(4.0, 0.5))
   print(math.sqrt(-1.0) != math.sqrt(-1.0))
 
@@ -2125,12 +2126,12 @@ test "math float more", '''
   -3.0 3.0 -3.0 -0.0
   3.0 0.0 -1.0 true true
 '''
-  # std.math: abs of a zero is +0.0 and of a NaN a NaN, and trunc,
+  # A float's abs of a zero is +0.0 and of a NaN a NaN, and trunc,
   # copysign, and log2 follow IEEE 754.
 
   nan = math.sqrt(-1.0)
-  print(math.abs(-0.0), math.abs(0.0), math.abs(-2.5), math.abs(-7), math.abs(nan) != math.abs(nan))
-  print(math.trunc(2.7), math.trunc(-2.7), math.trunc(-0.5), math.trunc(0.5))
+  print((-0.0).abs(), 0.0.abs(), (-2.5).abs(), (-7).abs(), nan.abs() != nan.abs())
+  print(2.7.trunc(), (-2.7).trunc(), (-0.5).trunc(), 0.5.trunc())
   print(math.copysign(3.0, -1.0), math.copysign(-3.0, 1.0), math.copysign(3.0, -0.0), math.copysign(0.0, -1.0))
   print(math.log2(8.0), math.log2(1.0), math.log2(0.5), math.log2(0.0) < 0.0, math.log2(-1.0) != math.log2(-1.0))
 
@@ -2152,11 +2153,11 @@ test "math int", '''
   3.141592653589793 2.718281828459045
 '''
   # std.math's integer helpers, written in Rig, beside the built-ins
-  # `min`, `max`, and `clamp`: `abs` is generic over signed numbers;
+  # `min`, `max`, and `clamp`, and a number's `abs`, of any signed type;
   # `gcd` and `mod` take `Int`s, and `pow` any number type, a float's by
   # Zig's `std.math.pow`.
 
-  print(math.abs(-7), math.abs(7), math.abs(0), math.abs(-2.5), math.abs(I8(-3)))
+  print((-7).abs(), 7.abs(), 0.abs(), (-2.5).abs(), I8(-3).abs())
   print(min(3, 9), max(3, 9), (-1.5).min(2.0), max("a", "b"))
   print(clamp(15, 0, 10), clamp(-3, 0, 10), clamp(4, 0, 10), 0.5.clamp(0.0, 0.25), clamp(5, 5, 5))
   print(math.gcd(12, 18), math.gcd(-12, 18), math.gcd(7, 0), math.gcd(0, 0))
@@ -2165,7 +2166,7 @@ test "math int", '''
   print(math.pow(1, Int.min), math.pow(-1, Int.min), math.pow(-1, Int.min + 1), math.pow(7, Int.min))
   print(math.mod(-7, 3), math.mod(7, -3), math.mod(-7, -3), math.mod(6, 3))
   print(math.pow(U8(2), U8(7)), math.pow(I8(-2), I8(7)), math.pow(F32(2.0), 3.0), math.pow(2.0, -1.0), math.pow(0.0, -1.0))
-  print(math.PI, math.E)
+  print(math.pi, math.e)
 
 bomb "math pow overflow", "integer overflow"
   # std.math.pow is checked like `*`: it panics on overflow.
@@ -2946,7 +2947,7 @@ test "unicode ids", '''
   print(unicode.is_id_start(0x61), unicode.is_id_start(0x30), unicode.is_id_continue(0x30))
   print(unicode.is_id_start(0x2118), unicode.is_id_start(0xB7), unicode.is_id_continue(0xB7))
   print(unicode.is_id_start(0x2E2F), unicode.is_id_continue(0x200C), unicode.is_id_start(0x4E00))
-  print(unicode.ID_VERSION)
+  print(unicode.id_version)
   bad = 0
   for c in 0..128
     letter = (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
@@ -2979,11 +2980,37 @@ test "unicode space", release: true, '''
   print(found)
   print(unicode.is_space(0xFEFF), unicode.is_space(0x180E), unicode.is_space(0x200B), unicode.is_space(Int.min))
 
+test "rune names", '''
+  97 1 233 2 65533
+  1 2 3 4 none
+  1 2 none
+  128512 55357 56832
+  17.0.0 15.1.0
+'''
+  # std.utf8's and std.utf16's names for one rune, and std.unicode's
+  # versions.
+
+  d = utf8.rune_at("a\u{e9}", 0)
+  e = utf8.rune_at("a\u{e9}", 1)
+  print(d.rune, d.size, e.rune, e.size, utf8.replacement)
+  print(utf8.len(0x41), utf8.len(0xE9), utf8.len(0x20AC), utf8.len(0x1F600), utf8.len(-1))
+  print(utf16.len(0x41), utf16.len(0x1F600), utf16.len(0xD800))
+  p = utf16.encode_rune(0x1F600)
+  print(utf16.decode_rune(p.hi, p.lo), p.hi, p.lo)
+  print(unicode.version, unicode.id_version)
+
+fail "rune old names", "no member `rune_after` in module `u`; it is `utf8.rune_at(s, i)`", "no member `size` in module `utf8`; it is `utf8.len(r)`", "no member `REPLACEMENT` in module `utf8`; it is `utf8.replacement`", "no member `RUNE_SELF` in module `utf8`; a byte below `0x80` is a whole rune: `b < 0x80`", "no member `size` in module `utf16`; it is `utf16.len(r)`", "no member `rune_from_pair` in module `utf16`; it is `utf16.decode_rune(hi, lo)`", "no member `pair_from_rune` in module `utf16`; it is `utf16.encode_rune(r)`", "no member `VERSION` in module `unicode`; it is `unicode.version`", "no member `ID_VERSION` in module `unicode`; it is `unicode.id_version`", errors: 9
+  use std.utf8 as u
+
+  print(u.rune_after("a", 0).rune, utf8.size(0x41), utf8.REPLACEMENT, utf8.RUNE_SELF)  # migrate: keep
+  print(utf16.size(0x41), utf16.rune_from_pair(0xD83D, 0xDE00), utf16.pair_from_rune(0x1F600).hi)  # migrate: keep
+  print(unicode.VERSION, unicode.ID_VERSION)  # migrate: keep
+
 test "utf16 go", "0 0 0 0 0", release: true
   # std.utf16 on Go's unicode/utf16 tests (src/unicode/utf16/utf16_test.go),
-  # ported by hand: `size` is `RuneLen`, `pair_from_rune` is `EncodeRune`,
-  # `rune_from_pair` is `DecodeRune`, and `is_surrogate` is `IsSurrogate`.
-  # Go's `Encode` is written here with `size` and `pair_from_rune`.
+  # ported by hand: `len` is `RuneLen`, `encode_rune` is `EncodeRune`,
+  # `decode_rune` is `DecodeRune`, and `is_surrogate` is `IsSurrogate`.
+  # Go's `Encode` is written here with `len` and `encode_rune`.
   # Each check that fails prints itself; the last line counts them.
 
   # TestRuneLen: each value and its units, or -1 for `none`.
@@ -3007,15 +3034,15 @@ test "utf16 go", "0 0 0 0 0", release: true
   fun lens() -> Int
     failed = 0
     for t in LENS
-      n = utf16.size(t[0]) ?? -1
+      n = utf16.len(t[0]) ?? -1
       if n != t[1]
         print("size", t[0], "gave", n, "want", t[1])
         failed += 1
     failed
 
   # TestEncode and TestEncodeRune: the units of each rune, from `size` and
-  # `pair_from_rune`; a rune of size 2 decodes back from its pair, and
-  # every other value's pair is `REPLACEMENT` twice.
+  # `encode_rune`; a rune of size 2 decodes back from its pair, and
+  # every other value's pair is `replacement` twice.
   fun encode() -> Int
     encode_case(?RUNES1, ?UNITS1) + encode_case(?RUNES2, ?UNITS2) + encode_case(?RUNES3, ?UNITS3)
 
@@ -3024,17 +3051,17 @@ test "utf16 go", "0 0 0 0 0", release: true
     failed = 0
     out = List[Int]()
     for r in rs
-      p = utf16.pair_from_rune(r)
-      size = utf16.size(r) ?? 0
+      p = utf16.encode_rune(r)
+      size = utf16.len(r) ?? 0
       if size == 2
         !out.push(p.hi)
         !out.push(p.lo)
-        if utf16.rune_from_pair(p.hi, p.lo) != r
+        if utf16.decode_rune(p.hi, p.lo) != r
           print("decode", r)
           failed += 1
       else
-        !out.push(r if size == 1 else utf8.REPLACEMENT)
-        if p.hi != utf8.REPLACEMENT or p.lo != utf8.REPLACEMENT
+        !out.push(r if size == 1 else utf8.replacement)
+        if p.hi != utf8.replacement or p.lo != utf8.replacement
           print("pair", r, p.hi, p.lo)
           failed += 1
     same = out.len == want.len
@@ -3049,9 +3076,9 @@ test "utf16 go", "0 0 0 0 0", release: true
   fun decode() -> Int
     failed = 0
     for t in PAIRS
-      r = utf16.rune_from_pair(t[0], t[1])
+      r = utf16.decode_rune(t[0], t[1])
       if r != t[2]
-        print("rune_from_pair", t[0], t[1], "gave", r, "want", t[2])
+        print("decode_rune", t[0], t[1], "gave", r, "want", t[2])
         failed += 1
     failed
 
@@ -3064,26 +3091,26 @@ test "utf16 go", "0 0 0 0 0", release: true
         failed += 1
     failed
 
-  # Every value from -2 to 0x110001: `pair_from_rune` and `rune_from_pair`
+  # Every value from -2 to 0x110001: `encode_rune` and `decode_rune`
   # undo each other on the runes from U+10000, `size` is 2 exactly there,
-  # and `rune_from_pair` gives `REPLACEMENT` for every pair whose high or
+  # and `decode_rune` gives `replacement` for every pair whose high or
   # low unit is just outside its range.
   fun exhaustive() -> Int
     failed = 0
     r = -2
     while r <= 0x110001 : r += 1
-      p = utf16.pair_from_rune(r)
-      size = utf16.size(r) ?? 0
+      p = utf16.encode_rune(r)
+      size = utf16.len(r) ?? 0
       if r >= 0x10000 and r <= 0x10FFFF
-        ok = size == 2 and p.hi >= 0xD800 and p.hi < 0xDC00 and p.lo >= 0xDC00 and p.lo < 0xE000 and utf16.rune_from_pair(p.hi, p.lo) == r
+        ok = size == 2 and p.hi >= 0xD800 and p.hi < 0xDC00 and p.lo >= 0xDC00 and p.lo < 0xE000 and utf16.decode_rune(p.hi, p.lo) == r
         failed += 1 if not ok else 0
       else
         ok = p.hi == 0xFFFD and p.lo == 0xFFFD and size == (0 if r < 0 or r > 0x10FFFF or utf16.is_surrogate(r) else 1)
         failed += 1 if not ok else 0
     for hi in [0xD7FF, 0xDC00, 0xDFFF, -1]
-      failed += 1 if utf16.rune_from_pair(hi, 0xDC00) != 0xFFFD else 0
+      failed += 1 if utf16.decode_rune(hi, 0xDC00) != 0xFFFD else 0
     for lo in [0xDBFF, 0xE000, 0x10000, -1]
-      failed += 1 if utf16.rune_from_pair(0xD800, lo) != 0xFFFD else 0
+      failed += 1 if utf16.decode_rune(0xD800, lo) != 0xFFFD else 0
     failed
 
   sub main()
@@ -3152,11 +3179,11 @@ test "utf16 units", release: true, '''
 
   PIECES = ["a", "abcdefghi", "\u{e9}", "\u{4e2d}", "\u{1f600}", "\xff", "\xe2\x82", "\xf0\x9f\x98", "\xed\xa0\x80"]
 
-  # The units of `s` counted rune by rune, each bad byte one `REPLACEMENT`.
+  # The units of `s` counted rune by rune, each bad byte one `replacement`.
   fun naive(s: ?String) -> Int
     n = 0
     for r in s.runes()
-      n += utf16.size(r) ?? 99
+      n += utf16.len(r) ?? 99
     n
 
   # How `unit_count` and `byte_index` differ on `s` from `naive` and from
@@ -3172,8 +3199,8 @@ test "utf16 units", release: true, '''
     units = 0
     while i < s.len
       bad += 1 if utf16.byte_index(s, units) != i or utf16.unit_count(s[..i]) != units else 0
-      d = utf8.rune_after(s, i)
-      w = utf16.size(d.rune) ?? 99
+      d = utf8.rune_at(s, i)
+      w = utf16.len(d.rune) ?? 99
       if w == 2
         bad += 1 if utf16.byte_index(s, units + 1) != i + d.size else 0
       i += d.size
@@ -3271,7 +3298,7 @@ test "utf8 counts", release: true, '''
   5 6 0 0
 '''
   # std.utf8's `rune_count` and `is_valid`, and std.utf16's `unit_count`,
-  # against a count rune by rune with `rune_after`, which reads every bad
+  # against a count rune by rune with `rune_at`, which reads every bad
   # byte as one rune of one unit, as Go does. Whole blocks of 64 and 16
   # bytes are counted by their bytes and checked valid as they are: each
   # piece, valid or not, is put at every byte from 0 to 150 of ASCII and
@@ -3293,7 +3320,7 @@ test "utf8 counts", release: true, '''
     n = 0
     i = 0
     while i < s.len
-      d = utf8.rune_after(s, i)
+      d = utf8.rune_at(s, i)
       n += 2 if wide and d.size == 4 else 1
       i += d.size
     n
@@ -3302,7 +3329,7 @@ test "utf8 counts", release: true, '''
   fun valid(s: ?String) -> Bool
     i = 0
     while i < s.len
-      d = utf8.rune_after(s, i)
+      d = utf8.rune_at(s, i)
       return false if d.size == 1 and s[i] >= 0x80
       i += d.size
     true
@@ -3370,7 +3397,7 @@ test "utf8 edges", release: true, '''
   badsecond :  65533/1 4096/3 | back ok | size  0 3 0 0 | last 65533 0 65533 0
   fivecont :  65533/1 65533/1 65533/1 65533/1 65533/1 | back ok | size  0 0 0 0 0 | last 65533 0 65533 0
 '''
-  # std.utf8 at every edge: each case prints the runes `rune_after` reads
+  # std.utf8 at every edge: each case prints the runes `rune_at` reads
   # from the start (rune/size), whether `rune_before` reads the same runes
   # walking back from the end, and `rune_size` at each byte (0 for `none`).
 
@@ -3380,12 +3407,12 @@ test "utf8 edges", release: true, '''
     line = String()
     i = 0
     while i < s.len
-      r = utf8.rune_after(s, i)
+      r = utf8.rune_at(s, i)
       !found.push(r.rune)
       !sizes.push(r.size)
       !line.add(" ", r.rune, "/", r.size)
       i += r.size
-    at_end = utf8.rune_after(s, s.len)
+    at_end = utf8.rune_at(s, s.len)
     at_start = utf8.rune_before(s, 0)
     same = true
     j = s.len
@@ -3430,8 +3457,8 @@ test "utf8 go", release: true, '''
   0 0 0 0
 '''
   # std.utf8 on Go's unicode/utf8 tests (src/unicode/utf8/utf8_test.go),
-  # ported by hand: `rune_after` is `DecodeRuneInString`, `rune_before` is
-  # `DecodeLastRuneInString`, `s.runes()` is `for range`, `size` is `RuneLen`
+  # ported by hand: `rune_at` is `DecodeRuneInString`, `rune_before` is
+  # `DecodeLastRuneInString`, `s.runes()` is `for range`, `len` is `RuneLen`
   # (and `ValidRune` where it is not `none`), `append_rune` is `AppendRune`,
   # `rune_count` is `RuneCountInString`, and `is_valid` is `ValidString`.
   # Each check that fails prints itself; the last line counts them.
@@ -3480,17 +3507,17 @@ test "utf8 go", release: true, '''
     failed = 0
     for m, n in SEQS
       c = CODES[n]
-      failed += 1 if not want("decode", n, utf8.rune_after(m, 0), c, m.len) else 0
+      failed += 1 if not want("decode", n, utf8.rune_at(m, 0), c, m.len) else 0
       nul = String(m, "\x00")
-      failed += 1 if not want("decode NUL", n, utf8.rune_after(?nul, 0), c, m.len) else 0
+      failed += 1 if not want("decode NUL", n, utf8.rune_at(?nul, 0), c, m.len) else 0
       failed += 1 if not want("decode last", n, utf8.rune_before(m, m.len), c, m.len) else 0
       short = m[..m.len - 1]
       wantsize = 1 if m.len > 1 else 0
-      failed += 1 if not want("decode short", n, utf8.rune_after(short, 0), ERROR, wantsize) else 0
+      failed += 1 if not want("decode short", n, utf8.rune_at(short, 0), ERROR, wantsize) else 0
       failed += 1 if not want("decode last short", n, utf8.rune_before(short, short.len), ERROR, wantsize) else 0
       bad = String(short)
       !bad.push(U8(0x80 if m.len == 1 else 0x7F))
-      failed += 1 if not want("decode bad", n, utf8.rune_after(?bad, 0), ERROR, 1) else 0
+      failed += 1 if not want("decode bad", n, utf8.rune_at(?bad, 0), ERROR, 1) else 0
     failed
 
   # TestDecodeSurrogateRune: a surrogate is `ERROR` of size 1, from
@@ -3498,7 +3525,7 @@ test "utf8 go", release: true, '''
   fun surrogates() -> Int
     failed = 0
     for m, n in SURROGATES
-      failed += 1 if not want("surrogate", n, utf8.rune_after(m, 0), ERROR, 1) else 0
+      failed += 1 if not want("surrogate", n, utf8.rune_at(m, 0), ERROR, 1) else 0
       failed += 1 if not want("surrogate last", n, utf8.rune_before(m, m.len), ERROR, 1) else 0
     failed
 
@@ -3506,17 +3533,17 @@ test "utf8 go", release: true, '''
   fun invalid() -> Int
     failed = 0
     for m, n in INVALID
-      failed += 1 if not want("invalid", n, utf8.rune_after(m, 0), ERROR, 1) else 0
+      failed += 1 if not want("invalid", n, utf8.rune_at(m, 0), ERROR, 1) else 0
     failed
 
   # testSequence: `rune_before`, walking back from the end, gives the
-  # runes and the indexes `rune_after` gives walking forward.
+  # runes and the indexes `rune_at` gives walking forward.
   fun sequence(s: ?String) -> Int
     at = List[Int]()
     found = List[Int]()
     i = 0
     while i < s.len
-      r = utf8.rune_after(s, i)
+      r = utf8.rune_at(s, i)
       !at.push(i)
       !found.push(r.rune)
       i += r.size
@@ -3546,19 +3573,19 @@ test "utf8 go", release: true, '''
   fun sizes() -> Int
     failed = 0
     for t in LENS
-      n = utf8.size(t[0]) ?? -1
+      n = utf8.len(t[0]) ?? -1
       if n != t[1]
         print("size", t[0], "gave", n, "want", t[1])
         failed += 1
     for r in VALID_RUNES
-      failed += 1 if utf8.size(r) == none else 0
+      failed += 1 if utf8.len(r) == none else 0
     for r in NOT_RUNES
-      failed += 1 if utf8.size(r) != none else 0
+      failed += 1 if utf8.len(r) != none else 0
     failed
 
   # TestEncodeRune and TestAppendRune: each code point is written as its
   # encoding, alone and after "init"; and TestNegativeRune: -1 is written
-  # as `REPLACEMENT` is.
+  # as `replacement` is.
   fun encode() -> Int
     failed = 0
     for m, n in SEQS
@@ -3576,7 +3603,7 @@ test "utf8 go", release: true, '''
     failed += 1 if ?a != ?b else 0
     failed
 
-  # TestRuntimeConversion: `runes` gives what `rune_after` reads walking
+  # TestRuntimeConversion: `runes` gives what `rune_at` reads walking
   # forward, and `rune_count` counts them.
   fun conversion() -> Int
     failed = 0
@@ -3584,7 +3611,7 @@ test "utf8 go", release: true, '''
       i = 0
       n = 0
       for r in ts.runes()
-        d = utf8.rune_after(ts, i)
+        d = utf8.rune_at(ts, i)
         failed += 1 if r != d.rune else 0
         i += d.size
         n += 1
@@ -3629,9 +3656,9 @@ test "utf8 go", release: true, '''
     failed
 
   sub main()
-    e = utf8.rune_after("", 0)
+    e = utf8.rune_at("", 0)
     l = utf8.rune_before("", 0)
-    print(e.rune, e.size, l.rune, l.size, utf8.REPLACEMENT, utf8.RUNE_SELF)
+    print(e.rune, e.size, l.rune, l.size, utf8.replacement, 0x80)
     print(decode(), surrogates(), invalid(), sequencing(), sizes())
     print(encode(), conversion(), rune_counts(), valid())
 
@@ -3662,7 +3689,7 @@ test "utf8 push", release: true, '''
   30 true 10
 '''
   # A String's `append_rune` at every boundary of the encoding's lengths, read
-  # back by `rune_after`, `rune_size`, and `runes`; and every value that is
+  # back by `rune_at`, `rune_size`, and `runes`; and every value that is
   # not a rune written as U+FFFD, as Go's `AppendRune` writes it.
 
   points = [0, 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0xFFFD, 0xFFFF, 0x10000, 0x10FFFF]
@@ -3670,8 +3697,8 @@ test "utf8 push", release: true, '''
   for r in points
     at = out.len
     !out.append_rune(r)
-    d = utf8.rune_after(?out, at)
-    print(r, out.len - at, d.rune == r, d.size == out.len - at, (utf8.rune_size(?out, at) ?? 0) == out.len - at, (utf8.size(r) ?? 0) == out.len - at)
+    d = utf8.rune_at(?out, at)
+    print(r, out.len - at, d.rune == r, d.size == out.len - at, (utf8.rune_size(?out, at) ?? 0) == out.len - at, (utf8.len(r) ?? 0) == out.len - at)
   print(?out == "\x00\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{fffd}\u{ffff}\u{10000}\u{10ffff}")
   n = 0
   for r in ?out.runes()
@@ -3681,15 +3708,15 @@ test "utf8 push", release: true, '''
   for r in [-1, -0x80, Int.min, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0x110000, 0x7FFFFFFF, Int.max]
     at = bad.len
     !bad.append_rune(r)
-    print(r, ?bad[at..] == "\u{fffd}", utf8.size(r) ?? -1)
+    print(r, ?bad[at..] == "\u{fffd}", utf8.len(r) ?? -1)
   print(bad.len, utf8.is_valid(?bad), utf8.rune_count(?bad))
 
 bomb "utf8 rune after outside", "index out of bounds", prints: "65533", release: true
-  # std.utf8's `rune_after` panics at an index outside 0 to `s.len`, as indexing does.
+  # std.utf8's `rune_at` panics at an index outside 0 to `s.len`, as indexing does.
 
   s = "ab"
-  print(utf8.rune_after(s, s.len).rune)
-  print(utf8.rune_after(s, s.len + 1).rune)
+  print(utf8.rune_at(s, s.len).rune)
+  print(utf8.rune_at(s, s.len + 1).rune)
 
 bomb "utf8 rune before outside", "index out of bounds", prints: "65533", release: true
   # std.utf8's `rune_before` panics at an index outside 0 to `s.len`, as indexing does.

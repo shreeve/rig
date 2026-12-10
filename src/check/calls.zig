@@ -110,7 +110,7 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
             .array, .slice, .string_view, .static => true,
             else => sema.listElem(self.ctx, peeled) != null,
         };
-        if (has_elems) if (std.meta.stringToEnum(sema.ElemOp, field)) |op| if (!op.isBits() and !op.isSimd() and !op.isTypeFn() and !op.isFloat() and op != .hash and op != .order) {
+        if (has_elems) if (std.meta.stringToEnum(sema.ElemOp, field)) |op| if (!op.isBits() and !op.isSimd() and !op.isTypeFn() and !op.isFloat() and !op.isNumber() and op != .hash and op != .order) {
             const shown = switch (op) {
                 .copy => "!xs.copy(src)",
                 .fill => "!xs.fill(v)",
@@ -119,7 +119,7 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
                 .write => "!xs.write[U32, .little](at, v)",
                 .sum => "xs.sum()",
                 .prefetch => "xs.prefetch(i)",
-                .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .to_bits, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order => unreachable,
+                .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order => unreachable,
             };
             try self.err(pos, "`{s}` is a method of `{s}`, only called: `{s}`", .{ field, try self.tyName(obj_ty), shown });
             return self.t().invalid_id;
@@ -437,6 +437,14 @@ fn byteHint(self: *Checker, obj: Sexp, peeled: TypeId, method: []const u8) Error
     const text_or_int = peeled == s.static_id or peeled == s.int_id or self.ctx.types.get(peeled) == .int_literal;
     if (!text_or_int or sema.preludeMethod(self.ctx, .u8, method) == null) return null;
     return try self.ctx.arena.allocator().print("; it is a method of a byte, a `U8`: write `U8({s}).{s}()`", .{ try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method });
+}
+
+/// The new spelling of a float's method the compiler gave up, for the
+/// end of the "no method" error.
+fn floatRenamed(self: *Checker, peeled: TypeId, method: []const u8) ?[]const u8 {
+    const float = peeled == self.t().float_literal_id or self.ctx.types.get(peeled) == .float;
+    if (float and std.mem.eql(u8, method, "to_bits")) return "; it is `bits()`";
+    return null;
 }
 
 fn methodHint(self: *Checker, obj: Sexp, near: sema.Suggest) Error![]const u8 {
@@ -4535,6 +4543,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (try StdFormCheck.stringCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .write, ty);
     if (ct == null) if (try StdFormCheck.bitCall(self, callee, obj, obj_ty, method, pos, args)) |ty| return StdFormCheck.noteMethod(self, callee, .value, ty);
     if (ct == null) if (try StdFormCheck.floatCall(self, callee, obj, obj_ty, method, pos, args)) |ty| return StdFormCheck.noteMethod(self, callee, .value, ty);
+    if (ct == null) if (try StdFormCheck.numberCall(self, callee, obj, obj_ty, method, pos, args)) |ty| return StdFormCheck.noteMethod(self, callee, .value, ty);
     if (try StdFormCheck.simdCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .value, ty);
     const resolved_method = try findMethod(self, obj_ty, method);
     // `x.hash()`, unless the type declares a `hash` of its own.
@@ -4669,7 +4678,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         } else {
             var near: sema.Suggest = .{ .name = method };
             try builtinMembers(self, obj_ty, peeled, .method, &near);
-            try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try byteHint(self, obj, peeled, method) orelse try methodHint(self, obj, near) });
+            try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try byteHint(self, obj, peeled, method) orelse floatRenamed(self, peeled, method) orelse try methodHint(self, obj, near) });
         }
         return skipCall(self, args);
     };

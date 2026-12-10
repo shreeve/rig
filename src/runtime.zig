@@ -4980,6 +4980,14 @@ pub fn notNan(x: anytype) @TypeOf(x) {
     return x;
 }
 
+/// `x.abs()`: the magnitude of a signed integer, which panics at the
+/// type's minimum as `-x` does, or of a float, whose sign bit it clears
+/// (`-0.0` gives `0.0`).
+pub inline fn abs(x: anytype) @TypeOf(x) {
+    if (@typeInfo(@TypeOf(x)) == .float) return @abs(x);
+    return if (x < 0) -x else x;
+}
+
 /// `x.fraction()`: the fraction of `frexp`, in [0.5, 1) in magnitude.
 pub fn frexpFraction(x: anytype) @TypeOf(x) {
     return std.math.frexp(x).significand;

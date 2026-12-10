@@ -3401,7 +3401,7 @@ test "rev193-utf8-counts-fuzz", "14800 0"
     n = 0
     i = 0
     while i < s.len
-      d = utf8.rune_after(s, i)
+      d = utf8.rune_at(s, i)
       n += 2 if wide and d.size == 4 else 1
       i += d.size
     n
@@ -3409,7 +3409,7 @@ test "rev193-utf8-counts-fuzz", "14800 0"
   fun ref_valid(s: ?String) -> Bool
     i = 0
     while i < s.len
-      d = utf8.rune_after(s, i)
+      d = utf8.rune_at(s, i)
       return false if d.size == 1 and s[i] >= 0x80
       i += d.size
     true
@@ -3442,7 +3442,7 @@ test "rev193-utf8-counts-fuzz", "14800 0"
       if utf16.byte_index(s, k) != i
         bad += 1
         print("BYTEINDEX", s.len, i, utf16.byte_index(s, k))
-      i += utf8.rune_after(s, i).size
+      i += utf8.rune_at(s, i).size
 
   sub main()
     g = Gen(x: 193)

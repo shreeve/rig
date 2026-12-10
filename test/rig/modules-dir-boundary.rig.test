@@ -111,7 +111,7 @@ test "dir boundary local named like a later use", "1"
     use std.math
 
     fun c() -> Int
-      math.abs(-1)
+      math.gcd(2, 3)
 
 test "dir boundary use names per file", "33 2 41", release: true
   # A `use` binds its name in its own file only, in an optimized build

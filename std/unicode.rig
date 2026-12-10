@@ -1,6 +1,6 @@
 # std.unicode: properties of one rune, an `Int`, from the Unicode
-# Character Database of the version in `VERSION`. The identifier classes
-# are those of UAX #31 at `ID_VERSION`, generated into
+# Character Database of the version in `version`. The identifier classes
+# are those of UAX #31 at `id_version`, generated into
 # `unicode_tables.zig` by `tools/gen-unicode.py`, and the widths are
 # generated into `width_tables.zig`; white space is the White_Space
 # property of PropList.txt. A value that is not a rune (a negative, a
@@ -9,10 +9,10 @@
 # those itself.
 
 # The Unicode version of every property here but the identifier classes.
-pub VERSION = "17.0.0"
+pub version = "17.0.0"
 # The Unicode version of the identifier classes: TypeScript's, so a
 # scanner built on them reads the identifiers tsc reads.
-pub ID_VERSION = "15.1.0"
+pub id_version = "15.1.0"
 
 # Whether `r` is white space: the 25 runes of Unicode's White_Space
 # property, ASCII's tab, line feed, vertical tab, form feed, carriage

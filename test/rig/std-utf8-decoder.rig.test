@@ -14,7 +14,7 @@ test "utf8 decoder", '''
   65 pending
   8364
 '''
-  # Every rune and REPLACEMENT the bytes decode to, feeding a byte again
+  # Every rune and replacement the bytes decode to, feeding a byte again
   # when the decoder says so, and whether a sequence is left unfinished.
   fun decode(bytes: ?String) -> String
     d = utf8.Decoder.new()
@@ -32,7 +32,7 @@ test "utf8 decoder", '''
   print(decode("\u{1f604}\u{2724}\u{c1}A"))
   # A sequence cut short, a whole rune, and a surrogate's three bytes.
   print(decode("\xf0\x9f\u{1f604}\xed\xa0\x80"))
-  # A maximal subpart is one REPLACEMENT.
+  # A maximal subpart is one replacement.
   print(decode("\xe2\x82A"))
   # Overlong forms: C0 and AF each alone, E0 80 one subpart (80 then read
   # again), and 80 and AF alone.

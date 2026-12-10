@@ -58,7 +58,7 @@ printf 'use std.extra\n\nsub main()\n  print(extra.hello())\n' >odd/usestd.rig
 out=$(RIG_STD="$PWD/stdlib" rig run odd/usestd.rig 2>&1); expect_rc $? 0 "RIG_STD: $out"
 expect_eq "$out" "42" "RIG_STD module"
 out=$(RIG_STD="$PWD/stdlib" "$RIG" check odd/usestd.rig 2>&1); expect_rc $? 0 "RIG_STD check"
-printf 'use std.math\n\nsub main()\n  print(math.abs(-1))\n' >odd/nomath.rig
+printf 'use std.math\n\nsub main()\n  print(math.gcd(4, 6))\n' >odd/nomath.rig
 out=$(RIG_STD="$PWD/stdlib" "$RIG" check odd/nomath.rig 2>&1); expect_rc $? 1 "RIG_STD without the module"
 expect_has "$out" "odd/nomath.rig:1:1: error: the standard library has no module \`math\`" "RIG_STD without the module"
 
@@ -86,7 +86,7 @@ expect_has "$out" "both/shim.rig:1:1: error: only the standard library binds dec
 # twice, and `use std` with no `std.rig`.
 out=$(RIG_STD="$PWD/nowhere" "$RIG" check odd/nomath.rig 2>&1); expect_rc $? 1 "missing RIG_STD"
 expect_has "$out" "odd/nomath.rig:1:1: error: RIG_STD names \`$PWD/nowhere\`, which is not a directory" "missing RIG_STD"
-printf 'use std.math\nuse std.math\n\nsub main()\n  print(math.abs(-1))\n' >odd/twice.rig
+printf 'use std.math\nuse std.math\n\nsub main()\n  print(math.gcd(4, 6))\n' >odd/twice.rig
 out=$("$RIG" check odd/twice.rig 2>&1); expect_rc $? 1 "imported twice"
 expect_has "$out" "odd/twice.rig:2:1: error: \`std.math\` is already imported as \`math\`" "imported twice"
 mkdir bare
