@@ -11,6 +11,26 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+`python3 tools/migrate-0.6.py --apply PATH...` rewrites each form below;
+lines it cannot settle alone it prints as `MANUAL` or `CHECK`, and a
+line that ends with `# migrate: keep` it leaves as it is.
+
+### Breaking
+
+- **std's names for 1.0, first part.** The old spellings are gone, and each one's error names the new one:
+  - std.http: `http.ok(s)` is `http.text(s)`; the enum `http.Type` is `http.ContentType`.
+  - std.crypto: `ChaCha` and `XChaCha` are `ChaCha20Poly1305` and `XChaCha20Poly1305`, which print so, made by `new(key)` (was `of(key)`); the parameter `header:` of `seal`, `open`, `seal_into`, and `open_into` is `aad:`; `crypto.random(!b)` is `crypto.fill_random(!b)`. In std.crypto.x25519, `Secret.new()` is `Secret.random()`, and `Secret.of(key)` is `Secret.new(key)`.
+  - std.random: `Random.new()` is `Random.from_os()`, and `Random.seeded(s)` is `Random.new(s)`.
+  - std.bigint: `bigint.parse(s)` is `bigint.BigInt.parse(s)`, whose base is 10 unless `base:` gives another (it was 0, which reads a prefix; the migration writes `base: 0` where no base was given).
+  - std.task: `task.workers(n)` is `task.set_worker_count(n)`.
+  - std.target: `target.debug` is `target.is_debug`, and `target.has(f)` is `target.has_feature(f)`. The enums `Arch`, `Os`, and `Feature` are std.target's, `target.Arch`, `target.Os`, and `target.Feature`: a bare `Os` is unbound ("it is std.target's: write `use std.target`, then `target.Os`"), and a module may declare its own.
+
+### Fixed
+
+- **A variant named through a type alias is a constant**, as one named through its enum is: with `type Hue = Color`, `X = Hue.red` at module level and `h[Hue.red]()` for a compile-time parameter, and `lib.Hue.red` through another module's alias.
+
 ## v0.5.1 (2026-12-09)
 
 The [release notes](docs/releases/v0.5.1.md) summarize it. Nothing to

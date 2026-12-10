@@ -2427,7 +2427,30 @@ pub fn stdArgChecks(self: *Checker, module: ?u32, owner: []const u8, method: []c
     return switch (sema.stdArgCheck(home, owner, method) orelse return true) {
         .unit_increment, .clock_increment, .day_increment, .instant_increment => |kind| checkUnitIncrement(self, method, args, pos, kind),
         .calendar_add => checkCalendarAdd(self, method, args),
+        .maker_takes_one => checkMakerTakesOne(self, owner, args, pos),
+        .aad => checkAad(self, method, args),
     };
+}
+
+/// `Random.new()` or `Secret.new()`: `new` takes a seed or a key, and the
+/// maker that takes none is named.
+fn checkMakerTakesOne(self: *Checker, owner: []const u8, args: []const Sexp, pos: u32) Error!bool {
+    if (args.len > 0) return true;
+    const what, const form = if (std.mem.eql(u8, owner, "Random"))
+        .{ "a seed", "a generator seeded from the operating system is `Random.from_os()`" }
+    else
+        .{ "a key", "a secret from the operating system's entropy is `Secret.random()`" };
+    try self.err(pos, "`{s}.new` takes {s}; {s}", .{ owner, what, form });
+    return false;
+}
+
+/// `c.seal(..., header: h)`: the additional data is `aad:`.
+fn checkAad(self: *Checker, method: []const u8, args: []const Sexp) Error!bool {
+    for (args) |a| if (a.isKind(.kwarg) and std.mem.eql(u8, self.text(ir.Kwarg.name(a)), "header")) {
+        try self.errAt(ir.Kwarg.name(a), "`{s}` has no parameter `header`; the additional data the tag covers is `aad:`", .{method});
+        return false;
+    };
+    return true;
 }
 
 /// A call of a std maker (`sema.ConstMaker`), once its arguments are
@@ -2661,7 +2684,7 @@ pub fn checkCalendarAdd(self: *Checker, method: []const u8, args: []const Sexp) 
 pub fn stdArgTypes(self: *Checker, module: ?u32, owner: []const u8, method: []const u8, args: []const Sexp) Error!void {
     const home = if (module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
     switch (sema.stdArgCheck(home, owner, method) orelse return) {
-        .calendar_add => {},
+        .calendar_add, .maker_takes_one, .aad => {},
         .unit_increment, .clock_increment, .day_increment, .instant_increment => for (args) |a| {
             if (!a.isKind(.kwarg)) continue;
             const value = ir.Kwarg.value(a);
@@ -3878,7 +3901,7 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
                 // reads when it compiles.
                 .builtin => std.mem.eql(u8, self.text(ir.Builtin.name(e)), "variants") or std.mem.eql(u8, self.text(ir.Builtin.name(e)), "embed"),
                 // `U8(65)`: a constant integer as an integer type;
-                // `target.has(.avx2)`: a fact of the target.
+                // `target.has_feature(.avx2)`: a fact of the target.
                 .call => ExprCheck.constInt(self, e) != null or isTargetCall(self, e),
                 .not => isComptimeKnown(self, ir.get(e, .operand)),
                 .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"and", .@"or" => isComptimeKnown(self, ir.get(e, .left)) and isComptimeKnown(self, ir.get(e, .right)),
@@ -3889,15 +3912,16 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
                     const obj = ir.Member.object(e);
                     // A number type's limits.
                     if (namesNumberType(self, obj)) break :blk true;
-                    // `lib.Mode.a`: a variant of an imported type.
+                    // `lib.Mode.a`: a variant of an imported type, or
+                    // of an alias of one (`target.Arch.x86_64`).
                     if (obj.isKind(.member)) {
                         const foreign = foreignMember(self, obj) orelse break :blk false;
-                        break :blk foreign.kind == .nominal_type;
+                        break :blk namesNominal(self, foreign);
                     }
                     if (obj != .src) break :blk false;
                     const id = lookupQuiet(self, obj) orelse break :blk false;
                     const sym = self.ctx.symbols.items[id];
-                    if (sym.kind != .module) break :blk sym.kind == .nominal_type;
+                    if (sym.kind != .module) break :blk namesNominal(self, sym);
                     // An imported module's constant.
                     const foreign = foreignMember(self, e) orelse break :blk false;
                     break :blk foreign.flags.comptime_known;
@@ -3909,8 +3933,19 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
     }
 }
 
+/// Whether `sym` names a nominal type, its own or through an alias
+/// (`type Hue = Color`), so that `Hue.red` is a variant as `Color.red` is.
+fn namesNominal(self: *Checker, sym: sema.Symbol) bool {
+    if (sym.kind == .nominal_type) return true;
+    if (sym.kind != .type_alias) return false;
+    return switch (self.ctx.types.get(sym.ty)) {
+        .nominal => true,
+        else => false,
+    };
+}
+
 /// A call of a function of `std.target` on constants,
-/// `target.has(.avx2)`: known at compile time, to Zig alone
+/// `target.has_feature(.avx2)`: known at compile time, to Zig alone
 /// (`SymbolFlags.per_target`).
 pub fn isTargetCall(self: *Checker, e: Sexp) bool {
     const callee = ir.Call.callee(e);

@@ -40,7 +40,7 @@ Rig gives each through the same `&` and `>t`, on one scheduler.
 
 **Underneath,** a program that makes tasks starts one worker thread per
 core (or `RIG_WORKERS`) as `main` starts, so its first tasks find them
-running; one that sets their number with `task.workers(n)` starts them
+running; one that sets their number with `task.set_worker_count(n)` starts them
 at its first task; one that makes none starts no workers.
 `main`'s thread is worker 0, and `main` runs as the first task. Each worker keeps its ready tasks in a ring and a few "run
 next" slots, and an idle worker steals from a busy one.
@@ -361,7 +361,7 @@ fiber, its completion (`sched.Done`), its cancel state, its arguments,
 and a slot for its result. Its state and reference count share one
 atomic word, so a wake is one compare-and-swap and a task is queued at
 most once. The workers start as `main` starts, or, in a program that
-sets their number with `task.workers(n)`, at its first task.
+sets their number with `task.set_worker_count(n)`, at its first task.
 
 **The stack.** A task gets a stack only when it first runs, from the
 worker that runs it. A stack is 65 MiB of address space, committed only

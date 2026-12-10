@@ -15,7 +15,7 @@ fun one() -> Int
   1
 
 sub main()
-  _ = task.workers(2)
+  _ = task.set_worker_count(2)
   t = one()&
   _ = >t
   c = task.cpus()

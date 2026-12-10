@@ -190,7 +190,7 @@ pub const Config = struct {
     task_guard: ?usize = null,
     /// How far apart dense stacks lie (`sema.denseStride`).
     dense_stride: usize = 1 << 20,
-    /// It makes tasks and never names `task.workers`: its workers start
+    /// It makes tasks and never names `task.set_worker_count`: its workers start
     /// as `main` starts.
     start_early: bool = false,
     /// Its tasks are preempted by signal, where the system has it.
@@ -4718,7 +4718,7 @@ pub fn expectShim(comptime f: anytype, comptime Rig: type, comptime Errors: type
 
 /// Whether `F` is the function type `Rig` called inline: a Zig-backed
 /// function may be an `inline fn`, so that a call on constants is a
-/// constant (`target.has(.avx2)`, a fact of the target).
+/// constant (`target.has_feature(.avx2)`, a fact of the target).
 fn inlineOf(comptime F: type, comptime Rig: type) bool {
     const fi = switch (@typeInfo(F)) {
         .@"fn" => |fi| fi,
@@ -5748,7 +5748,7 @@ pub const Feature = feature: {
     break :feature @Enum(u16, .exhaustive, names[0..n], &values);
 };
 
-/// `target.has(f)`: whether the CPU the program is compiled for has
+/// `target.has_feature(f)`: whether the CPU the program is compiled for has
 /// feature `f`; false when its architecture has no feature by that name.
 /// For a compile-time `f`, Zig folds it to a constant.
 pub inline fn hasFeature(f: Feature) bool {
@@ -6771,10 +6771,10 @@ const makes_tasks = config.tasks;
 const concurrent = builtin.is_test or makes_tasks;
 /// A program that makes tasks runs them on the scheduler (`sched.zig`).
 pub const scheduled = makes_tasks;
-/// A program that makes tasks and never names `task.workers`
+/// A program that makes tasks and never names `task.set_worker_count`
 /// (`Config.start_early`): its workers start as `main` starts
 /// (`start`, `sched.startAhead`), so its first tasks find them running. One that
-/// names `task.workers` starts them at its first task, as a batch's
+/// names `task.set_worker_count` starts them at its first task, as a batch's
 /// programs do.
 pub const start_early = scheduled and config.start_early;
 

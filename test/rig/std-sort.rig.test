@@ -18,7 +18,7 @@ test "sort keeps equal keys in order through sort_by", "true"
           return false
     true
 
-  r = random.Random.seeded(11)
+  r = random.Random.new(11)
   ok = true
   for n in [0, 1, 2, 3, 19, 20, 21, 40, 41, 64, 100, 257, 1000, 3000]
     for spread in [1, 2, 8, 1000]
@@ -42,7 +42,7 @@ test "sort keeps equal keys in order through sort_by_key", "true"
           return false
     true
 
-  r = random.Random.seeded(12)
+  r = random.Random.new(12)
   ok = true
   for n in [0, 1, 2, 21, 100, 500]
     ps: List[Rec] = List()
@@ -78,7 +78,7 @@ test "sort keeps equal elements of an own order in order", '''
   print([ks[0].n, ks[1].n, ks[2].n, ks[3].n, ks[4].n, ks[5].n])
   print([+ks[0].tag, +ks[1].tag, +ks[2].tag, +ks[3].tag, +ks[4].tag, +ks[5].tag])
 
-  r = random.Random.seeded(13)
+  r = random.Random.new(13)
   os: List[Outer] = List()
   for i in 0..300
     !os.push(Outer(k: Key(n: (!r).int(0, 5), tag: String("t"), id: i)))
@@ -144,7 +144,7 @@ test "sort orders plain values at every size and pattern", "true"
     v
 
   names = ["a", "b", "c", "d"]
-  r = random.Random.seeded(14)
+  r = random.Random.new(14)
   ok = true
   for n in [0, 1, 2, 3, 7, 8, 24, 25, 49, 50, 51, 64, 65, 100, 129, 1000, 4000]
     for pattern in 0..8
@@ -190,7 +190,7 @@ test "sort matches a reference on random input", "true", seeds: 4
       while j > 0 and xs[j] < xs[j - 1] : j -= 1
         !xs.swap(j, j - 1)
 
-  r = random.Random.new()
+  r = random.Random.from_os()
   ok = true
   for _ in 0..40
     n = (!r).int(0, 600)
@@ -230,7 +230,7 @@ test "sort of many Ints", "true", release: true
   obj Key: Ord
     k: Int
 
-  r = random.Random.seeded(15)
+  r = random.Random.new(15)
   ok = true
   for pattern in 0..4
     v: List[Int] = List()
@@ -284,7 +284,7 @@ test "sort of integers agrees with the stable sort at every width, size, and pat
     c = (!r).int(0, 4)
     0 if c == 0 else U64.max if c == 1 else U64(1) << 63 if c == 2 else (U64(1) << 63) - 1
 
-  r = random.Random.seeded(3)
+  r = random.Random.new(3)
   ok = true
   for n in [0, 1, 2, 3, 8, 9, 12, 13, 17, 18, 19, 31, 32, 33, 63, 64, 65, 100, 1000, 16383, 16384, 16385, 40000, 200000]
     for pattern in 0..8
@@ -320,7 +320,7 @@ test "sort of integers in tasks sorts through its yield checks", "true true", se
   # a loop checks every 1,024 turns, and a seed may yield at each: two
   # tasks sort on one worker, taking turns mid-sort.
   fun sorted(seed: U64, spread: Int) -> Bool
-    r = random.Random.seeded(seed)
+    r = random.Random.new(seed)
     xs: List[I32] = List()
     for _ in 0..100000
       !xs.push(I32((!r).int(0, spread)))
@@ -358,8 +358,8 @@ test "sort of integers yields to a local task at its checks", "2 1"
     !c.add(1)
     n.v + spins % 1
 
-  task.workers(1)
-  r = random.Random.seeded(5)
+  task.set_worker_count(1)
+  r = random.Random.new(5)
   xs: List[Int] = List()
   for _ in 0..200000
     !xs.push((!r).int(0, 1000000))
@@ -392,7 +392,7 @@ test "sort compares objects by their fields as order does", "true"
     i: Inner
     u: U8
 
-  r = random.Random.seeded(16)
+  r = random.Random.new(16)
   words = ["", "a", "b"]
   ms: List[Mix] = List()
   for _ in 0..200
@@ -419,7 +419,7 @@ test "sort orders an enum whose variants carry fields", "true"
     circle(r: Int)
     label(text: ?String, size: Int)
 
-  r = random.Random.seeded(7)
+  r = random.Random.new(7)
   words = ["", "a", "b"]
   xs: List[Shape] = List()
   for _ in 0..3000
@@ -459,7 +459,7 @@ test "sort keeps equal keys in order through the merge at every size and pattern
           return false
     true
 
-  r = random.Random.seeded(21)
+  r = random.Random.new(21)
   ok = true
   for n in [0, 1, 2, 20, 21, 31, 32, 33, 63, 64, 65, 100, 1000, 4096]
     for pattern in 0..6
@@ -504,7 +504,7 @@ test "sort keeps equal keys in order through the quicksort at every size to 33 a
           return false
     true
 
-  r = random.Random.seeded(23)
+  r = random.Random.new(23)
   ok = true
   sizes: List[Int] = List()
   for n in 0..34
@@ -610,7 +610,7 @@ test "sort moves owned elements through the room and drops each once", '''
     fun order(?@, other: ?Keyed) -> Order
       @tag.order(?other.tag)
 
-  r = random.Random.seeded(22)
+  r = random.Random.new(22)
   ok = true
   for n in [33, 100, 4096]
     texts: List[String] = List()

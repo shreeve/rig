@@ -242,11 +242,11 @@ test "r3-s36-containers-h07 for view store", "1"
     print(px(?b))
 
 test "r3-s36-containers-l03 rng vec", "2"
-  rs = [random.Random.seeded(1), random.Random.seeded(2)]
+  rs = [random.Random.new(1), random.Random.new(2)]
   print(rs.len)
 
 test "r3-s36-containers-l06 shuffle vec", "2"
-  r = random.Random.seeded(1)
+  r = random.Random.new(1)
   v: List[Int] = List()
   !v.push(1)
   !v.push(2)

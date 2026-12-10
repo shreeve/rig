@@ -4,7 +4,7 @@
 const rig = @import("../runtime.zig");
 
 pub const check = rig.taskCheck;
-pub const workers = rig.taskWorkers;
+pub const set_worker_count = rig.taskWorkers;
 pub const worker_count = rig.taskWorkerCount;
 
 pub fn cpus_threads() i64 {

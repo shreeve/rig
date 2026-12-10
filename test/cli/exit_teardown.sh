@@ -133,11 +133,11 @@ fi
 # yet run, started or never to be, is claimed as one waiting in its
 # poller is, so the teardown never waits out its 2 ms for threads the
 # system has yet to schedule. It may still end plainly while a task runs. The program
-# names `task.workers`, so its workers start at its first task, not as
+# names `task.set_worker_count`, so its workers start at its first task, not as
 # `main` starts.
 {
     echo "use std.task"
-    awk '/ts = Tasks\[Int!\]\(\)/ { print "  _ = task.workers(task.worker_count())" } !/time.sleep\(ms: 5\)!/' parked.rig
+    awk '/ts = Tasks\[Int!\]\(\)/ { print "  _ = task.set_worker_count(task.worker_count())" } !/time.sleep\(ms: 5\)!/' parked.rig
 } >sudden.rig
 rig build --release -o sudden sudden.rig >build.log 2>&1 || fail "build sudden: $(cat build.log)"
 for workers in 8 10; do

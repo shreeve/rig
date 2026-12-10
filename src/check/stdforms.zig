@@ -5295,7 +5295,10 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
     if (!generic and std.mem.eql(u8, name, "from_int")) {
         const enum_ty = try CallCheck.namedTypeValue(self, nt);
         if (CallCheck.enumValues(self, enum_ty)) |plain| {
-            if (CallCheck.isBuiltinEnumTy(self, enum_ty)) return CallCheck.badCall(self, args, pos, "`{s}.from_int(n)` takes a declared enum; the built-in enum `{s}` has no integer value", .{ tname, tname });
+            if (CallCheck.isBuiltinEnumTy(self, enum_ty)) {
+                const shown = try self.tyName(enum_ty);
+                return CallCheck.badCall(self, args, pos, "`{s}.from_int(n)` takes a declared enum; the built-in enum `{s}` has no integer value", .{ shown, shown });
+            }
             if (plain) return enumFromIntCall(self, self.expect.callee_node orelse return CallCheck.skipCall(self, args), enum_ty, tname, pos, args, ct);
             const declared = (try sema.findMember(self.ctx, members, name, .any)) != null;
             if (!declared) return CallCheck.badCall(self, args, pos, "`{s}` has variants with payloads, which have no integer value", .{tname});

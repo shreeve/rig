@@ -277,7 +277,7 @@ const SymbolResolver = struct {
                     const m: rig.Marker = if (f.isKind(.fun) or f.isKind(.sub)) rig.markerOf(f) else .none;
                     if (m != .none) try self.ctx.errAt(rig.markNode(f), "`{s}` is an `extern zig` function, whose body is Zig code: it takes no `{s}`", .{ identAt(self.ctx.source, ir.get(f, .name)) orelse "", @tagName(m) });
                     try self.walk(d);
-                    // A function of `std.target`, `target.has(f)`: its value
+                    // A function of `std.target`, `target.has_feature(f)`: its value
                     // is a fact of the target, as `target.arch` is, and a
                     // call on constants is a constant.
                     if (f.isKind(.fun) and std.mem.eql(u8, self.ctx.name, "std.target")) {
@@ -2407,7 +2407,7 @@ pub const TypeResolver = struct {
     /// it is a typo of.
     fn typeHint(self: *TypeResolver, name: []const u8, pos: u32) Error![]const u8 {
         const a = self.ctx.arena.allocator();
-        if (sema.builtinNameHint(name)) |hint| return hint;
+        if (try sema.builtinNameHintIn(self.ctx, name)) |hint| return hint;
         if (name.len > 0 and std.ascii.isLower(name[0])) {
             const upper = try a.dupe(u8, name);
             upper[0] = std.ascii.toUpper(upper[0]);
@@ -5893,12 +5893,33 @@ pub fn seedBuiltins(ctx: *SemContext) Error!void {
     for (base.interned.items) |t| try ctx.noteInterned(t);
     const b = ctx.builtins;
     const names_tables = ctx.is_std and std.mem.eql(u8, ctx.name, "std." ++ rig.builtin_module_name);
+    const names_target = ctx.is_std and std.mem.eql(u8, ctx.name, "std.target");
     for (base.scopes.items[sema.module_scope].symbols.items) |id| {
         const r = ctx.ref(id);
         if (!names_tables and (r == b.ordered_map or r == b.ordered_set or r == b.unordered_map or r == b.unordered_set)) continue;
+        // `Arch`, `Os`, and `Feature` are std.target's: `target.Os`.
+        if (r == b.arch or r == b.os or r == b.feature) {
+            if (names_target) try addTargetEnum(ctx, id);
+            continue;
+        }
         try ctx.addToScope(sema.module_scope, id);
     }
     try registerPrelude(ctx, sema.module_scope);
+}
+
+/// One of the enums std.target declares, `Arch`, `Os`, or `Feature`: in
+/// its module, a public alias of the built-in `id`, which every module
+/// reaches as `target.Os`, and no other module names bare.
+fn addTargetEnum(ctx: *SemContext, id: SymbolId) Error!void {
+    const alias = try ctx.addSymbol(.{
+        .name = ctx.symbols.items[id].name,
+        .kind = .type_alias,
+        .ty = try ctx.intern(.{ .nominal = ctx.ref(id) }),
+        .decl_pos = sema.imported_decl_pos,
+        .scope = sema.module_scope,
+        .flags = .{ .is_public = true },
+    });
+    try ctx.addToScope(sema.module_scope, alias);
 }
 
 /// Module 0's context, the program's own, which registers the built-ins

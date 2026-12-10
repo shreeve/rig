@@ -21,13 +21,13 @@ pub obj Secret: Print
     wipe(!@key)
 
   # The secret of `key`'s 32 bytes.
-  pub fun of(key: [32]U8) -> Secret
+  pub fun new(key: [32]U8) -> Secret
     Secret(key: key)
 
   # A new secret from the operating system's entropy.
-  pub fun new() -> Secret
+  pub fun random() -> Secret
     k: [32]U8 = [32 of 0]
-    random(!k)
+    fill_random(!k)
     s = Secret(key: k)
     wipe(!k)
     s
@@ -208,5 +208,5 @@ extern zig "crypto.zig"
   fun barrier(x: U64) -> U64
   fun dit_on() -> U64
   sub dit_restore(old: U64)
-  sub random(b: ![]U8)
+  sub fill_random(b: ![]U8)
   sub wipe_digits(d: ![]I8)

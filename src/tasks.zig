@@ -3406,7 +3406,7 @@ pub fn checkStop() Stop!void {
     if (pastDeadline()) return timeout_error;
 }
 
-/// `task.workers(n)`: run tasks on `n` workers (1 to 64), in place of
+/// `task.set_worker_count(n)`: run tasks on `n` workers (1 to 64), in place of
 /// one per core or `RIG_WORKERS`; whether it took effect: before the
 /// program's first task starts the workers, or after, to raise their
 /// number, and in a program that makes tasks.

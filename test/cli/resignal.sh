@@ -26,7 +26,7 @@ fun quick() -> Int
   1
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   t = writer()&
   u = quick()&
   warn(>t + >u)

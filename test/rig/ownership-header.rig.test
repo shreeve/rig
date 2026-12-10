@@ -124,7 +124,7 @@ fail "header branch moves unique", "31:13: cannot make a view of `a if f else b`
     oops
 
   fun pair() -> [2]random.Random
-    [random.Random.seeded(1), random.Random.seeded(2)]
+    [random.Random.new(1), random.Random.new(2)]
 
   fun two(n: Int) -> ([2]random.Random)!
     return Bad.oops if n > 5
@@ -148,7 +148,7 @@ fail "header branch moves unique", "31:13: cannot make a view of `a if f else b`
     0
 
   sub matches(f: Bool)
-    x = E.a(d: Die(r: random.Random.seeded(1)))
+    x = E.a(d: Die(r: random.Random.new(1)))
     y = E.b
     match (x if f else y)
       .a(d) => print(d)
@@ -440,7 +440,7 @@ test "header branch takes unique", '''
     b
 
   fun pair(n: U64) -> [2]random.Random
-    [random.Random.seeded(n), random.Random.seeded(n + 1)]
+    [random.Random.new(n), random.Random.new(n + 1)]
 
   sub loops(f: Bool)
     a = pair(1)
@@ -450,7 +450,7 @@ test "header branch takes unique", '''
       print((!g).next() % 1000 >= 0)
 
   sub matches(f: Bool)
-    x = E.a(d: Die(r: random.Random.seeded(5)))
+    x = E.a(d: Die(r: random.Random.new(5)))
     y = E.b
     match (<x if f else <y)
       .a(d) =>

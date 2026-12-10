@@ -1129,7 +1129,7 @@ fn after(request: *std.http.Server.Request, keep_alive: bool) Next {
     return if (request.server.reader.in.bufferedLen() > 0) .linger else .close;
 }
 
-/// The content type a response's `type` (std.http's `Type`) names: a
+/// The content type a response's `type` (std.http's `ContentType`) names: a
 /// named one's text, from `content_types`, made when the program is
 /// compiled, or `other`'s text as written; null for an `other` holding
 /// a CR, LF, or NUL, which no header line may hold.
@@ -1140,7 +1140,7 @@ fn contentType(t: anytype) ?[]const u8 {
     };
 }
 
-/// The text of each content type std.http's `Type` names.
+/// The text of each content type std.http's `ContentType` names.
 const content_types = .{
     .text = "text/plain; charset=utf-8",
     .html = "text/html; charset=utf-8",

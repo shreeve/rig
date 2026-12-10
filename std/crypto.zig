@@ -77,7 +77,7 @@ pub fn barrier(x: u64) u64 {
 }
 
 /// Fills `b` from the operating system's entropy; panics when it has none.
-pub fn random(b: []u8) void {
+pub fn fill_random(b: []u8) void {
     rig.io().randomSecure(b) catch |err| std.debug.panic("crypto: no entropy from the operating system ({s})", .{@errorName(err)});
 }
 

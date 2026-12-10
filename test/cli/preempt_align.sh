@@ -25,7 +25,7 @@ fun churn(seed: Int, k: Int) -> Int
   Int(total % 1000)
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   a = churn(1, 3000000)&
   b = churn(2, 3000000)&
   c = churn(3, 3000000)&
