@@ -143,8 +143,8 @@ pub fn onPool() bool {
 
 /// `f(args...)`, a call that may block its thread, as a fallible waiting
 /// point: on the scheduler's blocking pool, where a cancel of the task
-/// waiting, or its deadline, ends the wait with `Stop.canceled` or
-/// `Stop.timeout` while the call runs on to its end, or to the retry of
+/// waiting, or its deadline, ends the wait with `task.Error.canceled` or
+/// `task.Error.timeout` while the call runs on to its end, or to the retry of
 /// the system call its waiter's wake ended, and its result is dropped
 /// (`sched.blockingStop`). `args` are copied into the call's own
 /// state, a `[]const u8` among them with what it points to; any other
@@ -160,8 +160,8 @@ pub fn onPool() bool {
 pub fn blockingStop(comptime f: anytype, args: anytype, back: ?*@TypeOf(args)) Stop!@typeInfo(@TypeOf(f)).@"fn".return_type.? {
     if (scheduled) return switch (sched.blockingStop(f, args, back)) {
         .done => |r| r,
-        .canceled => error.@"std.task.Stop.canceled",
-        .timeout => error.@"std.task.Stop.timeout",
+        .canceled => error.@"std.task.Error.canceled",
+        .timeout => error.@"std.task.Error.timeout",
     };
     checkStop() catch |err| {
         var left = args;
@@ -8923,7 +8923,7 @@ test "a handler installed without SA_ONSTACK is installed again with it" {
 
 /// What a write to stdout does once its reader has closed the pipe, as
 /// `os.on_broken_pipe` sets it: false ends a `print` with status 0 and
-/// fails a write of `io.stdout()` with `FileError.broken_pipe`; true ends
+/// fails a write of `io.stdout()` with `file.Error.broken_pipe`; true ends
 /// the program by SIGPIPE on either, as a C program dies
 /// (`dieOfBrokenPipe`).
 var broken_pipe_dies_var = std.atomic.Value(bool).init(false);
@@ -9055,7 +9055,7 @@ pub fn failMain(err: anyerror) noreturn {
     @branchHint(.cold);
     // An interrupt ends the program at once, with nothing shown and no
     // trace read.
-    const interrupt = if (err == error.@"std.task.Stop.canceled") interruptedBy() else null;
+    const interrupt = if (err == error.@"std.task.Error.canceled") interruptedBy() else null;
     var stack: [256]u8 = undefined;
     var report: Spill = .init(&stack);
     defer report.deinit();
@@ -9307,7 +9307,7 @@ fn placeAt(sites: []const u8, line: u64, column: u64) ?[]const u8 {
 /// and defers have run, before the leak check; then `failMainReported`.
 pub fn reportFailure(err: anyerror, data: *ErrData) void {
     defer dropErrorData(err, data);
-    if (err == error.@"std.task.Stop.canceled") if (interruptedBy() != null) return;
+    if (err == error.@"std.task.Error.canceled") if (interruptedBy() != null) return;
     // The glue prints the fields, which may run the program's own code,
     // so the report is rendered before the output lock is taken.
     var stack: [256]u8 = undefined;
@@ -9334,13 +9334,13 @@ fn showFailure(err: anyerror, data: *const ErrData, w: *std.Io.Writer) void {
 /// as the interrupt that canceled `main` does.
 pub fn failMainReported(err: anyerror) noreturn {
     @branchHint(.cold);
-    if (err == error.@"std.task.Stop.canceled") if (interruptedBy()) |sig| endBy(sig);
+    if (err == error.@"std.task.Error.canceled") if (interruptedBy()) |sig| endBy(sig);
     std.process.exit(1);
 }
 
 // Interrupts. A `main` that can fail sets `interrupt` in the root's
 // `Config`, and an interrupt (SIGINT) or a request to end (SIGTERM)
-// cancels it: it fails with `task.Stop.canceled` at its next fallible
+// cancels it: it fails with `task.Error.canceled` at its next fallible
 // waiting point, its drops and defers run, the tasks it owns are canceled
 // as they drop, and the program ends as the signal would have ended it
 // (status 130 or 143), unless `main` catches the cancel. A second signal
@@ -10519,16 +10519,29 @@ pub fn testFalse(report: []const u8) void {
     test_false.* = report;
 }
 
-/// Run every test, reporting each on stdout; exit 1 if any failed.
-/// An error as a program shows it, `Set.name`: the emitter names each
-/// error `Set.name`, or `module.Set.name` outside the root module.
+/// An error as a program names it: `Set.name`, the last two parts of
+/// the name the emitter gives it (`Set.name`, or `module.Set.name`
+/// outside the root module), and a module's set named `Error` with the
+/// module's last part before it, `file.Error.not_found`.
 pub fn errorShown(err: anyerror) []const u8 {
     const full = @errorName(err);
     const dot = std.mem.findScalarLast(u8, full, '.') orelse return full;
-    const begin = if (std.mem.findScalarLast(u8, full[0..dot], '.')) |d| d + 1 else 0;
+    const set = std.mem.findScalarLast(u8, full[0..dot], '.') orelse return full;
+    if (!std.mem.eql(u8, full[set + 1 .. dot], "Error")) return full[set + 1 ..];
+    const begin = if (std.mem.findScalarLast(u8, full[0..set], '.')) |d| d + 1 else 0;
     return full[begin..];
 }
 
+test "errorShown: a set's name and the member, and a module's Error through the module" {
+    try std.testing.expectEqualStrings("Job.late", errorShown(error.@"Job.late"));
+    try std.testing.expectEqualStrings("Job.late", errorShown(error.@"lib.Job.late"));
+    try std.testing.expectEqualStrings("Error.late", errorShown(error.@"Error.late"));
+    try std.testing.expectEqualStrings("lib.Error.late", errorShown(error.@"lib.Error.late"));
+    try std.testing.expectEqualStrings("file.Error.not_found", errorShown(error.@"std.file.Error.not_found"));
+    try std.testing.expectEqualStrings("Overflow", errorShown(error.Overflow));
+}
+
+/// Run every test, reporting each on stdout; exit 1 if any failed.
 pub fn runTests(modules: []const TestModule) void {
     onOwnStack(runTestsHere, .{modules});
 }

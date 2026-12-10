@@ -84,12 +84,12 @@ test "net many connections", seeds: 20, "20000 20000"
   print(back, >s!)
 
 test "net errors", seeds: 20, '''
-  NetError.refused
-  Stop.timeout
-  NetError.address
+  net.Error.refused
+  task.Error.timeout
+  net.Error.address
 '''
   # Connecting where no one listens is refused; an accept past its
-  # deadline fails with `Stop.timeout`; an address must parse.
+  # deadline fails with `task.Error.timeout`; an address must parse.
   use std.time
 
   fun try_connect(port: Int) -> Int
@@ -501,14 +501,14 @@ test "net ip parse and print", '''
   print(show("::ffff:10.0.0.1")!, show("64:ff9b::1.2.3.4")!)
 
 test "net ip rejects", "18 of 18"
-  # What is not an address fails with `NetError.address`: a part out of
+  # What is not an address fails with `net.Error.address`: a part out of
   # range or with a leading zero, too few or too many parts, `::` twice,
   # a group of five digits, a zone, or a stray colon.
   bad = 0
   all = ["", "1.2.3", "1.2.3.4.5", "01.2.3.4", "256.1.1.1", "1..2.3", ":", ":::", "1:::2", "1::2::3", "1:2:3:4:5:6:7:8:9", "12345::", "1:2:3:4:5:6:7:8::", ":1::", "1:", "::1.2.3", "fe80::1%eth0", "g::"]
   for s in all
     _ = net.Ip.parse(s) catch |e|
-      bad += 1 if e == net.NetError.address else 0
+      bad += 1 if e == net.Error.address else 0
       net.Ip.v4(0)
   print(bad, "of", all.len)
 
@@ -556,7 +556,7 @@ test "net addr parse and print", '''
   all = ["10.0.0.1", "10.0.0.1:", ":80", "[::1]", "::1:80", "[::1]80", "1.2.3.4:65536", "[1.2.3.4]:5", "1.2.3.4:-1"]
   for s in all
     _ = net.Addr.parse(s) catch |e|
-      bad += 1 if e == net.NetError.address else 0
+      bad += 1 if e == net.Error.address else 0
       net.Addr(ip: .v4(0), port: 0)
   print(bad, "of", all.len)
 

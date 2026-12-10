@@ -3961,12 +3961,12 @@ pub fn writesElements(self: *Checker, obj: Sexp, obj_ty: TypeId, peeled: TypeId,
 }
 
 /// The error set a wait for work failing with `sets` fails with: the
-/// one of them that holds every other and `task.Stop`, which every
+/// one of them that holds every other and `task.Error`, which every
 /// wait may also fail with (`sema.setHoldsStop`); `error` when none
 /// does, or one is `error` or a set parameter. The one rule for
 /// `task.all`, `par.map` and `par.each`, and `task.isolate` and
 /// `task.supervise`, whose runtime fails with the sets joined and
-/// `task.Stop` (`rig.WaitErr`).
+/// `task.Error` (`rig.WaitErr`).
 pub fn waitSet(self: *Checker, sets: []const TypeId) Error!TypeId {
     const any = self.t().any_error_id;
     for (sets) |set| if (set == any or self.isPoison(set) or sema.isSetParam(self.ctx, set)) return any;
@@ -4473,7 +4473,7 @@ pub fn parPush(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
 
 /// `task.isolate(f)` of `std.task`: run `f`, which takes nothing, and
 /// give what it gives, failing as it fails and with
-/// `task.Stop.panicked` when a panic in it, or in a task it started,
+/// `task.Error.panicked` when a panic in it, or in a task it started,
 /// reached this boundary. The call is typed here, as `taskJoin` types
 /// its own: `f` is a closure written in the call, which fails when its
 /// body propagates, or a function's name. Its frames are dropped at a

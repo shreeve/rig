@@ -12127,7 +12127,8 @@ fn exactIdent(name: []const u8) Ident {
 /// The Zig name of member `name` of error set `set`, declared in the
 /// module `owner`: `@"Set.name"`, or `@"mod.Set.name"` for a module other
 /// than the root. Zig's errors share one namespace, so each carries its
-/// set and module; `rig.print` shows the last two parts.
+/// set and module; `rig.print` shows the last two parts, or three for a
+/// set named `Error` (`rig.errorShown`).
 fn writeErrorName(w: *Writer, owner: Facts, set: []const u8, name: []const u8) Error!void {
     const module = nameModule(owner);
     if (module.len == 0) return w.print("@\"{s}.{s}\"", .{ set, name });

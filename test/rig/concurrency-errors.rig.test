@@ -12,7 +12,7 @@ test "a task fails with fields, and its waiter takes them", ''', seeds: 20
   error E
     bad(msg: String)
 
-  error L = E | task.Stop
+  error L = E | task.Error
 
   fun f(n: Int) -> Int!L
     return E.bad(msg: String("x")) if n == 1
@@ -36,7 +36,7 @@ test "`task.all` passes the first failure's fields on", ''', seeds: 20
   error E
     bad(msg: String)
 
-  error L = E | task.Stop
+  error L = E | task.Error
 
   fun check(x: ?Int) -> Int!L
     return E.bad(msg: String("big")) if x > 5
@@ -94,7 +94,7 @@ test "`par.map` and `par.each` pass a failing call's fields on", ''', seeds: 20
   error E
     bad(msg: String, at: Int)
 
-  error L = E | task.Stop
+  error L = E | task.Error
 
   fun check(x: ?Int) -> Int!L
     return E.bad(msg: String("big"), at: x) if x > 5
@@ -164,7 +164,7 @@ test "an actor's method fails with fields, called and as a task", ''', seeds: 20
   error E
     bad(msg: String)
 
-  error L = E | task.Stop
+  error L = E | task.Error
 
   obj Counter
     n: Int
@@ -195,7 +195,7 @@ test "waits fail with the set their work declares", seeds: 20, '''
   3
 '''
   # `task.all`, `par.map`, and `task.isolate` fail with the set the work
-  # they wait for declares, when it holds `task.Stop`, so a function
+  # they wait for declares, when it holds `task.Error`, so a function
   # declaring that set passes their failure on with `!`, and a `match`
   # names its members.
   use std.task
@@ -204,7 +204,7 @@ test "waits fail with the set their work declares", seeds: 20, '''
   error E
     bad(msg: String)
 
-  error L = E | task.Stop
+  error L = E | task.Error
 
   fun check(x: ?Int) -> Int!L
     return E.bad(msg: String("big")) if x > 5
@@ -251,9 +251,9 @@ fail "a wait whose work fails with sets that do not nest", "`task.all` may fail 
   error B
     y
 
-  error LA = A | task.Stop
-  error LB = B | task.Stop
-  error L = A | B | task.Stop
+  error LA = A | task.Error
+  error LB = B | task.Error
+  error L = A | B | task.Error
 
   fun fa() -> Int!LA
     1

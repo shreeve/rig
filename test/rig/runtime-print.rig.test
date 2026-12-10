@@ -163,7 +163,7 @@ test "print method of a value known at compile time in a program with tasks", se
     print("outer", P(n: 1), "end")
 
 test "print method of a value known at compile time that panics in an isolate", seeds: 20, timeout: 30, whole: true, '''
-  Stop.panicked
+  task.Error.panicked
   next line P(2)
   P(1)
 '''

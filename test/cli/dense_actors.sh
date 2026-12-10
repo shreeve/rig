@@ -76,7 +76,7 @@ sub main()
   >t
   print(u)
 RIG
-check stops '42 42/caught Stop.panicked/-1'
+check stops '42 42/caught task.Error.panicked/-1'
 
 cat > answers.rig <<'RIG'
 use std.task
@@ -122,7 +122,7 @@ sub main()
   >t
   print(u)
 RIG
-check answers '7 7/caught Stop.panicked/-1'
+check answers '7 7/caught task.Error.panicked/-1'
 
 cat > ends.rig <<'RIG'
 use std.task
@@ -169,7 +169,7 @@ sub main()
     -2
   print(v)
 RIG
-check ends 'caught Stop.panicked/-1/caught again Stop.panicked/-2'
+check ends 'caught task.Error.panicked/-1/caught again task.Error.panicked/-2'
 
 cat > restarts.rig <<'RIG'
 use std.task

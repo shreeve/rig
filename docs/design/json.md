@@ -192,7 +192,7 @@ references' published designs where marked. In order of expected gain:
    a `Simd[U8, 16]`, so the vector compares name `QUOTE` and
    `BACKSLASH`.
 7. **Internal steps that fail** (clarity). `json.parse` and `load` fail
-   with a `JsonError` member that carries its offset (SPEC §15), but the
+   with a `json.Error` member that carries its offset (SPEC §15), but the
    parser's internal steps still return `-1` on an error and record the
    error in the Doc, which `load` gives back. A `T?` costs nothing
    there: with `utf8_end` returning `Int?` in place of `-1`, and no

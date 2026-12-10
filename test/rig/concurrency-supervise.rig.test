@@ -38,7 +38,7 @@ test "supervise restarts", seeds: 20, '''
   t4 = *Cell(0)
   print(task.supervise(|+t4| boom(+t4), restarts: 1, per: 1) catch -4, t4.get())
 
-test "supervise stops", seeds: 20, "Stop.timeout 1"
+test "supervise stops", seeds: 20, "task.Error.timeout 1"
   # A deadline is no failure to start again from.
   use std.time
 

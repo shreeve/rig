@@ -6285,6 +6285,25 @@ pub fn stdNameHint(foreign: *const SemContext, name: []const u8) []const u8 {
     return stdRenamed(foreign, "", name) orelse "";
 }
 
+/// `stdNameHint` for `name` written through `alias`, the name the
+/// program gives module `foreign`: an error set std renamed is named
+/// through it (`f.FileError`: "it is `f.Error`").
+pub fn stdMemberHint(ctx: *SemContext, foreign: *const SemContext, name: []const u8, alias: []const u8) std.mem.Allocator.Error![]const u8 {
+    if (foreign.is_std and renamedSet(foreign.name, name)) return ctx.arena.allocator().print("; it is `{s}.Error`", .{alias});
+    return stdNameHint(foreign, name);
+}
+
+/// Whether `name` is an error set std's module `module` renamed to
+/// `Error`: `FileError` in std.file.
+fn renamedSet(module: []const u8, name: []const u8) bool {
+    const Set = struct { []const u8, []const u8 };
+    const sets = [_]Set{ .{ "std.file", "FileError" }, .{ "std.net", "NetError" }, .{ "std.json", "JsonError" }, .{ "std.task", "Stop" } };
+    for (sets) |r| {
+        if (std.mem.eql(u8, r[0], module) and std.mem.eql(u8, r[1], name)) return true;
+    }
+    return false;
+}
+
 /// The new spelling of a name the standard library gave up: `member` of
 /// the module `foreign`, or of its type `owner` when that is not "". The
 /// "no member", "no method", and "no field" errors end with it.
@@ -6307,8 +6326,7 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.target", "", "debug", "; it is `target.is_debug`" },
         .{ "std.target", "", "has", "; it is `target.has_feature(f)`" },
         .{ "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one" },
-        .{ "std.json", "", "error_name", "; a `JsonError` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`" },
-        .{ "std.json", "", "Error", "; each reason is a member of `JsonError` with its offset, `JsonError.eof(at: 5)`" },
+        .{ "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`" },
         .{ "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
         .{ "std.math", "", "powf", "; `math.pow` takes floats too: `math.pow(x, y)`" },
         .{ "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`" },
@@ -6319,10 +6337,10 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.json", "Doc", "get_str", "; write `doc.string(i)`" },
         .{ "std.json", "Doc", "get_bool", "; write `doc.bool(i)`" },
         .{ "std.json", "Doc", "get_float", "; write `doc.float(i)`" },
-        .{ "std.json", "Doc", "parse", "; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again, each failing with a `JsonError`" },
-        .{ "std.json", "Doc", "error", "; `json.parse` and `load` fail with a `JsonError` that carries the offset, `JsonError.eof(at: 5)`" },
-        .{ "std.json", "JsonError", "bad", "; each reason is a member of its own with its offset: `.eof(at)`, `JsonError.unexpected(at: 3)`" },
-        .{ "std.json", "Doc", "error_pos", "; `json.parse` and `load` fail with a `JsonError` that carries the offset, `JsonError.eof(at: 5)`" },
+        .{ "std.json", "Doc", "parse", "; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again, each failing with a `json.Error`" },
+        .{ "std.json", "Doc", "error", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`" },
+        .{ "std.json", "Error", "bad", "; each reason is a member of its own with its offset: `.eof(at)`, `json.Error.unexpected(at: 3)`" },
+        .{ "std.json", "Doc", "error_pos", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`" },
         .{ "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
         .{ "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`" },
         .{ "std.bigint", "BigInt", "to_f64", "; write `a.to_float()`" },
@@ -8743,8 +8761,9 @@ pub fn holdsCallable(ctx: *const SemContext, ty: TypeId) bool {
     return false;
 }
 
-/// The hint for a name that likely means a built-in type: how that type
-/// is written. Null for any other name.
+/// The hint for a name that likely means a built-in type, or a type std
+/// once declared bare and now names through its module: how that type is
+/// written. Null for any other name.
 pub fn builtinNameHint(name: []const u8) ?[]const u8 {
     if (std.mem.eql(u8, name, "Text")) return "; owned text is `String`, and its read view is `?String`";
     if (std.mem.eql(u8, name, "Vec")) return "; a growable array is `List[T]`";
@@ -8752,20 +8771,36 @@ pub fn builtinNameHint(name: []const u8) ?[]const u8 {
     if (std.mem.eql(u8, name, "Arch")) return "; it is std.target's: write `use std.target`, then `target.Arch`";
     if (std.mem.eql(u8, name, "Os")) return "; it is std.target's: write `use std.target`, then `target.Os`";
     if (std.mem.eql(u8, name, "Feature")) return "; it is std.target's: write `use std.target`, then `target.Feature`";
+    if (std.mem.eql(u8, name, "FileError")) return "; it is std.file's: write `use std.file`, then `file.Error`";
+    if (std.mem.eql(u8, name, "NetError")) return "; it is std.net's: write `use std.net`, then `net.Error`";
+    if (std.mem.eql(u8, name, "JsonError")) return "; it is std.json's: write `use std.json`, then `json.Error`";
     return null;
 }
 
-/// `builtinNameHint` in module `ctx`: std.target's enums are named
-/// through the name the module gives std.target, when it has one
-/// (`use std.target as t`: `t.Os`).
-pub fn builtinNameHintIn(ctx: *SemContext, name: []const u8) std.mem.Allocator.Error!?[]const u8 {
+/// A name std's modules once declared bare and now name through the
+/// module: the module, and the name it goes by there. Null for any
+/// other name.
+fn movedStdName(name: []const u8) ?struct { []const u8, []const u8 } {
     const eq = std.mem.eql;
-    if (eq(u8, name, "Arch") or eq(u8, name, "Os") or eq(u8, name, "Feature")) {
+    if (eq(u8, name, "Arch") or eq(u8, name, "Os") or eq(u8, name, "Feature")) return .{ "std.target", name };
+    if (eq(u8, name, "FileError")) return .{ "std.file", "Error" };
+    if (eq(u8, name, "NetError")) return .{ "std.net", "Error" };
+    if (eq(u8, name, "JsonError")) return .{ "std.json", "Error" };
+    return null;
+}
+
+/// `builtinNameHint` in module `ctx`: a name std's modules took
+/// (std.target's enums, std.file's `Error` once `FileError`) is named
+/// through the name the module gives that module, when it has one (`use
+/// std.target as t`: `t.Os`; `use std.file as f`: `f.Error`).
+pub fn builtinNameHintIn(ctx: *SemContext, name: []const u8) std.mem.Allocator.Error!?[]const u8 {
+    if (movedStdName(name)) |moved| {
+        const module, const member = moved;
         var it = ctx.module_refs.iterator();
         while (it.next()) |e| {
             const m = ctx.foreign_semas.get(e.value_ptr.*) orelse continue;
-            if (!eq(u8, m.name, "std.target")) continue;
-            return try ctx.arena.allocator().print("; it is std.target's: write `{s}.{s}`", .{ ctx.symbols.items[e.key_ptr.*].name, name });
+            if (!std.mem.eql(u8, m.name, module)) continue;
+            return try ctx.arena.allocator().print("; it is {s}'s: write `{s}.{s}`", .{ module, ctx.symbols.items[e.key_ptr.*].name, member });
         }
     }
     return builtinNameHint(name);
@@ -8896,7 +8931,7 @@ pub fn isSetParam(ctx: *const SemContext, ty: TypeId) bool {
     };
 }
 
-/// Whether error set `set` holds `task.Stop`, `std.task`'s set, which
+/// Whether error set `set` holds `task.Error`, `std.task`'s set, which
 /// every wait may also fail with: `error` does, and a declared set or
 /// union does when it joins it.
 pub fn setHoldsStop(ctx: *const SemContext, set: TypeId, a: std.mem.Allocator) std.mem.Allocator.Error!bool {
@@ -8904,7 +8939,7 @@ pub fn setHoldsStop(ctx: *const SemContext, set: TypeId, a: std.mem.Allocator) s
     var leaves: std.ArrayList(SetKey) = .empty;
     try errorSetLeaves(ctx, set, &leaves, a);
     for (leaves.items) |leaf| {
-        if (std.mem.eql(u8, leaf.ctx.name, "std.task") and std.mem.eql(u8, leaf.ctx.symbols.items[leaf.sym].name, "Stop")) return true;
+        if (std.mem.eql(u8, leaf.ctx.name, "std.task") and std.mem.eql(u8, leaf.ctx.symbols.items[leaf.sym].name, "Error")) return true;
     }
     return false;
 }

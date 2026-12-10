@@ -1,15 +1,15 @@
 # std.net: TCP connections. `listen` takes connections on an address,
 # and `connect` makes one; a `Stream` reads and writes bytes. Accepting,
 # connecting, reading, and writing are fallible waiting points: in a
-# canceled task they fail with `task.Stop.canceled` (std.task), and past
-# a deadline (`time.within`) with `task.Stop.timeout`. An address is
+# canceled task they fail with `task.Error.canceled` (std.task), and past
+# a deadline (`time.within`) with `task.Error.timeout`. An address is
 # `host:port`: the host an IPv4 address, an IPv6 address in brackets
 # (`[::1]:8080`), `localhost`, or nothing for every address of this
 # machine (`:8080`).
 
 use std.task
 
-pub error NetError
+pub error Error
   # The address does not parse, or names no host this can reach.
   address
   # Another socket listens on the address already.
@@ -34,7 +34,7 @@ pub enum Ip: Eq + Hash + Print
 
   # The address `s` writes: an IPv4 address, `10.0.0.1`, or an IPv6
   # one, `::1` or `::ffff:10.0.0.1`, without brackets or a zone. Fails
-  # with `NetError.address` when `s` is not written so.
+  # with `Error.address` when `s` is not written so.
   pub fun parse(s: ?String) -> Ip!
     for i in 0..s.len
       if s[i] == COLON
@@ -65,7 +65,7 @@ pub obj Addr: Eq + Hash + Print
 
   # The address `s` writes: an IPv4 address and a port,
   # `10.0.0.1:51820`, or an IPv6 address in brackets and a port,
-  # `[::1]:51820`. Fails with `NetError.address` when `s` is not
+  # `[::1]:51820`. Fails with `Error.address` when `s` is not
   # written so.
   pub fun parse(s: ?String) -> Addr!
     # The port follows the last `:`.
@@ -73,18 +73,18 @@ pub obj Addr: Eq + Hash + Print
     while c >= 0 and s[c] != COLON
       c -= 1
     if c < 1 or c == s.len - 1
-      return NetError.address
+      return Error.address
     port = 0
     for i in c + 1..s.len
       if s[i] < 48 or s[i] > 57
-        return NetError.address
+        return Error.address
       port = port * 10 + Int(s[i] - 48)
       if port > 65535
-        return NetError.address
+        return Error.address
     if s[0] != OPEN
       return Addr(ip: .v4(parse_v4(s, 0, c)!), port: U16(port))
     if s[c - 1] != CLOSE
-      return NetError.address
+      return Error.address
     Addr(ip: .v6(parse_v6(s, 1, c - 1)!), port: U16(port))
 
   sub print(?@, out: !Printer)
@@ -116,22 +116,22 @@ fun parse_v4(s: ?String, from: Int, to: Int) -> U32!
     c = s[i]
     if c == DOT
       if digits == 0 or parts == 3
-        return NetError.address
+        return Error.address
       bits = bits << 8 | U32(n)
       parts += 1
       n = 0
       digits = 0
     else if c >= 48 and c <= 57
       if digits > 0 and n == 0
-        return NetError.address
+        return Error.address
       n = n * 10 + Int(c - 48)
       digits += 1
       if n > 255
-        return NetError.address
+        return Error.address
     else
-      return NetError.address
+      return Error.address
   if parts != 3 or digits == 0
-    return NetError.address
+    return Error.address
   bits << 8 | U32(n)
 
 # The IPv6 address `s[from..to]` writes: eight groups of one to four hex
@@ -164,10 +164,10 @@ fun parse_v6(s: ?String, from: Int, to: Int) -> U128!
       w = 32
       i = to
     else if i == start or i - start > 4
-      return NetError.address
+      return Error.address
     groups += w / 16
     if groups > 8
-      return NetError.address
+      return Error.address
     if gap
       tail = tail << w | U128(g)
     else
@@ -176,15 +176,15 @@ fun parse_v6(s: ?String, from: Int, to: Int) -> U128!
     if i == to
       break
     if s[i] != COLON or i + 1 == to
-      return NetError.address
+      return Error.address
     i += 1
     if s[i] == COLON
       if gap
-        return NetError.address
+        return Error.address
       gap = true
       i += 1
   if (gap and groups > 7) or (not gap and groups != 8)
-    return NetError.address
+    return Error.address
   if before == 0
     return tail
   head << (16 * (8 - before)) | tail

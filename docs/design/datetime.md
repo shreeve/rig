@@ -577,7 +577,7 @@ back. It is today's `Instant`, renamed, and giving durations.
 - The compiler knows these four by name. A program's own function cannot ask for the
   check.
 - **Nothing else about waiting changes.** `sleep` and `within` keep their errors
-  (`task.Stop`), cancellation, nested deadlines (the earlier one holds) and `within`'s
+  (`task.Error`), cancellation, nested deadlines (the earlier one holds) and `within`'s
   `f: once`. `after` stays an arm of a `select` only. `time.since_start` stays usable as
   a function value.
 

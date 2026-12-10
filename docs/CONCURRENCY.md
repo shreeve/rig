@@ -190,10 +190,10 @@ one allocation, and starts faster than a goroutine ("Where it stands").
 
 **It guarantees** cancellation with no token: `<t.cancel()` cancels a
 task, waits for it, and gives what it returned. The cancel arrives as
-`Stop.canceled` at the task's next fallible waiting point (a sleep, I/O,
+`task.Error.canceled` at the task's next fallible waiting point (a sleep, I/O,
 a channel, a wait on a fallible task, `task.check()!`), so only a `Task[T!]` can be
 canceled, and it stays canceled. Past a `time.within(d, f)` deadline,
-every waiting point fails with `Stop.timeout`.
+every waiting point fails with `task.Error.timeout`.
 
 ### 5. Actors, as in Erlang
 
@@ -304,7 +304,7 @@ can fail, and waits for it. In `both`, `>bad!` fails and returns, so
 `slow` drops on the error path: it is canceled, its `defer` runs, and
 `both` returns once it ends. A deadline passes down with no context
 object, to every task its closure starts. `task.isolate(f)` stops a
-panic in `f` as the error `Stop.panicked`, once the tasks started inside
+panic in `f` as the error `task.Error.panicked`, once the tasks started inside
 are canceled and waited for; `http.serve` runs each request so.
 
 **It guarantees** that no task outlives the scope that made it. There

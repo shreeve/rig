@@ -2,10 +2,10 @@
 
 test "within value", seeds: 20, '''
   11
-  Stop.timeout true
+  task.Error.timeout true
 '''
   # `time.within` gives what its block gives; a waiting point after the
-  # deadline fails with `task.Stop.timeout`, sleeping only until then.
+  # deadline fails with `task.Error.timeout`, sleeping only until then.
   use std.time
 
   k = 10

@@ -40,7 +40,7 @@ never read as the library's.
 | [`std.io`](#stdio) | the standard streams and copying bytes between files and sockets: `stdin`, `stdout`, `stderr`, `copy` |
 | [`std.time`](#stdtime) | the monotonic clock, durations, and waiting |
 | [`std.datetime`](#stddatetime) | the calendar, the clock face, and zones: `Date`, `Time`, `DateTime`, `Weekday`, `Instant`, `TimeZone`, `ZonedDateTime`, their sums, counts, rounding, and ISO 8601 and RFC 9557 text |
-| [`std.task`](#stdtask) | stopping a task, waiting for several, and isolating a panic: `Stop`, `check`, `all`, `isolate`, `workers` |
+| [`std.task`](#stdtask) | stopping a task, waiting for several, and isolating a panic: `Error`, `check`, `all`, `isolate`, `set_worker_count` |
 | [`std.par`](#stdpar) | calling a function on each element on several tasks: `map`, `each`, `workers` |
 | [`std.shared`](#stdshared) | a map several tasks fill and read at once: `shared.Map` |
 | [`std.net`](#stdnet) | TCP connections: listening, accepting, connecting, reading, and writing; IP addresses and ports as data |
@@ -257,7 +257,7 @@ stored anywhere, in a `Cell` too, whatever `name` is.
 |---|---|
 | `args() -> []Static` | every argument, the program's name first |
 | `env(name: ?String) -> Static?` | the value of the environment variable `name`, or `none` when it is not set |
-| `cwd() -> String!` | the working directory, as an absolute path, its links resolved; fails with a `file.FileError` ([std.file](#stdfile)) when it was removed or cannot be read |
+| `cwd() -> String!` | the working directory, as an absolute path, its links resolved; fails with a `file.Error` ([std.file](#stdfile)) when it was removed or cannot be read |
 | `memory() -> Memory` | what the program's allocations come to now: `live`, the bytes of its live allocations; `peak`, the most `live` has been; and `allocs`, how many it has made |
 | `exit(code: Int)` | ends the program now, with exit status `code` |
 | `on_broken_pipe(how: BrokenPipe)` | what a write to stdout does once its reader has closed the pipe: `.exit`, the default, ends the program with status 0; `.die` kills it by SIGPIPE; `.inherit` is `.die`, or `.exit` when the program's parent ignored SIGPIPE |
@@ -335,10 +335,10 @@ error` and exit 1. The choice is
 the program's, from `main` or any task, and covers both ways of writing
 stdout: a `print`, and a write or flush of `io.stdout()`
 ([std.io](#stdio)), which by default fails with
-`file.FileError.broken_pipe` and with `.die` ends the program the same
+`file.Error.broken_pipe` and with `.die` ends the program the same
 way. It covers stdout alone: a failed write to stderr is still dropped
 or failed, and a socket whose other end closes still fails the write
-with `net.NetError.closed`. `yes` calls
+with `net.Error.closed`. `yes` calls
 `os.on_broken_pipe(.die)`, so `yes | head -1` ends it with status 141,
 as it ends GNU's.
 
@@ -400,7 +400,7 @@ directory.
 | `stat(path: ?String) -> Stat?!` | what is at `path`: its `kind`, whether it is a `link`, its `size`, and when it was `modified`; `none` when nothing is there |
 | `read_dir(path: ?String) -> List[Entry]?!` | the entries of the directory at `path`, sorted by name, each with its `name`, `kind`, and `link`; `none` when nothing is there |
 | `realpath(path: ?String) -> String?!` | the absolute path `path` names, every symbolic link in it resolved; `none` when nothing is there |
-| `read_link(path: ?String) -> String?!` | what the symbolic link at `path` holds, the path it names as written in the link, not resolved, so it may be relative to the link's directory; `none` when nothing is there, and `FileError.invalid` when `path` is not a link |
+| `read_link(path: ?String) -> String?!` | what the symbolic link at `path` holds, the path it names as written in the link, not resolved, so it may be relative to the link's directory; `none` when nothing is there, and `file.Error.invalid` when `path` is not a link |
 | `mkdir(path: ?String, parents: Bool = false)!` | makes the directory `path`; a directory there already is fine |
 | `rename(from: ?String, to: ?String)!` | moves what is at `from` to `to`, replacing a file there |
 | `remove(path: ?String) -> Bool!` | removes the file, or empty directory, at `path`, whichever is there, as C's `remove` does: `true`, or `false` when nothing was there |
@@ -431,20 +431,20 @@ sub main()!
 ```
 
 ```output
-FileError.not_directory
+file.Error.not_directory
 true true false
 ```
 
 **`parents: true` makes the missing directories on the way.** `write`,
 `append`, `create`, and `mkdir` take it, with one default everywhere,
 as Python's `Path.mkdir(parents=False)` does: without it, a directory
-on the way that is missing fails with `FileError.not_found`, so a typo
+on the way that is missing fails with `file.Error.not_found`, so a typo
 in a path is reported rather than made into a directory.
 
 **`none` means nothing is there; every other failure is an error.** A
 call that looks for something gives `none` only when nothing is at the
 path (nothing by its name, or a file where a directory on the way to it
-would be), and fails with a `FileError` for anything else: a path that may
+would be), and fails with a `file.Error` for anything else: a path that may
 not be read, a directory where a file is wanted, an I/O error. So
 `file.read(p)! ?? String()` treats a missing file as empty and still
 reports a file it may not read.
@@ -481,7 +481,7 @@ use std.file
 sub main()
   _ = file.create("no/such/dir/f") catch |e|
     match e
-      f: file.FileError => print(String("f: ", file.reason(f)))
+      f: file.Error => print(String("f: ", file.reason(f)))
       _ => print(e)
     return
 ```
@@ -499,8 +499,8 @@ only look at a path, run in the task, as Go's and Rust's do: on a local disk the
 takes less time than a trip to the pool and back, and none of them
 waits on another process. To do several at once, make them tasks and
 wait with `>`, as for any call. Like a socket's calls
-([std.net](#stdnet)), it fails with `task.Stop.canceled` in a canceled
-task and with `task.Stop.timeout` past the task's deadline
+([std.net](#stdnet)), it fails with `task.Error.canceled` in a canceled
+task and with `task.Error.timeout` past the task's deadline
 (`time.within`): before it starts, and while it waits, so a cancel or a
 deadline ends the wait for a call that blocks (a read of a pipe no one
 writes), with or without tasks. A call waiting on another process (an
@@ -530,7 +530,7 @@ bytes, before its device does; `sync` waits until the device has them,
 so a crash or power loss after it keeps them, which `dd conv=fsync` and
 `shred` need. It is a fallible waiting point on the blocking pool, as a
 read is, and a file open to read can be synced too. A pipe or a socket
-cannot be (`FileError.invalid`); a terminal can on macOS, not on Linux.
+cannot be (`file.Error.invalid`); a terminal can on macOS, not on Linux.
 `is_terminal` is one question to the system, asked on the task's own
 thread, so it is no waiting point and cannot fail: `ls` prints columns
 when `io.stdout().is_terminal()`.
@@ -648,7 +648,7 @@ sub main()!
 ```output
 # The smallest meaningful Rig program.
 true
-FileError.is_directory
+file.Error.is_directory
 ```
 
 The suite runs these examples from the repository's root, where
@@ -702,7 +702,7 @@ the program ends. A write to stderr first writes out that buffer, as
 newline shows at once. A write to a standard stream runs on the task's
 own thread, as `print` does, so it is not a waiting point.
 
-**A write that fails is an error**, a `file.FileError`
+**A write that fails is an error**, a `file.Error`
 (`broken_pipe`, `no_space`, `bad_descriptor`), and the program goes on;
 the bytes it could not write are dropped. A program that calls
 `os.on_broken_pipe(.die)` ([std.os](#stdos)) dies by SIGPIPE instead of
@@ -736,8 +736,8 @@ done
 checked
 ```
 
-It fails as the reads and writes fail, with a `file.FileError`, a
-`net.NetError`, or a `task.Stop`, once what it read before has been
+It fails as the reads and writes fail, with a `file.Error`, a
+`net.Error`, or a `task.Error`, once what it read before has been
 written. Rig has no interfaces, so the checker types the call, as it
 does `http.serve`: each end must be a `file.File` (a standard stream
 among them) or a `net.Stream`, passed as a write view.
@@ -795,9 +795,9 @@ cannot fail.
 | `m.add(`*duration*`) -> Monotonic!` | the reading a duration after `m`, a deadline, `m.add(120)!`; before it when the duration is negative. Fails as `at` does |
 | `m.since(earlier: Monotonic) -> Duration` | the time from `earlier` to `m`; negative when `earlier` is the later one |
 | `m.elapsed() -> Duration` | the time from `m` to now |
-| `sleep(`*duration*`)!task.Stop` | wait at least a duration, `time.sleep(ms: 40)`; not at all when it is not positive. In a canceled task it fails with `task.Stop.canceled` ([std.task](#stdtask)), and past a deadline with `task.Stop.timeout`, sleeping only until the deadline |
+| `sleep(`*duration*`)!task.Error` | wait at least a duration, `time.sleep(ms: 40)`; not at all when it is not positive. In a canceled task it fails with `task.Error.canceled` ([std.task](#stdtask)), and past a deadline with `task.Error.timeout`, sleeping only until the deadline |
 | `after(`*duration*`)` | a deadline arm of `task.select`, `late: time.after(ms: 50)`, which completes once the duration has passed since the select made it; it stands only in a select ([SPEC §18](../SPEC.md#channels)) |
-| `within[R](`*duration*`, f: once ?fun() -> R!) -> R!` | run `f` with a deadline a duration from now, `time.within(ms: 50, \|\| work()!)`, and give what it gives: every fallible waiting point `f` reaches after the deadline fails with `task.Stop.timeout`, and the tasks it starts keep the deadline. `f` is called once, so it may move in a task, or a set, started before it and wait for it: `time.within(2, \|<t\| >t!)`. Inside another deadline, the earlier one holds ([SPEC §18](../SPEC.md#deadlines)) |
+| `within[R](`*duration*`, f: once ?fun() -> R!) -> R!` | run `f` with a deadline a duration from now, `time.within(ms: 50, \|\| work()!)`, and give what it gives: every fallible waiting point `f` reaches after the deadline fails with `task.Error.timeout`, and the tasks it starts keep the deadline. `f` is called once, so it may move in a task, or a set, started before it and wait for it: `time.within(2, \|<t\| >t!)`. Inside another deadline, the earlier one holds ([SPEC §18](../SPEC.md#deadlines)) |
 | `since_start() -> Duration` | the time since the program started, which a function value can read with no `Monotonic` to hold. Only a program that names it reads the clock as it starts |
 
 A negative constant given to `sleep`, `within`, `after`, or `per:` (of
@@ -1292,24 +1292,24 @@ sub main()!
 ## std.task
 
 Canceling a task ([SPEC §18](../SPEC.md#18-tasks)) asks it to stop. The
-request reaches it as `Stop.canceled` at its next fallible waiting
+request reaches it as `task.Error.canceled` at its next fallible waiting
 point: `task.check()`, `time.sleep`, a wait on a task or a set that can
 fail, a channel's send, receive, or select, a call of an actor's method
 that can fail, or a call of `std.net` or `std.file` that waits.
 It stays: every fallible waiting point the task reaches after it fails
 too, so a `catch` cannot swallow it and carry on. Everything else the
 task does finishes as it would. Past a deadline (`time.within`), the
-same waiting points fail with `Stop.timeout`.
+same waiting points fail with `task.Error.timeout`.
 
 | Member | Result |
 |---|---|
-| `error Stop` | `canceled`, the request to stop, `timeout`, and `panicked` |
-| `check()!Stop` | a waiting point that waits for nothing: fail with `Stop.canceled` when this task is canceled, or `Stop.timeout` past its deadline, and otherwise give other tasks a turn |
-| `workers(n: Int) -> Bool` | run tasks on `n` workers, at most 64, in place of one per core or `RIG_WORKERS`: a program sets it from its own arguments, say. Before the program makes its first task, which starts the workers, it sets how many start; after, it can only raise the number, and gives false for fewer than run. It gives whether it took effect. A program that names `workers` starts its workers at its first task, not as `main` starts; a deterministic run (`rig test`) runs on one thread whatever it asks |
-| `worker_count() -> Int` | the number of workers tasks run on: one per core, `RIG_WORKERS`, or what `workers(n)` set, before the first task starts them or after; 1 in a deterministic run and in a program that makes no task. A program sizes its own work by it, as one task per worker |
+| `error Error` | `canceled`, the request to stop, `timeout`, and `panicked` |
+| `check()!Error` | a waiting point that waits for nothing: fail with `task.Error.canceled` when this task is canceled, or `task.Error.timeout` past its deadline, and otherwise give other tasks a turn |
+| `set_worker_count(n: Int) -> Bool` | run tasks on `n` workers, at most 64, in place of one per core or `RIG_WORKERS`: a program sets it from its own arguments, say. Before the program makes its first task, which starts the workers, it sets how many start; after, it can only raise the number, and gives false for fewer than run. It gives whether it took effect. A program that names `set_worker_count` starts its workers at its first task, not as `main` starts; a deterministic run (`rig test`) runs on one thread whatever it asks |
+| `worker_count() -> Int` | the number of workers tasks run on: one per core, `RIG_WORKERS`, or what `set_worker_count(n)` set, before the first task starts them or after; 1 in a deterministic run and in a program that makes no task. A program sizes its own work by it, as one task per worker |
 | `cpus() -> Cpus` | the CPUs the program may run on, as counts of threads, cores, and fast cores, worked out at the first call and kept ([below](#the-cpus)) |
 | `all(a, b, ...)` | wait for two tasks or more, of any types, and give each one's value as several results, or nothing when no task gives a value (a `sub`'s); one call does not mix the two. It can fail when any task can, and then the first to fail cancels the others |
-| `isolate(f)` | run `f`, which takes nothing, and give what it gives; a panic in it, or in a task it started, stops here: its tasks are canceled, and it fails with `Stop.panicked` ([SPEC §18](../SPEC.md#isolating-a-panic)) |
+| `isolate(f)` | run `f`, which takes nothing, and give what it gives; a panic in it, or in a task it started, stops here: its tasks are canceled, and it fails with `task.Error.panicked` ([SPEC §18](../SPEC.md#isolating-a-panic)) |
 | `supervise(f, restarts: n, per: s)` | run `f` isolated, and again each time it fails or panics, at most `n` times within `s` seconds, an `Int` or a `Float` (`per: 0.5`); past that, fail as its last run failed ([SPEC §18](../SPEC.md#isolating-a-panic)) |
 | `select(name: arm, ...)` | wait until one arm, `name: !ch.on_recv()`, `name: !ch.on_send(<v)`, `name: ?t.on_end()`, or `name: time.after(ms: 50)`, can complete, commit it alone, and give a value whose variant is the winner's name, matched by `match`: a receive's carries the value as `T?`, none once the channel is closed and empty; a task's end carries nothing, and the body takes the task's result with `>t`, at once ([SPEC §18](../SPEC.md#channels)) |
 | `poll(name: arm, ...)` | a select's arms, but never waiting: commit whichever arm can complete now and give the select's value as an optional, `none` when no arm can, taken out with `if task.poll(...) as r` and matched; a send arm that does not complete drops its value. It is no waiting point, so it cannot fail, and takes no deadline arm ([SPEC §18](../SPEC.md#channels)) |
@@ -1337,7 +1337,7 @@ sub main()!
 ```
 
 ```output
-Stop.canceled
+task.Error.canceled
 -1
 ```
 
@@ -1642,8 +1642,8 @@ TCP connections. `listen` takes connections on an address, and
 connecting, reading, and writing are fallible waiting points
 ([SPEC §18](../SPEC.md#18-tasks)): a task waiting on one lets its
 worker run others, and in a canceled task they fail with
-`task.Stop.canceled`, past a deadline (`time.within`) with
-`task.Stop.timeout`. A program that makes no tasks waits on its own
+`task.Error.canceled`, past a deadline (`time.within`) with
+`task.Error.timeout`. A program that makes no tasks waits on its own
 thread.
 
 An address is `host:port`. The host is an IPv4 address, an IPv6
@@ -1661,10 +1661,10 @@ address as `::ffff:a.b.c.d`). `String(a)` is that text, which
 | Member | Result |
 |---|---|
 | `enum Ip`, `.v4(bits: U32)`, `.v6(bits: U128)` | an IPv4 address, `a.b.c.d` held as `a << 24 \| b << 16 \| c << 8 \| d`, or an IPv6 one, its first group the top 16 bits |
-| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `NetError.address` |
+| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `net.Error.address` |
 | `ip.prefix(n)` | the address with all but its first `n` bits zero, the network of an `/n` prefix; `n` past its width keeps all of it, and a negative `n` panics |
 | `obj Addr`, `Addr(ip: ip, port: p)` | an `Ip` and a `U16` port, its fields `ip` and `port` |
-| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `NetError.address` |
+| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `net.Error.address` |
 
 A limit by sender keys on an IPv4 address whole and on an IPv6
 address's /64, which one host may hold all of:
@@ -1695,7 +1695,7 @@ sub main()!
 
 | Member | Result |
 |---|---|
-| `error NetError` | `address` (it does not parse, or names no host this can reach), `in_use`, `refused`, `reset`, `closed`, and `failed` (anything else the system reports) |
+| `error Error` | `address` (it does not parse, or names no host this can reach), `in_use`, `refused`, `reset`, `closed`, and `failed` (anything else the system reports) |
 | `listen(addr)!` | a `Listener` taking connections on `addr` |
 | `connect(addr)!` | a `Stream` connected to `addr`, once the connection is made |
 | `l.accept()!` | the next connection, a `Stream`, once one comes; tasks that share the listener may each wait for one |
@@ -4067,20 +4067,20 @@ before it returns.
 
 | Name | Meaning |
 |---|---|
-| `json.parse(src: ?String) -> Doc!JsonError` | the document `src` holds, read whole into a new Doc's tape; fails with the first error |
+| `json.parse(src: ?String) -> Doc!Error` | the document `src` holds, read whole into a new Doc's tape; fails with the first error |
 | `json.Doc() -> Doc` | an empty Doc, for `load` to fill again and again |
-| `!doc.load(src: ?String)!JsonError keeps src` | read all of `src` into `doc`'s tape, reusing its lists, so a load allocates only when a list must grow; fails with the first error, leaving the tape empty |
+| `!doc.load(src: ?String)!Error keeps src` | read all of `src` into `doc`'s tape, reusing its lists, so a load allocates only when a list must grow; fails with the first error, leaving the tape empty |
 | `doc.len: Int` | the number of tape entries, a field only std.json writes |
 | `doc.kind(i: Int) -> Kind` | the entry at `i`: `null`, `bool`, `int`, `float`, `string`, `array`, `array_end`, `object`, or `object_end` |
 | `doc.bool(i: Int) -> Bool`, `doc.int(i: Int) -> Int`, `doc.float(i: Int) -> Float` | the value of a `bool`, `int`, or `float` entry |
 | `doc.string(i: Int) -> ?String` | a `string` entry, an object's key included: its decoded UTF-8 bytes |
 | `doc.next(i: Int) -> Int` | the index just past the value at `i`, past its closing entry for an array or object, to skip it |
 
-A failure is a member of `JsonError` naming the reason, each with `at`,
+A failure is a member of `json.Error` naming the reason, each with `at`,
 the byte offset of the byte that cannot be read: `empty` (only
 whitespace), `unexpected`, `eof`, `number`, `range`, `escape`,
 `surrogate`, `control`, `utf8`, `trailing`, `depth`, or `too_large`.
-It prints as `JsonError.eof(at: 5)`, and a `match` takes it apart.
+It prints as `json.Error.eof(at: 5)`, and a `match` takes it apart.
 
 An object's entries are its keys and values, alternating, between its
 `object` and `object_end` entries. A string without escapes is a view of
@@ -4141,7 +4141,7 @@ it, so its lists are reused:
 ```rig
 use std.json
 
-fun count(src: ?String) -> Int!json.JsonError
+fun count(src: ?String) -> Int!json.Error
   doc = json.parse(src)!
   doc.len
 
@@ -4166,10 +4166,10 @@ sub main()
 
 ```output
 5
-JsonError.eof(at: 5)
+json.Error.eof(at: 5)
 cut short at byte 5
 -1
-JsonError.unexpected(at: 3)
+json.Error.unexpected(at: 3)
 10
 ```
 

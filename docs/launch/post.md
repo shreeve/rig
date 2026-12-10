@@ -138,7 +138,7 @@ The program does not hang. Waits on tasks and on sets count too.
 
 **A panic stops at a boundary.** `task.isolate(f)` runs `f`, and a panic
 in it, or in any task it started, fails the call with
-`task.Stop.panicked` while the program goes on. A panic in an actor's
+`task.Error.panicked` while the program goes on. A panic in an actor's
 method ends that actor, whose state is never served again, and every
 later call panics, naming the method that killed it.
 `*Actor.supervised(make)` starts a fresh value instead.
@@ -193,10 +193,10 @@ down with it.
 ## Stopping, and the rest
 
 Only a task that can fail can be canceled, because cancellation arrives
-as an error, `task.Stop.canceled`, at the task's next waiting point. It
+as an error, `task.Error.canceled`, at the task's next waiting point. It
 stays, so a `catch` cannot swallow it and carry on. Deadlines work the
 same way: `time.within(d, f)` makes every wait past the deadline fail
-with `task.Stop.timeout`, in `f` and in the tasks it starts. There is
+with `task.Error.timeout`, in `f` and in the tasks it starts. There is
 no context object to pass down, and no token to check by hand.
 
 `Tasks[T]` holds a set of tasks, and `>ts` waits for them all.

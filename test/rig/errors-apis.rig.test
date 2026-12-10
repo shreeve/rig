@@ -179,8 +179,8 @@ test "apis a failing default", "4 -1"
 
   print(twice(?Word(s: String("ab"))) catch -1, twice(?Word(s: String(""))) catch -1)
 
-fail "apis a task over a bound's call", "`x.size` fails with `Bad`, and waiting for it also fails with `task.Stop`"
-  # Waiting for a task also fails with `task.Stop`, which the set the
+fail "apis a task over a bound's call", "`x.size` fails with `Bad`, and waiting for it also fails with `task.Error`"
+  # Waiting for a task also fails with `task.Error`, which the set the
   # frame passes on must hold.
 
   error Bad

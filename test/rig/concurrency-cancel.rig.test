@@ -1,7 +1,7 @@
 # concurrency: tests whose names start `cancel`.
 
 test "cancel check", seeds: 20, '''
-  Stop.canceled true
+  task.Error.canceled true
   -1
 '''
   # `task.check()!` is the waiting point of a computation that never
@@ -16,7 +16,7 @@ test "cancel check", seeds: 20, '''
   t = count()&
   time.sleep(ms: 1)!
   r = <t.cancel() catch |e|
-    print(e, e == task.Stop.canceled)
+    print(e, e == task.Error.canceled)
     -1
   print(r)
 
@@ -278,8 +278,8 @@ test "cancel par failure", seeds: 20, '''
   print("task ok")
 
 test "cancel par canceled", seeds: 20, '''
-  map Stop.canceled
-  still Stop.canceled
+  map task.Error.canceled
+  still task.Error.canceled
   -1
 '''
   # A task canceled during a `par.map` stays canceled after it.

@@ -41,7 +41,7 @@ const task = rt.task;
 /// is sticky: the `Control` the task shares with its owner records it,
 /// it ends a wait the task is in that a cancel may end, and every
 /// waiting point the task reaches after it fails with
-/// `task.Stop.canceled`.
+/// `task.Error.canceled`.
 pub fn Task(comptime T: type) type {
     return struct {
         /// Its fiber's record, which keeps its result once it ends.
@@ -276,7 +276,7 @@ pub fn Task(comptime T: type) type {
         /// next waiting point. Waiting on a task that can fail is also
         /// stopped by the waiter's deadline (`time.within`): the task is
         /// canceled and waited for, and the wait fails with
-        /// `task.Stop.timeout`. A failure's fields move from the task's
+        /// `task.Error.timeout`. A failure's fields move from the task's
         /// record into the waiter's slot `out`, which its `!` or `catch`
         /// gives, or are dropped where it gives none (`rt.no_slot`).
         pub fn waitInto(self: Self, out: anytype) T {
@@ -318,7 +318,7 @@ pub fn Task(comptime T: type) type {
         }
 
         /// `<t.cancel()`: cancel the task, wait for it, and take what it
-        /// gave: `task.Stop.canceled` when the cancel reached it, or its
+        /// gave: `task.Error.canceled` when the cancel reached it, or its
         /// result when it ended first. Only a task that can fail is
         /// canceled; the checker rejects any other. A failure's fields
         /// go into the caller's slot `out`, as `waitInto`'s do.
@@ -648,9 +648,9 @@ fn TaskTuple(comptime Tup: type) type {
 }
 
 /// The error set a wait for work whose results are `Rs` fails with:
-/// their sets and `task.Stop`, which every wait may fail with; `anyerror`
+/// their sets and `task.Error`, which every wait may fail with; `anyerror`
 /// when one of them is a `T!`. The checker gives the wait the one of the
-/// sets that holds the rest and `task.Stop` (`Checker.waitSet`), so the
+/// sets that holds the rest and `task.Error` (`Checker.waitSet`), so the
 /// two agree.
 fn WaitErr(comptime Rs: []const type) type {
     var E: type = Stop;
@@ -741,7 +741,7 @@ pub fn waitTasksInto(tasks: anytype, out: anytype, comptime gives: bool) TaskVal
         ts[i].job.free();
     };
     inline for (0..n) |i| if (got[i]) dropElement(@TypeOf(values[i]), &values[i]);
-    // Every failure is a task's, or the wait's own `task.Stop`.
+    // Every failure is a task's, or the wait's own `task.Error`.
     return @errorCast(err);
 }
 
@@ -801,8 +801,8 @@ pub fn restoreDeadline(outer: Int) void {
     task().deadline = if (outer == never) null else outer;
 }
 
-/// `task.Stop.timeout`, what a wait whose deadline passes fails with.
-const timeout_error = error.@"std.task.Stop.timeout";
+/// `task.Error.timeout`, what a wait whose deadline passes fails with.
+const timeout_error = error.@"std.task.Error.timeout";
 
 /// `Tasks(T)`: a set of tasks of one type (`Tasks[T]`), each added with
 /// `add` and kept, with its loans, until a wait or the set's drop. A
@@ -817,9 +817,9 @@ const timeout_error = error.@"std.task.Stop.timeout";
 ///   with the error of the last.
 /// - The waiting task's deadline (`time.within`) bounds a wait on a set
 ///   that can fail: when it passes, the rest are canceled and the wait
-///   fails with `task.Stop.timeout`.
+///   fails with `task.Error.timeout`.
 /// - Waiting on a set that can fail is a waiting point: a canceled
-///   waiter cancels every task and fails with `task.Stop.canceled`.
+///   waiter cancels every task and fails with `task.Error.canceled`.
 /// - Dropping a set cancels every task that can fail first, then waits
 ///   for them all, so the cancels overlap.
 /// - A set of tasks that give no result drops each one that has ended
@@ -843,7 +843,7 @@ pub fn Tasks(comptime T: type) type {
         /// give none.
         const Results = if (Value == void) void else List(Value);
         /// The set its tasks fail with: `anyerror` for a `T!`, or the set a
-        /// `T!E` declares, which holds `task.Stop`, as every wait's does.
+        /// `T!E` declares, which holds `task.Error`, as every wait's does.
         const Err = if (fallible) @typeInfo(T).error_union.error_set else void;
         const All = if (fallible) Err!Results else Results;
 
@@ -1397,7 +1397,7 @@ fn parMap(xs: anytype, f: anytype, limit: Int, out_slot: anytype, costs: anytype
         parRun(true, xs.len, limit, &ctx, Ctx.chunk, out_slot, costs) catch |err| {
             if (comptime marked) for (ctx.out, ctx.made) |*v, m| if (m) dropElement(V, v);
             rt.drop(&out);
-            // Every failure is `f`'s, or a wait's `task.Stop` in it.
+            // Every failure is `f`'s, or a wait's `task.Error` in it.
             return @errorCast(err);
         };
     } else parRun(false, xs.len, limit, &ctx, Ctx.chunk, out_slot, costs);
@@ -1434,7 +1434,7 @@ fn parEach(xs: anytype, f: anytype, limit: Int, out: anytype, costs: anytype) Ea
     };
     const ctx: Ctx = .{ .xs = xs, .f = f };
     if (comptime !fallible) return parRun(false, xs.len, limit, &ctx, Ctx.chunk, out, costs);
-    // Every failure is `f`'s, or a wait's `task.Stop` in it.
+    // Every failure is `f`'s, or a wait's `task.Error` in it.
     return parRun(true, xs.len, limit, &ctx, Ctx.chunk, out, costs) catch |err| @errorCast(err);
 }
 
@@ -1489,7 +1489,7 @@ fn parPush(t: anytype, sizes: anytype, f: anytype, limit: Int, out: anytype, cos
     };
     const ctx: Ctx = .{ .slots = t.slots + @as(usize, @intCast(first)), .starts = starts, .f = f };
     if (comptime !fallible) return parRun(false, sizes.len, limit, &ctx, Ctx.chunk, out, costs);
-    // Every failure is `f`'s, or a wait's `task.Stop` in it.
+    // Every failure is `f`'s, or a wait's `task.Error` in it.
     return parRun(true, sizes.len, limit, &ctx, Ctx.chunk, out, costs) catch |err| @errorCast(err);
 }
 
@@ -1627,7 +1627,7 @@ fn parWorkers(states: anytype, items: anytype, f: anytype, out_slot: anytype, co
         ctx.trace.pass();
         if (comptime marked) for (ctx.out, ctx.made) |*v, m| if (m) dropElement(V, v);
         if (comptime gives) rt.drop(&out);
-        // Every failure is `f`'s, or a wait's `task.Stop` in it.
+        // Every failure is `f`'s, or a wait's `task.Error` in it.
         return @errorCast(ctx.failure);
     };
     if (comptime gives) {
@@ -1643,7 +1643,7 @@ fn parWorkers(states: anytype, items: anytype, f: anytype, out_slot: anytype, co
 /// the isolate waits for them to end, since they may point into `f`'s
 /// frames. Then `f`'s stack is left where it stands, its frames
 /// abandoned, what they own left allocated, and `isolate` fails with
-/// `task.Stop.panicked`. Nothing outside `f` was given to it as a write view,
+/// `task.Error.panicked`. Nothing outside `f` was given to it as a write view,
 /// so all a panic half-changed is `f`'s own.
 pub const Isolate = struct {
     /// The fiber `isolate` was called on, whose own stack waits at
@@ -1791,7 +1791,7 @@ pub const Isolate = struct {
 
 /// `task.isolate(f)`: run `f` (a `rig.FnRef` that takes nothing) apart,
 /// and give what it gives; or, when a panic in it or in a task under it
-/// reached this boundary, fail with `task.Stop.panicked` (`Isolate`). A
+/// reached this boundary, fail with `task.Error.panicked` (`Isolate`). A
 /// failure's fields go into the caller's slot `out`, or are dropped
 /// where it has none (`rt.no_slot`).
 pub fn isolateInto(f: anytype, out: anytype) IsolateOut(@TypeOf(f)) {
@@ -1877,15 +1877,15 @@ pub fn superviseInto(f: anytype, restarts: Int, per: Int, out: anytype) IsolateO
 }
 
 /// What `isolate` gives for `f`: its value, failing as it can fail and
-/// with `task.Stop.panicked`.
+/// with `task.Error.panicked`.
 fn IsolateOut(comptime F: type) type {
     const R = ReturnOf(F);
     return WaitErr(&.{R})!(if (@typeInfo(R) == .error_union) @typeInfo(R).error_union.payload else R);
 }
 
-/// `task.Stop.panicked`, what `isolate` fails with when a panic reached
+/// `task.Error.panicked`, what `isolate` fails with when a panic reached
 /// it.
-const panicked_error = error.@"std.task.Stop.panicked";
+const panicked_error = error.@"std.task.Error.panicked";
 
 /// A panic, reported, reached `iso`, the running task's nearest isolate.
 /// On the isolate's own fiber, its tasks are stopped and waited for, and
@@ -2918,7 +2918,7 @@ pub fn Actor(comptime T: type) type {
         /// Call method `name` through handle `box` and wait for its
         /// answer. A method that can fail and has not started when the
         /// caller is canceled, or its deadline passes, is withdrawn, and
-        /// the call fails with `task.Stop.canceled` or `.timeout`; one
+        /// the call fails with `task.Error.canceled` or `.timeout`; one
         /// that started runs to its end, and the caller waits for it.
         ///
         /// An idle actor's method runs inline, unless the actor is
@@ -3359,13 +3359,13 @@ pub fn actorSpawn(handle: anytype, comptime name: []const u8, args: anytype, com
     return Task(R).spawn(Run.run, .{ box.cloneStrong(), args });
 }
 
-/// `std.task`'s `Stop`, as the emitted code names its errors: what a
+/// `std.task`'s `Error`, as the emitted code names its errors: what a
 /// waiting point of any `std` module may fail with (`expectShim`).
-pub const Stop = error{ @"std.task.Stop.canceled", @"std.task.Stop.timeout", @"std.task.Stop.panicked" };
+pub const Stop = error{ @"std.task.Error.canceled", @"std.task.Error.timeout", @"std.task.Error.panicked" };
 
-/// `task.Stop.canceled`, the error a canceled task's waiting points fail
+/// `task.Error.canceled`, the error a canceled task's waiting points fail
 /// with.
-const canceled_error = error.@"std.task.Stop.canceled";
+const canceled_error = error.@"std.task.Error.canceled";
 
 /// Whether the running task is canceled. `main` never is. Sequentially
 /// consistent: a waiting point begins its wait and then looks here, and
@@ -3437,7 +3437,7 @@ pub fn check() Stop!void {
 /// `time.sleep(ns)`: a waiting point that waits `ns` nanoseconds: the
 /// fiber sleeps until its timer, or a cancel, wakes it. When the task's
 /// deadline comes first, it sleeps until then and fails with
-/// `task.Stop.timeout`. A program that makes no tasks sleeps on its
+/// `task.Error.timeout`. A program that makes no tasks sleeps on its
 /// thread, where only an interrupt's cancel of `main` can come
 /// (`sleepHere`).
 pub fn sleep(ns: i64) Stop!void {
@@ -3474,7 +3474,7 @@ pub fn sleep(ns: i64) Stop!void {
 /// Sleep `ns` nanoseconds on this thread, outside the scheduler. An
 /// interrupt that cancels `main` ends the sleep (its handler leaves
 /// system calls to fail with EINTR, `rt.cancelOnInterrupt`), and the
-/// sleep fails with `Stop.canceled` (`checkStop`); Zig's own sleep
+/// sleep fails with `task.Error.canceled` (`checkStop`); Zig's own sleep
 /// would go back to sleeping. While `print` has bytes left that a full
 /// stdout did not take at once (`rt.flushBeforePoll`), the sleep waits
 /// in `poll` for stdout's room as well, writing more as it comes, to the

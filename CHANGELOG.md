@@ -15,7 +15,7 @@ release's notes, its summary, are in [docs/releases/](docs/releases/),
 
 `python3 tools/migrate-0.6.py --apply PATH...` rewrites each form below;
 lines it cannot settle alone it prints as `MANUAL` or `CHECK`, and a
-line that ends with `# migrate: keep` it leaves as it is.
+line that ends with `# migrate: keep` it leaves as it is, and a call that runs over lines it leaves whole when one of them is kept.
 
 ### Breaking
 
@@ -26,6 +26,7 @@ line that ends with `# migrate: keep` it leaves as it is.
   - std.bigint: `bigint.parse(s)` is `bigint.BigInt.parse(s)`, whose base is 10 unless `base:` gives another (it was 0, which reads a prefix; the migration writes `base: 0` where no base was given).
   - std.task: `task.workers(n)` is `task.set_worker_count(n)`.
   - std.target: `target.debug` is `target.is_debug`, and `target.has(f)` is `target.has_feature(f)`. The enums `Arch`, `Os`, and `Feature` are std.target's, `target.Arch`, `target.Os`, and `target.Feature`: a bare `Os` is unbound ("it is std.target's: write `use std.target`, then `target.Os`"), and a module may declare its own.
+- **Each module's error set is its `Error`.** `file.FileError` is `file.Error`, `net.NetError` is `net.Error`, `json.JsonError` is `json.Error`, and `task.Stop` is `task.Error`; each old name's error names the new one through the program's name for the module ("no type `FileError` in module `f`; it is `f.Error`"), and a bare `FileError` names its module ("it is std.file's: write `use std.file`, then `file.Error`"). Such an error prints with its module's own name, `file.Error.not_found`, `task.Error.canceled`, `json.Error.eof(at: 5)` (it printed `FileError.not_found`), whatever alias the program gives the module, and so does a set named `Error` in any module but the program's root (`lib.Error.late`); in the module that declares it, the set is plain `Error`. The members are as they were. The migration does not rewrite text: it prints a CHECK for a string or a test's expected output that still says `FileError.not_found`.
 
 ### Fixed
 

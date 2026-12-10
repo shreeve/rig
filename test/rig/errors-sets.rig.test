@@ -128,7 +128,7 @@ test "a function fails into a wider view's set", '''
   print(run(g, 3))
   print(run(g, -3))
 
-test "a task's set holds `task.Stop`", '''
+test "a task's set holds `task.Error`", '''
   3
   -2
 '''
@@ -138,7 +138,7 @@ test "a task's set holds `task.Stop`", '''
   error Job
     bad
 
-  error JobOrStop = Job | task.Stop
+  error JobOrStop = Job | task.Error
 
   fun work(n: Int) -> Int!JobOrStop
     time.sleep(ms: 1)!
@@ -151,9 +151,9 @@ test "a task's set holds `task.Stop`", '''
   v = >u catch |e|
     match e
       Job.bad => -2
-      task.Stop.canceled => -3
-      task.Stop.timeout => -4
-      task.Stop.panicked => -5
+      task.Error.canceled => -3
+      task.Error.timeout => -4
+      task.Error.panicked => -5
   print(v)
 
 test "a bare member tests the variant, comparing no payload", '''
@@ -339,7 +339,7 @@ fail "a union's member named through the union", "`L` is a union of error sets, 
   error L = A
   print(L.x)
 
-fail "a task whose set lacks `task.Stop`", "`plain` fails with `Job`, and waiting for it also fails with `task.Stop`: join it into the set (`error L = Job | task.Stop`)"
+fail "a task whose set lacks `task.Error`", "`plain` fails with `Job`, and waiting for it also fails with `task.Error`: join it into the set (`error L = Job | task.Error`)"
   error Job
     bad
 
@@ -350,7 +350,7 @@ fail "a task whose set lacks `task.Stop`", "`plain` fails with `Job`, and waitin
   w = plain(1)&
   print(>w catch -9)
 
-fail "a `Task` type whose set lacks `task.Stop`", "waiting for a task also fails with `task.Stop`, and `Job` does not hold it: join it into the set (`error L = Job | task.Stop`)"
+fail "a `Task` type whose set lacks `task.Error`", "waiting for a task also fails with `task.Error`, and `Job` does not hold it: join it into the set (`error L = Job | task.Error`)"
   error Job
     bad
 
@@ -430,7 +430,7 @@ test "the first result of a set of tasks with a declared set", '''
 
   error Job
     bad
-  error JS = Job | task.Stop
+  error JS = Job | task.Error
 
   fun work(n: Int) -> Int!JS
     return Job.bad if n < 0
@@ -463,7 +463,7 @@ test "a union declared after the task type that names it", '''
 
   error Job
     bad
-  error JS = Job | task.Stop
+  error JS = Job | task.Error
 
   print(keep(work()&) catch -1)
 
@@ -547,7 +547,7 @@ test "a task set of a declared set, made in an expression", ''', seeds: 20
   error E
     bad(msg: String)
 
-  error L = E | task.Stop
+  error L = E | task.Error
 
   fun f(n: Int) -> Int!L
     return E.bad(msg: String("x")) if n > 1
@@ -566,11 +566,11 @@ test "a task set of a declared set, made in an expression", ''', seeds: 20
     print(all.len)
     t = keep[Task[Int!L]](f(1)&)
     print(>t!)
-    us = Tasks[Int!task.Stop]()
+    us = Tasks[Int!task.Error]()
     print(us.len)
     _ = >us!
 
-fail "a declared set in an expression's type argument", "5:13: a fallible type `Int!E` stands only where a call's result is named", "6:14: waiting for a task also fails with `task.Stop`, and `E` does not hold it", "7:16: a fallible type `Int!E` stands only where a call's result is named"
+fail "a declared set in an expression's type argument", "5:13: a fallible type `Int!E` stands only where a call's result is named", "6:14: waiting for a task also fails with `task.Error`, and `E` does not hold it", "7:16: a fallible type `Int!E` stands only where a call's result is named"
   error E
     bad
 

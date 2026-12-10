@@ -4,8 +4,8 @@
 # and a call that only looks at a path (`exists`, `stat`, `realpath`,
 # `read_link`, `read_dir`), runs in the task, and every other call on
 # the blocking pool. Each is a fallible waiting point: in a canceled task it fails with
-# `task.Stop.canceled` (std.task), and past a deadline (`time.within`)
-# with `task.Stop.timeout`. A call that looks for something gives `none`
+# `task.Error.canceled` (std.task), and past a deadline (`time.within`)
+# with `task.Error.timeout`. A call that looks for something gives `none`
 # only when nothing is there (nothing by its name, or a file where a
 # directory on the way to it would be); every other failure is an error.
 
@@ -13,7 +13,7 @@ use std.task
 
 # Why a call on a path or a file failed: the system's own reason, one
 # member for each, with its words in `reason`.
-pub error FileError
+pub error Error
   # Nothing is at the path, or at a directory on the way to it (ENOENT).
   not_found
   # Something is at the path already (EEXIST).
@@ -112,7 +112,7 @@ pub obj File
   # them: Unix's fsync, or on macOS `F_FULLFSYNC`, which also asks the
   # drive to empty its cache. On stdout, what `print` buffered is
   # written out first. A pipe or a socket cannot be synced
-  # (`FileError.invalid`); a terminal can on macOS, not on Linux.
+  # (`Error.invalid`); a terminal can on macOS, not on Linux.
   pub sub sync(!@)!
     sync_fd(@fd, 0)!
 
@@ -139,9 +139,9 @@ pub obj File
     close(@fd)
 
 # The system's own words for `e`, as `strerror` gives them: "No such
-# file or directory" for `FileError.not_found`. `FileError.failed`,
+# file or directory" for `Error.not_found`. `Error.failed`,
 # which stands for several reasons, is "Unknown error".
-pub fun reason(e: FileError) -> Static
+pub fun reason(e: Error) -> Static
   match e
     .not_found => reason_text(0)
     .exists => reason_text(1)
@@ -202,14 +202,14 @@ pub fun open(path: ?String, wait: Bool = true) -> File?!
 
 # The file at `path` to write, created, or emptied when it is there.
 # With `parents: true` it makes each missing directory on the way to it
-# first; without, a missing one fails with `FileError.not_found`.
+# first; without, a missing one fails with `Error.not_found`.
 pub fun create(path: ?String, parents: Bool = false) -> File!
   File(fd: create_fd(path, parents)!)
 
 # Write `data` as the whole file at `path`: create it, or replace what
 # it holds. With `parents: true` it makes each missing directory on the
 # way to it first; without, a missing one fails with
-# `FileError.not_found`.
+# `Error.not_found`.
 pub sub write(path: ?String, data: ?String, parents: Bool = false)!
   write_file(path, data, false, parents)!
 
@@ -220,7 +220,7 @@ pub sub append(path: ?String, data: ?String, parents: Bool = false)!
 
 # Make the directory `path`; a directory there already is fine. With
 # `parents: true` it makes each missing one on the way to it too;
-# without, a missing one fails with `FileError.not_found`.
+# without, a missing one fails with `Error.not_found`.
 pub sub mkdir(path: ?String, parents: Bool = false)!
   make_dir(path, parents)!
 
@@ -254,12 +254,12 @@ extern zig "file.zig"
 
   # Remove the file at `path`, whatever its kind but a directory: a
   # symbolic link itself, never what it names. `true`, or `false` when
-  # nothing was there. A directory fails: `FileError.is_directory` on
+  # nothing was there. A directory fails: `Error.is_directory` on
   # Linux, `not_permitted` on macOS, each the system's own reason.
   pub fun unlink(path: ?String) -> Bool!
 
   # Remove the empty directory at `path`: `true`, or `false` when nothing
-  # was there. A file fails with `FileError.not_directory`, a directory
+  # was there. A file fails with `Error.not_directory`, a directory
   # that holds entries with `not_empty`.
   pub fun rmdir(path: ?String) -> Bool!
 
@@ -270,7 +270,7 @@ extern zig "file.zig"
   # What the symbolic link at `path` holds: the path it names, as written
   # in the link and not resolved, so it may be relative to the link's
   # directory; `none` when nothing is at `path`. A path that is not a
-  # link fails with `FileError.invalid`, the system's own reason. To
+  # link fails with `Error.invalid`, the system's own reason. To
   # follow every link to the end, `realpath`.
   pub fun read_link(path: ?String) -> String?!
 
@@ -302,5 +302,5 @@ extern zig "file.zig"
   # Close `fd`, unless it is a standard stream's (0, 1, or 2).
   sub close(fd: Int)
 
-  # `reason`'s words, by the member's place in `FileError`.
+  # `reason`'s words, by the member's place in `Error`.
   fun reason_text(member: Int) -> Static

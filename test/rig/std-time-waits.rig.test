@@ -45,7 +45,7 @@ test "sleep in each form", "true", seeds: 20
 
 test "a negative wait at run time is none", '''
   true
-  Stop.timeout
+  task.Error.timeout
   late
 '''
   # A wait whose duration turns out negative as the program runs counts
@@ -120,7 +120,7 @@ test "waits of several units", "true -1 7 8 9 -1", seeds: 20
 
 test "a negative wait of several units at run time is none", '''
   true
-  Stop.timeout
+  task.Error.timeout
 '''
   # A sum that turns out negative as the program runs waits none.
   fun minus(n: Int) -> Int

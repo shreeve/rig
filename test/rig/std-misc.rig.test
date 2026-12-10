@@ -279,7 +279,7 @@ bomb "bigint base one panics", "BigInt.parse: the base is not 0 or between 2 and
 
   print((bigint.BigInt.parse("0", base: 1) catch bigint.from_int(0)).text())
 
-fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `JsonError` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `JsonError` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; `math.pow` takes floats too", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.JsonError`; each reason is a member of its own with its offset", errors: 17
+fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; `math.pow` takes floats too", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
   # Each name the standard library gave up for 0.3.0 is rejected with the
   # one that replaced it (tools/migrate-std-0.3.py rewrites most).
 
@@ -916,9 +916,9 @@ test "for over iterators", release: true, '''
   print(n)
 
 test "json partial tape", '''
-  JsonError.eof(at: 3) 0
+  json.Error.eof(at: 3) 0
   11
-  JsonError.eof(at: 20) 0
+  json.Error.eof(at: 20) 0
 '''
   # std.json: a failed load leaves no partial tape, and a Doc loads
   # again after one.
@@ -936,7 +936,7 @@ test "json floats past the fast paths keep their sign", '''
   -9.495784171366e-311 true
   9.495784171366e-311 true
   -1.2345678901234568e22 true
-  JsonError.range(at: 0)
+  json.Error.range(at: 0)
 '''
   # A number of 19 digits or fewer that both Eisel-Lemire forms leave
   # undecided (found by tools/json-undecided.py), and one of more than 19
@@ -955,17 +955,17 @@ test "json floats past the fast paths keep their sign", '''
 
 test "json load fails with the error and its offset", '''
   3
-  JsonError.unexpected(at: 4)
+  json.Error.unexpected(at: 4)
   unexpected at 4 0
   -1
   4
-  3 JsonError.trailing(at: 4)
+  3 json.Error.trailing(at: 4)
 '''
-  # `load` fails with the reason, a member of `JsonError` carrying the
+  # `load` fails with the reason, a member of `json.Error` carrying the
   # offset; the tape is empty after it fails. `json.parse` makes a Doc
   # and fails the same way.
 
-  fun size_of(doc: !json.Doc, src: ?String) -> Int!json.JsonError keeps src
+  fun size_of(doc: !json.Doc, src: ?String) -> Int!json.Error keeps src
     (!doc).load(src)!
     doc.len
 
@@ -1009,7 +1009,7 @@ test "json scan edges", "checked 358940 mismatches 0", release: true
     (!doc).load(?src) catch |e| (!got).add(String(e))
     if ok
       return 0 if got.len == 0 and doc.len == 1 and doc.string(0).len == n
-    else if got == String("JsonError.", kind, "(at: ", pos, ")")
+    else if got == String("json.Error.", kind, "(at: ", pos, ")")
       return 0
     print("MISMATCH len", src.len, "want", ok, kind, pos, n, "got", got)
     1
@@ -1079,7 +1079,7 @@ test "json space blocks", "cases 31488 ok 1722 checksum 2873757600852398656"
   WS = " \t\n\r"
 
   # The reason a load of `src` fails with and its offset, as
-  # `JsonError.eof(at: 5)` prints them; `ok` and -1 when it loads.
+  # `json.Error.eof(at: 5)` prints them; `ok` and -1 when it loads.
   fun outcome(src: ?String) -> (String, Int)
     shown = String()
     _ = json.parse(src) catch |e|
@@ -1089,7 +1089,7 @@ test "json space blocks", "cases 31488 ok 1722 checksum 2873757600852398656"
       return String("ok"), -1
     open = text.find(?shown, "(") ?? 0
     close = text.find(?shown, ")") ?? 0
-    return String(shown[10..open]), text.parse_int(shown[open + 5..close]) catch 0
+    return String(shown["json.Error.".len..open]), text.parse_int(shown[open + 5..close]) catch 0
 
   sub main()
     cases = 0
@@ -1121,7 +1121,7 @@ test "json indent blocks", "cases 193536 ok 5052 checksum 10333299951239237604"
   # 8- and 2-space steps, of the 16 pair tests, and in the input's last
   # bytes. The checksum is the one std.json gave before the steps.
   # The reason a load of `src` fails with and its offset, as
-  # `JsonError.eof(at: 5)` prints them; `ok` and -1 when it loads.
+  # `json.Error.eof(at: 5)` prints them; `ok` and -1 when it loads.
   fun outcome(src: ?String) -> (String, Int)
     shown = String()
     _ = json.parse(src) catch |e|
@@ -1131,7 +1131,7 @@ test "json indent blocks", "cases 193536 ok 5052 checksum 10333299951239237604"
       return String("ok"), -1
     open = text.find(?shown, "(") ?? 0
     close = text.find(?shown, ")") ?? 0
-    return String(shown[10..open]), text.parse_int(shown[open + 5..close]) catch 0
+    return String(shown["json.Error.".len..open]), text.parse_int(shown[open + 5..close]) catch 0
 
   sub main()
     cases = 0
@@ -1161,12 +1161,13 @@ test "json indent blocks", "cases 193536 ok 5052 checksum 10333299951239237604"
               cases += 1
     print("cases", cases, "ok", ok, "checksum", sum)
 
-test "json unicode runs", "cases 128908 checksum 8544942212870900873"
+test "json unicode runs", "cases 128908 checksum 16461944954488496087"
   # std.json decodes a run of `\u` escapes of three-byte characters two
   # at a time (`three_byte_run`). Runs of 0 to 9, then two of every kind
   # of escape or byte that ends one, the input cut short at every byte
   # near the run's end. The checksum is the one std.json gave before the
-  # step, folding each decoded string's bytes, or each error and offset.
+  # step, folding each decoded string's bytes, or each error and offset
+  # as it prints (`json.Error.eof(at: 5)`).
 
   # The escapes a run is made of, three-byte characters, upper and lower
   # case, and what may follow it: other characters, surrogates, halves of
@@ -2098,7 +2099,7 @@ test "json utf8 blocks", "checked 864 mismatches 0"
       got = String("ok")
       (!doc).load(?CASES[k]) catch |e|
         got = String(e)
-      want = String("ok") if KINDS[k] == "ok" else String("JsonError.", KINDS[k], "(at: ", POS[k], ")")
+      want = String("ok") if KINDS[k] == "ok" else String("json.Error.", KINDS[k], "(at: ", POS[k], ")")
       bad += 1 if got != want
     print("checked", CASES.len, "mismatches", bad)
 
@@ -2490,6 +2491,53 @@ test "alias variants are constants", ".red .red 1"
     1 if c == .red else 2
 
   print(X, Hue.red, h[Hue.red]())
+
+fail "renamed error sets", "6:9: no type `FileError` in module `file`; it is `file.Error`", "7:10: no member `Stop` in module `task`; it is `task.Error`", "8:9: no member `NetError` in module `net`; it is `net.Error`", "9:9: no type `JsonError` in module `json`; it is `json.Error`"
+  use std.file
+  use std.net
+  use std.task
+
+  # Each error set is its module's `Error`.
+  e: file.FileError = .not_found  # migrate: keep
+  s = task.Stop.canceled  # migrate: keep
+  n = net.NetError.refused  # migrate: keep
+  j: json.JsonError? = none  # migrate: keep
+  print(e, s, n, j)
+
+fail "renamed error sets through an alias", "4:6: no type `FileError` in module `f`; it is `f.Error`", "5:8: no member `Stop` in module `tk`; it is `tk.Error`"
+  use std.file as f
+  use std.task as tk
+
+  e: f.FileError = .not_found  # migrate: keep
+  s = tk.Stop.canceled  # migrate: keep
+  print(e, s)
+
+fail "bare error sets are their modules'", "3:4: use of unbound type `FileError`; it is std.file's: write `f.Error`", "4:4: use of unbound type `NetError`; it is std.net's: write `use std.net`, then `net.Error`", "5:5: use of unbound type `JsonError`; it is std.json's: write `use std.json`, then `json.Error`"
+  use std.file as f
+
+  e: FileError = .not_found  # migrate: keep
+  n: NetError = .refused  # migrate: keep
+  j: ?JsonError = none  # migrate: keep
+  print(e, n, j)
+
+test "error sets by their module", '''
+  file.Error.not_found task.Error.canceled net.Error.refused true
+  json.Error.eof(at: 1)
+'''
+  use std.file
+  use std.net
+  use std.task
+
+  # An error prints as a program names it: its module's `Error`, then
+  # the member.
+  e: file.Error = .not_found
+  s = task.Error.canceled
+  n: net.Error = .refused
+  print(e, s, n, file.reason(e).len > 0)
+  doc = json.parse("[") catch |j|
+    print(j)
+    return
+  print(doc.len)
 
 test "random owned bindings", '''
   true 4
