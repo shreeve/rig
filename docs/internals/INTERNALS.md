@@ -1049,7 +1049,10 @@ std/prelude.rig's, which no program imports. The Parser wrapper notes
 which of their names a module spells, as a bit each
 (`Parser.prelude_names`), and gives a module that spells one, or a
 `lanes` method, a hidden `use` of the prelude (`Parser.preludeUse`),
-bound as `__rig_prelude`, which no program can write. Resolve declares
+bound as `__rig_prelude`, which no program can write; a module that
+calls a method by a name the prelude declares on a built-in type
+(`Parser.prelude_methods`, "Methods of built-in types written in std")
+gets it too. Resolve declares
 the types the module names in a scope around the module's
 (`resolve.registerPrelude`): a generic type as the proxy of its
 declaration (`sema.proxyOf`), as `lib.Wrap[Int]` names one, and
@@ -1128,11 +1131,75 @@ Ring[T, n: Int]`). A method naming no such type is set aside
 (`Parser.detached`), and `resolve.checkDetachedMethods` says why: a
 qualified owner (`fun geo.Point.m`, whose type another module
 declares), an alias, a built-in type, a name no type of the module
-has, or parameters named otherwise. An attached method carries the
+has, or parameters named otherwise; only std's prelude declares a
+method of a built-in type (below). An attached method carries the
 tag `outside`, which the resolver copies into `Field.outside`, so a
 diagnostic names it as written, `T.m`. A `drop` body stays in the body,
 since it decides the type's kind (docs/CORE.md, §1). The importer sees
 a closed set of members, and privacy stays per module.
+
+### Methods of built-in types written in std
+
+std/prelude.rig declares methods of `String`, `U8`, `Int`, `Float`, and
+`List[T]` in Rig, beside those the compiler implements, in the form of
+a method outside the body: `pub fun String.trim(?@) -> ?String`, `pub
+sub List[T: Ord].sort(!@)`, `pub fun Int.twice(?@) -> Int`. No other
+module may (`resolve.checkDetachedMethods` keeps its message), and no
+language changes: a program calls them as any method, `s.trim()`,
+`!xs.sort()`, and std writes them as any method of its own.
+
+- **Declaration.** In the prelude, `Parser.attachMethods` gathers each
+  such method into a hidden object per type, `__rig_String`,
+  `__rig_List`, ... (`rig.BuiltinOwner`), appended to the module, which
+  no program can name. A List's `[T: Ord]` becomes the method's own
+  first type parameter and its bound (`builtinOwnerMethod`); the others
+  take none. Resolve gives a hidden object's methods the type's self
+  (`sema.builtinOwnerType`): `?@` of a String is a `?String`, of an Int
+  an `Int` passed by value. A List method's self is `[]T` for `?@` and
+  `![]T` for `!@` (`resolve.builtinListSelf`), so a List, an array, or
+  a slice is its self, as each passes where `[]T` or `![]T` is taken;
+  `<@` takes the `List[T]`, so an array or a slice is no self of
+  one, which the call says. A method by a name the compiler implements
+  on the type (`sema.builtinMethodNamed`: `len`, `get`, `hash`, the chain
+  stages, ...) is an error, so a built-in always means one thing. A
+  call gives no type arguments in brackets (`5.conv[Int]` reads as a
+  field, and says so), so each of a method's own type parameters must
+  be one a parameter's type names, which the arguments give; one they
+  leave open, `5.opt(none)`, asks for an argument with a type.
+- **Call.** `Parser.preludeMethodNames` reads the prelude's method
+  names once per graph (`ModuleGraph.prelude_methods`); a statement
+  whose call names one is marked to be checked again
+  (`Parser.mayBePreludeCall`), and the module gets the hidden `use`.
+  Typecheck tries every form the compiler implements first; a call none
+  takes, whose receiver's type has a prelude method of that name
+  (`CallCheck.preludeMethod`: text through views, a `U8`, an `Int` or
+  `Float` literal or value, a List, an array, or a slice), has its self
+  checked by the method's mark as an object's method's is
+  (`checkSelfSigil`, `checkSelfMode`) and its argument count, then is
+  recorded. The statement is checked again with each recorded call
+  written through the hidden object, self first,
+  `__rig_prelude.__rig_String.trim(s)` (`Parser.preludeCalls`), an
+  ordinary call of another module's function: bounds, arguments,
+  ownership, lowering, and emit read it as one, and so it emits as the
+  same function in a std module would, its name aside. Inside the
+  prelude, the hidden object is the module's own.
+- **Emit.** A hidden object's method takes its compile-time parameters
+  first (`Facts.isBuiltinOwner`), since its self, `[]T`, names them,
+  and a List method's `T` counts as used (`SymbolFlags.self_elem`).
+
+A hidden object's private methods are the prelude's alone. The
+suggestions of a misspelled method offer the prelude's methods of the
+type (`CallCheck.builtinMembers`). A prelude method is one of its
+type's own, as a built-in is (`apis.builtinMember`, through
+`sema.preludeMethod`, a `Static`'s being String's): a program's `add
+String: Api` or `add Static: Api` neither declares one nor adopts an
+API's default by its name, so `s.trim()` means one
+method whether called directly, through a bound, or through the API;
+neither a built-in nor a prelude method provides an API's method. A
+module that declares a function by such a name gets the hidden `use`
+too, so the check sees it. No program names `__rig_prelude`
+(`Parser.builtinNames` rejects the leaf), so the hidden objects, and
+the prelude's types by that path, are the compiler's alone.
 
 ### Constants
 

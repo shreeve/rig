@@ -2035,11 +2035,13 @@ pub const Emitter = struct {
         try self.pushScope();
         defer self.popScope() catch {};
         // Compile-time parameters come first, after a method's self,
-        // which Zig's method call syntax needs first.
+        // which Zig's method call syntax needs first; a built-in type's
+        // method the prelude declares is never called so, and its self
+        // may name them.
         try self.bindParams(tparams, false);
         try self.bindParams(params, inlined);
         const ps = params.items();
-        const recv: usize = @intFromBool(self.nominal != null and ps.len > 0 and self.isSelfParam(ps[0]));
+        const recv: usize = @intFromBool(self.nominal != null and !self.facts.isBuiltinOwner(self.nominal.?.sym) and ps.len > 0 and self.isSelfParam(ps[0]));
         // A method under bounds on its type's parameters takes a witness
         // for each that names an API of a program's own, after self.
         self.fun.owner_witnesses = try self.ownerWitnessParams(name_node);

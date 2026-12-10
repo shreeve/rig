@@ -166,6 +166,11 @@ pub const ModuleGraph = struct {
     program: ?*program.Table = null,
     /// The program's one type store, made with the first module checked.
     types: ?*program.Types = null,
+    /// The names of the methods std's prelude declares on the built-in
+    /// types (`rig.preludeMethodNames`), read once from its source and
+    /// given to the parser of every module (`preludeMethods`). Allocated,
+    /// so it stays put when the graph is moved.
+    prelude_methods: ?*std.StringHashMapUnmanaged(void) = null,
 
     pub const Held = struct { path: []const u8, text: []const u8 };
 
@@ -796,6 +801,22 @@ pub const ModuleGraph = struct {
         return .{ .key = key, .display = path, .source = source };
     }
 
+    /// The names of the methods std's prelude declares on the built-in
+    /// types (`Parser.prelude_methods`), from its source, read once; none
+    /// when it cannot be read, which its import then reports.
+    fn preludeMethods(self: *ModuleGraph) Error!*const std.StringHashMapUnmanaged(void) {
+        if (self.prelude_methods) |names| return names;
+        const a = self.arena.allocator();
+        const found = self.readStd(rig.builtin_module_name ++ ".rig") catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        };
+        const names = try a.create(std.StringHashMapUnmanaged(void));
+        names.* = if (found) |f| try rig.preludeMethodNames(a, f.source) else .empty;
+        self.prelude_methods = names;
+        return names;
+    }
+
     /// Why a file of the standard library named `$RIG_STD` cannot be read.
     fn stdError(self: *ModuleGraph, id: ?ModuleId, at: parser.Span, file: []const u8, err: anyerror) Error!void {
         if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -834,6 +855,7 @@ pub const ModuleGraph = struct {
             const p = try self.allocator.create(parser.Parser);
             p.* = parser.Parser.initFiles(self.allocator, source, ends);
             p.prelude = std.mem.eql(u8, name, "std." ++ rig.builtin_module_name);
+            p.prelude_methods = try self.preludeMethods();
 
             self.modules.appendAssumeCapacity(.{
                 .id = id,

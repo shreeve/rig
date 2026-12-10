@@ -5347,7 +5347,17 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
             const home_ctx = if (nt.foreign) |fo| fo.ctx else self.ctx;
             info.zoneless = sema.duration.zoneless(home_ctx, nt.sym.name, name);
             info.datetime = home_ctx.is_std and std.mem.eql(u8, home_ctx.name, "std.datetime");
-            f = (try CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, m.self_mode != .none, recv)) orelse return CallCheck.skipCall(self, args);
+            // A built-in type's method the prelude declares takes its
+            // compile-time arguments first (`Facts.isBuiltinOwner`), and
+            // never in brackets: its call is `x.m(...)`, so an argument's
+            // type gives each.
+            const builtin_owner = sema.builtinOwnerOf(home_ctx, nt.id) != null;
+            const self_arg = m.self_mode != .none and !builtin_owner;
+            const saved_brackets = self.expect.no_brackets;
+            if (builtin_owner) self.expect.no_brackets = true;
+            const instance = CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, self_arg, recv);
+            self.expect.no_brackets = saved_brackets;
+            f = (try instance) orelse return CallCheck.skipCall(self, args);
             try noteMethodTarget(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, recv, if (recv.args.len > 0) try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = nt.ref(self.ctx), .args = try self.ctx.dupeIds(recv.args) } }) else sema.type_invalid, pos);
             if (!try ViewCheck.meetsNeeds(self, m, nt.id, recv.args, pos, if (m.self_mode != .none and args.len > 0) args[1..] else args)) return CallCheck.skipCall(self, args);
             if (!try ViewCheck.meetsOwnerBounds(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, recv.args, pos, m.self_mode != .none)) return CallCheck.skipCall(self, args);
