@@ -13780,9 +13780,9 @@ of `A` goes where an `L` or `error` goes, and is viewed where a view of
 one goes: a member without fields as itself, a constant, and one with
 fields once a binding holds it as the union (`k: L = A.x(n: 1)`, then
 `?k`). Waiting for
-a task also fails with `task.Stop`, so a task's set, and the set of an
+a task also fails with `task.Error`, so a task's set, and the set of an
 actor's method called through a handle, holds it (`time.sleep` and
-`task.check` declare `!task.Stop`).
+`task.check` declare `!task.Error`).
 
 A member may also carry fields, as an enum's variant does
 ([CORE §2](docs/CORE.md#2-the-core-in-ten-sentences), "A failure moves
@@ -13795,8 +13795,10 @@ A `catch` that binds no name drops it before its handler runs. A
 pattern names a member with its set, `E.name(fields)`, or alone,
 `.name(fields)`, where one set the subject may be has it; `E.name`
 without parentheses, a pattern or `e == E.name`, tests the member and
-compares no fields. An error prints as `E.name(field: value, ...)`, and
-`main` or a `test` that fails with one shows it so. A task, a set's
+compares no fields. An error prints as `E.name(field: value, ...)`; a
+set named `Error` that a module other than the program's root declares
+has the module's name before it, `file.Error.not_found`. `main` or a
+`test` that fails with one shows it so. A task, a set's
 waits, `task.all`, `par`, `task.isolate`, `task.supervise`,
 `time.within`, and an actor's method hand a failure's fields to whoever
 waits.
@@ -14013,7 +14015,7 @@ to `error`), and `return e` fails with it again. A signature writes the
 parameter only after `!` and only in a callable view: `e: E`,
 `List[E]`, `-> E`, and `fun(Int) -> Int!E` or `*fun(Int) -> Int!E` as
 a parameter's type are rejected. A task over such a function needs a
-set that holds `task.Stop`, as every task does.
+set that holds `task.Error`, as every task does.
 
 ```rig
 error Bad
@@ -14922,7 +14924,7 @@ program ends at once with status 0 and writes nothing more: its drops,
 there instead, as a C program does, so a shell sees status 141, and one
 that calls `os.on_broken_pipe(.inherit)` does so unless it started with
 SIGPIPE ignored; a
-socket's closed peer is still a `net.NetError.closed`. Any other failure to write stdout
+socket's closed peer is still a `net.Error.closed`. Any other failure to write stdout
 (a full disk, a closed file) ends the program the same way, with
 `error: stdout: <reason>` on stderr and status 1. A `warn` whose write
 to stderr fails writes nothing, and the program goes on.
@@ -14931,7 +14933,7 @@ to stderr fails writes nothing, and the program goes on.
 same streams as `file.File`s. A write to stdout goes into `print`'s
 buffer, and one to stderr first writes that buffer out, as `warn` does,
 so all four stay in the order written. Their writes add no newline, and
-a write or a `flush` that fails fails with a `file.FileError`
+a write or a `flush` that fails fails with a `file.Error`
 (`broken_pipe`, `no_space`) instead of ending the program.
 
 ```rig
@@ -15196,7 +15198,7 @@ sub main()
 
 **Cancellation.** Canceling a task asks it to stop. Only a task that
 can fail is canceled: `<t.cancel()` cancels it, waits for it, and gives
-what it gave, `task.Stop.canceled` from `std.task` when the request
+what it gave, `task.Error.canceled` from `std.task` when the request
 reached it ([std.task](docs/STD.md#stdtask)). A task that cannot fail
 runs to its end, and `<t.cancel()` on one is rejected.
 
@@ -15204,7 +15206,7 @@ The request reaches a task at its next fallible *waiting point*:
 `task.check()`, `time.sleep`, a wait on a task or a set that can fail,
 a channel's send, receive, or select, a call of an actor's method that
 can fail, or a call of `std.net` or `std.file` that waits. There
-it fails with `Stop.canceled`, and its `defer`s and drops run as for any
+it fails with `task.Error.canceled`, and its `defer`s and drops run as for any
 failure. The request stays: every waiting point the task reaches after
 it fails too, so `time.sleep(1) catch print("woken")` does not let the
 task carry on. Everything else the task does, its output and its
@@ -15212,7 +15214,7 @@ drops among them, finishes as it would.
 
 A task passes a cancel on to the tasks it owns. A wait passes it to the
 task waited for: waiting on a task that can fail is a waiting point,
-so the waiter fails with `Stop.canceled`, and waiting on one that
+so the waiter fails with `task.Error.canceled`, and waiting on one that
 cannot fail finishes, leaving the request for the waiter's next
 waiting point. Dropping a task cancels it when it can fail, or when the
 task dropping it is canceled. A cancel passes down, never up: canceling
@@ -15262,7 +15264,7 @@ sub main()
 
 **An interrupt cancels `main`.** An interrupt (Ctrl-C, SIGINT) or a
 request to end (SIGTERM) cancels `main` when `main` can fail, as a
-cancel reaches any task: `main` fails with `Stop.canceled` at its next
+cancel reaches any task: `main` fails with `task.Error.canceled` at its next
 waiting point, or at the one it waits in (a socket's `accept`, `read`,
 and `write`, and a file's `open`, `read`, and `write`, among them, even
 one waiting on another process, as a FIFO's open waits for a writer),
@@ -15294,9 +15296,9 @@ it holds.
   ([Deadlines](#deadlines)), which takes the set into its closure:
   `time.within(2, |<ts| >ts!)`. When the deadline passes, the tasks
   still running are canceled, and the wait fails with
-  `task.Stop.timeout`.
+  `task.Error.timeout`.
 - Waiting on tasks that can fail is a waiting point: a canceled waiter
-  cancels them all and fails with `Stop.canceled`.
+  cancels them all and fails with `task.Error.canceled`.
 - Dropping a set cancels the tasks that can fail, all of them first,
   then waits for each.
 - A set of tasks that give nothing, `Tasks[Void]`, drops each that ended
@@ -15354,7 +15356,7 @@ binds two `Void`s there, and `task.all(<a, <b)` of a `Task[T]` and a
 The call takes its tasks, and can fail when any of them can; then the
 first to fail cancels the others, those that cannot fail among them.
 A task that cannot fail meets that cancel as any task does: each of
-its waits that can fail fails with `Stop.canceled`, which it catches
+its waits that can fail fails with `task.Error.canceled`, which it catches
 as its code says, and it runs on to its end. Only a cancel it is
 handed by name, `<t.cancel()`, is rejected for it. The views its
 tasks keep end where it returns.
@@ -15378,7 +15380,7 @@ sub main()
 ```
 
 ```output
-slow saw Stop.canceled
+slow saw task.Error.canceled
 slow ends
 all: Bad.no
 ```
@@ -15407,7 +15409,7 @@ ann 0
 A wait fails with the set its work declares: `task.all` with the one of
 its tasks' sets that holds the others, `par.map` and `par.each` with
 their function's, and `task.isolate` and `task.supervise` with theirs.
-The set must hold `task.Stop`, which every wait may fail with, as a task
+The set must hold `task.Error`, which every wait may fail with, as a task
 of a declared set's does; otherwise, or when no one of the sets holds
 the others, the wait fails with any error (`error`).
 
@@ -15595,7 +15597,7 @@ runs on one thread, with no locks.
 `task.isolate(f)` of `std.task` runs `f`, which takes nothing, and gives
 what it gives. A panic in `f`, or in a task started under it, stops at
 this boundary: its report is written as ever, and `isolate` fails with
-`task.Stop.panicked`. The program goes on. `f` may propagate with `!`,
+`task.Error.panicked`. The program goes on. `f` may propagate with `!`,
 so the call fails as `f` fails too; it always can fail.
 
 - The tasks started under the isolate, by `f` or by those tasks, are
@@ -15646,7 +15648,7 @@ sub main()
 
 ```output
 2
-Stop.panicked
+task.Error.panicked
 -1
 ```
 
@@ -15796,7 +15798,7 @@ no member `MS` in module `time`; a length of time is a `time.Duration`: `time.du
 deadline `d` from now, a duration ([Durations](#durations)), and gives
 what `f` gives. `f` may
 propagate with `!`, so the call can fail. Every fallible waiting point
-`f` reaches after the deadline fails with `task.Stop.timeout`:
+`f` reaches after the deadline fails with `task.Error.timeout`:
 `time.sleep`, which sleeps only until the deadline, `task.check`, and
 a wait on a task, a set, or `task.all`, whose tasks are canceled first.
 A call that is waiting as the deadline passes fails then, with or
@@ -15933,7 +15935,7 @@ taken.
 
 A call of a method that can fail, which has not started when its caller
 is canceled or the caller's deadline passes, is withdrawn, and fails
-with `task.Stop.canceled` or `task.Stop.timeout`. A method that started
+with `task.Error.canceled` or `task.Error.timeout`. A method that started
 runs to its end, and its caller waits for it, through a cancel too.
 `time.within` sets a deadline on calls ([Deadlines](#deadlines)).
 
@@ -16050,7 +16052,7 @@ the handle's place read-only, as a Cell's does, so
 `!ch.send((!ch.recv()! ?? 0) + 5)!` passes on what it receives. Each
 is a fallible waiting point,
 as `time.sleep` is: a canceled task fails there with
-`task.Stop.canceled`, and past its deadline with `task.Stop.timeout`.
+`task.Error.canceled`, and past its deadline with `task.Error.timeout`.
 
 `task.select(name: arm, ...)` waits until one of its arms can
 complete, commits that one alone, and gives a value of its own type,
@@ -16067,7 +16069,7 @@ a `match` on the value runs the winner's body:
   since the select made it, and carries
   nothing. When it falls with the task's own deadline (`time.within`),
   the task's comes first, and the select fails with
-  `task.Stop.timeout`.
+  `task.Error.timeout`.
 - `name: ?t.on_end()` waits for the task `t` to end; its variant
   carries nothing. The arm makes a read view of `t`: the select neither waits
   for `t` nor takes its result, and `t` stays its holder's. The
@@ -16136,8 +16138,8 @@ makes every arm, in order, before it waits, so what an arm views stays
 limited, and what it sends stays taken, until the select returns. Of arms
 ready at once, the select takes them in an order that turns, so none
 starves. It is a fallible waiting point too: a canceled task fails it
-with `task.Stop.canceled`, and past its deadline with
-`task.Stop.timeout`. An arm with no name is rejected, as is
+with `task.Error.canceled`, and past its deadline with
+`task.Error.timeout`. An arm with no name is rejected, as is
 `on_recv`, `on_send`, `on_end`, or `time.after` anywhere but in a
 select (or, but for `time.after`, a poll, below).
 

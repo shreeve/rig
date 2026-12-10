@@ -94,7 +94,7 @@ sub main()!
 ```output
 Orders file is .file 163 bytes
 true
-FileError.is_directory
+file.Error.is_directory
 true true false
 true
 ```
@@ -108,7 +108,7 @@ the errors of [chapter three](03-errors.md).
 **`none` means nothing is there; every other failure is an error.** `stat` and `read` give `none` for a
 missing path, so `file.read(path)! ?? String()` treats a missing file as
 empty and still reports one it may not read. Reading the directory is
-a `FileError.is_directory`. `remove` says whether it removed anything,
+a `file.Error.is_directory`. `remove` says whether it removed anything,
 and removes a directory only when it is empty. A task waiting on the
 disk leaves the other tasks running.
 
@@ -226,7 +226,7 @@ cut short at byte 5
 
 `json.parse` checks the whole text before it returns a Doc holding the
 tape, or fails with the reason and the byte where reading stopped,
-`JsonError.eof(at: 5)`; a bad document never reaches the walk, and the
+`json.Error.eof(at: 5)`; a bad document never reaches the walk, and the
 handler's `json.Doc()`, an empty Doc, is what a failed parse gives
 here. `doc.kind(i)` says what entry `i` is, `doc.string(i)` and
 `doc.int(i)` read it, and `doc.next(i)` gives the entry after the value
@@ -408,7 +408,7 @@ sub main()
 ```output
 5 true true
 1
-Stop.timeout
+task.Error.timeout
 -1
 ```
 
@@ -429,7 +429,7 @@ say](12-dates.md) teaches.
 
 `time.within(d, f)` is the deadline of [chapter four](04-concurrency.md).
 The audit that sleeps a minute is cut short at 5 ms and fails with
-`Stop.timeout`, and `catch` turns that into `-1`. `slow_audit` knows
+`task.Error.timeout`, and `catch` turns that into `-1`. `slow_audit` knows
 nothing about deadlines.
 
 ## A sample at random

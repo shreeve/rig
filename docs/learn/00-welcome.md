@@ -389,7 +389,7 @@ panic: deadlock: these calls wait on each other, and none can go on: Bank.pay ->
 
 **A panic stops at a boundary.** `task.isolate(f)` runs `f`, and a panic
 in it, or in any task it started, fails the call with
-`task.Stop.panicked` while the program goes on. A panic in an actor's
+`task.Error.panicked` while the program goes on. A panic in an actor's
 method ends that actor; `*Actor.supervised(make)` starts a fresh value
 instead.
 

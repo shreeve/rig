@@ -427,14 +427,14 @@ sub main()
 
 ```output
 20
-stopped: Stop.panicked
+stopped: task.Error.panicked
 -1
 still running
 ```
 
 The panic's report still goes to stderr, the tasks started inside are
 canceled and waited for, and the isolate fails with
-`task.Stop.panicked`. Nothing outside `f` is passed to it as a write view, so
+`task.Error.panicked`. Nothing outside `f` is passed to it as a write view, so
 what a panic half-changed is abandoned with `f`. `http.serve` runs
 each request this way.
 
@@ -453,7 +453,7 @@ panic: Seats.book: the actor died from a panic in Seats.seat
 ## Stopping a task
 
 Only a task that can fail can be canceled, because cancellation arrives
-as an error, `task.Stop.canceled`. It arrives at the task's next
+as an error, `task.Error.canceled`. It arrives at the task's next
 waiting point, such as `time.sleep`, `task.check()`, or a wait on a
 task:
 
@@ -511,7 +511,7 @@ sub main()
 `time.sleep`, is a bare number of seconds, `2` or `0.5`, or counts of
 units, from `ns:` to `hours:`, which add up: `ms: 50`, or `seconds: 1,
 ms: 500`. Every waiting point reached
-past the deadline fails with `task.Stop.timeout`, in `f` and in every
+past the deadline fails with `task.Error.timeout`, in `f` and in every
 task `f` starts:
 
 ```rig
@@ -541,7 +541,7 @@ sub main()
 
 ```output
 [200, 300]
-Stop.timeout
+task.Error.timeout
 []
 ```
 
