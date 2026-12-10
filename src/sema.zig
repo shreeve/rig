@@ -6285,6 +6285,25 @@ pub fn stdNameHint(foreign: *const SemContext, name: []const u8) []const u8 {
     return stdRenamed(foreign, "", name) orelse "";
 }
 
+/// `stdNameHint` for `name` written through `alias`, the name the
+/// program gives module `foreign`: an error set std renamed is named
+/// through it (`f.FileError`: "it is `f.Error`").
+pub fn stdMemberHint(ctx: *SemContext, foreign: *const SemContext, name: []const u8, alias: []const u8) std.mem.Allocator.Error![]const u8 {
+    if (foreign.is_std and renamedSet(foreign.name, name)) return ctx.arena.allocator().print("; it is `{s}.Error`", .{alias});
+    return stdNameHint(foreign, name);
+}
+
+/// Whether `name` is an error set std's module `module` renamed to
+/// `Error`: `FileError` in std.file.
+fn renamedSet(module: []const u8, name: []const u8) bool {
+    const Set = struct { []const u8, []const u8 };
+    const sets = [_]Set{ .{ "std.file", "FileError" }, .{ "std.net", "NetError" }, .{ "std.json", "JsonError" }, .{ "std.task", "Stop" } };
+    for (sets) |r| {
+        if (std.mem.eql(u8, r[0], module) and std.mem.eql(u8, r[1], name)) return true;
+    }
+    return false;
+}
+
 /// The new spelling of a name the standard library gave up: `member` of
 /// the module `foreign`, or of its type `owner` when that is not "". The
 /// "no member", "no method", and "no field" errors end with it.
@@ -6306,10 +6325,6 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.task", "", "workers", "; it is `task.set_worker_count(n)`" },
         .{ "std.target", "", "debug", "; it is `target.is_debug`" },
         .{ "std.target", "", "has", "; it is `target.has_feature(f)`" },
-        .{ "std.file", "", "FileError", "; it is `file.Error`" },
-        .{ "std.net", "", "NetError", "; it is `net.Error`" },
-        .{ "std.json", "", "JsonError", "; it is `json.Error`" },
-        .{ "std.task", "", "Stop", "; it is `task.Error`" },
         .{ "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one" },
         .{ "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`" },
         .{ "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },

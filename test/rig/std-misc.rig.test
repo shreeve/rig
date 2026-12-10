@@ -2504,6 +2504,14 @@ fail "renamed error sets", "6:9: no type `FileError` in module `file`; it is `fi
   j: json.JsonError? = none  # migrate: keep
   print(e, s, n, j)
 
+fail "renamed error sets through an alias", "4:6: no type `FileError` in module `f`; it is `f.Error`", "5:8: no member `Stop` in module `tk`; it is `tk.Error`"
+  use std.file as f
+  use std.task as tk
+
+  e: f.FileError = .not_found  # migrate: keep
+  s = tk.Stop.canceled  # migrate: keep
+  print(e, s)
+
 fail "bare error sets are their modules'", "3:4: use of unbound type `FileError`; it is std.file's: write `f.Error`", "4:4: use of unbound type `NetError`; it is std.net's: write `use std.net`, then `net.Error`", "5:5: use of unbound type `JsonError`; it is std.json's: write `use std.json`, then `json.Error`"
   use std.file as f
 
