@@ -3523,3 +3523,44 @@ code "a function that always panics is cold", /fn die\([^\n]*\n    @branchHint\(
 code "a root names what the program is in one config record", "pub const __rig_config: rig.Config = .{ .interrupt = true };"
   sub main()!
     print(1)
+
+code "a len field is no function", "inline fn len(", "inline fn size("
+  # `s.len` and `xs.len` are built-in fields, so they take no function
+  # named `len` as a value: `len` is inlined as `size` is.
+
+  fun len(n: Int) -> Int
+    n + 1
+
+  fun size(n: Int) -> Int
+    n + 2
+
+  sub main()
+    s = "abc"
+    xs = [1, 2]
+    print(len(s.len), size(xs.len))
+
+code "a len of a method's view is no function", "inline fn len("
+  # `.len` on what a method gives, here a view of a list, reaches a
+  # built-in field or a method, never a free function: `len` stays
+  # inlined.
+
+  obj Node
+    n: Int
+
+  obj Bag
+    nodes: List[Node]
+
+  fun Bag.view(?@) -> []Node from @
+    ?@nodes[0..]
+
+  fun Bag.count(?@) -> Int
+    if @view().len != 0
+      return @view().len
+    0
+
+  fun len(n: Int) -> Int
+    n + 1
+
+  sub main()
+    b = Bag(nodes: List([Node(n: 1), Node(n: 2)]))
+    print(len(b.count()))
