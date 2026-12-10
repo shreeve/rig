@@ -37,8 +37,7 @@ test "splitting on a space", '''
   b
   c
 '''
-  use std.text
-  for w in text.split("a b c", " ")
+  for w in "a b c".split(" ")
     print(w)
 
 bomb "a char boundary past the end", "the index is out of bounds"

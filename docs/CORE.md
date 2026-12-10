@@ -1227,7 +1227,7 @@ end with the header; what the header binds lives through the body. A
 value made there that `if … as`, `while … as`, `match`, or `for` binds
 is taken, as `<e` would take it: a call's result, or a branching value
 whose every branch is made there (`mk() if c else <a`). So
-`if starts_with(?String(a, b), "x")` works, but
+`if String(a, b).starts_with("x")` works, but
 `if cut(?String(a, b), "=") as kv` must bind the `String` first, because
 `kv` outlives the header. *(built* for `if … as`, `while … as`, `match`,
 and a `for` over plain elements; *planned* for a `for` over a made List
@@ -1250,12 +1250,10 @@ ada
 ```
 
 ```rig
-use std.text
-
 sub main()
   a = "x"
   b = "yz"
-  if text.starts_with(?String(a, b), "xy")
+  if String(a, b).starts_with("xy")
     print("starts")
 ```
 
@@ -1283,7 +1281,7 @@ use std.text
 sub main()
   a = "x"
   n = 2
-  if text.starts_with(`{a}y{n}`, "xy")
+  if String(`{a}y{n}`).starts_with("xy")
     print("starts")
   if text.cut(`k{n}=v`, "=") as kv
     print(kv.after)
@@ -1538,14 +1536,12 @@ sub main()
 `String` may not change while the view is used:
 
 ```rig
-use std.text
-
 fun or_none(s: (?String)?) -> ?String
   s ?? "none"
 
 sub main()
   t = String("  hi  ")
-  print(text.trim(?t), or_none(?t).len)
+  print(?t.trim(), or_none(?t).len)
   !t.add("!")
   print(t)
 ```

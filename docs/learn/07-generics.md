@@ -426,7 +426,7 @@ error Config
 
 fun value_of(line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(text.trim(c.after)) catch return Config.not_a_number
+  text.parse_int(c.after.trim()) catch return Config.not_a_number
 
 fun width(line: ?String) -> Int!
   return Config.missing if line.len == 0

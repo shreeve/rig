@@ -1453,7 +1453,7 @@ use std.par
 use std.text
 
 sub tally(seen: !Map[String, Int], lines: ?String)
-  for line in text.lines(lines)
+  for line in lines.lines()
     (!seen).ensure_by(line, |s| +s, 0) += 1
 
 sub main()
@@ -3193,13 +3193,12 @@ Counting chars, runes, and units scans the text, so each is a call
 that names its unit:
 
 ```rig
-use std.text
 use std.utf8
 use std.utf16
 
 sub main()
   s = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"
-  print(text.char_count(s), utf8.rune_count(s), utf16.unit_count(s), s.len)
+  print(s.char_count(), utf8.rune_count(s), utf16.unit_count(s), s.len)
 ```
 
 ```output
@@ -3232,6 +3231,67 @@ sub main()
 Rig!!! 6
 ```
 
+### Methods of text
+
+std writes these methods of text in Rig, in its prelude
+(std/prelude.rig), beside those the compiler implements: each reads its
+self as a `?String`, UTF-8 bytes by convention, so a `String`, a
+`?String`, and a `Static` take them, and none needs a `use`. Every index
+is a byte index, and whitespace is ASCII's. One that returns a
+`?String` returns a view of its self, and `replace` and `replace_first`
+return a new String, which the caller owns.
+
+| Method | Result |
+|---|---|
+| `s.contains(pat: ?String) -> Bool` | whether `pat` occurs in `s`; every text contains `""` |
+| `s.starts_with(prefix: ?String) -> Bool`, `s.ends_with(suffix: ?String) -> Bool` | whether `s` begins with `prefix`, or ends with `suffix` |
+| `s.trim() -> ?String` | `s` without its leading and trailing ASCII whitespace |
+| `s.trim_start() -> ?String`, `s.trim_end() -> ?String` | `s` without its leading, or its trailing, ASCII whitespace |
+| `s.split(sep: ?String)` | the parts of `s` between the occurrences of `sep`, one more than `text.count(s, sep)`, some perhaps empty; panics when `sep` is `""` |
+| `s.lines()` | the lines of `s`, without their endings, `\n` or `\r\n`; a line ending at the end of `s` adds no empty line, so `""` has none |
+| `s.words()` | the words of `s`: the nonempty runs of bytes between ASCII whitespace |
+| `s.chars()` | the chars of `s`, each a `?String` viewing its bytes in `s` ([Chars](#chars)) |
+| `s.char_count() -> Int` | how many chars `s` holds |
+| `s.replace(old: ?String, new: ?String) -> String` | `s` with every occurrence of `old` replaced by `new`, found from the left without overlaps (`"aaa".replace("aa", "b")` is `"ba"`), a new String; an empty `old` occurs at every rune boundary, before the first rune and after the last (`"abc".replace("", "-")` is `"-a-b-c-"`), a byte that is not UTF-8 being one rune |
+| `s.replace_first(old: ?String, new: ?String) -> String` | `s` with its first occurrence of `old` replaced by `new`, or a copy of `s` when there is none; an empty `old` puts `new` in front |
+
+A view a method returns keeps its self read-only while it lives, as
+any method's view of its self does: of an owned String, the call that
+keeps one takes a read view, `t = ?s.trim()`, and one used within its
+statement needs none, `print(s.trim())`.
+
+`split`, `lines`, `words`, and `chars` give an iterator, an object
+holding the rest of the text, whose `next` gives each part in turn, and
+`none` after the last. A program walks one and does not name its type.
+A `for` walks one ([SPEC §6](../SPEC.md#for)): a call's result is held
+for the loop, and a name is advanced in place, so a loop that `break`s
+leaves the rest to resume. The same loop is `while !fields.next() as
+field`.
+
+```rig
+sub main()
+  for field in "ann,,bob".split(",")
+    print("[", field, "]")
+  rows = "x 1\r\ny  2\n".lines()
+  for row in !rows
+    for w in row.words()
+      print(w, w[0] >= '0' and w[0] <= '9')
+  s = String("  banana  ")
+  t = ?s.trim()
+  print(t.starts_with("ban"), t.contains("nab"), t.replace("an", "AN"), t.replace_first("an", "AN"), "abc".replace("", "."))
+```
+
+```output
+[ ann ]
+[  ]
+[ bob ]
+x false
+1 true
+y false
+2 true
+true false bANANa bANana .a.b.c.
+```
+
 ## Enum names
 
 A plain enum's names are built in ([SPEC, Enums](../SPEC.md#enums)):
@@ -3243,15 +3303,13 @@ not an enum's, known only when the program runs, `text.Interner` gives
 each one a dense id ([Interner](#interner)).
 
 ```rig
-use std.text
-
 enum Level
   debug
   info
   warn
 
 sub main()
-  for w in text.words("warn info trace debug")
+  for w in "warn info trace debug".words()
     if Level.from_text(w) as l
       print(l.text, Int(l))
     else
@@ -3279,11 +3337,9 @@ only when the program runs is no symbol; `text.Interner` gives it a
 dense id.
 
 ```rig
-use std.text
-
 sub main()
   counts = Map[Symbol, Int]()
-  for w in text.words("get put get drop")
+  for w in "get put get drop".words()
     s = Symbol.from_text(w) ?? :other
     k = :other
     match s
@@ -3303,39 +3359,32 @@ sub main()
 
 ## std.text
 
-Searching, slicing, splitting, and parsing text, which every function
+Searching, slicing, cutting, and parsing text, which every function
 reads as a `?String`: UTF-8 bytes by convention, and nothing here checks
 that it is. Every index is a byte index; a count names its unit; and
 whitespace and case are ASCII's. A function that returns a `?String`
 returns a part of the `?String` it was given, a view of the same bytes,
-so nothing here allocates but `join`, `replace`, `replace_first`,
-`upper_case`, `lower_case`, and `format_int`, which return a new String,
-`chunks`, which returns a new List, `edit_distance`, which grows the
-`row` it is given, and an `Interner`, which holds its strings' text and
-its table. A `?String` taken from a `String`
-([SPEC §10](../SPEC.md#string)) keeps it read-only through every part these
-functions return.
+so nothing here allocates but `join`, `upper_case`, `lower_case`, and
+`format_int`, which return a new String, `chunks`, which returns a new
+List, `edit_distance`, which grows the `row` it is given, and an
+`Interner`, which holds its strings' text and its table. A `?String`
+taken from a `String` ([SPEC §10](../SPEC.md#string)) keeps it
+read-only through every part these functions return. The methods of
+text itself, `s.contains(x)`, `s.trim()`, `s.split(sep)`, `s.lines()`,
+`s.chars()`, `s.replace(old, new)`, and the rest, need no `use`
+([String](#string)).
 
 | Function | Result |
 |---|---|
 | `find(s: ?String, pat: ?String) -> Int?` | the index of the first occurrence of `pat` in `s`, or `none`; 0 for `""`; a `pat` of two bytes or more is found by testing 16 places at once for two of its bytes, then comparing the whole of `pat` at each place both match |
 | `find_last(s: ?String, pat: ?String) -> Int?` | the index of the last occurrence, or `none`; `s.len` for `""` |
-| `contains(s: ?String, pat: ?String) -> Bool` | whether `pat` occurs in `s`; every `?String` contains `""` |
-| `starts_with(s: ?String, prefix: ?String) -> Bool`, `ends_with(s: ?String, suffix: ?String) -> Bool` | whether `s` begins with `prefix`, or ends with `suffix` |
 | `count(s: ?String, pat: ?String) -> Int` | how many times `pat` occurs, counted from the left without overlaps (`count("aaaa", "aa")` is 2); `s.len + 1` for `""` |
 | `find_any[set: ?String](s: ?String, i: Int) -> Int?` | the first index at or after `i` whose byte is one of `set`'s, or `none`; `set` is a compile-time string, each byte of it one compare per 16 bytes of `s`, and `""` holds no byte; panics unless `0 <= i <= s.len` |
 | `class_end(s: ?String, i: Int, table: ?[256]U8, mask: U8) -> Int` | the first index at or after `i` whose byte's class, `table[b]`, has no bit of `mask`, or `s.len`; the caller's table gives each byte its class bits; panics unless `0 <= i <= s.len` |
-| `trim(s: ?String) -> ?String` | `s` without its leading and trailing ASCII whitespace |
-| `trim_start(s: ?String) -> ?String`, `trim_end(s: ?String) -> ?String` | `s` without its leading, or its trailing, ASCII whitespace |
 | `strip_prefix(s: ?String, prefix: ?String) -> (?String)? from s` | `s` after `prefix`, or `none` when `s` does not begin with it |
 | `strip_suffix(s: ?String, suffix: ?String) -> (?String)? from s` | `s` before `suffix`, or `none` when `s` does not end with it |
 | `cut(s: ?String, sep: ?String) -> Cut? from s` | `s` around the first `sep`: a `Cut` of the part `before` it and the part `after` it, or `none` when `sep` does not occur |
-| `split(s: ?String, sep: ?String) -> Split` | the parts of `s` between the occurrences of `sep`, one more than `count(s, sep)`, some perhaps empty; panics when `sep` is `""` |
-| `lines(s: ?String) -> Lines` | the lines of `s`, without their endings, `\n` or `\r\n`; a line ending at the end of `s` adds no empty line, so `""` has none |
 | `chunks(s: ?String, n: Int) -> List[?String] from s` | `s` cut into at most `n` runs of whole lines, in order, each about `s.len / n` bytes and ending with its line's ending, to hand out to tasks ([std.par](#stdpar)); together they are `s`, a line longer than a run's share makes its run longer and the runs fewer, and `""` has none; panics unless `n` is positive |
-| `words(s: ?String) -> Words` | the words of `s`: the nonempty runs of bytes between ASCII whitespace |
-| `chars(s: ?String) -> Chars` | the chars of `s`, each a `?String` viewing its bytes in `s` ([below](#chars)) |
-| `char_count(s: ?String) -> Int` | how many chars `s` holds |
 | `first_chars(s: ?String, n: Int) -> ?String`, `last_chars(s: ?String, n: Int) -> ?String` | the first, or last, `n` chars of `s`, or all of `s` if it has fewer; panics when `n` is negative |
 | `char_boundary(s: ?String, i: Int) -> Int` | the char boundary at or before byte `i`: `i` where a char starts and at `s.len`, else the start of the char `i` is inside; panics unless `0 <= i <= s.len` |
 | `char_width(c: ?String) -> Int` | the terminal columns the first char of `c` takes, 0, 1, or 2 ([below](#chars)); 0 for `""` |
@@ -3349,8 +3398,6 @@ functions return.
 | `is_space(b: U8) -> Bool` | whether `b` is ASCII whitespace: a space, tab, line feed, vertical tab, form feed, or carriage return |
 | `to_upper(b: U8) -> U8`, `to_lower(b: U8) -> U8` | `b` in upper, or lower, case when it is an ASCII letter, else `b` |
 | `join[T: Print](parts: []T, sep: ?String) -> String` | the parts with `sep` between each pair, a new String; `""` for no parts; the inverse of `split`. The parts may be `String`s, `?String`s (a List of either, or an array), or any values that print, each as `print` writes it; the String grows as they are added |
-| `replace(s: ?String, old: ?String, new: ?String) -> String` | `s` with every occurrence of `old` replaced by `new`, found from the left without overlaps (`replace("aaa", "aa", "b")` is `"ba"`), a new String; an empty `old` occurs at every rune boundary, before the first rune and after the last (`replace("abc", "", "-")` is `"-a-b-c-"`), a byte that is not UTF-8 being one rune |
-| `replace_first(s: ?String, old: ?String, new: ?String) -> String` | `s` with its first occurrence of `old` replaced by `new`, or a copy of `s` when there is none; an empty `old` puts `new` in front |
 | `upper_case(s: ?String) -> String`, `lower_case(s: ?String) -> String` | a copy of `s` with its ASCII letters in upper, or lower, case and every other byte as it is: case is ASCII's only, for now (`"é"` stays `"é"`) |
 | `edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) -> Int` | the Levenshtein distance between `a` and `b` over runes (insert, delete, and substitute cost 1); `row` is the caller's scratch; with `max >= 0`, `max + 1` once the distance passes `max` |
 
@@ -3359,11 +3406,11 @@ use std.text
 
 sub main()
   line = "  name = Ada Lovelace  "
-  if text.cut(text.trim(line), " = ") as kv
+  if text.cut(line.trim(), " = ") as kv
     print(kv.before, "is", kv.after)
   print(text.find("banana", "an"), text.find_last("banana", "an"), text.count("banana", "a"))
-  print(text.starts_with("main.rig", "main"), text.strip_suffix("main.rig", ".rig") ?? "?")
-  print(text.contains("banana", "nab"), text.strip_prefix("banana", "x") ?? "no prefix")
+  print("main.rig".starts_with("main"), text.strip_suffix("main.rig", ".rig") ?? "?")
+  print("banana".contains("nab"), text.strip_prefix("banana", "x") ?? "no prefix")
   print(text.find_any[",;"]("a b;c,d", 0) ?? -1, text.find_any[",;"]("a b;c,d", 4) ?? -1, text.find_any[",;"]("a b", 0) ?? -1)
   digits: [256]U8 = [256 of 0]
   for b in 0x30..0x3A
@@ -3380,54 +3427,23 @@ false no prefix
 4 7
 ```
 
-`split`, `lines`, and `words` give an iterator, an object holding the
-rest of the `?String`, whose `next` gives each part in turn, and `none`
-after the last. A `for` walks one ([SPEC §6](../SPEC.md#for)): a call's
-result is held for the loop, and a name is advanced in place, so a loop
-that `break`s leaves the rest to resume. The same loop is
-`while !fields.next() as field`.
+`join`, `upper_case`, and `lower_case` build a new String, which the
+caller owns; `join` undoes `s.split(sep)`:
 
 ```rig
 use std.text
 
 sub main()
-  for field in text.split("ann,,bob", ",")
-    print("[", field, "]")
-  rows = text.lines("x 1\r\ny  2\n")
-  for row in !rows
-    for w in text.words(row)
-      print(w, text.is_digit(w[0]))
-```
-
-```output
-[ ann ]
-[  ]
-[ bob ]
-x false
-1 true
-y false
-2 true
-```
-
-`join`, `replace`, `replace_first`, `upper_case`, and `lower_case`
-build a new String, which the caller owns; `join` undoes `split`:
-
-```rig
-use std.text
-
-sub main()
-  parts = text.split("ann,bob,,cy", ",").collect()
+  parts = "ann,bob,,cy".split(",").collect()
   print(text.join(?parts, " | "), text.join(?parts, ",") == "ann,bob,,cy")
   names = [String("Ada"), String("Grace")]
   print(text.join(?names, " and "), text.join([1, 2, 3], "+"))
-  print(text.replace("banana", "an", "AN"), text.replace_first("banana", "an", "AN"), text.replace("abc", "", "."))
   print(text.upper_case("Ünïcode stays, ascii goes: abc"), text.lower_case("ÀB C"))
 ```
 
 ```output
 ann | bob |  | cy true
 Ada and Grace 1+2+3
-bANANa bANana .a.b.c.
 ÜNïCODE STAYS, ASCII GOES: ABC Àb c
 ```
 
@@ -3444,7 +3460,7 @@ use std.text
 fun total(xs: []?String) -> Int!
   sum = 0
   for x in xs
-    sum += text.parse_int(text.trim(x))!
+    sum += text.parse_int(x.trim())!
   sum
 
 sub main()
@@ -3534,11 +3550,11 @@ use std.text
 
 sub main()
   s = "cafe\u{301}-\u{1f44b}\u{1f3fd}-\u{1f1eb}\u{1f1f7}!"
-  print(s.len, text.char_count(s))
-  for c in text.chars(s)
+  print(s.len, s.char_count())
+  for c in s.chars()
     print(c, c.len)
   print(text.first_chars(s, 4), text.last_chars(s, 2))
-  print(s[..text.char_boundary(s, 5)], text.char_count("\xff\xfe\r\n"))
+  print(s[..text.char_boundary(s, 5)], "\xff\xfe\r\n".char_count())
 ```
 
 ```output
