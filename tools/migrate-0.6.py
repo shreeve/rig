@@ -24,7 +24,8 @@ function, or a type prints MANUAL instead.
 A line that ends with the comment `# migrate: keep` is left as it is:
 the old spellings a test of their errors must hold, say. A statement
 whose brackets run over lines is left whole when any of its lines is
-kept, by every rule. A file may end
+kept, by every rule, and so are the lines of a chain written down the
+page. A file may end
 its lines with CRLF and open with a byte order mark; the lines the tool
 adds end as the file's do (with LF in a file that mixes the two). The rules, in order:
 
@@ -70,9 +71,12 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
 
   methods   methods renamed by a name no other std type declares, on
             any receiver, on its line or the line above (a chain written
-            down the page): `z.instant()` -> `z.timestamp()`. A program
-            that declares a `fun`, a `sub`, or an enum variant of the old
-            name, or uses a module of the run that does, gets MANUAL at
+            down the page, as Rig's lexer joins it: `rig tokens`, of the
+            `rig` that $RIG names, else this checkout's, else the one on
+            PATH): `z.instant()` -> `z.timestamp()`. A program that
+            declares a `fun`, a `sub`, or an enum variant of the old
+            name, or uses a module of the run that does, or is a file of
+            a directory module another file of which does, gets MANUAL at
             each call instead; a rewrite in a program that uses a module
             the run does not hold gets a CHECK, and so does `z.instant`
             with no call. A call on a module (`lib.instant()`) and an
@@ -104,7 +108,10 @@ Lines it prints besides the diff:
 import difflib
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 KINDS = (".rig", ".rig.tmpl", ".rig.test", ".md")
 # Directories a directory PATH does not descend into: they record what
@@ -386,6 +393,24 @@ class Source:
                         d += 1
                     elif c in ")]}" and self.code(at + i):
                         d = max(d - 1, 0)
+        first, last = self.brackets(k)
+        # A line that starts with `.` and a name, deeper than the
+        # statement above it, continues it: a chain written down the page.
+        while self.chained(first):
+            above = self.code_line(first, -1)
+            if above is None or indent(self.lines[first]) <= indent(self.lines[self.brackets(above)[0]]):
+                break
+            first = self.brackets(above)[0]
+        while True:
+            below = self.code_line(last, 1)
+            if below is None or not self.chained(below) or indent(self.lines[below]) <= indent(self.lines[first]):
+                break
+            last = self.brackets(below)[1]
+        return first, last
+
+    def brackets(self, k):
+        """The lines from where the brackets open around line `k` to where
+        they close."""
         first = k
         while first > 0 and self.depth[first] > 0 and self.unit[first - 1] == self.unit[first]:
             first -= 1
@@ -393,6 +418,22 @@ class Source:
         while last + 1 < len(self.lines) and self.depth[last + 1] > 0 and self.unit[last + 1] == self.unit[k]:
             last += 1
         return first, last
+
+    def code_line(self, k, step):
+        """The next line from `k` in direction `step` with code, in its
+        program, or None."""
+        j = k + step
+        while 0 <= j < len(self.lines) and self.unit[j] == self.unit[k]:
+            if code_text(self, j).strip():
+                return j
+            j += step
+        return None
+
+    def chained(self, k):
+        """Whether line `k`, outside brackets, starts with `.` and a
+        name, and is no match arm."""
+        code = code_text(self, k)
+        return self.depth[k] == 0 and re.match(r"[ \t]*\.[A-Za-z_]", code) is not None and self.code(self.starts[k] + indent(code)) and "=>" not in code
 
     def unit_at(self, at):
         return self.unit[self.line_of(at)]
@@ -742,14 +783,25 @@ RUN = None
 
 def survey(paths):
     """What the files of the run declare: RUN."""
-    seen, declared = set(), {}
+    seen, declared, programs, texts = set(), {}, set(), {}
     for path in files(paths):
         if not path.endswith(".rig"):
             continue
-        names = {os.path.basename(path)[:-len(".rig")], os.path.basename(os.path.dirname(os.path.abspath(path)))}
-        seen |= names
         with open(path, newline="") as f:
-            text = f.read().replace("\r\n", "\n")
+            texts[path] = f.read().replace("\r\n", "\n")
+        # A directory is a program's, not a module's, when a file of it
+        # declares `sub main` or uses a module found in it (SPEC, "rig
+        # check").
+        here = os.path.dirname(os.path.abspath(path))
+        if re.search(r"(?m)^[ \t]*(?:pub[ \t]+)?sub[ \t]+main\b", texts[path]):
+            programs.add(here)
+        for m in re.finditer(r"(?m)^[ \t]*use[ \t]+(\w+)", texts[path]):
+            if os.path.exists(os.path.join(here, m.group(1) + ".rig")) or os.path.isdir(os.path.join(here, m.group(1))):
+                programs.add(here)
+    for path, text in texts.items():
+        here = os.path.dirname(os.path.abspath(path))
+        names = {os.path.basename(path)[:-len(".rig")], os.path.basename(here)}
+        seen |= names
         olds = [old for old in UNIQUE_METHODS if re.search(r"\b" + re.escape(old) + r"\b", text)]
         if not olds:
             continue
@@ -757,8 +809,23 @@ def survey(paths):
         for old in olds:
             if declares_fun(src, None, old) or declares_variant(src, None, old):
                 for n in names:
-                    declared.setdefault(n, {}).setdefault(old, path)
-    return {"seen": seen, "declared": declared}
+                    declared.setdefault(n, {}).setdefault(old, []).append(path)
+    return {"seen": seen, "declared": declared, "programs": programs}
+
+
+def siblings_declare(path, old):
+    """A file of `path`'s directory module, other than `path`, that
+    declares `old`, which `path` sees with no `use`; None when there is
+    none, or the directory is a program's."""
+    if RUN is None or not path.endswith(".rig"):
+        return None
+    here = os.path.dirname(os.path.abspath(path))
+    if here in RUN["programs"]:
+        return None
+    for other in RUN["declared"].get(os.path.basename(here), {}).get(old, []):
+        if other != path and os.path.dirname(os.path.abspath(other)) == here:
+            return other
+    return None
 
 
 def code_text(src, k):
@@ -819,10 +886,77 @@ def receiver_before(src, dot):
     return code_text(src, above)
 
 
-def call_receiver(src, dot, modules):
+# The tokens a receiver ends with, as `rig tokens` names them; a string's
+# are `string_*`.
+RECEIVES = {"ident", "rparen", "rbracket", "rbrace", "question", "not_sym", "integer", "float", "char", "tpl_tail"}
+RECORD = re.compile(r" *(\d+) (\d+):(\d+) +(\w+) \"")
+
+
+def rig_binary():
+    """The `rig` whose lexer `methods` reads: $RIG, else this checkout's
+    bin/rig, else the one on PATH; None when there is none."""
+    if os.environ.get("RIG"):
+        return os.environ["RIG"]
+    own = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "rig"))
+    return own if os.access(own, os.X_OK) else shutil.which("rig")
+
+
+def unit_tokens(src, u):
+    """For program `u`, what Rig's lexer puts before each `.` token, by
+    the dot's offset in `src`: (category, text), or None for a dot that
+    starts a line the lexer does not join to the one above (an indent or
+    a newline before it: an enum variant, a block's first line). A dot
+    past where the lexer stopped is absent. Empty without a `rig`."""
+    if not hasattr(src, "tokens"):
+        src.tokens = {}
+    if u in src.tokens:
+        return src.tokens[u]
+    found = src.tokens[u] = {}
+    rig, lines = rig_binary(), src.body(u)
+    if not rig or not lines:
+        return found
+    span = range(lines[0], lines[-1] + 1)
+    body = [src.lines[k] if src.unit[k] == u else "" for k in span]
+    cut = min((indent(line) for line in body if line.strip()), default=0)
+    fd, path = tempfile.mkstemp(suffix=".rig")
+    try:
+        with os.fdopen(fd, "w", newline="") as f:
+            f.write("\n".join(line[cut:] for line in body))
+        out = subprocess.run([rig, "tokens", path], capture_output=True).stdout.decode("utf-8", "replace")
+    finally:
+        os.unlink(path)
+    toks, at = [], 0
+    while True:
+        m = RECORD.match(out, at)
+        if not m or int(m.group(1)) != len(toks):
+            break
+        nxt = out.find(f"\n{len(toks) + 1:4} ", m.end())
+        end = len(out) - 1 if nxt < 0 else nxt
+        toks.append((m.group(4), int(m.group(2)), int(m.group(3)), out[m.end():end - 1]))
+        if nxt < 0:
+            break
+        at = nxt + 1
+    for i, (cat, line, col, text) in enumerate(toks):
+        if cat != "dot" or text != "." or line > len(body):
+            continue
+        dot = src.starts[span[line - 1]] + cut + col - 1
+        prev = toks[i - 1] if i else None
+        found[dot] = None if prev is None or prev[0] in ("indent", "newline", "outdent") else (prev[0], prev[3])
+    return found
+
+
+def call_receiver(src, dot, modules, u=None):
     """Whether the `.` at `dot` follows a receiver that is a value: not
-    none (an enum variant, or a keyword before one), and not a name the
-    program's `use` binds (a module's function)."""
+    none (an enum variant, a block's first line, or a keyword before
+    one), and not a name the program's `use` binds (a module's
+    function). Rig's lexer decides (`rig tokens`); where it cannot, the
+    text around the dot does."""
+    toks = unit_tokens(src, u) if u is not None else {}
+    if dot in toks:
+        prev = toks[dot]
+        if prev is None or not (prev[0] in RECEIVES or prev[0].startswith("string")):
+            return False
+        return not (prev[0] == "ident" and prev[1] in modules)
     before = receiver_before(src, dot)
     if not before or before[-1] not in ")]}?!@\"'`" and not (before[-1].isalnum() or before[-1] == "_"):
         return False
@@ -858,9 +992,13 @@ def methods(path, text, notes):
             if RUN is None or last not in RUN["seen"]:
                 unknown.append(module)
             for old, where in (RUN or {"declared": {}})["declared"].get(last, {}).items():
-                theirs.setdefault(old, (module, where))
+                theirs.setdefault(old, (f"module `{module}`", where[0]))
+        for old in UNIQUE_METHODS:
+            other = siblings_declare(path, old)
+            if other and old not in theirs:
+                theirs[old] = ("this file's directory module", other)
         for m in src.finditer(calls, u):
-            if not call_receiver(src, m.start(), modules):
+            if not call_receiver(src, m.start(), modules, u):
                 continue
             old = m.group(1)
             new = UNIQUE_METHODS[old]
@@ -870,14 +1008,14 @@ def methods(path, text, notes):
                 continue
             if old in theirs:
                 module, where = theirs[old]
-                note(notes, "MANUAL", src, m.start(1), f"`.{old}()` is `.{new}()` on std's types, and module `{module}` ({where}) declares {article} `{old}` of its own: rename it where the call is std's")
+                note(notes, "MANUAL", src, m.start(1), f"`.{old}()` is `.{new}()` on std's types, and {module} ({where}) declares {article} `{old}` of its own: rename it where the call is std's")
                 continue
             edits.append((m.start(1), m.end(1), new))
             if unknown:
                 note(notes, "CHECK", src, m.start(1), f"`.{new}()` is std's `.{old}()` renamed; module `{unknown[0]}` is not among the files migrated, and if it declares {article} `{old}` of its own, this call may be its")
         for m in src.finditer(values, u):
             old = m.group(1)
-            if old in own or old in theirs or not call_receiver(src, m.start(), modules):
+            if old in own or old in theirs or not call_receiver(src, m.start(), modules, u):
                 continue
             note(notes, "CHECK", src, m.start(1), f"`.{old}` with no call is `.{UNIQUE_METHODS[old]}` on std's types: write `.{UNIQUE_METHODS[old]}` if the value is std's")
     return apply_edits(src, edits)

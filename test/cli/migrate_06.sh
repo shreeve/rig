@@ -1014,7 +1014,7 @@ sub main()
 EOF
 cat >r7/events.rig <<'EOF'
 pub enum Event
-  instant(Int)
+  instant(n: Int)
   later
 EOF
 cat >r7/variants.rig <<'EOF'
@@ -1077,3 +1077,109 @@ expect_eq "$(cat run-chain.txt)" "true
 true true true" "the migrated chain program"
 again7=$(python3 "$M" r7 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again7" "0 files would change" "a second run over round seven changes nothing"
+
+# Round eight: Rig's lexer says where a line continues the one above
+# (`rig tokens`: no indent before its `.`), so a block's first line is a
+# variant whatever opens the block (`y: ev.Ev = if c`), and `match` as a
+# method's name or in a string, or `defer`, does not hide a chain. A keep
+# marker on a chain's first line keeps the chain. A file of a directory
+# module sees the other files' declarations with no `use`: MANUAL.
+mkdir -p r8/clock
+cat >r8/ev.rig <<'EOF'
+pub enum Ev
+  instant(n: Int)
+  later
+EOF
+cat >r8/variant.rig <<'EOF'
+use ev
+
+fun pick(c: Bool) -> ev.Ev
+  y: ev.Ev = if c
+    .instant(n: 6)
+  else
+    .later
+  y
+
+sub main()
+  print(pick(true))
+EOF
+cp r8/variant.rig want8-variant.rig
+cat >r8/chain.rig <<'EOF'
+use std.datetime
+
+obj Re
+  n: Int
+
+  fun match(?@, s: Int) -> datetime.ZonedDateTime
+    datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+
+fun same(s: ?String, z: datetime.ZonedDateTime) -> datetime.ZonedDateTime
+  z
+
+sub main()
+  re = Re(n: 1)
+  z = re.match(1)
+  t = re.match(1)
+    .instant()
+  q = z # migrate: keep
+    .instant()
+  v = same("match", z)
+    .instant()
+  defer z
+    .instant()
+  print(t, q, v)
+EOF
+cat >want8-chain.rig <<'EOF'
+use std.datetime
+
+obj Re
+  n: Int
+
+  fun match(?@, s: Int) -> datetime.ZonedDateTime
+    datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+
+fun same(s: ?String, z: datetime.ZonedDateTime) -> datetime.ZonedDateTime
+  z
+
+sub main()
+  re = Re(n: 1)
+  z = re.match(1)
+  t = re.match(1)
+    .timestamp()
+  q = z # migrate: keep
+    .instant()
+  v = same("match", z)
+    .timestamp()
+  defer z
+    .timestamp()
+  print(t, q, v)
+EOF
+cat >r8/clock/a.rig <<'EOF'
+pub obj Clock
+  n: Int
+
+  pub fun instant(?@) -> Int
+    @n
+EOF
+cat >r8/clock/b.rig <<'EOF'
+pub fun twice(c: Clock) -> Int
+  c.instant() * 2
+EOF
+cat >r8/clock/b_test.rig <<'EOF'
+test "one"
+  Clock(n: 1).instant() == 1
+EOF
+cp r8/clock/b.rig want8-b.rig
+cp r8/clock/b_test.rig want8-b_test.rig
+out8=$(python3 "$M" --apply r8 2>&1)
+cmp -s r8/variant.rig want8-variant.rig || fail "r8/variant.rig: $(diff r8/variant.rig want8-variant.rig)"
+cmp -s r8/chain.rig want8-chain.rig || fail "r8/chain.rig: $(diff r8/chain.rig want8-chain.rig)"
+cmp -s r8/clock/b.rig want8-b.rig || fail "r8/clock/b.rig: $(diff r8/clock/b.rig want8-b.rig)"
+cmp -s r8/clock/b_test.rig want8-b_test.rig || fail "r8/clock/b_test.rig: $(diff r8/clock/b_test.rig want8-b_test.rig)"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r8/\(variant\|chain\|ev\)' <<<"$out8")" "" "no notes on a block's variant or the chains"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r8/clock' <<<"$out8")" "MANUAL r8/clock/b.rig:2: \`.instant()\` is \`.timestamp()\` on std's types, and this file's directory module (r8/clock/a.rig) declares an \`instant\` of its own: rename it where the call is std's
+MANUAL r8/clock/b_test.rig:2: \`.instant()\` is \`.timestamp()\` on std's types, and this file's directory module (r8/clock/a.rig) declares an \`instant\` of its own: rename it where the call is std's" "the other files of a directory module"
+(cd r8 && "$RIG" run variant.rig) >run-variant.txt 2>&1 || fail "r8/variant.rig: $(cat run-variant.txt)"
+expect_eq "$(cat run-variant.txt)" ".instant(n: 6)" "the variant program"
+again8=$(python3 "$M" r8 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again8" "0 files would change" "a second run over round eight changes nothing"
