@@ -1,6 +1,5 @@
 # types: tests whose names start `enum`.
 
-use std.sort
 use std.target
 
 test "enum compare", '''
@@ -641,7 +640,7 @@ test "enum order places", '''
     print(LATE, t.modern(), u.modern(), t.before(u), u.before(t))
     print(both(?t, !u), One.only <= One.only, One.only < One.only)
     xs = [Target.es2020, Target.es5, Target.es2015]
-    sort.sort_by(!xs, |a, b| a > b)
+    !xs.sort_with(|a, b| a > b)
     print(xs)
     match t
       .es5 if t < .es2015 => print("old")

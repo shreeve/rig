@@ -463,12 +463,11 @@ test "apis std bounds", '''
   a
 '''
   # std takes bounds: `sort` takes `T: Ord`, as the built-in `max`
-  # does, `slices.contains` takes `T: Eq`, `math.abs` takes
-  # `T: Signed`, and `sort_by_key` sorts by a key that provides
+  # does, `contains` takes `T: Eq`, `math.abs` takes
+  # `T: Signed`, and `sort_by` sorts by a key that provides
   # `Ord`.
 
   use std.sort
-  use std.slices
   use std.math
 
   obj Player
@@ -480,13 +479,13 @@ test "apis std bounds", '''
 
   sub main()
     xs = [3, 1, 2]
-    sort.sort(!xs)
-    print(xs, sort.search(?xs, 2), slices.contains(?xs, 3), math.abs(-4))
+    !xs.sort()
+    print(xs, sort.search(?xs, 2), xs.contains(3), math.abs(-4))
     ps = [Player(name: "bob", score: 9), Player(name: "ann", score: 7)]
-    sort.sort_by_key(!ps, |p| p.score)
+    !ps.sort_by(|p| p.score)
     print(ps[0].name, max(-1, 3))
     names = [String("b"), String("a")]
-    sort.sort(!names)
+    !names.sort()
     print(names[0])
 
 fail "apis std unsigned abs", "`math.abs[U8]` cannot use `T = U8`: `U8` is no signed number"
@@ -5717,8 +5716,6 @@ test "apis object box List grown, sorted by a key, and cleared", '''
 Square(side: 3.0) 3
 0
 '''
-  use std.sort
-
   api Shape: Print
     fun area(?@) -> Float
 
@@ -5743,7 +5740,7 @@ Square(side: 3.0) 3
   !shapes.push(^Circle(r: 1.0))
   !shapes.push(^Square(side: 1.0))
   !shapes.push(^Square(side: 0.5))
-  sort.sort_by_key(!shapes, |s| key(s))
+  !shapes.sort_by(|s| key(s))
   print(shapes[0].area(), shapes[1].area(), shapes[2].area(), shapes[3].area())
   last = (!shapes).pop()
   if last as l

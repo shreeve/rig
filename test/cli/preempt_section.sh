@@ -90,7 +90,6 @@ check() {
 }
 
 cat > calls.rig <<'RIG'
-use std.sort
 use std.text
 use std.task
 
@@ -108,8 +107,8 @@ fun work(n: Int) -> Int
   ys = ?xs[1..n / 2]
   for y in ys
     s += y
-  sort.sort_by(!xs[..], |a, b| a % 100 < b % 100)
-  sort.sort(!xs[..])
+  !xs[..].sort_with(|a, b| a % 100 < b % 100)
+  !xs[..].sort()
   m: Map[Int, Int] = Map()
   for i in 0..1000
     !m.put(i, i)

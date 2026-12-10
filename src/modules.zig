@@ -576,7 +576,12 @@ pub const ModuleGraph = struct {
                 try self.stdError(id, at, file, err);
                 return null;
             } orelse {
-                const hint = if (std.mem.eql(u8, comps[0], "iter")) "; a chain counts and sums what it gives: `xs.filter(f).count()`, `(!it).sum()`" else "";
+                const hint = if (std.mem.eql(u8, comps[0], "iter"))
+                    "; a chain counts and sums what it gives: `xs.filter(f).count()`, `(!it).sum()`"
+                else if (std.mem.eql(u8, comps[0], "slices"))
+                    "; a List's, an array's, and a slice's own methods, with no `use`, are `xs.contains(x)`, `xs.index_of(x)`, and `!xs.reverse()`"
+                else
+                    "";
                 try self.dirError(id, at, "the standard library has no module `{s}`{s}", .{ comps[0], hint });
                 return null;
             };

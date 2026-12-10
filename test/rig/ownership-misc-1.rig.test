@@ -1,6 +1,5 @@
 # ownership: the rest of its tests, part 1.
 
-use std.sort
 use std.text
 
 fail "alias capture if expr", "8:5: `count` is captured by the closure, which keeps it for every call, so a binding can't take it; write `+count` for another handle, or `~count` for a weak one", "10:5: `count` is captured by the closure, which keeps it for every call, so a binding can't take it; write `+count` for another handle, or `~count` for a weak one"
@@ -7056,7 +7055,7 @@ test "sigil on a whole path plain forms", release: true, '''
   t = String("abc")
   print((?t[..])[0], (?arr[1..])[0], (?t[1..]).len)
 
-fail "view of a table keeps it viewed", "29:3: cannot change `v` while a read view of it is still in use", "35:4: cannot drop `h` while a read view of it is still in use", "42:3: cannot reassign `o` while a read view of it is still in use", "48:4: cannot drop `b` while a read view of it is still in use", "54:4: cannot drop `b` while a read view of it is still in use", "60:4: cannot drop `h` while a read view of it is still in use", "66:4: cannot drop `v` while a read view of it is still in use", "72:13: cannot change `v` while a write view of it is still in use", errors: 8
+fail "view of a table keeps it viewed", "29:3: cannot change `v` while a read view of it is still in use", "35:4: cannot drop `h` while a read view of it is still in use", "42:3: cannot reassign `o` while a read view of it is still in use", "48:4: cannot drop `b` while a read view of it is still in use", "54:4: cannot drop `b` while a read view of it is still in use", "60:4: cannot drop `h` while a read view of it is still in use", "66:4: cannot drop `v` while a read view of it is still in use", "72:3: cannot change `v` while a write view of it is still in use", errors: 8
   # A view the view table makes (Core §4) keeps what it views in use,
   # whatever rows made it: a List's elements, a handle's value, an
   # optional's value, a box's array, a box's box, a handle's Text, and a
@@ -7128,7 +7127,7 @@ fail "view of a table keeps it viewed", "29:3: cannot change `v` while a read vi
   sub write_elems()
     v: List[Int] = List()
     w = !v
-    sort.sort(!v)
+    !v.sort()
     print(w.len)
 
   vec_elems()
@@ -7183,7 +7182,7 @@ test "views of table rows", '''
     s ?? "none"
 
   sub sort_held(v: !List[Int])
-    sort.sort(!v)
+    !v.sort()
 
   fun sum_held(v: ?List[Int]) -> Int
     total(v)
@@ -7192,7 +7191,7 @@ test "views of table rows", '''
   !v.push(3)
   !v.push(1)
   !v.push(2)
-  sort.sort(!v)
+  !v.sort()
   print(v, total(?v), sum_held(?v))
   !v.push(0)
   sort_held(!v)

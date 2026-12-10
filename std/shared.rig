@@ -50,7 +50,7 @@ pub obj Map[K: Hash + Owned + Sends + Syncs, V: Owned + Sends + Syncs]
 
   # Put `v` under `k` only when `k` is new: true if it did; otherwise
   # `k` and `v` are dropped.
-  pub fun put_new(!@, k: K, v: V) -> Bool
+  pub fun put_if_absent(!@, k: K, v: V) -> Bool
     insert[K, V](?@, <k, <v)
 
   # Put `v` under `k` when `k` is new, and view the value under `k`: `v`,

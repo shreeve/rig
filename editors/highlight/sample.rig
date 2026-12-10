@@ -145,7 +145,7 @@ fun closures(xs: !List[Int]) -> Int
   count = 0
   bump = |!count, n| count += n
   quiet = || print(1)
-  sort.sort_by(!xs, |a, b| a < b)
+  !xs.sort_with(|a, b| a < b)
   m = Map[Int, Int].new(capacity: 16)
   grid = [3 of 0]
   tail = xs[1..]

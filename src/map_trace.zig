@@ -41,7 +41,7 @@ const map_methods = [_]Method{
     .{ .name = "edit", .arity = 2, .op = "get", .key = true, .hit = found },
     .{ .name = "put", .arity = 3, .op = "put", .key = true, .hit = kept },
     .{ .name = "replace", .arity = 3, .op = "put", .key = true, .hit = kept },
-    .{ .name = "put_new", .arity = 3, .op = "put", .key = true, .hit = kept },
+    .{ .name = "put_if_absent", .arity = 3, .op = "put", .key = true, .hit = kept },
     .{ .name = "ensure", .arity = 3, .op = "put", .key = true, .hit = kept },
     .{ .name = "ensure_added", .arity = 3, .op = "put", .key = true, .hit = kept },
     .{ .name = "ensure_with", .arity = 3, .op = "put", .key = true, .hit = kept },

@@ -208,7 +208,6 @@ test "frozen orders by what it reaches", '''
 '''
   # A frozen value's handles order by what they reach, as they compare
   # and hash: `<`, a generic `T: Ord`, and `sort`.
-  use std.sort
 
   fun least[T: Ord](a: ?T, b: ?T) -> Bool
     a < b
@@ -219,7 +218,7 @@ test "frozen orders by what it reaches", '''
   m = *Frozen(5)
   print(a < c, c < a, n < m, least(?n, ?m))
   fs = [*Frozen(String("c")), *Frozen(String("a")), *Frozen(String("b"))]
-  sort.sort(!fs)
+  !fs.sort()
   print(fs[0] < fs[1], fs[1] < fs[2])
 
 fail "frozen orders only an ordered value", "`*Frozen[P]` cannot be ordered", errors: 1

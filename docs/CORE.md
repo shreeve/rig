@@ -1493,7 +1493,7 @@ cannot change `v` while a read view of it is still in use
 
 A slice `x[a..b]` is the same view, of
 part of `x`, and goes unwritten as an argument where `x` does:
-`total(w[1..3])` is `total(?w[1..3])`. *(built)* So `sort.sort(!v)` works on a `List` as it does on an array,
+`total(w[1..3])` is `total(?w[1..3])`. *(built)* So `!v.sort()` works on a `List` as it does on an array,
 and one `fun area(s: ?Shape)` serves a `Shape`, a `^Shape`, and a
 `*Shape`. A `String` gives a `?String`, its bytes, and that is its only
 read view: `?t`, a loop or pattern binding of a `String`, and a generic
@@ -1505,11 +1505,9 @@ it never converts where the text can be written, and nothing converts a
 `?String` to a `Static`. *(built)*
 
 ```rig
-use std.sort
-
 sub main()
   a = [3, 1, 2]
-  sort.sort(!a)
+  !a.sort()
   print(a)
 ```
 
@@ -1567,13 +1565,11 @@ cannot change `t` while a read view of it is still in use
 ```
 
 ```rig
-use std.sort
-
 sub main()
   v: List[Int] = List()
   !v.push(3)
   !v.push(1)
-  sort.sort(!v)
+  !v.sort()
   print(v[0], v[1])
 ```
 
@@ -2051,7 +2047,7 @@ sub main()
 `File` has a `drop` body, so no update makes one: an update would take its fields apart or duplicate it, and a `drop` type has no clone (Core sentence 2); move `f` whole and set the field
 ```
 
-**A list of owners works as a list of plain data does.** `List[String]`, `List[List[Int]]`, and a `List` of objects that each own a string take their elements by move and drop each one once. `swap` and `sort_by` only move elements, so they work for any element; `sort` also needs `<`. *(built)*
+**A list of owners works as a list of plain data does.** `List[String]`, `List[List[Int]]`, and a `List` of objects that each own a string take their elements by move and drop each one once. `swap` and `sort_with` only move elements, so they work for any element; `sort` also needs `<`. *(built)*
 
 **Only a value that copies is duplicated without `+`.** An operation that writes copies of a value it leaves in place, as `copy`, `fill`, `[n of x]`, `List.filled`, and `resize` do, needs an element type that copies (§1). A read view copies, and each copy limits what the view limits. Anything else is rejected, since each copy would be a clone no `+x` wrote (sentences 1 and 2): write a loop that makes each element with `+x`. The element type decides, so `resize` needs one that copies even when it only shrinks; `!xs.keep(n)` shrinks any list. *(built)*
 

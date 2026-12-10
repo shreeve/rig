@@ -7,7 +7,7 @@ test "hash churn", '''
 '''
   # Map and Set against a plain reference, a List of pairs searched in
   # turn, over a long pseudo-random run of puts, takes, gets, edits,
-  # `put_new`s, `ensure`s, `retain`s, and clears, at sizes that cross from a small Map (no table) to a table
+  # `put_if_absent`s, `ensure`s, `retain`s, and clears, at sizes that cross from a small Map (no table) to a table
   # and back after a clear, and with room reserved. After every step the
   # two agree on the length and on every key, and their walks agree in
   # order.
@@ -112,7 +112,7 @@ test "hash churn", '''
           v += 1
           !ref.bump(k)
       else if op < 16
-        return false if (!m).put_new(k, step) != (ref.find(k) == none)
+        return false if (!m).put_if_absent(k, step) != (ref.find(k) == none)
         !ref.put(k, step) if ref.find(k) == none
       else if op < 18
         c = (!m).ensure(k, step)
@@ -636,7 +636,7 @@ test "hash write drops", '''
   g 1
   drop 4
 '''
-  # `put_new` and `ensure` drop the key and value they do not store at
+  # `put_if_absent` and `ensure` drop the key and value they do not store at
   # the call, `ensure_with` does not call `make` for a key already there,
   # and `retain` drops an entry it rejects then.
 
@@ -651,8 +651,8 @@ test "hash write drops", '''
     Res(n: k * 100)
 
   m = Map[Int, Res].new()
-  print(m.len, (!m).put_new(1, Res(n: 1)))
-  print("a", (!m).put_new(1, Res(n: 2)))
+  print(m.len, (!m).put_if_absent(1, Res(n: 1)))
+  print("a", (!m).put_if_absent(1, Res(n: 2)))
   c = (!m).ensure(1, Res(n: 3))
   c.n += 10
   print("b", c.n)
@@ -706,7 +706,7 @@ test "hash writes", '''
   drop 1
 '''
   # Map's writes beyond `put`: `ensure` makes a write view of the value under
-  # a key, putting one first when the key is new; `put_new` puts only a new
+  # a key, putting one first when the key is new; `put_if_absent` puts only a new
   # key, so the first value wins; `edit` then `put` makes a value only for a
   # new key; and `retain` keeps, in order, the entries a closure says to,
   # writing values as it goes and dropping each entry it rejects then.
@@ -737,7 +737,7 @@ test "hash writes", '''
   seen = Map[?String, Int].new()
   order = List[?String]()
   for i in 0..words.len
-    if (!seen).put_new(words[i], i)
+    if (!seen).put_if_absent(words[i], i)
       !order.push(words[i])
   print(order, seen.get("to"), seen.get("be"), seen.len)
 
@@ -933,3 +933,14 @@ bomb "hash reserve past the entry limit", "a Map holds at most 4294967295 entrie
   # The limit is tested before the index is built: no memory is touched.
   m = Map[Int, Int].new(capacity: 5000000000)
   print(m.len)
+
+fail "put_new is put_if_absent on a Map and a HashMap", "3:12: no method `put_new` on type `Map`; it is `put_if_absent(k, v)`", "4:12: no method `put_new` on type `HashMap`; it is `put_if_absent(k, v)`", errors: 2
+  m = Map[Int, Int]()
+  h = HashMap[Int, Int]()
+  print((!m).put_new(1, 2))  # migrate: keep
+  print((!h).put_new(1, 2))  # migrate: keep
+
+test "put_if_absent puts only a new key on a Map and a HashMap", "true false 1 1 true false 1 1"
+  m = Map[Int, Int]()
+  h = HashMap[Int, Int]()
+  print((!m).put_if_absent(1, 1), (!m).put_if_absent(1, 2), m.len, m.get(1) ?? 0, (!h).put_if_absent(1, 1), (!h).put_if_absent(1, 2), h.len, h.get(1) ?? 0)

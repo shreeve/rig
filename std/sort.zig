@@ -1,4 +1,5 @@
-//! `std.sort`: what its sorts need that Rig cannot say in Rig. The one
+//! The List sorts of std's prelude (`!xs.sort()`, `sort_by`,
+//! `sort_with`): what they need that Rig cannot say in Rig. The one
 //! fact about a type, decided where `rig.order` decides how the type
 //! orders; the stable sort's room, memory for elements none of which it
 //! owns; and the stable sort's kernels, the loops that move elements
@@ -17,11 +18,11 @@
 //! §17), so neither copy is dropped.
 //!
 //! The kernels follow driftsort's (Orson Peters and Lukas Bergdoll,
-//! Rust's `slice::sort`); sort.rig has the algorithm. Each checks the
+//! Rust's `slice::sort`); prelude.rig has the algorithm. Each checks the
 //! range it is given and then runs without Zig's safety checks, as
 //! Rust's runs without its bounds checks: every index inside is bounded
 //! by the loop that makes it, whatever `less` answers. Each is `inline`,
-//! so the closure's call, a constant where `sort_by` is inlined into its
+//! so the closure's call, a constant where `sort_with` is inlined into its
 //! caller, is inlined in turn.
 
 const std = @import("std");

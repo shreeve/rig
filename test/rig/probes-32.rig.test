@@ -1,7 +1,5 @@
 # Probes from past reviews and audits, 32 of 41: review-step45-f01_struct_array_copy to review-step45-r2-a14_while_for_forms_rejected.
 
-use std.sort
-
 fail "review-step45-f01 struct array copy", "`s` owns an `S`, which can't be copied by `=`: write `<s` to move it, `+s` to clone it, or `?s` to view it"
   # an object holding an array of Text is owning: bare copy must be rejected
   obj S
@@ -58,10 +56,10 @@ test "review-step45-f06 sort by owners", '''
   !v.push(String("a"))
   !v.push(String("ccc"))
   !v.push(String("bb"))
-  sort.sort_by(!v, longer)
+  !v.sort_with(longer)
   print(v[0], v[1], v[2], v.len)
   a = [^P(n: 1), ^P(n: 3), ^P(n: 2)]
-  sort.sort_by(!a, |x, y| bigger(x, y))
+  !a.sort_with(|x, y| bigger(x, y))
   print(a[0].n, a[1].n, a[2].n)
 
 fail "review-step45-f07 slice of vec then push", "cannot change `v` while a read view of it is still in use"

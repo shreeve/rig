@@ -31,7 +31,7 @@ Three things that model cannot do alone:
 3. One list cannot hold values of different types behind one interface.
 
 Closures, enums with payloads, and objects of `*fun` fields cover much
-of this today: `sort_by(?xs, |a, b| ...)` orders by anything, an enum
+of this today: `!xs.sort_with(|a, b| ...)` orders by anything, an enum
 holds a closed set of kinds, and an object of owned closures is a
 hand-written table of methods. So the design is built in stages, the
 smallest first, each when a program needed it.
@@ -382,8 +382,8 @@ arguments do not cross; a channel send, an actor's argument, and
 **std.** `Map[K: Hash, V]` and `Set[K: Hash]`, with the bound
 implied wherever the type is named; `sort`, `search`, `lower_bound`,
 `min`, `max`, `clamp` take `T: Ord`; `contains` and `index_of` take
-`T: Eq`; `abs` takes `T: Signed + Ord`. `sort_by` stays unbounded, and
-`sort_by_key` joins it. `BigInt` provides `Eq`, `Ord`, and `Hash`, with
+`T: Eq`; `abs` takes `T: Signed + Ord`. `sort_with` stays unbounded, and
+`sort_by` takes `K: Ord` of its key. `BigInt` provides `Eq`, `Ord`, and `Hash`, with
 its own `order`. Counting and summing any iterator wait for `Iter`, in
 Stage 3.
 

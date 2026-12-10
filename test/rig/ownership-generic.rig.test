@@ -2125,9 +2125,7 @@ test "generic value from a viewed parameter's element", "a-long-text-on-the-heap
   print(p.vs[0])
 
 test "generic value as a sort key that views", "al"
-  # `sort_by_key`'s keys view elements of the List it was given.
-
-  use std.sort
+  # `sort_by`'s keys view elements of the List it was given.
 
   obj Person
     name: String
@@ -2136,5 +2134,5 @@ test "generic value as a sort key that views", "al"
   v: List[Person] = List()
   !v.push(Person(name: String("bo"), age: 3))
   !v.push(Person(name: String("al"), age: 4))
-  sort.sort_by_key(!v, |p| ?p.name)
+  !v.sort_by(|p| ?p.name)
   print(v[0].name)

@@ -20,7 +20,7 @@ obj Key: Eq + Hash
         mine = +mm
         kk = +@k
         j = !kk.add(1)
-        _ = !mine.put_new(Key(n: 1000 + j, m: none, k: +kk), 1)
+        _ = !mine.put_if_absent(Key(n: 1000 + j, m: none, k: +kk), 1)
     @n == other.n
 
   sub hash_into(?@, h: !Hasher)
@@ -29,9 +29,9 @@ obj Key: Eq + Hash
 sub main()
   k = *Cell(0)
   m = shared.Map[Key, Int].new()
-  _ = !m.put_new(Key(n: 1, m: +m, k: +k), 10)
+  _ = !m.put_if_absent(Key(n: 1, m: +m, k: +k), 10)
   warn("first put")
-  _ = !m.put_new(Key(n: 2, m: none, k: +k), 20)
+  _ = !m.put_if_absent(Key(n: 2, m: none, k: +k), 20)
   print("done", m.len())
 EOF2
 

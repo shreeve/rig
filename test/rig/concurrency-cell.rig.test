@@ -447,12 +447,12 @@ test "cell views breaker ensure view across a task", seeds: 20, "first-value-lon
 
   sub fill(m: *shared.Map[Int, String], from: Int)
     for i in from..from + 20000
-      _ = !m.put_new(i, String("v"))
+      _ = !m.put_if_absent(i, String("v"))
 
   m = shared.Map[Int, String].new()
   r = !m.ensure(1, String("first-value-long-enough-for-heap"))
   t = fill(+m, 2)&
-  _ = !m.put_new(30000, String("w"))
+  _ = !m.put_if_absent(30000, String("w"))
   >t
   print(r, m.len())
 

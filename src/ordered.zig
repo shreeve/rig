@@ -889,9 +889,9 @@ fn Ordered(comptime K: type, comptime V: type) type {
             return rt.pack(rt.Opt(V), null);
         }
 
-        /// `put_new(!@, k: K, v: V) -> Bool`: `v` under `k` only when `k`
+        /// `put_if_absent(!@, k: K, v: V) -> Bool`: `v` under `k` only when `k`
         /// is new; otherwise both are dropped.
-        pub inline fn put_new(self: *Self, k: K, v: V) bool {
+        pub inline fn put_if_absent(self: *Self, k: K, v: V) bool {
             var kk = k;
             var vv = v;
             const h = hashKey(rt.readView(&kk));
@@ -904,9 +904,9 @@ fn Ordered(comptime K: type, comptime V: type) type {
             return true;
         }
 
-        /// `add(!@, k: K) -> Bool`: a Set's `put_new`.
+        /// `add(!@, k: K) -> Bool`: a Set's `put_if_absent`.
         pub inline fn add(self: *Self, k: K) bool {
-            return self.put_new(k, {});
+            return self.put_if_absent(k, {});
         }
 
         /// `ensure(!@, k: K, v: V) -> Int`: the entry of `k`, made of `k`

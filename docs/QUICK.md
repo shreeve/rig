@@ -168,7 +168,8 @@ joins sets.
 repeats until a `break`, and is the one loop that gives one:
 `r = loop` ... `break v`. No loop has an `else`, and `??` takes one
 value or a jump, `o ?? return`, never a block. A search is a chain,
-`xs.find(|x| x > 3) ?? 0`, or `xs.index_of(x)` on a List.
+`xs.find(|x| x > 3) ?? 0`, or `xs.index_of(x)` and `xs.contains(x)` on a
+List, an array, or a slice.
 
 **Closures.** `|+n, x| x + n` names how it holds each outer value: `+n`
 copies or clones it, `?n` and `!n` make views of it, `<n` takes it, `~n` holds
@@ -212,7 +213,8 @@ back, across from `prev`.
 read parameter (`print(w[1..3])`);
 `String(a, b)` builds text the same way, and text has its methods with
 no `use`: `s.trim()`, `s.contains(x)`, `for part in s.split(",")`,
-`s.index_of(x)`, `s.replace(old, new)`, and a List's `parts.join(", ")`;
+`s.index_of(x)`, `s.replace(old, new)`, and a List has
+`parts.join(", ")`, `!xs.sort()`, `!xs.sort_by(key)`, `!xs.sort_with(less)`, and `!xs.reverse()`;
 `$size(T)`, `$align(T)`, and
 `$name(T)` describe a type, and `$embed("data.bin")` is a file's bytes,
 read when the program is compiled.

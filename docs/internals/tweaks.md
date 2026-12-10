@@ -101,9 +101,9 @@ each part.
 | A large embedded run is mapped from the executable instead of copied in a macOS release build | Trig zod3 peak memory 68.8 MiB down to 59.3 MiB on Mac | `src/alloc.zig` `mapRun` | [#1008](https://github.com/shreeve/rig/pull/1008) |
 | A large embedded run added to an empty List is mapped from the executable instead of copied, on Linux | Trig mitt 17.3% fewer cycles on pup (ceiling build) | `src/alloc.zig` `mapRun` | [#968](https://github.com/shreeve/rig/pull/968) |
 | List.clone of plain data copies once with one memcpy instead of cloning each slot | cloning 1,000-element List[Int] 5M times: 0.45 s, was 1.33 s on Mac | `src/runtime.zig` `fromSlice` | [#902](https://github.com/shreeve/rig/pull/902) |
-| slices.reverse swaps over half the length with proven indexes, so no bounds checks run | fannkuchredux 9% fewer cycles on Mac and pup | `std/slices.rig` `reverse` | [#777](https://github.com/shreeve/rig/pull/777) |
+| reverse swaps over half the length with proven indexes, so no bounds checks run | fannkuchredux 9% fewer cycles on Mac and pup | `std/prelude.rig` `List.reverse` | [#777](https://github.com/shreeve/rig/pull/777) |
 | xs.prefetch(i) asks for an element ahead of its read, with no range test | branchy lookups 46.8 ns to 11.5 ns on Mac | `src/runtime.zig` `prefetch` | [#730](https://github.com/shreeve/rig/pull/730) |
-| List.swap_remove removes an element by moving the last one into the gap | remove(0) 63 us against swap_remove 4 ns on 100k objects | `src/runtime.zig` `swap_remove` | [#720](https://github.com/shreeve/rig/pull/720) |
+| List.swap_remove_at removes an element by moving the last one into the gap | remove(0) 63 us against swap_remove_at 4 ns on 100k objects | `src/runtime.zig` `swap_remove_at` | [#720](https://github.com/shreeve/rig/pull/720) |
 | Reading a length makes no test, since lengths are at most 2^62-1 by construction | ts-pattern 1.4% faster, zod3 2.9% faster on pup | `src/runtime.zig` `lenOf` | [#538](https://github.com/shreeve/rig/pull/538) |
 | Table[T, n] and Slot[n]: indexes with no bounds test, backed by lazily mapped memory | ts-pattern about 3% faster in a stand-in build | `src/table.zig` `Slot` | [#536](https://github.com/shreeve/rig/pull/536) |
 | List[T, inline: n] keeps its first n elements inside the List and allocates only past them | 10M short Int Lists: 89 ms to 27 ms | `src/runtime.zig` `ListOf` | [#496](https://github.com/shreeve/rig/pull/496) |
@@ -191,8 +191,8 @@ each part.
 | What it does | Gain | Code | PR |
 |---|---|---|---|
 | Integer sort uses ipnsort in a Zig kernel that still yields to other tasks | fork qsort one worker 15% faster on Mac; Int sorts 1.65-12.6x faster | `std/sort.zig` `unstable_int` | [#1145](https://github.com/shreeve/rig/pull/1145) |
-| sort_by uses driftsort (stable quicksort plus lazy merges), and text compares eight bytes at a time | random records 2^20 from 52.04 to 15.28 ns per element on Mac | `std/sort.rig` `sort_by` | [#1116](https://github.com/shreeve/rig/pull/1116) |
-| sort uses pattern-defeating quicksort when equal elements are identical, and swaps small elements as whole values | random Ints 10.3x faster at 4M elements on Mac | `std/sort.rig` `pdq` | [#1106](https://github.com/shreeve/rig/pull/1106) |
+| sort_by uses driftsort (stable quicksort plus lazy merges), and text compares eight bytes at a time | random records 2^20 from 52.04 to 15.28 ns per element on Mac | `std/prelude.rig` `List.sort_with` | [#1116](https://github.com/shreeve/rig/pull/1116) |
+| sort uses pattern-defeating quicksort when equal elements are identical, and swaps small elements as whole values | random Ints 10.3x faster at 4M elements on Mac | `std/prelude.rig` `pdq` | [#1106](https://github.com/shreeve/rig/pull/1106) |
 | On x86-64, ChaCha20-Poly1305 over 192 bytes runs Poly1305 on 64-bit limbs, one block at a time | 8192 B seal 3,093 ns against 4,222 ns on pup | `std/crypto/aead.rig` `run_long` | [#814](https://github.com/shreeve/rig/pull/814) |
 | An object of integers hashes its words two at a time with one folded multiply per pair | two-word keys: hit 17.1% faster on bench/hash | `src/runtime.zig` `hashWords` | [#711](https://github.com/shreeve/rig/pull/711) |
 
