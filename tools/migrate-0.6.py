@@ -280,7 +280,11 @@ class Source:
         self.comment = [False] * len(text)
         self.mask = code_mask(text, self.kind == "md", self.comment)
         self.unit = unit_lines(self.lines, self.kind)
-        self.units = sorted({u for u in self.unit if u is not None and u != SHARED})
+        self.of = {}
+        for k, u in enumerate(self.unit):
+            self.of.setdefault(u, []).append(k)
+        self.units = sorted(u for u in self.of if u is not None and u != SHARED)
+        self.compiled, self.rebound, self.used = {}, {}, None
 
     def line_of(self, at):
         lo, hi = 0, len(self.starts) - 1
@@ -298,18 +302,27 @@ class Source:
     def code(self, at):
         return 0 <= at < len(self.mask) and self.mask[at]
 
+    def body(self, u):
+        """The indexes of program `u`'s own lines."""
+        return self.of.get(u, [])
+
     def lines_of(self, u):
         """The indexes of program `u`'s lines, a test file's margin uses
         among them."""
-        return [k for k, v in enumerate(self.unit) if v == u or (v == SHARED and u != SHARED)]
-
-    def body(self, u):
-        return [k for k, v in enumerate(self.unit) if v == u]
+        return sorted(self.body(u) + (self.body(SHARED) if u != SHARED else []))
 
     def finditer(self, pattern, u=None):
         """The matches of `pattern` that start in code, in program `u`
-        when one is given."""
-        for m in re.finditer(pattern, self.text):
+        when one is given (whose lines run from its first to its last)."""
+        rx = self.compiled.get(pattern) or self.compiled.setdefault(pattern, re.compile(pattern))
+        if u is None:
+            start, end = 0, len(self.text)
+        else:
+            lines = self.body(u)
+            if not lines:
+                return
+            start, end = self.starts[lines[0]], self.starts[lines[-1]] + len(self.lines[lines[-1]])
+        for m in rx.finditer(self.text, start, end):
             if self.code(m.start()) and (u is None or self.unit_at(m.start()) == u):
                 yield m
 
@@ -318,14 +331,16 @@ USE = re.compile(r"^([ \t]*)use[ \t]+(std(?:\.\w+)+)(?:[ \t]+as[ \t]+(\w+))?[ \t
 
 
 def uses(src, u):
-    """The `use std...` lines of program `u`, as (line index, module,
-    the name it binds)."""
-    out = []
-    for k in src.lines_of(u):
-        m = USE.match(src.lines[k])
-        if m and src.code(src.starts[k] + len(m.group(1))):
-            out.append((k, m.group(2), m.group(3) or m.group(2).rsplit(".", 1)[1]))
-    return out
+    """The `use std...` lines of program `u`, a test file's margin ones
+    among them, as (line index, module, the name it binds)."""
+    if src.used is None:
+        src.used = {}
+        for k, line in enumerate(src.lines):
+            m = USE.match(line)
+            if m and src.code(src.starts[k] + len(m.group(1))):
+                src.used.setdefault(src.unit[k], []).append((k, m.group(2), m.group(3) or m.group(2).rsplit(".", 1)[1]))
+    own = src.used.get(u, [])
+    return own + src.used.get(SHARED, []) if u != SHARED else own
 
 
 def bindings(src, u):
@@ -352,20 +367,22 @@ def home_module(path):
 def rebinds(src, u, name):
     """Whether program `u` also takes `name` as a local, a parameter, a
     loop's or closure's binding, or an `as` binding."""
-    n = re.escape(name)
-    patterns = [
-        r"(?m)^[ \t]*" + n + r"[ \t]*(?:=(?!=)|:(?!:)[^\n=]*=(?!=)|,)",
-        r"\bfor[ \t]+(?:[\w \t]*,[ \t]*)?" + n + r"\b[^\n]*\bin\b",
-        r"\|[ \t]*(?:[!?<]?\w+[ \t]*,[ \t]*)*[!?<]?" + n + r"[ \t]*(?:,[^|\n]*)?\|",
-        r"\bas[ \t]+" + n + r"\b",
-        r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub)\b[^\n]*[(,][ \t]*" + n + r"[ \t]*:(?!:)",
-    ]
-    for p in patterns:
-        for m in src.finditer(p, u):
-            line = src.lines[src.line_of(m.start())]
-            if not USE.match(line):
-                return True
-    return False
+    if name not in src.rebound:
+        n = re.escape(name)
+        patterns = [
+            r"(?m)^[ \t]*" + n + r"[ \t]*(?:=(?!=)|:(?!:)[^\n=]*=(?!=)|,)",
+            r"\bfor[ \t]+(?:[\w \t]*,[ \t]*)?" + n + r"\b[^\n]*\bin\b",
+            r"\|[ \t]*(?:[!?<]?\w+[ \t]*,[ \t]*)*[!?<]?" + n + r"[ \t]*(?:,[^|\n]*)?\|",
+            r"\bas[ \t]+" + n + r"\b",
+            r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub)\b[^\n]*[(,][ \t]*" + n + r"[ \t]*:(?!:)",
+        ]
+        found = set()
+        for p in patterns:
+            for m in src.finditer(p):
+                if not USE.match(src.lines[src.line_of(m.start())]):
+                    found.add(src.unit_at(m.start()))
+        src.rebound[name] = found
+    return u in src.rebound[name]
 
 
 def apply_edits(text, edits):
