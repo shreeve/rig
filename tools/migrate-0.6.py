@@ -18,11 +18,12 @@ as A` lines: a rule rewrites `A.name` only where `A` is bound to the
 std module the rule is for (`m.workers(` for `use std.task as m`), and
 where the program also takes `A` as a local or a parameter, it prints a
 CHECK line at each rewrite. A rule that would add a `use` whose name
-the program already gives to another module, a local, a parameter, or a
-function prints MANUAL instead.
+the program already gives to another module, a local, a parameter, a
+function, or a type prints MANUAL instead.
 
 A line that ends with the comment `# migrate: keep` is left as it is:
-the old spellings a test of their errors must hold, say. A file may end
+the old spellings a test of their errors must hold, say. A call that
+runs over lines is left whole when any of its lines is kept. A file may end
 its lines with CRLF and open with a byte order mark; the lines the tool
 adds end as the file's do (with LF in a file that mixes the two). The rules, in order:
 
@@ -34,7 +35,15 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             `task.set_worker_count`, `target.debug` -> `target.is_debug`,
             `target.has` -> `target.has_feature`.
 
-  errors    (a hook: the error sets' names, which later 0.6 changes add)
+  errors    each module's error set is its `Error`: `file.FileError` ->
+            `file.Error` (`f.Error` for `use std.file as f`), and likewise
+            `net.NetError`, `json.JsonError`, and `task.Stop`. A bare
+            `FileError`, `NetError`, or `JsonError` becomes `file.Error`
+            and the rest, and a program that binds no std.file gets `use
+            std.file`; one that declares its own `FileError` keeps it.
+            Inside the module that declares it, the set is plain `Error`
+            (`Stop` too, in std.task). A `use std.file.FileError` is
+            MANUAL.
 
   makers    static functions renamed, in this order, so that no call is
             rewritten twice (a call may span lines): `Random.new()` -> `Random.from_os()`, then
@@ -112,9 +121,15 @@ STATICS = [
     ("std.bigint", "parse", "BigInt", "base", "0"),
 ]
 
-# Rule `errors` (a hook): an error set renamed, by module: old name ->
-# new member name (`FileError` -> `Error`, so `file.Error`).
-ERROR_SETS = {}
+# Rule `errors`: an error set renamed, by module: old name -> (new name,
+# whether a bare old name outside the module is the set's). `FileError`
+# -> `Error`, so `file.Error`; a bare `Stop` is std.task's only inside it.
+ERROR_SETS = {
+    "std.file": {"FileError": ("Error", True)},
+    "std.net": {"NetError": ("Error", True)},
+    "std.json": {"JsonError": ("Error", True)},
+    "std.task": {"Stop": ("Error", False)},
+}
 
 # Rule `subject` (a hook): `m.f(x, rest)` -> `x.g(rest)`, by module:
 # old function -> new method.
@@ -320,6 +335,12 @@ class Source:
                 hi = mid - 1
         return lo
 
+    def kept_between(self, start, end):
+        """Whether a line from the one `start` is on to the one `end` is
+        on is kept: a call that runs over lines is left whole when one of
+        its lines is."""
+        return any(k in self.kept for k in range(self.line_of(start), self.line_of(end) + 1))
+
     def unit_at(self, at):
         return self.unit[self.line_of(at)]
 
@@ -383,7 +404,7 @@ def taken(src, u, name, module):
     if bound is not None and bound != module:
         return f"module `{bound}`"
     if bound is None and rebinds(src, u, name):
-        return "a local, a constant, a parameter, or a function of its own"
+        return "a local, a constant, a parameter, a function, or a type of its own"
     return None
 
 
@@ -405,8 +426,8 @@ def home_module(path):
 
 def rebinds(src, u, name):
     """Whether program `u` also takes `name` as a local, a constant, a
-    parameter, a loop's or closure's binding, an `as` binding, or a
-    function's name."""
+    parameter, a loop's or closure's binding, an `as` binding, or the
+    name of a function or a type of its own."""
     if name not in src.rebound:
         n = re.escape(name)
         patterns = [
@@ -415,7 +436,7 @@ def rebinds(src, u, name):
             r"\|[ \t]*(?:[!?<]?\w+[ \t]*,[ \t]*)*[!?<]?" + n + r"[ \t]*(?:,[^|\n]*)?\|",
             r"\bas[ \t]+" + n + r"\b",
             r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub)\b[^\n]*[(,][ \t]*" + n + r"[ \t]*:(?!:)",
-            r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub)[ \t]+" + n + r"\b",
+            r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub|enum|obj|type|api|error|actor)[ \t]+" + n + r"\b",
         ]
         found = set()
         for p in patterns:
@@ -426,11 +447,12 @@ def rebinds(src, u, name):
     return u in src.rebound[name]
 
 
-def apply_edits(text, edits):
-    """`text` with each (start, end, replacement) made, none overlapping."""
-    out, last = [], 0
+def apply_edits(src, edits):
+    """`src`'s text with each (start, end, replacement) made, none
+    overlapping, except one that touches a kept line."""
+    text, out, last = src.text, [], 0
     for start, end, new in sorted(edits):
-        if start < last:
+        if start < last or src.kept_between(start, end):
             continue
         out.append(text[last:start])
         out.append(new)
@@ -507,14 +529,66 @@ def members(path, text, notes):
         module, _, last = m.group(2).rpartition(".")
         if last in MEMBERS.get(module, {}):
             note(notes, "MANUAL", src, src.starts[k], f"`use {m.group(2)}` names no module: write `use {module}`, then `{module.rsplit('.', 1)[1]}.{MEMBERS[module][last]}`")
-    return apply_edits(text, edits)
+    return apply_edits(src, edits)
 
 
 def errors(path, text, notes):
-    """A hook for the error sets' names: a qualified use, `file.FileError`
-    -> `file.Error` by ERROR_SETS; a bare one -> `<alias>.Error`, with a
-    `use` added; `Error` in the module that declares it; MANUAL for a
-    member import. Empty until a later 0.6 change fills ERROR_SETS."""
+    """The error sets' names: a qualified use, `file.FileError` ->
+    `file.Error` by ERROR_SETS; a bare one -> `<alias>.Error`, with the
+    `use` the program then needs; `Error` in the module that declares it;
+    MANUAL for a member import."""
+    src = Source(path, text)
+    home = home_module(path)
+    edits, adds = [], {}
+    for u in src.units:
+        bound = bindings(src, u)
+        for alias, module in list(bound.items()):
+            table = ERROR_SETS.get(module)
+            if not table:
+                continue
+            checked = rebinds(src, u, alias)
+            pattern = r"(?<![\w.@$])" + re.escape(alias) + r"\.(" + "|".join(map(re.escape, table)) + r")\b"
+            for m in src.finditer(pattern, u):
+                new = table[m.group(1)][0]
+                edits.append((m.start(1), m.end(1), new))
+                if checked:
+                    note(notes, "CHECK", src, m.start(), f"`{alias}.{new}` is std's only where no local or parameter `{alias}` is in scope")
+        for module, table in ERROR_SETS.items():
+            for old, (new, bare) in table.items():
+                if home != module and (not bare or declares(src, u, old)):
+                    continue
+                hits = list(src.finditer(r"(?<![\w.@$])" + re.escape(old) + r"\b", u))
+                if not hits:
+                    continue
+                if home == module:
+                    edits.extend((m.start(), m.end(), new) for m in hits)
+                    continue
+                alias = next((a for a, m in bound.items() if m == module), None)
+                if alias is None:
+                    alias = module.rsplit(".", 1)[1]
+                    other = taken(src, u, alias, module)
+                    if other:
+                        note(notes, "MANUAL", src, hits[0].start(), f"`{old}` is `{alias}.{new}` of `use {module}`, and this program gives `{alias}` to {other}: add `use {module} as other`, then write `other.{new}`")
+                        continue
+                    adds.setdefault(u, []).append(module)
+                    bound[alias] = module
+                checked = rebinds(src, u, alias)
+                for m in hits:
+                    edits.append((m.start(), m.end(), f"{alias}.{new}"))
+                    if checked:
+                        note(notes, "CHECK", src, m.start(), f"`{alias}.{new}` is std's only where no local or parameter `{alias}` is in scope")
+    # A `use std.M.Name` of a renamed set binds no module.
+    for k, line in enumerate(src.lines):
+        m = USE.match(line)
+        if not m or not src.code(src.starts[k] + len(m.group(1))) or k in src.kept:
+            continue
+        module, _, last = m.group(2).rpartition(".")
+        if last in ERROR_SETS.get(module, {}):
+            note(notes, "MANUAL", src, src.starts[k], f"`use {m.group(2)}` names no module: write `use {module}`, then `{module.rsplit('.', 1)[1]}.{ERROR_SETS[module][last][0]}`")
+    text = apply_edits(src, edits)
+    for u in sorted(adds, reverse=True):
+        for module in adds[u]:
+            text = add_use(Source(path, text), u, module)
     return text
 
 
@@ -533,10 +607,12 @@ def makers(path, text, notes):
                     found = call_args(src, m.start(2))
                     if empty and (found is None or found[1]):
                         continue
+                    if found and src.kept_between(m.start(), found[0]):
+                        continue
                     edits.append((m.start(1), m.end(1), new))
                     if checked:
                         note(notes, "CHECK", src, m.start(), f"`{alias}.{owner}.{new}` is std's only where no local or parameter `{alias}` is in scope")
-        text = apply_edits(text, edits)
+        text = apply_edits(src, edits)
     for module, old, owner, keyword, value in STATICS:
         src = Source(path, text)
         edits = []
@@ -550,6 +626,8 @@ def makers(path, text, notes):
                         note(notes, "MANUAL", src, m.start(), f"the call `{alias}.{old}(` has no `)` the tool can find: write `{alias}.{owner}.{old}(..., {keyword}: {value})`")
                         continue
                     close, args = found
+                    if src.kept_between(m.start(), close):
+                        continue
                     if len(args) > 1 and keyword_of(src, args[1])[0] is None:
                         note(notes, "MANUAL", src, m.start(), f"`{alias}.{old}` is given a second argument by position: write `{alias}.{owner}.{old}(s, {keyword}: ...)`")
                         continue
@@ -563,7 +641,7 @@ def makers(path, text, notes):
                         edits.append((end, end, f", {keyword}: {value}"))
                     if checked:
                         note(notes, "CHECK", src, m.start(), f"`{alias}.{owner}.{old}` is std's only where no local or parameter `{alias}` is in scope")
-        text = apply_edits(text, edits)
+        text = apply_edits(src, edits)
     return text
 
 
@@ -597,7 +675,7 @@ def keywords(path, text, notes):
             own = [n for n in names if declares_fun(src, u, n)]
             for m in src.finditer(pattern, u):
                 found = call_args(src, m.start(2))
-                if found is None:
+                if found is None or src.kept_between(m.start(), found[0]):
                     continue
                 for a in found[1]:
                     name, at = keyword_of(src, a)
@@ -607,7 +685,7 @@ def keywords(path, text, notes):
                         note(notes, "MANUAL", src, at, f"`{old}:` is `{new}:` on std's `{m.group(1)}`, and this program declares a `{own[0]}` of its own: rename it where the call is std's")
                         continue
                     edits.append((at, at + len(old), new))
-    return apply_edits(text, edits)
+    return apply_edits(src, edits)
 
 
 def declares_fun(src, u, name):
@@ -656,7 +734,7 @@ def prelude(path, text, notes):
                 edits.append((m.start(), m.start(), alias + "."))
                 if checked:
                     note(notes, "CHECK", src, m.start(), f"`{alias}.{name}` is std's only where no local or parameter `{alias}` is in scope")
-    text = apply_edits(text, edits)
+    text = apply_edits(src, edits)
     for u in sorted(adds, reverse=True):
         text = add_use(Source(path, text), u, "std.target")
     return text

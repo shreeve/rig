@@ -408,7 +408,7 @@ expect_has "$(cat r2/bom2.rig)" $'# A comment.\n\nuse std.target\n\nfun f(o: tar
 expect_eq "$(cat r2/mixed.rig)" "$(printf 'use std.task\r\nuse std.target\n\nsub main()\n  print(task.set_worker_count(2), target.is_debug)\n')" "a file of mixed line ends keeps each line's"
 expect_has "$out2" "MANUAL r2/own/main.rig:3: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to module \`target\`" "a module of the program's own named target"
 expect_has "$out2" "MANUAL r2/asname.rig:3: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to module \`std.os\`" "another module named target"
-expect_has "$out2" "MANUAL r2/local.rig:4: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, or a function of its own" "a function named target"
+expect_has "$out2" "MANUAL r2/local.rig:4: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, a function, or a type of its own" "a function named target"
 expect_has "$(cat r2/own/main.rig)" "fun f(o: Os) -> Bool" "a program's own target is left"
 expect_has "$out2" "MANUAL r2/seal.rig:11: \`header:\` is \`aad:\` on std's \`seal\`, and this program declares a \`seal\` of its own" "a seal of the program's own"
 expect_has "$(cat r2/seal.rig)" "b.seal(header: 3)" "a seal of the program's own is left"
@@ -425,3 +425,133 @@ expect_has "$out2" "CHECK r2/doc.md:1: the rules changed this block, which is re
 [[ "$out2" == *"CHECK r2/doc.md:13"* ]] && fail "a block that is not rejected gets a CHECK"
 again2=$(python3 "$M" r2 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again2" "0 files would change" "a second run over round two changes nothing"
+
+# Round three: the error sets are their modules' `Error`. A qualified
+# name follows the program's alias; a bare one gets the module's name,
+# and the `use` when the program has none; inside the module itself it
+# is plain `Error`. A kept line stops a call that ends on it, and a type
+# named as a module takes the name.
+mkdir -p r3/std
+cat >r3/errs.rig <<'EOF'
+use std.file as f
+use std.json
+use std.task
+
+error Job
+  late
+
+error L = Job | task.Stop
+
+fun read(n: Int) -> Int!f.FileError
+  return f.FileError.not_found if n == 0
+  n
+
+fun first(e: FileError) -> Bool
+  e == f.FileError.not_found
+
+sub main()
+  s: task.Stop = .canceled
+  n: NetError = .refused
+  j: json.JsonError? = none
+  x = read(0) catch -1
+  print(s, n, j, x, first(.not_found), Job.late, "FileError")
+EOF
+cat >want-errs.rig <<'EOF'
+use std.file as f
+use std.json
+use std.net
+use std.task
+
+error Job
+  late
+
+error L = Job | task.Error
+
+fun read(n: Int) -> Int!f.Error
+  return f.Error.not_found if n == 0
+  n
+
+fun first(e: f.Error) -> Bool
+  e == f.Error.not_found
+
+sub main()
+  s: task.Error = .canceled
+  n: net.Error = .refused
+  j: json.Error? = none
+  x = read(0) catch -1
+  print(s, n, j, x, first(.not_found), Job.late, "FileError")
+EOF
+printf '' >r3/std/prelude.rig
+cat >r3/std/file.rig <<'EOF'
+use std.task
+
+pub error FileError
+  not_found
+
+pub sub touch(n: Int)!(FileError | task.Stop)
+  return FileError.not_found if n == 0
+EOF
+cat >r3/std/task.rig <<'EOF'
+pub error Stop
+  canceled
+
+pub sub check()!Stop
+  return Stop.canceled
+EOF
+cat >r3/member.rig <<'EOF'
+use std.file.FileError
+
+sub main()
+  print(FileError.not_found)
+EOF
+cat >r3/taken.rig <<'EOF'
+fun net() -> Int
+  1
+
+fun f(e: NetError) -> Bool
+  true
+EOF
+cat >r3/own.rig <<'EOF'
+error FileError
+  gone
+
+enum Light
+  go
+  Stop
+
+sub main()
+  print(FileError.gone, Light.Stop)
+EOF
+cat >r3/kept.rig <<'EOF'
+use std.bigint
+
+sub main()
+  a = bigint.parse(
+    "ff") # migrate: keep
+  print(a)
+EOF
+cat >r3/typed.rig <<'EOF'
+error target
+  gone
+
+obj file
+  n: Int
+
+fun f(o: Os, e: FileError) -> Bool
+  true
+EOF
+out3=$(python3 "$M" --apply r3 2>&1)
+cmp -s r3/errs.rig want-errs.rig || fail "r3/errs.rig: $(diff r3/errs.rig want-errs.rig)"
+expect_eq "$(cat r3/std/file.rig)" "$(printf 'use std.task\n\npub error Error\n  not_found\n\npub sub touch(n: Int)!(Error | task.Error)\n  return Error.not_found if n == 0')" "inside std.file, its set is Error"
+expect_eq "$(cat r3/std/task.rig)" "$(printf 'pub error Error\n  canceled\n\npub sub check()!Error\n  return Error.canceled')" "inside std.task, its set is Error"
+expect_has "$out3" "MANUAL r3/member.rig:1: \`use std.file.FileError\` names no module: write \`use std.file\`, then \`file.Error\`" "a use of a set"
+expect_has "$out3" "MANUAL r3/taken.rig:4: \`NetError\` is \`net.Error\` of \`use std.net\`, and this program gives \`net\` to a local, a constant, a parameter, a function, or a type of its own" "a function named net"
+expect_has "$(cat r3/taken.rig)" "fun f(e: NetError) -> Bool" "a set whose module's name is taken is left"
+expect_has "$(cat r3/own.rig)" "print(FileError.gone, Light.Stop)" "a program's own FileError, and a Stop not std.task's"
+expect_has "$(cat r3/kept.rig)" $'a = bigint.parse(\n    "ff") # migrate: keep' "a call whose last line is kept"
+expect_has "$out3" "MANUAL r3/typed.rig:7: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, a function, or a type of its own" "an error set named target"
+expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`use std.file\`, and this program gives \`file\` to a local, a constant, a parameter, a function, or a type of its own" "an object named file"
+(cd r3 && "$RIG" run errs.rig) >run-errs.txt 2>&1 || fail "r3/errs.rig: $(cat run-errs.txt)"
+expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused none -1 true Job.late FileError" "the migrated error sets program"
+again3=$(python3 "$M" r3 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again3" "0 files would change" "a second run over round three changes nothing"
