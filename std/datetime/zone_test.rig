@@ -56,6 +56,21 @@ test "Test/Morocco at the first and last instants"
 
 # A time on the clock in a zone of the test table, each way it can be
 # resolved, as text.
+# A duration form's conversion that fails, inside the module that is the
+# root here, fails with the root's own set, as a member returned
+# directly does: `Error.range`, which a match on it names.
+fun huge() -> Float
+  1.0e300
+
+test "a duration form's failure is the module's own Error"
+  out = String()
+  Instant.min().add(huge()) catch |e|
+    !out.add(`{e}`)
+    match e
+      Error.range => !out.add(" matched")
+      _ => !out.add(" other")
+  out == "Error.range matched"
+
 fun resolved_text(dt: DateTime, tz: TimeZone) -> String
   out = String()
   for how in [Resolve.compatible, Resolve.earlier, Resolve.later, Resolve.reject]

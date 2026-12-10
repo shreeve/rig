@@ -352,3 +352,11 @@ fail "renamed time names through an alias", "4:11: no member `monotonic` in modu
   m: clock.Monotonic? = none  # migrate: keep
   e: clock.TimeError = clock.Error.range  # migrate: keep
   print(s, m, e)
+
+fail "removed time names through an alias", "4:11: no member `now` in module `clock`; for timing, `clock.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `clock.Duration`; for the date and time, `datetime.Timestamp.now()` reads the wall clock", "5:10: no type `Instant` in module `clock`; a reading of the monotonic clock is a `clock.Stopwatch`, from `clock.Stopwatch.start()` or `clock.Stopwatch.at(d)`"
+  use std.time as clock
+
+  # The hints for names 0.3 removed name the program's name too.
+  s = clock.now()
+  m: clock.Instant? = none
+  print(s, m)

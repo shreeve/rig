@@ -5294,7 +5294,7 @@ fails the same way every time:
 
 - the tasks run on one thread, and a seed picks which ready task runs
   next, and whether a long loop lets another run;
-- the monotonic clock (`time.monotonic`, `time.sleep`, deadlines) is virtual:
+- the monotonic clock (`time.Stopwatch.start()`, `time.sleep`, deadlines) is virtual:
   it starts at 0, and when no task can run, it jumps to the next timer,
   so a sleep takes no time. Each yield check and `task.check()` moves it
   1 µs, so a computation that never waits still reaches its deadline;

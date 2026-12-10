@@ -817,6 +817,9 @@ sub main()
 The scripts run in this order: `tools/migrate-durations.py`,
 `tools/migrate-datetime.py`, `tools/migrate-options.py`,
 `tools/migrate-tov.py`, and `tools/migrate-loops.py`, then `rig check`.
+With a `rig` of 0.6 or later, run `tools/migrate-0.6.py --apply` just
+before `tools/migrate-tov.py`: that script is driven by `rig check`,
+which rejects the names 0.6 renamed, `time.Monotonic` among them.
 The subsections below say what each rewrites and what it leaves to
 you.
 
@@ -883,7 +886,9 @@ nanoseconds, and `per:` given one.
 `SECOND`, and `MINUTE`, and `time.unix_ns()` are gone, each rejected
 with its fix, the wall clock being std.datetime's `datetime.now()`, and
 a duration takes `seconds:`, `minutes:`, and `hours:` too ([SPEC
-"Durations"](../SPEC.md#durations)):
+"Durations"](../SPEC.md#durations)). Since 0.6 the reading is a
+`time.Stopwatch`, taken by `time.Stopwatch.start()` (`time.monotonic()`
+in 0.4 and 0.5), as below; the table records what 0.4's script wrote:
 
 ```rig
 use std.time
@@ -969,12 +974,13 @@ written against `main` may meet this, and a 0.3.0 program does once
 `std.datetime` is total or returns `!`, and none panics on any value
 ([design/datetime.md](design/datetime.md), "Total or visible"): `add`,
 `round`, and `floor` of a `Date`, a `DateTime`, and an `Instant`,
-`Monotonic.at` and `add`, and `Duration`'s `add`, `sub`, `times`, `div`,
+`Stopwatch.at` and `add` (`Monotonic`'s before 0.6), and `Duration`'s `add`, `sub`, `times`, `div`,
 `round`, and `floor` return `!`, and the `checked_` methods are gone.
 `tools/migrate-tov.py` runs `rig check` and rewrites what each error
 asks for, in `.rig` files, in each case of a test file, and in each
 ```` ```rig ```` block of a Markdown file; run it with a `rig` that has
-the rule:
+the rule, and with a 0.6 or later `rig`, after `tools/migrate-0.6.py
+--apply`:
 
 ```sh
 python3 tools/migrate-tov.py --dry-run src/   # what would change, one round
