@@ -2064,8 +2064,22 @@ pub const eval_quota = std.math.maxInt(u32);
 /// read through this is checked when it runs, as Rig specifies, rather
 /// than folded by Zig at compile time. An inlined call's optional or
 /// fallible result is made a run-time value in place instead
-/// (`emitCallDirect`), never passed through this.
-pub fn rt(value: anytype) @TypeOf(value) {
+/// (`emitCallDirect`), never passed through this. A value of two words
+/// or less is a local of an inline function, so LLVM sees through it
+/// before it compares the calls of a function: a call that passes a
+/// constant through it, as each call of an inlined function passes its
+/// arguments, still tells the callee that constant (bench/text/guard.py's
+/// `short` and `count`, whose searches lost their needles' lengths behind
+/// a call of this). A larger one passes through a call, as a local would
+/// be a second copy of it in the caller's frame.
+pub inline fn rt(value: anytype) @TypeOf(value) {
+    if (@sizeOf(@TypeOf(value)) > 2 * @sizeOf(usize)) return rtWide(value);
+    var v = value;
+    _ = &v;
+    return v;
+}
+
+fn rtWide(value: anytype) @TypeOf(value) {
     return value;
 }
 
