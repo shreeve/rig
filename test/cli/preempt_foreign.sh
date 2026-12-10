@@ -35,7 +35,7 @@ fun compute() -> Int
   n
 
 sub main()
-  task.workers(4)
+  task.set_worker_count(4)
   answered = 0
   for i in 0..20
     time.sleep(ms: 2) catch panic("sleep failed")

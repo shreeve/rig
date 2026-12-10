@@ -21,7 +21,7 @@ fun waiter(c: *Cell[Int]) -> Int
   spins % 1
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   c = *Cell(0)
   p = setter(+c)&
   q = waiter(+c)&

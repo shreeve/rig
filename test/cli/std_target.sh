@@ -1,6 +1,6 @@
 # std.target: `target.arch` is the architecture of the machine the
 # program is compiled for, which is this one (`uname -m`), `target.os`
-# its operating system (`uname -s`), `target.has(f)` whether its CPU has
+# its operating system (`uname -s`), `target.has_feature(f)` whether its CPU has
 # feature `f`, and a choice on any of them reaches Zig as a compile-time
 # choice, both branches intact.
 source "$ROOT/test/cli/_lib.sh"
@@ -62,16 +62,16 @@ grep -q "pub const @\"os'\": rig.Os = " "$RIG_OUT_DIR"/*.zig || fail "std.target
 expect_has "$(cat "$RIG_OUT_DIR/rig/std/target.zig")" "pub const os = builtin.os.tag;" "Zig's os"
 expect_has "$(cat "$RIG_OUT_DIR/rig/runtime.zig")" "pub const Os = std.Target.Os.Tag;" "Rig's Os is Zig's"
 
-# `target.has(f)` is whether this machine's CPU has feature `f`: the Mac
+# `target.has_feature(f)` is whether this machine's CPU has feature `f`: the Mac
 # has NEON and no AVX2, and an x86-64 Linux machine the opposite. A
 # constant chosen by it keeps both branches.
 cat >has.rig <<'EOF'
 use std.target
 
-LANES = 8 if target.has(.avx2) or target.arch == .aarch64 else 4
+LANES = 8 if target.has_feature(.avx2) or target.arch == .aarch64 else 4
 
 sub main()
-  print(target.has(.neon), target.has(.avx2), LANES)
+  print(target.has_feature(.neon), target.has_feature(.avx2), LANES)
 EOF
 
 case "$(uname -m)" in
@@ -81,11 +81,11 @@ case "$(uname -m)" in
 esac
 out=$(rig run has.rig 2>&1); expect_rc $? 0 "rig run has.rig: $out"
 if [[ -n $want ]]; then
-    expect_eq "$out" "$want" "target.has answers for this machine's CPU"
+    expect_eq "$out" "$want" "target.has_feature answers for this machine's CPU"
 fi
 "$RIG" emit has.rig >has.zig 2>err.txt || fail "rig emit: $(cat err.txt)"
 expect_has "$(cat has.zig)" 'pub const LANES: i64 = @as(i64, if (' "a compile-time choice on a feature"
-expect_has "$(cat has.zig)" '.has(.avx2) or ' "the feature's branch survives"
+expect_has "$(cat has.zig)" '.has_feature(.avx2) or ' "the feature's branch survives"
 expect_has "$(cat has.zig)" '.arch == .aarch64)) 8 else 4);' "both of the feature's branches survive"
 expect_has "$(cat "$RIG_OUT_DIR/rig/std/target.zig")" "return rig.hasFeature(f);" "Zig's feature test"
 
@@ -94,10 +94,10 @@ expect_has "$(cat "$RIG_OUT_DIR/rig/std/target.zig")" "return rig.hasFeature(f);
 cat >cross.rig <<'EOF'
 use std.target
 
-LANES = 8 if target.has(.avx2) or target.has(.neon) else 4
+LANES = 8 if target.has_feature(.avx2) or target.has_feature(.neon) else 4
 
-fun has(f: Feature) -> Bool
-  target.has(f)
+fun has(f: target.Feature) -> Bool
+  target.has_feature(f)
 
 sub main()
   print(LANES, has(.sha3), has(.bmi2))
@@ -107,14 +107,14 @@ rm -rf "$pkg"
 RIG_OUT_DIR="$pkg" "$RIG" emit cross.rig >/dev/null 2>err.txt || fail "rig emit cross.rig: $(cat err.txt)"
 for t in x86_64-linux aarch64-linux aarch64-macos; do
     (cd "$pkg" && "${ZIG:-zig}" build-exe -target "$t" -fno-emit-bin __rig_main.zig) >build.log 2>&1 \
-        || fail "target.has for $t: $(head -20 build.log)"
+        || fail "target.has_feature for $t: $(head -20 build.log)"
 done
 
 # A value the target sets is rejected where Rig needs it while checking.
 cat >has_len.rig <<'EOF'
 use std.target
 
-WIDE = 8 if target.has(.avx2) else 4
+WIDE = 8 if target.has_feature(.avx2) else 4
 
 sub main()
   a: [WIDE]U8 = [4 of 0]
@@ -137,7 +137,7 @@ fun flush() -> I32
   if target.os == .linux
     raw
       return syncfs(1)
-  if target.has(.neon) and target.has(.avx2)
+  if target.has_feature(.neon) and target.has_feature(.avx2)
     raw
       return rig_nowhere()
   0

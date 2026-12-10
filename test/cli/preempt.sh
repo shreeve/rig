@@ -33,7 +33,7 @@ fun maker(k: Int) -> Int
   s + >t
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   n = *Node(v: 1)
   q = maker(20000000)&
   p = spinlocal(?n, 20000000)&
@@ -65,7 +65,7 @@ fun waiter(c: *Cell[Int]) -> Int
   >t + spins % 1
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   n = *Node(v: 1)
   c = *Cell(0)
   q = waiter(+c)&
@@ -94,7 +94,7 @@ fun last(inc: *Cell[Int], out: *Cell[Int]) -> Int
   3 + spins % 1
 
 sub main()
-  task.workers(1)
+  task.set_worker_count(1)
   n = *Node(v: 1)
   c1 = *Cell(0)
   c2 = *Cell(0)

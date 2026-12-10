@@ -40,8 +40,8 @@ rig run ends.rig >out.txt 2>err.txt; expect_rc $? 5 "rig run status"
 expect_eq "$(cat out.txt)" "lines 1000" "rig run stdout"
 expect_eq "$(grep -c 'memory leak' err.txt)" "0" "no leak report from os.exit"
 
-# `target.debug` is true in a debug build and false in a release one, so
-# `os.exit(0) if not target.debug` ends a release build after its output
+# `target.is_debug` is true in a debug build and false in a release one, so
+# `os.exit(0) if not target.is_debug` ends a release build after its output
 # and lets a debug build drop what it holds and check for leaks.
 cat >early.rig <<'EOF'
 use std.os
@@ -50,8 +50,8 @@ use std.target
 sub main()
   xs: List[String] = List()
   !xs.push(String("done"))
-  print(xs[0], target.debug)
-  os.exit(0) if not target.debug
+  print(xs[0], target.is_debug)
+  os.exit(0) if not target.is_debug
   print("dropped and checked")
 EOF
 rig build -o early early.rig >build.log 2>&1 || fail "build early: $(cat build.log)"

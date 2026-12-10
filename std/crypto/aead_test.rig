@@ -2,6 +2,8 @@
 # machine (`rig test std.crypto`): x86-64's Poly1305 on 64-bit limbs a
 # block at a time, and arm64's on 44-bit limbs four blocks a step.
 
+use std.target
+
 # The key and nonce of message length `n`, as Zig's std.crypto checksum
 # below was made with.
 fun test_key(n: Int) -> [32]U8
