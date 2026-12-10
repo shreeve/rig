@@ -64,7 +64,7 @@ test "par fails", seeds: 20, release: true, '''
   xs: List[Int] = List(capacity: 1000)
   for i in 0..1000
     !xs.push(i)
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   r = par.map(?xs, |x| slow(x)!, limit: 1000) catch |e|
     print(e, start.elapsed() < time.duration(ms: 500))
     List[Int]()
@@ -1087,7 +1087,7 @@ test "par cost fails", seeds: 20, release: true, "Bad.odd true"
   xs: List[Int] = List(capacity: 1000)
   for i in 0..1000
     !xs.push(i)
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   r = par.map(?xs, |x| slow(x)!, cost: |x| x, limit: 1000) catch |e|
     print(e, start.elapsed() < time.duration(ms: 500))
     List[Int]()

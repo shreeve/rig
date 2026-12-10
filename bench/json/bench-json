@@ -72,7 +72,7 @@ fun main() -> Int
   n = text.parse_int(os.args()[1]) catch 1
   d = json.Doc()
   check = 0
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   for _ in 0..n
     (!d).load(?src) catch |e|
       print("error", e)

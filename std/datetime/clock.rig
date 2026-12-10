@@ -15,31 +15,31 @@ pub obj Time: Eq + Ord + Hash + Print
 
   # The time `hour`:`minute`:`second` and `ns` nanoseconds, given by
   # name, `Time.new(8, 7, 3, ns: 500)`. Fails with
-  # `DateTimeError.range` unless the hour is 0 to 23, the minute and the
+  # `Error.range` unless the hour is 0 to 23, the minute and the
   # second 0 to 59, and `ns` 0 to 999,999,999: a second of 60 fails,
   # and `Time.new(23, 59, 60)`, its arguments constants, is refused as
   # Rig compiles.
   pub fun new(hour: Int, minute: Int, second: Int, ns: Int = 0) -> Time!
     if not within(hour, 0, 23) or not within(minute, 0, 59) or not within(second, 0, 59) or not within(ns, 0, 999_999_999)
-      return DateTimeError.range
+      return Error.range
     clock(hour, minute, second, ns)
 
   # The time `text` writes in ISO 8601, `08:07:03.5`, `0807`, `08`, or
   # `T08:07`, and nothing else: no date, offset, or zone. A second of
-  # 60 is read as 59. Fails with `DateTimeError.invalid`, also for a
+  # 60 is read as 59. Fails with `Error.invalid`, also for a
   # time in the basic form, `1230`, that ISO 8601 also reads as a date
   # (Dec 30), which `T1230` or `12:30` writes.
   pub fun parse(text: ?String) -> Time!
     if text.len > 0 and (text[0] == 'T' or text[0] == 't')
       i, out, _ = time_text(text, 1)!
       if i != text.len
-        return DateTimeError.invalid
+        return Error.invalid
       return out
     if starts_with_date(text)
-      return DateTimeError.invalid
+      return Error.invalid
     i, out, extended = time_text(text, 0)!
     if i != text.len or (not extended and ambiguous(text))
-      return DateTimeError.invalid
+      return Error.invalid
     out
 
   # The hour, the minute, the second, and the nanoseconds below the
@@ -74,7 +74,7 @@ pub obj Time: Eq + Ord + Hash + Print
     time_at(Int(r + I128(DAY_NS) if r < 0 else r))
 
   # The time with the fields given by name replaced:
-  # `t.with(second: 0, ns: 0)`. Fails with `DateTimeError.range` when
+  # `t.with(second: 0, ns: 0)`. Fails with `Error.range` when
   # that is not a real time.
   pub fun with(?@, ..clock: ClockFields) -> Time!
     Time.new(clock.hour ?? Int(@h), clock.minute ?? Int(@m), clock.second ?? Int(@s), ns: clock.ns ?? Int(@ns))!
@@ -113,7 +113,7 @@ pub obj Time: Eq + Ord + Hash + Print
     @try_format(pattern)!
 
   # The time written by `pattern`, a string made as the program runs.
-  # Fails with `DateTimeError.invalid` exactly where `format` would not
+  # Fails with `Error.invalid` exactly where `format` would not
   # compile.
   pub fun try_format(?@, pattern: ?String) -> String!
     formatted(pattern, HAS_TIME, Date.min(), @, Instant.min(), TimeZone.utc(), 0, "")!
@@ -142,7 +142,7 @@ fun starts_with_date(s: ?String) -> Bool
 # given, as `[ns, us, ms, seconds, minutes, hours]` and, for a
 # `DateTime`, `days`: an increment that divides the next larger unit and
 # is smaller than it, and for days only 1 (Jiff's `Increment::for_time`
-# and `for_datetime`, `util/round.rs:109`); `DateTimeError.invalid` for
+# and `for_datetime`, `util/round.rs:109`); `Error.invalid` for
 # anything else.
 fun clock_increment(given: [6]Int?, days: Int?) -> Int!
   units = [1, 1_000, 1_000_000, SECOND_NS, MINUTE_NS, HOUR_NS]
@@ -153,14 +153,14 @@ fun clock_increment(given: [6]Int?, days: Int?) -> Int!
       continue
     k = given[i] ?? 0
     if out != 0 or k < 1 or k >= limits[i] or limits[i] % k != 0
-      return DateTimeError.invalid
+      return Error.invalid
     out = k * units[i]
   if days != none
     if out != 0 or days != 1
-      return DateTimeError.invalid
+      return Error.invalid
     out = DAY_NS
   if out == 0
-    return DateTimeError.invalid
+    return Error.invalid
   out
 
 # A `Time`'s increment, which Rig takes only as a constant that

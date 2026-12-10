@@ -75,6 +75,8 @@ expect_has "$(cat out.txt)" "old.rig: 13" "every reading and Instant of old.rig 
 grep -q '^  z = time.Monotonic.at(0)$' old.rig || fail "Instant not rewritten: $(cat old.rig)"
 # Total or visible came after, and tools/migrate-tov.py, run next as
 # docs/MIGRATING-0.3.md says, gives each call that now fails its `!`.
+# tools/migrate-0.6.py first gives it 0.6's names (`time.Stopwatch`).
+python3 "$ROOT/tools/migrate-0.6.py" --apply old.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" old.rig >tov.txt 2>&1 || fail "migrate-tov: $(cat tov.txt)"
 out=$("$RIG" run old.rig 2>&1) || fail "old.rig after: $out"
 expect_eq "$out" "40000000 5000 2000000000 1000000

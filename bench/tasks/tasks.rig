@@ -51,7 +51,7 @@ fun yielder(n: Int) -> Int!
   n
 
 called sub spawn()
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   sum = 0
   for 0..WAVES
     ts = Tasks[Int]()
@@ -63,7 +63,7 @@ called sub spawn()
   print("spawn", t.elapsed().ns(), sum)
 
 called sub chain()
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   sum = 0
   for i in 0..CHAIN
     u = leaf(i)&
@@ -71,7 +71,7 @@ called sub chain()
   print("chain", t.elapsed().ns(), sum)
 
 called sub fanout()
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   ts = Tasks[Int]()
   for i in 0..FAN_TASKS
     !ts.add(spin(FAN_WORK + i)&)
@@ -82,7 +82,7 @@ called sub fanout()
   print("fanout", t.elapsed().ns(), sum)
 
 called sub yields()
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   ts = Tasks[Int!]()
   for 0..YIELD_TASKS
     !ts.add(yielder(YIELDS)&)
@@ -97,7 +97,7 @@ called sub hog()
   for i in 0..HOG_TASKS
     !hogs.add(spin(HOG_WORK + i)&)
   slices = Tasks[Int]()
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   sum = 0
   for i in 0..HOG_CHAIN
     !slices.add(spin(HOG_SLICE + i)&)
@@ -118,7 +118,7 @@ called sub hog()
 # that starts a parse for each file it finds does: its own finish time,
 # which idle workers taking what it makes leave at its own work's.
 called sub produce()
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   ts = Tasks[Int]()
   mine = 0
   for i in 0..PRODUCE
@@ -136,7 +136,7 @@ fun nap(ms: Int) -> Int!
   1
 
 called sub many(ms: Int)
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   ts = Tasks[Int!]()
   for 0..MANY
     !ts.add(nap(ms)&)
@@ -147,7 +147,7 @@ called sub many(ms: Int)
   print("many", t.elapsed().ns(), sum)
 
 called sub idle(ms: Int)
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   n = nap(ms) catch 0
   print("idle", t.elapsed().ns(), n)
 
@@ -223,7 +223,7 @@ fun by_tasks(kind: Int, w: Int) -> Int
   total_of(?xs)
 
 called sub scale(name: ?String, w: Int)
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   check = 0
   if name == "tree"
     check = tree(0, CHUNKS, w)

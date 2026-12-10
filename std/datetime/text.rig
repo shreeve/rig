@@ -17,8 +17,8 @@ fun date_text(s: ?String, at: Int) -> (Int, Date)!
   i = date_separator(s, i + 2, extended)!
   day = two_digits(s, i)!
   if not within(month, 1, 12) or not within(day, 1, 31)
-    return DateTimeError.invalid
-  out = Date.new(year, month, day) catch return DateTimeError.invalid
+    return Error.invalid
+  out = Date.new(year, month, day) catch return Error.invalid
   return i + 2, out
 
 # The year at `at`, and where it ends (`parse_year`, `parser.rs:693`).
@@ -26,9 +26,9 @@ fun year_text(s: ?String, at: Int) -> (Int, Int)!
   if at < s.len and (s[at] == '+' or s[at] == '-')
     v = digits_value(s, at + 1, 6)!
     if v == 0 and s[at] == '-'
-      return DateTimeError.invalid
+      return Error.invalid
     if v > MAX_YEAR
-      return DateTimeError.invalid
+      return Error.invalid
     return at + 7, (-v if s[at] == '-' else v)
   return at + 4, digits_value(s, at, 4)!
 
@@ -37,10 +37,10 @@ fun year_text(s: ?String, at: Int) -> (Int, Int)!
 fun date_separator(s: ?String, at: Int, extended: Bool) -> Int!
   if not extended
     if at < s.len and s[at] == '-'
-      return DateTimeError.invalid
+      return Error.invalid
     return at
   if at >= s.len or s[at] != '-'
-    return DateTimeError.invalid
+    return Error.invalid
   at + 1
 
 # The time of day at `at` in `s`, where it ends, and whether its parts
@@ -50,7 +50,7 @@ fun date_separator(s: ?String, at: Int, extended: Bool) -> Int!
 fun time_text(s: ?String, at: Int) -> (Int, Time, Bool)!
   hour = two_digits(s, at)!
   if hour > 23
-    return DateTimeError.invalid
+    return Error.invalid
   i = at + 2
   extended = i < s.len and s[i] == ':'
   more = false
@@ -59,13 +59,13 @@ fun time_text(s: ?String, at: Int) -> (Int, Time, Bool)!
     return i, clock(hour, 0, 0, 0), extended
   minute = two_digits(s, i)!
   if minute > 59
-    return DateTimeError.invalid
+    return Error.invalid
   i, more = time_separator(s, i + 2, extended)
   if not more
     return i, clock(hour, minute, 0, 0), extended
   second = two_digits(s, i)!
   if second > 60
-    return DateTimeError.invalid
+    return Error.invalid
   i += 2
   ns = 0
   if i < s.len and (s[i] == '.' or s[i] == ',')
@@ -92,7 +92,7 @@ fun fraction_text(s: ?String, at: Int) -> (Int, Int)!
     v = v * 10 + Int(s[i] - '0')
     i += 1
   if i == at
-    return DateTimeError.invalid
+    return Error.invalid
   for _ in i - at..9
     v *= 10
   return i, v
@@ -128,15 +128,15 @@ fun year_month(s: ?String) -> Bool
 # `fmt/offset.rs:422` to `:658`).
 fun offset_text(s: ?String, at: Int, subminute: Bool) -> (Int, Int)!
   if at >= s.len
-    return DateTimeError.invalid
+    return Error.invalid
   if subminute and (s[at] == 'Z' or s[at] == 'z')
     return at + 1, 0
   if s[at] != '+' and s[at] != '-'
-    return DateTimeError.invalid
+    return Error.invalid
   sign = -1 if s[at] == '-' else 1
   hours = two_digits(s, at + 1)!
   if hours > 25
-    return DateTimeError.invalid
+    return Error.invalid
   i = at + 3
   extended = i < s.len and s[i] == ':'
   more = false
@@ -145,19 +145,19 @@ fun offset_text(s: ?String, at: Int, subminute: Bool) -> (Int, Int)!
     return i, sign * hours * 3600
   minutes = two_digits(s, i)!
   if minutes > 59
-    return DateTimeError.invalid
+    return Error.invalid
   i += 2
   total = hours * 3600 + minutes * 60
   if not subminute
     if i < s.len and s[i] == ':'
-      return DateTimeError.invalid
+      return Error.invalid
     return i, sign * total
   i, more = time_separator(s, i, extended)
   if not more
     return i, sign * total
   seconds = two_digits(s, i)!
   if seconds > 59
-    return DateTimeError.invalid
+    return Error.invalid
   i += 2
   total += seconds
   if i < s.len and (s[i] == '.' or s[i] == ',')
@@ -166,7 +166,7 @@ fun offset_text(s: ?String, at: Int, subminute: Bool) -> (Int, Int)!
     if frac >= 500_000_000
       total += 1
   if total > 93_599
-    return DateTimeError.invalid
+    return Error.invalid
   return i, sign * total
 
 # Where the annotations of RFC 9557 at `at` in `s` end: a zone in
@@ -203,7 +203,7 @@ fun zone_annotation(s: ?String, at: Int) -> Int!
 # any of those, a digit, `+`, or `-`.
 fun zone_component(s: ?String, at: Int) -> Int!
   if at >= s.len or not (is_alpha(s[at]) or s[at] == '.' or s[at] == '_')
-    return DateTimeError.invalid
+    return Error.invalid
   i = at + 1
   while i < s.len and (is_alpha(s[i]) or is_digit(s[i]) or s[i] == '.' or s[i] == '_' or s[i] == '+' or s[i] == '-')
     i += 1
@@ -218,18 +218,18 @@ fun key_annotation(s: ?String, at: Int) -> Int!
   if critical
     i += 1
   if i >= s.len or not (is_lower(s[i]) or s[i] == '_')
-    return DateTimeError.invalid
+    return Error.invalid
   i += 1
   while i < s.len and (is_lower(s[i]) or is_digit(s[i]) or s[i] == '_' or s[i] == '-')
     i += 1
   if i >= s.len or s[i] != '='
-    return DateTimeError.invalid
+    return Error.invalid
   i = value_component(s, i + 1)!
   while i < s.len and s[i] == '-'
     i = value_component(s, i + 1)!
   i = close_bracket(s, i)!
   if critical
-    return DateTimeError.invalid
+    return Error.invalid
   i
 
 fun value_component(s: ?String, at: Int) -> Int!
@@ -237,12 +237,12 @@ fun value_component(s: ?String, at: Int) -> Int!
   while i < s.len and (is_alpha(s[i]) or is_digit(s[i]))
     i += 1
   if i == at
-    return DateTimeError.invalid
+    return Error.invalid
   i
 
 fun close_bracket(s: ?String, at: Int) -> Int!
   if at >= s.len or s[at] != ']'
-    return DateTimeError.invalid
+    return Error.invalid
   at + 1
 
 fun is_alpha(b: U8) -> Bool
@@ -258,11 +258,11 @@ fun two_digits(s: ?String, at: Int) -> Int!
 # The `n` digits at `at` as a number; fails unless all `n` are digits.
 fun digits_value(s: ?String, at: Int, n: Int) -> Int!
   if at + n > s.len
-    return DateTimeError.invalid
+    return Error.invalid
   v = 0
   for i in at..at + n
     if not is_digit(s[i])
-      return DateTimeError.invalid
+      return Error.invalid
     v = v * 10 + Int(s[i] - '0')
   v
 

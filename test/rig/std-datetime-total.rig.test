@@ -12,8 +12,8 @@ use std.text
 
 test "a user's last date plus a day fails", '''
   9999-12-31
-  failed: DateTimeError.range
-  DateTimeError.range
+  failed: datetime.Error.range
+  datetime.Error.range
 '''
   # records/2026-11/datetime-strategy: a stored "no end" date, read from
   # a database row, and a count of days read from text.
@@ -31,7 +31,7 @@ test "a user's last date plus a day fails", '''
 test "a renewal period from text fails", '''
   2027-01-31 2027-02-28 2027-03-31 2027-04-30
   300ms 100ms
-  renewal beyond 9999: DateTimeError.range
+  renewal beyond 9999: datetime.Error.range
 '''
   # The k-th renewal anchors to the start; a period read from a file
   # that reaches past 9999 fails, never panics; a mean divides by `n`.
@@ -54,7 +54,7 @@ test "a renewal period from text fails", '''
   nth_renewal(start, bad, 1) catch |e| print("renewal beyond 9999:", e)
 
 test "the last instant rounded to the second fails", '''
-  DateTimeError.range
+  datetime.Error.range
   9999-12-30T22:00:00Z
 '''
   hi = datetime.Instant.parse("9999-12-30T22:00:00.9Z")!
@@ -86,17 +86,17 @@ test "readers and counts at the ends of the range", '''
   print(lo < hi, datetime.DateTime.min() < datetime.DateTime.max(), datetime.Instant.min() < datetime.Instant.max(), time.Duration.min() < time.Duration.max(), t < u)
 
 test "calls past the ends fail with their member", '''
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
-  TimeError.range
-  TimeError.range
-  TimeError.range
-  TimeError.invalid
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
+  time.Error.range
+  time.Error.range
+  time.Error.range
+  time.Error.invalid
 '''
   # §7.2: each fallible call at each end fails with `range`, and
   # `div(0)` with `invalid`.
@@ -127,15 +127,15 @@ test "time's total calls at the ends", '''
   u = datetime.Time.max()
   print(u.add(ns: 1), t.add(ns: -1), t.add(time.Duration.min()), t.add(time.Duration.max()), u.round(seconds: 1))
   print(u.round(hours: 1), u.floor(hours: 1), t.round(ns: 1), t.floor(hours: 12))
-  m = time.monotonic()
-  print(m.elapsed() >= time.duration(0), time.monotonic().since(m) >= time.duration(0))
+  m = time.Stopwatch.start()
+  print(m.elapsed() >= time.duration(0), time.Stopwatch.start().since(m) >= time.duration(0))
 
 test "a duration form folded into a std call's failure", '''
   2026-11-17T15:08:03Z
-  DateTimeError.range
-  DateTimeError.invalid
-  TimeError.range
-  TimeError.range
+  datetime.Error.range
+  datetime.Error.invalid
+  time.Error.range
+  time.Error.range
   1h 1m
 '''
   # §5.2: a number known only as the program runs that can leave the
@@ -152,12 +152,12 @@ test "a duration form folded into a std call's failure", '''
   i.add(minutes: k(Int.max)) catch |e| print(e)
   i.add(seconds: f(Float.nan())) catch |e| print(e)
   time.duration(1).add(hours: k(Int.max)) catch |e| print(e)
-  time.Monotonic.at(0)!.add(hours: k(1), minutes: k(Int.max)) catch |e| print(e)
+  time.Stopwatch.at(0)!.add(hours: k(1), minutes: k(Int.max)) catch |e| print(e)
   print(time.duration(1).add(hours: k(1), minutes: k(1), seconds: -1)!)
 
 test "a duration form folded into a program's call", '''
   2m
-  TimeError.range
+  time.Error.range
   E.range
   10
 '''
@@ -231,7 +231,7 @@ fail "a program's declared set without range and invalid takes no failure", "11:
 
 test "time.duration of a form that cannot fail is plain", '''
   1ms 2s 3us
-  TimeError.range
+  time.Error.range
 '''
   fun k(n: Int) -> Int
     n
@@ -251,14 +251,14 @@ fail "time.duration of a form that cannot fail takes no !", "4:7: `!` needs a fa
 test "a duration is 16 bytes", "16 8"
   # §7.3: its whole seconds and its nanoseconds; a monotonic reading is
   # one word.
-  print($size(time.Duration), $size(time.Monotonic))
+  print($size(time.Duration), $size(time.Stopwatch))
 
 test "a Float converts from its exact value", '''
   6m 24s 228ms 815us 182ns
   -7s 790ms 868us 905ns
   1970-01-01T00:06:24.228815182Z 1969-12-31T23:59:52.209131095Z 1970-01-01T00:01:57.393815235Z
-  TimeError.range
-  DateTimeError.range
+  time.Error.range
+  datetime.Error.range
 '''
   # §5.2 and §7.8: a `Float`'s exact value, rounded to the nanosecond, a
   # half away from zero. 384.2288151825 is the double
@@ -291,4 +291,4 @@ fail "a fallible duration given as a duration is said once", "5:25: fallible cal
     n
 
   n = k(1)
-  print(time.Monotonic.at(time.duration(seconds: n))!)
+  print(time.Stopwatch.at(time.duration(seconds: n))!)

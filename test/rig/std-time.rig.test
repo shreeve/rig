@@ -29,15 +29,15 @@ test "duration from parts", '''
   print(time.Duration.from_parts(d.seconds(), d.subsec_ns())! == d, time.Duration.from_parts(seconds: 3, ns: 4).ns() == 3_000_000_004)
 
 test "duration from parts refuses", '''
-  TimeError.invalid
-  TimeError.invalid
-  TimeError.invalid
-  TimeError.range
+  time.Error.invalid
+  time.Error.invalid
+  time.Error.invalid
+  time.Error.range
   2562047788015215h 30m 7s 999ms 999us 999ns
 '''
   # Known only as the program runs, parts of two signs and nanoseconds
-  # of a second or more each fail with `TimeError.invalid`; `Int.min`
-  # seconds, one past the symmetric range, with `TimeError.range`, as
+  # of a second or more each fail with `time.Error.invalid`; `Int.min`
+  # seconds, one past the symmetric range, with `time.Error.range`, as
   # the same number of seconds does as a duration form.
   sub show(s: Int, n: Int)
     d = time.Duration.from_parts(s, n) catch |e|
@@ -66,13 +66,13 @@ test "duration arithmetic", '''
 
 test "duration arithmetic past the range", '''
   1h true true
-  TimeError.range
-  TimeError.range
-  TimeError.range
+  time.Error.range
+  time.Error.range
+  time.Error.range
   2562047788015215h 30m 7s 999ms 999us 999ns
   2562047788015215h 30m 7s 999ms 999us 999ns
 '''
-  # `add`, `sub`, and `times` fail with `TimeError.range` past either end
+  # `add`, `sub`, and `times` fail with `time.Error.range` past either end
   # of the range, which is symmetric, so the shortest duration times -1
   # is the longest.
   sub add(a: time.Duration, b: time.Duration)
@@ -104,12 +104,12 @@ test "duration arithmetic past the range", '''
 
 test "duration neg, abs, and div at the ends", '''
   true true true true
-  TimeError.invalid
+  time.Error.invalid
   true true
 '''
   # The range is symmetric: `neg` and `abs` of either end do not fail,
   # and nor does dividing either end by -1; `div(0)` fails with
-  # `TimeError.invalid`, and only it.
+  # `time.Error.invalid`, and only it.
   fun zero() -> Int
     0
 
@@ -180,12 +180,12 @@ test "duration parse refuses", '''
   10 10 10 10 10 10 10 10 10 10
   10 10 10 10 10 10 10 10 10
 '''
-  # Each fails with `TimeError.invalid`: units out of order or twice, a
+  # Each fails with `time.Error.invalid`: units out of order or twice, a
   # sign inside, a unit of a day or more, a number with no unit, a
   # fraction before another unit, and text past the range.
   fun code(s: ?String) -> Int
     time.Duration.parse(s) catch |e|
-      return 10 if e == time.TimeError.invalid else 20
+      return 10 if e == time.Error.invalid else 20
     0
 
   bad = ["1h -30m", "30m 1h", "1h 1h", "PT-1H", "P1D", "1 day", "90", "", "-", "1w"]
@@ -221,14 +221,14 @@ test "duration round and floor", '''
   print(time.duration(minutes: 95).round(minutes: 30)!, time.duration(946).round(minutes: 1)!, time.duration(946).floor(minutes: k)!)
 
 test "duration round and floor fail", '''
-  TimeError.invalid
-  TimeError.invalid
-  TimeError.range
-  TimeError.range
+  time.Error.invalid
+  time.Error.invalid
+  time.Error.range
+  time.Error.range
 '''
   # An increment known only as the program runs that is not from 1 to
-  # 1,000,000,000 fails with `TimeError.invalid`, and a multiple beyond
-  # the range with `TimeError.range`.
+  # 1,000,000,000 fails with `time.Error.invalid`, and a multiple beyond
+  # the range with `time.Error.range`.
   fun k(n: Int) -> Int
     n
 
@@ -256,19 +256,19 @@ test "monotonic at, add, since, order", '''
   3s -2ns
   2 true
 '''
-  # `Monotonic.at` names a reading, for code handed the time; `add` moves
+  # `Stopwatch.at` names a reading, for code handed the time; `add` moves
   # one by a duration form, `since` gives a Duration, and readings order
   # by time, so `<`, `max`, and a Map's keys take them.
-  a = time.Monotonic.at(ns: 5)!
+  a = time.Stopwatch.at(ns: 5)!
   b = a.add(3)!
-  print(a < b, b <= a, a == time.Monotonic.at(ns: 5)!, max(a, b) == b)
+  print(a < b, b <= a, a == time.Stopwatch.at(ns: 5)!, max(a, b) == b)
   print(b.since(a), a.add(ns: -2)!.since(a))
-  m = Map[time.Monotonic, Int]()
+  m = Map[time.Stopwatch, Int]()
   !m.put(a, 1)
   !m.put(b, 2)
-  !m.put(time.Monotonic.at(ns: 5)!, 3)
-  start = time.monotonic()
-  print(m.len, time.monotonic() >= start)
+  !m.put(time.Stopwatch.at(ns: 5)!, 3)
+  start = time.Stopwatch.start()
+  print(m.len, time.Stopwatch.start() >= start)
 
 test "monotonic elapsed and a deadline", '''
   true true true
@@ -276,37 +276,70 @@ test "monotonic elapsed and a deadline", '''
 '''
   # The clock never goes back: `elapsed` and `since` of a later reading
   # are at least the time slept, and a deadline made with `add` passes.
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   deadline = start.add(ms: 2)!
   time.sleep(ms: 3)!
-  later = time.monotonic()
+  later = time.Stopwatch.start()
   took = later.since(start)
   print(took >= time.duration(ms: 3), took < time.duration(10), start.since(later) == took.neg())
-  print(start.elapsed() >= took, time.monotonic() >= deadline)
+  print(start.elapsed() >= took, time.Stopwatch.start() >= deadline)
 
 test "monotonic readings stay within 146 years", '''
-  TimeError.range
-  TimeError.range
-  TimeError.range
-  TimeError.range
+  time.Error.range
+  time.Error.range
+  time.Error.range
+  time.Error.range
   true
 '''
   # A reading is never negative and never past 2^62 nanoseconds, about
-  # 146 years: `at` and `add` fail with `TimeError.range` beyond, so
+  # 146 years: `at` and `add` fail with `time.Error.range` beyond, so
   # `since` between any two cannot fail.
-  last = time.Monotonic.at(ns: 4_611_686_018_427_387_904)!
-  time.Monotonic.at(ns: -1) catch |e| print(e)
+  last = time.Stopwatch.at(ns: 4_611_686_018_427_387_904)!
+  time.Stopwatch.at(ns: -1) catch |e| print(e)
   last.add(ns: 1) catch |e| print(e)
-  time.Monotonic.at(0)!.add(ns: -1) catch |e| print(e)
-  time.Monotonic.at(hours: 1_000_000_000) catch |e| print(e)
-  print(time.Monotonic.at(0)!.since(last) == time.duration(ns: -4_611_686_018_427_387_904))
+  time.Stopwatch.at(0)!.add(ns: -1) catch |e| print(e)
+  time.Stopwatch.at(hours: 1_000_000_000) catch |e| print(e)
+  print(time.Stopwatch.at(0)!.since(last) == time.duration(ns: -4_611_686_018_427_387_904))
 
 test "since start", "true true true", seeds: 3
   # `since_start()`: the time since the program started, which a function
-  # value reads with no `Monotonic` to hold; on the virtual clock of a
+  # value reads with no `Stopwatch` to hold; on the virtual clock of a
   # deterministic run too.
   read: fun() -> time.Duration = time.since_start
   a = read()
   time.sleep(ms: 2)!
   b = time.since_start()
   print(a >= time.duration(0), b.sub(a)! >= time.duration(ms: 2), b < time.duration(10))
+
+fail "renamed time names", "4:9: no type `TimeError` in module `time`; it is `time.Error`", "5:14: no member `DateTimeError` in module `datetime`; it is `datetime.Error`", "6:10: no member `monotonic` in module `time`; a stopwatch on the monotonic clock is `time.Stopwatch.start()`, and `sw.elapsed()` the time since", "7:9: no type `Monotonic` in module `time`; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()`", "8:10: no member `Monotonic` in module `time`; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()`"
+  use std.datetime
+
+  # The sets are their modules' `Error`; the clock's reading is a `Stopwatch`.
+  e: time.TimeError = time.Error.range  # migrate: keep
+  d = datetime.DateTimeError.range  # migrate: keep
+  s = time.monotonic()  # migrate: keep
+  m: time.Monotonic? = none  # migrate: keep
+  z = time.Monotonic.at(0)  # migrate: keep
+  print(e, d, s, m, z)
+
+fail "bare time error sets are their modules'", "2:4: use of unbound type `TimeError`; it is std.time's: write `time.Error`", "3:5: use of unbound type `DateTimeError`; it is std.datetime's: write `use std.datetime`, then `datetime.Error`"
+  # std.time is bound at the file's margin; std.datetime is not.
+  e: TimeError = time.Error.range  # migrate: keep
+  d: ?DateTimeError = none  # migrate: keep
+  print(e, d)
+
+test "a stopwatch, and the sets by their module", '''
+  true true true true
+  time.Error.range datetime.Error.invalid
+'''
+  use std.datetime
+
+  # `Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` the
+  # time since; a static function is a value too. Each set prints through
+  # its module.
+  sw = time.Stopwatch.start()
+  z = time.Stopwatch.at(0)!
+  start: fun() -> time.Stopwatch = time.Stopwatch.start
+  print(sw.elapsed() >= time.duration(0), sw.since(z) >= time.duration(0), z < sw, start() >= sw)
+  e: time.Error = .range
+  print(e, datetime.Error.invalid)

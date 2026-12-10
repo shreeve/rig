@@ -103,6 +103,9 @@ grep -q '^  print(start.elapsed() < time.duration(5))$' doc.md || fail "the rig 
 sed -i.bak 's/^  f: fun() -> Int = time.since_start$/  f = || time.since_start().ns()/' old.rig
 # Total or visible came after, and tools/migrate-tov.py, run next as
 # docs/MIGRATING-0.3.md says, gives each call that now fails its `!`.
+# tools/migrate-0.6.py first gives it 0.6's names (`time.Stopwatch`), so
+# the checker that drives migrate-tov.py reads it.
+python3 "$ROOT/tools/migrate-0.6.py" --apply old.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" old.rig >tov.txt 2>&1 || fail "migrate-tov: $(cat tov.txt)"
 expect_has "$(cat tov.txt)" "MANUAL old.rig:22" "an Int compared with an I128, left for a person"
 sed -i.bak 's/waited(start) >= took)$/waited(start) >= Int(took))/' old.rig

@@ -136,7 +136,7 @@ sub main()!
   t = waits()&
   print(<t.cancel() catch |e| -2)
   print(file.read("never.txt")! == none)
-  t0 = time.monotonic()
+  t0 = time.Stopwatch.start()
   print(slow_within() catch |e| -3)
   r = slow()&
   time.sleep(ms: 50)!

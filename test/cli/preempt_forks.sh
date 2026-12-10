@@ -55,7 +55,7 @@ sub main()
   task.set_worker_count(1)
   m = 1 << 20
   ok = 1
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for round in 0..8
     ys: List[Int] = List(capacity: m)
     for i in 0..m
@@ -118,13 +118,13 @@ sub main()
   c = *Cell(0)
   d = *Cell(0)
   spins = 0
-  t0 = time.monotonic()
+  t0 = time.Stopwatch.start()
   t = setter(+c)&
   while c.get() == 0
     spins += 1
   fork_ms = t0.elapsed().ns() / 1_000_000
   ts = Tasks[Int]()
-  t1 = time.monotonic()
+  t1 = time.Stopwatch.start()
   !ts.add(setter(+d)&)
   while d.get() == 0
     spins += 1

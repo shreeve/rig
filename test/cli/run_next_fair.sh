@@ -34,7 +34,7 @@ sub main()!
   at = *Cell(0)
   m = marker(+at)&
   p = producer(+stop)&
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   while at.get() == 0 and t.elapsed().ns() < 2000000000
     time.sleep(ms: 1)!
   ran = at.get() != 0

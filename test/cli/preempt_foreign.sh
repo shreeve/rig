@@ -28,7 +28,7 @@ fun ask() -> Int
 # Long enough for a worker its first task woke to sleep again.
 fun compute() -> Int
   n = hint.opaque(1)
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   while t.elapsed().ms() < 5
     for i in 0..2000
       n = (n + i * 7) % 1000003

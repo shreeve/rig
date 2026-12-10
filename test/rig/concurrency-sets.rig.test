@@ -56,7 +56,7 @@ test "sets first error", seeds: 20, release: true, '''
     xs = >ts!
     xs.len
 
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   run() catch |e| print(e)
   print(start.elapsed() < time.duration(5))
 

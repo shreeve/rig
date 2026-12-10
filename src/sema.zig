@@ -6310,6 +6310,10 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.net", "", "NetError", "; it is `net.Error`" },
         .{ "std.json", "", "JsonError", "; it is `json.Error`" },
         .{ "std.task", "", "Stop", "; it is `task.Error`" },
+        .{ "std.time", "", "TimeError", "; it is `time.Error`" },
+        .{ "std.datetime", "", "DateTimeError", "; it is `datetime.Error`" },
+        .{ "std.time", "", "monotonic", "; a stopwatch on the monotonic clock is `time.Stopwatch.start()`, and `sw.elapsed()` the time since" },
+        .{ "std.time", "", "Monotonic", "; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()`" },
         .{ "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one" },
         .{ "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`" },
         .{ "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
@@ -6329,9 +6333,9 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
         .{ "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`" },
         .{ "std.bigint", "BigInt", "to_f64", "; write `a.to_float()`" },
-        .{ "std.time", "", "now", "; for timing, `time.monotonic()` reads the monotonic clock, and `start.elapsed()` gives a `time.Duration`; for the date and time, `datetime.now()` reads the wall clock" },
+        .{ "std.time", "", "now", "; for timing, `time.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `time.Duration`; for the date and time, `datetime.now()` reads the wall clock" },
         .{ "std.time", "", "unix_ns", "; the wall clock is std.datetime's: `datetime.now()` reads it, and `datetime.now().unix().ns()` gives its nanoseconds since 1970" },
-        .{ "std.time", "", "Instant", "; a reading of the monotonic clock is a `time.Monotonic`, from `time.monotonic()` or `time.Monotonic.at(d)`" },
+        .{ "std.time", "", "Instant", "; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()` or `time.Stopwatch.at(d)`" },
         .{ "std.time", "", "NS", "; a length of time is a `time.Duration`: `time.duration(ns: 1)`, or `ns: 1` where a duration is taken" },
         .{ "std.time", "", "US", "; a length of time is a `time.Duration`: `time.duration(us: 1)`, or `us: 1` where a duration is taken" },
         .{ "std.time", "", "MS", "; a length of time is a `time.Duration`: `time.duration(ms: 1)`, or `ms: 1` where a duration is taken" },
@@ -8759,6 +8763,8 @@ pub fn builtinNameHint(name: []const u8) ?[]const u8 {
     if (std.mem.eql(u8, name, "FileError")) return "; it is std.file's: write `use std.file`, then `file.Error`";
     if (std.mem.eql(u8, name, "NetError")) return "; it is std.net's: write `use std.net`, then `net.Error`";
     if (std.mem.eql(u8, name, "JsonError")) return "; it is std.json's: write `use std.json`, then `json.Error`";
+    if (std.mem.eql(u8, name, "TimeError")) return "; it is std.time's: write `use std.time`, then `time.Error`";
+    if (std.mem.eql(u8, name, "DateTimeError")) return "; it is std.datetime's: write `use std.datetime`, then `datetime.Error`";
     return null;
 }
 
@@ -8771,6 +8777,8 @@ fn movedStdName(name: []const u8) ?struct { []const u8, []const u8 } {
     if (eq(u8, name, "FileError")) return .{ "std.file", "Error" };
     if (eq(u8, name, "NetError")) return .{ "std.net", "Error" };
     if (eq(u8, name, "JsonError")) return .{ "std.json", "Error" };
+    if (eq(u8, name, "TimeError")) return .{ "std.time", "Error" };
+    if (eq(u8, name, "DateTimeError")) return .{ "std.datetime", "Error" };
     return null;
 }
 

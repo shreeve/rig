@@ -46,8 +46,8 @@ test "new_ok", '''
   print(lo.unix_s() == -377705023201, hi.unix_s() == 253402207200 and hi.since(hi.floor(seconds: 1)!) == time.duration(ns: 999_999_999))
 
 test "new_err and from_nanosecond_err", '''
-  DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.range DateTimeError.range
+  datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.range datetime.Error.range
 '''
   # jiff-core `timestamp.rs:933`, `:951`: a second or a nanosecond past
   # either end. Nanoseconds out of ±999,999,999 cannot be written: a
@@ -66,8 +66,8 @@ test "new_err and from_nanosecond_err", '''
   print(step(lo, time.duration(ns: -1)), step(hi, time.duration(ns: 1)))
 
 test "checked_arithmetic_below_min and _overflow", '''
-  DateTimeError.range
-  DateTimeError.range DateTimeError.range
+  datetime.Error.range
+  datetime.Error.range datetime.Error.range
   2262-04-11T23:47:16.854775807Z 1677-09-21T00:12:43.145224192Z
 '''
   # jiff-core `timestamp.rs:966`, `:972`: a `Duration` holds ±292
@@ -226,7 +226,7 @@ test "to_datetime_many_seconds_in_some_days", "372 instants read back"
   print(count, "instants read back")
 
 test "invalid_time", '''
-  DateTimeError.invalid
+  datetime.Error.invalid
   -009999-01-02T01:59:59.000000001Z -009999-01-02T01:59:59.999999999Z
 '''
   # jiff `timestamp.rs:3675`.
@@ -285,7 +285,7 @@ fail "for_timestamp refuses", "2:19: an increment of `round` on an `Instant` div
 
 test "docs: parsing and printing", '''
   2024-06-19T19:22:45Z 2024-06-19T19:22:45Z 2016-12-31T23:59:59Z true
-  2024-03-10T06:30:00Z 2024-03-10T07:30:00Z 2024-06-30T12:36:00Z DateTimeError.invalid
+  2024-03-10T06:30:00Z 2024-03-10T07:30:00Z 2024-06-30T12:36:00Z datetime.Error.invalid
   2005-08-07T23:19:49Z 2005-08-07T23:19:49.123Z
 '''
   # `timestamp.rs:40`, `:52`, `:77`, `:92`; `:235` (its parses), `:273`,
@@ -328,9 +328,9 @@ test "docs: arithmetic", '''
   print(ts.add(hours: 48)! == want, ts.add(time.duration(hours: 48))! == want, ts.add(48 * 60 * 60)! == want)
 
 test "docs: the ends of the range", '''
-  9999-12-30T22:00:00.999999999Z DateTimeError.range DateTimeError.range
-  -009999-01-02T01:59:59Z DateTimeError.range DateTimeError.range
-  true true -009999-01-02T01:59:59.000000001Z DateTimeError.invalid
+  9999-12-30T22:00:00.999999999Z datetime.Error.range datetime.Error.range
+  -009999-01-02T01:59:59Z datetime.Error.range datetime.Error.range
+  true true -009999-01-02T01:59:59.000000001Z datetime.Error.invalid
 '''
   # `timestamp.rs:1400`; `:328`, `:344` (as the first and last date and
   # time under the extreme offsets); `:461`.

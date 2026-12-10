@@ -339,15 +339,15 @@ fun nat_shl(x: []U32, s: Int) -> List[U32]
 fun measure(f: ?fun(Int) -> Int) -> Float
   n = 1
   sink = 0
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   sink +%= f(n)
   while start.elapsed() < time.duration(ms: 20) and n < 1 << 40
     n *= 2
-    start = time.monotonic()
+    start = time.Stopwatch.start()
     sink +%= f(n)
   best = Float.inf()
   for 0..7
-    start = time.monotonic()
+    start = time.Stopwatch.start()
     sink +%= f(n)
     ns = Float(start.elapsed().ns()) / Float(n)
     best = ns if ns < best else best

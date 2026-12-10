@@ -101,12 +101,12 @@ fail "a time's increment is a constant", "5:49: an increment of a `Time`'s `roun
   print(datetime.Time.new(1, 0, 0).floor(minutes: k))
 
 test "a computed increment fails invalid", '''
-  DateTimeError.invalid
+  datetime.Error.invalid
   01:00:00
 '''
   # On a `DateTime` a computed increment is checked as the program
   # runs: one that does not divide the next larger unit fails with
-  # `DateTimeError.invalid`.
+  # `datetime.Error.invalid`.
   fun step(n: Int) -> Int
     n
 
@@ -149,8 +149,8 @@ test "time text", '''
   print(datetime.Time.parse("T1230")!, datetime.Time.parse("12:30")!, datetime.Time.parse("t123045")!, datetime.Time.parse("233045")!, datetime.Time.parse("0230")!, datetime.Time.parse("1232")!, datetime.Time.parse(String(t))! == t)
 
 test "time text refused", '''
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
 '''
   # §8.1: a `Time` reads only its own form: no date, offset, zone, or
   # `Z`; and a basic time that also reads as a month and day (`1230`
@@ -213,11 +213,11 @@ test "datetime add at the ends of the range", '''
   print(top.add(ns: 1)!, step(top, time.duration(ns: 2), 0), step(top, time.duration(0), 1), low.add(ns: -1)!, step(low, time.duration(ns: -2), 0))
 
 test "datetime add past the last fails", '''
-  DateTimeError.range
-  DateTimeError.range
+  datetime.Error.range
+  datetime.Error.range
   9999-12-31T23:59:59.999999999
 '''
-  # Past either end, `add` fails with `DateTimeError.range`; a program
+  # Past either end, `add` fails with `datetime.Error.range`; a program
   # that wants the end asks for it by name.
   dt = datetime.DateTime.new(9999, 12, 31, hour: 23, minute: 59, second: 59)
   dt.add(duration: 1) catch |e| print(e)
@@ -315,8 +315,8 @@ test "datetime round past midnight in every year", '''
   print(datetime.DateTime.new(-9999, 1, 1, hour: 0, minute: 0, second: 0, ns: 1).floor(us: 1)!, datetime.DateTime.new(9999, 12, 31, hour: 23, minute: 59, second: 59, ns: 999_999_499).round(us: 1)!)
 
 test "datetime round past the last day fails", '''
-  DateTimeError.range
-  DateTimeError.range
+  datetime.Error.range
+  datetime.Error.range
   9999-12-31T00:00:00
 '''
   dt = datetime.DateTime.new(9999, 12, 31, hour: 23, minute: 59, second: 59, ns: 999_999_999)
@@ -358,7 +358,7 @@ test "datetime text", '''
   print(datetime.DateTime.parse(String(dt))! == dt, datetime.DateTime.parse("-000001-01-01")!)
 
 test "datetime text refused", '''
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
 '''
   # §8.1: a `DateTime` reads only its own form: no offset, `Z`, or zone;
   # no time alone.

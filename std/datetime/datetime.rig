@@ -11,7 +11,7 @@ pub obj DateTime: Eq + Ord + Hash + Print
   at: Time
 
   # The date and time of these parts. Fails with
-  # `DateTimeError.range` when they are not a real date and time, as
+  # `Error.range` when they are not a real date and time, as
   # `Date.new` and `Time.new`.
   pub fun new(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, second: Int = 0, ns: Int = 0) -> DateTime!
     DateTime(on: Date.new(year, month, day)!, at: Time.new(hour, minute, second, ns: ns)!)
@@ -19,16 +19,16 @@ pub obj DateTime: Eq + Ord + Hash + Print
   # The date and time `s` writes in ISO 8601, a date and a time joined
   # by `T` or a space, `2026-11-17T08:07:03.5`, or a date alone, which
   # is midnight; nothing else: no offset, `Z`, or zone. Fails with
-  # `DateTimeError.invalid`.
+  # `Error.invalid`.
   pub fun parse(s: ?String) -> DateTime!
     i, d = date_text(s, 0)!
     if i == s.len
       return DateTime(on: d, at: clock(0, 0, 0, 0))
     if s[i] != 'T' and s[i] != 't' and s[i] != ' '
-      return DateTimeError.invalid
+      return Error.invalid
     j, t, _ = time_text(s, i + 1)!
     if j != s.len
-      return DateTimeError.invalid
+      return Error.invalid
     DateTime(on: d, at: t)
 
   # The first and the last date and time: -9999-01-01T00:00 and
@@ -91,20 +91,20 @@ pub obj DateTime: Eq + Ord + Hash + Print
   # come first, together as months, with a day past the month's end
   # becoming its last day; then weeks and days; then the duration, every
   # day 24 hours. Each is of either sign. Fails with
-  # `DateTimeError.range` when a step leaves the range.
+  # `Error.range` when a step leaves the range.
   pub fun add(?@, duration: time.Duration? = none, ..period: Period) -> DateTime!
-    datetime_add(@, duration, total_months(period.years, period.months), total_days(period.weeks, period.days)) ?? return DateTimeError.range
+    datetime_add(@, duration, total_months(period.years, period.months), total_days(period.weeks, period.days)) ?? return Error.range
 
   # The date and time with the fields given by name replaced:
   # `dt.with(hour: 0, minute: 0, second: 0, ns: 0)`. Fails with
-  # `DateTimeError.range` when that is not a real date and time.
+  # `Error.range` when that is not a real date and time.
   pub fun with(?@, ..date: DateFields, ..clock: ClockFields) -> DateTime!
     DateTime(on: @on.with(..date)!, at: @at.with(..clock)!)
 
   # The instant this date and time shows on the clock of the zone `tz`.
   # Where the zone skips or repeats it, `resolve` chooses
   # (`Resolve.compatible`, the default, takes a skipped time forward by the
-  # gap and a repeated time's first). Fails with `DateTimeError.range`
+  # gap and a repeated time's first). Fails with `Error.range`
   # beyond the range of instants, and `skipped_or_repeated` under
   # `resolve: .reject`.
   pub fun in_zone(?@, tz: TimeZone, resolve: Resolve = .compatible) -> ZonedDateTime!
@@ -142,16 +142,16 @@ pub obj DateTime: Eq + Ord + Hash + Print
   # from `ns:` to `hours:`, with an increment that divides the next
   # larger unit and is smaller than it, or `days: 1`, checked where it
   # is called when it is a constant; another fails with
-  # `DateTimeError.invalid`, and a result beyond the range with
-  # `DateTimeError.range`.
+  # `Error.invalid`, and a result beyond the range with
+  # `Error.range`.
   pub fun round(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none, days: Int? = none) -> DateTime!
-    datetime_multiple(@, clock_increment([ns, us, ms, seconds, minutes, hours], days)!, false) ?? return DateTimeError.range
+    datetime_multiple(@, clock_increment([ns, us, ms, seconds, minutes, hours], days)!, false) ?? return Error.range
 
   # The multiple of one unit's increment at or before the date and
   # time: `dt.floor(hours: 1)!`, `dt.floor(days: 1)!`. Its argument and
   # its failures are `round`'s.
   pub fun floor(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none, days: Int? = none) -> DateTime!
-    datetime_multiple(@, clock_increment([ns, us, ms, seconds, minutes, hours], days)!, true) ?? return DateTimeError.range
+    datetime_multiple(@, clock_increment([ns, us, ms, seconds, minutes, hours], days)!, true) ?? return Error.range
 
   # The date and time written by `pattern`, a strftime string known as
   # Rig compiles, a string literal or a module constant bound to one:
@@ -164,7 +164,7 @@ pub obj DateTime: Eq + Ord + Hash + Print
     @try_format(pattern)!
 
   # The date and time written by `pattern`, a string made as the program
-  # runs. Fails with `DateTimeError.invalid` exactly where `format` would
+  # runs. Fails with `Error.invalid` exactly where `format` would
   # not compile.
   pub fun try_format(?@, pattern: ?String) -> String!
     formatted(pattern, HAS_DATE + HAS_TIME, @on, @at, Instant.min(), TimeZone.utc(), 0, "")!

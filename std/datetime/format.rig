@@ -20,7 +20,7 @@ MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "
 # `t`, and in a zone its instant `at`, its zone `tz`, the zone's offset
 # there, `off` seconds east of UTC, and a named zone's abbreviation
 # there, `abbr`; `has` says which of them the value has. Each byte outside a directive is written as it is. Fails
-# with `DateTimeError.invalid` at the first directive the value lacks or
+# with `Error.invalid` at the first directive the value lacks or
 # `format` does not take: a letter not among §8.4's, a flag but `-` or
 # `-` on a directive that does not pad, a width, a precision other than
 # one digit 1 to 9, and a `%` that ends the string.
@@ -34,12 +34,12 @@ fun formatted(pattern: ?String, has: Int, d: Date, t: Time, at: Instant, tz: Tim
       !out.push(c)
       continue
     if i >= pattern.len
-      return DateTimeError.invalid
+      return Error.invalid
     nopad = pattern[i] == '-'
     if nopad
       i += 1
       if i >= pattern.len
-        return DateTimeError.invalid
+        return Error.invalid
     k = pattern[i]
     i += 1
     if k == '.' and not nopad
@@ -49,12 +49,12 @@ fun formatted(pattern: ?String, has: Int, d: Date, t: Time, at: Instant, tz: Tim
         digits = Int(pattern[i] - '0')
         i += 1
       if i >= pattern.len or pattern[i] != 'f' or has & HAS_TIME == 0
-        return DateTimeError.invalid
+        return Error.invalid
       i += 1
       write_fraction(!out, Int(t.ns), digits, true)
     else if k == ':' and not nopad
       if i >= pattern.len or pattern[i] != 'z' or has & HAS_ZONE == 0
-        return DateTimeError.invalid
+        return Error.invalid
       i += 1
       write_offset(!out, off, true)
     else if k == '%' and not nopad
@@ -62,7 +62,7 @@ fun formatted(pattern: ?String, has: Int, d: Date, t: Time, at: Instant, tz: Tim
     else
       need = directive_needs(k)
       if need == 0 or has & need == 0 or (nopad and not pads(k))
-        return DateTimeError.invalid
+        return Error.invalid
       write_directive(!out, k, nopad, d, t, at, tz, off, abbr)
   out
 
