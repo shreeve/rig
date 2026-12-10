@@ -20,7 +20,6 @@ EOF2
 
 cat >dir.rig <<'EOF2'
 use std.file
-use std.text
 
 sub main()!
   es = file.read_dir("many")! ?? List[file.Entry]()
@@ -29,7 +28,7 @@ sub main()!
     sorted = false if not (es[i - 1].name < es[i].name)
   print(es.len, sorted)
   for e in ?es
-    if not text.starts_with(e.name, "f")
+    if not e.name.starts_with("f")
       print(e.name, e.kind, e.link)
 EOF2
 
