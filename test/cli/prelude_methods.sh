@@ -8,7 +8,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir lib
-cp "$ROOT/std/prelude.rig" lib/prelude.rig
+cp "$ROOT/std/prelude.rig" "$ROOT/std/text.zig" "$ROOT/std/char.zig" "$ROOT/std/char_tables.zig" "$ROOT/std/width_tables.zig" lib/
 cat >>lib/prelude.rig <<'EOF2'
 
 pub fun String.shout(?@) -> String
@@ -226,7 +226,7 @@ expect_has "$out" "hidden.rig:2:30: error: \`__rig_prelude\` is the compiler's o
 # A method of a built-in type infers its type parameters from its
 # arguments, as a call gives none in brackets.
 mkdir lib2
-cp lib/prelude.rig lib2/prelude.rig
+cp lib/prelude.rig lib/*.zig lib2/
 printf '\npub fun Int.conv[U](?@) -> Int\n  @\n' >>lib2/prelude.rig
 out=$(RIG_STD="$PWD/lib2" "$RIG" check main.rig 2>&1); expect_rc $? 1 "uninferred"
 expect_has "$out" "error: a method of a built-in type takes no type arguments in brackets, so the type of a parameter after self names each of its type parameters" "uninferred"

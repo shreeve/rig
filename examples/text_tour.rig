@@ -8,8 +8,8 @@ use std.utf16
 
 sub main()
   word = "cafe\u{301}-\u{1f44b}\u{1f3fd}"
-  print(word, word.len, utf8.rune_count(word), utf16.unit_count(word), text.char_count(word))
-  for c in text.chars(word)
+  print(word, word.len, utf8.rune_count(word), utf16.unit_count(word), word.char_count())
+  for c in word.chars()
     print(c, c.len)
   print(text.first_chars(word, 4), text.last_chars(word, 1))
 

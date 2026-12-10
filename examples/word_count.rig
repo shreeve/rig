@@ -5,7 +5,6 @@
 # order.
 
 use std.sort
-use std.text
 
 obj Count
   word: ?String
@@ -14,7 +13,7 @@ obj Count
 sub main()
   line = "the cat and the dog and the bird"
   seen = Map[?String, Int].new()
-  for w in text.words(line)
+  for w in line.words()
     c = !seen.ensure(w, 0)
     c += 1
   print(seen.len, seen.get("the") ?? 0, seen.get("fish") ?? 0)

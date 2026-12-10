@@ -425,7 +425,7 @@ def string_calls():
         rows.append((f"strings.Join([]string{{{ps}}}, {lit(raw(sep))})", f"text.join([{ps}], {lit(raw(sep))})"))
     for s, old, new, n in REPLACE_ROWS:
         args = f"{lit(raw(s))}, {lit(raw(old))}, {lit(raw(new))}"
-        rows.append((f"strings.Replace({args}, {n})", f"text.{'replace' if n < 0 else 'replace_first'}({args})"))
+        rows.append((f"strings.Replace({args}, {n})", f"{lit(raw(s))}.{'replace' if n < 0 else 'replace_first'}({lit(raw(old))}, {lit(raw(new))})"))
     for s in UPPER_ROWS:
         rows.append((f"strings.ToUpper({lit(raw(s))})", f"text.upper_case({lit(raw(s))})"))
     for s in LOWER_ROWS:

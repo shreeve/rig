@@ -1,7 +1,5 @@
 # Probes from past reviews and audits, 21 of 41: review-copies-2-q08c-opt-into-optional-copy to review-errors-m7.
 
-use std.text
-
 test "review-copies-2-q08c-opt-into-optional-copy", "1"
   error Bad
     oops
@@ -974,7 +972,7 @@ fail "review-copies-p49d-while-step-text-holder", "cannot change `t` while a rea
 
   t = String("abc")
   k = 0
-  while mk(?t) as h: k += (1 if text.ends_with(h.s, "9") else 0)
+  while mk(?t) as h: k += (1 if h.s.ends_with("9") else 0)
     !t.add("0123456789")
   print(k, t.len)
 

@@ -1,7 +1,5 @@
 # Probes from past reviews and audits, 36 of 41: review-take-p53 to review-while-step-w37-fallible-cond.
 
-use std.text
-
 test "review-take-p53", '''
 S(a: R(n: 1))
 deferred R(n: 1)
@@ -1191,9 +1189,9 @@ fail "review-text3-e7", "a view of the temporary `maybe(1) ?? N(id: 4, t: String
   fun maybe(k: Int) -> N?
     N(id: k, t: String("aaaa")) if k > 0 else none
 
-  print(text.trim(?(maybe(1) ?? N(id: 2, t: String("bb"))).t))
+  print((maybe(1) ?? N(id: 2, t: String("bb"))).t.trim())
   print((maybe(0) ?? N(id: 3, t: String("cc"))).t)
-  s = text.trim(?(maybe(1) ?? N(id: 4, t: String("dd"))).t)
+  s = (maybe(1) ?? N(id: 4, t: String("dd"))).t.trim()
   print(s)
 
 fail "review-text3-f1", "cannot move `b` while a read view of it is still in use"

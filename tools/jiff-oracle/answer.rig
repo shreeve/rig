@@ -16,7 +16,7 @@ use std.time
 
 sub main()!
   src = file.read(os.args()[1])! ?? String()
-  rows = text.lines(?src)
+  rows = ?src.lines()
   for row in !rows
     if text.cut(row, " ") as c
       answer(c.before, c.after)
@@ -26,7 +26,7 @@ sub main()!
 sub answer(op: ?String, rest: ?String)
   a: [7]?String = ["", "", "", "", "", "", ""]
   n = 0
-  for w in text.words(rest)
+  for w in rest.words()
     if n < 7
       a[n] = w
     n += 1

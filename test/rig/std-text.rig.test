@@ -110,7 +110,7 @@ test "text chunks", '''
   runs = text.chunks(?log, 3)
   whole = 0
   for r in ?runs
-    whole += 1 if text.ends_with(r, "\n") else 0
+    whole += 1 if r.ends_with("\n") else 0
   print(runs.len, whole, runs[0].len + runs[1].len + runs[2].len == log.len)
 
 bomb "text chunks of no runs panics", "text.chunks: the count of runs is not positive"
@@ -164,7 +164,7 @@ test "text chars", release: true, '''
   # The byte size of each char of `s`.
   fun sizes(s: ?String) -> String
     out = String()
-    for c in text.chars(s)
+    for c in s.chars()
       !out.add(" ") if out.len > 0
       !out.add(c.len)
     out
@@ -177,7 +177,7 @@ test "text chars", release: true, '''
     out
 
   sub show(name: ?String, s: ?String)
-    print(name, s.len, text.char_count(s), "[", sizes(s), "]")
+    print(name, s.len, s.char_count(), "[", sizes(s), "]")
 
   # Where `char_boundary` puts each byte of `s`, and `s.len`.
   sub boundaries(s: ?String)
@@ -189,7 +189,7 @@ test "text chars", release: true, '''
 
   sub ends(s: ?String)
     out = String()
-    for n in 0..text.char_count(s) + 2
+    for n in 0..s.char_count() + 2
       !out.add(" ") if out.len > 0
       !out.add(text.first_chars(s, n).len, "/", text.last_chars(s, n).len)
     print(out)
@@ -229,15 +229,15 @@ test "text chars", release: true, '''
 
   # ASCII that ends the text where a block of 32 bytes ends.
   a64 = repeat("ab\r\n", 16)
-  print(text.char_count(a64), text.first_chars(a64, 48).len, text.first_chars(a64, 99).len, text.char_count(a64[1..]))
+  print(a64.char_count(), text.first_chars(a64, 48).len, text.first_chars(a64, 99).len, ?a64[1..].char_count())
 
   # A char is a part of the String it came from.
   owned = String("ab\u{e9}")
   n = 0
-  it = text.chars(?owned)
+  it = ?owned.chars()
   for c in !it
     n += c.len
-  print(n == owned.len, text.char_count(owned))
+  print(n == owned.len, owned.char_count())
 
 test "text char break", '''
   |x |x |xx |xxx |xx |xxx |xxx |xx|x |x|x |x|xx
@@ -271,7 +271,7 @@ test "text char break", '''
       n = 0
       for r in utf8.runes(s)
         n += 1 if (!b).next(r) else 0
-      agree = agree and n == text.char_count(s)
+      agree = agree and n == s.char_count()
     print(plain)
     print(tailored)
     print(agree)
@@ -659,13 +659,13 @@ bomb "text format base panics", "text.format_int: the base is not between 2 and 
 
   print(text.format_int(1, base: 1))
 
-fail "text iterators", "5:10: field `rest` of `std.text.Split` is private to the standard library's module `std.text`", "6:10: only the standard library's module `std.text` can construct `std.text.Split`: its fields `rest`, `sep`, `done` are private", "7:10: method `next` needs a write view of `self`; write `!it.next()`", errors: 3
-  # std.text's iterators are made by `split`, `lines`, and `words`, which
-  # check their arguments, and advanced through a write view.
+fail "text iterators", "5:10: field `rest` of `std.prelude.Split` is private to the standard library's module `std.prelude`", "6:5: use of unbound name `Split`", "7:10: method `next` needs a write view of `self`; write `!it.next()`", errors: 3
+  # Text's iterators are made by `split`, `lines`, `words`, and `chars`,
+  # which check their arguments, and advanced through a write view.
 
-  it = text.split("a b", " ")
+  it = "a b".split(" ")
   print(it.rest)
-  s = text.Split(rest: "a", sep: "", done: false)
+  s = Split(rest: "a", sep: "", done: false)
   print(it.next(), (!s).next())
 
 bomb "text last chars negative panics", "text.last_chars: the count is negative"
@@ -833,7 +833,7 @@ test "text parse", '''
         text.ParseError.overflow => -2
         _ => -3
     over = text.parse_int("1x") catch |e| (0 if e == text.ParseError.overflow else 1)
-    print(n, over, text.parse_int(text.trim("  64\n"))!)
+    print(n, over, text.parse_int("  64\n".trim())!)
 
 test "parse_float rounds long and signed numbers near a tie exactly", '''
   14069245235905429505
@@ -951,9 +951,9 @@ test "text search", '''
   print(text.find("", "a"), text.find("ab", "abc"), text.find_last("ab", "abc"))
   print(text.find("aaaa", "aa"), text.find_last("aaaa", "aa"), text.find("héllo", "l"))
 
-  print(text.contains(s, "ca"), text.contains(s, "cb"), text.contains(s, ""), text.contains("", ""), text.contains("", "a"))
-  print(text.starts_with(s, "ab"), text.starts_with(s, "bc"), text.starts_with(s, s), text.starts_with(s, ""), text.starts_with("ab", "abc"))
-  print(text.ends_with(s, "bc"), text.ends_with(s, "ab"), text.ends_with(s, s), text.ends_with(s, ""), text.ends_with("bc", "abc"))
+  print(s.contains("ca"), s.contains("cb"), s.contains(""), "".contains(""), "".contains("a"))
+  print(s.starts_with("ab"), s.starts_with("bc"), s.starts_with(s), s.starts_with(""), "ab".starts_with("abc"))
+  print(s.ends_with("bc"), s.ends_with("ab"), s.ends_with(s), s.ends_with(""), "bc".ends_with("abc"))
 
   print(text.count(s, "bc"), text.count(s, "x"), text.count("aaaa", "aa"), text.count("aaa", "aa"), text.count("aaaa", "a"))
   print(text.count("abc", ""), text.count("", ""), text.count("", "a"), text.count("abab", "abab"))
@@ -1016,7 +1016,7 @@ test "text split", '''
   # `\n` and `\r\n`, and `words` on runs of ASCII whitespace.
 
   sub parts(s: ?String, sep: ?String)
-    it = text.split(s, sep)
+    it = s.split(sep)
     n = 0
     while (!it).next() as part
       print("[" , part, "]")
@@ -1024,7 +1024,7 @@ test "text split", '''
     print(n, "parts, one more than", text.count(s, sep), "separators")
 
   sub each_line(s: ?String)
-    ls = text.lines(s)
+    ls = s.lines()
     n = 0
     while (!ls).next() as l
       crs = text.count(l, "\r")
@@ -1033,7 +1033,7 @@ test "text split", '''
     print(n, "lines")
 
   sub each_word(s: ?String)
-    ws = text.words(s)
+    ws = s.words()
     n = 0
     while (!ws).next() as w
       print("<", w, ">")
@@ -1061,16 +1061,16 @@ test "text split", '''
   each_word("one")
 
   # An iterator is a value: a second one walks the same String anew.
-  it = text.split("x-y", "-")
+  it = "x-y".split("-")
   first = (!it).next() ?? "?"
-  again = text.split("x-y", "-")
+  again = "x-y".split("-")
   print(first, (!it).next() ?? "?", (!it).next() ?? "done", (!again).next() ?? "?")
 
-bomb "text split empty", "text.split: the separator is empty"
+bomb "text split empty", "split: the separator is empty"
   # `split` needs a separator: the parts between occurrences of "" would
   # split the String inside its UTF-8 sequences.
 
-  it = text.split("abc", "")
+  it = "abc".split("")
   print((!it).next())
 
 test "text views", '''
@@ -1093,9 +1093,9 @@ test "text views", '''
   fun show(s: ?String) -> ?String
     s
 
-  print("[" , text.trim("  two words \t\r\n"), "]", "[", text.trim_start("  x  "), "]", "[", text.trim_end("  x  "), "]")
-  print(text.trim("").len, text.trim(" \t\n\r").len, text.trim_start("\x0b\x0cv").len, text.trim("x"), text.trim_end("é "))
-  print(text.trim(" a b ").len, text.trim_start(" a b ").len, text.trim_end(" a b ").len)
+  print("[" , "  two words \t\r\n".trim(), "]", "[", "  x  ".trim_start(), "]", "[", "  x  ".trim_end(), "]")
+  print("".trim().len, " \t\n\r".trim().len, "\x0b\x0cv".trim_start().len, "x".trim(), "é ".trim_end())
+  print(" a b ".trim().len, " a b ".trim_start().len, " a b ".trim_end().len)
 
   print(text.strip_prefix("unhappy", "un"), text.strip_prefix("unhappy", "happy"), text.strip_prefix("un", "un"), text.strip_prefix("x", ""))
   print(text.strip_suffix("file.rig", ".rig"), text.strip_suffix("file.rig", ".zig"), text.strip_suffix("", ""), text.strip_suffix("a", "ab"))
@@ -1115,7 +1115,7 @@ test "text views", '''
 
   # A view is a String like any other.
   path = "  /usr/local/bin  "
-  dir = text.strip_suffix(text.trim(path), "/bin") ?? "/"
+  dir = text.strip_suffix(path.trim(), "/bin") ?? "/"
   print(show(dir), dir.len, dir == "/usr/local")
 
 test "text join", '''
@@ -1140,8 +1140,8 @@ test "text join", '''
   !owned.push(String("x"))
   !owned.push(String("y"))
   print(String("[", text.join(?owned, ", "), "] [", text.join(?owned, ""), "]"))
-  parts = text.split("a,b,,c", ",").collect()
-  empty = text.split("", ",").collect()
+  parts = "a,b,,c".split(",").collect()
+  empty = "".split(",").collect()
   print(String("[", text.join(?parts, ","), "] [", text.join(?empty, ","), "]"), parts.len, empty.len)
   !views.push("p")
   !views.push("q")
@@ -1164,14 +1164,14 @@ test "text replace", '''
   # `new`, `old` longer than `s`, and an empty `old` over ASCII,
   # multibyte, and invalid UTF-8, where each bad byte is one rune, also
   # a sequence cut short at the very end.
-  print(text.replace("hello", "x", "X"), text.replace("aaa", "aa", "b"), text.replace("aaaa", "aa", "b"), text.replace("banana", "an", "an"), text.replace("ab", "abc", "x"))
-  print(text.replace("abc", "", "-"), text.replace("", "", "-"), String("[", text.replace("", "x", "-"), "]"), text.replace("☺é", "", "|"))
-  bad = text.replace("a\xff\xe0\xa0b", "", "|")
+  print("hello".replace("x", "X"), "aaa".replace("aa", "b"), "aaaa".replace("aa", "b"), "banana".replace("an", "an"), "ab".replace("abc", "x"))
+  print("abc".replace("", "-"), "".replace("", "-"), String("[", "".replace("x", "-"), "]"), "☺é".replace("", "|"))
+  bad = "a\xff\xe0\xa0b".replace("", "|")
   print(bad == "|a|\xff|\xe0|\xa0|b|", bad.len)
-  print(text.replace("a.b.c", ".", "::"), text.replace("a::b::c", "::", "."), text.replace("banana", "a", ""), text.replace("abcab", "ab", "X"), text.replace("héllo wörld", "ö", "o"))
-  print(text.replace_first("banana", "a", "<>"), text.replace_first("hello", "x", "X"), text.replace_first("abc", "", "-"), text.replace_first("", "", "-"), String("[", text.replace_first("", "x", "-"), "]"), text.replace_first("aaa", "aa", "b"), text.replace_first("ab", "abc", "x"))
-  print(text.replace_first("a\xffb", "\xff", "é") == "aéb", text.replace("\xff\xff", "\xff", "") == "")
-  cut = text.replace("a\xe2\x82", "", "|")
+  print("a.b.c".replace(".", "::"), "a::b::c".replace("::", "."), "banana".replace("a", ""), "abcab".replace("ab", "X"), "héllo wörld".replace("ö", "o"))
+  print("banana".replace_first("a", "<>"), "hello".replace_first("x", "X"), "abc".replace_first("", "-"), "".replace_first("", "-"), String("[", "".replace_first("x", "-"), "]"), "aaa".replace_first("aa", "b"), "ab".replace_first("abc", "x"))
+  print("a\xffb".replace_first("\xff", "é") == "aéb", "\xff\xff".replace("\xff", "") == "")
+  cut = "a\xe2\x82".replace("", "|")
   print(cut == "|a|\xe2|\x82|", cut.len)
 
 test "text case", '''
@@ -1203,7 +1203,7 @@ test "splitting on a space", '''
   b
   c
 '''
-  for w in text.split("a b c", " ")
+  for w in "a b c".split(" ")
     print(w)
 
 bomb "a char boundary past the end", "the index is out of bounds"

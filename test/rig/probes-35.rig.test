@@ -1,7 +1,5 @@
 # Probes from past reviews and audits, 35 of 41: review-syntax-b-2-b26_array_text_elem_writeview to review-take-p52.
 
-use std.text
-
 fail "review-syntax-b-2-b26 array text elem writeview", "cannot assign to `a[0]` while a read view of `a` is still in use"
   fun keep(s: ?String) -> ?String
     s
@@ -210,7 +208,7 @@ fail "review-syntax-b-2-e08 writeview of temp", "a view reached through `wid(!mk
 
 fail "review-syntax-b-2-f02 trim writeview slice", "cannot change `w` while a read view of it is still in use"
   sub f(w: !String)
-    s = text.trim(?w[1..])
+    s = ?w[1..].trim()
     for _ in 0..50
       !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
@@ -220,7 +218,7 @@ fail "review-syntax-b-2-f02 trim writeview slice", "cannot change `w` while a re
 
 fail "review-syntax-b-2-f03 split writeview", "cannot change `w` while a read view of it is still in use"
   sub f(w: !String)
-    it = text.split(?w[0..], " ")
+    it = ?w[0..].split(" ")
     for _ in 0..50
       !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     while (!it).next() as p
@@ -234,7 +232,7 @@ test "review-syntax-b-2-f05 writeview print ok", '''
    hello !
 '''
   sub f(w: !String)
-    print(text.trim(w[1..]))
+    print(?w[1..].trim())
     !w.add("!")
     print(w)
 

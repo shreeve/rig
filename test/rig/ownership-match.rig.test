@@ -1973,7 +1973,7 @@ test "match write payload view ends", release: true, '''
   sub param(e: !E)
     match !e
       .a(t) =>
-        s = text.trim(?t)
+        s = ?t.trim()
         print(s)
         !t.add("+")
       .b => pass
@@ -2230,7 +2230,7 @@ fail "match write payload viewed", "67:7: cannot change `t` while a read view of
     e = E.a(String("  hello  "))
     match !e
       .a(t) =>
-        s = text.trim(?t)
+        s = ?t.trim()
         !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
       .b => pass

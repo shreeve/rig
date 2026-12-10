@@ -82,9 +82,8 @@ test "iter sum", "10 7.5 0"
   e = Count(n: 0, hi: 0)
   print((!c).sum(), (!h).sum(), (!e).sum())
 
-fail "iter sum of what is no number", "3:12: `sum` adds numbers, and these items are `?String`s"
-  use std.text
-  s = text.split("a b", " ")
+fail "iter sum of what is no number", "2:12: `sum` adds numbers, and these items are `?String`s"
+  s = "a b".split(" ")
   print((!s).sum())
 
 fail "iter count of what is no iterator", "5:12: no method `count` on type `Label`"
@@ -113,7 +112,6 @@ test "iter every std iterator", '''
   # over another of the same prints the same. A Map's and a Set's are
   # walked by a loop here, and by a body bounded by `Iter` in "iter a
   # map's iterator".
-  use std.text
   use std.utf8
 
   sub show[I: Iter, I.Item: Print + Copy](a: !I)
@@ -122,26 +120,26 @@ test "iter every std iterator", '''
     if first as f
       print(n, f)
 
-  s1 = text.split("a b c", " ")
+  s1 = "a b c".split(" ")
   show(!s1)
-  s2 = text.split("a b c", " ")
+  s2 = "a b c".split(" ")
   k = 0
   for x in !s2
     print(3, x) if k == 0
     k += 1
-  l1 = text.lines("x\ny")
+  l1 = "x\ny".lines()
   show(!l1)
-  l2 = text.lines("x\ny")
+  l2 = "x\ny".lines()
   for x in !l2
     print(2, x) if x == "x"
-  w1 = text.words("p q")
+  w1 = "p q".words()
   show(!w1)
-  w2 = text.words("p q")
+  w2 = "p q".words()
   for x in !w2
     print(2, x) if x == "p"
-  c1 = text.chars("abc")
+  c1 = "abc".chars()
   show(!c1)
-  c2 = text.chars("abc")
+  c2 = "abc".chars()
   for x in !c2
     print(3, x) if x == "a"
   r1 = utf8.runes("abc")
@@ -269,20 +267,39 @@ test "iter sum of items that view the iterator", "7"
   n = Nums(xs: <l, at: 0)
   print((!n).sum())
 
-fail "a box meets no Iter bound", "`show[^text.Words]` cannot use `I = ^text.Words`: `^text.Words` is no iterator: a box holds an iterator but is none itself; name the iterator's type in brackets, `[text.Words]`, and the box is passed as a view of it", errors: 1
-  use std.text
+fail "a box meets no Iter bound", "`show[^Down]` cannot use `I = ^Down`: `^Down` is no iterator: a box holds an iterator but is none itself; name the iterator's type in brackets, `[Down]`, and the box is passed as a view of it", errors: 1
+  obj Down
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
 
   sub show[I: Iter](a: !I)
     print((!a).count())
 
-  w = ^text.words("p q")
+  w = ^Down(n: 2)
+  show(!w)
+
+fail "a box of an iterator no name reaches meets no Iter bound", "`show[^Words]` cannot use `I = ^Words`: `^Words` is no iterator: a box holds an iterator but is none itself, and no name reaches this one's type: pass the iterator itself, unboxed", errors: 1
+  sub show[I: Iter](a: !I)
+    print((!a).count())
+
+  w = ^"p q".words()
   show(!w)
 
 test "a box gives a view of the iterator it holds", "2"
-  use std.text
+  obj Down
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
 
   sub show[I: Iter](a: !I)
     print((!a).count())
 
-  w = ^text.words("p q")
-  show[text.Words](!w)
+  w = ^Down(n: 2)
+  show[Down](!w)

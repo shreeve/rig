@@ -1,12 +1,14 @@
-# std.text: searching, slicing, splitting, and parsing text, which every
+# std.text: searching, slicing, cutting, and parsing text, which every
 # function reads as a `?String`: UTF-8 bytes by convention, and nothing
 # here checks that it is. Every index is a byte index; a count names its
 # unit. Every function that returns a `?String` returns a view of the
 # `?String` it was given, so nothing here allocates but `join`,
-# `replace`, `replace_first`, `upper_case`, `lower_case`, and
-# `format_int`, which return a new String, `chunks`, which returns a new
-# List, `edit_distance`, which grows the `row` it is given, and an
-# `Interner`, which holds its strings' text and its table.
+# `upper_case`, `lower_case`, and `format_int`, which return a new
+# String, `chunks`, which returns a new List, `edit_distance`, which
+# grows the `row` it is given, and an `Interner`, which holds its
+# strings' text and its table. The methods of text itself, `s.trim()`,
+# `s.split(sep)`, `s.contains(x)`, `s.chars()`, and the rest, are the
+# prelude's (std/prelude.rig), and need no `use`.
 #
 # A char is what a reader sees as one character: a Unicode extended
 # grapheme cluster (UAX #29), of one rune or several, by the tables of
@@ -21,20 +23,6 @@ use std.utf8
 pub error ParseError
   invalid
   overflow
-
-# ---- Searching ---------------------------------------------------------
-
-# Whether `pat` occurs in `s`; every `?String` contains "".
-pub fun contains(s: ?String, pat: ?String) -> Bool
-  find(s, pat) != none
-
-# Whether `s` begins with `prefix`.
-pub fun starts_with(s: ?String, prefix: ?String) -> Bool
-  prefix.len <= s.len and s[..prefix.len] == prefix
-
-# Whether `s` ends with `suffix`.
-pub fun ends_with(s: ?String, suffix: ?String) -> Bool
-  suffix.len <= s.len and s[s.len - suffix.len..] == suffix
 
 # ---- Byte sets -----------------------------------------------------------
 
@@ -112,34 +100,16 @@ HIGHS64: U64 = 0x8080808080808080
 
 # ---- Views ---------------------------------------------------------------
 
-# `s` without its leading and trailing ASCII whitespace (`is_space`).
-pub fun trim(s: ?String) -> ?String
-  trim_end(trim_start(s))
-
-# `s` without its leading ASCII whitespace.
-pub fun trim_start(s: ?String) -> ?String
-  i = 0
-  while i < s.len and is_space(s[i])
-    i += 1
-  s[i..]
-
-# `s` without its trailing ASCII whitespace.
-pub fun trim_end(s: ?String) -> ?String
-  n = s.len
-  while n > 0 and is_space(s[n - 1])
-    n -= 1
-  s[..n]
-
 # `s` after `prefix`, or `none` when `s` does not begin with it. The
 # result views `s` alone.
 pub fun strip_prefix(s: ?String, prefix: ?String) -> (?String)? from s
-  return none if not starts_with(s, prefix)
+  return none if not s.starts_with(prefix)
   s[prefix.len..]
 
 # `s` before `suffix`, or `none` when `s` does not end with it. The
 # result views `s` alone.
 pub fun strip_suffix(s: ?String, suffix: ?String) -> (?String)? from s
-  return none if not ends_with(s, suffix)
+  return none if not s.ends_with(suffix)
   s[..s.len - suffix.len]
 
 # The two parts of a `?String` around a separator, which `cut` gives.
@@ -154,57 +124,7 @@ pub fun cut(s: ?String, sep: ?String) -> Cut? from s
   i = find(s, sep)?
   Cut(before: s[..i], after: s[i + sep.len..])
 
-# ---- Splitting ---------------------------------------------------------
-
-# The parts of a `?String` between the occurrences of a separator, which
-# `split` gives, in order: `for part in text.split(s, sep)`.
-pub obj Split
-  rest: ?String
-  sep: ?String
-  done: Bool
-
-  # The next part, or `none` after the last.
-  pub fun next(!@) -> (?String)?
-    return none if @done
-    at = find(@rest, @sep) ?? -1
-    if at < 0
-      @done = true
-      return @rest
-    part = @rest[..at]
-    @rest = @rest[at + @sep.len..]
-    part
-
-# The parts of `s` between the occurrences of `sep`, left to right:
-# one more than `count(s, sep)`, some of which may be empty. Panics
-# when `sep` is empty.
-pub fun split(s: ?String, sep: ?String) -> Split
-  if sep.len == 0
-    panic("text.split: the separator is empty")
-  Split(rest: s, sep: sep, done: false)
-
-# The lines of a `?String`, which `lines` gives, in order:
-# `for line in text.lines(s)`.
-pub obj Lines
-  rest: ?String
-
-  # The next line, without its line ending, or `none` after the last.
-  pub fun next(!@) -> (?String)?
-    return none if @rest.len == 0
-    end = find(@rest, "\n") ?? -1
-    if end < 0
-      line = @rest
-      @rest = ""
-      return line
-    line = @rest[..end]
-    @rest = @rest[end + 1..]
-    strip_suffix(line, "\r") ?? line
-
-# The lines of `s`: the parts between line endings, `\n` or `\r\n`,
-# without them. A line ending at the end of `s` ends the last line
-# rather than starting an empty one, so "" has no lines. A `\r` not
-# followed by `\n` is part of its line.
-pub fun lines(s: ?String) -> Lines
-  Lines(rest: s)
+# ---- Lines -------------------------------------------------------------
 
 # `s` cut into at most `n` runs of whole lines, in order, each about
 # `s.len / n` bytes and ending with its line's ending, to hand out to
@@ -227,83 +147,19 @@ pub fun chunks(s: ?String, n: Int) -> List[?String] from s
   !runs.push(rest) if rest.len > 0
   runs
 
-# The words of a `?String`, which `words` gives, in order:
-# `for word in text.words(s)`.
-pub obj Words
-  rest: ?String
-
-  # The next word, or `none` after the last.
-  pub fun next(!@) -> (?String)?
-    s = trim_start(@rest)
-    return none if s.len == 0
-    end = 0
-    while end < s.len and not is_space(s[end])
-      end += 1
-    @rest = s[end..]
-    s[..end]
-
-# The words of `s`: the nonempty runs of bytes between ASCII whitespace.
-pub fun words(s: ?String) -> Words
-  Words(rest: s)
-
 # ---- Building ----------------------------------------------------------
 
 # The parts with `sep` between each pair, as a new String; "" for no
-# parts. The inverse of `split`: with `parts = text.split(s,
-# sep).collect()`, `text.join(?parts, sep)` is `s`. The parts may be
-# `String`s, `?String`s, or any values that print, each joined as `print`
-# writes it. A generic body cannot read a part's length, so the String
+# parts. The inverse of `split`: with `parts = s.split(sep).collect()`,
+# `text.join(?parts, sep)` is `s`. The parts may be `String`s,
+# `?String`s, or any values that print, each joined as `print` writes
+# it. A generic body cannot read a part's length, so the String
 # grows as the parts are added rather than being sized once.
 pub fun join[T: Print](parts: []T, sep: ?String) -> String
   out = String()
   for i in 0..parts.len
     !out.add(sep) if i > 0
     !out.add(parts[i])
-  out
-
-# `s` with every occurrence of `old` replaced by `new`, found from the
-# left without overlaps, as a new String: `replace("aaa", "aa", "b")` is
-# "ba". An empty `old` occurs at every rune boundary, before the first
-# rune and after the last, so `replace("abc", "", "-")` is "-a-b-c-"; a
-# byte that is not UTF-8 is one rune.
-pub fun replace(s: ?String, old: ?String, new: ?String) -> String
-  return replace_runes(s, new) if old.len == 0
-  # The result fits in `s.len` bytes unless `new` is the longer: then
-  # count the occurrences first, so the String is sized once.
-  size = s.len
-  size += count(s, old) * (new.len - old.len) if new.len > old.len
-  out = String()
-  !out.reserve(size)
-  i = 0
-  while find(s[i..], old) as at
-    !out.add(s[i..i + at], new)
-    i += at + old.len
-  !out.add(s[i..])
-  out
-
-# `s` with its first occurrence of `old` replaced by `new`, as a new
-# String; a copy of `s` when `old` does not occur. An empty `old` occurs
-# first before the first rune, so `new` goes in front.
-pub fun replace_first(s: ?String, old: ?String, new: ?String) -> String
-  out = String()
-  if find(s, old) as at
-    !out.reserve(s.len - old.len + new.len)
-    !out.add(s[..at], new, s[at + old.len..])
-  else
-    !out.reserve(s.len)
-    !out.add(s)
-  out
-
-# `s` with `new` before each rune and after the last.
-fun replace_runes(s: ?String, new: ?String) -> String
-  out = String()
-  !out.reserve(s.len + (utf8.rune_count(s) + 1) * new.len)
-  !out.add(new)
-  i = 0
-  while i < s.len
-    n = utf8.rune_after(s, i).size
-    !out.add(s[i..i + n], new)
-    i += n
   out
 
 # `s` with each ASCII lower-case letter in upper case and every other
@@ -327,23 +183,6 @@ pub fun lower_case(s: ?String) -> String
   out
 
 # ---- Chars -------------------------------------------------------------
-
-# The chars of a `?String`, which `chars` gives, in order:
-# `for c in text.chars(s)`.
-pub obj Chars
-  rest: ?String
-
-  # The next char, or `none` after the last.
-  pub fun next(!@) -> (?String)?
-    return none if @rest.len == 0
-    end = char_end(@rest, 0)
-    c = @rest[..end]
-    @rest = @rest[end..]
-    c
-
-# The chars of `s`, each a `?String` viewing its bytes in `s`.
-pub fun chars(s: ?String) -> Chars
-  Chars(rest: s)
 
 # The first `n` chars of `s`, or all of `s` if it has fewer. Panics when
 # `n` is negative.
@@ -554,8 +393,6 @@ extern zig "text.zig"
   pub fun parse_float(s: ?String) -> Float!
 
 extern zig "char.zig"
-  # How many chars `s` holds.
-  pub fun char_count(s: ?String) -> Int
   # The terminal columns the first char of `c` takes, 0, 1, or 2, as
   # Ghostty counts them: the `unicode.width` of its first rune; then a
   # later rune of width 1 or 2 makes it 2, and a variation selector makes

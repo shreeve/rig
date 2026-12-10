@@ -275,11 +275,13 @@ pub fn findMethod(self: *Checker, obj_ty: TypeId, name: []const u8) Error!?Check
 }
 
 /// The built-in type whose methods std's prelude declares that a value
-/// of type `obj_ty` takes, through views: text (a String, a `?String`,
+/// of type `obj_ty` takes, through views and boxes: text (a String, a `?String`,
 /// or a `Static`), a `U8`, an `Int`, a `Float`, or elements (a List,
 /// an array, or a slice).
 pub fn builtinOwnerOfValue(self: *Checker, obj_ty: TypeId) Error!?rig.BuiltinOwner {
-    const t = sema.unwrapViews(self.ctx, obj_ty);
+    // A box's methods are its value's, as an object's are.
+    var t = sema.unwrapViews(self.ctx, obj_ty);
+    while (sema.boxedType(self.ctx, t)) |inner| t = sema.unwrapViews(self.ctx, inner);
     const s = self.t();
     if (t == s.string_id or t == s.string_view_id or t == s.static_id) return .string;
     if (t == s.int_id or t == s.int_literal_id) return .int;
