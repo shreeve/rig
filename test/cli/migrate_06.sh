@@ -774,15 +774,425 @@ true time.monotonic()" "the migrated clock program"
 again5=$(python3 "$M" r5 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again5" "0 files would change" "a second run over round five changes nothing"
 
-# Round six: text's functions are methods of the text. `text.f(s, x)` is
+# Round six: datetime's names. `datetime.Instant` is `datetime.Timestamp`,
+# `datetime.now()` is `datetime.Timestamp.now()`, and `datetime.today(tz)`
+# is `datetime.Date.today(tz)`, by the name the `use` binds. A method
+# renamed by a name no other type declares, `z.instant()` ->
+# `z.timestamp()`, is rewritten on any receiver, except in a program that
+# declares a `fun`, a `sub`, or an enum variant of that name (MANUAL at
+# each call), and except where the receiver is a module (a function of
+# the program's own module) or there is none (an enum variant, `.instant(3)`).
+mkdir -p r6
+cat >r6/when.rig <<'EOF'
+use std.datetime
+use std.datetime as dt
+
+fun stamp(z: datetime.ZonedDateTime) -> datetime.Instant
+  z.instant()
+
+sub main()
+  i: dt.Instant = datetime.now()
+  tz = datetime.TimeZone.utc()
+  d = dt.today(tz)
+  z = i.in_zone(tz)
+  read: fun() -> datetime.Instant = dt.now
+  low = datetime.Instant.min()
+  print(stamp(z) == i, z.instant() == i, d.year() >= 2026, read() >= i, low < i, "datetime.now()")
+  # datetime.Instant in a comment stays
+  print(`{dt.Instant.max() > z.instant()} z.instant()`)
+EOF
+cat >want-when.rig <<'EOF'
+use std.datetime
+use std.datetime as dt
+
+fun stamp(z: datetime.ZonedDateTime) -> datetime.Timestamp
+  z.timestamp()
+
+sub main()
+  i: dt.Timestamp = datetime.Timestamp.now()
+  tz = datetime.TimeZone.utc()
+  d = dt.Date.today(tz)
+  z = i.in_zone(tz)
+  read: fun() -> datetime.Timestamp = dt.Timestamp.now
+  low = datetime.Timestamp.min()
+  print(stamp(z) == i, z.timestamp() == i, d.year() >= 2026, read() >= i, low < i, "datetime.now()")
+  # datetime.Instant in a comment stays
+  print(`{dt.Timestamp.max() > z.timestamp()} z.instant()`)
+EOF
+cat >r6/own.rig <<'EOF'
+use std.datetime
+
+obj Clock
+  n: Int
+
+  fun instant(?@) -> Int
+    @n
+
+sub main()
+  c = Clock(n: 1)
+  z = datetime.Instant.min().in_zone(datetime.TimeZone.utc())
+  print(c.instant(), z.instant())
+EOF
+cat >want-own.rig <<'EOF'
+use std.datetime
+
+obj Clock
+  n: Int
+
+  fun instant(?@) -> Int
+    @n
+
+sub main()
+  c = Clock(n: 1)
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  print(c.instant(), z.instant())
+EOF
+cat >r6/variant.rig <<'EOF'
+enum Event
+  instant(Int)
+  later
+
+sub main()
+  e: Event = .instant(3)
+  f = Event.instant(4)
+  print(e, f)
+EOF
+cp r6/variant.rig want-variant.rig
+cat >r6/modcall.rig <<'EOF'
+use lib
+
+sub main()
+  print(lib.instant(1), lib . instant(2))
+EOF
+cp r6/modcall.rig want-modcall.rig
+cat >r6/member.rig <<'EOF'
+use std.datetime.Instant
+
+sub main()
+  print(Instant.min())
+EOF
+cat >r6/local.rig <<'EOF'
+use std.datetime
+
+fun f(datetime: Int) -> Int
+  datetime
+
+sub main()
+  t = datetime.now()
+  print(f(1), t)
+EOF
+cat >r6/kept.rig <<'EOF'
+use std.datetime
+
+sub main()
+  t = datetime.now()
+  z = t.in_zone(datetime.TimeZone.utc())
+  a = z.instant() # migrate: keep
+  b = z.instant()
+  c = max(z.instant(),
+    b)  # migrate: keep
+  print(a == b, c == b)
+EOF
+cat >want-kept.rig <<'EOF'
+use std.datetime
+
+sub main()
+  t = datetime.Timestamp.now()
+  z = t.in_zone(datetime.TimeZone.utc())
+  a = z.instant() # migrate: keep
+  b = z.timestamp()
+  c = max(z.instant(),
+    b)  # migrate: keep
+  print(a == b, c == b)
+EOF
+cat >r6/doc.md <<'EOF'
+`datetime.now()` read the wall clock, and `z.instant()` its instant, as prose.
+
+```rig
+use std.datetime
+
+sub main()
+  z = datetime.now().in_zone(datetime.TimeZone.utc())
+  print(z.instant() == z.instant())
+```
+EOF
+cat >want-doc.md <<'EOF'
+`datetime.now()` read the wall clock, and `z.instant()` its instant, as prose.
+
+```rig
+use std.datetime
+
+sub main()
+  z = datetime.Timestamp.now().in_zone(datetime.TimeZone.utc())
+  print(z.timestamp() == z.timestamp())
+```
+EOF
+cat >r6/cases.rig.test <<'EOF'
+use std.datetime
+
+test "today", "true"
+  tz = datetime.TimeZone.utc()
+  print(datetime.today(tz) == datetime.now().in_zone(tz).date())
+
+fail "an instant", "2:3: no"
+  i: datetime.Instant = datetime.now()
+  i.nope()
+EOF
+cat >want-cases.rig.test <<'EOF'
+use std.datetime
+
+test "today", "true"
+  tz = datetime.TimeZone.utc()
+  print(datetime.Date.today(tz) == datetime.Timestamp.now().in_zone(tz).date())
+
+fail "an instant", "2:3: no"
+  i: datetime.Timestamp = datetime.Timestamp.now()
+  i.nope()
+EOF
+out6=$(python3 "$M" --apply r6 2>&1)
+for f in when own variant modcall kept; do
+    cmp -s r6/$f.rig want-$f.rig || fail "r6/$f.rig: $(diff r6/$f.rig want-$f.rig)"
+done
+cmp -s r6/doc.md want-doc.md || fail "r6/doc.md: $(diff r6/doc.md want-doc.md)"
+cmp -s r6/cases.rig.test want-cases.rig.test || fail "r6/cases.rig.test: $(diff r6/cases.rig.test want-cases.rig.test)"
+expect_has "$out6" "MANUAL r6/own.rig:12: \`.instant()\` is \`.timestamp()\` on std's types, and this program declares an \`instant\` of its own: rename it where the call is std's" "a program's own instant"
+expect_eq "$(grep -c '^MANUAL r6/own.rig:12:' <<<"$out6")" "2" "MANUAL at each call"
+expect_has "$out6" "MANUAL r6/member.rig:1: \`use std.datetime.Instant\` names no module: write \`use std.datetime\`, then \`datetime.Timestamp\`" "a use of Instant"
+expect_has "$out6" "CHECK r6/local.rig:7: \`datetime.Timestamp.now\` is std's only where no local or parameter \`datetime\` is in scope" "a parameter named datetime"
+expect_has "$(cat r6/local.rig)" "  t = datetime.Timestamp.now()" "rewritten under a CHECK"
+expect_has "$out6" "CHECK r6/cases.rig.test:7: the rules changed this case's body: check the positions its errors give" "a fail case whose body changed"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r6/variant' <<<"$out6")" "MANUAL r6/variant.rig:7: \`.instant()\` is \`.timestamp()\` on std's types, and this program declares an \`instant\` of its own: rename it where the call is std's" "a variant of its own: MANUAL where a receiver is written, none without"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r6/\(modcall\|when\|doc\|kept\)' <<<"$out6")" "" "no notes on the module's function or the migrated files"
+(cd r6 && "$RIG" run when.rig) >run-when.txt 2>&1 || fail "r6/when.rig: $(cat run-when.txt)"
+expect_eq "$(cat run-when.txt)" "true true true true true datetime.now()
+true z.instant()" "the migrated datetime program"
+again6=$(python3 "$M" r6 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again6" "0 files would change" "a second run over round six changes nothing"
+
+# Round seven: rule 6 finds a receiver on the lines before. A line that
+# starts with `.instant(`, deeper than a statement that opens no block,
+# continues a chain, and inside brackets the token before it decides; a
+# keyword is no receiver (`return .instant(3)`), and a variant as a
+# function's last line is none. A method of the old name in another
+# module of the run is MANUAL at each call; a module the run does not
+# hold gets a CHECK at each rewrite. `z.instant` with no call is a
+# CHECK. A bare local `instant` declares nothing.
+mkdir -p r7
+cat >r7/chain.rig <<'EOF'
+use std.datetime
+
+fun g(z: datetime.ZonedDateTime) -> Bool
+  instant = 3
+  print(z.instant() >= datetime.Timestamp.min())
+  instant > 2
+
+sub main()
+  n = datetime.now()
+    .in_zone(datetime.TimeZone.utc())
+    .instant()
+    .unix()
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  print(n.ns() > 0, g(z), [z
+    .instant()][0] == datetime.Timestamp.min())
+EOF
+cat >want-chain.rig <<'EOF'
+use std.datetime
+
+fun g(z: datetime.ZonedDateTime) -> Bool
+  instant = 3
+  print(z.timestamp() >= datetime.Timestamp.min())
+  instant > 2
+
+sub main()
+  n = datetime.Timestamp.now()
+    .in_zone(datetime.TimeZone.utc())
+    .timestamp()
+    .unix()
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  print(n.ns() > 0, g(z), [z
+    .timestamp()][0] == datetime.Timestamp.min())
+EOF
+cat >r7/events.rig <<'EOF'
+pub enum Event
+  instant(n: Int)
+  later
+EOF
+cat >r7/variants.rig <<'EOF'
+use events
+
+fun first() -> events.Event
+  return .instant(3)
+
+fun second() -> events.Event
+  .instant(4)
+
+sub main()
+  print(first(), second(), [.instant(5)], f(
+    .instant(6)))
+EOF
+cp r7/variants.rig want-variants.rig
+cat >r7/clock.rig <<'EOF'
+pub obj Clock
+  n: Int
+
+  pub fun instant(?@) -> Int
+    @n
+EOF
+cat >r7/user.rig <<'EOF'
+use clock
+
+sub main()
+  c = clock.Clock(n: 1)
+  print(c.instant())
+EOF
+cp r7/user.rig want-user.rig
+cat >r7/far.rig.test <<'EOF'
+use std.datetime
+use faraway
+
+test "a zoned time's moment", "true"
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  print(z.instant() == datetime.Timestamp.min())
+EOF
+cat >r7/value.rig <<'EOF'
+use std.datetime
+
+sub main()
+  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  f = z.instant
+  print(f() == datetime.Timestamp.min())
+EOF
+cp r7/value.rig want-value.rig
+out7=$(python3 "$M" --apply r7 2>&1)
+for f in chain variants user value; do
+    cmp -s r7/$f.rig want-$f.rig || fail "r7/$f.rig: $(diff r7/$f.rig want-$f.rig)"
+done
+expect_has "$(cat r7/far.rig.test)" "  print(z.timestamp() == datetime.Timestamp.min())" "a call beside a module the run does not hold"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/\(chain\|variants\|events\|clock\)' <<<"$out7")" "" "no notes on chains, variants, or a local"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/user' <<<"$out7")" "MANUAL r7/user.rig:5: \`.instant()\` is \`.timestamp()\` on std's types, and module \`clock\` (r7/clock.rig) declares an \`instant\` of its own: rename it where the call is std's" "a method of another module of the run"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/far' <<<"$out7")" "CHECK r7/far.rig.test:6: \`.timestamp()\` is std's \`.instant()\` renamed; module \`faraway\` is not among the files migrated, and if it declares an \`instant\` of its own, this call may be its" "a module the run does not hold"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/value' <<<"$out7")" "CHECK r7/value.rig:5: \`.instant\` with no call is \`.timestamp\` on std's types: write \`.timestamp\` if the value is std's" "a method value"
+(cd r7 && "$RIG" run chain.rig) >run-chain.txt 2>&1 || fail "r7/chain.rig: $(cat run-chain.txt)"
+expect_eq "$(cat run-chain.txt)" "true
+true true true" "the migrated chain program"
+again7=$(python3 "$M" r7 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again7" "0 files would change" "a second run over round seven changes nothing"
+
+# Round eight: Rig's lexer says where a line continues the one above
+# (`rig tokens`: no indent before its `.`), so a block's first line is a
+# variant whatever opens the block (`y: ev.Ev = if c`), and `match` as a
+# method's name or in a string, or `defer`, does not hide a chain. A keep
+# marker on a chain's first line keeps the chain. A file of a directory
+# module sees the other files' declarations with no `use`: MANUAL.
+mkdir -p r8/clock
+cat >r8/ev.rig <<'EOF'
+pub enum Ev
+  instant(n: Int)
+  later
+EOF
+cat >r8/variant.rig <<'EOF'
+use ev
+
+fun pick(c: Bool) -> ev.Ev
+  y: ev.Ev = if c
+    .instant(n: 6)
+  else
+    .later
+  y
+
+sub main()
+  print(pick(true))
+EOF
+cp r8/variant.rig want8-variant.rig
+cat >r8/chain.rig <<'EOF'
+use std.datetime
+
+obj Re
+  n: Int
+
+  fun match(?@, s: Int) -> datetime.ZonedDateTime
+    datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+
+fun same(s: ?String, z: datetime.ZonedDateTime) -> datetime.ZonedDateTime
+  z
+
+sub main()
+  re = Re(n: 1)
+  z = re.match(1)
+  t = re.match(1)
+    .instant()
+  q = z # migrate: keep
+    .instant()
+  v = same("match", z)
+    .instant()
+  defer z
+    .instant()
+  print(t, q, v)
+EOF
+cat >want8-chain.rig <<'EOF'
+use std.datetime
+
+obj Re
+  n: Int
+
+  fun match(?@, s: Int) -> datetime.ZonedDateTime
+    datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+
+fun same(s: ?String, z: datetime.ZonedDateTime) -> datetime.ZonedDateTime
+  z
+
+sub main()
+  re = Re(n: 1)
+  z = re.match(1)
+  t = re.match(1)
+    .timestamp()
+  q = z # migrate: keep
+    .instant()
+  v = same("match", z)
+    .timestamp()
+  defer z
+    .timestamp()
+  print(t, q, v)
+EOF
+cat >r8/clock/a.rig <<'EOF'
+pub obj Clock
+  n: Int
+
+  pub fun instant(?@) -> Int
+    @n
+EOF
+cat >r8/clock/b.rig <<'EOF'
+pub fun twice(c: Clock) -> Int
+  c.instant() * 2
+EOF
+cat >r8/clock/b_test.rig <<'EOF'
+test "one"
+  Clock(n: 1).instant() == 1
+EOF
+cp r8/clock/b.rig want8-b.rig
+cp r8/clock/b_test.rig want8-b_test.rig
+out8=$(python3 "$M" --apply r8 2>&1)
+cmp -s r8/variant.rig want8-variant.rig || fail "r8/variant.rig: $(diff r8/variant.rig want8-variant.rig)"
+cmp -s r8/chain.rig want8-chain.rig || fail "r8/chain.rig: $(diff r8/chain.rig want8-chain.rig)"
+cmp -s r8/clock/b.rig want8-b.rig || fail "r8/clock/b.rig: $(diff r8/clock/b.rig want8-b.rig)"
+cmp -s r8/clock/b_test.rig want8-b_test.rig || fail "r8/clock/b_test.rig: $(diff r8/clock/b_test.rig want8-b_test.rig)"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r8/\(variant\|chain\|ev\)' <<<"$out8")" "" "no notes on a block's variant or the chains"
+expect_eq "$(grep '^\(MANUAL\|CHECK\) r8/clock' <<<"$out8")" "MANUAL r8/clock/b.rig:2: \`.instant()\` is \`.timestamp()\` on std's types, and this file's directory module (r8/clock/a.rig) declares an \`instant\` of its own: rename it where the call is std's
+MANUAL r8/clock/b_test.rig:2: \`.instant()\` is \`.timestamp()\` on std's types, and this file's directory module (r8/clock/a.rig) declares an \`instant\` of its own: rename it where the call is std's" "the other files of a directory module"
+(cd r8 && "$RIG" run variant.rig) >run-variant.txt 2>&1 || fail "r8/variant.rig: $(cat run-variant.txt)"
+expect_eq "$(cat run-variant.txt)" ".instant(n: 6)" "the variant program"
+again8=$(python3 "$M" r8 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again8" "0 files would change" "a second run over round eight changes nothing"
+
+# Round nine: text's functions are methods of the text. `text.f(s, x)` is
 # `s.f(x)` by the name the `use` binds, its first argument the self: a
 # `?` stays in front only on a place before a method whose result views
 # it, a receiver that is not a name, a literal, or a chain is put in
 # parentheses, calls may span lines, and a call inside another's
 # arguments moves too. Trig binds the module as `stdtext` and takes
 # `text` as a local: only the bound name moves.
-mkdir -p r6
-cat >r6/words.rig <<'EOF'
+mkdir -p r9
+cat >r9/words.rig <<'EOF'
 use std.io
 use std.text
 
@@ -849,7 +1259,7 @@ sub main()
   # text.trim(s) in a comment stays
   print(?s.trim().trim() == t, text.cut(?s, ",") != none)
 EOF
-cat >r6/trig.rig <<'EOF'
+cat >r9/trig.rig <<'EOF'
 use std.text as stdtext
 
 fun fields(text: ?String) -> Int
@@ -873,7 +1283,7 @@ fun fields(text: ?String) -> Int
 sub main()
   print(fields(" a, b"))
 EOF
-cat >r6/both.rig <<'EOF'
+cat >r9/both.rig <<'EOF'
 use std.text
 
 fun f(text: ?String) -> Bool
@@ -882,7 +1292,7 @@ fun f(text: ?String) -> Bool
 sub main()
   print(text.trim(" a "), f("a,b"))
 EOF
-cat >r6/manual.rig <<'EOF'
+cat >r9/manual.rig <<'EOF'
 use std.text
 use std.text.trim
 
@@ -891,7 +1301,7 @@ sub main()
   f = text.trim
   print(text.trim(s, 1), text.trim(<s))
 EOF
-cat >r6/cases.rig.test <<'EOF'
+cat >r9/cases.rig.test <<'EOF'
 use std.text
 
 test "trimmed", "a"
@@ -902,7 +1312,7 @@ fail "a view kept", "3:7: keeps"
   t = text.trim(s)
   print(t)
 EOF
-cat >r6/doc.md <<'EOF'
+cat >r9/doc.md <<'EOF'
 `text.trim(s)` trims, as prose.
 
 ```rig
@@ -912,7 +1322,7 @@ sub main()
   print(text.split("a,b", ",").count())
 ```
 EOF
-cat >r6/sigils.rig <<'EOF'
+cat >r9/sigils.rig <<'EOF'
 use std.text
 
 sub main()
@@ -938,7 +1348,7 @@ sub main()
   for i in 0..b.char_count()
     print(i)
 EOF
-cat >r6/options.rig.test <<'EOF'
+cat >r9/options.rig.test <<'EOF'
 use std.text
 
 test "after options", release: true, '''
@@ -958,24 +1368,24 @@ notes = []
 sys.stdout.write(m.migrate("u.rig", old, notes))
 sys.stdout.write("".join(n + "\n" for n in notes))
 EOF
-out6=$(python3 "$M" --apply r6 2>&1)
-cmp -s r6/words.rig want-words.rig || fail "r6/words.rig: $(diff r6/words.rig want-words.rig)"
-cmp -s r6/trig.rig want-trig.rig || fail "r6/trig.rig: $(diff r6/trig.rig want-trig.rig)"
-cmp -s r6/sigils.rig want-sigils.rig || fail "r6/sigils.rig: $(diff r6/sigils.rig want-sigils.rig)"
-expect_has "$(cat r6/options.rig.test)" '  print(" a ".trim())' "a case whose header has options after its output"
-expect_eq "$(cat r6/both.rig)" "$(printf 'use std.text\n\nfun f(text: ?String) -> Bool\n  text.contains(",")\n\nsub main()\n  print(" a ".trim(), f("a,b"))')" "a local text's own call is left"
-expect_has "$out6" "CHECK r6/both.rig:7: \`text.trim(...)\` is std's only where no local or parameter \`text\` is in scope" "a parameter named text"
-expect_has "$out6" "MANUAL r6/manual.rig:2: \`use std.text.trim\` names no module: \`trim\` is a method now, \`x.trim(...)\`; drop the \`use\`" "a use of a member"
-expect_has "$out6" "MANUAL r6/manual.rig:6: \`text.trim\` is a method of its first argument now, \`x.trim(...)\`: call it so" "a function value"
-expect_has "$out6" "MANUAL r6/manual.rig:7: \`text.trim\` is given 2 arguments, and std's takes 1" "a wrong count"
-expect_has "$out6" "MANUAL r6/manual.rig:7: \`text.trim\`'s first argument is its self now" "a moved argument"
-expect_has "$(cat r6/cases.rig.test)" $'test "trimmed", "a"\n  print(" a ".trim())' "a case under a margin use"
-expect_has "$(cat r6/cases.rig.test)" "  t = s.trim()" "a case that is rejected"
-expect_has "$out6" "CHECK r6/cases.rig.test:4: the rules changed this case's body" "a fail case's positions"
-expect_has "$(cat r6/doc.md)" "\`text.trim(s)\` trims, as prose." "prose left as it is"
-expect_has "$(cat r6/doc.md)" $'```rig\nsub main()\n  print("a,b".split(",").count())' "a rig block loses its use"
+out9=$(python3 "$M" --apply r9 2>&1)
+cmp -s r9/words.rig want-words.rig || fail "r9/words.rig: $(diff r9/words.rig want-words.rig)"
+cmp -s r9/trig.rig want-trig.rig || fail "r9/trig.rig: $(diff r9/trig.rig want-trig.rig)"
+cmp -s r9/sigils.rig want-sigils.rig || fail "r9/sigils.rig: $(diff r9/sigils.rig want-sigils.rig)"
+expect_has "$(cat r9/options.rig.test)" '  print(" a ".trim())' "a case whose header has options after its output"
+expect_eq "$(cat r9/both.rig)" "$(printf 'use std.text\n\nfun f(text: ?String) -> Bool\n  text.contains(",")\n\nsub main()\n  print(" a ".trim(), f("a,b"))')" "a local text's own call is left"
+expect_has "$out9" "CHECK r9/both.rig:7: \`text.trim(...)\` is std's only where no local or parameter \`text\` is in scope" "a parameter named text"
+expect_has "$out9" "MANUAL r9/manual.rig:2: \`use std.text.trim\` names no module: \`trim\` is a method now, \`x.trim(...)\`; drop the \`use\`" "a use of a member"
+expect_has "$out9" "MANUAL r9/manual.rig:6: \`text.trim\` is a method of its first argument now, \`x.trim(...)\`: call it so" "a function value"
+expect_has "$out9" "MANUAL r9/manual.rig:7: \`text.trim\` is given 2 arguments, and std's takes 1" "a wrong count"
+expect_has "$out9" "MANUAL r9/manual.rig:7: \`text.trim\`'s first argument is its self now" "a moved argument"
+expect_has "$(cat r9/cases.rig.test)" $'test "trimmed", "a"\n  print(" a ".trim())' "a case under a margin use"
+expect_has "$(cat r9/cases.rig.test)" "  t = s.trim()" "a case that is rejected"
+expect_has "$out9" "CHECK r9/cases.rig.test:4: the rules changed this case's body" "a fail case's positions"
+expect_has "$(cat r9/doc.md)" "\`text.trim(s)\` trims, as prose." "prose left as it is"
+expect_has "$(cat r9/doc.md)" $'```rig\nsub main()\n  print("a,b".split(",").count())' "a rig block loses its use"
 expect_eq "$(python3 moves.py "$M")" "$(printf 'use std.sort\n\nsub main()\n  !xs.sort()\n  !@items.sort_with(less)\n  print((-3).abs(), (a - b).abs(), xs[0].abs(), sort.sort(!f()))\nMANUAL u.rig:7: `sort.sort` writes its first argument, which is its self now: write `!x.sort(...)` on a place')" "the table moves a write view and wraps what is not a chain"
-(cd r6 && "$RIG" run words.rig) >run-words.txt 2>&1 || fail "r6/words.rig: $(cat run-words.txt)"
+(cd r9 && "$RIG" run words.rig) >run-words.txt 2>&1 || fail "r9/words.rig: $(cat run-words.txt)"
 expect_eq "$(cat run-words.txt)" "a,b , c true true
 a 1 2
 b 2 1
@@ -987,11 +1397,11 @@ y
 1
 a,b , c text.trim(s) true 5 text.trim(s)
 true true" "the migrated words program"
-(cd r6 && "$RIG" run trig.rig) >run-trig.txt 2>&1 || fail "r6/trig.rig: $(cat run-trig.txt)"
+(cd r9 && "$RIG" run trig.rig) >run-trig.txt 2>&1 || fail "r9/trig.rig: $(cat run-trig.txt)"
 expect_eq "$(cat run-trig.txt)" "12" "the migrated Trig-like program"
-(cd r6 && "$RIG" run sigils.rig) >run-sigils.txt 2>&1 || fail "r6/sigils.rig: $(cat run-sigils.txt)"
+(cd r9 && "$RIG" run sigils.rig) >run-sigils.txt 2>&1 || fail "r9/sigils.rig: $(cat run-sigils.txt)"
 expect_eq "$(cat run-sigils.txt)" "aa xy 2
 box
 0" "the migrated sigils program"
-again6=$(python3 "$M" r6 2>&1 | grep -v "^MANUAL\|^CHECK")
-expect_eq "$again6" "0 files would change" "a second run over round six changes nothing"
+again9=$(python3 "$M" r9 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again9" "0 files would change" "a second run over round nine changes nothing"

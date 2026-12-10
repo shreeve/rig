@@ -41,7 +41,7 @@ pub enum Conflict: Eq
 # the zone's name in brackets:
 # `2026-11-17T08:07:03.512094-07:00[America/Denver]`.
 pub obj ZonedDateTime: Eq + Ord + Hash + Print
-  at: Instant
+  at: Timestamp
   tz: TimeZone
   # The zone's offset at the instant, in seconds east of UTC.
   off: I32
@@ -95,8 +95,8 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
       return resolved(dt, tz, resolve, text: true)!
     agreeing(dt, given, seconds, tz)!
 
-  # The instant.
-  pub fun instant(?@) -> Instant
+  # The exact moment, a `Timestamp`.
+  pub fun timestamp(?@) -> Timestamp
     @at
 
   # The date and time of day on the zone's clock, and each alone.
@@ -325,18 +325,14 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
     secs = @at.s + Int(@off)
     DateTime(on: date_of(floor_div(secs, DAY_S)), at: time_at(floor_mod(secs, DAY_S) * SECOND_NS + Int(@at.ns)))
 
-# The date in `tz` now: `now().in_zone(tz).date()`.
-pub fun today(tz: TimeZone) -> Date
-  now().in_zone(tz).date()
-
 # ---- from a time on the clock to an instant -------------------------------
 
 # `i` in `tz`, with the zone's offset there.
-fun zoned_of(i: Instant, tz: TimeZone) -> ZonedDateTime
+fun zoned_of(i: Timestamp, tz: TimeZone) -> ZonedDateTime
   ZonedDateTime(at: i, tz: tz, off: I32(offset_seconds(tz, i)))
 
 # The zone's offset at `i`, in seconds east of UTC.
-fun offset_seconds(tz: TimeZone, i: Instant) -> Int
+fun offset_seconds(tz: TimeZone, i: Timestamp) -> Int
   if tz.id == FIXED_ID
     return Int(tz.mins) * 60
   zone_offset(Int(tz.id), i.s)

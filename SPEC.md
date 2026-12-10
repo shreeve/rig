@@ -5306,7 +5306,7 @@ run with failures ends with the seed that runs it the same way again.
 so too. But an executable from `rig build` may have no yield checks
 ([Tasks](#18-tasks)), and a seeded run sends no signal in their place:
 its tasks then switch only where one waits, so a loop that never waits
-keeps the others from running. The wall clock, `datetime.now()`, stays
+keeps the others from running. The wall clock, `datetime.Timestamp.now()`, stays
 real.
 
 ```rig
@@ -13243,7 +13243,7 @@ done
 
 A bare call to a fallible function is rejected, and so is `!` on a call
 that cannot fail. A call of one of std's listed makers, `Date.new`,
-`Time.new`, `DateTime.new`, `Instant.from_unix_s`, `from_unix_ms`,
+`Time.new`, `DateTime.new`, `Timestamp.from_unix_s`, `from_unix_ms`,
 `from_unix_us`, and `TimeZone.fixed` of `std.datetime` ([STD](docs/STD.md#stddatetime)),
 and `Duration.from_parts` of `std.time`, whose every argument is an integer Rig computes as it checks the
 program (a literal, a constant ([§3](#constants)), a compile-time

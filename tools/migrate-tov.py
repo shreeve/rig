@@ -60,7 +60,8 @@ FORM = re.compile(r"^`([^`]+)` (?:is a `Float`, which may not be finite or may b
 WAIT_FLOAT = re.compile(r"^a wait takes no `Float` known only as the program runs")
 UNIX_ARG = re.compile(r"^type mismatch: expected `Int`, got `(Float|time\.Duration)`")
 TIME_STEP = re.compile(r"^an increment of a `Time`'s `(round|floor)` is a constant")
-FROM_UNIX = re.compile(r"\bInstant\.from_unix\(")
+# `Timestamp` is the type's 0.6 name (tools/migrate-0.6.py), `Instant` its old one.
+FROM_UNIX = re.compile(r"\b(Instant|Timestamp)\.from_unix\(")
 # The calls that now fail, which a bare call of is given `!`.
 FAILS = {"add", "sub", "times", "div", "round", "floor", "at", "from_parts", "from_unix_s", "from_unix_ms", "from_unix_us", "from_unix_float", "duration"}
 
@@ -285,7 +286,7 @@ def from_unix(text, spans):
         if maker == "from_unix_s" and re.fullmatch(r"-?[\d_]*\.[\d_]+(e-?\d+)?|-?[\d_]+e-?\d+", value):
             maker = "from_unix_float"
         fails = maker != "from_unix_ns"
-        out.append(text[i : m.start()] + "Instant.%s(%s)%s" % (maker, value, "!" if fails and not bang else ""))
+        out.append(text[i : m.start()] + "%s.%s(%s)%s" % (m.group(1), maker, value, "!" if fails and not bang else ""))
         i = close + 1
         if bang and not fails:
             i += 1

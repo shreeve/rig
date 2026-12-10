@@ -16,7 +16,7 @@ and on a run that judged too few to mean anything.
 import sys, os
 
 I64 = 2**63 - 1
-# The range of instants, from std/datetime/instant.rig's documentation
+# The range of timestamps, from std/datetime/timestamp.rig's documentation
 # (-9999-01-01T00:00:00 to 9999-12-31T23:59:59.999999999, UTC), computed
 # here from the calendar, apart from sema.zig's constants.
 def days_from_civil(y, m, d):
@@ -87,11 +87,11 @@ def const_call(maker, v):
     if maker == "duration_parts":
         return f"time.Duration.from_parts({L(0)}, {L(1)})"
     if maker == "unix_s":
-        return f"datetime.Instant.from_unix_s({L(0)}, ns: {L(1)})"
+        return f"datetime.Timestamp.from_unix_s({L(0)}, ns: {L(1)})"
     if maker == "unix_ms":
-        return f"datetime.Instant.from_unix_ms({L(0)})"
+        return f"datetime.Timestamp.from_unix_ms({L(0)})"
     if maker == "unix_us":
-        return f"datetime.Instant.from_unix_us({L(0)})"
+        return f"datetime.Timestamp.from_unix_us({L(0)})"
     if maker == "zone_fixed":
         return f"datetime.TimeZone.fixed(hours: {L(0)}, minutes: {L(1)})"
 

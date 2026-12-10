@@ -35,6 +35,10 @@ pub obj Date: Eq + Ord + Hash + Print
   pub fun max() -> Date
     Date(y: I16(MAX_YEAR), m: 12, d: 31)
 
+  # The date in `tz` now: `Timestamp.now().in_zone(tz).date()`.
+  pub fun today(tz: TimeZone) -> Date
+    Timestamp.now().in_zone(tz).date()
+
   # The year, the month (1 to 12), and the day of the month.
   pub fun year(?@) -> Int
     Int(@y)
@@ -171,7 +175,7 @@ pub obj Date: Eq + Ord + Hash + Print
   # Fails with `Error.invalid` exactly where `format` would not
   # compile.
   pub fun try_format(?@, pattern: ?String) -> String!
-    formatted(pattern, HAS_DATE, @, clock(0, 0, 0, 0), Instant.min(), TimeZone.utc(), 0, "")!
+    formatted(pattern, HAS_DATE, @, clock(0, 0, 0, 0), Timestamp.min(), TimeZone.utc(), 0, "")!
 
   sub print(?@, out: !Printer)
     print_date(!out, @)
