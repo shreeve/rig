@@ -73,10 +73,10 @@ test "Dublin in the standard form: the gap and the repeat are found by the offse
   d = test_zone("Europe/Dublin")
   # Spring skips 01:00 to 02:00, autumn repeats 01:00 to 02:00, in a
   # year of the transitions and in one of the rule after them.
-  ok = resolved_text(clock_at(2026, 3, 29, 1, 30), d) == "2026-03-29T02:30:00+01:00[Europe/Dublin] 2026-03-29T00:30:00+00:00[Europe/Dublin] 2026-03-29T02:30:00+01:00[Europe/Dublin] datetime.Error.skipped_or_repeated"
-  ok = ok and resolved_text(clock_at(2026, 10, 25, 1, 30), d) == "2026-10-25T01:30:00+01:00[Europe/Dublin] 2026-10-25T01:30:00+01:00[Europe/Dublin] 2026-10-25T01:30:00+00:00[Europe/Dublin] datetime.Error.skipped_or_repeated"
-  ok = ok and resolved_text(clock_at(2087, 3, 30, 1, 30), d) == "2087-03-30T02:30:00+01:00[Europe/Dublin] 2087-03-30T00:30:00+00:00[Europe/Dublin] 2087-03-30T02:30:00+01:00[Europe/Dublin] datetime.Error.skipped_or_repeated"
-  ok and resolved_text(clock_at(2087, 10, 26, 1, 30), d) == "2087-10-26T01:30:00+01:00[Europe/Dublin] 2087-10-26T01:30:00+01:00[Europe/Dublin] 2087-10-26T01:30:00+00:00[Europe/Dublin] datetime.Error.skipped_or_repeated"
+  ok = resolved_text(clock_at(2026, 3, 29, 1, 30), d) == "2026-03-29T02:30:00+01:00[Europe/Dublin] 2026-03-29T00:30:00+00:00[Europe/Dublin] 2026-03-29T02:30:00+01:00[Europe/Dublin] Error.skipped_or_repeated"
+  ok = ok and resolved_text(clock_at(2026, 10, 25, 1, 30), d) == "2026-10-25T01:30:00+01:00[Europe/Dublin] 2026-10-25T01:30:00+01:00[Europe/Dublin] 2026-10-25T01:30:00+00:00[Europe/Dublin] Error.skipped_or_repeated"
+  ok = ok and resolved_text(clock_at(2087, 3, 30, 1, 30), d) == "2087-03-30T02:30:00+01:00[Europe/Dublin] 2087-03-30T00:30:00+00:00[Europe/Dublin] 2087-03-30T02:30:00+01:00[Europe/Dublin] Error.skipped_or_repeated"
+  ok and resolved_text(clock_at(2087, 10, 26, 1, 30), d) == "2087-10-26T01:30:00+01:00[Europe/Dublin] 2087-10-26T01:30:00+01:00[Europe/Dublin] 2087-10-26T01:30:00+00:00[Europe/Dublin] Error.skipped_or_repeated"
 
 test "Dublin in the standard form: a day on the clock across each change"
   d = test_zone("Europe/Dublin")
