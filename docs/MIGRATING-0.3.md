@@ -889,7 +889,7 @@ a duration takes `seconds:`, `minutes:`, and `hours:` too ([SPEC
 use std.time
 
 sub main()!
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(ms: 2)!
   took = start.elapsed()
   print(took >= time.duration(ms: 2), took.ns() > 0, time.duration(minutes: 90))

@@ -782,23 +782,24 @@ the range, so it joins the failure of a call that returns `!`
 for a `Float` that is not finite), a wait clamps it (below), and
 anywhere else it is a compile error whose fix makes the conversion
 visible: `time.duration(minutes: n)!`. A reading of the monotonic clock
-is a `Monotonic`, which only gives the time between readings, so it
-cannot be mixed up with the wall clock; a reading is never negative and
+is a `Stopwatch`, started by `Stopwatch.start()`, which only gives the
+time between readings (`sw.elapsed()`, the time since), so it cannot be
+mixed up with the wall clock; a reading is never negative and
 stays within 146 years of the clock's zero, so the time between two
 cannot fail.
 
 | Member | Result |
 |---|---|
-| `monotonic() -> Monotonic` | the monotonic clock now: it never goes back |
+| `Stopwatch.start() -> Stopwatch` | a stopwatch started now: the monotonic clock's reading, which never goes back |
 | `duration(`*duration*`) -> Duration` | a duration form as a value: `time.duration(ms: 250)`, `time.duration(5)`. A form that cannot fail gives a `Duration`; one that can, given a number known only as the program runs, a `Duration!`: `time.duration(minutes: n)!` |
-| `Monotonic.at(`*duration*`) -> Monotonic!` | the reading a duration after the monotonic clock's zero, for a test or code handed the time rather than reading it: `Monotonic.at(0)!`. Fails with `TimeError.range` when that is negative or past 146 years |
-| `m.add(`*duration*`) -> Monotonic!` | the reading a duration after `m`, a deadline, `m.add(120)!`; before it when the duration is negative. Fails as `at` does |
-| `m.since(earlier: Monotonic) -> Duration` | the time from `earlier` to `m`; negative when `earlier` is the later one |
+| `Stopwatch.at(`*duration*`) -> Stopwatch!` | the reading a duration after the monotonic clock's zero, for a test or code handed the time rather than reading it: `Stopwatch.at(0)!`. Fails with `time.Error.range` when that is negative or past 146 years |
+| `m.add(`*duration*`) -> Stopwatch!` | the reading a duration after `m`, a deadline, `m.add(120)!`; before it when the duration is negative. Fails as `at` does |
+| `m.since(earlier: Stopwatch) -> Duration` | the time from `earlier` to `m`; negative when `earlier` is the later one |
 | `m.elapsed() -> Duration` | the time from `m` to now |
 | `sleep(`*duration*`)!task.Error` | wait at least a duration, `time.sleep(ms: 40)`; not at all when it is not positive. In a canceled task it fails with `task.Error.canceled` ([std.task](#stdtask)), and past a deadline with `task.Error.timeout`, sleeping only until the deadline |
 | `after(`*duration*`)` | a deadline arm of `task.select`, `late: time.after(ms: 50)`, which completes once the duration has passed since the select made it; it stands only in a select ([SPEC §18](../SPEC.md#channels)) |
 | `within[R](`*duration*`, f: once ?fun() -> R!) -> R!` | run `f` with a deadline a duration from now, `time.within(ms: 50, \|\| work()!)`, and give what it gives: every fallible waiting point `f` reaches after the deadline fails with `task.Error.timeout`, and the tasks it starts keep the deadline. `f` is called once, so it may move in a task, or a set, started before it and wait for it: `time.within(2, \|<t\| >t!)`. Inside another deadline, the earlier one holds ([SPEC §18](../SPEC.md#deadlines)) |
-| `since_start() -> Duration` | the time since the program started, which a function value can read with no `Monotonic` to hold. Only a program that names it reads the clock as it starts |
+| `since_start() -> Duration` | the time since the program started, which a function value can read with no `Stopwatch` to hold. Only a program that names it reads the clock as it starts |
 
 A negative constant given to `sleep`, `within`, `after`, or `per:` (of
 `task.supervise` and `*Actor.supervised`, which takes seconds or a
@@ -813,10 +814,10 @@ wait. Under the deterministic scheduler every clock here is virtual.
 use std.time
 
 sub main()!
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(ms: 5)!
   print(start.elapsed() >= time.duration(ms: 5))
-  print(time.monotonic().since(start) > time.duration(0))
+  print(time.Stopwatch.start().since(start) > time.duration(0))
   print(time.since_start() >= time.duration(ms: 5))
 ```
 
@@ -828,13 +829,13 @@ true
 
 Readings order by time, so `<`, `max`, and a `Map`'s keys take
 them. Code handed the time, a protocol's timers or a test, names
-readings with `Monotonic.at` and moves them with `add`:
+readings with `Stopwatch.at` and moves them with `add`:
 
 ```rig
 use std.time
 
 sub main()
-  start = time.Monotonic.at(0)!
+  start = time.Stopwatch.at(0)!
   rekey = start.add(120)!
   reject = start.add(180)!
   now = start.add(150)!
@@ -851,8 +852,8 @@ true false true
 
 A `Duration` compares with `==`, orders with `<`, and keys a `Map`. It
 has no operators: its arithmetic can leave the range, so each call
-that can returns `!`, failing with `TimeError.range` past either end,
-and `div(0)` with `TimeError.invalid`. A method that takes a `Duration`
+that can returns `!`, failing with `time.Error.range` past either end,
+and `div(0)` with `time.Error.invalid`. A method that takes a `Duration`
 takes a duration form: `d.add(ms: 5)!`. A total kept over a loop is
 `total = total.add(d)!`, and a mean `total.div(n)!`.
 
@@ -862,15 +863,15 @@ takes a duration form: `d.add(ms: 5)!`. A total kept over a loop is
 | `d.ms()`, `d.us()`, `d.ns()` | the whole total in each unit, an `I128`, exact: 292 billion years of nanoseconds do not fit an `Int`; `Int(d.ns())` where an `Int` is wanted and the duration is short, as a monotonic clock's are |
 | `d.float_seconds() -> Float` | the seconds, with their fraction |
 | `d.subsec_ns() -> Int` | the part below a whole second, with the duration's sign: not a total |
-| `Duration.from_parts(seconds: Int, ns: Int) -> Duration!` | the duration of `seconds` and `ns` more nanoseconds, which agree in sign and `ns` within ±999,999,999, or it fails with `TimeError.invalid`, and with `TimeError.range` for `Int.min` seconds, past the range; with constant arguments it is checked as Rig compiles and takes no `!` |
+| `Duration.from_parts(seconds: Int, ns: Int) -> Duration!` | the duration of `seconds` and `ns` more nanoseconds, which agree in sign and `ns` within ±999,999,999, or it fails with `time.Error.invalid`, and with `time.Error.range` for `Int.min` seconds, past the range; with constant arguments it is checked as Rig compiles and takes no `!` |
 | `Duration.min()`, `Duration.max()` | the shortest and the longest duration: ±(2^63 - 1) seconds and 999,999,999 nanoseconds |
-| `d.add(`*duration*`)!`, `d.sub(`*duration*`)!` | the sum and the difference; fail with `TimeError.range` beyond the range |
-| `d.times(n: Int)!`, `d.div(n: Int)!` | the duration `n` times over, failing with `TimeError.range` beyond the range; and divided by `n`, truncated toward zero, failing with `TimeError.invalid` for 0 and only then |
+| `d.add(`*duration*`)!`, `d.sub(`*duration*`)!` | the sum and the difference; fail with `time.Error.range` beyond the range |
+| `d.times(n: Int)!`, `d.div(n: Int)!` | the duration `n` times over, failing with `time.Error.range` beyond the range; and divided by `n`, truncated toward zero, failing with `time.Error.invalid` for 0 and only then |
 | `d.neg()`, `d.abs()` | the duration negated, and without its sign; they do not fail, the range being symmetric |
-| `d.round(`*unit*`: n)!`, `d.floor(`*unit*`: n)!` | the nearest multiple of `n` of one unit, from `ns:` to `hours:`, a half away from zero, and the one at or before it, toward negative infinity: `d.round(minutes: 15)!`. A call names exactly one unit by its keyword, never a duration's several, and an increment from 1 to 1,000,000,000, checked where it is called when it is a constant, and failing with `TimeError.invalid` when it is not; a result beyond the range fails with `TimeError.range`; neither is taken as a value |
+| `d.round(`*unit*`: n)!`, `d.floor(`*unit*`: n)!` | the nearest multiple of `n` of one unit, from `ns:` to `hours:`, a half away from zero, and the one at or before it, toward negative infinity: `d.round(minutes: 15)!`. A call names exactly one unit by its keyword, never a duration's several, and an increment from 1 to 1,000,000,000, checked where it is called when it is a constant, and failing with `time.Error.invalid` when it is not; a result beyond the range fails with `time.Error.range`; neither is taken as a value |
 | `print(d)`, `String(d)` | the friendly form: each unit that is not zero, from the hour down, `2h 30m`, `1ms 234us 567ns`, `-1s 500ms`, `0s`, `9600h` |
 | `d.iso() -> String` | ISO 8601: `PT2H30M`, `PT0.001234567S`, `-PT1.5S`, `PT0S`, `PT9600H` |
-| `Duration.parse(s: ?String) -> Duration!` | ISO 8601, or the friendly form as Jiff reads it: `1.5h`, `1h30m`, `1 hour, 30 minutes`, `01:30:00`, `2h 30m ago`, `1500ms`, `+1h`, `µs` as well as `us`, and a leading `-` for the whole. Units run from the hour down, each once, a fraction only on the last; a unit of a day or more is refused. Fails with `TimeError.invalid`, also beyond the range |
+| `Duration.parse(s: ?String) -> Duration!` | ISO 8601, or the friendly form as Jiff reads it: `1.5h`, `1h30m`, `1 hour, 30 minutes`, `01:30:00`, `2h 30m ago`, `1500ms`, `+1h`, `µs` as well as `us`, and a leading `-` for the whole. Units run from the hour down, each once, a fraction only on the last; a unit of a day or more is refused. Fails with `time.Error.invalid`, also beyond the range |
 
 ```rig
 use std.time
@@ -912,8 +913,8 @@ program that only sleeps or times, using `std.time` alone, loads none of
 it.
 
 A value is made from parts or text by a fallible function, which fails
-with `DateTimeError.range` when the parts are not a real value in the
-range and `DateTimeError.invalid` when the text is not the type's form.
+with `datetime.Error.range` when the parts are not a real value in the
+range and `datetime.Error.invalid` when the text is not the type's form.
 A maker from parts whose every argument is a constant is checked as Rig
 compiles and gives the plain type, with no `!`, and a constant it
 refuses is a compile error ([SPEC §13](../SPEC.md#13-errors)):
@@ -923,9 +924,9 @@ Every call is total or returns `!`, and none panics on any value
 ([design/datetime.md](design/datetime.md), "Total or visible"):
 arithmetic that walks past the range, `add`, `round`, and `floor` of a
 `Date`, a `DateTime`, an `Instant`, and a `ZonedDateTime`, and a zoned
-value's `start_of_day()`, fails with `DateTimeError.range`,
+value's `start_of_day()`, fails with `datetime.Error.range`,
 and a computed increment `round` does not take with
-`DateTimeError.invalid`. A program that wants the end of a range asks
+`datetime.Error.invalid`. A program that wants the end of a range asks
 for it by name, `d.add(days: n) catch datetime.Date.max()`, never with a
 value that gives a wrong date without a word, as `?? d` would.
 
@@ -951,7 +952,7 @@ value that gives a wrong date without a word, as `?? d` would.
 | `round(`*unit*`: n)`, `floor(`*unit*`: n)` | on a `Time` and a `DateTime`, the nearest multiple of one unit's increment, a half going to the later, and the one at or before it: `t.round(minutes: 15)`, `dt.round(minutes: 15)!`. The unit is `ns:` to `hours:`, with an increment that divides the next larger unit and is smaller than it, or on a `DateTime` `days: 1`; checked where it is called when it is a constant. A `Time` wraps past midnight and does not fail, so its increment is a constant; a `DateTime` carries into the next day, and fails with `range` past 9999-12-31 and with `invalid` for a computed increment it does not take |
 | `parse(s)!` | a `Date`, `Time`, or `DateTime` from ISO 8601 as Jiff reads it, in the type's own form only: `2026-11-17`, `08:07:03.5`, `2026-11-17T08:07`, or a date alone for a `DateTime` at midnight; no offset, `Z`, or zone, and no date with a `Time` or time with a `Date`. A second of 60 is read as 59, and a year below 0 is written `-000001` |
 | `w.iso_number()` | a `Weekday`'s number, Monday 1 to Sunday 7 |
-| `now() -> Instant` | the wall clock: the system's idea of the current instant, which can be set, so it may jump; to time something, `time.monotonic()`. It is the real clock under the deterministic scheduler too |
+| `now() -> Instant` | the wall clock: the system's idea of the current instant, which can be set, so it may jump; to time something, `time.Stopwatch.start()`. It is the real clock under the deterministic scheduler too |
 | `Instant.from_unix_s(s: Int, ns: Int = 0) -> Instant!` | the instant `s` seconds and `ns` nanoseconds after 1970-01-01T00:00Z, as Unix tools count; the two may differ in sign and are summed: `from_unix_s(0, ns: -1)` is 1969-12-31T23:59:59.999999999Z. Fails with `range` beyond the range and for an `ns` outside ±999,999,999; with constant arguments it is checked as Rig compiles and takes no `!` |
 | `Instant.from_unix_ms(ms: Int) -> Instant!`, `Instant.from_unix_us(us: Int) -> Instant!` | a JavaScript or Java time, and a count of microseconds; each fails with `range` beyond the range, and takes no `!` with a constant |
 | `Instant.from_unix_ns(ns: Int) -> Instant` | an `Int` of nanoseconds, which reaches the years 1677 to 2262, inside the range, so it does not fail: Go's `UnixNano` read back |
@@ -1013,8 +1014,8 @@ sub main()!
 2026-03-09T02:30:00 2026-03-08T02:30:00.5 2026-03-09T01:30:00
 2026-03-08T03:00:00 2026-03-08T00:00:00 01:30:00
 -22h 01:00:00
-DateTimeError.invalid
-DateTimeError.range
+datetime.Error.invalid
+datetime.Error.range
 9999-12-31
 ```
 
@@ -1088,7 +1089,7 @@ America/Denver -7h -6h
 Asia/Calcutta true
 +05:30 true true
 -44m 30s
-DateTimeError.unknown_zone
+datetime.Error.unknown_zone
 2026f 598
 ```
 
@@ -1117,7 +1118,7 @@ the length of the gap (02:30 is 03:30) and a repeated time's first;
 `.earlier` and `.later` take a repeated time's first and second, and a
 skipped time as the gap's length before it and after it (01:30-07:00
 and 03:30-06:00); `.reject` fails with
-`DateTimeError.skipped_or_repeated`. Gaps and repeats are found by
+`datetime.Error.skipped_or_repeated`. Gaps and repeats are found by
 comparing offsets, so a zone whose data flags its winter as daylight
 saving, as Dublin's does, gives the same answers.
 
@@ -1176,11 +1177,11 @@ sub main()!
 2026-03-07T05:00:00-07:00[America/Denver] 2026-03-08T05:00:00-06:00[America/Denver] 2026-03-08T06:00:00-06:00[America/Denver]
 2026-03-07 Saturday -7h -07:00
 2026-03-08T03:30:00-06:00[America/Denver] 2026-03-08T01:30:00-07:00[America/Denver]
-DateTimeError.skipped_or_repeated
+datetime.Error.skipped_or_repeated
 2026-11-01T01:45:00-07:00[America/Denver] 2026-11-01T02:00:00-07:00[America/Denver]
 2026-04-10T05:00:00-06:00[America/Denver]
 2015-10-18T01:00:00-02:00[America/Sao_Paulo]
-DateTimeError.offset_conflict
+datetime.Error.offset_conflict
 2030-12-01T11:00:00-03:00[America/Sao_Paulo]
 2026-11-17T08:07:03-07:00[America/Denver]
 7188 299 true
@@ -1196,7 +1197,7 @@ is checked against the type where it is called, so a directive the type
 lacks or one `format` does not take is a compile error naming both, and
 the call cannot fail: it gives a `String` and takes no `!`. A string
 made as the program runs is `try_format`'s, which fails with
-`DateTimeError.invalid` exactly where `format` would not compile.
+`datetime.Error.invalid` exactly where `format` would not compile.
 
 | Member | Result |
 |---|---|
@@ -1246,7 +1247,7 @@ Sunday, March 8, 2026 at 9:05 AM MDT
 2026-03-08T09:05:00.000-06:00 2026-W10-7 09:05:00
 -001 -0001-12-31
 08.03.2026
-DateTimeError.invalid
+datetime.Error.invalid
 ```
 
 A directive the type lacks is a compile error:
@@ -1269,7 +1270,7 @@ use std.time
 use std.datetime
 
 sub main()!
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(ms: 20)!
   print(start.elapsed() < time.duration(ms: 50))
   d = time.duration(minutes: 90)

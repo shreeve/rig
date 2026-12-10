@@ -376,8 +376,8 @@ sub main()
 
 ## How long it took
 
-A tool that is slow should say so. `time.monotonic()` reads the
-monotonic clock, and `elapsed()` is the time since a reading:
+A tool that is slow should say so. `time.Stopwatch.start()` reads the
+monotonic clock, and `elapsed()` is the time since that reading:
 
 ```rig
 use std.time
@@ -394,7 +394,7 @@ fun slow_audit(ms: Int) -> Int!
 
 sub main()
   qtys = List([3, 1, 2, 5, 4, 1])
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   kinds = tally(?qtys)
   took = start.elapsed()
   print(kinds, took >= time.duration(0), took < time.duration(1))
@@ -415,7 +415,7 @@ task.Error.timeout
 A length of time is a `time.Duration`, which a call writes in seconds,
 `time.duration(1)`, or with units, `time.duration(ms: 5)` or
 `time.duration(minutes: 1, seconds: 30)`. A reading is
-a `Monotonic`, which only gives the time between two readings, so it
+a `Stopwatch`, which only gives the time between two readings, so it
 cannot be mixed up with the wall clock. A timing differs on every run,
 so this program prints facts about it. A tool would print `took`, which
 reads `1ms 234us 567ns`, or `took.ms()`, an `I128`, exact for any
@@ -764,7 +764,7 @@ The same spread updates an object, `Net(retries: 0, ..slow)`, a copy of
 | count by key | `(!m).ensure(k, 0) += 1` |
 | keep each key once | `!s.add(k)` |
 | put in order | `sort.sort(!xs)`, `sort.sort_by(!xs, less)` |
-| time a step | `time.monotonic()`, `t.elapsed()`, `time.within(d, f)` |
+| time a step | `time.Stopwatch.start()`, `sw.elapsed()`, `time.within(d, f)` |
 | draw at random | `random.Random.new(n)`, `!r.shuffle(!xs)` |
 | count past 64 bits | `bigint.BigInt.parse(s)!`, `a.add(b)`, `a < b` |
 | give an option | by name, after the operands: `text.parse_int(s, base: 16)!` |

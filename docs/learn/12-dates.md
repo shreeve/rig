@@ -57,14 +57,14 @@ sub main()!
 28
 0 1
 2028-02-29
-DateTimeError.range
+datetime.Error.range
 ```
 
 `Date.new(2027, 1, 31)` has no `!`. Every argument is a constant, so
 Rig checks the date as it compiles, and a call that passes cannot fail.
 `leap_day` makes its date from a year known only as the program runs,
 so there the call can fail, and the `!` after it says so. February 29 of
-2027 fails with `DateTimeError.range`, and `catch` prints it.
+2027 fails with `datetime.Error.range`, and `catch` prints it.
 
 `add` takes the calendar amounts by name, each of either sign. A month
 after January 31 is the last day of February: the day clamps to the
@@ -102,7 +102,7 @@ sub main()!
 2026-03-08T13:00:00-06:00[America/Denver]
 23h
 2026-03-08T03:30:00-06:00[America/Denver]
-DateTimeError.skipped_or_repeated
+datetime.Error.skipped_or_repeated
 ```
 
 `TimeZone.named("America/Denver")` takes a string literal, which Rig
@@ -162,9 +162,9 @@ zones. `String(z)` is how a zoned value is stored, and
 `ZonedDateTime.parse` reads it back.
 
 `datetime.now()` reads the wall clock as an `Instant`. The wall clock
-can be set, so it can jump. To time a step, read `time.monotonic()`, as
+can be set, so it can jump. To time a step, read `time.Stopwatch.start()`, as
 [the standard library chapter](06-stdlib.md#how-long-it-took) does; a
-`Monotonic` cannot be mixed up with an `Instant`.
+`Stopwatch` cannot be mixed up with an `Instant`.
 
 ## Text by a format string
 
@@ -193,7 +193,7 @@ Sunday, November 1, 2026 at 1:30 AM MDT
 2026-11-01T01:30:00.250-06:00
 2026-11-01T01:30:00.250-07:00 MST
 01/11/2026
-DateTimeError.invalid
+datetime.Error.invalid
 ```
 
 `%-d` drops the day's padding, `%Z` is the zone's abbreviation at that
@@ -206,7 +206,7 @@ offset and the abbreviation tell them apart.
 constant such as `LOG`, and checks each directive against the type where
 it is called. So the call cannot fail, and gives a plain `String`. A
 string made as the program runs, such as a user's setting, goes to
-`try_format`, which fails with `DateTimeError.invalid` exactly where
+`try_format`, which fails with `datetime.Error.invalid` exactly where
 `format` would not have compiled: here at `%y`, a two-digit year, which
 Rig leaves out.
 
@@ -280,7 +280,7 @@ sub main()
 ```output
 2028-01-31
 9999-12-31
-no day after 9999-12-31 DateTimeError.range
+no day after 9999-12-31 datetime.Error.range
 9999-12-31
 ```
 

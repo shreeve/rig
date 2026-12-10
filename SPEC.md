@@ -15680,7 +15680,7 @@ it, and where it is given decides:
   callee's own error set beyond the range, and `invalid` for a `Float`
   that is not finite. A std function fails so with its module's set; a
   program's function that may fail with any error, with std.time's
-  `TimeError`; one whose declared set has members `range` and
+  `time.Error`; one whose declared set has members `range` and
   `invalid`, with those; any other call is not one that returns `!`
   here, and nor is a task's (`f(minutes: n)&`), whose arguments are made
   as it starts;
@@ -15736,7 +15736,7 @@ value as the program runs counts as zero.
   `Duration`, `per: 0.5`.
 
 What a clock gives back is a `Duration`: `m.elapsed()` and `m.since(u)`
-of a `Monotonic`, a reading of the monotonic clock, and
+of a `Stopwatch`, a reading of the monotonic clock, and
 `time.since_start()`. A `Duration` compares and orders, and its methods
 give its totals (`d.seconds()`, an `Int`, and `d.ns()`, an `I128`), its
 arithmetic (`d.add(ms: 5)!`, which fails past the range; there are no
@@ -15749,11 +15749,11 @@ not a duration's several, checked where they are called:
 use std.time
 
 sub main()!
-  z = time.Monotonic.at(0)!
+  z = time.Stopwatch.at(0)!
   print(z.add(2)!.since(z), z.add(0.5)!.since(z), z.add(ms: 40)!.since(z))
   print(z.add(us: 1.5)!.since(z), z.add(ns: 2.5)!.since(z), time.duration(hours: 1.5))
   print(time.duration(hours: 1, minutes: 30), z.add(minutes: 1, seconds: -30)!.since(z))
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   time.sleep(ms: 1, us: 500)!
   print(start.elapsed() >= time.duration(ms: 1.5), start.elapsed().ns() > 0)
 ```
