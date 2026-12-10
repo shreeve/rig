@@ -5639,3 +5639,29 @@ code "inline a len field is no function", "inline fn len(", "inline fn size("
     s = "abc"
     xs = [1, 2]
     print(len(s.len), size(xs.len))
+
+code "inline a len of a method's view is no function", "inline fn len("
+  # `.len` on what a method gives, here a view of a list, reaches a
+  # built-in field or a method, never a free function: `len` stays
+  # inlined.
+
+  obj Node
+    n: Int
+
+  obj Bag
+    nodes: List[Node]
+
+  fun Bag.view(?@) -> []Node from @
+    ?@nodes[0..]
+
+  fun Bag.count(?@) -> Int
+    if @view().len != 0
+      return @view().len
+    0
+
+  fun len(n: Int) -> Int
+    n + 1
+
+  sub main()
+    b = Bag(nodes: List([Node(n: 1), Node(n: 2)]))
+    print(len(b.count()))
