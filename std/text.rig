@@ -2,12 +2,13 @@
 # function reads as a `?String`: UTF-8 bytes by convention, and nothing
 # here checks that it is. Every index is a byte index; a count names its
 # unit. Every function that returns a `?String` returns a view of the
-# `?String` it was given, so nothing here allocates but `join`,
-# `upper_case`, `lower_case`, and `format_int`, which return a new
-# String, `chunks`, which returns a new List, `edit_distance`, which
-# grows the `row` it is given, and an `Interner`, which holds its
-# strings' text and its table. The methods of text itself, `s.trim()`,
-# `s.split(sep)`, `s.contains(x)`, `s.chars()`, and the rest, are the
+# `?String` it was given, so nothing here allocates but `format_int`,
+# which returns a new String, `chunks`, which returns a new List,
+# `edit_distance`, which grows the `row` it is given, and an `Interner`,
+# which holds its strings' text and its table. The methods of text
+# itself, `s.trim()`, `s.split(sep)`, `s.contains(x)`, `s.index_of(x)`,
+# `s.ascii_upper()`, `s.chars()`, and the rest, a byte's
+# (`b.is_ascii_digit()`), and a List's `parts.join(sep)` are the
 # prelude's (std/prelude.rig), and need no `use`.
 #
 # A char is what a reader sees as one character: a Unicode extended
@@ -121,7 +122,7 @@ pub obj Cut
 # after it, or `none` when `sep` does not occur in `s`. Both view `s`
 # alone.
 pub fun cut(s: ?String, sep: ?String) -> Cut? from s
-  i = find(s, sep)?
+  i = s.index_of(sep)?
   Cut(before: s[..i], after: s[i + sep.len..])
 
 # ---- Lines -------------------------------------------------------------
@@ -139,48 +140,13 @@ pub fun chunks(s: ?String, n: Int) -> List[?String] from s
   rest = s
   size = s.len / n + 1
   while rest.len > size
-    if find(rest[size..], "\n") as nl
+    if rest[size..].index_of("\n") as nl
       !runs.push(rest[..size + nl + 1])
       rest = rest[size + nl + 1..]
     else
       break
   !runs.push(rest) if rest.len > 0
   runs
-
-# ---- Building ----------------------------------------------------------
-
-# The parts with `sep` between each pair, as a new String; "" for no
-# parts. The inverse of `split`: with `parts = s.split(sep).collect()`,
-# `text.join(?parts, sep)` is `s`. The parts may be `String`s,
-# `?String`s, or any values that print, each joined as `print` writes
-# it. A generic body cannot read a part's length, so the String
-# grows as the parts are added rather than being sized once.
-pub fun join[T: Print](parts: []T, sep: ?String) -> String
-  out = String()
-  for i in 0..parts.len
-    !out.add(sep) if i > 0
-    !out.add(parts[i])
-  out
-
-# `s` with each ASCII lower-case letter in upper case and every other
-# byte as it is, as a new String. Case is ASCII's only, for now: "é"
-# stays "é". `to_upper` changes one byte.
-pub fun upper_case(s: ?String) -> String
-  out = String()
-  !out.reserve(s.len)
-  for b in s
-    !out.push(to_upper(b))
-  out
-
-# `s` with each ASCII upper-case letter in lower case and every other
-# byte as it is, as a new String. Case is ASCII's only, for now: "É"
-# stays "É". `to_lower` changes one byte.
-pub fun lower_case(s: ?String) -> String
-  out = String()
-  !out.reserve(s.len)
-  for b in s
-    !out.push(to_lower(b))
-  out
 
 # ---- Chars -------------------------------------------------------------
 
@@ -347,36 +313,7 @@ fun rune_key(d: utf8.Decoded, first: U8) -> Int
   return 0x110000 + Int(first) if d.size == 1 and first >= 0x80
   d.rune
 
-# ---- Bytes ---------------------------------------------------------------
-
-# Whether `b` is an ASCII digit, `0` to `9`.
-pub fun is_digit(b: U8) -> Bool
-  b >= 48 and b <= 57
-
-# Whether `b` is an ASCII letter, `a` to `z` or `A` to `Z`.
-pub fun is_alpha(b: U8) -> Bool
-  (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
-
-# Whether `b` is ASCII whitespace: a space, tab, line feed, vertical
-# tab, form feed, or carriage return.
-pub fun is_space(b: U8) -> Bool
-  b == 32 or (b >= 9 and b <= 13)
-
-# `b` in upper case when it is an ASCII lower-case letter, else `b`.
-pub fun to_upper(b: U8) -> U8
-  b - 32 if b >= 97 and b <= 122 else b
-
-# `b` in lower case when it is an ASCII upper-case letter, else `b`.
-pub fun to_lower(b: U8) -> U8
-  b + 32 if b >= 65 and b <= 90 else b
-
 extern zig "text.zig"
-  # The index of the first occurrence of `pat` in `s`, or `none`; 0 when
-  # `pat` is "".
-  pub fun find(s: ?String, pat: ?String) -> Int?
-  # The index of the last occurrence of `pat` in `s`, or `none`;
-  # `s.len` when `pat` is "".
-  pub fun find_last(s: ?String, pat: ?String) -> Int?
   # How many times `pat` occurs in `s`, counting from the left without
   # overlaps: `count("aaaa", "aa")` is 2. For "" it is `s.len + 1`, the
   # places between and around the bytes.

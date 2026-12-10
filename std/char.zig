@@ -54,6 +54,15 @@ pub fn rune_size(s: []const u8, i: i64) i64 {
     return decode(s, @intCast(i)).len;
 }
 
+/// The rune that starts at byte `i < s.len` times 8, plus its bytes, 1
+/// to 4, as `utf8.rune_after` reads it: a byte that starts no
+/// well-formed sequence is U+FFFD of one. The prelude's `Runes` reads
+/// both from one decode.
+pub fn rune_and_size(s: []const u8, i: i64) i64 {
+    const r = decode(s, @intCast(i));
+    return @as(i64, r.cp) << 3 | r.len;
+}
+
 /// The bytes the first `n` chars of `s` take: all of `s` if it has fewer.
 pub fn first_chars_end(s: []const u8, n: i64) i64 {
     return @intCast(walk(s, @intCast(n)).end);

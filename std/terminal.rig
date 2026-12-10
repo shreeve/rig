@@ -358,11 +358,11 @@ sub row_text(out: !String, cells: ?List[U64], extras: ?Map[Int, List[U32]], star
   for i in start..end
     continue if cells[i] & KIND == TAIL
     r = rune(cells[i])
-    utf8.push_rune(!out, 0x20 if r == 0 else r)
+    !out.append_rune(0x20 if r == 0 else r)
     if cells[i] & EXTRA != 0
       if extras.get(i) as runes
         for e in runes
-          utf8.push_rune(!out, Int(e))
+          !out.append_rune(Int(e))
 
 # A line `~Y FIRST-LAST STYLE` onto `out` per run of cells with the same
 # style, other than the plain one, in the row of `cols` cells at `base`.

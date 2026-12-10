@@ -42,17 +42,17 @@ test "text bytes", '''
   true
   ["", "Fig", "apple", "fig", "pear"]
 '''
-  # std.text's byte functions: ASCII classes and case, UTF-8 validity
+  # A byte's methods: ASCII classes and case; UTF-8 validity
   # (`utf8.is_valid`), and `order`, which orders text by its bytes as `<` does.
 
   sub classes(s: ?String)
     for b in s
-      print(b, text.is_digit(b), text.is_alpha(b), text.is_space(b), text.to_upper(b), text.to_lower(b))
+      print(b, b.is_ascii_digit(), b.is_ascii_alpha(), b.is_ascii_space(), b.ascii_upper(), b.ascii_lower())
 
   fun digits(s: ?String) -> Int
     n = 0
     for b in s
-      if text.is_digit(b)
+      if b.is_ascii_digit()
         n += 1
     n
 
@@ -63,7 +63,7 @@ test "text bytes", '''
   classes(" \t\n\x0b\x0c\r\x08\x0e\x1f!")
   # the two bytes of "é", and 0xff
   classes("é\xff")
-  print(digits("a1b22c333"), text.to_upper(text.to_lower(81)), text.to_lower(U8.max))
+  print(digits("a1b22c333"), U8(81).ascii_lower().ascii_upper(), U8.max.ascii_lower())
 
   ok = "h\xc3\xa9!"
   print(utf8.is_valid(ok), utf8.is_valid("h\xc3("), utf8.is_valid(""), utf8.is_valid("\xe2\x82"), utf8.is_valid("\xe2\x82\xac"))
@@ -79,10 +79,11 @@ test "text bytes", '''
   sort.sort_by(!names, |a, b| a.order(?b) == .less)
   print(names)
 
-fail "text bytes is rejected", "3:21: integer value `300` does not fit in `U8` (0..255)", errors: 1
-  # std.text's byte functions take a `U8`.
+fail "text bytes is rejected", "3:10: integer value `300` does not fit in `U8` (0..255)", "4:11: type `Int` has no method `is_ascii_digit`", errors: 2
+  # A byte's methods are a `U8`'s, and neither 300 nor an `Int` is one.
 
-  print(text.is_digit(300))
+  print(U8(300).is_ascii_digit())
+  print(300.is_ascii_digit())
 
 test "text chunks", '''
   2 ["a\nbb\nccc\ndddd\n", "eeeee\n"] true
@@ -247,12 +248,11 @@ test "text char break", '''
   # CharBreak finds where chars start a rune at a time. Plain, its breaks
   # are those of `chars`; tailored, Ghostty's: a skin tone joins only an
   # emoji modifier base, and DEL or the soft hyphen joins as any rune.
-  use std.utf8
 
   fun splits(tailored: Bool, s: ?String) -> String
     b = text.CharBreak.new(tailored: tailored)
     out = String()
-    for r in utf8.runes(s)
+    for r in s.runes()
       !out.add("|" if (!b).next(r) else "")
       !out.add("x")
     out
@@ -269,7 +269,7 @@ test "text char break", '''
       !tailored.add(splits(true, s))
       b = text.CharBreak.new()
       n = 0
-      for r in utf8.runes(s)
+      for r in s.runes()
         n += 1 if (!b).next(r) else 0
       agree = agree and n == s.char_count()
     print(plain)
@@ -435,9 +435,9 @@ test "text find every place", release: true, '''
     n
 
   fun differs(s: ?String, pat: ?String) -> Int
-    got = text.find(s, pat) ?? -1
+    got = s.index_of(pat) ?? -1
     want = plain(s, pat)
-    last = text.find_last(s, pat) ?? -1
+    last = s.last_index_of(pat) ?? -1
     want_last = plain_last(s, pat)
     n = text.count(s, pat)
     m = plain_count(s, pat)
@@ -512,8 +512,8 @@ test "text find every place", release: true, '''
       bad += differs(?s, "#")
     bad
 
-  print(text.find("", ""), text.find("", "a"), text.find("abc", ""), text.count("abc", "abc"), text.find("abc", "abcd"))
-  print(text.find("0123456789abcdefg", "defg"), text.find("0123456789abcdefg", "d"), text.find("0123456789abcdefg", "defh"))
+  print("".index_of(""), "".index_of("a"), "abc".index_of(""), text.count("abc", "abc"), "abc".index_of("abcd"))
+  print("0123456789abcdefg".index_of("defg"), "0123456789abcdefg".index_of("d"), "0123456789abcdefg".index_of("defh"))
   print(sweep())
   rnd = Rand(x: 11)
   print(random(!rnd) + long_text())
@@ -867,7 +867,7 @@ fail "text parse fails", "5:5: fallible call to `text.parse_int` must be wrapped
   # errors are `ParseError`'s.
 
   n = text.parse_int("1")
-  at = text.find("abc", "b")!
+  at = "abc".index_of("b")!
   ok = text.parse_bool("yes") catch |e| (e == text.ParseError.empty)
   print(n, at, ok)
 
@@ -941,15 +941,15 @@ test "text search", '''
   4 1 0 1
   4 54 4 none
 '''
-  # std.text's searches: byte indexes, the empty pattern, patterns at the
+  # Text's searches: byte indexes, the empty pattern, patterns at the
   # ends of the String, and overlapping occurrences.
 
   s = "abcabc"
-  print(text.find(s, "bc"), text.find_last(s, "bc"), text.find(s, "x"), text.find_last(s, "x"))
-  print(text.find(s, "abc"), text.find_last(s, "abc"), text.find(s, "c"), text.find_last(s, "a"))
-  print(text.find(s, ""), text.find_last(s, ""), text.find("", ""), text.find_last("", ""))
-  print(text.find("", "a"), text.find("ab", "abc"), text.find_last("ab", "abc"))
-  print(text.find("aaaa", "aa"), text.find_last("aaaa", "aa"), text.find("héllo", "l"))
+  print(s.index_of("bc"), s.last_index_of("bc"), s.index_of("x"), s.last_index_of("x"))
+  print(s.index_of("abc"), s.last_index_of("abc"), s.index_of("c"), s.last_index_of("a"))
+  print(s.index_of(""), s.last_index_of(""), "".index_of(""), "".last_index_of(""))
+  print("".index_of("a"), "ab".index_of("abc"), "ab".last_index_of("abc"))
+  print("aaaa".index_of("aa"), "aaaa".last_index_of("aa"), "héllo".index_of("l"))
 
   print(s.contains("ca"), s.contains("cb"), s.contains(""), "".contains(""), "".contains("a"))
   print(s.starts_with("ab"), s.starts_with("bc"), s.starts_with(s), s.starts_with(""), "ab".starts_with("abc"))
@@ -960,7 +960,7 @@ test "text search", '''
 
   # Every search on a long String, where Zig searches by skip tables.
   long = "the quick brown fox jumps over the lazy dog, then the quick brown fox naps"
-  print(text.find(long, "quick brown"), text.find_last(long, "quick brown"), text.count(long, "the"), text.find(long, "zebra"))
+  print(long.index_of("quick brown"), long.last_index_of("quick brown"), text.count(long, "the"), long.index_of("zebra"))
 
 test "text split", '''
   [ a ]
@@ -1127,28 +1127,28 @@ test "text join", '''
   [p q r]
   [1+2+3]
 '''
-  # std.text's join: no parts, one, many, empty parts and an empty
+  # A List's join: no parts, one, many, empty parts and an empty
   # separator, over an array, a List[String], and a List[?String], which
   # collecting `split` gives; `join` undoes `split`.
 
   nothing = List[String]()
   views = List[?String]()
-  print(String("[", text.join(?nothing, ", "), "] [", text.join(?views, ""), "]"))
-  print(String("[", text.join(["a"], ", "), "] [", text.join(["a", "b", "c"], ", "), "] [", text.join(["a", "b", "c"], ""), "] [", text.join(["a", "b"], "--"), "]"))
-  print(String("[", text.join(["", "a", "", ""], ","), "] [", text.join([""], ","), "] [", text.join(["", ""], ","), "]"))
+  print(String("[", nothing.join(", "), "] [", views.join(""), "]"))
+  print(String("[", ["a"].join(", "), "] [", ["a", "b", "c"].join(", "), "] [", ["a", "b", "c"].join(""), "] [", ["a", "b"].join("--"), "]"))
+  print(String("[", ["", "a", "", ""].join(","), "] [", [""].join(","), "] [", ["", ""].join(","), "]"))
   owned = List[String]()
   !owned.push(String("x"))
   !owned.push(String("y"))
-  print(String("[", text.join(?owned, ", "), "] [", text.join(?owned, ""), "]"))
+  print(String("[", owned.join(", "), "] [", owned.join(""), "]"))
   parts = "a,b,,c".split(",").collect()
   empty = "".split(",").collect()
-  print(String("[", text.join(?parts, ","), "] [", text.join(?empty, ","), "]"), parts.len, empty.len)
+  print(String("[", parts.join(","), "] [", empty.join(","), "]"), parts.len, empty.len)
   !views.push("p")
   !views.push("q")
   !views.push("r")
-  print(String("[", text.join(?views, " "), "]"))
+  print(String("[", views.join(" "), "]"))
   numbers = [1, 2, 3]
-  print(String("[", text.join(?numbers, "+"), "]"))
+  print(String("[", numbers.join("+"), "]"))
 
 test "text replace", '''
   hello ba bb banana ab
@@ -1181,14 +1181,81 @@ test "text case", '''
   [] []
   true true
 '''
-  # std.text's upper_case and lower_case: ASCII letters change, and
+  # Text's ascii_upper and ascii_lower: ASCII letters change, and
   # digits, punctuation, the bytes beside the letters, multibyte text,
   # and bytes that are not UTF-8 stay as they are.
-  print(text.upper_case("Hello, World! 123 _-~"), text.lower_case("Hello, World! 123 _-~"))
-  print(text.upper_case("`az{@AZ["), text.lower_case("`az{@AZ["))
-  print(text.upper_case("héllo ÀÉ ☺"), text.lower_case("HÉLLO àé ☺"))
-  print(String("[", text.upper_case(""), "] [", text.lower_case(""), "]"))
-  print(text.upper_case("a\xff\xc3b") == "A\xff\xc3B", text.lower_case("A\xff\xc3B") == "a\xff\xc3b")
+  print("Hello, World! 123 _-~".ascii_upper(), "Hello, World! 123 _-~".ascii_lower())
+  print("`az{@AZ[".ascii_upper(), "`az{@AZ[".ascii_lower())
+  print("héllo ÀÉ ☺".ascii_upper(), "HÉLLO àé ☺".ascii_lower())
+  print(String("[", "".ascii_upper(), "] [", "".ascii_lower(), "]"))
+  print("a\xff\xc3b".ascii_upper() == "A\xff\xc3B", "A\xff\xc3B".ascii_lower() == "a\xff\xc3b")
+
+test "text's index, case, join, and rune methods", '''
+  1 4 none 0 6 4
+  HI, É! hi, É! 65 97 true false true false
+  a, b x-y 1+2 [] a|b
+  a☺é 3 [97, 9786, 233] [65533, 98, 65533]
+  true
+'''
+  # Text's searches, case copies, and runes, on a String, a `?String`,
+  # and a `Static`; a byte's ASCII classes and case; and a List's,
+  # an array's, and a slice's join.
+
+  fun last(t: ?String) -> Int?
+    t.last_index_of("bc")
+
+  s = String("abcabc")
+  print(s.index_of("bc"), last(s), "abc".index_of("x"), "".index_of(""), s.last_index_of(""), s.last_index_of("b"))
+  b: U8 = 'a'
+  print("Hi, É!".ascii_upper(), "Hi, É!".ascii_lower(), b.ascii_upper(), U8(65).ascii_lower(), U8(55).is_ascii_digit(), b.is_ascii_space(), U8(9).is_ascii_space(), U8(48).is_ascii_alpha())
+  xs = List[String]()
+  !xs.push(String("a"))
+  !xs.push(String("b"))
+  none_ = List[?String]()
+  print(xs.join(", "), ["x", "y"].join("-"), [1, 2].join("+"), String("[", none_.join(","), "]"), ?xs[..2].join("|"))
+  out = String()
+  !out.append_rune(97)
+  !out.append_rune(0x263A)
+  !out.append_rune(0xE9)
+  rs = List[Int]()
+  for r in ?out.runes()
+    !rs.push(r)
+  bad = List[Int]()
+  odd = String("\xffb")
+  !odd.append_rune(-1)
+  for r in ?odd.runes()
+    !bad.push(r)
+  print(out, out.char_count(), rs, bad)
+  print(odd.len == 5)
+
+test "a write view's text methods read it", '''
+  true a 1 1+2
+   a !
+'''
+  # A method that reads its self, `?@`, reads a write view of text or of
+  # a List as it reads the value, as an object's method does.
+
+  sub show(s: !String, xs: !List[Int])
+    print(s.contains("a"), s.trim(), s.index_of("a") ?? -1, xs.join("+"))
+    !s.append_rune(0x21)
+
+  s = String(" a ")
+  xs = List[Int]([1, 2])
+  show(!s, !xs)
+  print(s)
+
+fail "text's old names say the method", "4:12: no member `find` in module `text`; it is a method of the text, with no `use`: `s.index_of(x)`", "4:31: no member `find_last` in module `text`; it is a method of the text, with no `use`: `s.last_index_of(x)`", "5:12: no member `upper_case` in module `text`; it is a method of the text, with no `use`: `s.ascii_upper()`", "5:32: no member `lower_case` in module `text`; it is a method of the text, with no `use`: `s.ascii_lower()`", "6:12: no member `join` in module `text`; it is a method of the List of parts, with no `use`: `parts.join(sep)`", "7:12: no member `to_upper` in module `text`; it is a method of the byte, with no `use`: `b.ascii_upper()`", "7:30: no member `to_lower` in module `text`; it is a method of the byte, with no `use`: `b.ascii_lower()`", "7:48: no member `is_digit` in module `text`; it is a method of the byte, with no `use`: `b.is_ascii_digit()`", "7:66: no member `is_alpha` in module `text`; it is a method of the byte, with no `use`: `b.is_ascii_alpha()`", "7:84: no member `is_space` in module `text`; it is a method of the byte, with no `use`: `b.is_ascii_space()`", "8:6: no member `push_rune` in module `utf8`; it is a method of the String, with no `use`: `!s.append_rune(r)`", "9:15: no member `runes` in module `utf8`; it is a method of the text, with no `use`: `s.runes()`", "10:11: no type `Runes` in module `utf8`; it is what `s.runes()` gives, which a program walks with `for` and does not name", errors: 13
+  # The names 0.6 moved to methods say which method to call.
+  s = String("ab")
+  b: U8 = 97
+  print(text.find(s, "b"), text.find_last(s, "b"))  # migrate: keep
+  print(text.upper_case(s), text.lower_case(s))  # migrate: keep
+  print(text.join(["a"], ","))  # migrate: keep
+  print(text.to_upper(b), text.to_lower(b), text.is_digit(b), text.is_alpha(b), text.is_space(b))  # migrate: keep
+  utf8.push_rune(!s, 97)  # migrate: keep
+  for r in utf8.runes(?s)  # migrate: keep
+    x: utf8.Runes? = none  # migrate: keep
+    print(r, x == none)
 
 # Written by hand, in the shortest forms.
 
@@ -1209,11 +1276,15 @@ test "splitting on a space", '''
 bomb "a char boundary past the end", "the index is out of bounds"
   text.char_boundary("ab", 9)
 
-fail "a byte function takes a U8", "does not fit in `U8`"
-  text.is_digit(300)
+fail "a byte is a U8", "does not fit in `U8`"
+  U8(300).is_ascii_digit()
 
-code "a call into std.text calls the module's function", /__rig_m\d+_std_text\.is_digit\(55\)/
-  text.is_digit(55)
+code "a call into std.text calls the module's function", /__rig_m\d+_std_text\.first_chars\("ab", 1\)/
+  text.first_chars("ab", 1)
+
+code "a byte's method calls the prelude's function", /__rig_m\d+_std_prelude\.@.__rig_U8'.\.is_ascii_digit\(b\)/
+  b: U8 = 55
+  b.is_ascii_digit()
 
 test "text interner", '''
   0 1 0 none height 2

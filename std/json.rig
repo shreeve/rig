@@ -509,7 +509,7 @@ pub obj Doc
       return !@fail(.surrogate(at: at)) if low < 0xDC00 or low > 0xDFFF
       c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00)
       i += 6
-    utf8.push_rune(!@text, c)
+    !@text.append_rune(c)
     i
 
   # The value of the four hex digits at `at`, or -1 after recording the
