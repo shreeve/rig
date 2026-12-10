@@ -3,19 +3,26 @@
 What changed in Rig, newest release first. An entry "Unreleased",
 when there is one, lists what `main` carries beyond the last tag; each
 release's notes, its summary, are in [docs/releases/](docs/releases/),
-0.5.1's in [docs/releases/v0.5.1.md](docs/releases/v0.5.1.md). The
+0.6.0's in [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md). The
 "Breaking" and "Upgrading" sections go with the migration guide,
 [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md), whose last section,
 "From 0.4 to 0.5", takes a 0.4 program to 0.5.0 with
-`tools/migrate-0.5.py`.
+`tools/migrate-0.5.py`, and [docs/MIGRATING-0.6.md](docs/MIGRATING-0.6.md)
+takes a 0.5 program to 0.6.0 with `tools/migrate-0.6.py`.
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
 ## Unreleased
 
-`python3 tools/migrate-0.6.py --apply PATH...` rewrites each form below;
-lines it cannot settle alone it prints as `MANUAL` or `CHECK`, and a
-line that ends with `# migrate: keep` it leaves as it is, and a call that runs over lines it leaves whole when one of them is kept.
+## 0.6.0 — 2026-12-11
+
+The [release notes](docs/releases/v0.6.0.md) summarize it, and
+[docs/MIGRATING-0.6.md](docs/MIGRATING-0.6.md) lists every old name
+beside its new one. `python3 tools/migrate-0.6.py --apply PATH...`
+rewrites each form below. A line it cannot settle alone it prints as
+`MANUAL` or `CHECK`. A line that ends with `# migrate: keep` it leaves
+as it is, and so it leaves a call that runs over several lines when one
+of them is kept.
 
 ### Breaking
 
@@ -42,6 +49,7 @@ line that ends with `# migrate: keep` it leaves as it is, and a call that runs o
 
 - **A variant named through a type alias is a constant**, as one named through its enum is: with `type Hue = Color`, `X = Hue.red` at module level and `h[Hue.red]()` for a compile-time parameter, and `lib.Hue.red` through another module's alias.
 - **An addition that adopts an API's default by the name of a method its type has** is rejected, as one that declares it is: with `api Clr` giving `clear` a default, `add String: Clr` made a generic `!x.clear()` run the default while `!s.clear()` ran String's own. "`add String: Clr` adopts the default `clear`, which `String` has already: an addition neither adopts nor replaces a method of its type".
+- **A built-in `len` field no longer stops a function named `len` from being inlined.** `s.len` and `xs.len` on a built-in type counted as a use of every function named `len` as a value, so renaming `utf8.size` and `utf16.size` to `len` would have cost both their inlining.
 - **`__rig_prelude`, the compiler's name for std's prelude,** is rejected in a program: `__rig_prelude.Lanes` and the like reached the prelude's types by a path no program was meant to have.
 - **A write view's text and List methods from std's prelude read it**, as an object's method reads its self: with `s: !String` and `xs: !List[Int]`, `s.contains("a")`, `s.trim()`, and `xs.join("+")` said "expected `?String`, got `!String`".
 
