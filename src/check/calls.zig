@@ -264,6 +264,121 @@ pub fn findMethod(self: *Checker, obj_ty: TypeId, name: []const u8) Error!?Check
     return .{ .field = f, .fn_ty = ty.function, .owner = decl.symbol().name, .nominal_sym = sema.symbol_invalid, .source = foreign.source, .owner_sym = decl.symbol(), .module = module_id };
 }
 
+/// The built-in type whose methods std's prelude declares that a value
+/// of type `obj_ty` takes, through views: text (a String, a `?String`,
+/// or a `Static`), a `U8`, an `Int`, a `Float`, or elements (a List,
+/// an array, or a slice).
+pub fn builtinOwnerOfValue(self: *Checker, obj_ty: TypeId) Error!?rig.BuiltinOwner {
+    const t = sema.unwrapViews(self.ctx, obj_ty);
+    const s = self.t();
+    if (t == s.string_id or t == s.string_view_id or t == s.static_id) return .string;
+    if (t == s.int_id or t == s.int_literal_id) return .int;
+    if (t == s.float_id or t == s.float_literal_id) return .float;
+    if (t == try ViewCheck.byteType(self)) return .u8;
+    if (sema.listElem(self.ctx, t) != null) return .list;
+    return switch (self.ctx.types.get(t)) {
+        .array, .slice => .list,
+        else => null,
+    };
+}
+
+/// A method std's prelude declares on built-in type `owner`: a member
+/// `name` of its hidden object (`rig.BuiltinOwner`), with the module
+/// that declares it, null for this one (the prelude). Another module
+/// reaches it through its hidden import of the prelude
+/// (`Parser.preludeUse`), and only a `pub` one.
+pub fn preludeMethodOf(self: *Checker, owner: rig.BuiltinOwner, name: []const u8) Error!?struct { field: Field, fn_ty: FunctionType, module: ?u32 } {
+    const home: *const SemContext, const sym: SymbolId, const module: ?u32 = if (sema.isPrelude(self.ctx)) .{
+        self.ctx,
+        self.ctx.moduleMember(owner.hiddenName()) orelse return null,
+        null,
+    } else blk: {
+        for (self.ctx.imports) |imp| {
+            if (!std.mem.eql(u8, imp.local_name, rig.builtin_binding_name)) continue;
+            break :blk .{ imp.sema, imp.sema.moduleMember(owner.hiddenName()) orelse return null, imp.module_id };
+        }
+        return null;
+    };
+    if (sema.builtinOwnerOf(home, sym) != owner) return null;
+    const fields = home.symbols.items[sym].fields orelse return null;
+    const f = fields[sema.memberIn(home, fields, name, .method) orelse return null];
+    if (module != null and !f.is_pub) return null;
+    const ty = if (module) |m| try sema.importType(self.ctx, home, f.ty, m) else f.ty;
+    if (self.ctx.types.get(ty) != .function) return null;
+    return .{ .field = f, .fn_ty = self.ctx.types.get(ty).function, .module = module };
+}
+
+/// Offer `near` the methods std's prelude declares on built-in type
+/// `owner` that this module reaches (`preludeMethodOf`).
+fn preludeMembers(self: *Checker, owner: rig.BuiltinOwner, near: *sema.Suggest) Error!void {
+    const home: *const SemContext, const sym: SymbolId, const local = if (sema.isPrelude(self.ctx)) .{
+        self.ctx, self.ctx.moduleMember(owner.hiddenName()) orelse return, true,
+    } else blk: {
+        for (self.ctx.imports) |imp| {
+            if (!std.mem.eql(u8, imp.local_name, rig.builtin_binding_name)) continue;
+            break :blk .{ imp.sema, imp.sema.moduleMember(owner.hiddenName()) orelse return, false };
+        }
+        return;
+    };
+    for (home.symbols.items[sym].fields orelse &.{}) |f| if (f.is_method and (local or f.is_pub)) near.offer(f.name);
+}
+
+/// `s.trim()`, `!xs.sort()`: a method std's prelude declares on a
+/// built-in type (`preludeMethodOf`), which no form above found. Its
+/// self is checked as an object's method checks it, by how the method
+/// takes it, `?@`, `!@`, or `<@`; then the statement is checked again
+/// with the call written through the prelude's hidden object, self
+/// first as written (`Parser.preludeCalls`), an ordinary call of a
+/// function of another module, which every later pass reads as such.
+/// Null when the prelude declares no such method.
+pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    const owner = (try builtinOwnerOfValue(self, obj_ty)) orelse return null;
+    const m = (try preludeMethodOf(self, owner, method)) orelse return null;
+    const mode = m.field.self_mode;
+    const returns = m.fn_ty.returns;
+    const mark = self.ctx.diagnostics.items.len;
+    if (mode == .none) {
+        try self.err(pos, "`{s}.{s}` takes no self; call it as a function of the type", .{ owner.shown(), method });
+    } else if (!try ViewCheck.checkSelfSigil(self, obj, mode, returns, method)) {
+        const kind: CompatCheck.SelfTypeKind = switch (self.ctx.types.get(obj_ty)) {
+            .read_view, .string_view, .static, .slice => .read_view,
+            .write_view => .write_view,
+            else => .owned_nominal,
+        };
+        const saved_of = self.expect.self_of;
+        defer self.expect.self_of = saved_of;
+        self.expect.self_of = callee;
+        try ViewCheck.checkSelfMode(self, obj, mode, kind, method, pos, returns);
+    }
+    // Its arguments are counted as a method's, after self; the
+    // statement checked again checks them.
+    if (self.ctx.diagnostics.items.len == mark and !m.field.has_groups) {
+        const info = methodParams(m.field, true, "");
+        const n = m.fn_ty.params.len -| 1;
+        var required: usize = 0;
+        for (0..n) |i| required += @intFromBool(info.default(i) == null);
+        if (args.len > n or args.len < required) {
+            if (required == n) {
+                try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ method, n, CompatCheck.plural(n), args.len });
+            } else try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ method, required, n, args.len });
+        }
+    }
+    if (self.ctx.diagnostics.items.len > mark) return try skipCall(self, args);
+    const call = self.expect.current_call orelse return null;
+    if (!CompatCheck.sameNode(ir.Call.callee(call), callee)) return null;
+    // Every statement and declaration that holds a call of a method
+    // named as one the prelude declares is checked under a mark
+    // (`checkRewritten`).
+    if (self.ctx.parser == null or self.rewrites_open == 0) {
+        try self.err(pos, "internal error: this call of `{s}.{s}` is outside any statement checked again", .{ owner.shown(), method });
+        return try skipCall(self, args);
+    }
+    const id = call.list.id;
+    for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
+    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null });
+    return self.t().unknown_id;
+}
+
 /// Offer `near` the members of built-in type `ty` (views peeled from
 /// `obj_ty`) that no declaration lists, for a "did you mean": the field
 /// `len` of text, arrays, slices, and Lists (near `length` and `size`
@@ -273,6 +388,8 @@ pub fn findMethod(self: *Checker, obj_ty: TypeId, name: []const u8) Error!?Check
 /// `fill`, and `swap` of elements that may be written; `read` of bytes
 /// and `write` of bytes that may be written; `sum` of numbers.
 pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.MemberKind, near: *sema.Suggest) Error!void {
+    // The methods std's prelude declares on the type.
+    if (want == .method) if (try builtinOwnerOfValue(self, obj_ty)) |owner| try preludeMembers(self, owner, near);
     if (!StdFormCheck.hasBuiltinLen(self, ty)) return;
     near.offer("len");
     near.offerAs("length", "len");
@@ -4366,6 +4483,8 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (ct == null and std.mem.eql(u8, method, "add") and sema.unwrapViews(self.ctx, obj_ty) == try self.ctx.intern(.{ .nominal = self.ctx.builtins.hasher })) return StdFormCheck.hasherAdd(self, callee, obj, pos, args);
     // `!out.value(x)` of a Printer.
     if (ct == null and std.mem.eql(u8, method, "value") and sema.unwrapViews(self.ctx, obj_ty) == try self.ctx.intern(.{ .nominal = self.ctx.builtins.printer })) return StdFormCheck.printerValue(self, callee, obj, obj_ty, pos, args);
+    // A method std's prelude declares on a built-in type.
+    if (resolved_method == null and ct == null) if (try preludeMethod(self, callee, obj, obj_ty, method, pos, args)) |ty| return ty;
     // A method no type declares, which an API the type provides does.
     if (resolved_method == null) if (try StdFormCheck.apiShorthand(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return ty;
     // `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)`, unless the type

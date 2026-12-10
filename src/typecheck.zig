@@ -217,6 +217,9 @@ pub const Checker = struct {
     bytes: std.ArrayList(rig.ByteLiteral) = .empty,
     /// The chains found so (`chainCall`).
     chains: std.ArrayList(rig.Chain) = .empty,
+    /// The calls of methods std's prelude declares on built-in types
+    /// found so (`preludeMethod`).
+    prelude_calls: std.ArrayList(rig.PreludeCall) = .empty,
     /// The uses of groups made parameters (`noteGroupUse`), and the
     /// spreads (`recordSpread`), found in the module's declaration being
     /// checked, which is checked again with them rewritten
@@ -578,6 +581,7 @@ pub const Checker = struct {
         const a = self.ctx.allocator;
         self.bytes.deinit(a);
         self.chains.deinit(a);
+        self.prelude_calls.deinit(a);
         self.group_uses.deinit(a);
         self.spreads.deinit(a);
         self.refused.deinit(a);
@@ -1893,10 +1897,11 @@ pub const Checker = struct {
             const m = self.ctx.mark();
             const bytes = self.bytes.items.len;
             const chains = self.chains.items.len;
+            const prelude_calls = self.prelude_calls.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
-            if (self.bytes.items.len == bytes and self.chains.items.len == chains and !options) {
+            if (self.bytes.items.len == bytes and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and !options) {
                 self.ctx.commit(m);
                 return result;
             }
@@ -1905,6 +1910,8 @@ pub const Checker = struct {
             const p = self.ctx.parser.?;
             try p.byteLiterals(slot, self.bytes.items[bytes..]);
             self.bytes.shrinkRetainingCapacity(bytes);
+            try p.preludeCalls(slot, self.prelude_calls.items[prelude_calls..]);
+            self.prelude_calls.shrinkRetainingCapacity(prelude_calls);
             if (self.chains.items.len > chains) {
                 // The rewritten tree stays, inside a check an open mark
                 // may take back, and so do the names and scopes of its
