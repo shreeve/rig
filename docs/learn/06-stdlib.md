@@ -457,8 +457,8 @@ winners: flo eli true
 true true
 ```
 
-`random.Random.seeded(7)` gives the same winners each run, which is
-what a test needs. `random.Random.new()` seeds from the operating
+`random.Random.new(7)` gives the same winners each run, which is
+what a test needs. `random.Random.from_os()` seeds from the operating
 system instead, so each run differs. `!a.shuffle(!names)` writes both
 the generator and the slice, so it carries two marks. `int(1, 7)` is
 from 1 up to but not including 7.
@@ -491,14 +491,14 @@ use std.bigint
 sub main()!
   ids = ["18446744073709551615", "36893488147419103232", "7"]
   sum = bigint.from_int(0)
-  best = bigint.BigInt.parse(ids[0], base: 0)!
+  best = bigint.BigInt.parse(ids[0])!
   for s in ids
-    n = bigint.BigInt.parse(s, base: 0)!
+    n = bigint.BigInt.parse(s)!
     sum = sum.add(n)
     if n > best
       best = n.clone()
   print(sum.text(), best.text(), best.bit_len())
-  print((bigint.BigInt.parse("12x", base: 0) catch bigint.from_int(-1)).text())
+  print((bigint.BigInt.parse("12x") catch bigint.from_int(-1)).text())
 ```
 
 ```output
@@ -506,8 +506,8 @@ sub main()!
 -1
 ```
 
-`bigint.parse` fails with `ParseError.invalid` on text that is not a
-number, and `catch` gives a fallback. A `BigInt` owns its limbs on the
+`bigint.BigInt.parse` fails with `ParseError.invalid` on text that is
+not a number, and `catch` gives a fallback. A `BigInt` owns its limbs on the
 heap, so it moves, and `n.clone()` makes the second one that `best` keeps.
 A BigInt compares by value with `==` and `<`, as a number does, and
 `bit_len` counts the bits of the magnitude.
@@ -765,8 +765,8 @@ The same spread updates an object, `Net(retries: 0, ..slow)`, a copy of
 | keep each key once | `!s.add(k)` |
 | put in order | `sort.sort(!xs)`, `sort.sort_by(!xs, less)` |
 | time a step | `time.monotonic()`, `t.elapsed()`, `time.within(d, f)` |
-| draw at random | `random.Random.seeded(n)`, `!r.shuffle(!xs)` |
-| count past 64 bits | `bigint.parse(s)!`, `a.add(b)`, `a < b` |
+| draw at random | `random.Random.new(n)`, `!r.shuffle(!xs)` |
+| count past 64 bits | `bigint.BigInt.parse(s)!`, `a.add(b)`, `a < b` |
 | give an option | by name, after the operands: `text.parse_int(s, base: 16)!` |
 | share options, keep them, pass them on | a group, `..net: Net`, and a spread, `fetch(url, ..saved)` |
 | check color | `terminal.Terminal.new(c, r)`, `!t.feed(s)`, `t.dump()` |

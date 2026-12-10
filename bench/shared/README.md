@@ -25,7 +25,7 @@ bench/shared/bench-shared --exe /zfs/trig-pup/tmp/shared --rounds 9 --pin "tasks
 
 The keys are 100,000 paths, `/repo/node_modules/pkgN/package.json`, to
 an `Int`. Each run is one shape, one phase, and one task count (1, 6,
-12; `task.workers` as many), and prints `SHAPE PHASE TASKS NS CHECK`;
+12; `task.set_worker_count` as many), and prints `SHAPE PHASE TASKS NS CHECK`;
 the checks of the shapes must agree.
 
 | Phase | What it does | Per |

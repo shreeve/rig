@@ -234,7 +234,7 @@ failed; after a panic it is non-zero, with no count.
 | `src/diag.zig` | diagnostics: source ranges, line and column, the printed format |
 | `src/modules.zig` | the module graph: loads each `use`d file and checks modules in dependency order |
 | `src/sema.zig` | sema's front door: types, symbols, scopes, what types hold (drop glue), the facts table; the entry point `check` |
-| `src/resolve.zig` | the declaration pass: `Cell`, `List`, `Signal` as built-in generics, `^T` as a built-in generic that no name reaches, `Endian`, `Arch`, `Os`, and `Feature` as built-in enums, and the built-in type names (`Int`, `?String`, `String`, ...), symbol resolution, declaration types and their checks |
+| `src/resolve.zig` | the declaration pass: `Cell`, `List`, `Signal` as built-in generics, `^T` as a built-in generic that no name reaches, `Endian`, `Arch`, `Os`, and `Feature` as built-in enums (the last three seeded into std.target alone, `addTargetEnum`), and the built-in type names (`Int`, `?String`, `String`, ...), symbol resolution, declaration types and their checks |
 | `src/typecheck.zig` | the expression pass: types every expression, records its facts, and checks fallibility and the raw boundary. It holds the `Checker`, its context (`Checker.Expect`), the module's walk, declarations, groups, and the checks after it (compatibility, generic requirements, APIs); the rest of the walk is in `src/check/` |
 | `src/check/*.zig` | the expression pass by concern, each a file of functions over `*Checker`: `stmt` (statements, bindings, the check of a statement again in its rewritten form), `flow` (conditions, `if`, loops, jumps), `patterns` (`match`), `expr` (names, operators, literals), `views` (views, loans, temporaries, checking against an expected type), `calls`, `stdforms` (the std forms typed by hand, where the compiler knows std by name), `builtins` (error names, enum literals, list construction, `$`-calls), `closures` |
 | `src/cteval.zig` | compile-time functions: what each module's calls computed, the check of a body against what runs at compile time, and `Eval`, which runs one ([Compile-time functions](#compile-time-functions)) |
@@ -1213,7 +1213,8 @@ later pass reads. It runs these steps in order:
    `^T`, and `Signal[T]` are registered as generic types whose methods are
    ordinary method fields, so calls to them go through the same lookup
    and substitution as user generics, and `Endian`, `Arch`, `Os`, and
-   `Feature` as enums (`Arch`'s variants are `std.Target.Cpu.Arch`'s,
+   `Feature` as enums, the last three named only through std.target,
+   which `resolve.addTargetEnum` gives an alias of each (`Arch`'s variants are `std.Target.Cpu.Arch`'s,
    `Os`'s `std.Target.Os.Tag`'s, and `Feature`'s the runtime's
    `Feature`, Zig's x86-64 and arm64 feature names merged, read when
    the compiler is built). The
@@ -5800,7 +5801,7 @@ that is a recorded fact.
   __rig_shim_1.arch;`, so a choice on it is one Zig makes when it
   compiles. The Zig function of a declaration that cannot fail may be
   an `inline fn` of the same type, so that a call on constants is a
-  constant: `target.has(.avx2)` is std.target's `inline fn has`, which
+  constant: `target.has_feature(.avx2)` is std.target's `inline fn has_feature`, which
   calls the runtime's `hasFeature`, and folds to a Bool, so Zig keeps
   only the branch the CPU takes. Every function of `std.target` is a
   fact of the target (`SymbolFlags.per_target`), and its call on
@@ -6207,7 +6208,7 @@ context, `freeSlice`, and the allocator's `free` paths
 | `Endian`, `readInt`, `writeInt` | `b.read[T, e](at)` and `!b.write[T, e](at, v)`: `std.mem.readInt` / `writeInt` on the unsigned integer of `T`'s width, with `@bitCast` for a signed or float `T`, after a check (in every build mode) that `at + $size(T) <= len`. `Endian` is Rig's built-in enum, which every module's `Endian` symbol names (`importType` maps one module's to another's) |
 | `enumFromInt` | `E.from_int(n)`: when `E`'s values fill a range `lo..hi`, a test of `n` against it and a cast; otherwise a `switch` on `n` as a non-exhaustive copy of `E` (`OpenEnum`), its variants one prong and every other value `_`, which Zig lowers to a jump table or a tree of compares. The range is found from `@typeInfo(E)` at compile time, so emit writes one call for every enum |
 | `enumText`, `enumFromText`, `NameTable` | a plain enum's names: `e.text` is the variant's `@tagName`, less the `'` a renamed one carries (`rigName`); `E.from_text(word)` finds `word` in a `NameTable`, the enum's names in declaration order in an open-addressed table the compiler emits (`src/nametable.zig`): a power of two of at least 16 slots, at most four fifths full, a one-byte tag per slot from the word's Wyhash, and each slot's index into the names. `find` hashes once, probes, and compares bytes only where a tag agrees, and the index gives the variant (`std.enums.values`). `bench/names/` times it against comparing names one by one |
-| `Arch` | Rig's built-in enum `Arch`: Zig's `std.Target.Cpu.Arch`, so `std.target`'s `arch`, `builtin.cpu.arch`, needs no mapping; every module's `Arch` symbol names it (`importType`) |
+| `Arch` | Rig's built-in enum `target.Arch`: Zig's `std.Target.Cpu.Arch`, so `std.target`'s `arch`, `builtin.cpu.arch`, needs no mapping; std.target's `Arch` alias names it, and emit writes `target.Arch` as the enum itself (`emitMemberBase`) |
 | `Proven`, `atProven`, `elemPtrProven`, `readIntProven`, `writeIntProven`, `simdReadProven`, `simdWriteProven`, `addProven`, `swapProven` | the operations with the tests the compiler proved omitted ([Proven checks](#proven-checks)): `Proven` names which (`lower`, `upper`, `both`), an index is read through the slice's pointer, which carries no test of its own, and an add is one LLVM may assume does not wrap. The other test is made as `index`, `readInt`, and `simdRead` make it, with the same panic; a vector is loaded and stored as `simdRead` and `simdWrite` do. A debug build, or one whose root sets `Config.verify_proofs`, makes the proven ones too, as assertions |
 | `checkedOffset`, `addIf`, `okNonneg`, `okBelow`, and a List's `atProven`, `slotProven`, `constSlotProven` | the same for a List, and with a flag ([Flags](#flags)): `okNonneg` and `okBelow` are a flag's tests; an index's tests are a `Proven`, or `.{ p, q, ok }`, which omits the tests `q` names too while the flag `ok` is true, and otherwise makes them where it is, as the plain operation does (`checkedOffset`); `addIf` is `addProven` while its flag is true |
 | `lenOf`, `heldLen`, `len`, `max_len` | a length as an `Int`, at most `max_len`, `2^62 - 1`, so `i + c` is known to fit where `i` is below a length. `lenOf(x)` is every `x.len` of a List, slice, or array emit writes. A List's and a slice's length is at most `max_len` by construction, and `heldLen` converts it with no test (a debug build asserts it, and an optimized one states it to the optimizer): a buffer of elements of a byte or more lies in memory, which no target has `2^62` bytes of, and `allocSlice` and `reallocSlice` refuse a longer one all the same; a List of zero-bit elements, which takes no memory, panics where it would grow past `max_len` (`ListOf.grow`, "length out of range"). `String.length` is `heldLen` too. `len` tests the margin and panics above it, for an array, whose length is a constant that folds, and a slice of zero-bit elements, which nothing in memory bounds |
@@ -6237,10 +6238,10 @@ size of each task's stack guard
 (`sema.taskGuard`, from the program's largest frame). The runtime then
 runs `main` as the first fiber of the scheduler (`sched.runMain`) and
 every task as another, on a worker thread per core. A program built
-alone that never names `task.workers` (`sema.noteRuntimeRead` notes the
+alone that never names `task.set_worker_count` (`sema.noteRuntimeRead` notes the
 name) also sets `start_early`: its workers start
 as `main` starts (`rt.start`, `sched.startAhead`), where one that names
-`task.workers` starts them as it calls it. Programs that make
+`task.set_worker_count` starts them as it calls it. Programs that make
 none compile as if there were one thread. The pieces are
 `src/sched.zig` (fibers, workers, waits, pollers, the blocking pool),
 `src/tasks.zig` (what a task, a set, an actor, and a channel do over

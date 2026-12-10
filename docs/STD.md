@@ -195,7 +195,7 @@ their bytes.
 
 | Member | Result |
 |---|---|
-| `bigint.parse(s: ?String, base: Int = 0) -> BigInt!` | the integer `s` writes, or `ParseError.invalid`; panics unless `base` is 0 or from 2 to 36 |
+| `bigint.BigInt.parse(s: ?String, base: Int = 10) -> BigInt!` | the integer `s` writes in base `base`, or `ParseError.invalid`; base 0 reads a prefix; panics unless `base` is 0 or from 2 to 36 |
 | `bigint.from_int(n: Int) -> BigInt` | `n` as a BigInt |
 | `a.text() -> String` | the number in base 10: a `-` when it is negative, no leading zeros |
 | `a.clone() -> BigInt` | a second BigInt of the same value |
@@ -219,14 +219,14 @@ and no `_`. Anything else, an empty text or a space included, is
 use std.bigint
 
 sub main()!
-  a = bigint.BigInt.parse("123456789012345678901234567890", base: 0)!
+  a = bigint.BigInt.parse("123456789012345678901234567890")!
   b = bigint.from_int(-42)
   print(a.mul(b).text())
   print(a.add(b).text(), a.sub(b).text(), a.order(?b), a == a.clone(), b < a)
   print(bigint.BigInt.parse("0xffff_ffff_ffff_ffff", base: 0)!.add(bigint.from_int(1)).text())
   print(bigint.from_int(1).shl(100).text(), b.shr(4).text())
   print(bigint.from_int(3).pow(50).text(), bigint.from_int(10).pow(400).to_float())
-  print(bigint.BigInt.parse("9007199254740993", base: 0)!.to_float(), (bigint.BigInt.parse("1_000", base: 10) catch bigint.from_int(-1)).text())
+  print(bigint.BigInt.parse("9007199254740993")!.to_float(), (bigint.BigInt.parse("1_000", base: 10) catch bigint.from_int(-1)).text())
 ```
 
 ```output
@@ -1374,7 +1374,7 @@ logical CPUs the process may use.
 
 It is worked out at the first call and kept; a program that never calls
 it pays nothing. The workers do not follow it: there is one per logical
-CPU unless `task.workers(n)` or `RIG_WORKERS` says otherwise. On Linux,
+CPU unless `task.set_worker_count(n)` or `RIG_WORKERS` says otherwise. On Linux,
 while there are no more workers than fast cores, they run on one thread
 of each fast core, and while no more than cores, on one thread of each
 core, so two workers never share a core while one is free. Which count
@@ -1824,10 +1824,9 @@ the server goes on.
 | `Request` | `method`, `path` (the target before any `?`), `query` (after it), `head` (the request line and headers as they came), and `body` |
 | `req.arg(name)` | the value of query parameter `name`, as written, or `none` |
 | `req.header(name)` | the value of header `name`, any case, or `none` |
-| `Response` | `status`, `type` (its content type, an `http.Type`), and `body` |
-| `Type` | `.text`, `.html`, `.json`, `.css`, `.js`, `.csv`, `.xml`, `.svg`, `.png`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.wasm`, `.bytes`, or `.other(text)`, a `Static` written as given (none when empty) |
+| `Response` | `status`, `type` (its content type, an `http.ContentType`), and `body` |
+| `ContentType` | `.text`, `.html`, `.json`, `.css`, `.js`, `.csv`, `.xml`, `.svg`, `.png`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.wasm`, `.bytes`, or `.other(text)`, a `Static` written as given (none when empty) |
 | `text(body)`, `json(body)`, `html(body)` | a 200 response of plain text, JSON written already, or HTML |
-| `ok(<body)` | a 200 response of plain text that takes the String `body`, copying nothing |
 | `status(code, body)` | a response of status `code` and plain text `body` |
 | `not_found()` | 404 |
 
@@ -1862,10 +1861,9 @@ sub main()!
 HTTP/1.1 200 OK
 ```
 
-A response's type is an `http.Type`, `.json`, which the server writes
-as its full content type; `.other(text)` writes any other. `text`,
-`json`, `html`, and `status` copy the body they read; `ok` takes a
-String built for the answer, so it is never copied.
+A response's type is an `http.ContentType`, `.json`, which the server
+writes as its full content type; `.other(text)` writes any other.
+`text`, `json`, `html`, and `status` copy the body they read.
 
 ```rig
 use std.http
@@ -1955,26 +1953,27 @@ after which the server closes says `connection: close`.
 ## std.target
 
 The target, the machine the program is compiled for, as compile-time
-facts. `target.arch` is its processor architecture, a value of the
-built-in enum `Arch`, whose variants are Zig's names for every
-architecture it compiles for: `.x86_64`, `.aarch64`, `.wasm32`,
-`.wasm64`, `.riscv64`, and the rest. `target.os` is the operating
-system the program is compiled for, a value of the built-in enum `Os`,
-whose variants are Zig's names for every system it compiles for:
-`.macos`, `.linux`, `.freebsd`, `.windows`, `.wasi`, and the rest.
-`target.has(f)` is whether the CPU the program is compiled for has
-feature `f`, a value of the built-in enum `Feature`, whose variants are
+facts. `target.arch` is its processor architecture, a `target.Arch`,
+whose variants are Zig's names for every architecture it compiles for:
+`.x86_64`, `.aarch64`, `.wasm32`, `.wasm64`, `.riscv64`, and the rest.
+`target.os` is the operating system the program is compiled for, a
+`target.Os`, whose variants are Zig's names for every system it
+compiles for: `.macos`, `.linux`, `.freebsd`, `.windows`, `.wasi`, and
+the rest. `target.has_feature(f)` is whether the CPU the program is
+compiled for has feature `f`, a `target.Feature`, whose variants are
 Zig's names for the features of x86-64 and arm64, merged: `.avx2`,
 `.bmi2`, `.adx`, `.sse4_2`, `.avx512f`, `.pclmul`, `.sha`, `.aes`,
 `.neon`, `.sha2`, `.sha3`, `.crc`, `.dotprod`, `.sve`, `.dit`, `.lse`,
-and the rest.
+and the rest. The three enums are named through the module alone: a
+program writes `target.Os`, and may declare an `Os` of its own.
 
 | Member | Value |
 |---|---|
 | `arch: Arch` | the target's processor architecture |
 | `os: Os` | the operating system the program is compiled for |
-| `has(f: Feature) -> Bool` | whether the target's CPU has feature `f`; false when its architecture has no feature by that name |
-| `debug: Bool` | whether the build is a debug build, which checks for leaks |
+| `has_feature(f: Feature) -> Bool` | whether the target's CPU has feature `f`; false when its architecture has no feature by that name |
+| `is_debug: Bool` | whether the build is a debug build, which checks for leaks |
+| `Arch`, `Os`, `Feature` | the enums of a processor architecture, an operating system, and a CPU feature, whose variants are Zig's names |
 
 Rig knows each one's type, never its value: Zig sets it when it
 compiles the program, so `rig check` gives the same verdict on every
@@ -2013,13 +2012,13 @@ sub main()
 true true
 ```
 
-`rig build` compiles for the CPU it runs on, so `target.has` answers
-for that machine's CPU: `target.has(.avx2)` is true on an x86-64
-machine with AVX2, and false on arm64, which has no feature by that
-name, as `target.has(.neon)` is false on x86-64. A name both
-architectures have, such as `.aes`, is each one's own feature. Called
-on a variant, `target.has` is a constant, which a choice branches on as
-it does on `target.arch`:
+`rig build` compiles for the CPU it runs on, so `target.has_feature`
+answers for that machine's CPU: `target.has_feature(.avx2)` is true on
+an x86-64 machine with AVX2, and false on arm64, which has no feature
+by that name, as `target.has_feature(.neon)` is false on x86-64. A name
+both architectures have, such as `.aes`, is each one's own feature.
+Called on a variant, `target.has_feature` is a constant, which a choice
+branches on as it does on `target.arch`:
 
 ```rig
 use std.target
@@ -2039,7 +2038,7 @@ A branch the target does not take is never compiled, so a function
 called only in it, such as an `extern fun` of one system's C library,
 is never linked where the system lacks it.
 
-`target.debug` is whether the build is a debug build: what `rig run`,
+`target.is_debug` is whether the build is a debug build: what `rig run`,
 `rig test`, and `rig build` without `--release` make, which checks for
 leaks when the program ends. It is false in a release build. A program
 that ends once its work is written out can leave its memory to the
@@ -2142,8 +2141,8 @@ platform. It is not for cryptography.
 
 | Member | Result |
 |---|---|
-| `Random.seeded(seed: U64) -> Random` | a generator whose sequence `seed` fixes |
-| `Random.new() -> Random` | a generator seeded from the operating system's entropy, different on each run |
+| `Random.new(seed: U64) -> Random` | a generator whose sequence `seed` fixes |
+| `Random.from_os() -> Random` | a generator seeded from the operating system's entropy, different on each run |
 | `!r.next() -> U64` | the next 64 random bits |
 | `!r.fork() -> Random` | a new generator, seeded from `r`'s next number |
 | `!r.int(lo: Int, hi: Int) -> Int` | an `Int` from `lo` up to but not including `hi`, each equally likely, for any range up to `Int.min` to `Int.max`, by Lemire's method: the top 64 bits of the next 64 bits times the range's size, one multiply, drawing again for the few values that would make some results likelier; panics unless `lo < hi` |
@@ -2182,14 +2181,15 @@ XChaCha20-Poly1305 (RFC 8439 and draft-irtf-cfrg-xchacha), X25519 (RFC
 data-independent timing bit (DIT), a wipe the optimizer keeps, a value
 barrier, a compare that is never a branch, and the operating system's
 entropy. It is three
-modules: `use std.crypto` for the AEADs, `wipe`, `equal`, and `random`; `use std.crypto.x25519`, named
+modules: `use std.crypto` for the AEADs, `wipe`, `equal`, and `fill_random`; `use std.crypto.x25519`, named
 `x25519`; and `use std.crypto.blake2s`, named `blake2s`.
 
 Each runs in constant time: no branch and no index depends on a key, a
 message, or a tag, and a tag is compared by all its bits at once. A
-key object (`ChaCha`, `XChaCha`, `x25519.Secret`, `blake2s.Hmac`) is
-made by `of(key)`, keeps its key private, prints as `ChaCha(…)` and the
-like, and has a `drop` body that wipes it, so it moves and is never
+key object (`ChaCha20Poly1305`, `XChaCha20Poly1305`, `x25519.Secret`,
+`blake2s.Hmac`) is made from its key (`new(key)`, and `Hmac.of(key)`),
+keeps its key private, prints as `ChaCha20Poly1305(…)` and the like,
+and has a `drop` body that wipes it, so it moves and is never
 copied; copies the arithmetic leaves in registers are not wiped. X25519 sets DIT around its arithmetic on an Arm core
 that has it, and restores it after. The AEADs and BLAKE2s do not set it:
 their adds, xors, shifts, and multiplies take the same time whatever
@@ -2200,21 +2200,21 @@ bytes made them 38% slower on an Apple M5.
 
 | Member of `crypto` | Result |
 |---|---|
-| `ChaCha.of(key: [32]U8) -> ChaCha` | a ChaCha20-Poly1305 key, wiped when it drops |
-| `c.seal(!buf, nonce: [12]U8, header: []U8) -> [16]U8` | encrypts `buf` where it lies and gives the tag of it and `header`; a message holds at most 274,877,906,880 bytes (RFC 8439), and each of the four panics past that |
-| `c.open(!buf, tag: [16]U8, nonce: [12]U8, header: []U8)!Forged` | decrypts `buf` where it lies when `tag` is its tag; otherwise zeroes it and fails with `Forged.tag` |
-| `c.seal_into(!dst, src: []U8, nonce, header)` | encrypts `src`, then zeros up to 16 bytes from the end of `dst`, into `dst`, and writes the tag in its last 16 bytes; panics unless `dst.len >= src.len + 16` |
-| `c.open_into(!dst, src: []U8, nonce, header)!Forged` | decrypts `src`, a message and its 16-byte tag, into the first `src.len - 16` bytes of `dst`; when the tag is wrong, zeroes them and fails with `Forged.tag`, as it does when `src` is shorter than a tag; panics unless `src.len <= dst.len + 16` |
-| `XChaCha.of(key: [32]U8) -> XChaCha` | an XChaCha20-Poly1305 key: the same four methods, with a 24-byte nonce, enough to draw at random for each message with `random` |
+| `ChaCha20Poly1305.new(key: [32]U8) -> ChaCha20Poly1305` | a ChaCha20-Poly1305 key, wiped when it drops |
+| `c.seal(!buf, nonce: [12]U8, aad: []U8) -> [16]U8` | encrypts `buf` where it lies and gives the tag of it and `aad`, the additional data the tag covers and the message does not carry; a message holds at most 274,877,906,880 bytes (RFC 8439), and each of the four panics past that |
+| `c.open(!buf, tag: [16]U8, nonce: [12]U8, aad: []U8)!Forged` | decrypts `buf` where it lies when `tag` is its tag; otherwise zeroes it and fails with `Forged.tag` |
+| `c.seal_into(!dst, src: []U8, nonce, aad)` | encrypts `src`, then zeros up to 16 bytes from the end of `dst`, into `dst`, and writes the tag in its last 16 bytes; panics unless `dst.len >= src.len + 16` |
+| `c.open_into(!dst, src: []U8, nonce, aad)!Forged` | decrypts `src`, a message and its 16-byte tag, into the first `src.len - 16` bytes of `dst`; when the tag is wrong, zeroes them and fails with `Forged.tag`, as it does when `src` is shorter than a tag; panics unless `src.len <= dst.len + 16` |
+| `XChaCha20Poly1305.new(key: [32]U8) -> XChaCha20Poly1305` | an XChaCha20-Poly1305 key: the same four methods, with a 24-byte nonce, enough to draw at random for each message with `fill_random` |
 | `Forged` | the error set of a failed open: `Forged.tag` |
 | `wipe(b: ![]U8)` | zeroes `b` with stores the optimizer keeps |
 | `equal(a: []U8, b: []U8) -> Bool` | whether `a` and `b` hold the same bytes, in a time that depends on their lengths alone |
-| `random(b: ![]U8)` | fills `b` from the operating system's entropy, for keys and nonces; panics when the system has none |
+| `fill_random(b: ![]U8)` | fills `b` from the operating system's entropy, for keys and nonces; panics when the system has none |
 
 | Member of `x25519` | Result |
 |---|---|
-| `Secret.of(key: [32]U8) -> Secret` | a secret key, wiped when it drops |
-| `Secret.new() -> Secret` | a secret drawn from the operating system's entropy |
+| `Secret.new(key: [32]U8) -> Secret` | a secret key, wiped when it drops |
+| `Secret.random() -> Secret` | a secret drawn from the operating system's entropy |
 | `s.public() -> [32]U8` | its public key, the secret times the base point |
 | `s.share(peer: [32]U8) -> ([32]U8)!KeyError` | the secret shared with the holder of the public key `peer`; fails with `KeyError.low_order` when `peer` has low order, so the shared secret would be zero |
 
@@ -2239,16 +2239,16 @@ sub main()!
 
   c = crypto.ChaCha20Poly1305.new(blake2s.hash(shared))
   nonce: [12]U8 = [12 of 0]
-  header: [4]U8 = [1, 2, 3, 4]
+  aad: [4]U8 = [1, 2, 3, 4]
   hello: [5]U8 = [104, 101, 108, 108, 111]
   packet = hello
-  tag = c.seal(!packet, nonce, header)
+  tag = c.seal(!packet, nonce, aad)
   print(crypto.equal(packet, hello))
-  c.open(!packet, tag, nonce, header)!
+  c.open(!packet, tag, nonce, aad)!
   print(crypto.equal(packet, hello))
 
   tag[0] ^= 1
-  c.open(!packet, tag, nonce, header) catch |e|
+  c.open(!packet, tag, nonce, aad) catch |e|
     print(e, packet[0])
 ```
 

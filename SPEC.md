@@ -1577,9 +1577,9 @@ sub main()
 | `Actor[T]` | a `T` that runs its methods one at a time, behind shared handles, `*Actor[T]` | [§18](#actors) |
 | `String` | owned, growable text | [§10](#string) |
 | `Endian` | built-in enum: the byte order of `read` and `write` | [§2](#bytes) |
-| `Arch` | built-in enum: the target's processor architecture, `target.arch` | [§3](#the-target) |
-| `Os` | built-in enum: the operating system the program is compiled for, `target.os` | [§3](#the-target) |
-| `Feature` | built-in enum: a CPU feature, which `target.has(f)` tests | [§3](#the-target) |
+| `target.Arch` | std.target's enum: the target's processor architecture, `target.arch` | [§3](#the-target) |
+| `target.Os` | std.target's enum: the operating system the program is compiled for, `target.os` | [§3](#the-target) |
+| `target.Feature` | std.target's enum: a CPU feature, which `target.has_feature(f)` tests | [§3](#the-target) |
 | `Simd[T, n]` | vector: `n` lanes of a number or `Bool`, operated on together; `Simd[Bool, n]` is a mask | [§2](#vectors) |
 | `Name`, `Name[T]`, `mod.Name` | user types, generic instances, imported types | [§3](#3-declarations), [§14](#14-modules) |
 
@@ -2946,9 +2946,9 @@ converts a number ([§2](#numeric-conversions)): `Int(st)`, `U16(d)`.
 The conversion is checked: a variant named through its type
 (`Status.missing`) must fit the target at compile time, and any other
 value that does not fit panics when the program runs. A payload enum
-has no integer values, nor does a built-in enum (`Endian`, `Arch`,
-`Os`, `Feature`, whose variants are Zig's), and no enum converts to a
-float directly.
+has no integer values, nor does a built-in enum (`Endian`, and
+std.target's `Arch`, `Os`, and `Feature`, whose variants are Zig's), and
+no enum converts to a float directly.
 
 ```rig
 enum Status
@@ -2989,8 +2989,9 @@ order is the declaration's. A `.variant` on either side takes its type
 from the other, as beside `==`. A plain enum meets a generic body's
 ordering, so `max` and `std.sort.sort` take one
 ([Generic bodies](#generic-bodies)). Two different enums, an enum and a
-number, an enum with a payload variant, a built-in enum (`Endian`,
-`Arch`, `Os`, `Feature`), and an error set have no order.
+number, an enum with a payload variant, a built-in enum (`Endian`, and
+std.target's `Arch`, `Os`, and `Feature`), and an error set have no
+order.
 
 ```rig
 enum Target
@@ -3100,8 +3101,8 @@ name must match whole and byte for byte, so a prefix, another case, or
 an integer value's digits find nothing. Neither allocates:
 `from_text` hashes `word` once and looks it up in a table of the
 enum's names, which the compiler builds for each enum the program
-calls it on. The built-in enums `Endian`, `Arch`, `Os`, and `Feature`
-have both too.
+calls it on. The built-in enums, `Endian` and std.target's `Arch`, `Os`,
+and `Feature`, have both too.
 
 `.text` is a member, not a method: `e.text`, not `e.text()`. It is
 read as it is, never written or viewed: the name belongs to the enum's
@@ -5441,46 +5442,47 @@ a module-level binding is already a constant; write `LIMIT = 4`
 ### The target
 
 `use std.target` names facts about the target, the machine the program
-is compiled for ([STD.md](docs/STD.md#stdtarget)). `target.arch` is its
-processor architecture, a value of the built-in enum `Arch`, whose
+is compiled for ([STD.md](docs/STD.md#stdtarget)), and the three enums
+they are values of, `target.Arch`, `target.Os`, and `target.Feature`.
+`target.arch` is its processor architecture, a `target.Arch`, whose
 variants are Zig's names for every architecture Zig compiles for
 (`std.Target.Cpu.Arch`): `.x86_64`, `.aarch64`, `.wasm32`, `.wasm64`,
-`.riscv64`, and the rest. `Arch` lowers to that Zig enum, all of it, so
-every target has a name and each name means what it means to Zig.
+`.riscv64`, and the rest. `target.Arch` lowers to that Zig enum, all of
+it, so every target has a name and each name means what it means to Zig.
 `target.os` is the operating system the program is compiled for, a
-value of the built-in enum `Os`, whose variants are Zig's
-(`std.Target.Os.Tag`): `.macos`, `.linux`, `.freebsd`, `.windows`,
-`.wasi`, and the rest, built as `Arch` is. Two of Zig's names, `3ds`
-and `switch`, are not Rig names: they print as `.3ds` and `.switch`
-and are matched only by `_`. `target.has(f)` is whether the CPU the
-program is compiled for has feature `f`, a value of the built-in enum
-`Feature`, whose variants are Zig's names for the features of x86-64
-and arm64 (`std.Target.x86.Feature` and `std.Target.aarch64.Feature`),
-merged: `.avx2`, `.bmi2`, `.sse4_2`, `.neon`, `.sha3`, `.sve`, and the
-rest. It is false when the target's architecture has no feature by that
-name, so `target.has(.avx2)` is false on arm64; a name both have, such
-as `.aes`, is each one's own feature. Five of Zig's names, such as
-`3dnow` and `64bit`, are not Rig names, and print and match as `Os`'s
-do. `Arch`, `Os`, and `Feature` are built-in names, like `Endian`, and
-are reserved.
+`target.Os`, whose variants are Zig's (`std.Target.Os.Tag`): `.macos`,
+`.linux`, `.freebsd`, `.windows`, `.wasi`, and the rest, built as
+`target.Arch` is. Two of Zig's names, `3ds` and `switch`, are not Rig
+names: they print as `.3ds` and `.switch` and are matched only by `_`.
+`target.has_feature(f)` is whether the CPU the program is compiled for
+has feature `f`, a `target.Feature`, whose variants are Zig's names for
+the features of x86-64 and arm64 (`std.Target.x86.Feature` and
+`std.Target.aarch64.Feature`), merged: `.avx2`, `.bmi2`, `.sse4_2`,
+`.neon`, `.sha3`, `.sve`, and the rest. It is false when the target's
+architecture has no feature by that name, so `target.has_feature(.avx2)`
+is false on arm64; a name both have, such as `.aes`, is each one's own
+feature. Five of Zig's names, such as `3dnow` and `64bit`, are not Rig
+names, and print and match as `target.Os`'s do. The three are built
+into the compiler, like `Endian`, but named through std.target alone: a
+bare `Os` is unbound, and a module may declare its own.
 
-`target.debug` is whether the build is a debug build, which checks
+`target.is_debug` is whether the build is a debug build, which checks
 for leaks (`rig run`, `rig test`, and `rig build` without `--release`),
 and false in a release build.
 
-`target.arch`, `target.os`, and `target.debug` are known at compile
-time, as is `target.has(f)` for an `f` known at compile time, and each
-stands wherever a constant can: in a module constant's initializer, as
-a compile-time argument of type `Arch` or `Os`, and in ordinary code,
-where `==` and `!=` compare one with a variant and `target.debug` is a
-condition. Rig never knows their
+`target.arch`, `target.os`, and `target.is_debug` are known at compile
+time, as is `target.has_feature(f)` for an `f` known at compile time,
+and each stands wherever a constant can: in a module constant's
+initializer, as a compile-time argument of type `target.Arch` or
+`target.Os`, and in ordinary code, where `==` and `!=` compare one with
+a variant and `target.is_debug` is a condition. Rig never knows their
 values: Zig sets them when it compiles the program for a target, so
 `rig check` gives a program the same verdict on every machine. Rig
 checks both branches of `a if target.arch == .x86_64 else b`, and Zig
 keeps the one the target picks, when it compiles, so a function called
 only in the other branch is never compiled or linked. A constant whose
-value names `target.arch`, `target.os`, `target.debug`, or
-`target.has` is set by the target too.
+value names `target.arch`, `target.os`, `target.is_debug`, or
+`target.has_feature` is set by the target too.
 
 ```rig
 use std.target
@@ -15560,9 +15562,9 @@ be fallible, `Task[Int!]` ([§13](#13-errors)).
 
 **Running.** A program that makes tasks runs them on Rig's scheduler:
 each is a fiber on a stack of its own at least as large as `main`'s, run by a
-worker thread per logical CPU (`RIG_WORKERS`, or `task.workers(n)` before
-the first task, sets how many, and `task.workers(n)` after it can raise
-them), with a guard
+worker thread per logical CPU (`RIG_WORKERS`, or `task.set_worker_count(n)`
+before the first task, sets how many, and `task.set_worker_count(n)` after
+it can raise them), with a guard
 below it at least twice the program's largest frame. A task its waiter
 reaches before it has started may run on the waiter's stack instead,
 when the room left there is at least what it is promised on a stack of
