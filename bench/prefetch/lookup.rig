@@ -50,7 +50,7 @@ sub main()
   want = [flat(?xs, ?keys, 0), branchy(?xs, ?keys, 0)]
   for _ in 0..ROUNDS
     for k in 0..2 * n
-      start = time.monotonic()
+      start = time.Stopwatch.start()
       t = 0
       if k < n
         t = flat(?xs, ?keys, AHEAD[k])

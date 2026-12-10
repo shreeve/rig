@@ -33,7 +33,7 @@
 # `ZonedDateTime.parse`): `skipped_or_repeated`. Text whose offset the
 # zone does not give that time on the clock, under `conflict: .reject`
 # (`ZonedDateTime.parse`): `offset_conflict`.
-pub error DateTimeError
+pub error Error
   invalid
   range
   unknown_zone

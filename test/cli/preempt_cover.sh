@@ -32,7 +32,7 @@ use std.time
 N = 20000000
 
 fun sleeper() -> Int!
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   time.sleep(ms: 20)!
   Int(t.elapsed().ms())
 

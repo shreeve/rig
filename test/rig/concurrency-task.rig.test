@@ -1759,7 +1759,7 @@ test "task hogs", release: true, '''
     else
       !hogs.add(up(27)&)
   slices = Tasks[Int]()
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   sum = 0
   for i in 0..20
     !slices.add(spin(10000000 + i)&)

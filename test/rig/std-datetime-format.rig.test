@@ -3,7 +3,7 @@
 # known as Rig compiles and by `try_format` with the same string made as
 # the program runs, which must agree; the refusals as Rig compiles, each
 # naming the directive and the type; and `try_format` failing
-# `DateTimeError.invalid` where `format` would not compile. Which
+# `datetime.Error.invalid` where `format` would not compile. Which
 # directive each type takes is held to std's own table both ways by
 # test/cli/datetime_format_table.sh, and the values to Jiff's by
 # test/cli/jiff_oracle.sh.
@@ -175,9 +175,9 @@ fail "! and catch on format are refused: it cannot fail", "2:5: `!` needs a fall
   b = d.format("%F") catch String()
   print(a, b)
 
-test "try_format fails with DateTimeError.invalid where format would not compile", '''
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
+test "try_format fails with datetime.Error.invalid where format would not compile", '''
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
 '''
   fun show(x: ?datetime.ZonedDateTime, s: ?String) -> String
     x.try_format(s) catch |e| String(`{e}`)

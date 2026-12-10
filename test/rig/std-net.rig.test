@@ -220,7 +220,7 @@ test "net small writes go at once", "true"
   port = l.port()
   t = serve(<l, 20)&
   c = net.connect(String("127.0.0.1:", port))!
-  start = time.monotonic()
+  start = time.Stopwatch.start()
   for 0..20
     (!c).write("x")!
     (!c).write("y")!

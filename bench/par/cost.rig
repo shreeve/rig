@@ -46,7 +46,7 @@ sub main()
   checks = List([0, 0, 0])
   for _ in 0..REPS
     for form in 0..3
-      t = time.monotonic()
+      t = time.Stopwatch.start()
       out = List[Int]()
       if form == 0
         out = par.map(?items, |?weights, i| work(i, weights[i]))

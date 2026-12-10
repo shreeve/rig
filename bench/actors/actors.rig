@@ -36,7 +36,7 @@ fun own(n: Int) -> Int
 
 called sub solo()
   c = *Actor(Counter(hits: 0))
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   last = 0
   for 0..SOLO
     last = !c.add(1)
@@ -44,7 +44,7 @@ called sub solo()
 
 called sub contend()
   c = *Actor(Counter(hits: 0))
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   ts = Tasks[Void]()
   for 0..CONTEND_TASKS
     !ts.add(hammer(+c, CONTEND_CALLS)&)
@@ -52,7 +52,7 @@ called sub contend()
   print("contend", t.elapsed().ns(), c.get())
 
 called sub spread()
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   ts = Tasks[Int]()
   for 0..SPREAD_TASKS
     !ts.add(own(SPREAD_CALLS)&)

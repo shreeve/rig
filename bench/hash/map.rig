@@ -35,14 +35,14 @@ obj Row
   check: Int
 
 called fun int_insert(m: !IntMap, n: Int) -> Row
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     !m.put(i *% -7046029254386353131, i)
   Row(ns: Int(t.elapsed().ns()), check: m.len)
 
 called fun int_hit(m: ?IntMap, n: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     if m.get(i *% -7046029254386353131) as v
       sum += v
@@ -50,7 +50,7 @@ called fun int_hit(m: ?IntMap, n: Int) -> Row
 
 called fun int_miss(m: ?IntMap, n: Int) -> Row
   found = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in n..2 * n
     if m.has(i *% -7046029254386353131)
       found += 1
@@ -58,7 +58,7 @@ called fun int_miss(m: ?IntMap, n: Int) -> Row
 
 called fun int_walk(m: ?IntMap) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for e in m.items()
     sum += e.value
   Row(ns: Int(t.elapsed().ns()), check: sum)
@@ -75,14 +75,14 @@ called sub ints(n: Int)
   print("int iterate", r.ns, r.check)
 
 called fun string_insert(m: !StringMap, put: List[String]) -> Row
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for k, i in <put
     !m.put(<k, i)
   Row(ns: Int(t.elapsed().ns()), check: m.len)
 
 called fun string_hit(m: ?StringMap, look: ?List[String]) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for k in look
     if m.get(k) as v
       sum += v
@@ -90,7 +90,7 @@ called fun string_hit(m: ?StringMap, look: ?List[String]) -> Row
 
 called fun string_miss(m: ?StringMap, miss: ?List[String]) -> Row
   found = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for k in miss
     if m.has(k)
       found += 1
@@ -98,7 +98,7 @@ called fun string_miss(m: ?StringMap, miss: ?List[String]) -> Row
 
 called fun string_walk(m: ?StringMap) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for e in m.items()
     sum += e.value
   Row(ns: Int(t.elapsed().ns()), check: sum)
@@ -132,14 +132,14 @@ fun pair(i: Int) -> Pair
   Pair(lo: (U64(i >> 10) << 32) | U64(i & 1023), hi: 0xA5C4000000000000)
 
 called fun pair_insert(m: !PairMap, n: Int) -> Row
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     !m.put(pair(i), i)
   Row(ns: Int(t.elapsed().ns()), check: m.len)
 
 called fun pair_hit(m: ?PairMap, n: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     if m.get(pair(i)) as v
       sum += v
@@ -147,7 +147,7 @@ called fun pair_hit(m: ?PairMap, n: Int) -> Row
 
 called fun pair_miss(m: ?PairMap, n: Int) -> Row
   found = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in n..2 * n
     if m.has(pair(i))
       found += 1
@@ -174,14 +174,14 @@ fun triple(i: Int) -> Triple
   Triple(owner: U64(i >> 4), lo: (U64(i >> 10) << 32) | U64(i & 1023), hi: 0xA5C4000000000000)
 
 called fun triple_insert(m: !TripleMap, n: Int) -> Row
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     !m.put(triple(i), i)
   Row(ns: Int(t.elapsed().ns()), check: m.len)
 
 called fun triple_hit(m: ?TripleMap, n: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     if m.get(triple(i)) as v
       sum += v
@@ -189,7 +189,7 @@ called fun triple_hit(m: ?TripleMap, n: Int) -> Row
 
 called fun triple_miss(m: ?TripleMap, n: Int) -> Row
   found = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in n..2 * n
     if m.has(triple(i))
       found += 1
@@ -208,7 +208,7 @@ called sub triples(n: Int)
 # programs hold are this small.
 called fun small_hit(m: ?IntMap, n: Int, size: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     if m.get((i % size) *% -7046029254386353131) as v
       sum += v
@@ -230,7 +230,7 @@ obj WordsRow
 
 called fun intern_words(names: !text.Interner, words: ?List[String]) -> WordsRow
   sum: U64 = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for w in words
     sum +%= U64(!names.intern(w))
   WordsRow(ns: Int(t.elapsed().ns()), sum: sum)
@@ -261,7 +261,7 @@ fun keys(n: Int) -> List[String]
   ks
 
 called fun int_ensure_pass(m: !IntMap, n: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     w = !m.ensure(i *% -7046029254386353131, 0)
     w += 1
@@ -275,7 +275,7 @@ called sub int_ensure(n: Int)
   print("int ensure-hit", ns, m.get(0))
 
 called fun int_ensure_with_pass(m: !IntMap, n: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     w = !m.ensure_with(i *% -7046029254386353131, one)
     w += 1
@@ -289,7 +289,7 @@ called sub int_ensure_with(n: Int)
   print("int ensure_with-hit", ns, m.get(0))
 
 called fun int_edit_put_pass(m: !IntMap, n: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..n
     k = i *% -7046029254386353131
     if !m.edit(k) as w
@@ -306,7 +306,7 @@ called sub int_edit_put(n: Int)
   print("int edit_put-hit", ns, m.get(0))
 
 called fun string_ensure_pass(m: !StringMap, ks: List[String]) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for k in <ks
     w = !m.ensure(<k, 0)
     w += 1
@@ -322,7 +322,7 @@ called sub string_ensure(n: Int)
   print("string ensure-hit", ns, m.get("key0"))
 
 called fun string_ensure_with_pass(m: !StringMap, ks: List[String]) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for k in <ks
     w = !m.ensure_with(<k, one_of)
     w += 1
@@ -338,7 +338,7 @@ called sub string_ensure_with(n: Int)
   print("string ensure_with-hit", ns, m.get("key0"))
 
 called fun string_edit_put_pass(m: !StringMap, ks: List[String]) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for k in <ks
     if !m.edit(k) as w
       w += 1
@@ -378,7 +378,7 @@ sub shuffle(v: !List[Int])
 # The ops of `sized` on random keys (`scatter` of 0, 1, ...), read from
 # Lists made before the timing; hits look the keys up in shuffled order.
 called fun rnd_insert(maps: !List[IntMap], ks: ?List[Int], k: Int, s: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for j in 0..k
     m = !maps[j]
     base = j * s
@@ -388,7 +388,7 @@ called fun rnd_insert(maps: !List[IntMap], ks: ?List[Int], k: Int, s: Int) -> In
 
 called fun rnd_remove(maps: !List[IntMap], ks: ?List[Int], k: Int, s: Int) -> Row
   check = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for j in 0..k
     m = !maps[j]
     base = j * s
@@ -398,7 +398,7 @@ called fun rnd_remove(maps: !List[IntMap], ks: ?List[Int], k: Int, s: Int) -> Ro
 
 called fun rnd_hit(m: ?IntMap, hit: ?List[Int], rounds: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for key in hit
       if m.get(key) as v
@@ -407,7 +407,7 @@ called fun rnd_hit(m: ?IntMap, hit: ?List[Int], rounds: Int) -> Row
 
 called fun rnd_miss(m: ?IntMap, miss: ?List[Int], rounds: Int) -> Row
   found = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for key in miss
       found += 1 if m.has(key)
@@ -415,7 +415,7 @@ called fun rnd_miss(m: ?IntMap, miss: ?List[Int], rounds: Int) -> Row
 
 called fun walk_rounds(m: ?IntMap, rounds: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for e in m.items()
       sum += e.value
@@ -467,7 +467,7 @@ called sub random(s: Int)
 # and miss look 4,000,000 keys up in one Map of `s`; iterate walks it
 # until 4,000,000 entries are seen.
 called fun int_insert_maps(maps: !List[IntMap], k: Int, s: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for j in 0..k
     m = !maps[j]
     base = j * s
@@ -477,7 +477,7 @@ called fun int_insert_maps(maps: !List[IntMap], k: Int, s: Int) -> Int
 
 called fun int_remove_maps(maps: !List[IntMap], k: Int, s: Int) -> Row
   check = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for j in 0..k
     m = !maps[j]
     base = j * s
@@ -487,7 +487,7 @@ called fun int_remove_maps(maps: !List[IntMap], k: Int, s: Int) -> Row
 
 called fun int_hit_rounds(m: ?IntMap, s: Int, rounds: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for i in 0..s
       if m.get(i *% -7046029254386353131) as v
@@ -496,7 +496,7 @@ called fun int_hit_rounds(m: ?IntMap, s: Int, rounds: Int) -> Row
 
 called fun int_miss_rounds(m: ?IntMap, s: Int, rounds: Int) -> Row
   found = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for i in s..2 * s
       found += 1 if m.has(i *% -7046029254386353131)
@@ -564,7 +564,7 @@ fun upto(n: Int) -> List[Int]
 # that keeps its entries in order meets them out of order.
 called fun lat_chain(m: ?IntMap, start: Int, total: Int) -> Row
   key = start
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..total
     if m.get(key) as v
       key = v
@@ -585,7 +585,7 @@ called sub latency(s: Int)
 
 called fun churn_turns(m: !IntMap, ks: ?List[Int], s: Int, turns: Int) -> Row
   check = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for i in 0..turns
     check +%= !m.take(ks[i]) ?? 0
     !m.put(ks[s + i], s + i)
@@ -619,7 +619,7 @@ called sub mixed(s: Int)
   print(String("mix", s), "half", r.ns * N / total, r.check)
 
 called fun str_insert(maps: !List[StringMap], put: List[String], s: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   j = 0
   i = 0
   for key in <put
@@ -632,7 +632,7 @@ called fun str_insert(maps: !List[StringMap], put: List[String], s: Int) -> Int
 
 called fun str_remove(maps: !List[StringMap], take: ?List[String], s: Int) -> Row
   check = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   j = 0
   i = 0
   for key in take
@@ -645,7 +645,7 @@ called fun str_remove(maps: !List[StringMap], take: ?List[String], s: Int) -> Ro
 
 called fun str_hit(m: ?StringMap, hit: ?List[String], rounds: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for key in hit
       if m.get(key) as v
@@ -654,7 +654,7 @@ called fun str_hit(m: ?StringMap, hit: ?List[String], rounds: Int) -> Row
 
 called fun str_miss(m: ?StringMap, miss: ?List[String], rounds: Int) -> Row
   found = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for key in miss
       found += 1 if m.has(key)
@@ -703,7 +703,7 @@ called sub strings_sized(s: Int)
   print(name, "miss", r.ns, r.check)
 
 called fun big_insert(maps: !List[BigMap], ks: ?List[Int], k: Int, s: Int) -> Int
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for j in 0..k
     m = !maps[j]
     base = j * s
@@ -713,7 +713,7 @@ called fun big_insert(maps: !List[BigMap], ks: ?List[Int], k: Int, s: Int) -> In
 
 called fun big_remove(maps: !List[BigMap], ks: ?List[Int], k: Int, s: Int) -> Row
   check = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for j in 0..k
     m = !maps[j]
     base = j * s
@@ -724,7 +724,7 @@ called fun big_remove(maps: !List[BigMap], ks: ?List[Int], k: Int, s: Int) -> Ro
 
 called fun big_hit(m: ?BigMap, hit: ?List[Int], rounds: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for key in hit
       if m.get(key) as v
@@ -733,7 +733,7 @@ called fun big_hit(m: ?BigMap, hit: ?List[Int], rounds: Int) -> Row
 
 called fun big_walk(m: ?BigMap, rounds: Int) -> Row
   sum = 0
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   for _ in 0..rounds
     for e in m.items()
       sum += e.value.a

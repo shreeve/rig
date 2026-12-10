@@ -751,9 +751,9 @@ fn nowNs() i96 {
     return rt.sched.nowNs();
 }
 
-/// `time.monotonic()`: the monotonic clock, which a deterministic run
+/// `time.Stopwatch.start()`: the monotonic clock, which a deterministic run
 /// keeps virtual. A reading stays within 0 and 2^62 nanoseconds, about
-/// 146 years, as std.time's `Monotonic` holds it, so that the difference
+/// 146 years, as std.time's `Stopwatch` holds it, so that the difference
 /// of two cannot overflow: the real clock counts from boot, nowhere near
 /// it, and a virtual one that a long wait moved past it reads there.
 pub fn monotonicNs() Int {

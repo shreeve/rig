@@ -25,7 +25,7 @@ fun reader(k: Int, stop: *Cell[Int]) -> Int!
   n
 
 fun sleeper() -> Int!
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   time.sleep(ms: 20)!
   Int(t.elapsed().ms())
 
@@ -75,7 +75,7 @@ fun searcher(k: Int, stop: *Cell[Int]) -> Int!
   n
 
 fun sleeper() -> Int!
-  t = time.monotonic()
+  t = time.Stopwatch.start()
   time.sleep(ms: 20)!
   Int(t.elapsed().ms())
 

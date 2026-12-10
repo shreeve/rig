@@ -133,13 +133,13 @@ test "add at the ends of the range", '''
   print(datetime.Date.new(9999, 12, 31).add(years: -19998, days: -364)!, datetime.Date.new(-9999, 1, 1).add(years: 19998, months: 11, days: 30)!)
 
 test "add past the last date fails", '''
-  DateTimeError.range
-  DateTimeError.range
-  DateTimeError.range
+  datetime.Error.range
+  datetime.Error.range
+  datetime.Error.range
   9999-12-31 -009999-01-01
 '''
   # Past either end, and with more months than an `Int` holds, `add`
-  # fails with `DateTimeError.range`, never panics; the ends are asked
+  # fails with `datetime.Error.range`, never panics; the ends are asked
   # for by name.
   d = datetime.Date.new(9999, 12, 31)
   d.add(days: 1) catch |e| print(e)
@@ -355,8 +355,8 @@ test "date text", '''
   print(datetime.Date.parse(String(d))! == d, String(datetime.Date.new(-1, 1, 1)))
 
 test "date text refused", '''
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
-  DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid DateTimeError.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
+  datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid datetime.Error.invalid
 '''
   # §8.1: a `Date` reads only its own form: no time, offset, zone, or
   # `Z`; and Jiff's grammar: four digits or a sign and six, one

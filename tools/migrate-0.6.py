@@ -34,18 +34,23 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             `crypto.XChaCha20Poly1305`, `crypto.random` ->
             `crypto.fill_random`, `task.workers` ->
             `task.set_worker_count`, `target.debug` -> `target.is_debug`,
-            `target.has` -> `target.has_feature`.
+            `target.has` -> `target.has_feature`, `time.monotonic()` ->
+            `time.Stopwatch.start()`, `time.Monotonic` -> `time.Stopwatch`
+            (`Monotonic.at` -> `Stopwatch.at`).
 
   errors    each module's error set is its `Error`: `file.FileError` ->
             `file.Error` (`f.Error` for `use std.file as f`), and likewise
-            `net.NetError`, `json.JsonError`, and `task.Stop`. A bare
-            `FileError`, `NetError`, or `JsonError` becomes `file.Error`
-            and the rest, and a program that binds no std.file gets `use
-            std.file`; one that declares its own `FileError` keeps it.
-            Inside the module that declares it, the set is plain `Error`
-            (`Stop` too, in std.task). A `use std.file.FileError` is
-            MANUAL, and a string or a test's expected output that holds
-            an error as 0.5 printed it (`FileError.not_found`) is CHECK.
+            `net.NetError`, `json.JsonError`, `time.TimeError`,
+            `datetime.DateTimeError`, and `task.Stop`. A bare
+            `FileError`, `NetError`, `JsonError`, `TimeError`, or
+            `DateTimeError` becomes `file.Error` and the rest, and a
+            program that binds no std.file gets `use std.file`; one that
+            declares its own `FileError` keeps it. Inside the module that
+            declares it, the set is plain `Error` (`Stop` too, in
+            std.task; in each file of std.datetime). A `use
+            std.file.FileError` is MANUAL, and a string or a test's
+            expected output that holds an error as 0.5 printed it
+            (`FileError.not_found`, `TimeError.range`) is CHECK.
 
   makers    static functions renamed, in this order, so that no call is
             rewritten twice (a call may span lines): `Random.new()` -> `Random.from_os()`, then
@@ -103,6 +108,7 @@ MEMBERS = {
     "std.crypto": {"ChaCha": "ChaCha20Poly1305", "XChaCha": "XChaCha20Poly1305", "random": "fill_random"},
     "std.task": {"workers": "set_worker_count"},
     "std.target": {"debug": "is_debug", "has": "has_feature"},
+    "std.time": {"monotonic": "Stopwatch.start", "Monotonic": "Stopwatch"},
 }
 
 # Rule `makers`: (module, type, old, new, only a call with no argument),
@@ -131,6 +137,8 @@ ERROR_SETS = {
     "std.net": {"NetError": ("Error", True)},
     "std.json": {"JsonError": ("Error", True)},
     "std.task": {"Stop": ("Error", False)},
+    "std.time": {"TimeError": ("Error", True)},
+    "std.datetime": {"DateTimeError": ("Error", True)},
 }
 
 # Rule `subject` (a hook): `m.f(x, rest)` -> `x.g(rest)`, by module:
@@ -626,7 +634,7 @@ def errors(path, text, notes):
 
 # An error as 0.5 printed it: what a string, or a test's expected output,
 # may still hold.
-SHOWN = re.compile(r"(?<![\w.])(FileError|NetError|JsonError|Stop)\.(\w+)")
+SHOWN = re.compile(r"(?<![\w.])(FileError|NetError|JsonError|Stop|TimeError|DateTimeError)\.(\w+)")
 
 
 def shown_text(src, notes):

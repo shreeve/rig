@@ -6287,9 +6287,16 @@ pub fn stdNameHint(foreign: *const SemContext, name: []const u8) []const u8 {
 
 /// `stdNameHint` for `name` written through `alias`, the name the
 /// program gives module `foreign`: an error set std renamed is named
-/// through it (`f.FileError`: "it is `f.Error`").
+/// through it (`f.FileError`: "it is `f.Error`"), and so are
+/// std.time's `monotonic`, `Monotonic`, `now`, and `Instant`.
 pub fn stdMemberHint(ctx: *SemContext, foreign: *const SemContext, name: []const u8, alias: []const u8) std.mem.Allocator.Error![]const u8 {
     if (foreign.is_std and renamedSet(foreign.name, name)) return ctx.arena.allocator().print("; it is `{s}.Error`", .{alias});
+    if (foreign.is_std and std.mem.eql(u8, foreign.name, "std.time")) {
+        if (std.mem.eql(u8, name, "monotonic")) return ctx.arena.allocator().print("; a stopwatch on the monotonic clock is `{s}.Stopwatch.start()`, and `sw.elapsed()` the time since", .{alias});
+        if (std.mem.eql(u8, name, "Monotonic")) return ctx.arena.allocator().print("; a reading of the monotonic clock is a `{s}.Stopwatch`, from `{s}.Stopwatch.start()`", .{ alias, alias });
+        if (std.mem.eql(u8, name, "Instant")) return ctx.arena.allocator().print("; a reading of the monotonic clock is a `{s}.Stopwatch`, from `{s}.Stopwatch.start()` or `{s}.Stopwatch.at(d)`", .{ alias, alias, alias });
+        if (std.mem.eql(u8, name, "now")) return ctx.arena.allocator().print("; for timing, `{s}.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `{s}.Duration`; for the date and time, `datetime.now()` reads the wall clock", .{ alias, alias });
+    }
     return stdNameHint(foreign, name);
 }
 
@@ -6297,7 +6304,7 @@ pub fn stdMemberHint(ctx: *SemContext, foreign: *const SemContext, name: []const
 /// `Error`: `FileError` in std.file.
 fn renamedSet(module: []const u8, name: []const u8) bool {
     const Set = struct { []const u8, []const u8 };
-    const sets = [_]Set{ .{ "std.file", "FileError" }, .{ "std.net", "NetError" }, .{ "std.json", "JsonError" }, .{ "std.task", "Stop" } };
+    const sets = [_]Set{ .{ "std.file", "FileError" }, .{ "std.net", "NetError" }, .{ "std.json", "JsonError" }, .{ "std.task", "Stop" }, .{ "std.time", "TimeError" }, .{ "std.datetime", "DateTimeError" } };
     for (sets) |r| {
         if (std.mem.eql(u8, r[0], module) and std.mem.eql(u8, r[1], name)) return true;
     }
@@ -6325,6 +6332,8 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.task", "", "workers", "; it is `task.set_worker_count(n)`" },
         .{ "std.target", "", "debug", "; it is `target.is_debug`" },
         .{ "std.target", "", "has", "; it is `target.has_feature(f)`" },
+        .{ "std.time", "", "monotonic", "; a stopwatch on the monotonic clock is `time.Stopwatch.start()`, and `sw.elapsed()` the time since" },
+        .{ "std.time", "", "Monotonic", "; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()`" },
         .{ "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one" },
         .{ "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`" },
         .{ "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
@@ -6344,9 +6353,9 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
         .{ "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`" },
         .{ "std.bigint", "BigInt", "to_f64", "; write `a.to_float()`" },
-        .{ "std.time", "", "now", "; for timing, `time.monotonic()` reads the monotonic clock, and `start.elapsed()` gives a `time.Duration`; for the date and time, `datetime.now()` reads the wall clock" },
+        .{ "std.time", "", "now", "; for timing, `time.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `time.Duration`; for the date and time, `datetime.now()` reads the wall clock" },
         .{ "std.time", "", "unix_ns", "; the wall clock is std.datetime's: `datetime.now()` reads it, and `datetime.now().unix().ns()` gives its nanoseconds since 1970" },
-        .{ "std.time", "", "Instant", "; a reading of the monotonic clock is a `time.Monotonic`, from `time.monotonic()` or `time.Monotonic.at(d)`" },
+        .{ "std.time", "", "Instant", "; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()` or `time.Stopwatch.at(d)`" },
         .{ "std.time", "", "NS", "; a length of time is a `time.Duration`: `time.duration(ns: 1)`, or `ns: 1` where a duration is taken" },
         .{ "std.time", "", "US", "; a length of time is a `time.Duration`: `time.duration(us: 1)`, or `us: 1` where a duration is taken" },
         .{ "std.time", "", "MS", "; a length of time is a `time.Duration`: `time.duration(ms: 1)`, or `ms: 1` where a duration is taken" },
@@ -8774,6 +8783,8 @@ pub fn builtinNameHint(name: []const u8) ?[]const u8 {
     if (std.mem.eql(u8, name, "FileError")) return "; it is std.file's: write `use std.file`, then `file.Error`";
     if (std.mem.eql(u8, name, "NetError")) return "; it is std.net's: write `use std.net`, then `net.Error`";
     if (std.mem.eql(u8, name, "JsonError")) return "; it is std.json's: write `use std.json`, then `json.Error`";
+    if (std.mem.eql(u8, name, "TimeError")) return "; it is std.time's: write `use std.time`, then `time.Error`";
+    if (std.mem.eql(u8, name, "DateTimeError")) return "; it is std.datetime's: write `use std.datetime`, then `datetime.Error`";
     return null;
 }
 
@@ -8786,6 +8797,8 @@ fn movedStdName(name: []const u8) ?struct { []const u8, []const u8 } {
     if (eq(u8, name, "FileError")) return .{ "std.file", "Error" };
     if (eq(u8, name, "NetError")) return .{ "std.net", "Error" };
     if (eq(u8, name, "JsonError")) return .{ "std.json", "Error" };
+    if (eq(u8, name, "TimeError")) return .{ "std.time", "Error" };
+    if (eq(u8, name, "DateTimeError")) return .{ "std.datetime", "Error" };
     return null;
 }
 

@@ -40,6 +40,9 @@ sub main()!
   t = datetime.Time.new(23, 0, 0)
   print(t.checked_add(time.duration(hours: 2)) catch t)
 EOF2
+# tools/migrate-0.6.py first gives it 0.6's names (`time.Stopwatch`), so
+# the checker that drives migrate-tov.py reads it.
+python3 "$ROOT/tools/migrate-0.6.py" --apply prog.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" prog.rig >out.txt 2>&1 || fail "migrate: $(cat out.txt)"
 expect_has "$(cat out.txt)" "MANUAL prog.rig:5: \`d.add(days: 1)\` cannot pass a failure on" "a panic left where the library had it"
 expect_has "$(cat out.txt)" "MANUAL prog.rig:29: \`Time.checked_add\` is gone" "a time's checked_add left for a person"

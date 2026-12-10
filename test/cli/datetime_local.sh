@@ -2,7 +2,7 @@
 # set, empty for UTC, a name, `:name`, a path cut after `zoneinfo/`, an
 # absolute path with none read as a link, a rule with no daylight
 # saving as a fixed zone; anything else fails with
-# `DateTimeError.unknown_zone` and never falls through. With no `TZ`,
+# `datetime.Error.unknown_zone` and never falls through. With no `TZ`,
 # the system's files: a zone this data has, or `no_system_zone`.
 source "$ROOT/test/cli/_lib.sh"
 
@@ -45,28 +45,28 @@ cases=(
     "/var/db/timezone/zoneinfo/America/Denver" "America/Denver"
     ":$PWD/link/tokyo"                  "Asia/Tokyo"
     "$PWD/link/apia"                    "Pacific/Apia"
-    ":$PWD/link/plain"                  "DateTimeError.unknown_zone"
+    ":$PWD/link/plain"                  "datetime.Error.unknown_zone"
     ":$PWD/link/hop1"                   "Asia/Tokyo"
     "$PWD/link/hop7"                    "Asia/Tokyo"
-    "$PWD/link/hop8"                    "DateTimeError.unknown_zone"
-    ":$PWD/link/loop1"                  "DateTimeError.unknown_zone"
-    ":$PWD/plainfile"                   "DateTimeError.unknown_zone"
-    ":$PWD/missing"                     "DateTimeError.unknown_zone"
+    "$PWD/link/hop8"                    "datetime.Error.unknown_zone"
+    ":$PWD/link/loop1"                  "datetime.Error.unknown_zone"
+    ":$PWD/plainfile"                   "datetime.Error.unknown_zone"
+    ":$PWD/missing"                     "datetime.Error.unknown_zone"
     "UTC0"                              "UTC"
     "EST5"                              "-05:00"
     "<+08>-8"                           "+08:00"
     "<-0330>3:30"                       "-03:30"
     "XYZ-25:59"                         "+25:59"
     "IST-5:30"                          "+05:30"
-    "EST5EDT,M3.2.0,M11.1.0"            "DateTimeError.unknown_zone"
-    "EST5:00:30"                        "DateTimeError.unknown_zone"
-    "XYZ-26"                            "DateTimeError.unknown_zone"
-    "AB5"                               "DateTimeError.unknown_zone"
-    ":UTC0"                             "DateTimeError.unknown_zone"
-    ":EST5"                             "DateTimeError.unknown_zone"
-    "nonsense"                          "DateTimeError.unknown_zone"
-    "Mars/Base"                         "DateTimeError.unknown_zone"
-    "/usr/share/zoneinfo/"              "DateTimeError.unknown_zone"
+    "EST5EDT,M3.2.0,M11.1.0"            "datetime.Error.unknown_zone"
+    "EST5:00:30"                        "datetime.Error.unknown_zone"
+    "XYZ-26"                            "datetime.Error.unknown_zone"
+    "AB5"                               "datetime.Error.unknown_zone"
+    ":UTC0"                             "datetime.Error.unknown_zone"
+    ":EST5"                             "datetime.Error.unknown_zone"
+    "nonsense"                          "datetime.Error.unknown_zone"
+    "Mars/Base"                         "datetime.Error.unknown_zone"
+    "/usr/share/zoneinfo/"              "datetime.Error.unknown_zone"
 )
 for ((i = 0; i < ${#cases[@]}; i += 2)); do
     got=$(TZ="${cases[i]}" ./local 2>&1)
@@ -77,8 +77,8 @@ done
 # at all; never a failure of another kind.
 got=$(env -u TZ ./local 2>&1)
 case $got in
-    DateTimeError.no_system_zone) ;;
-    DateTimeError.*) fail "with no TZ: $got" ;;
+    datetime.Error.no_system_zone) ;;
+    datetime.Error.*) fail "with no TZ: $got" ;;
     *) printf 'use std.datetime\n\nsub main()!\n  print(datetime.TimeZone.named("%s").name())\n' "$got" >check.rig
        expect_eq "$(rig run check.rig 2>&1)" "$got" "with no TZ, the system's zone $got" ;;
 esac

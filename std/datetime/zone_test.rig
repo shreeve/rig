@@ -56,6 +56,21 @@ test "Test/Morocco at the first and last instants"
 
 # A time on the clock in a zone of the test table, each way it can be
 # resolved, as text.
+# A duration form's conversion that fails, inside the module that is the
+# root here, fails with the root's own set, as a member returned
+# directly does: `Error.range`, which a match on it names.
+fun huge() -> Float
+  1.0e300
+
+test "a duration form's failure is the module's own Error"
+  out = String()
+  Instant.min().add(huge()) catch |e|
+    !out.add(`{e}`)
+    match e
+      Error.range => !out.add(" matched")
+      _ => !out.add(" other")
+  out == "Error.range matched"
+
 fun resolved_text(dt: DateTime, tz: TimeZone) -> String
   out = String()
   for how in [Resolve.compatible, Resolve.earlier, Resolve.later, Resolve.reject]
@@ -73,10 +88,10 @@ test "Dublin in the standard form: the gap and the repeat are found by the offse
   d = test_zone("Europe/Dublin")
   # Spring skips 01:00 to 02:00, autumn repeats 01:00 to 02:00, in a
   # year of the transitions and in one of the rule after them.
-  ok = resolved_text(clock_at(2026, 3, 29, 1, 30), d) == "2026-03-29T02:30:00+01:00[Europe/Dublin] 2026-03-29T00:30:00+00:00[Europe/Dublin] 2026-03-29T02:30:00+01:00[Europe/Dublin] DateTimeError.skipped_or_repeated"
-  ok = ok and resolved_text(clock_at(2026, 10, 25, 1, 30), d) == "2026-10-25T01:30:00+01:00[Europe/Dublin] 2026-10-25T01:30:00+01:00[Europe/Dublin] 2026-10-25T01:30:00+00:00[Europe/Dublin] DateTimeError.skipped_or_repeated"
-  ok = ok and resolved_text(clock_at(2087, 3, 30, 1, 30), d) == "2087-03-30T02:30:00+01:00[Europe/Dublin] 2087-03-30T00:30:00+00:00[Europe/Dublin] 2087-03-30T02:30:00+01:00[Europe/Dublin] DateTimeError.skipped_or_repeated"
-  ok and resolved_text(clock_at(2087, 10, 26, 1, 30), d) == "2087-10-26T01:30:00+01:00[Europe/Dublin] 2087-10-26T01:30:00+01:00[Europe/Dublin] 2087-10-26T01:30:00+00:00[Europe/Dublin] DateTimeError.skipped_or_repeated"
+  ok = resolved_text(clock_at(2026, 3, 29, 1, 30), d) == "2026-03-29T02:30:00+01:00[Europe/Dublin] 2026-03-29T00:30:00+00:00[Europe/Dublin] 2026-03-29T02:30:00+01:00[Europe/Dublin] Error.skipped_or_repeated"
+  ok = ok and resolved_text(clock_at(2026, 10, 25, 1, 30), d) == "2026-10-25T01:30:00+01:00[Europe/Dublin] 2026-10-25T01:30:00+01:00[Europe/Dublin] 2026-10-25T01:30:00+00:00[Europe/Dublin] Error.skipped_or_repeated"
+  ok = ok and resolved_text(clock_at(2087, 3, 30, 1, 30), d) == "2087-03-30T02:30:00+01:00[Europe/Dublin] 2087-03-30T00:30:00+00:00[Europe/Dublin] 2087-03-30T02:30:00+01:00[Europe/Dublin] Error.skipped_or_repeated"
+  ok and resolved_text(clock_at(2087, 10, 26, 1, 30), d) == "2087-10-26T01:30:00+01:00[Europe/Dublin] 2087-10-26T01:30:00+01:00[Europe/Dublin] 2087-10-26T01:30:00+00:00[Europe/Dublin] Error.skipped_or_repeated"
 
 test "Dublin in the standard form: a day on the clock across each change"
   d = test_zone("Europe/Dublin")
