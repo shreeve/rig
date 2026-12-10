@@ -1165,7 +1165,11 @@ pub const SymbolFlags = packed struct(u64) {
     /// `GroupParam`s are in its module's `SemContext.group_params`, by
     /// `decl_pos`.
     has_groups: bool = false,
-    _: u7 = 0,
+    /// The element type of a method the prelude declares on `List[T]`,
+    /// which its self's type names with no leaf of its own (`[]T`,
+    /// resolve's `builtinListSelf`): used, as a parameter a type names.
+    self_elem: bool = false,
+    _: u6 = 0,
     /// Room for flags to come.
     spare: u30 = 0,
 };
@@ -14963,6 +14967,66 @@ fn isModuleFunction(ctx: *const SemContext, use: FnInstance) bool {
 
 /// The enclosing nominal while resolving a method signature or body:
 /// what `Self` means, and which names are generic parameters.
+/// Whether `ctx` is std's prelude, which declares the built-in types
+/// written in Rig and the methods of built-in types written in std.
+pub fn isPrelude(ctx: *const SemContext) bool {
+    return ctx.is_std and std.mem.eql(u8, ctx.name, "std." ++ rig.builtin_module_name);
+}
+
+/// The built-in type whose methods symbol `sym` holds: the prelude's
+/// hidden object `__rig_String` holds `String`'s (`rig.BuiltinOwner`).
+/// Null for any other symbol.
+pub fn builtinOwnerOf(ctx: *const SemContext, sym: SymbolId) ?rig.BuiltinOwner {
+    if (sym >= ctx.symbols.items.len or !isPrelude(ctx)) return null;
+    const s = ctx.symbols.items[sym];
+    if (s.kind != .nominal_type) return null;
+    return rig.BuiltinOwner.ofHidden(s.name);
+}
+
+/// The type a built-in type's methods take as self (`?@` views it, and
+/// `@` is one): null for a List's, whose self is its elements as a
+/// slice, or the List, by the method's element type (`resolve`'s
+/// `builtinSelf`).
+pub fn builtinOwnerType(ctx: *SemContext, o: rig.BuiltinOwner) std.mem.Allocator.Error!?TypeId {
+    return switch (o) {
+        .string => ctx.types.string_id,
+        .u8 => try ctx.intern(.{ .int = .{ .bits = 8, .signed = false } }),
+        .int => ctx.types.int_id,
+        .float => ctx.types.float_id,
+        .list => null,
+    };
+}
+
+/// Whether a call `x.name(...)` on a value of built-in type `o` is
+/// one the compiler implements, which the prelude may not declare
+/// again (`resolve`'s `resolveMethod`): a chain's stage or consumer, the
+/// forms every type has (`hash`, `order`, `max`), and each type's own
+/// (`StringCall`, the List's methods, the `ElemOp`s it takes). Each
+/// form here is one `Checker.synthMemberCall` tries before a method the
+/// prelude declares.
+pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []const u8) bool {
+    if (rig.isChainConsumer(name) or rig.isChainStage(name)) return true;
+    for ([_][]const u8{ "hash", "order", "max", "min", "clamp", "reduce", "is_empty", "len" }) |n| if (std.mem.eql(u8, n, name)) return true;
+    const op = std.meta.stringToEnum(ElemOp, name);
+    switch (o) {
+        .string, .list => {
+            if (std.mem.eql(u8, name, "get")) return true;
+            if (op) |e| switch (e) {
+                .copy, .fill, .swap, .read, .write, .sum, .prefetch => return true,
+                else => {},
+            };
+            if (o == .string) return std.meta.stringToEnum(StringCall, name) != null;
+            const fields = symbolAt(ctx, ctx.builtins.list).fields orelse return false;
+            for (fields) |f| if (std.mem.eql(u8, f.name, name)) return true;
+            return false;
+        },
+        .u8, .int, .float => {
+            const e = op orelse return false;
+            return e.isBits() or e.isTypeFn() or (o == .float and e.isFloat());
+        },
+    }
+}
+
 pub const NominalContext = struct {
     sym: SymbolId,
     self_type: TypeId,
@@ -14976,11 +15040,15 @@ pub const NominalContext = struct {
 };
 
 /// `Self` is `nominal(sym)` for plain types and `Wrap[T]` (applied to
-/// its own parameters) for generic ones.
+/// its own parameters) for generic ones; in the prelude's hidden object
+/// of a built-in type's methods (`builtinOwnerOf`), that type, `String`.
 pub fn makeNominalContext(ctx: *SemContext, sym_id: SymbolId) std.mem.Allocator.Error!NominalContext {
     const sym = ctx.symbols.items[sym_id];
     switch (sym.kind) {
-        .nominal_type => return .{ .sym = sym_id, .self_type = try ctx.intern(.{ .nominal = ctx.ref(sym_id) }), .type_params = &.{} },
+        .nominal_type => {
+            if (builtinOwnerOf(ctx, sym_id)) |o| if (try builtinOwnerType(ctx, o)) |ty| return .{ .sym = sym_id, .self_type = ty, .type_params = &.{} };
+            return .{ .sym = sym_id, .self_type = try ctx.intern(.{ .nominal = ctx.ref(sym_id) }), .type_params = &.{} };
+        },
         .generic_type => {
             const tparams = sym.type_params orelse &.{};
             const args = try ctx.arena.allocator().alloc(TypeId, tparams.len);

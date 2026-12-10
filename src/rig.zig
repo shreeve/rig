@@ -2815,6 +2815,94 @@ pub fn builtinTypeBit(name: []const u8) u16 {
     return builtin_type_names.get(name) orelse 0;
 }
 
+/// The built-in types whose methods std's prelude may declare in Rig,
+/// beside those the compiler implements: `pub fun String.trim(?@) ->
+/// ?String`, `pub sub List[T: Ord].sort(!@)` (docs/internals/INTERNALS.md,
+/// "Methods of built-in types written in std"). The prelude holds a
+/// type's methods in a hidden object, `__rig_String`, and a call
+/// `s.trim()` is checked again as `__rig_prelude.__rig_String.trim(s)`
+/// (`Parser.preludeCalls`).
+pub const BuiltinOwner = enum {
+    string,
+    u8,
+    int,
+    float,
+    list,
+
+    const names = std.StaticStringMap(BuiltinOwner).initComptime(.{
+        .{ "String", .string }, .{ "U8", .u8 }, .{ "Int", .int }, .{ "Float", .float }, .{ "List", .list },
+    });
+    const hidden = std.StaticStringMap(BuiltinOwner).initComptime(.{
+        .{ "__rig_String", .string }, .{ "__rig_U8", .u8 }, .{ "__rig_Int", .int }, .{ "__rig_Float", .float }, .{ "__rig_List", .list },
+    });
+
+    /// The owner a declaration names, `String` in `fun String.trim`.
+    pub fn named(text: []const u8) ?BuiltinOwner {
+        return names.get(text);
+    }
+
+    /// The owner whose methods the prelude's hidden object `name` holds.
+    pub fn ofHidden(name: []const u8) ?BuiltinOwner {
+        return hidden.get(name);
+    }
+
+    /// The type as a program writes it.
+    pub fn shown(o: BuiltinOwner) []const u8 {
+        return switch (o) {
+            .string => "String",
+            .u8 => "U8",
+            .int => "Int",
+            .float => "Float",
+            .list => "List",
+        };
+    }
+
+    /// The name of the prelude's hidden object that holds its methods.
+    pub fn hiddenName(o: BuiltinOwner) []const u8 {
+        return switch (o) {
+            .string => "__rig_String",
+            .u8 => "__rig_U8",
+            .int => "__rig_Int",
+            .float => "__rig_Float",
+            .list => "__rig_List",
+        };
+    }
+};
+
+/// A call of a method std's prelude declares on a built-in type, which
+/// typecheck found (`Checker.preludeMethod`) and the statement holding
+/// it is checked again as a call through the prelude's hidden object
+/// (`Parser.preludeCalls`); `local` in the prelude itself, which names
+/// the object without its module.
+pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool };
+
+/// The names of the methods `source`, std's prelude, declares on the
+/// built-in types (`BuiltinOwner`): a declaration at the left margin,
+/// `[pub] [inline|called] fun|sub Owner[...].name`. A module that calls
+/// a method of one of these names uses the prelude
+/// (`Parser.preludeUse`), and its statement that does is checked under
+/// a mark (`Parser.Mark.rewrite`).
+pub fn preludeMethodNames(gpa: std.mem.Allocator, source: []const u8) std.mem.Allocator.Error!std.StringHashMapUnmanaged(void) {
+    var out: std.StringHashMapUnmanaged(void) = .empty;
+    var lines = std.mem.splitScalar(u8, source, '\n');
+    while (lines.next()) |line| {
+        var rest = line;
+        inline for (.{ "pub ", "inline ", "called " }) |word| {
+            if (std.mem.startsWith(u8, rest, word)) rest = rest[word.len..];
+        }
+        if (!std.mem.startsWith(u8, rest, "fun ") and !std.mem.startsWith(u8, rest, "sub ")) continue;
+        rest = rest[4..];
+        const owner = identAt(rest, 0);
+        if (BuiltinOwner.named(owner) == null) continue;
+        rest = rest[owner.len..];
+        if (std.mem.startsWith(u8, rest, "[")) rest = rest[(std.mem.indexOfScalar(u8, rest, ']') orelse continue) + 1 ..];
+        if (!std.mem.startsWith(u8, rest, ".")) continue;
+        const name = identAt(rest, 1);
+        if (name.len > 0) try out.put(gpa, name, {});
+    }
+    return out;
+}
+
 /// Whether `leaf` is the hidden name of the module of the built-in types
 /// written in Rig (`Parser.preludeUse`).
 pub fn isBuiltinModuleLeaf(leaf: Sexp) bool {
@@ -3165,6 +3253,10 @@ pub const Parser = struct {
     /// (`builtinTypeBit`), which resolve declares for it
     /// (`resolve.registerPrelude`).
     prelude_names: u16 = 0,
+    /// The names of the methods the prelude declares on built-in types
+    /// (`preludeMethodNames`), which the module graph gives each module
+    /// it parses; a call of one may be one of them.
+    prelude_methods: ?*const std.StringHashMapUnmanaged(void) = null,
 
     /// Every pass walks the tree recursively; deeper trees are rejected
     /// here instead of exhausting the stack later.
@@ -4393,7 +4485,7 @@ pub const Parser = struct {
             if (holds_stmts and flags and walked[i] == .list) try self.mark(.rewrite, walked[i]);
         }
         if (holds_stmts) self.rewritable = rewritable;
-        if (mayBeChain(self.base.source, sexp)) self.rewritable += 1;
+        if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp)) self.rewritable += 1;
         if (sexp.isKind(.spread) or sexp.isKind(.group_param)) self.options += 1;
         if (in_type) self.type_depth -= 1;
         // A `for` source sigil the self rewrite left in place is the
@@ -4618,10 +4710,26 @@ pub const Parser = struct {
         }
     }
 
+    /// Whether `name`, a member's name leaf, is the name of a method the
+    /// prelude declares on a built-in type (`prelude_methods`).
+    fn isPreludeMethodName(self: *const Parser, name: Sexp) bool {
+        const names = self.prelude_methods orelse return false;
+        return name == .src and names.count() > 0 and !isHiddenLeaf(name) and names.contains(leafText(self.base.source, name.src));
+    }
+
+    /// Whether `node` is a call of a method named as one the prelude
+    /// declares on a built-in type, which typecheck may find is one
+    /// (`Checker.preludeMethod`).
+    fn mayBePreludeCall(self: *const Parser, node: Sexp) bool {
+        if (!node.isKind(.call) or !ir.Call.callee(node).isKind(.member)) return false;
+        return self.isPreludeMethodName(ir.Member.name(ir.Call.callee(node)));
+    }
+
     /// A module that names a built-in type written in Rig
-    /// (`builtin_type_names`), or a `lanes` method, whose mask iterator is
-    /// one, uses the hidden module that declares them, the prelude, at
-    /// the first such name. Resolve puts the types it names in a scope
+    /// (`builtin_type_names`), calls a method the prelude declares on a
+    /// built-in type (`prelude_methods`), or a `lanes` method, whose mask
+    /// iterator is one, uses the hidden module that declares them, the
+    /// prelude, at the first such name. Resolve puts the types it names in a scope
     /// around the module's (`resolve.registerPrelude`), where a name means
     /// a built-in type only when no declaration or narrower scope takes it.
     fn preludeUse(self: *Parser, module: Sexp) std.mem.Allocator.Error!Sexp {
@@ -4653,7 +4761,7 @@ pub const Parser = struct {
             .list => if (node.isKind(.member)) {
                 self.builtinNames(ir.Member.object(node), first);
                 const name = ir.Member.name(node);
-                if (first.* == null and name == .src and std.mem.eql(u8, leafText(self.base.source, name.src), "lanes")) first.* = name.src.pos;
+                if (first.* == null and name == .src and (std.mem.eql(u8, leafText(self.base.source, name.src), "lanes") or self.isPreludeMethodName(name))) first.* = name.src.pos;
             } else for (node.items()) |c| self.builtinNames(c, first),
             else => {},
         }
@@ -5323,6 +5431,9 @@ pub const Parser = struct {
         var kept: std.ArrayList(Sexp) = .empty;
         const head = module.items().len - decls.len;
         try kept.appendSlice(a, module.items()[0..head]);
+        // The prelude's methods of each built-in type, and the names of
+        // its `pub` ones (`builtinOwnerTypes`).
+        var builtin: [std.enums.values(BuiltinOwner).len]BuiltinMethods = @splat(.{});
         for (decls) |d| {
             const owner = ownerOf(d);
             if (owner == .nil) {
@@ -5331,6 +5442,15 @@ pub const Parser = struct {
             }
             const method = if (d.isKind(.@"pub")) ir.Pub.decl(d) else d;
             const at = (if (owner == .src) typeDeclNamed(src, decls, leafText(src, owner.src)) else null) orelse {
+                if (self.prelude and owner == .src) if (BuiltinOwner.named(leafText(src, owner.src))) |o| {
+                    if (try self.builtinOwnerMethod(o, d)) {
+                        const into = &builtin[@intFromEnum(o)];
+                        if (into.home == null) into.home = owner.src.pos;
+                        if (d.isKind(.@"pub")) try into.pubs.append(a, ir.get(method, .name));
+                        try into.methods.append(a, method);
+                        continue;
+                    }
+                };
                 try self.detached.append(a, d);
                 continue;
             };
@@ -5368,7 +5488,83 @@ pub const Parser = struct {
                 @constCast(d.items())[ir.slot(.@"pub", .decl)] = node;
             } else d.* = node;
         }
-        return .{ .list = parser.List.withId(out, module.list.id) };
+        const types = try self.builtinOwnerTypes(&builtin);
+        const all = if (types.len == 0) out else try std.mem.concat(a, Sexp, &.{ out, types });
+        return .{ .list = parser.List.withId(all, module.list.id) };
+    }
+
+    /// The methods the prelude declares on one built-in type
+    /// (`attachMethods`): each without its owner, the names of the `pub`
+    /// ones, and the position of the first owner, where the hidden
+    /// object's name is homed.
+    const BuiltinMethods = struct {
+        methods: std.ArrayList(Sexp) = .empty,
+        pubs: std.ArrayList(Sexp) = .empty,
+        home: ?u32 = null,
+    };
+
+    /// In the prelude, `[pub] fun String.trim(?@)` is a method of
+    /// `String`, which the compiler declares (`BuiltinOwner`): it
+    /// becomes a member of the hidden object `__rig_String`, whose
+    /// methods' `@` is a `String` (`resolve`'s `builtinSelf`). A List's
+    /// names its element type as the List's parameter, `List[T].reverse`
+    /// or `List[T: Ord].sort`, which becomes the method's own first
+    /// compile-time parameter, with its bounds, so a call infers it from
+    /// its self. Returns false, with the method rejected, when the owner
+    /// is written otherwise.
+    fn builtinOwnerMethod(self: *Parser, o: BuiltinOwner, decl: Sexp) std.mem.Allocator.Error!bool {
+        const method = unpub(decl);
+        const fun = method.isKind(.fun);
+        const owner_params = ir.get(method, .owner_params);
+        const n_params: usize = if (owner_params == .list) owner_params.items().len else 0;
+        if (o == .list and n_params != 1) {
+            self.reject(method, "a method of a List names its element type, as `List[T]` declares it: `fun List[T].name(...)`");
+            return false;
+        }
+        if (o != .list and n_params != 0) {
+            self.reject(owner_params, "a method of a built-in type other than List names the type alone: `fun String.name(...)`");
+            return false;
+        }
+        const items = @constCast(method.items());
+        if (o == .list) {
+            // The List's parameter, with its bounds, leads the method's own.
+            const a = self.allocator();
+            const own = ir.get(method, .tparams);
+            const own_items: []const Sexp = if (own == .list) own.items() else &.{};
+            items[(if (fun) ir.slot(.fun, .tparams) else ir.slot(.sub, .tparams))] = try self.base.newList(try std.mem.concat(a, Sexp, &.{ owner_params.items(), own_items }), self.span(owner_params));
+            var bounds: std.ArrayList(Sexp) = .empty;
+            const ob = ir.get(method, .owner_bounds);
+            if (ob == .list) for (ob.items()) |e| if (e.isKind(.@":") or e.isKind(.bound)) try bounds.append(a, e);
+            const mb = ir.get(method, .bounds);
+            if (mb == .list) try bounds.appendSlice(a, mb.items());
+            if (bounds.items.len > 0) items[(if (fun) ir.slot(.fun, .bounds) else ir.slot(.sub, .bounds))] = try self.base.newList(bounds.items, self.span(owner_params));
+        }
+        items[(if (fun) ir.slot(.fun, .owner) else ir.slot(.sub, .owner))] = .nil;
+        items[(if (fun) ir.slot(.fun, .owner_params) else ir.slot(.sub, .owner_params))] = .nil;
+        items[(if (fun) ir.slot(.fun, .owner_bounds) else ir.slot(.sub, .owner_bounds))] = .nil;
+        items[(if (fun) ir.slot(.fun, .outside) else ir.slot(.sub, .outside))] = .{ .tag = .outside };
+        return true;
+    }
+
+    /// The prelude's hidden objects (`builtinOwnerMethod`): `pub obj
+    /// __rig_String` holding the methods it declares on `String`, one
+    /// for each built-in type it declares any on.
+    fn builtinOwnerTypes(self: *Parser, builtin: []const BuiltinMethods) std.mem.Allocator.Error![]const Sexp {
+        const a = self.allocator();
+        var out: std.ArrayList(Sexp) = .empty;
+        for (builtin, 0..) |b, i| {
+            const home = b.home orelse continue;
+            const o: BuiltinOwner = @enumFromInt(i);
+            const at: parser.Span = .{ .start = home, .end = home + 1 };
+            const name = try self.namedLeaf(home, o.hiddenName());
+            const pubs: Sexp = if (b.pubs.items.len > 0) try self.base.newList(b.pubs.items, at) else .nil;
+            var head: [ir.slot(.@"struct", .read_only)]Sexp = @splat(.nil);
+            head[ir.slot(.@"struct", .name) - 1] = name;
+            head[ir.slot(.@"struct", .pubs) - 1] = pubs;
+            const obj = try self.base.newNode(.@"struct", try std.mem.concat(a, Sexp, &.{ &head, b.methods.items }), at);
+            try out.append(a, try self.base.newNode(.@"pub", &.{obj}, at));
+        }
+        return out.items;
     }
 
     /// A type declaration's compile-time parameters, or `_`.
@@ -5908,6 +6104,41 @@ pub const Parser = struct {
         defer at.deinit(self.allocator());
         for (lits, 0..) |l, i| try at.put(self.allocator(), l.pos, i);
         try self.bytesAt(@constCast(slot), lits, &at);
+    }
+
+    /// Each call `calls` names, of a method the prelude declares on a
+    /// built-in type (`Checker.preludeMethod`), written as the call
+    /// through the prelude's hidden object it is, self first as it was
+    /// written: `s.trim()` is `__rig_prelude.__rig_String.trim(s)`,
+    /// `!xs.sort()` is `__rig_prelude.__rig_List.sort(!xs)`. Inside the
+    /// prelude the object is its own, `__rig_String.trim(s)`. The call
+    /// keeps its id, and the new nodes span its callee.
+    pub fn preludeCalls(self: *Parser, slot: *const Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {
+        if (calls.len == 0) return;
+        try self.preludeCallsAt(@constCast(slot), calls);
+    }
+
+    fn preludeCallsAt(self: *Parser, slot: *Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {
+        if (slot.* != .list) return;
+        for (@constCast(slot.items())) |*child| try self.preludeCallsAt(child, calls);
+        const id = slot.list.id;
+        for (calls) |c| if (c.node == id) {
+            const old = slot.*;
+            const callee = ir.Call.callee(old);
+            const name = ir.Member.name(callee);
+            const recv = ir.Member.object(callee);
+            const at = self.span(callee);
+            const home = name.src.pos;
+            const owner = try self.namedLeaf(home, c.owner.hiddenName());
+            const ty = if (c.local) owner else try self.base.newNode(.member, &.{ try self.synthLeaf(home, .builtin_module), owner }, at);
+            const member = try self.base.newNode(.member, &.{ ty, name }, at);
+            // Self is now an argument: a sigil before it is the
+            // argument's, no self's.
+            if (self.marked(.self_sigil, recv)) self.marks.getPtr(.self_sigil).unset(recv.list.id);
+            const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member, recv }, ir.Call.args(old) });
+            slot.* = .{ .list = parser.List.withId(items, id) };
+            return;
+        };
     }
 
     fn bytesAt(self: *Parser, slot: *Sexp, lits: []const ByteLiteral, at: *const std.AutoHashMapUnmanaged(u32, usize)) std.mem.Allocator.Error!void {

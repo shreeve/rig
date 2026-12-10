@@ -3241,6 +3241,7 @@ pub const TypeResolver = struct {
                             try self.ctx.err(pos, "`{s}@` is only allowed in a method body (inside an object, enum, or errors declaration)", .{sigil});
                             return self.ctx.types.invalid_id;
                         }
+                        if (sema.builtinOwnerOf(self.ctx, self.nominal.sym) == .list) return self.builtinListSelf(h, pos);
                         if (h == .move) _ = try self.misplacedAt(param, self.nominal.self_type, .signature);
                         return switch (h) {
                             .read => self.ctx.intern(.{ .read_view = self.nominal.self_type }),
@@ -4263,6 +4264,13 @@ pub const TypeResolver = struct {
         const mpos = name.src.pos;
         const owner = self.ctx.symbols.items[nominal_sym].name;
         if (try self.checkDuplicateMember(names, mname, mpos, owner)) return;
+        // The prelude declares a built-in type's methods the compiler
+        // does not implement, so no call means one where it meant the
+        // other.
+        if (sema.builtinOwnerOf(self.ctx, nominal_sym)) |o| if (sema.builtinMethodNamed(self.ctx, o, mname)) {
+            try self.ctx.err(mpos, "`{s}.{s}` is a method the compiler implements on `{s}`; the prelude declares only methods `{s}` does not have", .{ o.shown(), mname, o.shown(), o.shown() });
+            return;
+        };
         // A method under bounds on its type's parameters
         // (`SemContext.owner_bounds`) names types its bounds allow.
         const owner_bounds = self.ctx.owner_bounds.get(mpos) orelse &.{};
@@ -4309,6 +4317,27 @@ pub const TypeResolver = struct {
         f.has_groups = try self.paramGroups(f.ty, params, f.decl_pos);
     }
 
+    /// The self of a method the prelude declares on `List[T]`, whose
+    /// `T` is the method's first compile-time parameter
+    /// (`Parser.builtinOwnerMethod`): `?@` is its elements as a read
+    /// slice, `[]T`, and `!@` as a write slice, `![]T`, so a List, an
+    /// array, and a slice are each a self; `<@` is the List.
+    fn builtinListSelf(self: *TypeResolver, h: parser.Tag, pos: u32) Error!TypeId {
+        const elem_sym = if (self.implying.len > 0) self.implying[0] else sema.symbol_invalid;
+        if (elem_sym == sema.symbol_invalid or self.ctx.symbols.items[elem_sym].kind == .param) {
+            try self.ctx.err(pos, "a method of a List names its element type first: `fun List[T].name(...)`", .{});
+            return self.ctx.types.invalid_id;
+        }
+        self.ctx.symbols.items[elem_sym].flags.self_elem = true;
+        const elem = try self.ctx.intern(.{ .type_var = self.ctx.ref(elem_sym) });
+        const slice = try self.ctx.intern(.{ .slice = .{ .elem = elem } });
+        return switch (h) {
+            .read => slice,
+            .write => self.ctx.intern(.{ .write_view = slice }),
+            else => self.ctx.intern(.{ .parameterized_nominal = .{ .sym = self.ctx.builtins.list, .args = try self.ctx.dupeIds(&.{elem}) } }),
+        };
+    }
+
     /// How a method takes self, from the type `?@`, `!@`, or `<@`
     /// gave it (`resolveParamType`): `?Self`, `!Self`, or `Self`.
     fn classifySelf(self: *TypeResolver, fn_ty_id: TypeId) SelfMode {
@@ -4322,6 +4351,8 @@ pub const TypeResolver = struct {
             .parameterized_nominal => .value,
             // `add String`'s `?@`: a `?String` is a view of text.
             .string_view => if (self.nominal.self_type == self.ctx.types.string_id) .read else .none,
+            // The prelude's `List[T]` method's `?@`: its elements.
+            .slice => if (sema.builtinOwnerOf(self.ctx, self.nominal.sym) == .list) .read else .none,
             // An API's or an addition's `<@`: its `Self`.
             else => if (first == self.nominal.self_type) .value else .none,
         };

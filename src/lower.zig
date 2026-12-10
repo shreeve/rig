@@ -305,14 +305,17 @@ pub fn lowerChecked(ctx: *SemContext, tree: Sexp) !void {
 }
 
 /// Record the symbols a name reads after its declaration (a later
-/// alternative's binds it again, `rebinds`), or a closure captures
-/// (`SemContext.used`).
+/// alternative's binds it again, `rebinds`), a closure captures, or a
+/// self's type names (`SymbolFlags.self_elem`) (`SemContext.used`).
 fn markUsed(ctx: *SemContext) !void {
     ctx.used.deinit(ctx.allocator);
     ctx.used = try .initEmpty(ctx.allocator, ctx.symbols.items.len);
     var names = ctx.facts.names.iterator();
     while (names.next()) |e| if (ctx.symbols.items[e.value_ptr.*].decl_leaf != e.key_ptr.* and !ctx.facts.rebinds.contains(@intCast(e.key_ptr.*))) ctx.used.set(e.value_ptr.*);
-    for (ctx.symbols.items) |s| if (s.kind == .capture and s.origin < ctx.used.bit_length) ctx.used.set(s.origin);
+    for (ctx.symbols.items, 0..) |s, i| {
+        if (s.kind == .capture and s.origin < ctx.used.bit_length) ctx.used.set(s.origin);
+        if (s.flags.self_elem) ctx.used.set(i);
+    }
 }
 
 /// Record the bindings a use may move out (`SemContext.moved`): the

@@ -455,6 +455,15 @@ pub const Facts = struct {
     pub fn moduleId(f: Facts) u32 {
         return f.c().module_id;
     }
+    /// Whether symbol `sym` is the prelude's hidden object of a built-in
+    /// type's methods (`sema.builtinOwnerOf`): no value has its type, so
+    /// its methods are called only through it, self an argument, and
+    /// take their compile-time parameters first, which a List's self
+    /// names (`[]T`).
+    pub fn isBuiltinOwner(f: Facts, sym: SymbolId) bool {
+        return sema.builtinOwnerOf(f.c(), sym) != null;
+    }
+
     /// Whether a task that makes this call first may take a dense stack
     /// (`program.Table.dense_calls`).
     pub fn isDenseCall(f: Facts, call: Sexp) bool {
