@@ -22,8 +22,9 @@ the program already gives to another module, a local, a parameter, a
 function, or a type prints MANUAL instead.
 
 A line that ends with the comment `# migrate: keep` is left as it is:
-the old spellings a test of their errors must hold, say. A call that
-runs over lines is left whole when any of its lines is kept. A file may end
+the old spellings a test of their errors must hold, say. A statement
+whose brackets run over lines is left whole when any of its lines is
+kept, by every rule. A file may end
 its lines with CRLF and open with a byte order mark; the lines the tool
 adds end as the file's do (with LF in a file that mixes the two). The rules, in order:
 
@@ -43,7 +44,8 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             std.file`; one that declares its own `FileError` keeps it.
             Inside the module that declares it, the set is plain `Error`
             (`Stop` too, in std.task). A `use std.file.FileError` is
-            MANUAL.
+            MANUAL, and a string or a test's expected output that holds
+            an error as 0.5 printed it (`FileError.not_found`) is CHECK.
 
   makers    static functions renamed, in this order, so that no call is
             rewritten twice (a call may span lines): `Random.new()` -> `Random.from_os()`, then
@@ -336,10 +338,39 @@ class Source:
         return lo
 
     def kept_between(self, start, end):
-        """Whether a line from the one `start` is on to the one `end` is
-        on is kept: a call that runs over lines is left whole when one of
-        its lines is."""
-        return any(k in self.kept for k in range(self.line_of(start), self.line_of(end) + 1))
+        """Whether a line of the statement `start` is in, through the one
+        `end` is in, is kept: a call, or any bracketed span, that runs
+        over lines is left whole when one of its lines is. Every rule's
+        matches (`finditer`) and edits (`apply_edits`) ask this."""
+        if not self.kept:
+            return False
+        first, last = self.statement(self.line_of(start)), self.statement(self.line_of(end))
+        return any(k in self.kept for k in range(first[0], last[1] + 1))
+
+    def statement(self, k):
+        """The lines of the statement line `k` is in: from the line where
+        its brackets open to the one where they close, in its program."""
+        if not hasattr(self, "depth"):
+            # The bracket depth of code at each line's start, 0 at each
+            # program's first line.
+            self.depth, d = [], 0
+            for j, line in enumerate(self.lines):
+                if j == 0 or self.unit[j] != self.unit[j - 1]:
+                    d = 0
+                self.depth.append(d)
+                at = self.starts[j]
+                for i, c in enumerate(line):
+                    if c in "([{" and self.code(at + i):
+                        d += 1
+                    elif c in ")]}" and self.code(at + i):
+                        d = max(d - 1, 0)
+        first = k
+        while first > 0 and self.depth[first] > 0 and self.unit[first - 1] == self.unit[first]:
+            first -= 1
+        last = k
+        while last + 1 < len(self.lines) and self.depth[last + 1] > 0 and self.unit[last + 1] == self.unit[k]:
+            last += 1
+        return first, last
 
     def unit_at(self, at):
         return self.unit[self.line_of(at)]
@@ -369,7 +400,7 @@ class Source:
                 return
             start, end = self.starts[lines[0]], self.starts[lines[-1]] + len(self.lines[lines[-1]])
         for m in rx.finditer(self.text, start, end):
-            if self.code(m.start()) and (u is None or self.unit_at(m.start()) == u) and self.line_of(m.start()) not in self.kept:
+            if self.code(m.start()) and (u is None or self.unit_at(m.start()) == u) and not self.kept_between(m.start(), m.end()):
                 yield m
 
 
@@ -585,11 +616,35 @@ def errors(path, text, notes):
         module, _, last = m.group(2).rpartition(".")
         if last in ERROR_SETS.get(module, {}):
             note(notes, "MANUAL", src, src.starts[k], f"`use {m.group(2)}` names no module: write `use {module}`, then `{module.rsplit('.', 1)[1]}.{ERROR_SETS[module][last][0]}`")
+    shown_text(src, notes)
     text = apply_edits(src, edits)
     for u in sorted(adds, reverse=True):
         for module in adds[u]:
             text = add_use(Source(path, text), u, module)
     return text
+
+
+# An error as 0.5 printed it: what a string, or a test's expected output,
+# may still hold.
+SHOWN = re.compile(r"(?<![\w.])(FileError|NetError|JsonError|Stop)\.(\w+)")
+
+
+def shown_text(src, notes):
+    """A CHECK line for each string, or expected output of a `.rig.test`
+    case, that holds an error as 0.5 printed it (`FileError.not_found`),
+    which the rules do not rewrite: 0.6 prints `file.Error.not_found`."""
+    sets = {old: module for module, table in ERROR_SETS.items() for old in table}
+    for m in SHOWN.finditer(src.text):
+        at, k = m.start(), src.line_of(m.start())
+        if src.code(at) or src.comment[at] or k in src.kept:
+            continue
+        if src.kind == "md" and src.unit[k] is None:
+            continue
+        old, member = m.group(1), m.group(2)
+        if old == "Stop" and member not in ("canceled", "timeout", "panicked"):
+            continue
+        module = sets[old].rsplit(".", 1)[1]
+        note(notes, "CHECK", src, at, f"`{old}.{member}` is how 0.5 printed the error; 0.6 prints `{module}.Error.{member}`")
 
 
 def makers(path, text, notes):
@@ -606,8 +661,6 @@ def makers(path, text, notes):
                 for m in src.finditer(pattern, u):
                     found = call_args(src, m.start(2))
                     if empty and (found is None or found[1]):
-                        continue
-                    if found and src.kept_between(m.start(), found[0]):
                         continue
                     edits.append((m.start(1), m.end(1), new))
                     if checked:
@@ -626,8 +679,6 @@ def makers(path, text, notes):
                         note(notes, "MANUAL", src, m.start(), f"the call `{alias}.{old}(` has no `)` the tool can find: write `{alias}.{owner}.{old}(..., {keyword}: {value})`")
                         continue
                     close, args = found
-                    if src.kept_between(m.start(), close):
-                        continue
                     if len(args) > 1 and keyword_of(src, args[1])[0] is None:
                         note(notes, "MANUAL", src, m.start(), f"`{alias}.{old}` is given a second argument by position: write `{alias}.{owner}.{old}(s, {keyword}: ...)`")
                         continue
@@ -675,7 +726,7 @@ def keywords(path, text, notes):
             own = [n for n in names if declares_fun(src, u, n)]
             for m in src.finditer(pattern, u):
                 found = call_args(src, m.start(2))
-                if found is None or src.kept_between(m.start(), found[0]):
+                if found is None:
                     continue
                 for a in found[1]:
                     name, at = keyword_of(src, a)

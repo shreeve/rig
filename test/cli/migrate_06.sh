@@ -555,3 +555,36 @@ expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`
 expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused none -1 true Job.late FileError" "the migrated error sets program"
 again3=$(python3 "$M" r3 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again3" "0 files would change" "a second run over round three changes nothing"
+
+# Round four: a kept line keeps its whole statement for every rule, and
+# an error as 0.5 printed it, in a string or a case's expected output,
+# gets a CHECK, since no rule rewrites text.
+mkdir -p r4
+cat >r4/kept.rig <<'EOF'
+use std.task
+
+fun foo(e: task.Stop, n: Int) -> Int
+  n
+
+sub main()
+  r = task.workers(
+    4)  # migrate: keep
+  s = foo(task.Stop.canceled,
+    2)  # migrate: keep
+  t = foo(task.Stop.canceled,  # migrate: keep
+    task.workers(3))
+  print("FileError.not_found")
+EOF
+cat >r4/cases.rig.test <<'EOF'
+test "stopped", "Stop.canceled"
+  use std.task
+
+  print(task.Stop.canceled)
+EOF
+cp r4/kept.rig r4/want-kept
+out4=$(python3 "$M" --apply r4 2>&1)
+# (grep reads a pattern of several lines as one per line: compare whole.)
+expect_eq "$(cat r4/kept.rig)" "$(sed 's/^fun foo(e: task.Stop,/fun foo(e: task.Error,/' r4/want-kept)" "a kept line keeps its whole statement"
+expect_has "$out4" "CHECK r4/kept.rig:13: \`FileError.not_found\` is how 0.5 printed the error; 0.6 prints \`file.Error.not_found\`" "a string"
+expect_has "$out4" "CHECK r4/cases.rig.test:1: \`Stop.canceled\` is how 0.5 printed the error; 0.6 prints \`task.Error.canceled\`" "a case's expected output"
+expect_has "$(cat r4/cases.rig.test)" "print(task.Error.canceled)" "the case's code"
