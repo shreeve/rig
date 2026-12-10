@@ -241,3 +241,12 @@ printf '\npub fun String.len(?@) -> Int\n  0\n\npub fun Int.hash(?@) -> Int\n  0
 out=$(RIG_STD="$PWD/lib" "$RIG" check main.rig 2>&1); expect_rc $? 1 "collision"
 expect_has "$out" "error: \`String.len\` is a method the compiler implements on \`String\`; the prelude declares only methods \`String\` does not have" "collision String"
 expect_has "$out" "error: \`Int.hash\` is a method the compiler implements on \`Int\`" "collision Int"
+
+# Each file of a module of several files reaches the prelude's methods:
+# a `use` is its file's, so each file that calls one has its own.
+mkdir -p several/words
+printf 'pub fun first(s: ?String) -> ?String\n  s.trim()\n' >several/words/a.rig
+printf 'pub fun second(s: ?String) -> Bool\n  s.starts_with("x")\n' >several/words/b.rig
+printf 'use words\n\nsub main()\n  print(words.first(" a "), words.second("xy"))\n' >several/main.rig
+out=$(cd several && "$RIG" run main.rig 2>&1); expect_rc $? 0 "several files: $out"
+expect_eq "$out" "a true" "several files"
