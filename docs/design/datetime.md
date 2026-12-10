@@ -67,7 +67,7 @@ Why every call that can fail returns `!`, and not only the ones that take text o
   panicking `add` or `round` ends:
   - a user's 9999-12-31 plus a day;
   - a renewal period read from a file, in `start.add(months: period * k)`;
-  - `Instant.parse("9999-12-30T22:00:00.9Z")!.round(seconds: 1)`.
+  - `Timestamp.parse("9999-12-30T22:00:00.9Z")!.round(seconds: 1)`.
 - **Ordinary data sits on the ends of the range.** 9999-12-31 is the "no end" of SQL
   Server, Oracle and SAP; 0001-01-01 is .NET's `DateTime.MinValue` and Go's zero time.
   An `Int` overflows only on extreme input; a date's range is reached by a sentinel
@@ -224,7 +224,7 @@ sub main()!
 
   # Now, in a zone (a literal name is checked at compile time: no !)
   denver = datetime.TimeZone.named("America/Denver")
-  z = datetime.now().in_zone(denver)
+  z = datetime.Timestamp.now().in_zone(denver)
   print(z)               # 2026-11-17T08:07:03.512094-07:00[America/Denver]
   print(z.date(), z.weekday())                     # 2026-11-17 Tuesday
 
@@ -250,12 +250,12 @@ sub main()!
 |---|---|---|---|---|
 | `time.Duration` | a duration form (5.2); `time.duration(…)`; `Duration.parse(s)!`; `Duration.from_parts(s, ns)!`; `min()` `max()` | `hours()` `minutes()` `seconds()`, and `ms()` `us()` `ns()` as `I128`; `float_seconds()`, `subsec_ns()`, `iso()` | `add(…)!` `sub(…)!` `times(n)!` `div(n)!` `round(…)!` `floor(…)!`, `neg()` `abs()` | `Eq` `Ord` `Hash` |
 | `time.Stopwatch` | `time.Stopwatch.start()`; `Stopwatch.at(…)!` | `elapsed()` | `add(…)!` | `since`; `Eq` `Ord` `Hash` |
-| `datetime.Instant` | `datetime.now()`; `Instant.from_unix_s(s, ns:)!` `from_unix_ms(ms)!` `from_unix_us(us)!` `from_unix_ns(ns)` `from_unix_float(s)!`; `Instant.parse(s)!`; `min()` `max()` | `unix()` `unix_s()` `unix_ms()` `unix_us()` | `add(…)!` `round(…)!` `floor(…)!` `in_zone(tz)` | `since`; `Eq` `Ord` `Hash` |
-| `datetime.Date` | `Date.new(y, m, d)!`; `Date.parse(s)!`; `datetime.today(tz)`; `min()` `max()` | `year()` `month()` `day()` `weekday()` `day_of_year()` `days_in_month()` `iso_week()` `iso_week_year()` | `add(…)!` `with(…)!` `at(t)` `in_zone(tz)!` `first_of_month()` `last_of_month()` `nth_weekday(n, w)!` `nth_weekday_of_month(n, w)!` | the counts (6.4); `Eq` `Ord` `Hash` |
+| `datetime.Timestamp` | `datetime.Timestamp.now()`; `Timestamp.from_unix_s(s, ns:)!` `from_unix_ms(ms)!` `from_unix_us(us)!` `from_unix_ns(ns)` `from_unix_float(s)!`; `Timestamp.parse(s)!`; `min()` `max()` | `unix()` `unix_s()` `unix_ms()` `unix_us()` | `add(…)!` `round(…)!` `floor(…)!` `in_zone(tz)` | `since`; `Eq` `Ord` `Hash` |
+| `datetime.Date` | `Date.new(y, m, d)!`; `Date.parse(s)!`; `datetime.Date.today(tz)`; `min()` `max()` | `year()` `month()` `day()` `weekday()` `day_of_year()` `days_in_month()` `iso_week()` `iso_week_year()` | `add(…)!` `with(…)!` `at(t)` `in_zone(tz)!` `first_of_month()` `last_of_month()` `nth_weekday(n, w)!` `nth_weekday_of_month(n, w)!` | the counts (6.4); `Eq` `Ord` `Hash` |
 | `datetime.Time` | `Time.new(h, m, s, ns)!`; `Time.parse(s)!`; `min()` `max()` | `hour()` `minute()` `second()` `nanosecond()` | `add(…)` (wraps) `with(…)!` `round(…)` (wraps) `floor(…)` | `since`; `Eq` `Ord` `Hash` |
 | `datetime.DateTime` | `DateTime.new(y, m, d, h, mi, s, ns)!`; `date.at(t)`; `DateTime.parse(s)!`; `min()` `max()` | `date()` `time()`, and the readers of both | `add(…)!` `with(…)!` `round(…)!` `floor(…)!` `in_zone(tz, …)!` | `since`; the counts; `Eq` `Ord` `Hash` |
 | `datetime.TimeZone` | `named(s)!` `fixed(hours:, minutes:)!` `utc()` `parse(s)!`; `datetime.local()!` | `name()` `offset_at(i)` | | `Eq` `Hash` |
-| `datetime.ZonedDateTime` | `i.in_zone(tz)`; `dt.in_zone(tz, …)!`; `ZonedDateTime.parse(s, …)!` | `instant()` `datetime()` `date()` `time()` `zone()` `offset()` `offset_text()`, and the readers of a date and a time | `add(…)!` `with(…)!` `in_zone(tz)` `start_of_day()!` `round(…)!` `floor(…)!` | `since`; the counts; by instant: `Eq` `Ord` `Hash` |
+| `datetime.ZonedDateTime` | `i.in_zone(tz)`; `dt.in_zone(tz, …)!`; `ZonedDateTime.parse(s, …)!` | `timestamp()` `datetime()` `date()` `time()` `zone()` `offset()` `offset_text()`, and the readers of a date and a time | `add(…)!` `with(…)!` `in_zone(tz)` `start_of_day()!` `round(…)!` `floor(…)!` | `since`; the counts; by instant: `Eq` `Ord` `Hash` |
 | `datetime.Weekday` | `.monday` … `.sunday` | `iso_number()` | | `Eq` `Ord` `Hash` |
 
 `format("…")` and `try_format(s)!` are on `Date`, `Time`, `DateTime` and `ZonedDateTime`
@@ -272,10 +272,10 @@ What the smaller members give:
 - `weekday()` returns a `Weekday`, compared as `d.weekday() == .monday`.
 - `d.at(t) -> DateTime` joins a date and a time of day. `dt.date()` and `dt.time()` take
   them apart.
-- `z.instant()`, `z.datetime()`, `z.date()`, `z.time()` and `z.zone()` give a zoned
+- `z.timestamp()`, `z.datetime()`, `z.date()`, `z.time()` and `z.zone()` give a zoned
   value's parts.
 - **`in_zone` has two meanings, by what it is called on:**
-  - on an `Instant` or a `ZonedDateTime` it keeps the instant and shows it in `tz`;
+  - on a `Timestamp` or a `ZonedDateTime` it keeps the instant and shows it in `tz`;
   - on a `DateTime` or a `Date` it keeps the reading on the clock and finds the
     instant, which can fail (6.5, 6.7).
 - `since` and the counts take a value of the receiver's own type.
@@ -289,19 +289,19 @@ What the smaller members give:
 | Module | Holds |
 |---|---|
 | `std.time` | the monotonic clock and waiting: `Duration`, `Stopwatch` (`Stopwatch.start()`), `since_start()`, `duration(…)`, `sleep`, `within`, `after` |
-| `std.datetime` | the calendar and the wall clock: `Instant`, `now()`, `Date`, `Time`, `DateTime`, `ZonedDateTime`, `TimeZone`, `Weekday`, `today(tz)`, `local()`, `zone_names()`, `tzdb_version()` |
+| `std.datetime` | the calendar and the wall clock: `Timestamp` (`Timestamp.now()`), `Date` (`Date.today(tz)`), `Time`, `DateTime`, `ZonedDateTime`, `TimeZone`, `Weekday`, `local()`, `zone_names()`, `tzdb_version()` |
 
 - **`time.now()` is removed.** Today it reads the monotonic clock. A call is a compile
   error whose fix names both replacements: `time.Stopwatch.start()` for timing and
-  `datetime.now()` for the date and time. Nothing that compiled before silently changes
+  `datetime.Timestamp.now()` for the date and time. Nothing that compiled before silently changes
   clocks.
-- `time.unix_ns()` is removed, with the fix `datetime.now().unix().ns()`, an `I128`
+- `time.unix_ns()` is removed, with the fix `datetime.Timestamp.now().unix().ns()`, an `I128`
   (`Int(…)` of it where an `Int` is wanted: the wall clock reads within 1677 to 2262,
   7.8). **[Rig]** It
-  stays until `datetime.now()` exists (section 11, phase 3), so that there is always a
+  stays until `datetime.Timestamp.now()` exists (section 11, phase 3), so that there is always a
   wall clock and every gate stays green.
 - A program that only sleeps or times does not load the calendar code.
-- Why not `Instant` in `std.time`: its `in_zone` returns a `std.datetime` type, and its
+- Why not `Timestamp` in `std.time`: its `in_zone` returns a `std.datetime` type, and its
   printing needs the calendar math, so the two modules would import each other.
 
 ---
@@ -314,7 +314,7 @@ What the smaller members give:
 |---|---|---|
 | `time.Duration` | An exact, signed length of time. | `SignedDuration` |
 | `time.Stopwatch` | A reading of the monotonic clock. | (Rust's `std::time::Instant`) |
-| `datetime.Instant` | An exact point on the shared timeline, in UTC. | `Timestamp` |
+| `datetime.Timestamp` | An exact point on the shared timeline, in UTC. | `Timestamp` |
 | `datetime.Date` | A day on the calendar. | `civil::Date` |
 | `datetime.Time` | A time of day on the clock face. | `civil::Time` |
 | `datetime.DateTime` | A date and a time of day, with **no zone**. | `civil::DateTime` |
@@ -398,7 +398,7 @@ Wherever a parameter is typed `Duration`, a call gives it in one of these forms.
   is rejected.
 - **No days or weeks.** `days:` or `weeks:` where a `Duration` is taken is a compile
   error. Its fix fits the place: `hours: 24` for a wait, `add(days:)` on a value with a
-  date, and `i.in_zone(tz).add(days: 1)!` for an `Instant`. A day is not always 24 hours,
+  date, and `i.in_zone(tz).add(days: 1)!` for a `Timestamp`. A day is not always 24 hours,
   and libraries that put 24-hour days on an exact length have shipped that bug: Java's
   `Duration.ofDays`, C#'s `TimeSpan.FromDays`, chrono's `Duration::days`. (The error
   fires only when the function called has no parameter of its own named `days`.)
@@ -554,7 +554,7 @@ back. It is today's `Instant`, renamed, and giving durations.
   `print` shows is not meaningful.
 - `time.since_start() -> Duration`: the time since the program started. Total.
 - Under the deterministic scheduler all of these are virtual.
-- A `Stopwatch` and an `Instant` are different types in different modules, so the two
+- A `Stopwatch` and a `Timestamp` are different types in different modules, so the two
   clocks cannot be mixed.
 
 ## 5.8 Waiting
@@ -613,7 +613,7 @@ counts.
     name, so `z.add(seconds: 0.5)!` or `z.add(duration: 0.5)!` is half a second,
     `z.add(hours: 2)!` is two hours, and `z.add(days: 1, hours: 2)!` is both; a stored
     period is spread, `z.add(..monthly, days: 3)!`.
-  - `Instant` and `Stopwatch`: `add(d: Duration)`, returning `Instant!` and
+  - `Timestamp` and `Stopwatch`: `add(d: Duration)`, returning `Timestamp!` and
     `Stopwatch!`.
   - `Time`: `add(d: Duration) -> Time`, total: it wraps (below).
   - The calendar keywords take an `Int`.
@@ -791,7 +791,7 @@ days = d1.days_since(d0.add(months: m)!)
 
 - **[Owner, 2026-11-22]** `a.since(b) -> Duration` is exact and total for any two
   values: a `Duration` holds the 20,000 years between the ends of the range (5.1). It
-  is defined on `Instant`, `DateTime`, `ZonedDateTime` and `Stopwatch`. For two
+  is defined on `Timestamp`, `DateTime`, `ZonedDateTime` and `Stopwatch`. For two
   `ZonedDateTime`s the zones may differ. For a `DateTime` every day is 24 hours.
 - A `Date` has no `since`, only the counts.
 - `Time.since` is the difference on the clock face and can be negative: 01:00 since
@@ -850,9 +850,9 @@ days = d1.days_since(d0.add(months: m)!)
       the next day: in Nuuk, from 2026-03-27T23:30 it gives the 29th.
     - `z.start_of_day()!.add(days: 1)!` is an hour late on a day that did not start at
       midnight: Havana on 2026-03-08, Beirut, Cairo, Santiago.
-- **`datetime.today(tz) -> Date`** is `datetime.now().in_zone(tz).date()`. Total.
+- **`datetime.Date.today(tz) -> Date`** is `datetime.Timestamp.now().in_zone(tz).date()`. Total.
 - **[Owner, 2026-11-22] The ends of each range by name:** `min()` and `max()` on
-  `Date`, `Time`, `DateTime`, `Instant` and `Duration`, each total, as Jiff's `MIN` and
+  `Date`, `Time`, `DateTime`, `Timestamp` and `Duration`, each total, as Jiff's `MIN` and
   `MAX` (Rig's types have no constants, so they are functions). A program that wants
   to saturate does so on purpose, where it can be seen:
   `d.add(days: n) catch datetime.Date.max()`.
@@ -875,17 +875,17 @@ days = d1.days_since(d0.add(months: m)!)
 - `round(…)` takes exactly one unit keyword and its increment, an `Int`:
   `round(minutes: 15)!`, `round(seconds: 1)!`. It is not a duration form, and a
   positional argument is a compile error.
-- **[Owner, 2026-11-22]** `round` and `floor` return `!` on `Duration`, `Instant`,
+- **[Owner, 2026-11-22]** `round` and `floor` return `!` on `Duration`, `Timestamp`,
   `DateTime` and `ZonedDateTime`, failing `.range` when the result leaves the range:
   9999-12-30T22:00:00.9Z rounded to the second is past the last instant. On a `Time`
   they are total.
-- `datetime.now().round(seconds: 1)!` is how an instant prints without a fraction.
+- `datetime.Timestamp.now().round(seconds: 1)!` is how an instant prints without a fraction.
 - **Which increments**, each from 1 to 1,000,000,000:
 
   | Type | Units | The increment |
   |---|---|---|
   | `Duration` | `ns:` to `hours:` | any |
-  | `Instant` | `ns:` to `hours:` | must divide 24 hours |
+  | `Timestamp` | `ns:` to `hours:` | must divide 24 hours |
   | `Time` | `ns:` to `hours:` | must divide the next larger unit and be smaller than it |
   | `DateTime`, `ZonedDateTime` | `ns:` to `hours:`, and `days: 1` | as for a `Time` |
 
@@ -898,8 +898,8 @@ days = d1.days_since(d0.add(months: m)!)
     through a `DateTime`.)
 - **Halves:** a `Duration` rounds a half away from zero (1.5 s to 2 s, -1.5 s to -2 s).
   The others round a half to the later value.
-  - **[Owner]** That includes an `Instant` before 1970. Jiff rounds an instant's half
-    away from 1970, so there one instant rounds differently as an `Instant` and as a
+  - **[Owner]** That includes a `Timestamp` before 1970. Jiff rounds an instant's half
+    away from 1970, so there one instant rounds differently as a `Timestamp` and as a
     `ZonedDateTime`.
 - **To `days: 1` on a `ZonedDateTime`**, the multiples are the starts of days (6.7):
   - `floor(days: 1)` is the latest start of a day at or before the value. That is
@@ -946,7 +946,7 @@ days = d1.days_since(d0.add(months: m)!)
 
 - The proleptic Gregorian calendar only. Year 0 exists and is 1 BCE, as in ISO 8601.
 - `Date`: -9999-01-01 to 9999-12-31.
-- `Instant`: -9999-01-02T01:59:59Z to 9999-12-30T22:00:00.999999999Z. It is narrower
+- `Timestamp`: -9999-01-02T01:59:59Z to 9999-12-30T22:00:00.999999999Z. It is narrower
   than the dates by 25:59:59 at each end, so that every instant has a date under every
   offset. In UTC the last instant is on 9999-12-30.
 - Leap seconds: `:60` in text is read as `:59`. Otherwise they are ignored, as in Unix
@@ -968,8 +968,8 @@ panics**, on any value.
   - `Duration.neg()` and `abs()` (the range is symmetric);
   - `i.in_zone(tz)` and `z.in_zone(tz)`, `d.at(t)`, `first_of_month()`,
     `last_of_month()`, `tz.offset_at(i)`;
-  - `Instant.from_unix_ns`, `unix()`, `unix_s()`, `unix_ms()`, `unix_us()` (7.8);
-  - `datetime.now()`, `datetime.today(tz)`, `time.Stopwatch.start()`, `TimeZone.utc()`,
+  - `Timestamp.from_unix_ns`, `unix()`, `unix_s()`, `unix_ms()`, `unix_us()` (7.8);
+  - `datetime.Timestamp.now()`, `datetime.Date.today(tz)`, `time.Stopwatch.start()`, `TimeZone.utc()`,
     `zone_names()`, `tzdb_version()`, `min()` and `max()`;
   - `format` with a string known at compile time (8.4), and `time.duration` of a form
     that cannot fail (5.2).
@@ -979,14 +979,14 @@ panics**, on any value.
     `DateTime.new`, every `parse`, `with`, `dt.in_zone`, `d.in_zone`, `nth_weekday`,
     `nth_weekday_of_month`, `TimeZone.named`, `TimeZone.parse`, `TimeZone.fixed`,
     `datetime.local`, `try_format`, `Duration.from_parts`, `Stopwatch.at`, and
-    `Instant.from_unix_s`, `from_unix_ms`, `from_unix_us`, `from_unix_float`;
+    `Timestamp.from_unix_s`, `from_unix_ms`, `from_unix_us`, `from_unix_float`;
     - `Date.new(year, month, day)`.
     - `Time.new(hour, minute, second, ns = 0)`, so `Time.new(8, 7, 3, ns: 500)` says
       nanoseconds.
     - `DateTime.new(year, month, day, hour = 0, minute = 0, second = 0, ns = 0)`.
     - `Time.new(23, 59, 60)` fails; only parsing reads `:60` as `:59`.
   - **arithmetic that can leave the range:** `add` on `Date`; `add`, `round` and
-    `floor` on `DateTime`, `Instant` and `ZonedDateTime`; `z.start_of_day()`;
+    `floor` on `DateTime`, `Timestamp` and `ZonedDateTime`; `z.start_of_day()`;
     `Stopwatch.add`; `Duration`'s `add`, `sub`, `times`, `div` (and `div(0)`),
     `round` and `floor`;
   - **a duration form given a number known only at run time** that can fail, folded
@@ -1004,7 +1004,7 @@ panics**, on any value.
   program's own source. The docs never show `d.add(days: n) ?? d`: it gives a wrong date
   without a word.
 - **The test.** No `panic(` appears in `std/time.rig` or `std/datetime/` (12).
-  `datetime.now()` reads an `Int` of nanoseconds, which lies within the range of
+  `datetime.Timestamp.now()` reads an `Int` of nanoseconds, which lies within the range of
   instants, so it is built with no fallback to panic in.
 
 ## 7.3 Sizes
@@ -1019,7 +1019,7 @@ Measured on a stand-in built with Rig.
 | `Time` | 8 |
 | `DateTime` | 12 |
 | `Duration` | 16: its whole seconds and its nanoseconds **[Owner, 2026-11-22]** |
-| `Instant` | 16 |
+| `Timestamp` | 16 |
 | `ZonedDateTime` | 24: its instant, its zone and its offset in seconds |
 
 - Except `Stopwatch`, none passes as a word: a type with its own `Print` never does
@@ -1070,7 +1070,7 @@ program, or a fixed offset. It never allocates and has no reference count.
   - a fixed zone: its offset, `-07:00`;
   - `utc()`: `UTC`.
   - This is what a `ZonedDateTime` prints in its brackets.
-- **`tz.offset_at(i: Instant) -> Duration`**, total.
+- **`tz.offset_at(i: Timestamp) -> Duration`**, total.
 - **Equality and hashing** [Jiff], measured:
 
   | Compared | Equal? |
@@ -1135,7 +1135,7 @@ program gives the same answer on every machine.
 - **In RFC 3339 and RFC 9557 text the offset is rounded to the minute** [Jiff]:
   `1968-02-01T23:15:00-00:45[Africa/Monrovia]`. When parsing, that rounded offset
   counts as agreeing with the zone.
-- **A trap** [Jiff], which the docs state: parsing such a string as an `Instant`
+- **A trap** [Jiff], which the docs state: parsing such a string as a `Timestamp`
   ignores the zone and uses the rounded offset, so it reads back 30 seconds off.
   Parsing it as a `ZonedDateTime` is exact, except at a repeated time whose two
   offsets have seconds, where the offset the text gives, rounded, is used as written
@@ -1192,7 +1192,7 @@ data's version. "A message" below means that documentation.
 
 ## 7.8 Instants
 
-- `datetime.now() -> Instant` reads the wall clock.
+- `datetime.Timestamp.now() -> Timestamp` reads the wall clock.
   - **[Owner]** It is the real clock under the deterministic scheduler too; only the
     monotonic clock is virtual there.
   - It is total: the clock reads an `Int` of nanoseconds since 1970, the years 1677 to
@@ -1202,11 +1202,11 @@ data's version. "A message" below means that documentation.
   form, so the maker sees the number and can refuse it:
 
   ```
-  Instant.from_unix_s(s: Int, ns: Int = 0) -> Instant!
-  Instant.from_unix_ms(ms: Int) -> Instant!
-  Instant.from_unix_us(us: Int) -> Instant!
-  Instant.from_unix_ns(ns: Int) -> Instant
-  Instant.from_unix_float(s: Float) -> Instant!
+  Timestamp.from_unix_s(s: Int, ns: Int = 0) -> Timestamp!
+  Timestamp.from_unix_ms(ms: Int) -> Timestamp!
+  Timestamp.from_unix_us(us: Int) -> Timestamp!
+  Timestamp.from_unix_ns(ns: Int) -> Timestamp
+  Timestamp.from_unix_float(s: Float) -> Timestamp!
   ```
 
   - `from_unix_s(s, ns: n)!` is `s` seconds and `n` nanoseconds after
@@ -1227,9 +1227,9 @@ data's version. "A message" below means that documentation.
     resolves only about 240 ns, so a finer time is given as `Int`s. Without this maker
     a program would write `Int(f)`, which panics on a NaN.
   - With constant arguments `from_unix_s`, `from_unix_ms` and `from_unix_us` take no
-    `!` (10.6): `Instant.from_unix_s(1_700_000_000)`.
+    `!` (10.6): `Timestamp.from_unix_s(1_700_000_000)`.
   - There is no `from_unix(<duration form>)`. A `Duration` value `d` is
-    `Instant.from_unix_s(d.seconds(), ns: d.subsec_ns())!`.
+    `Timestamp.from_unix_s(d.seconds(), ns: d.subsec_ns())!`.
 - **Reading a Unix time**, all total:
   - **`i.unix() -> Duration`**, exact at any instant, negative before 1970. Then
     `i.unix().seconds()`, or `.ns()` as an `I128`. `.seconds()` truncates toward
@@ -1261,11 +1261,11 @@ use std.text
 
 sub main()!
   s = text.parse_int("9300000000")!
-  i = datetime.Instant.from_unix_s(s)!
+  i = datetime.Timestamp.from_unix_s(s)!
   print(i, i.unix_s(), i.unix_ms())
-  print(datetime.Instant.from_unix_ns(-1))
-  print(datetime.Instant.from_unix_float(text.parse_float("1700000000.5")!)!)
-  print(datetime.Instant.from_unix_ms(s * 1_000_000) catch datetime.Instant.max())
+  print(datetime.Timestamp.from_unix_ns(-1))
+  print(datetime.Timestamp.from_unix_float(text.parse_float("1700000000.5")!)!)
+  print(datetime.Timestamp.from_unix_ms(s * 1_000_000) catch datetime.Timestamp.max())
 ```
 
 ```output
@@ -1291,7 +1291,7 @@ sub main()!
 | Type | `print` | `parse` |
 |---|---|---|
 | `Duration` | `1h 30m` (5.5) | ISO 8601 and the friendly grammar |
-| `Instant` | RFC 3339 with `Z`: `2026-11-17T15:07:03.512094Z` | RFC 3339 with any offset |
+| `Timestamp` | RFC 3339 with `Z`: `2026-11-17T15:07:03.512094Z` | RFC 3339 with any offset |
 | `Date` | `2026-11-17` | ISO 8601 |
 | `Time` | `08:07:03.512094` | ISO 8601 |
 | `DateTime` | `2026-11-17T08:07:03.512094` | ISO 8601 |
@@ -1312,9 +1312,9 @@ sub main()!
 
   | Text | Parsed as | Result |
   |---|---|---|
-  | `2024-03-10T03:30:00` | `Instant` | rejected: an instant needs an offset |
-  | `2024-03-10t03:30:00z`, `2024-03-10 03:30:00,5Z` | `Instant` | accepted |
-  | `…-06:00[America/Denver]` | `Instant` | accepted; the zone is ignored |
+  | `2024-03-10T03:30:00` | `Timestamp` | rejected: an instant needs an offset |
+  | `2024-03-10t03:30:00z`, `2024-03-10 03:30:00,5Z` | `Timestamp` | accepted |
+  | `…-06:00[America/Denver]` | `Timestamp` | accepted; the zone is ignored |
   | `2024-03-10T03:30:00[America/Denver]` | `ZonedDateTime` | accepted; resolved as in 6.5 |
   | `…-06:00[america/denver]` | `ZonedDateTime` | accepted; prints `[America/Denver]` |
   | `…-07:00[-07:00]`, `…[-0700]`, `…[-07]` | `ZonedDateTime` | accepted, as a fixed zone |
@@ -1341,7 +1341,7 @@ what Jiff does:
   Java's `LocalDateTime.parse` rejects such text; Python's `fromisoformat` keeps the
   offset.
 - Two cases above stay as Jiff has them. A date alone is a `DateTime` at midnight,
-  which loses nothing. An `Instant` ignores a zone in brackets, since the offset alone
+  which loses nothing. A `Timestamp` ignores a zone in brackets, since the offset alone
   fixes the instant; the cost is that it does not notice an offset that no longer fits
   its zone (8.3), which only `ZonedDateTime.parse` checks.
 
@@ -1360,12 +1360,12 @@ none. This is Rig's, not Jiff's. **[Judgment]**
 - Text ending in `Z` and no brackets is that instant, shown in `tz`.
 - Without a default, text with no zone in brackets is rejected.
 - **It does not convert.** To show an API's text in a user's zone:
-  `Instant.parse(s)!.in_zone(tz)`.
+  `Timestamp.parse(s)!.in_zone(tz)`.
   - So with Denver as the default, `…T15:07:03Z` is read and `…T15:07:03+00:00` is
     rejected, though they are one instant: the second states an offset, and it is not
     Denver's.
 - A zoned value that keeps the text's own offset as a fixed zone is not made in one
-  call in v1. It is `Instant.parse(s)!.in_zone(TimeZone.parse(offset)!)`, with the
+  call in v1. It is `Timestamp.parse(s)!.in_zone(TimeZone.parse(offset)!)`, with the
   offset cut from the text.
 
 ## 8.3 A stored string whose offset no longer fits its zone
@@ -1425,8 +1425,7 @@ A small strftime, with Jiff's meanings for each directive.
 
 # 9. Deviations from Jiff
 
-1. **Names:** `Instant` for `Timestamp`; one `Duration`; `Stopwatch` where Rust has
-   `std::time::Instant`.
+1. **Names:** one `Duration`; `Stopwatch` where Rust has `std::time::Instant`.
 2. **No span.** Calendar amounts are keywords, counts are `Int`s, and ISO durations
    with years, months, weeks or days are rejected (6.1).
 3. **Counts** walk forward from the earlier value and negate, where Jiff measures from
@@ -1445,7 +1444,7 @@ A small strftime, with Jiff's meanings for each directive.
 10. **Fixed zones** take whole minutes (7.4).
 11. **`TimeZone` hashes** (7.4), and **`Weekday` orders**, from Monday (4.1). Jiff's do
     neither.
-12. **`Instant.round`** takes a half to the later value before 1970 too (6.8).
+12. **`Timestamp.round`** takes a half to the later value before 1970 too (6.8).
 13. **`ZonedDateTime.parse(s, default_zone:)`** (8.2), and `Z` read by
     `TimeZone.parse` (7.4).
 14. **A round that passes midnight** carries into the next day in years at or below 0,
@@ -1665,7 +1664,7 @@ passes is rejected, as on any call that cannot fail.
 
 - **The makers listed:** `Date.new`, `Time.new`, `DateTime.new`, `TimeZone.fixed`,
   `TimeZone.named` with a string literal, `Duration.from_parts`,
-  `Instant.from_unix_s`, `from_unix_ms` and `from_unix_us`, and `time.duration` (5.2).
+  `Timestamp.from_unix_s`, `from_unix_ms` and `from_unix_us`, and `time.duration` (5.2).
   `parse` is not among them.
 - **A constant** is what Rig already computes as one (`cteval.constIntOf`,
   `cteval.foldFloat`, a string literal); the rule never asks a prover.
@@ -1888,6 +1887,9 @@ clamped month end.
 - **v3** (this file): a clean rewrite. What changed from v2:
   - `Instant` and `now()` moved to `std.datetime`, and `time.now()` is removed;
   - `Monotonic` replaces `Stopwatch` (Rig 0.6 took the name back, for the 1.0 API: `time.Stopwatch`, started by `Stopwatch.start()`);
+  - (Rig 0.6, for the 1.0 API: `Instant` is `Timestamp`, Jiff's name, read by
+    `Timestamp.now()`; `datetime.today(tz)` is `Date.today(tz)`; `z.instant()` is
+    `z.timestamp()`.)
   - spellings the language requires: `Date.new(…)!`, `time.duration(…)`,
     `TimeZone.utc()`, readers with parentheses;
   - counts are stated as Jiff computes them;

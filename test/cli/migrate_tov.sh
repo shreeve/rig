@@ -40,7 +40,7 @@ sub main()!
   t = datetime.Time.new(23, 0, 0)
   print(t.checked_add(time.duration(hours: 2)) catch t)
 EOF2
-# tools/migrate-0.6.py first gives it 0.6's names (`time.Stopwatch`), so
+# tools/migrate-0.6.py first gives it 0.6's names (`datetime.Timestamp`), so
 # the checker that drives migrate-tov.py reads it.
 python3 "$ROOT/tools/migrate-0.6.py" --apply prog.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" prog.rig >out.txt 2>&1 || fail "migrate: $(cat out.txt)"
@@ -50,10 +50,10 @@ grep -q '^  (d.add(days: 1) catch panic("d.add(days: 1) failed"))$' prog.rig || 
 grep -q '^  d.add(days: n)!$' prog.rig || fail "checked_add renamed, and given its !: $(cat prog.rig)"
 grep -q '^  Int(t.elapsed().ns())$' prog.rig || fail "the I128 read as an Int: $(cat prog.rig)"
 grep -q '^  print(next(d), later(d, 2)!, d.add(months: 1)!)$' prog.rig || fail "add given !: $(cat prog.rig)"
-grep -q '^  i = datetime.Instant.from_unix_s(1_700_000_000)$' prog.rig || fail "a constant maker without !: $(cat prog.rig)"
-grep -q '^  j = datetime.Instant.from_unix_ms(-1500)$' prog.rig || fail "from_unix(ms:): $(cat prog.rig)"
-grep -q '^  k = datetime.Instant.from_unix_ns(7)$' prog.rig || fail "from_unix(ns:): $(cat prog.rig)"
-grep -q '^  h = datetime.Instant.from_unix_float(1.5)!$' prog.rig || fail "from_unix of a Float: $(cat prog.rig)"
+grep -q '^  i = datetime.Timestamp.from_unix_s(1_700_000_000)$' prog.rig || fail "a constant maker without !: $(cat prog.rig)"
+grep -q '^  j = datetime.Timestamp.from_unix_ms(-1500)$' prog.rig || fail "from_unix(ms:): $(cat prog.rig)"
+grep -q '^  k = datetime.Timestamp.from_unix_ns(7)$' prog.rig || fail "from_unix(ns:): $(cat prog.rig)"
+grep -q '^  h = datetime.Timestamp.from_unix_float(1.5)!$' prog.rig || fail "from_unix of a Float: $(cat prog.rig)"
 grep -q 'span(time.duration(minutes: n)!)' prog.rig || fail "the form made visibly: $(cat prog.rig)"
 grep -q 'time.duration(ms: 250).times(2)!' prog.rig || fail "Duration.times given !: $(cat prog.rig)"
 # The time's checked_add, left for a person, is the one line it does not fix.

@@ -2482,7 +2482,7 @@ pub const Checker = struct {
         /// and `per:` (`sema.duration.waits`).
         waits: bool = false,
         /// The callee adds a duration to a value with no calendar,
-        /// `datetime.Instant`'s `add`, so the fix for `days:` names a
+        /// `datetime.Timestamp`'s `add`, so the fix for `days:` names a
         /// zone (`sema.duration.zoneless`).
         zoneless: bool = false,
         /// The callee is std.datetime's, whose failures are its

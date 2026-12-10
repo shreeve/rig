@@ -174,6 +174,9 @@ EOF
 python3 "$ROOT/tools/migrate-datetime.py" only.rig >out5.txt 2>&1 || fail "migrate only.rig: $(cat out5.txt)"
 expect_eq "$(head -2 only.rig)" "use std.datetime
 use std.os" "use std.time, naming nothing now, dropped"
+# tools/migrate-0.6.py gives each program 0.6's names
+# (`datetime.Timestamp.now()`) before it runs.
+python3 "$ROOT/tools/migrate-0.6.py" --apply only.rig wall.rig >m06-wall.txt 2>&1 || fail "migrate-0.6: $(cat m06-wall.txt)"
 out=$("$RIG" run only.rig 2>&1) || fail "only.rig after: $out"
 expect_eq "$out" "true" "only.rig prints what it printed"
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" wall.rig >tov-wall.rig.txt 2>&1 || fail "migrate-tov: $(cat tov-wall.rig.txt)"
@@ -192,6 +195,7 @@ python3 "$ROOT/tools/migrate-datetime.py" alias.rig >out6.txt 2>&1 || fail "migr
 grep -q '^  print(dt.now().unix().ns() > 0, dt.Instant.from_unix(0))$' alias.rig || fail "the alias not used: $(cat alias.rig)"
 expect_eq "$(head -1 alias.rig)" "use std.datetime as dt" "use std.datetime as dt kept"
 grep -q 'use std.time' alias.rig && fail "use std.time as t, naming nothing now, kept: $(cat alias.rig)"
+python3 "$ROOT/tools/migrate-0.6.py" --apply alias.rig >m06-alias.txt 2>&1 || fail "migrate-0.6: $(cat m06-alias.txt)"
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" alias.rig >tov-alias.rig.txt 2>&1 || fail "migrate-tov: $(cat tov-alias.rig.txt)"
 out=$("$RIG" run alias.rig 2>&1) || fail "alias.rig after: $out"
 expect_eq "$out" "true 1970-01-01T00:00:00Z" "alias.rig prints what it printed"

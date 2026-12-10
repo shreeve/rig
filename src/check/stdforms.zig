@@ -2242,14 +2242,14 @@ pub fn calendarHours(self: *Checker, value: Sexp, per: i64) Error![]const u8 {
 /// `days:` or `weeks:` where a duration is taken, said once for the
 /// call with the fix for every unit its `keyword` arguments give: the
 /// days, the weeks and any `hours:` become one `hours:` where the first
-/// of them stood (`calendarHours`), the other units as written. On an
-/// `Instant`'s `add` or `checked_add` (`zoneless`, its name) a day on
+/// of them stood (`calendarHours`), the other units as written. On a
+/// `Timestamp`'s `add` or `checked_add` (`zoneless`, its name) a day on
 /// the clock is a zone's, which the message says before the exact
 /// hours.
 pub fn calendarKeyword(self: *Checker, at: Sexp, kname: []const u8, keyword: []const Sexp, zoneless: ?[]const u8) Error!void {
     const days = std.mem.eql(u8, kname, "days");
     if (zoneless) |method| {
-        try self.errAt(at, "an `Instant` has no calendar, so `{s}` takes no `{s}:`: a {s} on the clock is a zone's; write `{s}`, exactly {d} hours {s}", .{ method, kname, if (days) "day" else "week", try calendarFix(self, keyword), @as(i64, if (days) 24 else 168), if (days) "a day" else "a week" });
+        try self.errAt(at, "a `Timestamp` has no calendar, so `{s}` takes no `{s}:`: a {s} on the clock is a zone's; write `{s}`, exactly {d} hours {s}", .{ method, kname, if (days) "day" else "week", try calendarFix(self, keyword), @as(i64, if (days) 24 else 168), if (days) "a day" else "a week" });
         return;
     }
     try self.errAt(at, "a duration takes no `{s}:`, since a day is not always 24 hours: write `{s}`, exactly {d} hours {s}", .{ kname, try calendarFix(self, keyword), @as(i64, if (days) 24 else 168), if (days) "a day" else "a week" });

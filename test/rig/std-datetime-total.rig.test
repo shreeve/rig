@@ -57,7 +57,7 @@ test "the last instant rounded to the second fails", '''
   datetime.Error.range
   9999-12-30T22:00:00Z
 '''
-  hi = datetime.Instant.parse("9999-12-30T22:00:00.9Z")!
+  hi = datetime.Timestamp.parse("9999-12-30T22:00:00.9Z")!
   hi.round(seconds: 1) catch |e| print(e)
   print(hi.floor(seconds: 1)!)
 
@@ -83,7 +83,7 @@ test "readers and counts at the ends of the range", '''
   t = datetime.Time.min()
   u = datetime.Time.max()
   print(t.hour(), t.minute(), t.second(), t.nanosecond(), u.hour(), u.minute(), u.second(), u.nanosecond())
-  print(lo < hi, datetime.DateTime.min() < datetime.DateTime.max(), datetime.Instant.min() < datetime.Instant.max(), time.Duration.min() < time.Duration.max(), t < u)
+  print(lo < hi, datetime.DateTime.min() < datetime.DateTime.max(), datetime.Timestamp.min() < datetime.Timestamp.max(), time.Duration.min() < time.Duration.max(), t < u)
 
 test "calls past the ends fail with their member", '''
   datetime.Error.range
@@ -107,9 +107,9 @@ test "calls past the ends fail with their member", '''
   datetime.Date.max().nth_weekday(1, .monday) catch |e| print(e)
   datetime.DateTime.max().add(ns: 1) catch |e| print(e)
   datetime.DateTime.max().round(ns: 2) catch |e| print(e)
-  datetime.Instant.max().add(ns: 1) catch |e| print(e)
-  datetime.Instant.min().add(ns: -1) catch |e| print(e)
-  datetime.Instant.min().floor(hours: 24) catch |e| print(e)
+  datetime.Timestamp.max().add(ns: 1) catch |e| print(e)
+  datetime.Timestamp.min().add(ns: -1) catch |e| print(e)
+  datetime.Timestamp.min().floor(hours: 24) catch |e| print(e)
   time.Duration.max().add(ns: 1) catch |e| print(e)
   time.Duration.min().sub(ns: 1) catch |e| print(e)
   time.Duration.max().times(k(2)) catch |e| print(e)
@@ -147,7 +147,7 @@ test "a duration form folded into a std call's failure", '''
   fun f(x: Float) -> Float
     x
 
-  i = datetime.Instant.parse("2026-11-17T15:07:03Z")!
+  i = datetime.Timestamp.parse("2026-11-17T15:07:03Z")!
   print(i.add(minutes: k(1))!)
   i.add(minutes: k(Int.max)) catch |e| print(e)
   i.add(seconds: f(Float.nan())) catch |e| print(e)
@@ -270,9 +270,9 @@ test "a Float converts from its exact value", '''
 
   print(time.duration(f(384.2288151825))!)
   print(time.duration(f(-7.7908689055))!)
-  print(datetime.Instant.from_unix_float(f(384.2288151825))!, datetime.Instant.from_unix_float(f(-7.7908689055))!, datetime.Instant.from_unix_float(f(117.3938152355))!)
+  print(datetime.Timestamp.from_unix_float(f(384.2288151825))!, datetime.Timestamp.from_unix_float(f(-7.7908689055))!, datetime.Timestamp.from_unix_float(f(117.3938152355))!)
   time.duration(f(1e300)) catch |e| print(e)
-  datetime.Instant.parse("2026-01-01T00:00:00Z")!.add(f(1e300)) catch |e| print(e)
+  datetime.Timestamp.parse("2026-01-01T00:00:00Z")!.add(f(1e300)) catch |e| print(e)
 
 fail "a removed checked_ method names its replacement", "3:3: no method `checked_add` on type `Date`; it is `add(...)!`, which fails past the range", "4:3: no method `checked_times` on type `Duration`; it is `times(...)!`, which fails past the range"
   d = datetime.Date.new(2026, 1, 1)
