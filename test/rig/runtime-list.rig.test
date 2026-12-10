@@ -911,7 +911,7 @@ test "index_of in a generic function bounded by Eq", "2 0"
   !ss.push(String("a"))
   print(find_in(?xs, 1), find_in(?ss, "a"))
 
-fail "index_of needs elements == compares", "9:10: `index_of[F]` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
+fail "index_of needs elements == compares", "9:10: `List.index_of` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
   obj F
     f: fun(Int) -> Int
 
@@ -922,7 +922,17 @@ fail "index_of needs elements == compares", "9:10: `index_of[F]` cannot use `T =
   !fs.push(F(f: id))
   print(fs.index_of(F(f: id)) ?? -1)
 
-fail "index_of in a generic body is checked per instance", "12:7: `index_of[F]` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
+fail "contains needs elements == compares, on an array too", "8:10: `List.contains` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
+  obj F
+    f: fun(Int) -> Int
+
+  fun id(x: Int) -> Int
+    x
+
+  fs = [F(f: id)]
+  print(fs.contains(F(f: id)))
+
+fail "index_of in a generic body is checked per instance", "12:7: `List.index_of` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
   obj F
     f: fun(Int) -> Int
 

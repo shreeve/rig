@@ -10718,11 +10718,24 @@ pub fn cannotDo(api: Api) []const u8 {
 /// (`lack`), at `at`.
 pub fn reportLack(ctx: *SemContext, at: u32, of: InstanceRoot, pname: []const u8, arg: TypeId, api: Api, lack: Lack) std.mem.Allocator.Error!void {
     const a = ctx.arena.allocator();
-    const inst = try rootName(ctx, of);
+    const inst = if (api == .Eq) (try preludeComparer(ctx, of)) orelse try rootName(ctx, of) else try rootName(ctx, of);
     const aname = try formatType(ctx, arg);
     if (lack.own_eq) return ctx.err(at, "`{s}` cannot use `{s} = {s}`: {s}", .{ inst, pname, aname, try ownEqUnhashed(ctx, lack.ty) });
     const fix = if (api == .Ord and isFloatType(ctx, lack.ty)) floatOrderFix(ctx, of) else "";
     try ctx.err(at, "`{s}` cannot use `{s} = {s}`: `{s}` {s}{s}{s}", .{ inst, pname, aname, aname, cannotDo(api), try lackDetail(ctx, a, arg, api, lack), fix });
+}
+
+/// A List method of std's prelude that compares elements with `==`,
+/// `xs.index_of(x)` and `xs.contains(x)`, as an error names it: by the
+/// method the program called, `List.index_of`, and not by an instance
+/// it never spelled, `index_of[F]`. Null for any other instance.
+fn preludeComparer(ctx: *SemContext, of: InstanceRoot) std.mem.Allocator.Error!?[]const u8 {
+    const f = switch (of) {
+        .func => |f| f,
+        .type => return null,
+    };
+    if (f.params.len == 0 or !isPrelude(homeOf(ctx, f.params[0]))) return null;
+    return try std.fmt.allocPrint(ctx.arena.allocator(), "List.{s}", .{f.name});
 }
 
 /// Why `ty` lacks `api` (`lack`), for the end of an error: the fix for a
