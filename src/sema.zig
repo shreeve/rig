@@ -15606,8 +15606,13 @@ const TypePrinter = struct {
         const other = p.ctx.foreign_semas.get(module_id) orelse return "<imported>";
         if (sym_id >= other.symbols.items.len) return "<imported>";
         const name = other.symbols.items[sym_id].name;
-        // A built-in type written in Rig is named with no module.
-        if (std.mem.eql(u8, other.name, "std." ++ rig.builtin_module_name)) return name;
+        // A built-in type written in Rig is named with no module; one no
+        // program names, an iterator a prelude method gives (`Words`),
+        // with its module, apart from a program's own type of the name.
+        if (std.mem.eql(u8, other.name, "std." ++ rig.builtin_module_name)) {
+            if (p.marked or rig.builtinTypeBit(name) != 0) return name;
+            return p.a.print("{s}.{s}", .{ other.name, name });
+        }
         for (p.ctx.imports) |imp| {
             if (imp.module_id == module_id) return p.a.print("{s}.{s}", .{ imp.local_name, name });
         }

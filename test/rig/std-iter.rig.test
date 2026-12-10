@@ -282,7 +282,7 @@ fail "a box meets no Iter bound", "`show[^Down]` cannot use `I = ^Down`: `^Down`
   w = ^Down(n: 2)
   show(!w)
 
-fail "a box of an iterator no name reaches meets no Iter bound", "`show[^Words]` cannot use `I = ^Words`: `^Words` is no iterator: a box holds an iterator but is none itself, and no name reaches this one's type: pass the iterator itself, unboxed", errors: 1
+fail "a box of an iterator no name reaches meets no Iter bound", "`show[^std.prelude.Words]` cannot use `I = ^std.prelude.Words`: `^std.prelude.Words` is no iterator: a box holds an iterator but is none itself, and no name reaches this one's type: pass the iterator itself, unboxed", errors: 1
   sub show[I: Iter](a: !I)
     print((!a).count())
 
