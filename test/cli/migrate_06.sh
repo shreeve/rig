@@ -555,3 +555,141 @@ expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`
 expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused none -1 true Job.late FileError" "the migrated error sets program"
 again3=$(python3 "$M" r3 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again3" "0 files would change" "a second run over round three changes nothing"
+
+# Round four: time's names. `time.monotonic()` is `time.Stopwatch.start()`
+# and `time.Monotonic` is `time.Stopwatch` (`at` moves with the type;
+# `since`, `add`, and `<` stay), by the name the `use` binds. `TimeError`
+# and `DateTimeError` are their modules' `Error`, qualified or bare, and
+# plain `Error` inside std.time and the files of std.datetime.
+mkdir -p r4/std/datetime
+cat >r4/clock.rig <<'EOF'
+use std.datetime as dt
+use std.time
+use std.time as clock
+
+fun waited(start: time.Monotonic) -> Bool
+  start.elapsed() >= time.duration(0)
+
+fun bad(e: TimeError) -> Bool
+  e == time.TimeError.range
+
+sub main()
+  start = time.monotonic()
+  later = clock.monotonic()
+  z = clock.Monotonic.at(0) catch start
+  d: DateTimeError = .invalid
+  f: dt.DateTimeError? = none
+  print(waited(start), later.since(z) >= time.duration(0), start < later or true, bad(.range), d, f, "time.monotonic()")
+  # time.Monotonic in a comment stays
+  print(`{waited(time.monotonic())} time.monotonic()`)
+EOF
+cat >want-clock.rig <<'EOF'
+use std.datetime as dt
+use std.time
+use std.time as clock
+
+fun waited(start: time.Stopwatch) -> Bool
+  start.elapsed() >= time.duration(0)
+
+fun bad(e: time.Error) -> Bool
+  e == time.Error.range
+
+sub main()
+  start = time.Stopwatch.start()
+  later = clock.Stopwatch.start()
+  z = clock.Stopwatch.at(0) catch start
+  d: dt.Error = .invalid
+  f: dt.Error? = none
+  print(waited(start), later.since(z) >= time.duration(0), start < later or true, bad(.range), d, f, "time.monotonic()")
+  # time.Monotonic in a comment stays
+  print(`{waited(time.Stopwatch.start())} time.monotonic()`)
+EOF
+cat >r4/bare.rig <<'EOF'
+fun f(e: TimeError, g: DateTimeError) -> Bool
+  true
+EOF
+printf '' >r4/std/prelude.rig
+cat >r4/std/time.rig <<'EOF'
+pub error TimeError
+  range
+
+pub obj Monotonic
+  n: Int
+
+pub fun at(n: Int) -> Int!TimeError
+  return TimeError.range if n < 0
+  n
+EOF
+cat >r4/std/datetime/calendar.rig <<'EOF'
+use std.time
+
+pub error DateTimeError
+  range
+
+pub fun check(n: Int)!(DateTimeError | time.TimeError)
+  return DateTimeError.range if n < 0
+EOF
+cat >r4/member.rig <<'EOF'
+use std.time.Monotonic
+
+sub main()
+  print(Monotonic.at(0))
+EOF
+cat >r4/local.rig <<'EOF'
+use std.time
+
+fun f(time: Int) -> Int
+  time
+
+sub main()
+  s = time.monotonic()
+  print(f(1), s.elapsed() >= time.duration(0))
+EOF
+cat >r4/kept.rig <<'EOF'
+use std.time
+
+sub main()
+  s = time.monotonic() # migrate: keep
+  t = time.monotonic()
+  print(s < t or true)
+EOF
+cat >r4/doc.md <<'EOF'
+`time.monotonic()` read the clock, as prose.
+
+```rig
+use std.datetime
+
+sub main()
+  e: datetime.DateTimeError = .range
+  print(e)
+```
+EOF
+cat >r4/cases.rig.test <<'EOF'
+use std.time
+
+test "a stopwatch", "true"
+  s = time.monotonic()
+  print(s.elapsed() >= time.duration(0))
+
+fail "an error set", "datetime"
+  e: DateTimeError = .range
+EOF
+out4=$(python3 "$M" --apply r4 2>&1)
+cmp -s r4/clock.rig want-clock.rig || fail "r4/clock.rig: $(diff r4/clock.rig want-clock.rig)"
+expect_eq "$(cat r4/bare.rig)" "$(printf 'use std.datetime\nuse std.time\n\nfun f(e: time.Error, g: datetime.Error) -> Bool\n  true')" "bare sets get their modules"
+expect_eq "$(cat r4/std/time.rig)" "$(printf 'pub error Error\n  range\n\npub obj Monotonic\n  n: Int\n\npub fun at(n: Int) -> Int!Error\n  return Error.range if n < 0\n  n')" "inside std.time, its set is Error"
+expect_eq "$(cat r4/std/datetime/calendar.rig)" "$(printf 'use std.time\n\npub error Error\n  range\n\npub fun check(n: Int)!(Error | time.Error)\n  return Error.range if n < 0')" "inside std.datetime's files, its set is Error"
+expect_has "$out4" "MANUAL r4/member.rig:1: \`use std.time.Monotonic\` names no module: write \`use std.time\`, then \`time.Stopwatch\`" "a use of Monotonic"
+expect_has "$out4" "CHECK r4/local.rig:7: \`time.Stopwatch.start\` is std's only where no local or parameter \`time\` is in scope" "a parameter named time"
+expect_has "$(cat r4/local.rig)" "  s = time.Stopwatch.start()" "rewritten under a CHECK"
+expect_has "$(cat r4/kept.rig)" "  s = time.monotonic() # migrate: keep" "a kept line"
+expect_has "$(cat r4/kept.rig)" "  t = time.Stopwatch.start()" "a line not kept"
+expect_has "$(cat r4/doc.md)" "\`time.monotonic()\` read the clock, as prose." "prose left as it is"
+expect_has "$(cat r4/doc.md)" "  e: datetime.Error = .range" "a rig block"
+expect_has "$(cat r4/cases.rig.test)" "  s = time.Stopwatch.start()" "a case under a margin use"
+expect_has "$(cat r4/cases.rig.test)" $'fail "an error set", "datetime"\n  use std.datetime\n\n  e: datetime.Error = .range' "a case gets its own use std.datetime"
+(cd r4 && "$RIG" run clock.rig) >run-clock.txt 2>&1 || fail "r4/clock.rig: $(cat run-clock.txt)"
+expect_eq "$(cat run-clock.txt)" "true true true true datetime.Error.invalid none time.monotonic()
+true time.monotonic()" "the migrated clock program"
+again4=$(python3 "$M" r4 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again4" "0 files would change" "a second run over round four changes nothing"
