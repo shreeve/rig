@@ -1180,7 +1180,8 @@ language changes: a program calls them as any method, `s.trim()`,
   written through the hidden object, self first,
   `__rig_prelude.__rig_String.trim(s)` (`Parser.preludeCalls`); a
   write view that a `?@` method reads, `s: !String`, is passed as
-  `?s`, as an object's method reads one (`PreludeCall.read_self`). It is an
+  `?s`, as an object's method reads one (`PreludeCall.read_self`), and
+  a write slice, `xs: ![]T`, as the slice. It is an
   ordinary call of another module's function: bounds, arguments,
   ownership, lowering, and emit read it as one, and so it emits as the
   same function in a std module would, its name aside. Inside the

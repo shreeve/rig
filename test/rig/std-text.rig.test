@@ -1244,6 +1244,26 @@ test "a write view's text methods read it", '''
   show(!s, !xs)
   print(s)
 
+test "a write slice's and a write array's join read them", '''
+  1+2+3 x-y 4,5
+'''
+  # A write view of a slice is read as the slice it is, and one of an
+  # array as the array.
+
+  fun joined(xs: ![]Int, ws: ![]String, arr: ![2]Int) -> String
+    String(xs.join("+"), " ", ws.join("-"), " ", arr.join(","))
+
+  a = [1, 2, 3]
+  w = List[String]()
+  !w.push(String("x"))
+  !w.push(String("y"))
+  r = [4, 5]
+  print(joined(!a[..], !w[..], !r))
+
+fail "a byte's method on text or an Int says to make the byte", "2:11: type `Static` has no method `is_ascii_space`; it is a method of a byte, a `U8`: write `U8(' ').is_ascii_space()`", "2:32: type `Int` has no method `is_ascii_digit`; it is a method of a byte, a `U8`: write `U8(55).is_ascii_digit()`", errors: 2
+  # `' '` alone is text and `55` an `Int`.
+  print(' '.is_ascii_space(), 55.is_ascii_digit())
+
 fail "text's old names say the method", "4:12: no member `find` in module `text`; it is a method of the text, with no `use`: `s.index_of(x)`", "4:31: no member `find_last` in module `text`; it is a method of the text, with no `use`: `s.last_index_of(x)`", "5:12: no member `upper_case` in module `text`; it is a method of the text, with no `use`: `s.ascii_upper()`", "5:32: no member `lower_case` in module `text`; it is a method of the text, with no `use`: `s.ascii_lower()`", "6:12: no member `join` in module `text`; it is a method of the List of parts, with no `use`: `parts.join(sep)`", "7:12: no member `to_upper` in module `text`; it is a method of the byte, with no `use`: `b.ascii_upper()`", "7:30: no member `to_lower` in module `text`; it is a method of the byte, with no `use`: `b.ascii_lower()`", "7:48: no member `is_digit` in module `text`; it is a method of the byte, with no `use`: `b.is_ascii_digit()`", "7:66: no member `is_alpha` in module `text`; it is a method of the byte, with no `use`: `b.is_ascii_alpha()`", "7:84: no member `is_space` in module `text`; it is a method of the byte, with no `use`: `b.is_ascii_space()`", "8:6: no member `push_rune` in module `utf8`; it is a method of the String, with no `use`: `!s.append_rune(r)`", "9:15: no member `runes` in module `utf8`; it is a method of the text, with no `use`: `s.runes()`", "10:11: no type `Runes` in module `utf8`; it is what `s.runes()` gives, which a program walks with `for` and does not name", errors: 13
   # The names 0.6 moved to methods say which method to call.
   s = String("ab")
