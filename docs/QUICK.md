@@ -212,7 +212,8 @@ back, across from `prev`.
 read parameter (`print(w[1..3])`);
 `String(a, b)` builds text the same way, and text has its methods with
 no `use`: `s.trim()`, `s.contains(x)`, `for part in s.split(",")`,
-`s.replace(old, new)`; `$size(T)`, `$align(T)`, and
+`s.index_of(x)`, `s.replace(old, new)`, and a List's `parts.join(", ")`;
+`$size(T)`, `$align(T)`, and
 `$name(T)` describe a type, and `$embed("data.bin")` is a file's bytes,
 read when the program is compiled.
 

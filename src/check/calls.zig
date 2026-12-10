@@ -376,7 +376,14 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     }
     const id = call.list.id;
     for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
-    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null });
+    // A write view is read as the value is: the call takes `?s`. A write
+    // slice is read as the slice it is, as it passes where a List
+    // method's `[]T` is taken; `?xs` would be a view of the place.
+    const read_self = mode == .read and switch (self.ctx.types.get(obj_ty)) {
+        .write_view => |inner| self.ctx.types.get(inner) != .slice,
+        else => false,
+    };
+    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null, .read_self = read_self });
     return self.t().unknown_id;
 }
 
@@ -422,6 +429,16 @@ pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.
 
 /// The "did you mean" of a method not found, `near`'s: the field
 /// `len`, read with no call (`xs.len`), or a method.
+/// A byte's method called on text or an `Int`, `' '.is_ascii_space()` or
+/// `55.is_ascii_digit()`: `' '` alone is text and `55` an `Int`, so the
+/// hint makes the byte.
+fn byteHint(self: *Checker, obj: Sexp, peeled: TypeId, method: []const u8) Error!?[]const u8 {
+    const s = self.t();
+    const text_or_int = peeled == s.static_id or peeled == s.int_id or self.ctx.types.get(peeled) == .int_literal;
+    if (!text_or_int or sema.preludeMethod(self.ctx, .u8, method) == null) return null;
+    return try self.ctx.arena.allocator().print("; it is a method of a byte, a `U8`: write `U8({s}).{s}()`", .{ try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method });
+}
+
 fn methodHint(self: *Checker, obj: Sexp, near: sema.Suggest) Error![]const u8 {
     const best = near.best orelse return "";
     if (!std.mem.eql(u8, best, "len")) return near.hint(self.ctx.arena.allocator());
@@ -4652,7 +4669,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         } else {
             var near: sema.Suggest = .{ .name = method };
             try builtinMembers(self, obj_ty, peeled, .method, &near);
-            try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try methodHint(self, obj, near) });
+            try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try byteHint(self, obj, peeled, method) orelse try methodHint(self, obj, near) });
         }
         return skipCall(self, args);
     };

@@ -36,17 +36,17 @@ called fun corpus() -> String
     !s.push(b)
   s
 
-# `find` of a 3-byte needle in windows of 32 bytes at scattered offsets:
+# `index_of` of a 3-byte needle in windows of 32 bytes at scattered offsets:
 # the short searches of a tokenizer, some hits and some misses.
 called fun short(s: ?String, reps: Int) -> Int
   sum = 0
   for _ in 0..reps
     for i in 0..1000
       o = (i * 7919) % (s.len - 32)
-      sum += text.find(s[o..o + 32], "ing") ?? -1
+      sum += ?s[o..o + 32].index_of("ing") ?? -1
   sum
 
-# `find` of a newline from each line's start through 4 KiB: the walk of
+# `index_of` of a newline from each line's start through 4 KiB: the walk of
 # `s.lines()`.
 called fun line(s: ?String, reps: Int) -> Int
   sum = 0
@@ -54,26 +54,26 @@ called fun line(s: ?String, reps: Int) -> Int
     o = 0
     for _ in 0..1000
       o = 0 if o + 4096 > s.len else o
-      end = text.find(s[o..o + 4096], "\n") ?? 4096
+      end = ?s[o..o + 4096].index_of("\n") ?? 4096
       sum += end
       o += end + 1
   sum
 
-# `find` of a 12-byte needle that is not there, in windows of 4 KiB.
+# `index_of` of a 12-byte needle that is not there, in windows of 4 KiB.
 called fun medium(s: ?String, reps: Int) -> Int
   sum = 0
   for _ in 0..reps
     for i in 0..100
       o = (i * 7919) % (s.len - 4096)
-      sum += text.find(s[o..o + 4096], "HTMLElemqnt;") ?? -1
+      sum += ?s[o..o + 4096].index_of("HTMLElemqnt;") ?? -1
   sum
 
-# One `find` over the whole text of a needle that is not there.
+# One `index_of` over the whole text of a needle that is not there.
 called fun long(s: ?String, pat: ?String, reps: Int) -> Int
   sum = 0
   for _ in 0..reps
     hint.keep(?s)  # so no search is moved out of the loop
-    sum += text.find(s, pat) ?? -1
+    sum += s.index_of(pat) ?? -1
   sum
 
 # `count` of a word over the whole text.

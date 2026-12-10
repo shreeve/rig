@@ -94,12 +94,10 @@ else owns. A `Static` is text that lives for the whole program: a
 string literal is one.
 
 ```rig
-use std.text
-
 fun shout(s: ?String) -> String
   out = String()
   for b in s
-    !out.push(text.to_upper(b))
+    !out.push(b.ascii_upper())
   out
 
 sub main()
@@ -338,7 +336,7 @@ use std.utf8
 
 sub main()
   s = "h\u{e9}\u{1f600}"
-  for r in utf8.runes(s)
+  for r in s.runes()
     print(r, utf8.size(r))
   d = utf8.rune_after(s, 1)
   print(d.rune, d.size, utf8.rune_after(s, 1 + d.size).size)
@@ -386,7 +384,6 @@ units. A JavaScript editor or a TypeScript checker reports a column in
 units, and the program holding the UTF-8 bytes must translate:
 
 ```rig
-use std.text
 use std.utf16
 
 sub main()
@@ -394,7 +391,7 @@ sub main()
   at = utf16.byte_index(line, 3)
   print(line.len, utf16.unit_count(line), at)
   print(line[at..])
-  start = text.find(line, "price") ?? 0
+  start = line.index_of("price") ?? 0
   print(start, utf16.unit_count(line[..start]))
 ```
 
@@ -420,13 +417,11 @@ A word counter needs three of these. It folds case, turns everything
 that is not part of a word into a space, and splits on white space:
 
 ```rig
-use std.text
-
 fun fold(s: ?String) -> String
   out = String()
   for b in s
-    if text.is_alpha(b) or b == 0x27 or b >= 0x80
-      !out.push(text.to_lower(b))
+    if b.is_ascii_alpha() or b == 0x27 or b >= 0x80
+      !out.push(b.ascii_lower())
     else
       !out.push(0x20)
   out
@@ -464,13 +459,11 @@ The same `fold` makes a case-insensitive search. Fold both sides, then
 ask whether one contains the other:
 
 ```rig
-use std.text
-
 fun fold(s: ?String) -> String
   out = String()
   for b in s
-    if text.is_alpha(b) or b == 0x27 or b >= 0x80
-      !out.push(text.to_lower(b))
+    if b.is_ascii_alpha() or b == 0x27 or b >= 0x80
+      !out.push(b.ascii_lower())
     else
       !out.push(0x20)
   out
@@ -487,13 +480,13 @@ true false
 ```
 
 The first search finds `WORLD` in `Hello, World`. The second does not
-find `café` in `CafÉ`, because `to_lower` changes ASCII letters only. A
+find `café` in `CafÉ`, because `ascii_lower` changes ASCII letters only. A
 byte table cannot know that `É` and `é` are one letter in two cases.
 That needs Unicode's case data, which Rig does not ship.
 
-Other finders are the same shape. `text.find` and `find_last` return an
-`Int?`, `cut` splits around the first separator, and the methods of
-text, with no `use`, do the rest: `s.split(sep)` and `s.lines()` walk
+Other finders are the same shape. `s.index_of(x)` and `s.last_index_of(x)`
+return an `Int?`, `text.cut` splits around the first separator, and the
+other methods of text, with no `use`, do the rest: `s.split(sep)` and `s.lines()` walk
 the parts, and `s.trim()` takes ASCII white space off both ends.
 
 ## Width on a terminal
@@ -670,7 +663,7 @@ sub main()
 
 ## What is not there yet
 
-- No Unicode case mapping. `to_upper` and `to_lower` change ASCII only,
+- No Unicode case mapping. `ascii_upper` and `ascii_lower` change ASCII only,
   and `<` and `a.order(?b)` order text by its bytes.
 - No normalization. `é` as one rune and as two are different strings,
   as the program above showed.
@@ -684,7 +677,7 @@ sub main()
 - [The standard library: a tool in an afternoon](06-stdlib.md) builds a command-line tool from `std.os`, `std.file`,
   `std.json`, and `std.net`, using the text words from this chapter.
 - [Errors and optionals](03-errors.md) covers `Int?` and `Int!`, which
-  `text.find` and `text.parse_int` return.
+  `s.index_of(x)` and `text.parse_int` return.
 - [design/text.md](../design/text.md) is the design: the names, why
   text is built this way, and how other languages compare.
 - [STD.md](../STD.md#stdtext) lists every `std.text` function, and

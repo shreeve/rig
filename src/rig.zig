@@ -2874,7 +2874,11 @@ pub const BuiltinOwner = enum {
 /// it is checked again as a call through the prelude's hidden object
 /// (`Parser.preludeCalls`); `local` in the prelude itself, which names
 /// the object without its module.
-pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool };
+/// A call of a method the prelude declares on a built-in type
+/// (`Parser.preludeCalls`): `read_self` when it reads its self, `?@`,
+/// through a write view (`s: !String`), which the call it becomes takes
+/// as `?s`, as a method of an object reads one.
+pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false };
 
 /// The names of the methods `source`, std's prelude, declares on the
 /// built-in types (`BuiltinOwner`): a declaration at the left margin,
@@ -6171,7 +6175,8 @@ pub const Parser = struct {
     /// built-in type (`Checker.preludeMethod`), written as the call
     /// through the prelude's hidden object it is, self first as it was
     /// written: `s.trim()` is `__rig_prelude.__rig_String.trim(s)`,
-    /// `!xs.sort()` is `__rig_prelude.__rig_List.sort(!xs)`. Inside the
+    /// `!xs.sort()` is `__rig_prelude.__rig_List.sort(!xs)`, and of a
+    /// write view `s: !String`, `s.trim()` reads it, `trim(?s)`. Inside the
     /// prelude the object is its own, `__rig_String.trim(s)`. The call
     /// keeps its id, and the new nodes span its callee.
     pub fn preludeCalls(self: *Parser, slot: *const Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {
@@ -6196,7 +6201,8 @@ pub const Parser = struct {
             // Self is now an argument: a sigil before it is the
             // argument's, no self's.
             if (self.marked(.self_sigil, recv)) self.marks.getPtr(.self_sigil).unset(recv.list.id);
-            const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member, recv }, ir.Call.args(old) });
+            const arg = if (c.read_self) try self.base.newNode(.read, &.{recv}, self.span(recv)) else recv;
+            const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member, arg }, ir.Call.args(old) });
             slot.* = .{ .list = parser.List.withId(items, id) };
             return;
         };

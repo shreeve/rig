@@ -3,7 +3,7 @@
 test "utf8 zig", "0 834832 1601181413 1085834100", release: true
   # std.utf8 against Zig's std.unicode, recorded: tools/utf8_zig.zig reads
   # the same code points and strings with Zig's std.unicode and prints the
-  # digest this prints. Every code point is written by `push_rune` in
+  # digest this prints. Every code point is written by `append_rune` in
   # `size` bytes, its length and bytes taken into the digest, and read
   # back by `rune_after`, `rune_before`, and `rune_size`; `size` encodes
   # no surrogate and nothing past U+10FFFF. Every string of one or two
@@ -53,7 +53,7 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
         bad += 1 if utf8.size(c) != none else 0
         continue
       !out.clear()
-      utf8.push_rune(!out, c)
+      !out.append_rune(c)
       n = out.len
       take(!d, n)
       for x in out

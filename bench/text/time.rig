@@ -1,4 +1,4 @@
-# `time FILE`: the nanoseconds of one `text.find` for each case, the
+# `time FILE`: the nanoseconds of one `s.index_of` for each case, the
 # fastest of 5 runs of a loop long enough to time. A case searches a
 # window of FILE (the whole of it, or a short one from its middle) for a
 # needle cut from it at 1/16 of the way (an early hit) or 15/16 (a late
@@ -10,7 +10,6 @@
 use std.file
 use std.hint
 use std.os
-use std.text
 use std.time
 
 called fun case_ns(s: ?String, pat: ?String, reps: Int) -> Int
@@ -20,7 +19,7 @@ called fun case_ns(s: ?String, pat: ?String, reps: Int) -> Int
     t0 = time.Stopwatch.start()
     for _ in 0..reps
       hint.keep(?s)  # so no search is moved out of the loop
-      sum += text.find(s, pat) ?? 7
+      sum += s.index_of(pat) ?? 7
     ns = Int(t0.elapsed().ns())
     best = ns if ns < best else best
   print("") if sum == -1
@@ -45,7 +44,7 @@ sub main()
           pat = String()
           for j in 0..k
             !pat.push(1 if kind == "miss" and j == k / 2 else s[at + j])
-          found = text.find(s, pat) ?? -1
+          found = s.index_of(pat) ?? -1
           work = (s.len if found < 0 else found) + 64
           reps = 100000000 / work
           reps = 16 if reps < 16 else reps

@@ -14,7 +14,7 @@ sub main()!
   at = 0
   while at < data.len
     rest = ?data[at..]
-    eol = text.find(rest, "\n") ?? rest.len
+    eol = rest.index_of("\n") ?? rest.len
     fields = rest[..eol].split(" ")
     _ = !fields.next()
     cols = text.parse_int((!fields).next() ?? "")!

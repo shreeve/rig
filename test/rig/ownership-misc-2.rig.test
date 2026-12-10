@@ -748,13 +748,13 @@ test "temporary views in statement", '''
     ?s.n
 
   print(String("  padded  ").trim() == "padded")
-  n = text.find(?String("abc"), "b") ?? -1
+  n = String("abc").index_of("b") ?? -1
   a = "x"
   b = "yz"
   if String(a, b).starts_with("xy")
     print("starts", n)
   i = 0
-  while text.find(?String(i), "3") == none
+  while String(i).index_of("3") == none
     i += 1
   print(i, String(" v ").trim(), ?String("abcdef")[2..4])
   print(pick(?S(n: 4)) + 1, ?[1, 2, 3][1..])

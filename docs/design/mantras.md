@@ -102,7 +102,7 @@ whole value", not that the checker of that other name is too strict.
 
 **Queries name their answer.** `v.len`, `v.get(i)`, `x.to_bits()`.
 
-**A test reads as a question.** `text.is_digit(b)`, `q.is_empty()`.
+**A test reads as a question.** `b.is_ascii_digit()`, `q.is_empty()`.
 
 **A method, when the value is the subject.** `x.to_bits()`, not a
 builtin taking `x`.

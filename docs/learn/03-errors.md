@@ -30,11 +30,9 @@ names.
 answer is `none`:
 
 ```rig
-use std.text
-
 sub main()
   for line in ["port = 8080", "# a comment"]
-    at = text.find(line, "=")
+    at = line.index_of("=")
     print(at, at ?? -1, at == none)
 ```
 
@@ -43,7 +41,7 @@ sub main()
 none -1 true
 ```
 
-`text.find` returns an `Int?`: an `Int`, or `none`. `at ?? -1` is the
+`index_of` returns an `Int?`: an `Int`, or `none`. `at ?? -1` is the
 value inside `at`, or `-1` when there is none. `at == none` tests for
 absence.
 
@@ -51,10 +49,8 @@ An `Int?` is not an `Int`. Nothing about it can be used as a number
 until the program says what happens when it is `none`:
 
 ```rig reject
-use std.text
-
 sub main()
-  at = text.find("port = 8080", "=")
+  at = "port = 8080".index_of("=")
   print(at + 1)
 ```
 

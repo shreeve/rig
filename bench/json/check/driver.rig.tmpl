@@ -3,7 +3,6 @@
 # literals, and main loops over them). Prints each parse as the
 # canonical dump that bench/json/check/README.md describes.
 use std.json
-use std.text
 
 HEX = "0123456789abcdef"
 
@@ -47,7 +46,7 @@ sub run(name: Static, data: Static)
     dump(?d, !out)
   else
     # `json.Error.eof(at: 5)` as `error eof 5`.
-    open = text.find(?failed, "(") ?? 0
+    open = failed.index_of("(") ?? 0
     !out.add("error ", failed["json.Error.".len..open], " ", failed[open + 5..failed.len - 1], "\n")
   print(out)
 

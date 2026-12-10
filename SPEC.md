@@ -9282,7 +9282,7 @@ use std.text
 
 sub main()
   print(String("  padded  ").trim() == "padded")
-  n = text.find(?String("abc"), "b") ?? -1
+  n = String("abc").index_of("b") ?? -1
   if String("x", n).starts_with("x1")
     print("starts")
   kv_text = String("k=v")
