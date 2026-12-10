@@ -4646,7 +4646,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
             const sym = decl.symbol();
             var near = ExprCheck.memberSuggest(sym.fields orelse &.{}, method, .method);
             try builtinMembers(self, obj_ty, peeled, .method, &near);
-            const hint = sema.stdRenamed(decl.ctx, sym.name, method) orelse try methodHint(self, obj, near);
+            const hint = sema.stdRenamed(decl.ctx, sym.name, method) orelse (if (sema.listElem(self.ctx, peeled) != null) sema.listRenamed(method) else null) orelse try methodHint(self, obj, near);
             try self.err(pos, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), hint });
             try PatternCheck.noteDeclaredAt(self, decl);
         } else if (self.ctx.types.get(peeled) == .weak) {

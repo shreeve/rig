@@ -24,7 +24,6 @@ esac
 cat > cover.rig <<'RIG'
 use std.os
 use std.par
-use std.sort
 use std.task
 use std.text
 use std.time
@@ -48,7 +47,7 @@ fun cpu_sort() -> Int
   xs: List[Int] = List(capacity: 600000)
   for i in 0..600000
     !xs.push((i *% 2654435761) % 1000003)
-  sort.sort_by(!xs[..], |a, b|
+  !xs[..].sort_with(|a, b|
     x = 0
     for k in 0..20
       x += (a + k) % 7
@@ -62,7 +61,7 @@ fun cpu_intsort() -> Int
     xs: List[Int] = List(capacity: 1 << 22)
     for i in 0..1 << 22
       !xs.push((i *% 6364136223846793005 +% 1442695040888963407 + k) >> 20)
-    sort.sort(!xs[..])
+    !xs[..].sort()
     n += xs.len
   n
 

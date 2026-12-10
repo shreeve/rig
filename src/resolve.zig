@@ -5535,9 +5535,6 @@ const list_get: sema.Needs = .{ .t = .copies, .op = "copies an element out of a 
     .element_out = "read it in place with `v[i]`, or make a view of it with `?v[i]`",
 } };
 
-/// `xs.index_of(x)` compares each element with `x`.
-const list_index_of: sema.Needs = .{ .t = .equatable, .op = "==", .says = .{ .compares = {} } };
-
 /// `List.filled(n, x)` writes a copy of `x` into every element.
 const list_filled: sema.Needs = .{ .t = .copies, .op = "copies into every element of `List.filled` a value", .says = .{
     .into_elements = .{ .what = "`List.filled` copies its value into every element", .loop = "`for 0..n` with `!xs.push(+x)`" },
@@ -5638,12 +5635,10 @@ pub fn registerBuiltins(ctx: *SemContext, module_scope: ScopeId) Error!void {
             try method(ctx, "reserve", .write, &.{ write_self, ctx.types.int_id }, ctx.types.void_id, null),
             try method(ctx, "fit", .write, &.{write_self}, ctx.types.void_id, null),
             try method(ctx, "get", .read, &.{ read_self, ctx.types.int_id }, opt_t, &list_get),
-            // It compares, so it keeps nothing it is given.
-            copiesArgs(try method(ctx, "index_of", .read, &.{ read_self, try ctx.intern(.{ .read_view = t }) }, try ctx.intern(.{ .optional = ctx.types.int_id }), &list_index_of)),
             try method(ctx, "pop", .write, &.{write_self}, opt_t, null),
             try method(ctx, "insert", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, null),
             try method(ctx, "remove", .write, &.{ write_self, ctx.types.int_id }, t, null),
-            try method(ctx, "swap_remove", .write, &.{ write_self, ctx.types.int_id }, t, null),
+            try method(ctx, "swap_remove_at", .write, &.{ write_self, ctx.types.int_id }, t, null),
             try method(ctx, "resize", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, &list_resize),
             // It copies the elements, plain data, so the List keeps no
             // view of its source.
@@ -6129,7 +6124,7 @@ fn registerTable(ctx: *SemContext, module_scope: ScopeId, name: []const u8, is_m
             try tableMethod(ctx, "value_mut", .write, &.{ write_self, int }, write_v),
             try tableMethod(ctx, "put", .write, &.{ write_self, k, v }, boolean),
             try tableMethod(ctx, "replace", .write, &.{ write_self, k, v }, opt_v),
-            try tableMethod(ctx, "put_new", .write, &.{ write_self, k, v }, boolean),
+            try tableMethod(ctx, "put_if_absent", .write, &.{ write_self, k, v }, boolean),
             // The unordered table's `ensure` gives a view of the value where
             // its probe found or put the key, and writes the count to the
             // HashMap's `len` only for a new one (`notFromLen`); the ordered
@@ -6240,7 +6235,7 @@ test "builtins: registered with methods" {
     try registerBuiltins(&ctx, scope);
     const list = ctx.lookup(scope, "List").?;
     try std.testing.expectEqual(ctx.builtins.list, ctx.ref(list));
-    try std.testing.expectEqual(@as(usize, 15), ctx.symbols.items[list].fields.?.len);
+    try std.testing.expectEqual(@as(usize, 14), ctx.symbols.items[list].fields.?.len);
     try std.testing.expect(ctx.lookup(scope, "T") == null);
 }
 
@@ -6257,10 +6252,9 @@ test "builtins: a method that declares needs is a generic type's, with a T" {
         try std.testing.expect(sym.type_params != null and sym.type_params.?.len >= 1);
         declared += 1;
     };
-    // `Cell.get`, `List.get`, `List.index_of`, `List.filled`,
-    // `List.resize`, `List.extend`, `List.extend_from_bytes`,
-    // `Signal.get`.
-    try std.testing.expectEqual(@as(usize, 8), declared);
+    // `Cell.get`, `List.get`, `List.filled`, `List.resize`,
+    // `List.extend`, `List.extend_from_bytes`, `Signal.get`.
+    try std.testing.expectEqual(@as(usize, 7), declared);
 }
 
 /// A type a compile-time argument can have: one written as a literal,

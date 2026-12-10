@@ -2981,7 +2981,6 @@ test "task frame records in a fork-join tree", seeds: 20, timeout: 30, '''
   # task, and is let go when the frame ends: psum's tree on any number of
   # workers, and on one; a quicksort's, whose forks take and give back
   # owned Lists.
-  use std.sort
   use std.task
 
   fun psum(xs: ?[]Int) -> Int
@@ -2995,7 +2994,7 @@ test "task frame records in a fork-join tree", seeds: 20, timeout: 30, '''
   fun qsort(xs: List[Int]) -> List[Int]
     if xs.len <= 16
       new ys = <xs
-      sort.sort(!ys[..])
+      !ys[..].sort()
       return ys
     pivot = xs[xs.len / 2]
     lo: List[Int] = List()

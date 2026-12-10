@@ -80,17 +80,15 @@ test "float sort total order", '''
   # Floats that may hold a NaN sort by `total_order`: every float has a
   # place, and a NaN goes last.
 
-  use std.sort
-
   nan = Float.nan()
   xs = [3.0, nan, -0.0, 1.0, Float.inf(), 0.0, -2.5, -Float.inf()]
-  sort.sort_by(!xs, |a, b| a.total_order(?b) == .less)
+  !xs.sort_with(|a, b| a.total_order(?b) == .less)
   print(xs)
   l: List[Float] = List()
   for x in ?xs[..7]
     !l.push(x)
-  sort.sort_by(!l, |a, b| a.total_order(?b) == .greater)
-  sort.sort_by(!l, |a, b| a.total_order(?b) == .less)
+  !l.sort_with(|a, b| a.total_order(?b) == .greater)
+  !l.sort_with(|a, b| a.total_order(?b) == .less)
   print(l)
 
 test "float methods read self", "1.0 1.0 .equal"
@@ -150,23 +148,21 @@ fail "num bound gives no order method", "2:5: `T` is bounded by `Num`, which giv
 # A float provides no `Ord`: a NaN is neither below nor above a number.
 # Each rejection says why and names the fix.
 
-fail "float sort rejected", "4:6: `sort.sort[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too; sort floats with `sort.sort_by(!xs, |a, b| a.total_order(?b) == .less)`"
-  use std.sort
-
+fail "float sort rejected", "2:5: `sort[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too; sort floats with `!xs.sort_with(|a, b| a.total_order(?b) == .less)`"
   xs = [3.0, Float.nan(), 1.0]
-  sort.sort(!xs)
+  !xs.sort()
 
-fail "float sort f32 and search rejected", "`sort.sort[F32]` cannot use `T = F32`: `F32` cannot be ordered: a NaN", "`sort.search[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN", "`sort.sort_by_key[Float, Float]` cannot use `K = Float`", errors: 3
+fail "float sort f32 and search rejected", "`sort[F32]` cannot use `T = F32`: `F32` cannot be ordered: a NaN", "`sort.search[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN", "`sort_by[Float, Float]` cannot use `K = Float`: `Float` cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too; sort by a float key with `!xs.sort_with(|a, b| key(a).total_order(?key(b)) == .less)`", errors: 3
   use std.sort
 
   fun twice(x: ?Float) -> Float
     2.0 * x
 
   ys: List[F32] = List()
-  sort.sort(!ys)
+  !ys.sort()
   xs = [1.0, 2.0]
   print(sort.search(?xs, 1.0))
-  sort.sort_by_key(!xs, twice)
+  !xs.sort_by(twice)
 
 test "float built-in min max clamp", "1.5 2.5 0.5 1.0"
   # The built-ins take floats as the floats' own methods do: a NaN loses
@@ -228,8 +224,6 @@ test "float own order", "false true .equal .less"
   # A type that holds a float orders by its own `order`, written with
   # `total_order`: a NaN reading sorts after every number.
 
-  use std.sort
-
   obj Reading: Ord
     at: Int
     value: Float
@@ -240,7 +234,7 @@ test "float own order", "false true .equal .less"
   a = Reading(at: 1, value: Float.nan())
   b = Reading(at: 1, value: 0.25)
   rs = [a, b]
-  sort.sort(!rs)
+  !rs.sort()
   print(a < b, b < a, a.order(?a), rs[0].value.total_order(?rs[1].value))
 
 test "a float literal is the nearest float, even just past a tie", "9007199254740994.0 16777218.0 5e-324 0.1"

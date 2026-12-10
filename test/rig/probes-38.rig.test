@@ -1,7 +1,5 @@
 # Probes from past reviews and audits, 38 of 41: sb-cl to seams-surface-d06_read_repoint.
 
-use std.sort
-
 test "sb-cl", "[1, 0, 0]"
   sub zap(w: ![]Int)
     v = <w
@@ -1016,7 +1014,7 @@ test "seams-strategy-probe3", '''
   board: List[^Job] = List()
   !board.push(^Job(name: String("a"), priority: 2))
   !board.push(^Job(name: String("b"), priority: 1))
-  sort.sort_by(!board[..], |a, b| a.priority < b.priority)
+  !board[..].sort_with(|a, b| a.priority < b.priority)
   !board.swap(0, 1)
   for t in ?board
     print(t.name)
@@ -1073,7 +1071,7 @@ test "seams-strategy-tasks", '''
   while i < 5 : i += 1
     !board.push(make_task("job", i, (i * 7) % 5))
   board[2].done = true
-  sort.sort_by(!board[..], |a, b| a.priority > b.priority)
+  !board[..].sort_with(|a, b| a.priority > b.priority)
   print(report(?board))
 
 test "seams-strategy-tasks box", '''
@@ -1216,10 +1214,10 @@ test "seams-surface-b07 array vec slice", '''
   v: List[Int] = List()
   !v.push(3)
   !v.push(1)
-  sort.sort(!a)
+  !a.sort()
   print(total(?a), a)
   print(total(?v))
-  sort.sort(!v)
+  !v.sort()
 
 test "seams-surface-c02 text param", "he he hello 5"
   fun head(t: ?String) -> ?String

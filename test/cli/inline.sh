@@ -289,7 +289,7 @@ sub main()
   m = Map[Int, Int].new()
   !m.put(1, 2)
   old = (!m).replace(1, 3)
-  added = (!m).put_new(2, 4)
+  added = (!m).put_if_absent(2, 4)
   a = (!m).ensure(3, 5)
   a += 1
   b = (!m).ensure_with(4, one)
@@ -324,7 +324,7 @@ while i < len(src):
         fns[(struct, m.group(3))] = (m.group(2) == 'inline ', body)
     i += 1
 bad = []
-for struct, names in {'Map': ['put', 'replace', 'put_new', 'ensure', 'ensure_with', 'edit', 'take'], 'Set': ['add', 'take']}.items():
+for struct, names in {'Map': ['put', 'replace', 'put_if_absent', 'ensure', 'ensure_with', 'edit', 'take'], 'Set': ['add', 'take']}.items():
     for n in names:
         if (struct, n) not in fns:
             bad.append(f'no {struct}.{n}')
@@ -334,7 +334,7 @@ for struct, names in {'Map': ['put', 'replace', 'put_new', 'ensure', 'ensure_wit
             bad.append(f'{struct}.{n} is not inlined')
         bad += [f'{struct}.{n}: {l.strip()}' for l in body if re.search(r'\b(while|for) \(', l)]
 table = open(sys.argv[2]).read()
-for n in ['find', 'put', 'replace', 'put_new', 'ensure', 'take', 'add', 'value_mut']:
+for n in ['find', 'put', 'replace', 'put_if_absent', 'ensure', 'take', 'add', 'value_mut']:
     if not re.search(r'pub inline fn ' + n + r'\(', table):
         bad.append(f'the table\'s {n} is not inline')
 for n in ['reserveOne', 'insertSmallSlow', 'probePastHome', 'placePast', 'addNew', 'rebuild']:

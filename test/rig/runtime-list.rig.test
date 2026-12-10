@@ -1,7 +1,5 @@
 # runtime: tests whose names start `list`.
 
-use std.sort
-
 test "list clear reuse", release: true, '''
   3 0 2
   0
@@ -545,7 +543,7 @@ test "list owners by move", '''
   !words.push(String("bb"))
   !words.swap(0, 2)
   print(words)
-  sort.sort_by(!words, shorter)
+  !words.sort_with(shorter)
   print(words)
   rows: List[List[Int]] = List()
   for n in 0..3
@@ -554,12 +552,12 @@ test "list owners by move", '''
       !r.push(i)
     !rows.push(<r)
   !rows.swap(0, 2)
-  sort.sort_by(!rows, |a, b| a.len > b.len)
+  !rows.sort_with(|a, b| a.len > b.len)
   print(rows)
   people: List[Named] = List()
   !people.push(Named(name: String("zed")))
   !people.push(Named(name: String("al")))
-  sort.sort_by(!people, |a, b| a.name.len < b.name.len)
+  !people.sort_with(|a, b| a.name.len < b.name.len)
   !people.swap(0, 1)
   print(people[0].name, people[1].name)
   x = String("x")
@@ -913,7 +911,7 @@ test "index_of in a generic function bounded by Eq", "2 0"
   !ss.push(String("a"))
   print(find_in(?xs, 1), find_in(?ss, "a"))
 
-fail "index_of needs elements == compares", "`List.index_of` compares elements with `==`, which is not defined for `F`: field `f` is a function value"
+fail "index_of needs elements == compares", "9:10: `index_of[F]` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
   obj F
     f: fun(Int) -> Int
 
@@ -924,7 +922,7 @@ fail "index_of needs elements == compares", "`List.index_of` compares elements w
   !fs.push(F(f: id))
   print(fs.index_of(F(f: id)) ?? -1)
 
-fail "index_of in a generic body is checked per instance", "`bad[F]` cannot use `T = F`: the generic body applies `==` to `T`, which `F` does not support: field `f` is a function value"
+fail "index_of in a generic body is checked per instance", "12:7: `index_of[F]` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
   obj F
     f: fun(Int) -> Int
 
@@ -940,7 +938,7 @@ fail "index_of in a generic body is checked per instance", "`bad[F]` cannot use 
 
 test "index_of takes a name, an owner, and an element as they stand", "1 0 1 1 1"
   # It compares and keeps nothing, so its argument is read where it
-  # stands, as `slices.index_of`'s is, and no view stays in use after it.
+  # stands, and no view stays in use after it.
   xs = List[Int]([1, 3])
   n = 3
   ss = List[String]()
@@ -949,6 +947,76 @@ test "index_of takes a name, an owner, and an element as they stand", "1 0 1 1 1
   k = xs.index_of(xs[1]) ?? -1
   !xs.push(9)
   print(xs.index_of(n) ?? -1, ss.index_of(s) ?? -1, k, ss.len, s.len / 2)
+
+test "a List, an array, and a slice search themselves", '''
+  true false 1 none
+  true 2 false 1
+  true 0 false
+  false none
+'''
+  # `contains` and `index_of` compare by `==` and read their self: a
+  # List, an array, or a slice.
+  xs = List[Int]([5, 3, 9, 3])
+  print(xs.contains(9), xs.contains(4), xs.index_of(3), xs.index_of(7))
+  a = [4, 2, 8]
+  print(a.contains(2), a.index_of(8), (?a[1..]).contains(4), (?a[1..]).index_of(8))
+  ss = List[String]()
+  !ss.push(String("b"))
+  !ss.push(String("a"))
+  print(ss.contains("a"), ss.index_of(String("b")), ss.contains("c"))
+  empty: [0]Int = []
+  print(empty.contains(1), empty.index_of(1))
+
+test "a List, an array, and a write slice reverse and sort themselves", '''
+  [3, 3, 5, 9]
+  [9, 5, 3, 3]
+  [8, 4, 2]
+  [9, 3, 3, 5]
+  [4, 8, 2]
+  ["a", "b"]
+'''
+  # `reverse`, `sort`, `sort_by` (a key), and `sort_with` (a comparator)
+  # write their self in place, so they take `!`; the sorts are stable.
+  xs = List[Int]([5, 3, 9, 3])
+  !xs.sort()
+  print(xs)
+  !xs.reverse()
+  print(xs)
+  a = [4, 2, 8]
+  !a.sort_with(|p, q| p > q)
+  print(a)
+  !xs[1..3].sort()
+  !xs.sort_by(|v| v % 3)
+  print(xs)
+  !a[..2].reverse()
+  print(a)
+  ss = List[String]()
+  !ss.push(String("b"))
+  !ss.push(String("a"))
+  !ss.sort()
+  print(ss)
+
+test "swap_remove_at hands over an element and moves the last into its place", '''
+  1 [4, 2, 3]
+  3 [4, 2]
+'''
+  xs = List[Int]([1, 2, 3, 4])
+  a = (!xs).swap_remove_at(0)
+  print(a, xs)
+  b = (!xs).swap_remove_at(2)
+  print(b, xs)
+
+fail "a List's old names say the method", "3:13: no method `swap_remove` on type `List`; it is `swap_remove_at(i)`", "4:4: no member `sort` in module `so`; it is a method of the List, with no `use`: `!xs.sort()`", "5:4: no member `sort_by` in module `so`; it is a method of the List, with no `use`: `!xs.sort_with(less)` sorts by a comparator, and `!xs.sort_by(key)` by a key", "6:4: no member `sort_by_key` in module `so`; it is a method of the List, with no `use`: `!xs.sort_by(key)`", errors: 4
+  use std.sort as so
+  xs = List[Int]([3, 1])
+  print((!xs).swap_remove(0))  # migrate: keep
+  so.sort(!xs)  # migrate: keep
+  so.sort_by(!xs, |a, b| a < b)  # migrate: keep
+  so.sort_by_key(!xs, |a| a)  # migrate: keep
+
+fail "std.slices names a List's methods", "1:1: the standard library has no module `slices`; a List's, an array's, and a slice's own methods, with no `use`, are `xs.contains(x)`, `xs.index_of(x)`, and `!xs.reverse()`"
+  use std.slices  # migrate: keep
+  print(1)
 
 test "extend appends a copy of each element of a slice", "[2, 3, 5, 6, 7, 1, 2, 3, 4, 8, 9] 11"
   xs: List[Int] = List()

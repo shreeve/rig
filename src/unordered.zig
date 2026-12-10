@@ -928,15 +928,15 @@ fn Unordered(comptime K: type, comptime V: type) type {
             return rt.pack(rt.Opt(V), null);
         }
 
-        /// `put_new(!@, k: K, v: V) -> Bool`: `v` under `k` only when `k`
+        /// `put_if_absent(!@, k: K, v: V) -> Bool`: `v` under `k` only when `k`
         /// is new; otherwise both are dropped.
-        pub inline fn put_new(self: *Self, k: K, v: V) bool {
+        pub inline fn put_if_absent(self: *Self, k: K, v: V) bool {
             return self.ensureAt(k, v).new;
         }
 
-        /// `add(!@, k: K) -> Bool`: a HashSet's `put_new`.
+        /// `add(!@, k: K) -> Bool`: a HashSet's `put_if_absent`.
         pub inline fn add(self: *Self, k: K) bool {
-            return self.put_new(k, {});
+            return self.put_if_absent(k, {});
         }
 
         /// `ensure(!@, k: K, v: V, len: !Int) -> !V`: the value of `k`,

@@ -22,16 +22,15 @@ esac
 
 # A quicksort of 2^20 Ints on one worker: the high half of each
 # partition is a fork, waited for once the low half is sorted; leaves of
-# 4,096 are sorted by std.sort.
+# 4,096 are sorted by `!ys.sort()`.
 cat > qsort.rig <<'RIG'
-use std.sort
 use std.task
 use std.time
 
 fun qsort(xs: List[Int]) -> List[Int]
   if xs.len <= 4096
     new ys = <xs
-    sort.sort(!ys[..])
+    !ys[..].sort()
     return ys
   pivot = xs[xs.len / 2]
   lo: List[Int] = List(capacity: xs.len / 2)

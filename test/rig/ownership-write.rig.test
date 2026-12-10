@@ -179,8 +179,8 @@ test "write view branching part", '''
   t = String("mine")
   swap(!(mk(8) if c else mk(9)).t, !t)
   print(t)
-  sort.sort(!(mk(10) if c else mk(11)).arr[..])
-  sort.sort(!(mk(12) if c else mk(13)).arr[0..2])
+  !(mk(10) if c else mk(11)).arr[..].sort()
+  !(mk(12) if c else mk(13)).arr[0..2].sort()
   !(mk(14) if c else mk(15)).kk.put2(b: f(2), a: f(3))
   print(k)
 
@@ -1136,7 +1136,7 @@ test "write view temporary siblings", '''
     t
 
   fun sorted(xs: ![]Int) -> Int
-    sort.sort(!xs)
+    !xs.sort()
     sum(?xs)
 
   sub push_one[T](v: !List[T], x: T)
@@ -1159,8 +1159,8 @@ test "write view temporary siblings", '''
   print((!mkc()).pop())
   !String("a").add("b")
   print(sorted(!mka()[..]), sorted(!mkv()[..]), sorted(!mka()))
-  sort.sort(!mka())
-  sort.sort(!mkv())
+  !mka().sort()
+  !mkv().sort()
   push_one(!mkv(), 4)
   print(first_of(!mkv()) ?? 0, top() ?? 0)
   !mkb(1).each(|k| print("k", k))
@@ -1335,7 +1335,7 @@ test "write view temporary view", '''
     p = *P(n: p.n * 10)
 
   fun digits(xs: ![]Int) -> Int
-    sort.sort(!xs)
+    !xs.sort()
     t = 0
     for x in xs
       t = t * 10 + x
@@ -1356,7 +1356,7 @@ test "write view temporary view", '''
   repoint(!(+k))
   print(k.n)
   print(digits(!mka()), digits(!mkv()), digits(!mka()[1..]), digits(!mkv()[..1]))
-  sort.sort(!mka())
+  !mka().sort()
   !mka().fill(0)
 
 fail "write method while viewed", "cannot change `u` while a read view of it is still in use"

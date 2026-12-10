@@ -208,7 +208,7 @@ test "http request fields", seeds: 20, '''
   use std.shared
 
   fun route(req: ?http.Request, seen: *shared.Map[String, String]) -> http.Response
-    _ = (!seen).put_new(+req.path, String(req.method))
+    _ = (!seen).put_if_absent(+req.path, String(req.method))
     p = +req.path
     tag = req.header("x-tag") ?? String("-")
     t = String(tag)

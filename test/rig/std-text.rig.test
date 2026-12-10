@@ -1,7 +1,6 @@
 # std: tests whose names start `text`.
 
 use std.os
-use std.sort
 use std.text
 use std.utf8
 
@@ -76,7 +75,7 @@ test "text bytes", '''
     print((pair[0].order(?pair[1]) == .less) == (pair[0] < pair[1]))
 
   names = ["pear", "Fig", "apple", "fig", ""]
-  sort.sort_by(!names, |a, b| a.order(?b) == .less)
+  !names.sort_with(|a, b| a.order(?b) == .less)
   print(names)
 
 fail "text bytes is rejected", "3:10: integer value `300` does not fit in `U8` (0..255)", "4:11: type `Int` has no method `is_ascii_digit`", errors: 2

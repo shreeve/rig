@@ -1208,10 +1208,9 @@ pub const GroupParam = struct {
 pub const Needs = struct {
     /// A `T` that copies, a `T` that copies and holds no view
     /// (`plain`), whose copies the method keeps where no loan is
-    /// tracked, a `T` whose every bit pattern is a value
-    /// (`bytesRecord`), which the method makes from bytes, or a `T`
-    /// that `==` compares.
-    t: enum { copies, plain, records, equatable },
+    /// tracked, or a `T` whose every bit pattern is a value
+    /// (`bytesRecord`), which the method makes from bytes.
+    t: enum { copies, plain, records },
     /// What the method does with a `T`, as the note of a generic body
     /// whose instance fails says it.
     op: []const u8,
@@ -1231,9 +1230,6 @@ pub const Needs = struct {
         /// The method makes each element from bytes
         /// (`Checker.readsRecords` says why a `T` is not a record).
         from_bytes,
-        /// The method compares elements with `==` (`Checker.meetsNeeds`
-        /// says why a `T` has none).
-        compares,
     },
 };
 
@@ -6381,6 +6377,12 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.utf8", "", "push_rune", "; it is a method of the String, with no `use`: `!s.append_rune(r)`" },
         .{ "std.utf8", "", "runes", "; it is a method of the text, with no `use`: `s.runes()`" },
         .{ "std.utf8", "", "Runes", "; it is what `s.runes()` gives, which a program walks with `for` and does not name" },
+        .{ "std.sort", "", "sort", "; it is a method of the List, with no `use`: `!xs.sort()`" },
+        .{ "std.sort", "", "sort_by", "; it is a method of the List, with no `use`: `!xs.sort_with(less)` sorts by a comparator, and `!xs.sort_by(key)` by a key" },
+        .{ "std.sort", "", "sort_by_key", "; it is a method of the List, with no `use`: `!xs.sort_by(key)`" },
+        .{ "std.prelude", "Map", "put_new", "; it is `put_if_absent(k, v)`" },
+        .{ "std.prelude", "HashMap", "put_new", "; it is `put_if_absent(k, v)`" },
+        .{ "std.shared", "Map", "put_new", "; it is `put_if_absent(k, v)`" },
         .{ "std.math", "", "powf", "; `math.pow` takes floats too: `math.pow(x, y)`" },
         .{ "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`" },
         .{ "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`" },
@@ -6416,6 +6418,13 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
     for (table) |r| {
         if (std.mem.eql(u8, r[0], foreign.name) and std.mem.eql(u8, r[1], owner) and std.mem.eql(u8, r[2], member)) return r[3];
     }
+    return null;
+}
+
+/// The new spelling of a method of a List the compiler implements that
+/// it gave up, for the end of the "no method" error.
+pub fn listRenamed(method: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, method, "swap_remove")) return "; it is `swap_remove_at(i)`";
     return null;
 }
 
@@ -9931,7 +9940,7 @@ fn boundsHold(ctx: *SemContext, given_params: []const SymbolRef, given_args: []c
                     else => {},
                 };
                 if (try reportStatedLack(ctx, r.at, api, lack, try ctx.arena.allocator().print("{s} `{s}`, which needs `{s}: {s}`", .{ if (r.of == .func) "calls" else "names", try rootName(ctx, r.of), sym.name, @tagName(api) }))) return false;
-                try reportLack(ctx, r.at, try rootName(ctx, r.of), sym.name, arg, api, lack);
+                try reportLack(ctx, r.at, r.of, sym.name, arg, api, lack);
                 return false;
             }
         }
@@ -10705,12 +10714,14 @@ pub fn cannotDo(api: Api) []const u8 {
     };
 }
 
-/// `inst` cannot use `pname = arg`, which lacks `api` (`lack`), at `at`.
-pub fn reportLack(ctx: *SemContext, at: u32, inst: []const u8, pname: []const u8, arg: TypeId, api: Api, lack: Lack) std.mem.Allocator.Error!void {
+/// The instance `of` cannot use `pname = arg`, which lacks `api`
+/// (`lack`), at `at`.
+pub fn reportLack(ctx: *SemContext, at: u32, of: InstanceRoot, pname: []const u8, arg: TypeId, api: Api, lack: Lack) std.mem.Allocator.Error!void {
     const a = ctx.arena.allocator();
+    const inst = try rootName(ctx, of);
     const aname = try formatType(ctx, arg);
     if (lack.own_eq) return ctx.err(at, "`{s}` cannot use `{s} = {s}`: {s}", .{ inst, pname, aname, try ownEqUnhashed(ctx, lack.ty) });
-    const fix = if (api == .Ord and isFloatType(ctx, lack.ty)) floatOrderFix(inst) else "";
+    const fix = if (api == .Ord and isFloatType(ctx, lack.ty)) floatOrderFix(ctx, of) else "";
     try ctx.err(at, "`{s}` cannot use `{s} = {s}`: `{s}` {s}{s}{s}", .{ inst, pname, aname, aname, cannotDo(api), try lackDetail(ctx, a, arg, api, lack), fix });
 }
 
@@ -10754,14 +10765,19 @@ pub fn isFloatType(ctx: *const SemContext, ty: TypeId) bool {
 }
 
 /// The fix for a float given where `Ord` is needed, after
-/// `floatUnordered`, by what the instance `inst` is: `sort_by` with
-/// `total_order` for `sort` and `sort_by_key`.
-pub fn floatOrderFix(inst: []const u8) []const u8 {
-    const fixes = [_]struct { []const u8, []const u8 }{
-        .{ "sort.sort[", "; sort floats with `sort.sort_by(!xs, |a, b| a.total_order(?b) == .less)`" },
-        .{ "sort.sort_by_key[", "; sort by a float key with `sort.sort_by(!xs, |a, b| key(a).total_order(?key(b)) == .less)`" },
+/// `floatUnordered`, by what the instance `of` is: `sort_with` with
+/// `total_order` for the prelude's List methods `sort` and `sort_by`.
+pub fn floatOrderFix(ctx: *const SemContext, of: InstanceRoot) []const u8 {
+    const f = switch (of) {
+        .func => |f| f,
+        .type => return "",
     };
-    for (fixes) |f| if (std.mem.startsWith(u8, inst, f[0])) return f[1];
+    if (f.params.len == 0 or !isPrelude(homeOf(ctx, f.params[0]))) return "";
+    const fixes = [_]struct { []const u8, []const u8 }{
+        .{ "sort", "; sort floats with `!xs.sort_with(|a, b| a.total_order(?b) == .less)`" },
+        .{ "sort_by", "; sort by a float key with `!xs.sort_with(|a, b| key(a).total_order(?key(b)) == .less)`" },
+    };
+    for (fixes) |x| if (std.mem.eql(u8, f.name, x[0])) return x[1];
     return "";
 }
 

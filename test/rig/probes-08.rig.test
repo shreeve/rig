@@ -641,7 +641,7 @@ test "enumorder-a06 lit args", '''
   print(max(Size.small, .large), min(.large, Size.medium))
   print(lt(Size.small, .medium), lt(.large, Size.medium))
   xs = [Size.large, Size.small, Size.medium]
-  sort.sort(!xs)
+  !xs.sort()
   print(sort.lower_bound(?xs, .medium), sort.search(?xs, .large))
 
 test "enumorder-a12 list view", '''
@@ -765,9 +765,9 @@ test "enumorder-a19 misc ok", '''
   l: List[Size] = List()
   for v in $variants(Size)
     !l.push(v)
-  sort.sort(!l)
+  !l.sort()
   print(l)
-  sort.sort_by(!l, |a, b| a > b)
+  !l.sort_with(|a, b| a > b)
   print(l)
 
 test "enumorder-b01 view operands", '''
@@ -950,7 +950,6 @@ test "enumorder-xgen", '''
     print(b.least(), c.least())
 
   file "gen.rig"
-    use std.sort
 
     pub fun lt[T: Ord](a: T, b: T) -> Bool
       a < b
@@ -961,7 +960,7 @@ test "enumorder-xgen", '''
       a
 
     pub sub order[T: Ord](xs: ![]T)
-      sort.sort(!xs)
+      !xs.sort()
 
     pub obj Best[T: Copy + Ord]
       pub a: T

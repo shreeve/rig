@@ -558,7 +558,7 @@ test "cell views shared map ensure", "2 ten"
 
   m = shared.Map[Int, String].new()
   r = !m.ensure(1, String("ten"))
-  _ = !m.put_new(2, String("twenty"))
+  _ = !m.put_if_absent(2, String("twenty"))
   print(m.len(), r)
 
 fail "cell views the handle itself twice", "cannot make a write view of the handle `h` while a write view of it is still in use", errors: 1
@@ -661,7 +661,7 @@ test "cell views breaker ensure view across puts", "first-value-long-enough-for-
   m = shared.Map[Int, String].new()
   r = !m.ensure(1, String("first-value-long-enough-for-heap"))
   for i in 2..20000
-    _ = !m.put_new(i, String("v"))
+    _ = !m.put_if_absent(i, String("v"))
   _ = !m.ensure(1, String("second"))
   print(r, m.len())
 

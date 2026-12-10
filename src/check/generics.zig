@@ -98,9 +98,9 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
     // are checked with self's instance.
     // An instance made by one whose bounds failed is not checked: the
     // failure written at the call is the error, and the generics that
-    // instance calls would only repeat it (`sort.sort[F32]` and each of
-    // the bounded helpers it reaches). In a later module, so is one made
-    // by an instance whose check failed in an earlier one.
+    // instance calls would only repeat it (`sort[F32]` of `!xs.sort()`
+    // and each of the bounded helpers it reaches). In a later module, so
+    // is one made by an instance whose check failed in an earlier one.
     var failed: std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80) = .empty;
     defer failed.deinit(ctx.allocator);
     var i: usize = 0;

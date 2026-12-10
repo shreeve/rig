@@ -1714,7 +1714,7 @@ test "rev240-g03 from closure int view", "2"
   print(n)
 
 test "rev240-m01 drop counting", "true true true 0"
-  # Every value made is dropped exactly once through put_new, ensure,
+  # Every value made is dropped exactly once through put_if_absent, ensure,
   # ensure_with, retain, take, put, and clear, on small and large Maps.
 
   obj Res
@@ -1743,7 +1743,7 @@ test "rev240-m01 drop counting", "true true true 0"
       op = (!r).next(12)
       k = String("k", (!r).next(span))
       if op < 3
-        _ = (!m).put_new(<k, mk(step, live))
+        _ = (!m).put_if_absent(<k, mk(step, live))
       else if op < 5
         c = (!m).ensure(<k, mk(step, live))
         c.n += 1
@@ -1779,7 +1779,7 @@ test "rev240-m02 string model", '''
   -1 -1 -1
 '''
   # Map[String, List[Int]] and Set[String] against a List-of-pairs model,
-  # through put_new, ensure, ensure_with, retain (writing values), take,
+  # through put_if_absent, ensure, ensure_with, retain (writing values), take,
   # put, reserve, and clear; checks len, get, has, and walk order each step.
 
   obj Pair
@@ -1854,7 +1854,7 @@ test "rev240-m02 string model", '''
       if op < 4
         isnew = ref.find(k) == none
         !ref.add(k, step) if isnew
-        return step if (!m).put_new(<k, one(step)) != isnew
+        return step if (!m).put_if_absent(<k, one(step)) != isnew
       else if op < 7
         !ref.add(k, step) if ref.find(k) == none
         i = ref.find(k) ?? 0
@@ -1955,7 +1955,7 @@ test "rev240-m03 value kinds", '''
   gamma alpha
   6 ["a", "al", "alph", "alpha", "beta", "alp"]
 '''
-  # ensure, ensure_with, put_new, and retain with boxed, shared, enum, and
+  # ensure, ensure_with, put_if_absent, and retain with boxed, shared, enum, and
   # view values and keys (no retain of views), crossing the small-map
   # limit.
 
@@ -1988,7 +1988,7 @@ test "rev240-m03 value kinds", '''
   for i in 0..30
     b = (!boxes).ensure_with(i % 13, box_of)
     b.n += 1
-  _ = (!boxes).put_new(1, ^Node(name: String("dup"), n: 0))
+  _ = (!boxes).put_if_absent(1, ^Node(name: String("dup"), n: 0))
   !boxes.retain(|k, b| b.n % 2 == 1)
   t = 0
   for e in ?boxes.items()
@@ -2022,7 +2022,7 @@ test "rev240-m03 value kinds", '''
   x = ?c
   y = (!views).ensure(?a, ?c)
   print(y)
-  _ = (!views).put_new(?c, ?a)
+  _ = (!views).put_if_absent(?c, ?a)
   # No `retain` here: at a `V` that can hold a view it is refused (SPEC
   # "Generic bodies").
   for e in ?views.items()
