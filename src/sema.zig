@@ -14983,6 +14983,39 @@ pub fn builtinOwnerOf(ctx: *const SemContext, sym: SymbolId) ?rig.BuiltinOwner {
     return rig.BuiltinOwner.ofHidden(s.name);
 }
 
+/// The built-in type whose methods the prelude may declare that `ty` is
+/// itself, no view: a `String`, a `U8`, an `Int`, a `Float`, or a
+/// `List[T]`.
+pub fn builtinOwnerOfType(ctx: *const SemContext, ty: TypeId) ?rig.BuiltinOwner {
+    if (ty == ctx.types.string_id) return .string;
+    if (ty == ctx.types.int_id) return .int;
+    if (ty == ctx.types.float_id) return .float;
+    if (listElem(ctx, ty) != null) return .list;
+    return switch (ctx.types.get(ty)) {
+        .int => |i| if (i.bits == 8 and !i.signed) .u8 else null,
+        else => null,
+    };
+}
+
+/// A method std's prelude declares on built-in type `owner`
+/// (`rig.BuiltinOwner`), member `name` of its hidden object, as module
+/// `ctx` reaches it: through its hidden import of the prelude
+/// (`Parser.preludeUse`), a `pub` one, or the prelude's own (`module`
+/// null).
+pub const PreludeMethod = struct { home: *const SemContext, field: Field, module: ?u32 };
+
+pub fn preludeMethod(ctx: *const SemContext, owner: rig.BuiltinOwner, name: []const u8) ?PreludeMethod {
+    const home: *const SemContext, const module: ?u32 = if (isPrelude(ctx)) .{ ctx, null } else for (ctx.imports) |imp| {
+        if (std.mem.eql(u8, imp.local_name, rig.builtin_binding_name)) break .{ imp.sema, imp.module_id };
+    } else return null;
+    const sym = home.moduleMember(owner.hiddenName()) orelse return null;
+    if (builtinOwnerOf(home, sym) != owner) return null;
+    const fields = home.symbols.items[sym].fields orelse return null;
+    const f = fields[memberIn(home, fields, name, .method) orelse return null];
+    if (module != null and !f.is_pub) return null;
+    return .{ .home = home, .field = f, .module = module };
+}
+
 /// The type a built-in type's methods take as self (`?@` views it, and
 /// `@` is one): null for a List's, whose self is its elements as a
 /// slice, or the List, by the method's element type (`resolve`'s

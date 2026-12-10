@@ -124,6 +124,12 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
             try self.err(pos, "`{s}` is a method of `{s}`, only called: `{s}`", .{ field, try self.tyName(obj_ty), shown });
             return self.t().invalid_id;
         };
+        // A method the prelude declares on the type, given type
+        // arguments, `5.conv[Int]()`: its arguments name them.
+        if (try builtinOwnerOfValue(self, obj_ty)) |o| if (sema.preludeMethod(self.ctx, o, field) != null) {
+            try self.err(pos, "`{s}.{s}` takes no type arguments in brackets: its arguments give them, `x.{s}(...)`", .{ o.shown(), field, field });
+            return self.t().invalid_id;
+        };
         if (self.ctx.types.get(peeled) == .weak) {
             try weakReach(self, obj, peeled, pos);
         } else {
@@ -282,30 +288,13 @@ pub fn builtinOwnerOfValue(self: *Checker, obj_ty: TypeId) Error!?rig.BuiltinOwn
     };
 }
 
-/// A method std's prelude declares on built-in type `owner`: a member
-/// `name` of its hidden object (`rig.BuiltinOwner`), with the module
-/// that declares it, null for this one (the prelude). Another module
-/// reaches it through its hidden import of the prelude
-/// (`Parser.preludeUse`), and only a `pub` one.
+/// A method std's prelude declares on built-in type `owner`
+/// (`sema.preludeMethod`), with its type as this module reads it.
 pub fn preludeMethodOf(self: *Checker, owner: rig.BuiltinOwner, name: []const u8) Error!?struct { field: Field, fn_ty: FunctionType, module: ?u32 } {
-    const home: *const SemContext, const sym: SymbolId, const module: ?u32 = if (sema.isPrelude(self.ctx)) .{
-        self.ctx,
-        self.ctx.moduleMember(owner.hiddenName()) orelse return null,
-        null,
-    } else blk: {
-        for (self.ctx.imports) |imp| {
-            if (!std.mem.eql(u8, imp.local_name, rig.builtin_binding_name)) continue;
-            break :blk .{ imp.sema, imp.sema.moduleMember(owner.hiddenName()) orelse return null, imp.module_id };
-        }
-        return null;
-    };
-    if (sema.builtinOwnerOf(home, sym) != owner) return null;
-    const fields = home.symbols.items[sym].fields orelse return null;
-    const f = fields[sema.memberIn(home, fields, name, .method) orelse return null];
-    if (module != null and !f.is_pub) return null;
-    const ty = if (module) |m| try sema.importType(self.ctx, home, f.ty, m) else f.ty;
+    const m = sema.preludeMethod(self.ctx, owner, name) orelse return null;
+    const ty = if (m.module) |mod| try sema.importType(self.ctx, m.home, m.field.ty, mod) else m.field.ty;
     if (self.ctx.types.get(ty) != .function) return null;
-    return .{ .field = f, .fn_ty = self.ctx.types.get(ty).function, .module = module };
+    return .{ .field = m.field, .fn_ty = self.ctx.types.get(ty).function, .module = m.module };
 }
 
 /// Offer `near` the methods std's prelude declares on built-in type
@@ -337,6 +326,12 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     const mode = m.field.self_mode;
     const returns = m.fn_ty.returns;
     const mark = self.ctx.diagnostics.items.len;
+    // A List method that takes the List itself (`<@`) takes no array or
+    // slice, which a method that views its elements does.
+    if (owner == .list and mode == .value and sema.listElem(self.ctx, sema.unwrapViews(self.ctx, obj_ty)) == null) {
+        try self.errAt(obj, "`{s}` takes a List itself, `<@`, and this is a `{s}`: make a List of it, `List(...)`", .{ method, try self.tyName(obj_ty) });
+        return try skipCall(self, args);
+    }
     if (mode == .none) {
         try self.err(pos, "`{s}.{s}` takes no self; call it as a function of the type", .{ owner.shown(), method });
     } else if (!try ViewCheck.checkSelfSigil(self, obj, mode, returns, method)) {

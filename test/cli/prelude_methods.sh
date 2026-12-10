@@ -54,6 +54,12 @@ pub fun List[T: Print].join2(?@, sep: ?String) -> String
     !out.add(sep) if i > 0
     !out.add(@[i])
   out
+
+pub fun List[T].take_all(<@) -> Int
+  @len
+
+pub fun Int.pick[U: Print](?@, x: U) -> Int
+  @
 EOF2
 
 # Each receiver kind: a String, a `Static`, a `?String`, a String
@@ -87,6 +93,7 @@ sub main()
   w = ?xs[1..]
   print(w.join2("+"))
   print(Pt(x: 4).shout())
+  print(5.pick("a"), List([1, 2]).take_all())
 EOF2
 out=$(RIG_STD="$PWD/lib" rig run main.rig 2>&1); expect_rc $? 0 "receivers: $out"
 expect_eq "$out" "hello world!
@@ -98,7 +105,8 @@ hello world! hello! 12
 1, 2, 3
 4-5-6
 2+3
-4" "receivers"
+4
+5 2" "receivers"
 
 # The methods call as functions of another module: the call goes
 # through the prelude's object of the type's methods, self first.
@@ -129,6 +137,9 @@ sub main()
   print(s.shout(1))
   print(s.shot())
   print(s.secret())
+  print(5.pick[Int](3))
+  a = [1, 2]
+  print(<a.take_all())
 EOF2
 out=$(RIG_STD="$PWD/lib" "$RIG" check bad.rig 2>&1); expect_rc $? 1 "errors"
 expect_has "$out" "bad.rig:7:6: error: method \`sort2\` needs a write view of \`self\`; write \`!xs.sort2()\`" "missing !"
@@ -139,6 +150,64 @@ expect_has "$out" "bad.rig:12:12: error: call to \`join2\` expects 1 argument, g
 expect_has "$out" "bad.rig:13:11: error: call to \`shout\` expects 0 arguments, got 1" "too many"
 expect_has "$out" "bad.rig:14:11: error: type \`String\` has no method \`shot\`; did you mean \`shout\`?" "near"
 expect_has "$out" "bad.rig:15:11: error: type \`String\` has no method \`secret\`" "private"
+expect_has "$out" "bad.rig:16:11: error: \`Int.pick\` takes no type arguments in brackets: its arguments give them, \`x.pick(...)\`" "type arguments"
+expect_has "$out" "bad.rig:18:9: error: \`take_all\` takes a List itself, \`<@\`, and this is a \`[2]Int\`: make a List of it, \`List(...)\`" "List itself"
+
+# A program's addition to a built-in type neither declares nor adopts
+# a method the prelude declares on it, as for one the compiler
+# implements: \`s.shout()\` means one method, through an API or not.
+cat >adds.rig <<'EOF2'
+api Shouter
+  fun shout(?@) -> String
+
+add String: Shouter
+  fun shout(?@) -> String
+    String("mine")
+
+api Twicer
+  fun twice(?@) -> Int
+    0
+
+add Int: Twicer
+
+api Sorter
+  sub sort2(!@)
+
+add List[T]: Sorter
+  sub sort2(!@)
+    _ = @len
+
+api Clr
+  sub clear(!@)
+    _ = 0
+
+add String: Clr
+
+sub main()
+  print(1)
+EOF2
+out=$(RIG_STD="$PWD/lib" "$RIG" check adds.rig 2>&1); expect_rc $? 1 "additions"
+expect_has "$out" "adds.rig:5:7: error: \`add String: Shouter\` declares \`shout\`, which \`String\` has already: an addition neither adopts nor replaces a method of its type" "declares"
+expect_has "$out" "adds.rig:12:1: error: \`add Int: Twicer\` adopts the default \`twice\`, which \`Int\` has already" "adopts"
+expect_has "$out" "adds.rig:18:7: error: \`add List[T]: Sorter\` declares \`sort2\`, which \`List[T]\` has already" "List"
+expect_has "$out" "adds.rig:25:1: error: \`add String: Clr\` adopts the default \`clear\`, which \`String\` has already" "built-in default"
+
+# The prelude's hidden \`use\` is the compiler's: no program names it,
+# for the prelude's objects of methods or for its types.
+printf 'sub main()\n  s = String("a")\n  print(__rig_prelude.__rig_String.shout(s))\n' >hidden.rig
+out=$(RIG_STD="$PWD/lib" "$RIG" check hidden.rig 2>&1); expect_rc $? 1 "hidden"
+expect_has "$out" "hidden.rig:3:9: error: \`__rig_prelude\` is the compiler's own name for std's prelude, which no program names" "hidden"
+printf 'sub main()\n  print(Map[Int, Int]().len, __rig_prelude.Lanes)\n' >hidden.rig
+out=$("$RIG" check hidden.rig 2>&1); expect_rc $? 1 "hidden Lanes"
+expect_has "$out" "hidden.rig:2:30: error: \`__rig_prelude\` is the compiler's own name" "hidden Lanes"
+
+# A method of a built-in type infers its type parameters from its
+# arguments, as a call gives none in brackets.
+mkdir lib2
+cp lib/prelude.rig lib2/prelude.rig
+printf '\npub fun Int.conv[U](?@) -> Int\n  @\n' >>lib2/prelude.rig
+out=$(RIG_STD="$PWD/lib2" "$RIG" check main.rig 2>&1); expect_rc $? 1 "uninferred"
+expect_has "$out" "error: a method of a built-in type takes no type arguments in brackets, so the type of a parameter after self names each of its type parameters" "uninferred"
 
 # A program's own module declares no method of a built-in type.
 printf 'fun String.mine(?@) -> Int\n  1\n\nsub main()\n  print(1)\n' >own.rig

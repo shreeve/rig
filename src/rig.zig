@@ -4747,12 +4747,20 @@ pub const Parser = struct {
 
     /// Each leaf of `node` spelled as a built-in type written in Rig, in
     /// `prelude_names`, and the position of the first, or of a member
-    /// `lanes`, in `first` (`preludeUse`). A member's name, `lib.Set`, is
-    /// another module's.
+    /// `lanes` or a name the prelude declares a method by, in `first`
+    /// (`preludeUse`). A member's name, `lib.Set`, is another module's.
+    /// A leaf that names the hidden `use` itself is rejected.
     fn builtinNames(self: *Parser, node: Sexp, first: *?u32) void {
         switch (node) {
             .src => |leaf| {
                 if (isHiddenLeaf(node)) return;
+                // The hidden `use` is the wrapper's alone, and what it
+                // reaches is the compiler's: its objects of built-in
+                // types' methods, and its types by their own names.
+                if (std.mem.eql(u8, leafText(self.base.source, leaf), builtin_binding_name)) {
+                    self.reject(node, "`" ++ builtin_binding_name ++ "` is the compiler's own name for std's prelude, which no program names; its types are named directly, `Map[K, V]`, and its methods are called on their values");
+                    return;
+                }
                 const bit = builtinTypeBit(leafText(self.base.source, leaf));
                 if (bit == 0) return;
                 self.prelude_names |= bit;
@@ -4762,7 +4770,17 @@ pub const Parser = struct {
                 self.builtinNames(ir.Member.object(node), first);
                 const name = ir.Member.name(node);
                 if (first.* == null and name == .src and (std.mem.eql(u8, leafText(self.base.source, name.src), "lanes") or self.isPreludeMethodName(name))) first.* = name.src.pos;
-            } else for (node.items()) |c| self.builtinNames(c, first),
+            } else {
+                // A function by a name the prelude declares a method by
+                // (an addition's, `add String: Api`), which the prelude's
+                // method of the type must not meet unseen
+                // (`apis.builtinMember`).
+                if (first.* == null and (node.isKind(.fun) or node.isKind(.sub))) {
+                    const name = ir.get(node, .name);
+                    if (name == .src and self.isPreludeMethodName(name)) first.* = name.src.pos;
+                }
+                for (node.items()) |c| self.builtinNames(c, first);
+            },
             else => {},
         }
     }
@@ -5525,6 +5543,17 @@ pub const Parser = struct {
             self.reject(owner_params, "a method of a built-in type other than List names the type alone: `fun String.name(...)`");
             return false;
         }
+        // A call names no type arguments (`x.m[U]()` reads `x.m` as a
+        // field), so each of the method's own type parameters is one a
+        // parameter's type names, which the call's arguments give.
+        const own_params = ir.get(method, .tparams);
+        const params = ir.get(method, .params);
+        if (own_params == .list) for (own_params.items()) |tp| {
+            if (tp != .src or !self.namesLeaf(params, leafText(self.base.source, tp.src))) {
+                self.reject(tp, "a method of a built-in type takes no type arguments in brackets, so the type of a parameter after self names each of its type parameters");
+                return false;
+            }
+        };
         const items = @constCast(method.items());
         if (o == .list) {
             // The List's parameter, with its bounds, leads the method's own.
@@ -5544,6 +5573,17 @@ pub const Parser = struct {
         items[(if (fun) ir.slot(.fun, .owner_bounds) else ir.slot(.sub, .owner_bounds))] = .nil;
         items[(if (fun) ir.slot(.fun, .outside) else ir.slot(.sub, .outside))] = .{ .tag = .outside };
         return true;
+    }
+
+    /// Whether `node` holds a leaf that reads `text`.
+    fn namesLeaf(self: *const Parser, node: Sexp, text: []const u8) bool {
+        return switch (node) {
+            .src => |leaf| !isHiddenLeaf(node) and std.mem.eql(u8, leafText(self.base.source, leaf), text),
+            .list => for (node.items()) |c| {
+                if (self.namesLeaf(c, text)) break true;
+            } else false,
+            else => false,
+        };
     }
 
     /// The prelude's hidden objects (`builtinOwnerMethod`): `pub obj

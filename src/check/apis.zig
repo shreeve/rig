@@ -175,8 +175,14 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
             if (std.mem.eql(u8, e.field.name, w.field.name)) break false;
         } else true;
         if (!first) continue;
-        const have = findMethod(provider, w.field.name) orelse {
+            const have = findMethod(provider, w.field.name) orelse {
             if (w.field.is_default) {
+                // An addition adopts no default its type has a method of
+                // that name for, as it declares none.
+                if (conf.kind == .add and builtinMember(ctx, conf.ty, w.field.name)) {
+                    try ctx.err(conf.pos, "`add {s}: {s}` adopts the default `{s}`, which `{s}` has already: an addition neither adopts nor replaces a method of its type", .{ tname, api_name, w.field.name, tname });
+                    continue;
+                }
                 try members.append(a, .{ .name = w.field.name, .from = .{ .default = w.api } });
                 // Two defaults for one name, until the type writes it: from
                 // the APIs this one builds on, or another API the type
@@ -323,8 +329,11 @@ pub fn typeHasMethod(sym: sema.Symbol, name: []const u8) bool {
 
 /// Whether built-in type `ty` has a member `name` no declaration holds:
 /// the `len` and `is_empty` of text, an array, a slice, or a List, a
-/// String's `add`, `push`, `reserve`, and `clear`, a `Symbol`'s `text`.
+/// String's `add`, `push`, `reserve`, and `clear`, a `Symbol`'s `text`,
+/// or a method std's prelude declares on it (`sema.preludeMethod`).
 pub fn builtinMember(ctx: *SemContext, ty: TypeId, name: []const u8) bool {
+    // A method std's prelude declares on the type is one of its own.
+    if (sema.builtinOwnerOfType(ctx, ty)) |o| if (sema.preludeMethod(ctx, o, name) != null) return true;
     const t = ctx.types.get(ty);
     const has_len = switch (t) {
         .array, .slice, .string_view, .static, .string => true,
