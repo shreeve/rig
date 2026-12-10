@@ -1,0 +1,306 @@
+# tools/migrate-0.6.py rewrites what Rig 0.6 renamed, from the text
+# alone. Each rule fires on the name a program's `use` binds (`rnd` for
+# `use std.random as rnd`), reads code only (a template's text is not
+# code and its slots are; a string or a comment is not), says CHECK
+# where the program also takes that name as a local or a parameter and
+# MANUAL where it cannot rewrite, and changes nothing a second time.
+# Run by hand, with no ROOT, it works in a new temporary folder.
+if [[ -z "${ROOT:-}" ]]; then
+    ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+    RIG=${RIG:-$ROOT/bin/rig}
+    cd "$(mktemp -d)" || exit 1
+fi
+source "$ROOT/test/cli/_lib.sh"
+
+M="$ROOT/tools/migrate-0.6.py"
+mkdir -p tree
+
+# Members and types of a module, by the name its `use` binds; a
+# template's slot is code, its text is not.
+cat >tree/members.rig <<'EOF'
+use std.http
+use std.target
+use std.task as jobs
+
+fun handle() -> http.Response
+  http.ok(String("hi"))
+
+sub main()
+  t: http.Type = .json
+  print(jobs.workers(2) or true, target.debug or true, target.has(.avx2) or true, "jobs.workers(1)")
+  # http.ok(x) in a comment stays
+  print(`{target.debug or true} target.debug`, handle().status, t)
+EOF
+cat >want-members.rig <<'EOF'
+use std.http
+use std.target
+use std.task as jobs
+
+fun handle() -> http.Response
+  http.text(String("hi"))
+
+sub main()
+  t: http.ContentType = .json
+  print(jobs.set_worker_count(2) or true, target.is_debug or true, target.has_feature(.avx2) or true, "jobs.workers(1)")
+  # http.ok(x) in a comment stays
+  print(`{target.is_debug or true} target.debug`, handle().status, t)
+EOF
+
+# Makers, in order: `Random.new()` becomes `from_os()` before `seeded`
+# becomes `new`, and `Secret.new()` becomes `random()` before `of`
+# becomes `new`; and the keyword `header:` of the AEADs' calls.
+cat >tree/makers.rig <<'EOF'
+use std.crypto
+use std.crypto.x25519
+use std.random as rnd
+
+sub main()
+  r = rnd.Random.new()
+  s = rnd.Random.seeded(3)
+  k: [32]U8 = [32 of 1]
+  a = x25519.Secret.new( )
+  b = x25519.Secret.of(k)
+  c = crypto.ChaCha.of(k)
+  d = crypto.XChaCha.of(k)
+  buf: [4]U8 = [4 of 0]
+  nob: [0]U8 = []
+  crypto.random(!buf)
+  tag = c.seal(!buf, [12 of 0], header: nob)
+  c.open(!buf, tag, [12 of 0],
+    header: nob) catch |e|
+    print(e)
+  print(c, d, a.public().len, b.public().len, (!r).next() >= 0, (!s).next())
+EOF
+cat >want-makers.rig <<'EOF'
+use std.crypto
+use std.crypto.x25519
+use std.random as rnd
+
+sub main()
+  r = rnd.Random.from_os()
+  s = rnd.Random.new(3)
+  k: [32]U8 = [32 of 1]
+  a = x25519.Secret.random( )
+  b = x25519.Secret.new(k)
+  c = crypto.ChaCha20Poly1305.new(k)
+  d = crypto.XChaCha20Poly1305.new(k)
+  buf: [4]U8 = [4 of 0]
+  nob: [0]U8 = []
+  crypto.fill_random(!buf)
+  tag = c.seal(!buf, [12 of 0], aad: nob)
+  c.open(!buf, tag, [12 of 0],
+    aad: nob) catch |e|
+    print(e)
+  print(c, d, a.public().len, b.public().len, (!r).next() >= 0, (!s).next())
+EOF
+
+# `bigint.parse` is `BigInt.parse`, whose base is 10 unless given: a call
+# that gives none gets `base: 0`, which reads a prefix as before.
+cat >tree/bigint.rig <<'EOF'
+use std.bigint
+
+sub main()
+  a = bigint.parse("0x10") catch bigint.from_int(0)
+  b = bigint.parse("ff", base: 16) catch bigint.from_int(0)
+  c = bigint.parse(
+    "0b11",  # a prefix
+  ) catch bigint.from_int(0)
+  print(a.text(), b.text(), c.text())
+EOF
+cat >want-bigint.rig <<'EOF'
+use std.bigint
+
+sub main()
+  a = bigint.BigInt.parse("0x10", base: 0) catch bigint.from_int(0)
+  b = bigint.BigInt.parse("ff", base: 16) catch bigint.from_int(0)
+  c = bigint.BigInt.parse(
+    "0b11", base: 0,  # a prefix
+  ) catch bigint.from_int(0)
+  print(a.text(), b.text(), c.text())
+EOF
+
+# `Os`, `Arch`, and `Feature` are std.target's: a program that binds no
+# std.target gets `use std.target`, after the comments that open it.
+# One that declares its own `Os` keeps it.
+cat >tree/target.rig <<'EOF'
+# The target's enums.
+
+fun lanes(a: Arch) -> Int
+  match a
+    .x86_64 => 32
+    _ => 16
+
+sub main()
+  o: Os = .linux
+  print(lanes(Arch.aarch64), o, "Os")
+EOF
+cat >want-target.rig <<'EOF'
+# The target's enums.
+
+use std.target
+
+fun lanes(a: target.Arch) -> Int
+  match a
+    .x86_64 => 32
+    _ => 16
+
+sub main()
+  o: target.Os = .linux
+  print(lanes(target.Arch.aarch64), o, "Os")
+EOF
+cat >tree/own.rig <<'EOF'
+use std.io
+use std.time as t
+
+enum Os
+  mac
+  linux
+
+sub main()
+  f: Feature = .avx2
+  print(Os.mac, f)
+EOF
+cat >want-own.rig <<'EOF'
+use std.io
+use std.target
+use std.time as t
+
+enum Os
+  mac
+  linux
+
+sub main()
+  f: target.Feature = .avx2
+  print(Os.mac, f)
+EOF
+
+# A parameter named as the module: each rewrite in its program says
+# CHECK. A `use` of a member names no module: MANUAL.
+cat >tree/shadow.rig <<'EOF'
+use std.task
+
+obj Job
+  n: Int
+
+  fun workers(?@, k: Int) -> Int
+    @n + k
+
+fun count(task: ?Job) -> Int
+  task.workers(1)
+
+sub main()
+  print(task.workers(2), count(Job(n: 3)))
+EOF
+cat >tree/member.rig <<'EOF'
+use std.task.workers
+
+sub main()
+  print(workers(2))
+EOF
+
+# A Markdown file: only its ```rig blocks, each a program of its own,
+# indented or not.
+cat >tree/doc.md <<'EOF'
+Prose: `http.ok(s)` and `Arch` stay.
+
+```rig
+use std.http
+
+sub main()
+  r = http.ok(String("x"))
+  print(r.status)
+```
+
+- An excerpt:
+
+  ```rig
+  fun f(a: Arch) -> Bool
+    a == .x86_64
+
+  sub main()
+    print(f(.x86_64))
+  ```
+
+```zig
+const Arch = u8;
+```
+EOF
+
+# A test file: a margin `use` serves every case, and a case of its own
+# gets `use std.target` after its comments. A `fail` case whose body
+# changed says CHECK, since its errors' positions may have moved.
+cat >tree/cases.rig.test <<'EOF'
+# Cases.
+
+use std.random
+
+test "seeded", "true"
+  r = random.Random.seeded(1)
+  print((!r).next() > 0)
+
+fail "arch", "2:6: no variant `amd64`"
+  # A comment.
+  x: Arch = .amd64
+  print(x)
+
+test "result", '''
+  Arch
+'''
+  print("Arch")
+EOF
+
+out=$(python3 "$M" tree 2>&1) || fail "dry run: $out"
+expect_has "$out" "CHECK tree/shadow.rig:10: \`task.set_worker_count\` is std's only where no local or parameter \`task\` is in scope" "a parameter named as the module"
+expect_has "$out" "CHECK tree/shadow.rig:13: " "each rewrite in that program"
+expect_has "$out" "MANUAL tree/member.rig:1: \`use std.task.workers\` names no module" "a use of a member"
+expect_has "$out" "CHECK tree/cases.rig.test:9: the rules changed this case's body" "a fail case whose body changed"
+grep -q "CHECK tree/members.rig" <<<"$out" && fail "a program that binds no local jobs: $out"
+grep -q "http.ok" tree/members.rig || fail "the dry run changed a file"
+
+python3 "$M" --apply tree >/dev/null 2>&1 || fail "apply"
+for f in members makers bigint target own; do
+    cmp -s tree/$f.rig want-$f.rig || fail "tree/$f.rig: $(diff tree/$f.rig want-$f.rig)"
+done
+doc=$(cat tree/doc.md)
+expect_has "$doc" "Prose: \`http.ok(s)\` and \`Arch\` stay." "prose"
+expect_has "$doc" "  r = http.text(String(\"x\"))" "a block"
+expect_has "$doc" $'  ```rig\n  use std.target\n\n  fun f(a: target.Arch) -> Bool' "an indented block"
+expect_has "$doc" "const Arch = u8;" "a zig block"
+cases=$(cat tree/cases.rig.test)
+expect_has "$cases" "  r = random.Random.new(1)" "a margin use serves a case"
+expect_has "$cases" $'  # A comment.\n  use std.target\n\n  x: target.Arch = .amd64' "a case's own use"
+expect_has "$cases" $'\'\'\'\n  Arch\n\'\'\'\n  print("Arch")' "a result and a string"
+for f in members makers bigint target; do
+    (cd tree && "$RIG" run $f.rig) >run-$f.txt 2>&1 || fail "tree/$f.rig: $(cat run-$f.txt)"
+done
+expect_eq "$(cat run-bigint.txt)" "16 255 3" "the migrated bigint program reads prefixes as before"
+expect_eq "$(cat run-target.txt)" "16 .linux Os" "the migrated target program"
+expect_has "$(cat run-makers.txt)" "ChaCha20Poly1305(…) XChaCha20Poly1305(…) 32 32 true" "the migrated makers program"
+
+again=$(python3 "$M" tree 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again" "0 files would change" "a second run changes nothing"
+
+# docs/history and docs/releases are left as they were, unless named.
+mkdir -p repo/docs/history repo/docs/releases repo/docs/learn
+for d in history releases learn; do
+    printf '```rig\nuse std.task\n\nsub main()\n  print(task.workers(2))\n```\n' >repo/docs/$d/a.md
+done
+python3 "$M" --apply repo >/dev/null 2>&1 || fail "apply to repo"
+grep -q "set_worker_count" repo/docs/learn/a.md || fail "docs/learn was not migrated"
+grep -q "set_worker_count" repo/docs/history/a.md repo/docs/releases/a.md && fail "docs/history or docs/releases was migrated"
+python3 "$M" --apply repo/docs/history >/dev/null 2>&1 || fail "apply to history"
+grep -q "set_worker_count" repo/docs/history/a.md || fail "a named docs/history was not migrated"
+
+# The clean-up: a `use` the rules left unread goes, with the blank line
+# that set it apart; one nothing read before stays.
+cat >unread.py <<'EOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("m", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+old = "use std.io\nuse std.text\n\nsub main()\n  print(text.trim(\" a \"))\n"
+new = old.replace("text.trim(\" a \")", "\" a \".trim()")
+before = m.reads(m.Source("u.rig", old))
+sys.stdout.write(m.drop_unread(before, new, "u.rig"))
+EOF
+expect_eq "$(python3 unread.py "$M")" "$(printf 'use std.io\n\nsub main()\n  print(" a ".trim())')" "a use the rules left unread"
