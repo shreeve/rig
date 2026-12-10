@@ -210,7 +210,9 @@ back, across from `prev`.
 
 **Builtins.** `print(a, b)` prints values separated by spaces and reads them like a
 read parameter (`print(w[1..3])`);
-`String(a, b)` builds text the same way; `$size(T)`, `$align(T)`, and
+`String(a, b)` builds text the same way, and text has its methods with
+no `use`: `s.trim()`, `s.contains(x)`, `for part in s.split(",")`,
+`s.replace(old, new)`; `$size(T)`, `$align(T)`, and
 `$name(T)` describe a type, and `$embed("data.bin")` is a file's bytes,
 read when the program is compiled.
 

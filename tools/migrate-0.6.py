@@ -66,8 +66,22 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             `base:` keeps it; one that gives a second argument by
             position is MANUAL).
 
-  subject   (a hook: `m.f(x, ...)` -> `x.f(...)`, which later 0.6
-            changes add)
+  subject   a module function whose first argument is now a method's
+            self: `text.trim(s)` -> `s.trim()`, `text.split(line, ",")`
+            -> `line.split(",")`, and likewise `contains`, `starts_with`,
+            `ends_with`, `trim_start`, `trim_end`, `lines`, `words`,
+            `chars`, `char_count`, `replace`, and `replace_first` of
+            std.text (`stdtext.trim(s)` for `use std.text as stdtext`).
+            The first argument loses a leading `?`, which stays in front
+            only on a place before a method whose result views it
+            (`text.trim(?s)` -> `?s.trim()`), keeps a leading `!` in
+            front, and is put in parentheses unless it is a name, a
+            literal, or a chain of calls, fields, and indexes
+            (`(a + b).trim()`, `(-3).abs()`). A call may span lines, and
+            one in another's arguments moves too. A call with the wrong
+            count of arguments, a first argument that moves, is named, or
+            holds a comment, `text.trim` with no call, and a `use
+            std.text.trim` are MANUAL.
 
   methods   methods renamed by a name no other std type declares, on
             any receiver, on its line or the line above (a chain written
@@ -160,9 +174,22 @@ ERROR_SETS = {
     "std.datetime": {"DateTimeError": ("Error", True)},
 }
 
-# Rule `subject` (a hook): `m.f(x, rest)` -> `x.g(rest)`, by module:
-# old function -> new method.
-SUBJECT_MOVES = {}
+# Rule `subject`: a module function whose first argument is now the
+# self of a method, `m.f(x, rest)` -> `x.g(rest)`, by module: old
+# function -> (new method, the arguments the function takes, whether the
+# result views its first argument). A `?` on a place before a method
+# whose result views it stays in front, `?s.trim()`; any other `?` is
+# dropped, and a `!` stays in front, `!xs.sort()`.
+TEXT_METHODS = {
+    "contains": 2, "starts_with": 2, "ends_with": 2,
+    "trim": 1, "trim_start": 1, "trim_end": 1,
+    "split": 2, "lines": 1, "words": 1, "chars": 1,
+    "replace": 3, "replace_first": 3, "char_count": 1,
+}
+TEXT_VIEWS = {"trim", "trim_start", "trim_end", "split", "lines", "words", "chars"}
+SUBJECT_MOVES = {
+    "std.text": {old: (old, n, old in TEXT_VIEWS) for old, n in TEXT_METHODS.items()},
+}
 
 # Rule `methods`: a method renamed by a name no other std type declares,
 # old -> new, rewritten on any receiver.
@@ -314,11 +341,13 @@ def test_cases(lines):
             out.append(None)
             head = line.rstrip()
             # A result that opens a text block, whose text starts on the
-            # next line: an odd count of the quotes the header ends with
-            # (a result of one line holds both of its own).
-            if head.endswith(QUOTES) and head.count(head[-3:]) % 2 == 1:
+            # next line: an odd count of its quotes in the header, which
+            # options may follow (a result of one line holds both of its
+            # own).
+            opened = next((q for q in QUOTES if head.count(q) % 2 == 1), None)
+            if opened:
                 k += 1
-                while k < len(lines) and lines[k].rstrip() != head[-3:]:
+                while k < len(lines) and lines[k].rstrip() != opened:
                     out.append(None)
                     k += 1
                 if k < len(lines):
@@ -760,12 +789,261 @@ def makers(path, text, notes):
 
 
 def subject(path, text, notes):
-    """A hook for the subject move: `A.f(first, rest...)` ->
-    `recv.g(rest...)`, where `recv` is `first` less a leading `?`, in
-    parentheses unless it is a name, a literal, or a chain of calls,
-    fields, and indexes, and a leading `!` goes to the front
-    (`!xs.sort()`). Empty until a later 0.6 change fills SUBJECT_MOVES."""
-    return text
+    """The subject move: `A.f(first, rest...)` -> `recv.g(rest...)` by
+    SUBJECT_MOVES, where `A` is bound to the module. `recv` is `first`
+    less a leading `?`, which stays in front only before a method whose
+    result views it, on a place (`?s.trim()`) or a chain after its root
+    (`?r.get().split(",")`; CHECK when the root is a call), and a slice
+    gets (`?w[1..].trim()`, `(?mk()[1..]).trim()`); and a leading `!`, which
+    stays in front (`!xs.sort()`); it is in parentheses unless it is a
+    name, a literal, or a chain of calls, fields, and indexes. A call may
+    span lines, and one inside another's arguments moves too. A call
+    given the wrong count of arguments, a first argument that moves
+    (`<s`), is named, or holds a comment, and `A.f` with no call are
+    MANUAL."""
+    if not SUBJECT_MOVES:
+        return text
+    src = Source(path, text)
+    sites = {}
+    for u in src.units:
+        for alias, module in bindings(src, u).items():
+            table = SUBJECT_MOVES.get(module)
+            if not table:
+                continue
+            checked = rebinds(src, u, alias)
+            # Not a field (`e.text.trim`), but after a range's `..`.
+            pattern = r"(?<![\w@$])(?:(?<=\.\.)|(?<!\.))" + re.escape(alias) + r"[ \t]*\.[ \t]*(" + "|".join(map(re.escape, table)) + r")\b"
+            for m in src.finditer(pattern, u):
+                old = m.group(1)
+                new, arity, views = table[old]
+                site = subject_site(src, m, alias, old, new, arity, views, checked, notes)
+                if site:
+                    sites[m.start()] = site
+    # A `use std.text.trim` binds no member.
+    for k, line in enumerate(src.lines):
+        m = USE.match(line)
+        if not m or not src.code(src.starts[k] + len(m.group(1))) or k in src.kept:
+            continue
+        module, _, last = m.group(2).rpartition(".")
+        if last in SUBJECT_MOVES.get(module, {}):
+            new = SUBJECT_MOVES[module][last][0]
+            note(notes, "MANUAL", src, src.starts[k], f"`use {m.group(2)}` names no module: `{last}` is a method now, `x.{new}(...)`; drop the `use`")
+    if not sites:
+        return text
+
+    def render(a, b):
+        """`text[a:b]` with each move in it made, a move inside another's
+        arguments too."""
+        out, i = [], a
+        for at in sorted(k for k in sites if a <= k < b):
+            if at < i:
+                continue
+            site = sites[at]
+            if site["end"] > b:
+                continue
+            out.append(text[i:at])
+            out.append(moved(site))
+            i = site["end"]
+        out.append(text[i:b])
+        return "".join(out)
+
+    def moved(site):
+        recv = render(*site["recv"])
+        if recv.startswith("?") and simple(recv[1:]):
+            # A move inside this one's self, `text.trim(text.trim(?s))`:
+            # its `?` stays in front while each result views the last.
+            recv = recv if site["views"] else recv[1:]
+        elif recv.startswith("`") and literal_end(recv, 0) == len(recv):
+            # A template is text only where text is written: as a self,
+            # it is made a String.
+            recv = "String(" + recv + ")"
+        elif site["wrap"]:
+            recv = "(?" + recv + ")"
+        elif not simple(recv):
+            recv = "(" + recv + ")"
+        rest = render(*site["rest"]).lstrip(" \t\r\n") if site["rest"] else ""
+        return site["sigil"] + recv + "." + site["new"] + "(" + rest + ")"
+
+    return render(0, len(text))
+
+
+def subject_site(src, m, alias, old, new, arity, views, checked, notes):
+    """The move of the call `m` starts: its sigil, the spans of its self
+    and its other arguments, and where it ends; None (with a MANUAL line
+    when the tool cannot make it) when it is left."""
+    text = src.text
+    j = m.end()
+    while j < len(text) and text[j] in " \t":
+        j += 1
+    call = f"`{alias}.{old}`"
+    if j >= len(text) or text[j] != "(" or not src.code(j):
+        note(notes, "MANUAL", src, m.start(), f"{call} is a method of its first argument now, `x.{new}(...)`: call it so")
+        return None
+    found = call_args(src, j)
+    if found is None:
+        note(notes, "MANUAL", src, m.start(), f"the call {call}( has no `)` the tool can find: write `x.{new}(...)`")
+        return None
+    close, args = found
+    if src.kept_between(m.start(), close):
+        return None
+    counts = arity if isinstance(arity, tuple) else (arity,)
+    if len(args) not in counts:
+        # With the alias also a local, it is the local's method.
+        if not checked:
+            note(notes, "MANUAL", src, m.start(), f"{call} is given {len(args)} argument{'s' if len(args) != 1 else ''}, and std's takes {' or '.join(map(str, counts))}: write `x.{new}(...)`")
+        return None
+    a, b = args[0]
+    while a < b and text[a].isspace():
+        a += 1
+    while b > a and text[b - 1].isspace():
+        b -= 1
+    if any(src.comment[a:b]) or keyword_of(src, (a, b))[0] is not None or text[a] == "<":
+        note(notes, "MANUAL", src, m.start(), f"{call}'s first argument is its self now, `x.{new}(...)`, and the tool moves only one that is not named, moved, or commented")
+        return None
+    sigil = ""
+    if text[a] == "!" and text[a + 1:a + 2] != "=":
+        sigil, a = "!", a + 1
+    elif text[a] == "?" and text[a + 1:a + 2] != "?" and simple(text[a + 1:b]):
+        # A `?` before more than one operand, `?a if c else ?b`, or
+        # before `o?`, stays with them, in parentheses.
+        a += 1
+        if views and place(text[a:b]):
+            sigil = "?"
+        elif views and not range_slice(text[a:b]) and root_end(text[a:b]) < b - a:
+            # A chain whose result may view a place, `?r.get().split(",")`,
+            # `?at(?r).name.trim()`, keeps its `?`; one from a call's
+            # result, a temporary, may not want it.
+            sigil = "?"
+            if text[a + root_end(text[a:b]) - 1] == ")":
+                note(notes, "CHECK", src, m.start(), f"`?{text[a:b]}.{new}(...)` keeps the `?` of a view of what the call gives: drop it if the call's result is a temporary")
+    # A slice of a String is a view only with its `?`, `?t[1..]`, which
+    # an argument did not need; a slice of a temporary takes it in
+    # parentheses, `(?mk()[1..]).trim()`.
+    wrap = False
+    if not sigil and range_slice(text[a:b]):
+        if place(text[a:b]):
+            sigil = "?"
+        elif simple(text[a:b]):
+            wrap = True
+    if sigil == "!" and not place(text[a:b]):
+        note(notes, "MANUAL", src, m.start(), f"{call} writes its first argument, which is its self now: write `!x.{new}(...)` on a place")
+        return None
+    if text[a:b] == "@":
+        note(notes, "MANUAL", src, m.start(), f"{call}'s first argument is its self now: write `@{new}(...)` or name the value")
+        return None
+    if checked:
+        note(notes, "CHECK", src, m.start(), f"`{alias}.{old}(...)` is std's only where no local or parameter `{alias}` is in scope")
+    rest = (args[1][0], close) if len(args) > 1 else None
+    return {"sigil": sigil, "recv": (a, b), "rest": rest, "new": new, "views": views, "wrap": wrap, "end": close + 1}
+
+
+NAME = re.compile(r"[@$]?[A-Za-z_]\w*|@")
+NUMBER = re.compile(r"0[xob][0-9A-Fa-f_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?")
+
+
+def literal_end(t, i):
+    """Where the string, byte, or template literal at `t[i]` ends, or
+    None when none starts there."""
+    for q in TEXT_BLOCKS:
+        if t.startswith(q, i):
+            k = t.find(q, i + 3)
+            return None if k < 0 else k + 3
+    c = t[i]
+    if c in "\"'":
+        j = i + 1
+        while j < len(t) and t[j] != c:
+            j += 2 if t[j] == "\\" else 1
+        return j + 1 if j < len(t) else None
+    if c == "`":
+        j = i + 1
+        while j < len(t):
+            if t[j] == "\\":
+                j += 2
+            elif t[j] == "`":
+                return j + 1
+            elif t[j] == "{":
+                j = bracket_end(t, j, "{", "}")
+                if j is None:
+                    return None
+            else:
+                j += 1
+    return None
+
+
+def bracket_end(t, i, open_, close):
+    """Past the bracket that closes the one at `t[i]`, strings and
+    templates skipped; None when none does."""
+    depth, j = 0, i
+    while j < len(t):
+        c = t[j]
+        end = literal_end(t, j) if c in "\"'`" else None
+        if end is not None:
+            j = end
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return None
+
+
+def chain(t, calls):
+    """Where a name, a literal, or a bracketed expression at the start
+    of `t`, and the chain of fields, indexes, and (with `calls`) calls
+    after it, ends; None when `t` starts with none."""
+    m = NAME.match(t) or NUMBER.match(t)
+    if m:
+        i = m.end()
+    elif t[:1] in "\"'`":
+        i = literal_end(t, 0)
+    elif t[:1] in "([" and calls:
+        i = bracket_end(t, 0, t[0], ")]"[t[0] == "["])
+    else:
+        return None
+    while i is not None and i < len(t):
+        if t[i] == "." and NAME.match(t, i + 1) and t[i + 1] not in "@$":
+            i = NAME.match(t, i + 1).end()
+        elif t[i] == "[" or t[i] == "(" and calls:
+            i = bracket_end(t, i, t[i], "]" if t[i] == "[" else ")")
+        else:
+            break
+    return i
+
+
+def range_slice(t):
+    """Whether `t` ends in a slice, `[1..]`."""
+    return t.endswith("]") and ".." in t[t.rfind("["):]
+
+
+def root_end(t):
+    """Where the root of the chain `t` ends: a name and a call of it, a
+    number, a literal, or a bracketed expression."""
+    m = NAME.match(t) or NUMBER.match(t)
+    if m:
+        i = m.end()
+        if t[i:i + 1] == "(":
+            i = bracket_end(t, i, "(", ")") or len(t)
+        return i
+    if t[:1] in "\"'`":
+        return literal_end(t, 0) or len(t)
+    if t[:1] in "([":
+        return bracket_end(t, 0, t[0], ")]"[t[0] == "["]) or len(t)
+    return len(t)
+
+
+def simple(t):
+    """Whether `t` needs no parentheses before `.method(`: a name, a
+    literal, or a chain of calls, fields, and indexes."""
+    return bool(t) and chain(t, True) == len(t)
+
+
+def place(t):
+    """Whether `t` is a place: a name, or a chain of its fields and
+    indexes."""
+    return bool(t) and (NAME.match(t) is not None) and chain(t, False) == len(t)
 
 
 # Words after which a `.name(` has no receiver: an enum variant follows.

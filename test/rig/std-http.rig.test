@@ -40,7 +40,7 @@ test "http serve", seeds: 20, '''
         break
     status = ?got[9..12]
     at = text.find(?got, "\r\n\r\n") ?? 0
-    String(status, " ", text.trim(?got[at..]))
+    String(status, " ", ?got[at..].trim())
 
   hits = *Cell(0)
   l = net.listen("127.0.0.1:0")!
@@ -91,7 +91,7 @@ test "http panic, then the next request", seeds: 20, '''
     while text.find(?got, want) == none
       _ = (!c).read(!got, 4096)!
     at = text.find(?got, "\r\n\r\n") ?? 0
-    print(?got[9..12], text.trim(?got[at..]))
+    print(?got[9..12], ?got[at..].trim())
   print(<t.cancel() catch -1)
 
 test "http panic, then the next request, released", release: true, '''
@@ -135,7 +135,7 @@ test "http panic, then the next request, released", release: true, '''
     while text.find(?got, want) == none
       _ = (!c).read(!got, 4096)!
     at = text.find(?got, "\r\n\r\n") ?? 0
-    print(?got[9..12], text.trim(?got[at..]))
+    print(?got[9..12], ?got[at..].trim())
   print(<t.cancel() catch -1)
 
 test "http keep alive", seeds: 20, "500 500"
@@ -211,7 +211,6 @@ test "http request fields", seeds: 20, '''
   # two with a large head and a body longer than the read buffer, one
   # of them chunked.
   use std.shared
-  use std.text
 
   fun route(req: ?http.Request, seen: *shared.Map[String, String]) -> http.Response
     _ = (!seen).put_new(+req.path, String(req.method))
@@ -253,8 +252,8 @@ test "http request fields", seeds: 20, '''
   got = String()
   while (!c).read(!got, 4096)! > 0
     pass
-  for line in text.lines(?got)
-    if text.starts_with(line, "GET ") or text.starts_with(line, "POST ")
+  for line in ?got.lines()
+    if line.starts_with("GET ") or line.starts_with("POST ")
       print(line)
   print("/one", seen.get("/one") ?? "-")
   _ = <t.cancel() catch -1
@@ -272,7 +271,7 @@ test "http responses", seeds: 20, '''
   use std.text
 
   fun kind_of(path: ?String) -> http.ContentType
-    .png if text.ends_with(path, ".png") else .text
+    .png if path.ends_with(".png") else .text
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req|
@@ -326,7 +325,6 @@ test "http content types", seeds: 20, '''
   other [content-type: application/x-thing; v=1]
 '''
   # The bytes of each type's header line, between its CRLFs.
-  use std.text
 
   fun type_of(name: ?String) -> http.ContentType
     match name
@@ -361,8 +359,8 @@ test "http content types", seeds: 20, '''
     loop
       if (!c).read(!got, 4096)! == 0
         break
-    for piece in text.split(?got, "\r\n")
-      if text.starts_with(piece, "content-type")
+    for piece in ?got.split("\r\n")
+      if piece.starts_with("content-type")
         print(`{name} [{piece}]`)
   _ = <t.cancel() catch -1
 
@@ -383,7 +381,7 @@ test "http answers 500 for what it cannot send", seeds: 20, '''
   use std.text
 
   fun route(req: ?http.Request) -> http.Response
-    if text.starts_with(req.path, "/s/")
+    if req.path.starts_with("/s/")
       code = text.parse_int(?req.path[3..]) catch 0
       return http.status(code, String("s", code))
     match req.path
@@ -406,7 +404,7 @@ test "http answers 500 for what it cannot send", seeds: 20, '''
       if (!c).read(!got, 4096)! == 0
         break
     at = text.find(?got, "\r\n\r\n") ?? 0
-    print(path, ?got[9..12], text.trim(?got[at..]))
+    print(path, ?got[9..12], ?got[at..].trim())
   _ = <t.cancel() catch -1
 
 fail "http type misspelled", "no variant `jsno` on enum `http.ContentType`"
@@ -493,7 +491,7 @@ test "http answers byte for byte", seeds: 20, '''
   use std.text
 
   fun route(req: ?http.Request) -> http.Response
-    if text.starts_with(req.path, "/s/")
+    if req.path.starts_with("/s/")
       code = text.parse_int(?req.path[3..]) catch 0
       return http.status(code, String("s", code))
     match req.path
@@ -515,7 +513,7 @@ test "http answers byte for byte", seeds: 20, '''
     loop
       if (!c).read(!got, 4096)! == 0
         break
-    for piece in text.split(?got, "\r\n")
+    for piece in ?got.split("\r\n")
       print(`[{piece}]`)
 
   l = net.listen("127.0.0.1:0")!
@@ -548,7 +546,6 @@ test "http host and connect", seeds: 20, '''
   # for a tunnel, which this server is not (RFC 9110 §9.3.6): 405. Each
   # refusal closes the connection, so the request after it gets no
   # answer, and the handler runs for none of them.
-  use std.text
 
   fun run(l: net.Listener, hits: *Cell[Int]) -> Int!
     http.serve(<l, |+hits, req|
@@ -567,9 +564,9 @@ test "http host and connect", seeds: 20, '''
       if (!c).read(!got, 4096)! == 0
         break
     out = String()
-    for piece in text.split(?got, "\r\n")
-      if piece.len > 0 and not text.starts_with(piece, "content-")
-        !out.add("[", text.trim(piece), "]")
+    for piece in ?got.split("\r\n")
+      if piece.len > 0 and not piece.starts_with("content-")
+        !out.add("[", piece.trim(), "]")
     out
 
   hits = *Cell(0)
@@ -598,7 +595,6 @@ test "http headers", seeds: 20, '''
 '''
   # `header` finds a header by name in any case, its value trimmed: the
   # first of two; past 64 headers, and in a copy of the request.
-  use std.text
 
   fun answer(req: ?http.Request) -> http.Response
     copy = +req
@@ -629,8 +625,8 @@ test "http headers", seeds: 20, '''
   loop
     if (!c).read(!got, 4096)! == 0
       break
-  for line in text.lines(?got)
-    if text.starts_with(line, "/")
+  for line in ?got.lines()
+    if line.starts_with("/")
       print(line)
   _ = <t.cancel() catch -1
 
@@ -702,7 +698,7 @@ test "http body limit", seeds: 20, '''
       pass
     at = (text.find(?got, "\r\n\r\n") ?? 0) + 4
     body = ?got[at..]
-    if text.starts_with(?got, "HTTP/1.1 200")
+    if got.starts_with("HTTP/1.1 200")
       return String(?got[9..12], " ", body)
     String(?got[9..12], " ", body.len - "content too large\n".len)
 

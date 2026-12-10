@@ -716,7 +716,7 @@ STEP_OWNERS = {
     "list": dict(ty="List[Int]", view="[]Int", slice="?v[..]", make="v: List[Int] = List()\n  !v.push(1)",
                 grow="!v.push(i)", read="X[0]"),
     "text": dict(ty="String", view="?String", slice="?v[0..1]", make='v = String("abc")',
-                 grow='!v.add("abcdefgh")', read='(1 if text.ends_with(X, "a") else 0)'),
+                 grow='!v.add("abcdefgh")', read='(1 if X.ends_with("a") else 0)'),
 }
 # What the condition binds: its type, how `mk` makes it from the view
 # `L`, and how the step reads the view `X` from it.
@@ -884,7 +884,7 @@ def step_program(oname, hname, shape, then):
     h = STEP_HOLDERS[hname]
     v = o["view"]
     hty = h["ty"].replace("V", v)
-    out = ["use std.text\n" if oname == "text" else "", "error E\n  bad\n",
+    out = ["error E\n  bad\n",
            f"obj H\n  r: {v}\n\n  fun get(?@) -> {v}\n    @r\n",
            f"sub grow(v: !{o['ty']})\n  for {'i' if 'i' in o['grow'] else '_'} in 0..100\n    {o['grow']}\n",
            f"fun mk(v: {par(o['ty'])}, n: Int) -> {hty}?\n  if n < 3\n    return {h['make'].replace('L', o['slice'])}\n  none\n",
@@ -1827,7 +1827,7 @@ _VW_GROW = "for i in 0..64\n  !@B.push(i)"
 VIEWW_TYPES = {
     "text": dict(ty="String", mk='String("hello")',
                  views=dict(whole=("?@B", "print(s)", "hello"), slice=("?@B[1..]", "print(s)", "ello"),
-                            call=("text.trim(?@B)", "print(s)", "hello")),
+                            call=("?@B.trim()", "print(s)", "hello")),
                  write='for _ in 0..64\n  !@B.add("' + "z" * 64 + '")', show="print(@B.len)", out="4101"),
     "list": dict(ty="List[Int]", mk="xs: List[Int] = List()\n  !xs.push(1)\n  !xs.push(2)\n  !xs.push(3)\n  xs",
                 views=dict(whole=("?@B", "print(s)", "[1, 2, 3]"), slice=("?@B[1..]", "print(s)", "[2, 3]"),
@@ -1835,7 +1835,7 @@ VIEWW_TYPES = {
                 write=_VW_GROW, show="print(@B.len)", out="67"),
     "box": dict(ty="^String", mk='^String("hello")',
                 views=dict(whole=("?@B", "print(s)", "hello"), slice=("?@B[1..]", "print(s)", "ello"),
-                           call=("text.trim(?@B)", "print(s)", "hello")),
+                           call=("?@B.trim()", "print(s)", "hello")),
                 write='@B = ^String("other")', show="print(@B)", out="other"),
     "struct": dict(ty="P", mk="P(xs: tail3())",
                    views=dict(whole=("?@B", "print(s.xs)", "[1, 2, 3]"), slice=("?@B.xs[1..]", "print(s)", "[2, 3]"),
@@ -1931,7 +1931,7 @@ def vieww_program(bname, tname, lname, when):
         body += write + [show_s, fill(t["show"])]
     else:
         body += [show_s] + write + [fill(t["show"])]
-    out = ["use std.text\n", "obj P\n  xs: List[Int]\n\n  fun rest(?@) -> []Int\n    ?@xs[1..]\n",
+    out = ["obj P\n  xs: List[Int]\n\n  fun rest(?@) -> []Int\n    ?@xs[1..]\n",
            "fun tail3() -> List[Int]\n  xs: List[Int] = List()\n  !xs.push(1)\n  !xs.push(2)\n  !xs.push(3)\n  xs\n",
            "fun tail(v: ?List[Int]) -> []Int\n  ?v[1..]\n",
            f"fun mk() -> {t['ty']}\n  {t['mk']}\n"]

@@ -580,3 +580,212 @@ pub obj Lanes
     k = @bits.trailing_zeros() >> @shift
     @bits &= @bits -% 1
     k
+
+# ---- Text ----------------------------------------------------------------
+#
+# The methods of text that std writes in Rig: a `String`, a `?String`, or
+# a `Static` is their self, read as UTF-8 bytes by convention, which
+# nothing here checks. Every index is a byte index. Each that returns a
+# `?String` returns a view of its self, so nothing here allocates but
+# `replace` and `replace_first`, which return a new String. `split`,
+# `lines`, `words`, and `chars` give their parts by iterators, `Split`,
+# `Lines`, `Words`, and `Chars`, which a program walks (`for part in
+# s.split(",")`) and does not name: they are not among the prelude's
+# types a program names, so a program's own `Split` is its own.
+#
+# A char is what a reader sees as one character: a Unicode extended
+# grapheme cluster (UAX #29), of one rune or several, by the tables of
+# Unicode 17.0.0 (`unicode.VERSION`). The char tools read bytes that are
+# not UTF-8 as Go does, each such byte one rune, U+FFFD, so every byte is
+# in exactly one char, and the chars of a text tile it.
+
+# Whether `pat` occurs in the text; every text contains "".
+pub fun String.contains(?@, pat: ?String) -> Bool
+  find(@, pat) != none
+
+# Whether the text begins with `prefix`.
+pub fun String.starts_with(?@, prefix: ?String) -> Bool
+  prefix.len <= @len and @[..prefix.len] == prefix
+
+# Whether the text ends with `suffix`.
+pub fun String.ends_with(?@, suffix: ?String) -> Bool
+  suffix.len <= @len and @[@len - suffix.len..] == suffix
+
+# The text without its leading and trailing ASCII whitespace: a space,
+# tab, line feed, vertical tab, form feed, or carriage return.
+pub fun String.trim(?@) -> ?String
+  @trim_start().trim_end()
+
+# The text without its leading ASCII whitespace.
+pub fun String.trim_start(?@) -> ?String
+  i = 0
+  while i < @len and is_space(@[i])
+    i += 1
+  @[i..]
+
+# The text without its trailing ASCII whitespace.
+pub fun String.trim_end(?@) -> ?String
+  n = @len
+  while n > 0 and is_space(@[n - 1])
+    n -= 1
+  @[..n]
+
+# The parts of the text between the occurrences of `sep`, left to right:
+# one more than the occurrences, some of which may be empty. Panics when
+# `sep` is empty.
+pub fun String.split(?@, sep: ?String) -> Split
+  if sep.len == 0
+    panic("split: the separator is empty")
+  Split(rest: @, sep: sep, done: false)
+
+# The lines of the text: the parts between line endings, `\n` or `\r\n`,
+# without them. A line ending at the end of the text ends the last line
+# rather than starting an empty one, so "" has no lines. A `\r` not
+# followed by `\n` is part of its line.
+pub fun String.lines(?@) -> Lines
+  Lines(rest: @)
+
+# The words of the text: the nonempty runs of bytes between ASCII
+# whitespace.
+pub fun String.words(?@) -> Words
+  Words(rest: @)
+
+# The text with every occurrence of `old` replaced by `new`, found from
+# the left without overlaps, as a new String: `"aaa".replace("aa", "b")`
+# is "ba". An empty `old` occurs at every rune boundary, before the first
+# rune and after the last, so `"abc".replace("", "-")` is "-a-b-c-"; a
+# byte that is not UTF-8 is one rune.
+pub fun String.replace(?@, old: ?String, new: ?String) -> String
+  return replace_runes(@, new) if old.len == 0
+  # The result fits in the text's bytes unless `new` is the longer: then
+  # count the occurrences first, so the String is sized once.
+  size = @len
+  size += count(@, old) * (new.len - old.len) if new.len > old.len
+  out = String()
+  !out.reserve(size)
+  i = 0
+  while find(@[i..], old) as at
+    !out.add(@[i..i + at], new)
+    i += at + old.len
+  !out.add(@[i..])
+  out
+
+# The text with its first occurrence of `old` replaced by `new`, as a
+# new String; a copy of the text when `old` does not occur. An empty
+# `old` occurs first before the first rune, so `new` goes in front.
+pub fun String.replace_first(?@, old: ?String, new: ?String) -> String
+  out = String()
+  if find(@, old) as at
+    !out.reserve(@len - old.len + new.len)
+    !out.add(@[..at], new, @[at + old.len..])
+  else
+    !out.reserve(@len)
+    !out.add(@)
+  out
+
+# The chars of the text, each a `?String` viewing its bytes in the text.
+pub fun String.chars(?@) -> Chars
+  Chars(rest: @)
+
+# How many chars the text holds.
+pub fun String.char_count(?@) -> Int
+  char_count(@)
+
+# The parts of a text between the occurrences of a separator, which
+# `split` gives, in order: `for part in s.split(sep)`.
+pub obj Split
+  rest: ?String
+  sep: ?String
+  done: Bool
+
+  # The next part, or `none` after the last.
+  pub fun next(!@) -> (?String)?
+    return none if @done
+    at = find(@rest, @sep) ?? -1
+    if at < 0
+      @done = true
+      return @rest
+    part = @rest[..at]
+    @rest = @rest[at + @sep.len..]
+    part
+
+# The lines of a text, which `lines` gives, in order: `for line in
+# s.lines()`.
+pub obj Lines
+  rest: ?String
+
+  # The next line, without its line ending, or `none` after the last.
+  pub fun next(!@) -> (?String)?
+    return none if @rest.len == 0
+    end = find(@rest, "\n") ?? -1
+    if end < 0
+      line = @rest
+      @rest = ""
+      return line
+    line = @rest[..end]
+    @rest = @rest[end + 1..]
+    return line[..end - 1] if line.ends_with("\r")
+    line
+
+# The words of a text, which `words` gives, in order: `for word in
+# s.words()`.
+pub obj Words
+  rest: ?String
+
+  # The next word, or `none` after the last.
+  pub fun next(!@) -> (?String)?
+    s = @rest.trim_start()
+    return none if s.len == 0
+    end = 0
+    while end < s.len and not is_space(s[end])
+      end += 1
+    @rest = s[end..]
+    s[..end]
+
+# The chars of a text, which `chars` gives, in order: `for c in
+# s.chars()`.
+pub obj Chars
+  rest: ?String
+
+  # The next char, or `none` after the last.
+  pub fun next(!@) -> (?String)?
+    return none if @rest.len == 0
+    end = char_end(@rest, 0)
+    c = @rest[..end]
+    @rest = @rest[end..]
+    c
+
+# Whether `b` is ASCII whitespace: a space, tab, line feed, vertical
+# tab, form feed, or carriage return.
+fun is_space(b: U8) -> Bool
+  b == 32 or (b >= 9 and b <= 13)
+
+# `s` with `new` before each rune and after the last.
+fun replace_runes(s: ?String, new: ?String) -> String
+  out = String()
+  !out.reserve(s.len + (rune_count(s) + 1) * new.len)
+  !out.add(new)
+  i = 0
+  while i < s.len
+    n = rune_size(s, i)
+    !out.add(s[i..i + n], new)
+    i += n
+  out
+
+extern zig "text.zig"
+  # The index of the first occurrence of `pat` in `s`, or `none`; 0 when
+  # `pat` is "".
+  fun find(s: ?String, pat: ?String) -> Int?
+  # How many times `pat` occurs in `s`, counting from the left without
+  # overlaps.
+  fun count(s: ?String, pat: ?String) -> Int
+
+extern zig "char.zig"
+  # How many chars `s` holds.
+  fun char_count(s: ?String) -> Int
+  # The byte where the char that starts at byte `i` ends.
+  fun char_end(s: ?String, i: Int) -> Int
+  # How many runes `s` holds, a byte that is not UTF-8 one.
+  fun rune_count(s: ?String) -> Int
+  # The bytes of the rune at byte `i`, a byte that is not UTF-8 one.
+  fun rune_size(s: ?String, i: Int) -> Int

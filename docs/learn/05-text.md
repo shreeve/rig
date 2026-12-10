@@ -28,7 +28,6 @@ The family is three people joined by two invisible joiners, so it is
 five Unicode code points. Here is each count, with its unit in the call:
 
 ```rig
-use std.text
 use std.utf8
 use std.utf16
 
@@ -38,7 +37,7 @@ sub main()
   print("bytes", family.len)
   print("runes", utf8.rune_count(family))
   print("units", utf16.unit_count(family))
-  print("chars", text.char_count(family))
+  print("chars", family.char_count())
 ```
 
 ```output
@@ -150,13 +149,11 @@ straight out, nothing allocated; given to a function that reads a
 name, it is a new String.
 
 ```rig
-use std.text
-
 sub main()
   name = "Ada"
   n = 3
   print(`{name} has {n} tasks`)
-  print(text.starts_with(`{name}!`, "Ad"))
+  print(String(`{name}!`).starts_with("Ad"))
   line = `{name}: {n * 2}`
   print(line, line.len)
 ```
@@ -218,14 +215,12 @@ outlives the call. The compiler will not turn a view into a `Static`,
 since a view may point into a String:
 
 ```rig reject
-use std.text
-
 obj Tag
   label: Static
 
 sub main()
   name = String("Ada")
-  u = Tag(label: text.trim(?name))
+  u = Tag(label: ?name.trim())
   print(u.label)
 ```
 
@@ -256,7 +251,7 @@ sub main()
   print(post.len, cut.len, utf8.is_valid(cut))
   safe = post[..text.char_boundary(post, 3)]
   print(safe, safe.len, utf8.is_valid(safe))
-  print(text.first_chars(post, 3), text.char_count(post))
+  print(text.first_chars(post, 3), post.char_count())
 ```
 
 ```output
@@ -275,7 +270,7 @@ and `first_chars` to shorten text for a reader.
 ## Chars: what a reader sees
 
 The char tools follow Unicode's rules for where one character ends,
-which are in UAX #29. `text.chars(s)` walks them, and each char is a
+which are in UAX #29. `s.chars()` walks them, and each char is a
 `?String` viewing its bytes in `s`, so it has a `len` like any text:
 
 ```rig
@@ -284,8 +279,8 @@ use std.utf8
 
 sub main()
   word = "cafe\u{301}-\u{1f44b}\u{1f3fd}"
-  print(word, word.len, utf8.rune_count(word), text.char_count(word))
-  for c in text.chars(word)
+  print(word, word.len, utf8.rune_count(word), word.char_count())
+  for c in word.chars()
     print(c, c.len)
   print(text.first_chars(word, 4), text.last_chars(word, 1))
 ```
@@ -307,18 +302,16 @@ also one char. A char can be one byte or twenty-five.
 
 There is no `text.char_at(s, 500)`. Finding the 500th char means
 scanning from the start, and a loop of such calls would be quadratic.
-The tools read from the start (`chars`, `char_count`, `first_chars`),
+The tools read from the start (`s.chars()`, `s.char_count()`, `first_chars`),
 or back from the end (`last_chars`, `char_boundary`), and each makes one
 pass.
 
 Two strings can look the same and still not be equal:
 
 ```rig
-use std.text
-
 sub main()
   same = "\u{e9}" == "e\u{301}"
-  print(same, text.char_count("\u{e9}"), text.char_count("e\u{301}"))
+  print(same, "\u{e9}".char_count(), "e\u{301}".char_count())
 ```
 
 ```output
@@ -442,7 +435,7 @@ sub main()
   line = "The cat sat. The CAT, the Dog; don't stop, the cat!"
   low = fold(line)
   seen = Map[?String, Int].new()
-  for w in text.words(?low)
+  for w in ?low.words()
     n = !seen.ensure(w, 0)
     n += 1
   for e in ?seen.items()
@@ -460,7 +453,7 @@ stop 1
 
 `fold` keeps ASCII letters, the apostrophe, and every byte of 128 or
 more (so words in other scripts stay whole), lowercases the ASCII
-letters, and replaces the rest with a space. `text.words(?low)` yields
+letters, and replaces the rest with a space. `low.words()` yields
 each nonempty run between spaces, as views into `low`. `ensure(w, 0)`
 puts a zero under an unseen word and makes a write view of the count, so one line
 counts every word. The map holds views, which is why `low` must outlive
@@ -483,7 +476,7 @@ fun fold(s: ?String) -> String
   out
 
 fun has_word(hay: ?String, needle: ?String) -> Bool
-  text.contains(fold(hay), fold(needle))
+  fold(hay).contains(fold(needle))
 
 sub main()
   print(has_word("Hello, World", "WORLD"), has_word("Caf\u{c9}", "caf\u{e9}"))
@@ -499,8 +492,9 @@ byte table cannot know that `É` and `é` are one letter in two cases.
 That needs Unicode's case data, which Rig does not ship.
 
 Other finders are the same shape. `text.find` and `find_last` return an
-`Int?`, `cut` splits around the first separator, `split` and `lines`
-walk the parts, and `trim` takes ASCII white space off both ends.
+`Int?`, `cut` splits around the first separator, and the methods of
+text, with no `use`, do the rest: `s.split(sep)` and `s.lines()` walk
+the parts, and `s.trim()` takes ASCII white space off both ends.
 
 ## Width on a terminal
 
@@ -562,7 +556,7 @@ where it lands, and an East Asian Ambiguous character counts as 1.
 | decode, encode, or check UTF-8 | runes: `std.utf8` |
 | ask what a rune is: white space, identifier, width | `std.unicode` |
 | agree with JavaScript positions | units: `std.utf16` |
-| count, shorten, or walk what a reader sees | chars: `text.char_count`, `first_chars`, `chars` |
+| count, shorten, or walk what a reader sees | chars: `s.char_count()`, `text.first_chars`, `s.chars()` |
 | line text up on a terminal | `text.width` |
 
 **Bytes are stored; chars are read. A field is known, a call scans,

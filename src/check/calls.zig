@@ -275,11 +275,13 @@ pub fn findMethod(self: *Checker, obj_ty: TypeId, name: []const u8) Error!?Check
 }
 
 /// The built-in type whose methods std's prelude declares that a value
-/// of type `obj_ty` takes, through views: text (a String, a `?String`,
+/// of type `obj_ty` takes, through views and boxes: text (a String, a `?String`,
 /// or a `Static`), a `U8`, an `Int`, a `Float`, or elements (a List,
 /// an array, or a slice).
 pub fn builtinOwnerOfValue(self: *Checker, obj_ty: TypeId) Error!?rig.BuiltinOwner {
-    const t = sema.unwrapViews(self.ctx, obj_ty);
+    // A box's methods are its value's, as an object's are.
+    var t = sema.unwrapViews(self.ctx, obj_ty);
+    while (sema.boxedType(self.ctx, t)) |inner| t = sema.unwrapViews(self.ctx, inner);
     const s = self.t();
     if (t == s.string_id or t == s.string_view_id or t == s.static_id) return .string;
     if (t == s.int_id or t == s.int_literal_id) return .int;
@@ -1300,7 +1302,16 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
             // A slice of a view of a String views what that view does,
             // as a slice of a `?String` does.
             if (!viewed and sliceViewsObject(self, obj_ty)) {
-                try self.errAt(e, "a slice of a String views it; write `?{s}`", .{try ViewCheck.plainText(self, e)});
+                // A method's receiver takes the `?` inside parentheses
+                // when it slices a temporary: `?mk()[1..].trim()` puts
+                // it before the whole call.
+                const receiver = if (self.expect.current_call) |c| blk: {
+                    const callee = ir.Call.callee(c);
+                    break :blk callee.isKind(.member) and CompatCheck.sameNode(ir.Member.object(callee), e);
+                } else false;
+                if (receiver and !StmtCheck.placeOf(self, object).named()) {
+                    try self.errAt(e, "a slice of a String views it; write `(?{s})`", .{try ViewCheck.plainText(self, e)});
+                } else try self.errAt(e, "a slice of a String views it; write `?{s}`", .{try ViewCheck.plainText(self, e)});
                 return self.t().invalid_id;
             }
             if (viewed and !StmtCheck.placeOf(self, object).named()) try ViewCheck.viewTempIn(self, object, e);

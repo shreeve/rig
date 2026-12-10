@@ -897,19 +897,19 @@ test "for over iterators", release: true, '''
   # `split`, `lines` and `words` give iterators, which a `for` walks: a
   # source made there is held for the loop, a name is advanced in place.
 
-  for part in text.split("ann,,bob", ",")
+  for part in "ann,,bob".split(",")
     print("[", part, "]")
-  rows = text.lines("x 1\r\ny  2\n")
+  rows = "x 1\r\ny  2\n".lines()
   for row in !rows
-    for w in text.words(row)
+    for w in row.words()
       print(w)
-  more = text.split("a-b-c", "-")
+  more = "a-b-c".split("-")
   for p in !more
     print("first", p)
     break
   for p in !more
     print(p)
-  ws = text.words("one two three")
+  ws = "one two three".words()
   n = loop
     w = (!ws).next() ?? break "none"
     break w if w.len == 5

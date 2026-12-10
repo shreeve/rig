@@ -47,7 +47,7 @@ called fun short(s: ?String, reps: Int) -> Int
   sum
 
 # `find` of a newline from each line's start through 4 KiB: the walk of
-# `text.lines`.
+# `s.lines()`.
 called fun line(s: ?String, reps: Int) -> Int
   sum = 0
   for _ in 0..reps

@@ -5,7 +5,6 @@
 # (docs/design/datetime.md §12).
 
 use std.datetime
-use std.text
 
 test "weekday names, numbers, and order", '''
   Monday 1 Sunday 7
@@ -31,7 +30,7 @@ test "weekdays of a week", '''
   line = String()
   for day in 14..22
     !line.add(`{datetime.Date.new(2026, 2, day)!.weekday()} `)
-  print(text.trim(line))
+  print(line.trim())
   print(datetime.Date.new(1970, 1, 1).weekday(), datetime.Date.new(-9999, 1, 1).weekday(), datetime.Date.new(9999, 12, 31).weekday())
 
 test "date new and readers", '''
@@ -67,15 +66,15 @@ test "leap years and month lengths", '''
   line = String()
   for y in [-400, -104, -4, 0, 1904, 2000, 2004, 2024]
     !line.add(`{datetime.Date.new(y, 2, 1)!.days_in_month()} `)
-  print(text.trim(line))
+  print(line.trim())
   line = String()
   for y in [-401, -100, -1, 1900, 1999, 2001, 2002, 2003]
     !line.add(`{datetime.Date.new(y, 2, 1)!.days_in_month()} `)
-  print(text.trim(line))
+  print(line.trim())
   line = String()
   for m in 1..13
     !line.add(`{datetime.Date.new(2001, m, 1)!.days_in_month()} `)
-  print(text.trim(line))
+  print(line.trim())
 
 test "add months clamps to the month's end", '''
   2027-02-28 2024-02-29 2024-04-30 2025-02-28

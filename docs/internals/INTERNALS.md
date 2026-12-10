@@ -1201,6 +1201,20 @@ too, so the check sees it. No program names `__rig_prelude`
 (`Parser.builtinNames` rejects the leaf), so the hidden objects, and
 the prelude's types by that path, are the compiler's alone.
 
+The prelude's methods of text (`contains` through `replace_first`) read
+their self as a `?String`, as std.text's functions did, and their
+bodies are those functions' own, so each emits as the function did, its
+module's name aside. The iterators they return, `Split`, `Lines`,
+`Words`, and `Chars`, are public types of the prelude that are not in
+`rig.builtin_type_names`: a program walks one and calls its `next`, but
+no name reaches it, so a program's own `Split` (or a type parameter of
+that name) is untouched. The prelude imports no module: a module that
+calls a method named as a prelude method imports the prelude, so a
+`use` there could close a cycle, and every program that names a
+prelude type would check the module too. The search and char counts
+are the Zig of std/text.zig and std/char.zig, declared again in the
+prelude's own `extern zig` blocks.
+
 ### Constants
 
 A module constant may name any constant of its module, wherever it is

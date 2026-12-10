@@ -19,7 +19,7 @@ from a fixed list of words in the manner of lib.dom.d.ts:
 | Row | Searches |
 |---|---|
 | `short` | a 3-byte needle in windows of 32 bytes, some hits and some misses |
-| `line` | a newline from each line's start, through 4 KiB: the walk of `text.lines` |
+| `line` | a newline from each line's start, through 4 KiB: the walk of `s.lines()` |
 | `medium-miss` | a 12-byte needle that is not there, in windows of 4 KiB |
 | `long-1-miss`, `long-3-miss`, `long-12-miss`, `long-40-miss` | the whole text for a needle of 1, 3, 12, or 40 bytes that is not there |
 | `long-hit` | the whole text for a needle at its end |

@@ -652,11 +652,11 @@ test "temporary part view in statement", '''
     s[0]
 
   c = true
-  print(text.trim(?mk().t), ?mk().t[1..], text.trim(?mk().inner.t), ?mk().arr[0])
-  print(first(?mk().arr[..]), first(?mk().v[..]), text.trim(?mkbox()), text.trim(?mksh().t))
-  print(text.trim(?(mk() if c else mk()).t), ?mk().inner, ?mkt()[..], mk().name)
+  print(mk().t.trim(), ?mk().t[1..], mk().inner.t.trim(), ?mk().arr[0])
+  print(first(?mk().arr[..]), first(?mk().v[..]), mkbox().trim(), mksh().t.trim())
+  print((mk() if c else mk()).t.trim(), ?mk().inner, ?mkt()[..], mk().name)
 
-fail "temporary part view kept", "34:17: a view of the temporary `mk()` outlives its statement", "35:7: a view of the temporary `mk()` outlives its statement", "36:17: a view of the temporary `mk()` outlives its statement", "37:7: a view of the temporary `mk()` outlives its statement", "38:7: a view of the temporary `mk()` outlives its statement", "39:7: a view of the temporary `mk()` outlives its statement", "40:17: a view of the temporary `mkbox()` outlives its statement", "41:17: a view of the temporary `mksh()` outlives its statement", "42:18: a view of the temporary `mk() if c else mk()` outlives its statement", "43:8: a view of the temporary `mk()` outlives its statement", errors: 10
+fail "temporary part view kept", "34:6: a view of the temporary `mk()` outlives its statement", "35:7: a view of the temporary `mk()` outlives its statement", "36:6: a view of the temporary `mk()` outlives its statement", "37:7: a view of the temporary `mk()` outlives its statement", "38:7: a view of the temporary `mk()` outlives its statement", "39:7: a view of the temporary `mk()` outlives its statement", "40:6: a view of the temporary `mkbox()` outlives its statement", "41:6: a view of the temporary `mksh()` outlives its statement", "42:7: a view of the temporary `mk() if c else mk()` outlives its statement", "43:8: a view of the temporary `mk()` outlives its statement", errors: 10
   # A view of a part of a temporary (a field, a nested field, an element,
   # a slice, a boxed or shared value, a branch value) carries the loan on
   # the temporary, so it may be used in its statement but not kept past it.
@@ -690,15 +690,15 @@ fail "temporary part view kept", "34:17: a view of the temporary `mk()` outlives
     s[0]
 
   c = true
-  s1 = text.trim(?mk().t)
+  s1 = mk().t.trim()
   s2 = ?mk().t[1..]
-  s3 = text.trim(?mk().inner.t)
+  s3 = mk().inner.t.trim()
   r4 = ?mk().arr[0]
   r5 = ?mk().arr[..]
   r6 = ?mk().v[..]
-  s7 = text.trim(?mkbox())
-  s8 = text.trim(?mksh().t)
-  s9 = text.trim(?(mk() if c else mk()).t)
+  s7 = mkbox().trim()
+  s8 = mksh().t.trim()
+  s9 = (mk() if c else mk()).t.trim()
   r10 = ?mk().inner
   print(s1, s2, s3, r4, r5, r6, s7, s8, s9, r10)
 
@@ -747,16 +747,16 @@ test "temporary views in statement", '''
   fun pick(s: ?S) -> ?Int
     ?s.n
 
-  print(text.trim(?String("  padded  ")) == "padded")
+  print(String("  padded  ").trim() == "padded")
   n = text.find(?String("abc"), "b") ?? -1
   a = "x"
   b = "yz"
-  if text.starts_with(?String(a, b), "xy")
+  if String(a, b).starts_with("xy")
     print("starts", n)
   i = 0
   while text.find(?String(i), "3") == none
     i += 1
-  print(i, text.trim(?String(" v ")), ?String("abcdef")[2..4])
+  print(i, String(" v ").trim(), ?String("abcdef")[2..4])
   print(pick(?S(n: 4)) + 1, ?[1, 2, 3][1..])
   kv_text = String("k=v")
   if text.cut(?kv_text, "=") as kv
@@ -770,7 +770,7 @@ test "temporary views in statement", '''
     if j == 2
       break
 
-fail "temporary views kept", "11:14: cannot return a view of `String(\" x \")`, which belongs to this function", "13:16: a view of the temporary `String(\" a \")` outlives its statement", "14:21: a view of the temporary `String(\" b \")` outlives its statement", "16:20: a view of the temporary `String(\" c \")` outlives its statement", "17:6: a view of the temporary `String(\"d\")` outlives its statement", "19:17: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 6
+fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, which belongs to this function", "13:5: a view of the temporary `String(\" a \")` outlives its statement", "14:10: a view of the temporary `String(\" b \")` outlives its statement", "16:9: a view of the temporary `String(\" c \")` outlives its statement", "17:6: a view of the temporary `String(\"d\")` outlives its statement", "19:17: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 6
   # A view of a temporary cannot outlive its statement, which drops the
   # temporary: not in a binding, a field, a List, or a result. A `while`
   # header's temporaries last one pass, since the next pass evaluates the
@@ -781,12 +781,12 @@ fail "temporary views kept", "11:14: cannot return a view of `String(\" x \")`, 
     s: ?String
 
   fun f() -> ?String
-    text.trim(?String(" x "))
+    String(" x ").trim()
 
-  s = text.trim(?String(" a "))
-  e = E(s: text.trim(?String(" b ")))
+  s = String(" a ").trim()
+  e = E(s: String(" b ").trim())
   v: List[?String] = List()
-  !v.push(text.trim(?String(" c ")))
+  !v.push(String(" c ").trim())
   r = ?String("d")
   last: ?String = "none"
   while text.cut(?String("k=v"), "=") as kw
@@ -2473,7 +2473,7 @@ fail "while step reads binding after grow", "57:5: cannot change `v` while a rea
   sub string()
     t = String("abc")
     k = 0
-    while mkt(?t) as h: k += (1 if text.ends_with(h.s, "9") else 0)
+    while mkt(?t) as h: k += (1 if h.s.ends_with("9") else 0)
       !t.add("0123456789")
     print(k)
 

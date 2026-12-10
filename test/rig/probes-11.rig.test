@@ -2325,7 +2325,7 @@ test "r3-or-fit-f5d method log", '''
 
 test "r3-or-fit-f6 split next", "a b"
   line = String("a,b,c")
-  parts = text.split(?line, ",")
+  parts = ?line.split(",")
   a = (!parts).next() ?? ""
   b = (!parts).next() ?? ""
   print(a, b)
@@ -2334,7 +2334,7 @@ fail "r3-or-fit-f6b split sep", "cannot drop `sep` while a read view of it is st
   line = String("a;b;c")
   sep = String(";")
   firsts: List[?String] = List()
-  parts = text.split(?line, ?sep)
+  parts = ?line.split(?sep)
   if (!parts).next() as p
     !firsts.push(p)
   <sep

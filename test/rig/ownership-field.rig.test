@@ -380,7 +380,7 @@ test "field method result on field", "2 true"
       name = ?@ast.text(id)
       if name.len > 0
         !@imports.push(id)
-        if text.starts_with(name, "node:")
+        if name.starts_with("node:")
           @uses_node = true
 
   a = Ast(texts: List())

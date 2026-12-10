@@ -839,14 +839,13 @@ test "a moved or cloned none where an optional goes", "true true true true true 
 fail "a read view of none printed", "1:7: cannot print a bare `none`"
   print(?none)
 
-fail "optional passed where its value goes", "7:23: type mismatch: expected `?String`, got `?String?`; `src` may be `none`: unwrap it first, `if ?src as s`, and use `s`", "19:14: type mismatch: expected `?String`, got `String?`; `p` may be `none`: unwrap it first, `if ?p as s`, and use `s`", "21:15: type mismatch: expected `Int`, got `Int?`; `q` may be `none`: unwrap it first, `if q as v`, and use `v`", errors: 3, whole: true
+fail "optional passed where its value goes", "6:17: cannot call `lines` on optional `String?`; take the value out first with `x ?? fallback`", "18:14: type mismatch: expected `?String`, got `String?`; `p` may be `none`: unwrap it first, `if ?p as s`, and use `s`", "20:15: type mismatch: expected `Int`, got `Int?`; `q` may be `none`: unwrap it first, `if q as v`, and use `v`", errors: 3, whole: true
   # An optional, or a view of one, where its value goes may be `none`:
   # the message says how to unwrap it.
-  use std.text
 
   fun lines(src: String?) -> Int
     n = 0
-    for _ in text.lines(?src)
+    for _ in ?src.lines()
       n += 1
     n
 

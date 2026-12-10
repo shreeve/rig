@@ -1394,8 +1394,8 @@ test "static reads as string", release: true, '''
 
   print($name(Static), type_name[Static](), type_name[?String]())
   part = lit[1..]
-  sub_text = text.trim("  padded  ")
-  print(part, sub_text, text.contains(lit, "i"), text.find(part, "t") ?? -1)
+  sub_text = "  padded  ".trim()
+  print(part, sub_text, lit.contains("i"), text.find(part, "t") ?? -1)
 
 fail "string byte and len write", "11:1: cannot assign to a byte of a `?String`; a `?String` is read-only", "12:7: cannot change a byte of a `?String`; a `?String` is read-only", "13:3: cannot assign to `.len`; a length is read-only", "14:8: cannot change `.len`; a length is read-only", "15:3: cannot assign to `.len`; a length is read-only"
   # A String's bytes and every `.len` are read-only.
@@ -2498,9 +2498,9 @@ test "text friction", '''
   !texts.push(^String(" one "))
   !texts.push(^String("two"))
   for b in ?texts
-    print(text.trim(?b), b[..2])
+    print(?b.trim(), b[..2])
   bx = ^String("boxed")
-  print(bx[1..], text.starts_with(?bx, "box"))
+  print(bx[1..], bx.starts_with("box"))
   print(mkv()[0], mkv().len, mkw().v[0], mkw().t.len, ?bx == "boxed", bx == String("boxed"))
   a = maybe(1) ?? N(id: 10)
   c = maybe(0) ?? N(id: 20)
@@ -2773,7 +2773,7 @@ test "text views as strings", '''
     none
 
   fun n(p: ?String) -> Int
-    text.trim(p).len + p[1..].len
+    p.trim().len + p[1..].len
 
   obj W
     s: List[?String]
@@ -2784,7 +2784,7 @@ test "text views as strings", '''
     W(s: <s)
 
   s = S(t: String(" padded "))
-  print(text.trim(s.get()), text.trim(s.get()[1..]), n(s.get()))
+  print(s.get().trim(), s.get()[1..].trim(), n(s.get()))
   e = E(value: String("v"))
   print(find(?e, true) ?? "none", find(?e, false) ?? "none")
   t = String("ab")
@@ -3710,7 +3710,7 @@ test "view and string branches", '''
   b = String("bb")
   c = false
   print((?a if c else ?b) == "bb", either(?a, ?b, c))
-  print(f("abc", false), f("abc", true), ("b" if c else text.trim(" abc ")).len)
+  print(f("abc", false), f("abc", true), ("b" if c else " abc ".trim()).len)
   print(s, a, b)
 
 test "view lifted to optional", '''
