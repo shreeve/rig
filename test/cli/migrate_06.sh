@@ -261,15 +261,60 @@ python3 "$M" --apply tree >/dev/null 2>&1 || fail "apply"
 for f in members makers bigint target own; do
     cmp -s tree/$f.rig want-$f.rig || fail "tree/$f.rig: $(diff tree/$f.rig want-$f.rig)"
 done
-doc=$(cat tree/doc.md)
-expect_has "$doc" "Prose: \`http.ok(s)\` and \`Arch\` stay." "prose"
-expect_has "$doc" "  r = http.text(String(\"x\"))" "a block"
-expect_has "$doc" $'  ```rig\n  use std.target\n\n  fun f(a: target.Arch) -> Bool' "an indented block"
-expect_has "$doc" "const Arch = u8;" "a zig block"
-cases=$(cat tree/cases.rig.test)
-expect_has "$cases" "  r = random.Random.new(1)" "a margin use serves a case"
-expect_has "$cases" $'  # A comment.\n  use std.target\n\n  x: target.Arch = .amd64' "a case's own use"
-expect_has "$cases" $'\'\'\'\n  Arch\n\'\'\'\n  print("Arch")' "a result and a string"
+# Prose, a zig block, a case's result, and a string are left; a block,
+# an indented block, and a case each get their own `use`. A file of
+# several lines is compared whole: grep would read a pattern of several
+# lines as one pattern per line.
+cat >want-doc.md <<'EOF'
+Prose: `http.ok(s)` and `Arch` stay.
+
+```rig
+use std.http
+
+sub main()
+  r = http.text(String("x"))
+  print(r.status)
+```
+
+- An excerpt:
+
+  ```rig
+  use std.target
+
+  fun f(a: target.Arch) -> Bool
+    a == .x86_64
+
+  sub main()
+    print(f(.x86_64))
+  ```
+
+```zig
+const Arch = u8;
+```
+EOF
+cat >want-cases.rig.test <<'EOF'
+# Cases.
+
+use std.random
+
+test "seeded", "true"
+  r = random.Random.new(1)
+  print((!r).next() > 0)
+
+fail "arch", "2:6: no variant `amd64`"
+  # A comment.
+  use std.target
+
+  x: target.Arch = .amd64
+  print(x)
+
+test "result", '''
+  Arch
+'''
+  print("Arch")
+EOF
+cmp -s tree/doc.md want-doc.md || fail "tree/doc.md: $(diff tree/doc.md want-doc.md)"
+cmp -s tree/cases.rig.test want-cases.rig.test || fail "tree/cases.rig.test: $(diff tree/cases.rig.test want-cases.rig.test)"
 for f in members makers bigint target; do
     (cd tree && "$RIG" run $f.rig) >run-$f.txt 2>&1 || fail "tree/$f.rig: $(cat run-$f.txt)"
 done
@@ -403,8 +448,7 @@ EOF
 out2=$(python3 "$M" --apply r2 2>&1)
 expect_eq "$(cat r2/crlf.rig)" "$(printf 'use std.target\r\nuse std.task\r\n\r\nfun f(o: target.Os) -> Bool\r\n  task.set_worker_count(2)\r\n  true\r\n\r\nsub main()\r\n  print(f(.linux))\r\n')" "a CRLF file keeps its line ends"
 expect_eq "$(cat r2/bom.rig)" "$(printf '\xef\xbb\xbfuse std.task\n\nsub main()\n  print(task.set_worker_count(2))\n')" "a use after a byte order mark"
-expect_eq "$(head -c 3 r2/bom2.rig | od -An -tx1 | tr -d ' ')" "efbbbf" "an added use goes after the byte order mark"
-expect_has "$(cat r2/bom2.rig)" $'# A comment.\n\nuse std.target\n\nfun f(o: target.Os)' "an added use after a byte order mark"
+expect_eq "$(cat r2/bom2.rig)" "$(printf '\xef\xbb\xbf# A comment.\n\nuse std.target\n\nfun f(o: target.Os) -> Bool\n  true\n\nsub main()\n  print(f(.linux))\n')" "an added use goes after the byte order mark and the comments"
 expect_eq "$(cat r2/mixed.rig)" "$(printf 'use std.task\r\nuse std.target\n\nsub main()\n  print(task.set_worker_count(2), target.is_debug)\n')" "a file of mixed line ends keeps each line's"
 expect_has "$out2" "MANUAL r2/own/main.rig:3: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to module \`target\`" "a module of the program's own named target"
 expect_has "$out2" "MANUAL r2/asname.rig:3: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to module \`std.os\`" "another module named target"
@@ -412,12 +456,9 @@ expect_has "$out2" "MANUAL r2/local.rig:4: \`Os\` is \`target.Os\` of \`use std.
 expect_has "$(cat r2/own/main.rig)" "fun f(o: Os) -> Bool" "a program's own target is left"
 expect_has "$out2" "MANUAL r2/seal.rig:11: \`header:\` is \`aad:\` on std's \`seal\`, and this program declares a \`seal\` of its own" "a seal of the program's own"
 expect_has "$(cat r2/seal.rig)" "b.seal(header: 3)" "a seal of the program's own is left"
-keep=$(cat r2/keep.rig)
-expect_has "$keep" "print(task.workers(2)) # migrate: keep" "a kept line"
-expect_has "$keep" "print(task.set_worker_count(3))" "a line not kept"
-expect_has "$keep" $'r = random.Random.new(  # migrate: keep\n  )' "a kept call over lines"
-expect_has "$keep" $'s = random.Random.from_os(\n  )' "a call with no argument over lines"
-expect_has "$keep" "t = random.Random .new(1)" "a space before the dot"
+# A kept line, a line not kept, a kept call over lines, a call with no
+# argument over lines, and a space before the dot.
+expect_eq "$(cat r2/keep.rig)" "$(printf 'use std.task\nuse std.random\n\nsub main()\n  print(task.workers(2)) # migrate: keep\n  print(task.set_worker_count(3))\n  r = random.Random.new(  # migrate: keep\n  )\n  s = random.Random.from_os(\n  )\n  t = random.Random .new(1)\n')" "kept lines and calls over lines"
 expect_has "$out2" "MANUAL r2/parse.rig:4: \`bigint.parse\` is given a second argument by position" "a base by position"
 expect_has "$(cat r2/parse.rig)" 'bigint.parse("ff", 16)' "a base by position is left"
 expect_has "$(cat r2/raw.rig.test)" "print(task.set_worker_count(4))" "a case after a one-line raw result"
@@ -540,6 +581,7 @@ obj file
 fun f(o: Os, e: FileError) -> Bool
   true
 EOF
+cp r3/kept.rig want-r3-kept
 out3=$(python3 "$M" --apply r3 2>&1)
 cmp -s r3/errs.rig want-errs.rig || fail "r3/errs.rig: $(diff r3/errs.rig want-errs.rig)"
 expect_eq "$(cat r3/std/file.rig)" "$(printf 'use std.task\n\npub error Error\n  not_found\n\npub sub touch(n: Int)!(Error | task.Error)\n  return Error.not_found if n == 0')" "inside std.file, its set is Error"
@@ -548,7 +590,7 @@ expect_has "$out3" "MANUAL r3/member.rig:1: \`use std.file.FileError\` names no 
 expect_has "$out3" "MANUAL r3/taken.rig:4: \`NetError\` is \`net.Error\` of \`use std.net\`, and this program gives \`net\` to a local, a constant, a parameter, a function, or a type of its own" "a function named net"
 expect_has "$(cat r3/taken.rig)" "fun f(e: NetError) -> Bool" "a set whose module's name is taken is left"
 expect_has "$(cat r3/own.rig)" "print(FileError.gone, Light.Stop)" "a program's own FileError, and a Stop not std.task's"
-expect_has "$(cat r3/kept.rig)" $'a = bigint.parse(\n    "ff") # migrate: keep' "a call whose last line is kept"
+expect_eq "$(cat r3/kept.rig)" "$(cat want-r3-kept)" "a call whose last line is kept"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, a function, or a type of its own" "an error set named target"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`use std.file\`, and this program gives \`file\` to a local, a constant, a parameter, a function, or a type of its own" "an object named file"
 (cd r3 && "$RIG" run errs.rig) >run-errs.txt 2>&1 || fail "r3/errs.rig: $(cat run-errs.txt)"
