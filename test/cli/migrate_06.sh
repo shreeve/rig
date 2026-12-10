@@ -304,3 +304,124 @@ before = m.reads(m.Source("u.rig", old))
 sys.stdout.write(m.drop_unread(before, new, "u.rig"))
 EOF
 expect_eq "$(python3 unread.py "$M")" "$(printf 'use std.io\n\nsub main()\n  print(" a ".trim())')" "a use the rules left unread"
+
+# Round two: line ends, a byte order mark, names a program already
+# gives, std's methods only, kept lines, calls over lines, and blocks
+# that are rejected.
+mkdir -p r2
+printf 'use std.task\r\n\r\nfun f(o: Os) -> Bool\r\n  task.workers(2)\r\n  true\r\n\r\nsub main()\r\n  print(f(.linux))\r\n' >r2/crlf.rig
+printf '\xef\xbb\xbfuse std.task\n\nsub main()\n  print(task.workers(2))\n' >r2/bom.rig
+printf '\xef\xbb\xbf# A comment.\n\nfun f(o: Os) -> Bool\n  true\n\nsub main()\n  print(f(.linux))\n' >r2/bom2.rig
+printf 'use std.task\r\nuse std.target\n\nsub main()\n  print(task.workers(2), target.debug)\n' >r2/mixed.rig
+mkdir -p r2/own
+cat >r2/own/main.rig <<'EOF'
+use target
+
+fun f(o: Os) -> Bool
+  target.ok()
+
+sub main()
+  print(f(.linux))
+EOF
+cat >r2/own/target.rig <<'EOF'
+pub fun ok() -> Bool
+  true
+EOF
+cat >r2/asname.rig <<'EOF'
+use std.os as target
+
+fun f(o: Os) -> Bool
+  true
+EOF
+cat >r2/local.rig <<'EOF'
+fun target() -> Int
+  1
+
+fun f(o: Os) -> Bool
+  true
+EOF
+cat >r2/seal.rig <<'EOF'
+use std.crypto
+
+obj Box
+  n: Int
+
+  fun seal(?@, header: Int) -> Int
+    header
+
+sub main()
+  b = Box(n: 1)
+  print(b.seal(header: 3))
+EOF
+cat >r2/keep.rig <<'EOF'
+use std.task
+use std.random
+
+sub main()
+  print(task.workers(2)) # migrate: keep
+  print(task.workers(3))
+  r = random.Random.new(  # migrate: keep
+  )
+  s = random.Random.new(
+  )
+  t = random.Random .seeded(1)
+EOF
+cat >r2/parse.rig <<'EOF'
+use std.bigint
+
+sub main()
+  print(bigint.parse("ff", 16).text())
+EOF
+cat >r2/raw.rig.test <<'EOF'
+test "one line", '''a'b'''
+  print("a'b")
+
+test "after it", "4"
+  use std.task
+
+  print(task.workers(4))
+EOF
+cat >r2/doc.md <<'EOF'
+```rig reject
+use std.task
+
+sub main()
+  task.workers()
+```
+
+```error
+takes
+```
+
+```rig
+use std.task
+
+sub main()
+  print(task.workers(2))
+```
+EOF
+out2=$(python3 "$M" --apply r2 2>&1)
+expect_eq "$(cat r2/crlf.rig)" "$(printf 'use std.target\r\nuse std.task\r\n\r\nfun f(o: target.Os) -> Bool\r\n  task.set_worker_count(2)\r\n  true\r\n\r\nsub main()\r\n  print(f(.linux))\r\n')" "a CRLF file keeps its line ends"
+expect_eq "$(cat r2/bom.rig)" "$(printf '\xef\xbb\xbfuse std.task\n\nsub main()\n  print(task.set_worker_count(2))\n')" "a use after a byte order mark"
+expect_eq "$(head -c 3 r2/bom2.rig | od -An -tx1 | tr -d ' ')" "efbbbf" "an added use goes after the byte order mark"
+expect_has "$(cat r2/bom2.rig)" $'# A comment.\n\nuse std.target\n\nfun f(o: target.Os)' "an added use after a byte order mark"
+expect_eq "$(cat r2/mixed.rig)" "$(printf 'use std.task\r\nuse std.target\n\nsub main()\n  print(task.set_worker_count(2), target.is_debug)\n')" "a file of mixed line ends keeps each line's"
+expect_has "$out2" "MANUAL r2/own/main.rig:3: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to module \`target\`" "a module of the program's own named target"
+expect_has "$out2" "MANUAL r2/asname.rig:3: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to module \`std.os\`" "another module named target"
+expect_has "$out2" "MANUAL r2/local.rig:4: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, or a function of its own" "a function named target"
+expect_has "$(cat r2/own/main.rig)" "fun f(o: Os) -> Bool" "a program's own target is left"
+expect_has "$out2" "MANUAL r2/seal.rig:11: \`header:\` is \`aad:\` on std's \`seal\`, and this program declares a \`seal\` of its own" "a seal of the program's own"
+expect_has "$(cat r2/seal.rig)" "b.seal(header: 3)" "a seal of the program's own is left"
+keep=$(cat r2/keep.rig)
+expect_has "$keep" "print(task.workers(2)) # migrate: keep" "a kept line"
+expect_has "$keep" "print(task.set_worker_count(3))" "a line not kept"
+expect_has "$keep" $'r = random.Random.new(  # migrate: keep\n  )' "a kept call over lines"
+expect_has "$keep" $'s = random.Random.from_os(\n  )' "a call with no argument over lines"
+expect_has "$keep" "t = random.Random .new(1)" "a space before the dot"
+expect_has "$out2" "MANUAL r2/parse.rig:4: \`bigint.parse\` is given a second argument by position" "a base by position"
+expect_has "$(cat r2/parse.rig)" 'bigint.parse("ff", 16)' "a base by position is left"
+expect_has "$(cat r2/raw.rig.test)" "print(task.set_worker_count(4))" "a case after a one-line raw result"
+expect_has "$out2" "CHECK r2/doc.md:1: the rules changed this block, which is rejected" "a rejected block"
+[[ "$out2" == *"CHECK r2/doc.md:13"* ]] && fail "a block that is not rejected gets a CHECK"
+again2=$(python3 "$M" r2 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again2" "0 files would change" "a second run over round two changes nothing"
