@@ -69,11 +69,15 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             changes add)
 
   methods   methods renamed by a name no other std type declares, on
-            any receiver: `z.instant()` -> `z.timestamp()`. A program
+            any receiver, on its line or the line above (a chain written
+            down the page): `z.instant()` -> `z.timestamp()`. A program
             that declares a `fun`, a `sub`, or an enum variant of the old
-            name gets MANUAL at each call instead; a call on a module
-            (`lib.instant()`) and an enum variant with no receiver
-            (`.instant(3)`) are left.
+            name, or uses a module of the run that does, gets MANUAL at
+            each call instead; a rewrite in a program that uses a module
+            the run does not hold gets a CHECK, and so does `z.instant`
+            with no call. A call on a module (`lib.instant()`) and an
+            enum variant with no receiver (`.instant(3)`, `return
+            .instant(3)`) are left.
 
   keywords  `header:` -> `aad:` in the arguments of `.seal(`, `.open(`,
             `.seal_into(`, and `.open_into(`, in a program that binds
