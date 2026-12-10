@@ -31,7 +31,7 @@ Three things that model cannot do alone:
 3. One list cannot hold values of different types behind one interface.
 
 Closures, enums with payloads, and objects of `*fun` fields cover much
-of this today: `sort_by(?xs, |a, b| ...)` orders by anything, an enum
+of this today: `!xs.sort_with(|a, b| ...)` orders by anything, an enum
 holds a closed set of kinds, and an object of owned closures is a
 hand-written table of methods. So the design is built in stages, the
 smallest first, each when a program needed it.
