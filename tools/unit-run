@@ -1,0 +1,13 @@
+#!/bin/sh
+# tools/unit-run: run the unit test binaries that `zig build test-bin`
+# installed, as `zig build test` runs them. The build runner raises the
+# open-file limit and these binaries need it: the scheduler's socket
+# tests open 400 descriptors, more than a shell's 256. On a shared
+# machine the build is one task and the run another (AGENTS.md, "pup"):
+#   mete run -l rig:unit-build -t 20m -- zig build test-bin -j1
+#   mete run -l rig:unit --hold 4 -t 30m -- tools/unit-run
+set -e
+cd "$(dirname "$0")/.."
+ulimit -n "$(ulimit -H -n)" 2>/dev/null || ulimit -n 4096
+zig-out/bin/rig-unit
+zig-out/bin/rig-char-unit
