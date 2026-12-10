@@ -60,6 +60,9 @@ pub fun List[T].take_all(<@) -> Int
 
 pub fun Int.pick[U: Print](?@, x: U) -> Int
   @
+
+pub fun Int.opt[U](?@, u: U?) -> Int
+  @
 EOF2
 
 # Each receiver kind: a String, a `Static`, a `?String`, a String
@@ -140,6 +143,8 @@ sub main()
   print(5.pick[Int](3))
   a = [1, 2]
   print(<a.take_all())
+  print(5.opt(none))
+  f = s.shout
 EOF2
 out=$(RIG_STD="$PWD/lib" "$RIG" check bad.rig 2>&1); expect_rc $? 1 "errors"
 expect_has "$out" "bad.rig:7:6: error: method \`sort2\` needs a write view of \`self\`; write \`!xs.sort2()\`" "missing !"
@@ -151,6 +156,8 @@ expect_has "$out" "bad.rig:13:11: error: call to \`shout\` expects 0 arguments, 
 expect_has "$out" "bad.rig:14:11: error: type \`String\` has no method \`shot\`; did you mean \`shout\`?" "near"
 expect_has "$out" "bad.rig:15:11: error: type \`String\` has no method \`secret\`" "private"
 expect_has "$out" "bad.rig:16:11: error: \`Int.pick\` takes no type arguments in brackets: its arguments give them, \`x.pick(...)\`" "type arguments"
+expect_has "$out" "bad.rig:19:11: error: cannot infer \`U\` for \`opt\` from its arguments or the type expected of its result; give an argument a type" "inferred"
+expect_has "$out" "bad.rig:20:9: error: type \`String\` has no field \`shout\`" "uncalled"
 expect_has "$out" "bad.rig:18:9: error: \`take_all\` takes a List itself, \`<@\`, and this is a \`[2]Int\`: make a List of it, \`List(...)\`" "List itself"
 
 # A program's addition to a built-in type neither declares nor adopts
@@ -183,6 +190,19 @@ api Clr
 
 add String: Clr
 
+api Loud
+  fun shout(?@) -> String
+
+add Static: Loud
+  fun shout(?@) -> String
+    String("mine")
+
+api Firsts
+  fun first_word(?@) -> ?String
+    @
+
+add Static: Firsts
+
 sub main()
   print(1)
 EOF2
@@ -191,6 +211,8 @@ expect_has "$out" "adds.rig:5:7: error: \`add String: Shouter\` declares \`shout
 expect_has "$out" "adds.rig:12:1: error: \`add Int: Twicer\` adopts the default \`twice\`, which \`Int\` has already" "adopts"
 expect_has "$out" "adds.rig:18:7: error: \`add List[T]: Sorter\` declares \`sort2\`, which \`List[T]\` has already" "List"
 expect_has "$out" "adds.rig:25:1: error: \`add String: Clr\` adopts the default \`clear\`, which \`String\` has already" "built-in default"
+expect_has "$out" "adds.rig:31:7: error: \`add Static: Loud\` declares \`shout\`, which \`Static\` has already" "Static"
+expect_has "$out" "adds.rig:38:1: error: \`add Static: Firsts\` adopts the default \`first_word\`, which \`Static\` has already" "Static default"
 
 # The prelude's hidden \`use\` is the compiler's: no program names it,
 # for the prelude's objects of methods or for its types.

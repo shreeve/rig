@@ -175,7 +175,7 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
             if (std.mem.eql(u8, e.field.name, w.field.name)) break false;
         } else true;
         if (!first) continue;
-            const have = findMethod(provider, w.field.name) orelse {
+        const have = findMethod(provider, w.field.name) orelse {
             if (w.field.is_default) {
                 // An addition adopts no default its type has a method of
                 // that name for, as it declares none.

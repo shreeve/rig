@@ -126,7 +126,11 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
         };
         // A method the prelude declares on the type, given type
         // arguments, `5.conv[Int]()`: its arguments name them.
-        if (try builtinOwnerOfValue(self, obj_ty)) |o| if (sema.preludeMethod(self.ctx, o, field) != null) {
+        const bracketed = if (self.expect.current_call) |c| blk: {
+            const callee = ir.Call.callee(c);
+            break :blk callee.isKind(.index) and CompatCheck.sameNode(ir.Index.object(callee), e);
+        } else false;
+        if (bracketed) if (try builtinOwnerOfValue(self, obj_ty)) |o| if (sema.preludeMethod(self.ctx, o, field) != null) {
             try self.err(pos, "`{s}.{s}` takes no type arguments in brackets: its arguments give them, `x.{s}(...)`", .{ o.shown(), field, field });
             return self.t().invalid_id;
         };

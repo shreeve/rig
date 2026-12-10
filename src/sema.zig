@@ -14984,10 +14984,10 @@ pub fn builtinOwnerOf(ctx: *const SemContext, sym: SymbolId) ?rig.BuiltinOwner {
 }
 
 /// The built-in type whose methods the prelude may declare that `ty` is
-/// itself, no view: a `String`, a `U8`, an `Int`, a `Float`, or a
-/// `List[T]`.
+/// itself, no view: a `String`, or a `Static`, text whose methods are
+/// String's; a `U8`, an `Int`, a `Float`, or a `List[T]`.
 pub fn builtinOwnerOfType(ctx: *const SemContext, ty: TypeId) ?rig.BuiltinOwner {
-    if (ty == ctx.types.string_id) return .string;
+    if (ty == ctx.types.string_id or ty == ctx.types.static_id) return .string;
     if (ty == ctx.types.int_id) return .int;
     if (ty == ctx.types.float_id) return .float;
     if (listElem(ctx, ty) != null) return .list;
