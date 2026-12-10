@@ -344,7 +344,7 @@ test "a stopwatch, and the sets by their module", '''
   e: time.Error = .range
   print(e, datetime.Error.invalid)
 
-fail "renamed time names through an alias", "4:12: no member `monotonic` in module `clock`; a stopwatch on the monotonic clock is `clock.Stopwatch.start()`, and `sw.elapsed()` the time since", "5:12: no type `Monotonic` in module `clock`; a reading of the monotonic clock is a `clock.Stopwatch`, from `clock.Stopwatch.start()`", "6:12: no type `TimeError` in module `clock`; it is `clock.Error`"
+fail "renamed time names through an alias", "4:11: no member `monotonic` in module `clock`; a stopwatch on the monotonic clock is `clock.Stopwatch.start()`, and `sw.elapsed()` the time since", "5:10: no type `Monotonic` in module `clock`; a reading of the monotonic clock is a `clock.Stopwatch`, from `clock.Stopwatch.start()`", "6:10: no type `TimeError` in module `clock`; it is `clock.Error`"
   use std.time as clock
 
   # The fix-it names the program's name for the module.
