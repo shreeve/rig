@@ -4985,7 +4985,11 @@ pub fn notNan(x: anytype) @TypeOf(x) {
 /// (`-0.0` gives `0.0`).
 pub inline fn abs(x: anytype) @TypeOf(x) {
     if (@typeInfo(@TypeOf(x)) == .float) return @abs(x);
-    return if (x < 0) -x else x;
+    // A run-time copy, so that a constant minimum overflows at run time,
+    // where a safe build panics, and not at compile time.
+    var v = x;
+    _ = &v;
+    return if (v < 0) -v else v;
 }
 
 /// `x.fraction()`: the fraction of `frexp`, in [0.5, 1) in magnitude.
