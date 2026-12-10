@@ -14,6 +14,7 @@ for how in disk embedded; do
     expect_rc $? 0 "rig test std.datetime ($how): $out"
     expect_has "$out" 'ok    test "Dublin in the standard form: Irish Standard Time in summer, GMT in winter"' "Dublin ($how)"
     expect_has "$out" 'ok    test "Test/Morocco: daylight saving all year, +01:00 at each end of a year"' "Morocco ($how)"
+    expect_has "$out" 'ok    test "a duration form'"'"'s failure is the module'"'"'s own Error"' "a fold's set at the root ($how)"
     expect_has "$out" ' 0 failed' "the count ($how)"
 done
 

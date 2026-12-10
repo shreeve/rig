@@ -2140,7 +2140,12 @@ pub fn durationFold(self: *Checker, returns: TypeId, datetime: bool) ?sema.FoldI
         .fallible => |x| x,
         else => return null,
     };
-    if (fl.set == self.t().any_error_id) return if (datetime) .{ .module = "std.datetime", .set = "Error" } else .{ .module = "std.time", .set = "Error" };
+    if (fl.set == self.t().any_error_id) {
+        // Named as the line below names a root's own set: by "" in the
+        // module that is the root (`rig test std.datetime`).
+        const module = if (datetime) "std.datetime" else "std.time";
+        return .{ .module = if (self.ctx.is_root and std.mem.eql(u8, self.ctx.name, module)) "" else module, .set = "Error" };
+    }
     if (sema.isSetParam(self.ctx, fl.set)) return null;
     var leaves: std.ArrayList(sema.SetKey) = .empty;
     sema.errorSetLeaves(self.ctx, fl.set, &leaves, self.ctx.arena.allocator()) catch return null;
