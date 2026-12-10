@@ -907,7 +907,7 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
     if (self.ctx.foreign_semas.get(origin) == null) return null;
     const found = foreignLookup(self, module_sym, name) orelse {
         const foreign = self.ctx.foreign_semas.get(origin).?;
-        try self.err(pos, "no member `{s}` in module `{s}`{s}", .{ name, module_name, sema.stdNameHint(foreign, name) });
+        try self.err(pos, "no member `{s}` in module `{s}`{s}", .{ name, module_name, try sema.stdMemberHint(self.ctx, foreign, name, module_name) });
         return null;
     };
     if (!found.sym.flags.is_public) {
