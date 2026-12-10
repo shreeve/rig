@@ -1183,3 +1183,374 @@ MANUAL r8/clock/b_test.rig:2: \`.instant()\` is \`.timestamp()\` on std's types,
 expect_eq "$(cat run-variant.txt)" ".instant(n: 6)" "the variant program"
 again8=$(python3 "$M" r8 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again8" "0 files would change" "a second run over round eight changes nothing"
+
+# Round nine: text's functions are methods of the text. `text.f(s, x)` is
+# `s.f(x)` by the name the `use` binds, its first argument the self: a
+# `?` stays in front only on a place before a method whose result views
+# it, a receiver that is not a name, a literal, or a chain is put in
+# parentheses, calls may span lines, and a call inside another's
+# arguments moves too. Trig binds the module as `stdtext` and takes
+# `text` as a local: only the bound name moves.
+mkdir -p r9
+cat >r9/words.rig <<'EOF'
+use std.io
+use std.text
+
+obj Entry
+  text: String
+  parts: List[String]
+
+fun count(s: ?String, long: Bool) -> Int
+  n = 0
+  for w in text.words(s if long else "a b")
+    n += w.len
+  n
+
+sub main()
+  s = String(" a,b , c ")
+  e = Entry(text: String("e\u{301}x"), parts: List[String]())
+  !e.parts.push(String("x\ny\n"))
+  t = text.trim(?s)
+  print(t, text.contains(?s, "b"), text.starts_with(?String(s, "!"), " a"))
+  for p in text.split(?s, ",")
+    print(text.trim(p), text.trim_start(p).len, text.trim_end(p).len)
+  r = text.replace(text.trim(?s),
+    ",", ";")
+  print(r, text.replace_first(?s, ",", ""), text.char_count(e.text))
+  for line in text.lines(?e.parts[0])
+    print(line)
+  for c in text.chars(
+    ?e.text
+  )
+    print(c.len)
+  print(`{text.trim(?s)} text.trim(s)`, text.ends_with(`{s}y`, "y"), count(?s, true), "text.trim(s)")
+  # text.trim(s) in a comment stays
+  print(text.trim(text.trim(?s)) == t, text.cut(?s, ",") != none)
+EOF
+cat >want-words.rig <<'EOF'
+use std.io
+use std.text
+
+obj Entry
+  text: String
+  parts: List[String]
+
+fun count(s: ?String, long: Bool) -> Int
+  n = 0
+  for w in (s if long else "a b").words()
+    n += w.len
+  n
+
+sub main()
+  s = String(" a,b , c ")
+  e = Entry(text: String("e\u{301}x"), parts: List[String]())
+  !e.parts.push(String("x\ny\n"))
+  t = ?s.trim()
+  print(t, s.contains("b"), String(s, "!").starts_with(" a"))
+  for p in ?s.split(",")
+    print(p.trim(), p.trim_start().len, p.trim_end().len)
+  r = s.trim().replace(",", ";")
+  print(r, s.replace_first(",", ""), e.text.char_count())
+  for line in ?e.parts[0].lines()
+    print(line)
+  for c in ?e.text.chars()
+    print(c.len)
+  print(`{?s.trim()} text.trim(s)`, String(`{s}y`).ends_with("y"), count(?s, true), "text.trim(s)")
+  # text.trim(s) in a comment stays
+  print(?s.trim().trim() == t, text.cut(?s, ",") != none)
+EOF
+cat >r9/trig.rig <<'EOF'
+use std.text as stdtext
+
+fun fields(text: ?String) -> Int
+  n = 0
+  for part in stdtext.split(text, ",")
+    n += stdtext.trim(part).len
+  n += text.len
+  n + stdtext.char_count(text)
+
+sub main()
+  print(fields(" a, b"))
+EOF
+cat >want-trig.rig <<'EOF'
+fun fields(text: ?String) -> Int
+  n = 0
+  for part in text.split(",")
+    n += part.trim().len
+  n += text.len
+  n + text.char_count()
+
+sub main()
+  print(fields(" a, b"))
+EOF
+cat >r9/both.rig <<'EOF'
+use std.text
+
+fun f(text: ?String) -> Bool
+  text.contains(",")
+
+sub main()
+  print(text.trim(" a "), f("a,b"))
+EOF
+cat >r9/manual.rig <<'EOF'
+use std.text
+use std.text.trim
+
+sub main()
+  s = String(" a ")
+  f = text.trim
+  print(text.trim(s, 1), text.trim(<s))
+EOF
+cat >r9/cases.rig.test <<'EOF'
+use std.text
+
+test "trimmed", "a"
+  print(text.trim(" a "))
+
+fail "a view kept", "3:7: keeps"
+  s = String(" a ")
+  t = text.trim(s)
+  print(t)
+EOF
+cat >r9/doc.md <<'EOF'
+`text.trim(s)` trims, as prose.
+
+```rig
+use std.text
+
+sub main()
+  print(text.split("a,b", ",").count())
+```
+EOF
+cat >r9/sigils.rig <<'EOF'
+use std.text
+
+sub main()
+  a = String(" aa ")
+  b = String("b")
+  c = true
+  w = String(" xy ")
+  bx = ^String(" box ")
+  print(text.trim(?a if c else ?b), text.trim(w[1..]), text.char_count(w[..2]))
+  print(text.trim(?bx))
+  for i in 0..text.char_count(b)
+    print(i)
+EOF
+cat >want-sigils.rig <<'EOF'
+sub main()
+  a = String(" aa ")
+  b = String("b")
+  c = true
+  w = String(" xy ")
+  bx = ^String(" box ")
+  print((?a if c else ?b).trim(), ?w[1..].trim(), ?w[..2].char_count())
+  print(?bx.trim())
+  for i in 0..b.char_count()
+    print(i)
+EOF
+cat >r9/chains.rig <<'EOF'
+use std.text
+
+obj R
+  name: String
+
+  fun get(?@) -> ?String
+    ?@name
+
+fun mk() -> String
+  String(" abc ")
+
+fun at(r: ?R) -> ?R
+  r
+
+sub main()
+  r = R(name: String(" x y "))
+  t = text.trim(?at(?r).name)
+  print(t, text.trim(mk()[1..]), text.trim(?mk()[1..]), text.contains(?r.get(), "x"))
+  for p in text.split(?r.get(), " ")
+    print(p)
+EOF
+cat >want-chains.rig <<'EOF'
+obj R
+  name: String
+
+  fun get(?@) -> ?String
+    ?@name
+
+fun mk() -> String
+  String(" abc ")
+
+fun at(r: ?R) -> ?R
+  r
+
+sub main()
+  r = R(name: String(" x y "))
+  t = ?at(?r).name.trim()
+  print(t, (?mk()[1..]).trim(), (?mk()[1..]).trim(), r.get().contains("x"))
+  for p in ?r.get().split(" ")
+    print(p)
+EOF
+cat >r9/options.rig.test <<'EOF'
+use std.text
+
+test "after options", release: true, '''
+  a
+'''
+  print(text.trim(" a "))
+EOF
+cat >moves.py <<'EOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("m", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+m.SUBJECT_MOVES["std.sort"] = {"sort": ("sort", 1, False), "sort_by": ("sort_with", 2, False)}
+m.SUBJECT_MOVES["std.math"] = {"abs": ("abs", 1, False)}
+old = "use std.math\nuse std.sort\n\nsub main()\n  sort.sort(!xs)\n  sort.sort_by(!@items, less)\n  print(math.abs(-3), math.abs(a - b), math.abs(xs[0]), sort.sort(!f()))\n"
+notes = []
+sys.stdout.write(m.migrate("u.rig", old, notes))
+sys.stdout.write("".join(n + "\n" for n in notes))
+EOF
+out9=$(python3 "$M" --apply r9 2>&1)
+cmp -s r9/words.rig want-words.rig || fail "r9/words.rig: $(diff r9/words.rig want-words.rig)"
+cmp -s r9/trig.rig want-trig.rig || fail "r9/trig.rig: $(diff r9/trig.rig want-trig.rig)"
+cmp -s r9/sigils.rig want-sigils.rig || fail "r9/sigils.rig: $(diff r9/sigils.rig want-sigils.rig)"
+cmp -s r9/chains.rig want-chains.rig || fail "r9/chains.rig: $(diff r9/chains.rig want-chains.rig)"
+expect_has "$out9" "CHECK r9/chains.rig:17: \`?at(?r).name.trim(...)\` keeps the \`?\` of a view of what the call gives: drop it if the call's result is a temporary" "a chain from a call keeps its ?"
+expect_has "$(cat r9/options.rig.test)" '  print(" a ".trim())' "a case whose header has options after its output"
+expect_eq "$(cat r9/both.rig)" "$(printf 'use std.text\n\nfun f(text: ?String) -> Bool\n  text.contains(",")\n\nsub main()\n  print(" a ".trim(), f("a,b"))')" "a local text's own call is left"
+expect_has "$out9" "CHECK r9/both.rig:7: \`text.trim(...)\` is std's only where no local or parameter \`text\` is in scope" "a parameter named text"
+expect_has "$out9" "MANUAL r9/manual.rig:2: \`use std.text.trim\` names no module: \`trim\` is a method now, \`x.trim(...)\`; drop the \`use\`" "a use of a member"
+expect_has "$out9" "MANUAL r9/manual.rig:6: \`text.trim\` is a method of its first argument now, \`x.trim(...)\`: call it so" "a function value"
+expect_has "$out9" "MANUAL r9/manual.rig:7: \`text.trim\` is given 2 arguments, and std's takes 1" "a wrong count"
+expect_has "$out9" "MANUAL r9/manual.rig:7: \`text.trim\`'s first argument is its self now" "a moved argument"
+expect_has "$(cat r9/cases.rig.test)" $'test "trimmed", "a"\n  print(" a ".trim())' "a case under a margin use"
+expect_has "$(cat r9/cases.rig.test)" "  t = s.trim()" "a case that is rejected"
+expect_has "$out9" "CHECK r9/cases.rig.test:4: the rules changed this case's body" "a fail case's positions"
+expect_has "$(cat r9/doc.md)" "\`text.trim(s)\` trims, as prose." "prose left as it is"
+expect_has "$(cat r9/doc.md)" $'```rig\nsub main()\n  print("a,b".split(",").count())' "a rig block loses its use"
+expect_eq "$(python3 moves.py "$M")" "$(printf 'use std.sort\n\nsub main()\n  !xs.sort()\n  !@items.sort_with(less)\n  print((-3).abs(), (a - b).abs(), xs[0].abs(), sort.sort(!f()))\nMANUAL u.rig:7: `sort.sort` writes its first argument, which is its self now: write `!x.sort(...)` on a place')" "the table moves a write view and wraps what is not a chain"
+(cd r9 && "$RIG" run words.rig) >run-words.txt 2>&1 || fail "r9/words.rig: $(cat run-words.txt)"
+expect_eq "$(cat run-words.txt)" "a,b , c true true
+a 1 2
+b 2 1
+c 2 2
+a;b ; c  ab , c  2
+x
+y
+3
+1
+a,b , c text.trim(s) true 5 text.trim(s)
+true true" "the migrated words program"
+(cd r9 && "$RIG" run trig.rig) >run-trig.txt 2>&1 || fail "r9/trig.rig: $(cat run-trig.txt)"
+expect_eq "$(cat run-trig.txt)" "12" "the migrated Trig-like program"
+(cd r9 && "$RIG" run sigils.rig) >run-sigils.txt 2>&1 || fail "r9/sigils.rig: $(cat run-sigils.txt)"
+expect_eq "$(cat run-sigils.txt)" "aa xy 2
+box
+0" "the migrated sigils program"
+(cd r9 && "$RIG" run chains.rig) >run-chains.txt 2>&1 || fail "r9/chains.rig: $(cat run-chains.txt)"
+expect_eq "$(cat run-chains.txt)" "x y abc abc true
+
+x
+y" "the migrated chains program"
+again9=$(python3 "$M" r9 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again9" "0 files would change" "a second run over round nine changes nothing"
+
+# Round ten: text's other functions and two of utf8's are methods. A
+# search is `index_of` and `last_index_of`; the case copies are
+# `ascii_upper` and `ascii_lower`, of the text and of a byte, whose
+# classes are `is_ascii_digit`, `is_ascii_alpha`, and `is_ascii_space`;
+# `text.join(parts, sep)` is `parts.join(sep)`; `utf8.push_rune(!s, r)` is
+# `!s.append_rune(r)`, and `utf8.runes(s)` is `s.runes()`. A literal is
+# not a byte, so a byte's literal self is made one, `U8(55)`. A `use`
+# nothing reads any longer goes, an alias's too; one still read stays.
+mkdir -p r10
+cat >r10/names.rig <<'EOF'
+use std.text
+use std.utf8
+
+sub put(out: !String, r: Int)
+  utf8.push_rune(!out, r)
+
+sub main()
+  s = String("Hello, World")
+  v: ?String = "a1 b"
+  parts = List[String]()
+  !parts.push(String("x"))
+  !parts.push(String("y"))
+  print(text.find(?s, "o"), text.find_last(s, "o") ?? -1, text.find(`{s}!`, "!"))
+  print(text.upper_case(s), text.lower_case(?s[7..]), text.join(?parts, "+"), text.join(["a", "b"], ""))
+  print(text.is_digit(v[1]), text.is_alpha(v[0]), text.is_space(' '), text.to_upper('q'), text.to_lower(65), text.to_upper(text.to_lower(81)))
+  out = String()
+  put(!out, 0x263A)
+  utf8.push_rune(!out, 0xE9)
+  for r in utf8.runes(?out)
+    print(r, utf8.size(r) ?? 0)
+  print(text.cut(?s, ",") != none)
+EOF
+cat >want-names.rig <<'EOF'
+use std.text
+use std.utf8
+
+sub put(out: !String, r: Int)
+  !out.append_rune(r)
+
+sub main()
+  s = String("Hello, World")
+  v: ?String = "a1 b"
+  parts = List[String]()
+  !parts.push(String("x"))
+  !parts.push(String("y"))
+  print(s.index_of("o"), s.last_index_of("o") ?? -1, String(`{s}!`).index_of("!"))
+  print(s.ascii_upper(), ?s[7..].ascii_lower(), parts.join("+"), ["a", "b"].join(""))
+  print(v[1].is_ascii_digit(), v[0].is_ascii_alpha(), U8(' ').is_ascii_space(), U8('q').ascii_upper(), U8(65).ascii_lower(), U8(81).ascii_lower().ascii_upper())
+  out = String()
+  put(!out, 0x263A)
+  !out.append_rune(0xE9)
+  for r in ?out.runes()
+    print(r, utf8.size(r) ?? 0)
+  print(text.cut(?s, ",") != none)
+EOF
+cat >r10/drop.rig <<'EOF'
+use std.text
+use std.utf8 as u
+
+sub main()
+  b = String()
+  u.push_rune(!b, 97)
+  print(text.upper_case(b), text.is_digit('7'))
+EOF
+cat >want-drop.rig <<'EOF'
+sub main()
+  b = String()
+  !b.append_rune(97)
+  print(b.ascii_upper(), U8('7').is_ascii_digit())
+EOF
+cat >r10/manual.rig <<'EOF'
+use std.text
+use std.utf8
+
+fun mk() -> String
+  String("x")
+
+sub main()
+  f = text.join
+  utf8.push_rune(!mk(), 97)
+  print(text.find("ab"))
+EOF
+out10=$(python3 "$M" --apply r10 2>&1)
+cmp -s r10/names.rig want-names.rig || fail "r10/names.rig: $(diff r10/names.rig want-names.rig)"
+cmp -s r10/drop.rig want-drop.rig || fail "r10/drop.rig: $(diff r10/drop.rig want-drop.rig)"
+expect_has "$out10" "MANUAL r10/manual.rig:8: \`text.join\` is a method of its first argument now, \`x.join(...)\`: call it so" "a function value"
+expect_has "$out10" "MANUAL r10/manual.rig:9: \`utf8.push_rune\` writes its first argument, which is its self now: write \`!x.append_rune(...)\` on a place" "a write view of a temporary"
+expect_has "$out10" "MANUAL r10/manual.rig:10: \`text.find\` is given 1 argument, and std's takes 2: write \`x.index_of(...)\`" "a wrong count"
+(cd r10 && "$RIG" run names.rig) >run-names.txt 2>&1 || fail "r10/names.rig: $(cat run-names.txt)"
+expect_eq "$(cat run-names.txt)" "4 8 12
+HELLO, WORLD world x+y ab
+true true true 81 97 81
+9786 3
+233 2
+true" "the migrated names program"
+(cd r10 && "$RIG" run drop.rig) >run-drop.txt 2>&1 || fail "r10/drop.rig: $(cat run-drop.txt)"
+expect_eq "$(cat run-drop.txt)" "A true" "the migrated drop program"
+again10=$(python3 "$M" r10 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again10" "0 files would change" "a second run over round ten changes nothing"

@@ -50,7 +50,7 @@ bytes.
 |---|---|---|---|
 | `len` | how many elements a container stores: bytes for a String, elements for a List | a field: `s.len`, `v.len` | stored, instant |
 | `size` | how much space one thing takes, in its module's unit | `d.size`, `utf8.size(r)`, `utf8.rune_size(s, i)`, `utf16.size(r)` | instant |
-| `count` | found by scanning; always names its unit | a call: `utf8.rune_count(s)`, `utf16.unit_count(s)`, `text.char_count(s)` | scans the text |
+| `count` | found by scanning; always names its unit | a call: `utf8.rune_count(s)`, `utf16.unit_count(s)`, `s.char_count()` | scans the text |
 
 A field is known; a call does work. So bytes, which a string stores, are
 `s.len`, and there is no `byte_count`; runes, units, and chars must be
@@ -61,13 +61,12 @@ pattern, as Go's `strings.Count` and Python's `str.count` do.
 For `"👨‍👩‍👧"`:
 
 ```rig
-use std.text
 use std.utf8
 use std.utf16
 
 sub main()
   s = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"
-  print(s.len, text.char_count(s), utf8.rune_count(s), utf16.unit_count(s))
+  print(s.len, s.char_count(), utf8.rune_count(s), utf16.unit_count(s))
 ```
 
 ```output
@@ -79,9 +78,8 @@ sub main()
 1. **One kind of thing per module.** Whole strings are `std.text`; one
    rune's properties are `std.unicode`; `std.utf8` and `std.utf16` are
    the encodings (decoding, encoding, checks, and conversions). One
-   byte's ASCII class is a `text` function that takes a `U8`
-   (`text.is_digit(b)`), and a whole-string ASCII check is
-   `utf8.is_ascii(s)`.
+   byte's ASCII class is a method of the `U8` (`b.is_ascii_digit()`),
+   and a whole-string ASCII check is `utf8.is_ascii(s)`.
 2. **The string comes first.** A byte position is named `i`, a rune `r`,
    a UTF-16 unit `u`, a char `c`, a count `n`. A function that converts
    between units names each side by its unit (`bytes`, `units`).
@@ -212,9 +210,9 @@ sub main()
 **Invalid input never stops a reader.** A byte that starts no valid
 sequence reads as `Decoded(0xFFFD, 1)`, so a loop moves past one bad byte
 at a time; reading at the end (`rune_after` at `s.len`, `rune_before` at
-0) gives `Decoded(0xFFFD, 0)`. `runes` and `rune_count` count each such
-byte as one rune. `push_rune` writes U+FFFD for a value that is not a
-rune (a surrogate, a negative, or over 0x10FFFF). A byte index outside
+0) gives `Decoded(0xFFFD, 0)`. `s.runes()` and `rune_count` count each
+such byte as one rune. `!s.append_rune(r)` writes U+FFFD for a value that
+is not a rune (a surrogate, a negative, or over 0x10FFFF). A byte index outside
 `0..s.len` panics, as indexing does. All of this is Go's behavior.
 
 ## Units: `std.utf16`
@@ -288,7 +286,7 @@ use std.text
 use std.utf8
 
 sub main()
-  for c in text.chars("a\u{1f44b}\u{1f3fd}")
+  for c in "a\u{1f44b}\u{1f3fd}".chars()
     print(c, c.len, utf8.rune_count(c), text.char_width(c))
   print(text.first_chars("h\u{e9}llo", 2), text.width("h\u{e9}llo"), text.width("\u{65e5}\u{672c}"))
 ```
@@ -304,7 +302,7 @@ use std.text
 
 sub main()
   s = "e\u{301}\u{1f44b}\u{1f3fd}\r\n\u{1f1eb}\u{1f1f7}"
-  print(s.len, text.char_count(s), text.last_chars(s, 1), text.char_boundary(s, 2))
+  print(s.len, s.char_count(), text.last_chars(s, 1), text.char_boundary(s, 2))
 ```
 
 ```output
@@ -343,7 +341,7 @@ scripts), so a char count depends on the Unicode version Rig ships.
 | decode, encode, or check UTF-8 | runes: `std.utf8` |
 | ask what a rune is (identifier, white space) | rune properties: `std.unicode` |
 | agree with JavaScript positions | units: `std.utf16` |
-| count, shorten, or walk what a reader sees | chars: `text.char_count`, `text.first_chars`, `text.chars` |
+| count, shorten, or walk what a reader sees | chars: `s.char_count()`, `text.first_chars`, `s.chars()` |
 
 ## Why it is built this way
 
@@ -382,7 +380,7 @@ nothing has two names.
 | Zig | bytes (`.len`) | none (`u8`, `u21`) | not in the standard library |
 | Ruby | code points (`length`) | none | `grapheme_clusters.size` |
 | Swift | graphemes (`count`, which scans) | a grapheme (`Character`) | `count` |
-| Rig | bytes, stored (`s.len`) | a grapheme (`char`) | `text.char_count(s)` |
+| Rig | bytes, stored (`s.len`) | a grapheme (`char`) | `s.char_count()` |
 
 Swift is the one language whose character means what Rig's char means;
 it makes graphemes the default view, where Rig keeps bytes as the

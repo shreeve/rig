@@ -43,7 +43,7 @@ test "template slot holds any expression", "7 [1, 2] yes 3 b"
   o: Int? = 3
   m: List[Int] = List()
   !m.push(7)
-  print(`{m.get(0) ?? 0} {xs} {"yes" if xs.len == 2 else "no"} {o ?? 0} {text.trim(" b ")}`)
+  print(`{m.get(0) ?? 0} {xs} {"yes" if xs.len == 2 else "no"} {o ?? 0} {" b ".trim()}`)
 
 test "template slot runs once, left to right, before anything is written", '''
   a
@@ -78,6 +78,8 @@ test "template slot kinds by caller", '''
     7
   fun echo(s: String) -> String
     s
+  fun view(s: ?String) -> ?String
+    s
   i = 1
   f = 2.5
   b = true
@@ -92,7 +94,7 @@ test "template slot kinds by caller", '''
   t = String()
   !t.add(`{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`)
   print(t)
-  print(text.trim(`{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`))
+  print(view(`{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`))
   s = `{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`
   print(s)
   bx = Box(s: `{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`)
@@ -137,15 +139,21 @@ test "template in add", "[1, 2]"
   print(t)
 
 test "template where a ?String goes is a temporary", "true 4 3"
+  fun trimmed(s: ?String) -> ?String
+    s.trim()
   a = "x"
   n = 12
-  print(text.starts_with(`{a}y{n}`, "xy"), text.trim(` {a}y{n} `).len, text.trim(`  {n}x  `).len)
+  print("xy12!".starts_with(`{a}y{n}`), trimmed(` {a}y{n} `).len, trimmed(`  {n}x  `).len)
 
 test "template temporary past 256 bytes spills to the heap", "300 true"
+  fun trimmed(s: ?String) -> ?String
+    s.trim()
+  fun ends(s: ?String, x: ?String) -> Bool
+    s.ends_with(x)
   fill = String()
   for _ in 0..30
     !fill.add("0123456789")
-  print(text.trim(`  {fill}  `).len, text.ends_with(`{fill}!`, "9!"))
+  print(trimmed(`  {fill}  `).len, ends(`{fill}!`, "9!"))
 
 test "template where a String goes", '''
   ada lovelace
@@ -215,8 +223,6 @@ test "template of constant slots is fixed text", ''', whole: true
   > usage: tool [3 flags] true
   4 1
 '''
-  use std.text
-
   N = 3
   ON = true
   NAME = "tool"
@@ -226,10 +232,13 @@ test "template of constant slots is fixed text", ''', whole: true
   fun size(s: Static) -> Int
     s.len
 
+  fun trimmed(s: ?String) -> ?String
+    s.trim()
+
   sub main()
     print(USAGE)
     print(LINE)
-    print(size(`{NAME}`), text.trim(` {N} `).len)
+    print(size(`{NAME}`), trimmed(` {N} `).len)
 
 code "template of constant slots folds", "pub const USAGE: []const u8 = rig.fixedText(.{ \"usage: \", NAME, \" \", N });", whole: true
   N = 3
@@ -243,9 +252,11 @@ code "template in print writes its pieces", "rig.print(.{ \"n = \", n, \"!\", \"
   n = 1
   print(`n = {n}!`)
 
-code "template where a ?String goes uses a buffer", "var __rig_tmp_1: rig.TextBuf = undefined;", "__rig_tmp_1.fill(.{ \" \", n, \" \" }); __rig_tmp_1_live = true;", "trim(__rig_tmp_1.bytes())"
+code "template where a ?String goes uses a buffer", "var __rig_tmp_1: rig.TextBuf = undefined;", "__rig_tmp_1.fill(.{ \" \", n, \" \" }); __rig_tmp_1_live = true;", "trimmed(__rig_tmp_1.bytes())"
+  fun trimmed(s: ?String) -> ?String
+    s.trim()
   n = 1
-  print(text.trim(` {n} `))
+  print(trimmed(` {n} `))
 
 code "template where a String goes makes one", "var s = rig.String.of(.{ \"a\", n });"
   n = 1
@@ -259,8 +270,10 @@ code "template show slot", "rig.print(.{ \"n + 1 = \", rig.showSlot("
 # ---- ownership -------------------------------------------------------------
 
 fail "template view outlives its statement", "a view of the temporary `x{a}` outlives its statement"
+  fun trimmed(s: ?String) -> ?String
+    s.trim()
   a = 1
-  s = text.trim(`x{a}`)
+  s = trimmed(`x{a}`)
   print(s)
 
 fail "template view kept by a task", "a view of the temporary `x{a}` outlives its statement"

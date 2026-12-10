@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Times `text.find` built by two rigs: bench/text/time.rig, built with
+"""Times `s.index_of` built by two rigs: bench/text/time.rig, built with
 `--release` by BASE and by NEW, run in turns ROUNDS times on FILE, each
 case's fastest time kept. With `--rivals`, times std.text built by one
 rig (`--release`) against the memchr crate

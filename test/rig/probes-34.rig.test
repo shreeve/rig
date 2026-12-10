@@ -1,7 +1,5 @@
 # Probes from past reviews and audits, 34 of 41: review-syntax-b-1-d06_param_slice_drop to review-syntax-b-2-b24_writeview_of_box_local_arg.
 
-use std.text
-
 fail "review-syntax-b-1-d06 param slice drop", "cannot drop view parameter `w`; the caller owns what it views"
   sub f(xs: []Int, s: ?String, w: ![]Int)
     <xs
@@ -453,7 +451,7 @@ fail "review-syntax-b-1-s48 self field", "cannot change `@items` while a read vi
 
 fail "review-syntax-b-1-s49 text split", "cannot change `t` while a read view of it is still in use"
   t = String("a,b,c")
-  it = text.split(?t[..], ",")
+  it = ?t[..].split(",")
   !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   while (!it).next() as w
     print(w)

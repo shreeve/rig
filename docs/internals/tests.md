@@ -37,21 +37,19 @@ test "splitting on a space", '''
   b
   c
 '''
-  use std.text
-  for w in text.split("a b c", " ")
+  for w in "a b c".split(" ")
     print(w)
 
 bomb "a char boundary past the end", "the index is out of bounds"
   use std.text
   text.char_boundary("ab", 9)
 
-fail "a byte function takes a U8", "does not fit in `U8`"
-  use std.text
-  text.is_digit(300)
+fail "a byte is a U8", "does not fit in `U8`"
+  U8(300).is_ascii_digit()
 
-code "a call into std.text calls the module's function", "__rig_m2_std_text.is_digit(55)"
+code "a call into std.text calls the module's function", "__rig_m2_std_text.first_chars(\"ab\", 1)"
   use std.text
-  text.is_digit(55)
+  text.first_chars("ab", 1)
 ```
 
 - **A case** starts at a line `verb "name"` at the left margin; its

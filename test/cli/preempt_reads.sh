@@ -52,7 +52,7 @@ for i in 1 2 3 4 5; do
     expect_eq "$out" "woke true true" "reads.rig run $i: the sleeper woke within 2 s"
 done
 
-# A loop that spends its time in std.text's searches, Zig code, is
+# A loop that spends its time in text's searches (`s.index_of`), Zig code, is
 # stopped by a signal there as in the program's own code: in a build
 # preempted, the searches are in the program's code section
 # (std/text.zig, `rig.preempt_section`). A task sleeping 20 ms beside two
@@ -62,7 +62,6 @@ case "$(uname -s)/$(uname -m)" in
     Linux/x86_64 | Darwin/arm64)
         cat > finds.rig <<'RIG'
 use std.task
-use std.text
 use std.time
 
 fun searcher(k: Int, stop: *Cell[Int]) -> Int!
@@ -71,7 +70,7 @@ fun searcher(k: Int, stop: *Cell[Int]) -> Int!
   for i in 0..200000
     !big.push(U8(0x61 + (i * 7 + k) % 23))
   while stop.get() == 0
-    n += text.find(big, "zzzq") ?? 1
+    n += big.index_of("zzzq") ?? 1
   n
 
 fun sleeper() -> Int!

@@ -222,10 +222,8 @@ cannot drop `town` while a read view of it is still in use
 Sometimes a result views only one of the arguments. `from` says which:
 
 ```rig
-use std.text
-
 fun strip(s: ?String, prefix: ?String) -> ?String from s
-  if text.starts_with(s, prefix)
+  if s.starts_with(prefix)
     s[prefix.len..]
   else
     s
@@ -250,10 +248,8 @@ standard library writes its own `text.strip_prefix` the same way.
 the body against it:
 
 ```rig reject
-use std.text
-
 fun strip(s: ?String, prefix: ?String) -> ?String from s
-  if text.starts_with(s, prefix)
+  if s.starts_with(prefix)
     s[prefix.len..]
   else
     prefix
@@ -273,8 +269,6 @@ A call may also keep a view after it returns, by storing it in what it
 was passed as a write view. `keeps` says so:
 
 ```rig
-use std.text
-
 obj Watcher
   page: ?String
   hits: Int
@@ -283,7 +277,7 @@ obj Watcher
     @page = page
 
   sub look(!@, word: ?String)
-    if text.contains(@page, word)
+    if @page.contains(word)
       @hits += 1
 
 sub main()

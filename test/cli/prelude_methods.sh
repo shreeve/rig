@@ -8,7 +8,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir lib
-cp "$ROOT/std/prelude.rig" lib/prelude.rig
+cp "$ROOT/std/prelude.rig" "$ROOT/std/text.zig" "$ROOT/std/char.zig" "$ROOT/std/char_tables.zig" "$ROOT/std/width_tables.zig" lib/
 cat >>lib/prelude.rig <<'EOF2'
 
 pub fun String.shout(?@) -> String
@@ -226,7 +226,7 @@ expect_has "$out" "hidden.rig:2:30: error: \`__rig_prelude\` is the compiler's o
 # A method of a built-in type infers its type parameters from its
 # arguments, as a call gives none in brackets.
 mkdir lib2
-cp lib/prelude.rig lib2/prelude.rig
+cp lib/prelude.rig lib/*.zig lib2/
 printf '\npub fun Int.conv[U](?@) -> Int\n  @\n' >>lib2/prelude.rig
 out=$(RIG_STD="$PWD/lib2" "$RIG" check main.rig 2>&1); expect_rc $? 1 "uninferred"
 expect_has "$out" "error: a method of a built-in type takes no type arguments in brackets, so the type of a parameter after self names each of its type parameters" "uninferred"
@@ -241,3 +241,12 @@ printf '\npub fun String.len(?@) -> Int\n  0\n\npub fun Int.hash(?@) -> Int\n  0
 out=$(RIG_STD="$PWD/lib" "$RIG" check main.rig 2>&1); expect_rc $? 1 "collision"
 expect_has "$out" "error: \`String.len\` is a method the compiler implements on \`String\`; the prelude declares only methods \`String\` does not have" "collision String"
 expect_has "$out" "error: \`Int.hash\` is a method the compiler implements on \`Int\`" "collision Int"
+
+# Each file of a module of several files reaches the prelude's methods:
+# a `use` is its file's, so each file that calls one has its own.
+mkdir -p several/words
+printf 'pub fun first(s: ?String) -> ?String\n  s.trim()\n' >several/words/a.rig
+printf 'pub fun second(s: ?String) -> Bool\n  s.starts_with("x")\n' >several/words/b.rig
+printf 'use words\n\nsub main()\n  print(words.first(" a "), words.second("xy"))\n' >several/main.rig
+out=$(cd several && "$RIG" run main.rig 2>&1); expect_rc $? 0 "several files: $out"
+expect_eq "$out" "a true" "several files"

@@ -6351,6 +6351,36 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one" },
         .{ "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`" },
         .{ "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
+        .{ "std.text", "", "contains", "; it is a method of the text, with no `use`: `s.contains(x)`" },
+        .{ "std.text", "", "starts_with", "; it is a method of the text, with no `use`: `s.starts_with(prefix)`" },
+        .{ "std.text", "", "ends_with", "; it is a method of the text, with no `use`: `s.ends_with(suffix)`" },
+        .{ "std.text", "", "trim", "; it is a method of the text, with no `use`: `s.trim()`" },
+        .{ "std.text", "", "trim_start", "; it is a method of the text, with no `use`: `s.trim_start()`" },
+        .{ "std.text", "", "trim_end", "; it is a method of the text, with no `use`: `s.trim_end()`" },
+        .{ "std.text", "", "split", "; it is a method of the text, with no `use`: `s.split(sep)`" },
+        .{ "std.text", "", "lines", "; it is a method of the text, with no `use`: `s.lines()`" },
+        .{ "std.text", "", "words", "; it is a method of the text, with no `use`: `s.words()`" },
+        .{ "std.text", "", "chars", "; it is a method of the text, with no `use`: `s.chars()`" },
+        .{ "std.text", "", "char_count", "; it is a method of the text, with no `use`: `s.char_count()`" },
+        .{ "std.text", "", "replace", "; it is a method of the text, with no `use`: `s.replace(old, new)`" },
+        .{ "std.text", "", "replace_first", "; it is a method of the text, with no `use`: `s.replace_first(old, new)`" },
+        .{ "std.text", "", "Split", "; it is what `s.split(sep)` gives, which a program walks with `for` and does not name" },
+        .{ "std.text", "", "Lines", "; it is what `s.lines()` gives, which a program walks with `for` and does not name" },
+        .{ "std.text", "", "Words", "; it is what `s.words()` gives, which a program walks with `for` and does not name" },
+        .{ "std.text", "", "Chars", "; it is what `s.chars()` gives, which a program walks with `for` and does not name" },
+        .{ "std.text", "", "find", "; it is a method of the text, with no `use`: `s.index_of(x)`" },
+        .{ "std.text", "", "find_last", "; it is a method of the text, with no `use`: `s.last_index_of(x)`" },
+        .{ "std.text", "", "upper_case", "; it is a method of the text, with no `use`: `s.ascii_upper()`" },
+        .{ "std.text", "", "lower_case", "; it is a method of the text, with no `use`: `s.ascii_lower()`" },
+        .{ "std.text", "", "join", "; it is a method of the List of parts, with no `use`: `parts.join(sep)`" },
+        .{ "std.text", "", "to_upper", "; it is a method of the byte, with no `use`: `b.ascii_upper()`" },
+        .{ "std.text", "", "to_lower", "; it is a method of the byte, with no `use`: `b.ascii_lower()`" },
+        .{ "std.text", "", "is_digit", "; it is a method of the byte, with no `use`: `b.is_ascii_digit()`" },
+        .{ "std.text", "", "is_alpha", "; it is a method of the byte, with no `use`: `b.is_ascii_alpha()`" },
+        .{ "std.text", "", "is_space", "; it is a method of the byte, with no `use`: `b.is_ascii_space()`" },
+        .{ "std.utf8", "", "push_rune", "; it is a method of the String, with no `use`: `!s.append_rune(r)`" },
+        .{ "std.utf8", "", "runes", "; it is a method of the text, with no `use`: `s.runes()`" },
+        .{ "std.utf8", "", "Runes", "; it is what `s.runes()` gives, which a program walks with `for` and does not name" },
         .{ "std.math", "", "powf", "; `math.pow` takes floats too: `math.pow(x, y)`" },
         .{ "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`" },
         .{ "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`" },
@@ -10296,7 +10326,13 @@ pub fn iterLack(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?[]const u
     const a = ctx.arena.allocator();
     if (unwrapViews(ctx, ty) != ty) return "a view only reads an iterator, and `next(!@)` advances it; pass the iterator itself, `!it`";
     // A box is not its value: a generic body calls `next` on the box.
-    if (boxedType(ctx, ty)) |inner| return try a.print("a box holds an iterator but is none itself; name the iterator's type in brackets, `[{s}]`, and the box is passed as a view of it", .{try formatType(ctx, inner)});
+    if (boxedType(ctx, ty)) |inner| {
+        // The prelude's iterators of text (`s.words()`'s) have no name a
+        // program can write.
+        if (nominalDecl(ctx, inner)) |d| if (isPrelude(d.ctx) and rig.builtinTypeBit(d.symbol().name) == 0)
+            return "a box holds an iterator but is none itself, and no name reaches this one's type: pass the iterator itself, unboxed";
+        return try a.print("a box holds an iterator but is none itself; name the iterator's type in brackets, `[{s}]`, and the box is passed as a view of it", .{try formatType(ctx, inner)});
+    }
     switch (try iterItem(ctx, ty)) {
         .item => {},
         .malformed => |why| return try a.print("its `next` {s}", .{why}),
@@ -15583,8 +15619,13 @@ const TypePrinter = struct {
         const other = p.ctx.foreign_semas.get(module_id) orelse return "<imported>";
         if (sym_id >= other.symbols.items.len) return "<imported>";
         const name = other.symbols.items[sym_id].name;
-        // A built-in type written in Rig is named with no module.
-        if (std.mem.eql(u8, other.name, "std." ++ rig.builtin_module_name)) return name;
+        // A built-in type written in Rig is named with no module; one no
+        // program names, an iterator a prelude method gives (`Words`),
+        // with its module, apart from a program's own type of the name.
+        if (std.mem.eql(u8, other.name, "std." ++ rig.builtin_module_name)) {
+            if (p.marked or rig.builtinTypeBit(name) != 0) return name;
+            return p.a.print("{s}.{s}", .{ other.name, name });
+        }
         for (p.ctx.imports) |imp| {
             if (imp.module_id == module_id) return p.a.print("{s}.{s}", .{ imp.local_name, name });
         }

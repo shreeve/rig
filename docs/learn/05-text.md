@@ -28,7 +28,6 @@ The family is three people joined by two invisible joiners, so it is
 five Unicode code points. Here is each count, with its unit in the call:
 
 ```rig
-use std.text
 use std.utf8
 use std.utf16
 
@@ -38,7 +37,7 @@ sub main()
   print("bytes", family.len)
   print("runes", utf8.rune_count(family))
   print("units", utf16.unit_count(family))
-  print("chars", text.char_count(family))
+  print("chars", family.char_count())
 ```
 
 ```output
@@ -95,12 +94,10 @@ else owns. A `Static` is text that lives for the whole program: a
 string literal is one.
 
 ```rig
-use std.text
-
 fun shout(s: ?String) -> String
   out = String()
   for b in s
-    !out.push(text.to_upper(b))
+    !out.push(b.ascii_upper())
   out
 
 sub main()
@@ -150,13 +147,11 @@ straight out, nothing allocated; given to a function that reads a
 name, it is a new String.
 
 ```rig
-use std.text
-
 sub main()
   name = "Ada"
   n = 3
   print(`{name} has {n} tasks`)
-  print(text.starts_with(`{name}!`, "Ad"))
+  print(String(`{name}!`).starts_with("Ad"))
   line = `{name}: {n * 2}`
   print(line, line.len)
 ```
@@ -218,14 +213,12 @@ outlives the call. The compiler will not turn a view into a `Static`,
 since a view may point into a String:
 
 ```rig reject
-use std.text
-
 obj Tag
   label: Static
 
 sub main()
   name = String("Ada")
-  u = Tag(label: text.trim(?name))
+  u = Tag(label: ?name.trim())
   print(u.label)
 ```
 
@@ -256,7 +249,7 @@ sub main()
   print(post.len, cut.len, utf8.is_valid(cut))
   safe = post[..text.char_boundary(post, 3)]
   print(safe, safe.len, utf8.is_valid(safe))
-  print(text.first_chars(post, 3), text.char_count(post))
+  print(text.first_chars(post, 3), post.char_count())
 ```
 
 ```output
@@ -275,7 +268,7 @@ and `first_chars` to shorten text for a reader.
 ## Chars: what a reader sees
 
 The char tools follow Unicode's rules for where one character ends,
-which are in UAX #29. `text.chars(s)` walks them, and each char is a
+which are in UAX #29. `s.chars()` walks them, and each char is a
 `?String` viewing its bytes in `s`, so it has a `len` like any text:
 
 ```rig
@@ -284,8 +277,8 @@ use std.utf8
 
 sub main()
   word = "cafe\u{301}-\u{1f44b}\u{1f3fd}"
-  print(word, word.len, utf8.rune_count(word), text.char_count(word))
-  for c in text.chars(word)
+  print(word, word.len, utf8.rune_count(word), word.char_count())
+  for c in word.chars()
     print(c, c.len)
   print(text.first_chars(word, 4), text.last_chars(word, 1))
 ```
@@ -307,18 +300,16 @@ also one char. A char can be one byte or twenty-five.
 
 There is no `text.char_at(s, 500)`. Finding the 500th char means
 scanning from the start, and a loop of such calls would be quadratic.
-The tools read from the start (`chars`, `char_count`, `first_chars`),
+The tools read from the start (`s.chars()`, `s.char_count()`, `first_chars`),
 or back from the end (`last_chars`, `char_boundary`), and each makes one
 pass.
 
 Two strings can look the same and still not be equal:
 
 ```rig
-use std.text
-
 sub main()
   same = "\u{e9}" == "e\u{301}"
-  print(same, text.char_count("\u{e9}"), text.char_count("e\u{301}"))
+  print(same, "\u{e9}".char_count(), "e\u{301}".char_count())
 ```
 
 ```output
@@ -345,7 +336,7 @@ use std.utf8
 
 sub main()
   s = "h\u{e9}\u{1f600}"
-  for r in utf8.runes(s)
+  for r in s.runes()
     print(r, utf8.size(r))
   d = utf8.rune_after(s, 1)
   print(d.rune, d.size, utf8.rune_after(s, 1 + d.size).size)
@@ -393,7 +384,6 @@ units. A JavaScript editor or a TypeScript checker reports a column in
 units, and the program holding the UTF-8 bytes must translate:
 
 ```rig
-use std.text
 use std.utf16
 
 sub main()
@@ -401,7 +391,7 @@ sub main()
   at = utf16.byte_index(line, 3)
   print(line.len, utf16.unit_count(line), at)
   print(line[at..])
-  start = text.find(line, "price") ?? 0
+  start = line.index_of("price") ?? 0
   print(start, utf16.unit_count(line[..start]))
 ```
 
@@ -427,13 +417,11 @@ A word counter needs three of these. It folds case, turns everything
 that is not part of a word into a space, and splits on white space:
 
 ```rig
-use std.text
-
 fun fold(s: ?String) -> String
   out = String()
   for b in s
-    if text.is_alpha(b) or b == 0x27 or b >= 0x80
-      !out.push(text.to_lower(b))
+    if b.is_ascii_alpha() or b == 0x27 or b >= 0x80
+      !out.push(b.ascii_lower())
     else
       !out.push(0x20)
   out
@@ -442,7 +430,7 @@ sub main()
   line = "The cat sat. The CAT, the Dog; don't stop, the cat!"
   low = fold(line)
   seen = Map[?String, Int].new()
-  for w in text.words(?low)
+  for w in ?low.words()
     n = !seen.ensure(w, 0)
     n += 1
   for e in ?seen.items()
@@ -460,7 +448,7 @@ stop 1
 
 `fold` keeps ASCII letters, the apostrophe, and every byte of 128 or
 more (so words in other scripts stay whole), lowercases the ASCII
-letters, and replaces the rest with a space. `text.words(?low)` yields
+letters, and replaces the rest with a space. `low.words()` yields
 each nonempty run between spaces, as views into `low`. `ensure(w, 0)`
 puts a zero under an unseen word and makes a write view of the count, so one line
 counts every word. The map holds views, which is why `low` must outlive
@@ -471,19 +459,17 @@ The same `fold` makes a case-insensitive search. Fold both sides, then
 ask whether one contains the other:
 
 ```rig
-use std.text
-
 fun fold(s: ?String) -> String
   out = String()
   for b in s
-    if text.is_alpha(b) or b == 0x27 or b >= 0x80
-      !out.push(text.to_lower(b))
+    if b.is_ascii_alpha() or b == 0x27 or b >= 0x80
+      !out.push(b.ascii_lower())
     else
       !out.push(0x20)
   out
 
 fun has_word(hay: ?String, needle: ?String) -> Bool
-  text.contains(fold(hay), fold(needle))
+  fold(hay).contains(fold(needle))
 
 sub main()
   print(has_word("Hello, World", "WORLD"), has_word("Caf\u{c9}", "caf\u{e9}"))
@@ -494,13 +480,14 @@ true false
 ```
 
 The first search finds `WORLD` in `Hello, World`. The second does not
-find `café` in `CafÉ`, because `to_lower` changes ASCII letters only. A
+find `café` in `CafÉ`, because `ascii_lower` changes ASCII letters only. A
 byte table cannot know that `É` and `é` are one letter in two cases.
 That needs Unicode's case data, which Rig does not ship.
 
-Other finders are the same shape. `text.find` and `find_last` return an
-`Int?`, `cut` splits around the first separator, `split` and `lines`
-walk the parts, and `trim` takes ASCII white space off both ends.
+Other finders are the same shape. `s.index_of(x)` and `s.last_index_of(x)`
+return an `Int?`, `text.cut` splits around the first separator, and the
+other methods of text, with no `use`, do the rest: `s.split(sep)` and `s.lines()` walk
+the parts, and `s.trim()` takes ASCII white space off both ends.
 
 ## Width on a terminal
 
@@ -562,7 +549,7 @@ where it lands, and an East Asian Ambiguous character counts as 1.
 | decode, encode, or check UTF-8 | runes: `std.utf8` |
 | ask what a rune is: white space, identifier, width | `std.unicode` |
 | agree with JavaScript positions | units: `std.utf16` |
-| count, shorten, or walk what a reader sees | chars: `text.char_count`, `first_chars`, `chars` |
+| count, shorten, or walk what a reader sees | chars: `s.char_count()`, `text.first_chars`, `s.chars()` |
 | line text up on a terminal | `text.width` |
 
 **Bytes are stored; chars are read. A field is known, a call scans,
@@ -676,7 +663,7 @@ sub main()
 
 ## What is not there yet
 
-- No Unicode case mapping. `to_upper` and `to_lower` change ASCII only,
+- No Unicode case mapping. `ascii_upper` and `ascii_lower` change ASCII only,
   and `<` and `a.order(?b)` order text by its bytes.
 - No normalization. `é` as one rune and as two are different strings,
   as the program above showed.
@@ -690,7 +677,7 @@ sub main()
 - [The standard library: a tool in an afternoon](06-stdlib.md) builds a command-line tool from `std.os`, `std.file`,
   `std.json`, and `std.net`, using the text words from this chapter.
 - [Errors and optionals](03-errors.md) covers `Int?` and `Int!`, which
-  `text.find` and `text.parse_int` return.
+  `s.index_of(x)` and `text.parse_int` return.
 - [design/text.md](../design/text.md) is the design: the names, why
   text is built this way, and how other languages compare.
 - [STD.md](../STD.md#stdtext) lists every `std.text` function, and

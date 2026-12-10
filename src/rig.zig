@@ -2874,7 +2874,11 @@ pub const BuiltinOwner = enum {
 /// it is checked again as a call through the prelude's hidden object
 /// (`Parser.preludeCalls`); `local` in the prelude itself, which names
 /// the object without its module.
-pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool };
+/// A call of a method the prelude declares on a built-in type
+/// (`Parser.preludeCalls`): `read_self` when it reads its self, `?@`,
+/// through a write view (`s: !String`), which the call it becomes takes
+/// as `?s`, as a method of an object reads one.
+pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false };
 
 /// The names of the methods `source`, std's prelude, declares on the
 /// built-in types (`BuiltinOwner`): a declaration at the left margin,
@@ -4729,28 +4733,48 @@ pub const Parser = struct {
     /// (`builtin_type_names`), calls a method the prelude declares on a
     /// built-in type (`prelude_methods`), or a `lanes` method, whose mask
     /// iterator is one, uses the hidden module that declares them, the
-    /// prelude, at the first such name. Resolve puts the types it names in a scope
+    /// prelude, at the first such name of each of its files, since a
+    /// `use` is its file's. Resolve puts the types it names in a scope
     /// around the module's (`resolve.registerPrelude`), where a name means
     /// a built-in type only when no declaration or narrower scope takes it.
     fn preludeUse(self: *Parser, module: Sexp) std.mem.Allocator.Error!Sexp {
         if (self.prelude) return module;
-        var first: ?u32 = null;
-        self.builtinNames(module, &first);
-        const pos = first orelse return module;
-        // The leaf holds a position past the source's end, as a chain's
-        // names do, so the name at `pos` keeps its own.
-        const use = try self.base.newNode(.use, &.{ try self.synthLeaf(pos, .builtin_module), .nil }, .{ .start = pos, .end = pos + 1 });
+        const ends = self.base.lexer.ends;
+        const firsts: FirstNames = .{ .ends = ends, .pos = try self.allocator().alloc(?u32, ends.len + 1) };
+        @memset(firsts.pos, null);
+        self.builtinNames(module, firsts);
+        var uses: std.ArrayList(Sexp) = .empty;
+        for (firsts.pos) |first| {
+            const pos = first orelse continue;
+            // The leaf holds a position past the source's end, as a chain's
+            // names do, so the name at `pos` keeps its own.
+            try uses.append(self.allocator(), try self.base.newNode(.use, &.{ try self.synthLeaf(pos, .builtin_module), .nil }, .{ .start = pos, .end = pos + 1 }));
+        }
+        if (uses.items.len == 0) return module;
         const items = module.items();
-        const all = try std.mem.concat(self.allocator(), Sexp, &.{ items[0..1], &.{use}, items[1..] });
+        const all = try std.mem.concat(self.allocator(), Sexp, &.{ items[0..1], uses.items, items[1..] });
         return .{ .list = parser.List.withId(all, module.list.id) };
     }
 
+    /// The first name of each file of a module that needs the prelude
+    /// (`preludeUse`), by the files' `ends`.
+    const FirstNames = struct {
+        ends: []const u32,
+        pos: []?u32,
+
+        fn mark(f: FirstNames, at: u32) void {
+            var i: usize = 0;
+            while (i < f.ends.len and at >= f.ends[i]) i += 1;
+            if (f.pos[i] == null) f.pos[i] = at;
+        }
+    };
+
     /// Each leaf of `node` spelled as a built-in type written in Rig, in
-    /// `prelude_names`, and the position of the first, or of a member
-    /// `lanes` or a name the prelude declares a method by, in `first`
-    /// (`preludeUse`). A member's name, `lib.Set`, is another module's.
+    /// `prelude_names`, and the position of the first in each file, or of
+    /// a member `lanes` or a name the prelude declares a method by, in
+    /// `first` (`preludeUse`). A member's name, `lib.Set`, is another module's.
     /// A leaf that names the hidden `use` itself is rejected.
-    fn builtinNames(self: *Parser, node: Sexp, first: *?u32) void {
+    fn builtinNames(self: *Parser, node: Sexp, first: FirstNames) void {
         switch (node) {
             .src => |leaf| {
                 if (isHiddenLeaf(node)) return;
@@ -4765,20 +4789,20 @@ pub const Parser = struct {
                 const bit = builtinTypeBit(text);
                 if (bit == 0) return;
                 self.prelude_names |= bit;
-                if (first.* == null) first.* = leaf.pos;
+                first.mark(leaf.pos);
             },
             .list => if (node.isKind(.member)) {
                 self.builtinNames(ir.Member.object(node), first);
                 const name = ir.Member.name(node);
-                if (first.* == null and name == .src and (std.mem.eql(u8, leafText(self.base.source, name.src), "lanes") or self.isPreludeMethodName(name))) first.* = name.src.pos;
+                if (name == .src and (std.mem.eql(u8, leafText(self.base.source, name.src), "lanes") or self.isPreludeMethodName(name))) first.mark(name.src.pos);
             } else {
                 // A function by a name the prelude declares a method by
                 // (an addition's, `add String: Api`), which the prelude's
                 // method of the type must not meet unseen
                 // (`apis.builtinMember`).
-                if (first.* == null and (node.isKind(.fun) or node.isKind(.sub))) {
+                if (node.isKind(.fun) or node.isKind(.sub)) {
                     const name = ir.get(node, .name);
-                    if (name == .src and self.isPreludeMethodName(name)) first.* = name.src.pos;
+                    if (name == .src and self.isPreludeMethodName(name)) first.mark(name.src.pos);
                 }
                 for (node.items()) |c| self.builtinNames(c, first);
             },
@@ -6151,7 +6175,8 @@ pub const Parser = struct {
     /// built-in type (`Checker.preludeMethod`), written as the call
     /// through the prelude's hidden object it is, self first as it was
     /// written: `s.trim()` is `__rig_prelude.__rig_String.trim(s)`,
-    /// `!xs.sort()` is `__rig_prelude.__rig_List.sort(!xs)`. Inside the
+    /// `!xs.sort()` is `__rig_prelude.__rig_List.sort(!xs)`, and of a
+    /// write view `s: !String`, `s.trim()` reads it, `trim(?s)`. Inside the
     /// prelude the object is its own, `__rig_String.trim(s)`. The call
     /// keeps its id, and the new nodes span its callee.
     pub fn preludeCalls(self: *Parser, slot: *const Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {
@@ -6176,7 +6201,8 @@ pub const Parser = struct {
             // Self is now an argument: a sigil before it is the
             // argument's, no self's.
             if (self.marked(.self_sigil, recv)) self.marks.getPtr(.self_sigil).unset(recv.list.id);
-            const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member, recv }, ir.Call.args(old) });
+            const arg = if (c.read_self) try self.base.newNode(.read, &.{recv}, self.span(recv)) else recv;
+            const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member, arg }, ir.Call.args(old) });
             slot.* = .{ .list = parser.List.withId(items, id) };
             return;
         };

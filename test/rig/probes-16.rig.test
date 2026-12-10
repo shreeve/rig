@@ -2727,7 +2727,7 @@ test "rev255-zd01 nonkept copies", "hellohello 5 2 static hello zzzzzzzz"
       @owned = String(s)
       @n += s.len
       !@owned.add(s)
-      @pos = text.find(s, "l") ?? -1
+      @pos = s.index_of("l") ?? -1
       @src = "static"
       !@names.push(String(s))
 

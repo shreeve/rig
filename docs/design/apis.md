@@ -251,8 +251,6 @@ moves to the user's line and the signature becomes the contract. Stage
 ones it gives a meaning of its own; `api` and `add` come with Stage 3.
 
 ```rig
-use std.text
-
 fun max[T: Ord](a: T, b: T) -> T               # a bound, in the brackets
   a if a > b else b
 
@@ -267,12 +265,12 @@ obj Name: Eq + Hash                            # Name gives Eq and Hash its own 
     b = ?other.text[..]
     return false if a.len != b.len
     for i in 0..a.len
-      return false if text.to_lower(a[i]) != text.to_lower(b[i])
+      return false if a[i].ascii_lower() != b[i].ascii_lower()
     true
 
   sub hash_into(?@, h: !Hasher)
     for b in ?@text[..]
-      !h.add(text.to_lower(b))
+      !h.add(b.ascii_lower())
 
 obj Version: Ord                               # Ord named, no `order`: ordered by its fields
   major: Int

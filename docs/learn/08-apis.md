@@ -227,8 +227,6 @@ one of them on its header writes the method that gives its own
 meaning. Here tags compare without regard to case:
 
 ```rig
-use std.text
-
 obj Tag: Eq + Hash + Print
   name: String
 
@@ -237,12 +235,12 @@ obj Tag: Eq + Hash + Print
     b = ?other.name[..]
     return false if a.len != b.len
     for i in 0..a.len
-      return false if text.to_lower(a[i]) != text.to_lower(b[i])
+      return false if a[i].ascii_lower() != b[i].ascii_lower()
     true
 
   sub hash_into(?@, h: !Hasher)
     for b in ?@name[..]
-      !h.add(text.to_lower(b))
+      !h.add(b.ascii_lower())
 
   sub print(?@, out: !Printer)
     !out.text("#")

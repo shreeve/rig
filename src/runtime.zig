@@ -2064,9 +2064,38 @@ pub const eval_quota = std.math.maxInt(u32);
 /// read through this is checked when it runs, as Rig specifies, rather
 /// than folded by Zig at compile time. An inlined call's optional or
 /// fallible result is made a run-time value in place instead
-/// (`emitCallDirect`), never passed through this.
-pub fn rt(value: anytype) @TypeOf(value) {
+/// (`emitCallDirect`), never passed through this. Outside a debug
+/// build, a value of two words or less is a local of an inline function,
+/// so LLVM sees through it before it compares the calls of a function: a
+/// call that passes a constant through it, as each call of an inlined
+/// function passes its arguments, still tells the callee that constant
+/// (bench/text/guard.py's `short` and `count`, whose searches lost their
+/// needles' lengths behind a call of this). A larger value, one with no
+/// size, and every value of a debug build pass through a call: a local
+/// would be a second copy of a large value in the caller's frame, and a
+/// debug build keeps each local in a slot of its own.
+pub const rt = if (builtin.mode == .debug) rtCall else rtInline;
+
+inline fn rtInline(value: anytype) @TypeOf(value) {
+    const T = @TypeOf(value);
+    if (comptime !hasRunTimeSize(T)) return rtCall(value);
+    if (@sizeOf(T) > 2 * @sizeOf(usize)) return rtCall(value);
+    var v = value;
+    _ = &v;
+    return v;
+}
+
+fn rtCall(value: anytype) @TypeOf(value) {
     return value;
+}
+
+/// Whether a `T` may be a run-time local: not a type, a literal's type,
+/// or another that exists only at compile time.
+fn hasRunTimeSize(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .type, .comptime_int, .comptime_float, .enum_literal, .null, .undefined, .noreturn, .@"fn", .void => false,
+        else => true,
+    };
 }
 
 /// Allocate one `T` with the default allocator.

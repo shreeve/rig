@@ -479,7 +479,7 @@ nothing else has the type:
   whose every value is a `Static`.
 
 A `?String` that may view a `String` (a parameter, `?t[..]`, the result of
-a function over `?String` values such as `text.trim("  a  ")`) is not one, and
+a function or method over `?String` values such as `"  a  ".trim()`) is not one, and
 nothing turns a `?String` into a `Static`. A `Static` is read as a
 `?String` where the text is only read: an argument or a field of type
 `?String`, a returned or bound `?String`, a `Static?` as a `(?String)?`, a
@@ -579,8 +579,6 @@ as the program runs, even when its value is a constant, so a template
 holding one is not fixed text.
 
 ```rig
-use std.text
-
 obj User
   name: String
   age: Int
@@ -593,7 +591,7 @@ sub main()
   n = 3
   print(`{first} has {n} tasks`, "!")
   u = User(name: `{first} lovelace`, age: 36)
-  print(label(?u), text.trim(`  {u.age}  `).len)
+  print(label(?u), String(`  {u.age}  `).trim().len)
   t = String("[")
   !t.add(`{n}, {n * 2}`, "]")
   print(t, `{=first} {=n * 2}`)
@@ -4632,7 +4630,7 @@ of its base (a call that writes it, a move, or a drop), directly or
 through the generic bodies it calls, is rejected at each such instance,
 at the call that makes it, with a note at the change. Items that own
 what they hold (an `Int`, a `String`), or view what the iterator only
-views, view no base: `text.split`'s, and those of a `next` whose `from`
+views, view no base: `s.split(sep)`'s, and those of a `next` whose `from`
 names only fields declared as read views (`next(!@) -> (?K)? from
 @map`, as a Map's and a Set's iterators declare). A body that holds no
 item past a change of its base, as a chain's `count` does, takes every
@@ -7034,8 +7032,6 @@ its `next` gives: the loop and the bound decide it by one rule
 ([APIs](#apis)), and no header names it.
 
 ```rig
-use std.text
-
 obj Count
   lo: Int
   hi: Int
@@ -7054,7 +7050,7 @@ sub main()
     break if n == 1
   for n in !c
     print("then", n)
-  ws = text.words("a bb ccc")
+  ws = "a bb ccc".words()
   first = loop
     w = !ws.next() ?? break "none"
     break w if w.len > 1
@@ -9270,8 +9266,8 @@ field, a List, or a returned value, it is rejected.
 **Headers are their own statements:** an `if` or `while` condition, a
 `match` guard, and the subject of a `match` or `for`. A header's
 temporaries end with the header, before the body runs; what the header
-binds lives through the body. So `if text.starts_with(?String(a, b),
-"x")` works, but `if text.cut(?String(a, b), "=") as kv` must bind the
+binds lives through the body. So `if String(a, b).starts_with("x")`
+works, but `if text.cut(?String(a, b), "=") as kv` must bind the
 String first, because `kv` outlives the header. A value made there that
 `if … as`, `while … as`, `match`, or `for` binds is taken, as `<e`
 would take it: a call's result, or a branching value whose every
@@ -9285,9 +9281,9 @@ value, so it is rejected: put the sigil on each branch, `?a if c else ?b`.
 use std.text
 
 sub main()
-  print(text.trim(?String("  padded  ")) == "padded")
-  n = text.find(?String("abc"), "b") ?? -1
-  if text.starts_with(?String("x", n), "x1")
+  print(String("  padded  ").trim() == "padded")
+  n = String("abc").index_of("b") ?? -1
+  if String("x", n).starts_with("x1")
     print("starts")
   kv_text = String("k=v")
   if text.cut(?kv_text, "=") as kv
@@ -9301,14 +9297,12 @@ k v
 ```
 
 ```rig reject
-use std.text
-
 obj S
   n: Int
 
 sub main()
   r = ?S(n: 1)
-  s = text.trim(?String(" a "))
+  s = String(" a ").trim()
   print(r.n, s)
 ```
 
@@ -11918,7 +11912,7 @@ one is in use until its last use, since dropping it reads no `?String`
 does: a place is read where it is when the call runs, after its later
 arguments, and a value made there is a temporary its statement drops
 ([§7](#temporaries)). A `?String` viewing a temporary String, as in
-`text.trim(?String(a, b))`, may be used within its statement, and within
+`String(a, b).trim()`, may be used within its statement, and within
 a header only by the header itself ([§7](#temporaries)); bind the String
 to a name to keep the view longer.
 

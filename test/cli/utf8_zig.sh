@@ -1,5 +1,5 @@
 # std.utf8 against Zig's std.unicode, built with --release: every code
-# point is written by `push_rune` as Zig encodes it, in `size` bytes,
+# point is written by `append_rune` as Zig encodes it, in `size` bytes,
 # and read back by `rune_after`, `rune_before`, and `rune_size`, and
 # neither Zig nor `size` encodes a surrogate or anything past
 # U+10FFFF; every string of one to three bytes, and every four-byte one
@@ -84,7 +84,7 @@ fun code_points() -> Int
         bad += 1
       continue
     !out.clear()
-    utf8.push_rune(!out, c)
+    !out.append_rune(c)
     n = out.len
     r = utf8.rune_after(?out, 0)
     b = utf8.rune_before(?out, n)

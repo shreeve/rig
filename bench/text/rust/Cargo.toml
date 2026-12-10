@@ -5,8 +5,8 @@ edition = "2024"
 publish = false
 
 # The memchr crate's substring search, timed as bench/text/time.rig
-# times std.text's `find`: `memmem::find`, which takes the needle at
-# each call as `text.find` does, or, with the argument `finder`, a
+# times text's `s.index_of`: `memmem::find`, which takes the needle at
+# each call as `s.index_of` does, or, with the argument `finder`, a
 # `memmem::Finder` built once per case, its best when one needle is
 # searched for many times.
 [dependencies]

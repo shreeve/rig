@@ -343,7 +343,7 @@ doc/CORE/b79d09dc3fc0 main
 doc/CORE/9706c95012fc main
 doc/SPEC/04dc002dec7e main
 doc/SPEC/1107b3aac2fa main
-doc/SPEC/130809a39003 main
+doc/SPEC/e75afd444334 main
 doc/SPEC/139ce610c32d main
 doc/SPEC/5d3748c13a79 main
 doc/SPEC/ef726ef0d8e0 keep
@@ -4591,7 +4591,7 @@ doc/learn-01-sigils/75ac9ca749f8 main
 doc/learn-01-sigils/ff4bfba3d6ee main
 doc/learn-02-ownership/47e6d64e882d main
 doc/learn-02-ownership/4d0e223d4f82 main
-doc/learn-02-ownership/521e05f01ec0 strip
+doc/learn-02-ownership/e33deadf77bd strip
 doc/learn-02-ownership/7253964e627a main
 doc/learn-02-ownership/797344992eaf Watcher.watch
 doc/learn-02-ownership/7c2e3a73e748 counter
@@ -5120,7 +5120,7 @@ test/reject/concurrency/sets_waited_give_what_their_tasks_view.rig main
 test/reject/concurrency/sets_in_a_closure_keep_their_views.rig main
 test/reject/concurrency/sets_through_a_generic_keep_their_views.rig main
 test/reject/concurrency/sets_stored_by_a_generic_keep_their_views.rig main
-doc/CORE/8a217895f160 main
+doc/CORE/328d82f52305 main
 test/reject/templates/template_view_outlives_its_statement.rig main
 test/reject/templates/template_view_kept_by_a_task.rig main
 test/reject/templates/template_view_in_a_header_binding.rig main

@@ -275,11 +275,13 @@ pub fn findMethod(self: *Checker, obj_ty: TypeId, name: []const u8) Error!?Check
 }
 
 /// The built-in type whose methods std's prelude declares that a value
-/// of type `obj_ty` takes, through views: text (a String, a `?String`,
+/// of type `obj_ty` takes, through views and boxes: text (a String, a `?String`,
 /// or a `Static`), a `U8`, an `Int`, a `Float`, or elements (a List,
 /// an array, or a slice).
 pub fn builtinOwnerOfValue(self: *Checker, obj_ty: TypeId) Error!?rig.BuiltinOwner {
-    const t = sema.unwrapViews(self.ctx, obj_ty);
+    // A box's methods are its value's, as an object's are.
+    var t = sema.unwrapViews(self.ctx, obj_ty);
+    while (sema.boxedType(self.ctx, t)) |inner| t = sema.unwrapViews(self.ctx, inner);
     const s = self.t();
     if (t == s.string_id or t == s.string_view_id or t == s.static_id) return .string;
     if (t == s.int_id or t == s.int_literal_id) return .int;
@@ -374,7 +376,14 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     }
     const id = call.list.id;
     for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
-    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null });
+    // A write view is read as the value is: the call takes `?s`. A write
+    // slice is read as the slice it is, as it passes where a List
+    // method's `[]T` is taken; `?xs` would be a view of the place.
+    const read_self = mode == .read and switch (self.ctx.types.get(obj_ty)) {
+        .write_view => |inner| self.ctx.types.get(inner) != .slice,
+        else => false,
+    };
+    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null, .read_self = read_self });
     return self.t().unknown_id;
 }
 
@@ -420,6 +429,16 @@ pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.
 
 /// The "did you mean" of a method not found, `near`'s: the field
 /// `len`, read with no call (`xs.len`), or a method.
+/// A byte's method called on text or an `Int`, `' '.is_ascii_space()` or
+/// `55.is_ascii_digit()`: `' '` alone is text and `55` an `Int`, so the
+/// hint makes the byte.
+fn byteHint(self: *Checker, obj: Sexp, peeled: TypeId, method: []const u8) Error!?[]const u8 {
+    const s = self.t();
+    const text_or_int = peeled == s.static_id or peeled == s.int_id or self.ctx.types.get(peeled) == .int_literal;
+    if (!text_or_int or sema.preludeMethod(self.ctx, .u8, method) == null) return null;
+    return try self.ctx.arena.allocator().print("; it is a method of a byte, a `U8`: write `U8({s}).{s}()`", .{ try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method });
+}
+
 fn methodHint(self: *Checker, obj: Sexp, near: sema.Suggest) Error![]const u8 {
     const best = near.best orelse return "";
     if (!std.mem.eql(u8, best, "len")) return near.hint(self.ctx.arena.allocator());
@@ -1300,7 +1319,16 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
             // A slice of a view of a String views what that view does,
             // as a slice of a `?String` does.
             if (!viewed and sliceViewsObject(self, obj_ty)) {
-                try self.errAt(e, "a slice of a String views it; write `?{s}`", .{try ViewCheck.plainText(self, e)});
+                // A method's receiver takes the `?` inside parentheses
+                // when it slices a temporary: `?mk()[1..].trim()` puts
+                // it before the whole call.
+                const receiver = if (self.expect.current_call) |c| blk: {
+                    const callee = ir.Call.callee(c);
+                    break :blk callee.isKind(.member) and CompatCheck.sameNode(ir.Member.object(callee), e);
+                } else false;
+                if (receiver and !StmtCheck.placeOf(self, object).named()) {
+                    try self.errAt(e, "a slice of a String views it; write `(?{s})`", .{try ViewCheck.plainText(self, e)});
+                } else try self.errAt(e, "a slice of a String views it; write `?{s}`", .{try ViewCheck.plainText(self, e)});
                 return self.t().invalid_id;
             }
             if (viewed and !StmtCheck.placeOf(self, object).named()) try ViewCheck.viewTempIn(self, object, e);
@@ -4641,7 +4669,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         } else {
             var near: sema.Suggest = .{ .name = method };
             try builtinMembers(self, obj_ty, peeled, .method, &near);
-            try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try methodHint(self, obj, near) });
+            try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try byteHint(self, obj, peeled, method) orelse try methodHint(self, obj, near) });
         }
         return skipCall(self, args);
     };

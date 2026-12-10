@@ -107,9 +107,10 @@ test "template over several lines then code", '''
     `, "x")
 
 test "template over several lines where a ?String goes", "7"
-  use std.text
+  fun trimmed(s: ?String) -> ?String
+    s.trim()
   n = 4
-  print(text.trim(`
+  print(trimmed(`
       {n}
     and {n}
     `).len)

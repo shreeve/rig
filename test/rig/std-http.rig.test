@@ -14,7 +14,6 @@ test "http serve", seeds: 20, '''
   # A handler routes on the path with string arms, reads a query
   # argument, counts in a shared Cell, and panics on one route, which
   # answers 500 while the server goes on. Canceling the server ends it.
-  use std.text
 
   fun route(req: ?http.Request, hits: *Cell[Int]) -> http.Response
     !hits.add(1)
@@ -39,8 +38,8 @@ test "http serve", seeds: 20, '''
       if n == 0
         break
     status = ?got[9..12]
-    at = text.find(?got, "\r\n\r\n") ?? 0
-    String(status, " ", text.trim(?got[at..]))
+    at = got.index_of("\r\n\r\n") ?? 0
+    String(status, " ", ?got[at..].trim())
 
   hits = *Cell(0)
   l = net.listen("127.0.0.1:0")!
@@ -61,7 +60,6 @@ test "http panic, then the next request", seeds: 20, '''
 '''
   # A handler that panics deep in a recursion answers 500, and the next
   # request on the same connection runs isolated again and answers.
-  use std.text
 
   fun deep(n: Int, hits: *Cell[Int]) -> Int
     if n == 0
@@ -88,10 +86,10 @@ test "http panic, then the next request", seeds: 20, '''
     (!c).write(String("GET ", path, " HTTP/1.1\r\nHost: x\r\n\r\n"))!
     want = "internal server error" if i % 2 == 0 else "ok:"
     got = String()
-    while text.find(?got, want) == none
+    while got.index_of(want) == none
       _ = (!c).read(!got, 4096)!
-    at = text.find(?got, "\r\n\r\n") ?? 0
-    print(?got[9..12], text.trim(?got[at..]))
+    at = got.index_of("\r\n\r\n") ?? 0
+    print(?got[9..12], ?got[at..].trim())
   print(<t.cancel() catch -1)
 
 test "http panic, then the next request, released", release: true, '''
@@ -105,7 +103,6 @@ test "http panic, then the next request, released", release: true, '''
 '''
   # A handler that panics deep in a recursion answers 500, and the next
   # request on the same connection runs isolated again and answers.
-  use std.text
 
   fun deep(n: Int, hits: *Cell[Int]) -> Int
     if n == 0
@@ -132,15 +129,14 @@ test "http panic, then the next request, released", release: true, '''
     (!c).write(String("GET ", path, " HTTP/1.1\r\nHost: x\r\n\r\n"))!
     want = "internal server error" if i % 2 == 0 else "ok:"
     got = String()
-    while text.find(?got, want) == none
+    while got.index_of(want) == none
       _ = (!c).read(!got, 4096)!
-    at = text.find(?got, "\r\n\r\n") ?? 0
-    print(?got[9..12], text.trim(?got[at..]))
+    at = got.index_of("\r\n\r\n") ?? 0
+    print(?got[9..12], ?got[at..].trim())
   print(<t.cancel() catch -1)
 
 test "http keep alive", seeds: 20, "500 500"
   # Many clients, each sending its requests on one connection.
-  use std.text
 
   fun run(l: net.Listener, hits: *Cell[Int]) -> Int!
     http.serve(<l, |+hits, req|
@@ -156,7 +152,7 @@ test "http keep alive", seeds: 20, "500 500"
       (!c).write(String("GET /p", i, " HTTP/1.1\r\nHost: x\r\n\r\n"))!
       got = String()
       want = String("/p", i)
-      while text.find(?got, ?want) == none
+      while got.index_of(?want) == none
         _ = (!c).read(!got, 4096)!
       ok += 1
     ok
@@ -178,7 +174,6 @@ test "http keep alive", seeds: 20, "500 500"
 test "http pipelined", seeds: 20, "/a: /b:hello /c:"
   # Requests sent together on one connection, one with a body, are each
   # answered in turn: what is read past one request stays for the next.
-  use std.text
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req| http.text(String(req.path, ":", req.body)))!
@@ -190,11 +185,11 @@ test "http pipelined", seeds: 20, "/a: /b:hello /c:"
   c = net.connect(String("127.0.0.1:", port))!
   (!c).write(String("GET /a HTTP/1.1\r\nHost: x\r\n\r\nPOST /b HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhelloGET /c HTTP/1.1\r\nHost: x\r\n\r\n"))!
   got = String()
-  while text.find(?got, "/c:") == none
+  while got.index_of("/c:") == none
     _ = (!c).read(!got, 4096)!
-  a = text.find(?got, "/a:") ?? -1
-  b = text.find(?got, "/b:hello") ?? -1
-  d = text.find(?got, "/c:") ?? -1
+  a = got.index_of("/a:") ?? -1
+  b = got.index_of("/b:hello") ?? -1
+  d = got.index_of("/c:") ?? -1
   print("/a:" if a >= 0 else "?", "/b:hello" if b > a else "?", "/c:" if d > b else "?")
   _ = <t.cancel() catch -1
 
@@ -211,7 +206,6 @@ test "http request fields", seeds: 20, '''
   # two with a large head and a body longer than the read buffer, one
   # of them chunked.
   use std.shared
-  use std.text
 
   fun route(req: ?http.Request, seen: *shared.Map[String, String]) -> http.Response
     _ = (!seen).put_new(+req.path, String(req.method))
@@ -253,8 +247,8 @@ test "http request fields", seeds: 20, '''
   got = String()
   while (!c).read(!got, 4096)! > 0
     pass
-  for line in text.lines(?got)
-    if text.starts_with(line, "GET ") or text.starts_with(line, "POST ")
+  for line in ?got.lines()
+    if line.starts_with("GET ") or line.starts_with("POST ")
       print(line)
   print("/one", seen.get("/one") ?? "-")
   _ = <t.cancel() catch -1
@@ -269,10 +263,9 @@ test "http responses", seeds: 20, '''
   # `text` copies the body it is given; a response's type is an
   # `http.ContentType`, a named one or `.other(text)`, written as given,
   # and an empty one sends none.
-  use std.text
 
   fun kind_of(path: ?String) -> http.ContentType
-    .png if text.ends_with(path, ".png") else .text
+    .png if path.ends_with(".png") else .text
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req|
@@ -294,10 +287,10 @@ test "http responses", seeds: 20, '''
       if (!c).read(!got, 4096)! == 0
         break
     kind = String("-")
-    if text.find(?got, "content-type: ") as at
+    if got.index_of("content-type: ") as at
       rest = ?got[at + 14..]
-      kind = String(?rest[..text.find(rest, "\r\n") ?? 0])
-    at = (text.find(?got, "\r\n\r\n") ?? 0) + 4
+      kind = String(?rest[..rest.index_of("\r\n") ?? 0])
+    at = (got.index_of("\r\n\r\n") ?? 0) + 4
     String(?got[9..12], " ", kind, " ", ?got[at..])
 
   l = net.listen("127.0.0.1:0")!
@@ -326,7 +319,6 @@ test "http content types", seeds: 20, '''
   other [content-type: application/x-thing; v=1]
 '''
   # The bytes of each type's header line, between its CRLFs.
-  use std.text
 
   fun type_of(name: ?String) -> http.ContentType
     match name
@@ -361,8 +353,8 @@ test "http content types", seeds: 20, '''
     loop
       if (!c).read(!got, 4096)! == 0
         break
-    for piece in text.split(?got, "\r\n")
-      if text.starts_with(piece, "content-type")
+    for piece in ?got.split("\r\n")
+      if piece.starts_with("content-type")
         print(`{name} [{piece}]`)
   _ = <t.cancel() catch -1
 
@@ -383,7 +375,7 @@ test "http answers 500 for what it cannot send", seeds: 20, '''
   use std.text
 
   fun route(req: ?http.Request) -> http.Response
-    if text.starts_with(req.path, "/s/")
+    if req.path.starts_with("/s/")
       code = text.parse_int(?req.path[3..]) catch 0
       return http.status(code, String("s", code))
     match req.path
@@ -405,8 +397,8 @@ test "http answers 500 for what it cannot send", seeds: 20, '''
     loop
       if (!c).read(!got, 4096)! == 0
         break
-    at = text.find(?got, "\r\n\r\n") ?? 0
-    print(path, ?got[9..12], text.trim(?got[at..]))
+    at = got.index_of("\r\n\r\n") ?? 0
+    print(path, ?got[9..12], ?got[at..].trim())
   _ = <t.cancel() catch -1
 
 fail "http type misspelled", "no variant `jsno` on enum `http.ContentType`"
@@ -493,7 +485,7 @@ test "http answers byte for byte", seeds: 20, '''
   use std.text
 
   fun route(req: ?http.Request) -> http.Response
-    if text.starts_with(req.path, "/s/")
+    if req.path.starts_with("/s/")
       code = text.parse_int(?req.path[3..]) catch 0
       return http.status(code, String("s", code))
     match req.path
@@ -515,7 +507,7 @@ test "http answers byte for byte", seeds: 20, '''
     loop
       if (!c).read(!got, 4096)! == 0
         break
-    for piece in text.split(?got, "\r\n")
+    for piece in ?got.split("\r\n")
       print(`[{piece}]`)
 
   l = net.listen("127.0.0.1:0")!
@@ -548,7 +540,6 @@ test "http host and connect", seeds: 20, '''
   # for a tunnel, which this server is not (RFC 9110 §9.3.6): 405. Each
   # refusal closes the connection, so the request after it gets no
   # answer, and the handler runs for none of them.
-  use std.text
 
   fun run(l: net.Listener, hits: *Cell[Int]) -> Int!
     http.serve(<l, |+hits, req|
@@ -567,9 +558,9 @@ test "http host and connect", seeds: 20, '''
       if (!c).read(!got, 4096)! == 0
         break
     out = String()
-    for piece in text.split(?got, "\r\n")
-      if piece.len > 0 and not text.starts_with(piece, "content-")
-        !out.add("[", text.trim(piece), "]")
+    for piece in ?got.split("\r\n")
+      if piece.len > 0 and not piece.starts_with("content-")
+        !out.add("[", piece.trim(), "]")
     out
 
   hits = *Cell(0)
@@ -598,7 +589,6 @@ test "http headers", seeds: 20, '''
 '''
   # `header` finds a header by name in any case, its value trimmed: the
   # first of two; past 64 headers, and in a copy of the request.
-  use std.text
 
   fun answer(req: ?http.Request) -> http.Response
     copy = +req
@@ -629,8 +619,8 @@ test "http headers", seeds: 20, '''
   loop
     if (!c).read(!got, 4096)! == 0
       break
-  for line in text.lines(?got)
-    if text.starts_with(line, "/")
+  for line in ?got.lines()
+    if line.starts_with("/")
       print(line)
   _ = <t.cancel() catch -1
 
@@ -642,7 +632,6 @@ test "http expect continue", seeds: 20, '''
   # A client that sends `Expect: 100-continue` waits for `100 Continue`
   # before it sends the body; the server asks for it, in any case, and
   # answers 417 to an expectation it does not know.
-  use std.text
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req| http.text(String(req.path, ":", req.body)))!
@@ -651,7 +640,7 @@ test "http expect continue", seeds: 20, '''
   # Read from `c` onto `got` until it holds `want`, or the other end
   # closes.
   sub until(c: !net.Stream, got: !String, want: ?String)!
-    while text.find(?got, want) == none
+    while got.index_of(want) == none
       if (!c).read(!got, 4096)! == 0
         return
 
@@ -665,7 +654,7 @@ test "http expect continue", seeds: 20, '''
   first = String(?got[9..12])
   (!c).write("hello")!
   until(!c, !got, "/e:hello")!
-  print(first, "then", ?got[(text.find(?got, "/e:") ?? 0)..])
+  print(first, "then", ?got[(got.index_of("/e:") ?? 0)..])
   d = net.connect(String("127.0.0.1:", port))!
   (!d).write("POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nExpect: later\r\n\r\nx")!
   got = String()
@@ -675,7 +664,7 @@ test "http expect continue", seeds: 20, '''
   (!c).write("GET /f HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n")!
   got = String()
   until(!c, !got, "/f:")!
-  print(?got[(text.find(?got, "/f:") ?? 0)..])
+  print(?got[(got.index_of("/f:") ?? 0)..])
   _ = <t.cancel() catch -1
 
 test "http body limit", seeds: 20, '''
@@ -686,7 +675,6 @@ test "http body limit", seeds: 20, '''
   # A body over 16 MiB is answered 413 before any of it is read, and
   # the connection closes once the client has seen the answer; one that
   # waits for `100 Continue` is never asked for. The server goes on.
-  use std.text
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req| http.text(req.path))!
@@ -700,9 +688,9 @@ test "http body limit", seeds: 20, '''
     got = String()
     while (!c).read(!got, 4096)! > 0
       pass
-    at = (text.find(?got, "\r\n\r\n") ?? 0) + 4
+    at = (got.index_of("\r\n\r\n") ?? 0) + 4
     body = ?got[at..]
-    if text.starts_with(?got, "HTTP/1.1 200")
+    if got.starts_with("HTTP/1.1 200")
       return String(?got[9..12], " ", body)
     String(?got[9..12], " ", body.len - "content too large\n".len)
 

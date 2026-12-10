@@ -22,7 +22,7 @@ test "r3-s36-containers-br t02 vec box text ops", '''
   !v.push(^String("b"))
   !v.push(^String("a"))
   for t in ?v
-    print(text.contains(?t, "a"))
+    print(t.contains("a"))
   print(v[0])
 
 test "r3-s36-containers-br t05 struct text field", "1"
@@ -78,9 +78,9 @@ test "r3-s36-containers-br x07 field text view", '''
     name: String
 
   r = Rec(name: String("hello"))
-  print(text.contains(?r.name, "ell"), r.name[1..3])
+  print(r.name.contains("ell"), r.name[1..3])
   b = ^Rec(name: String("boxed"))
-  print(text.contains(?b.name, "ox"))
+  print(b.name.contains("ox"))
 
 test "r3-s36-containers-br x10 split ifas", '''
   a
@@ -94,7 +94,7 @@ test "r3-s36-containers-br x10 split ifas", '''
 
     fun next(!@) -> (?String)?
       return none if @done
-      if text.find(@rest, @sep) as at
+      if @rest.index_of(@sep) as at
         part = @rest[..at]
         @rest = @rest[at + @sep.len..]
         return part

@@ -358,7 +358,7 @@ fail "r3-or-formal-selfref2", "cannot assign to `b.own[0]` while a write view of
 fail "r3-or-formal-split", "cannot change `sep` while a read view of it is still in use"
   line = String("a,b")
   sep = String(",")
-  parts = text.split(?line, ?sep)
+  parts = ?line.split(?sep)
   if (!parts).next() as first
     !sep.add(";")
     print(first, sep)

@@ -1,6 +1,6 @@
 // Go's substring search, bytes.Index (strings.Index is the same code,
 // internal/bytealg, on a string), timed as bench/text/time.rig times
-// std.text's `find`: the same cases, reps, and loop, printed as time.rig
+// text's `s.index_of`: the same cases, reps, and loop, printed as time.rig
 // prints them (`SIZE K KIND NS FOUND`). `go build -o find-go find.go`, then
 // `find-go FILE`.
 package main

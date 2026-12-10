@@ -14,7 +14,7 @@ use std.text
 
 sub main()!
   src = file.read(os.args()[1])! ?? String()
-  for line in text.lines(?src)
+  for line in ?src.lines()
     op = line[..2]
     rest = line[2..]
     if op == "w "

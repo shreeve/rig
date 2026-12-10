@@ -30,11 +30,9 @@ names.
 answer is `none`:
 
 ```rig
-use std.text
-
 sub main()
   for line in ["port = 8080", "# a comment"]
-    at = text.find(line, "=")
+    at = line.index_of("=")
     print(at, at ?? -1, at == none)
 ```
 
@@ -43,7 +41,7 @@ sub main()
 none -1 true
 ```
 
-`text.find` returns an `Int?`: an `Int`, or `none`. `at ?? -1` is the
+`index_of` returns an `Int?`: an `Int`, or `none`. `at ?? -1` is the
 value inside `at`, or `-1` when there is none. `at == none` tests for
 absence.
 
@@ -51,10 +49,8 @@ An `Int?` is not an `Int`. Nothing about it can be used as a number
 until the program says what happens when it is `none`:
 
 ```rig reject
-use std.text
-
 sub main()
-  at = text.find("port = 8080", "=")
+  at = "port = 8080".index_of("=")
   print(at + 1)
 ```
 
@@ -74,7 +70,7 @@ A line without one has no key:
 use std.text
 
 fun key_of(line: ?String) -> (?String)? from line
-  text.trim(text.cut(line, "=")?.before)
+  (text.cut(line, "=")?.before).trim()
 
 sub show_key(line: ?String)
   k = key_of(line) ?? return
@@ -130,8 +126,8 @@ error Config
 
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
-  return Config.empty_key if text.trim(c.before).len == 0
-  text.parse_int(text.trim(c.after))!
+  return Config.empty_key if c.before.trim().len == 0
+  text.parse_int(c.after.trim())!
 
 sub main()
   print(value_of("port = 8080")!)
@@ -189,8 +185,8 @@ error Config
 
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
-  return Config.empty_key if text.trim(c.before).len == 0
-  text.parse_int(text.trim(c.after))!
+  return Config.empty_key if c.before.trim().len == 0
+  text.parse_int(c.after.trim())!
 
 fun explain(line: ?String) -> ?String
   n = value_of(line) catch |e|
@@ -262,8 +258,8 @@ error Config
 
 fun value_of(line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing
-  return Config.empty_key if text.trim(c.before).len == 0
-  text.parse_int(text.trim(c.after)) catch return Config.not_a_number
+  return Config.empty_key if c.before.trim().len == 0
+  text.parse_int(c.after.trim()) catch return Config.not_a_number
 
 fun explain(line: ?String) -> ?String
   _ = value_of(line) catch |e|
@@ -302,7 +298,7 @@ error Config
 
 fun value_of(line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(text.trim(c.after))!
+  text.parse_int(c.after.trim())!
 ```
 
 ```error
@@ -327,7 +323,7 @@ error LoadError = Config | Limit
 
 fun value_of(line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(text.trim(c.after)) catch return Config.not_a_number
+  text.parse_int(c.after.trim()) catch return Config.not_a_number
 
 fun load(lines: []?String) -> Int!LoadError
   return Limit.too_many(count: lines.len) if lines.len > 3
@@ -383,7 +379,7 @@ error Config
 
 fun value_of(n: Int, line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing(line: n)
-  v = text.trim(c.after)
+  v = c.after.trim()
   text.parse_int(v) catch return Config.not_a_number(line: n, found: String(v))
 
 sub main()
@@ -458,9 +454,9 @@ error Config
 
 fun setting(line: ?String) -> (?String, Int)! from line
   c = text.cut(line, "=") ?? return Config.missing
-  key = text.trim(c.before)
+  key = c.before.trim()
   return Config.empty_key if key.len == 0
-  return key, text.parse_int(text.trim(c.after))!
+  return key, text.parse_int(c.after.trim())!
 
 sub main()
   count = 0
@@ -499,7 +495,7 @@ error Config
 
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(text.trim(c.after))!
+  text.parse_int(c.after.trim())!
 
 fun load(lines: []?String) -> Int!
   print("open")
@@ -547,7 +543,7 @@ error Config
 
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(text.trim(c.after))!
+  text.parse_int(c.after.trim())!
 
 sub main()
   defer print("main ends")
@@ -629,12 +625,12 @@ error Config
 
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(text.trim(c.after))!
+  text.parse_int(c.after.trim())!
 
 fun port(lines: []?String) -> Int?!
   for line in lines
     c = text.cut(line, "=") ?? continue
-    return value_of(line)! if text.trim(c.before) == "port"
+    return value_of(line)! if c.before.trim() == "port"
   none
 
 sub main()

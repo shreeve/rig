@@ -19,7 +19,7 @@ chmod +x zigc failzig
 builds() { [[ -f $here/builds ]] && wc -l <"$here/builds" | tr -d ' ' || echo 0; }
 
 for p in one two; do
-  printf 'use std.text\n\nsub main()\n  print(text.trim("  %s  "))\n' "$p" >"$p.rig"
+  printf 'use std.text\n\nsub main()\n  print(text.first_chars("%s", 9))\n' "$p" >"$p.rig"
 done
 store=$PWD/store
 batch() { local d=$1; shift; RIG_SANITIZE=1 ZIG=$here/zigc RIG_BUILD_STORE=$store "$RIG" batch build "$d" "$@"; }
@@ -40,7 +40,7 @@ expect_eq "$(readlink elsewhere/b/bin)" "$(readlink a/bin)" "the executable the 
 expect_eq "$("$RIG" batch run elsewhere/b 1)" "two" "program 1 of the same batch"
 
 # A changed program builds again; the first batch still runs its own.
-printf 'use std.text\n\nsub main()\n  print(text.trim("  three  "))\n' >two.rig
+printf 'use std.text\n\nsub main()\n  print(text.first_chars("three", 9))\n' >two.rig
 out=$(batch a one.rig two.rig 2>&1); expect_rc $? 0 "a changed batch: $out"
 expect_eq "$(builds)" 2 "Zig builds after a program changed"
 [[ "$(readlink a/bin)" != "$(readlink elsewhere/b/bin)" ]] || fail "a changed batch links to the old executable"

@@ -6385,7 +6385,7 @@ fail "a view of a branch of places", "31:9: cannot make a view of `a if c else b
 
   pass
 
-fail "a view of a branch names the owner", "9:20: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of", "15:14: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on", errors: 2
+fail "a view of a branch names the owner", "9:11: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of", "15:14: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on", errors: 2
   # A view of a branching value that may be a value a name holds would
   # view a copy of it: make a view of each branch instead.
 
@@ -6394,7 +6394,7 @@ fail "a view of a branch names the owner", "9:20: cannot make a view of `o?`: it
     s.len
 
   fun g(o: String?) -> Int?
-    print(text.trim(?o?))
+    print((?o?).trim())
     1
 
   a = String("aaaa")
@@ -9240,7 +9240,7 @@ test "reads pass through branches", '''
   n = N(id: 7, t: String("y"))
   print(m if c else n, (n if c else m).t)
   print(fails(1) catch m, (fails(0) catch n).id)
-  print(?a if c else ?b, text.trim(?a if c else ?b))
+  print(?a if c else ?b, (?a if c else ?b).trim())
   print(a, b, m.id, n.id)
 
 test "reassign after move", '''
