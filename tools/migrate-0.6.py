@@ -40,7 +40,14 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             (`Monotonic.at` -> `Stopwatch.at`), `datetime.Instant` ->
             `datetime.Timestamp`, `datetime.now()` ->
             `datetime.Timestamp.now()`, `datetime.today(tz)` ->
-            `datetime.Date.today(tz)`.
+            `datetime.Date.today(tz)`, `math.PI` -> `math.pi`, `math.E`
+            -> `math.e`, `math.ln` -> `math.log`, `utf8.rune_after` ->
+            `utf8.rune_at`, `utf8.size` and `utf16.size` -> `len`,
+            `utf8.REPLACEMENT` -> `utf8.replacement`,
+            `utf16.rune_from_pair` -> `utf16.decode_rune`,
+            `utf16.pair_from_rune` -> `utf16.encode_rune`, and
+            `unicode.VERSION` and `ID_VERSION` -> `version` and
+            `id_version`; `utf8.RUNE_SELF` becomes the literal `0x80`.
 
   errors    each module's error set is its `Error`: `file.FileError` ->
             `file.Error` (`f.Error` for `use std.file as f`), and likewise
@@ -87,7 +94,10 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             -> `!xs.reverse()`, `sort.sort(!xs)` -> `!xs.sort()`,
             `sort.sort_by(!xs, less)` -> `!xs.sort_with(less)`, and
             `sort.sort_by_key(!xs, key)` -> `!xs.sort_by(key)`, each
-            call rewritten once.
+            call rewritten once; of a number, `math.abs(x)` ->
+            `x.abs()`, and `math.floor(x)`, `ceil`, and `trunc` ->
+            `x.floor()` and the rest, an integer literal made a Float
+            (`math.floor(3)` -> `Float(3).floor()`).
             The first argument loses a leading `?`, which stays in front
             only on a place before a method whose result views it
             (`text.trim(?s)` -> `?s.trim()`), keeps a leading `!` in
@@ -106,7 +116,8 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             PATH): `z.instant()` -> `z.timestamp()`,
             `!xs.swap_remove(i)` -> `!xs.swap_remove_at(i)`, and
             `!m.put_new(k, v)` -> `!m.put_if_absent(k, v)` (a Map, a
-            HashMap, or a shared.Map). A program that
+            HashMap, or a shared.Map), and a float's `x.to_bits()` ->
+            `x.bits()`. A program that
             declares a `fun`, a `sub`, or an enum variant of the old
             name, or uses a module of the run that does, or is a file of
             a directory module another file of which does, gets MANUAL at
@@ -127,7 +138,8 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             gets `use std.target`. A program that declares its own `Os`
             keeps its own; std.target itself is left alone.
 
-  uses      a `use` that the rules above left unread is removed, with the
+  uses      a `use` that the rules above left unread is removed (a `use
+            std.math` whose `abs` calls all moved, say), with the
             blank line that set it apart.
 
 Lines it prints besides the diff:
@@ -161,6 +173,16 @@ MEMBERS = {
     "std.target": {"debug": "is_debug", "has": "has_feature"},
     "std.time": {"monotonic": "Stopwatch.start", "Monotonic": "Stopwatch"},
     "std.datetime": {"Instant": "Timestamp", "now": "Timestamp.now", "today": "Date.today"},
+    "std.math": {"PI": "pi", "E": "e", "ln": "log"},
+    "std.utf8": {"rune_after": "rune_at", "size": "len", "REPLACEMENT": "replacement"},
+    "std.utf16": {"size": "len", "rune_from_pair": "decode_rune", "pair_from_rune": "encode_rune"},
+    "std.unicode": {"VERSION": "version", "ID_VERSION": "id_version"},
+}
+
+# Rule `members`: a module's constant that became a literal, by module:
+# `utf8.RUNE_SELF` -> `0x80`.
+LITERALS = {
+    "std.utf8": {"RUNE_SELF": "0x80"},
 }
 
 # Rule `makers`: (module, type, old, new, only a call with no argument),
@@ -223,6 +245,9 @@ SUBJECT_MOVES = {
     # One pass over the table, so `sort.sort_by` -> `sort_with` and
     # `sort.sort_by_key` -> `sort_by` never meet.
     "std.sort": {"sort": ("sort", 1, False), "sort_by": ("sort_with", 2, False), "sort_by_key": ("sort_by", 2, False)},
+    # A number's methods; an integer literal is made a Float before a
+    # Float's, `Float(3).floor()`.
+    "std.math": {"abs": ("abs", 1, False), "floor": ("floor", 1, False, "Float"), "ceil": ("ceil", 1, False, "Float"), "trunc": ("trunc", 1, False, "Float")},
 }
 
 # Rule `methods`: a method renamed by a name no other std type declares,
@@ -231,6 +256,7 @@ UNIQUE_METHODS = {
     "instant": "timestamp",
     "swap_remove": "swap_remove_at",
     "put_new": "put_if_absent",
+    "to_bits": "bits",
 }
 
 # Rule `keywords`: (module a program must bind, methods, old keyword, new).
@@ -677,18 +703,26 @@ def aliases(src, u, module):
 
 
 def members(path, text, notes):
-    """`A.old` -> `A.new` for each module member or type renamed."""
+    """`A.old` -> `A.new` for each module member or type renamed, and
+    `A.old` -> a literal for each constant that became one (LITERALS)."""
     src = Source(path, text)
     edits = []
     for u in src.units:
         for alias, module in bindings(src, u).items():
-            table = MEMBERS.get(module)
-            if not table:
+            table = MEMBERS.get(module, {})
+            literals = LITERALS.get(module, {})
+            if not table and not literals:
                 continue
             checked = rebinds(src, u, alias)
-            pattern = r"(?<![\w.@$])" + re.escape(alias) + r"\.(" + "|".join(map(re.escape, table)) + r")\b"
+            pattern = r"(?<![\w.@$])" + re.escape(alias) + r"\.(" + "|".join(map(re.escape, {**table, **literals})) + r")\b"
             for m in src.finditer(pattern, u):
-                new = table[m.group(1)]
+                old = m.group(1)
+                if old in literals:
+                    edits.append((m.start(), m.end(1), literals[old]))
+                    if checked:
+                        note(notes, "CHECK", src, m.start(), f"`{literals[old]}` is std's `{alias}.{old}` only where no local or parameter `{alias}` is in scope")
+                    continue
+                new = table[old]
                 edits.append((m.start(1), m.end(1), new))
                 if checked:
                     note(notes, "CHECK", src, m.start(), f"`{alias}.{new}` is std's only where no local or parameter `{alias}` is in scope")
@@ -700,6 +734,8 @@ def members(path, text, notes):
         module, _, last = m.group(2).rpartition(".")
         if last in MEMBERS.get(module, {}):
             note(notes, "MANUAL", src, src.starts[k], f"`use {m.group(2)}` names no module: write `use {module}`, then `{module.rsplit('.', 1)[1]}.{MEMBERS[module][last]}`")
+        elif last in LITERALS.get(module, {}):
+            note(notes, "MANUAL", src, src.starts[k], f"`use {m.group(2)}` names no module, and `{last}` is gone: write `{LITERALS[module][last]}`")
     return apply_edits(src, edits)
 
 
@@ -902,6 +938,13 @@ def subject(path, text, notes):
             # A move inside this one's self, `text.trim(text.trim(?s))`:
             # its `?` stays in front while each result views the last.
             recv = recv if site["views"] else recv[1:]
+        elif site["make"] == "Float":
+            # An integer literal is a Float only where a Float is
+            # written: as a Float's self, it is made one, `Float(3).floor()`.
+            if INTEGER.fullmatch(recv):
+                recv = "Float(" + recv + ")"
+            elif not simple(recv):
+                recv = "(" + recv + ")"
         elif site["make"] and (literal_end(recv, 0) == len(recv) if recv[:1] in "\"'" else NUMBER.fullmatch(recv)):
             # A literal is a byte only where a byte is written: as a
             # byte's self, it is made one, `U8(55).is_ascii_digit()`.
@@ -992,6 +1035,8 @@ def subject_site(src, m, alias, old, new, arity, views, checked, notes):
 
 NAME = re.compile(r"[@$]?[A-Za-z_]\w*|@")
 NUMBER = re.compile(r"0[xob][0-9A-Fa-f_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?")
+# An integer literal, or its negation.
+INTEGER = re.compile(r"-?[ \t]*(?:0[xob][0-9A-Fa-f_]+|\d[\d_]*)")
 
 
 def literal_end(t, i):
