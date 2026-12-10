@@ -441,8 +441,8 @@ splitmix generator, and a seed fixes its sequence on every platform:
 use std.random
 
 sub main()
-  a = random.Random.seeded(7)
-  b = random.Random.seeded(7)
+  a = random.Random.new(7)
+  b = random.Random.new(7)
   names = ["ada", "bob", "cy", "dee", "eli", "flo"]
   twin = ["ada", "bob", "cy", "dee", "eli", "flo"]
   !a.shuffle(!names)
@@ -471,7 +471,7 @@ second generator on purpose with `!a.fork()`:
 use std.random
 
 sub main()
-  a = random.Random.seeded(7)
+  a = random.Random.new(7)
   b = a
   print(!a.next() == !b.next())
 ```
@@ -491,14 +491,14 @@ use std.bigint
 sub main()!
   ids = ["18446744073709551615", "36893488147419103232", "7"]
   sum = bigint.from_int(0)
-  best = bigint.parse(ids[0])!
+  best = bigint.BigInt.parse(ids[0], base: 0)!
   for s in ids
-    n = bigint.parse(s)!
+    n = bigint.BigInt.parse(s, base: 0)!
     sum = sum.add(n)
     if n > best
       best = n.clone()
   print(sum.text(), best.text(), best.bit_len())
-  print((bigint.parse("12x") catch bigint.from_int(-1)).text())
+  print((bigint.BigInt.parse("12x", base: 0) catch bigint.from_int(-1)).text())
 ```
 
 ```output

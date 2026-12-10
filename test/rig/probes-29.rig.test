@@ -7972,11 +7972,11 @@ test "review-std-al", "true true"
   use dice
 
   sub main()!
-    r = random.Random.seeded(1)
+    r = random.Random.new(1)
     x = dice.roll(!r)
     dice.wait()!
     f: random.Random = dice.fresh()
-    s = random.Random.seeded(1)
+    s = random.Random.new(1)
     print(x >= 1 and x <= 6, (!f).next() == (!s).next())
 
   file "dice.rig"
@@ -7990,7 +7990,7 @@ test "review-std-al", "true true"
       t.sleep(ns: ns)!
 
     pub fun fresh() -> rnd.Random
-      rnd.Random.seeded(1)
+      rnd.Random.new(1)
 
 fail "review-std-b11", "cannot let this call store a view of `a` in `v`: `v` outlives it"
   obj View
@@ -8183,7 +8183,7 @@ test "review-std-r1", '''
   0
   true
 '''
-  r = random.Random.seeded(1)
+  r = random.Random.new(1)
   print((!r).int(-1, 0), (!r).int(Int.max - 1, Int.max), (!r).int(Int.min, Int.min + 1))
   e: [0]Int = []
   !r.shuffle(!e)
@@ -8197,7 +8197,7 @@ test "review-std-r1", '''
   print(f >= 0.0 and f < 1.0)
 
 test "review-std-r2", "5225608189600411231"
-  r = random.Random.seeded(1)
+  r = random.Random.new(1)
   print((!r).int(-1, Int.max))
 
 fail "review-std-r5", "`r` is a unique `random.Random`, which can't be copied by `=`: write `<r` to move it or `?r` to view it"
@@ -8205,7 +8205,7 @@ fail "review-std-r5", "`r` is a unique `random.Random`, which can't be copied by
     x = r
     (!x).int(1, 1000000)
 
-  r = random.Random.new()
+  r = random.Random.from_os()
   print(roll(r) == roll(r))
   a = r
   print((!a).next() == (!r).next())
@@ -8220,7 +8220,7 @@ test "review-std-s7", "bad 0"
     k: Int
     id: Int
 
-  r = random.Random.seeded(7)
+  r = random.Random.new(7)
   bad = 0
   n = 0
   while n < 400 : n += 1
@@ -8247,7 +8247,7 @@ test "review-std-s8", "bad 0"
     k: Int
     id: Int
 
-  r = random.Random.seeded(7)
+  r = random.Random.new(7)
   bad = 0
 
   for n in [5000, 10007, 20480]

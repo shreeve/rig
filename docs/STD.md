@@ -219,14 +219,14 @@ and no `_`. Anything else, an empty text or a space included, is
 use std.bigint
 
 sub main()!
-  a = bigint.parse("123456789012345678901234567890")!
+  a = bigint.BigInt.parse("123456789012345678901234567890", base: 0)!
   b = bigint.from_int(-42)
   print(a.mul(b).text())
   print(a.add(b).text(), a.sub(b).text(), a.order(?b), a == a.clone(), b < a)
-  print(bigint.parse("0xffff_ffff_ffff_ffff")!.add(bigint.from_int(1)).text())
+  print(bigint.BigInt.parse("0xffff_ffff_ffff_ffff", base: 0)!.add(bigint.from_int(1)).text())
   print(bigint.from_int(1).shl(100).text(), b.shr(4).text())
   print(bigint.from_int(3).pow(50).text(), bigint.from_int(10).pow(400).to_float())
-  print(bigint.parse("9007199254740993")!.to_float(), (bigint.parse("1_000", base: 10) catch bigint.from_int(-1)).text())
+  print(bigint.BigInt.parse("9007199254740993", base: 0)!.to_float(), (bigint.BigInt.parse("1_000", base: 10) catch bigint.from_int(-1)).text())
 ```
 
 ```output
@@ -1871,7 +1871,7 @@ String built for the answer, so it is never copied.
 use std.http
 
 fun count(n: Int) -> http.Response
-  http.ok(String("count: ", n))
+  http.text(String("count: ", n))
 
 fun image(png: ?String) -> http.Response
   http.Response(status: 200, type: .png, body: String(png))
@@ -2025,7 +2025,7 @@ it does on `target.arch`:
 use std.target
 
 # A constant per CPU: Zig keeps the branch the target's CPU takes.
-LANES = 8 if target.has(.avx2) or target.arch == .aarch64 else 4
+LANES = 8 if target.has_feature(.avx2) or target.arch == .aarch64 else 4
 
 sub main()
   print(LANES == 8 or LANES == 4)
@@ -2056,7 +2056,7 @@ sub main()
   print(results[0])
   # A release build ends here, without freeing `results`; a debug
   # build goes on to drop it and check that nothing leaked.
-  os.exit(0) if not target.debug
+  os.exit(0) if not target.is_debug
 ```
 
 ```output
@@ -2154,8 +2154,8 @@ platform. It is not for cryptography.
 use std.random
 
 sub main()
-  r = random.Random.seeded(2024)
-  again = random.Random.seeded(2024)
+  r = random.Random.new(2024)
+  again = random.Random.new(2024)
   print(!r.next() == !again.next())
   roll = !r.int(1, 7)
   print(roll >= 1 and roll <= 6, !r.float() < 1.0)
@@ -2232,12 +2232,12 @@ use std.crypto.x25519
 use std.crypto.blake2s
 
 sub main()!
-  alice = x25519.Secret.new()
-  bob = x25519.Secret.new()
+  alice = x25519.Secret.random()
+  bob = x25519.Secret.random()
   shared = alice.share(bob.public())!
   print(crypto.equal(shared, bob.share(alice.public())!))
 
-  c = crypto.ChaCha.of(blake2s.hash(shared))
+  c = crypto.ChaCha20Poly1305.new(blake2s.hash(shared))
   nonce: [12]U8 = [12 of 0]
   header: [4]U8 = [1, 2, 3, 4]
   hello: [5]U8 = [104, 101, 108, 108, 111]
@@ -2265,7 +2265,7 @@ A low-order key fails rather than give a zero secret:
 use std.crypto.x25519
 
 sub main()
-  s = x25519.Secret.of([32 of 7])
+  s = x25519.Secret.new([32 of 7])
   zero: [32]U8 = [32 of 0]
   _ = s.share(zero) catch |e|
     print(e)

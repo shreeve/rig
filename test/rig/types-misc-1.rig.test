@@ -154,11 +154,13 @@ fail "arch variants", "5:14: no variant `amd64` on enum `Arch`", "8:19: `Int(x)`
   # `Arch`'s variants are Zig's names for the architectures, no others,
   # and like `Endian`'s they have no integer value.
 
+  use std.target
+
   fun pick() -> Bool
-    x: Arch = .amd64
+    x: target.Arch = .amd64
     x == .x86_64
 
-  print(pick(), Int(Arch.x86_64), Int(Endian.big))
+  print(pick(), Int(target.Arch.x86_64), Int(Endian.big))
 
 fail "os reserved", "3:6: `Os` is a reserved built-in nominal name and cannot be redefined"
   # `Os` is a built-in type: a module cannot declare its own.
@@ -176,12 +178,12 @@ fail "os variants", "7:12: no variant `darwin` on enum `Os`", "10:19: `Int(x)` t
   use std.target
 
   fun pick() -> Bool
-    x: Os = .darwin
+    x: target.Os = .darwin
     x == .macos
 
   print(pick(), Int(target.os))
-  print(Os.from_int(1))
-  print($variants(Os).len)
+  print(target.Os.from_int(1))
+  print($variants(target.Os).len)
 
 test "target os is a variant", "true"
   # `target.os` is one of `Os`'s variants: here, the Mac's or Linux's.
@@ -205,18 +207,18 @@ fail "feature variants", "7:17: no variant `avx3` on enum `Feature`", "10:19: `I
   use std.target
 
   fun pick() -> Bool
-    x: Feature = .avx3
+    x: target.Feature = .avx3
     x == .avx2
 
-  print(pick(), Int(Feature.avx2))
-  print(Feature.from_int(1))
-  print($variants(Feature).len)
+  print(pick(), Int(target.Feature.avx2))
+  print(target.Feature.from_int(1))
+  print($variants(target.Feature).len)
 
 test "target has a feature or not", "true"
   # `target.has(f)` is a Bool the target sets: here, whichever it is.
   use std.target
 
-  print(target.has(.avx2) or not target.has(.avx2))
+  print(target.has_feature(.avx2) or not target.has_feature(.avx2))
 
 fail "arith mixed int sizes", "operands have different types `I32` and `Int`"
   # Arithmetic operands must have one type; `I32 + I64` is rejected
@@ -701,10 +703,12 @@ fail "builtin enum values", "5:14: `Endian.from_int(n)` takes a declared enum; t
   # integer values either (`Arch`'s variants are Zig's), so neither has
   # `from_int` or `$variants`, as neither converts with `Int(x)`.
 
+  use std.target
+
   print(Endian.from_int(0))
-  print(Arch.from_int(0))
+  print(target.Arch.from_int(0))
   print($variants(Endian))
-  print($variants(Arch).len)
+  print($variants(target.Arch).len)
 
 test "builtin needs routes", '''
   1 2 1

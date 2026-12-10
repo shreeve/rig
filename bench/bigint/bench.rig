@@ -379,13 +379,13 @@ fun digits(r: !random.Random, n: Int, hex: Bool) -> String
 K = 8
 
 fun std_of(s: ?String) -> bigint.BigInt
-  bigint.parse(s) catch bigint.from_int(0)
+  bigint.BigInt.parse(s, base: 0) catch bigint.from_int(0)
 
 fun port_of(s: ?String) -> BigInt
   big_int_set_string(s) ?? BigInt(neg: false, abs: List())
 
 sub main()
-  r = random.Random.seeded(42)
+  r = random.Random.new(42)
   print("op size port_ns std_ns speed")
   for limbs in [1, 2, 4, 16, 64]
     size = String(limbs, "L")

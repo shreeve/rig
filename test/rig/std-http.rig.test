@@ -271,13 +271,13 @@ test "http responses", seeds: 20, '''
   # sends none.
   use std.text
 
-  fun kind_of(path: ?String) -> http.Type
+  fun kind_of(path: ?String) -> http.ContentType
     .png if text.ends_with(path, ".png") else .text
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req|
       match req.path
-        "/ok" => http.ok(String("moved ", req.path))
+        "/ok" => http.text(String("moved ", req.path))
         "/png" => http.Response(status: 201, type: kind_of("a.png"), body: String("png"))
         "/ico" => http.Response(status: 200, type: .other("image/x-icon"), body: String("ico"))
         "/none" => http.Response(status: 204, type: .other(""), body: String())
@@ -328,7 +328,7 @@ test "http content types", seeds: 20, '''
   # The bytes of each type's header line, between its CRLFs.
   use std.text
 
-  fun type_of(name: ?String) -> http.Type
+  fun type_of(name: ?String) -> http.ContentType
     match name
       "text" => .text
       "html" => .html
@@ -609,7 +609,7 @@ test "http headers", seeds: 20, '''
         !got.add("|")
       !got.add(req.header(name) ?? String("-"))
     !got.add(" kept ", copy.header("X-One") ?? String("-"), "\n")
-    http.ok(<got)
+    http.text(<got)
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req| answer(req))!

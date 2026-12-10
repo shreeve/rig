@@ -118,7 +118,7 @@ sub main()
   shape = os.args()[1]
   phase = os.args()[2]
   tasks = text.parse_int(os.args()[3]) catch 1
-  _ = task.workers(tasks)
+  _ = task.set_worker_count(tasks)
   keys: List[String] = List(capacity: KEYS)
   for i in 0..KEYS
     !keys.push(String("/repo/node_modules/pkg", i, "/package.json"))

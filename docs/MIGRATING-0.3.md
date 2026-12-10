@@ -346,7 +346,7 @@ sub main()
     print(e)
     return
   print(doc.len, doc.kind(2), doc.float(2))
-  a = bigint.parse("12345678901234567890") catch bigint.from_int(0)
+  a = bigint.BigInt.parse("12345678901234567890", base: 0) catch bigint.from_int(0)
   b = bigint.from_int(1).shl(64)
   print(a < b, a == b, a.order(?b), b.to_float())
   _ = json.parse("[1,") catch |e|

@@ -38,7 +38,7 @@ fun branchy(xs: []Int, keys: []Int, d: Int) -> Int
   t
 
 sub main()
-  r = random.Random.seeded(7)
+  r = random.Random.new(7)
   xs = List[Int]()
   for _ in 0..SLOTS
     !xs.push(!r.int(0, Int.max))

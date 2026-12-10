@@ -249,8 +249,8 @@ test "bigint arith", '''
   # then a + b, a - b, a * b, their order, and whether they are equal.
 
   sub show(x: ?String, y: ?String)!
-    a = bigint.parse(x)!
-    b = bigint.parse(y)!
+    a = bigint.BigInt.parse(x, base: 0)!
+    b = bigint.BigInt.parse(y, base: 0)!
     print(a.text(), b.text(), a.add(b).text(), a.sub(b).text(), a.mul(b).text(), a.order(?b), a == b)
 
   sub main()!
@@ -272,12 +272,12 @@ test "bigint arith", '''
 bomb "bigint bad base panics", "bigint.parse: the base is not 0 or between 2 and 36"
   # A base is 0, for one the text names, or from 2 to 36.
 
-  print((bigint.parse("1", base: 37) catch bigint.from_int(0)).text())
+  print((bigint.BigInt.parse("1", base: 37) catch bigint.from_int(0)).text())
 
 bomb "bigint base one panics", "bigint.parse: the base is not 0 or between 2 and 36"
   # A base of 1 reads nothing, so it is a misuse too.
 
-  print((bigint.parse("0", base: 1) catch bigint.from_int(0)).text())
+  print((bigint.BigInt.parse("0", base: 1) catch bigint.from_int(0)).text())
 
 fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `JsonError` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `JsonError` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; `math.pow` takes floats too", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.JsonError`; each reason is a member of its own with its offset", errors: 17
   # Each name the standard library gave up for 0.3.0 is rejected with the
@@ -431,7 +431,7 @@ test "bigint parse", '''
   # number in base 10, or the error.
 
   sub show(s: ?String, base: Int)
-    n = bigint.parse(s, base: base) catch |e|
+    n = bigint.BigInt.parse(s, base: base) catch |e|
       print(String("\"", s, "\""), base, e)
       return
     print(String("\"", s, "\""), base, n.text())
@@ -756,17 +756,17 @@ test "bigint shift pow", '''
 
   sub main()!
     for x in ["0", "1", "-1", "5", "-5", "9223372036854775808", "18446744073709551615", "-18446744073709551615", "18446744073709551616", "-18446744073709551616", "-18446744073709551617", "340282366920938463463374607431768211455", "-340282366920938463463374607431768211455", "-340282366920938463463374607431768211456", "10000000000000000000000000000000000000003", "-10000000000000000000000000000000000000003"]
-      a = bigint.parse(x)!
+      a = bigint.BigInt.parse(x, base: 0)!
       for n in [0, 1, 37, 63, 64, 65, 127, 128, 129, 200]
         print(a.text(), n, a.shl(n).text(), a.shr(n).text())
     for b in ["-3", "-2", "-1", "0", "1", "2", "3", "7", "10", "18446744073709551615", "-9223372036854775808"]
-      a = bigint.parse(b)!
+      a = bigint.BigInt.parse(b, base: 0)!
       for e in [0, 1, 2, 3, 5, 10, 63, 64, 100]
         print(a.text(), e, a.pow(e).text())
     # Go's expTests without a modulus.
-    print(bigint.parse("0x8000000000000000")!.pow(2).text())
-    print(bigint.parse("0x8000000000000000")!.pow(3).text())
-    print(bigint.parse("0x8000000000000000")!.pow(1000).bit_len())
+    print(bigint.BigInt.parse("0x8000000000000000", base: 0)!.pow(2).text())
+    print(bigint.BigInt.parse("0x8000000000000000", base: 0)!.pow(3).text())
+    print(bigint.BigInt.parse("0x8000000000000000", base: 0)!.pow(1000).bit_len())
     # Large powers: 2^100000 and 3^20000, by their size, low digits, and
     # nearest F64, which is infinite.
     big = bigint.from_int(2).pow(100000)
@@ -838,8 +838,8 @@ test "bigint to f64", '''
 
   sub main()!
     for x in ["0", "1", "-1", "2", "3", "4503599627370496", "9007199254740991", "9007199254740992", "9007199254740993", "9007199254740994", "9007199254740995", "9007199254740996", "9007199254740997", "-9007199254740993", "-9007199254740995", "18014398509481986", "18014398509481990", "18014398509481985", "9223372036854775808", "18446744073709551615", "18446744073709551616", "18446744073709553664", "18446744073709553665", "1267650600228229542234191560704", "1267650600228229542234191560705", "1267650600228229823709168271360", "1267650600228229823709168271359", "1606938044258990453947923680586147734807949174969684883144705", "-1606938044258990453947923680586147734807949174969684883144704", "10000000000000000000000", "100000000000000000000000", "515377520732011331036461129765621272702107522001", "-33838570200749104093688312191360663049723538032163586311882583029937928817155484694868047033872426464394494995988271332913954603498574472214519578172866008667274238025742281231442261927858597726462360331182430633401319955052400299452568317841001584180001", "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368", "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791", "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792", "-179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792", "89884656743115795386465259539451236680898848947115328636715040578866337902750481566354238661203768010560056939935696678829394884407208311246423715319737062188883946712432742638151109800623047059726541476042502884419075341171231440736956555270413618581675255342293149119973622969239858152417678164812112068608", "179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216", "-179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216", "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"]
-      print(bigint.parse(x)!.to_float().to_bits())
-    print(bigint.from_int(1).to_float(), bigint.from_int(-7).to_float(), (bigint.parse("1e3") catch bigint.from_int(0)).text())
+      print(bigint.BigInt.parse(x, base: 0)!.to_float().to_bits())
+    print(bigint.from_int(1).to_float(), bigint.from_int(-7).to_float(), (bigint.BigInt.parse("1e3", base: 0) catch bigint.from_int(0)).text())
 
 fail "bigint use after move", "7:7: use of `a` after move", errors: 1
   # A BigInt owns its limbs, so `<x` moves it, and a BigInt moved away
@@ -2244,7 +2244,7 @@ fail "private members", "5:9: field `state` of `std.random.Random` is private to
   # The standard library's private declarations are named by their module,
   # `std.random`, with no hint to change the library.
 
-  r = random.Random.seeded(1)
+  r = random.Random.new(1)
   print(r.state, random.entropy())
   s = random.Random(state: 1)
   print((!s).next())
@@ -2264,10 +2264,10 @@ test "random", '''
   # reaches every value; `float` is in [0, 1); `shuffle` permutes; and
   # `Random.new` is seeded from the operating system.
 
-  r = random.Random.seeded(0)
+  r = random.Random.new(0)
   print((!r).next())
-  a = random.Random.seeded(7)
-  b = random.Random.seeded(7)
+  a = random.Random.new(7)
+  b = random.Random.new(7)
   print((!a).next() == (!b).next(), (!a).int(0, 1000) == (!b).int(0, 1000))
 
   seen = [6 of 0]
@@ -2303,7 +2303,7 @@ test "random", '''
   !r.shuffle(!v[..])
   print(v)
 
-  o = random.Random.new()
+  o = random.Random.from_os()
   d = (!o).int(1, 7)
   print(d >= 1 and d <= 6)
 
@@ -2326,16 +2326,16 @@ test "random array", '''
   sub show(r: ?random.Random)
     print("view")
 
-  a: [2]random.Random = [random.Random.seeded(1), random.Random.seeded(2)]
+  a: [2]random.Random = [random.Random.new(1), random.Random.new(2)]
   for r in !a
     print((!r).next() != 0)
   show(?a[0])
   print(step(!a[1]) != 0)
-  random.Random.seeded(3)
-  _ = random.Random.seeded(4)
-  x = random.Random.seeded(5)
+  random.Random.new(3)
+  _ = random.Random.new(4)
+  x = random.Random.new(5)
   print(step(!x) != 0, step(!x) != 0)
-  y = random.Random.seeded(6)
+  y = random.Random.new(6)
   f = (!y).fork()
   print((!f).int(1, 7) >= 1)
   b = <a
@@ -2344,7 +2344,7 @@ test "random array", '''
 bomb "random empty range", "random: empty range 4..4"
   # `int(lo, hi)` needs `lo < hi`: an empty range has no value to give.
 
-  r = random.Random.seeded(1)
+  r = random.Random.new(1)
   print((!r).int(4, 4))
 
 fail "random holder moves", "9:5: `g` is a unique `Game`, which can't be copied by `=`: write `<g` to move it or `?g` to view it", errors: 1
@@ -2355,7 +2355,7 @@ fail "random holder moves", "9:5: `g` is a unique `Game`, which can't be copied 
     rng: random.Random
     score: Int
 
-  g = Game(rng: random.Random.seeded(7), score: 0)
+  g = Game(rng: random.Random.new(7), score: 0)
   h = g
   print(h.score)
 
@@ -2369,10 +2369,10 @@ test "random in cell", '''
     rng: random.Random
     score: Int
 
-  c = *Cell(random.Random.seeded(1))
-  r = (!c).swap(random.Random.seeded(2))
+  c = *Cell(random.Random.new(1))
+  r = (!c).swap(random.Random.new(2))
   print((!r).next())
-  g = Game(rng: random.Random.seeded(7), score: 3)
+  g = Game(rng: random.Random.new(7), score: 3)
   h = <g
   print(h.score, (!h.rng).next() != 0)
 
@@ -2387,7 +2387,7 @@ test "random moves", '''
     g = <r
     (!g).int(1, 7)
 
-  r = random.Random.seeded(5)
+  r = random.Random.new(5)
   a = <r
   first = (!a).next()
   child = (!a).fork()
@@ -2399,7 +2399,7 @@ fail "random moves is rejected", "6:22: use of `r` after move"
   # A `Random` is not Copy: binding it to another name moves it, so the old
   # name cannot draw the same numbers again.
 
-  r = random.Random.seeded(1)
+  r = random.Random.new(1)
   a = <r
   print((!a).next(), (!r).next())
 
@@ -2407,14 +2407,14 @@ fail "random no clone", "5:6: `+x` cannot clone a `random.Random`", errors: 1
   # A `Random` has no clone, which would repeat its stream: `fork` makes a
   # second generator on purpose.
 
-  r = random.Random.seeded(1)
+  r = random.Random.new(1)
   s = +r
   print(!s.next())
 
 fail "random not copy", "4:5: `r` is a unique `random.Random`, which can't be copied by `=`: write `<r` to move it or `?r` to view it", errors: 1
   # Binding a `Random` to another name without `<` would copy its stream.
 
-  r = random.Random.seeded(1)
+  r = random.Random.new(1)
   a = r
   print((!a).next())
 
@@ -2451,20 +2451,20 @@ test "random owned bindings", '''
     g = <r
     (!g).next()
 
-  o: G? = G(r: random.Random.seeded(1), n: 0)
+  o: G? = G(r: random.Random.new(1), n: 0)
   if <o as g
     g.n = 4
     print((!g.r).next() != 0, g.n)
-  p: random.Random? = random.Random.seeded(1)
+  p: random.Random? = random.Random.new(1)
   if <p as r
     print((!r).next() != 0)
-  print(roll(random.Random.seeded(1)) != 0)
-  e = Pick.a(r: random.Random.seeded(2))
+  print(roll(random.Random.new(1)) != 0)
+  e = Pick.a(r: random.Random.new(2))
   match <e
     .a(r) => print((!r).next() != 0)
     .b => pass
-  w = *Cell(random.Random.seeded(5))
-  old = (!w).swap(random.Random.seeded(6))
+  w = *Cell(random.Random.new(5))
+  old = (!w).swap(random.Random.new(6))
   print((!old).next() != 0)
 
 fail "random read loop", "23:11: cannot make a view of `a if f else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on", errors: 1
@@ -2483,8 +2483,8 @@ fail "random read loop", "23:11: cannot make a view of `a if f else b`: it may b
     for r in s
       print(r)
 
-  a = [random.Random.seeded(1), random.Random.seeded(2)]
-  b = [random.Random.seeded(3), random.Random.seeded(4)]
+  a = [random.Random.new(1), random.Random.new(2)]
+  b = [random.Random.new(3), random.Random.new(4)]
   f = true
   for r in a
     print(r)
@@ -2492,7 +2492,7 @@ fail "random read loop", "23:11: cannot make a view of `a if f else b`: it may b
     print(r)
   for r in (a if f else b)
     print(r)
-  for r in [random.Random.seeded(5), random.Random.seeded(6)]
+  for r in [random.Random.new(5), random.Random.new(6)]
     print(r)
   look(?a[..])
   print(count(?a))
@@ -2501,10 +2501,10 @@ fail "random unique kept out", "6:7: `==` is not defined for `random.Random`: `r
   # A `Random` is unique: `==` is not defined for it, and `Cell.get` would
   # copy it out of its cell.
 
-  r = random.Random.seeded(1)
-  s = random.Random.seeded(1)
+  r = random.Random.new(1)
+  s = random.Random.new(1)
   print(r == s)
-  c = *Cell(random.Random.seeded(4))
+  c = *Cell(random.Random.new(4))
   t = c.get()
 
 test "random wide ranges", '''
@@ -2514,7 +2514,7 @@ test "random wide ranges", '''
   # `int(lo, hi)` takes any range with `lo < hi`, up to the whole of
   # `Int` but its maximum, and stays inside it.
 
-  r = random.Random.seeded(9)
+  r = random.Random.new(9)
   bad = 0
   n = 0
   while n < 2000 : n += 1
@@ -2603,7 +2603,7 @@ test "sort", '''
   sort.sort(!empty)
   print(sort.search(?empty, 1), sort.lower_bound(?empty, 1))
 
-  r = random.Random.seeded(3)
+  r = random.Random.new(3)
   ok = true
   for n in [0, 1, 2, 19, 20, 21, 39, 40, 41, 100, 257, 1000]
     v: List[Int] = List()
@@ -2663,15 +2663,15 @@ test "target arch", '''
   TIER = 0 if target.arch == .x86_64 else 16
   KNOWN = target.arch == .x86_64 or target.arch == .aarch64
   ORDER: Endian = .big if target.arch == .s390x else .little
-  HERE: Arch = target.arch
+  HERE: target.Arch = target.arch
 
-  fun family(a: Arch) -> Static
+  fun family(a: target.Arch) -> Static
     match a
       .x86_64, .x86 => "x86"
       .aarch64, .arm => "arm"
       _ => "other"
 
-  fun lanes[a: Arch]() -> Int
+  fun lanes[a: target.Arch]() -> Int
     if a == .x86_64
       return 32
     16
@@ -2686,7 +2686,7 @@ test "target arch", '''
     print(lanes[target.arch]() == (32 if HERE == .x86_64 else 16))
     print(scan_from(TIER) == 2 * TIER + 1)
     local =! target.arch
-    print(local == HERE, target.arch != .wasm32, Arch.riscv64)
+    print(local == HERE, target.arch != .wasm32, target.Arch.riscv64)
     b: [2]U8 = [1, 2]
     print(b.read[U16, ORDER](0))
     x: U8 = 200
@@ -2695,14 +2695,14 @@ test "target arch", '''
 
 test "target debug", "true"
   # A test runs as a debug build, which checks for leaks.
-  print(target.debug)
+  print(target.is_debug)
 
 test "target debug keeps the drop", "done"
   # Debug: no early end, so `xs` is dropped and the leak check runs.
   xs: List[String] = List()
   !xs.push(String("done"))
   print(xs[0])
-  os.exit(0) if not target.debug
+  os.exit(0) if not target.is_debug
 
 fail "target arch const arithmetic", "8:15: the operands of a module constant's arithmetic must be known when Rig checks the program; the value of `TIER`", "9:10: the operands of a module constant's arithmetic must be known", "10:8: the operands of a module constant's arithmetic must be known", "11:10: the operands of a module constant's arithmetic must be known", "12:9: the operands of a module constant's arithmetic must be known", errors: 5
   # A module constant's arithmetic is computed when Rig checks the
@@ -2768,10 +2768,10 @@ test "target markers", "true false", release: true
   inline fun lanes() -> Int
     32 if target.arch == .x86_64 else 16
 
-  called fun bytes[a: Arch]() -> Int
+  called fun bytes[a: target.Arch]() -> Int
     64 if a == .x86_64 else 32
 
-  fun unknown(a: Arch) -> Bool
+  fun unknown(a: target.Arch) -> Bool
     rarely
     a != .x86_64 and a != .aarch64
 

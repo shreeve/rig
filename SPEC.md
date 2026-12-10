@@ -5487,7 +5487,7 @@ use std.target
 
 TIER = 0 if target.arch == .x86_64 else 16
 
-fun lanes(a: Arch) -> Int
+fun lanes(a: target.Arch) -> Int
   match a
     .x86_64 => 32
     _ => 16
