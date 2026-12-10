@@ -36,7 +36,10 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             `task.set_worker_count`, `target.debug` -> `target.is_debug`,
             `target.has` -> `target.has_feature`, `time.monotonic()` ->
             `time.Stopwatch.start()`, `time.Monotonic` -> `time.Stopwatch`
-            (`Monotonic.at` -> `Stopwatch.at`).
+            (`Monotonic.at` -> `Stopwatch.at`), `datetime.Instant` ->
+            `datetime.Timestamp`, `datetime.now()` ->
+            `datetime.Timestamp.now()`, `datetime.today(tz)` ->
+            `datetime.Date.today(tz)`.
 
   errors    each module's error set is its `Error`: `file.FileError` ->
             `file.Error` (`f.Error` for `use std.file as f`), and likewise
@@ -65,8 +68,12 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
   subject   (a hook: `m.f(x, ...)` -> `x.f(...)`, which later 0.6
             changes add)
 
-  methods   (a hook: methods renamed by a name no other type declares,
-            which later 0.6 changes add)
+  methods   methods renamed by a name no other std type declares, on
+            any receiver: `z.instant()` -> `z.timestamp()`. A program
+            that declares a `fun`, a `sub`, or an enum variant of the old
+            name gets MANUAL at each call instead; a call on a module
+            (`lib.instant()`) and an enum variant with no receiver
+            (`.instant(3)`) are left.
 
   keywords  `header:` -> `aad:` in the arguments of `.seal(`, `.open(`,
             `.seal_into(`, and `.open_into(`, in a program that binds
@@ -109,6 +116,7 @@ MEMBERS = {
     "std.task": {"workers": "set_worker_count"},
     "std.target": {"debug": "is_debug", "has": "has_feature"},
     "std.time": {"monotonic": "Stopwatch.start", "Monotonic": "Stopwatch"},
+    "std.datetime": {"Instant": "Timestamp", "now": "Timestamp.now", "today": "Date.today"},
 }
 
 # Rule `makers`: (module, type, old, new, only a call with no argument),
@@ -145,9 +153,11 @@ ERROR_SETS = {
 # old function -> new method.
 SUBJECT_MOVES = {}
 
-# Rule `methods` (a hook): a method renamed by a name no other type
-# declares: old -> new.
-UNIQUE_METHODS = {}
+# Rule `methods`: a method renamed by a name no other std type declares,
+# old -> new, rewritten on any receiver.
+UNIQUE_METHODS = {
+    "instant": "timestamp",
+}
 
 # Rule `keywords`: (module a program must bind, methods, old keyword, new).
 KEYWORDS = [
@@ -714,11 +724,38 @@ def subject(path, text, notes):
 
 
 def methods(path, text, notes):
-    """A hook for methods renamed by a name no other std type declares:
-    `.old(` -> `.new(`, with MANUAL at each call in a program that
-    declares a `fun` or `sub` of the old name. Empty until a later 0.6
-    change fills UNIQUE_METHODS."""
-    return text
+    """Methods renamed by a name no other std type declares: `x.old(` ->
+    `x.new(` by UNIQUE_METHODS, whatever `x` is. A program that declares
+    a `fun`, a `sub`, or an enum variant of the old name gets MANUAL at
+    each call instead. A call on a name the program's `use` binds is a
+    module's function, and `.old(` with no receiver an enum variant:
+    both are left."""
+    if not UNIQUE_METHODS:
+        return text
+    src = Source(path, text)
+    edits = []
+    pattern = r"\.[ \t]*(" + "|".join(map(re.escape, UNIQUE_METHODS)) + r")[ \t]*\("
+    for u in src.units:
+        modules = bindings(src, u)
+        own = {old for old in UNIQUE_METHODS if declares_fun(src, u, old) or declares_variant(src, u, old)}
+        for m in src.finditer(pattern, u):
+            # The receiver ends just before the dot, on its line: a name,
+            # a call, an index, a literal. None is an enum variant.
+            before = text[src.starts[src.line_of(m.start())]:m.start()].rstrip(" \t")
+            if not before or before[-1] not in ")]}?!@\"'`" and not (before[-1].isalnum() or before[-1] == "_"):
+                continue
+            # A name the program's `use` binds is a module: its function.
+            name = re.search(r"(?<![\w.@$])[A-Za-z_]\w*$", before)
+            if name and name.group() in modules:
+                continue
+            old = m.group(1)
+            new = UNIQUE_METHODS[old]
+            if old in own:
+                article = "an" if old[0] in "aeiou" else "a"
+                note(notes, "MANUAL", src, m.start(1), f"`.{old}()` is `.{new}()` on std's types, and this program declares {article} `{old}` of its own: rename it where the call is std's")
+                continue
+            edits.append((m.start(1), m.end(1), new))
+    return apply_edits(src, edits)
 
 
 def keywords(path, text, notes):
@@ -753,6 +790,13 @@ def declares_fun(src, u, name):
     leave alone."""
     n = re.escape(name)
     return any(True for _ in src.finditer(r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub)[ \t]+" + n + r"\b", u))
+
+
+def declares_variant(src, u, name):
+    """Whether program `u` declares an enum variant `name`: a line of the
+    name alone, or with its payload's types, as an enum's body has."""
+    n = re.escape(name)
+    return any(True for _ in src.finditer(r"(?m)^[ \t]+" + n + r"[ \t]*(?:\([^\n]*\))?[ \t]*(?:#[^\n]*)?$", u))
 
 
 def declares(src, u, name):
