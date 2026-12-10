@@ -1278,10 +1278,13 @@ A template where a `?String` goes is the same temporary:
 ```rig reject
 use std.text
 
+fun starts(s: ?String, prefix: ?String) -> Bool
+  s.starts_with(prefix)
+
 sub main()
   a = "x"
   n = 2
-  if String(`{a}y{n}`).starts_with("xy")
+  if starts(`{a}y{n}`, "xy")
     print("starts")
   if text.cut(`k{n}=v`, "=") as kv
     print(kv.after)
