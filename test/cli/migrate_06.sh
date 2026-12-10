@@ -1701,3 +1701,58 @@ false true 2" "the migrated lists program"
 expect_eq "$(cat run-drop11.txt)" "[1, 2] true" "the migrated drop program"
 again11=$(python3 "$M" r11 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again11" "0 files would change" "a second run over round eleven changes nothing"
+
+# Round twelve: a method of a program's own type written out,
+# `fun Pool.put_new(` or `sub Pool.swap_remove(`, is a declaration of
+# that name as an indented one is: it is left as it is, and each call of
+# the name is MANUAL, in the program and in a program of the run that
+# uses its module (rule 6; PR 4's `instant` too).
+mkdir -p r12/pool
+cat >r12/own.rig <<'EOF'
+obj Pool
+  n: Int
+
+fun Pool.put_new(!@, k: Int, v: Int) -> Bool
+  @n += k + v
+  true
+
+fun Pool.swap_remove(!@, i: Int) -> Int
+  @n - i
+
+fun Pool.instant(?@) -> Int
+  @n
+
+sub main()
+  p = Pool(n: 1)
+  a = (!p).put_new(1, 2)
+  b = (!p).swap_remove(1)
+  print(a, b, p.instant())
+EOF
+cp r12/own.rig want-own12.rig
+cat >r12/pool/pool.rig <<'EOF'
+pub obj Bin
+  n: Int
+
+pub fun Bin.put_new(!@, k: Int, v: Int) -> Bool
+  true
+EOF
+cp r12/pool/pool.rig want-pool12.rig
+cat >r12/user.rig <<'EOF'
+use pool
+
+sub main()
+  b = pool.Bin(n: 0)
+  print((!b).put_new(1, 2))
+EOF
+cp r12/user.rig want-user12.rig
+out12=$(python3 "$M" --apply r12 2>&1)
+cmp -s r12/own.rig want-own12.rig || fail "r12/own.rig: $(diff r12/own.rig want-own12.rig)"
+cmp -s r12/pool/pool.rig want-pool12.rig || fail "r12/pool/pool.rig: $(diff r12/pool/pool.rig want-pool12.rig)"
+cmp -s r12/user.rig want-user12.rig || fail "r12/user.rig: $(diff r12/user.rig want-user12.rig)"
+expect_has "$out12" "MANUAL r12/own.rig:16: \`.put_new()\` is \`.put_if_absent()\` on std's types, and this program declares a \`put_new\` of its own" "an own put_new written out"
+expect_has "$out12" "MANUAL r12/own.rig:17: \`.swap_remove()\` is \`.swap_remove_at()\` on std's types, and this program declares a \`swap_remove\` of its own" "an own swap_remove written out"
+expect_has "$out12" "MANUAL r12/own.rig:18: \`.instant()\`" "an own instant written out"
+expect_has "$out12" "MANUAL r12/user.rig:5: \`.put_new()\` is \`.put_if_absent()\` on std's types, and module \`pool\`" "a module of the run that declares put_new written out"
+expect_eq "$(grep -c "r12/own.rig:\(4\|8\|11\):" <<<"$out12")" "0" "no note at a declaration"
+(cd r12 && "$RIG" run own.rig) >run-own12.txt 2>&1 || fail "r12/own.rig: $(cat run-own12.txt)"
+expect_eq "$(cat run-own12.txt)" "true 3 4" "the own program runs as written"

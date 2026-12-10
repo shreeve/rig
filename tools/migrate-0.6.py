@@ -1329,7 +1329,7 @@ def methods(path, text, notes):
             if other and old not in theirs:
                 theirs[old] = ("this file's directory module", other)
         for m in src.finditer(calls, u):
-            if not call_receiver(src, m.start(), modules, u):
+            if in_declaration(src, m.start()) or not call_receiver(src, m.start(), modules, u):
                 continue
             old = m.group(1)
             new = UNIQUE_METHODS[old]
@@ -1346,7 +1346,7 @@ def methods(path, text, notes):
                 note(notes, "CHECK", src, m.start(1), f"`.{new}()` is std's `.{old}()` renamed; module `{unknown[0]}` is not among the files migrated, and if it declares {article} `{old}` of its own, this call may be its")
         for m in src.finditer(values, u):
             old = m.group(1)
-            if old in own or old in theirs or not call_receiver(src, m.start(), modules, u):
+            if old in own or old in theirs or in_declaration(src, m.start()) or not call_receiver(src, m.start(), modules, u):
                 continue
             note(notes, "CHECK", src, m.start(1), f"`.{old}` with no call is `.{UNIQUE_METHODS[old]}` on std's types: write `.{UNIQUE_METHODS[old]}` if the value is std's")
     return apply_edits(src, edits)
@@ -1378,12 +1378,26 @@ def keywords(path, text, notes):
     return apply_edits(src, edits)
 
 
+# The head of a `fun` or `sub` declaration up to its name, which may be
+# a method of a type written out, `fun Pool.put_new(` or
+# `sub Vec[T].swap_remove(`.
+DECL_HEAD = r"(?:fun|sub)[ \t]+(?:\w+(?:\[[^\]\n]*\])?[ \t]*\.[ \t]*)?"
+
+
 def declares_fun(src, u, name):
     """Whether program `u` declares a `fun` or `sub` named `name`, such
-    as a method of its own type, which a rule for std's of that name must
+    as a method of its own type, in its body or written out
+    (`fun Pool.put_new(`), which a rule for std's of that name must
     leave alone."""
     n = re.escape(name)
-    return any(True for _ in src.finditer(r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*(?:fun|sub)[ \t]+" + n + r"\b", u))
+    return any(True for _ in src.finditer(r"(?m)^[ \t]*(?:pub[ \t]+)?(?:\w+[ \t]+)*" + DECL_HEAD + n + r"\b", u))
+
+
+def in_declaration(src, at):
+    """Whether the `.name` at `at` is the name of a method declaration
+    written out, `fun Pool.put_new(`, and not a call."""
+    line = src.text[src.text.rfind("\n", 0, at) + 1:at]
+    return re.search(r"(?:^|[ \t])(?:fun|sub)[ \t]+\w+(?:\[[^\]\n]*\])?[ \t]*$", line) is not None
 
 
 def declares_variant(src, u, name):
