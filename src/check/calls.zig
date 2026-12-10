@@ -376,7 +376,9 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     }
     const id = call.list.id;
     for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
-    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null });
+    // A write view is read as the value is: the call takes `?s`.
+    const read_self = mode == .read and self.ctx.types.get(obj_ty) == .write_view;
+    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null, .read_self = read_self });
     return self.t().unknown_id;
 }
 
