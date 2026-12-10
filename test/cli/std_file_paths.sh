@@ -122,7 +122,7 @@ d/missing none
   old.txt .file false
   sub .directory false
   sublink .directory true
-FileError.not_directory
+file.Error.not_directory
 true
 true none
 true true true

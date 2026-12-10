@@ -4,7 +4,7 @@
 # File), an accept no client answers; and a File's call queued behind a
 # busy pool, which a deadline ends before it starts. SIGTERM cancels `main` there, its
 # defers run, and the program ends by the signal (143); a deadline
-# (`time.within`) ends the call with `task.Stop.timeout`. A program that
+# (`time.within`) ends the call with `task.Error.timeout`. A program that
 # makes no task runs the call on its own thread, where the signal and an
 # alarm at the deadline end the system call; one that makes tasks runs
 # it on the blocking pool, and the waiting task stops waiting.
@@ -320,38 +320,38 @@ ends "SIGTERM ends a FIFO's open in a task" 143
 expect_eq "$(cat out.txt)" $'task defer ran\nmain defer ran' "the task's defer, then main's"
 
 out=$("$TIMEOUT_CMD" -s KILL 10 ./opens_within 2>&1); expect_rc $? 0 "a deadline ends a FIFO's open with no task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\nopened: false' "the open fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\nopened: false' "the open fails with the deadline's error"
 
 out=$("$TIMEOUT_CMD" -s KILL 10 ./task_opens_within 2>&1); expect_rc $? 0 "a deadline ends a FIFO's open in a task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\nopened: false' "the task's open fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\nopened: false' "the task's open fails with the deadline's error"
 
 # The same FIFO held open to write by this script, which writes nothing:
 # the open returns, and the read waits for bytes.
 exec 3<>fifo
 out=$("$TIMEOUT_CMD" -s KILL 10 ./reads_within 2>&1); expect_rc $? 0 "a deadline ends a pipe's read with no task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\nread: -2' "the read fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\nread: -2' "the read fails with the deadline's error"
 
 out=$("$TIMEOUT_CMD" -s KILL 10 ./task_reads_within 2>&1); expect_rc $? 0 "a deadline ends a pipe's read in a task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\nread: -2' "the task's read fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\nread: -2' "the task's read fails with the deadline's error"
 
 mkdir -p out
 out=$("$TIMEOUT_CMD" -s KILL 10 ./copies_within 2>&1); expect_rc $? 0 "a deadline ends io.copy from a pipe in a task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\ncopied: -2' "the task's copy fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\ncopied: -2' "the task's copy fails with the deadline's error"
 
 # A megabyte written to it, more than the pipe holds: the write waits
 # for a reader to take some.
 out=$("$TIMEOUT_CMD" -s KILL 10 ./writes_within 2>&1); expect_rc $? 0 "a deadline ends a full pipe's write with no task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\nwrote' "the write fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\nwrote' "the write fails with the deadline's error"
 
 out=$("$TIMEOUT_CMD" -s KILL 10 ./task_writes_within 2>&1); expect_rc $? 0 "a deadline ends a full pipe's write in a task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\nwrote' "the task's write fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\nwrote' "the task's write fails with the deadline's error"
 
 out=$("$TIMEOUT_CMD" -s KILL 10 ./task_file_writes_within 2>&1); expect_rc $? 0 "a deadline ends a File's write to a full pipe in a task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\nwrote' "the task's File write fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\nwrote' "the task's File write fails with the deadline's error"
 exec 3>&-
 
 out=$("$TIMEOUT_CMD" -s KILL 10 ./accepts_within 2>&1); expect_rc $? 0 "a deadline ends an accept with no task: $out"
-expect_eq "$out" $'stopped: Stop.timeout\naccepted: false' "the accept fails with the deadline's error"
+expect_eq "$out" $'stopped: task.Error.timeout\naccepted: false' "the accept fails with the deadline's error"
 # One pool thread, held by a read of a FIFO no one writes. A File's
 # write queued behind it, which a deadline ends before it starts, holds
 # nothing: the writer's close is the pipe's last, so its reader sees the
@@ -367,9 +367,9 @@ echo x >&4
 wait $pid; rc=$?
 expect_rc $crc 0 "an abandoned write that never started closes its descriptor at once"
 expect_rc $rc 0 "queued_write: $(cat out.txt)"
-expect_eq "$(cat out.txt)" $'stopped: Stop.timeout\nclosed\noccupied: 2' "the queued write stops, and the held read goes on"
+expect_eq "$(cat out.txt)" $'stopped: task.Error.timeout\nclosed\noccupied: 2' "the queued write stops, and the held read goes on"
 
 out=$(RIG_BLOCKING_THREADS=1 "$TIMEOUT_CMD" -s KILL 10 ./queued_read 2>&1); expect_rc $? 0 "queued_read: $out"
-expect_eq "$out" $'stopped: Stop.timeout\nkept: twelve bytes' "a read that never started leaves its String as it was"
+expect_eq "$out" $'stopped: task.Error.timeout\nkept: twelve bytes' "a read that never started leaves its String as it was"
 exec 4>&-
 true

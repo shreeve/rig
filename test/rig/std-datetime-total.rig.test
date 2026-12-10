@@ -186,7 +186,7 @@ test "a duration form folded into a program's call", '''
 
 test "a wait clamps a duration form", '''
   1
-  Stop.timeout
+  task.Error.timeout
 '''
   # §5.8: a wait never fails on its duration: one longer than the
   # scheduler holds waits as long as it can, so a deadline that far off

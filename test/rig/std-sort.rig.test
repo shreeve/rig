@@ -686,7 +686,7 @@ bomb "sort stops at a comparator's panic mid-partition with nothing dropped twic
   print("not reached")
 
 test "sort stops at a comparator's panic in an isolate and the program goes on", '''
-  Stop.panicked
+  task.Error.panicked
   [1, 2, 3]
 '''
   # The panic comes in the first partition, as in the case above; the

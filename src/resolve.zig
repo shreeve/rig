@@ -3263,7 +3263,7 @@ pub const TypeResolver = struct {
     /// compile-time value would need requirements it cannot infer. One
     /// with type parameters cannot fail, since its errors are checked
     /// only against a function of known type. One that fails returns errors of its
-    /// module's error sets, or `std.task`'s `Stop` (a waiting point that
+    /// module's error sets, or `std.task`'s `Error` (a waiting point that
     /// a cancel stops), which the emitter hands `rig.expectShim` to check
     /// its Zig function against, so the module declares a set or uses
     /// `std.task`.
@@ -3284,7 +3284,7 @@ pub const TypeResolver = struct {
             if (std.mem.eql(u8, imp.sema.name, "std.task")) break true;
         } else false;
         if (fails and !self.declares_errors and !uses_stop) {
-            try self.ctx.errAt(name, "`{s}` can fail, so its module must declare the errors its Zig function returns: add an error set, `error Name`, with a member for each, or `use std.task` when it fails only with `task.Stop`", .{text});
+            try self.ctx.errAt(name, "`{s}` can fail, so its module must declare the errors its Zig function returns: add an error set, `error Name`, with a member for each, or `use std.task` when it fails only with `task.Error`", .{text});
         }
     }
 
@@ -5058,7 +5058,7 @@ pub const TypeResolver = struct {
     }
 
     /// What a task gives, `T!E` written as `Task[T!E]` or `Tasks[T!E]`:
-    /// `E` holds `task.Stop`, which waiting also fails with. `ok` is `T`
+    /// `E` holds `task.Error`, which waiting also fails with. `ok` is `T`
     /// when the caller has read it already (a type argument in an
     /// expression). Poison after a diagnostic.
     pub fn taskResult(self: *TypeResolver, a: Sexp, ok: ?TypeId) Error!TypeId {
@@ -5067,7 +5067,7 @@ pub const TypeResolver = struct {
         const set = try self.resolveFailSet(ir.ErrorUnion.set(a));
         if (set != t.invalid_id and !try sema.setHoldsStop(self.ctx, set, self.ctx.arena.allocator())) {
             const shown = try sema.formatType(self.ctx, set);
-            try self.ctx.errAt(a, "waiting for a task also fails with `task.Stop`, and `{s}` does not hold it: join it into the set (`error L = {s} | task.Stop`)", .{ shown, shown });
+            try self.ctx.errAt(a, "waiting for a task also fails with `task.Error`, and `{s}` does not hold it: join it into the set (`error L = {s} | task.Error`)", .{ shown, shown });
             return t.invalid_id;
         }
         if (sema.containsPoison(self.ctx, inner) or set == t.invalid_id) return t.invalid_id;

@@ -143,9 +143,9 @@ fail "cell read view counts", "cannot make a write view through a read view `?*C
   !r.add(1)
 
 test "cell add that overflows stores nothing", seeds: 20, '''
-  caught Stop.panicked
+  caught task.Error.panicked
   9223372036854775807
-  caught Stop.panicked
+  caught task.Error.panicked
   -9223372036854775808
 '''
   # A Cell many tasks change panics at an add or subtract that

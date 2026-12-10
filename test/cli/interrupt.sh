@@ -1,5 +1,5 @@
 # An interrupt (SIGINT) or a request to end (SIGTERM) cancels a `main`
-# that can fail: it fails with `task.Stop.canceled` at its next waiting
+# that can fail: it fails with `task.Error.canceled` at its next waiting
 # point, its drops and defers run, and the program ends as the signal
 # ends it (130, 143), showing no error. A second interrupt ends it at
 # once; a `main` that cannot fail keeps the signals' default; a signal

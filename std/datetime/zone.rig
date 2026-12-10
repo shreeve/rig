@@ -144,7 +144,7 @@ pub obj TimeZone: Eq + Hash + Print
 # `/etc/localtime` is a copy and not a link, as in some container
 # images, and on Windows, `TZ` names the zone. It reads the environment
 # and the file system, so it allocates and may wait, and fails as a
-# waiting point does (`task.Stop`).
+# waiting point does (`task.Error`).
 pub fun local() -> TimeZone!
   if os.env("TZ") as tz
     return tz_zone(tz)!
@@ -230,12 +230,12 @@ fun after_zoneinfo(p: ?String) -> (?String)?
   none
 
 # What the link at `path` names; `none` when nothing is there, it is not
-# a link, or the system refuses (`std.file`'s `FileError`). A stop of the
+# a link, or the system refuses (`std.file`'s `file.Error`). A stop of the
 # task fails.
 fun link_target(path: ?String) -> String?!
   file.read_link(path) catch |e|
     match e
-      s: task.Stop => return s
+      s: task.Error => return s
       _ => return none
 
 # The file at `path`; `none` when nothing is there or it cannot be read.
@@ -243,7 +243,7 @@ fun link_target(path: ?String) -> String?!
 fun file_text(path: ?String) -> String?!
   file.read(path) catch |e|
     match e
-      s: task.Stop => return s
+      s: task.Error => return s
       _ => return none
 
 # `s` without the spaces, tabs, and line ends around it.

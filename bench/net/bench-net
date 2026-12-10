@@ -100,7 +100,7 @@ RUN_PORTS = 2000
 def settle():
     """Wait until the ports a run needs are free: back to back, the runs'
     connections in TIME_WAIT use up the local ports, and connect fails
-    (EADDRNOTAVAIL, NetError.failed)."""
+    (EADDRNOTAVAIL, net.Error.failed)."""
     while (p := ports()) and p[1] + RUN_PORTS > p[0]:
         time.sleep(1)
 

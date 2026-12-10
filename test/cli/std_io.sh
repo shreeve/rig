@@ -4,7 +4,7 @@
 # (sanitized) and --release, and under 20 seeds. Between sockets:
 # test/rig/std-io.rig.test. The standard streams: stdin read from a pipe
 # a block at a time and copied whole, from tasks too; stderr in order
-# with stdout; and a write that fails reported as its FileError, with
+# with stdout; and a write that fails reported as its file.Error, with
 # the system's words. Whether a standard stream is a terminal, under a
 # pseudo-terminal, piped, and closed; and stdout synced, to a file and
 # to a pipe.
@@ -147,7 +147,7 @@ use std.os
 sub tell(e: ?error)
   err = io.stderr()
   match e
-    f: file.FileError => (!err).write(String(e, " ", file.reason(f), "\n")) catch return
+    f: file.Error => (!err).write(String(e, " ", file.reason(f), "\n")) catch return
     _ => (!err).write(String(e, "\n")) catch return
 
 sub main()
@@ -188,19 +188,19 @@ for mode in debug release; do
     out=$(RIG_SANITIZE=1 rig run $flag big.rig 2>&1); expect_rc $? 0 "$mode big: $out"
     expect_eq "$out" "start"$'\n'"$(printf 'x%.0s' {1..20000})"$'\nend' "$mode: a write larger than print's buffer"
     out=$(RIG_SANITIZE=1 rig run $flag fail.rig -- stdin </dev/null 2>&1); expect_rc $? 0 "$mode stdin write: $out"
-    expect_eq "$out" "FileError.bad_descriptor Bad file descriptor" "$mode: a write to stdin"
+    expect_eq "$out" "file.Error.bad_descriptor Bad file descriptor" "$mode: a write to stdin"
     out=$(RIG_SANITIZE=1 rig run $flag fail.rig -- read 2>&1 >out.txt); expect_rc $? 0 "$mode stdout read: $out"
-    expect_eq "$out" "FileError.bad_descriptor Bad file descriptor" "$mode: a read of stdout"
+    expect_eq "$out" "file.Error.bad_descriptor Bad file descriptor" "$mode: a read of stdout"
     rig build $flag -o fail fail.rig >build.log 2>&1 || fail "$mode build fail: $(cat build.log)"
     if [[ -e /dev/full ]]; then
         out=$(./fail full 2>&1 >/dev/full); expect_rc $? 0 "$mode full: $out"
-        expect_eq "$out" "FileError.no_space No space left on device" "$mode: a full disk"
+        expect_eq "$out" "file.Error.no_space No space left on device" "$mode: a full disk"
     fi
     # The reader leaves after one line. Whether the program then sees the
     # failed write or ends by SIGPIPE is the runtime's choice: either way
     # it does not go on writing.
     err=$( { ./fail pipe | head -1 >/dev/null; echo "status ${PIPESTATUS[0]}" >&2; } 2>&1 )
-    [[ $err == $'FileError.broken_pipe Broken pipe\nstatus 0' || $err == "status 141" ]] || fail "$mode: a closed pipe: $err"
+    [[ $err == $'file.Error.broken_pipe Broken pipe\nstatus 0' || $err == "status 141" ]] || fail "$mode: a closed pipe: $err"
 done
 
 # Whether stdin and stdout are terminals, and stdout synced: what
@@ -225,14 +225,14 @@ if [[ $(uname -s) == Darwin ]]; then
     want=$'true true\nsynced'
 else
     out=$("$TIMEOUT_CMD" 20 script -qec ./tty /dev/null </dev/null 2>&1 | tr -d '\r')
-    want=$'true true\nFileError.invalid'
+    want=$'true true\nfile.Error.invalid'
 fi
 expect_eq "$out" "$want" "under a pseudo-terminal"
 err=$(./tty </dev/null 2>&1 >out.txt); expect_rc $? 0 "tty to a file: $err"
 expect_eq "$(cat out.txt)" "false false" "stdout to a file"
 expect_eq "$err" "synced" "stdout to a file is synced"
 out=$(printf '' | ./tty 2>&1 | cat); expect_rc $? 0 "tty piped: $out"
-expect_eq "$out" $'false false\nFileError.invalid' "piped, and a pipe cannot be synced"
+expect_eq "$out" $'false false\nfile.Error.invalid' "piped, and a pipe cannot be synced"
 out=$(./tty <&- 2>/dev/null); expect_rc $? 0 "tty with stdin closed: $out"
 expect_eq "$out" "false false" "a closed stdin is no terminal"
 exit 0

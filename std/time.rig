@@ -278,15 +278,15 @@ pub fun duration(d: Duration) -> Duration!
 
 # Wait at least a duration; not at all when it is not positive. A
 # fallible waiting point: in a canceled task it fails with
-# `task.Stop.canceled` (std.task), and past a deadline (`within`) with
-# `task.Stop.timeout`, sleeping only until the deadline. A wait longer
+# `task.Error.canceled` (std.task), and past a deadline (`within`) with
+# `task.Error.timeout`, sleeping only until the deadline. A wait longer
 # than the scheduler holds, about 292 years, waits as long as it can.
-pub sub sleep(d: Duration)!task.Stop
+pub sub sleep(d: Duration)!task.Error
   sleep_ns(wait_ns(d))!
 
 # Run `f` with a deadline a duration from now, and give what it
 # gives. Every fallible waiting point `f` reaches after the deadline
-# fails with `task.Stop.timeout`: `sleep`, `task.check`, and a wait on a
+# fails with `task.Error.timeout`: `sleep`, `task.check`, and a wait on a
 # task or a set that can fail, whose tasks are canceled first. The tasks
 # `f` starts keep the deadline. Inside another deadline, the earlier
 # one holds, and the outer one is back once `f` returns. A duration
@@ -572,7 +572,7 @@ extern zig "time.zig"
   fun start_ns() -> Int
 
   # `sleep`, in nanoseconds.
-  sub sleep_ns(ns: Int)!task.Stop
+  sub sleep_ns(ns: Int)!task.Error
 
   # The running task's deadline becomes `ns` from now, unless it has an
   # earlier one; gives the one it had, for `restore_deadline`.

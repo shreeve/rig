@@ -62,7 +62,7 @@ test "sets first error", seeds: 20, release: true, '''
 
 test "sets deadline", seeds: 20, '''
   slow stops
-  Stop.timeout true
+  task.Error.timeout true
 '''
   # A wait for a set made before a deadline, given the set in
   # `time.within`, cancels what is still running when the deadline
@@ -81,7 +81,7 @@ test "sets deadline", seeds: 20, '''
     xs = time.within(ms: 20, |<ts| >ts!)!
     xs.len
 
-  run() catch |e| print(e, e == task.Stop.timeout)
+  run() catch |e| print(e, e == task.Error.timeout)
 
 test "sets wait first", seeds: 20, '''
   slow stops

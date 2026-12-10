@@ -63,30 +63,30 @@ test "file reason is the system's text", '''
   Input/output error
   Unknown error
 '''
-  es = [file.FileError.not_found, file.FileError.exists, file.FileError.denied, file.FileError.not_permitted, file.FileError.read_only, file.FileError.not_directory, file.FileError.is_directory, file.FileError.not_empty, file.FileError.link_loop, file.FileError.name_too_long]
+  es = [file.Error.not_found, file.Error.exists, file.Error.denied, file.Error.not_permitted, file.Error.read_only, file.Error.not_directory, file.Error.is_directory, file.Error.not_empty, file.Error.link_loop, file.Error.name_too_long]
   for e in es
     print(file.reason(e))
   # The two whose words differ between macOS and glibc.
-  busy = file.reason(file.FileError.busy)
+  busy = file.reason(file.Error.busy)
   print(busy == "Resource busy" or busy == "Device or resource busy")
-  cross = file.reason(file.FileError.cross_device)
+  cross = file.reason(file.Error.cross_device)
   print(cross == "Cross-device link" or cross == "Invalid cross-device link")
-  rest = [file.FileError.no_space, file.FileError.invalid, file.FileError.bad_descriptor, file.FileError.broken_pipe, file.FileError.io, file.FileError.failed]
+  rest = [file.Error.no_space, file.Error.invalid, file.Error.bad_descriptor, file.Error.broken_pipe, file.Error.io, file.Error.failed]
   for e in rest
     print(file.reason(e))
 
 test "file errors are the system's", '''
-  FileError.not_found No such file or directory
-  FileError.exists File exists
-  FileError.is_directory Is a directory
-  FileError.not_empty Directory not empty
-  FileError.not_directory Not a directory
-  FileError.name_too_long File name too long
-  FileError.invalid Invalid argument
+  file.Error.not_found No such file or directory
+  file.Error.exists File exists
+  file.Error.is_directory Is a directory
+  file.Error.not_empty Directory not empty
+  file.Error.not_directory Not a directory
+  file.Error.name_too_long File name too long
+  file.Error.invalid Invalid argument
 '''
   sub show(e: ?error)
     match e
-      f: file.FileError => print(e, file.reason(f))
+      f: file.Error => print(e, file.reason(f))
       _ => print(e)
 
   sub create(path: ?String)
@@ -167,7 +167,7 @@ test "file reads from many tasks", seeds: 20, "true 8"
       k -= 1 if dev.len != 0
       k -= 1 if file.read("no/such/file")! != none
       _ = file.read("examples") catch |e|
-        k -= 1 if e != file.FileError.is_directory
+        k -= 1 if e != file.Error.is_directory
         none
     k
 
@@ -196,7 +196,7 @@ test "file reads from many tasks on the scheduler", "true 8"
       k -= 1 if dev.len != 0
       k -= 1 if file.read("no/such/file")! != none
       _ = file.read("examples") catch |e|
-        k -= 1 if e != file.FileError.is_directory
+        k -= 1 if e != file.Error.is_directory
         none
     k
 
@@ -212,8 +212,8 @@ test "file reads from many tasks on the scheduler", "true 8"
   print(same, done)
 
 test "file unlink and rmdir refuse the other kind", '''
-  FileError.not_directory
-  FileError.not_directory
+  file.Error.not_directory
+  file.Error.not_directory
   false false false
 '''
   # rmdir(2) takes only a directory, and a file on the way is not one;
@@ -229,9 +229,9 @@ test "file unlink and rmdir refuse the other kind", '''
     false
   wrong = file.unlink("examples") catch |e|
     if target.os == .linux
-      e != file.FileError.is_directory
+      e != file.Error.is_directory
     else
-      e != file.FileError.not_permitted
+      e != file.Error.not_permitted
   print(wrong, file.unlink("no/such/f")!, file.rmdir("no/such/dir")!)
 
 test "file sync of a file open to read", "true"

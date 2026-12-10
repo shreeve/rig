@@ -4,7 +4,7 @@
 # does, and a shell sees status 141. `.exit` puts the default back. A
 # lost stderr is unchanged either way: `warn` writes nothing, and the
 # program goes on. A write or flush of `io.stdout()` dies the same way
-# once `.die` is set, and otherwise fails with `FileError.broken_pipe`.
+# once `.die` is set, and otherwise fails with `file.Error.broken_pipe`.
 # `.inherit` acts as `.die` when the program started with SIGPIPE at its
 # default, and as `.exit` when its parent ignored it (`trap '' PIPE`),
 # so a write of `io.stdout()` fails and the program can report it, as
@@ -88,7 +88,7 @@ for mode in "" "--release"; do
   rig build $mode -o file file.rig >build.log 2>&1 || fail "build file.rig $how: $(cat build.log)"
   for what in write flush caught; do
     want=141; err=""
-    [[ $what == caught ]] && { want=0; err="caught FileError.broken_pipe"; }
+    [[ $what == caught ]] && { want=0; err="caught file.Error.broken_pipe"; }
     first=$( (./file $what 2>err.txt; echo "rc=$?" >rc.txt) | head -1)
     expect_eq "$first" "y" "first line io.stdout $what $how"
     expect_eq "$(cat rc.txt)" "rc=$want" "closed pipe exit status io.stdout $what $how"
@@ -100,7 +100,7 @@ for mode in "" "--release"; do
   first=$(sh -c "trap '' PIPE; { ./inherit 2>err.txt; echo \$? >rc.txt; } | head -n1")
   expect_eq "$first" "y" "first line inherit, SIGPIPE ignored $how"
   expect_eq "$(cat rc.txt)" "1" "closed pipe exit status inherit, SIGPIPE ignored $how"
-  expect_eq "$(cat err.txt)" "write error: FileError.broken_pipe" "closed pipe stderr inherit, SIGPIPE ignored $how"
+  expect_eq "$(cat err.txt)" "write error: file.Error.broken_pipe" "closed pipe stderr inherit, SIGPIPE ignored $how"
   # The parent left SIGPIPE at its default.
   first=$( (with_pipe DEFAULT ./inherit 2>err.txt; echo "$?" >rc.txt) | head -n1)
   expect_eq "$first" "y" "first line inherit, SIGPIPE default $how"

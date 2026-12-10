@@ -307,7 +307,7 @@ test "chan select arm that panics joins nothing", seeds: 20, "7"
 
 test "chan deadline and cancel", seeds: 20, '''
   -9
-  Stop.canceled
+  task.Error.canceled
 '''
   # A receive with nothing to take is a fallible waiting point.
   use std.time
@@ -882,7 +882,7 @@ test "chan select of an object with a niche", seeds: 20, '''
     .got(bx?) => print("boxed", bx.slot)
     .got(none) => print("closed")
 
-test "chan select named fails at a deadline", seeds: 20, timeout: 10, "Stop.timeout"
+test "chan select named fails at a deadline", seeds: 20, timeout: 10, "task.Error.timeout"
   # The select is a fallible waiting point: a task's deadline fails it.
   use std.task
   use std.time
@@ -1055,7 +1055,7 @@ test "chan select end canceled", seeds: 20, timeout: 10, '''
   -1
 '''
   # A task canceled while its select waits on the end of a task it
-  # holds fails there with `Stop.canceled`; the task it waited on is
+  # holds fails there with `task.Error.canceled`; the task it waited on is
   # canceled as it drops.
   use std.task
   use std.time
@@ -1494,7 +1494,7 @@ test "chan poll many arms", seeds: 20, '''
 test "chan poll canceled", seeds: 20, timeout: 10, '''
   got 5
   none
-  Stop.canceled
+  task.Error.canceled
 '''
   # A poll never waits, so it is no waiting point: a canceled task's poll
   # still takes what is ready, or gives `none`, and the task stops at its
