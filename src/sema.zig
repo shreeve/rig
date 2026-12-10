@@ -6288,12 +6288,14 @@ pub fn stdNameHint(foreign: *const SemContext, name: []const u8) []const u8 {
 /// `stdNameHint` for `name` written through `alias`, the name the
 /// program gives module `foreign`: an error set std renamed is named
 /// through it (`f.FileError`: "it is `f.Error`"), and so are
-/// std.time's `monotonic` and `Monotonic`.
+/// std.time's `monotonic`, `Monotonic`, `now`, and `Instant`.
 pub fn stdMemberHint(ctx: *SemContext, foreign: *const SemContext, name: []const u8, alias: []const u8) std.mem.Allocator.Error![]const u8 {
     if (foreign.is_std and renamedSet(foreign.name, name)) return ctx.arena.allocator().print("; it is `{s}.Error`", .{alias});
     if (foreign.is_std and std.mem.eql(u8, foreign.name, "std.time")) {
         if (std.mem.eql(u8, name, "monotonic")) return ctx.arena.allocator().print("; a stopwatch on the monotonic clock is `{s}.Stopwatch.start()`, and `sw.elapsed()` the time since", .{alias});
         if (std.mem.eql(u8, name, "Monotonic")) return ctx.arena.allocator().print("; a reading of the monotonic clock is a `{s}.Stopwatch`, from `{s}.Stopwatch.start()`", .{ alias, alias });
+        if (std.mem.eql(u8, name, "Instant")) return ctx.arena.allocator().print("; a reading of the monotonic clock is a `{s}.Stopwatch`, from `{s}.Stopwatch.start()` or `{s}.Stopwatch.at(d)`", .{ alias, alias, alias });
+        if (std.mem.eql(u8, name, "now")) return ctx.arena.allocator().print("; for timing, `{s}.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `{s}.Duration`; for the date and time, `datetime.now()` reads the wall clock", .{ alias, alias });
     }
     return stdNameHint(foreign, name);
 }
