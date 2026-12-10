@@ -1158,9 +1158,13 @@ language changes: a program calls them as any method, `s.trim()`,
   an `Int` passed by value. A List method's self is `[]T` for `?@` and
   `![]T` for `!@` (`resolve.builtinListSelf`), so a List, an array, or
   a slice is its self, as each passes where `[]T` or `![]T` is taken;
-  `<@` takes the `List[T]`. A method by a name the compiler implements
+  `<@` takes the `List[T]`, so an array or a slice is no self of
+  one, which the call says. A method by a name the compiler implements
   on the type (`sema.builtinMethodNamed`: `len`, `get`, `hash`, the chain
-  stages, ...) is an error, so a built-in always means one thing.
+  stages, ...) is an error, so a built-in always means one thing. A
+  call gives no type arguments in brackets (`5.conv[Int]` reads as a
+  field, and says so), so each of a method's own type parameters must
+  be one a parameter's type names, which the arguments give.
 - **Call.** `Parser.preludeMethodNames` reads the prelude's method
   names once per graph (`ModuleGraph.prelude_methods`); a statement
   whose call names one is marked to be checked again
@@ -1184,7 +1188,16 @@ language changes: a program calls them as any method, `s.trim()`,
 
 A hidden object's private methods are the prelude's alone. The
 suggestions of a misspelled method offer the prelude's methods of the
-type (`CallCheck.builtinMembers`).
+type (`CallCheck.builtinMembers`). A prelude method is one of its
+type's own, as a built-in is (`apis.builtinMember`, through
+`sema.preludeMethod`): a program's `add String: Api` neither declares
+one nor adopts an API's default by its name, so `s.trim()` means one
+method whether called directly, through a bound, or through the API;
+neither a built-in nor a prelude method provides an API's method. A
+module that declares a function by such a name gets the hidden `use`
+too, so the check sees it. No program names `__rig_prelude`
+(`Parser.builtinNames` rejects the leaf), so the hidden objects, and
+the prelude's types by that path, are the compiler's alone.
 
 ### Constants
 
