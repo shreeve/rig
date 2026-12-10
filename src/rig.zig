@@ -4754,14 +4754,15 @@ pub const Parser = struct {
         switch (node) {
             .src => |leaf| {
                 if (isHiddenLeaf(node)) return;
+                const text = leafText(self.base.source, leaf);
                 // The hidden `use` is the wrapper's alone, and what it
                 // reaches is the compiler's: its objects of built-in
                 // types' methods, and its types by their own names.
-                if (std.mem.eql(u8, leafText(self.base.source, leaf), builtin_binding_name)) {
+                if (text.len == builtin_binding_name.len and std.mem.eql(u8, text, builtin_binding_name)) {
                     self.reject(node, "`" ++ builtin_binding_name ++ "` is the compiler's own name for std's prelude, which no program names; its types are named directly, `Map[K, V]`, and its methods are called on their values");
                     return;
                 }
-                const bit = builtinTypeBit(leafText(self.base.source, leaf));
+                const bit = builtinTypeBit(text);
                 if (bit == 0) return;
                 self.prelude_names |= bit;
                 if (first.* == null) first.* = leaf.pos;
