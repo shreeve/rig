@@ -17,7 +17,7 @@ extern zig "crypto.zig"
 
   # Fills `b` from the operating system's entropy, for keys and nonces;
   # panics when the system has none.
-  pub sub random(b: ![]U8)
+  pub sub fill_random(b: ![]U8)
 
   # Zeroes the words of `w` as `wipe` zeroes bytes.
   sub wipe_words(w: ![]U32)

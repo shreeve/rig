@@ -234,88 +234,89 @@ pub obj BigInt: Eq + Ord + Hash
         f = Float(hi | U64(1) if below else hi) * Float.from_bits(U64(e + 1023) << 52)
     -f if @neg else f
 
+  # The integer `s` writes, in base `base`, 10 unless given: an optional
+  # `+` or `-`, then digits, the letters `a` to `z` in either case for 10
+  # to 35. Base 0 reads a prefix as Go's `SetString` and JavaScript do:
+  # `0x` or `0X` for 16, `0o` or `0O` for 8, `0b` or `0B` for 2, a bare
+  # leading `0` for 8, none for 10; and it allows one `_` between digits,
+  # or after a prefix. Fails with `ParseError.invalid` when `s` is anything
+  # else. Panics when `base` is not 0 or 2 to 36. Allocates the limbs,
+  # once.
+  pub fun parse(s: ?String, base: Int = 10) -> BigInt!
+    if base != 0 and (base < 2 or base > 36)
+      panic("BigInt.parse: the base is not 0 or between 2 and 36")
+    i = 0
+    neg = false
+    if s.len > 0 and (s[0] == 45 or s[0] == 43)
+      neg = s[0] == 45
+      i = 1
+    b = base
+    # Whether an `_` may come next: a digit or a prefix came last.
+    after = false
+    if base == 0
+      b = 10
+      if i + 1 < s.len and s[i] == 48
+        c = s[i + 1] | 32
+        after = true
+        if c == 120
+          b = 16
+          i += 2
+        else if c == 111
+          b = 8
+          i += 2
+        else if c == 98
+          b = 2
+          i += 2
+        else
+          b = 8
+          i += 1
+    ub = U64(b)
+    # How many digits fill a limb's worth of value, and that power of `b`.
+    per = 19
+    big: U64 = 10000000000000000000
+    if b != 10
+      per = 0
+      big = 1
+      while big <= U64.max / ub
+        big *= ub
+        per += 1
+    limbs: List[U64] = List(capacity: (s.len - i) / per + 1)
+    acc: U64 = 0
+    k = 0
+    digits = 0
+    while i < s.len : i += 1
+      c = s[i]
+      d = digit(c)
+      if d >= ub
+        if c == 95 and base == 0 and after
+          after = false
+          continue
+        return ParseError.invalid
+      acc = acc *% ub +% d
+      k += 1
+      after = true
+      if k == per
+        out = mul_add(!limbs, big, acc)
+        !limbs.push(out) if out != 0
+        digits += k
+        acc = 0
+        k = 0
+    if digits + k == 0 or not after
+      return ParseError.invalid
+    if k > 0
+      p: U64 = 1
+      for 0..k
+        p *= ub
+      out = mul_add(!limbs, p, acc)
+      !limbs.push(out) if out != 0
+    BigInt(neg: neg and limbs.len > 0, limbs: <limbs)
+
 # The BigInt of `n`. Allocates one limb unless `n` is 0.
 pub fun from_int(n: Int) -> BigInt
   limbs: List[U64] = List()
   if n != 0
     !limbs.push(U64.wrap(0 -% n) if n < 0 else U64(n))
   BigInt(neg: n < 0, limbs: <limbs)
-
-# The integer `s` writes, in base `base`: an optional `+` or `-`, then
-# digits, the letters `a` to `z` in either case for 10 to 35. Base 0
-# reads a prefix as Go's `SetString` and JavaScript do: `0x` or `0X` for
-# 16, `0o` or `0O` for 8, `0b` or `0B` for 2, a bare leading `0` for 8,
-# none for 10; and it allows one `_` between digits, or after a prefix.
-# Fails with `ParseError.invalid` when `s` is anything else. Panics when
-# `base` is not 0 or 2 to 36. Allocates the limbs, once.
-pub fun parse(s: ?String, base: Int = 0) -> BigInt!
-  if base != 0 and (base < 2 or base > 36)
-    panic("bigint.parse: the base is not 0 or between 2 and 36")
-  i = 0
-  neg = false
-  if s.len > 0 and (s[0] == 45 or s[0] == 43)
-    neg = s[0] == 45
-    i = 1
-  b = base
-  # Whether an `_` may come next: a digit or a prefix came last.
-  after = false
-  if base == 0
-    b = 10
-    if i + 1 < s.len and s[i] == 48
-      c = s[i + 1] | 32
-      after = true
-      if c == 120
-        b = 16
-        i += 2
-      else if c == 111
-        b = 8
-        i += 2
-      else if c == 98
-        b = 2
-        i += 2
-      else
-        b = 8
-        i += 1
-  ub = U64(b)
-  # How many digits fill a limb's worth of value, and that power of `b`.
-  per = 19
-  big: U64 = 10000000000000000000
-  if b != 10
-    per = 0
-    big = 1
-    while big <= U64.max / ub
-      big *= ub
-      per += 1
-  limbs: List[U64] = List(capacity: (s.len - i) / per + 1)
-  acc: U64 = 0
-  k = 0
-  digits = 0
-  while i < s.len : i += 1
-    c = s[i]
-    d = digit(c)
-    if d >= ub
-      if c == 95 and base == 0 and after
-        after = false
-        continue
-      return ParseError.invalid
-    acc = acc *% ub +% d
-    k += 1
-    after = true
-    if k == per
-      out = mul_add(!limbs, big, acc)
-      !limbs.push(out) if out != 0
-      digits += k
-      acc = 0
-      k = 0
-  if digits + k == 0 or not after
-    return ParseError.invalid
-  if k > 0
-    p: U64 = 1
-    for 0..k
-      p *= ub
-    out = mul_add(!limbs, p, acc)
-    !limbs.push(out) if out != 0
-  BigInt(neg: neg and limbs.len > 0, limbs: <limbs)
 
 fun zero() -> BigInt
   BigInt(neg: false, limbs: List())

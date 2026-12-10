@@ -6293,6 +6293,19 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
     const Renamed = struct { []const u8, []const u8, []const u8, []const u8 };
     const table = [_]Renamed{
         .{ "std.random", "", "Rng", "; its generator is `Random`" },
+        .{ "std.random", "Random", "seeded", "; a generator fixed by a seed is `Random.new(seed)`" },
+        .{ "std.http", "", "ok", "; a 200 response of plain text is `http.text(body)`" },
+        .{ "std.http", "", "Type", "; a response's content type is an `http.ContentType`" },
+        .{ "std.crypto", "", "ChaCha", "; it is `crypto.ChaCha20Poly1305`, made by `crypto.ChaCha20Poly1305.new(key)`" },
+        .{ "std.crypto", "", "XChaCha", "; it is `crypto.XChaCha20Poly1305`, made by `crypto.XChaCha20Poly1305.new(key)`" },
+        .{ "std.crypto", "ChaCha20Poly1305", "of", "; write `ChaCha20Poly1305.new(key)`" },
+        .{ "std.crypto", "XChaCha20Poly1305", "of", "; write `XChaCha20Poly1305.new(key)`" },
+        .{ "std.crypto", "", "random", "; the operating system's entropy fills `b` with `crypto.fill_random(!b)`" },
+        .{ "std.crypto.x25519", "Secret", "of", "; a secret from bytes is `Secret.new(key)`" },
+        .{ "std.bigint", "", "parse", "; it is `bigint.BigInt.parse(s)`, in base 10 unless `base:` gives another; `base: 0` reads a prefix (`0x`, `0o`, `0b`)" },
+        .{ "std.task", "", "workers", "; it is `task.set_worker_count(n)`" },
+        .{ "std.target", "", "debug", "; it is `target.is_debug`" },
+        .{ "std.target", "", "has", "; it is `target.has_feature(f)`" },
         .{ "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one" },
         .{ "std.json", "", "error_name", "; a `JsonError` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`" },
         .{ "std.json", "", "Error", "; each reason is a member of `JsonError` with its offset, `JsonError.eof(at: 5)`" },
@@ -6340,7 +6353,7 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
 /// in a program that names one, so no other program pays for it, and the
 /// one that says when the workers start. `time.since_start` needs the
 /// clock read as the program starts, and `os.memory` an allocator that
-/// counts; a program that names `task.workers` may set how many workers
+/// counts; a program that names `task.set_worker_count` may set how many workers
 /// run, so they wait for its first task. Every path to another module's declaration comes
 /// here (`Checker.foreignSymbol`); the runtime stops at compile time a
 /// program that reaches either of the first two without its flag.
@@ -6348,7 +6361,7 @@ pub fn noteRuntimeRead(ctx: *SemContext, foreign: *const SemContext, name: []con
     if (!foreign.is_std) return;
     if (std.mem.eql(u8, foreign.name, "std.time") and std.mem.eql(u8, name, "since_start")) ctx.reads_since_start = true;
     if (std.mem.eql(u8, foreign.name, "std.os") and std.mem.eql(u8, name, "memory")) ctx.reads_memory = true;
-    if (std.mem.eql(u8, foreign.name, "std.task") and std.mem.eql(u8, name, "workers")) ctx.sets_workers = true;
+    if (std.mem.eql(u8, foreign.name, "std.task") and std.mem.eql(u8, name, "set_worker_count")) ctx.sets_workers = true;
 }
 
 /// Report that `module.name`, a declaration of the imported module
@@ -8736,6 +8749,9 @@ pub fn builtinNameHint(name: []const u8) ?[]const u8 {
     if (std.mem.eql(u8, name, "Text")) return "; owned text is `String`, and its read view is `?String`";
     if (std.mem.eql(u8, name, "Vec")) return "; a growable array is `List[T]`";
     if (std.mem.eql(u8, name, "Box")) return "; a box is written `^T` as a type and `^value` as an expression";
+    if (std.mem.eql(u8, name, "Arch")) return "; it is std.target's: write `use std.target`, then `target.Arch`";
+    if (std.mem.eql(u8, name, "Os")) return "; it is std.target's: write `use std.target`, then `target.Os`";
+    if (std.mem.eql(u8, name, "Feature")) return "; it is std.target's: write `use std.target`, then `target.Feature`";
     return null;
 }
 
@@ -12315,12 +12331,24 @@ pub const ArgCheck = enum {
     /// `round` and `floor` of `datetime.Instant`: as `unit_increment`,
     /// with an increment that divides a day.
     instant_increment,
+    /// `random.Random.new(seed)` and `x25519.Secret.new(key)`: a call
+    /// with no argument names the maker that takes none, `Random.from_os()`
+    /// or `Secret.random()`.
+    maker_takes_one,
+    /// `seal`, `open`, `seal_into`, and `open_into` of the AEADs of
+    /// std.crypto: the keyword `header:` names `aad:`.
+    aad,
 };
 
 /// The check of method `method` of type `owner`, declared in `home`.
 pub fn stdArgCheck(home: *const SemContext, owner: []const u8, method: []const u8) ?ArgCheck {
     if (!home.is_std) return null;
     const eq = std.mem.eql;
+    if (eq(u8, method, "new") and ((eq(u8, home.name, "std.random") and eq(u8, owner, "Random")) or (eq(u8, home.name, "std.crypto.x25519") and eq(u8, owner, "Secret")))) return .maker_takes_one;
+    if (eq(u8, home.name, "std.crypto") and (eq(u8, owner, "ChaCha20Poly1305") or eq(u8, owner, "XChaCha20Poly1305"))) {
+        const seals = eq(u8, method, "seal") or eq(u8, method, "open") or eq(u8, method, "seal_into") or eq(u8, method, "open_into");
+        return if (seals) .aad else null;
+    }
     const rounds = eq(u8, method, "round") or eq(u8, method, "floor");
     const adds = eq(u8, method, "add");
     if (eq(u8, home.name, "std.time")) {

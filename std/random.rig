@@ -9,12 +9,12 @@ pub obj Random unique
   state: U64
 
   # A generator whose sequence is fixed by `seed`.
-  pub fun seeded(seed: U64) -> Random
+  pub fun new(seed: U64) -> Random
     Random(state: seed)
 
   # A generator seeded from the operating system's entropy, so each run
   # differs.
-  pub fun new() -> Random
+  pub fun from_os() -> Random
     Random(state: entropy())
 
   # The next 64 random bits.

@@ -8222,6 +8222,13 @@ pub const Emitter = struct {
         };
         // `m.Wrap.make(...)` of another module's generic type.
         if (o.isKind(.member) and self.facts.node(.isTypeCallee, o)) if (obj_ty) |t| if (self.facts.types.get(t) == .parameterized_nominal) return self.emitTypeTy(t);
+        // `target.Arch.x86_64`: std.target names the built-in enums
+        // `Arch`, `Os`, and `Feature` by aliases its Zig file does not
+        // declare (`resolve.addTargetEnum`), so the enum is named itself.
+        if (o.isKind(.member)) if (self.facts.node(.moduleMemberSym, o)) |m| if (m.kind == .type_alias) switch (self.facts.types.get(m.ty)) {
+            .nominal => |r| if (r == self.facts.builtins.arch or r == self.facts.builtins.os or r == self.facts.builtins.feature) return self.emitTypeTy(m.ty),
+            else => {},
+        };
         if (o == .src) if (self.localOf(o)) |local| {
             if (local.is_ptr and obj_ty != null and self.isStructLike(obj_ty.?)) return self.w.writeAll(local.zig_name);
             return self.writeLocalPlace(local);

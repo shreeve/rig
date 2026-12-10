@@ -31,7 +31,7 @@ fun test_header() -> List[U8]
 # The bytes and tag of length `n` sealed in place with `arch`'s MAC, then
 # sealed into another buffer; and whether the two agree, each open gives
 # `msg` back, and a forged tag fails and zeroes, in place and into.
-fun test_trace[arch: Arch](n: Int, msg: []U8, aad: []U8) -> (List[U8], Bool)
+fun test_trace[arch: target.Arch](n: Int, msg: []U8, aad: []U8) -> (List[U8], Bool)
   key = test_key(n)
   nonce = test_nonce(n)
   out: List[U8] = List()
@@ -75,7 +75,7 @@ fun test_trace[arch: Arch](n: Int, msg: []U8, aad: []U8) -> (List[U8], Bool)
 
 # The tags and texts of every length to 2100, under six header lengths,
 # sealed in place with `arch`'s MAC, folded into one checksum.
-fun test_digest[arch: Arch](msg: []U8, aad: []U8) -> U64
+fun test_digest[arch: target.Arch](msg: []U8, aad: []U8) -> U64
   acc: U64 = 0
   for n in 0..2101
     al = [0, 1, 13, 16, 33, 80][n % 6]

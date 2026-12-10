@@ -39,93 +39,94 @@ M44: U64 = 0xFFFFFFFFFFF
 M42: U64 = 0x3FFFFFFFFFF
 
 # A message that fails to open: its tag is not the one its key, nonce,
-# and header give, so it was changed or forged.
+# and additional data give, so it was changed or forged.
 pub error Forged
   tag
 
 # A ChaCha20-Poly1305 key, wiped when it drops. It prints as
-# `ChaCha(…)`, never its key.
-pub obj ChaCha: Print
+# `ChaCha20Poly1305(…)`, never its key.
+pub obj ChaCha20Poly1305: Print
   key: [32]U8
 
   drop(!@)
     wipe(!@key)
 
   # The key object of `key`.
-  pub fun of(key: [32]U8) -> ChaCha
-    ChaCha(key: key)
+  pub fun new(key: [32]U8) -> ChaCha20Poly1305
+    ChaCha20Poly1305(key: key)
 
   sub print(?@, out: !Printer)
-    !out.text("ChaCha(…)")
+    !out.text("ChaCha20Poly1305(…)")
 
-  # Encrypts `buf` where it lies, and gives the tag of it and `header`.
-  pub fun seal(?@, buf: ![]U8, nonce: [12]U8, header: []U8) -> [16]U8
-    seal_with[target.arch](?@key, !buf, ?nonce, header)
+  # Encrypts `buf` where it lies, and gives the tag of it and `aad`, the
+  # additional data the tag covers but the message does not carry.
+  pub fun seal(?@, buf: ![]U8, nonce: [12]U8, aad: []U8) -> [16]U8
+    seal_with[target.arch](?@key, !buf, ?nonce, aad)
 
-  # Decrypts `buf` where it lies when `tag` is its tag with `header`;
+  # Decrypts `buf` where it lies when `tag` is its tag with `aad`;
   # otherwise zeroes it and fails with `Forged.tag`.
-  pub sub open(?@, buf: ![]U8, tag: [16]U8, nonce: [12]U8, header: []U8)!Forged
-    open_with[target.arch](?@key, !buf, ?tag, ?nonce, header)!
+  pub sub open(?@, buf: ![]U8, tag: [16]U8, nonce: [12]U8, aad: []U8)!Forged
+    open_with[target.arch](?@key, !buf, ?tag, ?nonce, aad)!
 
   # Encrypts `src` into `dst`, followed by zeros to 16 bytes from the
   # end, and writes the tag in those 16. Panics unless
   # `dst.len >= src.len + 16`.
-  pub sub seal_into(?@, dst: ![]U8, src: []U8, nonce: [12]U8, header: []U8)
-    seal_into_with[target.arch](?@key, !dst, src, ?nonce, header)
+  pub sub seal_into(?@, dst: ![]U8, src: []U8, nonce: [12]U8, aad: []U8)
+    seal_into_with[target.arch](?@key, !dst, src, ?nonce, aad)
 
   # Decrypts `src`, a message and its 16-byte tag, into the first
   # `src.len - 16` bytes of `dst`; when the tag is wrong, zeroes them and
   # fails with `Forged.tag`, as it does when `src` is shorter than a tag.
   # Panics unless `src.len <= dst.len + 16`.
-  pub sub open_into(?@, dst: ![]U8, src: []U8, nonce: [12]U8, header: []U8)!Forged
-    open_into_with[target.arch](?@key, !dst, src, ?nonce, header)!
+  pub sub open_into(?@, dst: ![]U8, src: []U8, nonce: [12]U8, aad: []U8)!Forged
+    open_into_with[target.arch](?@key, !dst, src, ?nonce, aad)!
 
 # An XChaCha20-Poly1305 key, wiped when it drops and printed as
-# `XChaCha(…)`. Its nonce is 24 bytes, enough to be drawn at random for
-# each message (`crypto.random`).
-pub obj XChaCha: Print
+# `XChaCha20Poly1305(…)`. Its nonce is 24 bytes, enough to be drawn at
+# random for each message (`crypto.fill_random`).
+pub obj XChaCha20Poly1305: Print
   key: [32]U8
 
   drop(!@)
     wipe(!@key)
 
   # The key object of `key`.
-  pub fun of(key: [32]U8) -> XChaCha
-    XChaCha(key: key)
+  pub fun new(key: [32]U8) -> XChaCha20Poly1305
+    XChaCha20Poly1305(key: key)
 
   sub print(?@, out: !Printer)
-    !out.text("XChaCha(…)")
+    !out.text("XChaCha20Poly1305(…)")
 
-  # As `ChaCha.seal`, with a 24-byte nonce.
-  pub fun seal(?@, buf: ![]U8, nonce: [24]U8, header: []U8) -> [16]U8
+  # As `ChaCha20Poly1305.seal`, with a 24-byte nonce.
+  pub fun seal(?@, buf: ![]U8, nonce: [24]U8, aad: []U8) -> [16]U8
     k = subkey(?@key, ?nonce)
     n = short_nonce(?nonce)
-    tag = seal_with[target.arch](?k, !buf, ?n, header)
+    tag = seal_with[target.arch](?k, !buf, ?n, aad)
     wipe(!k)
     tag
 
-  # As `ChaCha.open`, with a 24-byte nonce.
-  pub sub open(?@, buf: ![]U8, tag: [16]U8, nonce: [24]U8, header: []U8)!Forged
+  # As `ChaCha20Poly1305.open`, with a 24-byte nonce.
+  pub sub open(?@, buf: ![]U8, tag: [16]U8, nonce: [24]U8, aad: []U8)!Forged
     k = subkey(?@key, ?nonce)
     defer
       wipe(!k)
     n = short_nonce(?nonce)
-    open_with[target.arch](?k, !buf, ?tag, ?n, header)!
+    open_with[target.arch](?k, !buf, ?tag, ?n, aad)!
 
-  # As `ChaCha.seal_into`, with a 24-byte nonce.
-  pub sub seal_into(?@, dst: ![]U8, src: []U8, nonce: [24]U8, header: []U8)
+  # As `ChaCha20Poly1305.seal_into`, with a 24-byte nonce.
+  pub sub seal_into(?@, dst: ![]U8, src: []U8, nonce: [24]U8, aad: []U8)
     k = subkey(?@key, ?nonce)
     n = short_nonce(?nonce)
-    seal_into_with[target.arch](?k, !dst, src, ?n, header)
+    seal_into_with[target.arch](?k, !dst, src, ?n, aad)
     wipe(!k)
 
-  # As `ChaCha.open_into`, with a 24-byte nonce.
-  pub sub open_into(?@, dst: ![]U8, src: []U8, nonce: [24]U8, header: []U8)!Forged
+  # As `ChaCha20Poly1305.open_into`, with a 24-byte nonce.
+  pub sub open_into(?@, dst: ![]U8, src: []U8, nonce: [24]U8, aad: []U8)!Forged
     k = subkey(?@key, ?nonce)
     defer
       wipe(!k)
     n = short_nonce(?nonce)
-    open_into_with[target.arch](?k, !dst, src, ?n, header)!
+    open_into_with[target.arch](?k, !dst, src, ?n, aad)!
 
 # ------------------------------------------------------------ the AEAD
 
@@ -137,14 +138,14 @@ sub check_len(n: Int)
   if n > MAX_LEN
     panic("crypto: a ChaCha20-Poly1305 message holds at most 274877906880 bytes")
 
-fun seal_with[arch: Arch](key: ?[32]U8, buf: ![]U8, nonce: ?[12]U8, aad: []U8) -> [16]U8
+fun seal_with[arch: target.Arch](key: ?[32]U8, buf: ![]U8, nonce: ?[12]U8, aad: []U8) -> [16]U8
   check_len(buf.len)
   s = state(key, nonce)
   nob: [0]U8 = []
   t0, t1 = run[true, arch](!buf, nob, aad, s, false)
   tag_of(t0, t1)
 
-sub open_with[arch: Arch](key: ?[32]U8, buf: ![]U8, tag: ?[16]U8, nonce: ?[12]U8, aad: []U8)!Forged
+sub open_with[arch: target.Arch](key: ?[32]U8, buf: ![]U8, tag: ?[16]U8, nonce: ?[12]U8, aad: []U8)!Forged
   check_len(buf.len)
   s = state(key, nonce)
   nob: [0]U8 = []
@@ -153,7 +154,7 @@ sub open_with[arch: Arch](key: ?[32]U8, buf: ![]U8, tag: ?[16]U8, nonce: ?[12]U8
     wipe(!buf)
     return Forged.tag
 
-sub seal_into_with[arch: Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce: ?[12]U8, aad: []U8)
+sub seal_into_with[arch: target.Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce: ?[12]U8, aad: []U8)
   if dst.len < src.len + 16
     panic("crypto: seal_into needs room for the message and its 16-byte tag")
   n = dst.len - 16
@@ -174,7 +175,7 @@ sub seal_into_with[arch: Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce: ?[12]
   !dst.write[U64, .little](n, t0)
   !dst.write[U64, .little](n + 8, t1)
 
-sub open_into_with[arch: Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce: ?[12]U8, aad: []U8)!Forged
+sub open_into_with[arch: target.Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce: ?[12]U8, aad: []U8)!Forged
   # Shorter than a tag, `src` cannot be a sealed message.
   return Forged.tag if src.len < 16
   n = src.len - 16
@@ -662,7 +663,7 @@ fun mac64_of(w: [16]U32) -> Mac64
 # read from `src` and written to `dst`, of the same length. Past 192
 # bytes, `run_long`. `called` keeps it a call: inlined, it would make
 # its callers too large to inline.
-called fun run[ip: Bool, arch: Arch](dst: ![]U8, src: []U8, aad: []U8, s: ?[16]U32, opening: Bool) -> (U64, U64)
+called fun run[ip: Bool, arch: target.Arch](dst: ![]U8, src: []U8, aad: []U8, s: ?[16]U32, opening: Bool) -> (U64, U64)
   n = dst.len
   if n <= 192
     x = blocks4(s, 0)
@@ -682,7 +683,7 @@ called fun run[ip: Bool, arch: Arch](dst: ![]U8, src: []U8, aad: []U8, s: ?[16]U
 # `run` past 192 bytes, with the MAC `arch` chooses at compile time.
 # `called` keeps it a call, so the short path's code and frame are not
 # the loop's.
-called fun run_long[ip: Bool, arch: Arch](dst: ![]U8, src: []U8, aad: []U8, s: ?[16]U32, opening: Bool) -> (U64, U64)
+called fun run_long[ip: Bool, arch: target.Arch](dst: ![]U8, src: []U8, aad: []U8, s: ?[16]U32, opening: Bool) -> (U64, U64)
   w = block1(s, 0)
   if arch == .x86_64
     return long[ip, Mac64](!dst, src, aad, s, opening, mac64_of(w))

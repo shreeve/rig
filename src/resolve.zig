@@ -5893,12 +5893,33 @@ pub fn seedBuiltins(ctx: *SemContext) Error!void {
     for (base.interned.items) |t| try ctx.noteInterned(t);
     const b = ctx.builtins;
     const names_tables = ctx.is_std and std.mem.eql(u8, ctx.name, "std." ++ rig.builtin_module_name);
+    const names_target = ctx.is_std and std.mem.eql(u8, ctx.name, "std.target");
     for (base.scopes.items[sema.module_scope].symbols.items) |id| {
         const r = ctx.ref(id);
         if (!names_tables and (r == b.ordered_map or r == b.ordered_set or r == b.unordered_map or r == b.unordered_set)) continue;
+        // `Arch`, `Os`, and `Feature` are std.target's: `target.Os`.
+        if (r == b.arch or r == b.os or r == b.feature) {
+            if (names_target) try addTargetEnum(ctx, id);
+            continue;
+        }
         try ctx.addToScope(sema.module_scope, id);
     }
     try registerPrelude(ctx, sema.module_scope);
+}
+
+/// One of the enums std.target declares, `Arch`, `Os`, or `Feature`: in
+/// its module, a public alias of the built-in `id`, which every module
+/// reaches as `target.Os`, and no other module names bare.
+fn addTargetEnum(ctx: *SemContext, id: SymbolId) Error!void {
+    const alias = try ctx.addSymbol(.{
+        .name = ctx.symbols.items[id].name,
+        .kind = .type_alias,
+        .ty = try ctx.intern(.{ .nominal = ctx.ref(id) }),
+        .decl_pos = sema.imported_decl_pos,
+        .scope = sema.module_scope,
+        .flags = .{ .is_public = true },
+    });
+    try ctx.addToScope(sema.module_scope, alias);
 }
 
 /// Module 0's context, the program's own, which registers the built-ins

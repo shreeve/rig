@@ -2427,7 +2427,30 @@ pub fn stdArgChecks(self: *Checker, module: ?u32, owner: []const u8, method: []c
     return switch (sema.stdArgCheck(home, owner, method) orelse return true) {
         .unit_increment, .clock_increment, .day_increment, .instant_increment => |kind| checkUnitIncrement(self, method, args, pos, kind),
         .calendar_add => checkCalendarAdd(self, method, args),
+        .maker_takes_one => checkMakerTakesOne(self, owner, args, pos),
+        .aad => checkAad(self, method, args),
     };
+}
+
+/// `Random.new()` or `Secret.new()`: `new` takes a seed or a key, and the
+/// maker that takes none is named.
+fn checkMakerTakesOne(self: *Checker, owner: []const u8, args: []const Sexp, pos: u32) Error!bool {
+    if (args.len > 0) return true;
+    const what, const form = if (std.mem.eql(u8, owner, "Random"))
+        .{ "a seed", "a generator seeded from the operating system is `Random.from_os()`" }
+    else
+        .{ "a key", "a secret from the operating system's entropy is `Secret.random()`" };
+    try self.err(pos, "`{s}.new` takes {s}; {s}", .{ owner, what, form });
+    return false;
+}
+
+/// `c.seal(..., header: h)`: the additional data is `aad:`.
+fn checkAad(self: *Checker, method: []const u8, args: []const Sexp) Error!bool {
+    for (args) |a| if (a.isKind(.kwarg) and std.mem.eql(u8, self.text(ir.Kwarg.name(a)), "header")) {
+        try self.errAt(ir.Kwarg.name(a), "`{s}` has no parameter `header`; the additional data the tag covers is `aad:`", .{method});
+        return false;
+    };
+    return true;
 }
 
 /// A call of a std maker (`sema.ConstMaker`), once its arguments are
@@ -2661,7 +2684,7 @@ pub fn checkCalendarAdd(self: *Checker, method: []const u8, args: []const Sexp) 
 pub fn stdArgTypes(self: *Checker, module: ?u32, owner: []const u8, method: []const u8, args: []const Sexp) Error!void {
     const home = if (module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
     switch (sema.stdArgCheck(home, owner, method) orelse return) {
-        .calendar_add => {},
+        .calendar_add, .maker_takes_one, .aad => {},
         .unit_increment, .clock_increment, .day_increment, .instant_increment => for (args) |a| {
             if (!a.isKind(.kwarg)) continue;
             const value = ir.Kwarg.value(a);
