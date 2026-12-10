@@ -64,7 +64,7 @@ fun huge() -> Float
 
 test "a duration form's failure is the module's own Error"
   out = String()
-  Instant.min().add(huge()) catch |e|
+  Timestamp.min().add(huge()) catch |e|
     !out.add(`{e}`)
     match e
       Error.range => !out.add(" matched")
