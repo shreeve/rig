@@ -633,11 +633,10 @@ allocation that fails does.
 
 ```rig
 use std.file
-use std.text
 
 sub main()!
   if file.read("examples/hello.rig")! as source
-    end = text.find(source, "\n") ?? source.len
+    end = source.index_of("\n") ?? source.len
     print(source[..end])
   print(file.read("no/such/file")! == none)
   _ = file.read("examples") catch |e|
@@ -2939,6 +2938,22 @@ sub main()
 1 -1 8
 ```
 
+`parts.join(sep)` is the parts of a List, an array, or a slice with
+`sep` between each pair, as a new String, `""` for no parts: the inverse
+of `s.split(sep)`. The parts may be `String`s, `?String`s, or any values
+that print, each as `print` writes it (`T: Print`), so the String grows
+as they are added. It is std's, from the prelude, and needs no `use`.
+
+```rig
+sub main()
+  names = [String("Ada"), String("Grace")]
+  print(names.join(" and "), [1, 2, 3].join("+"), String("[", List[Int]().join(","), "]"))
+```
+
+```output
+Ada and Grace 1+2+3 []
+```
+
 `List.filled(n, x)` makes a List of `n` copies of `x`, and
 `!v.resize(n, x)` grows a List to `n` elements with copies of `x`, or
 shrinks it to `n` as `keep` does; a negative `n` panics. Each copies
@@ -3237,9 +3252,10 @@ std writes these methods of text in Rig, in its prelude
 (std/prelude.rig), beside those the compiler implements: each reads its
 self as a `?String`, UTF-8 bytes by convention, so a `String`, a
 `?String`, and a `Static` take them, and none needs a `use`. Every index
-is a byte index, and whitespace is ASCII's. One that returns a
-`?String` returns a view of its self, and `replace` and `replace_first`
-return a new String, which the caller owns.
+is a byte index, and whitespace and case are ASCII's. One that returns a
+`?String` returns a view of its self; `replace`, `replace_first`,
+`ascii_upper`, and `ascii_lower` return a new String, which the caller
+owns; and `append_rune` grows its self.
 
 | Method | Result |
 |---|---|
@@ -3254,14 +3270,19 @@ return a new String, which the caller owns.
 | `s.char_count() -> Int` | how many chars `s` holds |
 | `s.replace(old: ?String, new: ?String) -> String` | `s` with every occurrence of `old` replaced by `new`, found from the left without overlaps (`"aaa".replace("aa", "b")` is `"ba"`), a new String; an empty `old` occurs at every rune boundary, before the first rune and after the last (`"abc".replace("", "-")` is `"-a-b-c-"`), a byte that is not UTF-8 being one rune |
 | `s.replace_first(old: ?String, new: ?String) -> String` | `s` with its first occurrence of `old` replaced by `new`, or a copy of `s` when there is none; an empty `old` puts `new` in front |
+| `s.index_of(x: ?String) -> Int?` | the byte offset of the first occurrence of `x` in `s`, or `none`; 0 for `""`; an `x` of two bytes or more is found by testing 16 places at once for two of its bytes, then comparing the whole of `x` at each place both match |
+| `s.last_index_of(x: ?String) -> Int?` | the byte offset of the last occurrence, or `none`; `s.len` for `""` |
+| `s.ascii_upper() -> String`, `s.ascii_lower() -> String` | a copy of `s` with its ASCII letters in upper, or lower, case and every other byte as it is: case is ASCII's only (`"é"` stays `"é"`) |
+| `s.runes()` | the runes of `s`, each an `Int`, in order, a byte that is not UTF-8 one U+FFFD, as `utf8.rune_after` reads them ([std.utf8](#stdutf8)) |
+| `!s.append_rune(r: Int)` | appends the UTF-8 bytes of the rune `r`, one to four, or of U+FFFD when `r` is not a rune: a negative, a surrogate, or past 0x10FFFF |
 
 A view a method returns keeps its self read-only while it lives, as
 any method's view of its self does: of an owned String, the call that
 keeps one takes a read view, `t = ?s.trim()`, and one used within its
 statement needs none, `print(s.trim())`.
 
-`split`, `lines`, `words`, and `chars` give an iterator, an object
-holding the rest of the text, whose `next` gives each part in turn, and
+`split`, `lines`, `words`, `chars`, and `runes` give an iterator, an
+object holding the rest of the text, whose `next` gives each part in turn, and
 `none` after the last. A program walks one and does not name its type.
 A `for` walks one ([SPEC §6](../SPEC.md#for)): a call's result is held
 for the loop, and a name is advanced in place, so a loop that `break`s
@@ -3290,6 +3311,49 @@ x false
 y false
 2 true
 true false bANANa bANana .a.b.c.
+```
+
+`ascii_upper` and `ascii_lower` build a new String, which the caller
+owns, and a List's `join` ([List](#list)) undoes `s.split(sep)`:
+
+```rig
+sub main()
+  s = "banana"
+  print(s.index_of("an") ?? -1, s.last_index_of("an") ?? -1, s.index_of("x") ?? -1)
+  parts = "ann,bob,,cy".split(",").collect()
+  print(parts.join(" | "), parts.join(",") == "ann,bob,,cy")
+  print("Ünïcode stays, ascii goes: abc".ascii_upper(), "ÀB C".ascii_lower())
+```
+
+```output
+1 3 -1
+ann | bob |  | cy true
+ÜNïCODE STAYS, ASCII GOES: ABC Àb c
+```
+
+### Methods of a byte
+
+A `U8`'s methods, in the prelude too, are its ASCII classes and case.
+A literal is not a byte where no byte is written, so a literal self is
+made one: `U8(' ').is_ascii_space()`.
+
+| Method | Result |
+|---|---|
+| `b.is_ascii_digit() -> Bool` | whether `b` is `0` to `9` |
+| `b.is_ascii_alpha() -> Bool` | whether `b` is `a` to `z` or `A` to `Z` |
+| `b.is_ascii_space() -> Bool` | whether `b` is a space, tab, line feed, vertical tab, form feed, or carriage return |
+| `b.ascii_upper() -> U8`, `b.ascii_lower() -> U8` | `b` in upper, or lower, case when it is an ASCII letter, else `b` |
+
+```rig
+sub main()
+  digits = 0
+  for b in "a1 B22"
+    digits += 1 if b.is_ascii_digit() else 0
+  print(digits, U8('q').ascii_upper(), U8(65).ascii_lower(), U8(' ').is_ascii_space())
+```
+
+```output
+3 81 97 true
 ```
 
 ## Enum names
@@ -3364,20 +3428,18 @@ reads as a `?String`: UTF-8 bytes by convention, and nothing here checks
 that it is. Every index is a byte index; a count names its unit; and
 whitespace and case are ASCII's. A function that returns a `?String`
 returns a part of the `?String` it was given, a view of the same bytes,
-so nothing here allocates but `join`, `upper_case`, `lower_case`, and
-`format_int`, which return a new String, `chunks`, which returns a new
-List, `edit_distance`, which grows the `row` it is given, and an
-`Interner`, which holds its strings' text and its table. A `?String`
-taken from a `String` ([SPEC §10](../SPEC.md#string)) keeps it
+so nothing here allocates but `format_int`, which returns a new String,
+`chunks`, which returns a new List, `edit_distance`, which grows the
+`row` it is given, and an `Interner`, which holds its strings' text and
+its table. A `?String` taken from a `String` ([SPEC §10](../SPEC.md#string)) keeps it
 read-only through every part these functions return. The methods of
 text itself, `s.contains(x)`, `s.trim()`, `s.split(sep)`, `s.lines()`,
-`s.chars()`, `s.replace(old, new)`, and the rest, need no `use`
-([String](#string)).
+`s.chars()`, `s.replace(old, new)`, `s.index_of(x)`, `s.ascii_upper()`,
+and the rest, a byte's, `b.is_ascii_digit()` and its kin, and a List's
+`parts.join(sep)` need no `use` ([String](#string), [List](#list)).
 
 | Function | Result |
 |---|---|
-| `find(s: ?String, pat: ?String) -> Int?` | the index of the first occurrence of `pat` in `s`, or `none`; 0 for `""`; a `pat` of two bytes or more is found by testing 16 places at once for two of its bytes, then comparing the whole of `pat` at each place both match |
-| `find_last(s: ?String, pat: ?String) -> Int?` | the index of the last occurrence, or `none`; `s.len` for `""` |
 | `count(s: ?String, pat: ?String) -> Int` | how many times `pat` occurs, counted from the left without overlaps (`count("aaaa", "aa")` is 2); `s.len + 1` for `""` |
 | `find_any[set: ?String](s: ?String, i: Int) -> Int?` | the first index at or after `i` whose byte is one of `set`'s, or `none`; `set` is a compile-time string, each byte of it one compare per 16 bytes of `s`, and `""` holds no byte; panics unless `0 <= i <= s.len` |
 | `class_end(s: ?String, i: Int, table: ?[256]U8, mask: U8) -> Int` | the first index at or after `i` whose byte's class, `table[b]`, has no bit of `mask`, or `s.len`; the caller's table gives each byte its class bits; panics unless `0 <= i <= s.len` |
@@ -3394,11 +3456,6 @@ text itself, `s.contains(x)`, `s.trim()`, `s.split(sep)`, `s.lines()`,
 | `format_int(n: Int, base: Int = 10, upper: Bool = false) -> String` | `n` in base `base`, 2 to 36: a `-` if negative, then the digits, lower case unless `upper`; an owned `String`; panics for another base |
 | `parse_float(s: ?String) -> Float!` | `s` as a `Float`: an optional sign, then digits with an optional `.` and fraction and an optional exponent (`2.5`, `.5`, `1e-3`), or `inf`, `infinity`, or `nan` in any case; the nearest `Float` to the number |
 | `parse_bool(s: ?String) -> Bool!` | `true` for `"true"` and `false` for `"false"` |
-| `is_digit(b: U8) -> Bool`, `is_alpha(b: U8) -> Bool` | whether `b` is an ASCII digit, or an ASCII letter |
-| `is_space(b: U8) -> Bool` | whether `b` is ASCII whitespace: a space, tab, line feed, vertical tab, form feed, or carriage return |
-| `to_upper(b: U8) -> U8`, `to_lower(b: U8) -> U8` | `b` in upper, or lower, case when it is an ASCII letter, else `b` |
-| `join[T: Print](parts: []T, sep: ?String) -> String` | the parts with `sep` between each pair, a new String; `""` for no parts; the inverse of `split`. The parts may be `String`s, `?String`s (a List of either, or an array), or any values that print, each as `print` writes it; the String grows as they are added |
-| `upper_case(s: ?String) -> String`, `lower_case(s: ?String) -> String` | a copy of `s` with its ASCII letters in upper, or lower, case and every other byte as it is: case is ASCII's only, for now (`"é"` stays `"é"`) |
 | `edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) -> Int` | the Levenshtein distance between `a` and `b` over runes (insert, delete, and substitute cost 1); `row` is the caller's scratch; with `max >= 0`, `max + 1` once the distance passes `max` |
 
 ```rig
@@ -3408,7 +3465,7 @@ sub main()
   line = "  name = Ada Lovelace  "
   if text.cut(line.trim(), " = ") as kv
     print(kv.before, "is", kv.after)
-  print(text.find("banana", "an"), text.find_last("banana", "an"), text.count("banana", "a"))
+  print("banana".index_of("an"), "banana".last_index_of("an"), text.count("banana", "a"))
   print("main.rig".starts_with("main"), text.strip_suffix("main.rig", ".rig") ?? "?")
   print("banana".contains("nab"), text.strip_prefix("banana", "x") ?? "no prefix")
   print(text.find_any[",;"]("a b;c,d", 0) ?? -1, text.find_any[",;"]("a b;c,d", 4) ?? -1, text.find_any[",;"]("a b", 0) ?? -1)
@@ -3425,26 +3482,6 @@ true main
 false no prefix
 3 5 -1
 4 7
-```
-
-`join`, `upper_case`, and `lower_case` build a new String, which the
-caller owns; `join` undoes `s.split(sep)`:
-
-```rig
-use std.text
-
-sub main()
-  parts = "ann,bob,,cy".split(",").collect()
-  print(text.join(?parts, " | "), text.join(?parts, ",") == "ann,bob,,cy")
-  names = [String("Ada"), String("Grace")]
-  print(text.join(?names, " and "), text.join([1, 2, 3], "+"))
-  print(text.upper_case("Ünïcode stays, ascii goes: abc"), text.lower_case("ÀB C"))
-```
-
-```output
-ann | bob |  | cy true
-Ada and Grace 1+2+3
-ÜNïCODE STAYS, ASCII GOES: ABC Àb c
 ```
 
 A parser fails with the module's error set, `ParseError`: `invalid`
@@ -3612,12 +3649,11 @@ the controls before they reach a char.
 
 ```rig
 use std.text
-use std.utf8
 
 fun starts(tailored: Bool, s: ?String) -> Int
   b = text.CharBreak.new(tailored: tailored)
   n = 0
-  for r in utf8.runes(s)
+  for r in s.runes()
     n += 1 if (!b).next(r) else 0
   n
 
@@ -3670,9 +3706,10 @@ sub main()
 Runes in UTF-8 (RFC 3629). A rune is one Unicode scalar value, an `Int`
 from 0 to 0xD7FF or 0xE000 to 0x10FFFF, which UTF-8 writes as one to
 four bytes; a valid sequence has no overlong form, encodes no surrogate,
-and nothing past U+10FFFF. Every index and size is in bytes. A reader
-takes a `?String` and allocates nothing; `push_rune` appends to a
-`String`. Each function with a twin in Go's `unicode/utf8` reads every
+and nothing past U+10FFFF. Every index and size is in bytes, and each
+function takes a `?String` and allocates nothing; a String's own methods
+read its runes, `s.runes()`, and write one, `!s.append_rune(r)`
+([String](#string)). Each function with a twin in Go's `unicode/utf8` reads every
 input, valid or not, as that twin does, so a Go port is a rename; [TEXT](design/text.md) says
 how runes fit with bytes, units, and chars.
 
@@ -3683,14 +3720,12 @@ how runes fit with bytes, units, and chars.
 | `RUNE_SELF` | 0x80: a byte below it is a whole rune | `RuneSelf` |
 | `rune_after(s: ?String, i: Int) -> Decoded` | the rune just after the cursor `i`, whose sequence starts at `i` | `DecodeRuneInString(s[i:])` |
 | `rune_before(s: ?String, i: Int) -> Decoded` | the rune just before the cursor `i`, whose sequence ends at `i` | `DecodeLastRuneInString(s[:i])` |
-| `runes(s: ?String) -> Runes` | each rune of `s`, a plain `Int`, in order, as `rune_after` reads it | `for _, r := range s` |
 | `rune_size(s: ?String, i: Int) -> Int?` | the size in bytes, 1 to 4, of the valid rune that starts at `i`, or `none` when the bytes there are not valid UTF-8 or `i` is `s.len` | |
 | `size(r: Int) -> Int?` | the bytes, 1 to 4, that `r` takes in UTF-8, or `none` when `r` is not a rune: a negative, a surrogate, or past 0x10FFFF | `RuneLen` |
 | `rune_count(s: ?String) -> Int` | the runes of `s`, each bad byte counted as one | `RuneCountInString` |
 | `is_valid(s: ?String) -> Bool` | whether `s` is well-formed UTF-8 | `ValidString` |
 | `is_ascii(s: ?String) -> Bool` | whether every byte of `s` is below 0x80 | |
 | `ascii_end(s: ?String, i: Int) -> Int` | the index of the first byte at or after the cursor `i` that is 0x80 or more, or `s.len`: `s[i..ascii_end(s, i)]` is the run of ASCII from `i`, each byte a whole rune | |
-| `push_rune(out: !String, r: Int)` | append the bytes of `r`, or of `REPLACEMENT` when `r` is not a rune | `AppendRune` |
 | `Decoder.new() -> Decoder` | a streaming decoder, fed a byte at a time, for text that arrives in pieces; an ill-formed sequence reads as one `REPLACEMENT` per maximal subpart, as Unicode recommends and terminals do (Ghostty's DFA), where `rune_after` reads one per bad byte, as Go does | |
 | `!d.next(b: U8) -> Int?` | the rune byte `b` completes, `REPLACEMENT` where a sequence is ill-formed, or `none` while one is under way; after a `REPLACEMENT` with `d.retry` true, feed `b` again, as the start of what follows | |
 | `d.pending() -> Bool` | whether a sequence is under way | |
@@ -3809,18 +3844,18 @@ sub main()
 4 5 13
 ```
 
-`runes` gives an iterator whose `next` gives each rune, as `lines` does
-in `std.text`, and `push_rune` writes runes back, a value that is not a
-rune as U+FFFD:
+`s.runes()` gives each rune of a String, as `rune_after` reads them
+(Go's `for _, r := range s`), and `!s.append_rune(r)` writes runes back,
+a value that is not a rune as U+FFFD (Go's `AppendRune`):
 
 ```rig
 use std.utf8
 
 sub main()
   out = String()
-  for r in utf8.runes("\u{e9}t\u{e9}\x80")
-    utf8.push_rune(!out, r)
-  utf8.push_rune(!out, 0xD800)
+  for r in "\u{e9}t\u{e9}\x80".runes()
+    !out.append_rune(r)
+  !out.append_rune(0xD800)
   print(out, out.len, ?out == "\u{e9}t\u{e9}\u{fffd}\u{fffd}", utf8.is_ascii(?out))
   for r in [0x41, 0xe9, 0x20ac, 0x1f600, 0xd800, 0x110000, -1]
     print(r, utf8.size(r) ?? -1)

@@ -78,9 +78,8 @@ sub main()
 1. **One kind of thing per module.** Whole strings are `std.text`; one
    rune's properties are `std.unicode`; `std.utf8` and `std.utf16` are
    the encodings (decoding, encoding, checks, and conversions). One
-   byte's ASCII class is a `text` function that takes a `U8`
-   (`text.is_digit(b)`), and a whole-string ASCII check is
-   `utf8.is_ascii(s)`.
+   byte's ASCII class is a method of the `U8` (`b.is_ascii_digit()`),
+   and a whole-string ASCII check is `utf8.is_ascii(s)`.
 2. **The string comes first.** A byte position is named `i`, a rune `r`,
    a UTF-16 unit `u`, a char `c`, a count `n`. A function that converts
    between units names each side by its unit (`bytes`, `units`).
@@ -211,9 +210,9 @@ sub main()
 **Invalid input never stops a reader.** A byte that starts no valid
 sequence reads as `Decoded(0xFFFD, 1)`, so a loop moves past one bad byte
 at a time; reading at the end (`rune_after` at `s.len`, `rune_before` at
-0) gives `Decoded(0xFFFD, 0)`. `runes` and `rune_count` count each such
-byte as one rune. `push_rune` writes U+FFFD for a value that is not a
-rune (a surrogate, a negative, or over 0x10FFFF). A byte index outside
+0) gives `Decoded(0xFFFD, 0)`. `s.runes()` and `rune_count` count each
+such byte as one rune. `!s.append_rune(r)` writes U+FFFD for a value that
+is not a rune (a surrogate, a negative, or over 0x10FFFF). A byte index outside
 `0..s.len` panics, as indexing does. All of this is Go's behavior.
 
 ## Units: `std.utf16`
