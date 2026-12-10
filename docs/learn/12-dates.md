@@ -128,20 +128,20 @@ same way.
 
 ## An instant is the same everywhere
 
-An `Instant` is a point on the shared timeline, the same in every zone.
+A `Timestamp` is a point on the shared timeline, the same in every zone.
 A launch time read from an API, shown in two places:
 
 ```rig
 use std.datetime
 
 sub main()!
-  launch = datetime.Instant.parse("2027-03-14T15:00:00Z")!
+  launch = datetime.Timestamp.parse("2027-03-14T15:00:00Z")!
   tokyo = launch.in_zone(datetime.TimeZone.named("Asia/Tokyo"))
   denver = launch.in_zone(datetime.TimeZone.named("America/Denver"))
   print(tokyo)
   print(denver)
   print(tokyo == denver, tokyo.date() == denver.date())
-  print(launch.unix_s(), launch.since(datetime.Instant.from_unix_s(0)).hours())
+  print(launch.unix_s(), launch.since(datetime.Timestamp.from_unix_s(0)).hours())
   stored = String(denver)
   back = datetime.ZonedDateTime.parse(stored)!
   print(back == denver, back.zone() == denver.zone())
@@ -161,10 +161,10 @@ dates differ, since `==` compares the moments; `zone()` compares the
 zones. `String(z)` is how a zoned value is stored, and
 `ZonedDateTime.parse` reads it back.
 
-`datetime.now()` reads the wall clock as an `Instant`. The wall clock
+`datetime.Timestamp.now()` reads the wall clock as a `Timestamp`. The wall clock
 can be set, so it can jump. To time a step, read `time.Stopwatch.start()`, as
 [the standard library chapter](06-stdlib.md#how-long-it-took) does; a
-`Stopwatch` cannot be mixed up with an `Instant`.
+`Stopwatch` cannot be mixed up with a `Timestamp`.
 
 ## Text by a format string
 
