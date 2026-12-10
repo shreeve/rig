@@ -81,7 +81,13 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             `is_ascii_alpha`, and `is_ascii_space`, a literal made a byte
             (`text.is_digit('7')` -> `U8('7').is_ascii_digit()`); and
             `utf8.push_rune(!s, r)` -> `!s.append_rune(r)` and
-            `utf8.runes(s)` -> `s.runes()`.
+            `utf8.runes(s)` -> `s.runes()`; of a List, an array, or a
+            slice, `slices.contains(xs, x)` and `index_of` ->
+            `xs.contains(x)` and `xs.index_of(x)`, `slices.reverse(!xs)`
+            -> `!xs.reverse()`, `sort.sort(!xs)` -> `!xs.sort()`,
+            `sort.sort_by(!xs, less)` -> `!xs.sort_with(less)`, and
+            `sort.sort_by_key(!xs, key)` -> `!xs.sort_by(key)`, each
+            call rewritten once.
             The first argument loses a leading `?`, which stays in front
             only on a place before a method whose result views it
             (`text.trim(?s)` -> `?s.trim()`), keeps a leading `!` in
@@ -97,7 +103,10 @@ adds end as the file's do (with LF in a file that mixes the two). The rules, in 
             any receiver, on its line or the line above (a chain written
             down the page, as Rig's lexer joins it: `rig tokens`, of the
             `rig` that $RIG names, else this checkout's, else the one on
-            PATH): `z.instant()` -> `z.timestamp()`. A program that
+            PATH): `z.instant()` -> `z.timestamp()`,
+            `!xs.swap_remove(i)` -> `!xs.swap_remove_at(i)`, and
+            `!m.put_new(k, v)` -> `!m.put_if_absent(k, v)` (a Map, a
+            HashMap, or a shared.Map). A program that
             declares a `fun`, a `sub`, or an enum variant of the old
             name, or uses a module of the run that does, or is a file of
             a directory module another file of which does, gets MANUAL at
@@ -210,12 +219,18 @@ TEXT_RENAMED = {
 SUBJECT_MOVES = {
     "std.text": {**{old: (old, n, old in TEXT_VIEWS) for old, n in TEXT_METHODS.items()}, **TEXT_RENAMED},
     "std.utf8": {"push_rune": ("append_rune", 2, False), "runes": ("runes", 1, True)},
+    "std.slices": {"contains": ("contains", 2, False), "index_of": ("index_of", 2, False), "reverse": ("reverse", 1, False)},
+    # One pass over the table, so `sort.sort_by` -> `sort_with` and
+    # `sort.sort_by_key` -> `sort_by` never meet.
+    "std.sort": {"sort": ("sort", 1, False), "sort_by": ("sort_with", 2, False), "sort_by_key": ("sort_by", 2, False)},
 }
 
 # Rule `methods`: a method renamed by a name no other std type declares,
 # old -> new, rewritten on any receiver.
 UNIQUE_METHODS = {
     "instant": "timestamp",
+    "swap_remove": "swap_remove_at",
+    "put_new": "put_if_absent",
 }
 
 # Rule `keywords`: (module a program must bind, methods, old keyword, new).
@@ -605,16 +620,28 @@ def apply_edits(src, edits):
     return "".join(out)
 
 
+# What may come before a closure's `|` in an argument: nothing, or a
+# keyword, `less: |a, b| ...`.
+CLOSURE_START = re.compile(r"\s*(?:\w+[ \t]*:(?!:)\s*)?")
+
+
 def call_args(src, open_at):
     """The arguments of the call whose `(` is at `open_at`: where its
     `)` is, and each top-level argument's (start, end). Brackets are
-    counted in code alone, across lines. None when it has no `)`."""
+    counted in code alone, across lines, and a closure's parameters,
+    `|a, b|` at an argument's start, are one. None when it has no
+    `)`."""
     text, depth, args, start = src.text, 0, [], open_at + 1
     i = open_at
     while i < len(text):
         c = text[i]
         if src.code(i):
-            if c in "([{":
+            if c == "|" and depth == 1 and CLOSURE_START.fullmatch(text, start, i):
+                k = i + 1
+                while k < len(text) and not (text[k] == "|" and src.code(k)):
+                    k += 1
+                i = k
+            elif c in "([{":
                 depth += 1
             elif c in ")]}":
                 depth -= 1
