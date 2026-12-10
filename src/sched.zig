@@ -1589,7 +1589,11 @@ const vector_state: struct { size: usize, mask: u32, save: []const u8, restore: 
 /// from it into the stopped code: its frame's canonical address is the
 /// stopped stack pointer, the first word and 136 (`DW_CFA_def_cfa_expression`),
 /// and its return address the aligned second word (`DW_CFA_expression`),
-/// so an unwinder reads no unaligned word.
+/// so an unwinder reads no unaligned word. The frame is a signal frame
+/// (`.cfi_signal_frame`): its return address is the stopped instruction
+/// itself, not one after a call, so an unwinder looks it up as it is
+/// rather than one byte before, which can belong to another line or an
+/// inlined function.
 fn preemptEntry() callconv(.naked) void {
     switch (builtin.cpu.arch) {
         .x86_64 => preemptEntryX86(),
@@ -1619,6 +1623,7 @@ inline fn preemptEntryX86() void {
         \\
     , .{vector_state.mask});
     asm volatile (std.fmt.comptimePrint(
+            \\ .cfi_signal_frame
             \\ .cfi_escape 0x0f, 0x06, 0x77, 0x00, 0x06, 0x23, 0x88, 0x01
             \\ .cfi_escape 0x10, 0x10, 0x02, 0x77, 0x08
             \\ pushq %%rbp
@@ -1684,9 +1689,12 @@ inline fn preemptEntryX86() void {
 /// from it into the stopped code: its frame's canonical address is the
 /// stopped stack pointer, and its return address is the record's, in
 /// x15's column, so the stopped code's own link register stays its own.
+/// Like x86-64's, it is a signal frame, so the stopped instruction is
+/// looked up as it is.
 inline fn preemptEntryArm() void {
     asm volatile (
         \\ .cfi_def_cfa sp, 144
+        \\ .cfi_signal_frame
         \\ .cfi_return_column x15
         \\ .cfi_offset x15, -8
         \\ .cfi_offset x29, -16

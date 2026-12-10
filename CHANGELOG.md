@@ -39,6 +39,7 @@ line that ends with `# migrate: keep` it leaves as it is, and a call that runs o
 - **A variant named through a type alias is a constant**, as one named through its enum is: with `type Hue = Color`, `X = Hue.red` at module level and `h[Hue.red]()` for a compile-time parameter, and `lib.Hue.red` through another module's alias.
 - **An addition that adopts an API's default by the name of a method its type has** is rejected, as one that declares it is: with `api Clr` giving `clear` a default, `add String: Clr` made a generic `!x.clear()` run the default while `!s.clear()` ran String's own. "`add String: Clr` adopts the default `clear`, which `String` has already: an addition neither adopts nor replaces a method of its type".
 - **`__rig_prelude`, the compiler's name for std's prelude,** is rejected in a program: `__rig_prelude.Lanes` and the like reached the prelude's types by a path no program was meant to have.
+- **A stack trace through a preempted fiber names the stopped instruction's own line.** The preemption trampoline, on arm64 and x86-64, is a signal frame (`.cfi_signal_frame`), so an unwinder looks up the stopped address as it is; it looked up the byte before, as for a return address, which on a loop's back edge named the inlined function before it (`turn`) instead of the loop's own (`waiter`).
 
 ## v0.5.1 (2026-12-09)
 
