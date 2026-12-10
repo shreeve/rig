@@ -1087,8 +1087,8 @@ test "json space blocks", "cases 31488 ok 1722 checksum 2873757600852398656"
       json.Doc()
     if shown.len == 0
       return String("ok"), -1
-    open = text.find(?shown, "(") ?? 0
-    close = text.find(?shown, ")") ?? 0
+    open = shown.index_of("(") ?? 0
+    close = shown.index_of(")") ?? 0
     return String(shown["json.Error.".len..open]), text.parse_int(shown[open + 5..close]) catch 0
 
   sub main()
@@ -1129,8 +1129,8 @@ test "json indent blocks", "cases 193536 ok 5052 checksum 10333299951239237604"
       json.Doc()
     if shown.len == 0
       return String("ok"), -1
-    open = text.find(?shown, "(") ?? 0
-    close = text.find(?shown, ")") ?? 0
+    open = shown.index_of("(") ?? 0
+    close = shown.index_of(")") ?? 0
     return String(shown["json.Error.".len..open]), text.parse_int(shown[open + 5..close]) catch 0
 
   sub main()
@@ -3148,7 +3148,7 @@ test "utf16 units", release: true, '''
   # std.utf16's `unit_count` and `byte_index` on emoji, CJK, ASCII runs
   # longer than a word, and bytes that are not UTF-8, each of which is one
   # unit; past either end `byte_index` stops at 0 or `s.len`; and on every
-  # string of up to four pieces both agree with a count of `utf8.runes`
+  # string of up to four pieces both agree with a count of `s.runes()`
   # and undo each other at every rune boundary.
 
   PIECES = ["a", "abcdefghi", "\u{e9}", "\u{4e2d}", "\u{1f600}", "\xff", "\xe2\x82", "\xf0\x9f\x98", "\xed\xa0\x80"]
@@ -3156,7 +3156,7 @@ test "utf16 units", release: true, '''
   # The units of `s` counted rune by rune, each bad byte one `REPLACEMENT`.
   fun naive(s: ?String) -> Int
     n = 0
-    for r in utf8.runes(s)
+    for r in s.runes()
       n += utf16.size(r) ?? 99
     n
 
@@ -3432,8 +3432,8 @@ test "utf8 go", release: true, '''
 '''
   # std.utf8 on Go's unicode/utf8 tests (src/unicode/utf8/utf8_test.go),
   # ported by hand: `rune_after` is `DecodeRuneInString`, `rune_before` is
-  # `DecodeLastRuneInString`, `runes` is `for range`, `size` is `RuneLen`
-  # (and `ValidRune` where it is not `none`), `push_rune` is `AppendRune`,
+  # `DecodeLastRuneInString`, `s.runes()` is `for range`, `size` is `RuneLen`
+  # (and `ValidRune` where it is not `none`), `append_rune` is `AppendRune`,
   # `rune_count` is `RuneCountInString`, and `is_valid` is `ValidString`.
   # Each check that fails prints itself; the last line counts them.
 
@@ -3564,16 +3564,16 @@ test "utf8 go", release: true, '''
     failed = 0
     for m, n in SEQS
       out = String()
-      utf8.push_rune(!out, CODES[n])
+      !out.append_rune(CODES[n])
       init = String("init")
-      utf8.push_rune(!init, CODES[n])
+      !init.append_rune(CODES[n])
       if ?out != m or ?init != ?String("init", m)
         print("encode", n)
         failed += 1
     a = String()
-    utf8.push_rune(!a, ERROR)
+    !a.append_rune(ERROR)
     b = String()
-    utf8.push_rune(!b, -1)
+    !b.append_rune(-1)
     failed += 1 if ?a != ?b else 0
     failed
 
@@ -3584,7 +3584,7 @@ test "utf8 go", release: true, '''
     for ts in STRINGS
       i = 0
       n = 0
-      for r in utf8.runes(ts)
+      for r in ts.runes()
         d = utf8.rune_after(ts, i)
         failed += 1 if r != d.rune else 0
         i += d.size
@@ -3662,7 +3662,7 @@ test "utf8 push", release: true, '''
   9223372036854775807 true -1
   30 true 10
 '''
-  # std.utf8's `push_rune` at every boundary of the encoding's lengths, read
+  # A String's `append_rune` at every boundary of the encoding's lengths, read
   # back by `rune_after`, `rune_size`, and `runes`; and every value that is
   # not a rune written as U+FFFD, as Go's `AppendRune` writes it.
 
@@ -3670,18 +3670,18 @@ test "utf8 push", release: true, '''
   out = String()
   for r in points
     at = out.len
-    utf8.push_rune(!out, r)
+    !out.append_rune(r)
     d = utf8.rune_after(?out, at)
     print(r, out.len - at, d.rune == r, d.size == out.len - at, (utf8.rune_size(?out, at) ?? 0) == out.len - at, (utf8.size(r) ?? 0) == out.len - at)
   print(?out == "\x00\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{fffd}\u{ffff}\u{10000}\u{10ffff}")
   n = 0
-  for r in utf8.runes(?out)
+  for r in ?out.runes()
     n += 1 if r == points[n] else 100
   print(n)
   bad = String()
   for r in [-1, -0x80, Int.min, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0x110000, 0x7FFFFFFF, Int.max]
     at = bad.len
-    utf8.push_rune(!bad, r)
+    !bad.append_rune(r)
     print(r, ?bad[at..] == "\u{fffd}", utf8.size(r) ?? -1)
   print(bad.len, utf8.is_valid(?bad), utf8.rune_count(?bad))
 

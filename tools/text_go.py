@@ -18,17 +18,17 @@ read by the Rig program, the case's whole program, and by a Go program
 calling Go's functions. Each string, built from pieces of valid and
 invalid UTF-8 and random bytes, makes a line of its length,
 `rune_count`, `is_valid`, `is_ascii`, `unit_count`, `rune_after`,
-`rune_before`, and `rune_size` at every index, its `runes`, and
+`rune_before`, and `rune_size` at every index, its `runes()`, and
 `byte_index` from -1 to two past its units. Each value makes a line of
-`size`, `utf16.size`, `push_rune`'s bytes, `is_surrogate`,
+`size`, `utf16.size`, `append_rune`'s bytes, `is_surrogate`,
 `pair_from_rune`, and `is_space`; pairs make lines of `rune_from_pair`;
 and every value from -3 to 0x110003 goes into one hash of all of those.
 Go prints its lines. The Rig program, given no argument, prints the
 count and a hash of each section's lines, which this computes from Go's
 lines, and given `lines`, prints the lines as Go does.
 
-A second case checks std.text's join, replace, replace_first,
-upper_case, and lower_case on the rows of Go's strings tables that fit
+A second case checks the methods join, replace, replace_first,
+ascii_upper, and ascii_lower on the rows of Go's strings tables that fit
 them (JOIN_ROWS and those below it), each against Go's answer, which a
 second Go program gives and this writes into the case.
 """
@@ -83,7 +83,7 @@ sub take(d: !Lines, line: ?String)
 
 sub value(d: !Lines, r: Int)
   b = String()
-  utf8.push_rune(!b, r)
+  !b.append_rune(r)
   line = String()
   !line.add(r, " ", utf8.size(r) ?? -1, " ", utf16.size(r) ?? -1, " ")
   for x in b
@@ -100,7 +100,7 @@ sub text_line(d: !Lines, s: ?String)
     f = utf8.rune_before(s, i)
     !line.add(" ", e.rune, "/", e.size, "/", f.rune, "/", f.size, "/", utf8.rune_size(s, i) ?? 0)
   !line.add(" |")
-  for r in utf8.runes(s)
+  for r in s.runes()
     !line.add(" ", r)
   !line.add(" |")
   for u in -1..utf16.unit_count(s) + 3
@@ -119,7 +119,7 @@ fun hash_all() -> Int
   r = -3
   while r <= 0x110003 : r += 1
     !b.clear()
-    utf8.push_rune(!b, r)
+    !b.append_rune(r)
     for x in b
       h = (h * 31 + Int(x)) % M
     p = utf16.pair_from_rune(r)
@@ -358,12 +358,12 @@ def expected(lines):
 
 
 # Rows of Go's tables for strings.Join, Replace, ToUpper, and ToLower
-# (strings_test.go and example_test.go) that fit std.text's join,
-# replace, replace_first, upper_case, and lower_case: Join's rows are the
+# (strings_test.go and example_test.go) that fit the methods join,
+# replace, replace_first, ascii_upper, and ascii_lower: Join's rows are the
 # parts Split's table gives (`n` of -1) joined again by their separator;
 # Replace's rows with `n` of -1 are `replace`'s and with `n` of 1
 # `replace_first`'s; and the case rows are those whose letters are ASCII,
-# since std.text's case is ASCII's. The answers are Go's, from the
+# since the methods' case is ASCII's. The answers are Go's, from the
 # program STRINGS_GO.
 FACES = "☺☻☹"
 JOIN_ROWS = [
@@ -422,14 +422,14 @@ def string_calls():
     rows = []
     for parts, sep in JOIN_ROWS:
         ps = ", ".join(lit(raw(x)) for x in parts)
-        rows.append((f"strings.Join([]string{{{ps}}}, {lit(raw(sep))})", f"text.join([{ps}], {lit(raw(sep))})"))
+        rows.append((f"strings.Join([]string{{{ps}}}, {lit(raw(sep))})", f"[{ps}].join({lit(raw(sep))})"))
     for s, old, new, n in REPLACE_ROWS:
         args = f"{lit(raw(s))}, {lit(raw(old))}, {lit(raw(new))}"
         rows.append((f"strings.Replace({args}, {n})", f"{lit(raw(s))}.{'replace' if n < 0 else 'replace_first'}({lit(raw(old))}, {lit(raw(new))})"))
     for s in UPPER_ROWS:
-        rows.append((f"strings.ToUpper({lit(raw(s))})", f"text.upper_case({lit(raw(s))})"))
+        rows.append((f"strings.ToUpper({lit(raw(s))})", f"{lit(raw(s))}.ascii_upper()"))
     for s in LOWER_ROWS:
-        rows.append((f"strings.ToLower({lit(raw(s))})", f"text.lower_case({lit(raw(s))})"))
+        rows.append((f"strings.ToLower({lit(raw(s))})", f"{lit(raw(s))}.ascii_lower()"))
     return rows
 
 
@@ -470,8 +470,7 @@ def strings_case(answers):
     q = "'" * 3
     checks = "\n".join(f"  check(!t, {k + 1}, {rig}, {lit(a)})" for k, ((_, rig), a) in enumerate(zip(string_calls(), answers)))
     return (
-        f'\ntest "std.text\'s join, replace, and case copies agree with Go\'s strings", "{len(answers)} rows agree", whole: true\n'
-        "  use std.text\n\n"
+        f'\ntest "join, replace, and the ASCII case copies agree with Go\'s strings", "{len(answers)} rows agree", whole: true\n'
         "  # The rows whose result is Go's.\n"
         "  obj Tally\n"
         "    n: Int = 0\n\n"
@@ -495,8 +494,8 @@ def cases(lines, answers):
     return (
         "# std: std.utf8, std.utf16, and std.unicode's white space against Go's\n"
         "# unicode/utf8, unicode/utf16, and unicode.IsSpace, which define them,\n"
-        "# and std.text's join, replace, and case copies against the rows of\n"
-        "# Go's strings tables that fit them.\n"
+        "# and the methods join, replace, and the ASCII case copies against the\n"
+        "# rows of Go's strings tables that fit them.\n"
         "# Written by tools/text_go.py from Go's answers: run it to write this\n"
         "# file again after a change to the program, which it holds.\n\n"
         f'test "std.utf8, std.utf16, and is_space agree with Go", {q}, whole: true, release: true, timeout: 300\n'

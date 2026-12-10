@@ -94,7 +94,7 @@ test "r3-s36-containers-br x10 split ifas", '''
 
     fun next(!@) -> (?String)?
       return none if @done
-      if text.find(@rest, @sep) as at
+      if @rest.index_of(@sep) as at
         part = @rest[..at]
         @rest = @rest[at + @sep.len..]
         return part

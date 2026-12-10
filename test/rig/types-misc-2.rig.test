@@ -2,7 +2,6 @@
 
 use std.math
 use std.os
-use std.text
 
 test "self sigil bool value", '''
   true
@@ -1395,7 +1394,7 @@ test "static reads as string", release: true, '''
   print($name(Static), type_name[Static](), type_name[?String]())
   part = lit[1..]
   sub_text = "  padded  ".trim()
-  print(part, sub_text, lit.contains("i"), text.find(part, "t") ?? -1)
+  print(part, sub_text, lit.contains("i"), part.index_of("t") ?? -1)
 
 fail "string byte and len write", "11:1: cannot assign to a byte of a `?String`; a `?String` is read-only", "12:7: cannot change a byte of a `?String`; a `?String` is read-only", "13:3: cannot assign to `.len`; a length is read-only", "14:8: cannot change `.len`; a length is read-only", "15:3: cannot assign to `.len`; a length is read-only"
   # A String's bytes and every `.len` are read-only.
@@ -2491,7 +2490,7 @@ test "text friction", '''
   print(fresh(1) catch 0, fresh(0) catch 0)
   t = String()
   for b in "Hi"
-    !t.push(text.to_lower(b))
+    !t.push(b.ascii_lower())
   !t.add(" ", U8(65))
   print(t)
   texts: List[^String] = List()

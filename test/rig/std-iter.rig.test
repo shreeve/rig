@@ -112,7 +112,6 @@ test "iter every std iterator", '''
   # over another of the same prints the same. A Map's and a Set's are
   # walked by a loop here, and by a body bounded by `Iter` in "iter a
   # map's iterator".
-  use std.utf8
 
   sub show[I: Iter, I.Item: Print + Copy](a: !I)
     first = (!a).next()
@@ -142,9 +141,9 @@ test "iter every std iterator", '''
   c2 = "abc".chars()
   for x in !c2
     print(3, x) if x == "a"
-  r1 = utf8.runes("abc")
+  r1 = "abc".runes()
   show(!r1)
-  r2 = utf8.runes("abc")
+  r2 = "abc".runes()
   for x in !r2
     print(3, x) if x == 97
   m: Map[Int, Int] = Map()

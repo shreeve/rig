@@ -1,6 +1,6 @@
 # Text search benchmark
 
-Times std.text's `find` (`std/text.zig`) and holds it to what it has won.
+Times text's search `s.index_of` (`std/text.zig`'s `find`) and holds it to what it has won.
 
 ```sh
 zig build                                              # bin/rig
@@ -99,7 +99,7 @@ code they had before the wider steps.
 (`rust/`: memchr 2.8.3, pinned by `Cargo.lock` and built offline from
 the cargo cache) and Go's `bytes.Index` (`find.go`), on the same cases,
 each program in turn, each case's fastest time kept. memchr runs twice:
-`memmem::find`, which takes its needle at each call as `text.find` does,
+`memmem::find`, which takes its needle at each call as `s.index_of` does,
 and a `memmem::Finder` built once per case, outside the timed loop, its
 best when one needle is searched for many times. Every program prints
 where it found each needle, and the run stops if two disagree.
