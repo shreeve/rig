@@ -16,7 +16,7 @@ and on a run that judged too few to mean anything.
 import sys, os
 
 I64 = 2**63 - 1
-# The range of instants, from std/datetime/instant.rig's documentation
+# The range of timestamps, from std/datetime/timestamp.rig's documentation
 # (-9999-01-01T00:00:00 to 9999-12-31T23:59:59.999999999, UTC), computed
 # here from the calendar, apart from sema.zig's constants.
 def days_from_civil(y, m, d):

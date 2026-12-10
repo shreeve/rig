@@ -723,38 +723,159 @@ def subject(path, text, notes):
     return text
 
 
+# Words after which a `.name(` has no receiver: an enum variant follows.
+NO_RECEIVER = {"return", "break", "continue", "and", "or", "not", "in", "if", "else", "while", "match", "catch", "try", "defer", "errdefer", "is", "as", "of", "then", "for", "loop", "yield"}
+# A statement whose line starts with one of these opens a block: a deeper
+# line after it is its body, not a chain that continues it.
+OPENS = {"fun", "sub", "if", "else", "while", "for", "loop", "match", "obj", "enum", "error", "api", "actor", "test", "fail", "code", "defer", "errdefer", "unique", "static", "select"}
+
+# What the run's files declare, which `methods` reads (`survey`): each
+# module name a file of the run answers to (its stem, and the directory
+# a module of several files is), and for each, the old method names a
+# file of it declares, with the file. None when no survey was made.
+RUN = None
+
+
+def survey(paths):
+    """What the files of the run declare: RUN."""
+    seen, declared = set(), {}
+    for path in files(paths):
+        if not path.endswith(".rig"):
+            continue
+        names = {os.path.basename(path)[:-len(".rig")], os.path.basename(os.path.dirname(os.path.abspath(path)))}
+        seen |= names
+        with open(path, newline="") as f:
+            text = f.read().replace("\r\n", "\n")
+        olds = [old for old in UNIQUE_METHODS if re.search(r"\b" + re.escape(old) + r"\b", text)]
+        if not olds:
+            continue
+        src = Source(path, text)
+        for old in olds:
+            if declares_fun(src, None, old) or declares_variant(src, None, old):
+                for n in names:
+                    declared.setdefault(n, {}).setdefault(old, path)
+    return {"seen": seen, "declared": declared}
+
+
+def code_text(src, k):
+    """Line `k`'s code, less a comment at its end."""
+    line, at = src.lines[k], src.starts[k]
+    end = len(line)
+    for i in range(len(line)):
+        if src.comment[at + i]:
+            end = i
+            break
+    return line[:end].rstrip(" \t\r")
+
+
+def indent(line):
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def receiver_before(src, dot):
+    """The code just before the `.` at `dot` that a call there is made
+    on, through the end of its receiver; None when it has none (an enum
+    variant). On the dot's line, the text before it. A dot that starts
+    its line: inside brackets, the code before it past the line break;
+    outside, the line above when this line continues its statement, a
+    chain written down the page (deeper than a complete statement that
+    opens no block, not a match arm)."""
+    k = src.line_of(dot)
+    before = src.text[src.starts[k]:dot].rstrip(" \t")
+    if before:
+        return before
+    src.statement(k)
+    if src.depth[k] > 0:
+        j = dot - 1
+        while j >= 0 and (src.text[j].isspace() or src.comment[j]):
+            j -= 1
+        return src.text[src.starts[src.line_of(j)]:j + 1] if j >= 0 else None
+    if "=>" in code_text(src, k):
+        return None
+    u, above, j = src.unit[k], None, k - 1
+    while j >= 0 and src.unit[j] == u:
+        code = code_text(src, j).strip()
+        if code and above is None:
+            above = j
+        if code and not code.startswith("."):
+            break
+        j -= 1
+    if above is None or j < 0 or src.unit[j] != u:
+        return None
+    first = src.statement(j)[0]
+    if indent(src.lines[k]) <= indent(src.lines[first]):
+        return None
+    for i in range(first, j + 1):
+        words = re.findall(r"[A-Za-z_]\w*", code_text(src, i))
+        if words and (words[0] if words[0] != "pub" or len(words) == 1 else words[1]) in OPENS or "match" in words:
+            return None
+    last = code_text(src, j)
+    if last.endswith(("|", "=>", "=", ",", ":", "->")):
+        return None
+    return code_text(src, above)
+
+
+def call_receiver(src, dot, modules):
+    """Whether the `.` at `dot` follows a receiver that is a value: not
+    none (an enum variant, or a keyword before one), and not a name the
+    program's `use` binds (a module's function)."""
+    before = receiver_before(src, dot)
+    if not before or before[-1] not in ")]}?!@\"'`" and not (before[-1].isalnum() or before[-1] == "_"):
+        return False
+    name = re.search(r"(?<![\w.@$])[A-Za-z_]\w*$", before)
+    return not (name and (name.group() in modules or name.group() in NO_RECEIVER))
+
+
 def methods(path, text, notes):
     """Methods renamed by a name no other std type declares: `x.old(` ->
-    `x.new(` by UNIQUE_METHODS, whatever `x` is. A program that declares
-    a `fun`, a `sub`, or an enum variant of the old name gets MANUAL at
-    each call instead. A call on a name the program's `use` binds is a
-    module's function, and `.old(` with no receiver an enum variant:
-    both are left."""
+    `x.new(` by UNIQUE_METHODS, whatever `x` is, on its line or the line
+    above (a chain written down the page). A program that declares a
+    `fun`, a `sub`, or an enum variant of the old name gets MANUAL at each
+    call instead, and so does one that uses a module of the run that
+    declares one; a rewrite in a program that uses a module the run does
+    not hold gets a CHECK. A call on a name the program's `use` binds is
+    a module's function, and `.old(` with no receiver an enum variant:
+    both are left. `x.old` with no call is a CHECK."""
     if not UNIQUE_METHODS:
         return text
     src = Source(path, text)
     edits = []
-    pattern = r"\.[ \t]*(" + "|".join(map(re.escape, UNIQUE_METHODS)) + r")[ \t]*\("
+    olds = "|".join(map(re.escape, UNIQUE_METHODS))
+    calls = r"\.[ \t]*(" + olds + r")[ \t]*\("
+    values = r"\.[ \t]*(" + olds + r")\b(?![ \t]*(?:\(|:(?!:)|=(?!=)))"
     for u in src.units:
         modules = bindings(src, u)
         own = {old for old in UNIQUE_METHODS if declares_fun(src, u, old) or declares_variant(src, u, old)}
-        for m in src.finditer(pattern, u):
-            # The receiver ends just before the dot, on its line: a name,
-            # a call, an index, a literal. None is an enum variant.
-            before = text[src.starts[src.line_of(m.start())]:m.start()].rstrip(" \t")
-            if not before or before[-1] not in ")]}?!@\"'`" and not (before[-1].isalnum() or before[-1] == "_"):
+        theirs, unknown = {}, []
+        for module in sorted(set(modules.values())):
+            if module.startswith("std."):
                 continue
-            # A name the program's `use` binds is a module: its function.
-            name = re.search(r"(?<![\w.@$])[A-Za-z_]\w*$", before)
-            if name and name.group() in modules:
+            last = module.rsplit(".", 1)[-1]
+            if RUN is None or last not in RUN["seen"]:
+                unknown.append(module)
+            for old, where in (RUN or {"declared": {}})["declared"].get(last, {}).items():
+                theirs.setdefault(old, (module, where))
+        for m in src.finditer(calls, u):
+            if not call_receiver(src, m.start(), modules):
                 continue
             old = m.group(1)
             new = UNIQUE_METHODS[old]
+            article = "an" if old[0] in "aeiou" else "a"
             if old in own:
-                article = "an" if old[0] in "aeiou" else "a"
                 note(notes, "MANUAL", src, m.start(1), f"`.{old}()` is `.{new}()` on std's types, and this program declares {article} `{old}` of its own: rename it where the call is std's")
                 continue
+            if old in theirs:
+                module, where = theirs[old]
+                note(notes, "MANUAL", src, m.start(1), f"`.{old}()` is `.{new}()` on std's types, and module `{module}` ({where}) declares {article} `{old}` of its own: rename it where the call is std's")
+                continue
             edits.append((m.start(1), m.end(1), new))
+            if unknown:
+                note(notes, "CHECK", src, m.start(1), f"`.{new}()` is std's `.{old}()` renamed; module `{unknown[0]}` is not among the files migrated, and if it declares {article} `{old}` of its own, this call may be its")
+        for m in src.finditer(values, u):
+            old = m.group(1)
+            if old in own or old in theirs or not call_receiver(src, m.start(), modules):
+                continue
+            note(notes, "CHECK", src, m.start(1), f"`.{old}` with no call is `.{UNIQUE_METHODS[old]}` on std's types: write `.{UNIQUE_METHODS[old]}` if the value is std's")
     return apply_edits(src, edits)
 
 
@@ -793,10 +914,27 @@ def declares_fun(src, u, name):
 
 
 def declares_variant(src, u, name):
-    """Whether program `u` declares an enum variant `name`: a line of the
-    name alone, or with its payload's types, as an enum's body has."""
-    n = re.escape(name)
-    return any(True for _ in src.finditer(r"(?m)^[ \t]+" + n + r"[ \t]*(?:\([^\n]*\))?[ \t]*(?:#[^\n]*)?$", u))
+    """Whether program `u` (the whole file for None) declares an enum
+    variant `name`: in an enum's body, a line of the name alone, or with
+    its payload's types."""
+    variant = re.compile(re.escape(name) + r"[ \t]*(?:\([^\n]*\))?")
+    head = body = None
+    for k in (src.lines_of(u) if u is not None else range(len(src.lines))):
+        code = code_text(src, k)
+        if not code.strip() or not src.code(src.starts[k] + indent(code)):
+            continue
+        at = indent(code)
+        if head is not None and at <= head:
+            head = body = None
+        if head is None:
+            if re.match(r"[ \t]*(?:pub[ \t]+)?enum\b", code):
+                head = at
+            continue
+        if body is None:
+            body = at
+        if at == body and variant.fullmatch(code.strip()):
+            return True
+    return False
 
 
 def declares(src, u, name):
@@ -1012,6 +1150,8 @@ def main():
     if not paths or any(a.startswith("-") for a in paths):
         sys.stderr.write(__doc__)
         return 2
+    global RUN
+    RUN = survey(paths)
     changed = 0
     for path in files(paths):
         with open(path, newline="") as f:
