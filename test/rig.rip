@@ -475,8 +475,8 @@ launcher = (process.env.RIG_UNIT_LAUNCHER ?? meteLauncher()).trim().split(/\s+/)
 # every CPU); mete 0.6.0 shares the CPUs between projects, so a build
 # there takes Zig's own too.
 meteShares = ->
-  return false unless launcher[0] is 'mete'
-  v = (Bun.spawnSync({ cmd: ['mete', '--version'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().match(/(\d+)\.(\d+)/) ?? [])
+  return false unless launcher[0] is 'mete' and Bun.which('mete')
+  v = (Bun.spawnSync({ cmd: ['mete', '--version'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().match(/^mete (\d+)\.(\d+)/) ?? [])
   Number(v[1]) > 0 or Number(v[2]) >= 6
 oneCpu = null
 zigJobs = ->

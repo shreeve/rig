@@ -63,9 +63,10 @@ if ! command -v perf >/dev/null || ! have llvm-bolt || ! have perf2bolt; then
     echo "note: perf, llvm-bolt, or perf2bolt is missing: the laid-out build is not checked"
     exit 0
 fi
-# A machine may have perf and forbid it (burst's perf_event_paranoid is 4).
-if ! perf record -q -e cycles:u -o probe.data -- true >/dev/null 2>&1; then
-    echo "note: perf cannot record here (kernel.perf_event_paranoid?): the laid-out build is not checked"
+# A machine may have perf and forbid it (burst's perf_event_paranoid is 4),
+# or lack the branch records `--bolt` takes (src/bolt.zig, its `record`).
+if ! perf record -q -e cycles:u -c 20011 -j any,u -o probe.data -- true >/dev/null 2>&1 || [[ ! -s probe.data ]]; then
+    echo "note: perf cannot record branches here (kernel.perf_event_paranoid, or no branch records): the laid-out build is not checked"
     exit 0
 fi
 rm -f probe.data
