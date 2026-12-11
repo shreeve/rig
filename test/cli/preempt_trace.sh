@@ -46,7 +46,11 @@ if [[ -n $entry ]]; then
     grep -q " in $entry " trace.txt || fail "spin.rig: the trace has no trampoline: $(cat trace.txt)"
     n=$(grep -c " in $entry " trace.txt)
     [[ $n == 1 ]] || fail "spin.rig: the trace walks the trampoline $n times: $(head -20 trace.txt)"
-    grep -q ' in waiter ' trace.txt || fail "spin.rig: the trace does not reach the stopped code: $(cat trace.txt)"
+    # The frame right after the trampoline is the stopped code, named at
+    # the stopped instruction itself (the trampoline is a signal frame):
+    # `waiter`, or `turn`, inlined into its loop, where a stop can land.
+    stopped=$(awk -v e=" in $entry " 'f && /: 0x[0-9a-f]+ in /{print; exit} index($0,e){f=1}' trace.txt)
+    [[ $stopped == *" in waiter "* || $stopped == *" in turn "* ]] || fail "spin.rig: the trace does not reach the stopped code: $(cat trace.txt)"
     grep -q ' in fiberMain ' trace.txt || fail "spin.rig: the trace stops at the trampoline: $(cat trace.txt)"
 fi
 
