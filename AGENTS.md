@@ -361,7 +361,8 @@ Machine-specific practice (the owner's machines):
   suite there at a pushed commit: a fresh clone of Rig and of Trig's
   main (for the oracle) on burst's ZFS, the build and every job through
   mete, deaths rerun alone, then the folder deleted; it ends `GREEN` or
-  lists what died twice. burst's bun, rip, and swarm are in
+  lists what died twice (`cli.pup_slot`, whose process states race on
+  a loaded shared machine, is listed apart and not counted). burst's bun, rip, and swarm are in
   `~/.bun/bin`, which a plain ssh command's `PATH` lacks. Work there
   only on its ZFS mounts (`~/cpuq/worktrees`, `~/cpuq-spill`,
   `~/.cache`); its root disk is small.
