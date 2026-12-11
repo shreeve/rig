@@ -48,15 +48,17 @@ A new session, human or agent, takes these steps in order:
 
 ## Current state
 
-- **Release:** `v0.5.1` (2026-12-09) is the latest tag (Zig 0.17.0,
-  Nexus 2.4.0): `.(fields)`, an object typed by its place, and `[_]T`,
-  an array sized by its value, after `v0.5.0`'s built-in `max`, `min`,
-  and `clamp`, `=>` on every match arm, and slice patterns. Their
-  summaries are [docs/releases/v0.5.1.md](docs/releases/v0.5.1.md) and
-  [v0.5.0.md](docs/releases/v0.5.0.md). Every form 0.4.1 accepted
-  that 0.5.0 rejects is in [CHANGELOG.md](CHANGELOG.md), and
-  [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md), in its last section,
-  migrates a 0.4 program to 0.5.0 with `tools/migrate-0.5.py`.
+- **Release:** `v0.6.0` (2026-12-10) is the latest tag (Zig 0.17.0,
+  Nexus 2.4.0): std's names for 1.0, the "names" release of the plan
+  to 1.0 (0.6 names, 0.7 syntax, 0.8 std, 0.9 freeze, 1.0), and std's
+  prelude declaring methods of built-in types. Its summary is
+  [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md); 0.5.1's and
+  0.5.0's are beside it. Every form 0.5.1 accepted that 0.6.0 rejects
+  is in [CHANGELOG.md](CHANGELOG.md), and
+  [docs/MIGRATING-0.6.md](docs/MIGRATING-0.6.md) migrates a 0.5
+  program to 0.6.0 with `tools/migrate-0.6.py`
+  ([docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md) takes a 0.4 program
+  to 0.5.0).
 - **Trig against tsrs:** Trig beats tsrs in all 64 cells on pup, on one
   full board (slot 777: 64 win, 0 level, 0 loss), and in every cell of
   the Mac board of the same build (56 of 56 exact cells, 7 of 7 fast
@@ -64,7 +66,7 @@ A new session, human or agent, takes these steps in order:
   What is known about Trig's speed, and what is not to be redone, is in
   [docs/internals/trig-speed.md](docs/internals/trig-speed.md).
 - **Releases:** every change, fixes included, ships in the current
-  line, `v0.5.x`; an earlier line gets no further releases. Work lands
+  line, `v0.6.x`; an earlier line gets no further releases. Work lands
   on `main` untagged until the next tag; its release notes list each
   form the release rejects that the last one accepted, with its
   migration script.

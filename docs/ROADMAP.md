@@ -10,6 +10,20 @@ items, with their probe cases, are in
 [internals/backlog](internals/backlog.md). Ideas the owner has not
 decided are kept in [IDEAS](IDEAS.md) until he approves or rejects them.
 
+## The way to 1.0
+
+The owner's plan (approved 2026-12-09) is one release for each kind of
+change, so that a program migrates once for each:
+
+- **0.6, names: done** (2026-12-10). std's names have their 1.0
+  spelling, and std's prelude declares methods of built-in types
+  ([release notes](releases/v0.6.0.md), [MIGRATING-0.6](MIGRATING-0.6.md)).
+- **0.7, syntax: next.** The planned syntax changes, such as options
+  by name (under "Language" below).
+- **0.8, std.** std's remaining names and shapes.
+- **0.9, freeze.** No change to the language or std but fixes.
+- **1.0.** The freeze, tagged. Only additions and speed after it.
+
 ## Language
 
 - **Iterator chains** ([design/iterators.md](design/iterators.md), approved 2026-10-27): `xs.map(f).filter(g).sum()`, `take`, `skip`, `enumerate`, `zip`, and the consumers `sum`, `count`, `reduce`, `collect`, `any`, `all`, `find`, `min`, `max`, each chain fused into the `for` loop it means; read chains first; built after the Swisstable Map and Set lands.

@@ -345,11 +345,11 @@ Machine-specific practice (the owner's machines):
 - **Sharing pup:** mete runs pup's work; its rules are
   `~/Data/Code/Claude/rig/rig/pup-rules.md` (pup-slot was retired on
   2026-12-10). Every build, gate, and suite there is a `mete run` task,
-  never a plain process over ssh: one task gets one CPU, and a step that
-  uses more holds them only while it does. The unit tests build on one
-  CPU and run apart:
-  `mete run -l rig:unit-build -t 20m -- zig build test-bin -j1 -Doptimize=…`,
-  then `mete run -l rig:unit --hold 4 -t 30m -- tools/unit-run`. A timed
+  never a plain process over ssh. mete shares the CPUs fairly between
+  projects, so a task runs with the tool's default jobs (`METE_NCPUS` is
+  a fair `-j`). The unit tests build and run apart:
+  `mete run -l rig:unit-build -t 20m -- zig build test-bin -Doptimize=…`,
+  then `mete run -l rig:unit -t 30m -- tools/unit-run`. A timed
   run is `mete run -l rig:JOB --alone -t LIMIT -- KIT` with prebuilt
   binaries, pinned with `taskset` to P-cores (6, or 0, 6, 8, 10), with the
   Mac otherwise idle. `/tmp` is a 16 GB tmpfs shared with other projects'

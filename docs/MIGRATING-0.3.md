@@ -9,7 +9,8 @@ form 0.2.9 accepted that 0.3.0 rejects; a later section covers
 programs written against `main` between the two releases, the next
 takes a 0.3.0 program to [0.4.0](#from-030-to-040), whose forms
 CHANGELOG ("Upgrading from v0.3.0") lists, and the last takes a 0.4
-program to [0.5](#from-04-to-05).
+program to [0.5](#from-04-to-05). A 0.5 program goes to 0.6 by
+[MIGRATING-0.6](MIGRATING-0.6.md).
 
 Commit first: each script rewrites text in place. Run them from the
 checkout of Rig whose `bin/rig` you will use, and run `rig check` on
