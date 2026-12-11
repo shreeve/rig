@@ -14,7 +14,7 @@ takes a 0.5 program to 0.6.0 with `tools/migrate-0.6.py`.
 
 ## Unreleased
 
-## 0.6.0 — 2026-12-11
+## v0.6.0 (2026-12-10)
 
 The [release notes](docs/releases/v0.6.0.md) summarize it, and
 [docs/MIGRATING-0.6.md](docs/MIGRATING-0.6.md) lists every old name

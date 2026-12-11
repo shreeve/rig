@@ -48,7 +48,7 @@ A new session, human or agent, takes these steps in order:
 
 ## Current state
 
-- **Release:** `v0.6.0` (2026-12-11) is the latest tag (Zig 0.17.0,
+- **Release:** `v0.6.0` (2026-12-10) is the latest tag (Zig 0.17.0,
   Nexus 2.4.0): std's names for 1.0, the "names" release of the plan
   to 1.0 (0.6 names, 0.7 syntax, 0.8 std, 0.9 freeze, 1.0), and std's
   prelude declaring methods of built-in types. Its summary is

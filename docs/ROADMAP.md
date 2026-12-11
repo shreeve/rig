@@ -15,7 +15,7 @@ decided are kept in [IDEAS](IDEAS.md) until he approves or rejects them.
 The owner's plan (approved 2026-12-09) is one release for each kind of
 change, so that a program migrates once for each:
 
-- **0.6, names: done** (2026-12-11). std's names have their 1.0
+- **0.6, names: done** (2026-12-10). std's names have their 1.0
   spelling, and std's prelude declares methods of built-in types
   ([release notes](releases/v0.6.0.md), [MIGRATING-0.6](MIGRATING-0.6.md)).
 - **0.7, syntax: next.** The planned syntax changes, such as options
