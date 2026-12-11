@@ -41,6 +41,19 @@ case "$(uname -s)/$(uname -m)" in
 esac
 if [[ -n $entry ]]; then
     "$RIG" build -o spin spin.rig >build.txt 2>&1 || fail "build spin.rig: $(cat build.txt)"
+    # The trampoline is a signal frame: its CIE's augmentation has an S
+    # (`.cfi_signal_frame`), the program's only one, so an unwinder looks
+    # up the stopped instruction itself and not the byte before it. The
+    # trace below shows this only when a stop lands where the byte before
+    # is another function's; this shows it every run. (A file, not a pipe:
+    # grep -q stops early, and under pipefail objdump's broken pipe fails.)
+    if command -v objdump >/dev/null; then
+        objdump --dwarf=frames spin >frames.txt 2>/dev/null
+        grep -Eq 'Augmentation: +"[^"]*S' frames.txt \
+            || fail "spin.rig: the trampoline is not a signal frame (no CIE with an S)"
+    else
+        echo "note: no objdump, so the signal frame is not checked"
+    fi
     out=$(RIG_PREEMPT_TRACE=1 "$TIMEOUT_CMD" 60 ./spin 2>trace.txt) || fail "spin.rig, debug, with the trace: $out $(cat trace.txt)"
     expect_eq "$out" "0 1" "spin.rig, debug, with the trace"
     grep -q " in $entry " trace.txt || fail "spin.rig: the trace has no trampoline: $(cat trace.txt)"

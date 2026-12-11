@@ -340,15 +340,14 @@ Machine-specific practice (the owner's machines):
   PROGRESS.md files get a row for the Mac and for pup. Time arm64 on the
   Mac and x86 on pup, never on burst, a shared VM.
 - **Sharing pup:** mete runs pup's work; its rules are
-  `~/Data/Code/Claude/rig/rig/pup-rules.md` (pup-slot was retired on
-  2026-12-10). Every build, gate, and suite there is a `mete run` task,
-  never a plain process over ssh. mete shares the CPUs fairly between
+  `~/Data/Code/Claude/rig/rig/pup-rules.md`. Every build, gate, and
+  suite there is a `mete run` task, never a plain process over ssh. mete shares the CPUs fairly between
   projects, so a task runs with the tool's default jobs (`METE_NCPUS` is
   a fair `-j`). The unit tests build and run apart:
   `mete run -l rig:unit-build -t 20m -- zig build test-bin -Doptimize=…`,
   then `mete run -l rig:unit -t 30m -- tools/unit-run`. A timed
-  run is `mete run -l rig:JOB --alone -t LIMIT -- KIT` with prebuilt
-  binaries, pinned with `taskset` to P-cores (6, or 0, 6, 8, 10), with the
+  run is `mete run -l rig:JOB --alone --on timing -t LIMIT -- KIT` with
+  prebuilt binaries, pinned with `taskset` to P-cores (6, or 0, 6, 8, 10), with the
   Mac otherwise idle. `/tmp` is a 16 GB tmpfs shared with other projects'
   gates: binaries and outputs go on `/zfs`. `tools/pup-rig COMMIT` builds
   the Rig under test in its own folder. Never pause a running job
@@ -361,8 +360,7 @@ Machine-specific practice (the owner's machines):
   suite there at a pushed commit: a fresh clone of Rig and of Trig's
   main (for the oracle) on burst's ZFS, the build and every job through
   mete, deaths rerun alone, then the folder deleted; it ends `GREEN` or
-  lists what died twice (`cli.pup_slot`, whose process states race on
-  a loaded shared machine, is listed apart and not counted). burst's bun, rip, and swarm are in
+  lists what died twice. burst's bun, rip, and swarm are in
   `~/.bun/bin`, which a plain ssh command's `PATH` lacks. Work there
   only on its ZFS mounts (`~/cpuq/worktrees`, `~/cpuq-spill`,
   `~/.cache`); its root disk is small.
