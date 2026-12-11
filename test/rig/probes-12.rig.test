@@ -1,7 +1,6 @@
 # Probes from past reviews and audits, 12 of 41: r3-or-fit-f7b_parser_text to r3-s36-containers-b16_read_slice_repoint.
 
 use std.os
-use std.sort
 use std.text
 
 test "r3-or-fit-f7b parser text", "x 9"
@@ -1530,7 +1529,7 @@ test "r3-or-vec-owners sound", '''
 '''
   # Containers of owners handed to generic code: a generic body that never
   # copies a `T` serves a `T` that owns (SPEC "Generic bodies"), so
-  # `sort.sort_by` sorts a List of Texts, and `swap` exchanges owners
+  # `sort_with` sorts a List of Texts, and `swap` exchanges owners
   # (Core §5).
 
   fun longer(a: ?String, b: ?String) -> Bool
@@ -1559,7 +1558,7 @@ test "r3-or-vec-owners sound", '''
     !v.push(String("ccc"))
     !v.push(String("a"))
     !v.push(String("bb"))
-    sort.sort_by(!v, longer)
+    !v.sort_with(longer)
     print(v)
     !v.swap(0, 2)
     print(v, count(?v))

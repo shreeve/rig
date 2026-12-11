@@ -1068,7 +1068,7 @@ never fails, and yields only when other work waits.
   line, so it never sets the flag, and busy tasks do not keep yielding
   to each other.
 
-- **std's integer sort.** `sort.sort` of an integer type runs a
+- **std's integer sort.** `!xs.sort()` of an integer type runs a
   kernel written in Zig (std/sort.zig, `unstable_int`), which computes
   long without waiting as a loop does, and keeps a loop's rules: its
   code lies in the program's section, where a signal stops it, and

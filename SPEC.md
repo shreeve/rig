@@ -2985,7 +2985,7 @@ values: `a < b` is `Int(a) < Int(b)`, so explicit values order the
 variants whatever order they are declared in, and without them the
 order is the declaration's. A `.variant` on either side takes its type
 from the other, as beside `==`. A plain enum meets a generic body's
-ordering, so `max` and `std.sort.sort` take one
+ordering, so `max` and `!xs.sort()` take one
 ([Generic bodies](#generic-bodies)). Two different enums, an enum and a
 number, an enum with a payload variant, a built-in enum (`Endian`, and
 std.target's `Arch`, `Os`, and `Feature`), and an error set have no
@@ -6315,7 +6315,7 @@ to any float, itself included, so `<`, `<=`, `>`, `>=`, and `==` beside
 a NaN are false. So a float provides no `Ord` ([Bounds](#bounds)), as
 it provides no `Hash`, and as Rust's floats are `PartialOrd` and not
 `Ord`: `<` cannot sort floats, and `order` would have no answer for a
-NaN. A bound `T: Ord` (`sort.sort`), an `obj` or `enum`
+NaN. A bound `T: Ord` (`!xs.sort()`), an `obj` or `enum`
 whose header names `Ord` with a float field, a float's `x.order(?y)`,
 and `<` on an optional, an array, or a slice of floats are rejected,
 with the fix. A float's own methods compare it where a NaN must
@@ -6332,21 +6332,19 @@ float: `-NaN`, `-inf`, the negative numbers, `-0.0`, `0.0`, the
 positive numbers, `inf`, `NaN`. `Float.nan()` is a positive NaN; one an
 operation makes, `0.0 / 0.0`, may carry either sign, as the target
 gives it. Floats that may hold a NaN sort by it, with the NaNs last:
-`sort.sort_by(!xs, |a, b| a.total_order(?b) == .less)`. All four take
+`!xs.sort_with(|a, b| a.total_order(?b) == .less)`. All four take
 and give self's float type, `Float` or `F32`. A type that holds
 a float orders by its own `order`, written with `total_order`
 ([Own meanings](#own-meanings)).
 
 ```rig
-use std.sort
-
 sub main()
   nan = Float.nan()
   inf = Float.inf()
   print(nan < 1.0, 1.0 < nan, nan == nan, 2.5.min(nan), nan.max(-1.0), 7.5.clamp(0.0, 5.0))
   print(nan.total_order(?inf), (-0.0).total_order(?0.0), 1.0.total_order(?1.0))
   xs = [2.0, nan, -0.0, -inf, 0.0, 1.5]
-  sort.sort_by(!xs, |a, b| a.total_order(?b) == .less)
+  !xs.sort_with(|a, b| a.total_order(?b) == .less)
   print(xs)
 ```
 
@@ -8483,7 +8481,7 @@ are rejected. A local binding is no constant, whatever it holds:
 | `X?` | `View?` for each view of `X` | `!(X?)`, by the first row |
 | a function or closure | `?fun` | |
 
-So `sort.sort(!v)` works on a List as it does on an array, and one `fun
+So `!v.sort()` works on a List as it does on an array, and one `fun
 area(s: ?Shape)` takes `?s` of a `Shape`, a `^Shape`, and a
 `*Shape` ([§9](#shared-handles), [§10](#boxes-t)). A slice `x[a..b]` is the
 same view, of part of `x` ([§2](#slices)), and as an argument it goes
@@ -10702,7 +10700,7 @@ use std.shared
 sub main()
   m = shared.Map[Int, String].new()
   r = !m.ensure(1, String("ten"))
-  _ = !m.put_new(2, String("twenty"))
+  _ = !m.put_if_absent(2, String("twenty"))
   print(m.len(), r)
 ```
 
@@ -11132,13 +11130,15 @@ owns one), and read views.
 | `v.is_empty()` | `v.len == 0`; it only reads, so `!v.is_empty()` is rejected (negate with `not`) |
 | `v[i]`, `v[i] = x` | the element at `i`, a place as a field is: read in place, viewed with `?v[i]` or `!v[i]`, taken with `<v[i]` when `T` is optional, and assigned, which drops the old value (bounds-checked) |
 | `v.get(i)` | a copy of the element as `T?` (a `T` that copies; otherwise read `v[i]` or view it, `?v[i]`) |
-| `v.index_of(x)` | the index of the first element equal to `x` (`==`, a type's own `eq` included), as `Int?`, `none` when no element is; `T` is a type `==` compares, checked for each instance in a generic body |
+| `v.contains(x)`, `v.index_of(x)` | whether some element equals `x`, and the index of the first that does, as `Int?`, `none` when no element is (`==`, a type's own `eq` included); `T: Eq`. std's, from the prelude ([STD, List](docs/STD.md#list)), as are `reverse` and the sorts, each of which an array and a slice have too |
 | `!v.pop()` | remove the last element, as `T?`; a handle is handed over to the caller |
 | `!v.keep(n)` | keep the first `n` elements and drop the rest, last first; `n == v.len` changes nothing, `n == 0` drops every element; panics unless `0 <= n <= v.len` |
 | `!v.resize(n, x)` | grow to `n` elements with copies of `x`, or shrink to `n` as `keep` does; `n == v.len` changes nothing; `x` must copy (below); panics when `n` is negative |
 | `!v.insert(i, x)` | put `x` at index `i`, moving the elements from `i` on up by one; `i` may be `v.len`; panics past it |
 | `!v.remove(i)` | remove the element at `i` and hand it over, moving the rest down by one; panics out of range |
-| `!v.swap_remove(i)` | remove the element at `i` and hand it over, moving the last element into its place: one element moves, not the rest, and the order of what is left changes; panics out of range |
+| `!v.swap_remove_at(i)` | remove the element at `i` and hand it over, moving the last element into its place: one element moves, not the rest, and the order of what is left changes; panics out of range |
+| `!v.reverse()` | reverse the order of the elements in place |
+| `!v.sort()`, `!v.sort_by(key)`, `!v.sort_with(less)` | sort the elements in place, stably: by `<` (`T: Ord`), by the key `key(x)` gives (`K: Ord`), or by the comparator `less(a, b)`, true when `a` belongs before `b` |
 | `!v.clear()` | drop every element |
 | `!v.fit()` | give back the room past the elements, so the List's buffer holds exactly `v.len` of them (none when it is empty, and its inline room when they fit there); the elements, their order, and `v.len` are unchanged, and the List grows again as before. A large buffer is cut where it lies, a small one copied |
 | `!v.extend(s)` | append a copy of each element of `s`, a `[]T` (`?ys[a..b]`, an array, or a List), in one copy, growing once; `T` copies and holds no view (below), and `s` may not view `v`, which is unusable meanwhile |

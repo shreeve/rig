@@ -101,7 +101,7 @@ and run the suite after.
   var holds is still per var, so re-pointing `p.v` keeps the old view's
   loans while `p` lives.
 - **Branching values viewed implicitly:** a bare `a if c else b` passed
-  where a `?T` goes, as to `slices.contains` or `sort.search`, is a type
+  where a `?T` goes, as to `xs.contains` or `sort.search`, is a type
   mismatch, where a bare name or literal becomes a view; `?(a if c else b)`
   makes one. Decide whether implicit views extend to branching values.
 - **`into` for stores, function-type `from`, and path tokens:** Core

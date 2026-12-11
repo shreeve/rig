@@ -49,7 +49,6 @@ pub const files = [_]struct { []const u8, []const u8 }{
     .{ "random.zig", @embedFile("random.zig") },
     .{ "shared.rig", @embedFile("shared.rig") },
     .{ "shared.zig", @embedFile("shared.zig") },
-    .{ "slices.rig", @embedFile("slices.rig") },
     .{ "sort.rig", @embedFile("sort.rig") },
     .{ "sort.zig", @embedFile("sort.zig") },
     .{ "target.rig", @embedFile("target.rig") },

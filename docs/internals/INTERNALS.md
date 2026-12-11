@@ -6509,7 +6509,7 @@ the declaration, so its Zig and its machine code hold nothing of the
 trace.
 
 The traced operations: `has`, `get`, and `edit` are lookups; `put`,
-`replace`, `put_new`, the three `ensure`s, and a Set's `add` are puts;
+`replace`, `put_if_absent`, the three `ensure`s, and a Set's `add` are puts;
 then `take`, `clear`, a `grow` (an index built anew, by a write or a
 `reserve`), and `retain`. A Map gets its id, from 1,
 with a `new` record, before its first traced operation; the id is

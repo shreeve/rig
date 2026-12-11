@@ -1,6 +1,5 @@
 # std.sort: tests whose names start `sort`.
 use std.random
-use std.sort
 use std.task
 
 test "sort keeps equal keys in order through sort_by", "true"
@@ -25,11 +24,11 @@ test "sort keeps equal keys in order through sort_by", "true"
       ps: List[Rec] = List()
       for i in 0..n
         !ps.push(Rec(key: (!r).int(0, spread), id: i))
-      sort.sort_by(!ps[..], |x, y| x.key < y.key)
+      !ps[..].sort_with(|x, y| x.key < y.key)
       ok = ok and stable(?ps[..]) and ps.len == n
   print(ok)
 
-test "sort keeps equal keys in order through sort_by_key", "true"
+test "sort keeps equal keys in order through sort_by", "true"
   obj Rec
     name: String
     id: Int
@@ -50,7 +49,7 @@ test "sort keeps equal keys in order through sort_by_key", "true"
       k = (!r).int(0, 6)
       name: String = `k{k}`
       !ps.push(Rec(name: <name, id: i))
-    sort.sort_by_key(!ps[..], |p| +p.name)
+    !ps[..].sort_by(|p| +p.name)
     ok = ok and stable(?ps[..]) and ps.len == n
   print(ok)
 
@@ -74,7 +73,7 @@ test "sort keeps equal elements of an own order in order", '''
     k: Key
 
   ks = [Key(n: 2, tag: String("b"), id: 0), Key(n: 1, tag: String("c"), id: 0), Key(n: 3, tag: String("d"), id: 0), Key(n: 1, tag: String("a"), id: 0), Key(n: 2, tag: String("f"), id: 0), Key(n: 1, tag: String("e"), id: 0)]
-  sort.sort(!ks)
+  !ks.sort()
   print([ks[0].n, ks[1].n, ks[2].n, ks[3].n, ks[4].n, ks[5].n])
   print([+ks[0].tag, +ks[1].tag, +ks[2].tag, +ks[3].tag, +ks[4].tag, +ks[5].tag])
 
@@ -82,7 +81,7 @@ test "sort keeps equal elements of an own order in order", '''
   os: List[Outer] = List()
   for i in 0..300
     !os.push(Outer(k: Key(n: (!r).int(0, 5), tag: String("t"), id: i)))
-  sort.sort(!os[..])
+  !os[..].sort()
   ok = true
   for o, i in ?os[..]
     if i > 0
@@ -153,7 +152,7 @@ test "sort orders plain values at every size and pattern", "true"
       for x in ?v
         !want.push(x)
       reference(!want[..])
-      sort.sort(!v[..])
+      !v[..].sort()
       ok = ok and same(?v[..], ?want[..])
 
       texts: List[String] = List()
@@ -161,7 +160,7 @@ test "sort orders plain values at every size and pattern", "true"
         t: String = `{x + 2000000}`
         !texts.push(<t)
       (!r).shuffle(!texts[..])
-      sort.sort(!texts[..])
+      !texts[..].sort()
       for i in 1..texts.len
         if texts[i - 1] > texts[i]
           ok = false
@@ -173,8 +172,8 @@ test "sort orders plain values at every size and pattern", "true"
         !pts.push(Pt(x: x % 5, name: names[((x / 5) % 4 + 4) % 4]))
       (!r).shuffle(!sizes[..])
       (!r).shuffle(!pts[..])
-      sort.sort(!sizes[..])
-      sort.sort(!pts[..])
+      !sizes[..].sort()
+      !pts[..].sort()
       for i in 1..sizes.len
         if sizes[i - 1] > sizes[i] or pts[i - 1] > pts[i]
           ok = false
@@ -204,8 +203,8 @@ test "sort matches a reference on random input", "true", seeds: 4
       !want.push(x)
       !down.push(x)
     reference(!want[..])
-    sort.sort(!v[..])
-    sort.sort_by(!down[..], |a, b| a > b)
+    !v[..].sort()
+    !down[..].sort_with(|a, b| a > b)
     for x, i in ?v[..]
       ok = ok and x == want[i] and down[n - 1 - i] == x
   print(ok)
@@ -217,9 +216,9 @@ test "sort of owned text drops nothing twice", '''
   # Owned Strings are swapped, never copied: the run is clean under the
   # sanitizer and the leak check.
   xs = [String("b"), String("a"), String(""), String("ba"), String("a"), String("ab")]
-  sort.sort(!xs)
+  !xs.sort()
   print(xs)
-  sort.sort_by(!xs, |a, b| a > b)
+  !xs.sort_with(|a, b| a > b)
   print(xs)
 
 test "sort of many Ints", "true", release: true
@@ -245,8 +244,8 @@ test "sort of many Ints", "true", release: true
         x = (!r).int(0, 10)
       !v.push(x)
       !keys.push(Key(k: x))
-    sort.sort(!v[..])
-    sort.sort(!keys[..])
+    !v[..].sort()
+    !keys[..].sort()
     for x, i in ?v[..]
       if i > 0 and (v[i - 1] > x or keys[i - 1].k > keys[i].k)
         ok = false
@@ -266,8 +265,8 @@ test "sort of integers agrees with the stable sort at every width, size, and pat
     want: List[T] = List()
     for x in ?xs
       !want.push(x)
-    sort.sort_by(!want[..], |a, b| a < b)
-    sort.sort(!xs)
+    !want[..].sort_with(|a, b| a < b)
+    !xs.sort()
     for x, i in ?xs
       if x != want[i]
         return false
@@ -324,7 +323,7 @@ test "sort of integers in tasks sorts through its yield checks", "true true", se
     xs: List[I32] = List()
     for _ in 0..100000
       !xs.push(I32((!r).int(0, spread)))
-    sort.sort(!xs[..])
+    !xs[..].sort()
     for i in 1..xs.len
       if xs[i - 1] > xs[i]
         return false
@@ -344,7 +343,7 @@ test "sort of integers yields to a local task at its checks", "2 1"
   fun sorter(n: ?*Node, c: *Cell[Int], xs: List[Int]) -> Int
     new xs = <xs
     !c.add(1)
-    sort.sort(!xs[..])
+    !xs[..].sort()
     seen = c.get()
     for i in 1..xs.len
       if xs[i - 1] > xs[i]
@@ -406,7 +405,7 @@ test "sort compares objects by their fields as order does", "true"
       ord = x.order(?y)
       ok = ok and (x < y) == (ord == .less) and (x > y) == (ord == .greater)
       ok = ok and (x <= y) == (ord != .greater) and (x >= y) == (ord != .less)
-  sort.sort(!ms[..])
+  !ms[..].sort()
   for i in 1..ms.len
     ok = ok and not (ms[i] < ms[i - 1])
   print(ok)
@@ -433,8 +432,8 @@ test "sort orders an enum whose variants carry fields", "true"
   ys: List[Shape] = List()
   for x in ?xs
     !ys.push(x)
-  sort.sort(!xs[..])
-  sort.sort_by(!ys[..], |a, b| a < b)
+  !xs[..].sort()
+  !ys[..].sort_with(|a, b| a < b)
   ok = xs.len == ys.len
   for i in 0..xs.len
     ok = ok and xs[i] == ys[i]
@@ -479,9 +478,9 @@ test "sort keeps equal keys in order through the merge at every size and pattern
             k = i if i < n / 2 else n - i
           !ps.push(Rec(key: k, id: i))
         if down
-          sort.sort_by(!ps[..], |x, y| x.key > y.key)
+          !ps[..].sort_with(|x, y| x.key > y.key)
         else
-          sort.sort_by(!ps[..], |x, y| x.key < y.key)
+          !ps[..].sort_with(|x, y| x.key < y.key)
         ok = ok and ps.len == n and stable(?ps[..], down)
   print(ok)
 
@@ -527,7 +526,7 @@ test "sort keeps equal keys in order through the quicksort at every size to 33 a
         else if pattern == 5
           k = 7
         !ps.push(Rec(key: k, id: i))
-      sort.sort_by(!ps[..], |x, y| x.key < y.key)
+      !ps[..].sort_with(|x, y| x.key < y.key)
       ok = ok and ps.len == n and stable(?ps[..])
   print(ok)
 
@@ -547,7 +546,7 @@ test "sort keeps every element when the comparator always or never says less", "
       for i in 0..n
         name: String = `t{i}`
         !ts.push(Tagged(name: <name, id: i))
-      sort.sort_by(!ts[..], |+always, a, b| always)
+      !ts[..].sort_with(|+always, a, b| always)
       seen: List[Bool] = List.filled(n, false)
       for t, i in ?ts
         want: String = `t{t.id}`
@@ -597,7 +596,7 @@ test "sort moves owned elements through the room and drops each once", '''
 '''
   # Strings, and objects holding Strings, are moved out to the room and
   # back by their bits: each ends in the slice once, as the sanitizer
-  # and the leak check see; `sort_by_key` and `sort` by an own `order`
+  # and the leak check see; `sort_by` and `sort` by an own `order`
   # take the same merge.
   obj Tagged
     name: String
@@ -617,7 +616,7 @@ test "sort moves owned elements through the room and drops each once", '''
     for _ in 0..n
       t: String = `{(!r).int(0, 1000000) + 1000000}`
       !texts.push(<t)
-    sort.sort_by(!texts[..], |a, b| a < b)
+    !texts[..].sort_with(|a, b| a < b)
     for i in 1..texts.len
       ok = ok and texts[i - 1] <= texts[i]
   print(ok)
@@ -628,7 +627,7 @@ test "sort moves owned elements through the room and drops each once", '''
     for i in 0..n
       name: String = `t{(!r).int(0, 20)}`
       !ts.push(Tagged(name: <name, id: i))
-    sort.sort_by_key(!ts[..], |t| +t.name)
+    !ts[..].sort_by(|t| +t.name)
     for i in 1..ts.len
       ok2 = ok2 and (ts[i - 1].name < ts[i].name or (ts[i - 1].name == ts[i].name and ts[i - 1].id < ts[i].id))
   print(ok2)
@@ -639,7 +638,7 @@ test "sort moves owned elements through the room and drops each once", '''
     for i in 0..n
       tag: String = `k{(!r).int(0, 16)}`
       !ks.push(Keyed(tag: <tag, id: i))
-    sort.sort(!ks[..])
+    !ks[..].sort()
     for i in 1..ks.len
       ok3 = ok3 and (ks[i - 1].tag < ks[i].tag or (ks[i - 1].tag == ks[i].tag and ks[i - 1].id < ks[i].id))
   print(ok3)
@@ -657,7 +656,7 @@ test "sort keeps every element under a comparator that is no order", "true"
     for i in 0..n
       name: String = `t{i}`
       !ts.push(Tagged(name: <name, id: i))
-    sort.sort_by(!ts[..], |a, b| (a.id * 7 + b.id * 3) % 5 < 2)
+    !ts[..].sort_with(|a, b| (a.id * 7 + b.id * 3) % 5 < 2)
     seen: List[Bool] = List.filled(n, false)
     for t in ?ts
       want: String = `t{t.id}`
@@ -677,7 +676,7 @@ bomb "sort stops at a comparator's panic mid-partition with nothing dropped twic
     !xs.push(<t)
   print("sorting")
   calls = *Cell(0)
-  sort.sort_by(!xs[..], |+calls, a, b|
+  !xs[..].sort_with(|+calls, a, b|
     !calls.set(calls.get() + 1)
     if calls.get() > 2000
       panic("compared too far")
@@ -700,7 +699,7 @@ test "sort stops at a comparator's panic in an isolate and the program goes on",
       t: String = `{(i * 7919) % 4096 + 10000}`
       !xs.push(<t)
     calls = *Cell(0)
-    sort.sort_by(!xs[..], |+calls, a, b|
+    !xs[..].sort_with(|+calls, a, b|
       !calls.set(calls.get() + 1)
       if calls.get() > 2000
         panic("compared too far")
@@ -712,5 +711,5 @@ test "sort stops at a comparator's panic in an isolate and the program goes on",
     print(e)
     -1
   ys = [3, 1, 2]
-  sort.sort_by(!ys, |a, b| a < b)
+  !ys.sort_with(|a, b| a < b)
   print(ys)

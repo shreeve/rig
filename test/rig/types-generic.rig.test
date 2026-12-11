@@ -325,11 +325,10 @@ fail "generic owned closure literal checked", "8:17: `?fun(Int) -> Int` views a 
     print(view(3, *|x| x + 1))
     print(apply(3, *|x| x.abs()))
 
-fail "generic closure's errors leave a parameter unbound", "12:30: type `?Int` has no method `nope`", "13:35: type `?Int` has no method `abs`", "14:29: type `Int` has no method `abs`", errors: 3
+fail "generic closure's errors leave a parameter unbound", "11:30: type `?Int` has no method `nope`", "12:25: type `?Int` has no method `abs`", "13:29: type `Int` has no method `abs`", errors: 3
   # A closure whose result would bind a type parameter, and whose body is
   # in error, says why the parameter is unbound: its errors are reported,
   # checked with the parameter types the call gives it.
-  use std.sort
   use std.time
 
   fun keyed[T, K](xs: ?[]T, key: ?fun(?T) -> K) -> List[K]
@@ -338,7 +337,7 @@ fail "generic closure's errors leave a parameter unbound", "12:30: type `?Int` h
   sub main()!
     xs = List([1, 2])
     print(keyed(?xs[..], |x| x.nope()))
-    sort.sort_by_key(!xs[..], |a| a.abs())
+    !xs[..].sort_by(|a| a.abs())
     r = time.within(1, || (3).abs())!
     print(r)
 

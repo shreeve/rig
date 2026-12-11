@@ -698,16 +698,15 @@
                     ^ punctuation
                      ^ constant.numeric
                       ^ punctuation
->   sort.sort_by(!xs, |a, b| a < b)
-        ^ punctuation
-                ^ punctuation
-                 ^ storage.modifier
+>   !xs.sort_with(|a, b| a < b)
+    ^ storage.modifier
+       ^ punctuation
+                 ^ punctuation
+                  ^ operator
                     ^ punctuation
-                      ^ operator
-                        ^ punctuation
+                       ^ operator
                            ^ operator
-                               ^ operator
-                                  ^ punctuation
+                              ^ punctuation
 >   m = Map[Int, Int].new(capacity: 16)
       ^ operator
         ^^^ type

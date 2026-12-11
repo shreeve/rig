@@ -2735,7 +2735,7 @@ pub fn order(a: anytype, b: @TypeOf(a)) std.math.Order {
 /// with an order of its own, a handle (whose identity a Cell or a weak
 /// handle shows), a view held by address, and any value the runtime
 /// holds (a List, a Map) are not. It follows `order` case by case, so a
-/// sort may reorder equal elements of such a `T` unseen (`std.sort`).
+/// sort may reorder equal elements of such a `T` unseen (`!xs.sort()`).
 pub fn orderIsIdentity(comptime T: type) bool {
     if (ownsApi(T, .own_order)) return false;
     if (isStringView(T)) return true;
@@ -3821,13 +3821,6 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             return pack(Opt(T), self.memConst()[idx]);
         }
 
-        /// `v.index_of(x)`: the index of the first element equal to `x`
-        /// (`eql`, as `==` compares them), or null.
-        pub fn index_of(self: *const Self, x: anytype) Opt(Int) {
-            for (self.memConst()[0..self.len], 0..) |*e, i| if (eql(e, x)) return pack(Opt(Int), @as(Int, @intCast(i)));
-            return pack(Opt(Int), null);
-        }
-
         /// `v[i]`: the element at `i`; panics when out of range. One test,
         /// against `len`: the slot is inside the buffer by `len <=
         /// buf.len`, so it is read through the buffer's pointer, which
@@ -3906,9 +3899,10 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             return value;
         }
 
-        /// `(!v).swap_remove(i)`: hand over the element at `i` and move the
-        /// last element into its place, so one element moves, not the rest.
-        pub fn swap_remove(self: *Self, i: Int) T {
+        /// `(!v).swap_remove_at(i)`: hand over the element at `i` and move
+        /// the last element into its place, so one element moves, not the
+        /// rest.
+        pub fn swap_remove_at(self: *Self, i: Int) T {
             const idx = indexHeld(i, self.len);
             const m = self.mem();
             const value = m[idx];
@@ -7444,7 +7438,7 @@ const profile_lock = split.cell(&profile_lock_var, "runtime.profile_lock");
 // none of this code.
 
 /// What a Map trace record says happened: a lookup (`has`, `get`,
-/// `edit`), a write that may insert (`put`, `replace`, `put_new`, the
+/// `edit`), a write that may insert (`put`, `replace`, `put_if_absent`, the
 /// `ensure`s, a Set's `add`), a `take`, a `clear`, a Map or Set the
 /// trace first sees, one dropped, its table built anew (`grow`, on a
 /// growth or a `reserve`), and a `retain`.

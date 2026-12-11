@@ -1554,3 +1554,205 @@ true" "the migrated names program"
 expect_eq "$(cat run-drop.txt)" "A true" "the migrated drop program"
 again10=$(python3 "$M" r10 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again10" "0 files would change" "a second run over round ten changes nothing"
+
+# Round eleven: a List's functions are its methods. `slices.contains(xs,
+# x)` and `index_of` read their self, `slices.reverse(!xs)` and the sorts
+# write it: `sort.sort(!xs)` is `!xs.sort()`, `sort.sort_by(!xs, less)`
+# is `!xs.sort_with(less)`, and `sort.sort_by_key(!xs, key)` is
+# `!xs.sort_by(key)`, each call rewritten once. `swap_remove` and
+# `put_new` are renamed on any receiver, except in a program that
+# declares one of its own (MANUAL). A `use std.sort` still read stays;
+# `use std.slices` and an unread `use std.sort` go.
+mkdir -p r11
+cat >r11/lists.rig <<'EOF'
+use std.shared
+use std.slices
+use std.sort
+
+obj P
+  k: Int
+  id: Int
+
+obj Bag
+  items: List[Int]
+
+fun mk() -> List[Int]
+  List[Int]([4, 5])
+
+sub main()
+  a = [3, 1, 2]
+  xs = List[Int]([9, 7, 8, 1])
+  v: List[?String] = List()
+  !v.push("b")
+  !v.push("a")
+  slices.reverse(!a)
+  print(a, slices.contains(?a, 3), slices.index_of(a, 9), slices.index_of(?v[..], "a"), slices.contains(mk(), 5))
+  sort.sort(!xs[1..])
+  print(xs, sort.lower_bound(?xs[1..], 8))
+  sort.sort(!xs)
+  ps = List[P]()
+  for i in 0..4
+    !ps.push(P(k: i % 2, id: i))
+  sort.sort_by(!ps, |x, y|
+    x.k > y.k
+  )
+  print(ps[0].id, ps[1].id)
+  sort.sort_by_key(!ps, |p| p.id)
+  b = Bag(items: List[Int]([2, 1]))
+  sort.sort(!b.items)
+  print(ps[3].id, b.items, (!xs).swap_remove(0), xs, "sort.sort(!xs)")
+  # sort.sort(!xs) in a comment stays
+  m = Map[Int, Int]()
+  _ = (!m).put_new(1, 2)
+  s = shared.Map[Int, Int].new()
+  print((!m).put_new(1, 3), (!s).put_new(1, 2), m.get(1) ?? 0)
+EOF
+cat >want-lists.rig <<'EOF'
+use std.shared
+use std.sort
+
+obj P
+  k: Int
+  id: Int
+
+obj Bag
+  items: List[Int]
+
+fun mk() -> List[Int]
+  List[Int]([4, 5])
+
+sub main()
+  a = [3, 1, 2]
+  xs = List[Int]([9, 7, 8, 1])
+  v: List[?String] = List()
+  !v.push("b")
+  !v.push("a")
+  !a.reverse()
+  print(a, a.contains(3), a.index_of(9), ?v[..].index_of("a"), mk().contains(5))
+  !xs[1..].sort()
+  print(xs, sort.lower_bound(?xs[1..], 8))
+  !xs.sort()
+  ps = List[P]()
+  for i in 0..4
+    !ps.push(P(k: i % 2, id: i))
+  !ps.sort_with(|x, y|
+    x.k > y.k
+  )
+  print(ps[0].id, ps[1].id)
+  !ps.sort_by(|p| p.id)
+  b = Bag(items: List[Int]([2, 1]))
+  !b.items.sort()
+  print(ps[3].id, b.items, (!xs).swap_remove_at(0), xs, "sort.sort(!xs)")
+  # sort.sort(!xs) in a comment stays
+  m = Map[Int, Int]()
+  _ = (!m).put_if_absent(1, 2)
+  s = shared.Map[Int, Int].new()
+  print((!m).put_if_absent(1, 3), (!s).put_if_absent(1, 2), m.get(1) ?? 0)
+EOF
+cat >r11/drop.rig <<'EOF'
+use std.slices
+use std.sort as so
+
+sub main()
+  xs = [2, 1]
+  so.sort(!xs)
+  print(xs, slices.contains(?xs, 2))
+EOF
+cat >want-drop11.rig <<'EOF'
+sub main()
+  xs = [2, 1]
+  !xs.sort()
+  print(xs, xs.contains(2))
+EOF
+cat >r11/manual.rig <<'EOF'
+use std.sort
+
+obj Pool
+  n: Int
+
+  fun put_new(!@, k: Int, v: Int) -> Bool
+    @n += k + v
+    true
+
+fun mk() -> List[Int]
+  List[Int]()
+
+sub main()
+  f = sort.sort
+  sort.sort(!mk())
+  p = Pool(n: 0)
+  m = Map[Int, Int]()
+  print((!p).put_new(1, 2), (!m).put_new(1, 2))
+EOF
+out11=$(python3 "$M" --apply r11 2>&1)
+cmp -s r11/lists.rig want-lists.rig || fail "r11/lists.rig: $(diff r11/lists.rig want-lists.rig)"
+cmp -s r11/drop.rig want-drop11.rig || fail "r11/drop.rig: $(diff r11/drop.rig want-drop11.rig)"
+expect_has "$out11" "MANUAL r11/manual.rig:14: \`sort.sort\` is a method of its first argument now, \`x.sort(...)\`: call it so" "a function value"
+expect_has "$out11" "MANUAL r11/manual.rig:15: \`sort.sort\` writes its first argument, which is its self now: write \`!x.sort(...)\` on a place" "a write view of a temporary"
+expect_has "$out11" "MANUAL r11/manual.rig:18: \`.put_new()\` is \`.put_if_absent()\` on std's types, and this program declares a \`put_new\` of its own" "an own put_new"
+expect_eq "$(grep -c "MANUAL r11/manual.rig:18:" <<<"$out11")" "2" "both calls on the line of an own put_new"
+(cd r11 && "$RIG" run lists.rig) >run-lists.txt 2>&1 || fail "r11/lists.rig: $(cat run-lists.txt)"
+expect_eq "$(cat run-lists.txt)" "[2, 1, 3] true none 1 true
+[9, 1, 7, 8] 2
+1 3
+3 [1, 2] 1 [9, 7, 8] sort.sort(!xs)
+false true 2" "the migrated lists program"
+(cd r11 && "$RIG" run drop.rig) >run-drop11.txt 2>&1 || fail "r11/drop.rig: $(cat run-drop11.txt)"
+expect_eq "$(cat run-drop11.txt)" "[1, 2] true" "the migrated drop program"
+again11=$(python3 "$M" r11 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again11" "0 files would change" "a second run over round eleven changes nothing"
+
+# Round twelve: a method of a program's own type written out,
+# `fun Pool.put_new(` or `sub Pool.swap_remove(`, is a declaration of
+# that name as an indented one is: it is left as it is, and each call of
+# the name is MANUAL, in the program and in a program of the run that
+# uses its module (rule 6; PR 4's `instant` too).
+mkdir -p r12/pool
+cat >r12/own.rig <<'EOF'
+obj Pool
+  n: Int
+
+fun Pool.put_new(!@, k: Int, v: Int) -> Bool
+  @n += k + v
+  true
+
+fun Pool.swap_remove(!@, i: Int) -> Int
+  @n - i
+
+fun Pool.instant(?@) -> Int
+  @n
+
+sub main()
+  p = Pool(n: 1)
+  a = (!p).put_new(1, 2)
+  b = (!p).swap_remove(1)
+  print(a, b, p.instant())
+EOF
+cp r12/own.rig want-own12.rig
+cat >r12/pool/pool.rig <<'EOF'
+pub obj Bin
+  n: Int
+
+pub fun Bin.put_new(!@, k: Int, v: Int) -> Bool
+  true
+EOF
+cp r12/pool/pool.rig want-pool12.rig
+cat >r12/user.rig <<'EOF'
+use pool
+
+sub main()
+  b = pool.Bin(n: 0)
+  print((!b).put_new(1, 2))
+EOF
+cp r12/user.rig want-user12.rig
+out12=$(python3 "$M" --apply r12 2>&1)
+cmp -s r12/own.rig want-own12.rig || fail "r12/own.rig: $(diff r12/own.rig want-own12.rig)"
+cmp -s r12/pool/pool.rig want-pool12.rig || fail "r12/pool/pool.rig: $(diff r12/pool/pool.rig want-pool12.rig)"
+cmp -s r12/user.rig want-user12.rig || fail "r12/user.rig: $(diff r12/user.rig want-user12.rig)"
+expect_has "$out12" "MANUAL r12/own.rig:16: \`.put_new()\` is \`.put_if_absent()\` on std's types, and this program declares a \`put_new\` of its own" "an own put_new written out"
+expect_has "$out12" "MANUAL r12/own.rig:17: \`.swap_remove()\` is \`.swap_remove_at()\` on std's types, and this program declares a \`swap_remove\` of its own" "an own swap_remove written out"
+expect_has "$out12" "MANUAL r12/own.rig:18: \`.instant()\`" "an own instant written out"
+expect_has "$out12" "MANUAL r12/user.rig:5: \`.put_new()\` is \`.put_if_absent()\` on std's types, and module \`pool\`" "a module of the run that declares put_new written out"
+expect_eq "$(grep -c "r12/own.rig:\(4\|8\|11\):" <<<"$out12")" "0" "no note at a declaration"
+(cd r12 && "$RIG" run own.rig) >run-own12.txt 2>&1 || fail "r12/own.rig: $(cat run-own12.txt)"
+expect_eq "$(cat run-own12.txt)" "true 3 4" "the own program runs as written"

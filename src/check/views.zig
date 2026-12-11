@@ -972,16 +972,6 @@ pub fn meetsNeeds(self: *Checker, m: Field, owner_sym: SymbolId, args: []const T
             return false;
         } else if (!try cannotCopy(self, param, pos, needs.op)) return true,
         .records => return readsRecords(self, m.name, param, pos, if (values.len > 0 and !values[0].isKind(.kwarg)) values[0] else null),
-        .equatable => {
-            var params: std.ArrayList(SymbolId) = .empty;
-            defer params.deinit(self.ctx.allocator);
-            const n = (try sema.notEquatable(self.ctx, param, &params)) orelse {
-                for (params.items) |tv| try ExprCheck.require(self, tv, .equatable, pos, needs.op);
-                return true;
-            };
-            try self.err(pos, "`{s}.{s}` compares elements with `==`, which is not defined for `{s}`: {s}", .{ self.ctx.symbols.items[owner_sym].name, m.name, try self.tyName(param), try ApiCheck.notEquatableReason(self.ctx, n) });
-            return false;
-        },
     }
     if ((try resolve.builtinElementError(self.ctx, owner_sym, args)) != null) return true;
     const owner = self.ctx.symbols.items[owner_sym].name;
@@ -990,7 +980,7 @@ pub fn meetsNeeds(self: *Checker, m: Field, owner_sym: SymbolId, args: []const T
         .element_out => |advice| try self.err(pos, "`{s}.{s}` would copy an element out of a `{s}` of `{s}`, which a copy cannot share; {s}", .{ owner, m.name, owner, shown, advice }),
         .value_out => |advice| try self.err(pos, "`{s}.{s}` returns a copy of the value, and {s} `{s}` {s}, so it can't be copied; {s}", .{ owner, m.name, CompatCheck.article(shown), shown, if (sema.typeHasDropGlue(self.ctx, param)) "owns what it must release" else movesBecause(self, param), advice }),
         .into_elements => |d| try notDuplicated(self, pos, d.what, param, d.loop, d.tail),
-        .from_bytes, .compares => unreachable,
+        .from_bytes => unreachable,
     }
     return false;
 }

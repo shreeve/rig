@@ -3898,12 +3898,12 @@ const Lowerer = struct {
                     },
                     .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .to_bits, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => all_read = true,
                 } else all_read = true;
-                // `get`, `pop`, `remove`, and `swap_remove` hand back an
+                // `get`, `pop`, `remove`, and `swap_remove_at` hand back an
                 // element of a List: a value it held, which carries the
                 // loans the List's elements carry, and no loan on the List
                 // (Core s7: a view reached through another carries that
                 // view's loans).
-                const elem_method = self.isList(recv_ty) and for ([_][]const u8{ "get", "pop", "remove", "swap_remove" }) |m| {
+                const elem_method = self.isList(recv_ty) and for ([_][]const u8{ "get", "pop", "remove", "swap_remove_at" }) |m| {
                     if (std.mem.eql(u8, m, leafText(ir.Member.name(callee), self.src))) break true;
                 } else false;
                 const arm = if (fn_params) |fp| fp.arm else false;
@@ -4560,7 +4560,7 @@ const Lowerer = struct {
     /// type arguments (SPEC "Generic bodies"): each of plain data; or an
     /// owner that holds no view, where the body, and every generic body
     /// it calls at its own type parameters, never copies a value of a
-    /// type parameter (so `sort.sort_by(!v, less)` of a `List[String]`). In
+    /// type parameter (so `!v.sort_with(less)` of a `List[String]`). In
     /// a generic body, a call at its own type parameters is that body's
     /// to answer for its instances (`t_calls`).
     fn genericCall(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {

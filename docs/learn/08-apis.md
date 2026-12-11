@@ -270,8 +270,6 @@ methods, for a `Tag` alone and inside any other value.
 `.equal`, or `.greater`. Here the most urgent job sorts first:
 
 ```rig
-use std.sort
-
 obj Job: Ord
   priority: Int
   name: ?String
@@ -281,7 +279,7 @@ obj Job: Ord
 
 sub main()
   jobs = [Job(priority: 1, name: "lint"), Job(priority: 3, name: "deploy"), Job(priority: 3, name: "build")]
-  sort.sort(!jobs)
+  !jobs.sort()
   for j in jobs
     print(j.priority, j.name)
 ```
@@ -293,7 +291,7 @@ sub main()
 ```
 
 Comparing `other` to `@` reverses the order, and `a.then(b)` breaks a
-tie by `b`. `sort.sort` is generic, `sort[T: Ord]`, and `<` calls the
+tie by `b`. `!xs.sort()` is generic, `sort[T: Ord]`, and `<` calls the
 same method.
 
 A hash that disagrees with `==` would lose keys, so a type with its own

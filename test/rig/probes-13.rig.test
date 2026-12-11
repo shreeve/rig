@@ -3,7 +3,6 @@
 use std.math
 use std.os
 use std.random
-use std.sort
 use std.text
 
 test "r3-s36-containers-br t01 vec text", '''
@@ -351,7 +350,7 @@ test "r3-s36-containers-p01 plain ops", '''
   bump(!v[1])
   print(v[1].x)
   !v.swap(0, 2)
-  sort.sort_by(!v[..], |a, b| a.x < b.x)
+  !v[..].sort_with(|a, b| a.x < b.x)
   for p in ?v
     print(p.x)
   for p in !v
@@ -370,8 +369,8 @@ test "r3-s36-containers-p03 move elem", "3 [none]"
 
 test "r3-s36-containers-p04 vec sort direct", "[1, 2, 3]"
   a = [3, 1, 2]
-  sort.sort(!a)
-  sort.sort(!a[..2])
+  !a.sort()
+  !a[..2].sort()
   print(a)
 
 test "r3-s36-containers-s01 slice owner", "2"
@@ -448,7 +447,7 @@ test "r3-s36-docs-p01 readme std", "6 [1, 2, 3]"
   # README "Status": "There is no standard library ... yet"
 
   xs = [3, 1, 2]
-  sort.sort(!xs)
+  !xs.sort()
   print(math.gcd(12, 18), xs)
 
 test "r3-s36-docs-p02 return bare moves", '''
@@ -485,12 +484,12 @@ fail "r3-s36-docs-p10 star bare name", "`x` owns an `S`, which can't be copied i
   print(h.n)
 
 test "r3-s36-docs-p13 sort vec bare view", "[1, 2]"
-  # Core §4: `sort.sort(!v)` works for a List as for an array
+  # Core §4: `!v.sort()` works for a List as for an array
 
   v: List[Int] = List()
   !v.push(2)
   !v.push(1)
-  sort.sort(!v)
+  !v.sort()
   print(v)
 
 test "r3-s36-docs-p15 plus vec", "[1]"

@@ -106,8 +106,11 @@ cp trig.rig once.rig
 python3 "$ROOT/tools/migrate-std-0.3.py" trig.rig >again.txt 2>&1 || fail "second run: $(cat again.txt)"
 cmp -s trig.rig once.rig || fail "a second run changed: $(diff once.rig trig.rig)"
 
-# The MANUAL site by hand, as its message says, and the program runs.
+# The MANUAL site by hand, as its message says, and the program runs,
+# once tools/migrate-0.6.py gives it 0.6's names (`names.contains(?sought)`).
 sed -i.bak 's/stdtext.compare("a", "b"))/"a".order("b"))/' trig.rig
+python3 "$ROOT/tools/migrate-0.6.py" --apply trig.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
+grep -qF 'names.contains(?sought)' trig.rig || fail "migrate-0.6 left: $(cat trig.rig)"
 got=$(rig run trig.rig 2>&1) || fail "trig.rig: $got"
 expect_eq "$got" "3 -1
 208 -1

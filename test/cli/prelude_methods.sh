@@ -8,7 +8,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir lib
-cp "$ROOT/std/prelude.rig" "$ROOT/std/text.zig" "$ROOT/std/char.zig" "$ROOT/std/char_tables.zig" "$ROOT/std/width_tables.zig" lib/
+cp "$ROOT/std/prelude.rig" "$ROOT/std/text.zig" "$ROOT/std/char.zig" "$ROOT/std/char_tables.zig" "$ROOT/std/width_tables.zig" "$ROOT/std/sort.zig" lib/
 cat >>lib/prelude.rig <<'EOF2'
 
 pub fun String.shout(?@) -> String

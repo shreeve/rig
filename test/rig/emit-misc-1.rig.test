@@ -2,7 +2,6 @@
 
 use std.math
 use std.os
-use std.sort
 
 bomb "array index out of bounds", "index out of bounds"
   # Indexing an array past its end with an index known only when the
@@ -1037,7 +1036,7 @@ test "cell holder generic vec sort", "1 2 3", release: true
   v: List[G[*C]] = List()
   for k in [3, 1, 2]
     !v.push(mk(k))
-  sort.sort_by(!v, less)
+  !v.sort_with(less)
   print(v[0].k, v[1].k, v[2].k)
 
 fail "cell in literal field", "11:7: `P(c: Cell(1))` makes a `P`, which holds a Cell, so it lives only behind a shared handle: write `*P(c: Cell(1))`", errors: 1
