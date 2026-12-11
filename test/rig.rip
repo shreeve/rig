@@ -462,8 +462,7 @@ put = (path, text) ->
 # the work is then pooled by that launcher, one CPU a command, at one job.
 # Unset, it is `mete run -l rig:unit -t 5m --` where `mete` is on PATH and
 # the first line of `mete status` says a pool runs (asked once per run); set
-# but empty, it forces plain runs. On pup too: its timing slots never pause
-# a mete task (tools/pup-slot), and a run stays out of them (setup).
+# but empty, it forces plain runs.
 meteLauncher = ->
   return '' unless Bun.which('mete')
   first = (Bun.spawnSync({ cmd: ['mete', 'status'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().split('\n')[0] ?? '')
@@ -531,14 +530,6 @@ setup = ->
     listed = mirror(parsed)
     writeFileSync(join(work, 'tree.list'), listed.map((t) -> "#{t.name}\t#{join(work, 'tree', t.file)}").join('\n') + '\n')
     process.exit(0)
-  # On pup (/zfs/trig-pup), a timing slot that is open or waits to open
-  # stops the run with 75: its cases would run beside what is timed, and a
-  # run that waited would be a suite the slot waits on.
-  if existsSync('/zfs/trig-pup')
-    r = Bun.spawnSync({ cmd: [join(root, 'tools', 'pup-slot'), 'board'], stdout: 'pipe', stderr: 'pipe' })
-    if r.exitCode is 0
-      process.stderr.write("rig.rip: #{r.stdout.toString().trim()} on pup (pup-slot status); run the suite after it\n")
-      process.exit(75)
   dir = join(root, 'test', 'rig')
   # The tiers: `core`, which a run with no names checks (every test file,
   # `probes`, the cases of test/rig/probes-*.rig.test, the probes of past

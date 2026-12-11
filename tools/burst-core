@@ -69,11 +69,6 @@ if [ -n "$dead" ]; then
   dead=$(printf '%s\n' $dead $stuck | grep .)
 fi
 echo "burst-core: $(( $(date +%s) - start )) s in all"
-# Known on burst: pup-slot (retired 2026-12-10) pauses and reads process
-# states, which race on a loaded shared machine. Listed, never counted.
-known=$(printf '%s\n' $dead | grep -x -E 'cli\.pup_slot')
-dead=$(printf '%s\n' $dead | grep -v -x -E 'cli\.pup_slot')
-[ -n "$known" ] && echo "burst-core: known on burst, not counted: $known"
 if [ -n "$dead" ]; then
   echo "burst-core: died twice, or not rerun:"; printf '  %s\n' $dead
   [ -f .swarm/errors.log ] && sed 's/^/  /' .swarm/errors.log | cut -c1-240
