@@ -49,7 +49,7 @@ of them is kept.
 
 - **A variant named through a type alias is a constant**, as one named through its enum is: with `type Hue = Color`, `X = Hue.red` at module level and `h[Hue.red]()` for a compile-time parameter, and `lib.Hue.red` through another module's alias.
 - **An addition that adopts an API's default by the name of a method its type has** is rejected, as one that declares it is: with `api Clr` giving `clear` a default, `add String: Clr` made a generic `!x.clear()` run the default while `!s.clear()` ran String's own. "`add String: Clr` adopts the default `clear`, which `String` has already: an addition neither adopts nor replaces a method of its type".
-- **A built-in `len` field no longer stops a function named `len` from being inlined.** `s.len` and `xs.len` on a built-in type counted as a use of every function named `len` as a value, so renaming `utf8.size` and `utf16.size` to `len` would have cost both their inlining.
+- **A member read on a value no longer stops a module's function of that name from being inlined.** `s.len`, `xs.len`, and `x.name` on any object but a module counted as a use of every function of that name as a value, so renaming `utf8.size` and `utf16.size` to `len` would have cost both their inlining. Such a read now reaches only methods; `utf8.len` and `utf16.len` are inline, as `size` was.
 - **`__rig_prelude`, the compiler's name for std's prelude,** is rejected in a program: `__rig_prelude.Lanes` and the like reached the prelude's types by a path no program was meant to have.
 - **A write view's text and List methods from std's prelude read it**, as an object's method reads its self: with `s: !String` and `xs: !List[Int]`, `s.contains("a")`, `s.trim()`, and `xs.join("+")` said "expected `?String`, got `!String`".
 
