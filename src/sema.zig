@@ -2655,8 +2655,10 @@ pub const BuiltinCall = enum {
 /// integer or a `Bool`, or lane by lane of a vector, and
 /// `x.swap_bytes()` (`elem` and `num` are its type), and
 /// `x.leading_zeros()`, `x.trailing_zeros()`, and `x.count_ones()` (`num`
-/// is the integer's type, `elem` the `Int` they give); `f.to_bits()`
+/// is the integer's type, `elem` the `Int` they give); `f.bits()`
 /// (`num` is the float's type, `elem` the unsigned integer of its width);
+/// a number's own value, `x.abs()`, and a float's `f.floor()`,
+/// `f.ceil()`, and `f.trunc()` (`num` and `elem` are its type);
 /// the functions of a type, which take an integer (`elem` is its type):
 /// `I32.wrap(x)` (`num` the target), `Float.from_bits(u)` (`num` the
 /// float, `elem` the unsigned integer), `Status.from_int(n)` and
@@ -2687,7 +2689,13 @@ pub const ElemOp = enum {
     trailing_zeros,
     count_ones,
     swap_bytes,
-    to_bits,
+    /// `x.abs()`: the magnitude of a signed integer or a float.
+    abs,
+    /// `f.floor()`, `f.ceil()`, `f.trunc()`: the whole number below,
+    /// above, or toward zero of a float.
+    floor,
+    ceil,
+    trunc,
     from_bits,
     wrap,
     from_int,
@@ -2699,6 +2707,8 @@ pub const ElemOp = enum {
     fraction,
     exponent,
     splat,
+    /// `m.bits()` of a mask (`num` the mask), and `f.bits()` of a
+    /// float (`num` the float, `elem` the unsigned integer of its width).
     bits,
     first,
     /// `m.lanes()`: an iterator of the true lanes of mask `num`, lowest
@@ -2739,8 +2749,8 @@ pub const ElemOp = enum {
     /// not of the elements of a slice.
     pub fn isBits(op: ElemOp) bool {
         return switch (op) {
-            .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .to_bits, .fraction, .exponent => true,
-            .copy, .fill, .swap, .read, .write, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+            .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .fraction, .exponent => true,
+            .copy, .fill, .swap, .read, .write, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
         };
     }
 
@@ -2759,7 +2769,16 @@ pub const ElemOp = enum {
     pub fn isSimd(op: ElemOp) bool {
         return switch (op) {
             .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag => true,
-            .copy, .fill, .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .to_bits, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+            .copy, .fill, .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+        };
+    }
+
+    /// Whether the method is a number's own value (`numberCall`): `abs`,
+    /// `floor`, `ceil`, and `trunc`.
+    pub fn isNumber(op: ElemOp) bool {
+        return switch (op) {
+            .abs, .floor, .ceil, .trunc => true,
+            else => false,
         };
     }
 
@@ -6387,6 +6406,22 @@ pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const
         .{ "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`" },
         .{ "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`" },
         .{ "std.math", "", "clamp", "; `clamp` is built in, with no `use`: `clamp(x, lo, hi)`" },
+        .{ "std.math", "", "PI", "; it is `math.pi`" },
+        .{ "std.math", "", "E", "; it is `math.e`" },
+        .{ "std.math", "", "abs", "; it is a method of the number, with no `use`: `x.abs()`" },
+        .{ "std.math", "", "floor", "; it is a method of the float, with no `use`: `x.floor()`" },
+        .{ "std.math", "", "ceil", "; it is a method of the float, with no `use`: `x.ceil()`" },
+        .{ "std.math", "", "trunc", "; it is a method of the float, with no `use`: `x.trunc()`" },
+        .{ "std.math", "", "ln", "; it is `math.log(x)`" },
+        .{ "std.utf8", "", "rune_after", "; it is `utf8.rune_at(s, i)`" },
+        .{ "std.utf8", "", "size", "; it is `utf8.len(r)`" },
+        .{ "std.utf8", "", "REPLACEMENT", "; it is `utf8.replacement`" },
+        .{ "std.utf8", "", "RUNE_SELF", "; a byte below `0x80` is a whole rune: `b < 0x80`" },
+        .{ "std.utf16", "", "size", "; it is `utf16.len(r)`" },
+        .{ "std.utf16", "", "rune_from_pair", "; it is `utf16.decode_rune(hi, lo)`" },
+        .{ "std.utf16", "", "pair_from_rune", "; it is `utf16.encode_rune(r)`" },
+        .{ "std.unicode", "", "VERSION", "; it is `unicode.version`" },
+        .{ "std.unicode", "", "ID_VERSION", "; it is `unicode.id_version`" },
         .{ "std.json", "Doc", "size", "; the number of tape entries is the field `doc.len`" },
         .{ "std.json", "Doc", "get_int", "; write `doc.int(i)`" },
         .{ "std.json", "Doc", "get_str", "; write `doc.string(i)`" },
@@ -15222,7 +15257,8 @@ pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []c
         },
         .u8, .int, .float => {
             const e = op orelse return false;
-            return e.isBits() or e.isTypeFn() or (o == .float and e.isFloat());
+            if (o == .float and (e == .bits or e.isNumber() or e.isFloat())) return true;
+            return e.isBits() or e.isTypeFn() or (o == .int and e == .abs);
         },
     }
 }

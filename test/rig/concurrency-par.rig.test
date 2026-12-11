@@ -649,7 +649,7 @@ fail "par map closure's own error", "8:27: cannot make a write view through a re
     ys = par.map(?xs, |c| (!c).swap(5))
     print(ys[0], xs[0].get())
 
-fail "par closures' errors of every kind", "8:28: type `?Int` has no method `abs`", "9:28: type `?Int` has no method `abs`", "11:44: type `?Int` has no method `abs`", "12:22: `par.map` gives each call's value", "12:34: type `?Int` has no method `abs`", errors: 5
+fail "par closures' errors of every kind", "8:28: type `?Int` has no method `nope`", "9:28: type `?Int` has no method `nope`", "11:44: type `?Int` has no method `nope`", "12:22: `par.map` gives each call's value", "12:34: type `?Int` has no method `nope`", errors: 5
   # Each closure is checked given what the call gives it, whatever its
   # error: one that propagates is checked as one that can fail, and one
   # that gives nothing still reports what is wrong in it.
@@ -657,11 +657,11 @@ fail "par closures' errors of every kind", "8:28: type `?Int` has no method `abs
 
   sub main()!
     xs = List([1, 2])
-    print(par.map(?xs, |x| x.abs()))
-    print(par.map(?xs, |x| x.abs()!))
+    print(par.map(?xs, |x| x.nope()))
+    print(par.map(?xs, |x| x.nope()!))
     states = [0, 0]
-    print(par.workers(!states, ?xs, |s, x| x.abs()))
-    print(par.map(?xs, |x| print(x.abs())))
+    print(par.workers(!states, ?xs, |s, x| x.nope()))
+    print(par.map(?xs, |x| print(x.nope())))
 
 fail "par closure that propagates reports its own error alone", "16:33: type `?Int` has no method `nope`", errors: 1
   # A closure in error that propagates is checked as one that can fail,

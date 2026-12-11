@@ -1936,7 +1936,7 @@ test "bit methods read through a call's write view", '''
   print(sl(!v, 0).count_ones(), sl(!v, 0).leading_zeros(), sl(!v, 0).not(), sl(!v, 0).swap_bytes())
   f: List[Float] = List()
   !f.push(1.5)
-  print(fs(!f, 0).to_bits(), fs(!f, 0).fraction(), fs(!f, 0).exponent())
+  print(fs(!f, 0).bits(), fs(!f, 0).fraction(), fs(!f, 0).exponent())
 
 test "simd module constant as a field default", "[0, 0, 7, 0]"
   # A field's default may be a module constant that holds a vector: Zig

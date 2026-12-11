@@ -175,6 +175,9 @@ const Fn = struct {
     /// Its marker: `inline` inlines it at every call, `called` and a
     /// body that starts with `rarely` never.
     marker: rig.Marker,
+    /// A method of a type, declared in it (`sema.FrameOwner.member`)
+    /// or outside it (`fun File.name`), not a function of a module.
+    member: bool = false,
     /// Mentioned other than as a callee.
     used_as_value: bool = false,
     /// The functions with a call of it, once for each such call.
@@ -485,6 +488,7 @@ const Pass = struct {
             .pos = o.pos,
             .eligible = eligible,
             .marker = marker,
+            .member = o.member or ir.get(node, .owner) != .nil,
             .size = if (body != .nil) o.ops else 0,
             .drops = o.drops,
             .group = gop.value_ptr.*,
@@ -556,7 +560,14 @@ const Pass = struct {
                 if (sema.memberIn(nom.ctx, fields, name, .data) != null or sema.memberIn(nom.ctx, fields, name, .variant) != null) return;
             }
         };
-        for (self.groups.items[g].members.items) |f| self.fns.items[f].used_as_value = true;
+        // Only a module's member may be a free function: on any other
+        // object (a value, a call's result, a type), the name reaches a
+        // method or a built-in field, never a function of a module.
+        const object = ir.Member.object(e);
+        const of_module = if (c.symbolOf(object)) |id| c.symbols.items[id].kind == .module else false;
+        for (self.groups.items[g].members.items) |f| {
+            if (of_module or self.fns.items[f].member) self.fns.items[f].used_as_value = true;
+        }
     }
 
     /// What the call `fc` of module `module` reaches: the function

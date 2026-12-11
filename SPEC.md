@@ -327,9 +327,14 @@ signedness, and it never panics. A narrower target keeps the low bits; a
 wider one gets the value, sign-extended when the source is signed. It
 takes an integer, not a float: convert a `Float` with `Int(x)` first.
 `Float.from_bits(u)` is the float whose IEEE 754 bits are the unsigned
-integer `u`, a `U64` (a `U32` for `F32`), and `f.to_bits()` reads those
+integer `u`, a `U64` (a `U32` for `F32`), and `f.bits()` reads those
 bits from a float, as the unsigned integer of its size. They convert the
 representation, where `U64(f)` converts the value.
+A number's own value has methods too: `x.abs()` is `x` without its
+sign, of a signed integer type or a float (a float's `-0.0` gives `0.0`;
+an integer type's minimum panics), and a float's `f.floor()`,
+`f.ceil()`, and `f.trunc()` are the whole numbers below it, above it,
+and toward zero, each of self's type.
 `Float.nan()` and `Float.inf()` (also `F32.nan()`, `F32.inf()`) are the
 NaN and the positive infinity; `-Float.inf()` is the negative one.
 `f.fraction()` and `f.exponent()` are what C, Python, and Go call
@@ -343,11 +348,12 @@ sub main()
   big = 5000000000
   print(I32.wrap(big), U8.wrap(-1), U64.wrap(I32(-1)), I8.wrap(U8(200)))
   x = 1.5
-  b = x.to_bits()
+  b = x.bits()
   print(b, Float.from_bits(b), Float.from_bits(0x8000000000000000))
   y: F32 = 1.5
-  print(y.to_bits(), F32.from_bits(0x3FC00000))
+  print(y.bits(), F32.from_bits(0x3FC00000))
   print(x.fraction(), x.exponent(), Float.inf(), -F32.inf(), Float.nan() != Float.nan())
+  print((-7).abs(), (-x).abs(), (-2.5).floor(), x.ceil(), (-2.5).trunc())
 ```
 
 ```output
@@ -355,6 +361,7 @@ sub main()
 4609434218613702656 1.5 -0.0
 1069547520 1.5
 0.75 1 inf -inf true
+7 1.5 -3.0 2.0 -2.0
 ```
 
 ```rig reject
@@ -369,11 +376,11 @@ sub main()
 ```rig reject
 sub main()
   n = 5
-  print(n.to_bits())
+  print(n.bits())
 ```
 
 ```error
-type `Int` has no method `to_bits`
+type `Int` has no method `bits`
 ```
 
 ### Strings
@@ -6200,7 +6207,7 @@ sub main()
 `x.hash()` is a `U64` computed from a value's content, on exactly the
 types `==` compares less a `Float` and what holds one, since `==` calls
 `0.0` and `-0.0` equal and a NaN equal to nothing (hash a float's bits,
-`x.to_bits().hash()`). Values `==` calls equal hash equal: text hashes
+`x.bits().hash()`). Values `==` calls equal hash equal: text hashes
 its bytes whatever its type (`String`, `?String`, `Static`, or a boxed
 String), an optional holding a value hashes as that value, an integer
 as its value, and the rest by their parts, as `==` compares them. The
@@ -14418,12 +14425,12 @@ sub main()
 use std.math
 
 pub fun a() -> Int
-  math.abs(-1)
+  math.gcd(4, 6)
 ```
 
 ```rig file=m/b.rig
 pub fun b() -> Int
-  math.abs(-2)
+  math.gcd(2, 4)
 ```
 
 ```rig reject

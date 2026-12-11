@@ -8139,7 +8139,7 @@ test "review-std-f1", '''
   fun apply2(f: fun(Float) -> Float, x: Float) -> Float
     f(x)
 
-  print(apply(math.sqrt, 16.0), apply2(math.floor, 2.5))
+  print(apply(math.sqrt, 16.0), apply2(math.log2, 4.0))
   g = math.cos
   print(g(0.0))
   h = *|x: Float| math.sqrt(x)

@@ -3367,7 +3367,7 @@ test "slice constant", "[1, 2] [2, 3] [7, 8] limit"
     pub NAME = "limits"
 
 test "std beside local", '''
-  3 -3
+  2 10
   8
 '''
   # A module of the standard library and a module beside the root with the
@@ -3378,12 +3378,12 @@ test "std beside local", '''
   use math as mine
 
   sub main()
-    print(math.abs(-3), mine.abs(-3))
+    print(math.gcd(4, 6), mine.gcd(4, 6))
     print(mine.twice(4))
 
   file "math.rig"
-    pub fun abs(n: Int) -> Int
-      n
+    pub fun gcd(a: Int, b: Int) -> Int
+      a + b
 
     pub fun twice(n: Int) -> Int
       2 * n
@@ -3567,7 +3567,7 @@ test "use alias per file", "1 2"
     use std.math as g
 
     pub fun a() -> Int
-      g.abs(-1)
+      g.gcd(3, 4)
 
   file "m/b.rig"
     use geo as g

@@ -9,14 +9,14 @@
 use std.utf8
 
 # The UTF-16 units of a rune from U+10000 up: a high surrogate `hi` and
-# a low one `lo`, or `REPLACEMENT` twice for a rune that needs no pair.
+# a low one `lo`, or `utf8.replacement` twice for a rune that needs no pair.
 pub obj Pair
   pub hi: Int
   pub lo: Int
 
 # How many units `r` takes, 1 or 2, or `none` when `r` is not a rune: a
 # negative, a surrogate, or past 0x10FFFF. Go's `utf16.RuneLen`.
-pub fun size(r: Int) -> Int?
+pub fun len(r: Int) -> Int?
   return none if r < 0 or r > 0x10FFFF or (r >= 0xD800 and r < 0xE000)
   # 1 below U+10000, 2 from it: arithmetic, so the result is one value
   # and not a choice among constant optionals, which Zig loads from memory.
@@ -38,18 +38,18 @@ pub fun is_high_surrogate(u: Int) -> Bool
 pub fun is_low_surrogate(u: Int) -> Bool
   U64.wrap(u -% 0xDC00) < 0x400
 
-# The rune the pair `hi`, `lo` encodes, or `utf8.REPLACEMENT` when `hi` is
+# The rune the pair `hi`, `lo` encodes, or `utf8.replacement` when `hi` is
 # not a high surrogate or `lo` not a low one. Go's `utf16.DecodeRune`.
-pub fun rune_from_pair(hi: Int, lo: Int) -> Int
+pub fun decode_rune(hi: Int, lo: Int) -> Int
   if hi >= 0xD800 and hi < 0xDC00 and lo >= 0xDC00 and lo < 0xE000
     return ((hi - 0xD800) << 10 | (lo - 0xDC00)) + 0x10000
-  utf8.REPLACEMENT
+  utf8.replacement
 
 # The pair of units that encodes `r`, or `Pair(0xFFFD, 0xFFFD)` when `r`
 # needs no pair: below U+10000, or not a rune. Go's `utf16.EncodeRune`.
-pub fun pair_from_rune(r: Int) -> Pair
+pub fun encode_rune(r: Int) -> Pair
   if r < 0x10000 or r > 0x10FFFF
-    return Pair(hi: utf8.REPLACEMENT, lo: utf8.REPLACEMENT)
+    return Pair(hi: utf8.replacement, lo: utf8.replacement)
   v = r - 0x10000
   Pair(hi: 0xD800 + (v >> 10), lo: 0xDC00 + (v & 0x3FF))
 
@@ -77,7 +77,7 @@ pub fun byte_index(s: ?String, units: Int) -> Int
       n += j - i
       i = j
     else
-      k = utf8.rune_after(s, i).size
+      k = utf8.rune_at(s, i).size
       i += k
       n += 2 if k == 4 else 1
   i

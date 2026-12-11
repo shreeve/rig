@@ -82,7 +82,7 @@ no method `len` on type `Static`; `len` is a field: write `s.len`
 ```
 
 There is a third measuring word, `size`, for how much space one thing
-takes: `utf8.size(r)` is the bytes a rune needs. So `len` is a stored
+takes: `utf8.len(r)` is the bytes a rune needs. So `len` is a stored
 count of elements, `count` is found by scanning, and `size` is the
 space of one thing. No word means two things.
 
@@ -328,8 +328,8 @@ as in Go. So the chars of any text tile it: their sizes add up to
 
 ## Runes and units
 
-`std.utf8` reads and writes runes. A rune is a plain `Int`, and `size`
-is how many bytes it takes:
+`std.utf8` reads and writes runes. A rune is a plain `Int`, and
+`utf8.len` is how many bytes it takes:
 
 ```rig
 use std.utf8
@@ -337,11 +337,11 @@ use std.utf8
 sub main()
   s = "h\u{e9}\u{1f600}"
   for r in s.runes()
-    print(r, utf8.size(r))
-  d = utf8.rune_after(s, 1)
-  print(d.rune, d.size, utf8.rune_after(s, 1 + d.size).size)
+    print(r, utf8.len(r))
+  d = utf8.rune_at(s, 1)
+  print(d.rune, d.size, utf8.rune_at(s, 1 + d.size).size)
   bad = "a\xffb"
-  print(utf8.is_valid(s), utf8.is_valid(bad), utf8.rune_count(bad), utf8.rune_after(bad, 1).rune)
+  print(utf8.is_valid(s), utf8.is_valid(bad), utf8.rune_count(bad), utf8.rune_at(bad, 1).rune)
 ```
 
 ```output
@@ -352,7 +352,7 @@ sub main()
 true false 3 65533
 ```
 
-`rune_after(s, i)` reads the rune that starts at byte `i` and returns
+`rune_at(s, i)` reads the rune that starts at byte `i` and returns
 a `Decoded`, which holds the `rune` and the `size` in bytes it took.
 Add the size to `i` to step to the next one. Invalid input never stops
 a reader: the stray `\xff` reads as U+FFFD (65533), one byte wide, so a

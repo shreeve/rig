@@ -1507,7 +1507,7 @@ sub main()
   put(!out, 0x263A)
   !out.append_rune(0xE9)
   for r in ?out.runes()
-    print(r, utf8.size(r) ?? 0)
+    print(r, utf8.len(r) ?? 0)
   print(text.cut(?s, ",") != none)
 EOF
 cat >r10/drop.rig <<'EOF'
@@ -1756,3 +1756,134 @@ expect_has "$out12" "MANUAL r12/user.rig:5: \`.put_new()\` is \`.put_if_absent()
 expect_eq "$(grep -c "r12/own.rig:\(4\|8\|11\):" <<<"$out12")" "0" "no note at a declaration"
 (cd r12 && "$RIG" run own.rig) >run-own12.txt 2>&1 || fail "r12/own.rig: $(cat run-own12.txt)"
 expect_eq "$(cat run-own12.txt)" "true 3 4" "the own program runs as written"
+
+# Round thirteen: number and rune names. `math.abs(x)` is `x.abs()`, and
+# `math.floor(x)`, `ceil`, and `trunc` are a float's methods, a
+# receiver that is not a name, a literal, or a chain put in parentheses
+# (`(a - b).abs()`, `(-x).abs()`, `(-3).abs()`) and an integer literal
+# made a Float (`Float(3).floor()`); `.to_bits()` is `.bits()` on any
+# receiver, MANUAL in a program that declares its own; the members of
+# std.math, std.utf8, std.utf16, and std.unicode are renamed, through an
+# alias too, and `utf8.RUNE_SELF` is the literal `0x80`. A `use std.math`
+# still read stays; one nothing reads goes.
+mkdir -p r13
+cat >r13/nums.rig <<'EOF'
+use std.math
+use std.unicode
+use std.utf16 as u16
+use std.utf8
+
+fun f(x: Float) -> Float
+  x * 2.0
+
+sub main()
+  x = -2.5
+  a = 3
+  b = 5
+  xs = [-4, 2]
+  print(math.abs(a - b), math.abs(-x), math.abs(-3), math.abs(x), math.abs(xs[0]), math.abs(f(x)), -math.abs(x))
+  print(math.floor(x), math.ceil(2.5), math.trunc(-3), math.floor(3), math.floor(x * 2.0), math.abs(I8(-3)))
+  print(math.floor(
+    x), math.gcd(4, 6))
+  print(math.PI > 3.14, math.E < 2.72, math.ln(1.0))
+  print(x.to_bits(), f(x).to_bits(), (x + 1.0).to_bits(), "math.abs(x)")
+  # math.abs(x) in a comment stays
+  s = "a\u{e9}"
+  d = utf8.rune_after(s, 1)
+  print(d.rune, d.size, utf8.size(0xE9), u16.size(0x1F600), utf8.REPLACEMENT, a < utf8.RUNE_SELF)
+  p = u16.pair_from_rune(0x1F600)
+  print(u16.rune_from_pair(p.hi, p.lo), unicode.VERSION, unicode.ID_VERSION)
+EOF
+cat >want-nums.rig <<'EOF'
+use std.math
+use std.unicode
+use std.utf16 as u16
+use std.utf8
+
+fun f(x: Float) -> Float
+  x * 2.0
+
+sub main()
+  x = -2.5
+  a = 3
+  b = 5
+  xs = [-4, 2]
+  print((a - b).abs(), (-x).abs(), (-3).abs(), x.abs(), xs[0].abs(), f(x).abs(), -x.abs())
+  print(x.floor(), 2.5.ceil(), Float(-3).trunc(), Float(3).floor(), (x * 2.0).floor(), I8(-3).abs())
+  print(x.floor(), math.gcd(4, 6))
+  print(math.pi > 3.14, math.e < 2.72, math.log(1.0))
+  print(x.bits(), f(x).bits(), (x + 1.0).bits(), "math.abs(x)")
+  # math.abs(x) in a comment stays
+  s = "a\u{e9}"
+  d = utf8.rune_at(s, 1)
+  print(d.rune, d.size, utf8.len(0xE9), u16.len(0x1F600), utf8.replacement, a < 0x80)
+  p = u16.encode_rune(0x1F600)
+  print(u16.decode_rune(p.hi, p.lo), unicode.version, unicode.id_version)
+EOF
+cat >r13/keep.rig <<'EOF'
+use std.math
+
+sub main()
+  x = 1.5
+  print(math.PI > 3.14, math.E < 2.72, math.ln(1.0), math.abs(x))  # migrate: keep
+EOF
+cp r13/keep.rig want-keep13.rig
+cat >r13/drop.rig <<'EOF'
+use std.math as m
+
+sub main()
+  x = 2.5
+  print(m.abs(-x), m.floor(x))
+EOF
+cat >want-drop13.rig <<'EOF'
+sub main()
+  x = 2.5
+  print((-x).abs(), x.floor())
+EOF
+cat >r13/manual.rig <<'EOF'
+use std.math
+use std.utf8.RUNE_SELF
+
+obj Cell
+  v: Float
+
+  fun to_bits(?@) -> Int
+    1
+
+sub main()
+  g = math.abs
+  c = Cell(v: 1.5)
+  print(c.to_bits(), c.v.to_bits())
+EOF
+cp r13/manual.rig want-manual13.rig
+cat >r13/check.rig <<'EOF'
+use std.utf8
+
+fun f(utf8: Int) -> Int
+  utf8 + 1
+
+sub main()
+  print(f(1) < utf8.RUNE_SELF)
+EOF
+out13=$(python3 "$M" --apply r13 2>&1)
+cmp -s r13/nums.rig want-nums.rig || fail "r13/nums.rig: $(diff r13/nums.rig want-nums.rig)"
+cmp -s r13/drop.rig want-drop13.rig || fail "r13/drop.rig: $(diff r13/drop.rig want-drop13.rig)"
+cmp -s r13/keep.rig want-keep13.rig || fail "r13/keep.rig: $(diff r13/keep.rig want-keep13.rig)"
+cmp -s r13/manual.rig want-manual13.rig || fail "r13/manual.rig: $(diff r13/manual.rig want-manual13.rig)"
+expect_has "$out13" "MANUAL r13/manual.rig:2: \`use std.utf8.RUNE_SELF\` names no module, and \`RUNE_SELF\` is gone: write \`0x80\`" "a use of RUNE_SELF"
+expect_has "$out13" "MANUAL r13/manual.rig:11: \`math.abs\` is a method of its first argument now, \`x.abs(...)\`: call it so" "a function value"
+expect_eq "$(grep -c "MANUAL r13/manual.rig:13: \`.to_bits()\` is \`.bits()\` on std's types, and this program declares a \`to_bits\` of its own" <<<"$out13")" "2" "both calls on the line of an own to_bits"
+expect_has "$out13" "CHECK r13/check.rig:7: \`0x80\` is std's \`utf8.RUNE_SELF\` only where no local or parameter \`utf8\` is in scope" "a parameter named utf8"
+expect_has "$(cat r13/check.rig)" "  print(f(1) < 0x80)" "RUNE_SELF written as its literal"
+(cd r13 && "$RIG" run nums.rig) >run-nums13.txt 2>&1 || fail "r13/nums.rig: $(cat run-nums13.txt)"
+expect_eq "$(cat run-nums13.txt)" "2 2.5 3 2.5 4 5.0 -2.5
+-3.0 3.0 -3.0 3.0 -5.0 3
+-3.0 2
+true true 0.0
+13836183955189006336 13840687554816376832 13832806255468478464 math.abs(x)
+233 2 2 2 65533 true
+128512 17.0.0 15.1.0" "the migrated numbers program"
+(cd r13 && "$RIG" run drop.rig) >run-drop13.txt 2>&1 || fail "r13/drop.rig: $(cat run-drop13.txt)"
+expect_eq "$(cat run-drop13.txt)" "2.5 2.0" "the migrated drop program"
+again13=$(python3 "$M" r13 2>&1 | grep -v "^MANUAL\|^CHECK")
+expect_eq "$again13" "0 files would change" "a second run over round thirteen changes nothing"

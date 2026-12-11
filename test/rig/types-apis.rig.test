@@ -463,12 +463,12 @@ test "apis std bounds", '''
   a
 '''
   # std takes bounds: `sort` takes `T: Ord`, as the built-in `max`
-  # does, `contains` takes `T: Eq`, `math.abs` takes
-  # `T: Signed`, and `sort_by` sorts by a key that provides
+  # does, `contains` takes `T: Eq`, `math.pow` takes
+  # `T: Copy + Num`, and `sort_by` sorts by a key that provides
   # `Ord`.
 
-  use std.sort
   use std.math
+  use std.sort
 
   obj Player
     name: ?String
@@ -480,7 +480,7 @@ test "apis std bounds", '''
   sub main()
     xs = [3, 1, 2]
     !xs.sort()
-    print(xs, sort.search(?xs, 2), xs.contains(3), math.abs(-4))
+    print(xs, sort.search(?xs, 2), xs.contains(3), math.pow(2, 2))
     ps = [Player(name: "bob", score: 9), Player(name: "ann", score: 7)]
     !ps.sort_by(|p| p.score)
     print(ps[0].name, max(-1, 3))
@@ -488,12 +488,12 @@ test "apis std bounds", '''
     !names.sort()
     print(names[0])
 
-fail "apis std unsigned abs", "`math.abs[U8]` cannot use `T = U8`: `U8` is no signed number"
-  # `math.abs` takes `T: Signed`.
+fail "apis std pow of text", "`math.pow[Static]` cannot use `T = Static`: `Static` is no number"
+  # `math.pow` takes `T: Copy + Num`.
 
   use std.math
 
-  print(math.abs(U8(3)))
+  print(math.pow("a", "b"))
 
 # APIs of a program's own (docs/design/apis.md, Stage 3): declarations,
 # headers, additions, and conformance. A call through a bound comes with

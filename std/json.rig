@@ -896,7 +896,7 @@ type Block = Simd[U8, 16]
 # 0x80 or more, or -1 when the bytes there are not one (RFC 3629, as
 # std.utf8 reads it). The commonest sequence in CJK text, three bytes,
 # 1110xxxx 10xxxxxx 10xxxxxx, takes one U32 read; a first byte of E0 or
-# ED narrows the second byte's range, so those go to `utf8.rune_after`,
+# ED narrows the second byte's range, so those go to `utf8.rune_at`,
 # with every other sequence.
 fun utf8_end(s: ?String, at: Int) -> Int
   if at + 4 <= s.len
@@ -904,7 +904,7 @@ fun utf8_end(s: ?String, at: Int) -> Int
     lead = w & 0xFF
     if w & 0xC0C0F0 == 0x8080E0 and lead != 0xE0 and lead != 0xED
       return at + 3
-  n = utf8.rune_after(s, at).size
+  n = utf8.rune_at(s, at).size
   return -1 if n == 1
   at + n
 

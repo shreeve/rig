@@ -43,7 +43,7 @@ pub inline fn decl(comptime d: Decl) *const [6 + @tagName(d).len:0]u8 {
 /// The runtime declarations emitted code may name, each spelled as the
 /// runtime declares it.
 pub const Name = enum {
-    actor, actorCall, actorSpawn, actorSupervised, addIf, addProven, afterArm,
+    abs, actor, actorCall, actorSpawn, actorSupervised, addIf, addProven, afterArm,
     ApiBox, ApiHolding, ApiShared, ApiView, ApiWeak, argsWithSlot,
     arrayIntoIter, at, atProven, Box, chan, cloneAs, cloneErased,
     clampOf, cloneOptional, cloneValue, Closure, codeView, cold, compare, copiedOut,

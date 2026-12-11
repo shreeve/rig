@@ -1,10 +1,10 @@
 # std.utf8 against Zig's std.unicode, built with --release: every code
 # point is written by `append_rune` as Zig encodes it, in `size` bytes,
-# and read back by `rune_after`, `rune_before`, and `rune_size`, and
+# and read back by `rune_at`, `rune_before`, and `rune_size`, and
 # neither Zig nor `size` encodes a surrogate or anything past
 # U+10FFFF; every string of one to three bytes, and every four-byte one
 # from a first byte of 0xC0 or more whose last byte is an edge of the
-# continuation range, is read at 0 by `rune_size` and `rune_after` as
+# continuation range, is read at 0 by `rune_size` and `rune_at` as
 # Zig's decoder reads it. `RIG_STD` adds the reference, `std.utf8ref`.
 # The case `utf8 zig` (test/rig/std-utf8-zig.rig.test) checks every code
 # point and a sample of the strings against Zig's results, recorded by
@@ -80,28 +80,28 @@ fun code_points() -> Int
   c = 0
   while c <= 0x10FFFF : c += 1
     if c >= 0xD800 and c <= 0xDFFF
-      if utf8ref.encodes(c, "") or utf8.size(c) != none
+      if utf8ref.encodes(c, "") or utf8.len(c) != none
         bad += 1
       continue
     !out.clear()
     !out.append_rune(c)
     n = out.len
-    r = utf8.rune_after(?out, 0)
+    r = utf8.rune_at(?out, 0)
     b = utf8.rune_before(?out, n)
-    if not utf8ref.encodes(c, ?out) or r.rune != c or r.size != n or b.rune != c or b.size != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.size(c) ?? 0) != n
+    if not utf8ref.encodes(c, ?out) or r.rune != c or r.size != n or b.rune != c or b.size != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.len(c) ?? 0) != n
       bad += 1
-  if utf8ref.encodes(0x110000, "") or utf8.size(0x110000) != none or utf8.size(-1) != none
+  if utf8ref.encodes(0x110000, "") or utf8.len(0x110000) != none or utf8.len(-1) != none
     bad += 1
   bad
 
 # Whether std.utf8 reads `s` at 0 as Zig does: the same size, and Zig's
-# code point, or `REPLACEMENT` of size 1 where Zig decodes none.
+# code point, or `utf8.replacement` of size 1 where Zig decodes none.
 fun agrees(s: ?String) -> Bool
   e = utf8ref.end(s, 0)
   return false if (utf8.rune_size(s, 0) ?? -1) != e
-  r = utf8.rune_after(s, 0)
+  r = utf8.rune_at(s, 0)
   if e < 0
-    return r.rune == utf8.REPLACEMENT and r.size == 1
+    return r.rune == utf8.replacement and r.size == 1
   r.rune == utf8ref.code(s, 0) and r.size == e
 
 # Sets `s` to the bytes of `b`.

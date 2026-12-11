@@ -10,8 +10,8 @@ source "$ROOT/test/cli/_lib.sh"
 
 version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$ROOT/tools/gen-unicode.py")
 id_version=$(sed -n 's/^ID_VERSION = "\(.*\)"$/\1/p' "$ROOT/tools/gen-unicode.py")
-expect_has "$(cat "$ROOT/std/unicode.rig")" "pub VERSION = \"$version\"" "std.unicode.VERSION"
-expect_has "$(cat "$ROOT/std/unicode.rig")" "pub ID_VERSION = \"$id_version\"" "std.unicode.ID_VERSION"
+expect_has "$(cat "$ROOT/std/unicode.rig")" "pub version = \"$version\"" "std.unicode.version"
+expect_has "$(cat "$ROOT/std/unicode.rig")" "pub id_version = \"$id_version\"" "std.unicode.id_version"
 expect_has "$(cat "$ROOT/std/unicode_tables.zig")" "pub const version = \"$id_version\";" "identifier table version"
 expect_has "$(cat "$ROOT/std/char_tables.zig")" "pub const version = \"$version\";" "char table version"
 expect_has "$(cat "$ROOT/std/width_tables.zig")" "pub const version = \"$version\";" "width table version"

@@ -1011,9 +1011,10 @@ pub fn pushVector(self: *Checker, callee: Sexp, pos: u32, args: []const Sexp) Er
 /// integer.
 pub fn bitCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
     const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return null;
+    // `f.bits()` of a float; a mask's are `simdCall`'s.
+    if (op == .bits) return toBitsCall(self, callee, obj, obj_ty, sema.unwrapViews(self.ctx, obj_ty), method, pos, args);
     if (!op.isBits()) return null;
     const value = sema.unwrapViews(self.ctx, obj_ty);
-    if (op == .to_bits) return toBitsCall(self, callee, obj, obj_ty, value, method, pos, args);
     if (op == .fraction or op == .exponent) return frexpCall(self, callee, obj, obj_ty, value, op, method, pos, args);
     // `v.not()` of a vector: lane by lane, of integer or `Bool` lanes.
     // A mask's bits are counted as `bits()`'s.
@@ -1041,9 +1042,11 @@ pub fn bitCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: 
     return result;
 }
 
-/// `f.to_bits()`: the IEEE bits of a float as the unsigned integer of
+/// `f.bits()`: the IEEE bits of a float as the unsigned integer of
 /// its width. Null when self is not a float.
-pub fn toBitsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, value: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+pub fn toBitsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, given: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    const value = if (given == self.t().float_literal_id) self.t().float_id else given;
+    if (given == self.t().float_literal_id) try ViewCheck.recordLiteralType(self, obj, value);
     const info = switch (self.ctx.types.get(value)) {
         .float => |f| f,
         else => return null,
@@ -1056,8 +1059,47 @@ pub fn toBitsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, value
         try CallCheck.synthArgs(self, args);
     }
     try noteCallee(self, .{ .params = try self.ctx.dupeIds(&.{value}), .returns = result, .is_sub = false });
-    try self.ctx.record(.elem_calls, callee, .{ .op = .to_bits, .elem = result, .num = value });
+    try self.ctx.record(.elem_calls, callee, .{ .op = .bits, .elem = result, .num = value });
     return result;
+}
+
+/// A number's own value: `x.abs()`, the magnitude of a signed integer
+/// or a float (a float's `-0.0` gives `0.0`, and an integer type's
+/// minimum panics, its magnitude past the type's range); and a float's
+/// `x.floor()`, `x.ceil()`, and `x.trunc()`, the whole number below it,
+/// above it, and toward zero (`trunc(-0.5)` is `-0.0`). Each gives
+/// self's type. Null when `method` is none of them or self is no
+/// number.
+pub fn numberCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return null;
+    if (!op.isNumber()) return null;
+    var value = sema.unwrapViews(self.ctx, obj_ty);
+    if (value == self.t().float_literal_id) {
+        value = self.t().float_id;
+        try ViewCheck.recordLiteralType(self, obj, value);
+    } else if (value == self.t().int_literal_id) {
+        if (op != .abs) return try CallCheck.badCall(self, args, pos, "`{s}` is a method of a float, and `{s}` is of type `Int`: write `Float({s}).{s}()`", .{ method, try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method });
+        try ViewCheck.defaultIntLiteral(self, obj);
+        value = self.t().int_id;
+    }
+    switch (self.ctx.types.get(value)) {
+        .float => {},
+        .int => |info| {
+            const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj));
+            if (op != .abs) return try CallCheck.badCall(self, args, pos, "`{s}` is a method of a float, and `{s}` is of type `{s}`: write `Float({s}).{s}()`", .{ method, shown, try self.tyName(value), shown, method });
+            if (!info.signed) return try CallCheck.badCall(self, args, pos, "`abs` is a method of a signed integer or a float, and `{s}` is of type `{s}`", .{ shown, try self.tyName(value) });
+        },
+        else => return null,
+    }
+    if (ViewCheck.isSelfSigil(self, obj)) try ViewCheck.misplacedSigil(self, obj, method, "does not consume `self`");
+    _ = try ViewCheck.readThrough(self, obj, obj_ty, value);
+    if (args.len > 0) {
+        try self.err(pos, "`{s}` takes no arguments; got {d}", .{ method, args.len });
+        try CallCheck.synthArgs(self, args);
+    }
+    try noteCallee(self, .{ .params = try self.ctx.dupeIds(&.{value}), .returns = value, .is_sub = false });
+    try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = value, .num = value });
+    return value;
 }
 
 /// `x.hash()`: a `U64` of the value `x` reaches, on exactly the
@@ -3269,7 +3311,7 @@ pub fn misreachedWrite(self: *Checker, sigil: ?Sexp, place: Sexp, method: []cons
 /// has no elements.
 pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
     const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return null;
-    if (op.isBits() or op.isSimd() or op.isTypeFn() or op.isFloat() or op == .hash or op == .order) return null;
+    if (op.isBits() or op.isSimd() or op.isTypeFn() or op.isFloat() or op.isNumber() or op == .hash or op == .order) return null;
     const peeled = sema.unwrapViews(self.ctx, obj_ty);
     var len: ?u64 = null;
     const elem: TypeId = switch (self.ctx.types.get(peeled)) {
@@ -3304,14 +3346,14 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
         .copy => "one argument, the `[]T` to copy from",
         .fill => "one argument, the value for every element",
         .swap => "two arguments, the indexes of the elements to swap",
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .to_bits, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
     }, args.len, if (args.len == 1) "" else "s" });
     const recv = try self.ctx.intern(.{ .write_view = peeled });
     const params: []const TypeId = switch (op) {
         .copy => &.{ recv, try self.ctx.intern(.{ .slice = .{ .elem = elem } }) },
         .fill => &.{ recv, elem },
         .swap => &.{ recv, self.t().int_id, self.t().int_id },
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .to_bits, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
     };
     try noteCallee(self, .{ .params = try self.ctx.dupeIds(params), .returns = self.t().void_id, .is_sub = true });
     try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = elem });
@@ -3326,7 +3368,7 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
         },
         .fill => try ViewCheck.checkExpr(self, args[0], params[1]),
         .swap => for (args) |a| try checkIndexArg(self, a, len),
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .to_bits, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
     }
     return self.t().void_id;
 }

@@ -151,7 +151,7 @@ each part.
 | utf8.rune_count and utf16.unit_count count runes in 64-byte SIMD blocks, validating in the same pass | rune_count on non-ASCII text 2664 us to 225 us | `std/utf8.rig` `rune_count` | [#193](https://github.com/shreeve/rig/pull/193) |
 | Adds utf8.ascii_end, which finds the first non-ASCII byte by SIMD blocks; is_valid and byte_index use it | hit 129-256 bytes: 47.8 ns to 4.2 ns per call | `std/utf8.rig` `ascii_end` | [#193](https://github.com/shreeve/rig/pull/193) |
 | Grapheme tables and decoder are reshaped so the safety checks are provable and removed from hot paths | Latin 11% faster, CJK 11% faster, emoji 6% faster | `std/char.zig` `walk` | [#178](https://github.com/shreeve/rig/pull/178) |
-| text.edit_distance reads runes with the new utf8.rune_after decoder instead of a Zig one | edit_distance 2.8x fewer cycles over identifier pairs | `std/text.rig` `edit_distance` | [#170](https://github.com/shreeve/rig/pull/170) |
+| text.edit_distance reads runes with the new utf8.rune_at decoder instead of a Zig one | edit_distance 2.8x fewer cycles over identifier pairs | `std/text.rig` `edit_distance` | [#170](https://github.com/shreeve/rig/pull/170) |
 | String push with keep: stores a whole block with one unaligned store and keeps k bytes; std.json escapes use it | gsoc-2018 4% faster on Mac | `src/runtime.zig` `pushKeep` | [#150](https://github.com/shreeve/rig/pull/150) |
 
 ## JSON

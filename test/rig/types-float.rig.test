@@ -127,9 +127,7 @@ code "float min emit", "rig.floatMin(@as(f64, x), @as(f64, @as(f64, 2.0)))", "ri
 test "num bound compares", "2.5 3 2.5 3 true"
   # A `T: Num` (or `Integer`, or `Signed`, which imply it) is compared
   # with `<`, `<=`, `>`, and `>=`, as a number is: IEEE 754's order for
-  # a float. `math.abs` takes `T: Signed` and so takes a `Float`.
-
-  use std.math
+  # a float, and `Signed` takes a `Float`.
 
   fun larger[T: Num](a: T, b: T) -> T
     b if a < b else a
@@ -137,7 +135,7 @@ test "num bound compares", "2.5 3 2.5 3 true"
   pub fun magnitude[T: Signed](x: T) -> T
     x if x >= 0 else -x
 
-  print(larger(1.5, 2.5), larger(3, 2), magnitude(-2.5), math.abs(-3), not (larger(Float.nan(), 1.0) < 0.0))
+  print(larger(1.5, 2.5), larger(3, 2), magnitude(-2.5), (-3).abs(), not (larger(Float.nan(), 1.0) < 0.0))
 
 fail "num bound gives no order method", "2:5: `T` is bounded by `Num`, which gives no method `order`"
   fun cmp[T: Num](a: T, b: T) -> Order
@@ -292,7 +290,7 @@ test "a large float literal near a tie, with few places, is the nearest float", 
   # 2^99 + 2^75, half-way between two F32s, and 1e-5 more: only five
   # places, but large enough that f128 rounds it onto the tie.
   x: F32 = 63382533789304656370551331225600001e-5
-  print(x.to_bits(), x > 633825337893046563705513312256.0)
+  print(x.bits(), x > 633825337893046563705513312256.0)
 
 test "a float literal beside a type parameter's value is of that type", "true false true false true true false true true true"
   # As beside an F32 or a Float, in a comparison, beside an optional, in
