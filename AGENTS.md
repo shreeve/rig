@@ -320,12 +320,9 @@ Machine-specific practice (the owner's machines):
   (`zig build`), which a timing slot pauses and resumes; pup has no
   swarm or rip, so Rig's suite does not run there, and test/rig.rip,
   where it does, stops with 75 while a board slot is open or waits.
-  On the Mac and burst, mete pools the suite's work: the Mac's pool has
-  8 tokens and no pinning, and the suite runs there as
-  `swarm test/rig.rip -w 8 -q`; on burst as
-  `RIG_UNIT_LAUNCHER="mete run -l rig:unit -t 5m --" swarm test/rig.rip
-  -w 94 -q`, and a build as `mete run -l rig:build -t 30m -- zig build
-  -j1`. Where `mete` is on `PATH` and the first line of its status
+  On the Mac and burst, mete pools the suite's work: on the Mac the suite
+  runs as `swarm test/rig.rip -w 8 -q`; on burst, `tools/burst-core`
+  runs it at a commit (below). Where `mete` is on `PATH` and the first line of its status
   starts `pool: running`, the runner uses that launcher unset;
   `RIG_UNIT_LAUNCHER=""` forces plain runs (docs/internals/tests.md). Every command test/rig.rip and tools/baseline start
   runs with none of git's variables that name a repository, so a script
@@ -357,8 +354,18 @@ Machine-specific practice (the owner's machines):
   the Rig under test in its own folder. Never pause a running job
   (SIGSTOP) that has a timeout: it is killed the moment it resumes.
 - **The Mac:** suites run through mete, with `-w 8`.
-- **burst** is billed by the minute: use it in short bursts, and shut it
-  down (`sudo -n shutdown -h now`) when nothing runs on it.
+- **burst** (`ssh burst`) is a 96-CPU x86-64 Linux VM, shared, and
+  billed by the minute: use it in short bursts, for correctness only,
+  never timing; it powers off when mete has had no task for 10 minutes.
+  `ssh burst bash -s SHA [AREA...] < tools/burst-core` runs the core
+  suite there at a pushed commit: a fresh clone of Rig and of Trig's
+  main (for the oracle) on burst's ZFS, the build and every job through
+  mete, deaths rerun alone, then the folder deleted; it ends `GREEN` or
+  lists what died twice (`cli.pup_slot`, whose process states race on
+  a loaded shared machine, is listed apart and not counted). burst's bun, rip, and swarm are in
+  `~/.bun/bin`, which a plain ssh command's `PATH` lacks. Work there
+  only on its ZFS mounts (`~/cpuq/worktrees`, `~/cpuq-spill`,
+  `~/.cache`); its root disk is small.
 - **One session per worktree and branch.** A session never rebases,
   pushes to, or merges another live session's branch; it asks that
   session, or waits.

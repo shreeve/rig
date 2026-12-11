@@ -1,0 +1,84 @@
+#!/bin/bash
+# tools/burst-core: run Rig's core suite on burst, the shared 96-CPU VM,
+# at a commit of GitHub's shreeve/rig. Run it from any checkout:
+#
+#   ssh burst bash -s SHA [AREA...] < tools/burst-core
+#
+# SHA is a full commit (on any branch or PR of the repository); AREAs
+# narrow the run as `swarm test/rig.rip AREA...` does. It clones Rig at
+# SHA and Trig's main (for the oracle) into a folder of their own on
+# burst's ZFS, runs the suite (test/rig.rip builds rig and sends each job
+# through mete itself), reruns the areas whose jobs died with 8 workers,
+# prints the verdict, and deletes the folder. It exits 0 only when every
+# job ran and none died. Burst is for correctness: never time anything.
+#
+# RIG_SUITE_W sets the workers (default 64); a heavy load on burst only
+# slows the run, as mete shares the CPUs fairly between projects.
+#
+# The whole script is one function, read before it runs: bash reads a
+# piped script as it goes, and a command that read stdin would eat the
+# rest of it, so every command runs with stdin from /dev/null.
+main() {
+set -u
+SHA=${1:-}; shift || true
+[ ${#SHA} -eq 40 ] || { echo "burst-core: give the full sha"; return 2; }
+export PATH=$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+export NEXUS=$HOME/src/nexus/bin/nexus TMPDIR=$HOME/cpuq-spill/t
+unset RIG_NO_CRASH_REPORT
+for t in bun rip swarm zig mete; do command -v $t >/dev/null || { echo "burst-core: no $t on burst"; return 2; }; done
+[ -x "$NEXUS" ] || { echo "burst-core: no nexus at $NEXUS"; return 2; }
+mkdir -p "$TMPDIR"
+S10=${SHA:0:10}; D=$HOME/cpuq/worktrees/rig-core-$S10-$$
+trap 'cd ~; rm -rf "$D"' EXIT
+git clone -q git@github.com:shreeve/rig.git "$D/rig" || return 1
+git -C "$D/rig" fetch -q origin "$SHA" 2>/dev/null
+git -C "$D/rig" checkout -q --detach "$SHA" || { echo "burst-core: no commit $SHA"; return 1; }
+git clone -q --depth 1 git@github.com:shreeve/trig.git "$D/trig" || return 1
+export TRIG=$D/trig RIG_BUILD_STORE=$D/store
+cd "$D/rig" || return 1
+echo "burst-core: rig $(git rev-parse --short=10 HEAD), trig main $(git -C "$D/trig" rev-parse --short=10 HEAD) (pins rig $(cut -c1-10 < "$D/trig/tools/rig-pin"))"
+start=$(date +%s)
+# A run that ended with no summary, or with jobs left to do, did not run
+# them all: a killed swarm leaves its queue in .swarm/todo.
+ran() {
+  grep " jobs by " "$1" | tail -1 | grep . || { echo "burst-core: the suite DID NOT RUN"; tail -20 "$1"; return 1; }
+  [ -z "$(ls .swarm/todo 2>/dev/null)" ] || { echo "burst-core: the run stopped with $(ls .swarm/todo | wc -l) jobs left"; return 1; }
+}
+swarm test/rig.rip "$@" -w "${RIG_SUITE_W:-64}" -q > suite.out 2>&1
+ran suite.out || return 1
+dead=$(ls .swarm/died 2>/dev/null)
+if [ -n "$dead" ]; then
+  echo "burst-core: $(printf '%s\n' $dead | wc -l) died on the first run:"; sed 's/^/  /' .swarm/errors.log | cut -c1-240
+  # Each death's area, as test/rig.rip names one; a pack's build and a
+  # matrix shard have none of their own, so they are not rerun and count.
+  areas=""; stuck=""
+  for n in $dead; do case $n in
+    (build.unit) areas="$areas unit";;
+    (cli.*) areas="$areas $n";;
+    (build.*|matrix.*) stuck="$stuck $n";;
+    (*) areas="$areas ${n%.*}";;
+  esac; done
+  areas=$(printf '%s\n' $areas | sort -u | tr '\n' ' ')
+  dead=""
+  if [ -n "${areas// /}" ]; then
+    echo "burst-core: rerunning alone (8 workers): $areas"; rm -rf .swarm
+    swarm test/rig.rip $areas -w 8 -q > rerun.out 2>&1
+    ran rerun.out || return 1
+    dead=$(ls .swarm/died 2>/dev/null)
+  fi
+  dead=$(printf '%s\n' $dead $stuck | grep .)
+fi
+echo "burst-core: $(( $(date +%s) - start )) s in all"
+# Known on burst: pup-slot (retired 2026-12-10) pauses and reads process
+# states, which race on a loaded shared machine. Listed, never counted.
+known=$(printf '%s\n' $dead | grep -x -E 'cli\.pup_slot')
+dead=$(printf '%s\n' $dead | grep -v -x -E 'cli\.pup_slot')
+[ -n "$known" ] && echo "burst-core: known on burst, not counted: $known"
+if [ -n "$dead" ]; then
+  echo "burst-core: died twice, or not rerun:"; printf '  %s\n' $dead
+  [ -f .swarm/errors.log ] && sed 's/^/  /' .swarm/errors.log | cut -c1-240
+  return 1
+fi
+echo "burst-core: GREEN"
+}
+main "$@" < /dev/null

@@ -174,14 +174,15 @@ time goes to `.swarm/times`. On the Mac and burst it runs through
 mete, which pools the work: the Mac's pool has 8 tokens and no pinning,
 so `swarm test/rig.rip -w 8 -q` there (pup's pool, one token pinned to
 each E-core, takes the suite where swarm is installed; pup has none
-today), and on burst
-`RIG_UNIT_LAUNCHER="mete run -l rig:unit -t 5m --" swarm test/rig.rip
--w 94 -q`, run plainly on burst, with a build as
-`mete run -l rig:build -t 30m -- zig build -j1`.
+today), and on burst `swarm test/rig.rip -w 64 -q`, run plainly there:
+`ssh burst bash -s SHA < tools/burst-core` runs it at a pushed commit,
+in a fresh clone (AGENTS.md, "burst").
 `RIG_UNIT_LAUNCHER` names the pool: its words start each command a case
 runs, the pack compiles among them, and the build of `rig` (which takes
-a later `-t 30m` in place of the launcher's own limit); all build at
-`-j1`, as a pooled task holds one CPU. Unset, it is that same mete
+a later `-t 30m` in place of the launcher's own limit). The build of
+`rig` and the unit tests takes `-j1` under a mete before 0.6.0, whose
+task holds one CPU, and Zig's own jobs under mete 0.6.0 and later, which
+shares the CPUs between projects. Unset, it is that same mete
 launcher where `mete` is on `PATH` and the first line of `mete status`
 starts with `pool: running` (asked once per run); set but empty, it
 forces plain runs. On pup a timing slot (`tools/pup-slot`) never pauses a
