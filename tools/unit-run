@@ -4,8 +4,8 @@
 # open-file limit and these binaries need it: the scheduler's socket
 # tests open 400 descriptors, more than a shell's 256. On a shared
 # machine the build is one task and the run another (AGENTS.md, "pup"):
-#   mete run -l rig:unit-build -t 20m -- zig build test-bin -j1
-#   mete run -l rig:unit --hold 4 -t 30m -- tools/unit-run
+#   mete run -l rig:unit-build -t 20m -- zig build test-bin
+#   mete run -l rig:unit -t 30m -- tools/unit-run
 set -e
 cd "$(dirname "$0")/.."
 ulimit -n "$(ulimit -H -n)" 2>/dev/null || ulimit -n 4096
