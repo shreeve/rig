@@ -328,8 +328,8 @@ as in Go. So the chars of any text tile it: their sizes add up to
 
 ## Runes and units
 
-`std.utf8` reads and writes runes. A rune is a plain `Int`, and `size`
-is how many bytes it takes:
+`std.utf8` reads and writes runes. A rune is a plain `Int`, and
+`utf8.len` is how many bytes it takes:
 
 ```rig
 use std.utf8

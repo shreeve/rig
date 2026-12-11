@@ -3701,6 +3701,15 @@ bomb "number abs min", "integer overflow"
   n = Int.min
   print(n.abs())
 
+bomb "number abs constant min", "integer overflow"
+  # A constant minimum overflows at run time too, as a variable's does.
+
+  print(I8(-128).abs())
+
+bomb "number abs fixed min", "integer overflow"
+  x =! I8(-128)
+  print(x.abs())
+
 fail "number methods of other types", "2:9: `abs` is a method of a signed integer or a float, and `b` is of type `U8`", "4:9: `floor` is a method of a float, and `n` is of type `Int`: write `Float(n).floor()`", "5:9: type `Int` has no method `bits`", "6:11: `trunc` takes no arguments; got 1"
   b = U8(3)
   print(b.abs())

@@ -175,6 +175,9 @@ const Fn = struct {
     /// Its marker: `inline` inlines it at every call, `called` and a
     /// body that starts with `rarely` never.
     marker: rig.Marker,
+    /// A method of a type, declared in it (`sema.FrameOwner.member`)
+    /// or outside it (`fun File.name`), not a function of a module.
+    member: bool = false,
     /// Mentioned other than as a callee.
     used_as_value: bool = false,
     /// The functions with a call of it, once for each such call.
@@ -485,6 +488,7 @@ const Pass = struct {
             .pos = o.pos,
             .eligible = eligible,
             .marker = marker,
+            .member = o.member or ir.get(node, .owner) != .nil,
             .size = if (body != .nil) o.ops else 0,
             .drops = o.drops,
             .group = gop.value_ptr.*,
@@ -550,23 +554,20 @@ const Pass = struct {
         const c = self.ctx(module);
         const name = textOf(c, ir.Member.name(e));
         const g = self.by_name.get(name) orelse return;
-        // The length of a string, an array, a slice, a list, or a table
-        // is a built-in field, never a function named `len`.
-        if (std.mem.eql(u8, name, "len")) if (c.typeOf(ir.Member.object(e))) |t| {
-            const peeled = sema.unwrapAccess(c, t);
-            switch (c.types.get(peeled)) {
-                .array, .slice, .string_view, .static, .string => return,
-                .parameterized_nominal => if (sema.listElem(c, peeled) != null or sema.tableElem(c, peeled) != null or sema.isTaskSet(c, peeled)) return,
-                else => {},
-            }
-        };
         // A data field of self's type is not a method.
         if (c.typeOf(ir.Member.object(e))) |t| if (sema.nominalDecl(c, t)) |nom| {
             if (nom.ctx.symbols.items[nom.sym].fields) |fields| {
                 if (sema.memberIn(nom.ctx, fields, name, .data) != null or sema.memberIn(nom.ctx, fields, name, .variant) != null) return;
             }
         };
-        for (self.groups.items[g].members.items) |f| self.fns.items[f].used_as_value = true;
+        // Only a module's member may be a free function: on any other
+        // object (a value, a call's result, a type), the name reaches a
+        // method or a built-in field, never a function of a module.
+        const object = ir.Member.object(e);
+        const of_module = if (c.symbolOf(object)) |id| c.symbols.items[id].kind == .module else false;
+        for (self.groups.items[g].members.items) |f| {
+            if (of_module or self.fns.items[f].member) self.fns.items[f].used_as_value = true;
+        }
     }
 
     /// What the call `fc` of module `module` reaches: the function
