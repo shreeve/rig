@@ -3076,8 +3076,9 @@ Every old spelling the compiler knows a new one for is a row of one
 table, `src/fixits.zig`, kept by hand as data: a name std gave up
 (`m.put_new`, `math.PI`, `text.trim(s)`), a type std moved into a
 module (`FileError`), another language's name for a Rig value (`nil`,
-`True`, `println`), a task bound's old name (`Moves`), and a method the
-compiler renamed (`xs.swap_remove`, `x.to_bits()`). A row has a stable
+`True`, `println`), a task bound's old name (`Moves`), a method the
+compiler renamed (`xs.swap_remove`, `x.to_bits()`), and another
+language's operator (`&&`, `**`). A row has a stable
 id (`Map.put_new`), never reused; a kind; a key, the site whose lookup
 failed and the spelling it looked up (`.member`, the module
 `std.prelude`, the owner `Map`, `put_new`), so a type of the program's
@@ -3105,7 +3106,7 @@ of the program's own modules as one JSON document instead, with no cap
 ```json
 {"rig": "0.6.0",
 "fixes": [
-{"rule": "Map.put_new", "kind": "exact", "severity": "error", "resolved": false, "file": "a.rig", "line": 5, "col": 10,
+{"rule": "Map.put_new", "kind": "exact", "severity": "error", "resolved": true, "file": "a.rig", "line": 5, "col": 10,
  "message": "no method `put_new` on type `Map`; it is `put_if_absent(k, v)`",
  "edits": [{"file": "a.rig", "start": 56, "end": 63, "text": "put_if_absent"}]}],
 "errors": [
@@ -3116,13 +3117,72 @@ An edit's `start` and `end` are byte offsets into its file as it is on
 disk, a directory module's mapped to the file they fall in
 (`diag.File.locate`). `errors` holds every error with no fix, a std
 module's among them; notes are left out. The exit status is `rig
-check`'s. The checker does not yet go on as though the new spelling
-were written: the node is poisoned, as for any error, and `resolved`
-is false. `rig check --fixes=rules` lists each rule's id and kind.
+check`'s. `rig check --fixes=rules` lists each rule's id, kind, and
+text.
+
+**An exact rename resolves.** Where a lookup fails and an exact row
+matches, the site looks up the row's new spelling and, when it is
+there, goes on as though it were written (`errFixed`): the method
+check calls itself again with the new name (`calls.methodOn`, above
+the built-in dispatch, since several new names are built-ins), a
+module's member and type are taken by the new name
+(`calls.foreignSymbol`, `resolve.foreignDecl`), a type's function too
+(`stdforms.associatedCall`), a task bound reads as the new API, and a
+word of another language reads as Rig's once it is reported unbound
+(`expr.renamedWord`, `SemContext.markResolved`: `println(x)` is
+checked as `print(x)`), so a name that is bound costs nothing more. A
+word whose new spelling is a literal (`nil`, `None`, `True`) is not
+resolved: the leaf keeps its text, which the checks that test a leaf
+for `none` or a literal (`sema.isNoneLeaf`, a module constant's) read,
+so they would report errors the new spelling does not have. A module's
+member is read as its new name wherever the check looks it up
+(`SemContext.foreignMember`, through `renamedMember`: `K = math.PI *
+2.0` is a constant, `utf8.REPLACEMENT =>` a constant pattern); the one
+lookup that reports it (`calls.foreignSymbol`) and resolve's, which run
+before the check, read the name as written
+(`foreignMemberAsWritten`). A check that stands down once an error is
+reported in what it checks (a compile-time argument's) may then miss a
+real error, which the next round reports; it reports no false one. The fix is then `resolved`, the
+call is typed as the new spelling's, and the errors after it are
+real, not cascades. A fix whose spelling is not where the error
+points goes out as a suggestion with no edit, and is not resolved; a
+suggestion never resolves, and its node is poisoned, as for any error.
+The lexer reads `&&` as `and`, and `||` after a value as `or`
+where the module graph gives it a list to record each in
+(`Lexer.fixes`, at most 64; one more ends the parse as before), and
+the parse goes on; the module's check reports each as an error whose
+fix is resolved, in order of position with the check's own errors. A
+module's token fixes are reported only when its check runs, so not
+while an import of it has failed. A source that does not parse
+even so is parsed again as written, so its error is the one it has.
+The other operators (`**`, `++`, `--`, `//`) stay errors that end the
+parse, and carry their row's suggestion.
+
+**A `fixed` module.** A module whose only errors are resolved fixes
+(and lints) is `fixed` (`modules.Module.State`), not `failed`: its
+declarations and types are as sound as a checked module's, so the
+modules that import it are checked, and one `rig check --fixes=json`
+gives every fix of the import graph. No pass after sema runs on a
+`fixed` module, nor on one that imports one (`CheckOptions.below_fixed`:
+it is not lowered for the checkers, and is at best `fixed` itself), so
+neither ownership nor proofs ever reads one; `ModuleGraph.hasErrors`
+holds while any error stands, so nothing lowers, emits, or builds.
+The check of a module reads of its imports only what their own checks
+wrote: what a later pass writes (ownership's plain requirements and
+old `none`s, the proofs, the header copies) is read through
+`SemContext.readLate` and `plainReqs`, which in a self-checking build
+panic when the check of another module reads them.
+test/cli/fixes_one_pass.sh holds one pass to every fix, a build with
+a fix pending to no Zig, ownership to the round after the fix, and the
+check below a `fixed` import to the same errors as below it fixed.
 Each rule has one `fix` case in `test/rig/fixits.rig.test`
 (docs/internals/tests.md), which applies its fix and checks the
 result, and `test/cli/fixits.sh` holds the table to those cases and to
-`test/cli/fixits.ids`, every id ever shipped.
+`test/cli/fixits.ids`, every id ever shipped. Every `fail` case whose
+errors carry an exact fix has each fix applied alone: a resolved fix
+must leave every other error as it was, so a cascade or a false error
+of the resolution shows; an unresolved one may uncover a real error on
+its line, but not one that the new spelling is unknown.
 
 ### Vectors
 

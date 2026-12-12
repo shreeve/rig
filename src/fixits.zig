@@ -36,6 +36,10 @@ pub const Site = enum {
     name,
     /// A name in an API's place, a task bound.
     api,
+    /// Another language's operator: the lexer's error (`old` is its
+    /// text, `says` the whole message). An exact row's operator the lexer
+    /// reads as `new` and goes on (`rig.Lexer.fixes`).
+    token,
     /// A rule with no old spelling to look up: the checker decides where
     /// it fires and fills in its text.
     computed,
@@ -86,6 +90,7 @@ pub fn find(site: Site, module: []const u8, owner: []const u8, old: []const u8) 
 /// The row with id `id`, which must exist.
 pub fn byId(comptime id: []const u8) *const Row {
     comptime {
+        @setEvalBranchQuota(100_000);
         for (&rows) |*r| if (std.mem.eql(u8, r.id, id)) return r;
         @compileError("no fix-it row `" ++ id ++ "`");
     }
@@ -334,6 +339,15 @@ pub const rows = [_]Row{
     // The task bounds' old names.
     exact("api.Moves", .api, "", "", "Moves", "Sends", ": a type that may go to another task"),
     exact("api.Shares", .api, "", "", "Shares", "Syncs", ": a type several tasks may read at once"),
+
+    // Other languages' operators, which the lexer meets.
+    exact("token.&&", .token, "", "", "&&", "and", "`&&` is not a Rig operator; use `and`"),
+    exact("token.||", .token, "", "", "||", "or", "`||` is not a Rig operator; use `or`, or `??` for an optional's fallback"),
+    .{ .id = "token.||.fallback", .kind = .suggestion, .site = .computed, .says = "`||` is not a Rig operator; a fallback value for an optional is written with `??`: `x ?? 0`" },
+    suggest("token.**", .token, "", "", "**", "`**` is not a Rig operator"),
+    suggest("token.++", .token, "", "", "++", "Rig has no `++`; write `x += 1`"),
+    suggest("token.--", .token, "", "", "--", "Rig has no `--`; write `x -= 1`"),
+    suggest("token.//", .token, "", "", "//", "comments start with `#`; Rig has no `//` or `/* */` comments"),
 
     // A byte's method called on text or an `Int` (`' '.is_ascii_space()`,
     // `55.is_ascii_digit()`): `' '` alone is text and `55` an `Int`.

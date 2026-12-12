@@ -2024,6 +2024,7 @@ fn calledFn(ctx: *const SemContext, call: Sexp) ?Callee {
 /// bounds are found (`Summaries`); null when it bounds nothing.
 fn resultBoundOf(ctx: *const SemContext, call: Sexp) ?sema.ResultBound {
     const f = calledFn(ctx, call) orelse return null;
+    f.ctx.readLate(.result_bounds);
     return f.ctx.result_bounds.get(f.pos);
 }
 

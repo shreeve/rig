@@ -84,9 +84,12 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
   - `fix`: its name is a rule of the fix-it table (src/fixits.zig), and
     its item is a line. `rig check --fixes=json` must report exactly one
     error, carrying that rule's fix, so no cascade follows the old
-    spelling. An exact fix's edits, applied, make the error's line read
-    as the item; a suggestion makes no edit, and the item takes that
-    line's place. Either way the program then checks clean.
+    spelling. An exact fix is resolved (the check went on as the new
+    spelling, so a later line that uses the result as the new spelling's
+    type draws no error) unless the case says `resolved: false`, and its
+    edits, applied, make the error's line
+    read as the item; a suggestion makes no edit, and the item takes
+    that line's place. Either way the program then checks clean.
     test/rig/fixits.rig.test holds one for each rule, and
     test/cli/fixits.sh holds the table to its cases and to
     test/cli/fixits.ids, every id ever shipped.
@@ -101,7 +104,8 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
 - **Options follow as `key: value`:** `release: true` (also built and run
   in Zig's safe mode), `timeout: SECONDS` (default 120), `exit: N` (the
   status a `test` exits with), `errors: N` (exactly N errors, for a
-  `fail`), `prints: "TEXT"` (what a `bomb` prints before it panics),
+  `fail`), `resolved: false` (a `fix` whose exact rule the check does
+  not go on as, `nil`), `prints: "TEXT"` (what a `bomb` prints before it panics),
   `stderr: "TEXT"` (what a `test` writes to stderr), `seeds: K` (a
 `test` or `bomb` also runs deterministically with each seed from 1 to
 K, `RIG_SEED`, and gives the same result each time), `whole: true` (the
@@ -314,7 +318,12 @@ so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
 and its `lint` check are jobs of the core. A `fail` case whose
 diagnostic suggests a view of a place as a path's base also has each
-hint checked (`test/hints.py`). A test file a tool writes names the tool
+hint checked (`test/hints.py`), and one whose errors carry an exact fix
+of the fix-it table has each fix applied alone, from `rig check
+--fixes=json` (`checkFixesApply`): its error is gone. Where the check
+went on as the new spelling, every other error stays, and none comes
+while other fixes remain; where it did not, the fix may uncover a real
+error on its line, but none that the new spelling is unknown. A test file a tool writes names the tool
 on its first line (`written by tools/NAME.py`), and a core job,
 `generated.<file>`, runs the tool's `--check`, which fails when the file
 is not what the tool writes.

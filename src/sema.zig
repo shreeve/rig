@@ -4204,6 +4204,8 @@ pub const SemContext = struct {
     /// module (`checkedBefore`), whose error explains the expressions
     /// here typed `invalid` (`checkTypedClean`).
     failed_elsewhere: bool = false,
+    /// An import is `fixed` (`CheckOptions.below_fixed`).
+    below_fixed: bool = false,
     /// The first type this module may have interned: the facts of every
     /// type before it are an earlier module's, and final.
     types_start: TypeId = 0,
@@ -4826,7 +4828,22 @@ pub const SemContext = struct {
     pub fn errFix(self: *SemContext, pos: u32, row: ?*const fixits.Row, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
         const n = self.diagnostics.items.len;
         try self.err(pos, fmt, args);
-        if (row) |r| try self.attachFix(n, r, r.kind, .{ .start = pos, .end = pos });
+        if (row) |r| try self.attachFix(n, r, r.kind, .{ .start = pos, .end = pos }, false);
+    }
+
+    /// `errFix` of an exact row the checker resolved: it goes on as
+    /// though `row.new` were written, so its fix is marked `resolved`.
+    pub fn errFixed(self: *SemContext, pos: u32, row: *const fixits.Row, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.err(pos, fmt, args);
+        try self.attachFix(n, row, row.kind, .{ .start = pos, .end = pos }, true);
+    }
+
+    /// `errFixed` about `node`, reported at its span.
+    pub fn errAtFixed(self: *SemContext, node: Sexp, row: *const fixits.Row, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.errAt(node, fmt, args);
+        try self.attachFix(n, row, row.kind, self.span(node), true);
     }
 
     /// `errFix` about `node`, reported at its span.
@@ -4840,25 +4857,61 @@ pub const SemContext = struct {
     pub fn errAtFixAs(self: *SemContext, node: Sexp, row: ?*const fixits.Row, kind: fixits.Kind, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
         const n = self.diagnostics.items.len;
         try self.errAt(node, fmt, args);
-        if (row) |r| try self.attachFix(n, r, kind, self.span(node));
+        if (row) |r| try self.attachFix(n, r, kind, self.span(node), false);
+    }
+
+    /// Mark resolved the exact fix of `row` on the error reported about
+    /// `node`, which the check then goes on with as the new spelling
+    /// (`errAtFixed`, for a site that reports before it knows). False
+    /// when no such fix was given there, and the check does not go on.
+    pub fn markResolved(self: *SemContext, node: Sexp, row: *const fixits.Row) bool {
+        const at = self.span(node).start;
+        var i = self.diagnostics.items.len;
+        while (i > 0) {
+            i -= 1;
+            const d = &self.diagnostics.items[i];
+            const fix = d.fix orelse continue;
+            if (d.pos != at or fix.kind != .exact or !std.mem.eql(u8, fix.rule, row.id)) continue;
+            // The fix is this context's own, made by `attachFix`.
+            @constCast(fix).resolved = true;
+            return true;
+        }
+        return false;
     }
 
     /// Give the error at index `n`, when one was reported there, the fix
     /// of `row`, of `kind`. An exact fix renames the old spelling where
-    /// `at` starts it, or ends it (a member's name, `math.PI`); where it
-    /// does neither, the fix is a suggestion, with no edit.
-    fn attachFix(self: *SemContext, n: usize, row: *const fixits.Row, kind: fixits.Kind, at: diag.Span) std.mem.Allocator.Error!void {
+    /// `at` ends it (a member's name, `math.PI`), or starts it; where it
+    /// does neither, the fix is a suggestion, with no edit. The fix is
+    /// `resolved` when the checker went on as the new spelling and the
+    /// fix stays exact: only then may the module's importers be checked
+    /// (`modules.Module.State.fixed`).
+    fn attachFix(self: *SemContext, n: usize, row: *const fixits.Row, kind: fixits.Kind, at: diag.Span, resolved: bool) std.mem.Allocator.Error!void {
         if (self.diagnostics.items.len <= n) return;
         const d = &self.diagnostics.items[n];
         const a = self.arena.allocator();
         const fix = try a.create(diag.Fix);
         fix.* = .{ .rule = row.id, .kind = .suggestion };
         if (kind == .exact) if (oldSpellingAt(self.source, at, row.old)) |start| {
+            const end = start + @as(u32, @intCast(row.old.len));
+            // A word in an operator's place is kept apart from the words
+            // around it: `a&&b` is `a and b`.
+            const before = start > 0 and isWordByte(self.source[start - 1]) and isWordByte(row.new[0]);
+            const after = end < self.source.len and isWordByte(self.source[end]) and isWordByte(row.new[row.new.len - 1]);
+            const text = if (before or after) try std.mem.concat(a, u8, &.{ if (before) " " else "", row.new, if (after) " " else "" }) else row.new;
             const edits = try a.alloc(diag.Edit, 1);
-            edits[0] = .{ .start = start, .end = start + @as(u32, @intCast(row.old.len)), .text = row.new };
-            fix.* = .{ .rule = row.id, .kind = .exact, .edits = edits };
+            edits[0] = .{ .start = start, .end = end, .text = text };
+            fix.* = .{ .rule = row.id, .kind = .exact, .resolved = resolved, .edits = edits };
         };
         d.fix = fix;
+    }
+
+    /// Give the error at index `n` the fix of the lexer's error `e`,
+    /// when the fix-it table has a row for it (`tokenRow`); `resolved`
+    /// when the lexer read the token as its new spelling and went on.
+    pub fn tokenFix(self: *SemContext, n: usize, e: rig.Lexer.LexError, at: u32, resolved: bool) std.mem.Allocator.Error!void {
+        const row = tokenRow(e) orelse return;
+        try self.attachFix(n, row, row.kind, .{ .start = at, .end = at }, resolved);
     }
 
     /// An error marked `lint` (see `diag.Diagnostic.lint`).
@@ -4951,11 +5004,36 @@ pub const SemContext = struct {
 
     /// The member `name` of the module `module` is, when `module` is a
     /// module this file uses.
+    /// The member `name` of the module `module` names, or, where std
+    /// renamed `name` exactly, its new one (`renamedMember`): the check
+    /// goes on as the new spelling wherever it looks the member up, the
+    /// one place that meets it first reporting the error with its fix
+    /// (`calls.foreignSymbol`).
     pub fn foreignMember(self: *const SemContext, module: SymbolId, name: []const u8) ?Foreign {
+        return self.foreignMemberAsWritten(module, name) orelse (self.renamedMember(module, name) orelse return null).found;
+    }
+
+    /// The member `name` of the module `module` names, as written.
+    pub fn foreignMemberAsWritten(self: *const SemContext, module: SymbolId, name: []const u8) ?Foreign {
         if (self.symbols.items[module].kind != .module) return null;
         const origin = self.module_refs.get(module) orelse return null;
         const foreign = self.foreign_semas.get(origin) orelse return null;
         return .{ .ctx = foreign, .module_id = origin, .id = foreign.moduleMember(name) orelse return null };
+    }
+
+    /// The public member std renamed `name` to exactly, in the std
+    /// module `module` names (`math.PI` is `math.pi`), with its row: the
+    /// check reads `module.name` as it wherever it looks the member up
+    /// (`foreignMember`). Null for any other name.
+    pub fn renamedMember(self: *const SemContext, module: SymbolId, name: []const u8) ?struct { row: *const fixits.Row, found: Foreign } {
+        if (self.symbols.items[module].kind != .module) return null;
+        const origin = self.module_refs.get(module) orelse return null;
+        const foreign = self.foreign_semas.get(origin) orelse return null;
+        const row = stdRow(foreign, "", name) orelse return null;
+        if (row.kind != .exact) return null;
+        const found = self.foreignMemberAsWritten(module, row.new) orelse return null;
+        if (!found.ctx.symbols.items[found.id].flags.is_public) return null;
+        return .{ .row = row, .found = found };
     }
 
     /// The module a `use` in the file `pos` is in binds as `name`
@@ -5608,18 +5686,21 @@ pub const SemContext = struct {
     /// The tests `node` is known to pass: none unless the proof pass
     /// recorded some.
     pub fn provenOf(self: *const SemContext, node: Sexp) Proven {
+        self.readLate(.proven);
         return self.proven.get(nodeKey(node) orelse return .{}) orelse .{};
     }
 
     /// The tests `node` is known to pass while a flag holds, and the
     /// flag's statement; null unless the proof pass recorded some.
     pub fn provenIfOf(self: *const SemContext, node: Sexp) ?ProvenIf {
+        self.readLate(.proven_if);
         return self.proven_if.get(nodeKey(node) orelse return null);
     }
 
     /// The tests of the flag made before statement `stmt`, which the
     /// tests `provenIfOf` gives rest on; null when it has none.
     pub fn flagOf(self: *const SemContext, stmt: Sexp) ?[]const FlagTest {
+        self.readLate(.flags);
         return self.flags.get(nodeKey(stmt) orelse return null);
     }
 
@@ -5631,6 +5712,24 @@ pub const SemContext = struct {
     /// what its generic bodies require of the types they copy, for the
     /// modules that import it (`plain_reqs`), and the assignments that
     /// store into a field it knows holds `none` (`Facts.old_nones`).
+    /// A read of column `c`, which a pass after the module check writes
+    /// (ownership, proofs, lowering): in a self-checking build, a read of
+    /// another module's while a module's check runs is a compiler bug
+    /// (`checking`).
+    pub fn readLate(self: *const SemContext, comptime c: Column) void {
+        comptime std.debug.assert(specOf(c).writer != .check);
+        if (!self_check) return;
+        if (checking) |m| if (m != self) std.debug.panic("the check of module `{s}` read column `{s}` of module `{s}`, which its `{s}` pass writes", .{ m.name, @tagName(c), self.name, @tagName(specOf(c).writer) });
+    }
+
+    /// What module `self`'s ownership check found that its generic bodies
+    /// need of their type arguments (`recordOwnership`), which the
+    /// ownership checks of its importers read.
+    pub fn plainReqs(self: *const SemContext) []const PlainRequirement {
+        if (self_check) if (checking) |m| if (m != self) std.debug.panic("the check of module `{s}` read the plain requirements of module `{s}`, which its ownership pass writes", .{ m.name, self.name });
+        return self.plain_reqs.items;
+    }
+
     pub fn recordOwnership(self: *SemContext, reqs: []const PlainRequirement, old_nones: []const Sexp) !void {
         try self.plain_reqs.appendSlice(self.allocator, reqs);
         for (old_nones) |set| try self.putIn(.ownership, .old_nones, recordKey(set), {});
@@ -5639,6 +5738,7 @@ pub const SemContext = struct {
 
     /// Whether assignment `set`'s old value is `none` (`recordOwnership`).
     pub fn oldIsNone(self: *const SemContext, set: Sexp) bool {
+        self.readLate(.old_nones);
         return self.facts.old_nones.contains(nodeKey(set) orelse return false);
     }
 
@@ -5662,6 +5762,7 @@ pub const SemContext = struct {
     }
 
     pub fn copiesHeader(self: *const SemContext, node: Sexp) bool {
+        self.readLate(.header_copies);
         return self.facts.header_copies.contains(nodeKey(node) orelse return false);
     }
 
@@ -6336,23 +6437,52 @@ pub const CheckOptions = struct {
     timing: ?*timing.Timing = null,
     /// A directory module: where each of its files starts in the source.
     parts: []const diag.Part = &.{},
+    /// An import is `fixed` (`modules.Module.State`): only this check
+    /// runs, so the module is not lowered for the checkers.
+    below_fixed: bool = false,
 };
 
-/// Where `old` is written as a whole word in `source` at the start of
-/// `at`, or, for a range, at its end (a member's name ends the member).
-/// Null when it is at neither.
+/// The module whose check is running, in a self-checking build. Its
+/// check reads of the modules it imports only what their own checks
+/// wrote, never what a later pass of theirs writes (`readLate`): an
+/// import that is `fixed` (`modules.Module.State`) was checked, but no
+/// later pass ran on it.
+threadlocal var checking: ?*const SemContext = null;
+
+/// Where `old` is written as a whole word in `source`: for a range, at
+/// its end (a member's name ends the member, `E.E`, whose module may be
+/// spelled alike), else at its start; for a point, at the point. Null
+/// when it is at neither.
 fn oldSpellingAt(source: []const u8, at: diag.Span, old: []const u8) ?u32 {
-    if (wordAt(source, at.start, old)) return at.start;
     if (at.end > at.start and at.end >= old.len and wordAt(source, at.end - @as(u32, @intCast(old.len)), old)) return at.end - @as(u32, @intCast(old.len));
+    if (wordAt(source, at.start, old)) return at.start;
     return null;
 }
 
-/// Whether `old` is written at `i` in `source` as a whole word.
+/// Whether `old` is written at `i` in `source` as a whole word: a
+/// word byte at either end of `old` is not one of a longer word.
 fn wordAt(source: []const u8, i: usize, old: []const u8) bool {
-    if (i + old.len > source.len or !std.mem.startsWith(u8, source[i..], old)) return false;
-    const before_ok = i == 0 or !isWordByte(source[i - 1]);
-    const after_ok = i + old.len == source.len or !isWordByte(source[i + old.len]);
+    if (old.len == 0 or i + old.len > source.len or !std.mem.startsWith(u8, source[i..], old)) return false;
+    const before_ok = i == 0 or !isWordByte(old[0]) or !isWordByte(source[i - 1]);
+    const after_ok = i + old.len == source.len or !isWordByte(old[old.len - 1]) or !isWordByte(source[i + old.len]);
     return before_ok and after_ok;
+}
+
+/// The fix-it row of the lexer's error `e`: another language's
+/// operator (`token` rows). Each exact row is an operator the lexer
+/// reads as its new spelling (`rig.Lexer.fixes`), and each row's
+/// text is the lexer's message for it.
+pub fn tokenRow(e: rig.Lexer.LexError) ?*const fixits.Row {
+    return switch (e) {
+        .and_operator => comptime fixits.byId("token.&&"),
+        .or_operator => comptime fixits.byId("token.||"),
+        .or_fallback => comptime fixits.byId("token.||.fallback"),
+        .power_operator => comptime fixits.byId("token.**"),
+        .increment => comptime fixits.byId("token.++"),
+        .decrement => comptime fixits.byId("token.--"),
+        .slash_comment => comptime fixits.byId("token.//"),
+        else => null,
+    };
 }
 
 fn isWordByte(c: u8) bool {
@@ -6414,8 +6544,24 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     var t0 = timing.start(opts.timing);
     var ctx = try SemContext.initIn(allocator, source, opts.types);
     errdefer ctx.deinit();
+    const outer = checking;
+    if (self_check) checking = &ctx;
+    defer if (self_check) {
+        checking = outer;
+    };
+    ctx.below_fixed = opts.below_fixed;
 
     ctx.parser = opts.parser;
+    // Each token the lexer read as its new spelling, an error whose fix
+    // the check resolved: it goes on as the source with the fix made.
+    // They come first, and are put among the check's errors by position
+    // once it is done (`placeTokenFixes`).
+    const token_fixes = if (opts.parser) |p| p.tokenFixes().len else 0;
+    if (opts.parser) |p| for (p.tokenFixes()) |f| {
+        const n = ctx.diagnostics.items.len;
+        try ctx.report(.@"error", .{ .start = f.pos, .end = f.pos + f.len }, "{s}", .{f.err.message()});
+        try ctx.tokenFix(n, f.err, f.pos, true);
+    };
     // The facts kept by node and leaf id take an entry for each.
     if (opts.parser) |p| {
         try ctx.facts.types.nodes.ensureTotalCapacityPrecise(allocator, p.base.nodeCount() + 1);
@@ -6478,7 +6624,23 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try indexAllMembers(&ctx);
     if (!ctx.hasErrors()) try recordTypeWitnesses(&ctx);
     if (!ctx.hasErrors()) try recordPlainFacts(&ctx);
+    if (token_fixes > 0) try placeTokenFixes(&ctx, token_fixes);
     return ctx;
+}
+
+/// Put the first `n` diagnostics, the errors of the tokens the lexer
+/// read as their new spelling, each before the first error after it, so
+/// a module's errors are reported in order of position.
+fn placeTokenFixes(ctx: *SemContext, n: usize) std.mem.Allocator.Error!void {
+    const tokens = try ctx.arena.allocator().dupe(diag.Diagnostic, ctx.diagnostics.items[0..n]);
+    const rest = try ctx.arena.allocator().dupe(diag.Diagnostic, ctx.diagnostics.items[n..]);
+    ctx.diagnostics.clearRetainingCapacity();
+    var next: usize = 0;
+    for (rest) |d| {
+        if (d.severity == .@"error") while (next < tokens.len and tokens[next].pos < d.pos) : (next += 1) ctx.diagnostics.appendAssumeCapacity(tokens[next]);
+        ctx.diagnostics.appendAssumeCapacity(d);
+    }
+    for (tokens[next..]) |d| ctx.diagnostics.appendAssumeCapacity(d);
 }
 
 /// Every binding whose access typecheck decided has the type that access
@@ -19207,6 +19369,17 @@ test "a jump in a nested `for` source names the loop around it" {
     try std.testing.expect(jumps.list[0].items().ptr == ir.get(fallback, .right).items().ptr);
 }
 
+test "a token row's text is the lexer's message for its error" {
+    const errors = std.enums.values(rig.Lexer.LexError);
+    for (errors) |e| if (tokenRow(e)) |row| try std.testing.expectEqualStrings(e.message(), row.says);
+    for (&fixits.rows) |*r| if (r.site == .token or std.mem.startsWith(u8, r.id, "token.")) {
+        const found = for (errors) |e| {
+            if (tokenRow(e) == r) break true;
+        } else false;
+        try std.testing.expect(found);
+    };
+}
+
 test "a fix renames the old spelling as a whole word, exactly where the error points" {
     const src = "  x = math.PI + PIE\n  y = PI\n";
     // A point at the spelling, and a member's span, which it ends.
@@ -19216,4 +19389,9 @@ test "a fix renames the old spelling as a whole word, exactly where the error po
     try std.testing.expectEqual(@as(?u32, null), oldSpellingAt(src, .{ .start = 6, .end = 6 }, "PI"));
     try std.testing.expectEqual(@as(?u32, null), oldSpellingAt(src, .{ .start = 16, .end = 16 }, "PI"));
     try std.testing.expectEqual(@as(?u32, 26), oldSpellingAt(src, .{ .start = 26, .end = 28 }, "PI"));
+    // A member whose module is spelled as the old name: the member's name.
+    const alias = "  a: [E.E]U8\n";
+    try std.testing.expectEqual(@as(?u32, 8), oldSpellingAt(alias, .{ .start = 6, .end = 9 }, "E"));
+    // An operator touches the words around it.
+    try std.testing.expectEqual(@as(?u32, 3), oldSpellingAt("  a&&b", .{ .start = 3, .end = 3 }, "&&"));
 }

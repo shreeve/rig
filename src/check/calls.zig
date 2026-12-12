@@ -1037,8 +1037,13 @@ pub fn lookupAt(self: *Checker, scope: ScopeId, name: []const u8, pos: u32) ?Sym
 }
 
 /// A module-level symbol of an imported module, public or not.
+/// A member std renamed exactly is that member under its new name
+/// (`SemContext.foreignMember`).
 pub fn foreignLookup(self: *Checker, module_sym: SymbolId, name: []const u8) ?Checker.Foreign {
-    const f = self.ctx.foreignMember(module_sym, name) orelse return null;
+    return asForeign(self.ctx.foreignMember(module_sym, name) orelse return null);
+}
+
+fn asForeign(f: sema.Foreign) Checker.Foreign {
     return .{ .ctx = f.ctx, .module_id = f.module_id, .id = f.id, .sym = f.ctx.symbols.items[f.id] };
 }
 
@@ -1050,9 +1055,16 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
         return null;
     };
     if (self.ctx.foreign_semas.get(origin) == null) return null;
-    const found = foreignLookup(self, module_sym, name) orelse {
+    var used = name;
+    const found = if (self.ctx.foreignMemberAsWritten(module_sym, name)) |f| asForeign(f) else found: {
         const foreign = self.ctx.foreign_semas.get(origin).?;
         const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
+        // A member std renamed exactly is read as its new name.
+        if (self.ctx.renamedMember(module_sym, name)) |r| {
+            try self.errFixed(pos, r.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
+            used = r.row.new;
+            break :found asForeign(r.found);
+        }
         try self.errFix(pos, hint.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
         return null;
     };
@@ -1060,7 +1072,7 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
         try sema.notPublic(self.ctx, pos, module_name, name, found.ctx);
         return null;
     }
-    sema.noteRuntimeRead(self.ctx, found.ctx, name);
+    sema.noteRuntimeRead(self.ctx, found.ctx, used);
     return found;
 }
 
@@ -4530,7 +4542,15 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         try synthArgs(self, args);
         return obj_ty;
     }
+    return methodOn(self, callee, obj, obj_ty, method, pos, args, ct, false);
+}
 
+/// `obj.method(args)` once `obj`'s type, `obj_ty`, is known: the method
+/// `obj_ty` has, a built-in's, or an API's. A method a std type gave up
+/// that the fix-it table renames exactly is reported with its fix and
+/// checked again as its new name (`resolving`), so the call is typed as
+/// the new method's and later errors are real.
+fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool) Error!TypeId {
     if (rig.isWaitMember(callee)) {
         if (try StdFormCheck.waitOperand(self, obj, obj_ty, pos, args)) |ty| return ty;
     } else if (try StdFormCheck.spelledWait(self, obj, obj_ty, method, pos, args)) |ty| return ty;
@@ -4676,6 +4696,10 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
             var near = ExprCheck.memberSuggest(sym.fields orelse &.{}, method, .method);
             try builtinMembers(self, obj_ty, peeled, .method, &near);
             const row = sema.stdRow(decl.ctx, sym.name, method) orelse if (sema.listElem(self.ctx, peeled) != null) fixits.find(.method, "", "List", method) else null;
+            if (row) |r| if (r.kind == .exact and !resolving) {
+                try self.errFixed(pos, r, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), r.says });
+                return methodOn(self, callee, obj, obj_ty, r.new, pos, args, ct, true);
+            };
             const hint = if (row) |r| r.says else try methodHint(self, obj, near);
             try self.errFix(pos, row, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), hint });
             try PatternCheck.noteDeclaredAt(self, decl);
@@ -4686,6 +4710,10 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
             try builtinMembers(self, obj_ty, peeled, .method, &near);
             const byte = try byteHint(self, obj, peeled, method);
             const row = if (byte) |b| b.row.? else floatRenamed(self, peeled, method);
+            if (row) |r| if (r.kind == .exact and !resolving) {
+                try self.errFixed(pos, r, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, r.says });
+                return methodOn(self, callee, obj, obj_ty, r.new, pos, args, ct, true);
+            };
             const hint = if (byte) |b| b.says else if (row) |r| r.says else try methodHint(self, obj, near);
             try self.errFix(pos, row, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, hint });
         }

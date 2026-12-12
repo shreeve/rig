@@ -327,6 +327,24 @@ pub fn memberSuggest(members: []const Field, name: []const u8, want: Checker.Mem
     return s;
 }
 
+/// The exact fix-it row of `leaf`, a name nothing binds here that the
+/// table renames to a word of Rig's own (`println` to `print`), when that
+/// word means here what it means everywhere: no declaration of the
+/// program's hides it. Asked only once the name is reported unbound
+/// (`useName`), with the fix; the callee of a call then checks the call
+/// as the new name's and marks the fix resolved
+/// (`SemContext.markResolved`). A word whose new spelling is a literal
+/// (`nil`, `True`) is not checked as it: the checks that test a leaf's
+/// text (`sema.isNoneLeaf`, a module constant's) would still read the
+/// old one. Null for any other leaf.
+pub fn renamedWord(self: *Checker, leaf: Sexp) ?*const fixits.Row {
+    if (leaf != .src) return null;
+    const row = fixits.find(.name, "", "", self.text(leaf)) orelse return null;
+    if (row.kind != .exact or CallCheck.lookupQuiet(self, leaf) != null) return null;
+    if (self.ctx.lookupAt(self.scope, row.new, leaf.src.pos)) |id| if (self.ctx.symbols.items[id].decl_pos != sema.builtin_decl_pos) return null;
+    return row;
+}
+
 /// What a name not found here was likely meant as: a type std names
 /// otherwise, another language's spelling of a Rig name (both rows of
 /// the fix-it table), or a visible name it is a typo of.

@@ -125,7 +125,14 @@ pub const Module = struct {
     own_ran: bool = false,
     own_diags: [2]u32 = .{ 0, 0 },
 
-    pub const State = enum { loading, checked, failed };
+    /// `fixed`: sema checked the module, and its only errors are exact
+    /// fixes it resolved (and lints), or it has none but an import is
+    /// `fixed`. Its declarations and types are as sound as a checked
+    /// module's, so its importers are checked too, and one
+    /// `rig check --fixes=json` finds the fixes of the whole import
+    /// graph; but neither ownership nor proofs ran on it, so nothing
+    /// lowers or emits it (`ModuleGraph.hasErrors`).
+    pub const State = enum { loading, checked, fixed, failed };
 };
 
 pub const ModuleGraph = struct {
@@ -331,7 +338,8 @@ pub const ModuleGraph = struct {
             const done = stack.pop().?;
             const m = self.get(done.id);
             const imports_checked = for (m.imports.items) |imp| {
-                if (self.get(imp.target).state != .checked) break false;
+                const st = self.get(imp.target).state;
+                if (st != .checked and st != .fixed) break false;
             } else true;
             if (done.ok and imports_checked) try self.check(done.id) else m.state = .failed;
         }
@@ -860,6 +868,8 @@ pub const ModuleGraph = struct {
             const p = try self.allocator.create(parser.Parser);
             p.* = parser.Parser.initFiles(self.allocator, source, ends);
             p.prelude = std.mem.eql(u8, name, "std." ++ rig.builtin_module_name);
+            p.base.lexer.fixes = try a.create(rig.Lexer.Fixes);
+            p.base.lexer.fixes.?.* = .{};
             p.prelude_methods = try self.preludeMethods();
 
             self.modules.appendAssumeCapacity(.{
@@ -884,7 +894,9 @@ pub const ModuleGraph = struct {
         self.get(id).ir = p.parseProgram() catch |err| switch (err) {
             error.ParseError => {
                 const d = p.diagnostic();
+                const n = self.get(id).sema.diagnostics.items.len;
                 try self.errorAt(id, .{ .start = d.pos, .end = d.end }, "{s}", .{d.message});
+                if (p.lexError()) |e| try self.get(id).sema.tokenFix(n, e, d.pos, false);
                 for (p.moreDiagnostics()) |more| try self.errorAt(id, .{ .start = more.pos, .end = more.end }, "{s}", .{more.message});
                 if (p.unclosedBracket()) |note| try self.get(id).sema.diagnostics.append(self.allocator, note);
                 self.get(id).state = .failed;
@@ -921,9 +933,13 @@ pub const ModuleGraph = struct {
     }
 
     /// Run sema and ownership on a parsed module whose imports are all
-    /// checked.
+    /// checked or `fixed`. Below a `fixed` import, sema alone runs: the
+    /// module is at best `fixed` itself.
     fn check(self: *ModuleGraph, id: ModuleId) Error!void {
         const m = self.get(id);
+        const below_fixed = for (m.imports.items) |imp| {
+            if (self.get(imp.target).state == .fixed) break true;
+        } else false;
         var entries: std.ArrayList(sema.ImportEntry) = .empty;
         defer entries.deinit(self.allocator);
         for (m.imports.items) |imp| {
@@ -950,6 +966,7 @@ pub const ModuleGraph = struct {
             .zone_names = zoneNames(m),
             .timing = self.timing,
             .parts = m.parts,
+            .below_fixed = below_fixed,
         };
         m.sema.deinit();
         m.sema.* = try sema.check(self.allocator, m.source, m.ir, opts);
@@ -959,8 +976,8 @@ pub const ModuleGraph = struct {
         // Ownership reads the types sema settled, so a module whose types
         // are wrong is not checked for ownership: its errors would follow
         // from the type errors, or be about code that means nothing yet.
-        if (diag.hasTypeErrorsIn(m.sema.diagnostics.items)) {
-            m.state = .failed;
+        if (diag.hasTypeErrorsIn(m.sema.diagnostics.items) or below_fixed) {
+            m.state = if (onlyResolvedFixes(m.sema.diagnostics.items)) .fixed else .failed;
             return;
         }
         const t0 = timing.start(self.timing);
@@ -1284,6 +1301,18 @@ fn writeJsonString(w: *std.Io.Writer, s: []const u8) !void {
         i += 1;
     }
     try w.writeByte('"');
+}
+
+
+/// Whether every error in `items` but a lint is an exact fix the check
+/// resolved (`diag.Fix.resolved`): the module is `fixed`, not `failed`.
+fn onlyResolvedFixes(items: []const diag.Diagnostic) bool {
+    for (items) |d| {
+        if (d.severity != .@"error" or d.lint) continue;
+        const fix = d.fix orelse return false;
+        if (!fix.resolved) return false;
+    }
+    return true;
 }
 
 test "a JSON string escapes what JSON must, and writes a bad UTF-8 byte as U+FFFD" {

@@ -260,13 +260,21 @@ pub fn unwrapped(self: *Checker, leaf: Sexp) bool {
 }
 
 /// Whether a read view written on an argument, `?(o ?? 2)`, views
-/// `operand`, a branch of plain data: passed bare, the branch is a copy
-/// the call views (`plainArgCopy`), so the sigil is dropped.
+/// `operand`, a branch of plain data, where the parameter is a read view
+/// of plain data, `?T`: passed bare, the branch is a copy the call views
+/// (`plainArgValue`), so the sigil is dropped. Where the parameter is
+/// anything else (`(?T)?`, a slice), the bare branch is no view of it,
+/// and each branch is viewed instead.
 pub fn bareArgCopies(self: *Checker, operand: Sexp, viewed: Sexp, kind: Checker.ViewKind) Error!bool {
     if (kind != .read or !CompatCheck.sameNode(operand, viewed)) return false;
     const arg = self.expect.view_arg;
     if (!arg.isKind(.read) or !CompatCheck.sameNode(ir.Read.operand(arg), operand)) return false;
-    return isPlainData(self, self.ctx.typeOf(viewed) orelse return false);
+    if (!CompatCheck.sameNode(self.expect.slot.value, arg)) return false;
+    const param = switch (self.ctx.types.get(self.expect.slot.declared)) {
+        .read_view => |inner| inner,
+        else => return false,
+    };
+    return try isPlainData(self, param) and try isPlainData(self, self.ctx.typeOf(viewed) orelse return false);
 }
 
 /// Whether `leaf` is the optional a `??` of branch `root` unwraps, of

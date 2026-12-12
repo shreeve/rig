@@ -1511,9 +1511,14 @@ const Bounds = struct {
 /// mistake already reported (a module not imported, a private API).
 pub const ApiNamed = union(enum) { builtin: rig.Api, user: sema.ApiRef, none, reported };
 
-/// The old names of the task bounds, rejected toward the new ones.
+/// The old names of the task bounds, rejected toward the new ones, and
+/// read as them.
 fn renamedApi(ctx: *SemContext, leaf: Sexp, text: []const u8) Error!ApiNamed {
     const row = fixits.find(.api, "", "", text) orelse return .none;
+    if (row.kind == .exact) if (rig.Api.named(row.new)) |api| {
+        try ctx.errAtFixed(leaf, row, "`{s}` is now `{s}`{s}", .{ row.old, row.new, row.says });
+        return .{ .builtin = api };
+    };
     try ctx.errAtFix(leaf, row, "`{s}` is now `{s}`{s}", .{ row.old, row.new, row.says });
     return .reported;
 }
@@ -1548,7 +1553,7 @@ fn foreignSymbol(ctx: *const SemContext, scope: ScopeId, member: Sexp) ?struct {
     const object = ir.Member.object(member);
     const module_name = identAt(ctx.source, object) orelse return null;
     const name = identAt(ctx.source, ir.Member.name(member)) orelse return null;
-    const f = ctx.foreignMember(ctx.lookupAt(scope, module_name, srcPos(object, 0)) orelse return null, name) orelse return null;
+    const f = ctx.foreignMemberAsWritten(ctx.lookupAt(scope, module_name, srcPos(object, 0)) orelse return null, name) orelse return null;
     return .{ .foreign = f.ctx, .module_id = f.module_id, .id = f.id, .sym = f.ctx.symbols.items[f.id] };
 }
 
@@ -2309,7 +2314,7 @@ pub const ConstNames = struct {
         const obj = ir.Member.object(e);
         if (obj != .src) return null;
         const id = self.ctx.lookupAt(self.scope, identAt(self.ctx.source, obj) orelse return null, obj.src.pos) orelse return null;
-        const f = self.ctx.foreignMember(id, identAt(self.ctx.source, ir.Member.name(e)) orelse return null) orelse return null;
+        const f = self.ctx.foreignMemberAsWritten(id, identAt(self.ctx.source, ir.Member.name(e)) orelse return null) orelse return null;
         if (!f.ctx.symbols.items[f.id].flags.is_public) return null;
         const c = f.ctx.const_ints.get(f.id) orelse return null;
         return .{ .v = c.value, .int = c.int };
@@ -4991,12 +4996,19 @@ pub const TypeResolver = struct {
         try self.ctx.recordName(module_node, mod_id);
         const origin = self.ctx.module_refs.get(mod_id) orelse return null;
         const foreign = self.ctx.foreign_semas.get(origin) orelse return null;
-        const fid = foreign.moduleMember(name) orelse {
+        var used = name;
+        const fid = foreign.moduleMember(name) orelse found: {
             const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
+            // A type std renamed exactly is read as its new name.
+            if (hint.row) |r| if (r.kind == .exact) if (foreign.moduleMember(r.new)) |id| {
+                try self.ctx.errFixed(pos, r, "no type `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
+                used = r.new;
+                break :found id;
+            };
             try self.ctx.errFix(pos, hint.row, "no type `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
             return null;
         };
-        return .{ .foreign = foreign, .origin = origin, .id = fid, .sym = foreign.symbols.items[fid], .module_name = module_name, .name = name, .pos = pos };
+        return .{ .foreign = foreign, .origin = origin, .id = fid, .sym = foreign.symbols.items[fid], .module_name = module_name, .name = used, .pos = pos };
     }
 
     /// Whether the declaration `d` names is public; reports it if not.

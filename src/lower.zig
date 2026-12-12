@@ -298,7 +298,8 @@ pub fn lowerChecked(ctx: *SemContext, tree: Sexp) !void {
     ctx.moved.deinit(ctx.allocator);
     ctx.moved = try .initEmpty(ctx.allocator, ctx.symbols.items.len);
     try markMoved(ctx, tree);
-    if (diag.hasTypeErrorsIn(ctx.diagnostics.items)) return;
+    // Below a `fixed` import no checker runs (`modules.Module.State`).
+    if (diag.hasTypeErrorsIn(ctx.diagnostics.items) or ctx.below_fixed) return;
     var m = try lowerModule(ctx.allocator, ctx, tree, .{ .checked = true });
     if (diag.hasTypeErrorsIn(ctx.diagnostics.items)) return m.deinit();
     ctx.lowered = m;
