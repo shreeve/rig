@@ -46,6 +46,10 @@ and in a git repository takes only the top level's.
 **Commit the ledger** with the migration, so that a run on any checkout
 never rewrites a file twice. It is deleted at 1.0.
 
+**Run the first migration on the whole repository**, with few branches
+open. A first run on one folder makes every other file `UNSEEN`, and
+each then needs `--swap FILE` on its own.
+
 A step's first run in a repository (its ledger holds no file for it)
 runs on every file. After that, a step skips a file the ledger holds at its hash, or at another
 path when it has moved unchanged, and it does not run on a file that may
