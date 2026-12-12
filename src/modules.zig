@@ -868,7 +868,8 @@ pub const ModuleGraph = struct {
             const p = try self.allocator.create(parser.Parser);
             p.* = parser.Parser.initFiles(self.allocator, source, ends);
             p.prelude = std.mem.eql(u8, name, "std." ++ rig.builtin_module_name);
-            p.base.lexer.read_fixes = true;
+            p.base.lexer.fixes = try a.create(rig.Lexer.Fixes);
+            p.base.lexer.fixes.?.* = .{};
             p.prelude_methods = try self.preludeMethods();
 
             self.modules.appendAssumeCapacity(.{

@@ -668,36 +668,36 @@ fix "type.DateTimeError", "fun f(e: datetime.Error) -> Int"
 
 # Other languages' names for Rig's values
 
-fix "name.null", "x = none"
+fix "name.null", "x = none", resolved: false
   x: Int? = 1
   x = null
   y: Int? = x
   print(y)
 
-fix "name.nil", "x = none"
+fix "name.nil", "x = none", resolved: false
   x: Int? = 1
   x = nil
   y: Int? = x
   print(y)
 
-fix "name.None", "x = none"
+fix "name.None", "x = none", resolved: false
   x: Int? = 1
   x = None
   y: Int? = x
   print(y)
 
-fix "name.NULL", "x = none"
+fix "name.NULL", "x = none", resolved: false
   x: Int? = 1
   x = NULL
   y: Int? = x
   print(y)
 
-fix "name.True", "t = true"
+fix "name.True", "t = true", resolved: false
   t = True
   b: Bool = t
   print(b)
 
-fix "name.False", "t = false"
+fix "name.False", "t = false", resolved: false
   t = False
   b: Bool = t
   print(b)

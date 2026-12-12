@@ -38,7 +38,7 @@ pub const Site = enum {
     api,
     /// Another language's operator: the lexer's error (`old` is its
     /// text, `says` the whole message). An exact row's operator the lexer
-    /// reads as `new` and goes on (`rig.Lexer.read_fixes`).
+    /// reads as `new` and goes on (`rig.Lexer.fixes`).
     token,
     /// A rule with no old spelling to look up: the checker decides where
     /// it fires and fills in its text.

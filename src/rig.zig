@@ -1003,17 +1003,14 @@ pub const Lexer = struct {
     /// source parses (`Parser.layoutMessage`).
     layouts: [max_layouts]Layout = undefined,
     layout_count: u32 = 0,
-    /// Read another language's operator that Rig spells as a word as
-    /// that word, and go on (`&&` as `and`, `||` after a value as `or`),
-    /// recording each in `fixes`; off, each is an error that ends the
-    /// parse. The module graph turns it on, and reports each recorded
-    /// token as an error that carries its fix, which the check resolved
-    /// (`sema.SemContext`'s token fixes, src/fixits.zig).
-    read_fixes: bool = false,
-    /// The tokens read as their new spelling, the first `max_fixes`; one
-    /// past them ends the parse as the error it is.
-    fixes: [max_fixes]Fix = undefined,
-    fix_count: u32 = 0,
+    /// Where set, another language's operator that Rig spells as a word
+    /// is read as that word, and the parse goes on (`&&` as `and`, `||`
+    /// after a value as `or`), each recorded here; null, each is an error
+    /// that ends the parse. The module graph sets it, and reports each
+    /// recorded token as an error that carries its fix, which the check
+    /// resolved (`sema.check`, src/fixits.zig). Kept outside the lexer,
+    /// which the parser copies.
+    fixes: ?*Fixes = null,
     /// The bracket nesting of the `while` header being lexed, whose first
     /// `:` there starts the step; null outside one.
     while_header: ?u32 = null,
@@ -1064,9 +1061,20 @@ pub const Lexer = struct {
     pub const max_layouts = 32;
     pub const max_fixes = 64;
 
-    /// A token read as its new spelling (`read_fixes`): where it is, and
-    /// the error it would otherwise be.
+    /// A token read as its new spelling (`fixes`): where it is, and the
+    /// error it would otherwise be.
     pub const Fix = struct { pos: u32, len: u32, err: LexError };
+
+    /// The tokens read as their new spelling, the first `max_fixes`; one
+    /// past them ends the parse as the error it is.
+    pub const Fixes = struct {
+        list: [max_fixes]Fix = undefined,
+        len: u32 = 0,
+
+        pub fn items(self: *const Fixes) []const Fix {
+            return self.list[0..self.len];
+        }
+    };
 
     /// A closure body laid out inside brackets. Its blocks sit on the
     /// layout stack above `depth`; `column` is the indentation of the
@@ -1387,11 +1395,12 @@ pub const Lexer = struct {
     }
 
     /// Whether `tok`, which is the error `e`, is read as its new
-    /// spelling (`read_fixes`), and recorded.
+    /// spelling (`fixes`), and recorded.
     fn readFix(self: *Lexer, e: LexError, tok: Token) bool {
-        if (!self.read_fixes or self.fix_count == max_fixes) return false;
-        self.fixes[self.fix_count] = .{ .pos = tok.pos, .len = tok.len, .err = e };
-        self.fix_count += 1;
+        const fixes = self.fixes orelse return false;
+        if (fixes.len == max_fixes) return false;
+        fixes.list[fixes.len] = .{ .pos = tok.pos, .len = tok.len, .err = e };
+        fixes.len += 1;
         return true;
     }
 
@@ -3365,10 +3374,12 @@ pub const Parser = struct {
     pub fn parseProgram(self: *Parser) !Sexp {
         return self.parseOnce() catch |err| {
             const lexer = &self.base.lexer;
-            if (err != error.ParseError or lexer.fix_count == 0) return err;
-            // A token read as its new spelling (`Lexer.read_fixes`) did not
-            // make the source parse: it is parsed again as written, so the
-            // error is the one the source has.
+            const fixes = lexer.fixes orelse return err;
+            if (err != error.ParseError or fixes.len == 0) return err;
+            // A token read as its new spelling (`Lexer.fixes`) did not make
+            // the source parse: it is parsed again as written, so the error
+            // is the one the source has.
+            fixes.len = 0;
             const ends = lexer.ends;
             const prelude = self.prelude;
             const prelude_methods = self.prelude_methods;
@@ -3383,10 +3394,10 @@ pub const Parser = struct {
     }
 
     /// The tokens the lexer read as their new spelling
-    /// (`Lexer.read_fixes`) in a source that parsed.
+    /// (`Lexer.fixes`) in a source that parsed.
     pub fn tokenFixes(self: *const Parser) []const Lexer.Fix {
-        const lexer = &self.base.lexer;
-        return lexer.fixes[0..lexer.fix_count];
+        const fixes = self.base.lexer.fixes orelse return &.{};
+        return fixes.items();
     }
 
     /// The lexer's error that ended a parse that failed at one, as

@@ -23,7 +23,7 @@ expect_rc $? 1 "rig check --fixes=json of a program with old spellings"
 expect_eq "$(json out.json 'd["rig"] != ""')" "True" "the document names rig's version"
 expect_eq "$(json out.json 'len(d["errors"])')" "0" "no error but the fixes"
 expect_eq "$(json out.json '[(f["rule"], f["kind"], f["resolved"], f["line"], f["col"]) for f in d["fixes"]]')" \
-    "[('Map.put_new', 'exact', True, 5, 10), ('name.nil', 'exact', True, 6, 15), ('math.PI', 'exact', True, 7, 14)]" "the three fixes, each resolved"
+    "[('Map.put_new', 'exact', True, 5, 10), ('name.nil', 'exact', False, 6, 15), ('math.PI', 'exact', True, 7, 14)]" "the three fixes, the literal word's not resolved"
 expect_eq "$(json out.json '[[(e["file"], e["start"], e["end"], e["text"]) for e in f["edits"]] for f in d["fixes"]]')" \
     "[[('old.rig', 56, 63, 'put_if_absent')], [('old.rig', 84, 87, 'none')], [('old.rig', 101, 103, 'pi')]]" "the edits"
 expect_eq "$(json out.json 'd["fixes"][1]["message"]')" "use of unbound name \`nil\`; Rig's absent value is \`none\`" "a fix's message is the error's"

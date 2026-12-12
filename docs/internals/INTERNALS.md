@@ -3129,17 +3129,25 @@ module's member and type are taken by the new name
 (`calls.foreignSymbol`, `resolve.foreignDecl`), a type's function too
 (`stdforms.associatedCall`), a task bound reads as the new API, and a
 word of another language reads as Rig's once it is reported unbound
-(`expr.renamedWord`, `SemContext.markResolved`: `nil` is checked as
-`none`, `println(x)` as `print(x)`, the leaf's facts recorded on the
-leaf as written), so a name that is bound costs nothing more. The fix is then `resolved`, the
+(`expr.renamedWord`, `SemContext.markResolved`: `println(x)` is
+checked as `print(x)`), so a name that is bound costs nothing more. A
+word whose new spelling is a literal (`nil`, `None`, `True`) is not
+resolved: the leaf keeps its text, which the checks that test a leaf
+for `none` or a literal (`sema.isNoneLeaf`, a module constant's) read,
+so they would report errors the new spelling does not have. A module's
+member is read as its new name wherever the check looks it up
+(`calls.renamedForeign`: `K = math.PI * 2.0` is a constant). The fix is then `resolved`, the
 call is typed as the new spelling's, and the errors after it are
 real, not cascades. A fix whose spelling is not where the error
 points goes out as a suggestion with no edit, and is not resolved; a
 suggestion never resolves, and its node is poisoned, as for any error.
 The lexer reads `&&` as `and`, and `||` after a value as `or`
-(`Lexer.read_fixes`, which the module graph turns on), records each
-(`Lexer.fixes`), and the parse goes on; the module's check reports
-each as an error whose fix is resolved. A source that does not parse
+where the module graph gives it a list to record each in
+(`Lexer.fixes`, at most 64; one more ends the parse as before), and
+the parse goes on; the module's check reports each as an error whose
+fix is resolved, in order of position with the check's own errors. A
+module's token fixes are reported only when its check runs, so not
+while an import of it has failed. A source that does not parse
 even so is parsed again as written, so its error is the one it has.
 The other operators (`**`, `++`, `--`, `//`) stay errors that end the
 parse, and carry their row's suggestion.
@@ -3165,9 +3173,10 @@ Each rule has one `fix` case in `test/rig/fixits.rig.test`
 (docs/internals/tests.md), which applies its fix and checks the
 result, and `test/cli/fixits.sh` holds the table to those cases and to
 `test/cli/fixits.ids`, every id ever shipped. Every `fail` case whose
-errors carry an exact fix has each fix applied alone, and the line it
-edits must draw no error the case did not draw there (when the fix was
-resolved), or none that the new spelling is unknown.
+errors carry an exact fix has each fix applied alone: a resolved fix
+must leave every other error as it was, so a cascade or a false error
+of the resolution shows; an unresolved one may uncover a real error on
+its line, but not one that the new spelling is unknown.
 
 ### Vectors
 

@@ -113,17 +113,19 @@ expect_rc $? 1 "the program fixed, with its move error"
 expect_eq "$(json own2.json '(d["fixes"], [(e["file"], e["line"]) for e in d["errors"]])')" "([], [('own/main.rig', 7)])" "the move error, once the fix is made"
 
 cat >self.rig <<'RIG'
+use std.math
+
 sub main()
   s = String("a")
   t = <s
-  x: Int? = nil
+  x: Float = math.PI
   print(s, t, x)
 RIG
 "$RIG" check --fixes=json self.rig >self.json 2>/dev/null
-expect_eq "$(json self.json '([f["rule"] for f in d["fixes"]], d["errors"])')" "(['name.nil'], [])" "no ownership in a fixed module"
+expect_eq "$(json self.json '([(f["rule"], f["resolved"]) for f in d["fixes"]], d["errors"])')" "([('math.PI', True)], [])" "no ownership in a fixed module"
 apply self.json
 "$RIG" check --fixes=json self.rig >self2.json 2>/dev/null
-expect_eq "$(json self2.json '(d["fixes"], [e["line"] for e in d["errors"]])')" "([], [5])" "the module fixed, with its move error"
+expect_eq "$(json self2.json '(d["fixes"], [e["line"] for e in d["errors"]])')" "([], [7])" "the module fixed, with its move error"
 
 # The check of a module reads nothing of an import that a later pass of
 # the import's writes (ownership's plain requirements and old `none`s,
@@ -182,3 +184,56 @@ apply same.json
 json same2.json '[(e["file"], e["line"], e["col"], e["message"]) for e in d["errors"]]' >clean.txt
 [[ -s below.txt && $(cat below.txt) != "[]" ]] || fail "the module below a fixed import reports no error of its own"
 expect_eq "$(cat below.txt)" "$(cat clean.txt)" "the check below a fixed import and below the import fixed"
+
+# A word whose new spelling is a literal is not checked as it, so the
+# checks that test a leaf for `none` draw nothing more: one error each.
+cat >word.rig <<'RIG'
+fun h(x: Int?) -> Int
+  if x == nil
+    return 0
+  if x != None
+    return 1
+  x ?? 2
+
+J = True
+
+sub main()
+  print(h(1), J)
+RIG
+"$RIG" check --fixes=json word.rig >word.json 2>/dev/null
+expect_eq "$(json word.json '(sorted((f["line"], f["rule"], f["resolved"]) for f in d["fixes"]), d["errors"])')" \
+    "([(2, 'name.nil', False), (4, 'name.None', False), (8, 'name.True', False)], [])" "a literal word: its fix alone"
+apply word.json
+"$RIG" check word.rig >/dev/null 2>&1 || fail "the literal words fixed do not check"
+
+# A module's member read as its new name is that member wherever the
+# check looks: a module constant of it is known at compile time.
+cat >konst.rig <<'RIG'
+use std.math
+
+K = math.PI * 2.0
+
+sub main()
+  print(K)
+RIG
+"$RIG" check --fixes=json konst.rig >konst.json 2>/dev/null
+expect_eq "$(json konst.json '([(f["rule"], f["resolved"]) for f in d["fixes"]], d["errors"])')" "([('math.PI', True)], [])" "a module constant of a renamed member"
+
+# `println` is checked as `print` only where it is called.
+cat >value.rig <<'RIG'
+sub main()
+  f = println
+  print(f)
+RIG
+"$RIG" check --fixes=json value.rig >value.json 2>/dev/null
+expect_eq "$(json value.json '[(f["rule"], f["resolved"]) for f in d["fixes"]]')" "[('name.println', False)]" "println as a value"
+
+# A module's errors come in order of position, a token's among them.
+cat >order.rig <<'RIG'
+sub main()
+  a: Int? = nil
+  b = true && false
+  print(a, b)
+RIG
+out=$("$RIG" check order.rig 2>&1)
+expect_eq "$(grep -o 'order.rig:[0-9]*:[0-9]*: error' <<<"$out" | tr '\n' ' ')" "order.rig:2:13: error order.rig:3:12: error " "errors in order of position"

@@ -6445,7 +6445,7 @@ fn wordAt(source: []const u8, i: usize, old: []const u8) bool {
 
 /// The fix-it row of the lexer's error `e`: another language's
 /// operator (`token` rows). Each exact row is an operator the lexer
-/// reads as its new spelling (`rig.Lexer.read_fixes`), and each row's
+/// reads as its new spelling (`rig.Lexer.fixes`), and each row's
 /// text is the lexer's message for it.
 pub fn tokenRow(e: rig.Lexer.LexError) ?*const fixits.Row {
     return switch (e) {
@@ -6529,6 +6529,9 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     ctx.parser = opts.parser;
     // Each token the lexer read as its new spelling, an error whose fix
     // the check resolved: it goes on as the source with the fix made.
+    // They come first, and are put among the check's errors by position
+    // once it is done (`placeTokenFixes`).
+    const token_fixes = if (opts.parser) |p| p.tokenFixes().len else 0;
     if (opts.parser) |p| for (p.tokenFixes()) |f| {
         const n = ctx.diagnostics.items.len;
         try ctx.report(.@"error", .{ .start = f.pos, .end = f.pos + f.len }, "{s}", .{f.err.message()});
@@ -6596,7 +6599,23 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try indexAllMembers(&ctx);
     if (!ctx.hasErrors()) try recordTypeWitnesses(&ctx);
     if (!ctx.hasErrors()) try recordPlainFacts(&ctx);
+    if (token_fixes > 0) try placeTokenFixes(&ctx, token_fixes);
     return ctx;
+}
+
+/// Put the first `n` diagnostics, the errors of the tokens the lexer
+/// read as their new spelling, each before the first error after it, so
+/// a module's errors are reported in order of position.
+fn placeTokenFixes(ctx: *SemContext, n: usize) std.mem.Allocator.Error!void {
+    const tokens = try ctx.arena.allocator().dupe(diag.Diagnostic, ctx.diagnostics.items[0..n]);
+    const rest = try ctx.arena.allocator().dupe(diag.Diagnostic, ctx.diagnostics.items[n..]);
+    ctx.diagnostics.clearRetainingCapacity();
+    var next: usize = 0;
+    for (rest) |d| {
+        if (d.severity == .@"error") while (next < tokens.len and tokens[next].pos < d.pos) : (next += 1) ctx.diagnostics.appendAssumeCapacity(tokens[next]);
+        ctx.diagnostics.appendAssumeCapacity(d);
+    }
+    for (tokens[next..]) |d| ctx.diagnostics.appendAssumeCapacity(d);
 }
 
 /// Every binding whose access typecheck decided has the type that access
