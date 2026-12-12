@@ -8402,7 +8402,9 @@ used within its statement (`print(head(v).len)`) makes its view
 unmarked, since the view ends with the statement. The place stays
 read-only, or unusable, for as long as the view is used, and a value
 made there (`balance_of(open())`) is viewed as a temporary of its
-statement.
+statement. So is a value of plain data that branches, whatever its
+leaves are: `m.get(o ?? 2)` views a copy of `o`'s value or `2`, which
+reads as a view of either would ([CORE §3](docs/CORE.md#3-temporaries)).
 
 ```rig
 obj Account
