@@ -39,12 +39,21 @@ with another meaning, cannot be found by the compiler: the script
 rewrites it by Rig's tokens, never in a string, a comment, or a
 template's text, before any check. Such a step must run once on a file
 and never again, so the script keeps a ledger, `migrate-0.7.ledger`, at
-the top of the file's git repository (at the path given, outside git):
-one line per step and file, `STEP SHA256 PATH`, the hash of the file as
-the run left it. A step skips a file the ledger holds, by its path, or
-by its hash when it has moved unchanged. **Commit the ledger** with the
-migration, so that a run on any checkout never rewrites a file twice. It
-is deleted at 1.0.
+the top of the file's git repository: one line per step and file,
+`STEP SHA256 PATH`, the hash of the file as the run left it. Outside
+git, give its place with `--ledger PATH`; the script never guesses one.
+**Commit the ledger** with the migration, so that a run on any checkout
+never rewrites a file twice. It is deleted at 1.0.
+
+The first run of a step under a folder runs on every file in it. After
+that, a step skips a file the ledger holds at its hash, or at another
+path when it has moved unchanged, and it does not run on a file that may
+hold 0.7 code: one the ledger has not seen (`UNSEEN`), or one it holds
+whose bytes changed, as when a 0.6 branch is merged later (`CHANGED`).
+For each it prints what it would change and leaves the file. Name the
+step and the file to run it there (`--once-steps=loops --apply
+src/a.rig`), or add `--mark` to enter the file as it is. Two runs on
+one repository take turns on its ledger.
 
 | Step | 0.6 | 0.7 |
 |---|---|---|
@@ -56,10 +65,19 @@ reads `for i, x`. `--once-steps=off` runs none, and `all` every one.
 It prints a line for each place:
 
 - `PATH:LINE: OLD -> NEW (RULE)`: an edit it made, by a fix or a step.
+- `CHECK PATH:LINE: ...`: what a step left: an old form in a string, a
+  comment, prose, a `fail` case, or a `rig reject`, `pending`, or
+  `fragment` block. Look at each.
 - `MANUAL PATH:LINE: ...`: a **suggestion**, which keeps the meaning
   only one way the script cannot choose. The message says how; write
   the new form by hand.
 - `KEPT PATH:LINE: ...`: an exact fix on a `# migrate: keep` line.
 - `ERROR PATH:LINE: ...`: an error with no fix.
+- `UNSEEN` and `CHANGED PATH:LINE: ...`: a step not run on a file
+  (above).
+- `OUTSIDE PATH: ...`: a link to a file outside the paths given, left.
 
-It exits 0 when every program checks, and 1 when any of these is left.
+It exits 0 when every program checks and nothing is left, 1 when any
+line but an edit or a `CHECK` is, 2 on a usage error, and 3 when it
+fails or is stopped; the ledger then already holds every file a step
+changed.
