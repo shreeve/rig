@@ -16831,10 +16831,14 @@ fn madeViews(ctx: *const SemContext, e: Sexp, at: ?*?Sexp) LoanRoots {
 
 /// What an input a call's result carries the loans of names: a view
 /// passed names what it names; a value passed where a view goes is viewed
-/// there unwritten (CORE sentence 4), so it names where it lives.
+/// there unwritten (CORE sentence 4), so it names where it lives. A
+/// branch of plain data viewed there is a copy made there, a temporary
+/// (`View.implicit` on a branching value), so it names itself, as a
+/// call's result does.
 fn inputViews(ctx: *const SemContext, input: Sexp, at: ?*?Sexp) LoanRoots {
     const ty = ctx.typeOf(input) orelse return madeAt(input, at);
     if (isViewType(ctx, ty)) return viewsAt(ctx, input, at);
+    if (handsOver(ctx, input).kind == .branches) if (ctx.viewOf(input)) |view| if (view.implicit) return madeAt(input, at);
     return livesAt(ctx, input, at);
 }
 

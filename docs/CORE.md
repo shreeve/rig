@@ -1140,8 +1140,9 @@ write view passed or bound), a view of it is made there, and a leaf a
 name holds is rejected, with the one exception below: the sigil goes on
 each branch instead, `?a if c else ?b` or `!a if c else !b`. A branch of
 read views copies the view it takes, and is only read. The exception: a
-branch whose leaves are all plain data, passed bare where a read view
-goes (`m.get(o ?? 2)`, `f(a if c else b)`), is a value made there, and
+branch whose leaves are all plain data, or a path from one, passed bare
+where a read view goes (`m.get(o ?? 2)`, `f(a if c else b)`,
+`f((p if c else q).x)`, `f(o?)`), is a value made there, and
 the call views a copy of the leaf it gives as a temporary of its
 statement, as it views a call's result. Write no sigil there: `?(o ??
 2)` is rejected. A leaf that owns a resource (a `String`, a `List`, an

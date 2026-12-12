@@ -226,12 +226,22 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
     const withs = try viewedLeaves(self, leaves.items, sigil);
     const to = if (kind == .write) "a write view" else "a view";
     // What `o?` or `o ?? d` unwraps is viewed and unwrapped in a header
-    // instead.
-    const opened = for (leaves.items) |leaf| {
-        if ((unwrapped(self, leaf) or coalescedLeaf(self, viewed, leaf)) and try heldLeaf(self, &.{leaf}) != .nil) break leaf;
-    } else Sexp.nil;
-    const fix = if (opened != .nil)
-        try a.print("make a view of what it unwraps, and unwrap it in a header: `if {c}{s} as x`", .{ sigil, CallCheck.sourceText(self, opened) })
+    // instead, and each other leaf a name holds is viewed where it is.
+    var opened: std.ArrayList([]const u8) = .empty;
+    var others: std.ArrayList([]const u8) = .empty;
+    for (leaves.items) |leaf| {
+        if (try heldLeaf(self, &.{leaf}) == .nil) continue;
+        const shown = CallCheck.sourceText(self, leaf);
+        if (unwrapped(self, leaf) or coalescedLeaf(self, viewed, leaf)) {
+            try opened.append(a, try a.print("`if {c}{s} as x`", .{ sigil, shown }));
+        } else try others.append(a, try a.print("`{c}{s}`", .{ sigil, shown }));
+    }
+    const fix = if (try bareArgCopies(self, operand, viewed, kind))
+        try a.print("drop the sigil: passed bare, `{s}` is plain data, which the call views as a copy", .{CallCheck.sourceText(self, viewed)})
+    else if (opened.items.len > 0 and others.items.len == 0)
+        try a.print("make a view of what it unwraps, and unwrap it in a header: {s}", .{try std.mem.join(a, ", ", opened.items)})
+    else if (opened.items.len > 0)
+        try a.print("view each branch: {s}, and what it unwraps in a header, {s}", .{ try std.mem.join(a, ", ", others.items), try std.mem.join(a, ", ", opened.items) })
     else if (whole != .nil or CompatCheck.sameNode(operand, viewed))
         try a.print("put the sigil on each branch: `{s}`", .{try spliced(self, if (whole != .nil) whole else operand, leaves.items, withs)})
     else
@@ -239,7 +249,7 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
         try a.print("put the sigil on each branch: `{c}{s}`", .{ sigil, try spliced(self, operand, leaves.items, withs) });
     if (hands(self, place).kind == .part_of_made) {
         try self.errAt(viewed, "cannot make {s} of `{s}`: it may be `{s}`, a part of the temporary `{s}`, which a view of the branching value would copy; {s}", .{ to, CallCheck.sourceText(self, viewed), CallCheck.sourceText(self, place), CallCheck.sourceText(self, StmtCheck.placeOf(self, place).base), fix });
-    } else try self.errAt(viewed, "cannot make {s} of `{s}`: it may be `{s}`, a value a name holds, which a view of the branching value would copy; {s}", .{ to, CallCheck.sourceText(self, viewed), CallCheck.sourceText(self, if (opened != .nil) opened else place), fix });
+    } else try self.errAt(viewed, "cannot make {s} of `{s}`: it may be `{s}`, a value a name holds, which a view of the branching value would copy; {s}", .{ to, CallCheck.sourceText(self, viewed), CallCheck.sourceText(self, place), fix });
     return false;
 }
 
@@ -247,6 +257,16 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
 pub fn unwrapped(self: *Checker, leaf: Sexp) bool {
     const end = self.ctx.span(leaf).end;
     return end < self.ctx.source.len and (self.ctx.source[end] == '?' or self.ctx.source[end] == '!');
+}
+
+/// Whether a read view written on an argument, `?(o ?? 2)`, views
+/// `operand`, a branch of plain data: passed bare, the branch is a copy
+/// the call views (`plainArgCopy`), so the sigil is dropped.
+pub fn bareArgCopies(self: *Checker, operand: Sexp, viewed: Sexp, kind: Checker.ViewKind) Error!bool {
+    if (kind != .read or !CompatCheck.sameNode(operand, viewed)) return false;
+    const arg = self.expect.view_arg;
+    if (!arg.isKind(.read) or !CompatCheck.sameNode(ir.Read.operand(arg), operand)) return false;
+    return isPlainData(self, self.ctx.typeOf(viewed) orelse return false);
 }
 
 /// Whether `leaf` is the optional a `??` of branch `root` unwraps, of

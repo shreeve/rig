@@ -618,8 +618,8 @@ test "a plain value passed bare where a read view goes is viewed", '''
 '''
   # A value of plain data passed bare where a read view goes (`?K`) is
   # a value made there, which the call views as a temporary, as it views
-  # a call's result: `??`, `if`, `match`, `catch`, arithmetic, `e?`, and
-  # a path from a branch, whatever their leaves are.
+  # a call's result: `??`, `if`, `catch`, arithmetic, `e?`, and a path
+  # from a branch, whatever their leaves are.
 
   error E
     bad
@@ -656,44 +656,114 @@ test "a plain value passed bare where a read view goes is viewed", '''
   a = 2
   c = a > 1
   print(n.get(o ?? 2) ?? 0, n.get(o ?? f(1)) ?? 0, g(o ?? o ?? a + 18))
-  d = match a
-    2 => 3
-    _ => 4
+  d = 3
   print(g(a if c else 5), g(f(2) if not c else a + 1), g(fe(-1) catch a + 1), g(fe(4) catch a))
   p = P(x: 1, y: 0)
   q = P(x: 0, y: 2)
   print(sum(p if c else q), sum(q if c else p), sum(p if c else q) + sum(q if c else p))
   print(tw(4) ?? 0, g((q if c else p).y) + d - 1)
 
-fail "a plain value viewed bare is a temporary", "12:10: a view of the temporary `p if c else q` outlives its statement"
-  # The view of a plain value made by a branch is the view of a
-  # temporary, which may not outlive its statement.
+test "a plain branch passed beside a write view of its leaf is a copy", "1 101"
+  # The call views a copy of the branch's value, made before the call,
+  # so a write through another argument does not change what it reads.
   obj P
     x: Int
+    y: Int
+
+  fun h(a: ?P, b: !P) -> Int
+    b.x += 100
+    a.x
+
+  p = P(x: 1, y: 2)
+  q = P(x: 3, y: 4)
+  c = p.x < q.x
+  r = h(p if c else q, !p)
+  print(r, p.x)
+
+fail "a plain value viewed bare is a temporary", "29:12: a view of the temporary `p if c else q` outlives its statement", "33:9: a view of the temporary `p if c else q` outlives its statement", "38:11: a view of the temporary `p if c else q` outlives its statement", "43:11: a view of the temporary `p if c else q` outlives its statement", "47:18: a view of the temporary `p if c else q` outlives its statement", "51:18: a view of the temporary `o ?? q` outlives its statement", errors: 6
+  # The view of a plain value made by a branch is the view of a
+  # temporary, which may not outlive its statement: in a binding, a
+  # task, a `keeps` parameter, an `if … as`, or a `for` header.
+  use std.task
+
+  obj P
+    x: Int
+    xs: [3]Int
+
+  obj H
+    box: (?P)?
 
   fun keep(p: ?P) -> ?P
     p
 
-  p = P(x: 1)
-  q = P(x: 2)
-  c = p.x > 0
-  r = keep(p if c else q)
-  print(r.x)
+  fun g(p: ?P) -> Int
+    p.x + 1
 
-fail "a branch viewed in place unwraps an optional in a header", "14:9: cannot make a view of `o ?? 2`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`", "15:5: cannot make a write view of `o ?? a`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if !o as x`", "16:12: cannot make a view of `so ?? String(\"x\")`: it may be `so`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?so as x`"
-  # A sigil written on a branch views it in place, a write view goes
-  # only to a place, and a value that owns a resource is viewed branch
-  # by branch: what `??` unwraps is viewed in a header, since `?o ?? d`
-  # views the optional and none of its value.
+  sub put(h: !H, p: ?P) keeps p
+    h.box = p
+
+  fun pick(p: ?P) -> (?P)?
+    p
+
+  fun elems(p: ?P) -> []Int
+    ?p.xs[..]
+
+  sub bound(p: P, q: P, c: Bool)
+    r = keep(p if c else q)
+    print(r.x)
+
+  sub spawned(p: P, q: P, c: Bool)
+    t = g(p if c else q)&
+    print(>t)
+
+  sub kept(p: P, q: P, c: Bool)
+    h = H(box: none)
+    put(!h, p if c else q)
+    if h.box as v
+      print(v.x)
+
+  sub headed(p: P, q: P, c: Bool)
+    if pick(p if c else q) as k
+      print(k.x)
+
+  sub walked(p: P, q: P, c: Bool)
+    for x in elems(p if c else q)
+      print(x)
+
+  sub walked_coalesced(o: P?, q: P)
+    for x in elems(o ?? q)
+      print(x)
+
+  pass
+
+fail "a branch viewed in place names the fix of each leaf", "24:11: cannot make a view of `o ?? 2`: it may be `o`, a value a name holds, which a view of the branching value would copy; drop the sigil: passed bare, `o ?? 2` is plain data, which the call views as a copy", "25:11: cannot make a view of `a if c else o ?? 2`: it may be `a`, a value a name holds, which a view of the branching value would copy; drop the sigil", "26:5: cannot make a write view of `o ?? a`: it may be `o`, a value a name holds, which a view of the branching value would copy; view each branch: `!a`, and what it unwraps in a header, `if !o as x`", "27:12: cannot make a view of `qo ?? Q(s: String(\"x\"))`: it may be `qo`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?qo as x`", "28:12: cannot make a view of `qq if c else qo ?? Q(s: String(\"x\"))`: it may be `qq`, a value a name holds, which a view of the branching value would copy; view each branch: `?qq`, and what it unwraps in a header, `if ?qo as x`", "29:7: cannot make a view of `a if c else o ?? 2`: it may be `a`, a value a name holds, which a view of the branching value would copy; view each branch: `?a`, and what it unwraps in a header, `if ?o as x`"
+  # A sigil written on a branch of plain data passed to a call is
+  # dropped: passed bare, the call views a copy. Elsewhere a branch is
+  # viewed branch by branch, and what `??` unwraps is viewed in a
+  # header, since `?o ?? d` views the optional and none of its value: a
+  # write view goes only to a place, a value that owns a resource is
+  # never copied, and a binding holds no temporary.
+  obj Q
+    s: String
+
+  fun g(x: ?Int) -> Int
+    x * 2
+
   sub inc(w: !Int)
     w += 1
 
-  fun size(s: ?String) -> Int
-    s.len
+  fun size(q: ?Q) -> Int
+    q.s.len
 
   o: Int? = none
   a = 3
-  so: String? = none
-  print(?(o ?? 2))
+  c = a > 2
+  qq = Q(s: String("a"))
+  qo: Q? = none
+  print(g(?(o ?? 2)))
+  print(g(?(a if c else o ?? 2)))
   inc(o ?? a)
-  print(size(so ?? String("x")))
+  print(size(qo ?? Q(s: String("x"))))
+  print(size(qq if c else qo ?? Q(s: String("x"))))
+  x = ?(a if c else o ?? 2)
+  print(x)
