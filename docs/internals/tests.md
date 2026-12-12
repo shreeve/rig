@@ -84,9 +84,11 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
   - `fix`: its name is a rule of the fix-it table (src/fixits.zig), and
     its item is a line. `rig check --fixes=json` must report exactly one
     error, carrying that rule's fix, so no cascade follows the old
-    spelling. An exact fix's edits, applied, make the error's line read
-    as the item; a suggestion makes no edit, and the item takes that
-    line's place. Either way the program then checks clean.
+    spelling. An exact fix is resolved (the check went on as the new
+    spelling, so a later line that uses the result as the new spelling's
+    type draws no error), and its edits, applied, make the error's line
+    read as the item; a suggestion makes no edit, and the item takes
+    that line's place. Either way the program then checks clean.
     test/rig/fixits.rig.test holds one for each rule, and
     test/cli/fixits.sh holds the table to its cases and to
     test/cli/fixits.ids, every id ever shipped.
@@ -314,7 +316,12 @@ so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
 and its `lint` check are jobs of the core. A `fail` case whose
 diagnostic suggests a view of a place as a path's base also has each
-hint checked (`test/hints.py`). A test file a tool writes names the tool
+hint checked (`test/hints.py`), and one whose errors carry an exact fix
+of the fix-it table has each fix applied alone, from `rig check
+--fixes=json` (`checkFixesApply`): its error is gone, and the line it
+edits draws no error the case did not draw there, unless the check did
+not go on as the new spelling, when the fix may uncover a real error
+there, but none that the new spelling is unknown. A test file a tool writes names the tool
 on its first line (`written by tools/NAME.py`), and a core job,
 `generated.<file>`, runs the tool's `--check`, which fails when the file
 is not what the tool writes.

@@ -121,12 +121,13 @@ A new session, human or agent, takes these steps in order:
   parse cannot fill one store in place. Rig's proof steps come next, in
   a design round that first measures how many hot checks they reach, as
   a handle read from data is not provable by them.
-- **0.7's fix-its** (item 10): the table, a diagnostic's fix, and `rig
-  check --fixes=json` are built (docs/internals/INTERNALS.md,
-  "Fix-its"). Next, in order: an old spelling checks on as the new one,
-  so one run gives every fix (`resolved`); the habit rows and the 0.7
-  did-you-means; and `tools/migrate-0.7.py`, which applies the exact
-  fixes until none is left.
+- **0.7's fix-its** (item 10): the table, a diagnostic's fix, `rig
+  check --fixes=json`, and resolution (an old spelling checks on as the
+  new one, and a `fixed` module's importers are checked, so one run
+  gives every fix) are built (docs/internals/INTERNALS.md, "Fix-its").
+  Next, in order: the habit rows and the 0.7 did-you-means; and
+  `tools/migrate-0.7.py`, which applies the exact fixes until none is
+  left.
 
 Nothing else is on a branch. Decided and not built:
 

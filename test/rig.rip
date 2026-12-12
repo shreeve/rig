@@ -33,7 +33,7 @@
 # .swarm/errors.log.
 
 import { swarm, init, todo, args } from 'rip/swarm'
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync } from 'fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
 import { constants as osConstants, tmpdir } from 'os'
 
@@ -858,10 +858,71 @@ checkFail = (c) ->
   if /put the sigil on the whole path, not its base|only reads the place it reaches/.test(all)
     h = run(['python3', join(root, 'test', 'hints.py'), rig, c.path], {}, 300)
     throw Error.new("a hint does not compile: #{firstLine(h.out + h.err)}") unless h.code is 0
+  checkFixesApply(c) if exactTexts().some((t) -> all.includes(t))
+
+# The text that ends the error of each exact rule of the fix-it table, up
+# to its first placeholder (`rig check --fixes=rules`): a `fail` case
+# whose errors hold one has its exact fixes applied (`checkFixesApply`).
+exactCache = null
+exactTexts = ->
+  unless exactCache?
+    r = run([rig, 'check', '--fixes=rules'], {}, 60)
+    throw Error.new("rig check --fixes=rules: #{firstLine(r.err)}") unless r.code is 0
+    exactCache = r.out.split('\n').map((l) -> l.split('\t')).filter((f) -> f[1] is 'exact' and f[2]?).map((f) -> f[2].split('{')[0]).filter((t) -> t.length > 0)
+  exactCache
+
+# Each exact fix `rig check --fixes=json` gives a `fail` case, applied
+# alone, takes: its error is gone, and the line it edits draws no error
+# the case did not draw there. Where the check went on as the new
+# spelling (the fix is `resolved`), that is all; where it did not, the
+# fix may uncover a real error there (`a = null` made `a = none`, whose
+# type nothing gives), but not one that the new spelling is unknown, nor
+# a source that no longer parses.
+checkFixesApply = (c) ->
+  r = run([rig, 'check', '--fixes=json', c.path], {}, 120)
+  throw Error.new(r.ended) unless r.code?
+  d = JSON.parse(r.out)
+  # A program of several files comes along whole; each copy goes under
+  # work/applied, and is removed once checked.
+  several = basename(c.path) is 'main.rig'
+  home = dirname(c.path)
+  relOf = (file, base) -> if several then relative(base, resolve(file)) else basename(c.path)
+  lineAt = (buf, offset) -> buf.subarray(0, offset).toString('utf8').split('\n').length
+  errorsOn = (doc, base, rel, line) ->
+    [...doc.fixes, ...doc.errors].filter((e) -> relOf(e.file, base) is rel and e.line is line).map((e) -> e.message)
+  n = 0
+  for f in d.fixes when f.kind is 'exact' and f.edits.length > 0
+    rel = relOf(f.edits[0].file, home)
+    continue if rel.startsWith('..') or not f.edits.every((e) -> relOf(e.file, home) is rel)
+    n += 1
+    out = join(work, 'applied', "#{relative(work, home).replaceAll('/', '.')}.#{n}")
+    rmSync(out, { recursive: true, force: true })
+    if several then cpSync(home, out, { recursive: true }) else mkdirSync(out, { recursive: true })
+    src = readFileSync(join(home, rel))
+    line = lineAt(src, f.edits[0].start)
+    for e in f.edits.slice().sort((a, b) -> b.start - a.start)
+      src = Buffer.concat([src.subarray(0, e.start), Buffer.from(e.text), src.subarray(e.end)])
+    writeFileSync(join(out, rel), src)
+    a = run([rig, 'check', '--fixes=json', join(out, basename(c.path))], {}, 120)
+    throw Error.new(a.ended) unless a.code?
+    throw Error.new("the compiler crashed on the fix #{f.rule} applied: #{firstLine(a.err)}") if a.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(a.err)
+    after = JSON.parse(a.out)
+    rmSync(out, { recursive: true, force: true })
+    shown = "the fix #{f.rule} (#{rel}:#{f.line}) applied alone"
+    again = after.fixes.find((g) -> g.rule is f.rule and relOf(g.file, out) is rel and g.line is line)
+    throw Error.new("#{shown} leaves its error: #{again.message}") if again?
+    was = errorsOn(d, home, rel, line)
+    fresh = errorsOn(after, out, rel, line).filter((m) -> not was.includes(m))
+    continue if fresh.length is 0
+    throw Error.new("#{shown} draws an error the check did not find as it went on as the new spelling: #{fresh[0]}") if f.resolved
+    unknown = fresh.find((m) -> /^unexpected |^use of unbound (name|type) |^no (member|method|type|field|variant) /.test(m))
+    throw Error.new("#{shown} draws: #{unknown}") if unknown?
 
 # A `fix` case, named for a rule of the fix-it table (src/fixits.zig):
 # its body holds the old spelling, and `rig check --fixes=json` reports
-# exactly one error, which carries the rule's fix. An exact fix's edits,
+# exactly one error, which carries the rule's fix. An exact fix is
+# resolved: the check went on as the new spelling, so a later line that
+# uses the result as the new spelling's type draws no error. Its edits,
 # applied, make the line the error is on read AFTER; a suggestion makes
 # no edit, and AFTER is what the writer would put in that line's place.
 # Either way, the program with AFTER there checks clean.
@@ -880,6 +941,7 @@ checkFix = (c) ->
   bytes = readFileSync(c.path)
   if f.kind is 'exact'
     throw Error.new('an exact fix makes no edit') if f.edits.length is 0
+    throw Error.new('the check did not go on as the new spelling (an exact fix is resolved)') unless f.resolved
     for e in f.edits.slice().sort((a, b) -> b.start - a.start)
       throw Error.new("an edit is in another file, #{e.file}") unless resolve(root, e.file) is resolve(c.path) or e.file.endsWith(basename(c.path))
       bytes = Buffer.concat([bytes.subarray(0, e.start), Buffer.from(e.text), bytes.subarray(e.end)])

@@ -298,7 +298,12 @@ pub fn synthCallInner(self: *Checker, node: Sexp) Error!TypeId {
                 return CallCheck.checkConversion(self, try r.resolveType(callee), name, args, callee.src.pos);
             }
         }
-        const sym_id = (try ExprCheck.useName(self, callee)) orelse return CallCheck.skipCall(self, args);
+        const sym_id = (try ExprCheck.useName(self, callee)) orelse {
+            // `println(x)`, reported as unbound with its fix, is checked as
+            // the `print(x)` it means.
+            if (ExprCheck.renamedWord(self, callee)) |r| if (std.meta.stringToEnum(Output, r.new)) |to| if (self.ctx.markResolved(callee, r)) return checkPrint(self, node, args, to);
+            return CallCheck.skipCall(self, args);
+        };
         const sym = self.ctx.symbols.items[sym_id];
         if (sym.kind != .nominal_type and sym.kind != .generic_type and sym.kind != .type_alias and sym.kind != .module) {
             try self.ctx.recordType(callee, sym.ty);
@@ -5443,6 +5448,12 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
         return ty;
     }
     const row = if (nt.foreign) |fo| sema.stdRow(fo.ctx, nt.sym.name, name) else null;
+    // A name std gave up that the fix-it table renames exactly is called
+    // as its new name, which the type has.
+    if (row) |r| if (r.kind == .exact and (try sema.findMember(self.ctx, members, r.new, .any)) != null) {
+        try self.errFixed(pos, r, "no method `{s}` on type `{s}`{s}", .{ name, tname, r.says });
+        return associatedCall(self, obj, nt, r.new, pos, args, ct);
+    };
     const hint = if (row) |r| r.says else try ExprCheck.memberHint(self, nt.sym.fields orelse &.{}, name, .associated);
     try self.errFix(pos, row, "no method `{s}` on type `{s}`{s}", .{ name, tname, hint });
     try PatternCheck.noteDeclaredNamed(self, nt);

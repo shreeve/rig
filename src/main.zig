@@ -1037,12 +1037,12 @@ fn checkFixes(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const 
     if (graph.hasErrors()) std.process.exit(1);
 }
 
-/// `rig check --fixes=rules`: each rule of the fix-it table, its id and
-/// kind, a line each.
+/// `rig check --fixes=rules`: each rule of the fix-it table, its id,
+/// kind, and the text that ends its error, a line each, tab-separated.
 fn printFixRules(io: std.Io) !void {
     var buffer: [4096]u8 = undefined;
     var writer = std.Io.File.stdout().writerStreaming(io, &buffer);
-    for (fixits.rows) |r| try writer.interface.print("{s}\t{s}\n", .{ r.id, @tagName(r.kind) });
+    for (fixits.rows) |r| try writer.interface.print("{s}\t{s}\t{s}\n", .{ r.id, @tagName(r.kind), r.says });
     try writer.interface.flush();
 }
 

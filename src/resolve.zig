@@ -1511,9 +1511,14 @@ const Bounds = struct {
 /// mistake already reported (a module not imported, a private API).
 pub const ApiNamed = union(enum) { builtin: rig.Api, user: sema.ApiRef, none, reported };
 
-/// The old names of the task bounds, rejected toward the new ones.
+/// The old names of the task bounds, rejected toward the new ones, and
+/// read as them.
 fn renamedApi(ctx: *SemContext, leaf: Sexp, text: []const u8) Error!ApiNamed {
     const row = fixits.find(.api, "", "", text) orelse return .none;
+    if (row.kind == .exact) if (rig.Api.named(row.new)) |api| {
+        try ctx.errAtFixed(leaf, row, "`{s}` is now `{s}`{s}", .{ row.old, row.new, row.says });
+        return .{ .builtin = api };
+    };
     try ctx.errAtFix(leaf, row, "`{s}` is now `{s}`{s}", .{ row.old, row.new, row.says });
     return .reported;
 }
@@ -4991,12 +4996,19 @@ pub const TypeResolver = struct {
         try self.ctx.recordName(module_node, mod_id);
         const origin = self.ctx.module_refs.get(mod_id) orelse return null;
         const foreign = self.ctx.foreign_semas.get(origin) orelse return null;
-        const fid = foreign.moduleMember(name) orelse {
+        var used = name;
+        const fid = foreign.moduleMember(name) orelse found: {
             const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
+            // A type std renamed exactly is read as its new name.
+            if (hint.row) |r| if (r.kind == .exact) if (foreign.moduleMember(r.new)) |id| {
+                try self.ctx.errFixed(pos, r, "no type `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
+                used = r.new;
+                break :found id;
+            };
             try self.ctx.errFix(pos, hint.row, "no type `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
             return null;
         };
-        return .{ .foreign = foreign, .origin = origin, .id = fid, .sym = foreign.symbols.items[fid], .module_name = module_name, .name = name, .pos = pos };
+        return .{ .foreign = foreign, .origin = origin, .id = fid, .sym = foreign.symbols.items[fid], .module_name = module_name, .name = used, .pos = pos };
     }
 
     /// Whether the declaration `d` names is public; reports it if not.

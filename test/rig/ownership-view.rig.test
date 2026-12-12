@@ -767,3 +767,40 @@ fail "a branch viewed in place names the fix of each leaf", "24:11: cannot make 
   print(size(qq if c else qo ?? Q(s: String("x"))))
   x = ?(a if c else o ?? 2)
   print(x)
+
+fail "a branch of plain data viewed where no read view of it goes names each branch's view", "18:15: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", "18:38: cannot make a view of `a1 if c else a2`: it may be `a1`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a1 if c else ?a2`"
+  # Dropping the sigil is the fix only where the parameter is a read
+  # view of plain data: an optional view, `(?P)?`, and a slice, `[]Int`,
+  # take no copy of a bare branch, so each branch is viewed.
+  obj P
+    x: Int
+
+  fun keepo(x: (?P)?) -> Int
+    1
+
+  fun tot(a: []Int) -> Int
+    a.len
+
+  a = P(x: 1)
+  b = P(x: 2)
+  c = a.x > 0
+  a1 = [1, 2]
+  a2 = [3, 4]
+  print(keepo(?(a if c else b)), tot(?(a1 if c else a2)))
+
+test "each branch viewed where an optional view or a slice goes", "1 2"
+  obj P
+    x: Int
+
+  fun keepo(x: (?P)?) -> Int
+    1
+
+  fun tot(a: []Int) -> Int
+    a.len
+
+  a = P(x: 1)
+  b = P(x: 2)
+  c = a.x > 0
+  a1 = [1, 2]
+  a2 = [3, 4]
+  print(keepo(?a if c else ?b), tot(?a1 if c else ?a2))

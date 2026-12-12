@@ -626,6 +626,12 @@ pub const Checker = struct {
         return self.ctx.errAtFix(node, row, fmt, args);
     }
 
+    /// An error that carries the fix of the exact `row`, which the check
+    /// resolved: it goes on as `row.new` (`SemContext.errFixed`).
+    pub fn errFixed(self: *Checker, pos: u32, row: *const fixits.Row, comptime fmt: []const u8, args: anytype) Error!void {
+        return self.ctx.errFixed(pos, row, fmt, args);
+    }
+
     pub fn noteAt(self: *Checker, node: Sexp, comptime fmt: []const u8, args: anytype) Error!void {
         return self.ctx.noteAt(node, fmt, args);
     }

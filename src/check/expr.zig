@@ -104,7 +104,12 @@ pub fn checkEscapes(self: *Checker, leaf: Sexp) Error!void {
 }
 
 pub fn synthLeaf(self: *Checker, leaf: Sexp) Error!TypeId {
-    const s = self.text(leaf);
+    return synthWord(self, leaf, self.text(leaf));
+}
+
+/// `leaf`, written `s` or, for an old spelling the check goes on as its
+/// new one (`renamedWord`), read as that.
+fn synthWord(self: *Checker, leaf: Sexp, s: []const u8) Error!TypeId {
     if (s.len == 0) return self.t().invalid_id;
     if (sema.isStringLiteralText(s)) {
         try checkEscapes(self, leaf);
@@ -126,7 +131,11 @@ pub fn synthLeaf(self: *Checker, leaf: Sexp) Error!TypeId {
         }
         return self.t().int_literal_id;
     }
-    const id = (try useName(self, leaf)) orelse return self.t().unknown_id;
+    const id = (try useName(self, leaf)) orelse {
+        // `nil`, reported as unbound with its fix, is checked as `none`.
+        if (renamedWord(self, leaf)) |r| if (!std.mem.eql(u8, s, r.new) and self.ctx.markResolved(leaf, r)) return synthWord(self, leaf, r.new);
+        return self.t().unknown_id;
+    };
     // A task given a write view is only waited for or canceled where
     // it is bound: no use of its name moves it on, a `return` or a last
     // value among them.
@@ -325,6 +334,22 @@ pub fn memberSuggest(members: []const Field, name: []const u8, want: Checker.Mem
         if (ok) s.offer(m.name);
     }
     return s;
+}
+
+/// The exact fix-it row of `leaf`, a name nothing binds here that the
+/// table renames to a word of Rig's own (`nil` to `none`, `True` to
+/// `true`, `println` to `print`), when that word means here what it
+/// means everywhere: no declaration of the program's hides it. Asked
+/// only once the name is reported unbound (`useName`), with the fix; a
+/// site that then checks the leaf as the row's new name marks the fix
+/// resolved (`SemContext.markResolved`), the leaf's facts recorded on
+/// it as written. Null for any other leaf.
+pub fn renamedWord(self: *Checker, leaf: Sexp) ?*const fixits.Row {
+    if (leaf != .src) return null;
+    const row = fixits.find(.name, "", "", self.text(leaf)) orelse return null;
+    if (row.kind != .exact or CallCheck.lookupQuiet(self, leaf) != null) return null;
+    if (self.ctx.lookupAt(self.scope, row.new, leaf.src.pos)) |id| if (self.ctx.symbols.items[id].decl_pos != sema.builtin_decl_pos) return null;
+    return row;
 }
 
 /// What a name not found here was likely meant as: a type std names

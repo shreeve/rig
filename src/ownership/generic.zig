@@ -289,8 +289,8 @@ pub fn checkMethodCalls(self: *Checker) Error!void {
             // Another module's method's requirements are its module's.
             const home: *const sema.SemContext = if (mc.target.module == ctx.module_id) ctx else ctx.foreign_semas.get(mc.target.module) orelse continue;
             var ri: usize = 0;
-            while (ri < (if (home == ctx) self.plain_reqs.items.len else home.plain_reqs.items.len)) : (ri += 1) {
-                var r = if (home == ctx) self.plain_reqs.items[ri] else home.plain_reqs.items[ri];
+            while (ri < (if (home == ctx) self.plain_reqs.items.len else home.plainReqs().len)) : (ri += 1) {
+                var r = if (home == ctx) self.plain_reqs.items[ri] else home.plainReqs()[ri];
                 if (home != ctx and r.module_id == 0) r.module_id = home.module_id;
                 const m = r.method orelse continue;
                 const callable = r.callable orelse continue;
@@ -346,7 +346,7 @@ fn reqsOf(self: *const Checker, param: SymbolRef) Reqs {
     const ctx = self.sema;
     if (ctx.owns(param)) return .{ .list = self.plain_reqs.items, .home = ctx };
     const home = sema.homeOf(ctx, param);
-    return .{ .list = home.plain_reqs.items, .home = home };
+    return .{ .list = home.plainReqs(), .home = home };
 }
 
 /// An instance whose argument for `param` owns a resource, where a
