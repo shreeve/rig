@@ -225,9 +225,23 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
     const sigil: u8 = if (kind == .write) '!' else '?';
     const withs = try viewedLeaves(self, leaves.items, sigil);
     const to = if (kind == .write) "a write view" else "a view";
-    // What `o?` unwraps is viewed and unwrapped in a header instead.
-    const fix = if (unwrapped(self, place))
-        try a.print("make a view of what it unwraps, and unwrap it in a header: `if {c}{s} as x`", .{ sigil, CallCheck.sourceText(self, place) })
+    // What `o?` or `o ?? d` unwraps is viewed and unwrapped in a header
+    // instead, and each other leaf a name holds is viewed where it is.
+    var opened: std.ArrayList([]const u8) = .empty;
+    var others: std.ArrayList([]const u8) = .empty;
+    for (leaves.items) |leaf| {
+        if (try heldLeaf(self, &.{leaf}) == .nil) continue;
+        const shown = CallCheck.sourceText(self, leaf);
+        if (unwrapped(self, leaf) or coalescedLeaf(self, viewed, leaf)) {
+            try opened.append(a, try a.print("`if {c}{s} as x`", .{ sigil, shown }));
+        } else try others.append(a, try a.print("`{c}{s}`", .{ sigil, shown }));
+    }
+    const fix = if (try bareArgCopies(self, operand, viewed, kind))
+        try a.print("drop the sigil: passed bare, `{s}` is plain data, which the call views as a copy", .{CallCheck.sourceText(self, viewed)})
+    else if (opened.items.len > 0 and others.items.len == 0)
+        try a.print("make a view of what it unwraps, and unwrap it in a header: {s}", .{try std.mem.join(a, ", ", opened.items)})
+    else if (opened.items.len > 0)
+        try a.print("view each branch: {s}, and what it unwraps in a header, {s}", .{ try std.mem.join(a, ", ", others.items), try std.mem.join(a, ", ", opened.items) })
     else if (whole != .nil or CompatCheck.sameNode(operand, viewed))
         try a.print("put the sigil on each branch: `{s}`", .{try spliced(self, if (whole != .nil) whole else operand, leaves.items, withs)})
     else
@@ -243,6 +257,33 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
 pub fn unwrapped(self: *Checker, leaf: Sexp) bool {
     const end = self.ctx.span(leaf).end;
     return end < self.ctx.source.len and (self.ctx.source[end] == '?' or self.ctx.source[end] == '!');
+}
+
+/// Whether a read view written on an argument, `?(o ?? 2)`, views
+/// `operand`, a branch of plain data: passed bare, the branch is a copy
+/// the call views (`plainArgCopy`), so the sigil is dropped.
+pub fn bareArgCopies(self: *Checker, operand: Sexp, viewed: Sexp, kind: Checker.ViewKind) Error!bool {
+    if (kind != .read or !CompatCheck.sameNode(operand, viewed)) return false;
+    const arg = self.expect.view_arg;
+    if (!arg.isKind(.read) or !CompatCheck.sameNode(ir.Read.operand(arg), operand)) return false;
+    return isPlainData(self, self.ctx.typeOf(viewed) orelse return false);
+}
+
+/// Whether `leaf` is the optional a `??` of branch `root` unwraps, of
+/// a value that is no view: a view of the optional (`?o ?? d`) views
+/// no value of it, so the hint unwraps it in a header instead.
+pub fn coalescedLeaf(self: *Checker, root: Sexp, leaf: Sexp) bool {
+    if (root.isKind(.@"??") and CompatCheck.sameSite(ir.@"??".left(root), leaf)) {
+        const ty = self.ctx.typeOf(leaf) orelse return false;
+        return switch (self.ctx.types.get(ty)) {
+            .optional => |inner| !sema.isReadOrWriteView(self.ctx, inner),
+            else => false,
+        };
+    }
+    if (!sema.isBranchingForm(root)) return false;
+    var parts = sema.valueParts(root);
+    while (parts.next()) |part| if (coalescedLeaf(self, part.node, leaf)) return true;
+    return false;
 }
 
 /// The branch view operand `operand` is, or a path of fields,
@@ -1627,7 +1668,52 @@ pub fn checkExpr(self: *Checker, e: Sexp, expected: TypeId) Error!void {
     // stands as a view is viewed there (`viewedInPlace`); a function's
     // result hands its views to the caller.
     if (viewedBranch(e) == .nil or StmtCheck.isReturnLeaf(self, e)) return;
-    if (viewedInPlace(self, e, expected)) |kind| _ = try viewsBranch(self, e, .nil, kind);
+    if (viewedInPlace(self, e, expected)) |kind| {
+        if (kind == .read and try plainArgCopy(self, e)) return;
+        _ = try viewsBranch(self, e, .nil, kind);
+    }
+}
+
+/// Whether `e`, an argument passed bare where a read view goes, is a
+/// branching value of plain data, or a path from one (`viewedBranch`):
+/// a value made there, a copy of whichever leaf it gives, which the call
+/// views as a temporary, as it views a call's result (`viewByRows`).
+/// The copy is the value a view of the leaf would read: plain data
+/// owns nothing and views nothing. A sigil written on the branch,
+/// `?(a if c else b)`, still views it in place (`viewsBranch`).
+pub fn plainArgCopy(self: *Checker, e: Sexp) Error!bool {
+    if (!CompatCheck.sameExpr(e, self.expect.view_arg)) return false;
+    const root = viewedBranch(e);
+    if (root == .nil) return false;
+    return isPlainData(self, self.ctx.typeOf(root) orelse return false);
+}
+
+/// Whether `ty` is plain data (`sema.isPlain`) in every instance: it
+/// holds no type parameter.
+pub fn isPlainData(self: *Checker, ty: TypeId) Error!bool {
+    return !self.ctx.typeInfo(ty).has_type_var and try sema.isPlain(self.ctx, ty);
+}
+
+/// The plain data `T` that `e` is checked as where a read view `?T`
+/// goes (`expected`): `e` is an argument passed bare whose value its
+/// leaves give, each checked against the type its context gives (an
+/// `if`, a `match`, `??`, `catch`, a block, or a loop's value), and
+/// whose value is no view of its own (`?a if c else ?b` goes as the
+/// view it is). The value is made there, and the call views it as a
+/// temporary (`plainArgCopy`). Null for any other.
+pub fn plainArgValue(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId {
+    if (!CompatCheck.sameExpr(e, self.expect.view_arg)) return null;
+    switch (e.kind() orelse return null) {
+        .@"if", .match, .@"??", .@"catch", .block, .raw_block, .@"while", .@"for", .labeled => {},
+        else => return null,
+    }
+    const inner = switch (self.ctx.types.get(expected)) {
+        .read_view => |inner| inner,
+        else => return null,
+    };
+    if (!try isPlainData(self, inner)) return null;
+    if (sema.isReadOrWriteView(self.ctx, try FlowCheck.synthQuiet(self, e))) return null;
+    return inner;
 }
 
 /// How `e`, checked against `expected`, goes where it stands as a
@@ -1696,6 +1782,12 @@ pub fn checkExprAgainstType(self: *Checker, e: Sexp, expected: TypeId) Error!voi
     }
     if (e.isKind(.template)) return StdFormCheck.checkTemplateAgainst(self, e, expected);
     if (try viewedTempLiteral(self, e, expected)) return;
+    if (try plainArgValue(self, e, expected)) |inner| {
+        try checkExprAgainstType(self, e, inner);
+        const ty = self.ctx.typeOf(e) orelse return;
+        if (self.isPoison(ty)) return;
+        return checkActual(self, e, ty, expected);
+    }
     // A variant literal where a view held by address goes is the value
     // `E.v(...)` is, which goes there as that value goes.
     const viewed = try variantUnderView(self, e, expected) orelse dotUnderView(self, e, expected);
@@ -1868,7 +1960,8 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     if (!view and CompatCheck.sameExpr(e, self.expect.view_arg) and !function and !temp_array) {
         switch (hands(self, e).kind) {
             .place, .part_of_made, .made => {},
-            .view, .branches, .jump, .none => return false,
+            .branches => if (!try plainArgCopy(self, e)) return false,
+            .view, .jump, .none => return false,
         }
         // A slice held its own temporary, as `?xs[a..b]` does; a code
         // views a constant, which no temporary holds, unless a handle
