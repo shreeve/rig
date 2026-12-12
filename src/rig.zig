@@ -3244,6 +3244,20 @@ const chain_names = std.StaticStringMap(void).initComptime(blk: {
 /// (`Parser.byteLiterals`): the position of its leaf and its bytes.
 pub const ByteLiteral = struct { pos: u32, bytes: []const u8, array: bool };
 
+/// Another language's form a parse error names, whose fix the fix-it
+/// table holds (`sema.habitRow`): the error's message ends with `says`,
+/// the row's own text.
+pub const Habit = enum {
+    /// `pair.0`.
+    tuple_index,
+
+    pub fn says(h: Habit) []const u8 {
+        return switch (h) {
+            .tuple_index => "; Rig has no tuples: name the parts in an `obj`, and read each by its name",
+        };
+    }
+};
+
 pub const Parser = struct {
     base: BaseParser,
     /// Set when parsing succeeded but the tree was rejected.
@@ -3252,6 +3266,9 @@ pub const Parser = struct {
     /// out their parameter list, each reported, so that one run shows
     /// every header to fix.
     more_failures: std.ArrayList(diag.Diagnostic) = .empty,
+    /// Another language's form the parse error names (`diagnostic`),
+    /// which the fix-it table has a row for.
+    habit: ?Habit = null,
     /// How many hidden leaves `hiddenPos` has placed; each takes the
     /// next position past the end of the source, which no leaf of the
     /// source holds, so facts keyed by position stay apart.
@@ -4033,6 +4050,12 @@ pub const Parser = struct {
         // (`waitHint`).
         if (tok.cat == .fat_arrow and (prev == .ident or prev == .rparen) and tok.pos > 0 and src[tok.pos - 1] == ' ') {
             return .{ .severity = .@"error", .pos = tok.pos, .end = self.base.tokenEnd(tok), .message = "a closure is `|x| ...`: write `|x| x * 2`" };
+        }
+        // `pair.0`: a part of a tuple, which Rig has none of.
+        if (tok.cat == .real and tok.pos > 0 and src[tok.pos] == '.' and (prev == .ident or prev == .rparen or prev == .rbracket) and !isSpaceBefore(src[tok.pos - 1])) {
+            self.habit = .tuple_index;
+            const end = self.base.tokenEnd(tok);
+            return .{ .severity = .@"error", .pos = tok.pos, .end = end, .message = self.format("unexpected `{s}`{s}", .{ src[tok.pos..end], Habit.tuple_index.says() }) };
         }
         // `lambda x: x * 2`.
         if (prev == .ident and std.mem.eql(u8, prev_text, "lambda")) {

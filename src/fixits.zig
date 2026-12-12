@@ -13,7 +13,13 @@
 //!
 //! `says` may name what the site fills in: `{alias}`, the name a program
 //! gives the module (`use std.file as f`); `{self}`, the text of a
-//! method's self; `{old}` and `{new}`, the row's spellings.
+//! method's self; `{old}` and `{new}`, the row's spellings. Which a row
+//! may name its site decides (`fills`): a site that prints `says` as it
+//! is fills in none.
+//!
+//! An exact row's `shape` says how its fix is made: it renames the old
+//! spelling (`rename`), writes the node again from a template
+//! (`rewrite`), or adds the `use` of a module (`insert_use`).
 
 const std = @import("std");
 const diag = @import("diag.zig");
@@ -27,9 +33,12 @@ pub const Site = enum {
     /// variant, a member reached through the type, or a module's member
     /// or type.
     member,
-    /// A method of a type the compiler implements: `owner` names it
-    /// ("Float", "List"), or is "" for any type whose length is a field.
+    /// A method of a type the compiler implements: `owner` names a
+    /// `Receiver`, the set of types the row is for.
     method,
+    /// A member of a type the compiler implements, read with no call
+    /// (`n.to_s`): `owner` names a `Receiver`.
+    field,
     /// A type name no one declares, written as a type or as a value.
     type,
     /// A value name not bound.
@@ -59,11 +68,80 @@ pub const Row = struct {
     /// The spelling looked up.
     old: []const u8 = "",
     /// An exact row's new spelling, which replaces `old`; for a `type`
-    /// row, the name the type goes by in `module`.
+    /// row, the name the type goes by in `module`. For a `rewrite`, the
+    /// template the node is written again from (`Rewrite`); for an
+    /// `insert_use`, the module the `use` names.
     new: []const u8 = "",
+    /// How an exact row's fix is made.
+    shape: Shape = .rename,
+    /// For a `rewrite`, how tightly its template binds, so the fix
+    /// parenthesizes it where the code around would read it otherwise.
+    binds: Binds = .postfix,
     /// The end of the error's message.
     says: []const u8,
 };
+
+pub const Shape = enum {
+    /// `old`, written as a word where the error is, becomes `new`.
+    rename,
+    /// The node the error is about is written again from `new`, a
+    /// template of the site's text: `{self}`, the self as written, sigil
+    /// and all; `{args}`, the arguments; `{arg0}` and `{arg1}`, each
+    /// one. A template that starts `{self}.` keeps the self where it
+    /// stands and writes only what follows its `.`; the self is read once,
+    /// and the same way, either way.
+    rewrite,
+    /// A `use` of module `new` is added after the file's last `use`.
+    insert_use,
+};
+
+/// How tightly a rewrite's template binds, from the grammar's levels:
+/// a call or a member (`postfix`) binds as tightly as the node it
+/// replaces; `x ?? y` (`fallback`) and `x == y` (`compare`) bind more
+/// loosely, and are parenthesized unless what is around them takes any
+/// value (`sema.SemContext.needsParens`).
+pub const Binds = enum { postfix, fallback, compare };
+
+/// The built-in types a `method` or `field` row's `owner` names: each a set the
+/// checker sorts a self's type into (`check/calls.zig`, `builtinRow`),
+/// asked in this order, so a row of a narrower set comes first.
+pub const Receiver = enum {
+    /// A `List[T]`.
+    List,
+    /// An owned `String`, or a view of one: text a write view changes.
+    String,
+    /// Any text: a `String`, a view of one, or a literal.
+    Text,
+    /// An optional, `T?`.
+    Optional,
+    /// What a call that can fail gives, `T!`, before `!` or `catch`.
+    Fallible,
+    /// A float of any width.
+    Float,
+    /// An integer of any width.
+    Int,
+    /// A value `String(x)` writes as text: a number, a `Bool`, or text.
+    Shown,
+    /// A value whose length is the field `len`: a List, text, an array,
+    /// or a slice.
+    Sized,
+};
+
+/// The placeholders a row's `says` may name where its site reports
+/// it. A member of a std type (owner not ""), a name, an API, and an
+/// operator print `says` as it is; a module's member fills in the
+/// module's name; a method of a built-in type fills in its self and the
+/// spelling; a type fills in nothing but where it was imported
+/// (`moved_through_alias`, not `says`); a computed rule's site fills in
+/// what it names.
+pub fn fills(site: Site, owner: []const u8) []const []const u8 {
+    return switch (site) {
+        .member => if (owner.len == 0) &.{"alias"} else &.{},
+        .method, .field => &.{ "self", "old" },
+        .computed => &.{ "self", "old" },
+        .type, .name, .api, .token => &.{},
+    };
+}
 
 /// The end of a `type` row's error where the program imports the row's
 /// module: the type is named through the module's name there.
@@ -102,6 +180,10 @@ pub const Fill = struct {
     self: []const u8 = "",
     /// The old spelling, for a computed row, which has none of its own.
     old: []const u8 = "",
+    /// A rewrite's arguments: all of them as written, and each.
+    args: []const u8 = "",
+    arg0: []const u8 = "",
+    arg1: []const u8 = "",
 };
 
 /// `row.says` with its placeholders filled in.
@@ -118,7 +200,7 @@ pub fn render(a: std.mem.Allocator, template: []const u8, row: *const Row, fill:
     while (i < template.len) {
         if (template[i] == '{') if (std.mem.findScalarPos(u8, template, i, '}')) |close| {
             const name = template[i + 1 .. close];
-            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else null;
+            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else if (std.mem.eql(u8, name, "args")) fill.args else if (std.mem.eql(u8, name, "arg0")) fill.arg0 else if (std.mem.eql(u8, name, "arg1")) fill.arg1 else null;
             if (value) |v| {
                 try out.appendSlice(a, v);
                 i = close + 1;
@@ -131,14 +213,61 @@ pub fn render(a: std.mem.Allocator, template: []const u8, row: *const Row, fill:
     return out.toOwnedSlice(a);
 }
 
+/// How many arguments a rewrite's template takes: `{arg1}` two,
+/// `{arg0}` one, `{args}` one or more, and none of them none. A site
+/// whose call has another count gives the row's fix as a suggestion.
+pub fn arity(template: []const u8) struct { min: usize, max: usize } {
+    if (std.mem.find(u8, template, "{arg1}") != null) return .{ .min = 2, .max = 2 };
+    if (std.mem.find(u8, template, "{arg0}") != null) return .{ .min = 1, .max = 1 };
+    if (std.mem.find(u8, template, "{args}") != null) return .{ .min = 1, .max = std.math.maxInt(usize) };
+    return .{ .min = 0, .max = 0 };
+}
+
+/// The template of a rewrite that keeps its self where it stands: what
+/// follows `{self}.`, written over the member's name and its call. Null
+/// for one written over the whole node.
+pub fn tail(template: []const u8) ?[]const u8 {
+    return if (std.mem.startsWith(u8, template, "{self}.")) template["{self}.".len..] else null;
+}
+
+/// The first placeholder `text` names, `{word}`, that is not one of
+/// `allowed`; null when there is none.
+fn strayPlaceholder(text: []const u8, allowed: []const []const u8) ?[]const u8 {
+    var i: usize = 0;
+    while (std.mem.findScalarPos(u8, text, i, '{')) |open| {
+        const close = std.mem.findScalarPos(u8, text, open, '}') orelse return null;
+        const name = text[open + 1 .. close];
+        i = close + 1;
+        if (!isIdent(name)) continue;
+        for (allowed) |ok| {
+            if (std.mem.eql(u8, name, ok)) break;
+        } else return name;
+    }
+    return null;
+}
+
 // The table's checks, run as it compiles: ids are unique; keys are
-// unique; an exact row renames, to an identifier; a computed row has no
-// key.
+// unique; an exact rename is to an identifier, a rewrite's template
+// names only what a rewrite fills in, and an added `use` names a std
+// module, for a name; a computed row has no key; a method row's owner
+// is a `Receiver`; and no row's `says` names a placeholder its site
+// does not fill in (`fills`), so none is printed as written.
 comptime {
-    @setEvalBranchQuota(400_000);
+    @setEvalBranchQuota(1_000_000);
     for (rows, 0..) |r, i| {
         if (r.id.len == 0 or r.says.len == 0) @compileError("a fix-it row needs an id and says: " ++ r.id);
-        if (r.kind == .exact and !isIdent(r.new)) @compileError("exact fix-it row `" ++ r.id ++ "` renames to no identifier");
+        if (r.kind == .exact) switch (r.shape) {
+            .rename => if (!isIdent(r.new)) @compileError("exact fix-it row `" ++ r.id ++ "` renames to no identifier"),
+            .rewrite => {
+                if (r.new.len == 0) @compileError("rewrite fix-it row `" ++ r.id ++ "` has no template");
+                if (strayPlaceholder(r.new, &.{ "self", "args", "arg0", "arg1" })) |name| @compileError("rewrite fix-it row `" ++ r.id ++ "` names `{" ++ name ++ "}`, which no rewrite fills in");
+                if (tail(r.new) != null and r.binds != .postfix) @compileError("rewrite fix-it row `" ++ r.id ++ "` keeps its self, so its template is a member's and binds as one");
+            },
+            .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
+        };
+        if (r.kind == .suggestion and r.shape != .rename) @compileError("suggestion fix-it row `" ++ r.id ++ "` has a shape: a suggestion makes no edit");
+        if ((r.site == .method or r.site == .field) and std.meta.stringToEnum(Receiver, r.owner) == null) @compileError("fix-it row `" ++ r.id ++ "` of a built-in type names no Receiver as its owner");
+        if (strayPlaceholder(r.says, fills(r.site, r.owner))) |name| @compileError("fix-it row `" ++ r.id ++ "` says `{" ++ name ++ "}`, which its site prints as written");
         if (r.site == .computed and (r.old.len > 0 or r.kind == .exact)) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact");
         if (r.site != .computed and r.old.len == 0) @compileError("fix-it row `" ++ r.id ++ "` has no old spelling");
         if (r.site == .member and !std.mem.startsWith(u8, r.module, "std.")) @compileError("member fix-it row `" ++ r.id ++ "` names no std module");
@@ -164,6 +293,11 @@ fn exact(id: []const u8, site: Site, module: []const u8, owner: []const u8, old:
 
 fn suggest(id: []const u8, site: Site, module: []const u8, owner: []const u8, old: []const u8, text: []const u8) Row {
     return .{ .id = id, .kind = .suggestion, .site = site, .module = module, .owner = owner, .old = old, .says = text };
+}
+
+/// An exact row whose fix writes the node again from `template`.
+fn rewrite(id: []const u8, site: Site, module: []const u8, owner: []const u8, old: []const u8, template: []const u8, binds: Binds, text: []const u8) Row {
+    return .{ .id = id, .kind = .exact, .site = site, .module = module, .owner = owner, .old = old, .new = template, .shape = .rewrite, .binds = binds, .says = text };
 }
 
 /// A std type that moved into a module, named bare: `type` rows.
@@ -284,8 +418,9 @@ pub const rows = [_]Row{
     exact("shared.Map.put_new", .member, "std.shared", "Map", "put_new", "put_if_absent", "; it is `put_if_absent(k, v)`"),
     // std.math
     // `powf` took two Floats, so `math.powf(2, -1)` was 0.5; `pow` keeps
-    // the Ints, and `math.pow(2, -1)` is 0.
-    suggest("math.powf", .member, "std.math", "", "powf", "; `math.pow` takes floats too: `math.pow(x, y)`"),
+    // the Ints, and `math.pow(2, -1)` is 0, so each argument is made a
+    // Float.
+    rewrite("math.powf", .member, "std.math", "", "powf", "{self}.pow(Float({arg0}), Float({arg1}))", .postfix, "; `math.pow` takes floats too: `{alias}.pow(Float(x), Float(y))`"),
     suggest("math.max", .member, "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`"),
     suggest("math.min", .member, "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`"),
     suggest("math.clamp", .member, "std.math", "", "clamp", "; `clamp` is built in, with no `use`: `clamp(x, lo, hi)`"),
@@ -301,11 +436,46 @@ pub const rows = [_]Row{
     suggest("bigint.BigInt.equals", .member, "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`"),
     exact("bigint.BigInt.to_f64", .member, "std.bigint", "BigInt", "to_f64", "to_float", "; write `a.to_float()`"),
 
-    // Methods of the types the compiler implements.
+    // The built-in Map's and HashMap's methods in other languages.
+    exact("Map.insert", .member, "std.prelude", "Map", "insert", "put", "; it is `put(k, v)`, which replaces the value of a key already there"),
+    exact("HashMap.insert", .member, "std.prelude", "HashMap", "insert", "put", "; it is `put(k, v)`, which replaces the value of a key already there"),
+    exact("Map.contains_key", .member, "std.prelude", "Map", "contains_key", "has", "; it is `has(k)`"),
+    exact("HashMap.contains_key", .member, "std.prelude", "HashMap", "contains_key", "has", "; it is `has(k)`"),
+    suggest("Map.setdefault", .member, "std.prelude", "Map", "setdefault", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
+    suggest("HashMap.setdefault", .member, "std.prelude", "HashMap", "setdefault", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
+    suggest("Map.entry", .member, "std.prelude", "Map", "entry", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
+    suggest("HashMap.entry", .member, "std.prelude", "HashMap", "entry", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
+
+    // Methods of the types the compiler implements, by their receivers
+    // (`Receiver`), among them other languages' names for Rig's.
     exact("List.swap_remove", .method, "", "List", "swap_remove", "swap_remove_at", "; it is `swap_remove_at(i)`"),
     suggest("List.length", .method, "", "List", "length", "; its length is `.len`, as for an array: `v.len`"),
-    suggest("habit.len_call", .method, "", "", "len", "; `len` is a field: write `{self}.len`"),
+    exact("habit.append", .method, "", "List", "append", "push", "; it is `push(x)`"),
+    rewrite("habit.prepend", .method, "", "List", "prepend", "{self}.insert(0, {args})", .postfix, "; it is `insert(0, x)`"),
+    exact("habit.delete_at", .method, "", "List", "delete_at", "remove", "; it is `remove(i)`, which gives the element"),
+    exact("habit.push_str", .method, "", "String", "push_str", "add", "; it is `add(x)`"),
+    exact("habit.strip", .method, "", "Text", "strip", "trim", "; it is `trim()`"),
+    exact("habit.startswith", .method, "", "Text", "startswith", "starts_with", "; it is `starts_with(x)`"),
+    exact("habit.endswith", .method, "", "Text", "endswith", "ends_with", "; it is `ends_with(x)`"),
+    suggest("habit.upper", .method, "", "Text", "upper", "; it is `{self}.ascii_upper()`, which changes only ASCII letters"),
+    suggest("habit.lower", .method, "", "Text", "lower", "; it is `{self}.ascii_lower()`, which changes only ASCII letters"),
+    suggest("habit.chomp", .method, "", "Text", "chomp", "; Rig has no `chomp`: `{self}.trim_end()` drops a trailing newline with any spaces before it, and a slice, `{self}[0..n]`, drops only what is past `n`"),
+    suggest("habit.chop", .method, "", "Text", "chop", "; Rig has no `chop`: a slice drops the end, `{self}[0..n]`"),
+    rewrite("habit.unwrap", .method, "", "Optional", "unwrap", "{self} ?? panic(\"unwrap\")", .fallback, "; take the value out with `??`: `{self} ?? panic(\"unwrap\")`"),
+    rewrite("habit.expect", .method, "", "Optional", "expect", "{self} ?? panic({arg0})", .fallback, "; take the value out with `??`: `{self} ?? panic(\"...\")`"),
+    rewrite("habit.unwrap_or", .method, "", "Optional", "unwrap_or", "{self} ?? {arg0}", .fallback, "; a fallback is given with `??`: `{self} ?? d`, which reads `d` only when `{self}` is `none`"),
+    rewrite("habit.is_some", .method, "", "Optional", "is_some", "{self} != none", .compare, "; compare with `none`: `{self} != none`"),
+    rewrite("habit.is_none", .method, "", "Optional", "is_none", "{self} == none", .compare, "; compare with `none`: `{self} == none`"),
+    suggest("habit.map", .method, "", "Optional", "map", "; take the value out with `if {self} as v`, or give a fallback with `{self} ?? d`"),
+    suggest("habit.and_then", .method, "", "Optional", "and_then", "; take the value out with `if {self} as v`, or give a fallback with `{self} ?? d`"),
+    suggest("habit.ok", .method, "", "Fallible", "ok", "; a failure is made `none` with `catch`: `{self} catch none`, where an optional goes"),
+    suggest("habit.is_ok", .method, "", "Fallible", "is_ok", "; a failure is handled where it happens: `{self}!` passes it on, and `{self} catch ...` handles it"),
+    suggest("habit.map_err", .method, "", "Fallible", "map_err", "; `catch` takes the failure: `{self} catch |e| ...`"),
     exact("Float.to_bits", .method, "", "Float", "to_bits", "bits", "; it is `bits()`"),
+    rewrite("habit.to_float", .method, "", "Int", "to_float", "Float({self})", .postfix, "; `Float(n)` makes a Float of a number: `Float({self})`"),
+    rewrite("habit.to_string", .method, "", "Shown", "to_string", "String({self})", .postfix, "; `String(x)` makes the text of a value: `String({self})`"),
+    rewrite("habit.to_s", .field, "", "Shown", "to_s", "String({self})", .postfix, "; `String(x)` makes the text of a value: `String({self})`"),
+    rewrite("habit.len_call", .method, "", "Sized", "len", "{self}.len", .postfix, "; `len` is a field: write `{self}.len`"),
 
     // Types another language names, or std once declared bare.
     suggest("type.Text", .type, "", "", "Text", "; owned text is `String`, and its read view is `?String`"),
@@ -325,6 +495,7 @@ pub const rows = [_]Row{
     exact("name.nil", .name, "", "", "nil", "none", "; Rig's absent value is `none`"),
     exact("name.None", .name, "", "", "None", "none", "; Rig's absent value is `none`"),
     exact("name.NULL", .name, "", "", "NULL", "none", "; Rig's absent value is `none`"),
+    .{ .id = "name.text", .kind = .exact, .site = .name, .old = "text", .new = "std.text", .shape = .insert_use, .says = "; it is std.text's: write `use std.text`" },
     exact("name.True", .name, "", "", "True", "true", "; Rig writes `true`"),
     exact("name.False", .name, "", "", "False", "false", "; Rig writes `false`"),
     suggest("name.this", .name, "", "", "this", "; a method's self is `@`, declared as `(?@)`, `(!@)`, or `(<@)`"),
@@ -348,6 +519,12 @@ pub const rows = [_]Row{
     suggest("token.++", .token, "", "", "++", "Rig has no `++`; write `x += 1`"),
     suggest("token.--", .token, "", "", "--", "Rig has no `--`; write `x -= 1`"),
     suggest("token.//", .token, "", "", "//", "comments start with `#`; Rig has no `//` or `/* */` comments"),
+
+    // Another language's forms the checker meets: a key read from a Map
+    // as an index, an index counted from the end, and a part of a tuple.
+    .{ .id = "habit.map_index", .kind = .suggestion, .site = .computed, .says = "; a key may be absent: `m.get(k)` reads its value, `!m.put(k, v)` puts one" },
+    .{ .id = "habit.negative_index", .kind = .suggestion, .site = .computed, .says = "; an index counts from the start, so the last element is `{self}[{self}.len - 1]`" },
+    .{ .id = "habit.tuple_index", .kind = .suggestion, .site = .computed, .says = "; Rig has no tuples: name the parts in an `obj`, and read each by its name" },
 
     // A byte's method called on text or an `Int` (`' '.is_ascii_space()`,
     // `55.is_ascii_digit()`): `' '` alone is text and `55` an `Int`.
@@ -373,6 +550,35 @@ test "a row's text is filled in from its site and its own spellings" {
     const odd = try render(a, "{x} {self}", set, .{ .self = "s" });
     defer a.free(odd);
     try std.testing.expectEqualStrings("{x} s", odd);
+}
+
+test "a rewrite's template is filled in from the node it writes again" {
+    const a = std.testing.allocator;
+    const unwrap = comptime byId("habit.unwrap");
+    const u = try render(a, unwrap.new, unwrap, .{ .self = "(<x)" });
+    defer a.free(u);
+    try std.testing.expectEqualStrings("(<x) ?? panic(\"unwrap\")", u);
+    try std.testing.expect(tail(unwrap.new) == null);
+    try std.testing.expectEqual(0, arity(unwrap.new).max);
+    const powf = member("std.math", "", "powf").?;
+    try std.testing.expectEqual(.rewrite, powf.shape);
+    try std.testing.expectEqual(2, arity(powf.new).min);
+    const p = try render(a, tail(powf.new).?, powf, .{ .arg0 = "2", .arg1 = "-1" });
+    defer a.free(p);
+    try std.testing.expectEqualStrings("pow(Float(2), Float(-1))", p);
+    const prepend = comptime byId("habit.prepend");
+    try std.testing.expectEqual(1, arity(prepend.new).min);
+    try std.testing.expectEqual(std.math.maxInt(usize), arity(prepend.new).max);
+}
+
+test "a built-in type's row is found by its receiver set and its site" {
+    try std.testing.expect(find(.method, "", "Optional", "unwrap") != null);
+    try std.testing.expect(find(.method, "", "List", "unwrap") == null);
+    try std.testing.expect(find(.field, "", "Shown", "to_s") != null);
+    try std.testing.expect(find(.method, "", "Shown", "to_s") == null);
+    try std.testing.expect(find(.method, "", "Shown", "to_string") != null);
+    try std.testing.expectEqual(null, strayPlaceholder("`{self}.len` {x y}", &.{"self"}));
+    try std.testing.expectEqualStrings("alias", strayPlaceholder("`{alias}.Error`", &.{"self"}).?);
 }
 
 test "a member's row is found by its module and owner, not its name alone" {

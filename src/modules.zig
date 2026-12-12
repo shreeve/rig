@@ -897,6 +897,7 @@ pub const ModuleGraph = struct {
                 const n = self.get(id).sema.diagnostics.items.len;
                 try self.errorAt(id, .{ .start = d.pos, .end = d.end }, "{s}", .{d.message});
                 if (p.lexError()) |e| try self.get(id).sema.tokenFix(n, e, d.pos, false);
+                if (p.habit) |h| try self.get(id).sema.habitFix(n, h);
                 for (p.moreDiagnostics()) |more| try self.errorAt(id, .{ .start = more.pos, .end = more.end }, "{s}", .{more.message});
                 if (p.unclosedBracket()) |note| try self.get(id).sema.diagnostics.append(self.allocator, note);
                 self.get(id).state = .failed;

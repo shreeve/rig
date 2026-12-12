@@ -152,7 +152,7 @@ left margin, then an indented body run as `main`'s statements:
 | `test "name", RESULT` | it runs, prints what `print(RESULT)` prints, and exits clean (no leak, no panic) |
 | `bomb "name", "TEXT"` | it panics with a message containing TEXT |
 | `fail "name", "L:C: TEXT"` | `rig` rejects it with each error given (position optional) |
-| `fix "RULE", "LINE"` | `rig check --fixes=json` gives one error, with the fix of RULE (src/fixits.zig); the line fixed, or replaced by LINE for a suggestion, is LINE, and the program checks |
+| `fix "RULE", "LINE"` | `rig check --fixes=json` gives one error, with the fix of RULE (src/fixits.zig); the line fixed, or replaced by LINE for a suggestion, is LINE, and the program checks (and, with `prints:`, runs and prints that) |
 | `code "name", "ZIG"` | the emitted Zig contains ZIG, spacing and `linksection(rig.preempt_section)` ignored |
 
 A body that prints nothing has its last line printed; `'''` opens a

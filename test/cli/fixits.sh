@@ -1,6 +1,6 @@
 # The fix-it table (src/fixits.zig), its tests, and its record agree:
 # each rule `rig check --fixes=rules` lists has exactly one `fix` case in
-# test/rig/fixits.rig.test, named by its id, and no case names a rule
+# test/rig/fixits*.rig.test, named by its id, and no case names a rule
 # the table lacks; and test/cli/fixits.ids, the ids ever shipped, lists
 # every rule, and every id it lists is still a rule, so none is dropped
 # or reused.
@@ -11,11 +11,11 @@ cut -f1 rules.txt | sort >rules
 [[ -s rules ]] || fail "rig check --fixes=rules lists no rule"
 [[ -z $(cut -f2 rules.txt | grep -vxE 'exact|suggestion') ]] || fail "a rule of no kind: $(cut -f2 rules.txt | grep -vxE 'exact|suggestion' | head -1)"
 
-sed -nE 's/^fix "((\\.|[^"\\])*)".*/\1/p' "$ROOT/test/rig/fixits.rig.test" | sort >cases
+sed -nE 's/^fix "((\\.|[^"\\])*)".*/\1/p' "$ROOT"/test/rig/fixits*.rig.test | sort >cases
 dups=$(uniq -d cases)
 [[ -z $dups ]] || fail "rules with more than one fix case: $dups"
 missing=$(comm -23 rules cases)
-[[ -z $missing ]] || fail "rules with no fix case in test/rig/fixits.rig.test: $missing"
+[[ -z $missing ]] || fail "rules with no fix case in test/rig/fixits*.rig.test: $missing"
 extra=$(comm -13 rules cases)
 [[ -z $extra ]] || fail "fix cases of no rule: $extra"
 

@@ -4860,6 +4860,23 @@ pub const SemContext = struct {
         if (row) |r| try self.attachFix(n, r, kind, self.span(node), false);
     }
 
+    /// Whether the module imports the module named `name` (`std.text`),
+    /// under any name.
+    pub fn importsModule(self: *const SemContext, name: []const u8) bool {
+        var it = self.module_refs.iterator();
+        while (it.next()) |e| {
+            const m = self.foreign_semas.get(e.value_ptr.*) orelse continue;
+            if (std.mem.eql(u8, m.name, name)) return true;
+        }
+        return false;
+    }
+
+    /// Whether an error at `pos` carries the fix of rule `rule`.
+    pub fn hasFixAt(self: *const SemContext, rule: []const u8, pos: u32) bool {
+        for (self.diagnostics.items) |d| if (d.pos == pos) if (d.fix) |f| if (std.mem.eql(u8, f.rule, rule)) return true;
+        return false;
+    }
+
     /// Mark resolved the exact fix of `row` on the error reported about
     /// `node`, which the check then goes on with as the new spelling
     /// (`errAtFixed`, for a site that reports before it knows). False
@@ -4879,6 +4896,15 @@ pub const SemContext = struct {
         return false;
     }
 
+    /// `errFix` of a row that writes its node again (`fixits.Shape.rewrite`),
+    /// or adds a `use` (`insert_use`): the error is at `pos`, and the fix,
+    /// of `kind`, writes over `rw`'s node.
+    pub fn errRewrite(self: *SemContext, pos: u32, row: *const fixits.Row, kind: fixits.Kind, rw: Rewrite, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.err(pos, fmt, args);
+        try self.attachFixWith(n, row, kind, .{ .start = pos, .end = pos }, false, rw);
+    }
+
     /// Give the error at index `n`, when one was reported there, the fix
     /// of `row`, of `kind`. An exact fix renames the old spelling where
     /// `at` ends it (a member's name, `math.PI`), or starts it; where it
@@ -4887,12 +4913,35 @@ pub const SemContext = struct {
     /// fix stays exact: only then may the module's importers be checked
     /// (`modules.Module.State.fixed`).
     fn attachFix(self: *SemContext, n: usize, row: *const fixits.Row, kind: fixits.Kind, at: diag.Span, resolved: bool) std.mem.Allocator.Error!void {
+        return self.attachFixWith(n, row, kind, at, resolved, null);
+    }
+
+    /// `attachFix`, with what a rewrite writes over: a row that writes
+    /// its node again has an edit only where the site gives the node,
+    /// and its arguments are as many as its template takes; it is a
+    /// suggestion otherwise. A row that adds a `use` adds it to the file
+    /// the error is in.
+    fn attachFixWith(self: *SemContext, n: usize, row: *const fixits.Row, kind: fixits.Kind, at: diag.Span, resolved: bool, rw: ?Rewrite) std.mem.Allocator.Error!void {
         if (self.diagnostics.items.len <= n) return;
         const d = &self.diagnostics.items[n];
         const a = self.arena.allocator();
         const fix = try a.create(diag.Fix);
         fix.* = .{ .rule = row.id, .kind = .suggestion };
-        if (kind == .exact) if (oldSpellingAt(self.source, at, row.old)) |start| {
+        d.fix = fix;
+        if (kind != .exact) return;
+        const made: ?diag.Edit = switch (row.shape) {
+            .rename => null,
+            .rewrite => if (rw) |w| try self.rewriteEdit(row, w) else null,
+            .insert_use => try self.useEdit(row, at.start),
+        };
+        if (row.shape != .rename) {
+            const e = made orelse return;
+            const edits = try a.alloc(diag.Edit, 1);
+            edits[0] = e;
+            fix.* = .{ .rule = row.id, .kind = .exact, .edits = edits };
+            return;
+        }
+        if (oldSpellingAt(self.source, at, row.old)) |start| {
             const end = start + @as(u32, @intCast(row.old.len));
             // A word in an operator's place is kept apart from the words
             // around it: `a&&b` is `a and b`.
@@ -4902,8 +4951,68 @@ pub const SemContext = struct {
             const edits = try a.alloc(diag.Edit, 1);
             edits[0] = .{ .start = start, .end = end, .text = text };
             fix.* = .{ .rule = row.id, .kind = .exact, .resolved = resolved, .edits = edits };
-        };
-        d.fix = fix;
+        }
+    }
+
+    /// The edit of rewrite `row` over `rw`'s node: its template filled in
+    /// from the self as written (what comes before the `.` the member's
+    /// name follows) and the arguments, parenthesized where the code
+    /// around would read it otherwise. A template that keeps the self
+    /// (`fixits.tail`) writes over the name and what follows it only.
+    /// Null where the node is not as the template needs: arguments of
+    /// another count, or named ones.
+    fn rewriteEdit(self: *SemContext, row: *const fixits.Row, rw: Rewrite) std.mem.Allocator.Error!?diag.Edit {
+        const whole = self.span(rw.node);
+        if (rw.name < whole.start or rw.name >= whole.end or whole.end > self.source.len) return null;
+        const want = fixits.arity(row.new);
+        if (rw.args.len < want.min or rw.args.len > want.max) return null;
+        var fill: fixits.Fill = .{};
+        for (rw.args) |x| if (x.isKind(.kwarg)) return null;
+        if (rw.args.len > 0) {
+            const first = self.span(rw.args[0]);
+            const last = self.span(rw.args[rw.args.len - 1]);
+            fill.args = diag.textBetween(self.source, first.start, last.end);
+            fill.arg0 = diag.textOf(self.source, first);
+            if (rw.args.len > 1) fill.arg1 = diag.textOf(self.source, self.span(rw.args[1]));
+        }
+        const a = self.arena.allocator();
+        if (fixits.tail(row.new)) |t| return .{ .start = rw.name, .end = whole.end, .text = try fixits.render(a, t, row, fill) };
+        var dot = rw.name;
+        while (dot > whole.start and isSpaceByte(self.source[dot - 1])) dot -= 1;
+        if (dot == whole.start or self.source[dot - 1] != '.') return null;
+        dot -= 1;
+        while (dot > whole.start and isSpaceByte(self.source[dot - 1])) dot -= 1;
+        if (dot == whole.start) return null;
+        fill.self = self.source[whole.start..dot];
+        const text = try fixits.render(a, row.new, row, fill);
+        const shown = if (needsParens(self.source, whole, row.binds)) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
+        return .{ .start = whole.start, .end = whole.end, .text = shown };
+    }
+
+    /// The edit that adds `use` of module `row.new` to the file `pos` is
+    /// in: after its last `use` at the margin, or before its first line
+    /// of code when it has none.
+    fn useEdit(self: *SemContext, row: *const fixits.Row, pos: u32) std.mem.Allocator.Error!?diag.Edit {
+        const file = (diag.File{ .source = self.source, .path = "", .parts = self.parts }).locate(pos);
+        const text = file.text;
+        var after_use: ?usize = null;
+        var first_code: ?usize = null;
+        var i: usize = 0;
+        while (i < text.len) {
+            const nl = std.mem.findScalarPos(u8, text, i, '\n') orelse text.len;
+            const line = text[i..nl];
+            if (std.mem.startsWith(u8, line, "use ")) {
+                after_use = nl;
+            } else if (first_code == null and line.len > 0 and line[0] != '#' and !isSpaceByte(line[0])) first_code = i;
+            i = nl + 1;
+        }
+        const a = self.arena.allocator();
+        if (after_use) |end| {
+            const at: u32 = @intCast(file.start + end);
+            return .{ .start = at, .end = at, .text = try std.mem.concat(a, u8, &.{ "\nuse ", row.new }) };
+        }
+        const at: u32 = @intCast(file.start + (first_code orelse 0));
+        return .{ .start = at, .end = at, .text = try std.mem.concat(a, u8, &.{ "use ", row.new, "\n\n" }) };
     }
 
     /// Give the error at index `n` the fix of the lexer's error `e`,
@@ -4912,6 +5021,13 @@ pub const SemContext = struct {
     pub fn tokenFix(self: *SemContext, n: usize, e: rig.Lexer.LexError, at: u32, resolved: bool) std.mem.Allocator.Error!void {
         const row = tokenRow(e) orelse return;
         try self.attachFix(n, row, row.kind, .{ .start = at, .end = at }, resolved);
+    }
+
+    /// Give the parse error at index `n` the fix of another language's
+    /// form it names (`habitRow`).
+    pub fn habitFix(self: *SemContext, n: usize, h: rig.Habit) std.mem.Allocator.Error!void {
+        const row = habitRow(h);
+        try self.attachFix(n, row, row.kind, .{ .start = 0, .end = 0 }, false);
     }
 
     /// An error marked `lint` (see `diag.Diagnostic.lint`).
@@ -6449,6 +6565,84 @@ pub const CheckOptions = struct {
 /// later pass ran on it.
 threadlocal var checking: ?*const SemContext = null;
 
+/// What a rewrite's fix writes over (`SemContext.errRewrite`): `node`,
+/// whose span it replaces; `name`, where the member's name starts, after
+/// the self; and the call's arguments.
+pub const Rewrite = struct {
+    node: Sexp,
+    name: u32,
+    args: []const Sexp = &.{},
+};
+
+/// Whether a rewrite binding as loosely as `binds`, written over `at`,
+/// is parenthesized: unless the code on each side of it takes any value
+/// there (`(`, `,`, `=`, `return`, `and`, a line of its own), it reads
+/// otherwise without them (`x ?? panic("unwrap") + 1`, `not x != none`).
+/// What it cannot tell, it parenthesizes.
+fn needsParens(source: []const u8, at: diag.Span, binds: fixits.Binds) bool {
+    if (binds == .postfix) return false;
+    return !(takesAnyBefore(source, at.start, binds) and takesAnyAfter(source, at.end, binds));
+}
+
+fn takesAnyBefore(source: []const u8, start: u32, binds: fixits.Binds) bool {
+    var i: usize = start;
+    while (i > 0 and (source[i - 1] == ' ' or source[i - 1] == '\t')) i -= 1;
+    var crossed = false;
+    while (i > 0 and isSpaceByte(source[i - 1])) {
+        crossed = true;
+        i -= 1;
+    }
+    if (i == 0) return true;
+    const c = source[i - 1];
+    const c2: u8 = if (i >= 2) source[i - 2] else 0;
+    if (isWordByte(c)) {
+        var w = i - 1;
+        while (w > 0 and isWordByte(source[w - 1])) w -= 1;
+        const word = source[w..i];
+        for ([_][]const u8{ "and", "or", "return", "if", "elif", "while", "else", "in", "match" }) |k| if (std.mem.eql(u8, word, k)) return true;
+        if (std.mem.eql(u8, word, "not")) return binds == .fallback;
+        // A value ends the line before: the node starts a statement.
+        return crossed;
+    }
+    return switch (c) {
+        '(', '[', '{', ',', ':' => true,
+        // `=>`, `->`; a comparison, for a fallback, which binds tighter
+        // (a `>` that touches the node is a wait's sigil).
+        '>' => c2 == '=' or c2 == '-' or (binds == .fallback and c2 == ' '),
+        '=' => switch (c2) {
+            '=', '!', '<', '>' => binds == .fallback,
+            else => true,
+        },
+        ')', ']', '}', '"', '\'' => crossed,
+        else => false,
+    };
+}
+
+fn takesAnyAfter(source: []const u8, end: u32, binds: fixits.Binds) bool {
+    var i: usize = end;
+    while (i < source.len and (source[i] == ' ' or source[i] == '\t')) i += 1;
+    if (i >= source.len) return true;
+    const c = source[i];
+    const c2: u8 = if (i + 1 < source.len) source[i + 1] else 0;
+    if (isWordByte(c)) {
+        var w = i;
+        while (w < source.len and isWordByte(source[w])) w += 1;
+        const word = source[i..w];
+        for ([_][]const u8{ "and", "or", "if", "else" }) |k| if (std.mem.eql(u8, word, k)) return true;
+        return false;
+    }
+    return switch (c) {
+        '\n', '\r', '#', ')', ']', '}', ',', ':' => true,
+        '=', '!' => c2 == '=' and binds == .fallback,
+        '<', '>' => c2 != c and c2 != '%' and binds == .fallback,
+        else => false,
+    };
+}
+
+fn isSpaceByte(c: u8) bool {
+    return c == ' ' or c == '\t' or c == '\n' or c == '\r';
+}
+
 /// Where `old` is written as a whole word in `source`: for a range, at
 /// its end (a member's name ends the member, `E.E`, whose module may be
 /// spelled alike), else at its start; for a point, at the point. Null
@@ -6482,6 +6676,13 @@ pub fn tokenRow(e: rig.Lexer.LexError) ?*const fixits.Row {
         .decrement => comptime fixits.byId("token.--"),
         .slash_comment => comptime fixits.byId("token.//"),
         else => null,
+    };
+}
+
+/// The fix-it row of another language's form a parse error names.
+pub fn habitRow(h: rig.Habit) *const fixits.Row {
+    return switch (h) {
+        .tuple_index => comptime fixits.byId("habit.tuple_index"),
     };
 }
 
@@ -19367,6 +19568,44 @@ test "a jump in a nested `for` source names the loop around it" {
     n = 1;
     const fallback = nthNode(tree, .@"??", &n).?;
     try std.testing.expect(jumps.list[0].items().ptr == ir.get(fallback, .right).items().ptr);
+}
+
+test "a rewrite that binds loosely is parenthesized where the code around it would read it otherwise" {
+    const Case = struct { []const u8, fixits.Binds, bool };
+    const cases = [_]Case{
+        .{ "print(X)", .fallback, false },
+        .{ "y = X", .compare, false },
+        .{ "y += X", .fallback, false },
+        .{ "return X", .compare, false },
+        .{ "f(a, X)", .compare, false },
+        .{ "if X and b", .compare, false },
+        .{ "a if X else b", .compare, false },
+        .{ "  X\n", .compare, false },
+        .{ "f()\n  X # c", .compare, false },
+        .{ "y = X + 1", .fallback, true },
+        .{ "X.foo", .fallback, true },
+        .{ "X[0]", .fallback, true },
+        .{ "not X", .compare, true },
+        .{ "not X", .fallback, false },
+        .{ "a == X", .compare, true },
+        .{ "a == X", .fallback, false },
+        .{ "X != b", .fallback, false },
+        .{ "X << 1", .fallback, true },
+        .{ "a +\n  X", .fallback, true },
+        .{ "f(>X)", .fallback, true },
+        .{ "a > X", .fallback, false },
+        .{ "a ?? X", .fallback, true },
+        .{ "X", .postfix, false },
+        .{ "-X", .postfix, false },
+    };
+    for (cases) |c| {
+        const at: u32 = @intCast(std.mem.findScalar(u8, c[0], 'X').?);
+        try std.testing.expectEqual(c[2], needsParens(c[0], .{ .start = at, .end = at + 1 }, c[1]));
+    }
+}
+
+test "a habit row's text ends the parser's message for it" {
+    for (std.enums.values(rig.Habit)) |h| try std.testing.expectEqualStrings(h.says(), habitRow(h).says);
 }
 
 test "a token row's text is the lexer's message for its error" {

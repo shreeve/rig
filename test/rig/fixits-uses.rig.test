@@ -1,0 +1,7 @@
+# The fix-it table's rows whose fix adds a `use` (src/fixits.zig,
+# `insert_use`), a `fix` case each, as in fixits.rig.test. A program
+# here imports nothing until its fix adds the `use`, so this file has
+# no `use` of its own for a case to share.
+
+fix "name.text", "print(text.count(\"banana\", \"a\"))", resolved: false, prints: "3"
+  print(text.count("banana", "a"))
