@@ -41,7 +41,8 @@ template's text, before any check. Such a step must run once on a file
 and never again, so the script keeps a ledger, `migrate-0.7.ledger`, at
 the top of the file's git repository: one line per step and file,
 `STEP SHA256 PATH`, the hash of the file as the run left it. Outside
-git, give its place with `--ledger PATH`; the script never guesses one.
+git, give its place with `--ledger PATH`; the script never guesses one,
+and in a git repository takes only the top level's.
 **Commit the ledger** with the migration, so that a run on any checkout
 never rewrites a file twice. It is deleted at 1.0.
 
@@ -50,10 +51,12 @@ runs on every file. After that, a step skips a file the ledger holds at its hash
 path when it has moved unchanged, and it does not run on a file that may
 hold 0.7 code: one the ledger has not seen (`UNSEEN`), or one it holds
 whose bytes changed, as when a 0.6 branch is merged later (`CHANGED`).
-For each it prints what it would change and leaves the file. Name the
-step and the file, or a folder the ledger holds nothing under, to run
-it there (`--once-steps=loops --apply src/a.rig`, or `newdir/`), or
-add `--mark` to enter the file as it is. Two runs on
+For each it prints what it would change and leaves the file, whatever
+path is given. You decide file by file: `--swap FILE` runs the step on
+a file still in 0.6 order and enters it, and `--mark` enters files as
+they are, printing each change it did not make (`MARKED`). A `CHANGED`
+file's migrated lines would swap back too: fix its merged lines by hand,
+then `--mark` it. Two runs on
 one repository take turns on its ledger.
 
 | Step | 0.6 | 0.7 |

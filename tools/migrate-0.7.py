@@ -26,16 +26,19 @@ where git's top level is the home folder) the ledger's place must be
 given, `--ledger PATH`. Commit the ledger with the migration, so that a
 run on any checkout changes nothing twice; it is deleted at 1.0.
 
-A step runs on every file the first time it runs on a repository (its
-ledger holds no file for it). After that, it skips a file the ledger holds at its hash, or whose hash it
-holds at another path (a file moved unchanged), and it does not run on
-a file that may hold 0.7 code: one it has not seen (UNSEEN), and one it
-holds whose bytes changed (CHANGED: a 0.6 branch merged since). For
-each it prints what it would change, and leaves the file. To run the
-step on such a file, name the step and the file, or a folder the ledger
-holds nothing under: `--once-steps=loops --apply path/to/file.rig`; to enter it as it is,
-`--once-steps=loops --mark --apply path/to/file.rig`. A file with
-nothing the step would change is entered silently. The steps
+A step runs on every file the first time it runs in a repository (its
+ledger holds no file for it). After that, it skips a file the ledger
+holds at its hash, or whose hash it holds at another path (a file moved
+unchanged), and it never runs, whatever PATH is given, on a file that
+may hold 0.7 code: one the ledger has not seen (UNSEEN: a new file, or
+one renamed and edited), or one it holds whose bytes changed (CHANGED:
+0.7 code edited, maybe with a 0.6 branch merged in). For each it prints
+what it would change and leaves the file. A person decides, file by
+file: `--swap FILE` runs the step on that file and enters it (for a
+CHANGED file, whose migrated lines would swap back too, fix the merged
+lines by hand instead), and `--mark` enters the files as they are,
+printing each change it does not make. A file with nothing the step
+would change is entered silently. The steps
 (`--once-steps`; those marked "not yet" run only when named):
 
   loops     `for x, i in` -> `for i, x in`: the index first (0.7 item 1)
@@ -61,9 +64,13 @@ Options:
   --dry-run            print the diff and change nothing (the default)
   --once-steps=WHICH   `all`, `off`, or a comma list of step names; by
                        default every step not marked "not yet"
+  --swap FILE          run the steps named on FILE, UNSEEN or CHANGED in
+                       its ledger, and enter it (repeat for each file)
   --mark               enter the files in the ledger for the steps named,
-                       as they are, and run nothing else
-  --ledger PATH        the ledger, for files in no git repository
+                       as they are (MARKED: each change not made), and
+                       run nothing else
+  --ledger PATH        the ledger, for files in no git repository (in
+                       one, only its top level's migrate-0.7.ledger)
   --rig PATH           the `rig` to run: else $RIG, else this checkout's
                        bin/rig, else the one on PATH
   -j N                 checks to run at once (default 1)
@@ -452,11 +459,10 @@ class Ledger:
     def rel(self, real):
         return os.path.relpath(real, self.folder).replace(os.sep, "/")
 
-    def holds_under(self, step, folder):
-        """Whether the ledger, as the run found it, holds a file for
-        `step` in `folder` or below (anywhere, for None)."""
-        rel = self.rel(folder) if folder else "."
-        return any(s == step and (rel == "." or r.startswith(rel + "/")) for s, r in self.rows)
+    def holds(self, step):
+        """Whether the ledger, as the run found it, holds any file for
+        `step`: a step's first run in a repository is the one before."""
+        return any(s == step for s, _ in self.rows)
 
     def row(self, step, real):
         return self.rows.get((step, self.rel(real)))
@@ -537,12 +543,10 @@ class Tree:
 
     def __init__(self, paths, apply, steps, ledger_path, report):
         self.apply = apply
-        self.files, self.base_of, self.named, self.scope_of = [], {}, set(), {}
+        self.files, self.base_of = [], {}
         for p in paths:
             top = canonical(p)
             own = top if os.path.isdir(top) else os.path.dirname(top)
-            if not os.path.isdir(top):
-                self.named.add(top)
             for f in M6.files([p]):
                 real = canonical(f)
                 if real in self.base_of:
@@ -552,27 +556,28 @@ class Tree:
                     continue
                 self.files.append(real)
                 self.base_of[real] = git_top(os.path.dirname(real)) or own
-                # The folder a PATH names, for each file under it; None
-                # for a file a PATH names itself.
-                self.scope_of[real] = None if real == top else own
         self.ledger_of, self.ledgers = {}, {}
         if steps:
             fixed = canonical(ledger_path) if ledger_path else None
             if fixed and os.path.dirname(fixed) == canonical(os.path.expanduser("~")):
                 raise Refused("a ledger never goes in the home folder: " + ledger_path)
             for real in self.files:
+                top = git_top(os.path.dirname(real))
                 if fixed:
+                    if top is not None and fixed != os.path.join(top, LEDGER):
+                        raise Refused("%s is in the git repository %s, whose ledger is %s: --ledger is for files in none"
+                                      % (os.path.relpath(real), top, os.path.join(top, LEDGER)))
                     if not real.startswith(os.path.dirname(fixed) + os.sep):
                         raise Refused("%s is outside the folder of --ledger %s" % (real, ledger_path))
                     path = fixed
                 else:
-                    top = git_top(os.path.dirname(real))
                     if top is None:
                         raise Refused("%s is in no git repository: give --ledger PATH for the once-steps' ledger" % os.path.relpath(real))
                     path = os.path.join(top, LEDGER)
                 if path not in self.ledgers:
-                    gd = None if fixed else git_dir(os.path.dirname(path))
-                    lock = os.path.join(gd, "migrate-0.7.lock") if gd else path + ".lock"
+                    gd = git_dir(os.path.dirname(path)) if path != fixed or git_top(os.path.dirname(path)) else None
+                    lock = (os.path.join(gd, "migrate-0.7.lock") if gd else
+                            os.path.join(tempfile.gettempdir(), "migrate-0.7-%s.lock" % sha256(path.encode())[:16]))
                     self.ledgers[path] = Ledger(path, lock)
                 self.ledger_of[real] = self.ledgers[path]
             if apply:
@@ -660,46 +665,53 @@ class OnceSteps:
     """The once-steps over the tree, and what each has entered: a file is
     entered at the hash it has when the run ends, or stops."""
 
-    def __init__(self, tree, steps, named, mark, report):
-        self.tree, self.steps, self.named, self.mark, self.report = tree, steps, named, mark, report
+    def __init__(self, tree, steps, swap, mark, report):
+        self.tree, self.steps, self.swap, self.mark, self.report = tree, steps, swap, mark, report
         self.entered = []
+
+    def status(self, step, real):
+        """What `step` does with the file: `held` (the ledger holds it at
+        its hash, or at another path when it moved unchanged), `first`
+        (the step's first run in its repository: it runs), or, after the
+        first, `UNSEEN` (a file the ledger has not seen: a new file, maybe
+        0.7 code) or `CHANGED` (one it holds whose bytes changed: 0.7 code,
+        maybe with 0.6 merged in). The step runs on neither unless the
+        file is given with --swap: a person decides, file by file."""
+        ledger = self.tree.ledger_of[real]
+        digest = sha256(self.tree.read(real))
+        held = ledger.row(step.name, real)
+        if held == digest or (held is None and ledger.moved(step.name, digest)):
+            return "held"
+        if not ledger.holds(step.name):
+            return "first"
+        return "CHANGED" if held is not None else "UNSEEN"
 
     def run(self):
         tree, report = self.tree, self.report
         for step in self.steps:
             for real in tree.files:
-                ledger = tree.ledger_of[real]
                 data = tree.read(real)
-                digest = sha256(data)
-                held = ledger.row(step.name, real)
                 show = tree.show(real)
-                if held == digest:
-                    continue
-                if held is None and ledger.moved(step.name, digest):
-                    self.entered.append((step, real))  # moved unchanged
+                state = self.status(step, real)
+                if state == "held":
+                    if tree.ledger_of[real].row(step.name, real) is None:
+                        self.entered.append((step, real))  # moved unchanged
                     continue
                 text = text_of(data)
                 new, notes, left = step.run(real, kind_of(real), text)
-                # A step's first run in a repository (its ledger holds no
-                # file for it) runs on every file. After that, a file the
-                # ledger has not seen may be 0.7 code (a new file, a new
-                # folder), and one it holds whose bytes changed may hold
-                # 0.7 code with 0.6 merged in. A person decides: names the
-                # step, and the file or a folder the ledger holds nothing
-                # under for it, to run it; or --mark to enter it as it is.
-                first = not ledger.holds_under(step.name, None)
-                given = step.name in self.named and (tree.scope_of[real] is None or not ledger.holds_under(step.name, tree.scope_of[real]))
-                doubt = None
-                if held is not None:
-                    doubt = "CHANGED"
-                elif not first and not given:
-                    doubt = "UNSEEN"
-                if self.mark or (doubt and not notes):
+                doubt = state if state in ("UNSEEN", "CHANGED") and real not in self.swap else None
+                if self.mark:
+                    for line, old, now in notes:
+                        print("MARKED %s:%d: %s -> %s (%s): entered as it is" % (show, line, old.strip(), now.strip(), step.name))
+                    self.entered.append((step, real))
+                    continue
+                if doubt and not notes:
                     self.entered.append((step, real))
                     continue
                 if doubt:
                     for line, old, now in notes:
-                        report.remain(doubt, "%s:%d" % (show, line), "%s (%s): would be %s; not run" % (old.strip(), step.name, now.strip()))
+                        report.remain(doubt, "%s:%d" % (show, line), "%s (%s): would be %s; not run. If this file is still 0.6 order: --swap %s"
+                                      % (old.strip(), step.name, now.strip(), show))
                     continue
                 for line, old, now in notes:
                     report.edit(show, line, old.strip(), now.strip(), step.name)
@@ -996,7 +1008,7 @@ def usage(msg=None):
 
 
 def main(argv):
-    apply, mark, which, rig, ledger, jobs, paths = False, False, None, None, None, 1, []
+    apply, mark, which, rig, ledger, jobs, paths, swap = False, False, None, None, None, 1, [], []
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -1008,9 +1020,11 @@ def main(argv):
             mark = True
         elif a.startswith("--once-steps="):
             which = a.split("=", 1)[1]
-        elif a in ("--rig", "--ledger", "-j") and i + 1 < len(argv):
+        elif a in ("--rig", "--ledger", "--swap", "-j") and i + 1 < len(argv):
             i += 1
-            if a == "--rig":
+            if a == "--swap":
+                swap.append(argv[i])
+            elif a == "--rig":
                 rig = argv[i]
             elif a == "--ledger":
                 ledger = argv[i]
@@ -1053,6 +1067,15 @@ def main(argv):
         steps = [s for s in ONCE_STEPS if s.name in named]
     if mark and not named:
         return usage("--mark enters files for the steps --once-steps names")
+    if swap and not named:
+        return usage("--swap runs the steps --once-steps names")
+    if swap and mark:
+        return usage("--swap and --mark together")
+    for f in swap:
+        if not os.path.isfile(f):
+            return usage("--swap takes a file, not a folder: " + f)
+        if not any(canonical(f) == canonical(p) or canonical(f).startswith(canonical(p) + os.sep) for p in paths if os.path.isdir(p)):
+            paths.append(f)
     rig = rig_binary(rig)
     if not rig:
         return usage("no rig: give --rig PATH or set $RIG")
@@ -1062,7 +1085,15 @@ def main(argv):
         tree = Tree(paths, apply, steps, ledger, report)
     except Refused as e:
         return usage(str(e))
-    once = OnceSteps(tree, steps, named, mark, report)
+    swapped = {canonical(f) for f in swap}
+    once = OnceSteps(tree, steps, swapped, mark, report)
+    for f in swap:
+        for step in steps:
+            state = once.status(step, canonical(f))
+            if state not in ("UNSEEN", "CHANGED"):
+                tree.close()
+                return usage("--swap %s: the step %s would %s it already; --swap is for a file UNSEEN or CHANGED"
+                             % (f, step.name, "run on" if state == "first" else "skip"))
     try:
         try:
             once.run()

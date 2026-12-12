@@ -294,17 +294,26 @@ expect_rc $? 1 "an unseen file"
 expect_has "$out" "UNSEEN loops/src/new.rig:2: for n, line in (loops)" "an unseen file"
 expect_eq "$(sed -n 2p loops/src/new.rig)" '  for n, line in ["a", "b"]' "an unseen file is not swapped"
 grep -q ' src/new.rig$' loops/migrate-0.7.ledger && fail "an unseen file entered"
-# One of 0.7 code is entered as it is with --mark ...
-mig --apply --once-steps=loops --mark loops/src/new.rig >/dev/null 2>&1 || fail "--mark"
+expect_has "$out" "If this file is still 0.6 order: --swap loops/src/new.rig" "an unseen file's way out"
+# One of 0.7 code is entered as it is with --mark, which says what it
+# did not change ...
+out=$(mig --apply --once-steps=loops --mark loops/src/new.rig 2>/dev/null) || fail "--mark"
+expect_has "$out" "MARKED loops/src/new.rig:2: for n, line in -> for line, n in (loops)" "--mark prints each change not made"
 expect_eq "$(sed -n 2p loops/src/new.rig)" '  for n, line in ["a", "b"]' "a marked file is not swapped"
 out=$(mig --apply --once-steps=loops loops 2>/dev/null)
 expect_rc $? 0 "a marked file is held: $out"
-# ... and one of 0.6 code is swapped when the step and the file are named.
+# ... and one of 0.6 code is swapped by --swap FILE, and only so: not by
+# naming the step and the file.
 printf 'sub main()\n  for v, n in [1]\n    print(n, v)\n' >loops/src/old.rig
-mig --apply --once-steps=all loops/src/old.rig >/dev/null 2>&1
-expect_eq "$(sed -n 2p loops/src/old.rig)" "  for v, n in [1]" "a step run as one of all does not run on an unseen file"
-mig --apply --once-steps=loops loops/src/old.rig >/dev/null 2>&1 || fail "the named step on a named file"
-expect_eq "$(sed -n 2p loops/src/old.rig)" "  for n, v in [1]" "the named step on a named file"
+mig --apply --once-steps=loops loops/src/old.rig >/dev/null 2>&1
+expect_eq "$(sed -n 2p loops/src/old.rig)" "  for v, n in [1]" "a file named is not swapped"
+out=$(mig --apply --once-steps=loops --swap loops/src 2>&1)
+expect_rc $? 2 "--swap of a folder"
+out=$(mig --apply --once-steps=loops --swap loops/src/moved.rig 2>&1)
+expect_rc $? 2 "--swap of a file the ledger holds"
+mig --apply --once-steps=loops --swap loops/src/old.rig loops >/dev/null 2>&1 || fail "--swap FILE"
+expect_eq "$(sed -n 2p loops/src/old.rig)" "  for n, v in [1]" "--swap FILE"
+grep -q ' src/old.rig$' loops/migrate-0.7.ledger || fail "--swap FILE entered"
 
 # A file the ledger holds whose bytes changed (a 0.6 branch merged since)
 # is reported with what the step would change, and its row is kept.
@@ -357,7 +366,8 @@ mig --apply --once-steps=loops link/repo >/dev/null 2>&1
 cmp -s shared-before.rig link/outside/shared.rig || fail "--apply wrote through a link out of the PATH"
 
 # Two runs at once on one repository take turns on its ledger: neither
-# loses the other's rows.
+# loses the other's rows. The first holds the lock through its slow
+# check; the second waits, then enters its file with --mark.
 mkdir -p twin/a twin/b
 ( cd twin && git init -q . )
 printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >twin/a/x.rig
@@ -366,35 +376,66 @@ printf '#!/bin/sh\nsleep 1\nexec "%s" "$@"\n' "$RIG" >slow-rig
 chmod +x slow-rig
 python3 "$ROOT/tools/migrate-0.7.py" --rig "$PWD/slow-rig" --apply --once-steps=loops twin/a >/dev/null 2>&1 &
 pid=$!
-python3 "$ROOT/tools/migrate-0.7.py" --rig "$PWD/slow-rig" --apply --once-steps=loops twin/b >/dev/null 2>&1
+sleep 0.5
+python3 "$ROOT/tools/migrate-0.7.py" --rig "$PWD/slow-rig" --apply --once-steps=loops --mark twin/b >/dev/null 2>&1
 wait $pid
 expect_eq "$(grep -v '^#' twin/migrate-0.7.ledger | cut -d' ' -f1,3)" "loops a/x.rig
 loops b/y.rig" "two runs' rows"
-expect_eq "$(sed -n 2p twin/b/y.rig)" "  for j, y in [1]" "each run's swap"
+expect_eq "$(sed -n 2p twin/a/x.rig)" "  for i, x in [1]" "the first run's swap"
 
 # A step's first run is decided for the whole repository: once its
-# ledger holds a file, a new folder of 0.7 code is UNSEEN and left, even
-# under a PATH named, until the step and that folder are named.
-mkdir -p grow/a
-( cd grow && git init -q . )
-printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >grow/a/x.rig
-mig --apply --once-steps=loops grow/a >/dev/null 2>&1 || fail "migrating a/"
-mkdir -p grow/b
-printf 'sub main()\n  for n, s in ["a"]\n    print(n, s)\n' >grow/b/y.rig
-cp grow/b/y.rig y-before.rig
-out=$(mig --apply --once-steps=all grow 2>/dev/null)
+# ledger holds a file, an unseen file is left whatever PATH names it: a
+# new folder, the repository, a folder above it (h1), or an outer
+# repository around it (h1b).
+mkdir -p par/grow/a
+( cd par/grow && git init -q . )
+printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >par/grow/a/x.rig
+mig --apply --once-steps=loops par/grow/a >/dev/null 2>&1 || fail "migrating a/"
+mkdir -p par/grow/b
+printf 'sub main()\n  for n, s in ["a"]\n    print(n, s)\n' >par/grow/b/y.rig
+cp par/grow/b/y.rig y-before.rig
+out=$(mig --apply --once-steps=all par/grow 2>/dev/null)
 expect_rc $? 1 "a new folder after the first run"
-expect_has "$out" "UNSEEN grow/b/y.rig:2: for n, s in (loops)" "a new folder after the first run"
-cmp -s y-before.rig grow/b/y.rig || fail "a new folder was swapped"
-out=$(mig --apply --once-steps=all grow/b 2>/dev/null)
-expect_has "$out" "UNSEEN grow/b/y.rig:2: " "a new folder, named, its step not"
-cmp -s y-before.rig grow/b/y.rig || fail "a new folder named alone was swapped"
-out=$(mig --apply --once-steps=loops grow 2>/dev/null)
-expect_has "$out" "UNSEEN grow/b/y.rig:2: " "a new folder under a named PATH that holds files"
-cmp -s y-before.rig grow/b/y.rig || fail "a new folder under a named PATH was swapped"
-mig --apply --once-steps=loops grow/b >/dev/null 2>&1 || fail "the step and the new folder named"
-expect_eq "$(sed -n 2p grow/b/y.rig)" '  for s, n in ["a"]' "the step and the new folder named"
-grep -q ' b/y.rig$' grow/migrate-0.7.ledger || fail "the named folder entered"
+expect_has "$out" "UNSEEN par/grow/b/y.rig:2: for n, s in (loops)" "a new folder after the first run"
+for p in par/grow/b par/grow par; do
+    out=$(mig --apply --once-steps=loops $p 2>/dev/null)
+    expect_has "$out" "UNSEEN par/grow/b/y.rig:2: " "a new folder, under the PATH $p"
+    cmp -s y-before.rig par/grow/b/y.rig || fail "a new folder under the PATH $p was swapped"
+done
+mkdir -p outer/inner
+( cd outer && git init -q . && printf 'inner/\n' >.gitignore )
+( cd outer/inner && git init -q . )
+printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >outer/inner/a.rig
+mig --apply --once-steps=loops outer/inner >/dev/null 2>&1 || fail "migrating the inner repository"
+printf 'sub main()\n  for n, s in ["b"]\n    print(n, s)\n' >outer/inner/b.rig
+printf 'sub main()\n  for y, j in [2]\n    print(j, y)\n' >outer/top.rig
+out=$(mig --apply --once-steps=loops outer 2>/dev/null)
+expect_has "$out" "UNSEEN outer/inner/b.rig:2: " "a nested repository's new file, under an outer PATH"
+expect_eq "$(sed -n 2p outer/inner/b.rig)" '  for n, s in ["b"]' "a nested repository's new file is left"
+expect_eq "$(sed -n 2p outer/top.rig)" "  for j, y in [2]" "the outer repository's first run"
+
+# A folder renamed and a file in it edited: UNSEEN, left by a folder PATH.
+mkdir -p ren/src
+( cd ren && git init -q . )
+printf 'sub main()\n  for x, i in [1, 2]\n    print(i, x)\n' >ren/src/a.rig
+mig --apply --once-steps=loops ren >/dev/null 2>&1 || fail "migrating ren/"
+mv ren/src ren/lib
+printf '# edited\n' >>ren/lib/a.rig
+cp ren/lib/a.rig a-before.rig
+for p in ren/lib ren; do
+    out=$(mig --apply --once-steps=loops $p 2>/dev/null)
+    expect_has "$out" "UNSEEN ren/lib/a.rig:2: for i, x in (loops)" "a renamed and edited file under $p"
+    cmp -s a-before.rig ren/lib/a.rig || fail "a renamed and edited file under $p was swapped back"
+done
+
+# In a git repository the ledger is its top level's, and --ledger may
+# name only that one.
+out=$(mig --apply --once-steps=loops --ledger ren/my.ledger ren 2>&1)
+expect_rc $? 2 "--ledger in a git repository"
+expect_has "$out" "--ledger is for files in none" "--ledger in a git repository"
+[[ ! -e ren/my.ledger ]] || fail "--ledger in a git repository was written"
+mig --once-steps=loops --ledger ren/migrate-0.7.ledger ren >/dev/null 2>&1
+expect_rc $? 1 "--ledger naming the repository's own ledger"
 
 # Outside git the ledger's place is given, never guessed.
 mkdir -p nogit
@@ -406,6 +447,7 @@ expect_eq "$(sed -n 2p nogit/a.rig)" "  for x, i in [1]" "nothing swapped outsid
 mig --apply --once-steps=loops --ledger nogit/migrate-0.7.ledger nogit >/dev/null 2>&1 || fail "--ledger"
 expect_eq "$(sed -n 2p nogit/a.rig)" "  for i, x in [1]" "swapped with --ledger"
 grep -q ' a.rig$' nogit/migrate-0.7.ledger || fail "no row in the --ledger"
+[[ ! -e nogit/migrate-0.7.ledger.lock ]] || fail "a lock left beside the --ledger"
 
 # The step is not run unless named while 0.7 does not read `for i, x`.
 mkdir -p unnamed
