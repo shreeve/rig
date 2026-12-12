@@ -372,6 +372,30 @@ expect_eq "$(grep -v '^#' twin/migrate-0.7.ledger | cut -d' ' -f1,3)" "loops a/x
 loops b/y.rig" "two runs' rows"
 expect_eq "$(sed -n 2p twin/b/y.rig)" "  for j, y in [1]" "each run's swap"
 
+# A step's first run is decided for the whole repository: once its
+# ledger holds a file, a new folder of 0.7 code is UNSEEN and left, even
+# under a PATH named, until the step and that folder are named.
+mkdir -p grow/a
+( cd grow && git init -q . )
+printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >grow/a/x.rig
+mig --apply --once-steps=loops grow/a >/dev/null 2>&1 || fail "migrating a/"
+mkdir -p grow/b
+printf 'sub main()\n  for n, s in ["a"]\n    print(n, s)\n' >grow/b/y.rig
+cp grow/b/y.rig y-before.rig
+out=$(mig --apply --once-steps=all grow 2>/dev/null)
+expect_rc $? 1 "a new folder after the first run"
+expect_has "$out" "UNSEEN grow/b/y.rig:2: for n, s in (loops)" "a new folder after the first run"
+cmp -s y-before.rig grow/b/y.rig || fail "a new folder was swapped"
+out=$(mig --apply --once-steps=all grow/b 2>/dev/null)
+expect_has "$out" "UNSEEN grow/b/y.rig:2: " "a new folder, named, its step not"
+cmp -s y-before.rig grow/b/y.rig || fail "a new folder named alone was swapped"
+out=$(mig --apply --once-steps=loops grow 2>/dev/null)
+expect_has "$out" "UNSEEN grow/b/y.rig:2: " "a new folder under a named PATH that holds files"
+cmp -s y-before.rig grow/b/y.rig || fail "a new folder under a named PATH was swapped"
+mig --apply --once-steps=loops grow/b >/dev/null 2>&1 || fail "the step and the new folder named"
+expect_eq "$(sed -n 2p grow/b/y.rig)" '  for s, n in ["a"]' "the step and the new folder named"
+grep -q ' b/y.rig$' grow/migrate-0.7.ledger || fail "the named folder entered"
+
 # Outside git the ledger's place is given, never guessed.
 mkdir -p nogit
 printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >nogit/a.rig

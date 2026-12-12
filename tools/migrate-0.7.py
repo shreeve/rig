@@ -26,14 +26,14 @@ where git's top level is the home folder) the ledger's place must be
 given, `--ledger PATH`. Commit the ledger with the migration, so that a
 run on any checkout changes nothing twice; it is deleted at 1.0.
 
-A step runs on every file the first time it runs on a repository. After
-that, it skips a file the ledger holds at its hash, or whose hash it
+A step runs on every file the first time it runs on a repository (its
+ledger holds no file for it). After that, it skips a file the ledger holds at its hash, or whose hash it
 holds at another path (a file moved unchanged), and it does not run on
 a file that may hold 0.7 code: one it has not seen (UNSEEN), and one it
 holds whose bytes changed (CHANGED: a 0.6 branch merged since). For
 each it prints what it would change, and leaves the file. To run the
-step on such a file, name the step and the file:
-`--once-steps=loops --apply path/to/file.rig`; to enter it as it is,
+step on such a file, name the step and the file, or a folder the ledger
+holds nothing under: `--once-steps=loops --apply path/to/file.rig`; to enter it as it is,
 `--once-steps=loops --mark --apply path/to/file.rig`. A file with
 nothing the step would change is entered silently. The steps
 (`--once-steps`; those marked "not yet" run only when named):
@@ -552,8 +552,8 @@ class Tree:
                     continue
                 self.files.append(real)
                 self.base_of[real] = git_top(os.path.dirname(real)) or own
-                # A file a PATH names is first only in a repository the
-                # step has never run in.
+                # The folder a PATH names, for each file under it; None
+                # for a file a PATH names itself.
                 self.scope_of[real] = None if real == top else own
         self.ledger_of, self.ledgers = {}, {}
         if steps:
@@ -680,17 +680,19 @@ class OnceSteps:
                     continue
                 text = text_of(data)
                 new, notes, left = step.run(real, kind_of(real), text)
-                # The first run of a step under a folder runs on all of it.
-                first = not ledger.holds_under(step.name, tree.scope_of[real])
-                # A file the ledger has not seen, after a run that entered
-                # others, may be 0.7 already; one it holds whose bytes
-                # changed may hold 0.7 code and 0.6 merged in. A person
-                # decides: names the step and the file to run it, or
-                # --mark to enter it as it is.
+                # A step's first run in a repository (its ledger holds no
+                # file for it) runs on every file. After that, a file the
+                # ledger has not seen may be 0.7 code (a new file, a new
+                # folder), and one it holds whose bytes changed may hold
+                # 0.7 code with 0.6 merged in. A person decides: names the
+                # step, and the file or a folder the ledger holds nothing
+                # under for it, to run it; or --mark to enter it as it is.
+                first = not ledger.holds_under(step.name, None)
+                given = step.name in self.named and (tree.scope_of[real] is None or not ledger.holds_under(step.name, tree.scope_of[real]))
                 doubt = None
                 if held is not None:
                     doubt = "CHANGED"
-                elif not first and not (step.name in self.named and real in tree.named):
+                elif not first and not given:
                     doubt = "UNSEEN"
                 if self.mark or (doubt and not notes):
                     self.entered.append((step, real))

@@ -45,14 +45,15 @@ git, give its place with `--ledger PATH`; the script never guesses one.
 **Commit the ledger** with the migration, so that a run on any checkout
 never rewrites a file twice. It is deleted at 1.0.
 
-The first run of a step under a folder runs on every file in it. After
-that, a step skips a file the ledger holds at its hash, or at another
+A step's first run in a repository (its ledger holds no file for it)
+runs on every file. After that, a step skips a file the ledger holds at its hash, or at another
 path when it has moved unchanged, and it does not run on a file that may
 hold 0.7 code: one the ledger has not seen (`UNSEEN`), or one it holds
 whose bytes changed, as when a 0.6 branch is merged later (`CHANGED`).
 For each it prints what it would change and leaves the file. Name the
-step and the file to run it there (`--once-steps=loops --apply
-src/a.rig`), or add `--mark` to enter the file as it is. Two runs on
+step and the file, or a folder the ledger holds nothing under, to run
+it there (`--once-steps=loops --apply src/a.rig`, or `newdir/`), or
+add `--mark` to enter the file as it is. Two runs on
 one repository take turns on its ledger.
 
 | Step | 0.6 | 0.7 |
