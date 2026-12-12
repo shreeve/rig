@@ -146,7 +146,7 @@ cases = (file) ->
   i = 0
   while i < lines.length
     line = lines[i]
-    m = line.match(/^(code|fail|test|bomb) "((?:[^"\\]|\\.)*)"(.*)$/)
+    m = line.match(/^(code|fail|fix|test|bomb) "((?:[^"\\]|\\.)*)"(.*)$/)
     if m
       out.push(cur) if cur
       cur = { verb: m[1], name: m[2], line: i + 1, args: [], opts: {}, body: [], bodyLine: 0 }
@@ -859,6 +859,42 @@ checkFail = (c) ->
     h = run(['python3', join(root, 'test', 'hints.py'), rig, c.path], {}, 300)
     throw Error.new("a hint does not compile: #{firstLine(h.out + h.err)}") unless h.code is 0
 
+# A `fix` case, named for a rule of the fix-it table (src/fixits.zig):
+# its body holds the old spelling, and `rig check --fixes=json` reports
+# exactly one error, which carries the rule's fix. An exact fix's edits,
+# applied, make the line the error is on read AFTER; a suggestion makes
+# no edit, and AFTER is what the writer would put in that line's place.
+# Either way, the program with AFTER there checks clean.
+checkFix = (c) ->
+  throw Error.new('a `fix` case gives the line after the fix') unless c.args.length is 1
+  want = printed(c.args[0])
+  r = run([rig, 'check', '--fixes=json', c.path], {}, 120)
+  throw Error.new(r.ended) unless r.code?
+  throw Error.new("the compiler crashed: #{firstLine(r.out + r.err)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(r.err)
+  throw Error.new('accepted (a `fix` case holds an old spelling)') if r.code is 0
+  d = JSON.parse(r.out)
+  got = [...d.fixes.map((f) -> "#{f.rule}: #{f.message}"), ...d.errors.map((e) -> e.message)]
+  unless d.fixes.length is 1 and d.errors.length is 0 and d.fixes[0].rule is c.name
+    throw Error.new("expected one error, with the fix #{c.name}; got #{got.length}: #{got.join(' | ')}")
+  f = d.fixes[0]
+  bytes = readFileSync(c.path)
+  if f.kind is 'exact'
+    throw Error.new('an exact fix makes no edit') if f.edits.length is 0
+    for e in f.edits.slice().sort((a, b) -> b.start - a.start)
+      throw Error.new("an edit is in another file, #{e.file}") unless resolve(root, e.file) is resolve(c.path) or e.file.endsWith(basename(c.path))
+      bytes = Buffer.concat([bytes.subarray(0, e.start), Buffer.from(e.text), bytes.subarray(e.end)])
+    lines = bytes.toString('utf8').split('\n')
+    throw Error.new("the fix makes the line `#{lines[f.line - 1].trim()}`, not `#{want.trim()}`") unless lines[f.line - 1].trim() is want.trim()
+  else
+    throw Error.new('a suggestion makes an edit') if f.edits.length > 0
+    lines = bytes.toString('utf8').split('\n')
+    indent = lines[f.line - 1].match(/^\s*/)[0]
+    lines.splice(f.line - 1, 1, ...want.split('\n').map((l) -> indent + l))
+  fixed = join(dirname(c.path), 'fixed', basename(c.path))
+  put(fixed, lines.join('\n'))
+  r = run([rig, 'check', fixed], {}, 120)
+  throw Error.new("the program fixed does not check: #{firstLine(r.err + r.out)}") unless r.code is 0
+
 checkCode = (c) ->
   throw Error.new('a `code` case gives the Zig it must emit') unless c.args.length > 0
   r = run([rig, 'emit', c.path], { RIG_OUT_DIR: outDirOf(c, '.out') }, 120)
@@ -1207,6 +1243,7 @@ perform = (task, ctx) ->
   try
     switch c.verb
       when 'fail' then checkFail(c)
+      when 'fix' then checkFix(c)
       when 'code' then checkCode(c)
       when 'torture' then checkTorture(c)
       when 'script' then checkScript(c)

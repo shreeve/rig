@@ -16,6 +16,7 @@ const rig = @import("rig.zig");
 const rt = @import("names.zig").rt;
 const decl = @import("names.zig").decl;
 const diag = @import("diag.zig");
+const fixits = @import("fixits.zig");
 const emit = @import("emit.zig");
 const symbols = @import("symbols.zig");
 const units = @import("units.zig");
@@ -105,6 +106,11 @@ const usage =
     \\                         Each line gives the task's place, the part
     \\                         that pins it, and the type in that part that
     \\                         cannot go to another core
+    \\  --fixes=json           Print every error as one JSON document
+    \\                         instead (check), with no cap: each that
+    \\                         carries a fix with its rule, its kind
+    \\                         (exact or suggestion), and its edits as
+    \\                         byte ranges of its file
     \\  --time                 Print the time each pass of the compiler
     \\                         takes, summed over the modules (check)
     \\  --release              Optimize (run, build, test) in Zig's safe
@@ -285,12 +291,18 @@ const Mode = enum {
 /// counted bytes.
 const Facts = enum { none, syntax, sema, storage, proofs, frames, lir };
 
+/// What `check --fixes` prints: every error as JSON, each fix-it with
+/// its edits (`json`), or the fix-it table's rules, with no program
+/// (`rules`, for test/cli/fixits.sh).
+const Fixes = enum { none, json, rules };
+
 const Options = struct {
     command: Command,
     path: []const u8,
     mode: Mode = .debug,
     out_path: ?[]const u8 = null,
     facts: Facts = .none,
+    fixes: Fixes = .none,
     /// `check --time`: print the time of each pass.
     time: bool = false,
     /// `check --tasks`: list each local task and what pins it.
@@ -495,6 +507,11 @@ pub fn main(init: std.process.Init) !void {
             }
         },
         .check => {
+            switch (opts.fixes) {
+                .none => {},
+                .json => return checkFixes(allocator, io, env, opts.path, opts.tests),
+                .rules => return printFixRules(io),
+            }
             var times: timing.Timing = .{ .io = io };
             var graph = try loadProject(allocator, io, env, opts.path, .module, opts.tests, false, if (opts.time) &times else null);
             defer graph.deinit();
@@ -560,6 +577,7 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
     var mode: Mode = .debug;
     var out_path: ?[]const u8 = null;
     var facts: Facts = .none;
+    var fixes: Fixes = .none;
     var time = false;
     var tasks = false;
     var split_units: ?u16 = null;
@@ -612,6 +630,10 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
             facts = .frames;
         } else if (eql(arg, "--facts=lir")) {
             facts = .lir;
+        } else if (eql(arg, "--fixes=json")) {
+            fixes = .json;
+        } else if (eql(arg, "--fixes=rules")) {
+            fixes = .rules;
         } else if (eql(arg, "--time")) {
             time = true;
         } else if (eql(arg, "--bolt")) {
@@ -652,6 +674,12 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
     if (out_path != null and cmd != .build) usageError("`-o` applies to build", .{});
     if (facts != .none and cmd != .check) usageError("`--facts` applies to check", .{});
     if (time and cmd != .check) usageError("`--time` applies to check", .{});
+    if (fixes != .none and cmd != .check) usageError("`--fixes` applies to check", .{});
+    if (fixes != .none and (facts != .none or time or tasks)) usageError("`--fixes` prints only the fixes: leave out `--facts`, `--time`, and `--tasks`", .{});
+    if (fixes == .rules) {
+        if (path != null) usageError("`rig check --fixes=rules` takes no file", .{});
+        return .{ .command = cmd, .path = "", .fixes = fixes };
+    }
     if (tasks and cmd != .check) usageError("`--tasks` applies to check", .{});
     if (split_units != null and cmd != .build and cmd != .run and cmd != .@"test") usageError("`--units` applies to build, run, and test", .{});
     if (split_units != null and split_units.? > 1 and (lay_out or profiled)) usageError("`--bolt` and `--pgo` build one unit: leave out `--units`", .{});
@@ -699,7 +727,7 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
     // Every source file ends in `.rig`, so an executable never replaces
     // one, even where file names ignore case.
     if (out_path) |o| if (std.ascii.endsWithIgnoreCase(o, ".rig")) usageError("`-o {s}` would write the executable over a .rig file", .{o});
-    return .{ .command = cmd, .path = file, .mode = mode, .out_path = out_path, .facts = facts, .time = time, .tasks = tasks, .bolt = lay_out, .bolt_profile = bolt_profile, .pgo = profiled, .pgo_profile = pgo_profile, .tests = tests, .program_args = program_args, .seed = seed, .seeds = seeds, .std_module = std_module, .units = split_units, .strip = strip };
+    return .{ .command = cmd, .path = file, .mode = mode, .out_path = out_path, .facts = facts, .fixes = fixes, .time = time, .tasks = tasks, .bolt = lay_out, .bolt_profile = bolt_profile, .pgo = profiled, .pgo_profile = pgo_profile, .tests = tests, .program_args = program_args, .seed = seed, .seeds = seeds, .std_module = std_module, .units = split_units, .strip = strip };
 }
 
 /// `rig check --tasks`: each local task of the program's own modules,
@@ -988,6 +1016,33 @@ fn printTree(allocator: std.mem.Allocator, io: std.Io, path: []const u8, source:
     var writer = std.Io.File.stdout().writerStreaming(io, &buffer);
     try rig.writeTree(tree, source, &writer.interface);
     try writer.interface.writeAll("\n");
+    try writer.interface.flush();
+}
+
+/// `rig check --fixes=json`: check the program as `rig check` does, and
+/// print every error as one JSON document on stdout
+/// (`ModuleGraph.writeFixesJson`); exit 1 if there are errors.
+fn checkFixes(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const u8, with_tests: bool) !void {
+    var graph = modules.ModuleGraph.init(allocator, io);
+    defer graph.deinit();
+    graph.std_dir = env.get("RIG_STD");
+    const at = try graph.rootOf(path);
+    graph.with_tests = with_tests or at.tests;
+    try graph.loadRoot(at.path);
+    if (!graph.hasErrors()) try graph.decide();
+    var buffer: [4096]u8 = undefined;
+    var writer = std.Io.File.stdout().writerStreaming(io, &buffer);
+    try graph.writeFixesJson(&writer.interface, build_options.version);
+    try writer.interface.flush();
+    if (graph.hasErrors()) std.process.exit(1);
+}
+
+/// `rig check --fixes=rules`: each rule of the fix-it table, its id and
+/// kind, a line each.
+fn printFixRules(io: std.Io) !void {
+    var buffer: [4096]u8 = undefined;
+    var writer = std.Io.File.stdout().writerStreaming(io, &buffer);
+    for (fixits.rows) |r| try writer.interface.print("{s}\t{s}\n", .{ r.id, @tagName(r.kind) });
     try writer.interface.flush();
 }
 
@@ -3532,6 +3587,7 @@ fn clean(allocator: std.mem.Allocator, io: std.Io, env: Env) void {
 test {
     _ = rig;
     _ = diag;
+    _ = fixits;
     _ = modules;
     _ = emit;
     _ = emit_facts;

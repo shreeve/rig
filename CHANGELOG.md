@@ -14,6 +14,10 @@ takes a 0.5 program to 0.6.0 with `tools/migrate-0.6.py`.
 
 ## Unreleased
 
+### Added
+
+- **`rig check --fixes=json`, and one table of fix-its.** Every old spelling the compiler knows a new one for is a row of one table, `src/fixits.zig`, with a stable id, a kind, and its key: a name std gave up (`m.put_new`, `math.PI`, `text.trim(s)`), a type std moved into a module (`FileError`), another language's name for a Rig value (`nil`, `True`, `println`), a task bound's old name (`Moves`), or a method the compiler renamed (`xs.swap_remove`). An **exact** row keeps the meaning, and its fix renames the old spelling; a **suggestion** explains, and the writer chooses. The error that meets one carries its fix, and its message is the same as before. `rig check --fixes=json PATH` prints every error of the program's own modules as one JSON document on stdout, with no cap: under `fixes`, those that carry a fix, each with its rule, kind, place, message, and edits as byte ranges of its file as it is on disk; under `errors`, the rest. Notes are left out, and the exit status is `rig check`'s. Of the table's 144 rules, 53 are exact. A new test verb, `fix "RULE", "LINE"`, holds each rule to one error with no cascade and to a fix that checks (docs/internals/tests.md); test/rig/fixits.rig.test has one for each, and test/cli/fixits.ids lists every id ever shipped, never dropped or reused.
+
 ## v0.6.0 (2026-12-10)
 
 The [release notes](docs/releases/v0.6.0.md) summarize it, and

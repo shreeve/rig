@@ -1177,7 +1177,96 @@ pub const ModuleGraph = struct {
         for (self.modules.items, files) |m, home| hidden += try diag.writeSome(m.sema.diagnostics.items, home, files, w, &budget);
         if (hidden > 0) try w.print("{d} more error{s} not shown\n", .{ hidden, if (hidden == 1) "" else "s" });
     }
+
+    /// Write every error as one JSON document, `rig check --fixes=json`:
+    /// those of the program's own modules that carry a fix under
+    /// `fixes`, each with its rule, kind, and edits, and the rest under
+    /// `errors`; notes are left out, and nothing is capped. An edit's
+    /// `start` and `end` are byte offsets into its file as it is on
+    /// disk, and a position's line and column are 1-based, as `rig
+    /// check` prints them.
+    pub fn writeFixesJson(self: *const ModuleGraph, w: *std.Io.Writer, version: []const u8) !void {
+        try w.writeAll("{\"rig\": ");
+        try writeJsonString(w, version);
+        try w.writeAll(",\n\"fixes\": [");
+        var first = true;
+        for (self.modules.items) |m| {
+            if (m.is_std) continue;
+            const file: diag.File = .{ .source = m.source, .path = m.display, .parts = m.parts };
+            for (m.sema.diagnostics.items) |d| {
+                const fix = d.fix orelse continue;
+                if (d.severity != .@"error" or d.module != 0) continue;
+                try w.writeAll(if (first) "\n" else ",\n");
+                first = false;
+                const in = file.locate(d.pos);
+                try w.writeAll("{\"rule\": ");
+                try writeJsonString(w, fix.rule);
+                try w.print(", \"kind\": \"{s}\", \"severity\": \"error\", \"resolved\": {s}, ", .{ @tagName(fix.kind), if (fix.resolved) "true" else "false" });
+                try writeJsonPlace(w, in, d.pos);
+                try w.writeAll(", \"message\": ");
+                try writeJsonString(w, d.message);
+                try w.writeAll(", \"edits\": [");
+                for (fix.edits, 0..) |e, k| {
+                    const at = file.locate(e.start);
+                    try w.writeAll(if (k == 0) "{\"file\": " else ", {\"file\": ");
+                    try writeJsonString(w, at.path);
+                    try w.print(", \"start\": {d}, \"end\": {d}, \"text\": ", .{ e.start - at.start, e.end - at.start });
+                    try writeJsonString(w, e.text);
+                    try w.writeAll("}");
+                }
+                try w.writeAll("]}");
+            }
+        }
+        try w.writeAll("],\n\"errors\": [");
+        first = true;
+        for (self.errors.items) |message| {
+            try w.writeAll(if (first) "\n{\"file\": \"\", \"line\": 0, \"col\": 0, \"message\": " else ",\n{\"file\": \"\", \"line\": 0, \"col\": 0, \"message\": ");
+            first = false;
+            try writeJsonString(w, message);
+            try w.writeAll("}");
+        }
+        const files = try self.allocator.alloc(diag.File, self.modules.items.len);
+        defer self.allocator.free(files);
+        for (self.modules.items, files) |m, *f| f.* = .{ .source = m.source, .path = m.display, .parts = m.parts };
+        for (self.modules.items, files) |m, home| {
+            for (m.sema.diagnostics.items) |d| {
+                if (d.severity != .@"error") continue;
+                if (d.fix != null and !m.is_std and d.module == 0) continue;
+                const file = if (d.module != 0 and d.module <= files.len) files[d.module - 1] else home;
+                try w.writeAll(if (first) "\n{" else ",\n{");
+                first = false;
+                try writeJsonPlace(w, file.locate(d.pos), d.pos);
+                try w.writeAll(", \"message\": ");
+                try writeJsonString(w, d.message);
+                try w.writeAll("}");
+            }
+        }
+        try w.writeAll("]}\n");
+    }
 };
+
+/// `"file": …, "line": …, "col": …` of `pos`, in the file `in` is.
+fn writeJsonPlace(w: *std.Io.Writer, in: diag.Located, pos: u32) !void {
+    try w.writeAll("\"file\": ");
+    try writeJsonString(w, in.path);
+    const lc = diag.lineCol(in.text, pos -| in.start);
+    try w.print(", \"line\": {d}, \"col\": {d}", .{ lc.line, lc.col });
+}
+
+/// `s` as a JSON string.
+fn writeJsonString(w: *std.Io.Writer, s: []const u8) !void {
+    try w.writeByte('"');
+    for (s) |c| switch (c) {
+        '"' => try w.writeAll("\\\""),
+        '\\' => try w.writeAll("\\\\"),
+        '\n' => try w.writeAll("\\n"),
+        '\t' => try w.writeAll("\\t"),
+        '\r' => try w.writeAll("\\r"),
+        0...8, 11, 12, 14...0x1f, 0x7f => try w.print("\\u{x:0>4}", .{c}),
+        else => try w.writeByte(c),
+    };
+    try w.writeByte('"');
+}
 
 /// Whether a module's tree declares `main`, a program's entry.
 pub fn declaresMain(source: []const u8, tree: parser.Sexp) bool {
