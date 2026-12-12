@@ -1131,19 +1131,22 @@ Only code inside `raw` may break these rules. *(built)*
 
 *(built.* A view of a branching value that may be a name's,
 `?(a if c else b)`, is *planned*; today the sigil goes on each branch,
-`?a if c else ?b`.*)*
+`?a if c else ?b`, except for plain data passed bare (below).*)*
 
 **A branch is a value, never a place.** Wherever a branching value, or
 a path from one, is used where it stands as a view (a sigil, a `for`'s
 `?` or `!`, a header's subject, an argument where a view goes, or a
 write view passed or bound), a view of it is made there, and a leaf a
-name holds is rejected: the sigil goes on each branch instead, `?a if c
-else ?b` or `!a if c else !b`. A branch of read views copies the view it takes, and
-is only read. A value of plain data passed bare where a read view goes
-(`m.get(o ?? 2)`, `f(a if c else b)`) is a value made there, a copy of
-the leaf it gives, which the call views as a temporary, as it views a
-call's result: plain data owns nothing and views nothing, so the copy
-reads as a view of the leaf would. *(built)*
+name holds is rejected, with the one exception below: the sigil goes on
+each branch instead, `?a if c else ?b` or `!a if c else !b`. A branch of
+read views copies the view it takes, and is only read. The exception: a
+branch whose leaves are all plain data, passed bare where a read view
+goes (`m.get(o ?? 2)`, `f(a if c else b)`), is a value made there, and
+the call views a copy of the leaf it gives as a temporary of its
+statement, as it views a call's result. Write no sigil there: `?(o ??
+2)` is rejected. A leaf that owns a resource (a `String`, a `List`, an
+object owning one) and a write view keep the sigil on each branch.
+*(built)*
 
 ```rig
 sub inc(w: !Int)
