@@ -1,0 +1,371 @@
+//! The fix-it table: every old spelling the compiler knows a new one
+//! for, kept by hand as data, one row each.
+//!
+//! A row is found by its key, the site whose lookup failed and the
+//! spelling it looked up: (site, module, owner, old). Its `says` ends the
+//! error the site reports, and its fix rides on that error
+//! (`diag.Fix`), which `rig check --fixes=json` prints. An `exact` row
+//! keeps the meaning: its fix renames the old spelling to `new`, and a
+//! script may apply it. A `suggestion` row explains, and the writer
+//! chooses; it carries no edit. Each row's id is stable and never
+//! reused: test/cli/fixits.ids lists every id shipped, and
+//! test/rig/fixits.rig.test holds one `fix` case for each.
+//!
+//! `says` may name what the site fills in: `{alias}`, the name a program
+//! gives the module (`use std.file as f`); `{self}`, the text of a
+//! method's self; `{old}` and `{new}`, the row's spellings.
+
+const std = @import("std");
+const diag = @import("diag.zig");
+
+pub const Kind = diag.FixKind;
+
+/// Which lookup failed: the first part of a row's key.
+pub const Site = enum {
+    /// A member a standard library module does not declare (`owner` is
+    /// ""), or one its type `owner` does not: a method, a field, a
+    /// variant, a member reached through the type, or a module's member
+    /// or type.
+    member,
+    /// A method of a type the compiler implements: `owner` names it
+    /// ("Float", "List"), or is "" for any type whose length is a field.
+    method,
+    /// A type name no one declares, written as a type or as a value.
+    type,
+    /// A value name not bound.
+    name,
+    /// A name in an API's place, a task bound.
+    api,
+    /// A rule with no old spelling to look up: the checker decides where
+    /// it fires and fills in its text.
+    computed,
+};
+
+pub const Row = struct {
+    /// The stable rule id: `Map.put_new`, `math.PI`, `name.nil`.
+    id: []const u8,
+    kind: Kind,
+    site: Site,
+    /// The standard library module of the key (`std.prelude` for the
+    /// built-in Map and Set); for a `type` row, the module the type moved
+    /// to.
+    module: []const u8 = "",
+    /// The type whose member `old` was, or "" for a module's member.
+    owner: []const u8 = "",
+    /// The spelling looked up.
+    old: []const u8 = "",
+    /// An exact row's new spelling, which replaces `old`; for a `type`
+    /// row, the name the type goes by in `module`.
+    new: []const u8 = "",
+    /// The end of the error's message.
+    says: []const u8,
+};
+
+/// The end of a `type` row's error where the program imports the row's
+/// module: the type is named through the module's name there.
+pub const moved_through_alias = "; it is {module}'s: write `{alias}.{new}`";
+
+/// The row for a member not found: `member` of std module `module`, or
+/// of its type `owner` when that is not "".
+pub fn member(module: []const u8, owner: []const u8, old: []const u8) ?*const Row {
+    return find(.member, module, owner, old);
+}
+
+/// The row whose key is (site, module, owner, old), if there is one.
+/// Only a site whose lookup failed asks, so a clean check never does.
+pub fn find(site: Site, module: []const u8, owner: []const u8, old: []const u8) ?*const Row {
+    for (&rows) |*r| {
+        if (r.site != site) continue;
+        if (!std.mem.eql(u8, r.old, old) or !std.mem.eql(u8, r.owner, owner)) continue;
+        if (site == .member and !std.mem.eql(u8, r.module, module)) continue;
+        return r;
+    }
+    return null;
+}
+
+/// The row with id `id`, which must exist.
+pub fn byId(comptime id: []const u8) *const Row {
+    comptime {
+        for (&rows) |*r| if (std.mem.eql(u8, r.id, id)) return r;
+        @compileError("no fix-it row `" ++ id ++ "`");
+    }
+}
+
+/// What a site fills into a row's `says`.
+pub const Fill = struct {
+    alias: []const u8 = "",
+    self: []const u8 = "",
+    /// The old spelling, for a computed row, which has none of its own.
+    old: []const u8 = "",
+};
+
+/// `row.says` with its placeholders filled in.
+pub fn says(a: std.mem.Allocator, row: *const Row, fill: Fill) std.mem.Allocator.Error![]const u8 {
+    return render(a, row.says, row, fill);
+}
+
+/// `template` with `{alias}`, `{self}`, `{old}`, `{new}`, and `{module}`
+/// filled in from `fill` and `row`; any other brace is kept as written.
+pub fn render(a: std.mem.Allocator, template: []const u8, row: *const Row, fill: Fill) std.mem.Allocator.Error![]const u8 {
+    if (std.mem.findScalar(u8, template, '{') == null) return template;
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < template.len) {
+        if (template[i] == '{') if (std.mem.findScalarPos(u8, template, i, '}')) |close| {
+            const name = template[i + 1 .. close];
+            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else null;
+            if (value) |v| {
+                try out.appendSlice(a, v);
+                i = close + 1;
+                continue;
+            }
+        };
+        try out.append(a, template[i]);
+        i += 1;
+    }
+    return out.toOwnedSlice(a);
+}
+
+// The table's checks, run as it compiles: ids are unique; keys are
+// unique; an exact row renames, to an identifier; a computed row has no
+// key.
+comptime {
+    @setEvalBranchQuota(400_000);
+    for (rows, 0..) |r, i| {
+        if (r.id.len == 0 or r.says.len == 0) @compileError("a fix-it row needs an id and says: " ++ r.id);
+        if (r.kind == .exact and !isIdent(r.new)) @compileError("exact fix-it row `" ++ r.id ++ "` renames to no identifier");
+        if (r.site == .computed and (r.old.len > 0 or r.kind == .exact)) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact");
+        if (r.site != .computed and r.old.len == 0) @compileError("fix-it row `" ++ r.id ++ "` has no old spelling");
+        if (r.site == .member and !std.mem.startsWith(u8, r.module, "std.")) @compileError("member fix-it row `" ++ r.id ++ "` names no std module");
+        for (rows[0..i]) |q| {
+            if (std.mem.eql(u8, q.id, r.id)) @compileError("two fix-it rows have id `" ++ r.id ++ "`");
+            if (r.site != .computed and q.site == r.site and std.mem.eql(u8, q.old, r.old) and std.mem.eql(u8, q.owner, r.owner) and (r.site != .member or std.mem.eql(u8, q.module, r.module)))
+                @compileError("fix-it rows `" ++ q.id ++ "` and `" ++ r.id ++ "` have one key");
+        }
+    }
+}
+
+fn isIdent(s: []const u8) bool {
+    if (s.len == 0 or !(std.ascii.isAlphabetic(s[0]) or s[0] == '_')) return false;
+    for (s) |c| if (!(std.ascii.isAlphanumeric(c) or c == '_')) return false;
+    return true;
+}
+
+/// Shorthands for the table: an exact rename and a suggestion of each
+/// site.
+fn exact(id: []const u8, site: Site, module: []const u8, owner: []const u8, old: []const u8, new: []const u8, text: []const u8) Row {
+    return .{ .id = id, .kind = .exact, .site = site, .module = module, .owner = owner, .old = old, .new = new, .says = text };
+}
+
+fn suggest(id: []const u8, site: Site, module: []const u8, owner: []const u8, old: []const u8, text: []const u8) Row {
+    return .{ .id = id, .kind = .suggestion, .site = site, .module = module, .owner = owner, .old = old, .says = text };
+}
+
+/// A std type that moved into a module, named bare: `type` rows.
+fn moved(old: []const u8, module: []const u8, new: []const u8, text: []const u8) Row {
+    return .{ .id = "type." ++ old, .kind = .suggestion, .site = .type, .module = module, .old = old, .new = new, .says = text };
+}
+
+pub const rows = [_]Row{
+    // std.random
+    exact("random.Rng", .member, "std.random", "", "Rng", "Random", "; its generator is `Random`"),
+    exact("random.Random.seeded", .member, "std.random", "Random", "seeded", "new", "; a generator fixed by a seed is `Random.new(seed)`"),
+    // std.http
+    exact("http.ok", .member, "std.http", "", "ok", "text", "; a 200 response of plain text is `http.text(body)`"),
+    exact("http.Type", .member, "std.http", "", "Type", "ContentType", "; a response's content type is an `http.ContentType`"),
+    // std.crypto
+    exact("crypto.ChaCha", .member, "std.crypto", "", "ChaCha", "ChaCha20Poly1305", "; it is `crypto.ChaCha20Poly1305`, made by `crypto.ChaCha20Poly1305.new(key)`"),
+    exact("crypto.XChaCha", .member, "std.crypto", "", "XChaCha", "XChaCha20Poly1305", "; it is `crypto.XChaCha20Poly1305`, made by `crypto.XChaCha20Poly1305.new(key)`"),
+    exact("crypto.ChaCha20Poly1305.of", .member, "std.crypto", "ChaCha20Poly1305", "of", "new", "; write `ChaCha20Poly1305.new(key)`"),
+    exact("crypto.XChaCha20Poly1305.of", .member, "std.crypto", "XChaCha20Poly1305", "of", "new", "; write `XChaCha20Poly1305.new(key)`"),
+    exact("crypto.random", .member, "std.crypto", "", "random", "fill_random", "; the operating system's entropy fills `b` with `crypto.fill_random(!b)`"),
+    exact("x25519.Secret.of", .member, "std.crypto.x25519", "Secret", "of", "new", "; a secret from bytes is `Secret.new(key)`"),
+    suggest("bigint.parse", .member, "std.bigint", "", "parse", "; it is `bigint.BigInt.parse(s)`, in base 10 unless `base:` gives another; `base: 0` reads a prefix (`0x`, `0o`, `0b`)"),
+    // std.task and std.target
+    exact("task.workers", .member, "std.task", "", "workers", "set_worker_count", "; it is `task.set_worker_count(n)`"),
+    exact("target.debug", .member, "std.target", "", "debug", "is_debug", "; it is `target.is_debug`"),
+    exact("target.has", .member, "std.target", "", "has", "has_feature", "; it is `target.has_feature(f)`"),
+    // The error sets std renamed `Error`, named through the module.
+    exact("file.FileError", .member, "std.file", "", "FileError", "Error", "; it is `{alias}.Error`"),
+    exact("net.NetError", .member, "std.net", "", "NetError", "Error", "; it is `{alias}.Error`"),
+    exact("json.JsonError", .member, "std.json", "", "JsonError", "Error", "; it is `{alias}.Error`"),
+    exact("task.Stop", .member, "std.task", "", "Stop", "Error", "; it is `{alias}.Error`"),
+    exact("time.TimeError", .member, "std.time", "", "TimeError", "Error", "; it is `{alias}.Error`"),
+    exact("datetime.DateTimeError", .member, "std.datetime", "", "DateTimeError", "Error", "; it is `{alias}.Error`"),
+    // std.datetime
+    exact("datetime.Instant", .member, "std.datetime", "", "Instant", "Timestamp", "; an exact moment is a `{alias}.Timestamp`"),
+    suggest("datetime.now", .member, "std.datetime", "", "now", "; the wall clock is `{alias}.Timestamp.now()`"),
+    suggest("datetime.today", .member, "std.datetime", "", "today", "; the date in a zone now is `{alias}.Date.today(tz)`"),
+    exact("datetime.ZonedDateTime.instant", .member, "std.datetime", "ZonedDateTime", "instant", "timestamp", "; it is `timestamp()`, the exact moment"),
+    suggest("datetime.Date.checked_add", .member, "std.datetime", "Date", "checked_add", "; it is `add(...)!`, which fails past the range"),
+    suggest("datetime.DateTime.checked_add", .member, "std.datetime", "DateTime", "checked_add", "; it is `add(...)!`, which fails past the range"),
+    suggest("datetime.Timestamp.checked_add", .member, "std.datetime", "Timestamp", "checked_add", "; it is `add(...)!`, which fails past the range"),
+    suggest("datetime.Time.checked_add", .member, "std.datetime", "Time", "checked_add", "; a `Time`'s `add` wraps past midnight and does not fail, and a sum that must not pass midnight is a `DateTime`'s, `d.at(t).add(...)!`"),
+    // std.time
+    suggest("time.monotonic", .member, "std.time", "", "monotonic", "; a stopwatch on the monotonic clock is `{alias}.Stopwatch.start()`, and `sw.elapsed()` the time since"),
+    suggest("time.Monotonic", .member, "std.time", "", "Monotonic", "; a reading of the monotonic clock is a `{alias}.Stopwatch`, from `{alias}.Stopwatch.start()`"),
+    suggest("time.Instant", .member, "std.time", "", "Instant", "; a reading of the monotonic clock is a `{alias}.Stopwatch`, from `{alias}.Stopwatch.start()` or `{alias}.Stopwatch.at(d)`"),
+    suggest("time.now", .member, "std.time", "", "now", "; for timing, `{alias}.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `{alias}.Duration`; for the date and time, `datetime.Timestamp.now()` reads the wall clock"),
+    suggest("time.unix_ns", .member, "std.time", "", "unix_ns", "; the wall clock is std.datetime's: `datetime.Timestamp.now()` reads it, and `datetime.Timestamp.now().unix().ns()` gives its nanoseconds since 1970"),
+    suggest("time.NS", .member, "std.time", "", "NS", "; a length of time is a `time.Duration`: `time.duration(ns: 1)`, or `ns: 1` where a duration is taken"),
+    suggest("time.US", .member, "std.time", "", "US", "; a length of time is a `time.Duration`: `time.duration(us: 1)`, or `us: 1` where a duration is taken"),
+    suggest("time.MS", .member, "std.time", "", "MS", "; a length of time is a `time.Duration`: `time.duration(ms: 1)`, or `ms: 1` where a duration is taken"),
+    suggest("time.SECOND", .member, "std.time", "", "SECOND", "; a length of time is a `time.Duration`: `time.duration(1)`, or a bare number of seconds where a duration is taken"),
+    suggest("time.MINUTE", .member, "std.time", "", "MINUTE", "; a length of time is a `time.Duration`: `time.duration(minutes: 1)`, or `minutes: 1` where a duration is taken"),
+    suggest("time.Duration.checked_add", .member, "std.time", "Duration", "checked_add", "; it is `add(...)!`, which fails past the range"),
+    suggest("time.Duration.checked_sub", .member, "std.time", "Duration", "checked_sub", "; it is `sub(...)!`, which fails past the range"),
+    suggest("time.Duration.checked_times", .member, "std.time", "Duration", "checked_times", "; it is `times(...)!`, which fails past the range"),
+    // std.json
+    suggest("json.new_doc", .member, "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one"),
+    suggest("json.error_name", .member, "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`"),
+    suggest("json.Doc.size", .member, "std.json", "Doc", "size", "; the number of tape entries is the field `doc.len`"),
+    exact("json.Doc.get_int", .member, "std.json", "Doc", "get_int", "int", "; write `doc.int(i)`"),
+    exact("json.Doc.get_str", .member, "std.json", "Doc", "get_str", "string", "; write `doc.string(i)`"),
+    exact("json.Doc.get_bool", .member, "std.json", "Doc", "get_bool", "bool", "; write `doc.bool(i)`"),
+    exact("json.Doc.get_float", .member, "std.json", "Doc", "get_float", "float", "; write `doc.float(i)`"),
+    suggest("json.Doc.parse", .member, "std.json", "Doc", "parse", "; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again, each failing with a `json.Error`"),
+    suggest("json.Doc.error", .member, "std.json", "Doc", "error", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`"),
+    suggest("json.Doc.error_pos", .member, "std.json", "Doc", "error_pos", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`"),
+    suggest("json.Error.bad", .member, "std.json", "Error", "bad", "; each reason is a member of its own with its offset: `.eof(at)`, `json.Error.unexpected(at: 3)`"),
+    // std.text: functions that are methods of the text now
+    suggest("text.compare", .member, "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`"),
+    suggest("text.contains", .member, "std.text", "", "contains", "; it is a method of the text, with no `use`: `s.contains(x)`"),
+    suggest("text.starts_with", .member, "std.text", "", "starts_with", "; it is a method of the text, with no `use`: `s.starts_with(prefix)`"),
+    suggest("text.ends_with", .member, "std.text", "", "ends_with", "; it is a method of the text, with no `use`: `s.ends_with(suffix)`"),
+    suggest("text.trim", .member, "std.text", "", "trim", "; it is a method of the text, with no `use`: `s.trim()`"),
+    suggest("text.trim_start", .member, "std.text", "", "trim_start", "; it is a method of the text, with no `use`: `s.trim_start()`"),
+    suggest("text.trim_end", .member, "std.text", "", "trim_end", "; it is a method of the text, with no `use`: `s.trim_end()`"),
+    suggest("text.split", .member, "std.text", "", "split", "; it is a method of the text, with no `use`: `s.split(sep)`"),
+    suggest("text.lines", .member, "std.text", "", "lines", "; it is a method of the text, with no `use`: `s.lines()`"),
+    suggest("text.words", .member, "std.text", "", "words", "; it is a method of the text, with no `use`: `s.words()`"),
+    suggest("text.chars", .member, "std.text", "", "chars", "; it is a method of the text, with no `use`: `s.chars()`"),
+    suggest("text.char_count", .member, "std.text", "", "char_count", "; it is a method of the text, with no `use`: `s.char_count()`"),
+    suggest("text.replace", .member, "std.text", "", "replace", "; it is a method of the text, with no `use`: `s.replace(old, new)`"),
+    suggest("text.replace_first", .member, "std.text", "", "replace_first", "; it is a method of the text, with no `use`: `s.replace_first(old, new)`"),
+    suggest("text.Split", .member, "std.text", "", "Split", "; it is what `s.split(sep)` gives, which a program walks with `for` and does not name"),
+    suggest("text.Lines", .member, "std.text", "", "Lines", "; it is what `s.lines()` gives, which a program walks with `for` and does not name"),
+    suggest("text.Words", .member, "std.text", "", "Words", "; it is what `s.words()` gives, which a program walks with `for` and does not name"),
+    suggest("text.Chars", .member, "std.text", "", "Chars", "; it is what `s.chars()` gives, which a program walks with `for` and does not name"),
+    suggest("text.find", .member, "std.text", "", "find", "; it is a method of the text, with no `use`: `s.index_of(x)`"),
+    suggest("text.find_last", .member, "std.text", "", "find_last", "; it is a method of the text, with no `use`: `s.last_index_of(x)`"),
+    suggest("text.upper_case", .member, "std.text", "", "upper_case", "; it is a method of the text, with no `use`: `s.ascii_upper()`"),
+    suggest("text.lower_case", .member, "std.text", "", "lower_case", "; it is a method of the text, with no `use`: `s.ascii_lower()`"),
+    suggest("text.join", .member, "std.text", "", "join", "; it is a method of the List of parts, with no `use`: `parts.join(sep)`"),
+    suggest("text.to_upper", .member, "std.text", "", "to_upper", "; it is a method of the byte, with no `use`: `b.ascii_upper()`"),
+    suggest("text.to_lower", .member, "std.text", "", "to_lower", "; it is a method of the byte, with no `use`: `b.ascii_lower()`"),
+    suggest("text.is_digit", .member, "std.text", "", "is_digit", "; it is a method of the byte, with no `use`: `b.is_ascii_digit()`"),
+    suggest("text.is_alpha", .member, "std.text", "", "is_alpha", "; it is a method of the byte, with no `use`: `b.is_ascii_alpha()`"),
+    suggest("text.is_space", .member, "std.text", "", "is_space", "; it is a method of the byte, with no `use`: `b.is_ascii_space()`"),
+    // std.utf8, std.utf16, std.unicode
+    suggest("utf8.push_rune", .member, "std.utf8", "", "push_rune", "; it is a method of the String, with no `use`: `!s.append_rune(r)`"),
+    suggest("utf8.runes", .member, "std.utf8", "", "runes", "; it is a method of the text, with no `use`: `s.runes()`"),
+    suggest("utf8.Runes", .member, "std.utf8", "", "Runes", "; it is what `s.runes()` gives, which a program walks with `for` and does not name"),
+    exact("utf8.rune_after", .member, "std.utf8", "", "rune_after", "rune_at", "; it is `utf8.rune_at(s, i)`"),
+    exact("utf8.size", .member, "std.utf8", "", "size", "len", "; it is `utf8.len(r)`"),
+    exact("utf8.REPLACEMENT", .member, "std.utf8", "", "REPLACEMENT", "replacement", "; it is `utf8.replacement`"),
+    suggest("utf8.RUNE_SELF", .member, "std.utf8", "", "RUNE_SELF", "; a byte below `0x80` is a whole rune: `b < 0x80`"),
+    exact("utf16.size", .member, "std.utf16", "", "size", "len", "; it is `utf16.len(r)`"),
+    exact("utf16.rune_from_pair", .member, "std.utf16", "", "rune_from_pair", "decode_rune", "; it is `utf16.decode_rune(hi, lo)`"),
+    exact("utf16.pair_from_rune", .member, "std.utf16", "", "pair_from_rune", "encode_rune", "; it is `utf16.encode_rune(r)`"),
+    exact("unicode.VERSION", .member, "std.unicode", "", "VERSION", "version", "; it is `unicode.version`"),
+    exact("unicode.ID_VERSION", .member, "std.unicode", "", "ID_VERSION", "id_version", "; it is `unicode.id_version`"),
+    // std.sort
+    suggest("sort.sort", .member, "std.sort", "", "sort", "; it is a method of the List, with no `use`: `!xs.sort()`"),
+    suggest("sort.sort_by", .member, "std.sort", "", "sort_by", "; it is a method of the List, with no `use`: `!xs.sort_with(less)` sorts by a comparator, and `!xs.sort_by(key)` by a key"),
+    suggest("sort.sort_by_key", .member, "std.sort", "", "sort_by_key", "; it is a method of the List, with no `use`: `!xs.sort_by(key)`"),
+    // The built-in tables
+    exact("Map.put_new", .member, "std.prelude", "Map", "put_new", "put_if_absent", "; it is `put_if_absent(k, v)`"),
+    exact("HashMap.put_new", .member, "std.prelude", "HashMap", "put_new", "put_if_absent", "; it is `put_if_absent(k, v)`"),
+    exact("shared.Map.put_new", .member, "std.shared", "Map", "put_new", "put_if_absent", "; it is `put_if_absent(k, v)`"),
+    // std.math
+    // `powf` took two Floats, so `math.powf(2, -1)` was 0.5; `pow` keeps
+    // the Ints, and `math.pow(2, -1)` is 0.
+    suggest("math.powf", .member, "std.math", "", "powf", "; `math.pow` takes floats too: `math.pow(x, y)`"),
+    suggest("math.max", .member, "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`"),
+    suggest("math.min", .member, "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`"),
+    suggest("math.clamp", .member, "std.math", "", "clamp", "; `clamp` is built in, with no `use`: `clamp(x, lo, hi)`"),
+    exact("math.PI", .member, "std.math", "", "PI", "pi", "; it is `math.pi`"),
+    exact("math.E", .member, "std.math", "", "E", "e", "; it is `math.e`"),
+    suggest("math.abs", .member, "std.math", "", "abs", "; it is a method of the number, with no `use`: `x.abs()`"),
+    suggest("math.floor", .member, "std.math", "", "floor", "; it is a method of the float, with no `use`: `x.floor()`"),
+    suggest("math.ceil", .member, "std.math", "", "ceil", "; it is a method of the float, with no `use`: `x.ceil()`"),
+    suggest("math.trunc", .member, "std.math", "", "trunc", "; it is a method of the float, with no `use`: `x.trunc()`"),
+    exact("math.ln", .member, "std.math", "", "ln", "log", "; it is `math.log(x)`"),
+    // std.bigint
+    suggest("bigint.BigInt.compare", .member, "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`"),
+    suggest("bigint.BigInt.equals", .member, "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`"),
+    exact("bigint.BigInt.to_f64", .member, "std.bigint", "BigInt", "to_f64", "to_float", "; write `a.to_float()`"),
+
+    // Methods of the types the compiler implements.
+    exact("List.swap_remove", .method, "", "List", "swap_remove", "swap_remove_at", "; it is `swap_remove_at(i)`"),
+    suggest("List.length", .method, "", "List", "length", "; its length is `.len`, as for an array: `v.len`"),
+    suggest("habit.len_call", .method, "", "", "len", "; `len` is a field: write `{self}.len`"),
+    exact("Float.to_bits", .method, "", "Float", "to_bits", "bits", "; it is `bits()`"),
+
+    // Types another language names, or std once declared bare.
+    suggest("type.Text", .type, "", "", "Text", "; owned text is `String`, and its read view is `?String`"),
+    suggest("type.Vec", .type, "", "", "Vec", "; a growable array is `List[T]`"),
+    suggest("type.Box", .type, "", "", "Box", "; a box is written `^T` as a type and `^value` as an expression"),
+    moved("Arch", "std.target", "Arch", "; it is std.target's: write `use std.target`, then `target.Arch`"),
+    moved("Os", "std.target", "Os", "; it is std.target's: write `use std.target`, then `target.Os`"),
+    moved("Feature", "std.target", "Feature", "; it is std.target's: write `use std.target`, then `target.Feature`"),
+    moved("FileError", "std.file", "Error", "; it is std.file's: write `use std.file`, then `file.Error`"),
+    moved("NetError", "std.net", "Error", "; it is std.net's: write `use std.net`, then `net.Error`"),
+    moved("JsonError", "std.json", "Error", "; it is std.json's: write `use std.json`, then `json.Error`"),
+    moved("TimeError", "std.time", "Error", "; it is std.time's: write `use std.time`, then `time.Error`"),
+    moved("DateTimeError", "std.datetime", "Error", "; it is std.datetime's: write `use std.datetime`, then `datetime.Error`"),
+
+    // Other languages' names for Rig's values.
+    exact("name.null", .name, "", "", "null", "none", "; Rig's absent value is `none`"),
+    exact("name.nil", .name, "", "", "nil", "none", "; Rig's absent value is `none`"),
+    exact("name.None", .name, "", "", "None", "none", "; Rig's absent value is `none`"),
+    exact("name.NULL", .name, "", "", "NULL", "none", "; Rig's absent value is `none`"),
+    exact("name.True", .name, "", "", "True", "true", "; Rig writes `true`"),
+    exact("name.False", .name, "", "", "False", "false", "; Rig writes `false`"),
+    suggest("name.this", .name, "", "", "this", "; a method's self is `@`, declared as `(?@)`, `(!@)`, or `(<@)`"),
+    suggest("name.@", .name, "", "", "@", "; `@` is the self of a method that declares it: `(?@)`, `(!@)`, or `(<@)`"),
+    suggest("name.len", .name, "", "", "len", "; a length is a member: `x.len`"),
+    exact("name.println", .name, "", "", "println", "print", "; Rig prints a line with `print(...)`"),
+    exact("name.puts", .name, "", "", "puts", "print", "; Rig prints a line with `print(...)`"),
+    suggest("name.printf", .name, "", "", "printf", "; Rig prints a line with `print(...)`"),
+    suggest("name.range", .name, "", "", "range", "; Rig writes a range `0..3`, or `a..b` for `range(a, b)`"),
+    suggest("name.enumerate", .name, "", "", "enumerate", "; write `for x, i in xs`: the element first, then its index"),
+
+    // The task bounds' old names.
+    exact("api.Moves", .api, "", "", "Moves", "Sends", ": a type that may go to another task"),
+    exact("api.Shares", .api, "", "", "Shares", "Syncs", ": a type several tasks may read at once"),
+
+    // A byte's method called on text or an `Int` (`' '.is_ascii_space()`,
+    // `55.is_ascii_digit()`): `' '` alone is text and `55` an `Int`.
+    .{ .id = "habit.byte_method", .kind = .suggestion, .site = .computed, .says = "; it is a method of a byte, a `U8`: write `U8({self}).{old}()`" },
+};
+
+test "a row's text is filled in from its site and its own spellings" {
+    const a = std.testing.allocator;
+    const set = member("std.file", "", "FileError").?;
+    const s = try says(a, set, .{ .alias = "f" });
+    defer a.free(s);
+    try std.testing.expectEqualStrings("; it is `f.Error`", s);
+    const byte = comptime byId("habit.byte_method");
+    const b = try says(a, byte, .{ .self = "' '", .old = "is_ascii_space" });
+    defer a.free(b);
+    try std.testing.expectEqualStrings("; it is a method of a byte, a `U8`: write `U8(' ').is_ascii_space()`", b);
+    const os = find(.type, "", "", "Os").?;
+    const t = try render(a, moved_through_alias, os, .{ .alias = "tg" });
+    defer a.free(t);
+    try std.testing.expectEqualStrings("; it is std.target's: write `tg.Os`", t);
+    // Text with no placeholder is the row's own, and an unknown brace stays.
+    try std.testing.expectEqual(member("std.math", "", "PI").?.says.ptr, (try says(a, member("std.math", "", "PI").?, .{})).ptr);
+    const odd = try render(a, "{x} {self}", set, .{ .self = "s" });
+    defer a.free(odd);
+    try std.testing.expectEqualStrings("{x} s", odd);
+}
+
+test "a member's row is found by its module and owner, not its name alone" {
+    try std.testing.expect(member("std.prelude", "Map", "put_new") != null);
+    try std.testing.expect(member("std.prelude", "Set", "put_new") == null);
+    try std.testing.expect(member("std.math", "", "put_new") == null);
+    try std.testing.expectEqualStrings("shared.Map.put_new", member("std.shared", "Map", "put_new").?.id);
+    try std.testing.expect(find(.name, "", "", "Text") == null);
+    try std.testing.expect(find(.type, "", "", "Text") != null);
+}

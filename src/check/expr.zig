@@ -5,6 +5,7 @@ const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const sema = @import("../sema.zig");
 const arith = @import("../arith.zig");
 const Wide = sema.Wide;
@@ -299,7 +300,9 @@ pub fn useName(self: *Checker, leaf: Sexp) Error!?SymbolId {
             return null;
         };
     }
-    try self.errAt(leaf, "use of unbound name `{s}`{s}", .{ name, try unboundHint(self, leaf, name) });
+    const hint = try unboundHint(self, leaf, name);
+    const kind: fixits.Kind = if (hint.shadowed) .suggestion else if (hint.row) |r| r.kind else .suggestion;
+    try self.ctx.errAtFixAs(leaf, hint.row, kind, "use of unbound name `{s}`{s}", .{ name, hint.says });
     return null;
 }
 
@@ -324,33 +327,20 @@ pub fn memberSuggest(members: []const Field, name: []const u8, want: Checker.Mem
     return s;
 }
 
-/// What a name not found here was likely meant as: another
-/// language's spelling of a Rig one, or a visible name it is a typo
-/// of.
-pub fn unboundHint(self: *Checker, leaf: Sexp, name: []const u8) Error![]const u8 {
-    if (try sema.builtinNameHintIn(self.ctx, name)) |hint| return hint;
+/// What a name not found here was likely meant as: a type std names
+/// otherwise, another language's spelling of a Rig name (both rows of
+/// the fix-it table), or a visible name it is a typo of.
+pub fn unboundHint(self: *Checker, leaf: Sexp, name: []const u8) Error!sema.Hint {
+    if (try sema.typeNameHint(self.ctx, name)) |hint| return hint;
     const other = try self.ctx.otherFileUse(name);
-    if (other.len > 0) return other;
-    const Other = struct { []const u8, []const u8 };
-    const others = [_]Other{
-        .{ "null", "; Rig's absent value is `none`" },
-        .{ "nil", "; Rig's absent value is `none`" },
-        .{ "None", "; Rig's absent value is `none`" },
-        .{ "NULL", "; Rig's absent value is `none`" },
-        .{ "True", "; Rig writes `true`" },
-        .{ "False", "; Rig writes `false`" },
-        .{ "this", "; a method's self is `@`, declared as `(?@)`, `(!@)`, or `(<@)`" },
-        .{ "@", "; `@` is the self of a method that declares it: `(?@)`, `(!@)`, or `(<@)`" },
-        .{ "len", "; a length is a member: `x.len`" },
-        .{ "println", "; Rig prints a line with `print(...)`" },
-        .{ "puts", "; Rig prints a line with `print(...)`" },
-        .{ "printf", "; Rig prints a line with `print(...)`" },
-        .{ "range", "; Rig writes a range `0..3`, or `a..b` for `range(a, b)`" },
-        .{ "enumerate", "; write `for x, i in xs`: the element first, then its index" },
-    };
-    for (others) |o| if (std.mem.eql(u8, name, o[0])) return o[1];
+    if (other.len > 0) return .{ .says = other };
+    if (fixits.find(.name, "", "", name)) |row| {
+        const own = if (row.kind == .exact) self.ctx.lookupAt(self.scope, row.new, leaf.src.pos) else null;
+        const shadowed = if (own) |id| self.ctx.symbols.items[id].decl_pos != sema.builtin_decl_pos else false;
+        return .{ .says = row.says, .row = row, .shadowed = shadowed };
+    }
     for (self.else_conds.items) |c| if (try FlowCheck.conditionBinds(self, c, name)) {
-        return self.ctx.arena.allocator().print("; the condition binds `{s}` only for what runs when it holds, not for `else`", .{name});
+        return .{ .says = try self.ctx.arena.allocator().print("; the condition binds `{s}` only for what runs when it holds, not for `else`", .{name}) };
     };
     var s: sema.Suggest = .{ .name = name };
     self.ctx.offerVisible(&s, self.scope, leaf.src.pos, struct {
@@ -359,7 +349,7 @@ pub fn unboundHint(self: *Checker, leaf: Sexp, name: []const u8) Error![]const u
         }
     }.keep);
     for ([_][]const u8{ "true", "false", "print" }) |w| s.offer(w);
-    return s.hint(self.ctx.arena.allocator());
+    return .{ .says = try s.hint(self.ctx.arena.allocator()) };
 }
 
 /// The binding `name` denotes at `pos` among those declared directly

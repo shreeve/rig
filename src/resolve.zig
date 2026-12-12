@@ -21,6 +21,7 @@ const std = @import("std");
 const parser = @import("parser.zig");
 const rig = @import("rig.zig");
 const diag = @import("diag.zig");
+const fixits = @import("fixits.zig");
 const sema = @import("sema.zig");
 const typecheck = @import("typecheck.zig");
 const runtime = @import("runtime.zig");
@@ -1512,15 +1513,9 @@ pub const ApiNamed = union(enum) { builtin: rig.Api, user: sema.ApiRef, none, re
 
 /// The old names of the task bounds, rejected toward the new ones.
 fn renamedApi(ctx: *SemContext, leaf: Sexp, text: []const u8) Error!ApiNamed {
-    if (std.mem.eql(u8, text, "Moves")) {
-        try ctx.errAt(leaf, "`Moves` is now `Sends`: a type that may go to another task", .{});
-        return .reported;
-    }
-    if (std.mem.eql(u8, text, "Shares")) {
-        try ctx.errAt(leaf, "`Shares` is now `Syncs`: a type several tasks may read at once", .{});
-        return .reported;
-    }
-    return .none;
+    const row = fixits.find(.api, "", "", text) orelse return .none;
+    try ctx.errAtFix(leaf, row, "`{s}` is now `{s}`{s}", .{ row.old, row.new, row.says });
+    return .reported;
 }
 
 pub fn apiNamed(ctx: *SemContext, scope: ScopeId, leaf: Sexp) Error!ApiNamed {
@@ -2405,14 +2400,14 @@ pub const TypeResolver = struct {
     /// The type a type name not found here was likely meant as: a
     /// built-in one written in lower case (`i32`, `string`), or a type
     /// it is a typo of.
-    fn typeHint(self: *TypeResolver, name: []const u8, pos: u32) Error![]const u8 {
+    fn typeHint(self: *TypeResolver, name: []const u8, pos: u32) Error!sema.Hint {
         const a = self.ctx.arena.allocator();
-        if (try sema.builtinNameHintIn(self.ctx, name)) |hint| return hint;
+        if (try sema.typeNameHint(self.ctx, name)) |hint| return hint;
         if (name.len > 0 and std.ascii.isLower(name[0])) {
             const upper = try a.dupe(u8, name);
             upper[0] = std.ascii.toUpper(upper[0]);
-            if (std.mem.eql(u8, name, "str") or std.mem.eql(u8, name, "string")) return "; Rig's text is a `String` (owned), and `?String` is its read view";
-            if (isBuiltinTypeName(self.ctx, upper)) return a.print("; Rig's types are capitalized: `{s}`", .{upper});
+            if (std.mem.eql(u8, name, "str") or std.mem.eql(u8, name, "string")) return .{ .says = "; Rig's text is a `String` (owned), and `?String` is its read view" };
+            if (isBuiltinTypeName(self.ctx, upper)) return .{ .says = try a.print("; Rig's types are capitalized: `{s}`", .{upper}) };
         }
         var s: sema.Suggest = .{ .name = name };
         self.ctx.offerVisible(&s, self.scope, pos, struct {
@@ -2425,7 +2420,7 @@ pub const TypeResolver = struct {
         }.keep);
         for (self.nominal.type_params) |tp| s.offer(self.ctx.symbols.items[tp].name);
         for (primitive_type_names) |p| s.offer(p);
-        return s.hint(a);
+        return .{ .says = try s.hint(a) };
     }
 
     fn resolveDecl(self: *TypeResolver, sexp: Sexp) Error!void {
@@ -2638,7 +2633,8 @@ pub const TypeResolver = struct {
         else blk: {
             const name = identAt(self.ctx.source, callee) orelse return null;
             const id = self.ctx.lookup(self.scope, name) orelse {
-                try self.ctx.errAt(callee, "use of unbound type `{s}`{s}", .{ name, try self.typeHint(name, srcPos(callee, 0)) });
+                const hint = try self.typeHint(name, srcPos(callee, 0));
+                try self.ctx.errAtFix(callee, hint.row, "use of unbound type `{s}`{s}", .{ name, hint.says });
                 return null;
             };
             if (self.ctx.symbols.items[id].kind != .generic_type) {
@@ -4534,7 +4530,8 @@ pub const TypeResolver = struct {
                         },
                     }
                 }
-                try self.ctx.err(s.pos, "use of unbound type `{s}`{s}", .{ name, try self.typeHint(name, s.pos) });
+                const hint = try self.typeHint(name, s.pos);
+                try self.ctx.errFix(s.pos, hint.row, "use of unbound type `{s}`{s}", .{ name, hint.says });
                 return t.invalid_id;
             },
             .list => {
@@ -4870,7 +4867,8 @@ pub const TypeResolver = struct {
         const foreign = self.ctx.foreign_semas.get(self.ctx.module_refs.get(mod_id) orelse return false) orelse return false;
         const name = identAt(self.ctx.source, ir.Member.name(node)) orelse return false;
         const fid = foreign.moduleMember(name) orelse {
-            try self.ctx.errAt(node, "no member `{s}` in module `{s}`{s}", .{ name, module_name, try sema.stdMemberHint(self.ctx, foreign, name, module_name) });
+            const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
+            try self.ctx.errAtFix(node, hint.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
             return true;
         };
         const fsym = foreign.symbols.items[fid];
@@ -4994,7 +4992,8 @@ pub const TypeResolver = struct {
         const origin = self.ctx.module_refs.get(mod_id) orelse return null;
         const foreign = self.ctx.foreign_semas.get(origin) orelse return null;
         const fid = foreign.moduleMember(name) orelse {
-            try self.ctx.err(pos, "no type `{s}` in module `{s}`{s}", .{ name, module_name, try sema.stdMemberHint(self.ctx, foreign, name, module_name) });
+            const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
+            try self.ctx.errFix(pos, hint.row, "no type `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
             return null;
         };
         return .{ .foreign = foreign, .origin = origin, .id = fid, .sym = foreign.symbols.items[fid], .module_name = module_name, .name = name, .pos = pos };
@@ -5125,7 +5124,8 @@ pub const TypeResolver = struct {
             const name = identAt(self.ctx.source, name_node).?;
             pos = name_node.src.pos;
             const sym_id = self.ctx.lookup(self.scope, name) orelse {
-                try self.ctx.err(pos, "use of unbound type `{s}`{s}", .{ name, try self.typeHint(name, pos) });
+                const hint = try self.typeHint(name, pos);
+                try self.ctx.errFix(pos, hint.row, "use of unbound type `{s}`{s}", .{ name, hint.says });
                 return t.invalid_id;
             };
             try self.ctx.recordName(name_node, sym_id);

@@ -56,6 +56,7 @@ The compiler is one pipeline; [docs/internals/INTERNALS.md](docs/internals/INTER
 | `src/parser.zig` | generated from `rig.grammar` by `zig build`; not tracked |
 | `src/rig.zig` | the `Lexer` wrapper (layout, line joins, token classes) and the `Parser` wrapper (rewrites the tree into the semantic IR) |
 | `src/diag.zig` | the diagnostics every pass collects and the CLI prints |
+| `src/fixits.zig` | the fix-it table: each old spelling the compiler knows a new one for, as data; the error that meets one carries its fix, which `rig check --fixes=json` prints |
 | `src/modules.zig` | loads `use`d files and checks modules in dependency order |
 | `src/sema.zig`, `resolve.zig`, `typecheck.zig`, `cteval.zig` | names, declarations, types, effects, the facts table, and compile-time functions |
 | `src/lower.zig`, `lir.zig` | lowering: each body to its LIR, which emit and the ownership checker read, and the storage deciders, which say once what hidden storage emit makes |
@@ -151,6 +152,7 @@ left margin, then an indented body run as `main`'s statements:
 | `test "name", RESULT` | it runs, prints what `print(RESULT)` prints, and exits clean (no leak, no panic) |
 | `bomb "name", "TEXT"` | it panics with a message containing TEXT |
 | `fail "name", "L:C: TEXT"` | `rig` rejects it with each error given (position optional) |
+| `fix "RULE", "LINE"` | `rig check --fixes=json` gives one error, with the fix of RULE (src/fixits.zig); the line fixed, or replaced by LINE for a suggestion, is LINE, and the program checks |
 | `code "name", "ZIG"` | the emitted Zig contains ZIG, spacing and `linksection(rig.preempt_section)` ignored |
 
 A body that prints nothing has its last line printed; `'''` opens a

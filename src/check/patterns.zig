@@ -1496,7 +1496,8 @@ pub fn reportMissingVariant(self: *Checker, enum_ty: TypeId, vname: []const u8, 
     };
     const sym = decl.symbol();
     if (sym.fields == null) return;
-    try self.err(pos, "no variant `{s}` on enum `{s}`{s}", .{ vname, try self.tyName(sema.unwrapViews(self.ctx, enum_ty)), sema.stdRenamed(decl.ctx, sym.name, vname) orelse "" });
+    const row = sema.stdRow(decl.ctx, sym.name, vname);
+    try self.errFix(pos, row, "no variant `{s}` on enum `{s}`{s}", .{ vname, try self.tyName(sema.unwrapViews(self.ctx, enum_ty)), if (row) |r| r.says else "" });
     try noteDeclaredAt(self, decl);
 }
 

@@ -54,6 +54,7 @@ const zig_builtin = @import("builtin");
 const arith = @import("arith.zig");
 const parser = @import("parser.zig");
 const rig = @import("rig.zig");
+const fixits = @import("fixits.zig");
 pub const diag = @import("diag.zig");
 const resolve = @import("resolve.zig");
 const typecheck = @import("typecheck.zig");
@@ -4820,6 +4821,46 @@ pub const SemContext = struct {
         return self.report(.@"error", .{ .start = pos, .end = pos }, fmt, args);
     }
 
+    /// An error at `pos` that carries the fix of the fix-it table's
+    /// `row`, when there is one; `err` when there is not.
+    pub fn errFix(self: *SemContext, pos: u32, row: ?*const fixits.Row, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.err(pos, fmt, args);
+        if (row) |r| try self.attachFix(n, r, r.kind, .{ .start = pos, .end = pos });
+    }
+
+    /// `errFix` about `node`, reported at its span.
+    pub fn errAtFix(self: *SemContext, node: Sexp, row: ?*const fixits.Row, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        return self.errAtFixAs(node, row, if (row) |r| r.kind else .suggestion, fmt, args);
+    }
+
+    /// `errAtFix` with the fix given `kind`: a suggestion where an exact
+    /// row's new spelling would not mean here what it means elsewhere
+    /// (`println` where the program declares a `print` of its own).
+    pub fn errAtFixAs(self: *SemContext, node: Sexp, row: ?*const fixits.Row, kind: fixits.Kind, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.errAt(node, fmt, args);
+        if (row) |r| try self.attachFix(n, r, kind, self.span(node));
+    }
+
+    /// Give the error at index `n`, when one was reported there, the fix
+    /// of `row`, of `kind`. An exact fix renames the old spelling where
+    /// `at` starts it, or ends it (a member's name, `math.PI`); where it
+    /// does neither, the fix is a suggestion, with no edit.
+    fn attachFix(self: *SemContext, n: usize, row: *const fixits.Row, kind: fixits.Kind, at: diag.Span) std.mem.Allocator.Error!void {
+        if (self.diagnostics.items.len <= n) return;
+        const d = &self.diagnostics.items[n];
+        const a = self.arena.allocator();
+        const fix = try a.create(diag.Fix);
+        fix.* = .{ .rule = row.id, .kind = .suggestion };
+        if (kind == .exact) if (oldSpellingAt(self.source, at, row.old)) |start| {
+            const edits = try a.alloc(diag.Edit, 1);
+            edits[0] = .{ .start = start, .end = start + @as(u32, @intCast(row.old.len)), .text = row.new };
+            fix.* = .{ .rule = row.id, .kind = .exact, .edits = edits };
+        };
+        d.fix = fix;
+    }
+
     /// An error marked `lint` (see `diag.Diagnostic.lint`).
     pub fn lintErr(self: *SemContext, pos: u32, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
         const n = self.diagnostics.items.len;
@@ -6297,170 +6338,51 @@ pub const CheckOptions = struct {
     parts: []const diag.Part = &.{},
 };
 
-/// The end of a diagnostic for a name a standard library module does
-/// not declare, when what it does declare goes by another name: `Rng` in
-/// `std.random`, whose generator is `Random`. Empty for any other name.
-pub fn stdNameHint(foreign: *const SemContext, name: []const u8) []const u8 {
-    return stdRenamed(foreign, "", name) orelse "";
+/// Where `old` is written as a whole word in `source` at the start of
+/// `at`, or, for a range, at its end (a member's name ends the member).
+/// Null when it is at neither.
+fn oldSpellingAt(source: []const u8, at: diag.Span, old: []const u8) ?u32 {
+    if (wordAt(source, at.start, old)) return at.start;
+    if (at.end > at.start and at.end >= old.len and wordAt(source, at.end - @as(u32, @intCast(old.len)), old)) return at.end - @as(u32, @intCast(old.len));
+    return null;
 }
 
-/// `stdNameHint` for `name` written through `alias`, the name the
-/// program gives module `foreign`: an error set std renamed is named
-/// through it (`f.FileError`: "it is `f.Error`"), and so are
-/// std.time's `monotonic`, `Monotonic`, `now`, and `Instant`, and
-/// std.datetime's `Instant`, `now`, and `today`.
-pub fn stdMemberHint(ctx: *SemContext, foreign: *const SemContext, name: []const u8, alias: []const u8) std.mem.Allocator.Error![]const u8 {
-    if (foreign.is_std and renamedSet(foreign.name, name)) return ctx.arena.allocator().print("; it is `{s}.Error`", .{alias});
-    if (foreign.is_std and std.mem.eql(u8, foreign.name, "std.time")) {
-        if (std.mem.eql(u8, name, "monotonic")) return ctx.arena.allocator().print("; a stopwatch on the monotonic clock is `{s}.Stopwatch.start()`, and `sw.elapsed()` the time since", .{alias});
-        if (std.mem.eql(u8, name, "Monotonic")) return ctx.arena.allocator().print("; a reading of the monotonic clock is a `{s}.Stopwatch`, from `{s}.Stopwatch.start()`", .{ alias, alias });
-        if (std.mem.eql(u8, name, "Instant")) return ctx.arena.allocator().print("; a reading of the monotonic clock is a `{s}.Stopwatch`, from `{s}.Stopwatch.start()` or `{s}.Stopwatch.at(d)`", .{ alias, alias, alias });
-        if (std.mem.eql(u8, name, "now")) return ctx.arena.allocator().print("; for timing, `{s}.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `{s}.Duration`; for the date and time, `datetime.Timestamp.now()` reads the wall clock", .{ alias, alias });
-    }
-    if (foreign.is_std and std.mem.eql(u8, foreign.name, "std.datetime")) {
-        if (std.mem.eql(u8, name, "Instant")) return ctx.arena.allocator().print("; an exact moment is a `{s}.Timestamp`", .{alias});
-        if (std.mem.eql(u8, name, "now")) return ctx.arena.allocator().print("; the wall clock is `{s}.Timestamp.now()`", .{alias});
-        if (std.mem.eql(u8, name, "today")) return ctx.arena.allocator().print("; the date in a zone now is `{s}.Date.today(tz)`", .{alias});
-    }
-    return stdNameHint(foreign, name);
+/// Whether `old` is written at `i` in `source` as a whole word.
+fn wordAt(source: []const u8, i: usize, old: []const u8) bool {
+    if (i + old.len > source.len or !std.mem.startsWith(u8, source[i..], old)) return false;
+    const before_ok = i == 0 or !isWordByte(source[i - 1]);
+    const after_ok = i + old.len == source.len or !isWordByte(source[i + old.len]);
+    return before_ok and after_ok;
 }
 
-/// Whether `name` is an error set std's module `module` renamed to
-/// `Error`: `FileError` in std.file.
-fn renamedSet(module: []const u8, name: []const u8) bool {
-    const Set = struct { []const u8, []const u8 };
-    const sets = [_]Set{ .{ "std.file", "FileError" }, .{ "std.net", "NetError" }, .{ "std.json", "JsonError" }, .{ "std.task", "Stop" }, .{ "std.time", "TimeError" }, .{ "std.datetime", "DateTimeError" } };
-    for (sets) |r| {
-        if (std.mem.eql(u8, r[0], module) and std.mem.eql(u8, r[1], name)) return true;
-    }
-    return false;
+fn isWordByte(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
 }
 
-/// The new spelling of a name the standard library gave up: `member` of
-/// the module `foreign`, or of its type `owner` when that is not "". The
-/// "no member", "no method", and "no field" errors end with it.
-pub fn stdRenamed(foreign: *const SemContext, owner: []const u8, member: []const u8) ?[]const u8 {
+/// What ends an error: its text, and the fix-it table's row it comes
+/// from, when it does.
+pub const Hint = struct {
+    says: []const u8,
+    row: ?*const fixits.Row = null,
+    /// The row's new spelling names a declaration of the program's own
+    /// here (`println` beside a `sub print`): its fix is a suggestion.
+    shadowed: bool = false,
+};
+
+/// The fix-it row for `name`, a member the standard library module
+/// `foreign` does not declare, or its type `owner` does not when that is
+/// not "": a name std gave up. Null for a module of the program's own.
+pub fn stdRow(foreign: *const SemContext, owner: []const u8, name: []const u8) ?*const fixits.Row {
     if (!foreign.is_std) return null;
-    const Renamed = struct { []const u8, []const u8, []const u8, []const u8 };
-    const table = [_]Renamed{
-        .{ "std.random", "", "Rng", "; its generator is `Random`" },
-        .{ "std.random", "Random", "seeded", "; a generator fixed by a seed is `Random.new(seed)`" },
-        .{ "std.http", "", "ok", "; a 200 response of plain text is `http.text(body)`" },
-        .{ "std.http", "", "Type", "; a response's content type is an `http.ContentType`" },
-        .{ "std.crypto", "", "ChaCha", "; it is `crypto.ChaCha20Poly1305`, made by `crypto.ChaCha20Poly1305.new(key)`" },
-        .{ "std.crypto", "", "XChaCha", "; it is `crypto.XChaCha20Poly1305`, made by `crypto.XChaCha20Poly1305.new(key)`" },
-        .{ "std.crypto", "ChaCha20Poly1305", "of", "; write `ChaCha20Poly1305.new(key)`" },
-        .{ "std.crypto", "XChaCha20Poly1305", "of", "; write `XChaCha20Poly1305.new(key)`" },
-        .{ "std.crypto", "", "random", "; the operating system's entropy fills `b` with `crypto.fill_random(!b)`" },
-        .{ "std.crypto.x25519", "Secret", "of", "; a secret from bytes is `Secret.new(key)`" },
-        .{ "std.bigint", "", "parse", "; it is `bigint.BigInt.parse(s)`, in base 10 unless `base:` gives another; `base: 0` reads a prefix (`0x`, `0o`, `0b`)" },
-        .{ "std.task", "", "workers", "; it is `task.set_worker_count(n)`" },
-        .{ "std.target", "", "debug", "; it is `target.is_debug`" },
-        .{ "std.target", "", "has", "; it is `target.has_feature(f)`" },
-        .{ "std.datetime", "", "Instant", "; an exact moment is a `datetime.Timestamp`" },
-        .{ "std.datetime", "", "now", "; the wall clock is `datetime.Timestamp.now()`" },
-        .{ "std.datetime", "", "today", "; the date in a zone now is `datetime.Date.today(tz)`" },
-        .{ "std.datetime", "ZonedDateTime", "instant", "; it is `timestamp()`, the exact moment" },
-        .{ "std.time", "", "monotonic", "; a stopwatch on the monotonic clock is `time.Stopwatch.start()`, and `sw.elapsed()` the time since" },
-        .{ "std.time", "", "Monotonic", "; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()`" },
-        .{ "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one" },
-        .{ "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`" },
-        .{ "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
-        .{ "std.text", "", "contains", "; it is a method of the text, with no `use`: `s.contains(x)`" },
-        .{ "std.text", "", "starts_with", "; it is a method of the text, with no `use`: `s.starts_with(prefix)`" },
-        .{ "std.text", "", "ends_with", "; it is a method of the text, with no `use`: `s.ends_with(suffix)`" },
-        .{ "std.text", "", "trim", "; it is a method of the text, with no `use`: `s.trim()`" },
-        .{ "std.text", "", "trim_start", "; it is a method of the text, with no `use`: `s.trim_start()`" },
-        .{ "std.text", "", "trim_end", "; it is a method of the text, with no `use`: `s.trim_end()`" },
-        .{ "std.text", "", "split", "; it is a method of the text, with no `use`: `s.split(sep)`" },
-        .{ "std.text", "", "lines", "; it is a method of the text, with no `use`: `s.lines()`" },
-        .{ "std.text", "", "words", "; it is a method of the text, with no `use`: `s.words()`" },
-        .{ "std.text", "", "chars", "; it is a method of the text, with no `use`: `s.chars()`" },
-        .{ "std.text", "", "char_count", "; it is a method of the text, with no `use`: `s.char_count()`" },
-        .{ "std.text", "", "replace", "; it is a method of the text, with no `use`: `s.replace(old, new)`" },
-        .{ "std.text", "", "replace_first", "; it is a method of the text, with no `use`: `s.replace_first(old, new)`" },
-        .{ "std.text", "", "Split", "; it is what `s.split(sep)` gives, which a program walks with `for` and does not name" },
-        .{ "std.text", "", "Lines", "; it is what `s.lines()` gives, which a program walks with `for` and does not name" },
-        .{ "std.text", "", "Words", "; it is what `s.words()` gives, which a program walks with `for` and does not name" },
-        .{ "std.text", "", "Chars", "; it is what `s.chars()` gives, which a program walks with `for` and does not name" },
-        .{ "std.text", "", "find", "; it is a method of the text, with no `use`: `s.index_of(x)`" },
-        .{ "std.text", "", "find_last", "; it is a method of the text, with no `use`: `s.last_index_of(x)`" },
-        .{ "std.text", "", "upper_case", "; it is a method of the text, with no `use`: `s.ascii_upper()`" },
-        .{ "std.text", "", "lower_case", "; it is a method of the text, with no `use`: `s.ascii_lower()`" },
-        .{ "std.text", "", "join", "; it is a method of the List of parts, with no `use`: `parts.join(sep)`" },
-        .{ "std.text", "", "to_upper", "; it is a method of the byte, with no `use`: `b.ascii_upper()`" },
-        .{ "std.text", "", "to_lower", "; it is a method of the byte, with no `use`: `b.ascii_lower()`" },
-        .{ "std.text", "", "is_digit", "; it is a method of the byte, with no `use`: `b.is_ascii_digit()`" },
-        .{ "std.text", "", "is_alpha", "; it is a method of the byte, with no `use`: `b.is_ascii_alpha()`" },
-        .{ "std.text", "", "is_space", "; it is a method of the byte, with no `use`: `b.is_ascii_space()`" },
-        .{ "std.utf8", "", "push_rune", "; it is a method of the String, with no `use`: `!s.append_rune(r)`" },
-        .{ "std.utf8", "", "runes", "; it is a method of the text, with no `use`: `s.runes()`" },
-        .{ "std.utf8", "", "Runes", "; it is what `s.runes()` gives, which a program walks with `for` and does not name" },
-        .{ "std.sort", "", "sort", "; it is a method of the List, with no `use`: `!xs.sort()`" },
-        .{ "std.sort", "", "sort_by", "; it is a method of the List, with no `use`: `!xs.sort_with(less)` sorts by a comparator, and `!xs.sort_by(key)` by a key" },
-        .{ "std.sort", "", "sort_by_key", "; it is a method of the List, with no `use`: `!xs.sort_by(key)`" },
-        .{ "std.prelude", "Map", "put_new", "; it is `put_if_absent(k, v)`" },
-        .{ "std.prelude", "HashMap", "put_new", "; it is `put_if_absent(k, v)`" },
-        .{ "std.shared", "Map", "put_new", "; it is `put_if_absent(k, v)`" },
-        .{ "std.math", "", "powf", "; `math.pow` takes floats too: `math.pow(x, y)`" },
-        .{ "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`" },
-        .{ "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`" },
-        .{ "std.math", "", "clamp", "; `clamp` is built in, with no `use`: `clamp(x, lo, hi)`" },
-        .{ "std.math", "", "PI", "; it is `math.pi`" },
-        .{ "std.math", "", "E", "; it is `math.e`" },
-        .{ "std.math", "", "abs", "; it is a method of the number, with no `use`: `x.abs()`" },
-        .{ "std.math", "", "floor", "; it is a method of the float, with no `use`: `x.floor()`" },
-        .{ "std.math", "", "ceil", "; it is a method of the float, with no `use`: `x.ceil()`" },
-        .{ "std.math", "", "trunc", "; it is a method of the float, with no `use`: `x.trunc()`" },
-        .{ "std.math", "", "ln", "; it is `math.log(x)`" },
-        .{ "std.utf8", "", "rune_after", "; it is `utf8.rune_at(s, i)`" },
-        .{ "std.utf8", "", "size", "; it is `utf8.len(r)`" },
-        .{ "std.utf8", "", "REPLACEMENT", "; it is `utf8.replacement`" },
-        .{ "std.utf8", "", "RUNE_SELF", "; a byte below `0x80` is a whole rune: `b < 0x80`" },
-        .{ "std.utf16", "", "size", "; it is `utf16.len(r)`" },
-        .{ "std.utf16", "", "rune_from_pair", "; it is `utf16.decode_rune(hi, lo)`" },
-        .{ "std.utf16", "", "pair_from_rune", "; it is `utf16.encode_rune(r)`" },
-        .{ "std.unicode", "", "VERSION", "; it is `unicode.version`" },
-        .{ "std.unicode", "", "ID_VERSION", "; it is `unicode.id_version`" },
-        .{ "std.json", "Doc", "size", "; the number of tape entries is the field `doc.len`" },
-        .{ "std.json", "Doc", "get_int", "; write `doc.int(i)`" },
-        .{ "std.json", "Doc", "get_str", "; write `doc.string(i)`" },
-        .{ "std.json", "Doc", "get_bool", "; write `doc.bool(i)`" },
-        .{ "std.json", "Doc", "get_float", "; write `doc.float(i)`" },
-        .{ "std.json", "Doc", "parse", "; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again, each failing with a `json.Error`" },
-        .{ "std.json", "Doc", "error", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`" },
-        .{ "std.json", "Error", "bad", "; each reason is a member of its own with its offset: `.eof(at)`, `json.Error.unexpected(at: 3)`" },
-        .{ "std.json", "Doc", "error_pos", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`" },
-        .{ "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`" },
-        .{ "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`" },
-        .{ "std.bigint", "BigInt", "to_f64", "; write `a.to_float()`" },
-        .{ "std.time", "", "now", "; for timing, `time.Stopwatch.start()` reads the monotonic clock, and `sw.elapsed()` gives a `time.Duration`; for the date and time, `datetime.Timestamp.now()` reads the wall clock" },
-        .{ "std.time", "", "unix_ns", "; the wall clock is std.datetime's: `datetime.Timestamp.now()` reads it, and `datetime.Timestamp.now().unix().ns()` gives its nanoseconds since 1970" },
-        .{ "std.time", "", "Instant", "; a reading of the monotonic clock is a `time.Stopwatch`, from `time.Stopwatch.start()` or `time.Stopwatch.at(d)`" },
-        .{ "std.time", "", "NS", "; a length of time is a `time.Duration`: `time.duration(ns: 1)`, or `ns: 1` where a duration is taken" },
-        .{ "std.time", "", "US", "; a length of time is a `time.Duration`: `time.duration(us: 1)`, or `us: 1` where a duration is taken" },
-        .{ "std.time", "", "MS", "; a length of time is a `time.Duration`: `time.duration(ms: 1)`, or `ms: 1` where a duration is taken" },
-        .{ "std.time", "", "SECOND", "; a length of time is a `time.Duration`: `time.duration(1)`, or a bare number of seconds where a duration is taken" },
-        .{ "std.time", "", "MINUTE", "; a length of time is a `time.Duration`: `time.duration(minutes: 1)`, or `minutes: 1` where a duration is taken" },
-        .{ "std.time", "Duration", "checked_add", "; it is `add(...)!`, which fails past the range" },
-        .{ "std.time", "Duration", "checked_sub", "; it is `sub(...)!`, which fails past the range" },
-        .{ "std.time", "Duration", "checked_times", "; it is `times(...)!`, which fails past the range" },
-        .{ "std.datetime", "Date", "checked_add", "; it is `add(...)!`, which fails past the range" },
-        .{ "std.datetime", "DateTime", "checked_add", "; it is `add(...)!`, which fails past the range" },
-        .{ "std.datetime", "Timestamp", "checked_add", "; it is `add(...)!`, which fails past the range" },
-        .{ "std.datetime", "Time", "checked_add", "; a `Time`'s `add` wraps past midnight and does not fail, and a sum that must not pass midnight is a `DateTime`'s, `d.at(t).add(...)!`" },
-    };
-    for (table) |r| {
-        if (std.mem.eql(u8, r[0], foreign.name) and std.mem.eql(u8, r[1], owner) and std.mem.eql(u8, r[2], member)) return r[3];
-    }
-    return null;
+    return fixits.member(foreign.name, owner, name);
 }
 
-/// The new spelling of a method of a List the compiler implements that
-/// it gave up, for the end of the "no method" error.
-pub fn listRenamed(method: []const u8) ?[]const u8 {
-    if (std.mem.eql(u8, method, "swap_remove")) return "; it is `swap_remove_at(i)`";
-    return null;
+/// `stdRow` for `name` written through `alias`, the name the program
+/// gives module `foreign`, which its text names (`f.FileError`: "it is
+/// `f.Error`").
+pub fn stdMemberHint(ctx: *SemContext, foreign: *const SemContext, name: []const u8, alias: []const u8) std.mem.Allocator.Error!Hint {
+    const row = stdRow(foreign, "", name) orelse return .{ .says = "" };
+    return .{ .row = row, .says = try fixits.says(ctx.arena.allocator(), row, .{ .alias = alias }) };
 }
 
 /// `module.name`, a public declaration of the imported module `foreign`,
@@ -8860,51 +8782,21 @@ pub fn holdsCallable(ctx: *const SemContext, ty: TypeId) bool {
 
 /// The hint for a name that likely means a built-in type, or a type std
 /// once declared bare and now names through its module: how that type is
-/// written. Null for any other name.
-pub fn builtinNameHint(name: []const u8) ?[]const u8 {
-    if (std.mem.eql(u8, name, "Text")) return "; owned text is `String`, and its read view is `?String`";
-    if (std.mem.eql(u8, name, "Vec")) return "; a growable array is `List[T]`";
-    if (std.mem.eql(u8, name, "Box")) return "; a box is written `^T` as a type and `^value` as an expression";
-    if (std.mem.eql(u8, name, "Arch")) return "; it is std.target's: write `use std.target`, then `target.Arch`";
-    if (std.mem.eql(u8, name, "Os")) return "; it is std.target's: write `use std.target`, then `target.Os`";
-    if (std.mem.eql(u8, name, "Feature")) return "; it is std.target's: write `use std.target`, then `target.Feature`";
-    if (std.mem.eql(u8, name, "FileError")) return "; it is std.file's: write `use std.file`, then `file.Error`";
-    if (std.mem.eql(u8, name, "NetError")) return "; it is std.net's: write `use std.net`, then `net.Error`";
-    if (std.mem.eql(u8, name, "JsonError")) return "; it is std.json's: write `use std.json`, then `json.Error`";
-    if (std.mem.eql(u8, name, "TimeError")) return "; it is std.time's: write `use std.time`, then `time.Error`";
-    if (std.mem.eql(u8, name, "DateTimeError")) return "; it is std.datetime's: write `use std.datetime`, then `datetime.Error`";
-    return null;
-}
-
-/// A name std's modules once declared bare and now name through the
-/// module: the module, and the name it goes by there. Null for any
-/// other name.
-fn movedStdName(name: []const u8) ?struct { []const u8, []const u8 } {
-    const eq = std.mem.eql;
-    if (eq(u8, name, "Arch") or eq(u8, name, "Os") or eq(u8, name, "Feature")) return .{ "std.target", name };
-    if (eq(u8, name, "FileError")) return .{ "std.file", "Error" };
-    if (eq(u8, name, "NetError")) return .{ "std.net", "Error" };
-    if (eq(u8, name, "JsonError")) return .{ "std.json", "Error" };
-    if (eq(u8, name, "TimeError")) return .{ "std.time", "Error" };
-    if (eq(u8, name, "DateTimeError")) return .{ "std.datetime", "Error" };
-    return null;
-}
-
-/// `builtinNameHint` in module `ctx`: a name std's modules took
-/// (std.target's enums, std.file's `Error` once `FileError`) is named
-/// through the name the module gives that module, when it has one (`use
-/// std.target as t`: `t.Os`; `use std.file as f`: `f.Error`).
-pub fn builtinNameHintIn(ctx: *SemContext, name: []const u8) std.mem.Allocator.Error!?[]const u8 {
-    if (movedStdName(name)) |moved| {
-        const module, const member = moved;
+/// written. A type std's modules took (std.target's enums, std.file's
+/// `Error` once `FileError`) is named through the name module `ctx`
+/// gives that module, when it has one (`use std.target as t`: `t.Os`;
+/// `use std.file as f`: `f.Error`). Null for any other name.
+pub fn typeNameHint(ctx: *SemContext, name: []const u8) std.mem.Allocator.Error!?Hint {
+    const row = fixits.find(.type, "", "", name) orelse return null;
+    if (row.module.len > 0) {
         var it = ctx.module_refs.iterator();
         while (it.next()) |e| {
             const m = ctx.foreign_semas.get(e.value_ptr.*) orelse continue;
-            if (!std.mem.eql(u8, m.name, module)) continue;
-            return try ctx.arena.allocator().print("; it is {s}'s: write `{s}.{s}`", .{ module, ctx.symbols.items[e.key_ptr.*].name, member });
+            if (!std.mem.eql(u8, m.name, row.module)) continue;
+            return .{ .row = row, .says = try fixits.render(ctx.arena.allocator(), fixits.moved_through_alias, row, .{ .alias = ctx.symbols.items[e.key_ptr.*].name }) };
         }
     }
-    return builtinNameHint(name);
+    return .{ .row = row, .says = row.says };
 }
 
 /// Whether a holding sigil (`^` or `*`) over `inner` holds a value that
@@ -19313,4 +19205,15 @@ test "a jump in a nested `for` source names the loop around it" {
     n = 1;
     const fallback = nthNode(tree, .@"??", &n).?;
     try std.testing.expect(jumps.list[0].items().ptr == ir.get(fallback, .right).items().ptr);
+}
+
+test "a fix renames the old spelling as a whole word, exactly where the error points" {
+    const src = "  x = math.PI + PIE\n  y = PI\n";
+    // A point at the spelling, and a member's span, which it ends.
+    try std.testing.expectEqual(@as(?u32, 11), oldSpellingAt(src, .{ .start = 11, .end = 11 }, "PI"));
+    try std.testing.expectEqual(@as(?u32, 11), oldSpellingAt(src, .{ .start = 6, .end = 13 }, "PI"));
+    // Anywhere else, and in a longer word, it is not found.
+    try std.testing.expectEqual(@as(?u32, null), oldSpellingAt(src, .{ .start = 6, .end = 6 }, "PI"));
+    try std.testing.expectEqual(@as(?u32, null), oldSpellingAt(src, .{ .start = 16, .end = 16 }, "PI"));
+    try std.testing.expectEqual(@as(?u32, 26), oldSpellingAt(src, .{ .start = 26, .end = 28 }, "PI"));
 }

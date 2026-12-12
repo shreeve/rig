@@ -5,6 +5,7 @@ const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const sema = @import("../sema.zig");
 const Wide = sema.Wide;
 const resolve = @import("../resolve.zig");
@@ -162,8 +163,9 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
     } else {
         var near = ExprCheck.memberSuggest(owner.fields.?, field, .field);
         try builtinMembers(self, obj_ty, peeled, .field, &near);
-        const hint = sema.stdRenamed(decl.ctx, owner.name, field) orelse try near.hint(self.ctx.arena.allocator());
-        try self.err(pos, "no field `{s}` on type `{s}`{s}", .{ field, try declName(self, decl), hint });
+        const row = sema.stdRow(decl.ctx, owner.name, field);
+        const hint = if (row) |r| r.says else try near.hint(self.ctx.arena.allocator());
+        try self.errFix(pos, row, "no field `{s}` on type `{s}`{s}", .{ field, try declName(self, decl), hint });
         try PatternCheck.noteDeclaredAt(self, decl);
     }
     return self.t().invalid_id;
@@ -432,19 +434,19 @@ pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.
 /// A byte's method called on text or an `Int`, `' '.is_ascii_space()` or
 /// `55.is_ascii_digit()`: `' '` alone is text and `55` an `Int`, so the
 /// hint makes the byte.
-fn byteHint(self: *Checker, obj: Sexp, peeled: TypeId, method: []const u8) Error!?[]const u8 {
+fn byteHint(self: *Checker, obj: Sexp, peeled: TypeId, method: []const u8) Error!?sema.Hint {
     const s = self.t();
     const text_or_int = peeled == s.static_id or peeled == s.int_id or self.ctx.types.get(peeled) == .int_literal;
     if (!text_or_int or sema.preludeMethod(self.ctx, .u8, method) == null) return null;
-    return try self.ctx.arena.allocator().print("; it is a method of a byte, a `U8`: write `U8({s}).{s}()`", .{ try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method });
+    const row = comptime fixits.byId("habit.byte_method");
+    return .{ .row = row, .says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), .old = method }) };
 }
 
-/// The new spelling of a float's method the compiler gave up, for the
-/// end of the "no method" error.
-fn floatRenamed(self: *Checker, peeled: TypeId, method: []const u8) ?[]const u8 {
+/// The fix-it row of a float's method the compiler gave up, for the end
+/// of the "no method" error.
+fn floatRenamed(self: *Checker, peeled: TypeId, method: []const u8) ?*const fixits.Row {
     const float = peeled == self.t().float_literal_id or self.ctx.types.get(peeled) == .float;
-    if (float and std.mem.eql(u8, method, "to_bits")) return "; it is `bits()`";
-    return null;
+    return if (float) fixits.find(.method, "", "Float", method) else null;
 }
 
 fn methodHint(self: *Checker, obj: Sexp, near: sema.Suggest) Error![]const u8 {
@@ -1050,7 +1052,8 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
     if (self.ctx.foreign_semas.get(origin) == null) return null;
     const found = foreignLookup(self, module_sym, name) orelse {
         const foreign = self.ctx.foreign_semas.get(origin).?;
-        try self.err(pos, "no member `{s}` in module `{s}`{s}", .{ name, module_name, try sema.stdMemberHint(self.ctx, foreign, name, module_name) });
+        const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
+        try self.errFix(pos, hint.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
         return null;
     };
     if (!found.sym.flags.is_public) {
@@ -4657,9 +4660,11 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
             else => false,
         };
         if (sema.listElem(self.ctx, peeled) != null and std.mem.eql(u8, method, "length")) {
-            try self.err(pos, "a List has no `length()`; its length is `.len`, as for an array: `v.len`", .{});
+            const row = fixits.find(.method, "", "List", method).?;
+            try self.errFix(pos, row, "a List has no `length()`{s}", .{row.says});
         } else if (has_len and std.mem.eql(u8, method, "len")) {
-            try self.err(pos, "no method `len` on type `{s}`; `len` is a field: write `{s}.len`", .{ try self.tyName(peeled), try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)) });
+            const row = fixits.find(.method, "", "", method).?;
+            try self.errFix(pos, row, "no method `len` on type `{s}`{s}", .{ try self.tyName(peeled), try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)) }) });
         } else if (sema.chanValue(self.ctx, peeled) != null and (std.mem.eql(u8, method, "on_recv") or std.mem.eql(u8, method, "on_send"))) {
             try self.err(pos, "`{s}` makes an arm of `task.select`, and stands only as one of its arguments: `task.select(name: !{s}.{s}(...), ...)`", .{ method, try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method });
         } else if (sema.isTask(self.ctx, peeled) and std.mem.eql(u8, method, "on_end")) {
@@ -4670,15 +4675,19 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
             const sym = decl.symbol();
             var near = ExprCheck.memberSuggest(sym.fields orelse &.{}, method, .method);
             try builtinMembers(self, obj_ty, peeled, .method, &near);
-            const hint = sema.stdRenamed(decl.ctx, sym.name, method) orelse (if (sema.listElem(self.ctx, peeled) != null) sema.listRenamed(method) else null) orelse try methodHint(self, obj, near);
-            try self.err(pos, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), hint });
+            const row = sema.stdRow(decl.ctx, sym.name, method) orelse if (sema.listElem(self.ctx, peeled) != null) fixits.find(.method, "", "List", method) else null;
+            const hint = if (row) |r| r.says else try methodHint(self, obj, near);
+            try self.errFix(pos, row, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), hint });
             try PatternCheck.noteDeclaredAt(self, decl);
         } else if (self.ctx.types.get(peeled) == .weak) {
             try weakReach(self, obj, peeled, pos);
         } else {
             var near: sema.Suggest = .{ .name = method };
             try builtinMembers(self, obj_ty, peeled, .method, &near);
-            try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try byteHint(self, obj, peeled, method) orelse floatRenamed(self, peeled, method) orelse try methodHint(self, obj, near) });
+            const byte = try byteHint(self, obj, peeled, method);
+            const row = if (byte) |b| b.row.? else floatRenamed(self, peeled, method);
+            const hint = if (byte) |b| b.says else if (row) |r| r.says else try methodHint(self, obj, near);
+            try self.errFix(pos, row, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, hint });
         }
         return skipCall(self, args);
     };

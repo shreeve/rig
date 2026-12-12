@@ -31,7 +31,28 @@ pub const Diagnostic = struct {
     /// An error no later check depends on (an unread local): the
     /// ownership pass still runs on a module that has only these.
     lint: bool = false,
+    /// The fix the error carries, from the fix-it table
+    /// (src/fixits.zig): `rig check --fixes=json` prints it.
+    fix: ?*const Fix = null,
 };
+
+/// An exact fix keeps the meaning, and a script may apply it; a
+/// suggestion is explained, and the writer chooses.
+pub const FixKind = enum { exact, suggestion };
+
+/// The fix a diagnostic carries: its rule, and the edits that make it.
+pub const Fix = struct {
+    /// The fix-it table's id of the rule.
+    rule: []const u8,
+    kind: FixKind,
+    /// The checker went on as though the new spelling were written.
+    resolved: bool = false,
+    /// Empty for a suggestion.
+    edits: []const Edit = &.{},
+};
+
+/// Replace the bytes `start..end` of the module's source with `text`.
+pub const Edit = struct { start: u32, end: u32, text: []const u8 };
 
 /// A source diagnostics point into: one file, or the files of a
 /// directory module joined.

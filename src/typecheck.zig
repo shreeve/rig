@@ -35,6 +35,7 @@ const std = @import("std");
 const parser = @import("parser.zig");
 const rig = @import("rig.zig");
 const diag = @import("diag.zig");
+const fixits = @import("fixits.zig");
 const sema = @import("sema.zig");
 const Wide = sema.Wide;
 const resolve = @import("resolve.zig");
@@ -613,6 +614,16 @@ pub const Checker = struct {
 
     pub fn errAt(self: *Checker, node: Sexp, comptime fmt: []const u8, args: anytype) Error!void {
         return self.ctx.errAt(node, fmt, args);
+    }
+
+    /// An error that carries the fix of the fix-it table's `row`, when
+    /// there is one (`SemContext.errFix`).
+    pub fn errFix(self: *Checker, pos: u32, row: ?*const fixits.Row, comptime fmt: []const u8, args: anytype) Error!void {
+        return self.ctx.errFix(pos, row, fmt, args);
+    }
+
+    pub fn errAtFix(self: *Checker, node: Sexp, row: ?*const fixits.Row, comptime fmt: []const u8, args: anytype) Error!void {
+        return self.ctx.errAtFix(node, row, fmt, args);
     }
 
     pub fn noteAt(self: *Checker, node: Sexp, comptime fmt: []const u8, args: anytype) Error!void {

@@ -5442,8 +5442,9 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
         try CallCheck.checkFieldArgs(self, args, payload, .{ .owner = name, .decl_pos = m.decl_pos, .module_id = if (nt.foreign != null and generic) nt.foreign.?.module_id else 0, .pos = pos, .subst = subst, .foreign = nt.foreign, .kind = .variant, .instance = ty });
         return ty;
     }
-    const hint = (if (nt.foreign) |fo| sema.stdRenamed(fo.ctx, nt.sym.name, name) else null) orelse try ExprCheck.memberHint(self, nt.sym.fields orelse &.{}, name, .associated);
-    try self.err(pos, "no method `{s}` on type `{s}`{s}", .{ name, tname, hint });
+    const row = if (nt.foreign) |fo| sema.stdRow(fo.ctx, nt.sym.name, name) else null;
+    const hint = if (row) |r| r.says else try ExprCheck.memberHint(self, nt.sym.fields orelse &.{}, name, .associated);
+    try self.errFix(pos, row, "no method `{s}` on type `{s}`{s}", .{ name, tname, hint });
     try PatternCheck.noteDeclaredNamed(self, nt);
     return CallCheck.skipCall(self, args);
 }

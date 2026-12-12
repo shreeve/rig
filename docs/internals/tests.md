@@ -15,6 +15,7 @@ Rig source ──► rig ──► Zig ──► zig ──► executable ──
 |---|---|---|---|
 | `code` | to Zig | no | rig emits the Zig the case gives |
 | `fail` | no | no | rig rejects the case, with the errors it gives |
+| `fix` | no | no | rig rejects the case with one error, which carries the fix-it rule the case names, and the fix gives a program that checks |
 | `test` | yes | yes | the case prints the result it gives, and exits cleanly |
 | `bomb` | yes | yes | the case panics with the message it gives |
 
@@ -80,6 +81,15 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
     errors.
   - `code`: Zig the emitted root module contains, compared without
     regard to spacing.
+  - `fix`: its name is a rule of the fix-it table (src/fixits.zig), and
+    its item is a line. `rig check --fixes=json` must report exactly one
+    error, carrying that rule's fix, so no cascade follows the old
+    spelling. An exact fix's edits, applied, make the error's line read
+    as the item; a suggestion makes no edit, and the item takes that
+    line's place. Either way the program then checks clean.
+    test/rig/fixits.rig.test holds one for each rule, and
+    test/cli/fixits.sh holds the table to its cases and to
+    test/cli/fixits.ids, every id ever shipped.
 - **Some bytes are there on purpose:** `syntax-misc.rig.test` holds
   lone carriage returns, for the lexer's rejection of them. Edit test
   files with a tool that keeps every byte (Python: `newline=''`).
@@ -110,8 +120,8 @@ crashes on fails too.
 
 1. **Read.** The file is split into its cases, and each becomes a program
    of its own.
-2. **`code` and `fail`** cases are checked one by one: each is compiled
-   alone, so one the compiler rejects affects no other.
+2. **`code`, `fail`, and `fix`** cases are checked one by one: each is
+   compiled alone, so one the compiler rejects affects no other.
 3. **`test` and `bomb`** cases are built into **packs**: one executable
    holding the cases of several files of one family (the area's part
    before `-`: `types-misc-1` is of `types`), up to 400 cases and never

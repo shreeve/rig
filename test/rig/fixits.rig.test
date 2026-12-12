@@ -1,0 +1,681 @@
+# The fix-it table (src/fixits.zig), a `fix` case for each rule, named
+# by its id. The body holds the old spelling, and `rig check
+# --fixes=json` reports one error, carrying that rule's fix. An exact
+# fix, applied, makes the line read as given, and a suggestion makes no
+# edit, the line given standing in its place; either way the program
+# then checks clean. test/cli/fixits.sh holds the table, these cases,
+# and test/cli/fixits.ids to one another.
+
+use std.bigint
+use std.crypto
+use std.crypto.x25519
+use std.datetime
+use std.file
+use std.http
+use std.json
+use std.math
+use std.net
+use std.random
+use std.sort
+use std.target
+use std.task
+use std.text
+use std.time
+use std.unicode
+use std.utf16
+use std.utf8
+
+# std.random
+
+fix "random.Rng", "r = random.Random.new(1)"
+  r = random.Rng.new(1)
+  print(r)
+
+fix "random.Random.seeded", "r = random.Random.new(1)"
+  r = random.Random.seeded(1)
+  print(r)
+
+# std.http
+
+fix "http.ok", "res = http.text(\"hi\")"
+  res = http.ok("hi")
+  print(res.status)
+
+fix "http.Type", "t = http.ContentType.json"
+  t = http.Type.json
+  print(t)
+
+# std.crypto
+
+fix "crypto.ChaCha", "c = crypto.ChaCha20Poly1305.new(key)"
+  key: [32]U8 = [32 of 0]
+  c = crypto.ChaCha.new(key)
+  print(c)
+
+fix "crypto.XChaCha", "c = crypto.XChaCha20Poly1305.new(key)"
+  key: [32]U8 = [32 of 0]
+  c = crypto.XChaCha.new(key)
+  print(c)
+
+fix "crypto.ChaCha20Poly1305.of", "c = crypto.ChaCha20Poly1305.new(key)"
+  key: [32]U8 = [32 of 0]
+  c = crypto.ChaCha20Poly1305.of(key)
+  print(c)
+
+fix "crypto.XChaCha20Poly1305.of", "c = crypto.XChaCha20Poly1305.new(key)"
+  key: [32]U8 = [32 of 0]
+  c = crypto.XChaCha20Poly1305.of(key)
+  print(c)
+
+fix "crypto.random", "crypto.fill_random(!b)"
+  b: [8]U8 = [8 of 0]
+  crypto.random(!b)
+  print(b.len)
+
+fix "x25519.Secret.of", "s = x25519.Secret.new(key)"
+  key: [32]U8 = [32 of 0]
+  s = x25519.Secret.of(key)
+  print(s)
+
+fix "bigint.parse", "n = bigint.BigInt.parse(\"12\")!"
+  sub main()!
+    n = bigint.parse("12")!
+    print(n)
+
+# std.task and std.target
+
+fix "task.workers", "print(task.set_worker_count(2))"
+  print(task.workers(2))
+
+fix "target.debug", "print(target.is_debug)"
+  print(target.debug)
+
+fix "target.has", "print(target.has_feature(target.Feature.avx2))"
+  print(target.has(target.Feature.avx2))
+
+# The error sets std renamed `Error`.
+
+fix "file.FileError", "fun f(e: file.Error) -> Int"
+  fun f(e: file.FileError) -> Int
+    1
+
+  print(1)
+
+fix "net.NetError", "fun f(e: net.Error) -> Int"
+  fun f(e: net.NetError) -> Int
+    1
+
+  print(1)
+
+fix "json.JsonError", "fun f(e: json.Error) -> Int"
+  fun f(e: json.JsonError) -> Int
+    1
+
+  print(1)
+
+fix "task.Stop", "fun f(e: task.Error) -> Int"
+  fun f(e: task.Stop) -> Int
+    1
+
+  print(1)
+
+fix "time.TimeError", "fun f(e: time.Error) -> Int"
+  fun f(e: time.TimeError) -> Int
+    1
+
+  print(1)
+
+fix "datetime.DateTimeError", "fun f(e: datetime.Error) -> Int"
+  fun f(e: datetime.DateTimeError) -> Int
+    1
+
+  print(1)
+
+# std.datetime
+
+fix "datetime.Instant", "fun f(t: datetime.Timestamp) -> Int"
+  fun f(t: datetime.Instant) -> Int
+    1
+
+  print(1)
+
+fix "datetime.now", "print(datetime.Timestamp.now() > datetime.Timestamp.min())"
+  print(datetime.now() > datetime.Timestamp.min())
+
+fix "datetime.today", "print(datetime.Date.today(datetime.TimeZone.utc()))"
+  print(datetime.today(datetime.TimeZone.utc()))
+
+fix "datetime.ZonedDateTime.instant", "print(z.timestamp())"
+  sub main()!
+    z = datetime.ZonedDateTime.parse("2024-01-02T03:04:05+00:00[UTC]")!
+    print(z.instant())
+
+fix "datetime.Date.checked_add", "print(d.add(days: 1)!)"
+  sub main()!
+    d = datetime.Date.new(2024, 1, 2)
+    print(d.checked_add(days: 1))
+
+fix "datetime.DateTime.checked_add", "print(t.add(days: 1)!)"
+  sub main()!
+    t = datetime.Date.new(2024, 1, 2).at(datetime.Time.new(3, 4, 5))
+    print(t.checked_add(days: 1))
+
+fix "datetime.Timestamp.checked_add", "print(t.add(time.duration(1))!)"
+  sub main()!
+    t = datetime.Timestamp.from_unix_ns(0)
+    print(t.checked_add(time.duration(1)))
+
+fix "datetime.Time.checked_add", "print(t.add(time.duration(1)))"
+  t = datetime.Time.new(3, 4, 5)
+  print(t.checked_add(time.duration(1)))
+
+# std.time
+
+fix "time.monotonic", "sw = time.Stopwatch.start()"
+  sw = time.monotonic()
+  print(sw)
+
+fix "time.Monotonic", "fun f(s: time.Stopwatch) -> Int"
+  fun f(s: time.Monotonic) -> Int
+    1
+
+  print(1)
+
+fix "time.Instant", "fun f(s: time.Stopwatch) -> Int"
+  fun f(s: time.Instant) -> Int
+    1
+
+  print(1)
+
+fix "time.now", "sw = time.Stopwatch.start()"
+  sw = time.now()
+  print(sw)
+
+fix "time.unix_ns", "print(datetime.Timestamp.now().unix().ns() > 0)"
+  use std.datetime
+
+  print(time.unix_ns() > 0)
+
+fix "time.NS", "print(time.duration(ns: 1))"
+  print(time.NS)
+
+fix "time.US", "print(time.duration(us: 1))"
+  print(time.US)
+
+fix "time.MS", "print(time.duration(ms: 1))"
+  print(time.MS)
+
+fix "time.SECOND", "print(time.duration(1))"
+  print(time.SECOND)
+
+fix "time.MINUTE", "print(time.duration(minutes: 1))"
+  print(time.MINUTE)
+
+fix "time.Duration.checked_add", "print(d.add(d)!)"
+  sub main()!
+    d = time.duration(1)
+    print(d.checked_add(d))
+
+fix "time.Duration.checked_sub", "print(d.sub(d)!)"
+  sub main()!
+    d = time.duration(1)
+    print(d.checked_sub(d))
+
+fix "time.Duration.checked_times", "print(d.times(2)!)"
+  sub main()!
+    d = time.duration(1)
+    print(d.checked_times(2))
+
+# std.json
+
+fix "json.new_doc", "d = json.Doc()"
+  d = json.new_doc()
+  print(d.len)
+
+fix "json.error_name", "print(1)"
+  print(json.error_name(1))
+
+fix "json.Doc.size", "print(d.len)"
+  d = json.Doc()
+  print(d.size())
+
+fix "json.Doc.get_int", "print(d.int(0))"
+  sub main()!
+    d = json.parse("[1]")!
+    print(d.get_int(0))
+
+fix "json.Doc.get_str", "print(d.string(0))"
+  sub main()!
+    d = json.parse("[\"a\"]")!
+    print(d.get_str(0))
+
+fix "json.Doc.get_bool", "print(d.bool(0))"
+  sub main()!
+    d = json.parse("[true]")!
+    print(d.get_bool(0))
+
+fix "json.Doc.get_float", "print(d.float(0))"
+  sub main()!
+    d = json.parse("[1.5]")!
+    print(d.get_float(0))
+
+fix "json.Doc.parse", "(!d).load(\"[1]\")!"
+  sub main()!
+    d = json.Doc()
+    (!d).parse("[1]")
+    print(d.len)
+
+fix "json.Doc.error", "print(d.len)"
+  d = json.Doc()
+  print(d.error)
+
+fix "json.Doc.error_pos", "print(d.len)"
+  d = json.Doc()
+  print(d.error_pos)
+
+fix "json.Error.bad", "print(json.Error.eof(at: 3))"
+  print(json.Error.bad(at: 3))
+
+# std.text: functions that are methods of the text
+
+fix "text.compare", "print(\"a\".order(?\"b\"))"
+  print(text.compare("a", "b"))
+
+fix "text.contains", "print(\"abc\".contains(\"b\"))"
+  print(text.contains("abc", "b"))
+
+fix "text.starts_with", "print(\"abc\".starts_with(\"a\"))"
+  print(text.starts_with("abc", "a"))
+
+fix "text.ends_with", "print(\"abc\".ends_with(\"c\"))"
+  print(text.ends_with("abc", "c"))
+
+fix "text.trim", "print(\" a \".trim())"
+  print(text.trim(" a "))
+
+fix "text.trim_start", "print(\" a \".trim_start())"
+  print(text.trim_start(" a "))
+
+fix "text.trim_end", "print(\" a \".trim_end())"
+  print(text.trim_end(" a "))
+
+fix "text.split", "for p in \"a,b\".split(\",\")"
+  for p in text.split("a,b", ",")
+    print(p)
+
+fix "text.lines", "for l in \"a\\nb\".lines()"
+  for l in text.lines("a\nb")
+    print(l)
+
+fix "text.words", "for w in \"a b\".words()"
+  for w in text.words("a b")
+    print(w)
+
+fix "text.chars", "for c in \"ab\".chars()"
+  for c in text.chars("ab")
+    print(c)
+
+fix "text.char_count", "print(\"ab\".char_count())"
+  print(text.char_count("ab"))
+
+fix "text.replace", "print(\"aba\".replace(\"a\", \"c\"))"
+  print(text.replace("aba", "a", "c"))
+
+fix "text.replace_first", "print(\"aba\".replace_first(\"a\", \"c\"))"
+  print(text.replace_first("aba", "a", "c"))
+
+fix "text.Split", "fun f(s: ?String) -> Int"
+  fun f(s: text.Split) -> Int
+    1
+
+  print(1)
+
+fix "text.Lines", "fun f(s: ?String) -> Int"
+  fun f(s: text.Lines) -> Int
+    1
+
+  print(1)
+
+fix "text.Words", "fun f(s: ?String) -> Int"
+  fun f(s: text.Words) -> Int
+    1
+
+  print(1)
+
+fix "text.Chars", "fun f(s: ?String) -> Int"
+  fun f(s: text.Chars) -> Int
+    1
+
+  print(1)
+
+fix "text.find", "print(\"abc\".index_of(\"b\"))"
+  print(text.find("abc", "b"))
+
+fix "text.find_last", "print(\"abcb\".last_index_of(\"b\"))"
+  print(text.find_last("abcb", "b"))
+
+fix "text.upper_case", "print(\"ab\".ascii_upper())"
+  print(text.upper_case("ab"))
+
+fix "text.lower_case", "print(\"AB\".ascii_lower())"
+  print(text.lower_case("AB"))
+
+fix "text.join", "print([\"a\", \"b\"].join(\",\"))"
+  print(text.join(["a", "b"], ","))
+
+fix "text.to_upper", "print(U8('a').ascii_upper())"
+  print(text.to_upper('a'))
+
+fix "text.to_lower", "print(U8('A').ascii_lower())"
+  print(text.to_lower('A'))
+
+fix "text.is_digit", "print(U8('1').is_ascii_digit())"
+  print(text.is_digit('1'))
+
+fix "text.is_alpha", "print(U8('a').is_ascii_alpha())"
+  print(text.is_alpha('a'))
+
+fix "text.is_space", "print(U8(' ').is_ascii_space())"
+  print(text.is_space(' '))
+
+# std.utf8, std.utf16, std.unicode
+
+fix "utf8.push_rune", "!s.append_rune(0x41)"
+  s = String("")
+  utf8.push_rune(!s, 0x41)
+  print(s)
+
+fix "utf8.runes", "for r in \"ab\".runes()"
+  for r in utf8.runes("ab")
+    print(r)
+
+fix "utf8.Runes", "fun f(s: ?String) -> Int"
+  fun f(s: utf8.Runes) -> Int
+    1
+
+  print(1)
+
+fix "utf8.rune_after", "print(utf8.rune_at(\"a\", 0).rune)"
+  print(utf8.rune_after("a", 0).rune)
+
+fix "utf8.size", "print(utf8.len(0x41))"
+  print(utf8.size(0x41))
+
+fix "utf8.REPLACEMENT", "print(utf8.replacement)"
+  print(utf8.REPLACEMENT)
+
+fix "utf8.RUNE_SELF", "print(0x80)"
+  print(utf8.RUNE_SELF)
+
+fix "utf16.size", "print(utf16.len(0x41))"
+  print(utf16.size(0x41))
+
+fix "utf16.rune_from_pair", "print(utf16.decode_rune(0xD83D, 0xDE00))"
+  print(utf16.rune_from_pair(0xD83D, 0xDE00))
+
+fix "utf16.pair_from_rune", "print(utf16.encode_rune(0x1F600).hi)"
+  print(utf16.pair_from_rune(0x1F600).hi)
+
+fix "unicode.VERSION", "print(unicode.version)"
+  print(unicode.VERSION)
+
+fix "unicode.ID_VERSION", "print(unicode.id_version)"
+  print(unicode.ID_VERSION)
+
+# std.sort
+
+fix "sort.sort", "!xs.sort()"
+  xs = [3, 1, 2]
+  sort.sort(!xs)
+  print(xs)
+
+fix "sort.sort_by", "!xs.sort_with(|a, b| a > b)"
+  xs = [3, 1, 2]
+  sort.sort_by(!xs, |a, b| a > b)
+  print(xs)
+
+fix "sort.sort_by_key", "!xs.sort_by(|a| -a)"
+  xs = [3, 1, 2]
+  sort.sort_by_key(!xs, |a| -a)
+  print(xs)
+
+# The built-in tables
+
+fix "Map.put_new", "print((!m).put_if_absent(1, 2))"
+  m = Map[Int, Int]()
+  print((!m).put_new(1, 2))
+
+fix "HashMap.put_new", "print((!m).put_if_absent(1, 2))"
+  m = HashMap[Int, Int]()
+  print((!m).put_new(1, 2))
+
+fix "shared.Map.put_new", "print((!m).put_if_absent(1, 2))"
+  use std.shared
+
+  m = shared.Map[Int, Int].new()
+  print((!m).put_new(1, 2))
+
+# std.math
+
+fix "math.powf", "print(math.pow(2.0, -1.0))"
+  print(math.powf(2, -1))
+
+fix "math.max", "print(max(1, 2))"
+  print(math.max(1, 2))
+
+fix "math.min", "print(min(1, 2))"
+  print(math.min(1, 2))
+
+fix "math.clamp", "print(clamp(5, 1, 3))"
+  print(math.clamp(5, 1, 3))
+
+fix "math.PI", "print(math.pi)"
+  print(math.PI)
+
+fix "math.E", "print(math.e)"
+  print(math.E)
+
+fix "math.abs", "print((-1).abs())"
+  print(math.abs(-1))
+
+fix "math.floor", "print(1.5.floor())"
+  print(math.floor(1.5))
+
+fix "math.ceil", "print(1.5.ceil())"
+  print(math.ceil(1.5))
+
+fix "math.trunc", "print(1.5.trunc())"
+  print(math.trunc(1.5))
+
+fix "math.ln", "print(math.log(1.0))"
+  print(math.ln(1.0))
+
+# std.bigint
+
+fix "bigint.BigInt.compare", "print(a < bigint.from_int(2))"
+  a = bigint.from_int(1)
+  print(a.compare(bigint.from_int(2)))
+
+fix "bigint.BigInt.equals", "print(a == bigint.from_int(2))"
+  a = bigint.from_int(1)
+  print(a.equals(bigint.from_int(2)))
+
+fix "bigint.BigInt.to_f64", "print(a.to_float())"
+  a = bigint.from_int(1)
+  print(a.to_f64())
+
+# Methods of the types the compiler implements
+
+fix "List.swap_remove", "print(!xs.swap_remove_at(0))"
+  xs = List[Int]([1, 2, 3])
+  print(!xs.swap_remove(0))
+
+fix "List.length", "print(xs.len)"
+  xs = List[Int]([1, 2, 3])
+  print(xs.length())
+
+fix "habit.len_call", "print(xs.len)"
+  xs = [1, 2, 3]
+  print(xs.len())
+
+fix "Float.to_bits", "print(1.5.bits())"
+  print(1.5.to_bits())
+
+fix "habit.byte_method", "print(U8(' ').is_ascii_space())"
+  print(' '.is_ascii_space())
+
+# Types another language names, or std once declared bare
+
+fix "type.Text", "fun f(s: ?String) -> Int"
+  fun f(s: Text) -> Int
+    1
+
+  print(1)
+
+fix "type.Vec", "fun f(s: List[Int]) -> Int"
+  fun f(s: Vec[Int]) -> Int
+    1
+
+  print(1)
+
+fix "type.Box", "fun f(s: ^Int) -> Int"
+  fun f(s: Box[Int]) -> Int
+    1
+
+  print(1)
+
+fix "type.Arch", "fun f(a: target.Arch) -> Int"
+  use std.target
+
+  fun f(a: Arch) -> Int
+    1
+
+  print(1)
+
+fix "type.Os", "fun f(a: target.Os) -> Int"
+  use std.target
+
+  fun f(a: Os) -> Int
+    1
+
+  print(1)
+
+fix "type.Feature", "fun f(a: target.Feature) -> Int"
+  use std.target
+
+  fun f(a: Feature) -> Int
+    1
+
+  print(1)
+
+fix "type.FileError", "fun f(e: file.Error) -> Int"
+  use std.file
+
+  fun f(e: FileError) -> Int
+    1
+
+  print(1)
+
+fix "type.NetError", "fun f(e: net.Error) -> Int"
+  use std.net
+
+  fun f(e: NetError) -> Int
+    1
+
+  print(1)
+
+fix "type.JsonError", "fun f(e: json.Error) -> Int"
+  use std.json
+
+  fun f(e: JsonError) -> Int
+    1
+
+  print(1)
+
+fix "type.TimeError", "fun f(e: time.Error) -> Int"
+  use std.time
+
+  fun f(e: TimeError) -> Int
+    1
+
+  print(1)
+
+fix "type.DateTimeError", "fun f(e: datetime.Error) -> Int"
+  use std.datetime
+
+  fun f(e: DateTimeError) -> Int
+    1
+
+  print(1)
+
+# Other languages' names for Rig's values
+
+fix "name.null", "x: Int? = none"
+  x: Int? = null
+  print(x)
+
+fix "name.nil", "x: Int? = none"
+  x: Int? = nil
+  print(x)
+
+fix "name.None", "x: Int? = none"
+  x: Int? = None
+  print(x)
+
+fix "name.NULL", "x: Int? = none"
+  x: Int? = NULL
+  print(x)
+
+fix "name.True", "print(true)"
+  print(True)
+
+fix "name.False", "print(false)"
+  print(False)
+
+fix "name.this", "@x"
+  obj P
+    x: Int
+
+    fun get(?@) -> Int
+      this.x
+
+  print(P(x: 1).x)
+
+fix "name.@", "print(1)"
+  print(@)
+
+fix "name.len", "print(xs.len)"
+  xs = [1, 2]
+  print(len(xs))
+
+fix "name.println", "print(1)"
+  println(1)
+
+fix "name.puts", "print(1)"
+  puts(1)
+
+fix "name.printf", "print(1)"
+  printf(1)
+
+fix "name.range", "for i in 0..3"
+  for i in range(0, 3)
+    print(i)
+
+fix "name.enumerate", "for x, i in xs"
+  xs = [1, 2]
+  for i, x in enumerate(xs)
+    print(i + x)
+
+# The task bounds' old names
+
+fix "api.Moves", "fun f[T: Sends](x: T) -> T"
+  fun f[T: Moves](x: T) -> T
+    x
+
+  print(f(1))
+
+fix "api.Shares", "fun f[T: Syncs](x: T) -> T"
+  fun f[T: Shares](x: T) -> T
+    x
+
+  print(f(1))
