@@ -278,7 +278,9 @@ pub const rows = [_]Row{
     exact("HashMap.put_new", .member, "std.prelude", "HashMap", "put_new", "put_if_absent", "; it is `put_if_absent(k, v)`"),
     exact("shared.Map.put_new", .member, "std.shared", "Map", "put_new", "put_if_absent", "; it is `put_if_absent(k, v)`"),
     // std.math
-    exact("math.powf", .member, "std.math", "", "powf", "pow", "; `math.pow` takes floats too: `math.pow(x, y)`"),
+    // `powf` took two Floats, so `math.powf(2, -1)` was 0.5; `pow` keeps
+    // the Ints, and `math.pow(2, -1)` is 0.
+    suggest("math.powf", .member, "std.math", "", "powf", "; `math.pow` takes floats too: `math.pow(x, y)`"),
     suggest("math.max", .member, "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`"),
     suggest("math.min", .member, "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`"),
     suggest("math.clamp", .member, "std.math", "", "clamp", "; `clamp` is built in, with no `use`: `clamp(x, lo, hi)`"),

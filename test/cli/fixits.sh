@@ -27,5 +27,13 @@ gone=$(comm -13 rules ids)
 new=$(comm -23 rules ids)
 [[ -z $new ]] || fail "rules test/cli/fixits.ids does not list (append them): $new"
 
+# Append-only against what shipped: every id main's copy lists is still
+# listed (skipped outside a git checkout, or before main has the file).
+if shipped=$(git -C "$ROOT" show origin/main:test/cli/fixits.ids 2>/dev/null); then
+    grep -v '^#' <<<"$shipped" | grep -v '^$' | sort >shipped
+    dropped=$(comm -23 shipped ids)
+    [[ -z $dropped ]] || fail "ids origin/main's test/cli/fixits.ids lists that this one drops (an id is never dropped): $dropped"
+fi
+
 out=$("$RIG" check --fixes=rules x.rig 2>&1)
 expect_rc $? 2 "rig check --fixes=rules with a file"

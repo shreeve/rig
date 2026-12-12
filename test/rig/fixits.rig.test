@@ -457,8 +457,8 @@ fix "shared.Map.put_new", "print((!m).put_if_absent(1, 2))"
 
 # std.math
 
-fix "math.powf", "print(math.pow(2.0, 3.0))"
-  print(math.powf(2.0, 3.0))
+fix "math.powf", "print(math.pow(2.0, -1.0))"
+  print(math.powf(2, -1))
 
 fix "math.max", "print(max(1, 2))"
   print(math.max(1, 2))

@@ -301,7 +301,8 @@ pub fn useName(self: *Checker, leaf: Sexp) Error!?SymbolId {
         };
     }
     const hint = try unboundHint(self, leaf, name);
-    try self.errAtFix(leaf, hint.row, "use of unbound name `{s}`{s}", .{ name, hint.says });
+    const kind: fixits.Kind = if (hint.shadowed) .suggestion else if (hint.row) |r| r.kind else .suggestion;
+    try self.ctx.errAtFixAs(leaf, hint.row, kind, "use of unbound name `{s}`{s}", .{ name, hint.says });
     return null;
 }
 
@@ -333,7 +334,11 @@ pub fn unboundHint(self: *Checker, leaf: Sexp, name: []const u8) Error!sema.Hint
     if (try sema.typeNameHint(self.ctx, name)) |hint| return hint;
     const other = try self.ctx.otherFileUse(name);
     if (other.len > 0) return .{ .says = other };
-    if (fixits.find(.name, "", "", name)) |row| return .{ .says = row.says, .row = row };
+    if (fixits.find(.name, "", "", name)) |row| {
+        const own = if (row.kind == .exact) self.ctx.lookupAt(self.scope, row.new, leaf.src.pos) else null;
+        const shadowed = if (own) |id| self.ctx.symbols.items[id].decl_pos != sema.builtin_decl_pos else false;
+        return .{ .says = row.says, .row = row, .shadowed = shadowed };
+    }
     for (self.else_conds.items) |c| if (try FlowCheck.conditionBinds(self, c, name)) {
         return .{ .says = try self.ctx.arena.allocator().print("; the condition binds `{s}` only for what runs when it holds, not for `else`", .{name}) };
     };

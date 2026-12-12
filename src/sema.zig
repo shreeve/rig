@@ -4826,30 +4826,37 @@ pub const SemContext = struct {
     pub fn errFix(self: *SemContext, pos: u32, row: ?*const fixits.Row, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
         const n = self.diagnostics.items.len;
         try self.err(pos, fmt, args);
-        if (row) |r| try self.attachFix(n, r, .{ .start = pos, .end = pos });
+        if (row) |r| try self.attachFix(n, r, r.kind, .{ .start = pos, .end = pos });
     }
 
     /// `errFix` about `node`, reported at its span.
     pub fn errAtFix(self: *SemContext, node: Sexp, row: ?*const fixits.Row, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        return self.errAtFixAs(node, row, if (row) |r| r.kind else .suggestion, fmt, args);
+    }
+
+    /// `errAtFix` with the fix given `kind`: a suggestion where an exact
+    /// row's new spelling would not mean here what it means elsewhere
+    /// (`println` where the program declares a `print` of its own).
+    pub fn errAtFixAs(self: *SemContext, node: Sexp, row: ?*const fixits.Row, kind: fixits.Kind, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
         const n = self.diagnostics.items.len;
         try self.errAt(node, fmt, args);
-        if (row) |r| try self.attachFix(n, r, self.span(node));
+        if (row) |r| try self.attachFix(n, r, kind, self.span(node));
     }
 
     /// Give the error at index `n`, when one was reported there, the fix
-    /// of `row`. An exact row renames the old spelling `at` names: the
-    /// last within its range, or for a point, the first from there on
-    /// its line.
-    fn attachFix(self: *SemContext, n: usize, row: *const fixits.Row, at_span: diag.Span) std.mem.Allocator.Error!void {
+    /// of `row`, of `kind`. An exact fix renames the old spelling where
+    /// `at` starts it, or ends it (a member's name, `math.PI`); where it
+    /// does neither, the fix is a suggestion, with no edit.
+    fn attachFix(self: *SemContext, n: usize, row: *const fixits.Row, kind: fixits.Kind, at: diag.Span) std.mem.Allocator.Error!void {
         if (self.diagnostics.items.len <= n) return;
         const d = &self.diagnostics.items[n];
         const a = self.arena.allocator();
         const fix = try a.create(diag.Fix);
-        fix.* = .{ .rule = row.id, .kind = row.kind };
-        if (row.kind == .exact) if (oldSpellingAt(self.source, at_span, row.old)) |at| {
+        fix.* = .{ .rule = row.id, .kind = .suggestion };
+        if (kind == .exact) if (oldSpellingAt(self.source, at, row.old)) |start| {
             const edits = try a.alloc(diag.Edit, 1);
-            edits[0] = .{ .start = at, .end = at + @as(u32, @intCast(row.old.len)), .text = row.new };
-            fix.edits = edits;
+            edits[0] = .{ .start = start, .end = start + @as(u32, @intCast(row.old.len)), .text = row.new };
+            fix.* = .{ .rule = row.id, .kind = .exact, .edits = edits };
         };
         d.fix = fix;
     }
@@ -6331,22 +6338,21 @@ pub const CheckOptions = struct {
     parts: []const diag.Part = &.{},
 };
 
-/// Where `old` is written as a whole word in `source`: the last time
-/// within `at`, or for a point, the first at it or after it on its line.
-/// Null when it is not.
+/// Where `old` is written as a whole word in `source` at the start of
+/// `at`, or, for a range, at its end (a member's name ends the member).
+/// Null when it is at neither.
 fn oldSpellingAt(source: []const u8, at: diag.Span, old: []const u8) ?u32 {
-    const point = at.end <= at.start;
-    var found: ?u32 = null;
-    var i: usize = at.start;
-    while (i + old.len <= source.len and source[i] != '\n' and (point or i + old.len <= at.end)) : (i += 1) {
-        if (!std.mem.startsWith(u8, source[i..], old)) continue;
-        const before_ok = i == 0 or !isWordByte(source[i - 1]);
-        const after_ok = i + old.len == source.len or !isWordByte(source[i + old.len]);
-        if (!before_ok or !after_ok) continue;
-        found = @intCast(i);
-        if (point) break;
-    }
-    return found;
+    if (wordAt(source, at.start, old)) return at.start;
+    if (at.end > at.start and at.end >= old.len and wordAt(source, at.end - @as(u32, @intCast(old.len)), old)) return at.end - @as(u32, @intCast(old.len));
+    return null;
+}
+
+/// Whether `old` is written at `i` in `source` as a whole word.
+fn wordAt(source: []const u8, i: usize, old: []const u8) bool {
+    if (i + old.len > source.len or !std.mem.startsWith(u8, source[i..], old)) return false;
+    const before_ok = i == 0 or !isWordByte(source[i - 1]);
+    const after_ok = i + old.len == source.len or !isWordByte(source[i + old.len]);
+    return before_ok and after_ok;
 }
 
 fn isWordByte(c: u8) bool {
@@ -6355,7 +6361,13 @@ fn isWordByte(c: u8) bool {
 
 /// What ends an error: its text, and the fix-it table's row it comes
 /// from, when it does.
-pub const Hint = struct { says: []const u8, row: ?*const fixits.Row = null };
+pub const Hint = struct {
+    says: []const u8,
+    row: ?*const fixits.Row = null,
+    /// The row's new spelling names a declaration of the program's own
+    /// here (`println` beside a `sub print`): its fix is a suggestion.
+    shadowed: bool = false,
+};
 
 /// The fix-it row for `name`, a member the standard library module
 /// `foreign` does not declare, or its type `owner` does not when that is
@@ -19195,12 +19207,13 @@ test "a jump in a nested `for` source names the loop around it" {
     try std.testing.expect(jumps.list[0].items().ptr == ir.get(fallback, .right).items().ptr);
 }
 
-test "a fix renames the old spelling as a whole word, where the error points" {
+test "a fix renames the old spelling as a whole word, exactly where the error points" {
     const src = "  x = math.PI + PIE\n  y = PI\n";
-    // A node's span: the last whole `PI` within it, not `math`'s module name.
+    // A point at the spelling, and a member's span, which it ends.
+    try std.testing.expectEqual(@as(?u32, 11), oldSpellingAt(src, .{ .start = 11, .end = 11 }, "PI"));
     try std.testing.expectEqual(@as(?u32, 11), oldSpellingAt(src, .{ .start = 6, .end = 13 }, "PI"));
-    // A point: the first at it or after it on its line, never `PIE`.
-    try std.testing.expectEqual(@as(?u32, 11), oldSpellingAt(src, .{ .start = 6, .end = 6 }, "PI"));
-    try std.testing.expectEqual(@as(?u32, null), oldSpellingAt(src, .{ .start = 14, .end = 14 }, "PI"));
-    try std.testing.expectEqual(@as(?u32, 26), oldSpellingAt(src, .{ .start = 20, .end = 20 }, "PI"));
+    // Anywhere else, and in a longer word, it is not found.
+    try std.testing.expectEqual(@as(?u32, null), oldSpellingAt(src, .{ .start = 6, .end = 6 }, "PI"));
+    try std.testing.expectEqual(@as(?u32, null), oldSpellingAt(src, .{ .start = 16, .end = 16 }, "PI"));
+    try std.testing.expectEqual(@as(?u32, 26), oldSpellingAt(src, .{ .start = 26, .end = 28 }, "PI"));
 }

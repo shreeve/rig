@@ -56,6 +56,24 @@ expect_rc $? 1 "rig check --fixes=json of a program with a suggestion and an err
 expect_eq "$(json mixed.json '[(f["rule"], f["kind"], f["edits"]) for f in d["fixes"]]')" "[('text.trim', 'suggestion', [])]" "a suggestion"
 expect_eq "$(json mixed.json '[(e["file"], e["line"], e["col"]) for e in d["errors"]]')" "[('mixed.rig', 5, 9)]" "the error with no fix"
 
+# An exact row is a suggestion where its new spelling would mean
+# something else: `println` beside a `sub print` of the program's own.
+cat >shadow.rig <<'RIG'
+sub print(x: Int)
+  pass
+
+sub main()
+  println(1)
+RIG
+"$RIG" check --fixes=json shadow.rig >shadow.json 2>/dev/null
+expect_eq "$(json shadow.json '[(f["rule"], f["kind"], f["edits"]) for f in d["fixes"]]')" "[('name.println', 'suggestion', [])]" "println beside a print of the program's own"
+
+# A message that quotes a byte that is not UTF-8 gives valid JSON, the
+# byte written as U+FFFD.
+printf 'sub main()\n  print("a\xffb".len())\n' >badutf.rig
+"$RIG" check --fixes=json badutf.rig >badutf.json 2>/dev/null
+expect_eq "$(python3 -c 'import json, sys; d = json.loads(open(sys.argv[1], "rb").read().decode("utf-8")); print(d["fixes"][0]["rule"], "a\ufffdb" in d["fixes"][0]["message"])' badutf.json)" "habit.len_call True" "a byte that is not UTF-8"
+
 # A directory module: each edit's offsets are into its own file.
 mkdir -p app
 cat >app/a.rig <<'RIG'

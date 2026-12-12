@@ -1253,19 +1253,44 @@ fn writeJsonPlace(w: *std.Io.Writer, in: diag.Located, pos: u32) !void {
     try w.print(", \"line\": {d}, \"col\": {d}", .{ lc.line, lc.col });
 }
 
-/// `s` as a JSON string.
+/// `s` as a JSON string. A byte that starts no valid UTF-8 sequence (a
+/// string literal's raw `\xff`, quoted in a message) is written as
+/// U+FFFD, so the document is valid UTF-8.
 fn writeJsonString(w: *std.Io.Writer, s: []const u8) !void {
     try w.writeByte('"');
-    for (s) |c| switch (c) {
-        '"' => try w.writeAll("\\\""),
-        '\\' => try w.writeAll("\\\\"),
-        '\n' => try w.writeAll("\\n"),
-        '\t' => try w.writeAll("\\t"),
-        '\r' => try w.writeAll("\\r"),
-        0...8, 11, 12, 14...0x1f, 0x7f => try w.print("\\u{x:0>4}", .{c}),
-        else => try w.writeByte(c),
-    };
+    var i: usize = 0;
+    while (i < s.len) {
+        const c = s[i];
+        if (c >= 0x80) {
+            const len = std.unicode.utf8ByteSequenceLength(c) catch 0;
+            if (len > 0 and i + len <= s.len and std.unicode.utf8ValidateSlice(s[i .. i + len])) {
+                try w.writeAll(s[i .. i + len]);
+                i += len;
+            } else {
+                try w.writeAll("\u{FFFD}");
+                i += 1;
+            }
+            continue;
+        }
+        switch (c) {
+            '"' => try w.writeAll("\\\""),
+            '\\' => try w.writeAll("\\\\"),
+            '\n' => try w.writeAll("\\n"),
+            '\t' => try w.writeAll("\\t"),
+            '\r' => try w.writeAll("\\r"),
+            0...8, 11, 12, 14...0x1f, 0x7f => try w.print("\\u{x:0>4}", .{c}),
+            else => try w.writeByte(c),
+        }
+        i += 1;
+    }
     try w.writeByte('"');
+}
+
+test "a JSON string escapes what JSON must, and writes a bad UTF-8 byte as U+FFFD" {
+    var buf: [64]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    try writeJsonString(&w, "a\"\\\n\x01é\xffb\xe2\x82");
+    try std.testing.expectEqualStrings("\"a\\\"\\\\\\n\\u0001é\u{FFFD}b\u{FFFD}\u{FFFD}\"", w.buffered());
 }
 
 /// Whether a module's tree declares `main`, a program's entry.
