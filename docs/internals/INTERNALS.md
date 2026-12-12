@@ -3136,7 +3136,13 @@ resolved: the leaf keeps its text, which the checks that test a leaf
 for `none` or a literal (`sema.isNoneLeaf`, a module constant's) read,
 so they would report errors the new spelling does not have. A module's
 member is read as its new name wherever the check looks it up
-(`calls.renamedForeign`: `K = math.PI * 2.0` is a constant). The fix is then `resolved`, the
+(`SemContext.foreignMember`, through `renamedMember`: `K = math.PI *
+2.0` is a constant, `utf8.REPLACEMENT =>` a constant pattern); the one
+lookup that reports it (`calls.foreignSymbol`) and resolve's, which run
+before the check, read the name as written
+(`foreignMemberAsWritten`). A check that stands down once an error is
+reported in what it checks (a compile-time argument's) may then miss a
+real error, which the next round reports; it reports no false one. The fix is then `resolved`, the
 call is typed as the new spelling's, and the errors after it are
 real, not cascades. A fix whose spelling is not where the error
 points goes out as a suggestion with no edit, and is not resolved; a

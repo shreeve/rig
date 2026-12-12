@@ -1037,22 +1037,14 @@ pub fn lookupAt(self: *Checker, scope: ScopeId, name: []const u8, pos: u32) ?Sym
 }
 
 /// A module-level symbol of an imported module, public or not.
+/// A member std renamed exactly is that member under its new name
+/// (`SemContext.foreignMember`).
 pub fn foreignLookup(self: *Checker, module_sym: SymbolId, name: []const u8) ?Checker.Foreign {
-    const f = self.ctx.foreignMember(module_sym, name) orelse return null;
-    return .{ .ctx = f.ctx, .module_id = f.module_id, .id = f.id, .sym = f.ctx.symbols.items[f.id] };
+    return asForeign(self.ctx.foreignMember(module_sym, name) orelse return null);
 }
 
-/// The public member std renamed `name` to exactly, in the std module
-/// `module_sym` names (`math.PI` is `math.pi`), which the check reads
-/// `module.name` as (`foreignSymbol`); null for any other name.
-pub fn renamedForeign(self: *Checker, module_sym: SymbolId, name: []const u8) ?struct { row: *const fixits.Row, found: Checker.Foreign } {
-    const origin = self.ctx.module_refs.get(module_sym) orelse return null;
-    const foreign = self.ctx.foreign_semas.get(origin) orelse return null;
-    const row = sema.stdRow(foreign, "", name) orelse return null;
-    if (row.kind != .exact) return null;
-    const found = foreignLookup(self, module_sym, row.new) orelse return null;
-    if (!found.sym.flags.is_public) return null;
-    return .{ .row = row, .found = found };
+fn asForeign(f: sema.Foreign) Checker.Foreign {
+    return .{ .ctx = f.ctx, .module_id = f.module_id, .id = f.id, .sym = f.ctx.symbols.items[f.id] };
 }
 
 /// A public module-level symbol of an imported module.
@@ -1064,14 +1056,14 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
     };
     if (self.ctx.foreign_semas.get(origin) == null) return null;
     var used = name;
-    const found = foreignLookup(self, module_sym, name) orelse found: {
+    const found = if (self.ctx.foreignMemberAsWritten(module_sym, name)) |f| asForeign(f) else found: {
         const foreign = self.ctx.foreign_semas.get(origin).?;
         const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
         // A member std renamed exactly is read as its new name.
-        if (renamedForeign(self, module_sym, name)) |r| {
+        if (self.ctx.renamedMember(module_sym, name)) |r| {
             try self.errFixed(pos, r.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
             used = r.row.new;
-            break :found r.found;
+            break :found asForeign(r.found);
         }
         try self.errFix(pos, hint.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
         return null;
@@ -4152,10 +4144,7 @@ pub fn foreignMember(self: *Checker, e: Sexp) ?sema.Symbol {
     const m = ir.Member.object(e);
     if (m != .src) return null;
     const id = lookupQuiet(self, m) orelse return null;
-    const name = self.text(ir.Member.name(e));
-    // A member read as its new name (`foreignSymbol`) is that member here.
-    const found = foreignLookup(self, id, name) orelse (renamedForeign(self, id, name) orelse return null).found;
-    return found.sym;
+    return (foreignLookup(self, id, self.text(ir.Member.name(e))) orelse return null).sym;
 }
 
 /// Arithmetic whose operands are each known at compile time.

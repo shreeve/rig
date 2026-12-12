@@ -5004,11 +5004,36 @@ pub const SemContext = struct {
 
     /// The member `name` of the module `module` is, when `module` is a
     /// module this file uses.
+    /// The member `name` of the module `module` names, or, where std
+    /// renamed `name` exactly, its new one (`renamedMember`): the check
+    /// goes on as the new spelling wherever it looks the member up, the
+    /// one place that meets it first reporting the error with its fix
+    /// (`calls.foreignSymbol`).
     pub fn foreignMember(self: *const SemContext, module: SymbolId, name: []const u8) ?Foreign {
+        return self.foreignMemberAsWritten(module, name) orelse (self.renamedMember(module, name) orelse return null).found;
+    }
+
+    /// The member `name` of the module `module` names, as written.
+    pub fn foreignMemberAsWritten(self: *const SemContext, module: SymbolId, name: []const u8) ?Foreign {
         if (self.symbols.items[module].kind != .module) return null;
         const origin = self.module_refs.get(module) orelse return null;
         const foreign = self.foreign_semas.get(origin) orelse return null;
         return .{ .ctx = foreign, .module_id = origin, .id = foreign.moduleMember(name) orelse return null };
+    }
+
+    /// The public member std renamed `name` to exactly, in the std
+    /// module `module` names (`math.PI` is `math.pi`), with its row: the
+    /// check reads `module.name` as it wherever it looks the member up
+    /// (`foreignMember`). Null for any other name.
+    pub fn renamedMember(self: *const SemContext, module: SymbolId, name: []const u8) ?struct { row: *const fixits.Row, found: Foreign } {
+        if (self.symbols.items[module].kind != .module) return null;
+        const origin = self.module_refs.get(module) orelse return null;
+        const foreign = self.foreign_semas.get(origin) orelse return null;
+        const row = stdRow(foreign, "", name) orelse return null;
+        if (row.kind != .exact) return null;
+        const found = self.foreignMemberAsWritten(module, row.new) orelse return null;
+        if (!found.ctx.symbols.items[found.id].flags.is_public) return null;
+        return .{ .row = row, .found = found };
     }
 
     /// The module a `use` in the file `pos` is in binds as `name`

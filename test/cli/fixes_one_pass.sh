@@ -237,3 +237,34 @@ sub main()
 RIG
 out=$("$RIG" check order.rig 2>&1)
 expect_eq "$(grep -o 'order.rig:[0-9]*:[0-9]*: error' <<<"$out" | tr '\n' ' ')" "order.rig:2:13: error order.rig:3:12: error " "errors in order of position"
+
+# A member read as its new name is that member as a pattern too: a
+# constant a `match` arm names is compared with, not rejected as a
+# constant; one no pattern may name (a `Static`) draws the error its
+# new name draws.
+cat >pat.rig <<'RIG'
+use std.utf8
+use std.unicode
+
+fun pick(v: Int) -> Int
+  match v
+    unicode.VERSION => 1
+    _ => 2
+
+sub main()
+  r = utf8.REPLACEMENT
+  match r
+    utf8.REPLACEMENT => print(1)
+    _ => print(2)
+  print(pick(1))
+RIG
+"$RIG" check --fixes=json pat.rig >pat.json 2>/dev/null
+expect_eq "$(json pat.json 'sorted((f["line"], f["rule"], f["resolved"]) for f in d["fixes"])')" \
+    "[(6, 'unicode.VERSION', True), (10, 'utf8.REPLACEMENT', True), (12, 'utf8.REPLACEMENT', True)]" "renamed constants as patterns"
+json pat.json '[(e["line"], e["col"], e["message"].replace("VERSION", "version")) for e in d["errors"]]' >pat.before
+apply pat.json
+"$RIG" check --fixes=json pat.rig >pat2.json 2>/dev/null
+json pat2.json '[(e["line"], e["col"], e["message"]) for e in d["errors"]]' >pat.after
+expect_eq "$(cat pat.before)" "$(cat pat.after)" "a renamed constant as a pattern, and its new name"
+expect_has "$(cat pat.after)" "(6, 5, " "the \`Static\` constant's own error"
+expect_eq "$(json pat2.json 'len(d["errors"])')" "1" "the one real error"
