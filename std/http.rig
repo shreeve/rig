@@ -8,8 +8,6 @@
 # isolated (`task.isolate`): a panic in the handler answers 500, and the
 # server goes on.
 
-use std.net
-
 # A request. `path` is the target before any `?`, and `query` what
 # follows it; `head` is the request line and headers as they came.
 pub obj Request

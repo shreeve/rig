@@ -208,18 +208,23 @@ cases = (file) ->
     program(c)
   out
 
-# Does a case use the module a file's `use` imports? It does when it
-# names a member of it (`text.` for `use std.text`, `t.` for `use std.text
-# as t`) and binds no name of its own the same: a parameter, a local, a
-# loop variable, a closure's parameter, or a match arm's binding. Rig
-# rejects a program that imports a module and binds its name, so a case
-# that binds the name is one that never imported it.
+# Does a case use the module a file's `use` imports? It does when its
+# code names a member of it (`text.` for `use std.text`, `t.` for `use
+# std.text as t`), outside a comment, a string, and a `use` line, and
+# binds no name of its own the same: a parameter, a local, a loop
+# variable, a closure's parameter, or a match arm's binding. Rig rejects
+# a program that imports a module and binds its name, so a case that
+# binds the name is one that never imported it; and a `use` nothing names
+# is rejected, so a case that only mentions the module never imports it.
+# Only the body counts: a `file` is a module of its own, which the
+# margin's `use` lines do not reach.
 refers = (c, u) ->
   m = u.match(/^use\s+([\w.]+)(?:\s+as\s+(\w+))?/)
   return true unless m
   name = m[2] ?? m[1].split('.').pop()
-  lines = [...c.body, ...c.files.flatMap((f) -> if f.hex then [] else f.text.split('\n'))]
-  return false unless lines.some((l) -> RegExp.new("\\b#{name}\\.").test(l))
+  lines = c.body
+  code = (l) -> l.replace(/"(\\.|[^"\\])*"/g, '""').replace(/'([^']|'')*'/g, "''").replace(/#.*$/, '')
+  return false unless lines.some((l) -> not /^\s*use\s/.test(l) and RegExp.new("\\b#{name}\\.").test(code(l)))
   binds = [
     "^\\s*(pub )?(inline )?(fun|sub)\\b[^(]*\\(.*\\b#{name}\\s*:"
     "^\\s*(new\\s+)?#{name}\\s*(:[^=]*)?=(?!=)"
@@ -984,6 +989,17 @@ checkFix = (c) ->
   fixed = join(dirname(c.path), 'fixed', basename(c.path))
   put(fixed, lines.join('\n'))
   r = run([rig, 'check', fixed], {}, 120)
+  # A fix that takes away a module's last name (`text.contains(s, x)`
+  # made `s.contains(x)`) leaves its `use` unused, which the next round
+  # of migrate-0.7's fix loop deletes: so is it here.
+  if r.code is 1 and c.name isnt 'use.unused'
+    u = JSON.parse(run([rig, 'check', '--fixes=json', fixed], {}, 120).out)
+    if u.errors.length is 0 and u.fixes.length > 0 and u.fixes.every((g) -> g.rule is 'use.unused')
+      kept = readFileSync(fixed)
+      for e in u.fixes.flatMap((g) -> g.edits).sort((a, b) -> b.start - a.start)
+        kept = Buffer.concat([kept.subarray(0, e.start), Buffer.from(e.text), kept.subarray(e.end)])
+      writeFileSync(fixed, kept)
+      r = run([rig, 'check', fixed], {}, 120)
   throw Error.new("the program fixed does not check: #{firstLine(r.err + r.out)}") unless r.code is 0
   return unless c.opts.prints?
   r = run([rig, 'run', fixed], { RIG_SANITIZE: '1', RIG_OUT_DIR: fixed + '.debug' }, Number(c.opts.timeout ?? 120))

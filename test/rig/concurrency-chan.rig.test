@@ -1058,7 +1058,6 @@ test "chan select end canceled", seeds: 20, timeout: 10, '''
   # holds fails there with `task.Error.canceled`; the task it waited on is
   # canceled as it drops.
   use std.task
-  use std.time
 
   fun stuck(g: *Chan[Int]) -> Int!
     (!g).recv()! ?? 0

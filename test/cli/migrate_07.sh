@@ -156,6 +156,32 @@ expect_eq "$(sed -n 13p units/m.rig.test)" "  print(math.e > 2.0, math.pi > 3.0)
 expect_eq "$(sed -n 7p units/doc.md)" "  print(math.pi > 3.0)" "a checked block"
 expect_eq "$(sed -n 14p units/doc.md)" "  print(math.PI)" "a reject block"
 
+# ---- an unused `use`: its line goes, with its line break, and in a test
+# case with its indentation too; a hidden character in text is written
+# as its escape, and one in a comment is MANUAL.
+mkdir -p unused
+printf 'use std.math\nuse std.text\n\nsub main()\n  print(math.e > 2.0, "a\xe2\x80\x8bb".len)\n' >unused/main.rig
+cat >unused/u.rig.test <<'RIG'
+# Cases.
+
+test "one", "1"
+  use std.math
+  print(1)
+RIG
+printf '# a\xe2\x80\xaeb\nsub main()\n  print(1)\n' >unused/c.rig
+out=$(mig --apply unused 2>/dev/null)
+expect_rc $? 1 "a run that leaves a hidden character in a comment"
+expect_has "$out" "unused/main.rig:2: use std.text" "the unused use deleted"
+expect_has "$out" "(use.unused)" "its rule"
+expect_has "$out" "(hidden.text)" "the hidden character in text"
+expect_has "$out" "MANUAL unused/c.rig:1: bidirectional control character U+202E in a comment" "the one in a comment"
+expect_eq "$(cat unused/main.rig)" 'use std.math
+
+sub main()
+  print(math.e > 2.0, "a\u{200b}b".len)' "main.rig fixed"
+expect_eq "$(sed -n 3,4p unused/u.rig.test)" 'test "one", "1"
+  print(1)' "a case's use deleted with its indentation"
+
 # ---- overlapping edits: a fake `rig` whose rules are `ab` -> `X` and
 # `ba` -> `b` (and, for a file named loop.rig, `a` -> `aa`). In `aba` the
 # two overlap; the later applies in round one, and the other, which the

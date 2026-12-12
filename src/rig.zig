@@ -19,6 +19,7 @@ const std = @import("std");
 const stable = @import("stable.zig");
 const parser = @import("parser.zig");
 const diag = @import("diag.zig");
+const hidden_tables = @import("hidden_tables.zig");
 const ir = parser.ir;
 const BaseLexer = parser.BaseLexer;
 const BaseParser = parser.BaseParser;
@@ -1171,7 +1172,6 @@ pub const Lexer = struct {
         template_tagged,
         template_brace,
         template_control,
-        template_bidi,
         template_join,
         slot_empty,
         slot_line,
@@ -1185,6 +1185,20 @@ pub const Lexer = struct {
         block_tab,
         block_unclosed,
         block_long,
+        hidden_text,
+        hidden_raw,
+        hidden_comment,
+        hidden_code,
+
+        /// A character that shows nothing or reorders the text around
+        /// it, in a place (`hiddenIn`): its message names it
+        /// (`sema.hiddenMessage`).
+        pub fn isHidden(e: LexError) bool {
+            return switch (e) {
+                .hidden_text, .hidden_raw, .hidden_comment, .hidden_code => true,
+                else => false,
+            };
+        }
 
         pub fn message(e: LexError) []const u8 {
             return switch (e) {
@@ -1234,7 +1248,6 @@ pub const Lexer = struct {
                 .template_tagged => "a name touching a backtick is reserved for tagged templates; put a space or a bracket between them",
                 .template_brace => "a lone `}` in a template; write a brace as `\\}`",
                 .template_control => "control character in a template; write it as an escape (`\\t`, `\\n`)",
-                .template_bidi => "a bidirectional control character in a template; write it as an escape, `\\u{202e}`",
                 .template_join => "a `\\` at the end of a line of text is reserved for joining lines",
                 .slot_empty => "an empty slot; a slot holds an expression, `{x}`, or `{=x}` to show it",
                 .slot_line => "a slot ends on its template's line: close it with `}`",
@@ -1248,6 +1261,10 @@ pub const Lexer = struct {
                 .block_tab => "a tab in the margin of text over several lines; indent with spaces",
                 .block_unclosed => "unterminated text: text over several lines ends with its opener, `\"\"\"` or `'''`",
                 .block_long => "text over several lines is longer than 65534 bytes",
+                .hidden_text => "a hidden character in text; write it as an escape",
+                .hidden_raw => "a hidden character in single-quoted text, which takes no escape; write the text in double quotes, with the character's escape",
+                .hidden_comment => "a hidden character in a comment; delete it",
+                .hidden_code => "a hidden character; delete it",
             };
         }
     };
@@ -1366,7 +1383,10 @@ pub const Lexer = struct {
                 else => {},
             };
             switch (tok.cat) {
-                .comment => continue,
+                .comment => {
+                    if (self.hidden(tok.pos + 1, tok.pos + @as(u32, @intCast(self.base.text(tok).len)), .hidden_comment)) |bad| return bad;
+                    continue;
+                },
                 .skip => continue, // `\` line continuation
                 .newline => {
                     if (!self.inIsland() and (self.nesting > 0 or self.last_cat == .eof)) continue;
@@ -1402,6 +1422,21 @@ pub const Lexer = struct {
         fixes.list[fixes.len] = .{ .pos = tok.pos, .len = tok.len, .err = e };
         fixes.len += 1;
         return true;
+    }
+
+    /// Each character of `start..end`, text or a comment, that a source
+    /// holds only as an escape (`hiddenIn`), the error `e`: read as
+    /// written and recorded (`readFix`), since it changes nothing the
+    /// lexer reads, or, past the first `max_fixes` or with no `fixes`,
+    /// the error that ends the parse.
+    fn hidden(self: *Lexer, start: u32, end: u32, e: LexError) ?Token {
+        const src = self.base.source;
+        var p = start;
+        while (hiddenIn(src, p, start, end)) |at| {
+            if (!self.readFix(e, .{ .cat = .err, .pre = 0, .pos = at.pos, .len = @intCast(at.len) })) return self.fail(e, at.pos);
+            p = at.pos + at.len;
+        }
+        return null;
     }
 
     fn fail(self: *Lexer, e: LexError, pos: u32) Token {
@@ -1451,7 +1486,9 @@ pub const Lexer = struct {
                     continue;
                 },
                 '#' => {
+                    const hash = p;
                     while (p < src.len and src[p] != '\n') p += 1;
+                    if (self.hidden(hash + 1, p, .hidden_comment)) |bad| return bad;
                     line = p;
                     continue;
                 },
@@ -1587,7 +1624,15 @@ pub const Lexer = struct {
             if (self.closeIsland(tok.pos, tok)) |outdent| return outdent;
         }
         if (tok.cat == .backtick) return self.templateHead(tok);
-        if (tok.cat == .string_dq or tok.cat == .string_sq) if (self.textBlock(tok)) |t| return t;
+        if (tok.cat == .string_dq or tok.cat == .string_sq) {
+            if (self.textBlock(tok)) |t| {
+                if (t.cat == .err) return t;
+                const end = t.pos + @as(u32, @intCast(self.base.text(t).len));
+                if (self.hidden(t.pos + 3, end - 3, if (t.cat == .string_dq) .hidden_text else .hidden_raw)) |bad| return bad;
+                return t;
+            }
+            if (self.hidden(tok.pos + 1, tok.pos + @as(u32, @intCast(self.base.text(tok).len)) - 1, if (tok.cat == .string_dq) .hidden_text else .hidden_raw)) |bad| return bad;
+        }
         if (tok.cat == .rbrace) if (self.slot) |slot| if (self.nesting == slot.nesting) return self.templateText(tok.pos);
         if (self.slot) |slot| if (self.nesting == slot.nesting) if (self.slotError(tok)) |e| return self.fail(e, tok.pos);
         const after_value = self.after_value;
@@ -2423,6 +2468,7 @@ pub const Lexer = struct {
                 },
                 '{' => {
                     if (p + 1 - start >= std.math.maxInt(u16)) return self.fail(.template_long, start);
+                    if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
                     self.base.pos = p + 1;
                     if (p + 1 < src.len and src[p + 1] == '}') return self.fail(.slot_empty, p);
                     if (p + 2 < src.len and src[p + 1] == '=' and src[p + 2] == '}') return self.fail(.slot_empty, p);
@@ -2432,6 +2478,7 @@ pub const Lexer = struct {
                 '`' => {
                     if (kind == .tpl_head) return self.fail(.template_no_slot, start);
                     if (p + 1 - start >= std.math.maxInt(u16)) return self.fail(.template_long, start);
+                    if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
                     self.base.pos = p + 1;
                     self.slot = null;
                     self.block = null;
@@ -2443,10 +2490,7 @@ pub const Lexer = struct {
                     p += 1;
                     continue;
                 },
-                else => {
-                    if (c < 0x20 or c == 0x7f) return self.fail(.template_control, p);
-                    if (bidiAt(src, p)) return self.fail(.template_bidi, p);
-                },
+                else => if (c < 0x20 or c == 0x7f) return self.fail(.template_control, p),
             }
             p += 1;
         }
@@ -2477,7 +2521,7 @@ pub const Lexer = struct {
                 .bad_number, tok.pos),
             '\r' => self.fail(.lone_cr, tok.pos),
             ';' => self.fail(.semicolon, tok.pos),
-            else => self.fail(.bad_char, tok.pos),
+            else => self.fail(if (hiddenChar(self.base.source, tok.pos) != null) .hidden_code else .bad_char, tok.pos),
         };
     }
 
@@ -2587,16 +2631,99 @@ fn endsLine(src: []const u8, p: usize) bool {
     return p < src.len and (src[p] == '\n' or (src[p] == '\r' and p + 1 < src.len and src[p + 1] == '\n'));
 }
 
-/// A bidirectional control character starts at `p` (U+061C, U+200E,
-/// U+200F, U+202A to U+202E, U+2066 to U+2069): written raw it can make
-/// text read otherwise than it runs, so a template takes it only as an
-/// escape.
-fn bidiAt(src: []const u8, p: usize) bool {
-    if (p + 1 < src.len and src[p] == 0xD8 and src[p + 1] == 0x9C) return true;
-    if (p + 2 >= src.len or src[p] != 0xE2) return false;
-    const b = src[p + 1];
-    const c = src[p + 2];
-    return (b == 0x80 and (c == 0x8E or c == 0x8F or (c >= 0xAA and c <= 0xAE))) or (b == 0x81 and c >= 0xA6 and c <= 0xA9);
+/// A character a source holds only as an escape, at `at`, `len` bytes.
+pub const Hidden = struct { pos: u32, len: u32 };
+
+/// The first character of `src[from..end]`, inside the text or comment
+/// `start..end`, that a source holds only as an escape: a bidirectional
+/// control, which can make code read otherwise than it runs, or a
+/// character that shows nothing (src/hidden_tables.zig). A joiner (ZWJ, a
+/// variation selector, a tag character) is one only outside a visible
+/// char: after a character that shows, or a joiner after one, and for a
+/// ZWJ, before one that shows, so an emoji sequence stays as written.
+pub fn hiddenIn(src: []const u8, from: u32, start: u32, end: u32) ?Hidden {
+    var p = from;
+    while (p < end) {
+        p += @intCast(firstHigh(src[p..end]) orelse return null);
+        const n: u32 = std.unicode.utf8ByteSequenceLength(src[p]) catch 1;
+        const c = if (p + n <= end) std.unicode.utf8Decode(src[p..][0..n]) catch null else null;
+        if (c) |cp| switch (hidden_tables.kind(cp)) {
+            .visible, .blank => {},
+            .bidi, .hidden => return .{ .pos = p, .len = n },
+            .joiner => if (!shows(runeBefore(src, start, p)) or (cp == 0x200D and !visible(runeAt(src, p + n, end)))) return .{ .pos = p, .len = n },
+        };
+        p += n;
+    }
+    return null;
+}
+
+/// The code point at `p`, when it is a character a source holds only as
+/// an escape: a bidirectional control, a hidden character, or a joiner,
+/// which outside text and comments joins nothing; null otherwise.
+pub fn hiddenChar(src: []const u8, p: u32) ?u21 {
+    if (p >= src.len or src[p] < 0x80) return null;
+    const n = std.unicode.utf8ByteSequenceLength(src[p]) catch return null;
+    if (p + n > src.len) return null;
+    const c = std.unicode.utf8Decode(src[p..][0..n]) catch return null;
+    return switch (hidden_tables.kind(c)) {
+        .bidi, .hidden, .joiner => c,
+        .visible, .blank => null,
+    };
+}
+
+/// Whether code point `c` is a bidirectional control.
+pub fn isBidi(c: u21) bool {
+    return hidden_tables.kind(c) == .bidi;
+}
+
+/// The index of the first byte of `s` past ASCII.
+fn firstHigh(s: []const u8) ?usize {
+    const V = @Vector(16, u8);
+    var i: usize = 0;
+    while (i + 16 <= s.len) : (i += 16) {
+        const v: V = s[i..][0..16].*;
+        if (@reduce(.Or, v >= @as(V, @splat(0x80)))) break;
+    }
+    while (i < s.len) : (i += 1) if (s[i] >= 0x80) return i;
+    return null;
+}
+
+/// The code point before `p` in `src[start..]`; null at `start`, or
+/// where the bytes are not UTF-8.
+fn runeBefore(src: []const u8, start: u32, p: u32) ?u21 {
+    if (p <= start) return null;
+    var q = p - 1;
+    while (q > start and src[q] & 0xC0 == 0x80) q -= 1;
+    return std.unicode.utf8Decode(src[q..p]) catch null;
+}
+
+/// The code point at `p` in `src[..end]`; null at `end`.
+fn runeAt(src: []const u8, p: u32, end: u32) ?u21 {
+    if (p >= end) return null;
+    const n = std.unicode.utf8ByteSequenceLength(src[p]) catch return null;
+    if (p + n > end) return null;
+    return std.unicode.utf8Decode(src[p..][0..n]) catch null;
+}
+
+/// Whether `c` is a character that shows, not a joiner: what a ZWJ
+/// joins to the char before it.
+fn visible(c: ?u21) bool {
+    const cp = c orelse return false;
+    if (cp < 0x80) return cp > 0x20 and cp != 0x7F;
+    return hidden_tables.kind(cp) == .visible;
+}
+
+/// Whether `c` is a character that shows, as a joiner's neighbour: no
+/// space or control, no hidden character, and no joiner but one before
+/// it that already joins (`hiddenIn` reads left to right, so a joiner it
+/// passed joins).
+fn shows(c: ?u21) bool {
+    const cp = c orelse return false;
+    if (cp < 0x80) return cp > 0x20 and cp != 0x7F;
+    return switch (hidden_tables.kind(cp)) {
+        .visible, .joiner => true,
+        .bidi, .hidden, .blank => false,
+    };
 }
 
 pub fn isIdentStart(c: u8) bool {
@@ -7420,6 +7547,31 @@ fn expectText(source: []const u8, index: usize, want: []const u8) !void {
     try testing.expectEqual(TokenCat.ident, got.cat);
     try testing.expectEqualStrings(want, lx.base.text(got));
     try testing.expectEqual(TokenCat.eof, lx.next().cat);
+}
+
+test "a hidden character is found in text and comments; a joiner inside a visible char is not one" {
+    const H = struct {
+        fn at(src: []const u8) ?u32 {
+            return if (hiddenIn(src, 0, 0, @intCast(src.len))) |h| h.pos else null;
+        }
+    };
+    try std.testing.expectEqual(@as(?u32, null), H.at("plain ascii, and caf\u{e9}"));
+    try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{200b}b"));
+    try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{202e}b"));
+    try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{ad}b"));
+    // An emoji's ZWJ, variation selector, and tags are inside a char.
+    try std.testing.expectEqual(@as(?u32, null), H.at("\u{1f468}\u{200d}\u{1f469}"));
+    try std.testing.expectEqual(@as(?u32, null), H.at("\u{2764}\u{fe0f}"));
+    try std.testing.expectEqual(@as(?u32, null), H.at("\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}"));
+    // A joiner with no char before it, or a ZWJ with none after it.
+    try std.testing.expectEqual(@as(?u32, 0), H.at("\u{200d}a"));
+    try std.testing.expectEqual(@as(?u32, 1), H.at(" \u{fe0f}"));
+    try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{200d}"));
+    try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{200d} b"));
+    // A space past ASCII shows, and a Prepended_Concatenation_Mark too.
+    try std.testing.expectEqual(@as(?u32, null), H.at("a\u{a0}b\u{600}"));
+    // Past 16 bytes of ASCII.
+    try std.testing.expectEqual(@as(?u32, 20), H.at("0123456789abcdefghij\u{2060}"));
 }
 
 test "keywords are reserved; `new` only at statement start" {

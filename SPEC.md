@@ -80,6 +80,27 @@ A source file, and a directory module's files together, hold less than
 range is the compiler's. A token in it, such as a string literal, a
 name, or a comment, may be of any length up to that.
 
+A source holds no character that hides what it says. A bidirectional
+control (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, and
+U+061C), which can make code read otherwise than it runs, is an error
+anywhere, comments included, and so is every other character that
+shows nothing: a format character, a control past ASCII, a line or
+paragraph separator, or one Unicode calls default-ignorable, such as
+U+200B, U+00AD, U+2060, and a byte order mark past the file's start.
+Text writes one as an escape, `\u{200b}`, which is the fix
+`rig check --fixes=json` gives. A zero-width joiner, a variation
+selector, and a tag character inside a visible char are written as they
+are, so an emoji sequence (`"👨‍👩‍👧"`, `"❤️"`) stays as written.
+
+```rig reject
+sub main()
+  print("a​b")
+```
+
+```error
+hidden character U+200B in text; write it as an escape, `\u{200b}`
+```
+
 ```rig
 fun main() -> Int
   print("nothing to do")
@@ -14161,6 +14182,25 @@ sub main()
 
 ```error
 two imports bind the name `math`; name one of them with `as`
+```
+
+A `use` whose module its file never names is an error, and the fix
+`rig check --fixes=json` gives deletes its line. A name counts wherever
+the check meets it: in an expression, a type, a test block, a generic
+body, and either branch of an `if` on the target
+([The target](#the-target)), which Rig checks for every target alike,
+so a module only one target's code names is used.
+
+```rig reject
+use std.math
+use std.text
+
+sub main()
+  print(math.gcd(12, 18))
+```
+
+```error
+`text` is imported but never used; delete `use std.text`
 ```
 
 Only `pub` declarations are visible to importers. A `pub` function may

@@ -4289,6 +4289,10 @@ pub const SemContext = struct {
     /// as `main` starts (the program's root then sets no
     /// `Config.start_early`).
     sets_workers: bool = false,
+    /// A Zig-backed function of the module fails, and the module declares
+    /// no error set, so its `use std.task` gives it `task.Error`
+    /// (`TypeResolver.checkZigBacked`): that `use` is used.
+    zig_fails_stop: bool = false,
 
     /// Assigned by the module graph.
     module_id: u32 = 0,
@@ -4940,12 +4944,16 @@ pub const SemContext = struct {
             .rename => null,
             .rewrite => if (rw) |w| try self.rewriteEdit(row, w) else null,
             .insert_use => try self.useEdit(row, at.start),
+            .delete_line => self.lineEdit(at.start),
+            .escape => try self.escapeEdit(at.start),
         };
         if (row.shape != .rename) {
             const e = made orelse return;
             const edits = try a.alloc(diag.Edit, 1);
             edits[0] = e;
-            fix.* = .{ .rule = row.id, .kind = .exact, .edits = edits };
+            // An escape writes the character the lexer read: the check
+            // went on as it.
+            fix.* = .{ .rule = row.id, .kind = .exact, .resolved = resolved and row.shape == .escape, .edits = edits };
             return;
         }
         if (oldSpellingAt(self.source, at, row.old)) |start| {
@@ -5002,6 +5010,32 @@ pub const SemContext = struct {
         return .{ .start = whole.start, .end = whole.end, .text = shown };
     }
 
+    /// The edit that deletes the line `pos` is on, its line ending with
+    /// it; at the end of a file with no line break after it, the line
+    /// break before it goes instead.
+    fn lineEdit(self: *SemContext, pos: u32) ?diag.Edit {
+        const src = self.source;
+        if (pos > src.len) return null;
+        const file = fileIndex(self.parts, pos);
+        const file_start: u32 = if (self.parts.len > 0) self.parts[file].start else 0;
+        const file_end: u32 = if (file + 1 < self.parts.len) self.parts[file + 1].start else @intCast(src.len);
+        var start = pos;
+        while (start > file_start and src[start - 1] != '\n') start -= 1;
+        var end = pos;
+        while (end < file_end and src[end] != '\n') end += 1;
+        if (end < file_end) return .{ .start = start, .end = end + 1, .text = "" };
+        if (start > file_start) start -= 1;
+        if (start > file_start and src[start - 1] == '\r') start -= 1;
+        return .{ .start = start, .end = end, .text = "" };
+    }
+
+    /// The edit that writes the character at `pos` as its escape.
+    fn escapeEdit(self: *SemContext, pos: u32) std.mem.Allocator.Error!?diag.Edit {
+        const c = rig.hiddenChar(self.source, pos) orelse return null;
+        const n = std.unicode.utf8CodepointSequenceLength(c) catch return null;
+        return .{ .start = pos, .end = pos + n, .text = try escapeOf(self.arena.allocator(), c) };
+    }
+
     /// The edit that adds `use` of module `row.new` to the file `pos` is
     /// in: after its last `use` at the margin, or, when it has none,
     /// before its first line of code and the comment lines just above
@@ -5053,6 +5087,13 @@ pub const SemContext = struct {
     pub fn habitFix(self: *SemContext, n: usize, h: rig.Habit) std.mem.Allocator.Error!void {
         const row = habitRow(h);
         try self.attachFix(n, row, row.kind, .{ .start = 0, .end = 0 }, false);
+    }
+
+    /// The message of the lexer's error `e` at `pos`: its own, or, for a
+    /// hidden character, one that names it and ends with its row's
+    /// `says`, the character's escape filled in.
+    pub fn lexMessage(self: *SemContext, e: rig.Lexer.LexError, pos: u32) std.mem.Allocator.Error![]const u8 {
+        return lexErrorMessage(self.arena.allocator(), self.source, e, pos);
     }
 
     /// An error marked `lint` (see `diag.Diagnostic.lint`).
@@ -6702,6 +6743,10 @@ pub fn tokenRow(e: rig.Lexer.LexError) ?*const fixits.Row {
         .increment => comptime fixits.byId("token.++"),
         .decrement => comptime fixits.byId("token.--"),
         .slash_comment => comptime fixits.byId("token.//"),
+        .hidden_text => comptime fixits.byId("hidden.text"),
+        .hidden_raw => comptime fixits.byId("hidden.raw"),
+        .hidden_comment => comptime fixits.byId("hidden.comment"),
+        .hidden_code => comptime fixits.byId("hidden.code"),
         else => null,
     };
 }
@@ -6711,6 +6756,29 @@ pub fn habitRow(h: rig.Habit) *const fixits.Row {
     return switch (h) {
         .tuple_index => comptime fixits.byId("habit.tuple_index"),
     };
+}
+
+/// The message of lexer error `e` at `pos` of `source`: a hidden
+/// character's names the character, and in text the escape that writes
+/// it; any other's is the lexer's own. The language server's parse
+/// diagnostics use it too, so the two agree.
+pub fn lexErrorMessage(a: std.mem.Allocator, source: []const u8, e: rig.Lexer.LexError, pos: u32) std.mem.Allocator.Error![]const u8 {
+    if (!e.isHidden()) return e.message();
+    const c = rig.hiddenChar(source, pos) orelse return e.message();
+    const what = if (rig.isBidi(c)) "bidirectional control character" else "hidden character";
+    const where = switch (e) {
+        .hidden_text => " in text",
+        .hidden_raw => " in single-quoted text",
+        .hidden_comment => " in a comment",
+        else => "",
+    };
+    const says = try fixits.says(a, tokenRow(e).?, .{ .self = try escapeOf(a, c) });
+    return a.print("{s} U+{X:0>4}{s}{s}", .{ what, c, where, says });
+}
+
+/// The escape of code point `c`, `\u{200b}`.
+fn escapeOf(a: std.mem.Allocator, c: u21) std.mem.Allocator.Error![]const u8 {
+    return a.print("\\u{{{x}}}", .{c});
 }
 
 fn isWordByte(c: u8) bool {
@@ -6787,7 +6855,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     const token_fixes = if (opts.parser) |p| p.tokenFixes().len else 0;
     if (opts.parser) |p| for (p.tokenFixes()) |f| {
         const n = ctx.diagnostics.items.len;
-        try ctx.report(.@"error", .{ .start = f.pos, .end = f.pos + f.len }, "{s}", .{f.err.message()});
+        try ctx.report(.@"error", .{ .start = f.pos, .end = f.pos + f.len }, "{s}", .{try ctx.lexMessage(f.err, f.pos)});
         try ctx.tokenFix(n, f.err, f.pos, true);
     };
     // The facts kept by node and leaf id take an entry for each.
@@ -6832,7 +6900,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     t0 = timing.start(opts.timing);
     try typecheck.checkModule(&ctx, tree, module_scope);
     try typecheck.recordFrameOwners(&ctx, tree);
-    try checkUnreadLocals(&ctx);
+    try checkUnreadLocals(&ctx, tree);
     try typecheck.checkDeclaredApis(&ctx);
     try computePlainBits(&ctx);
     try expandInstantiations(&ctx);
@@ -6923,8 +6991,9 @@ fn typedInvalid(ctx: *const SemContext, node: Sexp) ?Sexp {
 /// most often a typo for another. Any use other than being assigned is a
 /// read, and so is a closure capturing it. A value with drop glue is
 /// read by its own release (a guard held to the end of its scope), and
-/// `_` names nothing. Parameters and module constants are exempt.
-fn checkUnreadLocals(ctx: *SemContext) std.mem.Allocator.Error!void {
+/// `_` names nothing. Parameters and module constants are exempt. A
+/// `use` must be read too (`checkUnusedUses`).
+fn checkUnreadLocals(ctx: *SemContext, tree: Sexp) std.mem.Allocator.Error!void {
     var read: std.bit_set.Dynamic = try .initEmpty(ctx.allocator, ctx.symbols.items.len);
     defer read.deinit(ctx.allocator);
     var names = ctx.facts.names.iterator();
@@ -6937,6 +7006,7 @@ fn checkUnreadLocals(ctx: *SemContext) std.mem.Allocator.Error!void {
         if (sym.kind != .capture) continue;
         while (origin != symbol_invalid) : (origin = ctx.symbols.items[origin].origin) read.set(origin);
     }
+    try checkUnusedUses(ctx, tree, &read);
     for (ctx.symbols.items, 0..) |sym, id| {
         if (sym.kind != .local or sym.scope == module_scope or read.isSet(id)) continue;
         if (std.mem.eql(u8, sym.name, "_") or sym.decl_pos == builtin_decl_pos) continue;
@@ -6958,6 +7028,67 @@ fn checkUnreadLocals(ctx: *SemContext) std.mem.Allocator.Error!void {
             try ctx.lintErr(sym.decl_pos, "`{s}` is assigned but never read; use it, or discard the value with `_ = ...`", .{sym.name});
         }
     }
+}
+
+/// A `use` whose module its file never names is an error, and its fix
+/// deletes the line (`use.unused`). A name counts wherever the check
+/// meets it: in a type, a pattern, a test block, and either branch of an
+/// `if` on the target, which Rig checks for every target alike, so a
+/// module that one target's branch names is used. A module whose check
+/// met an error other than a lint or a fix it went on past is not
+/// judged: its check may have stopped short of a name. `read` holds
+/// each symbol a name the check recorded reads; a module some form names
+/// without recording it (an object header's API, an enum value) is
+/// found in the tree (`namedInTree`).
+fn checkUnusedUses(ctx: *SemContext, tree: Sexp, read: *const std.bit_set.Dynamic) std.mem.Allocator.Error!void {
+    if (ctx.file_uses.items.len == 0) return;
+    var unread = false;
+    for (ctx.file_uses.items) |u| {
+        if (!read.isSet(u.sym)) unread = true;
+    }
+    if (!unread) return;
+    for (ctx.diagnostics.items) |d| {
+        if (d.severity != .@"error" or d.lint) continue;
+        const fix = d.fix orelse return;
+        if (!fix.resolved) return;
+    }
+    var named: std.bit_set.Dynamic = try .initEmpty(ctx.allocator, ctx.symbols.items.len);
+    defer named.deinit(ctx.allocator);
+    namedInTree(ctx, tree, read, &named);
+    for (ctx.file_uses.items) |u| {
+        if (read.isSet(u.sym) or named.isSet(u.sym)) continue;
+        if (ctx.zig_fails_stop) if (ctx.module_refs.get(u.sym)) |m| if (ctx.foreign_semas.get(m)) |f| if (std.mem.eql(u8, f.name, "std.task")) continue;
+        const sym = ctx.symbols.items[u.sym];
+        // The prelude's hidden `use` (`Parser.preludeUse`), whose name
+        // holds a position past the source, is made where a name needs it.
+        if (sym.decl_pos >= ctx.source.len) continue;
+        const at = ctx.span(u.decl);
+        const row = comptime fixits.byId("use.unused");
+        const n = ctx.diagnostics.items.len;
+        const text = diag.textOf(ctx.source, at);
+        try ctx.lintErr(at.start, "`{s}` is imported but never used{s}", .{ sym.name, try fixits.says(ctx.arena.allocator(), row, .{ .self = text }) });
+        try ctx.attachFix(n, row, .exact, at, false);
+    }
+}
+
+/// Mark in `named` each module symbol of `ctx.file_uses` not in `read`
+/// whose name the object of a member under `node` is, in the use's own
+/// file, where the check bound that name to nothing else.
+fn namedInTree(ctx: *const SemContext, node: Sexp, read: *const std.bit_set.Dynamic, named: *std.bit_set.Dynamic) void {
+    if (node != .list) return;
+    if (node.isKind(.member)) {
+        const obj = ir.Member.object(node);
+        if (obj == .src) if (identAt(ctx.source, obj)) |text| {
+            const bound = ctx.symbolOf(obj);
+            const pos = ctx.startOf(obj);
+            const file = fileIndex(ctx.parts, if (ctx.parser) |p| p.homeOf(pos) else pos);
+            for (ctx.file_uses.items) |u| {
+                if (read.isSet(u.sym) or u.file != file or !std.mem.eql(u8, ctx.symbols.items[u.sym].name, text)) continue;
+                if (bound == null or bound.? == u.sym) named.set(u.sym);
+            }
+        };
+    }
+    for (node.items()) |child| namedInTree(ctx, child, read, named);
 }
 
 /// Add the instances a program reaches through generic bodies: when
@@ -19637,13 +19768,32 @@ test "a habit row's text ends the parser's message for it" {
 
 test "a token row's text is the lexer's message for its error" {
     const errors = std.enums.values(rig.Lexer.LexError);
-    for (errors) |e| if (tokenRow(e)) |row| try std.testing.expectEqualStrings(e.message(), row.says);
+    // A hidden character's message names it, and ends with its row's
+    // text (`lexMessage`).
+    for (errors) |e| if (tokenRow(e)) |row| if (!e.isHidden()) try std.testing.expectEqualStrings(e.message(), row.says);
     for (&fixits.rows) |*r| if (r.site == .token or std.mem.startsWith(u8, r.id, "token.")) {
         const found = for (errors) |e| {
             if (tokenRow(e) == r) break true;
         } else false;
         try std.testing.expect(found);
     };
+}
+
+test "a hidden character's message names it, and its fix in text is its escape" {
+    const a = std.testing.allocator;
+    const src = "s = \"a\u{200b}b\" # \u{202e}\n";
+    var ctx = try SemContext.initIn(a, src, null);
+    defer ctx.deinit();
+    try std.testing.expectEqualStrings("hidden character U+200B in text; write it as an escape, `\\u{200b}`", try ctx.lexMessage(.hidden_text, 6));
+    try std.testing.expectEqualStrings("bidirectional control character U+202E in a comment; delete it from the comment, or write it as `\\u{202e}`", try ctx.lexMessage(.hidden_comment, 14));
+    const e = (try ctx.escapeEdit(6)).?;
+    try std.testing.expectEqual(@as(u32, 9), e.end);
+    try std.testing.expectEqualStrings("\\u{200b}", e.text);
+    // A line deleted takes its line break; the last line, with none, the
+    // one before it.
+    const line = ctx.lineEdit(2).?;
+    try std.testing.expectEqual(@as(u32, 0), line.start);
+    try std.testing.expectEqual(@as(u32, @intCast(src.len)), line.end);
 }
 
 test "a fix renames the old spelling as a whole word, exactly where the error points" {

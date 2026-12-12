@@ -876,7 +876,6 @@ test "c5-m2", '''
   light
 '''
   use lib
-  use util
 
   obj Wrap[T]
     v: T

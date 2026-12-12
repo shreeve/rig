@@ -16,21 +16,33 @@ const std = @import("std");
 const parser = @import("parser.zig");
 const rig = @import("rig.zig");
 const diag = @import("diag.zig");
+const sema = @import("sema.zig");
 const ir = parser.ir;
 const Sexp = parser.Sexp;
 const TokenCat = parser.TokenCat;
 
 /// The parse errors of `source`, exactly as `rig check` reports them for
 /// a module that does not parse (`ModuleGraph.add`): the first error, the
-/// ones after it, and the note on a bracket left open. Empty when the
-/// source parses. Allocated in `a`, which must outlive the result.
+/// ones after it, and the note on a bracket left open. When the source
+/// parses, the tokens the lexer read as their new spelling, each an error
+/// (a hidden character in a comment, `//`).
+/// Allocated in `a`, which must outlive the result.
 pub fn parseDiagnostics(a: std.mem.Allocator, source: []const u8) ![]const diag.Diagnostic {
     var p = rig.Parser.init(a, source);
     defer p.deinit();
+    // The tokens the lexer reads as their new spelling (`Lexer.readFix`),
+    // as `rig check` does: a parse that goes on past them shows each.
+    p.base.lexer.fixes = try a.create(rig.Lexer.Fixes);
+    p.base.lexer.fixes.?.* = .{};
     _ = p.parseProgram() catch |err| switch (err) {
         error.ParseError => {
             var out: std.ArrayList(diag.Diagnostic) = .empty;
-            try out.append(a, try own(a, p.diagnostic()));
+            var first = try own(a, p.diagnostic());
+            // A hidden character's message names it, as `rig check`'s does.
+            if (p.lexError()) |e| if (e.isHidden()) {
+                first.message = try sema.lexErrorMessage(a, source, e, first.pos);
+            };
+            try out.append(a, first);
             for (p.moreDiagnostics()) |d| try out.append(a, try own(a, d));
             if (p.unclosedBracket()) |note| try out.append(a, try own(a, note));
             return out.items;
@@ -40,7 +52,14 @@ pub fn parseDiagnostics(a: std.mem.Allocator, source: []const u8) ![]const diag.
         // parse; a parse that fails another way has no diagnostic to show.
         else => return &.{},
     };
-    return &.{};
+    var out: std.ArrayList(diag.Diagnostic) = .empty;
+    for (p.tokenFixes()) |f| try out.append(a, .{
+        .severity = .@"error",
+        .pos = f.pos,
+        .end = f.pos + f.len,
+        .message = try sema.lexErrorMessage(a, source, f.err, f.pos),
+    });
+    return out.items;
 }
 
 /// `d` with its message copied out of the parser's memory.

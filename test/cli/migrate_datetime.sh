@@ -122,7 +122,7 @@ true" "old.rig prints what it printed"
 # reads the file's `use std.time`; and in a Markdown block that still
 # times with std.time, which keeps it.
 cat >wall.rig <<'EOF'
-use std.file
+use std.os
 use std.time
 
 fun clock() -> Int
@@ -130,7 +130,7 @@ fun clock() -> Int
 
 sub main()
   f: fun() -> Int = time.unix_ns
-  print(clock() / 1_000_000_000 > 1_700_000_000, f() > 0)
+  print(clock() / 1_000_000_000 > 1_700_000_000, f() > 0, os.args().len > 0)
 EOF
 cat >wall.rig.test <<'EOF'
 use std.math
@@ -153,7 +153,7 @@ expect_has "$(cat out3.txt)" "wall.rig:5: time.unix_ns() -> datetime.now().unix(
 expect_has "$(cat out3.txt)" "MANUAL wall.rig:8: \`time.unix_ns\` as a value is gone" "the function value left for a person"
 expect_has "$(cat out3.txt)" "3 rewritten" "each reading rewritten"
 expect_eq "$(head -3 wall.rig)" "use std.datetime
-use std.file
+use std.os
 use std.time" "use std.datetime added, use std.time kept for the value it names"
 expect_eq "$(head -3 wall.rig.test)" "use std.datetime
 use std.math
@@ -161,7 +161,8 @@ use std.time" "the test file's header gains use std.datetime"
 grep -q '^  print(datetime.now().unix().ns() > 0)$' wall.rig.test || fail "the case not rewritten: $(cat wall.rig.test)"
 expect_eq "$(sed -n 2,3p wall.md)" "use std.datetime
 use std.time" "the block keeps use std.time, which it times with"
-sed -i.bak 's/^  f: fun() -> Int = time.unix_ns$/  f = || datetime.now().unix().ns()/' wall.rig
+# The MANUAL site by hand, with the `use std.time` it leaves unused.
+sed -i.bak -e 's/^  f: fun() -> Int = time.unix_ns$/  f = || datetime.now().unix().ns()/' -e '/^use std.time$/d' wall.rig
 python3 "$ROOT/tools/migrate-datetime.py" wall.rig >out4.txt 2>&1 || fail "second run: $(cat out4.txt)"
 expect_has "$(cat out4.txt)" "0 rewritten" "a second run rewrites nothing"
 cat >only.rig <<'EOF'
@@ -169,7 +170,7 @@ use std.os
 use std.time
 
 sub main()
-  print(time.unix_ns() > 0)
+  print(time.unix_ns() > 0, os.args().len > 0)
 EOF
 python3 "$ROOT/tools/migrate-datetime.py" only.rig >out5.txt 2>&1 || fail "migrate only.rig: $(cat out5.txt)"
 expect_eq "$(head -2 only.rig)" "use std.datetime
@@ -178,10 +179,10 @@ use std.os" "use std.time, naming nothing now, dropped"
 # (`datetime.Timestamp.now()`) before it runs.
 python3 "$ROOT/tools/migrate-0.6.py" --apply only.rig wall.rig >m06-wall.txt 2>&1 || fail "migrate-0.6: $(cat m06-wall.txt)"
 out=$("$RIG" run only.rig 2>&1) || fail "only.rig after: $out"
-expect_eq "$out" "true" "only.rig prints what it printed"
+expect_eq "$out" "true true" "only.rig prints what it printed"
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" wall.rig >tov-wall.rig.txt 2>&1 || fail "migrate-tov: $(cat tov-wall.rig.txt)"
 out=$("$RIG" run wall.rig 2>&1) || fail "wall.rig after: $out"
-expect_eq "$out" "true true" "wall.rig prints what it printed"
+expect_eq "$out" "true true true" "wall.rig prints what it printed"
 # A file that names std.datetime by another name reads the wall clock
 # by it; a `use std.time as t` that names nothing any more goes too.
 cat >alias.rig <<'EOF'
