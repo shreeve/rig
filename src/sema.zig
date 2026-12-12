@@ -7041,10 +7041,12 @@ fn checkUnreadLocals(ctx: *SemContext, tree: Sexp) std.mem.Allocator.Error!void 
 /// without recording it (an object header's API, an enum value) is
 /// found in the tree (`namedInTree`).
 fn checkUnusedUses(ctx: *SemContext, tree: Sexp, read: *const std.bit_set.Dynamic) std.mem.Allocator.Error!void {
-    if (ctx.file_uses.items.len == 0) return;
+    // The prelude's hidden `use` (`Parser.preludeUse`), whose name holds a
+    // position past the source, is made where a name needs it: never
+    // judged, and never a reason to walk the tree.
     var unread = false;
     for (ctx.file_uses.items) |u| {
-        if (!read.isSet(u.sym)) unread = true;
+        if (!read.isSet(u.sym) and ctx.symbols.items[u.sym].decl_pos < ctx.source.len) unread = true;
     }
     if (!unread) return;
     for (ctx.diagnostics.items) |d| {
@@ -7059,8 +7061,6 @@ fn checkUnusedUses(ctx: *SemContext, tree: Sexp, read: *const std.bit_set.Dynami
         if (read.isSet(u.sym) or named.isSet(u.sym)) continue;
         if (ctx.zig_fails_stop) if (ctx.module_refs.get(u.sym)) |m| if (ctx.foreign_semas.get(m)) |f| if (std.mem.eql(u8, f.name, "std.task")) continue;
         const sym = ctx.symbols.items[u.sym];
-        // The prelude's hidden `use` (`Parser.preludeUse`), whose name
-        // holds a position past the source, is made where a name needs it.
         if (sym.decl_pos >= ctx.source.len) continue;
         const at = ctx.span(u.decl);
         const row = comptime fixits.byId("use.unused");

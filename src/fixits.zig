@@ -167,16 +167,38 @@ pub fn member(module: []const u8, owner: []const u8, old: []const u8) ?*const Ro
 }
 
 /// The row whose key is (site, module, owner, old), if there is one.
-/// Only a site whose lookup failed asks, so a clean check never does.
+/// Only a site whose lookup failed asks, so a clean check never does. A
+/// lookup reads only its site's rows (`site_rows`).
 pub fn find(site: Site, module: []const u8, owner: []const u8, old: []const u8) ?*const Row {
-    for (&rows) |*r| {
-        if (r.site != site) continue;
-        if (!std.mem.eql(u8, r.old, old) or !std.mem.eql(u8, r.owner, owner)) continue;
-        if (site == .member and !std.mem.eql(u8, r.module, module)) continue;
-        return r;
+    switch (site) {
+        inline else => |s| for (site_rows.get(s)) |i| {
+            const r = &rows[i];
+            if (!std.mem.eql(u8, r.old, old) or !std.mem.eql(u8, r.owner, owner)) continue;
+            if (s == .member and !std.mem.eql(u8, r.module, module)) continue;
+            return r;
+        },
     }
     return null;
 }
+
+/// The indices of each site's rows in `rows`, in the table's order.
+const site_rows = blk: {
+    @setEvalBranchQuota(100_000);
+    var out: std.EnumArray(Site, []const u16) = .initFill(&.{});
+    for (std.enums.values(Site)) |s| {
+        var n: usize = 0;
+        for (rows) |r| n += @intFromBool(r.site == s);
+        var list: [n]u16 = undefined;
+        var k: usize = 0;
+        for (rows, 0..) |r, i| if (r.site == s) {
+            list[k] = i;
+            k += 1;
+        };
+        const final = list;
+        out.set(s, &final);
+    }
+    break :blk out;
+};
 
 /// The row with id `id`, which must exist.
 pub fn byId(comptime id: []const u8) *const Row {

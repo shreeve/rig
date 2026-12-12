@@ -1012,6 +1012,10 @@ pub const Lexer = struct {
     /// resolved (`sema.check`, src/fixits.zig). Kept outside the lexer,
     /// which the parser copies.
     fixes: ?*Fixes = null,
+    /// The source holds a byte past ASCII, where a character it holds
+    /// only as an escape could be (`hidden`); an ASCII source is never
+    /// scanned for one.
+    high: bool = false,
     /// The bracket nesting of the `while` header being lexed, whose first
     /// `:` there starts the step; null outside one.
     while_header: ?u32 = null,
@@ -1270,7 +1274,7 @@ pub const Lexer = struct {
     };
 
     pub fn init(source: []const u8) Lexer {
-        var lexer: Lexer = .{ .base = BaseLexer.init(source) };
+        var lexer: Lexer = .{ .base = BaseLexer.init(source), .high = firstHigh(source) != null };
         if (std.mem.startsWith(u8, source, "\xEF\xBB\xBF")) lexer.base.pos = 3; // a UTF-8 byte order mark
         return lexer;
     }
@@ -1383,10 +1387,9 @@ pub const Lexer = struct {
                 else => {},
             };
             switch (tok.cat) {
-                .comment => {
-                    if (self.hidden(tok.pos + 1, tok.pos + @as(u32, @intCast(self.base.text(tok).len)), .hidden_comment)) |bad| return bad;
-                    continue;
-                },
+                // A comment past ASCII is read out of line (`afterComment`),
+                // which keeps this loop as small as it was before.
+                .comment => if (self.high) return self.afterComment(tok) else continue,
                 .skip => continue, // `\` line continuation
                 .newline => {
                     if (!self.inIsland() and (self.nesting > 0 or self.last_cat == .eof)) continue;
@@ -1428,8 +1431,9 @@ pub const Lexer = struct {
     /// holds only as an escape (`hiddenIn`), the error `e`: read as
     /// written and recorded (`readFix`), since it changes nothing the
     /// lexer reads, or, past the first `max_fixes` or with no `fixes`,
-    /// the error that ends the parse.
-    fn hidden(self: *Lexer, start: u32, end: u32, e: LexError) ?Token {
+    /// the error that ends the parse. Never inlined: the lexer's hot loops
+    /// that call it stay small.
+    noinline fn hidden(self: *Lexer, start: u32, end: u32, e: LexError) ?Token {
         const src = self.base.source;
         var p = start;
         while (hiddenIn(src, p, start, end)) |at| {
@@ -1437,6 +1441,22 @@ pub const Lexer = struct {
             p = at.pos + at.len;
         }
         return null;
+    }
+
+    /// The token after comment `tok`, a source's past ASCII: the error of
+    /// a character in it that the source holds only as an escape, or
+    /// the next token.
+    noinline fn afterComment(self: *Lexer, tok: Token) Token {
+        @branchHint(.cold);
+        if (self.hidden(tok.pos + 1, tok.pos + @as(u32, @intCast(self.base.text(tok).len)), .hidden_comment)) |bad| return bad;
+        return self.produce();
+    }
+
+    /// `hidden` in the text of string token `t`, inside its quotes, one
+    /// or three on each side: double quotes take escapes, single do not.
+    noinline fn hiddenInText(self: *Lexer, t: Token, quotes: u32) ?Token {
+        const end = t.pos + @as(u32, @intCast(self.base.text(t).len));
+        return self.hidden(t.pos + quotes, end - quotes, if (t.cat == .string_dq) .hidden_text else .hidden_raw);
     }
 
     fn fail(self: *Lexer, e: LexError, pos: u32) Token {
@@ -1488,7 +1508,10 @@ pub const Lexer = struct {
                 '#' => {
                     const hash = p;
                     while (p < src.len and src[p] != '\n') p += 1;
-                    if (self.hidden(hash + 1, p, .hidden_comment)) |bad| return bad;
+                    if (self.high) {
+                        @branchHint(.unlikely);
+                        if (self.hidden(hash + 1, p, .hidden_comment)) |bad| return bad;
+                    }
                     line = p;
                     continue;
                 },
@@ -1626,12 +1649,16 @@ pub const Lexer = struct {
         if (tok.cat == .backtick) return self.templateHead(tok);
         if (tok.cat == .string_dq or tok.cat == .string_sq) {
             if (self.textBlock(tok)) |t| {
-                if (t.cat == .err) return t;
-                const end = t.pos + @as(u32, @intCast(self.base.text(t).len));
-                if (self.hidden(t.pos + 3, end - 3, if (t.cat == .string_dq) .hidden_text else .hidden_raw)) |bad| return bad;
+                if (self.high and t.cat != .err) {
+                    @branchHint(.unlikely);
+                    if (self.hiddenInText(t, 3)) |bad| return bad;
+                }
                 return t;
             }
-            if (self.hidden(tok.pos + 1, tok.pos + @as(u32, @intCast(self.base.text(tok).len)) - 1, if (tok.cat == .string_dq) .hidden_text else .hidden_raw)) |bad| return bad;
+            if (self.high) {
+                @branchHint(.unlikely);
+                if (self.hiddenInText(tok, 1)) |bad| return bad;
+            }
         }
         if (tok.cat == .rbrace) if (self.slot) |slot| if (self.nesting == slot.nesting) return self.templateText(tok.pos);
         if (self.slot) |slot| if (self.nesting == slot.nesting) if (self.slotError(tok)) |e| return self.fail(e, tok.pos);
@@ -2468,7 +2495,7 @@ pub const Lexer = struct {
                 },
                 '{' => {
                     if (p + 1 - start >= std.math.maxInt(u16)) return self.fail(.template_long, start);
-                    if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
+                    if (self.high) if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
                     self.base.pos = p + 1;
                     if (p + 1 < src.len and src[p + 1] == '}') return self.fail(.slot_empty, p);
                     if (p + 2 < src.len and src[p + 1] == '=' and src[p + 2] == '}') return self.fail(.slot_empty, p);
@@ -2478,7 +2505,7 @@ pub const Lexer = struct {
                 '`' => {
                     if (kind == .tpl_head) return self.fail(.template_no_slot, start);
                     if (p + 1 - start >= std.math.maxInt(u16)) return self.fail(.template_long, start);
-                    if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
+                    if (self.high) if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
                     self.base.pos = p + 1;
                     self.slot = null;
                     self.block = null;
