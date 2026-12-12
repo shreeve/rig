@@ -608,3 +608,92 @@ fail "view stored through view param", "cannot store a view of `b` in `v.box`: `
     v.box = ?b
 
   print(1)
+
+test "a plain value passed bare where a read view goes is viewed", '''
+  1 7 0
+  20 20 40
+  4 6 6 8
+  1 2 3
+  8 6
+'''
+  # A value of plain data passed bare where a read view goes (`?K`) is
+  # a value made there, which the call views as a temporary, as it views
+  # a call's result: `??`, `if`, `match`, `catch`, arithmetic, `e?`, and
+  # a path from a branch, whatever their leaves are.
+
+  error E
+    bad
+
+  obj P
+    x: Int
+    y: Int
+
+  fun f(x: Int) -> Int
+    x + 1
+
+  fun fe(x: Int) -> Int!
+    return E.bad if x < 0
+    x
+
+  fun g(x: ?Int) -> Int
+    x * 2
+
+  fun sum(p: ?P) -> Int
+    p.x + p.y
+
+  fun tw(o: Int?) -> Int?
+    g(o?)
+
+  m = Map[Symbol, Int]()
+  !m.put(:a, 1)
+  !m.put(:other, 7)
+  k = "a"
+  z = "zz"
+  print(m.get(Symbol.from_text(k) ?? :other) ?? 0, m.get(Symbol.from_text(z) ?? :other) ?? 0, m.get(Symbol.from_text(z) ?? Symbol.from_text(z) ?? :b) ?? 0)
+  n = Map[Int, Int]()
+  !n.put(2, 20)
+  o: Int? = none
+  a = 2
+  c = a > 1
+  print(n.get(o ?? 2) ?? 0, n.get(o ?? f(1)) ?? 0, g(o ?? o ?? a + 18))
+  d = match a
+    2 => 3
+    _ => 4
+  print(g(a if c else 5), g(f(2) if not c else a + 1), g(fe(-1) catch a + 1), g(fe(4) catch a))
+  p = P(x: 1, y: 0)
+  q = P(x: 0, y: 2)
+  print(sum(p if c else q), sum(q if c else p), sum(p if c else q) + sum(q if c else p))
+  print(tw(4) ?? 0, g((q if c else p).y) + d - 1)
+
+fail "a plain value viewed bare is a temporary", "12:10: a view of the temporary `p if c else q` outlives its statement"
+  # The view of a plain value made by a branch is the view of a
+  # temporary, which may not outlive its statement.
+  obj P
+    x: Int
+
+  fun keep(p: ?P) -> ?P
+    p
+
+  p = P(x: 1)
+  q = P(x: 2)
+  c = p.x > 0
+  r = keep(p if c else q)
+  print(r.x)
+
+fail "a branch viewed in place unwraps an optional in a header", "14:9: cannot make a view of `o ?? 2`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`", "15:5: cannot make a write view of `o ?? a`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if !o as x`", "16:12: cannot make a view of `so ?? String(\"x\")`: it may be `so`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?so as x`"
+  # A sigil written on a branch views it in place, a write view goes
+  # only to a place, and a value that owns a resource is viewed branch
+  # by branch: what `??` unwraps is viewed in a header, since `?o ?? d`
+  # views the optional and none of its value.
+  sub inc(w: !Int)
+    w += 1
+
+  fun size(s: ?String) -> Int
+    s.len
+
+  o: Int? = none
+  a = 3
+  so: String? = none
+  print(?(o ?? 2))
+  inc(o ?? a)
+  print(size(so ?? String("x")))

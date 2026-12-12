@@ -14,6 +14,10 @@ takes a 0.5 program to 0.6.0 with `tools/migrate-0.6.py`.
 
 ## Unreleased
 
+### Fixed
+
+- **A value of plain data passed bare where a read view goes** is viewed as a temporary, as a call's result is, whatever form makes it: `m.get(Symbol.from_text(k) ?? :other)` for a `Map[Symbol, Int]`, `m.get(o ?? 2)`, `f(a if c else b)`, `f(e catch d)`, `f(o?)`, and `f((p if c else q).x)` were rejected ("type mismatch: expected `?Int`, got `Int`"). A sigil written on the branch, `?(o ?? 2)`, still views it in place, and is rejected where a leaf is a name's value. That error, for a leaf that `??` unwraps, now says to view it in a header, `if ?o as x`, where it said `?o ?? 2`, which views the optional and none of its value.
+
 ## v0.6.0 (2026-12-10)
 
 The [release notes](docs/releases/v0.6.0.md) summarize it, and
