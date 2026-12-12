@@ -3105,17 +3105,30 @@ arguments (`x.unwrap()` to `x ?? panic("unwrap")`, `n.to_string()` to
 `String(n)`, `math.powf(2, -1)` to `math.pow(Float(2), Float(-1))`), by
 `SemContext.errRewrite` over the node the site passes; or
 `insert_use`, a `use` of the module added after the file's last `use`
-(`text.count(s, x)` with no `use std.text`). A template's `{self}` is
-the self as written, sigil and all, so it is read once and the same
-way; one that starts `{self}.` writes over only the name and what
-follows (`xs.prepend(0)` to `xs.insert(0, 0)`, `xs.len()` to
-`xs.len`). A template that binds more loosely than a call (`??`,
+(`text.count(s, x)` with no `use std.text`), or, in a file with none,
+above its first code and that code's doc comment, with the file's line
+ending; `--fixes=json` writes an edit two errors share once, with the
+first. A module imported under another name makes the fix a suggestion
+to write that name (`t.count`). A template's `{self}` is the self as
+written, sigil and all, so it is read once and the same way; one that
+starts `{self}.` writes over only the name and what follows
+(`xs.prepend(0)` to `xs.insert(0, 0)`, `xs.len()` to `xs.len`). The
+self's text runs from the node's start to the `.`, and with anything
+but spaces and closing parentheses after the self's own node there (a
+comment before a leading-dot call), or a sigil on the call
+(`?p.unwrap()`), the fix is a suggestion. A self in parentheses goes
+into a template's parentheses without them: `(<q).to_string()` gives
+`String(<q)`. A template that binds more loosely than a call (`??`,
 `==`) is parenthesized unless the code on each side of it takes any
 value there (`sema.needsParens`): `print(x.unwrap())` gives
 `print(x ?? panic("unwrap"))`, and `x.unwrap() + 1` gives
 `(x ?? panic("unwrap")) + 1`. A template that puts an argument after
 `??` reads it only when the self is `none`, so its fix is exact only
-for a literal argument (`calls.rewriteKind`); a call whose arguments
+for a literal argument (`calls.rewriteKind`). `??` moves the value out
+of an optional place that does not copy (`o: String?`), so
+`o.unwrap()` there is a suggestion, and exact on a call's result or a
+value that copies (`calls.fixKind`); so is an index the other language
+counts from the end, `xs.delete_at(-1)` (`Row.index`). A call whose arguments
 are not as many as the template takes, or are named, gets the fix as a
 suggestion. A rewrite or an added `use` is not resolved, and its node
 is poisoned. A **suggestion** explains, and the writer
@@ -3126,6 +3139,14 @@ an array; the parser's `pair.0`, `rig.Habit`) and fills in its text.
 A failure another language handles with a method, `f().ok()`, is
 reported once, at the call that is not handled, with that fix
 (`calls.fallibleHabit`).
+
+Two gaps are known. After a rename the check goes on as (`xs.append(3)`
+as `push`), a later error about the call quotes the source, so it
+writes the old spelling: "write `!xs.append(3)`". And the placeholder
+check holds `says` to what its site fills in, but two sites print a
+row's `says` as it is, the List `length` error and the parser's
+`rig.Habit.says`, so a `{self}` added there would pass the check and
+print as written.
 
 The site that fails a lookup asks the table only then
 (`fixits.member`, `fixits.find`), so a clean check never does, and

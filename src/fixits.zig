@@ -77,6 +77,10 @@ pub const Row = struct {
     /// For a `rewrite`, how tightly its template binds, so the fix
     /// parenthesizes it where the code around would read it otherwise.
     binds: Binds = .postfix,
+    /// The first argument is an index, which the other language counts
+    /// from the end when it is negative (Ruby's `xs.delete_at(-1)`):
+    /// with a negative constant there, the fix is a suggestion.
+    index: bool = false,
     /// The end of the error's message.
     says: []const u8,
 };
@@ -202,7 +206,10 @@ pub fn render(a: std.mem.Allocator, template: []const u8, row: *const Row, fill:
             const name = template[i + 1 .. close];
             const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else if (std.mem.eql(u8, name, "args")) fill.args else if (std.mem.eql(u8, name, "arg0")) fill.arg0 else if (std.mem.eql(u8, name, "arg1")) fill.arg1 else null;
             if (value) |v| {
-                try out.appendSlice(a, v);
+                // `String({self})` of a self written in parentheses,
+                // `(<q)`, takes it without them: `String(<q)`.
+                const enclosed = i > 0 and template[i - 1] == '(' and close + 1 < template.len and template[close + 1] == ')';
+                try out.appendSlice(a, if (enclosed) withoutParens(v) else v);
                 i = close + 1;
                 continue;
             }
@@ -211,6 +218,32 @@ pub fn render(a: std.mem.Allocator, template: []const u8, row: *const Row, fill:
         i += 1;
     }
     return out.toOwnedSlice(a);
+}
+
+/// `text` without the parentheses around the whole of it, if it is so
+/// written (`(<q)`, not `(a)(b)`); else `text`.
+pub fn withoutParens(text: []const u8) []const u8 {
+    if (text.len < 2 or text[0] != '(' or text[text.len - 1] != ')') return text;
+    var depth: usize = 0;
+    var quote: u8 = 0;
+    var i: usize = 0;
+    while (i < text.len) : (i += 1) {
+        const c = text[i];
+        if (quote != 0) {
+            if (c == '\\') i += 1 else if (c == quote) quote = 0;
+            continue;
+        }
+        switch (c) {
+            '"', '\'' => quote = c,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if (depth == 0 and i + 1 < text.len) return text;
+            },
+            else => {},
+        }
+    }
+    return text[1 .. text.len - 1];
 }
 
 /// How many arguments a rewrite's template takes: `{arg1}` two,
@@ -293,6 +326,13 @@ fn exact(id: []const u8, site: Site, module: []const u8, owner: []const u8, old:
 
 fn suggest(id: []const u8, site: Site, module: []const u8, owner: []const u8, old: []const u8, text: []const u8) Row {
     return .{ .id = id, .kind = .suggestion, .site = site, .module = module, .owner = owner, .old = old, .says = text };
+}
+
+/// `row`, whose first argument is an index (`Row.index`).
+fn indexed(row: Row) Row {
+    var r = row;
+    r.index = true;
+    return r;
 }
 
 /// An exact row whose fix writes the node again from `template`.
@@ -420,7 +460,7 @@ pub const rows = [_]Row{
     // `powf` took two Floats, so `math.powf(2, -1)` was 0.5; `pow` keeps
     // the Ints, and `math.pow(2, -1)` is 0, so each argument is made a
     // Float.
-    rewrite("math.powf", .member, "std.math", "", "powf", "{self}.pow(Float({arg0}), Float({arg1}))", .postfix, "; `math.pow` takes floats too: `{alias}.pow(Float(x), Float(y))`"),
+    rewrite("math.powf", .member, "std.math", "", "powf", "{self}.pow(Float({arg0}), Float({arg1}))", .postfix, "; `{alias}.pow` takes floats too: `{alias}.pow(Float(x), Float(y))`"),
     suggest("math.max", .member, "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`"),
     suggest("math.min", .member, "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`"),
     suggest("math.clamp", .member, "std.math", "", "clamp", "; `clamp` is built in, with no `use`: `clamp(x, lo, hi)`"),
@@ -452,14 +492,14 @@ pub const rows = [_]Row{
     suggest("List.length", .method, "", "List", "length", "; its length is `.len`, as for an array: `v.len`"),
     exact("habit.append", .method, "", "List", "append", "push", "; it is `push(x)`"),
     rewrite("habit.prepend", .method, "", "List", "prepend", "{self}.insert(0, {args})", .postfix, "; it is `insert(0, x)`"),
-    exact("habit.delete_at", .method, "", "List", "delete_at", "remove", "; it is `remove(i)`, which gives the element"),
+    indexed(exact("habit.delete_at", .method, "", "List", "delete_at", "remove", "; it is `remove(i)`, which gives the element; an index counts from the start, so the last is `{self}.len - 1`")),
     exact("habit.push_str", .method, "", "String", "push_str", "add", "; it is `add(x)`"),
     exact("habit.strip", .method, "", "Text", "strip", "trim", "; it is `trim()`"),
     exact("habit.startswith", .method, "", "Text", "startswith", "starts_with", "; it is `starts_with(x)`"),
     exact("habit.endswith", .method, "", "Text", "endswith", "ends_with", "; it is `ends_with(x)`"),
     suggest("habit.upper", .method, "", "Text", "upper", "; it is `{self}.ascii_upper()`, which changes only ASCII letters"),
     suggest("habit.lower", .method, "", "Text", "lower", "; it is `{self}.ascii_lower()`, which changes only ASCII letters"),
-    suggest("habit.chomp", .method, "", "Text", "chomp", "; Rig has no `chomp`: `{self}.trim_end()` drops a trailing newline with any spaces before it, and a slice, `{self}[0..n]`, drops only what is past `n`"),
+    suggest("habit.chomp", .method, "", "Text", "chomp", "; Rig has no `chomp`: `text.strip_suffix({self}, \"\\n\") ?? {self}` (with `use std.text`) drops one newline at the end, and `{self}.lines()` gives each line without its ending"),
     suggest("habit.chop", .method, "", "Text", "chop", "; Rig has no `chop`: a slice drops the end, `{self}[0..n]`"),
     rewrite("habit.unwrap", .method, "", "Optional", "unwrap", "{self} ?? panic(\"unwrap\")", .fallback, "; take the value out with `??`: `{self} ?? panic(\"unwrap\")`"),
     rewrite("habit.expect", .method, "", "Optional", "expect", "{self} ?? panic({arg0})", .fallback, "; take the value out with `??`: `{self} ?? panic(\"...\")`"),
@@ -569,6 +609,17 @@ test "a rewrite's template is filled in from the node it writes again" {
     const prepend = comptime byId("habit.prepend");
     try std.testing.expectEqual(1, arity(prepend.new).min);
     try std.testing.expectEqual(std.math.maxInt(usize), arity(prepend.new).max);
+}
+
+test "a self in parentheses goes into a template's parentheses without its own" {
+    const a = std.testing.allocator;
+    const row = comptime byId("habit.to_string");
+    const t = try render(a, row.new, row, .{ .self = "(<q)" });
+    defer a.free(t);
+    try std.testing.expectEqualStrings("String(<q)", t);
+    try std.testing.expectEqualStrings("a", withoutParens("(a)"));
+    try std.testing.expectEqualStrings("(a)(b)", withoutParens("(a)(b)"));
+    try std.testing.expectEqualStrings("\")(\"", withoutParens("(\")(\")"));
 }
 
 test "a built-in type's row is found by its receiver set and its site" {

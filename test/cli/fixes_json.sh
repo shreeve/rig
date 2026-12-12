@@ -107,6 +107,47 @@ RIG
 expect_eq "$(json alias.json '[(e["start"], e["end"], open("alias.rig", "rb").read()[e["start"]-2:e["end"]].decode(), e["text"]) for f in d["fixes"] for e in f["edits"]]')" \
     "[(38, 39, 'E.E', 'e')]" "the member of a module spelled as it"
 
+# A rewrite is exact only where it keeps the meaning and compiles: not
+# with a comment between the self and a leading-dot call (it would go
+# into the template), a sigil on the call, `??` moving out of a place
+# that does not copy, or an index counted from the end; a call's result
+# is taken out exact, and a self in parentheses fills a template's
+# parentheses without its own.
+cat >habits.rig <<'RIG'
+fun make() -> String?
+  String("a")
+
+sub main()
+  n: Int? = 3
+  x = n # the count
+    .unwrap()
+  o: String? = String("b")
+  s = o.unwrap()
+  t = ?o.unwrap()
+  u = make().unwrap()
+  xs = List[Int]([1, 2])
+  y = !xs.delete_at(-1)
+  q = String("c")
+  print(x, s, t, u, y, (<q).to_string())
+RIG
+"$RIG" check --fixes=json habits.rig >habits.json 2>/dev/null
+expect_eq "$(json habits.json '[(f["rule"], f["line"], f["kind"], [e["text"] for e in f["edits"]]) for f in d["fixes"]]')" \
+    "[('habit.unwrap', 7, 'suggestion', []), ('habit.unwrap', 9, 'suggestion', []), ('habit.unwrap', 10, 'suggestion', []), ('habit.unwrap', 11, 'exact', ['make() ?? panic(\"unwrap\")']), ('habit.delete_at', 13, 'suggestion', []), ('habit.to_string', 15, 'exact', ['String(<q)'])]" \
+    "where a rewrite or rename is exact"
+
+# An added `use` goes above the first code and its doc comment, past a
+# `#!` line, with the file's line ending, and two errors it fixes list
+# it once; a module imported under another name is a suggestion to
+# write that name.
+printf '#!/usr/bin/env rig\r\n# A doc.\r\nsub main()\r\n  print(text.count("ab", "a"))\r\n  print(text.count("b", "b"))\r\n' >uses.rig
+"$RIG" check --fixes=json uses.rig >uses.json 2>/dev/null
+expect_eq "$(json uses.json '[(f["kind"], [(e["start"], e["text"]) for e in f["edits"]]) for f in d["fixes"]]')" \
+    "[('exact', [(20, 'use std.text\\r\\n\\r\\n')]), ('exact', [])]" "one added use, above the doc comment"
+printf 'use std.text as t\n\nsub main()\n  print(text.count("ab", "a"))\n' >aliased.rig
+"$RIG" check --fixes=json aliased.rig >aliased.json 2>/dev/null
+expect_eq "$(json aliased.json '[(f["kind"], f["message"]) for f in d["fixes"]]')" \
+    "[('suggestion', 'use of unbound name \`text\`; \`std.text\` is imported here as \`t\`: write \`t.count\`')]" "a module imported under another name"
+
 # More errors than `rig check` prints are all listed.
 { printf 'sub main()\n'; for i in $(seq 1 120); do printf '  print(nil)\n'; done; } >many.rig
 "$RIG" check --fixes=json many.rig >many.json 2>/dev/null

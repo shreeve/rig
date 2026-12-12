@@ -142,7 +142,7 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
             try builtinMembers(self, obj_ty, peeled, .field, &near);
             if (builtinRowAt(self, .field, obj_ty, field)) |row| {
                 const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), .old = field });
-                try self.ctx.errRewrite(pos, row, row.kind, .{ .node = e, .name = pos }, "type `{s}` has no field `{s}`{s}", .{ try self.tyName(obj_ty), field, says });
+                try self.ctx.errRewrite(pos, row, row.kind, .{ .node = e, .name = pos, .self = obj }, "type `{s}` has no field `{s}`{s}", .{ try self.tyName(obj_ty), field, says });
             } else try self.err(pos, "type `{s}` has no field `{s}`{s}", .{ try self.tyName(obj_ty), field, try near.hint(self.ctx.arena.allocator()) });
         }
         return self.t().invalid_id;
@@ -500,16 +500,31 @@ fn reportRow(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, row: *cons
     // A failure the call before it does not handle is reported there,
     // with this fix (`fallibleHabit`).
     if (self.ctx.types.get(sema.unwrapAccess(self.ctx, obj_ty)) == .fallible and obj.isKind(.call) and self.ctx.hasFixAt(row.id, self.startOf(ir.Call.callee(obj)))) return skipCall(self, args);
-    if (resolves(self, row, resolving)) {
+    const kind = fixKind(self, row, obj, obj_ty, args);
+    if (kind == .exact and resolves(self, row, resolving)) {
         try self.errFixed(pos, row, "{s}{s}", .{ head, says });
         return methodOn(self, callee, obj, obj_ty, row.new, pos, args, ct, true);
     }
     if (row.shape == .rewrite) if (callOf(self, callee)) |call| {
-        try self.ctx.errRewrite(pos, row, rewriteKind(self, row, args), .{ .node = call, .name = pos, .args = args }, "{s}{s}", .{ head, says });
+        try self.ctx.errRewrite(pos, row, kind, .{ .node = call, .name = pos, .self = obj, .args = args }, "{s}{s}", .{ head, says });
         return skipCall(self, args);
     };
-    try self.errFix(pos, row, "{s}{s}", .{ head, says });
+    try self.ctx.errFixAs(pos, row, kind, "{s}{s}", .{ head, says });
     return skipCall(self, args);
+}
+
+/// The kind of `row`'s fix at `obj.method(args)`: a suggestion where the
+/// exact one would not keep the meaning or would not compile. An index
+/// the other language counts from the end (`xs.delete_at(-1)`) is one;
+/// so is a rewrite that takes the value out of an optional with `??`
+/// (`o.unwrap()`, `o ?? panic("unwrap")`) when the optional is a place
+/// whose value does not copy, which `??` would move out of.
+fn fixKind(self: *Checker, row: *const fixits.Row, obj: Sexp, obj_ty: TypeId, args: []const Sexp) fixits.Kind {
+    if (row.kind != .exact) return row.kind;
+    if (row.index and args.len > 0) if (ExprCheck.constInt(self, args[0])) |i| if (i < 0) return .suggestion;
+    if (row.shape == .rewrite and row.binds == .fallback and !CompatCheck.stripSigil(obj).isKind(.call) and
+        sema.copies(self.ctx, sema.unwrapAccess(self.ctx, obj_ty)) != .yes) return .suggestion;
+    return rewriteKind(self, row, args);
 }
 
 /// Whether the method check goes on as `row`'s new name: an exact

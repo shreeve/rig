@@ -89,10 +89,10 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
     type draws no error) unless the case says `resolved: false`, and its
     edits, applied, make the error's line (where it moved to, when an
     edit above it adds lines) read as the item; an exact rewrite or an
-    added `use` is never resolved, and its case says so. A suggestion makes no edit, and the
-    item takes that line's place. Either way the program then checks
-    clean, and with `prints: "TEXT"` it also runs clean and prints TEXT,
-    the meaning the old spelling had. test/rig/fixits.rig.test holds one
+    added `use` is never resolved, and its case says so. A suggestion
+    makes no edit, and the item takes that line's place. Either way the
+    program then checks clean, and with `prints: "TEXT"` it also runs
+    clean and prints TEXT, the meaning the old spelling had. test/rig/fixits.rig.test holds one
     for each rule (test/rig/fixits-uses.rig.test those whose fix adds a
     `use`, in a file with no `use` to share), and test/cli/fixits.sh
     holds the table to its cases and to test/cli/fixits.ids, every id

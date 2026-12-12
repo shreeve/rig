@@ -359,7 +359,14 @@ pub fn unboundHint(self: *Checker, leaf: Sexp, name: []const u8) Error!sema.Hint
         if (row.shape == .insert_use) {
             const end = self.ctx.span(leaf).end;
             if (end >= self.ctx.source.len or self.ctx.source[end] != '.') break :found;
-            return .{ .says = row.says, .row = row, .shadowed = self.ctx.importsModule(row.new) };
+            // Imported under another name: the fix is to write that one.
+            if (self.ctx.importsModule(row.new)) |alias| {
+                var stop = end + 1;
+                while (stop < self.ctx.source.len and (std.ascii.isAlphanumeric(self.ctx.source[stop]) or self.ctx.source[stop] == '_')) stop += 1;
+                const says = try self.ctx.arena.allocator().print("; `{s}` is imported here as `{s}`: write `{s}.{s}`", .{ row.new, alias, alias, self.ctx.source[end + 1 .. stop] });
+                return .{ .says = says, .row = row, .shadowed = true };
+            }
+            return .{ .says = row.says, .row = row };
         }
         const own = if (row.kind == .exact) self.ctx.lookupAt(self.scope, row.new, leaf.src.pos) else null;
         const shadowed = if (own) |id| self.ctx.symbols.items[id].decl_pos != sema.builtin_decl_pos else false;

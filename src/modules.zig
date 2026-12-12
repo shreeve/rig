@@ -1202,15 +1202,20 @@ pub const ModuleGraph = struct {
     /// `errors`; notes are left out, and nothing is capped. An edit's
     /// `start` and `end` are byte offsets into its file as it is on
     /// disk, and a position's line and column are 1-based, as `rig
-    /// check` prints them.
+    /// check` prints them. An edit an earlier fix of the module makes
+    /// already (two errors fixed by one added `use`) is written once,
+    /// with the first: a later exact fix may list no edits.
     pub fn writeFixesJson(self: *const ModuleGraph, w: *std.Io.Writer, version: []const u8) !void {
         try w.writeAll("{\"rig\": ");
         try writeJsonString(w, version);
         try w.writeAll(",\n\"fixes\": [");
         var first = true;
+        var written: std.ArrayList(diag.Edit) = .empty;
+        defer written.deinit(self.allocator);
         for (self.modules.items) |m| {
             if (m.is_std) continue;
             const file: diag.File = .{ .source = m.source, .path = m.display, .parts = m.parts };
+            written.clearRetainingCapacity();
             for (m.sema.diagnostics.items) |d| {
                 const fix = d.fix orelse continue;
                 if (d.severity != .@"error" or d.module != 0) continue;
@@ -1224,9 +1229,13 @@ pub const ModuleGraph = struct {
                 try w.writeAll(", \"message\": ");
                 try writeJsonString(w, d.message);
                 try w.writeAll(", \"edits\": [");
-                for (fix.edits, 0..) |e, k| {
+                var k: usize = 0;
+                edits: for (fix.edits) |e| {
+                    for (written.items) |o| if (o.start == e.start and o.end == e.end and std.mem.eql(u8, o.text, e.text)) continue :edits;
+                    try written.append(self.allocator, e);
                     const at = file.locate(e.start);
                     try w.writeAll(if (k == 0) "{\"file\": " else ", {\"file\": ");
+                    k += 1;
                     try writeJsonString(w, at.path);
                     try w.print(", \"start\": {d}, \"end\": {d}, \"text\": ", .{ e.start - at.start, e.end - at.start });
                     try writeJsonString(w, e.text);

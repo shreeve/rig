@@ -4831,6 +4831,13 @@ pub const SemContext = struct {
         if (row) |r| try self.attachFix(n, r, r.kind, .{ .start = pos, .end = pos }, false);
     }
 
+    /// `errFix` with the fix given `kind` (`errAtFixAs`).
+    pub fn errFixAs(self: *SemContext, pos: u32, row: *const fixits.Row, kind: fixits.Kind, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.err(pos, fmt, args);
+        try self.attachFix(n, row, kind, .{ .start = pos, .end = pos }, false);
+    }
+
     /// `errFix` of an exact row the checker resolved: it goes on as
     /// though `row.new` were written, so its fix is marked `resolved`.
     pub fn errFixed(self: *SemContext, pos: u32, row: *const fixits.Row, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
@@ -4860,15 +4867,15 @@ pub const SemContext = struct {
         if (row) |r| try self.attachFix(n, r, kind, self.span(node), false);
     }
 
-    /// Whether the module imports the module named `name` (`std.text`),
-    /// under any name.
-    pub fn importsModule(self: *const SemContext, name: []const u8) bool {
+    /// The name this module imports the module named `name` (`std.text`)
+    /// under, if it imports it.
+    pub fn importsModule(self: *const SemContext, name: []const u8) ?[]const u8 {
         var it = self.module_refs.iterator();
         while (it.next()) |e| {
             const m = self.foreign_semas.get(e.value_ptr.*) orelse continue;
-            if (std.mem.eql(u8, m.name, name)) return true;
+            if (std.mem.eql(u8, m.name, name)) return self.symbols.items[e.key_ptr.*].name;
         }
-        return false;
+        return null;
     }
 
     /// Whether an error at `pos` carries the fix of rule `rule`.
@@ -4955,12 +4962,16 @@ pub const SemContext = struct {
     }
 
     /// The edit of rewrite `row` over `rw`'s node: its template filled in
-    /// from the self as written (what comes before the `.` the member's
-    /// name follows) and the arguments, parenthesized where the code
-    /// around would read it otherwise. A template that keeps the self
-    /// (`fixits.tail`) writes over the name and what follows it only.
-    /// Null where the node is not as the template needs: arguments of
-    /// another count, or named ones.
+    /// from the self as written (from the node's start to the `.` the
+    /// member's name follows) and the arguments, parenthesized where the
+    /// code around would read it otherwise. A template that keeps the
+    /// self (`fixits.tail`) writes over the name and what follows it
+    /// only. Null where the node is not as the template needs: arguments
+    /// of another count, or named ones; a self not given, or with
+    /// anything but spaces and its closing parentheses between it and
+    /// the `.` (a comment would take in the template); or a sigil
+    /// written on the node, `?p.unwrap()`, which takes a view of the
+    /// node's value and not of what the template writes.
     fn rewriteEdit(self: *SemContext, row: *const fixits.Row, rw: Rewrite) std.mem.Allocator.Error!?diag.Edit {
         const whole = self.span(rw.node);
         if (rw.name < whole.start or rw.name >= whole.end or whole.end > self.source.len) return null;
@@ -4977,42 +4988,56 @@ pub const SemContext = struct {
         }
         const a = self.arena.allocator();
         if (fixits.tail(row.new)) |t| return .{ .start = rw.name, .end = whole.end, .text = try fixits.render(a, t, row, fill) };
-        var dot = rw.name;
-        while (dot > whole.start and isSpaceByte(self.source[dot - 1])) dot -= 1;
-        if (dot == whole.start or self.source[dot - 1] != '.') return null;
-        dot -= 1;
-        while (dot > whole.start and isSpaceByte(self.source[dot - 1])) dot -= 1;
-        if (dot == whole.start) return null;
-        fill.self = self.source[whole.start..dot];
+        if (whole.start > 0 and std.mem.findScalar(u8, "?!<", self.source[whole.start - 1]) != null) return null;
+        const own = self.span(rw.self orelse return null);
+        if (own.start < whole.start or own.end > rw.name) return null;
+        const gap = self.source[own.end..rw.name];
+        const dot = std.mem.findScalarLast(u8, gap, '.') orelse return null;
+        for (gap, 0..) |c, k| if (k != dot and !isSpaceByte(c) and (c != ')' or k > dot)) return null;
+        var end = own.end + dot;
+        while (end > own.end and isSpaceByte(self.source[end - 1])) end -= 1;
+        fill.self = self.source[whole.start..end];
         const text = try fixits.render(a, row.new, row, fill);
         const shown = if (needsParens(self.source, whole, row.binds)) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
         return .{ .start = whole.start, .end = whole.end, .text = shown };
     }
 
     /// The edit that adds `use` of module `row.new` to the file `pos` is
-    /// in: after its last `use` at the margin, or before its first line
-    /// of code when it has none.
+    /// in: after its last `use` at the margin, or, when it has none,
+    /// before its first line of code and the comment lines just above
+    /// it (the code's doc), past a `#!` line. A file whose lines end
+    /// `\r\n` gets one so ended.
     fn useEdit(self: *SemContext, row: *const fixits.Row, pos: u32) std.mem.Allocator.Error!?diag.Edit {
         const file = (diag.File{ .source = self.source, .path = "", .parts = self.parts }).locate(pos);
         const text = file.text;
+        const eol: []const u8 = if (std.mem.find(u8, text, "\r\n") != null) "\r\n" else "\n";
         var after_use: ?usize = null;
         var first_code: ?usize = null;
+        // Where the comment lines just above the line being read start.
+        var doc: ?usize = null;
         var i: usize = 0;
         while (i < text.len) {
             const nl = std.mem.findScalarPos(u8, text, i, '\n') orelse text.len;
             const line = text[i..nl];
+            const end = if (nl > i and text[nl - 1] == '\r') nl - 1 else nl;
             if (std.mem.startsWith(u8, line, "use ")) {
-                after_use = nl;
-            } else if (first_code == null and line.len > 0 and line[0] != '#' and !isSpaceByte(line[0])) first_code = i;
+                after_use = end;
+            } else if (first_code == null and !(i == 0 and std.mem.startsWith(u8, line, "#!"))) {
+                if (line.len > 0 and line[0] == '#') {
+                    if (doc == null) doc = i;
+                } else if (line.len > 0 and !isSpaceByte(line[0])) {
+                    first_code = doc orelse i;
+                } else doc = null;
+            }
             i = nl + 1;
         }
         const a = self.arena.allocator();
         if (after_use) |end| {
             const at: u32 = @intCast(file.start + end);
-            return .{ .start = at, .end = at, .text = try std.mem.concat(a, u8, &.{ "\nuse ", row.new }) };
+            return .{ .start = at, .end = at, .text = try std.mem.concat(a, u8, &.{ eol, "use ", row.new }) };
         }
-        const at: u32 = @intCast(file.start + (first_code orelse 0));
-        return .{ .start = at, .end = at, .text = try std.mem.concat(a, u8, &.{ "use ", row.new, "\n\n" }) };
+        const at: u32 = @intCast(file.start + (first_code orelse text.len));
+        return .{ .start = at, .end = at, .text = try std.mem.concat(a, u8, &.{ "use ", row.new, eol, eol }) };
     }
 
     /// Give the error at index `n` the fix of the lexer's error `e`,
@@ -6566,11 +6591,13 @@ pub const CheckOptions = struct {
 threadlocal var checking: ?*const SemContext = null;
 
 /// What a rewrite's fix writes over (`SemContext.errRewrite`): `node`,
-/// whose span it replaces; `name`, where the member's name starts, after
-/// the self; and the call's arguments.
+/// whose span it replaces; `name`, where the member's name starts;
+/// `self`, the member's object, which a template that writes the self
+/// again needs; and the call's arguments.
 pub const Rewrite = struct {
     node: Sexp,
     name: u32,
+    self: ?Sexp = null,
     args: []const Sexp = &.{},
 };
 
