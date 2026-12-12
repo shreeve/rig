@@ -501,9 +501,56 @@ fix "shared.Map.put_new", "added = (!m).put_if_absent(1, 2)"
   b: Bool = added
   print(b)
 
+# The built-in tables' methods in other languages
+
+fix "Map.insert", "!m.put(1, 2)", prints: "2"
+  m = Map[Int, Int]()
+  !m.insert(1, 2)
+  print(m.get(1) ?? 0)
+
+fix "HashMap.insert", "!m.put(1, 2)", prints: "2"
+  m = HashMap[Int, Int]()
+  !m.insert(1, 2)
+  print(m.get(1) ?? 0)
+
+fix "Map.contains_key", "b = m.has(1)", prints: "true"
+  m = Map[Int, Int]()
+  !m.put(1, 2)
+  b = m.contains_key(1)
+  k: Bool = b
+  print(k)
+
+fix "HashMap.contains_key", "b = m.has(1)", prints: "true"
+  m = HashMap[Int, Int]()
+  !m.put(1, 2)
+  b = m.contains_key(1)
+  k: Bool = b
+  print(k)
+
+fix "Map.setdefault", "v = !m.ensure(1, 2)"
+  m = Map[Int, Int]()
+  v = !m.setdefault(1, 2)
+  print(v)
+
+fix "HashMap.setdefault", "v = !m.ensure(1, 2)"
+  m = HashMap[Int, Int]()
+  v = !m.setdefault(1, 2)
+  print(v)
+
+fix "Map.entry", "v = !m.ensure(1, 2)"
+  m = Map[Int, Int]()
+  v = !m.entry(1).or_insert(2)
+  print(v)
+
+fix "HashMap.entry", "v = !m.ensure(1, 2)"
+  m = HashMap[Int, Int]()
+  v = !m.entry(1).or_insert(2)
+  print(v)
+
 # std.math
 
-fix "math.powf", "print(math.pow(2.0, -1.0))"
+# `powf` took Floats, so its Int arguments were Floats: each is made one.
+fix "math.powf", "print(math.pow(Float(2), Float(-1)))", resolved: false, prints: "0.5"
   print(math.powf(2, -1))
 
 fix "math.max", "print(max(1, 2))"
@@ -570,9 +617,129 @@ fix "List.length", "print(xs.len)"
   xs = List[Int]([1, 2, 3])
   print(xs.length())
 
-fix "habit.len_call", "print(xs.len)"
+fix "habit.len_call", "print(xs.len, s.len, m.len)", resolved: false, prints: "3 2 0"
   xs = [1, 2, 3]
-  print(xs.len())
+  s = String("ab")
+  m = Map[Int, Int]()
+  print(xs.len(), s.len, m.len)
+
+# Other languages' methods, on the types the compiler implements. A
+# rename is checked as its new name, unless the new name is a method the
+# prelude declares (`s.trim()`), which is checked as written; a rewrite
+# (`x.unwrap()`) never is. Each exact fix keeps the meaning, and prints
+# what the old spelling meant.
+
+fix "habit.append", "!xs.push(3)", prints: "[1, 2, 3]"
+  xs = List[Int]([1, 2])
+  !xs.append(3)
+  print(xs)
+
+fix "habit.prepend", "!xs.insert(0, 0)", resolved: false, prints: "[0, 1, 2]"
+  xs = List[Int]([1, 2])
+  !xs.prepend(0)
+  print(xs)
+
+fix "habit.delete_at", "y = !xs.remove(0)", prints: "1 [2]"
+  xs = List[Int]([1, 2])
+  y = !xs.delete_at(0)
+  k: Int = y
+  print(k, xs)
+
+fix "habit.push_str", "!s.add(\"c\")", prints: "abc"
+  s = String("ab")
+  !s.push_str("c")
+  print(s)
+
+fix "habit.strip", "print(s.trim())", resolved: false, prints: "a b"
+  s = String(" a b ")
+  print(s.strip())
+
+fix "habit.startswith", "print(s.starts_with(\"a\"))", resolved: false, prints: "true"
+  s = "ab"
+  print(s.startswith("a"))
+
+fix "habit.endswith", "print(s.ends_with(\"b\"))", resolved: false, prints: "true"
+  s = "ab"
+  print(s.endswith("b"))
+
+fix "habit.upper", "print(s.ascii_upper())"
+  s = "ab"
+  print(s.upper())
+
+fix "habit.lower", "print(s.ascii_lower())"
+  s = "AB"
+  print(s.lower())
+
+fix "habit.chomp", "print(s.trim_end())"
+  s = "ab\n"
+  print(s.chomp())
+
+fix "habit.chop", "print(s[0..1])"
+  s = "ab"
+  print(s.chop())
+
+fix "habit.unwrap", "print(x ?? panic(\"unwrap\"))", resolved: false, prints: "3"
+  x: Int? = 3
+  print(x.unwrap())
+
+fix "habit.expect", "print((x ?? panic(\"m\")) + 1)", resolved: false, prints: "4"
+  x: Int? = 3
+  print(x.expect("m") + 1)
+
+fix "habit.unwrap_or", "n = y ?? 4", resolved: false, prints: "3 4"
+  x: Int? = 3
+  y: Int? = none
+  n = y.unwrap_or(4)
+  print(x ?? 0, n)
+
+fix "habit.is_some", "if not (x != none)", resolved: false, prints: "some"
+  x: Int? = 3
+  if not x.is_some()
+    print("none")
+  else
+    print("some")
+
+fix "habit.is_none", "b = x == none and true", resolved: false, prints: "false"
+  x: Int? = 3
+  b = x.is_none() and true
+  print(b)
+
+fix "habit.map", "if x as v\n  print(v + 1)"
+  x: Int? = 3
+  print(x.map(|v| v + 1))
+
+fix "habit.and_then", "print(x ?? 0)"
+  x: Int? = 3
+  print(x.and_then(|v| v))
+
+fix "habit.ok", "n: Int? = text.parse_int(\"3\") catch none"
+  n: Int? = text.parse_int("3").ok()
+  print(n ?? 0)
+
+fix "habit.is_ok", "ok = text.parse_int(\"3\") catch 0"
+  ok = text.parse_int("3").is_ok()
+  print(ok)
+
+fix "habit.map_err", "n = text.parse_int(\"3\") catch |e| 0"
+  n = text.parse_int("3").map_err(|e| e)
+  print(n)
+
+fix "habit.to_float", "f = Float(n) / 2.0", resolved: false, prints: "1.5"
+  n = 3
+  f = n.to_float() / 2.0
+  print(f)
+
+fix "habit.to_string", "print(String(n), String(b), String(s))", resolved: false, prints: "3 true ab"
+  n = 3
+  b = true
+  s = "ab"
+  print(n.to_string(), String(b), String(s))
+
+fix "habit.to_s", "t = String(n)", resolved: false, prints: "12"
+  n = 12
+  t = n.to_s
+  k: String = <t
+  print(k)
 
 fix "Float.to_bits", "b = 1.5.bits()"
   b = 1.5.to_bits()
@@ -581,6 +748,24 @@ fix "Float.to_bits", "b = 1.5.bits()"
 
 fix "habit.byte_method", "print(U8(' ').is_ascii_space())"
   print(' '.is_ascii_space())
+
+# Another language's forms the checker meets
+
+fix "habit.map_index", "print(m.get(1) ?? 0)"
+  m = Map[Int, Int]()
+  print(m[1])
+
+fix "habit.negative_index", "print(a[a.len - 1])"
+  a: [3]Int = [1, 2, 3]
+  print(a[-1])
+
+fix "habit.tuple_index", "print(p.a)"
+  obj Pair
+    a: Int
+    b: Int
+
+  p = Pair(a: 1, b: 2)
+  print(p.0)
 
 # Types another language names, or std once declared bare
 

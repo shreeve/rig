@@ -909,8 +909,10 @@ checkFixesApply = (c) ->
     after = JSON.parse(a.out)
     rmSync(out, { recursive: true, force: true })
     shown = "the fix #{f.rule} (#{rel}:#{f.line}) applied alone"
-    again = after.fixes.find((g) -> g.rule is f.rule and relOf(g.file, out) is rel and g.line is line)
-    throw Error.new("#{shown} leaves its error: #{again.message}") if again?
+    # Its error is gone: the line holds fewer errors of its rule and text
+    # (one line may hold several, `v.len(), s.len()`).
+    same = (doc, base) -> doc.fixes.filter((g) -> g.rule is f.rule and g.message is f.message and relOf(g.file, base) is rel and g.line is line).length
+    throw Error.new("#{shown} leaves its error: #{f.message}") unless same(after, out) < same(d, home)
     was = errorsOn(d, home, rel, line)
     fresh = errorsOn(after, out, rel, line).filter((m) -> not was.includes(m))
     # Where the check went on as the new spelling, the fix made changes
@@ -931,13 +933,17 @@ checkFixesApply = (c) ->
 
 # A `fix` case, named for a rule of the fix-it table (src/fixits.zig):
 # its body holds the old spelling, and `rig check --fixes=json` reports
-# exactly one error, which carries the rule's fix. An exact fix is
+# exactly one error, which carries the rule's fix. An exact rename is
 # resolved (unless the case says `resolved: false`): the check went on
 # as the new spelling, so a later line that uses the result as the new
-# spelling's type draws no error. Its edits,
-# applied, make the line the error is on read AFTER; a suggestion makes
+# spelling's type draws no error; an exact rewrite, or an added `use`,
+# never is, and its case says so. Its edits,
+# applied, make the line the error is on read AFTER (the line it moved
+# to, when an edit above it adds lines); a suggestion makes
 # no edit, and AFTER is what the writer would put in that line's place.
-# Either way, the program with AFTER there checks clean.
+# Either way, the program with AFTER there checks clean, and with
+# `prints: "TEXT"` it runs clean and prints TEXT: the meaning the old
+# spelling had, kept.
 checkFix = (c) ->
   throw Error.new('a `fix` case gives the line after the fix') unless c.args.length is 1
   want = printed(c.args[0])
@@ -958,11 +964,18 @@ checkFix = (c) ->
     unresolved = String(c.opts.resolved) is 'false'
     throw Error.new('the check did not go on as the new spelling (an exact fix is resolved)') unless f.resolved or unresolved
     throw Error.new('the fix is resolved, where the case says it is not') if f.resolved and unresolved
+    # The line the error is on starts at `at`; each edit before it moves
+    # it by the lines the edit adds.
+    at = bytes.toString('utf8').split('\n').slice(0, f.line - 1).reduce(((n, l) -> n + Buffer.byteLength(l) + 1), 0)
+    moved = 0
+    newlines = (t) -> t.split('\n').length - 1
     for e in f.edits.slice().sort((a, b) -> b.start - a.start)
       throw Error.new("an edit is in another file, #{e.file}") unless resolve(root, e.file) is resolve(c.path) or e.file.endsWith(basename(c.path))
+      moved += newlines(e.text) - newlines(bytes.subarray(e.start, e.end).toString('utf8')) if e.end <= at
       bytes = Buffer.concat([bytes.subarray(0, e.start), Buffer.from(e.text), bytes.subarray(e.end)])
     lines = bytes.toString('utf8').split('\n')
-    throw Error.new("the fix makes the line `#{lines[f.line - 1].trim()}`, not `#{want.trim()}`") unless lines[f.line - 1].trim() is want.trim()
+    shown = lines[f.line - 1 + moved] ?? ''
+    throw Error.new("the fix makes the line `#{shown.trim()}`, not `#{want.trim()}`") unless shown.trim() is want.trim()
   else
     throw Error.new('a suggestion makes an edit') if f.edits.length > 0
     lines = bytes.toString('utf8').split('\n')
@@ -972,6 +985,11 @@ checkFix = (c) ->
   put(fixed, lines.join('\n'))
   r = run([rig, 'check', fixed], {}, 120)
   throw Error.new("the program fixed does not check: #{firstLine(r.err + r.out)}") unless r.code is 0
+  return unless c.opts.prints?
+  r = run([rig, 'run', fixed], { RIG_SANITIZE: '1', RIG_OUT_DIR: fixed + '.debug' }, Number(c.opts.timeout ?? 120))
+  throw Error.new("the program fixed #{r.ended}") unless r.code?
+  throw Error.new("the program fixed does not run clean: #{firstLine(r.err)}") unless r.code is 0 and not /memory leak detected|rig: (use of freed memory|access past the end|double free)/.test(r.err)
+  throw Error.new("the program fixed prints #{JSON.stringify(r.out.trimEnd())}, not #{JSON.stringify(c.opts.prints)}") unless r.out.trimEnd() is c.opts.prints
 
 checkCode = (c) ->
   throw Error.new('a `code` case gives the Zig it must emit') unless c.args.length > 0

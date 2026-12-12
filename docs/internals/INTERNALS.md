@@ -3085,14 +3085,68 @@ failed and the spelling it looked up (`.member`, the module
 own that declares no `put_new` matches no row; for an exact row the
 new spelling; and `says`, the end of the error's message, whose
 `{alias}` and `{self}` the site fills in (`f.FileError`: "it is
-`f.Error`"). A comptime block checks the table as it builds: unique ids
-and keys, and an exact row's new spelling an identifier.
+`f.Error`"). Which placeholders a row may name its site decides
+(`fixits.fills`): a std type's member, a name, an API, and an operator
+print `says` as it is. A method or member of a type the compiler
+implements (`.method`, `.field`) is keyed by a `fixits.Receiver`, a
+written set of the built-in types (`List`, `String`, `Text`,
+`Optional`, `Fallible`, `Int`, `Float`, `Shown`, `Sized`), which
+`calls.receives` sorts a self's type into, asked narrowest first
+(`calls.builtinRow`). A comptime block checks the table as it builds:
+unique ids and keys, an exact rename's new spelling an identifier, a
+rewrite's template naming only what a rewrite fills in, a method row's
+owner a `Receiver`, and no `says` naming a placeholder its site prints
+as written.
 
-An **exact** row keeps the meaning, so a script may apply its fix: the
-old leaf renamed to the new. A **suggestion** explains, and the writer
+An **exact** row keeps the meaning, so a script may apply its fix. Its
+`shape` says how the fix is made: `rename`, the old leaf renamed to the
+new; `rewrite`, the node written again from a template of its self and
+arguments (`x.unwrap()` to `x ?? panic("unwrap")`, `n.to_string()` to
+`String(n)`, `math.powf(2, -1)` to `math.pow(Float(2), Float(-1))`), by
+`SemContext.errRewrite` over the node the site passes; or
+`insert_use`, a `use` of the module added after the file's last `use`
+(`text.count(s, x)` with no `use std.text`), or, in a file with none,
+above its first code and that code's doc comment, with the file's line
+ending; `--fixes=json` writes an edit two errors share once, with the
+first. A module imported under another name makes the fix a suggestion
+to write that name (`t.count`). A template's `{self}` is the self as
+written, sigil and all, so it is read once and the same way; one that
+starts `{self}.` writes over only the name and what follows
+(`xs.prepend(0)` to `xs.insert(0, 0)`, `xs.len()` to `xs.len`). The
+self's text runs from the node's start to the `.`, and with anything
+but spaces and closing parentheses after the self's own node there (a
+comment before a leading-dot call), or a sigil on the call
+(`?p.unwrap()`), the fix is a suggestion. A self in parentheses goes
+into a template's parentheses without them: `(<q).to_string()` gives
+`String(<q)`. A template that binds more loosely than a call (`??`,
+`==`) is parenthesized unless the code on each side of it takes any
+value there (`sema.needsParens`): `print(x.unwrap())` gives
+`print(x ?? panic("unwrap"))`, and `x.unwrap() + 1` gives
+`(x ?? panic("unwrap")) + 1`. A template that puts an argument after
+`??` reads it only when the self is `none`, so its fix is exact only
+for a literal argument (`calls.rewriteKind`). `??` moves the value out
+of an optional place that does not copy (`o: String?`), so
+`o.unwrap()` there is a suggestion, and exact on a call's result or a
+value that copies (`calls.fixKind`); so is an index the other language
+counts from the end, `xs.delete_at(-1)` (`Row.index`). A call whose arguments
+are not as many as the template takes, or are named, gets the fix as a
+suggestion. A rewrite or an added `use` is not resolved, and its node
+is poisoned. A **suggestion** explains, and the writer
 chooses; it carries no edit. Rows with no spelling to look up are
 `.computed`: the checker decides where one fires (a byte's method on
-text, `' '.is_ascii_space()`) and fills in its text.
+text, `' '.is_ascii_space()`; a Map read as `m[k]`; a negative index of
+an array; the parser's `pair.0`, `rig.Habit`) and fills in its text.
+A failure another language handles with a method, `f().ok()`, is
+reported once, at the call that is not handled, with that fix
+(`calls.fallibleHabit`).
+
+Two gaps are known. After a rename the check goes on as (`xs.append(3)`
+as `push`), a later error about the call quotes the source, so it
+writes the old spelling: "write `!xs.append(3)`". And the placeholder
+check holds `says` to what its site fills in, but two sites print a
+row's `says` as it is, the List `length` error and the parser's
+`rig.Habit.says`, so a `{self}` added there would pass the check and
+print as written.
 
 The site that fails a lookup asks the table only then
 (`fixits.member`, `fixits.find`), so a clean check never does, and
@@ -3132,8 +3186,12 @@ word of another language reads as Rig's once it is reported unbound
 (`expr.renamedWord`, `SemContext.markResolved`: `println(x)` is
 checked as `print(x)`), so a name that is bound costs nothing more. A
 word whose new spelling is a literal (`nil`, `None`, `True`) is not
-resolved: the leaf keeps its text, which the checks that test a leaf
-for `none` or a literal (`sema.isNoneLeaf`, a module constant's) read,
+resolved, nor is a method renamed to a name the prelude declares on a
+built-in type (`s.strip()` to `s.trim()`): such a call is checked by
+writing its statement again from the name as written
+(`calls.preludeMethod`). A literal word is not resolved because the
+leaf keeps its text, which the checks that test a leaf for `none` or
+a literal (`sema.isNoneLeaf`, a module constant's) read,
 so they would report errors the new spelling does not have. A module's
 member is read as its new name wherever the check looks it up
 (`SemContext.foreignMember`, through `renamedMember`: `K = math.PI *

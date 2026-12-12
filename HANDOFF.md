@@ -125,9 +125,9 @@ A new session, human or agent, takes these steps in order:
   check --fixes=json`, and resolution (an old spelling checks on as the
   new one, and a `fixed` module's importers are checked, so one run
   gives every fix) are built (docs/internals/INTERNALS.md, "Fix-its").
-  Next, in order: the habit rows and the 0.7 did-you-means; and
-  `tools/migrate-0.7.py`, which applies the exact fixes until none is
-  left.
+  The habit rows (another language's methods on built-in types, a
+  module named with no `use`, `pair.0`) are built, and
+  `tools/migrate-0.7.py` applies the exact fixes until none is left.
 
 Nothing else is on a branch. Decided and not built:
 

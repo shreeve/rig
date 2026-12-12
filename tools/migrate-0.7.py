@@ -918,7 +918,11 @@ def fix_round(tree, rig, jobs, scratch, rnd):
     for root, doc in zip(roots, results):
         for fx in doc.get("fixes", []):
             w, _ = where(root, fx)
-            if fx.get("kind") != "exact" or not fx.get("edits"):
+            # An exact fix with no edits is made by an earlier fix's,
+            # which `rig check --fixes=json` writes once.
+            if fx.get("kind") == "exact" and not fx.get("edits"):
+                continue
+            if fx.get("kind") != "exact":
                 left.append(("MANUAL", w, fx["message"]))
                 continue
             mapped = []

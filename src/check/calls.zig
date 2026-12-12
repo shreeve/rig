@@ -140,7 +140,10 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
         } else {
             var near: sema.Suggest = .{ .name = field };
             try builtinMembers(self, obj_ty, peeled, .field, &near);
-            try self.err(pos, "type `{s}` has no field `{s}`{s}", .{ try self.tyName(obj_ty), field, try near.hint(self.ctx.arena.allocator()) });
+            if (builtinRowAt(self, .field, obj_ty, field)) |row| {
+                const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), .old = field });
+                try self.ctx.errRewrite(pos, row, row.kind, .{ .node = e, .name = pos, .self = obj }, "type `{s}` has no field `{s}`{s}", .{ try self.tyName(obj_ty), field, says });
+            } else try self.err(pos, "type `{s}` has no field `{s}`{s}", .{ try self.tyName(obj_ty), field, try near.hint(self.ctx.arena.allocator()) });
         }
         return self.t().invalid_id;
     };
@@ -442,11 +445,120 @@ fn byteHint(self: *Checker, obj: Sexp, peeled: TypeId, method: []const u8) Error
     return .{ .row = row, .says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), .old = method }) };
 }
 
-/// The fix-it row of a float's method the compiler gave up, for the end
-/// of the "no method" error.
-fn floatRenamed(self: *Checker, peeled: TypeId, method: []const u8) ?*const fixits.Row {
-    const float = peeled == self.t().float_literal_id or self.ctx.types.get(peeled) == .float;
-    return if (float) fixits.find(.method, "", "Float", method) else null;
+/// The fix-it row of `name`, a method (or, at `site` `.field`, a member
+/// read with no call) that `obj_ty`, a type the compiler implements, does
+/// not have: the row of the first `fixits.Receiver` the type is one of
+/// that has one. Asked only once the lookup failed.
+pub fn builtinRow(self: *Checker, obj_ty: TypeId, name: []const u8) ?*const fixits.Row {
+    return builtinRowAt(self, .method, obj_ty, name);
+}
+
+pub fn builtinRowAt(self: *Checker, site: fixits.Site, obj_ty: TypeId, name: []const u8) ?*const fixits.Row {
+    const peeled = sema.unwrapAccess(self.ctx, obj_ty);
+    inline for (comptime std.enums.values(fixits.Receiver)) |r| {
+        if (receives(self, peeled, r)) if (fixits.find(site, "", @tagName(r), name)) |row| return row;
+    }
+    return null;
+}
+
+/// Whether `ty`, with its views peeled, is one of receiver set `r`.
+pub fn receives(self: *Checker, ty: TypeId, r: fixits.Receiver) bool {
+    return switch (r) {
+        .List => sema.listElem(self.ctx, ty) != null,
+        .String => self.ctx.types.get(ty) == .string,
+        .Text => switch (self.ctx.types.get(ty)) {
+            .string, .string_view, .static => true,
+            else => false,
+        },
+        .Optional => self.ctx.types.get(ty) == .optional,
+        .Fallible => self.ctx.types.get(ty) == .fallible,
+        .Float => sema.isFloatType(self.ctx, ty),
+        .Int => sema.isInteger(self.ctx, ty),
+        .Shown => ty == self.t().bool_id or receives(self, ty, .Float) or receives(self, ty, .Int) or receives(self, ty, .Text),
+        .Sized => receives(self, ty, .List) or receives(self, ty, .Text) or switch (self.ctx.types.get(ty)) {
+            .array, .slice => true,
+            else => false,
+        },
+    };
+}
+
+/// The call whose callee is `callee`, the member being checked: the
+/// node a rewrite writes over. Null where the call reaches the member
+/// some other way (`x.f[T](...)`).
+pub fn callOf(self: *Checker, callee: Sexp) ?Sexp {
+    const c = self.expect.current_call orelse return null;
+    return if (CompatCheck.sameNode(ir.Call.callee(c), callee)) c else null;
+}
+
+/// `obj.method(args)`, which `obj_ty` does not have, reported with its
+/// fix-it row `row`: `head` and then the row's text. An exact rename
+/// is checked again as its new name (`resolving` keeps that to once), so
+/// the call is typed as the new method's; a rewrite carries the call it
+/// writes again, and the call is skipped, as for a suggestion.
+fn reportRow(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, row: *const fixits.Row, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool, head: []const u8) Error!TypeId {
+    const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), .old = row.old });
+    // A failure the call before it does not handle is reported there,
+    // with this fix (`fallibleHabit`).
+    if (self.ctx.types.get(sema.unwrapAccess(self.ctx, obj_ty)) == .fallible and obj.isKind(.call) and self.ctx.hasFixAt(row.id, self.startOf(ir.Call.callee(obj)))) return skipCall(self, args);
+    const kind = fixKind(self, row, obj, obj_ty, args);
+    if (kind == .exact and resolves(self, row, resolving)) {
+        try self.errFixed(pos, row, "{s}{s}", .{ head, says });
+        return methodOn(self, callee, obj, obj_ty, row.new, pos, args, ct, true);
+    }
+    if (row.shape == .rewrite) if (callOf(self, callee)) |call| {
+        try self.ctx.errRewrite(pos, row, kind, .{ .node = call, .name = pos, .self = obj, .args = args }, "{s}{s}", .{ head, says });
+        return skipCall(self, args);
+    };
+    try self.ctx.errFixAs(pos, row, kind, "{s}{s}", .{ head, says });
+    return skipCall(self, args);
+}
+
+/// The kind of `row`'s fix at `obj.method(args)`: a suggestion where the
+/// exact one would not keep the meaning or would not compile. An index
+/// the other language counts from the end (`xs.delete_at(-1)`) is one;
+/// so is a rewrite that takes the value out of an optional with `??`
+/// (`o.unwrap()`, `o ?? panic("unwrap")`) when the optional is a place
+/// whose value does not copy, which `??` would move out of.
+fn fixKind(self: *Checker, row: *const fixits.Row, obj: Sexp, obj_ty: TypeId, args: []const Sexp) fixits.Kind {
+    if (row.kind != .exact) return row.kind;
+    if (row.index and args.len > 0) if (ExprCheck.constInt(self, args[0])) |i| if (i < 0) return .suggestion;
+    if (row.shape == .rewrite and row.binds == .fallback and !CompatCheck.stripSigil(obj).isKind(.call) and
+        sema.copies(self.ctx, sema.unwrapAccess(self.ctx, obj_ty)) != .yes) return .suggestion;
+    return rewriteKind(self, row, args);
+}
+
+/// Whether the method check goes on as `row`'s new name: an exact
+/// rename, once (`resolving`), to a name no method the prelude declares
+/// has. Such a method is checked by writing the statement again from the
+/// name as written (`preludeMethod`), so it is not checked as the new one.
+fn resolves(self: *Checker, row: *const fixits.Row, resolving: bool) bool {
+    if (row.kind != .exact or row.shape != .rename or resolving) return false;
+    const p = self.ctx.parser orelse return true;
+    const names = p.prelude_methods orelse return true;
+    return !names.contains(row.new);
+}
+
+/// The kind of rewrite `row`'s fix at a call with `args`: a template
+/// that puts an argument after `??` reads it only when the self is
+/// `none`, so it keeps the meaning only where reading the argument does
+/// nothing, a literal; elsewhere the fix is a suggestion.
+pub fn rewriteKind(self: *Checker, row: *const fixits.Row, args: []const Sexp) fixits.Kind {
+    if (row.kind != .exact) return row.kind;
+    if (std.mem.find(u8, row.new, "?? ") == null) return .exact;
+    for (args) |a| if (!plainLiteral(self, a)) return .suggestion;
+    return .exact;
+}
+
+/// Whether `node` is a literal: a number, text, a byte, `true`, `false`,
+/// or `none`, or a number negated.
+fn plainLiteral(self: *Checker, node: Sexp) bool {
+    if (node.isKind(.neg)) return plainLiteral(self, ir.Neg.operand(node));
+    if (node != .src) return false;
+    const t = self.text(node);
+    if (t.len == 0) return false;
+    if (std.ascii.isDigit(t[0]) or t[0] == '"' or t[0] == '\'') return true;
+    for ([_][]const u8{ "true", "false", "none" }) |w| if (std.mem.eql(u8, t, w)) return true;
+    return false;
 }
 
 fn methodHint(self: *Checker, obj: Sexp, near: sema.Suggest) Error![]const u8 {
@@ -1065,6 +1177,16 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
             used = r.row.new;
             break :found asForeign(r.found);
         }
+        // A member the table writes again, `math.powf(2, -1)`, is
+        // rewritten over the call that names it.
+        if (hint.row) |r| if (r.shape == .rewrite) if (self.expect.current_call) |c| {
+            const callee = ir.Call.callee(c);
+            if (callee.isKind(.member) and srcPos(ir.Member.name(callee), 0) == pos) {
+                const args = ir.Call.args(c);
+                try self.ctx.errRewrite(pos, r, rewriteKind(self, r, args), .{ .node = c, .name = pos, .args = args }, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
+                return null;
+            }
+        };
         try self.errFix(pos, hint.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
         return null;
     };
@@ -1144,7 +1266,10 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
             // A known length is part of the type, so a constant index
             // is checked now.
             if (sema.arrayLen(self.ctx, a)) |n| if (ExprCheck.constInt(self, index)) |i| if (i < 0 or i >= n) {
-                try self.errAt(index, "index `{d}` is out of bounds for an array of length {d}", .{ i, n });
+                if (i < 0) {
+                    const row = comptime fixits.byId("habit.negative_index");
+                    try self.ctx.errAtFix(index, row, "index `{d}` is out of bounds for an array of length {d}{s}", .{ i, n, try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, object) }) });
+                } else try self.errAt(index, "index `{d}` is out of bounds for an array of length {d}", .{ i, n });
             };
             return a.elem;
         },
@@ -1258,7 +1383,7 @@ pub fn hashFix(self: *Checker, e: Sexp, obj_ty: TypeId, idx_ty: TypeId) Error!bo
         .write_view => try alloc.print("`if !{s}.edit({s}) as v`", .{ m, k_text }),
         .read => if (numeric) try alloc.print("`{s}.get({s}) ?? {s}`", .{ m, k_text, zero }) else try alloc.print("`if {s}.get({s}) as v`", .{ m, k_text }),
     };
-    try self.errAt(object, "{s}{s}: {s}", .{ head, what, fix });
+    try self.ctx.errAtFixAs(object, comptime fixits.byId("habit.map_index"), .suggestion, "{s}{s}: {s}", .{ head, what, fix });
     return true;
 }
 
@@ -1602,6 +1727,16 @@ pub fn inlineResult(self: *Checker, callee: Sexp, ty: TypeId) Error!TypeId {
     return named;
 }
 
+/// The fix-it row of another language's way of handling a failure,
+/// `f().ok()`, when `call`, which can fail and is not handled, is the
+/// self of `member`, the member call being checked: its error carries
+/// the row's fix, and the method's own lookup reports nothing more.
+fn fallibleHabit(self: *Checker, call: Sexp, member: ?Sexp) ?*const fixits.Row {
+    const m = member orelse return null;
+    if (!m.isKind(.member) or !CompatCheck.sameNode(ir.Member.object(m), call)) return null;
+    return fixits.find(.method, "", @tagName(fixits.Receiver.Fallible), self.text(ir.Member.name(m)));
+}
+
 /// A call whose type is `T!` must be the operand of `!` or `catch`:
 /// the failure path is never implicit.
 pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
@@ -1651,7 +1786,10 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     } else if (!handled and self.ctx.types.get(ty) == .fallible) {
         const callee = ir.Call.callee(node);
         const name = try StdFormCheck.calleeName(self, callee);
-        try self.errAt(callee, "fallible call to `{s}` must be wrapped with `!` (propagate) or `catch` (handle)", .{name});
+        if (fallibleHabit(self, node, saved_callee)) |row| {
+            const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = sourceText(self, node), .old = row.old });
+            try self.errAtFix(callee, row, "fallible call to `{s}` must be wrapped with `!` (propagate) or `catch` (handle){s}", .{ name, says });
+        } else try self.errAt(callee, "fallible call to `{s}` must be wrapped with `!` (propagate) or `catch` (handle)", .{name});
         if (CompatCheck.sameNode(self.expect.maker_runtime.call, node)) {
             if (self.expect.maker_runtime.literal)
                 try self.noteAt(self.expect.maker_runtime.arg, "`{s}` is not a plain string literal, so `{s}` can fail as the program runs; with a plain string literal it is checked as Rig compiles", .{ try ViewCheck.plainText(self, self.expect.maker_runtime.arg), try ViewCheck.plainText(self, node) })
@@ -4618,7 +4756,10 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
 
     const peeled = sema.unwrapAccess(self.ctx, obj_ty);
     switch (self.ctx.types.get(peeled)) {
-        .optional => return badCall(self, args, pos, "cannot call `{s}` on optional `{s}`; take the value out first with `x ?? fallback`", .{ method, try self.tyName(peeled) }),
+        .optional => {
+            if (builtinRow(self, obj_ty, method)) |r| return reportRow(self, callee, obj, obj_ty, r, pos, args, ct, resolving, try self.ctx.arena.allocator().print("cannot call `{s}` on optional `{s}`", .{ method, try self.tyName(peeled) }));
+            return badCall(self, args, pos, "cannot call `{s}` on optional `{s}`; take the value out first with `x ?? fallback`", .{ method, try self.tyName(peeled) });
+        },
         .type_var => |param| return StdFormCheck.typeParamCall(self, callee, obj, obj_ty, peeled, self.ctx.localSym(param), method, pos, args, ct),
         .api_object => |o| return StdFormCheck.objectCall(self, callee, obj, obj_ty, o, null, method, pos, args, ct, false),
         else => {},
@@ -4671,20 +4812,21 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
             }
             // A data field is read, not called: `m.len`, not `m.len()`.
             if (!self.isPoison(ty)) {
-                try self.err(pos, "`{s}` is a field of `{s}`, not a method: write `{s}`", .{ method, try self.tyName(peeled), try sema.memberText(self.ctx.arena.allocator(), try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method) });
+                const head = "`{s}` is a field of `{s}`, not a method: write `{s}`";
+                const head_args = .{ method, try self.tyName(peeled), try sema.memberText(self.ctx.arena.allocator(), try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method) };
+                const len_row = comptime fixits.byId("habit.len_call");
+                if (std.mem.eql(u8, method, "len") and callOf(self, callee) != null) {
+                    try self.ctx.errRewrite(pos, len_row, len_row.kind, .{ .node = callOf(self, callee).?, .name = pos, .args = args }, head, head_args);
+                } else try self.err(pos, head, head_args);
                 return skipCall(self, args);
             }
         }
-        const has_len = sema.listElem(self.ctx, peeled) != null or switch (self.ctx.types.get(peeled)) {
-            .string_view, .static, .array, .slice => true,
-            else => false,
-        };
         if (sema.listElem(self.ctx, peeled) != null and std.mem.eql(u8, method, "length")) {
             const row = fixits.find(.method, "", "List", method).?;
             try self.errFix(pos, row, "a List has no `length()`{s}", .{row.says});
-        } else if (has_len and std.mem.eql(u8, method, "len")) {
-            const row = fixits.find(.method, "", "", method).?;
-            try self.errFix(pos, row, "no method `len` on type `{s}`{s}", .{ try self.tyName(peeled), try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)) }) });
+        } else if (std.mem.eql(u8, method, "len") and receives(self, peeled, .Sized)) {
+            const row = comptime fixits.byId("habit.len_call");
+            return reportRow(self, callee, obj, obj_ty, row, pos, args, ct, resolving, try self.ctx.arena.allocator().print("no method `len` on type `{s}`", .{try self.tyName(peeled)}));
         } else if (sema.chanValue(self.ctx, peeled) != null and (std.mem.eql(u8, method, "on_recv") or std.mem.eql(u8, method, "on_send"))) {
             try self.err(pos, "`{s}` makes an arm of `task.select`, and stands only as one of its arguments: `task.select(name: !{s}.{s}(...), ...)`", .{ method, try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), method });
         } else if (sema.isTask(self.ctx, peeled) and std.mem.eql(u8, method, "on_end")) {
@@ -4695,27 +4837,23 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
             const sym = decl.symbol();
             var near = ExprCheck.memberSuggest(sym.fields orelse &.{}, method, .method);
             try builtinMembers(self, obj_ty, peeled, .method, &near);
-            const row = sema.stdRow(decl.ctx, sym.name, method) orelse if (sema.listElem(self.ctx, peeled) != null) fixits.find(.method, "", "List", method) else null;
-            if (row) |r| if (r.kind == .exact and !resolving) {
-                try self.errFixed(pos, r, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), r.says });
-                return methodOn(self, callee, obj, obj_ty, r.new, pos, args, ct, true);
-            };
-            const hint = if (row) |r| r.says else try methodHint(self, obj, near);
-            try self.errFix(pos, row, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), hint });
+            if (sema.stdRow(decl.ctx, sym.name, method) orelse builtinRow(self, obj_ty, method)) |r| {
+                const ty = try reportRow(self, callee, obj, obj_ty, r, pos, args, ct, resolving, try self.ctx.arena.allocator().print("no method `{s}` on type `{s}`", .{ method, try declName(self, decl) }));
+                if (!resolves(self, r, resolving)) try PatternCheck.noteDeclaredAt(self, decl);
+                return ty;
+            }
+            try self.err(pos, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), try methodHint(self, obj, near) });
             try PatternCheck.noteDeclaredAt(self, decl);
         } else if (self.ctx.types.get(peeled) == .weak) {
             try weakReach(self, obj, peeled, pos);
         } else {
             var near: sema.Suggest = .{ .name = method };
             try builtinMembers(self, obj_ty, peeled, .method, &near);
-            const byte = try byteHint(self, obj, peeled, method);
-            const row = if (byte) |b| b.row.? else floatRenamed(self, peeled, method);
-            if (row) |r| if (r.kind == .exact and !resolving) {
-                try self.errFixed(pos, r, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, r.says });
-                return methodOn(self, callee, obj, obj_ty, r.new, pos, args, ct, true);
-            };
-            const hint = if (byte) |b| b.says else if (row) |r| r.says else try methodHint(self, obj, near);
-            try self.errFix(pos, row, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, hint });
+            if (try byteHint(self, obj, peeled, method)) |b| {
+                try self.errFix(pos, b.row, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, b.says });
+            } else if (builtinRow(self, obj_ty, method)) |r| {
+                return reportRow(self, callee, obj, obj_ty, r, pos, args, ct, resolving, try self.ctx.arena.allocator().print("type `{s}` has no method `{s}`", .{ try self.tyName(obj_ty), method }));
+            } else try self.err(pos, "type `{s}` has no method `{s}`{s}", .{ try self.tyName(obj_ty), method, try methodHint(self, obj, near) });
         }
         return skipCall(self, args);
     };

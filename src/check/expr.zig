@@ -340,7 +340,7 @@ pub fn memberSuggest(members: []const Field, name: []const u8, want: Checker.Mem
 pub fn renamedWord(self: *Checker, leaf: Sexp) ?*const fixits.Row {
     if (leaf != .src) return null;
     const row = fixits.find(.name, "", "", self.text(leaf)) orelse return null;
-    if (row.kind != .exact or CallCheck.lookupQuiet(self, leaf) != null) return null;
+    if (row.kind != .exact or row.shape != .rename or CallCheck.lookupQuiet(self, leaf) != null) return null;
     if (self.ctx.lookupAt(self.scope, row.new, leaf.src.pos)) |id| if (self.ctx.symbols.items[id].decl_pos != sema.builtin_decl_pos) return null;
     return row;
 }
@@ -352,7 +352,22 @@ pub fn unboundHint(self: *Checker, leaf: Sexp, name: []const u8) Error!sema.Hint
     if (try sema.typeNameHint(self.ctx, name)) |hint| return hint;
     const other = try self.ctx.otherFileUse(name);
     if (other.len > 0) return .{ .says = other };
-    if (fixits.find(.name, "", "", name)) |row| {
+    if (fixits.find(.name, "", "", name)) |row| found: {
+        // A module named without its `use`, `text.count(s, x)`: the fix
+        // adds the `use`, unless the module is imported already, under
+        // another name.
+        if (row.shape == .insert_use) {
+            const end = self.ctx.span(leaf).end;
+            if (end >= self.ctx.source.len or self.ctx.source[end] != '.') break :found;
+            // Imported under another name: the fix is to write that one.
+            if (self.ctx.importsModule(row.new)) |alias| {
+                var stop = end + 1;
+                while (stop < self.ctx.source.len and (std.ascii.isAlphanumeric(self.ctx.source[stop]) or self.ctx.source[stop] == '_')) stop += 1;
+                const says = try self.ctx.arena.allocator().print("; `{s}` is imported here as `{s}`: write `{s}.{s}`", .{ row.new, alias, alias, self.ctx.source[end + 1 .. stop] });
+                return .{ .says = says, .row = row, .shadowed = true };
+            }
+            return .{ .says = row.says, .row = row };
+        }
         const own = if (row.kind == .exact) self.ctx.lookupAt(self.scope, row.new, leaf.src.pos) else null;
         const shadowed = if (own) |id| self.ctx.symbols.items[id].decl_pos != sema.builtin_decl_pos else false;
         return .{ .says = row.says, .row = row, .shadowed = shadowed };

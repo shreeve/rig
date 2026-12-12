@@ -87,12 +87,16 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
     spelling. An exact fix is resolved (the check went on as the new
     spelling, so a later line that uses the result as the new spelling's
     type draws no error) unless the case says `resolved: false`, and its
-    edits, applied, make the error's line
-    read as the item; a suggestion makes no edit, and the item takes
-    that line's place. Either way the program then checks clean.
-    test/rig/fixits.rig.test holds one for each rule, and
-    test/cli/fixits.sh holds the table to its cases and to
-    test/cli/fixits.ids, every id ever shipped.
+    edits, applied, make the error's line (where it moved to, when an
+    edit above it adds lines) read as the item; an exact rewrite or an
+    added `use` is never resolved, and its case says so. A suggestion
+    makes no edit, and the item takes that line's place. Either way the
+    program then checks clean, and with `prints: "TEXT"` it also runs
+    clean and prints TEXT, the meaning the old spelling had. test/rig/fixits.rig.test holds one
+    for each rule (test/rig/fixits-uses.rig.test those whose fix adds a
+    `use`, in a file with no `use` to share), and test/cli/fixits.sh
+    holds the table to its cases and to test/cli/fixits.ids, every id
+    ever shipped.
 - **Some bytes are there on purpose:** `syntax-misc.rig.test` holds
   lone carriage returns, for the lexer's rejection of them. Edit test
   files with a tool that keeps every byte (Python: `newline=''`).
@@ -105,7 +109,8 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
   in Zig's safe mode), `timeout: SECONDS` (default 120), `exit: N` (the
   status a `test` exits with), `errors: N` (exactly N errors, for a
   `fail`), `resolved: false` (a `fix` whose exact rule the check does
-  not go on as, `nil`), `prints: "TEXT"` (what a `bomb` prints before it panics),
+  not go on as, `nil`), `prints: "TEXT"` (what a `bomb` prints before it panics,
+  or what a `fix` case's program prints once fixed),
   `stderr: "TEXT"` (what a `test` writes to stderr), `seeds: K` (a
 `test` or `bomb` also runs deterministically with each seed from 1 to
 K, `RIG_SEED`, and gives the same result each time), `whole: true` (the
