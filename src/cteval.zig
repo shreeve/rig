@@ -1286,7 +1286,7 @@ pub fn FloatFold(comptime F: type) type {
 /// The value of a constant float expression computed in float type `F`
 /// as the program computes it, each literal and each operation rounded
 /// to `F`: number literals, a float type's limit (`F32.max`),
-/// `Float.inf()` and `Float.nan()`, and the arithmetic of these; with
+/// `Float.inf` and `Float.nan`, and the arithmetic of these; with
 /// `bindings`, also a binding whose value is constant (`const_floats`,
 /// `const_ints`).
 pub fn foldFloat(comptime F: type, ctx: *const SemContext, e: Sexp, bindings: bool) FloatFold(F) {

@@ -40,6 +40,7 @@ const FlowCheck = @import("flow.zig");
 const PatternCheck = @import("patterns.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
+const fixits = @import("../fixits.zig");
 
 /// Whether `part`, of type `part_ty`, an argument of the task `call`
 /// or its method's self (taken as `as_self` says), may go to the task
@@ -1079,6 +1080,7 @@ pub fn toBitsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, given
 pub fn numberCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
     const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return null;
     if (!op.isNumber()) return null;
+    if (op == .pow) return powCall(self, callee, obj, obj_ty, pos, args);
     var value = sema.unwrapViews(self.ctx, obj_ty);
     if (value == self.t().float_literal_id) {
         value = self.t().float_id;
@@ -1106,6 +1108,141 @@ pub fn numberCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, metho
     try noteCallee(self, .{ .params = try self.ctx.dupeIds(&.{value}), .returns = value, .is_sub = false });
     try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = value, .num = value });
     return value;
+}
+
+/// `n.pow(k)`: integer `n` to the power `k`, exact, of `n`'s type,
+/// found by squaring and checked as `*` is (`rig.powInt`). `k` is an
+/// integer of any type. A negative `k` has no integer answer. Where
+/// `k` is a constant (`constInt`), a negative one is rejected here,
+/// naming `math.pow`'s fraction (`int.pow.negative`), and where `n` is
+/// one too, the power is computed now and must fit, as constant `*`'s
+/// result must (`constPow`); any other panics where it runs. Null when
+/// self is no number; a float's is `math.pow`'s, which the error names.
+pub fn powCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, pos: u32, args: []const Sexp) Error!?TypeId {
+    var value = sema.unwrapViews(self.ctx, obj_ty);
+    const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj));
+    const a = self.ctx.arena.allocator();
+    const math = self.ctx.importsModule("std.math") orelse "math";
+    if (value == self.t().int_literal_id) {
+        try ViewCheck.defaultIntLiteral(self, obj);
+        value = self.t().int_id;
+    }
+    switch (self.ctx.types.get(value)) {
+        .int => {},
+        .float, .float_literal => {
+            // A Float's power is `math.pow`'s, which takes Floats: an
+            // `F32` is made one as written.
+            const float = value == self.t().float_id or value == self.t().float_literal_id;
+            const base = if (float) shown else try a.print("Float({s})", .{shown});
+            const call = if (args.len == 1 and !args[0].isKind(.kwarg)) try a.print("{s}.pow({s}, {s})", .{ math, base, CallCheck.sourceText(self, args[0]) }) else try a.print("{s}.pow(x, y)", .{math});
+            return try CallCheck.badCall(self, args, pos, "`pow` is a method of an integer, and `{s}` is of type `{s}`: write `{s}`", .{ shown, try self.tyName(if (value == self.t().float_literal_id) self.t().float_id else value), call });
+        },
+        else => return null,
+    }
+    if (ViewCheck.isSelfSigil(self, obj)) try ViewCheck.misplacedSigil(self, obj, "pow", "does not consume `self`");
+    _ = try ViewCheck.readThrough(self, obj, obj_ty, value);
+    if (args.len == 1 and args[0].isKind(.kwarg)) return try CallCheck.badCall(self, args, pos, "`pow` takes its power unnamed: write `{s}.pow({s})`", .{ shown, CallCheck.sourceText(self, ir.Kwarg.value(args[0])) });
+    if (args.len != 1) return try CallCheck.badCall(self, args, pos, "`pow` takes one argument, the power; got {d}", .{args.len});
+    const power = args[0];
+    var power_ty = sema.unwrapViews(self.ctx, try CallCheck.argType(self, power));
+    if (self.isPoison(power_ty)) return try CallCheck.skipCall(self, args);
+    if (power_ty == self.t().int_literal_id) power_ty = self.t().int_id;
+    if (self.ctx.types.get(power_ty) != .int) return try CallCheck.badCall(self, args, power, "the power of `pow` is an integer, and `{s}` is of type `{s}`; a Float's power is `{s}.pow(x, y)`", .{ CallCheck.sourceText(self, power), try self.tyName(power_ty), math });
+    const params: []const TypeId = try self.ctx.dupeIds(&.{power_ty});
+    try noteCallee(self, .{ .params = try self.ctx.dupeIds(&.{ value, power_ty }), .returns = value, .is_sub = false });
+    try CallCheck.checkArgs(self, args, .{ .params = params, .returns = value, .is_sub = false }, .{ .names = &.{"power"} }, "pow", pos, .{ .has_self = true, .origins = .{ .result = 0, .stores = 0 }, .declared = params });
+    try self.ctx.record(.elem_calls, callee, .{ .op = .pow, .elem = power_ty, .num = value });
+    // Constants are computed now, as `*`'s and a shift's are.
+    const k = ExprCheck.constInt(self, power) orelse return value;
+    if (k < 0) {
+        const row = comptime fixits.byId("int.pow.negative");
+        const k_text = CallCheck.sourceText(self, power);
+        const base = try asFloatText(self, CompatCheck.stripSigil(obj), shown);
+        const use_math: []const u8 = if (self.ctx.importsModule("std.math") == null) ", with `use std.math`" else "";
+        try self.ctx.errAtFix(power, row, "`pow` of an integer takes no negative power: `{s}` gives a fraction, a Float: write `{s}.pow({s}, {s})`{s}", .{ k_text, math, base, try asFloatText(self, power, k_text), use_math });
+        return value;
+    }
+    const n = ExprCheck.constInt(self, CompatCheck.stripSigil(obj)) orelse return value;
+    const info = self.ctx.types.get(value).int;
+    const fits = if (constPow(n, k)) |r| sema.intInfoFits(info, r) else false;
+    if (!fits) try self.errAt(callee, "this constant expression overflows; its value does not fit in `{s}`", .{try self.tyName(value)});
+    return value;
+}
+
+/// `n` to the power `k`, `k` not negative, exactly; null where it does
+/// not fit in a `Wide` (a power of 256 or more of any `n` but -1, 0
+/// and 1 does not).
+fn constPow(n: Wide, k: Wide) ?Wide {
+    if (n == 0) return if (k == 0) 1 else 0;
+    if (n == 1) return 1;
+    if (n == -1) return if (@rem(k, 2) == 0) 1 else -1;
+    if (k >= 256) return null;
+    var r: Wide = 1;
+    var i: Wide = 0;
+    while (i < k) : (i += 1) r = std.math.mul(Wide, r, n) catch return null;
+    return r;
+}
+
+/// `e` (as `shown`) as a Float argument is written: a number literal,
+/// negated or not, as written; anything else, `Float(e)`.
+fn asFloatText(self: *Checker, e: Sexp, shown: []const u8) Error![]const u8 {
+    const lit = if (e.isKind(.neg)) ir.Neg.operand(e) else e;
+    if (isNumberLiteral(self, lit)) return shown;
+    return try self.ctx.arena.allocator().print("Float({s})", .{shown});
+}
+
+/// The article before a number type's name, as it is read: "an
+/// `Int`", "an `F32`", "a `U8`".
+fn typeArticle(name: []const u8) []const u8 {
+    if (name.len > 1 and name[0] == 'F' and std.ascii.isDigit(name[1])) return "an";
+    return CompatCheck.article(name);
+}
+
+/// Whether `e` is a number literal as written, not negated.
+fn isNumberLiteral(self: *Checker, e: Sexp) bool {
+    if (e != .src) return false;
+    const t = self.text(e);
+    return t.len > 0 and std.ascii.isDigit(t[0]);
+}
+
+/// `math.pow(n, k)` of an argument no Float: `math.pow` takes Floats,
+/// and no integer or `F32` becomes one unseen. The one error names
+/// `Float(x)` of each such argument, and, where both are integers, the
+/// integer's exact power, `n.pow(k)` (`math.pow.int`); where none is an
+/// integer, the error is `math.pow.float`'s. Null for any other call,
+/// which is checked as declared.
+pub fn mathPowInts(self: *Checker, module_sym: SymbolId, pos: u32, args: []const Sexp) Error!?TypeId {
+    if (args.len != 2) return null;
+    var ints: [2]bool = undefined;
+    var wrap: [2]bool = undefined;
+    var whole: [2]bool = undefined;
+    var first: ?usize = null;
+    for (args, 0..) |arg, i| {
+        if (arg.isKind(.kwarg)) return null;
+        const ty = sema.unwrapViews(self.ctx, try CallCheck.argType(self, arg));
+        if (self.isPoison(ty)) return null;
+        ints[i] = self.ctx.types.get(ty) == .int;
+        wrap[i] = ints[i] or (self.ctx.types.get(ty) == .float and ty != self.t().float_id);
+        whole[i] = ints[i] or ty == self.t().int_literal_id;
+        if (wrap[i] and first == null) first = i;
+    }
+    const at = first orelse return null;
+    const a = self.ctx.arena.allocator();
+    const alias = self.ctx.symbols.items[module_sym].name;
+    const n = CallCheck.sourceText(self, args[0]);
+    const k = CallCheck.sourceText(self, args[1]);
+    const shown = CallCheck.sourceText(self, args[at]);
+    const ty = try self.tyName(sema.unwrapViews(self.ctx, try CallCheck.argType(self, args[at])));
+    const floats = try a.print("{s}.pow({s}, {s})", .{ alias, if (wrap[0]) try a.print("Float({s})", .{n}) else n, if (wrap[1]) try a.print("Float({s})", .{k}) else k });
+    const row = if (ints[0] or ints[1]) comptime fixits.byId("math.pow.int") else comptime fixits.byId("math.pow.float");
+    if (whole[0] and whole[1]) {
+        const plain = for (n) |c| {
+            if (!(std.ascii.isAlphanumeric(c) or c == '_' or c == '.')) break false;
+        } else true;
+        const base = if (plain) n else try a.print("({s})", .{n});
+        try self.ctx.errFix(pos, row, "`{s}.pow` takes Floats, and `{s}` is {s} `{s}`: an integer's exact power is `{s}.pow({s})`, and a Float power `{s}`", .{ alias, shown, typeArticle(ty), ty, base, k, floats });
+    } else try self.ctx.errFix(pos, row, "`{s}.pow` takes Floats, and `{s}` is {s} `{s}`: write `{s}`", .{ alias, shown, typeArticle(ty), ty, floats });
+    return try CallCheck.skipCall(self, args);
 }
 
 /// `x.hash()`: a `U64` of the value `x` reaches, on exactly the
@@ -3350,14 +3487,14 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
         .copy => "one argument, the `[]T` to copy from",
         .fill => "one argument, the value for every element",
         .swap => "two arguments, the indexes of the elements to swap",
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
     }, args.len, if (args.len == 1) "" else "s" });
     const recv = try self.ctx.intern(.{ .write_view = peeled });
     const params: []const TypeId = switch (op) {
         .copy => &.{ recv, try self.ctx.intern(.{ .slice = .{ .elem = elem } }) },
         .fill => &.{ recv, elem },
         .swap => &.{ recv, self.t().int_id, self.t().int_id },
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
     };
     try noteCallee(self, .{ .params = try self.ctx.dupeIds(params), .returns = self.t().void_id, .is_sub = true });
     try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = elem });
@@ -3372,7 +3509,7 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
         },
         .fill => try ViewCheck.checkExpr(self, args[0], params[1]),
         .swap => for (args) |a| try checkIndexArg(self, a, len),
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
     }
     return self.t().void_id;
 }
@@ -4053,6 +4190,8 @@ pub fn stdForm(self: *Checker, module_sym: SymbolId, name: []const u8, pos: u32,
         if (eql(u8, name, "serve")) return try httpServe(self, module_sym, pos, args);
     } else if (eql(u8, module, "std.io")) {
         if (eql(u8, name, "copy")) return try ioCopy(self, pos, args);
+    } else if (eql(u8, module, "std.math")) {
+        if (eql(u8, name, "pow")) return try mathPowInts(self, module_sym, pos, args);
     } else if (eql(u8, module, "std.time")) {
         if (eql(u8, name, "after")) return try CallCheck.badCall(self, args, pos, "`after` makes a deadline arm of `task.select`, and stands only as one of its arguments: `task.select(late: time.after(ms: 50), ...)`", .{});
     }

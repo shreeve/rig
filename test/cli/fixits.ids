@@ -194,6 +194,9 @@ hidden.comment
 hidden.code
 token.=!
 token.=!.other
+math.pow.int
+int.pow.negative
+math.pow.float
 text.ParseError.overflow
 file.Error.exists
 net.Error.address
