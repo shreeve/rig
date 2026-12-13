@@ -1008,7 +1008,7 @@ test "json scan edges", "checked 358940 mismatches 0", release: true
     (!doc).load(?src) catch |e| (!got).add(String(e))
     if ok
       return 0 if got.len == 0 and doc.len == 1 and doc.string(0).len == n
-    else if got == String("json.Error.", kind, "(at: ", pos, ")")
+    else if got.starts_with(String("json.Error.", kind, "(at: ", pos, ","))
       return 0
     print("MISMATCH len", src.len, "want", ok, kind, pos, n, "got", got)
     1
@@ -1087,7 +1087,7 @@ test "json space blocks", "cases 31488 ok 1722 checksum 2873757600852398656"
     if shown.len == 0
       return String("ok"), -1
     open = shown.index_of("(") ?? 0
-    close = shown.index_of(")") ?? 0
+    close = shown.index_of(",") ?? 0
     return String(shown["json.Error.".len..open]), text.parse_int(shown[open + 5..close]) catch 0
 
   sub main()
@@ -1129,7 +1129,7 @@ test "json indent blocks", "cases 193536 ok 5052 checksum 10333299951239237604"
     if shown.len == 0
       return String("ok"), -1
     open = shown.index_of("(") ?? 0
-    close = shown.index_of(")") ?? 0
+    close = shown.index_of(",") ?? 0
     return String(shown["json.Error.".len..open]), text.parse_int(shown[open + 5..close]) catch 0
 
   sub main()
@@ -1185,8 +1185,10 @@ test "json unicode runs", "cases 128908 checksum 16461944954488496087"
     (!doc).load(src) catch |e| (!shown).add(String(e))
     h = sum
     if shown.len > 0
-      for b in shown
+      # As 0.6 printed it, `json.Error.eof(at: 5)`: no line or column.
+      for b in shown[..(shown.index_of(",") ?? shown.len - 1)]
         h = h *% 1000003 +% U64(b)
+      h = h *% 1000003 +% U64(')')
       return h *% 31 +% 1
     for b in doc.string(2)
       h = h *% 1000003 +% U64(b)
@@ -2098,8 +2100,8 @@ test "json utf8 blocks", "checked 864 mismatches 0"
       got = String("ok")
       (!doc).load(?CASES[k]) catch |e|
         got = String(e)
-      want = String("ok") if KINDS[k] == "ok" else String("json.Error.", KINDS[k], "(at: ", POS[k], ")")
-      bad += 1 if got != want
+      want = String("ok") if KINDS[k] == "ok" else String("json.Error.", KINDS[k], "(at: ", POS[k], ",")
+      bad += 1 if not got.starts_with(want)
     print("checked", CASES.len, "mismatches", bad)
 
 test "math float", '''

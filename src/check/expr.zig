@@ -1131,15 +1131,37 @@ fn memberCompared(self: *Checker, e: Sexp) Error!void {
             try self.ctx.errAtEdits(e, row, &.{}, "an error is tested for a member with `matches`, which compares no fields; `{s}` is always `{s}`, its set's one member, so the test is `{s}`", .{ subject, member, if (negated) "false" else "true" });
             return;
         }
-        // A branching value that moves is matched once a name holds it,
-        // as a `match` on it is.
+        // A branching value that moves, or a part of one made here, is
+        // matched as a value made there, as a `match` takes one: each of
+        // its places is cloned, `(+a if c else +b) matches X.one`, which
+        // `==`, a read, left as it was.
         const hands = ViewCheck.hands(self, other).kind;
+        var text = fixed;
         if ((hands == .branches or hands == .part_of_made) and sema.moves(self.ctx, ty) != .no) {
-            try self.ctx.errAtEdits(e, row, &.{}, "an error is tested for a member with `matches`, which compares no fields: bind `{s}` to a name first, `err = {s}`, then `{s}err matches {s}`", .{ subject, subject, if (negated) "not " else "", member });
-            return;
+            const a = self.ctx.arena.allocator();
+            var leaves: std.ArrayList(Sexp) = .empty;
+            if (hands == .branches) try sema.valueLeaves(a, other, &leaves) else try leaves.append(a, other);
+            std.mem.sort(Sexp, leaves.items, self, struct {
+                fn before(c: *Checker, x: Sexp, y: Sexp) bool {
+                    return c.startOf(x) < c.startOf(y);
+                }
+            }.before);
+            const at = if (i == 0) rw.start else lw.start;
+            var cloned: std.ArrayList(u8) = .empty;
+            var from: u32 = at;
+            for (leaves.items) |leaf| {
+                const k = ViewCheck.hands(self, leaf).kind;
+                if (k != .place and k != .part_of_made) continue;
+                const start = self.startOf(leaf);
+                try cloned.appendSlice(a, src[from..start]);
+                try cloned.append(a, '+');
+                from = start;
+            }
+            try cloned.appendSlice(a, src[from .. if (i == 0) rw.end else lw.end]);
+            text = try a.print("{s}{s} matches {s}", .{ if (negated) "not " else "", cloned.items, member });
         }
-        const edit: diag.Edit = .{ .start = lw.start, .end = rw.end, .text = fixed };
-        try self.ctx.errAtEdits(e, row, &.{edit}, "an error is tested for a member with `matches`, which compares no fields: write `{s}`", .{fixed});
+        const edit: diag.Edit = .{ .start = lw.start, .end = rw.end, .text = text };
+        try self.ctx.errAtEdits(e, row, &.{edit}, "an error is tested for a member with `matches`, which compares no fields: write `{s}`", .{text});
         return;
     }
 }

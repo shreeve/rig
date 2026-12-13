@@ -4135,10 +4135,12 @@ before it returns.
 | `doc.next(i: Int) -> Int` | the index just past the value at `i`, past its closing entry for an array or object, to skip it |
 
 A failure is a member of `json.Error` naming the reason, each with `at`,
-the byte offset of the byte that cannot be read: `empty` (only
-whitespace), `unexpected`, `eof`, `number`, `range`, `escape`,
-`surrogate`, `control`, `utf8`, `trailing`, `depth`, or `too_large`.
-It prints as `json.Error.eof(at: 5)`, and a `match` takes it apart.
+the byte offset of the byte that cannot be read, and its `line` and
+`column`, from 1, the column in bytes, counted only when a read fails:
+`empty` (only whitespace), `unexpected`, `eof`, `number`, `range`,
+`escape`, `surrogate`, `control`, `utf8`, `trailing`, `depth`, or
+`too_large`. It prints as `json.Error.eof(at: 5, line: 1, column: 6)`,
+and a `match` takes it apart.
 
 An object's entries are its keys and values, alternating, between its
 `object` and `object_end` entries. A string without escapes is a view of
@@ -4224,10 +4226,10 @@ sub main()
 
 ```output
 5
-json.Error.eof(at: 5)
+json.Error.eof(at: 5, line: 1, column: 6)
 cut short at byte 5
 -1
-json.Error.unexpected(at: 3)
+json.Error.unexpected(at: 3, line: 1, column: 4)
 10
 ```
 

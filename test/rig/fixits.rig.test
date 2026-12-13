@@ -297,7 +297,7 @@ fix "json.Doc.error_pos", "print(d.len)"
   d = json.Doc()
   print(d.error_pos)
 
-fix "json.Error.bad", "print(json.Error.eof(at: 3))"
+fix "json.Error.bad", "print(json.Error.eof(at: 3, line: 1, column: 4))"
   print(json.Error.bad(at: 3))
 
 # std.text: functions that are methods of the text
@@ -1160,3 +1160,16 @@ fix "error.matches", "print(e matches E.bad)", resolved: false, prints: "true"
   _ = f() catch |e|
     print(e == E.bad)
     0
+
+# A branching error that moves is matched as a value made there: each of
+# its places is cloned, as `==`, a read, left them.
+fix "error.matches", "(+o ?? +b) matches X.one", resolved: false, prints: "true false"
+  error X
+    one(path: String)
+    two
+
+  fun same(o: X?, b: X) -> Bool
+    (o ?? b) == X.one
+
+  a = X.two
+  print(same(none, X.one(path: String("p"))), same(a, X.one(path: String("q"))))

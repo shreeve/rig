@@ -225,8 +225,8 @@ cut short at byte 5
 ```
 
 `json.parse` checks the whole text before it returns a Doc holding the
-tape, or fails with the reason and the byte where reading stopped,
-`json.Error.eof(at: 5)`; a bad document never reaches the walk, and the
+tape, or fails with the reason and where reading stopped,
+`json.Error.eof(at: 5, line: 1, column: 6)`; a bad document never reaches the walk, and the
 handler's `json.Doc()`, an empty Doc, is what a failed parse gives
 here. `doc.kind(i)` says what entry `i` is, `doc.string(i)` and
 `doc.int(i)` read it, and `doc.next(i)` gives the entry after the value

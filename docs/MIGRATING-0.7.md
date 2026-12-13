@@ -289,7 +289,8 @@ rejected, and `p = Point.origin` then `p.x = 5` writes `p` alone.
 ## Errors: context fields, open sets, `matches`
 
 std's error members carry the context to act on: each of `file.Error`
-has `path: String`, each of `net.Error` `address: String`. std's sets
+has `path: String`, each of `net.Error` `address: String`, and each of
+`json.Error` keeps `at` and gains `line` and `column`. std's sets
 are `open error`: a later version may add members and fields, so a
 `match` on one ends with `_`, and its fields bind by name. std's
 functions declare their sets (`file.Failure` is `file.Error |
@@ -299,13 +300,16 @@ task.Error`), and `e == E.name` is `e matches E.name`.
 |---|---|---|
 | `e == file.Error.not_found` | `e matches file.Error.not_found` | exact (`error.matches`) |
 | `e != .range` | `not e matches .range` | exact (`error.matches`) |
+| `(o ?? b) == E.x`, an error that moves | `(+o ?? +b) matches E.x`: a `match` takes a value made there, and `==` only read them | exact (`error.matches`) |
+| `e == E.x`, `E` a closed set of one member | `true` (`!=`: `false`): `matches` rejects a test that always holds | `MANUAL` (`error.matches`) |
 | a statement `match e` over an open set's members, no `_` | the same with `_ => pass` last | exact (`match.open.pass`) |
 | a `match` whose value is used, no `_` | add `_ => value` | `MANUAL` (`match.open`) |
 | `.refused(a)` on an open member with one field | `.refused(address: a)` | exact (`pattern.open_by_name`) |
 | `file.Error.not_found` made by a program | `file.Error.not_found(path: String(p))` | none: the check names the field |
+| `json.Error.eof(at: 5)` made by a program | `json.Error.eof(at: 5, line: 1, column: 6)` | none: the check names the fields |
 
-`if e == ...` on an optional error, `e: error?`, gets a suggestion:
-take the error out first, `if e as err`, then `err matches M`.
+`==` on an optional error, `e: error?`, is left as it is: `matches`
+takes no optional, and `e == M` also tests that `e` holds an error.
 
 What a program prints for a std error now shows its field,
 `file.Error.not_found(path: "/etc/x")`; a test's expected output that

@@ -45,9 +45,10 @@ sub run(name: Static, data: Static)
   if failed.len == 0
     dump(?d, !out)
   else
-    # `json.Error.eof(at: 5)` as `error eof 5`.
+    # `json.Error.eof(at: 5, line: 1, column: 6)` as `error eof 5`.
     open = failed.index_of("(") ?? 0
-    !out.add("error ", failed["json.Error.".len..open], " ", failed[open + 5..failed.len - 1], "\n")
+    comma = failed.index_of(",") ?? failed.len - 1
+    !out.add("error ", failed["json.Error.".len..open], " ", failed[open + 5..comma], "\n")
   print(out)
 
 @CASES@
