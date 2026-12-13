@@ -710,7 +710,7 @@ fail "keeps kept view conflicts", "19:1: cannot change `t` while a read view of 
   b = Binder(src: "")
   t = String("x")
   !b.watch(?t)
-  !t.add("y")
+  !t.append("y")
   a = Node(n: 1)
   out: List[?Node] = List()
   ?a.register(!out)

@@ -138,7 +138,7 @@ fail "review-b4b-1-p22 match index mutates", "cannot change `vv` in an index of 
   vv: List[[1]E] = List()
   !vv.push([E.a(t: String("x"))])
   match !vv[0][grow(!vv, ?String("a"))]
-    .a(t) => !t.add("y")
+    .a(t) => !t.append("y")
     .b => pass
   print(vv[0], vv.len)
 
@@ -162,7 +162,7 @@ fail "review-b4b-1-p24 view call mutating index", "cannot change `h` while a wri
   h = H(es: List())
   !h.es.push(E.a(t: String("x")))
   match !get(!h).es[grow(!h, ?String("a"))]
-    .a(t) => !t.add("y")
+    .a(t) => !t.append("y")
     .b => pass
   print(h.es[0])
 
@@ -354,7 +354,7 @@ fail "review-b4b-1-p46 while set elem use", "cannot assign to `a[0]` while a wri
   !a.push(String("a"))
   while !a[idx(?String("a"))] as t
     a[0] = none
-    !t.add("x")
+    !t.append("x")
   print(a)
 
 test "review-b4b-1-p53 wm handle vec", "x"

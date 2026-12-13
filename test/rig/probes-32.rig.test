@@ -117,7 +117,7 @@ fail "review-step45-g02 repoint branch", "cannot reassign `m` while a write view
   if c
     w = !n
   m = String("zz")
-  !w.add("!")
+  !w.append("!")
   print(m, n)
 
 test "review-step45-g03 repoint then use old", "M n2"
@@ -138,7 +138,7 @@ fail "review-step45-g04 repoint inner scope", "`k` is dropped here, at the end o
   if true
     k = String("k")
     w = !k
-  !w.add("!")
+  !w.append("!")
   print(m)
 
 test "review-step45-g05 repoint loop elems", '''
@@ -164,7 +164,7 @@ fail "review-step45-g06 repoint loop then push", "cannot use `v` while a write v
   for i in 0..v.len
     w = !v[i]
   !v.push(String("b"))
-  !w.add("!")
+  !w.append("!")
   print(v)
 
 test "review-step45-g07 repoint move view", "m n!"
@@ -493,7 +493,7 @@ fail "review-step45-k07 for write elem source", "cannot use `m` while a write vi
   !m.push(<row)
   for t in !m[0]
     print(m.len)
-    !t.add("!")
+    !t.append("!")
 
 test "review-step45-k08 for write elem assign", '''
   ["a!", "b!"]

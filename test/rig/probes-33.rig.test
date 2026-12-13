@@ -10,7 +10,7 @@ fail "review-step45-r2-a15 take branch temp", "use of `w` after move"
   w: String? = String("w")
   c = v.len == 1
   if (<v[idx(?String("a"))] if c else <w) as t
-    !t.add("!")
+    !t.append("!")
     print(t)
   print(v, w)
 
@@ -305,7 +305,7 @@ fail "review-step45-r2-d06 repoint loop continue", "cannot reassign `a` while a 
     if i == 5
       break
     w = !c
-    !w.add("x")
+    !w.append("x")
   a = String("A")
   !w.add("!")
   print(a, b, c)
@@ -318,7 +318,7 @@ fail "review-step45-r2-d07 repoint branch then old used", "cannot reassign `a` w
   if b.len == 1
     w = !b
   a = String("A")
-  !w.add("!")
+  !w.ap("!")
   print(a, b)
 
 test "review-step45-r2-d08 repoint defer uses w", "bd"
@@ -398,7 +398,7 @@ fail "review-step45-r2-d15 repoint closure moved w", "cannot reassign `a` while 
   a = String("a")
   b = String("b")
   w = !a
-  f = |<w| !w.add("!")
+  f = |<w| !w.append("!")
   w = !b
   a = String("A")
   f()
@@ -903,7 +903,7 @@ fail "review-step45-t02 remove string view", "cannot drop `t` while a read view 
   t = String("hello")
   w: List[?String] = List()
   !w.push(?t)
-  s = (!w).remove(0)
+  s = (!w).remove_at(0)
   <w
   <t
   print(s)
@@ -937,7 +937,7 @@ fail "review-step45-t05 vec views insert", "cannot drop `t` while a read view of
   # insert a view, then drop its source
   w: List[?String] = List()
   t = String("t")
-  !w.insert(0, ?t)
+  !w.insert_at(0, ?t)
   <t
   print(w)
 

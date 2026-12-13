@@ -313,7 +313,7 @@ fail "template argument read and given a write view later", "cannot change `v` w
 
 fail "template slot of the String it adds to", "cannot change `t` while an earlier argument's read of it is still in use"
   t = String("a")
-  !t.add(`{t}`)
+  !t.a(`{t}`)
   print(t)
 
 test "template reads a name, never moves it", "ab ab"

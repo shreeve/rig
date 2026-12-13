@@ -101,26 +101,15 @@ test "float methods read self", "1.0 1.0 .equal"
   r = ?p
   print(min(p.v, 2.0), clamp(r.v, 0.0, 1.0), r.v.total_order(?p.v))
 
-fail "float min arity", "3:9: call to `min` expects 1 argument, got 0", "4:13: type mismatch: expected `Float`, got `Int`", "5:15: `clamp` takes positional arguments only", errors: 3
-  x = 1.5
-  n = 2
-  print(x.min())
-  print(x.max(n))
-  print(x.clamp(lo: 0.0, hi: 1.0))
-
-fail "float min consumes", "2:7: `min` does not consume `self`; remove the `<`"
-  x = 1.5
-  print(<x.min(1.0))
-
 fail "int has no float methods", "6:9: type `Int` has no method `total_order`"
-  # An integer has `min`, as every ordered type has, but not a float's
+  # An integer is ordered, as `min(n, 4)` shows, but has no float's
   # `total_order`.
 
   n = 3
-  print(n.min(4))
+  print(min(n, 4))
   print(n.total_order(?4))
 
-code "float min emit", "rig.floatMin(@as(f64, x), @as(f64, @as(f64, 2.0)))", "rig.totalOrder(x, @as(f64, 2.0))"
+code "float min emit", "@as(f64, @min(x, @as(f64, 2.0)))", "rig.totalOrder(x, @as(f64, 2.0))"
   x = 1.5
   print(min(x, 2.0), x.total_order(?2.0))
 

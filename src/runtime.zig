@@ -5673,19 +5673,7 @@ pub fn totalOrder(a: anytype, b: anytype) Order {
     return fromMath(intOrder(x, y));
 }
 
-/// `x.min(y)` of floats: the smaller, a NaN losing to a number (IEEE 754
-/// minimumNumber); NaN only when both are.
-pub fn floatMin(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
-    return @min(a, b);
-}
-
-/// `x.max(y)` of floats: the larger, a NaN losing to a number (IEEE 754
-/// maximumNumber); NaN only when both are.
-pub fn floatMax(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
-    return @max(a, b);
-}
-
-/// `x.clamp(lo, hi)` of floats: `lo` when `x < lo`, `hi` when `x > hi`,
+/// `clamp(x, lo, hi)` of floats: `lo` when `x < lo`, `hi` when `x > hi`,
 /// else `x`, so a NaN `x` stays one. Panics when `hi < lo` or either
 /// bound is a NaN.
 pub fn floatClamp(x: anytype, lo: @TypeOf(x), hi: @TypeOf(x)) @TypeOf(x) {
@@ -5730,7 +5718,7 @@ pub inline fn minOf(comptime T: type, a: T, b: T) T {
     return x;
 }
 
-/// The built-in `clamp(x, lo, hi)` and `x.clamp(lo, hi)`: `lo` when
+/// The built-in `clamp(x, lo, hi)`: `lo` when
 /// `x < lo`, `hi` when `hi < x`, else `x`. A float's is `floatClamp`.
 /// Panics when `hi < lo`. The two not given back are dropped.
 pub inline fn clampOf(comptime T: type, x: T, lo: T, hi: T) T {

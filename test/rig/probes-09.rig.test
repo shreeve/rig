@@ -73,7 +73,7 @@ fail "fold-grid-generic-add", "cannot change `o` while a read view of it is stil
   o = String("hello")
   keep: ?String = ""
   keep = id(?o)
-  !o.add("xyz")
+  !o.append("xyz")
   print(keep)
 
 fail "fold-grid-generic-assign", "cannot reassign `o` while a read view of it is still in use"
@@ -272,7 +272,7 @@ fail "fold-grid-slice-add", "cannot change `o` while a read view of it is still 
   o = String("hello")
   keep: ?String = ""
   keep = ?o[1..]
-  !o.add("xyz")
+  !o.append("xyz")
   print(keep)
 
 fail "fold-grid-slice-assign", "cannot reassign `o` while a read view of it is still in use"
@@ -345,7 +345,7 @@ fail "fold-grid-struct-store-add", "cannot change `o` while a read view of it is
   keep: ?String = ""
   s = S(name: ?o)
   keep = s.name
-  !o.add("xyz")
+  !o.append("xyz")
   print(keep)
 
 fail "fold-grid-struct-store-assign", "cannot reassign `o` while a read view of it is still in use"
@@ -521,7 +521,7 @@ fail "fold-grid-vec-store-add", "cannot change `o` while a read view of it is st
   keep: ?String = ""
   !vs.push(?o)
   keep = vs[0]
-  !o.add("xyz")
+  !o.append("xyz")
   print(keep)
 
 fail "fold-grid-vec-store-assign", "cannot reassign `o` while a read view of it is still in use"
@@ -2925,7 +2925,7 @@ fail "optwrite-r22-caller-sees-store-write", "cannot change `u` while a read vie
   u = String("new")
   h = H(s: ?t)
   set(!h, ?u)
-  !u.add("x")
+  !u.append("x")
   print(h.s)
 
 fail "optwrite-relax-p01-closure-store", "cannot store a view of `v` through captured `h`: `h` outlives every call of the closure, and the closure's parameters and own values last one call at most"

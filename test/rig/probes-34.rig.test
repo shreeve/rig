@@ -452,7 +452,7 @@ fail "review-syntax-b-1-s48 self field", "cannot change `@items` while a read vi
 fail "review-syntax-b-1-s49 text split", "cannot change `t` while a read view of it is still in use"
   t = String("a,b,c")
   it = ?t[..].split(",")
-  !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+  !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   while (!it).next() as w
     print(w)
 
@@ -486,7 +486,7 @@ fail "review-syntax-b-1-s58 bang text local", "cannot change `w` while a read vi
   w = !t
   s = word(?w[1..])
   for _ in 0..50
-    !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-1-s64 generic two args order", "cannot change `v` while a read view of it is still in use"
@@ -635,7 +635,7 @@ fail "review-syntax-b-1-s80 readview text local", "cannot change `t` while a rea
   r = ?t
   s = word(r[1..])
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-1-s81 writeslice local owner", "cannot use `v` while a write view of it is still in use"
@@ -674,7 +674,7 @@ fail "review-syntax-b-1-s83 bang text param ret", "cannot change `t` while a rea
   t = String("hello")
   s = f(!t)
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-1-s87 defer slice written", "use of `v` after move"
@@ -743,7 +743,7 @@ fail "review-syntax-b-1-s98 holder keep text", "cannot change `t` while a read v
   h = H(s: "x")
   !h.keep(?t[1..])
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(h.s)
 
 test "review-syntax-b-1-s99 holder keep text ok", '''
@@ -905,7 +905,7 @@ fail "review-syntax-b-2-a01 field readview slice", "cannot change `t` while a re
   r = R(f: ?t)
   s = r.f[1..]
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-a02 writeholder readfield ret", "cannot change `t` while a read view of it is still in use"
@@ -919,7 +919,7 @@ fail "review-syntax-b-2-a02 writeholder readfield ret", "cannot change `t` while
   r = R(f: ?t)
   s = cut(!r)
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-a04 readview of slice", "cannot change `v` while a read view of it is still in use"
@@ -939,7 +939,7 @@ fail "review-syntax-b-2-a05 readview of string", "cannot change `t` while a read
   r = ?xs
   s = r[1..]
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-a06 for readview push", "cannot change `texts` while a read view of it is still in use"
@@ -964,7 +964,7 @@ fail "review-syntax-b-2-a09 closure read capture ret", "cannot change `t` while 
   f = |?t| t[1..]
   s = f()
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-a13 shared readview reassign", "cannot reassign `h` while a read view of it is still in use"
@@ -1006,7 +1006,7 @@ fail "review-syntax-b-2-a22 if bang as arg", "cannot change `w` while a read vie
   if !o as w
     s = keep(?w[1..])
     for _ in 0..50
-      !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
 fail "review-syntax-b-2-a23 read of write", "cannot change `w` while a read view of it is still in use"
@@ -1015,7 +1015,7 @@ fail "review-syntax-b-2-a23 read of write", "cannot change `w` while a read view
   r = ?w
   s = r[1..]
   for _ in 0..50
-    !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-a26 ret readview struct", "cannot assign to `p.t` while a read view of `p` is still in use"
@@ -1053,7 +1053,7 @@ fail "review-syntax-b-2-a29 method ret read", "cannot change `h.t` while a read 
   r = (!h).get()
   s = r[1..]
   for _ in 0..50
-    !h.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !h.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-b01 closure write capture slice arg", "cannot change `t` while a read view of it is still in use"
@@ -1064,7 +1064,7 @@ fail "review-syntax-b-2-b01 closure write capture slice arg", "cannot change `t`
   f = |!t|
     s = keep(?t[1..])
     for _ in 0..50
-      !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
   f()
 
@@ -1081,7 +1081,7 @@ fail "review-syntax-b-2-b02 match write payload arg", "cannot change `t` while a
     .a(t) =>
       s = keep(?t[1..])
       for _ in 0..50
-        !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => print("b")
 
@@ -1092,7 +1092,7 @@ fail "review-syntax-b-2-b05 vec of readviews", "cannot change `t` while a read v
   s = v[0][1..]
   !v.clear()
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-b07 writeslice text elem", "cannot use `v` while a write view of it is still in use"
@@ -1101,7 +1101,7 @@ fail "review-syntax-b-2-b07 writeslice text elem", "cannot use `v` while a write
   w = !v[..]
   s = ?w[0][1..]
   for _ in 0..50
-    !v[0].add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !v[0].append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-b09 shared struct readfn", "cannot reassign `h` while a read view of it is still in use"
@@ -1124,7 +1124,7 @@ fail "review-syntax-b-2-b18 write closure param text arg", "cannot change `w` wh
     g = |!w|
       s = keep(?w[1..])
       for _ in 0..50
-        !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !w.ap("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     g()
 
@@ -1136,7 +1136,7 @@ fail "review-syntax-b-2-b19 defer slice", "cannot change `w` while a read view o
     s = ?w[1..]
     defer print(s)
     for _ in 0..50
-      !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
 
   t = String("hello")
   f(!t)

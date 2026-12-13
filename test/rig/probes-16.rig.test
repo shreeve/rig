@@ -2072,7 +2072,7 @@ fail "rev240-p03 ensure with view across take", "cannot use `m` while a write vi
 
   m = Map[Int, String].new()
   c = (!m).ensure_with(1, mk)
-  t = (!m).take(1)
+  t = (!m).remove(1)
   !c.add("x")
   print(t)
 

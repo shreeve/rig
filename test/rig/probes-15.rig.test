@@ -234,7 +234,7 @@ test "r3-s45-c-c08 signal", "x"
 
 fail "r3-s45-r-r11 write two", "cannot change `v` while a write view of it is still in use"
   sub both(a: !String, b: !String)
-    !a.add("1")
+    !a.append("1")
     !b.add("2")
 
   v: List[String] = List()
@@ -415,7 +415,7 @@ test "r3-s45-r-s02 ifas elem", '''
 fail "r3-s45-r-s03 write and vec", "cannot change `v` while a write view of it is still in use"
   sub f(a: !String, v: !List[String])
     !v.push(String("x"))
-    !a.add("y")
+    !a.append("y")
 
   v: List[String] = List()
   !v.push(String("a"))
@@ -573,7 +573,7 @@ fail "r3-s45-v-v15 strings text", "cannot change `t` while a read view of it is 
   t = String("hello")
   v: List[?String] = List()
   !v.push(?t[..2])
-  !t.add("!")
+  !t.append("!")
   print(v)
 
 fail "r3-s45-v-v16 vec of view struct", "cannot reassign `a` while a read view of it is still in use"
@@ -612,7 +612,7 @@ fail "r3-s45-v-v21 loop local", "`x` is dropped here, at the end of its scope, w
 fail "r3-s45-v-v22 insert view", "cannot reassign `a` while a read view of it is still in use"
   a = 1
   v: List[?Int] = List()
-  !v.insert(0, ?a)
+  !v.insert_at(0, ?a)
   a = 3
   print(v)
 
@@ -3829,7 +3829,7 @@ fail "rev210-c15 wa reads wb", "cannot store in `p.a` a view of `p.b`: a value n
   wa = !p.a
   wb = !p.b
   wa.t = ?wb
-  !wb.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+  !wb.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(p.a.t)
 
 test "rev210-e03 w across backedge ok", "3 [0, 1, 2]"

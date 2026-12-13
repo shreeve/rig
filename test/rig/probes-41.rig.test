@@ -543,7 +543,7 @@ fail "t1-vi", "cannot change `v` while an earlier argument's read of it is still
       print("drop", @n)
 
   v: List[Int] = List()
-  !v.insert(0, 3)
+  !v.insert_at(0, 3)
   !v.insert(0, 1)
   !v.insert(2, 5)
   !v.insert(1, 2)

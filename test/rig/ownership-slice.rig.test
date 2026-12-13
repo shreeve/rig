@@ -29,7 +29,7 @@ fail "slice argument view", "23:1: cannot assign to `w[0]` while a read view of 
   m = keep(mk()[..])
   print(m)
   s = word(?t[1..])
-  !t.add("d")
+  !t.append("d")
   print(s)
 
   # oracle: main reject C4
@@ -117,7 +117,7 @@ fail "slice copy same root", "6:3: cannot change `a` while a read view of it is 
   sub reslices()
     a = [1, 2, 3, 4]
     w = !a[..]
-    !w[..2].copy(?w[2..])
+    !w[..2].copy_from(?w[2..])
 
   halves()
 

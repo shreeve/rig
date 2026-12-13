@@ -47,7 +47,7 @@ test "write call short form", '''
 '''
   # A write call whose value is used and is no `Bool` is written short,
   # `!v.m(...)`: the `!` makes a write view of self of the chain's first
-  # method call, `@` in `!@new_node(k)`, `@nodes` in `!@nodes.remove(0).len`.
+  # method call, `@` in `!@new_node(k)`, `@nodes` in `!@nodes.remove_at(0).len`.
   # Inside a generic body a call returning a `T` is short, since `T` is a
   # parameter there, and so is a `Bool?`, which no condition or `not` takes.
   # Where self's type arguments make the result a `Bool` (`List[Bool]`,
@@ -95,25 +95,25 @@ test "write call short form", '''
   if !v.pop() as n
     print(twice(n) + 1)
 
-fail "write call on a List[Bool]", "13:4: `!` makes a write view of `flags` and never negates: write `(!flags).remove(0)` for what `remove` returns, or `not (!flags).remove(0)` for its opposite", "16:5: `!` makes a write view of `b` and never negates: write `(!b).take()` for what `take` returns, or `not (!b).take()` for its opposite", "18:9: `!` makes a write view of `flags` and never negates: write `not (!flags).remove(0)`", errors: 3
+fail "write call on a List[Bool]", "13:4: `!` makes a write view of `flags` and never negates: write `(!flags).remove_at(0)` for what `remove_at` returns, or `not (!flags).remove_at(0)` for its opposite", "16:5: `!` makes a write view of `b` and never negates: write `(!b).take()` for what `take` returns, or `not (!b).take()` for its opposite", "18:9: `!` makes a write view of `flags` and never negates: write `not (!flags).remove_at(0)`", errors: 3
   # A write call's result is judged with self's type arguments applied
-  # where the call knows them: `remove` on a `List[Bool]` returns a
-  # `Bool`, so `if !flags.remove(0)` would read as "if not removed", as
+  # where the call knows them: `remove_at` on a `List[Bool]` returns a
+  # `Bool`, so `if !flags.remove_at(0)` would read as "if not removed", as
   # Rust's `if !flags.remove(0)` does. Under `not` the negation is meant,
   # and the long form under it is the one offered.
   obj Box[T]
     items: List[T]
 
     fun take(!@) -> T
-      !@items.remove(0)
+      !@items.remove_at(0)
 
   flags = List([true, false, true])
-  if !flags.remove(0)
+  if !flags.remove_at(0)
     print("true")
   b = Box(items: List([true]))
   x = !b.take()
   print(x)
-  c = not !flags.remove(0)
+  c = not !flags.remove_at(0)
   print(c)
 
 test "write call on a generic body's T", "true false"
@@ -163,7 +163,7 @@ fail "write call short form on a Bool", "19:5: `!` makes a write view of `@seen`
     print(a, b)
     0
 
-code "write call short form emit", "const x: i64 = (v.pop() orelse 0);", "const n: i64 = self.items.remove(0);"
+code "write call short form emit", "const x: i64 = (v.pop() orelse 0);", "const n: i64 = self.items.remove_at(0);"
   # The short form is the long form's tree (`Parser.selfSigil`), so
   # it emits the same Zig as "write call long form emit".
 
@@ -179,7 +179,7 @@ code "write call short form emit", "const x: i64 = (v.pop() orelse 0);", "const 
   b = Box(items: List([2]))
   print(x, !b.take())
 
-code "write call long form emit", "const x: i64 = (v.pop() orelse 0);", "const n: i64 = self.items.remove(0);"
+code "write call long form emit", "const x: i64 = (v.pop() orelse 0);", "const n: i64 = self.items.remove_at(0);"
   # The long form `(!v).m(...)` stays valid everywhere, and emits what
   # the short form does.
 

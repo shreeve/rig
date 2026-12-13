@@ -594,7 +594,7 @@ fail "hashmap keys then take", "cannot change `s` while a read view of it is sti
   s = HashSet[Int].new()
   _ = (!s).add(1)
   for k in s
-    _ = (!s).take(k)
+    _ = (!s).remove(k)
 
 fail "hashmap value view keeps its view", "cannot drop `t` while a read view of it is still in use"
   # A value that views text, taken out of a HashMap, still views it.
@@ -602,7 +602,7 @@ fail "hashmap value view keeps its view", "cannot drop `t` while a read view of 
   t = String("x")
   m = HashMap[Int, ?String]()
   !m.put(1, ?t)
-  v = (!m).take(1)
+  v = (!m).remove(1)
   <t
   print(v)
 

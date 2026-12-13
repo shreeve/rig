@@ -42,7 +42,7 @@ fail "review-printlow-add-alias-box", "cannot change `xs` while an earlier argum
   b = ^String("abcdefgh")
   xs: List[String] = List()
   !xs.push(String("q"))
-  !xs[0].add(xs, xs[0])
+  !xs[0].append(xs, xs[0])
   !b.add(b)
   print(b, xs)
 
@@ -760,7 +760,7 @@ fail "review-results-z04", "cannot change `x` while a read view of it is still i
 
   fun mk(s: !String, t: Int) -> (Guard, Int)
     for _ in 0..50
-      !s.add("grow-grow-grow")
+      !s.append("grow-grow-grow")
     s = String("replaced")
     return Guard(s: "lit", tag: t), t
 

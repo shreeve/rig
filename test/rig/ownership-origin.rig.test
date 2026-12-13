@@ -779,7 +779,7 @@ fail "origin self path held views", "cannot change `w` while a read view of it i
   b = Bag(words: <l, n: 0)
   r = ?b.first()
   b.n = 1
-  !w.add("!")
+  !w.append("!")
   print(r)
 
 fail "origin self path handle", "while a read view of it is still in use"

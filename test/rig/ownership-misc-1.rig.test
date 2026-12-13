@@ -2712,7 +2712,7 @@ fail "call argument writes place", "24:25: cannot change `v` while a write view 
   old = swap(!v[0], grow(!v))
   !v.push(grow(!v))
   !v[..].fill(grow(!v))
-  !v[..2].copy(pair(!v))
+  !v[..2].co(pair(!v))
   b = B(xs: List())
   xs = swap(!b.xs, renew(!b))
   print(old, v, xs)
@@ -7189,7 +7189,7 @@ fail "list filled views", "7:1: cannot change `s` while a read view of it is sti
   s = String("abc")
   a = [1, 2, 3]
   vs = List.filled(2, ?s)
-  !s.add("d")
+  !s.append("d")
   rs: List[[]Int] = List()
   !rs.resize(3, ?a[..2])
   a[0] = 5
@@ -7232,7 +7232,7 @@ fail "list keep while viewed", "8:1: cannot change `v` while a read view of it i
   !v.push(1)
   !v.push(2)
   s = ?v[..]
-  !v.keep(1)
+  !v.truncate(1)
   print(s)
 
 test "view ends at last use", '''
@@ -8458,7 +8458,7 @@ fail "owned closure call stores arg", "11:1: cannot change `t` while a read view
   h = H(s: "a")
   t = String("x")
   put(!h, ?t)
-  !t.add("y")
+  !t.a("y")
   print(h.s)
 
 fail "owned closure callee writes self", "14:12: cannot change `@` while the callee's read of `@hook` is still in use", "14:5: clone the handle first: `f = +@hook`, then `f(!@)`", "17:16: cannot change `@` while the callee's read of `@hooks` is still in use", "17:5: clone the handle first: `f = +@hooks[0]`, then `f(!@)`", "21:8: cannot change `@` while a read view of `@hook` is still in use", "25:10: cannot change `@` while a read view of `@opt` is still in use", "32:12: cannot change `@` while the callee's read of `@hook` is still in use", "32:5: clone the handle first: `f = +@hook`, then `f(!@, x)`", "35:11: cannot change `b` while the callee's read of `b.hook` is still in use", "39:11: cannot change `w` while the callee's read of `w.hook` is still in use", errors: 7
@@ -10487,7 +10487,7 @@ fail "string copies keep text", "13:1: cannot change `t` while a read view of it
   !v.push(?t[..])
   s = first(?v)
   <v
-  !t.add("more")
+  !t.append("more")
   print(s)
   o: ?String = "x"
   if true
@@ -10649,7 +10649,7 @@ fail "string view results", "32:1: cannot change `t` while a read view of it is 
 
   t = String("abc")
   a = trim(?t)
-  !t.add("x")
+  !t.append("x")
   b = strip(?t)
   !t.add("y")
   c = cut(?t)
@@ -10671,7 +10671,7 @@ fail "string view stores", "18:2: cannot drop `t` while a read view of it is sti
   t = String("ab")
   a: [2]?String = ["x", "y"]
   b = [?t[..1], ?t[1..]]
-  !a.copy(?b[..])
+  !a.copy_fro(?b[..])
   c: [2]?String = ["x", "y"]
   !c.fill(?t[..1])
   d: [1]?String = ["x"]

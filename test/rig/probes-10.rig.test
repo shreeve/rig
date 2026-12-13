@@ -531,7 +531,7 @@ fail "optwrite-review-h18-slice-copy", "cannot let this call store a view of `d`
     d = String("local")
     src = [?d, ?d]
     x = <w ?? return
-    !x.copy(?src[..])
+    !x.copy_from(?src[..])
 
   t = String("outer")
   a = [?t, ?t]
@@ -1071263,7 +1071263,7 @@ fail "p-it2", "cannot change `t` while a read view of it is still in use"
 
   t = String("abc")
   w = trim(?t)
-  !t.add("x")
+  !t.append("x")
   print(w)
   u = String("abc")
   it = Split(rest: ?u[..])
@@ -1071323,7 +1071323,7 @@ fail "p-mw2", "`mkw().v` owns a `List[Int]`, which can't be copied by `=`: write
 
 fail "p-q1", "cannot change `t` while a read view of it is still in use"
   t = String("abc")
-  !t.add(?t[..])
+  !t.append(?t[..])
   s = ?t[1..]
   !t.add(s)
   print(t)
@@ -1071334,7 +1071334,7 @@ fail "p-q2", "cannot change `n.title` while a read view of it is still in use"
 
   n = Note(title: String("a"))
   v = ?n.title[..]
-  !n.title.add("b")
+  !n.title.append("b")
   print(v)
 
 fail "p-q3", "`s` is dropped here, at the end of its scope, while a read view of it is still in use"

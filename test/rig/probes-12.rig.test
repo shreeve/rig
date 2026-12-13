@@ -359,7 +359,7 @@ fail "r3-or-formal-split", "cannot change `sep` while a read view of it is still
   sep = String(",")
   parts = ?line.split(?sep)
   if (!parts).next() as first
-    !sep.add(";")
+    !sep.append(";")
     print(first, sep)
 
 test "r3-or-formal-store", '''
@@ -1111,7 +1111,7 @@ fail "r3-or-power-table get free", "cannot change `q` while a read view of it is
   env = Env(keys: ?ks[..], vals: ?vs[..])
   q = String("HO", "ME")
   v = get(?env, ?q) ?? "?"
-  !q.add("X")
+  !q.append("X")
   print(v, q)
 
 test "r3-or-red-c2 wcap call twice viewed", '''

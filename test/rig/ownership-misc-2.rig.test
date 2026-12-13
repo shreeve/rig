@@ -800,7 +800,7 @@ fail "text add while viewed", "6:1: cannot change `t` while a read view of it is
 
   t = String("abc")
   s = ?t[..]
-  !t.add("d")
+  !t.append("d")
   print(s)
 
 fail "text drop while viewed", "9:2: cannot drop `t` while a read view of it is still in use", "13:1: cannot change `u` while a read view of it is still in use", "17:1: cannot reassign `w` while a read view of it is still in use", errors: 3

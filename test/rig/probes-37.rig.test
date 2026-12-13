@@ -476,7 +476,7 @@ fail "review258-p125 closure store then mutate", "cannot change `u` while a read
   u = String("u")
   f = |!v, ?u| slot(!v) = H(s: u)
   f()
-  !u.add("x")
+  !u.append("x")
   print(v[0].s)
 
 fail "review258-p126 store then drop source", "cannot drop `u` while a read view of it is still in use"

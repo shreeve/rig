@@ -1581,7 +1581,7 @@ fail "review-step2-p1-h1", "cannot change `a` while `self`'s read of it is still
 fail "review-step2-p1-h15", "cannot change `a` while an earlier argument's read of it is still in use"
   fun grow(t: !String) -> Int
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     1
 
   a = String("a")
@@ -1590,7 +1590,7 @@ fail "review-step2-p1-h15", "cannot change `a` while an earlier argument's read 
 fail "review-step2-p1-h16", "cannot change `a` while a read view of it is still in use"
   fun grow(t: !String) -> Int
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     1
 
   fun two(x: ?String, n: Int) -> Int
@@ -1643,7 +1643,7 @@ fail "review-step2-p1-h8", "cannot change `a` while a read view of it is still i
 fail "review-step2-p1-h9", "cannot change `a` while the left operand's read of it is still in use"
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   a = String("a")
@@ -2096,7 +2096,7 @@ fail "review-step3-k04 text view then write", "cannot change `t` while a read vi
     s.len + n
 
   fun grow(t: !String) -> Int
-    !t.add("0123456789012345678901234567890123456789")
+    !t.append("0123456789012345678901234567890123456789")
     0
 
   t = String("abc")
