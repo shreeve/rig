@@ -4117,7 +4117,8 @@ resources; a closure body stores no view of an enclosing function's
 value (a local or a parameter) in what its own parameters lead to,
 since a call of it passes on only its arguments' views
 (`origins.enclosingLoan`), while a captured write view may take one,
-which the closure's making records. A closure body is checked with
+which the closure's making records, by a method called on it as by an
+assignment (`absorbLoans` gives it to `storeThroughCapture`). A closure body is checked with
 its type parameters as read views (`generic.holdsItem`, as the walk of
 an associated type's instance is): a value of a type parameter's type
 carries what reached it as a `?String` does, through locals,

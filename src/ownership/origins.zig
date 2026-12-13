@@ -322,6 +322,22 @@ pub fn placeDepth(self: *const Checker, target: Sexp, writes_through: bool) u32 
 /// the write loans held on the way), which are the way in, not views
 /// stored.
 pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []const VarId, via: ?[]const u8, deeper: bool, views: []const Loan) Error!void {
+    // A closure's captured write view (`|!d|`) takes a store as the
+    // place it views, whatever writes it, a method called on it
+    // (`!d.copy(s)`) as an assignment (`d[0] = x`) does: what its
+    // captures view the closure's making already stored there, and
+    // only the closure's own values are refused (`storeThroughCapture`).
+    const cap = self.vars.items[id];
+    if (self.func.in_closure and cap.kind == .capture and cap.ref == .write) {
+        // The capture's own view and the views the store goes through
+        // are the way in, not views stored.
+        var stored: std.ArrayList(Loan) = .empty;
+        for (v_in.loans) |l| {
+            if (l.root == id or std.mem.findScalar(VarId, through, l.root) != null or containsLoan(views, l)) continue;
+            try stored.append(self.arena(), l);
+        }
+        return transfer.storeThroughCapture(self, cap, pos, .{ .loans = stored.items });
+    }
     if (try selfViewIn(self, id, v_in.loans, views, through)) |l| return notes.reportSelfView(self, id, l, views, pos, via);
     // A value that holds only Strings keeps only what leads to a String.
     // What lands in a value that holds only Strings needs only what

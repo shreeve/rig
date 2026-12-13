@@ -335,7 +335,7 @@ fail "keeps generic element methods", "8:3: `cp` stores a view of `s` in `d`, wh
   sub one[T: Copy](d: ![]T, s: ?T)
     !d.fill(s)
 
-  obj Box[T]
+  obj Box[T: Copy]
     items: List[T]
 
     sub take_all(!@, s: []T)

@@ -3418,6 +3418,7 @@ test/reject/ownership/keeps_generic_element_methods.rig cp
 test/reject/ownership/keeps_generic_element_methods.rig fl
 test/reject/ownership/keeps_generic_element_methods.rig part
 test/reject/ownership/keeps_generic_element_methods.rig one
+test/reject/ownership/keeps_generic_element_methods.rig Box.take_all
 test/reject/ownership/closure_stores_an_enclosing_view_in_its_parameter.rig at
 test/reject/ownership/closure_stores_an_enclosing_view_in_its_parameter.rig all
 test/reject/ownership/closure_stores_an_enclosing_view_in_its_parameter.rig gen

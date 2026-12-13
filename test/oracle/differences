@@ -213,7 +213,6 @@ test/reject/ownership/keeps_generic_unbounded_body_values.rig move prod-rejects 
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig two prod-rejects ref-gap a `U` popped from `us` pushed onto `ud`, `U` unbounded beside an `Owned` `T`
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig values prod-rejects ref-gap a `V` taken from `src` put into `dst`, `V` unbounded beside an `Owned` key
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig keys prod-rejects ref-gap a `Hash` key taken from `src` added to `dst`
-test/reject/ownership/keeps_generic_element_methods.rig Box.take_all prod-rejects ref-gap `!@items[..].copy(s)` of a generic type's method stores the `T`s `s` views in self, `T` unbounded
 test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig wcp prod-rejects ref-gap `!d.copy(s)` of `W[T]` elements stores the `T`s `s` views in `d`
 test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig wfl prod-rejects ref-gap `!d.fill(W(a: s[0]))` stores a `T` of `s` in `d`
 test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig wrapped prod-rejects ref-gap a closure's `b = W(a: s[0])` then `dd[0] = b.a` stores a `T` of the enclosing `s` in its parameter

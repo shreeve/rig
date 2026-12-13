@@ -778,6 +778,62 @@ test "closure stores a capture through a captured write view", "x x"
   gen(!d[..], ?a[..])
   print(d[0], d[1])
 
+test "closure stores through a captured write view by a method", "x x x x x"
+  # Rule: a method called on a captured write view (`!d.copy(s)`) stores
+  # into the place it views as an assignment (`d[0] = s[0]`) does: what
+  # the captures view, the closure's making stores there, and the
+  # enclosing signature's `keeps` says so.
+  # From: the #1477 recheck's p08c, p08f, p08k, and m3k; the hint for a
+  # closure's store in its own parameter names this form.
+  obj Box[T: Copy]
+    items: List[T]
+
+    sub add_first(!@, s: []T) keeps s
+      f = |!@, +s| !@items.push(s[0])
+      f()
+
+  sub cc(d: ![]?String, s: []?String) keeps s
+    f = |!d, +s| !d.copy(s)
+    f()
+
+  sub gf[T: Copy](d: ![]T, s: []T) keeps s
+    f = |!d, +s| !d.fill(s[0])
+    f()
+
+  sub gc[T: Copy](d: ![]T, s: []T) keeps s
+    f = |!d, +s| !d.copy(s)
+    f()
+
+  x = String("x")
+  e = String("e")
+  a = [?x, ?x]
+  d1 = [?e, ?e]
+  cc(!d1[..], ?a[..])
+  d2 = [?e, ?e]
+  gf(!d2[..], ?a[..])
+  d3 = [?e, ?e]
+  gc(!d3[..], ?a[..])
+  l = List[?String]()
+  !l.push(?e)
+  b: Box[?String] = Box(items: <l)
+  !b.add_first(?a[..])
+  print(d1[0], d2[1], d3[0], b.items[1], d1[1])
+
+fail "closure stores through a captured write view by a method, kept", "12:2: cannot drop `x` while a read view of it is still in use", errors: 1
+  # Why: `gc` keeps `s`, so `d` holds what `a`'s elements view.
+  sub gc[T: Copy](d: ![]T, s: []T) keeps s
+    f = |!d, +s| !d.copy(s)
+    f()
+
+  x = String("a string long enough to live on the heap, not in the value")
+  e = String("e")
+  d = [?e, ?e]
+  a = [?x, ?x]
+  gc(!d[..], ?a[..])
+  print(d[0])
+  <x
+  print(d[1])
+
 test "a function value held behind a read view views nothing", "2 2"
   # `Prog.hook` is a function value, a named function's address, which
   # holds nothing (Core §7), so a `?Prog` self holds views no part of a
