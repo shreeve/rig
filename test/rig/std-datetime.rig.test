@@ -142,9 +142,9 @@ test "add past the last date fails", '''
   # for by name.
   d = datetime.Date.new(9999, 12, 31)
   d.add(days: 1) catch |e| print(e)
-  datetime.Date.min().add(weeks: -1) catch |e| print(e)
+  datetime.Date.min.add(weeks: -1) catch |e| print(e)
   datetime.Date.new(2000, 1, 1).add(years: Int.max) catch |e| print(e)
-  print(d.add(days: 1) catch datetime.Date.max(), datetime.Date.min())
+  print(d.add(days: 1) catch datetime.Date.max, datetime.Date.min)
 
 test "counts in both directions", '''
   73 -73 10 -10 2 -2 0 0

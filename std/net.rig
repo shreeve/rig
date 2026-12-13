@@ -9,7 +9,7 @@
 
 pub error Error
   # The address does not parse, or names no host this can reach.
-  address
+  invalid
   # Another socket listens on the address already.
   in_use
   # No one listens on the address connected to.
@@ -32,7 +32,7 @@ pub enum Ip: Eq + Hash + Print
 
   # The address `s` writes: an IPv4 address, `10.0.0.1`, or an IPv6
   # one, `::1` or `::ffff:10.0.0.1`, without brackets or a zone. Fails
-  # with `Error.address` when `s` is not written so.
+  # with `Error.invalid` when `s` is not written so.
   pub fun parse(s: ?String) -> Ip!
     for i in 0..s.len
       if s[i] == COLON
@@ -63,7 +63,7 @@ pub obj Addr: Eq + Hash + Print
 
   # The address `s` writes: an IPv4 address and a port,
   # `10.0.0.1:51820`, or an IPv6 address in brackets and a port,
-  # `[::1]:51820`. Fails with `Error.address` when `s` is not
+  # `[::1]:51820`. Fails with `Error.invalid` when `s` is not
   # written so.
   pub fun parse(s: ?String) -> Addr!
     # The port follows the last `:`.
@@ -71,18 +71,18 @@ pub obj Addr: Eq + Hash + Print
     while c >= 0 and s[c] != COLON
       c -= 1
     if c < 1 or c == s.len - 1
-      return Error.address
+      return Error.invalid
     port = 0
     for i in c + 1..s.len
       if s[i] < 48 or s[i] > 57
-        return Error.address
+        return Error.invalid
       port = port * 10 + Int(s[i] - 48)
       if port > 65535
-        return Error.address
+        return Error.invalid
     if s[0] != OPEN
       return Addr(ip: .v4(parse_v4(s, 0, c)!), port: U16(port))
     if s[c - 1] != CLOSE
-      return Error.address
+      return Error.invalid
     Addr(ip: .v6(parse_v6(s, 1, c - 1)!), port: U16(port))
 
   sub print(?@, out: !Printer)
@@ -114,22 +114,22 @@ fun parse_v4(s: ?String, from: Int, to: Int) -> U32!
     c = s[i]
     if c == DOT
       if digits == 0 or parts == 3
-        return Error.address
+        return Error.invalid
       bits = bits << 8 | U32(n)
       parts += 1
       n = 0
       digits = 0
     else if c >= 48 and c <= 57
       if digits > 0 and n == 0
-        return Error.address
+        return Error.invalid
       n = n * 10 + Int(c - 48)
       digits += 1
       if n > 255
-        return Error.address
+        return Error.invalid
     else
-      return Error.address
+      return Error.invalid
   if parts != 3 or digits == 0
-    return Error.address
+    return Error.invalid
   bits << 8 | U32(n)
 
 # The IPv6 address `s[from..to]` writes: eight groups of one to four hex
@@ -162,10 +162,10 @@ fun parse_v6(s: ?String, from: Int, to: Int) -> U128!
       w = 32
       i = to
     else if i == start or i - start > 4
-      return Error.address
+      return Error.invalid
     groups += w / 16
     if groups > 8
-      return Error.address
+      return Error.invalid
     if gap
       tail = tail << w | U128(g)
     else
@@ -174,15 +174,15 @@ fun parse_v6(s: ?String, from: Int, to: Int) -> U128!
     if i == to
       break
     if s[i] != COLON or i + 1 == to
-      return Error.address
+      return Error.invalid
     i += 1
     if s[i] == COLON
       if gap
-        return Error.address
+        return Error.invalid
       gap = true
       i += 1
   if (gap and groups > 7) or (not gap and groups != 8)
-    return Error.address
+    return Error.invalid
   if before == 0
     return tail
   head << (16 * (8 - before)) | tail

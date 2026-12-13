@@ -35,7 +35,7 @@ test "time add wraps past midnight", '''
   # `argument_object`.
   late = datetime.Time.new(23, 0, 0)
   midnight = datetime.Time.new(0, 0, 0)
-  print(late.add(hours: 2), datetime.Time.new(1, 0, 0).add(hours: -3), midnight.add(time.Duration.max()), midnight.add(time.Duration.min()))
+  print(late.add(hours: 2), datetime.Time.new(1, 0, 0).add(hours: -3), midnight.add(time.Duration.max), midnight.add(time.Duration.min))
   t = datetime.Time.new(15, 23, 30, ns: 123_456_789)
   print(t.add(hours: 16), midnight.add(time.Duration.parse("PT1.03125H")!), midnight.add(time.Duration.parse("-PT1.03125H")!))
   print(t.add(minutes: 45), t.add(seconds: 800), t.add(ms: 800), t.add(us: 800), t.add(ns: 300))
@@ -221,8 +221,8 @@ test "datetime add past the last fails", '''
   # that wants the end asks for it by name.
   dt = datetime.DateTime.new(9999, 12, 31, hour: 23, minute: 59, second: 59)
   dt.add(duration: 1) catch |e| print(e)
-  datetime.DateTime.min().add(ns: -1) catch |e| print(e)
-  print(dt.add(duration: 1) catch datetime.DateTime.max())
+  datetime.DateTime.min.add(ns: -1) catch |e| print(e)
+  print(dt.add(duration: 1) catch datetime.DateTime.max)
 
 test "datetime since", '''
   73h 30m -73h 30m 0s
@@ -237,7 +237,7 @@ test "datetime since", '''
   top = datetime.DateTime.new(9999, 12, 31)
   low = datetime.DateTime.new(-9999, 1, 1)
   print(top.since(low), low.since(top))
-  print(datetime.DateTime.max().since(datetime.DateTime.min()))
+  print(datetime.DateTime.max.since(datetime.DateTime.min))
 
 test "datetime counts", '''
   3 -3 2 -2 0 0 0 0
