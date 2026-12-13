@@ -142,8 +142,11 @@ pub obj Doc
   text: String = String()
   floats: List[Float] = List()
   ints: List[Int] = List()
-  # Why the last `load` failed, which every failing path records.
-  fault: Error? = none
+  # Why the last `load` failed, and at which byte, which every failing
+  # path records: plain data, so a load drops nothing, and `failed`
+  # makes the `Error`.
+  why: Fault = .unexpected
+  why_at: Int = 0
   # The number of tape entries.
   pub ?len: Int = 0
 
@@ -206,9 +209,8 @@ pub obj Doc
       return
     !@failed()!
 
-  # A failed parse leaves no partial tape, and fails with the fault it
-  # takes out: `fault` is `none` at every load's start, so a load that
-  # succeeds drops nothing.
+  # A failed parse leaves no partial tape, and fails with the `Error`
+  # its fault makes, with the line and column of the byte.
   sub failed(!@)!Error
     rarely
     !@tape.clear()
@@ -216,7 +218,28 @@ pub obj Doc
     !@floats.clear()
     !@ints.clear()
     @len = 0
-    e = <@fault ?? Error.unexpected(at: 0, line: 1, column: 1)
+    at = @why_at
+    src = @src
+    line = 1
+    start = 0
+    for i in 0..(at if at < src.len else src.len)
+      if src[i] == "\n"
+        line += 1
+        start = i + 1
+    column = at - start + 1
+    e = match @why
+      .empty => Error.empty(at: at, line: line, column: column)
+      .unexpected => Error.unexpected(at: at, line: line, column: column)
+      .eof => Error.eof(at: at, line: line, column: column)
+      .number => Error.number(at: at, line: line, column: column)
+      .range => Error.range(at: at, line: line, column: column)
+      .escape => Error.escape(at: at, line: line, column: column)
+      .surrogate => Error.surrogate(at: at, line: line, column: column)
+      .control => Error.control(at: at, line: line, column: column)
+      .utf8 => Error.utf8(at: at, line: line, column: column)
+      .trailing => Error.trailing(at: at, line: line, column: column)
+      .depth => Error.depth(at: at, line: line, column: column)
+      .too_large => Error.too_large(at: at, line: line, column: column)
     return e
 
   # Parses the one value `src` holds, with whitespace around it.
@@ -278,31 +301,11 @@ pub obj Doc
           return !@fail(.unexpected, i)
     -1
 
-  # Records the first error, `why` at byte `at` of the source, with its
-  # line and column; returns -1 for the caller to pass up.
+  # Records why a read fails, `why` at byte `at` of the source;
+  # returns -1 for the caller to pass up.
   fun fail(!@, why: Fault, at: Int) -> Int
-    rarely
-    src = @src
-    line = 1
-    start = 0
-    for i in 0..(at if at < src.len else src.len)
-      if src[i] == "\n"
-        line += 1
-        start = i + 1
-    column = at - start + 1
-    @fault = match why
-      .empty => Error.empty(at: at, line: line, column: column)
-      .unexpected => Error.unexpected(at: at, line: line, column: column)
-      .eof => Error.eof(at: at, line: line, column: column)
-      .number => Error.number(at: at, line: line, column: column)
-      .range => Error.range(at: at, line: line, column: column)
-      .escape => Error.escape(at: at, line: line, column: column)
-      .surrogate => Error.surrogate(at: at, line: line, column: column)
-      .control => Error.control(at: at, line: line, column: column)
-      .utf8 => Error.utf8(at: at, line: line, column: column)
-      .trailing => Error.trailing(at: at, line: line, column: column)
-      .depth => Error.depth(at: at, line: line, column: column)
-      .too_large => Error.too_large(at: at, line: line, column: column)
+    @why = why
+    @why_at = at
     -1
 
   # Opens an array or object (`c` its bracket), nested inside the one
