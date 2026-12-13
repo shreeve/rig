@@ -70,7 +70,7 @@ pub const Name = enum {
     patElem, patElemPtr, patRest, Payload, poison, pollValue, powInt,
     preempt_section, prefetch, print, Printer, printErased, readInt,
     readIntProven, ReadView, readView, Repr, recvArm, reduceInto, rem, reportFailure,
-    rt, Select, selectInto, selectValue, selfArg, sendArm, Shared, shared,
+    rt, Select, selectInto, selectValue, selfArg, sendArm, Shared, shared, shimTakesSlot,
     shiftAmount, showSlot, simdRead, simdReadProven, simdWrite, simdWriteProven,
     SiteTable, slice, sliceMut, SlotOf, slotOf, some, someOut, somePtr,
     someViewed, someViewedPtr, specSlot, split, start, std_options, String, stringBytes,

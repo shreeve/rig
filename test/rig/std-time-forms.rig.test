@@ -130,7 +130,7 @@ test "duration through a function value", "2s 4s"
     d.times(2)!
 
   f = twice
-  g: fun(time.Duration) -> time.Duration! = time.duration
+  g: fun(time.Duration) -> time.Duration!time.Error = time.duration
   print(f(time.duration(1))!, f(g(time.duration(2))!)!)
 
 test "duration forms that fail", '''

@@ -2459,6 +2459,12 @@ pub const Checker = struct {
         /// How many variants the scrutinee's type has, when it is an
         /// enum (`sema.enumVariantCount`), counted once for the match.
         variant_total: ?usize = null,
+        /// How many of the sets an error subject may be are declared
+        /// `open error`, and how many of those a set pattern (`g: E =>`)
+        /// covers whole: the arms cover every value only when each is,
+        /// since an open set may gain members.
+        open_sets: u32 = 0,
+        open_whole: u32 = 0,
         /// For a guarded arm, which covers nothing after it, what the
         /// arms before it cover: its patterns may not repeat that either,
         /// and what they cover is its own.

@@ -62,7 +62,7 @@ test "`catch |e| return e` passes the error on", "3 -1 2"
     v
 
   sub main()
-    print(g(1) catch |e| (2 if e == E.plain else 3), g(0) catch |e| (-1 if e == E.plain else 0), g(2) catch 0)
+    print(g(1) catch |e| (2 if e matches E.plain else 3), g(0) catch |e| (-1 if e matches E.plain else 0), g(2) catch 0)
 
 test "a bare member tests the member, never its fields", "true false E.plain E.bad(msg: \"y\")"
   error E
@@ -72,7 +72,7 @@ test "a bare member tests the member, never its fields", "true false E.plain E.b
   sub main()
     x: E = E.plain
     y = E.bad(msg: String("y"))
-    print(x == E.plain, y == E.plain, x, y)
+    print(x matches E.plain, y matches E.plain, x, y)
 
 test "a nameless catch drops the fields before its handler", "0 1"
   error E
@@ -273,7 +273,7 @@ test "guarded arms read the fields in place, and take them", '''
       v = f(n) catch |e|
         match <e
           E.bad(:msg, :code) if code > 2 => code + msg.len
-          other if other == E.plain => -5
+          other if other matches E.plain => -5
           other =>
             print(other)
             -1
@@ -519,7 +519,7 @@ test "a cause boxed as `^error`, cloned with `+e`", '''
       v = load(p) catch |e|
         c = +e
         print(e)
-        print(c == W.wrapped)
+        print(`{c}` == `{e}`)
         -1
       print(v)
 
@@ -538,7 +538,7 @@ test "a field whose value fails: the inner error wins", "1 3"
     return E.bad(msg: mk(n)!)
 
   sub main()
-    print(f(0) catch |e| (1 if e == E.bad else 2), f(1) catch |e| (3 if e == M.mk else 4))
+    print(f(0) catch |e| (1 if e matches E.bad else 2), f(1) catch |e| (3 if e matches M.mk else 4))
 
 test "a `List[error]` of several sets", '''
   A.a(n: 7)
@@ -573,7 +573,7 @@ test "a `List[error]` of several sets", '''
       0
     for e in errs
       print(e)
-    print(errs[1] == B.b, errs[2] == B.plain)
+    print(errs[1] matches B.b, errs[2] matches B.plain)
 
 test "a Zig-backed `T!` call in a program with fields", "none -1"
   use std.file
@@ -695,7 +695,7 @@ test "a `T!` function passes on an error of a set without fields", "-1"
     v
 
   sub main()
-    print(g(1) catch |e| (-1 if e == M.plain else -2))
+    print(g(1) catch |e| (-1 if e matches M.plain else -2))
 
 fail "two errors of any set compared whole", "an `error` may be of any set, and has no `==` of its own: match it, or compare it with a member (`e == E.name`)"
   fun same(a: error, b: error) -> Bool
@@ -741,10 +741,10 @@ test "a dotted member tests an error of a set, a union, or any set", '''
   sub main()
     for n in [1, 2]
       v = f(n) catch |e|
-        print(e == .bad, e == .m, e != .plain)
+        print(e matches .bad, e matches .m, not e matches .plain)
         0
       w = g(n) catch |e|
-        print(e == .bad, e == .plain)
+        print(e matches .bad, e matches .plain)
         0
       print(v + w)
 
@@ -839,7 +839,7 @@ test "one module's fields and another's sets without them", '''
       print(e)
     print(lib.f(3) catch 0)
     g(1) catch |e|
-      print(e == .plain)
+      print(e matches .plain)
     g(7) catch |e|
       print(e)
 
@@ -980,11 +980,11 @@ test "a temporary `error` in every place one is made", '''
 
   sub main()
     print(mk(1))
-    print(mk(1) == E.bad, mk(0) == F.plain)
+    print(mk(1) matches E.bad, mk(0) matches F.plain)
     print(String("is ", mk(1)))
     print(show(?mk(1)))
     print(mo(1) != none)
-    print(f(1) catch |e| (1 if e == E.bad else 2))
+    print(f(1) catch |e| (1 if e matches E.bad else 2))
     l = List[error]()
     !l.push(mk(1))
     !l.push(mk(1))
@@ -1028,7 +1028,7 @@ test "an error of a set without fields goes where `error` carries fields", '''
     l = List[error]()
     !l.push(F.plain)
     print(l[0])
-    print(pick(1) == E.bad)
+    print(pick(1) matches E.bad)
 
 fail "a field holding a view", "an error's field never holds a view: hold a `String` or a `Static`"
   error E

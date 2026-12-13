@@ -14,7 +14,7 @@ test "review-errors-m7-main4", '''
       match e
         D.full => print("alias full")
         _ => print("other")
-      print(e == D.full)
+      print(e matches D.full)
       0
     d: D = .full
     print(x, d, D.full)
@@ -39,7 +39,7 @@ test "review-errors-m8", '''
 
   sub main()
     x = b.g() catch |e|
-      print(e, e == .eof)
+      print(e, e matches .eof)
       match e
         .eof => 1
         _ => 2
@@ -66,7 +66,7 @@ test "review-errors-m9", '''
 
   sub main()
     x = lib.f() catch |e|
-      print(e == lib.D.full)
+      print(e matches lib.D.full)
       match e
         lib.D.full => 1
         _ => 2

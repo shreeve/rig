@@ -81,7 +81,7 @@ test "sets deadline", seeds: 20, '''
     xs = time.within(ms: 20, |<ts| >ts!)!
     xs.len
 
-  run() catch |e| print(e, e == task.Error.timeout)
+  run() catch |e| print(e, e matches task.Error.timeout)
 
 test "sets wait first", seeds: 20, '''
   slow stops

@@ -1096,3 +1096,46 @@ fix "x25519.KeyError", "fun f(e: crypto.Error) -> crypto.Error"
 
 fix "constant.call", "print(Float.nan != Float.nan)", prints: "true"
   print(Float.nan() != Float.nan)
+
+# Open error sets (0.7): a `match` ends with `_`, an open member's fields
+# bind by name, and an error's member is tested with `matches`.
+
+fix "match.open", ".refused => 2\n_ => 0"
+  open error Net
+    timeout
+    refused
+
+  fun why(e: Net) -> Int
+    match e
+      .timeout => 1
+      .refused => 2
+
+  print(why(Net.timeout))
+
+fix "match.open.pass", ".timeout => print(\"t\")", resolved: false, prints: "t"
+  open error Net
+    timeout
+
+  e: Net = Net.timeout
+  match e
+    .timeout => print("t")
+
+fix "pattern.open_by_name", ".refused(address: a) => print(a)", resolved: false, prints: "x"
+  open error Net
+    refused(address: String)
+
+  e: Net = Net.refused(address: String("x"))
+  match e
+    .refused(a) => print(a)
+    _ => pass
+
+fix "error.matches", "print(e matches E.bad)", resolved: false, prints: "true"
+  error E
+    bad
+
+  fun f() -> Int!E
+    return E.bad
+
+  _ = f() catch |e|
+    print(e == E.bad)
+    0

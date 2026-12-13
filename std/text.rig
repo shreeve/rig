@@ -21,7 +21,7 @@ use std.utf8
 
 # Why a parse failed: the text is not a number (or Bool) as written,
 # or it is one too large for its type.
-pub error ParseError
+pub open error ParseError
   invalid
   range
 
@@ -195,7 +195,7 @@ pub obj CharBreak
 
 # `true` for "true" and `false` for "false"; fails with
 # `ParseError.invalid` for any other `?String`.
-pub fun parse_bool(s: ?String) -> Bool!
+pub fun parse_bool(s: ?String) -> Bool!ParseError
   return true if s == "true"
   return false if s == "false"
   return ParseError.invalid
@@ -206,7 +206,7 @@ pub fun parse_bool(s: ?String) -> Bool!
 # `0x`, and no `_`. Fails with `ParseError.invalid` when `s` is not
 # written so, and `ParseError.range` when its value is not an `Int`.
 # Panics when `base` is not between 2 and 36.
-pub fun parse_int(s: ?String, base: Int = 10) -> Int!
+pub fun parse_int(s: ?String, base: Int = 10) -> Int!ParseError
   if base < 2 or base > 36
     panic("text.parse_int: the base is not between 2 and 36")
   parse_radix(s, base)!
@@ -271,14 +271,14 @@ extern zig "text.zig"
   pub fun count(s: ?String, pat: ?String) -> Int
 
   # `s` as an `Int` in base `base`, 2 to 36: see `parse_int`.
-  fun parse_radix(s: ?String, base: Int) -> Int!
+  fun parse_radix(s: ?String, base: Int) -> Int!ParseError
   # `s` as a `Float`: an optional sign, then digits with an optional
   # `.` and fraction (one side of the `.` may be empty) and an optional
   # exponent (`e` or `E`, an optional sign, and digits), or `inf`,
   # `infinity`, or `nan` in any case. The nearest Float to the value;
   # fails with `ParseError.invalid` when `s` is not written so, and
   # `ParseError.range` when its magnitude is beyond `Float.max`.
-  pub fun parse_float(s: ?String) -> Float!
+  pub fun parse_float(s: ?String) -> Float!ParseError
 
 extern zig "char.zig"
   # The terminal columns the first char of `c` takes, 0, 1, or 2, as

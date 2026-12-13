@@ -92,7 +92,7 @@ pub enum Kind
 
 # Why a document cannot be read, each with `at`, the byte offset of the
 # byte that cannot be read.
-pub error Error
+pub open error Error
   # `src` holds no value, only whitespace.
   empty(at: Int)
   # A byte no value, separator, or closing bracket starts with.

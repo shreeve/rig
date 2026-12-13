@@ -435,7 +435,7 @@ sub main()!
 ```
 
 ```output
-file.Error.not_directory
+file.Error.not_directory(path: "out/rm/f")
 true true false
 ```
 
@@ -474,10 +474,17 @@ reports a file it may not read.
 | `io` | the device failed to read or write | Input/output error |
 | `failed` | anything else: too many open files, a file too large, a quota | Unknown error |
 
-Each member is one reason the system gives (an `errno`), and
-`file.reason(e) -> Static` is the system's own words for it, as
-`strerror` gives them, so a program reports a failure as the system's
-tools do: `cat: f: No such file or directory`.
+Each member is one reason the system gives (an `errno`), and carries
+`path: String`, the path the call was given (`from` for `rename`), or
+for a `File`'s method the path the system gives for its descriptor
+(`/dev/stdin`, `/dev/stdout`, `/dev/stderr` for 0 to 2; on Linux a
+pipe's is `pipe:[N]`; "" when it gives none). The set is `open error`:
+a later version may add members and fields, so a `match` on it ends
+with `_`, and binds the path by name, `.not_found(:path)`. Each call
+fails with `file.Failure`, `file.Error | task.Error`, since each is a
+waiting point. `file.reason(e) -> Static` is the system's own words
+for a member, as `strerror` gives them, so a program reports a failure
+as the system's tools do: `cat: f: No such file or directory`.
 
 ```rig
 use std.file
@@ -485,13 +492,13 @@ use std.file
 sub main()
   _ = file.create("no/such/dir/f") catch |e|
     match e
-      f: file.Error => print(String("f: ", file.reason(f)))
+      .not_found(:path) => print(String(path, ": ", file.reason(e)))
       _ => print(e)
     return
 ```
 
 ```output
-f: No such file or directory
+no/such/dir/f: No such file or directory
 ```
 
 **Each call is a fallible waiting point.** One that may wait runs on
@@ -1665,10 +1672,10 @@ address as `::ffff:a.b.c.d`). `String(a)` is that text, which
 | Member | Result |
 |---|---|
 | `enum Ip`, `.v4(bits: U32)`, `.v6(bits: U128)` | an IPv4 address, `a.b.c.d` held as `a << 24 \| b << 16 \| c << 8 \| d`, or an IPv6 one, its first group the top 16 bits |
-| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `net.Error.invalid` |
+| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `net.Error.invalid(address: s)` |
 | `ip.prefix(n)` | the address with all but its first `n` bits zero, the network of an `/n` prefix; `n` past its width keeps all of it, and a negative `n` panics |
 | `obj Addr`, `Addr(ip: ip, port: p)` | an `Ip` and a `U16` port, its fields `ip` and `port` |
-| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `net.Error.invalid` |
+| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `net.Error.invalid(address: s)` |
 
 A limit by sender keys on an IPv4 address whole and on an IPv6
 address's /64, which one host may hold all of:
@@ -1699,7 +1706,8 @@ sub main()!
 
 | Member | Result |
 |---|---|
-| `error Error` | `address` (it does not parse, or names no host this can reach), `in_use`, `refused`, `reset`, `closed`, and `failed` (anything else the system reports) |
+| `open error Error` | `invalid` (it does not parse, or names no host this can reach), `in_use`, `refused`, `reset`, `closed`, and `failed` (anything else the system reports), each with `address: String`: the address the call was given (`listen`, `connect`, `Ip.parse`, `Addr.parse`), or a socket's, the other end's for a `Stream`'s reads and writes and a `Listener`'s own for `accept` ("" once the system gives none, as after a reset). A `match` on it ends with `_`, and binds the address by name, `.refused(:address)` |
+| `error Failure` | `Error \| task.Error`, the set the socket calls fail with, as waiting points |
 | `listen(addr)!` | a `Listener` taking connections on `addr` |
 | `connect(addr)!` | a `Stream` connected to `addr`, once the connection is made |
 | `l.accept()!` | the next connection, a `Stream`, once one comes; tasks that share the listener may each wait for one |
@@ -3502,7 +3510,7 @@ sub main()
   print(total(["12", " -3 ", "+4"]) catch -1, total(["1", "one"]) catch -1)
   print(text.parse_float("-2.5e3") catch 0.0, text.parse_bool("false") catch true)
   n = text.parse_int("9223372036854775808") catch |err|
-    print(err, err == text.ParseError.range)
+    print(err, err matches text.ParseError.range)
     0
   print(n)
 ```
@@ -4200,7 +4208,7 @@ sub main()
   n = count("[1, 2") catch |e|
     print(e)
     match e
-      .eof(at) => print("cut short at byte", at)
+      .eof(:at) => print("cut short at byte", at)
       _ => print("not JSON")
     -1
   print(n)

@@ -6124,12 +6124,28 @@ program-wide mode.
 
 - **The value.** An error of a set without fields is its Zig code. An
   error of a set with fields, a union of one, or `error` is a
-  `rig.ErrorValue`: the code and `ErrData`, bytes sized and aligned for
-  the program's largest member's fields, none where no set has fields.
+  `rig.ErrorValue`: the code and `ErrData`, one word where some set has
+  fields and none where none does. The word points at a heap block that
+  holds the member's fields, made only as a call fails
+  (`writeErrorFields`, `ErrorGlueOps.context`), so a `T!E` and the
+  slot stay one word whatever the fields: a handler's error is 16 bytes
+  where an inline `String` field made it 40. `fieldsAs` reads the
+  block, `takeFields` moves the fields out and frees it (a `match <e`
+  that binds them), and the glue's drop frees it with them.
   Emit writes each member's fields as a struct, `Set__member`, and, when
   some set has fields, the program's glue, `__rig_errors.zig`, which the
-  root names as `Config.error_glue`: the size, alignment, and the drop,
-  clone, `==`, hash, and print of each member's fields, chosen by code.
+  root names as `Config.error_glue`: the drop, clone, `==`, hash, and
+  print of each member's fields, chosen by code, and `context`, which
+  makes the fields of a member whose one field is a `String` of a text
+  a Zig shim gives (`rig.failText(out, code, text)`: std.file's path,
+  std.net's address; a no-op for any other member).
+- **Open sets.** `open error E` sets `SymbolFlags.open_set`
+  (`sema.isOpenErrorSet`, `openSetCount`). A `match` covers one only
+  with `_` or a set pattern naming it (`MatchCoverage.open_sets`,
+  `open_whole`), and emit switches on `@as(anyerror, ...)` there, so
+  Zig takes the `else` that no member of today's set reaches.
+  `fieldBindings` rejects a positional binding of an open member's
+  field (`pattern.open_by_name`).
   `error` is owning (`holdsIn` gives it glue) and clones.
 - **Coercion.** A value of a set without fields that goes where an
   `ErrorValue` goes (`error`, a set or union with fields, through any

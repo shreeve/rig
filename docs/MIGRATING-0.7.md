@@ -270,3 +270,28 @@ A program's own object may declare one the same way, `pub origin =
 Point(x: 0, y: 0)` in its body, read `Point.origin`. A read is a call
 with no arguments: each makes a new value, so `Point.origin.x = 5` is
 rejected, and `p = Point.origin` then `p.x = 5` writes `p` alone.
+
+## Errors: context fields, open sets, `matches`
+
+std's error members carry the context to act on: each of `file.Error`
+has `path: String`, each of `net.Error` `address: String`. std's sets
+are `open error`: a later version may add members and fields, so a
+`match` on one ends with `_`, and its fields bind by name. std's
+functions declare their sets (`file.Failure` is `file.Error |
+task.Error`), and `e == E.name` is `e matches E.name`.
+
+| 0.6 | 0.7 | fix |
+|---|---|---|
+| `e == file.Error.not_found` | `e matches file.Error.not_found` | exact (`error.matches`) |
+| `e != .range` | `not e matches .range` | exact (`error.matches`) |
+| a statement `match e` over an open set's members, no `_` | the same with `_ => pass` last | exact (`match.open.pass`) |
+| a `match` whose value is used, no `_` | add `_ => value` | `MANUAL` (`match.open`) |
+| `.refused(a)` on an open member with one field | `.refused(address: a)` | exact (`pattern.open_by_name`) |
+| `file.Error.not_found` made by a program | `file.Error.not_found(path: String(p))` | none: the check names the field |
+
+`if e == ...` on an optional error, `e: error?`, gets a suggestion:
+take the error out first, `if e as err`, then `err matches M`.
+
+What a program prints for a std error now shows its field,
+`file.Error.not_found(path: "/etc/x")`; a test's expected output that
+says the bare member is the writer's to change.

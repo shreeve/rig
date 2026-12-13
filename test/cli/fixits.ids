@@ -207,3 +207,7 @@ crypto.Forged
 crypto.Error.tag
 x25519.KeyError
 constant.call
+match.open
+match.open.pass
+pattern.open_by_name
+error.matches

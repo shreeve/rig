@@ -657,6 +657,13 @@ pub const rows = [_]Row{
     // `Float.nan` (0.6 decision 9). Its fix deletes the parentheses.
     .{ .id = "constant.call", .kind = .exact, .site = .computed, .shape = .edit, .says = "; it is read with no call: `{self}.{old}`" },
     suggest("x25519.KeyError", .member, "std.crypto.x25519", "", "KeyError", "; it is std.crypto's `Error`: a peer's key of low order is `crypto.Error.low_order`, with `use std.crypto`"),
+    // 0.7: std's error sets are open, so a `match` on one ends with `_`
+    // and a member's field is bound by name; and a member is tested with
+    // `matches`, which never compares fields.
+    .{ .id = "match.open", .kind = .suggestion, .site = .computed, .says = "; add `_ =>` for the members it may gain" },
+    .{ .id = "match.open.pass", .kind = .exact, .site = .computed, .shape = .edit, .says = "; add `_ => pass`" },
+    .{ .id = "pattern.open_by_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; bind its field by name" },
+    .{ .id = "error.matches", .kind = .exact, .site = .computed, .shape = .edit, .says = "; test the member with `matches`" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {

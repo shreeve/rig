@@ -208,7 +208,7 @@ sub main()!
     print(o.who, o.item, o.qty)
   _ = json.parse("[1, 2") catch |e|
     match e
-      .eof(at) => print("cut short at byte", at)
+      .eof(:at) => print("cut short at byte", at)
       _ => print(e)
     json.Doc()
   _ = file.remove(path)!

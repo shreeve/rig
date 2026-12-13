@@ -3276,7 +3276,7 @@ test "catch handler temporary read", release: true, '''
     a = mkn(1)
     print((!(mknf(-1) catch mkn(5)) if k else !a).me())
     print((!(mknf(-1) catch mkww(6).t)).me())
-    print((!a if k else !(mknf(-1) catch |e| mkn(9 if e == E.bad else 0))).me())
+    print((!a if k else !(mknf(-1) catch |e| mkn(9 if e matches E.bad else 0))).me())
     print((!(mkdf(-1) catch mkd(4))).me())
     i = 0
     while i < 2

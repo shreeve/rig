@@ -21,7 +21,7 @@ test "bare literal is success variant", '''
     .red
 
   print(pick(1) catch .red, pick(0) catch .red, pick(-1) catch .red)
-  e = pick(-1) catch |err| (.red if err == E.missing else .missing)
+  e = pick(-1) catch |err| (.red if err matches E.missing else .missing)
   print(e)
 
 test "closure propagation", '''
@@ -427,12 +427,12 @@ test "error identity by set", '''
   for n in 1..6
     print(n, describe(n), only_net(n))
   x = fetch(2) catch |e|
-    print(e, e == Net.timeout, e == Disk.timeout, e != Net.timeout)
+    print(e, e matches Net.timeout, e matches Disk.timeout, not e matches Net.timeout)
     0
   d: Disk = .timeout
   n: Net = .timeout
-  print(d, n, d == Disk.timeout, n == .timeout)
-  y = fetch(4) catch |e| (1 if e == .refused else 2)
+  print(d, n, d matches Disk.timeout, n matches .timeout)
+  y = fetch(4) catch |e| (1 if e matches .refused else 2)
   print(x, y)
 
 fail "extern fun argument", "an extern function can only be called, inside `raw`"
@@ -568,14 +568,14 @@ test "fallible errors", '''
 
   fun retry(n: Int) -> Int!
     fetch(n) catch |err|
-      return err if err == NetError.timeout
+      return err if err matches NetError.timeout
       0
 
   print(parse_len("abc") catch -1)
   print(parse_len("") catch -1)
-  print(parse_len("abcdefg") catch |err| (100 if err == .too_long else 200))
+  print(parse_len("abcdefg") catch |err| (100 if err matches .too_long else 200))
   print(describe(""), describe("abcdefgh"), describe("abcd"), describe("a"))
-  print(fetch(3) catch 0, fetch(-1) catch |e| (-9 if e == .timeout else -8))
+  print(fetch(3) catch 0, fetch(-1) catch |e| (-9 if e matches .timeout else -8))
   print(retry(1) catch 7, retry(-1) catch 7)
   x = parse_len("") catch |err|
     print("failed with", err)
@@ -697,7 +697,7 @@ test "jump as fallback", '''
     n * 10
 
   fun describe(s: ?String) -> ?String
-    n = parse(s) catch |e| return "error" if e == E.bad else "other"
+    n = parse(s) catch |e| return "error" if e matches E.bad else "other"
     "ok" if n > 0 else "empty"
 
   sub report(xs: ?List[Int], k: Int)

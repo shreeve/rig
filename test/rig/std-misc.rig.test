@@ -976,7 +976,7 @@ test "json load fails with the error and its offset", '''
     n = size_of(!doc, ?bad) catch |e|
       print(e)
       match e
-        .unexpected(at) => print("unexpected at", at, doc.len)
+        .unexpected(:at) => print("unexpected at", at, doc.len)
         _ => print("other")
       -1
     print(n)
@@ -2611,7 +2611,7 @@ fail "bare error sets are their modules'", "3:4: use of unbound type `FileError`
   print(e, n, j)
 
 test "error sets by their module", '''
-  file.Error.not_found task.Error.canceled net.Error.refused true
+  file.Error.not_found(path: "x") task.Error.canceled net.Error.refused(address: "y") true
   json.Error.eof(at: 1)
 '''
   use std.file
@@ -2620,9 +2620,9 @@ test "error sets by their module", '''
 
   # An error prints as a program names it: its module's `Error`, then
   # the member.
-  e: file.Error = .not_found
+  e: file.Error = .not_found(path: String("x"))
   s = task.Error.canceled
-  n: net.Error = .refused
+  n: net.Error = .refused(address: String("y"))
   print(e, s, n, file.reason(e).len > 0)
   doc = json.parse("[") catch |j|
     print(j)

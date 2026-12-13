@@ -61,11 +61,11 @@ test "ten items get a tenth off"
   total(250, 10)! == 2250
 
 test "a negative quantity is refused"
-  _ = total(250, -1) catch |e| return e == Price.negative
+  _ = total(250, -1) catch |e| return e matches Price.negative
   false
 
 test "a crowd is refused"
-  _ = total(250, 5000) catch |e| return e == Price.too_many
+  _ = total(250, 5000) catch |e| return e matches Price.too_many
   false
 
 test "twelve items, written wrongly"

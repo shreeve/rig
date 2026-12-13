@@ -519,9 +519,25 @@ pub fn release(fd: i64, reg: i64, pair: i64) void {
 /// block, read where it is written from, and a file's descriptor for the
 /// pool is found once for the whole copy (`callFd`): each block moves
 /// both into the pool's call and back.
-pub fn copy(from: anytype, to: anytype) anyerror!i64 {
+/// A failure fails with the path or the address of the end that failed,
+/// in slot `out` (`rig.failText`).
+pub fn copy(from: anytype, to: anytype, out: anytype) anyerror!i64 {
+    var at: CopyEnd = .from;
+    return copyAll(from, to, &at) catch |e| {
+        var buf: [path_max]u8 = undefined;
+        const fd: i64 = if (at == .from) @intCast(from.fd) else @intCast(to.fd);
+        const streams = if (at == .from) isStream(@TypeOf(from)) else isStream(@TypeOf(to));
+        return rig.failText(out, e, if (streams) address(fd, .peer, buf[0..address_max]) else fdPath(fd, &buf));
+    };
+}
+
+/// Which end of a `copy` a failure came from.
+const CopyEnd = enum { from, to };
+
+fn copyAll(from: anytype, to: anytype, at: *CopyEnd) anyerror!i64 {
     var src = try copyEnd(from, false);
     defer src.__rig_drop();
+    at.* = .to;
     var dst = try copyEnd(to, true);
     defer dst.__rig_drop();
     var buf: rig.String = .empty;
@@ -530,11 +546,13 @@ pub fn copy(from: anytype, to: anytype) anyerror!i64 {
     while (true) {
         buf.list.clearRetainingCapacity();
         const room = buf.roomFor(copy_block);
+        at.* = .from;
         if (comptime isStream(@TypeOf(from))) {
             buf.list.items.len = try readSome(@intCast(from.fd), from.reg, room, .{});
         } else try trip(readOnto, &src, &buf, @as(usize, copy_block));
         const n = buf.list.items.len;
         if (n == 0) return total;
+        at.* = .to;
         if (comptime isStream(@TypeOf(to))) {
             try writeAll(@intCast(to.fd), to.reg, buf.list.items, .{});
         } else if (to.fd == 1 or to.fd == 2) {
@@ -947,9 +965,19 @@ const accept_pause_max_ns: i64 = std.time.ns_per_s;
 /// KiB, far below a dense stack's 88 KiB (`sema.dense_depth_limit`), and
 /// one deeper would fault in the stack's guard, as any dense stack's
 /// does (test/cli/http_idle_footprint.sh measures the saving).
-pub fn serve(listener: anytype, f: anytype) anyerror!void {
+///
+/// A failure to accept fails with the listener's own address, in slot
+/// `out` (`rig.failText`).
+pub fn serve(listener: anytype, f: anytype, out: anytype) anyerror!void {
     var l = listener;
     defer rig.drop(&l);
+    return serveOn(@intCast(@field(l, "fd")), @field(l, "reg"), f) catch |e| {
+        var buf: [address_max]u8 = undefined;
+        return rig.failText(out, e, address(@field(l, "fd"), .own, &buf));
+    };
+}
+
+fn serveOn(fd: i32, reg: i64, f: anytype) anyerror!void {
     const F = @TypeOf(f);
     // The connections' tasks: the set drops each as it ends. At the end,
     // those still open are canceled and waited for.
@@ -961,7 +989,7 @@ pub fn serve(listener: anytype, f: anytype) anyerror!void {
     const settings: Settings = .read();
     var pause: i64 = accept_pause_ns;
     while (true) {
-        const c = try acceptOne(@intCast(@field(l, "fd")), @field(l, "reg")) orelse {
+        const c = try acceptOne(fd, reg) orelse {
             conns.dropEnded();
             try rig.taskSleep(pause);
             pause = @min(pause * 2, accept_pause_max_ns);
@@ -2575,3 +2603,56 @@ const Conn = struct {
 };
 
 const net_close = close;
+
+/// The longest path `fdPath` gives.
+pub const path_max = 4096;
+
+/// The path of the file open on `fd`, as the system knows it, in `buf`:
+/// a standard stream's device, `/dev/stdin`; on macOS the path
+/// `F_GETPATH` gives, on Linux the link `/proc/self/fd/N` holds (a pipe's
+/// is `pipe:[N]`); "" when the system gives none.
+pub fn fdPath(fd: i64, buf: *[path_max]u8) []const u8 {
+    switch (fd) {
+        0 => return "/dev/stdin",
+        1 => return "/dev/stdout",
+        2 => return "/dev/stderr",
+        else => {},
+    }
+    if (comptime builtin.os.tag.isDarwin()) {
+        if (std.c.fcntl(@intCast(fd), std.c.F.GETPATH, buf) == -1) return "";
+        return std.mem.sliceTo(buf, 0);
+    }
+    if (comptime builtin.os.tag == .linux) {
+        var name: [32]u8 = undefined;
+        const link = std.fmt.bufPrintSentinel(&name, "/proc/self/fd/{d}", .{fd}, 0) catch return "";
+        const rc = sys.readlink(link.ptr, buf, buf.len);
+        if (posix.errno(rc) != .SUCCESS) return "";
+        return buf[0..@intCast(rc)];
+    }
+    return "";
+}
+
+/// The longest address `address` writes.
+pub const address_max = 64;
+
+/// The address of socket `fd`, its own or the other end's, as `host:port`
+/// in `buf` (`[::1]:8080` for IPv6); "" when the system gives none, as
+/// for a connection already reset.
+pub fn address(fd: i64, which: enum { own, peer }, buf: *[address_max]u8) []const u8 {
+    var storage: sys.sockaddr.in6 = undefined;
+    var len: posix.socklen_t = @sizeOf(sys.sockaddr.in6);
+    const rc = switch (which) {
+        .own => sys.getsockname(@intCast(fd), @ptrCast(&storage), &len),
+        .peer => sys.getpeername(@intCast(fd), @ptrCast(&storage), &len),
+    };
+    if (posix.errno(rc) != .SUCCESS) return "";
+    const a: std.Io.net.IpAddress = switch (@as(*const sys.sockaddr, @ptrCast(&storage)).family) {
+        posix.AF.INET => blk: {
+            const in: *const sys.sockaddr.in = @ptrCast(&storage);
+            break :blk .{ .ip4 = .{ .bytes = @bitCast(in.addr), .port = std.mem.bigToNative(u16, in.port) } };
+        },
+        posix.AF.INET6 => .{ .ip6 = .{ .bytes = storage.addr, .port = std.mem.bigToNative(u16, storage.port), .flow = storage.flowinfo } },
+        else => return "",
+    };
+    return std.fmt.bufPrint(buf, "{f}", .{a}) catch "";
+}

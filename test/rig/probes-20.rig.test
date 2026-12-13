@@ -1878,7 +1878,7 @@ test "review-copies-2-q03h-ret-catch-e-rethrow", "1 2"
   a = P(x: 1)
   b = P(x: 2)
   v = two(?a, true) catch ?b
-  u = two(?a, false) catch |e| (?b if e == Bad.oops else ?a)
+  u = two(?a, false) catch |e| (?b if e matches Bad.oops else ?a)
   print(v.x, u.x)
 
 test "review-copies-2-q03i-ret-coalesce", "1 2"
@@ -2175,8 +2175,8 @@ test "review-copies-2-q04e-catch-e-view", "2 2"
 
   a = P(x: 1)
   b = P(x: 2)
-  v = get(?a, false) catch |e| (?b if e == Bad.oops else ?a)
-  w: P = get(?a, false) catch |e| (?b if e == Bad.oops else ?a)
+  v = get(?a, false) catch |e| (?b if e matches Bad.oops else ?a)
+  w: P = get(?a, false) catch |e| (?b if e matches Bad.oops else ?a)
   print(v.x, w.x)
 
 test "review-copies-2-q04f-catch-block-handler", '''
@@ -2202,10 +2202,10 @@ test "review-copies-2-q04f-catch-block-handler", '''
   a = P(x: 1)
   b = P(x: 2)
   v = get(?a, false) catch |e|
-    print("failed", e == Bad.oops)
+    print("failed", e matches Bad.oops)
     ?b
   w: P = get(?a, false) catch |e|
-    print("failed2", e == Bad.oops)
+    print("failed2", e matches Bad.oops)
     ?b
   print(v.x, w.x)
 

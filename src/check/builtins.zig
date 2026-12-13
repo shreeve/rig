@@ -223,6 +223,8 @@ pub fn checkSetPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *C
             try fresh.append(self.ctx.arena.allocator(), .{ .set = leaf_ty, .name = f.name });
         }
     }
+    // An open set is covered whole by its set pattern alone.
+    cov.open_whole += try sema.openSetCount(self.ctx, set, self.ctx.arena.allocator());
     if (fresh.items.len == 0) try self.errAt(pattern, "this arm never runs: the arms before it cover every member of `{s}`", .{try self.tyName(set)});
     try self.ctx.record(.set_pattern_members, pattern, fresh.items);
 }

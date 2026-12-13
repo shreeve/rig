@@ -548,7 +548,7 @@ test "stdlib-rig-g5 errors", "0"
 
   sub main()
     n = read() catch |e|
-      if e == parse.ParseError.eof
+      if e matches parse.ParseError.eof
         print("confused: io eof equals parse eof")
       0
     print(n)

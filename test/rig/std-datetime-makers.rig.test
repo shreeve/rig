@@ -153,8 +153,9 @@ test "a constant maker beside a binding the program names e", "2026-01-31 1 2026
   e = 1
   print(datetime.Date.new(2026, 1, 31), e, datetime.DateTime.new(2026, 1, 31, hour: 8))
 
-test "a task of a constant maker's call holds what it declares", "2026-01-31"
-  # The rule is the call's: a task of it waits for a `Date!`.
+fail "a task of a constant maker's call holds what it declares", "`new` fails with `datetime.Error`, and waiting for it also fails with `task.Error`"
+  # The rule is the call's: `new` declares `Date!datetime.Error`, which
+  # holds no `task.Error`.
   t = datetime.Date.new(2026, 1, 31)&
   print(>t!)
 

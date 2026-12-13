@@ -2905,10 +2905,10 @@ test "error any type", '''
   print(log.len, log[1].at, log[1].err)
   if first(?log) as f
     print("first", f)
-    r = refail(<f) catch |e| (1 if e == Net.timeout else 2)
+    r = refail(<f) catch |e| (1 if e matches Net.timeout else 2)
     print(r)
   d = pick(2)
-  print(d == Disk.full, describe(?d))
+  print(d matches Disk.full, describe(?d))
   kept: error? = none
   kept = <d
   print(kept)
@@ -2920,18 +2920,19 @@ test "error compare branch", '''
   true false
   true false
 '''
-  # `==` reads an `error` operand where it is, a branching one too: the
-  # value is compared, and nothing moves.
+  # A branching `error` is tested for a member once a name holds it.
 
   error X
     one
     two
 
   fun same(o: error?, b: error) -> Bool
-    (o ?? b) == X.one
+    err = o ?? b
+    err matches X.one
 
   fun pick(c: Bool, a: error, b: error) -> Bool
-    (a if c else b) == X.one
+    err = a if c else b
+    err matches X.one
 
   print(same(none, X.one), same(X.two, X.one))
   print(pick(true, X.one, X.two), pick(false, X.one, X.two))
@@ -2971,11 +2972,11 @@ test "error match move", '''
     s = f(n) catch |e|
       match <e
         A.x => 10
-        other => 20 if other == B.z else 30
+        other => 20 if other matches B.z else 30
     t = f(n) catch |e|
       match <e
         A.x if n == 0 => 100
-        q => 200 if q == A.y else 300
+        q => 200 if q matches A.y else 300
     print(r, s, t)
 
 fail "error name needs its set", "28:6: error sets `Net` and `Disk` both have a member `timeout`; name the set: `Net.timeout` or `Disk.timeout`", "29:9: no member `bogus` on type `Net`", "31:5: duplicate arm for variant `Net.refused`", "33:36: error sets `Net` and `Disk` both have a member `timeout`; name the set: `Net.timeout` or `Disk.timeout`", "36:3: type mismatch: expected `Net`, got `Disk`", "41:3: a pattern names a variant without its enum: `.red`", "45:3: `s.err` is a value, which a pattern cannot name", "47:11: type mismatch: expected `Disk`, got `Net`", "48:13: cannot compare `Net` with `Disk`", errors: 9
@@ -3279,10 +3280,10 @@ test "fail through return", '''
       return err
     n + 1
 
-  print(named(2) catch -1, named(0) catch |e| (10 if e == E.worse else 20))
-  print(ternary(3) catch -1, ternary(0) catch |e| (10 if e == E.bad else 20))
-  print(arm(5) catch -1, arm(0) catch |e| (10 if e == E.bad else 20), arm(1) catch |e| (10 if e == E.worse else 20))
-  print(caught(1) catch -1, caught(0) catch |e| (10 if e == E.bad else 20))
+  print(named(2) catch -1, named(0) catch |e| (10 if e matches E.worse else 20))
+  print(ternary(3) catch -1, ternary(0) catch |e| (10 if e matches E.bad else 20))
+  print(arm(5) catch -1, arm(0) catch |e| (10 if e matches E.bad else 20), arm(1) catch |e| (10 if e matches E.worse else 20))
+  print(caught(1) catch -1, caught(0) catch |e| (10 if e matches E.bad else 20))
 
 fail "fallback not fresh", "15:16: `e` owns a `String`, which can't be copied by `=`: write `<e` to move it, `+e` to clone it, or `?e` to view it", "15:28: `g` owns a `String`, which can't be copied by `=`: write `<g` to move it, `+g` to clone it, or `?g` to view it", errors: 2
   # A binding takes the value of `??`, and so each of its operands: a

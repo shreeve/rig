@@ -1173,7 +1173,11 @@ pub const SymbolFlags = packed struct(u64) {
     /// which its self's type names with no leaf of its own (`[]T`,
     /// resolve's `builtinListSelf`): used, as a parameter a type names.
     self_elem: bool = false,
-    _: u6 = 0,
+    /// An error set declared `open error`: a `match` on it ends with a
+    /// `_` arm, and a pattern binds a member's fields by name, so the
+    /// set may gain members and fields.
+    open_set: bool = false,
+    _: u5 = 0,
     /// Room for flags to come.
     spare: u30 = 0,
 };
@@ -9749,6 +9753,25 @@ fn fieldsAt(ctx: *const SemContext, ty: TypeId, depth: u32) bool {
     return false;
 }
 
+/// Whether error set `ty`, a set or a union, is or joins a set declared
+/// `open error`: a `match` on it ends with `_`, which Zig switches on
+/// as any error, since the set's members today leave it no values.
+pub fn isOpenErrorSet(ctx: *const SemContext, ty: TypeId) bool {
+    return openAt(ctx, ty, 0);
+}
+
+fn openAt(ctx: *const SemContext, ty: TypeId, depth: u32) bool {
+    if (depth > union_depth) return false;
+    const d = nominalDecl(ctx, ty) orelse return false;
+    const sym = d.symbol();
+    if (!sym.flags.error_set) return false;
+    if (sym.error_parts) |parts| {
+        for (parts) |part| if (openAt(d.ctx, part, depth + 1)) return true;
+        return false;
+    }
+    return sym.flags.open_set;
+}
+
 /// Whether any error set this module declares has a member with fields.
 pub fn declaresErrorFields(ctx: *const SemContext) bool {
     for (ctx.symbols.items) |sym| {
@@ -9844,6 +9867,29 @@ pub const SetKey = struct {
 /// A member of the declared error set `set`, a type of the module that
 /// records it.
 pub const SetMember = struct { set: TypeId, name: []const u8 };
+
+/// The first set declared `open error` that `ty`, a set or a union,
+/// stands for, or null: a `match` on a value of `ty` ends with `_`.
+pub fn openSetOf(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator) std.mem.Allocator.Error!?SetKey {
+    if (!isErrorSet(ctx, ty)) return null;
+    var leaves: std.ArrayList(SetKey) = .empty;
+    try errorSetLeaves(ctx, ty, &leaves, a);
+    for (leaves.items) |leaf| if (leaf.ctx.symbols.items[leaf.sym].flags.open_set) return leaf;
+    return null;
+}
+
+/// How many of the sets `ty`, a set or a union, stands for are declared
+/// `open error`.
+pub fn openSetCount(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator) std.mem.Allocator.Error!u32 {
+    if (!isErrorSet(ctx, ty)) return 0;
+    var leaves: std.ArrayList(SetKey) = .empty;
+    try errorSetLeaves(ctx, ty, &leaves, a);
+    var n: u32 = 0;
+    for (leaves.items) |leaf| if (leaf.ctx.symbols.items[leaf.sym].flags.open_set) {
+        n += 1;
+    };
+    return n;
+}
 
 /// A union of error sets (`error L = A | B`).
 pub fn isErrorUnion(ctx: *const SemContext, ty: TypeId) bool {
@@ -16818,6 +16864,10 @@ fn viewRows(ctx: *const SemContext, from: TypeId, kind: ViewKind, view: TypeId, 
         },
     };
     if (kind == .read and codeViewed(ctx, from, view)) return made.push(.code);
+    // An error with fields is viewed as itself where a view of `error`,
+    // or of a set with fields that holds it, goes: each is a
+    // `rig.ErrorValue`.
+    if (kind == .read and errorValueViewed(ctx, from, view)) return true;
     switch (types.get(from)) {
         // An array gives `[]T`, and `![]T` to write.
         .array => |a| return viewElems(ctx, a.elem, kind, view, made),
@@ -16839,6 +16889,19 @@ fn viewRows(ctx: *const SemContext, from: TypeId, kind: ViewKind, view: TypeId, 
         },
     }
     return false;
+}
+
+/// Whether an error of set `from`, which has fields, is viewed where
+/// `view` goes: a read view of `error`, or of another set with fields
+/// that holds `from`.
+fn errorValueViewed(ctx: *const SemContext, from: TypeId, view: TypeId) bool {
+    if (!isErrorSet(ctx, from) or !setHasFields(ctx, from)) return false;
+    const want = switch (ctx.types.get(view)) {
+        .read_view => |inner| inner,
+        else => return false,
+    };
+    if (want == ctx.types.any_error_id) return true;
+    return want != from and isErrorSet(ctx, want) and setHasFields(ctx, want) and errorSubset(ctx, from, want);
 }
 
 /// Whether an error of set `from` is a code viewed as an error value where
@@ -17642,7 +17705,7 @@ fn shapeOf(source: []const u8, node: Sexp) Shape {
         // A function's marker.
         .outside => .none,
         // Types.
-        .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .results_type, .api_object, .field_of, .fails, .unique, .exact, .fixed, .task, .inclusive => .none,
+        .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .results_type, .api_object, .field_of, .fails, .unique, .exact, .open, .fixed, .task, .inclusive => .none,
         .@"return", .@"break", .@"continue", .panic => .jump,
         .read, .write => .view,
         .member, .index => .path,

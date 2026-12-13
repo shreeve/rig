@@ -16,7 +16,7 @@ test "cancel check", seeds: 20, '''
   t = count()&
   time.sleep(ms: 1)!
   r = <t.cancel() catch |e|
-    print(e, e == task.Error.canceled)
+    print(e, e matches task.Error.canceled)
     -1
   print(r)
 

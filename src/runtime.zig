@@ -226,23 +226,36 @@ pub const Config = struct {
 pub const config: Config = if (@hasDecl(root, decl(.config))) root.__rig_config else .{};
 
 // Errors with data. A program in which a member with fields reaches
-// `error` names its error glue in its root's `Config`: the size and
-// alignment of the program's largest member's fields, and functions that
-// drop and print a member's fields given its code. A failure is its Zig
-// error code and an `ErrData`, the bytes of its fields, which the code
-// says how to read. Every place the runtime keeps or discards a Rig
-// failure keeps or drops its data. With no glue, `ErrData` has no bytes
-// and every branch on it is dead at compile time, so a program none of
-// whose errors has fields runs as it would without any of this. The
-// runtime's own tests use `TestErrorGlue`, which counts what it drops.
+// `error` names its error glue in its root's `Config`: functions that
+// drop, clone, compare, and print a member's fields given its code. A
+// failure is its Zig error code and an `ErrData`, one word that points
+// at its fields, out of line in a block of their own that the failing
+// `return` allocates, which the code says how to read. So a failure
+// costs its allocation only when it fails, and an error held as a value
+// is two words whatever its fields. Every place the runtime keeps or
+// discards a Rig failure keeps or drops its data. With no glue, `ErrData`
+// has no bytes and every branch on it is dead at compile time, so a
+// program none of whose errors has fields runs as it would without any
+// of this. The runtime's own tests use `TestErrorGlue`, which counts what
+// it drops.
 
 /// The program's error glue, if a member with fields reaches `error`.
 pub const error_glue: ?type = if (builtin.is_test) TestErrorGlue else config.error_glue;
 
-/// The bytes of a failure's fields: room for the program's largest
-/// member's, or none.
+/// A failure's fields: the address of the block that holds them, for a
+/// member with fields, or nothing at all in a program with no glue.
 pub const ErrData = extern struct {
-    bytes: [if (error_glue) |g| g.size else 0]u8 align(if (error_glue) |g| g.alignment else 1),
+    bytes: [if (error_glue != null) @sizeOf(usize) else 0]u8 align(if (error_glue != null) @alignOf(usize) else 1),
+
+    /// The block of fields `F` the bytes point at.
+    inline fn box(data: *const ErrData, comptime F: type) *F {
+        return @as(*const *F, @ptrCast(@alignCast(&data.bytes))).*;
+    }
+
+    /// Point the bytes at `p`, a block of fields.
+    inline fn setBox(data: *ErrData, p: anytype) void {
+        @as(*@TypeOf(p), @ptrCast(@alignCast(&data.bytes))).* = p;
+    }
 };
 
 /// Where a function that may fail with fields writes them: the hidden
@@ -301,7 +314,17 @@ pub const ErrorValue = struct {
 
     /// The member's fields, read in place as their struct `F`.
     pub fn fieldsAs(self: *const ErrorValue, comptime F: type) *const F {
-        return @ptrCast(@alignCast(&self.data));
+        return self.data.box(F);
+    }
+
+    /// The member's fields, taken as their struct `F`: the value owns
+    /// none of them after, and their block is freed (`match <e`).
+    pub fn takeFields(self: *const ErrorValue, comptime F: type) F {
+        if (comptime @sizeOf(F) == 0) return .{};
+        const p = self.data.box(F);
+        const out = p.*;
+        destroy(p);
+        return out;
     }
 
     pub fn __rig_drop(self: *ErrorValue) void {
@@ -368,6 +391,26 @@ pub inline fn failWith(out: ErrSlot, code: anyerror, members_fields: anytype) an
     return code;
 }
 
+/// A failure of std's Zig with `code`, given `text`, what the call was
+/// about (a path, an address): a member whose one field is a String
+/// (`file.Error.not_found(path:)`) takes a copy of it, in slot `out`, as
+/// the program's glue makes it; any other code (a `task.Error`) fails as
+/// it is. The fields are made only here, as the call fails.
+pub fn failText(out: anytype, code: anytype, text: []const u8) @TypeOf(code) {
+    @branchHint(.cold);
+    // A call no one takes the fields of (`no_slot`) makes none.
+    if (comptime @TypeOf(out) == ErrSlot and @sizeOf(ErrData) > 0) if (comptime error_glue) |g| g.context(code, out, text);
+    return code;
+}
+
+/// Whether the Zig function `f` of a Zig-backed Rig function with `n`
+/// parameters takes the slot its failure's fields go in, last
+/// (`failText`).
+pub fn shimTakesSlot(comptime f: anytype, comptime n: usize) bool {
+    const params = @typeInfo(@TypeOf(f)).@"fn".param_types;
+    return params.len == n + 1 and params[n] == ErrSlot;
+}
+
 /// `e == E.name`: whether `v`, an error value or a code, is `code`.
 pub inline fn isError(v: anytype, code: anyerror) bool {
     const V = @TypeOf(v);
@@ -411,14 +454,16 @@ pub inline fn failValue(out: ErrSlot, v: ErrorValue) anyerror {
     return v.code;
 }
 
-/// Write `fields`, a member's struct of fields, into the bytes `data`
-/// (a failure's slot, or an `ErrorValue`'s); nothing for a member
-/// without fields.
+/// Put `fields`, a member's struct of fields, in a block of their own
+/// that `data` (a failure's slot, or an `ErrorValue`'s) points at;
+/// nothing for a member without fields.
 pub inline fn writeErrorFields(data: *ErrData, fields: anytype) void {
     const F = @TypeOf(fields);
     if (comptime @sizeOf(F) == 0) return;
-    comptime std.debug.assert(@sizeOf(F) <= @sizeOf(ErrData) and @alignOf(F) <= @alignOf(ErrData));
-    @as(*F, @ptrCast(@alignCast(data))).* = fields;
+    comptime std.debug.assert(@sizeOf(ErrData) == @sizeOf(usize));
+    const p = create(F);
+    p.* = fields;
+    data.setBox(p);
 }
 
 /// The glue a program declares for its members with fields, written by
@@ -427,22 +472,33 @@ pub inline fn writeErrorFields(data: *ErrData, fields: anytype) void {
 pub fn ErrorGlueOps(comptime F: type) type {
     return struct {
         pub fn drop(data: *ErrData) void {
-            dropElement(F, @as(*F, @ptrCast(@alignCast(data))));
+            const p = data.box(F);
+            dropElement(F, p);
+            destroy(p);
         }
         pub fn clone(src: *const ErrData, dst: *ErrData) void {
-            @as(*F, @ptrCast(@alignCast(dst))).* = cloneValue(@as(*const F, @ptrCast(@alignCast(src))));
+            const p = create(F);
+            p.* = cloneValue(@as(*const F, src.box(F)));
+            dst.setBox(p);
         }
         pub fn hash(data: *const ErrData) u64 {
-            return hashAs(F, @as(*const F, @ptrCast(@alignCast(data))).*);
+            return hashAs(F, data.box(F).*);
         }
         pub fn eqlFields(a: *const ErrData, b: *const ErrData) bool {
-            return eql(@as(*const F, @ptrCast(@alignCast(a))).*, @as(*const F, @ptrCast(@alignCast(b))).*);
+            return eql(a.box(F).*, b.box(F).*);
+        }
+        /// The fields of a member whose one field is a String, made of
+        /// a copy of `text` (`failText`).
+        pub fn context(data: *ErrData, text: []const u8) void {
+            const p = create(F);
+            @field(p.*, @typeInfo(F).@"struct".field_names[0]) = String.ofBytes(text);
+            data.setBox(p);
         }
         /// `Set.member(field: value, ...)`, the name given.
         pub fn print(name: []const u8, data: *const ErrData, w: *std.Io.Writer) std.Io.Writer.Error!void {
             try w.writeAll(name);
             try w.writeAll("(");
-            const v: *const F = @ptrCast(@alignCast(data));
+            const v: *const F = data.box(F);
             inline for (@typeInfo(F).@"struct".field_names, 0..) |name_f, i| {
                 if (i > 0) try w.writeAll(", ");
                 try w.print("{s}: ", .{name_f});
@@ -453,11 +509,9 @@ pub fn ErrorGlueOps(comptime F: type) type {
     };
 }
 
-/// The glue of the runtime's tests: `error.WithData` carries 16 bytes,
-/// and each drop of them is counted.
+/// The glue of the runtime's tests: `error.WithData` carries a word,
+/// and each drop of it is counted.
 pub const TestErrorGlue = struct {
-    pub const size: usize = 16;
-    pub const alignment: usize = 8;
     /// Counted from any thread: a test's tasks fail on several.
     pub var drops: std.atomic.Value(usize) = .init(0);
 
@@ -484,6 +538,12 @@ pub const TestErrorGlue = struct {
     pub fn eql(code: anyerror, a: *const ErrData, b: *const ErrData) bool {
         _ = code;
         return std.mem.eql(u8, &a.bytes, &b.bytes);
+    }
+
+    pub fn context(code: anyerror, data: *ErrData, text: []const u8) void {
+        _ = code;
+        _ = data;
+        _ = text;
     }
 };
 pub const Control = tasks.Control;
@@ -4724,10 +4784,12 @@ pub fn expectShim(comptime f: anytype, comptime Rig: type, comptime Errors: type
     };
     const ri = @typeInfo(Rig).@"fn";
     const ret = fi.return_type orelse shimMismatch(F, lowered, name);
-    if (@typeInfo(ret) != .error_union or fi.attrs.varargs or fi.param_types.len != ri.param_types.len or
+    // It may take the slot its failure's fields go in, last (`failText`).
+    const n = if (shimTakesSlot(f, ri.param_types.len)) ri.param_types.len else fi.param_types.len;
+    if (@typeInfo(ret) != .error_union or fi.attrs.varargs or n != ri.param_types.len or
         @typeInfo(ret).error_union.payload != @typeInfo(rig_ret).error_union.payload or
         !std.meta.eql(fi.attrs.@"callconv", ri.attrs.@"callconv")) shimMismatch(F, lowered, name);
-    for (fi.param_types, ri.param_types, fi.param_attrs, ri.param_attrs) |p, q, pa, qa| if (p != q or pa.@"noalias" != qa.@"noalias") shimMismatch(F, lowered, name);
+    for (fi.param_types[0..n], ri.param_types, fi.param_attrs[0..n], ri.param_attrs) |p, q, pa, qa| if (p != q or pa.@"noalias" != qa.@"noalias") shimMismatch(F, lowered, name);
     const set = @typeInfo(@typeInfo(ret).error_union.error_set).error_set.error_names orelse
         @compileError("rig: the Zig function of `" ++ name ++ "` returns `anyerror`; it must name the errors it returns, each an error of module `" ++ moduleOf(name) ++ "`");
     const allowed = @typeInfo(Errors || Stop).error_set.error_names.?;

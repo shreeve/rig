@@ -1011,7 +1011,7 @@ error NetError
 
 sub main()
   e: NetError = .timeout
-  print(e, e == NetError.timeout)
+  print(e, e matches NetError.timeout)
 ```
 
 ```output
@@ -1305,9 +1305,9 @@ fun parse(s: ?String) -> Int!
 
 sub main()
   n = 5
-  n = parse("x") catch |e| (-1 if e == E.bad else -2) if false
+  n = parse("x") catch |e| (-1 if e matches E.bad else -2) if false
   print(n)
-  n = parse("x") catch |e| (-1 if e == E.bad else -2) if true
+  n = parse("x") catch |e| (-1 if e matches E.bad else -2) if true
   print(n)
 ```
 

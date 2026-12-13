@@ -126,10 +126,10 @@ test "R3c1-t02 err", '''
   r3 = R(e: .bad, oe: none)
   print(r1 == r2, r1 == r3, r3 == R(e: .bad, oe: none))
   x = fail(-1) catch |err|
-    print(err == E.bad, err == F.bad, err == .worse, err != a)
+    print(err matches E.bad, err matches F.bad, err matches .worse, err != a)
     0
   y = fail(0) catch |err|
-    print(err == E.bad, err == a, a == err)
+    print(err matches E.bad, err == a, a == err)
     0
   opts = [b, c]
   print(opts == [b, c], opts == [c, b])

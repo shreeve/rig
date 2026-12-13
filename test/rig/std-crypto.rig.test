@@ -191,7 +191,7 @@ test "crypto chacha out of place", "true true true"
   back: [20]U8 = [20 of 7]
   zeroed = false
   c.open_into(!back, padded, nonce, header) catch |e|
-    zeroed = e == crypto.Error.forged and back[0] == 0 and back[15] == 0 and back[16] == 7
+    zeroed = e matches crypto.Error.forged and back[0] == 0 and back[15] == 0 and back[16] == 7
   print(same, pad_ok, zeroed)
 
 test "crypto chacha rfc 8439 past the short path", '''
