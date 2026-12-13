@@ -4555,6 +4555,10 @@ pub const SemContext = struct {
     zig_file: []const u8 = "",
     /// A module of the standard library.
     is_std: bool = false,
+    /// Whether the module slices text, `s[a..b]` of a `?String` or a
+    /// `Static` (`CallCheck.synthSlice`): the proofs pass looks for rune
+    /// boundaries only then.
+    slices_text: bool = false,
     /// std.datetime's: the names file of its zone data (`ZoneNames`),
     /// which `TimeZone.named`'s check of a literal reads; empty in any
     /// other module.

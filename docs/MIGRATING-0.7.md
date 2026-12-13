@@ -324,6 +324,12 @@ inside a rune without a panic. The standard
 library keeps writing and walking bytes where it keeps text UTF-8, and
 its I/O (`file.read`, `os.args`) gives text as it reads it until 0.8.
 
+After migrating, run your tests. Binary data kept in a String (records
+read back by offset, as Trig's prebuilt reader did) compiles as before,
+but a slice of it that does not fall on a rune boundary now panics at
+run time, "slice of text at byte N, inside a rune". Slice such data
+inside `raw`, or hold it as a `[]U8` or a `List[U8]`.
+
 ## Every generic states its bounds
 
 0.6 checked a private generic's unbounded `T` at each instance, as

@@ -1084,6 +1084,11 @@ const Pass = struct {
     /// a `[` and the `]` or line end after it. Read as text, a byte search
     /// far cheaper than a walk of the tree, and it may say yes of a range
     /// in brackets.
+    fn slicesBody(p: *const Pass, body: Sexp) bool {
+        const span = p.ctx.span(body);
+        return slicesText(p.source()[span.start..span.end]);
+    }
+
     fn slicesText(text: []const u8) bool {
         var at: usize = 0;
         while (std.mem.indexOfScalarPos(u8, text, at, '[')) |open| {
@@ -1293,6 +1298,14 @@ const Pass = struct {
         }
     }
 
+    /// A visit of `node` that proves nothing, recorded where the body is
+    /// walked more than once, as a loop that assumes rune boundaries is
+    /// (`walkWhile`): there it ends what another visit proved (`record`).
+    /// Elsewhere each node is visited once, and nothing need be recorded.
+    fn unproven(p: *Pass, node: Sexp) Error!void {
+        if (p.runes_on) try p.record(node, .{}, null);
+    }
+
     fn dropProvenIf(p: *Pass, key: NodeKey) void {
         _ = p.proven_if.remove(key);
     }
@@ -1419,9 +1432,8 @@ const Pass = struct {
                 if (p.indexOf(index)) |ix| return p.recordProof(node, st, .{ .range = .{ .i = ix.i, .c = ix.c, .s = s, .width = 1 } }, true);
                 if (try p.mirrorOf(index)) |m| return p.record(node, proveMirror(st, m, s), null);
                 // `s[e & m]`: `0 <= e & m <= m`, so the room `m` has. What
-                // the facts do not give is recorded as unproven, so that
-                // a visit proving less ends what another proved.
-                switch ((try p.maskOf(index, st)) orelse return p.record(node, .{}, null)) {
+                // the facts do not give is unproven (`unproven`).
+                switch ((try p.maskOf(index, st)) orelse return p.unproven(node)) {
                     .sym => |m| try p.recordProof(node, st, .{ .range = .{ .i = m, .c = 0, .s = s, .width = 1 } }, true),
                     .len_less_one => |t| try p.record(node, .{ .lower = true, .upper = std.meta.eql(t, s) }, null),
                 }
@@ -1440,14 +1452,14 @@ const Pass = struct {
                 // `i + x` with `0 <= x <= hi`: as `i + max(hi, 1)`.
                 if (p.ctx.typeOf(node) != p.ctx.types.int_id) return;
                 const i = p.intLocal(ir.get(node, .left)) orelse return;
-                const hi = p.addendBound(ir.get(node, .right), st) orelse return p.record(node, .{}, null);
+                const hi = p.addendBound(ir.get(node, .right), st) orelse return p.unproven(node);
                 try p.recordProof(node, st, .{ .add = .{ .i = i, .c = @max(hi, 1) } }, true);
             },
             // `i += c`, and `i += x` with `0 <= x <= hi`: the add's own test.
             .set => if (rig.bindingKindOf(ir.Set.op(node)) == .@"+=") {
                 const i = p.intLocal(ir.Set.target(node)) orelse return;
                 const value = ir.Set.value(node);
-                const c = p.intLiteral(value) orelse @max(p.addendBound(value, st) orelse return p.record(node, .{}, null), 1);
+                const c = p.intLiteral(value) orelse @max(p.addendBound(value, st) orelse return p.unproven(node), 1);
                 try p.recordProof(node, st, .{ .add = .{ .i = i, .c = c } }, true);
             },
             else => {},
@@ -1662,8 +1674,7 @@ const Pass = struct {
         // Rune boundaries are found only for a body that may slice text
         // whose ends are tested: not the standard library's, whose slices
         // are its own algorithms' (`Emitter.emitSlice`).
-        const span = p.ctx.span(body);
-        p.runes_on = !p.ctx.is_std and slicesText(p.source()[span.start..span.end]);
+        p.runes_on = p.ctx.slices_text and !p.ctx.is_std and slicesBody(p, body);
         var fresh: State = .{};
         if (body.isKind(.block)) return p.walkBlock(f.body, &fresh, true);
         try p.walkStmt(p.shapeOf(f.body, body), &fresh);
