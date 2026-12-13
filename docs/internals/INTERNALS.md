@@ -6071,7 +6071,7 @@ that is a recorded fact.
   error sets (`ParseError || ...`, as `emitErrorSet` wrote them), and
   each error of `E` must be one of them, so a shim cannot fail with an
   error Rig does not know. A shim names a Rig error by its Zig name,
-  `error.@"std.text.ParseError.invalid"`: the module, the set, and
+  `error.@"std.prelude.ParseError.invalid"`: the module, the set, and
   the member (Zig cannot build an error set from names computed at
   compile time, so the shim spells its set out). A misspelled or undeclared
   name fails the build, naming the declaration and the error. The

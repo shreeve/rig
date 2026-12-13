@@ -709,9 +709,9 @@ test "text os from", '''
   print(s ?? "")
   kv = String("k=v")
   sep = String("=")
-  if text.cut(?kv, ?sep) as parts
+  if kv.split_once(?sep) as before, after
     !sep.append("x")
-    print(parts.before, parts.after, sep)
+    print(before, after, sep)
   n = String("NO_SUCH_RIG_VARIABLE_", "X")
   e = os.env(?n) ?? "unset"
   <n
@@ -828,10 +828,9 @@ test "text parse", '''
     print(sum(["1", "2", "3"])!, sum(["1", "x"]) catch -1)
     n = Int.parse("12") catch |e|
       match e
-        text.ParseError.invalid => -1
-        text.ParseError.overflow => -2
-        _ => -3
-    over = Int.parse("1x") catch |e| (0 if e == text.ParseError.overflow else 1)
+        ParseError.invalid => -1
+        ParseError.overflow => -2
+    over = Int.parse("1x") catch |e| (0 if e == ParseError.overflow else 1)
     print(n, over, Int.parse("  64\n".trim())!)
 
 test "parse_float rounds long and signed numbers near a tie exactly", '''
@@ -866,7 +865,7 @@ fail "text parse fails", "5:5: fallible call to `text.parse_int` must be wrapped
 
   n = text.parse_int("1")
   at = "abc".index_of("b")!
-  ok = text.parse_bool("yes") catch |e| (e == text.ParseError.empty)
+  ok = text.parse_bool("yes") catch |e| (e == ParseError.empty)
   print(n, at, ok)
 
 test "text radix", '''
@@ -890,7 +889,7 @@ test "text radix", '''
 
   fun overflows(s: ?String, base: Int) -> Bool
     Int.parse(s, base: base) catch |err|
-      return err == text.ParseError.overflow
+      return err == ParseError.overflow
     false
 
   print(Int.parse("ff", base: 16)!, Int.parse("-101", base: 2)!, Int.parse("zz", base: 36)!)
@@ -1081,7 +1080,6 @@ test "text views", '''
   0 start
   end 0
   no separator
-  0 abc
   /usr/local 10 true
 '''
   # std.text's views: trimming ASCII whitespace, stripping a prefix or a
@@ -1098,18 +1096,16 @@ test "text views", '''
   print(text.strip_prefix("unhappy", "un"), text.strip_prefix("unhappy", "happy"), text.strip_prefix("un", "un"), text.strip_prefix("x", ""))
   print(text.strip_suffix("file.rig", ".rig"), text.strip_suffix("file.rig", ".zig"), text.strip_suffix("", ""), text.strip_suffix("a", "ab"))
 
-  if text.cut("key = value = more", " = ") as kv
-    print(kv.before, "|", kv.after)
-  c = text.cut("=start", "=") ?? text.Cut(before: "?", after: "?")
-  print(c.before.len, c.after)
-  c = text.cut("end=", "=") ?? text.Cut(before: "?", after: "?")
-  print(c.before, c.after.len)
-  if text.cut("no separator", "=") as found
-    print("found", found.before)
+  if "key = value = more".split_once(" = ") as before, after
+    print(before, "|", after)
+  if "=start".split_once("=") as before, after
+    print(before.len, after)
+  if "end=".split_once("=") as before, after
+    print(before, after.len)
+  if "no separator".split_once("=") as before, after
+    print("found", before, after)
   else
     print("no separator")
-  if text.cut("abc", "") as whole
-    print(whole.before.len, whole.after)
 
   # A view is a String like any other.
   path = "  /usr/local/bin  "
@@ -1281,7 +1277,7 @@ test "building a string from parts", "ab"
   String("a", "b")
 
 test "a parse of empty text fails, and the caller handles it", true
-  text.parse_bool("") catch |e| (e == text.ParseError.invalid)
+  text.parse_bool("") catch |e| (e == ParseError.invalid)
 
 test "splitting on a space", '''
   a

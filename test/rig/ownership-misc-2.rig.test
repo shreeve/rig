@@ -759,13 +759,13 @@ test "temporary views in statement", '''
   print(i, String(" v ").trim(), ?String("abcdef")[2..4])
   print(pick(?S(n: 4)) + 1, ?[1, 2, 3][1..])
   kv_text = String("k=v")
-  if text.cut(?kv_text, "=") as kv
-    print(kv.before, kv.after)
+  if kv_text.split_once("=") as before, after
+    print(before, after)
   j = 0
   loop
     pass_text = String("pass=", j)
-    kw = text.cut(?pass_text, "=") ?? break
-    print(kw.after)
+    _, after = ?pass_text.split_once("=") ?? break
+    print(after)
     j += 1
     if j == 2
       break
@@ -789,9 +789,9 @@ fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, w
   !v.push(String(" c ").trim())
   r = ?String("d")
   last: ?String = "none"
-  while text.cut(?String("k=v"), "=") as kw
+  while String("k=v").split_once("=") as before, after
     print(last)
-    last = kw.after
+    last = after
   print(s, e, v, r, f())
 
 fail "text add while viewed", "6:1: cannot change `t` while a read view of it is still in use", errors: 1
@@ -2224,14 +2224,14 @@ fail "while header view one error", "7:17: a view of the temporary `String(\"k=v
 
 
   o: ?String = "init"
-  while text.cut(?String("k=v"), "=") as kv
-    o = kv.after
+  while String("k=v").split_once("=") as before, after
+    o = after
     break
   print(o)
   p: ?String = "init"
   $outer: for _ in 0..2
-    while text.cut(?String("a=b"), "=") as kv
-      p = kv.after
+    while String("a=b").split_once("=") as before, after
+      p = after
       continue $outer
   print(p)
 

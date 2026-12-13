@@ -3458,8 +3458,8 @@ use std.text
 
 sub main()
   line = "  name = Ada Lovelace  "
-  if text.cut(line.trim(), " = ") as kv
-    print(kv.before, "is", kv.after)
+  if line.trim().split_once(" = ") as before, after
+    print(before, "is", after)
   print("banana".index_of("an"), "banana".last_index_of("an"), text.count("banana", "a"))
   print("main.rig".starts_with("main"), text.strip_suffix("main.rig", ".rig") ?? "?")
   print("banana".contains("nab"), text.strip_prefix("banana", "x") ?? "no prefix")
@@ -3499,7 +3499,7 @@ sub main()
   print(total(["12", " -3 ", "+4"]) catch -1, total(["1", "one"]) catch -1)
   print(Float.parse("-2.5e3") catch 0.0, text.parse_bool("false") catch true)
   n = Int.parse("9223372036854775808") catch |err|
-    print(err, err == text.ParseError.overflow)
+    print(err, err == ParseError.overflow)
     0
   print(n)
 ```

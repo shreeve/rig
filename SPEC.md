@@ -639,7 +639,7 @@ sub main()
   u = User(name: `{first} lovelace`, age: 36)
   print(label(?u), String(`  {u.age}  `).trim().len)
   t = String("[")
-  !t.add(`{n}, {n * 2}`, "]")
+  !t.append(`{n}, {n * 2}`, "]")
   print(t, `{=first} {=n * 2}`)
   o: Int? = none
   print(`{=o} "quoted" \{braces\}`)
@@ -1049,7 +1049,7 @@ sub zero(s: ![]Int)
 sub main()
   a = [1, 2, 3]
   print(total(?a), total([4, 5]), total([3 of 2]))
-  !a[..2].copy([7, 8])
+  !a[..2].copy_from([7, 8])
   print(a)
   zero(!a)
   print(a)
@@ -1204,7 +1204,7 @@ the write view of self excludes a read of the same value.
 sub main()
   a = [1, 2, 3, 4, 5, 6]
   b = [9, 8, 7]
-  !a[..3].copy(?b[..])
+  !a[..3].copy_from(?b[..])
   !a[3..].fill(0)
   !a.swap(0, 5)
   t: List[String] = List()
@@ -4087,11 +4087,11 @@ everywhere.
 
 ```rig
 pub fun count[K, V](m: ?Map[K, V], k: ?K) -> Int
-  m.len + (1 if m.has(k) else 0)
+  m.len + (1 if m.contains(k) else 0)
 
 pub fun shown[K: Print, V](m: ?Map[K, V], k: ?K) -> Bool
   print(k)
-  m.has(k)
+  m.contains(k)
 
 fun sum[T](a: T, b: T) -> T
   a + b
@@ -4332,7 +4332,7 @@ sub main()
   s = String("pear")
   t = String("fig")
   print(max(3, 9), min(2.5, Float.nan()), clamp(15, 0, 10), max(?s, ?t))
-  print(Size.small.max(.large).min(.medium), 3.max(9).max(4), Int.max)
+  print(min(max(Size.small, .large), .medium), max(max(3, 9), 4), Int.max)
 ```
 
 ```output
@@ -6061,7 +6061,7 @@ sub main()
   a: U8 = 5
   s: I32 = 0
   b: U128 = 0
-  print(a.not(), s.not(), b.not(), true.not())
+  print(a.bit_not(), s.bit_not(), b.bit_not(), not true)
 ```
 
 ```output
@@ -6385,7 +6385,7 @@ a float orders by its own `order`, written with `total_order`
 sub main()
   nan = Float.nan()
   inf = Float.inf()
-  print(nan < 1.0, 1.0 < nan, nan == nan, 2.5.min(nan), nan.max(-1.0), 7.5.clamp(0.0, 5.0))
+  print(nan < 1.0, 1.0 < nan, nan == nan, min(2.5, nan), max(nan, -1.0), clamp(7.5, 0.0, 5.0))
   print(nan.total_order(?inf), (-0.0).total_order(?0.0), 1.0.total_order(?1.0))
   xs = [2.0, nan, -0.0, -inf, 0.0, 1.5]
   !xs.sort_with(|a, b| a.total_order(?b) == .less)
@@ -9311,7 +9311,7 @@ field, a List, or a returned value, it is rejected.
 `match` guard, and the subject of a `match` or `for`. A header's
 temporaries end with the header, before the body runs; what the header
 binds lives through the body. So `if String(a, b).starts_with("x")`
-works, but `if text.cut(?String(a, b), "=") as kv` must bind the
+works, but `if String(a, b).split_once("=") as before, after` must bind the
 String first, because `kv` outlives the header. A value made there that
 `if … as`, `while … as`, `match`, or `for` binds is taken, as `<e`
 would take it: a call's result, or a branching value whose every
@@ -9322,7 +9322,6 @@ path through one (`?(a if c else b).items`), would copy that name's
 value, so it is rejected: put the sigil on each branch, `?a if c else ?b`.
 
 ```rig
-use std.text
 
 sub main()
   print(String("  padded  ").trim() == "padded")
@@ -9330,8 +9329,8 @@ sub main()
   if String("x", n).starts_with("x1")
     print("starts")
   kv_text = String("k=v")
-  if text.cut(?kv_text, "=") as kv
-    print(kv.before, kv.after)
+  if kv_text.split_once("=") as before, after
+    print(before, after)
 ```
 
 ```output
@@ -11249,12 +11248,12 @@ sub main()
   mark = steps.len
   !steps.push(Step(name: String("read")))
   !steps.push(Step(name: String("parse")))
-  !steps.keep(mark)
+  !steps.truncate(mark)
   print(steps.len, steps[0].name)
   nums: List[Int] = List()
   for i in 1..8
     !nums.push(i)
-  !nums.keep(2)
+  !nums.truncate(2)
   print(nums)
 ```
 
@@ -11471,9 +11470,9 @@ sub main()
 sub main()
   v: List[?String] = List()
   !v.push("b")
-  !v.insert(0, "a")
-  !v.insert(v.len, "c")
-  gone = !v.remove(1)
+  !v.insert_at(0, "a")
+  !v.insert_at(v.len, "c")
+  gone = !v.remove_at(1)
   print(gone, v)
 ```
 
@@ -11853,12 +11852,12 @@ obj Point
 
 sub main()
   t = String("n=", 42, " p=", Point(x: 1, y: 2.5))
-  !t.add(" ok=", true, " ", ["a", "b"])
+  !t.append(" ok=", true, " ", ["a", "b"])
   print(t)
   print(t.len, t == "n=42", t[..4])
   u = +t
   !u.clear()
-  !u.add("fresh")
+  !u.append("fresh")
   print(u, u.len)
 ```
 
@@ -11980,7 +11979,7 @@ sub main()
   !names.push(w)
   print(w, e, names)
   <names
-  !t.add("!")
+  !t.append("!")
   print(t)
 ```
 
@@ -12037,7 +12036,7 @@ sub main()
   views: List[?String] = List()
   !views.push(?t[..1])
   print(owned, views)
-  !t.add("!")
+  !t.append("!")
   print(t)
 ```
 
@@ -14609,13 +14608,12 @@ sets' members. Its failures are errors like any other
 ([§13](#13-errors)), named through the module:
 
 ```rig
-use std.text
 
 sub main()
-  n = text.parse_int("12x") catch |err|
-    print(err, err == text.ParseError.invalid)
+  n = Int.parse("12x") catch |err|
+    print(err, err == ParseError.invalid)
     0
-  print(n + text.parse_int("-30")!)
+  print(n + Int.parse("-30")!)
 ```
 
 ```output

@@ -1285,8 +1285,8 @@ starts
 use std.text
 
 sub main()
-  if text.cut(?String("k", "=v"), "=") as kv
-    print(kv.after)
+  if String("k", "=v").split_once("=") as before, after
+    print(after)
 ```
 
 ```error
@@ -1306,8 +1306,8 @@ sub main()
   n = a.len + 1
   if starts(`{a}y{n}`, "xy")
     print("starts")
-  if text.cut(`k{n}=v`, "=") as kv
-    print(kv.after)
+  if `k{n}=v`.split_once("=") as before, after
+    print(after)
 ```
 
 ```error

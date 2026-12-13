@@ -418,15 +418,14 @@ A helper that runs a function it is given fails however that function
 fails. Its error set is a parameter, `E`, written after `!`:
 
 ```rig
-use std.text
 
 error Config
   missing
   not_a_number
 
 fun value_of(line: ?String) -> Int!Config
-  c = text.cut(line, "=") ?? return Config.missing
-  Int.parse(c.after.trim()) catch return Config.not_a_number
+  _, after = line.split_once("=") ?? return Config.missing
+  Int.parse(after.trim()) catch return Config.not_a_number
 
 fun width(line: ?String) -> Int!
   return Config.missing if line.len == 0

@@ -485,7 +485,7 @@ byte table cannot know that `É` and `é` are one letter in two cases.
 That needs Unicode's case data, which Rig does not ship.
 
 Other finders are the same shape. `s.index_of(x)` and `s.last_index_of(x)`
-return an `Int?`, `text.cut` splits around the first separator, and the
+return an `Int?`, `s.split_once(sep)` splits around the first separator, and the
 other methods of text, with no `use`, do the rest: `s.split(sep)` and `s.lines()` walk
 the parts, and `s.trim()` takes ASCII white space off both ends.
 

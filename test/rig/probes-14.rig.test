@@ -1393,8 +1393,8 @@ fail "r3-s36-reads-q15 while as header view", "a view of the temporary `B(n: i)`
 
 fail "r3-s36-reads-q16 cut header", "a view of the temporary `String(\"k=\", n)` outlives its statement, which drops it; bind the value to a name first"
   n = 5
-  if text.cut(?String("k=", n), "=") as kv
-    print(kv.before, kv.after)
+  if String("k=", n).split_once("=") as before, after
+    print(before, after)
 
 test "r3-s36-reads-r01 receiver bare", '''
   4

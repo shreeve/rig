@@ -5275,18 +5275,18 @@ fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix
   if text.strip_prefix(?String("pre-fix"), "pre-") as rest
     o = rest
   v: List[?String] = List()
-  if text.cut(?String("q,r"), ",") as kv
-    !v.push(kv.before)
-  if text.cut(?String("s,t"), ",") as kv and kv.before.len > 0
-    o = kv.after
+  if String("q,r").split_once(",") as before, after
+    !v.push(before)
+  if String("s,t").split_once(",") as before, after and before.len > 0
+    o = after
   keep: List[Int] = List()
   p = ?keep
   if idp(?mk()) as r
     p = r
   if false
     print("x")
-  else if text.cut(?String("u,w"), ",") as kv
-    o = kv.before
+  else if String("u,w").split_once(",") as before, after
+    o = before
   print(o, v, p)
 
 fail "if value header view escapes", "10:29: a view of the temporary `String(\"pre-fix\")` outlives its statement", "17:27: a view of the temporary `String(\"pre-fix\")` outlives its statement", "22:20: a view of the temporary `String(\"k=v\")` outlives its statement", "29:19: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 4
@@ -5311,15 +5311,15 @@ fail "if value header view escapes", "10:29: a view of the temporary `String(\"p
   else
     "q"
   h = H(s: "x")
-  h.s = if text.cut(?String("k=v"), "=") as kv
-    kv.after
+  h.s = if String("k=v").split_once("=") as before, after
+    after
   else
     "none"
   q: ?String = "a"
   q = if false
     "b"
-  else if text.cut(?String("k=v"), "=") as kv
-    kv.before
+  else if String("k=v").split_once("=") as before, after
+    before
   else
     "c"
   print(o, h.s, q, g())

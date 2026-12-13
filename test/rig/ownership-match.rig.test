@@ -2013,8 +2013,8 @@ test "match write payload view ends", release: true, '''
         for c in ?t[..1]
           print(c)
         !t.append("2")
-        if text.cut(?t, "=") as kv
-          print(kv.after)
+        if t.split_once("=") as key, after
+          print(key.len, after)
         !t.append("3")
         h = H(s: ?t[1..])
         print(h.s)
@@ -2324,9 +2324,9 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
     e = E.a(String("k=v"))
     match !e
       .a(t) =>
-        if text.cut(?t, "=") as kv
+        if t.split_once("=") as before, after
           !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
-          print(kv.after)
+          print(after)
       .b => pass
 
   sub stored()

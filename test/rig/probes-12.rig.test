@@ -84,9 +84,9 @@ test "r3-or-formal-cursor", "1 2"
 test "r3-or-formal-cut", "v =x"
   t = String("k=v")
   sep = String("=")
-  if text.cut(?t, ?sep) as kv
+  if t.split_once(?sep) as key, after
     !sep.append("x")
-    print(kv.after, sep)
+    print(key, after, sep)
 
 fail "r3-or-formal-deep1", "cannot change `x` while a read view of it is still in use"
   obj Pair
@@ -701,8 +701,8 @@ test "r3-or-impl-cursor own", "1"
 
 test "r3-or-impl-hdr sep temp", "v"
   t = String("k=v")
-  if text.cut(?t, ?String("=")) as kv
-    print(kv.after)
+  if t.split_once(?String("=")) as key, after
+    print(key, after)
 
 fail "r3-or-impl-kw args", "cannot change `y` while a read view of it is still in use"
   fun first(a: ?List[Int], b: ?List[Int]) -> ?List[Int]

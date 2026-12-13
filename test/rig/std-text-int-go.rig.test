@@ -125,7 +125,7 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
       !line.push(HEX[Int(b) >> 4])
       !line.push(HEX[Int(b) & 15])
     v = Int.parse(s, base: base) catch |err|
-      over = err == text.ParseError.overflow
+      over = err == ParseError.overflow
       !line.append(" ", "overflow" if over else "invalid")
       d.overflow += 1 if over else 0
       d.invalid += 0 if over else 1
