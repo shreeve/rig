@@ -21,7 +21,6 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
   # 10, and 16 by their format specs, the others by `in_base`. A change
   # to the strings here is made in the Go program too, and `go run
   # tools/text_int_go.go` gives the new result.
-  use std.text
 
   CASES = 120000
   COMMON = [2, 8, 10, 16]
@@ -54,15 +53,15 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
   # template's format spec in bases 2, 8, 10, and 16.
   sub add_in_base(line: !String, base: Int, n: Int)
     if base == 16
-      !line.add(`{base} {n:x} {n:X}`)
+      !line.append(`{base} {n:x} {n:X}`)
     else if base == 8
-      !line.add(`{base} {n:o} {n:o}`)
+      !line.append(`{base} {n:o} {n:o}`)
     else if base == 2
-      !line.add(`{base} {n:b} {n:b}`)
+      !line.append(`{base} {n:b} {n:b}`)
     else if base == 10
-      !line.add(`{base} {n} {n}`)
+      !line.append(`{base} {n} {n}`)
     else
-      !line.add(base, " ", in_base(n, base), " ", in_base(n, base, upper: true))
+      !line.append(base, " ", in_base(n, base), " ", in_base(n, base, upper: true))
 
   # A linear congruential generator, the same as the Go program's.
   obj Gen

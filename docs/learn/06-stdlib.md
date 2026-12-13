@@ -680,7 +680,6 @@ gives it, by position. A parameter with a default is an option: the call
 may leave it out, and gives it by name.
 
 ```rig
-use std.text
 
 sub connect(host: ?String, port: Int, timeout: Int = 30, retry: Bool = true)
   print(host, port, timeout, retry)

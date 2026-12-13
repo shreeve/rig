@@ -193,7 +193,7 @@ test "a spec where a String is made", "[  42|ab  ]"
 test "a spec in String(...) and add", "0x2a, 0x2a"
   n = 42
   t = String(`0x{n:x}`)
-  !t.add(", ", `0x{n:x}`)
+  !t.append(", ", `0x{n:x}`)
   print(t)
 
 test "a symbol in a slot is no spec", ":a"
