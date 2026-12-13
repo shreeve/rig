@@ -460,11 +460,11 @@ CONTEXTS = {
     "recv_consume": dict(inline="print((E).M)", recv={"drop": "take()", "box": "unbox().v"}),
     # A method that writes its receiver: a value made there, or one
     # given a write view with `!` (a place without one is rejected).
-    "recv_write": dict(inline="(E).M", recv={"list": "push(1)", "text": 'add("x")', "drop": "bump()"}),
+    "recv_write": dict(inline="(E).M", recv={"list": "push(1)", "text": 'append("x")', "drop": "bump()"}),
     # `!` makes a write view of any value (Core sentence 4): the receiver of a
     # write method, an argument where a `!T` goes, and a write view held
     # past the statement, which a temporary's must not be.
-    "recv_write_viewed": dict(inline="!(E).M", recv={"list": "push(1)", "text": 'add("x")', "drop": "bump()"}),
+    "recv_write_viewed": dict(inline="!(E).M", recv={"list": "push(1)", "text": 'append("x")', "drop": "bump()"}),
     "write_arg": dict(inline="print(poke(!(E)))", write=True),
     "write_held": dict(inline="x = !(E)", after="print(look(?x))"),
     # `none` and a bare `.variant` test a value and drop it if no name holds it.
