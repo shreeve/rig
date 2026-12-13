@@ -1,0 +1,119 @@
+# modules: a `use` whose module its file never names is an error, and
+# its fix deletes the line (SPEC §14, fix-it `use.unused`). A name counts
+# wherever the check meets it: under another name, in a type, a test
+# block, a generic body, and either branch of an `if` on the target.
+
+fail "an unused use", "1:1: `text` is imported but never used; delete `use std.text`"
+  use std.text
+
+  sub main()
+    print(1)
+
+fail "an unused use under another name", "1:1: `t` is imported but never used; delete `use std.text as t`"
+  use std.text as t
+
+  sub main()
+    print(1)
+
+fail "a use whose name a local hides", "1:1: `math` is imported but never used; delete `use std.math`"
+  use std.math
+
+  sub main()
+    new math = 2
+    print(math)
+
+test "a module named by its other name", "3"
+  use std.math as m
+
+  sub main()
+    print(m.gcd(6, 9))
+
+test "a module named only in a type", "0"
+  use geo
+
+  obj Box
+    dirs: List[geo.Dir] = List()
+
+  sub main()
+    print(Box().dirs.len)
+
+  file "geo.rig"
+    pub enum Dir
+      north
+      east
+
+test "a module named only in a test block", "1"
+  use std.math
+
+  sub main()
+    print(1)
+
+  test "gcd"
+    math.gcd(4, 6) == 2
+
+test "a module named only in a generic body", "1"
+  use std.math
+
+  fun g[T: Copy](x: T) -> Int
+    math.gcd(4, 6)
+
+  sub main()
+    print(1)
+
+test "a module named only in another target's branch", "1"
+  use std.target
+  use std.math
+
+  sub main()
+    if target.os == .windows
+      print(math.gcd(4, 6))
+    print(1)
+
+fail "an unused use in an imported file", "1:1: `text` is imported but never used; delete `use std.text`"
+  use m
+
+  sub main()
+    print(m.a())
+
+  file "m/a.rig"
+    use std.text
+
+    pub fun a() -> Int
+      1
+
+fail "each file of a directory module uses what it names", "1:1: `math` is imported but never used; delete `use std.math`"
+  use m
+
+  sub main()
+    print(m.a() + m.b())
+
+  file "m/a.rig"
+    pub fun a() -> Int
+      1
+
+  file "m/b.rig"
+    use std.math
+
+    pub fun b() -> Int
+      2
+
+fail "an unused use waits for the module's other errors", "4:9: use of unbound name `y`", errors: 1
+  use std.text
+
+  sub main()
+    print(y)
+
+fail "a use beside a use of its submodule", "1:1: `a` is imported but never used; delete `use a`", errors: 1
+  use a
+  use a.b
+
+  sub main()
+    print(b.f())
+
+  file "a/a.rig"
+    pub fun g() -> Int
+      1
+
+  file "a/b/b.rig"
+    pub fun f() -> Int
+      2

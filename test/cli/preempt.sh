@@ -108,7 +108,6 @@ sub main()
 RIG
 
 cat > plain.rig <<'RIG'
-use std.task
 
 fun spin(k: Int) -> Int
   total = 0

@@ -19,7 +19,9 @@
 //!
 //! An exact row's `shape` says how its fix is made: it renames the old
 //! spelling (`rename`), writes the node again from a template
-//! (`rewrite`), or adds the `use` of a module (`insert_use`).
+//! (`rewrite`), adds the `use` of a module (`insert_use`), deletes the
+//! line the error is on (`delete_line`), or writes the character the
+//! error is at as its escape (`escape`).
 
 const std = @import("std");
 const diag = @import("diag.zig");
@@ -97,6 +99,13 @@ pub const Shape = enum {
     rewrite,
     /// A `use` of module `new` is added after the file's last `use`.
     insert_use,
+    /// The line the error is on is deleted, its line ending with it: a
+    /// computed row's, whose site finds the line.
+    delete_line,
+    /// The character the error is at, in text that takes escapes, is
+    /// written as its escape, `\u{200b}`: a computed row's, whose site
+    /// finds the character.
+    escape,
 };
 
 /// How tightly a rewrite's template binds, from the grammar's levels:
@@ -158,16 +167,38 @@ pub fn member(module: []const u8, owner: []const u8, old: []const u8) ?*const Ro
 }
 
 /// The row whose key is (site, module, owner, old), if there is one.
-/// Only a site whose lookup failed asks, so a clean check never does.
+/// Only a site whose lookup failed asks, so a clean check never does. A
+/// lookup reads only its site's rows (`site_rows`).
 pub fn find(site: Site, module: []const u8, owner: []const u8, old: []const u8) ?*const Row {
-    for (&rows) |*r| {
-        if (r.site != site) continue;
-        if (!std.mem.eql(u8, r.old, old) or !std.mem.eql(u8, r.owner, owner)) continue;
-        if (site == .member and !std.mem.eql(u8, r.module, module)) continue;
-        return r;
+    switch (site) {
+        inline else => |s| for (site_rows.get(s)) |i| {
+            const r = &rows[i];
+            if (!std.mem.eql(u8, r.old, old) or !std.mem.eql(u8, r.owner, owner)) continue;
+            if (s == .member and !std.mem.eql(u8, r.module, module)) continue;
+            return r;
+        },
     }
     return null;
 }
+
+/// The indices of each site's rows in `rows`, in the table's order.
+const site_rows = blk: {
+    @setEvalBranchQuota(100_000);
+    var out: std.EnumArray(Site, []const u16) = .initFill(&.{});
+    for (std.enums.values(Site)) |s| {
+        var n: usize = 0;
+        for (rows) |r| n += @intFromBool(r.site == s);
+        var list: [n]u16 = undefined;
+        var k: usize = 0;
+        for (rows, 0..) |r, i| if (r.site == s) {
+            list[k] = i;
+            k += 1;
+        };
+        const final = list;
+        out.set(s, &final);
+    }
+    break :blk out;
+};
 
 /// The row with id `id`, which must exist.
 pub fn byId(comptime id: []const u8) *const Row {
@@ -288,7 +319,8 @@ fn strayPlaceholder(text: []const u8, allowed: []const []const u8) ?[]const u8 {
 // The table's checks, run as it compiles: ids are unique; keys are
 // unique; an exact rename is to an identifier, a rewrite's template
 // names only what a rewrite fills in, and an added `use` names a std
-// module, for a name; a computed row has no key; a method row's owner
+// module, for a name; a computed row has no key, and is exact only by
+// a shape its site computes; a method row's owner
 // is a `Receiver`; and no row's `says` names a placeholder its site
 // does not fill in (`fills`), so none is printed as written.
 comptime {
@@ -303,11 +335,12 @@ comptime {
                 if (tail(r.new) != null and r.binds != .postfix) @compileError("rewrite fix-it row `" ++ r.id ++ "` keeps its self, so its template is a member's and binds as one");
             },
             .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
+            .delete_line, .escape => if (r.site != .computed) @compileError("fix-it row `" ++ r.id ++ "` computes its edit, so its site is `computed`"),
         };
         if (r.kind == .suggestion and r.shape != .rename) @compileError("suggestion fix-it row `" ++ r.id ++ "` has a shape: a suggestion makes no edit");
         if ((r.site == .method or r.site == .field) and std.meta.stringToEnum(Receiver, r.owner) == null) @compileError("fix-it row `" ++ r.id ++ "` of a built-in type names no Receiver as its owner");
         if (strayPlaceholder(r.says, fills(r.site, r.owner))) |name| @compileError("fix-it row `" ++ r.id ++ "` says `{" ++ name ++ "}`, which its site prints as written");
-        if (r.site == .computed and (r.old.len > 0 or r.kind == .exact)) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact");
+        if (r.site == .computed and (r.old.len > 0 or (r.kind == .exact and r.shape != .delete_line and r.shape != .escape))) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact with no edit its site computes");
         if (r.site != .computed and r.old.len == 0) @compileError("fix-it row `" ++ r.id ++ "` has no old spelling");
         if (r.site == .member and !std.mem.startsWith(u8, r.module, "std.")) @compileError("member fix-it row `" ++ r.id ++ "` names no std module");
         for (rows[0..i]) |q| {
@@ -569,6 +602,17 @@ pub const rows = [_]Row{
     suggest("token.++", .token, "", "", "++", "Rig has no `++`; write `x += 1`"),
     suggest("token.--", .token, "", "", "--", "Rig has no `--`; write `x -= 1`"),
     suggest("token.//", .token, "", "", "//", "comments start with `#`; Rig has no `//` or `/* */` comments"),
+
+    // A `use` whose module the file never names.
+    .{ .id = "use.unused", .kind = .exact, .site = .computed, .shape = .delete_line, .says = "; delete `{self}`" },
+
+    // A character that shows nothing, or reorders the text around it: in
+    // text that takes escapes it is written as one; in single-quoted
+    // text, a comment, or code, the writer chooses.
+    .{ .id = "hidden.text", .kind = .exact, .site = .computed, .shape = .escape, .says = "; write it as an escape, `{self}`" },
+    .{ .id = "hidden.raw", .kind = .suggestion, .site = .computed, .says = "; single-quoted text takes no escape: write the text in double quotes, with the escape `{self}`" },
+    .{ .id = "hidden.comment", .kind = .suggestion, .site = .computed, .says = "; delete it from the comment, or write it as `{self}`" },
+    .{ .id = "hidden.code", .kind = .suggestion, .site = .computed, .says = "; delete it" },
 
     // Another language's forms the checker meets: a key read from a Map
     // as an index, an index counted from the end, and a part of a tuple.

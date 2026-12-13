@@ -99,7 +99,6 @@ EOF2
 # checks that no wait lasted anywhere near as long.
 cat >stop.rig <<'EOF2'
 use std.file
-use std.task
 use std.time
 
 fun late() -> Int!

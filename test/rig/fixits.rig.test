@@ -991,3 +991,28 @@ fix "token.--", "n -= 1"
 fix "token.//", "# a comment"
   // a comment
   print(1)
+
+# A `use` the file never names: its line goes. The check of the use was
+# all it changed, so the fix is not resolved.
+
+fix "use.unused", "sub main()", resolved: false, prints: "1"
+  use std.datetime as clock
+  sub main()
+    print(1)
+
+# Characters a source holds only as escapes, which the lexer meets. In
+# text that takes escapes each is written as one, keeping the text's
+# bytes, and the program goes on; elsewhere the writer chooses.
+
+fix "hidden.text", "print(\"a\\u{200b}b\".len)", prints: "5"
+  print("a​b".len)
+
+fix "hidden.raw", "print(\"a\\u{200b}b\".len)"
+  print('a​b'.len)
+
+fix "hidden.comment", "# a b"
+  # a‮ b
+  print(1)
+
+fix "hidden.code", "print(1)"
+  print(1)​

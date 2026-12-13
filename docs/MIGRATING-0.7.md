@@ -90,7 +90,29 @@ line but an edit or a `CHECK` is, 2 on a usage error, and 3 when it
 fails or is stopped; the ledger then already holds every file a step
 changed.
 
-## `math.pow` takes Floats; an integer's power is `n.pow(k)`
+## The changes
+
+Each change that rejects 0.6 programs, what it rejects, and what the
+script does about it.
+
+| Change | 0.6 accepted | 0.7, by the script |
+|---|---|---|
+| An unused `use` | `use std.text`, where nothing in the file names `text` | the line is deleted (`use.unused`, exact) |
+| Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
+| `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
+
+An unused `use` is reported only once its module has no other error,
+and a fix that takes away a module's last name (`text.contains(s, x)`
+made `s.contains(x)`) leaves its `use` unused: the fix loop deletes it
+in a later round. A zero-width joiner or non-joiner between two visible
+code points, one variation selector after one, and the tag characters
+of an emoji tag sequence stay, as in emoji and Persian text. A hidden
+character inside an invalid escape (`"\<U+200B>"`) is `MANUAL`, as its
+escape would write a backslash. A raw line or paragraph separator
+(U+2028, U+2029) in a comment, which some sources hold from text pasted
+in, is `MANUAL` too: delete it, or write the comment again.
+
+### `math.pow` takes Floats; an integer's power is `n.pow(k)`
 
 `math.pow(base: Float, power: Float) -> Float` is a Float's power, with
 C's answers, and an integer literal is a Float there:

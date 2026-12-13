@@ -19,7 +19,7 @@ fun area(w: Int, h: Int) -> Int
   w * h
 
 test "area"
-  print(area(2, 3))
+  print(area(util.double(1), 3))
 
 test "shared handles are released"
   v: List[*Cell[Int]] = List()

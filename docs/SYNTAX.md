@@ -34,7 +34,14 @@ leaks; a program marked as rejected fails with the errors shown.
 
 A source file is UTF-8 text whose name ends in `.rig`. Lines end in
 `\n` or `\r\n`; a carriage return without a line feed is an error. A
-byte order mark at the start of the file is skipped.
+byte order mark at the start of the file is skipped. A character that
+shows nothing, or reorders the text around it (a bidirectional control),
+is written only as an escape in text, `\u{200b}`, and nowhere else,
+comments included. A zero-width joiner or non-joiner between two visible
+code points, one variation selector right after a visible code point,
+and tag characters in an emoji tag sequence (U+1F3F4, one to six tag
+letters a-z and digits, then U+E007F) stay, so emoji and Persian or Indic text are
+written as they are ([SPEC §1](../SPEC.md#1-programs)).
 
 A file is a list of declarations: functions, types, constants,
 imports, `extern` declarations, and `test` blocks
@@ -1158,7 +1165,7 @@ binds its last name: `use checker.binder` imports `checker/binder/` as
 ([STD.md](STD.md)), named `name` here, and `as` names a module
 otherwise: `use geo as g`, `use std.os as o`. A `use` applies to the
 file it is in, so each file of a directory module uses the modules it
-names. `extern fun name(params) -> R`,
+names, and a `use` its file never names is an error. `extern fun name(params) -> R`,
 `extern sub name(params)`, and `extern name: T` declare C functions and
 data ([SPEC §15](../SPEC.md#15-raw-code-and-ffi)). In the standard library,
 `extern zig "file.zig"` holds an indented list of `fun` and `sub`
