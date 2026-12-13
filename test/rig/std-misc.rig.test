@@ -2613,19 +2613,24 @@ fail "bare error sets are their modules'", "3:4: use of unbound type `FileError`
   print(e, n, j)
 
 test "error sets by their module", '''
-  file.Error.not_found(path: "x") task.Error.canceled net.Error.refused(address: "y") true
+  file.Error.not_found(path: "x") true
+  net.Error.invalid(address: "y")
   json.Error.eof(at: 1, line: 1, column: 2)
 '''
   use std.file
   use std.net
-  use std.task
 
   # An error prints as a program names it: its module's `Error`, then
-  # the member.
-  e: file.Error = .not_found(path: String("x"))
-  s = task.Error.canceled
-  n: net.Error = .refused(address: String("y"))
-  print(e, s, n, file.reason(e).len > 0)
+  # the member and its fields.
+  _ = file.read("x") catch |e|
+    print(e, file.reason(e).len > 0)
+    none
+  sub show(s: ?String)
+    _ = net.Addr.parse(s) catch |e|
+      print(e)
+      return
+
+  show("y")
   doc = json.parse("[") catch |j|
     print(j)
     return

@@ -331,20 +331,25 @@ pub fn constPatternValue(self: *Checker, pattern: Sexp, ty: TypeId, subject: Typ
     return null;
 }
 
-/// Whether `set.member`, made at `pos`, is a member of an `open` error
-/// set another module declares, which is rejected, reported here: an
-/// open set may gain fields, so only its module makes its members (std
-/// makes std's), as Rust's `#[non_exhaustive]` does. A member a pattern
-/// names, or a bare one `==` compares (`error.matches`), is not made.
-pub fn madeElsewhere(self: *Checker, decl: *const sema.SemContext, sym: sema.Symbol, set: []const u8, member: []const u8, pos: u32) Error!bool {
-    if (decl == self.ctx or self.ctx.is_std or !sym.flags.error_set or !sym.flags.open_set) return false;
+/// Whether a member of `sym`, made at `pos`, is a member of an `open`
+/// error set another module declares, which is rejected
+/// (`reportMadeElsewhere`): an open set may gain fields, so only its
+/// module makes its members (std makes std's), as Rust's
+/// `#[non_exhaustive]` does. A member a pattern names, or one in an
+/// operand of `==` (`error.matches`), is not made.
+pub fn madeElsewhere(self: *const Checker, decl: *const sema.SemContext, sym: sema.Symbol, pos: u32) bool {
+    if (!sym.flags.open_set or decl == self.ctx or self.ctx.is_std or !sym.flags.error_set) return false;
     if (self.expect.member_pattern != .nil) return false;
     for (self.expect.compared) |span| if (pos >= span[0] and pos < span[1]) return false;
-    const row = comptime fixits.byId("error.open_made");
-    if (decl.is_std) {
-        try self.ctx.errFix(pos, row, "`{s}.{s}` is made by std: std's error sets are open, and may gain fields, so only std makes their members{s}", .{ set, member, row.says });
-    } else try self.ctx.errFix(pos, row, "`{s}.{s}` is made only by the module that declares `{s}`, an open error set, which may gain fields{s}", .{ set, member, set, row.says });
     return true;
+}
+
+pub fn reportMadeElsewhere(self: *Checker, decl: *const sema.SemContext, set: TypeId, member: []const u8, pos: u32) Error!void {
+    const row = comptime fixits.byId("error.open_made");
+    const shown = try self.tyName(sema.unwrapViews(self.ctx, set));
+    if (decl.is_std) {
+        try self.ctx.errFix(pos, row, "`{s}.{s}` is made by std: std's error sets are open, and may gain fields, so only std makes their members{s}", .{ shown, member, row.says });
+    } else try self.ctx.errFix(pos, row, "`{s}.{s}` is made only by the module that declares `{s}`, an open error set, which may gain fields{s}", .{ shown, member, shown, row.says });
 }
 
 pub fn checkEnumLit(self: *Checker, name_node: Sexp, expected: TypeId) Error!void {
@@ -352,7 +357,7 @@ pub fn checkEnumLit(self: *Checker, name_node: Sexp, expected: TypeId) Error!voi
     const pos = srcPos(name_node, 0);
     if (self.isPoison(expected)) return;
     if (try sema.lookupVariant(self.ctx, expected, name)) |v| {
-        if (sema.nominalDecl(self.ctx, expected)) |d| if (try madeElsewhere(self, d.ctx, d.symbol(), try self.tyName(sema.unwrapViews(self.ctx, expected)), name, pos)) return;
+        if (sema.nominalDecl(self.ctx, expected)) |d| if (madeElsewhere(self, d.ctx, d.symbol(), pos)) return reportMadeElsewhere(self, d.ctx, expected, name, pos);
         if (v.payload.len > 0) {
             try self.err(pos, "variant `{s}` carries a payload; construct it with `.{s}(...)`", .{ name, name });
         }
@@ -373,7 +378,8 @@ pub fn checkPayloadVariant(self: *Checker, call: Sexp, expected: TypeId) Error!v
         try CallCheck.synthArgs(self, args);
         return;
     };
-    if (sema.nominalDecl(self.ctx, expected)) |d| if (try madeElsewhere(self, d.ctx, d.symbol(), try self.tyName(sema.unwrapViews(self.ctx, expected)), name, pos)) {
+    if (sema.nominalDecl(self.ctx, expected)) |d| if (madeElsewhere(self, d.ctx, d.symbol(), pos)) {
+        try reportMadeElsewhere(self, d.ctx, expected, name, pos);
         try CallCheck.synthArgs(self, args);
         return;
     };
