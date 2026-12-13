@@ -377,3 +377,38 @@ fail "method typo near a built-in member", "3:11: type `String` has no method `l
     print(xs.size())
     print(xs.is_empy())
     !s.pussh(65)
+
+test "method a constant of a type", "0 1 2 true"
+  # `name = value` in an object's body is a constant of its type, read
+  # through the type with no call; it may name another.
+
+  obj Point: Eq
+    x: Int
+    y: Int
+    pub origin = Point(x: 0, y: 0)
+    unit = Point(x: 1, y: Point.origin.y + 1)
+
+    fun sum(?@) -> Int
+      @x + @y
+
+  print(Point.origin.x, Point.unit.x, Point.unit.sum(), Point.origin == Point(x: 0, y: 0))
+
+fail "method a constant called", "11:9: `Point.origin()` calls a constant; it is read with no call: `Point.origin`", "12:11: `origin` is a constant of type `Point`, read through the type: `Point.origin`"
+  # A constant is not a function, and a value has none of its own.
+
+  obj Point
+    x: Int
+    pub origin = Point(x: 0)
+
+  sub main()
+    p = Point(x: 3)
+    q = Point.origin
+    print(q.x)
+    print(Point.origin().x)
+    print(p.origin.x)
+
+test "method std constants", "true true true true"
+  use std.time
+  use std.datetime
+
+  print(time.Duration.max > time.Duration.min, datetime.Date.min < datetime.Date.max, datetime.TimeZone.utc.name() == "UTC", Float.inf > Float.max)

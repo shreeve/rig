@@ -194,3 +194,10 @@ hidden.comment
 hidden.code
 token.=!
 token.=!.other
+text.ParseError.overflow
+file.Error.exists
+net.Error.address
+crypto.Forged
+crypto.Error.tag
+x25519.KeyError
+constant.call

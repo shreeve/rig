@@ -5770,7 +5770,22 @@ pub const Parser = struct {
             if (inner == .list) try pubs.append(self.allocator(), memberName(inner));
             m.* = inner;
         }
+        if (node.isKind(.@"struct")) for (@constCast(ir.rest(node, .members))) |*m| {
+            if (m.isKind(.valued)) m.* = try self.typeConstant(node, m.*);
+        };
         try self.memberGroups(node, pubs.items, read_only.items);
+    }
+
+    /// `name = value` in an object's body, a constant of its type
+    /// (`pub max = Duration(s: MAX_S, nano: 999_999_999)`, read
+    /// `Duration.max`): a method of no parameter list, which only this
+    /// makes, giving `value` (`sema.Field.is_constant`).
+    fn typeConstant(self: *Parser, obj: Sexp, valued: Sexp) std.mem.Allocator.Error!Sexp {
+        var parts: [14]Sexp = @splat(.nil);
+        parts[ir.slot(.fun, .name) - 1] = ir.Valued.name(valued);
+        parts[ir.slot(.fun, .returns) - 1] = ir.get(obj, .name);
+        parts[ir.slot(.fun, .body) - 1] = try self.base.newNode(.block, &.{ir.Valued.value(valued)}, self.span(ir.Valued.value(valued)));
+        return self.base.newNode(.fun, &parts, self.span(valued));
     }
 
     /// The slot of a type declaration of `kind`'s `pubs` group; its

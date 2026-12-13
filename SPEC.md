@@ -366,8 +366,8 @@ sign, of a signed integer type or a float (a float's `-0.0` gives `0.0`;
 an integer type's minimum panics), and a float's `f.floor()`,
 `f.ceil()`, and `f.trunc()` are the whole numbers below it, above it,
 and toward zero, each of self's type.
-`Float.nan()` and `Float.inf()` (also `F32.nan()`, `F32.inf()`) are the
-NaN and the positive infinity; `-Float.inf()` is the negative one.
+`Float.nan` and `Float.inf` (also `F32.nan`, `F32.inf`) are the
+NaN and the positive infinity; `-Float.inf` is the negative one.
 `f.fraction()` and `f.exponent()` are what C, Python, and Go call
 `frexp`: `f` is `f.fraction()` times 2 to the power `f.exponent()`, the
 fraction in [0.5, 1) in magnitude and of `f`'s type, the exponent an
@@ -383,7 +383,7 @@ sub main()
   print(b, Float.from_bits(b), Float.from_bits(0x8000000000000000))
   y: F32 = 1.5
   print(y.bits(), F32.from_bits(0x3FC00000))
-  print(x.fraction(), x.exponent(), Float.inf(), -F32.inf(), Float.nan() != Float.nan())
+  print(x.fraction(), x.exponent(), Float.inf, -F32.inf, Float.nan != Float.nan)
   print((-7).abs(), (-x).abs(), (-2.5).floor(), x.ceil(), (-2.5).trunc())
 ```
 
@@ -2635,6 +2635,30 @@ touching the `@` (`@n`, `@bump()`); `@.n` is rejected. A method that
 takes no self, or a function, has no `@`, and nothing else is named
 `@`.
 
+A member `name = value` declares a **constant of the type**, read
+through the type with no call, as `Int.max` is: `Point.origin`, or
+`time.Duration.max` in std. The value is any expression of the type,
+which may name the type's other constants and the module's; it is
+computed where it is read, like an associated function with no
+parameters, and `pub` makes it visible to other modules as it does a
+method. Called (`Point.origin()`), it is rejected with the exact fix
+that deletes the parentheses; read through a value (`p.origin`), it is
+rejected. A generic object declares none.
+
+```rig
+obj Point
+  x: Int
+  y: Int
+  pub origin = Point(x: 0, y: 0)
+
+sub main()
+  print(Point.origin.x, Point.origin.y)
+```
+
+```output
+0 0
+```
+
 A write view and a move are always written ([§7](#views)), so
 calling a `!@` method as `p.m()` is an error, also on a binding that
 already holds a write view (a `!T` parameter, `@` in a `!@`
@@ -4305,7 +4329,7 @@ is: `<s.max(<t)` for owned text. Of views, whose result views what
 either one views, the function is the form: `max(?s, ?t)`, not
 `(?s).max(?t)`. A type that declares a member of its own by one of
 these names keeps it: `Int.max` is the largest `Int`, and
-`time.Duration.max()` the longest Duration, so `d.max(e)` is rejected
+`time.Duration.max` the longest Duration, so `d.max(e)` is rejected
 with `max(d, e)` offered. In a generic body, `a.max(b)` is a bound API's
 `max` when one declares it, and otherwise the built-in, so an instance
 whose type declares its own `max` (a method or a field, not a variant)
@@ -4323,7 +4347,7 @@ enum Size: Ord
 sub main()
   s = String("pear")
   t = String("fig")
-  print(max(3, 9), min(2.5, Float.nan()), clamp(15, 0, 10), max(?s, ?t))
+  print(max(3, 9), min(2.5, Float.nan), clamp(15, 0, 10), max(?s, ?t))
   print(Size.small.max(.large).min(.medium), 3.max(9).max(4), Int.max)
 ```
 
@@ -6365,7 +6389,7 @@ and `-0.0`, either may come back. `x.clamp(lo, hi)` is `lo` below
 when `hi < lo` or a bound is a NaN. `x.total_order(?y)` is the `Order`
 of IEEE 754's totalOrder, Rust's `f64::total_cmp`, which places every
 float: `-NaN`, `-inf`, the negative numbers, `-0.0`, `0.0`, the
-positive numbers, `inf`, `NaN`. `Float.nan()` is a positive NaN; one an
+positive numbers, `inf`, `NaN`. `Float.nan` is a positive NaN; one an
 operation makes, `0.0 / 0.0`, may carry either sign, as the target
 gives it. Floats that may hold a NaN sort by it, with the NaNs last:
 `!xs.sort_with(|a, b| a.total_order(?b) == .less)`. All four take
@@ -6375,8 +6399,8 @@ a float orders by its own `order`, written with `total_order`
 
 ```rig
 sub main()
-  nan = Float.nan()
-  inf = Float.inf()
+  nan = Float.nan
+  inf = Float.inf
   print(nan < 1.0, 1.0 < nan, nan == nan, 2.5.min(nan), nan.max(-1.0), 7.5.clamp(0.0, 5.0))
   print(nan.total_order(?inf), (-0.0).total_order(?0.0), 1.0.total_order(?1.0))
   xs = [2.0, nan, -0.0, -inf, 0.0, 1.5]
@@ -6412,7 +6436,7 @@ obj Reading: Ord
     @at.order(?other.at).then(@value.total_order(?other.value))
 
 sub main()
-  a = Reading(at: 1, value: Float.nan())
+  a = Reading(at: 1, value: Float.nan)
   b = Reading(at: 1, value: 0.25)
   print(a < b, b < a, a.order(?a))
 ```
@@ -14939,7 +14963,7 @@ sub main()
   b = ^User(name: "cy", age: 2)
   print(h, w, b, *Cell(5))
   print("say \"hi\"", ["say \"hi\"\n", "tab\t"])
-  print(0.1 + 0.2, 1e20, 1e21, 0.000001, 1e-7, Float.inf())
+  print(0.1 + 0.2, 1e20, 1e21, 0.000001, 1e-7, Float.inf)
   m = Map[String, Int]()
   !m.put(String("a"), 1)
   !m.put(String("b"), 2)

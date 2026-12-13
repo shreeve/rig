@@ -63,7 +63,7 @@ test "file reason is the system's text", '''
   Input/output error
   Unknown error
 '''
-  es = [file.Error.not_found, file.Error.exists, file.Error.denied, file.Error.not_permitted, file.Error.read_only, file.Error.not_directory, file.Error.is_directory, file.Error.not_empty, file.Error.link_loop, file.Error.name_too_long]
+  es = [file.Error.not_found, file.Error.already_exists, file.Error.denied, file.Error.not_permitted, file.Error.read_only, file.Error.not_directory, file.Error.is_directory, file.Error.not_empty, file.Error.link_loop, file.Error.name_too_long]
   for e in es
     print(file.reason(e))
   # The two whose words differ between macOS and glibc.
@@ -77,7 +77,7 @@ test "file reason is the system's text", '''
 
 test "file errors are the system's", '''
   file.Error.not_found No such file or directory
-  file.Error.exists File exists
+  file.Error.already_exists File exists
   file.Error.is_directory Is a directory
   file.Error.not_empty Directory not empty
   file.Error.not_directory Not a directory

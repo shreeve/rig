@@ -52,7 +52,7 @@ on any value.
   value that is quietly wrong.
 - **One name per operation.** `add` is the fallible sum; there is no `checked_add`
   beside it, and no saturating twin. A program that wants the end of the range asks for
-  it by name: `d.add(days: n) catch datetime.Date.max()`.
+  it by name: `d.add(days: n) catch datetime.Date.max`.
 - **Constant arguments are checked at compile time** and need no `!`:
   `Date.new(2026, 1, 31)` (10.6).
 - **A test** finds no `panic(` in `std/time.rig` or `std/datetime/` (12).
@@ -97,7 +97,7 @@ fun renew(start: datetime.Date, months: Int) -> datetime.Date!
 sub main()!
   start = datetime.Date.new(2027, 1, 31)
   print(renew(start, 1)!)
-  print(renew(start, 200_000) catch datetime.Date.max())
+  print(renew(start, 200_000) catch datetime.Date.max)
 ```
 
 ```output
@@ -140,7 +140,7 @@ Rig is an indentation-sensitive language that compiles to Zig 0.17.0.
     private fields is made by a static function: `Date.new(…)!`, or `Date.new(…)` when
     every argument is a constant (10.6).
   - A type has no constants, and a module constant cannot be an object. So it is
-    `TimeZone.utc()`, and a program's own constant holds a number (`TIMEOUT_S = 30`).
+    `TimeZone.utc`, and a program's own constant holds a number (`TIMEOUT_S = 30`).
   - A method is always called with parentheses: `d.year()`.
   - A parameter with a default is an option, given by name (SPEC "Functions"), so a
     positional argument never reaches one.
@@ -465,7 +465,7 @@ use std.time
 sub main()
   d = time.duration(seconds: 9_300_000_000)
   print(d.seconds(), d.ns())
-  print(time.Duration.max())
+  print(time.Duration.max)
 ```
 
 ```output
@@ -488,7 +488,7 @@ sub main()
   range is symmetric, so dividing the largest value by -1 fits).
 - `neg()` and `abs()`: total, since the range is symmetric.
 - `round(…)!` and `floor(…)!` are in 6.8.
-- `Duration.min()` and `Duration.max()`: the ends of the range, total.
+- `Duration.min` and `Duration.max`: the ends of the range, total.
 - A total kept over a loop is `total = total.add(d)!`, and a mean `total.div(n)!`,
   which fails for an empty list where it would otherwise divide by zero.
 - **[Owner] Two low-level members**, because `std.datetime` is another module and
@@ -840,7 +840,7 @@ days = d1.days_since(d0.add(months: m)!)
   ```
 
   - On the last date, 9999-12-31, `add` fails; a program that stores it as "no end"
-    tests for it first, `d == datetime.Date.max()`, or handles the failure.
+    tests for it first, `d == datetime.Date.max`, or handles the failure.
   - These ranges cover the timeline with no gap and no overlap. Where a repeated time
     crosses midnight, a date comes back after the next has begun, so a value can lie
     outside its own date's range: St. John's each autumn from 1987 to 2010, after 00:01
@@ -855,7 +855,7 @@ days = d1.days_since(d0.add(months: m)!)
   `Date`, `Time`, `DateTime`, `Timestamp` and `Duration`, each total, as Jiff's `MIN` and
   `MAX` (Rig's types have no constants, so they are functions). A program that wants
   to saturate does so on purpose, where it can be seen:
-  `d.add(days: n) catch datetime.Date.max()`.
+  `d.add(days: n) catch datetime.Date.max`.
 - **[Owner] Four helpers on a `Date`**, each Jiff's:
   - `d.first_of_month()` and `d.last_of_month()`;
   - `d.nth_weekday(n, w)!` counts from `d`: the `n`-th `w` after it, or before it when
@@ -969,7 +969,7 @@ panics**, on any value.
   - `i.in_zone(tz)` and `z.in_zone(tz)`, `d.at(t)`, `first_of_month()`,
     `last_of_month()`, `tz.offset_at(i)`;
   - `Timestamp.from_unix_ns`, `unix()`, `unix_s()`, `unix_ms()`, `unix_us()` (7.8);
-  - `datetime.Timestamp.now()`, `datetime.Date.today(tz)`, `time.Stopwatch.start()`, `TimeZone.utc()`,
+  - `datetime.Timestamp.now()`, `datetime.Date.today(tz)`, `time.Stopwatch.start()`, `TimeZone.utc`,
     `zone_names()`, `tzdb_version()`, `min()` and `max()`;
   - `format` with a string known at compile time (8.4), and `time.duration` of a form
     that cannot fail (5.2).
@@ -1055,7 +1055,7 @@ program, or a fixed offset. It never allocates and has no reference count.
     `!` (10.6); otherwise it fails `.range` beyond ±25:59 and `.invalid` for mixed
     signs.
   - `fixed(hours: 0)` is `utc()`.
-- **`TimeZone.utc()`**
+- **`TimeZone.utc`**
 - **[Owner] `TimeZone.parse(s)!`** reads a zone name, or an offset as `+05:30`, `+0530`
   or `+05`. It is the fallible way to turn an offset from a file or a user into a zone,
   and `TimeZone.parse(tz.name())!` gives `tz` back.
@@ -1265,7 +1265,7 @@ sub main()!
   print(i, i.unix_s(), i.unix_ms())
   print(datetime.Timestamp.from_unix_ns(-1))
   print(datetime.Timestamp.from_unix_float(text.parse_float("1700000000.5")!)!)
-  print(datetime.Timestamp.from_unix_ms(s * 1_000_000) catch datetime.Timestamp.max())
+  print(datetime.Timestamp.from_unix_ms(s * 1_000_000) catch datetime.Timestamp.max)
 ```
 
 ```output
@@ -1305,7 +1305,7 @@ sub main()!
 - Seconds are always printed. A fraction is printed only when it is not zero, with its
   trailing zeros dropped. So printed instants do not sort as text. A fixed width comes
   from `format` on the zoned form:
-  `i.in_zone(datetime.TimeZone.utc()).format("%Y-%m-%dT%H:%M:%S%.3fZ")`.
+  `i.in_zone(datetime.TimeZone.utc).format("%Y-%m-%dT%H:%M:%S%.3fZ")`.
 - A year below 0 prints with a sign and six digits, `-000001-01-01`, and reads back in
   that form only.
 - The grammar is Jiff's `fmt/temporal`, including what it rejects. Measured:
@@ -1891,7 +1891,7 @@ clamped month end.
     `Timestamp.now()`; `datetime.today(tz)` is `Date.today(tz)`; `z.instant()` is
     `z.timestamp()`.)
   - spellings the language requires: `Date.new(…)!`, `time.duration(…)`,
-    `TimeZone.utc()`, readers with parentheses;
+    `TimeZone.utc`, readers with parentheses;
   - counts are stated as Jiff computes them;
   - `start_of_day`, zero calendar amounts, rounding increments and halves, zone
     equality for fixed zones, and the recipe for whole units and the rest are

@@ -8053,6 +8053,11 @@ pub const Emitter = struct {
     /// `(member obj name)`. A shared handle auto-dereferences through
     /// `.value`; `.len` of an array, slice, string, or List is an `Int`.
     fn emitMember(self: *Emitter, sexp: Sexp) Error!void {
+        // `Duration.max`: a constant of a type, its method called.
+        if (self.facts.node(.isTypeConstant, sexp)) {
+            try self.emitMemberNamed(sexp, self.srcText(ir.Member.name(sexp)));
+            return self.w.writeAll("()");
+        }
         return self.emitMemberNamed(sexp, self.srcText(ir.Member.name(sexp)));
     }
 
@@ -8069,7 +8074,7 @@ pub const Emitter = struct {
             obj == .src and if (self.facts.node(.symbolOf, obj)) |id| self.facts.symbols.items[id].kind == .type_alias else facts.syntax.isNumericTypeName(self.srcText(obj));
         if (number_type) if (self.typeOf(sexp)) |t| if (self.facts.types.get(t) == .float) {
             try self.writeAsOpen(t);
-            try self.w.writeAll(if (std.mem.eql(u8, field, "min")) "-std.math.floatMax(" else "std.math.floatMax(");
+            try self.w.writeAll(if (std.mem.eql(u8, field, "min")) "-std.math.floatMax(" else if (std.mem.eql(u8, field, "nan")) "std.math.nan(" else if (std.mem.eql(u8, field, "inf")) "std.math.inf(" else "std.math.floatMax(");
             try self.emitTypeTy(t);
             return self.w.writeAll("))");
         };
@@ -10420,7 +10425,8 @@ pub const Emitter = struct {
                 // A float type's limit, named through the type or an
                 // alias of it, this module's or an imported one.
                 const bits = decl.types.get(t).float.bits;
-                return self.w.print("{s}std.math.floatMax(f{d})", .{ if (std.mem.eql(u8, name, "min")) "-" else "", if (bits == 0) 64 else bits });
+                const limit = if (std.mem.eql(u8, name, "min")) "-std.math.floatMax" else if (std.mem.eql(u8, name, "nan")) "std.math.nan" else if (std.mem.eql(u8, name, "inf")) "std.math.inf" else "std.math.floatMax";
+                return self.w.print("{s}(f{d})", .{ limit, if (bits == 0) 64 else bits });
             };
             if (obj != .src) return self.unsupported(e, "this default value");
             const local = rig.leafText(decl.source, obj.src);

@@ -13,7 +13,7 @@ test "max min float nan loses", "1.5 1.5 -2.0 2.5 true"
   # Of floats, a NaN loses to a number, whichever side it is on, as a
   # float's own `a.max(b)`; two NaNs give a NaN.
 
-  nan = Float.nan()
+  nan = Float.nan
   both = max(nan, nan)
   print(max(nan, 1.5), max(1.5, nan), min(nan, -2.0), max(F32(1.5), 2.5), both != both)
 
@@ -115,7 +115,7 @@ test "max min in generic bodies", "5 1.5 c 7"
   fun top[T: Ord + Copy](a: T, b: T, c: T) -> T
     max(a, b).max(c)
 
-  print(biggest(1, 5, 3), biggest(1.5, Float.nan(), 0.5), top("a", "c", "b"), top(3, 7, 5))
+  print(biggest(1, 5, 3), biggest(1.5, Float.nan, 0.5), top("a", "c", "b"), top(3, 7, 5))
 
 test "a local named max hides the built-in", "4 7"
   # A parameter or local named `max` is no error; the name is its, in
@@ -187,7 +187,7 @@ test "max of float views", "2.5 1.5 1.5"
   # still loses.
 
   a = 1.5
-  b = Float.nan()
+  b = Float.nan
   c = 2.5
   print(max(?a, ?c), min(?b, ?a), (?a).max(?b))
 
@@ -259,7 +259,7 @@ fail "max literal a generic instance cannot hold", "`clip[U8]` cannot use `T = U
 
   print(clip(U8(3)))
 
-fail "max method of a type whose max is its own function", "`Duration.max()` is a function of the type, not a method; for the larger of two, write `max(d, e)`", "`max` in a chain takes nothing: `xs.max()` is its largest item; for the larger of two, write `max(a, b)`", errors: 2
+fail "max method of a type whose max is its own function", "`Duration.max` is a function of the type, not a method; for the larger of two, write `max(d, e)`", "`max` in a chain takes nothing: `xs.max()` is its largest item; for the larger of two, write `max(a, b)`", errors: 2
   use std.time
 
   d = time.duration(1)

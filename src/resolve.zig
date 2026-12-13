@@ -4292,6 +4292,7 @@ pub const TypeResolver = struct {
             .ty = fn_ty,
             .decl_pos = mpos,
             .is_method = true,
+            .is_constant = node.isKind(.fun) and params == .nil and ir.get(node, .tparams) == .nil,
             .owner_bounds = owner_bounds,
             .is_pub = is_pub,
             .outside = (node.isKind(.fun) or node.isKind(.sub)) and ir.get(node, .outside) != .nil,

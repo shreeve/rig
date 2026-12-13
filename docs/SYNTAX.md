@@ -817,7 +817,9 @@ write `sub main()`: a function's parameter list is always written, even when emp
 
 An `obj` lists its fields, then its methods and at most one `drop`
 body. A field is `name: Type`, with an optional default value
-(`y: Int = 0`). Its header may name, after a colon, the built-in APIs
+(`y: Int = 0`); `name = value`, with no type, is a constant of the
+object's type, read through it with no call (`pub zero = Point(x: 0)`,
+then `Point.zero`). Its header may name, after a colon, the built-in APIs
 it gives a meaning of its own, `obj Version: Ord`, `enum Suit: Ord`,
 `obj Name: Eq + Hash` ([SPEC, Bounds](../SPEC.md#bounds)), and the APIs of
 the program's own it provides, `obj Square: Shape + Print` ([SPEC,

@@ -101,6 +101,8 @@ script does about it.
 | An unused `use` | `use std.text`, where nothing in the file names `text` | the line is deleted (`use.unused`, exact) |
 | `=!` | `x =! e`, 0.6's fixed binding | `x = e` (`token.=!`, exact), below |
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
+| Error members renamed | `text.ParseError.overflow`, `file.Error.exists`, `net.Error.address`, `crypto.Forged.tag` | `.range`, `.already_exists`, `.invalid`, `crypto.Error.forged` (exact), below |
+| Constants, not calls | `Float.nan()`, `Float.inf()`, `time.Duration.max()`, `datetime.TimeZone.utc()`, … | `Float.nan`, `Float.inf`, `time.Duration.max`, `datetime.TimeZone.utc` (`constant.call`, exact), below |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -142,3 +144,42 @@ write view, as any local.
 `=!`; write `x = !y` to make a write view of `y`". Any other `=!`
 (`if x =! y`, `x=! 3`), likely a mistyped `!=`, has no exact fix: "Rig
 has no `=!`; a binding is `x = e`, and not equal is `!=`".
+
+## Error members renamed
+
+Four of std's error members take the names every module shares
+(`invalid`, `range`), or the name the system's own reason has, and
+std.crypto's two sets are one, `crypto.Error`. Each old name is read as
+its new one, so one check gives every fix (exact): in `e ==
+text.ParseError.overflow`, in a `match` arm, `.exists =>`, and where
+any error goes.
+
+| 0.6 | 0.7 |
+|---|---|
+| `text.ParseError.overflow` | `text.ParseError.range` |
+| `file.Error.exists` | `file.Error.already_exists` |
+| `net.Error.address` | `net.Error.invalid` |
+| `crypto.Forged`, `crypto.Forged.tag` | `crypto.Error`, `crypto.Error.forged` (`crypto.Forged`, then `crypto.Error.tag`) |
+| `x25519.KeyError.low_order` | `crypto.Error.low_order`, with `use std.crypto` (`MANUAL`) |
+
+What a program prints for the error changes with it: `ParseError.range`,
+`file.Error.already_exists`, `crypto.Error.forged`. A string or a
+test's expected output that says the old name is the writer's to
+change.
+
+## Constants, not calls
+
+A fixed value of a type is a constant, read with no call, as `Int.max`
+is. Each call is rejected with the exact fix that deletes its
+parentheses, and the check reads it as the constant
+(`constant.call`).
+
+| 0.6 | 0.7 |
+|---|---|
+| `Float.nan()`, `Float.inf()`, `F32.nan()`, `F32.inf()` | `Float.nan`, `Float.inf`, `F32.nan`, `F32.inf` |
+| `time.Duration.min()`, `time.Duration.max()` | `time.Duration.min`, `time.Duration.max` |
+| `datetime.Date.min()`, and `max()` of `Date`, `Time`, `DateTime`, `Timestamp` | `datetime.Date.min`, … |
+| `datetime.TimeZone.utc()` | `datetime.TimeZone.utc` |
+
+A program's own object may declare one the same way, `pub origin =
+Point(x: 0, y: 0)` in its body, read `Point.origin`.

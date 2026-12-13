@@ -36,8 +36,7 @@ pub obj TimeZone: Eq + Hash + Print
   mins: I16
 
   # UTC, the fixed zone of offset 0, which prints as `UTC`.
-  pub fun utc() -> TimeZone
-    TimeZone(id: FIXED_ID, mins: 0)
+  pub utc = TimeZone(id: FIXED_ID, mins: 0)
 
   # The zone the data names `name`, in any ASCII case:
   # `named("america/denver")` is `America/Denver`. `UTC`, in any case,
@@ -47,7 +46,7 @@ pub obj TimeZone: Eq + Hash + Print
   # and the call takes no `!`: `TimeZone.named("America/Denver")`.
   pub fun named(name: ?String) -> TimeZone!
     if is_utc(name)
-      return TimeZone.utc()
+      return TimeZone.utc
     id = zone_find(name)
     if id < 0
       return Error.unknown_zone
@@ -79,7 +78,7 @@ pub obj TimeZone: Eq + Hash + Print
   # `Error.unknown_zone`.
   pub fun parse(text: ?String) -> TimeZone!
     if text == "Z" or text == "z"
-      return TimeZone.utc()
+      return TimeZone.utc
     if text.len > 0 and (text[0] == '+' or text[0] == '-')
       return offset_zone(text)!
     TimeZone.named(text)!
@@ -163,7 +162,7 @@ pub fun local() -> TimeZone!
 # after `:`, else a path, a name, or a rule with no daylight saving.
 fun tz_zone(tz: ?String) -> TimeZone!
   if tz.len == 0
-    return TimeZone.utc()
+    return TimeZone.utc
   if tz[0] == ':'
     return path_zone(tz[1..])!
   if tz[0] == '/' or after_zoneinfo(tz) != none
