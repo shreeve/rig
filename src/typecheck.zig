@@ -162,6 +162,207 @@ pub fn flattenGroups(ctx: *SemContext, tree: Sexp) Error!void {
     if (flat.items.len > 0) try resolve.fillGroupDefaults(ctx);
 }
 
+/// Each read of a type's constant, `Duration.max` or `Point.origin`
+/// (`sema.Field.is_constant`), made a call of the method its body is,
+/// before any body is checked: a read is exactly a call with no
+/// arguments that makes a new value, so it is checked, held in a
+/// temporary, dropped, and refused a write the way the call is. The
+/// call keeps the read's span, and `type_constants` tells it from a
+/// call written with parentheses, which `constant.call` rejects. The
+/// copies of a default value sema holds are moved to the call too. A
+/// cycle of the module's constants through such reads is an error.
+pub fn callConstants(ctx: *SemContext, tree: Sexp) Error!void {
+    if (!tree.isKind(.module)) return;
+    const p = ctx.parser orelse return;
+    var c: Checker = .{
+        .ctx = ctx,
+        .scope = sema.module_scope,
+        .module_scope = sema.module_scope,
+        .body = .{ .ret = ctx.types.void_id },
+        .tree = tree,
+    };
+    defer c.deinit();
+    var w: ConstantReads = .{ .c = &c, .p = p };
+    defer w.deinit();
+    // The names constants have, here and in the modules this one reads:
+    // a program with none walks nothing.
+    var it = ctx.constant_names.keyIterator();
+    while (it.next()) |k| try w.names.put(ctx.allocator, k.*, {});
+    for (ctx.imports) |imp| {
+        var fit = imp.sema.constant_names.keyIterator();
+        while (fit.next()) |k| try w.names.put(ctx.allocator, k.*, {});
+    }
+    if (w.names.count() == 0) return;
+    try w.walk(tree);
+    if (w.moved.count() == 0) return;
+    for (ctx.symbols.items) |*sym| {
+        if (sym.param_defaults) |ds| w.moveDefaults(ds);
+        if (sym.fields) |fields| for (@constCast(fields)) |*f| {
+            if (f.default) |d| f.default = w.movedTo(d);
+            if (f.param_defaults) |ds| w.moveDefaults(ds);
+        };
+    }
+    try w.cycles();
+}
+
+const ConstantReads = struct {
+    c: *Checker,
+    p: *parser.Parser,
+    /// The object whose members the walk is in.
+    obj: ?SymbolId = null,
+    /// The constant whose value the walk is in.
+    in: ?Const = null,
+    /// Each read (its list's items) -> the call made of it.
+    moved: std.AutoHashMapUnmanaged(usize, Sexp) = .empty,
+    /// This module's constants each reads, for `cycles`.
+    edges: std.ArrayList(Edge) = .empty,
+    /// Every name a constant the module may read has.
+    names: std.StringHashMapUnmanaged(void) = .empty,
+
+    const Const = struct { sym: SymbolId, name: []const u8, pos: u32 };
+    const Edge = struct { from: Const, to: Const };
+
+    fn deinit(self: *ConstantReads) void {
+        self.moved.deinit(self.c.ctx.allocator);
+        self.edges.deinit(self.c.ctx.allocator);
+        self.names.deinit(self.c.ctx.allocator);
+    }
+
+    fn walk(self: *ConstantReads, node: Sexp) Error!void {
+        if (node != .list) return;
+        const kind = node.kind();
+        if (kind == .use) return;
+        const saved_obj = self.obj;
+        const saved_in = self.in;
+        defer {
+            self.obj = saved_obj;
+            self.in = saved_in;
+        }
+        if (kind == .@"struct") self.obj = self.c.ctx.symbolOf(ir.get(node, .name));
+        // A constant's value: a method of no parameter list, which only
+        // `rig.Parser.typeConstant` makes.
+        if (kind == .fun and ir.get(node, .params) == .nil) if (self.obj) |o| {
+            const name = ir.get(node, .name);
+            self.in = .{ .sym = o, .name = self.c.text(name), .pos = sema.srcPos(name, 0) };
+        };
+        const items = @constCast(node.items());
+        for (items, 0..) |*slot, i| {
+            if (slot.* != .list) continue;
+            try self.walk(slot.*);
+            if (!slot.isKind(.member)) continue;
+            // `T.k()` is a call of the constant, which `constant.call`
+            // rejects; an arm's pattern is not a value read.
+            if (kind == .call and i == ir.slot(.call, .callee)) continue;
+            if (kind == .arm and i == ir.slot(.arm, .pattern)) continue;
+            const to = (try self.constantOf(slot.*)) orelse continue;
+            const call = try self.p.base.newNode(.call, &.{ .nil, slot.* }, self.p.span(slot.*));
+            try self.c.ctx.record(.type_constants, call, {});
+            try self.moved.put(self.c.ctx.allocator, @intFromPtr(slot.list.ptr), call);
+            if (to.local) if (self.in) |from| try self.edges.append(self.c.ctx.allocator, .{ .from = from, .to = to.k });
+            slot.* = call;
+        }
+    }
+
+    /// The constant `T.name` reads, where `T` names an object, here,
+    /// through an alias, or in an imported module.
+    fn constantOf(self: *ConstantReads, e: Sexp) Error!?struct { k: Const, local: bool } {
+        // Only a name some object here or in an imported module declares
+        // a constant by costs a lookup.
+        if (!self.names.contains(self.c.text(ir.Member.name(e)))) return null;
+        const obj = ir.Member.object(e);
+        const nt = (try self.typeNamed(obj)) orelse return null;
+        const members = nt.sym.fields orelse return null;
+        const name = self.c.text(ir.Member.name(e));
+        const ctx = if (nt.foreign) |fo| fo.ctx else self.c.ctx;
+        const i = (try sema.findMember(ctx, members, name, .any)) orelse return null;
+        if (!members[i].is_constant) return null;
+        return .{ .k = .{ .sym = nt.id, .name = name, .pos = members[i].decl_pos }, .local = nt.foreign == null };
+    }
+
+    /// The object `obj` names, without diagnostics (`CallCheck.namedType`).
+    fn typeNamed(self: *ConstantReads, obj: Sexp) Error!?Checker.NamedType {
+        const c = self.c;
+        if (obj == .src) {
+            const id = CallCheck.lookupQuiet(c, obj) orelse return null;
+            const sym = c.ctx.symbols.items[id];
+            if (sym.kind == .type_alias) return CallCheck.aliasNamedType(c, sym.ty);
+            if (sym.kind != .nominal_type) return null;
+            if (!sema.isAlias(sym)) return .{ .id = id, .sym = sym };
+            const home = c.ctx.foreign_semas.get(sym.from.module_id) orelse return null;
+            return .{ .id = sym.from.sym, .sym = home.symbols.items[sym.from.sym], .foreign = .{ .ctx = home, .module_id = sym.from.module_id } };
+        }
+        if (!obj.isKind(.member) or ir.Member.object(obj) != .src) return null;
+        const mid = CallCheck.lookupQuiet(c, ir.Member.object(obj)) orelse return null;
+        if (c.ctx.symbols.items[mid].kind != .module) return null;
+        const found = CallCheck.foreignLookup(c, mid, c.text(ir.Member.name(obj))) orelse return null;
+        if (found.sym.kind == .type_alias) return CallCheck.aliasNamedType(c, try sema.importType(c.ctx, found.ctx, found.sym.ty, found.module_id));
+        if (found.sym.kind != .nominal_type) return null;
+        return .{ .id = found.id, .sym = found.sym, .foreign = .{ .ctx = found.ctx, .module_id = found.module_id } };
+    }
+
+    fn movedTo(self: *ConstantReads, e: Sexp) Sexp {
+        if (e != .list) return e;
+        return self.moved.get(@intFromPtr(e.list.ptr)) orelse e;
+    }
+
+    fn moveDefaults(self: *ConstantReads, ds: []const ?Sexp) void {
+        for (@constCast(ds)) |*d| if (d.*) |e| {
+            d.* = self.movedTo(e);
+        };
+    }
+
+    /// A constant whose value reads itself, through others or not, is
+    /// an error at each constant of the cycle: it would never finish.
+    fn cycles(self: *ConstantReads) Error!void {
+        const a = self.c.ctx.allocator;
+        var path: std.ArrayList(Const) = .empty;
+        defer path.deinit(a);
+        var reported: std.ArrayList(Const) = .empty;
+        defer reported.deinit(a);
+        for (self.edges.items) |e| {
+            if (has(reported.items, e.from)) continue;
+            path.clearRetainingCapacity();
+            try path.append(a, e.from);
+            if (!try self.reaches(&path, e.from)) continue;
+            var text: std.ArrayList(u8) = .empty;
+            defer text.deinit(a);
+            for (path.items, 0..) |k, i| {
+                if (i > 0) try text.appendSlice(a, " reads ");
+                try text.print(a, "`{s}.{s}`", .{ self.c.ctx.symbols.items[k.sym].name, k.name });
+            }
+            try text.print(a, " reads `{s}.{s}`", .{ self.c.ctx.symbols.items[e.from.sym].name, e.from.name });
+            for (path.items) |k| {
+                try reported.append(a, k);
+                try self.c.err(k.pos, "constant `{s}.{s}` reads itself, which never finishes: {s}", .{ self.c.ctx.symbols.items[k.sym].name, k.name, text.items });
+            }
+        }
+    }
+
+    /// Whether `goal` is reached from the last constant of `path`,
+    /// which then holds the way there.
+    fn reaches(self: *ConstantReads, path: *std.ArrayList(Const), goal: Const) Error!bool {
+        const at = path.items[path.items.len - 1];
+        for (self.edges.items) |e| {
+            if (!same(e.from, at)) continue;
+            if (same(e.to, goal)) return true;
+            if (has(path.items, e.to)) continue;
+            try path.append(self.c.ctx.allocator, e.to);
+            if (try self.reaches(path, goal)) return true;
+            _ = path.pop();
+        }
+        return false;
+    }
+
+    fn same(x: Const, y: Const) bool {
+        return x.sym == y.sym and std.mem.eql(u8, x.name, y.name);
+    }
+
+    fn has(xs: []const Const, k: Const) bool {
+        for (xs) |x| if (same(x, k)) return true;
+        return false;
+    }
+};
+
 /// Whether function `def` declares a group among its parameters.
 pub fn hasGroup(def: Sexp) bool {
     const params = ir.get(def, .params);

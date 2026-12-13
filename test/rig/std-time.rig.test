@@ -93,8 +93,8 @@ test "duration arithmetic past the range", '''
       return
     print(d)
 
-  big = time.Duration.max()
-  small = time.Duration.min()
+  big = time.Duration.max
+  small = time.Duration.min
   print(time.duration(1800).add(1800)!, big.sub(big)! == time.duration(0), small.times(1)! == small)
   add(big, time.duration(ns: 1))
   sub_(small, time.duration(ns: 1))
@@ -113,8 +113,8 @@ test "duration neg, abs, and div at the ends", '''
   fun zero() -> Int
     0
 
-  big = time.Duration.max()
-  small = time.Duration.min()
+  big = time.Duration.max
+  small = time.Duration.min
   print(big.neg() == small, small.neg() == big, small.abs() == big, big.abs() == big)
   time.duration(1).div(zero()) catch |e| print(e)
   print(small.div(-1)! == big, big.div(-1)! == small)
@@ -130,8 +130,8 @@ test "duration ends of the range", '''
   # Whole seconds within ±(2^63 - 1) and nanoseconds: about 292 billion
   # years either way; each end prints and reads back as itself, and the
   # readers below a second are `I128`s, exact at the ends.
-  big = time.Duration.max()
-  small = time.Duration.min()
+  big = time.Duration.max
+  small = time.Duration.min
   print(big, big.iso())
   print(small, small.iso())
   print(time.Duration.parse(big.iso())! == big, time.Duration.parse(small.iso())! == small)
@@ -234,8 +234,8 @@ test "duration round and floor fail", '''
 
   time.duration(1).round(ms: k(0)) catch |e| print(e)
   time.duration(1).floor(hours: k(1_000_000_001)) catch |e| print(e)
-  time.Duration.min().floor(hours: 1_000_000) catch |e| print(e)
-  time.Duration.max().round(hours: 7) catch |e| print(e)
+  time.Duration.min.floor(hours: 1_000_000) catch |e| print(e)
+  time.Duration.max.round(hours: 7) catch |e| print(e)
 
 test "durations compare, order, and key a Map", '''
   true false true true

@@ -3674,7 +3674,7 @@ test "number methods", '''
   n = -7
   print(x.abs(), n.abs(), I8(-3).abs(), (-0.0).abs(), F32(-2.0).abs(), (-n).abs())
   print(x.floor(), x.ceil(), x.trunc(), 2.5.trunc(), (-0.5).trunc(), F32(-0.5).floor())
-  nan = Float.nan()
+  nan = Float.nan
   print(2.0.bits(), F32(2.0).bits(), nan.abs() != nan.abs())
 
 bomb "number abs min", "integer overflow"
@@ -3748,7 +3748,7 @@ test "float frexp nan inf", '''
 '''
   # `x.fraction()` and `x.exponent()` are what C, Python, and Go call
   # `frexp`: x = fraction * 2^exponent, the fraction in [0.5, 1) in
-  # magnitude, and zero giving (0, 0). `Float.nan()` and `Float.inf()`
+  # magnitude, and zero giving (0, 0). `Float.nan` and `Float.inf`
   # make the special values.
   for x in [8.0, 1.0, 0.5, 1.5, -3.0, 0.1, -0.0, 0.0]
     print(x, x.fraction(), x.exponent())
@@ -3756,13 +3756,13 @@ test "float frexp nan inf", '''
   print(tiny.fraction(), tiny.exponent())
   sub_max = Float.from_bits(0x000FFFFFFFFFFFFF)
   print(sub_max.fraction() < 1.0, sub_max.exponent())
-  inf = Float.inf()
-  nan = Float.nan()
+  inf = Float.inf
+  nan = Float.nan
   print(inf, -inf, inf.fraction(), inf.exponent(), (-inf).fraction())
   print(nan != nan, nan.fraction() != nan.fraction(), nan.exponent())
   print(inf > Float.max, -inf < Float.min)
   y: F32 = 12.0
-  print(y.fraction(), y.exponent(), F32.inf(), -F32.inf(), F32.nan() != F32.nan())
+  print(y.fraction(), y.exponent(), F32.inf, -F32.inf, F32.nan != F32.nan)
   z: F32 = F32.from_bits(1)
   print(z.fraction(), z.exponent())
 
@@ -3896,7 +3896,7 @@ bomb "float nan to int panics", "integer part of floating point value out of bou
   print(U8(rt(2.5)))
   print(U8(nan))
 
-fail "float special misuse", "3:11: `Int` has no function `nan`", "3:20: type `Int` has no method `fraction`", "3:34: type `Int` has no method `exponent`", "3:52: `Float.inf()` takes no arguments; got 1"
+fail "float special misuse", "3:11: `Int` has no function `nan`", "3:20: type `Int` has no method `fraction`", "3:34: type `Int` has no method `exponent`", "3:52: `Float.inf` is a constant, which takes no arguments"
   # `nan`, `inf`, `fraction`, and `exponent` belong to floats.
   n = 5
   print(Int.nan(), n.fraction(), n.exponent(), Float.inf(1))
