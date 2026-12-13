@@ -39,8 +39,8 @@ shows nothing, or reorders the text around it (a bidirectional control),
 is written only as an escape in text, `\u{200b}`, and nowhere else,
 comments included. A zero-width joiner or non-joiner between two visible
 code points, one variation selector right after a visible code point,
-and tag characters in an emoji tag sequence (U+1F3F4, then a run of
-them ending with U+E007F) stay, so emoji and Persian or Indic text are
+and tag characters in an emoji tag sequence (U+1F3F4, one to six tag
+letters a-z and digits, then U+E007F) stay, so emoji and Persian or Indic text are
 written as they are ([SPEC §1](../SPEC.md#1-programs)).
 
 A file is a list of declarations: functions, types, constants,

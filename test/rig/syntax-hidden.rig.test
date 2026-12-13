@@ -119,3 +119,13 @@ fail "an invalid escape names the whole character after its backslash", "invalid
 fail "a space past ASCII in code", "space U+00A0 in code; write a plain space"
   x = 1
   print(x)
+
+fail "a run of tags after a flag that is no subdivision code", "hidden character U+E0049 in text"
+  print("🏴󠁉󠁇󠁎󠁏󠁒󠁅󠀠󠁁󠁌󠁌󠀡󠁿")
+
+fail "a run of more than six tags after a flag", "hidden character U+E0061 in a comment"
+  # 🏴󠁡󠁢󠁣󠁤󠁥󠁦󠁧󠁿
+  print(1)
+
+test "the flag of Scotland", "28"
+  print("🏴󠁧󠁢󠁳󠁣󠁴󠁿".len)

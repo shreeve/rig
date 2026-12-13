@@ -96,8 +96,9 @@ a zero-width joiner (U+200D) or non-joiner (U+200C) between two visible
 code points (a variation selector may end the first); one variation
 selector (U+FE00 to U+FE0F, U+E0100 to U+E01EF, and Mongolian's U+180B
 to U+180D and U+180F) right after a visible code point; and tag
-characters (U+E0020 to U+E007F) only in an emoji tag sequence, U+1F3F4
-and one run of them that ends with the cancel tag, U+E007F. Anywhere
+characters only in an emoji tag sequence: U+1F3F4, a subdivision code
+of one to six tag letters and digits (U+E0061 to U+E007A, U+E0030 to
+U+E0039), and the cancel tag, U+E007F. Anywhere
 else each is a hidden character. A space past ASCII, such as U+00A0,
 shows, and text may hold it raw.
 

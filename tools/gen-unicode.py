@@ -1086,8 +1086,8 @@ pub const Kind = enum(u8) {
     /// A variation selector: allowed once, right after a visible code
     /// point.
     selector,
-    /// A tag character: allowed only in an emoji tag sequence, U+1F3F4
-    /// and a run of them that ends with the cancel tag, U+E007F.
+    /// A tag character: allowed only in an emoji tag sequence, U+1F3F4,
+    /// one to six tag letters (a-z) and digits, and the cancel tag.
     tag,
     /// Any other character that shows nothing.
     hidden,

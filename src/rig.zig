@@ -2693,8 +2693,9 @@ pub const Hidden = struct { pos: u32, len: u32 };
 /// Persian text stays as written: a ZWJ or ZWNJ between two visible code
 /// points (a variation selector may end the first); one variation
 /// selector right after a visible code point; and tag characters only in
-/// an emoji tag sequence, U+1F3F4 and a run of them that ends with the
-/// cancel tag, U+E007F. Anywhere else each is hidden.
+/// an emoji tag sequence: U+1F3F4, a subdivision code of one to six tag
+/// letters (a-z) and digits, and the cancel tag, U+E007F. Anywhere else
+/// each is hidden.
 pub fn hiddenIn(src: []const u8, from: u32, start: u32, end: u32) ?Hidden {
     var p = from;
     while (p < end) {
@@ -2711,15 +2712,16 @@ pub fn hiddenIn(src: []const u8, from: u32, start: u32, end: u32) ?Hidden {
             .selector => if (!visible(runeBefore(src, start, p))) return .{ .pos = p, .len = n },
             .tag => {
                 if (runeBefore(src, start, p) != 0x1F3F4) return .{ .pos = p, .len = n };
-                // The run, at least one tag before its cancel tag.
+                // The run: a subdivision code, one to six tag letters
+                // (a-z) and digits, then the cancel tag.
                 var q = p;
-                while (runeAt(src, q, end)) |t| {
-                    if (hidden_tables.kind(t) != .tag) break;
-                    q += 4;
-                    if (t == 0xE007F) break;
+                var count: u32 = 0;
+                while (runeAt(src, q, end)) |t| : (q += 4) {
+                    if (!((t >= 0xE0061 and t <= 0xE007A) or (t >= 0xE0030 and t <= 0xE0039))) break;
+                    count += 1;
                 }
-                if (q - p < 8 or runeBefore(src, start, q) != 0xE007F) return .{ .pos = p, .len = n };
-                p = q;
+                if (count < 1 or count > 6 or runeAt(src, q, end) != 0xE007F) return .{ .pos = p, .len = n };
+                p = q + 4;
                 continue;
             },
         };
@@ -7697,6 +7699,9 @@ test "a hidden character is found in text and comments; a joiner between visible
     try std.testing.expectEqual(@as(?u32, 4), H.at("\u{1f3f4}\u{e0067}\u{e0062}"));
     try std.testing.expectEqual(@as(?u32, 4), H.at("\u{1f3f4}\u{e007f}"));
     try std.testing.expectEqual(@as(?u32, 16), H.at("\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}\u{e0078}\u{e007f}"));
+    try std.testing.expectEqual(@as(?u32, 4), H.at("\u{1f3f4}\u{e0047}\u{e007f}"));
+    try std.testing.expectEqual(@as(?u32, 4), H.at("\u{1f3f4}\u{e0061}\u{e0062}\u{e0063}\u{e0064}\u{e0065}\u{e0066}\u{e0067}\u{e007f}"));
+    try std.testing.expectEqual(@as(?u32, null), H.at("\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}"));
     // A space past ASCII shows, and a Prepended_Concatenation_Mark too.
     try std.testing.expectEqual(@as(?u32, null), H.at("a\u{a0}b\u{600}"));
     // Past 16 bytes of ASCII.
