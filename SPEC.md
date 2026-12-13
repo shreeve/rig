@@ -84,13 +84,22 @@ A source holds no character that hides what it says. A bidirectional
 control (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, and
 U+061C), which can make code read otherwise than it runs, is an error
 anywhere, comments included, and so is every other character that
-shows nothing: a format character, a control past ASCII, a line or
-paragraph separator, or one Unicode calls default-ignorable, such as
-U+200B, U+00AD, U+2060, and a byte order mark past the file's start.
-Text writes one as an escape, `\u{200b}`, which is the fix
-`rig check --fixes=json` gives. A zero-width joiner, a variation
-selector, and a tag character inside a visible char are written as they
-are, so an emoji sequence (`"👨‍👩‍👧"`, `"❤️"`) stays as written.
+shows nothing: a format character (but the Prepended_Concatenation_Marks,
+such as U+0600, which show), a control past ASCII, a line or paragraph
+separator, or one Unicode calls default-ignorable, such as U+200B,
+U+00AD, U+2060, and a byte order mark past the file's start. Text
+writes one as an escape, `\u{200b}`, which is the fix
+`rig check --fixes=json` gives. Three kinds join the code points around
+them and are written as they are where they do, so an emoji sequence
+(`"👨‍👩‍👧"`, `"❤️"`, a flag) and Persian or Indic text stay as written:
+a zero-width joiner (U+200D) or non-joiner (U+200C) between two visible
+code points (a variation selector may end the first); one variation
+selector (U+FE00 to U+FE0F, U+E0100 to U+E01EF, and Mongolian's U+180B
+to U+180D and U+180F) right after a visible code point; and tag
+characters (U+E0020 to U+E007F) only in an emoji tag sequence, U+1F3F4
+and one run of them that ends with the cancel tag, U+E007F. Anywhere
+else each is a hidden character. A space past ASCII, such as U+00A0,
+shows, and text may hold it raw.
 
 ```rig reject
 sub main()

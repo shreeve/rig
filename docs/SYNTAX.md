@@ -37,8 +37,11 @@ A source file is UTF-8 text whose name ends in `.rig`. Lines end in
 byte order mark at the start of the file is skipped. A character that
 shows nothing, or reorders the text around it (a bidirectional control),
 is written only as an escape in text, `\u{200b}`, and nowhere else,
-comments included; a joiner or variation selector inside an emoji stays
-([SPEC §1](../SPEC.md#1-programs)).
+comments included. A zero-width joiner or non-joiner between two visible
+code points, one variation selector right after a visible code point,
+and tag characters in an emoji tag sequence (U+1F3F4, then a run of
+them ending with U+E007F) stay, so emoji and Persian or Indic text are
+written as they are ([SPEC §1](../SPEC.md#1-programs)).
 
 A file is a list of declarations: functions, types, constants,
 imports, `extern` declarations, and `test` blocks

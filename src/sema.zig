@@ -4944,7 +4944,7 @@ pub const SemContext = struct {
             .rename => null,
             .rewrite => if (rw) |w| try self.rewriteEdit(row, w) else null,
             .insert_use => try self.useEdit(row, at.start),
-            .delete_line => self.lineEdit(at.start),
+            .delete_line => self.lineEdit(at),
             .escape => try self.escapeEdit(at.start),
         };
         if (row.shape != .rename) {
@@ -5010,12 +5010,17 @@ pub const SemContext = struct {
         return .{ .start = whole.start, .end = whole.end, .text = shown };
     }
 
-    /// The edit that deletes the line `pos` is on, its line ending with
+    /// The edit that deletes the line `at` is on, its line ending with
     /// it; at the end of a file with no line break after it, the line
-    /// break before it goes instead.
-    fn lineEdit(self: *SemContext, pos: u32) ?diag.Edit {
+    /// break before it goes instead. A comment after `at` on its line
+    /// stays, alone on the line: only `at` goes.
+    fn lineEdit(self: *SemContext, at: diag.Span) ?diag.Edit {
         const src = self.source;
-        if (pos > src.len) return null;
+        const pos = at.start;
+        if (pos > src.len or at.end > src.len) return null;
+        var after = at.end;
+        while (after < src.len and (src[after] == ' ' or src[after] == '\t')) after += 1;
+        if (after < src.len and src[after] == '#') return .{ .start = pos, .end = after, .text = "" };
         const file = fileIndex(self.parts, pos);
         const file_start: u32 = if (self.parts.len > 0) self.parts[file].start else 0;
         const file_end: u32 = if (file + 1 < self.parts.len) self.parts[file + 1].start else @intCast(src.len);
@@ -5029,8 +5034,13 @@ pub const SemContext = struct {
         return .{ .start = start, .end = end, .text = "" };
     }
 
-    /// The edit that writes the character at `pos` as its escape.
+    /// The edit that writes the character at `pos` as its escape; none
+    /// where the character is inside an escape, after a `\` and what an
+    /// escape takes (`\u{20`), where its escape would change what the
+    /// text holds: `"a\<U+200B>"`, an invalid escape, would become
+    /// `"a\\u{200b}"`, text that holds a backslash.
     fn escapeEdit(self: *SemContext, pos: u32) std.mem.Allocator.Error!?diag.Edit {
+        if (inEscape(self.source, pos)) return null;
         const c = rig.hiddenChar(self.source, pos) orelse return null;
         const n = std.unicode.utf8CodepointSequenceLength(c) catch return null;
         return .{ .start = pos, .end = pos + n, .text = try escapeOf(self.arena.allocator(), c) };
@@ -6764,6 +6774,10 @@ pub fn habitRow(h: rig.Habit) *const fixits.Row {
 /// diagnostics use it too, so the two agree.
 pub fn lexErrorMessage(a: std.mem.Allocator, source: []const u8, e: rig.Lexer.LexError, pos: u32) std.mem.Allocator.Error![]const u8 {
     if (!e.isHidden()) return e.message();
+    if (e == .blank_code) {
+        const c = rig.blankChar(source, pos) orelse return e.message();
+        return a.print("space U+{X:0>4} in code; write a plain space", .{c});
+    }
     const c = rig.hiddenChar(source, pos) orelse return e.message();
     const what = if (rig.isBidi(c)) "bidirectional control character" else "hidden character";
     const where = switch (e) {
@@ -6774,6 +6788,20 @@ pub fn lexErrorMessage(a: std.mem.Allocator, source: []const u8, e: rig.Lexer.Le
     };
     const says = try fixits.says(a, tokenRow(e).?, .{ .self = try escapeOf(a, c) });
     return a.print("{s} U+{X:0>4}{s}{s}", .{ what, c, where, says });
+}
+
+/// Whether `pos` follows an escape's `\` and the letters, digits, and
+/// brace an escape takes after it, `\u{20`: an odd run of backslashes.
+fn inEscape(src: []const u8, pos: u32) bool {
+    var q = pos;
+    while (q > 0 and pos - q < 12) : (q -= 1) {
+        const b = src[q - 1];
+        if (b == '\\') break;
+        if (!std.ascii.isHex(b) and b != '{' and b != 'u' and b != 'x') return false;
+    } else return false;
+    var run: u32 = 0;
+    while (q > 0 and src[q - 1] == '\\') : (q -= 1) run += 1;
+    return run % 2 == 1;
 }
 
 /// The escape of code point `c`, `\u{200b}`.
@@ -7057,6 +7085,10 @@ fn checkUnusedUses(ctx: *SemContext, tree: Sexp, read: *const std.bit_set.Dynami
     var named: std.bit_set.Dynamic = try .initEmpty(ctx.allocator, ctx.symbols.items.len);
     defer named.deinit(ctx.allocator);
     namedInTree(ctx, tree, read, &named);
+    // The fixes delete lines in order, and none overlaps the one before:
+    // the last line, which has no line break, takes the one before it
+    // only when that line stays, so every edit applies at once.
+    var prev_end: u32 = 0;
     for (ctx.file_uses.items) |u| {
         if (read.isSet(u.sym) or named.isSet(u.sym)) continue;
         if (ctx.zig_fails_stop) if (ctx.module_refs.get(u.sym)) |m| if (ctx.foreign_semas.get(m)) |f| if (std.mem.eql(u8, f.name, "std.task")) continue;
@@ -7068,6 +7100,21 @@ fn checkUnusedUses(ctx: *SemContext, tree: Sexp, read: *const std.bit_set.Dynami
         const text = diag.textOf(ctx.source, at);
         try ctx.lintErr(at.start, "`{s}` is imported but never used{s}", .{ sym.name, try fixits.says(ctx.arena.allocator(), row, .{ .self = text }) });
         try ctx.attachFix(n, row, .exact, at, false);
+        if (ctx.diagnostics.items.len <= n) continue;
+        const fix = ctx.diagnostics.items[n].fix orelse continue;
+        if (fix.edits.len != 1) continue;
+        var e = fix.edits[0];
+        if (e.start < prev_end and prev_end <= e.end) {
+            e.start = prev_end;
+            const a = ctx.arena.allocator();
+            const edits = try a.alloc(diag.Edit, 1);
+            edits[0] = e;
+            const moved = try a.create(diag.Fix);
+            moved.* = fix.*;
+            moved.edits = edits;
+            ctx.diagnostics.items[n].fix = moved;
+        }
+        prev_end = e.end;
     }
 }
 
@@ -7075,7 +7122,8 @@ fn checkUnusedUses(ctx: *SemContext, tree: Sexp, read: *const std.bit_set.Dynami
 /// whose name the object of a member under `node` is, in the use's own
 /// file, where the check bound that name to nothing else.
 fn namedInTree(ctx: *const SemContext, node: Sexp, read: *const std.bit_set.Dynamic, named: *std.bit_set.Dynamic) void {
-    if (node != .list) return;
+    // A `use a.b`'s path names module `a` no more than its file does.
+    if (node != .list or node.isKind(.use)) return;
     if (node.isKind(.member)) {
         const obj = ir.Member.object(node);
         if (obj == .src) if (identAt(ctx.source, obj)) |text| {
@@ -19786,12 +19834,18 @@ test "a hidden character's message names it, and its fix in text is its escape" 
     defer ctx.deinit();
     try std.testing.expectEqualStrings("hidden character U+200B in text; write it as an escape, `\\u{200b}`", try ctx.lexMessage(.hidden_text, 6));
     try std.testing.expectEqualStrings("bidirectional control character U+202E in a comment; delete it from the comment, or write it as `\\u{202e}`", try ctx.lexMessage(.hidden_comment, 14));
+    // A character after an escape's `\` has no exact fix: its escape
+    // would write a backslash.
+    try std.testing.expect(inEscape("\"a\\\u{200b}\"", 3));
+    try std.testing.expect(inEscape("\"\\u{20\u{200b}\"", 6));
+    try std.testing.expect(!inEscape("\"a\\\\\u{200b}\"", 4));
+    try std.testing.expect(!inEscape("\"a\u{200b}\"", 2));
     const e = (try ctx.escapeEdit(6)).?;
     try std.testing.expectEqual(@as(u32, 9), e.end);
     try std.testing.expectEqualStrings("\\u{200b}", e.text);
     // A line deleted takes its line break; the last line, with none, the
     // one before it.
-    const line = ctx.lineEdit(2).?;
+    const line = ctx.lineEdit(.{ .start = 2, .end = 3 }).?;
     try std.testing.expectEqual(@as(u32, 0), line.start);
     try std.testing.expectEqual(@as(u32, @intCast(src.len)), line.end);
 }

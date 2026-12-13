@@ -103,5 +103,10 @@ script does about it.
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
 made `s.contains(x)`) leaves its `use` unused: the fix loop deletes it
-in a later round. A zero-width joiner, a variation selector, or a tag
-character inside a visible char, as in an emoji sequence, stays.
+in a later round. A zero-width joiner or non-joiner between two visible
+code points, one variation selector after one, and the tag characters
+of an emoji tag sequence stay, as in emoji and Persian text. A hidden
+character inside an invalid escape (`"\<U+200B>"`) is `MANUAL`, as its
+escape would write a backslash. A raw line or paragraph separator
+(U+2028, U+2029) in a comment, which some sources hold from text pasted
+in, is `MANUAL` too: delete it, or write the comment again.

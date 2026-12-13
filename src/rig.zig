@@ -1193,13 +1193,14 @@ pub const Lexer = struct {
         hidden_raw,
         hidden_comment,
         hidden_code,
+        blank_code,
 
         /// A character that shows nothing or reorders the text around
-        /// it, in a place (`hiddenIn`): its message names it
-        /// (`sema.hiddenMessage`).
+        /// it, in a place (`hiddenIn`), or a space past ASCII in code:
+        /// its message names it (`sema.lexErrorMessage`).
         pub fn isHidden(e: LexError) bool {
             return switch (e) {
-                .hidden_text, .hidden_raw, .hidden_comment, .hidden_code => true,
+                .hidden_text, .hidden_raw, .hidden_comment, .hidden_code, .blank_code => true,
                 else => false,
             };
         }
@@ -1269,6 +1270,7 @@ pub const Lexer = struct {
                 .hidden_raw => "a hidden character in single-quoted text, which takes no escape; write the text in double quotes, with the character's escape",
                 .hidden_comment => "a hidden character in a comment; delete it",
                 .hidden_code => "a hidden character; delete it",
+                .blank_code => "a space past ASCII in code; write a plain space",
             };
         }
     };
@@ -2548,7 +2550,7 @@ pub const Lexer = struct {
                 .bad_number, tok.pos),
             '\r' => self.fail(.lone_cr, tok.pos),
             ';' => self.fail(.semicolon, tok.pos),
-            else => self.fail(if (hiddenChar(self.base.source, tok.pos) != null) .hidden_code else .bad_char, tok.pos),
+            else => self.fail(if (hiddenChar(self.base.source, tok.pos) != null) .hidden_code else if (blankChar(self.base.source, tok.pos) != null) .blank_code else .bad_char, tok.pos),
         };
     }
 
@@ -2664,10 +2666,13 @@ pub const Hidden = struct { pos: u32, len: u32 };
 /// The first character of `src[from..end]`, inside the text or comment
 /// `start..end`, that a source holds only as an escape: a bidirectional
 /// control, which can make code read otherwise than it runs, or a
-/// character that shows nothing (src/hidden_tables.zig). A joiner (ZWJ, a
-/// variation selector, a tag character) is one only outside a visible
-/// char: after a character that shows, or a joiner after one, and for a
-/// ZWJ, before one that shows, so an emoji sequence stays as written.
+/// character that shows nothing (src/hidden_tables.zig). Three kinds are
+/// allowed where they join visible code points, so an emoji sequence or
+/// Persian text stays as written: a ZWJ or ZWNJ between two visible code
+/// points (a variation selector may end the first); one variation
+/// selector right after a visible code point; and tag characters only in
+/// an emoji tag sequence, U+1F3F4 and a run of them that ends with the
+/// cancel tag, U+E007F. Anywhere else each is hidden.
 pub fn hiddenIn(src: []const u8, from: u32, start: u32, end: u32) ?Hidden {
     var p = from;
     while (p < end) {
@@ -2677,7 +2682,24 @@ pub fn hiddenIn(src: []const u8, from: u32, start: u32, end: u32) ?Hidden {
         if (c) |cp| switch (hidden_tables.kind(cp)) {
             .visible, .blank => {},
             .bidi, .hidden => return .{ .pos = p, .len = n },
-            .joiner => if (!shows(runeBefore(src, start, p)) or (cp == 0x200D and !visible(runeAt(src, p + n, end)))) return .{ .pos = p, .len = n },
+            .zwj => {
+                const before = runeBefore(src, start, p);
+                if (!(visible(before) or isSelector(before)) or !visible(runeAt(src, p + n, end))) return .{ .pos = p, .len = n };
+            },
+            .selector => if (!visible(runeBefore(src, start, p))) return .{ .pos = p, .len = n },
+            .tag => {
+                if (runeBefore(src, start, p) != 0x1F3F4) return .{ .pos = p, .len = n };
+                // The run, at least one tag before its cancel tag.
+                var q = p;
+                while (runeAt(src, q, end)) |t| {
+                    if (hidden_tables.kind(t) != .tag) break;
+                    q += 4;
+                    if (t == 0xE007F) break;
+                }
+                if (q - p < 8 or runeBefore(src, start, q) != 0xE007F) return .{ .pos = p, .len = n };
+                p = q;
+                continue;
+            },
         };
         p += n;
     }
@@ -2693,9 +2715,19 @@ pub fn hiddenChar(src: []const u8, p: u32) ?u21 {
     if (p + n > src.len) return null;
     const c = std.unicode.utf8Decode(src[p..][0..n]) catch return null;
     return switch (hidden_tables.kind(c)) {
-        .bidi, .hidden, .joiner => c,
+        .bidi, .hidden, .zwj, .selector, .tag => c,
         .visible, .blank => null,
     };
+}
+
+/// The code point at `p`, when it is a space past ASCII (U+00A0, U+3000,
+/// ...), which shows as a blank; null otherwise.
+pub fn blankChar(src: []const u8, p: u32) ?u21 {
+    if (p >= src.len or src[p] < 0x80) return null;
+    const n = std.unicode.utf8ByteSequenceLength(src[p]) catch return null;
+    if (p + n > src.len) return null;
+    const c = std.unicode.utf8Decode(src[p..][0..n]) catch return null;
+    return if (hidden_tables.kind(c) == .blank) c else null;
 }
 
 /// Whether code point `c` is a bidirectional control.
@@ -2732,25 +2764,20 @@ fn runeAt(src: []const u8, p: u32, end: u32) ?u21 {
     return std.unicode.utf8Decode(src[p..][0..n]) catch null;
 }
 
-/// Whether `c` is a character that shows, not a joiner: what a ZWJ
-/// joins to the char before it.
+/// Whether `c` is a code point that shows: no space or control, no
+/// hidden character, and none of the kinds that join the code points
+/// around them (`hiddenIn`).
 fn visible(c: ?u21) bool {
     const cp = c orelse return false;
     if (cp < 0x80) return cp > 0x20 and cp != 0x7F;
     return hidden_tables.kind(cp) == .visible;
 }
 
-/// Whether `c` is a character that shows, as a joiner's neighbour: no
-/// space or control, no hidden character, and no joiner but one before
-/// it that already joins (`hiddenIn` reads left to right, so a joiner it
-/// passed joins).
-fn shows(c: ?u21) bool {
+/// Whether `c` is a variation selector, which `hiddenIn` passed only
+/// right after a visible code point.
+fn isSelector(c: ?u21) bool {
     const cp = c orelse return false;
-    if (cp < 0x80) return cp > 0x20 and cp != 0x7F;
-    return switch (hidden_tables.kind(cp)) {
-        .visible, .joiner => true,
-        .bidi, .hidden, .blank => false,
-    };
+    return cp >= 0x80 and hidden_tables.kind(cp) == .selector;
 }
 
 pub fn isIdentStart(c: u8) bool {
@@ -7576,7 +7603,7 @@ fn expectText(source: []const u8, index: usize, want: []const u8) !void {
     try testing.expectEqual(TokenCat.eof, lx.next().cat);
 }
 
-test "a hidden character is found in text and comments; a joiner inside a visible char is not one" {
+test "a hidden character is found in text and comments; a joiner between visible code points is not one" {
     const H = struct {
         fn at(src: []const u8) ?u32 {
             return if (hiddenIn(src, 0, 0, @intCast(src.len))) |h| h.pos else null;
@@ -7590,11 +7617,23 @@ test "a hidden character is found in text and comments; a joiner inside a visibl
     try std.testing.expectEqual(@as(?u32, null), H.at("\u{1f468}\u{200d}\u{1f469}"));
     try std.testing.expectEqual(@as(?u32, null), H.at("\u{2764}\u{fe0f}"));
     try std.testing.expectEqual(@as(?u32, null), H.at("\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}"));
+    // ZWNJ between letters, a ZWJ after a variation selector, and one
+    // Mongolian free variation selector.
+    try std.testing.expectEqual(@as(?u32, null), H.at("\u{645}\u{6cc}\u{200c}\u{62e}"));
+    try std.testing.expectEqual(@as(?u32, null), H.at("\u{2764}\u{fe0f}\u{200d}\u{1f525}"));
+    try std.testing.expectEqual(@as(?u32, null), H.at("\u{1820}\u{180b}"));
     // A joiner with no char before it, or a ZWJ with none after it.
     try std.testing.expectEqual(@as(?u32, 0), H.at("\u{200d}a"));
     try std.testing.expectEqual(@as(?u32, 1), H.at(" \u{fe0f}"));
     try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{200d}"));
     try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{200d} b"));
+    try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{200c} b"));
+    // A second variation selector; tags anywhere but a flag's one run.
+    try std.testing.expectEqual(@as(?u32, 6), H.at("\u{2764}\u{fe0f}\u{fe0f}"));
+    try std.testing.expectEqual(@as(?u32, 1), H.at("a\u{e0069}\u{e0067}"));
+    try std.testing.expectEqual(@as(?u32, 4), H.at("\u{1f3f4}\u{e0067}\u{e0062}"));
+    try std.testing.expectEqual(@as(?u32, 4), H.at("\u{1f3f4}\u{e007f}"));
+    try std.testing.expectEqual(@as(?u32, 16), H.at("\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}\u{e0078}\u{e007f}"));
     // A space past ASCII shows, and a Prepended_Concatenation_Mark too.
     try std.testing.expectEqual(@as(?u32, null), H.at("a\u{a0}b\u{600}"));
     // Past 16 bytes of ASCII.

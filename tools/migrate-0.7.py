@@ -820,7 +820,10 @@ def unit_roots(tree, scratch):
 
 
 def check(rig, root):
-    r = subprocess.run([rig, "check", "--fixes=json", root.target], capture_output=True, stdin=subprocess.DEVNULL)
+    # A directory module is checked with its `_test.rig` files, which
+    # `rig check` alone leaves out.
+    tests = ["--tests"] if os.path.isdir(root.target) else []
+    r = subprocess.run([rig, "check", "--fixes=json"] + tests + [root.target], capture_output=True, stdin=subprocess.DEVNULL)
     try:
         return json.loads(r.stdout.decode("utf-8", "replace"))
     except ValueError:
@@ -961,7 +964,8 @@ def fix_round(tree, rig, jobs, scratch, rnd):
                 # is not).
                 if rule == "use.unused":
                     data = tree.read(real)
-                    while s > 0 and data[s - 1:s] in (b" ", b"\t"):
+                    whole = e >= len(data) or data[e - 1:e] == b"\n"
+                    while whole and s > 0 and data[s - 1:s] in (b" ", b"\t"):
                         s -= 1
                 key = (real, s, e, t)
                 if key not in seen:
@@ -987,8 +991,12 @@ def apply_edits(tree, edits, read_at, report):
         for s, e, t, rule in sorted(edits[real], key=lambda x: (-x[0], -x[1])):
             if e > floor or (e == floor and s == e):
                 continue
-            line = data.count(b"\n", 0, s) + 1
-            report.edit(tree.show(real), line, text_of(data[s:e]), t, rule)
+            # A deleted line's break, before or after it, is no part of
+            # what the report shows, and the line is the one it held.
+            old = data[s:e]
+            lead = len(old) - len(old.lstrip(b"\r\n"))
+            line = data.count(b"\n", 0, s + lead) + 1
+            report.edit(tree.show(real), line, text_of(old).strip("\r\n"), t, rule)
             out = out[:s] + bytes_of(t) + out[e:]
             floor = s
             made += 1

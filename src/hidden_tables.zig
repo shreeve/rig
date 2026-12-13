@@ -12,13 +12,18 @@ pub const Kind = enum(u8) {
     visible,
     /// A bidirectional control, which reorders the text around it.
     bidi,
-    /// ZWJ, a variation selector, or a tag character: allowed inside a
-    /// visible char.
-    joiner,
+    /// ZWJ or ZWNJ: allowed between two visible code points.
+    zwj,
+    /// A variation selector: allowed once, right after a visible code
+    /// point.
+    selector,
+    /// A tag character: allowed only in an emoji tag sequence, U+1F3F4
+    /// and a run of them that ends with the cancel tag, U+E007F.
+    tag,
     /// Any other character that shows nothing.
     hidden,
-    /// A space past ASCII: it shows, as a blank, and is no char a joiner
-    /// joins.
+    /// A space past ASCII: it shows, as a blank, and is no code point a
+    /// joiner joins.
     blank,
 };
 
@@ -33,10 +38,12 @@ pub const ranges = [_]Range{
     .{ .first = 0x115F, .last = 0x1160, .kind = .hidden },
     .{ .first = 0x1680, .last = 0x1680, .kind = .blank },
     .{ .first = 0x17B4, .last = 0x17B5, .kind = .hidden },
-    .{ .first = 0x180B, .last = 0x180F, .kind = .hidden },
+    .{ .first = 0x180B, .last = 0x180D, .kind = .selector },
+    .{ .first = 0x180E, .last = 0x180E, .kind = .hidden },
+    .{ .first = 0x180F, .last = 0x180F, .kind = .selector },
     .{ .first = 0x2000, .last = 0x200A, .kind = .blank },
-    .{ .first = 0x200B, .last = 0x200C, .kind = .hidden },
-    .{ .first = 0x200D, .last = 0x200D, .kind = .joiner },
+    .{ .first = 0x200B, .last = 0x200B, .kind = .hidden },
+    .{ .first = 0x200C, .last = 0x200D, .kind = .zwj },
     .{ .first = 0x200E, .last = 0x200F, .kind = .bidi },
     .{ .first = 0x2028, .last = 0x2029, .kind = .hidden },
     .{ .first = 0x202A, .last = 0x202E, .kind = .bidi },
@@ -47,7 +54,7 @@ pub const ranges = [_]Range{
     .{ .first = 0x206A, .last = 0x206F, .kind = .hidden },
     .{ .first = 0x3000, .last = 0x3000, .kind = .blank },
     .{ .first = 0x3164, .last = 0x3164, .kind = .hidden },
-    .{ .first = 0xFE00, .last = 0xFE0F, .kind = .joiner },
+    .{ .first = 0xFE00, .last = 0xFE0F, .kind = .selector },
     .{ .first = 0xFEFF, .last = 0xFEFF, .kind = .hidden },
     .{ .first = 0xFFA0, .last = 0xFFA0, .kind = .hidden },
     .{ .first = 0xFFF0, .last = 0xFFFB, .kind = .hidden },
@@ -55,9 +62,9 @@ pub const ranges = [_]Range{
     .{ .first = 0x1BCA0, .last = 0x1BCA3, .kind = .hidden },
     .{ .first = 0x1D173, .last = 0x1D17A, .kind = .hidden },
     .{ .first = 0xE0000, .last = 0xE001F, .kind = .hidden },
-    .{ .first = 0xE0020, .last = 0xE007F, .kind = .joiner },
+    .{ .first = 0xE0020, .last = 0xE007F, .kind = .tag },
     .{ .first = 0xE0080, .last = 0xE00FF, .kind = .hidden },
-    .{ .first = 0xE0100, .last = 0xE01EF, .kind = .joiner },
+    .{ .first = 0xE0100, .last = 0xE01EF, .kind = .selector },
     .{ .first = 0xE01F0, .last = 0xE0FFF, .kind = .hidden },
 };
 

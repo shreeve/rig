@@ -102,3 +102,18 @@ fail "an unused use waits for the module's other errors", "4:9: use of unbound n
 
   sub main()
     print(y)
+
+fail "a use beside a use of its submodule", "1:1: `a` is imported but never used; delete `use a`", errors: 1
+  use a
+  use a.b
+
+  sub main()
+    print(b.f())
+
+  file "a/a.rig"
+    pub fun g() -> Int
+      1
+
+  file "a/b/b.rig"
+    pub fun f() -> Int
+      2

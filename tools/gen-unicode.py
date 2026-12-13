@@ -37,12 +37,15 @@ are those of Ghostty's tables (uucode's wcwidth): see `widths`.
 
 Hidden characters: the ranges of code points a source must not hold raw
 (the lexer, src/rig.zig), each of a kind: `bidi`, a Bidi_Control
-(PropList.txt); `joiner`, ZWJ, a variation selector, or a tag character,
-allowed inside a visible char; `hidden`, any other that shows nothing:
+(PropList.txt); `zwj`, ZWJ or ZWNJ, allowed between two visible code
+points; `selector`, a variation selector (Variation_Selector), allowed
+once after a visible code point; `tag`, a tag character, allowed only in
+an emoji tag sequence; `hidden`, any other that shows nothing:
 a control past ASCII (Cc), a format character (Cf) but a
 Prepended_Concatenation_Mark, which shows, a line or paragraph separator
 (Zl, Zp), or a Default_Ignorable_Code_Point; and `blank`, a space past
-ASCII (Zs), which is no visible char for a joiner to join. See `hidden`.
+ASCII (Zs), which is no visible code point for a joiner to join. See
+`hidden`.
 """
 import argparse
 import hashlib
@@ -1026,24 +1029,29 @@ def tests_source(programs):
 
 
 HIDDEN_TABLES = os.path.join(ROOT, "src", "hidden_tables.zig")
-# The joiners allowed inside a visible char: ZWJ, the variation
-# selectors, and the tag characters.
-JOINERS = [(0x200D, 0x200D), (0xFE00, 0xFE0F), (0xE0020, 0xE007F), (0xE0100, 0xE01EF)]
+# The characters allowed inside a visible char, each where the lexer
+# says (`hiddenIn`): ZWJ and ZWNJ; the variation selectors, Mongolian's
+# free ones among them (Variation_Selector); and the tag characters.
+JOINERS = [(0x200C, 0x200D)]
+TAGS = [(0xE0020, 0xE007F)]
 
 
 def hidden(ucd):
     """[(first, last, kind)]: the ranges of the hidden characters, merged,
-    in order. A kind earlier in `bidi`, `joiner`, `hidden`, `blank` wins."""
+    in order. A kind earlier in `bidi`, `zwj`, `selector`, `tag`,
+    `hidden`, `blank` wins."""
     gc = property_ranges(ucd_file(ucd, "extracted/DerivedGeneralCategory.txt"), ["Cc", "Cf", "Zl", "Zp", "Zs"])
     dicp = property_ranges(ucd_file(ucd, "DerivedCoreProperties.txt"), ["Default_Ignorable_Code_Point"])
-    props = property_ranges(ucd_file(ucd, "PropList.txt", ID_VERSION), ["Bidi_Control", "Prepended_Concatenation_Mark"])
+    props = property_ranges(ucd_file(ucd, "PropList.txt", ID_VERSION), ["Bidi_Control", "Prepended_Concatenation_Mark", "Variation_Selector"])
     kind = {}
     def put(ranges, k):
         for first, last in ranges:
             for c in range(max(first, 0x80), last + 1):
                 kind.setdefault(c, k)
     put(props["Bidi_Control"], "bidi")
-    put(JOINERS, "joiner")
+    put(JOINERS, "zwj")
+    put(props["Variation_Selector"], "selector")
+    put(TAGS, "tag")
     shows = set(c for first, last in props["Prepended_Concatenation_Mark"] for c in range(first, last + 1))
     put([(c, c) for first, last in gc["Cf"] for c in range(first, last + 1) if c not in shows], "hidden")
     put(gc["Cc"] + gc["Zl"] + gc["Zp"] + dicp["Default_Ignorable_Code_Point"], "hidden")
@@ -1073,13 +1081,18 @@ pub const Kind = enum(u8) {
     visible,
     /// A bidirectional control, which reorders the text around it.
     bidi,
-    /// ZWJ, a variation selector, or a tag character: allowed inside a
-    /// visible char.
-    joiner,
+    /// ZWJ or ZWNJ: allowed between two visible code points.
+    zwj,
+    /// A variation selector: allowed once, right after a visible code
+    /// point.
+    selector,
+    /// A tag character: allowed only in an emoji tag sequence, U+1F3F4
+    /// and a run of them that ends with the cancel tag, U+E007F.
+    tag,
     /// Any other character that shows nothing.
     hidden,
-    /// A space past ASCII: it shows, as a blank, and is no char a joiner
-    /// joins.
+    /// A space past ASCII: it shows, as a blank, and is no code point a
+    /// joiner joins.
     blank,
 };
 
