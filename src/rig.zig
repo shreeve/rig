@@ -5188,7 +5188,8 @@ pub const Parser = struct {
             if (holds_stmts and flags and walked[i] == .list) try self.mark(.rewrite, walked[i]);
         }
         if (holds_stmts) self.rewritable = rewritable;
-        if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp)) self.rewritable += 1;
+        // Each asks for a call: the kind is read once for all three.
+        if (sexp.isKind(.call) and (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp))) self.rewritable += 1;
         // A `for` with two names over an iterator, a chain, or a Map is
         // the loop of a chain (`Checker.countedLoop`).
         if (sexp.kind() == .@"for" and ir.For.index(sexp) != .nil) self.rewritable += 1;

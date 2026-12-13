@@ -103,10 +103,14 @@ pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Che
     if (position == .statement and else_node == .nil and !isBlockIf(self, node) and rig.bindsInCondition(cond)) {
         try self.errAt(cond, "a postfix guard's condition binds no names; write an `if` block", .{});
     }
+    // Only a block `if` of a lone `c as x` is one (`expect.as_if`); any
+    // other leaves it as it was, which `cutAsSplit` matches against its
+    // own call.
+    const as_if = cond.isKind(.as) and position == .statement and isBlockIf(self, node);
     const saved_as_if = self.expect.as_if;
-    self.expect.as_if = if (cond.isKind(.as) and position == .statement and isBlockIf(self, node)) node else .nil;
+    if (as_if) self.expect.as_if = node;
     try checkCondition(self, cond);
-    self.expect.as_if = saved_as_if;
+    if (as_if) self.expect.as_if = saved_as_if;
     self.expect.plain_cond = saved_plain;
     self.expect.ternary_cond = saved_cond;
     self.expect.no_hold = saved_hold;
