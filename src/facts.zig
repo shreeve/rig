@@ -580,6 +580,12 @@ pub const Facts = struct {
         return out;
     }
 
+    /// Whether default `d`, of a field this module declares, is made as
+    /// the program runs, as the checker recorded (`made_defaults`).
+    pub fn madeDefault(f: Facts, d: Sexp) bool {
+        return f.c().isMadeDefault(d);
+    }
+
     pub fn nominalDecl(f: Facts, ty: TypeId) ?Nominal {
         const d = sema.nominalDecl(f.c(), ty) orelse return null;
         return .{ .facts = of(d.ctx), .sym = d.sym, .module_id = d.module_id };

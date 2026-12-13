@@ -260,7 +260,10 @@ no `use`: `s.trim()`, `s.contains(x)`, `for part in s.split(",")`,
 `parts.join(", ")`, `!xs.sort()`, `!xs.sort_by(key)`, `!xs.sort_with(less)`, and `!xs.reverse()`;
 `$size(T)`, `$align(T)`, and
 `$name(T)` describe a type, and `$embed("data.bin")` is a file's bytes,
-read when the program is compiled.
+read when the program is compiled. A literal takes its place's type: a
+string literal where a `String` goes is one, allocated as `String("…")`
+is (`name: String = "ada"`, `User(name: "bob")`, `<o ?? ""`), and a bare
+`s = "a"` is a `Static`, fixed where it is first bound.
 
 ```rig
 obj Account

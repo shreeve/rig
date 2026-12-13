@@ -40,6 +40,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const rt = @import("runtime.zig");
+/// An object a default of whose fields is made as the program runs (a
+/// `String` written as a literal) makes a value of its defaults with it.
+const made = @import("names.zig").decl(.made);
 
 /// The Zig type of `Slot[n]`: the fewest of 8, 16, 32, and 64 bits that
 /// hold `n - 1` (`sema.slotBytes`).
@@ -85,7 +88,7 @@ fn defaultOf(comptime T: type) T {
         .int, .float => 0,
         .bool => false,
         .optional => null,
-        .@"struct" => if (comptime @hasDecl(T, "__rig_default")) T.__rig_default else T{},
+        .@"struct" => if (comptime @hasDecl(T, made)) @field(T, made)() else if (comptime @hasDecl(T, "__rig_default")) T.__rig_default else T{},
         else => @compileError("rig.Table: no default for " ++ @typeName(T)),
     };
 }
@@ -221,8 +224,15 @@ pub fn Table(comptime T: type, comptime n: u64) type {
                 },
                 .made => {
                     const buf = rt.allocSlice(T, @intCast(n));
-                    const d = defaultOf(T);
-                    for (buf) |*slot_| slot_.* = if (comptime rt.needsDrop(T)) defaultOf(T) else d;
+                    // A slot that drops gets a value of its own, which
+                    // may own memory (a `String` default); any other
+                    // shares one copy.
+                    if (comptime rt.needsDrop(T)) {
+                        for (buf) |*slot_| slot_.* = defaultOf(T);
+                    } else {
+                        const d = defaultOf(T);
+                        for (buf) |*slot_| slot_.* = d;
+                    }
                     return .{ .slots = buf.ptr };
                 },
                 .committed => return .{ .slots = @ptrFromInt(@alignOf(T)) },

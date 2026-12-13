@@ -422,6 +422,12 @@ pub const Checker = struct {
     /// the statements being checked under a mark (`checkRewritten`), each
     /// checked again with them rewritten; `rewrites_open` of them.
     bytes: std.ArrayList(rig.ByteLiteral) = .empty,
+    /// The positions of the string literals found to make a `String` where
+    /// they stand (`ownedString`), checked again written `String("…")`.
+    owned_strings: std.ArrayList(u32) = .empty,
+    /// The positions of those already rewritten: one found again was
+    /// checked from a copy the rewrite does not reach.
+    owned_done: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// The chains found so (`chainCall`).
     chains: std.ArrayList(rig.Chain) = .empty,
     /// The calls of methods std's prelude declares on built-in types
@@ -805,6 +811,8 @@ pub const Checker = struct {
     pub fn deinit(self: *Checker) void {
         const a = self.ctx.allocator;
         self.bytes.deinit(a);
+        self.owned_strings.deinit(a);
+        self.owned_done.deinit(a);
         self.chains.deinit(a);
         self.prelude_calls.deinit(a);
         self.maker_calls.deinit(a);
@@ -996,6 +1004,14 @@ pub const Checker = struct {
         // module constant's whole value: it is a Zig `var` (`emitConst`),
         // and an array or a branch holding one would be known to Zig.
         const vector = value.isKind(.call) and self.isVectorMade(value) and self.isConstExpr(ir.Call.args(value)[0]);
+        // A literal where a `String` goes is one made as the program runs
+        // (`String("x")`), which no constant is: the constant keeps the
+        // literal's own text, or views it.
+        if (self.isLiteralString(value) and self.ctx.typeOf(target) == self.t().string_id) {
+            const lit = self.text(ir.Call.args(value)[0]);
+            const name = self.text(target);
+            return self.errAt(value, "a `String` is made as the program runs, which a module constant, known at compile time, is not: write `{s} = {s}`, a `Static`, or `{s}: ?String = {s}` to view it", .{ name, lit, name, lit });
+        }
         if (!vector and !self.isConstExpr(value)) {
             try self.errAt(value, "a module-level constant needs a value known at compile time: a literal, `.variant`, a constant, or operators, ternaries, and arrays over them, or a vector of them (`Simd[T, n](array)`, `Simd[T, n].splat(x)`)", .{});
             return;
@@ -1533,6 +1549,16 @@ pub const Checker = struct {
                 ok = false;
                 break;
             };
+            // An option's default is filled in by each call, ahead of the
+            // arguments after it, so it is never one made as the program
+            // runs (`sema.madeDefault`), as a parameter's is not.
+            const home: *const SemContext = if (g.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+            for (g.fields) |f| if (f.default) |d| if (sema.madeDefault(home, d, f.ty)) {
+                try self.errAt(p, "group `{s}` of `{s}` is {s} `{s}`, whose field `{s}` has a default made as the program runs, which an option's default cannot be: an option's default is a literal or a constant, as a parameter's is", .{ gname, fname, CompatCheck.article(g.name), g.name, f.name });
+                try self.noteGroupField(g, f);
+                ok = false;
+                break;
+            };
             count += g.fields.len;
             for (g.fields) |f| {
                 for (names.items) |n| {
@@ -1942,18 +1968,48 @@ pub const Checker = struct {
         if (sema.tableElem(self.ctx, ty) != null) {
             return self.errAt(value, "a table is made as the program runs, so it is no {s}'s default: make it where the value is made, `{s}()` in a constructor or a function", .{ what, "Table" });
         }
-        const ok = CompatCheck.isDefaultLiteral(self.ctx.source, value) or self.isConstantDefault(value) or (field and try self.isConstructorDefault(value));
+        // Text where a `[N]U8` goes is an array of bytes, which no default
+        // is but `[n of x]` (a `U8`'s is its byte, `resolve.literalDefault`).
+        if (value == .src and sema.isStringLiteralText(self.text(value))) switch (self.ctx.types.get(sema.unwrapOptionals(self.ctx, ty))) {
+            .array => |a| if (CompatCheck.isU8(self.ctx, a.elem)) {
+                return self.errAt(value, "a {s}'s default is no array written out, so `{s}` is no `{s}` default: give `{s}` its bytes where the value is made", .{ what, self.text(value), try self.tyName(ty), name });
+            },
+            else => {},
+        };
+        const ok = CompatCheck.isDefaultLiteral(self.ctx.source, value) or self.isConstantDefault(value) or self.isLiteralString(value) or (field and try self.isConstructorDefault(value));
         if (!ok) {
             if (field and try self.emptyConstructorGap(value)) return;
             if (field) {
-                try self.errAt(value, "a default field value must be a literal, a module constant, a number type's limit, or an empty or literal constructor: `List()`, `String()`, `Cell(0)`, `[n of 0]`, or `T()` of an object whose every field has a default", .{});
+                try self.errAt(value, "a default field value must be a literal, a module constant, a number type's limit, or an empty or literal constructor: `List()`, `String()`, `String(\"…\")`, `Cell(0)`, `[n of 0]`, or `T()` of an object whose every field has a default", .{});
             } else try self.errAt(value, "a default parameter value must be a literal, a module constant, or a number type's limit", .{});
             return;
         }
+        // A parameter's default is filled in by each call, ahead of the
+        // arguments after it, which may leave the call: one made as the
+        // program runs, a `String`, would be left behind.
+        if (!field and sema.madeDefault(self.ctx, value, ty)) {
+            const args = ir.Call.args(value);
+            const shown = if (args.len == 1) try ViewCheck.plainText(self, args[0]) else "\"...\"";
+            return self.errAt(value, "a parameter's default is made each time a call fills it in, and a `String` would be made before the arguments after it: take a `?String`, which a literal views, `{s}: ?String = {s}`", .{ name, shown });
+        }
+        // A field's made as the program runs is made by each constructor
+        // (`made_defaults`), never as a Zig default.
+        if (field and sema.madeDefault(self.ctx, value, ty)) try self.ctx.record(.made_defaults, value, {});
         const saved_home = self.expect.cell_home;
         defer self.expect.cell_home = saved_home;
         if (field) self.expect.cell_home = value;
         try ViewCheck.checkExpr(self, value, ty);
+    }
+
+    /// `String("…")` of one string literal: the `String` a literal makes
+    /// where a `String` goes, which a default written `"…"` is
+    /// (`resolve.literalDefault`), made where the default is filled in.
+    pub fn isLiteralString(self: *Checker, e: Sexp) bool {
+        if (!e.isKind(.call) or ir.Call.task(e) != .nil) return false;
+        const callee = ir.Call.callee(e);
+        const args = ir.Call.args(e);
+        if (callee != .src or !std.mem.eql(u8, self.text(callee), "String") or CallCheck.lookupQuiet(self, callee) != null) return false;
+        return args.len == 1 and args[0] == .src and sema.isStringLiteralText(self.text(args[0]));
     }
 
     /// A module constant, of this module or an imported one (`LIMIT`,
@@ -2189,13 +2245,14 @@ pub const Checker = struct {
         while (true) {
             const m = self.ctx.mark();
             const bytes = self.bytes.items.len;
+            const owned = self.owned_strings.items.len;
             const chains = self.chains.items.len;
             const prelude_calls = self.prelude_calls.items.len;
             const maker_calls = self.maker_calls.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
-            if (self.bytes.items.len == bytes and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and !options) {
+            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and !options) {
                 self.ctx.commit(m);
                 return result;
             }
@@ -2204,6 +2261,9 @@ pub const Checker = struct {
             const p = self.ctx.parser.?;
             try p.byteLiterals(slot, self.bytes.items[bytes..]);
             self.bytes.shrinkRetainingCapacity(bytes);
+            try p.ownedStrings(slot, self.owned_strings.items[owned..]);
+            for (self.owned_strings.items[owned..]) |pos| try self.owned_done.put(self.ctx.allocator, pos, {});
+            self.owned_strings.shrinkRetainingCapacity(owned);
             try p.preludeCalls(slot, self.prelude_calls.items[prelude_calls..]);
             self.prelude_calls.shrinkRetainingCapacity(prelude_calls);
             for (self.maker_calls.items[maker_calls..]) |c| try self.maker_nodes.put(self.ctx.allocator, c.node, {});

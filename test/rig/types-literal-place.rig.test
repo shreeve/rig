@@ -1,0 +1,232 @@
+# types: a literal takes its place's type where the place has one
+# candidate type: a string literal where a `String` goes is the `String`
+# it makes, `String("…")`, and a number literal is a number of the
+# place's type. A local's type is fixed where it is first bound.
+
+test "string literal where a String goes", '''
+  ada bob 2 dflt
+  yes ok b
+  ["a", "c"] {"k": 1}
+  renamed 3 2 0
+'''
+  # A binding, a constructor's field, an argument, `??` after a
+  # `String?`, a returned value, an element, and a field assigned.
+
+  obj P
+    name: String
+
+  fun size(s: String) -> Int
+    s.len
+
+  fun pick(c: Bool) -> String
+    return "yes" if c else "no"
+
+  fun maybe(c: Bool) -> String!
+    return "ok"
+
+  fun id[T](x: T) -> T
+    x
+
+  fun opt(s: String? = none) -> Int
+    (s ?? String("")).len
+
+  name: String = "ada"
+  p = P(name: "bob")
+  o: String? = none
+  t = <o ?? "dflt"
+  print(name, p.name, size("hi"), t)
+  print(pick(true), maybe(false) catch String("err"), id[String]("b"))
+  xs: List[String] = List()
+  !xs.push("a")
+  !xs.push("b")
+  xs[1] = "c"
+  m: Map[String, Int] = Map()
+  !m.put("k", 1)
+  print(xs, m)
+  p.name = "renamed"
+  f = |s: String| s.len
+  print(p.name, f("abc"), opt(s: "qq"), opt())
+
+test "string literal String default", '''
+  in t lab
+  given in 5
+  in 9
+  in 2 box 7 none
+'''
+  # A field's `String` default written as a literal is made where each
+  # value is: at each constructor that leaves it out (nested in another
+  # default, too, and in a generic object), and in each slot of a table.
+
+  obj Inner
+    name: String = "in"
+    k: Int = 2
+
+  obj Outer
+    inner: Inner = Inner()
+    tag: String? = "t"
+    label: String = "lab"
+
+  obj Box[T]
+    v: T? = none
+    name: String = "box"
+
+  obj Here[T]
+    b: Box[T] = Box[T]()
+    o: Inner? = Inner()
+    n: Int = 7
+
+  a = Outer()
+  b = Outer(label: "given")
+  c = Inner(k: 5)
+  print(a.inner.name, a.tag ?? "-", a.label)
+  print(b.label, c.name, c.k)
+  t: Table[Inner, 4] = Table()
+  i = !t.push(Inner(k: 9))
+  print(t[i].name, t[i].k)
+  j: Slot[4] = 1
+  h = Here[Int]()
+  if ?h.o as o
+    print(o.name, t[j].k, h.b.name, h.n, h.b.v)
+
+test "string literal String default of another module", '''
+  localhost localhost 80
+  box 3
+'''
+  use lib
+
+  sub main()
+    c = lib.Conf()
+    w = lib.Wrap()
+    print(c.host, w.conf.host, w.conf.port)
+    k = lib.Keep[Int](v: 3)
+    print(k.name, k.v)
+
+  file "lib.rig"
+    pub obj Conf
+      pub host: String = "localhost"
+      pub port: Int = 80
+
+    pub obj Wrap
+      pub conf: Conf = Conf()
+
+    pub obj Keep[T]
+      pub v: T
+      pub name: String = "box"
+
+fail "string default of a parameter", "1:26: a parameter's default is made each time a call fills it in, and a `String` would be made before the arguments after it: take a `?String`, which a literal views, `name: ?String = \"you\"`"
+  fun greet(name: String = "you", n: Int = 0) -> String
+    String(name, n)
+
+  print(greet())
+
+fail "string default of a group's field", "group `net` of `dial` is a `Net`, whose field `host` has a default made as the program runs"
+  obj Net
+    host: String = "localhost"
+    port: Int = 80
+
+  fun dial(..net: Net) -> Int
+    net.port
+
+  print(dial(port: 1))
+
+test "byte literal defaults", "120 120"
+  # A string literal where a `U8` goes, as a default, is its byte.
+
+  obj B
+    b: U8 = "x"
+
+  fun f(b: U8 = "x") -> U8
+    b
+
+  print(B().b, f())
+
+code "string literal makes what String() makes", "var name: rig.String = rig.String.of(.{ \"ada\" });"
+  name: String = "ada"
+  print(name)
+
+test "number literal takes its place's type", '''
+  2.0 3.0 2.0 3 8.0 0.0 7
+  4.0 5.0 [1.0] 5.0
+'''
+  obj P
+    w: Float = 2
+    h: F32? = 2
+    b: U8 = 3
+
+  fun take(x: Float) -> Float
+    x * 2.0
+
+  fun f(x: Float = 1, y: F32? = 3) -> Float
+    x + Float(y ?? 0)
+
+  a: Float = 2
+  p = P(w: 3)
+  o: Float? = none
+  q: U8? = none
+  print(a, p.w, p.h ?? 0, p.b, take(4), o ?? 0, q ?? 7)
+  xs: List[Float] = List()
+  !xs.push(1)
+  print(f(), f(x: 2), xs, f(y: 1) + 3)
+
+fail "string literal keeps its type where a type parameter has two", "8:7: conflicting types for `T` in the call to `both`: `String` (argument 1) and `Static` (argument 2); make the literal a `String`, `String(\"lit\")`"
+  # A type parameter is no one type: the literal keeps its own, and the
+  # error names the conversion.
+
+  fun both[T](a: T, b: T) -> T
+    a
+
+  s = String("z")
+  print(both(<s, "lit"))
+
+fail "string literal keeps its type where a type parameter is inferred", "5:13: type mismatch: expected `String`, got `Static`; `id` takes `T = Static` from argument 1; to pass `String` on to it, give it in brackets: `id[String](...)`"
+  fun id[T](x: T) -> T
+    x
+
+  # `T` is the argument's type, `Static`, not the result's place's.
+  t: String = id("a")
+  print(t)
+
+fail "string literal in a branch beside a String", "3:18: incompatible types `String` and `Static`; give the place its type, `x: String = ...`, which makes a literal there a `String`, or copy the `Static`, `String(...)`"
+  s = String("z")
+  c = s.len > 0
+  u = <s if c else "lit"
+  print(u)
+
+fail "local fixed at its first binding", "5:5: type mismatch: expected `Static`, got `String`; `x` is a `Static`, bound to a literal's text: declare it `x: String = ...` to own its text"
+  # A local bound to a literal is a `Static`; a later `String` does
+  # not change it.
+  x = "a"
+  print(x)
+  x = String("b")
+  print(x)
+
+fail "string literal of a String module constant", "3:16: a `String` is made as the program runs, which a module constant, known at compile time, is not: write `NAME = \"x\"`, a `Static`, or `NAME: ?String = \"x\"` to view it"
+  # A module constant is known at compile time; a `String` is made as the
+  # program runs, so the literal stays the constant's own text.
+  NAME: String = "x"
+
+  sub main()
+    print(NAME)
+
+fail "byte array default written as text", "5:14: a field's default is no array written out, so `\"abc\"` is no `[3]U8` default: give `a` its bytes where the value is made", "7:18: a parameter's default is no array written out, so `\"abc\"` is no `[3]U8` default: give `a` its bytes where the value is made", errors: 2
+  # A default is no array but `[n of x]`, so text where a `[N]U8` goes is
+  # no default; a `U8`'s is its byte.
+
+  obj B
+    a: [3]U8 = "abc"
+
+  fun f(a: [3]U8 = "abc") -> U8
+    a[0]
+
+  sub main()
+    print(B().a[0], f())
+
+fail "string literal elements of a viewed array", "8:8: type mismatch: expected `![]String`, got `![2]Static`; a literal element is a `String` where the array goes, not inside a view of it: write each one `String(\"a\")`"
+  # A literal element of an array is a `String` where the array goes as a
+  # `[]String`; inside a view, `![...]`, it keeps its own type.
+
+  sub fill(xs: ![]String)
+    !xs[0].append("!")
+
+  sub main()
+    fill(!["a", "b"])

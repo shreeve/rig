@@ -2657,7 +2657,30 @@ pub fn mismatch(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error
     if (try portAsInt(self, e, expected, actual)) return;
     const match_hint = if (self.ctx.types.get(expected) == .write_view) try PatternCheck.readMatchHint(self, place.sym) else "";
     if (match_hint.len > 0) return self.errAt(e, "type mismatch: expected `{s}`, got `{s}`{s}", .{ try self.tyName(expected), try self.tyName(actual), match_hint });
-    try self.errAt(e, "type mismatch: expected `{s}`, got {s}{s}{s}{s}{s}", .{ try self.tyName(expected), try gotText(self, e, actual), try FlowCheck.loopOrderHint(self, e, expected), staticHint(self, e, expected, actual), try ownerHint(self, e, expected, actual), try optionalHint(self, e, expected, actual) });
+    try self.errAt(e, "type mismatch: expected `{s}`, got {s}{s}{s}{s}{s}{s}", .{ try self.tyName(expected), try gotText(self, e, actual), try FlowCheck.loopOrderHint(self, e, expected), staticHint(self, e, expected, actual), try ownerHint(self, e, expected, actual), try optionalHint(self, e, expected, actual), try elementHint(self, e, expected, actual) });
+}
+
+/// Where a view of an array or a slice of `String` goes and a view of
+/// an array of literals is given, `!["a", "b"]`: a literal element is
+/// a `String` where the array itself goes (`ownedString`), not inside a
+/// view of it, so each is written as the `String` it makes.
+fn elementHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error![]const u8 {
+    const lit = CompatCheck.stripSigil(e);
+    if (CompatCheck.sameNode(lit, e) or !lit.isKind(.array)) return "";
+    const elems = ir.Array.elems(lit);
+    if (elems.len == 0 or elems[0] != .src or !sema.isStringLiteralText(self.text(elems[0]))) return "";
+    if (elemOf(self, sema.unwrapViews(self.ctx, expected)) != self.t().string_id) return "";
+    if (elemOf(self, sema.unwrapViews(self.ctx, actual)) != self.t().static_id) return "";
+    return self.ctx.arena.allocator().print("; a literal element is a `String` where the array goes, not inside a view of it: write each one `String({s})`", .{self.text(elems[0])});
+}
+
+/// The element type of an array or a slice `ty`; null for any other.
+fn elemOf(self: *Checker, ty: TypeId) ?TypeId {
+    return switch (self.ctx.types.get(ty)) {
+        .array => |a| a.elem,
+        .slice => |sl| sl.elem,
+        else => null,
+    };
 }
 
 /// What a mismatch got, `e` of type `actual`: its type, and for a
@@ -2742,7 +2765,13 @@ pub fn staticHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) []c
         else => actual,
     });
     if (got != self.t().string_view_id and got != self.t().string_id) return "";
-    if (self.expect.static_target.len > 0 and CompatCheck.sameSite(e, self.expect.static_target_value)) return self.ctx.arena.allocator().print("; `{s}` is a `Static`, bound to a literal's text, and a `?String` may view a `String`: declare it `{s}: ?String = ...` to hold other text", .{ self.expect.static_target, self.expect.static_target }) catch "";
+    // A local's type is fixed where it is first bound: one bound to a
+    // literal that is meant to own its text is declared `String`, which
+    // makes the literal one.
+    if (self.expect.static_target.len > 0 and CompatCheck.sameSite(e, self.expect.static_target_value)) return (if (got == self.t().string_id)
+        self.ctx.arena.allocator().print("; `{s}` is a `Static`, bound to a literal's text: declare it `{s}: String = ...` to own its text", .{ self.expect.static_target, self.expect.static_target })
+    else
+        self.ctx.arena.allocator().print("; `{s}` is a `Static`, bound to a literal's text, and a `?String` may view a `String`: declare it `{s}: ?String = ...` to hold other text", .{ self.expect.static_target, self.expect.static_target })) catch "";
     return "; a `Static` is a literal, or text derived only from literals, and a `?String` may view a `String`. A parameter or field that only reads its text is declared `?String`, which takes a `Static` too";
 }
 
@@ -2824,6 +2853,31 @@ pub fn byteString(self: *Checker, e: Sexp, target: TypeId) Error!?TypeId {
     }
     for (self.bytes.items) |l| if (l.pos == e.src.pos) return target;
     try self.bytes.append(self.ctx.allocator, .{ .pos = e.src.pos, .bytes = bytes, .array = len != null });
+    return target;
+}
+
+/// A string literal where a `String` goes, its one candidate type (a
+/// `String` place, field, or argument, or the `String` of a `String?`
+/// or a `String!`), makes that `String` where it stands, as
+/// `String("…")` does: found (`owned_strings`) for its statement to be
+/// checked again with the literal written so (`checkRewritten`). Null
+/// where `target` is no `String`, so the literal stays a `Static`.
+pub fn ownedString(self: *Checker, e: Sexp, target: TypeId) Error!?TypeId {
+    if (target != self.t().string_id) return null;
+    // Every statement and declaration that holds a string literal is
+    // checked under a mark (`checkRewritten`).
+    if (self.rewrites_open == 0) {
+        try self.errAt(e, "internal error: string literal `{s}` is a `String` here, outside any statement checked again", .{self.text(e)});
+        return self.t().invalid_id;
+    }
+    // One rewritten already is checked from a copy of the tree the
+    // rewrite did not reach; checking it again would never end.
+    if (self.owned_done.contains(e.src.pos)) {
+        try self.errAt(e, "internal error: string literal `{s}` is a `String` here, in a copy its rewrite does not reach", .{self.text(e)});
+        return self.t().invalid_id;
+    }
+    for (self.owned_strings.items) |pos| if (pos == e.src.pos) return target;
+    try self.owned_strings.append(self.ctx.allocator, e.src.pos);
     return target;
 }
 
@@ -3041,7 +3095,7 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
                 },
                 else => {},
             };
-            if (sema.isStringLiteralText(s)) return byteString(self, e, target);
+            if (sema.isStringLiteralText(s)) return try ownedString(self, e, target) orelse byteString(self, e, target);
             if (!sema.isIntLiteralText(s) or !(sema.isInteger(self.ctx, target) or self.ctx.types.get(target) == .slot)) return null;
             try BuiltinCheck.checkLiteralFits(self, e, target);
             return target;

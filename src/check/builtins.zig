@@ -513,7 +513,10 @@ pub fn unify(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error!?TypeId {
     const va = CompatCheck.readValue(self.ctx, a);
     const vb = CompatCheck.readValue(self.ctx, b);
     if (va != a or vb != b) return unify(self, va, vb, pos);
-    try self.err(pos, "incompatible types `{s}` and `{s}`", .{ try self.tyName(a), try self.tyName(b) });
+    // A literal takes a `String` type where its place has it, which a
+    // branch beside a `String` does not give.
+    const owned = (a == self.t().string_id and b == self.t().static_id) or (b == self.t().string_id and a == self.t().static_id);
+    try self.err(pos, "incompatible types `{s}` and `{s}`{s}", .{ try self.tyName(a), try self.tyName(b), if (owned) "; give the place its type, `x: String = ...`, which makes a literal there a `String`, or copy the `Static`, `String(...)`" else "" });
     return null;
 }
 
