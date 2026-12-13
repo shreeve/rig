@@ -179,7 +179,7 @@ test "one", "1"
   print(1)
 RIG
 printf '# a\xe2\x80\xaeb\nsub main()\n  print(1)\n' >unused/c.rig
-out=$(mig --apply unused 2>/dev/null)
+out=$(fixes --apply unused 2>/dev/null)
 expect_rc $? 1 "a run that leaves a hidden character in a comment"
 expect_has "$out" "unused/main.rig:2: use std.text" "the unused use deleted"
 expect_has "$out" "(use.unused)" "its rule"
@@ -208,7 +208,7 @@ PY
 printf 'use std.text # for later\nuse std.math\n\nsub main()\n  print(math.gcd(4, 6))\n' >lastuses/c.rig
 printf 'sub main()\n  print("a\\\xe2\x80\x8bb")\n' >lastuses/b.rig
 cp lastuses/b.rig b.orig
-out=$(mig --apply lastuses 2>/dev/null)
+out=$(fixes --apply lastuses 2>/dev/null)
 expect_has "$out" "lastuses/main.rig:4: use std.text ->  (use.unused)" "the first use's report line"
 expect_has "$out" "lastuses/main.rig:5: use std.os ->  (use.unused)" "the last use's report line"
 expect_eq "$(cat lastuses/main.rig)" 'sub main()

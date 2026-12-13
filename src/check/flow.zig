@@ -798,7 +798,7 @@ fn tableFor(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: Type
 /// fix is a suggestion. A loop the checker wrote so (`tableLoop`) is
 /// none of these. True when reported.
 fn itemsLoop(self: *Checker, node: Sexp, source: Sexp) Error!bool {
-    if (self.ctx.parser.?.marked(.table_loop, node)) return false;
+    if (self.ctx.parser) |p| if (p.marked(.table_loop, node)) return false;
     if (!source.isKind(.call) or ir.Call.args(source).len != 0) return false;
     const callee = ir.Call.callee(source);
     if (!callee.isKind(.member) or !std.mem.eql(u8, self.text(ir.Member.name(callee)), "items")) return false;
@@ -878,6 +878,8 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
     // A bare `for xs` hints in its own form: `for !it`, not `for _ in !it`.
     const head = if (self.startOf(ir.For.@"var"(node)) == self.startOf(node))
         "for "
+    else if (ir.For.index(node) != .nil)
+        try self.ctx.arena.allocator().print("for {s}, {s} in ", .{ self.text(ir.For.index(node)), name })
     else
         try self.ctx.arena.allocator().print("for {s} in ", .{name});
     // A place is evaluated again for each `next`, so it is a name or a

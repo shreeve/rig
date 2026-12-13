@@ -394,13 +394,13 @@ fail "hash get keeps a view","cannot change `m` while a read view of it is still
   print(r)
 
 fail "hash items then put", "cannot change `m` while a read view of it is still in use"
-  # The iterator `items` returns views the Map, which stays read-only
-  # while the loop walks it.
+  # A loop over a Map views it, so it stays read-only while the loop
+  # walks it.
 
 
   m = Map[String, Int].new()
   !m.put(String("a"), 1)
-  for e in ?m.items()
+  for e in m
     !m.put(String("c"), 2)
 
 fail "hash key no eq", "cannot use `K = List[Int]`"

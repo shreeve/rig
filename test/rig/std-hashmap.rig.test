@@ -580,12 +580,12 @@ fail "hashmap get keeps a view", "cannot change `m` while a read view of it is s
   print(r)
 
 fail "hashmap items then put", "cannot change `m` while a read view of it is still in use"
-  # The iterator `items` returns views the HashMap, which stays
-  # read-only while the loop walks it.
+  # A loop over a HashMap views it, so it stays read-only while the
+  # loop walks it.
 
   m = HashMap[String, Int].new()
   !m.put(String("a"), 1)
-  for e in ?m.items()
+  for e in m
     !m.put(String("c"), 2)
 
 fail "hashmap keys then take", "cannot change `s` while a read view of it is still in use"
@@ -593,7 +593,7 @@ fail "hashmap keys then take", "cannot change `s` while a read view of it is sti
 
   s = HashSet[Int].new()
   _ = (!s).add(1)
-  for k in ?s.items()
+  for k in s
     _ = (!s).take(k)
 
 fail "hashmap value view keeps its view", "cannot drop `t` while a read view of it is still in use"
