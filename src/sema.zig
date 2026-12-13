@@ -2451,6 +2451,11 @@ pub const Facts = struct {
     /// Every other slot is read, and is reached read-only, so a table
     /// held as it is written never grows for a read.
     table_writes: FastMap(NodeKey, void) = .empty,
+    /// `x.f` member nodes on the path of a write (`Checker.requireAccess`)
+    /// whose object is of an `obj` of this module, the written place
+    /// `x.f` itself or a part of it: the proof pass finds from them the
+    /// text fields whose ends a List field records (`proofs.EndsPair`).
+    field_writes: FastMap(NodeKey, void) = .empty,
     /// Variant pattern node -> the binding of each payload field of its
     /// variant, in field order (`SemContext.payloadBindings`).
     payload_binds: FastMap(NodeKey, []const Sexp) = .empty,
@@ -6257,6 +6262,11 @@ pub const SemContext = struct {
 
     pub fn isEnumText(self: *const SemContext, node: Sexp) bool {
         return self.facts.enum_texts.contains(nodeKey(node) orelse return false);
+    }
+
+    /// Whether a write reaches through member `x.f` (`field_writes`).
+    pub fn isFieldWrite(self: *const SemContext, node: Sexp) bool {
+        return self.facts.field_writes.contains(nodeKey(node) orelse return false);
     }
 
     /// Whether `t[s]`, a table's slot, is written (`table_writes`).

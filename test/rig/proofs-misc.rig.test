@@ -1844,3 +1844,287 @@ bomb "text slice rune loop rewalk inner", "slice of text at byte 6, inside a run
     h
 
   print(f("aéaaé"))
+
+test "text slice ends field", "héllo wörld x é é 7 2", release: true
+  # A String field that only grows by whole texts, and a List field that
+  # only gets its length pushed: each element of the List is a rune
+  # boundary of the String, and so is a binding read from one (0.7.1
+  # item 17b). Generic, by a local, and written inline alike.
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.reserve(s.len)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    fun text(?@, i: Int) -> ?String from @
+      end = Int(@ends[i])
+      start = 0 if i == 0 else Int(@ends[i - 1])
+      ?@bytes[start..end] # proves: slice start end
+
+    fun inline(?@, i: Int) -> ?String from @
+      ?@bytes[Int(@ends[i - 1])..Int(@ends[i])] # proves: slice start end
+
+    sub fit(!@)
+      @bytes = String(@bytes)
+      @ends = +@ends
+
+  obj Keys[V: Copy]
+    bytes: String = String()
+    ends: List[Int] = List()
+    values: List[V] = List()
+
+    sub put(!@, k: ?String, v: V)
+      !@bytes.append(k)
+      !@ends.push(@bytes.len)
+      !@values.push(v)
+
+    fun key(?@, i: Int) -> ?String from @
+      end = @ends[i]
+      start = 0 if i == 0 else @ends[i - 1]
+      ?@bytes[start..end] # proves: slice start end
+
+    sub reset(!@)
+      !@ends.clear()
+      @ends = List()
+
+  n = Names()
+  !n.add("héllo")
+  !n.add("wörld")
+  !n.add("x")
+  !n.fit()
+  e = Int(n.ends[0])
+  rest = ?n.bytes[e..] # proves: slice start
+  k = Keys[Int]()
+  !k.put("é", 1)
+  !k.put("é", 2)
+  print(n.text(0), n.inline(1), n.text(2), k.key(0), k.key(1), rest.len, k.values.len)
+
+bomb "text slice ends field pushed other", "slice of text at byte 1, inside a rune", release: true
+  # A push of anything but the text's length makes no boundary.
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    sub mark(!@, at: Int)
+      !@ends.push(U32(at))
+
+    fun text(?@, i: Int) -> ?String from @
+      end = Int(@ends[i])
+      ?@bytes[0..end] # keeps: slice end
+
+  n = Names()
+  !n.add("é")
+  !n.mark(1)
+  print(n.text(1))
+
+bomb "text slice ends field text cleared", "slice of text at byte 1, inside a rune", release: true
+  # A text that shrinks leaves an end where a rune may later continue.
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    sub drop_text(!@)
+      !@bytes.clear()
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  n = Names()
+  !n.add("a")
+  !n.drop_text()
+  !n.add("é")
+  print(n.text(0))
+
+bomb "text slice ends field element store", "slice of text at byte 1, inside a rune", release: true
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  n = Names()
+  !n.add("é")
+  n.ends[0] = 1
+  print(n.text(0))
+
+bomb "text slice ends field other length", "slice of text at byte 1, inside a rune", release: true
+  # The length pushed is another object's.
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    sub add_after(!@, s: ?String, o: ?Names)
+      !@bytes.append(s)
+      !@ends.push(U32(o.bytes.len))
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  o = Names()
+  !o.add("a")
+  n = Names()
+  !n.add_after("é", ?o)
+  print(n.text(0))
+
+bomb "text slice ends field made", "slice of text at byte 1, inside a rune", release: true
+  # A constructor that gives the ends gives any.
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  n = Names(bytes: String("é"), ends: List([U32(1)]))
+  print(n.text(0))
+
+bomb "text slice ends field updated", "slice of text at byte 1, inside a rune", release: true
+  # An update that gives the text keeps the old ends.
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  n = Names()
+  !n.add("a")
+  m = Names(bytes: String("é"), ..+n)
+  print(m.text(0))
+
+bomb "text slice ends field swapped", "slice of text at byte 1, inside a rune", release: true
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    sub take_ends(!@, from: !List[U32])
+      _ = swap(!@ends, !from)
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  n = Names()
+  !n.add("é")
+  e = List[U32]([1])
+  !n.take_ends(!e)
+  print(n.text(0))
+
+bomb "text slice ends field write loop", "slice of text at byte 1, inside a rune", release: true
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    sub shift(!@)
+      for e in !@ends
+        e -= 1
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  n = Names()
+  !n.add("é")
+  !n.shift()
+  print(n.text(0))
+
+bomb "text slice ends field write view", "slice of text at byte 1, inside a rune", release: true
+  # A write view of the ends field, held and written through.
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  sub bump(e: !List[U32])
+    !e.push(1)
+
+  n = Names()
+  !n.add("é")
+  bump(!n.ends)
+  print(n.text(1))
+
+test "text slice ends field written meanwhile", "1", release: true
+  # A write of the object between the read of an end and the slice ends
+  # what the read proved.
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    fun first(!@) -> Int
+      end = Int(@ends[0])
+      !@add("b")
+      t = ?@bytes[..end] # keeps: slice end
+      t.len
+
+  n = Names()
+  !n.add("a")
+  print((!n).first())
+
+bomb "text slice ends field named conversion", "slice of text at byte 1, inside a rune", release: true
+  # A function named `U32` is no conversion: what it gives is no length.
+
+  fun U32(x: Int) -> U32
+    1
+
+  obj Names
+    bytes: String = String()
+    ends: List[U32] = List()
+
+    sub add(!@, s: ?String)
+      !@bytes.append(s)
+      !@ends.push(U32(@bytes.len))
+
+    fun text(?@, i: Int) -> ?String from @
+      ?@bytes[..Int(@ends[i])] # keeps: slice end
+
+  n = Names()
+  !n.add("é")
+  print(n.text(0))
