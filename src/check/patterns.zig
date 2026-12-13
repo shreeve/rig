@@ -810,14 +810,14 @@ pub fn checkPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Chec
                     if (sema.unwrapViews(self.ctx, scrutinee) == self.t().any_error_id) {
                         const set = try BuiltinCheck.resolveErrorName(self, name);
                         try self.ctx.recordType(pattern, set);
-                        if (!self.isPoison(set)) try recordCovered(self, try BuiltinCheck.errorArmKey(self, self.t().any_error_id, set, self.text(name)), null, self.startOf(pattern), cov);
+                        if (!self.isPoison(set)) try recordCovered(self, try BuiltinCheck.errorArmKey(self, self.t().any_error_id, set, try memberWord(self, set, self.text(name))), null, self.startOf(pattern), cov);
                         return;
                     }
                     if (!self.isPoison(scrutinee) and (try sema.lookupVariant(self.ctx, scrutinee, self.text(name))) == null) {
                         try reportMissingVariant(self, scrutinee, self.text(name), srcPos(name, 0));
                     }
                     try self.ctx.recordType(pattern, scrutinee);
-                    try recordCovered(self, self.text(name), null, self.startOf(pattern), cov);
+                    try recordCovered(self, if (self.isPoison(scrutinee)) self.text(name) else try memberWord(self, scrutinee, self.text(name)), null, self.startOf(pattern), cov);
                 },
                 // `:name`: one value of the program's symbols, which
                 // no set of arms covers.
@@ -1174,7 +1174,8 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
         return;
     };
     try self.ctx.recordType(pattern, set);
-    const key = if (several) try BuiltinCheck.errorArmKey(self, subject, set, vname) else vname;
+    const word = try memberWord(self, set, vname);
+    const key = if (several) try BuiltinCheck.errorArmKey(self, subject, set, word) else word;
     const resolved = (try sema.lookupVariant(self.ctx, set, vname)) orelse {
         try recordCovered(self, key, null, vpos, cov);
         try reportMissingVariant(self, scrutinee, vname, vpos);
@@ -1484,6 +1485,17 @@ pub fn bindsNothing(self: *Checker, pattern: Sexp) bool {
     return true;
 }
 
+/// `vname`, a member of `enum_ty` as written, or its new name where std
+/// renamed it exactly to one `enum_ty` has: the member a resolved fix
+/// reads it as (`reportMissingVariant`).
+fn memberWord(self: *Checker, enum_ty: TypeId, vname: []const u8) Error![]const u8 {
+    if ((try sema.lookupVariant(self.ctx, enum_ty, vname)) != null) return vname;
+    const decl = sema.nominalDecl(self.ctx, sema.unwrapViews(self.ctx, enum_ty)) orelse return vname;
+    const r = sema.stdRow(decl.ctx, decl.symbol().name, vname) orelse return vname;
+    if (r.kind != .exact or r.shape != .rename or (try sema.lookupVariant(self.ctx, enum_ty, r.new)) == null) return vname;
+    return r.new;
+}
+
 pub fn reportMissingVariant(self: *Checker, enum_ty: TypeId, vname: []const u8, pos: u32) Error!void {
     if (sema.unwrapViews(self.ctx, enum_ty) == self.t().symbol_id) {
         return self.err(pos, "`.{s}` is an enum variant, and a `Symbol` is expected; a symbol is written `:{s}`", .{ vname, vname });
@@ -1497,6 +1509,10 @@ pub fn reportMissingVariant(self: *Checker, enum_ty: TypeId, vname: []const u8, 
     const sym = decl.symbol();
     if (sym.fields == null) return;
     const row = sema.stdRow(decl.ctx, sym.name, vname);
+    // A member std renamed exactly, to one the set has, is read as it.
+    if (row) |r| if (r.kind == .exact and r.shape == .rename and (try sema.lookupVariant(self.ctx, enum_ty, r.new)) != null) {
+        return self.errFixed(pos, r, "no variant `{s}` on enum `{s}`{s}", .{ vname, try self.tyName(sema.unwrapViews(self.ctx, enum_ty)), r.says });
+    };
     try self.errFix(pos, row, "no variant `{s}` on enum `{s}`{s}", .{ vname, try self.tyName(sema.unwrapViews(self.ctx, enum_ty)), if (row) |r| r.says else "" });
     try noteDeclaredAt(self, decl);
 }

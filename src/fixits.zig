@@ -646,6 +646,17 @@ pub const rows = [_]Row{
     .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
     // An integer written as text in a base is a template's format spec.
     .{ .id = "text.format_int", .kind = .exact, .site = .member, .module = "std.text", .old = "format_int", .shape = .spec, .says = "; a template writes an integer in a base by a format spec in its slot: `` `{n:x}` `` for base 16 (`X` upper case), `o` for 8, `b` for 2, and no spec for 10" },
+    // 0.7: std's error members renamed, and crypto's two sets folded into
+    // one, `crypto.Error` (0.6 decision 6).
+    exact("text.ParseError.overflow", .member, "std.text", "ParseError", "overflow", "range", "; it is `range`: the value is beyond the type's range"),
+    exact("file.Error.exists", .member, "std.file", "Error", "exists", "already_exists", "; it is `already_exists`"),
+    exact("net.Error.address", .member, "std.net", "Error", "address", "invalid", "; it is `invalid`: the address does not parse"),
+    exact("crypto.Forged", .member, "std.crypto", "", "Forged", "Error", "; it is `{alias}.Error`, whose member `forged` a message that fails to open gives"),
+    exact("crypto.Error.tag", .member, "std.crypto", "Error", "tag", "forged", "; a message that fails to open is `forged`"),
+    // A constant of a type, called as a function: `Float.nan()`, read
+    // `Float.nan` (0.6 decision 9). Its fix deletes the parentheses.
+    .{ .id = "constant.call", .kind = .exact, .site = .computed, .shape = .edit, .says = "; it is read with no call: `{self}.{old}`" },
+    suggest("x25519.KeyError", .member, "std.crypto.x25519", "", "KeyError", "; it is std.crypto's `Error`: a peer's key of low order is `crypto.Error.low_order`, with `use std.crypto`"),
 };
 
 test "a row's text is filled in from its site and its own spellings" {
