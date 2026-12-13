@@ -278,7 +278,7 @@ bomb "bigint base one panics", "BigInt.parse: the base is not 0 or between 2 and
 
   print(String(bigint.BigInt.parse("0", base: 1) catch bigint.BigInt(0)))
 
-fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; it is `math.pow(x, y)`, which takes Floats", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
+fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; it is `math.pow(x, y)`, which takes Floats", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `Float(a)`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
   # Each name the standard library gave up for 0.3.0 is rejected with the
   # one that replaced it (tools/migrate-std-0.3.py rewrites most).
 
@@ -289,7 +289,7 @@ fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `js
   print(e.error, e.error_pos, json.error_name(e.error))
   print(text.compare("a", "b"), math.math(2.0, 3.0))
   a = bigint.BigInt(1)
-  print(a.compare(a.clone()), a.equals(a.clone()), a.to_f64())
+  print(a.compare(+a), a.equals(+a), a.to_f64())
   _ = json.parse("[") catch |err|
     match err
       .bad(kind, at) => print(at)
@@ -302,11 +302,11 @@ fail "std.iter is gone", "the standard library has no module `iter`; a chain cou
   print(1)
 
 fail "bigint fields are private", "4:12: only the standard library's module `std.bigint` can construct `std.bigint.BigInt`: its fields `neg`, `limbs` are private; make one with its `pub` functions", "5:9: field `neg` of `std.bigint.BigInt` is private to the standard library's module `std.bigint`", errors: 2
-  # A BigInt is made by `parse` and `from_int`: it has no fields to read or set.
+  # A BigInt is made by `parse` and a type call: it has no fields to read or set.
 
   a = bigint.BigInt(1)
   c = bigint.BigInt(neg: false, limbs: List())
-  print(a.neg, c.text())
+  print(a.neg, c)
 
 test "bigint compares, orders, and keys a Map", '''
   true false true true
@@ -842,12 +842,12 @@ test "bigint to f64", '''
 
 fail "bigint use after move", "7:7: use of `a` after move", errors: 1
   # A BigInt owns its limbs, so `<x` moves it, and a BigInt moved away
-  # cannot be read; `clone` makes a second one.
+  # cannot be read; `+a` makes a second one.
 
   a = bigint.BigInt(1)
-  b = a.clone()
+  b = +a
   c = <a
-  print(a.text(), b.text(), c.text())
+  print(a, b, c)
 
 test "enum order generic", '''
   .small .medium

@@ -775,7 +775,7 @@ sub main()
 | count across tasks | `*Cell(0)`, `!c.add(1)` |
 | share larger state | `*Actor(x)`, `!a.method()` |
 | share what never changes | `*Frozen(x)`, `+f` to any task |
-| fill one map from many tasks | `shared.Map[K, V].new()`, `!m.ensure(k, v)` |
+| fill one map from many tasks | `*shared.Map[K, V]()`, `!m.ensure(k, v)` |
 | pass values along | `*Chan[T](n)`, `!ch.send(<v)!`, `!ch.recv()!`, `task.select` |
 | stop a bug at a boundary | `task.isolate(f)`, `*Actor.supervised(make)` |
 | stop a task | `<t.cancel()` |

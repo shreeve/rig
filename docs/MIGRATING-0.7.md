@@ -302,6 +302,19 @@ script gives every fix.
 | `!r.next()` (std.random) | `!r.u64()` | exact |
 | `d.times(n)` (a `Duration`) | `d.mul(n)` | exact |
 | `blake2s.Hasher`'s `add` and `done` | `update` and `finalize` | exact |
+| `Map[K, V].new()`, `Map[K, V].new(capacity: n)`, the same of a `Set` | `Map[K, V]()`, `Map[K, V](capacity: n)`: a type call | exact |
+| `shared.Map[K, V].new(capacity: n)` | `*shared.Map[K, V](capacity: n)`, the type call under the `*` that makes the handle | exact |
+| `text.parse_bool(s)` | `Bool.parse(s)`, with no `use` | exact |
+| `utf8.rune_size(s, i)` | `utf8.rune_at(s, i).len`, which is 1 for a bad byte and 0 at `s.len`, where `rune_size` gave `none` | exact |
+| `!s.batch(on)` on a `net.Stream` or `net.Writer` | `!s.set_no_delay(not on)` | exact |
+| `http.text(s)`, `http.json(s)`, `http.html(s)`, `http.status(c, s)` with a view or a literal | an owned String: `http.json(+s)`, `http.text(String("ok"))` | exact |
+| `l.port()` where an `Int` is expected | `Int(l.port())`: the port is a `U16` | exact |
+| `bigint.from_int(n)`, `bigint.BigInt.from_int(n)` | `bigint.BigInt(n)` | exact |
+| `a.to_float()`, `a.clone()`, `a.text()` of a BigInt | `Float(a)`, `+a`, `String(a)` (a BigInt prints in base 10) | exact |
+
+`if text.cut(x, "sep") as c` whose block reads only `c.before` and
+`c.after` is exact: it becomes `if x.split_once("sep") as before,
+after`; any other use of `text.cut` stays a suggestion.
 
 `split_once` panics on an empty separator, where `text.cut(s, "")` gave
 `""` and `s`. A binding of its two results names both; one the body

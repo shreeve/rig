@@ -289,7 +289,7 @@ cannot change while the view lives:
 ```rig reject
 
 sub main()
-  units = Map[?String, Int].new()
+  units = Map[?String, Int]()
   !units.put("ada", 5)
   top = ?units.get("ada")
   !units.put("bob", 5)
@@ -508,7 +508,7 @@ sub main()!
 
 `bigint.BigInt.parse` fails with `ParseError.invalid` on text that is
 not a number, and `catch` gives a fallback. A `BigInt` owns its limbs on the
-heap, so it moves, and `n.clone()` makes the second one that `best` keeps.
+heap, so it moves, and `+n` makes the second one that `best` keeps.
 A BigInt compares by value with `==` and `<`, as a number does, and
 `bit_len` counts the bits of the magnitude.
 
@@ -658,7 +658,7 @@ the mark and the error says what to write:
 ```rig reject
 
 sub main()
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   m.put(String("ada"), 1)
 ```
 

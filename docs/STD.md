@@ -179,30 +179,33 @@ none
 `BigInt` is an integer of any size, written in Rig: a sign and a
 magnitude of 64-bit limbs on the heap, kept normalized, so zero has no
 limbs and is never negative. A BigInt owns its limbs, so it moves
-(`b = <a`) and `clone` makes a second one. Its fields are private: a
-BigInt is made by `parse` or `from_int`, or by an operation on others.
+(`b = <a`) and `+a` makes a second one. Its fields are private: a
+BigInt is made by `parse` or a type call, `bigint.BigInt(n)`, or by an
+operation on others.
 
 Every operation that makes a BigInt allocates one List for its limbs,
 sized before they are filled, but none for a result of zero, and `pow`
-one more List of the result's size while it works. `text` allocates the String it returns,
+one more List of the result's size while it works. Printing one,
+`print(a)` or `String(a)`, allocates the String of its digits,
 and for a number of more than 8 limbs (about 154 digits) a copy of the
 limbs to divide and a List of the 19-digit groups. `==`, `<` and its
-kin, `order`, hashing, `sign`, `bit_len`, and `to_float` only read, and
+kin, `order`, hashing, `sign`, `bit_len`, and `Float(a)` only read, and
 allocate nothing.
 
-A BigInt provides `Eq`, `Ord`, and `Hash` ([SPEC, Own
+A BigInt provides `Eq`, `Ord`, `Hash`, and `Print` ([SPEC, Own
 meanings](../SPEC.md#own-meanings)): `==` compares two by value, `<`,
 `a.order(?b)`, and `sort` order them by value, and a `Map` or a `Set`
 keys on one. Each compares the signs first, then the limb counts, and
 walks the limbs only when both agree, as `==` of two Strings walks
-their bytes.
+their bytes. It prints in base 10, with a `-` when it is negative and
+no leading zeros.
 
 | Member | Result |
 |---|---|
 | `bigint.BigInt.parse(s: ?String, base: Int = 10) -> BigInt!` | the integer `s` writes in base `base`, or `ParseError.invalid`; base 0 reads a prefix; panics unless `base` is 0 or from 2 to 36 |
-| `bigint.from_int(n: Int) -> BigInt` | `n` as a BigInt |
-| `a.text() -> String` | the number in base 10: a `-` when it is negative, no leading zeros |
-| `a.clone() -> BigInt` | a second BigInt of the same value |
+| `bigint.BigInt(n: Int) -> BigInt` | `n` as a BigInt |
+| `String(a)`, `print(a)` | the number in base 10: a `-` when it is negative, no leading zeros |
+| `+a` | a second BigInt of the same value |
 | `a == b`, `a < b`, `a.order(?b) -> Order` | whether the two are equal; their order by value, `.less`, `.equal`, or `.greater` |
 | `a.sign() -> Int` | -1, 0, or 1 |
 | `a.bit_len() -> Int` | the bits of the magnitude: 0 for zero, 64 for 2^63 |
@@ -210,7 +213,7 @@ their bytes.
 | `a.shl(n: Int) -> BigInt` | `a` times 2^n; panics when `n` is negative |
 | `a.shr(n: Int) -> BigInt` | `a` divided by 2^n, rounded toward minus infinity as `>>` rounds, so -1 at the least for a negative number; panics when `n` is negative |
 | `a.pow(e: Int) -> BigInt` | `a` to the power `e`, 1 when `e` is 0; panics when `e` is negative |
-| `a.to_float() -> Float` | the nearest `Float`, ties to even, and infinite past the largest |
+| `Float(a)` | the nearest `Float`, ties to even, and infinite past the largest |
 
 `parse` reads Go's `Int.SetString` syntax: an optional sign, then
 digits in `base`, upper or lower case. Base 0 reads the base from a
@@ -1578,7 +1581,7 @@ count is not atomic.
 
 | Member | Signature | Ownership |
 |---|---|---|
-| `shared.Map[K, V].new(capacity: n)` | `pub fun new(capacity: Int = 0) -> *Map[K, V]` | an empty map behind a new handle, with room for `n` entries before a shard grows |
+| `*shared.Map[K, V]()`, `*shared.Map[K, V](capacity: n)` | a type call under `*` | an empty map behind a new handle, with room for `n` entries before a shard grows |
 | `m.get(k)` | `pub fun get(?@, k: ?K) -> (?V)? from @` | the value of `k`, viewed where the map holds it, or `none` |
 | `m.contains(k)` | `pub fun contains(?@, k: ?K) -> Bool` | whether the map holds `k` |
 | `(!m).put_if_absent(k, v)` | `pub fun put_if_absent(!@, k: K, v: V) -> Bool` | put `v` under `k` only when `k` is new: true if it did; otherwise `k` and `v` are dropped |
@@ -2328,7 +2331,7 @@ a Set.
 
 | Member | Signature | Ownership |
 |---|---|---|
-| `Map[K, V]()`, `Map[K, V].new(capacity: n)` | `fun new(capacity: Int = 0) -> Map[K, V]` | an empty Map, which allocates nothing until the first `put`, or with room for `n` entries |
+| `Map[K, V]()`, `Map[K, V](capacity: n)` | a type call | an empty Map, which allocates nothing until the first `put`, or with room for `n` entries |
 | `!m.reserve(n)` | `sub reserve(!@, n: Int)` | makes room for `n` more entries at once, sizing the entries and the table for them rather than growing as they are put |
 | `m.len` | `pub ?len: Int` | the number of entries: a field any code reads and only the Map's own methods write |
 | `m.contains(k)` | `fun contains(?@, k: ?K) -> Bool` | reads |
@@ -2349,7 +2352,7 @@ a Set.
 | `!m.update(f)` | `sub update(!@, f: ?sub(?K, !V))` | writes each value in place; keys stay read-only. `f` could store the key's view in the value, so a `V` that can hold it is refused, whatever `f` does ([SPEC "Generic bodies"](../SPEC.md#generic-bodies)): use a `V` that owns what it holds, or walk `items` |
 | `!m.retain(f)` | `sub retain(!@, f: ?fun(?K, !V) -> Bool)` | keeps the entries `f` is true for, in order; `f` reads each key and may write its value, in order, and cannot reach `m`; an entry it rejects is dropped then. A `V` that can hold the key's view is refused, as for `update` |
 
-`Set[K]` has `Set[K]()` and `new(capacity: n)`, `reserve(n)`,
+`Set[K]` has `Set[K]()` and `Set[K](capacity: n)`, `reserve(n)`,
 the field `len`, `contains(k: ?K)`, `(!s).add(k: K) -> Bool` (true when `k`
 is new; otherwise `k` is dropped), `!s.remove(k: ?K) -> Bool` (true when
 it held `k`, which is dropped),
@@ -2492,7 +2495,7 @@ changed while it lives:
 ```rig reject
 
 sub main()
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   !m.put(String("a"), 1)
   r = ?m.get("a")
   !m.put(String("b"), 2)
@@ -2526,7 +2529,7 @@ A key needs `.hash()`, which a `Float` does not have:
 ```rig reject
 
 sub main()
-  m = Map[Float, Int].new()
+  m = Map[Float, Int]()
   print(m.len)
 ```
 
