@@ -41,7 +41,6 @@ const FlowCheck = @import("flow.zig");
 const PatternCheck = @import("patterns.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
-const fixits = @import("../fixits.zig");
 
 /// Whether `part`, of type `part_ty`, an argument of the task `call`
 /// or its method's self (taken as `as_self` says), may go to the task
