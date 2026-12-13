@@ -530,8 +530,8 @@ const Pass = struct {
     /// only for an ASCII byte (`fnAscii`), by `pos << 1 | want`.
     fns: ?*const std.AutoHashMapUnmanaged(u32, Sexp) = null,
     fn_ascii: std.AutoHashMapUnmanaged(u64, bool) = .empty,
-    /// Whether the body being walked slices a binding (`slicesName`), so
-    /// the walk finds rune boundaries.
+    /// Whether the body being walked may slice (`slicesText`), so the
+    /// walk finds rune boundaries.
     runes_on: bool = false,
 
     // ------------------------------------------------------------------
@@ -1078,11 +1078,17 @@ const Pass = struct {
         return out;
     }
 
-    /// Whether `e` holds a slice of a binding, `s[a..b]`.
-    fn slicesName(e: Sexp) bool {
-        if (e != .list) return false;
-        if (e.isKind(.index) and ir.Index.object(e) == .src and ir.Index.index(e).isKind(.@"..")) return true;
-        for (e.items()) |c| if (slicesName(c)) return true;
+    /// Whether source `text` may hold a slice, `[a..b]`: a `..` between
+    /// a `[` and the `]` or line end after it. Read as text, a byte search
+    /// far cheaper than a walk of the tree, and it may say yes of a range
+    /// in brackets.
+    fn slicesText(text: []const u8) bool {
+        var at: usize = 0;
+        while (std.mem.indexOfScalarPos(u8, text, at, '[')) |open| {
+            const close = std.mem.indexOfAnyPos(u8, text, open + 1, "]\n") orelse text.len;
+            if (std.mem.indexOf(u8, text[open + 1 .. close], "..") != null) return true;
+            at = close;
+        }
         return false;
     }
 
@@ -1649,8 +1655,11 @@ const Pass = struct {
         // inside the closure's own declaration.
         p.flags_on = !owner.isKind(.lambda);
         p.depth = 0;
-        // Rune boundaries are found only for a body that slices a binding.
-        p.runes_on = slicesName(body);
+        // Rune boundaries are found only for a body that may slice text
+        // whose ends are tested: not the standard library's, whose slices
+        // are its own algorithms' (`Emitter.emitSlice`).
+        const span = p.ctx.span(body);
+        p.runes_on = !p.ctx.is_std and slicesText(p.source()[span.start..span.end]);
         var fresh: State = .{};
         if (body.isKind(.block)) return p.walkBlock(f.body, &fresh, true);
         try p.walkStmt(p.shapeOf(f.body, body), &fresh);
@@ -1981,6 +1990,11 @@ const Pass = struct {
             var t = try head.clone(p.a);
             try p.walkCond(ir.While.cond(node), &t);
             try p.walkBranch(body, &t);
+            // Where the next iteration starts: met only when it is read.
+            if (step == null and assumed.items.len == 0) {
+                p.loops.shrinkRetainingCapacity(frame);
+                break;
+            }
             var back = try State.meet(p.a, &t, &p.loops.items[frame].step_in);
             if (step) |r| try p.walkUnit(p.region(r).node, .step, &back);
             p.loops.shrinkRetainingCapacity(frame);
