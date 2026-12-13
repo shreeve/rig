@@ -104,7 +104,7 @@ pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Che
         try self.errAt(cond, "a postfix guard's condition binds no names; write an `if` block", .{});
     }
     const saved_as_if = self.expect.as_if;
-    self.expect.as_if = if (position == .statement and isBlockIf(self, node) and cond.isKind(.as)) node else .nil;
+    self.expect.as_if = if (cond.isKind(.as) and position == .statement and isBlockIf(self, node)) node else .nil;
     try checkCondition(self, cond);
     self.expect.as_if = saved_as_if;
     self.expect.plain_cond = saved_plain;

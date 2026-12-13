@@ -5450,7 +5450,14 @@ pub const Parser = struct {
         while (callee.isKind(.index) or callee.isKind(.inst)) callee = callee.items()[1];
         if (callee.isKind(.member)) callee = ir.Member.name(callee);
         if (callee != .src or isHiddenLeaf(callee)) return false;
-        const name = leafText(self.base.source, callee.src);
+        // Most calls are a method's or a function's, lower case: a
+        // source leaf whose first byte starts no maker's name is none.
+        const leaf = callee.src;
+        if (leaf.id < named_id_base and leaf.pos < self.base.source.len) switch (self.base.source[leaf.pos]) {
+            'F', 'M', 'S', 'B' => {},
+            else => return false,
+        };
+        const name = leafText(self.base.source, leaf);
         const args = ir.Call.args(node);
         if (std.mem.eql(u8, name, "Float")) return args.len == 1 and !(args[0] == .src and std.ascii.isDigit(leafText(self.base.source, args[0].src)[0]));
         return std.mem.eql(u8, name, "Map") or std.mem.eql(u8, name, "Set") or std.mem.eql(u8, name, "BigInt");

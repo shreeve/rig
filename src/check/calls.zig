@@ -240,9 +240,16 @@ fn makerNamed(module: []const u8, owner: []const u8, name: []const u8) ?*const M
 /// through: `capacity: n` for a map or a set (none at all for a shared
 /// map), one number for a BigInt. Null for a construction of fields.
 fn typeCallMaker(self: *Checker, fo: Checker.ForeignFields, sym_id: SymbolId, args: []const Sexp) ?*const Maker {
+    // Only `Map`, `Set`, and `BigInt` have one: most types pass here.
+    const tname = fo.ctx.symbols.items[sym_id].name;
+    switch (tname.len) {
+        3 => if (tname[0] != 'M' and tname[0] != 'S') return null,
+        6 => if (tname[0] != 'B') return null,
+        else => return null,
+    }
     const foreign = self.ctx.foreign_semas.get(fo.module_id) orelse return null;
     if (!foreign.is_std) return null;
-    const m = makerNamed(foreign.name, fo.ctx.symbols.items[sym_id].name, "") orelse return null;
+    const m = makerNamed(foreign.name, tname, "") orelse return null;
     if (std.mem.eql(u8, m.name, "new")) {
         if (args.len == 0) return if (m.empty) m else null;
         if (args.len != 1 or !args[0].isKind(.kwarg)) return null;
@@ -275,6 +282,16 @@ fn makerCall(self: *Checker, call: Sexp, name: []const u8, conversion: bool, uns
     for (self.maker_calls.items) |c| if (c.node == id) return self.t().unknown_id;
     try self.maker_calls.append(self.ctx.allocator, .{ .node = id, .name = name, .conversion = conversion, .unshare = unshare });
     return self.t().unknown_id;
+}
+
+/// Whether `name` may be a maker's (`makers`): its length and first
+/// byte, so the common method passes at once.
+inline fn mayNameMaker(name: []const u8) bool {
+    return switch (name.len) {
+        3 => name[0] == 'n',
+        8 => name[0] == 'f' or name[0] == 't',
+        else => false,
+    };
 }
 
 /// A maker of std's (`makers`) called by name at `pos`, as 0.6 wrote it:
@@ -320,7 +337,7 @@ fn makerSpelled(self: *Checker, owner: sema.Symbol, name: []const u8, module: ?u
 /// `owner` is the type's symbol: in module `module` (an imported
 /// type), or here (a proxy stands for another module's generic type).
 pub fn checkVisible(self: *Checker, f: Field, owner: sema.Symbol, module: ?u32, pos: u32) Error!void {
-    if (f.is_method) try makerSpelled(self, owner, f.name, module, pos);
+    if (f.is_method and mayNameMaker(f.name)) try makerSpelled(self, owner, f.name, module, pos);
     if (f.is_pub or f.is_variant) return;
     const m = module orelse return;
     if (m == self.ctx.module_id) return;
@@ -4957,7 +4974,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (StdFormCheck.symbolNamed(self, obj)) return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.symbolTypeCall(self, callee, method, pos, args, ct));
     // `Bool.parse(s)`: a function std's prelude declares on `Bool`, when
     // no name of the program's own is `Bool`.
-    if (obj == .src and ct == null and std.mem.eql(u8, self.text(obj), "Bool") and lookupQuiet(self, obj) == null) if (try preludeFunction(self, callee, .bool, method, pos, args)) |ty| return ty;
+    if (ct == null and obj == .src and (obj.src.len == 4 or rig.isNamedLeaf(obj)) and std.mem.eql(u8, self.text(obj), "Bool") and lookupQuiet(self, obj) == null) if (try preludeFunction(self, callee, .bool, method, pos, args)) |ty| return ty;
     if (try ViewCheck.numberType(self, obj)) |nty| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.numberTypeCall(self, callee, obj, nty, method, pos, args, ct));
     if (try StdFormCheck.apiNamedCallee(self, obj)) |ref| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.apiNameCall(self, ref, sourceText(self, obj), method, pos, args, ct));
     if (try namedType(self, obj)) |nt| {
