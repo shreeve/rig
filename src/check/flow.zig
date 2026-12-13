@@ -1193,11 +1193,14 @@ fn byteLoop(self: *Checker, shown: []const u8) Error!?struct { edits: []const di
     const stmts = ir.Block.stmts(body);
     if (stmts.len == 0) return null;
     const src = self.ctx.source;
-    const first = self.ctx.span(stmts[0]).start;
-    var line = first;
+    // The body's first line, whose statement may start with a sigil the
+    // statement's span leaves out (`!buf.add(...)`).
+    var line = self.ctx.span(stmts[0]).start;
     while (line > 0 and src[line - 1] != '\n') line -= 1;
+    var first = line;
+    while (first < src.len and src[first] == ' ') first += 1;
+    if (first == line or line <= self.ctx.span(ir.For.source(node)).end) return null;
     const indent = src[line..first];
-    for (indent) |c| if (c != ' ') return null;
     const a = self.ctx.arena.allocator();
     const k = ir.For.index(node);
     // An index named `_` is read now, so it gets a name.

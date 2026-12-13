@@ -780,6 +780,7 @@ const Pass = struct {
         if (p.intLocal(e)) |i| return .{ .sym = .{ .i = i, .k = 0 } };
         if (p.plusConst(e, true)) |pc| return if (pc.c <= max_k) .{ .sym = .{ .i = pc.i, .k = pc.c } } else null;
         if (p.textLen(e)) |x| return .{ .len_of = x };
+        if (!e.isKind(.@"+") and !e.isKind(.@"-")) return null;
         if (p.ctx.typeOf(e) != p.ctx.types.int_id) return null;
         const l = ir.get(e, .left);
         const r = ir.get(e, .right);
