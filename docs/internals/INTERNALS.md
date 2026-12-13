@@ -4561,7 +4561,14 @@ its views), and as stored in each parameter the body stores such a value
 in, past that parameter itself (`noteGenericStore`). A store into what a
 parameter leads to whose type holds a type parameter records the loans
 of the parameters it carries as stored there, through the write views a
-local holds (`genericStoreIn`), but takes no loan. This is coarser than
+local holds (`genericStoreIn`), but takes no loan; one into a value of
+the body's records them as reaching a type parameter's value
+(`taintLoans`), as a closure's making does when it stores what one
+capture views in a local another captures as a write view (`f = |!l,
++u| !l.push(u[0])`). tools/generic-diff.py (test/cli/generic_diff.sh)
+checks the whole: each generic function and object of test/rig's cases,
+copied with its type parameters written as a view, may be refused only
+where the generic one is, or its callers at that instance are. This is coarser than
 a loan: one read of a `[]T` parameter's element counts it as returned
 wherever the body returns a `T`, and as stored wherever it stores one.
 A type parameter whose bounds give `Owned` is left out

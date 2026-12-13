@@ -834,6 +834,51 @@ fail "closure stores through a captured write view by a method, kept", "12:2: ca
   <x
   print(d[1])
 
+fail "closure stores through a captured write view of a local", "10:3: `push` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", "16:3: `index` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", "25:3: `field` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", "33:3: `nested` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", "41:3: `hop` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", errors: 5
+  # Why: the closure stores what `u` views in the local it captures as a
+  # write view, so the local holds it after the call, and what the body
+  # stores from it in `d` keeps `u`, as for a `?String` local.
+  # From: the #1477 recheck 4's q4; its twins at a `?String` and with no
+  # closure are refused alike (tools/generic-diff.py).
+  sub push[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    l = List[T]()
+    f = |!l, +u| !l.push(u[0])
+    f()
+    !d.fill(l[0])
+
+  sub index[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    l = [s[0], s[0]]
+    f = |!l, +u| l[0] = u[0]
+    f()
+    d[0] = l[0]
+
+  obj Box[T: Copy]
+    v: T
+
+  sub field[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    b = Box(v: s[0])
+    f = |!b, +u| b.v = u[0]
+    f()
+    d[0] = b.v
+
+  sub nested[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    l = List[T]()
+    f = |!l, +u|
+      h = |!l, +u| !l.push(u[0])
+      h()
+    f()
+    !d.fill(l[0])
+
+  sub hop[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    l = List[T]()
+    m = ?u
+    w = !l
+    f = |!w, +m| !w.push(m[0])
+    f()
+    !d.fill(l[0])
+
+  pass
+
 test "a function value held behind a read view views nothing", "2 2"
   # `Prog.hook` is a function value, a named function's address, which
   # holds nothing (Core §7), so a `?Prog` self holds views no part of a
