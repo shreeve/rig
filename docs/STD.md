@@ -3255,9 +3255,11 @@ TextError.utf8
 ```
 
 Besides `add`, it takes two methods for building binary text: `!t.reserve(n)`
-makes room for `n` more bytes without changing the length, and
-`!t.push[T, e](v)` appends the bytes of the integer `v` in byte order `e`
-in one write, as `bytes.read[T, e](at)` reads them back.
+makes room for `n` more bytes without changing the length, and, in
+`raw`, where code keeps the String UTF-8 itself, `!t.push[T, e](v)`
+appends the bytes of the integer `v` in byte order `e` in one write, as
+`bytes.read[T, e](at)` reads them back (outside `raw` a `push` is
+rejected: bytes go in a `List[U8]`).
 `!t.push(v, keep: k)` appends only the first `k` bytes of a `Simd[U8, n]`
 (or `!t.push[T, e](w, keep: k)` of an integer's bytes), `0 <= k <= n`:
 it stores the whole block after the length in one write, and keeps `k`
@@ -3268,8 +3270,9 @@ bytes, so text is copied a block at a time while it is scanned
 sub main()
   t = String()
   !t.reserve(8)
-  !t.push[U32, .big](0x52696721)
-  !t.push[U16, .little](0x2121)
+  raw
+    !t.push[U32, .big](0x52696721)
+    !t.push[U16, .little](0x2121)
   print(t, t.len)
 ```
 

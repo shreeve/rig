@@ -119,6 +119,33 @@ const Upto = struct { d: SymbolId, name: []const u8, hi: u64 };
 /// `n == s.len`.
 const Eq = struct { n: SymbolId, s: Place };
 
+/// Where a slice of text may start or end, as the pass names it
+/// (`Pass.atOf`); every binding is an own one.
+const At = union(enum) {
+    /// `i + k` of an `Int` binding `i`.
+    sym: struct { i: SymbolId, k: u64 },
+    /// `i + x.len` of an `Int` binding `i` and text `x`.
+    sym_len: struct { i: SymbolId, x: SymbolId },
+    /// `p.len` of text `p`.
+    len_of: SymbolId,
+    /// `s.len - c` of the text sliced.
+    len_less: u64,
+    /// `s.len - x.len` of the text sliced and text `x`.
+    len_less_len: SymbolId,
+    /// A literal.
+    lit: u64,
+};
+
+/// `at` is a rune boundary of text `s`, an own `?String` or `Static`
+/// binding (0.7 item 17): a rune of `s` starts there, or it is outside
+/// `0..s.len`, where a slice's bounds test fails first. `s` is
+/// `any_text` for a boundary of all text, 0.
+const Rune = struct { at: At, s: SymbolId };
+const any_text: SymbolId = std.math.maxInt(SymbolId);
+
+/// `c == s[at]`, of a `U8` binding `c` and text `s`.
+const ByteOf = struct { c: SymbolId, at: At, s: SymbolId };
+
 const Fact = union(enum) {
     nonneg: SymbolId,
     zero: SymbolId,
@@ -127,6 +154,8 @@ const Fact = union(enum) {
     eq: Eq,
     upto: Upto,
     nonempty: Place,
+    rune: Rune,
+    byte: ByteOf,
 };
 
 /// A mask `m` of `e & m` (`Pass.maskOf`): an own `Int` binding, or `s.len
@@ -239,7 +268,7 @@ const State = struct {
     /// it added anything.
     fn put(st: *State, a: std.mem.Allocator, fact: Fact, flag: NodeKey) std.mem.Allocator.Error!bool {
         switch (fact) {
-            .nonneg, .zero, .fits, .eq, .nonempty => if (st.holds(fact, flag)) return false,
+            .nonneg, .zero, .fits, .eq, .nonempty, .rune, .byte => if (st.holds(fact, flag)) return false,
             .upto => |nu| for (st.facts.items) |*e| if (e.flag == flag and e.fact == .upto and sameUpto(e.fact.upto, nu.d, nu.name)) {
                 if (nu.hi >= e.fact.upto.hi) return false;
                 e.fact.upto.hi = nu.hi;
@@ -373,6 +402,18 @@ const Kills = struct {
             .eq => |e| k.effectOn(e.n) != null or k.movesLen(e.s),
             .upto => |u| k.effectOn(u.d) != null,
             .nonempty => |s| k.movesLen(s),
+            .rune => |r| (r.s != any_text and k.effectOn(r.s) != null) or k.movesAt(r.at),
+            .byte => |b| k.effectOn(b.c) != null or k.effectOn(b.s) != null or k.movesAt(b.at),
+        };
+    }
+
+    /// Whether a write in `k` may change where `at` is.
+    fn movesAt(k: *const Kills, at: At) bool {
+        return switch (at) {
+            .sym => |x| k.effectOn(x.i) != null,
+            .sym_len => |x| k.effectOn(x.i) != null or k.effectOn(x.x) != null,
+            .len_of, .len_less_len => |x| k.effectOn(x) != null,
+            .len_less, .lit => false,
         };
     }
 
@@ -484,6 +525,11 @@ const Pass = struct {
     /// Whether the body being walked may make flags: a function's, not a
     /// closure's.
     flags_on: bool = false,
+    /// Each function of the module, by where its name is declared
+    /// (`Summaries.fns`), and whether one of a `U8` gives true, or false,
+    /// only for an ASCII byte (`fnAscii`), by `pos << 1 | want`.
+    fns: ?*const std.AutoHashMapUnmanaged(u32, Sexp) = null,
+    fn_ascii: std.AutoHashMapUnmanaged(u64, bool) = .empty,
 
     // ------------------------------------------------------------------
     // Subjects and bounds (positive lists)
@@ -690,6 +736,381 @@ const Pass = struct {
         const s = (try p.lenPlace(obj)) orelse return null;
         if (s.list) return null;
         return .{ .callee = callee, .i = i, .s = s, .width = width };
+    }
+
+    // ------------------------------------------------------------------
+    // Rune boundaries of text (0.7 item 17)
+    // ------------------------------------------------------------------
+
+    /// `s`, text a `Rune` may be about: an own `?String` or `Static`
+    /// binding, whose bytes nothing changes while it names them.
+    fn textLocal(p: *const Pass, e: Sexp) ?SymbolId {
+        if (e != .src) return null;
+        const sym = p.ctx.symbolOf(e) orelse return null;
+        if (!p.ownBinding(sym)) return null;
+        return switch (p.ctx.types.get(p.ctx.symbols.items[sym].ty)) {
+            .string_view, .static => sym,
+            else => null,
+        };
+    }
+
+    /// `c` of a `ByteOf`: an own `U8` binding.
+    fn byteLocal(p: *const Pass, e: Sexp) ?SymbolId {
+        if (e != .src) return null;
+        const sym = p.ctx.symbolOf(e) orelse return null;
+        if (!p.ownBinding(sym)) return null;
+        return switch (p.ctx.types.get(p.ctx.symbols.items[sym].ty)) {
+            .int => |info| if (info.width() == 8 and !info.signed) sym else null,
+            else => null,
+        };
+    }
+
+    /// `x.len` of text `x`.
+    fn textLen(p: *const Pass, e: Sexp) ?SymbolId {
+        if (!e.isKind(.member)) return null;
+        const name = sema.identAt(p.source(), ir.Member.name(e)) orelse return null;
+        if (!std.mem.eql(u8, name, "len")) return null;
+        return p.textLocal(ir.Member.object(e));
+    }
+
+    /// Where `e`, an end of a slice of text `s` or an index into it, is,
+    /// as a `Rune` names it.
+    fn atOf(p: *const Pass, e: Sexp, s: SymbolId) ?At {
+        if (p.intLiteral(e)) |c| return if (c <= max_k) .{ .lit = c } else null;
+        if (p.intLocal(e)) |i| return .{ .sym = .{ .i = i, .k = 0 } };
+        if (p.plusConst(e, true)) |pc| return if (pc.c <= max_k) .{ .sym = .{ .i = pc.i, .k = pc.c } } else null;
+        if (p.textLen(e)) |x| return .{ .len_of = x };
+        if (p.ctx.typeOf(e) != p.ctx.types.int_id) return null;
+        const l = ir.get(e, .left);
+        const r = ir.get(e, .right);
+        if (e.isKind(.@"+")) {
+            if (p.intLocal(l)) |i| if (p.textLen(r)) |x| return .{ .sym_len = .{ .i = i, .x = x } };
+            if (p.intLocal(r)) |i| if (p.textLen(l)) |x| return .{ .sym_len = .{ .i = i, .x = x } };
+            return null;
+        }
+        if (e.isKind(.@"-") and p.textLen(l) == s) {
+            if (p.intLiteral(r)) |c| return if (c <= max_k) .{ .len_less = c } else null;
+            if (p.textLen(r)) |x| return .{ .len_less_len = x };
+        }
+        return null;
+    }
+
+    /// The place one byte past `at`.
+    fn atNext(at: At) ?At {
+        return switch (at) {
+            .sym => |x| if (x.k < max_k) .{ .sym = .{ .i = x.i, .k = x.k + 1 } } else null,
+            .lit => |c| if (c < max_k) .{ .lit = c + 1 } else null,
+            .len_less => |c| if (c >= 1) .{ .len_less = c - 1 } else null,
+            else => null,
+        };
+    }
+
+    /// Whether `at` is a rune boundary of text `s` on every path: 0 and
+    /// `s.len` always are.
+    fn isRune(st: *const State, at: At, s: SymbolId) bool {
+        switch (at) {
+            .lit => |c| if (c == 0) return true,
+            .len_of => |x| if (x == s) return true,
+            .len_less => |c| if (c == 0) return true,
+            else => {},
+        }
+        for (st.facts.items) |e| if (e.flag == 0 and e.fact == .rune and (e.fact.rune.s == s or e.fact.rune.s == any_text) and std.meta.eql(e.fact.rune.at, at)) return true;
+        return false;
+    }
+
+    /// `rune(at, s)` of one text `s` in `st`, if any.
+    fn runeOfOne(st: *const State, at: At) ?Fact {
+        for (st.facts.items) |e| if (e.flag == 0 and e.fact == .rune and std.meta.eql(e.fact.rune.at, at)) return e.fact;
+        return null;
+    }
+
+    /// A byte of text: `s[at]`, or a `U8` binding with `byte(c, at, s)`.
+    const TextByte = struct { at: At, s: SymbolId };
+
+    fn byteAt(p: *const Pass, e: Sexp, st: *const State) ?TextByte {
+        if (e.isKind(.index)) {
+            const s = p.textLocal(ir.Index.object(e)) orelse return null;
+            const ix = ir.Index.index(e);
+            if (ix.isKind(.@"..")) return null;
+            return .{ .at = p.atOf(ix, s) orelse return null, .s = s };
+        }
+        const c = p.byteLocal(e) orelse return null;
+        for (st.facts.items) |f| if (f.flag == 0 and f.fact == .byte and f.fact.byte.c == c) return .{ .at = f.fact.byte.at, .s = f.fact.byte.s };
+        return null;
+    }
+
+    /// What a test of a byte is about: a byte of text the walk reads
+    /// (`byteAt`, from the facts `st`), or, for a function's result, its
+    /// one parameter, by name.
+    const ByteSubject = union(enum) {
+        walk: *const State,
+        param: []const u8,
+    };
+
+    /// What `e` tests a byte to be, when `e` is `want`: the byte, when
+    /// that makes it ASCII, below 0x80; else null. `x == c` and `x < c`
+    /// with a constant ASCII bound, `and`, `or`, and `not` of such tests,
+    /// and a call of a function of this module whose one-line body is one.
+    fn asciiWhen(p: *Pass, e: Sexp, want: bool, subject: ByteSubject, depth: u8) Error!?TextByte {
+        const kind = e.kind() orelse return null;
+        switch (kind) {
+            .@"not" => return p.asciiWhen(ir.get(e, .operand), !want, subject, depth),
+            .@"and", .@"or" => {
+                // `a and b` true, or `a or b` false, holds both parts;
+                // otherwise one, either.
+                const both = (kind == .@"and") == want;
+                const x = try p.asciiWhen(ir.get(e, .left), want, subject, depth);
+                if (both and x != null) return x;
+                const y = try p.asciiWhen(ir.get(e, .right), want, subject, depth);
+                if (both) return y;
+                if (x == null or y == null or !std.meta.eql(x.?, y.?)) return null;
+                return x;
+            },
+            .@"==", .@"!=", .@"<", .@"<=", .@">", .@">=" => {
+                var op = kind;
+                var x = ir.get(e, .left);
+                var c = p.intLiteral(ir.get(e, .right));
+                if (c == null) {
+                    c = p.intLiteral(x);
+                    x = ir.get(e, .right);
+                    op = switch (kind) {
+                        .@"<" => .@">",
+                        .@"<=" => .@">=",
+                        .@">" => .@"<",
+                        .@">=" => .@"<=",
+                        else => kind,
+                    };
+                }
+                const k = c orelse return null;
+                // `x op k` is `want` only where `x < 0x80`.
+                const ascii = switch (op) {
+                    .@"==" => want and k < 0x80,
+                    .@"!=" => !want and k < 0x80,
+                    .@"<" => if (want) k <= 0x80 else false,
+                    .@"<=" => if (want) k < 0x80 else false,
+                    .@">" => if (want) false else k < 0x80,
+                    .@">=" => if (want) false else k <= 0x80,
+                    else => false,
+                };
+                if (!ascii) return null;
+                return p.subjectOf(x, subject);
+            },
+            .call => {
+                if (depth == 0) return null;
+                const args = ir.Call.args(e);
+                if (args.len != 1) return null;
+                const b = p.subjectOf(args[0], subject) orelse return null;
+                const f = calledFn(p.ctx, e) orelse return null;
+                if (f.ctx != p.ctx) return null;
+                return if (try p.fnAscii(f.pos, want, depth - 1)) b else null;
+            },
+            else => return null,
+        }
+    }
+
+    fn subjectOf(p: *const Pass, e: Sexp, subject: ByteSubject) ?TextByte {
+        switch (subject) {
+            .walk => |st| return p.byteAt(e, st),
+            .param => |name| {
+                if (e != .src) return null;
+                const sym = p.ctx.symbolOf(e) orelse return null;
+                if (p.ctx.symbols.items[sym].kind != .param) return null;
+                const text = sema.identAt(p.source(), e) orelse return null;
+                // The parameter stands for the byte the call names.
+                return if (std.mem.eql(u8, text, name)) .{ .at = .{ .lit = 0 }, .s = any_text } else null;
+            },
+        }
+    }
+
+    /// Whether the function of this module declared at `pos`, of one `U8`
+    /// parameter, gives `want` only for an ASCII byte: its body is one
+    /// expression that `asciiWhen` reads so.
+    fn fnAscii(p: *Pass, pos: u32, want: bool, depth: u8) Error!bool {
+        const key = (@as(u64, pos) << 1) | @intFromBool(want);
+        if (p.fn_ascii.get(key)) |hit| return hit;
+        // A function reached again before it is read gives nothing.
+        try p.fn_ascii.put(p.a, key, false);
+        const decl = (p.fns orelse return false).get(pos) orelse return false;
+        const params = ir.get(decl, .params);
+        if (params != .list or params.items().len != 1) return false;
+        const name = sema.identAt(p.source(), sema.paramNameNode(params.items()[0]) orelse return false) orelse return false;
+        const body = ir.get(decl, .body);
+        if (!body.isKind(.block)) return false;
+        const stmts = ir.Block.stmts(body);
+        if (stmts.len != 1) return false;
+        const ok = (try p.asciiWhen(stmts[0], want, .{ .param = name }, depth)) != null;
+        try p.fn_ascii.put(p.a, key, ok);
+        return ok;
+    }
+
+    /// `String.m(s, ...)` of a method `m` the prelude declares on text:
+    /// `m`, and the arguments, self first.
+    fn textCall(p: *const Pass, call: Sexp) ?struct { name: []const u8, args: []const Sexp } {
+        if (!call.isKind(.call)) return null;
+        const callee = ir.Call.callee(call);
+        if (!callee.isKind(.member)) return null;
+        const owner = ir.Member.object(callee);
+        if (!owner.isKind(.member)) return null;
+        const home = ir.Member.object(owner);
+        const home_name = sema.identAt(p.source(), home) orelse return null;
+        if (!std.mem.eql(u8, home_name, rig.builtin_binding_name)) return null;
+        const owner_name = sema.identAt(p.source(), ir.Member.name(owner)) orelse return null;
+        if (!std.mem.eql(u8, owner_name, rig.BuiltinOwner.string.hiddenName())) return null;
+        return .{ .name = sema.identAt(p.source(), ir.Member.name(callee)) orelse return null, .args = ir.Call.args(call) };
+    }
+
+    /// The bytes of a plain text literal with no escape: its length.
+    fn literalLen(p: *const Pass, e: Sexp) ?u64 {
+        if (e != .src) return null;
+        const t = rig.leafText(p.source(), e.src);
+        if (t.len < 2 or t[0] != '"' or t[t.len - 1] != '"') return null;
+        if (std.mem.indexOfAny(u8, t[1 .. t.len - 1], "\\\"{") != null) return null;
+        return t.len - 2;
+    }
+
+    /// The rune boundaries a guard `g` makes true on its true edge: a
+    /// test that a byte of text is ASCII (its place, and the next), and
+    /// `s.starts_with(x)`, `x.len`, and `s.ends_with(x)`, `s.len - x.len`.
+    fn genRuneGuard(p: *Pass, g: Sexp, before: *const State, out: *State) Error!void {
+        if (try p.asciiWhen(g, true, .{ .walk = before }, 3)) |b| {
+            try out.add(p.a, .{ .rune = .{ .at = b.at, .s = b.s } }, 0);
+            if (atNext(b.at)) |n| try out.add(p.a, .{ .rune = .{ .at = n, .s = b.s } }, 0);
+            return;
+        }
+        const tc = p.textCall(g) orelse return;
+        if (tc.args.len != 2) return;
+        const prefix = std.mem.eql(u8, tc.name, "starts_with");
+        if (!prefix and !std.mem.eql(u8, tc.name, "ends_with")) return;
+        const s = p.textLocal(tc.args[0]) orelse return;
+        const at: At = if (p.textLocal(tc.args[1])) |x|
+            (if (prefix) .{ .len_of = x } else .{ .len_less_len = x })
+        else if (p.literalLen(tc.args[1])) |n|
+            (if (prefix) .{ .lit = n } else .{ .len_less = n })
+        else
+            return;
+        try out.add(p.a, .{ .rune = .{ .at = at, .s = s } }, 0);
+    }
+
+    /// `s.index_of(x) as k` (or `last_index_of`): `k` and `k + x.len` are
+    /// rune boundaries of `s`, as each starts or ends a match of text.
+    fn genRuneAs(p: *Pass, g: Sexp, out: *State) Error!void {
+        if (!g.isKind(.as)) return;
+        const k = p.intLocal(ir.As.name(g)) orelse return;
+        const tc = p.textCall(ir.As.value(g)) orelse return;
+        if (tc.args.len != 2) return;
+        if (!std.mem.eql(u8, tc.name, "index_of") and !std.mem.eql(u8, tc.name, "last_index_of")) return;
+        const s = p.textLocal(tc.args[0]) orelse return;
+        try out.add(p.a, .{ .rune = .{ .at = .{ .sym = .{ .i = k, .k = 0 } }, .s = s } }, 0);
+        if (p.textLocal(tc.args[1])) |x| {
+            if (x != k) try out.add(p.a, .{ .rune = .{ .at = .{ .sym_len = .{ .i = k, .x = x } }, .s = s } }, 0);
+        } else if (p.literalLen(tc.args[1])) |n| try out.add(p.a, .{ .rune = .{ .at = .{ .sym = .{ .i = k, .k = n } }, .s = s } }, 0);
+    }
+
+    /// The rune boundaries a store makes: `c = s[at]` gives `byte(c,
+    /// at, s)`; `i = 0` a boundary of all text; and `i = j` and `i = j +
+    /// c` move the boundaries of `j` to `i`.
+    fn genRuneStore(p: *Pass, set: Sexp, before: *const State, out: *State) Error!void {
+        const target = ir.Set.target(set);
+        const value = ir.Set.value(set);
+        if (p.byteLocal(target)) |c| {
+            const b = p.byteAt(value, before) orelse return;
+            if (!value.isKind(.index)) return;
+            return out.add(p.a, .{ .byte = .{ .c = c, .at = b.at, .s = b.s } }, 0);
+        }
+        const i = p.intLocal(target) orelse return;
+        if (p.intLiteral(value)) |c| {
+            if (c == 0) try out.add(p.a, .{ .rune = .{ .at = .{ .sym = .{ .i = i, .k = 0 } }, .s = any_text } }, 0);
+            return;
+        }
+        const j: SymbolId, const c: u64 = if (p.intLocal(value)) |j| .{ j, 0 } else if (p.plusConst(value, true)) |pc| .{ pc.i, pc.c } else return;
+        if (j == i) return;
+        for (before.facts.items) |f| if (f.flag == 0 and f.fact == .rune) {
+            const r = f.fact.rune;
+            switch (r.at) {
+                .sym => |x| if (x.i == j and x.k >= c) try out.add(p.a, .{ .rune = .{ .at = .{ .sym = .{ .i = i, .k = x.k - c } }, .s = r.s } }, 0),
+                .sym_len => |x| if (x.i == j and c == 0 and x.x != i) try out.add(p.a, .{ .rune = .{ .at = .{ .sym_len = .{ .i = i, .x = x.x } }, .s = r.s } }, 0),
+                else => {},
+            }
+        };
+    }
+
+    /// `i += c`: each boundary `i + k` with `k >= c` is `i + (k - c)` after.
+    fn shiftedRunes(p: *Pass, set: Sexp, st: *const State) Error!?State {
+        if (rig.bindingKindOf(ir.Set.op(set)) != .@"+=") return null;
+        const i = p.intLocal(ir.Set.target(set)) orelse return null;
+        const c = p.intLiteral(ir.Set.value(set)) orelse return null;
+        var out: State = .{};
+        for (st.facts.items) |f| if (f.flag == 0 and f.fact == .rune and f.fact.rune.at == .sym) {
+            const x = f.fact.rune.at.sym;
+            if (x.i == i and x.k >= c) try out.add(p.a, .{ .rune = .{ .at = .{ .sym = .{ .i = i, .k = x.k - c } }, .s = f.fact.rune.s } }, 0);
+        };
+        return if (out.facts.items.len > 0) out else null;
+    }
+
+    /// A slice of text `s[lo..hi]`: the ends known to be rune boundaries,
+    /// `lower` the start and `upper` the end, whose run-time tests emit
+    /// leaves out (`rig.textSliceProven`).
+    fn recordSlice(p: *Pass, node: Sexp, range: Sexp, st: *const State) Error!void {
+        const s = p.textLocal(ir.Index.object(node)) orelse return;
+        const lo = ir.get(range, .left);
+        const hi = ir.get(range, .right);
+        const lo_ok = lo != .nil and if (p.atOf(lo, s)) |at| isRune(st, at, s) else false;
+        const hi_ok = hi != .nil and !rig.isInclusive(range) and if (p.atOf(hi, s)) |at| isRune(st, at, s) else false;
+        if (lo_ok or hi_ok) try p.record(node, .{ .lower = lo_ok, .upper = hi_ok }, null);
+    }
+
+    /// The rune facts at a loop's start (`entry`) that a write in it
+    /// ends (`kills`) by moving where they are: assumed at each
+    /// iteration's start until the walk finds one false at the step.
+    fn runeCandidates(p: *Pass, entry: *const State, kills: *const Kills) Error!std.ArrayList(Fact) {
+        var out: std.ArrayList(Fact) = .empty;
+        if (kills.all) return out;
+        for (entry.facts.items) |f| if (f.flag == 0 and f.fact == .rune and kills.ends(f.fact)) {
+            const r = f.fact.rune;
+            if (r.s != any_text and kills.effectOn(r.s) != null) continue;
+            if (out.items.len == 4) break;
+            try out.append(p.a, f.fact);
+        };
+        return out;
+    }
+
+    /// Whether a `break` in `body` leaves loop `loop`.
+    fn breaksOut(p: *const Pass, loop: Sexp, e: Sexp) bool {
+        if (e != .list) return false;
+        if (e.isKind(.lambda)) return false;
+        if (e.isKind(.@"break")) if (p.ctx.jumpDestOf(e)) |d| if (d.to == .exit and d.target == .list and d.target.list.id == loop.list.id) return true;
+        for (e.items()) |c| if (p.breaksOut(loop, c)) return true;
+        return false;
+    }
+
+    /// A scan `while i < s.len and P(s[i])` (or `while P(s[i])`), whose
+    /// condition fails only at the end of `s` or where `P` is false of an
+    /// ASCII byte: once it ends, by its condition, `i` and `i + 1` are
+    /// rune boundaries of `s`. The bound is `s.len`, or `n` with `eq(n,
+    /// s)` (in `head`).
+    fn scanExit(p: *Pass, cond: Sexp, head: *const State) Error!?TextByte {
+        var parts: [2]Sexp = undefined;
+        var n: usize = 0;
+        if (cond.isKind(.@"and")) {
+            const l = ir.get(cond, .left);
+            if (l.isKind(.@"and")) return null;
+            parts = .{ l, ir.get(cond, .right) };
+            n = 2;
+        } else {
+            parts[0] = cond;
+            n = 1;
+        }
+        const b = (try p.asciiWhen(parts[n - 1], false, .{ .walk = head }, 3)) orelse return null;
+        if (b.at != .sym or b.at.sym.k != 0) return null;
+        if (n == 2) {
+            const g = parts[0];
+            if (!g.isKind(.@"<")) return null;
+            if (p.intLocal(ir.get(g, .left)) != b.at.sym.i) return null;
+            const bound = ir.get(g, .right);
+            const ok = if (p.textLen(bound)) |x| x == b.s else if (p.intLocal(bound)) |m| head.has(.{ .eq = .{ .n = m, .s = .{ .root = b.s } } }) else false;
+            if (!ok) return null;
+        }
+        return b;
     }
 
     // ------------------------------------------------------------------
@@ -972,6 +1393,7 @@ const Pass = struct {
     fn recordUse(p: *Pass, node: Sexp, st: *const State) Error!void {
         switch (node.kind() orelse return) {
             .index => {
+                if (ir.Index.index(node).isKind(.@"..")) return p.recordSlice(node, ir.Index.index(node), st);
                 const s = (try p.lenPlace(ir.Index.object(node))) orelse return;
                 const index = ir.Index.index(node);
                 if (p.indexOf(index)) |ix| return p.recordProof(node, st, .{ .range = .{ .i = ix.i, .c = ix.c, .s = s, .width = 1 } }, true);
@@ -1086,6 +1508,7 @@ const Pass = struct {
     fn genStore(p: *Pass, set: Sexp, before: *const State, out: *State) Error!void {
         const kind = rig.bindingKindOf(ir.Set.op(set));
         if (kind.operator() != null) return;
+        try p.genRuneStore(set, before, out);
         // E2: `d = g(...)`, where `g` bounds fields of its result.
         if (p.structLocal(ir.Set.target(set))) |d| {
             const value = ir.Set.value(set);
@@ -1361,6 +1784,8 @@ const Pass = struct {
     /// makes.
     fn walkUnit(p: *Pass, root: Sexp, kind: UnitKind, st: *State) Error!void {
         if (root != .list) return;
+        // `i += c` moves the rune boundaries `i + k` it passes.
+        const shifted = if (root.isKind(.set)) try p.shiftedRunes(root, st) else null;
         const k = try p.unitKills(root);
         applyKills(st, &k);
         try p.walkParts(root, st);
@@ -1382,6 +1807,7 @@ const Pass = struct {
         try p.addMade(st, &made, &k);
         if (!root.isKind(.set)) return;
         if (p.ctx.writeSiteOf(root)) |w| try p.applyEffect(st, try p.effectOf(root, w));
+        if (shifted) |sh| for (sh.facts.items) |e| try st.add(p.a, e.fact, 0);
         var stored: State = .{};
         try p.genStore(root, &before, &stored);
         try p.addMade(st, &stored, &k);
@@ -1491,9 +1917,11 @@ const Pass = struct {
         const k = try p.killsOf(g);
         applyKills(t, &k);
         try p.walkParts(g, t);
-        if (rig.isAsPart(g)) return;
+        // What `as` binds is the value it names, after its writes.
+        if (rig.isAsPart(g)) return p.genRuneAs(g, t);
         var made: State = .{};
         try p.genGuard(g, &made);
+        try p.genRuneGuard(g, t, &made);
         try p.addMade(t, &made, &k);
     }
 
@@ -1521,21 +1949,57 @@ const Pass = struct {
     /// it carries.
     fn walkWhile(p: *Pass, node: Sexp, body: RegionId, step: ?RegionId, st: *State) Error!void {
         const kills = try p.killsOf(node);
-        var head = try st.clone(p.a);
-        applyKills(&head, &kills);
-        try p.keepMasked(st, &kills, &head);
-        try p.loops.append(p.a, .{ .node = node.list.id, .depth = p.depth });
-        const frame = p.loops.items.len - 1;
-        var t = try head.clone(p.a);
-        try p.walkCond(ir.While.cond(node), &t);
-        try p.walkBranch(body, &t);
-        if (step) |r| {
-            var s = try State.meet(p.a, &t, &p.loops.items[frame].step_in);
-            try p.walkUnit(p.region(r).node, .step, &s);
+        // A rune boundary the loop moves may still hold at each
+        // iteration's start (`i += 1` past an ASCII byte): assumed, and
+        // walked again without each that the walk finds false where the
+        // next iteration starts. What a walk proved under a false
+        // assumption is dropped, as a node keeps only what every visit
+        // proved (`record`).
+        var assumed = try p.runeCandidates(st, &kills);
+        var head: State = undefined;
+        while (true) {
+            head = try st.clone(p.a);
+            applyKills(&head, &kills);
+            try p.keepMasked(st, &kills, &head);
+            for (assumed.items) |f| try head.add(p.a, f, 0);
+            try p.loops.append(p.a, .{ .node = node.list.id, .depth = p.depth });
+            const frame = p.loops.items.len - 1;
+            var t = try head.clone(p.a);
+            try p.walkCond(ir.While.cond(node), &t);
+            try p.walkBranch(body, &t);
+            var back = try State.meet(p.a, &t, &p.loops.items[frame].step_in);
+            if (step) |r| try p.walkUnit(p.region(r).node, .step, &back);
+            p.loops.shrinkRetainingCapacity(frame);
+            if (assumed.items.len == 0 or back.dead) break;
+            var n: usize = 0;
+            var same = true;
+            for (assumed.items) |f| {
+                // A boundary of all text (`i = 0`) that the step keeps of
+                // one text is assumed of that text.
+                const kept: ?Fact = if (isRune(&back, f.rune.at, f.rune.s)) f else if (f.rune.s == any_text) runeOfOne(&back, f.rune.at) else null;
+                const g = kept orelse {
+                    same = false;
+                    continue;
+                };
+                if (!std.meta.eql(g, f)) same = false;
+                assumed.items[n] = g;
+                n += 1;
+            }
+            if (same) break;
+            assumed.shrinkRetainingCapacity(n);
         }
-        p.loops.shrinkRetainingCapacity(frame);
         applyKills(st, &kills);
         st.dead = false;
+        // Left by its condition, and no `break`, the loop ends where its
+        // start's facts hold, and a scan's end is a rune boundary
+        // (`scanExit`).
+        if (p.breaksOut(node, ir.While.body(node))) return;
+        const cond_kills = try p.killsOf(ir.While.cond(node));
+        for (assumed.items) |f| if (!cond_kills.ends(f)) try st.add(p.a, f, 0);
+        if (cond_kills.effects.items.len != 0 or cond_kills.all) return;
+        const b = (try p.scanExit(ir.While.cond(node), &head)) orelse return;
+        try st.add(p.a, .{ .rune = .{ .at = b.at, .s = b.s } }, 0);
+        if (atNext(b.at)) |nx| try st.add(p.a, .{ .rune = .{ .at = nx, .s = b.s } }, 0);
     }
 
     /// What a loop keeps of a binding `i` every write of which in it is
@@ -1957,7 +2421,7 @@ pub fn check(ctx: *SemContext, root: Sexp) Error!void {
     defer arena.deinit();
     var sums: Summaries = .{ .ctx = ctx, .a = arena.allocator() };
     try sums.all(root);
-    var p: Pass = .{ .ctx = ctx, .a = arena.allocator() };
+    var p: Pass = .{ .ctx = ctx, .a = arena.allocator(), .fns = &sums.fns };
     try rig.eachBody(root, &p, Pass.walkBody);
     var it = p.proven.iterator();
     while (it.next()) |e| if (e.value_ptr.any()) try ctx.putIn(.proofs, .proven, e.key_ptr.*, e.value_ptr.*);
@@ -2243,8 +2707,10 @@ pub fn writeDump(ctx: *const SemContext, a: std.mem.Allocator, root: Sexp, w: *s
         const always = ctx.provenOf(n);
         const cond: ?sema.ProvenIf = ctx.provenIfOf(n);
         if (!always.any() and cond == null) continue;
+        // A slice of text: its ends that are rune boundaries.
+        const slice = n.isKind(.index) and ir.Index.index(n).isKind(.@"..");
         const kind: []const u8 = switch (n.kind() orelse continue) {
-            .index => "index",
+            .index => if (slice) "slice" else "index",
             .@"+" => "+",
             .set => "+=",
             .member => sema.identAt(ctx.source, ir.Member.name(n)) orelse "member",
@@ -2262,8 +2728,8 @@ pub fn writeDump(ctx: *const SemContext, a: std.mem.Allocator, root: Sexp, w: *s
             const t = &text.writer;
             if (ctx.parts.len != 0) try t.print("{s}:", .{in.path});
             try t.print("{d}:{d}{s} {s}", .{ lc.line, lc.col, how, kind });
-            if (p.lower) try t.writeAll(" lower");
-            if (p.upper) try t.writeAll(" upper");
+            if (p.lower) try t.writeAll(if (slice) " start" else " lower");
+            if (p.upper) try t.writeAll(if (slice) " end" else " upper");
             if (p.no_overflow) try t.writeAll(" no_overflow");
             try out.append(a, .{ .start = span.start, .text = text.written() });
         }

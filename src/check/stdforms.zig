@@ -992,6 +992,7 @@ pub fn finishStringCall(self: *Checker, callee: Sexp, op: sema.StringCall) Error
 /// recorded; after a diagnostic, false.
 pub fn pushWide(self: *Checker, callee: Sexp, b: Sexp, pos: u32, args: []const Sexp) Error!bool {
     const example = "push[U32, .little](value)";
+    const before = self.ctx.diagnostics.items.len;
     try self.ctx.record(.instances, b, .function);
     const given = sema.bracketArgs(b);
     if (given.len < 1 or given.len > 2) {
@@ -1044,8 +1045,25 @@ pub fn pushWide(self: *Checker, callee: Sexp, b: Sexp, pos: u32, args: []const S
         .int => |info| info.width() / 8,
         else => null,
     });
+    // A push that is itself an error draws that one.
+    if (!self.ctx.is_std and self.raw_depth == 0 and self.ctx.diagnostics.items.len == before) {
+        const a = self.ctx.arena.allocator();
+        var parts: std.ArrayList([]const u8) = .empty;
+        for (given) |g| try parts.append(a, CallCheck.sourceText(self, g));
+        try wideBytes(self, callee, try std.fmt.allocPrint(a, "`push[{s}]`", .{try std.mem.join(a, ", ", parts.items)}));
+        return false;
+    }
     try self.ctx.record(.string_nums, callee, num);
     return true;
+}
+
+/// `!t.push[T, e](v)` or `!t.push(v, keep: k)` outside `raw`: bytes, not
+/// text, so rejected (0.7 item 17), but in `raw`, where code that keeps
+/// a String UTF-8 itself writes bytes into it.
+fn wideBytes(self: *Checker, callee: Sexp, what: []const u8) Error!void {
+    const row = comptime fixits.byId("utf8.push");
+    const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(ir.Member.object(callee)));
+    try self.ctx.errAtEdits(ir.Member.name(callee), row, &.{}, "{s} gives a String bytes{s}: put the bytes in a `List[U8]`, which `String.from_utf8(bytes)` makes text of, or, where the code keeps `{s}` UTF-8 itself, write the `push` in `raw`", .{ what, row.says, shown });
 }
 
 /// The `keep: k` argument of a `push`: the last argument, a keyword
@@ -1077,6 +1095,7 @@ pub fn checkKeep(self: *Checker, k: Sexp, size: ?u64) Error!void {
 /// recorded; after a diagnostic, false.
 pub fn pushVector(self: *Checker, callee: Sexp, pos: u32, args: []const Sexp) Error!bool {
     const keep = pushKeepOf(self, args).?;
+    const before = self.ctx.diagnostics.items.len;
     for (args, 0..) |a, i| if (a.isKind(.kwarg) and i != args.len - 1) {
         _ = try CallCheck.badCall(self, args, a, "`push` takes no keyword argument but `keep:`, last: `push(block, keep: k)`", .{});
         return false;
@@ -1107,6 +1126,10 @@ pub fn pushVector(self: *Checker, callee: Sexp, pos: u32, args: []const Sexp) Er
         if (self.isPoison(self.ctx.typeOf(args[0]) orelse ty)) return false;
     }
     try checkKeep(self, ir.Kwarg.value(keep), bytes.?);
+    if (!self.ctx.is_std and self.raw_depth == 0 and self.ctx.diagnostics.items.len == before) {
+        try wideBytes(self, callee, "`push(v, keep: k)`");
+        return false;
+    }
     try self.ctx.record(.string_nums, callee, vec);
     return true;
 }

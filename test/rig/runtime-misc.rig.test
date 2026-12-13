@@ -2298,37 +2298,40 @@ test "string push keep", release: true, '''
     print(u.len)
 
 bomb "string push keep negative", "`keep: -1` is outside 0..16, the bytes pushed", prints: "before"
-  # `keep:` outside 0..size panics, and nothing is appended first.
+  raw
+    # `keep:` outside 0..size panics, and nothing is appended first.
 
-  s = String("abcdefghijklmnopqrstuvwxyz0123456789")
-  v: ?String = ?s
-  block = v.read[Simd[U8, 16]](0)
-  k = s.len - 37
-  print("before")
-  !s.push(block, keep: k)
-  print("unreachable")
+    s = String("abcdefghijklmnopqrstuvwxyz0123456789")
+    v: ?String = ?s
+    block = v.read[Simd[U8, 16]](0)
+    k = s.len - 37
+    print("before")
+    !s.push(block, keep: k)
+    print("unreachable")
 
 bomb "string push keep over vector", "`keep: 17` is outside 0..16, the bytes pushed", prints: "before"
-  # `keep:` outside 0..size panics, and nothing is appended first.
+  raw
+    # `keep:` outside 0..size panics, and nothing is appended first.
 
-  s = String("abcdefghijklmnopqrstuvwxyz0123456789")
-  v: ?String = ?s
-  block = v.read[Simd[U8, 16]](0)
-  k = s.len - 19
-  print("before")
-  !s.push(block, keep: k)
-  print("unreachable")
+    s = String("abcdefghijklmnopqrstuvwxyz0123456789")
+    v: ?String = ?s
+    block = v.read[Simd[U8, 16]](0)
+    k = s.len - 19
+    print("before")
+    !s.push(block, keep: k)
+    print("unreachable")
 
 bomb "string push keep over word", "`keep: 9` is outside 0..8, the bytes pushed", prints: "before"
-  # `keep:` outside 0..size panics, and nothing is appended first.
+  raw
+    # `keep:` outside 0..size panics, and nothing is appended first.
 
-  s = String("abcdefghijklmnopqrstuvwxyz0123456789")
-  v: ?String = ?s
-  word = v.read[U64, .little](0)
-  k = s.len - 27
-  print("before")
-  !s.push[U64, .little](word, keep: k)
-  print("unreachable")
+    s = String("abcdefghijklmnopqrstuvwxyz0123456789")
+    v: ?String = ?s
+    word = v.read[U64, .little](0)
+    k = s.len - 27
+    print("before")
+    !s.push[U64, .little](word, keep: k)
+    print("unreachable")
 
 test "string push wide", '''
   7 51966 3735928559 -1
@@ -2360,7 +2363,8 @@ test "string push wide", '''
     ok
 
   sub put[T](t: !String, v: T)
-    !t.push[T, .big](v)
+    raw
+      !t.push[T, .big](v)
 
   obj Frame
     body: String

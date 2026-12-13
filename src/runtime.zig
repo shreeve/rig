@@ -5458,15 +5458,43 @@ pub fn slice(items: anytype, lo: anytype, hi: anytype) []const std.meta.Elem(@Ty
 /// An open end, 0 or the length, is a boundary, and is not tested; a
 /// continuing byte is one below -64 as an `i8`.
 pub fn textSlice(items: []const u8, lo: anytype, hi: anytype) []const u8 {
+    return textSliceProven(items, lo, hi, .{});
+}
+
+/// The ends of a slice of text the compiler proved on rune boundaries
+/// (`Proven.lower` the start, `.upper` the end): those are not tested,
+/// but asserted under `verify_proofs`.
+pub const RuneEnds = struct { lo: bool = false, hi: bool = false };
+
+/// `textSlice` with the ends `known` proves untested. Inside the text,
+/// both ends are tested in one branch.
+pub inline fn textSliceProven(items: []const u8, lo: anytype, hi: anytype, comptime known: RuneEnds) []const u8 {
     const b = bounds(items.len, lo, hi);
-    const open_lo = @TypeOf(lo) == comptime_int and lo == 0;
-    const open_hi = @TypeOf(hi) == @TypeOf(null);
-    // A continuation byte, 0x80 to 0xBF, is below -64 as an `i8`; `bounds`
-    // put each end at most at the length, so the pointer's reads are in it.
     const p = items.ptr;
-    if (!open_lo and b[0] < items.len and @as(i8, @bitCast(p[b[0]])) < -64) runePanic(items, b);
-    if (!open_hi and b[1] < items.len and @as(i8, @bitCast(p[b[1]])) < -64) runePanic(items, b);
+    const n = items.len;
+    const test_lo = !(@TypeOf(lo) == comptime_int and lo == 0) and !known.lo;
+    const test_hi = @TypeOf(hi) != @TypeOf(null) and !known.hi;
+    if (verify_proofs) {
+        if (known.lo and b[0] < n and continues(p[b[0]])) proofPanic();
+        if (known.hi and b[1] < n and continues(p[b[1]])) proofPanic();
+    }
+    // `bounds` gave `b[0] <= b[1] <= n`, so below `n` each read is in
+    // the text.
+    if (test_lo and test_hi) {
+        if (b[1] < n) {
+            if (@intFromBool(continues(p[b[0]])) | @intFromBool(continues(p[b[1]])) != 0) runePanic(items, b);
+        } else if (b[0] < n and continues(p[b[0]])) runePanic(items, b);
+    } else if (test_lo) {
+        if (b[0] < n and continues(p[b[0]])) runePanic(items, b);
+    } else if (test_hi) {
+        if (b[1] < n and continues(p[b[1]])) runePanic(items, b);
+    }
     return p[b[0]..b[1]];
+}
+
+/// Whether byte `c` continues a rune, `0b10xxxxxx`: below -64 as an `i8`.
+inline fn continues(c: u8) bool {
+    return @as(i8, @bitCast(c)) < -64;
 }
 
 fn runePanic(items: []const u8, b: [2]usize) noreturn {

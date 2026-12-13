@@ -475,8 +475,9 @@ long as the program ([Static](#static)); one taken from a `String`
 
 **Text is UTF-8.** What would put other bytes in a `String`, a
 `?String`, or a `Static` is rejected: a byte escape past `\x7f` in text
-([byte literals](#byte-literals)), `push` of a byte on a String, and a
-`for` over text. Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
+([byte literals](#byte-literals)), `push` of bytes on a String
+(`push(b)`, `push[T, e](v)`, `push(v, keep: k)`), and a `for` over
+text. Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
 `String.from_utf8(bytes)` is the one way they become text: a new String
 of a copy of them, or the error `TextError.utf8` when they are not
 UTF-8. Text passes where bytes go: a `?String`, a `Static`, or a String
@@ -485,9 +486,11 @@ and its write views hold none). Lengths and indexes count bytes, and
 `s[i]` reads one, a `U8`. A slice of text ends on rune boundaries:
 `s[a..b]` panics, in every build mode, when `a` or `b` falls inside a
 rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
-checker's boundary, text may hold any bytes: its escapes, `push` of a
-byte, and a `for` over text are allowed there, and its slices are not
-checked for runes. The standard library's I/O gives text as it reads it
+checker's boundary, text may hold any bytes: its escapes, `push`, and
+a `for` over text are allowed there, and its slices are not checked for
+runes. Text that leaves `raw` must be UTF-8 again; the compiler does not
+check that, and code outside that is given bytes that are not may read
+U+FFFD for them, or slice inside a rune without a panic. The standard library's I/O gives text as it reads it
 until 0.8.
 
 Text is measured in four units, each with one name: a **byte**, what
@@ -11997,8 +12000,8 @@ String. A `?String` is the view of text; a String is where text is built.
 | `String(a, b, ...)` | a String holding each value as `print` writes it ([§17](#17-printing-and-stopping)), with no separators |
 | `!t.add(a, b, ...)` | append each value the same way; a `U8` is written as a number |
 | `String.from_utf8(b)` | a new String of a copy of the bytes `b`, a `[]U8`, or the error `TextError.utf8` when they are not UTF-8 |
-| `!t.push[T, e](v)` | append the `$size(T)` bytes of the integer `v`, a `T`, in byte order `e` (`.little` or `.big`), in one write; a one-byte `T` is rejected, as text takes no byte alone |
-| `!t.push(v, keep: k)`, `!t.push[T, e](w, keep: k)` | append the first `k` bytes of `v`, a `Simd[U8, n]`, or of the integer `w` in byte order `e`; `0 <= k <= size of v`, else it panics (a constant `k` out of range is an error); with no `keep:`, `push[T, e]` keeps every byte |
+| `!t.push[T, e](v)` | in `raw`: append the `$size(T)` bytes of the integer `v`, a `T`, in byte order `e` (`.little` or `.big`), in one write; a one-byte `T` takes no `e` |
+| `!t.push(v, keep: k)`, `!t.push[T, e](w, keep: k)` | in `raw`: append the first `k` bytes of `v`, a `Simd[U8, n]`, or of the integer `w` in byte order `e`; `0 <= k <= size of v`, else it panics (a constant `k` out of range is an error); with no `keep:`, `push[T, e]` keeps every byte |
 | `!t.reserve(n)` | make room for `n` more bytes, so the next `n` bytes of `push` allocate nothing; the length is unchanged |
 | `!t.clear()` | empty it |
 | `t.len` | its length in bytes, read-only |
@@ -12040,7 +12043,12 @@ n=42 p=Point(x: 1, y: 2.5) ok=true ["a", "b"]
 fresh 5
 ```
 
-`push[T, e]` is the writing side of `bytes.read[T, e](at)` ([Bytes](#bytes)):
+Each `push` writes bytes, not text, so it is written in `raw`
+([Strings](#strings)), by code that keeps the String UTF-8 itself, as
+an encoder of ASCII does; outside `raw` every `push` on a String is
+rejected (`utf8.push`), and bytes go in a `List[U8]`, which
+`String.from_utf8` makes text of. `push[T, e]` is the writing side of
+`bytes.read[T, e](at)` ([Bytes](#bytes)):
 `T` is an integer type (or a type parameter every instance gives one),
 `e` a compile-time `Endian`, and a multi-byte `T` without `e` is an
 error. `reserve(n)` is amortized: it grows the buffer at least
@@ -12063,9 +12071,10 @@ sub main()
   v: ?String = ?src
   block = v.read[Simd[U8, 16]](0)
   t = String()
-  !t.push(block, keep: 5)
-  !t.push[U32, .big](0x2d2d2d2d, keep: 2)
-  !t.push(block, keep: 0)
+  raw
+    !t.push(block, keep: 5)
+    !t.push[U32, .big](0x2d2d2d2d, keep: 2)
+    !t.push(block, keep: 0)
   print(t, t.len)
 ```
 
@@ -12091,9 +12100,10 @@ sub main()
 sub main()
   t = String()
   !t.reserve(16)
-  !t.push[U16, .big](0x4869)
-  !t.add("!")
-  !t.push[U32, .little](0x2e2e2e2e)
+  raw
+    !t.push[U16, .big](0x4869)
+    !t.add("!")
+    !t.push[U32, .little](0x2e2e2e2e)
   v: ?String = ?t
   print(t, t.len, v.read[U16, .big](0), v.read[U32, .little](3))
 ```

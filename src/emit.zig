@@ -8037,7 +8037,11 @@ pub const Emitter = struct {
             .string_view, .static => true,
             else => false,
         });
-        try self.w.writeAll(if (writes) rt(.sliceMut) ++ "(" else if (text) rt(.textSlice) ++ "(" else rt(.slice) ++ "(");
+        // An end the proofs pass found a rune boundary is not tested
+        // (`rig.textSliceProven`).
+        const runes = if (text) self.provenOf(slice) else facts.Proven{};
+        const on_runes = runes.lower or runes.upper;
+        try self.w.writeAll(if (writes) rt(.sliceMut) ++ "(" else if (on_runes) rt(.textSliceProven) ++ "(" else if (text) rt(.textSlice) ++ "(" else rt(.slice) ++ "(");
         // A constant is sliced where it is stored, not through a copy.
         const saved_rt = self.rt_names;
         self.rt_names = false;
@@ -8063,6 +8067,7 @@ pub const Emitter = struct {
             if (bound == .nil) try self.w.writeAll(open) else try self.emitBare(bound);
             if (through) try self.w.writeAll(")");
         }
+        if (on_runes) try self.w.print(", .{{ .lo = {}, .hi = {} }}", .{ runes.lower, runes.upper });
         try self.w.writeAll(")");
     }
 

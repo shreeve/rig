@@ -1578,6 +1578,22 @@ fail "string push wide", "5:9: `push` appends an integer type; got `F32`", "6:9:
   !s.reserve("x")
   !s.push()
 
+fail "string push bytes outside raw", "6:4: `push[U16, .big]` gives a String bytes; a String is text: put the bytes in a `List[U8]`, which `String.from_utf8(bytes)` makes text of, or, where the code keeps `s` UTF-8 itself, write the `push` in `raw`", "7:4: `push(v, keep: k)` gives a String bytes; a String is text: put the bytes in a `List[U8]`, which `String.from_utf8(bytes)` makes text of, or, where the code keeps `s` UTF-8 itself, write the `push` in `raw`", "11:11: cannot iterate over `String`; a `for` source must be a range `a..b`, an array, a `?String`, a `List`, or an iterator (a type with `next(!@) -> T?`); walk a String's chars, `for c in t.chars()`, or its runes, `for r in t.runes()`", "13:6: cannot make a write view of a slice of a String; a String changes only through its methods (`!t.add(...)`, `!t.append_rune(r)`, `!t.clear()`)"
+  # Every `push` on a String writes bytes, so it is written in `raw`;
+  # outside it, each is rejected (0.7 item 17). A String's write hints
+  # name its text methods.
+  s = String()
+  block = Simd[U8, 16].splat(97)
+  !s.push[U16, .big](0x4869)
+  !s.push(block, keep: 2)
+  raw
+    !s.push[U16, .big](0x4869)
+    !s.push(block, keep: 2)
+  for b in !s
+    print(b)
+  x = !s[0..1]
+  print(s)
+
 fail "string type by another name", "4:13: use of unbound type `Text`; owned text is `String`, and its read view is `?String`", "7:5: use of unbound name `Text`; owned text is `String`, and its read view is `?String`"
   # Owned text is `String` and its read view is `?String`. `Text` is
   # unbound, with a hint.

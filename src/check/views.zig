@@ -510,7 +510,7 @@ pub fn writeSlice(self: *Checker, slice: Sexp) Error!TypeId {
             return self.t().invalid_id;
         },
         .string => {
-            try self.errAt(object, "cannot make a write view of a slice of a String; a String changes only through its methods (`!t.add(...)`, `!t.push(b)`, `!t.clear()`)", .{});
+            try self.errAt(object, "cannot make a write view of a slice of a String; a String changes only through its methods (`!t.add(...)`, `!t.append_rune(r)`, `!t.clear()`)", .{});
             return self.t().invalid_id;
         },
         .slice => |s| blk: {

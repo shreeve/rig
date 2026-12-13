@@ -106,7 +106,7 @@ script does about it.
 | `text.format_int` | `text.format_int(n, base: 16)` | a template with a format spec, `` `{n:x}` `` (`text.format_int`, exact), below |
 | Error members renamed | `text.ParseError.overflow`, `file.Error.exists`, `net.Error.address`, `crypto.Forged.tag` | `.range`, `.already_exists`, `.invalid`, `crypto.Error.forged` (exact), below |
 | Constants, not calls | `Float.nan()`, `Float.inf()`, `time.Duration.max()`, `datetime.TimeZone.utc()`, … | `Float.nan`, `Float.inf`, `time.Duration.max`, `datetime.TimeZone.utc` (`constant.call`, exact), below |
-| Text is UTF-8 | `"\xff"` and `"\xc3\xa9"` as text; `!t.push(b)` of a byte; `for b in s` over text's bytes | a run of byte escapes that is UTF-8 is written as its runes, `"\u{e9}"` (`utf8.escape`, exact), any other is `MANUAL`; `!t.push(33)` of an ASCII constant is `!t.add("!")` (`utf8.push`, exact), any other byte `MANUAL`; `for b in s` is `MANUAL` (`utf8.loop`); see [Text is UTF-8](#text-is-utf-8) |
+| Text is UTF-8 | `"\xff"` and `"\xc3\xa9"` as text; `!t.push(b)` of a byte, `push[T, e](v)`, `push(v, keep: k)`; `for b in s` over text's bytes | a run of byte escapes that is UTF-8 is written as its runes, `"\u{e9}"` (`utf8.escape`, exact), any other is `MANUAL`; `!t.push(33)` of an ASCII constant is `!t.add("!")` (`utf8.push`, exact), any other byte and every wider `push` `MANUAL`; `for b in s` over a `?String` or a `Static` named or written there is the index loop `for i in 0..s.len` with `b = s[i]` (`utf8.loop`, exact), any other `MANUAL`; see [Text is UTF-8](#text-is-utf-8) |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -285,7 +285,9 @@ of a copy of them, or the error `TextError.utf8`.
 | `"\xff"`, `"\xe2\x82"` as text | bytes: `b: [1]U8 = "\xff"`, a `List[U8]`; inside `raw`, text may still hold them | `MANUAL` (`utf8.escape`) |
 | `!t.push(34)`, `!t.push('"')` | `!t.add("\"")` | exact (`utf8.push`) for an ASCII constant |
 | `!t.push(b)` of any other byte, `!t.push[U8](b)` | `!t.add(...)` of text, `!t.append_rune(r)`, or the bytes in a `List[U8]` then `String.from_utf8` | `MANUAL` (`utf8.push`) |
-| `for b in s`, `for b in ?t` | `for c in s.chars()`, `for r in s.runes()`, or the bytes: `for i in 0..s.len` with `s[i]`, or `s` passed where a `[]U8` goes | `MANUAL` (`utf8.loop`) |
+| `!t.push[T, e](v)`, `!t.push(v, keep: k)` | the bytes in a `List[U8]` then `String.from_utf8`, or, where the code keeps the String UTF-8 itself (an encoder of ASCII), the `push` in `raw` | `MANUAL` (`utf8.push`) |
+| `for b in s`, `for k, b in s` of a `?String` or `Static` `s`, a name or a literal | `for i in 0..s.len` whose body starts `b = s[i]` (`for k in 0..s.len`, `b = s[k]`) | exact (`utf8.loop`) |
+| `for b in ?t` of a String, `for b in f()` | `for c in s.chars()`, `for r in s.runes()`, or the bytes: `for i in 0..s.len` with `s[i]`, or `s` passed where a `[]U8` goes | `MANUAL` (`utf8.loop`) |
 | `extern fun f() -> ?String` (C) | a C function gives bytes: `String.from_utf8` makes them text | suggestion (`utf8.extern`) |
 | `s[a..b]` with `a` or `b` inside a rune | panics, in every build mode: "slice of text at byte N, inside a rune" | none: the check runs as the program does |
 
@@ -295,9 +297,11 @@ parameter goes, to a call that keeps no view of it (its result and its
 write views hold none). A byte escape past `\x7f` stays where a `U8` or
 a `[N]U8` goes (`ESC: U8 = "\x1b"`, `b: [2]U8 = "\xff\xfe"`), and
 inside `raw`, the checker's boundary, text may hold any bytes: its
-escapes, `push` of a byte, and `for b in s` are allowed there, and its
-slices of text are not checked for runes (a fuzzer's or a decoder's
-test that feeds bytes that are no text puts them in `raw`). `push[T,
-e](v)` and `push(v, keep: k)` of wider values stay in 0.7. The standard
+escapes, `push`, and `for b in s` are allowed there, and its slices of
+text are not checked for runes (a fuzzer's or a decoder's test that
+feeds bytes that are no text puts them in `raw`). Text that leaves
+`raw` must be UTF-8 again: the compiler does not check that, and code
+outside given bytes that are not may read U+FFFD for them, or slice
+inside a rune without a panic. The standard
 library keeps writing and walking bytes where it keeps text UTF-8, and
 its I/O (`file.read`, `os.args`) gives text as it reads it until 0.8.
