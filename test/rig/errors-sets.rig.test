@@ -1110,3 +1110,26 @@ test "two errors still compare whole with `==`", "true false"
   b: E = E.bad(n: 1)
   c: E = E.bad(n: 2)
   print(a == b, a == c)
+
+fail "`==` with a branching error that moves", "an error is tested for a member with `matches`, which compares no fields: write `(+o ?? +b) matches X.one`"
+  # A `match` takes a value made there, where `==` only read `o` and
+  # `b`: the fix clones each place.
+  error X
+    one(path: String)
+    two
+
+  fun same(o: X?, b: X) -> Bool
+    (o ?? b) == X.one
+
+  print(same(none, X.two))
+
+test "a branching error's places cloned are matched", "true false"
+  error X
+    one(path: String)
+    two
+
+  fun same(o: X?, b: X) -> Bool
+    (+o ?? +b) matches X.one
+
+  a = X.two
+  print(same(none, X.one(path: String("p"))), same(<a, X.one(path: String("q"))))

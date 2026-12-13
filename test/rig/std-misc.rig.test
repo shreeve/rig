@@ -278,7 +278,7 @@ bomb "bigint base one panics", "BigInt.parse: the base is not 0 or between 2 and
 
   print((bigint.BigInt.parse("0", base: 1) catch bigint.from_int(0)).text())
 
-fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; it is `math.pow(x, y)`, which takes Floats", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
+fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and where", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; it is `math.pow(x, y)`, which takes Floats", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
   # Each name the standard library gave up for 0.3.0 is rejected with the
   # one that replaced it (tools/migrate-std-0.3.py rewrites most).
 
@@ -915,9 +915,9 @@ test "for over iterators", release: true, '''
   print(n)
 
 test "json partial tape", '''
-  json.Error.eof(at: 3) 0
+  json.Error.eof(at: 3, line: 1, column: 4) 0
   11
-  json.Error.eof(at: 20) 0
+  json.Error.eof(at: 20, line: 1, column: 21) 0
 '''
   # std.json: a failed load leaves no partial tape, and a Doc loads
   # again after one.
@@ -935,7 +935,7 @@ test "json floats past the fast paths keep their sign", '''
   -9.495784171366e-311 true
   9.495784171366e-311 true
   -1.2345678901234568e22 true
-  json.Error.range(at: 0)
+  json.Error.range(at: 0, line: 1, column: 1)
 '''
   # A number of 19 digits or fewer that both Eisel-Lemire forms leave
   # undecided (found by tools/json-undecided.py), and one of more than 19
@@ -954,11 +954,11 @@ test "json floats past the fast paths keep their sign", '''
 
 test "json load fails with the error and its offset", '''
   3
-  json.Error.unexpected(at: 4)
+  json.Error.unexpected(at: 4, line: 1, column: 5)
   unexpected at 4 0
   -1
   4
-  3 json.Error.trailing(at: 4)
+  3 json.Error.trailing(at: 4, line: 1, column: 5)
 '''
   # `load` fails with the reason, a member of `json.Error` carrying the
   # offset; the tape is empty after it fails. `json.parse` makes a Doc
@@ -1186,9 +1186,9 @@ test "json unicode runs", "cases 128908 checksum 16461944954488496087"
     h = sum
     if shown.len > 0
       # As 0.6 printed it, `json.Error.eof(at: 5)`: no line or column.
-      for b in shown[..(shown.index_of(",") ?? shown.len - 1)]
+      for b in ?shown[..(shown.index_of(",") ?? shown.len - 1)]
         h = h *% 1000003 +% U64(b)
-      h = h *% 1000003 +% U64(')')
+      h = h *% 1000003 +% 41  # `)`
       return h *% 31 +% 1
     for b in doc.string(2)
       h = h *% 1000003 +% U64(b)
@@ -2614,7 +2614,7 @@ fail "bare error sets are their modules'", "3:4: use of unbound type `FileError`
 
 test "error sets by their module", '''
   file.Error.not_found(path: "x") task.Error.canceled net.Error.refused(address: "y") true
-  json.Error.eof(at: 1)
+  json.Error.eof(at: 1, line: 1, column: 2)
 '''
   use std.file
   use std.net
