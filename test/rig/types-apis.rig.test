@@ -1695,7 +1695,7 @@ test "apis own compile-time parameters", "4 2 12"
 
   print(count(?Range(hi: 10)) catch -1, count(?Range(hi: 2)) catch -1, tripled(?Range(hi: 4)))
 
-fail "apis a call through a bound checks the method's instance", errors: 6, "`fun look[K]` hashes a `K`: write `[K: Hash]`", "`fun scale[T]` multiplies `T`s: write `[T: Num]`", "`Sq.size[-1]` cannot use `n = -1`: the generic body uses `n` as an array length", "`Sq.scale[U8]` cannot use `T = U8`: the generic body applies `*` to a `T` and the literal `300`"
+fail "apis a call through a bound checks the method's instance", errors: 4, "`fun look[K]` hashes a `K`: write `[K: Hash]`", "`fun scale[T]` multiplies `T`s: write `[T: Num]`", "`Sq.size[-1]` cannot use `n = -1`: the generic body uses `n` as an array length", "`Sq.scale[U8]` cannot use `T = U8`: the generic body applies `*` to a `T` and the literal `300`"
   # A generic method an implementation declares is checked at the
   # compile-time arguments a call through a bound gives it, at each
   # instance of the body, as a call of the method itself is, whichever
@@ -1734,7 +1734,7 @@ fail "apis a call through a bound checks the method's instance", errors: 6, "`fu
     s = Sq(n: 1)
     print(look(?s), size(!s), scale(Sq(n: 2)))
 
-fail "apis a call through an API checks an addition's instance", errors: 4, "`fun look[K]` hashes a `K`: write `[K: Hash]`", "`add List[T]` hashes a `T`: write `[T: Hash]`", "`first[List[Float]]` cannot use `T = List[Float]`: `first` needs `T: Keyed`, and `List[Float]` does not provide `Keyed`"
+fail "apis a call through an API checks an addition's instance", errors: 3, "`fun look[K]` hashes a `K`: write `[K: Hash]`", "`add List[T]` hashes a `T`: write `[T: Hash]`", "`first[List[Float]]` cannot use `T = List[Float]`: `first` needs `T: Keyed`, and `List[Float]` does not provide `Keyed`"
   # An addition's method is checked at its own compile-time arguments and
   # at the addition's, which no type's instance checks: `List[Float]` is
   # an instance of `add List[T]`.
@@ -1768,7 +1768,7 @@ fail "apis a call through an API checks an addition's instance", errors: 4, "`fu
     !xs.push(1.5)
     print(look(?3), first(?xs))
 
-fail "apis an addition's instance is named by its type", errors: 2, "`fun look[J]` hashes a `J`: write `[J: Hash]`"
+fail "apis an addition's instance is named by its type", errors: 1, "`fun look[J]` hashes a `J`: write `[J: Hash]`"
   # An addition's instance shows the addition's parameters as its type's
   # arguments and the method's own in brackets, never one list of both.
   api Keyed
@@ -1785,7 +1785,7 @@ fail "apis an addition's instance is named by its type", errors: 2, "`fun look[J
     m: Map[Int, Int] = Map()
     print(probe(?m))
 
-fail "apis a default's call through Self checks the method's instance", errors: 4, "15:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "21:12: `fun look[K]` hashes a `K`: write `[K: Hash]`"
+fail "apis a default's call through Self checks the method's instance", errors: 2, "15:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "21:12: `fun look[K]` hashes a `K`: write `[K: Hash]`"
   # A default reached through an API is its body at the type that
   # provides it: what it calls on `Self` is that type's method.
   api Keyed
@@ -1816,7 +1816,7 @@ fail "apis a default's call through Self checks the method's instance", errors: 
     s = Sq(n: 1)
     print(s.show(), relay(?Tri(n: 2)))
 
-fail "apis a call through an API's name checks the method's instance", errors: 4, "9:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "15:12: `fun look[K]` hashes a `K`: write `[K: Hash]`"
+fail "apis a call through an API's name checks the method's instance", errors: 2, "9:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "15:12: `fun look[K]` hashes a `K`: write `[K: Hash]`"
   # `Keyed.look(?t, ?k)`, and a call whose arguments are a body's own
   # parameters, reached through another generic body.
   api Keyed
@@ -1846,7 +1846,7 @@ fail "apis a call through an API's name checks the method's instance", errors: 4
   sub main()
     print(outer(?Sq(n: 1)), named(?Tri(n: 2)))
 
-fail "apis a call through a bound checks another module's method", errors: 2, "5:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "6:5: here"
+fail "apis a call through a bound checks another module's method", errors: 1, "5:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "6:5: here"
   # The body that calls through the bound, the method, and the API are
   # in different modules from the instance.
   use lib
@@ -2675,7 +2675,7 @@ fail "apis own method bounds of how a value moves", "`Box.c` bounds `T` by `Copy
 
   print(1)
 
-fail "apis own method bounds in the body", "`obj Pair[T]` compares `T`s with `==`: write `[T: Eq + Print]`"
+fail "apis own method bounds in the body", "7:10: `fun Pair[T: Print].same` compares `T`s with `==`: write `[T: Eq + Print]`"
   # A body under a bound does what its bounds name, as any bounded body.
 
   obj Pair[T]
@@ -6934,3 +6934,33 @@ fail "apis a generic type made in a body meets its bounds by the body's", "`sub 
     Box(v: x).show()
 
   boxed(?7)
+
+fail "apis a bound an API's method needs is the API's and its implementations'", "9:12: `fun look[K]` hashes a `K`: write `[K: Hash]`; `Keyed` declares `look`, so its declaration and every implementation of it state the bound too", errors: 1
+  # One implementation's bound would break the method it meets: the
+  # writer states it on `Keyed.look` and every `look`, a suggestion.
+  api Keyed
+    fun look[K](?@, k: ?K) -> Bool
+
+  obj Sq: Keyed
+    n: Int
+
+    fun look[K](?@, k: ?K) -> Bool
+      k.hash() > 0
+
+  fun look[T: Keyed](t: ?T) -> Bool
+    t.look(?1)
+
+  s = Sq(n: 1)
+  print(look(?s), s.look(?"a"))
+
+fail "apis a method under bounds states what its body needs in its own brackets", "5:10: `fun Pair[T: Print].same` compares `T`s with `==`: write `[T: Eq + Print]`", errors: 1
+  obj Pair[T]
+    a: T
+    b: T
+
+  fun Pair[T: Print].same(?@) -> Bool
+    print(@a)
+    @a == @b
+
+  p = Pair(a: 1, b: 1)
+  print(p.same())

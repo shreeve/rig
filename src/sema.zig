@@ -1581,6 +1581,11 @@ pub const StatedError = struct {
     /// The body orders a `T` that `Ord` or `Num` may give, and no one
     /// bound fits every instance (`reportStatedEither`).
     either: bool = false,
+    /// The parameter is a method's that meets an API method, whose
+    /// declaration and every implementation state the same bounds: what
+    /// the error adds to say so (`apis.checkMethodMeets`), and its fix is
+    /// a suggestion.
+    api: ?[]const u8 = null,
 };
 
 /// `sym` with `add` among its bounds: those written and `add`, less one
@@ -1620,12 +1625,18 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     const a = ctx.arena.allocator();
     const sym = &ctx.symbols.items[param];
     if (!sym.flags.states_bounds) return false;
-    const decl = ctx.stated.get(param) orelse return false;
+    // A type's parameter a method under bounds widens (`fun
+    // Pair[T: Print].same`): the bounds the method's body needs are the
+    // method's to state, in its own brackets.
+    const owner: ?OwnerEntry = if (ownerWidened(ctx, param)) ownerEntryAt(ctx.source, at, sym.name) else null;
+    const decl = if (owner) |o| o.decl else ctx.stated.get(param) orelse return false;
     var shown = if (add) |b| try withBound(a, sym.*, b) else sym.*;
     if (add) |b| if (b == .api) {
         sym.apis = shown.apis;
     };
-    const prior = ctx.stated_errors.getPtr(param);
+    const errors = if (owner != null) &ctx.owner_stated_errors else &ctx.stated_errors;
+    const key: u32 = if (owner) |o| o.start else param;
+    const prior = errors.getPtr(key);
     // The APIs of its own asked for before, which the symbol does not keep.
     if (prior) |p| for (p.users) |r| {
         shown = try withBound(a, shown, .{ .user = r });
@@ -1636,8 +1647,11 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     // A `pub` declaration's bounds are a contract with importers this
     // check does not see, which a bound added may break: the writer
     // decides, as where no one bound fits every instance.
-    const kind: fixits.Kind = if (either or std.mem.startsWith(u8, decl, "pub ")) .suggestion else .exact;
+    const api_says: ?[]const u8 = if (prior) |p| p.api else null;
+    const kind: fixits.Kind = if (either or api_says != null or std.mem.startsWith(u8, decl, "pub ")) .suggestion else .exact;
     const bounds = try formatBounds(ctx, a, shown, null);
+    var entry = sym.*;
+    if (owner) |o| entry.decl_pos = o.start;
     if (prior) |p| {
         const d = &ctx.diagnostics.items[p.index];
         const seen = for (p.does) |o| {
@@ -1646,17 +1660,67 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
         if (!seen) p.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
         p.users = users;
         p.either = either;
-        d.message = try a.print("`{s}` {s}{s}", .{ decl, try joinDoes(a, p.does), says });
-        d.fix = try boundsFix(a, ctx.source, sym.*, bounds, users.len == 0, kind);
+        d.message = try a.print("`{s}` {s}{s}{s}", .{ decl, try joinDoes(a, p.does), says, api_says orelse "" });
+        d.fix = try boundsFix(a, ctx.source, entry, bounds, users.len == 0, kind);
         return true;
     }
     const n = ctx.diagnostics.items.len;
-    try ctx.err(sym.decl_pos, "`{s}` {s}{s}", .{ decl, does, says });
+    try ctx.err(entry.decl_pos, "`{s}` {s}{s}", .{ decl, does, says });
     if (ctx.diagnostics.items.len <= n) return true;
-    ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, sym.*, bounds, users.len == 0, kind);
-    try ctx.stated_errors.put(ctx.allocator, param, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
+    ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, entry, bounds, users.len == 0, kind);
+    try errors.put(ctx.allocator, key, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
     try ctx.note(at, "here", .{});
     return true;
+}
+
+/// The bracket entry of type parameter `name` in the header of the method
+/// under bounds whose body holds `at` (`fun Pair[T: Print].same`): where
+/// it starts, and the header up to the method's name, which the error
+/// names. Null where the header is not one this finds.
+const OwnerEntry = struct { start: u32, decl: []const u8 };
+
+fn ownerEntryAt(source: []const u8, at: u32, name: []const u8) ?OwnerEntry {
+    if (at > source.len) return null;
+    // The declaration's line: the nearest one above `at` that starts
+    // with `fun ` or `sub ` (after `pub `) and names its type's brackets.
+    var line_end: usize = at;
+    while (true) {
+        const start = if (std.mem.lastIndexOfScalar(u8, source[0..line_end], '\n')) |i| i + 1 else 0;
+        var rest = source[start..];
+        if (std.mem.startsWith(u8, rest, "pub ")) rest = rest[4..];
+        if (std.mem.startsWith(u8, rest, "fun ") or std.mem.startsWith(u8, rest, "sub ")) {
+            const head = start + (source[start..].len - rest.len);
+            const eol = std.mem.indexOfScalarPos(u8, source, head, '\n') orelse source.len;
+            const open = std.mem.indexOfScalarPos(u8, source[0..eol], head, '[') orelse return null;
+            var i = open + 1;
+            var depth: usize = 0;
+            var entry = i;
+            var found: ?u32 = null;
+            while (i < eol) : (i += 1) switch (source[i]) {
+                '[', '(' => depth += 1,
+                ')' => depth -|= 1,
+                ']' => {
+                    if (depth == 0) break;
+                    depth -= 1;
+                },
+                ',' => if (depth == 0) {
+                    entry = i + 1;
+                },
+                else => if (depth == 0 and entry <= i and found == null and source[i] != ' ') {
+                    if (std.mem.startsWith(u8, source[i..eol], name) and (i + name.len >= eol or !(std.ascii.isAlphanumeric(source[i + name.len]) or source[i + name.len] == '_'))) found = @intCast(i);
+                    entry = eol;
+                },
+            };
+            if (i >= eol or i + 1 >= eol or source[i + 1] != '.') return null;
+            var j = i + 2;
+            while (j < eol and (std.ascii.isAlphanumeric(source[j]) or source[j] == '_')) j += 1;
+            const s = found orelse return null;
+            if (boundsEntryEnd(source, s, name) == null) return null;
+            return .{ .start = s, .decl = source[start..j] };
+        }
+        if (start == 0) return null;
+        line_end = start - 1;
+    }
 }
 
 /// The end of the error that type parameter `name` states its bounds,
@@ -1737,6 +1801,14 @@ fn boundsFix(a: std.mem.Allocator, source: []const u8, sym: Symbol, bounds: []co
     edits[0] = .{ .start = sym.decl_pos, .end = end, .text = try a.print("{s}: {s}", .{ sym.name, bounds }) };
     fix.* = .{ .rule = row.id, .kind = .exact, .resolved = resolved, .edits = edits };
     return fix;
+}
+
+/// `fix` as a suggestion with no edit, for an error whose fix this
+/// check cannot make whole.
+pub fn suggestionOf(a: std.mem.Allocator, fix: *const diag.Fix) std.mem.Allocator.Error!*const diag.Fix {
+    const out = try a.create(diag.Fix);
+    out.* = .{ .rule = fix.rule, .kind = .suggestion };
+    return out;
 }
 
 /// The end of the bracket entry of type parameter `name`, written at
@@ -4523,6 +4595,9 @@ pub const SemContext = struct {
     /// reported for (`reportStatedBound`) -> that error: one per
     /// parameter, which names all the body does and every bound to write.
     stated_errors: FastMap(SymbolId, StatedError) = .empty,
+    /// The same, for a type's parameter a method under bounds widens, by
+    /// where its entry stands in the method's brackets.
+    owner_stated_errors: FastMap(u32, StatedError) = .empty,
     /// Each API this module declares -> its table's entries, the methods
     /// a call through an object of it reaches (`TableEntry`), from which
     /// emit writes `__rig_table_Shape` (`typecheck.checkApiDecl`).
@@ -4893,6 +4968,7 @@ pub const SemContext = struct {
         self.owner_bounds.deinit(self.allocator);
         self.stated.deinit(self.allocator);
         self.stated_errors.deinit(self.allocator);
+        self.owner_stated_errors.deinit(self.allocator);
         self.object_tables.deinit(self.allocator);
         self.implications.deinit(self.allocator);
         self.assoc_bound_decls.deinit(self.allocator);
