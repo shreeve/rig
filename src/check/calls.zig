@@ -3132,7 +3132,7 @@ pub fn constMakerCall(self: *Checker, home: *const SemContext, maker: sema.Const
     }
     const i = sema.makerFault(maker, values[0..parts.len]) orelse {
         if (ir.Call.task(call) != .nil) return returns;
-        try self.ctx.record(.const_makers, call, {});
+        try self.ctx.record(.const_makers, call, returns);
         return ok;
     };
     const a = self.ctx.arena.allocator();
@@ -3188,7 +3188,7 @@ pub fn zoneNamedCall(self: *Checker, home: *const SemContext, call: Sexp, args: 
     };
     if (sema.zoneNamed(home.zone_names, name)) {
         if (ir.Call.task(call) != .nil) return returns;
-        try self.ctx.record(.const_makers, call, {});
+        try self.ctx.record(.const_makers, call, returns);
         return ok;
     }
     const shown = std.mem.trimEnd(u8, try ViewCheck.plainText(self, call), "& ");
@@ -3231,7 +3231,7 @@ pub fn formatCall(self: *Checker, ft: sema.FormatType, args: []const Sexp, retur
     };
     const fault = sema.formatFault(ft, fmt_text) orelse {
         if (ir.Call.task(call) != .nil) return returns;
-        try self.ctx.record(.const_makers, call, {});
+        try self.ctx.record(.const_makers, call, returns);
         return ok;
     };
     const a = self.ctx.arena.allocator();

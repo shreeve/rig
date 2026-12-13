@@ -2301,8 +2301,9 @@ pub const Facts = struct {
     builtin_calls: FastMap(NodeKey, BuiltinCall) = .empty,
     /// Calls of a std maker whose arguments are all constants that pass
     /// its check (`ConstMaker`): the call gives the plain `T` of its
-    /// callee's `T!`, which emit unwraps.
-    const_makers: FastMap(NodeKey, void) = .empty,
+    /// callee's `T!`, which emit unwraps. Each holds that `T!`, which
+    /// says whether the callee takes a slot for a failure's fields.
+    const_makers: FastMap(NodeKey, TypeId) = .empty,
     /// Calls of a built-in function, not hidden by a declaration: which
     /// one each names (`Builtin`).
     builtins: FastMap(NodeKey, Builtin) = .empty,
@@ -6417,6 +6418,12 @@ pub const SemContext = struct {
     /// (`Facts.const_makers`).
     pub fn isConstMaker(self: *const SemContext, call: Sexp) bool {
         return self.facts.const_makers.contains(nodeKey(call) orelse return false);
+    }
+
+    /// The `T!` a std maker's call checked as Rig compiles unwraps
+    /// (`isConstMaker`); null for any other call.
+    pub fn constMakerReturns(self: *const SemContext, call: Sexp) ?TypeId {
+        return self.facts.const_makers.get(nodeKey(call) orelse return null);
     }
 
     /// The built-in function `call` names (`Facts.builtins`); null for

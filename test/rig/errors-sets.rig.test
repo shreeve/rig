@@ -1205,3 +1205,17 @@ test "an open set's module makes its members, and others name them in patterns",
     pub fun dial(n: Int) -> Int!Net
       return Net.timeout if n == 0
       return Net.refused
+
+fail "a std member with fields written bare after `?? return`", "`file.Error.not_found` carries fields: build it naming them, `file.Error.not_found(path: ...)`", errors: 3
+  use std.file
+
+  # loc's shape: a function that may fail with any error.
+  fun look(root: ?String) -> Int!
+    info = file.stat(root)! ?? return file.Error.not_found
+    if info.kind == .directory
+      entries = file.read_dir(root)! ?? return file.Error.not_found
+      return entries.len
+    _ = file.open(root)! ?? return file.Error.not_found
+    0
+
+  print(look(".") catch -1)

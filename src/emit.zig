@@ -10331,6 +10331,9 @@ pub const Emitter = struct {
     fn failsWithFieldsCall(self: *Emitter, value: Sexp) bool {
         if (!value.isKind(.call)) return false;
         if (self.failsWithFields(self.typeOf(value))) return true;
+        // A maker's call checked as Rig compiles has its callee's `T!`
+        // unwrapped: that `T!` says.
+        if (self.facts.node(.constMakerReturns, value)) |r| return self.failsWithFields(r);
         // A function generic over its set takes the slot whatever set the
         // call binds, as a callable view of a fallible function does
         // (`emitCallableTy`).
