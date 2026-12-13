@@ -1459,7 +1459,7 @@ A small strftime, with Jiff's meanings for each directive.
     `civil::date` given bad parts. Rig has none of these. Its `add`, `round`, `floor`
     and `start_of_day` are Jiff's `checked_add`, `round`, `floor` mode and
     `start_of_day` under one name each, with no `checked_` or `saturating_` twins: Jiff's
-    `saturating_add` is `add(…) catch T.max()`. `Duration`'s range is symmetric, so its
+    `saturating_add` is `add(…) catch T.max`. `Duration`'s range is symmetric, so its
     `neg` and `abs` cannot fail.
 18. **No operators on `Duration`** (5.6), where Jiff's `SignedDuration` has `+`, `-`,
     `*` and `/`. **[Owner, 2026-11-22]**

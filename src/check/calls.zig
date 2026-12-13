@@ -4912,7 +4912,8 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
         if (names.len == 0 or !std.mem.eql(u8, names[0], "@")) {
             // `d.max(e)` of a type whose `max()` is its largest value.
             if (std.meta.stringToEnum(sema.Extreme, method)) |op| if (op != .clamp and args.len == 1) {
-                try self.err(pos, "`{s}.{s}()` is a function of the type, not a method; for the {s} of two, write `{s}({s}, {s})`", .{ resolved.owner, method, if (op == .max) "larger" else "smaller", method, sourceText(self, CompatCheck.stripSigil(obj)), sourceText(self, args[0]) });
+                const constant = resolved.field.is_constant;
+                try self.err(pos, "`{s}.{s}{s}` is a {s} of the type, not a method; for the {s} of two, write `{s}({s}, {s})`", .{ resolved.owner, method, if (constant) "" else "()", if (constant) "constant" else "function", if (op == .max) "larger" else "smaller", method, sourceText(self, CompatCheck.stripSigil(obj)), sourceText(self, args[0]) });
                 return skipCall(self, args);
             };
             try self.err(pos, "method `{s}` takes no self; call as `{s}.{s}(...)`", .{ method, resolved.owner, method });

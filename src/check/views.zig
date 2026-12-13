@@ -360,7 +360,12 @@ pub fn isConstant(self: *Checker, e: Sexp) Error!bool {
 /// holds, a variant, an error value, a limit, or a function.
 pub fn namesTypeConstant(self: *Checker, e: Sexp) Error!bool {
     const obj = ir.Member.object(e);
-    return (try numberType(self, obj)) != null or (try CallCheck.namedType(self, obj)) != null;
+    if ((try numberType(self, obj)) != null) return true;
+    const nt = (try CallCheck.namedType(self, obj)) orelse return false;
+    // An object's constant (`Point.origin`) is computed where it is read.
+    const members = nt.sym.fields orelse return true;
+    const i = (try sema.findMember(self.ctx, members, self.text(ir.Member.name(e)), .any)) orelse return true;
+    return !members[i].is_constant;
 }
 
 /// `m.name` of another module's function or constant.

@@ -259,7 +259,7 @@ fail "max literal a generic instance cannot hold", "`clip[U8]` cannot use `T = U
 
   print(clip(U8(3)))
 
-fail "max method of a type whose max is its own function", "`Duration.max` is a function of the type, not a method; for the larger of two, write `max(d, e)`", "`max` in a chain takes nothing: `xs.max()` is its largest item; for the larger of two, write `max(a, b)`", errors: 2
+fail "max method of a type whose max is its own function", "`Duration.max` is a constant of the type, not a method; for the larger of two, write `max(d, e)`", "`max` in a chain takes nothing: `xs.max()` is its largest item; for the larger of two, write `max(a, b)`", errors: 2
   use std.time
 
   d = time.duration(1)
