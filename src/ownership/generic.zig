@@ -456,12 +456,23 @@ pub fn walkItemInstances(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, 
 // Generic types: what a type parameter may hold
 // -----------------------------------------------------------------------------
 
-/// Whether a value of `ty` reaches the associated type a walk as an
-/// instance judges (`item`, `walkItemInstances`).
+/// Whether a value of `ty` is judged as a read view of anything
+/// (`types.mayCarryLoan`, `origins.viewsOnlyRead`, `origins.mayOwnView`):
+/// one that reaches the associated type a walk as an instance judges
+/// (`item`, `walkItemInstances`), or, in a closure body, a value of a
+/// type parameter's type that may hold a view in an instance
+/// (`sema.holdsUnownedParam`). A closure body is checked as the
+/// instance whose type parameters are read views, as a `?String` is:
+/// what reaches such a value is tracked in it as any view's loans are,
+/// through locals, containers, loops, and calls, so a closure keeps no
+/// view of an enclosing value where its caller cannot see it
+/// (`origins.enclosingLoan`).
 pub fn holdsItem(self: *const Checker, ty: ?TypeId) bool {
-    const it = self.item orelse return false;
     const ctx = self.sema;
-    return sema.reachesTypeVar(ctx, ty orelse return false, it);
+    const t = ty orelse return false;
+    if (self.func.in_closure and sema.holdsUnownedParam(ctx, t)) return true;
+    const it = self.item orelse return false;
+    return sema.reachesTypeVar(ctx, t, it);
 }
 
 /// Note the associated types a value of `ty`, a call's result,
@@ -496,9 +507,6 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
         if (self.api_call) for (stored.loans) |l| if (l.root != id and origins.isLocalLoan(self, l)) {
             try notes.err(self, pos, "cannot let this call store a view of `{s}` in `{s}`: `{s}` outlives it", .{ self.vars.items[l.root].name, c.name, c.name });
             return;
-        };
-        for (stored.loans) |l| if (origins.enclosingLoan(self, id, l) and !origins.isLocalLoan(self, l)) {
-            return notes.reportEnclosingStore(self, pos, l, c.name);
         };
         try heldStore(self, id, stored, true);
         var out: std.ArrayList(Loan) = .empty;
@@ -599,29 +607,11 @@ pub fn taintGeneric(self: *Checker, ty: ?TypeId, v: Value) void {
     };
 }
 
-/// What a value of `ty`, which a generic body tracks no loan in
-/// (`genericType`), keeps of `v`'s loans after they reach it
-/// (`taintGeneric`): none, but in a closure body those on an enclosing
-/// function's values (`origins.enclosingLoan`), so that a store of the
-/// value in what the closure's own parameters lead to is found where
-/// it is made. Nothing in the closure changes those values, so such a
-/// loan limits nothing there. A value of a type that holds no view
-/// keeps nothing.
-pub fn genericKept(self: *Checker, ty: ?TypeId, v: Value) Error!Value {
+/// No loans, for a value of `ty` that carries none, after `v`'s reach
+/// it (`taintGeneric`).
+pub fn taintedNone(self: *Checker, ty: ?TypeId, v: Value) []const Loan {
     taintGeneric(self, ty, v);
-    if (!self.func.in_closure or v.loans.len == 0 or !genericType(self, ty)) return .{};
-    var out: std.ArrayList(Loan) = .empty;
-    for (v.loans) |l| if (origins.enclosingLoan(self, self.func.closure_base, l) and !containsLoan(out.items, l)) try out.append(self.arena(), l);
-    return .{ .loans = out.items };
-}
-
-/// The loans a var of `ty`, which carries none, holds of `v` once it
-/// is bound or assigned (`taintGeneric`): none, but in a closure body
-/// those on an enclosing function's values, which a value of a type
-/// parameter's type keeps there (`genericKept`), so a local, a made
-/// object, or a loop element passes them on to where it is stored.
-pub fn genericHeld(self: *Checker, ty: ?TypeId, v: Value) Error![]const Loan {
-    return (try genericKept(self, ty, v)).loans;
+    return &.{};
 }
 
 /// The body stores, at `pos`, a value whose type mentions a type

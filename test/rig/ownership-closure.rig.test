@@ -738,6 +738,27 @@ fail "closure stores an enclosing view through a local", "12:5: cannot store a v
 
   pass
 
+fail "closure stores an enclosing view through a loop or a List", "9:7: cannot store a view of `s` in `dd[0]`: `dd` outlives it", "16:5: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 2
+  # Why: a closure body is checked with its type parameters as read
+  # views, so what reaches a `T` is tracked as a `?String`'s view is: a
+  # loop element of a captured slice, and a closure-local List a `push`
+  # fills, carry the enclosing view to where they are stored.
+  # From: the #1477 recheck's r5 and r6, each read freed text on main.
+  sub each[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      for v in s
+        dd[0] = v
+    f(!d)
+
+  sub held[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      l = List[T]()
+      !l.push(s[0])
+      dd[0] = l[0]
+    f(!d)
+
+  pass
+
 test "closure stores a capture through a captured write view", "x x"
   # Rule: what a capture views may go into what a captured write view
   # leads to, which the enclosing function's signature then keeps.

@@ -4117,11 +4117,12 @@ resources; a closure body stores no view of an enclosing function's
 value (a local or a parameter) in what its own parameters lead to,
 since a call of it passes on only its arguments' views
 (`origins.enclosingLoan`), while a captured write view may take one,
-which the closure's making records. In a closure body a value of a
-type parameter's type keeps the loans on enclosing values that reach
-it (`generic.genericKept`), and so does a var that holds one, a local,
-a made object, a loop element, or a match payload (`generic.genericHeld`),
-so the store is found where that value is stored, and nowhere else; and a value whose drop runs a user `drop` body may not
+which the closure's making records. A closure body is checked with
+its type parameters as read views (`generic.holdsItem`, as the walk of
+an associated type's instance is): a value of a type parameter's type
+carries what reached it as a `?String` does, through locals,
+containers, loops, and calls, so the store is found where that value
+is stored, and nowhere else; and a value whose drop runs a user `drop` body may not
 view, directly or through what it views, a value dropped before it
 (declared later in the same scope), since the body could read it.
 

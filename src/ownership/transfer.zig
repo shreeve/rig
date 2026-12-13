@@ -441,9 +441,9 @@ pub fn carriesNoLoan(self: *const Checker, e: Sexp) bool {
 pub fn copiedOut(self: *Checker, reached: TypeId, temps_start: usize, v: Value) Error!Value {
     const ctx = self.sema;
     if (!types.mayCarryLoan(self, reached)) {
-        const kept = try generic.genericKept(self, reached, v);
+        generic.taintGeneric(self, reached, v);
         self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
-        return kept;
+        return .{};
     }
     if (sema.holdsViewOnly(ctx, reached)) return keepViewTemps(self, temps_start, try origins.carry(self, reached, v));
     return origins.carry(self, reached, v);
@@ -1023,7 +1023,10 @@ pub fn walkMember(self: *Checker, m: lowered.Expr) Error!Value {
         if (e.isKind(.index)) try walkIndexOf(self, object, lowered.operand(self, m, 1));
         break :blk v;
     };
-    if (!types.mayCarryLoan(self, types.exprType(self, e))) return generic.genericKept(self, types.exprType(self, e), obj);
+    if (!types.mayCarryLoan(self, types.exprType(self, e))) {
+        generic.taintGeneric(self, types.exprType(self, e), obj);
+        return .{};
+    }
     return origins.carry(self, types.exprType(self, e), obj);
 }
 
@@ -1180,7 +1183,10 @@ pub fn walkTake(self: *Checker, ie: lowered.Expr) Error!Value {
     if (!try rules.checkLivePath(self, id, place.path, pos)) return .{};
     if (try rules.conflicts(self, id, place.path, .write, pos)) return .{};
     try self.markNone(place);
-    if (!types.mayCarryLoan(self, types.exprType(self, inner))) return generic.genericKept(self, types.exprType(self, inner), live.varValue(self, id));
+    if (!types.mayCarryLoan(self, types.exprType(self, inner))) {
+        generic.taintGeneric(self, types.exprType(self, inner), live.varValue(self, id));
+        return .{};
+    }
     return live.varValue(self, id);
 }
 
@@ -1384,7 +1390,10 @@ pub fn moveField(self: *Checker, inner: Sexp, place: Place) Error!Value {
     f.parts = parts.items;
     try self.setFlow(id, f);
     try holdMoved(self, value);
-    if (!types.mayCarryLoan(self, types.exprType(self, inner))) return generic.genericKept(self, types.exprType(self, inner), value);
+    if (!types.mayCarryLoan(self, types.exprType(self, inner))) {
+        generic.taintGeneric(self, types.exprType(self, inner), value);
+        return .{};
+    }
     return origins.carry(self, types.exprType(self, inner), value);
 }
 
@@ -1994,7 +2003,7 @@ pub fn bindNew(self: *Checker, node: Sexp, fixed: bool, closure: bool, value: Va
         .fixed = fixed or closure,
         .closure = closure,
         .as_view = in_place,
-    }, .{ .loans = if (closure or in_place) value.loans else if (types.mayCarryLoan(self, ty)) (try origins.carry(self, ty, value)).loans else try generic.genericHeld(self, ty, value) });
+    }, .{ .loans = if (closure or in_place) value.loans else if (types.mayCarryLoan(self, ty)) (try origins.carry(self, ty, value)).loans else generic.taintedNone(self, ty, value) });
 }
 
 /// `x = value`. A `!T` local given a view (`repoints`) points at
@@ -2035,7 +2044,7 @@ pub fn reassign(self: *Checker, id: VarId, pos: u32, value: Value, repoints: boo
     }
     // The old value is dropped (if still owned) and the binding is
     // live again with the new value.
-    try self.setFlow(id, .{ .loans = if (types.mayCarryLoan(self, v.ty)) (try origins.carry(self, v.ty, value)).loans else try generic.genericHeld(self, v.ty, value) });
+    try self.setFlow(id, .{ .loans = if (types.mayCarryLoan(self, v.ty)) (try origins.carry(self, v.ty, value)).loans else generic.taintedNone(self, v.ty, value) });
 }
 
 /// Whether storing `value` in a place of type `ty` may store a loan:
@@ -2658,12 +2667,12 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
             return .{};
         };
-        const kept = try generic.genericKept(self, types.exprType(self, node), if (field_call) from_args else result);
+        generic.taintGeneric(self, types.exprType(self, node), if (field_call) from_args else result);
         // An arm of `task.select` views until the select returns,
         // which runs the arm it commits after making every arm (the
         // arm's storage lives for the select): the select ends them.
         if (arm == null) self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
-        return kept;
+        return .{};
     }
     // The result views only what could hold it (Core sentence 7). A
     // `?String`'s views end here but for those it keeps.
@@ -3010,7 +3019,10 @@ pub fn takenValue(self: *Checker, view: Sexp, ty: ?TypeId, first: Value) Error!V
 /// shared value holds; a write view held there cannot be duplicated,
 /// whoever made it.
 pub fn newHandle(self: *Checker, pos: u32, what: []const u8, ty: ?TypeId, id: ?VarId, v: Value, weak: bool) Error!Value {
-    if (!types.mayCarryLoan(self, ty)) return generic.genericKept(self, ty, v);
+    if (!types.mayCarryLoan(self, ty)) {
+        generic.taintGeneric(self, ty, v);
+        return .{};
+    }
     const out = heldThroughHandle(self, ty, id) orelse v;
     if (types.carriesWriteView(self, ty)) {
         try notes.err(self, pos, "cannot {s} `{s}`: it holds a write view, which cannot be duplicated", .{ if (weak) "take a weak handle to" else "clone", what });
@@ -3887,7 +3899,7 @@ pub fn bindPayload(self: *Checker, node: Sexp, info: Scrutinee, scrut_value: Val
     // field (`match ?e`) views the matched value instead.
     const copied = types.copies(self, ty) and v.ref == .none;
     // A copy views what the matched value views.
-    if (copied and !types.mayCarryLoan(self, ty)) loans = try generic.genericHeld(self, ty, scrut_value);
+    if (copied and !types.mayCarryLoan(self, ty)) generic.taintGeneric(self, ty, scrut_value);
     if (copied and types.mayCarryLoan(self, ty)) {
         const r_loans: []const Loan = if (info.root) |r| self.flows.items[r].loans else &.{};
         loans = (try origins.carry(self, ty, .{ .loans = try self.unionLoans(scrut_value.loans, r_loans) })).loans;
@@ -4266,7 +4278,7 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
             .loop_view = spec.resource_list,
             .elem_view = spec.elem_view,
             .elem_of = if (elem_loans.len > 0) spec.source_root else null,
-        }, .{ .loans = if (types.mayCarryLoan(self, ty)) try self.unionLoans(elem_loans, spec.moved) else try generic.genericHeld(self, ty, .{ .loans = try self.unionLoans(elem_loans, spec.moved) }) });
+        }, .{ .loans = if (types.mayCarryLoan(self, ty)) try self.unionLoans(elem_loans, spec.moved) else generic.taintedNone(self, ty, .{ .loans = try self.unionLoans(elem_loans, spec.moved) }) });
     }
     if (spec.elem2 == .src) {
         const pos = spec.elem2.src.pos;
