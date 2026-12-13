@@ -151,7 +151,7 @@ fn byteEscapes(self: *Checker, s: []const u8, pos: u32, i: usize) Error!usize {
         while (it.nextCodepoint()) |cp| try out.print(a, "\\u{{{x}}}", .{cp});
         const edit: diag.Edit = .{ .start = at, .end = pos + @as(u32, @intCast(end)), .text = out.items };
         try self.ctx.errEdits(at, row, &.{edit}, "`{s}` is no text: text is UTF-8{s}, `{s}`", .{ written, row.says, out.items });
-    } else try self.ctx.errEdits(at, row, &.{}, "`{s}` is no text: text is UTF-8, and a byte past `\\x7f` alone is none; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them", .{written});
+    } else try self.ctx.errEdits(at, row, &.{}, "`{s}` is no text: text is UTF-8, and {s}; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them", .{ written, if (bytes.items.len == 1) "a byte past `\\x7f` alone is none" else "these bytes are not" });
     return end;
 }
 

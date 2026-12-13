@@ -1060,7 +1060,9 @@ const Pass = struct {
         const hi = ir.get(range, .right);
         const lo_ok = lo != .nil and if (p.atOf(lo, s)) |at| isRune(st, at, s) else false;
         const hi_ok = hi != .nil and !rig.isInclusive(range) and if (p.atOf(hi, s)) |at| isRune(st, at, s) else false;
-        if (lo_ok or hi_ok) try p.record(node, .{ .lower = lo_ok, .upper = hi_ok }, null);
+        // Recorded on every visit, what it proves or not, so that a visit
+        // proving less ends what another proved (`record`).
+        try p.record(node, .{ .lower = lo_ok, .upper = hi_ok }, null);
     }
 
     /// The rune facts at a loop's start (`entry`) that a write in it
@@ -1416,8 +1418,10 @@ const Pass = struct {
                 const index = ir.Index.index(node);
                 if (p.indexOf(index)) |ix| return p.recordProof(node, st, .{ .range = .{ .i = ix.i, .c = ix.c, .s = s, .width = 1 } }, true);
                 if (try p.mirrorOf(index)) |m| return p.record(node, proveMirror(st, m, s), null);
-                // `s[e & m]`: `0 <= e & m <= m`, so the room `m` has.
-                switch ((try p.maskOf(index, st)) orelse return) {
+                // `s[e & m]`: `0 <= e & m <= m`, so the room `m` has. What
+                // the facts do not give is recorded as unproven, so that
+                // a visit proving less ends what another proved.
+                switch ((try p.maskOf(index, st)) orelse return p.record(node, .{}, null)) {
                     .sym => |m| try p.recordProof(node, st, .{ .range = .{ .i = m, .c = 0, .s = s, .width = 1 } }, true),
                     .len_less_one => |t| try p.record(node, .{ .lower = true, .upper = std.meta.eql(t, s) }, null),
                 }
@@ -1436,14 +1440,14 @@ const Pass = struct {
                 // `i + x` with `0 <= x <= hi`: as `i + max(hi, 1)`.
                 if (p.ctx.typeOf(node) != p.ctx.types.int_id) return;
                 const i = p.intLocal(ir.get(node, .left)) orelse return;
-                const hi = p.addendBound(ir.get(node, .right), st) orelse return;
+                const hi = p.addendBound(ir.get(node, .right), st) orelse return p.record(node, .{}, null);
                 try p.recordProof(node, st, .{ .add = .{ .i = i, .c = @max(hi, 1) } }, true);
             },
             // `i += c`, and `i += x` with `0 <= x <= hi`: the add's own test.
             .set => if (rig.bindingKindOf(ir.Set.op(node)) == .@"+=") {
                 const i = p.intLocal(ir.Set.target(node)) orelse return;
                 const value = ir.Set.value(node);
-                const c = p.intLiteral(value) orelse @max(p.addendBound(value, st) orelse return, 1);
+                const c = p.intLiteral(value) orelse @max(p.addendBound(value, st) orelse return p.record(node, .{}, null), 1);
                 try p.recordProof(node, st, .{ .add = .{ .i = i, .c = c } }, true);
             },
             else => {},

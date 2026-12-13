@@ -1779,3 +1779,53 @@ bomb "text slice inside a rune mut", "slice of text at byte 2, inside a rune", r
     s[..j].len # keeps: slice end
 
   print(upto("aé"))
+
+bomb "text slice rune loop rewalk step", "slice of text at byte 2, inside a rune", release: true
+  # The loop is walked again under fewer assumed boundaries; the walk that
+  # proves nothing of the slice ends what the first proved.
+
+  fun f(s: ?String) -> Int
+    i = 0
+    h = 0
+    while i < s.len
+      h += s[i..].len # keeps: slice start
+      if s[i] < 0x80
+        i += 2
+      else
+        i += 1
+    h
+
+  print(f("aé"))
+
+bomb "text slice rune loop rewalk continue", "slice of text at byte 2, inside a rune", release: true
+  fun f(s: ?String) -> Int
+    i = 0
+    h = 0
+    while i < s.len
+      h += s[i..].len # keeps: slice start
+      if i == 0
+        i += 2
+        continue
+      i += 1
+    h
+
+  print(f("aéb"))
+
+bomb "text slice rune loop rewalk inner", "slice of text at byte 6, inside a rune", release: true
+  # The inner loop is walked once for each walk of the outer one.
+
+  fun f(s: ?String) -> Int
+    i = 0
+    h = 0
+    while i < s.len
+      j = i
+      while j < s.len
+        h += s[j..].len # keeps: slice start
+        j += 3
+      if s[i] < 0x80
+        i += 1
+      else
+        i += 2
+    h
+
+  print(f("aéaaé"))

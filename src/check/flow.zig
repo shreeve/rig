@@ -1281,8 +1281,11 @@ fn textLoop(self: *Checker, inner_source: Sexp, indexed: bool) Error!TypeId {
     const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = shown });
     if (if (indexed) try byteLoop(self, shown) else null) |fix|
         try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: walk its bytes by index, `for {s} in 0..{s}.len` with `{s} = {s}[{s}]`, or its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`", .{ fix.index, shown, fix.byte, shown, fix.index, shown, shown })
+    else if (indexed)
+        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says})
     else
-        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says});
+        // A String is not indexed: its `?String` view is.
+        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text; walk its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`; for its bytes, index its view, `v = ?{s}`, then `for i in 0..v.len` with `b = v[i]`", .{ shown, shown, shown });
     return self.t().invalid_id;
 }
 
@@ -1313,10 +1316,14 @@ fn byteLoop(self: *Checker, shown: []const u8) Error!?struct { edits: []const di
     const indent = src[line..first];
     const a = self.ctx.arena.allocator();
     const k = ir.For.index(node);
-    // An index named `_` is read now, so it gets a name.
+    // An index named `_` is read now, so it gets a name, unless no
+    // element is bound either.
     const named = k != .nil and !std.mem.eql(u8, self.text(k), "_");
-    const index = if (named) (if (k == .src and isName(self.text(k))) self.text(k) else return null) else freshIndex(self, node) orelse return null;
-    const edits = try a.alloc(diag.Edit, if (std.mem.eql(u8, byte, "_")) 1 else 2);
+    const unread = std.mem.eql(u8, byte, "_");
+    const index = if (named) (if (k == .src and isName(self.text(k))) self.text(k) else return null) else if (unread) "_" else freshIndex(self, node) orelse return null;
+    const loop = self.ctx.span(node);
+    try self.byte_loops.append(a, .{ .start = loop.start, .end = loop.end, .name = index });
+    const edits = try a.alloc(diag.Edit, if (unread) 1 else 2);
     // `for k, b in s` names its index first.
     const head = if (k != .nil) @min(self.ctx.span(k).start, self.ctx.span(v).start) else self.ctx.span(v).start;
     edits[0] = .{ .start = head, .end = self.ctx.span(ir.For.source(node)).end, .text = try std.fmt.allocPrint(a, "{s} in 0..{s}.len", .{ index, shown }) };
@@ -1330,13 +1337,17 @@ fn isName(t: []const u8) bool {
     return true;
 }
 
-/// A name for the index of `loop` that nothing in it or around it uses.
+/// A name for the index of `loop` that nothing in it or around it uses,
+/// nor the fix of a loop around it (`Checker.byte_loops`).
 fn freshIndex(self: *Checker, loop: Sexp) ?[]const u8 {
     const span = self.ctx.span(loop);
     const text = self.ctx.source[span.start..span.end];
-    for ([_][]const u8{ "i", "j", "k", "at", "pos", "byte_index" }) |name| {
+    next: for ([_][]const u8{ "i", "j", "k", "at", "pos", "byte_index" }) |name| {
         if (CallCheck.lookupAt(self, self.scope, name, span.start) != null) continue;
         if (usesWord(text, name)) continue;
+        for (self.byte_loops.items) |b| {
+            if (b.start <= span.start and span.end <= b.end and b.end - b.start > span.end - span.start and std.mem.eql(u8, b.name, name)) continue :next;
+        }
         return name;
     }
     return null;

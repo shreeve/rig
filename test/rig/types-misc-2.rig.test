@@ -1594,6 +1594,15 @@ fail "string push bytes outside raw", "6:4: `push[U16, .big]` gives a String byt
   x = !s[0..1]
   print(s)
 
+fail "string loop and byte run hints", "4:11: a `for` walks no text; walk its chars, `for c in t.chars()`, or its runes, `for r in t.runes()`; for its bytes, index its view, `v = ?t`, then `for i in 0..v.len` with `b = v[i]`", "6:8: `\\xed\\xa0\\x80` is no text: text is UTF-8, and these bytes are not; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them", "7:8: `\\xa9` is no text: text is UTF-8, and a byte past `\\x7f` alone is none; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them"
+  # A String is not indexed, so the hint indexes its view; a run of
+  # bytes that is not UTF-8 is named as a run.
+  t = String("ab")
+  for c in ?t
+    print(c)
+  print("\xed\xa0\x80")
+  print("\xa9")
+
 fail "string type by another name", "4:13: use of unbound type `Text`; owned text is `String`, and its read view is `?String`", "7:5: use of unbound name `Text`; owned text is `String`, and its read view is `?String`"
   # Owned text is `String` and its read view is `?String`. `Text` is
   # unbound, with a hint.
