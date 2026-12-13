@@ -189,6 +189,9 @@ pub const MatchMode = enum { read, write, consume };
 
 pub const Checker = struct {
     ctx: *SemContext,
+    /// Each `x = x ?? return` of the bodies being checked, which leaves
+    /// `x` a `T?`: a later error about `x` gets a note (`noteRewraps`).
+    rewraps: std.ArrayList(Rewrap) = .empty,
     scope: ScopeId,
     module_scope: ScopeId,
     expect: Expect = .{},
@@ -307,6 +310,10 @@ pub const Checker = struct {
     /// the result is `T`, a `T!` propagated with `!`, or a `T?` with `?`.
     pub const ResultPath = enum { direct, propagate, propagate_none };
     pub const LiteralResult = struct { ty: TypeId, path: ResultPath };
+
+    /// `name = name ?? return ...` at `at`, ending at `after`: the
+    /// optional type quoted as messages quote it, and the note to give.
+    pub const Rewrap = struct { name: []const u8, ty_quoted: []const u8, message: []const u8, at: u32, after: u32 };
 
     pub const Body = struct {
         /// Type `return` values must have; `unknown` while a closure's
@@ -1808,6 +1815,45 @@ pub const Checker = struct {
     /// A body's statements, checked as `context`; in a `fun`, the last one
     /// is its value.
     pub fn checkBody(self: *Checker, body: Sexp, context: Body) Error!void {
+        const diag_start = self.ctx.diagnostics.items.len;
+        const rewrap_start = self.rewraps.items.len;
+        try self.checkBodyStmts(body, context);
+        try self.noteRewraps(diag_start, rewrap_start);
+    }
+
+    /// `x = x ?? return` leaves `x` a `T?` (`StmtCheck.rewrapsOptional`):
+    /// the first later error in the body that names `x` and its `T?` says
+    /// why, and names `new x = ...`.
+    fn noteRewraps(self: *Checker, diag_start: usize, rewrap_start: usize) Error!void {
+        defer self.rewraps.shrinkRetainingCapacity(rewrap_start);
+        const src = self.ctx.source;
+        for (self.rewraps.items[rewrap_start..]) |r| {
+            var i = diag_start;
+            while (i < self.ctx.diagnostics.items.len) : (i += 1) {
+                const d = self.ctx.diagnostics.items[i];
+                if (d.severity != .@"error" or d.pos < r.after or d.pos >= src.len) continue;
+                if (std.mem.find(u8, d.message, r.ty_quoted) == null) continue;
+                const line_end = std.mem.findScalarPos(u8, src, d.pos, '\n') orelse src.len;
+                if (!namesWord(src[d.pos..line_end], r.name)) continue;
+                const why: diag.Diagnostic = .{ .severity = .note, .pos = r.at, .end = r.at, .message = r.message };
+                try self.ctx.diagnostics.insert(self.ctx.allocator, i + 1, why);
+                break;
+            }
+        }
+    }
+
+    fn namesWord(line: []const u8, name: []const u8) bool {
+        var from: usize = 0;
+        while (std.mem.findPos(u8, line, from, name)) |k| : (from = k + 1) {
+            const before_ok = k == 0 or !(std.ascii.isAlphanumeric(line[k - 1]) or line[k - 1] == '_');
+            const e = k + name.len;
+            const after_ok = e == line.len or !(std.ascii.isAlphanumeric(line[e]) or line[e] == '_');
+            if (before_ok and after_ok) return true;
+        }
+        return false;
+    }
+
+    fn checkBodyStmts(self: *Checker, body: Sexp, context: Body) Error!void {
         const saved = self.body;
         defer self.body = saved;
         self.body = context;
@@ -1859,7 +1905,13 @@ pub const Checker = struct {
                 .@"defer", .@"errdefer" => "deferred statement",
                 else => "jump",
             };
-            try self.errAt(s, "a function returning `{s}` must end with a value; this {s} produces none", .{ try self.tyName(ret), what });
+            // A local named like the word alone on the last line reads as it.
+            const hint: []const u8 = switch (s.kind() orelse .labeled) {
+                .pass => "; a local named `pass` is written `(pass)` here",
+                .rarely => "; a local named `rarely` is written `(rarely)` here",
+                else => "",
+            };
+            try self.errAt(s, "a function returning `{s}` must end with a value; this {s} produces none{s}", .{ try self.tyName(ret), what, hint });
             return;
         }
         const saved_tail = self.expect.results_tail;

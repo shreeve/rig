@@ -39,8 +39,8 @@ fix "random.Random.seeded", "r = random.Random.new(1)"
 
 # std.http
 
-fix "http.ok", "res = http.text(String(\"hi\"))"
-  res = http.ok(String("hi"))
+fix "http.ok", "res = http.text(\"hi\")"
+  res = http.ok("hi")
   r: http.Response = <res
   print(r.status)
 

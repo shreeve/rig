@@ -403,7 +403,7 @@ use std.net
 use std.time
 
 fun run(l: net.Listener) -> Int!
-  http.serve(<l, |req| http.text(+req.path))!
+  http.serve(<l, |req| http.text(req.path))!
   0
 
 # Seconds until the server closes `c`, after it sends `first`.

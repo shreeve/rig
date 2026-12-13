@@ -104,8 +104,6 @@ script does about it.
 | `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated; `math.pow(x, y)` of `F32`s, an `F32` | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.pow(Float(x), y)` (`math.pow.float`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
 | Loops: the index first | `for x, i in xs` | `for i, x in xs`, every two-name loop but a `zip`'s, once per file by the ledger (`loops`); `.enumerate()` that ends a `for` source and `?m.items()` in a `for` dropped (`loop.enumerate`, `loop.items`, exact); see [Loops](#loops) |
 | `text.format_int` | `text.format_int(n, base: 16)` | a template with a format spec, `` `{n:x}` `` (`text.format_int`, exact), below |
-| `x = x ?? return` | `x = x ?? return 1` (or `break`, `continue`, `panic`) on an `x` of type `T?`, which left `x` a `T?` | `MANUAL`: `new x = x ?? return 1`, which binds the `T`, as the error says |
-| `http.text` takes an owned `String` | `http.text(s)` of a view, or of a literal, copied | `MANUAL`: `http.text(<s)` or `http.text(+s)`; `http.text(String("hi"))` for a literal, as the error says |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`

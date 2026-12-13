@@ -656,7 +656,7 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
             if (i == args.len) usageError("-o needs a path", .{});
             out_path = args[i];
         } else if (arg.len > 1 and arg[0] == '-') {
-            if (command == .run and path != null) programArgsFirst(path.?, args[i..]);
+            if (command == .run and path != null) usageError("unknown option `{s}`; if it is the program's, write `rig run {s} -- {s}`", .{ arg, path.?, arg });
             usageError("unknown option `{s}`", .{arg});
         } else if (command == null) {
             command = std.meta.stringToEnum(Command, arg) orelse usageError("unknown command `{s}`", .{arg});

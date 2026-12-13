@@ -869,9 +869,9 @@ fail "optional returned where its value goes", "2:10: type mismatch: expected `I
   sub main()
     print(f(1), g(none) ?? 0)
 
-fail "x = x ?? return leaves x optional", "9:3: `x` is an `Int?`, so `x = x ?? return 1` leaves it one; write `new x = x ?? return 1` to bind the `Int`", errors: 2, whole: true
+fail "x = x ?? return keeps x optional, and the later error says so", "10:3: operator `+` requires numeric operands; got `Int?`", "9:3: `x` is still an `Int?`: `x = x ?? return 1` keeps its type; write `new x = x ?? return 1` to bind the `Int`", whole: true
   # `??` takes the value out, and assigning it back to `x` wraps it
-  # again: the trap names the shadow that binds the value.
+  # again: the first error about `x` as an `Int?` names the shadow.
   fun half(n: Int) -> Int?
     return none if n % 2 == 1
     n / 2
@@ -883,6 +883,20 @@ fail "x = x ?? return leaves x optional", "9:3: `x` is an `Int?`, so `x = x ?? r
 
   sub main()
     print(f(4))
+
+test "x = x ?? break guards an optional local", "0 1 2 3 4", whole: true
+  # The statement is a working guard where `x` stays optional.
+  fun next(n: Int) -> Int?
+    none if n > 3 else n + 1
+
+  sub main()
+    out = List[Int]()
+    cur: Int? = 0
+    loop
+      cur = cur ?? break
+      !out.push(cur ?? 0)
+      cur = next(cur ?? 0)
+    print(out.join(" "))
 
 test "new x = x ?? return binds the value", "3 1 5", whole: true
   # The shadow binds the value; a fallback that is a value, or a

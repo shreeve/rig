@@ -13,12 +13,13 @@ wrong more than anything else:
   `t = ?s`, then `t[i]`, a byte.
 - A bare owner becomes a read view where the parameter reads:
   `widest(report)`. Where the parameter owns, write `<x` to move or `+x`
-  to clone; a literal where a `String` is owned is `String("hi")`.
-- `for i, x in xs` gives the index first, `for k, v in m` each entry in
-  insertion order, and `for i, line in ?text.lines()` counts any walk.
+  to clone.
+- `for i, x in xs` gives the index first, `for k, v in m` a `Map`'s
+  entries in insertion order, and `for i, line in ?text.lines()` counts
+  any walk.
 - `x = x ?? return 1` would leave `x` a `T?`; `new x = x ?? return 1`
   binds the value. `??` takes one value or a jump, never a block.
-- A write is marked, `!xs.push(3)`; `!` never means "not", `not` does.
+- A write is marked, `!xs.push(3)`; `!x` never means not `x`, `not x` does.
 - A binding is `x = e`: no `let`, `var`, `const`, or `=!`.
 - `n.pow(k)` is an integer's exact power, `math.pow(x, y)` a Float's.
 - An unused `use` is an error. A pattern binds a field under another

@@ -31,7 +31,7 @@ expect_has "$out" "unknown option \`--fast\`" "unknown option"
 out=$("$RIG" run x.rig sample.txt 2>&1); expect_rc $? 2 "a program argument before --"
 expect_has "$out" "a program's arguments go after \`--\`: \`rig run x.rig -- sample.txt\`" "a program argument before --"
 out=$("$RIG" run x.rig -v 2>&1); expect_rc $? 2 "a program option before --"
-expect_has "$out" "a program's arguments go after \`--\`: \`rig run x.rig -- -v\`" "a program option before --"
+expect_has "$out" "unknown option \`-v\`; if it is the program's, write \`rig run x.rig -- -v\`" "a program option before --"
 
 out=$("$RIG" check missing.rig 2>&1); expect_rc $? 1 "unreadable file"
 expect_has "$out" "error: cannot read \`missing.rig\`: no such file" "unreadable file"

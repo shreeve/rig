@@ -18,7 +18,7 @@ test "http serve", seeds: 20, '''
   fun route(req: ?http.Request, hits: *Cell[Int]) -> http.Response
     !hits.add(1)
     match req.path
-      "/" => http.text(String("Hello from Rig!"))
+      "/" => http.text("Hello from Rig!")
       "/hits" => http.json(String("{\"hits\":", hits.get(), "}"))
       "/hi" => http.text(String("hi ", req.arg("name") ?? String("you")))
       "/boom" => http.text(String([1, 2][hits.get()]))
@@ -141,7 +141,7 @@ test "http keep alive", seeds: 20, "500 500"
   fun run(l: net.Listener, hits: *Cell[Int]) -> Int!
     http.serve(<l, |+hits, req|
       !hits.add(1)
-      http.text(+req.path)
+      http.text(req.path)
     )!
     0
 
@@ -544,7 +544,7 @@ test "http host and connect", seeds: 20, '''
   fun run(l: net.Listener, hits: *Cell[Int]) -> Int!
     http.serve(<l, |+hits, req|
       !hits.add(1)
-      http.text(+req.path)
+      http.text(req.path)
     )!
     0
 
@@ -677,7 +677,7 @@ test "http body limit", seeds: 20, '''
   # waits for `100 Continue` is never asked for. The server goes on.
 
   fun run(l: net.Listener) -> Int!
-    http.serve(<l, |req| http.text(+req.path))!
+    http.serve(<l, |req| http.text(req.path))!
     0
 
   # The status of the answer to `head`, and how many bytes follow the
@@ -705,7 +705,7 @@ test "http body limit", seeds: 20, '''
 fail "http serve captures share", "`http.serve` calls the closure on several tasks at once, and `|!count|` makes a write view of `count`"
   fun run(l: net.Listener) -> Int!
     count = 0
-    http.serve(<l, |!count, req| http.text(+req.path))!
+    http.serve(<l, |!count, req| http.text(req.path))!
     count
 
   l = net.listen("127.0.0.1:0")!
@@ -763,7 +763,7 @@ fail "http serve an owned closure", "3:18: `http.serve` calls `?cb` on several t
 
 fail "http serve takes a listener", "`http.serve` takes connections on a `net.Listener`, which it takes"
   fun run() -> Int!
-    http.serve(":8080", |req| http.text(+req.path))!
+    http.serve(":8080", |req| http.text(req.path))!
     0
 
   _ = run()

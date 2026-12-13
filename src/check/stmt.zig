@@ -912,8 +912,9 @@ fn namesOnlyConstants(self: *Checker, e: Sexp) bool {
 
 /// `x = x ?? return 1` on an `x` of type `T?`: the `??` takes the value
 /// out, and assigning it to `x` wraps it again, so `x` stays a `T?`. A
-/// fallback that jumps says the value was wanted, which `new x = ...`
-/// binds.
+/// fallback that jumps says the value was wanted, so the first later
+/// error about `x` as a `T?` gets a note naming `new x = ...`
+/// (`Checker.noteRewraps`); the statement itself is a working guard.
 fn rewrapsOptional(self: *Checker, name: []const u8, ty: TypeId, target: Sexp, rhs: Sexp) Error!void {
     const inner = switch (self.ctx.types.get(ty)) {
         .optional => |o| o,
@@ -922,9 +923,16 @@ fn rewrapsOptional(self: *Checker, name: []const u8, ty: TypeId, target: Sexp, r
     if (!rhs.isKind(.@"??")) return;
     const left = ir.@"??".left(rhs);
     if (left != .src or !std.mem.eql(u8, self.text(left), name) or !rig.leaves(ir.@"??".right(rhs))) return;
+    const a = self.ctx.arena.allocator();
     const src = CallCheck.sourceText(self, rhs);
     const ty_name = try self.tyName(ty);
-    try self.errAt(target, "`{s}` is {s} `{s}`, so `{s} = {s}` leaves it one; write `new {s} = {s}` to bind the `{s}`", .{ name, CompatCheck.article(ty_name), ty_name, name, src, name, src, try self.tyName(inner) });
+    try self.rewraps.append(a, .{
+        .name = name,
+        .ty_quoted = try a.print("`{s}`", .{ty_name}),
+        .message = try a.print("`{s}` is still {s} `{s}`: `{s} = {s}` keeps its type; write `new {s} = {s}` to bind the `{s}`", .{ name, CompatCheck.article(ty_name), ty_name, name, src, name, src, try self.tyName(inner) }),
+        .at = target.src.pos,
+        .after = self.ctx.span(rhs).end,
+    });
 }
 
 /// Whether `ty` is a float, or an optional one.
