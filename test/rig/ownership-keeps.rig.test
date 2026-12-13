@@ -324,13 +324,13 @@ fail "keeps generic element methods", "8:3: `cp` stores a view of `s` in `d`, wh
   # viewing a String its caller then dropped.
 
   sub cp[T: Copy](d: ![]T, s: []T)
-    !d.copy(s)
+    !d.copy_from(s)
 
   sub fl[T: Copy](d: ![]T, s: []T)
     !d.fill(s[0])
 
   sub part[T: Copy](d: ![]T, s: []T)
-    !d[0..1].copy(s[1..2])
+    !d[0..1].copy_from(s[1..2])
 
   sub one[T: Copy](d: ![]T, s: ?T)
     !d.fill(s)
@@ -339,7 +339,7 @@ fail "keeps generic element methods", "8:3: `cp` stores a view of `s` in `d`, wh
     items: List[T]
 
     sub take_all(!@, s: []T)
-      !@items[..].copy(s)
+      !@items[..].copy_from(s)
 
   pass
 
@@ -347,7 +347,7 @@ fail "keeps generic element methods keep the source", "11:2: cannot drop `x` whi
   # Why: `cp` keeps `s`, so `d` holds views of what `a`'s elements view.
   # Rule: a kept view lasts while its holder is used (Core sentence 7).
   sub cp[T: Copy](d: ![]T, s: []T) keeps s
-    !d.copy(s)
+    !d.copy_from(s)
 
   x = String("a string long enough to live on the heap, not in the value")
   e = String("e")
@@ -361,7 +361,7 @@ test "keeps generic element methods at each instance", "x x 3 3"
   # Rule: `copy` and `fill` at a `T` that holds a view need `keeps`;
   # any `T` that copies may then use them.
   sub cp[T: Copy](d: ![]T, s: []T) keeps s
-    !d.copy(s)
+    !d.copy_from(s)
 
   sub fl[T: Copy](d: ![]T, s: []T) keeps s
     !d.fill(s[0])
@@ -387,13 +387,13 @@ fail "keeps generic element methods through a wrapper", "12:3: `wcp` stores a vi
     rows: List[List[T]]
 
   sub wcp[T: Copy](d: ![]W[T], s: []W[T])
-    !d.copy(s)
+    !d.copy_from(s)
 
   sub wfl[T: Copy](d: ![]W[T], s: []T)
     !d.fill(W(a: s[0]))
 
   sub rcp[T: Copy](h: !H[T], s: []T)
-    !h.rows[0][..].copy(s)
+    !h.rows[0][..].copy_from(s)
 
   pass
 

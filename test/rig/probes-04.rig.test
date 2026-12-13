@@ -6594,7 +6594,7 @@ test "audit-fuzz-pf2-accepted-6bc0b88552", '''
   2
   1
 '''
-  # `!dst.copy(src)` copies a `[]T` of the same length into the elements,
+  # `!dst.copy_from(src)` copies a `[]T` of the same length into the elements,
   # `!s.fill(v)` sets every element, and `!s.swap(i, j)` exchanges two, on a
   # `![]T`, an array, or a List. `swap` also moves handles in a List of them.
 
