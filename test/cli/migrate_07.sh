@@ -16,8 +16,9 @@ mig() { python3 "$ROOT/tools/migrate-0.7.py" --rig "$RIG" "$@"; }
 # once-steps would need a --ledger.
 fixes() { mig --once-steps=off "$@"; }
 
-# ---- the fix loop over a tree: a directory module, and a program whose
-# imported file is fixed in round one and its own text in round two.
+# ---- the fix loop over a tree: a directory module, its `_test.rig`
+# file among its files, and a program whose imported file is fixed in
+# round one and its own text in round two.
 mkdir -p tree/app
 cat >tree/app/a.rig <<'RIG'
 use std.math
@@ -30,6 +31,12 @@ use std.math
 
 pub fun e() -> Float
   math.E
+RIG
+cat >tree/app/a_test.rig <<'RIG'
+use std.math
+
+test "half"
+  print(half() < math.PI)
 RIG
 cat >tree/lib.rig <<'RIG'
 pub fun f() -> Int
@@ -54,11 +61,12 @@ expect_has "$out" "-  math.PI / 2.0" "the dry run's diff"
 expect_has "$out" "+  math.pi / 2.0" "the dry run's diff"
 diff -r before tree >/dev/null || fail "a dry run changed the tree: $(diff -r before tree)"
 [[ ! -e tree/migrate-0.7.ledger ]] || fail "a dry run wrote a ledger"
-expect_has "$(cat err.txt)" "4 files would change" "the dry run's count"
+expect_has "$(cat err.txt)" "5 files would change" "the dry run's count"
 
 out=$(fixes --apply tree 2>err.txt)
 expect_rc $? 0 "--apply on a tree it can fix: $(cat err.txt)"
 expect_has "$out" "tree/app/a.rig:4: PI -> pi (math.PI)" "an edit in a directory module"
+expect_has "$out" "tree/app/a_test.rig:4: PI -> pi (math.PI)" "an edit in a directory module's test file"
 expect_has "$out" "tree/lib.rig:3: put_new -> put_if_absent (Map.put_new)" "the imported file's edit"
 expect_has "$out" "tree/main.rig:6: nil -> none (name.nil)" "the program's own edit, a round later"
 expect_has "$out" "tree/main.rig:7: PI -> pi (math.PI)" "the program's own edit"
@@ -157,6 +165,57 @@ expect_eq "$(sed -n 10p units/m.rig.test)" "  print(math.PI)" "a fix case"
 expect_eq "$(sed -n 13p units/m.rig.test)" "  print(math.e > 2.0, math.pi > 3.0)" "a test case"
 expect_eq "$(sed -n 7p units/doc.md)" "  print(math.pi > 3.0)" "a checked block"
 expect_eq "$(sed -n 14p units/doc.md)" "  print(math.PI)" "a reject block"
+
+# ---- an unused `use`: its line goes, with its line break, and in a test
+# case with its indentation too; a hidden character in text is written
+# as its escape, and one in a comment is MANUAL.
+mkdir -p unused
+printf 'use std.math\nuse std.text\n\nsub main()\n  print(math.e > 2.0, "a\xe2\x80\x8bb".len)\n' >unused/main.rig
+cat >unused/u.rig.test <<'RIG'
+# Cases.
+
+test "one", "1"
+  use std.math
+  print(1)
+RIG
+printf '# a\xe2\x80\xaeb\nsub main()\n  print(1)\n' >unused/c.rig
+out=$(mig --apply unused 2>/dev/null)
+expect_rc $? 1 "a run that leaves a hidden character in a comment"
+expect_has "$out" "unused/main.rig:2: use std.text" "the unused use deleted"
+expect_has "$out" "(use.unused)" "its rule"
+expect_has "$out" "(hidden.text)" "the hidden character in text"
+expect_has "$out" "MANUAL unused/c.rig:1: bidirectional control character U+202E in a comment" "the one in a comment"
+expect_eq "$(cat unused/main.rig)" 'use std.math
+
+sub main()
+  print(math.e > 2.0, "a\u{200b}b".len)' "main.rig fixed"
+expect_eq "$(sed -n 3,4p unused/u.rig.test)" 'test "one", "1"
+  print(1)' "a case's use deleted with its indentation"
+
+# ---- the last two lines unused uses, with no line break at the end:
+# their edits do not overlap, so a client applies them all at once, and
+# each report line names the line it deleted. A hidden character after
+# a `\` (an invalid escape) is MANUAL: its escape would write a
+# backslash. A comment after an unused use stays.
+mkdir -p lastuses
+printf 'sub main()\n  print(1)\n\nuse std.text\nuse std.os' >lastuses/main.rig
+$RIG check --fixes=json lastuses/main.rig >fixes.json
+python3 - fixes.json <<'PY' || fail "the use.unused edits overlap: $(cat fixes.json)"
+import json, sys
+edits = sorted((e["start"], e["end"]) for f in json.load(open(sys.argv[1]))["fixes"] for e in f["edits"])
+assert len(edits) == 2 and edits[0][1] <= edits[1][0], edits
+PY
+printf 'use std.text # for later\nuse std.math\n\nsub main()\n  print(math.gcd(4, 6))\n' >lastuses/c.rig
+printf 'sub main()\n  print("a\\\xe2\x80\x8bb")\n' >lastuses/b.rig
+cp lastuses/b.rig b.orig
+out=$(mig --apply lastuses 2>/dev/null)
+expect_has "$out" "lastuses/main.rig:4: use std.text ->  (use.unused)" "the first use's report line"
+expect_has "$out" "lastuses/main.rig:5: use std.os ->  (use.unused)" "the last use's report line"
+expect_eq "$(cat lastuses/main.rig)" 'sub main()
+  print(1)' "both uses deleted in one round"
+expect_eq "$(sed -n 1p lastuses/c.rig)" "# for later" "the comment after an unused use"
+expect_has "$out" "MANUAL lastuses/b.rig:2: hidden character U+200B in text" "a hidden character after a backslash"
+cmp -s b.orig lastuses/b.rig || fail "the text after a backslash changed: $(cat lastuses/b.rig)"
 
 # ---- overlapping edits: a fake `rig` whose rules are `ab` -> `X` and
 # `ba` -> `b` (and, for a file named loop.rig, `a` -> `aa`). In `aba` the

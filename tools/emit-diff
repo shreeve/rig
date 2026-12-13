@@ -5,7 +5,7 @@ BASE (tools/baseline BASE).
 
 Each program is emitted twice, with `rig emit` and a temp RIG_OUT_DIR,
 which receives every module's Zig and the runtime: examples/*.rig, every
-Rig program under bench/, a program that uses every std module (those at
+Rig program under bench/, a program that names every std module (those at
 both commits), and Trig (its src/ with tools/trig/main.rig, copied from
 $TRIG, default ~/Data/Code/trig, which is only read; skipped when absent).
 Trig's generated modules, `libtrees` and `buildinfo`, are never checked
@@ -35,6 +35,7 @@ import argparse
 import concurrent.futures
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,7 +67,7 @@ def programs(work, base_sha, base_rig, cur_rig, base_trig):
     std_dir = os.path.join(work, "std")
     os.makedirs(std_dir)
     with open(os.path.join(std_dir, "all.rig"), "w") as f:
-        f.write("".join("use std.%s\n" % m for m in mods) + "\nsub main()\n  print(%d)\n" % len(mods))
+        f.write(all_std(mods))
     out.append(("std (%d modules)" % len(mods), std_dir, "all.rig"))
     out = [(label, cwd, name, cwd) for label, cwd, name in out]
     # Trig, when TRIG names it or the default checkout exists. A Trig that
@@ -124,6 +125,41 @@ def trig_modules(trig, trig_dir, base_sha, rig, home):
 def slug(label):
     """A program's directory in the work directory: `bench_json_checks_probe.rig`."""
     return label.split(" ")[0].replace("/", "_")
+
+
+# How the program of every std module names each: an unused `use` is an
+# error. A module with a plain public type is named by a parameter of
+# that type; these, by a statement, or a type with arguments.
+STD_NAMED = {
+    "hint": "  hint.keep(1)",
+    "io": "  _ = io.stdout()",
+    "par": "  _ = par.map(?xs, |x| x + 1)",
+    "sort": "  _ = sort.search(xs[..], 1)",
+    "target": "  _ = target.is_debug",
+    "unicode": "  _ = unicode.is_space(32)",
+}
+STD_TYPES = {"shared": "shared.Map[Int, Int]"}
+
+
+def all_std(mods):
+    """A program that uses each std module in mods and names it."""
+    types, stmts = [], []
+    for m in mods:
+        if m in STD_NAMED:
+            stmts.append(STD_NAMED[m])
+            continue
+        t = STD_TYPES.get(m)
+        if t is None:
+            with open(os.path.join(ROOT, "std", m + ".rig")) as f:
+                found = re.search(r"^pub (?:obj|enum|error) (\w+)\b(?!\[)", f.read(), re.M)
+            if not found:
+                sys.exit("emit-diff: std.%s has no plain public type: name it in STD_NAMED" % m)
+            t = "%s.%s" % (m, found.group(1))
+        types.append(t)
+    params = ", ".join("a%d: ?%s" % (i, t) for i, t in enumerate(types))
+    return ("".join("use std.%s\n" % m for m in mods)
+            + "\nsub touch(%s)\n" % params + "".join("  _ = a%d\n" % i for i in range(len(types)))
+            + "\nsub main()\n  xs = [1, 2]\n" + "".join(s + "\n" for s in stmts) + "  print(%d)\n" % len(mods))
 
 
 def emit(rig, label, cwd, name, out):

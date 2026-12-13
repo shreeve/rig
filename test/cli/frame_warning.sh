@@ -41,7 +41,6 @@ expect_has "$(cat err.txt)" "mark it \`called\`: \`report\`" "the warning names 
 # A program that makes tasks keeps its functions in a section of their
 # own where it is preempted by signal: the warning reads that one too.
 {
-    echo "use std.task"
     awk '/t \+= step/ { print "    s = step(i * os.args().len)&"; print "    t += >s"; next } { print }' warn.rig
 } >tasks.rig
 rig build --release -o tasks tasks.rig >out.txt 2>err.txt || fail "rig build --release of tasks.rig: $(cat err.txt)"

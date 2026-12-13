@@ -13,7 +13,6 @@
 source "$ROOT/test/cli/_lib.sh"
 
 cat > stress.rig <<'RIG'
-use std.task
 use std.time
 
 fun nap(i: Int) -> Int

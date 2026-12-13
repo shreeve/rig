@@ -9,8 +9,6 @@
 # only when nothing is there (nothing by its name, or a file where a
 # directory on the way to it would be); every other failure is an error.
 
-use std.task
-
 # Why a call on a path or a file failed: the system's own reason, one
 # member for each, with its words in `reason`.
 pub error Error
