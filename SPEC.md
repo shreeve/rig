@@ -14033,11 +14033,13 @@ std's sets do (`file.Error`, `json.Error`). A `match` on one, or on a
 union that joins one, ends with `_` (an arm `g: E =>` covers all of
 `E`), and a pattern binds an open member's fields by name only,
 `.not_found(:path)`, never by place, so a field added later breaks no
-pattern. Only the module that declares an open set makes its members,
-and std makes std's: `json.Error.eof(at: 1, line: 1, column: 2)` in a
-program is rejected, as a field added later would break it; a program
-gets a std error from a call that fails. Naming a member is not making
-one: a pattern, `matches`, and `==` against a member still name it. A
+pattern. A field added to an open set's member later has a default, and
+the member is built naming its fields, `file.Error.not_found(path:
+root)`, never by position, so building it breaks no program either: a
+defaulted field is left out, and a one-field member built by position,
+`file.Error.not_found(root)`, is fixed by naming the field. A member
+with fields written bare, `file.Error.not_found`, is rejected with the
+fields it needs named. A
 `match` whose value goes nowhere is fixed with `_ => pass`,
 which none of today's members reach; elsewhere the fix is a suggestion,
 since the writer chooses the value.

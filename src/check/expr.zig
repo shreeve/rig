@@ -1095,15 +1095,7 @@ pub fn synthNeg(self: *Checker, e: Sexp) Error!TypeId {
 
 pub fn synthEquality(self: *Checker, e: Sexp) Error!TypeId {
     const reported = self.ctx.diagnostics.items.len;
-    const saved = self.expect.compared;
-    const l = ir.get(e, .left);
-    const r = ir.get(e, .right);
-    self.expect.compared = .{ .{ self.startOf(l), self.ctx.span(l).end }, .{ self.startOf(r), self.ctx.span(r).end } };
-    const ty = synthEqualityOf(self, e) catch |x| {
-        self.expect.compared = saved;
-        return x;
-    };
-    self.expect.compared = saved;
+    const ty = try synthEqualityOf(self, e);
     if (self.ctx.diagnostics.items.len == reported) try memberCompared(self, e);
     return ty;
 }

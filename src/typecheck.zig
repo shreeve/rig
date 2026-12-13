@@ -634,10 +634,6 @@ pub const Checker = struct {
         /// The member pattern being checked, `E.name =>`, which tests the
         /// member whether or not it has fields.
         member_pattern: Sexp = .nil,
-        /// The source the operands of the `==` or `!=` being checked
-        /// span: a bare member there is tested, not made, and
-        /// `error.matches` says how (`BuiltinCheck.madeElsewhere`).
-        compared: [2][2]u32 = .{ .{ 0, 0 }, .{ 0, 0 } },
         /// The operand of the `return` being checked: an error value meets a
         /// `T!` only in its branch leaves (`isReturnLeaf`).
         return_operand: Sexp = .nil,

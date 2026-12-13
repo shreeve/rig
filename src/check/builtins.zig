@@ -331,25 +331,34 @@ pub fn constPatternValue(self: *Checker, pattern: Sexp, ty: TypeId, subject: Typ
     return null;
 }
 
-/// Whether a member of `sym`, made at `pos`, is a member of an `open`
-/// error set another module declares, which is rejected
-/// (`reportMadeElsewhere`): an open set may gain fields, so only its
-/// module makes its members (std makes std's), as Rust's
-/// `#[non_exhaustive]` does. A member a pattern names, or one in an
-/// operand of `==` (`error.matches`), is not made.
-pub fn madeElsewhere(self: *const Checker, decl: *const sema.SemContext, sym: sema.Symbol, pos: u32) bool {
-    if (!sym.flags.open_set or decl == self.ctx or self.ctx.is_std or !sym.flags.error_set) return false;
-    if (self.expect.member_pattern != .nil) return false;
-    for (self.expect.compared) |span| if (pos >= span[0] and pos < span[1]) return false;
+/// Whether `member(value)`, built of `sym`'s member with `fields`, is
+/// a member of an `open` error set built by position, which is
+/// rejected, reported here with its fix, the field named: an open set's
+/// member may gain fields, each with a default, so it is built by name,
+/// as it is bound (`pattern.open_by_name`).
+pub fn openByPosition(self: *Checker, sym: sema.Symbol, shown: []const u8, fields: []const sema.Field, args: []const Sexp) Error!bool {
+    if (!sym.flags.open_set or !sym.flags.error_set or args.len != 1 or args[0].isKind(.kwarg)) return false;
+    const f = CallCheck.soleField(fields) orelse return false;
+    const row = comptime fixits.byId("error.open_by_name");
+    const at = self.startOf(args[0]);
+    const edit: diag.Edit = .{ .start = at, .end = at, .text = try self.ctx.arena.allocator().print("{s}: ", .{f.name}) };
+    try self.ctx.errAtEdits(args[0], row, &.{edit}, "`{s}` is a member of an open error set, which may gain fields: build it naming its field, `{s}({s}: ...)`", .{ shown, shown, f.name });
+    try CallCheck.synthArgs(self, args);
     return true;
 }
 
-pub fn reportMadeElsewhere(self: *Checker, decl: *const sema.SemContext, set: TypeId, member: []const u8, pos: u32) Error!void {
-    const row = comptime fixits.byId("error.open_made");
-    const shown = try self.tyName(sema.unwrapViews(self.ctx, set));
-    if (decl.is_std) {
-        try self.ctx.errFix(pos, row, "`{s}.{s}` is made by std: std's error sets are open, and may gain fields, so only std makes their members{s}", .{ shown, member, row.says });
-    } else try self.ctx.errFix(pos, row, "`{s}.{s}` is made only by the module that declares `{s}`, an open error set, which may gain fields{s}", .{ shown, member, shown, row.says });
+/// A bare member of an error set whose member has `fields`, at `pos`:
+/// rejected, with a suggestion that names the fields it needs (those
+/// with no default), `file.Error.not_found(path: ...)`.
+pub fn reportBareMember(self: *Checker, shown: []const u8, fields: []const sema.Field, pos: u32) Error!void {
+    const a = self.ctx.arena.allocator();
+    var need: std.ArrayList(u8) = .empty;
+    for (fields) |f| {
+        if (f.is_method or f.is_variant or f.default != null) continue;
+        try need.print(a, "{s}{s}: ...", .{ if (need.items.len > 0) ", " else "", f.name });
+    }
+    const row = comptime fixits.byId("error.fields");
+    try self.ctx.errFix(pos, row, "`{s}` carries fields: build it naming them, `{s}({s})`{s}", .{ shown, shown, need.items, row.says });
 }
 
 pub fn checkEnumLit(self: *Checker, name_node: Sexp, expected: TypeId) Error!void {
@@ -357,8 +366,8 @@ pub fn checkEnumLit(self: *Checker, name_node: Sexp, expected: TypeId) Error!voi
     const pos = srcPos(name_node, 0);
     if (self.isPoison(expected)) return;
     if (try sema.lookupVariant(self.ctx, expected, name)) |v| {
-        if (sema.nominalDecl(self.ctx, expected)) |d| if (madeElsewhere(self, d.ctx, d.symbol(), pos)) return reportMadeElsewhere(self, d.ctx, expected, name, pos);
         if (v.payload.len > 0) {
+            if (sema.nominalDecl(self.ctx, expected)) |d| if (d.symbol().flags.error_set) return reportBareMember(self, try self.ctx.arena.allocator().print(".{s}", .{name}), v.payload, pos);
             try self.err(pos, "variant `{s}` carries a payload; construct it with `.{s}(...)`", .{ name, name });
         }
         return;
@@ -378,11 +387,7 @@ pub fn checkPayloadVariant(self: *Checker, call: Sexp, expected: TypeId) Error!v
         try CallCheck.synthArgs(self, args);
         return;
     };
-    if (sema.nominalDecl(self.ctx, expected)) |d| if (madeElsewhere(self, d.ctx, d.symbol(), pos)) {
-        try reportMadeElsewhere(self, d.ctx, expected, name, pos);
-        try CallCheck.synthArgs(self, args);
-        return;
-    };
+    if (sema.nominalDecl(self.ctx, expected)) |d| if (try openByPosition(self, d.symbol(), try self.ctx.arena.allocator().print(".{s}", .{name}), resolved.payload, args)) return;
     const owner = resolved.owner_name;
     if (resolved.payload.len == 0) {
         if (args.len > 0) try self.err(pos, "variant `{s}` of enum `{s}` takes no payload", .{ name, owner });

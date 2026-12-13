@@ -712,15 +712,15 @@ pub fn typeMember(self: *Checker, e: Sexp, nt: Checker.NamedType, field: []const
             return ExprCheck.functionValue(self, try memberType(self, nt.foreign, m.ty), name, pos, m.inline_marked);
         }
         if (!m.is_variant) break :found;
-        if (nt.foreign) |fo| if (BuiltinCheck.madeElsewhere(self, fo.ctx, nt.sym, pos)) {
-            try BuiltinCheck.reportMadeElsewhere(self, fo.ctx, try namedTypeValue(self, nt), field, pos);
-            return self.t().invalid_id;
-        };
         if (nt.sym.kind == .generic_type and nt.args == null) {
             try self.err(pos, "variant of generic enum `{s}` needs its type; write `{s}[...].{s}`, or `.{s}` where a `{s}[...]` is expected", .{ tname, tname, field, field, tname });
             return self.t().invalid_id;
         }
         if (m.payload != null and m.payload.?.len > 0 and !(nt.sym.flags.error_set and self.expect.member_pattern != .nil and pos == self.startOf(ir.Member.name(self.expect.member_pattern)))) {
+            if (nt.sym.flags.error_set) {
+                try BuiltinCheck.reportBareMember(self, try self.ctx.arena.allocator().print("{s}.{s}", .{ tname, field }), m.payload.?, pos);
+                return self.t().invalid_id;
+            }
             try self.err(pos, "variant `{s}.{s}` carries a payload; construct it with `{s}.{s}(...)`", .{ tname, field, tname, field });
             return self.t().invalid_id;
         }

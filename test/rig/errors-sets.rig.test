@@ -1134,38 +1134,51 @@ test "a branching error's places cloned are matched", "true false"
   a = X.two
   print(same(none, X.one(path: String("p"))), same(<a, X.one(path: String("q"))))
 
-fail "a std error is made by std", "`json.Error.eof` is made by std: std's error sets are open, and may gain fields, so only std makes their members; get one from a call that fails, or make an error set of your own"
-  use std.json
-
-  x: json.Error = json.Error.eof(at: 1, line: 1, column: 2)
-  print(x)
-
-fail "a std error's member named where its set is expected is made by std", "`file.Error.not_found` is made by std"
+test "a program builds a std error naming its fields", '''
+  json.Error.eof(at: 1, line: 1, column: 2) true
+  file.Error.not_found(path: "x") task.Error.canceled
+'''
   use std.file
-
-  e: file.Error = .not_found(path: String("x"))
-  print(e)
-
-fail "a std error with no fields is made by std too", "`task.Error.canceled` is made by std"
+  use std.json
   use std.task
 
-  fun stop() -> Int!task.Error
-    return task.Error.canceled
+  x: json.Error = json.Error.eof(at: 1, line: 1, column: 2)
+  print(x, x matches json.Error.eof)
+  e: file.Error = .not_found(path: String("x"))
+  print(e, task.Error.canceled)
 
-  print(stop() catch -1)
+fail "an open member built by position", "`file.Error.not_found` is a member of an open error set, which may gain fields: build it naming its field, `file.Error.not_found(path: ...)`"
+  use std.file
 
-fail "an open set's member is made only by its module", "`lib.Net.refused` is made only by the module that declares `lib.Net`, an open error set, which may gain fields"
+  print(file.Error.not_found(String("x")))
+
+fail "an open member built by position where its set is expected", "`.refused` is a member of an open error set, which may gain fields: build it naming its field, `.refused(address: ...)`"
+  use std.net
+
+  n: net.Error = .refused(String("y"))
+  print(n)
+
+fail "a std member with fields written bare", "`file.Error.not_found` carries fields: build it naming them, `file.Error.not_found(path: ...)`"
+  use std.file
+
+  fun find(root: ?String) -> Int!file.Error
+    return file.Error.not_found if root.len == 0
+    1
+
+  print(find("") catch -1)
+
+test "a field an open member gains with a default is left out", "lib.Net.refused(address: \"a\", port: 0) 0"
   use lib
 
-  fun dial() -> Int!lib.Net
-    return lib.Net.refused
-
-  print(dial() catch -1)
+  e = lib.Net.refused(address: String("a"))
+  match e
+    .refused(:port) => print(e, port)
+    _ => print("other")
 
   file "lib.rig"
     pub open error Net
       timeout
-      refused
+      refused(address: String, port: Int = 0)
 
 test "an open set's module makes its members, and others name them in patterns", "1 2 true"
   use lib

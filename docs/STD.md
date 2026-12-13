@@ -479,8 +479,10 @@ Each member is one reason the system gives (an `errno`), and carries
 for a `File`'s method the path the system gives for its descriptor
 (`/dev/stdin`, `/dev/stdout`, `/dev/stderr` for 0 to 2; on Linux a
 pipe's is `pipe:[N]`; "" when it gives none). The set is `open error`:
-a later version may add members and fields, so a `match` on it ends
-with `_`, and binds the path by name, `.not_found(:path)`. Each call
+a later version may add members and fields, each field it adds with a
+default, so a `match` on it ends with `_`, binds the path by name,
+`.not_found(:path)`, and a program builds one by name too,
+`file.Error.not_found(path: root)`, which no later field breaks. Each call
 fails with `file.Failure`, `file.Error | task.Error`, since each is a
 waiting point. `file.reason(e) -> Static` is the system's own words
 for a member, as `strerror` gives them, so a program reports a failure

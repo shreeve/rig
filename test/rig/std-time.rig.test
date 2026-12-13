@@ -330,7 +330,7 @@ fail "bare time error sets are their modules'", "2:4: use of unbound type `TimeE
 
 test "a stopwatch, and the sets by their module", '''
   true true true true
-  time.Error.invalid datetime.Error.invalid
+  time.Error.range datetime.Error.invalid
 '''
   use std.datetime
 
@@ -341,14 +341,8 @@ test "a stopwatch, and the sets by their module", '''
   z = time.Stopwatch.at(0)!
   start: fun() -> time.Stopwatch = time.Stopwatch.start
   print(sw.elapsed() >= time.duration(0), sw.since(z) >= time.duration(0), z < sw, start() >= sw)
-  sub show()
-    _ = time.Duration.parse("99999999999999999999s") catch |e|
-      _ = datetime.Date.parse("x") catch |d|
-        print(e, d)
-        return
-      return
-
-  show()
+  e: time.Error = .range
+  print(e, datetime.Error.invalid)
 
 fail "renamed time names through an alias", "4:11: no member `monotonic` in module `clock`; a stopwatch on the monotonic clock is `clock.Stopwatch.start()`, and `sw.elapsed()` the time since", "5:10: no type `Monotonic` in module `clock`; a reading of the monotonic clock is a `clock.Stopwatch`, from `clock.Stopwatch.start()`", "6:10: no type `TimeError` in module `clock`; it is `clock.Error`"
   use std.time as clock

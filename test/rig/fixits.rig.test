@@ -297,11 +297,8 @@ fix "json.Doc.error_pos", "print(d.len)"
   d = json.Doc()
   print(d.error_pos)
 
-fix "json.Error.bad", "e == json.Error.eof(at: 3, line: 1, column: 4)"
-  fun cut(e: json.Error) -> Bool
-    e == json.Error.bad(at: 3)
-
-  print(1)
+fix "json.Error.bad", "print(json.Error.eof(at: 3, line: 1, column: 4))"
+  print(json.Error.bad(at: 3))
 
 # std.text: functions that are methods of the text
 
@@ -1068,19 +1065,16 @@ fix "text.ParseError.overflow", "if e matches text.ParseError.range", prints: "r
       print("range")
     0
 
-fix "file.Error.exists", ".already_exists => \"taken\""
+fix "file.Error.exists", ".already_exists => \"taken\"", prints: "taken"
   fun why(e: file.Error) -> Static
     match e
       .exists => "taken"
       _ => "other"
 
-  print(1)
+  print(why(file.Error.already_exists(path: String("p"))))
 
-fix "net.Error.address", "e == net.Error.invalid(address: String(\"x\"))"
-  fun bad(e: net.Error) -> Bool
-    e == net.Error.address(address: String("x"))
-
-  print(1)
+fix "net.Error.address", "print(net.Error.invalid(address: String(\"x\")))", prints: "net.Error.invalid(address: \"x\")"
+  print(net.Error.address(address: String("x")))
 
 fix "crypto.Forged", "fun f(e: crypto.Error) -> crypto.Error"
   fun f(e: crypto.Forged) -> crypto.Error
@@ -1088,13 +1082,8 @@ fix "crypto.Forged", "fun f(e: crypto.Error) -> crypto.Error"
 
   print(1)
 
-fix "crypto.Error.tag", "crypto.Error.forged => true"
-  fun forged(e: crypto.Error) -> Bool
-    match e
-      crypto.Error.tag => true
-      _ => false
-
-  print(1)
+fix "crypto.Error.tag", "print(crypto.Error.forged)", prints: "crypto.Error.forged"
+  print(crypto.Error.tag)
 
 fix "x25519.KeyError", "fun f(e: crypto.Error) -> crypto.Error"
   fun f(e: x25519.KeyError) -> crypto.Error
@@ -1204,16 +1193,17 @@ fix "error.matches", "print(e matches E.bad)", resolved: false, prints: "true"
     print(e == E.bad)
     0
 
-# 0.7: only an open set's module makes its members (std makes std's),
-# and an error of a set with fields moves.
-fix "error.open_made", "return 0 if src.len == 0", prints: "3 0"
-  use std.json
+# 0.7: an open set's member is built by name, and a std error carries
+# fields; an error of a set with fields moves.
+fix "error.open_by_name", "print(file.Error.not_found(path: String(\"p\")))", prints: "file.Error.not_found(path: \"p\")"
+  print(file.Error.not_found(String("p")))
 
-  fun count(src: ?String) -> Int!json.Error
-    return json.Error.eof(at: 0, line: 1, column: 1) if src.len == 0
-    json.parse(src)!.len
+fix "error.fields", "return file.Error.not_found(path: +root) if root.len == 0", prints: "-1"
+  fun find(root: ?String) -> Int!file.Error
+    return file.Error.not_found if root.len == 0
+    1
 
-  print(count("[1]") catch -1, count("") catch -1)
+  print(find("") catch -1)
 
 fix "error.moves", "a = +e", prints: "json.Error.eof(at: 1, line: 1, column: 2) json.Error.eof(at: 1, line: 1, column: 2)"
   use std.json

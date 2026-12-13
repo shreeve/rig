@@ -593,12 +593,8 @@ expect_has "$(cat r3/own.rig)" "print(FileError.gone, Light.Stop)" "a program's 
 expect_eq "$(cat r3/kept.rig)" "$(cat want-r3-kept)" "a call whose last line is kept"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, a function, or a type of its own" "an error set named target"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`use std.file\`, and this program gives \`file\` to a local, a constant, a parameter, a function, or a type of its own" "an object named file"
-# Every name the program gives resolves: what it is told since 0.7 is
-# that std makes std's errors, which are open (`error.open_made`), at
-# each of its four.
-(cd r3 && "$RIG" check errs.rig) >run-errs.txt 2>&1 && fail "r3/errs.rig makes std's errors and checks"
-expect_eq "$(grep -c "error: .* is made by std" run-errs.txt)" "4" "the migrated error sets program: $(cat run-errs.txt)"
-expect_eq "$(grep -c "error: " run-errs.txt)" "4" "the migrated error sets program, no other error: $(cat run-errs.txt)"
+(cd r3 && "$RIG" run errs.rig) >run-errs.txt 2>&1 || fail "r3/errs.rig: $(cat run-errs.txt)"
+expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused(address: \"a\") none -1 true Job.late FileError" "the migrated error sets program"
 again3=$(python3 "$M" r3 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again3" "0 files would change" "a second run over round three changes nothing"
 
@@ -656,9 +652,9 @@ sub main()
   start = time.monotonic()
   later = clock.monotonic()
   z = clock.Monotonic.at(0) catch start
-  d: DateTimeError? = none
+  d: DateTimeError = .invalid
   f: dt.DateTimeError? = none
-  print(waited(start), later.since(z) >= time.duration(0), start < later or true, true, d, f, "time.monotonic()")
+  print(waited(start), later.since(z) >= time.duration(0), start < later or true, bad(.range), d, f, "time.monotonic()")
   # time.Monotonic in a comment stays
   print(`{waited(time.monotonic())} time.monotonic()`)
 EOF
@@ -677,9 +673,9 @@ sub main()
   start = time.Stopwatch.start()
   later = clock.Stopwatch.start()
   z = clock.Stopwatch.at(0) catch start
-  d: dt.Error? = none
+  d: dt.Error = .invalid
   f: dt.Error? = none
-  print(waited(start), later.since(z) >= time.duration(0), start < later or true, true, d, f, "time.monotonic()")
+  print(waited(start), later.since(z) >= time.duration(0), start < later or true, bad(.range), d, f, "time.monotonic()")
   # time.Monotonic in a comment stays
   print(`{waited(time.Stopwatch.start())} time.monotonic()`)
 EOF
@@ -773,7 +769,7 @@ expect_has "$(cat r5/doc.md)" "  e: datetime.Error = .range" "a rig block"
 expect_has "$(cat r5/cases.rig.test)" "  s = time.Stopwatch.start()" "a case under a margin use"
 expect_has "$(cat r5/cases.rig.test)" $'fail "an error set", "datetime"\n  use std.datetime\n\n  e: datetime.Error = .range' "a case gets its own use std.datetime"
 (cd r5 && "$RIG" run clock.rig) >run-clock.txt 2>&1 || fail "r5/clock.rig: $(cat run-clock.txt)"
-expect_eq "$(cat run-clock.txt)" "true true true true none none time.monotonic()
+expect_eq "$(cat run-clock.txt)" "true true true true datetime.Error.invalid none time.monotonic()
 true time.monotonic()" "the migrated clock program"
 again5=$(python3 "$M" r5 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again5" "0 files would change" "a second run over round five changes nothing"
