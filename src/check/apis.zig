@@ -524,6 +524,19 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
         if (ctx.types.get(gc) != .type_var or i >= api_ct_syms.len or api_ct_syms[i].sym == sema.symbol_invalid) continue;
         const g = gsym orelse continue;
         if (try sameBounds(w.home, sema.symbolAt(w.home, api_ct_syms[i]).*, ctx, g)) continue;
+        // The body needs a bound its API's method does not state, which
+        // its error asks for (`sema.reportStatedBound`): the API's
+        // declaration and every implementation state it, which that
+        // error says, as a suggestion, and this one is not reported.
+        if (ctx.owns(got.ct_syms[i])) if (ctx.stated_errors.getPtr(ctx.localSym(got.ct_syms[i]))) |p| {
+            if (p.api == null) {
+                p.api = try a.print("; `{s}` declares `{s}`, so its declaration and every implementation of it state the bound too", .{ aname, have.name });
+                const d = &ctx.diagnostics.items[p.index];
+                d.message = try a.print("{s}{s}", .{ d.message, p.api.? });
+                if (d.fix) |f| d.fix = try sema.suggestionOf(a, f);
+            }
+            return;
+        };
         const written = try sema.formatBounds(ctx, a, g, null);
         const by: []const u8 = if (written.len == 0) "nothing" else try a.print("`{s}`", .{written});
         try ctx.err(have.decl_pos, "`{s}` bounds `{s}` by {s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, gname, by, aname, signatureText(src, pos, true), header });

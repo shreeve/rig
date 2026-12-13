@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Write the bounds a `pub` generic must state, from the compiler's own fixes.
+"""Write the bounds a generic must state, from the compiler's own fixes.
 
-A `pub` generic names by bounds everything its body does with each type
-parameter (SPEC, "Bounds"). Where it does not, `rig check` reports the
-error at the parameter, in its brackets, with the bounds to write:
+A generic names by bounds everything its body does with each type
+parameter (SPEC, "Bounds"); since 0.7 every generic does, not only a
+`pub` one, and tools/migrate-0.7.py writes the same fixes from `rig
+check --fixes=json`. Where it does not, `rig check` reports the error at
+the parameter, in its brackets, with the bounds to write:
 
     lib.rig:1:15: error: `pub fun sum[T]` adds `T`s: write `[T: Num]`
 
@@ -30,6 +32,7 @@ import subprocess
 import sys
 
 ERROR = re.compile(r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): error: (?P<msg>.*)$")
+GENERIC = re.compile(r"^`(pub )?(fun|sub|obj|enum|add|error|api) ")
 FIX = re.compile(r"write `\[(?P<name>[A-Za-z_][A-Za-z0-9_]*): (?P<bounds>[^\]`]+)\]`$")
 MAX_ROUNDS = 1000
 
@@ -119,7 +122,7 @@ def main():
             unfixed = []
             for path, line, col, msg in errors:
                 m = FIX.search(msg)
-                if not m or not msg.startswith("`pub "):
+                if not m or not GENERIC.match(msg):
                     unfixed.append(f"{path}:{line}:{col}: {msg}")
                     continue
                 # One fix per parameter a round: the next round's error

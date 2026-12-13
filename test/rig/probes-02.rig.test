@@ -64,10 +64,10 @@ test "R15-p-k1", '''
       i += 1
       j -= 1
 
-  sub fillall[T](s: ![]T, v: T)
+  sub fillall[T: Copy](s: ![]T, v: T)
     !s.fill(v)
 
-  sub cp[T](d: ![]T, s: []T)
+  sub cp[T: Copy + Owned](d: ![]T, s: []T)
     !d.copy_from(s)
 
   a = [1, 2, 3, 4]
@@ -84,10 +84,10 @@ test "R15-p-k2", '''
   [1, 2, 3, 4, 0, 0, 0, 0]
   16909060 1027
 '''
-  fun get[T, e: Endian](b: []U8, at: Int) -> T
+  fun get[T: Num, e: Endian](b: []U8, at: Int) -> T
     b.read[T, e](at)
 
-  sub put[T, e: Endian](b: ![]U8, at: Int, v: T)
+  sub put[T: Copy + Num, e: Endian](b: ![]U8, at: Int, v: T)
     !b.write[T, e](at, v)
 
   buf: [8]U8 = [8 of 0]
@@ -722,13 +722,13 @@ test "R16-g7", '''
   8
   a
 '''
-  fun call_it[T](x: T, f: ?fun(T) -> T) -> T
+  fun call_it[T: Copy](x: T, f: ?fun(T) -> T) -> T
     f(x)
 
-  fun twice[T](x: T, f: ?fun(T) -> T) -> T
+  fun twice[T: Copy](x: T, f: ?fun(T) -> T) -> T
     call_it(call_it(x, f), f)
 
-  fun thrice[T](x: T, f: ?fun(T) -> T) -> T
+  fun thrice[T: Copy](x: T, f: ?fun(T) -> T) -> T
     twice(call_it(x, f), f)
 
   k = 2
@@ -743,20 +743,20 @@ test "R16-gg1", '''
   zero
   101
 '''
-  fun map[T, U](xs: []T, f: ?fun(T) -> U) -> List[U]
+  fun map[T: Copy, U](xs: []T, f: ?fun(T) -> U) -> List[U]
     out: List[U] = List()
     for x in xs
       !out.push(f(x))
     out
 
-  fun map2[T, U](xs: []T, f: ?fun(T) -> U) -> List[U]
+  fun map2[T: Copy, U](xs: []T, f: ?fun(T) -> U) -> List[U]
     map(xs, f)
 
-  fun map3[T, U](xs: []T, f: ?fun(T) -> U) -> List[U]
+  fun map3[T: Copy, U](xs: []T, f: ?fun(T) -> U) -> List[U]
     k = 1
     map2(xs, |?f, +k, x| f(x))
 
-  fun fold[T, A](xs: []T, init: A, f: ?fun(A, T) -> A) -> A
+  fun fold[T: Copy, A: Copy](xs: []T, init: A, f: ?fun(A, T) -> A) -> A
     acc = init
     for x in xs
       acc = f(acc, x)
@@ -780,10 +780,10 @@ test "R16-inf1", '''
   yes
   yes
 '''
-  fun pipe[A, B, C](a: A, f: ?fun(A) -> B, g: ?fun(B) -> C) -> C
+  fun pipe[A: Copy, B, C](a: A, f: ?fun(A) -> B, g: ?fun(B) -> C) -> C
     g(f(a))
 
-  fun rpipe[A, B, C](a: A, g: ?fun(B) -> C, f: ?fun(A) -> B) -> C
+  fun rpipe[A: Copy, B, C](a: A, g: ?fun(B) -> C, f: ?fun(A) -> B) -> C
     g(f(a))
 
   print(pipe(3, |x| x > 2, |b| "yes" if b else "no"))
@@ -972,7 +972,7 @@ test "R16-m1", '''
   42
   s
 '''
-  obj Bag[T]
+  obj Bag[T: Copy]
     items: List[T]
 
     sub each(?@, f: ?sub(T))

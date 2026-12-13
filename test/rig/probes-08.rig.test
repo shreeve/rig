@@ -390,7 +390,7 @@ test "docs-p-rig2", '''
   1
   4 2
 '''
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
     fun get(?@) -> T
       __rig_Self = 1
@@ -448,7 +448,7 @@ test "docs-probes-g1", '''
   3 6
   2
 '''
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
@@ -605,7 +605,7 @@ test "enumorder-a02 generic obj", ".small"
     small = 10
     medium = 20
 
-  obj Best[T]
+  obj Best[T: Copy + Ord]
     items: List[T]
 
     fun least(?@) -> T
@@ -635,7 +635,7 @@ test "enumorder-a06 lit args", '''
     small = 10
     medium = 20
 
-  fun lt[T](a: T, b: T) -> Bool
+  fun lt[T: Ord](a: T, b: T) -> Bool
     a < b
 
   print(max(Size.small, .large), min(.large, Size.medium))
@@ -702,15 +702,15 @@ test "enumorder-a17 generic chain", '''
     small = 10
     medium = 20
 
-  fun lt[T](a: T, b: T) -> Bool
+  fun lt[T: Ord](a: T, b: T) -> Bool
     a < b
 
-  fun outer[T](a: T, b: T) -> T
+  fun outer[T: Copy + Ord](a: T, b: T) -> T
     if lt(a, b)
       return max(b, a)
     a
 
-  obj Pair[T]
+  obj Pair[T: Ord]
     a: T
     b: T
 
@@ -752,7 +752,7 @@ test "enumorder-a19 misc ok", '''
     small = 10
     medium = 20
 
-  fun lt2[T](a: ?T, b: ?T) -> Bool
+  fun lt2[T: Ord](a: ?T, b: ?T) -> Bool
     a < b
 
   fun pick(n: Int) -> Bool?
@@ -862,7 +862,7 @@ test "enumorder-c05 write views", '''
       if @ < .mid
         @ = .mid
 
-  sub lift[T](x: !T, y: T)
+  sub lift[T: Copy + Ord](x: !T, y: T)
     if x < y
       x = y
 
@@ -1116,7 +1116,7 @@ test "fix-s2e", '''
   3 2
   44
 '''
-  fun half[T](x: T) -> T
+  fun half[T: Integer](x: T) -> T
     x / (2 +% 1)
 
   print(half(9), 7 / (2 +% 1))

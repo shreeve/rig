@@ -627,7 +627,7 @@ test "enum order places", '''
   fun both(a: ?Target, b: !Target) -> Bool
     a < b and b >= .es5 and .es2020 > b
 
-  fun lt[K](a: K, b: K) -> Bool
+  fun lt[K: Ord](a: K, b: K) -> Bool
     a < b
 
   sub bump(t: !Target)

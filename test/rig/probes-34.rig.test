@@ -36,7 +36,7 @@ fail "review-syntax-b-1-d12 loop param bang drop", "cannot drop loop view `x`; a
   print(v)
 
 test "review-syntax-b-1-d15 generic loop drop int", "[1]"
-  sub f[T](v: ?List[T])
+  sub f[T: Copy](v: ?List[T])
     for x in v
       <x
 
@@ -65,8 +65,8 @@ test "review-syntax-b-1-d17 closure param drop", "1"
     print(1)
   f(String("a"))
 
-fail "review-syntax-b-1-d19 generic capture", "cannot move captured `x`: the closure keeps what it captures for every call"
-  sub run[T](x: T)
+fail "review-syntax-b-1-d19 generic capture", "3:6: cannot move `x`, a copy capture: the closure keeps it for every call; remove the `<` to copy it"
+  sub run[T: Copy](x: T)
     f = |+x|
       <x
     f()

@@ -3,7 +3,7 @@
 # most 13 MiB together. Closures, `main`, and each instance of a generic
 # function or type are checked the same way.
 
-obj Ring[T, n: Int]
+obj Ring[T: Copy, n: Int]
   items: [n]T
 
   fun spread(?@) -> Int

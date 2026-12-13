@@ -480,13 +480,12 @@ area 4.0
 area 3.0
 ```
 
-`describe` is a default, which each type may override. A generic body
-with no bound is checked at each instance a program makes, against
-what it does with `T`, the methods it calls on one included:
-`fun max[T](a: T, b: T) -> T`. The built-in APIs (`Eq`, `Hash`, `Ord`,
-`Copy`, `Print`, `Sends`, `Syncs`, and more) bound it too, `fun
-max[T: Ord](a: T, b: T) -> T`, and a type names those it gives a meaning
-of its own, `obj Version: Ord`
+`describe` is a default, which each type may override. Every generic
+names in its bounds what its body does with a `T`, and the compiler
+says which to write. The built-in APIs (`Eq`, `Hash`, `Ord`, `Copy`,
+`Print`, `Sends`, `Syncs`, and more) bound it too, `fun max[T: Ord](a:
+T, b: T) -> T`, and a type names those it gives a meaning of its own,
+`obj Version: Ord`
 ([design/apis.md](../design/apis.md)). A method's view result
 may name the field it views, `fun digits(!@) -> ?String from @text`, so
 the caller may use self's other fields while the view lives. After a
@@ -584,9 +583,9 @@ generic parameter `T` has the same name as the module-level declaration `T`; use
 
 | | Rust | Zig | Rig |
 |---|---|---|---|
-| generic function | `fn max<T: PartialOrd>(a: T, b: T) -> T` | `fn max(comptime T: type, a: T, b: T) T` | `fun max[T](a: T, b: T) -> T` |
+| generic function | `fn max<T: PartialOrd>(a: T, b: T) -> T` | `fn max(comptime T: type, a: T, b: T) T` | `fun max[T: Ord](a: T, b: T) -> T` |
 | explicit type argument | `max::<f64>(1.0, 2.0)` | `max(f64, 1, 2)` | `max[Float](1, 2)` |
-| what `T` may do | what its bounds say | what each instance compiles | what its bounds say (`[T: Ord]`), or with none what each instance supports, checked per call |
+| what `T` may do | what its bounds say | what each instance compiles | what its bounds say (`[T: Ord]`); with none, only move it |
 | an interface | `trait Shape { fn area(&self) -> f64; }` | a set of methods each instance must have | `api Shape` / `  fun area(?@) -> Float` |
 | providing it | `impl Shape for Square` | (by name) | `obj Square: Shape`, or `add Int: Shape` for a type declared elsewhere |
 | a bound by it | `fn total<T: Shape>(xs: &[T])` | `anytype` | `fun total[T: Shape](xs: ?List[T])` |
@@ -617,12 +616,11 @@ construction: `Wrap(v: 3)` builds a `Wrap`, and `Wrap[Int](v: 3)`
 cannot be misread as a call. Go (`Max[float64](1, 2)`), Mojo, and
 Python's type hints (`list[int]`) write them the same way.
 
-A generic body is checked once. A type parameter with bounds,
-`[T: Ord]`, is checked against them, and each instance must provide
-them ([SPEC, Bounds](../../SPEC.md#bounds)). One with no bound is checked at
-each instance a program makes against what the body does with `T`, the
-methods it calls on one included, like a Zig `comptime T: type`
-function but with the error at the call
+A generic body is checked once, against its type parameters' bounds,
+`[T: Ord]`, and each instance must provide them
+([SPEC, Bounds](../../SPEC.md#bounds)). A body that does with a `T`
+what no bound names is an error at the parameter, with the bounds to
+write, like a Rust bound but written for you
 ([SPEC §3](../../SPEC.md#generic-bodies)).
 
 An `api` is close to a Rust trait: required methods have no body,
@@ -704,7 +702,7 @@ whether it checks for leaks. The main correspondences:
 | `a +% b`, `U8.max` | `a +% b`, the constant `std.math.maxInt(u8)` |
 | `error E` | an error set, each member named with its set (`error.@"E.name"`), so two sets' members never coincide |
 | `obj Wrap[T]` | `fn Wrap(comptime T: type) type` |
-| `fun max[T](a: T, b: T) -> T`, `max(3, 7)` | `fn max(comptime T: type, a: T, b: T) T`, `max(i64, 3, 7)` |
+| `fun max[T: Ord](a: T, b: T) -> T`, `max(3, 7)` | `fn max(comptime T: type, a: T, b: T) T`, `max(i64, 3, 7)` |
 | `fun f[n: Int](x: Int)`, `f[3](x)` | `fn f(comptime n: i64, x: i64) i64`, `f(3, x)` |
 | `fun cap[n: Int] -> Int`, `cap[8]` | no function: the value the checker computed, as a literal, or a hidden constant for an array |
 | `[n of x]` | `@as([n]T, @splat(x))` |

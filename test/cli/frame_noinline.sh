@@ -28,7 +28,7 @@ fun small(i: Int) -> Int
 fun take2(a: [100]Int) -> Int
   a[1]
 
-fun twice[T](x: T) -> T
+fun twice[T: Copy](x: T) -> T
   y = x
   z = y
   z

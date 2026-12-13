@@ -5,6 +5,7 @@
 # where the program also takes that name as a local or a parameter and
 # MANUAL where it cannot rewrite, and changes nothing a second time.
 # Run by hand, with no ROOT, it works in a new temporary folder.
+# timeout: 300
 if [[ -z "${ROOT:-}" ]]; then
     ROOT=$(cd "$(dirname "$0")/../.." && pwd)
     RIG=${RIG:-$ROOT/bin/rig}

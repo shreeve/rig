@@ -210,6 +210,8 @@ constant.call
 loop.indexes_source
 loop.index_name
 stmt.unwrap
+bounds.write
+bounds.method
 Map.has
 Set.has
 HashMap.has

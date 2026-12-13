@@ -64,7 +64,7 @@ test "apis generic type", "3 2"
       if x > @top
         @top = <x
 
-  obj Pair[A]: Ord
+  obj Pair[A: Ord]: Ord
     a: A
 
   fun max[T: Ord](a: T, b: T) -> T
@@ -114,7 +114,7 @@ fail "apis generic field", "`max[Pair[List[Int]]]` cannot use `T = Pair[List[Int
   y: List[Int] = List()
   print(max(Pair(a: <x), Pair(a: <y)).a.len)
 
-fail "apis bound passed on", "`max[U]` cannot use `T = U`: `U` cannot be ordered; add `Ord` to its bounds: `[U: Eq + Ord]`"
+fail "apis bound passed on", "`fun pick[U: Eq]` calls `max[U]`, which needs `T: Ord`: write `[U: Ord]`"
   # A bounded parameter passed to another generic provides only what its
   # own bounds name.
 
@@ -126,7 +126,7 @@ fail "apis bound passed on", "`max[U]` cannot use `T = U`: `U` cannot be ordered
 
   print(pick(1, 2))
 
-fail "apis body beyond bounds", "`T` is bounded by `Ord`, which does not give arithmetic; add `Num` to its bounds: `[T: Ord + Num]`", "`T` is bounded by `Ord`, which gives no method `area`; a call on a `T` is checked at each instance only where `T` has no bound"
+fail "apis body beyond bounds", "`fun add[T: Ord]` adds `T`s: write `[T: Ord + Num]`", "`T` is bounded by `Ord`, which gives no method `area`; a call on a `T` is checked at each instance only where `T` has no bound"
   # A bounded parameter is checked against its bounds alone.
 
   fun add[T: Ord](a: T, b: T) -> T
@@ -137,7 +137,7 @@ fail "apis body beyond bounds", "`T` is bounded by `Ord`, which does not give ar
 
   print(add(1, 2))
 
-fail "apis bounded copy", "`T` is bounded by `Eq`, which does not give a copy; add `Copy` to its bounds: `[T: Copy + Eq]`"
+fail "apis bounded copy", "`fun twice[T: Eq]` copies a `T`: write `[T: Copy + Eq]`"
   # A body copies a bounded `T` only when its bounds name `Copy`.
 
   fun twice[T: Eq](a: T) -> T
@@ -163,7 +163,7 @@ test "apis copy bound through a view", '''
   print(get(?n), largest([3, 4, 1], 0))
   print(largest(["fig", "ab"], ""))
 
-fail "apis bounded copy through a view", "`T` is bounded by `Eq`, which does not give a copy; add `Copy` to its bounds: `[T: Copy + Eq]`"
+fail "apis bounded copy through a view", "`fun get[T: Eq]` copies a `T`: write `[T: Copy + Eq]`"
   # A bounded `T` without `Copy` is copied out of a view no more than out
   # of a name.
 
@@ -720,7 +720,7 @@ fail "apis own unprovided condition", "`count[Wrap[Label]]` cannot use `T = Wrap
   xs: List[Wrap[Label]] = List()
   print(count(?xs))
 
-fail "apis own unprovided bound", "`count[U]` cannot use `T = U`: `count` needs `T: Shape`, and `U` does not provide `Shape`; add `Shape` to its bounds: `[U: Print + Shape]`"
+fail "apis own unprovided bound", "`fun outer[U: Print]` calls `count[U]`, which needs `T: Shape`: write `[U: Shape + Print]`"
   # A bounded `T` provides what its bounds name.
 
   api Shape
@@ -767,7 +767,7 @@ test "apis own call through a bound", "5.0 3.0"
   !cs.push(Circle(r: 1.0))
   print(total(?xs), total(?cs))
 
-fail "apis own bounded body", "`T` is bounded by `Shape`, which does not give ordering comparison; add `Ord` to its bounds: `[T: Shape + Ord]`", "`T` is bounded by `Shape`, which gives no method `perimeter`; a call on a `T` is checked at each instance only where `T` has no bound"
+fail "apis own bounded body", "`fun bigger[T: Shape]` orders `T`s: write `[T: Shape + Ord]`", "`T` is bounded by `Shape`, which gives no method `perimeter`; a call on a `T` is checked at each instance only where `T` has no bound"
   # A `T` bounded by an API does what its bounds name, and no more.
 
   api Shape
@@ -1641,7 +1641,7 @@ test "apis own two defaults across modules, each named", "a b a a"
     pub fun mine(x: ?a.X) -> String
       a.A.name(x)
 
-fail "apis own no bound","`T` has no method `area`: `total[T]` gives `T` no bound; write `[T: Shape]`, which declares `area`"
+fail "apis own no bound", "`fun total[T]` calls `area` on a `T`, which a generic does through a bound: write `[T: Shape]`"
   # An addition's methods are the API's: a call on a `T` with no bound
   # reaches only a type's own methods.
 
@@ -1695,7 +1695,7 @@ test "apis own compile-time parameters", "4 2 12"
 
   print(count(?Range(hi: 10)) catch -1, count(?Range(hi: 2)) catch -1, tripled(?Range(hi: 4)))
 
-fail "apis a call through a bound checks the method's instance", errors: 3, "`Sq.look[Float]` cannot use `K = Float`: the generic body hashes a `K` with `.hash()`", "`Sq.size[-1]` cannot use `n = -1`: the generic body uses `n` as an array length", "`Sq.scale[U8]` cannot use `T = U8`: the generic body applies `*` to a `T` and the literal `300`"
+fail "apis a call through a bound checks the method's instance", errors: 4, "`fun look[K]` hashes a `K`: write `[K: Hash]`", "`fun scale[T]` multiplies `T`s: write `[T: Num]`", "`Sq.size[-1]` cannot use `n = -1`: the generic body uses `n` as an array length", "`Sq.scale[U8]` cannot use `T = U8`: the generic body applies `*` to a `T` and the literal `300`"
   # A generic method an implementation declares is checked at the
   # compile-time arguments a call through a bound gives it, at each
   # instance of the body, as a call of the method itself is, whichever
@@ -1734,7 +1734,7 @@ fail "apis a call through a bound checks the method's instance", errors: 3, "`Sq
     s = Sq(n: 1)
     print(look(?s), size(!s), scale(Sq(n: 2)))
 
-fail "apis a call through an API checks an addition's instance", errors: 2, "`Int.look[Float]` cannot use `K = Float`: the generic body hashes a `K` with `.hash()`", "`List[Float].first` cannot use `T = Float`: the generic body hashes a `T` with `.hash()`", "`List[Float].first` is made by `first[List[Float]]`"
+fail "apis a call through an API checks an addition's instance", errors: 3, "`fun look[K]` hashes a `K`: write `[K: Hash]`", "`add List[T]` hashes a `T`: write `[T: Hash]`", "`first[List[Float]]` cannot use `T = List[Float]`: `first` needs `T: Keyed`, and `List[Float]` does not provide `Keyed`"
   # An addition's method is checked at its own compile-time arguments and
   # at the addition's, which no type's instance checks: `List[Float]` is
   # an instance of `add List[T]`.
@@ -1768,7 +1768,7 @@ fail "apis a call through an API checks an addition's instance", errors: 2, "`In
     !xs.push(1.5)
     print(look(?3), first(?xs))
 
-fail "apis an addition's instance is named by its type", errors: 1, "`Map[Int, Int].look[Float]` cannot use `J = Float`: the generic body hashes a `J` with `.hash()`", "`Map[Int, Int].look[Float]` is made by `probe[Map[Int, Int]]`"
+fail "apis an addition's instance is named by its type", errors: 1, "`fun look[J]` hashes a `J`: write `[J: Hash]`"
   # An addition's instance shows the addition's parameters as its type's
   # arguments and the method's own in brackets, never one list of both.
   api Keyed
@@ -1785,7 +1785,7 @@ fail "apis an addition's instance is named by its type", errors: 1, "`Map[Int, I
     m: Map[Int, Int] = Map()
     print(probe(?m))
 
-fail "apis a default's call through Self checks the method's instance", errors: 2, "`Sq.look[Float]` cannot use `K = Float`", "`Sq.look[Float]` is made by `Sq.show`", "`Tri.look[Float]` is made by `relay[Tri]`"
+fail "apis a default's call through Self checks the method's instance", errors: 2, "15:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "21:12: `fun look[K]` hashes a `K`: write `[K: Hash]`"
   # A default reached through an API is its body at the type that
   # provides it: what it calls on `Self` is that type's method.
   api Keyed
@@ -1816,7 +1816,7 @@ fail "apis a default's call through Self checks the method's instance", errors: 
     s = Sq(n: 1)
     print(s.show(), relay(?Tri(n: 2)))
 
-fail "apis a call through an API's name checks the method's instance", errors: 2, "`Sq.look[Float]` cannot use `K = Float`", "`Sq.look[Float]` is made by `outer[Sq]`", "`Tri.look[Float]` is made by `named[Tri]`"
+fail "apis a call through an API's name checks the method's instance", errors: 2, "9:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "15:12: `fun look[K]` hashes a `K`: write `[K: Hash]`"
   # `Keyed.look(?t, ?k)`, and a call whose arguments are a body's own
   # parameters, reached through another generic body.
   api Keyed
@@ -1846,7 +1846,7 @@ fail "apis a call through an API's name checks the method's instance", errors: 2
   sub main()
     print(outer(?Sq(n: 1)), named(?Tri(n: 2)))
 
-fail "apis a call through a bound checks another module's method", errors: 2, "`Sq.look[Float]` cannot use `K = Float`", "`Sq.look[Float]` is made by `lib.probe[Sq]`", "`Int.look[Float]` cannot use `K = Float`", "6:5: `.hash()` used on `K` here"
+fail "apis a call through a bound checks another module's method", errors: 1, "5:12: `fun look[K]` hashes a `K`: write `[K: Hash]`", "6:5: here"
   # The body that calls through the bound, the method, and the API are
   # in different modules from the instance.
   use lib
@@ -1891,7 +1891,7 @@ fail "apis a call through a bound checks the method's copies", "`Sq.keep[String]
   sub main()
     print(probe(?Sq(n: 1)))
 
-fail "apis a call through a bound reports a method's bound once", errors: 1, "`look[Float]` cannot use `K = Float`: `Float` cannot be hashed"
+fail "apis a call through a bound reports a method's bound once", errors: 2, "`fun probe[T: Keyed, X]` calls `look[X]`, which needs `K: Hash`: write `[X: Hash]`", "`probe[Sq, Float]` cannot use `X = Float`: `Float` cannot be hashed"
   # The call's instance of the API's method checks the bounds, which the
   # implementation's are; its instance does not report them again.
   api Keyed
@@ -2265,7 +2265,7 @@ test "apis own witness names", '''
     pub obj Circle
       pub r: Float
 
-fail "apis own unbounded meets a bound", "13:22: `Bag[T]` cannot use `T = T`: `Bag` needs `T: Shape`, and `T` does not provide `Shape`; give it the bound: `[T: Shape]`", "17:6: `Bag[U]` cannot use `T = U`: `Bag` needs `T: Shape`, and `U` does not provide `Shape`; give it the bound: `[U: Shape]`", "23:3: `total[T]` cannot use `T = T`: `total` needs `T: Shape`, and `T` does not provide `Shape`; give it the bound: `[T: Shape]`"
+fail "apis own unbounded meets a bound", "13:10: `fun make[T]` names `Bag[T]`, which needs `T: Shape`: write `[T: Shape]`", "16:12: `obj Holder[U]` names `Bag[U]`, which needs `T: Shape`: write `[U: Shape]`", "22:11: `fun outer[T]` calls `total[T]`, which needs `T: Shape`: write `[T: Shape]`"
   # A `T` with no bound meets no bound by an API: the witness the bound
   # takes would come from `T`'s own bounds, and it has none.
 
@@ -2478,7 +2478,7 @@ test "apis own method bounds with no self", "2.0 2.0 5.0\n9.0\n1.0"
     fun area(?@) -> Float
       @side
 
-  obj Wrap[T]
+  obj Wrap[T: Clone]
     x: T
 
   fun Wrap[T: Shape].mk(x: T) -> Wrap[T]
@@ -2492,7 +2492,7 @@ test "apis own method bounds with no self", "2.0 2.0 5.0\n9.0\n1.0"
     w = Wrap[T].mk(+@x)
     w.x.area()
 
-  fun build[T: Shape](x: T) -> Float
+  fun build[T: Shape + Clone](x: T) -> Float
     w = Wrap[T].mk(<x)
     w.x.area()
 
@@ -2600,7 +2600,7 @@ fail "apis own method bounds unmet", "`Wrap[Label].doubled` needs `T: Shape`, an
   q = Pair(a: *Cell(1), b: *Cell(2))
   print(q.same())
 
-fail "apis own method bounds and a parameter with no bound", "`Wrap[U].doubled` needs `T: Shape`, and `U` has no bound: a call reaches a method under a bound only where the bounds of its type's arguments give it; write `[U: Shape]`", "`Wrap[T].doubled` needs `T: Shape`, and `T` has no bound: a call reaches a method under a bound only where the bounds of its type's arguments give it; write `[T: Shape]`"
+fail "apis own method bounds and a parameter with no bound", "`obj Wrap[T]` calls `Wrap[T].doubled`, which needs `T: Shape`: write `[T: Shape]`", "`fun f[U]` calls `Wrap[U].doubled`, which needs `T: Shape`: write `[U: Shape]`"
   # A type parameter with no bound gives nothing a method's bound names,
   # in a generic function and in the type's other methods alike.
 
@@ -2621,9 +2621,9 @@ fail "apis own method bounds and a parameter with no bound", "`Wrap[U].doubled` 
 
   print(1)
 
-fail "apis own method bounds and a call on a T", "`h[Wrap[Int]]` cannot use `T = Wrap[Int]`: the generic body calls `x.show()`, and `Wrap[Int].show` is declared under a bound on its type's parameters, which a call on a `T` with no bound does not state"
-  # A call on a `T` with no bound, which Zig resolves at each instance,
-  # never reaches a method under a bound.
+fail "apis own method bounds and a call on a T", "`sub h[T]` calls `show` on a `T`, which a generic does through a bound: declare an API with `show`, and bound `T` by it"
+  # A call on a `T` with no bound is an error at the parameter (0.7),
+  # even to a method declared under a bound.
 
   obj Wrap[T]
     x: T
@@ -2675,7 +2675,7 @@ fail "apis own method bounds of how a value moves", "`Box.c` bounds `T` by `Copy
 
   print(1)
 
-fail "apis own method bounds in the body", "`T` is bounded by `Print`, which does not give `==` / `!=`; add `Eq` to its bounds: `[T: Eq + Print]`"
+fail "apis own method bounds in the body", "7:10: `fun Pair[T: Print].same` compares `T`s with `==`: write `[T: Eq + Print]`"
   # A body under a bound does what its bounds name, as any bounded body.
 
   obj Pair[T]
@@ -3499,6 +3499,35 @@ fail "apis old name shares", "`Shares` is now `Syncs`: a type several tasks may 
 
   print(1)
 
+fail "apis every generic states its bounds", "3:10: `fun same[T]` compares `T`s with `==` and orders `T`s: write `[T: Ord]`", "4:3: here", "5:9: `obj Box[T]` adds `T`s: write `[T: Num]`", "9:5: here", errors: 2
+  # Every generic, `pub` or not, names by bounds what its body does with
+  # each type parameter (0.7): one error for each parameter, naming all.
+  fun same[T](a: ?T, b: ?T) -> Bool
+    a == b or a < b
+  obj Box[T]
+    v: T
+
+    fun twice(?@) -> T
+      @v + @v
+
+  print(same(?1, ?2), Box(v: 1).twice())
+
+test "apis a generic that only moves needs no bound", "1 2"
+  # A body that only moves, stores, and gives back a `T` needs no bound.
+
+  fun keep[T](x: T) -> List[T]
+    out: List[T] = List()
+    !out.push(<x)
+    out
+
+  obj Slot[T]
+    v: T
+
+    fun take(<@) -> T
+      <@v
+
+  print(keep(1).len, Slot(v: 2).take())
+
 fail "apis pub states its bounds copy", "1:15: `pub fun twice[T]` copies a `T`: write `[T: Copy]`", "3:13: here"
   pub fun twice[T](x: ?T) -> List[T]
     out: List[T] = List()
@@ -3516,7 +3545,7 @@ fail "apis pub states its bounds eq", "4:14: `pub fun same[T]` compares `T`s wit
 
   print(same(?1, ?1))
 
-fail "apis pub states its bounds ord", "1:14: `pub fun less[T]` orders `T`s: write `[T: Ord]`"
+fail "apis pub states its bounds ord", "1:14: `pub fun less[T]` orders `T`s, by `Ord` for text or `Num` for floats, which instances this check does not see decide: write `[T: Ord]` or `[T: Num]`"
   pub fun less[T](a: ?T, b: ?T) -> Bool
     a < b
 
@@ -3540,27 +3569,27 @@ fail "apis pub states its bounds print", "`pub sub show[T]` prints a `T`: write 
   show(?1)
   print(text(?2))
 
-fail "apis pub states the Print of a body it forwards to", "8:14: `pub sub show[T]` prints a `T`: write `[T: Print]`", "9:3: here", "17:15: `pub fun label[T]` prints a `T`: write `[T: Print]`", "18:3: here", "23:14: `pub sub list[T]` prints a `T`: write `[T: Print]`", "24:3: here", "26:14: `pub obj Wrap[T]` prints a `T`: write `[T: Print]`", "30:5: here", "33:3: `T` is bounded by `Eq`, which does not give printing; add `Print` to its bounds: `[T: Eq + Print]`", "41:15: `pub sub boxed[T]` prints a `T`: write `[T: Print]`", "42:3: here", errors: 6
+fail "apis pub states the Print of a body it forwards to", "8:14: `pub sub show[T]` calls `helper[T]`, which needs `U: Print`: write `[T: Print]`", "9:3: here", "17:15: `pub fun label[T]` calls `wrap[T]`, which needs `U: Print`: write `[T: Print]`", "18:3: here", "23:14: `pub sub list[T]` calls `each[T]`, which needs `U: Print`: write `[T: Print]`", "24:3: here", "26:14: `pub obj Wrap[T]` calls `helper[T]`, which needs `U: Print`: write `[T: Print]`", "30:5: here", "32:11: `sub keyed[T: Eq]` calls `helper[T]`, which needs `U: Print`: write `[T: Eq + Print]`", "33:3: here", "41:15: `pub sub boxed[T]`", "42:3: here", errors: 6
   # A `pub` generic states the `Print` of what the generics it calls
   # print of its `T`: directly, through two of them, in what a `[]T`
   # holds, from a method, through a generic type's instance, and a
   # bounded `T` its bounds.
-  sub helper[U](x: ?U)
+  sub helper[U: Print](x: ?U)
     print(x)
 
   pub sub show[T](x: ?T)
     helper(x)
 
-  fun text[U](x: ?U) -> String
+  fun text[U: Print](x: ?U) -> String
     String("<", x, ">")
 
-  fun wrap[U](x: ?U) -> String
+  fun wrap[U: Print](x: ?U) -> String
     text(x)
 
   pub fun label[T](x: ?T) -> String
     wrap(x)
 
-  sub each[U](xs: []U)
+  sub each[U: Print](xs: []U)
     print(xs)
 
   pub sub list[T](xs: []T)
@@ -3575,7 +3604,7 @@ fail "apis pub states the Print of a body it forwards to", "8:14: `pub sub show[
   sub keyed[T: Eq](x: ?T)
     helper(x)
 
-  obj Box[U]
+  obj Box[U: Print]
     v: U
 
     sub show(?@)
@@ -3598,13 +3627,13 @@ test "apis pub states Print for a body it forwards to", '''
   5
   6
 '''
-  sub helper[U](x: ?U)
+  sub helper[U: Print](x: ?U)
     print(x)
 
-  fun text[U](x: ?U) -> String
+  fun text[U: Print](x: ?U) -> String
     String("<", x, ">")
 
-  sub each[U](xs: []U)
+  sub each[U: Print](xs: []U)
     print(xs)
 
   pub sub show[T: Print](x: ?T)
@@ -3622,7 +3651,7 @@ test "apis pub states Print for a body it forwards to", '''
     pub sub show(?@)
       helper(?@v)
 
-  obj Box[U]
+  obj Box[U: Print]
     v: U
 
     sub show(?@)
@@ -3648,20 +3677,20 @@ test "apis pub states Print of a library body it forwards to", '''
     shown.show(?7)
 
   file "shown.rig"
-    sub helper[U](x: ?U)
+    sub helper[U: Print](x: ?U)
       print(x)
 
     pub sub show[T: Print](x: ?T)
       helper(x)
 
-fail "apis pub states Print of a library body it forwards to, unstated", "`pub sub show[T]` prints a `T`: write `[T: Print]`", errors: 1
+fail "apis pub states Print of a library body it forwards to, unstated", "`pub sub show[T]` calls `helper[T]`, which needs `U: Print`: write `[T: Print]`", errors: 1
   use shown
 
   sub main()
     shown.show(?7)
 
   file "shown.rig"
-    sub helper[U](x: ?U)
+    sub helper[U: Print](x: ?U)
       print(x)
 
     pub sub show[T](x: ?T)
@@ -3704,9 +3733,9 @@ fail "apis pub states its bounds crossing", "3:19: `pub fun count_all[T]` lets s
   !l.push(1)
   print(count_all(?l))
 
-fail "apis pub states its bounds method", "`pub fun area_of[T]` calls `area` on a `T`, which a `pub` generic does through a bound: write `[T: Shape]`", "`pub fun size_of[T]` calls `size` on a `T`, which a `pub` generic does through a bound: declare an API with `size`, and bound `T` by it"
-  # A private generic calls a method on a `T` at each instance (Stage 1);
-  # a `pub` one calls it through an API its bounds name.
+fail "apis pub states its bounds method", "`pub fun area_of[T]` calls `area` on a `T`, which a generic does through a bound: write `[T: Shape]`", "`pub fun size_of[T]` calls `size` on a `T`, which a generic does through a bound: declare an API with `size`, and bound `T` by it"
+  # Every generic, `pub` or not, calls a method on a `T` through an API
+  # its bounds name (0.7).
 
   api Shape
     fun area(?@) -> Float
@@ -3806,10 +3835,10 @@ test "apis pub states its bounds private per instance", "3 true"
   # A private generic keeps per-instance checking: its author sees every
   # instance.
 
-  fun sum[T](a: T, b: T) -> T
+  fun sum[T: Num](a: T, b: T) -> T
     a + b
 
-  fun same[T](a: ?T, b: ?T) -> Bool
+  fun same[T: Eq](a: ?T, b: ?T) -> Bool
     a == b
 
   print(sum(1, 2), same(?1, ?1))
@@ -3880,7 +3909,7 @@ fail "apis pub states its bounds on lines of their own", "4:3: `pub fun pick[K, 
     !l.push(1)
     print(pick(?Map[Int, Int](), ?l))
 
-fail "apis a call through a bound checks the implementation's instance", "`Sq.look[Float]` cannot use `K = Float`: the generic body hashes a `K` with `.hash()`, which `Float` does not support", "`Sq.look[Float]` is made by `probe[Sq]`"
+fail "apis a call through a bound checks the implementation's instance", "`fun look[K]` hashes a `K`: write `[K: Hash]`"
   # An implementation's generic method checked at each instance (`Sq` is
   # private) is reached through `T: Keyed` at `K = Float`, which it
   # hashes: the instance must be checked, not left to Zig.
@@ -4923,7 +4952,7 @@ fail "apis object a view of a type parameter's value does not leave its block", 
 
   print(1)
 
-fail "apis object meets no bound by an API, at a view", "`total[?{Shape}]` cannot use `T = ?{Shape}`: `total` needs `T: Shape`, and an API object meets no bound by an API; take a `?{Shape}`", "`call_area[?{Shape}]` cannot use `T = ?{Shape}`: the generic body calls `area` on a `T`, and an API object's methods are called only where its type is written"
+fail "apis object meets no bound by an API, at a view", "`total[?{Shape}]` cannot use `T = ?{Shape}`: `total` needs `T: Shape`, and an API object meets no bound by an API; take a `?{Shape}`", "`fun call_area[T]` calls `area` on a `T`, which a generic does through a bound: write `[T: Shape]`"
   # An object's type is spelled in an expression through an alias.
 
   api Shape
@@ -6229,7 +6258,7 @@ test "apis object box of a value holding a channel or an actor", '''
   k = *Actor(Counter(n: 1))
   print(ch, k)
 
-fail "apis object printed through a generic body", "`show[?{Shape}]` cannot use `T = ?{Shape}`: the generic body prints a value that holds a `T`, and `?{Shape}` cannot be printed: its type is erased, and its braces and API name no `Print`", "`show_view[^{Shape}]` cannot use `T = ^{Shape}`: the generic body prints a value that holds a `T`, and `^{Shape}` cannot be printed: its type is erased, and its braces and API name no `Print`"
+fail "apis object printed through a generic body", "`show[?{Shape}]` cannot use `T = ?{Shape}`: `?{Shape}` cannot be printed", "`show_view[^{Shape}]` cannot use `T = ^{Shape}`: `^{Shape}` cannot be printed"
   # H13: an object meets only the `Print` its braces or API name, in a
   # generic body as where its type is written.
   api Shape
@@ -6241,10 +6270,10 @@ fail "apis object printed through a generic body", "`show[?{Shape}]` cannot use 
     fun area(?@) -> Float
       @side * @side
 
-  sub show[T](x: T)
+  sub show[T: Print](x: T)
     print(x)
 
-  sub show_view[T](x: ?T)
+  sub show_view[T: Print](x: ?T)
     print(x)
 
   sq = Square(side: 1.0)
@@ -6263,7 +6292,7 @@ test "apis object printed through a generic body by the braces", "Square(side: 1
     fun area(?@) -> Float
       @side * @side
 
-  sub show2[T](x: ?T, y: ?T)
+  sub show2[T: Print](x: ?T, y: ?T)
     print(x, y)
 
   b: ^{Shape + Print} = ^Square(side: 1.0)
@@ -6496,13 +6525,13 @@ test "apis default gives plain selves to tasks", seeds: 20, "1 1"
 
   print(Holder(n: *Node(v: 1)).go(), Plain(v: 1).go())
 
-fail "apis pub states the crossing of a task it forwards to", "10:15: `pub fun outer[U]` lets several tasks read a `U`: write `[U: Syncs]`", "11:3: here", errors: 1
+fail "apis pub states the crossing of a task it forwards to", "10:15: `pub fun outer[U]` calls `spawn[U]`, which needs `T: Syncs`: write `[U: Syncs]`", "11:3: here", errors: 1
   # A `pub` generic states what the generics it calls do with its `T`,
-  # as it states what its own body does.
+  # as it states what its own body does: here `spawn`'s `Syncs`.
   fun look[T](x: ?T) -> Int
     1
 
-  fun spawn[T](x: ?T) -> Int
+  fun spawn[T: Syncs](x: ?T) -> Int
     t = look(?x)&
     >t
 
@@ -6524,9 +6553,10 @@ test "apis pub states Syncs for a task it forwards to", seeds: 20, "1"
 
   print(outer(?3))
 
-fail "apis erasure reaches every method", "`Box[*Node].run` cannot use `T = *Node`: a value that holds a `T` is passed to a task as a read view in the generic body", errors: 1
+fail "apis erasure reaches every method", "`Box[*Node]` cannot use `T = *Node`: `*Node` cannot be read by several tasks at once", "`Box[*Node].run` cannot use `T = *Node`: a value that holds a `T` is passed to a task as a read view in the generic body", errors: 2
   # An object's table holds every method its API names, so erasing a
-  # value reaches each, called or not.
+  # value reaches each, called or not. `T: Syncs` keeps `run`'s task
+  # free to cross cores: a `T` without it makes the task local.
   api Runs
     fun run(?@) -> Int
 
@@ -6536,7 +6566,7 @@ fail "apis erasure reaches every method", "`Box[*Node].run` cannot use `T = *Nod
   obj Node
     v: Int
 
-  obj Box[T]: Runs
+  obj Box[T: Syncs]: Runs
     x: T
 
     fun run(?@) -> Int
@@ -6546,7 +6576,7 @@ fail "apis erasure reaches every method", "`Box[*Node].run` cannot use `T = *Nod
   b: ^{Runs} = ^Box(x: *Node(v: 1))
   print(1)
 
-fail "apis witness call instance at the call", "21:5: `R.go[*Node]` cannot use `U = *Node`", errors: 1
+fail "apis witness call instance at the call", "21:5: `go[*Node]` cannot use `U = *Node`: `*Node` cannot be read by several tasks at once", errors: 1
   # An instance whose arguments the call through a bound writes is
   # reported at that call.
   obj Node
@@ -6556,12 +6586,12 @@ fail "apis witness call instance at the call", "21:5: `R.go[*Node]` cannot use `
     1
 
   api Runner
-    fun go[U](?@, u: ?U) -> Int
+    fun go[U: Syncs](?@, u: ?U) -> Int
 
   obj R: Runner
     k: Int
 
-    fun go[U](?@, u: ?U) -> Int
+    fun go[U: Syncs](?@, u: ?U) -> Int
       t = look(?u)&
       >t
 
@@ -6776,3 +6806,161 @@ test "a write API view returned as an optional read view", "4.0\ntrue"
       print(r.area())
     o: (?{Shape})? = maybe(!sq)
     print(o != none)
+
+test "apis own bound after a value parameter, given in brackets", "10 9"
+  # The witness of a bound follows its type argument, after a
+  # compile-time value, as the call writes them in brackets.
+
+  api Shape
+    fun area(?@) -> Int
+
+  obj Square: Shape
+    side: Int
+
+    fun area(?@) -> Int
+      @side * @side
+
+  fun total[more: Bool, T: Shape](x: ?T) -> Int
+    if more
+      return x.area() + 1
+    x.area()
+
+  q = Square(side: 3)
+  print(total[true, Square](?q), total[false, Square](?q))
+
+fail "apis a generic that copies a T out of a view states Copy", "4:11: `fun twice[T]` copies a `T`: write `[T: Copy]`", "6:13: here"
+  # A copy out of a view is the types' check, so its bound comes in the
+  # same round as the others.
+
+  fun twice[T](x: ?T) -> List[T]
+    out: List[T] = List()
+    !out.push(x)
+    !out.push(x)
+    out
+
+  print(twice(?1).len)
+
+fail "apis ordering that no one bound fits is the writer's", "`fun big[T]` orders `T`s, a `Static` by `Ord` and a `Float` by `Num`, which no one bound both gives: write `[T: Ord]` or `[T: Num]`"
+  # `<` is `Ord`'s, which text gives and a float does not, or `Num`'s,
+  # which a float gives and text does not: where the instances need
+  # both, the fix is a suggestion that names both.
+
+  fun big[T](a: T, b: T) -> T
+    if a < b
+      return b
+    a
+
+  print(big(1, 2), big("a", "b"), big(1.5, 2.5))
+
+fail "apis ordering a type's parameter that a float instance takes is Num", "`obj Pair[A]` orders `A`s: write `[A: Num]`"
+  # The instances of a generic type decide its bound too, written or
+  # inferred.
+
+  obj Pair[A]
+    a: A
+    b: A
+
+    fun lo(?@) -> A
+      @a if @a < @b else @b
+
+  p = Pair[Float](a: 2.5, b: 1.5)
+  q = Pair(a: 2.5, b: 1.5)
+  print(p.lo(), q.lo())
+
+fail "apis ordering follows an instance a generic constructor makes", "`obj Pair[A, B]` orders `A`s: write `[A: Num]`"
+  obj Pair[A, B]
+    a: A
+    b: B
+
+    fun bigger(?@) -> Bool
+      @a > @a
+
+  fun mk[A, B](a: A, b: B) -> Pair[A, B]
+    Pair(a: a, b: b)
+
+  p = mk(1, "x")
+  print(p.bigger())
+  q = mk(2.5, 3)
+  print(q.a)
+
+fail "apis ordering follows a type parameter to its instances", "`fun lt[T]` orders `T`s: write `[T: Num]`"
+  # `lt` is made at `lt2`'s `U`, which has no bound: `U`'s own
+  # instances, a float among them, decide.
+
+  fun lt[T](a: T, b: T) -> Bool
+    a < b
+
+  fun lt2[U](a: U, b: U) -> Bool
+    lt(a, b)
+
+  print(lt2(1, 2), lt2(1.5, 0.5))
+
+fail "apis ordering follows a type parameter's bounds and leaves a pub signature", "`fun lt[T]` orders `T`s: write `[T: Num]`", errors: 1
+  # `U: Num` already orders, so `lt` takes `Num`, and `lt2`, whose
+  # importers pass floats, keeps its bounds.
+
+  use lib
+
+  sub main()
+    print(lib.lt2(1.5, 0.5), lib.lt2(1, 2))
+
+  file "lib.rig"
+    fun lt[T](a: T, b: T) -> Bool
+      a < b
+
+    pub fun lt2[U: Copy + Num](a: U, b: U) -> Bool
+      lt(a, b)
+
+fail "apis a pub generic's bound is the writer's", "`pub fun sum[T]` adds `T`s: write `[T: Num]`"
+  # Importers this check does not see may pass what a bound added
+  # rejects, so the fix on a `pub` declaration is a suggestion.
+
+  pub fun sum[T](a: T, b: T) -> T
+    a + b
+
+  print(sum(1, 2))
+
+fail "apis a generic type made in a body meets its bounds by the body's", "`sub boxed[T]` names `Box[?T]`, which needs `U: Print`: write `[T: Print]`", errors: 1
+  # `Box(v: x)` at a `T` is an instance of `Box` in every instance of
+  # `boxed`, so `T` states what `Box` needs, as it does when spelled.
+
+  obj Box[U: Print]
+    v: U
+
+    sub show(?@)
+      print(@v)
+
+  sub boxed[T](x: ?T)
+    Box(v: x).show()
+
+  boxed(?7)
+
+fail "apis a bound an API's method needs is the API's and its implementations'", "9:12: `fun look[K]` hashes a `K`: write `[K: Hash]`; `Keyed` declares `look`, so its declaration and every implementation of it state the bound too", errors: 1
+  # One implementation's bound would break the method it meets: the
+  # writer states it on `Keyed.look` and every `look`, a suggestion.
+  api Keyed
+    fun look[K](?@, k: ?K) -> Bool
+
+  obj Sq: Keyed
+    n: Int
+
+    fun look[K](?@, k: ?K) -> Bool
+      k.hash() > 0
+
+  fun look[T: Keyed](t: ?T) -> Bool
+    t.look(?1)
+
+  s = Sq(n: 1)
+  print(look(?s), s.look(?"a"))
+
+fail "apis a method under bounds states what its body needs in its own brackets", "5:10: `fun Pair[T: Print].same` compares `T`s with `==`: write `[T: Eq + Print]`", errors: 1
+  obj Pair[T]
+    a: T
+    b: T
+
+  fun Pair[T: Print].same(?@) -> Bool
+    print(@a)
+    @a == @b
+
+  p = Pair(a: 1, b: 1)
+  print(p.same())

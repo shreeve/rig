@@ -449,7 +449,7 @@ test "view places", '''
   s[0] = 8
   print(a, b)
 
-fail "view result owning value", "15:10: type mismatch: expected `T`, got `!T`; only a value that copies is copied out of a view, and `T` may not copy in every instance: pass it on as a view where it goes (`?T` or `!T`)", "19:16: type mismatch: expected `List[Int]`, got `!List[Int]`; only a value that copies is copied out of a view, and `List[Int]` owns a resource", "20:12: type mismatch: expected `List[Int]`, got `!List[Int]`"
+fail "view result owning value", "14:10: `fun copy[T]` copies a `T`: write `[T: Copy]`", "19:16: type mismatch: expected `List[Int]`, got `!List[Int]`; only a value that copies is copied out of a view, and `List[Int]` owns a resource", "20:12: type mismatch: expected `List[Int]`, got `!List[Int]`"
   # Only a value that copies is copied out of a view where the value is
   # expected. A view of an owning value, or of a `T` that may own one, is
   # not.

@@ -412,7 +412,7 @@ a condition or an operand of `and`, `or`, or `not`.
 After a name, square brackets give compile-time arguments and
 parentheses give run-time ones. Indexing is the one familiar exception.
 Examples: `obj Wrap[T]`, `List[Int]()`,
-`fun max[T](a: T, b: T)`, `fun check[mode: Mode](n: Int)`,
+`fun max[T: Ord](a: T, b: T)`, `fun check[mode: Mode](n: Int)`,
 `check[.strict](5)`. One spelling covers type arguments and
 compile-time values, as Zig's `comptime` does for both, so a call shows
 which of its arguments shape the code and which it computes with. It
@@ -443,48 +443,36 @@ here runs when the program does".
 
 ### Per-instance checking, bounds, and APIs
 
-A generic body is checked once, with `T` unknown, and records what it
-does with a `T`: arithmetic, ordering, `==`, a literal beside a `T`, a
-copy, a method it calls. Each instance the program makes is then
-checked against that record. A parameter with bounds, `[T: Ord]`, is
-checked against its bounds instead, so the signature states the
-contract and the error is at the user's line; a bound is a built-in
-API or one of the program's own ([design/apis.md](design/apis.md)).
+Every generic states its bounds (0.7). A generic body is checked once,
+with `T` unknown, against the bounds its parameters name: what it does
+with a `T` beyond moving it (arithmetic, ordering, `==`, a literal
+beside a `T`, a copy, a method it calls) must be one a bound gives, or
+the error is at the parameter and names the bounds to write. A bound
+is a built-in API or one of the program's own
+([design/apis.md](design/apis.md)); a method on a `T` is called only
+through one. Each instance is then checked against the bounds at the
+call that makes it, so the error is at the user's line.
 
-A method call on a `T` is typed where it stands: its result takes the
-type the context expects, or the other operand's, and the instance's
-method must give exactly that, take the arguments the body passes, and
-take self as the call's sigil says. The body is not adjusted to fit an
-instance, and its Zig is written once, so Zig resolves the call in each
-instance as Rig checked it. The body's ownership check treats the call
-as a call of a function value with no `from` or `keeps`, which bounds
-every method, so ownership is still checked once.
+Before 0.7 a parameter with no bound was checked per instance: the
+body recorded what it did with a `T`, and each instance was checked
+against that record, as with C++ templates and Zig. That bought
+generics with nothing to declare, but it left the contract unwritten:
+a library that started applying a new operation to `T` broke its
+importers, a reader of a signature could not tell what `T` must
+support, and a method called on a `T` was typed where it stood. Rig is
+written by people and AIs alike, and a signature that says what it
+needs reads the same in every module. The compiler writes the bounds
+for the writer: `rig check --fixes=json` carries the exact bounds a
+body needs where it can name them (`bounds.write`), and suggests the
+API to name for a method call (`bounds.method`). Implied bounds, read
+from the body, may come after 1.0.
 
-What this buys: generics with nothing to declare: any type that
-supports what a body does works with it, a bound states the contract
-where a body wants one, an API of the program's own names a contract
-several types share, and an API object holds a value of any of them
-([design/apis.md](design/apis.md)); and
-the model is Zig's, which Rig lowers to. Everything that does not depend
-on `T` is still checked once, in the body, and so is ownership: the body
-is checked as if `T` owns a resource, so moves, drops, and views are
-right for every instance, and a copy of a `T` simply limits the body to
-plain data.
-
-What it costs: a signature does not say what `T` must support, and a
-mismatch is found where an instance is made, as with C++ templates and
-Zig. Rig reports it at the Rig call that makes the instance, naming it
-(`max[Point]`), with a note at the body line that needs the operation,
-never as an error in the emitted Zig. Across modules the requirements
-are read from the module that declares the body, which the compiler
-has checked in full before its importers: an instance made in another
-module is checked there, and its note points into the declaring
-module's file. The recorded requirements are an unwritten contract: a
-library that starts applying a new operation to `T` can break its
-importers, who see the note in the library. A bound in the signature,
-`[T: Ord]` or an API of the program's own, `api Shape`, closes that
-contract, and keeps method dispatch and ownership visible
-([design/apis.md](design/apis.md)).
+What stays: the model is Zig's, which Rig lowers to. Everything is
+checked once, in the body, and so is ownership: the body is checked as
+if `T` owns a resource, so moves, drops, and views are right for every
+instance, and a copy of a `T` needs the bound `Copy`. A body that only
+moves, stores, and gives back a `T` needs no bound. Its Zig is written
+once, and Zig resolves each call in each instance as Rig checked it.
 
 ### Generic functions are called, not passed
 

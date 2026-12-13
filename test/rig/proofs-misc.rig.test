@@ -355,7 +355,7 @@ bomb "generic width mut", "byte read out of range", release: true
   # In a generic body the width of `read[T]` is not known: a guard for 4
   # bytes proves nothing about a `U64` read.
 
-  fun peek[T](s: ?String, at: Int, d: T) -> T
+  fun peek[T: Num](s: ?String, at: Int, d: T) -> T
     i = at
     if i + 4 <= s.len
       return s.read[T, .little](i) # keeps: read upper

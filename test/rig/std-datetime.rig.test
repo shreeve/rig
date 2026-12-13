@@ -423,7 +423,7 @@ test "what a date, a time, and a datetime read", '''
   # §8.1, the table of what `Date`, `Time`, and `DateTime` read: each
   # only its own form, where Jiff drops the rest without a word; a date
   # alone is a `DateTime` at midnight.
-  fun show[T](r: T?) -> String
+  fun show[T: Copy + Print](r: T?) -> String
     if r as v
       return String(v)
     String("invalid")
