@@ -209,6 +209,7 @@ test/reject/ownership/keeps_generic_unbounded_body_values.rig move prod-rejects 
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig two prod-rejects ref-gap a `U` popped from `us` pushed onto `ud`, `U` unbounded beside an `Owned` `T`
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig values prod-rejects ref-gap a `V` taken from `src` put into `dst`, `V` unbounded beside an `Owned` key
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig keys prod-rejects ref-gap a `Hash` key taken from `src` added to `dst`
+test/reject/ownership/keeps_generic_element_methods.rig Box.take_all prod-rejects ref-gap `!@items[..].copy(s)` of a generic type's method stores the `T`s `s` views in self, `T` unbounded
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig nested prod-rejects ref-gap a `List[T]` popped from `src` pushed onto `dst`, `T` unbounded
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig closure prod-rejects ref-gap a `T` a closure pops from `src` pushed onto `dst`, `T` unbounded
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig Bin.take_from prod-rejects ref-gap a `T` popped from `src` pushed onto a field of self, `T` unbounded

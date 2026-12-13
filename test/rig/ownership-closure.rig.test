@@ -657,7 +657,7 @@ fail "closure path capture stores a view of itself once", "8:6: cannot let this 
   f = |!p.a, ?p.b| !p.a.push(p.b)
   f()
 
-fail "closure stores an enclosing view in its parameter", "7:28: cannot store a view of `s` in `dd[0]`: `dd` outlives it", "11:22: cannot let this call store a view of `s` in `dd`: `dd` outlives it", "15:22: cannot let this closure store a view of `s` in `dd`: `dd` outlives it, and in an instance a value of a type parameter's type may be a view", errors: 3
+fail "closure stores an enclosing view in its parameter", "7:28: cannot store a view of `s` in `dd[0]`: `dd` outlives it", "11:28: cannot let this call store a view of `s` in `dd`: `dd` outlives it", "15:22: cannot let this closure store a view of `s` in `dd`: `dd` outlives it, and in an instance a value of a type parameter's type may be a view", errors: 3
   # Why: a call of a closure passes on only the views its arguments
   # carry (Core sentence 7); one of the enclosing function's values,
   # captured, may not go into what the closure's caller gave it, as one
