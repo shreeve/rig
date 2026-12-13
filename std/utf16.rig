@@ -77,7 +77,7 @@ pub fun byte_index(s: ?String, units: Int) -> Int
       n += j - i
       i = j
     else
-      k = utf8.rune_at(s, i).size
+      k = utf8.rune_at(s, i).len
       i += k
       n += 2 if k == 4 else 1
   i

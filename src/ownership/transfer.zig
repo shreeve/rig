@@ -1030,7 +1030,7 @@ pub fn walkMember(self: *Checker, m: lowered.Expr) Error!Value {
     return origins.carry(self, types.exprType(self, e), obj);
 }
 
-/// The arguments of `print`, `panic`, `String(...)`, and `!t.add(...)`,
+/// The arguments of `print`, `panic`, `String(...)`, and `!t.append(...)`,
 /// which are only read: a slice there is a read view, as `?a` would
 /// be, and none is held past the call. `args` are operands of `owner`
 /// from operand `first` on.
@@ -2473,7 +2473,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     const value_ty = try generic.calledValueType(self, node, callee, field_call);
     if (callee.isKind(.member) and !field_call) try generic.noteMethodCall(self, node, callee);
 
-    // `print`, `String(...)`, and `!t.add(...)` only read their
+    // `print`, `String(...)`, and `!t.append(...)` only read their
     // arguments, and hold none of them past the call: a String keeps
     // their text, not them.
     if (rec.flags.text_only) {

@@ -5640,13 +5640,13 @@ pub fn registerBuiltins(ctx: *SemContext, module_scope: ScopeId) Error!void {
         try setFields(ctx, g.sym, &.{
             try method(ctx, "push", .write, &.{ write_self, t }, ctx.types.void_id, null),
             try method(ctx, "clear", .write, &.{write_self}, ctx.types.void_id, null),
-            try method(ctx, "keep", .write, &.{ write_self, ctx.types.int_id }, ctx.types.void_id, null),
+            try method(ctx, "truncate", .write, &.{ write_self, ctx.types.int_id }, ctx.types.void_id, null),
             try method(ctx, "reserve", .write, &.{ write_self, ctx.types.int_id }, ctx.types.void_id, null),
-            try method(ctx, "fit", .write, &.{write_self}, ctx.types.void_id, null),
+            try method(ctx, "shrink_to_fit", .write, &.{write_self}, ctx.types.void_id, null),
             try method(ctx, "get", .read, &.{ read_self, ctx.types.int_id }, opt_t, &list_get),
             try method(ctx, "pop", .write, &.{write_self}, opt_t, null),
-            try method(ctx, "insert", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, null),
-            try method(ctx, "remove", .write, &.{ write_self, ctx.types.int_id }, t, null),
+            try method(ctx, "insert_at", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, null),
+            try method(ctx, "remove_at", .write, &.{ write_self, ctx.types.int_id }, t, null),
             try method(ctx, "swap_remove_at", .write, &.{ write_self, ctx.types.int_id }, t, null),
             try method(ctx, "resize", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, &list_resize),
             // It copies the elements, plain data, so the List keeps no

@@ -3101,15 +3101,15 @@ pub const builtin_module_name = "prelude";
 /// a program's own `prelude` never meets it.
 pub const builtin_binding_name = "__rig_prelude";
 
-/// The built-in types written in Rig, in `std/prelude.rig`: a
-/// program names them with no import, and its own declaration of one
+/// The built-in types written in Rig, in `std/prelude.rig`, and its
+/// error set `ParseError`: a program names them with no import, and its own declaration of one
 /// hides it.
 /// Each has a bit of `Parser.prelude_names`.
 const builtin_type_names = std.StaticStringMap(u16).initComptime(.{
     .{ "Map", 1 << 0 },        .{ "Set", 1 << 1 },        .{ "Item", 1 << 2 },        .{ "Items", 1 << 3 },
     .{ "Keys", 1 << 4 },       .{ "Values", 1 << 5 },     .{ "Members", 1 << 6 },     .{ "HashMap", 1 << 7 },
     .{ "HashSet", 1 << 8 },    .{ "HashItems", 1 << 9 },  .{ "HashKeys", 1 << 10 },   .{ "HashValues", 1 << 11 },
-    .{ "HashMembers", 1 << 12 }, .{ "Lanes", 1 << 13 },
+    .{ "HashMembers", 1 << 12 }, .{ "Lanes", 1 << 13 },     .{ "ParseError", 1 << 14 },
 });
 
 /// The bit of `Parser.prelude_names` that says a module names the
@@ -3181,7 +3181,7 @@ pub const BuiltinOwner = enum {
 /// (`Parser.preludeCalls`): `read_self` when it reads its self, `?@`,
 /// through a write view (`s: !String`), which the call it becomes takes
 /// as `?s`, as a method of an object reads one.
-pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false };
+pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false, static: bool = false };
 
 /// The names of the methods `source`, std's prelude, declares on the
 /// built-in types (`BuiltinOwner`): a declaration at the left margin,
@@ -6525,7 +6525,9 @@ pub const Parser = struct {
     /// through the prelude's hidden object it is, self first as it was
     /// written: `s.trim()` is `__rig_prelude.__rig_String.trim(s)`,
     /// `!xs.sort()` is `__rig_prelude.__rig_List.sort(!xs)`, and of a
-    /// write view `s: !String`, `s.trim()` reads it, `trim(?s)`. Inside the
+    /// write view `s: !String`, `s.trim()` reads it, `trim(?s)`; a function
+    /// of the type, `Int.parse(s)`, is `__rig_prelude.__rig_Int.parse(s)`.
+    /// Inside the
     /// prelude the object is its own, `__rig_String.trim(s)`. The call
     /// keeps its id, and the new nodes span its callee.
     pub fn preludeCalls(self: *Parser, slot: *const Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {
@@ -6547,6 +6549,13 @@ pub const Parser = struct {
             const owner = try self.namedLeaf(home, c.owner.hiddenName());
             const ty = if (c.local) owner else try self.base.newNode(.member, &.{ try self.synthLeaf(home, .builtin_module), owner }, at);
             const member = try self.base.newNode(.member, &.{ ty, name }, at);
+            // A function of the type, `Int.parse(s)`, takes no self: the
+            // type's name goes.
+            if (c.static) {
+                const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member }, ir.Call.args(old) });
+                slot.* = .{ .list = parser.List.withId(items, id) };
+                return;
+            }
             // Self is now an argument: a sigil before it is the
             // argument's, no self's.
             if (self.marked(.self_sigil, recv)) self.marks.getPtr(.self_sigil).unset(recv.list.id);

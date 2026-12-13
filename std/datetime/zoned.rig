@@ -126,10 +126,10 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
     a = -o if o < 0 else o
     h = a / 3600
     m = a / 60 % 60
-    !out.add("-" if o < 0 else "+")
-    !out.add(`{h / 10}{h % 10}:{m / 10}{m % 10}`)
+    !out.append("-" if o < 0 else "+")
+    !out.append(`{h / 10}{h % 10}:{m / 10}{m % 10}`)
     if a % 60 != 0
-      !out.add(`:{a % 60 / 10}{a % 10}`)
+      !out.append(`:{a % 60 / 10}{a % 10}`)
     out
 
   # The readers of the date and of the time of day on the zone's clock.

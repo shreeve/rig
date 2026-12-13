@@ -135,7 +135,7 @@ pub obj Duration: Eq + Ord + Hash + Print
   # The duration `n` times over, failing with `Error.range` beyond
   # the range; and divided by `n`, truncated toward zero, failing with
   # `Error.invalid` for `div(0)` and only then.
-  pub fun times(?@, n: Int) -> Duration!
+  pub fun mul(?@, n: Int) -> Duration!
     of_parts(I128(@s) * I128(n), I128(@nano) * I128(n)) ?? return Error.range
 
   pub fun div(?@, n: Int) -> Duration!
@@ -172,10 +172,10 @@ pub obj Duration: Eq + Ord + Hash + Print
   pub fun iso(?@) -> String
     out = String()
     if @s < 0 or @nano < 0
-      !out.add("-")
-    !out.add("PT")
+      !out.append("-")
+    !out.append("PT")
     if @s == 0 and @nano == 0
-      !out.add("0S")
+      !out.append("0S")
       return out
     whole = magnitude(@s)
     h = whole / 3600
@@ -183,19 +183,19 @@ pub obj Duration: Eq + Ord + Hash + Print
     s = whole % 60
     f = magnitude(Int(@nano))
     if h != 0
-      !out.add(`{h}H`)
+      !out.append(`{h}H`)
     if m != 0
-      !out.add(`{m}M`)
+      !out.append(`{m}M`)
     if s != 0 or f != 0
-      !out.add(`{s}`)
+      !out.append(`{s}`)
       if f != 0
-        !out.add(".")
+        !out.append(".")
         digit = 100_000_000
         while f != 0
-          !out.add(`{f / digit}`)
+          !out.append(`{f / digit}`)
           f = f % digit
           digit = digit / 10
-      !out.add("S")
+      !out.append("S")
     out
 
   # The friendly form: each unit that is not zero, from the hour down,

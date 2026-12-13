@@ -3898,12 +3898,12 @@ const Lowerer = struct {
                     },
                     .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => all_read = true,
                 } else all_read = true;
-                // `get`, `pop`, `remove`, and `swap_remove_at` hand back an
+                // `get`, `pop`, `remove_at`, and `swap_remove_at` hand back an
                 // element of a List: a value it held, which carries the
                 // loans the List's elements carry, and no loan on the List
                 // (Core s7: a view reached through another carries that
                 // view's loans).
-                const elem_method = self.isList(recv_ty) and for ([_][]const u8{ "get", "pop", "remove", "swap_remove_at" }) |m| {
+                const elem_method = self.isList(recv_ty) and for ([_][]const u8{ "get", "pop", "remove_at", "swap_remove_at" }) |m| {
                     if (std.mem.eql(u8, m, leafText(ir.Member.name(callee), self.src))) break true;
                 } else false;
                 const arm = if (fn_params) |fp| fp.arm else false;

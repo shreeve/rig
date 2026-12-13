@@ -3118,7 +3118,7 @@ pub fn isLiteralText(t: []const u8) bool {
     return std.mem.eql(u8, t, "true") or std.mem.eql(u8, t, "false");
 }
 
-/// The built-in String operation `call` is: `String(...)`, `!t.add(...)`,
+/// The built-in String operation `call` is: `String(...)`, `!t.append(...)`,
 /// or `!t.clear()`.
 pub fn stringCall(ctx: *const SemContext, call: Sexp) ?sema.StringCall {
     if (!call.isKind(.call)) return null;
@@ -3760,7 +3760,7 @@ fn catchAllByAddress(ctx: *const SemContext, ty: TypeId, in_place: bool) bool {
     return in_place and !sema.isReadOrWriteView(ctx, ty) and sema.copies(ctx, ty) == .depends;
 }
 
-/// Whether a `print`, `String(...)`, or `add` argument `a` is read where it
+/// Whether a `print`, `String(...)`, or `append` argument `a` is read where it
 /// is, by address: a place that owns storage, or a view of one (a
 /// function's binding, or a field or element of a value, not a slice,
 /// which is a new value). Plain data is copied whole where it is read.

@@ -9018,7 +9018,7 @@ pub const Emitter = struct {
         return reach;
     }
 
-    /// `String(a, b)` → `rig.String.of(.{ a, &b })`; `!t.add(a, b)` →
+    /// `String(a, b)` → `rig.String.of(.{ a, &b })`; `!t.append(a, b)` →
     /// `t.add(.{ a, &b })`, the arguments written as `print`'s are
     /// (`emitPrintArgs`), so a place is read at the call; `!t.clear()` →
     /// `t.clear()`; `!t.reserve(n)` → `t.reserve(n)`; `!t.push[T, e](v)` →
@@ -9037,7 +9037,7 @@ pub const Emitter = struct {
                 try self.emitExpr(args[0]);
                 return self.w.writeAll(")");
             },
-            .add, .push, .push_int, .push_keep, .reserve, .clear => {
+            .append, .push, .push_int, .push_keep, .reserve, .clear => {
                 const recv = ir.Member.object(self.facts.node(.calleeOf, call));
                 try self.emitMemberBase(recv, self.typeOf(recv));
                 if (self.typeOf(recv)) |t| try self.writeReach(t);
@@ -9142,10 +9142,10 @@ pub const Emitter = struct {
                     try self.emitBare(obj);
                     return self.w.writeAll(")))");
                 }
-                // `m.not().bits()` is `rig.maskBitsNot(m)`: NEON flips
+                // `m.bit_not().bits()` is `rig.maskBitsNot(m)`: NEON flips
                 // the bits after the reduction, where flipping the lanes
                 // first costs a vector instruction per 16 lanes.
-                if (ec.op == .bits and obj.isKind(.call)) if (self.facts.node(.elemCallOf, self.facts.node(.calleeOf, obj))) |inner| if (inner.op == .not) {
+                if (ec.op == .bits and obj.isKind(.call)) if (self.facts.node(.elemCallOf, self.facts.node(.calleeOf, obj))) |inner| if (inner.op == .bit_not) {
                     try self.w.writeAll(rt(.maskBitsNot) ++ "(");
                     try self.emitBare(ir.Member.object(self.facts.node(.calleeOf, obj)));
                     return self.w.writeAll(")");
@@ -9212,8 +9212,8 @@ pub const Emitter = struct {
                 }
                 return self.w.writeAll(")");
             },
-            // `(~x)`, or `(!x)` of a Bool.
-            .not => {
+            // `(~x)`, or a mask's lanes flipped.
+            .bit_not => {
                 const obj = ir.Member.object(callee);
                 const lanes = switch (self.facts.types.get(self.peelViews(ec.num))) {
                     .simd => |v| v.elem,
@@ -9222,11 +9222,6 @@ pub const Emitter = struct {
                 if (lanes == self.facts.types.bool_id and lanes != self.peelViews(ec.num)) {
                     try self.w.writeAll(rt(.maskNot) ++ "(");
                     try self.emitBare(obj);
-                    return self.w.writeAll(")");
-                }
-                if (lanes == self.facts.types.bool_id) {
-                    try self.w.writeAll("(!");
-                    try self.emitExpr(obj);
                     return self.w.writeAll(")");
                 }
                 // In self's type, so that a literal is typed.
@@ -9359,25 +9354,6 @@ pub const Emitter = struct {
                 try self.emitExpr(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]);
                 return self.w.writeAll(")");
             },
-            // `rig.floatMin(@as(f64, x), @as(f64, y))`, and `floatMax`
-            // and `floatClamp` likewise.
-            .min, .max, .clamp => {
-                try self.w.writeAll(switch (ec.op) {
-                    .min => rt(.floatMin) ++ "(",
-                    .max => rt(.floatMax) ++ "(",
-                    else => rt(.floatClamp) ++ "(",
-                });
-                try self.writeAsOpen(ec.num);
-                try self.emitBare(ir.Member.object(callee));
-                try self.w.writeAll(")");
-                for (args) |a| {
-                    try self.w.writeAll(", ");
-                    try self.writeAsOpen(ec.num);
-                    try self.emitBare(a);
-                    try self.w.writeAll(")");
-                }
-                return self.w.writeAll(")");
-            },
             // `rig.hash(x)`, of the value self reaches.
             .hash => {
                 try self.w.writeAll(rt(.hash) ++ "(");
@@ -9390,12 +9366,12 @@ pub const Emitter = struct {
                 try self.emitBare(ir.Member.object(callee));
                 return self.w.writeAll("))");
             },
-            .copy, .fill, .swap => {
+            .copy_from, .fill, .swap => {
                 // A swap's tests known to pass, of both indexes, are
                 // omitted (`provenOf`).
                 const proven = if (ec.op == .swap) provenTests(self.provenOf(callee)) else null;
                 try self.w.writeAll(switch (ec.op) {
-                    .copy => rt(.copy) ++ "(",
+                    .copy_from => rt(.copy) ++ "(",
                     .fill => rt(.fill) ++ "(",
                     else => if (proven != null) rt(.swapProven) ++ "(" else rt(.swap) ++ "(",
                 });
@@ -9695,7 +9671,7 @@ pub const Emitter = struct {
             // names.
             .conversion, .alias_conversion => return self.emitConversion(sexp),
             .swap => return self.emitSwapCall(args, self.facts.node(.builtinOf, sexp).?.swap),
-            .extreme => return self.emitExtreme(sexp, self.facts.node(.builtinOf, sexp).?.extreme, null),
+            .extreme => return self.emitExtreme(sexp, self.facts.node(.builtinOf, sexp).?.extreme),
             .string => return self.emitStringCall(sexp, self.facts.node(.stringCall, sexp).?),
             .list, .alias_list => return self.emitListConstruction(sexp),
             .table => return self.emitTableConstruction(sexp),
@@ -9971,13 +9947,13 @@ pub const Emitter = struct {
                 try self.emitMemberNamed(callee, "len");
                 return self.w.writeAll(" == 0)");
             },
-            .list_push, .list_pop, .list_clear, .list_keep, .list_get => {
+            .list_push, .list_pop, .list_clear, .list_truncate, .list_get => {
                 try self.emitCellPtr(obj);
                 try self.w.writeAll(switch (b) {
                     .list_push => ".listPush(",
                     .list_pop => ".listPop(",
                     .list_clear => ".listClear(",
-                    .list_keep => ".listKeep(",
+                    .list_truncate => ".listTruncate(",
                     else => ".listGet(",
                 });
             },
@@ -9995,23 +9971,17 @@ pub const Emitter = struct {
                 try self.emitCellAddress(obj);
                 try self.w.print(".{f}(", .{ident(self.srcText(ir.Member.name(callee)))});
             },
-            .max, .min, .clamp => return self.emitExtreme(sexp, switch (b) {
-                .max => .max,
-                .min => .min,
-                else => .clamp,
-            }, obj),
         }
         try self.emitArgs(sexp);
         try self.w.writeAll(")");
     }
 
-    /// `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`, and their
-    /// methods, whose self (`obj`) is the first argument: of numbers,
+    /// `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`: of numbers,
     /// Zig's `@max` or `@min`, where a float's NaN loses to a number;
     /// otherwise the runtime's `rig.maxOf(T, a, b)`, `minOf`, or
     /// `clampOf`, which take their arguments and drop those they do not
     /// give back. `T` is the call's type, which each argument has.
-    fn emitExtreme(self: *Emitter, sexp: Sexp, op: facts.Extreme, obj: ?Sexp) Error!void {
+    fn emitExtreme(self: *Emitter, sexp: Sexp, op: facts.Extreme) Error!void {
         const ty = self.typeOf(sexp) orelse return self.unsupported(sexp, "an untyped `max`, `min`, or `clamp`");
         const number = switch (self.facts.types.get(ty)) {
             .int, .float => true,
@@ -10030,10 +10000,7 @@ pub const Emitter = struct {
             try self.emitTypeTy(ty);
             try self.w.writeAll(", ");
         }
-        if (obj) |o| {
-            try self.emitBare(o);
-            try self.emitArgsAfter(sexp, true);
-        } else try self.emitArgs(sexp);
+        try self.emitArgs(sexp);
         try self.w.writeAll(if (number and op != .clamp) "))" else ")");
     }
 
@@ -11048,7 +11015,7 @@ pub const Emitter = struct {
         n.* += 1;
     }
 
-    /// Whether a `print`, `String(...)`, or `add` argument `a` reads a
+    /// Whether a `print`, `String(...)`, or `append` argument `a` reads a
     /// place that owns storage, or is viewed from one: a local, or a
     /// field or element of one (not a slice, which is a new value).
     fn printsByAddress(self: *Emitter, a: Sexp) Error!bool {

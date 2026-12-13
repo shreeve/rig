@@ -11,12 +11,12 @@
 # place of a value that is not a rune: U+FFFD, Go's `utf8.RuneError`.
 pub replacement = 0xFFFD
 
-# A rune read from a `?String`, and the bytes it took there: `size` is 1
+# A rune read from a `?String`, and the bytes it took there: `len` is 1
 # for a bad byte read as `replacement`, and 0 where there was nothing to
 # read, while `utf8.len(replacement)` is 3.
 pub obj Decoded
   pub rune: Int
-  pub size: Int
+  pub len: Int
 
 # ---- Reading ---------------------------------------------------------------
 
@@ -28,10 +28,10 @@ pub obj Decoded
 pub fun rune_at(s: ?String, i: Int) -> Decoded
   if i >= 0 and i < s.len
     b = s[i]
-    return Decoded(rune: Int(b), size: 1) if b < 0x80
+    return Decoded(rune: Int(b), len: 1) if b < 0x80
     return multi_after(s, i)
   _ = s[i] if i != s.len  # outside 0 to `s.len`: panics, as indexing does
-  Decoded(rune: replacement, size: 0)
+  Decoded(rune: replacement, len: 0)
 
 # `rune_at` where `s[i]` is 0x80 or more: a rune of two to four
 # bytes, or `replacement` of size 1. It and the two below are small
@@ -44,27 +44,27 @@ fun multi_after(s: ?String, i: Int) -> Decoded
   c1 = s[i + 1]
   return bad() if c1 < SECOND_LO[x >> 4] or c1 > SECOND_HI[x >> 4]
   r = (Int(s[i]) & 0x7F >> n) << 6 | Int(c1 & 0x3F)
-  return Decoded(rune: r, size: 2) if n < 3
+  return Decoded(rune: r, len: 2) if n < 3
   long_after(s, i, n, r)
 
 # `multi_after` past a valid second byte of a sequence of `n` bytes, 3
 # or 4, all in `s`, whose first two bytes hold the bits `r`. Each size
 # is a constant of its branch, not a value read from memory, so a
-# reader's `i += d.size` does not wait on the loads of the bytes; and the
+# reader's `i += d.len` does not wait on the loads of the bytes; and the
 # branches test `n <` each size, so `i + n <= s.len` shows that the add
 # cannot overflow.
 fun long_after(s: ?String, i: Int, n: Int, r: Int) -> Decoded
   c2 = s[i + 2]
   return bad() if c2 & 0xC0 != 0x80
   r3 = r << 6 | Int(c2 & 0x3F)
-  return Decoded(rune: r3, size: 3) if n < 4
+  return Decoded(rune: r3, len: 3) if n < 4
   c3 = s[i + 3]
   return bad() if c3 & 0xC0 != 0x80
-  Decoded(rune: r3 << 6 | Int(c3 & 0x3F), size: 4)
+  Decoded(rune: r3 << 6 | Int(c3 & 0x3F), len: 4)
 
 # A byte that starts no valid sequence: `replacement`, of size 1.
 fun bad() -> Decoded
-  Decoded(rune: replacement, size: 1)
+  Decoded(rune: replacement, len: 1)
 
 # For each first byte from 0x80 up, the width of its sequence in the low
 # three bits (0 when no valid sequence starts with it), and above them
@@ -89,17 +89,17 @@ SECOND_LO: [5]U8 = [0x80, 0xA0, 0x80, 0x90, 0x80]
 SECOND_HI: [5]U8 = [0xBF, 0xBF, 0x9F, 0xBF, 0x8F]
 
 # The rune whose sequence ends at `i`, `0 <= i <= s.len`: the rune
-# just before the cursor, which `rune_at` reads at `i - d.size`. When
+# just before the cursor, which `rune_at` reads at `i - d.len`. When
 # no valid sequence ends at `i`, the byte before `i` reads as
 # `replacement`, of size 1; at 0 the result is `replacement` of size 0.
 # It looks back at most four bytes. Go's `DecodeLastRuneInString(s[:i])`.
 pub fun rune_before(s: ?String, i: Int) -> Decoded
   if i > 0 and i <= s.len
     b = s[i - 1]
-    return Decoded(rune: Int(b), size: 1) if b < 0x80
+    return Decoded(rune: Int(b), len: 1) if b < 0x80
     return multi_before(s, i)
   _ = s[i - 1] if i != 0  # outside 0 to `s.len`: panics, as indexing does
-  Decoded(rune: replacement, size: 0)
+  Decoded(rune: replacement, len: 0)
 
 # `rune_before` where `s[i - 1]` is 0x80 or more: it backs up from
 # `i - 2` over at most two more continuation bytes to a first byte, and
@@ -117,7 +117,7 @@ fun multi_before(s: ?String, i: Int) -> Decoded
   d = rune_at(s, start)
   # A new `Decoded`, not `d` itself: returning `d` or `bad()` makes the
   # compiler pass the result through memory, and a reader waits on it.
-  return Decoded(rune: d.rune, size: d.size) if start + d.size == i
+  return Decoded(rune: d.rune, len: d.len) if start + d.len == i
   bad()
 
 # The size in bytes, 1 to 4, of the valid rune that starts at `i`,
@@ -126,7 +126,7 @@ fun multi_before(s: ?String, i: Int) -> Decoded
 pub fun rune_size(s: ?String, i: Int) -> Int?
   return none if i == s.len
   return 1 if s[i] < 0x80
-  n = rune_at(s, i).size
+  n = rune_at(s, i).len
   return none if n == 1
   n
 
@@ -202,7 +202,7 @@ pub fun weighted_count[four: Int](s: ?String) -> Int
       n += k - i
       i = k
     else
-      k = rune_at(s, i).size
+      k = rune_at(s, i).len
       i += k
       n += four if k == 4 else 1
   n
@@ -235,7 +235,7 @@ pub fun is_valid(s: ?String) -> Bool
     if s[i] < 0x80
       i = ascii_end(s, i)
     else
-      n = rune_at(s, i).size
+      n = rune_at(s, i).len
       return false if n == 1
       i += n
   true

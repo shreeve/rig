@@ -113,14 +113,14 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
         };
         if (has_elems) if (std.meta.stringToEnum(sema.ElemOp, field)) |op| if (!op.isBits() and !op.isSimd() and !op.isTypeFn() and !op.isFloat() and !op.isNumber() and op != .hash and op != .order) {
             const shown = switch (op) {
-                .copy => "!xs.copy(src)",
+                .copy_from => "!xs.copy_from(src)",
                 .fill => "!xs.fill(v)",
                 .swap => "!xs.swap(i, j)",
                 .read => "xs.read[U32, .little](at)",
                 .write => "!xs.write[U32, .little](at, v)",
                 .sum => "xs.sum()",
                 .prefetch => "xs.prefetch(i)",
-                .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order => unreachable,
+                .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order => unreachable,
             };
             try self.err(pos, "`{s}` is a method of `{s}`, only called: `{s}`", .{ field, try self.tyName(obj_ty), shown });
             return self.t().invalid_id;
@@ -392,6 +392,39 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     return self.t().unknown_id;
 }
 
+/// `Int.parse(s)`: a function std's prelude declares, with no self, on
+/// built-in type `owner`, called through the type. As for a method
+/// (`preludeMethod`), the statement is checked again with the call
+/// written through the prelude's hidden object, `__rig_Int.parse(s)`.
+/// Null when the prelude declares no such function.
+pub fn preludeFunction(self: *Checker, callee: Sexp, owner: rig.BuiltinOwner, name: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    const m = (try preludeMethodOf(self, owner, name)) orelse return null;
+    if (m.field.self_mode != .none) return null;
+    const mark = self.ctx.diagnostics.items.len;
+    if (!m.field.has_groups) {
+        const info = methodParams(m.field, false, "");
+        const n = m.fn_ty.params.len;
+        var required: usize = 0;
+        for (0..n) |i| required += @intFromBool(info.default(i) == null);
+        if (args.len > n or args.len < required) {
+            if (required == n) {
+                try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ name, n, CompatCheck.plural(n), args.len });
+            } else try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ name, required, n, args.len });
+        }
+    }
+    if (self.ctx.diagnostics.items.len > mark) return try skipCall(self, args);
+    const call = self.expect.current_call orelse return null;
+    if (!CompatCheck.sameNode(ir.Call.callee(call), callee)) return null;
+    if (self.ctx.parser == null or self.rewrites_open == 0) {
+        try self.err(pos, "internal error: this call of `{s}.{s}` is outside any statement checked again", .{ owner.shown(), name });
+        return try skipCall(self, args);
+    }
+    const id = call.list.id;
+    for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
+    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null, .static = true });
+    return self.t().unknown_id;
+}
+
 /// Offer `near` the members of built-in type `ty` (views peeled from
 /// `obj_ty`) that no declaration lists, for a "did you mean": the field
 /// `len` of text, arrays, slices, and Lists (near `length` and `size`
@@ -410,7 +443,7 @@ pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.
     if (want != .method) return;
     near.offer("is_empty");
     if (ty == self.t().string_id) {
-        for ([_][]const u8{ "add", "push", "reserve", "clear", "prefetch" }) |m| near.offer(m);
+        for ([_][]const u8{ "append", "push", "reserve", "clear", "prefetch" }) |m| near.offer(m);
         return;
     }
     const elem, const writes = switch (self.ctx.types.get(ty)) {
@@ -421,7 +454,7 @@ pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.
     };
     near.offer("prefetch");
     if (sema.listElem(self.ctx, ty) == null) near.offer("get");
-    if (writes) for ([_][]const u8{ "copy", "fill", "swap" }) |m| near.offer(m);
+    if (writes) for ([_][]const u8{ "copy_from", "fill", "swap" }) |m| near.offer(m);
     if (elem == try ViewCheck.byteType(self)) {
         near.offer("read");
         if (writes) near.offer("write");
@@ -474,6 +507,16 @@ pub fn receives(self: *Checker, ty: TypeId, r: fixits.Receiver) bool {
         .Fallible => self.ctx.types.get(ty) == .fallible,
         .Float => sema.isFloatType(self.ctx, ty),
         .Int => sema.isInteger(self.ctx, ty),
+        .Bool => ty == self.t().bool_id,
+        .Simd => sema.simdOf(self.ctx, ty) != null,
+        .Elems => sema.listElem(self.ctx, ty) != null or switch (self.ctx.types.get(ty)) {
+            .array, .slice => true,
+            else => false,
+        },
+        .Ordered => sema.listElem(self.ctx, ty) == null and switch (self.ctx.types.get(ty)) {
+            .optional, .fallible, .array, .slice, .function, .simd => false,
+            else => true,
+        },
         .Shown => ty == self.t().bool_id or receives(self, ty, .Float) or receives(self, ty, .Int) or receives(self, ty, .Text),
         .Sized => receives(self, ty, .List) or receives(self, ty, .Text) or switch (self.ctx.types.get(ty)) {
             .array, .slice => true,
@@ -495,13 +538,13 @@ pub fn callOf(self: *Checker, callee: Sexp) ?Sexp {
 /// is checked again as its new name (`resolving` keeps that to once), so
 /// the call is typed as the new method's; a rewrite carries the call it
 /// writes again, and the call is skipped, as for a suggestion.
-fn reportRow(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, row: *const fixits.Row, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool, head: []const u8) Error!TypeId {
+pub fn reportRow(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, row: *const fixits.Row, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool, head: []const u8) Error!TypeId {
     const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), .old = row.old });
     // A failure the call before it does not handle is reported there,
     // with this fix (`fallibleHabit`).
     if (self.ctx.types.get(sema.unwrapAccess(self.ctx, obj_ty)) == .fallible and obj.isKind(.call) and self.ctx.hasFixAt(row.id, self.startOf(ir.Call.callee(obj)))) return skipCall(self, args);
-    const kind = fixKind(self, row, obj, obj_ty, args);
-    if (kind == .exact and resolves(self, row, resolving)) {
+    const kind = fixKind(self, row, callee, obj, obj_ty, args);
+    if (kind == .exact and resolves(self, row, obj_ty, resolving)) {
         try self.errFixed(pos, row, "{s}{s}", .{ head, says });
         return methodOn(self, callee, obj, obj_ty, row.new, pos, args, ct, true);
     }
@@ -519,20 +562,26 @@ fn reportRow(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, row: *cons
 /// so is a rewrite that takes the value out of an optional with `??`
 /// (`o.unwrap()`, `o ?? panic("unwrap")`) when the optional is a place
 /// whose value does not copy, which `??` would move out of.
-fn fixKind(self: *Checker, row: *const fixits.Row, obj: Sexp, obj_ty: TypeId, args: []const Sexp) fixits.Kind {
+fn fixKind(self: *Checker, row: *const fixits.Row, callee: Sexp, obj: Sexp, obj_ty: TypeId, args: []const Sexp) fixits.Kind {
     if (row.kind != .exact) return row.kind;
     if (row.index and args.len > 0) if (ExprCheck.constInt(self, args[0])) |i| if (i < 0) return .suggestion;
+    if (row.discarded) {
+        const call = callOf(self, callee) orelse return .suggestion;
+        if (!CompatCheck.sameNode(call, self.expect.discarded)) return .suggestion;
+    }
     if (row.shape == .rewrite and row.binds == .fallback and !CompatCheck.stripSigil(obj).isKind(.call) and
         sema.copies(self.ctx, sema.unwrapAccess(self.ctx, obj_ty)) != .yes) return .suggestion;
     return rewriteKind(self, row, args);
 }
 
 /// Whether the method check goes on as `row`'s new name: an exact
-/// rename, once (`resolving`), to a name no method the prelude declares
-/// has. Such a method is checked by writing the statement again from the
-/// name as written (`preludeMethod`), so it is not checked as the new one.
-fn resolves(self: *Checker, row: *const fixits.Row, resolving: bool) bool {
+/// rename, once (`resolving`), to a method of the type's own (a Map's
+/// `contains`), or to a name no method the prelude declares has. Such a
+/// method is checked by writing the statement again from the name as
+/// written (`preludeMethod`), so it is not checked as the new one.
+fn resolves(self: *Checker, row: *const fixits.Row, obj_ty: TypeId, resolving: bool) bool {
     if (row.kind != .exact or row.shape != .rename or resolving) return false;
+    if (sema.hasMethodNamed(self.ctx, obj_ty, row.new)) return true;
     const p = self.ctx.parser orelse return true;
     const names = p.prelude_methods orelse return true;
     return !names.contains(row.new);
@@ -4695,7 +4744,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     if (sema.actorOfHandle(self.ctx, obj_ty)) |value| return StdFormCheck.actorCall(self, callee, obj, value, method, pos, args, ct);
     if (std.mem.eql(u8, method, "reduce")) if (try StdFormCheck.reduceCall(self, obj, obj_ty, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .read, ty);
     if (try StdFormCheck.elemsCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| {
-        const reads = switch (std.meta.stringToEnum(sema.ElemOp, method) orelse .copy) {
+        const reads = switch (std.meta.stringToEnum(sema.ElemOp, method) orelse .copy_from) {
             .read, .sum, .prefetch => true,
             else => false,
         };
@@ -4839,7 +4888,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
             try builtinMembers(self, obj_ty, peeled, .method, &near);
             if (sema.stdRow(decl.ctx, sym.name, method) orelse builtinRow(self, obj_ty, method)) |r| {
                 const ty = try reportRow(self, callee, obj, obj_ty, r, pos, args, ct, resolving, try self.ctx.arena.allocator().print("no method `{s}` on type `{s}`", .{ method, try declName(self, decl) }));
-                if (!resolves(self, r, resolving)) try PatternCheck.noteDeclaredAt(self, decl);
+                if (!resolves(self, r, obj_ty, resolving)) try PatternCheck.noteDeclaredAt(self, decl);
                 return ty;
             }
             try self.err(pos, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), try methodHint(self, obj, near) });

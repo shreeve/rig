@@ -342,7 +342,7 @@ pub fn builtinMember(ctx: *SemContext, ty: TypeId, name: []const u8) bool {
     };
     if (has_len and (std.mem.eql(u8, name, "len") or std.mem.eql(u8, name, "is_empty"))) return true;
     if (t == .string) if (std.meta.stringToEnum(sema.StringCall, name)) |op| switch (op) {
-        .add, .push, .reserve, .clear => return true,
+        .append, .push, .reserve, .clear => return true,
         else => {},
     };
     return t == .symbol and std.mem.eql(u8, name, "text");

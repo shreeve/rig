@@ -47,8 +47,8 @@ pub enum Ip: Eq + Hash + Print
     if n < 0
       panic("net.Ip.prefix: the length", n, "is negative")
     match @
-      .v4(b) => .v4(b if n >= 32 else b & (U32.max >> n).not())
-      .v6(b) => .v6(b if n >= 128 else b & (U128.max >> n).not())
+      .v4(b) => .v4(b if n >= 32 else b & (U32.max >> n).bit_not())
+      .v6(b) => .v6(b if n >= 128 else b & (U128.max >> n).bit_not())
 
   sub print(?@, out: !Printer)
     match @

@@ -89,7 +89,7 @@ pub obj TimeZone: Eq + Hash + Print
   # fixed zone's offset, `-07:00`; and `UTC` for `utc()`.
   pub fun name(?@) -> String
     out = String()
-    !out.add(`{@}`)
+    !out.append(`{@}`)
     out
 
   # The zone's offset from UTC at the instant `i`, east positive:
@@ -204,7 +204,7 @@ fun link_chain(path: ?String) -> String?!
       at = <target
     else
       next = String(dir_of(?at))
-      !next.add(?target)
+      !next.append(?target)
       at = <next
   none
 

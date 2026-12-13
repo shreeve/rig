@@ -8,10 +8,6 @@
 # `<` and its kin, `order`, `hash`, `sign`, `bit_len`, and `to_float`,
 # allocates nothing.
 
-# Why a parse failed: the text is not an integer as written.
-pub error ParseError
-  invalid
-
 # An integer of any size: a sign and a magnitude. `==` compares two,
 # `<` and `order` order them by value, and a `Map` keys on one.
 pub obj BigInt: Eq + Ord + Hash
@@ -37,7 +33,7 @@ pub obj BigInt: Eq + Ord + Hash
     if n <= 8
       q = [8 of U64(0)]
       groups = [10 of U64(0)]
-      !q[..n].copy(?@limbs)
+      !q[..n].copy_from(?@limbs)
       g = to_groups(!q[..n], !groups)
       write_groups(!out, @neg, ?groups[..g])
       return out
@@ -242,7 +238,7 @@ pub obj BigInt: Eq + Ord + Hash
   # or after a prefix. Fails with `ParseError.invalid` when `s` is anything
   # else. Panics when `base` is not 0 or 2 to 36. Allocates the limbs,
   # once.
-  pub fun parse(s: ?String, base: Int = 10) -> BigInt!
+  pub fun parse(s: ?String, base: Int = 10) -> BigInt!ParseError
     if base != 0 and (base < 2 or base > 36)
       panic("BigInt.parse: the base is not 0 or between 2 and 36")
     i = 0
@@ -369,7 +365,7 @@ sub trim(z: !List[U64])
   n = z.len
   while n > 0 and z[n - 1] == 0
     n -= 1
-  !z.keep(n)
+  !z.truncate(n)
 
 # Whether every limb of `x` below `n` is zero.
 fun is_zero_below(x: []U64, n: Int) -> Bool

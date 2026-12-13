@@ -2632,7 +2632,7 @@ pub const BuiltinCall = enum {
     list_push,
     list_pop,
     list_clear,
-    list_keep,
+    list_truncate,
     list_get,
     /// `ts.wait_first()` of a task set.
     wait_first,
@@ -2641,12 +2641,6 @@ pub const BuiltinCall = enum {
     /// `set`, `swap`, `compare_swap`, `add`, and `sub` of a Cell reached
     /// by value or by a view, which change it through its address.
     cell_change,
-    /// `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)` of a type that
-    /// provides `Ord`: `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`
-    /// (`Checker.extremeMethod`). A float's are its own (`ElemOp`).
-    max,
-    min,
-    clamp,
 };
 
 /// A built-in method on the elements of a slice, an array, a List, or a
@@ -2683,12 +2677,12 @@ pub const ElemCall = struct {
 };
 
 pub const ElemOp = enum {
-    copy,
+    copy_from,
     fill,
     swap,
     read,
     write,
-    not,
+    bit_not,
     leading_zeros,
     trailing_zeros,
     count_ones,
@@ -2736,12 +2730,6 @@ pub const ElemOp = enum {
     /// `Ord` and gives no `order` of its own (`Checker.orderCall`); `num`
     /// is their type, `elem` `Order`.
     order,
-    /// `x.min(y)` and `x.max(y)` of floats: the smaller or larger, a NaN
-    /// losing to a number; `x.clamp(lo, hi)`: `x` limited to `lo..hi`.
-    /// `num` and `elem` are the float's type.
-    min,
-    max,
-    clamp,
     /// `x.total_order(?y)`: the `Order` of two floats by IEEE 754
     /// totalOrder; `num` is their type, `elem` `Order`.
     total_order,
@@ -2757,8 +2745,8 @@ pub const ElemOp = enum {
     /// not of the elements of a slice.
     pub fn isBits(op: ElemOp) bool {
         return switch (op) {
-            .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .fraction, .exponent => true,
-            .copy, .fill, .swap, .read, .write, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+            .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .fraction, .exponent => true,
+            .copy_from, .fill, .swap, .read, .write, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => false,
         };
     }
 
@@ -2777,7 +2765,7 @@ pub const ElemOp = enum {
     pub fn isSimd(op: ElemOp) bool {
         return switch (op) {
             .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag => true,
-            .copy, .fill, .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+            .copy_from, .fill, .swap, .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .hash, .order, .total_order, .sum, .prefetch => false,
         };
     }
 
@@ -2790,26 +2778,26 @@ pub const ElemOp = enum {
         };
     }
 
-    /// Whether the method is a float's (`Checker.floatCall`): `min`,
-    /// `max`, `clamp`, and `total_order`.
+    /// Whether the method is a float's (`Checker.floatCall`):
+    /// `total_order`.
     pub fn isFloat(op: ElemOp) bool {
         return switch (op) {
-            .min, .max, .clamp, .total_order => true,
+            .total_order => true,
             else => false,
         };
     }
 };
 
 /// A call of a built-in String operation: `String(a, b, ...)`, which builds
-/// one, and the methods `!t.add(a, b, ...)`, `!t.push(b)`, and
-/// `!t.clear()`. `new` and `add` format their arguments as `print` does,
+/// one, and the methods `!t.append(a, b, ...)`, `!t.push(b)`, and
+/// `!t.clear()`. `new` and `append` format their arguments as `print` does,
 /// reading them; `push` appends one byte, `push[T, e](v)` (`push_int`)
 /// the bytes of an integer, and `reserve(n)` makes room for `n` more.
 /// `push_keep` is `push(v, keep: k)` of a vector of bytes, or
 /// `push[T, e](w, keep: k)` of an integer: the first `k` bytes of `v`.
 pub const StringCall = enum {
     new,
-    add,
+    append,
     push,
     push_int,
     push_keep,
@@ -4993,7 +4981,10 @@ pub const SemContext = struct {
         const want = fixits.arity(row.new);
         if (rw.args.len < want.min or rw.args.len > want.max) return null;
         var fill: fixits.Fill = .{};
-        for (rw.args) |x| if (x.isKind(.kwarg)) return null;
+        // A named argument is written as it is where the template takes
+        // the arguments whole, `{args}`, and nowhere else.
+        const whole_args = std.mem.find(u8, row.new, "{args}") != null and fixits.arity(row.new).min == 1 and std.mem.find(u8, row.new, "{arg0}") == null and std.mem.find(u8, row.new, "{float0}") == null;
+        for (rw.args) |x| if (x.isKind(.kwarg) and !whole_args) return null;
         if (rw.args.len > 0) {
             const first = self.span(rw.args[0]);
             const last = self.span(rw.args[rw.args.len - 1]);
@@ -5008,6 +4999,13 @@ pub const SemContext = struct {
         const a = self.arena.allocator();
         if (fixits.tail(row.new)) |t| return .{ .start = rw.name, .end = whole.end, .text = try fixits.render(a, t, row, fill) };
         if (whole.start > 0 and std.mem.findScalar(u8, "?!<", self.source[whole.start - 1]) != null) return null;
+        // A template that names no self writes the node anew from its
+        // arguments: `text.parse_int(s)` is `Int.parse(s)`.
+        if (std.mem.find(u8, row.new, "{self}") == null) {
+            const text = try fixits.render(a, row.new, row, fill);
+            const shown = if (needsParens(self.source, whole, row.binds)) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
+            return .{ .start = whole.start, .end = whole.end, .text = shown };
+        }
         const own = self.span(rw.self orelse return null);
         if (own.start < whole.start or own.end > rw.name) return null;
         const gap = self.source[own.end..rw.name];
@@ -15738,7 +15736,7 @@ pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []c
         .string, .list => {
             if (std.mem.eql(u8, name, "get")) return true;
             if (op) |e| switch (e) {
-                .copy, .fill, .swap, .read, .write, .sum, .prefetch => return true,
+                .copy_from, .fill, .swap, .read, .write, .sum, .prefetch => return true,
                 else => {},
             };
             if (o == .string) return std.meta.stringToEnum(StringCall, name) != null;

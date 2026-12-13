@@ -83,6 +83,10 @@ pub const Row = struct {
     /// from the end when it is negative (Ruby's `xs.delete_at(-1)`):
     /// with a negative constant there, the fix is a suggestion.
     index: bool = false,
+    /// The new spelling gives another result, so the fix keeps the
+    /// meaning only where the call's value is not used: a statement, or
+    /// `_ = ...`. Elsewhere it is a suggestion.
+    discarded: bool = false,
     /// The end of the error's message.
     says: []const u8,
 };
@@ -135,6 +139,16 @@ pub const Receiver = enum {
     Int,
     /// A value `String(x)` writes as text: a number, a `Bool`, or text.
     Shown,
+    /// A `Bool`.
+    Bool,
+    /// A vector, `Simd[T, n]`: of integer lanes, or a mask's.
+    Simd,
+    /// A List, an array, or a slice: what has elements to copy into.
+    Elems,
+    /// A value of a type that may provide `Ord`, whose smaller and larger
+    /// are the built-in `min` and `max`: any but a container, an optional,
+    /// or a function.
+    Ordered,
     /// A value whose length is the field `len`: a List, text, an array,
     /// or a slice.
     Sized,
@@ -367,6 +381,13 @@ fn suggest(id: []const u8, site: Site, module: []const u8, owner: []const u8, ol
     return .{ .id = id, .kind = .suggestion, .site = site, .module = module, .owner = owner, .old = old, .says = text };
 }
 
+/// `row`, exact only where the call's value is not used (`Row.discarded`).
+fn discarded(row: Row) Row {
+    var r = row;
+    r.discarded = true;
+    return r;
+}
+
 /// `row`, whose first argument is an index (`Row.index`).
 fn indexed(row: Row) Row {
     var r = row;
@@ -432,7 +453,7 @@ pub const rows = [_]Row{
     suggest("time.MINUTE", .member, "std.time", "", "MINUTE", "; a length of time is a `time.Duration`: `time.duration(minutes: 1)`, or `minutes: 1` where a duration is taken"),
     suggest("time.Duration.checked_add", .member, "std.time", "Duration", "checked_add", "; it is `add(...)!`, which fails past the range"),
     suggest("time.Duration.checked_sub", .member, "std.time", "Duration", "checked_sub", "; it is `sub(...)!`, which fails past the range"),
-    suggest("time.Duration.checked_times", .member, "std.time", "Duration", "checked_times", "; it is `times(...)!`, which fails past the range"),
+    suggest("time.Duration.checked_times", .member, "std.time", "Duration", "checked_times", "; it is `mul(...)!`, which fails past the range"),
     // std.json
     suggest("json.new_doc", .member, "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one"),
     suggest("json.error_name", .member, "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`"),
@@ -523,8 +544,8 @@ pub const rows = [_]Row{
     // The built-in Map's and HashMap's methods in other languages.
     exact("Map.insert", .member, "std.prelude", "Map", "insert", "put", "; it is `put(k, v)`, which replaces the value of a key already there"),
     exact("HashMap.insert", .member, "std.prelude", "HashMap", "insert", "put", "; it is `put(k, v)`, which replaces the value of a key already there"),
-    exact("Map.contains_key", .member, "std.prelude", "Map", "contains_key", "has", "; it is `has(k)`"),
-    exact("HashMap.contains_key", .member, "std.prelude", "HashMap", "contains_key", "has", "; it is `has(k)`"),
+    exact("Map.contains_key", .member, "std.prelude", "Map", "contains_key", "contains", "; it is `contains(k)`"),
+    exact("HashMap.contains_key", .member, "std.prelude", "HashMap", "contains_key", "contains", "; it is `contains(k)`"),
     suggest("Map.setdefault", .member, "std.prelude", "Map", "setdefault", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
     suggest("HashMap.setdefault", .member, "std.prelude", "HashMap", "setdefault", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
     suggest("Map.entry", .member, "std.prelude", "Map", "entry", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
@@ -535,9 +556,9 @@ pub const rows = [_]Row{
     exact("List.swap_remove", .method, "", "List", "swap_remove", "swap_remove_at", "; it is `swap_remove_at(i)`"),
     suggest("List.length", .method, "", "List", "length", "; its length is `.len`, as for an array: `v.len`"),
     exact("habit.append", .method, "", "List", "append", "push", "; it is `push(x)`"),
-    rewrite("habit.prepend", .method, "", "List", "prepend", "{self}.insert(0, {args})", .postfix, "; it is `insert(0, x)`"),
-    indexed(exact("habit.delete_at", .method, "", "List", "delete_at", "remove", "; it is `remove(i)`, which gives the element; an index counts from the start, so the last is `{self}.len - 1`")),
-    exact("habit.push_str", .method, "", "String", "push_str", "add", "; it is `add(x)`"),
+    rewrite("habit.prepend", .method, "", "List", "prepend", "{self}.insert_at(0, {args})", .postfix, "; it is `insert_at(0, x)`"),
+    indexed(exact("habit.delete_at", .method, "", "List", "delete_at", "remove_at", "; it is `remove_at(i)`, which gives the element; an index counts from the start, so the last is `{self}.len - 1`")),
+    exact("habit.push_str", .method, "", "String", "push_str", "append", "; it is `append(x)`"),
     exact("habit.strip", .method, "", "Text", "strip", "trim", "; it is `trim()`"),
     exact("habit.startswith", .method, "", "Text", "startswith", "starts_with", "; it is `starts_with(x)`"),
     exact("habit.endswith", .method, "", "Text", "endswith", "ends_with", "; it is `ends_with(x)`"),
@@ -626,6 +647,55 @@ pub const rows = [_]Row{
     // A byte's method called on text or an `Int` (`' '.is_ascii_space()`,
     // `55.is_ascii_digit()`): `' '` alone is text and `55` an `Int`.
     .{ .id = "habit.byte_method", .kind = .suggestion, .site = .computed, .says = "; it is a method of a byte, a `U8`: write `U8({self}).{old}()`" },
+
+    // 0.7: the names Rig 0.6 kept for one more release (stdlib-api.md,
+    // Appendix A), each found by the type of what it is called on.
+    // The tables: `contains`, `remove`, and `entry_at`, as a List's.
+    exact("Map.has", .member, "std.prelude", "Map", "has", "contains", "; it is `contains(k)`"),
+    exact("Set.has", .member, "std.prelude", "Set", "has", "contains", "; it is `contains(k)`"),
+    exact("HashMap.has", .member, "std.prelude", "HashMap", "has", "contains", "; it is `contains(k)`"),
+    exact("HashSet.has", .member, "std.prelude", "HashSet", "has", "contains", "; it is `contains(k)`"),
+    exact("shared.Map.has", .member, "std.shared", "Map", "has", "contains", "; it is `contains(k)`"),
+    exact("Map.take", .member, "std.prelude", "Map", "take", "remove", "; it is `remove(k)`, which hands back the value, or `none`"),
+    exact("HashMap.take", .member, "std.prelude", "HashMap", "take", "remove", "; it is `remove(k)`, which hands back the value, or `none`"),
+    discarded(exact("Set.take", .member, "std.prelude", "Set", "take", "remove", "; it is `remove(k)`, which drops the key and says whether it was there: `if !s.remove(k)`")),
+    discarded(exact("HashSet.take", .member, "std.prelude", "HashSet", "take", "remove", "; it is `remove(k)`, which drops the key and says whether it was there: `if !s.remove(k)`")),
+    exact("Map.at", .member, "std.prelude", "Map", "at", "entry_at", "; it is `entry_at(i)`"),
+    // A List's.
+    exact("List.insert", .method, "", "List", "insert", "insert_at", "; it is `insert_at(i, x)`"),
+    exact("List.remove", .method, "", "List", "remove", "remove_at", "; it is `remove_at(i)`, which hands back the element"),
+    exact("List.keep", .method, "", "List", "keep", "truncate", "; it is `truncate(n)`"),
+    exact("List.fit", .method, "", "List", "fit", "shrink_to_fit", "; it is `shrink_to_fit()`"),
+    exact("elems.copy", .method, "", "Elems", "copy", "copy_from", "; it is `copy_from(src)`"),
+    // A String's.
+    exact("String.add", .method, "", "String", "add", "append", "; it is `append(x)`"),
+    // Numbers and Bools: `max`, `min`, and `clamp` are functions, `not`
+    // is an operator, and an integer's complement is `bit_not`.
+    rewrite("Ordered.max", .method, "", "Ordered", "max", "max({self}, {args})", .postfix, "; it is the built-in function: `max({self}, b)`"),
+    rewrite("Ordered.min", .method, "", "Ordered", "min", "min({self}, {args})", .postfix, "; it is the built-in function: `min({self}, b)`"),
+    rewrite("Ordered.clamp", .method, "", "Ordered", "clamp", "clamp({self}, {args})", .postfix, "; it is the built-in function: `clamp({self}, lo, hi)`"),
+    rewrite("Bool.not", .method, "", "Bool", "not", "not {self}", .compare, "; it is the operator: `not {self}`"),
+    exact("Int.not", .method, "", "Int", "not", "bit_not", "; it is `bit_not()`, every bit flipped"),
+    exact("Simd.not", .method, "", "Simd", "not", "bit_not", "; it is `bit_not()`, each lane's bits flipped"),
+    // The rest of std.
+    exact("utf8.Decoded.size", .member, "std.utf8", "Decoded", "size", "len", "; it is `len`"),
+    exact("file.Stat.link", .member, "std.file", "Stat", "link", "is_link", "; it is `is_link`"),
+    exact("file.Entry.link", .member, "std.file", "Entry", "link", "is_link", "; it is `is_link`"),
+    exact("http.Response.type", .member, "std.http", "Response", "type", "content_type", "; it is `content_type`"),
+    exact("json.Doc.next", .member, "std.json", "Doc", "next", "after", "; it is `after(i)`, the entry after the value at `i`"),
+    exact("random.Random.next", .member, "std.random", "Random", "next", "u64", "; it is `u64()`, the next 64 random bits"),
+    exact("time.Duration.times", .member, "std.time", "Duration", "times", "mul", "; it is `mul(n)`"),
+    exact("blake2s.Hasher.add", .member, "std.crypto.blake2s", "Hasher", "add", "update", "; it is `update(data)`"),
+    exact("blake2s.Hasher.done", .member, "std.crypto.blake2s", "Hasher", "done", "finalize", "; it is `finalize()`"),
+    // Numbers from text are made by their types, failing with the
+    // prelude's `ParseError`.
+    rewrite("text.parse_int", .member, "std.text", "", "parse_int", "Int.parse({args})", .postfix, "; it is `Int.parse(s)`, which fails with the prelude's `ParseError`"),
+    rewrite("text.parse_float", .member, "std.text", "", "parse_float", "Float.parse({args})", .postfix, "; it is `Float.parse(s)`, which fails with the prelude's `ParseError`"),
+    suggest("text.ParseError", .member, "std.text", "", "ParseError", "; it is the prelude's `ParseError`, named with no module: `ParseError.invalid`"),
+    suggest("bigint.ParseError", .member, "std.bigint", "", "ParseError", "; it is the prelude's `ParseError`, named with no module: `ParseError.invalid`"),
+    // `text.cut`'s two parts are two results.
+    suggest("text.cut", .member, "std.text", "", "cut", "; it is a method of the text, which gives the two parts as two results: `if s.split_once(sep) as before, after`"),
+    suggest("text.Cut", .member, "std.text", "", "Cut", "; `s.split_once(sep)` gives the two parts as two results, `if s.split_once(sep) as before, after`, and no `Cut`"),
 };
 
 test "a row's text is filled in from its site and its own spellings" {
