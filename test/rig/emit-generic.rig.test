@@ -140,16 +140,16 @@ test "generic eq nested optional", '''
   # before unwrapping, so a `none` held inside a `some` differs from the
   # outer `none`. A side with fewer levels counts as `some` at the rest.
 
-  fun eq[K](a: K?, b: K?) -> Bool
+  fun eq[K: Eq](a: K?, b: K?) -> Bool
     a == b
 
-  fun eq2[K](a: (K?)?, b: (K?)?) -> Bool
+  fun eq2[K: Eq](a: (K?)?, b: (K?)?) -> Bool
     a == b
 
-  fun mixed[K](a: K?, b: (K?)?) -> Bool
+  fun mixed[K: Eq](a: K?, b: (K?)?) -> Bool
     a == b
 
-  fun mixed3[K](a: (K?)?, b: ((K?)?)?) -> Bool
+  fun mixed3[K: Eq](a: (K?)?, b: ((K?)?)?) -> Bool
     a == b
 
   b: Int? = none
@@ -176,16 +176,16 @@ test "generic eq optional view", '''
   # form the other operand has: an optional `String` and a view of one,
   # a List element and a view, and `none`.
 
-  fun same[K](a: ?K?, k: ?K) -> Bool
+  fun same[K: Eq](a: ?K?, k: ?K) -> Bool
     a == k
 
-  fun differ[K](a: ?K?, k: ?K) -> Bool
+  fun differ[K: Eq](a: ?K?, k: ?K) -> Bool
     a != k
 
-  fun find[K](xs: ?List[K?], k: ?K) -> Bool
+  fun find[K: Eq](xs: ?List[K?], k: ?K) -> Bool
     xs[0] == k
 
-  fun held[K](a: K?, b: ?K) -> Bool
+  fun held[K: Eq](a: K?, b: ?K) -> Bool
     a == b
 
   o: String? = String("a")
@@ -220,11 +220,11 @@ test "generic local viewed implicitly", '''
   fun pick[T](q: ?T, n: Int) -> ?T from q
     q
 
-  fun direct[T](x: T) -> Int
+  fun direct[T: Print](x: T) -> Int
     print(pick(x, 1), pick(?x, 2))
     1
 
-  fun hoisted[T](x: T) -> Int
+  fun hoisted[T: Print](x: T) -> Int
     print(pick(n: g(1), q: x), pick(n: g(2), q: ?x))
     2
 
@@ -298,7 +298,7 @@ test "generic read view instances", '''
   # pointer to a value that owns resources, a shared Cell included. Both
   # sides of a method call, a field, and a payload agree.
 
-  obj Wrap[T]
+  obj Wrap[T: Print]
     v: T
 
     fun get(?@) -> ?T
@@ -318,7 +318,7 @@ test "generic read view instances", '''
       r = @get()
       print(r)
 
-  obj Num[T]
+  obj Num[T: Clone]
     v: T
 
     fun copy(?@) -> T
@@ -433,7 +433,7 @@ test "generic temporary self", '''
     print("side", k)
     k
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun plus(?@, k: Int) -> Int
@@ -461,7 +461,7 @@ test "generic type beside module self", "3 W(v: 1)"
   fun Self() -> Int
     3
 
-  obj W[T]
+  obj W[T: Copy]
     v: T
 
     fun get(?@) -> Int
@@ -494,14 +494,14 @@ test "generic view field guard", '''
   obj V[T]
     r: ?Opt[T]
 
-  fun look[T](x: ?T) -> Int
+  fun look[T: Print](x: ?T) -> Int
     print("look", x)
     1
 
   fun spill(n: Int) -> [8]Int
     [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7]
 
-  fun g[T](w: ?V[T], u: ?V[T]) -> Int
+  fun g[T: Print](w: ?V[T], u: ?V[T]) -> Int
     match w.r
       .some(v) if look(?v) == 1 =>
         a = spill(7)
@@ -547,7 +547,7 @@ test "generic view field subject", '''
   obj V[T]
     r: ?Opt[T]
 
-  fun look[T](x: ?T) -> Int
+  fun look[T: Print](x: ?T) -> Int
     print("look", x)
     1
 
@@ -555,21 +555,21 @@ test "generic view field subject", '''
     a = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7]
     a[1]
 
-  fun f[T](w: ?V[T]) -> Int
+  fun f[T: Print](w: ?V[T]) -> Int
     match w.r
       .some(v) =>
         k = clobber(100)
         look(?v) + k - 101
       .nothing => 0
 
-  fun g[T](w: ?V[T]) -> Int
+  fun g[T: Print](w: ?V[T]) -> Int
     match w.r
       .some(v) if clobber(1) == 2 and look(?v) == 1 =>
         k = clobber(200)
         look(?v) + k - 200
       _ => 0
 
-  fun h[T](a: ?Opt[T], b: ?Opt[T]) -> Int
+  fun h[T: Print](a: ?Opt[T], b: ?Opt[T]) -> Int
     arr = [a, b]
     n = match arr[1]
       .some(v) if look(?v) == 1 =>
@@ -644,7 +644,7 @@ test "match on an element of an array a generic view holds", "0 1"
     some(v: T)
     nothing
 
-  obj W[T]
+  obj W[T: Copy]
     a: ?[2]Opt[T]
 
   fun f[T](w: ?W[T]) -> Int

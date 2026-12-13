@@ -17,17 +17,16 @@ fn largest<T: PartialOrd + Copy>(xs: &[T]) -> Option<T> {
 }
 ```
 
-Rust's signature must be right before anything compiles. Rig lets you
-start without one: a generic body is checked against every type the
-program uses it with. When you want the signature to state the
-contract, a bound says it in the same brackets.
+Rig asks for the same contract, in the same brackets, but it writes it
+with you: a body that does with a `T` what its signature does not
+promise is an error at the parameter, naming the bounds to write.
 
 ## One body for many types
 
 A name in brackets after a function's name is a type parameter:
 
 ```rig
-fun largest[T](xs: []T) -> T?
+fun largest[T: Ord + Copy](xs: []T) -> T?
   return none if xs.len == 0
   best = xs[0]
   for x in xs
@@ -35,26 +34,28 @@ fun largest[T](xs: []T) -> T?
   best
 
 sub main()
-  print(largest([3, 9, 4]), largest([2.5, 0.5]), largest(["fig", "pear", "apple"]))
+  print(largest([3, 9, 4]), largest(["fig", "pear", "apple"]))
   empty: [0]Int = []
   print(largest(empty))
-  print(largest[Float]([1, 2]))
+  print(largest[U8]([1, 2]))
 ```
 
 ```output
-9 2.5 pear
+9 pear
 none
-2.0
+2
 ```
 
-`[T]` makes `largest` generic: `T` stands for any type, and `[]T` is
-a slice of them. Brackets after a name hold what is known when
-compiling, and parentheses what is known when running. The return type
-`T?` covers the empty list, as journey 03 showed.
+`[T: Ord + Copy]` makes `largest` generic: `T` stands for any type
+that can be ordered and copied, and `[]T` is a slice of them. Brackets
+after a name hold what is known when compiling, and parentheses what is
+known when running. The return type `T?` covers the empty list, as
+journey 03 showed. The section after next says what `Ord + Copy`, the
+bounds, mean.
 
-Each call infers `T` from its arguments: `Int`, then `Float`, then text.
-`largest[Float]([1, 2])` names the type instead, so the literals become
-floats. Naming it is for when nothing else settles it.
+Each call infers `T` from its arguments: `Int`, then text.
+`largest[U8]([1, 2])` names the type instead, so the literals become
+bytes. Naming it is for when nothing else settles it.
 
 ## What the compiler makes
 
@@ -66,12 +67,12 @@ pub fn largest(comptime T: type, xs: []const T) rig.Opt(T) {
     ...
 }
 
-    rig.print(.{ largest(i64, &[_]i64{ 3, 9, 4 }), " ", largest(f64, &[_]f64{ @as(f64, 2.5), @as(f64, 0.5) }), "\n" });
+    rig.print(.{ largest(i64, &[_]i64{ 3, 9, 4 }), ... });
 ```
 
 The body is written once, with `T` as a compile-time parameter, and Zig
 makes one instance per type: one `largest` for `i64` and one for
-`f64`. Each is as fast as the function written out by hand for its
+text. Each is as fast as the function written out by hand for its
 type, with nothing boxed. The price is code size: each type a program
 uses gets its own copy.
 
@@ -81,7 +82,7 @@ A type can take a number as well as a type. Here is a buffer of the
 last few readings, its size fixed when compiling:
 
 ```rig
-obj Recent[T, n: Int]
+obj Recent[T: Copy, n: Int]
   items: [n]T
   count: Int = 0
 
@@ -135,7 +136,7 @@ and no parentheses, runs while the program compiles. Its value is a
 constant wherever it is used, a type included:
 
 ```rig
-obj Recent[T, n: Int]
+obj Recent[T: Copy, n: Int]
   items: [n]T
 
 fun slots[n: Int] -> Int
@@ -195,37 +196,9 @@ the same way: the compiler stops after ten million steps and says so.
 
 ## What a body may do with a `T`
 
-`largest` compares with `>` and copies with `best = x`. Neither works
-for every type. Rig does not ask the signature to list them. It records
-what the body does with a `T`, then checks each type the program uses:
-
-```rig reject
-obj Point
-  x: Int
-  y: Int
-
-fun largest[T](xs: []T) -> T?
-  return none if xs.len == 0
-  best = xs[0]
-  for x in xs
-    best = x if x > best else best
-  best
-
-sub main()
-  print(largest([Point(x: 1, y: 2), Point(x: 2, y: 1)]))
-```
-
-```error
-`largest[Point]` cannot use `T = Point`: the generic body applies `>` to `T`, which `Point` does not support
-```
-
-The error is at the call, on the line you wrote, and it names the
-instance, `largest[Point]`. A note under it points at the body line
-that needs the operation, `x > best`. A `Point` has no order, so the
-call is wrong, not the function.
-
-Copying is checked the same way. A `String` owns its bytes, and a
-copy would leave two owners of one allocation:
+`largest` compares with `>` and copies with `best = xs[0]`. Neither
+works for every type, so its signature says it needs both. Leave the
+bounds out, and the error is at the parameter, with the bound to write:
 
 ```rig reject
 fun largest[T](xs: []T) -> T?
@@ -236,96 +209,23 @@ fun largest[T](xs: []T) -> T?
   best
 
 sub main()
-  names: List[String] = List()
-  !names.push(String("fig"))
-  print(largest(?names[..]))
+  print(largest([3, 9, 4]))
 ```
 
 ```error
-`largest[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns
+`fun largest[T]` orders `T`s: write `[T: Ord]`
 ```
 
-Ownership is checked once, in the body, as if `T` owned a resource. So
-moves, drops, and views are right for every instance. A body that
-copies a `T` works only with types that copy, and the error says which
-line copies.
+A note under it points at the body line that needs it, `x > best`.
+`rig check --fixes=json` carries the fix, and a script may write it.
+The copy is found by the ownership check, which runs after the types,
+so with `[T: Ord]` written the next error is "`fun largest[T: Ord]`
+copies a `T`: write `[T: Copy + Ord]`". A body that does several
+things with one `T` gets one error that names them all.
 
-This is the model of Zig's `comptime`, but the error is a Rig
-diagnostic at the call, never one from inside the generated code.
-
-## Calling a `T`'s methods
-
-A generic body may call a method on a `T`. Each instance's type must
-have it:
-
-```rig
-obj Square
-  side: Float
-
-  fun area(?@) -> Float
-    @side * @side
-
-obj Circle
-  r: Float
-
-  fun area(?@) -> Float
-    3.14159 * @r * @r
-
-fun total_area[T](shapes: []T) -> Float
-  t = 0.0
-  for s in shapes
-    t += s.area()
-  t
-
-sub main()
-  print(total_area([Square(side: 2.0), Square(side: 3.0)]), total_area([Circle(r: 1.0)]))
-```
-
-```output
-13.0 3.14159
-```
-
-`s.area()` calls whatever `area` the instance's type declares.
-`Square` and `Circle` share no declaration. Each merely has an `area`
-that reads self and gives a `Float`. The call is a direct call in each
-instance, as if written by hand.
-
-The body is checked once, before any instance exists. So the call's
-result takes its type from where the call stands. In `t += s.area()`,
-`t` is a `Float`, so `area` must give one. A typed binding, an
-argument, or the other operand of `>` would say the same. Where nothing
-says, the body cannot know:
-
-```rig reject
-obj Square
-  side: Float
-
-  fun area(?@) -> Float
-    @side * @side
-
-sub show[T](s: ?T)
-  print(s.area())
-
-sub main()
-  sq = Square(side: 2.0)
-  show(?sq)
-```
-
-```error
-`s.area()` calls a method on a `T`, whose result type the body cannot know; give it one: `a: Float = s.area()`, then `print(a)`
-```
-
-A type without the method is rejected at the call that makes the
-instance, as `Point` was. The call's sigil says how it takes self, as
-at any call: `s.area()` reads, `!s.grow()` writes, `<s.close()`
-consumes. A type whose method takes self another way is rejected at
-the call too.
-
-## Saying what `T` must do
-
-Checking each instance needs no signature, but it leaves the reader of
-`largest` guessing what a `T` must support. A **bound** says it, after
-a colon in the brackets:
+`T: Ord + Copy` reads "any `T` that can be ordered and copied". `Ord`
+and `Copy` are two of the built-in APIs, the named sets of
+capabilities a type provides. `+` joins them.
 
 ```rig
 fun largest[T: Ord + Copy](xs: []T) -> T?
@@ -355,15 +255,13 @@ sub main()
 1 10 .large
 ```
 
-`T: Ord + Copy` reads "any `T` that can be ordered and copied". `Ord`
-and `Copy` are two of the built-in APIs, the named sets of
-capabilities a type provides. `+` joins them.
-
-Numbers and text are ordered already. An object or an enum is ordered
-only when its header names `Ord`: `obj Version: Ord` orders by its
-fields in the order they are declared, so `1.10` is above `1.9`.
-`enum Size: Ord` orders by its variants. A `Point` that does not name
-`Ord` is rejected by the bound, with the fix:
+Numbers and text are ordered already, but a float: a NaN is neither
+below nor above a number, so a float provides `Num`, which gives `<`
+and arithmetic, and not `Ord`. An object or an enum is ordered only
+when its header names `Ord`: `obj Version: Ord` orders by its fields in
+the order they are declared, so `1.10` is above `1.9`. `enum Size: Ord`
+orders by its variants. A `Point` that does not name `Ord` is rejected
+at the call, with the fix:
 
 ```rig reject
 obj Point
@@ -385,12 +283,13 @@ sub main()
 `largest[Point]` cannot use `T = Point`: `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`
 ```
 
-The bound also limits the body. A bounded `T` is checked against its
-bounds alone, so the body may do what they name and nothing more. Drop
-`Copy`, and `best = xs[0]` is an error in the function, not at a call:
+The error is at the call, on the line you wrote, and it names the
+instance, `largest[Point]`: the call is wrong, not the function.
+Copying is checked the same way. A `String` owns its bytes, and a copy
+would leave two owners of one allocation:
 
 ```rig reject
-fun largest[T: Ord](xs: []T) -> T?
+fun largest[T: Ord + Copy](xs: []T) -> T?
   return none if xs.len == 0
   best = xs[0]
   for x in xs
@@ -398,19 +297,100 @@ fun largest[T: Ord](xs: []T) -> T?
   best
 
 sub main()
-  print(largest([1, 2]))
+  names: List[String] = List()
+  !names.push(String("fig"))
+  print(largest(?names[..]))
 ```
 
 ```error
-`T` is bounded by `Ord`, which does not give a copy; add `Copy` to its bounds: `[T: Copy + Ord]`
+`largest[String]` cannot use `T = String`: `String` cannot be copied
 ```
 
 `Copy`, `Clone`, `Owned`, `Sends`, and `Syncs` are facts of a type's
 parts, which no type declares. `Eq`, `Hash`, `Ord`, and `Print` are
 capabilities a type may give its own meaning, and `Num` is arithmetic.
-Bounds are optional: a parameter with none keeps the per-instance
-check. A bound may also be an API a program declares itself, the
-subject of the next journey.
+A body that only moves, stores, and gives back a `T` needs no bound:
+
+```rig
+fun pick[T](a: T, b: T, first: Bool) -> T
+  if first
+    return <a
+  <b
+
+sub main()
+  print(pick(String("fig"), String("pear"), false), pick(1.5, 2.5, true))
+```
+
+```output
+pear 1.5
+```
+
+Ownership is checked once, in the body, as if `T` owned a resource. So
+moves, drops, and views are right for every instance. This is the model
+of Zig's `comptime`, but every error is a Rig diagnostic, at the
+parameter or the call, never one from inside the generated code.
+
+## Calling a `T`'s methods
+
+A body calls a method on a `T` through a bound that names it: an API,
+a set of methods a type provides, which the next journey declares at
+length:
+
+```rig
+api Shape
+  fun area(?@) -> Float
+
+obj Square: Shape
+  side: Float
+
+  fun area(?@) -> Float
+    @side * @side
+
+obj Circle: Shape
+  r: Float
+
+  fun area(?@) -> Float
+    3.14159 * @r * @r
+
+fun total_area[T: Shape](shapes: []T) -> Float
+  t = 0.0
+  for s in shapes
+    t += s.area()
+  t
+
+sub main()
+  print(total_area([Square(side: 2.0), Square(side: 3.0)]), total_area([Circle(r: 1.0)]))
+```
+
+```output
+13.0 3.14159
+```
+
+`s.area()` calls the `area` each instance's type gives `Shape`. The
+call is a direct call in each instance, as if written by hand. Without
+the bound, the error names the API to write, or says to declare one:
+
+```rig reject
+api Shape
+  fun area(?@) -> Float
+
+fun total_area[T](shapes: []T) -> Float
+  t = 0.0
+  for s in shapes
+    t += s.area()
+  t
+
+sub main()
+  print(1)
+```
+
+```error
+`fun total_area[T]` calls `area` on a `T`, which a generic does through a bound: write `[T: Shape]`
+```
+
+Which API, you choose: every type the function is called with must
+then provide it. A bound may name several, and built-in ones beside
+them, `[T: Shape + Print]`.
 
 ## A failure as a parameter
 
@@ -465,19 +445,22 @@ writes that loop: `xs.reduce(start, f)` passes the running value,
 `start` first, and each element to `f`, and keeps what `f` gives:
 
 ```rig
-obj Square
+api Shape
+  fun area(?@) -> Float
+
+obj Square: Shape
   side: Float
 
   fun area(?@) -> Float
     @side * @side
 
-obj Circle
+obj Circle: Shape
   r: Float
 
   fun area(?@) -> Float
     3.14159 * @r * @r
 
-fun total_area[T](shapes: []T) -> Float
+fun total_area[T: Shape](shapes: []T) -> Float
   shapes.reduce(0.0, |sum, s| sum + s.area())
 
 fun largest[T: Ord + Copy](xs: []T, first: T) -> T
@@ -498,7 +481,7 @@ sub main()
 
 `total_area` is the loop from before, in one line. Each element is
 passed to the closure as a read view, so `reduce` never copies one, and
-`s.area()` reaches each instance's own method. `largest` is this
+`s.area()` reaches each instance's own method through `Shape`. `largest` is this
 chapter's first function, in one line too: `x` is a `?T`, and the bound
 `Copy` lets the closure hand back a `T` copied out of it. `reduce` works
 on a slice, an array, or a `List`, and an empty one gives `start`.
@@ -531,17 +514,17 @@ The first failure ends the fold, and `!` after `reduce` passes it up.
 
 | You write | It means |
 |---|---|
-| `fun largest[T](xs: []T)` | one body; each type it meets is checked against what the body does |
-| `largest[Float](...)` | the type named; otherwise it is inferred from the arguments |
-| `obj Recent[T, n: Int]` | a value known when compiling, part of the type |
+| `fun largest[T: Ord + Copy](xs: []T)` | one body; its bounds name what it does with a `T`, and each call must provide them |
+| `fun pick[T](a: T, b: T, first: Bool)` | no bound: the body only moves a `T` |
+| `largest[U8](...)` | the type named; otherwise it is inferred from the arguments |
+| `obj Recent[T: Copy, n: Int]` | a value known when compiling, part of the type |
 | `fun slots[n: Int] -> Int`, `slots[3]` | a function the compiler runs; its value is a constant |
-| `s.area()` on a `T` | the instance's own method, a direct call, typed where it stands |
-| `[T: Ord + Copy]` | a bound: the body may use only that, and each call must provide it |
+| `s.area()` on a `T: Shape` | the method the instance's type gives the API, a direct call |
 | `fun sum[E](f: ?fun() -> Int!E) -> Int!E` | an error set as a parameter |
 | `xs.reduce(start, f)` | a fold over a slice, an array, or a List, inlined in a release build |
 
-**A generic body is written once and checked against every type it
-meets; a bound moves that check into the signature.**
+**A generic body is written once, and its bounds say what every type it
+meets must do.**
 
 ## What is not there yet
 
@@ -561,6 +544,6 @@ inside a generic body, text parameters, and objects are on the
   built-in API, and [Generic sets](../../SPEC.md#generic-sets) a set
   as a parameter.
 - [DESIGN, Per-instance checking](../DESIGN.md#per-instance-checking-bounds-and-apis)
-  gives the reasons for checking each instance.
+  gives the reasons for bounds on every generic.
 - [STD, reduce](../STD.md#reduce) and a List's sorts show the generic
   functions the standard library offers.

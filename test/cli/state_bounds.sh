@@ -1,4 +1,4 @@
-# tools/state-bounds.py writes the bounds a `pub` generic must state, from
+# tools/state-bounds.py writes the bounds a generic must state, from
 # the fixes `rig check` reports, and checks again until none is left: a
 # fix that asks for more (`[T: Num]`, then `[T: Copy + Num]`), several
 # declarations in a module another imports, a type's parameter, and an

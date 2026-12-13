@@ -54,7 +54,7 @@ fail "rev215-a01 ret object view and t", "`mk` returns a view of `x`, but its si
     s: ?String
     v: T
 
-  fun mk[T](x: T, c: ?String) -> P[T] from c
+  fun mk[T: Copy](x: T, c: ?String) -> P[T] from c
     P(s: c, v: x)
 
   t = String("abc")
@@ -80,7 +80,7 @@ fail "rev215-a04 closure local", "`pick` returns a view of `f`, but its signatur
 
 fail "rev215-a12 recursion swap", "`g` returns a view of `xs`, but its signature says it views only `ys`"
   # Review probe (#215): a loan reaching a generic body's T; rejected, or runs sanitizer-clean.
-  fun g[T](xs: []T, ys: []T, n: Int) -> T from ys
+  fun g[T: Copy](xs: []T, ys: []T, n: Int) -> T from ys
     if n == 0
       return ys[0]
     g(ys, xs, n - 1)
@@ -95,7 +95,7 @@ fail "rev215-a12 recursion swap", "`g` returns a view of `xs`, but its signature
 
 fail "rev215-a13 method box", "`pick` returns a view of `@`, but its signature says it views only `other`"
   # Review probe (#215): a loan reaching a generic body's T; rejected, or runs sanitizer-clean.
-  obj Box[T]
+  obj Box[T: Copy]
     v: T
 
     fun pick(?@, other: ?Box[T]) -> T from other
@@ -116,7 +116,7 @@ fail "rev215-a14 match", "`g` returns a view of `o`, but its signature says it v
     some(value: T)
     nothing
 
-  fun g[T](o: ?Opt[T], d: T) -> T from d
+  fun g[T: Copy](o: ?Opt[T], d: T) -> T from d
     match o
       .some(v) => v
       .nothing => d
@@ -138,7 +138,7 @@ fail "rev215-a19 match object payload", "`g` returns a view of `o`, but its sign
     some(value: T)
     nothing
 
-  fun g[T](o: ?Opt[T], d: T) -> T from d
+  fun g[T: Copy](o: ?Opt[T], d: T) -> T from d
     match o
       .some(v) =>
         w = v
@@ -162,7 +162,7 @@ fail "rev215-a23 ret object K", "`mk` returns a view of `x`, but its signature s
     s: ?String
     v: T
 
-  fun mk[T](x: T, c: ?String) -> P[T] from c
+  fun mk[T: Copy](x: T, c: ?String) -> P[T] from c
     P(s: c, v: x)
 
   t = String("abc")
@@ -1017,7 +1017,7 @@ test "rev229-generic-member-nested", "1688700"
         t[k] = k + i
       t[i % 7000]
 
-  fun outer[T](x: T, i: Int) -> Int
+  fun outer[T: Copy](x: T, i: Int) -> Int
     b = Box[T](v: x)
     s = 0
     s += b.w(i + 0) + b.w(i + 1) + b.w(i + 2) + b.w(i + 3) + b.w(i + 4) + b.w(i + 5) + b.w(i + 6) + b.w(i + 7) + b.w(i + 8) + b.w(i + 9)
@@ -2753,7 +2753,7 @@ test "rev255-zh03 keeps generic two params", '''
   s
   u
 '''
-  obj Pair[A, B]
+  obj Pair[A: Print, B]
     a: (?A)?
     b: (?B)?
 
@@ -2790,7 +2790,7 @@ fail "rev255-zj04 table entry generic method", "cannot drop `x` while a read vie
     k: K
     v: V
 
-  obj Table[K, V]
+  obj Table[K: Copy, V: Copy]
     entries: List[Entry[K, V]]
 
     sub put(!@, k: K, v: V)

@@ -167,7 +167,7 @@ expect_eq "$out" "7 4" "wrappers.rig"
 # under the largest frame of its instances. One whose frame passes 64 KiB
 # at an instance is called.
 cat >members.rig <<'RIG'
-obj Wrap[T]
+obj Wrap[T: Copy]
   v: T
 
   fun get(?@) -> ?T

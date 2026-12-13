@@ -11,7 +11,7 @@ a report and this page differ, this page holds.
 ## Why, and why in stages
 
 **Generics** let one piece of code work for many types: `List[T]`,
-`Map[K, V]`, `Task[T]`, `fun max[T](a: T, b: T)`. Rig has them and uses
+`Map[K, V]`, `Task[T]`, `fun max[T: Ord](a: T, b: T)`. Rig has them and uses
 them everywhere. **APIs and bounds** say what those types must be
 able to do. Without them, a generic body is checked against every
 instance the program makes, with the error at the call and a note at
@@ -96,14 +96,20 @@ fun total[T: Shape](xs: ?List[T])      # any T that provides Shape
   preconditions and postconditions would be spelled `requires` and
   `ensures`, never with the word contract.
 
-## Stage 1: methods on a type parameter *(built)*
+## Stage 1: methods on a type parameter *(built; removed in 0.7)*
 
 A generic body may call a method on a `T`, checked against each
 instance as the built-in operations are today. There is no new syntax.
 This closes the first gap with the least machinery, and every later
 stage keeps it for a parameter with no bound.
 
-```rig
+**Since 0.7** every generic states its bounds, and a method is called
+on a `T` only through an API bound (Stage 3): the body below is
+rejected, ``` `fun total[T]` calls `area` on a `T`, which a generic
+does through a bound: declare an API with `area`, and bound `T` by
+it ```. The rest of this stage is the record of what was built.
+
+```rig reject
 obj Square
   side: Float
 
@@ -126,8 +132,8 @@ sub main()
   print(total([Square(side: 2.0), Square(side: 3.0)]), total([Circle(r: 1.0)]))
 ```
 
-```output
-13.0 3.0
+```error
+`fun total[T]` calls `area` on a `T`, which a generic does through a bound: declare an API with `area`, and bound `T` by it
 ```
 
 **Typing.** A call `x.m(args)` on a value whose type is a type
@@ -170,9 +176,11 @@ check holds for every instance. An instance never needs a second
 ownership check.
 
 **What a failure reads.** As for the built-in operations: at the call
-or type that makes the instance, with a note at the body line.
+or type that makes the instance, with a note at the body line. These
+were 0.6's errors; since 0.7 each body below is rejected at its
+parameter, which names no API with the method.
 
-```rig reject
+```rig fragment
 obj Label
   id: Int
 
@@ -186,11 +194,11 @@ sub main()
   print(total([Label(id: 1)]))
 ```
 
-```error
+```text
 `total[Label]` cannot use `T = Label`: the generic body calls `area` on a `T`, and `Label` has no method `area`
 ```
 
-```rig reject
+```rig fragment
 obj Counter
   n: Int
 
@@ -205,11 +213,11 @@ sub main()
   touch(?c)
 ```
 
-```error
+```text
 `touch[Counter]` cannot use `T = Counter`: the generic body calls `x.bump()`, which reads `x`, but `Counter.bump` takes `self` as `!@`
 ```
 
-```rig reject
+```rig fragment
 obj Square
   side: Float
 
@@ -224,7 +232,7 @@ sub main()
   show(?s)
 ```
 
-```error
+```text
 `x.area()` calls a method on a `T`, whose result type the body cannot know; give it one: `a: Float = x.area()`, then `print(a)`
 ```
 
@@ -369,9 +377,9 @@ with no import:
 **What a bound changes in a body.** A type parameter with any bound is
 checked against its bounds alone: a body may copy a `T: Copy`, compare
 a `T: Ord`, and put a `T: Copy + Owned` in a Cell, and may not do what
-its bounds do not name. A parameter with no bound keeps per-instance
-checking, method calls included (Stage 1), unless it is a `pub`
-declaration's: a `pub` generic states its bounds (Stage 3). A view
+its bounds do not name. Since 0.7 every parameter is checked so, and
+one with no bound may only be moved, stored, and given back (Stage 3,
+"Generics state their bounds"). A view
 as a type argument, `T = ?X`, meets only these built-in bounds.
 
 **Tasks.** A bounded `T` without `Sends` or `Syncs` does not cross, so
@@ -698,19 +706,20 @@ points, and Stage 3 changes neither:
   is erased is Stage 5's case, checked where the type is erased, as
   `^{Job + Sends}` is.
 
-**Public generics state their bounds.** A `pub` generic, a function or
-a type, names by bounds everything its body does with each type
-parameter that an API names; the error carries the fix. The bounds a
+**Generics state their bounds.** A generic, a function or a type,
+`pub` or not (every one since 0.7, before it only `pub` ones), names by
+bounds everything its body does with each type parameter that an API
+names; the error carries the fix. The bounds a
 signature's types require are implied: a parameter named in
 `Map[K, V]`, or in the field of a type bounded so, is `K: Hash` without
 saying it, whether or not it has bounds of its own. An API of a
 program's own is never implied: its witness is a compile-time parameter
-of the declaration, which writes it. A private generic keeps
-per-instance checking, since its author sees every instance, and facts
-no API names stay per instance everywhere. The error is at the
-parameter, with the bounds to write, `` `pub fun sum[T]` adds `T`s:
-write `[T: Num]` ``, and `tools/state-bounds.py` writes each bound from
-the compiler's own fixes.
+of the declaration, which writes it. Facts no API names stay per
+instance everywhere. The error is at the parameter, with the bounds to
+write, `` `fun sum[T]` adds `T`s: write `[T: Num]` ``, and
+`tools/migrate-0.7.py` writes each bound from the compiler's own fixes
+(`bounds.write`); a method called on a `T` gets a suggestion of the API
+to name (`bounds.method`).
 
 **Lowering.** A call through a bound is a direct call. Each
 conformance has one witness, a namespace declared beside it, whose
@@ -740,14 +749,14 @@ runtime's `rig.eql`, `rig.hash`, and `rig.compare` still serve them.
 Every method call records how it dispatches, `direct`, `static`, or
 `dynamic` (Stage 4's), and `rig check --facts=sema` prints it; in `rig
 emit` the three read `x.area()`, `W.area(x)`, and `s.vt.area(s.ptr)`. A
-call on a `T` with no bound, which Zig resolves at each instance, is
-`direct`.
+call on a `T` with no bound, which Zig resolved at each instance until
+0.7, was `direct`.
 
 **The errors a reader meets first**, each with its fix:
 
 ```text
 `Shape` is an API, not a type: write `[T: Shape]` for one type known when compiling, or `?{Shape}` for any type at run time
-`T` has no method `area`: `total[T]` gives `T` no bound; write `[T: Shape]`, which declares `area`
+`fun total[T]` calls `area` on a `T`, which a generic does through a bound: write `[T: Shape]`
 `total[Label]` cannot use `T = Label`: `total` needs `T: Shape`, and `Label` does not provide `Shape`; declare `obj Label: Shape`
 `Square` provides `Shape` but has no method `area`; declare `fun area(?@) -> Float` in `Square`
 `Counter.next` takes `self` as `?@`, but `Source` declares `next(!@)`; a method meets its API with the same self: write `fun next(!@) -> Item?`
@@ -793,7 +802,7 @@ sub main()
 ```
 
 ```error
-`T` has no method `area`: `total[T]` gives `T` no bound; write `[T: Shape]`, which declares `area`
+`fun total[T]` calls `area` on a `T`, which a generic does through a bound: write `[T: Shape]`
 ```
 
 ```rig reject
@@ -1571,5 +1580,6 @@ a frozen value's handle is erased only to `*{Shape + Syncs}`, which counts atomi
   `*<Node(...)` is shared by `*` but is not `Syncs`.
 - **Requiring bounds on every generic**: 300 to 500 of the suite's
   generics would change, for no reader a private generic has. Only
-  `pub` generics must state their bounds.
+  `pub` generics had to state their bounds, until 0.7 required them on
+  every generic, with a fix-it that writes them.
 - **API objects from the start**: enums and closures cover today's programs.

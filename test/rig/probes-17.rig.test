@@ -1502,12 +1502,12 @@ test "review-assign-desugar-n26 generic writeview repoint", '''
 '''
   # A write-view local of a generic element type, re-pointed in the value,
   # which then grows the old referent; the store goes to y[0].
-  fun grow[T](v: !List[T], x: T) -> Int
+  fun grow[T: Copy](v: !List[T], x: T) -> Int
     for _ in 0..200
       !v.push(x)
     v.len
 
-  sub run[T](x: !List[T], y: !List[T], a: T, k: Int)
+  sub run[T: Copy](x: !List[T], y: !List[T], a: T, k: Int)
     w = !x[0]
     w = match k
       0 =>

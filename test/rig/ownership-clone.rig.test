@@ -86,7 +86,7 @@ test "a type parameter bounded by Clone clones", '''
     f = |+x| +x
     f()
 
-  fun loose[T](x: ?T) -> T
+  fun loose[T: Clone](x: ?T) -> T
     +x
 
   s = String("ab")
@@ -99,7 +99,7 @@ test "a type parameter bounded by Clone clones", '''
   print(dup(?s), cap(?s), opt(?o), own(2), loose(?w))
   print(s, t, loose(?3), dup(?xs))
 
-fail "a type parameter clones only where its instance clones", "`dup[Res]` cannot use `T = Res`: `Res` cannot be cloned", "`loose[Res]` cannot use `T = Res`: the generic body clones a value that holds a `T`, and `Res` is not `Clone`", "`capl[Once]` cannot use `T = Once`: the generic body clones into a closure a value that holds a `T`, and `Once` is not `Clone`", "`T` is bounded by `Ord`, which does not give a value that clones; add `Clone` to its bounds: `[T: Clone + Ord]`", errors: 4
+fail "a type parameter clones only where its instance clones", "`dup[Res]` cannot use `T = Res`: `Res` cannot be cloned", "`loose[Res]` cannot use `T = Res`: `Res` cannot be cloned", "`capl[Once]` cannot use `T = Once`: `Once` cannot be cloned", errors: 3
   obj Res
     n: Int
 
@@ -112,14 +112,14 @@ fail "a type parameter clones only where its instance clones", "`dup[Res]` canno
   fun dup[T: Clone](x: ?T) -> T
     +x
 
-  fun loose[T](x: ?T) -> T
+  fun loose[T: Clone](x: ?T) -> T
     +x
 
-  fun capl[T](x: ?T) -> Int
+  fun capl[T: Clone](x: ?T) -> Int
     f = |+x| 1
     f()
 
-  fun ord[T: Ord](x: ?T) -> T
+  fun ord[T: Clone + Ord](x: ?T) -> T
     +x
 
   r = Res(n: 1)

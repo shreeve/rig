@@ -51,10 +51,10 @@ fun chain(r: ?Rec) -> Node?
   s = r.sym?
   Node(id: s.id + 1)
 
-fun pick[T](x: T?, d: T) -> T
+fun pick[T: Copy](x: T?, d: T) -> T
   x ?? d
 
-fun first[T](x: T?, y: T?) -> T?
+fun first[T: Copy](x: T?, y: T?) -> T?
   x ?? y
 
 fun name[T]() -> ?String

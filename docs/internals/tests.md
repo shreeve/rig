@@ -339,7 +339,9 @@ hint checked (`test/hints.py`), and one whose errors carry an exact fix
 of the fix-it table has each fix applied alone, from `rig check
 --fixes=json` (`checkFixesApply`): its error is gone. Where the check
 went on as the new spelling, every other error stays, and none comes
-while other fixes remain; where it did not, the fix may uncover a real
+while other fixes remain but a next fix of the same rule (a bound
+written draws the bound a caller needs, or the copy the ownership check
+finds); where it did not, the fix may uncover a real
 error on its line, but none that the new spelling is unknown. A test file a tool writes names the tool
 on its first line (`written by tools/NAME.py`), and a core job,
 `generated.<file>`, runs the tool's `--check`, which fails when the file

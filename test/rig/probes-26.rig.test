@@ -219,7 +219,7 @@ test "review-printlow-generic-simd", '''
   [true, false, true, false] [true, false, true, false]
   [1.0, 2.5]
 '''
-  obj Box[T]
+  obj Box[T: Print]
     item: T
 
     sub show(?@, label: ?String)
@@ -227,7 +227,7 @@ test "review-printlow-generic-simd", '''
       t = String(label, @item)
       print(t)
 
-  sub show[T](x: T)
+  sub show[T: Print](x: T)
     print("show", x)
     print(x)
     print(x, x)
@@ -450,7 +450,7 @@ test "review-printlow-order-failure", '''
   error E
     bad
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
     sub show(?@)

@@ -988,7 +988,7 @@ test "review-subctor-a2", '''
   error Bad
     neg
 
-  sub g[T](x: T, ok: Bool)!
+  sub g[T: Print](x: T, ok: Bool)!
     return Bad.neg if not ok
     print(x)
 
@@ -1236,7 +1236,7 @@ test "review-subctor-i1", '''
   M(v: 8)
   M(v: 5)
 '''
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     item: T
 
     fun rewrap(?@) -> Wrap[T]
@@ -1248,13 +1248,13 @@ test "review-subctor-i1", '''
     fun twice(?@) -> M
       M(@v * 2)
 
-  fun mk[T](x: T) -> Wrap[T]
+  fun mk[T: Copy](x: T) -> Wrap[T]
     Wrap(x)
 
-  fun mk2[T](x: T) -> Wrap[T]
+  fun mk2[T: Copy](x: T) -> Wrap[T]
     Wrap[T](x)
 
-  fun boxit[T](x: T) -> ^T
+  fun boxit[T: Copy](x: T) -> ^T
     ^x
 
   w = mk(3)
@@ -1485,10 +1485,10 @@ test "review-subctor-q1", '''
     return Bad.neg if n < 0
     print("ok", n)
 
-  sub apply[T](x: T, f: ?sub(T)!)!
+  sub apply[T: Copy](x: T, f: ?sub(T)!)!
     f(x)!
 
-  sub wrap[T](x: T)!
+  sub wrap[T: Print](x: T)!
     print("wrap", x)
 
   apply(3, check)!

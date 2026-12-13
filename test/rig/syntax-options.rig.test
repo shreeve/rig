@@ -117,7 +117,7 @@ test "a closure passes a function with options", "6 30"
 
   print(apply(|n| scaled(n, by: 2), 3), apply(|n| scaled(n), 3))
 
-fail "a generic body cannot call a method with options", "has options, given by name, which a call in a generic body cannot give", errors: 1
+fail "a generic body cannot call a method with options", "7:10: `fun bump[T]` calls `add` on a `T`, which a generic does through a bound: declare an API with `add`, and bound `T` by it", errors: 1
   obj Box
     v: Int
 

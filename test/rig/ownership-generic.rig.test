@@ -31,7 +31,7 @@ test "generic as binding move", '''
   c: Wrap[Int] = Wrap(v: 0)
   print(<c.first(none, 7))
 
-fail "generic as view", "24:5: `unwrap[Res]` cannot use `T = Res`: the generic body copies a `T`, which would duplicate the resource `Res` owns", errors: 1
+fail "generic as view", "24:5: `unwrap[Res]` cannot use `T = Res`: `Res` cannot be copied", errors: 1
   # In a generic body, `if o as v` or `while o as v` over a viewed
   # optional of `T` binds the `T` where it stands, so only taking it out
   # (`return v`) needs every instance to be plain data; `drain` only
@@ -43,7 +43,7 @@ fail "generic as view", "24:5: `unwrap[Res]` cannot use `T = Res`: the generic b
     drop(!@)
       print("drop", @n)
 
-  fun unwrap[T](o: ?T?, d: T) -> T
+  fun unwrap[T: Copy](o: ?T?, d: T) -> T
     if o as v
       return v
     <d
@@ -336,8 +336,8 @@ test "generic loop reads a slice's elements where they stand", '''
   !us.push(U(n: 1))
   print(total(?l[..]), total_viewed(?a[..]), total_list(?l), show(?t[..]), count(?t[..]), count(?us[..]))
 
-fail "generic loop takes no element of a slice it reads", "`take[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 1
-  fun take[T](xs: []T) -> T?
+fail "generic loop takes no element of a slice it reads", "`take[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
+  fun take[T: Copy](xs: []T) -> T?
     for s in xs
       return s
     none
@@ -381,7 +381,7 @@ test "generic catch all view guarded", release: true, '''
     a = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7]
     a[1]
 
-  sub g[T](a: T)
+  sub g[T: Print](a: T)
     o = Opt.some(v: <a)
     z = Opt[T].nothing
     saved = ?z
@@ -391,7 +391,7 @@ test "generic catch all view guarded", release: true, '''
     print(clobber(1))
     print(saved)
 
-  sub two[T](a: T, b: T)
+  sub two[T: Print](a: T, b: T)
     o = Opt.some(v: <a)
     o2 = Opt.some(v: <b)
     z = Opt[T].nothing
@@ -428,7 +428,7 @@ test "generic catch all view guarded", release: true, '''
     _ = f(saved)
     _ = s(?o)
 
-  sub views[T](a: T, b: T, k: T, c: Bool)
+  sub views[T: Print](a: T, b: T, k: T, c: Bool)
     o1 = Opt.some(v: <a)
     o2 = Opt.some(v: <b)
     saved = ?k
@@ -546,19 +546,19 @@ test "generic for plain elements", '''
   # A generic body may take the elements of a loop that does not consume
   # its collection when each instance is plain data: they are copies.
 
-  fun last[T](v: ?List[T], d: T) -> T
+  fun last[T: Copy](v: ?List[T], d: T) -> T
     r = <d
     for x in v
       r = <x
     r
 
-  fun copyall[T](v: ?List[T]) -> List[T]
+  fun copyall[T: Copy](v: ?List[T]) -> List[T]
     out = List[T]()
     for x in v
       !out.push(<x)
     out
 
-  fun first[T](v: ?List[T], d: T) -> T
+  fun first[T: Copy](v: ?List[T], d: T) -> T
     for x in v
       return x
     <d
@@ -722,7 +722,7 @@ fail "generic stores view untracked", "9:5: `later[?List[Int]]` cannot use `T = 
   # where no view is followed, cannot be instantiated with a view of a
   # place: the viewed value could change or end under the closure.
 
-  fun later[T](x: T) -> *sub()
+  fun later[T: Clone + Owned + Print](x: T) -> *sub()
     *|+x| print(x)
 
   v: List[Int] = List()
@@ -737,7 +737,7 @@ test "generic value from", '''
   # `from` names views only that argument: the other argument may be
   # dropped while the result lives.
 
-  fun second[T](xs: []T, ys: []T) -> T from ys
+  fun second[T: Copy](xs: []T, ys: []T) -> T from ys
     _ = xs.len
     ys[0]
 
@@ -770,7 +770,7 @@ fail "generic value from is rejected", "10:3: `pick` returns a view of `f`, but 
   fun pick[T](f: ?fun(?String) -> T, a: ?String, b: ?String) -> T from b
     f(a)
 
-  fun first[T](xs: []T, ys: []T) -> T from ys
+  fun first[T: Copy](xs: []T, ys: []T) -> T from ys
     xs[0]
 
   obj H[T]
@@ -779,7 +779,7 @@ fail "generic value from is rejected", "10:3: `pick` returns a view of `f`, but 
     fun make(?@, s: ?String, t: ?String) -> T from t
       @f(s)
 
-  fun get[T](o: T?, d: T) -> T from d
+  fun get[T: Copy](o: T?, d: T) -> T from d
     o ?? d
 
   fun unwrap[T](o: T?, d: T) -> T from d
@@ -791,14 +791,14 @@ fail "generic value from is rejected", "10:3: `pick` returns a view of `f`, but 
     s: ?String
     v: T
 
-  fun mk[T](x: T, c: ?String) -> P[T] from c
+  fun mk[T: Copy](x: T, c: ?String) -> P[T] from c
     P(s: c, v: x)
 
   enum Opt[T]
     some(value: T)
     nothing
 
-  fun payload[T](o: ?Opt[T], d: T) -> T from d
+  fun payload[T: Copy](o: ?Opt[T], d: T) -> T from d
     match o
       .some(v) => v
       .nothing => d
@@ -852,17 +852,19 @@ test "generic view field escape", release: true, '''
   print(xp, yp)
 
 fail "type param method result view", "`pick` returns a view of `x`, but its signature says it views only `y`"
-  # A call on a `T` is checked as a call of a function value with no
-  # `from`: its result may view self,
-  # whatever method an instance gives.
+  # A call on a `T` through its bound gives what the API's method says:
+  # here a view of self.
 
-  obj Named
+  api Names
+    fun name(?@) -> ?String from @
+
+  obj Named: Names
     s: String
 
-    fun name(?@) -> ?String
+    fun name(?@) -> ?String from @
       ?@s
 
-  fun pick[T](x: ?T, y: ?T) -> ?String from y
+  fun pick[T: Names](x: ?T, y: ?T) -> ?String from y
     n: ?String = x.name()
     n
 
@@ -871,16 +873,18 @@ fail "type param method result view", "`pick` returns a view of `x`, but its sig
   print(pick(?a, ?b))
 
 fail "type param method stores argument", "`put` stores a view of `t` in `x`, which its caller reaches, but its signature does not keep `t`; say so: `keeps t`"
-  # A call that writes self may store in it what any argument views, as
-  # a call of a function value with no `keeps` may.
+  # A call that writes self stores in it what the API's method keeps.
 
-  obj Holder
+  api Sets
+    sub set(!@, t: ?String) keeps t
+
+  obj Holder: Sets
     s: ?String
 
     sub set(!@, t: ?String) keeps t
       @s = t
 
-  sub put[T](x: !T, t: ?String)
+  sub put[T: Sets](x: !T, t: ?String)
     !x.set(t)
 
   h = Holder(s: "x")
@@ -888,36 +892,41 @@ fail "type param method stores argument", "`put` stores a view of `t` in `x`, wh
   print(h.s)
 
 test "type param method keeps", "y"
-  # With `keeps t` the body says what every instance's method may do.
+  # With `keeps t` the body says what the API's method may do.
 
-  obj Holder
+  api Sets
+    sub set(!@, t: ?String) keeps t
+
+  obj Holder: Sets
     s: ?String
 
     sub set(!@, t: ?String) keeps t
       @s = t
 
-  sub put[T](x: !T, t: ?String) keeps t
+  sub put[T: Sets](x: !T, t: ?String) keeps t
     !x.set(t)
 
   h = Holder(s: "x")
   put(!h, "y")
   print(h.s)
 
-fail "type param method stores through an owned value", "`stash[Log]` cannot use `T = Log`: the generic body calls `x.watch(s)`, and `Log.watch` keeps a view of an argument in `x`, a `T` the body holds, whose views it does not track", errors: 1
+fail "type param method stores through an owned value", "cannot let this call store a view of `s` in `x`, a `T`: a generic body tracks no view a value of a type parameter holds", errors: 1
   # A view stored in a `T` the body owns, which then moves into the
   # caller's list: the caller may drop `b` and read the list. The body
-  # does not track the loans a `T` it holds carries, so an instance
-  # whose method keeps a view in one is refused. Found by the review of APIs
-  # Stage 3, phase 2 (review-p2.md); the call through a bound is
-  # rejected for this too.
+  # does not track the loans a `T` it holds carries, so a call through a
+  # bound that keeps a view in one is rejected. Found by the review of
+  # APIs Stage 3, phase 2 (review-p2.md).
 
-  obj Log
+  api Watches
+    sub watch(!@, s: ?String) keeps s
+
+  obj Log: Watches
     last: ?String
 
     sub watch(!@, s: ?String) keeps s
       @last = s
 
-  sub stash[T](out: !List[T], w: T, s: ?String)
+  sub stash[T: Watches](out: !List[T], w: T, s: ?String)
     x = <w
     !x.watch(s)
     !out.push(<x)
@@ -956,7 +965,7 @@ test "generic optional of a Copy parameter copies", "hello 3 world"
   !xs.push(?t)
   print(or_else(a, ?t), or_else(none, 3), first_non_zero(?xs[..]) ?? ?s)
 
-fail "generic optional of a parameter keeps what its bounds say", "cannot return a view of `local`, which belongs to this function", "`E` is bounded by `Hash`, which does not give a copy", errors: 2
+fail "generic optional of a parameter keeps what its bounds say", "cannot return a view of `local`, which belongs to this function", "`fun or_hash[E: Hash]` copies a `E`: write `[E: Copy + Hash]`", errors: 2
   # The sibling shapes: an `E?` the body holds is still a local whose
   # view cannot leave, and one of an `E` that does not copy is not copied.
   # oracle: local_opt reject C5
@@ -1013,7 +1022,7 @@ test "generic plain narrows a closure made in the branch", '''
 '''
   # An owned closure made in the branch copies its captured `T` in its
   # body, called past the branch: its body is narrowed too.
-  fun hook[T](x: T) -> Int
+  fun hook[T: Print](x: T) -> Int
     hooks: List[*sub()] = List()
     if $plain(T)
       f: *sub() = *|+x|
@@ -1044,8 +1053,8 @@ test "generic plain runs a defer in the branch where the branch ends", '''
   _ = later(3)
   _ = later(String("s"))
 
-fail "generic plain does not narrow the else", "`dup[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 1
-  fun dup[T](x: T) -> Int
+fail "generic plain does not narrow the else", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
+  fun dup[T: Copy](x: T) -> Int
     if $plain(T)
       return 1
     else
@@ -1061,7 +1070,7 @@ test "generic plain makes a nested instance only where it holds", "2 1"
     first: A
     second: B
 
-  fun twice[T](x: T) -> Pair[T, T]
+  fun twice[T: Copy](x: T) -> Pair[T, T]
     Pair(first: x, second: x)
 
   fun pair[T](x: T) -> Int
@@ -1090,9 +1099,9 @@ test "generic plain narrows the operands after it", "1 0 0"
   !w.push(String("s"))
   print(first(?v, 1), first(?w, 1), first(?v, 0))
 
-fail "generic plain under not narrows nothing", "`swap_case[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain under not narrows nothing", "`swap_case[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   # Nor does its `else`: write the plain case first.
-  fun swap_case[T](x: T) -> Int
+  fun swap_case[T: Copy](x: T) -> Int
     if not $plain(T)
       return 1
     else
@@ -1102,12 +1111,12 @@ fail "generic plain under not narrows nothing", "`swap_case[String]` cannot use 
 
   print(swap_case(3), swap_case(String("s")))
 
-fail "generic plain of a type that holds a parameter narrows nothing", "`boxed[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain of a type that holds a parameter narrows nothing", "`boxed[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   # `$plain(Box[T])` asks about `Box[T]`; write `$plain(T)`.
   obj Box[T]
     v: T
 
-  fun boxed[T](x: T) -> Int
+  fun boxed[T: Copy](x: T) -> Int
     if $plain(Box[T])
       b = Box(v: x)
       c = b
@@ -1173,7 +1182,7 @@ test "generic plain gives a pub generic Copy beside its bounds", '''
 test "generic plain copies a read view as a body copies one", "2 2"
   # A read-view `T` copies outside any test: a copy needs plain data or
   # a read view (SPEC "Generic bodies").
-  fun same2[T](x: T) -> Int
+  fun same2[T: Copy](x: T) -> Int
     a = x
     b = x
     _ = a
@@ -1398,12 +1407,12 @@ test "generic plain of an iterator's viewed item is false", "false true"
 test "generic plain copies a viewed element as a read view does", "ab 1"
   # A read-view `T` copies where an element of `for x in ?v` is taken
   # and where `as` unwraps a viewed optional, keeping its views.
-  fun first[T](xs: ?List[T]) -> T?
+  fun first[T: Copy](xs: ?List[T]) -> T?
     for x in xs
       return x
     none
 
-  fun unwrap[T](o: ?(T?)) -> Int
+  fun unwrap[T: Copy](o: ?(T?)) -> Int
     if o as y
       z = y
       _ = z
@@ -1419,26 +1428,26 @@ test "generic plain copies a viewed element as a read view does", "ab 1"
 
 test "generic plain keeps a private T per instance", "true false"
   # Narrowing adds to what `T` has: `x < y` stays an instance's question.
-  fun less[T](x: T, y: T) -> Bool
+  fun less[T: Ord](x: T, y: T) -> Bool
     if $plain(T)
       return x < y
     false
 
   print(less(1, 2), less(String("a"), String("b")))
 
-fail "generic plain checks the branch at plain instances", "`less[P]` cannot use `T = P`: the generic body applies `<` to `T`, which `P` does not support", errors: 1
+fail "generic plain checks the branch at plain instances", "`less[P]` cannot use `T = P`: `P` cannot be ordered; name `Ord` on its header: `obj P: Ord`", errors: 1
   # What the branch needs of a plain instance is checked there.
   obj P
     n: Int
 
-  fun less[T](x: T, y: T) -> Bool
+  fun less[T: Ord](x: T, y: T) -> Bool
     if $plain(T)
       return x < y
     false
 
   print(less(P(n: 1), P(n: 2)), less(String("a"), String("b")))
 
-fail "generic plain under bounds orders only by its bounds", "`T` is bounded by `Copy + Owned`, which does not give ordering comparison; add `Ord` to its bounds: `[T: Copy + Owned + Ord]`", errors: 1
+fail "generic plain under bounds orders only by its bounds", "`fun less[T: Copy + Owned]` orders `T`s: write `[T: Copy + Owned + Ord]`", errors: 1
   # The bounded form keeps its bounds alone; narrowing never bounds `T`.
   fun less[T: Copy + Owned](x: T, y: T) -> Bool
     x < y
@@ -1458,9 +1467,9 @@ test "generic plain narrows only a test in the and chain", "1"
 
   print(dup(String("s"), true, true))
 
-fail "generic plain under or narrows nothing", "`dup[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain under or narrows nothing", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   # `($plain(T) or c) and d` holds for a `String` when `c` and `d` do.
-  fun dup[T](x: T, c: Bool, d: Bool) -> Int
+  fun dup[T: Copy](x: T, c: Bool, d: Bool) -> Int
     if ($plain(T) or c) and d
       y = x
       _ = y
@@ -1468,8 +1477,8 @@ fail "generic plain under or narrows nothing", "`dup[String]` cannot use `T = St
 
   print(dup(1, true, true), dup(String("s"), true, true))
 
-fail "generic plain and then or narrows nothing", "`dup[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
-  fun dup[T](x: T, c: Bool, d: Bool) -> Int
+fail "generic plain and then or narrows nothing", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
+  fun dup[T: Copy](x: T, c: Bool, d: Bool) -> Int
     if ($plain(T) and c) or d
       y = x
       _ = y
@@ -1477,8 +1486,8 @@ fail "generic plain and then or narrows nothing", "`dup[String]` cannot use `T =
 
   print(dup(1, true, true), dup(String("s"), true, true))
 
-fail "generic plain under two nots narrows nothing", "`dup[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
-  fun dup[T](x: T) -> Int
+fail "generic plain under two nots narrows nothing", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
+  fun dup[T: Copy](x: T) -> Int
     if not not $plain(T)
       y = x
       _ = y
@@ -1486,8 +1495,8 @@ fail "generic plain under two nots narrows nothing", "`dup[String]` cannot use `
 
   print(dup(1), dup(String("s")))
 
-fail "generic plain in a ternary narrows nothing", "`dup[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
-  fun dup[T](x: T) -> Int
+fail "generic plain in a ternary narrows nothing", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
+  fun dup[T: Copy](x: T) -> Int
     y = x if $plain(T) else <x
     _ = y
     1
@@ -1653,7 +1662,7 @@ test "generic plain of an erased object is its box's", "8 8"
     fun size(?@) -> Int
       $size(T)
 
-  fun erase[T](x: T) -> ^{Sized}
+  fun erase[T: Copy](x: T) -> ^{Sized}
     ^Box(v: x)
 
   n = 3
@@ -2026,7 +2035,7 @@ fail "generic value from a parameter given by value", "`key_of[?String, Person]`
   k = key_of(Person(name: String("a")), |p| ?p.name)
   print(k)
 
-fail "generic value from a method's result that views self", "`Pairs[Name, ?String]` cannot use `K = Name`: the generic body calls `@ks[0].view()`, and `Name.view` gives a view of `@ks[0]` or an argument, which the body holds as a `V`"
+fail "generic value from a method's result that views self", "6:11: `obj Pairs[K, V]` calls `view` on a `K`, which a generic does through a bound: declare an API with `view`, and bound `K` by it"
   obj Name
     s: String
     fun view(?@) -> ?String

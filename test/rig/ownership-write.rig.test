@@ -1062,7 +1062,7 @@ test "write view temporary siblings", '''
   # statement's slot until the statement ends.
 
 
-  obj Wrap[V]
+  obj Wrap[V: Copy]
     v: V
 
     sub set(!@, v: V)
@@ -1139,7 +1139,7 @@ test "write view temporary siblings", '''
     !xs.sort()
     sum(?xs)
 
-  sub push_one[T](v: !List[T], x: T)
+  sub push_one[T: Copy](v: !List[T], x: T)
     !v.push(x)
 
   fun first_of(v: !List[Int]) -> Int?
@@ -1576,7 +1576,7 @@ test "write self temporary viewed", '''
       @k += 1
       @k
 
-  obj Wrap[V]
+  obj Wrap[V: Copy]
     v: V
 
     sub bump(!@)

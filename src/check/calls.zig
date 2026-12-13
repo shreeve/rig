@@ -3404,7 +3404,8 @@ pub fn ctWitnesses(self: *Checker, f: FunctionType, type_args: []const TypeId) E
         if (home.symbols.items[p.*].user_apis.len > 0) any = true;
     }
     if (!any) return &.{};
-    for (type_args) |ty| if (ty == sema.type_invalid or self.isPoison(ty)) return &.{};
+    // A value parameter's slot (`[ip: Bool, M: Poly]`) holds no type.
+    for (params, type_args) |p, ty| if (p != sema.symbol_invalid and (ty == sema.type_invalid or self.isPoison(ty))) return &.{};
     return (try sema.argWitnesses(self.ctx, home, params, type_args)) orelse &.{};
 }
 

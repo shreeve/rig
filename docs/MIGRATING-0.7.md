@@ -106,6 +106,7 @@ script does about it.
 | `text.format_int` | `text.format_int(n, base: 16)` | a template with a format spec, `` `{n:x}` `` (`text.format_int`, exact), below |
 | Error members renamed | `text.ParseError.overflow`, `file.Error.exists`, `net.Error.address`, `crypto.Forged.tag` | `.range`, `.already_exists`, `.invalid`, `crypto.Error.forged` (exact), below |
 | Constants, not calls | `Float.nan()`, `Float.inf()`, `time.Duration.max()`, `datetime.TimeZone.utc()`, … | `Float.nan`, `Float.inf`, `time.Duration.max`, `datetime.TimeZone.utc` (`constant.call`, exact), below |
+| Bounds on every generic | `fun sum[T](xs: []T) -> T` adding `T`s, a private generic with no bound | `fun sum[T: Num](...)`, the bounds its body needs (`bounds.write`, exact); a method called on a `T`, `MANUAL` (`bounds.method`), below |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -238,6 +239,7 @@ literal number (`text.format_int(255, base: 16)`, whose text belongs in
 the template: write `ff`), and a call written with a sigil are
 `MANUAL`. The layout `format_int` left to the caller is a spec too:
 `{n:08x}` pads with zeros to 8 digits, `{n:>6}` with spaces.
+
 ## Error members renamed
 
 Four of std's error members take the names every module shares
@@ -285,6 +287,68 @@ A program's own object may declare one the same way, `pub origin =
 Point(x: 0, y: 0)` in its body, read `Point.origin`. A read is a call
 with no arguments: each makes a new value, so `Point.origin.x = 5` is
 rejected, and `p = Point.origin` then `p.x = 5` writes `p` alone.
+
+## Every generic states its bounds
+
+0.6 checked a private generic's unbounded `T` at each instance, as
+Zig does; 0.7 checks every generic against its bounds, as it checked
+a `pub` one. A body that does with a `T` what no bound names is an
+error at the parameter, naming the bounds to write, and the fix loop
+writes them (fix-it `bounds.write`, exact):
+
+| 0.6 | 0.7 |
+|---|---|
+| `fun same[T](a: ?T, b: ?T) -> Bool` comparing `a == b` and `a < b` | `fun same[T: Ord](a: ?T, b: ?T) -> Bool` |
+| `fun pair[K, V: Eq](k: K, v: V) -> V` adding `V`s | `fun pair[K, V: Eq + Num](k: K, v: V) -> V` |
+| `fun twice[T](x: ?T) -> List[T]` copying a `T` | `fun twice[T: Copy](x: ?T) -> List[T]` |
+| `obj Box[T]` whose method adds `T`s | `obj Box[T: Num]` |
+
+A body that only moves, stores, and gives back a `T` needs none. The
+bound is the weakest the body needs: `==` is `Eq`, arithmetic and a
+number literal beside a `T` are `Num`, and `<` is `Ord` or `Num`, as
+the generic's instances decide: `Ord` where none is a float (a NaN is
+neither below nor above a number, so a float has no `Ord`), `Num`
+where all are numbers, followed through other generics to the types
+they are made with. Where a generic orders both text and floats, or is
+made where the check does not see, no one bound fits: the error names
+both, `write `[T: Ord]` or `[T: Num]``, and the line is `MANUAL`.
+A bound that a type in the signature implies (`obj Ring[T: Copy]`
+named as `Ring[T]`) is still checked at each instance, and needs no
+edit.
+
+**A `pub` generic's fix is `MANUAL`.** Its importers, which the script
+may not see, can pass what a bound added rejects, so the bound is
+yours to choose; the message says which the body needs. The first
+fixes of a private generic it calls can ask for one: `pub fun
+biggest[T: Copy]` calling a private `bigger` that orders, used with
+floats elsewhere, becomes `biggest[T: Copy + Num]`, by hand.
+
+A copy is found by the
+ownership check, which runs after the types are clean, so its `Copy`
+comes in a later round of the loop. A parameter with bounds already
+gets the missing ones added in order, `[T: Copy + Num]`.
+
+A generic type a body makes at its type parameters, by a constructor
+(`Box(v: x)`) or named in an expression (`Wrap[T].mk()`), meets that
+type's bounds by the body's: with `obj Box[U: Print]`, `sub boxed[T](x:
+?T)` making `Box(v: x)` needs `[T: Print]` (fix-it `bounds.write`). 0.6
+did not check this even in a `pub` generic, so such a body may need a
+bound it did not.
+
+A method called on a `T` is called only through an API bound, so 0.6's
+per-instance method call is a `MANUAL` line (`bounds.method`): `` `fun
+total[T]` calls `area` on a `T`, which a generic does through a bound:
+write `[T: Shape]` `` names an API that declares the method, or says to
+declare one. Declare it, name it on each type the generic is used
+with, `obj Square: Shape` (or `add Sq: Shape` for a type declared
+elsewhere), and write the bound:
+
+| 0.6 | 0.7 |
+|---|---|
+| `fun total[T](xs: []T) -> Float` calling `x.area()` | `api Shape` / `  fun area(?@) -> Float`, `obj Square: Shape`, `fun total[T: Shape](xs: []T) -> Float` |
+
+A method of a generic type whose own type parameter needs a bound
+takes it on the type, `obj Box[T: Num]`, as any of its methods would.
 
 ## std's deferred renames
 
