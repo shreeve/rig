@@ -876,7 +876,7 @@ fun skip_plain_ascii(s: ?String, at: Int) -> Int
 # zero where `(x - 1) & ~x` sets its top bit; a carry can mark bytes
 # only after a true one. `(x - 0x20) & ~x` likewise marks a byte below
 # 0x20, and `w`'s own top bits mark the bytes of 0x80 or more.
-# Rig writes `~x` as `x.not()`, since `~` is the weak sigil.
+# Rig writes `~x` as `x.bit_not()`, since `~` is the weak sigil.
 fun special64(w: U64) -> U64
   quote = w ^ (ONES64 * 0x22)
   slash = w ^ (ONES64 * 0x5C)

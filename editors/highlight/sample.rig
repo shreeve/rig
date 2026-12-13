@@ -75,7 +75,7 @@ fun numbers() -> Int
   d = a +| 1 -| 2
   e = a << 2 >> 1 <<% 3
   f = (a & 7) | (a ^ 3)
-  g = a.not() % 5 / 2
+  g = a.bit_not() % 5 / 2
   a += 1
   a -= 1
   a *= 2

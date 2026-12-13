@@ -2226,7 +2226,7 @@ bytes made them 38% slower on an Apple M5.
 |---|---|
 | `hash(data: []U8) -> [32]U8` | the BLAKE2s hash of `data` |
 | `mac[n](key: []U8, data: []U8) -> [n]U8` | keyed BLAKE2s of `n` bytes, 1 to 32, with a key of up to 32 bytes (the unkeyed hash of `n` bytes when the key is empty); panics when either is out of range |
-| `Hasher()` | an incremental hash: `!h.add(data)` adds bytes, and `<h.done() -> [32]U8` gives the hash of all of them |
+| `Hasher()` | an incremental hash: `!h.update(data)` adds bytes, and `<h.finalize() -> [32]U8` gives the hash of all of them |
 | `hmac(key: []U8, data: []U8) -> [32]U8` | HMAC-BLAKE2s; a key longer than 64 bytes is hashed first |
 | `Hmac.of(key: []U8) -> Hmac` | HMAC-BLAKE2s with the key's pads compressed once: `m.mac(data) -> [32]U8` costs half what `hmac` does on a short message; wiped when it drops |
 

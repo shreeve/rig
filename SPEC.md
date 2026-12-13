@@ -843,7 +843,7 @@ List's does.
 A `Map`, a `HashMap`, a `Set`, and a `HashSet` take no index: `xs[i]` is a
 place, and `m[k]` cannot be one without panicking on an absent key or giving
 an optional, and an assignment would hide an insertion and an allocation. They
-are read with `get` and `has`, written with `put`, `add`, and `edit`, and
+are read with `get` and `contains`, written with `put`, `add`, and `edit`, and
 changed in place with `ensure`; the error names the one that fits the form
 written.
 An array holds any value, as a List does, and drops its elements with
@@ -11063,10 +11063,10 @@ String ([String](#string)), since every handle to the cell reaches it.
 
 A `Cell[List[T]]` answers its List's members as `set` does, each a marked
 call: `push` moves or clones an owning element in (`<x`, `+x`), `pop`
-hands the last one out as `T?`, `keep(n)` drops all but the first `n`, and
+hands the last one out as `T?`, `truncate(n)` drops all but the first `n`, and
 `clear` drops them all. No user code runs while the cell's List is in use:
 `clear` leaves the cell holding an empty List before it drops the
-elements, and `keep` pops each element before it drops it, so a `drop`
+elements, and `truncate` pops each element before it drops it, so a `drop`
 body that reaches back into the cell finds a valid List. For the same reason an element is a
 copy: `c[i]` and `c.get(i)` read one and `c[i] = x` writes one only
 when `T` copies, nothing makes a view of an element, and a field of one is
@@ -11147,7 +11147,7 @@ sub main()
 ```
 
 Every call that changes a Cell is marked: `set`, `swap`, `push`,
-`pop`, `keep`, `clear`, `c[i] = x` (written `(!c)[i] = x`), and a `Signal`'s `set`
+`pop`, `truncate`, `clear`, `c[i] = x` (written `(!c)[i] = x`), and a `Signal`'s `set`
 and `subscribe`. They take `!@`, so the self-sigil rule enforces
 the mark, and a read view (`?Cell[T]`, a `?@` method of an object
 holding one) cannot change a Cell. A marked call makes a write view of
@@ -11385,9 +11385,9 @@ sub main()
 [1, 2, 3, 4] [5.5, 6.5] [2, 3]
 ```
 
-`keep`'s count is the length that remains, as `!t.push(v, keep: k)` keeps
+`truncate`'s count is the length that remains, as `!t.push(v, keep: k)` keeps
 the first `k` bytes of `v` ([String](#string)): a rewind saves
-`mark = v.len` and later calls `!v.keep(mark)`.
+`mark = v.len` and later calls `!v.truncate(mark)`.
 
 ```rig
 obj Step
@@ -11548,7 +11548,7 @@ sub main()
 data or a read view, each copy limiting what the view limits. A call that
 is handed one owner never makes several: a List of Strings, Lists,
 boxes, handles, or objects that own one is grown by a loop whose `+x`
-makes each element, and shrunk with `keep`. `n` is evaluated first,
+makes each element, and shrunk with `truncate`. `n` is evaluated first,
 then `x`, once, even when nothing is added.
 
 ```rig
@@ -11766,7 +11766,7 @@ type mismatch: expected `Slot[8]`, got `Int`
 ```
 
 A table grows only by `push` and `grow` and never shrinks: it has no
-`pop`, `clear`, or `keep`, and no clone (`+t`). An id read from data
+`pop`, `clear`, or `truncate`, and no clone (`+t`). An id read from data
 enters with `of`, its one test.
 
 `!t.grow(k)` readies slots that are read by slot before they are
