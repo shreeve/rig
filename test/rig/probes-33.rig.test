@@ -318,7 +318,7 @@ fail "review-step45-r2-d07 repoint branch then old used", "cannot reassign `a` w
   if b.len == 1
     w = !b
   a = String("A")
-  !w.ap("!")
+  !w.append("!")
   print(a, b)
 
 test "review-step45-r2-d08 repoint defer uses w", "bd"

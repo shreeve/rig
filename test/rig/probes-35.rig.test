@@ -93,7 +93,7 @@ fail "review-syntax-b-2-c13 writeview view of a view slice", "cannot change `w` 
 
   sub g(w: !String)
     for _ in 0..50
-      !w.app("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
 
   sub f(w: !String)
     s = keep(?w[1..])
@@ -408,7 +408,7 @@ fail "review-syntax-b-2-m09 match bang struct payload", "cannot change `p.t` whi
     .a(p) =>
       s = keep(?p.t[1..])
       for _ in 0..50
-        !p.t.app("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !p.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => print("b")
 

@@ -2712,7 +2712,7 @@ fail "call argument writes place", "24:25: cannot change `v` while a write view 
   old = swap(!v[0], grow(!v))
   !v.push(grow(!v))
   !v[..].fill(grow(!v))
-  !v[..2].co(pair(!v))
+  !v[..2].copy_from(pair(!v))
   b = B(xs: List())
   xs = swap(!b.xs, renew(!b))
   print(old, v, xs)
@@ -5254,7 +5254,7 @@ test "if as move binding", '''
     print("after eat")
   print("end")
 
-fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix\")` outlives its statement", "21:14: a view of the temporary `String(\"q,r\")` outlives its statement", "23:14: a view of the temporary `String(\"s,t\")` outlives its statement", "27:9: a view of the temporary `mk()` outlives its statement", "31:19: a view of the temporary `String(\"u,w\")` outlives its statement", errors: 5
+fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix\")` outlives its statement", "21:4: a view of the temporary `String(\"q,r\")` outlives its statement", "23:4: a view of the temporary `String(\"s,t\")` outlives its statement", "27:9: a view of the temporary `mk()` outlives its statement", "31:9: a view of the temporary `String(\"u,w\")` outlives its statement", errors: 5
   # The temporaries of an `if` header live through the `if`, and no
   # longer: a view of one the body leaves in a binding, a List, or through
   # a view outlives them.
@@ -5275,7 +5275,7 @@ fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix
   if text.strip_prefix(?String("pre-fix"), "pre-") as rest
     o = rest
   v: List[?String] = List()
-  if String("q,r").split_once(",") as before, after
+  if String("q,r").split_once(",") as before, after and after.len > 0
     !v.push(before)
   if String("s,t").split_once(",") as before, after and before.len > 0
     o = after
@@ -5285,11 +5285,11 @@ fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix
     p = r
   if false
     print("x")
-  else if String("u,w").split_once(",") as before, after
+  else if String("u,w").split_once(",") as before, after and after.len > 0
     o = before
   print(o, v, p)
 
-fail "if value header view escapes", "10:29: a view of the temporary `String(\"pre-fix\")` outlives its statement", "17:27: a view of the temporary `String(\"pre-fix\")` outlives its statement", "22:20: a view of the temporary `String(\"k=v\")` outlives its statement", "29:19: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 4
+fail "if value header view escapes", "10:29: a view of the temporary `String(\"pre-fix\")` outlives its statement", "17:27: a view of the temporary `String(\"pre-fix\")` outlives its statement", "22:10: a view of the temporary `String(\"k=v\")` outlives its statement", "29:9: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 4
   # An `if` used as a value keeps its header's temporaries to the end of
   # its statement: a view of one that the value carries into a binding or
   # a field outlives them.
@@ -5311,14 +5311,14 @@ fail "if value header view escapes", "10:29: a view of the temporary `String(\"p
   else
     "q"
   h = H(s: "x")
-  h.s = if String("k=v").split_once("=") as before, after
+  h.s = if String("k=v").split_once("=") as before, after and before.len > 0
     after
   else
     "none"
   q: ?String = "a"
   q = if false
     "b"
-  else if String("k=v").split_once("=") as before, after
+  else if String("k=v").split_once("=") as before, after and after.len > 0
     before
   else
     "c"
@@ -8458,7 +8458,7 @@ fail "owned closure call stores arg", "11:1: cannot change `t` while a read view
   h = H(s: "a")
   t = String("x")
   put(!h, ?t)
-  !t.a("y")
+  !t.append("y")
   print(h.s)
 
 fail "owned closure callee writes self", "14:12: cannot change `@` while the callee's read of `@hook` is still in use", "14:5: clone the handle first: `f = +@hook`, then `f(!@)`", "17:16: cannot change `@` while the callee's read of `@hooks` is still in use", "17:5: clone the handle first: `f = +@hooks[0]`, then `f(!@)`", "21:8: cannot change `@` while a read view of `@hook` is still in use", "25:10: cannot change `@` while a read view of `@opt` is still in use", "32:12: cannot change `@` while the callee's read of `@hook` is still in use", "32:5: clone the handle first: `f = +@hook`, then `f(!@, x)`", "35:11: cannot change `b` while the callee's read of `b.hook` is still in use", "39:11: cannot change `w` while the callee's read of `w.hook` is still in use", errors: 7
@@ -10671,7 +10671,7 @@ fail "string view stores", "18:2: cannot drop `t` while a read view of it is sti
   t = String("ab")
   a: [2]?String = ["x", "y"]
   b = [?t[..1], ?t[1..]]
-  !a.copy_fro(?b[..])
+  !a.copy_from(?b[..])
   c: [2]?String = ["x", "y"]
   !c.fill(?t[..1])
   d: [1]?String = ["x"]

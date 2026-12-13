@@ -1360,3 +1360,8 @@ fail "a program's own Words", "type mismatch: expected `Words`, got `std.prelude
   s = String("a b")
   x: Words = ?s.words()
   print(x.n)
+
+fail "a function of a type is no value", "2:9: `Int.parse` is a function of the type, not a value: call it, `Int.parse(...)`, or write a closure that does", errors: 1
+  # `Int.parse` is called, `Int.parse(s)`; uncalled it names no value.
+  f = Int.parse
+  print(f)

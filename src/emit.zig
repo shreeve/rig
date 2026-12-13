@@ -12456,6 +12456,7 @@ test "every runtime call of a function value passes the slot it takes" {
         .{ .file = "runtime.zig", .call = "return c.invoke(argsFor(n, args))", .why = "`FnRef.ofClosure` passes on the arguments its view was called with, the slot among them where the closure takes one" },
         .{ .file = "runtime.zig", .call = "cb.value.invoke(.{})", .why = "a Signal's subscriber is a `*sub()`, which cannot fail" },
         .{ .file = "runtime.zig", .call = "} else acc = f.call(.{ acc, readView(x) })", .why = no_fail },
+        .{ .file = "runtime.zig", .call = "if (f.call(.{readView(&m.ptr[i])})) {", .why = "`List.retain`'s `f` is a `?fun(?T) -> Bool`, which cannot fail" },
         .{ .file = "tasks.zig", .call = "} else c.out[i] = c.f.call(.{rt.readView(&c.xs[i])})", .why = no_fail },
         .{ .file = "tasks.zig", .call = "else c.f.call(.{&c.xs[i]})", .why = no_fail },
         .{ .file = "tasks.zig", .call = "else c.f.call(.{ run, i })", .why = no_fail },

@@ -45,7 +45,7 @@ pub obj Map[K: Hash + Owned + Sends + Syncs, V: Owned + Sends + Syncs]
     find[K, V](@, k)
 
   # Whether the map holds the key `k`.
-  pub fun has(?@, k: ?K) -> Bool
+  pub fun contains(?@, k: ?K) -> Bool
     holds[K, V](@, k)
 
   # Put `v` under `k` only when `k` is new: true if it did; otherwise

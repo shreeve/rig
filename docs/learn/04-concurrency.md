@@ -299,7 +299,7 @@ sub main()
   for w in 0..4
     !ts.add(load(+ids, w)&)
   >ts
-  print(ids.len(), ids.has("file3"), ids.has("file10"))
+  print(ids.len(), ids.contains("file3"), ids.contains("file10"))
   print((ids.get("file3") ?? -1) % 100)
 ```
 

@@ -1359,6 +1359,11 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
 pub fn numberLimit(self: *Checker, obj: Sexp, ty: TypeId, field: []const u8, pos: u32) Error!TypeId {
     if (self.isPoison(ty)) return ty;
     if (std.mem.eql(u8, field, "min") or std.mem.eql(u8, field, "max")) return ty;
+    // `Int.parse` uncalled: a function the prelude declares on the type.
+    if (try CallCheck.builtinOwnerOfValue(self, ty)) |owner| if (try CallCheck.preludeMethodOf(self, owner, field)) |m| if (m.field.self_mode == .none) {
+        try self.err(pos, "`{s}.{s}` is a function of the type, not a value: call it, `{s}.{s}(...)`, or write a closure that does", .{ CallCheck.sourceText(self, obj), field, CallCheck.sourceText(self, obj), field });
+        return self.t().invalid_id;
+    };
     try self.err(pos, "a number type has no member `{s}`; its limits are `{s}.min` and `{s}.max`", .{ field, CallCheck.sourceText(self, obj), CallCheck.sourceText(self, obj) });
     return self.t().invalid_id;
 }

@@ -730,16 +730,16 @@ fix "habit.and_then", "print(x ?? 0)"
   x: Int? = 3
   print(x.and_then(|v| v))
 
-fix "habit.ok", "n: Int? = text.parse_int(\"3\") catch none"
-  n: Int? = text.parse_int("3").ok()
+fix "habit.ok", "n: Int? = Int.parse(\"3\") catch none"
+  n: Int? = Int.parse("3").ok()
   print(n ?? 0)
 
-fix "habit.is_ok", "ok = text.parse_int(\"3\") catch 0"
-  ok = text.parse_int("3").is_ok()
+fix "habit.is_ok", "ok = Int.parse(\"3\") catch 0"
+  ok = Int.parse("3").is_ok()
   print(ok)
 
-fix "habit.map_err", "n = text.parse_int(\"3\") catch |e| 0"
-  n = text.parse_int("3").map_err(|e| e)
+fix "habit.map_err", "n = Int.parse(\"3\") catch |e| 0"
+  n = Int.parse("3").map_err(|e| e)
   print(n)
 
 fix "habit.to_float", "f = Float(n) / 2.0", resolved: false, prints: "1.5"
@@ -1125,11 +1125,10 @@ fix "HashSet.take", "_ = !s.remove(1)", prints: "0"
   _ = !s.take(1)
   print(s.len)
 
-fix "Map.at", "e = m.entry_at(0)", prints: "1 2"
+fix "Map.at", "if m.entry_at(0) as k, v", prints: "1 2"
   m = Map[Int, Int]()
   !m.put(1, 2)
-  e = m.entry_at(0)
-  if e as k, v
+  if m.at(0) as k, v
     print(k, v)
 
 fix "List.insert", "!xs.insert_at(0, 5)", prints: "[5, 1]"
@@ -1153,9 +1152,9 @@ fix "List.fit", "!xs.shrink_to_fit()", prints: "[1]"
   !xs.fit()
   print(xs)
 
-fix "elems.copy", "!xs.copy_from([7, 8][..])", prints: "[7, 8]"
+fix "elems.copy", "!xs.copy_from(?[7, 8][..])", prints: "[7, 8]"
   xs = List[Int]([1, 2])
-  !xs.copy([7, 8][..])
+  !xs.copy(?[7, 8][..])
   print(xs)
 
 fix "String.add", "!s.append(\"b\", 1)", prints: "ab1"
@@ -1184,8 +1183,8 @@ fix "Int.not", "b = n.bit_not()", prints: "-6"
   k: Int = b
   print(k)
 
-fix "Simd.not", "b = m.bit_not()", prints: "6"
-  v = Simd[U8, 4](1, 2, 3, 4)
+fix "Simd.not", "b = m.bit_not()", prints: "14"
+  v = Simd[U8, 4]([1, 2, 3, 4])
   m = v < 2
   b = m.not()
   print(b.bits())
@@ -1201,15 +1200,16 @@ fix "file.Stat.link", "print(st.is_link)", resolved: false, prints: "false"
 
 fix "file.Entry.link", "print(e.is_link)", resolved: false
   sub main()!
-    for e in file.read_dir(".")! ?? return
+    entries = file.read_dir(".")! ?? return
+    for e in entries
       print(e.link)
       break
 
-fix "http.Response.type", "print(r.content_type)", resolved: false, prints: "json"
+fix "http.Response.type", "print(r.content_type)", resolved: false, prints: ".json"
   r = http.json("{}")
   print(r.type)
 
-fix "json.Doc.next", "n = d.after(1)", prints: "3"
+fix "json.Doc.next", "n = d.after(1)", prints: "4"
   sub main()!
     d = json.parse("[[1], 2]")!
     n = d.next(1)
@@ -1227,9 +1227,10 @@ fix "time.Duration.times", "print(d.mul(3)!)", prints: "3s"
     d = time.duration(1)
     print(d.times(3)!)
 
-fix "blake2s.Hasher.add", "!h.update(\"ab\".bytes())"
+fix "blake2s.Hasher.add", "!h.update(?b[..])", prints: "25"
   h = blake2s.Hasher()
-  !h.add("ab".bytes())
+  b: [2]U8 = [97, 98]
+  !h.add(?b[..])
   print((<h).finalize()[0])
 
 fix "blake2s.Hasher.done", "d = (<h).finalize()"
@@ -1254,10 +1255,11 @@ fix "bigint.ParseError", "e = ParseError.invalid", prints: "ParseError.invalid"
   e = bigint.ParseError.invalid
   print(e)
 
-fix "text.cut", "if \"a=b\".split_once(\"=\") as k, v", prints: "a b"
-  if text.cut("a=b", "=") as c
-    print(c.before, c.after)
+fix "text.cut", "_, c = \"a=b\".split_once(\"=\") ?? return", prints: "b"
+  c = text.cut("a=b", "=") ?? return
+  print(c)
 
-fix "text.Cut", "c: (?String, ?String)? = \"a=b\".split_once(\"=\")"
+fix "text.Cut", "c: String? = none"
+  # No type stands for the two parts: a program keeps the one it needs.
   c: text.Cut? = none
   print(c == none)

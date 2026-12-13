@@ -548,7 +548,7 @@ fail "review-payload-view-1-p07 catchall named field", "cannot change `q.t` whil
         .a(p: q) =>
           s = ?q.t[1..]
           for _ in 0..50
-            !q.t.appe("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+            !q.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
           print(s)
         .b => pass
 
@@ -568,7 +568,7 @@ fail "review-payload-view-1-p10 call returns write bare", "cannot change `t` whi
     .a(t) =>
       s = ?t[1..]
       for _ in 0..50
-        !t.app("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => pass
 
@@ -762,7 +762,7 @@ fail "review-payload-view-1-s03 index subject", "cannot change `t` while a read 
     .a(t) =>
       s = ?t[1..]
       for _ in 0..50
-        !t.a("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => pass
 
@@ -791,7 +791,7 @@ fail "review-payload-view-1-s06 write view then read binding", "cannot use `t` w
     .a(t) =>
       w = !t
       print(t)
-      !w.a("a")
+      !w.append("a")
     .b => pass
 
 fail "review-payload-view-1-s08 vec payload for read", "cannot reassign `xs` while a read view of it is still in use"
@@ -1537,7 +1537,7 @@ fail "review-payload-view-3-o04 method self match write", "cannot change `t` whi
       match !@
         .a(t) =>
           s = ?t[1..]
-          !t.app(" and more and more and more text to realloc the buffer")
+          !t.append(" and more and more and more text to realloc the buffer")
           print(s)
         .z => pass
 

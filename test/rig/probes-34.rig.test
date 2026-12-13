@@ -1124,7 +1124,7 @@ fail "review-syntax-b-2-b18 write closure param text arg", "cannot change `w` wh
     g = |!w|
       s = keep(?w[1..])
       for _ in 0..50
-        !w.ap("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     g()
 

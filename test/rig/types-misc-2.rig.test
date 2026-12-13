@@ -2423,7 +2423,7 @@ test "text build", '''
     !big.append(i % 10)
   print(big.len, big[4990..])
 
-fail "text forms", "5:5: a slice of a String views it; write `?t[0..1]`", "6:6: cannot make a write view of a slice of a String", "7:3: cannot assign to `.len`; a length is read-only", "8:3: method `add` needs a write view of `self`; write `!t.add(\"x\")`", "9:12: `String(...)` takes no keyword arguments", "10:4: has no method `pop`"
+fail "text forms", "5:5: a slice of a String views it; write `?t[0..1]`", "6:6: cannot make a write view of a slice of a String", "7:3: cannot assign to `.len`; a length is read-only", "8:3: method `append` needs a write view of `self`; write `!t.append(\"x\")`", "9:12: `String(...)` takes no keyword arguments", "10:4: has no method `pop`"
   # A Text is changed only through its `!` methods, and viewed only
   # through a visible `?` view.
 

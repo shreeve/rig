@@ -770,7 +770,7 @@ test "temporary views in statement", '''
     if j == 2
       break
 
-fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, which belongs to this function", "13:5: a view of the temporary `String(\" a \")` outlives its statement", "14:10: a view of the temporary `String(\" b \")` outlives its statement", "16:9: a view of the temporary `String(\" c \")` outlives its statement", "17:6: a view of the temporary `String(\"d\")` outlives its statement", "19:17: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 6
+fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, which belongs to this function", "13:5: a view of the temporary `String(\" a \")` outlives its statement", "14:10: a view of the temporary `String(\" b \")` outlives its statement", "16:9: a view of the temporary `String(\" c \")` outlives its statement", "17:6: a view of the temporary `String(\"d\")` outlives its statement", "19:7: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 6
   # A view of a temporary cannot outlive its statement, which drops the
   # temporary: not in a binding, a field, a List, or a result. A `while`
   # header's temporaries last one pass, since the next pass evaluates the
@@ -789,7 +789,7 @@ fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, w
   !v.push(String(" c ").trim())
   r = ?String("d")
   last: ?String = "none"
-  while String("k=v").split_once("=") as before, after
+  while String("k=v").split_once("=") as before, after and before.len > 0
     print(last)
     last = after
   print(s, e, v, r, f())
@@ -2217,20 +2217,20 @@ fail "weak upgrade taken", "12:8: use of `w` after move", errors: 1
     print(p.id)
   print(*w == none)
 
-fail "while header view one error", "7:17: a view of the temporary `String(\"k=v\")` outlives its statement", "13:19: a view of the temporary `String(\"a=b\")` outlives its statement", errors: 2
+fail "while header view one error", "7:7: a view of the temporary `String(\"k=v\")` outlives its statement", "13:9: a view of the temporary `String(\"a=b\")` outlives its statement", errors: 2
   # A view of a `while` header's temporary kept past the pass, whether the
   # pass ends, breaks, or continues an outer loop, is one mistake and gets
   # one error.
 
 
   o: ?String = "init"
-  while String("k=v").split_once("=") as before, after
+  while String("k=v").split_once("=") as before, after and before.len > 0
     o = after
     break
   print(o)
   p: ?String = "init"
   $outer: for _ in 0..2
-    while String("a=b").split_once("=") as before, after
+    while String("a=b").split_once("=") as before, after and before.len > 0
       p = after
       continue $outer
   print(p)

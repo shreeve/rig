@@ -1833,7 +1833,7 @@ test "match write payload view ends", release: true, '''
   .a(t: "boxed!") .a(t: "held!") .a(t: "field!")
   3
   107
-  v12
+  1 v12
   =v123
   k=v1234
   .a(t: "k=v12345")
@@ -2324,7 +2324,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
     e = E.a(String("k=v"))
     match !e
       .a(t) =>
-        if t.split_once("=") as before, after
+        if t.split_once("=") as before, after and before.len > 0
           !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
           print(after)
       .b => pass

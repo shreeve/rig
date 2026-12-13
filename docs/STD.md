@@ -1610,7 +1610,7 @@ sub main()
     !ts.add(load(+ids, w)&)
   >ts
   first = ids.get("/src/file7.ts") ?? -1
-  print(ids.len(), first % 1000, ids.has("/src/file50.ts"))
+  print(ids.len(), first % 1000, ids.contains("/src/file50.ts"))
 ```
 
 ```output
@@ -2568,15 +2568,15 @@ are faster than a `Map`, most at takes, at a Map turned over, at misses,
 and at large sizes; a `Map` stays the default, and walks faster.
 
 A HashMap has every member of a Map, each declared as the Map's is,
-with the same ownership, but `at`, which reads entries by an order a
+with the same ownership, but `entry_at`, which reads entries by an order a
 HashMap does not keep: `HashMap[K, V]()` and `new(capacity: n)`,
-`reserve(n)`, the field `len`, `has`, `get`, `edit`, `put`, `replace`,
+`reserve(n)`, the field `len`, `contains`, `get`, `edit`, `put`, `replace`,
 `put_if_absent`, `ensure`, `ensure_added`, `ensure_with`, `ensure_by` (whose
-`key(k)` must equal `k`, or it panics), `take`, `clear`, `items` (each
+`key(k)` must equal `k`, or it panics), `remove`, `clear`, `items` (each
 an `Item[?K, ?V]`, from a `HashItems[K, V]`), `keys` (`HashKeys`),
 `values` (`HashValues`), `update`, and `retain`, which keeps the
 entries `f` is true for. A HashSet has every member of a Set: `new`,
-`reserve`, `len`, `has`, `add`, `take`, `retain`, `clear`, and `items`
+`reserve`, `len`, `contains`, `add`, `remove`, `retain`, `clear`, and `items`
 (`HashMembers[K]`). Keys are what a Map takes, and hash and compare
 alike; `+m` clones each key and value. `print` writes a HashMap as
 `{"a": 1}` and a HashSet as `{1}`, the entries in the table's order.

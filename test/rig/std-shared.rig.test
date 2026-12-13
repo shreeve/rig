@@ -11,13 +11,13 @@ test "shared map puts and gets", '''
   true false
 '''
   m = shared.Map[String, String].new()
-  print((!m).put_if_absent(String("a"), String("one")), m.has("b"), m.has("a"), m.len())
+  print((!m).put_if_absent(String("a"), String("one")), m.contains("b"), m.contains("a"), m.len())
   # A key keeps the first value put under it.
   print((!m).put_if_absent(String("a"), String("uno")), m.len())
   print((!m).put_if_absent(String("b"), String("two")), m.len())
   k = String("a")
   print(m.get(?k), m.get("c"))
-  print(m.has("b"), m.has("c"))
+  print(m.contains("b"), m.contains("c"))
 
 fail "shared map put_new is put_if_absent", "2:12: no method `put_new` on type `shared.Map`; it is `put_if_absent(k, v)`"
   m = shared.Map[Int, Int].new()
@@ -213,7 +213,7 @@ test "shared map views survive every change", seeds: 20, '''
   _ = !m.ensure(2, String("dropped too"))
   >t
   print(a, b)
-  print(m.len(), m.has(49999))
+  print(m.len(), m.contains(49999))
 
 test "shared map key whose eq panics in an isolate", seeds: 20, timeout: 30, whole: true, '''
   task.Error.panicked

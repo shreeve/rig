@@ -213,14 +213,18 @@ fail "items() of a Map made in place", "3:10: a `for` walks a Map or a Set itsel
   for e in mk().items()
     print(e.key)
 
-fail "take on a Map is its own method", "3:9: `take` is a Map's own method, which takes out the entry under a key; for the chain's stage over its entries, write `?m.items().take(...)`"
+test "take on a Map is a chain stage", "1"
+  # A Map's `take` is `remove` since 0.7, so `take` is the chain's stage
+  # over its entries.
   m = Map[Int, Int]()
   !m.put(2, 3)
+  !m.put(4, 5)
   print(m.take(1).count())
 
-fail "take on a Set is its own method", "3:9: `take` is a Set's own method, which takes out a member; for the chain's stage over its members, write `?s.items().take(...)`"
+test "take on a Set is a chain stage", "1"
   s = Set[Int]()
-  !s.add(2)
+  _ = !s.add(2)
+  _ = !s.add(3)
   print(s.take(1).count())
 
 fail "two names over a chain of entries", "4:5: over a chain of entries write one name, `for e in m.filter(|x| x.value > 1)`, and use `e.key` and `e.value`"

@@ -274,7 +274,7 @@ test "a Float converts from its exact value", '''
   time.duration(f(1e300)) catch |e| print(e)
   datetime.Timestamp.parse("2026-01-01T00:00:00Z")!.add(f(1e300)) catch |e| print(e)
 
-fail "a removed checked_ method names its replacement", "3:3: no method `checked_add` on type `Date`; it is `add(...)!`, which fails past the range", "4:3: no method `checked_times` on type `Duration`; it is `times(...)!`, which fails past the range"
+fail "a removed checked_ method names its replacement", "3:3: no method `checked_add` on type `Date`; it is `add(...)!`, which fails past the range", "4:3: no method `checked_times` on type `Duration`; it is `mul(...)!`, which fails past the range"
   d = datetime.Date.new(2026, 1, 1)
   t = time.duration(1)
   d.checked_add(days: 1) catch d

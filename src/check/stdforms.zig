@@ -3559,6 +3559,12 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
         .no => {},
         .rejected => return self.t().invalid_id,
         .map, .set => |table| {
+            // `!s.take(k)`, a call no chain could be (it ends in no
+            // consumer and is no `for` source), under a name a Map's or a
+            // Set's method gave up: the old method's, reported with its
+            // fix-it row (`take`, now `remove`).
+            if (stages == 0 and !rig.isChainConsumer(method) and !(self.expect.chain_for != .nil and CompatCheck.sameNode(call, ir.For.source(self.expect.chain_for))))
+                for ([_][]const u8{ "Map", "Set", "HashMap", "HashSet" }) |owner| if (fixits.member("std.prelude", owner, method) != null) return null;
             // A stage whose name the table's own method has (`take`)
             // keeps the method's meaning; the chain is written over the
             // entries' iterator.
