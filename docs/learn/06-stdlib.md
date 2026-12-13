@@ -262,7 +262,7 @@ sub main()
     if (!items).add(o.item)
       print("first order of", o.item)
   print(units.len, items.len, units.get("ada"), units.get("dee"), items.has("ink"))
-  for e in ?units.items()
+  for e in units
     print(e.key, e.value)
 ```
 
@@ -279,8 +279,9 @@ cy 5
 and makes a write view of the value under that key, so one line counts every
 order. `(!items).add(o.item)` says whether the item was new. Both change
 their table, so both carry the `!` of chapter one. `get` and `has` only
-read. `items()` walks the entries in the order they were first put in,
-each a pair `e.key`, `e.value` for one step of the loop.
+read. `for e in units` walks the entries in the order they were first
+put in, each a pair `e.key`, `e.value` for one step of the loop, and
+`for who, n in units` binds the two at once.
 
 `get` gives a view, `(?V)?`, and a view keeps the map read-only. The map
 cannot change while the view lives:
@@ -328,7 +329,7 @@ sub main()
   for o in orders
     (!units).ensure(o.who, 0) += o.qty
   totals = List[Total]()
-  for e in ?units.items()
+  for e in units
     !totals.push(Total(who: e.key, units: e.value))
   !totals.sort_with(|a, b| a.units > b.units)
   for t in ?totals
@@ -568,7 +569,7 @@ fun report(orders: []Order) -> String
   for o in orders
     (!units).ensure(o.who, 0) += o.qty
   out = String()
-  for e in ?units.items()
+  for e in units
     !out.add(String(e.key, " ", e.value, "\n"))
   out
 

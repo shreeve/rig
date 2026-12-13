@@ -1071561,7 +1071561,7 @@ test "purity-designer-y03 for ix silent", '''
   10 0
   20 1
 '''
-  for i, x in [10, 20]
+  for x, i in [10, 20]
     print(i, x)
 
 test "purity-designer-y05 err identity", "2"

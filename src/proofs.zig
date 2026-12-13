@@ -1608,7 +1608,7 @@ const Pass = struct {
         try body.add(p.a, fact, 0);
     }
 
-    /// What `for x in s` (or `for x, j in s`) gives its body about a
+    /// What `for x in s` (or `for j, x in s`) gives its body about a
     /// counter `c`, for every iteration: `below(c, 1, len(s))` and
     /// `fits(s)`, when
     ///
@@ -2866,7 +2866,7 @@ test "counts: a counter of a `for` over a place has room below its length" {
         \\
         \\fun pairs(xs: ?List[Int], s: ?String) -> Int
         \\  c = 0
-        \\  for x, i in xs
+        \\  for i, x in xs
         \\    if x > i
         \\      c = c + 1
         \\    else if x == 0

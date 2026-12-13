@@ -68,8 +68,8 @@ one repository take turns on its ledger.
 |---|---|---|
 | `loops` | `for x, i in xs` | `for i, x in xs`: the index first |
 
-The `loops` step runs only when named, `--once-steps=loops`, until 0.7
-reads `for i, x`. `--once-steps=off` runs none, and `all` every one.
+Every step runs unless `--once-steps` names others: `--once-steps=off`
+runs none, `all` every one, and `loops` that one.
 
 It prints a line for each place:
 
@@ -102,6 +102,7 @@ script does about it.
 | `=!` | `x =! e`, 0.6's fixed binding | `x = e` (`token.=!`, exact), below |
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
 | `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated; `math.pow(x, y)` of `F32`s, an `F32` | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.pow(Float(x), y)` (`math.pow.float`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
+| Loops: the index first | `for x, i in xs` | `for i, x in xs`, every two-name loop but a `zip`'s, once per file by the ledger (`loops`); `.enumerate()` that ends a `for` source and `?m.items()` in a `for` dropped (`loop.enumerate`, `loop.items`, exact); see [Loops](#loops) |
 | `x = x ?? return` | `x = x ?? return 1` (or `break`, `continue`, `panic`) on an `x` of type `T?`, which left `x` a `T?` | `MANUAL`: `new x = x ?? return 1`, which binds the `T`, as the error says |
 | `http.text` takes an owned `String` | `http.text(s)` of a view, or of a literal, copied | `MANUAL`: `http.text(<s)` or `http.text(+s)`; `http.text(String("hi"))` for a literal, as the error says |
 
@@ -168,3 +169,27 @@ write view, as any local.
 `=!`; write `x = !y` to make a write view of `y`". Any other `=!`
 (`if x =! y`, `x=! 3`), likely a mistyped `!=`, has no exact fix: "Rig
 has no `=!`; a binding is `x = e`, and not equal is `!=`".
+
+## Loops
+
+Two names in a `for` are a key, then its value: `for i, x in xs` binds
+the index first (0.6 wrote `for x, i in xs`). Both are often `Int`, so
+an old loop can still check, reading the index as the element: the
+`loops` step swaps every two-name loop once, by the ledger. A loop over
+a `zip`, `for x, y in xs.zip(ys)`, keeps its order, its names being its
+two items, so a loop whose source holds a `zip` anywhere is left as it
+is and printed MANUAL: check it by hand. The fix loop then makes the
+rest of 0.7's loops, in every file whose loops the step swapped (not
+one it printed UNSEEN or CHANGED):
+
+| 0.6 | 0.7 | Fix |
+|---|---|---|
+| `for x, i in xs.filter(f).enumerate()` | `for i, x in xs.filter(f)` | exact (`loop.enumerate`): a `for` with two names counts any source's items |
+| `xs.enumerate()` inside a chain | the loop | suggestion |
+| `for e in ?m.items()` | `for e in m` | exact (`loop.items`) for a Map or a Set a name or a field holds; a suggestion for a Map with two names, or a table made where it stands |
+
+A `for` walks a Map or a Set itself: `for k, v in m` gives each key and
+value, `for e in m` each entry, and `for x in s` each member. A chain
+over a Map walks its entries (`m.filter(|e| e.value > 1).count()`), and
+with two names any iterator or chain counts: `for n, line in
+s.lines()`.

@@ -1323,29 +1323,40 @@ pub fn rejectIndexed(self: *Checker, e: Sexp, obj_ty: TypeId, idx_ty: TypeId) Er
     return self.t().invalid_id;
 }
 
+/// Whether `ty` is the prelude's `Map` or `HashMap` (`.map`), or its
+/// `Set` or `HashSet` (`.set`): a type of the name that holds its entries
+/// in a hash table. Null for any other type, a view of one among them.
+pub fn hashTable(self: *Checker, ty: TypeId) Error!?enum { map, set } {
+    const pn = switch (self.ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| pn,
+        else => return null,
+    };
+    const sym = sema.symbolAt(self.ctx, pn.sym).*;
+    const is_map = std.mem.eql(u8, sym.name, "Map") or std.mem.eql(u8, sym.name, "HashMap");
+    const is_set = std.mem.eql(u8, sym.name, "Set") or std.mem.eql(u8, sym.name, "HashSet");
+    if (!is_map and !is_set) return null;
+    // Only the prelude's, which hold their entries in a table.
+    const fields = sym.fields orelse return null;
+    const table = (try CompatCheck.findDataField(self.ctx, fields, "t")) orelse return null;
+    const tsym = switch (self.ctx.types.get(table.ty)) {
+        .parameterized_nominal => |tp| tp.sym,
+        else => return null,
+    };
+    if (!sema.isHashTable(self.ctx, tsym)) return null;
+    if (pn.args.len != (if (is_set) @as(usize, 1) else 2)) return null;
+    return if (is_set) .set else .map;
+}
+
 /// The error for `m[k]` on a Map, HashMap, Set, or HashSet, whose
 /// entry is no place (an absent key has none, and an assignment would
 /// hide an insertion), with the form of what the program wrote, built
 /// from its own text. True when reported.
 pub fn hashFix(self: *Checker, e: Sexp, obj_ty: TypeId, idx_ty: TypeId) Error!bool {
     const peeled = sema.unwrapReadAccess(self.ctx, obj_ty);
-    const pn = switch (self.ctx.types.get(peeled)) {
-        .parameterized_nominal => |pn| pn,
-        else => return false,
-    };
+    const kind = (try hashTable(self, peeled)) orelse return false;
+    const is_set = kind == .set;
+    const pn = self.ctx.types.get(peeled).parameterized_nominal;
     const sym = sema.symbolAt(self.ctx, pn.sym).*;
-    const is_map = std.mem.eql(u8, sym.name, "Map") or std.mem.eql(u8, sym.name, "HashMap");
-    const is_set = std.mem.eql(u8, sym.name, "Set") or std.mem.eql(u8, sym.name, "HashSet");
-    if (!is_map and !is_set) return false;
-    // Only the prelude's, which hold their entries in a table.
-    const fields = sym.fields orelse return false;
-    const table = (try CompatCheck.findDataField(self.ctx, fields, "t")) orelse return false;
-    const tsym = switch (self.ctx.types.get(table.ty)) {
-        .parameterized_nominal => |tp| tp.sym,
-        else => return false,
-    };
-    if (!sema.isHashTable(self.ctx, tsym)) return false;
-    if (pn.args.len != (if (is_set) @as(usize, 1) else 2)) return false;
     const key = pn.args[0];
     const object = ir.get(e, .object);
     const index = ir.Index.index(e);

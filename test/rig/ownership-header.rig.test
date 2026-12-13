@@ -1192,7 +1192,7 @@ test "header reads in place", '''
   v: List[Int] = List()
   !v.push(1)
   !v.push(2)
-  for x, i in v
+  for i, x in v
     print(x, i)
   rs: List[*Res] = List()
   !rs.push(*Res(n: 7))

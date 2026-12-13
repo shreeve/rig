@@ -1,0 +1,240 @@
+# `for` with two names: the key first, then the value (SPEC "for"). A
+# List's, an array's, or a slice's key is the index; a Map's is its key;
+# any other source counts its items from 0.
+
+test "the index comes first", '''
+  0 a
+  1 b
+  2 c
+'''
+  xs = ["a", "b", "c"]
+  for i, x in xs
+    print(i, x)
+
+test "a List of owners: the index, then a view of the element", '''
+  0 ada 3
+  1 grace 5
+'''
+  v: List[String] = List()
+  !v.push(String("ada"))
+  !v.push(String("grace"))
+  for i, s in v
+    print(i, s, s.len)
+
+test "a write view of each element, with its index", "[0, 11, 22]"
+  xs = [0, 1, 2]
+  for i, x in !xs
+    x += i * 10
+  print(xs)
+
+test "a Map gives each key and value, in the order put", '''
+  ann 3
+  bo 1
+  cy 2
+'''
+  m = Map[String, Int]()
+  !m.put(String("ann"), 3)
+  !m.put(String("bo"), 1)
+  !m.put(String("cy"), 2)
+  for k, v in m
+    print(k, v)
+
+test "one name on a Map binds each entry", '''
+  a 1
+  b 2
+'''
+  m = Map[String, Int]()
+  !m.put(String("a"), 1)
+  !m.put(String("b"), 2)
+  for e in m
+    print(e.key, e.value)
+
+test "a Map through a view, and a Map field", '''
+  x 1
+  y 2
+  3
+'''
+  obj Tally
+    seen: Map[String, Int]
+
+    fun total(?@) -> Int
+      n = 0
+      for _, v in @seen
+        n += v
+      n
+
+  sub show(m: ?Map[String, Int])
+    for k, v in m
+      print(k, v)
+
+  m = Map[String, Int]()
+  !m.put(String("x"), 1)
+  !m.put(String("y"), 2)
+  show(?m)
+  t = Tally(seen: <m)
+  print(t.total())
+
+test "a HashMap gives each key and value", "6"
+  m = HashMap[Int, Int]()
+  !m.put(1, 2)
+  !m.put(3, 4)
+  n = 0
+  for k, v in m
+    n += k * 0 + v
+  print(n)
+
+test "a Set gives each member, and a count with two names", '''
+  ann
+  bo
+  0 ann
+  1 bo
+'''
+  s = Set[String]()
+  !s.add(String("ann"))
+  !s.add(String("bo"))
+  for x in s
+    print(x)
+  for i, x in s
+    print(i, x)
+
+test "a count on an iterator", '''
+  0 a
+  1 bb
+  2 ccc
+'''
+  for n, w in "a bb ccc".words()
+    print(n, w)
+
+test "a count on an iterator in a place, and one the loop takes", '''
+  0 0
+  1 1
+  0 2
+  1 3
+'''
+  obj Count
+    lo: Int
+    hi: Int
+
+    fun next(!@) -> Int?
+      return none if @lo >= @hi
+      @lo += 1
+      @lo - 1
+
+  c = Count(lo: 0, hi: 4)
+  for i, x in !c
+    print(i, x)
+    break if i == 1
+  for i, x in <c
+    print(i, x)
+
+test "a count on a chain counts the items that reach the loop", '''
+  0 3
+  1 8
+  2 9
+'''
+  xs = List[Int]([3, 1, 8, 9, 2])
+  for i, x in xs.filter(|x| x > 2)
+    print(i, x)
+
+test "a count survives continue", "0 1 2 3"
+  out = List[Int]()
+  for i, _ in "a b c d".words()
+    !out.push(i)
+    continue
+  print(out[0], out[1], out[2], out[3])
+
+test "zip keeps its two names in order", '''
+  1 4
+  2 5
+'''
+  a = [1, 2]
+  b = List[Int]([4, 5, 6])
+  for x, y in a.zip(b)
+    print(x, y)
+
+test "a chain over a Map walks its entries, and over a Set its members", '''
+  2 7
+  bb
+  cc
+  cc
+  1 13
+'''
+  m = Map[String, Int]()
+  !m.put(String("a"), 1)
+  !m.put(String("bb"), 2)
+  !m.put(String("cc"), 5)
+  print(m.filter(|e| e.key.len > 1).count(), ?m.filter(|e| e.value > 1).map(|e| e.value).sum())
+  for e in m.filter(|x| x.value > 1)
+    print(e.key)
+  best = ?m.max_by(|e| e.value) ?? return
+  print(best.key)
+  s = Set[Int]()
+  !s.add(4)
+  !s.add(9)
+  print(s.filter(|x| x > 5).count(), s.sum())
+
+fail "a loop written element first: the hint names the order", "3:15: an index must be an integer; got `Static`; `x` is the index here: Rig writes the index first, `for i, x in xs`"
+  xs = ["a", "b"]
+  for x, i in xs
+    print(x, xs[i])
+
+fail "a range has no key", "1:5: a range has no index binding; the element is already the position (`for i in a..b`)"
+  for i, x in 0..3
+    print(i, x)
+
+fail "a write view of a Map", "2:14: a `for` over a Map reads it: write `for k, v in m`; to change a value, `!m.edit(k)` after the loop, or put the changes in a List first"
+  m = Map[String, Int]()
+  for k, v in !m
+    print(k, v)
+
+fail "a Map made by a call", "3:13: a `for` over a Map walks one a name holds: bind `mk()` to a name first"
+  fun mk() -> Map[String, Int]
+    Map[String, Int]()
+  for k, v in mk()
+    print(k, v)
+
+fail "enumerate is no stage", "2:10: `enumerate` is no stage; a `for` with two names counts any source's items: `for i, x in xs`; a chain that counts is written as its loop"
+  xs = [1, 2]
+  print(xs.enumerate().count())
+
+fail "a count over a Map's items() is no key and value", "`for i, e in m.items()` counts the entries: `for i, e in m` gives each key and value; to count the entries, keep a count in the loop"
+  m = Map[String, Int]()
+  for i, e in ?m.items()
+    print(i, e.key)
+
+fail "enumerate after zip is no count", "2:24: `enumerate` is no stage; after `zip` a `for`'s two names are the pair: keep a count in the loop"
+  xs = [1, 2]
+  for p, i in xs.zip(xs).enumerate()
+    print(p, i)
+
+fail "items() of a Map made in place", "3:10: a `for` walks a Map or a Set itself: bind `mk()` to a name, then write `for e in` it"
+  fun mk() -> Map[String, Int]
+    Map[String, Int]()
+  for e in mk().items()
+    print(e.key)
+
+fail "take on a Map is its own method", "3:9: `take` is a Map's own method, which takes out the entry under a key; for the chain's stage over its entries, write `?m.items().take(...)`"
+  m = Map[Int, Int]()
+  !m.put(2, 3)
+  print(m.take(1).count())
+
+fail "take on a Set is its own method", "3:9: `take` is a Set's own method, which takes out a member; for the chain's stage over its members, write `?s.items().take(...)`"
+  s = Set[Int]()
+  !s.add(2)
+  print(s.take(1).count())
+
+fail "two names over a chain of entries", "4:5: over a chain of entries write one name, `for e in m.filter(|x| x.value > 1)`, and use `e.key` and `e.value`"
+  m = Map[String, Int]()
+  !m.put(String("a"), 1)
+  !m.put(String("b"), 2)
+  for i, e in m.filter(|x| x.value > 1)
+    print(i, e.key)
+
+test "a count over a chain of entries named by items()", '''
+  0 b
+'''
+  m = Map[String, Int]()
+  !m.put(String("a"), 1)
+  !m.put(String("b"), 2)
+  for i, e in ?m.items().filter(|x| x.value > 1)
+    print(i, e.key)
