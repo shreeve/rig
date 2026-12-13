@@ -141,6 +141,9 @@ const At = union(enum) {
 /// `0..s.len`, where a slice's bounds test fails first. `s` is
 /// `any_text` for a boundary of all text, 0, and an own object binding
 /// for one of the text field of its type's `EndsPair` (0.7.1 item 17b).
+/// It takes the text to be UTF-8: text made in `raw`, read by std I/O
+/// (unchecked until 0.8), or embedded (`$embed`) may not be, which a
+/// debug build asserts (`rig.rawTextPanic`).
 const Rune = struct { at: At, s: SymbolId };
 const any_text: SymbolId = std.math.maxInt(SymbolId);
 
@@ -2832,8 +2835,10 @@ const Summaries = struct {
 /// `ends` field's default is `List()`, and neither is `pub` to write, so
 /// no other module writes them or makes a value with them given. A write
 /// whose object's type is not known kills every field of its name. Text
-/// that `raw` code made of bytes that are not UTF-8 is outside this, as
-/// for every other boundary the pass proves (a debug build asserts it).
+/// of bytes that are not UTF-8, made in `raw`, read by std I/O
+/// (`file.read`, `os.args`, unchecked until 0.8), or embedded
+/// (`$embed`), is outside this, as for every other boundary the pass
+/// proves (a debug build asserts it, `rig.rawTextPanic`).
 const EndsPair = struct {
     /// The object's type: its symbol in this module.
     ty: SymbolId,

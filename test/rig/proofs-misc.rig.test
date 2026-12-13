@@ -1780,7 +1780,7 @@ bomb "text slice inside a rune mut", "slice of text at byte 2, inside a rune", r
 
   print(upto("aé"))
 
-bomb "text slice raw bytes proven end", "slice of text at byte 1, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)"
+bomb "text slice raw bytes proven end", "slice of text at byte 1, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`, read by std I/O, or embedded)"
   # A slice end proven a rune boundary meets a byte that continues a
   # rune only in text `raw` code made: debug says so, and where.
 
