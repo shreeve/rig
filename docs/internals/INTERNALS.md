@@ -310,13 +310,22 @@ The reserved words are literal lexer rules in `rig.grammar` ahead of
 the identifier rule (`"if" → if`), so the lexer's DFA classifies them;
 `src/rig.zig` keeps no keyword table and checks token categories. The
 contextual words are a keyword only in one place and a name everywhere
-else. The lexer rewriter decides nine (`Lexer.classifyWord`,
+else. The lexer rewriter decides thirteen (`Lexer.classifyWord`,
 `Lexer.isMatches`): `new` at the start of a statement before a name,
 `obj` at the start of a declaration (after any `pub`) before a name,
 `api` and `add` at the start of a module-level declaration, `inline`
-and `called` there before `fun` or `sub`, `rarely` at the start of a
-statement alone on its line, `of` after a value directly inside `[ ]`
-(`[n of x]`), and `matches` after a value. Each needs the tokens around
+and `called` there before `fun` or `sub`, `rarely`, `raw`, and `pass`
+at the start of a statement alone on its line, not after `=>` (`rarely`
+before another statement of its block, `raw` before the block indented
+below it that is not a chain's `.` line, and `pass` also before a guard
+with no `else`), `test` at the start of
+a module-level declaration before a string, `zig` after `extern` or
+before a string at a statement's start, `of` after a value directly
+inside `[ ]` (`[n of x]`), and `matches` after a value. Words other
+languages reserve and Rig does not (`const`, `async`, `await`, `impl`,
+`trait`) are plain names; a statement that starts with one fails to
+parse and is reported with Rig's spelling (`foreignWord`), as is one
+right before a name the parse fails on (`x = await t`). Each needs the tokens around
 it to be told from a name (`new x = 1`, `obj Point`; but `new = 1`,
 `obj = 5`, `obj.x`). The parser decides the rest, `unique`, `from`,
 `static`, `keeps`, and `once`, by `@keywords` (below). `obj` cannot use `@keywords`: a

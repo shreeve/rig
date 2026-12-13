@@ -1012,9 +1012,9 @@
                                                                ^^^^^^ type
                                                                      ^^ punctuation
 >   raw
-    ^^^ keyword
+  ^^^^^ keyword
 >     pass
-      ^^^^ keyword.control
+  ^^^^^^^^ keyword.control
 >   print(ok, b, y, z, tag == :if)
          ^ punctuation
             ^ punctuation
@@ -1062,16 +1062,9 @@
 > 
 > # Reserved words, keywords though no form uses them yet.
   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment
-> try async await const impl trait when where yield
+> try yield
   ^^^ keyword.control
-      ^^^^^ keyword
-            ^^^^^ keyword.control
-                  ^^^^^ keyword
-                        ^^^^ keyword
-                             ^^^^^ keyword
-                                   ^^^^ keyword
-                                        ^^^^^ keyword
-                                              ^^^^^ keyword.control
+      ^^^^^ keyword.control
 > 
 > # Rejected forms, lexed only so Rig can say why; shown as invalid.
   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment
