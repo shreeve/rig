@@ -792,14 +792,14 @@ fun stamp(z: datetime.ZonedDateTime) -> datetime.Instant
 
 sub main()
   i: dt.Instant = datetime.now()
-  tz = datetime.TimeZone.utc()
+  tz = datetime.TimeZone.utc
   d = dt.today(tz)
   z = i.in_zone(tz)
   read: fun() -> datetime.Instant = dt.now
-  low = datetime.Instant.min()
+  low = datetime.Instant.min
   print(stamp(z) == i, z.instant() == i, d.year() >= 2026, read() >= i, low < i, "datetime.now()")
   # datetime.Instant in a comment stays
-  print(`{dt.Instant.max() > z.instant()} z.instant()`)
+  print(`{dt.Instant.max > z.instant()} z.instant()`)
 EOF
 cat >want-when.rig <<'EOF'
 use std.datetime
@@ -810,14 +810,14 @@ fun stamp(z: datetime.ZonedDateTime) -> datetime.Timestamp
 
 sub main()
   i: dt.Timestamp = datetime.Timestamp.now()
-  tz = datetime.TimeZone.utc()
+  tz = datetime.TimeZone.utc
   d = dt.Date.today(tz)
   z = i.in_zone(tz)
   read: fun() -> datetime.Timestamp = dt.Timestamp.now
-  low = datetime.Timestamp.min()
+  low = datetime.Timestamp.min
   print(stamp(z) == i, z.timestamp() == i, d.year() >= 2026, read() >= i, low < i, "datetime.now()")
   # datetime.Instant in a comment stays
-  print(`{dt.Timestamp.max() > z.timestamp()} z.instant()`)
+  print(`{dt.Timestamp.max > z.timestamp()} z.instant()`)
 EOF
 cat >r6/own.rig <<'EOF'
 use std.datetime
@@ -830,7 +830,7 @@ obj Clock
 
 sub main()
   c = Clock(n: 1)
-  z = datetime.Instant.min().in_zone(datetime.TimeZone.utc())
+  z = datetime.Instant.min.in_zone(datetime.TimeZone.utc)
   print(c.instant(), z.instant())
 EOF
 cat >want-own.rig <<'EOF'
@@ -844,7 +844,7 @@ obj Clock
 
 sub main()
   c = Clock(n: 1)
-  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  z = datetime.Timestamp.min.in_zone(datetime.TimeZone.utc)
   print(c.instant(), z.instant())
 EOF
 cat >r6/variant.rig <<'EOF'
@@ -869,7 +869,7 @@ cat >r6/member.rig <<'EOF'
 use std.datetime.Instant
 
 sub main()
-  print(Instant.min())
+  print(Instant.min)
 EOF
 cat >r6/local.rig <<'EOF'
 use std.datetime
@@ -886,7 +886,7 @@ use std.datetime
 
 sub main()
   t = datetime.now()
-  z = t.in_zone(datetime.TimeZone.utc())
+  z = t.in_zone(datetime.TimeZone.utc)
   a = z.instant() # migrate: keep
   b = z.instant()
   c = max(z.instant(),
@@ -898,7 +898,7 @@ use std.datetime
 
 sub main()
   t = datetime.Timestamp.now()
-  z = t.in_zone(datetime.TimeZone.utc())
+  z = t.in_zone(datetime.TimeZone.utc)
   a = z.instant() # migrate: keep
   b = z.timestamp()
   c = max(z.instant(),
@@ -912,7 +912,7 @@ cat >r6/doc.md <<'EOF'
 use std.datetime
 
 sub main()
-  z = datetime.now().in_zone(datetime.TimeZone.utc())
+  z = datetime.now().in_zone(datetime.TimeZone.utc)
   print(z.instant() == z.instant())
 ```
 EOF
@@ -923,7 +923,7 @@ cat >want-doc.md <<'EOF'
 use std.datetime
 
 sub main()
-  z = datetime.Timestamp.now().in_zone(datetime.TimeZone.utc())
+  z = datetime.Timestamp.now().in_zone(datetime.TimeZone.utc)
   print(z.timestamp() == z.timestamp())
 ```
 EOF
@@ -931,7 +931,7 @@ cat >r6/cases.rig.test <<'EOF'
 use std.datetime
 
 test "today", "true"
-  tz = datetime.TimeZone.utc()
+  tz = datetime.TimeZone.utc
   print(datetime.today(tz) == datetime.now().in_zone(tz).date())
 
 fail "an instant", "2:3: no"
@@ -942,7 +942,7 @@ cat >want-cases.rig.test <<'EOF'
 use std.datetime
 
 test "today", "true"
-  tz = datetime.TimeZone.utc()
+  tz = datetime.TimeZone.utc
   print(datetime.Date.today(tz) == datetime.Timestamp.now().in_zone(tz).date())
 
 fail "an instant", "2:3: no"
@@ -983,34 +983,34 @@ use std.datetime
 
 fun g(z: datetime.ZonedDateTime) -> Bool
   instant = 3
-  print(z.instant() >= datetime.Timestamp.min())
+  print(z.instant() >= datetime.Timestamp.min)
   instant > 2
 
 sub main()
   n = datetime.now()
-    .in_zone(datetime.TimeZone.utc())
+    .in_zone(datetime.TimeZone.utc)
     .instant()
     .unix()
-  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  z = datetime.Timestamp.min.in_zone(datetime.TimeZone.utc)
   print(n.ns() > 0, g(z), [z
-    .instant()][0] == datetime.Timestamp.min())
+    .instant()][0] == datetime.Timestamp.min)
 EOF
 cat >want-chain.rig <<'EOF'
 use std.datetime
 
 fun g(z: datetime.ZonedDateTime) -> Bool
   instant = 3
-  print(z.timestamp() >= datetime.Timestamp.min())
+  print(z.timestamp() >= datetime.Timestamp.min)
   instant > 2
 
 sub main()
   n = datetime.Timestamp.now()
-    .in_zone(datetime.TimeZone.utc())
+    .in_zone(datetime.TimeZone.utc)
     .timestamp()
     .unix()
-  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  z = datetime.Timestamp.min.in_zone(datetime.TimeZone.utc)
   print(n.ns() > 0, g(z), [z
-    .timestamp()][0] == datetime.Timestamp.min())
+    .timestamp()][0] == datetime.Timestamp.min)
 EOF
 cat >r7/events.rig <<'EOF'
 pub enum Event
@@ -1051,23 +1051,23 @@ use std.datetime
 use faraway
 
 test "a zoned time's moment", "true"
-  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
-  print(z.instant() == datetime.Timestamp.min())
+  z = datetime.Timestamp.min.in_zone(datetime.TimeZone.utc)
+  print(z.instant() == datetime.Timestamp.min)
 EOF
 cat >r7/value.rig <<'EOF'
 use std.datetime
 
 sub main()
-  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+  z = datetime.Timestamp.min.in_zone(datetime.TimeZone.utc)
   f = z.instant
-  print(f() == datetime.Timestamp.min())
+  print(f() == datetime.Timestamp.min)
 EOF
 cp r7/value.rig want-value.rig
 out7=$(python3 "$M" --apply r7 2>&1)
 for f in chain variants user value; do
     cmp -s r7/$f.rig want-$f.rig || fail "r7/$f.rig: $(diff r7/$f.rig want-$f.rig)"
 done
-expect_has "$(cat r7/far.rig.test)" "  print(z.timestamp() == datetime.Timestamp.min())" "a call beside a module the run does not hold"
+expect_has "$(cat r7/far.rig.test)" "  print(z.timestamp() == datetime.Timestamp.min)" "a call beside a module the run does not hold"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/\(chain\|variants\|events\|clock\)' <<<"$out7")" "" "no notes on chains, variants, or a local"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/user' <<<"$out7")" "MANUAL r7/user.rig:5: \`.instant()\` is \`.timestamp()\` on std's types, and module \`clock\` (r7/clock.rig) declares an \`instant\` of its own: rename it where the call is std's" "a method of another module of the run"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/far' <<<"$out7")" "CHECK r7/far.rig.test:6: \`.timestamp()\` is std's \`.instant()\` renamed; module \`faraway\` is not among the files migrated, and if it declares an \`instant\` of its own, this call may be its" "a module the run does not hold"
@@ -1111,7 +1111,7 @@ obj Re
   n: Int
 
   fun match(?@, s: Int) -> datetime.ZonedDateTime
-    datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+    datetime.Timestamp.min.in_zone(datetime.TimeZone.utc)
 
 fun same(s: ?String, z: datetime.ZonedDateTime) -> datetime.ZonedDateTime
   z
@@ -1136,7 +1136,7 @@ obj Re
   n: Int
 
   fun match(?@, s: Int) -> datetime.ZonedDateTime
-    datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
+    datetime.Timestamp.min.in_zone(datetime.TimeZone.utc)
 
 fun same(s: ?String, z: datetime.ZonedDateTime) -> datetime.ZonedDateTime
   z

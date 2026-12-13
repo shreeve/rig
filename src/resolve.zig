@@ -4295,11 +4295,14 @@ pub const TypeResolver = struct {
             self.classifySelf(fn_ty)
         else
             .none;
+        const is_constant = node.isKind(.fun) and params == .nil and ir.get(node, .tparams) == .nil;
+        if (is_constant) try self.ctx.constant_names.put(self.ctx.allocator, mname, {});
         try fields.append(self.ctx.allocator, .{
             .name = mname,
             .ty = fn_ty,
             .decl_pos = mpos,
             .is_method = true,
+            .is_constant = is_constant,
             .owner_bounds = owner_bounds,
             .is_pub = is_pub,
             .outside = (node.isKind(.fun) or node.isKind(.sub)) and ir.get(node, .outside) != .nil,

@@ -200,6 +200,13 @@ math.pow.float
 loop.enumerate
 loop.items
 text.format_int
+text.ParseError.overflow
+file.Error.exists
+net.Error.address
+crypto.Forged
+crypto.Error.tag
+x25519.KeyError
+constant.call
 utf8.escape
 utf8.push
 utf8.loop

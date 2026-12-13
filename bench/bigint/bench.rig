@@ -347,7 +347,7 @@ fun measure(f: ?fun(Int) -> Int) -> Float
     n *= 2
     start = time.Stopwatch.start()
     sink +%= f(n)
-  best = Float.inf()
+  best = Float.inf
   for 0..7
     start = time.Stopwatch.start()
     sink +%= f(n)

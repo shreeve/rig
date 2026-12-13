@@ -1246,6 +1246,10 @@ pub const Field = struct {
     payload: ?[]const Field = null,
     /// A method; `ty` is its function type.
     is_method: bool = false,
+    /// A constant of its type, `pub max = Duration(...)` in an `obj`: a
+    /// method with no parameter list (`rig.Parser.typeConstant`), read
+    /// with no call, `Duration.max`, and called where it is read.
+    is_constant: bool = false,
     self_mode: SelfMode = .none,
     /// An enum / error-set variant (not a data field).
     is_variant: bool = false,
@@ -2168,6 +2172,9 @@ pub const Facts = struct {
     /// `E.name` nodes that name a member of an error set `E`, through
     /// its module or an alias.
     error_members: FastMap(NodeKey, void) = .empty,
+    /// `T.name` reading a constant of type `T` (`Field.is_constant`),
+    /// which emit writes as the call of its method.
+    type_constants: FastMap(NodeKey, void) = .empty,
     /// `x == K.name` nodes whose side `K.name` names a variant of `x`'s
     /// enum: a test of which variant `x` holds, comparing no payload.
     member_tests: FastMap(NodeKey, void) = .empty,
@@ -4577,6 +4584,10 @@ pub const SemContext = struct {
     frame_owners: std.ArrayList(FrameOwner) = .empty,
     /// Every call, in the order the walk met them, with its owner.
     frame_calls: std.ArrayList(FrameCall) = .empty,
+    /// The names of the constants this module's objects declare
+    /// (`Field.is_constant`): a read `T.name` of another name is no
+    /// constant's (`typecheck.callConstants`).
+    constant_names: std.StringHashMapUnmanaged(void) = .empty,
     /// A call (`exprKey`) -> its index in `frame_calls` (`ownerOf`).
     call_index: FastMap(u64, u32) = .empty,
     /// A call (`exprKey`) -> what it reaches (`callTargetOf`).
@@ -4798,6 +4809,7 @@ pub const SemContext = struct {
         self.inline_calls.deinit(self.allocator);
         self.frame_owners.deinit(self.allocator);
         self.frame_calls.deinit(self.allocator);
+        self.constant_names.deinit(self.allocator);
         self.call_index.deinit(self.allocator);
         self.call_targets.deinit(self.allocator);
         self.large_frames.deinit(self.allocator);
@@ -4935,6 +4947,22 @@ pub const SemContext = struct {
             return true;
         }
         return false;
+    }
+
+    /// An error at `pos` about `call`, a constant of a type called as a
+    /// function (`Float.nan()`), whose exact fix, of `row`, deletes what
+    /// follows `callee` in it: the check goes on as the constant read,
+    /// so the fix is resolved.
+    pub fn errDropCall(self: *SemContext, pos: u32, row: *const fixits.Row, call: Sexp, callee: Sexp, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.err(pos, fmt, args);
+        if (self.diagnostics.items.len <= n) return;
+        const a = self.arena.allocator();
+        const fix = try a.create(diag.Fix);
+        const edits = try a.alloc(diag.Edit, 1);
+        edits[0] = .{ .start = self.span(callee).end, .end = self.span(call).end, .text = "" };
+        fix.* = .{ .rule = row.id, .kind = .exact, .resolved = true, .edits = edits };
+        self.diagnostics.items[n].fix = fix;
     }
 
     /// `errFix` of a row that writes its node again (`fixits.Shape.rewrite`),
@@ -5915,6 +5943,10 @@ pub const SemContext = struct {
 
     pub fn isErrorMember(self: *const SemContext, node: Sexp) bool {
         return self.facts.error_members.contains(nodeKey(node) orelse return false);
+    }
+
+    pub fn isTypeConstant(self: *const SemContext, node: Sexp) bool {
+        return self.facts.type_constants.contains(nodeKey(node) orelse return false);
     }
 
     /// Whether `e` names an error member, `E.name` or `E.name(fields)`,
@@ -7115,6 +7147,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try recordCellObjects(&ctx);
     timing.stop(opts.timing, .resolve, t0);
     t0 = timing.start(opts.timing);
+    try typecheck.callConstants(&ctx, tree);
     try typecheck.checkModule(&ctx, tree, module_scope);
     try typecheck.recordFrameOwners(&ctx, tree);
     try checkUnreadLocals(&ctx, tree);

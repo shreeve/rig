@@ -9,7 +9,7 @@ const rig = @import("../runtime.zig");
 
 const ParseError = error{
     @"std.text.ParseError.invalid",
-    @"std.text.ParseError.overflow",
+    @"std.text.ParseError.range",
 };
 
 // `find`, `find_last`, and `count` are, in a build with signal
@@ -623,7 +623,7 @@ fn parseLong(digits: []const u8, base: u64, negative: bool) ParseError!i64 {
         acc = next[0];
     }
     const limit: u64 = if (negative) 1 << 63 else std.math.maxInt(i64);
-    if (over or acc > limit) return error.@"std.text.ParseError.overflow";
+    if (over or acc > limit) return error.@"std.text.ParseError.range";
     return if (negative) @bitCast(0 -% acc) else @bitCast(acc);
 }
 
@@ -633,6 +633,6 @@ pub fn parse_float(s: []const u8) ParseError!f64 {
     if (std.mem.findScalar(u8, rest, '_') != null) return error.@"std.text.ParseError.invalid";
     if (rest.len >= 2 and rest[0] == '0' and (rest[1] == 'x' or rest[1] == 'X')) return error.@"std.text.ParseError.invalid";
     const x = std.fmt.parseFloat(f64, s) catch return error.@"std.text.ParseError.invalid";
-    if (std.math.isInf(x) and std.ascii.toLower(rest[0]) != 'i') return error.@"std.text.ParseError.overflow";
+    if (std.math.isInf(x) and std.ascii.toLower(rest[0]) != 'i') return error.@"std.text.ParseError.range";
     return x;
 }

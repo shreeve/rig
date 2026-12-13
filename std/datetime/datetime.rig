@@ -33,11 +33,9 @@ pub obj DateTime: Eq + Ord + Hash + Print
 
   # The first and the last date and time: -9999-01-01T00:00 and
   # 9999-12-31T23:59:59.999999999.
-  pub fun min() -> DateTime
-    DateTime(on: Date.min(), at: Time.min())
+  pub min = DateTime(on: Date.min, at: Time.min)
 
-  pub fun max() -> DateTime
-    DateTime(on: Date.max(), at: Time.max())
+  pub max = DateTime(on: Date.max, at: Time.max)
 
   # The date, and the time of day.
   pub fun date(?@) -> Date
@@ -167,7 +165,7 @@ pub obj DateTime: Eq + Ord + Hash + Print
   # runs. Fails with `Error.invalid` exactly where `format` would
   # not compile.
   pub fun try_format(?@, pattern: ?String) -> String!
-    formatted(pattern, HAS_DATE + HAS_TIME, @on, @at, Timestamp.min(), TimeZone.utc(), 0, "")!
+    formatted(pattern, HAS_DATE + HAS_TIME, @on, @at, Timestamp.min, TimeZone.utc, 0, "")!
 
   sub print(?@, out: !Printer)
     print_date(!out, @on)
