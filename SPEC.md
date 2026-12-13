@@ -5607,7 +5607,7 @@ A binding at module level is a constant, `name = value` or
 compile time: a literal, `.variant`, a constant, a compile-time
 function's value (`TABLE = squares[16]`,
 [§16](#compile-time-functions)), or operators, ternaries
-(`a if c else b`), and array literals over them. Every function, type, and constant in the module
+(`a if c else b`), array literals, and plain-data objects over them. Every function, type, and constant in the module
 reads it, wherever it is declared; nothing can reassign or move it,
 and a local or parameter may not reuse its name (`new` shadows it on
 purpose).
@@ -5638,6 +5638,55 @@ sub main()
 
 ```output
 10 5 high true
+```
+
+A **table** is a constant of plain-data objects
+([Kinds of value](#kinds-of-value)): an object built from constants,
+`Item(weight: 1, value: 1)`, or `.(...)` where its type is known (an
+annotation such as `[_]Item`, or a field's type), and arrays, fields,
+and ternaries of them, other constants among them, this module's or
+another's. It is a compile-time value, held in the program's read-only
+data and never built as the program runs: `for it in ITEMS`,
+`ITEMS[i].value`, and `?ITEMS[..]` read it where it is. An object that
+owns memory, views it, holds a handle, or is unique is rejected, naming
+the field that makes it so; so is an optional of an object that names
+its none (`NodeId?`), which is laid out as the program runs. A spread
+(`..base`) and a field given by a call are no compile-time values.
+
+```rig
+obj Item
+  weight: Int
+  value: Int
+
+ITEMS: [_]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4), .(weight: 4, value: 5)]
+LIGHT = Item(weight: 0, value: 2)
+
+fun value_of(items: []Item) -> Int
+  total = 0
+  for it in items
+    total += it.value
+  total
+
+sub main()
+  print(value_of(?ITEMS[..]), ITEMS[2].weight, LIGHT.value)
+```
+
+```output
+10 4 2
+```
+
+```rig reject
+obj User
+  name: String
+
+ADMIN = User(name: "root")
+
+sub main()
+  print(ADMIN.name)
+```
+
+```error
+an object in a module constant must be plain data, known at compile time, and field `name` of `User` is a `String`, which owns memory: make the value in a function
 ```
 
 Constants are folded in the order they name each other, and the

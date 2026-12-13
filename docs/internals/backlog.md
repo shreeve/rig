@@ -6,15 +6,6 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
 [HANDOFF](../../HANDOFF.md), and the areas that need care in
 [weak-spots](weak-spots.md).
 
-- Module constants that hold plain-data objects: `ITEMS: [_]Item =
-  [.(weight: 1, value: 1), ...]` and `ORIGIN = Point(x: 0, y: 0)` are
-  rejected today ("a module-level constant needs a value known at compile
-  time"), though Zig takes a comptime struct or array of structs as it is.
-  The change: let `isConstExpr` take a constructor (named or `.(...)`) of
-  an object whose fields are all plain data, given constants, with
-  cteval folding its fields; then `[_]T` composes with it, and a fixed
-  table lives in read-only data rather than being copied onto the stack.
-  Probes: the panel's i and j (array-tables design, 2026-12-09).
 - `List([...])` of owning elements: `List([Named(name: String("a"))])`
   is rejected ("`List(...)` copies plain data"), though a literal is a
   value made where it stands, whose elements could be moved into the
