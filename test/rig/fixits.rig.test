@@ -549,9 +549,11 @@ fix "HashMap.entry", "v = !m.ensure(1, 2)"
 
 # std.math
 
-# `powf` took Floats, so its Int arguments were Floats: each is made one.
-fix "math.powf", "print(math.pow(Float(2), Float(-1)))", resolved: false, prints: "0.5"
-  print(math.powf(2, -1))
+# `powf` took Floats, and `pow` takes them: a literal stays as written,
+# and any other argument is made a Float, as it already was.
+fix "math.powf", "print(math.pow(Float(x), -1))", resolved: false, prints: "0.5"
+  x = 2.0
+  print(math.powf(x, -1))
 
 fix "math.max", "print(max(1, 2))"
   print(math.max(1, 2))
@@ -588,6 +590,17 @@ fix "math.ln", "l = math.log(1.0)"
   l = math.ln(1.0)
   f: Float = l
   print(f)
+
+# `math.pow` takes Floats; Ints get both powers named.
+fix "math.pow.int", "print(n.pow(k))", prints: "8"
+  n = 2
+  k = 3
+  print(math.pow(n, k))
+
+# An integer's `pow` of a negative literal is a fraction.
+fix "int.pow.negative", "print(math.pow(2, -1))", prints: "0.5"
+  # The fraction is math.pow's.
+  print(2.pow(-1))
 
 # std.bigint
 
@@ -961,7 +974,7 @@ fix "token.||.fallback", "n = a ?? 0"
   n = a || 0
   print(n)
 
-fix "token.**", "n = 2 * 2 * 2"
+fix "token.**", "n = 2.pow(3)"
   n = 2 ** 3
   print(n)
 

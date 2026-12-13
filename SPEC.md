@@ -334,7 +334,11 @@ A number's own value has methods too: `x.abs()` is `x` without its
 sign, of a signed integer type or a float (a float's `-0.0` gives `0.0`;
 an integer type's minimum panics), and a float's `f.floor()`,
 `f.ceil()`, and `f.trunc()` are the whole numbers below it, above it,
-and toward zero, each of self's type.
+and toward zero, each of self's type. `n.pow(k)` is integer `n` to the
+power `k`, an integer of any type, exact and of `n`'s type: it panics
+on overflow as `*` does, and on a negative `k`, which has no integer
+answer (a negative literal `k` is rejected). A fraction is a Float's,
+`math.pow(x, y)` of std.math, which takes Floats; Rig has no `**`.
 `Float.nan()` and `Float.inf()` (also `F32.nan()`, `F32.inf()`) are the
 NaN and the positive infinity; `-Float.inf()` is the negative one.
 `f.fraction()` and `f.exponent()` are what C, Python, and Go call
@@ -354,6 +358,7 @@ sub main()
   print(y.bits(), F32.from_bits(0x3FC00000))
   print(x.fraction(), x.exponent(), Float.inf(), -F32.inf(), Float.nan() != Float.nan())
   print((-7).abs(), (-x).abs(), (-2.5).floor(), x.ceil(), (-2.5).trunc())
+  print(2.pow(10), (-3).pow(3), U8(2).pow(7))
 ```
 
 ```output
@@ -362,6 +367,7 @@ sub main()
 1069547520 1.5
 0.75 1 inf -inf true
 7 1.5 -3.0 2.0 -2.0
+1024 -27 128
 ```
 
 ```rig reject

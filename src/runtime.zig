@@ -4992,6 +4992,25 @@ pub inline fn abs(x: anytype) @TypeOf(x) {
     return if (v < 0) -v else v;
 }
 
+/// `n.pow(k)`: `base` to the power `power`, exact, by squaring, whose
+/// `*` panics on overflow as Rig's does; a negative `power`, which has
+/// no integer answer, panics. Not inline, so a constant overflow panics
+/// at run time, as `*`'s does, and not at compile time.
+pub fn powInt(base: anytype, power: anytype) @TypeOf(base) {
+    if (comptime @typeInfo(@TypeOf(power)).int.signedness == .signed) {
+        if (power < 0) @panic("pow: the power is negative; `math.pow(Float(n), Float(k))` gives the fraction");
+    }
+    var result: @TypeOf(base) = 1;
+    var b = base;
+    var e = power;
+    while (e > 0) {
+        if (e & 1 == 1) result *= b;
+        e >>= 1;
+        if (e > 0) b *= b;
+    }
+    return result;
+}
+
 /// `x.fraction()`: the fraction of `frexp`, in [0.5, 1) in magnitude.
 pub fn frexpFraction(x: anytype) @TypeOf(x) {
     return std.math.frexp(x).significand;

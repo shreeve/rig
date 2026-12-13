@@ -89,3 +89,24 @@ It exits 0 when every program checks and nothing is left, 1 when any
 line but an edit or a `CHECK` is, 2 on a usage error, and 3 when it
 fails or is stopped; the ledger then already holds every file a step
 changed.
+
+## `math.pow` takes Floats; an integer's power is `n.pow(k)`
+
+`math.pow(base: Float, power: Float) -> Float` is a Float's power, with
+C's answers, and an integer literal is a Float there:
+`math.pow(2, -1)` is 0.5 (0.6 gave 0), and `math.pow(2, 10)` is
+`1024.0`. An integer's exact power is its own method, with no `use`:
+`n.pow(k)`, of `n`'s type, which panics on overflow and on a negative
+`k`.
+
+| 0.6 | 0.7 |
+|---|---|
+| `math.pow(n, k)` of Ints | `n.pow(k)`, or `math.pow(Float(n), Float(k))`: the error names both (a suggestion, `math.pow.int`) |
+| `math.pow(2, 10)`, an `Int` 1024 | `2.pow(10)`; `math.pow(2, 10)` still checks, and is the Float `1024.0` |
+| `n.pow(-1)` | rejected: `math.pow(Float(n), -1)` (a suggestion, `int.pow.negative`) |
+| `math.powf(x, y)` | `math.pow(x, y)`, exact; an argument not visibly a Float is written `Float(x)` |
+| `2 ** 3` | `2.pow(3)`, or `math.pow(x, y)` of floats (a suggestion, `token.**`) |
+
+`math.pow` of two integer literals still checks, so the script cannot
+find it: search for `pow(` with literal arguments where an `Int` was
+meant.

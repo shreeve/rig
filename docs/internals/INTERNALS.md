@@ -1779,7 +1779,7 @@ instead of re-deriving it by name:
 | `instanceOf(node)` | for a bracket list of compile-time arguments: the generic type's instance (`List[Int]`), or a function's arguments |
 | `get(.ct_calls, node)` | for a compile-time call, `(ct_call cap 8)`: the value the checker computed and its type (`cteval.Result`), none in a compile-time function's body ([Compile-time functions](#compile-time-functions)) |
 | `calleeOf(call)`, `ctArgsOf(call)` | a call's callee without its bracket list (`f` for `f[3](x)`, `Wrap` for `Wrap[Int](v: 3)`), and its compile-time arguments |
-| `elemCallOf(callee)` | for a call of a built-in element method (`!dst.copy(src)`, `!s.fill(v)`, `!s.swap(i, j)`, `b.read[T, e](at)`, `!b.write[T, e](at, v)`): which one, and for `read` and `write` the number type `T` (or vector of numbers); the bracket list is recorded as compile-time arguments (`instanceOf`). Also the methods of an integer's bits (`x.not()`, `x.count_ones()`) and of a vector (`Simd[T, n].splat(x)`, `m.bits()`, `m.select(a, b)`, ...), and the functions of a number type or a plain enum (`I32.wrap(x)`, `Status.from_int(n)`, `Color.from_text(word)`) |
+| `elemCallOf(callee)` | for a call of a built-in element method (`!dst.copy(src)`, `!s.fill(v)`, `!s.swap(i, j)`, `b.read[T, e](at)`, `!b.write[T, e](at, v)`): which one, and for `read` and `write` the number type `T` (or vector of numbers); the bracket list is recorded as compile-time arguments (`instanceOf`). Also a number's own (`x.abs()`, `f.floor()`, `n.pow(k)`, whose `num` is `n`'s type and `elem` `k`'s), the methods of an integer's bits (`x.not()`, `x.count_ones()`) and of a vector (`Simd[T, n].splat(x)`, `m.bits()`, `m.select(a, b)`, ...), and the functions of a number type or a plain enum (`I32.wrap(x)`, `Status.from_int(n)`, `Color.from_text(word)`) |
 | `builtinCallOf(callee)` | for a call of a built-in type's method that emit lowers on its own (`sema.BuiltinCall`): `x.is_empty()` of a built-in length, a Cell-held List's `push`, `pop`, `clear`, `keep`, and `get`, a task set's `wait_first`, `get` of an array, a slice, or a `?String`, and a Cell's `set`, `swap`, `compare_swap`, `add`, and `sub`, recorded where typecheck resolves each, so emit matches no method name |
 | `builtinOf(call)` | for a call of a built-in function, not hidden by a declaration, which one it names (`sema.Builtin`): `print`, `warn`, a conversion to a number type named by its built-in name (`I32(x)`), or `swap`, with whether it exchanges two places or puts a value in one (`sema.SwapCall`, by `sema.swapsTwoPlaces`; `swapCallOf`). Decided where typecheck checks the call, and read by storage, the ownership checker, the oracle, and emit, so no later pass asks a callee's text |
 | `splatOf(node)` | for a scalar operand of a lane-wise operator or of `select`: the vector type it stands for, every lane its value; emit writes it `@as(V, @splat(x))` ([Vectors](#vectors)) |
@@ -3102,7 +3102,7 @@ An **exact** row keeps the meaning, so a script may apply its fix. Its
 `shape` says how the fix is made: `rename`, the old leaf renamed to the
 new; `rewrite`, the node written again from a template of its self and
 arguments (`x.unwrap()` to `x ?? panic("unwrap")`, `n.to_string()` to
-`String(n)`, `math.powf(2, -1)` to `math.pow(Float(2), Float(-1))`), by
+`String(n)`, `math.powf(x, -1)` to `math.pow(Float(x), -1)`), by
 `SemContext.errRewrite` over the node the site passes; or
 `insert_use`, a `use` of the module added after the file's last `use`
 (`text.count(s, x)` with no `use std.text`), or, in a file with none,
@@ -3118,7 +3118,9 @@ but spaces and closing parentheses after the self's own node there (a
 comment before a leading-dot call), or a sigil on the call
 (`?p.unwrap()`), the fix is a suggestion. A self in parentheses goes
 into a template's parentheses without them: `(<q).to_string()` gives
-`String(<q)`. A template that binds more loosely than a call (`??`,
+`String(<q)`. A template's `{float0}` and `{float1}` are an argument
+where a Float goes: as written when it is a number literal, negated or
+not, or a `Float(...)`, and in `Float(...)` otherwise. A template that binds more loosely than a call (`??`,
 `==`) is parenthesized unless the code on each side of it takes any
 value there (`sema.needsParens`): `print(x.unwrap())` gives
 `print(x ?? panic("unwrap"))`, and `x.unwrap() + 1` gives

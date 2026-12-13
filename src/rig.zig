@@ -1209,7 +1209,7 @@ pub const Lexer = struct {
                 .and_operator => "`&&` is not a Rig operator; use `and`",
                 .or_operator => "`||` is not a Rig operator; use `or`, or `??` for an optional's fallback",
                 .or_fallback => "`||` is not a Rig operator; a fallback value for an optional is written with `??`: `x ?? 0`",
-                .power_operator => "`**` is not a Rig operator",
+                .power_operator => "`**` is not a Rig operator; an integer's exact power is `n.pow(k)`, and a Float's `math.pow(x, y)`",
                 .increment => "Rig has no `++`; write `x += 1`",
                 .decrement => "Rig has no `--`; write `x -= 1`",
                 .slash_comment => "comments start with `#`; Rig has no `//` or `/* */` comments",

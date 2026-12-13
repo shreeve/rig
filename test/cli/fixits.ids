@@ -187,3 +187,5 @@ name.text
 habit.map_index
 habit.negative_index
 habit.tuple_index
+math.pow.int
+int.pow.negative

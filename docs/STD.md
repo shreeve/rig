@@ -60,10 +60,9 @@ never read as the library's.
 ## std.math
 
 Number helpers, written in Rig. Like the operators, they panic on
-overflow. `pow` is generic: each call is checked for its
-type, as any generic call is. A number's magnitude and a float's whole
-parts are the number's own methods, with no `use`: `x.abs()`,
-`x.floor()`, `x.ceil()`, and `x.trunc()` (below). The larger and the smaller of two values,
+overflow. A number's magnitude, an integer's exact power, and a float's
+whole parts are the number's own methods, with no `use`: `x.abs()`,
+`n.pow(k)`, `x.floor()`, `x.ceil()`, and `x.trunc()` (below). The larger and the smaller of two values,
 and a value held between bounds, are the built-in functions `max(a, b)`,
 `min(a, b)`, and `clamp(x, lo, hi)`, which need no `use`
 ([SPEC](../SPEC.md#max-min-and-clamp)).
@@ -71,7 +70,6 @@ and a value held between bounds, are the built-in functions `max(a, b)`,
 | Function | Result |
 |---|---|
 | `gcd(a: Int, b: Int) -> Int` | the greatest common divisor, never negative; `gcd(0, 0)` is 0; panics when `a` or `b` is `Int.min` |
-| `pow[T: Copy + Num](base: T, power: T) -> T` | `base` to the power `power`, for any number type. An integer's is found by squaring and panics on overflow as `*` does; a negative `power` gives 1 divided by `base` to the power `-power`, truncated as `/` truncates: 1 for `base` 1, 1 or -1 for `base` -1, and 0 for any other but 0, which panics as dividing by 0 does. A float's is Zig's `std.math.pow`, below |
 | `mod(a: Int, b: Int) -> Int` | the floored remainder, with the sign of `b`; panics when `b` is 0 |
 | `pi`, `e` | the Float constants |
 
@@ -82,7 +80,7 @@ sub main()
   print((-7).abs(), (-0.5).abs(), clamp(15, 0, 10), clamp(-3, 0, 10))
   print(min(4, 2), 1.5.max(2.5), min("pear", "fig"))
   print(math.gcd(-12, 18), math.gcd(0, 0))
-  print(math.pow(3, 4), math.pow(2, -1), math.pow(-1, -3))
+  print(3.pow(4), (-2).pow(3), math.pow(2, -1), math.pow(2, 10))
   print(-7 % 3, math.mod(-7, 3), math.mod(7, -3))
   print(math.pi > 3.14, math.e < 2.72)
 ```
@@ -91,7 +89,7 @@ sub main()
 7 0.5 10 0
 2 2.5 fig
 6 0
-81 0 -1
+81 -8 0.5 1024.0
 -1 2 -2
 true true
 ```
@@ -102,11 +100,12 @@ no `Ord`: `x.min(y)` and `x.max(y)`, where a NaN loses to a number, as
 it does in the built-ins `min(a, b)` and `max(a, b)`, `x.clamp(lo,
 hi)`, and `x.total_order(?y)`, IEEE 754's total order, which places
 every float, NaN too ([SPEC](../SPEC.md#floats-in-order)). A number's
-magnitude, a float's whole parts, and its bits are its own methods:
+magnitude, an integer's exact power, a float's whole parts, and its bits are its own methods:
 
 | Method | Result |
 |---|---|
 | `x.abs()` | `x` without its sign, of a signed integer type or a float: a float's `-0.0` gives `0.0` and a NaN stays one; an integer type's minimum (`Int.min`) panics, its magnitude past the type's range |
+| `n.pow(k)` | of an integer: `n` to the power `k`, exact, of `n`'s type, found by squaring; `k` is an integer of any type. It panics on overflow as `*` does, and on a negative `k`, which has no integer answer: a negative literal `k` is rejected where it is written, and `math.pow(Float(n), Float(k))` gives the fraction |
 | `x.floor()`, `x.ceil()` | of a float: the largest whole number not above `x`, and the smallest not below it |
 | `x.trunc()` | of a float: `x` rounded toward zero, keeping its sign (`(-0.5).trunc()` is `-0.0`) |
 | `x.bits()` | of a float: its IEEE 754 bits, a `U64` (a `U32` for an `F32`); `Float.from_bits(u)` reads them back |
@@ -123,7 +122,7 @@ negative number) is NaN, which equals nothing, itself included.
 | `log(x: Float) -> Float` | the natural logarithm |
 | `log2(x: Float) -> Float` | the base-2 logarithm |
 | `sin(x: Float) -> Float`, `cos(x: Float) -> Float` | the sine and cosine of `x` radians |
-| `pow(x, y)` of floats | `x` to the power `y`, by Zig's `std.math.pow`, with C's answers for zeros, infinities, and NaN: 1 for a `y` of 0, even for a NaN `x`; an infinity for a zero `x` and a negative `y`. Elsewhere it can differ from C's `pow` in the last digits |
+| `pow(base: Float, power: Float) -> Float` | `base` to the power `power`, by Zig's `std.math.pow`, with C's answers for zeros, infinities, and NaN: 1 for a `power` of 0, even for a NaN `base`; an infinity for a zero `base` and a negative `power`; NaN for a negative `base` and a `power` with a fraction. Elsewhere it can differ from C's `pow` in the last digits. An integer literal is a Float here, so `pow(2, -1)` is 0.5; an `Int` is not, and the error names `n.pow(k)`, the exact power, and `pow(Float(n), Float(k))` |
 
 ```rig
 use std.math

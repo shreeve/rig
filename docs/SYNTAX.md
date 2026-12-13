@@ -616,7 +616,8 @@ written in parentheses, `not (a == b)`, never `not a == b`, which
 could read as `(not a) == b` ([SPEC §5](../SPEC.md#operators)). `not a
 and b` is `(not a) and b`. `as` binds tighter than `and`, in a condition that
 binds ([§10](#conditions-that-bind)). There is no `&&`, `||`, `**`,
-`++`, or `--`, and prefix `!` makes a write view, never "not". The bitwise
+`++`, or `--`, and prefix `!` makes a write view, never "not". A power
+is the method `n.pow(k)` of an integer, or `math.pow(x, y)` of floats. The bitwise
 complement of an integer is the method `x.not()`, and the counts of its bits
 are the methods `x.leading_zeros()`, `x.trailing_zeros()`, and `x.count_ones()`;
 `x.swap_bytes()` reverses its bytes. What each
