@@ -892,8 +892,8 @@ pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, metho
 /// byte gets a suggestion.
 fn pushedByte(self: *Checker, callee: Sexp, arg: Sexp) Error!void {
     // The standard library writes text a byte at a time where it keeps
-    // it UTF-8, as its Zig does.
-    if (self.ctx.is_std) return;
+    // it UTF-8, as its Zig does; inside `raw`, text may hold any byte.
+    if (self.ctx.is_std or self.raw_depth > 0) return;
     const row = comptime fixits.byId("utf8.push");
     const name = ir.Member.name(callee);
     const a = self.ctx.arena.allocator();
@@ -984,7 +984,7 @@ pub fn pushWide(self: *Checker, callee: Sexp, b: Sexp, pos: u32, args: []const S
         return false;
     }
     try ViewCheck.checkExpr(self, args[0], num);
-    if (one_byte and keep == null and !self.ctx.is_std) {
+    if (one_byte and keep == null and !self.ctx.is_std and self.raw_depth == 0) {
         const row = comptime fixits.byId("utf8.push");
         try self.ctx.errAtEdits(ir.Member.name(callee), row, &.{}, "`push[{s}]` gives a String a byte{s}: {s}", .{ try self.tyName(num), row.says, try pushHelp(self, callee) });
         return false;

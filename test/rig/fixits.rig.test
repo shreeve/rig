@@ -1067,3 +1067,8 @@ fix "utf8.loop", "for c in s.chars()"
   s = "ab"
   for c in s
     print(c)
+
+fix "utf8.extern", "extern fun abs(n: I32) -> I32"
+  extern fun abs(n: I32) -> ?String
+  sub main()
+    print(1)

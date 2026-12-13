@@ -643,6 +643,7 @@ pub const rows = [_]Row{
     // walks chars or runes, or a `[]U8` view for bytes.
     .{ .id = "utf8.escape", .kind = .exact, .site = .computed, .shape = .edit, .says = "; write its runes" },
     .{ .id = "utf8.push", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a String is text" },
+    .{ .id = "utf8.extern", .kind = .suggestion, .site = .computed, .says = ", and text from C would be bytes no one checked: a String is made of bytes only by `String.from_utf8`" },
     .{ .id = "utf8.loop", .kind = .suggestion, .site = .computed, .says = "; walk its chars, `for c in {self}.chars()`, or its runes, `for r in {self}.runes()`; for its bytes, give it where a `[]U8` goes, or index it, `{self}[i]`" },
 };
 

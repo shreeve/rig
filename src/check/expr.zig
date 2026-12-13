@@ -114,7 +114,8 @@ fn escapes(self: *Checker, leaf: Sexp, text: bool) Error!void {
             try self.err(pos + @as(u32, @intCast(i)), "invalid escape `\\{s}` in a string; the escapes are `\\n`, `\\r`, `\\t`, `\\\\`, `\\'`, `\\\"`, `\\xNN`, and `\\u{{N}}`", .{after});
             return;
         }
-        if (text and c == 'x' and hexByte(s[i + 2 ..][0..2]) >= 0x80) {
+        // Inside `raw`, the checker's boundary, text may hold any byte.
+        if (text and c == 'x' and self.raw_depth == 0 and hexByte(s[i + 2 ..][0..2]) >= 0x80) {
             // The loop's step moves past the run's last escape.
             i = try byteEscapes(self, s, pos, i) - 1;
             continue;
