@@ -819,6 +819,7 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         else => {},
     }
 
+    self.killRewraps(name);
     if (!is_decl and kind == .default and type_node == .nil) try rewrapsOptional(self, name, declared, target, rhs);
 
     const saved_pending = self.expect.pending;
