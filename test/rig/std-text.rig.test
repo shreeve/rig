@@ -45,38 +45,41 @@ test "text bytes", '''
   # (`utf8.is_valid`), and `order`, which orders text by its bytes as `<` does.
 
   sub classes(s: ?String)
-    for b in s
-      print(b, b.is_ascii_digit(), b.is_ascii_alpha(), b.is_ascii_space(), b.ascii_upper(), b.ascii_lower())
+    raw
+      for b in s
+        print(b, b.is_ascii_digit(), b.is_ascii_alpha(), b.is_ascii_space(), b.ascii_upper(), b.ascii_lower())
 
   fun digits(s: ?String) -> Int
-    n = 0
-    for b in s
-      if b.is_ascii_digit()
-        n += 1
-    n
+    raw
+      n = 0
+      for b in s
+        if b.is_ascii_digit()
+          n += 1
+      n
 
-  # "0", "9", "/", ":", "a", "z", "A", "Z", "@", "[", "`", "{"
-  classes("09/:azAZ@[`{")
-  # space, tab, line feed, vertical tab, form feed, carriage return, and
-  # the bytes either side of them
-  classes(" \t\n\x0b\x0c\r\x08\x0e\x1f!")
-  # the two bytes of "é", and 0xff
-  classes("é\xff")
-  print(digits("a1b22c333"), U8(81).ascii_lower().ascii_upper(), U8.max.ascii_lower())
+  raw
+    # "0", "9", "/", ":", "a", "z", "A", "Z", "@", "[", "`", "{"
+    classes("09/:azAZ@[`{")
+    # space, tab, line feed, vertical tab, form feed, carriage return, and
+    # the bytes either side of them
+    classes(" \t\n\x0b\x0c\r\x08\x0e\x1f!")
+    # the two bytes of "é", and 0xff
+    classes("é\xff")
+    print(digits("a1b22c333"), U8(81).ascii_lower().ascii_upper(), U8.max.ascii_lower())
 
-  ok = "h\xc3\xa9!"
-  print(utf8.is_valid(ok), utf8.is_valid("h\xc3("), utf8.is_valid(""), utf8.is_valid("\xe2\x82"), utf8.is_valid("\xe2\x82\xac"))
-  print(utf8.is_valid(ok[1..3]), utf8.is_valid(ok[2..]))
-  print(utf8.is_valid("\xff"))
+    ok = "h\u{e9}!"
+    print(utf8.is_valid(ok), utf8.is_valid("h\xc3("), utf8.is_valid(""), utf8.is_valid("\xe2\x82"), utf8.is_valid("\u{20ac}"))
+    print(utf8.is_valid(ok[1..3]), utf8.is_valid(ok[2..]))
+    print(utf8.is_valid("\xff"))
 
-  print("a".order("b"), "b".order("a"), "ab".order("ab"), "".order(""))
-  print("ab".order("abc"), "abc".order("ab"), "".order("a"), "Z".order("a"), "é".order("z"))
-  for pair in [["pear", "fig"], ["fig", "fig"], ["a", "ab"]]
-    print((pair[0].order(?pair[1]) == .less) == (pair[0] < pair[1]))
+    print("a".order("b"), "b".order("a"), "ab".order("ab"), "".order(""))
+    print("ab".order("abc"), "abc".order("ab"), "".order("a"), "Z".order("a"), "é".order("z"))
+    for pair in [["pear", "fig"], ["fig", "fig"], ["a", "ab"]]
+      print((pair[0].order(?pair[1]) == .less) == (pair[0] < pair[1]))
 
-  names = ["pear", "Fig", "apple", "fig", ""]
-  !names.sort_with(|a, b| a.order(?b) == .less)
-  print(names)
+    names = ["pear", "Fig", "apple", "fig", ""]
+    !names.sort_with(|a, b| a.order(?b) == .less)
+    print(names)
 
 fail "text bytes is rejected", "3:10: integer value `300` does not fit in `U8` (0..255)", "4:11: type `Int` has no method `is_ascii_digit`", errors: 2
   # A byte's methods are a `U8`'s, and neither 300 nor an `Int` is one.
@@ -194,50 +197,51 @@ test "text chars", release: true, '''
       !out.add(text.first_chars(s, n).len, "/", text.last_chars(s, n).len)
     print(out)
 
-  show("a", "a")
-  show("e-acute", "\u{e9}")
-  show("e+combining", "e\u{301}")
-  show("wave+tone", "\u{1f44b}\u{1f3fd}")
-  show("family", "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}")
+  raw
+    show("a", "a")
+    show("e-acute", "\u{e9}")
+    show("e+combining", "e\u{301}")
+    show("wave+tone", "\u{1f44b}\u{1f3fd}")
+    show("family", "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}")
 
-  show("crlf", "\r\n")
-  show("lfcr", "\n\r")
-  show("cr cr lf", "\r\r\n")
-  show("flags", "\u{1f1fa}\u{1f1f8}\u{1f1eb}\u{1f1f7}\u{1f1ef}")
-  show("hangul", "\u{1100}\u{1161}\u{11a8}\u{ac00}\u{11a8}")
-  show("devanagari", "\u{915}\u{94d}\u{937}\u{93f}")
-  show("empty", "")
+    show("crlf", "\r\n")
+    show("lfcr", "\n\r")
+    show("cr cr lf", "\r\r\n")
+    show("flags", "\u{1f1fa}\u{1f1f8}\u{1f1eb}\u{1f1f7}\u{1f1ef}")
+    show("hangul", "\u{1100}\u{1161}\u{11a8}\u{ac00}\u{11a8}")
+    show("devanagari", "\u{915}\u{94d}\u{937}\u{93f}")
+    show("empty", "")
 
-  # Each byte that is not UTF-8 is one char, and a combining mark joins
-  # it as it would any other rune.
-  show("bad", "\xff\xc3\xe2\x82")
-  show("bad+mark", "\xff\u{301}a")
-  show("cut", "\u{e9}\xa9")
+    # Each byte that is not UTF-8 is one char, and a combining mark joins
+    # it as it would any other rune.
+    show("bad", "\xff\xc3\xe2\x82")
+    show("bad+mark", "\xff\u{301}a")
+    show("cut", "\u{e9}\xa9")
 
-  mixed = "a\u{e9}e\u{301}\r\n\u{1f44b}\u{1f3fd}\xff\u{1f1fa}\u{1f1f8}z"
-  show("mixed", mixed)
-  boundaries(mixed)
-  ends(mixed)
-  ends("")
-  ends("\xe2\x82\xff")
-  print("[", text.first_chars("h\u{e9}llo", 0), "]", text.first_chars("h\u{e9}llo", 9), "[", text.last_chars("h\u{e9}llo", 0), "]", text.last_chars("h\u{e9}llo", 9))
-  print(text.first_chars("\xff\xfe", 1).len, text.last_chars("\xff\xfe", 1).len, text.first_chars("e\u{301}\xff", 1).len)
+    mixed = "a\u{e9}e\u{301}\r\n\u{1f44b}\u{1f3fd}\xff\u{1f1fa}\u{1f1f8}z"
+    show("mixed", mixed)
+    boundaries(mixed)
+    ends(mixed)
+    ends("")
+    ends("\xe2\x82\xff")
+    print("[", text.first_chars("h\u{e9}llo", 0), "]", text.first_chars("h\u{e9}llo", 9), "[", text.last_chars("h\u{e9}llo", 0), "]", text.last_chars("h\u{e9}llo", 9))
+    print(text.first_chars("\xff\xfe", 1).len, text.last_chars("\xff\xfe", 1).len, text.first_chars("e\u{301}\xff", 1).len)
 
-  # Cutting at a byte limit without breaking a char.
-  s = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} and more"
-  print(s[..text.char_boundary(s, 12)].len, s[..text.char_boundary(s, 20)])
+    # Cutting at a byte limit without breaking a char.
+    s = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} and more"
+    print(s[..text.char_boundary(s, 12)].len, s[..text.char_boundary(s, 20)])
 
-  # ASCII that ends the text where a block of 32 bytes ends.
-  a64 = repeat("ab\r\n", 16)
-  print(a64.char_count(), text.first_chars(a64, 48).len, text.first_chars(a64, 99).len, ?a64[1..].char_count())
+    # ASCII that ends the text where a block of 32 bytes ends.
+    a64 = repeat("ab\r\n", 16)
+    print(a64.char_count(), text.first_chars(a64, 48).len, text.first_chars(a64, 99).len, ?a64[1..].char_count())
 
-  # A char is a part of the String it came from.
-  owned = String("ab\u{e9}")
-  n = 0
-  it = ?owned.chars()
-  for c in !it
-    n += c.len
-  print(n == owned.len, owned.char_count())
+    # A char is a part of the String it came from.
+    owned = String("ab\u{e9}")
+    n = 0
+    it = ?owned.chars()
+    for c in !it
+      n += c.len
+    print(n == owned.len, owned.char_count())
 
 test "text char break", '''
   |x |x |xx |xxx |xx |xxx |xxx |xx|x |x|x |x|xx
@@ -308,38 +312,39 @@ test "text class end", release: true, '''
     print("mask", mask, "len", s.len, "at", i, "got", got, "want", want)
     1
 
-  t = classes()
-  bad = 0
-  masks: [11]U8 = [1, 2, 4, 8, 16, 32, 64, 128, 0x81, 0x5A, 0xFF]
-  for mask in masks
-    # The last byte below 0xFF in `mask`'s class, and the last outside it.
-    inside: U8 = 0xFF
-    outside: U8 = 0
-    for b in 1..255
-      if t[b] & mask != 0
-        inside = U8(b)
-      else
-        outside = U8(b)
-    for run in 0..41
-      for tail in 0..3
-        s = String()
-        for j in 0..run
-          !s.push(0xFF if j % 3 == 0 else inside)
-        !s.push(outside)
-        for _ in 0..tail
-          !s.push(inside)
-        for i in 0..s.len + 1
-          bad += differs(s, i, t, mask)
-    for b in 0..256
-      if t[b] & mask != 0
-        s = String()
-        for _ in 0..37
-          !s.push(U8(b))
-        bad += differs(s, 0, t, mask) + differs(s, 18, t, mask) + differs(s, s.len, t, mask)
-  s = "abc\x00def"
-  print(text.class_end(s, 0, t, 0xFF), text.class_end(s, 4, t, 0xFF), text.class_end(s, s.len, t, 0xFF))
-  print(text.class_end("\xff\xff\x00", 0, t, 0x80), text.class_end("\xff\xff", 1, t, 0x01), text.class_end("", 0, t, 1))
-  print(bad, "differ")
+  raw
+    t = classes()
+    bad = 0
+    masks: [11]U8 = [1, 2, 4, 8, 16, 32, 64, 128, 0x81, 0x5A, 0xFF]
+    for mask in masks
+      # The last byte below 0xFF in `mask`'s class, and the last outside it.
+      inside: U8 = 0xFF
+      outside: U8 = 0
+      for b in 1..255
+        if t[b] & mask != 0
+          inside = U8(b)
+        else
+          outside = U8(b)
+      for run in 0..41
+        for tail in 0..3
+          s = String()
+          for j in 0..run
+            !s.push(0xFF if j % 3 == 0 else inside)
+          !s.push(outside)
+          for _ in 0..tail
+            !s.push(inside)
+          for i in 0..s.len + 1
+            bad += differs(s, i, t, mask)
+      for b in 0..256
+        if t[b] & mask != 0
+          s = String()
+          for _ in 0..37
+            !s.push(U8(b))
+          bad += differs(s, 0, t, mask) + differs(s, 18, t, mask) + differs(s, s.len, t, mask)
+    s = "abc\x00def"
+    print(text.class_end(s, 0, t, 0xFF), text.class_end(s, 4, t, 0xFF), text.class_end(s, s.len, t, 0xFF))
+    print(text.class_end("\xff\xff\x00", 0, t, 0x80), text.class_end("\xff\xff", 1, t, 0x01), text.class_end("", 0, t, 1))
+    print(bad, "differ")
 
 bomb "text class end outside", "index out of bounds", prints: "2 2", release: true
   # std.text's `class_end` panics at an `i` outside 0 to `s.len`, as
@@ -361,29 +366,30 @@ test "text edit distance", '''
   3
   0 true
 '''
-  # `edit_distance` is Levenshtein distance over runes, with a scratch row
-  # the caller owns and an early exit when the distance passes `max`.
+  raw
+    # `edit_distance` is Levenshtein distance over runes, with a scratch row
+    # the caller owns and an early exit when the distance passes `max`.
 
-  row: List[Int] = List()
-  print(text.edit_distance("kitten", "sitting", !row), text.edit_distance("", "abc", !row))
-  print(text.edit_distance("\u{e9}a", "ea", !row), text.edit_distance("kitten", "sitting", !row, max: 2))
-  print(text.edit_distance("", "", !row), text.edit_distance("abc", "", !row), text.edit_distance("abc", "abc", !row))
-  print(text.edit_distance("\xff", "a", !row), text.edit_distance("\u{20ac}\u{20ac}", "\u{20ac}", !row))
-  print(text.edit_distance("flaw", "lawn", !row), text.edit_distance("lawn", "flaw", !row))
-  print(text.edit_distance("\xff", "\xfe", !row), text.edit_distance("\xff", "\xff", !row))
-  print(text.edit_distance("\xc0\x80", "\xc1\x81", !row), text.edit_distance("\xe2\x82", "\xe2\x83", !row))
-  print(text.edit_distance("\xed\xa0\x80", "x", !row))
-  words = ["", "a", "ab", "ba", "abc", "kitten", "sitting", "saturday", "sunday", "\u{e9}t\u{e9}", "ete"]
-  bad = 0
-  for a in words
-    for b in words
-      full = text.edit_distance(a, b, !row)
-      for max in 0..9
-        got = text.edit_distance(a, b, !row, max: max)
-        want = full if full <= max else max + 1
-        bad += 1 if got != want else 0
-      bad += 1 if full != text.edit_distance(b, a, !row) else 0
-  print(bad, row.len > 0)
+    row: List[Int] = List()
+    print(text.edit_distance("kitten", "sitting", !row), text.edit_distance("", "abc", !row))
+    print(text.edit_distance("\u{e9}a", "ea", !row), text.edit_distance("kitten", "sitting", !row, max: 2))
+    print(text.edit_distance("", "", !row), text.edit_distance("abc", "", !row), text.edit_distance("abc", "abc", !row))
+    print(text.edit_distance("\xff", "a", !row), text.edit_distance("\u{20ac}\u{20ac}", "\u{20ac}", !row))
+    print(text.edit_distance("flaw", "lawn", !row), text.edit_distance("lawn", "flaw", !row))
+    print(text.edit_distance("\xff", "\xfe", !row), text.edit_distance("\xff", "\xff", !row))
+    print(text.edit_distance("\xc0\x80", "\xc1\x81", !row), text.edit_distance("\xe2\x82", "\xe2\x83", !row))
+    print(text.edit_distance("\xed\xa0\x80", "x", !row))
+    words = ["", "a", "ab", "ba", "abc", "kitten", "sitting", "saturday", "sunday", "\u{e9}t\u{e9}", "ete"]
+    bad = 0
+    for a in words
+      for b in words
+        full = text.edit_distance(a, b, !row)
+        for max in 0..9
+          got = text.edit_distance(a, b, !row, max: max)
+          want = full if full <= max else max + 1
+          bad += 1 if got != want else 0
+        bad += 1 if full != text.edit_distance(b, a, !row) else 0
+    print(bad, row.len > 0)
 
 test "text find every place", release: true, '''
   0 none 0 1 none
@@ -445,24 +451,26 @@ test "text find every place", release: true, '''
     1
 
   fun needle(k: Int) -> String
-    pat = String()
-    for j in 0..k
-      !pat.push(U8(0x41 + j % 7))
-    pat
+    raw
+      pat = String()
+      for j in 0..k
+        !pat.push(U8(0x41 + j % 7))
+      pat
 
   # The needle at `p` in a text of `n` bytes of `.`, after a near miss
   # ending at `p - 1`.
   fun planted(pat: ?String, n: Int, p: Int) -> String
-    s = String()
-    for j in 0..n
-      if p >= 0 and j >= p and j < p + pat.len
-        !s.push(pat[j - p])
-      else if p >= 0 and j < p and j >= p - pat.len
-        q = j - (p - pat.len)
-        !s.push(pat[q] if q == 0 or q == pat.len - 1 else 0x7A)
-      else
-        !s.push(0x2E)
-    s
+    raw
+      s = String()
+      for j in 0..n
+        if p >= 0 and j >= p and j < p + pat.len
+          !s.push(pat[j - p])
+        else if p >= 0 and j < p and j >= p - pat.len
+          q = j - (p - pat.len)
+          !s.push(pat[q] if q == 0 or q == pat.len - 1 else 0x7A)
+        else
+          !s.add(".")
+      s
 
   fun sweep() -> Int
     bad = 0
@@ -474,42 +482,44 @@ test "text find every place", release: true, '''
     bad
 
   fun random(rnd: !Rand) -> Int
-    bad = 0
-    for _ in 0..3000
-      n = (!rnd).next() % 101
-      s = String()
-      for _ in 0..n
-        !s.push(U8(0x61 + (!rnd).next() % 2))
-      k = 1 + (!rnd).next() % 12
-      pat = String()
-      for _ in 0..k
-        !pat.push(U8(0x61 + (!rnd).next() % 2))
-      bad += differs(?s, ?pat)
-    bad
+    raw
+      bad = 0
+      for _ in 0..3000
+        n = (!rnd).next() % 101
+        s = String()
+        for _ in 0..n
+          !s.push(U8(0x61 + (!rnd).next() % 2))
+        k = 1 + (!rnd).next() % 12
+        pat = String()
+        for _ in 0..k
+          !pat.push(U8(0x61 + (!rnd).next() % 2))
+        bad += differs(?s, ?pat)
+      bad
 
   # A long text of common bytes with the needle's rare bytes scattered
   # in it, and the needle at every place near its end; its `x` is the
   # text's only one, a needle of one byte found past the first 4 KiB.
   fun long_text() -> Int
-    bad = 0
-    pat = "e Qe; zxe"
-    for p in 69980..69992
-      s = String()
-      for j in 0..70000
-        if j >= p and j < p + pat.len
-          !s.push(pat[j - p])
-        else if j % 97 == 0
-          !s.push(0x51)
-        else if j % 89 == 0
-          !s.push(0x7A)
-        else
-          !s.push(0x65 if j % 3 == 0 else 0x20)
-      bad += differs(?s, pat)
-      bad += differs(?s, "Qe; z")
-      bad += differs(?s, "e Qe; zxe!")
-      bad += differs(?s, "x")
-      bad += differs(?s, "#")
-    bad
+    raw
+      bad = 0
+      pat = "e Qe; zxe"
+      for p in 69980..69992
+        s = String()
+        for j in 0..70000
+          if j >= p and j < p + pat.len
+            !s.push(pat[j - p])
+          else if j % 97 == 0
+            !s.add("Q")
+          else if j % 89 == 0
+            !s.add("z")
+          else
+            !s.push(0x65 if j % 3 == 0 else 0x20)
+        bad += differs(?s, pat)
+        bad += differs(?s, "Qe; z")
+        bad += differs(?s, "e Qe; zxe!")
+        bad += differs(?s, "x")
+        bad += differs(?s, "#")
+      bad
 
   print("".index_of(""), "".index_of("a"), "abc".index_of(""), text.count("abc", "abc"), "abc".index_of("abcd"))
   print("0123456789abcdefg".index_of("defg"), "0123456789abcdefg".index_of("d"), "0123456789abcdefg".index_of("defh"))
@@ -541,25 +551,28 @@ test "text find any", release: true, '''
 
   # The first index from `i` whose byte is in `set`, or -1.
   fun plain(s: ?String, set: ?String, i: Int) -> Int
-    for j in i..s.len
-      for b in set
-        return j if s[j] == b
-    -1
+    raw
+      for j in i..s.len
+        for b in set
+          return j if s[j] == b
+      -1
 
   fun in_set(set: ?String, c: U8) -> Bool
-    for b in set
-      return true if b == c
-    false
+    raw
+      for b in set
+        return true if b == c
+      false
 
   # The bytes that fill a text around its matches: each set byte plus 1
   # that is not in the set, or `a`.
   fun fillers(set: ?String) -> String
-    out = String()
-    for b in set
-      c = U8((Int(b) + 1) & 0xFF)
-      !out.push(c) if not in_set(set, c)
-    !out.push(0x61) if out.len == 0
-    out
+    raw
+      out = String()
+      for b in set
+        c = U8((Int(b) + 1) & 0xFF)
+        !out.push(c) if not in_set(set, c)
+      !out.add("a") if out.len == 0
+      out
 
   fun differs[set: ?String](s: ?String, i: Int) -> Int
     got = text.find_any[set](s, i) ?? -1
@@ -572,67 +585,70 @@ test "text find any", release: true, '''
   # `i`; a second match follows the first, so a test that reads past the
   # first is caught.
   fun sweep[set: ?String]() -> Int
-    bad = 0
-    owned = fillers(set)
-    fill = ?owned[..]
-    for n in 0..81
-      for p in -1..n
-        s = String()
-        for j in 0..n
-          if set.len > 0 and (j == p or j == p + 3)
-            !s.push(set[j % set.len])
-          else
-            !s.push(fill[j % fill.len])
-        for i in 0..n + 1
-          bad += differs[set](s, i)
-    bad
+    raw
+      bad = 0
+      owned = fillers(set)
+      fill = ?owned[..]
+      for n in 0..81
+        for p in -1..n
+          s = String()
+          for j in 0..n
+            if set.len > 0 and (j == p or j == p + 3)
+              !s.push(set[j % set.len])
+            else
+              !s.push(fill[j % fill.len])
+          for i in 0..n + 1
+            bad += differs[set](s, i)
+      bad
 
   # Random texts of 0 to 100 bytes, each byte a set byte one time in 16,
   # and every `i`.
   fun random[set: ?String](rnd: !Rand) -> Int
-    bad = 0
-    owned = fillers(set)
-    fill = ?owned[..]
-    for _ in 0..300
-      n = (!rnd).next() % 101
-      s = String()
-      for _ in 0..n
-        v = (!rnd).next()
-        if set.len > 0 and v % 16 == 0
-          !s.push(set[(v >> 4) % set.len])
-        else if v % 16 == 1
-          !s.push(U8((v >> 4) & 0xFF))
-        else
-          !s.push(fill[(v >> 4) % fill.len])
-      for i in 0..n + 1
-        bad += differs[set](s, i)
-    bad
+    raw
+      bad = 0
+      owned = fillers(set)
+      fill = ?owned[..]
+      for _ in 0..300
+        n = (!rnd).next() % 101
+        s = String()
+        for _ in 0..n
+          v = (!rnd).next()
+          if set.len > 0 and v % 16 == 0
+            !s.push(set[(v >> 4) % set.len])
+          else if v % 16 == 1
+            !s.push(U8((v >> 4) & 0xFF))
+          else
+            !s.push(fill[(v >> 4) % fill.len])
+        for i in 0..n + 1
+          bad += differs[set](s, i)
+      bad
 
   fun all[set: ?String](rnd: !Rand) -> Int
     sweep[set]() + random[set](!rnd)
 
-  rnd = Rand(x: 7)
-  bad = 0
-  bad += all[""](!rnd)
-  bad += all["\""](!rnd)
-  bad += all["\"\\"](!rnd)
-  bad += all["\n\r\xe2"](!rnd)
-  bad += all["\"\\\n\r"](!rnd)
-  bad += all["<>&\"'"](!rnd)
-  bad += all["<>&\"'\n"](!rnd)
-  bad += all["<>&\"'\n\r"](!rnd)
-  bad += all["<>&\"'\n\r\t"](!rnd)
-  bad += all["<>&\"'\n\r\x00{}[]\xff~"](!rnd)
-  bad += all["\x00"](!rnd)
-  bad += all["\xff"](!rnd)
-  bad += all["\x00\xff"](!rnd)
-  bad += all["\x01\x00"](!rnd)
-  bad += all["aa"](!rnd)
-  bad += all["xyxyx"](!rnd)
-  s = "say \"hi\" \\ then"
-  print(text.find_any["\"\\"](s, 0) ?? -1, text.find_any["\"\\"](s, 5) ?? -1, text.find_any["\"\\"](s, 8) ?? -1, text.find_any["\"\\"](s, s.len) ?? -1)
-  print(text.find_any[""](s, 3) ?? -1, text.find_any["z"](s, 0) ?? -1, text.find_any["\x00"]("", 0) ?? -1)
-  print(bad, "differ")
+  raw
+    rnd = Rand(x: 7)
+    bad = 0
+    bad += all[""](!rnd)
+    bad += all["\""](!rnd)
+    bad += all["\"\\"](!rnd)
+    bad += all["\n\r\xe2"](!rnd)
+    bad += all["\"\\\n\r"](!rnd)
+    bad += all["<>&\"'"](!rnd)
+    bad += all["<>&\"'\n"](!rnd)
+    bad += all["<>&\"'\n\r"](!rnd)
+    bad += all["<>&\"'\n\r\t"](!rnd)
+    bad += all["<>&\"'\n\r\x00{}[]\xff~"](!rnd)
+    bad += all["\x00"](!rnd)
+    bad += all["\xff"](!rnd)
+    bad += all["\x00\xff"](!rnd)
+    bad += all["\x01\x00"](!rnd)
+    bad += all["aa"](!rnd)
+    bad += all["xyxyx"](!rnd)
+    s = "say \"hi\" \\ then"
+    print(text.find_any["\"\\"](s, 0) ?? -1, text.find_any["\"\\"](s, 5) ?? -1, text.find_any["\"\\"](s, 8) ?? -1, text.find_any["\"\\"](s, s.len) ?? -1)
+    print(text.find_any[""](s, 3) ?? -1, text.find_any["z"](s, 0) ?? -1, text.find_any["\x00"]("", 0) ?? -1)
+    print(bad, "differ")
 
 bomb "text find any negative", "index out of bounds", prints: "0", release: true
   # std.text's `find_any` panics at a negative `i`, as indexing does.
@@ -1158,20 +1174,21 @@ test "text replace", '''
   true true
   true 7
 '''
-  # std.text's replace and replace_first: no match, overlapping
-  # candidates (found from the left, without overlaps), `old` equal to
-  # `new`, `old` longer than `s`, and an empty `old` over ASCII,
-  # multibyte, and invalid UTF-8, where each bad byte is one rune, also
-  # a sequence cut short at the very end.
-  print("hello".replace("x", "X"), "aaa".replace("aa", "b"), "aaaa".replace("aa", "b"), "banana".replace("an", "an"), "ab".replace("abc", "x"))
-  print("abc".replace("", "-"), "".replace("", "-"), String("[", "".replace("x", "-"), "]"), "☺é".replace("", "|"))
-  bad = "a\xff\xe0\xa0b".replace("", "|")
-  print(bad == "|a|\xff|\xe0|\xa0|b|", bad.len)
-  print("a.b.c".replace(".", "::"), "a::b::c".replace("::", "."), "banana".replace("a", ""), "abcab".replace("ab", "X"), "héllo wörld".replace("ö", "o"))
-  print("banana".replace_first("a", "<>"), "hello".replace_first("x", "X"), "abc".replace_first("", "-"), "".replace_first("", "-"), String("[", "".replace_first("x", "-"), "]"), "aaa".replace_first("aa", "b"), "ab".replace_first("abc", "x"))
-  print("a\xffb".replace_first("\xff", "é") == "aéb", "\xff\xff".replace("\xff", "") == "")
-  cut = "a\xe2\x82".replace("", "|")
-  print(cut == "|a|\xe2|\x82|", cut.len)
+  raw
+    # std.text's replace and replace_first: no match, overlapping
+    # candidates (found from the left, without overlaps), `old` equal to
+    # `new`, `old` longer than `s`, and an empty `old` over ASCII,
+    # multibyte, and invalid UTF-8, where each bad byte is one rune, also
+    # a sequence cut short at the very end.
+    print("hello".replace("x", "X"), "aaa".replace("aa", "b"), "aaaa".replace("aa", "b"), "banana".replace("an", "an"), "ab".replace("abc", "x"))
+    print("abc".replace("", "-"), "".replace("", "-"), String("[", "".replace("x", "-"), "]"), "☺é".replace("", "|"))
+    bad = "a\xff\xe0\xa0b".replace("", "|")
+    print(bad == "|a|\xff|\xe0|\xa0|b|", bad.len)
+    print("a.b.c".replace(".", "::"), "a::b::c".replace("::", "."), "banana".replace("a", ""), "abcab".replace("ab", "X"), "héllo wörld".replace("ö", "o"))
+    print("banana".replace_first("a", "<>"), "hello".replace_first("x", "X"), "abc".replace_first("", "-"), "".replace_first("", "-"), String("[", "".replace_first("x", "-"), "]"), "aaa".replace_first("aa", "b"), "ab".replace_first("abc", "x"))
+    print("a\xffb".replace_first("\xff", "é") == "aéb", "\xff\xff".replace("\xff", "") == "")
+    cut = "a\xe2\x82".replace("", "|")
+    print(cut == "|a|\xe2|\x82|", cut.len)
 
 test "text case", '''
   HELLO, WORLD! 123 _-~ hello, world! 123 _-~
@@ -1180,14 +1197,15 @@ test "text case", '''
   [] []
   true true
 '''
-  # Text's ascii_upper and ascii_lower: ASCII letters change, and
-  # digits, punctuation, the bytes beside the letters, multibyte text,
-  # and bytes that are not UTF-8 stay as they are.
-  print("Hello, World! 123 _-~".ascii_upper(), "Hello, World! 123 _-~".ascii_lower())
-  print("`az{@AZ[".ascii_upper(), "`az{@AZ[".ascii_lower())
-  print("héllo ÀÉ ☺".ascii_upper(), "HÉLLO àé ☺".ascii_lower())
-  print(String("[", "".ascii_upper(), "] [", "".ascii_lower(), "]"))
-  print("a\xff\xc3b".ascii_upper() == "A\xff\xc3B", "A\xff\xc3B".ascii_lower() == "a\xff\xc3b")
+  raw
+    # Text's ascii_upper and ascii_lower: ASCII letters change, and
+    # digits, punctuation, the bytes beside the letters, multibyte text,
+    # and bytes that are not UTF-8 stay as they are.
+    print("Hello, World! 123 _-~".ascii_upper(), "Hello, World! 123 _-~".ascii_lower())
+    print("`az{@AZ[".ascii_upper(), "`az{@AZ[".ascii_lower())
+    print("héllo ÀÉ ☺".ascii_upper(), "HÉLLO àé ☺".ascii_lower())
+    print(String("[", "".ascii_upper(), "] [", "".ascii_lower(), "]"))
+    print("a\xff\xc3b".ascii_upper() == "A\xff\xc3B", "A\xff\xc3B".ascii_lower() == "a\xff\xc3b")
 
 test "text's index, case, join, and rune methods", '''
   1 4 none 0 6 4
@@ -1203,29 +1221,30 @@ test "text's index, case, join, and rune methods", '''
   fun last(t: ?String) -> Int?
     t.last_index_of("bc")
 
-  s = String("abcabc")
-  print(s.index_of("bc"), last(s), "abc".index_of("x"), "".index_of(""), s.last_index_of(""), s.last_index_of("b"))
-  b: U8 = 'a'
-  print("Hi, É!".ascii_upper(), "Hi, É!".ascii_lower(), b.ascii_upper(), U8(65).ascii_lower(), U8(55).is_ascii_digit(), b.is_ascii_space(), U8(9).is_ascii_space(), U8(48).is_ascii_alpha())
-  xs = List[String]()
-  !xs.push(String("a"))
-  !xs.push(String("b"))
-  none_ = List[?String]()
-  print(xs.join(", "), ["x", "y"].join("-"), [1, 2].join("+"), String("[", none_.join(","), "]"), ?xs[..2].join("|"))
-  out = String()
-  !out.append_rune(97)
-  !out.append_rune(0x263A)
-  !out.append_rune(0xE9)
-  rs = List[Int]()
-  for r in ?out.runes()
-    !rs.push(r)
-  bad = List[Int]()
-  odd = String("\xffb")
-  !odd.append_rune(-1)
-  for r in ?odd.runes()
-    !bad.push(r)
-  print(out, out.char_count(), rs, bad)
-  print(odd.len == 5)
+  raw
+    s = String("abcabc")
+    print(s.index_of("bc"), last(s), "abc".index_of("x"), "".index_of(""), s.last_index_of(""), s.last_index_of("b"))
+    b: U8 = 'a'
+    print("Hi, É!".ascii_upper(), "Hi, É!".ascii_lower(), b.ascii_upper(), U8(65).ascii_lower(), U8(55).is_ascii_digit(), b.is_ascii_space(), U8(9).is_ascii_space(), U8(48).is_ascii_alpha())
+    xs = List[String]()
+    !xs.push(String("a"))
+    !xs.push(String("b"))
+    none_ = List[?String]()
+    print(xs.join(", "), ["x", "y"].join("-"), [1, 2].join("+"), String("[", none_.join(","), "]"), ?xs[..2].join("|"))
+    out = String()
+    !out.append_rune(97)
+    !out.append_rune(0x263A)
+    !out.append_rune(0xE9)
+    rs = List[Int]()
+    for r in ?out.runes()
+      !rs.push(r)
+    bad = List[Int]()
+    odd = String("\xffb")
+    !odd.append_rune(-1)
+    for r in ?odd.runes()
+      !bad.push(r)
+    print(out, out.char_count(), rs, bad)
+    print(odd.len == 5)
 
 test "a write view's text methods read it", '''
   true a 1 1+2

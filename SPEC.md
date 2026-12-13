@@ -6721,8 +6721,8 @@ hello
 GREETING = $embed("greeting.txt")
 
 fun first_line(s: Static) -> Static
-  for i, b in s
-    return s[0..i] if b == 10
+  for i in 0..s.len
+    return s[0..i] if s[i] == 10
   s
 
 sub main()

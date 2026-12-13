@@ -1161,7 +1161,8 @@ pub fn sharedLoopElement(self: *Checker, source: Sexp, inner_source: Sexp, walke
 /// A `for` over text, rejected (0.7 item 17): its bytes are no text's
 /// parts, and a reader may expect its chars. The suggestion names
 /// both walks and the bytes' (`utf8.loop`). (The standard library
-/// walks bytes where it means bytes, as its Zig does.)
+/// walks bytes where it means bytes, as its Zig does, and so may code
+/// inside `raw`, the checker's boundary.)
 fn textLoop(self: *Checker, inner_source: Sexp) Error!TypeId {
     const row = comptime fixits.byId("utf8.loop");
     const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(inner_source));
@@ -1253,14 +1254,14 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
             }
             return switch (self.ctx.types.get(peeled)) {
                 .slice => |sl| try loopElement(self, .read, sl.elem),
-                else => if (self.ctx.is_std) try ViewCheck.byteType(self) else try textLoop(self, inner_source),
+                else => if (self.ctx.is_std or self.raw_depth > 0) try ViewCheck.byteType(self) else try textLoop(self, inner_source),
             };
         },
         else => {},
     }
     // `for b in ?t` would walk the bytes of the `?String` `?t` makes.
     if (mode == .read and CompatCheck.stringOrBoxed(self.ctx, peeled) == self.t().string_id) {
-        if (!self.ctx.is_std) return textLoop(self, inner_source);
+        if (!self.ctx.is_std and self.raw_depth == 0) return textLoop(self, inner_source);
         if (!StmtCheck.placeOf(self, source).named()) try ViewCheck.viewTemp(self, source);
         return ViewCheck.byteType(self);
     }

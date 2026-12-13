@@ -96,8 +96,8 @@ string literal is one.
 ```rig
 fun shout(s: ?String) -> String
   out = String()
-  for b in s
-    !out.push(b.ascii_upper())
+  for c in s.chars()
+    !out.add(c.ascii_upper())
   out
 
 sub main()
@@ -117,8 +117,8 @@ n=42 ok=true 12
 
 `String(a, b, ...)` builds a String from any values, written as `print`
 writes them, with no separators. `!name.add(...)` appends the same way,
-and the `!` marks the change, as it does everywhere. `!out.push(b)`
-appends one byte. `shout` takes a `?String`, so it reads `name` without
+and the `!` marks the change, as it does everywhere. `for c in s.chars()`
+walks the text a char at a time. `shout` takes a `?String`, so it reads `name` without
 copying it, and a literal or a `String` both fit. It returns a `String`
 because it built text of its own, and the owner of the result frees it.
 
@@ -340,8 +340,9 @@ sub main()
     print(r, utf8.len(r))
   d = utf8.rune_at(s, 1)
   print(d.rune, d.size, utf8.rune_at(s, 1 + d.size).size)
-  bad = "a\xffb"
-  print(utf8.is_valid(s), utf8.is_valid(bad), utf8.rune_count(bad), utf8.rune_at(bad, 1).rune)
+  raw
+    bad = "a\xffb"
+    print(utf8.is_valid(s), utf8.is_valid(bad), utf8.rune_count(bad), utf8.rune_at(bad, 1).rune)
 ```
 
 ```output
@@ -357,7 +358,8 @@ a `Decoded`, which holds the `rune` and the `size` in bytes it took.
 Add the size to `i` to step to the next one. Invalid input never stops
 a reader: the stray `\xff` reads as U+FFFD (65533), one byte wide, so a
 loop moves past it. `utf8.is_valid` asks whether the text is well
-formed.
+formed. Text in Rig is UTF-8, and only a `raw` block may write bytes
+that are not, as `bad` does here to show what a reader does with them.
 
 Facts about one rune live in `std.unicode`:
 
@@ -419,12 +421,13 @@ that is not part of a word into a space, and splits on white space:
 ```rig
 fun fold(s: ?String) -> String
   out = String()
-  for b in s
+  for c in s.chars()
+    b = c[0]
     if b.is_ascii_alpha() or b == 0x27 or b >= 0x80
-      !out.push(b.ascii_lower())
+      !out.add(c)
     else
-      !out.push(0x20)
-  out
+      !out.add(" ")
+  out.ascii_lower()
 
 sub main()
   line = "The cat sat. The CAT, the Dog; don't stop, the cat!"
@@ -446,9 +449,10 @@ don't 1
 stop 1
 ```
 
-`fold` keeps ASCII letters, the apostrophe, and every byte of 128 or
-more (so words in other scripts stay whole), lowercases the ASCII
-letters, and replaces the rest with a space. `low.words()` yields
+`fold` keeps ASCII letters, the apostrophe, and every char that is not
+ASCII (its first byte is 128 or more, so words in other scripts stay
+whole), replaces the rest with a space, and lowercases the ASCII
+letters. `low.words()` yields
 each nonempty run between spaces, as views into `low`. `ensure(w, 0)`
 puts a zero under an unseen word and makes a write view of the count, so one line
 counts every word. The map holds views, which is why `low` must outlive
@@ -461,12 +465,13 @@ ask whether one contains the other:
 ```rig
 fun fold(s: ?String) -> String
   out = String()
-  for b in s
+  for c in s.chars()
+    b = c[0]
     if b.is_ascii_alpha() or b == 0x27 or b >= 0x80
-      !out.push(b.ascii_lower())
+      !out.add(c)
     else
-      !out.push(0x20)
-  out
+      !out.add(" ")
+  out.ascii_lower()
 
 fun has_word(hay: ?String, needle: ?String) -> Bool
   fold(hay).contains(fold(needle))
@@ -503,13 +508,13 @@ use std.text
 fun pad_bytes(name: ?String, cols: Int) -> String
   out = String(name)
   for 0..(cols - name.len)
-    !out.push(0x20)
+    !out.add(" ")
   out
 
 fun pad(name: ?String, cols: Int) -> String
   out = String(name)
   for 0..(cols - text.width(name))
-    !out.push(0x20)
+    !out.add(" ")
   out
 
 sub main()

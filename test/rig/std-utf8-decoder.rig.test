@@ -28,24 +28,25 @@ test "utf8 decoder", '''
     !out.add(" pending") if d.pending()
     out
 
-  print(decode("Hi!"))
-  print(decode("\u{1f604}\u{2724}\u{c1}A"))
-  # A sequence cut short, a whole rune, and a surrogate's three bytes.
-  print(decode("\xf0\x9f\u{1f604}\xed\xa0\x80"))
-  # A maximal subpart is one replacement.
-  print(decode("\xe2\x82A"))
-  # Overlong forms: C0 and AF each alone, E0 80 one subpart (80 then read
-  # again), and 80 and AF alone.
-  print(decode("\xc0\xaf\xe0\x80\xaf"))
-  # Stray continuation bytes.
-  print(decode("\x80A\xbf"))
-  # Past U+10FFFF.
-  print(decode("\xf4\x90\x80\x80"))
-  print(decode("A\xe2\x82"))
-  # One rune fed in two pieces.
-  d = utf8.Decoder.new()
-  for b in "\xe2"
-    _ = (!d).next(b)
-  for b in "\x82\xac"
-    if (!d).next(b) as r
-      print(r)
+  raw
+    print(decode("Hi!"))
+    print(decode("\u{1f604}\u{2724}\u{c1}A"))
+    # A sequence cut short, a whole rune, and a surrogate's three bytes.
+    print(decode("\xf0\x9f\u{1f604}\xed\xa0\x80"))
+    # A maximal subpart is one replacement.
+    print(decode("\xe2\x82A"))
+    # Overlong forms: C0 and AF each alone, E0 80 one subpart (80 then read
+    # again), and 80 and AF alone.
+    print(decode("\xc0\xaf\xe0\x80\xaf"))
+    # Stray continuation bytes.
+    print(decode("\x80A\xbf"))
+    # Past U+10FFFF.
+    print(decode("\xf4\x90\x80\x80"))
+    print(decode("A\xe2\x82"))
+    # One rune fed in two pieces.
+    d = utf8.Decoder.new()
+    for b in "\xe2"
+      _ = (!d).next(b)
+    for b in "\x82\xac"
+      if (!d).next(b) as r
+        print(r)

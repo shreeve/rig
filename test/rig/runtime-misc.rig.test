@@ -1596,19 +1596,20 @@ test "print nested text quoted", release: true, '''
     said(text: ?String)
     quiet
 
-  print("a\"b\\c é")
-  s = "a\"b\\c\nd\te\rf\x01g\x7fh\xffi\u{85}j\u{202e}k\u{e9}"
-  print([s])
-  print(["", "plain", "it's"])
-  tags: List[String] = List()
-  !tags.push(String("x\ny"))
-  n = Note(title: String("t\t"), tags: <tags, by: "q\"")
-  print(n)
-  print(Ev.said(text: "tab\t"), Ev.quiet)
-  o: Static? = "maybe"
-  p: Static? = none
-  print(o, [o, p])
-  print(String([s]) == "[\"a\\\"b\\\\c\\nd\\te\\rf\\x01g\\x7fh\\xffi\\u{85}j\\u{202e}k\u{e9}\"]")
+  raw
+    print("a\"b\\c é")
+    s = "a\"b\\c\nd\te\rf\x01g\x7fh\xffi\u{85}j\u{202e}k\u{e9}"
+    print([s])
+    print(["", "plain", "it's"])
+    tags: List[String] = List()
+    !tags.push(String("x\ny"))
+    n = Note(title: String("t\t"), tags: <tags, by: "q\"")
+    print(n)
+    print(Ev.said(text: "tab\t"), Ev.quiet)
+    o: Static? = "maybe"
+    p: Static? = none
+    print(o, [o, p])
+    print(String([s]) == "[\"a\\\"b\\\\c\\nd\\te\\rf\\x01g\\x7fh\\xffi\\u{85}j\\u{202e}k\u{e9}\"]")
 
 test "print pieces", '''
   side 3
@@ -2145,12 +2146,12 @@ test "string add shapes", '''
   print(s, s.len)
   i = 0
   while i < 100 : i += 1
-    !s.push(65)
+    !s.add("A")
   print(s.len)
   !s.clear()
   print(s.len, s == "")
   !s.add("again")
-  !s.push(33)
+  !s.add("!")
   print(s)
   t = String("one")
   !t.add(?s[..])
@@ -2160,47 +2161,48 @@ test "string push boundaries", release: true, '''
   true
   120860
 '''
-  # Every append writes at the end of the live bytes and grows when the
-  # room runs out: right after `reserve`, exactly filling the reserved
-  # room, one past it, and a wide push that straddles the end of it.
+  raw
+    # Every append writes at the end of the live bytes and grows when the
+    # room runs out: right after `reserve`, exactly filling the reserved
+    # room, one past it, and a wide push that straddles the end of it.
 
-  ok = true
-  for room in 0..40
-    s = String()
-    !s.reserve(room)
-    for i in 0..room
-      !s.push(U8(i))
-    !s.push(U8(200))
-    !s.push[U32, .big](0x01020304)
-    !s.push[U16, .little](0xbeef)
-    !s.push[U64, .little](0x1122334455667788)
-    !s.add("xy")
-    !s.add(String("z"))
-    v: ?String = ?s
-    if v.len != room + 1 + 4 + 2 + 8 + 3
-      ok = false
-    for i in 0..room
-      if v[i] != U8(i)
+    ok = true
+    for room in 0..40
+      s = String()
+      !s.reserve(room)
+      for i in 0..room
+        !s.push(U8(i))
+      !s.push(U8(200))
+      !s.push[U32, .big](0x01020304)
+      !s.push[U16, .little](0xbeef)
+      !s.push[U64, .little](0x1122334455667788)
+      !s.add("xy")
+      !s.add(String("z"))
+      v: ?String = ?s
+      if v.len != room + 1 + 4 + 2 + 8 + 3
         ok = false
-    if v[room] != 200 or v.read[U32, .big](room + 1) != 0x01020304
-      ok = false
-    if v.read[U16, .little](room + 5) != 0xbeef or v.read[U64, .little](room + 7) != 0x1122334455667788
-      ok = false
-    if v[room + 15] != 120 or v[room + 17] != 122
-      ok = false
-  print(ok)
+      for i in 0..room
+        if v[i] != U8(i)
+          ok = false
+      if v[room] != 200 or v.read[U32, .big](room + 1) != 0x01020304
+        ok = false
+      if v.read[U16, .little](room + 5) != 0xbeef or v.read[U64, .little](room + 7) != 0x1122334455667788
+        ok = false
+      if v[room + 15] != 120 or v[room + 17] != 122
+        ok = false
+    print(ok)
 
-  # A List appends the same way.
-  total = 0
-  for room in 0..40
-    l: List[Int] = List()
-    !l.reserve(room)
-    for i in 0..room
-      !l.push(i)
-    !l.push(1000)
-    !l.push(2000)
-    total += l.len + l[room] + l[room + 1]
-  print(total)
+    # A List appends the same way.
+    total = 0
+    for room in 0..40
+      l: List[Int] = List()
+      !l.reserve(room)
+      for i in 0..room
+        !l.push(i)
+      !l.push(1000)
+      !l.push(2000)
+      total += l.len + l[room] + l[room + 1]
+    print(total)
 
 test "string push keep", release: true, '''
   0
@@ -2218,10 +2220,11 @@ test "string push keep", release: true, '''
 
   # 32 bytes counting up from `base`.
   fun counting(base: Int) -> String
-    s = String()
-    for i in 0..32
-      !s.push(U8(base + i))
-    s
+    raw
+      s = String()
+      for i in 0..32
+        !s.push(U8(base + i))
+      s
 
   fun block16(base: Int) -> Simd[U8, 16]
     s = counting(base)
@@ -2233,65 +2236,66 @@ test "string push keep", release: true, '''
     v: ?String = ?s
     v.read[Simd[U8, 32]](0)
 
-  bad = 0
-  for room in 0..70
-    for k in 0..17
-      s = String()
-      !s.reserve(room)
-      for i in 0..room
-        !s.push(U8(i))
-      !s.push(block16(100), keep: k)
-      !s.push(U8(7))
-      v: ?String = ?s
-      bad += 1 if v.len != room + k + 1
-      for i in 0..room
-        bad += 1 if v[i] != U8(i)
-      for i in 0..k
-        bad += 1 if v[room + i] != U8(100 + i)
-      bad += 1 if v[room + k] != 7
-    for k in 0..33
-      s = String()
-      !s.reserve(room)
-      for i in 0..room
-        !s.push(U8(i))
-      !s.push(block32(50), keep: k)
-      !s.add("z")
-      v: ?String = ?s
-      bad += 1 if v.len != room + k + 1
-      for i in 0..k
-        bad += 1 if v[room + i] != U8(50 + i)
-      bad += 1 if v[room + k] != 122
-    for k in 0..9
-      s = String()
-      !s.reserve(room)
-      for i in 0..room
-        !s.push(U8(i))
-      !s.push[U64, .little](0x0807060504030201, keep: k)
-      !s.push[U64, .big](0x0102030405060708, keep: k)
-      v: ?String = ?s
-      bad += 1 if v.len != room + 2 * k
-      for i in 0..k
-        bad += 1 if v[room + i] != U8(1 + i)
-        bad += 1 if v[room + k + i] != U8(1 + i)
-  print(bad)
+  raw
+    bad = 0
+    for room in 0..70
+      for k in 0..17
+        s = String()
+        !s.reserve(room)
+        for i in 0..room
+          !s.push(U8(i))
+        !s.push(block16(100), keep: k)
+        !s.add("\x07")
+        v: ?String = ?s
+        bad += 1 if v.len != room + k + 1
+        for i in 0..room
+          bad += 1 if v[i] != U8(i)
+        for i in 0..k
+          bad += 1 if v[room + i] != U8(100 + i)
+        bad += 1 if v[room + k] != 7
+      for k in 0..33
+        s = String()
+        !s.reserve(room)
+        for i in 0..room
+          !s.push(U8(i))
+        !s.push(block32(50), keep: k)
+        !s.add("z")
+        v: ?String = ?s
+        bad += 1 if v.len != room + k + 1
+        for i in 0..k
+          bad += 1 if v[room + i] != U8(50 + i)
+        bad += 1 if v[room + k] != 122
+      for k in 0..9
+        s = String()
+        !s.reserve(room)
+        for i in 0..room
+          !s.push(U8(i))
+        !s.push[U64, .little](0x0807060504030201, keep: k)
+        !s.push[U64, .big](0x0102030405060708, keep: k)
+        v: ?String = ?s
+        bad += 1 if v.len != room + 2 * k
+        for i in 0..k
+          bad += 1 if v[room + i] != U8(1 + i)
+          bad += 1 if v[room + k + i] != U8(1 + i)
+    print(bad)
 
-  # A kept run is a prefix, appended after what is there.
-  t = String("ab")
-  !t.push(block16(65), keep: 3)
-  !t.push[U32, .big](0x43444546, keep: 2)
-  !t.push[U16, .little](0x4948, keep: 0)
-  print(t)
+    # A kept run is a prefix, appended after what is there.
+    t = String("ab")
+    !t.push(block16(65), keep: 3)
+    !t.push[U32, .big](0x43444546, keep: 2)
+    !t.push[U16, .little](0x4948, keep: 0)
+    print(t)
 
-  # The length never counts the spare bytes, and a clone copies none.
-  u = String()
-  !u.push(block32(200), keep: 0)
-  print(u.len)
-  !u.push(block32(200), keep: 1)
-  w = +u
-  print(w.len)
-  !u.clear()
-  !u.push(block16(1), keep: 16)
-  print(u.len)
+    # The length never counts the spare bytes, and a clone copies none.
+    u = String()
+    !u.push(block32(200), keep: 0)
+    print(u.len)
+    !u.push(block32(200), keep: 1)
+    w = +u
+    print(w.len)
+    !u.clear()
+    !u.push(block16(1), keep: 16)
+    print(u.len)
 
 bomb "string push keep negative", "`keep: -1` is outside 0..16, the bytes pushed", prints: "before"
   # `keep:` outside 0..size panics, and nothing is appended first.
@@ -2361,54 +2365,55 @@ test "string push wide", '''
   obj Frame
     body: String
 
-  f = Frame(body: String())
-  !f.body.reserve(8)
-  !f.body.push[U16, .big](0xcafe)
-  put(!f.body, U32(0xdeadbeef))
-  put(!f.body, I8(-1))
-  g: ?String = ?f.body
-  print(g.len, g.read[U16, .big](0), g.read[U32, .big](2), g.read[I8](6))
+  raw
+    f = Frame(body: String())
+    !f.body.reserve(8)
+    !f.body.push[U16, .big](0xcafe)
+    put(!f.body, U32(0xdeadbeef))
+    put(!f.body, I8(-1))
+    g: ?String = ?f.body
+    print(g.len, g.read[U16, .big](0), g.read[U32, .big](2), g.read[I8](6))
 
-  s = String()
-  !s.reserve(0)
-  print(s.len)
-  !s.reserve(3)
-  print(s.len)
-  !s.push[U8](65)
-  !s.push[I8](66)
-  !s.push[U8](67)
-  print(s)
+    s = String()
+    !s.reserve(0)
+    print(s.len)
+    !s.reserve(3)
+    print(s.len)
+    !s.push[U8](65)
+    !s.push[I8](66)
+    !s.push[U8](67)
+    print(s)
 
-  b = String()
-  !b.push[U16, .little](0x0102)
-  !b.push[U16, .big](0x0102)
-  !b.push[U32, .little](0x01020304)
-  !b.push[U32, .big](0x01020304)
-  !b.push[U64, .little](0x0102030405060708)
-  !b.push[U64, .big](0x0102030405060708)
-  !b.push[I16, .big](-2)
-  !b.push[I32, .little](-2)
-  print(b.len)
-  v: ?String = ?b
-  print(v.read[U16, .little](0), v.read[U16, .big](2))
-  print(v.read[U32, .little](4), v.read[U32, .big](8))
-  print(v.read[U64, .little](12), v.read[U64, .big](20))
-  print(v.read[I16, .big](28), v.read[I32, .little](30))
+    b = String()
+    !b.push[U16, .little](0x0102)
+    !b.push[U16, .big](0x0102)
+    !b.push[U32, .little](0x01020304)
+    !b.push[U32, .big](0x01020304)
+    !b.push[U64, .little](0x0102030405060708)
+    !b.push[U64, .big](0x0102030405060708)
+    !b.push[I16, .big](-2)
+    !b.push[I32, .little](-2)
+    print(b.len)
+    v: ?String = ?b
+    print(v.read[U16, .little](0), v.read[U16, .big](2))
+    print(v.read[U32, .little](4), v.read[U32, .big](8))
+    print(v.read[U64, .little](12), v.read[U64, .big](20))
+    print(v.read[I16, .big](28), v.read[I32, .little](30))
 
-  # Growth boundaries: reserve, then push many, and push many unreserved.
-  r = String()
-  !r.reserve(1000)
-  for i in 0..1000
-    !r.push(U8(i % 256))
-  for i in 0..300
-    !r.push[U32, .big](U32(i) * 1000003)
-  print(r.len)
-  print(intact(?r))
-  !r.reserve(5000)
-  print(r.len)
-  !r.push[U64, .little](7)
-  w: ?String = ?r
-  print(w.read[U64, .little](w.len - 8))
+    # Growth boundaries: reserve, then push many, and push many unreserved.
+    r = String()
+    !r.reserve(1000)
+    for i in 0..1000
+      !r.push(U8(i % 256))
+    for i in 0..300
+      !r.push[U32, .big](U32(i) * 1000003)
+    print(r.len)
+    print(intact(?r))
+    !r.reserve(5000)
+    print(r.len)
+    !r.push[U64, .little](7)
+    w: ?String = ?r
+    print(w.read[U64, .little](w.len - 8))
 
 test "struct drop field order", '''
   built
@@ -2663,10 +2668,11 @@ test "text equality at every length", "0 100 100 [1, 2, 3, 4, 5, 6]"
   # pattern, whose sizes take different paths.
 
   fun text(n: Int, at: Int) -> String
-    s = String()
-    for i in 0..n
-      !s.push('x' if i == at else 'a')
-    s
+    raw
+      s = String()
+      for i in 0..n
+        !s.push('x' if i == at else 'a')
+      s
 
   fun route(p: ?String) -> Int
     match p

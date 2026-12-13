@@ -5455,9 +5455,15 @@ pub fn slice(items: anytype, lo: anytype, hi: anytype) []const std.meta.Elem(@Ty
 /// `s[lo..hi]` of text: `slice`, and it panics, in every build mode,
 /// unless each end is on a rune boundary: the text's end, or a byte that
 /// starts a rune, not one that continues it (`0b10xxxxxx`).
+/// An open end, 0 or the length, is a boundary, and is not tested; a
+/// continuing byte is one below -64 as an `i8`.
 pub fn textSlice(items: []const u8, lo: anytype, hi: anytype) []const u8 {
     const b = bounds(items.len, lo, hi);
-    if ((b[0] < items.len and items[b[0]] & 0xC0 == 0x80) or (b[1] < items.len and items[b[1]] & 0xC0 == 0x80)) runePanic(items, b);
+    const open_lo = @TypeOf(lo) == comptime_int and lo == 0;
+    const open_hi = @TypeOf(hi) == @TypeOf(null);
+    const first: i8 = if (open_lo or b[0] == items.len) 0 else @bitCast(items[b[0]]);
+    const end: i8 = if (open_hi or b[1] == items.len) 0 else @bitCast(items[b[1]]);
+    if (@min(first, end) < -64) runePanic(items, b);
     return items[b[0]..b[1]];
 }
 

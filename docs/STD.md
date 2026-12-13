@@ -3378,8 +3378,9 @@ made one: `U8(' ').is_ascii_space()`.
 ```rig
 sub main()
   digits = 0
-  for b in "a1 B22"
-    digits += 1 if b.is_ascii_digit() else 0
+  s = "a1 B22"
+  for i in 0..s.len
+    digits += 1 if s[i].is_ascii_digit() else 0
   print(digits, U8('q').ascii_upper(), U8(65).ascii_lower(), U8(' ').is_ascii_space())
 ```
 
@@ -3620,7 +3621,8 @@ sub main()
   for c in s.chars()
     print(c, c.len)
   print(text.first_chars(s, 4), text.last_chars(s, 2))
-  print(s[..text.char_boundary(s, 5)], "\xff\xfe\r\n".char_count())
+  raw
+    print(s[..text.char_boundary(s, 5)], "\xff\xfe\r\n".char_count())
 ```
 
 ```output
@@ -3790,10 +3792,11 @@ from an error, while `utf8.len(utf8.replacement)` is always 3:
 use std.utf8
 
 sub main()
-  for s in ["", "\u{fffd}", "\xe2\x82", "\xed\xa0\x80", "\x80\x80\x80\x80\x80"]
-    a = utf8.rune_at(s, 0)
-    b = utf8.rune_before(s, s.len)
-    print(s.len, a.rune, a.size, b.rune, b.size, utf8.rune_count(s), utf8.is_valid(s))
+  raw
+    for s in ["", "\u{fffd}", "\xe2\x82", "\xed\xa0\x80", "\x80\x80\x80\x80\x80"]
+      a = utf8.rune_at(s, 0)
+      b = utf8.rune_before(s, s.len)
+      print(s.len, a.rune, a.size, b.rune, b.size, utf8.rune_count(s), utf8.is_valid(s))
 ```
 
 ```output
@@ -3812,17 +3815,18 @@ gives the runes read forward:
 use std.utf8
 
 sub main()
-  s = "a\u{e9}\u{20ac}\xff\u{1f600}"
-  i = 0
-  while i < s.len
-    d = utf8.rune_at(s, i)
-    print(d.rune, d.size)
-    i += d.size
-  while i > 0
-    d = utf8.rune_before(s, i)
-    print(d.rune, d.size)
-    i -= d.size
-  print(utf8.rune_at(s, s.len).size, utf8.rune_size(s, 1) ?? 0, utf8.rune_size(s, 2) ?? 0, utf8.rune_size(s, 6) ?? 0)
+  raw
+    s = "a\u{e9}\u{20ac}\xff\u{1f600}"
+    i = 0
+    while i < s.len
+      d = utf8.rune_at(s, i)
+      print(d.rune, d.size)
+      i += d.size
+    while i > 0
+      d = utf8.rune_before(s, i)
+      print(d.rune, d.size)
+      i -= d.size
+    print(utf8.rune_at(s, s.len).size, utf8.rune_size(s, 1) ?? 0, utf8.rune_size(s, 2) ?? 0, utf8.rune_size(s, 6) ?? 0)
 ```
 
 ```output
@@ -3862,8 +3866,9 @@ sub main()
     j = utf8.ascii_end(s, i)
     print(i, j, s[i..j])
     i = j + utf8.rune_at(s, j).size if j < s.len else j
-  t = "a\u{e9}\u{1f600}\xff"
-  print(utf8.rune_count(t), utf16.unit_count(t), utf8.ascii_end(s, s.len))
+  raw
+    t = "a\u{e9}\u{1f600}\xff"
+    print(utf8.rune_count(t), utf16.unit_count(t), utf8.ascii_end(s, s.len))
 ```
 
 ```output
@@ -3881,8 +3886,9 @@ use std.utf8
 
 sub main()
   out = String()
-  for r in "\u{e9}t\u{e9}\x80".runes()
-    !out.append_rune(r)
+  raw
+    for r in "\u{e9}t\u{e9}\x80".runes()
+      !out.append_rune(r)
   !out.append_rune(0xD800)
   print(out, out.len, ?out == "\u{e9}t\u{e9}\u{fffd}\u{fffd}", utf8.is_ascii(?out))
   for r in [0x41, 0xe9, 0x20ac, 0x1f600, 0xd800, 0x110000, -1]
@@ -3932,7 +3938,8 @@ use std.utf16
 
 sub main()
   s = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"
-  print(s.len, utf16.unit_count(s), utf16.unit_count("a\xffb"))
+  raw
+    print(s.len, utf16.unit_count(s), utf16.unit_count("a\xffb"))
   for u in [0, 1, 2, 3, 8, 20]
     print(u, utf16.byte_index(s, u))
   print(utf16.len(0x41) ?? 0, utf16.len(0x1f600) ?? 0, utf16.len(0xd800) ?? 0)

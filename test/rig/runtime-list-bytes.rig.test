@@ -9,11 +9,12 @@ test "list of integers from bytes", "[9, 1, 2, 258]", release: true
   xs
 
 test "list of signed integers and floats from bytes", "[-1, 2] [1.0, -2.0]"
-  xs: List[I16] = List()
-  !xs.extend_from_bytes("\xff\xff\x02\x00")
-  fs: List[F32] = List()
-  !fs.extend_from_bytes("\x00\x00\x80\x3f\x00\x00\x00\xc0")
-  print(xs, fs)
+  raw
+    xs: List[I16] = List()
+    !xs.extend_from_bytes("\xff\xff\x02\x00")
+    fs: List[F32] = List()
+    !fs.extend_from_bytes("\x00\x00\x80\x3f\x00\x00\x00\xc0")
+    print(xs, fs)
 
 test "list of records from bytes", '''
   2 1 2 3 4 5 6
@@ -256,21 +257,22 @@ test "list of records with a large array from bytes", "2 3 4 1 255 2 240", relea
     w: U32
     v: U64
 
-  t = String()
-  for i in 0..2
-    !t.push(U8(2 + i))
-    !t.push(3)
-    !t.push[U16, .little](4)
-    for k in 0..4096
-      !t.push(U8(k % 256))
-  gs: List[Glyph] = List()
-  !gs.extend_from_bytes(?t)
-  u = String()
-  for i in 0..640 * 16 * 2
-    !u.push(U8(i % 256))
-  rows: List[[640]E] = List()
-  !rows.extend_from_bytes(?u)
-  print(gs.len, gs[1].w, gs[0].code, gs[1].bits[1], gs[0].bits[4095], rows.len, rows[1][639].x)
+  raw
+    t = String()
+    for i in 0..2
+      !t.push(U8(2 + i))
+      !t.add("\x03")
+      !t.push[U16, .little](4)
+      for k in 0..4096
+        !t.push(U8(k % 256))
+    gs: List[Glyph] = List()
+    !gs.extend_from_bytes(?t)
+    u = String()
+    for i in 0..640 * 16 * 2
+      !u.push(U8(i % 256))
+    rows: List[[640]E] = List()
+    !rows.extend_from_bytes(?u)
+    print(gs.len, gs[1].w, gs[0].code, gs[1].bits[1], gs[0].bits[4095], rows.len, rows[1][639].x)
 
 # The bytes of an `$embed` may make a `Bool` or an enum: the compiler
 # reads the file and checks each record's values, so none holds a value

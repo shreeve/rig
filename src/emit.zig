@@ -8023,8 +8023,8 @@ pub const Emitter = struct {
         const ty = self.peelViews(base_ty orelse return self.unsupported(base, "a slice of an untyped value"));
         // A slice of text ends on rune boundaries (`rig.textSlice`); the
         // standard library's slices are its own algorithms', which read
-        // bytes that are not UTF-8 as Go does.
-        const text = !writes and !self.facts.is_std and (self.stringReach(ty) != null or switch (self.facts.types.get(ty)) {
+        // bytes that are not UTF-8 as Go does, and so may code in `raw`.
+        const text = !writes and !self.facts.is_std and self.raw_depth == 0 and (self.stringReach(ty) != null or switch (self.facts.types.get(ty)) {
             .string_view, .static => true,
             else => false,
         });
