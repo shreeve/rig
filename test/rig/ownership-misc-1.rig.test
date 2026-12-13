@@ -10682,7 +10682,7 @@ fail "string view stores", "18:2: cannot drop `t` while a read view of it is sti
   <t
   print(a, c, d, n)
 
-fail "string view untracked", "8:39: `s` is dropped here, at the end of its scope, while a read view of it is still in use", "11:10: cannot store a view of `t` in a `Signal`: every handle to it could reach the view; a value stored in a Cell or Signal may not hold one"
+fail "string view untracked", "8:27: cannot store a view of `s` through captured `out`: `out` outlives every call of the closure, and the closure's parameters and own values last one call at most; store a value that owns its data instead, or capture the view where the closure is made, `|!out, +s|` for a `s` of the enclosing function", "11:10: cannot store a view of `t` in a `Signal`: every handle to it could reach the view; a value stored in a Cell or Signal may not hold one"
   # Loans are not followed into a Cell's or Signal's contents or an owned
   # closure's captures, so a String that may view a Text cannot go there:
   # not a view, and not a closure's String parameter stored through a

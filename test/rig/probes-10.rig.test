@@ -1071338,7 +1071338,7 @@ fail "p-q2", "cannot change `n.title` while a read view of it is still in use"
   !n.title.add("b")
   print(v)
 
-fail "p-q3", "`s` is dropped here, at the end of its scope, while a read view of it is still in use"
+fail "p-q3", "3:26: cannot store a view of `s` through captured `out`: `out` outlives every call of the closure, and the closure's parameters and own values last one call at most; store a value that owns its data instead"
   t = String("abc")
   out: List[?String] = List()
   put = |!out, s: ?String| !out.push(s)
