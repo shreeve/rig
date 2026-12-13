@@ -598,9 +598,8 @@ fix "math.pow.int", "print(n.pow(k))", prints: "8"
   print(math.pow(n, k))
 
 # An integer's `pow` of a negative literal is a fraction.
-fix "int.pow.negative", "print(math.pow(2, -1))", prints: "0.5"
-  # The fraction is math.pow's.
-  print(2.pow(-1))
+fix "int.pow.negative", "print(math.pow(2, -1), math.e > 2.0)", prints: "0.5 true"
+  print(2.pow(-1), math.e > 2.0)
 
 # std.bigint
 
