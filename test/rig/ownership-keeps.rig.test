@@ -512,7 +512,7 @@ fail "keeps generic owned siblings are rejected", "12:3: `two` stores a view of 
     v = !src.remove(?k) ?? panic("none")
     !dst.put(<k, <v)
 
-  sub keys[K: Hash](dst: !Set[K], src: !Set[K], k: ?K)
+  sub keys[K: Hash](dst: !Set[K], src: !Map[K, K], k: ?K)
     x = !src.remove(k) ?? panic("none")
     _ = !dst.add(<x)
 

@@ -541,8 +541,8 @@ main ends
 
 ```stderr exit=1
 error: Config.missing
-  main.rig:7:38 in value_of
-  main.rig:13:9 in main
+  main.rig:5:38 in value_of
+  main.rig:11:9 in main
 ```
 
 The second call's failure leaves `main` through `!`. Its `defer` runs

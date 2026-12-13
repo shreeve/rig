@@ -853,7 +853,7 @@ test "parse_float rounds long and signed numbers near a tie exactly", '''
       continue
     print(x.bits())
 
-fail "text parse fails", "5:5: fallible call to `Int.parse` must be wrapped with `!` (propagate) or `catch` (handle)", "6:6: `!` needs a fallible operand; this expression has type `Int?` and cannot fail", "7:61: no member `empty` on type `ParseError`", errors: 3
+fail "text parse fails", "5:5: fallible call to `Int.parse` must be wrapped with `!` (propagate) or `catch` (handle)", "6:6: `!` needs a fallible operand; this expression has type `Int?` and cannot fail", "7:56: no member `empty` on type `ParseError`", errors: 3
   # std.text's parsers can fail, and say so: a call handles the failure or
   # propagates it, a search that cannot fail takes neither, and the
   # errors are `ParseError`'s.

@@ -3443,7 +3443,10 @@ pub fn preludeMethodNames(gpa: std.mem.Allocator, source: []const u8) std.mem.Al
         if (!std.mem.startsWith(u8, rest, ".")) continue;
         const name = identAt(rest, 1);
         if (name.len == 0) continue;
-        const params = std.mem.trimStart(u8, rest[1 + name.len ..], "(");
+        // Past the function's own compile-time parameters, `sort_by[K: Ord]`.
+        var after = rest[1 + name.len ..];
+        if (std.mem.startsWith(u8, after, "[")) after = after[(std.mem.indexOfScalar(u8, after, ']') orelse continue) + 1 ..];
+        const params = std.mem.trimStart(u8, after, "(");
         const static = !std.mem.startsWith(u8, std.mem.trimStart(u8, params, "?!<"), "@");
         try out.put(gpa, if (static) try std.mem.concat(gpa, u8, &.{ owner, ".", name }) else name, {});
     }
