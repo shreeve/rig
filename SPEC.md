@@ -10936,9 +10936,9 @@ sub main()
 use std.shared
 
 sub main()
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   r = !m.ensure(1, String("ten"))
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   print(r)
 ```
 

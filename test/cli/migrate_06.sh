@@ -100,23 +100,23 @@ cat >tree/bigint.rig <<'EOF'
 use std.bigint
 
 sub main()
-  a = bigint.parse("0x10") catch bigint.from_int(0)
-  b = bigint.parse("ff", base: 16) catch bigint.from_int(0)
+  a = bigint.parse("0x10") catch bigint.BigInt(0)
+  b = bigint.parse("ff", base: 16) catch bigint.BigInt(0)
   c = bigint.parse(
     "0b11",  # a prefix
-  ) catch bigint.from_int(0)
-  print(a.text(), b.text(), c.text())
+  ) catch bigint.BigInt(0)
+  print(a, b, c)
 EOF
 cat >want-bigint.rig <<'EOF'
 use std.bigint
 
 sub main()
-  a = bigint.BigInt.parse("0x10", base: 0) catch bigint.from_int(0)
-  b = bigint.BigInt.parse("ff", base: 16) catch bigint.from_int(0)
+  a = bigint.BigInt.parse("0x10", base: 0) catch bigint.BigInt(0)
+  b = bigint.BigInt.parse("ff", base: 16) catch bigint.BigInt(0)
   c = bigint.BigInt.parse(
     "0b11", base: 0,  # a prefix
-  ) catch bigint.from_int(0)
-  print(a.text(), b.text(), c.text())
+  ) catch bigint.BigInt(0)
+  print(a, b, c)
 EOF
 
 # `Os`, `Arch`, and `Feature` are std.target's: a program that binds no
@@ -1602,7 +1602,7 @@ sub main()
   # sort.sort(!xs) in a comment stays
   m = Map[Int, Int]()
   _ = (!m).put_new(1, 2)
-  s = shared.Map[Int, Int].new()
+  s = *shared.Map[Int, Int]()
   print((!m).put_new(1, 3), (!s).put_new(1, 2), m.get(1) ?? 0)
 EOF
 cat >want-lists.rig <<'EOF'
@@ -1644,7 +1644,7 @@ sub main()
   # sort.sort(!xs) in a comment stays
   m = Map[Int, Int]()
   _ = (!m).put_if_absent(1, 2)
-  s = shared.Map[Int, Int].new()
+  s = *shared.Map[Int, Int]()
   print((!m).put_if_absent(1, 3), (!s).put_if_absent(1, 2), m.get(1) ?? 0)
 EOF
 cat >r11/drop.rig <<'EOF'

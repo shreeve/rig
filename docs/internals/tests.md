@@ -31,8 +31,7 @@ test "building a string from parts", "ab"
   String("a", "b")
 
 test "a parse of empty text fails, and the caller handles it", true
-  use std.text
-  text.parse_bool("") catch |e| (e == ParseError.invalid)
+  Bool.parse("") catch |e| (e == ParseError.invalid)
 
 test "splitting on a space", '''
   a

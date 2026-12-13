@@ -348,9 +348,9 @@ sub main()
     print(e)
     return
   print(doc.len, doc.kind(2), doc.float(2))
-  a = bigint.BigInt.parse("12345678901234567890", base: 0) catch bigint.from_int(0)
-  b = bigint.from_int(1).shl(64)
-  print(a < b, a == b, a.order(?b), b.to_float())
+  a = bigint.BigInt.parse("12345678901234567890", base: 0) catch bigint.BigInt(0)
+  b = bigint.BigInt(1).shl(64)
+  print(a < b, a == b, a.order(?b), Float(b))
   _ = json.parse("[1,") catch |e|
     match e
       .eof(at) => print("cut short at", at)

@@ -202,7 +202,7 @@ fun zero(k: ?Int) -> Int
   0
 
 sub main()
-  m = Map[Int, Int].new()
+  m = Map[Int, Int]()
   a = (!m).ensure(1, 5)
   a += 1
   b = (!m).ensure_with(2, zero)
@@ -286,7 +286,7 @@ fun one(k: ?Int) -> Int
   1
 
 sub main()
-  m = Map[Int, Int].new()
+  m = Map[Int, Int]()
   !m.put(1, 2)
   old = (!m).replace(1, 3)
   added = (!m).put_if_absent(2, 4)
@@ -297,7 +297,7 @@ sub main()
   if (!m).edit(1) as c
     c += 1
   gone = (!m).remove(2)
-  s = Set[Int].new()
+  s = Set[Int]()
   fresh = (!s).add(7)
   out = (!s).remove(7)
   print(old, added, gone, fresh, out, m.len, s.len)
