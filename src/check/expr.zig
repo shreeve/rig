@@ -92,11 +92,14 @@ pub fn checkEscapes(self: *Checker, leaf: Sexp) Error!void {
             else => false,
         };
         if (!ok) {
+            // The whole character after the `\`, not its first byte.
+            const n = @min(@as(usize, std.unicode.utf8ByteSequenceLength(c) catch 1), s.len - i - 1);
+            const after = s[i + 1 ..][0..n];
             if (template) {
-                try self.err(pos + @as(u32, @intCast(i)), "invalid escape `\\{c}` in a template; the escapes are `\\n`, `\\r`, `\\t`, `\\\\`, `\\'`, `\\\"`, `\\xNN`, `\\u{{N}}`, `\\{{`, `\\}}`, and `` \\` ``", .{c});
+                try self.err(pos + @as(u32, @intCast(i)), "invalid escape `\\{s}` in a template; the escapes are `\\n`, `\\r`, `\\t`, `\\\\`, `\\'`, `\\\"`, `\\xNN`, `\\u{{N}}`, `\\{{`, `\\}}`, and `` \\` ``", .{after});
                 return;
             }
-            try self.err(pos + @as(u32, @intCast(i)), "invalid escape `\\{c}` in a string; the escapes are `\\n`, `\\r`, `\\t`, `\\\\`, `\\'`, `\\\"`, `\\xNN`, and `\\u{{N}}`", .{c});
+            try self.err(pos + @as(u32, @intCast(i)), "invalid escape `\\{s}` in a string; the escapes are `\\n`, `\\r`, `\\t`, `\\\\`, `\\'`, `\\\"`, `\\xNN`, and `\\u{{N}}`", .{after});
             return;
         }
         i += 1;

@@ -19,7 +19,6 @@ source "$ROOT/test/cli/_lib.sh"
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || exit 0
 
 cat > reach.rig <<'RIG'
-use std.task
 
 fun spin(n: Int) -> Int
   s = 0

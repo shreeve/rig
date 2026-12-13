@@ -151,7 +151,6 @@ test "apis object crossing a call through the object as a task", seeds: 20, "4.0
 test "apis object crossing a channel of boxes", seeds: 20, "60 3"
   # A channel's element sends and holds no view: `api Job: Sends +
   # Owned` gives both to every `^{Job}`.
-  use std.task
 
   api Job: Sends + Owned
     fun run(?@) -> Int

@@ -462,7 +462,7 @@ fail "template raw control character", "control character in a template"
   a = 1
   print(`a	{a}`)
 
-fail "template raw bidirectional control", "a bidirectional control character in a template"
+fail "template raw bidirectional control", "bidirectional control character U+202E in text; write it as an escape"
   a = 1
   print(`a‮{a}`)
 

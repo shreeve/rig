@@ -74,7 +74,6 @@ fi
 # build runs `dsymutil`.
 if [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] && command -v dsymutil >/dev/null; then
     cat > boom.rig <<'RIG'
-use std.task
 
 fun deep(xs: ?List[Int], i: Int) -> Int
   xs[i] + 1

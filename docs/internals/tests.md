@@ -61,10 +61,11 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
   `extern`, `inline fun`) are lifted to the top of the case's program. A
   body that declares `main` is a whole program, used as written, and so
   is one marked `whole: true`.
-- **A `use` at the left margin of the file** serves every case that names
-  a member of the module (`text.` for `use std.text`) and binds no name
-  of its own the same, since Rig rejects a program that imports a
-  module and binds its name.
+- **A `use` at the left margin of the file** serves every case whose
+  code names a member of the module (`text.` for `use std.text`),
+  outside comments, strings and the body's `file`s, and binds no name of
+  its own the same, since Rig rejects a program that imports a module
+  and binds its name, and one that imports a module it never names.
 - **A program of several files** gives the others after its body, each
   `file "PATH"` at the body's margin with its lines two spaces in. A
   position in one of them counts from that file's first line. A file
@@ -91,14 +92,18 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
     edit above it adds lines) read as the item; an exact rewrite or an
     added `use` is never resolved, and its case says so. A suggestion
     makes no edit, and the item takes that line's place. Either way the
-    program then checks clean, and with `prints: "TEXT"` it also runs
+    program then checks clean, once each `use` the fix leaves unused is
+    deleted (`use.unused`), as migrate-0.7's next round deletes it, and
+    with `prints: "TEXT"` it also runs
     clean and prints TEXT, the meaning the old spelling had. test/rig/fixits.rig.test holds one
     for each rule (test/rig/fixits-uses.rig.test those whose fix adds a
     `use`, in a file with no `use` to share), and test/cli/fixits.sh
     holds the table to its cases and to test/cli/fixits.ids, every id
     ever shipped.
 - **Some bytes are there on purpose:** `syntax-misc.rig.test` holds
-  lone carriage returns, for the lexer's rejection of them. Edit test
+  lone carriage returns, for the lexer's rejection of them, and
+  `syntax-hidden.rig.test` and `fixits.rig.test` hold raw characters
+  that show nothing (U+200B, U+202E, ...), for its rejection of those. Edit test
   files with a tool that keeps every byte (Python: `newline=''`).
 - **A body is `main`'s statements,** so `X = v` in it binds a local of
   `main`, not a module constant: a case that needs a module constant,

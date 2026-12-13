@@ -960,7 +960,6 @@ test "apis object shared a long frozen chain drops without deep recursion", seed
   # 200,000 frozen links, each holding the next as a `*{Node + Syncs}`
   # (fix 2): the last count of the head, given back on whichever task
   # holds it, drops the chain through the drop queue.
-  use std.task
 
   api Node
     fun depth(?@) -> Int

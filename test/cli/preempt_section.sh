@@ -91,7 +91,6 @@ check() {
 
 cat > calls.rig <<'RIG'
 use std.text
-use std.task
 
 obj P
   a: Int

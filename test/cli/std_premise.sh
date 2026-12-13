@@ -11,7 +11,11 @@ source "$ROOT/test/cli/_lib.sh"
 
 mods=$(cd "$ROOT/std" && ls *.rig | sed -n 's/\.rig$//p' | grep -v '^__' | grep -v '^prelude$')
 { for m in $mods; do echo "use std.$m"; done; echo; echo "sub main()"; echo "  print(1)"; } >all.rig
-env -u RIG_STD "$RIG" check all.rig >out.txt 2>&1 || fail "every std module: $(grep error out.txt | head -5)"
+# The program names none of them, so each `use` is reported unused; the
+# check reports that only when it found nothing else.
+env -u RIG_STD "$RIG" check all.rig >out.txt 2>&1
+[[ -z $(grep error out.txt | grep -v 'is imported but never used') ]] || fail "every std module: $(grep error out.txt | grep -v 'never used' | head -5)"
+(( $(grep -c 'is imported but never used' out.txt) == $(wc -w <<<"$mods") )) || fail "every std module: $(head -5 out.txt)"
 
 cp -R "$ROOT/std" stdcopy
 cat >>stdcopy/shared.rig <<'EOF2'
