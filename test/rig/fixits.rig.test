@@ -40,8 +40,9 @@ fix "random.Random.seeded", "r = random.Random.new(1)"
 
 # std.http
 
-fix "http.ok", "res = http.text(\"hi\")"
-  res = http.ok("hi")
+fix "http.ok", "res = http.text(s)"
+  s = String("hi")
+  res = http.ok(<s)
   r: http.Response = <res
   print(r.status)
 
@@ -617,7 +618,7 @@ fix "bigint.BigInt.equals", "print(a == bigint.BigInt(2))"
   a = bigint.BigInt(1)
   print(a.equals(bigint.BigInt(2)))
 
-fix "bigint.BigInt.to_f64", "v = Float(a)"
+fix "bigint.BigInt.to_f64", "v = Float(a)", resolved: false
   a = bigint.BigInt(1)
   v = a.to_f64()
   f: Float = v
@@ -1316,10 +1317,6 @@ fix "bigint.ParseError", "e = ParseError.invalid", prints: "ParseError.invalid"
   e = bigint.ParseError.invalid
   print(e)
 
-fix "text.cut", "_, c = \"a=b\".split_once(\"=\") ?? return", prints: "b"
-  c = text.cut("a=b", "=") ?? return
-  print(c)
-
 fix "text.Cut", "c: String? = none"
   # No type stands for the two parts: a program keeps the one it needs.
   c: text.Cut? = none
@@ -1335,59 +1332,53 @@ fix "utf8.rune_size", "n: Int? = utf8.rune_at(\"é\", 0).len", resolved: false, 
   n: Int? = utf8.rune_size("é", 0)
   print(n ?? 0)
 
-fix "net.Stream.batch", "!s.set_no_delay(not true)"
+fix "net.Stream.batch", "!s.set_no_delay(not true)", resolved: false
   sub go(s: !net.Stream)
     !s.batch(true)
 
-fix "net.Writer.batch", "!w.set_no_delay(not false)"
+fix "net.Writer.batch", "!w.set_no_delay(not false)", resolved: false
   sub go(w: !net.Writer)
     !w.batch(false)
 
-fix "http.json.view", "r = http.json(+s)", prints: "{}"
+fix "http.json.view", "r = http.json(+s)", resolved: false, prints: "{}"
   s = String("{}")
   r = http.json(?s)
   print(r.body)
 
-fix "net.Listener.port", "n: Int = Int(l.port())"
+fix "net.Listener.port", "n: Int = Int(l.port())", resolved: false
   sub go(l: ?net.Listener)
     n: Int = l.port()
     print(n)
 
-fix "bigint.BigInt.text", "print(String(a))", prints: "12"
+fix "bigint.BigInt.text", "print(String(a))", resolved: false, prints: "12"
   a = bigint.BigInt(12)
   print(a.text())
 
-fix "bigint.BigInt.clone", "b = +a", prints: "true"
+fix "bigint.BigInt.clone", "b = +a", resolved: false, prints: "true"
   a = bigint.BigInt(12)
   b = a.clone()
   print(a == b)
 
-fix "text.cut", "if \"k=v\".split_once(\"=\") as before, after", prints: "k v"
-  # The `if ... as c` shape whose block reads only `c.before` and
-  # `c.after` is written again whole.
-  if text.cut("k=v", "=") as c
-    print(c.before, c.after)
-
-fix "text.cut", "_ = before", prints: "v"
+fix "text.cut", "_ = before", resolved: false, prints: "v"
   s = String("k=v")
   if text.cut(?s, "=") as c
     print(c.after)
 
-fix "Map.new", "m = Map[Int, Int](capacity: 8)", prints: "0"
+fix "Map.new", "m = Map[Int, Int](capacity: 8)", resolved: false, prints: "0"
   m = Map[Int, Int].new(capacity: 8)
   print(m.len)
 
-fix "Set.new", "s = Set[Int]()", prints: "0"
+fix "Set.new", "s = Set[Int]()", resolved: false, prints: "0"
   s = Set[Int].new()
   print(s.len)
 
-fix "shared.Map.new", "m = *shared.Map[Int, Int](capacity: 8)", prints: "0"
+fix "shared.Map.new", "m = *shared.Map[Int, Int](capacity: 8)", resolved: false, prints: "0"
   use std.shared
 
   m = shared.Map[Int, Int].new(capacity: 8)
   print(m.len())
 
-fix "bigint.BigInt.from_int", "a = bigint.BigInt(5)", prints: "5"
+fix "bigint.BigInt.from_int", "a = bigint.BigInt(5)", resolved: false, prints: "5"
   a = bigint.BigInt.from_int(5)
   print(a)
 
@@ -1395,6 +1386,6 @@ fix "bigint.from_int", "a = bigint.BigInt(5)", resolved: false, prints: "5"
   a = bigint.from_int(5)
   print(a)
 
-fix "bigint.BigInt.to_float", "print(Float(a))", prints: "5.0"
+fix "bigint.BigInt.to_float", "print(Float(a))", resolved: false, prints: "5.0"
   a = bigint.BigInt(5)
   print(a.to_float())

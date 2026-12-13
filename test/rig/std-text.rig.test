@@ -853,14 +853,14 @@ test "parse_float rounds long and signed numbers near a tie exactly", '''
       continue
     print(x.bits())
 
-fail "text parse fails", "5:5: fallible call to `Int.parse` must be wrapped with `!` (propagate) or `catch` (handle)", "6:6: `!` needs a fallible operand; this expression has type `Int?` and cannot fail", "7:56: no member `empty` on type `ParseError`", errors: 3
+fail "text parse fails", "5:5: fallible call to `Int.parse` must be wrapped with `!` (propagate) or `catch` (handle)", "6:6: `!` needs a fallible operand; this expression has type `Int?` and cannot fail", "7:51: no member `empty` on type `ParseError`", errors: 3
   # std.text's parsers can fail, and say so: a call handles the failure or
   # propagates it, a search that cannot fail takes neither, and the
   # errors are `ParseError`'s.
 
   n = Int.parse("1")
   at = "abc".index_of("b")!
-  ok = text.parse_bool("yes") catch |e| (e == ParseError.empty)
+  ok = Bool.parse("yes") catch |e| (e == ParseError.empty)
   print(n, at, ok)
 
 test "text radix", '''
@@ -1365,3 +1365,9 @@ fail "a function of a type is no value", "2:9: `Int.parse` is a function of the 
   # `Int.parse` is called, `Int.parse(s)`; uncalled it names no value.
   f = Int.parse
   print(f)
+
+fail "text.cut outside an if-as is a suggestion", "3:10: no member `cut` in module `text`; it is a method of the text, which gives the two parts as two results: `if s.split_once(sep) as before, after`", errors: 1
+  # Only `if text.cut(x, "sep") as c` whose block reads `c.before` and
+  # `c.after` is written again whole; any other use is the writer's.
+  c = text.cut("a=b", "=") ?? return
+  print(c)

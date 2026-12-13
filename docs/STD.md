@@ -3819,7 +3819,7 @@ sub main()
 8364 3
 233 2
 97 1
-0 2 0 0
+0 2 1 1
 ```
 
 `ascii_end` finds where a run of ASCII ends, testing many bytes at
