@@ -1088,9 +1088,11 @@ fix "crypto.Forged", "fun f(e: crypto.Error) -> crypto.Error"
 
   print(1)
 
-fix "crypto.Error.tag", "e == crypto.Error.forged"
+fix "crypto.Error.tag", "crypto.Error.forged => true"
   fun forged(e: crypto.Error) -> Bool
-    e == crypto.Error.tag
+    match e
+      crypto.Error.tag => true
+      _ => false
 
   print(1)
 

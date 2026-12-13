@@ -324,6 +324,8 @@ test "each error's reason is the system's text"
   same = true
   for i in 0..es.len
     same = same and reason(es[i]) == want[i]
-  busy = reason(Error.busy(path: String()))
-  cross = reason(Error.cross_device(path: String()))
+  b = Error.busy(path: String())
+  x = Error.cross_device(path: String())
+  busy = reason(b)
+  cross = reason(x)
   same and (busy == "Resource busy" or busy == "Device or resource busy") and (cross == "Cross-device link" or cross == "Invalid cross-device link")
