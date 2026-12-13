@@ -1884,6 +1884,13 @@ pub const Lexer = struct {
         // A name before `:` inside ( ) names a keyword argument or a
         // payload field, `new` too (`O(new: 1)`, `.pp(new: x)`).
         if (self.argNameNext(tok)) return .kwarg_name;
+        // Every contextual word is two to six letters and starts with one
+        // of these: most names leave here.
+        if (word.len < 2 or word.len > 6) return .ident;
+        switch (word[0]) {
+            'a', 'c', 'i', 'n', 'o', 'p', 'r', 't', 'z' => {},
+            else => return .ident,
+        }
         if (std.mem.eql(u8, word, "new")) return if (self.stmtStart() and self.nextIsName()) .new else .ident;
         if (std.mem.eql(u8, word, "of") and self.isFillOf()) return .of;
         if (std.mem.eql(u8, word, "obj")) return if ((self.stmtStart() or self.last_cat == .@"pub") and self.nextIsName()) .obj else .ident;
