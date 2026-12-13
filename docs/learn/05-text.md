@@ -199,7 +199,7 @@ view lives:
 sub main()
   name = String("Ada")
   first = ?name[..1]
-  !name.add(" Lovelace")
+  !name.append(" Lovelace")
   print(first)
 ```
 

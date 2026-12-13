@@ -1312,7 +1312,7 @@ sub main()
 ```rig reject
 sub main()
   a = [1, 2, 3, 4]
-  !a[..2].copy(?a[2..])
+  !a[..2].copy_from(?a[2..])
 ```
 
 ```error
@@ -8916,7 +8916,7 @@ before `a` is read.
 
 ```rig reject
 fun grow(t: !String) -> String
-  !t.add("more")
+  !t.append("more")
   String("x")
 
 sub main()
@@ -12001,7 +12001,7 @@ fun local() -> ?String
 sub main()
   t = String("hello world")
   w = first_word(?t)
-  !t.add("!")
+  !t.append("!")
   print(w, local())
 ```
 

@@ -5552,7 +5552,7 @@ const list_filled: sema.Needs = .{ .t = .copies, .op = "copies into every elemen
 /// `!xs.resize(n, x)` writes a copy of `x` into every element it adds.
 /// The element type decides, so a call that only shrinks needs it too.
 const list_resize: sema.Needs = .{ .t = .copies, .op = "copies into every element `resize` adds a value", .says = .{
-    .into_elements = .{ .what = "`resize` copies its value into every element it adds", .loop = "`for xs.len..n` with `!xs.push(+x)`", .tail = "; `!xs.keep(n)` shrinks any List" },
+    .into_elements = .{ .what = "`resize` copies its value into every element it adds", .loop = "`for xs.len..n` with `!xs.push(+x)`", .tail = "; `!xs.truncate(n)` shrinks any List" },
 } };
 
 /// `!xs.extend(?s)` copies each element of `s` into the List, which

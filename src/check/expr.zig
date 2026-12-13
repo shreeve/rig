@@ -890,7 +890,7 @@ pub fn numericOperands(self: *Checker, e: Sexp, op: []const u8, req: Requirement
             } else {
                 // String is built, not added: `String(a, b)`, `!t.add(b)`.
                 const is_text = ty == self.t().string_view_id or ty == self.t().static_id or ty == self.t().string_id;
-                const hint = if (is_text and std.mem.eql(u8, op, "+")) "; Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`" else "";
+                const hint = if (is_text and std.mem.eql(u8, op, "+")) "; Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`" else "";
                 try self.errAt(operands[i], "operator `{s}` requires {s} operands; got `{s}`{s}", .{ op, if (want_int) "integer" else "numeric", try self.tyName(ty), hint });
             }
             return self.t().invalid_id;

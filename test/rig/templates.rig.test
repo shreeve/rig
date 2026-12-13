@@ -289,9 +289,13 @@ fail "template view bound", "a template is a `?String` only as an argument a par
   print(s)
 
 fail "template view in a header binding", "a view of the temporary `k{n}=v` outlives its statement"
+  fun key(s: ?String) -> (?String)? from s
+    k, _ = s.split_once("=")?
+    k
+
   n = [1].len
-  if `k{n}=v`.split_once("=") as before, after
-    print(after)
+  if key(`k{n}=v`) as k
+    print(k)
 
 fail "template slot read and given a write view later", "cannot change `v` while an earlier argument's read of it is still in use"
   fun grow(v: !List[Int]) -> Int

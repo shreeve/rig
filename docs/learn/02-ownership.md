@@ -313,7 +313,7 @@ sub main()
   w = Watcher(page: "")
   page = String("the quick brown fox")
   !w.watch(?page)
-  !page.add(" jumps")
+  !page.append(" jumps")
   print(w.page)
 ```
 

@@ -472,7 +472,7 @@ use std.random
 sub main()
   a = random.Random.new(7)
   b = a
-  print(!a.next() == !b.next())
+  print(!a.u64() == !b.next())
 ```
 
 ```error

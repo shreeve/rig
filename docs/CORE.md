@@ -769,7 +769,7 @@ sub main()
   p = Parser(src: "")
   text = String("let x")
   !p.watch(?text)
-  !text.add(";")
+  !text.append(";")
   print(p.src)
 ```
 
@@ -1297,13 +1297,17 @@ A template where a `?String` goes is the same temporary:
 fun starts(s: ?String, prefix: ?String) -> Bool
   s.starts_with(prefix)
 
+fun key(s: ?String) -> (?String)? from s
+  k, _ = s.split_once("=")?
+  k
+
 sub main()
   a = "x"
   n = a.len + 1
   if starts(`{a}y{n}`, "xy")
     print("starts")
-  if `k{n}=v`.split_once("=") as before, after
-    print(after)
+  if key(`k{n}=v`) as k
+    print(k)
 ```
 
 ```error
@@ -1572,7 +1576,7 @@ hi 6
 sub main()
   t = String("abc")
   s = ?t[..2]
-  !t.add("d")
+  !t.append("d")
   print(s)
 ```
 
@@ -2065,7 +2069,7 @@ sub main()
 
 **A list of owners works as a list of plain data does.** `List[String]`, `List[List[Int]]`, and a `List` of objects that each own a string take their elements by move and drop each one once. `swap` and `sort_with` only move elements, so they work for any element; `sort` also needs `<`. *(built)*
 
-**Only a value that copies is duplicated without `+`.** An operation that writes copies of a value it leaves in place, as `copy`, `fill`, `[n of x]`, `List.filled`, and `resize` do, needs an element type that copies (§1). A read view copies, and each copy limits what the view limits. Anything else is rejected, since each copy would be a clone no `+x` wrote (sentences 1 and 2): write a loop that makes each element with `+x`. The element type decides, so `resize` needs one that copies even when it only shrinks; `!xs.keep(n)` shrinks any list. *(built)*
+**Only a value that copies is duplicated without `+`.** An operation that writes copies of a value it leaves in place, as `copy_from`, `fill`, `[n of x]`, `List.filled`, and `resize` do, needs an element type that copies (§1). A read view copies, and each copy limits what the view limits. Anything else is rejected, since each copy would be a clone no `+x` wrote (sentences 1 and 2): write a loop that makes each element with `+x`. The element type decides, so `resize` needs one that copies even when it only shrinks; `!xs.truncate(n)` shrinks any list. *(built)*
 
 ```rig reject
 sub main()
@@ -2271,7 +2275,7 @@ sub main()
   !m.put(String("a"), 1)
   it = ?m.items()
   e = !it.next() ?? return
-  n = !m.take(e.key) ?? 0
+  n = !m.remove(e.key) ?? 0
   print(n, m.len)
 ```
 

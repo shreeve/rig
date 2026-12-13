@@ -7063,7 +7063,7 @@ Each pass owns one part.
   piece is a leaf that reads as a string literal (`isStringLiteralText`);
   its escapes are checked with a string's (`Checker.checkEscapes`).
 - **Type checker.** Where the template stands decides it. An argument of
-  `print`, `warn`, `panic`, `String(...)`, or `!t.add(...)` is its slots,
+  `print`, `warn`, `panic`, `String(...)`, or `!t.append(...)` is its slots,
   each checked as one of the call's arguments (`checkFormatArgs`,
   `checkTemplateSlots`). Where a `String` or `?String` goes
   (`checkTemplateAgainst`) and as an unannotated local's value

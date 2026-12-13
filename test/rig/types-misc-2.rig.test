@@ -2552,8 +2552,8 @@ fail "text push bytes", "4:9: `\"ab\"` is 2 bytes; a `U8` is one byte", "5:4: `p
   !t.push(1, 2)
   !t.push(b: U8(68))
 
-fail "text string plus", "4:7: operator `+` requires numeric operands; got `Static`; Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`"
-  # Rig has no `+` on text: build it with `String(...)` or `!t.add(...)`.
+fail "text string plus", "4:7: operator `+` requires numeric operands; got `Static`; Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`"
+  # Rig has no `+` on text: build it with `String(...)` or `!t.append(...)`.
 
   a = "x"
   print(a + "y")

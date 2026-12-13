@@ -166,3 +166,46 @@ write view, as any local.
 `=!`; write `x = !y` to make a write view of `y`". Any other `=!`
 (`if x =! y`, `x=! 3`), likely a mistyped `!=`, has no exact fix: "Rig
 has no `=!`; a binding is `x = e`, and not equal is `!=`".
+
+## std's deferred renames
+
+0.6 kept 0.5's names for some of std's methods, fields, and functions
+for one more release; 0.7 renames them. Each old spelling is a fix-it,
+and each exact one is checked as its new name, so one run of the
+script gives every fix.
+
+| 0.6 | 0.7 | Fix-it |
+|---|---|---|
+| `m.has(k)`, `s.has(x)` (Map, Set, HashMap, HashSet, shared.Map) | `m.contains(k)`, `s.contains(x)` | exact |
+| `!m.take(k)` (Map, HashMap) | `!m.remove(k)`, the value as `V?` | exact |
+| `!s.take(x)` (Set, HashSet), a `K?` | `!s.remove(x)`, a `Bool`: whether it held `x` | exact where the value is discarded, else a suggestion |
+| `m.at(i)` | `m.entry_at(i)` | exact |
+| `!xs.insert(i, x)`, `!xs.remove(i)` | `!xs.insert_at(i, x)`, `!xs.remove_at(i)` | exact |
+| `!xs.keep(n)`, `!xs.fit()` (a `Cell[List[T]]`'s `keep` too) | `!xs.truncate(n)`, `!xs.shrink_to_fit()` | exact |
+| `!xs.copy(src)` (a List, an array, a slice) | `!xs.copy_from(src)` | exact |
+| `xs.prepend(x)` on a List | `!xs.unshift(x)` | exact |
+| `!s.add(a, ...)` on a String | `!s.append(a, ...)` | exact |
+| `a.max(b)`, `a.min(b)`, `x.clamp(lo, hi)` | `max(a, b)`, `min(a, b)`, `clamp(x, lo, hi)` | exact |
+| `b.not()` on a `Bool` | `not b` | exact |
+| `x.not()` on an integer or a mask | `x.bit_not()` | exact |
+| `text.parse_int(s, base: b)`, `text.parse_float(s)` | `Int.parse(s, base: b)`, `Float.parse(s)`, with no `use` | exact |
+| `text.ParseError`, `bigint.ParseError` | `ParseError`, the prelude's, named with no module | suggestion |
+| `text.cut(s, sep)`, a `Cut` with `before` and `after` | `s.split_once(sep)`, two results: `if s.split_once("=") as k, v`, `k, v = s.split_once("=") ?? return` | suggestion |
+| `utf8.Decoded`'s `size` | `len` | exact |
+| `file.Stat`'s and `file.Entry`'s `link` | `is_link` | exact |
+| `http.Response`'s `type` (its constructor's too) | `content_type` | exact |
+| `doc.next(i)` (std.json) | `doc.after(i)` | exact |
+| `!r.next()` (std.random) | `!r.u64()` | exact |
+| `d.times(n)` (a `Duration`) | `d.mul(n)` | exact |
+| `blake2s.Hasher`'s `add` and `done` | `update` and `finalize` | exact |
+
+`split_once` panics on an empty separator, where `text.cut(s, "")` gave
+`""` and `s`. A binding of its two results names both; one the body
+does not use is discarded there, `_ = after`, or in a plain binding is
+`_`: `_, v = s.split_once("=") ?? return`.
+
+New in 0.7, with no old spelling: a List's `!xs.shift()` (the first
+element, as `T?`), `!xs.unshift(x)`, and `!xs.retain(f)`; a String's
+`!s.truncate(n)` (on a char boundary), `s.trim_prefix(p)`, and
+`s.trim_suffix(x)`, which give the text unchanged where `text.strip_prefix`
+and `text.strip_suffix` give `none`.

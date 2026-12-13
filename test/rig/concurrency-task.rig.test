@@ -1437,7 +1437,7 @@ fail "task returned with a text view keeps it", "cannot change `s` while a read 
 
   s = String("abc")
   t = start(?s)
-  !s.add("d")
+  !s.append("d")
   print(>t)
 
 fail "task in a local object keeps its view", "cannot change `xs` while a read view of it is still in use", errors: 1

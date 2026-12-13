@@ -749,7 +749,7 @@ pub fn synthTemplate(self: *Checker, tpl: Sexp) Error!TypeId {
         try self.ctx.recordType(tpl, self.t().invalid_id);
         return self.t().invalid_id;
     }
-    try self.errAt(tpl, "a template stands where text is written (`print`, `warn`, `panic`, `String(...)`, `!t.add(...)`) or where a `String` or `?String` goes; bind it to a name first", .{});
+    try self.errAt(tpl, "a template stands where text is written (`print`, `warn`, `panic`, `String(...)`, `!t.append(...)`) or where a `String` or `?String` goes; bind it to a name first", .{});
     try self.ctx.recordType(tpl, self.t().invalid_id);
     return self.t().invalid_id;
 }

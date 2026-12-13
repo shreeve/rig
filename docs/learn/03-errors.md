@@ -280,23 +280,21 @@ has the type `Config`, so a `match` that names its three members is
 complete and needs no `_`. Add a member to `Config`, and every `match`
 that misses it stops compiling.
 
-The set is a promise. `Int.parse` may fail with any error, which
-`!` cannot pass into `Config`, so the `catch` turns it into a member.
-Written with `!`, it is rejected:
+The set is a promise. `Int.parse` fails with the prelude's
+`ParseError`, which `!` cannot pass into `Config`, so the `catch` turns
+it into a member. Written with `!`, it is rejected:
 
 ```rig reject
-use std.text
-
 error Config
   missing
 
 fun value_of(line: ?String) -> Int!Config
-  before, after = line.split_once("=") ?? return Config.missing
+  _, after = line.split_once("=") ?? return Config.missing
   Int.parse(after.trim())!
 ```
 
 ```error
-`Int.parse` may fail with any error, and `value_of` declares `Int!Config`: catch it, or declare `-> Int!`
+`parse` may fail with `ParseError`, which `Config`, the error set `value_of` declares, does not hold
 ```
 
 A function that calls into several sets names their union.
