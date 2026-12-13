@@ -206,7 +206,7 @@ sub main()
 # Below here, nothing compiles: these are tokens an editor still colours.
 
 # Reserved words, keywords though no form uses them yet.
-try async await const impl trait when where yield
+try yield
 
 # Rejected forms, lexed only so Rig can say why; shown as invalid.
 p = 2 ** 3

@@ -658,6 +658,13 @@ pub const rows = [_]Row{
     .{ .id = "constant.call", .kind = .exact, .site = .computed, .shape = .edit, .says = "; it is read with no call: `{self}.{old}`" },
     suggest("x25519.KeyError", .member, "std.crypto.x25519", "", "KeyError", "; it is std.crypto's `Error`: a peer's key of low order is `crypto.Error.low_order`, with `use std.crypto`"),
 
+    // The loop-order warnings, through 0.9 (check/flow.zig,
+    // `loopOrderWarnings`): delete these two rows at 1.0.
+    .{ .id = "loop.indexes_source", .kind = .suggestion, .site = .computed, .says = "; if the loop was written element first, swap its names" },
+    .{ .id = "loop.index_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; if the loop was written element first, swap its names" },
+    // `a ?? return 1` as a statement drops the value it takes out.
+    .{ .id = "stmt.unwrap", .kind = .exact, .site = .computed, .shape = .edit, .says = "; to go on with the value, bind it" },
+
     // Text is UTF-8 (0.7 item 17): what would put other bytes in it is
     // rejected. A byte escape past `\x7f` whose run is UTF-8 is written
     // as its runes; a byte pushed is written as the text it is; a `for`

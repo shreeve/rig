@@ -886,11 +886,12 @@ pub fn shadows(op: Sexp) bool {
 
 /// The categories from `true` to `yield` in rig.grammar's `tokens`
 /// block are Rig's keywords. Every keyword is reserved and is a lexer
-/// rule, so the base lexer gives it its own category, except `new`, `obj`,
-/// `inline`, `called`, and `rarely`, which lex as names and are keywords only where
-/// the rewriter classifies them (`classifyWord`): `new` at the start of a
-/// statement followed by a name (`new x = ...`), so
-/// `fun new(...)` and `Point.new(...)` stay ordinary names.
+/// rule, so the base lexer gives it its own category, except the
+/// contextual ones, `new`, `obj`, `api`, `add`, `inline`, `called`,
+/// `rarely`, `pass`, `raw`, `test`, and `zig`, which lex as names and are
+/// keywords only where the rewriter classifies them (`classifyWord`):
+/// `new` at the start of a statement followed by a name (`new x = ...`),
+/// so `fun new(...)` and `Point.new(...)` stay ordinary names.
 pub fn isKeyword(cat: TokenCat) bool {
     return @intFromEnum(cat) >= @intFromEnum(TokenCat.true) and @intFromEnum(cat) <= @intFromEnum(TokenCat.yield);
 }
@@ -2075,6 +2076,7 @@ pub const Lexer = struct {
         // A name before `:` inside ( ) names a keyword argument or a
         // payload field, `new` too (`O(new: 1)`, `.pp(new: x)`).
         if (self.argNameNext(tok)) return .kwarg_name;
+        if (!mayClassify(word)) return .ident;
         if (std.mem.eql(u8, word, "new")) return if (self.stmtStart() and self.nextIsName()) .new else .ident;
         if (std.mem.eql(u8, word, "of") and self.isFillOf()) return .of;
         if (std.mem.eql(u8, word, "obj")) return if ((self.stmtStart() or self.last_cat == .@"pub") and self.nextIsName()) .obj else .ident;
@@ -2086,9 +2088,69 @@ pub const Lexer = struct {
             if (!(self.stmtStart() or self.last_cat == .@"pub") or !self.nextIsFunOrSub()) return .ident;
             return if (word[0] == 'i') .@"inline" else .called;
         }
-        // `rarely` alone on its line starts the block it marks.
-        if (std.mem.eql(u8, word, "rarely")) return if (self.stmtStart() and self.nextEndsLine()) .rarely else .ident;
+        // `rarely` alone on its line starts the block it marks, a statement
+        // following it there; `raw` alone on its line opens the block
+        // indented below it; `pass` is a statement, which a guard may
+        // follow (`pass if c`). Anywhere else each is a value: a body's
+        // last line, an arm's value, a chain's head, a ternary's value.
+        if (std.mem.eql(u8, word, "rarely")) return if (self.stmtStart() and self.last_cat != .fat_arrow and self.nextEndsLine() and self.nextLine(tok) == .same) .rarely else .ident;
+        if (std.mem.eql(u8, word, "raw")) return if (self.stmtStart() and self.last_cat != .fat_arrow and self.nextEndsLine() and self.nextLine(tok) == .deeper) .raw else .ident;
+        if (std.mem.eql(u8, word, "pass")) return if (self.stmtStart() and (self.nextEndsLine() or (self.nextCat() == .@"if" and !self.elseFollows()))) .pass else .ident;
+        // `test "name"` declares a test; `extern zig "file.zig"` names Zig,
+        // and `zig "..."` at a statement's start is the reserved inline form.
+        if (std.mem.eql(u8, word, "test")) return if (self.moduleDeclStart(false) and self.nextIsString()) .@"test" else .ident;
+        if (std.mem.eql(u8, word, "zig")) return if (self.last_cat == .@"extern" or (self.stmtStart() and self.nextIsString())) .zig else .ident;
         return .ident;
+    }
+
+    /// Where the next line that holds code starts, against the line of
+    /// `tok`: deeper (a block below it, not a chain's `.` line), at the
+    /// same depth (another statement of its block), or neither.
+    fn nextLine(self: *const Lexer, tok: Token) enum { deeper, same, other } {
+        const src = self.base.source;
+        var start = tok.pos;
+        while (start > 0 and src[start - 1] != '\n') start -= 1;
+        var depth: usize = 0;
+        while (start + depth < src.len and (src[start + depth] == ' ' or src[start + depth] == '\t')) depth += 1;
+        var p = std.mem.findScalarPos(u8, src, tok.pos, '\n') orelse return .other;
+        while (p < src.len) {
+            p += 1;
+            var q = p;
+            while (q < src.len and (src[q] == ' ' or src[q] == '\t' or src[q] == '\r')) q += 1;
+            if (q == src.len) return .other;
+            if (src[q] == '\n' or src[q] == '#') {
+                p = std.mem.findScalarPos(u8, src, q, '\n') orelse return .other;
+                continue;
+            }
+            const d = q - p;
+            if (d > depth) return if (src[q] == '.') .other else .deeper;
+            return if (d == depth) .same else .other;
+        }
+        return .other;
+    }
+
+    /// The words `classifyWord` decides, each a keyword only in its place.
+    const classified_words = [_][]const u8{ "new", "of", "obj", "api", "add", "inline", "called", "rarely", "raw", "pass", "test", "zig" };
+
+    /// Whether `word` may be one of `classified_words`: each is two to six
+    /// letters and starts with one of these, so most names leave at once.
+    fn mayClassify(word: []const u8) bool {
+        if (word.len < 2 or word.len > 6) return false;
+        return switch (word[0]) {
+            'a', 'c', 'i', 'n', 'o', 'p', 'r', 't', 'z' => true,
+            else => false,
+        };
+    }
+
+    comptime {
+        for (classified_words) |w| if (!mayClassify(w)) @compileError("`mayClassify` turns away the contextual word " ++ w);
+    }
+
+    /// The next token is a string: a test's name, or a Zig file's.
+    fn nextIsString(self: *const Lexer) bool {
+        var probe = self.base;
+        const t = probe.next();
+        return t.cat == .string_dq or t.cat == .string_sq;
     }
 
     /// The next token ends the line: a newline, a comment, or the end.
@@ -4512,11 +4574,17 @@ pub const Parser = struct {
             if (tok.len > 0 and (tok.cat == .ident or keyword(self.base.tokenText(tok)) != null)) {
                 if (foreign_words.get(self.base.tokenText(tok))) |f| if (f.alone and (!f.before_word or wordFollows(src, self.base.tokenEnd(tok)))) break :blk .{ tok.pos, self.base.tokenEnd(tok) };
             }
-            // The statement's first word, right before the failure.
+            // The statement's first word, right before the failure, or a
+            // word named alone that a name follows (`x = await t`,
+            // `new const x = 1`).
             const cat, const pos = if (tok.len > 0) .{ lexer.before_cat, lexer.before_pos } else .{ lexer.prev_cat, lexer.prev_pos };
-            if (cat != .ident or pos != lexer.head_pos) return null;
+            if (cat != .ident) return null;
             var end = pos;
             while (end < src.len and isIdentCont(src[end])) end += 1;
+            if (pos != lexer.head_pos) {
+                const f = foreign_words.get(src[pos..end]) orelse return null;
+                if (!f.alone or tok.cat != .ident) return null;
+            }
             break :blk .{ pos, end };
         };
         const word = src[start..end];
@@ -4653,6 +4721,8 @@ pub const Parser = struct {
         .{ "struct", Foreign{ .fix = "write `obj Name`: `struct` is spelled `obj`" } },
         .{ "impl", Foreign{ .fix = "write `add`: `add Int: Shape` adds an API to a type, and `obj Square: Shape` names one on its header", .alone = true } },
         .{ "trait", Foreign{ .fix = "write `api`: `api Shape` declares the methods a type provides", .alone = true } },
+        .{ "when", Foreign{ .fix = "test a value against patterns with `match`, or a condition with `if`", .alone = true, .before_word = true } },
+        .{ "where", Foreign{ .fix = "a type parameter's bounds go in its brackets: `fun f[T: Eq](x: T)`", .alone = true, .before_word = true } },
         .{ "async", Foreign{ .fix = "any function runs as a task with `&`: `t = f(x)&` starts one, and `>t` waits for its result", .alone = true, .before_word = true } },
         .{ "await", Foreign{ .fix = "a task started with `&` is waited for with `>t`: `t = f(x)&`, then `>t`", .alone = true, .before_word = true } },
         .{ "switch", Foreign{ .fix = "write `match`" } },
@@ -8090,21 +8160,40 @@ test "a code point's hidden kind is its range's, by every shortcut" {
 test "keywords are reserved; `new` only at statement start" {
     try testing.expectEqual(TokenCat.@"else", keyword("else").?);
     try testing.expect(keyword("fn") == null);
-    for ([_][]const u8{ "trait", "impl", "where", "async", "await", "yield", "when", "const" }) |w| {
+    for ([_][]const u8{ "try", "yield", "drop", "panic", "type", "error" }) |w| {
         try testing.expect(keyword(w) != null);
     }
-    try testing.expect(keyword("var") == null);
-    // Every keyword category but `new`, `obj`, `inline`, `called`, and
-    // `rarely` is a lexer rule.
+    for ([_][]const u8{ "var", "trait", "impl", "where", "async", "await", "when", "const", "raw", "test", "zig", "pass" }) |w| {
+        try testing.expect(keyword(w) == null);
+    }
+    // Every keyword category but the contextual ones is a lexer rule.
     for (@intFromEnum(TokenCat.true)..@intFromEnum(TokenCat.yield) + 1) |c| {
         const cat: TokenCat = @enumFromInt(c);
         if (cat == .obj or cat == .api or cat == .add or cat == .@"inline" or cat == .called or cat == .rarely) continue;
+        if (cat == .pass or cat == .raw or cat == .@"test" or cat == .zig) continue;
         try testing.expectEqual(cat, keyword(@tagName(cat)).?);
         if (cat != .new) try expectCats(@tagName(cat), &.{cat});
     }
     try expectCats("new x = 1", &.{ .new, .ident, .assign, .integer });
     try expectCats("p = Point.new(1)", &.{ .ident, .assign, .ident, .dot, .ident, .lparen, .integer, .rparen });
     try expectCats("O(new: 1)", &.{ .ident, .lparen, .kwarg_name, .colon, .integer, .rparen });
+}
+
+test "`raw` and `pass` are keywords only alone on a line, `test` only before a module-level test's name, and `zig` only after `extern` or before inline Zig" {
+    try expectCats("raw\n  x = 1", &.{ .raw, .indent, .ident, .assign, .integer, .outdent });
+    try expectCats("raw = 1", &.{ .ident, .assign, .integer });
+    try expectCats("raw\n  .len", &.{ .ident, .dot, .ident });
+    try expectCats("raw\nx = 1", &.{ .ident, .newline, .ident });
+    try expectCats("pass if c else d", &.{ .ident, .ternary_if, .ident, .@"else", .ident });
+    try expectCats("raw.len", &.{ .ident, .dot, .ident });
+    try expectCats("pass", &.{.pass});
+    try expectCats("pass(1)", &.{ .ident, .lparen, .integer, .rparen });
+    try expectCats("pass if x", &.{ .pass, .post_if, .ident });
+    try expectCats("test \"t\"\n  pass", &.{ .@"test", .string_dq, .indent, .pass, .outdent });
+    try expectCats("test = 2", &.{ .ident, .assign, .integer });
+    try expectCats("extern zig \"a.zig\"", &.{ .@"extern", .zig, .string_dq });
+    try expectCats("zig = when + where", &.{ .ident, .assign, .ident, .plus, .ident });
+    try parses("sub main()\n  raw = 1\n  test = raw\n  zig = test\n  pass = zig\n  when = pass\n  print(when)\n");
 }
 
 test "`obj` is a keyword only where a declaration starts; `struct` is a name" {
@@ -8128,8 +8217,10 @@ test "`inline` and `called` are keywords only before a declaration's `fun` or `s
     try expectCats("called fun f()", &.{ .called, .fun, .ident, .lparen, .rparen });
     try expectCats("called = 1", &.{ .ident, .assign, .integer });
     try expectCats("pub called sub s()", &.{ .@"pub", .called, .sub, .ident, .lparen, .rparen });
-    try expectCats("rarely", &.{.rarely});
-    try expectCats("rarely  # cold", &.{.rarely});
+    try expectCats("rarely\nx", &.{ .rarely, .newline, .ident });
+    try expectCats("rarely  # cold\nx", &.{.rarely});
+    // Alone with no statement after it in its block, it is a value.
+    try expectCats("rarely", &.{.ident});
     try expectCats("rarely fun f()", &.{ .ident, .fun, .ident, .lparen, .rparen });
     try expectCats("rarely = 2", &.{ .ident, .assign, .integer });
     try expectCats("inline = 5", &.{ .ident, .assign, .integer });

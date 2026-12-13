@@ -1097,6 +1097,27 @@ fix "x25519.KeyError", "fun f(e: crypto.Error) -> crypto.Error"
 fix "constant.call", "print(Float.nan != Float.nan)", prints: "true"
   print(Float.nan() != Float.nan)
 
+fix "loop.indexes_source", "for i, p in perm", prints: "1100"
+  perm = [1, 0]
+  t = 0
+  for p, i in perm
+    t = t * 100 + perm[i] * 10 + p
+  print(t)
+
+fix "loop.index_name", "for i, name in names", prints: "0 a"
+  names = ["a"]
+  for name, i in names
+    print(i, name)
+
+fix "stmt.unwrap", "new a = a ?? return", resolved: false, prints: "2"
+  sub show(o: Int?)
+    a = o
+    a ?? return
+    print(a)
+
+  show(2)
+  show(none)
+
 # Text is UTF-8: a byte escape past `\x7f` whose run is UTF-8 is written
 # as its runes; a String appends text, not a byte; a `for` over text is
 # the index loop over its bytes it was.
