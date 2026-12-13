@@ -3411,6 +3411,10 @@ test/reject/ownership/closure_stores_an_enclosing_view_in_its_parameter.rig gen
 test/reject/ownership/closure_stores_an_enclosing_view_its_function_keeps.rig at
 test/reject/ownership/closure_stores_an_enclosing_view_its_function_keeps.rig gen
 test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig rcp
+test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig hop
+test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig hop_fill
+test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig mix
+test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig branch
 test/reject/ownership/keeps_into_write_arg_unsaid.rig collect
 test/reject/ownership/keeps_kept_view_conflicts.rig main
 test/reject/ownership/keeps_own_field_kept.rig main

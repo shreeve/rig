@@ -212,6 +212,7 @@ test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig keys prod-re
 test/reject/ownership/keeps_generic_element_methods.rig Box.take_all prod-rejects ref-gap `!@items[..].copy(s)` of a generic type's method stores the `T`s `s` views in self, `T` unbounded
 test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig wcp prod-rejects ref-gap `!d.copy(s)` of `W[T]` elements stores the `T`s `s` views in `d`
 test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig wfl prod-rejects ref-gap `!d.fill(W(a: s[0]))` stores a `T` of `s` in `d`
+test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig wrapped prod-rejects ref-gap a closure's `b = W(a: s[0])` then `dd[0] = b.a` stores a `T` of the enclosing `s` in its parameter
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig nested prod-rejects ref-gap a `List[T]` popped from `src` pushed onto `dst`, `T` unbounded
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig closure prod-rejects ref-gap a `T` a closure pops from `src` pushed onto `dst`, `T` unbounded
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig Bin.take_from prod-rejects ref-gap a `T` popped from `src` pushed onto a field of self, `T` unbounded
