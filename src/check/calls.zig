@@ -695,6 +695,8 @@ pub fn aliasNamedType(self: *Checker, ty: TypeId) ?Checker.NamedType {
 pub fn namedTypeName(self: *Checker, nt: Checker.NamedType) Error![]const u8 {
     const fo = nt.foreign orelse return nt.sym.name;
     if (nt.sym.kind == .generic_type) return nt.sym.name;
+    // A type of the prelude a program names directly, `ParseError`.
+    if (sema.isPrelude(fo.ctx) and rig.builtinTypeBit(nt.sym.name) != 0) return nt.sym.name;
     return self.ctx.arena.allocator().print("{s}.{s}", .{ fo.ctx.name, nt.sym.name });
 }
 

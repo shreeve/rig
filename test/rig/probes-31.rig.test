@@ -1120,7 +1120,7 @@ fail "review-step3-v07 for text add", "`b` is bound but never read; name it `_` 
   n = 0
   for b in t
     n += 1
-    !t.add("x")
+    !t.append("x")
   print(n)
 
 test "review-step3-v08 ifas vec unused", '''

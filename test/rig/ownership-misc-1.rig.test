@@ -8635,7 +8635,7 @@ fail "payload by name", "20:21: cannot move `a` out of `x`: `match x` reads `x`"
     print(b.n)
 
   fun bump(t: !String) -> Bool
-    !t.add("!")
+    !t.append("!")
     true
 
   x: Bag = .two(a: *B(n: 1), t: String("x"))

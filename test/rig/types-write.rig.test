@@ -935,7 +935,7 @@ fail "write view of string type from a closure's type", "9:15: closure parameter
   m = Map[String, ?String]()
   !m.put(String("a-long-key-on-the-heap-0123456789"), ?s)
   !m.update(|k, v| v = k)
-  if (!m).take("a-long-key-on-the-heap-0123456789") as v
+  if (!m).remove("a-long-key-on-the-heap-0123456789") as v
     junk = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
     print(v, junk.len)
 

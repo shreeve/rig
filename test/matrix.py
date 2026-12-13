@@ -531,7 +531,7 @@ CONTEXTS = {
 # replaces the value, freeing what the old one owned.
 POKES = {
     "int": "x += 1", "string": 'x = "u"', "static": 'x = "u"',
-    "text": 'for _ in 0..100\n    !x.add("abcdefgh")', "list": "for i in 0..100\n    !x.push(i)",
+    "text": 'for _ in 0..100\n    !x.append("abcdefgh")', "list": "for i in 0..100\n    !x.push(i)",
     "shared": "x = *N(v: 9)", "box": "x = ^N(v: 9)", "drop": "x = D(v: 9)",
     "unique": "x = U(v: 9)", "enum": "x = S.dot",
     "plain": "x = P(v: 9)", "array": "x[0] += 1", "simd": "x = x +% 1",
@@ -556,7 +556,7 @@ TAIL_SINKS = {
     "field": dict(block="h.f = E", needs="h", after="print(look(?h.f))"),
     "result": dict(block="return E", returns=True),
 }
-TAIL_WRITES = {"list": "!t.push(1)", "text": '!t.add("x")'}
+TAIL_WRITES = {"list": "!t.push(1)", "text": '!t.append("x")'}
 for shape in TAIL_SHAPES:
     for sink, ctx in TAIL_SINKS.items():
         for defer in ("defer", "plain"):
@@ -575,7 +575,7 @@ STORE_OWNERS = {
     "list": dict(ty="List[Int]", view="[]Int", slice="?b[..]", init="x = [9, 9]",
                 make="v: List[Int] = List()\n  !v.push(1)", grow=["for i in 0..100", "  !b.push(i)"]),
     "text": dict(ty="String", view="?String", slice="?b[0..1]", init='x = String("zz")',
-                 make='v = String("abc")', grow=["for _ in 0..100", '  !b.add("abcdefgh")']),
+                 make='v = String("abc")', grow=["for _ in 0..100", '  !b.append("abcdefgh")']),
 }
 # What `a` is: its type, how `main` makes it from the view `I`, and the
 # statements that read the stored view back.
@@ -716,7 +716,7 @@ STEP_OWNERS = {
     "list": dict(ty="List[Int]", view="[]Int", slice="?v[..]", make="v: List[Int] = List()\n  !v.push(1)",
                 grow="!v.push(i)", read="X[0]"),
     "text": dict(ty="String", view="?String", slice="?v[0..1]", make='v = String("abc")',
-                 grow='!v.add("abcdefgh")', read='(1 if X.ends_with("a") else 0)'),
+                 grow='!v.append("abcdefgh")', read='(1 if X.ends_with("a") else 0)'),
 }
 # What the condition binds: its type, how `mk` makes it from the view
 # `L`, and how the step reads the view `X` from it.
@@ -1828,7 +1828,7 @@ VIEWW_TYPES = {
     "text": dict(ty="String", mk='String("hello")',
                  views=dict(whole=("?@B", "print(s)", "hello"), slice=("?@B[1..]", "print(s)", "ello"),
                             call=("?@B.trim()", "print(s)", "hello")),
-                 write='for _ in 0..64\n  !@B.add("' + "z" * 64 + '")', show="print(@B.len)", out="4101"),
+                 write='for _ in 0..64\n  !@B.append("' + "z" * 64 + '")', show="print(@B.len)", out="4101"),
     "list": dict(ty="List[Int]", mk="xs: List[Int] = List()\n  !xs.push(1)\n  !xs.push(2)\n  !xs.push(3)\n  xs",
                 views=dict(whole=("?@B", "print(s)", "[1, 2, 3]"), slice=("?@B[1..]", "print(s)", "[2, 3]"),
                            call=("tail(?@B)", "print(s)", "[2, 3]")),
@@ -2372,7 +2372,7 @@ SLICEVIEW_ELEMS = {
     "array": dict(ty="[4]Int", view="[]Int", mk="[n, n + 1, n + 2, n + 3]", grow=["P[0] = 9"]),
     "list": dict(ty="List[Int]", view="[]Int", mk="v: List[Int] = List()\n  for i in 0..4\n    !v.push(n + i)\n  v",
                 grow=["for i in 0..100", "  !P.push(i)"]),
-    "text": dict(ty="String", view="?String", mk='String("hello", n)', grow=["for _ in 0..100", '  !P.add("abcdefgh")']),
+    "text": dict(ty="String", view="?String", mk='String("hello", n)', grow=["for _ in 0..100", '  !P.append("abcdefgh")']),
     "string": dict(ty="?String", view="?String", mk='"hello" if n > 0 else "world"', grow=['P = "other"']),
     "static": dict(ty="Static", view="?String", mk='"hello" if n > 0 else "world"', grow=['P = "other"']),
 }
@@ -2464,18 +2464,18 @@ KEEPS_KINDS = {
     "slice": dict(P="[]Int", held="[]Int", E="p", setup=["z = [0]"], init="?z[..]", owner=["a = [7, 1]"], arg="?a[..]",
                   read="print(h.r[0])", stored="7", first="0", change="a[0] = 8"),
     "text": dict(P="?String", held="?String", E="p", setup=[], init='"first"', owner=['t = String("seven")'], arg="?t",
-                 read="print(h.r)", stored="seven", first="first", change='!t.add("x")'),
+                 read="print(h.r)", stored="seven", first="first", change='!t.append("x")'),
     "optional": dict(P="(?String)?", held="(?String)?", E="p", setup=[], init="none", owner=['t = String("seven")'],
-                     arg="?t", read="print(h.r)", stored="seven", first="none", change='!t.add("x")'),
+                     arg="?t", read="print(h.r)", stored="seven", first="none", change='!t.append("x")'),
     "generic": dict(P="?T", held="(?T)?", E="p", setup=[], init="none", owner=['t = String("seven")'], arg="?t",
-                    read="print(h.r)", stored="seven", first="none", change='!t.add("x")', generic=True),
+                    read="print(h.r)", stored="seven", first="none", change='!t.append("x")', generic=True),
     "receiver": dict(P="?@", arg="it", owner=["it = Item(n: 7)"], read="print(out.len)", stored="1", first="0",
                      change="it.n = 8", recv=True),
     "value": dict(P="Token", held="Token", E="p", setup=[], init='Token(text: "first")', owner=['t = String("seven")'],
-                  arg="Token(text: ?t)", read="print(h.r.text)", stored="seven", first="first", change='!t.add("x")',
+                  arg="Token(text: ?t)", read="print(h.r.text)", stored="seven", first="first", change='!t.append("x")',
                   by_value=True),
     "fnval": dict(P="?String", held="?String", E="p", setup=[], init='"first"', owner=['t = String("seven")'], arg="?t",
-                  read="print(h.r)", stored="seven", first="first", change='!t.add("x")', fnval=True),
+                  read="print(h.r)", stored="seven", first="first", change='!t.append("x")', fnval=True),
 }
 # Each store: how the callee's body stores `E` (`@r`, or `h.r` in a
 # function given the holder `h`), and whether it stores at all.
@@ -2741,7 +2741,7 @@ def clos_program(callee, aname, rname, then):
             "temp": f"(+cl)({arg})"}[callee]
     tail = [f"r = {call}"]
     if then == "conflict":
-        tail.append('!t.add("!")' if aname == "text" else "h.n += 10")
+        tail.append('!t.append("!")' if aname == "text" else "h.n += 10")
     tail.append("print(r)")
     if callee == "asbind":
         body += ["if h.o as g"] + ["  " + l for l in tail]
@@ -2783,7 +2783,7 @@ def named_program(call, kind, order):
     if call == "generic" and kind != "int":
         return None, None
     lines = [
-        "fun grow(t: !String) -> Int", "  for _ in 0..200", '    !t.add("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")', "  1", "",
+        "fun grow(t: !String) -> Int", "  for _ in 0..200", '    !t.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")', "  1", "",
         "fun fill(v: !List[Int]) -> Int", "  for i in 0..300", "    !v.push(i)", "  1", "",
         "fun bump(n: !Int) -> Int", "  n += 10", "  n", "",
     ]
@@ -3000,7 +3000,7 @@ ROOTIDX_SITES = {
     "wview": (["set9(!X)", "print(X0)"], "9", "before"),
     "slice": (["print(?B[0..K + 1])"], "[5]", "before"),
     "recv": (["print(B.get(K))"], "5", "before"),
-    "wrecv": (["!B.insert(K, 7)", "print(B)"], "[7, 5]", "before"),
+    "wrecv": (["!B.insert_at(K, 7)", "print(B)"], "[7, 5]", "before"),
     "assign": (["X = 9", "print(X0)"], "9", "after"),
     "compound": (["X += 7", "print(X0)"], "12", "after"),
     "value": (["X0 += K", "print(X0)"], "5", "after"),
@@ -3081,10 +3081,10 @@ obj H
   n: Int
 
 sub touch(p: !P)
-  !p.b.add("2")
+  !p.b.append("2")
 
 sub touch_h(h: !H)
-  !h.b.add("2")
+  !h.b.append("2")
 
 fun check(k: Int) -> Int!
   return E.bad if k == 1
@@ -3106,7 +3106,7 @@ def field_second(root, rel, second):
     if rel == "sib":
         return {
             "read": ([f"y = ?{Y}.b", "print(y)"], lambda s: s["out"].append(s["b"])),
-            "write": ([f"!{Y}.b.add(\"2\")"], lambda s: s.update(b=s["b"] + "2")),
+            "write": ([f"!{Y}.b.append(\"2\")"], lambda s: s.update(b=s["b"] + "2")),
             "take": ([f"t = <{Y}.o", "print(t)"], lambda s: (s["out"].append(s["o"] or "none"), s.update(o=None))),
             "assign": ([f'{Y}.b = String("B")'], lambda s: s.update(b="B")),
         }[second]
@@ -3118,7 +3118,7 @@ def field_second(root, rel, second):
             return None
         return {
             "read": ([f"y = ?{X}.a", "print(y)"], lambda s: s["out"].append(s["a"])),
-            "write": ([f"!{X}.a.add(\"2\")"], lambda s: s.update(a=s["a"] + "2")),
+            "write": ([f"!{X}.a.append(\"2\")"], lambda s: s.update(a=s["a"] + "2")),
             "take": None,
             "assign": ([f'{X}.a = String("A")'], lambda s: s.update(a="A")),
         }[second]
@@ -3162,7 +3162,7 @@ def field_program(root, first, rel, second, ctx, ex):
     stmts, effect = sec
     X = r["X"]
     take_first = [f"r = ?{X}.a"] if first == "read" else [f"w = !{X}.a"]
-    use_first = ["print(r)"] if first == "read" else ['!w.add("+")']
+    use_first = ["print(r)"] if first == "read" else ['!w.append("+")']
     after_first = [] if first == "read" else [f"print({X}.a)"]
     final = [f"print({r['Y']}.b)"]
     exit_lines = {

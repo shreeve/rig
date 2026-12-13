@@ -316,7 +316,7 @@ fail "renamed time names", "4:9: no type `TimeError` in module `time`; it is `ti
 
   # The sets are their modules' `Error`; the clock's reading is a `Stopwatch`.
   e: time.TimeError = time.Error.range  # migrate: keep
-  d = datetime.DateTimeError.range  # migrate: keep
+  d = datetime.datetime.range  # migrate: keep
   s = time.monotonic()  # migrate: keep
   m: time.Monotonic? = none  # migrate: keep
   z = time.Monotonic.at(0)  # migrate: keep

@@ -617,7 +617,7 @@ fail "seam3-review1-e12 gen vec cell string base", "`keep[?String]` cannot use `
     *Cell(<xs)
 
   t = String("hello")
-  !t.add(" world, a long text that lives on the heap")
+  !t.append(" world, a long text that lives on the heap")
   c = keep(?t[..])
   <t
   old = (!c).swap(List())
@@ -630,7 +630,7 @@ fail "seam3-review1-e13 gen vec closure string base", "`mk[?String]` cannot use 
     *|<xs| print(xs[0])
 
   t = String("hello")
-  !t.add(" world, a long text that lives on the heap")
+  !t.append(" world, a long text that lives on the heap")
   f = mk(?t[..])
   <t
   f()

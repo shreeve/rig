@@ -25,7 +25,7 @@ fail "review-syntax-b-2-c03 call ret write arg", "a view reached through `get(!h
   h = H(t: String("hello"))
   s = keep(?get(!h)[1..])
   for _ in 0..50
-    !h.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !h.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-c05 call ret write ok", "a view reached through `get(!h)` outlives its statement, which holds `get(!h)`, itself a view, only while it runs; bind `get(!h)` to a name first"
@@ -41,7 +41,7 @@ fail "review-syntax-b-2-c05 call ret write ok", "a view reached through `get(!h)
   h = H(t: String("hello"))
   s = keep(?get(!h)[1..])
   print(s)
-  !h.t.add("x")
+  !h.t.append("x")
   print(h.t)
 
 fail "review-syntax-b-2-c07 branch views write", "a view reached through `!x if c else !y` outlives its statement, which holds `!x if c else !y`, itself a view, only while it runs; bind `!x if c else !y` to a name first"
@@ -53,7 +53,7 @@ fail "review-syntax-b-2-c07 branch views write", "a view reached through `!x if 
   c = true
   s = keep(?(!x if c else !y)[1..])
   for _ in 0..50
-    !x.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !x.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-c08 method ret write view", "a view reached through `(!h).get()` outlives its statement, which holds `(!h).get()`, itself a view, only while it runs; bind `(!h).get()` to a name first"
@@ -69,7 +69,7 @@ fail "review-syntax-b-2-c08 method ret write view", "a view reached through `(!h
   h = H(t: String("hello"))
   s = keep(?(!h).get()[1..])
   for _ in 0..50
-    !h.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !h.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-c12 writeview moved slice", "cannot move `w` while a read view of it is still in use"
@@ -657,7 +657,7 @@ fail "review-syntax-b-2-v01 call ret write written", "a view reached through `ge
   h = H(t: String("hello"))
   s = keep(?get(!h)[1..])
   print(s)
-  !h.t.add("x")
+  !h.t.append("x")
   print(h.t)
 
 test "review-syntax-b-2-v02 call ret write bound", '''
@@ -701,7 +701,7 @@ fail "review-syntax-b-2-v06 if bang as escape written", "`r` is dropped here, at
   sub f(w: !String?)
     s: ?String = ""
     if !w as r
-      !r.add("!")
+      !r.append("!")
       s = keep(?r[1..])
     print(s)
 

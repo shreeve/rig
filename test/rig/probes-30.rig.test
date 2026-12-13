@@ -286,7 +286,7 @@ fail "review-step1-round2-q70 rng slices", "`s[0]` is a unique `random.Random`, 
 
   sub adv(w: ![]random.Random)
     for r in !w
-      print((!r).next() % 100)
+      print((!r).u64() % 100)
     x = w[0]
     print(x)
 

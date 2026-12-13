@@ -361,7 +361,7 @@ fail "renamed datetime names", "1:13: no type `Instant` in module `datetime`; an
   n = datetime.now()  # migrate: keep
   d = datetime.today(datetime.TimeZone.utc())  # migrate: keep
   z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
-  print(z.instant(), i, n, d)  # migrate: keep
+  print(z.timestamp(), i, n, d)  # migrate: keep
 
 fail "renamed datetime names through an alias", "3:7: no type `Instant` in module `dt`; an exact moment is a `dt.Timestamp`", "4:8: no member `now` in module `dt`; the wall clock is `dt.Timestamp.now()`", "5:8: no member `today` in module `dt`; the date in a zone now is `dt.Date.today(tz)`", errors: 3
   use std.datetime as dt

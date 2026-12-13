@@ -699,7 +699,7 @@ test "r3-or-impl-cursor own", "1"
   a = (!c).next()
   print(a.n)
 
-test "r3-or-impl-hdr sep temp", "v"
+test "r3-or-impl-hdr sep temp", "k v"
   t = String("k=v")
   if t.split_once(?String("=")) as key, after
     print(key, after)

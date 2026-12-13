@@ -248,7 +248,7 @@ fail "slice elem methods", "10:3: cannot `fill` a `[]Int`; its elements are read
   hs: List[*P] = List()
   !hs.fill(*P(x: 1))
   b: [2]U8 = [1, 2]
-  !a.copy(?b[..])
+  !a.copy_from(?b[..])
   !a.swap(0, 2)
   !a.swap(1)
   !a.fill[Int](0)

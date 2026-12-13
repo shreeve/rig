@@ -624,7 +624,7 @@ fail "review-syntax-b-1-s79 text view call obj", "a view reached through `gett(!
   t = String("hello")
   r = word(?gett(!t)[1..])
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(r)
 
 fail "review-syntax-b-1-s80 readview text local", "cannot change `t` while a read view of it is still in use"

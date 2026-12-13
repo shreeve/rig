@@ -509,11 +509,11 @@ fail "keeps generic owned siblings are rejected", "12:3: `two` stores a view of 
     !ud.push(<y)
 
   sub values[K: Hash + Owned, V](dst: !Map[K, V], src: !Map[K, V], k: K)
-    v = !src.take(?k) ?? panic("none")
+    v = !src.remove(?k) ?? panic("none")
     !dst.put(<k, <v)
 
   sub keys[K: Hash](dst: !Set[K], src: !Set[K], k: ?K)
-    x = !src.take(k) ?? panic("none")
+    x = !src.remove(k) ?? panic("none")
     _ = !dst.add(<x)
 
   sub views[T: Owned](dst: !List[?T], src: ?T)

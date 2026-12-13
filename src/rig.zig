@@ -3422,7 +3422,10 @@ pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local
 /// `[pub] [inline|called] fun|sub Owner[...].name`. A module that calls
 /// a method of one of these names uses the prelude
 /// (`Parser.preludeUse`), and its statement that does is checked under
-/// a mark (`Parser.Mark.rewrite`).
+/// a mark (`Parser.Mark.rewrite`). A function of the type, which takes no
+/// self (`pub fun Int.parse(s: ?String)`), is entered as the type names
+/// it, `Int.parse`, so that only a call so written uses the prelude, and
+/// not every `parse` of another module.
 pub fn preludeMethodNames(gpa: std.mem.Allocator, source: []const u8) std.mem.Allocator.Error!std.StringHashMapUnmanaged(void) {
     var out: std.StringHashMapUnmanaged(void) = .empty;
     var lines = std.mem.splitScalar(u8, source, '\n');
@@ -3439,7 +3442,10 @@ pub fn preludeMethodNames(gpa: std.mem.Allocator, source: []const u8) std.mem.Al
         if (std.mem.startsWith(u8, rest, "[")) rest = rest[(std.mem.indexOfScalar(u8, rest, ']') orelse continue) + 1 ..];
         if (!std.mem.startsWith(u8, rest, ".")) continue;
         const name = identAt(rest, 1);
-        if (name.len > 0) try out.put(gpa, name, {});
+        if (name.len == 0) continue;
+        const params = std.mem.trimStart(u8, rest[1 + name.len ..], "(");
+        const static = !std.mem.startsWith(u8, std.mem.trimStart(u8, params, "?!<"), "@");
+        try out.put(gpa, if (static) try std.mem.concat(gpa, u8, &.{ owner, ".", name }) else name, {});
     }
     return out;
 }
@@ -5332,12 +5338,27 @@ pub const Parser = struct {
         return name == .src and names.count() > 0 and !isHiddenLeaf(name) and names.contains(leafText(self.base.source, name.src));
     }
 
+    /// Whether `member` names a function the prelude declares on a
+    /// built-in type as the type names it, `Int.parse`.
+    fn isPreludeFunction(self: *const Parser, member: Sexp) bool {
+        const names = self.prelude_methods orelse return false;
+        const obj = ir.Member.object(member);
+        const name = ir.Member.name(member);
+        if (obj != .src or name != .src or isHiddenLeaf(obj) or isHiddenLeaf(name)) return false;
+        const owner = leafText(self.base.source, obj.src);
+        if (BuiltinOwner.named(owner) == null) return false;
+        var buf: [96]u8 = undefined;
+        const key = std.fmt.bufPrint(&buf, "{s}.{s}", .{ owner, leafText(self.base.source, name.src) }) catch return false;
+        return names.contains(key);
+    }
+
     /// Whether `node` is a call of a method named as one the prelude
     /// declares on a built-in type, which typecheck may find is one
     /// (`Checker.preludeMethod`).
     fn mayBePreludeCall(self: *const Parser, node: Sexp) bool {
         if (!node.isKind(.call) or !ir.Call.callee(node).isKind(.member)) return false;
-        return self.isPreludeMethodName(ir.Member.name(ir.Call.callee(node)));
+        const callee = ir.Call.callee(node);
+        return self.isPreludeMethodName(ir.Member.name(callee)) or self.isPreludeFunction(callee);
     }
 
     /// A module that names a built-in type written in Rig
@@ -5405,7 +5426,7 @@ pub const Parser = struct {
             .list => if (node.isKind(.member)) {
                 self.builtinNames(ir.Member.object(node), first);
                 const name = ir.Member.name(node);
-                if (name == .src and (std.mem.eql(u8, leafText(self.base.source, name.src), "lanes") or self.isPreludeMethodName(name))) first.mark(name.src.pos);
+                if (name == .src and (std.mem.eql(u8, leafText(self.base.source, name.src), "lanes") or self.isPreludeMethodName(name) or self.isPreludeFunction(node))) first.mark(name.src.pos);
             } else {
                 // A function by a name the prelude declares a method by
                 // (an addition's, `add String: Api`), which the prelude's

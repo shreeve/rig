@@ -1230,9 +1230,9 @@ fail "review-step45-r2-a05 method receiver path", "this `match` reads the view i
   match (!(!s)).at(?String("a"))
     .a(t) if t.len > 0 =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .a(t) =>
-      !t.add("?")
+      !t.append("?")
     .b(n) =>
       print(n)
   match s.es[0]
