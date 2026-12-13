@@ -102,6 +102,8 @@ script does about it.
 | `=!` | `x =! e`, 0.6's fixed binding | `x = e` (`token.=!`, exact), below |
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
 | `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated; `math.pow(x, y)` of `F32`s, an `F32` | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.pow(Float(x), y)` (`math.pow.float`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
+| `x = x ?? return` | `x = x ?? return 1` (or `break`, `continue`, `panic`) on an `x` of type `T?`, which left `x` a `T?` | `MANUAL`: `new x = x ?? return 1`, which binds the `T`, as the error says |
+| `http.text` takes an owned `String` | `http.text(s)` of a view, or of a literal, copied | `MANUAL`: `http.text(<s)` or `http.text(+s)`; `http.text(String("hi"))` for a literal, as the error says |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`

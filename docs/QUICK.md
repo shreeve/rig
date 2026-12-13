@@ -4,6 +4,49 @@ Rig's sigils show who owns a value and who may change it. [CORE](CORE.md)
 states the ownership model in full; [SYNTAX](SYNTAX.md) and
 [SPEC](../SPEC.md) give every form.
 
+**The forms first guesses miss most.** Writers new to Rig guess these
+wrong more than anything else:
+
+- A view of an owner is marked, a view of a view is not: `for line in
+  ?text.lines()` walks an owned `String`, and `for line in text.lines()`
+  a `?String` parameter. An owned `String` is indexed through a view,
+  `t = ?s`, then `t[i]`, a byte.
+- A bare owner becomes a read view where the parameter reads:
+  `widest(report)`. Where the parameter owns, write `<x` to move or `+x`
+  to clone; a literal where a `String` is owned is `String("hi")`.
+- `for i, x in xs` gives the index first, `for k, v in m` each entry in
+  insertion order, and `for i, line in ?text.lines()` counts any walk.
+- `x = x ?? return 1` would leave `x` a `T?`; `new x = x ?? return 1`
+  binds the value. `??` takes one value or a jump, never a block.
+- A write is marked, `!xs.push(3)`; `!` never means "not", `not` does.
+- A binding is `x = e`: no `let`, `var`, `const`, or `=!`.
+- `n.pow(k)` is an integer's exact power, `math.pow(x, y)` a Float's.
+- An unused `use` is an error. A pattern binds a field under another
+  name, `.missing(file: f)`, where a module holds the field's name.
+- `rig run f.rig -- a b` passes `a b` to the program, `os.args()[1..]`.
+
+```rig
+fun widest(text: ?String) -> Int
+  best = 0
+  for line in text.lines()
+    best = line.len if line.len > best else best
+  best
+
+sub main()
+  report = String("ab\nabcd")
+  sizes: List[Int] = List()
+  for line in ?report.lines()
+    !sizes.push(line.len)
+  at = report.index_of("c")
+  new at = at ?? return
+  t = ?report
+  print(widest(report), sizes.len, at, t[at])
+```
+
+```output
+4 2 5 99
+```
+
 Sigils are the language's mechanics; words are its libraries. Rig has
 ten sigil characters, `! < + ? ^ * ~ @ &` and `>`. Each means the same
 thing wherever it appears, and its position (before a value, before a

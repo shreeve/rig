@@ -203,16 +203,20 @@ Types are conventionally `CamelCase` and everything else `snake_case`.
 `_` alone discards: `_ = f()`, or a parameter or pattern binding that is
 not used.
 
-**Keywords** are reserved:
+**Keywords.** Thirty-one words are reserved, and the list is final.
+Each stands where a name could, so only the word tells them apart, and
+none names a local, a parameter, or a declaration:
 
-| Role | Keywords |
+| Role | Reserved |
 |---|---|
-| declarations | `fun` `sub` `enum` `error` `type` `use` `pub` `extern` `test` `drop` |
-| control | `if` `else` `while` `loop` `for` `in` `match` `break` `continue` `return` `defer` `errdefer` `pass` `panic` |
+| declarations | `fun` `sub` `enum` `error` `type` `use` `pub` `extern` `drop` |
+| control | `if` `else` `while` `loop` `for` `in` `match` `break` `continue` `return` `defer` `errdefer` `panic` |
 | expressions | `and` `or` `not` `as` `catch` `true` `false` |
-| boundaries | `raw` `zig` (in `extern zig`) |
-| reserved forms | `try`, and `zig` elsewhere |
-| held for later | `async` `await` `const` `when` `where` `yield`, and `impl` and `trait`, which say to write `add` and `api` |
+| held for later | `try` `yield` |
+
+Every other keyword is contextual: a keyword in one place and a name
+everywhere else (below). A form added later takes a contextual word, so
+no program's names break.
 
 Every keyword but `if` may still name a member, where it cannot be
 mistaken for the keyword: an `obj` field, a method, or a payload field.
@@ -267,7 +271,15 @@ fun f(in: Int) -> Int
 `in` is a keyword and cannot name a parameter
 ```
 
-Twelve words are keywords only in one position. `new` is a keyword at
+The contextual words are keywords only in one position. `raw` is a keyword
+only alone on a line at a statement's start, where it opens its block,
+and `pass` only where a statement starts, alone on its line or before
+a guard (`pass if c`); `test` only
+at the start of a module-level declaration, before the test's name in
+quotes; and `zig` only after `extern` (`extern zig "file.zig"`), or
+before a string where a statement starts, the reserved inline form. So
+`raw = read(path)`, `for pass in 0..3`, `test = 2`, and `zig.version`
+are ordinary. `new` is a keyword at
 the start of a statement (`new x = ...`), so a
 method may be named `new`. `obj` is a keyword at the start of a
 declaration, before the type's name (`obj Point`, `pub obj Pair[T]`),
@@ -292,9 +304,12 @@ declaration (after any `pub`), right before its `fun` or `sub`
 line, so a local, a parameter, a field, or a method may be named any of
 them. `none`
 is a reserved name, the absent optional, which no binding, variant, or
-error may take ([SPEC](../SPEC.md#enums)). The words
-held for later start no form yet. Words that are keywords elsewhere but
-not in Rig, such as Zig's `var` and `fn`, are ordinary names.
+error may take ([SPEC](../SPEC.md#enums)). `try` and `yield` start no
+form yet. Words that are keywords elsewhere but not in Rig, such as
+`const`, `async`, `await`, `impl`, `trait`, `when`, `where`, and Zig's
+`var` and `fn`, are ordinary names; a statement that starts with one as
+another language does (`const x = 5`, `trait Shape`) is rejected with
+Rig's spelling.
 
 The built-in types `Cell`, `List`, `String`, `Signal`, `Simd`, and
 `Endian` are reserved names. The built-in types `Map`, `Set`, `Table`,

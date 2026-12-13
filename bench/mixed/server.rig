@@ -42,7 +42,7 @@ sub main()!
   print(l.port())
   http.serve(<l, |+data, req|
     match req.path
-      "/" => http.text("Hello, world!")
+      "/" => http.text(String("Hello, world!"))
       "/hash" => hash(?data, req)
       _ => http.not_found()
   )!

@@ -22,7 +22,8 @@
 #     complete statement that opens no block, to that statement (a method
 #     chain written down the page);
 #   * classifies its contextual words, `new`, `obj`, `api`, `add`,
-#     `inline`, `called`, `rarely`, `of`, and `matches`, each a keyword
+#     `inline`, `called`, `rarely`, `pass`, `raw`, `test`, `zig`, `of`,
+#     and `matches`, each a keyword
 #     only where docs/internals/INTERNALS.md ("Keywords") says and a name
 #     everywhere else (the other contextual words are the parser's: see
 #     @keywords);
@@ -81,8 +82,9 @@ tokens
 
     # Keywords, `true` first and `yield` last (src/rig.zig reads the range
     # as Rig's keywords). Every keyword but `new`, `obj`, `api`, `add`,
-    # `inline`, `called`, and `rarely` is reserved, and is a lexer rule;
-    # those seven are classified by the rewriter.
+    # `inline`, `called`, `rarely`, `pass`, `raw`, `test`, and `zig` is
+    # reserved, and is a lexer rule; those eleven are classified by the
+    # rewriter.
     true
     false
     and
@@ -113,24 +115,17 @@ tokens
     not
     or
     panic
-    pass
+    pass            # a keyword only at a statement's start, alone on its line or before a guard
     pub
-    raw
+    raw             # a keyword only alone on a line, at a statement's start (its block's header)
     return
     sub
-    test
+    test            # a keyword only at the start of a module-level declaration, before a string
     try             # reserved; no form uses it
     type
     use
     while
-    zig             # `extern zig "file.zig"`
-    async           # reserved; no form uses it
-    await           # reserved; no form uses it
-    const           # reserved; no form uses it
-    impl            # reserved, to say "write `add`"
-    trait           # reserved, to say "write `api`"
-    when            # reserved; no form uses it
-    where           # reserved; no form uses it
+    zig             # a keyword only after `extern` (`extern zig "file.zig"`), or before a string at a statement's start
     yield           # reserved; no form uses it
 
     # Operators
@@ -326,8 +321,9 @@ tokens
 
 # Reserved words: a keyword rule ties with the identifier rule on its own
 # text and wins by coming first; a longer word (`iffy`) is a name. `new`,
-# `obj` and the contextual words (`of`, `unique`, `exact`, `from`, `static`) lex
-# as names, and the rewriter or the parser classifies them.
+# `obj` and the contextual words (`pass`, `raw`, `test`, `zig`, `of`,
+# `unique`, `exact`, `from`, `static`, ...) lex as names, and the rewriter or
+# the parser classifies them.
 "true"                                      → true
 "false"                                     → false
 "and"                                       → and
@@ -351,24 +347,13 @@ tokens
 "not"                                       → not
 "or"                                        → or
 "panic"                                     → panic
-"pass"                                      → pass
 "pub"                                       → pub
-"raw"                                       → raw
 "return"                                    → return
 "sub"                                       → sub
-"test"                                      → test
 "try"                                       → try
 "type"                                      → type
 "use"                                       → use
 "while"                                     → while
-"zig"                                       → zig
-"async"                                     → async
-"await"                                     → await
-"const"                                     → const
-"impl"                                      → impl
-"trait"                                     → trait
-"when"                                      → when
-"where"                                     → where
 "yield"                                     → yield
 
 [a-zA-Z_][a-zA-Z0-9_]*                      → ident
@@ -571,9 +556,7 @@ tokens
     ERROR: "`error`", EXTERN: "`extern`", FOR: "`for`", FUN: "`fun`", IF: "`if`", IN: "`in`", LOOP: "`loop`"
     MATCH: "`match`", NEW: "`new`", NOT: "`not`", OR: "`or`", PANIC: "`panic`", PASS: "`pass`", PUB: "`pub`"
     RAW: "`raw`", RETURN: "`return`", SUB: "`sub`", TEST: "`test`", TRY: "`try`"
-    TYPE: "`type`", USE: "`use`", WHILE: "`while`", ZIG: "`zig`"
-    ASYNC: "`async`", AWAIT: "`await`", CONST: "`const`", IMPL: "`impl`"
-    TRAIT: "`trait`", WHEN: "`when`", WHERE: "`where`", YIELD: "`yield`"
+    TYPE: "`type`", USE: "`use`", WHILE: "`while`", ZIG: "`zig`", YIELD: "`yield`"
     "=": "`=`", "+=": "`+=`", "-=": "`-=`", "*=": "`*=`", "/=": "`/=`", "%=": "`%=`"
     "&=": "`&=`", "|=": "`|=`", "^=": "`^=`", "<<=": "`<<=`", "<<%=": "`<<%=`", ">>=": "`>>=`"
     "+%=": "`+%=`", "-%=": "`-%=`", "*%=": "`*%=`", "+%": "`+%`", "-%": "`-%`", "*%": "`*%`"
@@ -623,6 +606,11 @@ tokens
     keyword             ("obj" | "enum" | "type") [ \t]+ type:([A-Za-z_] [A-Za-z0-9_]*)
     keyword             ("called" | "inline") after [ \t]+ ("fun" | "sub")
     keyword             line-start [ \t]* "rarely" not after [ \t]* [^ \t#]
+    keyword             line-start [ \t]* "raw" not after [ \t]* [^ \t#]
+    keyword.control     line-start [ \t]* "pass" not after [ \t]* [^ \t#]
+    keyword.control     "=>" [ \t]+ "pass" not after [ \t]* [^ \t#]
+    keyword             line-start "test" after [ \t]+ ["']
+    keyword             "extern" [ \t]+ "zig"
     keyword             line-start [ \t]* "new" after [ \t]+ [A-Za-z_]
     keyword             line-start ("pub" [ \t]+)? "api" after [ \t]+ [A-Za-z_]
     keyword             line-start "add" after [ \t]+ [A-Za-z_?!*^~(\[]
@@ -649,9 +637,9 @@ tokens
     constant.symbol     ':' [A-Za-z_] [A-Za-z0-9_]* (('-' | '.') [A-Za-z0-9_]+)* not before [A-Za-z0-9_)\]]
 
     keyword.control     "if" "else" "while" "loop" "for" "in" "match" "return" "break" "continue"
-                        "pass" "panic" "defer" "errdefer" "catch" "try" "await" "yield"
-    keyword             "fun" "sub" "enum" "type" "use" "pub" "const" "extern" "zig" "test"
-                        "raw" "drop" "error" "as" "async" "impl" "trait" "when" "where"
+                        "panic" "defer" "errdefer" "catch" "try" "yield"
+    keyword             "fun" "sub" "enum" "type" "use" "pub" "extern"
+                        "drop" "error" "as"
     keyword.operator    "and" "or" "not"
     constant            "true" "false" "none"
     variable.special    '@'

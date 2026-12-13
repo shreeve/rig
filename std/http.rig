@@ -53,9 +53,9 @@ pub obj Response
   pub type: ContentType
   pub body: String
 
-# A 200 response of plain text.
-pub fun text(body: ?String) -> Response
-  Response(status: 200, type: .text, body: String(body))
+# A 200 response of plain text, which takes `body` with no copy.
+pub fun text(body: String) -> Response
+  Response(status: 200, type: .text, body: <body)
 
 # A 200 response of JSON, `body` written as JSON already.
 pub fun json(body: ?String) -> Response

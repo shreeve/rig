@@ -1830,7 +1830,8 @@ the server goes on.
 | `req.header(name)` | the value of header `name`, any case, or `none` |
 | `Response` | `status`, `type` (its content type, an `http.ContentType`), and `body` |
 | `ContentType` | `.text`, `.html`, `.json`, `.css`, `.js`, `.csv`, `.xml`, `.svg`, `.png`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.wasm`, `.bytes`, or `.other(text)`, a `Static` written as given (none when empty) |
-| `text(body)`, `json(body)`, `html(body)` | a 200 response of plain text, JSON written already, or HTML |
+| `text(body)` | a 200 response of plain text; it takes the `String` `body` with no copy: `http.text(<s)`, `http.text(String("hi"))` |
+| `json(body)`, `html(body)` | a 200 response of JSON written already, or HTML, each a copy of the text it reads |
 | `status(code, body)` | a response of status `code` and plain text `body` |
 | `not_found()` | 404 |
 
@@ -1841,7 +1842,7 @@ use std.net
 fun serve(l: net.Listener) -> Int!
   http.serve(<l, |req|
     match req.path
-      "/" => http.text("Hello from Rig!")
+      "/" => http.text(String("Hello from Rig!"))
       _ => http.not_found()
   )!
   0

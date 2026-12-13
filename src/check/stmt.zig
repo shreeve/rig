@@ -796,6 +796,8 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         else => {},
     }
 
+    if (!is_decl and kind == .default and type_node == .nil) try rewrapsOptional(self, name, declared, target, rhs);
+
     const saved_pending = self.expect.pending;
     defer self.expect.pending = saved_pending;
     if (rig.shadows(ir.Set.op(node))) self.expect.pending = sym_id;
@@ -906,6 +908,23 @@ fn namesOnlyConstants(self: *Checker, e: Sexp) bool {
         },
         else => return true,
     }
+}
+
+/// `x = x ?? return 1` on an `x` of type `T?`: the `??` takes the value
+/// out, and assigning it to `x` wraps it again, so `x` stays a `T?`. A
+/// fallback that jumps says the value was wanted, which `new x = ...`
+/// binds.
+fn rewrapsOptional(self: *Checker, name: []const u8, ty: TypeId, target: Sexp, rhs: Sexp) Error!void {
+    const inner = switch (self.ctx.types.get(ty)) {
+        .optional => |o| o,
+        else => return,
+    };
+    if (!rhs.isKind(.@"??")) return;
+    const left = ir.@"??".left(rhs);
+    if (left != .src or !std.mem.eql(u8, self.text(left), name) or !rig.leaves(ir.@"??".right(rhs))) return;
+    const src = CallCheck.sourceText(self, rhs);
+    const ty_name = try self.tyName(ty);
+    try self.errAt(target, "`{s}` is {s} `{s}`, so `{s} = {s}` leaves it one; write `new {s} = {s}` to bind the `{s}`", .{ name, CompatCheck.article(ty_name), ty_name, name, src, name, src, try self.tyName(inner) });
 }
 
 /// Whether `ty` is a float, or an optional one.
