@@ -611,6 +611,17 @@ pub fn reportErasedCopy(self: *Checker, l: Loan, root: Var) Error!void {
     try err(self, l.pos, "`{s}` of `{s}` views a copy held in this block, {s}, so it cannot leave the block; make the view of the value where it lives, or take `{s}: {s}`", .{ view, root.erased_of, why, root.erased_of, view });
 }
 
+/// A closure body stores, at `pos`, a view of an enclosing function's
+/// value (loan `l`, `origins.enclosingLoan`) in `into`, which one of
+/// its own parameters leads to: a call of the closure keeps no view in
+/// what it is given but what its arguments carry (Core sentence 7).
+/// What the closure captures as a write view may take it, which its
+/// making records, so the hint is to capture the target.
+pub fn reportEnclosingStore(self: *Checker, pos: u32, l: Loan, into: []const u8) Error!void {
+    const name = self.vars.items[l.root].name;
+    try err(self, pos, "cannot store a view of `{s}` in `{s}`: a call of this closure keeps no view of the enclosing function's `{s}` in what it is given; capture the place it goes into as a write view instead, `|!d, +{s}|` for a `d` of the enclosing function", .{ name, into, name, name });
+}
+
 /// Where loan `l` of a String outlives the String in a value of type
 /// `held` whose only views are Strings (a `?String` field or result):
 /// the `?String` was meant to own its text.
