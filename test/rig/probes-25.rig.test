@@ -1953,8 +1953,3 @@ test "review-place-b9-x021 wb local whole assign", "6"
   w += 1
   print(n)
 
-fail "review-place-b9-x022 fixed wb local", "cannot reassign fixed binding `w`"
-  n = 1
-  w =! !n
-  w = 5
-  print(n)

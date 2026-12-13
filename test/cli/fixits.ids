@@ -192,3 +192,5 @@ hidden.text
 hidden.raw
 hidden.comment
 hidden.code
+token.=!
+token.=!.other

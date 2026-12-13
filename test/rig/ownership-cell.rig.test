@@ -877,9 +877,9 @@ fail "cell views an API object's handle", "expected `!{Grow}`, got `!*{Grow}`", 
   !w.grow()
   print(b.xs.len)
 
-fail "cell swap of Cells in other forms", "`swap` moves values whole, and a `Cell[T]` changes only by its marked calls", "`swap` moves values whole, and a `Cell[Int]` changes only by its marked calls", "`swap` moves values whole, and a `Cell[Int]` changes only by its marked calls", errors: 3
-  # A Cell of a type parameter, a branch of two Cells, and a fixed
-  # binding's Cell are Cells too; their handles still swap.
+fail "cell swap of Cells in other forms", "`swap` moves values whole, and a `Cell[T]` changes only by its marked calls", "`swap` moves values whole, and a `Cell[Int]` changes only by its marked calls", errors: 2
+  # A Cell of a type parameter and a branch of two Cells are Cells too;
+  # handles of their own still swap.
 
   sub generic[T](c: *Cell[T], d: *Cell[T])
     swap(!c, !d)
@@ -887,9 +887,6 @@ fail "cell swap of Cells in other forms", "`swap` moves values whole, and a `Cel
   sub ternary(a: *Cell[Int], b: *Cell[Int], c: *Cell[Int], k: Bool)
     swap(!a if k else !b, !c)
 
-  a =! *Cell(5)
-  b =! *Cell(6)
-  swap(!a, !b)
   x: *Cell[Int] = *Cell(1)
   y: *Cell[Int] = *Cell(2)
   swap(!x, !y)

@@ -268,7 +268,7 @@ fun f(in: Int) -> Int
 ```
 
 Twelve words are keywords only in one position. `new` is a keyword at
-the start of a statement (`new x = ...`, `new x =! ...`), so a
+the start of a statement (`new x = ...`), so a
 method may be named `new`. `obj` is a keyword at the start of a
 declaration, before the type's name (`obj Point`, `pub obj Pair[T]`),
 so `obj = 5`, `obj.x` and `fun f(obj: Int)` are ordinary; `struct` is
@@ -496,10 +496,10 @@ a prefix `-` touches its operand: write `-b`
 ```
 
 Tokens split by the longest match, as in C and Zig, so `a == b` is not
-`a = = b`. `=!` is one token, so `x =!y` could be a fixed binding of `y`
-or `x = !y`, a write view; a `=!` with no space after it is rejected. A
-sigil after the `]` of an array or slice type starts its element type: in
-`[2]?Int`, each element is a read view.
+`a = = b`. `=!`, 0.6's fixed binding, is still one token, so `x =! e`
+is rejected rather than read as `x = !e`; write `x = !y` for a write
+view. A sigil after the `]` of an array or slice type starts its
+element type: in `[2]?Int`, each element is a read view.
 
 Postfixes bind tighter than prefixes: `-a.len` is `-(a.len)`, and
 `+n.first()` clones what `first` returns. There are two exceptions: a
@@ -1141,8 +1141,8 @@ big 7 2.0
 ### Constants
 
 A binding at module level is a constant: `LIMIT = 10`,
-`names = ["low", "high"]`, `pub unit: U8 = 10`. It is written with `=`,
-never `=!` ([SPEC §3](../SPEC.md#constants)), and may name any constant
+`names = ["low", "high"]`, `pub unit: U8 = 10`. It is written with `=`
+([SPEC §3](../SPEC.md#constants)), and may name any constant
 of its module, before or after it.
 
 ### Tests
@@ -1177,25 +1177,23 @@ file implements ([SPEC §15](../SPEC.md#zig-backed-declarations)).
 |---|---|
 | `x = e` | declare `x`, or assign the visible `x` (through it, when `x` holds a write view) |
 | `x: T = e` | declare with a type |
-| `x =! e`, `x: T =! e` | declare a fixed `x`, which cannot be reassigned |
-| `new x = e`, `new x: T = e`, `new x =! e` | declare a new `x` shadowing the visible one; `e` may read the old |
+| `new x = e`, `new x: T = e` | declare a new `x` shadowing the visible one; `e` may read the old |
 | `x = <y` | move `y` into `x` |
 | `x += e`, and `-=` `*=` `/=` `%=` `+%=` `-%=` `*%=` `+\|=` `-\|=` `&=` `\|=` `^=` `<<=` `<<%=` `>>=` | compound assignment |
 | `p.f = e`, `xs[i] = e` | assign a field or an element |
 | `_ = e` | evaluate `e` and discard it |
 | `q, r = f()` | bind each of a call's several results, left to right, as `x = e` binds; `_` discards one |
-| `new q, r = f()`, `q, r =! f()` | declare new, or fixed, names for them |
+| `new q, r = f()` | declare new names for them |
 
 There is no `let`, `var`, or `const`. The first `x = e` in a scope
-declares `x`, and later ones assign it. `x =! e` reads as "set,
-dammit!": it declares a binding that never changes, in a function body;
-at module level every binding is already constant.
+declares `x`, and later ones assign it. At module level every binding
+is a constant.
 
 ```rig
 sub main()
   x = 1
   x = x + 1
-  limit =! 10
+  limit = 10
   new x = "now a string"
   total = 0
   total += limit
@@ -2095,8 +2093,7 @@ is generated from. `[x]` is optional, `x*` repeats, `x, ...` is a
 comma-separated list (which may end with a comma), `tail-closure` is a
 closure whose body assigns, and `INDENT` / `DEDENT` are the block
 structure. The checker narrows a few forms the grammar accepts: a `fun`
-needs `->`, a `drop` body takes `!@`, a module-level binding
-takes no `=!`, a label goes only on a loop, `match`, or `raw`
+needs `->`, a `drop` body takes `!@`, a label goes only on a loop, `match`, or `raw`
 block, and a method outside the body names a type of its module. The grammar also parses a definition without its parameter list,
 so that the rejection can show the header with it.
 
@@ -2152,11 +2149,11 @@ cunit     = integer | name | name "." name | "(" cexp ")"
 block     = INDENT stmt* DEDENT
 stmt      = decl | "@" name stmt | simple ["if" value]
 simple    = tail | assign
-          | postfix "=!" tail | name ":" type ("=" | "=!") tail
-          | "new" name [":" type] ("=" | "=!") tail | "-" name | "pass"
+          | name ":" type "=" tail
+          | "new" name [":" type] "=" tail | "-" name | "pass"
           | "rarely"                                # alone, a block's first line
           | "return" [tail] | "return" value "," value, ...
-          | ["new"] postfix "," postfix, ... ("=" | "=!") tail   # names or `_`
+          | ["new"] postfix "," postfix, ... "=" tail   # names or `_`
           | "break" ["@" name] [tail] | "continue" ["@" name]
           | ("defer" | "errdefer") (simple | block) | "raw" block
 assign    = postfix ("=" | "+=" | "-=" | "*=" | "/=" | "%=" | "+%=" | "-%="

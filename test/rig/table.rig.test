@@ -386,7 +386,7 @@ code "table length read holds no test", "rig.lenOf(t)"
 
 code "table an Int index has a test", "t.atInt(i)"
   t: Table[Int, 64] = Table()
-  i = 2
+  i = t.len + 2
   print(t[i])
 
 test "table an element whose default is not zeros is made", '''

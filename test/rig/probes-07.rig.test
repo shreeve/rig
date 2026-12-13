@@ -36,11 +36,6 @@ fail "audit-tests-probes-rg105 move then reassign ok", "use of `s` after move"
   t = <s
   print(s.v.len, t.v.len)
 
-fail "audit-tests-probes-rg10 fixed reassign", "cannot reassign fixed binding `x`"
-  x =! 1
-  x = 2
-  print(x)
-
 fail "audit-tests-probes-rg17 return view of local", "cannot return a view of `s`, which belongs to this function"
   obj S
     n: Int
@@ -375,28 +370,28 @@ test "audit-typecheck-chainc990", "992"
 
 test "audit-typecheck-exp16", "16"
   fun f(x: Int) -> Int
-    k =! x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
+    k = x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
     k
 
   print(f(1))
 
 test "audit-typecheck-exp20", "20"
   fun f(x: Int) -> Int
-    k =! x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
+    k = x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
     k
 
   print(f(1))
 
 test "audit-typecheck-exp22", "22"
   fun f(x: Int) -> Int
-    k =! x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
+    k = x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
     k
 
   print(f(1))
 
 test "audit-typecheck-exp24", "24"
   fun f(x: Int) -> Int
-    k =! x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
+    k = x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
     k
 
   print(f(1))
@@ -514,7 +509,7 @@ test "audit-typecheck-t3", "1"
     fun mk() -> P
       P(x: 1)
 
-  k =! P.mk
+  k = P.mk
   print(k().x)
 
 fail "audit-typecheck-w1", "`w.f` is a `*N` handle, which can't be copied by `=`: write `+w.f` for another handle or `?w.f` to view it"
