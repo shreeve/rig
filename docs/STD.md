@@ -105,7 +105,7 @@ magnitude, an integer's exact power, a float's whole parts, and its bits are its
 | Method | Result |
 |---|---|
 | `x.abs()` | `x` without its sign, of a signed integer type or a float: a float's `-0.0` gives `0.0` and a NaN stays one; an integer type's minimum (`Int.min`) panics, its magnitude past the type's range |
-| `n.pow(k)` | of an integer: `n` to the power `k`, exact, of `n`'s type, found by squaring; `k` is an integer of any type. It panics on overflow as `*` does, and on a negative `k`, which has no integer answer: a negative literal `k` is rejected where it is written, and `math.pow(Float(n), Float(k))` gives the fraction |
+| `n.pow(k)` | of an integer: `n` to the power `k`, exact, of `n`'s type, found by squaring; `k` is an integer of any type. It panics on overflow as `*` does, and on a negative `k`, which has no integer answer. A power of constants is checked at compile time, as constant `*` is: a constant negative `k` is rejected where it is written, and so is a constant power that does not fit (`2.pow(64)`). `math.pow(Float(n), Float(k))` gives the fraction |
 | `x.floor()`, `x.ceil()` | of a float: the largest whole number not above `x`, and the smallest not below it |
 | `x.trunc()` | of a float: `x` rounded toward zero, keeping its sign (`(-0.5).trunc()` is `-0.0`) |
 | `x.bits()` | of a float: its IEEE 754 bits, a `U64` (a `U32` for an `F32`); `Float.from_bits(u)` reads them back |
@@ -122,7 +122,7 @@ negative number) is NaN, which equals nothing, itself included.
 | `log(x: Float) -> Float` | the natural logarithm |
 | `log2(x: Float) -> Float` | the base-2 logarithm |
 | `sin(x: Float) -> Float`, `cos(x: Float) -> Float` | the sine and cosine of `x` radians |
-| `pow(base: Float, power: Float) -> Float` | `base` to the power `power`, by Zig's `std.math.pow`, with C's answers for zeros, infinities, and NaN: 1 for a `power` of 0, even for a NaN `base`; an infinity for a zero `base` and a negative `power`; NaN for a negative `base` and a `power` with a fraction. Elsewhere it can differ from C's `pow` in the last digits. An integer literal is a Float here, so `pow(2, -1)` is 0.5; an `Int` is not, and the error names `n.pow(k)`, the exact power, and `pow(Float(n), Float(k))` |
+| `pow(base: Float, power: Float) -> Float` | `base` to the power `power`: Zig's `std.math.pow`, not libc's `pow`. Its answers match C's for zeros, infinities, and NaN: 1 for a `power` of 0, even for a NaN `base`; an infinity for a zero `base` and a negative `power`; NaN for a negative `base` and a `power` with a fraction. Elsewhere its accuracy can differ from libc's, by more than the last digit: `pow(1.0000001, 1e9)` differs from libc's in its 9th digit, and `pow(2, -1075)` is 5e-324 where libc's is 0. An integer literal is a Float here, so `pow(2, -1)` is 0.5; an `Int` or an `F32` is not, and the error names `pow(Float(x), y)`, and for integers `n.pow(k)`, the exact power |
 
 ```rig
 use std.math

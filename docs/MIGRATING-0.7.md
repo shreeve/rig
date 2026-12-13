@@ -101,7 +101,7 @@ script does about it.
 | An unused `use` | `use std.text`, where nothing in the file names `text` | the line is deleted (`use.unused`, exact) |
 | `=!` | `x =! e`, 0.6's fixed binding | `x = e` (`token.=!`, exact), below |
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
-| `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
+| `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated; `math.pow(x, y)` of `F32`s, an `F32` | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.pow(Float(x), y)` (`math.pow.float`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -127,7 +127,9 @@ C's answers, and an integer literal is a Float there:
 |---|---|
 | `math.pow(n, k)` of Ints | `n.pow(k)`, or `math.pow(Float(n), Float(k))`: the error names both (a suggestion, `math.pow.int`) |
 | `math.pow(2, 10)`, an `Int` 1024 | `2.pow(10)`; `math.pow(2, 10)` still checks, and is the Float `1024.0` |
-| `n.pow(-1)` | rejected: `math.pow(Float(n), -1)` (a suggestion, `int.pow.negative`) |
+| `n.pow(-1)`, or any constant negative power | rejected: `math.pow(Float(n), -1)` (a suggestion, `int.pow.negative`) |
+| `math.pow(x, y)` of `F32`s, an `F32` | `math.pow(Float(x), y)`, a Float; `F32(math.pow(Float(x), y))` for an `F32` (a suggestion, `math.pow.float`) |
+| `math.pow(n, k)` in a `[T: Num]` body | no generic power: an integer type's is `n.pow(k)`, a Float's `math.pow(x, y)`; a generic body takes the power as a parameter, or is written for the one type it serves |
 | `math.powf(x, y)` | `math.pow(x, y)`, exact; an argument not visibly a Float is written `Float(x)` |
 | `2 ** 3` | `2.pow(3)`, or `math.pow(x, y)` of floats (a suggestion, `token.**`) |
 

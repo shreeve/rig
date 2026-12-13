@@ -4994,8 +4994,9 @@ pub inline fn abs(x: anytype) @TypeOf(x) {
 
 /// `n.pow(k)`: `base` to the power `power`, exact, by squaring, whose
 /// `*` panics on overflow as Rig's does; a negative `power`, which has
-/// no integer answer, panics. Not inline, so a constant overflow panics
-/// at run time, as `*`'s does, and not at compile time.
+/// no integer answer, panics. A power of constants never gets here: the
+/// checker computes it, and rejects one that overflows or a negative
+/// power at compile time, as it does constant `*` (`StdFormCheck.powCall`).
 pub fn powInt(base: anytype, power: anytype) @TypeOf(base) {
     if (comptime @typeInfo(@TypeOf(power)).int.signedness == .signed) {
         if (power < 0) @panic("pow: the power is negative; `math.pow(Float(n), Float(k))` gives the fraction");

@@ -368,7 +368,9 @@ an integer type's minimum panics), and a float's `f.floor()`,
 and toward zero, each of self's type. `n.pow(k)` is integer `n` to the
 power `k`, an integer of any type, exact and of `n`'s type: it panics
 on overflow as `*` does, and on a negative `k`, which has no integer
-answer (a negative literal `k` is rejected). A fraction is a Float's,
+answer. A power of constants is checked at compile time, as constant
+`*` is: a constant negative `k` is rejected, and so is a power of a
+constant `n` that does not fit (`2.pow(64)`). A fraction is a Float's,
 `math.pow(x, y)` of std.math, which takes Floats; Rig has no `**`.
 `Float.nan()` and `Float.inf()` (also `F32.nan()`, `F32.inf()`) are the
 NaN and the positive infinity; `-Float.inf()` is the negative one.

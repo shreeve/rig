@@ -2180,14 +2180,23 @@ test "math pow", '''
   print(math.pow(Float(n), 3), math.pow(Float(n), Float(k)))
 
 bomb "math pow overflow", "integer overflow"
-  # An integer's `pow` is checked like `*`: it panics on overflow.
+  # An integer's `pow` is checked like `*`: it panics on overflow (of
+  # constants, the overflow is a compile error, "math pow of constants").
 
-  print(2.pow(63))
+  fun power(n: Int, k: Int) -> Int
+    n.pow(k)
+
+  sub main()
+    print(power(2, 63))
 
 bomb "math pow overflow of a sized integer", "integer overflow"
   # `pow` of a `U8` overflows where a `U8`'s `*` does.
 
-  print(U8(2).pow(8))
+  fun power(n: U8, k: Int) -> U8
+    n.pow(k)
+
+  sub main()
+    print(power(2, 8))
 
 bomb "math pow negative at run time", "the power is negative"
   # A negative power has no integer answer: `n.pow(k)` panics, where
@@ -2213,6 +2222,31 @@ fail "math pow of Int variables", "5:12: `math.pow` takes Floats, and `n` is an 
 
 fail "math pow of a float self", "1:11: `pow` is a method of an integer, and `2.5` is of type `Float`: write `math.pow(2.5, 2)`"
   print(2.5.pow(2))
+
+fail "math pow of constants", "3:7: this constant expression overflows; its value does not fit in `Int`", "4:7: this constant expression overflows; its value does not fit in `U8`", "5:13: `pow` of an integer takes no negative power: `0 - 1` gives a fraction, a Float: write `math.pow(2, Float(0 - 1))`", "7:13: `pow` of an integer takes no negative power: `K` gives a fraction, a Float: write `math.pow(2, Float(K))`", "8:13: `pow` of an integer takes no negative power: `Int.min` gives a fraction, a Float: write `math.pow(2, Float(Int.min))`", "9:16: `pow` of an integer takes no negative power: `-1` gives a fraction, a Float: write `math.pow(-2, -1)`", errors: 6
+  # A power of constants is computed as the program is checked, as `*`
+  # is: one that overflows, or a negative power, is an error.
+  print(2.pow(64))
+  print(U8(16).pow(2))
+  print(2.pow(0 - 1))
+  K = -1
+  print(2.pow(K))
+  print(2.pow(Int.min))
+  print((-2).pow(-1))
+
+test "math pow of constants that fit", "-128 1 1 1"
+  print(I8(-2).pow(7), 2.pow(-0), U8(255).pow(0), 1.pow(Int.max))
+
+fail "math pow of an F32", "3:12: `math.pow` takes Floats, and `x` is an `F32`: write `math.pow(Float(x), 3.0)`", "4:9: `pow` is a method of an integer, and `x` is of type `F32`: write `math.pow(Float(x), 2)`", errors: 2
+  # `math.pow` takes Floats, and an F32 becomes one only as written.
+  x: F32 = 2.0
+  print(math.pow(x, 3.0))
+  print(x.pow(2))
+
+fail "math pow of a U8", "3:12: `math.pow` takes Floats, and `n` is a `U8`: write `math.pow(Float(n), 2.0)`"
+  # The article fits the type.
+  n = U8(3)
+  print(math.pow(n, 2.0))
 
 test "math shortest", '''
   false 5 -324

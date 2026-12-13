@@ -601,6 +601,11 @@ fix "math.pow.int", "print(n.pow(k))", prints: "8"
 fix "int.pow.negative", "print(math.pow(2, -1), math.e > 2.0)", prints: "0.5 true"
   print(2.pow(-1), math.e > 2.0)
 
+# `math.pow` takes Floats, and an F32 is not one unseen.
+fix "math.pow.float", "print(math.pow(Float(x), 3.0))", prints: "8.0"
+  x: F32 = 2.0
+  print(math.pow(x, 3.0))
+
 # std.bigint
 
 fix "bigint.BigInt.compare", "print(a < bigint.from_int(2))"

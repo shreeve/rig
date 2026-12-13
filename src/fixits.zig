@@ -509,11 +509,12 @@ pub const rows = [_]Row{
     suggest("math.ceil", .member, "std.math", "", "ceil", "; it is a method of the float, with no `use`: `x.ceil()`"),
     suggest("math.trunc", .member, "std.math", "", "trunc", "; it is a method of the float, with no `use`: `x.trunc()`"),
     exact("math.ln", .member, "std.math", "", "ln", "log", "; it is `math.log(x)`"),
-    // `math.pow` takes Floats, and an Int is not one unseen
+    // `math.pow` takes Floats, and an Int or an `F32` is not one unseen
     // (`StdFormCheck.mathPowInts`); an integer's `pow` of a negative
-    // literal has no integer answer (`StdFormCheck.powCall`).
+    // constant has no integer answer (`StdFormCheck.powCall`).
     .{ .id = "math.pow.int", .kind = .suggestion, .site = .computed, .says = "; an integer's exact power is `n.pow(k)`, and a Float power `math.pow(Float(n), Float(k))`" },
     .{ .id = "int.pow.negative", .kind = .suggestion, .site = .computed, .says = "; a negative power gives a fraction, a Float: `math.pow(Float(n), -1)`" },
+    .{ .id = "math.pow.float", .kind = .suggestion, .site = .computed, .says = "; `math.pow` takes Floats, and an `F32` is made one as written: `math.pow(Float(x), y)`" },
     // std.bigint
     suggest("bigint.BigInt.compare", .member, "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`"),
     suggest("bigint.BigInt.equals", .member, "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`"),
