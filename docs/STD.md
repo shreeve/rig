@@ -94,7 +94,7 @@ sub main()
 true true
 ```
 
-The Float constants NaN and infinity, and `frexp` (`fraction` and `exponent`), are methods of the number types, not of this module: `Float.nan()`, `Float.inf()`, `x.fraction()`, `x.exponent()` ([SPEC](../SPEC.md#numeric-conversions)).
+The Float constants NaN and infinity, and `frexp` (`fraction` and `exponent`), are methods of the number types, not of this module: `Float.nan`, `Float.inf`, `x.fraction()`, `x.exponent()` ([SPEC](../SPEC.md#numeric-conversions)).
 A float's comparisons are its own methods too, since a float provides
 no `Ord`: `x.min(y)` and `x.max(y)`, where a NaN loses to a number, as
 it does in the built-ins `min(a, b)` and `max(a, b)`, `x.clamp(lo,
@@ -456,7 +456,7 @@ reports a file it may not read.
 | Error | When | `reason` |
 |---|---|---|
 | `not_found` | nothing is at the path, or at a directory on the way to it (an empty path), for a call that needs something there; a missing directory on the way without `parents: true` | No such file or directory |
-| `exists` | something is at the path already: `mkdir` where a file is | File exists |
+| `already_exists` | something is at the path already: `mkdir` where a file is | File exists |
 | `denied` | the permissions do not allow it | Permission denied |
 | `not_permitted` | the system does not allow it whatever the permissions: removing a device, another user's file in a sticky directory | Operation not permitted |
 | `read_only` | the file system is read-only | Read-only file system |
@@ -867,7 +867,7 @@ takes a duration form: `d.add(ms: 5)!`. A total kept over a loop is
 | `d.float_seconds() -> Float` | the seconds, with their fraction |
 | `d.subsec_ns() -> Int` | the part below a whole second, with the duration's sign: not a total |
 | `Duration.from_parts(seconds: Int, ns: Int) -> Duration!` | the duration of `seconds` and `ns` more nanoseconds, which agree in sign and `ns` within ±999,999,999, or it fails with `time.Error.invalid`, and with `time.Error.range` for `Int.min` seconds, past the range; with constant arguments it is checked as Rig compiles and takes no `!` |
-| `Duration.min()`, `Duration.max()` | the shortest and the longest duration: ±(2^63 - 1) seconds and 999,999,999 nanoseconds |
+| `Duration.min`, `Duration.max` | the shortest and the longest duration: ±(2^63 - 1) seconds and 999,999,999 nanoseconds |
 | `d.add(`*duration*`)!`, `d.sub(`*duration*`)!` | the sum and the difference; fail with `time.Error.range` beyond the range |
 | `d.times(n: Int)!`, `d.div(n: Int)!` | the duration `n` times over, failing with `time.Error.range` beyond the range; and divided by `n`, truncated toward zero, failing with `time.Error.invalid` for 0 and only then |
 | `d.neg()`, `d.abs()` | the duration negated, and without its sign; they do not fail, the range being symmetric |
@@ -884,7 +884,7 @@ sub main()!
   print(d.hours(), d, d.iso())
   print(d.add(ms: 1500)!, d.round(hours: 1)!, time.duration(-1.5).floor(seconds: 1)!)
   print(time.Duration.parse("1 hour, 30 minutes")! == d, time.Duration.parse("PT1.5H")!)
-  late = time.Duration.max().add(1) catch time.Duration.max()
+  late = time.Duration.max.add(1) catch time.Duration.max
   print(late)
 ```
 
@@ -930,7 +930,7 @@ arithmetic that walks past the range, `add`, `round`, and `floor` of a
 value's `start_of_day()`, fails with `datetime.Error.range`,
 and a computed increment `round` does not take with
 `datetime.Error.invalid`. A program that wants the end of a range asks
-for it by name, `d.add(days: n) catch datetime.Date.max()`, never with a
+for it by name, `d.add(days: n) catch datetime.Date.max`, never with a
 value that gives a wrong date without a word, as `?? d` would.
 
 | Member | Result |
@@ -938,7 +938,7 @@ value that gives a wrong date without a word, as `?? d` would.
 | `Date.new(year: Int, month: Int, day: Int) -> Date!` | the date, failing with `range` when it is not a real one; with every argument a constant, a `Date` checked as Rig compiles: `Date.new(2024, 2, 29)`, and `Date.new(2023, 2, 29)` is refused |
 | `Time.new(hour: Int, minute: Int, second: Int, ns: Int = 0) -> Time!` | the time of day, as `Date.new`: `Time.new(8, 30, 0)`, `Time.new(8, 7, 3, ns: 500)`, and `Time.new(23, 59, 60)` is refused |
 | `DateTime.new(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, second: Int = 0, ns: Int = 0) -> DateTime!` | the date and time, as `Date.new`: the date by position and the clock by name, each part 0 when left out, `DateTime.new(2026, 11, 17, hour: 8, minute: 30)` |
-| `Date.min()`, `Date.max()`, and the same of `Time`, `DateTime`, and `Timestamp` | the ends of each range: -9999-01-01 and 9999-12-31; 00:00 and 23:59:59.999999999; the two joined; and the first and last instant |
+| `Date.min`, `Date.max`, and the same of `Time`, `DateTime`, and `Timestamp` | the ends of each range: -9999-01-01 and 9999-12-31; 00:00 and 23:59:59.999999999; the two joined; and the first and last instant |
 | `d.at(t: Time) -> DateTime`, `dt.date()`, `dt.time()` | a date and a time joined, and taken apart |
 | `year()`, `month()`, `day()`, `weekday()`, `day_of_year()`, `days_in_month()`, `iso_week()`, `iso_week_year()` | a `Date`'s and a `DateTime`'s readers, each an `Int` but `weekday()`: the month is 1 to 12, the day of the year 1 to 366; 2025-12-29 is in ISO week 1 of 2026 |
 | `hour()`, `minute()`, `second()`, `nanosecond()` | a `Time`'s and a `DateTime`'s readers; `nanosecond()` is the whole part below the second, 0 to 999,999,999 |
@@ -1009,8 +1009,8 @@ sub main()!
   late = datetime.Time.new(23, 0, 0)
   print(datetime.Time.new(1, 0, 0).since(late), late.add(hours: 2))
   _ = datetime.Date.parse("2026-03-08T02:30") catch |e| print(e)
-  datetime.Date.max().add(days: 1) catch |e| print(e)
-  print(datetime.Date.max().add(days: 1) catch datetime.Date.max())
+  datetime.Date.max.add(days: 1) catch |e| print(e)
+  print(datetime.Date.max.add(days: 1) catch datetime.Date.max)
 ```
 
 ```output
@@ -1033,7 +1033,7 @@ sub main()!
   print(i.add(minutes: 90)!, i.add(minutes: 90)!.since(i), datetime.Timestamp.from_unix_ms(-1500))
   half = datetime.Timestamp.from_unix_s(0, ns: -500_000_000)
   print(half.unix().seconds(), half.unix_s(), half.unix_ms(), datetime.Timestamp.from_unix_ns(-1))
-  print(datetime.Timestamp.max().since(datetime.Timestamp.min()).hours(), datetime.Timestamp.max().unix().ns())
+  print(datetime.Timestamp.max.since(datetime.Timestamp.min).hours(), datetime.Timestamp.max.unix().ns())
   print(datetime.Timestamp.now() > i)
 ```
 
@@ -1058,17 +1058,17 @@ tables ([design/datetime.md](design/datetime.md) §7.4 to §7.7).
 
 | Member | Result |
 |---|---|
-| `TimeZone.named(name: ?String) -> TimeZone!` | the zone the data names `name`, in any ASCII case: `named("america/denver")` is `America/Denver`, and `UTC`, in any case, is `utc()`. Fails with `unknown_zone` for a name the data does not hold; nothing falls back to UTC. A string literal is checked as Rig compiles and takes no `!`, `TimeZone.named("America/Denver")`, and one that names no zone is a compile error offering the nearest name |
-| `TimeZone.fixed(hours: Int = 0, minutes: Int = 0) -> TimeZone!` | the fixed offset `hours` × 60 + `minutes` east of UTC, whole minutes within ±25:59, given by name and of one sign: -05:30 is `fixed(hours: -5, minutes: -30)`, and `fixed(minutes: 330)` is +05:30. Fails with `invalid` for two signs and `range` beyond ±25:59; with constant arguments it is checked as Rig compiles and takes no `!`. `fixed(hours: 0)` is `utc()` |
-| `TimeZone.utc()` | UTC, the fixed zone of offset 0 |
-| `TimeZone.parse(text: ?String) -> TimeZone!` | a name, as `named` reads one, or an offset of whole minutes, `+05:30`, `+0530`, or `+05`; `Z`, `z`, `+00:00`, and `-00:00` are `utc()`. An offset with seconds, with one digit (`-7`), or beyond ±25:59 fails with `invalid`, and a name the data does not hold, `UTC+5` among them, with `unknown_zone`. `TimeZone.parse(tz.name())!` is `tz` |
-| `tz.name() -> String` | a named zone's name as the data spells it, the one asked for, so `named("Asia/Calcutta")` stays `Asia/Calcutta`; a fixed zone's offset, `-07:00`; `UTC` for `utc()` |
+| `TimeZone.named(name: ?String) -> TimeZone!` | the zone the data names `name`, in any ASCII case: `named("america/denver")` is `America/Denver`, and `UTC`, in any case, is `TimeZone.utc`. Fails with `unknown_zone` for a name the data does not hold; nothing falls back to UTC. A string literal is checked as Rig compiles and takes no `!`, `TimeZone.named("America/Denver")`, and one that names no zone is a compile error offering the nearest name |
+| `TimeZone.fixed(hours: Int = 0, minutes: Int = 0) -> TimeZone!` | the fixed offset `hours` × 60 + `minutes` east of UTC, whole minutes within ±25:59, given by name and of one sign: -05:30 is `fixed(hours: -5, minutes: -30)`, and `fixed(minutes: 330)` is +05:30. Fails with `invalid` for two signs and `range` beyond ±25:59; with constant arguments it is checked as Rig compiles and takes no `!`. `fixed(hours: 0)` is `TimeZone.utc` |
+| `TimeZone.utc` | UTC, the fixed zone of offset 0 |
+| `TimeZone.parse(text: ?String) -> TimeZone!` | a name, as `named` reads one, or an offset of whole minutes, `+05:30`, `+0530`, or `+05`; `Z`, `z`, `+00:00`, and `-00:00` are `TimeZone.utc`. An offset with seconds, with one digit (`-7`), or beyond ±25:59 fails with `invalid`, and a name the data does not hold, `UTC+5` among them, with `unknown_zone`. `TimeZone.parse(tz.name())!` is `tz` |
+| `tz.name() -> String` | a named zone's name as the data spells it, the one asked for, so `named("Asia/Calcutta")` stays `Asia/Calcutta`; a fixed zone's offset, `-07:00`; `UTC` for `TimeZone.utc` |
 | `print(tz)`, `String(tz)`, `` `{tz}` `` | the zone's name, as `name()` gives it, written with no allocation |
 | `tz.offset_at(i: Timestamp) -> time.Duration` | the zone's offset from UTC at the instant, east positive, `-7h` in Denver's winter, with a historic offset's seconds, `-44m 30s` in Monrovia before 1972 |
-| `==`, `Hash` | two names of one zone are one zone: `Asia/Calcutta` equals `Asia/Kolkata`, the same primary identifier, but `Africa/Accra` does not equal `Africa/Abidjan`, whose rules are the same. A named zone never equals a fixed one (`Etc/GMT+7` and `fixed(hours: -7)`), and `utc()`, `fixed(hours: 0)`, and `named("UTC")` are one value, apart from `named("Etc/UTC")` |
+| `==`, `Hash` | two names of one zone are one zone: `Asia/Calcutta` equals `Asia/Kolkata`, the same primary identifier, but `Africa/Accra` does not equal `Africa/Abidjan`, whose rules are the same. A named zone never equals a fixed one (`Etc/GMT+7` and `fixed(hours: -7)`), and `TimeZone.utc`, `fixed(hours: 0)`, and `named("UTC")` are one value, apart from `named("Etc/UTC")` |
 | `zone_names() -> []Static` | every name of the data, 598, in the order of their ASCII-lowercase bytes |
 | `tzdb_version() -> Static` | the data's version, `2026f` |
-| `local() -> TimeZone!` | the system's own zone, read each time it is called and never kept. `TZ`, when it is set: empty is `utc()`; a zone's name, a leading `:` dropped and a path cut to what follows `zoneinfo/`; an absolute path with no `zoneinfo/`, read as a link and what it names, followed through up to eight links, cut the same way; or, not after a `:`, a rule with no daylight-saving part, `UTC0`, `EST5`, `<+08>-8`, as a fixed zone. Anything else fails with `unknown_zone`, and a set `TZ` never falls through. Otherwise the name the link `/etc/localtime` names, followed and cut the same way, and otherwise the name in `/etc/timezone`. A name the data does not hold fails with `unknown_zone`, and no zone to be found with `no_system_zone`: where `/etc/localtime` is a copy and not a link, as in some container images, and on Windows, set `TZ` to the zone's name. It reads the environment and the file system, so it allocates and may wait |
+| `local() -> TimeZone!` | the system's own zone, read each time it is called and never kept. `TZ`, when it is set: empty is `TimeZone.utc`; a zone's name, a leading `:` dropped and a path cut to what follows `zoneinfo/`; an absolute path with no `zoneinfo/`, read as a link and what it names, followed through up to eight links, cut the same way; or, not after a `:`, a rule with no daylight-saving part, `UTC0`, `EST5`, `<+08>-8`, as a fixed zone. Anything else fails with `unknown_zone`, and a set `TZ` never falls through. Otherwise the name the link `/etc/localtime` names, followed and cut the same way, and otherwise the name in `/etc/timezone`. A name the data does not hold fails with `unknown_zone`, and no zone to be found with `no_system_zone`: where `/etc/localtime` is a copy and not a link, as in some container images, and on Windows, set `TZ` to the zone's name. It reads the environment and the file system, so it allocates and may wait |
 
 ```rig
 use std.datetime
@@ -1080,7 +1080,7 @@ sub main()!
   print(denver, denver.offset_at(winter), denver.offset_at(summer))
   print(datetime.TimeZone.named("asia/calcutta").name(), datetime.TimeZone.named("Asia/Calcutta") == datetime.TimeZone.named("Asia/Kolkata"))
   india = datetime.TimeZone.fixed(hours: 5, minutes: 30)
-  print(india.name(), india == datetime.TimeZone.parse("+05:30")!, datetime.TimeZone.fixed(hours: 0) == datetime.TimeZone.utc())
+  print(india.name(), india == datetime.TimeZone.parse("+05:30")!, datetime.TimeZone.fixed(hours: 0) == datetime.TimeZone.utc)
   monrovia = datetime.TimeZone.named("Africa/Monrovia")
   print(monrovia.offset_at(datetime.Timestamp.parse("1968-02-01T23:59:30Z")!))
   _ = datetime.TimeZone.parse("Mars/Base") catch |e| print(e)
@@ -1665,10 +1665,10 @@ address as `::ffff:a.b.c.d`). `String(a)` is that text, which
 | Member | Result |
 |---|---|
 | `enum Ip`, `.v4(bits: U32)`, `.v6(bits: U128)` | an IPv4 address, `a.b.c.d` held as `a << 24 \| b << 16 \| c << 8 \| d`, or an IPv6 one, its first group the top 16 bits |
-| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `net.Error.address` |
+| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `net.Error.invalid` |
 | `ip.prefix(n)` | the address with all but its first `n` bits zero, the network of an `/n` prefix; `n` past its width keeps all of it, and a negative `n` panics |
 | `obj Addr`, `Addr(ip: ip, port: p)` | an `Ip` and a `U16` port, its fields `ip` and `port` |
-| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `net.Error.address` |
+| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `net.Error.invalid` |
 
 A limit by sender keys on an IPv4 address whole and on an IPv6
 address's /64, which one host may hold all of:
@@ -2206,11 +2206,11 @@ bytes made them 38% slower on an Apple M5.
 |---|---|
 | `ChaCha20Poly1305.new(key: [32]U8) -> ChaCha20Poly1305` | a ChaCha20-Poly1305 key, wiped when it drops |
 | `c.seal(!buf, nonce: [12]U8, aad: []U8) -> [16]U8` | encrypts `buf` where it lies and gives the tag of it and `aad`, the additional data the tag covers and the message does not carry; a message holds at most 274,877,906,880 bytes (RFC 8439), and each of the four panics past that |
-| `c.open(!buf, tag: [16]U8, nonce: [12]U8, aad: []U8)!Forged` | decrypts `buf` where it lies when `tag` is its tag; otherwise zeroes it and fails with `Forged.tag` |
+| `c.open(!buf, tag: [16]U8, nonce: [12]U8, aad: []U8)!Error` | decrypts `buf` where it lies when `tag` is its tag; otherwise zeroes it and fails with `Error.forged` |
 | `c.seal_into(!dst, src: []U8, nonce, aad)` | encrypts `src`, then zeros up to 16 bytes from the end of `dst`, into `dst`, and writes the tag in its last 16 bytes; panics unless `dst.len >= src.len + 16` |
-| `c.open_into(!dst, src: []U8, nonce, aad)!Forged` | decrypts `src`, a message and its 16-byte tag, into the first `src.len - 16` bytes of `dst`; when the tag is wrong, zeroes them and fails with `Forged.tag`, as it does when `src` is shorter than a tag; panics unless `src.len <= dst.len + 16` |
+| `c.open_into(!dst, src: []U8, nonce, aad)!Error` | decrypts `src`, a message and its 16-byte tag, into the first `src.len - 16` bytes of `dst`; when the tag is wrong, zeroes them and fails with `Error.forged`, as it does when `src` is shorter than a tag; panics unless `src.len <= dst.len + 16` |
 | `XChaCha20Poly1305.new(key: [32]U8) -> XChaCha20Poly1305` | an XChaCha20-Poly1305 key: the same four methods, with a 24-byte nonce, enough to draw at random for each message with `fill_random` |
-| `Forged` | the error set of a failed open: `Forged.tag` |
+| `Error` | why a call failed: `forged`, a message that fails to open, or `low_order`, a peer's key that would make a zero secret (`x25519.Secret.share`) |
 | `wipe(b: ![]U8)` | zeroes `b` with stores the optimizer keeps |
 | `equal(a: []U8, b: []U8) -> Bool` | whether `a` and `b` hold the same bytes, in a time that depends on their lengths alone |
 | `fill_random(b: ![]U8)` | fills `b` from the operating system's entropy, for keys and nonces; panics when the system has none |
@@ -2220,7 +2220,7 @@ bytes made them 38% slower on an Apple M5.
 | `Secret.new(key: [32]U8) -> Secret` | a secret key, wiped when it drops |
 | `Secret.random() -> Secret` | a secret drawn from the operating system's entropy |
 | `s.public() -> [32]U8` | its public key, the secret times the base point |
-| `s.share(peer: [32]U8) -> ([32]U8)!KeyError` | the secret shared with the holder of the public key `peer`; fails with `KeyError.low_order` when `peer` has low order, so the shared secret would be zero |
+| `s.share(peer: [32]U8) -> ([32]U8)!crypto.Error` | the secret shared with the holder of the public key `peer`; fails with `crypto.Error.low_order` when `peer` has low order, so the shared secret would be zero |
 
 | Member of `blake2s` | Result |
 |---|---|
@@ -2260,7 +2260,7 @@ sub main()!
 true
 false
 true
-Forged.tag 0
+crypto.Error.forged 0
 ```
 
 A low-order key fails rather than give a zero secret:
@@ -2277,7 +2277,7 @@ sub main()
 ```
 
 ```output
-KeyError.low_order
+crypto.Error.low_order
 ```
 
 ## std.sort
@@ -2966,7 +2966,7 @@ total order, which places every float and a NaN last
 
 ```rig
 sub main()
-  xs = [2.0, Float.nan(), -0.0, 1.0, 0.0]
+  xs = [2.0, Float.nan, -0.0, 1.0, 0.0]
   !xs.sort_with(|a, b| a.total_order(?b) == .less)
   print(xs)
 ```
@@ -3484,7 +3484,7 @@ false no prefix
 
 A parser fails with the module's error set, `ParseError`: `invalid`
 when the `?String` is not written as the table says (including when it
-has whitespace around it, which `trim` removes), and `overflow` when
+has whitespace around it, which `trim` removes), and `range` when
 the number is too large for its type: an `Int` outside `Int.min` to
 `Int.max`, or a `Float` whose magnitude is beyond `Float.max`. A
 `Float` too small to hold is 0.
@@ -3502,7 +3502,7 @@ sub main()
   print(total(["12", " -3 ", "+4"]) catch -1, total(["1", "one"]) catch -1)
   print(text.parse_float("-2.5e3") catch 0.0, text.parse_bool("false") catch true)
   n = text.parse_int("9223372036854775808") catch |err|
-    print(err, err == text.ParseError.overflow)
+    print(err, err == text.ParseError.range)
     0
   print(n)
 ```
@@ -3510,7 +3510,7 @@ sub main()
 ```output
 13 -1
 -2500.0 false
-ParseError.overflow true
+ParseError.range true
 0
 ```
 

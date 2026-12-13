@@ -268,9 +268,9 @@ fun renew(start: datetime.Date, months: Int) -> datetime.Date!
 
 sub main()
   start = datetime.Date.new(2027, 1, 31)
-  print(renew(start, 12) catch datetime.Date.max())
-  print(renew(start, 200_000) catch datetime.Date.max())
-  last = datetime.Date.max()
+  print(renew(start, 12) catch datetime.Date.max)
+  print(renew(start, 200_000) catch datetime.Date.max)
+  last = datetime.Date.max
   next = last.add(days: 1) catch |e|
     print("no day after", last, e)
     last
@@ -285,7 +285,7 @@ no day after 9999-12-31 datetime.Error.range
 ```
 
 `renew` passes a failure up with `!`, and its caller decides. One
-`catch` keeps the last date by name, `catch datetime.Date.max()`, and
+`catch` keeps the last date by name, `catch datetime.Date.max`, and
 the other says what happened. What the docs never write is `?? d`, a
 fallback that gives a wrong date without a word: a program that wants
 the end of the range asks for it.
@@ -307,7 +307,7 @@ and `in_zone` on an instant.
 | name a zone | `TimeZone.named("America/Denver")`, checked as Rig compiles |
 | store and read back | `String(z)`, `ZonedDateTime.parse(s)!` |
 | write for a person | `x.format("%A, %B %-d")`; a run-time string, `x.try_format(s)!` |
-| keep the end of the range | `d.add(days: n) catch datetime.Date.max()` |
+| keep the end of the range | `d.add(days: n) catch datetime.Date.max` |
 
 **A calendar day, a time on the clock, and a moment are three types,
 and every call on them either cannot fail or says so with `!`.**

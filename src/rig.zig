@@ -6015,10 +6015,56 @@ pub const Parser = struct {
                 .@"pub" => self.reject(inner, "`pub` is written once"),
                 else => if (is_enum) self.reject(m.*, "an enum's variants are always public; remove the `pub`"),
             }
+            // `pub origin = Point(x: 0)`: a constant of the object's type.
+            // Without `pub`, `count = 0` is a field missing its type,
+            // which resolve says.
+            if (inner.isKind(.valued) and !is_enum) {
+                if (node.isKind(.generic_struct)) {
+                    self.reject(m.*, self.format("a generic object declares no constants: `{s}` would be one of every instance; write `pub fun {s}() -> ...`", .{ leafText(self.base.source, ir.Valued.name(inner).src), leafText(self.base.source, ir.Valued.name(inner).src) }));
+                } else if (node.isKind(.@"struct")) {
+                    self.literalConstant(node, inner);
+                    inner = try self.typeConstant(node, inner);
+                }
+            }
             if (inner == .list) try pubs.append(self.allocator(), memberName(inner));
             m.* = inner;
         }
         try self.memberGroups(node, pubs.items, read_only.items);
+    }
+
+    /// `pub count = 0` in `obj Counter`: a literal is never a `Counter`,
+    /// so the writer meant a field with a default.
+    fn literalConstant(self: *Parser, obj: Sexp, valued: Sexp) void {
+        const value = ir.Valued.value(valued);
+        const at = self.span(value);
+        const text = self.base.source[at.start..at.end];
+        if (text.len == 0) return;
+        const digits = if (text[0] == '-' and text.len > 1) text[1..] else text;
+        const ty: []const u8 = if (std.ascii.isDigit(digits[0]))
+            (if (std.mem.indexOfAny(u8, digits, ".eE") != null and !std.mem.startsWith(u8, digits, "0x")) "Float" else "Int")
+        else if (text[0] == '"')
+            "String"
+        else if (text[0] == '\'')
+            "Char"
+        else if (std.mem.eql(u8, text, "true") or std.mem.eql(u8, text, "false"))
+            "Bool"
+        else
+            return;
+        const name = leafText(self.base.source, ir.Valued.name(valued).src);
+        const obj_name = leafText(self.base.source, ir.get(obj, .name).src);
+        self.reject(valued, self.format("`pub {s} = {s}` declares a constant of `{s}`, which must be a `{s}`; a field with a default is `{s}: {s} = {s}`", .{ name, text, obj_name, obj_name, name, ty, text }));
+    }
+
+    /// `name = value` in an object's body, a constant of its type
+    /// (`pub max = Duration(s: MAX_S, nano: 999_999_999)`, read
+    /// `Duration.max`): a method of no parameter list, which only this
+    /// makes, giving `value` (`sema.Field.is_constant`).
+    fn typeConstant(self: *Parser, obj: Sexp, valued: Sexp) std.mem.Allocator.Error!Sexp {
+        var parts: [14]Sexp = @splat(.nil);
+        parts[ir.slot(.fun, .name) - 1] = ir.Valued.name(valued);
+        parts[ir.slot(.fun, .returns) - 1] = ir.get(obj, .name);
+        parts[ir.slot(.fun, .body) - 1] = try self.base.newNode(.block, &.{ir.Valued.value(valued)}, self.span(ir.Valued.value(valued)));
+        return self.base.newNode(.fun, &parts, self.span(valued));
     }
 
     /// The slot of a type declaration of `kind`'s `pubs` group; its

@@ -7,6 +7,7 @@ const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
 const sema = @import("../sema.zig");
+const fixits = @import("../fixits.zig");
 const Wide = sema.Wide;
 const Sexp = parser.Sexp;
 const ir = parser.ir;
@@ -109,11 +110,32 @@ pub fn resolveErrorName(self: *Checker, name_node: Sexp) Error!TypeId {
     const sets = try sema.errorSetsWith(self.ctx, name);
     if (sets.len == 1) return sets[0];
     if (sets.len == 0) {
+        // A member std renamed exactly (`.exists`, now `.already_exists`)
+        // is read as its new name, in the one set that has it.
+        if (try renamedErrorMember(self, name)) |found| {
+            try self.ctx.errAtFixed(name_node, found.row, "no error set has a member `{s}`{s}", .{ name, found.row.says });
+            return found.set;
+        }
         try self.errAt(name_node, "no error set has a member `{s}`", .{name});
     } else {
         try self.errAt(name_node, "error sets {s} {s} have a member `{s}`; name the set: {s}", .{ try errorChoices(self, sets, name, false), if (sets.len == 2) "both" else "all", name, try errorChoices(self, sets, name, true) });
     }
     return self.t().invalid_id;
+}
+
+/// The set a member std renamed exactly is now in, under its new name,
+/// with the row that renames it: `.exists`, where any error goes, is
+/// `file.Error.already_exists` once a program reaches std.file. Null
+/// when no set the program reaches has the member's new name.
+pub fn renamedErrorMember(self: *Checker, name: []const u8) Error!?struct { row: *const fixits.Row, set: TypeId } {
+    for (&fixits.rows) |*r| {
+        if (r.site != .member or r.kind != .exact or r.shape != .rename or r.owner.len == 0 or !std.mem.eql(u8, r.old, name)) continue;
+        for (try sema.errorSetsWith(self.ctx, r.new)) |set| {
+            const decl = sema.nominalDecl(self.ctx, set) orelse continue;
+            if (decl.ctx.is_std and std.mem.eql(u8, decl.ctx.name, r.module) and std.mem.eql(u8, decl.symbol().name, r.owner)) return .{ .row = r, .set = set };
+        }
+    }
+    return null;
 }
 
 /// How many values a `match` on `ty` must cover, when they are named:

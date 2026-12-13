@@ -38,10 +38,14 @@ IOTA4 = Q([0, 1, 2, 3])
 M44: U64 = 0xFFFFFFFFFFF
 M42: U64 = 0x3FFFFFFFFFF
 
-# A message that fails to open: its tag is not the one its key, nonce,
-# and additional data give, so it was changed or forged.
-pub error Forged
-  tag
+# Why a crypto call failed.
+pub error Error
+  # A message that fails to open: its tag is not the one its key,
+  # nonce, and additional data give, so it was changed or forged.
+  forged
+  # A peer's key has low order, so a shared secret with it would be
+  # zero (`x25519.Secret.share`).
+  low_order
 
 # A ChaCha20-Poly1305 key, wiped when it drops. It prints as
 # `ChaCha20Poly1305(…)`, never its key.
@@ -64,8 +68,8 @@ pub obj ChaCha20Poly1305: Print
     seal_with[target.arch](?@key, !buf, ?nonce, aad)
 
   # Decrypts `buf` where it lies when `tag` is its tag with `aad`;
-  # otherwise zeroes it and fails with `Forged.tag`.
-  pub sub open(?@, buf: ![]U8, tag: [16]U8, nonce: [12]U8, aad: []U8)!Forged
+  # otherwise zeroes it and fails with `Error.forged`.
+  pub sub open(?@, buf: ![]U8, tag: [16]U8, nonce: [12]U8, aad: []U8)!Error
     open_with[target.arch](?@key, !buf, ?tag, ?nonce, aad)!
 
   # Encrypts `src` into `dst`, followed by zeros to 16 bytes from the
@@ -76,9 +80,9 @@ pub obj ChaCha20Poly1305: Print
 
   # Decrypts `src`, a message and its 16-byte tag, into the first
   # `src.len - 16` bytes of `dst`; when the tag is wrong, zeroes them and
-  # fails with `Forged.tag`, as it does when `src` is shorter than a tag.
+  # fails with `Error.forged`, as it does when `src` is shorter than a tag.
   # Panics unless `src.len <= dst.len + 16`.
-  pub sub open_into(?@, dst: ![]U8, src: []U8, nonce: [12]U8, aad: []U8)!Forged
+  pub sub open_into(?@, dst: ![]U8, src: []U8, nonce: [12]U8, aad: []U8)!Error
     open_into_with[target.arch](?@key, !dst, src, ?nonce, aad)!
 
 # An XChaCha20-Poly1305 key, wiped when it drops and printed as
@@ -106,7 +110,7 @@ pub obj XChaCha20Poly1305: Print
     tag
 
   # As `ChaCha20Poly1305.open`, with a 24-byte nonce.
-  pub sub open(?@, buf: ![]U8, tag: [16]U8, nonce: [24]U8, aad: []U8)!Forged
+  pub sub open(?@, buf: ![]U8, tag: [16]U8, nonce: [24]U8, aad: []U8)!Error
     k = subkey(?@key, ?nonce)
     defer
       wipe(!k)
@@ -121,7 +125,7 @@ pub obj XChaCha20Poly1305: Print
     wipe(!k)
 
   # As `ChaCha20Poly1305.open_into`, with a 24-byte nonce.
-  pub sub open_into(?@, dst: ![]U8, src: []U8, nonce: [24]U8, aad: []U8)!Forged
+  pub sub open_into(?@, dst: ![]U8, src: []U8, nonce: [24]U8, aad: []U8)!Error
     k = subkey(?@key, ?nonce)
     defer
       wipe(!k)
@@ -145,14 +149,14 @@ fun seal_with[arch: target.Arch](key: ?[32]U8, buf: ![]U8, nonce: ?[12]U8, aad: 
   t0, t1 = run[true, arch](!buf, nob, aad, s, false)
   tag_of(t0, t1)
 
-sub open_with[arch: target.Arch](key: ?[32]U8, buf: ![]U8, tag: ?[16]U8, nonce: ?[12]U8, aad: []U8)!Forged
+sub open_with[arch: target.Arch](key: ?[32]U8, buf: ![]U8, tag: ?[16]U8, nonce: ?[12]U8, aad: []U8)!Error
   check_len(buf.len)
   s = state(key, nonce)
   nob: [0]U8 = []
   t0, t1 = run[true, arch](!buf, nob, aad, s, true)
   if not same_tag(t0, t1, tag)
     wipe(!buf)
-    return Forged.tag
+    return Error.forged
 
 sub seal_into_with[arch: target.Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce: ?[12]U8, aad: []U8)
   if dst.len < src.len + 16
@@ -175,9 +179,9 @@ sub seal_into_with[arch: target.Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce
   !dst.write[U64, .little](n, t0)
   !dst.write[U64, .little](n + 8, t1)
 
-sub open_into_with[arch: target.Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce: ?[12]U8, aad: []U8)!Forged
+sub open_into_with[arch: target.Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce: ?[12]U8, aad: []U8)!Error
   # Shorter than a tag, `src` cannot be a sealed message.
-  return Forged.tag if src.len < 16
+  return Error.forged if src.len < 16
   n = src.len - 16
   if n > dst.len
     panic("crypto: open_into needs room in `dst` for the message before the tag")
@@ -187,7 +191,7 @@ sub open_into_with[arch: target.Arch](key: ?[32]U8, dst: ![]U8, src: []U8, nonce
   d = (t0 ^ src.read[U64, .little](n)) | (t1 ^ src.read[U64, .little](n + 8))
   if barrier(d) != 0
     wipe(!dst[..n])
-    return Forged.tag
+    return Error.forged
 
 fun tag_of(t0: U64, t1: U64) -> [16]U8
   tag: [16]U8 = [16 of 0]
