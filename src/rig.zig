@@ -1016,6 +1016,13 @@ pub const Lexer = struct {
     /// only as an escape could be (`hidden`); an ASCII source is never
     /// scanned for one.
     high: bool = false,
+    /// No byte of `clean_from..clean_to` is past ASCII, and
+    /// `clean_to` is one or the source's end: a text or comment inside
+    /// it holds no hidden character, so only one that reaches past it is
+    /// scanned (`mayHide`, `hidden`). Of the source, not of the lexer's
+    /// place, so a copy the parser rewinds to keeps it true.
+    clean_from: u32 = 0,
+    clean_to: u32 = 0,
     /// The bracket nesting of the `while` header being lexed, whose first
     /// `:` there starts the step; null outside one.
     while_header: ?u32 = null,
@@ -1276,7 +1283,8 @@ pub const Lexer = struct {
     };
 
     pub fn init(source: []const u8) Lexer {
-        var lexer: Lexer = .{ .base = BaseLexer.init(source), .high = firstHigh(source) != null };
+        const first = firstHigh(source);
+        var lexer: Lexer = .{ .base = BaseLexer.init(source), .high = first != null, .clean_to = @intCast(first orelse source.len) };
         if (std.mem.startsWith(u8, source, "\xEF\xBB\xBF")) lexer.base.pos = 3; // a UTF-8 byte order mark
         return lexer;
     }
@@ -1391,7 +1399,7 @@ pub const Lexer = struct {
             switch (tok.cat) {
                 // A comment past ASCII is read out of line (`afterComment`),
                 // which keeps this loop as small as it was before.
-                .comment => if (self.high) return self.afterComment(tok) else continue,
+                .comment => if (self.mayHide(tok.pos, tok.pos +% tok.len)) return self.afterComment(tok) else continue,
                 .skip => continue, // `\` line continuation
                 .newline => {
                     if (!self.inIsland() and (self.nesting > 0 or self.last_cat == .eof)) continue;
@@ -1437,7 +1445,13 @@ pub const Lexer = struct {
     /// that call it stay small.
     noinline fn hidden(self: *Lexer, start: u32, end: u32, e: LexError) ?Token {
         const src = self.base.source;
-        var p = start;
+        if (!self.mayHide(start, end)) return null;
+        // The bytes from `start` to the next past ASCII are clean.
+        const first = start + @as(u32, @intCast(firstHigh(src[start..]) orelse src.len - start));
+        self.clean_from = start;
+        self.clean_to = first;
+        if (end <= first) return null;
+        var p = first;
         while (hiddenIn(src, p, start, end)) |at| {
             if (!self.readFix(e, .{ .cat = .err, .pre = 0, .pos = at.pos, .len = @intCast(at.len) })) return self.fail(e, at.pos);
             p = at.pos + at.len;
@@ -1452,6 +1466,14 @@ pub const Lexer = struct {
         @branchHint(.cold);
         if (self.hidden(tok.pos + 1, tok.pos + @as(u32, @intCast(self.base.text(tok).len)), .hidden_comment)) |bad| return bad;
         return self.produce();
+    }
+
+    /// Whether `start..end` of a source past ASCII may hold a hidden
+    /// character: it reaches out of the bytes known clean. A token of
+    /// 65535 bytes or more (`len` 65535) wraps `end` around, or passes
+    /// `clean_to`, so it is scanned.
+    inline fn mayHide(self: *const Lexer, start: u32, end: u32) bool {
+        return self.high and (start < self.clean_from or end > self.clean_to or end < start or end -% start >= 0xFFFF);
     }
 
     /// `hidden` in the text of string token `t`, inside its quotes, one
@@ -1510,7 +1532,7 @@ pub const Lexer = struct {
                 '#' => {
                     const hash = p;
                     while (p < src.len and src[p] != '\n') p += 1;
-                    if (self.high) {
+                    if (self.mayHide(hash + 1, p)) {
                         @branchHint(.unlikely);
                         if (self.hidden(hash + 1, p, .hidden_comment)) |bad| return bad;
                     }
@@ -1657,7 +1679,7 @@ pub const Lexer = struct {
                 }
                 return t;
             }
-            if (self.high) {
+            if (self.mayHide(tok.pos, tok.pos +% tok.len)) {
                 @branchHint(.unlikely);
                 if (self.hiddenInText(tok, 1)) |bad| return bad;
             }
