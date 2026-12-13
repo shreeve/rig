@@ -490,13 +490,13 @@ zigJobs = ->
   if oneCpu then ["-j1"] else []
 
 # A zig build is a job of its own under mete, `rig:build`, one at a time
-# (`--max 1`), so builds never fill the pool's workers that the cases wait
-# on, and one build at a time keeps Zig's own -j; under another launcher it
-# runs as a case's command does.
+# (`--max 1`), its task holding 4 workers (`-c 4`, with zig's -j4), so
+# builds never fill the pool's workers that the cases wait on; under
+# another launcher it runs as a case's command does.
 buildLauncher = ->
   return launcher unless launcher[0] is 'mete'
-  ['mete', 'run', '-l', 'rig:build', '--max', '1', '-t', '30m', '--']
-buildJobs = -> zigJobs()
+  ['mete', 'run', '-l', 'rig:build', '-c', '4', '--max', '1', '-t', '30m', '--']
+buildJobs = -> if launcher[0] is 'mete' then ['-j4'] else zigJobs()
 
 # This runner's hash: what it writes changes with it.
 runner = Bun.CryptoHasher.new('sha256').update(readFileSync(join(root, 'test', 'rig.rip'))).digest('hex')
@@ -583,8 +583,7 @@ setup = ->
   zigBuild = (steps) ->
     cmd = ['zig', 'build', '-Dself-check=true', ...buildJobs(), ...steps]
     via = buildLauncher()
-    # The build takes longer than a case: a later -t of 30m ends the launcher's.
-    cmd = [...(if via.at(-1) is '--' then via.slice(0, -1) else via), '-t', '30m', '--', ...cmd] if via.length
+    cmd = [...via, ...cmd] if via.length
     zb = Bun.spawn({ cmd, cwd: root, stdout: 'pipe', stderr: 'pipe' })
     text = await Response.new(zb.stderr).text()
     { code: await zb.exited, text }
@@ -811,7 +810,20 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # exit has no status, and `ended` says why: its time limit ended it
 # ("timed out after 120s"), or a signal did ("killed by signal SIGABRT
 # (6) after 0.4s").
-run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher) ->
+#
+# `mete` is what a case asks of mete 0.13 (ignored under another launcher):
+# `expect`, the exit code that passes, so a pass is a pass and mete's
+# "died" counts real deaths only (the run then sees 0, as `expect`, for a
+# pass, and 1 with `masked` set for any other end, whose code mete keeps),
+# and `memory`, a cap (`8G`) past which the kernel kills a runaway
+# task on Linux.
+run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) ->
+  flags = []
+  if via[0] is 'mete'
+    flags.push('--expect', String(mete.expect)) if mete.expect?
+    flags.push('-m', mete.memory) if mete.memory?
+  expect = if flags.includes('--expect') then mete.expect else null
+  via = [...via.slice(0, -1), ...flags, '--'] if flags.length and via.at(-1) is '--'
   # Under a launcher the command's stderr goes to a file of its own: a
   # launcher may merge it into stdout, and writes lines of its own to
   # stderr (mete's "waiting for a free worker"), which are no part of
@@ -828,7 +840,10 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher) ->
   if errFile
     err = readFileSync(errFile, "utf8") if existsSync(errFile)
     rmSync(errFile, { force: true })
-  { code: r.exitCode, ended, out: r.stdout.toString(), err }
+  code = r.exitCode
+  masked = expect? and code is 1
+  code = expect if expect? and code is 0
+  { code, masked, ended, out: r.stdout.toString(), err }
 
 # How a signal ended a command, by its name and number: Bun names a
 # signal it knows, and gives the number of one it does not.
@@ -849,10 +864,11 @@ bodyAt = (c, file, line, col) ->
   "#{at}:#{col - shift}"
 
 checkFail = (c) ->
-  r = run([rig, 'check', c.path], {}, 120)
+  r = run([rig, 'check', c.path], {}, 120, root, true, launcher, { expect: 1 })
   all = r.out + r.err
   throw Error.new(r.ended) unless r.code?
   throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
+  throw Error.new('not rejected (a `fail` case must be rejected with exit 1): it was accepted or ended some other way') if r.masked
   throw Error.new('accepted (a `fail` case must be rejected)') if r.code is 0
   msgs = []
   for l in all.split('\n')
@@ -1146,7 +1162,8 @@ checkRunWith = (c, seedEnv, seedNote) ->
   # As the suite always has, a case that ends a program on purpose runs
   # with RIG_NO_CRASH_REPORT=1.
   quiet = if c.verb is 'bomb' or c.opts.exit? then { RIG_NO_CRASH_REPORT: '1' } else {}
-  r = run(cmd, { RIG_SANITIZE: '1', RIG_OUT_DIR: outDirOf(c, (if c.release then '.release' else '.debug')), ...quiet, ...seedEnv }, seconds)
+  expectExit = if c.verb is 'bomb' then Number(c.opts.exit ?? 134) else null
+  r = run(cmd, { RIG_SANITIZE: '1', RIG_OUT_DIR: outDirOf(c, (if c.release then '.release' else '.debug')), ...quiet, ...seedEnv }, seconds, root, true, launcher, { expect: expectExit })
   mode = (if c.release then ' (release)' else '') + seedNote
   throw Error.new("#{r.ended}#{mode}") unless r.code?
   rejected = r.err.match(/(\S+\.rig):(\d+):(\d+): error: (.*)/)
@@ -1154,11 +1171,11 @@ checkRunWith = (c, seedEnv, seedNote) ->
   throw Error.new("did not run#{mode}: #{firstLine(r.err)}") if r.code is 125 or r.err.includes('rig: the program did not run')
   throw Error.new("a proven check failed#{mode}") if r.err.includes('rig: a proven check failed')
   if panic?
-    throw Error.new("expected panic \"#{panic}\", exited 0#{mode}") if r.code is 0
+    throw Error.new("expected panic \"#{panic}\", exited 0#{mode}") if r.code is 0 and not r.masked
     throw Error.new("expected panic \"#{panic}\"#{mode}; got: #{firstLine(r.err)}") unless r.err.includes(panic)
   throw Error.new("#{firstLine(r.err.split('\n').filter((l) -> /memory leak|rig: (use of freed|access past|double free)/.test(l)).join('\n'))}#{mode}") if /memory leak detected|rig: (use of freed memory|access past the end|double free)/.test(r.err)
   exitWant = Number(c.opts.exit ?? (if panic? then 134 else 0))
-  throw Error.new("expected exit #{exitWant}, got #{r.code}#{mode}: #{firstLine(r.err)}") unless r.code is exitWant
+  throw Error.new("expected exit #{exitWant}, got #{if r.masked then 'another exit' else r.code}#{mode}: #{firstLine(r.err)}") unless r.code is exitWant and not r.masked
   # A release build shows a failure with no trace: its expected stderr
   # is the debug build's without the trace's lines (`  file.rig:L:C in f`).
   untraced = (text) -> if c.release then text.split('\n').filter((l) -> not /^  \S+\.rig:\d+:\d+( in .*)?$/.test(l)).join('\n') else text
@@ -1297,7 +1314,7 @@ passedNow = (c, key) -> writeFileSync(join(work, 'oracle', "#{c.name}.passed"), 
 checkOracle = (c) ->
   key = oracleInputs([c.name, readFileSync(c.path, 'utf8')], readFileSync(c.path, 'utf8').split('\n').filter((l) -> l isnt '').map((l) -> l.split('\t')[1]))
   return if passedBefore(c, key)
-  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', '--coverage', 'test/oracle/coverage', '--list', c.path], {}, Number(c.opts.timeout))
+  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', '--coverage', 'test/oracle/coverage', '--list', c.path], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
   unless r.code is 0
     all = (r.out + r.err).split('\n')
@@ -1338,7 +1355,7 @@ checkTrig = (c) ->
   for name, text of trigStubs
     mkdirSync(join(dir, name))
     writeFileSync(join(dir, name, "#{name}.rig"), text)
-  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout))
+  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
   all = (r.out + r.err).split('\n')
   unless r.code is 0
@@ -1355,7 +1372,7 @@ checkTrig = (c) ->
 checkMatrix = (c) ->
   key = oracleInputs([c.name, readFileSync(join(root, 'test', 'matrix.py'))], [])
   return if passedBefore(c, key)
-  r = run(['python3', join(root, 'test', 'matrix.py'), '--oracle'], {}, Number(c.opts.timeout))
+  r = run(['python3', join(root, 'test', 'matrix.py'), '--oracle'], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
   unless r.code is 0
     all = (r.out + r.err).split('\n')
