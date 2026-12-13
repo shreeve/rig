@@ -1913,7 +1913,6 @@ target.name_compound.plain.read main
 target.name_compound.ternary.grow main
 target.name_compound.ternary.move main
 target.name_compound.ternary.read main
-test/behavior/probes/R15-p-k1.rig cp
 test/reject/ownership/generic_value_from.rig first
 test/reject/ownership/generic_value_from.rig mk
 test/reject/ownership/generic_value_from.rig payload
@@ -3426,6 +3425,7 @@ test/reject/ownership/kept_self_view_leaves_tail.rig main
 test/reject/ownership/kept_self_view_leaves_tail.rig view
 test/reject/ownership/kept_self_view_outlives_statement.rig main
 test/reject/ownership/labeled_break_carries_move.rig main
+test/reject/ownership/string_view_untracked.rig main
 test/reject/ownership/view_of_a_table_keeps_it_viewed.rig boxed_array
 test/reject/ownership/view_of_a_table_keeps_it_viewed.rig boxed_struct
 test/reject/ownership/view_of_a_table_keeps_it_viewed.rig handle_text
