@@ -416,7 +416,7 @@ fail "template slot over a line", "a slot ends on its template's line"
   print(`a{a +
     1}`)
 
-fail "template with a format", "a `:` in a slot is reserved for formatting"
+test "template with a format spec", "a    1"
   a = 1
   print(`a{a:5}`)
 

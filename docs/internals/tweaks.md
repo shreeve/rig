@@ -184,7 +184,6 @@ each part.
 | file.read stops at the file size with one stat; read_dir copies each name once; small reads use the stack | file.read 6 system calls become 4 | `std/file.zig` `read` | [#625](https://github.com/shreeve/rig/pull/625) |
 | print is emitted as straight-line code: compile-time text runs are joined and written by one call per length | print site code 1332 to 62 bytes; 5M-line loop 10% faster | `src/runtime.zig` `print` | [#267](https://github.com/shreeve/rig/pull/267) |
 | text.parse_int makes one pass with a digit table and skips overflow checks for short digit runs | base 10, 1 digit: 63 to 27 instructions per call | `std/text.zig` `parseLong` | [#192](https://github.com/shreeve/rig/pull/192) |
-| text.format_int writes digits backward into a stack buffer and allocates once, two digits per step in base 10 | base 10, 1 digit: 554 to 301 instructions per call | `std/text.rig` `format_int` | [#192](https://github.com/shreeve/rig/pull/192) |
 
 ## Hashing, sorting and crypto
 

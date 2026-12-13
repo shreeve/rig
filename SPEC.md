@@ -669,10 +669,10 @@ this template reads `s`, the binding it assigns, so it copies all of `s` each ti
 ```
 
 A template has a slot: fixed text is written `"…"`. A slot holds an
-expression: an empty slot `{}`, a slot of only a literal (`{0}`), a `:`
-outside brackets (formatting is a method's job), a `#`, and a template
-in a slot are each rejected, as are a name touching a backtick and two
-backticks together, which are kept for later forms.
+expression, and a `:` at its top level starts its format spec (below):
+an empty slot `{}`, a slot of only a literal (`{0}`), a `#`, and a
+template in a slot are each rejected, as are a name touching a backtick
+and two backticks together, which are kept for later forms.
 
 ```rig reject
 sub main()
@@ -681,6 +681,80 @@ sub main()
 
 ```error
 a template has a slot; fixed text is written in double quotes, `"…"`
+```
+
+#### Format specs
+
+A slot's **format spec** follows a `:` at its top level, `{x:>8}`, and
+says how its value is laid out:
+`[[fill]align][+][0][width][.precision][type]`.
+
+- **width**: the least number of characters written; a value that
+  takes fewer is padded. It counts characters, Rig's `char` (grapheme
+  clusters), not bytes or terminal columns.
+- **align**: `<` left, `>` right, `^` center (an odd one over goes
+  right), padding with the **fill** written before it, one character
+  (a grapheme: `é`, `👍🏽`), a space unless written (`{s:*^9}`). A
+  brace is no fill, as a spec takes no escapes. A number goes right and anything
+  else left when no align is written. An align takes a width.
+- **`+`**: a sign on a number that is not negative too.
+- **`0`**: a number padded with zeros after its sign, to the width
+  that follows it (`{n:08}`), with no align.
+- **precision**: a Float's digits after its point, `{x:.2}`, rounded to
+  the nearest from its exact value, ties to even.
+- **type**: an integer's base, `x` (16), `X` (16, upper case), `o`
+  (8), `b` (2), with a `-` before a negative one's digits, `-ff`; or a
+  Float's exponent form, `e`, `1.5e3`.
+
+A width or a precision may be an `Int` the program gives, an expression
+in braces: `{x:>{w}.{p}}`. A width or a precision is at most 1048576,
+and one the program gives past it, or negative, panics; a width of 0
+pads nothing and is rejected. A NaN is `nan`, with
+no sign, and a NaN or an infinity padded by `0` takes spaces.
+
+The spec is checked against the slot's type when the program is
+compiled: a fill, an align, and a width pad any value; `+` and `0` are
+a number's; a precision and `e` a Float's; a base an integer's.
+Anything else is an error that names the specs there are. A spec
+works in a show slot too, after its expression, `{=x:.2}`. A value
+whose type is a type parameter, in a generic body, or an optional
+number (`Int?`) takes only what any value takes: a fill, an align, and
+a width. A slot with
+a spec is written as the program runs, so a template holding one is
+not fixed text.
+
+```rig
+sub main()
+  n = 42
+  x = 3.14159
+  name = "ada"
+  print(`[{n:6}] [{n:<6}] [{n:^6}] [{n:*>6}] [{n:+}] [{n:06}]`)
+  print(`[{x:.2}] [{x:8.3}] [{x:+.1}] [{x:e}] [{x:.2e}]`)
+  b = 255
+  print(`{b:x} {b:X} {b:o} {b:b} 0x{b:04x} {-b:x}`)
+  print(`[{name:8}] [{name:>8}] [{name:-^9}] {=x:.1}`)
+  w = 5
+  p = 1
+  jp = "日本"
+  print(`[{x:>{w}.{p}}] [{jp:>4}]`)
+```
+
+```output
+[    42] [42    ] [  42  ] [****42] [+42] [000042]
+[3.14] [   3.142] [+3.1] [3.14159e0] [3.14e0]
+ff FF 377 11111111 0x00ff -ff
+[ada     ] [     ada] [---ada---] x = 3.1
+[  3.1] [  日本]
+```
+
+```rig reject
+sub main()
+  s = "ada"
+  print(`{s:.2}`)
+```
+
+```error
+`{s:.2}`: a `Static` takes a fill, an align, and a width, which counts its characters (`{s:<10}`); a sign, `0`, a precision, and a type are a number's
 ```
 
 #### Text over several lines
@@ -16676,7 +16750,6 @@ not parse, and their words and sigils stay reserved:
 | float match patterns | `` a pattern is a name, an integer, a string, `true`, `false`, or an enum variant `` |
 | three backticks together, or a template touching another | `` two backticks together are reserved `` |
 | a name touching a template's backtick, ``sql`x{a}` `` | `` a name touching a backtick is reserved for tagged templates; put a space or a bracket between them `` |
-| a `:` at the top of a slot, `{x:5}` | `` a `:` in a slot is reserved for formatting; format with a method, or put the expression in parentheses `` |
 | a template in a slot | `` a template inside a slot is reserved; build the inner text first `` |
 | a `\` ending a template's line or a line of text over several | `` a `\` at the end of a line of text is reserved for joining lines `` |
 

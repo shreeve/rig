@@ -1050,3 +1050,9 @@ fix "loop.items", "for e in m", resolved: false, prints: "a 1"
   !m.put(String("a"), 1)
   for e in ?m.items()
     print(e.key, e.value)
+
+fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
+  # An integer in a base is written by a template's format spec.
+
+  n = 255
+  print(text.format_int(n, base: 16))

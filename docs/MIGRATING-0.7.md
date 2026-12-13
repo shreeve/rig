@@ -103,6 +103,7 @@ script does about it.
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
 | `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated; `math.pow(x, y)` of `F32`s, an `F32` | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.pow(Float(x), y)` (`math.pow.float`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
 | Loops: the index first | `for x, i in xs` | `for i, x in xs`, every two-name loop but a `zip`'s, once per file by the ledger (`loops`); `.enumerate()` that ends a `for` source and `?m.items()` in a `for` dropped (`loop.enumerate`, `loop.items`, exact); see [Loops](#loops) |
+| `text.format_int` | `text.format_int(n, base: 16)` | a template with a format spec, `` `{n:x}` `` (`text.format_int`, exact), below |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -191,3 +192,32 @@ value, `for e in m` each entry, and `for x in s` each member. A chain
 over a Map walks its entries (`m.filter(|e| e.value > 1).count()`), and
 with two names any iterator or chain counts: `for n, line in
 s.lines()`.
+
+## `text.format_int(n, base: b)` is a format spec
+
+A template's slot takes a format spec after a `:`
+([SPEC](../SPEC.md#format-specs)), and std.text's `format_int` is gone.
+The fix loop writes each call as a template whose slot holds the number
+with its base's spec (fix-it `text.format_int`, exact):
+
+| 0.6 | 0.7 |
+|---|---|
+| `text.format_int(n)`, `text.format_int(n, base: 10)` | `` `{n}` `` |
+| `text.format_int(n, base: 16)` | `` `{n:x}` `` |
+| `text.format_int(n, base: 16, upper: true)` | `` `{n:X}` `` |
+| `text.format_int(n, base: 8)`, `base: 2` | `` `{n:o}` ``, `` `{n:b}` `` |
+| `text.format_int(n, base: 16).len` | `` String(`{n:x}`).len `` |
+| `` `x{text.format_int(n, base: 16)}` `` | `` `x{n:x}` `` |
+| `text.format_int(n) == "255"` | `` String(`{n}`) == "255" `` |
+
+A template stands for a String as a call's argument, a binding's value,
+and a `return`'s, so there the call's String is the template's; as the
+whole of a slot, the spec joins the slot; anywhere else, an operand or
+a branch, `String(...)` makes the String. A call in a show slot, or in
+a slot with a spec of its own, is `MANUAL`. A number with a `:` in it goes in parentheses, and the
+`use std.text` nothing else names is deleted in a later round. A base
+other than 2, 8, 10, and 16, a base or `upper` the program gives, a
+literal number (`text.format_int(255, base: 16)`, whose text belongs in
+the template: write `ff`), and a call written with a sigil are
+`MANUAL`. The layout `format_int` left to the caller is a spec too:
+`{n:08x}` pads with zeros to 8 digits, `{n:>6}` with spaces.
