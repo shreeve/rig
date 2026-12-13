@@ -3264,6 +3264,10 @@ def program(tname, fname, cname):
     fallible = t.get("fallible", True)
     if not fallible and (fname == "catch" or ctx.get("tail") == "catch"):
         return None
+    # `X.one == a` tests a member, which is written `a matches X.one`
+    # (SPEC §13): `==` against a bare member is rejected.
+    if tname == "error" and cname == "eq" and fname == "ctor":
+        return None
     if "tail" in ctx:
         if fname != "call" or tname in ("int", "string", "static", "plain", "array", "simd"):
             return None
