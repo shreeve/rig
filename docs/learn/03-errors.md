@@ -385,7 +385,7 @@ fun value_of(n: Int, line: ?String) -> Int!Config
 sub main()
   lines = ["port = 80", "debug", "workers = four"]
   bad: List[Config] = List()
-  for line, i in lines
+  for i, line in lines
     n = value_of(i + 1, line) catch |e|
       !bad.push(<e)
       continue

@@ -73,7 +73,7 @@ fail "r3-s36-views-text st08 for view elems push", "cannot change `t` while a re
 
 fail "r3-s36-views-text st09 optional view coalesce", "cannot change `t` while a read view of it is still in use"
   fun find(hay: ?String, b: U8) -> (?String)?
-    for c, i in hay
+    for i, c in hay
       return hay[i..] if c == b
     none
 

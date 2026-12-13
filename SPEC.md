@@ -6703,7 +6703,7 @@ hello
 GREETING = $embed("greeting.txt")
 
 fun first_line(s: Static) -> Static
-  for b, i in s
+  for i, b in s
     return s[0..i] if b == 10
   s
 
@@ -6844,13 +6844,23 @@ sub main()
 ### for
 
 `for x in source` walks an array, a slice, a `?String` (bytes), a
-`List`, an iterator (below), or a range: `a..b` from `a` up to, not
+`List`, a Map or a Set (below), an iterator (below), or a range: `a..b` from `a` up to, not
 including, `b`, or `a..=b` from `a` through `b`, which may be its
 type's largest value (`for b in 0..=U8.max` runs 256 times); the
-bounds have one integer type, the element's, and are evaluated once. `for x, i in xs` also binds the index (not for
-ranges); the element comes first, the reverse of Python's
-`enumerate`, and where a loop written index first gives a binding the
-other's type, the error says so. A `for` gives no value, and no loop
+bounds have one integer type, the element's, and are evaluated once.
+
+Two names are a key, then its value. `for i, x in xs` binds each
+element's index and the element, of an array, a slice, a `?String`, or
+a `List`; `for k, v in m` each key and value of a Map; and over an
+iterator, a chain, or a Set, the first name counts the items from 0:
+`for n, line in s.lines()`. A range has no key: its element is already
+the position. A chain with a `zip` among its stages gives its two
+items, in order: `for x, y in xs.zip(ys)`, and after a `filter` or a
+`map` of the pair too. Over a chain of a Map's entries
+(`m.filter(f)`), write one name, `for e in m.filter(f)`, and use
+`e.key` and `e.value`; two names there are an error. Where a
+loop written element first gives a binding the other's type, the error
+says so. A `for` gives no value, and no loop
 has an `else`: to act when nothing matched, test first (`if not
 xs.any(f)`), or take a chain's result (`xs.find(f) ?? d`). A
 source that is a place is walked where it stands: `for x in v` is
@@ -6883,7 +6893,7 @@ sub main()
   !v.push(String("ada"))
   !v.push(String("grace"))
   names = *<v
-  for s, i in ?names
+  for i, s in ?names
     print(i, s, s.len)
   f = *Frozen(List([1, 2, 3]))
   a = total(+f)&
@@ -6903,7 +6913,7 @@ and anything else as the bare one. `it` is not special.
 
 ```rig
 sub find(xs: ?[4]Int, target: Int)
-  for x, i in xs
+  for i, x in xs
     if x == target
       print("found at", i)
       return
@@ -6957,7 +6967,7 @@ sub main()
   v: List[*B] = List()
   for i in 0..3
     !v.push(*B(n: i))
-  for b, i in <v
+  for i, b in <v
     if i == 1
       keep(<b)
       continue
@@ -7067,7 +7077,10 @@ A type with a `next` of another shape (`next(?@)`, one that takes
 more than `@`, or one that gives no optional) is not an iterator, and
 a `for` over it is rejected with the shape to write. An element
 (`xs[i]`), whose index the body could change, is bound to a name first.
-An iterator has no index binding. The `List`, array, slice, `?String`, and range sources
+With two names, `for n, x in !it` counts the items it takes, from 0, as
+a chain's loop does (below), and, as a chain does, holds `it` for the
+whole loop: the body may not use `it` itself, as it may in `for x in
+!it`. The `List`, array, slice, `?String`, and range sources
 keep the meanings above. A type that is an iterator provides `Iter`,
 the built-in API a bound names, `[I: Iter]`, whose `I.Item` is the `T`
 its `next` gives: the loop and the bound decide it by one rule
@@ -7179,10 +7192,46 @@ cannot iterate over `Reads`: a `for` walks a type with `next(!@) -> T?`, but its
 write `for x in !c`: the loop advances `c`
 ```
 
+A Map or a Set is walked where it stands, read, in the order its keys
+were first put in (a HashMap's or a HashSet's order is unspecified):
+`for k, v in m` is the loop over the entries its `items()` gives, each
+entry's key and value bound to `k` and `v`, read views of them. One
+name binds each entry, an `Item` whose `key` and `value` are those
+views; a Set gives each member, and with two names counts them. A loop
+writes no entry and takes none: `for k, v in !m` and `for k, v in <m`
+are rejected, and so is a Map made where it stands, which is bound to a
+name first. A loop over `?m.items()` itself is written over `m`.
+
+```rig
+sub main()
+  ages = Map[String, Int]()
+  !ages.put(String("ann"), 31)
+  !ages.put(String("bo"), 27)
+  for name, age in ages
+    print(name, age)
+  for e in ages
+    print(e.key.len + e.value)
+  seen = Set[Int]()
+  !seen.add(7)
+  !seen.add(3)
+  for n, x in seen
+    print(n, x)
+```
+
+```output
+ann 31
+bo 27
+34
+29
+0 7
+1 3
+```
+
 ### Chains
 
 A chain is a `for` loop written as calls: stages on any `for` source
-(a List, an array, a slice, a range, or an iterator), ended by a
+(a List, an array, a slice, a range, a Map or a Set, whose items are
+its entries or members, or an iterator), ended by a
 consumer, or used as a `for` loop's source. It is the loop it means,
 checked and emitted as that loop, so it costs what the loop costs: no
 allocation but `collect`'s, and each function a stage takes is called
@@ -7193,7 +7242,6 @@ directly. A type's own method of the same name is called instead.
 | `filter(f)` | `x` where `f(x)` holds |
 | `map(f)` | `f(x)` |
 | `take(n)`, `skip(n)` | the first `n`, or all but them |
-| `enumerate()` | `x, i`, two values, as `for x, i in xs` binds them |
 | `zip(ys)` | `x, y`, until either source ends; one `zip` a chain |
 
 | Consumer | Result |
@@ -7207,7 +7255,7 @@ directly. A type's own method of the same name is called instead.
 
 Each item is what the source's `for` gives: a copy of plain data, else a
 view, which keeps the source read-only while a result that is one lives. A
-stage after `enumerate` or `zip` passes its function two values, of
+stage after `zip` passes its function two values, of
 which it may take the first alone; `sum`, `min`, `max`, `min_by`,
 `max_by`, and `collect` take one value per item, so a `map` makes one
 of each pair first, and `min_by`'s key takes that value alone. Each
@@ -7238,7 +7286,9 @@ rejected, and a `<` is written on the source it takes,
 A chain is not a value: bound, passed, or returned without a consumer,
 it is rejected with the ways to end it. A chain has at most 64
 stages. `for x in xs.filter(f)` is a loop whose body runs for each
-item the stages pass; its `break` and `continue` are its own.
+item the stages pass; its `break` and `continue` are its own. With two
+names, `for i, x in xs.filter(f)`, the first counts the items that
+reach the body, from 0; `enumerate` is no stage.
 
 ```rig
 obj P
@@ -7256,7 +7306,7 @@ sub main()
   young = ?ps.min_by(|p| p.age) ?? return
   old = ?ps.max_by(|p| p.age) ?? return
   print(young.name, old.name)
-  for p, i in ps.filter(|p| p.age > 15).enumerate()
+  for i, p in ps.filter(|p| p.age > 15)
     print(i, p.name)
 ```
 
@@ -13150,7 +13200,7 @@ error E
   missing
 
 fun find(xs: ?List[Int], k: Int) -> Int?
-  for x, i in xs
+  for i, x in xs
     return i if x == k
   none
 
@@ -16573,7 +16623,7 @@ sub main()
   !t.push(Rec())
   sizes = List([3, 0, 2])
   par.push(!t, ?sizes, |run, k|
-    for r, l in !run
+    for l, r in !run
       r = Rec(file: U32(k), local: U32(l))
   )
   print(t.len, t[4].file, t[5].local)
@@ -16649,7 +16699,7 @@ The rest parse, and the checker rejects them as not supported yet
 | a `for` or `while` used as a value | `` a `for` or `while` loop gives no value; use `loop` with `break v`, a chain such as `xs.find(f) ?? d`, or `return` from a function `` |
 | `break v` in a `for` or `while` | `` `break` in a `for` or `while` loop carries no value; give the value with `loop` and `break v`, or assign it to a name declared before the loop and `break` `` |
 | `o or 0` for an optional `o` | `` `or` joins Bools; an optional's fallback is `o ?? 0` `` |
-| `range(3)`, `enumerate(xs)` | `` use of unbound name `range`; Rig writes a range `0..3`, or `a..b` for `range(a, b)` ``, and `enumerate`'s toward `for x, i in xs` |
+| `range(3)`, `enumerate(xs)` | `` use of unbound name `range`; Rig writes a range `0..3`, or `a..b` for `range(a, b)` ``, and `enumerate`'s toward `for i, x in xs` |
 | an owned closure called as a temporary, `(+h.f)(x)` | `` this `*fun(Int) -> Int` is a temporary that owns a resource, and nothing would drop it; bind it to a name first `` |
 
 ```rig reject

@@ -400,7 +400,7 @@ test "write slice", '''
   print(v)
   z = !a[2..2]
   print(z.len, total(z))
-  for x, i in !a[..]
+  for i, x in !a[..]
     x = i
   print(a)
 

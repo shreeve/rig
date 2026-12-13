@@ -273,7 +273,7 @@ true
 cat >loop_index.rig <<'EOF2'
 sub main()
   xs = [1, 2, 3]
-  for x, i in ?xs[..]
+  for i, x in ?xs[..]
     print(x, i)
 EOF2
 out=$("$RIG" emit loop_index.rig 2>/dev/null) || fail "rig emit loop_index.rig"

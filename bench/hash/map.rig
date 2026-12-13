@@ -59,7 +59,7 @@ called fun int_miss(m: ?IntMap, n: Int) -> Row
 called fun int_walk(m: ?IntMap) -> Row
   sum = 0
   t = time.Stopwatch.start()
-  for e in m.items()
+  for e in m
     sum += e.value
   Row(ns: Int(t.elapsed().ns()), check: sum)
 
@@ -76,7 +76,7 @@ called sub ints(n: Int)
 
 called fun string_insert(m: !StringMap, put: List[String]) -> Row
   t = time.Stopwatch.start()
-  for k, i in <put
+  for i, k in <put
     !m.put(<k, i)
   Row(ns: Int(t.elapsed().ns()), check: m.len)
 
@@ -99,7 +99,7 @@ called fun string_miss(m: ?StringMap, miss: ?List[String]) -> Row
 called fun string_walk(m: ?StringMap) -> Row
   sum = 0
   t = time.Stopwatch.start()
-  for e in m.items()
+  for e in m
     sum += e.value
   Row(ns: Int(t.elapsed().ns()), check: sum)
 
@@ -417,7 +417,7 @@ called fun walk_rounds(m: ?IntMap, rounds: Int) -> Row
   sum = 0
   t = time.Stopwatch.start()
   for _ in 0..rounds
-    for e in m.items()
+    for e in m
       sum += e.value
   Row(ns: Int(t.elapsed().ns()), check: sum)
 
@@ -735,7 +735,7 @@ called fun big_walk(m: ?BigMap, rounds: Int) -> Row
   sum = 0
   t = time.Stopwatch.start()
   for _ in 0..rounds
-    for e in m.items()
+    for e in m
       sum += e.value.a
   Row(ns: Int(t.elapsed().ns()), check: sum)
 
