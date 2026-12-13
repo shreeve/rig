@@ -881,9 +881,9 @@ fail "taken plain bindings immutable", "13:11: cannot change `x`; loop and patte
       inc(!x)
     each[Int](2)
 
-fail "write view immutable bindings", "cannot change parameter `n`", "cannot change fixed binding `y`", "cannot change captured `k`", "cannot change `x`; loop and pattern bindings are immutable", "cannot change `v`: it is a copy of the value inside `m`; to change that value in place, bind it with `!m as v`"
-  # `!x` writes through `x`, so `x` must be mutable: a plain parameter, a
-  # fixed binding, a capture, and a loop or `as` binding are not.
+fail "write view immutable bindings", "cannot change parameter `n`", "cannot change captured `k`", "cannot change `x`; loop and pattern bindings are immutable", "cannot change `v`: it is a copy of the value inside `m`; to change that value in place, bind it with `!m as v`"
+  # `!x` writes through `x`, so `x` must be mutable: a plain parameter,
+  # a capture, and a loop or `as` binding are not.
 
   sub bump(c: !Int)
     c = c + 1
@@ -891,8 +891,6 @@ fail "write view immutable bindings", "cannot change parameter `n`", "cannot cha
   sub f(n: Int)
     bump(!n)
 
-  y =! 1
-  bump(!y)
   k = 1
   g = |+k|
     bump(!k)

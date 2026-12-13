@@ -1469,7 +1469,7 @@ pub fn argValues(ctx: *SemContext, e: Sexp, t: Target, f: sema.FunctionType, nam
                 ok = false;
             },
             .not_constant => {
-                try ctx.errAt(g, "compile-time argument {d} of `{s}` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, a `=!` binding of one, or arithmetic on them", .{ i + 1, name });
+                try ctx.errAt(g, "compile-time argument {d} of `{s}` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, or arithmetic on them", .{ i + 1, name });
                 ok = false;
             },
         }
@@ -1618,7 +1618,7 @@ pub fn valueCall(ctx: *SemContext, e: Sexp, names: anytype) Error!Folded {
 }
 
 /// The compile-time parameter of an enclosing generic function or type
-/// that `arg` names, or a `=!` binding of one, as `names` sees names: a
+/// that `arg` names, or a fixed local of one, as `names` sees names: a
 /// value that differs per instance, which a compile-time call does not
 /// take. Null for anything else.
 fn paramArg(ctx: *SemContext, arg: Sexp, names: anytype) ?SymbolId {

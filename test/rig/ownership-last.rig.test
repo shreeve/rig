@@ -307,7 +307,7 @@ test "last keyword argument read before a later one writes", "1"
 
   v: List[Item] = List()
   !v.push(Item(n: 1))
-  r =! ?v[0]
+  r = ?v[0]
   print(f(b: r, a: bump(!v)))
 
 test "last write view keyword argument read before a later one writes", "1"
@@ -321,7 +321,7 @@ test "last write view keyword argument read before a later one writes", "1"
 
   v: List[Int] = List()
   !v.push(1)
-  w =! !v[0]
+  w = !v[0]
   print(f(b: w, a: bump(!v)))
 
 test "last hoisted argument read before a later one writes", "3"
@@ -342,7 +342,7 @@ test "last hoisted argument read before a later one writes", "3"
   sub run()!
     v: List[Item] = List()
     !v.push(Item(n: 1, m: 1, k: 1, j: 1))
-    r =! ?v[0]
+    r = ?v[0]
     print(g(String("x"), r, bump(!v)!))
 
   run() catch print("failed")
@@ -364,7 +364,7 @@ test "last argument beside a viewed closure read before a later one writes", "3"
 
   v: List[Item] = List()
   !v.push(Item(n: 1, m: 1, k: 1, j: 1))
-  r =! ?v[0]
+  r = ?v[0]
   print(apply(r, |x| x + 1, bump(!v)))
 
 test "last assigned value read before its index writes", "Item(n: 1)"
@@ -380,7 +380,7 @@ test "last assigned value read before its index writes", "Item(n: 1)"
   !v.push(Item(n: 1))
   xs: List[Item] = List()
   !xs.push(Item(n: 0))
-  r =! ?v[0]
+  r = ?v[0]
   xs[bump(!v)] = r
   print(xs[0])
 
@@ -394,7 +394,7 @@ test "last compound assigned value read before its index writes", "1"
   !v.push(1)
   xs: List[Int] = List()
   !xs.push(0)
-  w =! !v[0]
+  w = !v[0]
   xs[bump(!v)] += w
   print(xs[0])
 

@@ -475,9 +475,9 @@ forms to `value`, an expression without blocks or closures (conditions,
   parser's state alone cannot tell them apart;
 - rejects `&&`, `||` after a value, `**`, `i++` and `i--`, `//` and
   `/*` comments, and `@.name` (self's member is `@name`), and
-  malformed input where it is written: a `=!` with no space after it
-  (the one place token boundaries could read two ways: `x =!y` is a
-  fixed binding of `y`, or `x = !y`), a number with a
+  malformed input where it is written: 0.6's fixed binding `x =! e`
+  (one token still, so it is not read as `x = !e`; with fixes recorded
+  it is read as `=`, fix-it `token.=!`), a number with a
   leading zero or an uppercase radix prefix, a control character in a
   string, and a carriage return without a line feed (a leading byte
   order mark is skipped);
@@ -535,7 +535,7 @@ wrapper also makes the only rewrites that need to inspect the tree:
   `Field.is_pub` and `Field.read_only` (`Parser.inNames`); `pub` on an
   enum's variant, a `drop` body, or another `pub` is an error;
 - a module-level binding, written `name = value`, is a constant: its
-  `set` gets the `fixed` op, and a module-level `=!` is an error;
+  `set` gets the `fixed` op;
 - a closure's bar-list entries are split into `(captures ...)` and a
   parameter list, and a capture after a parameter is an error; a
   capture of a field path, `|?p.a|`, keeps the view its sigil makes
@@ -741,13 +741,11 @@ A few kinds serve more than one surface form:
   chain with `as` parts, `(and (as a x) (> x 0))`, whose parts every
   pass takes in order (`rig.bindsInCondition`); the emitter nests one
   Zig `if` per part, sharing the `else`.
-- `set`'s `op` is `_` for `=`, `fixed` for `x =!`, `shadow` for
-  `new x =`, `shadow_fixed` for `new x =!`, and the operator for a
-  compound assignment. `rig.bindingKindOf` reads `shadow_fixed` as
-  `fixed`, and `rig.shadows` tells it from `x =!` where a name is
-  declared. A module-level binding is a constant written with `=`;
-  the Parser wrapper makes its `op` `fixed`, so every pass reads it as
-  the fixed binding it is, and rejects a module-level `=!`.
+- `set`'s `op` is `_` for `=`, `shadow` for `new x =`, and the
+  operator for a compound assignment; no source spells `fixed`. A
+  module-level binding is a constant written with `=`; the Parser
+  wrapper makes its `op` `fixed`, so every pass reads it as the fixed
+  binding it is, and binds a group's local (`net`) fixed too.
 - `for`'s `mode` is `iter` from the grammar; the Parser wrapper turns
   `for x in ?xs` / `!xs` / `<xs` into `read`, `write`, `move`.
 - `arm`'s `guard` is the condition of `pattern if cond =>`, or `_`; its
@@ -847,7 +845,7 @@ and types it (a `Bool`, an integer, or a built-in enum).
 `per_target` is the one fact of a value the target sets. The resolver
 records it on a module constant whose initializer names a flagged
 constant, in the order constants are folded (`foldModuleConsts`), and
-the checker on a `=!` local; `sema.perTargetLeaf` finds the flagged
+the checker on a fixed local; `sema.perTargetLeaf` finds the flagged
 name in an expression. No fold gives such a constant a value
 (`cteval.fold` folds a ternary only on a condition it folds), so every
 place that needs one (an array length, a lane count, a compile-time
@@ -2677,7 +2675,7 @@ instance of a generic function, in its partial mode, where a side of
 constants fold in their own type, each literal and each operation
 rounded to it (`cteval.foldFloat`), for the float overflow and range
 checks and a constant `Float`'s value (`const_floats`). A compile-time parameter,
-or a `k =! n` binding of one (`ct_locals`), becomes its `ct_param`. A
+or a fixed local of one (`ct_locals`), becomes its `ct_param`. A
 `ct_param` used as a length records the `array_len` requirement, so
 each instance's value is checked to be from 0 to 2^32 - 1. A generic
 type's value parameters are detached `param` symbols among its
@@ -4967,7 +4965,7 @@ start. A place is named by a name or fields from one, since the
 desugaring evaluates it for every `next`, and an element whose index
 the body may change would name another place each time. A loop with a
 label has the label on the `while`, inside the block. The checker rules are the ones this desugaring implies: `!it`
-needs `it` writable (a read view, a parameter, and a `=!` binding are
+needs `it` writable (a read view and a parameter are
 rejected where the loop stands), the loop variable is what `as` binds
 over `T?`, a view `next` gives holds the loan on what it views while it
 is alive, and `break` values and `else` are a `while`'s. A loop with two
@@ -5097,7 +5095,7 @@ not at all, with the fields each gives, those no keyword of the call
 names. A constructor's spread is an object update (`objectUpdate`),
 found the same way. The declaration is then rolled back and rewritten
 (`Parser.elaborateOptions`): a body that uses the group whole binds it
-first, `net =! Net(timeout: timeout, ...)`, under the group's own name
+first, fixed, `net = Net(timeout: timeout, ...)`, under the group's own name
 leaf, whose symbol becomes that local (`resolve.bindGroup`); each field
 read becomes a leaf that names its parameter (`Parser.group_targets`,
 which `useName` reads before any scope, so a local of the same name
@@ -5535,7 +5533,7 @@ that is a recorded fact.
   needs self first): `fun times[n: Int](?@)` is
   `fn times(self: P, comptime n: i64) i64`. A call passes its bracket
   arguments in the same place: `show[3]()` is `show(3)`.
-  A compile-time value, or a module constant or `=!` binding, read in run-time arithmetic
+  A compile-time value, or a module constant or fixed local, read in run-time arithmetic
   goes through `rig.rt(n)`, so Zig computes it when the program runs,
   with the overflow checks Rig specifies, rather than folding it. A
   generic type's value parameter is a `comptime n: i64` of its
@@ -5922,9 +5920,9 @@ that is a recorded fact.
   call is, which the ownership checker holds for the call. An argument is left where it stands (`isPureArg`) only if
   evaluating it early or late reads nothing a later-written argument
   could change: a literal, a constant, a fixed binding that is no view,
-  or a view held as a pointer to a name. A fixed view binding (`r =!
-  ?v[0]`) reads through its view, so it is evaluated in its turn, as a
-  plain binding is. A view held by value (a `?String`'s bytes, a slice, a copy of a
+  or a view held as a pointer to a name. A fixed view binding reads
+  through its view, so it is evaluated in its turn, as a plain binding
+  (`r = ?v[0]`) is. A view held by value (a `?String`'s bytes, a slice, a copy of a
   number) reads the name where the call runs, so it is not pure, and a
   call that reorders it with an argument that has an effect evaluates
   both into temporaries in source order (`hoistsArgs`). The ownership
@@ -7460,7 +7458,7 @@ where the compiler still rejects the program.
 - A label on a string literal (or a choice of them) whose role is typed
   `tag(...)` fills the role with the tag the matched literal names:
   `op:("+=" | "-=" | ...)` gives `(set += ...)`. Where the tag is not
-  the literal (`=!` is `fixed`), the action supplies it
-  (`→ (set op:fixed)`).
+  the literal (`new x =` is `shadow`), the action supplies it
+  (`→ (set op:shadow)`).
 - A choice `(A | B)` cannot sit inside an `[...]` group; `if ... else`
   is written as two alternatives for that reason.

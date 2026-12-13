@@ -679,10 +679,10 @@ test "shadow reads previous binding", "11"
   print(x)
 
 test "shadow reassign after fixed", "3"
-  # `x =! 1` is fixed, but `new x = 2` introduces a fresh mutable `x`;
-  # name lookup finds the newest binding, so `x = 3` reassigns it.
+  # `new x = 2` introduces a fresh `x`; name lookup finds the newest
+  # binding, so `x = 3` reassigns it.
 
-  x =! 1
+  x = 1
   new x = x + 1
   x = 3
   print(x)
@@ -1052,7 +1052,7 @@ test "showcase program", '''
   total = add(1, 2)
   print(total)
 
-  user =! loadUser(1)!         # fixed binding of a propagated result
+  user = loadUser(1)!         # fixed binding of a propagated result
   print(user.name)
 
   other = <user                # a move: `user` is done
@@ -3148,13 +3148,13 @@ fail "unbound value", "3:7: use of unbound name `nope`", errors: 1
 
 fail "unread local", "5:1: `totl` is assigned but never read", "7:1: `n` is assigned but never read", "8:1: `k` is assigned but never read", "9:5: `total` is assigned but never read"
   # A local that is never read is rejected, however it is bound: a typo
-  # (`totl` for `total`), a typed or fixed binding, or a `new` binding.
+  # (`totl` for `total`), a typed binding, or a `new` binding.
 
   total = 0
   totl = 5
   print(total)
   n: Int = 1
-  k =! 2
+  k = 2
   new total = total + 1
 
 fail "unread local only assigned", "7:1: `x` is assigned but never read", "9:1: `count` is assigned but never read", "13:1: `q` is assigned but never read"

@@ -435,7 +435,7 @@ test "purity-principles-p18 notbang", '''
 
 test "purity-principles-p19 fixed", "1 6"
   y = 1
-  x =! y
+  x = y
   z = !y
   z += 5
   print(x, y)
@@ -542,7 +542,7 @@ test "purity-principles-p27 tempview", '''
 test "purity-principles-p30 bang ne", "true 2"
   a = 1
   b = 2
-  c =! b
+  c = b
   print(a != b, c)
 
 test "purity-rustzig-bench-bst bench", "21480720689328"

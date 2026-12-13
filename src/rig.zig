@@ -285,7 +285,7 @@ pub fn stmtClass(tag: Tag) StmtClass {
         .raw_block => .raw,
         // Assignments, drops, `pass`, the exits and jumps, and expressions.
         .set, .destructure, .tuple, .drop, .pass, .rarely, .@"return", .@"break", .@"continue", .panic, .propagate, .propagate_none, .@"catch", .call, .builtin, .member, .index, .inst, .ct_call, .array, .array_fill, .lambda, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .template => .unit,
-        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .fixed, .task, .shadow, .shadow_fixed, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .dot_type => .none,
+        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .fixed, .task, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .dot_type => .none,
         // `>t`, rewritten to a call; `f: once T`, rewritten to a
         // parameter; and `(e)`, whose `paren` is dropped; `loop`,
         // rewritten to a `while`: each before any pass reads a statement.
@@ -641,13 +641,12 @@ pub const Block = struct {
 // =============================================================================
 
 /// Exhaustive view of the op slot, so dispatch sites must handle every
-/// kind: `_` → default, `fixed` (`x =!`, and `new x =!`), `shadow`
+/// kind: `_` → default, `fixed` (a module-level constant, and the
+/// bindings the Parser wrapper makes that never change), `shadow`
 /// (`new x =`), and the compound assignments (`x op= e`, one per binary
 /// arithmetic, wrapping, bitwise, and shift operator). Every kind but
 /// `default` is named after its tag in the schema's `op:tag(...)` for
-/// `set`. `new x =! e` is the tag `shadow_fixed`, decoded as `fixed`: it
-/// binds as `x =! e` does, and only declaring the name tells the two
-/// apart (`shadows`).
+/// `set`.
 pub const BindingKind = enum {
     default,
     fixed,
@@ -691,7 +690,6 @@ pub fn bindingKindOf(op: Sexp) BindingKind {
     return switch (op) {
         .nil => .default,
         .tag => |t| switch (t) {
-            .shadow_fixed => .fixed,
             inline else => |c| if (@hasField(BindingKind, @tagName(c))) @field(BindingKind, @tagName(c)) else unreachable,
         },
         else => unreachable,
@@ -699,9 +697,9 @@ pub fn bindingKindOf(op: Sexp) BindingKind {
 }
 
 /// Whether the op slot of `(set <op> ...)` binds a new name even where
-/// one is already visible: `new x = e` and `new x =! e`.
+/// one is already visible: `new x = e`.
 pub fn shadows(op: Sexp) bool {
-    return op == .tag and (op.tag == .shadow or op.tag == .shadow_fixed);
+    return op == .tag and op.tag == .shadow;
 }
 
 // =============================================================================
@@ -713,7 +711,7 @@ pub fn shadows(op: Sexp) bool {
 /// rule, so the base lexer gives it its own category, except `new`, `obj`,
 /// `inline`, `called`, and `rarely`, which lex as names and are keywords only where
 /// the rewriter classifies them (`classifyWord`): `new` at the start of a
-/// statement followed by a name (`new x = ...`, `new x =! ...`), so
+/// statement followed by a name (`new x = ...`), so
 /// `fun new(...)` and `Point.new(...)` stay ordinary names.
 pub fn isKeyword(cat: TokenCat) bool {
     return @intFromEnum(cat) >= @intFromEnum(TokenCat.true) and @intFromEnum(cat) <= @intFromEnum(TokenCat.yield);
@@ -901,9 +899,11 @@ pub fn writeZigIdent(w: *std.Io.Writer, name: []const u8, spelling: ZigSpelling)
 //     the Parser wrapper reports them once the source parses, so that a
 //     parse error is the one reported.
 //
-//   Token boundaries still matter, as in `!=` and `==`: `=!` is one
-//   token, so `x =!y` could be a fixed binding of `y` or `x = !y`; a
-//   `=!` without a space or tab after it is an error.
+//   Token boundaries still matter, as in `!=` and `==`: `=!`, 0.6's
+//   fixed binding, is still one token, so that it is rejected rather
+//   than read as `= !`: `x =! e` where a binding starts is read as
+//   `x = e` (its fix); `x =!y`, which may mean `x = !y`, and any other
+//   `=!` (`if x =! y`, which may mean `!=`) are errors.
 //
 // `if`
 //   After `return`/`break`/`continue` or a value, `if` is a postfix guard
@@ -1168,6 +1168,8 @@ pub const Lexer = struct {
         radix_case,
         bad_number,
         fixed_touch,
+        fixed_bind,
+        fixed_other,
         detached_prefix,
         semicolon,
         brace,
@@ -1222,7 +1224,9 @@ pub const Lexer = struct {
                 .leading_zero => "a decimal number has no leading zero",
                 .radix_case => "radix prefixes are lowercase: `0x`, `0b`, `0o`",
                 .bad_number => "malformed number; `_` may separate digits, and a space or an operator ends a number",
-                .fixed_touch => "`=!` needs a space after it: write `x =! y` for a fixed binding, or `x = !y` to make a write view of `y`",
+                .fixed_touch => "Rig has no `=!`; write `x = !y` to make a write view of `y`",
+                .fixed_bind => "Rig has no `=!`; a binding is `x = e`",
+                .fixed_other => "Rig has no `=!`; a binding is `x = e`, and not equal is `!=`",
                 .detached_prefix => "a prefix sigil touches its operand",
                 .semicolon => "unexpected `;`",
                 .brace => "Rig has no braces: a block is the lines indented under its header",
@@ -1428,6 +1432,18 @@ pub const Lexer = struct {
 
     /// Whether `tok`, which is the error `e`, is read as its new
     /// spelling (`fixes`), and recorded.
+    /// Which error 0.6's `=!` at `tok` is: `fixed_bind` where it binds
+    /// (`x =! e`, `x: T =! e`, `new x =! e`, `q, r =! f()`, a blank on
+    /// each side, the statement's head a name), `fixed_touch` where a
+    /// name or `(` touches it (`x =!y`, `x = !y`?), else `fixed_other`.
+    fn fixedAssign(self: *const Lexer, tok: Token) LexError {
+        const after = self.charAfter(tok);
+        if (!isBlank(after)) return if (isIdentStart(after) or after == '(' or after == '@') .fixed_touch else .fixed_other;
+        const blank_before = tok.pos > 0 and isBlank(self.base.source[tok.pos - 1]);
+        const binds = blank_before and self.nesting == 0 and (self.line_head == .ident or self.line_head == .new);
+        return if (binds) .fixed_bind else .fixed_other;
+    }
+
     fn readFix(self: *Lexer, e: LexError, tok: Token) bool {
         const fixes = self.fixes orelse return false;
         if (fixes.len == max_fixes) return false;
@@ -1724,8 +1740,13 @@ pub const Lexer = struct {
             else if (self.readFix(.or_operator, tok)) .@"or" else return self.fail(.or_operator, tok.pos),
             .slash => if (self.charAfter(tok) == '/' or self.charAfter(tok) == '*') return self.fail(.slash_comment, tok.pos) else .slash,
             .power => return self.fail(.power_operator, tok.pos),
-            // `x =!y`: a fixed binding of `y`, or `x = !y`, a write view?
-            .fixed_assign => if (!isBlank(self.charAfter(tok))) return self.fail(.fixed_touch, tok.pos) else tok.cat,
+            // 0.6's fixed binding, `x =! e`, is `x = e`; `x =!y` may be
+            // `x = !y`, a write view; any other `=!` (`if x =! y`) may
+            // be `!=`.
+            .fixed_assign => switch (self.fixedAssign(tok)) {
+                .fixed_bind => if (self.readFix(.fixed_bind, tok)) .assign else return self.fail(.fixed_bind, tok.pos),
+                else => |e| return self.fail(e, tok.pos),
+            },
             // `xs[a..]`: an open range ends at the `]`.
             .dotdot => if (self.nextJoined().cat == .rbracket) .dotdot_open else .dotdot,
             .colon => if (self.label_name) .label_colon else switch (self.classifyColon(tok, after_value)) {
@@ -2070,7 +2091,7 @@ pub const Lexer = struct {
         // A `loop` a binding or `return` takes may be labeled:
         // `r = $found: loop`.
         const value_loop = switch (self.last_cat) {
-            .assign, .fixed_assign, .@"return" => after.cat == .colon and touches and probe.next().cat == .loop,
+            .assign, .@"return" => after.cat == .colon and touches and probe.next().cat == .loop,
             else => false,
         };
         if (!jump and !value_loop and !self.labelStart()) return .{ .err = .dollar_stray };
@@ -2649,7 +2670,7 @@ fn isInfix(cat: TokenCat) bool {
         .plus, .minus, .star, .slash, .percent, .plus_wrap, .minus_wrap, .star_wrap, .plus_sat, .minus_sat => true,
         .eq, .ne, .lt, .gt, .le, .ge, .nullish, .nullish_jump => true,
         .bar, .ampersand, .caret, .lshift, .lshift_wrap, .rshift => true,
-        .assign, .fixed_assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => true,
+        .assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => true,
         .amp_assign, .bar_assign, .caret_assign, .lshift_assign, .lshift_wrap_assign, .rshift_assign => true,
         .plus_wrap_assign, .minus_wrap_assign, .star_wrap_assign, .plus_sat_assign, .minus_sat_assign => true,
         else => false,
@@ -2664,7 +2685,7 @@ fn isSpaceBefore(c: u8) bool {
     };
 }
 
-/// A space or a tab: what must follow `=!`.
+/// A space or a tab: what follows the `=!` of 0.6's `x =! e`.
 fn isBlank(c: u8) bool {
     return c == ' ' or c == '\t';
 }
@@ -4286,7 +4307,7 @@ pub const Parser = struct {
         // keyword that ends an operand or a jump is no name.
         if (prev_pos < src.len and keyword(prev_text) != null and prev_text.len > 0 and !std.mem.eql(u8, prev_text, "new")) {
             const names_it = switch (tok.cat) {
-                .assign, .fixed_assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => lexer.head_pos == prev_pos,
+                .assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => lexer.head_pos == prev_pos,
                 .rparen, .comma => true,
                 else => false,
             };
@@ -4395,9 +4416,9 @@ pub const Parser = struct {
         .{ "fn", Foreign{ .fix = "declare a function with `fun` (it returns a value) or `sub`" } },
         .{ "func", Foreign{ .fix = "declare a function with `fun` (it returns a value) or `sub`" } },
         .{ "function", Foreign{ .fix = "declare a function with `fun` (it returns a value) or `sub`" } },
-        .{ "let", Foreign{ .fix = "bind a name with `x = 5`, or `x =! 5` for one that never changes" } },
-        .{ "var", Foreign{ .fix = "bind a name with `x = 5`, or `x =! 5` for one that never changes" } },
-        .{ "const", Foreign{ .fix = "write `x =! e` for a binding that never changes", .alone = true } },
+        .{ "let", Foreign{ .fix = "bind a name with `x = 5`" } },
+        .{ "var", Foreign{ .fix = "bind a name with `x = 5`" } },
+        .{ "const", Foreign{ .fix = "bind a name with `x = e`; one at module level is a constant", .alone = true } },
         .{ "class", Foreign{ .fix = "declare a type with `obj`" } },
         .{ "struct", Foreign{ .fix = "write `obj Name`: `struct` is spelled `obj`" } },
         .{ "impl", Foreign{ .fix = "write `add`: `add Int: Shape` adds an API to a type, and `obj Square: Shape` names one on its header", .alone = true } },
@@ -4868,7 +4889,7 @@ pub const Parser = struct {
             .module => {
                 stripParens(out);
                 self.strayRarely(out, false, false);
-                self.moduleConsts(out);
+                moduleConsts(out);
                 return self.preludeUse(try self.attachMethods(out));
             },
             .@"struct", .@"enum", .errors, .api, .api_add => try self.pubMembers(out),
@@ -5637,26 +5658,12 @@ pub const Parser = struct {
 
     /// A module-level binding is a constant, written with `=`: its
     /// `(set _ ...)` becomes `(set fixed ...)`, the fixed binding every
-    /// pass reads. A `=!` there is rejected, as it would say nothing
-    /// more.
-    fn moduleConsts(self: *Parser, module: Sexp) void {
+    /// pass reads.
+    fn moduleConsts(module: Sexp) void {
         for (ir.Module.decls(module)) |decl| {
             const set = if (decl.isKind(.@"pub")) ir.Pub.decl(decl) else decl;
             if (!set.isKind(.set)) continue;
-            switch (bindingKindOf(ir.Set.op(set))) {
-                .default => @constCast(set.items())[ir.slot(.set, .op)] = .{ .tag = .fixed },
-                .fixed => {
-                    const src = self.base.source;
-                    const target = self.span(ir.Set.target(set));
-                    const value = self.span(ir.Set.value(set));
-                    const ty = ir.Set.type(set);
-                    const annot = if (ty == .nil) "" else src[target.end..self.span(ty).end];
-                    const shown = src[value.start..value.end];
-                    const short = shown.len <= 40 and std.mem.findScalar(u8, shown, '\n') == null;
-                    self.reject(set, self.format("a module-level binding is already a constant; write `{s}{s} = {s}`", .{ src[target.start..target.end], annot, if (short) shown else "..." }));
-                },
-                else => {},
-            }
+            if (bindingKindOf(ir.Set.op(set)) == .default) @constCast(set.items())[ir.slot(.set, .op)] = .{ .tag = .fixed };
         }
     }
 
@@ -6600,7 +6607,7 @@ pub const Parser = struct {
     // becomes one name-only parameter per field, typed `(field_of ...)`;
     // a read of a field in the body, `net.timeout`, becomes a leaf that
     // names the field's parameter (`group_targets`), and a body that uses
-    // the group whole binds it first, `net =! Net(timeout: timeout, ...)`.
+    // the group whole binds it first, fixed: `net = Net(timeout: timeout, ...)`.
     // A spread becomes, where it stands, the keyword arguments of the
     // fields it gives, `timeout: v.timeout`, each node spanning the spread.
     // Every name it writes is a named leaf (`namedLeaf`) homed in the
@@ -6670,7 +6677,7 @@ pub const Parser = struct {
     /// In what `slot` holds, each use of a flattened group of `flat` (by
     /// the position of its name) and each spread of `spreads`, as the
     /// group's rewrite means: a function whose group `uses` use whole
-    /// binds it first, `net =! Net(timeout: timeout, name: <name, ...)`,
+    /// binds it first, fixed: `net = Net(timeout: timeout, name: <name, ...)`,
     /// under the group's own name leaf, each field that moves moving into
     /// it, and each such binding is appended to `binds`; each field read
     /// becomes a leaf that names its parameter (`group_targets`), unless
@@ -6704,7 +6711,7 @@ pub const Parser = struct {
         try self.optionsIn(@constCast(slot).*, &st);
     }
 
-    /// `net =! Net(timeout: timeout, ...)` at the start of the body of
+    /// The fixed `net = Net(timeout: timeout, ...)` at the start of the body of
     /// group `f`'s function, under the group's own name leaf, which no
     /// parameter holds now: each field that moves moves into it.
     fn bindGroup(self: *Parser, f: Flattened) std.mem.Allocator.Error!void {
@@ -7978,19 +7985,35 @@ test "a prefix sigil touches its operand; after a value it is infix or a suffix"
     try expectCats("f = | +b , a | a", &.{ .ident, .assign, .bar_capture, .plus, .ident, .comma, .ident, .bar_capture, .ident });
 }
 
-test "`=!` binds fixed only with a space after it" {
-    try expectCats("x =! y", &.{ .ident, .fixed_assign, .ident });
-    try expectCats("x =! !y", &.{ .ident, .fixed_assign, .not_sym, .ident });
-    try expectCats("x =!\ty", &.{ .ident, .fixed_assign, .ident });
-    try expectCats("new x =! y", &.{ .new, .ident, .fixed_assign, .ident });
-    try expectCats("x: Int =! 1", &.{ .ident, .colon, .ident, .fixed_assign, .integer });
+test "`=!` is no longer Rig: an error, or where it binds and fixes are recorded `=`" {
+    const cases = [_]struct { []const u8, Lexer.LexError }{
+        .{ "x =! y", .fixed_bind },            .{ "x =!\ty", .fixed_bind },        .{ "new x =! y", .fixed_bind },
+        .{ "x: Int =! 1", .fixed_bind },       .{ "q, r =! f()", .fixed_bind },     .{ "x =! !y", .fixed_bind },
+        .{ "x =!y", .fixed_touch },            .{ "x=!y", .fixed_touch },           .{ "x =!(y)", .fixed_touch },
+        .{ "x =!=y", .fixed_other },           .{ "x =!= y", .fixed_other },        .{ "x =!1", .fixed_other },
+        .{ "x =!", .fixed_other },             .{ "x =!\n", .fixed_other },         .{ "x =!# c", .fixed_other },
+        .{ "x =!\\\n  1", .fixed_other },     .{ "x=! 3", .fixed_other },          .{ "if x =! y", .fixed_other },
+        .{ "while x =! 3", .fixed_other },     .{ "print(x =! 2)", .fixed_other },  .{ "return x =! 2", .fixed_other },
+    };
+    for (cases) |c| {
+        var lx = Lexer.init(c[0]);
+        while (true) {
+            const t = lx.next();
+            if (t.cat == .err or t.cat == .eof) break;
+        }
+        testing.expectEqual(c[1], lx.err) catch |e| {
+            std.debug.print("source: {s}\n", .{c[0]});
+            return e;
+        };
+    }
     try expectCats("x = !y", &.{ .ident, .assign, .not_sym, .ident });
     try expectCats("x != y", &.{ .ident, .ne, .ident });
-    for ([_][]const u8{ "x =!y", "x=!y", "x =!(y)", "x =!=y", "x =!= y", "x =!1", "x =!", "x =!\n", "x =!# c", "x =!\\\n  1" }) |src| {
-        try expectCats(src, &.{ .ident, .err });
-    }
-    try expectLayout("x =! y", &.{});
-    try expectLayout("x=! y", &.{.infix_after});
+    var fixes: Lexer.Fixes = .{};
+    var lx = Lexer.init("x =! y");
+    lx.fixes = &fixes;
+    try testing.expectEqual(TokenCat.ident, lx.next().cat);
+    try testing.expectEqual(TokenCat.assign, lx.next().cat);
+    try testing.expectEqual(Lexer.LexError.fixed_bind, fixes.items()[0].err);
 }
 
 /// The spacing kinds the lexer records for `source`, in order.
@@ -8487,12 +8510,11 @@ test "parser: every form parses" {
         \\
         \\sub main()
         \\  x = 1
-        \\  y: [2]Int =! [1, 2]
-        \\  y2 =! y
+        \\  y: [2]Int = [1, 2]
+        \\  y2 = y
         \\  new x = x + 1
         \\  new x: Int = x + 1
-        \\  new x =! x + 1
-        \\  new y2: [2]Int =! y
+        \\  new y2: [2]Int = y
         \\  x += 1
         \\  x <<= 2
         \\  z = <w

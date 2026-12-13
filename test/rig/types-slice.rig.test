@@ -415,9 +415,9 @@ test "slice temporary", "[1, 2] 5"
 
   print(?make()[0..2], total(?make()[1..]))
 
-fail "slice write", "7:8: cannot change parameter `a`", "8:8: cannot make a write view through a read view (`?T`)", "9:8: cannot make a write view of a slice of a `[]Int`; a `[]T` is read-only", "13:6: cannot make a write view of a slice of a `?String`; a `?String` is read-only", "15:6: cannot change fixed binding `c`", "18:8: cannot change `row`: it is a copy of an element of `rows`; to change the elements in place, loop with `for row in !rows`"
+fail "slice write", "7:8: cannot change parameter `a`", "8:8: cannot make a write view through a read view (`?T`)", "9:8: cannot make a write view of a slice of a `[]Int`; a `[]T` is read-only", "13:6: cannot make a write view of a slice of a `?String`; a `?String` is read-only", "16:8: cannot change `row`: it is a copy of an element of `rows`; to change the elements in place, loop with `for row in !rows`"
   # `!xs[a..b]` needs elements the code may write: not a String's, not a
-  # `[]T`'s, and not those of a fixed binding, a loop binding (a copy), a
+  # `[]T`'s, and not those of a loop binding (a copy), a
   # by-value or read-view parameter. (A temporary's are written in its
   # statement's slot: `test/behavior/ownership/write_view_temporary_view.rig`.)
 
@@ -429,13 +429,11 @@ fail "slice write", "7:8: cannot change parameter `a`", "8:8: cannot make a writ
 
   s = "abc"
   w = !s[..]
-  c =! [1, 2]
-  x = !c[..]
   rows = [[1, 2], [3, 4]]
   for row in rows
     y = !row[..]
     print(y)
-  print(w, x)
+  print(w)
 
 test "slice sum", '''
   6 30 35 3.75 0 251

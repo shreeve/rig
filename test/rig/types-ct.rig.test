@@ -1,5 +1,53 @@
 # types: tests whose names start `ct`.
 
+test "ct local", '''
+  1 3
+  6
+  2 2
+  2 2
+'''
+  # A local that is never reassigned and never written through a view,
+  # whose value is known at compile time, is a compile-time constant: an
+  # array length, or a compile-time argument. One bound in a loop's body
+  # is too.
+
+  sub show[n: Int]()
+    print(n)
+
+  k = 3
+  a: [k]Int = [1, 2, 3]
+  print(a[0], a[k - 1])
+  show[k * 2]()
+  for i in 0..2
+    m = 2
+    b: [m]Int = [m of i]
+    print(b.len, m)
+
+fail "ct local reassigned", "9:5: an array length must be known at compile time; `k` changes at line 9", "11:6: compile-time argument 1 of `show` must be known at compile time; `j` changes at line 13"
+  sub show[n: Int]()
+    print(n)
+
+  sub inc(x: !Int)
+    x += 1
+
+  k = 3
+  k = 4
+  a: [k]Int = [1, 2, 3, 4]
+  j = 1
+  show[j]()
+  inc(!j)
+
+fail "ct float local", "8:9: compile-time argument 1 of `g` must be known at compile time; `v` is a float local, and a float local is never a compile-time constant; bind a module constant, `V = 2.5`", "9:9: compile-time argument 1 of `g` must be known at compile time; `w` is a float local, and a float local is never a compile-time constant; bind a module constant, `W = 4.0`"
+  # A float local is never a compile-time constant (Zig would fold
+  # NaN == NaN as true), so the error points at a module constant.
+  fun g[x: Float]() -> Float
+    x
+
+  v = 2.5
+  w = 2.0 * 2.0
+  print(g[v]())
+  print(g[w]())
+
 test "ct arg constants", '''
   true
   false
@@ -24,23 +72,23 @@ test "ct arg constants", '''
     print(x)
 
   sub f[n: Int]()
-    k =! n > 1
+    k = n > 1
     h[k]()
     h[n > 1 and not k]()
     g[LIM * 2]()
     fl[FL * 2.0]()
-    a =! 7
-    j =! a * 2
+    a = 7
+    j = a * 2
     g[j]()
     g[a * 3 - LIM]()
 
   sub main()
     f[3]()
 
-fail "ct arg param arithmetic", "9:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "10:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "11:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "18:5: compile-time argument 1 of `g` does arithmetic on a compile-time parameter", "18:15: compile-time argument 1 of `g` must be known at compile time; `k` is bound with `=!` to a value computed when the program runs"
+fail "ct arg param arithmetic", "9:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "10:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "11:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "18:5: compile-time argument 1 of `g` does arithmetic on a compile-time parameter", "18:15: compile-time argument 1 of `g` must be known at compile time; `k` is bound to a value computed when the program runs"
   # Arithmetic in a compile-time argument is checked only when Rig folds
   # it to a constant. On a compile-time parameter it would be computed per
-  # instance, unchecked, so it is rejected, as is a `=!` binding of it.
+  # instance, unchecked, so it is rejected, as is a local bound to it.
 
   sub inner[n: U8]()
     print(n)
@@ -54,7 +102,7 @@ fail "ct arg param arithmetic", "9:9: compile-time argument 1 of `inner` does ar
     n
 
   fun f[n: Int]() -> Int
-    k =! n * 2
+    k = n * 2
     g[-n]() + g[k]()
 
   outer[255]()
@@ -82,7 +130,7 @@ test "ct array const", '''
     d: [LIMIT * 2 + 1]U8 = [9 of 7]
     e: [(A + B) * 2][LIMIT - 2]Int = [6 of [1, 2]]
     f: [0]Int = []
-    k =! 3
+    k = 3
     g: [k]Int = [1, 2, 3]
     h = |xs: [LIMIT + 1]Int| xs[4]
     print(b, c.len, d.len, e.len, e[5], f.len, g, h([1, 2, 3, 4, 5]))
@@ -128,7 +176,7 @@ test "ct array infer", '''
 
   # A generic body passes its own parameter on, inferred or named.
   fun twice[n: Int](xs: [n]Int) -> Int
-    k =! n
+    k = n
     ys: [k]Int = xs
     sum(ys) + sum[k](xs) + sum[n](xs)
 
@@ -209,7 +257,7 @@ fail "ct array len not constant", "7:23: an array length `n + 1` does arithmetic
     3
 
   sub main()
-    k = 3
+    k = three()
     a: [k]Int = [1, 2, 3]
     b: [Int]Int = [1]
     c: [HALF]Int = [1, 2]

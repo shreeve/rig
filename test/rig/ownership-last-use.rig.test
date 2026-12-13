@@ -674,9 +674,8 @@ fail "last use drop of a value a defer reassigns reads a reassigned place", "can
     b = String("x")
   print(b, a.tag)
 
-# A fixed view binding (`r =! ?v[0]`) of a value held by address is
-# read where it is written, before a later operand grows its List
-# (Core §6), as a plain binding is.
+# A view binding (`r = ?v[0]`) of a value held by address is read where
+# it is written, before a later operand grows its List (Core §6).
 
 test "last use fixed read view of an object read before a keyword argument grows its List", "2"
   obj Item
@@ -695,7 +694,7 @@ test "last use fixed read view of an object read before a keyword argument grows
 
   v: List[Item] = List()
   !v.push(Item(n: 1, m: 1, k: 1, j: 1))
-  r =! ?v[0]
+  r = ?v[0]
   print(f(b: r, a: bump(!v)))
 
 test "last use fixed read view of an object read before its index grows its List", "1"
@@ -714,7 +713,7 @@ test "last use fixed read view of an object read before its index grows its List
   !v.push(Item(n: 1, m: 1, k: 1, j: 1))
   xs: List[Item] = List()
   !xs.push(Item(n: 0, m: 0, k: 0, j: 0))
-  r =! ?v[0]
+  r = ?v[0]
   xs[bump(!v)] = r
   print(xs[0].j)
 

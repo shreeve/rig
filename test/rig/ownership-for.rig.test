@@ -1,6 +1,6 @@
 # ownership: tests whose names start `for`.
 
-fail "for bare iterator not writable", "14:8: cannot make a write view through a read view `?Count`", "18:8: cannot change parameter `it`; parameters are immutable (bind a copy with `new it = it`, or take `it: !Count` to write through to the caller)", "22:6: cannot change fixed binding `k` (bound with `=!`)", "25:6: `for ?c` would only read an iterator, which `next` cannot advance; write `for !c` to advance it in place", "27:6: `!Count(lo: 0, hi: 2)` advances a place, and this is a value made here; write `for Count(lo: 0, hi: 2)`, which holds it for the loop", errors: 5
+fail "for bare iterator not writable", "14:8: cannot make a write view through a read view `?Count`", "18:8: cannot change parameter `it`; parameters are immutable (bind a copy with `new it = it`, or take `it: !Count` to write through to the caller)", "22:6: `for ?c` would only read an iterator, which `next` cannot advance; write `for !c` to advance it in place", "24:6: `!Count(lo: 0, hi: 2)` advances a place, and this is a value made here; write `for Count(lo: 0, hi: 2)`, which holds it for the loop", errors: 4
   # `for !it` is `for _ in !it`, so the iterator must be writable where the
   # loop stands, as for `for n in !it`.
 
@@ -21,9 +21,6 @@ fail "for bare iterator not writable", "14:8: cannot make a write view through a
     for !it
       print(1)
 
-  k =! Count(lo: 0, hi: 2)
-  for !k
-    print(1)
   c = Count(lo: 0, hi: 2)
   for ?c
     print(1)
@@ -487,9 +484,9 @@ test "for iterator write self", '''
     print(x)
   print("|", b.xs.len)
 
-fail "for iterator not writable", "15:13: cannot make a write view through a read view `?Count`", "19:13: cannot change parameter `it`; parameters are immutable (bind a copy with `new it = it`, or take `it: !Count` to write through to the caller)", "23:11: cannot change fixed binding `k` (bound with `=!`)", "26:11: `for n in ?c` would only read an iterator, which `next` cannot advance; write `for n in !c` to advance it in place", "28:11: `!Count(lo: 0, hi: 2)` advances a place, and this is a value made here; write `for n in Count(lo: 0, hi: 2)`, which holds it for the loop", errors: 5
+fail "for iterator not writable", "15:13: cannot make a write view through a read view `?Count`", "19:13: cannot change parameter `it`; parameters are immutable (bind a copy with `new it = it`, or take `it: !Count` to write through to the caller)", "23:11: `for n in ?c` would only read an iterator, which `next` cannot advance; write `for n in !c` to advance it in place", "25:11: `!Count(lo: 0, hi: 2)` advances a place, and this is a value made here; write `for n in Count(lo: 0, hi: 2)`, which holds it for the loop", errors: 4
   # `for x in it` is `while (!it).next() as x`, so the iterator must be
-  # writable where the loop stands: a read view, a `=!` binding, and `?it`
+  # writable where the loop stands: a read view, a parameter, and `?it`
   # cannot be advanced, and `!` needs a place, not a value made there.
 
   obj Count
@@ -509,9 +506,6 @@ fail "for iterator not writable", "15:13: cannot make a write view through a rea
     for n in !it
       print(n)
 
-  k =! Count(lo: 0, hi: 2)
-  for n in !k
-    print(n)
   c = Count(lo: 0, hi: 2)
   for n in ?c
     print(n)

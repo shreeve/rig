@@ -577,5 +577,36 @@ out=$(mig --once-steps=nope unnamed 2>&1)
 expect_rc $? 2 "an unknown step"
 expect_has "$out" "no once-step nope" "an unknown step"
 
+# ---- 0.6's `=!` in each binding form is `=`, exact, and the program
+# then checks: a module's constant (`X =! 4`, `pub`), a typed local, a
+# `new` one, results, and a fixed local used where a value must be
+# known at compile time, which a local that never changes is.
+mkdir -p bang
+cat >bang/main.rig <<'RIG'
+X =! 4
+pub Y: Int =! 5
+
+fun two() -> (Int, Int)
+  return 1, 2
+
+sub show[n: Int]()
+  print(n)
+
+sub main()
+  x: Int =! 1
+  new x =! x + 1
+  q, r =! two()
+  k =! 3
+  a: [k]Int = [k of X]
+  show[k * Y]()
+  print(x, q, r, a.len)
+RIG
+mig --apply bang >out.txt 2>&1 || fail "the =! forms: $(cat out.txt)"
+expect_eq "$(grep -c '=!' bang/main.rig)" "0" "every =! fixed: $(cat bang/main.rig)"
+expect_has "$(cat bang/main.rig)" "pub Y: Int = 5" "a pub constant"
+expect_has "$(cat bang/main.rig)" "  new x = x + 1" "a new binding"
+expect_has "$(cat bang/main.rig)" "  q, r = two()" "results"
+"$RIG" check bang/main.rig >err.txt 2>&1 || fail "the fixed =! forms check: $(cat err.txt)"
+
 [[ "$(cat "$ROOT/migrate-0.7.ledger" 2>/dev/null)" == "$ledger_before" ]] || fail "a fixture changed Rig's own ledger"
 exit 0

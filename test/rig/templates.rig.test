@@ -203,7 +203,7 @@ test "template elements of an array", "[\"c5\", \"d5\"]"
 fail "template in a branch where a ?String goes", "a template is a `?String` only as an argument a parameter reads"
   fun len_of(s: ?String) -> Int
     s.len
-  n = 3
+  n = [1, 2, 3].len
   print(len_of(`yy{n}` if n > 2 else `z{n}`))
 
 fail "template in a compile-time function", "a compile-time function cannot use `cap: {n} is too big`: it runs only the forms of a compile-time function", whole: true
@@ -255,7 +255,7 @@ code "template in print writes its pieces", "rig.print(.{ \"n = \", n, \"!\", \"
 code "template where a ?String goes uses a buffer", "var __rig_tmp_1: rig.TextBuf = undefined;", "__rig_tmp_1.fill(.{ \" \", n, \" \" }); __rig_tmp_1_live = true;", "trimmed(__rig_tmp_1.bytes())"
   fun trimmed(s: ?String) -> ?String
     s.trim()
-  n = 1
+  n = [1].len
   print(trimmed(` {n} `))
 
 code "template where a String goes makes one", "var s = rig.String.of(.{ \"a\", n });"
@@ -272,24 +272,24 @@ code "template show slot", "rig.print(.{ \"n + 1 = \", rig.showSlot("
 fail "template view outlives its statement", "a view of the temporary `x{a}` outlives its statement"
   fun trimmed(s: ?String) -> ?String
     s.trim()
-  a = 1
+  a = [1].len
   s = trimmed(`x{a}`)
   print(s)
 
 fail "template view kept by a task", "a view of the temporary `x{a}` outlives its statement"
   fun work(s: ?String) -> Int
     s.len
-  a = 1
+  a = [1].len
   t = work(`x{a}`)&
   print(>t)
 
 fail "template view bound", "a template is a `?String` only as an argument a parameter reads"
-  a = 1
+  a = [1].len
   s: ?String = `x{a}`
   print(s)
 
 fail "template view in a header binding", "a view of the temporary `k{n}=v` outlives its statement"
-  n = 1
+  n = [1].len
   if text.cut(`k{n}=v`, "=") as kv
     print(kv.after)
 
@@ -343,7 +343,7 @@ fail "template as a member's object", "a template stands where text is written"
 fail "template where a Static goes", "expected `Static`, got a template built as the program runs"
   fun f(s: Static) -> Int
     s.len
-  a = 1
+  a = [1].len
   print(f(`{a}`))
 
 fail "template of a constant Float, enum, or show slot is no Static", "16:8: expected `Static`, got a template built as the program runs; a `Static` is text fixed when the program is compiled, which a template is when each slot is an Int, a Bool, or a `Static` known then", "17:8: expected `Static`, got a template built as the program runs", "18:8: expected `Static`, got a template built as the program runs", "20:5: a module's constant is fixed text, so a template there takes only constant slots: an Int, a Bool, or a `Static`", errors: 4, whole: true

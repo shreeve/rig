@@ -166,7 +166,7 @@ tokens
     at              # @   self, a name: `@`, and `@name` its member
     dollar          # $   a builtin call (`$size(T)`)
     assign          # =
-    fixed_assign    # =!  a binding that never changes (`x =! e`)
+    fixed_assign    # =!  no longer Rig: the lexer rejects it, read as `=`
     plus_assign     # +=
     minus_assign    # -=
     star_assign     # *=
@@ -448,12 +448,12 @@ tokens
     variant                     name:leaf params:group
 
     # Bindings: `op` is the binding kind (see BindingKind in src/rig.zig)
-    set                         op:tag(fixed|shadow|shadow_fixed|"+="|"-="|"*="|"/="|"%="|"+%="|"-%="|"*%="|"+|="|"-|="|"&="|"|="|"^="|"<<="|"<<%="|">>=")? target type? value
+    set                         op:tag(fixed|shadow|"+="|"-="|"*="|"/="|"%="|"+%="|"-%="|"*%="|"+|="|"-|="|"&="|"|="|"^="|"<<="|"<<%="|">>=")? target type? value
     drop                        target @wrapper  # a name, or the (move e) whose value is dropped
     # `q, r = f()`: each target takes one of a call's results. The Parser
     # wrapper makes each target but `_` the binding `(set op t _
     # (result_part))` of the result in its position.
-    destructure                 op:tag(fixed|shadow|shadow_fixed)? targets:group value
+    destructure                 op:tag(shadow)? targets:group value
     result_part                 @wrapper
     # The type of what a hidden binding a chain's loop holds gives
     # (`Parser.desugarChains`): a source's item, a stage's result, or the
@@ -575,7 +575,7 @@ tokens
     ASYNC: "`async`", AWAIT: "`await`", CONST: "`const`", IMPL: "`impl`"
     TRAIT: "`trait`", WHEN: "`when`", WHERE: "`where`", YIELD: "`yield`"
     "=": "`=`", "+=": "`+=`", "-=": "`-=`", "*=": "`*=`", "/=": "`/=`", "%=": "`%=`"
-    "&=": "`&=`", "|=": "`|=`", "^=": "`^=`", "<<=": "`<<=`", "<<%=": "`<<%=`", ">>=": "`>>=`", "=!": "`=!`"
+    "&=": "`&=`", "|=": "`|=`", "^=": "`^=`", "<<=": "`<<=`", "<<%=": "`<<%=`", ">>=": "`>>=`"
     "+%=": "`+%=`", "-%=": "`-%=`", "*%=": "`*%=`", "+%": "`+%`", "-%": "`-%`", "*%": "`*%`"
     "+|=": "`+|=`", "-|=": "`-|=`", "+|": "`+|`", "-|": "`-|`"
     ":": "`:`", "->": "`->`", "(": "`(`", ")": "`)`", "[": "`[`"
@@ -661,9 +661,9 @@ tokens
     string.escape       "''" within STRING_SQ
     comment             COMMENT
     invalid             "**" "&&"
-    invalid             '=' [!] not after [ \t]
+    invalid             "=!"
     operator            "+" "-" "*" "/" "%" "+%" "-%" "*%" "+|" "-|" "==" "!=" "<" ">" "<=" ">="
-                        "!" "?" "??" "|" "&" "^" "~" "<<" "<<%" ">>" "=" "=!" "+=" "-=" "*=" "/=" "%="
+                        "!" "?" "??" "|" "&" "^" "~" "<<" "<<%" ">>" "=" "+=" "-=" "*=" "/=" "%="
                         "&=" "|=" "^=" "<<=" "<<%=" ">>=" "+%=" "-%=" "*%=" "+|=" "-|=" "->" "=>"
     punctuation         "(" ")" "[" "]" "{" "}" "," ":" "." ".." "..="
 
@@ -711,13 +711,9 @@ stmt     = use
 # `(drop ...)` where its value is not used.
 simple   = tail
          | assign
-         | target:postfix "=!" value:vtail          → (set op:fixed)
          | target:name ":" type:type "=" value:vtail → (set)
-         | target:name ":" type:type "=!" value:vtail → (set op:fixed)
          | NEW target:name "=" value:vtail          → (set op:shadow)
          | NEW target:name ":" type:type "=" value:vtail → (set op:shadow)
-         | NEW target:name "=!" value:vtail         → (set op:shadow_fixed)
-         | NEW target:name ":" type:type "=!" value:vtail → (set op:shadow_fixed)
          | PASS                                     → (pass)
          | RARELY                                   → (rarely)  # a block's first line (the Parser wrapper)
          | RETURN [value:vtail]                     → (return)
@@ -725,8 +721,6 @@ simple   = tail
          | targets:dtargets "=" value:tail          → (destructure)
          | targets:dtargets "=" rvals               → (destructure value:(results ...3))
          | NEW targets:dtargets "=" value:tail      → (destructure op:shadow)
-         | targets:dtargets "=!" value:tail         → (destructure op:fixed)
-         | NEW targets:dtargets "=!" value:tail     → (destructure op:shadow_fixed)
          | BREAK [LABEL label:name] [value:tail] → (break)
          | CONTINUE [LABEL label:name]           → (continue)
          | DEFER body:(block | simple)              → (defer)
@@ -762,12 +756,9 @@ decl     = defn
          | PUB decl:defn                            → (pub)
          | PUB decl:constant                        → (pub)
 
-# A public module-level constant, `pub LIMIT = 4`. A `=!` parses too, so
-# that the Parser wrapper can say a module-level binding needs none.
+# A public module-level constant, `pub LIMIT = 4`.
 constant = target:name "=" value:tail               → (set)
          | target:name ":" type:type "=" value:tail → (set)
-         | target:name "=!" value:tail              → (set op:fixed)
-         | target:name ":" type:type "=!" value:tail → (set op:fixed)
 
 defn     = fun | sub | method | enum | struct | errors | typedef | test | api | add
 

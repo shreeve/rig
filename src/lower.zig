@@ -3191,8 +3191,8 @@ pub fn laneChecked(ctx: *const SemContext, e: Sexp) bool {
 /// A value whose evaluation has no side effect and reads nothing a
 /// later argument could change: a literal, a constant, a function,
 /// a fixed binding that is no view, or a view or move of a name. A
-/// fixed view binding (`r =! ?v[0]`) is read where the call writes
-/// it, as a plain binding is (Core §6).
+/// fixed view binding is read where the call writes it, as a plain
+/// binding (`r = ?v[0]`) is (Core §6).
 pub fn isPureArg(ctx: *const SemContext, e: Sexp) bool {
     switch (e) {
         .src => {

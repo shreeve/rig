@@ -92,8 +92,8 @@ fails at run time: `if *w as h`
 
 ## Why no `var` or `let`?
 
-`x = e` binds or assigns, as in Python and Ruby, and `x =! e` binds
-for good; write `new x = e` to shadow on purpose
+`x = e` binds or assigns, as in Python and Ruby; write `new x = e` to
+shadow on purpose, and a module-level binding is a constant
 ([why](DESIGN.md#bindings)).
 
 ## Why isn't reactivity built into the language?

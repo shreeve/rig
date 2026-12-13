@@ -119,7 +119,7 @@ fail "defer statement declares", "9:12: a deferred statement runs at scope exit 
     bad
 
   fun f(k: Int) -> Int!
-    errdefer x =! 1
+    errdefer x = 1
     return E.bad if k > 0
     k
 

@@ -150,7 +150,7 @@ fail "r3-s36-n10 for vec box push in body", "cannot change `v` while a read view
 fail "r3-s36-n11 fixed view then push", "cannot change `v` while a read view of it is still in use"
   v: List[Int] = List()
   !v.push(1)
-  r =! ?v[..]
+  r = ?v[..]
   !v.push(2)
   print(r.len)
 

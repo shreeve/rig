@@ -273,8 +273,8 @@ test "review-rule2-cell-handle-forms", '''
     print(a.get(), b.get(), a2.get())
 
   sub fixed()
-    a =! *Cell(5)
-    b =! *Cell(6)
+    a = *Cell(5)
+    b = *Cell(6)
     print(a.get(), b.get())
 
   c: *Cell[List[Int]] = *Cell(List())

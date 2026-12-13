@@ -4222,7 +4222,7 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
                 .not => isComptimeKnown(self, ir.get(e, .operand)),
                 .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"and", .@"or" => isComptimeKnown(self, ir.get(e, .left)) and isComptimeKnown(self, ir.get(e, .right)),
                 // Rig checks arithmetic only on constants: a compile-time
-                // parameter or a `=!` binding of one differs per call.
+                // parameter or a fixed local of one differs per call.
                 .neg, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"<<", .@"<<%", .@">>", .@"&", .@"|", .@"^" => ExprCheck.constInt(self, e) != null or (isCtArithmetic(self, e) and !mentionsCtLocal(self, e)),
                 .member => blk: {
                     const obj = ir.Member.object(e);
@@ -4314,7 +4314,7 @@ pub fn isCtOperand(self: *Checker, o: Sexp) bool {
     return isCtArithmetic(self, o) or ExprCheck.constInt(self, o) != null;
 }
 
-/// Whether `e` names a compile-time parameter or a `=!` binding in a
+/// Whether `e` names a compile-time parameter or a fixed local in a
 /// function, whose value differs from call to call.
 pub fn mentionsCtLocal(self: *Checker, e: Sexp) bool {
     return switch (e) {

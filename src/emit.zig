@@ -519,7 +519,7 @@ pub const Emitter = struct {
     /// whether a value is one of them walks no arm.
     match_parts: std.AutoHashMapUnmanaged(PartKey, std.AutoHashMapUnmanaged(PartKey, void)) = .empty,
     /// Emitting an operand of arithmetic or an index: compile-time names
-    /// (compile-time parameters, `=!` bindings) are read through `rig.rt` so Zig
+    /// (compile-time parameters, fixed locals of them) are read through `rig.rt` so Zig
     /// evaluates the operation at run time, as Rig checked it.
     rt_names: bool = false,
     /// Emitting a compile-time argument, which must stay compile-time known.
@@ -3155,7 +3155,9 @@ pub const Emitter = struct {
         const rebound = s.flags.repointed or s.flags.rebound;
         // A constant initializer would make a Zig `const` compile-time
         // known, and Zig would then evaluate later arithmetic on it at
-        // compile time; Rig treats it as a run-time value.
+        // compile time; Rig treats it as a run-time value, unless the
+        // binding is a compile-time constant (`comptime_known`), whose
+        // arithmetic is read through `rig.rt` (`rt_names`).
         // So would the address of a constant's part, which Zig reads
         // through at compile time (`row = ?grid[1]` of a module constant):
         // the view is held in a `var`, a run-time pointer.

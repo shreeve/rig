@@ -177,7 +177,7 @@ pub const Exporter = struct {
                     try self.w(")");
                     return;
                 }
-                if (op == .fixed or op == .shadow) return self.outside("a fixed or shadowing binding (`=!`, `new`)");
+                if (op == .fixed or op == .shadow) return self.outside("a fixed or shadowing binding (a constant, `new`)");
                 const k = self.names.get(n) orelse return self.outside("a compound assignment to an unbound name");
                 try self.w("(seq (assign ");
                 try self.w(n);

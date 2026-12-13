@@ -851,13 +851,23 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     }
     // A module constant's ternary over constants is constant too, so
     // a later constant may branch on it.
-    const ternary_const = s.scope == self.module_scope and rhs.isKind(.@"if") and self.isConstExpr(rhs);
-    if (kind == .fixed and (ternary_const or CallCheck.isComptimeKnown(self, rhs))) s.flags.comptime_known = true;
-    // A `=!` local of a value the target sets is set by it too.
+    // A local the function never reassigns or writes through (the
+    // resolver saw its whole body) is fixed too, so one whose value is
+    // known at compile time is a compile-time constant, as a module's is.
+    // A float's is not: Zig compares a compile-time NaN as equal to
+    // itself, where Rig's `==` says it is not.
+    const unchanged = is_decl and s.kind == .local and s.scope != self.module_scope and (kind == .default or kind == .shadow) and
+        !s.flags.reassigned and !s.flags.written and !s.flags.pattern_bound and !holdsFloat(self, s.ty);
+    const ternary_const = (s.scope == self.module_scope or unchanged) and rhs.isKind(.@"if") and self.isConstExpr(rhs);
+    if ((kind == .fixed or (unchanged and namesOnlyConstants(self, rhs))) and (ternary_const or CallCheck.isComptimeKnown(self, rhs))) {
+        s.flags.comptime_known = true;
+        s.flags.fixed = true;
+    }
+    // A fixed local of a value the target sets is set by it too.
     if (s.flags.comptime_known and s.scope != self.module_scope and sema.perTargetLeaf(self.ctx, rhs) != null) s.flags.per_target = true;
-    // `k =! n` stands for the compile-time parameter `n` where an
+    // A fixed `k = n` stands for the compile-time parameter `n` where an
     // array length or a compile-time argument names it.
-    if (kind == .fixed and is_decl and s.kind == .local) if (try StdFormCheck.ctParamOf(self, rhs)) |ct| try self.ctx.putIn(.check, .ct_locals, sym_id, ct);
+    if (s.flags.comptime_known and is_decl and s.kind == .local and s.scope != self.module_scope) if (try StdFormCheck.ctParamOf(self, rhs)) |ct| try self.ctx.putIn(.check, .ct_locals, sym_id, ct);
     try self.ctx.recordType(target, s.ty);
     // A binding that never changes keeps a constant value.
     // (A module constant's was folded before any type was resolved.)
@@ -874,6 +884,37 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         .value => |v| try self.ctx.putIn(.check, .const_floats, sym_id, v),
         else => {},
     };
+}
+
+/// Whether no name in `e` is a local, parameter, or capture whose value
+/// is not known at compile time: what a compile-time value needs, and
+/// cheap to rule out, so a local's value is classified
+/// (`CallCheck.isComptimeKnown`) only when it may be one.
+fn namesOnlyConstants(self: *Checker, e: Sexp) bool {
+    switch (e) {
+        .src => {
+            const id = self.ctx.symbolOf(e) orelse return true;
+            const sym = self.ctx.symbols.items[id];
+            return switch (sym.kind) {
+                .local, .param, .capture => sym.flags.comptime_known,
+                else => true,
+            };
+        },
+        .list => {
+            for (e.items()) |c| if (!namesOnlyConstants(self, c)) return false;
+            return true;
+        },
+        else => return true,
+    }
+}
+
+/// Whether `ty` is a float, or an optional one.
+fn holdsFloat(self: *Checker, ty: TypeId) bool {
+    const inner = switch (self.ctx.types.get(ty)) {
+        .optional => |o| o,
+        else => ty,
+    };
+    return sema.isFloatType(self.ctx, inner);
 }
 
 /// Whether `rhs` hands over a write view where it is assigned: `!m`
@@ -941,8 +982,8 @@ pub fn checkPlaceAssign(self: *Checker, kind: rig.BindingKind, target: Sexp, typ
         try self.errAt(type_node, "a field or element assignment cannot carry a type annotation", .{});
     }
     switch (kind) {
-        .fixed, .shadow => {
-            try self.errAt(target, "`{s}` binds a name; a field or element can only be assigned with `=`", .{if (kind == .fixed) "=!" else "new"});
+        .shadow => {
+            try self.errAt(target, "`new` binds a name; a field or element can only be assigned with `=`", .{});
             _ = try PatternCheck.synthExpr(self, rhs);
             return;
         },
@@ -1394,7 +1435,7 @@ pub fn requireBinding(self: *Checker, place: Checker.Place, access: Checker.Acce
             if (whole) return true;
             if (root == .constant) {
                 try self.err(pos, "cannot {s} constant `{s}`{s}", .{ verb.head, name, verb.tail });
-            } else try self.err(pos, "cannot {s} fixed binding `{s}`{s} (bound with `=!`)", .{ verb.head, name, verb.tail });
+            } else try self.err(pos, "cannot {s} fixed binding `{s}`{s}", .{ verb.head, name, verb.tail });
             return false;
         } else if (sym.flags.pattern_bound) {
             // A write view a match that only reads its subject binds
