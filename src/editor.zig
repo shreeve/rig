@@ -286,7 +286,7 @@ fn colourOf(cat: TokenCat) Colour {
         .ident => .name,
         .integer, .real => .{ .class = .{ .kind = .number } },
         .string_sq, .string_dq, .tpl_head, .tpl_mid, .tpl_tail => .{ .class = .{ .kind = .string } },
-        .tpl_show => .{ .class = operator },
+        .tpl_show, .tpl_spec, .tpl_spec_open, .tpl_spec_mid, .tpl_spec_close => .{ .class = operator },
         .backtick => .{ .class = .{ .kind = .invalid } },
         .comment => .{ .class = .{ .kind = .comment } },
         .err => .{ .class = .{ .kind = .invalid } },

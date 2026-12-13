@@ -199,3 +199,4 @@ int.pow.negative
 math.pow.float
 loop.enumerate
 loop.items
+text.format_int

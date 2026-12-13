@@ -79,6 +79,13 @@ tokens
     tpl_mid         # }b{  from a slot's `}` to the next slot's `{`
     tpl_tail        # }c`  from the last slot's `}` to the closing backtick
     tpl_show        # =   touching a slot's `{`: the show form `{=e}`
+    # A slot's format spec, from its `:` to the slot's `}`
+    # (`{x:>8.2}`), cut where a run-time part opens and closes
+    # (`{x:>{w}.{p}}`); the parts between are expressions.
+    tpl_spec        # :>8.2   a spec with no run-time part
+    tpl_spec_open   # :>{     a spec to its first run-time part's `{`
+    tpl_spec_mid    # }.{     from a part's `}` to the next part's `{`
+    tpl_spec_close  # }       from the last part's `}` to the slot's `}`
 
     # Keywords, `true` first and `yield` last (src/rig.zig reads the range
     # as Rig's keywords). Every keyword but `new`, `obj`, `api`, `add`,
@@ -484,6 +491,11 @@ tokens
     # included) and slots, alternately, first and last a text leaf
     template                    ...parts
     show                        eq:leaf value    # `{=e}`: `eq` is its `=`, which with the next text leaf bounds the label
+    # `{x:>8}`, `{=x:.2}`, `{x:>{w}.{p}}`: `value` is the slot's
+    # expression or show, `text` the spec's first token, its `:`, and
+    # `parts` its run-time width and precision, as the spec's text
+    # orders them (`rig.FormatSpec`).
+    spec                        value text:leaf ...parts
     defer, errdefer             body
     raw_block                   body:block
     propagate, propagate_none   value
@@ -545,6 +557,7 @@ tokens
     IDENT: "a name", INTEGER: "an integer", REAL: "a number"
     STRING_SQ: "a string", STRING_DQ: "a string"
     TPL_HEAD: "a template", TPL_MID: "`}`", TPL_TAIL: "`}`", TPL_SHOW: "`=`", BACKTICK: "a backtick"
+    TPL_SPEC: "a format spec", TPL_SPEC_OPEN: "a format spec", TPL_SPEC_MID: "`}`", TPL_SPEC_CLOSE: "`}`"
     NEWLINE: "the end of the line", INDENT: "an indented block"
     OUTDENT: "the end of the block"
     POST_IF: "`if`", TERNARY_IF: "`if`", BAR_CAPTURE: "`|`", BAR_EMPTY: "`||`"
@@ -1456,7 +1469,13 @@ atom     = name
 tslots   = tslot                                    → (1)
          | tslots TPL_MID tslot                     → (...1 2 3)
 
-tslot    = expr
+tslot    = sval
+         | sval TPL_SPEC                            → (spec 1 2)
+         | sval TPL_SPEC_OPEN expr TPL_SPEC_CLOSE   → (spec 1 2 3)
+         | sval TPL_SPEC_OPEN expr TPL_SPEC_MID expr TPL_SPEC_CLOSE → (spec 1 2 3 5)
+
+# A slot's value: an expression, or its show form.
+sval     = expr
          | TPL_SHOW expr                            → (show 1 2)
 
 # ==============================================================================

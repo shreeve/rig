@@ -22,7 +22,9 @@
 //! (`rewrite`), adds the `use` of a module (`insert_use`), deletes the
 //! line the error is on (`delete_line`), writes the character the
 //! error is at as its escape (`escape`), or, for a computed row, takes
-//! the edit its site writes (`edit`).
+//! the edit its site writes (`edit`), or writes a call to a gone
+//! formatting function as a template slot with its format spec
+//! (`spec`).
 
 const std = @import("std");
 const diag = @import("diag.zig");
@@ -110,6 +112,11 @@ pub const Shape = enum {
     /// The checker writes the edit itself, from the code it meets: a
     /// computed row's only exact shape.
     edit,
+    /// The call the error is about, `text.format_int(n, base: 16)`, is
+    /// written as a template whose one slot holds its first argument
+    /// with the format spec its others give, `` `{n:x}` ``: a member
+    /// row's, whose site makes the slot.
+    spec,
 };
 
 /// How tightly a rewrite's template binds, from the grammar's levels:
@@ -340,6 +347,7 @@ comptime {
             },
             .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
             .delete_line, .escape, .edit => if (r.site != .computed) @compileError("fix-it row `" ++ r.id ++ "` computes its edit, so its site is `computed`"),
+            .spec => if (r.site != .member) @compileError("fix-it row `" ++ r.id ++ "` writes a call as a template slot, so its site is `member`"),
         };
         if (r.kind == .suggestion and r.shape != .rename) @compileError("suggestion fix-it row `" ++ r.id ++ "` has a shape: a suggestion makes no edit");
         if ((r.site == .method or r.site == .field) and std.meta.stringToEnum(Receiver, r.owner) == null) @compileError("fix-it row `" ++ r.id ++ "` of a built-in type names no Receiver as its owner");
@@ -636,6 +644,8 @@ pub const rows = [_]Row{
     // two names. Exact where the loop then means what it meant.
     .{ .id = "loop.enumerate", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` with two names counts any source's items: `for i, x in xs`" },
     .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
+    // An integer written as text in a base is a template's format spec.
+    .{ .id = "text.format_int", .kind = .exact, .site = .member, .module = "std.text", .old = "format_int", .shape = .spec, .says = "; a template writes an integer in a base by a format spec in its slot: `` `{n:x}` `` for base 16 (`X` upper case), `o` for 8, `b` for 2, and no spec for 10" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {

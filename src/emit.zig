@@ -148,6 +148,10 @@ pub const names_source = @embedFile("names.zig");
 /// (`src/symbols.zig`), which a module that writes one imports as
 /// `__rig_sym`.
 pub const symbols_filename = "__rig_symbols.zig";
+/// std's chars (`std/char.zig`), as a module of std that names it holds
+/// it: the package holds it there when a module pads a slot by its
+/// characters (`Emitter.uses_chars`).
+pub const chars_filename = "rig/std/char.zig";
 /// The program's error glue: the size of its largest error member's
 /// fields, and their drop, clone, `==`, and print (`writeErrorGlue`).
 pub const errors_filename = "__rig_errors.zig";
@@ -568,6 +572,10 @@ pub const Emitter = struct {
     /// A symbol or the type `Symbol` is written, so the module imports
     /// the program's symbols as `__rig_sym` (`src/symbols.zig`).
     uses_symbols: bool = false,
+    /// The module pads a slot that is no number to a width, which counts
+    /// its characters by std's `char.zig` (`closeSpecSlot`): the package
+    /// holds it (`chars_filename`).
+    uses_chars: bool = false,
     /// The module declares an `extern "c"`, so the program links libc.
     links_libc: bool = false,
     /// Its `main` can fail, so an interrupt cancels it (`Config.interrupt`).
@@ -689,6 +697,7 @@ pub const Emitter = struct {
         if (self.uses_names) try self.emitNamesTable();
         for ([_]SymbolId{ self.facts.builtins.endian.sym, self.facts.builtins.arch.sym, self.facts.builtins.os.sym, self.facts.builtins.feature.sym, self.facts.builtins.order.sym }) |sym| if (self.facts.hasTextTable(sym)) try self.emitTextTable(sym);
         if (self.uses_symbols) try self.w.print("\nconst __rig_sym = @import(\"{s}\");\n", .{symbols_filename});
+        if (self.uses_chars) try self.w.print("\nconst __rig_chars = @import(\"{s}\");\n", .{chars_filename});
         if (self.cut_exports.items.len > 0) {
             try self.w.writeAll("\ncomptime {\n    if (" ++ rt(.split) ++ ".on) {\n        @setEvalBranchQuota(" ++ rt(.eval_quota) ++ ");\n");
             for (self.cut_exports.items) |e| try self.w.print("        {s}\n", .{e});
@@ -11028,17 +11037,79 @@ pub const Emitter = struct {
             }
             if (i == count) break;
             const slot = facts.syntax.Template.slot(t, i);
-            if (!slot.isKind(.show)) {
+            const shown = facts.syntax.slotShown(slot);
+            if (!slot.isKind(.spec) and !shown.isKind(.show)) {
                 try self.emitPrintValue(n, slot);
                 continue;
             }
-            const label = try self.fmt("{s} = ", .{facts.syntax.showLabel(self.source, t, i)});
-            try self.emitPiece(n, try self.fmt("\"{f}\"", .{std.zig.fmtString(label)}));
-            try self.w.writeAll(", " ++ rt(.showSlot) ++ "(");
+            if (shown.isKind(.show)) {
+                const label = try self.fmt("{s} = ", .{facts.syntax.showLabel(self.source, t, i)});
+                try self.emitPiece(n, try self.fmt("\"{f}\"", .{std.zig.fmtString(label)}));
+            }
+            try self.w.writeAll(if (n.* == 0) " " else ", ");
             n.* += 1;
-            try self.emitPrintOperand(ir.Show.value(slot));
-            try self.w.writeAll(")");
+            if (slot.isKind(.spec)) try self.openSpecSlot(t, i);
+            if (shown.isKind(.show)) {
+                try self.w.writeAll(rt(.showSlot) ++ "(");
+                try self.emitPrintOperand(ir.Show.value(shown));
+                try self.w.writeAll(")");
+            } else try self.emitPrintOperand(shown);
+            if (slot.isKind(.spec)) try self.closeSpecSlot(t, i);
         }
+    }
+
+    /// `rig.specSlot(spec, ` before the value of slot `i` of template
+    /// `t`, whose format spec (`FormatSpec`) the runtime reads as a
+    /// constant: its fill, align, sign, zero padding, width and
+    /// precision when written in digits, and type.
+    fn openSpecSlot(self: *Emitter, t: Sexp, i: usize) Error!void {
+        const text = facts.syntax.specText(self.source, t, i).?;
+        const f = switch (facts.syntax.FormatSpec.read(text)) {
+            .spec => |f| f,
+            .bad => return self.unsupported(facts.syntax.Template.slot(t, i), "a format spec the checker rejects"),
+        };
+        try self.w.print(rt(.specSlot) ++ "(.{{ .fill = \"{f}\", .alignment = .{s}, .plus = {s}, .zero = {s}, .kind = .{s}", .{ std.zig.fmtString(f.fill), @tagName(f.alignment), if (f.plus) "true" else "false", if (f.zero) "true" else "false", @tagName(f.kind) });
+        switch (f.width) {
+            .none => {},
+            .fixed => |w| try self.w.print(", .width = {d}", .{w}),
+            .part => try self.w.writeAll(", .width_part = true"),
+        }
+        switch (f.precision) {
+            .none => {},
+            .fixed => |p| try self.w.print(", .precision = {d}", .{p}),
+            .part => try self.w.writeAll(", .precision_part = true"),
+        }
+        try self.w.writeAll(" }, ");
+    }
+
+    /// The run-time width and precision of slot `i`'s format spec, `0`
+    /// for each it does not take, after its value; what counts the
+    /// characters of a value that is no number when the spec pads it
+    /// (`std/char.zig`'s `char_count`, written into the package then);
+    /// and the `)` that closes `rig.specSlot(`.
+    fn closeSpecSlot(self: *Emitter, t: Sexp, i: usize) Error!void {
+        const slot = facts.syntax.Template.slot(t, i);
+        const text = facts.syntax.specText(self.source, t, i).?;
+        const f = switch (facts.syntax.FormatSpec.read(text)) {
+            .spec => |f| f,
+            .bad => return self.unsupported(slot, "a format spec the checker rejects"),
+        };
+        const parts = ir.Spec.parts(slot);
+        var k: usize = 0;
+        for ([2]bool{ f.width == .part, f.precision == .part }) |taken| {
+            try self.w.writeAll(", ");
+            if (!taken) {
+                try self.w.writeAll("0");
+                continue;
+            }
+            try self.emitBare(parts[k]);
+            k += 1;
+        }
+        const v = facts.syntax.Template.value(t, i);
+        const numeric = if (self.typeOf(v)) |ty| self.facts.layout(.isNumeric, self.facts.layout(.unwrapViews, ty)) else false;
+        if (f.width == .none or numeric) return self.w.writeAll(", null)");
+        self.uses_chars = true;
+        try self.w.writeAll(", __rig_chars.char_count)");
     }
 
     /// A piece of text in the tuple `emitPrintArgs` writes, after `n` others.
