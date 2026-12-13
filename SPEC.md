@@ -515,9 +515,14 @@ and its write views hold none). Lengths and indexes count bytes, and
 rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
 checker's boundary, text may hold any bytes: its escapes, `push`, and
 a `for` over text are allowed there, and its slices are not checked for
-runes. Text that leaves `raw` must be UTF-8 again; the compiler does not
-check that, and code outside that is given bytes that are not may read
-U+FFFD for them, or slice inside a rune without a panic. The standard library's I/O gives text as it reads it
+runes. Text `raw` made that is not UTF-8 may leave it, at its writer's
+risk; a String made outside `raw` is always UTF-8. Outside `raw`, every
+operation on such text is memory-safe: `runes()` reads each bad byte as
+U+FFFD, `chars()` as a char of its own, and a slice whose end falls on
+a byte that continues a rune panics, except at an end the compiler
+proved a rune boundary, which a release build does not test (a debug
+build panics there, saying the text holds bytes made in `raw`). Every
+slice still checks its bounds. The standard library's I/O gives text as it reads it
 until 0.8.
 
 Text is measured in four units, each with one name: a **byte**, what

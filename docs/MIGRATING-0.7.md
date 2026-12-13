@@ -317,10 +317,15 @@ a `[N]U8` goes (`ESC: U8 = "\x1b"`, `b: [2]U8 = "\xff\xfe"`), and
 inside `raw`, the checker's boundary, text may hold any bytes: its
 escapes, `push`, and `for b in s` are allowed there, and its slices of
 text are not checked for runes (a fuzzer's or a decoder's test that
-feeds bytes that are no text puts them in `raw`). Text that leaves
-`raw` must be UTF-8 again: the compiler does not check that, and code
-outside given bytes that are not may read U+FFFD for them, or slice
-inside a rune without a panic. The standard
+feeds bytes that are no text puts them in `raw`). Text `raw` made
+that is not UTF-8 may leave it, at its writer's risk; a String made
+outside `raw` is always UTF-8. Outside `raw`, every operation on such
+text stays memory-safe: `runes()` reads each bad byte as U+FFFD,
+`chars()` as a char of its own, and a slice whose end falls on a byte
+that continues a rune panics, as in UTF-8 text, except at an end the
+compiler proved a rune boundary, which a release build does not test
+(a debug build panics there, saying the text holds bytes made in
+`raw`). Every slice still checks its bounds. The standard
 library keeps writing and walking bytes where it keeps text UTF-8, and
 its I/O (`file.read`, `os.args`) gives text as it reads it until 0.8.
 
