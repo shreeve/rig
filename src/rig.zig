@@ -1012,16 +1012,15 @@ pub const Lexer = struct {
     /// resolved (`sema.check`, src/fixits.zig). Kept outside the lexer,
     /// which the parser copies.
     fixes: ?*Fixes = null,
-    /// The source holds a byte past ASCII, where a character it holds
-    /// only as an escape could be (`hidden`); an ASCII source is never
-    /// scanned for one.
-    high: bool = false,
     /// No character of `clean_from..clean_to` is one a source may hold
     /// only as an escape, whatever text or comment it is in: each is
     /// ASCII, visible, or a blank (`nextMark`). A text or comment inside
     /// the range holds no hidden character, so only one that reaches
-    /// past it is scanned (`mayHide`, `hidden`). Of the source, not of
-    /// the lexer's place, so a copy the parser rewinds to keeps it true.
+    /// past it is scanned (`mayHide`, `hidden`), and the first scan of
+    /// an ASCII source runs to its end once. Found as the lexer reads,
+    /// never at `init`, so a lexer made to read a few tokens again scans
+    /// nothing. Of the source, not of the lexer's place, so a copy the
+    /// parser rewinds to keeps it true.
     clean_from: u32 = 0,
     clean_to: u32 = 0,
     /// The bracket nesting of the `while` header being lexed, whose first
@@ -1284,8 +1283,7 @@ pub const Lexer = struct {
     };
 
     pub fn init(source: []const u8) Lexer {
-        const first = firstHigh(source);
-        var lexer: Lexer = .{ .base = BaseLexer.init(source), .high = first != null, .clean_to = @intCast(first orelse source.len) };
+        var lexer: Lexer = .{ .base = BaseLexer.init(source) };
         if (std.mem.startsWith(u8, source, "\xEF\xBB\xBF")) lexer.base.pos = 3; // a UTF-8 byte order mark
         return lexer;
     }
@@ -1398,8 +1396,8 @@ pub const Lexer = struct {
                 else => {},
             };
             switch (tok.cat) {
-                // A comment past ASCII is read out of line (`afterComment`),
-                // which keeps this loop as small as it was before.
+                // A comment past the clean range is read out of line
+                // (`afterComment`), which keeps this loop small.
                 .comment => if (self.mayHide(tok.pos, tok.pos +% tok.len)) return self.afterComment(tok) else continue,
                 .skip => continue, // `\` line continuation
                 .newline => {
@@ -1461,7 +1459,7 @@ pub const Lexer = struct {
         return null;
     }
 
-    /// The token after comment `tok`, a source's past ASCII: the error of
+    /// The token after comment `tok`, past the clean range: the error of
     /// a character in it that the source holds only as an escape, or
     /// the next token.
     noinline fn afterComment(self: *Lexer, tok: Token) Token {
@@ -1470,12 +1468,12 @@ pub const Lexer = struct {
         return self.produce();
     }
 
-    /// Whether `start..end` of a source past ASCII may hold a hidden
-    /// character: it reaches out of the bytes known clean. A token of
+    /// Whether `start..end` may hold a hidden character: it reaches out
+    /// of the range known clean. A token of
     /// 65535 bytes or more (`len` 65535) wraps `end` around, or passes
     /// `clean_to`, so it is scanned.
     inline fn mayHide(self: *const Lexer, start: u32, end: u32) bool {
-        return self.high and (start < self.clean_from or end > self.clean_to or end < start or end -% start >= 0xFFFF);
+        return start < self.clean_from or end > self.clean_to or end < start or end -% start >= 0xFFFF;
     }
 
     /// `hidden` in the text of string token `t`, inside its quotes, one
@@ -1533,7 +1531,7 @@ pub const Lexer = struct {
                 },
                 '#' => {
                     const hash = p;
-                    while (p < src.len and src[p] != '\n') p += 1;
+                    p = lineEnd(src, p);
                     if (self.mayHide(hash + 1, p)) {
                         @branchHint(.unlikely);
                         if (self.hidden(hash + 1, p, .hidden_comment)) |bad| return bad;
@@ -1675,7 +1673,7 @@ pub const Lexer = struct {
         if (tok.cat == .backtick) return self.templateHead(tok);
         if (tok.cat == .string_dq or tok.cat == .string_sq) {
             if (self.textBlock(tok)) |t| {
-                if (self.high and t.cat != .err) {
+                if (t.cat != .err and self.mayHide(t.pos, t.pos +% t.len)) {
                     @branchHint(.unlikely);
                     if (self.hiddenInText(t, 3)) |bad| return bad;
                 }
@@ -2521,7 +2519,7 @@ pub const Lexer = struct {
                 },
                 '{' => {
                     if (p + 1 - start >= std.math.maxInt(u16)) return self.fail(.template_long, start);
-                    if (self.high) if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
+                    if (self.mayHide(start + 1, p)) if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
                     self.base.pos = p + 1;
                     if (p + 1 < src.len and src[p + 1] == '}') return self.fail(.slot_empty, p);
                     if (p + 2 < src.len and src[p + 1] == '=' and src[p + 2] == '}') return self.fail(.slot_empty, p);
@@ -2531,7 +2529,7 @@ pub const Lexer = struct {
                 '`' => {
                     if (kind == .tpl_head) return self.fail(.template_no_slot, start);
                     if (p + 1 - start >= std.math.maxInt(u16)) return self.fail(.template_long, start);
-                    if (self.high) if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
+                    if (self.mayHide(start + 1, p)) if (self.hidden(start + 1, p, .hidden_text)) |bad| return bad;
                     self.base.pos = p + 1;
                     self.slot = null;
                     self.block = null;
@@ -2777,10 +2775,32 @@ pub fn isBidi(c: u21) bool {
     return hidden_tables.kind(c) == .bidi;
 }
 
+/// The index of the line break that ends the line `p` is on, or the
+/// source's end: 16 bytes a step.
+fn lineEnd(src: []const u8, p: u32) u32 {
+    const V = @Vector(16, u8);
+    var i: usize = p;
+    while (i + 16 <= src.len) : (i += 16) {
+        const v: V = src[i..][0..16].*;
+        const nl: u16 = @bitCast(v == @as(V, @splat('\n')));
+        if (nl != 0) return @intCast(i + @ctz(nl));
+    }
+    while (i < src.len and src[i] != '\n') i += 1;
+    return @intCast(i);
+}
+
 /// The index of the first byte of `s` past ASCII.
 fn firstHigh(s: []const u8) ?usize {
     const V = @Vector(16, u8);
     var i: usize = 0;
+    // 64 bytes a step while none is past ASCII: their bits ORed.
+    while (i + 64 <= s.len) : (i += 64) {
+        const a: V = s[i..][0..16].*;
+        const b: V = s[i + 16 ..][0..16].*;
+        const c: V = s[i + 32 ..][0..16].*;
+        const d: V = s[i + 48 ..][0..16].*;
+        if (@reduce(.Max, a | b | c | d) >= 0x80) break;
+    }
     while (i + 16 <= s.len) : (i += 16) {
         const v: V = s[i..][0..16].*;
         const high: u16 = @bitCast(v >= @as(V, @splat(0x80)));
