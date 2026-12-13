@@ -4584,6 +4584,10 @@ pub const SemContext = struct {
     frame_owners: std.ArrayList(FrameOwner) = .empty,
     /// Every call, in the order the walk met them, with its owner.
     frame_calls: std.ArrayList(FrameCall) = .empty,
+    /// The names of the constants this module's objects declare
+    /// (`Field.is_constant`): a read `T.name` of another name is no
+    /// constant's (`typecheck.callConstants`).
+    constant_names: std.StringHashMapUnmanaged(void) = .empty,
     /// A call (`exprKey`) -> its index in `frame_calls` (`ownerOf`).
     call_index: FastMap(u64, u32) = .empty,
     /// A call (`exprKey`) -> what it reaches (`callTargetOf`).
@@ -4805,6 +4809,7 @@ pub const SemContext = struct {
         self.inline_calls.deinit(self.allocator);
         self.frame_owners.deinit(self.allocator);
         self.frame_calls.deinit(self.allocator);
+        self.constant_names.deinit(self.allocator);
         self.call_index.deinit(self.allocator);
         self.call_targets.deinit(self.allocator);
         self.large_frames.deinit(self.allocator);

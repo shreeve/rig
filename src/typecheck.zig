@@ -184,6 +184,15 @@ pub fn callConstants(ctx: *SemContext, tree: Sexp) Error!void {
     defer c.deinit();
     var w: ConstantReads = .{ .c = &c, .p = p };
     defer w.deinit();
+    // The names constants have, here and in the modules this one reads:
+    // a program with none walks nothing.
+    var it = ctx.constant_names.keyIterator();
+    while (it.next()) |k| try w.names.put(ctx.allocator, k.*, {});
+    for (ctx.imports) |imp| {
+        var fit = imp.sema.constant_names.keyIterator();
+        while (fit.next()) |k| try w.names.put(ctx.allocator, k.*, {});
+    }
+    if (w.names.count() == 0) return;
     try w.walk(tree);
     if (w.moved.count() == 0) return;
     for (ctx.symbols.items) |*sym| {
@@ -207,6 +216,8 @@ const ConstantReads = struct {
     moved: std.AutoHashMapUnmanaged(usize, Sexp) = .empty,
     /// This module's constants each reads, for `cycles`.
     edges: std.ArrayList(Edge) = .empty,
+    /// Every name a constant the module may read has.
+    names: std.StringHashMapUnmanaged(void) = .empty,
 
     const Const = struct { sym: SymbolId, name: []const u8, pos: u32 };
     const Edge = struct { from: Const, to: Const };
@@ -214,6 +225,7 @@ const ConstantReads = struct {
     fn deinit(self: *ConstantReads) void {
         self.moved.deinit(self.c.ctx.allocator);
         self.edges.deinit(self.c.ctx.allocator);
+        self.names.deinit(self.c.ctx.allocator);
     }
 
     fn walk(self: *ConstantReads, node: Sexp) Error!void {
@@ -254,7 +266,11 @@ const ConstantReads = struct {
     /// The constant `T.name` reads, where `T` names an object, here,
     /// through an alias, or in an imported module.
     fn constantOf(self: *ConstantReads, e: Sexp) Error!?struct { k: Const, local: bool } {
-        const nt = (try self.typeNamed(ir.Member.object(e))) orelse return null;
+        // Only a name some object here or in an imported module declares
+        // a constant by costs a lookup.
+        if (!self.names.contains(self.c.text(ir.Member.name(e)))) return null;
+        const obj = ir.Member.object(e);
+        const nt = (try self.typeNamed(obj)) orelse return null;
         const members = nt.sym.fields orelse return null;
         const name = self.c.text(ir.Member.name(e));
         const ctx = if (nt.foreign) |fo| fo.ctx else self.c.ctx;
