@@ -6,7 +6,6 @@
 use std.http
 use std.net
 use std.os
-use std.text
 
 # 4 KiB of bytes from a xorshift generator, the same in every server.
 fun make_data() -> List[U8]
@@ -31,7 +30,7 @@ fun fnv1a(data: ?List[U8], seed: U64, rounds: Int) -> U64
 # The answer to `/hash?seed=N`.
 fun hash(data: ?List[U8], req: ?http.Request) -> http.Response
   s = req.arg("seed") ?? String("0")
-  seed = text.parse_int(s) catch 0
+  seed = Int.parse(s) catch 0
   http.text(String(fnv1a(data, U64.wrap(seed), 8)))
 
 sub main()!

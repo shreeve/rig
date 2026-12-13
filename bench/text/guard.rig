@@ -30,8 +30,8 @@ called fun corpus() -> String
   !s.reserve(SIZE + 64)
   rnd = Rand(x: 5)
   while s.len < SIZE
-    !s.add(WORDS[!rnd.next() % WORDS.len])
-  !s.add("interface Last { end: never; }\n")
+    !s.append(WORDS[!rnd.next() % WORDS.len])
+  !s.append("interface Last { end: never; }\n")
   s
 
 # `index_of` of a 3-byte needle in windows of 32 bytes at scattered offsets:
@@ -87,7 +87,7 @@ sub main()
   if args.len < 3
     print("usage: guard ROW REPS")
     return
-  reps = text.parse_int(args[2]) catch 1
+  reps = Int.parse(args[2]) catch 1
   row = args[1]
   s = corpus()
   if row == "short"

@@ -20,7 +20,7 @@ fail "r3-s36-views-text st03 payload copy keeps view", "cannot change `t` while 
     .has(s) =>
       w = s
       <h
-      !t.add("d")
+      !t.append("d")
       print(w)
     .no => print("no")
 
@@ -28,7 +28,7 @@ fail "r3-s36-views-text st04 closure view then mutate", "cannot change `t` while
   t = String("abc")
   s: ?String = ?t[..]
   f = |?s| print(s)
-  !t.add("d")
+  !t.append("d")
   f()
 
 fail "r3-s36-views-text st05 needless view key", "cannot change `k` while a read view of it is still in use"
@@ -40,7 +40,7 @@ fail "r3-s36-views-text st05 needless view key", "cannot change `k` while a read
   doc = String("key=value")
   k = String("key=")
   v = after(?doc, ?k)
-  !k.add("x")
+  !k.append("x")
   print(v)
 
 fail "r3-s36-views-text st07 defer view at propagate", "cannot drop `x` while a read view of it is still in use"
@@ -68,7 +68,7 @@ fail "r3-s36-views-text st08 for view elems push", "cannot change `t` while a re
   names: List[?String] = List()
   !names.push(?t[0..1])
   for s in ?names
-    !t.add("!")
+    !t.append("!")
     print(s)
 
 fail "r3-s36-views-text st09 optional view coalesce", "cannot change `t` while a read view of it is still in use"
@@ -79,7 +79,7 @@ fail "r3-s36-views-text st09 optional view coalesce", "cannot change `t` while a
 
   t = String("a=b")
   rest = find(?t, 61) ?? ""
-  !t.add("c")
+  !t.append("c")
   print(rest)
 
 fail "r3-s36-views-text st10 match temp view", "a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first"
@@ -1393,8 +1393,8 @@ fail "r3-s36-reads-q15 while as header view", "a view of the temporary `B(n: i)`
 
 fail "r3-s36-reads-q16 cut header", "a view of the temporary `String(\"k=\", n)` outlives its statement, which drops it; bind the value to a name first"
   n = 5
-  if text.cut(?String("k=", n), "=") as kv
-    print(kv.before, kv.after)
+  if String("k=", n).split_once("=") as before, after
+    print(before, after)
 
 test "r3-s36-reads-r01 receiver bare", '''
   4

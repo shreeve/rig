@@ -34,7 +34,7 @@ bomb "list range push", "index out of bounds", release: true
   sub grow(xs: !List[Int])
     for k in 0..xs.len
       print(xs[k + 3]) # keeps: index upper
-      !xs.keep(xs.len - 1)
+      !xs.truncate(xs.len - 1)
 
   xs: List[Int] = List()
   for v in [1, 2, 3, 4, 5]

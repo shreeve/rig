@@ -273,7 +273,7 @@ test "sort of integers agrees with the stable sort at every width, size, and pat
     true
 
   fun bits(r: !random.Random, pattern: Int, i: Int, n: Int) -> U64
-    return (!r).next() if pattern == 0
+    return (!r).u64() if pattern == 0
     return U64((!r).int(0, 4)) if pattern == 1
     return U64(i) if pattern == 2
     return U64(n - i) if pattern == 3
@@ -573,7 +573,7 @@ test "sort orders text by its bytes at every length", "true"
     at: String = String()
     for i in 0..n
       !ac.push(i)
-      !at.add(letters[i])
+      !at.append(letters[i])
     for m in 0..25
       for d in 0..m + 1
         bc: List[Int] = List()
@@ -583,7 +583,7 @@ test "sort orders text by its bytes at every length", "true"
           if i == d
             c = i + 1 if i % 2 == 0 else i + 2
           !bc.push(c)
-          !bt.add(letters[c])
+          !bt.append(letters[c])
         lt = before(?ac[..], ?bc[..])
         gt = before(?bc[..], ?ac[..])
         ok = ok and (at < bt) == lt and (at > bt) == gt and (at <= bt) == (not gt) and (at >= bt) == (not lt)

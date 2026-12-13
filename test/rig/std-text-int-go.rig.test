@@ -21,7 +21,6 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
   # 10, and 16 by their format specs, the others by `in_base`. A change
   # to the strings here is made in the Go program too, and `go run
   # tools/text_int_go.go` gives the new result.
-  use std.text
 
   CASES = 120000
   COMMON = [2, 8, 10, 16]
@@ -46,7 +45,7 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
         rest = q
         break if rest == 0
       out = String()
-      !out.add("-") if n < 0
+      !out.append("-") if n < 0
       for k in i..buf.len
         !out.push(buf[k])
       out
@@ -55,15 +54,15 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
   # template's format spec in bases 2, 8, 10, and 16.
   sub add_in_base(line: !String, base: Int, n: Int)
     if base == 16
-      !line.add(`{base} {n:x} {n:X}`)
+      !line.append(`{base} {n:x} {n:X}`)
     else if base == 8
-      !line.add(`{base} {n:o} {n:o}`)
+      !line.append(`{base} {n:o} {n:o}`)
     else if base == 2
-      !line.add(`{base} {n:b} {n:b}`)
+      !line.append(`{base} {n:b} {n:b}`)
     else if base == 10
-      !line.add(`{base} {n} {n}`)
+      !line.append(`{base} {n} {n}`)
     else
-      !line.add(base, " ", in_base(n, base), " ", in_base(n, base, upper: true))
+      !line.append(base, " ", in_base(n, base), " ", in_base(n, base, upper: true))
 
   # A linear congruential generator, the same as the Go program's.
   obj Gen
@@ -83,8 +82,8 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
 
   sub sign(g: !Gen, s: !String)
     k = next(!g) % 3
-    !s.add("+") if k == 1
-    !s.add("-") if k == 2
+    !s.append("+") if k == 1
+    !s.append("-") if k == 2
 
   sub digits(g: !Gen, s: !String, base: Int, n: Int)
     raw
@@ -117,7 +116,7 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
         sign(!g, !s)
         z = next(!g) % 70
         for _ in 0..z
-          !s.add("0")
+          !s.push(48)
         n = next(!g) % 22
         digits(!g, !s, base, n)
       else if kind == 5
@@ -130,14 +129,14 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
           else
             !s.push(digit(!g, base))
       else if kind == 6
-        !s.add(ODD[next(!g) % ODD.len])
+        !s.append(ODD[next(!g) % ODD.len])
       else
         v = next(!g) * 35184372088832 + next(!g) * 1073741824 + next(!g) * 32768 + next(!g)
         v = v >> (next(!g) % 63)
         v = -v if next(!g) % 2 == 0 else v
         up = next(!g) % 2 == 0
-        !s.add("+") if v >= 0 and next(!g) % 4 == 0
-        !s.add(in_base(v, base, upper: up))
+        !s.push(43) if v >= 0 and next(!g) % 4 == 0
+        !s.append(in_base(v, base, upper: up))
 
   # The digest of the lines Go's program writes: two polynomial hashes of
   # every byte of every line, its newline included, each byte counted as
@@ -162,18 +161,18 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
   sub check(d: !Digest, line: !String, base: Int, s: ?String)
     raw
       !line.clear()
-      !line.add(base, " x")
+      !line.append(base, " x")
       for b in s
         !line.push(HEX[Int(b) >> 4])
         !line.push(HEX[Int(b) & 15])
-      v = text.parse_int(s, base: base) catch |err|
-        over = err == text.ParseError.range
-        !line.add(" ", "overflow" if over else "invalid")
+      v = Int.parse(s, base: base) catch |err|
+        over = err == ParseError.range
+        !line.append(" ", "overflow" if over else "invalid")
         d.overflow += 1 if over else 0
         d.invalid += 0 if over else 1
         take(!d, ?line)
         return
-      !line.add(" ", v)
+      !line.append(" ", v)
       take(!d, ?line)
 
   sub main()
@@ -190,7 +189,7 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
         check(!d, !line, base, ?s)
       zeros = String()
       for _ in 0..70
-        !zeros.add("0")
+        !zeros.append("0")
       for base in 2..37
         max = in_base(Int.max, base)
         min = in_base(Int.min, base)
@@ -204,7 +203,7 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
           !one.push(U8(b))
           check(!d, !line, base, ?one)
           !one.clear()
-          !one.add("1")
+          !one.append("1")
           !one.push(U8(b))
           check(!d, !line, base, ?one)
       values: List[Int] = List()

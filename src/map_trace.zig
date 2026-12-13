@@ -36,7 +36,7 @@ const kept = "self.len == before";
 const fell = "self.len < before";
 
 const map_methods = [_]Method{
-    .{ .name = "has", .arity = 2, .op = "get", .key = true, .hit = found },
+    .{ .name = "contains", .arity = 2, .op = "get", .key = true, .hit = found },
     .{ .name = "get", .arity = 2, .op = "get", .key = true, .hit = found },
     .{ .name = "edit", .arity = 2, .op = "get", .key = true, .hit = found },
     .{ .name = "put", .arity = 3, .op = "put", .key = true, .hit = kept },
@@ -45,16 +45,16 @@ const map_methods = [_]Method{
     .{ .name = "ensure", .arity = 3, .op = "put", .key = true, .hit = kept },
     .{ .name = "ensure_added", .arity = 3, .op = "put", .key = true, .hit = kept },
     .{ .name = "ensure_with", .arity = 3, .op = "put", .key = true, .hit = kept },
-    .{ .name = "take", .arity = 2, .op = "remove", .key = true, .hit = fell },
+    .{ .name = "remove", .arity = 2, .op = "remove", .key = true, .hit = fell },
     .{ .name = "clear", .arity = 1, .op = "clear" },
     .{ .name = "reserve", .arity = 2, .op = "reserve" },
     .{ .name = "retain", .arity = 2, .op = "retain" },
 };
 
 const set_methods = [_]Method{
-    .{ .name = "has", .arity = 2, .op = "get", .key = true, .hit = found },
+    .{ .name = "contains", .arity = 2, .op = "get", .key = true, .hit = found },
     .{ .name = "add", .arity = 2, .op = "put", .key = true, .hit = kept },
-    .{ .name = "take", .arity = 2, .op = "remove", .key = true, .hit = fell },
+    .{ .name = "remove", .arity = 2, .op = "remove", .key = true, .hit = fell },
     .{ .name = "clear", .arity = 1, .op = "clear" },
     .{ .name = "reserve", .arity = 2, .op = "reserve" },
     .{ .name = "retain", .arity = 2, .op = "retain" },

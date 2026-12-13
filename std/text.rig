@@ -19,12 +19,6 @@
 
 use std.utf8
 
-# Why a parse failed: the text is not a number (or Bool) as written,
-# or it is one too large for its type.
-pub error ParseError
-  invalid
-  range
-
 # ---- Byte sets -----------------------------------------------------------
 
 # The index of the first byte of `s` at or after `i` that is one of the
@@ -79,7 +73,7 @@ fun set64[set: ?String](w: U64) -> U64
   m: U64 = 0
   for b in set
     x = w ^ (ONES64 * U64(b))
-    m |= (x -% ONES64) & x.not()
+    m |= (x -% ONES64) & x.bit_not()
   m & HIGHS64
 
 # The index of the first byte of `s` at or after `i` whose class,
@@ -112,18 +106,6 @@ pub fun strip_prefix(s: ?String, prefix: ?String) -> (?String)? from s
 pub fun strip_suffix(s: ?String, suffix: ?String) -> (?String)? from s
   return none if not s.ends_with(suffix)
   s[..s.len - suffix.len]
-
-# The two parts of a `?String` around a separator, which `cut` gives.
-pub obj Cut
-  pub before: ?String
-  pub after: ?String
-
-# `s` around the first `sep` in it: the part before it and the part
-# after it, or `none` when `sep` does not occur in `s`. Both view `s`
-# alone.
-pub fun cut(s: ?String, sep: ?String) -> Cut? from s
-  i = s.index_of(sep)?
-  Cut(before: s[..i], after: s[i + sep.len..])
 
 # ---- Lines -------------------------------------------------------------
 
@@ -193,23 +175,6 @@ pub obj CharBreak
 
 # ---- Parsing -------------------------------------------------------------
 
-# `true` for "true" and `false` for "false"; fails with
-# `ParseError.invalid` for any other `?String`.
-pub fun parse_bool(s: ?String) -> Bool!
-  return true if s == "true"
-  return false if s == "false"
-  return ParseError.invalid
-
-# `s` as an `Int` in base `base`, 2 to 36 (10 by default): an optional
-# sign, `+` or `-`, then one or more digits, letters `a` to `z` in
-# either case standing for 10 to 35, and nothing else: no prefix such as
-# `0x`, and no `_`. Fails with `ParseError.invalid` when `s` is not
-# written so, and `ParseError.range` when its value is not an `Int`.
-# Panics when `base` is not between 2 and 36.
-pub fun parse_int(s: ?String, base: Int = 10) -> Int!
-  if base < 2 or base > 36
-    panic("text.parse_int: the base is not between 2 and 36")
-  parse_radix(s, base)!
 
 # The Levenshtein distance between `a` and `b`: the fewest insertions,
 # deletions, and substitutions of a rune that turn one into the other. A
@@ -233,7 +198,7 @@ pub fun edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) ->
   while i < a.len
     da = utf8.rune_at(a, i)
     ra = rune_key(da, a[i])
-    i += da.size
+    i += da.len
     y += 1
     diag = row[0]
     row[0] = y
@@ -243,7 +208,7 @@ pub fun edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) ->
     while j < b.len
       db = utf8.rune_at(b, j)
       rb = rune_key(db, b[j])
-      j += db.size
+      j += db.len
       x += 1
       above = row[x]
       best = diag + (0 if ra == rb else 1)
@@ -261,7 +226,7 @@ pub fun edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) ->
 # is a bad byte read as `utf8.replacement`, so it equals only the same
 # byte.
 fun rune_key(d: utf8.Decoded, first: U8) -> Int
-  return 0x110000 + Int(first) if d.size == 1 and first >= 0x80
+  return 0x110000 + Int(first) if d.len == 1 and first >= 0x80
   d.rune
 
 extern zig "text.zig"
@@ -270,15 +235,6 @@ extern zig "text.zig"
   # places between and around the bytes.
   pub fun count(s: ?String, pat: ?String) -> Int
 
-  # `s` as an `Int` in base `base`, 2 to 36: see `parse_int`.
-  fun parse_radix(s: ?String, base: Int) -> Int!
-  # `s` as a `Float`: an optional sign, then digits with an optional
-  # `.` and fraction (one side of the `.` may be empty) and an optional
-  # exponent (`e` or `E`, an optional sign, and digits), or `inf`,
-  # `infinity`, or `nan` in any case. The nearest Float to the value;
-  # fails with `ParseError.invalid` when `s` is not written so, and
-  # `ParseError.range` when its magnitude is beyond `Float.max`.
-  pub fun parse_float(s: ?String) -> Float!
 
 extern zig "char.zig"
   # The terminal columns the first char of `c` takes, 0, 1, or 2, as
@@ -334,7 +290,7 @@ pub obj Interner
     if @find(s, h) as id
       return id
     id = U32(@len)
-    !@bytes.add(s)
+    !@bytes.append(s)
     !@ends.push(U32(@bytes.len))
     !@hs.push(h)
     @len += 1

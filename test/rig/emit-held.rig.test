@@ -7,7 +7,7 @@ code "held String in a loop", "const out = &__rig_header_out;"
   # registers.
   sub fill(out: !String, n: Int)
     for _ in 0..n
-      !out.add("A")
+      !out.append("A")
 
   s = String()
   fill(!s, 3)
@@ -28,7 +28,7 @@ test "held grows past its buffers", "901 65 99 120"
   sub fill(out: !String, n: Int)
     raw
       for _ in 0..n
-        !out.add("A")
+        !out.append("A")
       for i in 0..n
         !out.push[U64, .big](U64(i))
 
@@ -88,7 +88,7 @@ test "held not when passed on as the result's view", "abc!! 5"
   # caller's String, not a header of its own.
   fun loud(s: !String) -> !String
     for _ in 0..2
-      !s.add("!")
+      !s.append("!")
     s
 
   t = String("abc")
@@ -114,12 +114,12 @@ test "held seen by a defer", '''
   sub show(out: !String, n: Int)
     defer print(out, out.len)
     for _ in 0..n
-      !out.add("A")
+      !out.append("A")
 
   sub grow(out: !String, n: Int)
-    defer !out.add("B")
+    defer !out.append("B")
     for _ in 0..n
-      !out.add("A")
+      !out.append("A")
 
   s = String()
   show(!s, 3)
@@ -133,9 +133,9 @@ test "held grown by a defer past its buffer", "1001 66"
   sub grow(out: !String, n: Int)
     defer
       for _ in 0..n
-        !out.add("B")
+        !out.append("B")
     for _ in 0..1
-      !out.add("A")
+      !out.append("A")
 
   t = String()
   grow(!t, 1000)

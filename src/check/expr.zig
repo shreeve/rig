@@ -937,9 +937,9 @@ pub fn numericOperands(self: *Checker, e: Sexp, op: []const u8, req: Requirement
                     try self.errAt(operands[1 - i], "operator `{s}` orders two values of one type, and `{s}` is {s} `{s}` beside {s} `{s}`{s}", .{ op, shown, CompatCheck.article(try self.tyName(other)), try self.tyName(other), CompatCheck.article(try self.tyName(ty)), try self.tyName(ty), fix });
                 } else try orderingOperand(self, operands[i], op, ty);
             } else {
-                // String is built, not added: `String(a, b)`, `!t.add(b)`.
+                // String is built, not added: `String(a, b)`, `!t.append(b)`.
                 const is_text = ty == self.t().string_view_id or ty == self.t().static_id or ty == self.t().string_id;
-                const hint = if (is_text and std.mem.eql(u8, op, "+")) "; Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`" else "";
+                const hint = if (is_text and std.mem.eql(u8, op, "+")) "; Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`" else "";
                 try self.errAt(operands[i], "operator `{s}` requires {s} operands; got `{s}`{s}", .{ op, if (want_int) "integer" else "numeric", try self.tyName(ty), hint });
             }
             return self.t().invalid_id;

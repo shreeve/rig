@@ -411,7 +411,7 @@ test "review-rule2-cell-handle-param-ops", '''
     print(c.get(0) ?? -1)
     fill(!c)
     print(c.len, c[0])
-    (!c).keep(2)
+    (!c).truncate(2)
     print(c.len)
     (!c).clear()
     print(c.len)

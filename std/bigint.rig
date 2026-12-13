@@ -1,20 +1,17 @@
 # std.bigint: integers of any size. A BigInt owns its magnitude, 64 bits
-# a limb, on the heap, so it moves rather than copies, and `clone` makes
-# a second one. Every operation that makes a BigInt returns a new one,
+# a limb, on the heap, so it moves rather than copies, and `+a` makes a
+# second one. Every operation that makes a BigInt returns a new one,
 # which allocates its limbs, sized before they are filled, but none for
-# zero; `pow` allocates one more List while it works. `text` allocates
-# the String it returns, and for a number of more than 8 limbs a copy of
-# the limbs to divide and a List of the groups. Reading one, by `==`,
+# zero; `pow` allocates one more List while it works. Printing one,
+# `String(a)` or `print(a)`, allocates the String of its digits, and for
+# a number of more than 8 limbs a copy of the limbs to divide and a List
+# of the groups. Reading one, by `==`,
 # `<` and its kin, `order`, `hash`, `sign`, `bit_len`, and `to_float`,
 # allocates nothing.
 
-# Why a parse failed: the text is not an integer as written.
-pub error ParseError
-  invalid
-
 # An integer of any size: a sign and a magnitude. `==` compares two,
 # `<` and `order` order them by value, and a `Map` keys on one.
-pub obj BigInt: Eq + Ord + Hash
+pub obj BigInt: Eq + Ord + Hash + Print
   # Whether the number is below zero; never for zero.
   neg: Bool
   # The magnitude, least significant limb first, with no zero limb at
@@ -22,10 +19,14 @@ pub obj BigInt: Eq + Ord + Hash
   limbs: List[U64]
 
   # The number as decimal digits, with a `-` when it is negative and no
-  # leading zeros: `0` for zero. Allocates the String, and for more than
-  # 8 limbs (about 154 digits) a copy of the limbs and a List of the
-  # 19-digit groups.
-  pub fun text(?@) -> String
+  # leading zeros: `0` for zero, as `print(a)` and `String(a)` write it.
+  sub print(?@, out: !Printer)
+    !out.text(?@digits())
+
+  # The decimal digits `print` writes. Allocates the String, and for
+  # more than 8 limbs (about 154 digits) a copy of the limbs and a List
+  # of the 19-digit groups.
+  fun digits(?@) -> String
     n = @limbs.len
     out = String()
     if n <= 1
@@ -37,7 +38,7 @@ pub obj BigInt: Eq + Ord + Hash
     if n <= 8
       q = [8 of U64(0)]
       groups = [10 of U64(0)]
-      !q[..n].copy(?@limbs)
+      !q[..n].copy_from(?@limbs)
       g = to_groups(!q[..n], !groups)
       write_groups(!out, @neg, ?groups[..g])
       return out
@@ -46,11 +47,6 @@ pub obj BigInt: Eq + Ord + Hash
     g = to_groups(!q, !groups)
     write_groups(!out, @neg, ?groups[..g])
     out
-
-  # A new BigInt of the same number, which `+x` would make if it
-  # cloned a type from another module. Allocates its limbs.
-  pub fun clone(?@) -> BigInt
-    BigInt(neg: @neg, limbs: +@limbs)
 
   # Whether this number equals `other`: the same sign and limbs.
   fun eq(?@, other: ?BigInt) -> Bool
@@ -136,7 +132,7 @@ pub obj BigInt: Eq + Ord + Hash
     q = n / 64
     r = n % 64
     if q >= x.len
-      return from_int(-1 if @neg else 0)
+      return of_int(-1 if @neg else 0)
     # The limbs of `x` from `q` up, shifted down `r` bits. Only the top
     # one can come out zero, as `x` is normalized.
     z: List[U64] = List(capacity: x.len - q + (1 if @neg else 0))
@@ -171,14 +167,14 @@ pub obj BigInt: Eq + Ord + Hash
     neg = @neg and e % 2 == 1
     x = ?@limbs[..]
     if e == 0
-      return from_int(1)
+      return of_int(1)
     if x.len == 0
       return zero()
     # A power of two is a shift.
     top = x.len - 1
     if x[top].count_ones() == 1 and is_zero_below(x, top)
       p = (top * 64 + x[top].trailing_zeros()) * e
-      one = from_int(-1 if neg else 1)
+      one = of_int(-1 if neg else 1)
       return one.shl(p)
     # Room for the result and one limb more, which a product's slot has.
     room = (@bit_len() * e) / 64 + 2
@@ -234,6 +230,11 @@ pub obj BigInt: Eq + Ord + Hash
         f = Float(hi | U64(1) if below else hi) * Float.from_bits(U64(e + 1023) << 52)
     -f if @neg else f
 
+  # The BigInt of `n`, which a program writes as a type call,
+  # `BigInt(n)` (`CallCheck.makers`). Allocates one limb unless `n` is 0.
+  pub fun from_int(n: Int) -> BigInt
+    of_int(n)
+
   # The integer `s` writes, in base `base`, 10 unless given: an optional
   # `+` or `-`, then digits, the letters `a` to `z` in either case for 10
   # to 35. Base 0 reads a prefix as Go's `SetString` and JavaScript do:
@@ -242,7 +243,7 @@ pub obj BigInt: Eq + Ord + Hash
   # or after a prefix. Fails with `ParseError.invalid` when `s` is anything
   # else. Panics when `base` is not 0 or 2 to 36. Allocates the limbs,
   # once.
-  pub fun parse(s: ?String, base: Int = 10) -> BigInt!
+  pub fun parse(s: ?String, base: Int = 10) -> BigInt!ParseError
     if base != 0 and (base < 2 or base > 36)
       panic("BigInt.parse: the base is not 0 or between 2 and 36")
     i = 0
@@ -312,7 +313,7 @@ pub obj BigInt: Eq + Ord + Hash
     BigInt(neg: neg and limbs.len > 0, limbs: <limbs)
 
 # The BigInt of `n`. Allocates one limb unless `n` is 0.
-pub fun from_int(n: Int) -> BigInt
+fun of_int(n: Int) -> BigInt
   limbs: List[U64] = List()
   if n != 0
     !limbs.push(U64.wrap(0 -% n) if n < 0 else U64(n))
@@ -369,7 +370,7 @@ sub trim(z: !List[U64])
   n = z.len
   while n > 0 and z[n - 1] == 0
     n -= 1
-  !z.keep(n)
+  !z.truncate(n)
 
 # Whether every limb of `x` below `n` is zero.
 fun is_zero_below(x: []U64, n: Int) -> Bool

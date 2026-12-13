@@ -450,7 +450,7 @@ test "match write vec element", release: true, '''
     match !p[i]
       .a(:n, :t) =>
         n += 1
-        !t.add("p")
+        !t.append("p")
       .b => pass
 
   v: List[E] = List()
@@ -460,7 +460,7 @@ test "match write vec element", release: true, '''
   match !v[i]
     .a(:n, :t) =>
       n += 10
-      !t.add("x")
+      !t.append("x")
     .b => pass
   match !v[0]
     .a(:n) => n += 100
@@ -471,14 +471,14 @@ test "match write vec element", release: true, '''
   match !s[i].e
     .a(:n, :t) =>
       n += 20
-      !t.add("y")
+      !t.append("y")
     .b => pass
   h = H(f: List())
   !h.f.push(E.a(n: 3, t: String("h")))
   match !h.f[i]
     .a(:n, :t) =>
       n += 30
-      !t.add("z")
+      !t.append("z")
     .b => pass
   vv: List[List[E]] = List()
   w: List[E] = List()

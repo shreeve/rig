@@ -48,7 +48,7 @@ bomb "R15-p-j5", "copy between slices of different lengths"
   b = [1, 2, 3]
   c = [1, 2]
   w = !b[..n(3)]
-  !w.copy(?c[..])
+  !w.copy_from(?c[..])
   print(b)
 
 test "R15-p-k1", '''
@@ -68,7 +68,7 @@ test "R15-p-k1", '''
     !s.fill(v)
 
   sub cp[T: Copy + Owned](d: ![]T, s: []T)
-    !d.copy(s)
+    !d.copy_from(s)
 
   a = [1, 2, 3, 4]
   rev(!a[..])
@@ -239,7 +239,7 @@ test "R15-p-qs", "true 0 999 2000"
       else
         tmp[k] = s[j]
         j += 1
-    !s.copy(?tmp[..s.len])
+    !s.copy_from(?tmp[..s.len])
 
   v: List[Int] = List()
   x = 12345
@@ -300,7 +300,7 @@ test "R15-p-u4", "[7, 8]"
   sub load(s: ![]Int)
     c = [7, 8]
     t = !s[..]
-    !t.copy(?c[..])
+    !t.copy_from(?c[..])
 
   a = [1, 2]
   load(!a[..])
@@ -397,14 +397,14 @@ bomb "R15-p-z3", "byte read out of range: 1 bytes at offset 4 of 4"
 
 test "R15-repro-copy array source", "[9, 2, 3]"
   b = [1, 2, 3]
-  !b[..1].copy([9])
+  !b[..1].copy_from([9])
   print(b)
 
 test "R15-repro-copy keeps source viewed", "[9, 2, 3] [1, 2, 3]"
-  # After `!b.copy(?a[..])`, `a` stays read-only for as long as `b` lives.
+  # After `!b.copy_from(?a[..])`, `a` stays read-only for as long as `b` lives.
   a = [1, 2, 3]
   b = [0, 0, 0]
-  !b.copy(?a[..])
+  !b.copy_from(?a[..])
   a[0] = 9
   print(a, b)
 

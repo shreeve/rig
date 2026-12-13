@@ -480,12 +480,12 @@ test "review-take-q4", "3 S(a: none)"
 fail "review-text-a2", "cannot change `t` while a read view of it is still in use"
   t = String("abcdefgh")
   s = ?t[..]
-  !t.add(s)
+  !t.append(s)
   print(t)
 
 fail "review-text-a4", "cannot change `t` while a read view of it is still in use"
   t = String("abcdefgh")
-  !t.add(?t)
+  !t.append(?t)
   print(t)
 
 fail "review-text-b2", "cannot change `h.t` while an earlier argument's read of `h` is still in use"
@@ -493,13 +493,13 @@ fail "review-text-b2", "cannot change `h.t` while an earlier argument's read of 
     t: String
 
   h = H(t: String("abcdefghijklmnop"))
-  !h.t.add(h)
+  !h.t.append(h)
   print(h)
 
 fail "review-text-b3", "cannot change `v` while a read view of it is still in use"
   v: List[String] = List()
   !v.push(String("abcdefghijklmnop"))
-  !v[0].add(?v[0])
+  !v[0].append(?v[0])
   print(v)
 
 fail "review-text-c1", "`t` is dropped here, at the end of its scope, while a read view of it is still in use"
@@ -1209,7 +1209,7 @@ fail "review-text3-f2", "cannot move `b` while a read view of it is still in use
 fail "review-text3-f3", "cannot change `b` while a read view of it is still in use"
   b = ^String("boxed")
   s = ?b[1..]
-  !b.add(" more text that forces a realloc of the buffer")
+  !b.append(" more text that forces a realloc of the buffer")
   print(s)
 
 fail "review-text4-a3", "`n` owns an `N`, which can't be copied into a counted handle: write `<n` to move it"

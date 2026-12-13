@@ -3885,25 +3885,25 @@ const Lowerer = struct {
                     stored = st;
                 } else if (self.ctx.elemCallOf(callee)) |ec| switch (ec.op) {
                     // `fill` stores a copy of its value in every element,
-                    // and `copy` copies of the values its slice's elements
+                    // and `copy_from` copies of the values its slice's elements
                     // hold (Core §5): a copy of a view carries its loan.
                     .fill => {
                         shapes = try self.shapesOf(self.ctx, &.{ec.elem});
                         stored = &.{true};
                     },
-                    .copy => {
+                    .copy_from => {
                         elem_copy = ec.elem;
                         shapes = &.{.view};
                         stored = &.{true};
                     },
-                    .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => all_read = true,
+                    .swap, .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => all_read = true,
                 } else all_read = true;
-                // `get`, `pop`, `remove`, and `swap_remove_at` hand back an
+                // `get`, `pop`, `shift`, `remove_at`, and `swap_remove_at` hand back an
                 // element of a List: a value it held, which carries the
                 // loans the List's elements carry, and no loan on the List
                 // (Core s7: a view reached through another carries that
                 // view's loans).
-                const elem_method = self.isList(recv_ty) and for ([_][]const u8{ "get", "pop", "remove", "swap_remove_at" }) |m| {
+                const elem_method = self.isList(recv_ty) and for ([_][]const u8{ "get", "pop", "shift", "remove_at", "swap_remove_at" }) |m| {
                     if (std.mem.eql(u8, m, leafText(ir.Member.name(callee), self.src))) break true;
                 } else false;
                 const arm = if (fn_params) |fp| fp.arm else false;
@@ -4720,6 +4720,7 @@ const Lowerer = struct {
     /// The `from` clause of `module.f` named by callee `callee`.
     fn staticFrom(self: *Lowerer, callee: Sexp) ?u64 {
         const obj = ir.Member.object(callee);
+        if (obj.isKind(.member)) return self.preludeFrom(obj, leafText(ir.Member.name(callee), self.src));
         if (obj != .src) return null;
         const obj_sym = self.ctx.symbolOf(obj) orelse return null;
         const mid = self.ctx.module_refs.get(obj_sym) orelse return null;
@@ -4727,6 +4728,25 @@ const Lowerer = struct {
         const name = leafText(ir.Member.name(callee), self.src);
         const id = fm.sema.lookupInScopeOnly(sema.module_scope, name) orelse return null;
         return declaredFrom(fm.sema, fm.sema.symbols.items[id].decl_pos);
+    }
+
+    /// The `from` clause of a prelude method of a built-in type, which a
+    /// call `s.split_once(sep)` names, once rewritten, as a function of
+    /// the prelude's hidden object, `prelude.__rig_String.split_once(s,
+    /// sep)` (`owner`): self is its first parameter.
+    fn preludeFrom(self: *Lowerer, owner: Sexp, name: []const u8) ?u64 {
+        const mod = ir.Member.object(owner);
+        const hidden = ir.Member.name(owner);
+        if (mod != .src or hidden != .src) return null;
+        if (lib.rig.BuiltinOwner.ofHidden(leafText(hidden, self.src)) == null) return null;
+        const mod_sym = self.ctx.symbolOf(mod) orelse return null;
+        const mid = self.ctx.module_refs.get(mod_sym) orelse return null;
+        const fm = moduleById(mid) orelse return null;
+        const id = fm.sema.lookupInScopeOnly(sema.module_scope, leafText(hidden, self.src)) orelse return null;
+        for (fm.sema.symbols.items[id].fields orelse &.{}) |f| {
+            if (f.is_method and std.mem.eql(u8, f.name, name)) return declaredFrom(fm.sema, f.decl_pos);
+        }
+        return null;
     }
 
     /// The `keeps` clause of the function a static call `m.f(...)` or
@@ -4853,12 +4873,12 @@ const Lowerer = struct {
             return .{ am.field.self_mode, .{ .ctx = am.ctx, .params = ft.function.params[1..], .full = ft.function, .builtin = false, .decl_pos = am.field.decl_pos } };
         }
         if (self.ctx.elemCallOf(callee)) |ec| {
-            // `copy`, `fill`, `swap`, and a byte `write` change the elements
+            // `copy_from`, `fill`, `swap`, and a byte `write` change the elements
             // of their self; every other such method reads it as a value,
             // `sum` and `prefetch` reading its elements.
             return .{ switch (ec.op) {
-                .copy, .fill, .swap, .write => .write,
-                .read, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => .read,
+                .copy_from, .fill, .swap, .write => .write,
+                .read, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => .read,
             }, null };
         }
         if (self.ctx.stringCallOf(callee)) |tc| {

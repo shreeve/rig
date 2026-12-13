@@ -155,7 +155,7 @@ test "slice pattern write match of List elements that own", "[\"x\", \"b!\"]"
     [first, ..] => first = String("x")
     [] => pass
   match !words
-    [.., last] => !last.add("!")
+    [.., last] => !last.append("!")
     [] => pass
   print(words)
 

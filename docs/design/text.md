@@ -49,7 +49,7 @@ bytes.
 | Word | Means | Spelled | Cost |
 |---|---|---|---|
 | `len` | how many elements a container stores: bytes for a String, elements for a List | a field: `s.len`, `v.len`; of one rune, the bytes or units it encodes to, `utf8.len(r)`, `utf16.len(r)` | stored, instant |
-| `size` | how much space one thing takes, in its module's unit | `d.size`, `utf8.rune_size(s, i)` | instant |
+| `size` | how much space one thing takes, in its module's unit | `d.size`, `utf8.rune_at(s, i).len` | instant |
 | `count` | found by scanning; always names its unit | a call: `utf8.rune_count(s)`, `utf16.unit_count(s)`, `s.char_count()` | scans the text |
 
 A field is known; a call does work. So bytes, which a string stores, are
@@ -198,9 +198,9 @@ use std.utf8
 sub main()
   s = "h\u{e9}"
   d = utf8.rune_at(s, 1)
-  print(d.rune, d.size)
+  print(d.rune, d.len)
   b = utf8.rune_before(s, s.len)
-  print(b.rune, b.size)
+  print(b.rune, b.len)
 ```
 
 ```output

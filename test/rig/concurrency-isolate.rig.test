@@ -217,7 +217,7 @@ test "isolate leaves a viewed String it grew", seeds: 20, "-1 after"
   sub fill(out: !String, xs: ?List[Int], n: Int)
     raw
       for i in 0..n
-        !out.add("A")
+        !out.append("A")
         !out.push[U64, .big](U64(xs[i % 3]))
       !out.push(U8(xs[n]))
 

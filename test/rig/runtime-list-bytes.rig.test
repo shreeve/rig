@@ -261,7 +261,7 @@ test "list of records with a large array from bytes", "2 3 4 1 255 2 240", relea
     t = String()
     for i in 0..2
       !t.push(U8(2 + i))
-      !t.add("\x03")
+      !t.append("\x03")
       !t.push[U16, .little](4)
       for k in 0..4096
         !t.push(U8(k % 256))

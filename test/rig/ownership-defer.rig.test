@@ -734,14 +734,13 @@ test "defer at a failure in a write call's argument", '''
   # call starts, so the `errdefer` it runs finds no view of self in use:
   # the reservation that holds self to read until the call starts ends
   # with the statement the exit leaves. The same as hoisting the argument
-  # first, `v = text.parse_int(w)!` then `!nums.push(v)`.
-  use std.text
+  # first, `v = Int.parse(w)!` then `!nums.push(v)`.
 
   sub parse_all(nums: !List[Int], words: ?List[String])!
     n = nums.len
     errdefer !nums.resize(n, 0)
     for w in words
-      !nums.push(text.parse_int(w)!)
+      !nums.push(Int.parse(w)!)
 
   nums: List[Int] = List()
   !nums.push(7)
@@ -766,7 +765,6 @@ test "defer at an exit in a pending call", '''
   # its defers with no hold that waits for that call: a `?` exit under a
   # `defer`, two write calls pending at once (`!a.push(!b.put(...))`),
   # and a place found up to an index the failure is in (`!g[i].push`).
-  use std.text
 
   obj Bag
     items: List[Int]
@@ -787,12 +785,12 @@ test "defer at an exit in a pending call", '''
     errdefer !a.resize(na, 0)
     errdefer !b.items.resize(nb, 0)
     for w in words
-      !a.push(!b.put(text.parse_int(w)!))
+      !a.push(!b.put(Int.parse(w)!))
 
   sub grid(g: !List[List[Int]], words: ?List[String])!
     errdefer !g.clear()
     for w in words
-      !g[text.parse_int(w)!].push(1)
+      !g[Int.parse(w)!].push(1)
 
   nums: List[Int] = List()
   ok: List[Int?] = List()
@@ -856,7 +854,6 @@ test "defer at a failure after a view in the call", '''
   # later argument: the call never starts, so the defers of the failure
   # may use the place, whether the view is `!nums` given to `keep` or the
   # write view `slot` returned once its call had run.
-  use std.text
 
   sub keep(v: !List[Int], k: Int)
     !v.push(k)
@@ -870,12 +867,12 @@ test "defer at a failure after a view in the call", '''
   sub viewed(nums: !List[Int], words: ?List[String])!
     errdefer !nums.clear()
     for w in words
-      keep(!nums, text.parse_int(w)!)
+      keep(!nums, Int.parse(w)!)
 
   sub started(b: !Box, words: ?List[String])!
     errdefer !b.v.clear()
     for w in words
-      keep(!b.slot(), text.parse_int(w)!)
+      keep(!b.slot(), Int.parse(w)!)
 
   ws: List[String] = List()
   !ws.push(String("1"))

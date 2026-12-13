@@ -7,6 +7,7 @@ const stable = @import("../stable.zig");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const sema = @import("../sema.zig");
 const arith = @import("../arith.zig");
 const Wide = sema.Wide;
@@ -510,7 +511,7 @@ pub fn writeSlice(self: *Checker, slice: Sexp) Error!TypeId {
             return self.t().invalid_id;
         },
         .string => {
-            try self.errAt(object, "cannot make a write view of a slice of a String; a String changes only through its methods (`!t.add(...)`, `!t.append_rune(r)`, `!t.clear()`)", .{});
+            try self.errAt(object, "cannot make a write view of a slice of a String; a String changes only through its methods (`!t.append(...)`, `!t.append_rune(r)`, `!t.clear()`)", .{});
             return self.t().invalid_id;
         },
         .slice => |s| blk: {
@@ -1367,6 +1368,11 @@ pub fn numberLimit(self: *Checker, obj: Sexp, ty: TypeId, field: []const u8, pos
     if (self.isPoison(ty)) return ty;
     if (std.mem.eql(u8, field, "min") or std.mem.eql(u8, field, "max")) return ty;
     if (self.ctx.types.get(ty) == .float and (std.mem.eql(u8, field, "nan") or std.mem.eql(u8, field, "inf"))) return ty;
+    // `Int.parse` uncalled: a function the prelude declares on the type.
+    if (try CallCheck.builtinOwnerOfValue(self, ty)) |owner| if (try CallCheck.preludeMethodOf(self, owner, field)) |m| if (m.field.self_mode == .none) {
+        try self.err(pos, "`{s}.{s}` is a function of the type, not a value: call it, `{s}.{s}(...)`, or write a closure that does", .{ CallCheck.sourceText(self, obj), field, CallCheck.sourceText(self, obj), field });
+        return self.t().invalid_id;
+    };
     try self.err(pos, "a number type has no member `{s}`; its limits are `{s}.min` and `{s}.max`", .{ field, CallCheck.sourceText(self, obj), CallCheck.sourceText(self, obj) });
     return self.t().invalid_id;
 }
@@ -2642,8 +2648,9 @@ pub fn mismatch(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error
     if (expected == self.t().bool_id and sema.isMask(self.ctx, actual)) return StdFormCheck.maskAsBool(self, e, sema.unwrapViews(self.ctx, actual));
     // `not n` of an integer: the complement is a method.
     if (CompatCheck.sameSite(e, self.expect.not_operand) and expected == self.t().bool_id and sema.isInteger(self.ctx, sema.unwrapViews(self.ctx, actual))) {
-        return self.errAt(e, "`not` takes a Bool; for the bitwise complement write `x.not()`", .{});
+        return self.errAt(e, "`not` takes a Bool; for the bitwise complement write `x.bit_not()`", .{});
     }
+    if (try portAsInt(self, e, expected, actual)) return;
     const match_hint = if (self.ctx.types.get(expected) == .write_view) try PatternCheck.readMatchHint(self, place.sym) else "";
     if (match_hint.len > 0) return self.errAt(e, "type mismatch: expected `{s}`, got `{s}`{s}", .{ try self.tyName(expected), try self.tyName(actual), match_hint });
     try self.errAt(e, "type mismatch: expected `{s}`, got {s}{s}{s}{s}{s}", .{ try self.tyName(expected), try gotText(self, e, actual), try FlowCheck.loopOrderHint(self, e, expected), staticHint(self, e, expected, actual), try ownerHint(self, e, expected, actual), try optionalHint(self, e, expected, actual) });
@@ -2683,6 +2690,28 @@ pub fn optionalHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) E
     const name: []const u8 = if (text) "s" else "v";
     const sigil: []const u8 = if (!view) "" else if (self.ctx.types.get(expected) == .write_view) "!" else "?";
     return self.ctx.arena.allocator().print("; `{s}` may be `none`: unwrap it first, `if {s}{s} as {s}`, and use `{s}`", .{ shown, sigil, shown, name, name });
+}
+
+/// A `U16`, what `net.Listener.port()` gives since 0.7, where an `Int`
+/// is expected: the error's exact fix widens it, `Int(p)`, which loses
+/// nothing. False for any other mismatch.
+fn portAsInt(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error!bool {
+    if (expected != self.t().int_id) return false;
+    // A `port()` call's, which 0.6 gave as an `Int`: another `U16` is
+    // no such spelling.
+    if (!e.isKind(.call) or ir.Call.args(e).len != 0) return false;
+    const callee = ir.Call.callee(e);
+    if (!callee.isKind(.member) or !std.mem.eql(u8, self.text(ir.Member.name(callee)), "port")) return false;
+    switch (self.ctx.types.get(actual)) {
+        .int => |i| if (i.signed or i.bits != 16) return false,
+        else => return false,
+    }
+    const plain = CallCheck.sourceText(self, e);
+    const widened = try std.fmt.allocPrint(self.ctx.arena.allocator(), "Int({s})", .{plain});
+    const span = self.ctx.span(e);
+    const row = comptime fixits.byId("net.Listener.port");
+    try self.ctx.errAtEdits(e, row, &.{.{ .start = span.start, .end = span.end, .text = widened }}, "type mismatch: expected `Int`, got `U16`; widen it, `{s}`", .{widened});
+    return true;
 }
 
 /// Where a `String` is expected and a `?String` (or a `Static`) is
@@ -2902,6 +2931,9 @@ pub fn contextualCall(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
     } else {
         const r = self.ctx.ref(id);
         const foreign: ?Checker.ForeignFields = if (self.ctx.owns(r)) null else .{ .ctx = self.ctx.foreign_semas.get(r.module_id).?, .module_id = r.module_id };
+        // `Map(capacity: n)` where a `Map[K, V]` is expected: written
+        // through the maker its type has.
+        if (try CallCheck.genericMaker(self, e, r, ir.Call.args(e), callee.src.pos)) |_| return target;
         _ = try CallCheck.construct(self, r.sym, ir.Call.args(e), callee.src.pos, .{ .params = sema.paramRefs(self.ctx, r), .args = tt.parameterized_nominal.args }, foreign);
     }
     return target;

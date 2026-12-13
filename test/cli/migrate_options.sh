@@ -10,7 +10,7 @@ source "$ROOT/test/cli/_lib.sh"
 
 cat >prog.rig <<'EOF'
 use std.datetime
-use std.text
+# Int.parse takes its base as an option.
 
 fun connect(host: ?String, port: Int, timeout: Int = 30, retry: Bool = true) -> Int
   port + timeout + (1 if retry else 0)
@@ -21,7 +21,7 @@ sub repeat(times: Int = 1, f: ?sub(Int))
 
 sub main()!
   print(connect("db", 5432, 5), connect("db", 5432, 1, false))
-  print(text.parse_int("ff", 16)!, text.parse_int("11", 2)!)
+  print(Int.parse("ff", 16)!, Int.parse("11", 2)!)
   t = datetime.Time.new(8, 30)
   u = datetime.Time.new(hour: 8, minute: 30)
   dt = datetime.DateTime.new(2026, 11, 17, 8, 30)
@@ -30,7 +30,7 @@ sub main()!
 EOF
 cat >want.rig <<'EOF'
 use std.datetime
-use std.text
+# Int.parse takes its base as an option.
 
 fun connect(host: ?String, port: Int, timeout: Int = 30, retry: Bool = true) -> Int
   port + timeout + (1 if retry else 0)
@@ -41,7 +41,7 @@ sub repeat(times: Int = 1, f: ?sub(Int))
 
 sub main()!
   print(connect("db", 5432, timeout: 5), connect("db", 5432, timeout: 1, retry: false))
-  print(text.parse_int("ff", base: 16)!, text.parse_int("11", base: 2)!)
+  print(Int.parse("ff", base: 16)!, Int.parse("11", base: 2)!)
   t = datetime.Time.new(8, 30, 0)
   u = datetime.Time.new(hour: 8, minute: 30, second: 0)
   dt = datetime.DateTime.new(2026, 11, 17, hour: 8, minute: 30)
@@ -49,29 +49,29 @@ sub main()!
   repeat(|i| print("once", i))
 EOF
 cat >cases.rig.test <<'EOF'
-use std.text
+# Int.parse takes its base as an option.
 
 test "parsed", "255"
-  text.parse_int("ff", 16)!
+  Int.parse("ff", 16)!
 
 fail "missing", "unbound name `width`"
-  print(text.parse_int("5", 2)!, width)
+  print(Int.parse("5", 2)!, width)
 EOF
 cat >doc.md <<'EOF'
-`text.parse_int("ff", 16)` in prose is left for a person.
+`Int.parse("ff", 16)` in prose is left for a person.
 
 ```rig
-use std.text
+# Int.parse takes its base as an option.
 
 sub main()!
-  print(text.parse_int("ff", 16)!)
+  print(Int.parse("ff", 16)!)
 ```
 
 ```rig pending
-use std.text
+# Int.parse takes its base as an option.
 
 sub main()!
-  print(text.parse_int("ff", 16)!)
+  print(Int.parse("ff", 16)!)
 ```
 EOF
 python3 "$ROOT/tools/migrate-options.py" --rig "$RIG" prog.rig cases.rig.test doc.md >out.txt 2>&1 || fail "migrate: $(cat out.txt)"
@@ -80,11 +80,11 @@ expect_has "$(cat out.txt)" "cases.rig.test: 2" "the test file's two"
 expect_has "$(cat out.txt)" "doc.md: 1" "the rig block's one, the pending block left"
 expect_has "$(cat out.txt)" "14 rewritten" "fourteen in all"
 diff prog.rig want.rig >diff.txt || fail "prog.rig migrated differs: $(cat diff.txt)"
-expect_eq "$(sed -n 4p cases.rig.test)" "  text.parse_int(\"ff\", base: 16)!" "the test case's call"
-expect_eq "$(sed -n 7p cases.rig.test)" "  print(text.parse_int(\"5\", base: 2)!, width)" "the fail case's call"
-expect_eq "$(head -1 doc.md)" "\`text.parse_int(\"ff\", 16)\` in prose is left for a person." "prose left"
-expect_eq "$(sed -n 7p doc.md)" "  print(text.parse_int(\"ff\", base: 16)!)" "the block's call"
-expect_eq "$(sed -n 14p doc.md)" "  print(text.parse_int(\"ff\", 16)!)" "the pending block left"
+expect_eq "$(sed -n 4p cases.rig.test)" "  Int.parse(\"ff\", base: 16)!" "the test case's call"
+expect_eq "$(sed -n 7p cases.rig.test)" "  print(Int.parse(\"5\", base: 2)!, width)" "the fail case's call"
+expect_eq "$(head -1 doc.md)" "\`Int.parse(\"ff\", 16)\` in prose is left for a person." "prose left"
+expect_eq "$(sed -n 7p doc.md)" "  print(Int.parse(\"ff\", base: 16)!)" "the block's call"
+expect_eq "$(sed -n 14p doc.md)" "  print(Int.parse(\"ff\", 16)!)" "the pending block left"
 # Total or visible came after, and tools/migrate-tov.py, run next as
 # docs/MIGRATING-0.3.md says, gives each call that now fails its `!`.
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" prog.rig >tov.txt 2>&1 || fail "migrate-tov: $(cat tov.txt)"

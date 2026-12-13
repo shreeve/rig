@@ -32,7 +32,7 @@ fun source_map_version(contents: ?String) -> Int?
     v = j + 1
     if key == "version" and doc.kind(v) == .int
       version = doc.get_int(v)
-    j = doc.next(v)
+    j = doc.after(v)
   version
 
 # packagejson/packagejson.rig
@@ -47,7 +47,7 @@ fun field_count(data: ?String) -> Int!ParseError
       n += 1 if doc.get_bool(v)
     else if doc.kind(v) == .float
       n += 1 if doc.get_float(v) > 0.5
-    j = doc.next(v)
+    j = doc.after(v)
   n * 100 + doc.size()
 
 # jsnum/gostd.rig: whether `q` rounds up, by the rest past it.
@@ -75,8 +75,8 @@ obj Upto
 sub main()
   print(source_map_version("{\"version\": 3, \"file\": \"a.js\"}") ?? -1, source_map_version("{") ?? -1)
   print(field_count("{\"a\": true, \"b\": 0.75, \"c\": false}") catch -1, field_count("[") catch -1)
-  q = bigint.from_int(4)
-  five = bigint.from_int(5)
+  q = bigint.BigInt(4)
+  five = bigint.BigInt(5)
   print(round_up(?q, ?five, ?five, ?q), round_up(?q, ?five, ?five, ?five), q.to_f64())
   names: List[String] = List()
   for s in ["vue", "react", "angular"]
@@ -108,8 +108,8 @@ cmp -s trig.rig once.rig || fail "a second run changed: $(diff once.rig trig.rig
 
 # The MANUAL site by hand, as its message says, with the `use` it leaves
 # unused, and the program runs, once tools/migrate-0.6.py gives it 0.6's
-# names (`names.contains(?sought)`).
-sed -i.bak -e 's/stdtext.compare("a", "b"))/"a".order("b"))/' -e '/^use std.text as stdtext$/d' trig.rig
+# names (`names.contains(?sought)`) and 0.7's fix gives it `Float(q)`.
+sed -i.bak -e 's/stdtext.compare("a", "b"))/"a".order("b"))/' -e '/^use std.text as stdtext$/d' -e 's/q\.to_float()/Float(q)/' trig.rig
 python3 "$ROOT/tools/migrate-0.6.py" --apply trig.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
 grep -qF 'names.contains(?sought)' trig.rig || fail "migrate-0.6 left: $(cat trig.rig)"
 got=$(rig run trig.rig 2>&1) || fail "trig.rig: $got"

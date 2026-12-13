@@ -22,10 +22,10 @@ test "utf8 decoder", '''
     i = 0
     while i < bytes.len
       if (!d).next(bytes[i]) as r
-        !out.add(" ") if out.len > 0
-        !out.add(r)
+        !out.append(" ") if out.len > 0
+        !out.append(r)
       i += 1 if not d.retry
-    !out.add(" pending") if d.pending()
+    !out.append(" pending") if d.pending()
     out
 
   raw

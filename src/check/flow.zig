@@ -103,7 +103,14 @@ pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Che
     if (position == .statement and else_node == .nil and !isBlockIf(self, node) and rig.bindsInCondition(cond)) {
         try self.errAt(cond, "a postfix guard's condition binds no names; write an `if` block", .{});
     }
+    // Only a block `if` of a lone `c as x` is one (`expect.as_if`); any
+    // other leaves it as it was, which `cutAsSplit` matches against its
+    // own call.
+    const as_if = cond.isKind(.as) and position == .statement and isBlockIf(self, node);
+    const saved_as_if = self.expect.as_if;
+    if (as_if) self.expect.as_if = node;
     try checkCondition(self, cond);
+    if (as_if) self.expect.as_if = saved_as_if;
     self.expect.plain_cond = saved_plain;
     self.expect.ternary_cond = saved_cond;
     self.expect.no_hold = saved_hold;
@@ -1310,7 +1317,7 @@ fn byteLoop(self: *Checker, shown: []const u8) Error!?struct { edits: []const di
     if (stmts.len == 0) return null;
     const src = self.ctx.source;
     // The body's first line, whose statement may start with a sigil the
-    // statement's span leaves out (`!buf.add(...)`).
+    // statement's span leaves out (`!buf.append(...)`).
     var line = self.ctx.span(stmts[0]).start;
     while (line > 0 and src[line - 1] != '\n') line -= 1;
     var first = line;

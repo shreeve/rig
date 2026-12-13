@@ -759,18 +759,18 @@ test "temporary views in statement", '''
   print(i, String(" v ").trim(), ?String("abcdef")[2..4])
   print(pick(?S(n: 4)) + 1, ?[1, 2, 3][1..])
   kv_text = String("k=v")
-  if text.cut(?kv_text, "=") as kv
-    print(kv.before, kv.after)
+  if kv_text.split_once("=") as before, after
+    print(before, after)
   j = 0
   loop
     pass_text = String("pass=", j)
-    kw = text.cut(?pass_text, "=") ?? break
-    print(kw.after)
+    _, after = ?pass_text.split_once("=") ?? break
+    print(after)
     j += 1
     if j == 2
       break
 
-fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, which belongs to this function", "13:5: a view of the temporary `String(\" a \")` outlives its statement", "14:10: a view of the temporary `String(\" b \")` outlives its statement", "16:9: a view of the temporary `String(\" c \")` outlives its statement", "17:6: a view of the temporary `String(\"d\")` outlives its statement", "19:17: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 6
+fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, which belongs to this function", "13:5: a view of the temporary `String(\" a \")` outlives its statement", "14:10: a view of the temporary `String(\" b \")` outlives its statement", "16:9: a view of the temporary `String(\" c \")` outlives its statement", "17:6: a view of the temporary `String(\"d\")` outlives its statement", "19:7: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 6
   # A view of a temporary cannot outlive its statement, which drops the
   # temporary: not in a binding, a field, a List, or a result. A `while`
   # header's temporaries last one pass, since the next pass evaluates the
@@ -789,9 +789,9 @@ fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, w
   !v.push(String(" c ").trim())
   r = ?String("d")
   last: ?String = "none"
-  while text.cut(?String("k=v"), "=") as kw
+  while String("k=v").split_once("=") as before, after and before.len > 0
     print(last)
-    last = kw.after
+    last = after
   print(s, e, v, r, f())
 
 fail "text add while viewed", "6:1: cannot change `t` while a read view of it is still in use", errors: 1
@@ -800,7 +800,7 @@ fail "text add while viewed", "6:1: cannot change `t` while a read view of it is
 
   t = String("abc")
   s = ?t[..]
-  !t.add("d")
+  !t.append("d")
   print(s)
 
 fail "text drop while viewed", "9:2: cannot drop `t` while a read view of it is still in use", "13:1: cannot change `u` while a read view of it is still in use", "17:1: cannot reassign `w` while a read view of it is still in use", errors: 3
@@ -965,14 +965,14 @@ test "text views keep their places", '''
   t = String("alpha beta")
   s = Span(label: ?t[..5], width: 5)
   print(s)
-  !t.add(" gamma")
+  !t.append(" gamma")
   words: List[?String] = List()
   !words.push(?t[..5])
   !words.push(?t[6..10])
   !words.push("literal")
   print(words, words.len)
   <words
-  !t.add("!")
+  !t.append("!")
   l = longer(head(?t, 3), "zz")
   show = |+l| print("show", l)
   show()
@@ -1051,7 +1051,7 @@ fail "unequal branch operand read then written", "12:32: cannot change `a` while
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   a = String("a")
@@ -1729,9 +1729,9 @@ test "variant literal made a view", '''
   print(size(.Table(m: three())) + size(v: .Table(m: three()), k: 10))
   b = Bag(n: 0)
   b.look(.Table(m: three()))
-  m = Map[Key, Int].new()
+  m = Map[Key, Int]()
   !m.put(Key.S(s: String("a")), 10)
-  print(m.get(.S(s: String("a"))) ?? 0, m.has(.K(n: 2)))
+  print(m.get(.S(s: String("a"))) ?? 0, m.contains(.K(n: 2)))
   for _ in 0..2
     show(.Table(m: three()))
   print(failing() catch -1)
@@ -2217,21 +2217,21 @@ fail "weak upgrade taken", "12:8: use of `w` after move", errors: 1
     print(p.id)
   print(*w == none)
 
-fail "while header view one error", "7:17: a view of the temporary `String(\"k=v\")` outlives its statement", "13:19: a view of the temporary `String(\"a=b\")` outlives its statement", errors: 2
+fail "while header view one error", "7:7: a view of the temporary `String(\"k=v\")` outlives its statement", "13:9: a view of the temporary `String(\"a=b\")` outlives its statement", errors: 2
   # A view of a `while` header's temporary kept past the pass, whether the
   # pass ends, breaks, or continues an outer loop, is one mistake and gets
   # one error.
 
 
   o: ?String = "init"
-  while text.cut(?String("k=v"), "=") as kv
-    o = kv.after
+  while String("k=v").split_once("=") as before, after and before.len > 0
+    o = after
     break
   print(o)
   p: ?String = "init"
   $outer: for _ in 0..2
-    while text.cut(?String("a=b"), "=") as kv
-      p = kv.after
+    while String("a=b").split_once("=") as before, after and before.len > 0
+      p = after
       continue $outer
   print(p)
 
@@ -2474,7 +2474,7 @@ fail "while step reads binding after grow", "57:5: cannot change `v` while a rea
     t = String("abc")
     k = 0
     while mkt(?t) as h: k += (1 if h.s.ends_with("9") else 0)
-      !t.add("0123456789")
+      !t.append("0123456789")
     print(k)
 
   sub joined()
@@ -2617,7 +2617,7 @@ fail "whole self method field arg", "28:6: cannot change `@` while a read view o
     bytes: String
 
     fun add(!@, text: ?String) -> Int
-      !@bytes.add(text)
+      !@bytes.append(text)
       @bytes.len
 
   obj Parser

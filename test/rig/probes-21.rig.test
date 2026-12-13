@@ -440,7 +440,7 @@ fail "review-copies-p08-copy-read-views-mutate", "cannot reassign `n` while a re
   m = 2
   src = [?n, ?n]
   dst = [?m, ?m]
-  !dst.copy(?src[..])
+  !dst.copy_from(?src[..])
   n = 9
   print(dst[0])
 
@@ -790,7 +790,7 @@ fail "review-copies-p39-fill-through-slice-param-scope", "`n` is dropped here, a
 
 fail "review-copies-p40-copy-through-slice-param-scope", "`b` is dropped here, at the end of its scope, while a read view of it is still in use"
   sub copyit(d: ![]?Int, s: []?Int) keeps s
-    !d.copy(s)
+    !d.copy_from(s)
 
   m = 1
   a = [?m, ?m]
@@ -814,7 +814,7 @@ fail "review-copies-p42-copy-local-scope", "`n` is dropped here, at the end of i
   if true
     n = 5
     b = [?n, ?n]
-    !a.copy(?b[..])
+    !a.copy_from(?b[..])
   print(a[0])
 
 fail "review-copies-p43-copy-text-views-drop", "`t` is dropped here, at the end of its scope, while a read view of it is still in use"
@@ -822,7 +822,7 @@ fail "review-copies-p43-copy-text-views-drop", "`t` is dropped here, at the end 
   if true
     t = String("a long heap allocated text here")
     b: [2]?String = [?t, ?t]
-    !a.copy(?b[..])
+    !a.copy_from(?b[..])
   print(a[0])
 
 fail "review-copies-p44-n-of-text-view-drop", "cannot return a view of `t`, which belongs to this function"
@@ -973,7 +973,7 @@ fail "review-copies-p49d-while-step-text-holder", "cannot change `t` while a rea
   t = String("abc")
   k = 0
   while mk(?t) as h: k += (1 if h.s.ends_with("9") else 0)
-    !t.add("0123456789")
+    !t.append("0123456789")
   print(k, t.len)
 
 test "review-copies-p49e-while-step-struct-reads-only", "12"

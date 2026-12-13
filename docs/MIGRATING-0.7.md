@@ -34,6 +34,10 @@ Markdown), applies every fix the table marks **exact**, which keeps the
 meaning, and checks again until
 none is left. A `fail` or `fix` case, and a `rig reject`, `rig pending`,
 or `rig fragment` block, holds old spellings on purpose and is left.
+The loop reaches only a program the compiler can check: one whose
+modules it cannot resolve from where the script stands (a tool's
+program that `use`s a folder beside it, say) is left as it was, so
+run the script on each such program too.
 
 **The once-steps.** A change whose old text still checks under 0.7,
 with another meaning, cannot be found by the compiler: the script
@@ -106,7 +110,7 @@ script does about it.
 | `text.format_int` | `text.format_int(n, base: 16)` | a template with a format spec, `` `{n:x}` `` (`text.format_int`, exact), below |
 | Error members renamed | `text.ParseError.overflow`, `file.Error.exists`, `net.Error.address`, `crypto.Forged.tag` | `.range`, `.already_exists`, `.invalid`, `crypto.Error.forged` (exact), below |
 | Constants, not calls | `Float.nan()`, `Float.inf()`, `time.Duration.max()`, `datetime.TimeZone.utc()`, … | `Float.nan`, `Float.inf`, `time.Duration.max`, `datetime.TimeZone.utc` (`constant.call`, exact), below |
-| Text is UTF-8 | `"\xff"` and `"\xc3\xa9"` as text; `!t.push(b)` of a byte, `push[T, e](v)`, `push(v, keep: k)`; `for b in s` over text's bytes | a run of byte escapes that is UTF-8 is written as its runes, `"\u{e9}"` (`utf8.escape`, exact), any other is `MANUAL`; `!t.push(33)` of an ASCII constant is `!t.add("!")` (`utf8.push`, exact), any other byte and every wider `push` `MANUAL`; `for b in s` over a `?String` or a `Static` named or written there is the index loop `for i in 0..s.len` with `b = s[i]` (`utf8.loop`, exact), any other `MANUAL`; see [Text is UTF-8](#text-is-utf-8) |
+| Text is UTF-8 | `"\xff"` and `"\xc3\xa9"` as text; `!t.push(b)` of a byte, `push[T, e](v)`, `push(v, keep: k)`; `for b in s` over text's bytes | a run of byte escapes that is UTF-8 is written as its runes, `"\u{e9}"` (`utf8.escape`, exact), any other is `MANUAL`; `!t.push(33)` of an ASCII constant is `!t.append("!")` (`utf8.push`, exact), any other byte and every wider `push` `MANUAL`; `for b in s` over a `?String` or a `Static` named or written there is the index loop `for i in 0..s.len` with `b = s[i]` (`utf8.loop`, exact), any other `MANUAL`; see [Text is UTF-8](#text-is-utf-8) |
 | Bounds on every generic | `fun sum[T](xs: []T) -> T` adding `T`s, a private generic with no bound | `fun sum[T: Num](...)`, the bounds its body needs (`bounds.write`, exact); a method called on a `T`, `MANUAL` (`bounds.method`), below |
 
 An unused `use` is reported only once its module has no other error,
@@ -252,7 +256,7 @@ any error goes.
 
 | 0.6 | 0.7 |
 |---|---|
-| `text.ParseError.overflow` | `text.ParseError.range` |
+| `text.ParseError.overflow` | `ParseError.range` (the prelude's; see std's deferred renames) |
 | `file.Error.exists` | `file.Error.already_exists` |
 | `net.Error.address` | `net.Error.invalid` |
 | `crypto.Forged`, `crypto.Forged.tag` | `crypto.Error`, `crypto.Error.forged` (`crypto.Forged`, then `crypto.Error.tag`) |
@@ -301,8 +305,8 @@ of a copy of them, or the error `TextError.utf8`.
 |---|---|---|
 | `"caf\xc3\xa9"` | `"caf\u{e9}"` | exact (`utf8.escape`): the run's bytes are UTF-8, written as its runes |
 | `"\xff"`, `"\xe2\x82"` as text | bytes: `b: [1]U8 = "\xff"`, a `List[U8]`; inside `raw`, text may still hold them | `MANUAL` (`utf8.escape`) |
-| `!t.push(34)`, `!t.push('"')` | `!t.add("\"")` | exact (`utf8.push`) for an ASCII constant |
-| `!t.push(b)` of any other byte, `!t.push[U8](b)` | `!t.add(...)` of text, `!t.append_rune(r)`, or the bytes in a `List[U8]` then `String.from_utf8` | `MANUAL` (`utf8.push`) |
+| `!t.push(34)`, `!t.push('"')` | `!t.append("\"")` | exact (`utf8.push`) for an ASCII constant |
+| `!t.push(b)` of any other byte, `!t.push[U8](b)` | `!t.append(...)` of text, `!t.append_rune(r)`, or the bytes in a `List[U8]` then `String.from_utf8` | `MANUAL` (`utf8.push`) |
 | `!t.push[T, e](v)`, `!t.push(v, keep: k)` | the bytes in a `List[U8]` then `String.from_utf8`, or, where the code keeps the String UTF-8 itself (an encoder of ASCII), the `push` in `raw` | `MANUAL` (`utf8.push`) |
 | `for b in s`, `for k, b in s` of a `?String` or `Static` `s`, a name or a literal | `for i in 0..s.len` whose body starts `b = s[i]` (`for k in 0..s.len`, `b = s[k]`) | exact (`utf8.loop`) |
 | `for b in ?t` of a String, `for b in f()` | `for c in s.chars()`, `for r in s.runes()`, or the bytes: `for i in 0..s.len` with `s[i]`, or `s` passed where a `[]U8` goes | `MANUAL` (`utf8.loop`) |
@@ -396,3 +400,59 @@ elsewhere), and write the bound:
 
 A method of a generic type whose own type parameter needs a bound
 takes it on the type, `obj Box[T: Num]`, as any of its methods would.
+
+## std's deferred renames
+
+0.6 kept 0.5's names for some of std's methods, fields, and functions
+for one more release; 0.7 renames them. Each old spelling is a fix-it,
+and each exact one is checked as its new name, so one run of the
+script gives every fix.
+
+| 0.6 | 0.7 | Fix-it |
+|---|---|---|
+| `m.has(k)`, `s.has(x)` (Map, Set, HashMap, HashSet, shared.Map) | `m.contains(k)`, `s.contains(x)` | exact |
+| `!m.take(k)` (Map, HashMap) | `!m.remove(k)`, the value as `V?` | exact |
+| `!s.take(x)` (Set, HashSet), a `K?` | `!s.remove(x)`, a `Bool`: whether it held `x` | exact where the value is discarded, else a suggestion |
+| `m.at(i)` | `m.entry_at(i)` | exact |
+| `!xs.insert(i, x)`, `!xs.remove(i)` | `!xs.insert_at(i, x)`, `!xs.remove_at(i)` | exact |
+| `!xs.keep(n)`, `!xs.fit()` (a `Cell[List[T]]`'s `keep` too) | `!xs.truncate(n)`, `!xs.shrink_to_fit()` | exact |
+| `!xs.copy(src)` (a List, an array, a slice) | `!xs.copy_from(src)` | exact |
+| `xs.prepend(x)` on a List | `!xs.unshift(x)` | exact |
+| `!s.add(a, ...)` on a String | `!s.append(a, ...)` | exact |
+| `a.max(b)`, `a.min(b)`, `x.clamp(lo, hi)` | `max(a, b)`, `min(a, b)`, `clamp(x, lo, hi)` | exact |
+| `b.not()` on a `Bool` | `not b` | exact |
+| `x.not()` on an integer or a mask | `x.bit_not()` | exact |
+| `text.parse_int(s, base: b)`, `text.parse_float(s)` | `Int.parse(s, base: b)`, `Float.parse(s)`, with no `use` | exact |
+| `text.ParseError`, `bigint.ParseError` | `ParseError`, the prelude's, named with no module | suggestion |
+| `text.cut(s, sep)`, a `Cut` with `before` and `after` | `s.split_once(sep)`, two results: `if s.split_once("=") as k, v`, `k, v = s.split_once("=") ?? return` | suggestion |
+| `utf8.Decoded`'s `size` | `len` | exact |
+| `file.Stat`'s and `file.Entry`'s `link` | `is_link` | exact |
+| `http.Response`'s `type` (its constructor's too) | `content_type` | exact |
+| `doc.next(i)` (std.json) | `doc.after(i)` | exact |
+| `!r.next()` (std.random) | `!r.u64()` | exact |
+| `d.times(n)` (a `Duration`) | `d.mul(n)` | exact |
+| `blake2s.Hasher`'s `add` and `done` | `update` and `finalize` | exact |
+| `Map[K, V].new()`, `Map[K, V].new(capacity: n)`, the same of a `Set` | `Map[K, V]()`, `Map[K, V](capacity: n)`: a type call; `Map(capacity: n)` takes its type arguments from the type expected, as `Map()` does, and so does a call through an alias | exact |
+| `shared.Map[K, V].new(capacity: n)` | `*shared.Map[K, V](capacity: n)`, the type call under the `*` that makes the handle | exact |
+| `text.parse_bool(s)` | `Bool.parse(s)`, with no `use` | exact |
+| `utf8.rune_size(s, i)` | `utf8.rune_at(s, i).len`, which is 1 for a bad byte and 0 at `s.len`, where `rune_size` gave `none` | suggestion |
+| `!s.batch(on)` on a `net.Stream` or `net.Writer` | `!s.set_no_delay(not on)` | exact |
+| `l.port()` where an `Int` is expected | `Int(l.port())`: the port is a `U16` | exact |
+| `l.port() * 1000`, arithmetic on the port | `Int(l.port()) * 1000`: arithmetic on a `U16` is `U16` arithmetic, which panics past 65535, and no error says so | by hand |
+| `bigint.from_int(n)`, `bigint.BigInt.from_int(n)` | `bigint.BigInt(n)` | exact |
+| `a.to_float()`, `a.clone()`, `a.text()` of a BigInt | `Float(a)`, `+a`, `String(a)` (a BigInt prints in base 10) | exact |
+
+`if text.cut(x, "sep") as c` whose block reads only `c.before` and
+`c.after` is exact: it becomes `if x.split_once("sep") as before,
+after`; any other use of `text.cut` stays a suggestion.
+
+`split_once` panics on an empty separator, where `text.cut(s, "")` gave
+`""` and `s`. A binding of its two results names both; one the body
+does not use is discarded there, `_ = after`, or in a plain binding is
+`_`: `_, v = s.split_once("=") ?? return`.
+
+New in 0.7, with no old spelling: a List's `!xs.shift()` (the first
+element, as `T?`), `!xs.unshift(x)`, and `!xs.retain(f)`; a String's
+`!s.truncate(n)` (on a char boundary), `s.trim_prefix(p)`, and
+`s.trim_suffix(x)`, which give the text unchanged where `text.strip_prefix`
+and `text.strip_suffix` give `none`.

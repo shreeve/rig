@@ -1,0 +1,58 @@
+# std: the type calls std writes through a function of the type
+# (`CallCheck.makers`): `Map[K, V](capacity: n)`, `Set[K](capacity: n)`,
+# `*shared.Map[K, V]()`, `bigint.BigInt(n)`, and `Float(a)` of a BigInt,
+# through an alias, and with the type arguments the type expected gives.
+
+test "makers through an alias", "1 7 1 3.0 0"
+  use std.bigint
+  use std.shared
+
+  type M = Map[Int, String]
+  type B = bigint.BigInt
+  type S = shared.Map[Int, Int]
+
+  sub main()
+    m = M(capacity: 4)
+    !m.put(1, String("a"))
+    x = B(7)
+    c = *S()
+    _ = !c.put_if_absent(1, 2)
+    s = Set[Int](capacity: 2)
+    print(m.len, x, c.len(), Float(B(3)), s.len)
+
+test "makers take their type arguments from the type expected", "1 0 0 2"
+  use std.shared
+
+  obj Multi
+    m: Map[Int, String]
+
+    fun make() -> Multi
+      Multi(m: Map(capacity: 16))
+
+  sub main()
+    a: Map[Int, Int] = Map(capacity: 4)
+    !a.put(1, 2)
+    b: Set[Int] = Set(capacity: 2)
+    x = Multi.make()
+    c: *shared.Map[Int, Int] = *shared.Map()
+    _ = !c.put_if_absent(1, 2)
+    _ = !c.put_if_absent(2, 3)
+    print(a.len, b.len, x.m.len, c.len())
+
+fail "a maker's type call names its type arguments where none is expected", "2:7: cannot infer `K` for `Map` from the arguments"
+  sub main()
+    m = Map(capacity: 4)
+    print(m.len)
+
+fail "an alias's maker spelled as 0.6 did", "3:9: `M.new(...)` is written as a type call: `M(...)`"
+  type M = Map[Int, Int]
+  sub main()
+    b = M.new(capacity: 3)
+    print(b.len)
+
+fail "a shared map made with no handle", "4:7: `shared.Map[Int, Int]()` makes a shared map, which lives behind its handle: write `*shared.Map[Int, Int]()`"
+  use std.shared
+
+  sub main()
+    a = shared.Map[Int, Int]()
+    print(a.len())

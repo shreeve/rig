@@ -51,7 +51,7 @@ test "review-step45-f06 sort by owners", '''
   for i in 0..30
     t = String("")
     for _ in 0..(30 - i)
-      !t.add("x")
+      !t.append("x")
     !v.push(<t)
   !v.push(String("a"))
   !v.push(String("ccc"))
@@ -80,7 +80,7 @@ test "review-step45-f08 write slice elem view escape", '''
   v: List[String] = List()
   !v.push(String("a"))
   t = first(!v)
-  !t.add("b")
+  !t.append("b")
   print(v)
 
 test "review-step45-f09 slice swap", '''
@@ -117,7 +117,7 @@ fail "review-step45-g02 repoint branch", "cannot reassign `m` while a write view
   if c
     w = !n
   m = String("zz")
-  !w.add("!")
+  !w.append("!")
   print(m, n)
 
 test "review-step45-g03 repoint then use old", "M n2"
@@ -125,10 +125,10 @@ test "review-step45-g03 repoint then use old", "M n2"
   m = String("m")
   n = String("n")
   w = !m
-  !w.add("1")
+  !w.append("1")
   w = !n
   m = String("M")
-  !w.add("2")
+  !w.append("2")
   print(m, n)
 
 fail "review-step45-g04 repoint inner scope", "`k` is dropped here, at the end of its scope, while a write view of it is still in use"
@@ -138,7 +138,7 @@ fail "review-step45-g04 repoint inner scope", "`k` is dropped here, at the end o
   if true
     k = String("k")
     w = !k
-  !w.add("!")
+  !w.append("!")
   print(m)
 
 test "review-step45-g05 repoint loop elems", '''
@@ -152,7 +152,7 @@ test "review-step45-g05 repoint loop elems", '''
   w = !m
   for i in 0..v.len
     w = !v[i]
-    !w.add("!")
+    !w.append("!")
   print(v, m)
 
 fail "review-step45-g06 repoint loop then push", "cannot use `v` while a write view of it is still in use"
@@ -164,7 +164,7 @@ fail "review-step45-g06 repoint loop then push", "cannot use `v` while a write v
   for i in 0..v.len
     w = !v[i]
   !v.push(String("b"))
-  !w.add("!")
+  !w.append("!")
   print(v)
 
 test "review-step45-g07 repoint move view", "m n!"
@@ -174,7 +174,7 @@ test "review-step45-g07 repoint move view", "m n!"
   w = !m
   w2 = !n
   w = <w2
-  !w.add("!")
+  !w.append("!")
   print(m, n)
 
 test "review-step45-g08 repoint fn result", '''
@@ -190,7 +190,7 @@ test "review-step45-g08 repoint fn result", '''
   m = String("m")
   w = !m
   w = last(!v)
-  !w.add("!")
+  !w.append("!")
   print(v, m)
 
 fail "review-step45-g09 repoint closure", "cannot reassign `w` while a write view of it is still in use"
@@ -213,7 +213,7 @@ test "review-step45-g10 repoint loop while view live", "axx bxx"
       w = !b
     else
       w = !a
-    !w.add("x")
+    !w.append("x")
   print(a, b)
 
 test "review-step45-h06 wview int rhs", "2 9"
@@ -345,7 +345,7 @@ test "review-step45-i09 clone generic struct", "x x! y"
 
   p = Pair(a: String("x"), b: String("y"))
   q = +p
-  !q.a.add("!")
+  !q.a.append("!")
   print(p.a, q.a, q.b)
 
 test "review-step45-i10 clone array opt owners", '''
@@ -453,7 +453,7 @@ test "review-step45-k04 defer elem write", "a"
   # defer writes an element; a view of the element is still live at defer? 
   v: List[String] = List()
   !v.push(String("a"))
-  defer !v[0].add("!")
+  defer !v[0].append("!")
   x = ?v[0]
   print(x)
 
@@ -493,7 +493,7 @@ fail "review-step45-k07 for write elem source", "cannot use `m` while a write vi
   !m.push(<row)
   for t in !m[0]
     print(m.len)
-    !t.add("!")
+    !t.append("!")
 
 test "review-step45-k08 for write elem assign", '''
   ["a!", "b!"]
@@ -672,7 +672,7 @@ test "review-step45-m01 elem receivers", '''
 
     sub bump(!@)
       @n += 1
-      !@name.add("+")
+      !@name.append("+")
 
   fun size(v: ?List[Int]) -> Int
     v.len
@@ -1052,8 +1052,8 @@ test "review-step45-r10 vec pop remove insert", '''
   v: List[String] = List()
   !v.push(String("a"))
   !v.push(String("b"))
-  !v.insert(0, String("z"))
-  x = (!v).remove(1)
+  !v.insert_at(0, String("z"))
+  x = (!v).remove_at(1)
   if (!v).pop() as y
     print(x, y, v)
   w: List[^String] = List()
@@ -1095,9 +1095,9 @@ test "review-step45-r15 match write elem header temp", "322"
   match !v[idx(?String("a"))]
     .a(t) if t.len > 0 =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .a(t) =>
-      !t.add("?")
+      !t.append("?")
     .b(n) =>
       print(n)
   match v[0]
@@ -1118,7 +1118,7 @@ test "review-step45-r15b match write elem temp noguard", "322"
   match !v[idx(?String("a"))]
     .a(t) =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .b(n) =>
       print(n)
   match v[0]
@@ -1139,9 +1139,9 @@ test "review-step45-r15c match write elem guard notemp", "322"
   match !v[0]
     .a(t) if t.len > 0 =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .a(t) =>
-      !t.add("?")
+      !t.append("?")
     .b(n) =>
       print(n)
   match v[0]
@@ -1162,9 +1162,9 @@ test "review-step45-r15d match write local header temp", "322"
   match !e if idx(?String("a")) == k else !e
     .a(t) if t.len > 0 =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .a(t) =>
-      !t.add("?")
+      !t.append("?")
     .b(n) =>
       print(n)
   match e
@@ -1199,7 +1199,7 @@ test "review-step45-r19 ifas write elem header temp", "321"
   !v.push(String("q"))
   if !v[idx(?String("a"))] as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
   if v[0] as t
     print(t.len)
 
@@ -1230,9 +1230,9 @@ fail "review-step45-r2-a05 method receiver path", "this `match` reads the view i
   match (!(!s)).at(?String("a"))
     .a(t) if t.len > 0 =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .a(t) =>
-      !t.add("?")
+      !t.append("?")
     .b(n) =>
       print(n)
   match s.es[0]
@@ -1250,7 +1250,7 @@ test "review-step45-r2-a06 field after index temp", "qx"
   v: List[S] = List()
   !v.push(S(o: String("q")))
   if !v[idx(?String("a"))].o as t
-    !t.add("x")
+    !t.append("x")
   print(v[0].o)
 
 test "review-step45-r2-a07 box path temp", "1"
@@ -1268,8 +1268,8 @@ test "review-step45-r2-a07 box path temp", "1"
   b = ^S(v: List())
   !b.v.push(E.a(t: String("hi")))
   match !b.v[idx(?String("a"))]
-    .a(t) if t.len > 0 => !t.add("!")
-    .a(t) => !t.add("?")
+    .a(t) if t.len > 0 => !t.append("!")
+    .a(t) => !t.append("?")
     .b(n) => print(n)
   print(b.v.len)
 
@@ -1288,8 +1288,8 @@ test "review-step45-r2-a09 deep call arg temp", "1"
   v: List[E] = List()
   !v.push(E.a(t: String("hi")))
   match !v[k(idx(?String("a")))]
-    .a(t) if t.len > 0 => !t.add("!")
-    .a(t) => !t.add("?")
+    .a(t) if t.len > 0 => !t.append("!")
+    .a(t) => !t.append("?")
     .b(n) => print(n)
   print(v.len)
 
@@ -1301,7 +1301,7 @@ test "review-step45-r2-a10 slice bounds temp array elem", "321"
   a = [[String("p"), String("q")]]
   for x in !a[idx(?String("a"))][0..2]
     for _ in 0..40
-      !x.add("xxxxxxxx")
+      !x.append("xxxxxxxx")
   print(a[0][0].len)
 
 test "review-step45-r2-a11 slice bounds temp", "321 1"
@@ -1314,7 +1314,7 @@ test "review-step45-r2-a11 slice bounds temp", "321 1"
   !v.push(String("q"))
   for x in !v[0..idx(?String("ab"))]
     for _ in 0..40
-      !x.add("xxxxxxxx")
+      !x.append("xxxxxxxx")
   print(v[0].len, v[1].len)
 
 test "review-step45-r2-a12 slice of vec elem temp", "321"
@@ -1328,7 +1328,7 @@ test "review-step45-r2-a12 slice of vec elem temp", "321"
   !m.push(<r)
   for x in !m[idx(?String("a"))][0..1]
     for _ in 0..40
-      !x.add("xxxxxxxx")
+      !x.append("xxxxxxxx")
   print(m[0][0].len)
 
 test "review-step45-r2-a14 while for forms rejected", '''
@@ -1350,7 +1350,7 @@ test "review-step45-r2-a14 while for forms rejected", '''
   for x in m[idx(?String("a"))]
     print(x)
   for x in !m[idx(?String("a"))]
-    !x.add("!")
+    !x.append("!")
   if v[idx(?String("a"))] as t
     print(t)
   else

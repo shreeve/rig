@@ -250,7 +250,7 @@ test "bigint arith", '''
   sub show(x: ?String, y: ?String)!
     a = bigint.BigInt.parse(x, base: 0)!
     b = bigint.BigInt.parse(y, base: 0)!
-    print(a.text(), b.text(), a.add(b).text(), a.sub(b).text(), a.mul(b).text(), a.order(?b), a == b)
+    print(String(a), String(b), String(a.add(b)), String(a.sub(b)), String(a.mul(b)), a.order(?b), a == b)
 
   sub main()!
     # Go's sumZZ and prodZZ.
@@ -271,14 +271,14 @@ test "bigint arith", '''
 bomb "bigint bad base panics", "BigInt.parse: the base is not 0 or between 2 and 36"
   # A base is 0, for one the text names, or from 2 to 36.
 
-  print((bigint.BigInt.parse("1", base: 37) catch bigint.from_int(0)).text())
+  print(String(bigint.BigInt.parse("1", base: 37) catch bigint.BigInt(0)))
 
 bomb "bigint base one panics", "BigInt.parse: the base is not 0 or between 2 and 36"
   # A base of 1 reads nothing, so it is a misuse too.
 
-  print((bigint.BigInt.parse("0", base: 1) catch bigint.from_int(0)).text())
+  print(String(bigint.BigInt.parse("0", base: 1) catch bigint.BigInt(0)))
 
-fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; it is `math.pow(x, y)`, which takes Floats", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
+fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; it is `math.pow(x, y)`, which takes Floats", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `Float(a)`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
   # Each name the standard library gave up for 0.3.0 is rejected with the
   # one that replaced it (tools/migrate-std-0.3.py rewrites most).
 
@@ -288,8 +288,8 @@ fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `js
   print(e.size(), e.get_int(0), e.get_str(0), e.get_bool(0), e.get_float(0))
   print(e.error, e.error_pos, json.error_name(e.error))
   print(text.compare("a", "b"), math.powf(2.0, 3.0))
-  a = bigint.from_int(1)
-  print(a.compare(a.clone()), a.equals(a.clone()), a.to_f64())
+  a = bigint.BigInt(1)
+  print(a.compare(+a), a.equals(+a), a.to_f64())
   _ = json.parse("[") catch |err|
     match err
       .bad(kind, at) => print(at)
@@ -302,11 +302,11 @@ fail "std.iter is gone", "the standard library has no module `iter`; a chain cou
   print(1)
 
 fail "bigint fields are private", "4:12: only the standard library's module `std.bigint` can construct `std.bigint.BigInt`: its fields `neg`, `limbs` are private; make one with its `pub` functions", "5:9: field `neg` of `std.bigint.BigInt` is private to the standard library's module `std.bigint`", errors: 2
-  # A BigInt is made by `parse` and `from_int`: it has no fields to read or set.
+  # A BigInt is made by `parse` and a type call: it has no fields to read or set.
 
-  a = bigint.from_int(1)
+  a = bigint.BigInt(1)
   c = bigint.BigInt(neg: false, limbs: List())
-  print(a.neg, c.text())
+  print(a.neg, c)
 
 test "bigint compares, orders, and keys a Map", '''
   true false true true
@@ -317,16 +317,16 @@ test "bigint compares, orders, and keys a Map", '''
   # `==`, `<`, `order`, sorting, and a Map's keys take BigInts by value:
   # of two negative numbers, the one of more limbs is the smaller.
 
-  big = bigint.from_int(1).shl(64)
-  neg_big = bigint.from_int(0).sub(big)
-  print(big == bigint.from_int(1).shl(64), big == bigint.from_int(0), bigint.from_int(-5) < bigint.from_int(-3), neg_big < bigint.from_int(Int.min))
-  print(bigint.from_int(2).order(bigint.from_int(3)), big.order(bigint.from_int(-1)), bigint.from_int(0).order(bigint.from_int(0)), neg_big.order(bigint.from_int(-3)))
-  xs = [bigint.from_int(7), big.clone(), bigint.from_int(-5), bigint.from_int(0), neg_big.clone()]
+  big = bigint.BigInt(1).shl(64)
+  neg_big = bigint.BigInt(0).sub(big)
+  print(big == bigint.BigInt(1).shl(64), big == bigint.BigInt(0), bigint.BigInt(-5) < bigint.BigInt(-3), neg_big < bigint.BigInt(Int.min))
+  print(bigint.BigInt(2).order(bigint.BigInt(3)), big.order(bigint.BigInt(-1)), bigint.BigInt(0).order(bigint.BigInt(0)), neg_big.order(bigint.BigInt(-3)))
+  xs = [bigint.BigInt(7), +big, bigint.BigInt(-5), bigint.BigInt(0), +neg_big]
   !xs.sort()
-  print(xs[0].text(), xs[1].text(), xs[2].text(), xs[3].text(), xs[4].text())
+  print(String(xs[0]), String(xs[1]), String(xs[2]), String(xs[3]), String(xs[4]))
   m: Map[bigint.BigInt, Int] = Map()
   !m.put(<big, 2)
-  print(m.get(bigint.from_int(1).shl(64)), m.get(bigint.from_int(3)), neg_big.hash() == bigint.from_int(0).sub(bigint.from_int(1).shl(64)).hash())
+  print(m.get(bigint.BigInt(1).shl(64)), m.get(bigint.BigInt(3)), neg_big.hash() == bigint.BigInt(0).sub(bigint.BigInt(1).shl(64)).hash())
 
 test "bigint parse", '''
   "" 0 ParseError.invalid
@@ -433,7 +433,7 @@ test "bigint parse", '''
     n = bigint.BigInt.parse(s, base: base) catch |e|
       print(String("\"", s, "\""), base, e)
       return
-    print(String("\"", s, "\""), base, n.text())
+    print(String("\"", s, "\""), base, String(n))
 
   for s in ["", "a", "z", "+", "-", "0b", "0o", "0x", "0b2", "08", "0xg", "09", " 1", "1 ", "--1", "+-1", "1.0"]
     show(s, 0)
@@ -480,7 +480,7 @@ test "bigint parse", '''
 bomb "bigint pow negative panics", "bigint.pow: the power is negative"
   # A BigInt has no fractions, so a negative power panics, even of 1.
 
-  print(bigint.from_int(1).pow(-1).text())
+  print(String(bigint.BigInt(1).pow(-1)))
 
 test "bigint shift pow", '''
   0 0 0 0
@@ -757,32 +757,32 @@ test "bigint shift pow", '''
     for x in ["0", "1", "-1", "5", "-5", "9223372036854775808", "18446744073709551615", "-18446744073709551615", "18446744073709551616", "-18446744073709551616", "-18446744073709551617", "340282366920938463463374607431768211455", "-340282366920938463463374607431768211455", "-340282366920938463463374607431768211456", "10000000000000000000000000000000000000003", "-10000000000000000000000000000000000000003"]
       a = bigint.BigInt.parse(x, base: 0)!
       for n in [0, 1, 37, 63, 64, 65, 127, 128, 129, 200]
-        print(a.text(), n, a.shl(n).text(), a.shr(n).text())
+        print(String(a), n, String(a.shl(n)), String(a.shr(n)))
     for b in ["-3", "-2", "-1", "0", "1", "2", "3", "7", "10", "18446744073709551615", "-9223372036854775808"]
       a = bigint.BigInt.parse(b, base: 0)!
       for e in [0, 1, 2, 3, 5, 10, 63, 64, 100]
-        print(a.text(), e, a.pow(e).text())
+        print(String(a), e, String(a.pow(e)))
     # Go's expTests without a modulus.
-    print(bigint.BigInt.parse("0x8000000000000000", base: 0)!.pow(2).text())
-    print(bigint.BigInt.parse("0x8000000000000000", base: 0)!.pow(3).text())
+    print(String(bigint.BigInt.parse("0x8000000000000000", base: 0)!.pow(2)))
+    print(String(bigint.BigInt.parse("0x8000000000000000", base: 0)!.pow(3)))
     print(bigint.BigInt.parse("0x8000000000000000", base: 0)!.pow(1000).bit_len())
     # Large powers: 2^100000 and 3^20000, by their size, low digits, and
     # nearest F64, which is infinite.
-    big = bigint.from_int(2).pow(100000)
-    print(big.bit_len(), big.sign(), big.to_float(), big.text().len)
-    three = bigint.from_int(-3).pow(20001)
-    t = three.text()
-    print(three.bit_len(), three.sign(), three.to_float(), t.len, t[t.len - 10..])
+    big = bigint.BigInt(2).pow(100000)
+    print(big.bit_len(), big.sign(), Float(big), String(big).len)
+    three = bigint.BigInt(-3).pow(20001)
+    t = String(three)
+    print(three.bit_len(), three.sign(), Float(three), t.len, t[t.len - 10..])
 
 bomb "bigint shl negative panics", "bigint.shl: the shift is negative"
   # A shift is never negative: shl panics rather than shift right.
 
-  print(bigint.from_int(8).shl(-1).text())
+  print(String(bigint.BigInt(8).shl(-1)))
 
 bomb "bigint shr negative panics", "bigint.shr: the shift is negative"
   # A shift is never negative: shr panics rather than shift left.
 
-  print(bigint.from_int(8).shr(-1).text())
+  print(String(bigint.BigInt(8).shr(-1)))
 
 test "bigint to f64", '''
   0
@@ -837,17 +837,17 @@ test "bigint to f64", '''
 
   sub main()!
     for x in ["0", "1", "-1", "2", "3", "4503599627370496", "9007199254740991", "9007199254740992", "9007199254740993", "9007199254740994", "9007199254740995", "9007199254740996", "9007199254740997", "-9007199254740993", "-9007199254740995", "18014398509481986", "18014398509481990", "18014398509481985", "9223372036854775808", "18446744073709551615", "18446744073709551616", "18446744073709553664", "18446744073709553665", "1267650600228229542234191560704", "1267650600228229542234191560705", "1267650600228229823709168271360", "1267650600228229823709168271359", "1606938044258990453947923680586147734807949174969684883144705", "-1606938044258990453947923680586147734807949174969684883144704", "10000000000000000000000", "100000000000000000000000", "515377520732011331036461129765621272702107522001", "-33838570200749104093688312191360663049723538032163586311882583029937928817155484694868047033872426464394494995988271332913954603498574472214519578172866008667274238025742281231442261927858597726462360331182430633401319955052400299452568317841001584180001", "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368", "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791", "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792", "-179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792", "89884656743115795386465259539451236680898848947115328636715040578866337902750481566354238661203768010560056939935696678829394884407208311246423715319737062188883946712432742638151109800623047059726541476042502884419075341171231440736956555270413618581675255342293149119973622969239858152417678164812112068608", "179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216", "-179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216", "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"]
-      print(bigint.BigInt.parse(x, base: 0)!.to_float().bits())
-    print(bigint.from_int(1).to_float(), bigint.from_int(-7).to_float(), (bigint.BigInt.parse("1e3", base: 0) catch bigint.from_int(0)).text())
+      print(Float(bigint.BigInt.parse(x, base: 0)!).bits())
+    print(Float(bigint.BigInt(1)), Float(bigint.BigInt(-7)), String(bigint.BigInt.parse("1e3", base: 0) catch bigint.BigInt(0)))
 
 fail "bigint use after move", "7:7: use of `a` after move", errors: 1
   # A BigInt owns its limbs, so `<x` moves it, and a BigInt moved away
-  # cannot be read; `clone` makes a second one.
+  # cannot be read; `+a` makes a second one.
 
-  a = bigint.from_int(1)
-  b = a.clone()
+  a = bigint.BigInt(1)
+  b = +a
   c = <a
-  print(a.text(), b.text(), c.text())
+  print(a, b, c)
 
 test "enum order generic", '''
   .small .medium
@@ -939,13 +939,13 @@ test "json floats past the fast paths keep their sign", '''
 '''
   # A number of 19 digits or fewer that both Eisel-Lemire forms leave
   # undecided (found by tools/json-undecided.py), and one of more than 19
-  # digits: each the bits of std.text.parse_float (Zig's parseFloat), sign
+  # digits: each the bits of Float.parse (Zig's parseFloat), sign
   # and all. Too large is a range error either way.
   for s in ["-9495784171365944765e-329", "9495784171365944765e-329", "-12345678901234567890123.5"]
     doc = json.parse(?s) catch |e|
       print(e)
       continue
-    want = text.parse_float(?s) catch 0.0
+    want = Float.parse(?s) catch 0.0
     print(doc.float(0), doc.float(0).bits() == want.bits())
   big = "-9724429689633648307e292"
   _ = json.parse(?big) catch |e|
@@ -1006,7 +1006,7 @@ test "json scan edges", "checked 358940 mismatches 0", release: true
   fun check(src: ?String, ok: Bool, kind: Static, pos: Int, n: Int) -> Int
     doc = json.Doc()
     got = String()
-    (!doc).load(?src) catch |e| (!got).add(String(e))
+    (!doc).load(?src) catch |e| (!got).append(String(e))
     if ok
       return 0 if got.len == 0 and doc.len == 1 and doc.string(0).len == n
     else if got == String("json.Error.", kind, "(at: ", pos, ")")
@@ -1028,16 +1028,16 @@ test "json scan edges", "checked 358940 mismatches 0", release: true
               in_array = false
               if c < 18
                 for _ in 0..c / 9
-                  !s.add(" ")
-                !s.add("\"")
+                  !s.append(" ")
+                !s.append("\"")
                 for _ in 0..c % 9
-                  !s.add("\\\"")
+                  !s.append("\\\"")
                 decoded = c % 9
               else if c == 18
-                !s.add("\"\u{e9}")
+                !s.append("\"\u{e9}")
                 decoded = 2
               else
-                !s.add("[1,\n\t\r\"")
+                !s.append("[1,\n\t\r\"")
                 in_array = true
               add_fill(!s, a)
               pos = s.len
@@ -1045,17 +1045,17 @@ test "json scan edges", "checked 358940 mismatches 0", release: true
               kind = "eof"
               want = pos
               if stop == 0
-                !s.add("\x01")
+                !s.append("\x01")
                 kind = "control"
               else if stop == 1
                 !s.push(0xFF)
                 kind = "utf8"
               else if stop == 2
-                !s.add("\\")
+                !s.append("\\")
                 want = pos + 1
                 kind = "escape" if b > 0 else "eof"
               else if stop == 3
-                !s.add("\"")
+                !s.append("\"")
                 want = pos + 1
                 if in_array
                   kind = "unexpected" if b > 0 else "eof"
@@ -1084,13 +1084,13 @@ test "json space blocks", "cases 31488 ok 1722 checksum 2873757600852398656"
   fun outcome(src: ?String) -> (String, Int)
     shown = String()
     _ = json.parse(src) catch |e|
-      (!shown).add(String(e))
+      (!shown).append(String(e))
       json.Doc()
     if shown.len == 0
       return String("ok"), -1
     open = shown.index_of("(") ?? 0
     close = shown.index_of(")") ?? 0
-    return String(shown["json.Error.".len..open]), text.parse_int(shown[open + 5..close]) catch 0
+    return String(shown["json.Error.".len..open]), Int.parse(shown[open + 5..close]) catch 0
 
   sub main()
     raw
@@ -1101,13 +1101,13 @@ test "json space blocks", "cases 31488 ok 1722 checksum 2873757600852398656"
         for b in 0..256
           for q in [0, 3, 17]
             s = String()
-            !s.add("[")
+            !s.append("[")
             for k in 0..p
               !s.push(WS[k % 4])
             !s.push(U8(b))
             for k in 0..q
               !s.push(WS[(k + 1) % 4])
-            !s.add("]")
+            !s.append("]")
             name, at = outcome(?s)
             ok += 1 if at < 0
             at = 0 if at < 0
@@ -1127,13 +1127,13 @@ test "json indent blocks", "cases 193536 ok 5052 checksum 10333299951239237604"
   fun outcome(src: ?String) -> (String, Int)
     shown = String()
     _ = json.parse(src) catch |e|
-      (!shown).add(String(e))
+      (!shown).append(String(e))
       json.Doc()
     if shown.len == 0
       return String("ok"), -1
     open = shown.index_of("(") ?? 0
     close = shown.index_of(")") ?? 0
-    return String(shown["json.Error.".len..open]), text.parse_int(shown[open + 5..close]) catch 0
+    return String(shown["json.Error.".len..open]), Int.parse(shown[open + 5..close]) catch 0
 
   sub main()
     raw
@@ -1146,17 +1146,17 @@ test "json indent blocks", "cases 193536 ok 5052 checksum 10333299951239237604"
             for b in 0..256
               for pad in [0, 36]
                 s = String()
-                !s.add("[")
-                !s.add("1") if after != 0x5B
-                !s.add(",") if after == 0x2C
-                !s.add("\r") if brk == 2
-                !s.add("\n") if brk > 0
+                !s.append("[")
+                !s.append("1") if after != 0x5B
+                !s.append(",") if after == 0x2C
+                !s.append("\r") if brk == 2
+                !s.append("\n") if brk > 0
                 for k in 0..p
                   !s.push(0x20 if k % 11 != 10 else 0x09)
                 !s.push(U8(b))
-                !s.add("]") if b % 3 != 0
+                !s.append("]") if b % 3 != 0
                 for _ in 0..pad
-                  !s.add(" ")
+                  !s.append(" ")
                 name, at = outcome(?s)
                 ok += 1 if at < 0
                 at = 0 if at < 0
@@ -1187,7 +1187,7 @@ test "json unicode runs", "cases 128908 checksum 16461944954488496087"
     raw
       doc = json.Doc()
       shown = String()
-      (!doc).load(src) catch |e| (!shown).add(String(e))
+      (!doc).load(src) catch |e| (!shown).append(String(e))
       h = sum
       if shown.len > 0
         for b in shown
@@ -1204,12 +1204,12 @@ test "json unicode runs", "cases 128908 checksum 16461944954488496087"
       for t1 in TAILS
         for t2 in TAILS
           s = String()
-          !s.add("[1,\"")
+          !s.append("[1,\"")
           for k in 0..run
-            !s.add(RUN[k % RUN.len])
-          !s.add(t1)
-          !s.add(t2)
-          !s.add("\",\"0123456789abcdef\"]")
+            !s.append(RUN[k % RUN.len])
+          !s.append(t1)
+          !s.append(t2)
+          !s.append("\",\"0123456789abcdef\"]")
           # Whole, and cut short by 1 to 40 bytes.
           for cut in 0..41
             continue if cut > s.len - 4
@@ -2164,8 +2164,8 @@ test "math int", '''
   # power.
 
   print((-7).abs(), 7.abs(), 0.abs(), (-2.5).abs(), I8(-3).abs())
-  print(min(3, 9), max(3, 9), (-1.5).min(2.0), max("a", "b"))
-  print(clamp(15, 0, 10), clamp(-3, 0, 10), clamp(4, 0, 10), 0.5.clamp(0.0, 0.25), clamp(5, 5, 5))
+  print(min(3, 9), max(3, 9), min((-1.5), 2.0), max("a", "b"))
+  print(clamp(15, 0, 10), clamp(-3, 0, 10), clamp(4, 0, 10), clamp(0.5, 0.0, 0.25), clamp(5, 5, 5))
   print(math.gcd(12, 18), math.gcd(-12, 18), math.gcd(7, 0), math.gcd(0, 0))
   print(3.pow(4), (-2).pow(3), 5.pow(0), 2.pow(62), (-2).pow(63))
   print(1.pow(Int.max), (-1).pow(Int.max), 0.pow(0), U8(2).pow(7), I8(-2).pow(7), U8(3).pow(U8(2)), 0.pow(I8(5)))
@@ -2320,7 +2320,7 @@ fail "private members", "5:9: field `state` of `std.random.Random` is private to
   r = random.Random.new(1)
   print(r.state, random.entropy())
   s = random.Random(state: 1)
-  print((!s).next())
+  print((!s).u64())
 
 test "random", '''
   16294208416658607535
@@ -2338,10 +2338,10 @@ test "random", '''
   # `Random.from_os` is seeded from the operating system.
 
   r = random.Random.new(0)
-  print((!r).next())
+  print((!r).u64())
   a = random.Random.new(7)
   b = random.Random.new(7)
-  print((!a).next() == (!b).next(), (!a).int(0, 1000) == (!b).int(0, 1000))
+  print((!a).u64() == (!b).u64(), (!a).int(0, 1000) == (!b).int(0, 1000))
 
   seen = [6 of 0]
   bad = 0
@@ -2394,14 +2394,14 @@ test "random array", '''
   # `Random` is simply dropped.
 
   fun step(r: !random.Random) -> U64
-    (!r).next()
+    (!r).u64()
 
   sub show(r: ?random.Random)
     print("view")
 
   a: [2]random.Random = [random.Random.new(1), random.Random.new(2)]
   for r in !a
-    print((!r).next() != 0)
+    print((!r).u64() != 0)
   show(?a[0])
   print(step(!a[1]) != 0)
   random.Random.new(3)
@@ -2412,7 +2412,7 @@ test "random array", '''
   f = (!y).fork()
   print((!f).int(1, 7) >= 1)
   b = <a
-  print((!b[1]).next() != 0)
+  print((!b[1]).u64() != 0)
 
 bomb "random empty range", "random: empty range 4..4"
   # `int(lo, hi)` needs `lo < hi`: an empty range has no value to give.
@@ -2444,10 +2444,10 @@ test "random in cell", '''
 
   c = *Cell(random.Random.new(1))
   r = (!c).swap(random.Random.new(2))
-  print((!r).next())
+  print((!r).u64())
   g = Game(rng: random.Random.new(7), score: 3)
   h = <g
-  print(h.score, (!h.rng).next() != 0)
+  print(h.score, (!h.rng).u64() != 0)
 
 test "random moves", '''
   true true
@@ -2462,19 +2462,19 @@ test "random moves", '''
 
   r = random.Random.new(5)
   a = <r
-  first = (!a).next()
+  first = (!a).u64()
   child = (!a).fork()
-  print((!child).next() != (!a).next(), first != 0)
+  print((!child).u64() != (!a).u64(), first != 0)
   n = roll(<a)
   print(n >= 1 and n <= 6)
 
-fail "random moves is rejected", "6:22: use of `r` after move"
+fail "random moves is rejected", "6:21: use of `r` after move"
   # A `Random` is not Copy: binding it to another name moves it, so the old
   # name cannot draw the same numbers again.
 
   r = random.Random.new(1)
   a = <r
-  print((!a).next(), (!r).next())
+  print((!a).u64(), (!r).u64())
 
 fail "random no clone", "5:6: `+x` cannot clone a `random.Random`", errors: 1
   # A `Random` has no clone, which would repeat its stream: `fork` makes a
@@ -2489,7 +2489,7 @@ fail "random not copy", "4:5: `r` is a unique `random.Random`, which can't be co
 
   r = random.Random.new(1)
   a = r
-  print((!a).next())
+  print((!a).u64())
 
 fail "random old name", "4:20: no type `Rng` in module `random`; its generator is `Random`", "7:12: no member `Rng` in module `random`; its generator is `Random`"
   # `std.random` has no `Rng`: its generator is `Random`, and the old name
@@ -2657,23 +2657,23 @@ test "random owned bindings", '''
 
   fun roll(r: random.Random) -> U64
     g = <r
-    (!g).next()
+    (!g).u64()
 
   o: G? = G(r: random.Random.new(1), n: 0)
   if <o as g
     g.n = 4
-    print((!g.r).next() != 0, g.n)
+    print((!g.r).u64() != 0, g.n)
   p: random.Random? = random.Random.new(1)
   if <p as r
-    print((!r).next() != 0)
+    print((!r).u64() != 0)
   print(roll(random.Random.new(1)) != 0)
   e = Pick.a(r: random.Random.new(2))
   match <e
-    .a(r) => print((!r).next() != 0)
+    .a(r) => print((!r).u64() != 0)
     .b => pass
   w = *Cell(random.Random.new(5))
   old = (!w).swap(random.Random.new(6))
-  print((!old).next() != 0)
+  print((!old).u64() != 0)
 
 fail "random read loop", "23:11: cannot make a view of `a if f else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on", errors: 1
   # A `Random` is unique, so nothing copies one: a loop over a place reads
@@ -3071,7 +3071,7 @@ test "unicode space", release: true, '''
   r = -1
   while r <= 0x110000 : r += 1
     if unicode.is_space(r)
-      !found.add(`,{r:x}`)
+      !found.append(`,{r:x}`)
       n += 1
   print(n)
   print(found)
@@ -3089,7 +3089,7 @@ test "rune names", '''
 
   d = utf8.rune_at("a\u{e9}", 0)
   e = utf8.rune_at("a\u{e9}", 1)
-  print(d.rune, d.size, e.rune, e.size, utf8.replacement)
+  print(d.rune, d.len, e.rune, e.len, utf8.replacement)
   print(utf8.len(0x41), utf8.len(0xE9), utf8.len(0x20AC), utf8.len(0x1F600), utf8.len(-1))
   print(utf16.len(0x41), utf16.len(0x1F600), utf16.len(0xD800))
   p = utf16.encode_rune(0x1F600)
@@ -3302,8 +3302,8 @@ test "utf16 units", release: true, '''
         d = utf8.rune_at(s, i)
         w = utf16.len(d.rune) ?? 99
         if w == 2
-          bad += 1 if utf16.byte_index(s, units + 1) != i + d.size else 0
-        i += d.size
+          bad += 1 if utf16.byte_index(s, units + 1) != i + d.len else 0
+        i += d.len
         units += w
       bad += 1 if units != total else 0
       bad
@@ -3373,7 +3373,7 @@ test "utf8 ascii end", release: true, '''
         checked += 1
         wrong += 1 if utf8.ascii_end(t, i) != len
       if len > 4
-        !t.add("\u{e9}abc\u{e9}")
+        !t.append("\u{e9}abc\u{e9}")
         for i in 0..t.len + 1
           checked += 1
           wrong += 1 if utf8.ascii_end(t, i) != scan(t, i)
@@ -3425,8 +3425,8 @@ test "utf8 counts", release: true, '''
     i = 0
     while i < s.len
       d = utf8.rune_at(s, i)
-      n += 2 if wide and d.size == 4 else 1
-      i += d.size
+      n += 2 if wide and d.len == 4 else 1
+      i += d.len
     n
 
   # Whether `s` holds no bad byte, read rune by rune.
@@ -3434,8 +3434,8 @@ test "utf8 counts", release: true, '''
     i = 0
     while i < s.len
       d = utf8.rune_at(s, i)
-      return false if d.size == 1 and s[i] >= 0x80
-      i += d.size
+      return false if d.len == 1 and s[i] >= 0x80
+      i += d.len
     true
 
   # Whether every count of `s`, and its validity, are the reference's.
@@ -3454,10 +3454,10 @@ test "utf8 counts", release: true, '''
           for at in 0..151
             !t.clear()
             while t.len < at
-              !t.add(fill)
-            !t.add(p)
+              !t.append(fill)
+            !t.append(p)
             while t.len < at + 70
-              !t.add(fill)
+              !t.append(fill)
             checked += 1
             wrong += 0 if agrees(t) else 1
             checked += 1
@@ -3468,11 +3468,11 @@ test "utf8 counts", release: true, '''
         for _ in 0..next(!g) % 160
           k = next(!g) % (pieces().len + 2)
           if k >= pieces().len
-            !t.add("abcdefghijklmnopq" if k == pieces().len else "\u{4e2d}\u{6587}")
+            !t.append("abcdefghijklmnopq" if k == pieces().len else "\u{4e2d}\u{6587}")
           else if round % 2 == 0 and k > 5
-            !t.add("\u{e9}")
+            !t.append("\u{e9}")
           else
-            !t.add(pieces()[k])
+            !t.append(pieces()[k])
         checked += 1
         wrong += 0 if agrees(t) else 1
       print(checked, wrong)
@@ -3504,7 +3504,12 @@ test "utf8 edges", release: true, '''
 '''
   # std.utf8 at every edge: each case prints the runes `rune_at` reads
   # from the start (rune/size), whether `rune_before` reads the same runes
-  # walking back from the end, and `rune_size` at each byte (0 for `none`).
+  # walking back from the end, and the size of the valid rune at each byte.
+
+  # The size of the valid rune at `n`, or 0 where none starts.
+  fun size(s: ?String, n: Int) -> Int
+    r = utf8.rune_at(s, n)
+    0 if r.len < 2 and r.rune == utf8.replacement else r.len
 
   sub show(name: ?String, s: ?String)
     found = List[Int]()
@@ -3514,9 +3519,9 @@ test "utf8 edges", release: true, '''
     while i < s.len
       r = utf8.rune_at(s, i)
       !found.push(r.rune)
-      !sizes.push(r.size)
-      !line.add(" ", r.rune, "/", r.size)
-      i += r.size
+      !sizes.push(r.len)
+      !line.append(" ", r.rune, "/", r.len)
+      i += r.len
     at_end = utf8.rune_at(s, s.len)
     at_start = utf8.rune_before(s, 0)
     same = true
@@ -3525,14 +3530,14 @@ test "utf8 edges", release: true, '''
     while j > 0 and k > 0
       r = utf8.rune_before(s, j)
       k -= 1
-      if r.rune != found[k] or r.size != sizes[k]
+      if r.rune != found[k] or r.len != sizes[k]
         same = false
-      j -= r.size
+      j -= r.len
     back = "ok" if same and j == 0 and k == 0 else "differs"
     ends = String()
     for n in 0..s.len
-      !ends.add(" ", utf8.rune_size(s, n) ?? 0)
-    print(name, ":", line, "| back", back, "| size", ends, "| last", at_end.rune, at_end.size, at_start.rune, at_start.size)
+      !ends.append(" ", size(s, n))
+    print(name, ":", line, "| back", back, "| size", ends, "| last", at_end.rune, at_end.len, at_start.rune, at_start.len)
 
   raw
     show("empty", "")
@@ -3611,8 +3616,8 @@ test "utf8 go", release: true, '''
 
   # Whether `d` is `r` of `size`; prints the case when it is not.
   fun want(what: ?String, n: Int, d: utf8.Decoded, r: Int, size: Int) -> Bool
-    return true if d.rune == r and d.size == size
-    print(what, n, "gave", d.rune, d.size, "want", r, size)
+    return true if d.rune == r and d.len == size
+    print(what, n, "gave", d.rune, d.len, "want", r, size)
     false
 
   # TestDecodeRune: each encoding decodes, alone and before a NUL, and so
@@ -3663,13 +3668,13 @@ test "utf8 go", release: true, '''
       r = utf8.rune_at(s, i)
       !at.push(i)
       !found.push(r.rune)
-      i += r.size
+      i += r.len
     j = at.len
     i = s.len
     while i > 0
       j -= 1
       r = utf8.rune_before(s, i)
-      i -= r.size
+      i -= r.len
       if j < 0 or r.rune != found[j] or i != at[j]
         print("sequence", s.len, i, j)
         return 1
@@ -3730,7 +3735,7 @@ test "utf8 go", release: true, '''
       for r in ts.runes()
         d = utf8.rune_at(ts, i)
         failed += 1 if r != d.rune else 0
-        i += d.size
+        i += d.len
         n += 1
       failed += 1 if i != ts.len or n != utf8.rune_count(ts) else 0
     failed
@@ -3764,8 +3769,8 @@ test "utf8 go", release: true, '''
         a = String()
         b = String()
         for _ in 0..i
-          !a.add("a")
-          !b.add("b")
+          !a.append("a")
+          !b.append("b")
         failed += check_valid(?a, true)
         failed += check_valid(?String(a, "\u{416}"), true)
         failed += check_valid(?String(a, "\xe2"), false)
@@ -3776,7 +3781,7 @@ test "utf8 go", release: true, '''
   sub main()
     e = utf8.rune_at("", 0)
     l = utf8.rune_before("", 0)
-    print(e.rune, e.size, l.rune, l.size, utf8.replacement, 0x80)
+    print(e.rune, e.len, l.rune, l.len, utf8.replacement, 0x80)
     print(decode(), surrogates(), invalid(), sequencing(), sizes())
     print(encode(), conversion(), rune_counts(), valid())
 
@@ -3807,7 +3812,7 @@ test "utf8 push", release: true, '''
   30 true 10
 '''
   # A String's `append_rune` at every boundary of the encoding's lengths, read
-  # back by `rune_at`, `rune_size`, and `runes`; and every value that is
+  # back by `rune_at` and `runes`; and every value that is
   # not a rune written as U+FFFD, as Go's `AppendRune` writes it.
 
   points = [0, 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0xFFFD, 0xFFFF, 0x10000, 0x10FFFF]
@@ -3816,7 +3821,7 @@ test "utf8 push", release: true, '''
     at = out.len
     !out.append_rune(r)
     d = utf8.rune_at(?out, at)
-    print(r, out.len - at, d.rune == r, d.size == out.len - at, (utf8.rune_size(?out, at) ?? 0) == out.len - at, (utf8.len(r) ?? 0) == out.len - at)
+    print(r, out.len - at, d.rune == r, d.len == out.len - at, utf8.rune_at(?out, at).len == out.len - at, (utf8.len(r) ?? 0) == out.len - at)
   print(?out == "\x00\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{fffd}\u{ffff}\u{10000}\u{10ffff}")
   n = 0
   for r in ?out.runes()
@@ -3843,12 +3848,12 @@ bomb "utf8 rune before outside", "index out of bounds", prints: "65533", release
   print(utf8.rune_before(s, 0).rune)
   print(utf8.rune_before(s, -1).rune)
 
-bomb "utf8 rune size outside", "index out of bounds", prints: "0", release: true
-  # std.utf8's `rune_size` panics at an index outside 0 to `s.len`, as indexing does.
+bomb "utf8 rune at outside", "index out of bounds", prints: "0", release: true
+  # std.utf8's `rune_at` panics at an index outside 0 to `s.len`, as indexing does.
 
   s = "ab"
-  print(utf8.rune_size(s, s.len) ?? 0)
-  print(utf8.rune_size(s, s.len + 1) ?? 0)
+  print(utf8.rune_at(s, s.len).len)
+  print(utf8.rune_at(s, s.len + 1).len)
 
 bomb "terminal of no columns", "terminal.Terminal.new: the columns or rows are not positive", whole: true, timeout: 10
   # A terminal has at least one column and one row; `new` panics on

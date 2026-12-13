@@ -10,7 +10,7 @@ obj Count
 
 sub main()
   line = "the cat and the dog and the bird"
-  seen = Map[?String, Int].new()
+  seen = Map[?String, Int]()
   for w in line.words()
     c = !seen.ensure(w, 0)
     c += 1

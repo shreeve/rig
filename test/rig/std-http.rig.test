@@ -43,7 +43,7 @@ test "http serve", seeds: 20, '''
 
   hits = *Cell(0)
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l, +hits)&
   for p in ["/", "/hits", "/hi?name=rig", "/nope", "/boom", "/hits"]
     print(get(port, p)!)
@@ -78,7 +78,7 @@ test "http panic, then the next request", seeds: 20, '''
 
   hits = *Cell(0)
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l, +hits)&
   c = net.connect(String("127.0.0.1:", port))!
   for i in 0..6
@@ -121,7 +121,7 @@ test "http panic, then the next request, released", release: true, '''
 
   hits = *Cell(0)
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l, +hits)&
   c = net.connect(String("127.0.0.1:", port))!
   for i in 0..6
@@ -159,7 +159,7 @@ test "http keep alive", seeds: 20, "500 500"
 
   hits = *Cell(0)
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l, +hits)&
   cs = Tasks[Int!]()
   for 0..10
@@ -180,7 +180,7 @@ test "http pipelined", seeds: 20, "/a: /b:hello /c:"
     0
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   c = net.connect(String("127.0.0.1:", port))!
   (!c).write(String("GET /a HTTP/1.1\r\nHost: x\r\n\r\nPOST /b HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhelloGET /c HTTP/1.1\r\nHost: x\r\n\r\n"))!
@@ -218,29 +218,29 @@ test "http request fields", seeds: 20, '''
     !keys.add(String(req.path))
     first = String(seen.get("/one") ?? "-") if req.path != "/one" else String("-")
     last = String(":", ?req.body[req.body.len - 1..]) if req.body.len > 0 else String()
-    http.text(String(req.method, " ", p, " ", req.query, " ", req.arg("a") ?? String(""), " ", t, " ", p == req.path and ?p[1..] == ?req.path[1..], " ", keys.has(?req.path), " ", first, " ", req.body.len, last, "\n"))
+    http.text(String(req.method, " ", p, " ", req.query, " ", req.arg("a") ?? String(""), " ", t, " ", p == req.path and ?p[1..] == ?req.path[1..], " ", keys.contains(?req.path), " ", first, " ", req.body.len, last, "\n"))
 
   fun run(l: net.Listener, seen: *shared.Map[String, String]) -> Int!
     http.serve(<l, |+seen, req| route(req, +seen))!
     0
 
-  seen = shared.Map[String, String].new()
+  seen = *shared.Map[String, String]()
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l, +seen)&
   c = net.connect(String("127.0.0.1:", port))!
   big = String()
   for 0..6000
-    !big.add("x")
+    !big.append("x")
   body = String()
   for 0..20000
-    !body.add("b")
+    !body.append("b")
   chunks = String()
   for 0..20
-    !chunks.add("3e8\r\n")
+    !chunks.append("3e8\r\n")
     for 0..1000
-      !chunks.add("c")
-    !chunks.add("\r\n")
+      !chunks.append("c")
+    !chunks.append("\r\n")
   (!c).write(String("GET /one?a=1&b=2 HTTP/1.1\r\nHost: x\r\nX-Tag:  tag-1 \r\n\r\nPOST /two HTTP/1.1\r\nHost: x\r\nX-Big: ", big, "\r\nContent-Length: 20000\r\n\r\n", body))!
   (!c).write(String("POST /four HTTP/1.1\r\nHost: x\r\nX-Big: ", big, "\r\nTransfer-Encoding: chunked\r\n\r\n", chunks, "0\r\n\r\n"))!
   (!c).write("GET /three?a=3 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")!
@@ -271,9 +271,9 @@ test "http responses", seeds: 20, '''
     http.serve(<l, |req|
       match req.path
         "/ok" => http.text(String("moved ", req.path))
-        "/png" => http.Response(status: 201, type: kind_of("a.png"), body: String("png"))
-        "/ico" => http.Response(status: 200, type: .other("image/x-icon"), body: String("ico"))
-        "/none" => http.Response(status: 204, type: .other(""), body: String())
+        "/png" => http.Response(status: 201, content_type: kind_of("a.png"), body: String("png"))
+        "/ico" => http.Response(status: 200, content_type: .other("image/x-icon"), body: String("ico"))
+        "/none" => http.Response(status: 204, content_type: .other(""), body: String())
         _ => http.json("{\"a\":1}")
     )!
     0
@@ -294,7 +294,7 @@ test "http responses", seeds: 20, '''
     String(?got[9..12], " ", kind, " ", ?got[at..])
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   for p in ["/ok", "/png", "/ico", "/none", "/j"]
     print(get(port, p)!)
@@ -340,11 +340,11 @@ test "http content types", seeds: 20, '''
       _ => .other("application/x-thing; v=1")
 
   fun run(l: net.Listener) -> Int!
-    http.serve(<l, |req| http.Response(status: 200, type: type_of(?req.path[1..]), body: String()))!
+    http.serve(<l, |req| http.Response(status: 200, content_type: type_of(?req.path[1..]), body: String()))!
     0
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   for name in ["text", "html", "json", "css", "js", "csv", "xml", "svg", "png", "jpeg", "gif", "webp", "pdf", "wasm", "bytes", "other"]
     c = net.connect(String("127.0.0.1:", port))!
@@ -372,23 +372,22 @@ test "http answers 500 for what it cannot send", seeds: 20, '''
   # and is followed by the final one, and a status below 100 is none: each
   # is answered 500, as is a type whose text holds a CR, LF, or NUL, which
   # no header line may hold.
-  use std.text
 
   fun route(req: ?http.Request) -> http.Response
     if req.path.starts_with("/s/")
-      code = text.parse_int(?req.path[3..]) catch 0
+      code = Int.parse(?req.path[3..]) catch 0
       return http.status(code, String("s", code))
     match req.path
-      "/cr" => http.Response(status: 200, type: .other("text/html\rSet-Cookie: x=1"), body: String("cr"))
-      "/lf" => http.Response(status: 200, type: .other("text/html\nSet-Cookie: x=1"), body: String("lf"))
-      _ => http.Response(status: 200, type: .other("a\x00b"), body: String("nul"))
+      "/cr" => http.Response(status: 200, content_type: .other("text/html\rSet-Cookie: x=1"), body: String("cr"))
+      "/lf" => http.Response(status: 200, content_type: .other("text/html\nSet-Cookie: x=1"), body: String("lf"))
+      _ => http.Response(status: 200, content_type: .other("a\x00b"), body: String("nul"))
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req| route(req))!
     0
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   for path in ["/s/100", "/s/101", "/s/199", "/s/0", "/s/200", "/cr", "/lf", "/nul"]
     c = net.connect(String("127.0.0.1:", port))!
@@ -482,15 +481,14 @@ test "http answers byte for byte", seeds: 20, '''
   # 304, which carry no length and no body, an empty type, a 500,
   # keep-alive and close on HTTP/1.1 and 1.0, where an HTTP/1.0 client
   # that asked to keep the connection is told it is kept, 413, and 417.
-  use std.text
 
   fun route(req: ?http.Request) -> http.Response
     if req.path.starts_with("/s/")
-      code = text.parse_int(?req.path[3..]) catch 0
+      code = Int.parse(?req.path[3..]) catch 0
       return http.status(code, String("s", code))
     match req.path
       "/j" => http.json("{}")
-      "/e" => http.Response(status: 200, type: .other(""), body: String("e"))
+      "/e" => http.Response(status: 200, content_type: .other(""), body: String("e"))
       "/boom" => http.text(String([1][req.path.len]))
       _ => http.text(String(req.path, ":", req.body))
 
@@ -511,7 +509,7 @@ test "http answers byte for byte", seeds: 20, '''
       print(`[{piece}]`)
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   show(port, "GET /s/200 HTTP/1.1\r\nHost: x\r\n\r\nHEAD /s/201 HTTP/1.1\r\nHost: x\r\n\r\nGET /s/599 HTTP/1.1\r\nHost: x\r\n\r\nGET /s/204 HTTP/1.1\r\nHost: x\r\n\r\nGET /s/304 HTTP/1.1\r\nHost: x\r\n\r\nGET /s/999 HTTP/1.1\r\nHost: x\r\n\r\nGET /j HTTP/1.1\r\nHost: x\r\n\r\nGET /e HTTP/1.1\r\nHost: x\r\n\r\nPOST /p HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\nhiGET /boom HTTP/1.1\r\nHost: x\r\n\r\nGET /s/404 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")!
   show(port, "GET /old HTTP/1.0\r\n\r\n")!
@@ -560,12 +558,12 @@ test "http host and connect", seeds: 20, '''
     out = String()
     for piece in ?got.split("\r\n")
       if piece.len > 0 and not piece.starts_with("content-")
-        !out.add("[", piece.trim(), "]")
+        !out.append("[", piece.trim(), "]")
     out
 
   hits = *Cell(0)
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l, +hits)&
   next = "GET /next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
   print(answers(port, String("GET /a HTTP/1.1\r\n\r\n", next))!)
@@ -596,9 +594,9 @@ test "http headers", seeds: 20, '''
     got = String(req.path, " ")
     for i, name in each
       if i > 0
-        !got.add("|")
-      !got.add(req.header(name) ?? String("-"))
-    !got.add(" kept ", copy.header("X-One") ?? String("-"), "\n")
+        !got.append("|")
+      !got.append(req.header(name) ?? String("-"))
+    !got.append(" kept ", copy.header("X-One") ?? String("-"), "\n")
     http.text(<got)
 
   fun run(l: net.Listener) -> Int!
@@ -606,12 +604,12 @@ test "http headers", seeds: 20, '''
     0
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   c = net.connect(String("127.0.0.1:", port))!
   many = String()
   for i in 0..80
-    !many.add("H", i, ": h", i, "\r\n")
+    !many.append("H", i, ": h", i, "\r\n")
   (!c).write(String("GET /a HTTP/1.1\r\nHost: x\r\nX-One:  v1 \r\nx-two:b:c\r\nDUP: first\r\ndup: second\r\nH70: h70\r\n\r\n"))!
   (!c).write("GET /b HTTP/1.1\r\nHost: x\r\n\r\n")!
   (!c).write(String("GET /c HTTP/1.1\r\nHost: x\r\n", many, "Connection: close\r\n\r\n"))!
@@ -645,7 +643,7 @@ test "http expect continue", seeds: 20, '''
         return
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   c = net.connect(String("127.0.0.1:", port))!
   (!c).write("POST /e HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nExpect: 100-Continue\r\n\r\n")!
@@ -695,7 +693,7 @@ test "http body limit", seeds: 20, '''
     String(?got[9..12], " ", body.len - "content too large\n".len)
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   print(send(port, "POST /big HTTP/1.1\r\nHost: x\r\nContent-Length: 16777217\r\n\r\nabc")!)
   print(send(port, "PUT /big HTTP/1.1\r\nHost: x\r\nContent-Length: 99999999\r\nExpect: 100-continue\r\n\r\n")!)

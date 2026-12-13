@@ -499,7 +499,7 @@ fail "t1-pv", "cannot change `v` while an earlier argument's read of it is still
 
 bomb "t1-r0", "random: empty range 3..3", prints: "16294208416658607535"
   r = random.Random.new(0)
-  print((!r).next())
+  print((!r).u64())
   !r.int(3, 3)
 
 test "t1-r1", "[1073, 1021, 1069, 1014, 987, 982, 992, 961, 892, 1009]"
@@ -521,7 +521,7 @@ test "t1-rn", '''
   true
 '''
   r = random.Random.new(42)
-  print((!r).next(), (!r).next())
+  print((!r).u64(), (!r).u64())
   print((!r).int(0, 10), (!r).int(-5, 5), (!r).float())
   a = [1, 2, 3, 4, 5, 6]
   !r.shuffle(!a)
@@ -543,26 +543,26 @@ fail "t1-vi", "cannot change `v` while an earlier argument's read of it is still
       print("drop", @n)
 
   v: List[Int] = List()
-  !v.insert(0, 3)
-  !v.insert(0, 1)
-  !v.insert(2, 5)
-  !v.insert(1, 2)
-  print(v, (!v).remove(0), v)
+  !v.insert_at(0, 3)
+  !v.insert_at(0, 1)
+  !v.insert_at(2, 5)
+  !v.insert_at(1, 2)
+  print(v, (!v).remove_at(0), v)
   bs: List[*B] = List()
   !bs.push(*B(n: 1))
-  !bs.insert(0, *B(n: 2))
+  !bs.insert_at(0, *B(n: 2))
   b = *B(n: 3)
-  !bs.insert(1, <b)
-  r = (!bs).remove(1)
+  !bs.insert_at(1, <b)
+  r = (!bs).remove_at(1)
   print("removed", r.n, bs.len)
   xs: List[^B] = List()
-  !xs.insert(0, ^B(n: 9))
-  y = (!xs).remove(0)
+  !xs.insert_at(0, ^B(n: 9))
+  y = (!xs).remove_at(0)
   print(y.n)
 
 bomb "t1-vq", "index out of bounds"
   v: List[Int] = List()
-  x = (!v).remove(0)
+  x = (!v).remove_at(0)
   print(x)
 
 test "take-p3", '''

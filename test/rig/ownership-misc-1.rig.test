@@ -918,7 +918,7 @@ test "as read write view value", release: true, '''
     print(t.len, t[1..])
   if !o as w
     w.n = 9
-    !w.t.add("!")
+    !w.t.append("!")
   print(p.t, p.n)
 
 fail "as temp header cell copy", "14:6: a value of `Counter` holds a Cell, so it lives only behind a shared handle"
@@ -1428,7 +1428,7 @@ fail "assign through call stores view", "15:1: cannot change `t` while a read vi
   !v.push(H(s: "a"))
   t = String("b")
   slot(!v, 0) = H(s: ?t)
-  !t.add("c")
+  !t.append("c")
   print(v[0].s)
 
 test "assign through returned view", '''
@@ -2041,7 +2041,7 @@ fail "box member views", "15:4: cannot drop `b` while a read view of `b.t` is st
   sub c()
     bt = ^String("hi")
     s = first(?bt)
-    !bt.add("!")
+    !bt.append("!")
     print(s)
 
   sub d()
@@ -2685,7 +2685,7 @@ test "builtin result does not view self", '''
   !c.set(*|| print("five"))
   h()
 
-fail "call argument writes place", "24:25: cannot change `v` while a write view of it is still in use", "25:15: cannot change `v` while a write view of it is still in use", "26:19: cannot change `v` while a write view of it is still in use", "27:20: cannot change `v` while a write view of it is still in use", "29:25: cannot change `b` while a write view of `b.xs` is still in use", errors: 5
+fail "call argument writes place", "24:25: cannot change `v` while a write view of it is still in use", "25:15: cannot change `v` while a write view of it is still in use", "26:19: cannot change `v` while a write view of it is still in use", "27:25: cannot change `v` while a write view of it is still in use", "29:25: cannot change `b` while a write view of `b.xs` is still in use", errors: 5
   # A call whose place argument (a write view, or a self) is taken
   # before its later arguments run: a later argument cannot make a write
   # view of the place's root, as Rust's two-phase views also forbid.
@@ -2712,7 +2712,7 @@ fail "call argument writes place", "24:25: cannot change `v` while a write view 
   old = swap(!v[0], grow(!v))
   !v.push(grow(!v))
   !v[..].fill(grow(!v))
-  !v[..2].copy(pair(!v))
+  !v[..2].copy_from(pair(!v))
   b = B(xs: List())
   xs = swap(!b.xs, renew(!b))
   print(old, v, xs)
@@ -3322,7 +3322,7 @@ test "clone reads operand", '''
   w = +(t if c else u)
   print(w, (+(u if c else t)).len)
   p = +String("made")
-  !p.add("!")
+  !p.append("!")
   print(p, t, u)
 
 test "clone shared field", '''
@@ -3585,7 +3585,7 @@ fail "coalesce view value keeps views", "12:1: cannot change `s` while a read vi
   hs = Map[String, H]()
   !hs.put(String("a"), H(s: ?s))
   h = hs.get("a") ?? H(s: "none")
-  !s.add("!")
+  !s.append("!")
   print(h.s)
 
 test "conditional move no later use", '''
@@ -3814,7 +3814,7 @@ test "copies clone capture", '''
   print(f(), v.len)
   t = String("hi")
   g = |+t| t.len
-  !t.add("!")
+  !t.append("!")
   print(g(), t)
   r = ?t
   k = |+r| r.len
@@ -3956,7 +3956,7 @@ test "copies fill read views", '''
   !a.fill(?m)
   print(a[0], a[2])
   b = [?n, ?n]
-  !a[..2].copy(?b[..])
+  !a[..2].copy_from(?b[..])
   print(a)
   n = 5
   m = 6
@@ -3964,7 +3964,7 @@ test "copies fill read views", '''
   t = String("abc")
   s = [2 of ?t[..2]]
   print(s[1])
-  !t.add("d")
+  !t.append("d")
   print(t)
   k = 4
   print(twice(?k)[1])
@@ -3973,7 +3973,7 @@ test "copies fill read views", '''
   r = 3
   c = [?p, ?p]
   d = [?q, ?q]
-  !c.copy(?d[..])
+  !c.copy_from(?d[..])
   d[0] = ?r
   print(c, d)
 
@@ -4129,7 +4129,7 @@ fail "copies keep views", "22:3: cannot reassign `n` while a read view of it is 
     m = 2
     a = [3 of ?n]
     b = [?m, ?m]
-    !a[..2].copy(?b[..])
+    !a[..2].copy_from(?b[..])
     m = 7
     print(a[0])
 
@@ -4447,7 +4447,7 @@ fail "equal condition operand read then written", "10:15: cannot change `a` whil
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   a = String("a")
@@ -4465,7 +4465,7 @@ fail "equal operand read then moved", "12:19: cannot move `a` while the left ope
 
   a = String("a")
   for _ in 0..10
-    !a.add("abcdefgh")
+    !a.append("abcdefgh")
   print(a == renew(<a))
 
 fail "equal operand read then written", "11:18: cannot change `a` while the left operand's read of it is still in use", errors: 1
@@ -4475,7 +4475,7 @@ fail "equal operand read then written", "11:18: cannot change `a` while the left
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   a = String("a")
@@ -4488,7 +4488,7 @@ fail "equal optional operand read then written", "11:19: cannot change `a` while
   fun grow2(o: !String?) -> String?
     if !o as t
       for _ in 0..100
-        !t.add("abcdefgh")
+        !t.append("abcdefgh")
     String("x")
 
   a: String? = String("a")
@@ -4503,7 +4503,7 @@ fail "equal struct operand read then written", "13:19: cannot change `q` while t
 
   fun growq(q: !Q) -> Q
     for _ in 0..100
-      !q.t.add("abcdefgh")
+      !q.t.append("abcdefgh")
     Q(t: String("x"))
 
   q = Q(t: String("a"))
@@ -4515,7 +4515,7 @@ fail "equal write view operand read then written", "10:14: cannot change `w` whi
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   fun same(w: !String) -> Bool
@@ -5255,7 +5255,7 @@ test "if as move binding", '''
     print("after eat")
   print("end")
 
-fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix\")` outlives its statement", "21:14: a view of the temporary `String(\"q,r\")` outlives its statement", "23:14: a view of the temporary `String(\"s,t\")` outlives its statement", "27:9: a view of the temporary `mk()` outlives its statement", "31:19: a view of the temporary `String(\"u,w\")` outlives its statement", errors: 5
+fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix\")` outlives its statement", "21:4: a view of the temporary `String(\"q,r\")` outlives its statement", "23:4: a view of the temporary `String(\"s,t\")` outlives its statement", "27:9: a view of the temporary `mk()` outlives its statement", "31:9: a view of the temporary `String(\"u,w\")` outlives its statement", errors: 5
   # The temporaries of an `if` header live through the `if`, and no
   # longer: a view of one the body leaves in a binding, a List, or through
   # a view outlives them.
@@ -5276,21 +5276,21 @@ fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix
   if text.strip_prefix(?String("pre-fix"), "pre-") as rest
     o = rest
   v: List[?String] = List()
-  if text.cut(?String("q,r"), ",") as kv
-    !v.push(kv.before)
-  if text.cut(?String("s,t"), ",") as kv and kv.before.len > 0
-    o = kv.after
+  if String("q,r").split_once(",") as before, after and after.len > 0
+    !v.push(before)
+  if String("s,t").split_once(",") as before, after and before.len > 0
+    o = after
   keep: List[Int] = List()
   p = ?keep
   if idp(?mk()) as r
     p = r
   if false
     print("x")
-  else if text.cut(?String("u,w"), ",") as kv
-    o = kv.before
+  else if String("u,w").split_once(",") as before, after and after.len > 0
+    o = before
   print(o, v, p)
 
-fail "if value header view escapes", "10:29: a view of the temporary `String(\"pre-fix\")` outlives its statement", "17:27: a view of the temporary `String(\"pre-fix\")` outlives its statement", "22:20: a view of the temporary `String(\"k=v\")` outlives its statement", "29:19: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 4
+fail "if value header view escapes", "10:29: a view of the temporary `String(\"pre-fix\")` outlives its statement", "17:27: a view of the temporary `String(\"pre-fix\")` outlives its statement", "22:10: a view of the temporary `String(\"k=v\")` outlives its statement", "29:9: a view of the temporary `String(\"k=v\")` outlives its statement", errors: 4
   # An `if` used as a value keeps its header's temporaries to the end of
   # its statement: a view of one that the value carries into a binding or
   # a field outlives them.
@@ -5312,15 +5312,15 @@ fail "if value header view escapes", "10:29: a view of the temporary `String(\"p
   else
     "q"
   h = H(s: "x")
-  h.s = if text.cut(?String("k=v"), "=") as kv
-    kv.after
+  h.s = if String("k=v").split_once("=") as before, after and before.len > 0
+    after
   else
     "none"
   q: ?String = "a"
   q = if false
     "b"
-  else if text.cut(?String("k=v"), "=") as kv
-    kv.before
+  else if String("k=v").split_once("=") as before, after and after.len > 0
+    before
   else
     "c"
   print(o, h.s, q, g())
@@ -5614,7 +5614,7 @@ fail "implicit views keep their places", "26:4: cannot drop `b` while a read vie
   sub three()
     t = String("a")
     s = keep_t(?t)
-    !t.add("b")
+    !t.append("b")
     print(s)
 
   sub four()
@@ -7190,7 +7190,7 @@ fail "list filled views", "7:1: cannot change `s` while a read view of it is sti
   s = String("abc")
   a = [1, 2, 3]
   vs = List.filled(2, ?s)
-  !s.add("d")
+  !s.append("d")
   rs: List[[]Int] = List()
   !rs.resize(3, ?a[..2])
   a[0] = 5
@@ -7211,7 +7211,7 @@ test "list filled views end", '''
   !rs.resize(2, ?a[..2])
   !rs.resize(1, ?a[1..])
   print(vs, rs)
-  !s.add("d")
+  !s.append("d")
   a[0] = 5
   print(s, a)
 
@@ -7233,7 +7233,7 @@ fail "list keep while viewed", "8:1: cannot change `v` while a read view of it i
   !v.push(1)
   !v.push(2)
   s = ?v[..]
-  !v.keep(1)
+  !v.truncate(1)
   print(s)
 
 test "view ends at last use", '''
@@ -8259,11 +8259,11 @@ test "operand read order", '''
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("ab")
+      !t.append("ab")
     String("x")
 
   fun growi(t: !String) -> Int
-    !t.add("ab")
+    !t.append("ab")
     t.len
 
   fun look(p: ?P) -> Int
@@ -8459,7 +8459,7 @@ fail "owned closure call stores arg", "11:1: cannot change `t` while a read view
   h = H(s: "a")
   t = String("x")
   put(!h, ?t)
-  !t.add("y")
+  !t.append("y")
   print(h.s)
 
 fail "owned closure callee writes self", "14:12: cannot change `@` while the callee's read of `@hook` is still in use", "14:5: clone the handle first: `f = +@hook`, then `f(!@)`", "17:16: cannot change `@` while the callee's read of `@hooks` is still in use", "17:5: clone the handle first: `f = +@hooks[0]`, then `f(!@)`", "21:8: cannot change `@` while a read view of `@hook` is still in use", "25:10: cannot change `@` while a read view of `@opt` is still in use", "32:12: cannot change `@` while the callee's read of `@hook` is still in use", "32:5: clone the handle first: `f = +@hook`, then `f(!@, x)`", "35:11: cannot change `b` while the callee's read of `b.hook` is still in use", "39:11: cannot change `w` while the callee's read of `w.hook` is still in use", errors: 7
@@ -8636,7 +8636,7 @@ fail "payload by name", "20:21: cannot move `a` out of `x`: `match x` reads `x`"
     print(b.n)
 
   fun bump(t: !String) -> Bool
-    !t.add("!")
+    !t.append("!")
     true
 
   x: Bag = .two(a: *B(n: 1), t: String("x"))
@@ -9580,7 +9580,7 @@ test "repoint releases old view", '''
       w = !b
     else
       w = !a
-    !w.add("x")
+    !w.append("x")
   print(a, b)
   v: List[String] = List()
   !v.push(String("p"))
@@ -9589,7 +9589,7 @@ test "repoint releases old view", '''
   u = !m
   for i in 0..v.len
     u = !v[i]
-    !u.add("!")
+    !u.append("!")
   print(v, m)
   c = String("c")
   d = String("d")
@@ -9598,7 +9598,7 @@ test "repoint releases old view", '''
   z = match k
     1 => !c
     _ => !d
-  !z.add("!")
+  !z.append("!")
   print(c, d)
 
 fail "repointed view outlived", "`n` is dropped here, at the end of its scope, while a read view of it is still in use", "14:10: a read view of `n` is made here", "`o` is dropped here, at the end of its scope, while a write view of it is still in use", "15:8: a write view of `o` is made here"
@@ -10488,7 +10488,7 @@ fail "string copies keep text", "13:1: cannot change `t` while a read view of it
   !v.push(?t[..])
   s = first(?v)
   <v
-  !t.add("more")
+  !t.append("more")
   print(s)
   o: ?String = "x"
   if true
@@ -10614,7 +10614,7 @@ test "string view iterators", '''
   print((!more).next() ?? "?", (!more).next() ?? "?", (!more).next() ?? "?", (!more).next() ?? "done")
   c = cut(?t, "\n") ?? Cut(before: "", after: "")
   print(c.before.len, c.after)
-  !t.add("!")
+  !t.append("!")
   s = view(!t)
   print(t.len, s.len, s[..3])
 
@@ -10650,11 +10650,11 @@ fail "string view results", "32:1: cannot change `t` while a read view of it is 
 
   t = String("abc")
   a = trim(?t)
-  !t.add("x")
+  !t.append("x")
   b = strip(?t)
-  !t.add("y")
+  !t.append("y")
   c = cut(?t)
-  !t.add("z")
+  !t.append("z")
   it = split(?t)
   d = (!it).next()
   <it
@@ -10672,7 +10672,7 @@ fail "string view stores", "18:2: cannot drop `t` while a read view of it is sti
   t = String("ab")
   a: [2]?String = ["x", "y"]
   b = [?t[..1], ?t[1..]]
-  !a.copy(?b[..])
+  !a.copy_from(?b[..])
   c: [2]?String = ["x", "y"]
   !c.fill(?t[..1])
   d: [1]?String = ["x"]

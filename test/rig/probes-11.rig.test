@@ -990,7 +990,7 @@ test "q2-ok", '''
 test "r3-kinds-b-t01 text kinds", "ab abc x"
   t = String("ab")
   u = +t
-  !u.add("c")
+  !u.append("c")
   b = ^String("x")
   print(t, u, ?b)
 
@@ -1022,7 +1022,7 @@ fail "r3-kinds-b-t06 struct string copy", "cannot change `t` while a read view o
   t = String("hello")
   a = Tag(s: ?t[..])
   b = a
-  !t.add("!")
+  !t.append("!")
   print(a, b)
 
 test "r3-kinds-b-t07 box clone", "x"
@@ -1098,10 +1098,10 @@ test "r3-kinds-n16b as take rng then write", '''
   o: G? = G(r: random.Random.new(1), n: 0)
   if <o as g
     g.n = 4
-    print((!g.r).next() != 0, g.n)
+    print((!g.r).u64() != 0, g.n)
   p: random.Random? = random.Random.new(1)
   if <p as r
-    print((!r).next() != 0)
+    print((!r).u64() != 0)
 
 test "r3-or-arm-unsound", '''
   1
@@ -1411,7 +1411,7 @@ fail "r3-or-carry-match string payload text changed", "cannot change `t` while a
   match ?h
     .has(s) =>
       h = .no
-      !t.add("x")
+      !t.append("x")
       print(s)
     .no => print("no")
 
@@ -1517,7 +1517,7 @@ fail "r3-or-carry-result string text changed", "cannot change `t` while a read v
   a = [1, 2]
   p = P(src: ?t, toks: ?a[..])
   s = ?p.head()
-  !t.add("x")
+  !t.append("x")
   print(s)
 
 test "r3-or-carry-slice field holder write after", "1 1"
@@ -1605,7 +1605,7 @@ fail "r3-or-carry-string field text changed", "cannot change `t` while a read vi
   t = String("abc")
   p = P(src: ?t, pos: 0)
   a = (!p).word()
-  !t.add("d")
+  !t.append("d")
   print(a)
 
 test "r3-or-carry-string field through write self", "a 5"

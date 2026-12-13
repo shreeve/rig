@@ -96,8 +96,8 @@ test "zone hashing follows equality", '''
   look = [datetime.TimeZone.named("Asia/Calcutta"), datetime.TimeZone.named("America/Denver"), datetime.TimeZone.named("Africa/Accra"), datetime.TimeZone.named("Etc/UTC"), datetime.TimeZone.fixed(hours: 0), datetime.TimeZone.fixed(hours: -7)]
   line = String()
   for z in look
-    !line.add(" ") if line.len > 0
-    !line.add(m.get(z) ?? "none")
+    !line.append(" ") if line.len > 0
+    !line.append(m.get(z) ?? "none")
   print(line)
   # Two spellings of a zone, and its fixed twin, keyed apart where they
   # differ.
@@ -136,8 +136,8 @@ test "parse of a zone's name gives the zone back", "Asia/Calcutta -07:00 UTC Etc
   line = String()
   for z in [datetime.TimeZone.named("Asia/Calcutta"), datetime.TimeZone.fixed(hours: -7), datetime.TimeZone.utc, datetime.TimeZone.named("Etc/UTC"), datetime.TimeZone.fixed(hours: 5, minutes: 45)]
     back = datetime.TimeZone.parse(z.name())!
-    !line.add(" ") if line.len > 0
-    !line.add(back.name() if back == z else String("differs"))
+    !line.append(" ") if line.len > 0
+    !line.append(back.name() if back == z else String("differs"))
   print(line)
 
 test "offsets in the US: spring forward and fall back", '''
@@ -200,13 +200,13 @@ test "offset_at is total: the first and last instants in zones east and west, a 
   zones = [datetime.TimeZone.named("Etc/GMT+1"), datetime.TimeZone.named("Pacific/Niue"), datetime.TimeZone.named("Asia/Tokyo"), datetime.TimeZone.named("Pacific/Kiritimati"), datetime.TimeZone.fixed(hours: 25, minutes: 59)]
   lo = String()
   for z in zones
-    !lo.add(" ") if lo.len > 0
-    !lo.add(`{z.offset_at(datetime.Timestamp.min)}`)
+    !lo.append(" ") if lo.len > 0
+    !lo.append(`{z.offset_at(datetime.Timestamp.min)}`)
   print(lo)
   hi = String()
   for z in [datetime.TimeZone.named("America/Denver"), datetime.TimeZone.named("Pacific/Niue"), datetime.TimeZone.named("Asia/Tokyo"), datetime.TimeZone.named("Pacific/Kiritimati"), datetime.TimeZone.fixed(hours: 25, minutes: 59)]
-    !hi.add(" ") if hi.len > 0
-    !hi.add(`{z.offset_at(datetime.Timestamp.max)}`)
+    !hi.append(" ") if hi.len > 0
+    !hi.append(`{z.offset_at(datetime.Timestamp.max)}`)
   print(hi)
 
 test "zone_names and tzdb_version", '''

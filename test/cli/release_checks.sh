@@ -41,7 +41,7 @@ fun rt(n: Int) -> Int
 sub main()
   a = [1, 2, 3]
   b = [4, 5, 6]
-  !a.copy(?b[..rt(2)])
+  !a.copy_from(?b[..rt(2)])
 EOF
 out=$(RIG_NO_CRASH_REPORT=1 rig run --release copy.rig 2>&1); rc=$?
 expect_has "$out" "copy between slices of different lengths" "release build copy check"
