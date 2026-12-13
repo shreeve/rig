@@ -196,11 +196,16 @@ pub fn copiedElem(self: *const Checker, callee: Sexp) ?TypeId {
 }
 
 /// A call of a built-in element method whose elements hold no
-/// view: it stores none of its arguments' views.
+/// view: it stores none of its arguments' views. An element of a
+/// type parameter's type carries no loan in a generic body, but an
+/// instance's may hold a view, so what reaches one is stored there
+/// (`genericStoreIn`).
+/// A `swap` only reorders the elements its self holds.
 pub fn storesNothing(self: *const Checker, callee: Sexp) bool {
     const ctx = self.sema;
     const ec = ctx.elemCallOf(callee) orelse return false;
-    return !types.mayCarryLoan(self, ec.elem);
+    if (ec.op == .swap) return true;
+    return !types.mayCarryLoan(self, ec.elem) and !generic.genericType(self, ec.elem);
 }
 
 /// A view of a value that copies and carries no loan (`k` with
@@ -317,6 +322,22 @@ pub fn placeDepth(self: *const Checker, target: Sexp, writes_through: bool) u32 
 /// the write loans held on the way), which are the way in, not views
 /// stored.
 pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []const VarId, via: ?[]const u8, deeper: bool, views: []const Loan) Error!void {
+    // A closure's captured write view (`|!d|`) takes a store as the
+    // place it views, whatever writes it, a method called on it
+    // (`!d.copy(s)`) as an assignment (`d[0] = x`) does: what its
+    // captures view the closure's making already stored there, and
+    // only the closure's own values are refused (`storeThroughCapture`).
+    const cap = self.vars.items[id];
+    if (self.func.in_closure and cap.kind == .capture and cap.ref == .write) {
+        // The capture's own view and the views the store goes through
+        // are the way in, not views stored.
+        var stored: std.ArrayList(Loan) = .empty;
+        for (v_in.loans) |l| {
+            if (l.root == id or std.mem.findScalar(VarId, through, l.root) != null or containsLoan(views, l)) continue;
+            try stored.append(self.arena(), l);
+        }
+        return transfer.storeThroughCapture(self, cap, pos, .{ .loans = stored.items });
+    }
     if (try selfViewIn(self, id, v_in.loans, views, through)) |l| return notes.reportSelfView(self, id, l, views, pos, via);
     // A value that holds only Strings keeps only what leads to a String.
     // What lands in a value that holds only Strings needs only what
@@ -334,7 +355,8 @@ pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []
         // The caller accounts for views it passed in; only views
         // of this function's own values cannot be stored. Nothing
         // viewed may be stored in a module-level binding.
-        for (out.items) |l| if (isLocalLoan(self, l) or self.isGlobal(id)) {
+        for (out.items) |l| if (isLocalLoan(self, l) or self.isGlobal(id) or enclosingLoan(self, id, l)) {
+            if (!isLocalLoan(self, l) and !self.isGlobal(id)) return notes.reportEnclosingStore(self, pos, l, c.name);
             const name = self.vars.items[l.root].name;
             if (self.vars.items[l.root].erased_of.len > 0) {
                 try notes.reportErasedCopy(self, l, self.vars.items[l.root]);
@@ -382,6 +404,18 @@ pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []
 pub fn callerOwns(self: *const Checker, id: VarId) bool {
     const v = self.vars.items[id];
     return v.kind == .param and (v.ref != .none or types.carriesWriteView(self, v.ty));
+}
+
+/// Whether loan `l`, stored in var `id`, is on a value of a function
+/// enclosing the closure being checked, where `id` is one of the
+/// closure's own parameters. The closure's caller gave it `id`, and
+/// knows nothing of the enclosing function's values: a call of the
+/// closure passes on only the views its arguments carry (Core
+/// sentence 7), so such a loan is not kept there, as one on the
+/// closure's own values is not.
+pub fn enclosingLoan(self: *const Checker, id: VarId, l: Loan) bool {
+    if (!self.func.in_closure or id < self.func.closure_base) return false;
+    return l.root < self.func.closure_base and !self.isGlobal(l.root);
 }
 
 /// A loan on a value owned by the current function (as opposed to one

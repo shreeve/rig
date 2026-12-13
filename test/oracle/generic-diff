@@ -1,0 +1,8 @@
+# tools/generic-diff.py: a generic body test/rig accepts whose copy at a
+# view instance (`?String`, or an object holding one) is refused, a line
+# each: `<program> <copy> <why>`, the program by its path under the
+# cases' tree ($RIG_TESTS). Each is the concrete check being stricter
+# than the instance needs, never a view the generic body loses; a listed
+# copy that is no longer flagged fails the check, so the list stays exact.
+behavior/ownership/last_generic_comparison_then_a_store_of_a_type_parameter's_value.rig Multi__S concrete: `(!values).remove(at)` through a write view of `@m`'s list is taken to store a view of `@m` in `@`; a removal stores nothing
+reject/ownership/owned_closure_generic_view_keeps_its_place.rig H__S concrete: a call of an owned closure in a field is taken to return a view of `@`; an owned closure holds no view (it captures none), so its result views only its arguments

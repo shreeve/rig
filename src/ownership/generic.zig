@@ -476,12 +476,23 @@ pub fn walkItemInstances(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, 
 // Generic types: what a type parameter may hold
 // -----------------------------------------------------------------------------
 
-/// Whether a value of `ty` reaches the associated type a walk as an
-/// instance judges (`item`, `walkItemInstances`).
+/// Whether a value of `ty` is judged as a read view of anything
+/// (`types.mayCarryLoan`, `origins.viewsOnlyRead`, `origins.mayOwnView`):
+/// one that reaches the associated type a walk as an instance judges
+/// (`item`, `walkItemInstances`), or, in a closure body, a value of a
+/// type parameter's type that may hold a view in an instance
+/// (`sema.holdsUnownedParam`). A closure body is checked as the
+/// instance whose type parameters are read views, as a `?String` is:
+/// what reaches such a value is tracked in it as any view's loans are,
+/// through locals, containers, loops, and calls, so a closure keeps no
+/// view of an enclosing value where its caller cannot see it
+/// (`origins.enclosingLoan`).
 pub fn holdsItem(self: *const Checker, ty: ?TypeId) bool {
-    const it = self.item orelse return false;
     const ctx = self.sema;
-    return sema.reachesTypeVar(ctx, ty orelse return false, it);
+    const t = ty orelse return false;
+    if (self.func.in_closure and sema.holdsUnownedParam(ctx, t)) return true;
+    const it = self.item orelse return false;
+    return sema.reachesTypeVar(ctx, t, it);
 }
 
 /// Note the associated types a value of `ty`, a call's result,
@@ -531,7 +542,14 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
         try notes.err(self, pos, "cannot let this call store a view of `{s}` in `{s}`, a `{s}`: a generic body tracks no view a value of a type parameter holds", .{ self.vars.items[l.root].name, c.name, shown });
         return;
     };
-    if (c.ref == .none) try heldStore(self, id, stored, false);
+    if (c.ref == .none) {
+        try heldStore(self, id, stored, false);
+        // What a value of the body's takes reaches a value of the type
+        // parameter's type in it, as a value of that type does
+        // (`taintGeneric`): a closure's capture stored in a captured
+        // local, or a call's argument.
+        taintLoans(self, stored.loans, id);
+    }
     for (self.flows.items[id].loans) |l| {
         if (l.kind == .write and l.root != id) try genericStoreIn(self, l.root, stored, pos, depth + 1);
     }
@@ -610,7 +628,14 @@ pub fn holdsGeneric(self: *const Checker, ty: ?TypeId) bool {
 /// returned or stored wherever such a value is (`checkOrigins`).
 pub fn taintGeneric(self: *Checker, ty: ?TypeId, v: Value) void {
     if (v.loans.len == 0 or !genericType(self, ty)) return;
-    for (v.loans) |l| if (origins.paramOf(self, l)) |i| {
+    taintLoans(self, v.loans, null);
+}
+
+/// The parameters `loans` are on, but for var `into`'s own, may be
+/// returned or stored wherever a value of a type parameter's type is
+/// (`taintGeneric`).
+fn taintLoans(self: *Checker, loans: []const Loan, into: ?VarId) void {
+    for (loans) |l| if (l.root != into) if (origins.paramOf(self, l)) |i| {
         self.func.generic |= sema.paramBit(i);
         if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
     };
