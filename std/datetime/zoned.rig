@@ -78,7 +78,7 @@ pub obj ZonedDateTime: Eq + Ord + Hash + Print
       k = key_annotation(text, k)!
     if k != text.len
       return Error.invalid
-    tz = TimeZone.utc()
+    tz = TimeZone.utc
     if zone_end > i
       tz = bracket_zone(text[i + 1..zone_end - 1])!
     else

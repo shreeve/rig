@@ -360,7 +360,12 @@ pub fn isConstant(self: *Checker, e: Sexp) Error!bool {
 /// holds, a variant, an error value, a limit, or a function.
 pub fn namesTypeConstant(self: *Checker, e: Sexp) Error!bool {
     const obj = ir.Member.object(e);
-    return (try numberType(self, obj)) != null or (try CallCheck.namedType(self, obj)) != null;
+    if ((try numberType(self, obj)) != null) return true;
+    const nt = (try CallCheck.namedType(self, obj)) orelse return false;
+    // An object's constant (`Point.origin`) is computed where it is read.
+    const members = nt.sym.fields orelse return true;
+    const i = (try sema.findMember(self.ctx, members, self.text(ir.Member.name(e)), .any)) orelse return true;
+    return !members[i].is_constant;
 }
 
 /// `m.name` of another module's function or constant.
@@ -1329,7 +1334,7 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     if (try CallCheck.moduleMember(self, obj, field, pos)) |ty| return ty;
     if (try numberType(self, obj)) |ty| return numberLimit(self, obj, ty, field, pos);
     if (try CallCheck.namedType(self, obj)) |nt| {
-        const ty = try CallCheck.typeMember(self, nt, field, pos);
+        const ty = try CallCheck.typeMember(self, e, nt, field, pos);
         if (nt.sym.flags.error_set and !self.isPoison(ty)) try self.ctx.record(.error_members, e, {});
         return ty;
     }
@@ -1355,10 +1360,12 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
 
 /// `U8.max`, `Int.min`, `F64.max`: the greatest or least value of a
 /// number type, a constant of it. A float's least is the most
-/// negative finite value.
+/// negative finite value. A float type's `nan` and `inf` are constants
+/// too: its NaN and its positive infinity.
 pub fn numberLimit(self: *Checker, obj: Sexp, ty: TypeId, field: []const u8, pos: u32) Error!TypeId {
     if (self.isPoison(ty)) return ty;
     if (std.mem.eql(u8, field, "min") or std.mem.eql(u8, field, "max")) return ty;
+    if (self.ctx.types.get(ty) == .float and (std.mem.eql(u8, field, "nan") or std.mem.eql(u8, field, "inf"))) return ty;
     // `Int.parse` uncalled: a function the prelude declares on the type.
     if (try CallCheck.builtinOwnerOfValue(self, ty)) |owner| if (try CallCheck.preludeMethodOf(self, owner, field)) |m| if (m.field.self_mode == .none) {
         try self.err(pos, "`{s}.{s}` is a function of the type, not a value: call it, `{s}.{s}(...)`, or write a closure that does", .{ CallCheck.sourceText(self, obj), field, CallCheck.sourceText(self, obj), field });

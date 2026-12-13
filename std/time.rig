@@ -64,11 +64,9 @@ pub obj Duration: Eq + Ord + Hash + Print
 
   # The shortest and the longest duration: -(2^63 - 1) seconds and
   # 999,999,999 nanoseconds, and that positive.
-  pub fun min() -> Duration
-    Duration(s: -MAX_S, nano: -999_999_999)
+  pub min = Duration(s: -MAX_S, nano: -999_999_999)
 
-  pub fun max() -> Duration
-    Duration(s: MAX_S, nano: 999_999_999)
+  pub max = Duration(s: MAX_S, nano: 999_999_999)
 
   # The duration `s` writes: ISO 8601, `PT1H30M` or `-PT1.5S`, or the
   # friendly form, as `print` writes it and as Jiff reads it: `1.5h`,

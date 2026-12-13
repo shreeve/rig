@@ -38,7 +38,7 @@ test "time add forms at each kind of call", '''
   # `Time.add` wraps past midnight, so it takes any duration, the
   # longest too, and cannot fail.
   t = datetime.Time.new(23, 0, 0)
-  print(t.add(hours: 2), t.add(1), datetime.Time.add(t, 0.5), datetime.Time.add(t, d: time.duration(hours: 2)), t.add(time.Duration.max()))
+  print(t.add(hours: 2), t.add(1), datetime.Time.add(t, 0.5), datetime.Time.add(t, d: time.duration(hours: 2)), t.add(time.Duration.max))
 
 test "with, round, and floor forms at each kind of call", '''
   2027-01-01 08:00:00 2026-11-17T00:00:00 2027-01-31

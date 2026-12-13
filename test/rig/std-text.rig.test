@@ -721,9 +721,9 @@ test "text parse", '''
   [ 007 ] 7
   [ 9223372036854775807 ] 9223372036854775807
   [ -9223372036854775808 ] -9223372036854775808
-  [ 9223372036854775808 ] ParseError.overflow
-  [ -9223372036854775809 ] ParseError.overflow
-  [ 99999999999999999999999 ] ParseError.overflow
+  [ 9223372036854775808 ] ParseError.range
+  [ -9223372036854775809 ] ParseError.range
+  [ 99999999999999999999999 ] ParseError.range
   [  ] ParseError.invalid
   [ + ] ParseError.invalid
   [ - ] ParseError.invalid
@@ -749,8 +749,8 @@ test "text parse", '''
   [ inf ] inf
   [ -Infinity ] -inf
   [ NaN ] nan
-  [ 1.8e308 ] ParseError.overflow
-  [ -1e400 ] ParseError.overflow
+  [ 1.8e308 ] ParseError.range
+  [ -1e400 ] ParseError.range
   [ 1e-400 ] 0.0
   [  ] ParseError.invalid
   [ . ] ParseError.invalid
@@ -824,8 +824,8 @@ test "text parse", '''
     n = Int.parse("12") catch |e|
       match e
         ParseError.invalid => -1
-        ParseError.overflow => -2
-    over = Int.parse("1x") catch |e| (0 if e == ParseError.overflow else 1)
+        ParseError.range => -2
+    over = Int.parse("1x") catch |e| (0 if e == ParseError.range else 1)
     print(n, over, Int.parse("  64\n".trim())!)
 
 test "parse_float rounds long and signed numbers near a tie exactly", '''
@@ -833,7 +833,7 @@ test "parse_float rounds long and signed numbers near a tie exactly", '''
   1
   9223372036854775808
   9218868437227405311
-  ParseError.overflow
+  ParseError.range
   4593560419847042655
   13830554455654793216
   19219681132044
@@ -891,7 +891,7 @@ test "text radix", '''
 
   fun overflows(s: ?String, base: Int) -> Bool
     Int.parse(s, base: base) catch |err|
-      return err == ParseError.overflow
+      return err == ParseError.range
     false
 
   print(Int.parse("ff", base: 16)!, Int.parse("-101", base: 2)!, Int.parse("zz", base: 36)!)

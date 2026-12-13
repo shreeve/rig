@@ -146,7 +146,7 @@ test "duration forms that fail", '''
   # `time.Error.range`: `Int.min` seconds, one past the symmetric range,
   # `Int.max` minutes, and 1e19 seconds; `Int.max` seconds is within it.
   fun nan() -> Float
-    Float.nan()
+    Float.nan
 
   fun k(n: Int) -> Int
     n
@@ -155,13 +155,13 @@ test "duration forms that fail", '''
     x
 
   time.duration(ms: nan()) catch |e| print(e)
-  time.duration(f(Float.inf())) catch |e| print(e)
+  time.duration(f(Float.inf)) catch |e| print(e)
   time.duration(k(Int.min)) catch |e| print(e)
   time.duration(minutes: k(Int.max)) catch |e| print(e)
   time.duration(f(1e19)) catch |e| print(e)
   print(`{time.duration(k(Int.max))!.hours() / 8766}y`)
 
-fail "durations written outside their forms", "7:26: the unit `ms:` is given twice: a duration's units add up, each given at most once", "8:15: `time.sleep` takes one duration: `2` or `ms: 3`, not both", "9:12: `time.sleep` has no parameter `secs`; did you mean `seconds: 2`?", "10:12: a duration is a number of seconds, a unit's keyword and a number, `ms: 40`, or a `time.Duration`, and `\"x\"` is a `Static`", "11:12: a duration is a number of seconds, a unit's keyword and a number, `ms: 40`, or a `time.Duration`, and `U8(3)` is a `U8`: write `Int(U8(3))`", "12:16: a duration is a finite number, and `Float.inf()` is not", "13:12: `1e19` seconds is beyond a `Duration`'s range, about 292 billion years either way", "14:16: `1e22` ms is beyond a `Duration`'s range, about 292 billion years either way", "15:12: `time.sleep` has no parameter `timeout`; a duration is written bare in seconds, `time.sleep(2)`, or with units' keywords, `ms: 40` or `minutes: 1, seconds: 30`, from `ns:` to `hours:`", "16:16: a unit's keyword takes a number, and `d` is a `time.Duration` already: write it with no keyword, not `ms: d`", "17:68: the unit `us:` is given twice: a duration's units add up, each given at most once", "18:28: `3e15` hours is beyond a `Duration`'s range, about 292 billion years either way", errors: 12
+fail "durations written outside their forms", "7:26: the unit `ms:` is given twice: a duration's units add up, each given at most once", "8:15: `time.sleep` takes one duration: `2` or `ms: 3`, not both", "9:12: `time.sleep` has no parameter `secs`; did you mean `seconds: 2`?", "10:12: a duration is a number of seconds, a unit's keyword and a number, `ms: 40`, or a `time.Duration`, and `\"x\"` is a `Static`", "11:12: a duration is a number of seconds, a unit's keyword and a number, `ms: 40`, or a `time.Duration`, and `U8(3)` is a `U8`: write `Int(U8(3))`", "12:16: a duration is a finite number, and `Float.inf` is not", "13:12: `1e19` seconds is beyond a `Duration`'s range, about 292 billion years either way", "14:16: `1e22` ms is beyond a `Duration`'s range, about 292 billion years either way", "15:12: `time.sleep` has no parameter `timeout`; a duration is written bare in seconds, `time.sleep(2)`, or with units' keywords, `ms: 40` or `minutes: 1, seconds: 30`, from `ns:` to `hours:`", "16:16: a unit's keyword takes a number, and `d` is a `time.Duration` already: write it with no keyword, not `ms: d`", "17:68: the unit `us:` is given twice: a duration's units add up, each given at most once", "18:28: `3e15` hours is beyond a `Duration`'s range, about 292 billion years either way", errors: 12
   # Each form outside a bare number of seconds, units' keywords and their
   # numbers, or a `Duration` is rejected with its fix.
   use std.task
@@ -173,7 +173,7 @@ fail "durations written outside their forms", "7:26: the unit `ms:` is given twi
   time.sleep(secs: 2)!
   time.sleep("x")!
   time.sleep(U8(3))!
-  time.sleep(ns: Float.inf())!
+  time.sleep(ns: Float.inf)!
   time.sleep(1e19)!
   time.sleep(ms: 1e22)!
   time.sleep(timeout: 3)!
@@ -242,21 +242,21 @@ fail "a number compared with a duration", "2:25: operator `<` orders two values 
   print(start.elapsed() < 5)
   print(start.elapsed() == 0)
 
-fail "constant durations of a Float", "1:21: `Float.max` seconds is beyond a `Duration`'s range, about 292 billion years either way", "2:21: a duration is a finite number, and `0.0 / 0.0` is not", "4:25: `2 * x` ms is beyond a `Duration`'s range, about 292 billion years either way", "5:25: a duration is a finite number, and `Float.inf() * 0.5` is not", errors: 4
+fail "constant durations of a Float", "1:21: `Float.max` seconds is beyond a `Duration`'s range, about 292 billion years either way", "2:21: a duration is a finite number, and `0.0 / 0.0` is not", "4:25: `2 * x` ms is beyond a `Duration`'s range, about 292 billion years either way", "5:25: a duration is a finite number, and `Float.inf * 0.5` is not", errors: 4
   print(time.duration(Float.max))
   print(time.duration(0.0 / 0.0))
   x = 1e300
   print(time.duration(ms: 2 * x))
-  print(time.duration(ns: Float.inf() * 0.5))
+  print(time.duration(ns: Float.inf * 0.5))
 
-fail "constant durations of a Float alias", "6:23: `D.max` seconds is beyond a `Duration`'s range, about 292 billion years either way", "7:27: a duration is a finite number, and `D.inf()` is not", errors: 2
-  # A float type's limit and `inf()` named through an alias are the same
+fail "constant durations of a Float alias", "6:23: `D.max` seconds is beyond a `Duration`'s range, about 292 billion years either way", "7:27: a duration is a finite number, and `D.inf` is not", errors: 2
+  # A float type's limit and `inf` named through an alias are the same
   # constants as through the type.
   type D = Float
 
   sub main()
     print(time.duration(D.max))
-    print(time.duration(ns: D.inf()))
+    print(time.duration(ns: D.inf))
 
 fail "duration round and floor take one unit by name", "1:30: `ns` has a default, so it is an option, given by name: `ns: 5`", "2:24: `round` takes a unit and its increment: `round(seconds: 1)`", "3:37: `floor` takes one unit and its increment, not 2: write the increment in one unit, `floor(us: 1002)`", "4:34: an increment of `round` is from 1 to 1,000,000,000, and `0` is not", "5:30: `round` takes a unit from `ns:` to `hours:` and its increment, and `days:` is none of them", "6:34: an increment of `floor` is from 1 to 1,000,000,000, and `1_000_000_001` is not", "7:45: `ns` has a default, so it is an option, given by name: `ns: 5`", "8:19: `std.time.Duration.round` has options, given by name, so it is not a value: write a closure that calls it", errors: 8
   print(time.duration(1).round(5)!)
@@ -441,14 +441,14 @@ test "several units past the range", '''
     n
 
   fun nan() -> Float
-    Float.nan()
+    Float.nan
 
   time.duration(hours: big(2562047788015215), minutes: big(31)) catch |e| print(e)
   time.duration(hours: big(-2562047788015215), minutes: -30, seconds: -7, ms: -999, us: -999, ns: big(-1000)) catch |e| print(e)
   print(time.duration(hours: big(150_000_000_000_000_000), minutes: big(-9_000_000_000_000_000_000), seconds: 3600)!)
   time.duration(seconds: 1, ms: nan()) catch |e| print(e)
 
-fail "several units written outside their forms", "5:24: `time.duration` takes one duration: `2` or `minutes: 1, seconds: 3`, not both", "6:27: `time.duration` takes one duration: `d: 2` or `minutes: 1, seconds: 3`, not both", "7:37: a unit's keyword takes a number, and `d` is a `time.Duration` already: write it with no keyword, not `ms: d`", "8:44: the unit `hours:` is given twice: a duration's units add up, each given at most once", "9:28: `3_000_000_000_000_000` hours is beyond a `Duration`'s range, about 292 billion years either way", "10:21: `hours: 2562047788015215, minutes: 31` is beyond a `Duration`'s range, about 292 billion years either way", "11:21: `hours: -2562047788015215, minutes: -31` is beyond a `Duration`'s range, about 292 billion years either way", "12:35: a duration is a finite number, and `Float.nan()` is not", "13:33: `time.duration` has no parameter `secs`; did you mean `seconds: 2`?", errors: 9
+fail "several units written outside their forms", "5:24: `time.duration` takes one duration: `2` or `minutes: 1, seconds: 3`, not both", "6:27: `time.duration` takes one duration: `d: 2` or `minutes: 1, seconds: 3`, not both", "7:37: a unit's keyword takes a number, and `d` is a `time.Duration` already: write it with no keyword, not `ms: d`", "8:44: the unit `hours:` is given twice: a duration's units add up, each given at most once", "9:28: `3_000_000_000_000_000` hours is beyond a `Duration`'s range, about 292 billion years either way", "10:21: `hours: 2562047788015215, minutes: 31` is beyond a `Duration`'s range, about 292 billion years either way", "11:21: `hours: -2562047788015215, minutes: -31` is beyond a `Duration`'s range, about 292 billion years either way", "12:35: a duration is a finite number, and `Float.nan` is not", "13:33: `time.duration` has no parameter `secs`; did you mean `seconds: 2`?", errors: 9
   # A bare number or a name beside units, a `Duration` among them, a unit
   # given twice, a part or a constant sum past the range, a part not
   # finite, and a misspelled unit among them are each refused.
@@ -460,7 +460,7 @@ fail "several units written outside their forms", "5:24: `time.duration` takes o
   print(time.duration(hours: 3_000_000_000_000_000, minutes: -60_000_000))
   print(time.duration(hours: 2562047788015215, minutes: 31))
   print(time.duration(hours: -2562047788015215, minutes: -31))
-  print(time.duration(hours: 1, ns: Float.nan()))
+  print(time.duration(hours: 1, ns: Float.nan))
   print(time.duration(minutes: 1, secs: 2))
 
 fail "several units take no days or weeks", "3:21: a duration takes no `days:`, since a day is not always 24 hours: write `hours: 26, minutes: 30`, exactly 24 hours a day", "4:34: a duration takes no `weeks:`, since a day is not always 24 hours: write `minutes: 30, hours: 168 + 24 * n()`, exactly 168 hours a week", "5:32: a duration takes no `days:`, since a day is not always 24 hours: write `hours: 36`, exactly 24 hours a day", errors: 3

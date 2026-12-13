@@ -31,7 +31,7 @@ inline fn sockWrite(fd: i32, buf: [*]const u8, len: usize) @TypeOf(sys.write(0, 
 }
 
 pub const NetError = error{
-    @"std.net.Error.address",
+    @"std.net.Error.invalid",
     @"std.net.Error.in_use",
     @"std.net.Error.refused",
     @"std.net.Error.reset",
@@ -58,14 +58,14 @@ fn failure(e: posix.E) NetError {
         .CONNREFUSED => error.@"std.net.Error.refused",
         .CONNRESET => error.@"std.net.Error.reset",
         .PIPE, .NOTCONN, .SHUTDOWN => error.@"std.net.Error.closed",
-        .ADDRNOTAVAIL, .NETUNREACH, .HOSTUNREACH, .AFNOSUPPORT => error.@"std.net.Error.address",
+        .ADDRNOTAVAIL, .NETUNREACH, .HOSTUNREACH, .AFNOSUPPORT => error.@"std.net.Error.invalid",
         else => error.@"std.net.Error.failed",
     };
 }
 
 /// `host:port`: an IPv4 address, `[IPv6]`, `localhost`, or nothing.
 fn parse(text: []const u8) NetError!IpAddress {
-    const bad = error.@"std.net.Error.address";
+    const bad = error.@"std.net.Error.invalid";
     if (text.len > 0 and text[0] == '[') return IpAddress.parseLiteral(text) catch bad;
     const colon = std.mem.findScalarLast(u8, text, ':') orelse return bad;
     const host = text[0..colon];
@@ -822,7 +822,7 @@ fn syncFd(fd: i32, _: *rig.String, how: Sync) (rig.Stop || FileError)!void {
 /// same set.
 pub const FileError = error{
     @"std.file.Error.not_found",
-    @"std.file.Error.exists",
+    @"std.file.Error.already_exists",
     @"std.file.Error.denied",
     @"std.file.Error.not_permitted",
     @"std.file.Error.read_only",
@@ -847,7 +847,7 @@ pub const FileError = error{
 pub fn fileFailure(e: posix.E) FileError {
     return switch (e) {
         .NOENT => error.@"std.file.Error.not_found",
-        .EXIST => error.@"std.file.Error.exists",
+        .EXIST => error.@"std.file.Error.already_exists",
         .ACCES => error.@"std.file.Error.denied",
         .PERM => error.@"std.file.Error.not_permitted",
         .ROFS => error.@"std.file.Error.read_only",

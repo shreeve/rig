@@ -1599,11 +1599,9 @@ pub fn numberTypeCall(self: *Checker, callee: Sexp, obj: Sexp, target: TypeId, m
     const is_wrap = std.mem.eql(u8, method, "wrap");
     const is_bits = std.mem.eql(u8, method, "from_bits");
     const special: ?sema.ElemOp = if (tt == .float and std.mem.eql(u8, method, "nan")) .nan else if (tt == .float and std.mem.eql(u8, method, "inf")) .inf else null;
-    if (special) |op| {
+    if (special != null) {
         if (ct) |b| return CallCheck.badCall(self, args, b, "`{s}` takes no compile-time arguments", .{method});
-        if (args.len != 0) return CallCheck.badCall(self, args, pos, "`{s}.{s}()` takes no arguments; got {d}", .{ shown, method, args.len });
-        try noteCallee(self, .{ .params = &.{}, .returns = target, .is_sub = false });
-        try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = target, .num = target });
+        try constantCalled(self, obj, method, pos, args);
         return target;
     }
     // `Int.max(3, 4)`: a type's limit called as the built-in `max`.
@@ -1617,7 +1615,7 @@ pub fn numberTypeCall(self: *Checker, callee: Sexp, obj: Sexp, target: TypeId, m
     const owner: ?rig.BuiltinOwner = if (target == self.t().int_id) .int else if (target == self.t().float_id) .float else null;
     if (owner) |o| if (ct == null) if (try CallCheck.preludeFunction(self, callee, o, method, pos, args)) |ty| return ty;
     if ((is_wrap and tt != .int) or (is_bits and tt != .float) or !(is_wrap or is_bits)) {
-        const fns: []const u8 = if (tt == .int) "`wrap`" else "`from_bits`, `nan`, and `inf`";
+        const fns: []const u8 = if (tt == .int) "`wrap`" else "`from_bits`";
         return CallCheck.badCall(self, args, pos, "`{s}` has no function `{s}`; its function is {s}, and its limits are `{s}.min` and `{s}.max`", .{ shown, method, fns, shown, shown });
     }
     if (ct) |b| return CallCheck.badCall(self, args, b, "`{s}` takes no compile-time arguments", .{method});
@@ -5535,6 +5533,22 @@ pub fn noteCalleeType(self: *Checker, ty: TypeId) Error!void {
 
 /// `Type.function(args)` or `Type.variant(payload)`, for a type of
 /// this module or an imported one.
+/// `T.name()`, the constant `name` of type `T` called as a function
+/// (`Float.nan()`, `Duration.max()`): an error whose exact fix deletes
+/// the parentheses, the call read as the constant. With arguments, the
+/// writer chooses.
+pub fn constantCalled(self: *Checker, obj: Sexp, name: []const u8, pos: u32, args: []const Sexp) Error!void {
+    const row = comptime fixits.byId("constant.call");
+    const shown = CallCheck.sourceText(self, obj);
+    const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = shown, .old = name });
+    const call = self.expect.current_call;
+    const callee = self.expect.callee_node;
+    if (args.len == 0 and call != null and callee != null and ir.Call.callee(call.?).isKind(.member)) {
+        try self.ctx.errDropCall(pos, row, call.?, callee.?, "`{s}.{s}()` calls a constant{s}", .{ shown, name, says });
+    } else try self.ctx.errFixAs(pos, row, .suggestion, "`{s}.{s}` is a constant, which takes no arguments{s}", .{ shown, name, says });
+    try CallCheck.synthArgs(self, args);
+}
+
 pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!TypeId {
     const tname = try CallCheck.namedTypeName(self, nt);
     const members = nt.sym.fields orelse return CallCheck.badCall(self, args, pos, "opaque type `{s}` has no members", .{tname});
@@ -5567,6 +5581,14 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
     // The first member of that name decides.
     found: {
         const m = members[(try sema.findMember(self.ctx, members, name, .any)) orelse break :found];
+        // `Duration.max()`: a constant called; read as the constant. A
+        // read, `Duration.max`, is a call of it (`typecheck.callConstants`).
+        if (m.is_constant and !(if (self.expect.current_call) |call| self.ctx.isTypeConstant(call) else false)) {
+            try CallCheck.checkVisible(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, pos);
+            const returns = self.ctx.types.get(try CallCheck.memberType(self, nt.foreign, m.ty)).function.returns;
+            try constantCalled(self, obj, name, pos, args);
+            return returns;
+        }
         if (m.is_method and !m.is_drop_method) {
             try CallCheck.checkVisible(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, pos);
             const fty = self.ctx.types.get(try CallCheck.memberType(self, nt.foreign, m.ty));

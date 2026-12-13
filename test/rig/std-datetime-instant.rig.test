@@ -91,8 +91,8 @@ test "unix readers at both ends of the range", '''
   -377705023201000000 253402207200999999
   true true true true
 '''
-  lo = datetime.Timestamp.min()
-  hi = datetime.Timestamp.max()
+  lo = datetime.Timestamp.min
+  hi = datetime.Timestamp.max
   print(lo.unix_s(), hi.unix_s())
   print(lo.unix().ns(), hi.unix().ns())
   print(lo.unix_ms(), hi.unix_ms())
@@ -108,8 +108,8 @@ test "since", '''
   a = datetime.Timestamp.parse("2026-11-17T15:07:03Z")!
   b = a.add(hours: 1, minutes: 30)!
   print(b.since(a), a.since(b), a.since(a), a.add(ns: 1)!.since(a))
-  lo = datetime.Timestamp.min()
-  hi = datetime.Timestamp.max()
+  lo = datetime.Timestamp.min
+  hi = datetime.Timestamp.max
   print(hi.since(lo), lo.since(hi))
   print(datetime.Timestamp.parse("2262-04-12T23:47:16.854775807Z")!.since(datetime.Timestamp.from_unix_s(0)))
 
@@ -150,9 +150,9 @@ test "round and floor fail", '''
   # `datetime.Error.range`, and an increment known only as the program
   # runs that does not divide a day, or is past 1,000,000,000, with
   # `datetime.Error.invalid`.
-  hi = datetime.Timestamp.max()
+  hi = datetime.Timestamp.max
   hi.round(seconds: 1) catch |e| print(e)
-  datetime.Timestamp.min().floor(minutes: 1) catch |e| print(e)
+  datetime.Timestamp.min.floor(minutes: 1) catch |e| print(e)
   k = 7
   datetime.Timestamp.from_unix_s(0).round(minutes: k) catch |e| print(e)
   n = 2_000_000_000
@@ -344,8 +344,8 @@ test "the unix makers at the edges", '''
   seconds(0, k(1_000_000_000))
   datetime.Timestamp.from_unix_ms(k(8_640_000_000_000_000)) catch |e| print(e)
   print(datetime.Timestamp.from_unix_ns(k(Int.max)))
-  floats(f(Float.nan()))
-  floats(f(Float.inf()))
+  floats(f(Float.nan))
+  floats(f(Float.inf))
   floats(f(1e12))
   floats(f(1_700_000_000.5))
 
@@ -357,25 +357,25 @@ fail "two units get one increment the instant takes", "2:27: `round` takes one u
   print(i.round(minutes: 15, seconds: 1))
 
 fail "renamed datetime names", "1:13: no type `Instant` in module `datetime`; an exact moment is a `datetime.Timestamp`", "2:14: no member `now` in module `datetime`; the wall clock is `datetime.Timestamp.now()`", "3:14: no member `today` in module `datetime`; the date in a zone now is `datetime.Date.today(tz)`", "5:9: no method `instant` on type `ZonedDateTime`; it is `timestamp()`, the exact moment", errors: 4
-  i: datetime.Instant = datetime.Timestamp.min()  # migrate: keep
+  i: datetime.Instant = datetime.Timestamp.min  # migrate: keep
   n = datetime.now()  # migrate: keep
-  d = datetime.today(datetime.TimeZone.utc())  # migrate: keep
-  z = datetime.Timestamp.min().in_zone(datetime.TimeZone.utc())
-  print(z.timestamp(), i, n, d)  # migrate: keep
+  d = datetime.today(datetime.TimeZone.utc)  # migrate: keep
+  z = datetime.Timestamp.min.in_zone(datetime.TimeZone.utc)
+  print(z.instant(), i, n, d)  # migrate: keep
 
 fail "renamed datetime names through an alias", "3:7: no type `Instant` in module `dt`; an exact moment is a `dt.Timestamp`", "4:8: no member `now` in module `dt`; the wall clock is `dt.Timestamp.now()`", "5:8: no member `today` in module `dt`; the date in a zone now is `dt.Date.today(tz)`", errors: 3
   use std.datetime as dt
 
   i: dt.Instant? = none  # migrate: keep
   n = dt.now()  # migrate: keep
-  d = dt.today(dt.TimeZone.utc())  # migrate: keep
+  d = dt.today(dt.TimeZone.utc)  # migrate: keep
   print(i, n, d)
 
 test "a timestamp, now, and today", "true true true true"
   # `Timestamp.now()` reads the wall clock, a static function is a value
   # too, `Date.today(tz)` is the date in `tz` now, and `z.timestamp()`
   # is a zoned time's exact moment.
-  tz = datetime.TimeZone.utc()
+  tz = datetime.TimeZone.utc
   t = datetime.Timestamp.now()
   read: fun() -> datetime.Timestamp = datetime.Timestamp.now
   z = t.in_zone(tz)

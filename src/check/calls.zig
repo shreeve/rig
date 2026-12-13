@@ -150,6 +150,10 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
     const owner = decl.symbol();
     if ((try findMethod(self, obj_ty, field)) != null) {
         const m = (try findMethod(self, obj_ty, field)).?;
+        if (m.field.is_constant) {
+            try self.err(pos, "`{s}` is a constant of type `{s}`, read through the type: `{s}.{s}`", .{ field, try declName(self, decl), try declName(self, decl), field });
+            return self.t().invalid_id;
+        }
         const options = m.field.has_groups or if (m.field.param_defaults) |d| for (d) |x| {
             if (x != null) break true;
         } else false else false;
@@ -730,7 +734,7 @@ pub fn namedTypeValue(self: *Checker, nt: Checker.NamedType) Error!TypeId {
 }
 
 /// `Type.variant`: a variant without a payload.
-pub fn typeMember(self: *Checker, nt: Checker.NamedType, field: []const u8, pos: u32) Error!TypeId {
+pub fn typeMember(self: *Checker, e: Sexp, nt: Checker.NamedType, field: []const u8, pos: u32) Error!TypeId {
     const tname = try namedTypeName(self, nt);
     const members = nt.sym.fields orelse {
         if (nt.sym.error_parts != null) {
@@ -741,6 +745,11 @@ pub fn typeMember(self: *Checker, nt: Checker.NamedType, field: []const u8, pos:
     // The first member of that name decides.
     found: {
         const m = members[(try sema.findMember(self.ctx, members, field, .any)) orelse break :found];
+        // `Duration.max`: a constant of the type, its method called.
+        if (m.is_constant) {
+            try checkVisible(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, pos);
+            return self.ctx.types.get(try memberType(self, nt.foreign, m.ty)).function.returns;
+        }
         // `Type.method` is a plain function value whose first
         // parameter is self.
         if (m.is_method) {
@@ -764,6 +773,17 @@ pub fn typeMember(self: *Checker, nt: Checker.NamedType, field: []const u8, pos:
         }
         if (nt.args) |given| return ViewCheck.instantiate(self, nt.ref(self.ctx), given, pos);
         return namedTypeValue(self, nt);
+    }
+    // A member std renamed exactly (`text.ParseError.overflow`) is read
+    // as its new name, which the type has.
+    const row = if (nt.foreign) |fo| sema.stdRow(fo.ctx, nt.sym.name, field) else null;
+    if (row) |r| if (r.kind == .exact and r.shape == .rename and (try sema.findMember(self.ctx, members, r.new, .any)) != null) {
+        try self.errFixed(pos, r, "no member `{s}` on type `{s}`{s}", .{ field, tname, r.says });
+        return typeMember(self, e, nt, r.new, pos);
+    };
+    if (row) |r| {
+        try self.errFix(pos, r, "no member `{s}` on type `{s}`{s}", .{ field, tname, r.says });
+        return self.t().invalid_id;
     }
     try self.err(pos, "no member `{s}` on type `{s}`", .{ field, tname });
     try PatternCheck.noteDeclaredNamed(self, nt);
@@ -4964,10 +4984,13 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
         if (names.len == 0 or !std.mem.eql(u8, names[0], "@")) {
             // `d.max(e)` of a type whose `max()` is its largest value.
             if (std.meta.stringToEnum(sema.Extreme, method)) |op| if (op != .clamp and args.len == 1) {
-                try self.err(pos, "`{s}.{s}()` is a function of the type, not a method; for the {s} of two, write `{s}({s}, {s})`", .{ resolved.owner, method, if (op == .max) "larger" else "smaller", method, sourceText(self, CompatCheck.stripSigil(obj)), sourceText(self, args[0]) });
+                const constant = resolved.field.is_constant;
+                try self.err(pos, "`{s}.{s}{s}` is a {s} of the type, not a method; for the {s} of two, write `{s}({s}, {s})`", .{ resolved.owner, method, if (constant) "" else "()", if (constant) "constant" else "function", if (op == .max) "larger" else "smaller", method, sourceText(self, CompatCheck.stripSigil(obj)), sourceText(self, args[0]) });
                 return skipCall(self, args);
             };
-            try self.err(pos, "method `{s}` takes no self; call as `{s}.{s}(...)`", .{ method, resolved.owner, method });
+            if (resolved.field.is_constant) {
+                try self.err(pos, "`{s}` is a constant of type `{s}`, read through the type: `{s}.{s}`", .{ method, resolved.owner, resolved.owner, method });
+            } else try self.err(pos, "method `{s}` takes no self; call as `{s}.{s}(...)`", .{ method, resolved.owner, method });
         }
         try synthArgs(self, args);
         return resolved.fn_ty.returns;

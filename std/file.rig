@@ -15,7 +15,7 @@ pub error Error
   # Nothing is at the path, or at a directory on the way to it (ENOENT).
   not_found
   # Something is at the path already (EEXIST).
-  exists
+  already_exists
   # The permissions do not allow it (EACCES).
   denied
   # The system does not allow it whatever the permissions: removing a
@@ -142,7 +142,7 @@ pub obj File
 pub fun reason(e: Error) -> Static
   match e
     .not_found => reason_text(0)
-    .exists => reason_text(1)
+    .already_exists => reason_text(1)
     .denied => reason_text(2)
     .not_permitted => reason_text(3)
     .read_only => reason_text(4)

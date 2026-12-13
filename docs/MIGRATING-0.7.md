@@ -104,6 +104,8 @@ script does about it.
 | `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated; `math.pow(x, y)` of `F32`s, an `F32` | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.pow(Float(x), y)` (`math.pow.float`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
 | Loops: the index first | `for x, i in xs` | `for i, x in xs`, every two-name loop but a `zip`'s, once per file by the ledger (`loops`); `.enumerate()` that ends a `for` source and `?m.items()` in a `for` dropped (`loop.enumerate`, `loop.items`, exact); see [Loops](#loops) |
 | `text.format_int` | `text.format_int(n, base: 16)` | a template with a format spec, `` `{n:x}` `` (`text.format_int`, exact), below |
+| Error members renamed | `text.ParseError.overflow`, `file.Error.exists`, `net.Error.address`, `crypto.Forged.tag` | `.range`, `.already_exists`, `.invalid`, `crypto.Error.forged` (exact), below |
+| Constants, not calls | `Float.nan()`, `Float.inf()`, `time.Duration.max()`, `datetime.TimeZone.utc()`, … | `Float.nan`, `Float.inf`, `time.Duration.max`, `datetime.TimeZone.utc` (`constant.call`, exact), below |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -221,6 +223,53 @@ literal number (`text.format_int(255, base: 16)`, whose text belongs in
 the template: write `ff`), and a call written with a sigil are
 `MANUAL`. The layout `format_int` left to the caller is a spec too:
 `{n:08x}` pads with zeros to 8 digits, `{n:>6}` with spaces.
+## Error members renamed
+
+Four of std's error members take the names every module shares
+(`invalid`, `range`), or the name the system's own reason has, and
+std.crypto's two sets are one, `crypto.Error`. Each old name is read as
+its new one, so one check gives every fix (exact): in `e ==
+text.ParseError.overflow`, in a `match` arm, `.exists =>`, and where
+any error goes.
+
+| 0.6 | 0.7 |
+|---|---|
+| `text.ParseError.overflow` | `ParseError.range` (the prelude's; see std's deferred renames) |
+| `file.Error.exists` | `file.Error.already_exists` |
+| `net.Error.address` | `net.Error.invalid` |
+| `crypto.Forged`, `crypto.Forged.tag` | `crypto.Error`, `crypto.Error.forged` (`crypto.Forged`, then `crypto.Error.tag`) |
+| `x25519.KeyError.low_order` | `crypto.Error.low_order`, with `use std.crypto` (`MANUAL`) |
+
+std.crypto's `open` and `x25519.Secret.share` both fail with
+`crypto.Error` now, so a `match` that covered every member of one old
+set misses the other's: an exhaustive `match e` with `.tag =>` (fixed
+to `.forged =>`) needs `.low_order =>` or `_ =>` too, and one over
+`share`'s error with `.low_order =>` needs `.forged =>` or `_ =>`. The
+check names the missing member; the script does not add the arm.
+
+What a program prints for the error changes with it: `ParseError.range`,
+`file.Error.already_exists`, `crypto.Error.forged`. A string or a
+test's expected output that says the old name is the writer's to
+change.
+
+## Constants, not calls
+
+A fixed value of a type is a constant, read with no call, as `Int.max`
+is. Each call is rejected with the exact fix that deletes its
+parentheses, and the check reads it as the constant
+(`constant.call`).
+
+| 0.6 | 0.7 |
+|---|---|
+| `Float.nan()`, `Float.inf()`, `F32.nan()`, `F32.inf()` | `Float.nan`, `Float.inf`, `F32.nan`, `F32.inf` |
+| `time.Duration.min()`, `time.Duration.max()` | `time.Duration.min`, `time.Duration.max` |
+| `datetime.Date.min()`, and `max()` of `Date`, `Time`, `DateTime`, `Timestamp` | `datetime.Date.min`, … |
+| `datetime.TimeZone.utc()` | `datetime.TimeZone.utc` |
+
+A program's own object may declare one the same way, `pub origin =
+Point(x: 0, y: 0)` in its body, read `Point.origin`. A read is a call
+with no arguments: each makes a new value, so `Point.origin.x = 5` is
+rejected, and `p = Point.origin` then `p.x = 5` writes `p` alone.
 
 ## std's deferred renames
 

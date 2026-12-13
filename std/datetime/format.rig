@@ -209,7 +209,7 @@ sub write_offset(out: !String, off: Int, colon: Bool)
     write_int(!out, a % 60, 2, '0', false)
 
 # The zone's abbreviation, in capitals, as Jiff's `%Z` writes it: a
-# named zone's `abbr`, from the data (`MST`, `CHST`), `UTC` for `utc()`,
+# named zone's `abbr`, from the data (`MST`, `CHST`), `UTC` for `TimeZone.utc`,
 # and a fixed zone's offset in Jiff's short form, `-07` or `+05:30`,
 # since a fixed zone has no abbreviation.
 sub write_abbreviation(out: !String, tz: TimeZone, abbr: ?String)

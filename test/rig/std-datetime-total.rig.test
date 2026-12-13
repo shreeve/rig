@@ -72,18 +72,18 @@ test "readers and counts at the ends of the range", '''
   true true true true true
 '''
   # §7.2: each reader, each count, and comparison is total.
-  lo = datetime.Date.min()
-  hi = datetime.Date.max()
+  lo = datetime.Date.min
+  hi = datetime.Date.max
   print(lo.year(), lo.month(), lo.day(), lo.weekday(), lo.day_of_year(), lo.days_in_month(), lo.iso_week(), lo.iso_week_year())
   print(hi.year(), hi.month(), hi.day(), hi.weekday(), hi.day_of_year(), hi.days_in_month(), hi.iso_week(), hi.iso_week_year())
   print(hi.days_since(lo) + 1, hi.weeks_since(lo), hi.months_since(lo), hi.years_since(lo))
   print(lo.days_since(hi) - 1, lo.weeks_since(hi), lo.months_since(hi), lo.years_since(hi))
   print(lo.first_of_month(), lo.last_of_month(), hi.first_of_month(), hi.last_of_month())
-  print(datetime.DateTime.min(), datetime.DateTime.max())
-  t = datetime.Time.min()
-  u = datetime.Time.max()
+  print(datetime.DateTime.min, datetime.DateTime.max)
+  t = datetime.Time.min
+  u = datetime.Time.max
   print(t.hour(), t.minute(), t.second(), t.nanosecond(), u.hour(), u.minute(), u.second(), u.nanosecond())
-  print(lo < hi, datetime.DateTime.min() < datetime.DateTime.max(), datetime.Timestamp.min() < datetime.Timestamp.max(), time.Duration.min() < time.Duration.max(), t < u)
+  print(lo < hi, datetime.DateTime.min < datetime.DateTime.max, datetime.Timestamp.min < datetime.Timestamp.max, time.Duration.min < time.Duration.max, t < u)
 
 test "calls past the ends fail with their member", '''
   datetime.Error.range
@@ -103,17 +103,17 @@ test "calls past the ends fail with their member", '''
   fun k(n: Int) -> Int
     n
 
-  datetime.Date.min().add(days: -1) catch |e| print(e)
-  datetime.Date.max().nth_weekday(1, .monday) catch |e| print(e)
-  datetime.DateTime.max().add(ns: 1) catch |e| print(e)
-  datetime.DateTime.max().round(ns: 2) catch |e| print(e)
-  datetime.Timestamp.max().add(ns: 1) catch |e| print(e)
-  datetime.Timestamp.min().add(ns: -1) catch |e| print(e)
-  datetime.Timestamp.min().floor(hours: 24) catch |e| print(e)
-  time.Duration.max().add(ns: 1) catch |e| print(e)
-  time.Duration.min().sub(ns: 1) catch |e| print(e)
-  time.Duration.max().mul(k(2)) catch |e| print(e)
-  time.Duration.max().div(k(0)) catch |e| print(e)
+  datetime.Date.min.add(days: -1) catch |e| print(e)
+  datetime.Date.max.nth_weekday(1, .monday) catch |e| print(e)
+  datetime.DateTime.max.add(ns: 1) catch |e| print(e)
+  datetime.DateTime.max.round(ns: 2) catch |e| print(e)
+  datetime.Timestamp.max.add(ns: 1) catch |e| print(e)
+  datetime.Timestamp.min.add(ns: -1) catch |e| print(e)
+  datetime.Timestamp.min.floor(hours: 24) catch |e| print(e)
+  time.Duration.max.add(ns: 1) catch |e| print(e)
+  time.Duration.min.sub(ns: 1) catch |e| print(e)
+  time.Duration.max.mul(k(2)) catch |e| print(e)
+  time.Duration.max.div(k(0)) catch |e| print(e)
 
 test "time's total calls at the ends", '''
   00:00:00 23:59:59.999999999 08:29:52.000000001 15:30:07.999999999 00:00:00
@@ -123,9 +123,9 @@ test "time's total calls at the ends", '''
   # A `Time`'s `add`, `round`, and `floor` wrap or stay within the day,
   # for any duration and at either end of the day; a monotonic reading's
   # `since` and `elapsed` cannot fail.
-  t = datetime.Time.min()
-  u = datetime.Time.max()
-  print(u.add(ns: 1), t.add(ns: -1), t.add(time.Duration.min()), t.add(time.Duration.max()), u.round(seconds: 1))
+  t = datetime.Time.min
+  u = datetime.Time.max
+  print(u.add(ns: 1), t.add(ns: -1), t.add(time.Duration.min), t.add(time.Duration.max), u.round(seconds: 1))
   print(u.round(hours: 1), u.floor(hours: 1), t.round(ns: 1), t.floor(hours: 12))
   m = time.Stopwatch.start()
   print(m.elapsed() >= time.duration(0), time.Stopwatch.start().since(m) >= time.duration(0))
@@ -150,7 +150,7 @@ test "a duration form folded into a std call's failure", '''
   i = datetime.Timestamp.parse("2026-11-17T15:07:03Z")!
   print(i.add(minutes: k(1))!)
   i.add(minutes: k(Int.max)) catch |e| print(e)
-  i.add(seconds: f(Float.nan())) catch |e| print(e)
+  i.add(seconds: f(Float.nan)) catch |e| print(e)
   time.duration(1).add(hours: k(Int.max)) catch |e| print(e)
   time.Stopwatch.at(0)!.add(hours: k(1), minutes: k(Int.max)) catch |e| print(e)
   print(time.duration(1).add(hours: k(1), minutes: k(1), seconds: -1)!)
