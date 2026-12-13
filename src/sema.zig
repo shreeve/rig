@@ -2191,6 +2191,10 @@ pub const Facts = struct {
     /// Emit makes each a
     /// `rig.ErrorValue` with none.
     code_widenings: FastMap(u64, void) = .empty,
+    /// The field defaults made as the program runs (`madeDefault`):
+    /// `String("…")`, or `T()` of an object one of whose fields' is.
+    /// Emit makes each where a value is made, never as a Zig default.
+    made_defaults: FastMap(u64, void) = .empty,
     /// The short forms (`.name`, `.name(fields)`) that a `??` or `catch`
     /// fallback gives, whose enum type comes from the value the fallback
     /// stands for, which Zig cannot see.
@@ -5912,6 +5916,10 @@ pub const SemContext = struct {
 
     pub fn memberCompares(self: *const SemContext, member: Field) MemberCompares {
         return self.facts.member_compares.get(member.decl_pos) orelse .{};
+    }
+
+    pub fn isMadeDefault(self: *const SemContext, node: Sexp) bool {
+        return self.facts.made_defaults.contains(exprKey(node) orelse return false);
     }
 
     pub fn isCodeWidening(self: *const SemContext, node: Sexp) bool {
@@ -12010,8 +12018,9 @@ pub const NominalDecl = struct {
 /// as the program runs, so no Zig default can hold it: `String("…")`
 /// where a `String` (or a `String?`) goes, which a `String` default
 /// written as a literal is (`resolve.literalDefault`), or `T()` of an
-/// object a default of whose fields is. Emit makes such a field's where
-/// each value is made (`Facts.madeDefault`); a parameter's is rejected,
+/// object a default of whose fields is. The checker records a field's
+/// (`made_defaults`), which emit makes where each value is made; a
+/// parameter's is rejected,
 /// as a call would make it before arguments that may leave.
 pub fn madeDefault(ctx: *const SemContext, d: Sexp, ty: TypeId) bool {
     if (!d.isKind(.call)) return false;

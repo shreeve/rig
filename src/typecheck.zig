@@ -1950,6 +1950,9 @@ pub const Checker = struct {
             const shown = if (args.len == 1) try ViewCheck.plainText(self, args[0]) else "\"...\"";
             return self.errAt(value, "a parameter's default is made each time a call fills it in, and a `String` would be made before the arguments after it: take a `?String`, which a literal views, `{s}: ?String = {s}`", .{ name, shown });
         }
+        // A field's made as the program runs is made by each constructor
+        // (`made_defaults`), never as a Zig default.
+        if (field and sema.madeDefault(self.ctx, value, ty)) try self.ctx.record(.made_defaults, value, {});
         const saved_home = self.expect.cell_home;
         defer self.expect.cell_home = saved_home;
         if (field) self.expect.cell_home = value;

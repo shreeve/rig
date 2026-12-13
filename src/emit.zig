@@ -1899,7 +1899,7 @@ pub const Emitter = struct {
             if (!self.nominal.?.word and self.facts.wordAlignedField(f.ty)) try self.w.writeAll(" align(4)");
             // A default made as the program runs is no Zig default: each
             // value's is made where the value is (`emitFieldInit`).
-            if (f.default) |d| if (!self.facts.madeDefault(d, f.ty)) {
+            if (f.default) |d| if (!self.facts.madeDefault(d)) {
                 try self.w.writeAll(" = ");
                 try self.emitDefault(self.facts, d, f.ty, true);
             };
@@ -1917,7 +1917,7 @@ pub const Emitter = struct {
         for (self.nominalFields()) |f| {
             if (f.is_method or f.is_variant) continue;
             const d = f.default orelse return;
-            if (self.facts.madeDefault(d, f.ty)) any = true;
+            if (self.facts.madeDefault(d)) any = true;
         }
         if (!any) return;
         try self.writeIndent(depth);
@@ -10463,7 +10463,7 @@ pub const Emitter = struct {
             // A field's made as the program runs is made by its
             // constructor (`emitFieldInit`), and no parameter has one
             // (`sema.madeDefault`).
-            if (decl.node(.typeOf, e)) |t| if (decl.madeDefault(e, t)) return self.unsupported(e, "a default made as the program runs, filled in by a call");
+            if (decl.madeDefault(e)) return self.unsupported(e, "a default made as the program runs, filled in by a call");
             return self.w.writeAll(".{}");
         }
         if (e.isKind(.array_fill)) {
@@ -10814,7 +10814,7 @@ pub const Emitter = struct {
         if (decl) |in| for (fields) |f| {
             if (f.is_method or f.is_variant) continue;
             const value = f.default orelse continue;
-            if (!in.facts.madeDefault(value, f.ty) or self.givenField(args, f.name, sole)) continue;
+            if (!in.facts.madeDefault(value) or self.givenField(args, f.name, sole)) continue;
             try self.w.writeAll(if (n == 0) " " else ", ");
             n += 1;
             try self.w.print(".{f} = ", .{ident(f.name)});
