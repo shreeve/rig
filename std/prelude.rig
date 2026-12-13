@@ -891,6 +891,13 @@ pub fun Int.parse(s: ?String, base: Int = 10) -> Int!ParseError
 pub fun Float.parse(s: ?String) -> Float!ParseError
   parse_float(s)!
 
+# `true` for "true" and `false` for "false"; fails with
+# `ParseError.invalid` for any other text.
+pub fun Bool.parse(s: ?String) -> Bool!ParseError
+  return true if s == "true"
+  return false if s == "false"
+  return ParseError.invalid
+
 # ---- Lists ---------------------------------------------------------------
 #
 # The methods of a List that std writes in Rig, each of which a fixed

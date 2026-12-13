@@ -254,15 +254,15 @@ pub obj Listener
     Stream(fd: fd, reg: watch(fd))
 
   # The port it listens on, the one the system chose for port 0.
-  pub fun port(?@) -> Int
-    local_port(@fd)
+  pub fun port(?@) -> U16
+    U16(local_port(@fd))
 
   drop(!@)
     close(@fd, @reg)
 
 # A connection: bytes in and out. Its fields are the runtime's. Each
 # write is sent at once (TCP_NODELAY), never held back to join the next,
-# unless `batch` says otherwise.
+# unless `set_no_delay(false)` says otherwise.
 pub obj Stream
   fd: Int
   reg: Int
@@ -276,10 +276,11 @@ pub obj Stream
   pub sub write(!@, bytes: ?String)!
     write_to(@fd, @reg, bytes)!
 
-  # With `on`, the system may hold small writes and send them together;
-  # without, as a stream begins, it sends each write at once.
-  pub sub batch(!@, on: Bool)
-    batch_on(@fd, on)
+  # With `on`, as a stream begins, each write is sent at once
+  # (TCP_NODELAY, Nagle's algorithm off); without, the system may hold
+  # small writes and send them together.
+  pub sub set_no_delay(!@, on: Bool)
+    batch_on(@fd, not on)
 
   # The connection in two halves, which two tasks may own: one reads
   # and one writes. The connection closes once both are gone.
@@ -323,10 +324,11 @@ pub obj Writer
   pub sub write(!@, bytes: ?String)!
     write_to(@fd, @reg, bytes)!
 
-  # With `on`, the system may hold small writes and send them together;
-  # without, as a stream begins, it sends each write at once.
-  pub sub batch(!@, on: Bool)
-    batch_on(@fd, on)
+  # With `on`, as a stream begins, each write is sent at once
+  # (TCP_NODELAY, Nagle's algorithm off); without, the system may hold
+  # small writes and send them together.
+  pub sub set_no_delay(!@, on: Bool)
+    batch_on(@fd, not on)
 
   # End this side's writing now (a half-close): the other end reads the
   # end of the connection.

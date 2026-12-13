@@ -1247,7 +1247,7 @@ fix "file.Entry.link", "print(e.is_link)", resolved: false
       break
 
 fix "http.Response.type", "print(r.content_type)", resolved: false, prints: ".json"
-  r = http.json("{}")
+  r = http.json(String("{}"))
   print(r.type)
 
 fix "json.Doc.next", "n = d.after(1)", prints: "4"
@@ -1304,3 +1304,31 @@ fix "text.Cut", "c: String? = none"
   # No type stands for the two parts: a program keeps the one it needs.
   c: text.Cut? = none
   print(c == none)
+
+# 0.7, part 2 (item 16b): the rows part 1 left.
+
+fix "text.parse_bool", "b = Bool.parse(\"true\") catch false", resolved: false, prints: "true"
+  b = text.parse_bool("true") catch false
+  print(b)
+
+fix "utf8.rune_size", "n: Int? = utf8.rune_at(\"é\", 0).len", resolved: false, prints: "2"
+  n: Int? = utf8.rune_size("é", 0)
+  print(n ?? 0)
+
+fix "net.Stream.batch", "!s.set_no_delay(not true)"
+  sub go(s: !net.Stream)
+    !s.batch(true)
+
+fix "net.Writer.batch", "!w.set_no_delay(not false)"
+  sub go(w: !net.Writer)
+    !w.batch(false)
+
+fix "http.json.view", "r = http.json(+s)", prints: "{}"
+  s = String("{}")
+  r = http.json(?s)
+  print(r.body)
+
+fix "net.Listener.port", "n: Int = Int(l.port())"
+  sub go(l: ?net.Listener)
+    n: Int = l.port()
+    print(n)

@@ -3365,12 +3365,13 @@ pub const BuiltinOwner = enum {
     int,
     float,
     list,
+    bool,
 
     const names = std.StaticStringMap(BuiltinOwner).initComptime(.{
-        .{ "String", .string }, .{ "U8", .u8 }, .{ "Int", .int }, .{ "Float", .float }, .{ "List", .list },
+        .{ "String", .string }, .{ "U8", .u8 }, .{ "Int", .int }, .{ "Float", .float }, .{ "List", .list }, .{ "Bool", .bool },
     });
     const hidden = std.StaticStringMap(BuiltinOwner).initComptime(.{
-        .{ "__rig_String", .string }, .{ "__rig_U8", .u8 }, .{ "__rig_Int", .int }, .{ "__rig_Float", .float }, .{ "__rig_List", .list },
+        .{ "__rig_String", .string }, .{ "__rig_U8", .u8 }, .{ "__rig_Int", .int }, .{ "__rig_Float", .float }, .{ "__rig_List", .list }, .{ "__rig_Bool", .bool },
     });
 
     /// The owner a declaration names, `String` in `fun String.trim`.
@@ -3391,6 +3392,7 @@ pub const BuiltinOwner = enum {
             .int => "Int",
             .float => "Float",
             .list => "List",
+            .bool => "Bool",
         };
     }
 
@@ -3402,6 +3404,7 @@ pub const BuiltinOwner = enum {
             .int => "__rig_Int",
             .float => "__rig_Float",
             .list => "__rig_List",
+            .bool => "__rig_Bool",
         };
     }
 };

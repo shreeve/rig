@@ -244,3 +244,9 @@ text.ParseError
 bigint.ParseError
 text.cut
 text.Cut
+text.parse_bool
+utf8.rune_size
+net.Stream.batch
+net.Writer.batch
+http.json.view
+net.Listener.port

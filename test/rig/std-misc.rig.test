@@ -3489,7 +3489,12 @@ test "utf8 edges", release: true, '''
 '''
   # std.utf8 at every edge: each case prints the runes `rune_at` reads
   # from the start (rune/size), whether `rune_before` reads the same runes
-  # walking back from the end, and `rune_size` at each byte (0 for `none`).
+  # walking back from the end, and the size of the valid rune at each byte.
+
+  # The size of the valid rune at `n`, or 0 where none starts.
+  fun size(s: ?String, n: Int) -> Int
+    r = utf8.rune_at(s, n)
+    0 if r.len < 2 and r.rune == utf8.replacement else r.len
 
   sub show(name: ?String, s: ?String)
     found = List[Int]()
@@ -3516,7 +3521,7 @@ test "utf8 edges", release: true, '''
     back = "ok" if same and j == 0 and k == 0 else "differs"
     ends = String()
     for n in 0..s.len
-      !ends.append(" ", utf8.rune_size(s, n) ?? 0)
+      !ends.append(" ", size(s, n))
     print(name, ":", line, "| back", back, "| size", ends, "| last", at_end.rune, at_end.len, at_start.rune, at_start.len)
 
   show("empty", "")
@@ -3779,7 +3784,7 @@ test "utf8 push", release: true, '''
   30 true 10
 '''
   # A String's `append_rune` at every boundary of the encoding's lengths, read
-  # back by `rune_at`, `rune_size`, and `runes`; and every value that is
+  # back by `rune_at` and `runes`; and every value that is
   # not a rune written as U+FFFD, as Go's `AppendRune` writes it.
 
   points = [0, 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0xFFFD, 0xFFFF, 0x10000, 0x10FFFF]
@@ -3788,7 +3793,7 @@ test "utf8 push", release: true, '''
     at = out.len
     !out.append_rune(r)
     d = utf8.rune_at(?out, at)
-    print(r, out.len - at, d.rune == r, d.len == out.len - at, (utf8.rune_size(?out, at) ?? 0) == out.len - at, (utf8.len(r) ?? 0) == out.len - at)
+    print(r, out.len - at, d.rune == r, d.len == out.len - at, utf8.rune_at(?out, at).len == out.len - at, (utf8.len(r) ?? 0) == out.len - at)
   print(?out == "\x00\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{fffd}\u{ffff}\u{10000}\u{10ffff}")
   n = 0
   for r in ?out.runes()
@@ -3815,12 +3820,12 @@ bomb "utf8 rune before outside", "index out of bounds", prints: "65533", release
   print(utf8.rune_before(s, 0).rune)
   print(utf8.rune_before(s, -1).rune)
 
-bomb "utf8 rune size outside", "index out of bounds", prints: "0", release: true
-  # std.utf8's `rune_size` panics at an index outside 0 to `s.len`, as indexing does.
+bomb "utf8 rune at outside", "index out of bounds", prints: "0", release: true
+  # std.utf8's `rune_at` panics at an index outside 0 to `s.len`, as indexing does.
 
   s = "ab"
-  print(utf8.rune_size(s, s.len) ?? 0)
-  print(utf8.rune_size(s, s.len + 1) ?? 0)
+  print(utf8.rune_at(s, s.len).len)
+  print(utf8.rune_at(s, s.len + 1).len)
 
 bomb "terminal of no columns", "terminal.Terminal.new: the columns or rows are not positive", whole: true, timeout: 10
   # A terminal has at least one column and one row; `new` panics on

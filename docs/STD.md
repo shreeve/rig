@@ -1703,20 +1703,20 @@ sub main()!
 | `listen(addr)!` | a `Listener` taking connections on `addr` |
 | `connect(addr)!` | a `Stream` connected to `addr`, once the connection is made |
 | `l.accept()!` | the next connection, a `Stream`, once one comes; tasks that share the listener may each wait for one |
-| `l.port()` | the port it listens on, the one the system chose for port 0 |
+| `l.port() -> U16` | the port it listens on, the one the system chose for port 0 |
 | `!s.read(!into, max)!` | read up to `max` bytes onto the end of the String `into`, once any come: how many, or 0 once the other end has closed |
 | `!s.write(bytes)!` | write all of `bytes`, a `?String` |
-| `!s.batch(on)` | with `on`, the system may hold small writes and send them together; with `on` false, each is sent at once again |
+| `!s.set_no_delay(on)` | with `on`, as a stream begins, each write is sent at once (`TCP_NODELAY`); with `on` false, the system may hold small writes and send them together |
 | `r, w = <s.split()` | the stream in two halves, a `Reader` and a `Writer`, which two tasks may own |
 | `!r.read(!into, max)!` | a `Reader`'s read, as a stream's |
-| `!w.write(bytes)!`, `!w.batch(on)` | a `Writer`'s write and batch, as a stream's |
+| `!w.write(bytes)!`, `!w.set_no_delay(on)` | a `Writer`'s write and `set_no_delay`, as a stream's |
 | `<w.close()` | end this side's writing (a half-close): the other end reads the end of the connection, while the `Reader` still reads |
 
 A `Stream`, accepted or connected, sends each write at once
 (`TCP_NODELAY`): a small write is never held back to join the next, so
 a request written in pieces, or one that follows another not yet
-answered, waits for no acknowledgment of the one before. `batch(true)`
-lets the system hold small writes and send them together, which saves
+answered, waits for no acknowledgment of the one before.
+`set_no_delay(false)` lets the system hold small writes and send them together, which saves
 packets where nothing waits for an answer to each.
 
 `split` gives a stream's reading and its writing to two owners: a task
@@ -1830,8 +1830,8 @@ the server goes on.
 | `req.header(name)` | the value of header `name`, any case, or `none` |
 | `Response` | `status`, `type` (its content type, an `http.ContentType`), and `body` |
 | `ContentType` | `.text`, `.html`, `.json`, `.css`, `.js`, `.csv`, `.xml`, `.svg`, `.png`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.wasm`, `.bytes`, or `.other(text)`, a `Static` written as given (none when empty) |
-| `text(body)`, `json(body)`, `html(body)` | a 200 response of plain text, JSON written already, or HTML |
-| `status(code, body)` | a response of status `code` and plain text `body` |
+| `text(body)`, `json(body)`, `html(body)` | a 200 response of plain text, JSON written already, or HTML; each takes an owned `String` (`http.text(+s)` copies a view) |
+| `status(code, body)` | a response of status `code` and plain text `body`, an owned `String` |
 | `not_found()` | 404 |
 
 ```rig
@@ -1841,7 +1841,7 @@ use std.net
 fun serve(l: net.Listener) -> Int!
   http.serve(<l, |req|
     match req.path
-      "/" => http.text("Hello from Rig!")
+      "/" => http.text(String("Hello from Rig!"))
       _ => http.not_found()
   )!
   0
@@ -3502,7 +3502,6 @@ the number is too large for its type: an `Int` outside `Int.min` to
 `Float` too small to hold is 0.
 
 ```rig
-use std.text
 
 fun total(xs: []?String) -> Int!
   sum = 0
@@ -3512,7 +3511,7 @@ fun total(xs: []?String) -> Int!
 
 sub main()
   print(total(["12", " -3 ", "+4"]) catch -1, total(["1", "one"]) catch -1)
-  print(Float.parse("-2.5e3") catch 0.0, text.parse_bool("false") catch true)
+  print(Float.parse("-2.5e3") catch 0.0, Bool.parse("false") catch true)
   n = Int.parse("9223372036854775808") catch |err|
     print(err, err == ParseError.range)
     0
@@ -3730,7 +3729,6 @@ how runes fit with bytes, units, and chars.
 | `replacement` | 0xFFFD, read in place of a byte that is not UTF-8, and written in place of a value that is not a rune; a byte below 0x80 is a whole rune (Go's `RuneSelf`) | `RuneError` |
 | `rune_at(s: ?String, i: Int) -> Decoded` | the rune just after the cursor `i`, whose sequence starts at `i` | `DecodeRuneInString(s[i:])` |
 | `rune_before(s: ?String, i: Int) -> Decoded` | the rune just before the cursor `i`, whose sequence ends at `i` | `DecodeLastRuneInString(s[:i])` |
-| `rune_size(s: ?String, i: Int) -> Int?` | the size in bytes, 1 to 4, of the valid rune that starts at `i`, or `none` when the bytes there are not valid UTF-8 or `i` is `s.len` | |
 | `len(r: Int) -> Int?` | the bytes, 1 to 4, that `r` takes in UTF-8, or `none` when `r` is not a rune: a negative, a surrogate, or past 0x10FFFF | `RuneLen` |
 | `rune_count(s: ?String) -> Int` | the runes of `s`, each bad byte counted as one | `RuneCountInString` |
 | `is_valid(s: ?String) -> Bool` | whether `s` is well-formed UTF-8 | `ValidString` |
@@ -3804,7 +3802,7 @@ sub main()
     d = utf8.rune_before(s, i)
     print(d.rune, d.len)
     i -= d.len
-  print(utf8.rune_at(s, s.len).len, utf8.rune_size(s, 1) ?? 0, utf8.rune_size(s, 2) ?? 0, utf8.rune_size(s, 6) ?? 0)
+  print(utf8.rune_at(s, s.len).len, utf8.rune_at(s, 1).len, utf8.rune_at(s, 2).len, utf8.rune_at(s, 6).len)
 ```
 
 ```output

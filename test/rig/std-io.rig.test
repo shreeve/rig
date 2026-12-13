@@ -17,7 +17,7 @@ test "io copy between sockets", seeds: 20, "20000 true"
     (!c).write(data)!
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = relay(<l)&
   far = net.connect(String("127.0.0.1:", port))!
   data = String()

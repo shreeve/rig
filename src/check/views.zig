@@ -7,6 +7,7 @@ const stable = @import("../stable.zig");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const sema = @import("../sema.zig");
 const arith = @import("../arith.zig");
 const Wide = sema.Wide;
@@ -2642,6 +2643,8 @@ pub fn mismatch(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error
     if (CompatCheck.sameSite(e, self.expect.not_operand) and expected == self.t().bool_id and sema.isInteger(self.ctx, sema.unwrapViews(self.ctx, actual))) {
         return self.errAt(e, "`not` takes a Bool; for the bitwise complement write `x.bit_not()`", .{});
     }
+    if (try httpMakerView(self, e, expected, actual)) return;
+    if (try portAsInt(self, e, expected, actual)) return;
     const match_hint = if (self.ctx.types.get(expected) == .write_view) try PatternCheck.readMatchHint(self, place.sym) else "";
     if (match_hint.len > 0) return self.errAt(e, "type mismatch: expected `{s}`, got `{s}`{s}", .{ try self.tyName(expected), try self.tyName(actual), match_hint });
     try self.errAt(e, "type mismatch: expected `{s}`, got {s}{s}{s}{s}{s}", .{ try self.tyName(expected), try gotText(self, e, actual), try FlowCheck.loopOrderHint(self, e, expected), staticHint(self, e, expected, actual), try ownerHint(self, e, expected, actual), try optionalHint(self, e, expected, actual) });
@@ -2681,6 +2684,59 @@ pub fn optionalHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) E
     const name: []const u8 = if (text) "s" else "v";
     const sigil: []const u8 = if (!view) "" else if (self.ctx.types.get(expected) == .write_view) "!" else "?";
     return self.ctx.arena.allocator().print("; `{s}` may be `none`: unwrap it first, `if {s}{s} as {s}`, and use `{s}`", .{ shown, sigil, shown, name, name });
+}
+
+/// A `U16`, what `net.Listener.port()` gives since 0.7, where an `Int`
+/// is expected: the error's exact fix widens it, `Int(p)`, which loses
+/// nothing. False for any other mismatch.
+fn portAsInt(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error!bool {
+    if (expected != self.t().int_id) return false;
+    switch (self.ctx.types.get(actual)) {
+        .int => |i| if (i.signed or i.bits != 16) return false,
+        else => return false,
+    }
+    const plain = CallCheck.sourceText(self, e);
+    const widened = try std.fmt.allocPrint(self.ctx.arena.allocator(), "Int({s})", .{plain});
+    const span = self.ctx.span(e);
+    const row = comptime fixits.byId("net.Listener.port");
+    try self.ctx.errAtEdits(e, row, &.{.{ .start = span.start, .end = span.end, .text = widened }}, "type mismatch: expected `Int`, got `U16`; widen it, `{s}`", .{widened});
+    return true;
+}
+
+/// A view of text, `?String` or a `Static`, passed to one of std.http's
+/// response makers (`text`, `json`, `html`, `status`), which take an
+/// owned `String` since 0.7: the error's exact fix copies it, `+s` (a
+/// literal, `String("...")`). False where `e` is no such argument.
+fn httpMakerView(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error!bool {
+    if (expected != self.t().string_id) return false;
+    if (actual != self.t().string_view_id and actual != self.t().static_id) return false;
+    const call = self.expect.current_call orelse return false;
+    const callee = ir.Call.callee(call);
+    if (!callee.isKind(.member)) return false;
+    var direct = false;
+    for (ir.Call.args(call)) |a| direct = direct or CompatCheck.sameSite(a, e);
+    if (!direct) return false;
+    const module = try CallCheck.moduleNamed(self, ir.Member.object(callee)) orelse return false;
+    if (!std.mem.eql(u8, StdFormCheck.stdModule(self, module) orelse "", "std.http")) return false;
+    const name = self.text(ir.Member.name(callee));
+    const makers = [_][]const u8{ "text", "json", "html", "status" };
+    var maker = false;
+    for (makers) |m| maker = maker or std.mem.eql(u8, name, m);
+    if (!maker) return false;
+    const gpa = self.ctx.arena.allocator();
+    const bare = CompatCheck.stripSigil(e);
+    const plain = CallCheck.sourceText(self, e);
+    // `?s` of a named place copies as `+s`; anything else as `+` of it.
+    const copy = if (actual == self.t().static_id)
+        try std.fmt.allocPrint(gpa, "String({s})", .{plain})
+    else if (!CompatCheck.sameSite(bare, e) and bare == .src)
+        try std.fmt.allocPrint(gpa, "+{s}", .{CallCheck.sourceText(self, bare)})
+    else
+        try std.fmt.allocPrint(gpa, "+{s}", .{plain});
+    const span = self.ctx.span(e);
+    const row = comptime fixits.byId("http.json.view");
+    try self.ctx.errAtEdits(e, row, &.{.{ .start = span.start, .end = span.end, .text = copy }}, "`http.{s}` takes an owned `String`; pass a copy of the text, `{s}`", .{ name, copy });
+    return true;
 }
 
 /// Where a `String` is expected and a `?String` (or a `Static`) is

@@ -5,12 +5,12 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
   # the same code points and strings with Zig's std.unicode and prints the
   # digest this prints. Every code point is written by `append_rune` in
   # `len` bytes, its length and bytes taken into the digest, and read
-  # back by `rune_at`, `rune_before`, and `rune_size`; `len` encodes
+  # back by `rune_at` and `rune_before`; `len` encodes
   # no surrogate and nothing past U+10FFFF. Every string of one or two
   # bytes, every three-byte one whose last byte is an edge of the
   # continuation range, and every four-byte one from a first byte of 0xC0
-  # or more whose last two bytes are edges, is read at 0 by `rune_size`
-  # and `rune_at`, as Zig reads it: the size, and Zig's code point, or
+  # or more whose last two bytes are edges, is read by `rune_at`
+  # as Zig reads it: the size, and Zig's code point, or
   # none and `replacement` of size 1 where Zig decodes none. A four-byte
   # string's second byte is any byte after the first bytes that narrow
   # its range (0xE0, 0xED, 0xF0, 0xF4), and an edge after the others. The
@@ -60,7 +60,7 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
         take(!d, Int(x))
       r = utf8.rune_at(?out, 0)
       b = utf8.rune_before(?out, n)
-      if r.rune != c or r.len != n or b.rune != c or b.len != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.len(c) ?? 0) != n
+      if r.rune != c or r.len != n or b.rune != c or b.len != n or (utf8.len(c) ?? 0) != n
         bad += 1
     if utf8.len(0x110000) != none or utf8.len(-1) != none
       bad += 1
@@ -69,8 +69,9 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
   # Reads `s` at 0.
   sub read(d: !Digest, s: ?String)
     d.n += 1
-    take(!d, utf8.rune_size(s, 0) ?? -1)
     r = utf8.rune_at(s, 0)
+    # The size of the valid rune there, or -1 where none starts.
+    take(!d, -1 if r.len < 2 and r.rune == utf8.replacement else r.len)
     take(!d, r.rune)
     take(!d, r.len)
 

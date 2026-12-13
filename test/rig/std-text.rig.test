@@ -790,7 +790,7 @@ test "text parse", '''
     print("[", s, "]", x)
 
   sub boolean(s: ?String)
-    b = text.parse_bool(s) catch |e|
+    b = Bool.parse(s) catch |e|
       print("[", s, "]", e)
       return
     print("[", s, "]", b)
@@ -1284,7 +1284,7 @@ test "building a string from parts", "ab"
   String("a", "b")
 
 test "a parse of empty text fails, and the caller handles it", true
-  text.parse_bool("") catch |e| (e == ParseError.invalid)
+  Bool.parse("") catch |e| (e == ParseError.invalid)
 
 test "splitting on a space", '''
   a

@@ -295,6 +295,7 @@ pub fn builtinOwnerOfValue(self: *Checker, obj_ty: TypeId) Error!?rig.BuiltinOwn
     if (t == s.string_id or t == s.string_view_id or t == s.static_id) return .string;
     if (t == s.int_id or t == s.int_literal_id) return .int;
     if (t == s.float_id or t == s.float_literal_id) return .float;
+    if (t == s.bool_id) return .bool;
     if (t == try ViewCheck.byteType(self)) return .u8;
     if (sema.listElem(self.ctx, t) != null) return .list;
     return switch (self.ctx.types.get(t)) {
@@ -4750,6 +4751,9 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (try StdFormCheck.builtinTypeNamed(self, obj, self.ctx.localSym(self.ctx.builtins.simd), .simd)) |vt| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.simdTypeCall(self, callee, vt, method, pos, args, ct));
     if (try StdFormCheck.builtinTypeNamed(self, obj, self.ctx.localSym(self.ctx.builtins.slot), .slot)) |st| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.slotTypeCall(self, callee, st, method, pos, args, ct));
     if (StdFormCheck.symbolNamed(self, obj)) return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.symbolTypeCall(self, callee, method, pos, args, ct));
+    // `Bool.parse(s)`: a function std's prelude declares on `Bool`, when
+    // no name of the program's own is `Bool`.
+    if (obj == .src and ct == null and std.mem.eql(u8, self.text(obj), "Bool") and lookupQuiet(self, obj) == null) if (try preludeFunction(self, callee, .bool, method, pos, args)) |ty| return ty;
     if (try ViewCheck.numberType(self, obj)) |nty| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.numberTypeCall(self, callee, obj, nty, method, pos, args, ct));
     if (try StdFormCheck.apiNamedCallee(self, obj)) |ref| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.apiNameCall(self, ref, sourceText(self, obj), method, pos, args, ct));
     if (try namedType(self, obj)) |nt| {

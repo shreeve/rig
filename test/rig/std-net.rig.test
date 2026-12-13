@@ -23,7 +23,7 @@ test "net echo", seeds: 20, '''
     total
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   print(port > 0)
   t = serve(<l)&
   c = net.connect(String("127.0.0.1:", port))!
@@ -72,7 +72,7 @@ test "net many connections", seeds: 20, "20000 20000"
     back
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   s = serve(<l, 40)&
   cs = Tasks[Int!]()
   for 0..40
@@ -105,7 +105,7 @@ test "net errors", seeds: 20, '''
     1
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   _ = <l
   _ = try_connect(port)
   m = net.listen("127.0.0.1:0")!
@@ -157,7 +157,7 @@ test "net read of more than a block", seeds: 20, "100000 true"
     0
 
   l = net.listen("127.0.0.1:0")!
-  t = send(l.port())&
+  t = send(Int(l.port()))&
   s = l.accept()!
   got = String()
   loop
@@ -217,7 +217,7 @@ test "net small writes go at once", "true"
     0
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = serve(<l, 20)&
   c = net.connect(String("127.0.0.1:", port))!
   start = time.Stopwatch.start()
@@ -265,7 +265,7 @@ test "net split: one task reads while another writes", seeds: 20, "20000 20000"
     got.len
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   e = echo(<l)&
   c = net.connect(String("127.0.0.1:", port))!
   r, w = <c.split()
@@ -352,7 +352,7 @@ test "net tasks share a listener", seeds: 20, timeout: 10, "8"
     1
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   ts = Tasks[Int!]()
   for 0..8
     !ts.add(take(?l)&)
@@ -365,20 +365,20 @@ test "net tasks share a listener", seeds: 20, timeout: 10, "8"
     n += x
   print(n)
 
-test "net batch", seeds: 20, "abcd"
+test "net set_no_delay", seeds: 20, "abcd"
   # A stream or a writer may let the system hold small writes and send
   # them together, and send each at once again.
   l = net.listen("127.0.0.1:0")!
   c = net.connect(String("127.0.0.1:", l.port()))!
   s = l.accept()!
-  !c.batch(true)
+  !c.set_no_delay(false)
   (!c).write("a")!
-  !c.batch(false)
+  !c.set_no_delay(true)
   (!c).write("b")!
   r, w = <c.split()
-  !w.batch(true)
+  !w.set_no_delay(false)
   (!w).write("c")!
-  !w.batch(false)
+  !w.set_no_delay(true)
   (!w).write("d")!
   got = String()
   while got.len < 4
@@ -401,7 +401,7 @@ test "net writes go on after the other end half-closes", seeds: 20, "200000 2000
     got.len
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = drain(<l)&
   c = net.connect(String("127.0.0.1:", port))!
   end = String()
@@ -424,7 +424,7 @@ test "net a write fails once the other end closes", seeds: 20, "failed"
     0
 
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = close_after(<l)&
   c = net.connect(String("127.0.0.1:", port))!
   text = String()
@@ -445,7 +445,7 @@ test "net a write to a closed peer fails when a broken pipe dies", seeds: 20, "f
 
   os.on_broken_pipe(.die)
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = close_after(<l)&
   c = net.connect(String("127.0.0.1:", port))!
   text = String()
@@ -455,8 +455,8 @@ test "net a write to a closed peer fails when a broken pipe dies", seeds: 20, "f
     print("failed")
   _ = >t!
 
-test "net batch on a connection the other end reset", seeds: 20, "true"
-  # A connection the other end reset takes `batch` and changes nothing:
+test "net set_no_delay on a connection the other end reset", seeds: 20, "true"
+  # A connection the other end reset takes `set_no_delay` and changes nothing:
   # macOS refuses a socket option on one reset, as on one reset before it
   # was accepted, which the accept sets to send each write at once.
   use std.time
@@ -472,8 +472,8 @@ test "net batch on a connection the other end reset", seeds: 20, "true"
     if failed
       break
     time.sleep(ms: 5)!
-  !s.batch(true)
-  !s.batch(false)
+  !s.set_no_delay(false)
+  !s.set_no_delay(true)
   print(failed)
 
 fail "net split no write after the writer's close", "5:3: use of `w` after move"

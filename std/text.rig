@@ -175,13 +175,6 @@ pub obj CharBreak
 
 # ---- Parsing -------------------------------------------------------------
 
-# `true` for "true" and `false` for "false"; fails with
-# `ParseError.invalid`, the prelude's, for any other `?String`.
-pub fun parse_bool(s: ?String) -> Bool!ParseError
-  return true if s == "true"
-  return false if s == "false"
-  return ParseError.invalid
-
 
 # The Levenshtein distance between `a` and `b`: the fewest insertions,
 # deletions, and substitutions of a rune that turn one into the other. A

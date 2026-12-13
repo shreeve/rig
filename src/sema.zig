@@ -15901,6 +15901,7 @@ pub fn builtinOwnerType(ctx: *SemContext, o: rig.BuiltinOwner) std.mem.Allocator
         .u8 => try ctx.intern(.{ .int = .{ .bits = 8, .signed = false } }),
         .int => ctx.types.int_id,
         .float => ctx.types.float_id,
+        .bool => ctx.types.bool_id,
         .list => null,
     };
 }
@@ -15928,6 +15929,7 @@ pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []c
             for (fields) |f| if (std.mem.eql(u8, f.name, name)) return true;
             return false;
         },
+        .bool => return false,
         .u8, .int, .float => {
             const e = op orelse return false;
             if (o == .float and (e == .bits or (e.isNumber() and e != .pow) or e.isFloat())) return true;

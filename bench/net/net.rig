@@ -60,7 +60,7 @@ fun message() -> String
 called sub pingpong()!
   msg = message()
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   s = serve(<l, 1)&
   t = time.Stopwatch.start()
   back = client(port, ?msg, PING)!
@@ -71,7 +71,7 @@ called sub pingpong()!
 called sub echoes()!
   msg = message()
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   s = serve(<l, ECHO_CONNS)&
   t = time.Stopwatch.start()
   cs = Tasks[Int!]()
@@ -87,7 +87,7 @@ called sub echoes()!
 called sub connects()!
   msg = message()
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   s = serve(<l, CONNECTS)&
   t = time.Stopwatch.start()
   back = 0

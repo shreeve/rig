@@ -106,7 +106,7 @@ test "r3-s36-containers-br x10 split ifas", '''
     print(p)
 
 test "r3-s36-containers-br x11 parse bool bare", "true false"
-  print(text.parse_bool("true") catch false, text.parse_bool("x") catch false)
+  print(Bool.parse("true") catch false, Bool.parse("x") catch false)
 
 fail "r3-s36-containers-f02 field take", "`h.d` owns a `D`, which can't be copied by `=`: write `?h.d` to view it"
   obj D

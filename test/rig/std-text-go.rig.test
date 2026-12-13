@@ -63,7 +63,9 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
     for i in 0..s.len + 1
       e = utf8.rune_at(s, i)
       f = utf8.rune_before(s, i)
-      !line.append(" ", e.rune, "/", e.len, "/", f.rune, "/", f.len, "/", utf8.rune_size(s, i) ?? 0)
+      # The size of the valid rune at `i`, or 0 where none starts.
+      n = 0 if e.len < 2 and e.rune == utf8.replacement else e.len
+      !line.append(" ", e.rune, "/", e.len, "/", f.rune, "/", f.len, "/", n)
     !line.append(" |")
     for r in s.runes()
       !line.append(" ", r)

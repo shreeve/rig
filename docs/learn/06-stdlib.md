@@ -583,7 +583,7 @@ sub main()!
   print("listening on", l.port())
   http.serve(<l, |+body, +hits, req|
     match req.path
-      "/" => http.text(body)
+      "/" => http.text(+body)
       "/hits" => http.text(String("hits ", !hits.add(1)))
       _ => http.not_found()
   )!
@@ -607,7 +607,7 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   http.serve(<l, |req|
     !seen.push(1)
-    http.text("ok")
+    http.text(String("ok"))
   )!
 ```
 

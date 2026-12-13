@@ -120,16 +120,6 @@ fun multi_before(s: ?String, i: Int) -> Decoded
   return Decoded(rune: d.rune, len: d.len) if start + d.len == i
   bad()
 
-# The size in bytes, 1 to 4, of the valid rune that starts at `i`,
-# `0 <= i <= s.len`, or `none` when the bytes there are not valid UTF-8
-# or `i` is `s.len`: `i += n` steps over the rune.
-pub fun rune_size(s: ?String, i: Int) -> Int?
-  return none if i == s.len
-  return 1 if s[i] < 0x80
-  n = rune_at(s, i).len
-  return none if n == 1
-  n
-
 # How many runes `s` holds, each bad byte counted as one, as `s.runes()`
 # reads them. Go's `RuneCountInString`.
 pub fun rune_count(s: ?String) -> Int
