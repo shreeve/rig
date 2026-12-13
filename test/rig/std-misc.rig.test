@@ -278,7 +278,7 @@ bomb "bigint base one panics", "BigInt.parse: the base is not 0 or between 2 and
 
   print((bigint.BigInt.parse("0", base: 1) catch bigint.from_int(0)).text())
 
-fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; `math.pow` takes floats too", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
+fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one", "no method `parse` on type `Doc`; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again", "no method `size` on type `Doc`; the number of tape entries is the field `doc.len`", "no method `get_int` on type `Doc`; write `doc.int(i)`", "no method `get_str` on type `Doc`; write `doc.string(i)`", "no method `get_bool` on type `Doc`; write `doc.bool(i)`", "no method `get_float` on type `Doc`; write `doc.float(i)`", "no field `error` on type `Doc`; `json.parse` and `load` fail with a `json.Error` that carries the offset", "no field `error_pos` on type `Doc`", "no member `error_name` in module `json`; a `json.Error` names its reason and offset", "no member `compare` in module `text`; order two texts with `a.order(?b)`", "no member `powf` in module `math`; it is `math.pow(x, y)`, which takes Floats", "no method `compare` on type `BigInt`; compare with `<` and its kin, or write `a.order(?b)`", "no method `equals` on type `BigInt`; a BigInt compares with `==`", "no method `to_f64` on type `BigInt`; write `a.to_float()`", "no variant `bad` on enum `json.Error`; each reason is a member of its own with its offset", errors: 17
   # Each name the standard library gave up for 0.3.0 is rejected with the
   # one that replaced it (tools/migrate-std-0.3.py rewrites most).
 
@@ -2146,42 +2146,107 @@ test "math int", '''
   10 0 4 0.25 5
   6 6 7 0
   81 -8 1 4611686018427387904 -9223372036854775808
-  0 1 -1 1
-  1 1 -1 0
+  1 -1 1 128 -128 9 0
   2 -2 -1 0
-  128 -128 8.0 0.5 inf
   3.141592653589793 2.718281828459045
 '''
   # std.math's integer helpers, written in Rig, beside the built-ins
   # `min`, `max`, and `clamp`, and a number's `abs`, of any signed type;
-  # `gcd` and `mod` take `Int`s, and `pow` any number type, a float's by
-  # Zig's `std.math.pow`.
+  # `gcd` and `mod` take `Int`s. An integer's exact power is its method
+  # `n.pow(k)`, found by squaring, of any integer type and any integer
+  # power.
 
   print((-7).abs(), 7.abs(), 0.abs(), (-2.5).abs(), I8(-3).abs())
   print(min(3, 9), max(3, 9), (-1.5).min(2.0), max("a", "b"))
   print(clamp(15, 0, 10), clamp(-3, 0, 10), clamp(4, 0, 10), 0.5.clamp(0.0, 0.25), clamp(5, 5, 5))
   print(math.gcd(12, 18), math.gcd(-12, 18), math.gcd(7, 0), math.gcd(0, 0))
-  print(math.pow(3, 4), math.pow(-2, 3), math.pow(5, 0), math.pow(2, 62), math.pow(-2, 63))
-  print(math.pow(2, -1), math.pow(1, -5), math.pow(-1, -3), math.pow(-1, -4))
-  print(math.pow(1, Int.min), math.pow(-1, Int.min), math.pow(-1, Int.min + 1), math.pow(7, Int.min))
+  print(3.pow(4), (-2).pow(3), 5.pow(0), 2.pow(62), (-2).pow(63))
+  print(1.pow(Int.max), (-1).pow(Int.max), 0.pow(0), U8(2).pow(7), I8(-2).pow(7), U8(3).pow(U8(2)), 0.pow(I8(5)))
   print(math.mod(-7, 3), math.mod(7, -3), math.mod(-7, -3), math.mod(6, 3))
-  print(math.pow(U8(2), U8(7)), math.pow(I8(-2), I8(7)), math.pow(F32(2.0), 3.0), math.pow(2.0, -1.0), math.pow(0.0, -1.0))
   print(math.pi, math.e)
 
-bomb "math pow overflow", "integer overflow"
-  # std.math.pow is checked like `*`: it panics on overflow.
+test "math pow", '''
+  0.5 1.0 -1.0 1.0
+  1024.0 2.0 inf true
+  8.0 0.25
+'''
+  # `math.pow` takes Floats, and gives C's answers: an integer literal
+  # is a Float where a Float goes, so `math.pow(2, -1)` is 0.5.
 
-  print(math.pow(2, 63))
+  print(math.pow(2, -1), math.pow(1, -5), math.pow(-1, -3), math.pow(-1, -4))
+  print(math.pow(2, 10), math.pow(4, 0.5), math.pow(0, -1), math.pow(-1.0, 0.5) != math.pow(-1.0, 0.5))
+  n = 2
+  k = -2
+  print(math.pow(Float(n), 3), math.pow(Float(n), Float(k)))
+
+bomb "math pow overflow", "integer overflow"
+  # An integer's `pow` is checked like `*`: it panics on overflow (of
+  # constants, the overflow is a compile error, "math pow of constants").
+
+  fun power(n: Int, k: Int) -> Int
+    n.pow(k)
+
+  sub main()
+    print(power(2, 63))
 
 bomb "math pow overflow of a sized integer", "integer overflow"
   # `pow` of a `U8` overflows where a `U8`'s `*` does.
 
-  print(math.pow(U8(2), U8(8)))
+  fun power(n: U8, k: Int) -> U8
+    n.pow(k)
 
-bomb "math pow zero", "division by zero"
-  # 0 to a negative power is 1 divided by 0.
+  sub main()
+    print(power(2, 8))
 
-  print(math.pow(0, -1))
+bomb "math pow negative at run time", "the power is negative"
+  # A negative power has no integer answer: `n.pow(k)` panics, where
+  # `math.pow(Float(n), Float(k))` gives the fraction.
+
+  fun power(n: Int, k: Int) -> Int
+    n.pow(k)
+
+  sub main()
+    print(power(2, -1))
+
+fail "math pow negative literal", "3:13: `pow` of an integer takes no negative power: `-1` gives a fraction, a Float: write `math.pow(2, -1)`"
+  # A negative literal power is rejected where it is written.
+
+  print(2.pow(-1))
+
+fail "math pow of Int variables", "5:12: `math.pow` takes Floats, and `n` is an `Int`: an integer's exact power is `n.pow(k)`, and a Float power `math.pow(Float(n), Float(k))`"
+  # No Int becomes a Float unseen: the error names both powers.
+
+  n = 2
+  k = 3
+  print(math.pow(n, k))
+
+fail "math pow of a float self", "1:11: `pow` is a method of an integer, and `2.5` is of type `Float`: write `math.pow(2.5, 2)`"
+  print(2.5.pow(2))
+
+fail "math pow of constants", "3:7: this constant expression overflows; its value does not fit in `Int`", "4:7: this constant expression overflows; its value does not fit in `U8`", "5:13: `pow` of an integer takes no negative power: `0 - 1` gives a fraction, a Float: write `math.pow(2, Float(0 - 1))`", "7:13: `pow` of an integer takes no negative power: `K` gives a fraction, a Float: write `math.pow(2, Float(K))`", "8:13: `pow` of an integer takes no negative power: `Int.min` gives a fraction, a Float: write `math.pow(2, Float(Int.min))`", "9:16: `pow` of an integer takes no negative power: `-1` gives a fraction, a Float: write `math.pow(-2, -1)`", errors: 6
+  # A power of constants is computed as the program is checked, as `*`
+  # is: one that overflows, or a negative power, is an error.
+  print(2.pow(64))
+  print(U8(16).pow(2))
+  print(2.pow(0 - 1))
+  K = -1
+  print(2.pow(K))
+  print(2.pow(Int.min))
+  print((-2).pow(-1))
+
+test "math pow of constants that fit", "-128 1 1 1"
+  print(I8(-2).pow(7), 2.pow(-0), U8(255).pow(0), 1.pow(Int.max))
+
+fail "math pow of an F32", "3:12: `math.pow` takes Floats, and `x` is an `F32`: write `math.pow(Float(x), 3.0)`", "4:9: `pow` is a method of an integer, and `x` is of type `F32`: write `math.pow(Float(x), 2)`", errors: 2
+  # `math.pow` takes Floats, and an F32 becomes one only as written.
+  x: F32 = 2.0
+  print(math.pow(x, 3.0))
+  print(x.pow(2))
+
+fail "math pow of a U8", "3:12: `math.pow` takes Floats, and `n` is a `U8`: write `math.pow(Float(n), 2.0)`"
+  # The article fits the type.
+  n = U8(3)
+  print(math.pow(n, 2.0))
 
 test "math shortest", '''
   false 5 -324
