@@ -29,11 +29,9 @@ pub obj Date: Eq + Ord + Hash + Print
     out
 
   # The first and the last date: -9999-01-01 and 9999-12-31.
-  pub fun min() -> Date
-    Date(y: I16(MIN_YEAR), m: 1, d: 1)
+  pub min = Date(y: I16(MIN_YEAR), m: 1, d: 1)
 
-  pub fun max() -> Date
-    Date(y: I16(MAX_YEAR), m: 12, d: 31)
+  pub max = Date(y: I16(MAX_YEAR), m: 12, d: 31)
 
   # The date in `tz` now: `Timestamp.now().in_zone(tz).date()`.
   pub fun today(tz: TimeZone) -> Date
@@ -116,7 +114,7 @@ pub obj Date: Eq + Ord + Hash + Print
   # Feb 29 in a leap year. Then weeks and days: Jan 31, one month and one
   # day, is Mar 1. Fails with `Error.range` when either step
   # leaves the range, -9999-01-01 to 9999-12-31: `d.add(days: n) catch
-  # datetime.Date.max()` keeps the last date.
+  # datetime.Date.max` keeps the last date.
   pub fun add(?@, ..period: Period) -> Date!
     date_add(@, total_months(period.years, period.months), total_days(period.weeks, period.days)) ?? return Error.range
 
@@ -175,7 +173,7 @@ pub obj Date: Eq + Ord + Hash + Print
   # Fails with `Error.invalid` exactly where `format` would not
   # compile.
   pub fun try_format(?@, pattern: ?String) -> String!
-    formatted(pattern, HAS_DATE, @, clock(0, 0, 0, 0), Timestamp.min(), TimeZone.utc(), 0, "")!
+    formatted(pattern, HAS_DATE, @, clock(0, 0, 0, 0), Timestamp.min, TimeZone.utc, 0, "")!
 
   sub print(?@, out: !Printer)
     print_date(!out, @)

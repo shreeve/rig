@@ -25,11 +25,9 @@ pub obj Timestamp: Eq + Ord + Hash + Print
 
   # The first and the last instant: -009999-01-02T01:59:59Z and
   # 9999-12-30T22:00:00.999999999Z.
-  pub fun min() -> Timestamp
-    Timestamp(s: MIN_UNIX_S, ns: 0)
+  pub min = Timestamp(s: MIN_UNIX_S, ns: 0)
 
-  pub fun max() -> Timestamp
-    Timestamp(s: MAX_UNIX_S, ns: 999_999_999)
+  pub max = Timestamp(s: MAX_UNIX_S, ns: 999_999_999)
 
   # The wall clock now: the system's idea of the current instant, which
   # can be set, so it may jump; to time something, `time.Stopwatch.start()`.

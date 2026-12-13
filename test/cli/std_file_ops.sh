@@ -372,8 +372,8 @@ EOF2
 want_ops='append with no parent file.Error.not_found
 hello world b
 mkdir with no parent file.Error.not_found
-mkdir on a file file.Error.exists
-mkdir parents on a file file.Error.exists
+mkdir on a file file.Error.already_exists
+mkdir parents on a file file.Error.already_exists
 create with no parent file.Error.not_found
 true true false false false
 true hello world

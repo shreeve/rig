@@ -23,7 +23,7 @@ use std.utf8
 # or it is one too large for its type.
 pub error ParseError
   invalid
-  overflow
+  range
 
 # ---- Byte sets -----------------------------------------------------------
 
@@ -204,7 +204,7 @@ pub fun parse_bool(s: ?String) -> Bool!
 # sign, `+` or `-`, then one or more digits, letters `a` to `z` in
 # either case standing for 10 to 35, and nothing else: no prefix such as
 # `0x`, and no `_`. Fails with `ParseError.invalid` when `s` is not
-# written so, and `ParseError.overflow` when its value is not an `Int`.
+# written so, and `ParseError.range` when its value is not an `Int`.
 # Panics when `base` is not between 2 and 36.
 pub fun parse_int(s: ?String, base: Int = 10) -> Int!
   if base < 2 or base > 36
@@ -277,7 +277,7 @@ extern zig "text.zig"
   # exponent (`e` or `E`, an optional sign, and digits), or `inf`,
   # `infinity`, or `nan` in any case. The nearest Float to the value;
   # fails with `ParseError.invalid` when `s` is not written so, and
-  # `ParseError.overflow` when its magnitude is beyond `Float.max`.
+  # `ParseError.range` when its magnitude is beyond `Float.max`.
   pub fun parse_float(s: ?String) -> Float!
 
 extern zig "char.zig"

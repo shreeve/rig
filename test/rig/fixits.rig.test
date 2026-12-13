@@ -154,11 +154,11 @@ fix "datetime.Instant", "fun f(t: datetime.Timestamp) -> datetime.Timestamp"
 
   print(1)
 
-fix "datetime.now", "print(datetime.Timestamp.now() > datetime.Timestamp.min())"
-  print(datetime.now() > datetime.Timestamp.min())
+fix "datetime.now", "print(datetime.Timestamp.now() > datetime.Timestamp.min)"
+  print(datetime.now() > datetime.Timestamp.min)
 
-fix "datetime.today", "print(datetime.Date.today(datetime.TimeZone.utc()))"
-  print(datetime.today(datetime.TimeZone.utc()))
+fix "datetime.today", "print(datetime.Date.today(datetime.TimeZone.utc))"
+  print(datetime.today(datetime.TimeZone.utc))
 
 fix "datetime.ZonedDateTime.instant", "t = z.timestamp()"
   sub main()!
@@ -1056,6 +1056,46 @@ fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
 
   n = 255
   print(text.format_int(n, base: 16))
+# 0.7: std's error members renamed, each read as its new name, and
+# crypto's two error sets folded into `crypto.Error`.
+
+fix "text.ParseError.overflow", "if e == text.ParseError.range", prints: "range"
+  _ = text.parse_int("99999999999999999999") catch |e|
+    if e == text.ParseError.overflow
+      print("range")
+    0
+
+fix "file.Error.exists", ".already_exists => \"taken\"", prints: "taken"
+  fun why(e: file.Error) -> Static
+    match e
+      .exists => "taken"
+      _ => "other"
+
+  print(why(file.Error.already_exists))
+
+fix "net.Error.address", "print(net.Error.invalid)", prints: "net.Error.invalid"
+  print(net.Error.address)
+
+fix "crypto.Forged", "fun f(e: crypto.Error) -> crypto.Error"
+  fun f(e: crypto.Forged) -> crypto.Error
+    e
+
+  print(1)
+
+fix "crypto.Error.tag", "print(crypto.Error.forged)", prints: "crypto.Error.forged"
+  print(crypto.Error.tag)
+
+fix "x25519.KeyError", "fun f(e: crypto.Error) -> crypto.Error"
+  fun f(e: x25519.KeyError) -> crypto.Error
+    e
+
+  print(1)
+
+# A constant of a type, called as a function: its parentheses go, and
+# the call is read as the constant (0.6 decision 9).
+
+fix "constant.call", "print(Float.nan != Float.nan)", prints: "true"
+  print(Float.nan() != Float.nan)
 
 fix "loop.indexes_source", "for i, p in perm", prints: "1100"
   perm = [1, 0]
