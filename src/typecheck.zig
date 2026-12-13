@@ -1013,7 +1013,7 @@ pub const Checker = struct {
             return self.errAt(value, "a `String` is made as the program runs, which a module constant, known at compile time, is not: write `{s} = {s}`, a `Static`, or `{s}: ?String = {s}` to view it", .{ name, lit, name, lit });
         }
         if (try self.checkConstObjects(value)) return;
-        if (self.namedNoneHeld(self.ctx.typeOf(target) orelse self.t().invalid_id, 0)) |obj| {
+        if (try self.namedNoneHeld(self.ctx.typeOf(target) orelse self.t().invalid_id, 0)) |obj| {
             const shown = try self.tyName(obj);
             return self.errAt(value, "a module constant cannot hold a `{s}?`: `{s}` names its none, which Zig does not write at compile time; make the value in a function", .{ shown, shown });
         }
@@ -1111,7 +1111,7 @@ pub const Checker = struct {
         var path: std.ArrayList(u8) = .empty;
         defer path.deinit(self.ctx.allocator);
         const field_ty = try self.notPlainField(ty, &path) orelse {
-            const unique = if (sema.isUnique(self.ctx, ty)) " unique, never copied" else " not";
+            const unique = if (sema.isUnique(self.ctx, ty)) " unique, never copied" else " not plain data";
             try self.errAt(e, rule ++ ", and `{s}` is{s}: make the value in a function", .{ try self.tyName(ty), unique });
             return true;
         };
@@ -1132,21 +1132,39 @@ pub const Checker = struct {
         return true;
     }
 
+    /// The data fields of the object type `ty`, this module's or
+    /// another's, with the substitution that gives a generic instance's
+    /// their types at its arguments (every module's types share one
+    /// store); null for any other type. `std` is whether the standard
+    /// library declares it, whose fields a message does not name.
+    const ObjectFields = struct { fields: []const sema.Field, subst: sema.TypeSubst, std: bool };
+    fn objectFields(self: *Checker, ty: TypeId) ?ObjectFields {
+        const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
+        const fields = decl.symbol().fields orelse return null;
+        for (fields) |f| if (f.is_variant) return null;
+        const subst: sema.TypeSubst = switch (self.ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| .{ .params = sema.paramRefs(self.ctx, pn.sym), .args = pn.args },
+            else => .empty,
+        };
+        return .{ .fields = fields, .subst = subst, .std = decl.ctx.is_std };
+    }
+
     /// An object that names its none (`none id == 0`) that `ty` holds as
-    /// an optional, in itself, its elements, or the fields of this
-    /// module's objects: its `T?` is laid out by the runtime
-    /// (`rig.pack`), which Zig does not run at compile time. Null when it
-    /// holds none.
-    fn namedNoneHeld(self: *Checker, ty: TypeId, depth: u32) ?TypeId {
+    /// an optional, in itself, its elements, or the fields of its plain
+    /// objects (any module's, a generic instance's at its arguments): its
+    /// `T?` is laid out by the runtime (`rig.pack`), which Zig does not
+    /// run at compile time. Null when it holds none.
+    fn namedNoneHeld(self: *Checker, ty: TypeId, depth: u32) Error!?TypeId {
         if (depth > 16) return null;
         switch (self.ctx.types.get(ty)) {
             .optional => |inner| return if (sema.namedNoneOf(self.ctx, inner) != null) inner else self.namedNoneHeld(inner, depth + 1),
             .array => |a| return self.namedNoneHeld(a.elem, depth + 1),
-            .nominal => |r| {
-                if (!self.ctx.owns(r)) return null;
-                for (self.ctx.symbols.items[r.sym].fields orelse return null) |f| {
-                    if (f.is_method or f.is_variant) continue;
-                    if (self.namedNoneHeld(f.ty, depth + 1)) |held| return held;
+            .nominal, .parameterized_nominal => {
+                if (!try sema.isPlain(self.ctx, ty)) return null;
+                const obj = self.objectFields(ty) orelse return null;
+                for (obj.fields) |f| {
+                    if (f.is_method) continue;
+                    if (try self.namedNoneHeld(try sema.substituteType(self.ctx, f.ty, obj.subst), depth + 1)) |held| return held;
                 }
                 return null;
             },
@@ -1154,20 +1172,16 @@ pub const Checker = struct {
         }
     }
 
-    /// The type of the first field of this module's object type `ty`
-    /// that is not plain data, through fields of its own object types,
-    /// with the field names to it written in `path` (`pos.name`); null
-    /// for another module's type.
+    /// The type of the first field of the object type `ty` that is not
+    /// plain data, through fields of object types, with the field names
+    /// to it written in `path` (`pos.name`); null for a standard library
+    /// type.
     fn notPlainField(self: *Checker, ty: TypeId, path: *std.ArrayList(u8)) Error!?TypeId {
-        const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
-        if (decl.module_id != null) return null;
-        const subst: sema.TypeSubst = switch (self.ctx.types.get(ty)) {
-            .parameterized_nominal => |pn| .{ .params = sema.paramRefs(self.ctx, pn.sym), .args = pn.args },
-            else => .empty,
-        };
-        for (decl.symbol().fields orelse return null) |f| {
-            if (f.is_method or f.is_variant) continue;
-            const fty = try sema.substituteType(self.ctx, f.ty, subst);
+        const obj = self.objectFields(ty) orelse return null;
+        if (obj.std) return null;
+        for (obj.fields) |f| {
+            if (f.is_method) continue;
+            const fty = try sema.substituteType(self.ctx, f.ty, obj.subst);
             if (try sema.isPlain(self.ctx, fty)) continue;
             if (path.items.len > 0) try path.append(self.ctx.allocator, '.');
             try path.appendSlice(self.ctx.allocator, f.name);
@@ -1199,9 +1213,7 @@ pub const Checker = struct {
         }
         for (ir.Call.args(e)) |a| if (a.isKind(.spread)) return null;
         const ty = self.ctx.typeOf(e) orelse return null;
-        const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
-        for (decl.symbol().fields orelse return null) |f| if (f.is_variant) return null;
-        return ty;
+        return if (self.objectFields(ty) != null) ty else null;
     }
 
     /// A call that makes a vector of its one argument: `Simd[T, n](a)`,
