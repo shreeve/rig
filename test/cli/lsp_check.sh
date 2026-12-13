@@ -141,7 +141,7 @@ for path in roots:
         failed += editor_view(text[:cut], rel)
 
     as_typed = [(_lsp.path_of(uri), d["range"]["start"]["line"], d["range"]["start"]["character"],
-                 "error" if d["severity"] == 1 else "note", d["message"]) for d in notes[0]["diagnostics"]]
+                 _lsp.severity(d), d["message"]) for d in notes[0]["diagnostics"]]
     if as_typed:
         typed += 1
         if sorted(as_typed) != sorted(cli):

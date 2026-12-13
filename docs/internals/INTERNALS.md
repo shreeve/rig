@@ -3164,14 +3164,24 @@ of the program's own modules as one JSON document instead, with no cap
  "message": "no method `put_new` on type `Map`; it is `put_if_absent(k, v)`",
  "edits": [{"file": "a.rig", "start": 56, "end": 63, "text": "put_if_absent"}]}],
 "errors": [
-{"file": "a.rig", "line": 9, "col": 5, "message": "use of unbound name `nope`"}]}
+{"file": "a.rig", "line": 9, "col": 5, "message": "use of unbound name `nope`"}],
+"warnings": []}
 ```
 
 An edit's `start` and `end` are byte offsets into its file as it is on
 disk, a directory module's mapped to the file they fall in
 (`diag.File.locate`). `errors` holds every error with no fix, a std
-module's among them; notes are left out. The exit status is `rig
-check`'s. `rig check --fixes=rules` lists each rule's id, kind, and
+module's among them; `warnings` holds the warnings of the program's own
+modules, `"severity": "warning"`, each with its fix as a `fixes` entry
+has it when it carries one; notes are left out. The exit status is `rig
+check`'s.
+
+**Warnings.** A diagnostic is an error, a warning, or a note
+(`diag.Severity`). A warning (`SemContext.warnAt`) prints as an error
+does, labelled `warning`, takes none of the error cap (it prints past it), and never fails
+`rig check`, `build`, or `run` (`diag.hasErrorsIn` counts errors only);
+the editor shows it as one (LSP severity 2), and the standard library
+gives none. A `warn` case of test/rig.rip checks one. `rig check --fixes=rules` lists each rule's id, kind, and
 text.
 
 **An exact rename resolves.** Where a lookup fails and an exact row
