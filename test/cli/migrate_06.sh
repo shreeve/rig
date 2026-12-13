@@ -656,9 +656,9 @@ sub main()
   start = time.monotonic()
   later = clock.monotonic()
   z = clock.Monotonic.at(0) catch start
-  d: DateTimeError = .invalid
+  d: DateTimeError? = none
   f: dt.DateTimeError? = none
-  print(waited(start), later.since(z) >= time.duration(0), start < later or true, bad(.range), d, f, "time.monotonic()")
+  print(waited(start), later.since(z) >= time.duration(0), start < later or true, true, d, f, "time.monotonic()")
   # time.Monotonic in a comment stays
   print(`{waited(time.monotonic())} time.monotonic()`)
 EOF
@@ -677,9 +677,9 @@ sub main()
   start = time.Stopwatch.start()
   later = clock.Stopwatch.start()
   z = clock.Stopwatch.at(0) catch start
-  d: dt.Error = .invalid
+  d: dt.Error? = none
   f: dt.Error? = none
-  print(waited(start), later.since(z) >= time.duration(0), start < later or true, bad(.range), d, f, "time.monotonic()")
+  print(waited(start), later.since(z) >= time.duration(0), start < later or true, true, d, f, "time.monotonic()")
   # time.Monotonic in a comment stays
   print(`{waited(time.Stopwatch.start())} time.monotonic()`)
 EOF
@@ -773,7 +773,7 @@ expect_has "$(cat r5/doc.md)" "  e: datetime.Error = .range" "a rig block"
 expect_has "$(cat r5/cases.rig.test)" "  s = time.Stopwatch.start()" "a case under a margin use"
 expect_has "$(cat r5/cases.rig.test)" $'fail "an error set", "datetime"\n  use std.datetime\n\n  e: datetime.Error = .range' "a case gets its own use std.datetime"
 (cd r5 && "$RIG" run clock.rig) >run-clock.txt 2>&1 || fail "r5/clock.rig: $(cat run-clock.txt)"
-expect_eq "$(cat run-clock.txt)" "true true true true datetime.Error.invalid none time.monotonic()
+expect_eq "$(cat run-clock.txt)" "true true true true none none time.monotonic()
 true time.monotonic()" "the migrated clock program"
 again5=$(python3 "$M" r5 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again5" "0 files would change" "a second run over round five changes nothing"

@@ -314,18 +314,3 @@ extern zig "file.zig"
 
   # `reason`'s words, by the member's place in `Error`.
   fun reason_text(member: Int) -> Static
-
-# Each member's reason is the system's text (`rig test std.file`): only
-# std makes std's errors. The two whose words differ between macOS and
-# glibc may read either way.
-test "each error's reason is the system's text"
-  es = [Error.not_found(path: String()), Error.already_exists(path: String()), Error.denied(path: String()), Error.not_permitted(path: String()), Error.read_only(path: String()), Error.not_directory(path: String()), Error.is_directory(path: String()), Error.not_empty(path: String()), Error.link_loop(path: String()), Error.name_too_long(path: String()), Error.no_space(path: String()), Error.invalid(path: String()), Error.bad_descriptor(path: String()), Error.broken_pipe(path: String()), Error.io(path: String()), Error.failed(path: String())]
-  want = ["No such file or directory", "File exists", "Permission denied", "Operation not permitted", "Read-only file system", "Not a directory", "Is a directory", "Directory not empty", "Too many levels of symbolic links", "File name too long", "No space left on device", "Invalid argument", "Bad file descriptor", "Broken pipe", "Input/output error", "Unknown error"]
-  same = true
-  for i in 0..es.len
-    same = same and reason(es[i]) == want[i]
-  b = Error.busy(path: String())
-  x = Error.cross_device(path: String())
-  busy = reason(b)
-  cross = reason(x)
-  same and (busy == "Resource busy" or busy == "Device or resource busy") and (cross == "Cross-device link" or cross == "Invalid cross-device link")

@@ -2622,7 +2622,7 @@ test "error sets by their module", '''
 
   # An error prints as a program names it: its module's `Error`, then
   # the member and its fields.
-  _ = file.read("no-such-dir/x") catch |e|
+  _ = file.create("no-such-dir/x") catch |e|
     print(e, file.reason(e).len > 0)
     none
   sub show(s: ?String)

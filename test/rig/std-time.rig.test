@@ -342,7 +342,7 @@ test "a stopwatch, and the sets by their module", '''
   start: fun() -> time.Stopwatch = time.Stopwatch.start
   print(sw.elapsed() >= time.duration(0), sw.since(z) >= time.duration(0), z < sw, start() >= sw)
   sub show()
-    _ = time.Duration.from_parts(1 << 62, 0) catch |e|
+    _ = time.Duration.parse("99999999999999999999s") catch |e|
       _ = datetime.Date.parse("x") catch |d|
         print(e, d)
         return
