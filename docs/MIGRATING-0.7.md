@@ -224,6 +224,7 @@ literal number (`text.format_int(255, base: 16)`, whose text belongs in
 the template: write `ff`), and a call written with a sigil are
 `MANUAL`. The layout `format_int` left to the caller is a spec too:
 `{n:08x}` pads with zeros to 8 digits, `{n:>6}` with spaces.
+
 ## Error members renamed
 
 Four of std's error members take the names every module shares
