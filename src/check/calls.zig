@@ -3675,6 +3675,16 @@ pub fn literalResult(self: *Checker, e: Sexp) ?TypeId {
 /// (argument 0, which comes first). Two from one argument, in the
 /// order they were found, also say where inside it: `the parameter
 /// of argument 1` and `the result of argument 1`.
+/// The text of argument `arg` (from 1), when it is a string literal, a
+/// `Static`, that conflicts with a `String` another argument binds the
+/// same type parameter to: `owned` is the `String`, `lit` the literal's.
+fn literalAsString(self: *Checker, args: []const Sexp, owned: TypeId, lit: TypeId, arg: u32) ?[]const u8 {
+    if (owned != self.t().string_id or lit != self.t().static_id or arg == 0 or arg > args.len) return null;
+    const a = if (args[arg - 1].isKind(.kwarg)) ir.Kwarg.value(args[arg - 1]) else args[arg - 1];
+    if (a != .src or !sema.isStringLiteralText(self.text(a))) return null;
+    return self.text(a);
+}
+
 pub fn conflictText(self: *Checker, b: Checker.Bound) Error!struct { first: []const u8, first_ty: TypeId, first_arg: u32, first_from: []const u8, second: []const u8, second_arg: u32, second_from: []const u8, later: TypeId, one_arg: bool } {
     const one_arg = b.arg == b.conflict_arg and !b.at.deep and !b.conflict_at.deep and !b.at.eql(b.conflict_at);
     const b_first = b.arg < b.conflict_arg or one_arg;
@@ -3765,6 +3775,10 @@ pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef
             // argument can have it; otherwise a conversion.
             const c = try conflictText(self, b);
             const literal = onlyLiterals(self, inf, i, c.first_arg);
+            // A string literal where another argument binds `T` to a
+            // `String` keeps its own type, `Static`: `T` has two
+            // candidates.
+            const owned_lit = if (c.one_arg) null else literalAsString(self, args, c.first_ty, c.later, c.second_arg) orelse literalAsString(self, args, c.later, c.first_ty, c.first_arg);
             if (brackets_offered and (if (literal) literalFits(self, c.first_ty, c.later) else CompatCheck.compatible(self.ctx, c.first_ty, c.later))) {
                 const fix = if (try bracketHint(self, result, i, c.later)) |brackets|
                     try self.ctx.arena.allocator().print("give it in brackets: `{s}[{s}]{s}`", .{ callee, brackets, parens })
@@ -3777,6 +3791,8 @@ pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef
                 const second = literal or c.first_arg == 0;
                 const arg = if (second) c.second_arg else c.first_arg;
                 try self.err(pos, "conflicting types for `{s}` in the call to `{s}`: `{s}` ({s}) and `{s}` ({s}); convert argument {d} with `{s}(...)`", .{ pname, callee, c.first, c.first_from, c.second, c.second_from, arg, if (second) c.first else c.second });
+            } else if (owned_lit) |lit| {
+                try self.err(pos, "conflicting types for `{s}` in the call to `{s}`: `{s}` ({s}) and `{s}` ({s}); make the literal a `String`, `String({s})`", .{ pname, callee, c.first, c.first_from, c.second, c.second_from, lit });
             } else {
                 try self.err(pos, "conflicting types for `{s}` in the call to `{s}`: `{s}` ({s}) and `{s}` ({s}); they must have one type", .{ pname, callee, c.first, c.first_from, c.second, c.second_from });
             }

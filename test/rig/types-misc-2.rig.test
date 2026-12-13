@@ -1486,10 +1486,10 @@ test "string owned and view", '''
   v: ?String = ?t[..2]
   print(t, s, v)
 
-fail "string owner expected", "9:12: type mismatch: expected `String`, got `Static` (a string literal); a `String` owns its text: write `String(\"x\")` to copy it, or declare the place `?String` to only read it", "10:12: type mismatch: expected `String`, got `?String`; a `String` owns its text: write `String(?t)` to copy it", "11:13: type mismatch: expected `String`, got `Static` (a string literal); a `String` owns its text: write `String(\"lit\")` to copy it"
+fail "string owner expected", "10:12: type mismatch: expected `String`, got `?String`; a `String` owns its text: write `String(?t)` to copy it", errors: 1
   # A `String` owns its text, so a place that expects one is not given a
-  # literal or a read view: the hint is a copy, `String(...)`, or a place
-  # that only reads, `?String`.
+  # read view: the hint is a copy, `String(...)`, or a place that only
+  # reads, `?String`. A literal there is the `String` it makes.
 
   fun size(s: String) -> Int
     s.len
@@ -1498,6 +1498,7 @@ fail "string owner expected", "9:12: type mismatch: expected `String`, got `Stat
   print(size("x"))
   print(size(?t))
   x: String = "lit"
+  print(x)
 
 fail "string place not under a write view", "12:7: cannot make a write view of `a`: it holds a read view of text, `?String`", "12:11: cannot make a write view of `b`", "14:13: cannot make a write view of `p.left`", "17:15: cannot make a write view of `names[0]`", "20:6: cannot make a write view of `v`", "21:7: cannot make a write view of `a`", errors: 6
   # A `?String` is a read view of text, and nothing views a view's own slot

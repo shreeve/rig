@@ -2695,7 +2695,13 @@ pub fn staticHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) []c
         else => actual,
     });
     if (got != self.t().string_view_id and got != self.t().string_id) return "";
-    if (self.expect.static_target.len > 0 and CompatCheck.sameSite(e, self.expect.static_target_value)) return self.ctx.arena.allocator().print("; `{s}` is a `Static`, bound to a literal's text, and a `?String` may view a `String`: declare it `{s}: ?String = ...` to hold other text", .{ self.expect.static_target, self.expect.static_target }) catch "";
+    // A local's type is fixed where it is first bound: one bound to a
+    // literal that is meant to own its text is declared `String`, which
+    // makes the literal one.
+    if (self.expect.static_target.len > 0 and CompatCheck.sameSite(e, self.expect.static_target_value)) return (if (got == self.t().string_id)
+        self.ctx.arena.allocator().print("; `{s}` is a `Static`, bound to a literal's text: declare it `{s}: String = ...` to own its text", .{ self.expect.static_target, self.expect.static_target })
+    else
+        self.ctx.arena.allocator().print("; `{s}` is a `Static`, bound to a literal's text, and a `?String` may view a `String`: declare it `{s}: ?String = ...` to hold other text", .{ self.expect.static_target, self.expect.static_target })) catch "";
     return "; a `Static` is a literal, or text derived only from literals, and a `?String` may view a `String`. A parameter or field that only reads its text is declared `?String`, which takes a `Static` too";
 }
 
@@ -2777,6 +2783,31 @@ pub fn byteString(self: *Checker, e: Sexp, target: TypeId) Error!?TypeId {
     }
     for (self.bytes.items) |l| if (l.pos == e.src.pos) return target;
     try self.bytes.append(self.ctx.allocator, .{ .pos = e.src.pos, .bytes = bytes, .array = len != null });
+    return target;
+}
+
+/// A string literal where a `String` goes, its one candidate type (a
+/// `String` place, field, or argument, or the `String` of a `String?`
+/// or a `String!`), makes that `String` where it stands, as
+/// `String("…")` does: found (`owned_strings`) for its statement to be
+/// checked again with the literal written so (`checkRewritten`). Null
+/// where `target` is no `String`, so the literal stays a `Static`.
+pub fn ownedString(self: *Checker, e: Sexp, target: TypeId) Error!?TypeId {
+    if (target != self.t().string_id) return null;
+    // Every statement and declaration that holds a string literal is
+    // checked under a mark (`checkRewritten`).
+    if (self.rewrites_open == 0) {
+        try self.errAt(e, "internal error: string literal `{s}` is a `String` here, outside any statement checked again", .{self.text(e)});
+        return self.t().invalid_id;
+    }
+    // One rewritten already is checked from a copy of the tree the
+    // rewrite did not reach; checking it again would never end.
+    if (self.owned_done.contains(e.src.pos)) {
+        try self.errAt(e, "internal error: string literal `{s}` is a `String` here, in a copy its rewrite does not reach", .{self.text(e)});
+        return self.t().invalid_id;
+    }
+    for (self.owned_strings.items) |pos| if (pos == e.src.pos) return target;
+    try self.owned_strings.append(self.ctx.allocator, e.src.pos);
     return target;
 }
 
@@ -2991,7 +3022,7 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
                 },
                 else => {},
             };
-            if (sema.isStringLiteralText(s)) return byteString(self, e, target);
+            if (sema.isStringLiteralText(s)) return try ownedString(self, e, target) orelse byteString(self, e, target);
             if (!sema.isIntLiteralText(s) or !(sema.isInteger(self.ctx, target) or self.ctx.types.get(target) == .slot)) return null;
             try BuiltinCheck.checkLiteralFits(self, e, target);
             return target;

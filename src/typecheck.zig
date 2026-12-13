@@ -216,6 +216,12 @@ pub const Checker = struct {
     /// the statements being checked under a mark (`checkRewritten`), each
     /// checked again with them rewritten; `rewrites_open` of them.
     bytes: std.ArrayList(rig.ByteLiteral) = .empty,
+    /// The positions of the string literals found to make a `String` where
+    /// they stand (`ownedString`), checked again written `String("…")`.
+    owned_strings: std.ArrayList(u32) = .empty,
+    /// The positions of those already rewritten: one found again was
+    /// checked from a copy the rewrite does not reach.
+    owned_done: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// The chains found so (`chainCall`).
     chains: std.ArrayList(rig.Chain) = .empty,
     /// The calls of methods std's prelude declares on built-in types
@@ -581,6 +587,8 @@ pub const Checker = struct {
     pub fn deinit(self: *Checker) void {
         const a = self.ctx.allocator;
         self.bytes.deinit(a);
+        self.owned_strings.deinit(a);
+        self.owned_done.deinit(a);
         self.chains.deinit(a);
         self.prelude_calls.deinit(a);
         self.group_uses.deinit(a);
@@ -1715,7 +1723,7 @@ pub const Checker = struct {
         if (sema.tableElem(self.ctx, ty) != null) {
             return self.errAt(value, "a table is made as the program runs, so it is no {s}'s default: make it where the value is made, `{s}()` in a constructor or a function", .{ what, "Table" });
         }
-        const ok = CompatCheck.isDefaultLiteral(self.ctx.source, value) or self.isConstantDefault(value) or (field and try self.isConstructorDefault(value));
+        const ok = CompatCheck.isDefaultLiteral(self.ctx.source, value) or self.isConstantDefault(value) or self.isLiteralString(value) or (field and try self.isConstructorDefault(value));
         if (!ok) {
             if (field and try self.emptyConstructorGap(value)) return;
             if (field) {
@@ -1727,6 +1735,17 @@ pub const Checker = struct {
         defer self.expect.cell_home = saved_home;
         if (field) self.expect.cell_home = value;
         try ViewCheck.checkExpr(self, value, ty);
+    }
+
+    /// `String("…")` of one string literal: the `String` a literal makes
+    /// where a `String` goes, which a default written `"…"` is
+    /// (`resolve.literalDefault`), made where the default is filled in.
+    pub fn isLiteralString(self: *Checker, e: Sexp) bool {
+        if (!e.isKind(.call) or ir.Call.task(e) != .nil) return false;
+        const callee = ir.Call.callee(e);
+        const args = ir.Call.args(e);
+        if (callee != .src or !std.mem.eql(u8, self.text(callee), "String") or CallCheck.lookupQuiet(self, callee) != null) return false;
+        return args.len == 1 and args[0] == .src and sema.isStringLiteralText(self.text(args[0]));
     }
 
     /// A module constant, of this module or an imported one (`LIMIT`,
@@ -1913,12 +1932,13 @@ pub const Checker = struct {
         while (true) {
             const m = self.ctx.mark();
             const bytes = self.bytes.items.len;
+            const owned = self.owned_strings.items.len;
             const chains = self.chains.items.len;
             const prelude_calls = self.prelude_calls.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
-            if (self.bytes.items.len == bytes and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and !options) {
+            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and !options) {
                 self.ctx.commit(m);
                 return result;
             }
@@ -1927,6 +1947,9 @@ pub const Checker = struct {
             const p = self.ctx.parser.?;
             try p.byteLiterals(slot, self.bytes.items[bytes..]);
             self.bytes.shrinkRetainingCapacity(bytes);
+            try p.ownedStrings(slot, self.owned_strings.items[owned..]);
+            for (self.owned_strings.items[owned..]) |pos| try self.owned_done.put(self.ctx.allocator, pos, {});
+            self.owned_strings.shrinkRetainingCapacity(owned);
             try p.preludeCalls(slot, self.prelude_calls.items[prelude_calls..]);
             self.prelude_calls.shrinkRetainingCapacity(prelude_calls);
             if (self.chains.items.len > chains) {

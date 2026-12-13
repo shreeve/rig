@@ -6805,6 +6805,27 @@ pub const Parser = struct {
         };
     }
 
+    /// Each string literal at a position of `lits` in what `slot` holds as
+    /// the `String` it makes where it stands, `String("…")`: a call of
+    /// `String` whose callee is a named leaf homed at the literal and whose
+    /// one argument is the literal, the call spanning it. Every other node
+    /// keeps its position and id.
+    pub fn ownedStrings(self: *Parser, slot: *const Sexp, lits: []const u32) std.mem.Allocator.Error!void {
+        if (lits.len == 0) return;
+        try self.ownedStringsAt(@constCast(slot), lits);
+    }
+
+    fn ownedStringsAt(self: *Parser, slot: *Sexp, lits: []const u32) std.mem.Allocator.Error!void {
+        switch (slot.*) {
+            .src => |leaf| if (std.mem.findScalar(u32, lits, leaf.pos) != null) {
+                const callee = try self.namedLeaf(leaf.pos, "String");
+                slot.* = try self.base.newNode(.call, &.{ .nil, callee, slot.* }, .{ .start = leaf.pos, .end = leafEnd(self.base.source, leaf) });
+            },
+            .list => for (@constCast(slot.items())) |*child| try self.ownedStringsAt(child, lits),
+            else => {},
+        }
+    }
+
     fn bytesAt(self: *Parser, slot: *Sexp, lits: []const ByteLiteral, at: *const std.AutoHashMapUnmanaged(u32, usize)) std.mem.Allocator.Error!void {
         switch (slot.*) {
             .src => |leaf| if (at.get(leaf.pos)) |i| {

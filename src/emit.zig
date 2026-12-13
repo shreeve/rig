@@ -1897,12 +1897,37 @@ pub const Emitter = struct {
             // A 64-bit word inside a plain object keeps the four-byte
             // alignment its two halves had, so the object keeps its size.
             if (!self.nominal.?.word and self.facts.wordAlignedField(f.ty)) try self.w.writeAll(" align(4)");
-            if (f.default) |d| {
+            // A default made as the program runs is no Zig default: each
+            // value's is made where the value is (`emitFieldInit`).
+            if (f.default) |d| if (!self.facts.madeDefault(d)) {
                 try self.w.writeAll(" = ");
                 try self.emitDefault(self.facts, d, f.ty, true);
-            }
+            };
             try self.w.writeAll(",\n");
         }
+        try self.emitMade(depth);
+    }
+
+    /// `pub fn __rig_made() @This()`: the value of an object whose every
+    /// field has a default, one of them made as the program runs
+    /// (`Facts.madeDefault`), which a table's slot starts as
+    /// (`rig.Table`).
+    fn emitMade(self: *Emitter, depth: u32) Error!void {
+        var any = false;
+        for (self.nominalFields()) |f| {
+            if (f.is_method or f.is_variant) continue;
+            const d = f.default orelse return;
+            if (self.facts.madeDefault(d)) any = true;
+        }
+        if (!any) return;
+        try self.writeIndent(depth);
+        try self.w.writeAll("pub fn " ++ runtime_names.decl(.made) ++ "() @This() {\n");
+        try self.writeIndent(depth + 1);
+        try self.w.writeAll("return .");
+        try self.emitFieldInit(&.{}, self.nominalFields(), self.facts);
+        try self.w.writeAll(";\n");
+        try self.writeIndent(depth);
+        try self.w.writeAll("}\n");
     }
 
     /// Variants of a tagged union: bare → `void`, a payload → a struct
@@ -9718,7 +9743,7 @@ pub const Emitter = struct {
                 const t = self.typeOf(sexp) orelse return self.unsupported(sexp, "an untyped call through an alias");
                 if (self.facts.layout(.namedNoneOf, t) != null) return self.emitNamedNoneConstructor(sexp, null);
                 try self.emitTypeTy(t);
-                return self.emitFieldInit(args, self.declFields(t));
+                return self.emitFieldInit(args, self.declFields(t), self.declOf(t));
             },
             .variant => return self.emitVariantLit(sexp),
             .inline_invoke => return self.emitInlineInvoke(sexp),
@@ -9745,7 +9770,7 @@ pub const Emitter = struct {
             .foreign_object => {
                 if (self.facts.layout(.namedNoneOf, self.typeOf(sexp).?) != null) return self.emitNamedNoneConstructor(sexp, null);
                 try self.emitMember(callee);
-                return self.emitFieldInit(args, self.declFields(self.typeOf(sexp).?));
+                return self.emitFieldInit(args, self.declFields(self.typeOf(sexp).?), self.declOf(self.typeOf(sexp).?));
             },
             // `m.Wrap[Int](v: 3)`, `m.Wrap(v: 3)`, `.(v: 3)` where an
             // `m.Wrap[Int]` goes: the instance sema gave it.
@@ -9753,7 +9778,7 @@ pub const Emitter = struct {
                 const t = self.typeOf(sexp).?;
                 if (self.facts.layout(.namedNoneOf, t) != null) return self.emitNamedNoneConstructor(sexp, null);
                 try self.emitTypeTy(t);
-                return self.emitFieldInit(args, self.declFields(t));
+                return self.emitFieldInit(args, self.declFields(t), self.declOf(t));
             },
             // A callable view calls through its `rig.FnRef`.
             .fn_ref => {
@@ -10413,7 +10438,15 @@ pub const Emitter = struct {
             if (self_check and e == .src) if (decl.node(.typeOf, e)) |t| if (decl.nominalDecl(t) != null and decl.node(.isNoneLeaf, e)) return self.unsupported(e, "`none` with an enum type");
             return writeLiteral(self.w, self.arena.allocator(), decl.source, e);
         }
-        if (e.isKind(.call) and decl.node(.stringCall, e) == .new) return self.w.writeAll(rt(.String) ++ ".empty");
+        // `String()`, and `String("…")`, which a `String` default written
+        // as a literal is, made each time the default is filled in.
+        if (e.isKind(.call) and decl.node(.stringCall, e) == .new) {
+            const args = ir.Call.args(e);
+            if (args.len == 0) return self.w.writeAll(rt(.String) ++ ".empty");
+            try self.w.writeAll(rt(.String) ++ ".of(.{ ");
+            try self.emitDefault(decl, args[0], facts.type_invalid, field);
+            return self.w.writeAll(" })");
+        }
         if (decl.same(self.facts)) {
             const saved = self.keep_comptime;
             defer self.keep_comptime = saved;
@@ -10424,7 +10457,15 @@ pub const Emitter = struct {
         // is a literal, a constant, `T()`, or `[n of x]`): `T()` is the
         // value its fields' defaults make, and `[n of x]` the array of `x`,
         // each as the parameter's type takes it.
-        if (e.isKind(.call) and ir.Call.args(e).len == 0) return self.w.writeAll(".{}");
+        if (e.isKind(.call) and ir.Call.args(e).len == 0) {
+            // One whose fields' defaults are made as the program runs
+            // makes them here.
+            if (decl.madeDefault(e)) if (decl.node(.typeOf, e)) |t| if (decl.nominalDecl(t)) |n| {
+                try self.w.writeAll(".");
+                return self.emitFieldInit(&.{}, n.symbol().fields orelse &.{}, n.facts);
+            };
+            return self.w.writeAll(".{}");
+        }
         if (e.isKind(.array_fill)) {
             try self.w.writeAll("@splat(");
             try self.emitDefault(decl, ir.ArrayFill.value(e), facts.type_invalid, field);
@@ -10727,7 +10768,7 @@ pub const Emitter = struct {
         } else {
             try self.writeNominalName(sym_id);
         }
-        try self.emitFieldInit(ir.Call.args(call), self.facts.symbols.items[sym_id].fields orelse &.{});
+        try self.emitFieldInit(ir.Call.args(call), self.facts.symbols.items[sym_id].fields orelse &.{}, self.facts);
     }
 
     /// The members of the object or enum type `ty` is declared as.
@@ -10746,7 +10787,10 @@ pub const Emitter = struct {
     /// `{ .a = x, ... }` from keyword arguments, or from the one
     /// positional argument of a type or variant whose `fields` hold one
     /// data field.
-    fn emitFieldInit(self: *Emitter, args: []const Sexp, fields: []const facts.Field) Error!void {
+    /// A field the arguments leave out whose default is made as the
+    /// program runs (`Facts.madeDefault`) is made here, as written in
+    /// `decl`, the module that declares `fields`.
+    fn emitFieldInit(self: *Emitter, args: []const Sexp, fields: []const facts.Field, decl: ?Facts) Error!void {
         var sole: ?facts.Field = null;
         for (fields) |f| {
             if (f.is_method or f.is_variant) continue;
@@ -10765,7 +10809,35 @@ pub const Emitter = struct {
             try self.w.print(".{f} = ", .{ident(self.srcText(ir.Kwarg.name(a)))});
             try self.emitStored(ir.Kwarg.value(a));
         }
-        try self.w.writeAll(if (args.len > 0) " }" else "}");
+        var n = args.len;
+        if (decl) |d| for (fields) |f| {
+            if (f.is_method or f.is_variant) continue;
+            const value = f.default orelse continue;
+            if (!d.madeDefault(value) or self.givenField(args, f.name, sole)) continue;
+            try self.w.writeAll(if (n == 0) " " else ", ");
+            n += 1;
+            try self.w.print(".{f} = ", .{ident(f.name)});
+            try self.emitDefault(d, value, f.ty, true);
+        };
+        try self.w.writeAll(if (n > 0) " }" else "}");
+    }
+
+    /// Whether `args` give field `name`: by name, or as the one
+    /// positional argument of a type whose one data field is `sole`.
+    fn givenField(self: *Emitter, args: []const Sexp, name: []const u8, sole: ?facts.Field) bool {
+        for (args) |a| {
+            if (!a.isKind(.kwarg)) {
+                if (sole != null and std.mem.eql(u8, sole.?.name, name)) return true;
+                continue;
+            }
+            if (std.mem.eql(u8, self.srcText(ir.Kwarg.name(a)), name)) return true;
+        }
+        return false;
+    }
+
+    /// The module that declares object type `ty`.
+    fn declOf(self: *Emitter, ty: TypeId) ?Facts {
+        return (self.facts.nominalDecl(ty) orelse return null).facts;
     }
 
     /// A constructor of an object that names its none (`none id == 0`):
@@ -10783,7 +10855,7 @@ pub const Emitter = struct {
         if (sym_id) |id| try self.writeNominalName(id) else try self.emitTypeTy(ty);
         try self.w.print(", \"{f}\", ", .{std.zig.fmtString(why)});
         if (sym_id) |id| try self.writeNominalName(id) else try self.emitTypeTy(ty);
-        try self.emitFieldInit(args, decl.fields orelse &.{});
+        try self.emitFieldInit(args, decl.fields orelse &.{}, self.declOf(ty));
         try self.w.writeAll(")");
     }
 
@@ -10853,7 +10925,7 @@ pub const Emitter = struct {
         try self.w.writeAll(", @as(");
         try self.emitMemberFieldsTy(set, vname);
         try self.w.writeAll(", .");
-        try self.emitFieldInit(ir.Call.args(call), payload);
+        try self.emitFieldInit(ir.Call.args(call), payload, null);
         try self.w.writeAll(if (failing) ")))" else "))");
     }
 
@@ -10898,7 +10970,7 @@ pub const Emitter = struct {
         const args = ir.Call.args(call);
         const payload = self.variantPayload(enum_ty, vname) orelse return self.unsupported(call, "this variant");
         try self.w.print(".{{ .{f} = .", .{ident(vname)});
-        try self.emitFieldInit(args, payload);
+        try self.emitFieldInit(args, payload, null);
         try self.w.writeAll(" }");
     }
 

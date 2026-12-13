@@ -537,8 +537,10 @@ is `"Static"`, but a type parameter bound to a `Static` is named
 `"?String"`, since both are one Zig type. It never converts
 where the text can be written: a place of type `Static` holds only a
 `Static`, a `?String` is not written into one, and a binding that holds a
-literal is a `Static` (`s = "a"`), so a `?String` is assigned to it only
-when it is declared `s: ?String = "a"`.
+literal is a `Static` (`s = "a"`): a local's type is fixed where it is
+first bound, so a `?String` is assigned to it only when it is declared
+`s: ?String = "a"`, and a `String` only when it is declared
+`s: String = "a"` ([String](#string)).
 
 Because a `Static` limits no place, it goes where no view is tracked:
 in a `Cell`, a `Signal`, an owned closure, and in an object field or a
@@ -2493,7 +2495,9 @@ field also takes it by position: `Meters(3.5)` is
 value, and a constructor may omit that field. Like a parameter default,
 it is a literal (a number, a string, `true` / `false`, `none`, or
 `.variant`) or a module constant, of this module or an imported one
-(`LIMIT`, `lib.LIMIT`, `U8.max`); a field's may also be an empty or
+(`LIMIT`, `lib.LIMIT`, `U8.max`); a string literal where a `String` goes
+is the `String` it makes, `name: String = "ada"`, made each time the
+default is filled in ([String](#string)); a field's may also be an empty or
 literal constructor: `List()`, `List[T]()`, `String()`, `Cell(0)`, `[n of x]` with
 a literal or constant `x`, or `T()` of an object whose every field has a
 default (`Bag()`, `lib.Bag()`, `Stack[Int]()`). Each value the
@@ -11961,6 +11965,41 @@ String. A `?String` is the view of text; a String is where text is built.
 | `?b[a..b]`, `?b` of a `^String` | the same, through the box |
 | `+t`, `+s` of a `?String` | a new String holding the same bytes |
 | `t == u`, `t == s` | compares its bytes with a String's or a `?String`'s; a boxed String too |
+
+A string literal where a `String` goes is the `String` it makes, as
+`String("…")` makes it: it allocates, as a template where a String goes
+does. A `String` goes where the place has that one type: a binding
+declared `String` (or `String?`), a field in a constructor or a field's
+default, an argument or a parameter's default, a returned value, an
+element, a field or element assigned, and the right of `??` after a
+`String?`. A number literal takes its place's type the same way
+(`w: Float = 2`). Where the place has more than one candidate, the
+literal keeps its own type, `Static`: a type parameter inferred from
+the arguments (`both(<s, "lit")` of `both[T](a: T, b: T)` binds `T` to
+`String` and `Static`, and the error names `String("lit")`), and a branch
+beside a `String` with no type given (`u = <s if c else "lit"`; declare
+`u: String`). A local bound to a literal with no type given is a
+`Static` ([Static](#static)).
+
+```rig
+obj User
+  name: String
+  role: String = "guest"
+
+fun greet(name: String) -> String
+  String("hi ", name)
+
+sub main()
+  name: String = "ada"
+  !name.add("!")
+  u = User(name: "bob")
+  nick: String? = none
+  print(name, u.name, u.role, greet("cy"), <nick ?? "anon")
+```
+
+```output
+ada! bob guest hi cy anon
+```
 
 Each value is written as `print` writes it at the top level: a `?String`
 or a String as its text, a number as `print` shows it, an object, enum,

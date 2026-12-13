@@ -24,6 +24,7 @@ const diag = @import("diag.zig");
 const fixits = @import("fixits.zig");
 const sema = @import("sema.zig");
 const typecheck = @import("typecheck.zig");
+const CompatCheck = @import("check/compat.zig");
 const runtime = @import("runtime.zig");
 const Wide = sema.Wide;
 
@@ -2859,6 +2860,7 @@ pub const TypeResolver = struct {
         var option: ?[]const u8 = null;
         var group = false;
         for (params.items(), 0..) |p, i| {
+            if (p.isKind(.default) and i < types.len) try self.literalDefault(p, types[i]);
             out[i] = if (p.isKind(.default)) ir.Default.value(p) else null;
             const name = sema.paramName(self.ctx.source, p) orelse "";
             // A group is a run of options (docs/design/options.md, section
@@ -2890,6 +2892,36 @@ pub const TypeResolver = struct {
             try self.ctx.err(sema.paramPos(p, self.ctx.startOf(p)), "`{s}` has no default but follows the option `{s}`, so it could only be given by name: move it before `{s}`, or give it a default", .{ name, before, before });
         }
         return if (any) out else null;
+    }
+
+    /// Default `d`, of a parameter or a field of type `ty`, when it is a
+    /// string literal that its type takes as another value: written as
+    /// that value where it stands, before any call or constructor fills
+    /// the default in, as typecheck writes one in a statement
+    /// (`Checker.checkRewritten`). Where a `String` goes (also in a
+    /// `String?`), it is the `String` it makes, `String("…")`
+    /// (`ViewCheck.ownedString`); where a `U8` or a `[N]U8` goes, its byte
+    /// or bytes (`ViewCheck.byteString`). A literal that is no such byte
+    /// or bytes stays, for typecheck to report.
+    fn literalDefault(self: *TypeResolver, d: Sexp, ty: TypeId) Error!void {
+        const slot = &@constCast(d.items())[ir.slot(.default, .value)];
+        const v = slot.*;
+        if (v != .src or !sema.isStringLiteralText(identAt(self.ctx.source, v) orelse "")) return;
+        const p = self.ctx.parser orelse return;
+        var target = ty;
+        while (true) switch (self.ctx.types.get(target)) {
+            .optional => |inner| target = inner,
+            .fallible => |f| target = f.ok,
+            else => break,
+        };
+        if (target == self.ctx.types.string_id) return p.ownedStrings(slot, &.{v.src.pos});
+        const len: ?u64 = switch (self.ctx.types.get(target)) {
+            .array => |a| if (CompatCheck.isU8(self.ctx, a.elem)) (sema.arrayLen(self.ctx, a) orelse return) else return,
+            else => if (CompatCheck.isU8(self.ctx, target)) null else return,
+        };
+        const bytes = CompatCheck.textLiteralBytes(self.ctx.arena.allocator(), identAt(self.ctx.source, v).?) orelse return;
+        if (bytes.len != len orelse 1) return;
+        try p.byteLiterals(slot, &.{.{ .pos = v.src.pos, .bytes = bytes, .array = len != null }});
     }
 
     /// The parameters that take a duration form (`sema.duration`):
@@ -3574,6 +3606,7 @@ pub const TypeResolver = struct {
                             if (try self.checkDuplicateMember(&names, fname, fpos, sym_name)) continue;
                             var fty = try self.resolveFieldType(ir.get(m, .type));
                             if (try self.fieldCallable(ir.get(m, .type), fty) or try self.misplacedAt(ir.get(m, .type), fty, .field)) fty = self.ctx.types.invalid_id;
+                            if (h == .default) try self.literalDefault(m, fty);
                             try fields.append(self.ctx.allocator, .{ .name = fname, .ty = fty, .decl_pos = fpos, .default = if (h == .default) ir.Default.value(m) else null, .is_pub = isPubMember(node, m), .read_only = isReadOnlyMember(node, m) });
                         },
                         .valued => {

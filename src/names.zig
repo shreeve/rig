@@ -29,7 +29,7 @@ pub fn rigName(zig: []const u8) []const u8 {
 /// (`sites`), and in a type, its markers and glue. Both sides spell them
 /// through `decl`, so a test for one cannot miss the other's spelling.
 pub const Decl = enum {
-    config, drop, name, none_field, own_eq, own_hash, own_order,
+    config, drop, made, name, none_field, own_eq, own_hash, own_order,
     own_print, program, repr, site_programs, sites, sites_of,
     strict_optional, symbol, synced, trace, unit,
 };
