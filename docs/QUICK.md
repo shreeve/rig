@@ -161,7 +161,8 @@ parentheses, `s matches (.a, .b)`, and bind names only when each binds
 the same ones. A pattern binds fields by name, `.rect(:w, h: tall)`,
 and a variant with one field by position too, `.circle(r)`. In a
 payload, `r?` binds an optional field's value and `none` matches its
-absence. One `<` on the subject moves what it binds:
+absence, and a value tests the field, `e matches .bad_char(at: 2)`.
+One `<` on the subject moves what it binds:
 `if <e.state matches .ready(img?)`.
 
 **Self.** A method declares how it takes self, `@`, and its call says

@@ -12,6 +12,13 @@ takes a 0.5 program to 0.6.0 with `tools/migrate-0.6.py`.
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## 0.7.1 (unreleased)
+
+### Added
+
+- **A payload pattern tests a field's value.** A literal, an enum value, a symbol, or a range stands where a name would bind the field, by the pattern a `match` on the field would take: `e matches .bad_char(at: 2)`, `.paint(color: .red)`, `.tag(kind: :red)`, `.run(pri: 0..3)`, and, in a variant of one field, by position, `.circle(0)`. It works in `match` arms (beside names, a guard, and alternatives, `.circle(1), .circle(2)`), in `matches`, on errors that carry fields, and under `match !e` and `match <e`. The field is an integer, a `Bool`, a `Symbol`, text, or an enum, and not optional; any other is rejected with the guard to write (`if f == 2.5`). Such an arm covers none of its variant, as a guarded arm does, so a `match` still needs an arm or `_` for it ("it misses `.run` (its arm tests a field's value)"); an arm after arms that cover its variant never runs, and alternatives that test a field to one value are reported. Before, "unexpected `2`; expected a name".
+- **`_` in an `as` list.** `if s.split_once(",") as a, _` and `while f() as _, b` discard a result that owns nothing, plain data or a view, as `q, _ = f()` does. A result that owns a value is still named, now with "`as` binds a result that owns its value to a name, and this one is a `String`: ...", since a header's temporaries end before its body.
+
 ## Unreleased
 
 ### Breaking

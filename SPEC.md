@@ -2185,11 +2185,12 @@ the failure or the `none` on before anything is bound, and so does a
 fallback that jumps: `q, r = f() ?? return`, `q, r = f() catch break`.
 A fallback that is a value is not taken. `if f() as q, r` and `while
 f() as q, r` bind the results inside an optional to new names over the
-body, as `as` binds one value. Each is named there: a header's
-temporaries end before its body runs, so `as` takes no `_`; a result
-the body does not need is discarded there with `_ = name`. A `while`
-step cannot read the names its condition binds this way, which live
-only in the body.
+body, as `as` binds one value. `_` discards a result that owns nothing,
+plain data or a view (`if cut(s, 61) as key, _`). A result that owns a
+value is named: a header's temporaries end before its body runs, and a
+result discarded there would be dropped after them; one the body does
+not need is discarded there with `_ = name`. A `while` step cannot read
+the names its condition binds this way, which live only in the body.
 
 ```rig
 fun cut(s: ?String, sep: U8) -> (?String, ?String)? from s
@@ -2208,6 +2209,8 @@ sub main()
     print(key, value)
   if pair("a=b") as v, k
     print(v, k)
+  if cut("x=y", 61) as _, value
+    print(value)
   k, v = cut("none here", 61) ?? return
   print(k, v)
 ```
@@ -2215,6 +2218,27 @@ sub main()
 ```output
 key value
 b a
+y
+```
+
+```rig reject
+obj Pairs
+  ks: List[String]
+  i: Int
+
+  fun next(!@) -> (Int, String)?
+    return none if @i >= @ks.len
+    @i += 1
+    return @i, +@ks[@i - 1]
+
+sub main()
+  p = Pairs(ks: List(), i: 0)
+  while (!p).next() as n, _
+    print(n)
+```
+
+```error
+`as` binds a result that owns its value to a name, and this one is a `String`: name it, and where the body does not use it, discard it there with `_ = name`
 ```
 
 **Giving them.** `return a, b` gives each part as `return x` gives `x`,
@@ -7720,6 +7744,70 @@ sub main()
 
 ```error
 `.rect(_, _)` binds nothing: write `.rect`
+```
+
+A field's value is tested where a name would bind it, by the pattern
+a `match` on the field would take: a literal, an enum value, a symbol,
+or a range (`.bad_char(at: 2)`, `.paint(color: .red)`, `.tag(kind:
+:red)`, `.run(pri: 0..3)`), by name or, in a variant of one field, by
+position (`.circle(0)`). A symbol follows the field's name, since `:w`
+alone names a field. The field is of a type `match` takes, an integer,
+a `Bool`, a `Symbol`, text, or an enum, and not optional; any other is
+compared in a guard. The arm runs only when each field it tests holds
+its value, and, as a guarded arm, it covers none of its variant: a
+later arm or `_` covers the variant even when the arms test every value
+a field may hold. An arm that follows arms covering its variant never
+runs, and alternatives that test a field apart match different values
+(`.circle(1), .circle(2)`).
+
+```rig
+error CalcError
+  bad_char(at: Int)
+  empty
+
+enum Shape
+  circle(r: Int)
+  rect(w: Int, h: Int)
+
+fun size(s: Shape) -> ?String
+  match s
+    .circle(0) => "dot"
+    .circle(1), .circle(2) => "small"
+    .rect(w: 0..=2, :h) if h <= 2 => "small"
+    .circle, .rect => "large"
+
+fun parse(s: ?String) -> Int!
+  return CalcError.empty if s.len == 0
+  for i, c in s
+    return CalcError.bad_char(at: i) if c == '$'
+  s.len
+
+sub main()
+  print(size(.circle(r: 0)), size(.circle(r: 2)), size(.rect(w: 1, h: 1)), size(.rect(w: 3, h: 1)))
+  _ = parse("7 $ 2") catch |e| print(e matches .bad_char(at: 2))
+```
+
+```output
+dot small small large
+true
+```
+
+```rig reject
+enum Job
+  run(id: Int, pri: Int)
+  idle
+
+fun label(j: Job) -> Int
+  match j
+    .run(pri: 0) => 0
+    .idle => 1
+
+sub main()
+  print(label(.idle))
+```
+
+```error
+`match` is not exhaustive: it misses `.run` (its arm tests a field's value)
 ```
 
 A range pattern `lo..hi` is half-open like the range it is written as,

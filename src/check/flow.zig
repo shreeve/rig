@@ -461,18 +461,12 @@ pub fn checkAsMatch(self: *Checker, part: Sexp) Error!void {
 
 /// `if f() as a, b` / `while f() as a, b`: `f()` gives several
 /// results inside an optional, `(A, B)?`, and each name binds one of
-/// them, taken, as a destructure's target does (`checkDestructure`).
+/// them, taken, as a destructure's target does (`checkDestructure`);
+/// `_` discards one that owns nothing.
 pub fn checkResultsBinding(self: *Checker, node: Sexp) Error!void {
     const value = ir.AsResults.value(node);
     const names = ir.AsResults.names(node).items();
     var ok = try StmtCheck.checkResultTargets(self, names);
-    // A header's temporaries end with it, before its body runs, and a
-    // result `_` discarded there would drop after them: each result
-    // is bound to a name, which the body owns.
-    for (names) |n| if (!n.isKind(.set)) {
-        try self.errAt(n, "`as` binds each result to a name: name this one, and where the body does not use it, discard it there with `_ = name`", .{});
-        ok = false;
-    };
     try ViewCheck.recordUse(self, value, .take);
     const saved_ok = self.expect.results_ok;
     defer self.expect.results_ok = saved_ok;
@@ -496,6 +490,15 @@ pub fn checkResultsBinding(self: *Checker, node: Sexp) Error!void {
         try self.errAt(value, "`{s}` gives {d} results, but {d} names are bound", .{ try StdFormCheck.calleeName(self, ir.Call.callee(value)), parts.len, names.len });
         ok = false;
     }
+    // A header's temporaries end with it, before its body runs, and a
+    // result `_` discarded there would be dropped after them: a result
+    // that owns a value is bound to a name, which the body owns.
+    if (ok) for (names, parts) |n, part| {
+        if (n.isKind(.set) or self.isPoison(part) or !sema.typeHasDropGlue(self.ctx, part)) continue;
+        const shown = try self.tyName(part);
+        try self.errAt(n, "`as` binds a result that owns its value to a name, and this one is {s} `{s}`: name it, and where the body does not use it, discard it there with `_ = name`", .{ CompatCheck.article(shown), shown });
+        ok = false;
+    };
     _ = self.enter(node);
     const saved_part = self.expect.part_ty;
     defer self.expect.part_ty = saved_part;

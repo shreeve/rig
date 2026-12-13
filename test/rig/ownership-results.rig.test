@@ -1,8 +1,9 @@
 # ownership: tests whose names start `results`.
 
-fail "results as discard", "`as` binds each result to a name: name this one, and where the body does not use it", errors: 1
+fail "results as discard", "`as` binds a result that owns its value to a name, and this one is a `Guard`: name it, and where the body does not use it", errors: 1
   # A header's temporaries end with it, before its body: a result `as`
-  # discarded there would drop after them, so each result is named.
+  # discarded there would drop after them, so each result that owns a
+  # value is named.
 
   obj Guard
     s: ?String

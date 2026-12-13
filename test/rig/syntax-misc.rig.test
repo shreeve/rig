@@ -2251,7 +2251,8 @@ test "logical not", '''
 fail "lone carriage return", "3:11: carriage return without a line feed"
   # Lines end with LF or CRLF; a carriage return alone is an error.
 
-  sub main()  print(1)
+  sub main()
+  print(1)
 
 test "loop value", '''
   2 -1
@@ -4380,12 +4381,45 @@ test "results as", '''
     print(n)
     <s
 
-fail "results as plain discard", "`as` binds each result to a name: name this one, and where the body does not use it, discard it there with `_ = name`", errors: 1
+test "results as plain discard", '''
+  3
+  1
+  both
+  key
+  y
+'''
+  # `_` discards a result that owns nothing: plain data, or a view.
+
+  fun divmod(a: Int, b: Int) -> (Int, Int)?
+    return a / b, a % b
+
+  fun cut(s: ?String, sep: U8) -> (?String, ?String)? from s
+    i = 0
+    while i < s.len
+      return s[..i], s[i + 1..] if s[i] == sep
+      i += 1
+    none
+
+  if divmod(7, 2) as q, _
+    print(q)
+  if divmod(7, 2) as _, r
+    print(r)
+  if divmod(7, 2) as _, _
+    print("both")
+  t = String("key=y")
+  if cut(?t, 61) as key, _
+    print(key)
+  n = 0
+  while n < 1 and cut(?t, 61) as _, v
+    print(v)
+    n += 1
+
+fail "results as discard read", "`_` discards a value; it cannot be read", errors: 1
   fun divmod(a: Int, b: Int) -> (Int, Int)?
     return a / b, a % b
 
   if divmod(7, 2) as q, _
-    print(q)
+    print(q, _)
 
 fail "results bare tail", "results are written `return a, a`"
   fun f(a: Int) -> (Int, Int)

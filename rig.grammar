@@ -479,6 +479,7 @@ tokens
     variant_pattern             name ...bindings   # `.name(...)`, or `E.name(...)`: a member
     some_pattern                name:leaf          # `.ready(r?)`: the optional field's value, bound as `r`
     none_pattern                marker:leaf @wrapper  # `.ready(none)`: the optional field holds none (`Parser.pbindNone`)
+    value_pattern               value              # `.bad(at: 2)`: the field equals a literal, an enum value, a symbol, or is in a range
     slice_pattern               ...elems           # `[first, ..rest]`: each element a name or `_`, and at most one rest
     rest_pattern                name:leaf?         # `..rest` in a slice pattern, `..` when it binds nothing
     enum_lit                    name:leaf
@@ -1325,13 +1326,33 @@ pbinds   = pbind                                    → (1)
 
 # `r?` binds the value of an optional field, and matches only when it
 # holds one; `none` matches only when it holds none (`Parser.pbindNone`).
+# A literal, an enum value, or a range tests the field, as the same
+# pattern tests a `match`'s subject; a symbol does after a field's name
+# only, since `:w` alone names a field.
 pbind    = pnest
          | name:KWARG_NAME ":" value:pnest          → (kwarg)
+         | name:KWARG_NAME ":" value:psym           → (kwarg)
          | SYMBOL_COLON name                        → (kwarg 2 2)
          | SYMBOL_COLON name "?"                    → (kwarg 2 (some_pattern 2))
 
 pnest    = name
          | name:name "?"                            → (some_pattern)
+         | value:pvalue                             → (value_pattern)
+
+psym     = SYMBOL_COLON name                        → (value_pattern (symbol 2))
+
+pvalue   = plit
+         | "." name:name                            → (enum_lit)
+         | lo:plit ".." hi:plit                     → (range_pattern)
+         | lo:plit "..=" hi:plit                    → (range_pattern inclusive:inclusive)
+
+plit     = INTEGER
+         | "-" operand:INTEGER                      → (neg)
+         | REAL
+         | STRING_DQ
+         | STRING_SQ
+         | TRUE
+         | FALSE
 
 # --- Closures -----------------------------------------------------------------
 #
