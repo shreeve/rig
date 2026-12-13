@@ -10,6 +10,8 @@ source "$ROOT/test/cli/_lib.sh"
 # would land at its top.
 export GIT_CEILING_DIRECTORIES=$(pwd -P)
 unset GIT_DIR GIT_WORK_TREE
+# Rig's own ledger, which no fixture may change.
+ledger_before=$(cat "$ROOT/migrate-0.7.ledger" 2>/dev/null)
 
 mig() { python3 "$ROOT/tools/migrate-0.7.py" --rig "$RIG" "$@"; }
 # The fix loop alone, for the fixtures in no git repository, where the
@@ -536,9 +538,8 @@ sub main()
     print(x, y)
   for x, i in xs.filter(|v| v > 1).enumerate()
     print(i, x)
-  for x, i in xs
-    .filter(|v| v > 1)
-    .zip(ys)
+  for x, i in xs.filter(
+      |v| v > 1).zip(ys)
     print(x, i)
   m = Map[String, Int]()
   !m.put(String("a"), 1)
@@ -557,9 +558,9 @@ expect_has "$out" "(loop.items)" "a Map's items() dropped"
 expect_eq "$(sed -n 4p old/main.rig)" "  for i, x in xs" "an index loop"
 expect_eq "$(sed -n 6p old/main.rig)" "  for x, y in xs.zip(ys)" "a zip loop left"
 expect_eq "$(sed -n 8p old/main.rig)" "  for i, x in xs.filter(|v| v > 1)" "an enumerate loop"
-expect_eq "$(sed -n 10p old/main.rig)" "  for x, i in xs" "a zip loop over several lines left"
-expect_eq "$(sed -n 16p old/main.rig)" "  for e in m" "a Map's items()"
-expect_eq "$(sed -n 20p old/main.rig)" "  for k in s" "a Set's items()"
+expect_eq "$(sed -n 10p old/main.rig)" "  for x, i in xs.filter(" "a zip loop over several lines left"
+expect_eq "$(sed -n 15p old/main.rig)" "  for e in m" "a Map's items()"
+expect_eq "$(sed -n 19p old/main.rig)" "  for k in s" "a Set's items()"
 expect_eq "$("$RIG" run old/main.rig 2>&1)" "0 3
 1 1
 2 4
@@ -576,5 +577,5 @@ out=$(mig --once-steps=nope unnamed 2>&1)
 expect_rc $? 2 "an unknown step"
 expect_has "$out" "no once-step nope" "an unknown step"
 
-[[ ! -e $ROOT/migrate-0.7.ledger ]] || fail "a ledger landed in Rig's checkout"
+[[ "$(cat "$ROOT/migrate-0.7.ledger" 2>/dev/null)" == "$ledger_before" ]] || fail "a fixture changed Rig's own ledger"
 exit 0

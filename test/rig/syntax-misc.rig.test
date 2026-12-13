@@ -2270,7 +2270,7 @@ test "loop value", '''
 
   fun find(xs: ?[4]Int, t: Int) -> Int
     $l: loop
-      for x, i in xs
+      for i, x in xs
         break $l i if x == t
       break $l -1
 
