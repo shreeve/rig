@@ -330,7 +330,7 @@ fail "bare time error sets are their modules'", "2:4: use of unbound type `TimeE
 
 test "a stopwatch, and the sets by their module", '''
   true true true true
-  time.Error.range datetime.Error.invalid
+  time.Error.invalid datetime.Error.invalid
 '''
   use std.datetime
 

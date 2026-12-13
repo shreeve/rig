@@ -2622,9 +2622,12 @@ test "error sets by their module", '''
 
   # An error prints as a program names it: its module's `Error`, then
   # the member and its fields.
-  _ = file.create("no-such-dir/x") catch |e|
-    print(e, file.reason(e).len > 0)
-    none
+  sub make(path: ?String)
+    _ = file.create(path) catch |e|
+      print(e, file.reason(e).len > 0)
+      return
+
+  make("no-such-dir/x")
   sub show(s: ?String)
     _ = net.Addr.parse(s) catch |e|
       print(e)
