@@ -2685,7 +2685,7 @@ test "builtin result does not view self", '''
   !c.set(*|| print("five"))
   h()
 
-fail "call argument writes place", "24:25: cannot change `v` while a write view of it is still in use", "25:15: cannot change `v` while a write view of it is still in use", "26:19: cannot change `v` while a write view of it is still in use", "27:20: cannot change `v` while a write view of it is still in use", "29:25: cannot change `b` while a write view of `b.xs` is still in use", errors: 5
+fail "call argument writes place", "24:25: cannot change `v` while a write view of it is still in use", "25:15: cannot change `v` while a write view of it is still in use", "26:19: cannot change `v` while a write view of it is still in use", "27:25: cannot change `v` while a write view of it is still in use", "29:25: cannot change `b` while a write view of `b.xs` is still in use", errors: 5
   # A call whose place argument (a write view, or a self) is taken
   # before its later arguments run: a later argument cannot make a write
   # view of the place's root, as Rust's two-phase views also forbid.

@@ -287,7 +287,7 @@ fail "std old names", "no member `new_doc` in module `json`; an empty Doc is `js
   ok = (!e).parse("[1]")
   print(e.size(), e.get_int(0), e.get_str(0), e.get_bool(0), e.get_float(0))
   print(e.error, e.error_pos, json.error_name(e.error))
-  print(text.compare("a", "b"), math.math(2.0, 3.0))
+  print(text.compare("a", "b"), math.powf(2.0, 3.0))
   a = bigint.from_int(1)
   print(a.compare(a.clone()), a.equals(a.clone()), a.to_f64())
   _ = json.parse("[") catch |err|
@@ -2500,8 +2500,8 @@ fail "renamed std spellings", "4:19: `Random.new` takes a seed; a generator seed
   # what they are.
   a = random.Random.new()  # migrate: keep
   b = random.Random.seeded(1)  # migrate: keep
-  n = bigint.bigint("12")  # migrate: keep
-  print(target.target, target.target(.avx2))  # migrate: keep
+  n = bigint.parse("12")  # migrate: keep
+  print(target.debug, target.has(.avx2))  # migrate: keep
 
 fail "target enums are std.target's", "1:10: use of unbound type `Os`; it is std.target's: write `use std.target`, then `target.Os`", "2:9: use of unbound name `Arch`; it is std.target's: write `use std.target`, then `target.Arch`", "4:4: use of unbound type `Feature`; it is std.target's: write `use std.target`, then `target.Feature`"
   fun f(o: Os) -> Bool  # migrate: keep
@@ -3092,9 +3092,9 @@ test "rune names", '''
 fail "rune old names", "no member `rune_after` in module `u`; it is `utf8.rune_at(s, i)`", "no member `size` in module `utf8`; it is `utf8.len(r)`", "no member `REPLACEMENT` in module `utf8`; it is `utf8.replacement`", "no member `RUNE_SELF` in module `utf8`; a byte below `0x80` is a whole rune: `b < 0x80`", "no member `size` in module `utf16`; it is `utf16.len(r)`", "no member `rune_from_pair` in module `utf16`; it is `utf16.decode_rune(hi, lo)`", "no member `pair_from_rune` in module `utf16`; it is `utf16.encode_rune(r)`", "no member `VERSION` in module `unicode`; it is `unicode.version`", "no member `ID_VERSION` in module `unicode`; it is `unicode.id_version`", errors: 9
   use std.utf8 as u
 
-  print(u.utf8("a", 0).rune, utf8.utf8(0x41), utf8.utf8, utf8.RUNE_SELF)  # migrate: keep
-  print(utf16.utf16(0x41), utf16.utf16(0xD83D, 0xDE00), utf16.utf16(0x1F600).hi)  # migrate: keep
-  print(unicode.unicode, unicode.unicode)  # migrate: keep
+  print(u.rune_after("a", 0).rune, utf8.size(0x41), utf8.REPLACEMENT, utf8.RUNE_SELF)  # migrate: keep
+  print(utf16.size(0x41), utf16.rune_from_pair(0xD83D, 0xDE00), utf16.pair_from_rune(0x1F600).hi)  # migrate: keep
+  print(unicode.VERSION, unicode.ID_VERSION)  # migrate: keep
 
 test "utf16 go", "0 0 0 0 0", release: true
   # std.utf16 on Go's unicode/utf16 tests (src/unicode/utf16/utf16_test.go),

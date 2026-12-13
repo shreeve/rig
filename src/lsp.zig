@@ -717,8 +717,8 @@ const Server = struct {
 // =============================================================================
 
 /// One diagnostic in the file it points into: the compiler's message and
-/// severity, its range in that file's text, and, for an error, its notes
-/// (for a note, its error).
+/// severity, its range in that file's text, and, for an error or a
+/// warning, its notes (for a note, its error or warning).
 const Item = struct {
     path: []const u8,
     text: []const u8,
@@ -749,9 +749,13 @@ fn addDiagnostics(a: Allocator, items: *std.ArrayList(Item), found: []const diag
     var last_error: ?usize = null;
     var showing = true;
     for (found) |d| {
-        if (budget) |b| if (d.severity == .@"error") {
-            showing = b.* > 0;
-            if (showing) b.* -= 1;
+        if (budget) |b| switch (d.severity) {
+            .@"error" => {
+                showing = b.* > 0;
+                if (showing) b.* -= 1;
+            },
+            .warning => showing = true,
+            .note => {},
         };
         if (!showing) continue;
         const module = if (d.module != 0 and d.module <= all.len) d.module else 0;
@@ -764,10 +768,10 @@ fn addDiagnostics(a: Allocator, items: *std.ArrayList(Item), found: []const diag
             .home => true,
             .shown => |shown| module == 0 or shown[module - 1],
         };
-        if (d.severity == .@"error") {
+        if (d.severity != .note) {
             last_error = null;
             if (!openable) continue;
-            try items.append(a, .{ .path = at.path, .text = at.text, .start = start, .end = end, .severity = .@"error", .message = message });
+            try items.append(a, .{ .path = at.path, .text = at.text, .start = start, .end = end, .severity = d.severity, .message = message });
             last_error = items.items.len - 1;
             continue;
         }
@@ -821,6 +825,7 @@ const Files = struct {
                 .range = lines.range(it.start, it.end),
                 .severity = switch (it.severity) {
                     .@"error" => 1,
+                    .warning => 2,
                     .note => 3,
                 },
                 .message = it.message,

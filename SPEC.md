@@ -80,6 +80,33 @@ A source file, and a directory module's files together, hold less than
 range is the compiler's. A token in it, such as a string literal, a
 name, or a comment, may be of any length up to that.
 
+**Keywords.** Thirty-one words are reserved, and name no local,
+parameter, or declaration: `and` `as` `break` `catch` `continue` `defer`
+`drop` `else` `enum` `errdefer` `error` `extern` `false` `for` `fun` `if`
+`in` `loop` `match` `not` `or` `panic` `pub` `return` `sub` `true` `try`
+`type` `use` `while` `yield`, where `try` and `yield` start no form yet.
+The list is final: a form added later takes a contextual word. A
+contextual word is a keyword only in its one place and a name
+everywhere else: `new`, `obj`, `api`, `add`, `inline`, `called`,
+`rarely`, `raw`, `pass`, `test`, `zig`, `of`, `matches`, `unique`,
+`exact`, `from`, `static`, `keeps`, and `once`
+([SYNTAX §3](docs/SYNTAX.md#3-names-and-keywords) gives each one's
+place). A reserved word may still name a member where it cannot be
+mistaken for the keyword, after `.` or before `:` (`t.type`,
+`Token(type: 1)`).
+
+```rig
+sub main()
+  raw = "a,b"
+  for pass in 0..2
+    print(pass, raw)
+```
+
+```output
+0 a,b
+1 a,b
+```
+
 A source holds no character that hides what it says. A bidirectional
 control (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, and
 U+061C), which can make code read otherwise than it runs, is an error
@@ -16755,7 +16782,8 @@ cannot use `t` while a write view of it is still in use
 
 These forms are rejected, with a diagnostic that says what to write
 instead; each is proven by a `fail` case in `test/rig`. The first group do
-not parse, and their words and sigils stay reserved:
+not parse; their sigils stay reserved, and their words are reserved or
+are names that the form's place rejects ([§1](#1-programs), "Keywords"):
 
 | Form | Diagnostic |
 |---|---|
@@ -16767,7 +16795,7 @@ not parse, and their words and sigils stay reserved:
 | `x =! e`, 0.6's fixed binding | `` Rig has no `=!`; a binding is `x = e` `` |
 | `x =!y` | `` Rig has no `=!`; write `x = !y` to make a write view of `y` `` |
 | any other `=!`, `if x =! y` | `` Rig has no `=!`; a binding is `x = e`, and not equal is `!=` `` |
-| `when`, `yield`, ... as a name | `` unexpected keyword `when` `` (every other word held for later: `async` `await` `impl` `trait` `when` `where` `yield`) |
+| `try` or `yield` as a name | `` unexpected keyword `yield` `` |
 | `while true` | `` write `loop`: `while` takes a condition that can end it `` |
 | an `else` after a loop | `` a loop has no `else`; to act when nothing matched, test first, as in `if not xs.any(f)` or `xs.find(f) ?? d` `` |
 | a block after `??` | `` after `??` comes one value or a jump (`?? 0`, `?? return`); for several lines write `if o as x ... else ...` `` |
@@ -16810,6 +16838,6 @@ sub main()
 ```
 
 ```error
-unexpected keyword `zig`
+unexpected `zig`
 inline Zig is reserved
 ```
