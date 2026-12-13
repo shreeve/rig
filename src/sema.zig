@@ -2461,6 +2461,10 @@ pub const Facts = struct {
     /// Variant pattern node -> what it tests of each payload field, in
     /// field order (`PayloadTest`).
     payload_tests: FastMap(NodeKey, []const PayloadTest) = .empty,
+    /// Variant pattern node -> the value each payload field is tested
+    /// against, in field order, `.nil` for a field it does not test
+    /// so (`SemContext.payloadValues`).
+    payload_values: FastMap(NodeKey, []const Sexp) = .empty,
     /// `break` and `continue` nodes -> where each goes (`JumpDest`),
     /// which the type checker resolves (`SemContext.jumpDestOf`).
     jump_dests: FastMap(NodeKey, JumpDest) = .empty,
@@ -6707,6 +6711,14 @@ pub const SemContext = struct {
     /// (`Facts.payload_tests`); null for a pattern that tests none.
     pub fn payloadTests(self: *const SemContext, pattern: Sexp) ?[]const PayloadTest {
         return self.facts.payload_tests.get(nodeKey(pattern) orelse return null);
+    }
+
+    /// The value each payload field of the variant `pattern` must equal,
+    /// or be in, for the pattern to match (`.bad(at: 2)`), in field
+    /// order with `.nil` for a field it leaves open
+    /// (`Facts.payload_values`); null for a pattern that tests none so.
+    pub fn payloadValues(self: *const SemContext, pattern: Sexp) ?[]const Sexp {
+        return self.facts.payload_values.get(nodeKey(pattern) orelse return null);
     }
 
     /// The binding of each payload field of the variant `pattern` matches,
@@ -16908,12 +16920,13 @@ fn takesNoSuffix(ctx: *const SemContext, ty: TypeId) bool {
 // =============================================================================
 
 /// The name a variant pattern's binding `b` binds: `b` itself, or the
-/// name of `(kwarg field name)`, a field bound by name. Which field each
+/// name of `(kwarg field name)`, a field bound by name; none for a
+/// test of a field's value (`none`, `2`). Which field each
 /// binds is `SemContext.payloadBindings`.
 pub fn bindingName(b: Sexp) Sexp {
     const v = if (b.isKind(.kwarg)) ir.Kwarg.value(b) else b;
     if (v.isKind(.some_pattern)) return ir.SomePattern.name(v);
-    if (v.isKind(.none_pattern)) return .nil;
+    if (v.isKind(.none_pattern) or v.isKind(.value_pattern)) return .nil;
     return v;
 }
 
@@ -18087,7 +18100,7 @@ fn shapeOf(source: []const u8, node: Sexp) Shape {
         // `.(fields)`'s `.`, which stands for the type its call makes.
         .dot_type => .none,
         // Patterns and arms.
-        .arm, .item_type, .item_value, .alt_pattern, .paren_alts, .range_pattern, .variant_pattern, .set_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .matches => .none,
+        .arm, .item_type, .item_value, .alt_pattern, .paren_alts, .range_pattern, .variant_pattern, .set_pattern, .some_pattern, .none_pattern, .value_pattern, .slice_pattern, .rest_pattern, .matches => .none,
         // `>t`, `f: once T`, `(e)`'s `paren`, and `loop`, which the
         // Parser wrapper rewrites or drops first.
         .wait, .once, .paren, .loop => .none,

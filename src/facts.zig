@@ -185,7 +185,7 @@ pub const Facts = struct {
         "altsBind",        "payloadTests",      "copiesHeader",   "stringCall",
         "stringNumOf",     "isPrintCall",       "isNoneLeaf",     "isTypeCallee",
         "moduleMemberSym", "selfOf",            "selfWrites",     "lambdaYields",
-        "matchedType",     "constMakerReturns",
+        "matchedType",     "constMakerReturns", "payloadValues",
     };
 
     /// How a type or a symbol is spelled and held in Zig: one answer per

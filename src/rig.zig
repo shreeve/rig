@@ -286,7 +286,7 @@ pub fn stmtClass(tag: Tag) StmtClass {
         .raw_block => .raw,
         // Assignments, drops, `pass`, the exits and jumps, and expressions.
         .set, .destructure, .tuple, .drop, .pass, .rarely, .@"return", .@"break", .@"continue", .panic, .propagate, .propagate_none, .@"catch", .call, .builtin, .member, .index, .inst, .ct_call, .array, .array_fill, .lambda, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .template => .unit,
-        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .open, .fixed, .task, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .spec, .dot_type => .none,
+        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .value_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .open, .fixed, .task, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .spec, .dot_type => .none,
         // `>t`, rewritten to a call; `f: once T`, rewritten to a
         // parameter; and `(e)`, whose `paren` is dropped; `loop`,
         // rewritten to a `while`: each before any pass reads a statement.
@@ -3295,9 +3295,9 @@ const HiddenName = enum(u16) {
 /// hidden names have 256 ids in all (`hidden_id_base`).
 pub const max_chain_stages = 64;
 
-/// Whether a pattern tests an optional payload field, `r?` or `none`,
-/// in any alternative: its arm may not run for the values of its
-/// variant, as a guarded arm may not.
+/// Whether a pattern tests a payload field, `r?`, `none`, or a value
+/// (`.bad(at: 2)`), in any alternative: its arm may not run for the
+/// values of its variant, as a guarded arm may not.
 pub fn patternTests(pattern: Sexp) bool {
     if (pattern.isKind(.alt_pattern)) {
         for (ir.AltPattern.alts(pattern)) |alt| if (patternTests(alt)) return true;
@@ -3306,7 +3306,7 @@ pub fn patternTests(pattern: Sexp) bool {
     if (!pattern.isKind(.variant_pattern)) return false;
     for (ir.VariantPattern.bindings(pattern)) |b| {
         const v = if (b.isKind(.kwarg)) ir.Kwarg.value(b) else b;
-        if (v.isKind(.some_pattern) or v.isKind(.none_pattern)) return true;
+        if (v.isKind(.some_pattern) or v.isKind(.none_pattern) or v.isKind(.value_pattern)) return true;
     }
     return false;
 }
@@ -5911,7 +5911,8 @@ pub const Parser = struct {
 
     /// A `matches` whose names nothing can read: one in a `Bool` position
     /// that no `and` follows. Its pattern without the names is the test
-    /// it means: a field bound by a name is left out, and `r?` is `_?`.
+    /// it means: a field bound by a name is left out, `r?` is `_?`, and
+    /// a field's test of a value stays.
     fn unreadBinding(self: *Parser, node: Sexp) void {
         const src = self.base.source;
         const pattern = ir.get(node, .pattern);
@@ -5942,11 +5943,14 @@ pub const Parser = struct {
         for (ir.VariantPattern.bindings(alt)) |b| {
             const keyed = b.isKind(.kwarg);
             const v = if (keyed) ir.Kwarg.value(b) else b;
-            if (!v.isKind(.some_pattern) and !v.isKind(.none_pattern)) continue;
+            if (!v.isKind(.some_pattern) and !v.isKind(.none_pattern) and !v.isKind(.value_pattern)) continue;
             try out.appendSlice(a, if (n == 0) "(" else ", ");
             n += 1;
             if (keyed) try out.print(a, "{s}: ", .{leafText(src, ir.Kwarg.name(b).src)});
-            try out.appendSlice(a, if (v.isKind(.some_pattern)) "_?" else "none");
+            if (v.isKind(.value_pattern)) {
+                const at_v = self.span(v);
+                try out.appendSlice(a, src[at_v.start..at_v.end]);
+            } else try out.appendSlice(a, if (v.isKind(.some_pattern)) "_?" else "none");
         }
         if (n > 0) try out.append(a, ')');
     }

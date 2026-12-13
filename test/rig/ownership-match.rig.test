@@ -2325,7 +2325,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
     e = E.a(String("k=v"))
     match !e
       .a(t) =>
-        if t.split_once("=") as before, after and before.len > 0
+        if t.split_once("=") as _, after
           !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
           print(after)
       .b => pass

@@ -2564,8 +2564,10 @@ pub const Checker = struct {
     pub const Cube = []const sema.PayloadTest;
 
     /// One alternative of the arm being checked: its variant (or error)
-    /// key, and the values it matches (null: every value of it).
-    pub const ArmAlt = struct { name: []const u8, cube: ?Cube, pos: u32 };
+    /// key, and the values it matches (null: every value of it), and
+    /// the value each field must hold, when it tests one
+    /// (`SemContext.payloadValues`), with its pattern.
+    pub const ArmAlt = struct { name: []const u8, cube: ?Cube, pos: u32, values: []const Sexp = &.{}, node: Sexp = .nil };
 
     /// What the arms of a match have covered so far.
     pub const MatchCoverage = struct {
@@ -2595,6 +2597,10 @@ pub const Checker = struct {
         rejected: bool = false,
         /// Variants only a guarded arm matches, which covers none.
         guarded: std.StringHashMapUnmanaged(void) = .empty,
+        /// The unguarded alternatives that test a field's value
+        /// (`.bad(at: 2)`), which cover none of their variants: a later
+        /// one that matches only values one of them does never runs.
+        tested: std.ArrayList(ArmAlt) = .empty,
         /// How many variants the scrutinee's type has, when it is an
         /// enum (`sema.enumVariantCount`), counted once for the match.
         variant_total: ?usize = null,
@@ -2620,6 +2626,7 @@ pub const Checker = struct {
             c.ints.deinit(a);
             c.lens.deinit(a);
             c.guarded.deinit(a);
+            c.tested.deinit(a);
         }
 
         /// The cubes of variant `name` the arms so far cover, here and
@@ -2634,6 +2641,13 @@ pub const Checker = struct {
         pub fn variantAt(c: *const MatchCoverage, name: []const u8) ?u32 {
             if (c.variants.get(name)) |pos| return pos;
             return if (c.before) |b| b.variantAt(name) else null;
+        }
+
+        /// Whether an alternative that tests a field's value matched a
+        /// value of variant `name`, here or before.
+        pub fn testedVariant(c: *const MatchCoverage, name: []const u8) bool {
+            for (c.tested.items) |alt| if (std.mem.eql(u8, alt.name, name)) return true;
+            return if (c.before) |b| b.testedVariant(name) else false;
         }
 
         /// Whether a pattern covered Bool value `i` (0 for `false`).

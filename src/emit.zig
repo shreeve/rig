@@ -5429,7 +5429,7 @@ pub const Emitter = struct {
             try self.writeIndent(self.indent);
             if (!catch_all) {
                 try self.w.writeAll("if (");
-                try self.writePatternTest(pattern, info, if (self.matchesErrorValue(info)) try self.fmt("{s}.code", .{subj}) else subj);
+                try self.writePatternTest(pattern, info, if (self.matchesErrorValue(info)) try self.fmt("{s}.code", .{subj}) else subj, subj);
                 try self.w.writeAll(") ");
             }
             if (guard == .nil) {
@@ -5512,13 +5512,14 @@ pub const Emitter = struct {
     }
 
     /// A Zig condition that holds when `pattern`, not a catch-all,
-    /// matches `subj`.
-    fn writePatternTest(self: *Emitter, pattern: Sexp, info: MatchInfo, subj: []const u8) Error!void {
+    /// matches `subj`, which is `whole`, or an error's code where `whole`
+    /// is an error that may carry fields.
+    fn writePatternTest(self: *Emitter, pattern: Sexp, info: MatchInfo, subj: []const u8, whole: []const u8) Error!void {
         if (pattern.isKind(.alt_pattern)) {
             try self.w.writeAll("(");
             for (ir.AltPattern.alts(pattern), 0..) |alt, i| {
                 if (i > 0) try self.w.writeAll(" or ");
-                try self.writePatternTest(alt, info, subj);
+                try self.writePatternTest(alt, info, subj, whole);
             }
             return self.w.writeAll(")");
         }
@@ -5552,7 +5553,8 @@ pub const Emitter = struct {
             return self.w.writeAll(")");
         }
         const tests = if (pattern.isKind(.variant_pattern)) self.facts.node(.payloadTests, pattern) else null;
-        if (tests != null) try self.w.writeAll("(");
+        const values = if (pattern.isKind(.variant_pattern)) self.facts.node(.payloadValues, pattern) else null;
+        if (tests != null or values != null) try self.w.writeAll("(");
         try self.w.print("{s} == ", .{subj});
         try self.writePatternHead(pattern, info);
         // `.ready(r?)` and `.ready(none)` test the optional field too.
@@ -5560,8 +5562,39 @@ pub const Emitter = struct {
             const vname = self.srcText(rig.variantPatternName(pattern));
             const fields = self.variantPayload(info.ty.?, vname) orelse return self.unsupported(pattern, "this payload pattern");
             for (ts, fields) |t, f| if (t != .any) try self.w.print(" and " ++ rt(.somePtr) ++ "(&{s}.{f}.{f}) {s} null", .{ subj, ident(vname), ident(f.name), if (t == .some) "!=" else "==" });
-            try self.w.writeAll(")");
         }
+        // `.bad(at: 2)` tests the field's value, read once the variant
+        // is known: an error's through its bytes.
+        if (values) |vs| {
+            const vname = self.srcText(rig.variantPatternName(pattern));
+            const err_value = self.matchesErrorValue(info);
+            const enum_ty = if (err_value) self.typeOf(pattern) orelse info.ty.? else info.ty.?;
+            const fields = self.variantPayload(enum_ty, vname) orelse return self.unsupported(pattern, "this payload pattern");
+            const payload = if (err_value) try self.errorFieldsText(pattern, info, whole) else try self.fmt("{s}.{f}", .{ whole, ident(vname) });
+            for (vs, fields) |v, f| if (v != .nil) {
+                try self.w.writeAll(" and ");
+                try self.writeValueTest(v, try self.fmt("{s}.{f}", .{ payload, ident(f.name) }));
+            };
+        }
+        if (tests != null or values != null) try self.w.writeAll(")");
+    }
+
+    /// A Zig condition that holds when the field read as `field` holds
+    /// payload value `v` (`Facts.payloadValues`): equals its literal,
+    /// enum value, or symbol, its text, or is in its range.
+    fn writeValueTest(self: *Emitter, v: Sexp, field: []const u8) Error!void {
+        if (v.isKind(.range_pattern)) {
+            const b = try self.rangeBounds(v);
+            return self.w.print("({s} >= {d} and {s} <= {d})", .{ field, b[0], field, b[1] });
+        }
+        if (v == .src and facts.syntax.isStringLiteralText(self.srcText(v)) and !self.facts.layout(.isNumeric, self.typeOf(v) orelse return self.unsupported(v, "an untyped payload value"))) {
+            try self.w.print(rt(.textIs) ++ "({s}, ", .{field});
+            try self.emitExpr(v);
+            return self.w.writeAll(")");
+        }
+        try self.w.print("{s} == ", .{field});
+        if (v.isKind(.enum_lit)) return self.w.print(".{f}", .{ident(self.srcText(ir.EnumLit.name(v)))});
+        try self.emitExpr(v);
     }
 
     /// Before an arm's guard: the bindings of its pattern that the guard
@@ -5923,14 +5956,18 @@ pub const Emitter = struct {
     }
 
     /// The names of `if f() as a, b` take their results, captured as
-    /// `tmp`, each as the binding `a = e` it is. Every result has a name
-    /// (`_` is rejected there), so nothing is dropped here.
+    /// `tmp`, each as the binding `a = e` it is. A result `_` discards
+    /// owns nothing (sema rejects one that does), so nothing is dropped
+    /// here.
     fn bindResults(self: *Emitter, cond: Sexp, tmp: []const u8) Error!void {
         const names = ir.AsResults.names(cond).items();
         const saved = self.part_name;
         defer self.part_name = saved;
+        for (names) |n| {
+            if (n.isKind(.set)) break;
+        } else try self.line("_ = {s};", .{tmp});
         for (names, 0..) |n, j| {
-            if (!n.isKind(.set)) return self.unsupported(n, "a result `as` discards");
+            if (!n.isKind(.set)) continue;
             self.part_name = try self.fmt("{s}[{d}]", .{ tmp, j });
             try self.writeIndent(self.indent);
             try self.emitSet(n);

@@ -1,0 +1,355 @@
+# types: a payload pattern that tests a field's value, `.bad(at: 2)`.
+
+test "payload value literals", '''
+  at two
+  minus
+  teens
+  twenties x
+  bad
+  bob
+  green
+  named
+  on a
+  flag
+  off
+  red tag
+  tag
+  circle
+  wrap
+'''
+  # A literal, an enum value, a symbol, or a range in a payload pattern
+  # tests the field as the same pattern tests a `match`'s subject; the
+  # other fields bind or stay open.
+
+  enum Color
+    red
+    green
+
+  enum Shape
+    circle(r: Int)
+    square(s: Int)
+
+  enum E
+    bad(at: Int, why: String)
+    named(name: String, c: Color)
+    flag(on: Bool, b: U8)
+    tag(kind: Symbol)
+    wrap(s: Shape)
+    ok
+
+  fun say(e: ?E) -> ?String
+    match e
+      .bad(at: 2) => "at two"
+      .bad(at: -1, :why) => why
+      .bad(at: 10..20) => "teens"
+      .bad(at: 20..=30, why: "x") => "twenties x"
+      .bad => "bad"
+      .named(name: "bob") => "bob"
+      .named(c: .green) => "green"
+      .named => "named"
+      .flag(on: true, b: 'a') => "on a"
+      .flag(on: false) => "off"
+      .flag => "flag"
+      .tag(kind: :red) => "red tag"
+      .tag => "tag"
+      .wrap(s: .circle) => "circle"
+      .wrap => "wrap"
+      .ok => "ok"
+
+  print(say(?(E.bad(at: 2, why: String("w")))))
+  print(say(?(E.bad(at: -1, why: String("minus")))))
+  print(say(?(E.bad(at: 15, why: String("w")))))
+  print(say(?(E.bad(at: 25, why: String("x")))))
+  print(say(?(E.bad(at: 25, why: String("y")))))
+  print(say(?(E.named(name: String("bob"), c: Color.red))))
+  print(say(?(E.named(name: String("al"), c: Color.green))))
+  print(say(?(E.named(name: String("al"), c: Color.red))))
+  print(say(?(E.flag(on: true, b: 97))))
+  print(say(?(E.flag(on: true, b: 98))))
+  print(say(?(E.flag(on: false, b: 98))))
+  print(say(?(E.tag(kind: :red))))
+  print(say(?(E.tag(kind: :blue))))
+  print(say(?(E.wrap(s: Shape.circle(r: 1)))))
+  print(say(?(E.wrap(s: Shape.square(s: 1)))))
+
+test "payload value of an error", '''
+  true false
+  20 10 30 40 2
+'''
+  # An error's fields are tested as an enum's are: `matches` and `match`.
+
+  error CalcError
+    bad_char(at: Int)
+    empty
+
+  fun eval(s: ?String) -> Int!
+    return CalcError.empty if s.len == 0
+    for i in 0..s.len
+      c = s[i]
+      return CalcError.bad_char(at: i) if c == '$'
+    s.len
+
+  fun code(s: ?String) -> Int
+    n = eval(s) catch |e|
+      return match e
+        .bad_char(at: 0..2) => 10
+        .bad_char(at: 2) => 20
+        .bad_char => 30
+        .empty => 40
+        _ => 50
+    n
+
+  _ = eval("7 $ 2") catch |e| print(e matches .bad_char(at: 2), e matches .bad_char(at: 3))
+  print(code("ab$"), code("a$"), code("abcd$"), code(""), code("ok"))
+
+test "payload value positional and alternatives", '''
+  zero
+  small 2
+  other 9
+  yes
+'''
+  # A variant of one field takes its value by position, as it binds its
+  # field; alternatives that test the field apart match different values,
+  # and may bind the same names.
+
+  enum Shape
+    circle(r: Int)
+    rect(w: Int, h: Int)
+
+  fun size(s: Shape) -> ?String
+    match s
+      .circle(0) => "zero"
+      .circle(1), .circle(2) => "small"
+      .circle => "other"
+      .rect => "rect"
+
+  fun area(s: Shape) -> Int
+    match s
+      .rect(w: 1, :h), .rect(w: 2, :h) => h
+      .rect(:w, :h) => w * h
+      .circle(:r) => r
+
+  print(size(.circle(r: 0)))
+  print(size(.circle(r: 2)), area(.rect(w: 2, h: 2)))
+  print(size(.circle(r: 7)), area(.rect(w: 3, h: 3)))
+  if Shape.rect(w: 1, h: 5) matches (.rect(w: 1), .circle(0))
+    print("yes")
+
+test "payload value with a guard and as a value", "3 big none"
+  enum Job
+    run(id: Int, pri: Int)
+    idle
+
+  fun pick(j: Job) -> ?String
+    match j
+      .run(pri: 0, :id) if id > 2 => "big"
+      .run(pri: 0) => "none"
+      .run => "some"
+      .idle => "idle"
+
+  j = Job.run(id: 3, pri: 0)
+  n = match j
+    .run(pri: 0, :id) => id
+    _ => 0
+  print(n, pick(j), pick(.run(id: 1, pri: 0)))
+
+test "payload value under write and take", '''
+  one 1
+  kept 1
+  drop 1
+  end
+'''
+  # `match !e` and `match <e` test the field before the arm runs; under
+  # `match <e` a field the pattern tests is dropped with the rest.
+
+  obj B
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  enum Slot
+    full(b: *B, uses: Int)
+    empty
+
+  sub keep(b: *B)
+    print("kept", b.n)
+
+  s: Slot = .full(b: *B(n: 1), uses: 0)
+  match !s
+    .full(uses: 1) => print("one")
+    .full(:uses) => uses += 1
+    .empty => print("empty")
+  match s
+    .full(:b, uses: 1) => print("one", b.n)
+    .full => print("other")
+    .empty => print("empty")
+  match <s
+    .full(:b, uses: 1) => keep(<b)
+    .full => print("other")
+    .empty => print("empty")
+  print("end")
+
+test "payload value text field", '''
+  hi
+  other
+'''
+  enum Msg
+    say(text: String)
+    quit
+
+  sub show(m: ?Msg)
+    match m
+      .say(text: "hi") => print("hi")
+      .say => print("other")
+      .quit => print("quit")
+
+  show(?(Msg.say(text: String("hi"))))
+  show(?(Msg.say(text: String("ho"))))
+
+fail "payload value covers nothing", "9:9: `match` is not exhaustive: it misses `.a` (its arm tests a field's value); add an arm for it, or `_ =>` for the rest", "12:9: `match` is not exhaustive: it misses `.a` (its arm tests a field's value); add an arm for it, or `_ =>` for the rest", errors: 2
+  # A field's value covers none of its variant, as a guard does: not even
+  # both values of a `Bool`.
+
+  enum E
+    a(n: Int, b: Bool)
+    b
+
+  sub f(e: E)
+    match e
+      .a(n: 1) => pass
+      .b => pass
+    match e
+      .a(b: true) => pass
+      .a(b: false) => pass
+      .b => pass
+
+  f(.b)
+
+fail "payload value never runs", "8:4: this arm never runs: the arms before it cover every value of `.a(n: 1)`", errors: 1
+  enum E
+    a(n: Int)
+    b
+
+  e = E.b
+  match e
+    .a => pass
+    .a(n: 1) => pass
+    .b => pass
+
+fail "payload value alternatives overlap", "9:14: this alternative matches values an earlier one does: `.a(n: 30)` and `.a` match some of the same values", "10:14: this alternative matches values an earlier one does: `.a(n: 3)` and `.a(n: 3)`", "11:18: this alternative matches values an earlier one does: `.a(n: 4..10)` and `.a(n: 5)`", "12:16: this alternative matches values an earlier one does: `.a(s: \"x\")` and `.a(s: 'x')`", errors: 4
+  enum E
+    a(n: Int, s: String)
+    b
+
+  e = E.b
+  match e
+    .a(n: 1), .a(n: 2) => pass
+    .a(n: 7, s: "x"), .a(n: 7, s: "y") => pass
+    .a(n: 30), .a => pass
+    .a(n: 3), .a(n: 3) => pass
+    .a(n: 4..10), .a(n: 5) => pass
+    .a(s: "x"), .a(s: 'x') => pass
+    _ => pass
+
+fail "payload value types", "14:11: `\"x\"` is a string, which matches text", "15:11: type mismatch: expected `Int`, got `Float`", "16:11: `2.5` tests the field `f`, a `Float`, which a pattern cannot: a pattern tests an integer, a `Bool`, a `Symbol`, text, or an enum; bind the field and compare it in a guard, `if f == 2.5`", "17:11: `2` tests the field `o`, an `Int?`, which may be none: bind its value as `o: v?`, and compare it in a guard, `if v == 2`", "18:11: `1` tests the field `p`, a `P`, which a pattern cannot", "19:11: integer value `300` does not fit in `U8`", "20:12: no variant `blue` on enum `Color`", "21:11: type mismatch: expected `String`, got `Int`", "22:11: type mismatch: expected `Bool`, got `Int`", "23:11: empty range `5..2`", errors: 10
+  enum Color
+    red
+    green
+
+  obj P
+    x: Int
+
+  enum E
+    a(n: Int, s: String, f: Float, o: Int?, b: Bool, u: U8, c: Color, p: P)
+    b
+
+  sub f(e: E)
+    match e
+      .a(n: "x") => pass
+      .a(n: 2.5) => pass
+      .a(f: 2.5) => pass
+      .a(o: 2) => pass
+      .a(p: 1) => pass
+      .a(u: 300) => pass
+      .a(c: .blue) => pass
+      .a(s: 3) => pass
+      .a(b: 1) => pass
+      .a(n: 5..2) => pass
+      _ => pass
+
+  f(.b)
+
+fail "payload value by position in several fields", "7:6: `rect` has 2 fields; bind them by name: `.rect(w: 1, h: 2)`", errors: 1
+  enum Shape
+    rect(w: Int, h: Int)
+    dot
+
+  sub f(s: Shape)
+    match s
+      .rect(1, 2) => pass
+      _ => pass
+
+  f(.dot)
+
+fail "payload value symbol by position", "8:9: no field `red` on variant `tag`", errors: 1
+  # Alone in a pattern's parentheses, `:red` names a field, never a
+  # symbol: a symbol's test follows the field's name, `kind: :red`.
+
+  enum T
+    tag(kind: Symbol)
+
+  match T.tag(kind: :red)
+    .tag(:red) => pass
+
+fail "payload value repeats a tested arm", "12:6: this arm never runs: `.a(u: 1)` before it matches every value of `.a(u: 1)`", "14:6: this arm never runs: `.a(u: 0..10)` before it matches every value of `.a(u: 5)`", "15:6: this arm never runs: `.a(u: 1)` before it matches every value of `.a(u: 1, i: 2)`", errors: 3
+  # An arm that matches only values an earlier unguarded arm that tests
+  # fields matches never runs, as a repeated literal never does; one
+  # after a guarded arm may.
+
+  enum E
+    a(u: U8, i: I8)
+    b
+
+  sub g(e: E)
+    match e
+      .a(u: 1) => pass
+      .a(u: 1) => pass
+      .a(u: 0..10) => pass
+      .a(u: 5) => pass
+      .a(u: 1, i: 2) => pass
+      .a(u: 20) if true => pass
+      .a(u: 20) => pass
+      .a(u: 10..20) => pass
+      _ => pass
+
+  g(.b)
+
+fail "payload value by position beside a name", "7:6: `rect` has 2 fields; bind them by name: `.rect(w: 1, h: 2)`", "8:6: `rect` has 2 fields; bind them by name: `.rect(:w, h: tall)`"
+  enum Shape
+    rect(w: Int, h: Int)
+    dot
+
+  sub f(s: Shape)
+    match s
+      .rect(1, h: 2) => pass
+      .rect(w, h: tall) => pass
+      _ => pass
+
+  f(.dot)
+
+fail "payload value nested variant", "12:9: `.circle(r: 1)` matches the field `s` by a variant with fields, and nested variant patterns come later: bind the field, `s: v`, and match `v`", errors: 1
+  # A bare variant tests the field's variant; one with fields comes later.
+
+  enum Shape
+    circle(r: Int)
+    dot
+
+  enum E
+    a(s: Shape)
+    b
+
+  match E.b
+    .a(s: .circle(r: 1)) => pass
+    .a(s: .dot) => pass
+    _ => pass

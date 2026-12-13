@@ -137,6 +137,7 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
             while (it.next()) |k| try cov.guarded.put(self.ctx.allocator, k.*, {});
             var parts = guarded.parts.keyIterator();
             while (parts.next()) |k| try cov.guarded.put(self.ctx.allocator, k.*, {});
+            for (guarded.tested.items) |alt| try cov.guarded.put(self.ctx.allocator, alt.name, {});
         }
         if (viewed) |v| {
             if (pattern.isKind(.variant_pattern) or pattern.isKind(.alt_pattern)) {
@@ -714,7 +715,8 @@ pub fn notExhaustive(self: *Checker, cov: *const Checker.MatchCoverage, scrutine
                 try missing.print(a, "`{s}`", .{try cubeText(self, ty, f.name, uncoveredCube(parts.items, whole).?)});
                 continue;
             }
-            try missing.print(a, "`.{s}`{s}", .{ f.name, if (cov.guarded.contains(f.name)) " (its arm has a guard)" else "" });
+            const why: []const u8 = if (cov.testedVariant(f.name)) " (its arm tests a field's value)" else if (cov.guarded.contains(f.name)) " (its arm has a guard)" else "";
+            try missing.print(a, "`.{s}`{s}", .{ f.name, why });
         }
         if (count > 4) try missing.print(a, ", and {d} more", .{count - 4});
         if (count > 0) return self.err(pos, "`match` is not exhaustive: it misses {s}; {s}", .{ missing.items, if (count > 1) "add an arm for each, or `_ =>` for the rest" else fix });
@@ -1125,15 +1127,7 @@ pub fn checkRangePattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: 
 /// earlier arm covers.
 pub fn recordCovered(self: *Checker, name: []const u8, cube: ?Checker.Cube, pos: u32, cov: *Checker.MatchCoverage) Error!void {
     const a = self.ctx.arena.allocator();
-    for (cov.arm_alts.items) |alt| {
-        if (!std.mem.eql(u8, alt.name, name)) continue;
-        if (alt.cube != null and cube != null and !cubesMeet(alt.cube.?, cube.?)) continue;
-        if (alt.cube == null and cube == null) {
-            try self.err(pos, "duplicate arm for variant `{s}`", .{name});
-            try self.note(alt.pos, "first arm here", .{});
-        } else try self.err(pos, "this alternative matches values an earlier one does: `{s}` and `{s}` both match `{s}`; alternatives match different values", .{ try cubeOrName(self, cov.subject, name, alt.cube), try cubeOrName(self, cov.subject, name, cube), try cubeText(self, cov.subject, name, try meetOf(a, alt.cube, cube, fieldCount(self, cube, alt.cube))) });
-        return;
-    }
+    if (try altOverlaps(self, .{ .name = name, .cube = cube, .pos = pos }, cov)) return;
     try cov.arm_alts.append(self.ctx.allocator, .{ .name = name, .cube = cube, .pos = pos });
     var parts: std.ArrayList(Checker.Cube) = .empty;
     try cov.partsOf(name, a, &parts);
@@ -1158,6 +1152,127 @@ pub fn recordCovered(self: *Checker, name: []const u8, cube: ?Checker.Cube, pos:
     const whole = try a.alloc(sema.PayloadTest, c.len);
     @memset(whole, .any);
     if (cubeCovered(parts.items, whole)) try cov.variants.put(self.ctx.allocator, name, pos);
+}
+
+/// Whether alternative `this` of the arm being checked matches a value
+/// an earlier alternative of its arm does (reported). Two that test a
+/// field's value apart match different values; where the values are not
+/// integers, only the same value written the same way is known to meet.
+fn altOverlaps(self: *Checker, this: Checker.ArmAlt, cov: *Checker.MatchCoverage) Error!bool {
+    const a = self.ctx.arena.allocator();
+    for (cov.arm_alts.items) |alt| {
+        if (!std.mem.eql(u8, alt.name, this.name)) continue;
+        if (alt.cube != null and this.cube != null and !cubesMeet(alt.cube.?, this.cube.?)) continue;
+        if (!valuesMeet(self, alt.values, this.values)) continue;
+        if (alt.values.len > 0 or this.values.len > 0) {
+            try self.err(this.pos, "this alternative matches values an earlier one does: `{s}` and `{s}` match some of the same values; alternatives match different values", .{ try altText(self, alt, cov), try altText(self, this, cov) });
+        } else if (alt.cube == null and this.cube == null) {
+            try self.err(this.pos, "duplicate arm for variant `{s}`", .{this.name});
+            try self.note(alt.pos, "first arm here", .{});
+        } else try self.err(this.pos, "this alternative matches values an earlier one does: `{s}` and `{s}` both match `{s}`; alternatives match different values", .{ try cubeOrName(self, cov.subject, this.name, alt.cube), try cubeOrName(self, cov.subject, this.name, this.cube), try cubeText(self, cov.subject, this.name, try meetOf(a, alt.cube, this.cube, fieldCount(self, this.cube, alt.cube))) });
+        return true;
+    }
+    return false;
+}
+
+/// Alternative `alt` as the messages about it write it.
+fn altText(self: *Checker, alt: Checker.ArmAlt, cov: *const Checker.MatchCoverage) Error![]const u8 {
+    if (alt.node != .nil) return ViewCheck.plainText(self, alt.node);
+    return cubeOrName(self, cov.subject, alt.name, alt.cube);
+}
+
+/// Whether some value holds both payload value tests `a` and `b`
+/// (`SemContext.payloadValues`; empty for none): on every field both
+/// test, the values may be equal.
+fn valuesMeet(self: *Checker, a: []const Sexp, b: []const Sexp) bool {
+    if (a.len == 0 or b.len == 0) return true;
+    for (a, b) |x, y| {
+        if (x == .nil or y == .nil) continue;
+        if (!valueMeets(self, x, y)) return false;
+    }
+    return true;
+}
+
+/// Whether field values `x` and `y` of payload patterns may be equal:
+/// integers and ranges by the values they hold, anything else by what
+/// it is written as (a string by its bytes).
+fn valueMeets(self: *Checker, x: Sexp, y: Sexp) bool {
+    if (valueSpan(self, x)) |sx| if (valueSpan(self, y)) |sy| return sx[0] <= sy[1] and sy[0] <= sx[1];
+    const a = self.ctx.arena.allocator();
+    const tx = ViewCheck.plainText(self, x) catch return true;
+    const ty = ViewCheck.plainText(self, y) catch return true;
+    if (sema.isStringLiteralText(tx) and sema.isStringLiteralText(ty)) {
+        const bx = CompatCheck.textLiteralBytes(a, tx) orelse return true;
+        const by = CompatCheck.textLiteralBytes(a, ty) orelse return true;
+        return std.mem.eql(u8, bx, by);
+    }
+    return std.mem.eql(u8, tx, ty);
+}
+
+/// Whether every value tested alternative `inner` matches, `outer`, of
+/// the same variant, matches too: `outer` tests no field `inner` leaves
+/// open, holds each value `inner` tests there, and its optional fields'
+/// tests hold `inner`'s.
+fn testedHolds(self: *Checker, outer: Checker.ArmAlt, inner: Checker.ArmAlt) bool {
+    if (outer.cube) |oc| {
+        const ic = inner.cube orelse return false;
+        if (!cubeHolds(oc, ic)) return false;
+    }
+    if (outer.values.len != inner.values.len) return false;
+    for (outer.values, inner.values) |o, i| {
+        if (o == .nil) continue;
+        if (i == .nil or !valueWithin(self, i, o)) return false;
+    }
+    return true;
+}
+
+/// Whether payload value `inner` holds only values `outer` holds:
+/// integers and ranges by the values they hold, anything else by what
+/// it is written as (a string by its bytes).
+fn valueWithin(self: *Checker, inner: Sexp, outer: Sexp) bool {
+    if (valueSpan(self, inner)) |si| if (valueSpan(self, outer)) |so| return so[0] <= si[0] and si[1] <= so[1];
+    if (inner.isKind(.range_pattern) or outer.isKind(.range_pattern)) return false;
+    return valueMeets(self, inner, outer);
+}
+
+/// The integers payload value `v` holds, inclusive: one, or a range's.
+fn valueSpan(self: *Checker, v: Sexp) ?[2]Wide {
+    if (v.isKind(.range_pattern)) {
+        const lo = ExprCheck.constInt(self, ir.RangePattern.lo(v)) orelse return null;
+        const hi = ExprCheck.constInt(self, ir.RangePattern.hi(v)) orelse return null;
+        return .{ lo, if (rig.isInclusive(v)) hi else hi - 1 };
+    }
+    const n = ExprCheck.constInt(self, v) orelse return null;
+    return .{ n, n };
+}
+
+/// Record alternative `pattern` at `pos` of key `name`, which tests a
+/// field's value (`.bad(at: 2)`) as well as the optional fields `cube`
+/// tests: it may match no value an earlier alternative of its arm does,
+/// nor follow arms that cover every value of its variant it matches,
+/// and, as a guarded arm, it covers none of them.
+fn recordTested(self: *Checker, name: []const u8, cube: ?Checker.Cube, pattern: Sexp, pos: u32, cov: *Checker.MatchCoverage) Error!void {
+    const a = self.ctx.arena.allocator();
+    const this: Checker.ArmAlt = .{ .name = name, .cube = cube, .pos = pos, .values = self.ctx.payloadValues(pattern) orelse &.{}, .node = pattern };
+    if (try altOverlaps(self, this, cov)) return;
+    try cov.arm_alts.append(self.ctx.allocator, this);
+    var parts: std.ArrayList(Checker.Cube) = .empty;
+    try cov.partsOf(name, a, &parts);
+    var covered = cov.variantAt(name) != null;
+    if (!covered and parts.items.len > 0) {
+        const whole = try a.alloc(sema.PayloadTest, parts.items[0].len);
+        if (cube) |c| @memcpy(whole, c) else @memset(whole, .any);
+        covered = cubeCovered(parts.items, whole);
+    }
+    if (covered) return self.err(pos, "this arm never runs: the arms before it cover every value of `{s}`", .{try ViewCheck.plainText(self, pattern)});
+    // An earlier arm that tests fields too may match every value this
+    // one does.
+    var at: ?*const Checker.MatchCoverage = cov;
+    while (at) |c| : (at = c.before) for (c.tested.items) |earlier| {
+        if (!std.mem.eql(u8, earlier.name, name) or !testedHolds(self, earlier, this)) continue;
+        return self.err(pos, "this arm never runs: `{s}` before it matches every value of `{s}`", .{ try ViewCheck.plainText(self, earlier.node), try ViewCheck.plainText(self, pattern) });
+    };
+    try cov.tested.append(self.ctx.allocator, this);
 }
 
 /// The pattern of cube `c` of variant `name`, or `.name` for the whole
@@ -1224,7 +1339,8 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
     // `r?` binds an optional field's value and `none` tests it holds
     // none: each is recorded as its test, and the binding as the
     // name it binds, or `.nil`.
-    const binds = try payloadTestsOf(self, pattern, written, resolved.payload);
+    var values_ok = true;
+    const binds = try payloadValuesOf(self, pattern, try payloadTestsOf(self, pattern, written, resolved.payload), resolved.payload, &values_ok);
     try self.ctx.record(.payload_binds, pattern, binds);
     const tests = self.ctx.payloadTests(pattern);
     // An error's member carries its fields in the error's bytes, read
@@ -1240,7 +1356,11 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
         for (bindings) |b| try poisonBinding(self, sema.bindingName(b));
         return;
     }
-    try recordCovered(self, key, tests, vpos, cov);
+    if (!values_ok) {
+        cov.rejected = true;
+    } else if (self.ctx.payloadValues(pattern) != null) {
+        try recordTested(self, key, tests, pattern, vpos, cov);
+    } else try recordCovered(self, key, tests, vpos, cov);
     for (binds, resolved.payload, 0..) |b, f, i| {
         // A field the pattern leaves out is read as a `_` field is.
         if (b == .nil) {
@@ -1293,6 +1413,62 @@ pub fn payloadTestsOf(self: *Checker, pattern: Sexp, written: []const Sexp, fiel
     }
     try self.ctx.record(.payload_tests, pattern, tests);
     return binds;
+}
+
+/// The bindings `binds` of variant pattern `pattern`, in the order of
+/// `fields`, with each test of a field's value (`.bad(at: 2)`) `.nil`,
+/// recording the value each field is tested against
+/// (`sema.SemContext.payloadValues`). Each value is checked as the
+/// same pattern of a `match` on the field would be; `ok` is cleared
+/// when one is rejected.
+fn payloadValuesOf(self: *Checker, pattern: Sexp, binds: []const Sexp, fields: []const Field, ok: *bool) Error![]const Sexp {
+    for (binds) |b| {
+        if (b.isKind(.value_pattern)) break;
+    } else return binds;
+    const a = self.ctx.arena.allocator();
+    const out = try a.dupe(Sexp, binds);
+    const values = try a.alloc(Sexp, binds.len);
+    @memset(values, .nil);
+    for (out, values, fields) |*b, *v, f| {
+        if (!b.isKind(.value_pattern)) continue;
+        v.* = ir.ValuePattern.value(b.*);
+        b.* = .nil;
+        if (!try checkFieldValue(self, v.*, f)) ok.* = false;
+    }
+    if (ok.*) try self.ctx.record(.payload_values, pattern, values);
+    return out;
+}
+
+/// Whether payload value `value` tests field `f` as a pattern may: a
+/// literal, an enum value, a symbol, or a range of the field's type,
+/// which is one a `match` takes; else reported.
+fn checkFieldValue(self: *Checker, value: Sexp, f: Field) Error!bool {
+    const shown = try ViewCheck.plainText(self, value);
+    if (value.isKind(.variant_pattern)) {
+        try self.errAt(value, "`{s}` matches the field `{s}` by a variant with fields, and nested variant patterns come later: bind the field, `{s}: v`, and match `v`", .{ shown, f.name, f.name });
+        return false;
+    }
+    if (self.isPoison(f.ty)) return false;
+    const ty = sema.unwrapViews(self.ctx, f.ty);
+    const ty_name = try self.tyName(f.ty);
+    if (self.ctx.types.get(ty) == .optional) {
+        try self.errAt(value, "`{s}` tests the field `{s}`, {s} `{s}`, which may be none: bind its value as `{s}: v?`, and compare it in a guard, `if v == {s}`", .{ shown, f.name, CompatCheck.article(ty_name), ty_name, f.name, shown });
+        return false;
+    }
+    const matchable = CompatCheck.isText(self.ctx, ty) or switch (self.ctx.types.get(ty)) {
+        .int, .bool, .symbol => true,
+        .nominal, .parameterized_nominal => sema.enumVariantCount(self.ctx, ty) != null and !sema.isErrorSet(self.ctx, ty),
+        else => false,
+    };
+    if (!matchable) {
+        try self.errAt(value, "`{s}` tests the field `{s}`, {s} `{s}`, which a pattern cannot: a pattern tests an integer, a `Bool`, a `Symbol`, text, or an enum; bind the field and compare it in a guard, `if {s} == {s}`", .{ shown, f.name, CompatCheck.article(ty_name), ty_name, f.name, shown });
+        return false;
+    }
+    var scratch: Checker.MatchCoverage = .{ .variant_total = try BuiltinCheck.variantTotal(self, ty), .subject = f.ty };
+    defer scratch.deinit(self.ctx.allocator);
+    const mark = self.ctx.diagnostics.items.len;
+    try checkPattern(self, value, f.ty, &scratch, .read);
+    return self.ctx.diagnostics.items.len == mark and !scratch.rejected;
 }
 
 /// How the match being checked reaches what its bindings bind
@@ -1482,32 +1658,50 @@ pub fn patternHead(self: *Checker, pattern: Sexp) []const u8 {
 /// Variant pattern `pattern` written by name over `fields`: the
 /// positional bindings it holds field by field (`.rect(w, _)` is
 /// `.rect(:w)`, `.rect(h, w)` is `.rect(w: h, h: w)`) when `mapped`,
-/// else each field under its own name.
+/// else each field under its own name. A field a binding names keeps
+/// it, and the positional bindings beside such fill the others in
+/// order (`.rect(1, h: 2)` is `.rect(w: 1, h: 2)`).
 pub fn byNameText(self: *Checker, pattern: Sexp, fields: []const Field, mapped: bool) Error![]const u8 {
     const a = self.ctx.arena.allocator();
+    const bindings = ir.VariantPattern.bindings(pattern);
+    var named = false;
+    for (bindings) |b| {
+        if (b.isKind(.kwarg)) named = true;
+    }
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, patternHead(self, pattern));
     var n: usize = 0;
+    var next: usize = 0;
     for (fields, 0..) |f, i| {
-        const part = if (!mapped) try a.print(":{s}", .{f.name}) else blk: {
-            const b = ir.VariantPattern.bindings(pattern)[i];
-            if (b.isKind(.none_pattern)) break :blk try a.print("{s}: none", .{f.name});
-            const some = b.isKind(.some_pattern);
-            const bound = self.text(if (some) ir.SomePattern.name(b) else b);
-            const q = if (some) "?" else "";
-            if (std.mem.eql(u8, bound, "_")) {
-                if (!some) continue;
-                break :blk try a.print("{s}: _?", .{f.name});
-            }
-            if (std.mem.eql(u8, bound, f.name)) break :blk try a.print(":{s}{s}", .{ f.name, q });
-            break :blk try a.print("{s}: {s}{s}", .{ f.name, bound, q });
-        };
+        const by_name = for (bindings) |b| {
+            if (b.isKind(.kwarg) and std.mem.eql(u8, self.text(ir.Kwarg.name(b)), f.name)) break b;
+        } else null;
+        const part = if (by_name) |b| CallCheck.sourceText(self, b) else if (mapped) (try positionalPart(self, bindings[i], f) orelse continue) else if (named) blk: {
+            while (next < bindings.len and bindings[next].isKind(.kwarg)) next += 1;
+            if (next == bindings.len) continue;
+            next += 1;
+            break :blk try positionalPart(self, bindings[next - 1], f) orelse continue;
+        } else try a.print(":{s}", .{f.name});
         try out.appendSlice(a, if (n == 0) "(" else ", ");
         try out.appendSlice(a, part);
         n += 1;
     }
     if (n > 0) try out.append(a, ')');
     return out.items;
+}
+
+/// Positional binding `b` written by the name of field `f` it binds;
+/// null for `_`, which binds it to nothing.
+fn positionalPart(self: *Checker, b: Sexp, f: Field) Error!?[]const u8 {
+    const a = self.ctx.arena.allocator();
+    if (b.isKind(.none_pattern)) return try a.print("{s}: none", .{f.name});
+    if (b.isKind(.value_pattern)) return try a.print("{s}: {s}", .{ f.name, try ViewCheck.plainText(self, ir.ValuePattern.value(b)) });
+    const some = b.isKind(.some_pattern);
+    const bound = self.text(if (some) ir.SomePattern.name(b) else b);
+    const q = if (some) "?" else "";
+    if (std.mem.eql(u8, bound, "_")) return if (some) try a.print("{s}: _?", .{f.name}) else null;
+    if (std.mem.eql(u8, bound, f.name)) return try a.print(":{s}{s}", .{ f.name, q });
+    return try a.print("{s}: {s}{s}", .{ f.name, bound, q });
 }
 
 /// Whether variant pattern `pattern` binds and tests nothing: no
