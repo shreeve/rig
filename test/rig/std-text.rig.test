@@ -676,7 +676,7 @@ test "text os from", '''
   unset
 '''
   # std's text helpers and `os.env` say what their results view (Core
-  # sentence 7): `strip_prefix`, `strip_suffix`, and `cut` view `s` alone,
+  # sentence 7): `strip_prefix`, `strip_suffix`, and `split_once` view `s` alone,
   # and `os.env` only what lives for the whole program, so a computed key,
   # prefix, or separator is free again after the call.
 

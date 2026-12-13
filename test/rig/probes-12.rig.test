@@ -81,7 +81,7 @@ test "r3-or-formal-cursor", "1 2"
   b = (!c).next()
   print(a.n, b.n)
 
-test "r3-or-formal-cut", "v =x"
+test "r3-or-formal-cut", "k v =x"
   t = String("k=v")
   sep = String("=")
   if t.split_once(?sep) as key, after

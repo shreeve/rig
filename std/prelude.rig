@@ -633,12 +633,12 @@ pub fun String.trim_end(?@) -> ?String
 
 # The text after `prefix`, removed once, or the text unchanged when it
 # does not start with `prefix`.
-pub fun String.trim_prefix(?@, prefix: ?String) -> ?String
+pub fun String.trim_prefix(?@, prefix: ?String) -> ?String from @
   @[prefix.len..] if @starts_with(prefix) else @
 
 # The text before `suffix`, removed once, or the text unchanged when it
 # does not end with `suffix`.
-pub fun String.trim_suffix(?@, suffix: ?String) -> ?String
+pub fun String.trim_suffix(?@, suffix: ?String) -> ?String from @
   @[..@len - suffix.len] if @ends_with(suffix) else @
 
 # The parts of the text before and after the first `sep`, two results,

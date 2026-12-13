@@ -4720,6 +4720,7 @@ const Lowerer = struct {
     /// The `from` clause of `module.f` named by callee `callee`.
     fn staticFrom(self: *Lowerer, callee: Sexp) ?u64 {
         const obj = ir.Member.object(callee);
+        if (obj.isKind(.member)) return self.preludeFrom(obj, leafText(ir.Member.name(callee), self.src));
         if (obj != .src) return null;
         const obj_sym = self.ctx.symbolOf(obj) orelse return null;
         const mid = self.ctx.module_refs.get(obj_sym) orelse return null;
@@ -4727,6 +4728,25 @@ const Lowerer = struct {
         const name = leafText(ir.Member.name(callee), self.src);
         const id = fm.sema.lookupInScopeOnly(sema.module_scope, name) orelse return null;
         return declaredFrom(fm.sema, fm.sema.symbols.items[id].decl_pos);
+    }
+
+    /// The `from` clause of a prelude method of a built-in type, which a
+    /// call `s.split_once(sep)` names, once rewritten, as a function of
+    /// the prelude's hidden object, `prelude.__rig_String.split_once(s,
+    /// sep)` (`owner`): self is its first parameter.
+    fn preludeFrom(self: *Lowerer, owner: Sexp, name: []const u8) ?u64 {
+        const mod = ir.Member.object(owner);
+        const hidden = ir.Member.name(owner);
+        if (mod != .src or hidden != .src) return null;
+        if (lib.rig.BuiltinOwner.ofHidden(leafText(hidden, self.src)) == null) return null;
+        const mod_sym = self.ctx.symbolOf(mod) orelse return null;
+        const mid = self.ctx.module_refs.get(mod_sym) orelse return null;
+        const fm = moduleById(mid) orelse return null;
+        const id = fm.sema.lookupInScopeOnly(sema.module_scope, leafText(hidden, self.src)) orelse return null;
+        for (fm.sema.symbols.items[id].fields orelse &.{}) |f| {
+            if (f.is_method and std.mem.eql(u8, f.name, name)) return declaredFrom(fm.sema, f.decl_pos);
+        }
+        return null;
     }
 
     /// The `keeps` clause of the function a static call `m.f(...)` or
