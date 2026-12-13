@@ -103,6 +103,7 @@ script does about it.
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
 | `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated; `math.pow(x, y)` of `F32`s, an `F32` | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.pow(Float(x), y)` (`math.pow.float`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
 | Loops: the index first | `for x, i in xs` | `for i, x in xs`, every two-name loop but a `zip`'s, once per file by the ledger (`loops`); `.enumerate()` that ends a `for` source and `?m.items()` in a `for` dropped (`loop.enumerate`, `loop.items`, exact); see [Loops](#loops) |
+| Text is UTF-8 | `"\xff"` and `"\xc3\xa9"` as text; `!t.push(b)` of a byte; `for b in s` over text's bytes | a run of byte escapes that is UTF-8 is written as its runes, `"\u{e9}"` (`utf8.escape`, exact), any other is `MANUAL`; `!t.push(33)` of an ASCII constant is `!t.add("!")` (`utf8.push`, exact), any other byte `MANUAL`; `for b in s` is `MANUAL` (`utf8.loop`); see [Text is UTF-8](#text-is-utf-8) |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -191,3 +192,30 @@ value, `for e in m` each entry, and `for x in s` each member. A chain
 over a Map walks its entries (`m.filter(|e| e.value > 1).count()`), and
 with two names any iterator or chain counts: `for n, line in
 s.lines()`.
+
+## Text is UTF-8
+
+A `String`, a `?String`, and a `Static` hold UTF-8, and 0.7 rejects
+what would put other bytes in them, so that 0.8's UTF-8 String needs no
+second migration. Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
+`String.from_utf8(bytes)` is the one way they become text: a new String
+of a copy of them, or the error `TextError.utf8`.
+
+| 0.6 | 0.7 | Fix |
+|---|---|---|
+| `"caf\xc3\xa9"` | `"caf\u{e9}"` | exact (`utf8.escape`): the run's bytes are UTF-8, written as its runes |
+| `"\xff"`, `"\xe2\x82"` as text | bytes: `b: [1]U8 = "\xff"`, a `List[U8]`; inside `raw`, text may still hold them | `MANUAL` (`utf8.escape`) |
+| `!t.push(34)`, `!t.push('"')` | `!t.add("\"")` | exact (`utf8.push`) for an ASCII constant |
+| `!t.push(b)` of any other byte, `!t.push[U8](b)` | `!t.add(...)` of text, `!t.append_rune(r)`, or the bytes in a `List[U8]` then `String.from_utf8` | `MANUAL` (`utf8.push`) |
+| `for b in s`, `for b in ?t` | `for c in s.chars()`, `for r in s.runes()`, or the bytes: `for i in 0..s.len` with `s[i]`, or `s` passed where a `[]U8` goes | `MANUAL` (`utf8.loop`) |
+| `s[a..b]` with `a` or `b` inside a rune | panics, in every build mode: "slice of text at byte N, inside a rune" | none: the check runs as the program does |
+
+Unchanged: `s[i]` reads a byte, a `U8`, for good, and `s.len` counts
+bytes. A `?String`, a `Static`, or a String (`?t`) passes where a `[]U8`
+parameter goes, to a call that keeps no view of it (its result and its
+write views hold none). A byte escape past `\x7f` stays where a `U8` or
+a `[N]U8` goes (`ESC: U8 = "\x1b"`, `b: [2]U8 = "\xff\xfe"`), and
+inside `raw`, the checker's boundary, text may hold any bytes. `push[T,
+e](v)` and `push(v, keep: k)` of wider values stay in 0.7. The standard
+library keeps writing and walking bytes where it keeps text UTF-8, and
+its I/O (`file.read`, `os.args`) gives text as it reads it until 0.8.

@@ -4890,6 +4890,17 @@ pub const SemContext = struct {
         self.diagnostics.items[n].fix = fix;
     }
 
+    /// `errAtEdits` at `pos`, for a site with no node of its own: a
+    /// part of a literal's text.
+    pub fn errEdits(self: *SemContext, pos: u32, row: *const fixits.Row, edits: []const diag.Edit, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.err(pos, fmt, args);
+        if (self.diagnostics.items.len <= n) return;
+        const fix = try self.arena.allocator().create(diag.Fix);
+        fix.* = if (edits.len > 0) .{ .rule = row.id, .kind = .exact, .edits = try self.arena.allocator().dupe(diag.Edit, edits) } else .{ .rule = row.id, .kind = .suggestion };
+        self.diagnostics.items[n].fix = fix;
+    }
+
     /// The name this module imports the module named `name` (`std.text`)
     /// under, if it imports it.
     pub fn importsModule(self: *const SemContext, name: []const u8) ?[]const u8 {

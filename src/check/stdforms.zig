@@ -866,7 +866,10 @@ pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, metho
         } else if (args.len != 1) {
             try self.err(pos, "`push` takes one byte, a `U8`; got {d} arguments", .{args.len});
             try CallCheck.synthArgs(self, args);
-        } else try ViewCheck.checkExpr(self, args[0], try ViewCheck.byteType(self)),
+        } else {
+            try ViewCheck.checkExpr(self, args[0], try ViewCheck.byteType(self));
+            try pushedByte(self, callee, args[0]);
+        },
         // Room for `n` more bytes.
         .reserve => if (args.len == 1 and args[0].isKind(.kwarg)) {
             try self.errAt(args[0], "`reserve` takes its count by position, not by name: `!t.reserve({s})`", .{CallCheck.sourceText(self, ir.Kwarg.value(args[0]))});
@@ -881,6 +884,50 @@ pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, metho
         },
     }
     return try finishStringCall(self, callee, op);
+}
+
+/// `!t.push(b)`: a byte, which text, UTF-8, takes only as part of a
+/// rune, so rejected (0.7 item 17). A constant ASCII byte is the text
+/// of one character, appended exactly by `add` (`utf8.push`); any other
+/// byte gets a suggestion.
+fn pushedByte(self: *Checker, callee: Sexp, arg: Sexp) Error!void {
+    // The standard library writes text a byte at a time where it keeps
+    // it UTF-8, as its Zig does.
+    if (self.ctx.is_std) return;
+    const row = comptime fixits.byId("utf8.push");
+    const name = ir.Member.name(callee);
+    const a = self.ctx.arena.allocator();
+    const lit = self.text(arg);
+    var text: ?[]const u8 = null;
+    if (sema.isStringLiteralText(lit)) {
+        const bytes = CompatCheck.textLiteralBytes(a, lit) orelse &.{};
+        if (bytes.len == 1 and bytes[0] < 0x80) text = lit;
+    } else if (ExprCheck.constInt(self, arg)) |v| if (v >= 0 and v < 0x80) {
+        const c: u8 = @intCast(v);
+        text = switch (c) {
+            '"' => "\"\\\"\"",
+            '\\' => "\"\\\\\"",
+            '\n' => "\"\\n\"",
+            '\t' => "\"\\t\"",
+            '\r' => "\"\\r\"",
+            else => if (c < 0x20 or c == 0x7f) try std.fmt.allocPrint(a, "\"\\x{x:0>2}\"", .{c}) else try std.fmt.allocPrint(a, "\"{c}\"", .{c}),
+        };
+    };
+    if (text) |t| {
+        const at = self.ctx.span(arg);
+        const edits = [_]diag.Edit{
+            .{ .start = self.ctx.span(name).start, .end = self.ctx.span(name).end, .text = "add" },
+            .{ .start = at.start, .end = at.end, .text = t },
+        };
+        try self.ctx.errAtEdits(name, row, &edits, "`push` gives a String a byte{s}: write `add({s})`", .{ row.says, t });
+    } else try self.ctx.errAtEdits(name, row, &.{}, "`push` gives a String a byte{s}: {s}", .{ row.says, try pushHelp(self, callee) });
+}
+
+/// How text is appended to the String a `push` was called on, and how
+/// bytes become text.
+fn pushHelp(self: *Checker, callee: Sexp) Error![]const u8 {
+    const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(ir.Member.object(callee)));
+    return std.fmt.allocPrint(self.ctx.arena.allocator(), "`!{s}.add(...)` appends text, and `!{s}.append_rune(r)` a rune; bytes go in a `List[U8]`, which `String.from_utf8(bytes)` makes text of", .{ shown, shown });
 }
 
 pub fn finishStringCall(self: *Checker, callee: Sexp, op: sema.StringCall) Error!TypeId {
@@ -937,6 +984,11 @@ pub fn pushWide(self: *Checker, callee: Sexp, b: Sexp, pos: u32, args: []const S
         return false;
     }
     try ViewCheck.checkExpr(self, args[0], num);
+    if (one_byte and keep == null and !self.ctx.is_std) {
+        const row = comptime fixits.byId("utf8.push");
+        try self.ctx.errAtEdits(ir.Member.name(callee), row, &.{}, "`push[{s}]` gives a String a byte{s}: {s}", .{ try self.tyName(num), row.says, try pushHelp(self, callee) });
+        return false;
+    }
     if (keep) |k| try checkKeep(self, ir.Kwarg.value(k), switch (self.ctx.types.get(num)) {
         .int => |info| info.width() / 8,
         else => null,
@@ -2492,8 +2544,26 @@ pub fn checkArg(self: *Checker, arg: Sexp, f: FunctionType, i: usize, views: boo
     const kept = sema.holdsCallable(self.ctx, f.returns);
     self.expect.viewed_callable = if (kept) .nil else arg;
     self.expect.callable_kept = if (kept) arg else .nil;
-    try ViewCheck.checkExpr(self, arg, f.params[i]);
+    try ViewCheck.checkExpr(self, arg, try bytesArg(self, arg, f, f.params[i]));
     try checkViewsVisibly(self, arg, f.params[i], "the call writes through");
+}
+
+/// The type argument `arg` is checked as for a parameter `param`: a
+/// `?String` where a `[]U8` goes and the argument is text, which is
+/// read as its bytes, the same bytes at run time (0.7 item 17); else
+/// `param`. Arguments only, to a call that keeps no view past its end
+/// (`callRetains`): it reads the bytes, and nothing it gives back views
+/// them.
+fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!TypeId {
+    const elem = switch (self.ctx.types.get(param)) {
+        .slice => |sl| sl.elem,
+        else => return param,
+    };
+    if (!CompatCheck.isU8(self.ctx, elem) or arg.isKind(.array) or callRetains(self, f, null)) return param;
+    const ty = try CallCheck.argType(self, arg);
+    const t = self.ctx.types.get(sema.unwrapViews(self.ctx, ty));
+    const text = t == .string_view or t == .static or CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, ty)) == self.t().string_id;
+    return if (text) self.t().string_view_id else param;
 }
 
 /// A write view a binding holds is passed on to a `!T` visibly, `!w`,

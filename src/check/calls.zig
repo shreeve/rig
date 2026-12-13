@@ -4670,6 +4670,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (StdFormCheck.symbolNamed(self, obj)) return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.symbolTypeCall(self, callee, method, pos, args, ct));
     if (try ViewCheck.numberType(self, obj)) |nty| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.numberTypeCall(self, callee, obj, nty, method, pos, args, ct));
     if (try StdFormCheck.apiNamedCallee(self, obj)) |ref| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.apiNameCall(self, ref, sourceText(self, obj), method, pos, args, ct));
+    if (ct == null and misreached == null) if (try builtinTypeFunction(self, callee, obj, method, pos, args)) |ty| return ty;
     if (try namedType(self, obj)) |nt| {
         if (nt.ref(self.ctx) == self.ctx.builtins.actor) return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.actorSupervised(self, callee, method, pos, args));
         return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.associatedCall(self, obj, nt, method, pos, args, ct));
@@ -4692,6 +4693,27 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         return obj_ty;
     }
     return methodOn(self, callee, obj, obj_ty, method, pos, args, ct, false);
+}
+
+/// `String.from_utf8(b)`: a function the prelude declares on the
+/// built-in `String` with no self, called through the type. The
+/// statement is checked again with the call written through the
+/// prelude's hidden object (`Parser.preludeCalls`), as a method's is.
+/// Null for any other callee.
+fn builtinTypeFunction(self: *Checker, callee: Sexp, obj: Sexp, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    if (obj != .src or !std.mem.eql(u8, self.text(obj), "String") or lookupQuiet(self, obj) != null) return null;
+    const m = (try preludeMethodOf(self, .string, method)) orelse return null;
+    if (m.field.self_mode != .none) return null;
+    const call = self.expect.current_call orelse return null;
+    if (!CompatCheck.sameNode(ir.Call.callee(call), callee)) return null;
+    if (self.ctx.parser == null or self.rewrites_open == 0) {
+        try self.err(pos, "internal error: this call of `String.{s}` is outside any statement checked again", .{method});
+        return try skipCall(self, args);
+    }
+    const id = call.list.id;
+    for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
+    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = .string, .local = m.module == null, .no_self = true });
+    return self.t().unknown_id;
 }
 
 /// `obj.method(args)` once `obj`'s type, `obj_ty`, is known: the method

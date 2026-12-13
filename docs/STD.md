@@ -3222,8 +3222,39 @@ sub main()
 
 ## String
 
-`String` is built in ([SPEC §10](../SPEC.md#string)). Besides `add` and
-`push(b)`, it takes two methods for building binary text: `!t.reserve(n)`
+`String` is built in ([SPEC §10](../SPEC.md#string)), and holds UTF-8.
+`String.from_utf8(bytes)` makes text of bytes, a `[]U8`: a new String of
+a copy of them, or the error `TextError.utf8` when they are not UTF-8,
+the one way bytes become text (a String takes no byte alone, `push(b)`).
+A `?String`, a `Static`, or a String passes where a `[]U8` argument
+goes, to a call that keeps no view of it.
+
+```rig
+fun high(b: []U8) -> Int
+  n = 0
+  for x in b
+    n += 1 if x > 0x7f else 0
+  n
+
+sub main()
+  bytes = List[U8]()
+  !bytes.extend([0x63, 0x61, 0x66, 0xc3, 0xa9])
+  s = String.from_utf8(?bytes)!
+  print(s, s.len, high(s))
+  !bytes.push(0xff)
+  t = String.from_utf8(?bytes) catch |e|
+    print(e)
+    String()
+  print(t.len)
+```
+
+```output
+café 5 2
+TextError.utf8
+0
+```
+
+Besides `add`, it takes two methods for building binary text: `!t.reserve(n)`
 makes room for `n` more bytes without changing the length, and
 `!t.push[T, e](v)` appends the bytes of the integer `v` in byte order `e`
 in one write, as `bytes.read[T, e](at)` reads them back.

@@ -1158,6 +1158,18 @@ pub fn sharedLoopElement(self: *Checker, source: Sexp, inner_source: Sexp, walke
     return try loopElement(self, .read, elem);
 }
 
+/// A `for` over text, rejected (0.7 item 17): its bytes are no text's
+/// parts, and a reader may expect its chars. The suggestion names
+/// both walks and the bytes' (`utf8.loop`). (The standard library
+/// walks bytes where it means bytes, as its Zig does.)
+fn textLoop(self: *Checker, inner_source: Sexp) Error!TypeId {
+    const row = comptime fixits.byId("utf8.loop");
+    const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(inner_source));
+    const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = shown });
+    try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says});
+    return self.t().invalid_id;
+}
+
 /// Whether `e` is a write view whose loans name only places
 /// (`sema.livesIn`): what it points at outlives the statement.
 pub fn writeViewOfPlaces(self: *Checker, e: Sexp) bool {
@@ -1241,13 +1253,14 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
             }
             return switch (self.ctx.types.get(peeled)) {
                 .slice => |sl| try loopElement(self, .read, sl.elem),
-                else => try ViewCheck.byteType(self),
+                else => if (self.ctx.is_std) try ViewCheck.byteType(self) else try textLoop(self, inner_source),
             };
         },
         else => {},
     }
-    // `for b in ?t` walks the bytes of the `?String` `?t` makes.
+    // `for b in ?t` would walk the bytes of the `?String` `?t` makes.
     if (mode == .read and CompatCheck.stringOrBoxed(self.ctx, peeled) == self.t().string_id) {
+        if (!self.ctx.is_std) return textLoop(self, inner_source);
         if (!StmtCheck.placeOf(self, source).named()) try ViewCheck.viewTemp(self, source);
         return ViewCheck.byteType(self);
     }

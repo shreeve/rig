@@ -8020,8 +8020,15 @@ pub const Emitter = struct {
     fn emitSlice(self: *Emitter, slice: Sexp, base: Sexp, base_ty: ?TypeId, range: Sexp) Error!void {
         self.place_chain = false;
         const writes = self.isWriteSliceExpr(slice);
-        try self.w.writeAll(if (writes) rt(.sliceMut) ++ "(" else rt(.slice) ++ "(");
         const ty = self.peelViews(base_ty orelse return self.unsupported(base, "a slice of an untyped value"));
+        // A slice of text ends on rune boundaries (`rig.textSlice`); the
+        // standard library's slices are its own algorithms', which read
+        // bytes that are not UTF-8 as Go does.
+        const text = !writes and !self.facts.is_std and (self.stringReach(ty) != null or switch (self.facts.types.get(ty)) {
+            .string_view, .static => true,
+            else => false,
+        });
+        try self.w.writeAll(if (writes) rt(.sliceMut) ++ "(" else if (text) rt(.textSlice) ++ "(" else rt(.slice) ++ "(");
         // A constant is sliced where it is stored, not through a copy.
         const saved_rt = self.rt_names;
         self.rt_names = false;

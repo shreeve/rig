@@ -199,3 +199,6 @@ int.pow.negative
 math.pow.float
 loop.enumerate
 loop.items
+utf8.escape
+utf8.push
+utf8.loop

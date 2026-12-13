@@ -3189,7 +3189,11 @@ pub const BuiltinOwner = enum {
 /// (`Parser.preludeCalls`): `read_self` when it reads its self, `?@`,
 /// through a write view (`s: !String`), which the call it becomes takes
 /// as `?s`, as a method of an object reads one.
-pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false };
+/// A call the checker found of a method the prelude declares on a
+/// built-in type, written again through its hidden object
+/// (`Parser.preludeCalls`); `no_self`, one called through the type
+/// (`String.from_utf8(b)`), whose object is the type's name.
+pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false, no_self: bool = false };
 
 /// The names of the methods `source`, std's prelude, declares on the
 /// built-in types (`BuiltinOwner`): a declaration at the left margin,
@@ -6569,6 +6573,11 @@ pub const Parser = struct {
             const owner = try self.namedLeaf(home, c.owner.hiddenName());
             const ty = if (c.local) owner else try self.base.newNode(.member, &.{ try self.synthLeaf(home, .builtin_module), owner }, at);
             const member = try self.base.newNode(.member, &.{ ty, name }, at);
+            if (c.no_self) {
+                const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member }, ir.Call.args(old) });
+                slot.* = .{ .list = parser.List.withId(items, id) };
+                return;
+            }
             // Self is now an argument: a sigil before it is the
             // argument's, no self's.
             if (self.marked(.self_sigil, recv)) self.marks.getPtr(.self_sigil).unset(recv.list.id);

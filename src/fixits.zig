@@ -636,6 +636,14 @@ pub const rows = [_]Row{
     // two names. Exact where the loop then means what it meant.
     .{ .id = "loop.enumerate", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` with two names counts any source's items: `for i, x in xs`" },
     .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
+
+    // Text is UTF-8 (0.7 item 17): what would put other bytes in it is
+    // rejected. A byte escape past `\x7f` whose run is UTF-8 is written
+    // as its runes; a byte pushed is written as the text it is; a `for`
+    // walks chars or runes, or a `[]U8` view for bytes.
+    .{ .id = "utf8.escape", .kind = .exact, .site = .computed, .shape = .edit, .says = "; write its runes" },
+    .{ .id = "utf8.push", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a String is text" },
+    .{ .id = "utf8.loop", .kind = .suggestion, .site = .computed, .says = "; walk its chars, `for c in {self}.chars()`, or its runes, `for r in {self}.runes()`; for its bytes, give it where a `[]U8` goes, or index it, `{self}[i]`" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {

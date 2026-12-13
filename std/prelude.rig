@@ -740,6 +740,20 @@ pub sub String.append_rune(!@, r: Int)
 pub fun String.runes(?@) -> Runes
   Runes(rest: @)
 
+# Text made of `bytes`, a copy of them, when they are UTF-8; else it
+# fails with `TextError.utf8`. The one way bytes become text: a String is
+# UTF-8, and `push` of a byte, a byte escape past `\x7f`, and a `for`
+# over its bytes are rejected (0.7).
+pub fun String.from_utf8(bytes: []U8) -> String!
+  if string_of_utf8(bytes) as s
+    return s
+  return TextError.utf8
+
+# Why bytes are no text: `String.from_utf8`'s error.
+pub error TextError
+  # The bytes are not UTF-8.
+  utf8
+
 # The parts of a text between the occurrences of a separator, which
 # `split` gives, in order: `for part in s.split(sep)`.
 pub obj Split
@@ -1418,6 +1432,8 @@ fun replace_runes(s: ?String, new: ?String) -> String
   out
 
 extern zig "text.zig"
+  # A String holding a copy of `bytes`, or `none` when they are not UTF-8.
+  fun string_of_utf8(bytes: []U8) -> String?
   # The index of the first occurrence of `pat` in `s`, or `none`; 0 when
   # `pat` is "".
   fun find(s: ?String, pat: ?String) -> Int?

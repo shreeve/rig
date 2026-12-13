@@ -2757,7 +2757,7 @@ pub fn byteString(self: *Checker, e: Sexp, target: TypeId) Error!?TypeId {
     };
     const lit = self.text(e);
     const mark = self.ctx.diagnostics.items.len;
-    try ExprCheck.checkEscapes(self, e);
+    try ExprCheck.checkByteEscapes(self, e);
     if (self.ctx.diagnostics.items.len > mark) return self.t().invalid_id;
     const bytes = CompatCheck.textLiteralBytes(self.ctx.arena.allocator(), lit) orelse return self.t().invalid_id;
     if (len) |n| {

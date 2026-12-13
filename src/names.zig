@@ -75,7 +75,7 @@ pub const Name = enum {
     SiteTable, slice, sliceMut, SlotOf, slotOf, some, someOut, somePtr,
     someViewed, someViewedPtr, split, start, std_options, String, stringBytes,
     sum, superviseInto, swap, swapPlaces, swapProven, swapValue, take, takeOut,
-    takesSlot, Test, testFalse, TextBuf, textGreater, textIs, textLess, through,
+    takesSlot, Test, testFalse, TextBuf, textGreater, textIs, textLess, textSlice, through,
     tick_turns, tickCall, totalOrder, turn, typeName, unlikely, upgradeErased,
     upgradeTaken, vecAdd, vecAddSat, vecMul, vecNeg, vecShl, vecShlWrap, vecShr,
     vecSub, vecSubSat, viewed, viewedPtr, viewOf, waitTasksInto, warn, Weak,
