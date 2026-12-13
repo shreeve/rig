@@ -195,7 +195,7 @@ fun w(i: Int) -> Int
     t[k] = k + i
   t[i % 7000]
 
-inline fun m[T](x: T, i: Int) -> Int
+inline fun m[T: Copy](x: T, i: Int) -> Int
   t = [2000 of x]
   t.len - 2000 + i
 

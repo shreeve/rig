@@ -234,7 +234,7 @@ enum Slot
   full(item: String)
   empty
 
-fun same[T](a: ?T, b: ?T) -> Bool
+fun same[T: Eq](a: ?T, b: ?T) -> Bool
   a == b
 
 fun size(s: ?String) -> Int

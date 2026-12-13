@@ -820,7 +820,7 @@ fail "generic fn conflicting inference", "12:7: conflicting types for `T` in the
   # parameter a type. The diagnostic suggests brackets only when every
   # argument can have the suggested type, and otherwise a conversion.
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   x: I32 = 3
@@ -1102,7 +1102,7 @@ fail "generic fn expected type conflicts", "17:9: type mismatch: expected `U8`, 
   # literal the expected type's binding cannot hold is reported as for
   # any binding; a parameter nothing determines names what to give.
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun empty[T]() -> List[T]
@@ -1157,10 +1157,10 @@ fail "generic fn explicit arity", "11:7: `max` expects 1 compile-time argument, 
   # its signature does not hold is never inferred, so a function with one
   # needs its brackets.
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
-  sub tag[T, n: Int](x: T)
+  sub tag[T: Print, n: Int](x: T)
     print(n, x)
 
   print(max[Int, Int](1, 2))
@@ -2093,7 +2093,7 @@ fail "generic literal binding", "5:10: type mismatch: expected `T`, got `Int`", 
   # A literal becomes a `T` only beside one; a binding annotated `T` takes
   # a `T`, whether the literal is a number or a whole-number division.
 
-  fun f[T](x: T) -> T
+  fun f[T: Num](x: T) -> T
     y: T = 7
     z: T = 7 / 2
     x + y + z
@@ -3143,22 +3143,22 @@ fail "generic value param names", "8:10: generic parameter `Int` has the name of
 
   LIMIT = 4
 
-  obj A[T, Int: Int]
+  obj A[T: Copy, Int: Int]
     items: [2]T
 
-  obj B[T, LIMIT: Int]
+  obj B[T: Copy, LIMIT: Int]
     items: [2]T
 
-  obj C[T, n: Int, n: Int]
+  obj C[T: Copy, n: Int, n: Int]
     items: [n]T
 
-  obj D[T, n: Int]
+  obj D[T: Copy, n: Int]
     items: [n]T
 
     fun n() -> Int
       1
 
-  obj E[T, n: Int]
+  obj E[T: Copy, n: Int]
     items: [n]T
 
     fun get(n: Int) -> Int

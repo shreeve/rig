@@ -429,7 +429,7 @@ fail "array too large", "32:11: `[9000000]Color?` takes 18000000 bytes", "12:5: 
   # checked for the arrays it makes and for its own size. A type that
   # holds a type too large is not reported again.
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
   obj Half
@@ -443,7 +443,7 @@ fail "array too large", "32:11: `[9000000]Color?` takes 18000000 bytes", "12:5: 
     t: Two
     more: [2]Two
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     items: [2]T
 
   obj Pair[T]

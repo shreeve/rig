@@ -542,7 +542,7 @@ fail "ct typed fold", "13:7: an array length `W * 2` overflows `U8` (0..255)", "
   N: I8 = 4
   BIG = 9223372036854775807
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
   sub main()

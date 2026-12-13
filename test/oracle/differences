@@ -297,16 +297,12 @@ box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `
 drop.recv_view.catch run prod-rejects ref-gap a view of the temporary `fail(c)` outlives its statement, which drops it
 gen.call.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.call.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.element.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.element.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.nullish.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.nullish.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.as.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.as.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.closure.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.match.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.match.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 viewpay.text.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 viewpay.int.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 viewpay.int.param.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`

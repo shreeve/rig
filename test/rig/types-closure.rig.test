@@ -225,7 +225,7 @@ fail "closure return inferred numeric", "12:3: this closure returns `U8`, but th
   # take: a later `return max(3, 4)` stays `Int`. The error says to give
   # the closure its type where it goes, which every `return` then takes.
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   c = true

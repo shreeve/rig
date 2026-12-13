@@ -534,7 +534,7 @@ fail "R11b-cases-nest fp", "only module `lib` can construct `lib.Chain`: its fie
       else
         pong(x, n - 1)
 
-    fun pong[T](x: T, n: Int) -> Int
+    fun pong[T: Copy](x: T, n: Int) -> Int
       ping(x, n)
 
     pub fun once[T: Copy](x: T) -> Pair[T, T]

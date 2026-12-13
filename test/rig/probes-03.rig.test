@@ -16,7 +16,7 @@ fail "R3c1-m2", "`==` is not defined for `[1]?T`: `?T` is a view"
   obj Wrap[T]
     item: T
 
-  fun eqT[T](a: ?T, b: ?T) -> Bool
+  fun eqT[T: Eq](a: ?T, b: ?T) -> Bool
     a == b
 
   fun wrapEq[T](a: ?T, b: ?T) -> Bool
@@ -49,7 +49,7 @@ fail "R3c1-m2", "`==` is not defined for `[1]?T`: `?T` is a view"
       id: Int
       h: *Node
 
-    fun same[T](a: T, b: T) -> Bool
+    fun same[T: Copy + Eq](a: T, b: T) -> Bool
       Wrap(item: a, id: 1) == Wrap(item: b, id: 1)
 
     pub fun check(a: Point, b: Point) -> Bool

@@ -3765,7 +3765,7 @@ test "frame owners: one list of each kind, and the owner of a call in each kind 
 
 test "check: a frame an inline call cannot count is an error at the call, never no values" {
     var r = try checkSource(std.testing.allocator,
-        \\inline fun big[T](x: T, i: Int) -> T
+        \\inline fun big[T: Copy](x: T, i: Int) -> T
         \\  t = [1000 of x]
         \\  t[i % 1000]
         \\

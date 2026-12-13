@@ -314,7 +314,7 @@ sub t{i}()
 
 
 def tparam(n, i):
-    return f"""obj GT{i}[{n}]
+    return f"""obj GT{i}[{n}: Copy]
   x: {n}
 
   fun first(?@) -> {n}

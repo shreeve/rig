@@ -446,7 +446,7 @@ test "seam3-cellstr-i", "1"
     print(w.len)
 
 fail "seam3-holder-stack", "cannot change `v` while a read view of it is still in use"
-  obj Stack[T]
+  obj Stack[T: Copy]
     items: List[T]
 
     sub push(!@, x: T)
