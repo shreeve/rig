@@ -9901,7 +9901,7 @@ pub const SetMember = struct { set: TypeId, name: []const u8 };
 /// The first set declared `open error` that `ty`, a set or a union,
 /// stands for, or null: a `match` on a value of `ty` ends with `_`.
 pub fn openSetOf(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator) std.mem.Allocator.Error!?SetKey {
-    if (!isErrorSet(ctx, ty)) return null;
+    if (!isOpenErrorSet(ctx, ty)) return null;
     var leaves: std.ArrayList(SetKey) = .empty;
     try errorSetLeaves(ctx, ty, &leaves, a);
     for (leaves.items) |leaf| if (leaf.ctx.symbols.items[leaf.sym].flags.open_set) return leaf;
@@ -9911,7 +9911,7 @@ pub fn openSetOf(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator) std.m
 /// How many of the sets `ty`, a set or a union, stands for are declared
 /// `open error`.
 pub fn openSetCount(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator) std.mem.Allocator.Error!u32 {
-    if (!isErrorSet(ctx, ty)) return 0;
+    if (!isOpenErrorSet(ctx, ty)) return 0;
     var leaves: std.ArrayList(SetKey) = .empty;
     try errorSetLeaves(ctx, ty, &leaves, a);
     var n: u32 = 0;
