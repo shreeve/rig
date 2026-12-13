@@ -47,13 +47,13 @@ called fun texts(from: Int) -> List[String]
 
 fun int_map(ks: ?List[Int]) -> IntMap
   m = IntMap()
-  for k, i in ?ks
+  for i, k in ?ks
     !m.put(k, i)
   m
 
 fun text_map(ks: ?List[String]) -> TextMap
   m = TextMap()
-  for k, i in ?ks
+  for i, k in ?ks
     !m.put(String(k), i)
   m
 
@@ -82,7 +82,7 @@ called fun int_churn(reps: Int) -> Int
   sum = 0
   for _ in 0..reps
     m = IntMap()
-    for k, i in ?ks
+    for i, k in ?ks
       !m.put(k, i)
     for k in ?ks
       sum += !m.take(k) ?? 0
@@ -92,7 +92,7 @@ called fun int_iterate(reps: Int) -> Int
   m = int_map(?ints(0))
   sum = 0
   for _ in 0..reps
-    for e in ?m.items()
+    for e in m
       sum += e.value
   sum
 

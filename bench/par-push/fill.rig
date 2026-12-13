@@ -45,7 +45,7 @@ fun check(t: ?Table[Sym, 4194304]) -> Int
 
 fun serial(sources: ?List[List[Int]], bases: ?List[Int]) -> Int
   t: Table[Sym, 4194304] = Table()
-  for src, k in sources
+  for k, src in sources
     for l in 0..src.len
       !t.push(record(k, l, ?src, bases[k]))
   check(?t)
@@ -55,7 +55,7 @@ fun pushed(sources: ?List[List[Int]], bases: ?List[Int], sizes: ?List[Int], work
   par.push(!t, sizes, limit: workers, |?sources, ?bases, run, k|
     src = ?sources[k]
     base = bases[k]
-    for r, l in !run
+    for l, r in !run
       r = record(k, l, src, base)
   )
   check(?t)

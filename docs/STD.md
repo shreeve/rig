@@ -1470,7 +1470,7 @@ sub main()
   par.workers(!states, ?runs, |seen, run| tally(!seen, run))
   total = Map[String, Int]()
   for seen in ?states
-    for e in ?seen.items()
+    for e in seen
       (!total).ensure_by(e.key, |s| +s, 0) += e.value
   print(runs.len, total.len, total.get("user0"), total.get("user2"))
 ```
@@ -1547,7 +1547,7 @@ sub main()
   t: Table[Int, 1024] = Table()
   sizes = List([2, 0, 3, 1])
   par.push(!t, ?sizes, limit: 2, |run, k|
-    for x, i in !run
+    for i, x in !run
       x = k * 10 + i
   )
   print(t)
@@ -1686,7 +1686,7 @@ sub main()!
   for s in ["10.0.0.1:51820", "[2001:db8::1]:1", "[2001:db8::2]:2", "10.0.0.1:9"]
     a = net.Addr.parse(s)!
     (!seen).ensure(key(?a), 0) += 1
-  for e in ?seen.items()
+  for e in seen
     print(e.key, e.value)
   print(net.Addr(ip: .v6(1), port: 51820))
 ```
@@ -2355,6 +2355,11 @@ is new; otherwise `k` is dropped), `!s.take(k: ?K) -> K?`,
 `!s.retain(f)` with `f: ?fun(?K) -> Bool`, `clear()`, and
 `?s.items()`, each key a `?K`.
 
+A `for` walks a Map or a Set by its `items()`: `for k, v in m` binds
+each key and value, `for e in m` each entry, and `for x in s` each
+member (SPEC "for"); a chain on one, `m.filter(|e| e.value > 1)`,
+walks the same items.
+
 `print` writes a Map as `{"a": 1, "b": 2}` and a Set as `{1, 2}`, `{}`
 when empty: the entries in the order their keys were first put in, each
 key and value as an element of a List prints, text quoted
@@ -2461,7 +2466,7 @@ sub main()
   print(!ages.take("bob"), ages.has("bob"))
   name = String("cy")
   !ages.put(<name, 5)
-  for e in ?ages.items()
+  for e in ages
     print(e.key, e.value)
   seen = Set[?String].new()
   for w in ["b", "a", "b"]
@@ -2590,7 +2595,7 @@ sub main()
   for n in [3, 1, 3, 2]
     _ = !seen.add(n)
   order: List[Int] = List()
-  for n in ?seen.items()
+  for n in seen
     !order.push(n)
   !order.sort()
   print(seen.len, order)
@@ -3406,7 +3411,7 @@ sub main()
       _ => pass
     n = !counts.ensure(k, 0)
     n += 1
-  for e in ?counts.items()
+  for e in counts
     print(e.key, e.key.text, e.value)
 ```
 

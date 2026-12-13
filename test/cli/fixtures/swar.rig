@@ -35,7 +35,7 @@ fun skip_plain_ascii(s: ?String, at: Int) -> Int
     if w & 0x8080808080808080 != 0
       break
     i += 8
-  for c, k in s[i..]
+  for k, c in s[i..]
     return i + k if c >= 128 or c == 34
   s.len
 

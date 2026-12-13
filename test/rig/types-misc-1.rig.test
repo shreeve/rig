@@ -389,17 +389,17 @@ test "array for with index", '''
   7
   9
 '''
-  # `for x, i in xs` walks an array (or a List) with each element's index.
+  # `for i, x in xs` walks an array (or a List) with each element's index.
 
   xs = [10, 20, 30]
   total = 0
-  for x, i in xs
+  for i, x in xs
     total += x * i
   print(total)
   v: List[Int] = List()
   !v.push(7)
   !v.push(8)
-  for n, k in ?v
+  for k, n in ?v
     print(n + k)
 
 fail "array length mismatch", "array literal has 2 elements; `[3]Int` needs 3"
@@ -3934,19 +3934,19 @@ fail "for binding shadows local", "7:5: `for` binding `n` shadows the local `n`;
     print(n)
   print(n)
 
-fail "for index first hint", "10:12: an index must be an integer; got `Static`; `x` is the index here: Rig writes the element first, `for x, i in xs`", "10:22: type mismatch: expected `?String`, got `Int`; `x` is the index here: Rig writes the element first, `for x, i in xs`", "13:15: type mismatch: expected `?String`, got `Int`"
-  # `for x, i in xs` binds the element, then the index. A loop written
-  # index first, as Python's `enumerate` is, shows up where a binding has
-  # the other one's type, and the error says so.
+fail "for index first hint", "10:12: an index must be an integer; got `Static`; `x` is the index here: Rig writes the index first, `for i, x in xs`", "10:22: type mismatch: expected `?String`, got `Int`; `x` is the index here: Rig writes the index first, `for i, x in xs`", "13:15: type mismatch: expected `?String`, got `Int`"
+  # `for i, x in xs` binds the index, then the element. A loop written
+  # element first, as 0.6 wrote it, shows up where a binding has the
+  # other one's type, and the error says so.
 
   fun width(s: ?String) -> Int
     s.len
 
   xs = ["a", "bb"]
-  for i, x in xs
+  for x, i in xs
     print(xs[i], width(x))
   ns = [1, 2]
-  for i, n in ns
+  for n, i in ns
     print(width(n))
 
 fail "for over int", "4:10: cannot iterate over `Int`; a `for` source must be a range `a..b`, an array, a `?String`, a `List`, or an iterator (a type with `next(!@) -> T?`)"
@@ -3982,7 +3982,7 @@ test "for write copied array", "[1, 2] [2, 3] [1, 12] [2, 4, 6] [6, 7, 8]"
   for x in !out
     x += 1
   idx = a
-  for x, i in !idx
+  for i, x in !idx
     x += i * 10
   b = Wrap(items: [1, 2, 3])
   c = b
@@ -4028,7 +4028,7 @@ test "for write iteration", '''
   !v.push(2)
   for x in !v
     x += 10
-  for x, i in !v
+  for i, x in !v
     x = x * i
   bump(!v)
   print(v[0], v[1])

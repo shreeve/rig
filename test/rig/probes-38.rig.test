@@ -1103,7 +1103,7 @@ test "seams-strategy-tasks box", '''
   i = 0
   while i < 5 : i += 1
     !board.push(make_task("job", i, (i * 7) % 5))
-  for t, j in !board
+  for j, t in !board
     t.done = true if j == 2
   print(report(?board))
 

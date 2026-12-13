@@ -2328,7 +2328,7 @@ pub const Eval = struct {
         return e;
     }
 
-    /// `for x in a..b`, `for x in t`, `for x, i in t`.
+    /// `for x in a..b`, `for x in t`, `for i, x in t`.
     /// The loop walks a value of its own, which its body cannot change.
     fn loopFor(self: *Eval, s: Sexp) EvalError!?CtVal {
         const id = s.list.id;

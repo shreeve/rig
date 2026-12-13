@@ -165,7 +165,7 @@ test "syntax-review-designer-p34 generic eq fn", "1 none"
     vals: List[V]
 
     fun get(?@, k: K) -> V?
-      for key, i in @keys
+      for i, key in @keys
         if key == k
           return @vals[i]
       none
@@ -946,7 +946,7 @@ test "syntax-review-ux-py6b", exit: 1, '''
   fun sum_csv(line: ?String) -> Int!
     total = 0
     start = 0
-    for ch, i in line
+    for i, ch in line
       if ch == ","[0]
         total += parse_int(line[start..i])!
         start = i + 1
@@ -1268,7 +1268,7 @@ test "syntax-review-ux-rs8", '''
   people: List[^Person] = List()
   for n in ["ada", "bob"]
     !people.push(^Person(name: n, tags: List()))
-  for p, i in !people
+  for i, p in !people
     !p.tags.push("member")
     !p.tags.push("admin") if i == 0
   for p in ?people

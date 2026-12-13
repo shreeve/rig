@@ -2932,6 +2932,11 @@ const HiddenName = enum(u16) {
     /// An inclusive range's cursor has taken its end, which may be its
     /// type's largest value, past which it cannot step.
     chain_done = 26,
+    /// The method a `for` over a Map or a Set walks it by
+    /// (`Parser.tableLoop`), and an entry's two fields (`lowerForChain`).
+    items_name = 27,
+    key_name = 28,
+    value_name = 29,
     /// The hidden bindings of a chain's stages, three a stage
     /// (`Parser.stageName`), `max_chain_stages` of them: the names past
     /// the last one above.
@@ -2966,12 +2971,15 @@ const HiddenName = enum(u16) {
             .range_to => "chain to",
             .chain_at => "chain at",
             .chain_done => "chain done",
+            .items_name => "items",
+            .key_name => "key",
+            .value_name => "value",
             _ => stage_texts[@intFromEnum(self) - first_stage],
         };
     }
 
     /// The first stage's names follow the last named one.
-    const first_stage = @intFromEnum(HiddenName.chain_done) + 1;
+    const first_stage = @intFromEnum(HiddenName.value_name) + 1;
 
     /// `chain stage n`, `chain count n`, and `chain limit n` of each stage.
     const stage_texts = blk: {
@@ -3429,7 +3437,9 @@ pub const ChainSource = enum { iterator, elements, range };
 /// that keeps one keeps its index (`Parser.lowerPeel`).
 /// `zip` and `zip_copies` say the same of a `zip`'s second source.
 /// `scope`: the scope it stands in, where its loop's names are declared.
-pub const Chain = struct { node: parser.NodeId, source: ChainSource, copies: bool = true, zip: ChainSource = .elements, zip_copies: bool = true, scope: u32 = 0 };
+/// `entries`: a `for k, v` over a Map's entries, whose two names are each
+/// entry's key and value rather than a count and the item.
+pub const Chain = struct { node: parser.NodeId, source: ChainSource, copies: bool = true, zip: ChainSource = .elements, zip_copies: bool = true, scope: u32 = 0, entries: bool = false };
 
 /// A group typecheck found (`Parser.flattenGroups`), `..net: Net` in a
 /// function's parameters, whose fields become the function's name-only
@@ -3475,7 +3485,10 @@ pub const SpreadSite = struct {
 pub const SpreadSigil = enum { none, move, clone };
 
 /// The stages a chain may take, in a call on a `for` source whose type
-/// declares no method of the name.
+/// declares no method of the name. `enumerate` is found only to be
+/// rejected (`StdFormCheck.noEnumerate`): a `for` with two names counts
+/// its items, as a hidden `enumerate` at the chain's end
+/// (`Parser.lowerIterChain`).
 pub const chain_stages = [_][]const u8{ "map", "filter", "take", "skip", "enumerate", "zip" };
 
 /// The consumers that end a chain.
@@ -3606,6 +3619,12 @@ pub const Parser = struct {
         /// of the `for`'s names in its body (`lowerForChain`): a loop
         /// binding, as immutable as any `for`'s.
         loop_name,
+        /// A `for` over a Map or a Set, whose source the checker wrote
+        /// again as the `items()` it walks (`tableLoop`).
+        table_loop,
+        /// A `table_loop` over a Map, whose two names are each entry's
+        /// key and value (`Chain.entries`).
+        entries_loop,
     };
 
     fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
@@ -4853,6 +4872,9 @@ pub const Parser = struct {
         }
         if (holds_stmts) self.rewritable = rewritable;
         if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp)) self.rewritable += 1;
+        // A `for` with two names over an iterator, a chain, or a Map is
+        // the loop of a chain (`Checker.countedLoop`).
+        if (sexp.kind() == .@"for" and ir.For.index(sexp) != .nil) self.rewritable += 1;
         if (sexp.isKind(.spread) or sexp.isKind(.group_param)) self.options += 1;
         if (in_type) self.type_depth -= 1;
         // A `for` source sigil the self rewrite left in place is the
@@ -6893,6 +6915,8 @@ pub const Parser = struct {
         copies: bool = true,
         /// A range source includes its end (`a..=b`).
         inclusive: bool = false,
+        /// A `for k, v` over a Map's entries (`Chain.entries`).
+        entries: bool = false,
 
         fn leaf(l: *const ChainLowering, name: HiddenName) std.mem.Allocator.Error!Sexp {
             return l.p.synthLeaf(l.home, name);
@@ -7220,9 +7244,21 @@ pub const Parser = struct {
             cur = ir.Member.object(callee);
         }
         std.mem.reverse(ChainStep, steps.items);
+        const own_stages = steps.items.len;
+        // A `for` with two names counts the items that reach it, as an
+        // `enumerate` stage at the chain's end, unless a `zip` gives the
+        // second name or the two are a Map entry's key and value.
+        const zipped = for (steps.items) |st| {
+            if (eq(st.name, "zip")) break true;
+        } else false;
+        if (is_for and ir.For.index(node) != .nil and !zipped and !c.entries) {
+            try steps.append(a, .{ .name = "enumerate", .args = &.{}, .at = if (steps.items.len > 0) steps.items[steps.items.len - 1].at else self.span(ir.For.source(node)).start });
+        }
         // Typecheck rejects a longer chain (`max_chain_stages`).
         std.debug.assert(steps.items.len <= max_chain_stages);
-        const root = cur;
+        // A `for` over an iterator alone takes it where its mode says
+        // so: `for i, x in <it` takes `it`.
+        const root = if (is_for and ir.For.mode(node).tag == .move and own_stages == 0) try self.base.newNode(.move, &.{cur}, self.span(cur)) else cur;
         const extent = self.span(node);
         const home = if (consumer) |cs| cs.at else if (steps.items.len > 0) steps.items[steps.items.len - 1].at else extent.start;
         const n = steps.items.len;
@@ -7240,6 +7276,7 @@ pub const Parser = struct {
             .copies = c.copies,
             .zip = c.zip,
             .zip_copies = c.zip_copies,
+            .entries = c.entries,
         };
         // Which second values are read: by a later `map` or `filter`
         // before another pair, or by the consumer's function or the
@@ -7370,13 +7407,26 @@ pub const Parser = struct {
         const item = try l.leaf(.chain_item);
         const views = l.source == .elements and !l.copies and !made;
         const value = if (made) try l.node(.move, &.{item}) else if (views) try l.node(.read, &.{item}) else item;
-        const bound = try l.node(.set, &.{ .{ .tag = .shadow }, ir.For.@"var"(node), .nil, value });
-        try body.append(a, bound);
-        try self.mark(.loop_name, bound);
-        if (ir.For.index(node) != .nil) if (l.second_of[last]) |s| {
-            const index = try l.node(.set, &.{ .{ .tag = .shadow }, ir.For.index(node), .nil, try l.leaf(s) });
-            try body.append(a, index);
-            try self.mark(.loop_name, index);
+        // Two names: a Map entry's key and value; a `zip`'s two items,
+        // in the order the names are written; or the count of the items
+        // and the item.
+        const zipped = for (l.steps) |st| {
+            if (eq(st.name, "zip")) break true;
+        } else false;
+        const index = ir.For.index(node);
+        var names: [2]Sexp = .{ ir.For.@"var"(node), .nil };
+        var values: [2]Sexp = .{ value, .nil };
+        if (index != .nil and l.entries) {
+            names = .{ index, ir.For.@"var"(node) };
+            values = .{ try l.node(.member, &.{ item, try l.leaf(.key_name) }), try l.node(.member, &.{ try l.leaf(.chain_item), try l.leaf(.value_name) }) };
+        } else if (index != .nil) if (l.second_of[last]) |s| {
+            names = if (zipped) .{ index, ir.For.@"var"(node) } else .{ ir.For.@"var"(node), index };
+            values[1] = try l.leaf(s);
+        };
+        for (names, values) |name, v| if (name != .nil) {
+            const bound = try l.node(.set, &.{ .{ .tag = .shadow }, name, .nil, v });
+            try body.append(a, bound);
+            try self.mark(.loop_name, bound);
         };
         for (ir.rest(ir.For.body(node), .stmts)) |s| try body.append(a, s);
         try pre.append(a, try l.loop(h, try l.block(body.items)));
@@ -7636,6 +7686,33 @@ pub const Parser = struct {
         out[ir.slot(.@"while", .body)] = ir.For.body(loop);
         out[ir.slot(.@"while", .@"else")] = .nil;
         return .{ .loop = .{ .list = parser.List.withId(out, loop.list.id) }, .hold = hold };
+    }
+
+    /// `for x in m` over a Map or a Set as the loop over the entries or
+    /// members its `items()` gives, `for x in ?m.items()`, which the
+    /// checker then checks: the source written again where it stands,
+    /// its read view a self sigil, and the loop marked (`table_loop`, and
+    /// `entries_loop` for a Map). The `items` leaf stands inside the
+    /// `for` keyword, where `iterWhile` puts none.
+    pub fn tableLoop(self: *Parser, loop: Sexp, entries: bool) std.mem.Allocator.Error!void {
+        const items = @constCast(loop.items());
+        const slot = ir.slot(.@"for", .source);
+        items[slot] = try self.itemsOf(items[slot], self.span(loop).start + 1);
+        items[ir.slot(.@"for", .mode)] = .{ .tag = .iter };
+        try self.mark(.table_loop, loop);
+        if (entries) try self.mark(.entries_loop, loop);
+    }
+
+    /// `?table.items()`, the iterator a Map's or a Set's loop or chain
+    /// walks, its `items` leaf at `pos`, a position no other hidden leaf
+    /// of the code there takes. A `table` written with a read view keeps
+    /// it as the self's.
+    pub fn itemsOf(self: *Parser, table: Sexp, pos: u32) std.mem.Allocator.Error!Sexp {
+        const at = self.span(table);
+        const view = if (table.isKind(.read)) table else try self.base.newNode(.read, &.{table}, at);
+        try self.mark(.self_sigil, view);
+        const member = try self.base.newNode(.member, &.{ view, self.hiddenLeaf(pos, .items_name) }, at);
+        return self.base.newNode(.call, &.{ .nil, member }, at);
     }
 
     /// A bare `for xs` is `for _ in xs`: the variable the grammar left
@@ -8472,7 +8549,7 @@ test "parser: every form parses" {
         \\    continue
         \\  loop
         \\    break
-        \\  for a, i in ?xs
+        \\  for i, a in ?xs
         \\    print(a[i])
         \\  match s
         \\    .circle(r) => print(r)

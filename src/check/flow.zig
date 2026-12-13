@@ -8,6 +8,8 @@ const rig = @import("../rig.zig");
 const sema = @import("../sema.zig");
 const lowering = @import("../lower.zig");
 const resolve = @import("../resolve.zig");
+const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const Tag = rig.Tag;
@@ -609,7 +611,29 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             try ViewCheck.viewSlice(self, source, if (mode == .read) .read else .write)
         else
             try PatternCheck.synthExpr(self, source);
+        // A Map or a Set is walked by the iterator its `items()` gives:
+        // the loop is checked again over it (`tableLoop`).
+        switch (try tableFor(self, node, source, mode, source_ty)) {
+            .no => {},
+            .rejected => source_ty = self.t().invalid_id,
+            .rewrite => {
+                try self.ctx.rollback(mark);
+                const open = self.ctx.pauseTrail();
+                try self.ctx.parser.?.tableLoop(node, (try CallCheck.hashTable(self, sema.unwrapViews(self.ctx, source_ty))) == .map);
+                self.ctx.resumeTrail(open);
+                leaveLoop(self, &frame);
+                return checkFor(self, node);
+            },
+        }
+        // Reported, the loop is checked no further.
+        if (try itemsLoop(self, node, source)) source_ty = self.t().invalid_id;
         const iter = try iterLoop(self, node, source, mode, source_ty);
+        if (iter == .counted) {
+            // Checked again as the loop of the chain it was found to be.
+            self.ctx.commit(mark);
+            leaveLoop(self, &frame);
+            return;
+        }
         if (iter == .rewrite and self.ctx.diagnostics.items.len == mark.diagnostics) {
             rewrite = .{ .how = iter.rewrite, .mark = mark };
         } else self.ctx.commit(mark);
@@ -703,9 +727,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
         }
     }
     if (rewrite) |r| {
-        self.body.loops = frame.parent;
-        self.expect.loop_label = frame.label;
-        self.expect.loop_value = frame.value;
+        leaveLoop(self, &frame);
         return elaborateFor(self, node, r.how, r.mark);
     }
 
@@ -735,6 +757,72 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
         try StmtCheck.checkStmt(self, ir.For.body(node));
     }
     self.body.loops = frame.parent;
+}
+
+/// Leave a loop's `frame` before its `for` is checked in another form,
+/// which enters its own.
+fn leaveLoop(self: *Checker, frame: *const Checker.LoopFrame) void {
+    self.body.loops = frame.parent;
+    self.expect.loop_label = frame.label;
+    self.expect.loop_value = frame.value;
+}
+
+/// Whether a `for`'s source is a Map or a Set, which the loop walks by
+/// its `items()` (`rig.Parser.tableLoop`): read where a name, a field, or
+/// a view holds it. One written for writing or taken, or one made where
+/// it stands, is rejected.
+fn tableFor(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: TypeId) Error!enum { no, rejected, rewrite } {
+    if (self.isPoison(source_ty)) return .no;
+    const kind = (try CallCheck.hashTable(self, sema.unwrapViews(self.ctx, source_ty))) orelse return .no;
+    const what = if (kind == .map) "Map" else "Set";
+    const shown = try ViewCheck.plainText(self, source);
+    const names = if (kind == .map) "k, v" else "x";
+    if (mode == .write or mode == .move) {
+        const change = if (kind == .map) "to change a value, `!m.edit(k)` after the loop, or put the changes in a List first" else "to take its members, `!s.take(x)` after the loop";
+        try self.errAt(source, "a `for` over a {s} reads it: write `for {s} in {s}`; {s}", .{ what, names, shown, change });
+        return .rejected;
+    }
+    _ = node;
+    const hands = ViewCheck.hands(self, source);
+    if (hands.kind == .made or !hands.hasStorage()) {
+        try self.errAt(source, "a `for` over a {s} walks one a name holds: bind `{s}` to a name first", .{ what, shown });
+        return .rejected;
+    }
+    return .rewrite;
+}
+
+/// The error for a `for` over a Map's or a Set's `items()`, which the
+/// loop walks over the table itself: `for e in ?m.items()` is `for e in
+/// m`, exactly, as is a Set's with two names, which count either way; a
+/// Map's with two names would take them as each key and value, so its
+/// fix is a suggestion. A loop the checker wrote so (`tableLoop`) is
+/// none of these. True when reported.
+fn itemsLoop(self: *Checker, node: Sexp, source: Sexp) Error!bool {
+    if (self.ctx.parser) |p| if (p.marked(.table_loop, node)) return false;
+    if (!source.isKind(.call) or ir.Call.args(source).len != 0) return false;
+    const callee = ir.Call.callee(source);
+    if (!callee.isKind(.member) or !std.mem.eql(u8, self.text(ir.Member.name(callee)), "items")) return false;
+    const object = ir.Member.object(callee);
+    const plain = CompatCheck.stripSigil(object);
+    const kind = (try CallCheck.hashTable(self, sema.unwrapViews(self.ctx, self.ctx.typeOf(plain) orelse return false))) orelse return false;
+    const row = comptime fixits.byId("loop.items");
+    const shown = try ViewCheck.plainText(self, plain);
+    const index = ir.For.index(node);
+    const names = if (index != .nil) try self.ctx.arena.allocator().print("{s}, {s}", .{ self.text(index), self.text(ir.For.@"var"(node)) }) else self.text(ir.For.@"var"(node));
+    if (kind == .map and index != .nil) {
+        try self.ctx.errAtEdits(source, row, &.{}, "`for {s} in {s}` counts the entries: `for {s} in {s}` gives each key and value; to count the entries, keep a count in the loop", .{ names, try ViewCheck.plainText(self, source), names, shown });
+        return true;
+    }
+    // A table made where it stands is bound first: the loop walks one a
+    // name holds.
+    if (!isFieldPath(plain)) {
+        try self.ctx.errAtEdits(source, row, &.{}, "a `for` walks a Map or a Set itself: bind `{s}` to a name, then write `for {s} in` it", .{ shown, names });
+        return true;
+    }
+    const from = @min(self.startOf(object), self.startOf(source));
+    const edit: diag.Edit = .{ .start = from, .end = self.ctx.span(source).end, .text = shown };
+    try self.ctx.errAtEdits(source, row, &.{edit}, "write `for {s} in {s}`{s}", .{ names, shown, row.says });
+    return true;
 }
 
 /// The `for` over an iterator `node`, checked as the `while` it means
@@ -796,14 +884,10 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
     // A bare `for xs` hints in its own form: `for !it`, not `for _ in !it`.
     const head = if (self.startOf(ir.For.@"var"(node)) == self.startOf(node))
         "for "
+    else if (ir.For.index(node) != .nil)
+        try self.ctx.arena.allocator().print("for {s}, {s} in ", .{ self.text(ir.For.index(node)), name })
     else
         try self.ctx.arena.allocator().print("for {s} in ", .{name});
-    const index = ir.For.index(node);
-    if (index != .nil) {
-        const bang: []const u8 = if (ViewCheck.hands(self, source).kind == .place) "!" else "";
-        try self.errAt(index, "an iterator has no index binding; keep a count in the loop: `for {s} in {s}{s}`", .{ name, bang, shown });
-        return .rejected;
-    }
     // A place is evaluated again for each `next`, so it is a name or a
     // field path, which names one place however the body runs; an
     // element, whose index the body may change, is bound first.
@@ -847,12 +931,31 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
         try self.errAt(source, "a `for` over an iterator needs the module graph, which rewrites it", .{});
         return .rejected;
     }
+    if (ir.For.index(node) != .nil) return countedLoop(self, node);
     return .{ .rewrite = how };
 }
 
+/// A `for` with two names over an iterator, `for i, x in it`: the loop
+/// of a chain with no stage of its own, which counts the items, or, over
+/// a Map (`rig.Parser.tableLoop`), binds each entry's key and value
+/// (`rig.Parser.lowerForChain`). Found (`chains`) for its statement to be
+/// checked again rewritten.
+fn countedLoop(self: *Checker, node: Sexp) Error!Checker.IterFor {
+    // Every `for` with two names is checked under a mark
+    // (`rig.Parser.rewrite`).
+    if (self.rewrites_open == 0) {
+        try self.errAt(node, "internal error: this loop is outside any statement checked again", .{});
+        return .rejected;
+    }
+    const id = node.list.id;
+    for (self.chains.items) |c| if (c.node == id) return .counted;
+    try self.chains.append(self.ctx.allocator, .{ .node = id, .source = .iterator, .scope = self.scope, .entries = self.ctx.parser.?.marked(.entries_loop, node) });
+    return .counted;
+}
+
 /// The hint for a value of the wrong type that is a binding of
-/// `for x, i in xs` whose other binding has the type wanted: the loop
-/// was likely written index first, as Python's `enumerate` is.
+/// `for i, x in xs` whose other binding has the type wanted: the loop
+/// was likely written element first, as Rig wrote it before 0.7.
 pub fn loopOrderHint(self: *Checker, e: Sexp, wanted: TypeId) Error![]const u8 {
     if (e != .src) return "";
     const sym = self.ctx.symbolOf(e) orelse return "";
@@ -863,7 +966,7 @@ pub fn loopOrderHint(self: *Checker, e: Sexp, wanted: TypeId) Error![]const u8 {
     if (!fits) return "";
     const elem = self.ctx.symbols.items[pair.elem].name;
     const index = self.ctx.symbols.items[pair.index].name;
-    return self.ctx.arena.allocator().print("; `{s}` is the index here: Rig writes the element first, `for {s}, {s} in {s}`", .{ index, index, elem, CallCheck.sourceText(self, pair.source) });
+    return self.ctx.arena.allocator().print("; `{s}` is the index here: Rig writes the index first, `for {s}, {s} in {s}`", .{ index, elem, index, CallCheck.sourceText(self, pair.source) });
 }
 
 /// A `loop` with a `break` that carries a value: its value is used.
