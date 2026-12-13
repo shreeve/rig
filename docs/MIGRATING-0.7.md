@@ -101,6 +101,7 @@ script does about it.
 | An unused `use` | `use std.text`, where nothing in the file names `text` | the line is deleted (`use.unused`, exact) |
 | `=!` | `x =! e`, 0.6's fixed binding | `x = e` (`token.=!`, exact), below |
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
+| Bounds on every generic | `fun sum[T](xs: []T) -> T` adding `T`s, a private generic with no bound | `fun sum[T: Num](...)`, the bounds its body needs (`bounds.write`, exact); a method called on a `T`, `MANUAL` (`bounds.method`), below |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -142,3 +143,42 @@ write view, as any local.
 `=!`; write `x = !y` to make a write view of `y`". Any other `=!`
 (`if x =! y`, `x=! 3`), likely a mistyped `!=`, has no exact fix: "Rig
 has no `=!`; a binding is `x = e`, and not equal is `!=`".
+
+## Every generic states its bounds
+
+0.6 checked a private generic's unbounded `T` at each instance, as
+Zig does; 0.7 checks every generic against its bounds, as it checked
+a `pub` one. A body that does with a `T` what no bound names is an
+error at the parameter, naming the bounds to write, and the fix loop
+writes them (fix-it `bounds.write`, exact):
+
+| 0.6 | 0.7 |
+|---|---|
+| `fun same[T](a: ?T, b: ?T) -> Bool` comparing `a == b` and `a < b` | `fun same[T: Ord](a: ?T, b: ?T) -> Bool` |
+| `fun pair[K, V: Eq](k: K, v: V) -> V` adding `V`s | `fun pair[K, V: Eq + Num](k: K, v: V) -> V` |
+| `fun twice[T](x: ?T) -> List[T]` copying a `T` | `fun twice[T: Copy](x: ?T) -> List[T]` |
+| `obj Box[T]` whose method adds `T`s | `obj Box[T: Num]` |
+
+A body that only moves, stores, and gives back a `T` needs none. The
+bound is the weakest the body needs: `==` is `Eq`, `<` is `Ord`, or
+`Num` where the program uses the generic with a float, which has no
+`Ord` (a NaN is neither below nor above a number); arithmetic and a
+number literal beside a `T` are `Num`. A copy is found by the
+ownership check, which runs after the types are clean, so its `Copy`
+comes in a later round of the loop. A parameter with bounds already
+gets the missing ones added in order, `[T: Copy + Num]`.
+
+A method called on a `T` is called only through an API bound, so 0.6's
+per-instance method call is a `MANUAL` line (`bounds.method`): `` `fun
+total[T]` calls `area` on a `T`, which a generic does through a bound:
+write `[T: Shape]` `` names an API that declares the method, or says to
+declare one. Declare it, name it on each type the generic is used
+with, `obj Square: Shape` (or `add Sq: Shape` for a type declared
+elsewhere), and write the bound:
+
+| 0.6 | 0.7 |
+|---|---|
+| `fun total[T](xs: []T) -> Float` calling `x.area()` | `api Shape` / `  fun area(?@) -> Float`, `obj Square: Shape`, `fun total[T: Shape](xs: []T) -> Float` |
+
+A method of a generic type whose own type parameter needs a bound
+takes it on the type, `obj Box[T: Num]`, as any of its methods would.

@@ -1509,7 +1509,7 @@ test "review-step10-r2-h13 viewed generic body", '''
   fun pick[T](q: ?T, n: Int) -> ?T from q
     q
 
-  fun outer[T](x: T, y: ?T) -> Int
+  fun outer[T: Print](x: T, y: ?T) -> Int
     a = pick(n: g(1), q: ?x)
     b = pick(n: g(2), q: y)
     print(a, b)
@@ -1547,11 +1547,11 @@ test "review-step10-r2-h15 viewed generic local explicit", '''
   fun pick[T](q: ?T, n: Int) -> ?T from q
     q
 
-  fun direct[T](x: T) -> Int
+  fun direct[T: Print](x: T) -> Int
     print(pick(?x, 1))
     1
 
-  fun hoisted[T](x: T) -> Int
+  fun hoisted[T: Print](x: T) -> Int
     print(pick(n: g(1), q: ?x))
     1
 

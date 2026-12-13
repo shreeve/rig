@@ -74,7 +74,7 @@ test "audit-fuzz-pf2-accepted-74ddda9b60", '''
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -536,7 +536,7 @@ test "audit-fuzz-pf2-accepted-892320111d", "6908089905697086088 -13"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1922,7 +1922,7 @@ test "audit-fuzz-pf2-accepted-eec5d2b7f0", "[0]"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?

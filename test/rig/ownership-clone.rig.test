@@ -86,7 +86,7 @@ test "a type parameter bounded by Clone clones", '''
     f = |+x| +x
     f()
 
-  fun loose[T](x: ?T) -> T
+  fun loose[T: Clone](x: ?T) -> T
     +x
 
   s = String("ab")

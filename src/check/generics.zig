@@ -1042,13 +1042,41 @@ pub fn checkBoundedBodies(ctx: *SemContext) Error!void {
         if (r.module_id != 0) continue;
         const sym = ctx.symbols.items[r.param];
         if (!sema.checkedByBounds(sym)) continue;
-        const api = apiOf(r.req) orelse continue;
-        if (boundsGive(ctx, sym, r.req, api)) continue;
+        const of = apiOf(r.req) orelse continue;
+        if (boundsGive(ctx, sym, r.req, of)) continue;
+        // `<` on a `T` that this module makes a float: `Num` gives it, and
+        // a float provides no `Ord`.
+        const api: sema.Api = if (r.req == .ordered and try floatInstance(ctx, r.param)) .Num else of;
         // Where `$plain(T)` has held, a `T` copies and holds no loan.
         if (sema.plainApis().contains(api) and sema.narrowedAt(ctx, 0, r.pos, r.param)) continue;
         if (try sema.reportStated(ctx, r.pos, r.param, api, r.op)) continue;
         try reportUnbounded(ctx, r.pos, r.param, api, try a.print("{s}", .{r.req.describe()}));
     }
+}
+
+/// Whether this module makes an instance with type parameter `param` a
+/// type that provides `Num` and not `Ord`, a float: an instance of its
+/// function, or of its type.
+fn floatInstance(ctx: *SemContext, param: SymbolId) Error!bool {
+    const p = ctx.ref(param);
+    for (ctx.fn_instances.items) |f| for (f.inst.params, f.inst.args) |q, arg| {
+        if (q == p and try numNotOrd(ctx, arg)) return true;
+    };
+    for (ctx.generic_uses.items) |use| {
+        const pn = switch (ctx.types.get(use)) {
+            .parameterized_nominal => |pn| pn,
+            else => continue,
+        };
+        if (!ctx.owns(pn.sym)) continue;
+        const params = sema.symbolAt(ctx, pn.sym).type_params orelse continue;
+        for (params, pn.args) |q, arg| if (q == param and try numNotOrd(ctx, arg)) return true;
+    }
+    return false;
+}
+
+fn numNotOrd(ctx: *SemContext, ty: TypeId) Error!bool {
+    if (sema.containsTypeVar(ctx, ty)) return false;
+    return (try sema.lacks(ctx, ty, .Ord)) != null and (try sema.lacks(ctx, ty, .Num)) == null;
 }
 
 /// A body at `pos` does with a `T` (`param`, which has bounds or is one

@@ -374,7 +374,7 @@ fail "task methods through a handle keep it viewed", "cannot drop `h` while a wr
   print(r)
 
 test "task generic", seeds: 20, "[7, 7]"
-  fun twice[T](x: T) -> List[T]
+  fun twice[T: Copy](x: T) -> List[T]
     out: List[T] = List()
     !out.push(x)
     !out.push(x)

@@ -26,7 +26,7 @@ test "alias constructs any type", '''
   # a number type converts to it. An alias of a float type names its
   # limits, which a default value may be.
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun make(n: T) -> Wrap[T]
@@ -266,7 +266,7 @@ test "array as slice", '''
       n += x
     n
 
-  fun first[T](xs: []T) -> T
+  fun first[T: Copy](xs: []T) -> T
     xs[0]
 
   sub zero(s: ![]Int)
@@ -746,16 +746,16 @@ test "builtin needs routes", '''
 
   type Ints = List[Int]
 
-  fun first[T](xs: ?List[T]) -> T?
+  fun first[T: Copy](xs: ?List[T]) -> T?
     List.get(xs, 0)
 
-  fun peek[T](c: ?Cell[T]) -> T
+  fun peek[T: Copy](c: ?Cell[T]) -> T
     Cell[T].get(c)
 
-  fun look[T](s: ?Signal[T]) -> T
+  fun look[T: Copy](s: ?Signal[T]) -> T
     s.get()
 
-  sub grow[T](xs: !List[T], x: T)
+  sub grow[T: Copy](xs: !List[T], x: T)
     List.resize(!xs, 3, x)
 
   c = *Cell(P(x: 1, y: 2))
@@ -854,10 +854,10 @@ test "bytes generic", "[4, 3, 2, 1, 254, 255, 0, 0] 1027 true"
   # `read` and `write` take a type parameter as their `T`: each instance
   # reads or writes its own number type.
 
-  fun get[T](b: []U8) -> T
+  fun get[T: Num](b: []U8) -> T
     b.read[T, .big](0)
 
-  sub put[T](b: ![]U8, v: T)
+  sub put[T: Copy + Num](b: ![]U8, v: T)
     !b.write[T, .little](0, v)
 
   buf: [8]U8 = [8 of 0]
@@ -1192,7 +1192,7 @@ test "callable vs function views", '''
   sub set(dst: !fun(Int) -> Int, v: fun(Int) -> Int)
     dst = v
 
-  sub put[T](dst: !T, v: T)
+  sub put[T: Copy](dst: !T, v: T)
     dst = v
 
   sub run(f: ?sub())
@@ -3137,13 +3137,13 @@ test "explicit type args", '''
   # function (`Pair[Int, ?String].make(...)`). The arguments nest, and may
   # be any type an expression can spell.
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
       @v
 
-  obj Pair[T, U]
+  obj Pair[T: Copy, U: Copy]
     a: T
     b: U
 
@@ -4562,13 +4562,13 @@ test "hash follows eq", '''
   error Oops
     bad
 
-  fun same[T](a: ?T, b: ?T) -> Bool
+  fun same[T: Hash](a: ?T, b: ?T) -> Bool
     a == b and a.hash() == b.hash()
 
-  fun h[K](k: ?K) -> U64
+  fun h[K: Hash](k: ?K) -> U64
     k.hash()
 
-  fun ho[K](k: ?K?) -> U64
+  fun ho[K: Hash](k: ?K?) -> U64
     k.hash()
 
   t = String("q")
@@ -6028,11 +6028,11 @@ test "marker generic instances", "1 true"
   # instance, with the marked function's values at that instance: `run[Bool]`
   # and `run[Int]` both fit, and run.
 
-  inline fun big[T](x: T, i: Int) -> T
+  inline fun big[T: Copy](x: T, i: Int) -> T
     t = [100000 of x]
     t[i % 100000]
 
-  fun run[T](x: T) -> T
+  fun run[T: Copy](x: T) -> T
     big(x, 1)
 
   print(run(1), run(true))

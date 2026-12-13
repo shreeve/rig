@@ -278,7 +278,7 @@ test "keeps generic body values", '''
         !xs.swap(j, j - 1)
         j -= 1
 
-  sub copy_all[T](out: !List[T], xs: []T) keeps xs
+  sub copy_all[T: Copy](out: !List[T], xs: []T) keeps xs
     for x in xs
       !out.push(x)
 

@@ -222,7 +222,7 @@ test "review-b4b-1-p40 generic header", '''
   fun idx(s: ?String) -> Int
     s.len - 1
 
-  sub at[T](v: ?List[O[T]])
+  sub at[T: Print](v: ?List[O[T]])
     match ?v[idx(?String("a"))]
       .some(x) => print(x)
       .nothing => pass
@@ -231,7 +231,7 @@ test "review-b4b-1-p40 generic header", '''
     if !v[idx(?String("a"))] as y
       y = <x
 
-  sub show[T](v: ?List[T?])
+  sub show[T: Copy + Print](v: ?List[T?])
     if v[idx(?String("a"))] as y
       print(y)
     while v[idx(?String("a"))] as y
@@ -1681,7 +1681,7 @@ test "review-b4b-2-p75 generic elem temp guarded", '''
     a = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7]
     a[1]
 
-  sub g[T](a: T, b: T, k: T)
+  sub g[T: Print](a: T, b: T, k: T)
     v: List[Opt[T]] = List()
     !v.push(Opt.some(v: <a))
     !v.push(Opt.some(v: <b))
@@ -2374,10 +2374,10 @@ test "review-box-p128", '''
   fun peek[T](b: ?T) -> ?T
     ?b
 
-  sub show[T](x: ?T)
+  sub show[T: Print](x: ?T)
     print(x)
 
-  sub showb[T](b: ?T)
+  sub showb[T: Print](b: ?T)
     show(?b)
     show(b)
 

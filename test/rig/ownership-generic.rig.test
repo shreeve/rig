@@ -381,7 +381,7 @@ test "generic catch all view guarded", release: true, '''
     a = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7]
     a[1]
 
-  sub g[T](a: T)
+  sub g[T: Print](a: T)
     o = Opt.some(v: <a)
     z = Opt[T].nothing
     saved = ?z
@@ -391,7 +391,7 @@ test "generic catch all view guarded", release: true, '''
     print(clobber(1))
     print(saved)
 
-  sub two[T](a: T, b: T)
+  sub two[T: Print](a: T, b: T)
     o = Opt.some(v: <a)
     o2 = Opt.some(v: <b)
     z = Opt[T].nothing
@@ -428,7 +428,7 @@ test "generic catch all view guarded", release: true, '''
     _ = f(saved)
     _ = s(?o)
 
-  sub views[T](a: T, b: T, k: T, c: Bool)
+  sub views[T: Print](a: T, b: T, k: T, c: Bool)
     o1 = Opt.some(v: <a)
     o2 = Opt.some(v: <b)
     saved = ?k
@@ -546,19 +546,19 @@ test "generic for plain elements", '''
   # A generic body may take the elements of a loop that does not consume
   # its collection when each instance is plain data: they are copies.
 
-  fun last[T](v: ?List[T], d: T) -> T
+  fun last[T: Copy](v: ?List[T], d: T) -> T
     r = <d
     for x in v
       r = <x
     r
 
-  fun copyall[T](v: ?List[T]) -> List[T]
+  fun copyall[T: Copy](v: ?List[T]) -> List[T]
     out = List[T]()
     for x in v
       !out.push(<x)
     out
 
-  fun first[T](v: ?List[T], d: T) -> T
+  fun first[T: Copy](v: ?List[T], d: T) -> T
     for x in v
       return x
     <d
@@ -737,7 +737,7 @@ test "generic value from", '''
   # `from` names views only that argument: the other argument may be
   # dropped while the result lives.
 
-  fun second[T](xs: []T, ys: []T) -> T from ys
+  fun second[T: Copy](xs: []T, ys: []T) -> T from ys
     _ = xs.len
     ys[0]
 
@@ -852,17 +852,19 @@ test "generic view field escape", release: true, '''
   print(xp, yp)
 
 fail "type param method result view", "`pick` returns a view of `x`, but its signature says it views only `y`"
-  # A call on a `T` is checked as a call of a function value with no
-  # `from`: its result may view self,
-  # whatever method an instance gives.
+  # A call on a `T` through its bound gives what the API's method says:
+  # here a view of self.
 
-  obj Named
+  api Names
+    fun name(?@) -> ?String from @
+
+  obj Named: Names
     s: String
 
-    fun name(?@) -> ?String
+    fun name(?@) -> ?String from @
       ?@s
 
-  fun pick[T](x: ?T, y: ?T) -> ?String from y
+  fun pick[T: Names](x: ?T, y: ?T) -> ?String from y
     n: ?String = x.name()
     n
 
@@ -871,16 +873,18 @@ fail "type param method result view", "`pick` returns a view of `x`, but its sig
   print(pick(?a, ?b))
 
 fail "type param method stores argument", "`put` stores a view of `t` in `x`, which its caller reaches, but its signature does not keep `t`; say so: `keeps t`"
-  # A call that writes self may store in it what any argument views, as
-  # a call of a function value with no `keeps` may.
+  # A call that writes self stores in it what the API's method keeps.
 
-  obj Holder
+  api Sets
+    sub set(!@, t: ?String) keeps t
+
+  obj Holder: Sets
     s: ?String
 
     sub set(!@, t: ?String) keeps t
       @s = t
 
-  sub put[T](x: !T, t: ?String)
+  sub put[T: Sets](x: !T, t: ?String)
     !x.set(t)
 
   h = Holder(s: "x")
@@ -888,36 +892,41 @@ fail "type param method stores argument", "`put` stores a view of `t` in `x`, wh
   print(h.s)
 
 test "type param method keeps", "y"
-  # With `keeps t` the body says what every instance's method may do.
+  # With `keeps t` the body says what the API's method may do.
 
-  obj Holder
+  api Sets
+    sub set(!@, t: ?String) keeps t
+
+  obj Holder: Sets
     s: ?String
 
     sub set(!@, t: ?String) keeps t
       @s = t
 
-  sub put[T](x: !T, t: ?String) keeps t
+  sub put[T: Sets](x: !T, t: ?String) keeps t
     !x.set(t)
 
   h = Holder(s: "x")
   put(!h, "y")
   print(h.s)
 
-fail "type param method stores through an owned value", "`stash[Log]` cannot use `T = Log`: the generic body calls `x.watch(s)`, and `Log.watch` keeps a view of an argument in `x`, a `T` the body holds, whose views it does not track", errors: 1
+fail "type param method stores through an owned value", "cannot let this call store a view of `s` in `x`, a `T`: a generic body tracks no view a value of a type parameter holds", errors: 1
   # A view stored in a `T` the body owns, which then moves into the
   # caller's list: the caller may drop `b` and read the list. The body
-  # does not track the loans a `T` it holds carries, so an instance
-  # whose method keeps a view in one is refused. Found by the review of APIs
-  # Stage 3, phase 2 (review-p2.md); the call through a bound is
-  # rejected for this too.
+  # does not track the loans a `T` it holds carries, so a call through a
+  # bound that keeps a view in one is rejected. Found by the review of
+  # APIs Stage 3, phase 2 (review-p2.md).
 
-  obj Log
+  api Watches
+    sub watch(!@, s: ?String) keeps s
+
+  obj Log: Watches
     last: ?String
 
     sub watch(!@, s: ?String) keeps s
       @last = s
 
-  sub stash[T](out: !List[T], w: T, s: ?String)
+  sub stash[T: Watches](out: !List[T], w: T, s: ?String)
     x = <w
     !x.watch(s)
     !out.push(<x)
@@ -1013,7 +1022,7 @@ test "generic plain narrows a closure made in the branch", '''
 '''
   # An owned closure made in the branch copies its captured `T` in its
   # body, called past the branch: its body is narrowed too.
-  fun hook[T](x: T) -> Int
+  fun hook[T: Print](x: T) -> Int
     hooks: List[*sub()] = List()
     if $plain(T)
       f: *sub() = *|+x|
@@ -1061,7 +1070,7 @@ test "generic plain makes a nested instance only where it holds", "2 1"
     first: A
     second: B
 
-  fun twice[T](x: T) -> Pair[T, T]
+  fun twice[T: Copy](x: T) -> Pair[T, T]
     Pair(first: x, second: x)
 
   fun pair[T](x: T) -> Int
@@ -1173,7 +1182,7 @@ test "generic plain gives a pub generic Copy beside its bounds", '''
 test "generic plain copies a read view as a body copies one", "2 2"
   # A read-view `T` copies outside any test: a copy needs plain data or
   # a read view (SPEC "Generic bodies").
-  fun same2[T](x: T) -> Int
+  fun same2[T: Copy](x: T) -> Int
     a = x
     b = x
     _ = a
@@ -1398,12 +1407,12 @@ test "generic plain of an iterator's viewed item is false", "false true"
 test "generic plain copies a viewed element as a read view does", "ab 1"
   # A read-view `T` copies where an element of `for x in ?v` is taken
   # and where `as` unwraps a viewed optional, keeping its views.
-  fun first[T](xs: ?List[T]) -> T?
+  fun first[T: Copy](xs: ?List[T]) -> T?
     for x in xs
       return x
     none
 
-  fun unwrap[T](o: ?(T?)) -> Int
+  fun unwrap[T: Copy](o: ?(T?)) -> Int
     if o as y
       z = y
       _ = z
@@ -1419,7 +1428,7 @@ test "generic plain copies a viewed element as a read view does", "ab 1"
 
 test "generic plain keeps a private T per instance", "true false"
   # Narrowing adds to what `T` has: `x < y` stays an instance's question.
-  fun less[T](x: T, y: T) -> Bool
+  fun less[T: Ord](x: T, y: T) -> Bool
     if $plain(T)
       return x < y
     false
@@ -1653,7 +1662,7 @@ test "generic plain of an erased object is its box's", "8 8"
     fun size(?@) -> Int
       $size(T)
 
-  fun erase[T](x: T) -> ^{Sized}
+  fun erase[T: Copy](x: T) -> ^{Sized}
     ^Box(v: x)
 
   n = 3

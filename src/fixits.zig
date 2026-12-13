@@ -20,8 +20,9 @@
 //! An exact row's `shape` says how its fix is made: it renames the old
 //! spelling (`rename`), writes the node again from a template
 //! (`rewrite`), adds the `use` of a module (`insert_use`), deletes the
-//! line the error is on (`delete_line`), or writes the character the
-//! error is at as its escape (`escape`).
+//! line the error is on (`delete_line`), writes the character the
+//! error is at as its escape (`escape`), or writes the bounds of the
+//! type parameter the error is at in its brackets (`bounds`).
 
 const std = @import("std");
 const diag = @import("diag.zig");
@@ -106,6 +107,10 @@ pub const Shape = enum {
     /// written as its escape, `\u{200b}`: a computed row's, whose site
     /// finds the character.
     escape,
+    /// The bracket entry of the type parameter the error is at, `T` or
+    /// `T: Eq`, is written again with the bounds its body needs, `T: Ord`:
+    /// a computed row's, whose site finds the entry and the bounds.
+    bounds,
 };
 
 /// How tightly a rewrite's template binds, from the grammar's levels:
@@ -329,12 +334,12 @@ comptime {
                 if (tail(r.new) != null and r.binds != .postfix) @compileError("rewrite fix-it row `" ++ r.id ++ "` keeps its self, so its template is a member's and binds as one");
             },
             .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
-            .delete_line, .escape => if (r.site != .computed) @compileError("fix-it row `" ++ r.id ++ "` computes its edit, so its site is `computed`"),
+            .delete_line, .escape, .bounds => if (r.site != .computed) @compileError("fix-it row `" ++ r.id ++ "` computes its edit, so its site is `computed`"),
         };
         if (r.kind == .suggestion and r.shape != .rename) @compileError("suggestion fix-it row `" ++ r.id ++ "` has a shape: a suggestion makes no edit");
         if ((r.site == .method or r.site == .field) and std.meta.stringToEnum(Receiver, r.owner) == null) @compileError("fix-it row `" ++ r.id ++ "` of a built-in type names no Receiver as its owner");
         if (strayPlaceholder(r.says, fills(r.site, r.owner))) |name| @compileError("fix-it row `" ++ r.id ++ "` says `{" ++ name ++ "}`, which its site prints as written");
-        if (r.site == .computed and (r.old.len > 0 or (r.kind == .exact and r.shape != .delete_line and r.shape != .escape))) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact with no edit its site computes");
+        if (r.site == .computed and (r.old.len > 0 or (r.kind == .exact and r.shape != .delete_line and r.shape != .escape and r.shape != .bounds))) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact with no edit its site computes");
         if (r.site != .computed and r.old.len == 0) @compileError("fix-it row `" ++ r.id ++ "` has no old spelling");
         if (r.site == .member and !std.mem.startsWith(u8, r.module, "std.")) @compileError("member fix-it row `" ++ r.id ++ "` names no std module");
         for (rows[0..i]) |q| {
@@ -615,6 +620,14 @@ pub const rows = [_]Row{
     // A byte's method called on text or an `Int` (`' '.is_ascii_space()`,
     // `55.is_ascii_digit()`): `' '` alone is text and `55` an `Int`.
     .{ .id = "habit.byte_method", .kind = .suggestion, .site = .computed, .says = "; it is a method of a byte, a `U8`: write `U8({self}).{old}()`" },
+
+    // A generic whose body does with a type parameter what its bounds do
+    // not give (0.7: every generic states its bounds): the bounds the
+    // body needs are written in its brackets. A method called on a `T`
+    // with no bound needs an API that declares it, which the writer
+    // chooses, and every instance's type then provides.
+    .{ .id = "bounds.write", .kind = .exact, .site = .computed, .shape = .bounds, .says = ": write `{self}`" },
+    .{ .id = "bounds.method", .kind = .suggestion, .site = .computed, .says = ": {self}" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {

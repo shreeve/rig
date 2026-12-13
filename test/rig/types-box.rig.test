@@ -264,7 +264,7 @@ test "box generic list", '''
     value: T
     next: ^Node[T]?
 
-  fun push[T](top: ^Node[T]?, v: T) -> ^Node[T]?
+  fun push[T: Copy](top: ^Node[T]?, v: T) -> ^Node[T]?
     ^Node(value: v, next: <top)
 
   fun count[T](top: ?^Node[T]?) -> Int

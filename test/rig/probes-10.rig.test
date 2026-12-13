@@ -1071470,7 +1071470,7 @@ test "purity-designer-s10 generic eq struct", "true"
   obj P
     x: Int
 
-  fun same[T](a: T, b: T) -> Bool
+  fun same[T: Eq](a: T, b: T) -> Bool
     a == b
 
   print(same(P(x: 1), P(x: 1)))
@@ -1071488,7 +1071488,7 @@ test "purity-designer-s15 owned closure owning", '''
   f(R(n: 1))
 
 test "purity-designer-t02 generic filter", "1"
-  fun keep[T](xs: ?List[T], f: ?fun(?T) -> Bool) -> List[T]
+  fun keep[T: Copy](xs: ?List[T], f: ?fun(?T) -> Bool) -> List[T]
     out: List[T] = List()
     for x in xs
       !out.push(x) if f(?x)
@@ -1071501,7 +1071501,7 @@ test "purity-designer-t02 generic filter", "1"
   print(w.len)
 
 test "purity-designer-t09 nested generic pub", "6"
-  obj W[T]
+  obj W[T: Copy]
     v: T
     fun map[U](?@, f: ?fun(T) -> U) -> W[U]
       W(v: f(@v))

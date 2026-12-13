@@ -865,7 +865,7 @@ test "enum order generic", '''
     small = 10
     medium = 20
 
-  fun least[T](xs: []T) -> T
+  fun least[T: Copy + Ord](xs: []T) -> T
     best = xs[0]
     for x in xs
       if x < best

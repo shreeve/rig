@@ -1141,10 +1141,11 @@ pub const SymbolFlags = packed struct(u64) {
     /// (`sub each[E](f: ?sub()!E)!E`): bound only to an error set, and
     /// a value of it is an error (errors-spec §3.5).
     set_param: bool = false,
-    /// A type parameter of a `pub` declaration: a function's, a type's,
-    /// or a method's own (docs/design/apis.md, Stage 3, "Public generics
-    /// state their bounds"). Its body is checked against its bounds alone,
-    /// as a bounded parameter's is (`checkedByBounds`).
+    /// A type parameter of a declaration, `pub` or not: a function's, a
+    /// type's, a method's own, or an addition's (docs/design/apis.md,
+    /// Stage 3, "Generics state their bounds"; every generic since 0.7). Its body is checked
+    /// against its bounds alone, as a bounded parameter's is
+    /// (`checkedByBounds`).
     states_bounds: bool = false,
     /// The type of the value `task.select(name: arm, ...)` gives
     /// (`selectType`): an enum whose variants are the arms' names.
@@ -1493,9 +1494,9 @@ pub fn hasBounds(sym: Symbol) bool {
 }
 
 /// Whether a body's use of type parameter `sym` is checked against its
-/// bounds alone: it has bounds, or it is a parameter of a `pub`
-/// declaration, which states them (`SymbolFlags.states_bounds`). Any
-/// other is checked at each instance.
+/// bounds alone: it has bounds, or it is a parameter of a declaration,
+/// or an addition's, which states them (`SymbolFlags.states_bounds`).
+/// Any other is checked at each instance.
 pub fn checkedByBounds(sym: Symbol) bool {
     return hasBounds(sym) or sym.flags.states_bounds;
 }
@@ -1537,7 +1538,7 @@ pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbo
 }
 
 /// What a body does with a `T` that `api` gives, as the error that a
-/// `pub` generic does not state the bound says it: `adds `T`s`. `op` is
+/// generic does not state the bound says it: `adds `T`s`. `op` is
 /// the operator or method the body applies, or empty.
 pub fn boundUse(a: std.mem.Allocator, api: Api, tname: []const u8, op: []const u8) std.mem.Allocator.Error![]const u8 {
     const verbs = [_]struct { []const u8, []const u8 }{ .{ "+", "adds" }, .{ "-", "subtracts" }, .{ "*", "multiplies" }, .{ "/", "divides" } };
@@ -1559,22 +1560,24 @@ pub fn boundUse(a: std.mem.Allocator, api: Api, tname: []const u8, op: []const u
     };
 }
 
-/// A bound a `pub` declaration's error asks for: a built-in API, or an
+/// A bound a generic declaration's error asks for: a built-in API, or an
 /// API of a program's own.
 pub const StatedBound = union(enum) { api: Api, user: ApiRef };
 
-/// The error that `pub` declaration's body does with its type parameter
-/// `param` what `api` gives (`does`, from `boundUse`), and its bounds do
-/// not name it, with the bounds to write: `` `pub fun sum[T]` adds `T`s:
-/// write `[T: Num]` ``. The bounds are those written with `api` added,
-/// less one another implies (`Hash` gives `Eq`); `user` adds an API of a
-/// program's own instead. Reported at the parameter, in the brackets the
-/// fix rewrites (`tools/state-bounds.py`); null for a parameter that is
-/// not one of a `pub` declaration of this module.
-pub fn statedMessage(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, add: StatedBound, does: []const u8) std.mem.Allocator.Error!?[]const u8 {
-    const sym = ctx.symbols.items[param];
-    if (!sym.flags.states_bounds) return null;
-    const decl = ctx.stated.get(param) orelse return null;
+/// The error that a type parameter states its bounds, as reported
+/// (`reportStatedBound`): where it is in `SemContext.diagnostics`, and
+/// what the body does that its bounds must give, each once.
+pub const StatedError = struct {
+    index: usize,
+    does: []const []const u8,
+    /// The APIs of a program's own it asks for beyond those written: the
+    /// check does not go on as though they were (`reportStatedBound`).
+    users: []const ApiRef,
+};
+
+/// `sym` with `add` among its bounds: those written and `add`, less one
+/// another implies.
+fn withBound(a: std.mem.Allocator, sym: Symbol, add: StatedBound) std.mem.Allocator.Error!Symbol {
     var shown = sym;
     switch (add) {
         .api => |api| {
@@ -1582,23 +1585,141 @@ pub fn statedMessage(ctx: *const SemContext, a: std.mem.Allocator, param: Symbol
             all.insert(api);
             shown.apis = strongest(all);
         },
-        .user => |ref| shown.user_apis = try std.mem.concat(a, ApiRef, &.{ sym.user_apis, &.{ref} }),
+        .user => |ref| {
+            for (sym.user_apis) |r| if (r.eql(ref)) return shown;
+            shown.user_apis = try std.mem.concat(a, ApiRef, &.{ sym.user_apis, &.{ref} });
+        },
     }
-    return try a.print("`{s}` {s}: write `[{s}: {s}]`", .{ decl, does, sym.name, try formatBounds(ctx, a, shown, null) });
+    return shown;
 }
 
-/// Reports, when type parameter `param` is one of a `pub` declaration of
-/// this module, that its body does at `at` what `does` says, and its
-/// bounds do not name `add`: at the parameter, with a note where the body
-/// does it. False otherwise, for the caller's own error.
+/// Reports, when type parameter `param` is one of a declaration of this
+/// module, that its body does at `at` what `does` says, and its bounds
+/// do not name `add`: at the parameter, with a note where the body does
+/// it, and the fix that writes the bounds in its brackets
+/// (`bounds.write`). A parameter's second such use adds to its one
+/// error, which then names all its body does and every bound. The check
+/// goes on as though the bound were written (the fix is resolved), so an
+/// importer is checked against it too; an API of a program's own is not
+/// added so (a call through it needs a witness the body never had), and
+/// that error's fix is not resolved. False for a parameter of no such
+/// declaration, for the caller's own error.
 fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: StatedBound, does: []const u8) std.mem.Allocator.Error!bool {
     const a = ctx.arena.allocator();
-    const sym = ctx.symbols.items[param];
-    const msg = (try statedMessage(ctx, a, param, add, does)) orelse return false;
-    const before = ctx.diagnostics.items.len;
-    try ctx.err(sym.decl_pos, "{s}", .{msg});
-    if (ctx.diagnostics.items.len > before) try ctx.note(at, "here", .{});
+    const sym = &ctx.symbols.items[param];
+    if (!sym.flags.states_bounds) return false;
+    const decl = ctx.stated.get(param) orelse return false;
+    var shown = try withBound(a, sym.*, add);
+    if (add == .api) sym.apis = shown.apis;
+    const prior = ctx.stated_errors.getPtr(param);
+    // The APIs of its own asked for before, which the symbol does not keep.
+    if (prior) |p| for (p.users) |r| {
+        shown = try withBound(a, shown, .{ .user = r });
+    };
+    const users = shown.user_apis[sym.user_apis.len..];
+    const bounds = try formatBounds(ctx, a, shown, null);
+    if (prior) |p| {
+        const d = &ctx.diagnostics.items[p.index];
+        const seen = for (p.does) |o| {
+            if (std.mem.eql(u8, o, does)) break true;
+        } else false;
+        if (!seen) p.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
+        p.users = users;
+        d.message = try a.print("`{s}` {s}{s}", .{ decl, try joinDoes(a, p.does), try boundsSays(a, sym.name, bounds) });
+        if (d.fix) |f| d.fix = try boundsFix(a, ctx.source, sym.*, bounds, users.len == 0, f.kind);
+        return true;
+    }
+    const n = ctx.diagnostics.items.len;
+    try ctx.err(sym.decl_pos, "`{s}` {s}{s}", .{ decl, does, try boundsSays(a, sym.name, bounds) });
+    if (ctx.diagnostics.items.len <= n) return true;
+    ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, sym.*, bounds, users.len == 0, .exact);
+    try ctx.stated_errors.put(ctx.allocator, param, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users });
+    try ctx.note(at, "here", .{});
     return true;
+}
+
+/// The error that generic declaration's body does with its type
+/// parameter `param` what `adds` give (`does`, from `boundUse`, each
+/// once), and its bounds do not name them, and its fix (`bounds.write`),
+/// which the check does not go on as: for a pass after sema, which
+/// reports it at the parameter itself. Null for a parameter that is not
+/// one of a declaration of this module.
+pub fn statedError(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, adds: Apis, does: []const []const u8) std.mem.Allocator.Error!?struct { message: []const u8, fix: *const diag.Fix } {
+    const sym = ctx.symbols.items[param];
+    if (!sym.flags.states_bounds) return null;
+    const decl = ctx.stated.get(param) orelse return null;
+    var shown = sym;
+    shown.apis = strongest(sym.apis.unionWith(adds));
+    const bounds = try formatBounds(ctx, a, shown, null);
+    return .{
+        .message = try a.print("`{s}` {s}{s}", .{ decl, try joinDoes(a, does), try boundsSays(a, sym.name, bounds) }),
+        .fix = try boundsFix(a, ctx.source, sym, bounds, false, .exact),
+    };
+}
+
+/// The end of the error that type parameter `name` states its bounds,
+/// `: write `[T: Ord]``, from its row (`bounds.write`).
+fn boundsSays(a: std.mem.Allocator, name: []const u8, bounds: []const u8) std.mem.Allocator.Error![]const u8 {
+    return fixits.says(a, comptime fixits.byId("bounds.write"), .{ .self = try a.print("[{s}: {s}]", .{ name, bounds }) });
+}
+
+/// `does`, each what a body does with a `T`, as one phrase: `adds
+/// `T`s, compares `T`s with `==` and orders `T`s`.
+fn joinDoes(a: std.mem.Allocator, does: []const []const u8) std.mem.Allocator.Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (does, 0..) |d, i| {
+        if (i > 0) try out.appendSlice(a, if (i + 1 == does.len) " and " else ", ");
+        try out.appendSlice(a, d);
+    }
+    return out.items;
+}
+
+/// The fix of the error that type parameter `sym` states its bounds
+/// (`bounds.write`): its entry in its brackets, `T` or `T: Eq`, written
+/// again as `T: <bounds>`. A suggestion, with no edit, where the entry is
+/// not one this can write (a comment or a line break in it), or `kind`
+/// says so.
+fn boundsFix(a: std.mem.Allocator, source: []const u8, sym: Symbol, bounds: []const u8, resolved: bool, kind: fixits.Kind) std.mem.Allocator.Error!*const diag.Fix {
+    const row = comptime fixits.byId("bounds.write");
+    const fix = try a.create(diag.Fix);
+    fix.* = .{ .rule = row.id, .kind = .suggestion };
+    if (kind != .exact) return fix;
+    const end = boundsEntryEnd(source, sym.decl_pos, sym.name) orelse return fix;
+    const edits = try a.alloc(diag.Edit, 1);
+    edits[0] = .{ .start = sym.decl_pos, .end = end, .text = try a.print("{s}: {s}", .{ sym.name, bounds }) };
+    fix.* = .{ .rule = row.id, .kind = .exact, .resolved = resolved, .edits = edits };
+    return fix;
+}
+
+/// The end of the bracket entry of type parameter `name`, written at
+/// `pos`: past its name, and its bounds if it has any, `T: Copy + Eq`,
+/// up to the `,` or `]` that ends it, spaces before that not included.
+/// Null where the entry is not as written so: a comment or a line break
+/// in it, or no `,` or `]` after it.
+pub fn boundsEntryEnd(source: []const u8, pos: u32, name: []const u8) ?u32 {
+    if (pos + name.len > source.len or !std.mem.eql(u8, source[pos..][0..name.len], name)) return null;
+    var i: usize = pos + name.len;
+    var end: usize = i;
+    var depth: usize = 0;
+    while (i < source.len) : (i += 1) {
+        const c = source[i];
+        switch (c) {
+            '#', '\n', '\r' => return null,
+            '[', '(', '{' => depth += 1,
+            ')', '}' => {
+                if (depth == 0) return null;
+                depth -= 1;
+            },
+            ']' => {
+                if (depth == 0) return @intCast(end);
+                depth -= 1;
+            },
+            ',' => if (depth == 0) return @intCast(end),
+            else => {},
+        }
+        if (c != ' ' and c != '\t') end = i + 1;
+    }
+    return null;
 }
 
 /// `reportStatedBound` for a built-in API, the body applying `op` (an
@@ -4338,10 +4459,15 @@ pub const SemContext = struct {
     /// parameters is -> those bounds, as resolve reads them, for the
     /// method's `Field` (`Field.owner_bounds`).
     owner_bounds: FastMap(u32, []const OwnerBound) = .empty,
-    /// Each type parameter of a `pub` declaration of this module
-    /// (`SymbolFlags.states_bounds`) -> the declaration as written, `pub
-    /// fun sum[T]`, as the error that it states its bounds names it.
+    /// Each type parameter of a declaration of this module
+    /// (`SymbolFlags.states_bounds`) -> the declaration as written, `fun
+    /// sum[T]` or `pub fun sum[T]`, as the error that it states its
+    /// bounds names it.
     stated: FastMap(SymbolId, []const u8) = .empty,
+    /// Each type parameter the error that it states its bounds was
+    /// reported for (`reportStatedBound`) -> that error: one per
+    /// parameter, which names all the body does and every bound to write.
+    stated_errors: FastMap(SymbolId, StatedError) = .empty,
     /// Each API this module declares -> its table's entries, the methods
     /// a call through an object of it reaches (`TableEntry`), from which
     /// emit writes `__rig_table_Shape` (`typecheck.checkApiDecl`).
@@ -4707,6 +4833,7 @@ pub const SemContext = struct {
         self.type_witnesses.deinit(self.allocator);
         self.owner_bounds.deinit(self.allocator);
         self.stated.deinit(self.allocator);
+        self.stated_errors.deinit(self.allocator);
         self.object_tables.deinit(self.allocator);
         self.implications.deinit(self.allocator);
         self.assoc_bound_decls.deinit(self.allocator);
@@ -4949,6 +5076,8 @@ pub const SemContext = struct {
             .insert_use => try self.useEdit(row, at.start),
             .delete_line => self.lineEdit(at),
             .escape => try self.escapeEdit(at.start),
+            // Its site makes the fix whole (`boundsFix`).
+            .bounds => null,
         };
         if (row.shape != .rename) {
             const e = made orelse return;

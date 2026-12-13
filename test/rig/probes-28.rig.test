@@ -504,10 +504,10 @@ test "review-sc5-w2", '''
   print(I128(-5) % 3, I128(-7) / 2)
 
 test "review-sc5-w4", "44 -170141183460469231731687303715884105728 88"
-  fun wr[T](a: T, b: T) -> T
+  fun wr[T: Integer](a: T, b: T) -> T
     a +% b
 
-  fun wm[T](a: T) -> T
+  fun wm[T: Integer](a: T) -> T
     a *% 3
 
   a: U8 = 200

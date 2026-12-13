@@ -247,10 +247,10 @@ fail "par generic capture owned closure", "`go[*fun() -> Int]` cannot use `T = *
 test "par generic instances", seeds: 20, "[1, 1] [2, 3]"
   use std.par
 
-  fun go[T](xs: ?List[T]) -> List[Int]
+  fun go[T: Syncs](xs: ?List[T]) -> List[Int]
     par.map(xs, |x| 1)
 
-  fun inc[T](v: ?T) -> List[Int]
+  fun inc[T: Syncs](v: ?T) -> List[Int]
     xs = List([1, 2])
     par.map(?xs, |?v, x| x + 1)
 

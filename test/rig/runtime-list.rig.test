@@ -107,7 +107,7 @@ test "list filled", release: true, '''
     print("say", n)
     n
 
-  fun make[T](n: Int, x: T) -> List[T]
+  fun make[T: Copy](n: Int, x: T) -> List[T]
     List.filled(n, x)
 
   ints = List.filled(3, 0)
@@ -1070,7 +1070,7 @@ test "extend keeps no view of its source", "[1, 4] [4, 5]"
   print(xs, ys)
 
 test "extend in a generic body", "[1, 2, 3]"
-  sub add_all[T](xs: !List[T], ys: []T)
+  sub add_all[T: Copy + Owned](xs: !List[T], ys: []T)
     !xs.extend(ys)
 
   xs: List[Int] = List()

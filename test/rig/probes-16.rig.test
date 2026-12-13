@@ -1017,7 +1017,7 @@ test "rev229-generic-member-nested", "1688700"
         t[k] = k + i
       t[i % 7000]
 
-  fun outer[T](x: T, i: Int) -> Int
+  fun outer[T: Copy](x: T, i: Int) -> Int
     b = Box[T](v: x)
     s = 0
     s += b.w(i + 0) + b.w(i + 1) + b.w(i + 2) + b.w(i + 3) + b.w(i + 4) + b.w(i + 5) + b.w(i + 6) + b.w(i + 7) + b.w(i + 8) + b.w(i + 9)
@@ -2756,7 +2756,7 @@ test "rev255-zh03 keeps generic two params", '''
   s
   u
 '''
-  obj Pair[A, B]
+  obj Pair[A: Print, B]
     a: (?A)?
     b: (?B)?
 

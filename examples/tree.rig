@@ -11,7 +11,7 @@ obj Node[T]
   left: ^Node[T]?
   right: ^Node[T]?
 
-obj Tree[T]
+obj Tree[T: Copy + Ord]
   root: ^Node[T]?
   size: Int
 
@@ -26,7 +26,7 @@ obj Tree[T]
     depth(?@root)
 
 # Count `key` in the subtree at `slot`: true when it is new.
-fun place[T](slot: !^Node[T]?, key: T) -> Bool
+fun place[T: Copy + Ord](slot: !^Node[T]?, key: T) -> Bool
   if !slot as n
     if key == n.key
       n.count += 1
@@ -37,7 +37,7 @@ fun place[T](slot: !^Node[T]?, key: T) -> Bool
   slot = ^Node(key: key, count: 1, left: none, right: none)
   true
 
-fun find[T](slot: ?^Node[T]?, key: T) -> Int?
+fun find[T: Copy + Ord](slot: ?^Node[T]?, key: T) -> Int?
   if slot as n
     if key == n.key
       return n.count
@@ -54,7 +54,7 @@ fun depth[T](slot: ?^Node[T]?) -> Int
   else
     0
 
-sub show[T](slot: ?^Node[T]?)
+sub show[T: Print](slot: ?^Node[T]?)
   if slot as n
     show(?n.left)
     print(n.key, n.count)

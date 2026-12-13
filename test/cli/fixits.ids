@@ -194,3 +194,5 @@ hidden.comment
 hidden.code
 token.=!
 token.=!.other
+bounds.write
+bounds.method

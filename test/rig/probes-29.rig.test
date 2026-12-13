@@ -380,7 +380,7 @@ test "review-seam2b-fixes-diag-d11 paren ok", '''
     fun make() -> U
       U(n: 1)
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun bump(!@) -> Int
@@ -525,7 +525,7 @@ test "review-seam2b-fixes-emit-e01 swap two temps", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -654,7 +654,7 @@ test "review-seam2b-fixes-emit-e02 prop head", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -788,7 +788,7 @@ test "review-seam2b-fixes-emit-e03 opt head", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -915,7 +915,7 @@ test "review-seam2b-fixes-emit-e04 generic body", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -1042,7 +1042,7 @@ test "review-seam2b-fixes-emit-e07 kwargs branch arg", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -1168,7 +1168,7 @@ test "review-seam2b-fixes-emit-e10 elem of branch arr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -1290,7 +1290,7 @@ test "review-seam2b-fixes-emit-e17 box branch", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -1419,7 +1419,7 @@ test "review-seam2b-fixes-emit-e18 whole array branch", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -1563,7 +1563,7 @@ test "review-seam2b-fixes-emit-e19 generic branch", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -1593,7 +1593,7 @@ test "review-seam2b-fixes-emit-e19 generic branch", '''
     v: T
     k: Int
 
-  sub gsw[T](mkx: fun(Int) -> T, sel: fun(!T) -> !Int, c: Bool)
+  sub gsw[T: Copy](mkx: fun(Int) -> T, sel: fun(!T) -> !Int, c: Bool)
     k = 3
     swap(sel(!(mkx(1) if c else mkx(2))), !k)
     print(k)
@@ -1699,7 +1699,7 @@ test "review-seam2b-fixes-fuzz-p-branch2  fillarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -1820,7 +1820,7 @@ test "review-seam2b-fixes-fuzz-p-branch2  replace", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -1941,7 +1941,7 @@ test "review-seam2b-fixes-fuzz-p-branch  meb", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -2062,7 +2062,7 @@ test "review-seam2b-fixes-fuzz-p-branch  swapitems", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -2186,7 +2186,7 @@ test "review-seam2b-fixes-fuzz-p-brelem2  sortitems", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -2311,7 +2311,7 @@ test "review-seam2b-fixes-fuzz-p-brelem  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -2436,7 +2436,7 @@ test "review-seam2b-fixes-fuzz-p-brpart  replarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -2555,7 +2555,7 @@ test "review-seam2b-fixes-fuzz-p-call  cond", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -2676,7 +2676,7 @@ test "review-seam2b-fixes-fuzz-p-call  push", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -2797,7 +2797,7 @@ test "review-seam2b-fixes-fuzz-p-call  swapkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -2920,7 +2920,7 @@ test "review-seam2b-fixes-fuzz-p-catch0  swap", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -3043,7 +3043,7 @@ test "review-seam2b-fixes-fuzz-p-catch  bump", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -3161,7 +3161,7 @@ test "review-seam2b-fixes-fuzz-p-catch  sortarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -3280,7 +3280,7 @@ test "review-seam2b-fixes-fuzz-p-coal0  hoist", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -3398,7 +3398,7 @@ test "review-seam2b-fixes-fuzz-p-coal0  setg", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -3519,7 +3519,7 @@ test "review-seam2b-fixes-fuzz-p-coal  replitems", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -3639,7 +3639,7 @@ test "review-seam2b-fixes-fuzz-p-nest  defer", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -3761,7 +3761,7 @@ test "review-seam2b-fixes-fuzz-p-nest  putkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -3882,7 +3882,7 @@ test "review-seam2b-fixes-fuzz-p-nest  swapt", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4007,7 +4007,7 @@ test "review-seam2b-fixes-fuzz-p-nestcoal  swaparr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4130,7 +4130,7 @@ test "review-seam2b-fixes-fuzz-pc-and  branch  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4251,7 +4251,7 @@ test "review-seam2b-fixes-fuzz-pc-and  call  incrarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4372,7 +4372,7 @@ test "review-seam2b-fixes-fuzz-pc-and  catch  repl", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4493,7 +4493,7 @@ test "review-seam2b-fixes-fuzz-pc-cassign  coal0  replkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4617,7 +4617,7 @@ test "review-seam2b-fixes-fuzz-pc-defer  branch  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4741,7 +4741,7 @@ test "review-seam2b-fixes-fuzz-pc-defer  call  incrarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4865,7 +4865,7 @@ test "review-seam2b-fixes-fuzz-pc-defer  catch  repl", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -4987,7 +4987,7 @@ test "review-seam2b-fixes-fuzz-pc-elif  coal0  replkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -5114,7 +5114,7 @@ test "review-seam2b-fixes-fuzz-pc-for  branch  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -5239,7 +5239,7 @@ test "review-seam2b-fixes-fuzz-pc-for  call  incrarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -5364,7 +5364,7 @@ test "review-seam2b-fixes-fuzz-pc-for  catch  repl", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -5486,7 +5486,7 @@ test "review-seam2b-fixes-fuzz-pc-idx  coal0  replkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -5609,7 +5609,7 @@ test "review-seam2b-fixes-fuzz-pc-ifcond  branch  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -5731,7 +5731,7 @@ test "review-seam2b-fixes-fuzz-pc-ifcond  call  incrarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -5853,7 +5853,7 @@ test "review-seam2b-fixes-fuzz-pc-ifcond  catch  repl", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -5975,7 +5975,7 @@ test "review-seam2b-fixes-fuzz-pc-kw  coal0  replkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -6096,7 +6096,7 @@ test "review-seam2b-fixes-fuzz-pc-match  branch  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -6219,7 +6219,7 @@ test "review-seam2b-fixes-fuzz-pc-match  call  incrarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -6342,7 +6342,7 @@ test "review-seam2b-fixes-fuzz-pc-match  catch  repl", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -6465,7 +6465,7 @@ test "review-seam2b-fixes-fuzz-pc-nested  coal0  replkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -6586,7 +6586,7 @@ test "review-seam2b-fixes-fuzz-pc-or  branch  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -6707,7 +6707,7 @@ test "review-seam2b-fixes-fuzz-pc-or  call  incrarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -6828,7 +6828,7 @@ test "review-seam2b-fixes-fuzz-pc-or  catch  repl", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -6949,7 +6949,7 @@ test "review-seam2b-fixes-fuzz-pc-stmt  coal0  replkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -7070,7 +7070,7 @@ test "review-seam2b-fixes-fuzz-pc-tern2  branch  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -7191,7 +7191,7 @@ test "review-seam2b-fixes-fuzz-pc-tern2  call  incrarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -7312,7 +7312,7 @@ test "review-seam2b-fixes-fuzz-pc-tern2  catch  repl", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -7433,7 +7433,7 @@ test "review-seam2b-fixes-fuzz-pc-tern  coal0  replkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -7556,7 +7556,7 @@ test "review-seam2b-fixes-fuzz-pc-two  branch  at", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -7679,7 +7679,7 @@ test "review-seam2b-fixes-fuzz-pc-two  call  incrarr", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -7802,7 +7802,7 @@ test "review-seam2b-fixes-fuzz-pc-two  catch  repl", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)
@@ -7922,7 +7922,7 @@ test "review-seam2b-fixes-fuzz-pc-while  coal0  replkk", '''
   fun mkpair(n: Int) -> Pair
     Pair(a: mk(n), b: mk(n + 1))
 
-  sub setg[T](x: !T, v: T)
+  sub setg[T: Copy](x: !T, v: T)
     x = v
 
   sub grow(s: !S)

@@ -553,10 +553,10 @@ test "R11b-cases-nest fp3", "3"
   obj Wrap[T]
     v: T
 
-    fun tag[U](?@, u: U) -> Wrap[Wrap[U]]
+    fun tag[U: Copy](?@, u: U) -> Wrap[Wrap[U]]
       Wrap(v: Wrap(v: u))
 
-  fun make[T](x: T) -> Int
+  fun make[T: Copy](x: T) -> Int
     w = Wrap(v: x)
     w2 = w.tag(3)
     w2.v.v
@@ -568,13 +568,13 @@ test "R11b-cases-nest fp4-main2", "1 x"
     a: A
     b: B
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
-    fun tag[U](?@, u: U) -> Wrap[Pair[T, U]]
+    fun tag[U: Copy](?@, u: U) -> Wrap[Pair[T, U]]
       Wrap(v: Pair(a: @v, b: u))
 
-  fun make[T](x: T) -> Int
+  fun make[T: Copy](x: T) -> Int
     w = Wrap(v: x)
     1
 

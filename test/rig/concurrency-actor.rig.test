@@ -935,7 +935,7 @@ test "actor generic instances", "1 1"
     fun take(?@, x: T) -> Int
       @n
 
-  fun go[T](x: T) -> Int
+  fun go[T: Owned + Sends](x: T) -> Int
     a = *Actor(Box[T](n: 1))
     a.take(<x)
 

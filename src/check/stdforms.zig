@@ -7,6 +7,7 @@ const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const sema = @import("../sema.zig");
+const fixits = @import("../fixits.zig");
 const arith = @import("../arith.zig");
 const lowering = @import("../lower.zig");
 const Wide = sema.Wide;
@@ -2525,8 +2526,10 @@ pub fn typeParamCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, tv
     const tname = try self.tyName(tv);
     const psym = self.ctx.symbols.items[param];
     if (!sema.hasBounds(psym) and psym.flags.states_bounds) if (self.ctx.stated.get(param)) |decl| {
-        // A `pub` declaration calls a method on a `T` through a bound.
-        try self.ctx.err(psym.decl_pos, "`{s}` calls `{s}` on a `{s}`, which a `pub` generic does through a bound: {s}", .{ decl, method, tname, try boundForMethod(self, psym.name, method) });
+        // A generic calls a method on a `T` through a bound: which API,
+        // the writer decides (`bounds.method`).
+        const row = comptime fixits.byId("bounds.method");
+        try self.ctx.errFix(psym.decl_pos, row, "`{s}` calls `{s}` on a `{s}`, which a generic does through a bound{s}", .{ decl, method, tname, try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try boundForMethod(self, psym.name, method) }) });
         try self.ctx.note(pos, "here", .{});
         return CallCheck.skipCall(self, args);
     };

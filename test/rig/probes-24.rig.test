@@ -377,20 +377,20 @@ test "review-never-data-1-k08 nongeneric capture wv pass", "1 ab"
   viaw(!p)
 
 test "review-never-data-1-l01 generic nested cell", "6"
-  obj In[T]
+  obj In[T: Copy + Owned]
     c: Cell[T]
 
     sub put(!@, x: T)
       !@c.set(x)
 
-  obj W[T]
+  obj W[T: Copy]
     i: In[T]
     n: Int
 
     sub put2(!@, x: T)
       !@i.put(x)
 
-  sub bump[T](w: !W[T], x: T)
+  sub bump[T: Copy + Owned](w: !W[T], x: T)
     !w.i.c.set(x)
     !w.i.put(x)
     !w.put2(x)
@@ -407,7 +407,7 @@ test "review-never-data-1-l02 generic enum cell", "8"
     a(c: Cell[T])
     b
 
-  sub f[T](e: !E[T], x: T)
+  sub f[T: Copy + Owned](e: !E[T], x: T)
     match !e
       .a(c) => !c.set(x)
       .b => pass
@@ -420,13 +420,13 @@ test "review-never-data-1-l02 generic enum cell", "8"
     .b => print(0)
 
 test "review-never-data-1-l04 generic vec cellvec", "80"
-  obj W[T]
+  obj W[T: Copy + Owned]
     c: Cell[List[T]]
 
     sub add(!@, x: T)
       !@c.push(x)
 
-  sub fill[T](w: !W[T], x: T, n: Int)
+  sub fill[T: Copy + Owned](w: !W[T], x: T, n: Int)
     for _ in 0..n
       !w.add(x)
       !w.c.push(x)

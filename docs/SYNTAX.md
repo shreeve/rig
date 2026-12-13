@@ -785,7 +785,7 @@ sign -1
   -> ?String from s keeps s`, `sub save(p: !Page, s: ?String)!
   keeps s` ([CORE sentence 7](CORE.md#2-the-core-in-ten-sentences)).
 - Compile-time parameters go in brackets after the name:
-  `fun larger[T](a: T, b: T) -> T`, `sub show[n: Int]()`
+  `fun larger[T: Num](a: T, b: T) -> T`, `sub show[n: Int]()`
   ([Generics](#generics-and-compile-time-parameters)).
 - A marker before `fun` or `sub` says how calls compile, and changes no
   meaning: `inline fun number(s: ?String, i: Int) -> Num` inlines the
@@ -1090,14 +1090,19 @@ one ([SPEC, Bounds](../SPEC.md#bounds)). There is no `<T>` and no
 | | Declared | Used |
 |---|---|---|
 | generic type | `obj Pair[T, U]`, `enum Option[T]` | `Pair[Int, ?String]`, `Pair(first: 1, second: "x")`, `Option[Int].some(7)` |
-| generic function | `fun larger[T](a: T, b: T) -> T` | `larger(3, 7)`, `larger[Float](1, 2)` |
-| with bounds | `fun larger[T: Ord](a: T, b: T) -> T`, `obj Index[K: Hash + Print]` | `larger(3, 7)` |
+| generic function | `fun pick[T](a: T, b: T, first: Bool) -> T` | `pick(3, 7, true)`, `pick[Float](1, 2, false)` |
+| with bounds | `fun larger[T: Num](a: T, b: T) -> T`, `obj Index[K: Hash + Print]` | `larger(3, 7)`, `larger[Float](1, 2)` |
 | generic method | `fun map[U](?@, f: fun(T) -> U) -> Wrap[U]` | `b.map(label)` |
 | compile-time value | `fun check[mode: Mode](n: Int)` | `check[.strict](5)` |
-| both | `sub rep[T, n: Int](x: T)` | `rep[?String, 3]("hi")` |
+| both | `sub rep[T: Print, n: Int](x: T)` | `rep[?String, 3]("hi")` |
 | a length | `fun sum[n: Int](xs: [n]Int)` | `sum([1, 2, 3])`, `sum[3](xs)` |
 | a type with a value | `obj Ring[T, n: Int]` | `Ring[Int, 4]`, `Ring(items: [4 of 0])` |
 | compile-time function | `fun cap[n: Int] -> Int` | `cap[8]`, `[cap[8]]Int`, `Ring[Int, cap[2]]` |
+
+Every generic states its bounds: what its body does with a `T`, its
+bounds name, and one that only moves, stores, and gives back a `T`
+needs none (`pick`). A missing bound is an error with the bounds to
+write ([SPEC, Bounds](../SPEC.md#bounds)).
 
 A method's own parameters sit beside its type's: inside `Wrap[T]`,
 `fun map[U]` has both `T` and `U`. A call gives every compile-time
@@ -1116,10 +1121,10 @@ obj Wrap[T]
   fun map[U](?@, f: fun(T) -> U) -> Wrap[U]
     Wrap(v: f(@v))
 
-fun larger[T](a: T, b: T) -> T
+fun larger[T: Num](a: T, b: T) -> T
   a if a > b else b
 
-sub rep[T, n: Int](x: T)
+sub rep[T: Print, n: Int](x: T)
   for i in 0..n
     print(i, x)
 

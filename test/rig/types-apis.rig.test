@@ -2487,7 +2487,7 @@ test "apis own method bounds with no self", "2.0 2.0 5.0\n9.0\n1.0"
     fun area(?@) -> Float
       @side
 
-  obj Wrap[T]
+  obj Wrap[T: Clone]
     x: T
 
   fun Wrap[T: Shape].mk(x: T) -> Wrap[T]
@@ -3508,6 +3508,35 @@ fail "apis old name shares", "`Shares` is now `Syncs`: a type several tasks may 
 
   print(1)
 
+fail "apis every generic states its bounds", "3:10: `fun same[T]` compares `T`s with `==` and orders `T`s: write `[T: Ord]`", "4:3: here", "5:9: `obj Box[T]` adds `T`s: write `[T: Num]`", "9:5: here", errors: 2
+  # Every generic, `pub` or not, names by bounds what its body does with
+  # each type parameter (0.7): one error for each parameter, naming all.
+  fun same[T](a: ?T, b: ?T) -> Bool
+    a == b or a < b
+  obj Box[T]
+    v: T
+
+    fun twice(?@) -> T
+      @v + @v
+
+  print(same(?1, ?2), Box(v: 1).twice())
+
+test "apis a generic that only moves needs no bound", "1 2"
+  # A body that only moves, stores, and gives back a `T` needs no bound.
+
+  fun keep[T](x: T) -> List[T]
+    out: List[T] = List()
+    !out.push(<x)
+    out
+
+  obj Slot[T]
+    v: T
+
+    fun take(<@) -> T
+      <@v
+
+  print(keep(1).len, Slot(v: 2).take())
+
 fail "apis pub states its bounds copy", "1:15: `pub fun twice[T]` copies a `T`: write `[T: Copy]`", "3:13: here"
   pub fun twice[T](x: ?T) -> List[T]
     out: List[T] = List()
@@ -3607,13 +3636,13 @@ test "apis pub states Print for a body it forwards to", '''
   5
   6
 '''
-  sub helper[U](x: ?U)
+  sub helper[U: Print](x: ?U)
     print(x)
 
-  fun text[U](x: ?U) -> String
+  fun text[U: Print](x: ?U) -> String
     String("<", x, ">")
 
-  sub each[U](xs: []U)
+  sub each[U: Print](xs: []U)
     print(xs)
 
   pub sub show[T: Print](x: ?T)
@@ -3631,7 +3660,7 @@ test "apis pub states Print for a body it forwards to", '''
     pub sub show(?@)
       helper(?@v)
 
-  obj Box[U]
+  obj Box[U: Print]
     v: U
 
     sub show(?@)
@@ -3657,7 +3686,7 @@ test "apis pub states Print of a library body it forwards to", '''
     shown.show(?7)
 
   file "shown.rig"
-    sub helper[U](x: ?U)
+    sub helper[U: Print](x: ?U)
       print(x)
 
     pub sub show[T: Print](x: ?T)
@@ -3815,10 +3844,10 @@ test "apis pub states its bounds private per instance", "3 true"
   # A private generic keeps per-instance checking: its author sees every
   # instance.
 
-  fun sum[T](a: T, b: T) -> T
+  fun sum[T: Num](a: T, b: T) -> T
     a + b
 
-  fun same[T](a: ?T, b: ?T) -> Bool
+  fun same[T: Eq](a: ?T, b: ?T) -> Bool
     a == b
 
   print(sum(1, 2), same(?1, ?1))
@@ -6272,7 +6301,7 @@ test "apis object printed through a generic body by the braces", "Square(side: 1
     fun area(?@) -> Float
       @side * @side
 
-  sub show2[T](x: ?T, y: ?T)
+  sub show2[T: Print](x: ?T, y: ?T)
     print(x, y)
 
   b: ^{Shape + Print} = ^Square(side: 1.0)
@@ -6785,3 +6814,24 @@ test "a write API view returned as an optional read view", "4.0\ntrue"
       print(r.area())
     o: (?{Shape})? = maybe(!sq)
     print(o != none)
+
+test "apis own bound after a value parameter, given in brackets", "10 9"
+  # The witness of a bound follows its type argument, after a
+  # compile-time value, as the call writes them in brackets.
+
+  api Shape
+    fun area(?@) -> Int
+
+  obj Square: Shape
+    side: Int
+
+    fun area(?@) -> Int
+      @side * @side
+
+  fun total[more: Bool, T: Shape](x: ?T) -> Int
+    if more
+      return x.area() + 1
+    x.area()
+
+  q = Square(side: 3)
+  print(total[true, Square](?q), total[false, Square](?q))

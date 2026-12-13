@@ -36,7 +36,7 @@ fail "review-syntax-b-1-d12 loop param bang drop", "cannot drop loop view `x`; a
   print(v)
 
 test "review-syntax-b-1-d15 generic loop drop int", "[1]"
-  sub f[T](v: ?List[T])
+  sub f[T: Copy](v: ?List[T])
     for x in v
       <x
 

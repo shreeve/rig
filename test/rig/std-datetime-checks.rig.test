@@ -165,18 +165,13 @@ fail "a generic body cannot call a method with options", "18:7: `bump[datetime.D
   print(near(datetime.Time.new(1, 7, 0), 15))
   print(near(time.duration(90), none))
 
-test "a generic body calls an unchecked method", '''
-  01:00:01 2027-01-31T01:00:01
-'''
-  # `Time.add` takes one duration and checks nothing, so a generic body
-  # may call it; a closure carries a checked one.
-  fun later[T](x: T, d: time.Duration) -> T
-    x.add(d)
-
+test "a generic body takes a checked add as a closure", "2027-01-31T01:00:01"
+  # A generic body calls a method on a `T` only through a bound; a
+  # closure carries a checked `add`.
   fun apply[T](x: T, f: ?fun(T) -> T!) -> T!
     f(x)!
 
-  print(later(datetime.Time.new(1, 0, 0), time.duration(1)), apply(datetime.DateTime.new(2027, 1, 31, hour: 1), |x| x.add(duration: 1)!)!)
+  print(apply(datetime.DateTime.new(2027, 1, 31, hour: 1), |x| x.add(duration: 1)!)!)
 
 test "datetime add of several units", '''
   2026-03-09T05:00:00 2026-03-09T04:00:00 2026-03-08T02:59:59.5

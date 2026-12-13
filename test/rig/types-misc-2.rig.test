@@ -314,7 +314,7 @@ test "remainder by minus one", '''
   fun neg(n: Int) -> Int
     0 - n
 
-  fun rem[T](a: T, b: T) -> T
+  fun rem[T: Num](a: T, b: T) -> T
     a % b
 
   m = neg(1)
@@ -1241,7 +1241,7 @@ test "static in holders", release: true, '''
   sub remember(c: !Cell[Static], s: Static)
     !c.set(s)
 
-  sub keep[T](c: !Cell[T], v: T)
+  sub keep[T: Copy + Owned](c: !Cell[T], v: T)
     !c.set(v)
 
   fun greeter(who: Static) -> *fun(Int) -> Int
@@ -1437,10 +1437,10 @@ test "string ordering", '''
   # the first byte that differs decides, and a prefix sorts first. A
   # generic body orders a `T` that is a String the same way.
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
-  fun min_of[T](xs: []T) -> T
+  fun min_of[T: Copy + Ord](xs: []T) -> T
     best = xs[0]
     for x in xs
       if x < best
@@ -2655,10 +2655,10 @@ test "text view is string", '''
   fun id[T](x: T) -> T
     x
 
-  fun first[T](xs: []T) -> T
+  fun first[T: Copy](xs: []T) -> T
     xs[0]
 
-  fun same[T](a: ?T, b: ?T) -> Bool
+  fun same[T: Eq](a: ?T, b: ?T) -> Bool
     a == b
 
   fun label(s: ?String) -> ?String
@@ -2912,7 +2912,7 @@ test "type names", '''
     a: A
     b: B
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
     fun name(?@) -> ?String
@@ -4161,7 +4161,7 @@ bomb "zero len index write", "index out of bounds", prints: "[]"
   # A write into a field of length 0 panics when the program runs, both
   # through `!@` and through a generic type's instance.
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
   obj S

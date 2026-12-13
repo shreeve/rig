@@ -254,19 +254,22 @@ code "never returns not past a labelled break, a returning arm, a cycle, or a ge
   sub pong(n: Int)
     ping(n)
 
-  obj Soft
+  api Halts
+    sub halt(?@)
+
+  obj Soft: Halts
     n: Int
 
     sub halt(?@)
       print("soft", @n)
 
-  obj Hard
+  obj Hard: Halts
     n: Int
 
     sub halt(?@)
       panic("hard")
 
-  sub halt_any[T](x: ?T)
+  sub halt_any[T: Halts](x: ?T)
     x.halt()
 
   outer_break(1)

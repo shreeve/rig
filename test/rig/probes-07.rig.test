@@ -642,7 +642,7 @@ test "box-c4", '''
   9 H(b: Wrap(v: 9))
   1
 '''
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
@@ -791,10 +791,10 @@ test "c1v-e", '''
     circle(r: Float)
     square(side: Int)
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
-  fun index_of[T](xs: ?[3]T, x: T) -> Int
+  fun index_of[T: Copy + Eq](xs: ?[3]T, x: T) -> Int
     for v, i in xs
       return i if v == x
     -1
@@ -872,7 +872,7 @@ test "c5-m2", '''
 '''
   use lib
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
@@ -927,7 +927,7 @@ test "c5-m2", '''
 test "c9", "3 2 4 6 1.5"
   use lib
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun make(n: T) -> Wrap[T]

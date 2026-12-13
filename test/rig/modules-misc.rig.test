@@ -581,7 +581,7 @@ test "ct array module const", "[1, 2, 3] 4 [1, 2, 3] 2"
 
   use lib
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
   sub main()
@@ -1747,10 +1747,10 @@ test "generic fn across modules", '''
     pub fun max[T: Ord](a: T, b: T) -> T
       a if a > b else b
 
-    fun bigger[T](a: T, b: T) -> T
+    fun bigger[T: Ord](a: T, b: T) -> T
       a if a > b else b
 
-    pub fun biggest[T: Copy](a: T, b: T, c: T) -> T
+    pub fun biggest[T: Copy + Ord](a: T, b: T, c: T) -> T
       bigger(bigger(a, b), c)
 
     pub fun keep[T](x: T) -> T
@@ -1773,7 +1773,7 @@ test "generic fn in module", "9 1.5 3"
     print(lib.biggest(3, 9, 4), lib.widest(1.5, 0.5), max(3, 9))
 
   file "lib.rig"
-    fun max[T](a: T, b: T) -> T
+    fun max[T: Ord](a: T, b: T) -> T
       a if a > b else b
 
     pub fun biggest(a: Int, b: Int, c: Int) -> Int
@@ -1861,10 +1861,10 @@ test "generic method own param", '''
           i += 1
         Chain(items: <out)
 
-    obj Wrap[T]
+    obj Wrap[T: Copy]
       v: T
 
-      fun tag[U](?@, u: U) -> Wrap[Pair[T, U]]
+      fun tag[U: Copy](?@, u: U) -> Wrap[Pair[T, U]]
         Wrap(v: Pair(a: @v, b: u))
 
     pub fun tagged[T: Copy](x: T) -> Int
@@ -2900,7 +2900,7 @@ test "public surface generic instances", '''
     print(w.inner.value, lib.uncover(w))
 
   file "lib.rig"
-    obj Wrap[T]
+    obj Wrap[T: Copy]
       pub v: T
 
       pub fun get(?@) -> T

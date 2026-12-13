@@ -1017,3 +1017,52 @@ fix "token.=!.other", "if x != y"
   y = 2
   if x =! y
     print(x)
+
+# Every generic states its bounds (0.7): what a body does with a `T`,
+# its bounds give. The bounds it needs are written in its brackets, one
+# error for each parameter naming all it does; the check goes on as
+# though they were written.
+
+fix "bounds.write", "fun same[T: Ord](a: ?T, b: ?T) -> Bool", prints: "true"
+  fun same[T](a: ?T, b: ?T) -> Bool
+    a == b or a < b
+
+  print(same(?1, ?1))
+
+fix "bounds.write", "fun pair[K, V: Eq + Num](k: K, v: V) -> V", prints: "4"
+  # The bounds written stay, and the one the body needs joins them.
+
+  fun pair[K, V: Eq](k: K, v: V) -> V
+    v + v
+
+  print(pair("a", 2))
+
+fix "bounds.write", "fun twice[T: Copy](x: ?T) -> List[T]", resolved: false, prints: "2"
+  # A copy is the ownership check's, after the types': the check has
+  # ended, so the fix is not resolved.
+
+  fun twice[T](x: ?T) -> List[T]
+    out: List[T] = List()
+    !out.push(x)
+    !out.push(x)
+    out
+
+  print(twice(?1).len)
+
+fix "bounds.method", "fun total[T: Shape](x: ?T) -> Float", prints: "4.0"
+  # A method called on a `T` is an API's, which the writer chooses, and
+  # every instance's type provides.
+
+  api Shape
+    fun area(?@) -> Float
+
+  obj Square: Shape
+    side: Float
+
+    fun area(?@) -> Float
+      @side * @side
+
+  fun total[T](x: ?T) -> Float
+    x.area()
+
+  print(total(?Square(side: 2.0)))
