@@ -4,7 +4,9 @@
 //! the span of the IR node it is about), and a message. Passes collect
 //! them and the CLI prints each as `file:line:col: error: message` at the
 //! start of the range, followed by the source line with the range
-//! underlined (notes are indented and attach to the preceding error).
+//! underlined (notes are indented and attach to the preceding error or
+//! warning). A warning prints as an error does, labelled `warning`, and
+//! never fails a check: `hasErrorsIn` counts only errors.
 //!
 //! Node spans come from the parser (`parser.Parser.span`); `rig.leafSpan`
 //! is the fallback for a tree without them. `lineCol` turns a byte
@@ -13,7 +15,9 @@
 const std = @import("std");
 const parser = @import("parser.zig");
 
-pub const Severity = enum { @"error", note };
+/// An error rejects the program; a warning is printed and the program
+/// still builds; a note belongs to the error or warning before it.
+pub const Severity = enum { @"error", warning, note };
 
 pub const Span = parser.Span;
 
@@ -107,7 +111,8 @@ pub fn write(items: []const Diagnostic, source: []const u8, file_path: []const u
 }
 
 /// `write` while `budget` lasts: each error takes one from it, and its
-/// notes print with it. Returns how many errors were not printed. A
+/// notes print with it; a warning prints while any is left, and takes
+/// none. Returns how many errors were not printed. A
 /// diagnostic about another module's code (`Diagnostic.module`, 1-based)
 /// points into `modules[module - 1]`.
 pub fn writeSome(items: []const Diagnostic, home: File, modules: []const File, w: anytype, budget: *u32) !u32 {
@@ -118,13 +123,18 @@ pub fn writeSome(items: []const Diagnostic, home: File, modules: []const File, w
     var hidden: u32 = 0;
     var showing = true;
     for (items) |d| {
-        if (d.severity == .@"error") {
-            showing = budget.* > 0;
-            if (showing) budget.* -= 1 else hidden += 1;
+        switch (d.severity) {
+            .@"error" => {
+                showing = budget.* > 0;
+                if (showing) budget.* -= 1 else hidden += 1;
+            },
+            .warning => showing = budget.* > 0,
+            .note => {},
         }
         if (!showing) continue;
         const tag = switch (d.severity) {
             .@"error" => "error",
+            .warning => "warning",
             .note => "  note",
         };
         const msg = if (d.message.len == 0) "(no message)" else d.message;
@@ -325,6 +335,35 @@ test "writeSome: a note in another module's file" {
         \\^
         \\
     , w.buffered());
+}
+
+test "writeSome: a warning prints, takes no budget, and is no error" {
+    var buf: [256]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    var budget: u32 = 1;
+    const items: []const Diagnostic = &.{
+        .{ .severity = .warning, .pos = 0, .message = "odd" },
+        .{ .severity = .note, .pos = 1, .message = "its note" },
+        .{ .severity = .@"error", .pos = 1, .message = "one" },
+        .{ .severity = .warning, .pos = 1, .message = "past the budget" },
+    };
+    const hidden = try writeSome(items, .{ .source = "ab", .path = "m.rig" }, &.{}, &w, &budget);
+    try std.testing.expectEqual(@as(u32, 0), hidden);
+    try std.testing.expectEqualStrings(
+        \\m.rig:1:1: warning: odd
+        \\ab
+        \\^
+        \\m.rig:1:2:   note: its note
+        \\ab
+        \\ ^
+        \\m.rig:1:2: error: one
+        \\ab
+        \\ ^
+        \\
+    , w.buffered());
+    try std.testing.expect(hasErrorsIn(items));
+    try std.testing.expect(!hasErrorsIn(items[0..2]));
+    try std.testing.expect(!hasTypeErrorsIn(items[0..2]));
 }
 
 /// `n` copies of `c`, for building long test strings.

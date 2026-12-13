@@ -146,7 +146,7 @@ cases = (file) ->
   i = 0
   while i < lines.length
     line = lines[i]
-    m = line.match(/^(code|fail|fix|test|bomb) "((?:[^"\\]|\\.)*)"(.*)$/)
+    m = line.match(/^(code|fail|fix|warn|test|bomb) "((?:[^"\\]|\\.)*)"(.*)$/)
     if m
       out.push(cur) if cur
       cur = { verb: m[1], name: m[2], line: i + 1, args: [], opts: {}, body: [], bodyLine: 0 }
@@ -865,6 +865,31 @@ checkFail = (c) ->
     throw Error.new("a hint does not compile: #{firstLine(h.out + h.err)}") unless h.code is 0
   checkFixesApply(c) if exactTexts().some((t) -> all.includes(t))
 
+# A `warn` case: `rig check` accepts it, and prints a warning holding
+# each text it gives, `"L:C: text"` to pin its place; `warnings: N`, that
+# many in all.
+checkWarn = (c) ->
+  throw Error.new('a `warn` case gives the text of a warning') if c.args.length is 0
+  r = run([rig, 'check', c.path], {}, 120)
+  all = r.out + r.err
+  throw Error.new(r.ended) unless r.code?
+  throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
+  throw Error.new("rejected (a warning fails no check): #{firstLine(all)}") unless r.code is 0
+  msgs = []
+  for l in all.split('\n')
+    m = l.match(/(\S+\.rig):(\d+):(\d+): warning: (.*)$/)
+    msgs.push({ at: bodyAt(c, m[1], Number(m[2]), Number(m[3])), text: m[4] }) if m
+  throw Error.new('no warning') if msgs.length is 0
+  for a in c.args
+    want = printed(a)
+    pin = null
+    m = want.match(/^(\d+:\d+): (.*)$/)
+    [pin, want] = [m[1], m[2]] if m
+    unless msgs.some((d) -> d.text.includes(want) and (not pin? or d.at is pin))
+      throw Error.new("no warning#{if pin? then ' at ' + pin else ''} contains \"#{want}\"; got: #{msgs[0].at}: #{msgs[0].text}")
+  if c.opts.warnings? and msgs.length isnt Number(c.opts.warnings)
+    throw Error.new("expected #{c.opts.warnings} warning(s), got #{msgs.length}")
+
 # The text that ends the error of each exact rule of the fix-it table, up
 # to its first placeholder (`rig check --fixes=rules`): a `fail` case
 # whose errors hold one has its exact fixes applied (`checkFixesApply`).
@@ -955,18 +980,23 @@ checkFix = (c) ->
   r = run([rig, 'check', '--fixes=json', c.path], {}, 120)
   throw Error.new(r.ended) unless r.code?
   throw Error.new("the compiler crashed: #{firstLine(r.out + r.err)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(r.err)
-  throw Error.new('accepted (a `fix` case holds an old spelling)') if r.code is 0
   d = JSON.parse(r.out)
-  got = [...d.fixes.map((f) -> "#{f.rule}: #{f.message}"), ...d.errors.map((e) -> e.message)]
-  unless d.fixes.length is 1 and d.errors.length is 0 and d.fixes[0].rule is c.name
+  # A warning's fix: the check accepts the program as it is.
+  carried = [...d.fixes, ...d.warnings.filter((w) -> w.rule?)]
+  warned = carried.length is 1 and carried[0].severity is 'warning'
+  throw Error.new('accepted (a `fix` case holds an old spelling)') if r.code is 0 and not warned
+  throw Error.new("rejected (a warning fails no check): #{firstLine(r.err)}") if r.code isnt 0 and warned
+  got = [...d.fixes.map((f) -> "#{f.rule}: #{f.message}"), ...d.errors.map((e) -> e.message), ...d.warnings.map((w) -> "#{w.rule ?? 'warning'}: #{w.message}")]
+  unless got.length is 1 and carried.length is 1 and carried[0].rule is c.name
     throw Error.new("expected one error, with the fix #{c.name}; got #{got.length}: #{got.join(' | ')}")
-  f = d.fixes[0]
+  f = carried[0]
   bytes = readFileSync(c.path)
   if f.kind is 'exact'
     throw Error.new('an exact fix makes no edit') if f.edits.length is 0
     # A word whose new spelling is a literal, `nil`, is not checked as it
-    # (`expr.renamedWord`); its case says so.
-    unresolved = String(c.opts.resolved) is 'false'
+    # (`expr.renamedWord`); its case says so. A warning stops no check,
+    # so its fix is never resolved.
+    unresolved = String(c.opts.resolved) is 'false' or warned
     throw Error.new('the check did not go on as the new spelling (an exact fix is resolved)') unless f.resolved or unresolved
     throw Error.new('the fix is resolved, where the case says it is not') if f.resolved and unresolved
     # The line the error is on starts at `at`; each edit before it moves
@@ -1001,6 +1031,7 @@ checkFix = (c) ->
       writeFileSync(fixed, kept)
       r = run([rig, 'check', fixed], {}, 120)
   throw Error.new("the program fixed does not check: #{firstLine(r.err + r.out)}") unless r.code is 0
+  throw Error.new("the program fixed still warns: #{firstLine(r.err)}") if warned and /: warning: /.test(r.err)
   return unless c.opts.prints?
   r = run([rig, 'run', fixed], { RIG_SANITIZE: '1', RIG_OUT_DIR: fixed + '.debug' }, Number(c.opts.timeout ?? 120))
   throw Error.new("the program fixed #{r.ended}") unless r.code?
@@ -1356,6 +1387,7 @@ perform = (task, ctx) ->
     switch c.verb
       when 'fail' then checkFail(c)
       when 'fix' then checkFix(c)
+      when 'warn' then checkWarn(c)
       when 'code' then checkCode(c)
       when 'torture' then checkTorture(c)
       when 'script' then checkScript(c)

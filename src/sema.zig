@@ -5154,6 +5154,14 @@ pub const SemContext = struct {
         return self.report(.note, self.span(node), fmt, args);
     }
 
+    /// A warning about `node`, reported at its span: printed as an error
+    /// is, it never fails the check. None is given in the standard
+    /// library, which no program's writer can change.
+    pub fn warnAt(self: *SemContext, node: Sexp, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        if (self.is_std) return;
+        return self.report(.warning, self.span(node), fmt, args);
+    }
+
     /// A note at `pos` in module `module`'s source (0, or this module's
     /// id, for this module): where another module's generic body applies
     /// an operation an instance made here does not support.
@@ -5172,7 +5180,7 @@ pub const SemContext = struct {
             at = .{ .start = home.start, .end = @max(home.start, home.end) };
         };
         const msg = try self.arena.allocator().print(fmt, args);
-        if (severity == .@"error") {
+        if (severity != .note) {
             const gop = try self.reported.getOrPut(self.allocator, .{ .pos = at.start, .message = std.hash.Wyhash.hash(0, msg) });
             if (gop.found_existing and gop.value_ptr.* < self.diagnostics.items.len) {
                 const d = self.diagnostics.items[gop.value_ptr.*];

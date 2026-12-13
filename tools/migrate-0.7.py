@@ -137,7 +137,7 @@ def bytes_of(text):
 # Verbs of a test file whose cases are checked and edited; `fail` and
 # `fix` cases hold old spellings on purpose.
 EDITED_VERBS = ("test", "bomb", "code")
-CASE_HEAD = re.compile(r'^(code|fail|fix|test|bomb) "((?:[^"\\]|\\.)*)"(.*)$')
+CASE_HEAD = re.compile(r'^(code|fail|fix|warn|test|bomb) "((?:[^"\\]|\\.)*)"(.*)$')
 FILE_HEAD = re.compile(r'^file "([^"]+)"(, hex)?\s*$')
 
 

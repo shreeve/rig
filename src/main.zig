@@ -110,7 +110,8 @@ const usage =
     \\                         instead (check), with no cap: each that
     \\                         carries a fix with its rule, its kind
     \\                         (exact or suggestion), and its edits as
-    \\                         byte ranges of its file
+    \\                         byte ranges of its file; warnings listed
+    \\                         apart, under `warnings`
     \\  --time                 Print the time each pass of the compiler
     \\                         takes, summed over the modules (check)
     \\  --release              Optimize (run, build, test) in Zig's safe
