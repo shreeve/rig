@@ -8055,8 +8055,11 @@ pub const Emitter = struct {
     fn emitMember(self: *Emitter, sexp: Sexp) Error!void {
         // `Duration.max`: a constant of a type, its method called.
         if (self.facts.node(.isTypeConstant, sexp)) {
+            // Inlined, its value is no compile-time one (`emitCallDirect`).
+            const inlined = self.facts.isInlinedConstant(sexp);
+            if (inlined) try self.w.writeAll(rt(.rt) ++ "(");
             try self.emitMemberNamed(sexp, self.srcText(ir.Member.name(sexp)));
-            return self.w.writeAll("()");
+            return self.w.writeAll(if (inlined) "())" else "()");
         }
         return self.emitMemberNamed(sexp, self.srcText(ir.Member.name(sexp)));
     }

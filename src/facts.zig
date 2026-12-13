@@ -464,6 +464,13 @@ pub const Facts = struct {
         return sema.builtinOwnerOf(f.c(), sym) != null;
     }
 
+    /// Whether the read of a type's constant (`Duration.max`) calls its
+    /// method inlined (`program.Table.inlined_calls`), as a call's
+    /// `rt_plain` says.
+    pub fn isInlinedConstant(f: Facts, member: Sexp) bool {
+        return member == .list and f.c().decides(.inlined_calls, member.list.id);
+    }
+
     /// Whether a task that makes this call first may take a dense stack
     /// (`program.Table.dense_calls`).
     pub fn isDenseCall(f: Facts, call: Sexp) bool {

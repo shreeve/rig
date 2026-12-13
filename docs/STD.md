@@ -2260,7 +2260,7 @@ sub main()!
 true
 false
 true
-Forged.tag 0
+crypto.Error.forged 0
 ```
 
 A low-order key fails rather than give a zero secret:
@@ -2277,7 +2277,7 @@ sub main()
 ```
 
 ```output
-KeyError.low_order
+crypto.Error.low_order
 ```
 
 ## std.sort

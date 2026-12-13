@@ -533,7 +533,8 @@ const Pass = struct {
             },
             .member => {
                 try self.mentions(module, ir.Member.object(e));
-                self.mentionMember(module, e);
+                // `Duration.max`, a constant of a type, calls its method.
+                if (!self.ctx(module).isTypeConstant(e)) self.mentionMember(module, e);
             },
             else => for (e.items()) |c| try self.mentions(module, c),
         }

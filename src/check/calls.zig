@@ -698,6 +698,8 @@ pub fn typeMember(self: *Checker, e: Sexp, nt: Checker.NamedType, field: []const
         if (m.is_constant) {
             try checkVisible(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, pos);
             try self.ctx.record(.type_constants, e, {});
+            // What the read calls, for inlining (`StdFormCheck.noteTarget`).
+            if (m.decl_pos < sema.imported_decl_pos) try self.ctx.record(.call_targets, e, .{ .function = .{ .module = if (nt.foreign) |fo| fo.module_id else self.ctx.module_id, .pos = m.decl_pos } });
             return self.ctx.types.get(try memberType(self, nt.foreign, m.ty)).function.returns;
         }
         // `Type.method` is a plain function value whose first
