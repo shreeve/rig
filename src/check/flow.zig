@@ -1279,9 +1279,12 @@ fn textLoop(self: *Checker, inner_source: Sexp, indexed: bool) Error!TypeId {
     const row = comptime fixits.byId("utf8.loop");
     const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(inner_source));
     const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = shown });
-    if (if (indexed) try byteLoop(self, shown) else null) |fix|
-        try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: walk its bytes by index, `for {s} in 0..{s}.len` with `{s} = {s}[{s}]`, or its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`", .{ fix.index, shown, fix.byte, shown, fix.index, shown, shown })
-    else if (indexed)
+    if (if (indexed) try byteLoop(self, shown) else null) |fix| {
+        if (std.mem.eql(u8, fix.byte, "_"))
+            try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: count its bytes, `for {s} in 0..{s}.len`", .{ fix.index, shown })
+        else
+            try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: walk its bytes by index, `for {s} in 0..{s}.len` with `{s} = {s}[{s}]`, or its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`", .{ fix.index, shown, fix.byte, shown, fix.index, shown, shown });
+    } else if (indexed)
         try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says})
     else
         // A String is not indexed: its `?String` view is.

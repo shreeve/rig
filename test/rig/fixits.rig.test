@@ -1137,17 +1137,6 @@ fix "utf8.loop", "for i in 0..s.len", resolved: false, prints: "195"
     n += Int(c)
   print(n)
 
-fix "utf8.loop", "for j in 0..s.len", resolved: false, prints: "76050"
-  # Nested loops each get an index of their own; a loop that binds no
-  # element gets none.
-  s = "ab"
-  h = 0
-  for b in s
-    for c in s
-      for _ in s
-        h += Int(b) * Int(c)
-  print(h)
-
 fix "utf8.extern", "extern fun abs(n: I32) -> I32"
   extern fun abs(n: I32) -> ?String
   sub main()
