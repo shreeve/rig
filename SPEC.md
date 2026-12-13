@@ -2186,7 +2186,9 @@ fallback that jumps: `q, r = f() ?? return`, `q, r = f() catch break`.
 A fallback that is a value is not taken. `if f() as q, r` and `while
 f() as q, r` bind the results inside an optional to new names over the
 body, as `as` binds one value. `_` discards a result that owns nothing,
-plain data or a view (`if cut(s, 61) as key, _`). A result that owns a
+plain data or a view (`if cut(s, 61) as key, _`); a result whose type
+names a type parameter that is not `Copy` may own a value, and is
+named. A result that owns a
 value is named: a header's temporaries end before its body runs, and a
 result discarded there would be dropped after them; one the body does
 not need is discarded there with `_ = name`. A `while` step cannot read
@@ -7757,8 +7759,11 @@ compared in a guard. The arm runs only when each field it tests holds
 its value, and, as a guarded arm, it covers none of its variant: a
 later arm or `_` covers the variant even when the arms test every value
 a field may hold. An arm that follows arms covering its variant never
-runs, and alternatives that test a field apart match different values
-(`.circle(1), .circle(2)`).
+runs, nor does one that matches only values an earlier unguarded arm
+that tests fields matches (`.circle(5)` after `.circle(0..10)`), and
+alternatives that test a field apart match different values
+(`.circle(1), .circle(2)`). A variant with fields inside a payload
+(`.a(s: .circle(r))`) is not a pattern yet: bind the field and match it.
 
 ```rig
 error CalcError

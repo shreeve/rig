@@ -148,3 +148,48 @@ fail "results value fallback", "several results are bound from a call that gives
 
   a, b = f() ?? 0
   print(a, b)
+
+fail "results as discard generic", "12:24: `as` binds a result that owns its value to a name, and this one is a `T`", "23:16: `as` binds a result that owns its value to a name, and this one is a `Pair[T]`", "24:18: `as` binds a result that owns its value to a name, and this one is a `T?`", errors: 3
+  # A part whose type names a type parameter may own a value in some
+  # instance: it is named, unless each parameter it names is `Copy`.
+
+  obj Pair[T]
+    x: T
+
+  fun pick[T](x: T, ok: Bool) -> (T, Int)?
+    return none if not ok
+    return x, 1
+
+  fun g[T](x: T) -> Int
+    if pick(<x, true) as _, n
+      return n
+    0
+
+  fun mk[T](x: T) -> (Pair[T], Int)?
+    return Pair(x: <x), 1
+
+  fun mo[T](x: T) -> (T?, Int)?
+    return <x, 2
+
+  fun h[T](x: T, y: T) -> Int
+    if mk(<x) as _, n
+      if mo(<y) as _, m
+        return n + m
+    0
+
+  print(g(String("a")), h(String("p"), String("q")))
+
+test "results as discard copy generic", "3"
+  fun pick[T: Copy](x: T) -> (T, Int)?
+    return x, 1
+
+  fun mo[T: Copy](x: T) -> (T?, Int)?
+    return x, 2
+
+  fun g[T: Copy](x: T) -> Int
+    if pick(x) as _, n
+      if mo(x) as _, m
+        return n + m
+    0
+
+  print(g(7))

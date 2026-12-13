@@ -1341,8 +1341,12 @@ pnest    = name
 
 psym     = SYMBOL_COLON name                        → (value_pattern (symbol 2))
 
+# A variant with fields parses here only to be rejected: nested
+# variant patterns come later.
 pvalue   = plit
          | "." name:name                            → (enum_lit)
+         | "." name:name "(" ")"                    → (variant_pattern)
+         | "." name:name "(" bindings:pbinds ![","] ")" → (variant_pattern)
          | lo:plit ".." hi:plit                     → (range_pattern)
          | lo:plit "..=" hi:plit                    → (range_pattern inclusive:inclusive)
 

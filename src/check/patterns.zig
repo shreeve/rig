@@ -136,8 +136,7 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
             while (it.next()) |k| try cov.guarded.put(self.ctx.allocator, k.*, {});
             var parts = guarded.parts.keyIterator();
             while (parts.next()) |k| try cov.guarded.put(self.ctx.allocator, k.*, {});
-            var tested_keys = guarded.tested.keyIterator();
-            while (tested_keys.next()) |k| try cov.guarded.put(self.ctx.allocator, k.*, {});
+            for (guarded.tested.items) |alt| try cov.guarded.put(self.ctx.allocator, alt.name, {});
         }
         if (viewed) |v| {
             if (pattern.isKind(.variant_pattern) or pattern.isKind(.alt_pattern)) {
@@ -712,7 +711,7 @@ pub fn notExhaustive(self: *Checker, cov: *const Checker.MatchCoverage, scrutine
                 try missing.print(a, "`{s}`", .{try cubeText(self, ty, f.name, uncoveredCube(parts.items, whole).?)});
                 continue;
             }
-            const why: []const u8 = if (cov.tested.contains(f.name)) " (its arm tests a field's value)" else if (cov.guarded.contains(f.name)) " (its arm has a guard)" else "";
+            const why: []const u8 = if (cov.testedVariant(f.name)) " (its arm tests a field's value)" else if (cov.guarded.contains(f.name)) " (its arm has a guard)" else "";
             try missing.print(a, "`.{s}`{s}", .{ f.name, why });
         }
         if (count > 4) try missing.print(a, ", and {d} more", .{count - 4});
@@ -1186,6 +1185,32 @@ fn valueMeets(self: *Checker, x: Sexp, y: Sexp) bool {
     return std.mem.eql(u8, tx, ty);
 }
 
+/// Whether every value tested alternative `inner` matches, `outer`, of
+/// the same variant, matches too: `outer` tests no field `inner` leaves
+/// open, holds each value `inner` tests there, and its optional fields'
+/// tests hold `inner`'s.
+fn testedHolds(self: *Checker, outer: Checker.ArmAlt, inner: Checker.ArmAlt) bool {
+    if (outer.cube) |oc| {
+        const ic = inner.cube orelse return false;
+        if (!cubeHolds(oc, ic)) return false;
+    }
+    if (outer.values.len != inner.values.len) return false;
+    for (outer.values, inner.values) |o, i| {
+        if (o == .nil) continue;
+        if (i == .nil or !valueWithin(self, i, o)) return false;
+    }
+    return true;
+}
+
+/// Whether payload value `inner` holds only values `outer` holds:
+/// integers and ranges by the values they hold, anything else by what
+/// it is written as (a string by its bytes).
+fn valueWithin(self: *Checker, inner: Sexp, outer: Sexp) bool {
+    if (valueSpan(self, inner)) |si| if (valueSpan(self, outer)) |so| return so[0] <= si[0] and si[1] <= so[1];
+    if (inner.isKind(.range_pattern) or outer.isKind(.range_pattern)) return false;
+    return valueMeets(self, inner, outer);
+}
+
 /// The integers payload value `v` holds, inclusive: one, or a range's.
 fn valueSpan(self: *Checker, v: Sexp) ?[2]Wide {
     if (v.isKind(.range_pattern)) {
@@ -1216,7 +1241,14 @@ fn recordTested(self: *Checker, name: []const u8, cube: ?Checker.Cube, pattern: 
         covered = cubeCovered(parts.items, whole);
     }
     if (covered) return self.err(pos, "this arm never runs: the arms before it cover every value of `{s}`", .{try ViewCheck.plainText(self, pattern)});
-    try cov.tested.put(self.ctx.allocator, name, {});
+    // An earlier arm that tests fields too may match every value this
+    // one does.
+    var at: ?*const Checker.MatchCoverage = cov;
+    while (at) |c| : (at = c.before) for (c.tested.items) |earlier| {
+        if (!std.mem.eql(u8, earlier.name, name) or !testedHolds(self, earlier, this)) continue;
+        return self.err(pos, "this arm never runs: `{s}` before it matches every value of `{s}`", .{ try ViewCheck.plainText(self, earlier.node), try ViewCheck.plainText(self, pattern) });
+    };
+    try cov.tested.append(self.ctx.allocator, this);
 }
 
 /// The pattern of cube `c` of variant `name`, or `.name` for the whole
@@ -1387,9 +1419,13 @@ fn payloadValuesOf(self: *Checker, pattern: Sexp, binds: []const Sexp, fields: [
 /// literal, an enum value, a symbol, or a range of the field's type,
 /// which is one a `match` takes; else reported.
 fn checkFieldValue(self: *Checker, value: Sexp, f: Field) Error!bool {
+    const shown = try ViewCheck.plainText(self, value);
+    if (value.isKind(.variant_pattern)) {
+        try self.errAt(value, "`{s}` matches the field `{s}` by a variant with fields, and nested variant patterns come later: bind the field, `{s}: v`, and match `v`", .{ shown, f.name, f.name });
+        return false;
+    }
     if (self.isPoison(f.ty)) return false;
     const ty = sema.unwrapViews(self.ctx, f.ty);
-    const shown = try ViewCheck.plainText(self, value);
     const ty_name = try self.tyName(f.ty);
     if (self.ctx.types.get(ty) == .optional) {
         try self.errAt(value, "`{s}` tests the field `{s}`, {s} `{s}`, which may be none: bind its value as `{s}: v?`, and compare it in a guard, `if v == {s}`", .{ shown, f.name, CompatCheck.article(ty_name), ty_name, f.name, shown });
@@ -1587,33 +1623,50 @@ pub fn patternHead(self: *Checker, pattern: Sexp) []const u8 {
 /// Variant pattern `pattern` written by name over `fields`: the
 /// positional bindings it holds field by field (`.rect(w, _)` is
 /// `.rect(:w)`, `.rect(h, w)` is `.rect(w: h, h: w)`) when `mapped`,
-/// else each field under its own name.
+/// else each field under its own name. A field a binding names keeps
+/// it, and the positional bindings beside such fill the others in
+/// order (`.rect(1, h: 2)` is `.rect(w: 1, h: 2)`).
 pub fn byNameText(self: *Checker, pattern: Sexp, fields: []const Field, mapped: bool) Error![]const u8 {
     const a = self.ctx.arena.allocator();
+    const bindings = ir.VariantPattern.bindings(pattern);
+    var named = false;
+    for (bindings) |b| {
+        if (b.isKind(.kwarg)) named = true;
+    }
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, patternHead(self, pattern));
     var n: usize = 0;
+    var next: usize = 0;
     for (fields, 0..) |f, i| {
-        const part = if (!mapped) try a.print(":{s}", .{f.name}) else blk: {
-            const b = ir.VariantPattern.bindings(pattern)[i];
-            if (b.isKind(.none_pattern)) break :blk try a.print("{s}: none", .{f.name});
-            if (b.isKind(.value_pattern)) break :blk try a.print("{s}: {s}", .{ f.name, try ViewCheck.plainText(self, ir.ValuePattern.value(b)) });
-            const some = b.isKind(.some_pattern);
-            const bound = self.text(if (some) ir.SomePattern.name(b) else b);
-            const q = if (some) "?" else "";
-            if (std.mem.eql(u8, bound, "_")) {
-                if (!some) continue;
-                break :blk try a.print("{s}: _?", .{f.name});
-            }
-            if (std.mem.eql(u8, bound, f.name)) break :blk try a.print(":{s}{s}", .{ f.name, q });
-            break :blk try a.print("{s}: {s}{s}", .{ f.name, bound, q });
-        };
+        const by_name = for (bindings) |b| {
+            if (b.isKind(.kwarg) and std.mem.eql(u8, self.text(ir.Kwarg.name(b)), f.name)) break b;
+        } else null;
+        const part = if (by_name) |b| CallCheck.sourceText(self, b) else if (mapped) (try positionalPart(self, bindings[i], f) orelse continue) else if (named) blk: {
+            while (next < bindings.len and bindings[next].isKind(.kwarg)) next += 1;
+            if (next == bindings.len) continue;
+            next += 1;
+            break :blk try positionalPart(self, bindings[next - 1], f) orelse continue;
+        } else try a.print(":{s}", .{f.name});
         try out.appendSlice(a, if (n == 0) "(" else ", ");
         try out.appendSlice(a, part);
         n += 1;
     }
     if (n > 0) try out.append(a, ')');
     return out.items;
+}
+
+/// Positional binding `b` written by the name of field `f` it binds;
+/// null for `_`, which binds it to nothing.
+fn positionalPart(self: *Checker, b: Sexp, f: Field) Error!?[]const u8 {
+    const a = self.ctx.arena.allocator();
+    if (b.isKind(.none_pattern)) return try a.print("{s}: none", .{f.name});
+    if (b.isKind(.value_pattern)) return try a.print("{s}: {s}", .{ f.name, try ViewCheck.plainText(self, ir.ValuePattern.value(b)) });
+    const some = b.isKind(.some_pattern);
+    const bound = self.text(if (some) ir.SomePattern.name(b) else b);
+    const q = if (some) "?" else "";
+    if (std.mem.eql(u8, bound, "_")) return if (some) try a.print("{s}: _?", .{f.name}) else null;
+    if (std.mem.eql(u8, bound, f.name)) return try a.print(":{s}{s}", .{ f.name, q });
+    return try a.print("{s}: {s}{s}", .{ f.name, bound, q });
 }
 
 /// Whether variant pattern `pattern` binds and tests nothing: no

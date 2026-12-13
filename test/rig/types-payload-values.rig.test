@@ -236,7 +236,7 @@ fail "payload value never runs", "8:4: this arm never runs: the arms before it c
     .a(n: 1) => pass
     .b => pass
 
-fail "payload value alternatives overlap", "9:13: this alternative matches values an earlier one does: `.a(n: 1)` and `.a` match some of the same values", "10:14: this alternative matches values an earlier one does: `.a(n: 3)` and `.a(n: 3)`", "11:18: this alternative matches values an earlier one does: `.a(n: 4..10)` and `.a(n: 5)`", "12:16: this alternative matches values an earlier one does: `.a(s: \"x\")` and `.a(s: 'x')`", errors: 4
+fail "payload value alternatives overlap", "9:14: this alternative matches values an earlier one does: `.a(n: 30)` and `.a` match some of the same values", "10:14: this alternative matches values an earlier one does: `.a(n: 3)` and `.a(n: 3)`", "11:18: this alternative matches values an earlier one does: `.a(n: 4..10)` and `.a(n: 5)`", "12:16: this alternative matches values an earlier one does: `.a(s: \"x\")` and `.a(s: 'x')`", errors: 4
   enum E
     a(n: Int, s: String)
     b
@@ -244,8 +244,8 @@ fail "payload value alternatives overlap", "9:13: this alternative matches value
   e = E.b
   match e
     .a(n: 1), .a(n: 2) => pass
-    .a(n: 1, s: "x"), .a(n: 1, s: "y") => pass
-    .a(n: 1), .a => pass
+    .a(n: 7, s: "x"), .a(n: 7, s: "y") => pass
+    .a(n: 30), .a => pass
     .a(n: 3), .a(n: 3) => pass
     .a(n: 4..10), .a(n: 5) => pass
     .a(s: "x"), .a(s: 'x') => pass
@@ -300,3 +300,55 @@ fail "payload value symbol by position", "8:9: no field `red` on variant `tag`",
 
   match T.tag(kind: :red)
     .tag(:red) => pass
+
+fail "payload value repeats a tested arm", "12:6: this arm never runs: `.a(u: 1)` before it matches every value of `.a(u: 1)`", "14:6: this arm never runs: `.a(u: 0..10)` before it matches every value of `.a(u: 5)`", "15:6: this arm never runs: `.a(u: 1)` before it matches every value of `.a(u: 1, i: 2)`", errors: 3
+  # An arm that matches only values an earlier unguarded arm that tests
+  # fields matches never runs, as a repeated literal never does; one
+  # after a guarded arm may.
+
+  enum E
+    a(u: U8, i: I8)
+    b
+
+  sub g(e: E)
+    match e
+      .a(u: 1) => pass
+      .a(u: 1) => pass
+      .a(u: 0..10) => pass
+      .a(u: 5) => pass
+      .a(u: 1, i: 2) => pass
+      .a(u: 20) if true => pass
+      .a(u: 20) => pass
+      .a(u: 10..20) => pass
+      _ => pass
+
+  g(.b)
+
+fail "payload value by position beside a name", "7:6: `rect` has 2 fields; bind them by name: `.rect(w: 1, h: 2)`", "8:6: `rect` has 2 fields; bind them by name: `.rect(:w, h: tall)`"
+  enum Shape
+    rect(w: Int, h: Int)
+    dot
+
+  sub f(s: Shape)
+    match s
+      .rect(1, h: 2) => pass
+      .rect(w, h: tall) => pass
+      _ => pass
+
+  f(.dot)
+
+fail "payload value nested variant", "12:9: `.circle(r: 1)` matches the field `s` by a variant with fields, and nested variant patterns come later: bind the field, `s: v`, and match `v`", errors: 1
+  # A bare variant tests the field's variant; one with fields comes later.
+
+  enum Shape
+    circle(r: Int)
+    dot
+
+  enum E
+    a(s: Shape)
+    b
+
+  match E.b
+    .a(s: .circle(r: 1)) => pass
+    .a(s: .dot) => pass
+    _ => pass
