@@ -1,9 +1,8 @@
 # tools/migrate-0.7.py: the fix loop applies every exact fix of `rig
 # check --fixes=json` and checks again until nothing is left to apply; a
 # suggestion is a MANUAL line; a `# migrate: keep` line is left; the
-# once-steps (the loop swap, run here by name) rewrite code only, and
-# each file once, by the ledger, `migrate-0.7.ledger`; a dry run changes
-# nothing.
+# once-steps (the loop swap) rewrite code only, and each file once, by
+# the ledger, `migrate-0.7.ledger`; a dry run changes nothing.
 source "$ROOT/test/cli/_lib.sh"
 
 # The fixtures live under the suite's work folder, inside Rig's own
@@ -11,8 +10,13 @@ source "$ROOT/test/cli/_lib.sh"
 # would land at its top.
 export GIT_CEILING_DIRECTORIES=$(pwd -P)
 unset GIT_DIR GIT_WORK_TREE
+# Rig's own ledger, which no fixture may change.
+ledger_before=$(cat "$ROOT/migrate-0.7.ledger" 2>/dev/null)
 
 mig() { python3 "$ROOT/tools/migrate-0.7.py" --rig "$RIG" "$@"; }
+# The fix loop alone, for the fixtures in no git repository, where the
+# once-steps would need a --ledger.
+fixes() { mig --once-steps=off "$@"; }
 
 # ---- the fix loop over a tree: a directory module, its `_test.rig`
 # file among its files, and a program whose imported file is fixed in
@@ -53,7 +57,7 @@ sub main()
 RIG
 cp -R tree before
 
-out=$(mig tree 2>err.txt)
+out=$(fixes tree 2>err.txt)
 expect_rc $? 0 "a dry run of a tree it can fix"
 expect_has "$out" "-  math.PI / 2.0" "the dry run's diff"
 expect_has "$out" "+  math.pi / 2.0" "the dry run's diff"
@@ -61,7 +65,7 @@ diff -r before tree >/dev/null || fail "a dry run changed the tree: $(diff -r be
 [[ ! -e tree/migrate-0.7.ledger ]] || fail "a dry run wrote a ledger"
 expect_has "$(cat err.txt)" "5 files would change" "the dry run's count"
 
-out=$(mig --apply tree 2>err.txt)
+out=$(fixes --apply tree 2>err.txt)
 expect_rc $? 0 "--apply on a tree it can fix: $(cat err.txt)"
 expect_has "$out" "tree/app/a.rig:4: PI -> pi (math.PI)" "an edit in a directory module"
 expect_has "$out" "tree/app/a_test.rig:4: PI -> pi (math.PI)" "an edit in a directory module's test file"
@@ -74,7 +78,7 @@ out=$("$RIG" check tree/main.rig 2>&1) || fail "the migrated program does not ch
 
 # A second run changes nothing.
 cp -R tree again
-out=$(mig --apply tree 2>err.txt)
+out=$(fixes --apply tree 2>err.txt)
 expect_rc $? 0 "a second run"
 expect_eq "$out" "" "a second run prints nothing"
 diff -r again tree >/dev/null || fail "a second run changed the tree"
@@ -91,7 +95,7 @@ sub main()
   print(math.PI)  # migrate: keep
   print(math.E)
 RIG
-out=$(mig --apply manual 2>/dev/null)
+out=$(fixes --apply manual 2>/dev/null)
 expect_rc $? 1 "a run that leaves a suggestion"
 expect_has "$out" "MANUAL manual/main.rig:5: " "the suggestion"
 expect_has "$out" "KEPT manual/main.rig:6: no member \`PI\`" "the kept line"
@@ -103,7 +107,7 @@ expect_eq "$(sed -n 5,7p manual/main.rig)" '  print(text.trim(" a "))
 # An error with no fix is listed, and fails the run.
 mkdir -p broken
 printf 'sub main()\n  print(nope)\n' >broken/main.rig
-out=$(mig --apply broken 2>/dev/null)
+out=$(fixes --apply broken 2>/dev/null)
 expect_rc $? 1 "a run that leaves an error"
 expect_has "$out" "ERROR broken/main.rig:2: " "the error"
 
@@ -111,7 +115,7 @@ expect_has "$out" "ERROR broken/main.rig:2: " "the error"
 mkdir -p bytes
 printf 'use std.math\r\n\r\nsub main()\r\n  print("h\xc3\xa9llo \xe2\x9c\x93", math.PI)\r\n' >bytes/crlf.rig
 printf 'use std.math\n\nsub main()\n  s = "\xe2\x9c\x93\xe2\x9c\x93"\n  print(s, math.PI, math.E)\n' >bytes/utf8.rig
-mig --apply bytes >/dev/null 2>&1 || fail "CRLF and UTF-8 files"
+fixes --apply bytes >/dev/null 2>&1 || fail "CRLF and UTF-8 files"
 expect_eq "$(od -An -c bytes/crlf.rig | tr -s ' ' | tr -d '\n')" "$(printf 'use std.math\r\n\r\nsub main()\r\n  print("h\xc3\xa9llo \xe2\x9c\x93", math.pi)\r\n' | od -An -c | tr -s ' ' | tr -d '\n')" "a CRLF file with UTF-8 before the fix"
 expect_eq "$(sed -n 5p bytes/utf8.rig)" "  print(s, math.pi, math.e)" "a UTF-8 file"
 
@@ -155,7 +159,7 @@ sub main()
 no member `PI`
 ```
 MD
-out=$(mig --apply units 2>err.txt)
+out=$(fixes --apply units 2>err.txt)
 expect_rc $? 0 "test and Markdown files: $out $(cat err.txt)"
 expect_eq "$(sed -n 4p units/m.rig.test)" "  Float(Int(math.pi * 100000.0)) / 100000.0" "a test case's last line, printed"
 expect_eq "$(sed -n 7p units/m.rig.test)" "  print(math.PI)" "a fail case"
@@ -177,7 +181,7 @@ test "one", "1"
   print(1)
 RIG
 printf '# a\xe2\x80\xaeb\nsub main()\n  print(1)\n' >unused/c.rig
-out=$(mig --apply unused 2>/dev/null)
+out=$(fixes --apply unused 2>/dev/null)
 expect_rc $? 1 "a run that leaves a hidden character in a comment"
 expect_has "$out" "unused/main.rig:2: use std.text" "the unused use deleted"
 expect_has "$out" "(use.unused)" "its rule"
@@ -206,7 +210,7 @@ PY
 printf 'use std.text # for later\nuse std.math\n\nsub main()\n  print(math.gcd(4, 6))\n' >lastuses/c.rig
 printf 'sub main()\n  print("a\\\xe2\x80\x8bb")\n' >lastuses/b.rig
 cp lastuses/b.rig b.orig
-out=$(mig --apply lastuses 2>/dev/null)
+out=$(fixes --apply lastuses 2>/dev/null)
 expect_has "$out" "lastuses/main.rig:4: use std.text ->  (use.unused)" "the first use's report line"
 expect_has "$out" "lastuses/main.rig:5: use std.os ->  (use.unused)" "the last use's report line"
 expect_eq "$(cat lastuses/main.rig)" 'sub main()
@@ -241,7 +245,7 @@ PY
 chmod +x fake-rig
 mkdir -p overlap
 printf 'aba\n' >overlap/o.rig
-out=$(python3 "$ROOT/tools/migrate-0.7.py" --rig "$PWD/fake-rig" --apply overlap 2>/dev/null)
+out=$(python3 "$ROOT/tools/migrate-0.7.py" --rig "$PWD/fake-rig" --once-steps=off --apply overlap 2>/dev/null)
 expect_rc $? 0 "overlapping edits: $out"
 expect_eq "$out" "overlap/o.rig:1: ba -> b (fake.b)
 overlap/o.rig:1: ab -> X (fake.X)" "the overlapping edit waits a round"
@@ -250,7 +254,7 @@ expect_eq "$(cat overlap/o.rig)" "X" "both rules applied"
 # Fixes that never end stop after 10 rounds, and fail the run.
 mkdir -p endless
 printf 'a\n' >endless/loop.rig
-out=$(python3 "$ROOT/tools/migrate-0.7.py" --rig "$PWD/fake-rig" --apply endless 2>&1)
+out=$(python3 "$ROOT/tools/migrate-0.7.py" --rig "$PWD/fake-rig" --once-steps=off --apply endless 2>&1)
 expect_rc $? 1 "fixes that never end"
 expect_has "$out" "fixes still to make after 10 rounds" "fixes that never end"
 expect_eq "$(tr -d '\n' <endless/loop.rig | wc -c | tr -d ' ')" "1024" "ten rounds, each doubling the file"
@@ -508,12 +512,97 @@ expect_eq "$(sed -n 2p nogit/a.rig)" "  for i, x in [1]" "swapped with --ledger"
 grep -q ' a.rig$' nogit/migrate-0.7.ledger || fail "no row in the --ledger"
 [[ ! -e nogit/migrate-0.7.ledger.lock ]] || fail "a lock left beside the --ledger"
 
-# The step is not run unless named while 0.7 does not read `for i, x`.
+# The step runs by default, and `--once-steps=off` runs none.
 mkdir -p unnamed
+( cd unnamed && git init -q . )
 printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >unnamed/main.rig
-mig --apply unnamed >/dev/null 2>&1
-expect_eq "$(sed -n 2p unnamed/main.rig)" "  for x, i in [1]" "the swap is off by default"
+mig --apply --once-steps=off unnamed >/dev/null 2>&1
+expect_eq "$(sed -n 2p unnamed/main.rig)" "  for x, i in [1]" "--once-steps=off swaps nothing"
 [[ ! -e unnamed/migrate-0.7.ledger ]] || fail "a run with no once-step wrote a ledger"
+mig --apply unnamed >/dev/null 2>&1 || fail "the swap by default"
+expect_eq "$(sed -n 2p unnamed/main.rig)" "  for i, x in [1]" "the swap is on by default"
+
+# ---- the loops of 0.6 as 0.7 reads them: the swap, then the fix loop.
+# A `zip`'s two names keep their order; a last `.enumerate()` is dropped,
+# so `for x, i in xs.enumerate()` counts as it did; a Map's or a Set's
+# `items()` is the table itself; one name stays one.
+mkdir -p old
+( cd old && git init -q . )
+cat >old/main.rig <<'RIG'
+sub main()
+  xs = List[Int]([3, 1, 4])
+  ys = [10, 20]
+  for x, i in xs
+    print(i, x)
+  for x, y in xs.zip(ys)
+    print(x, y)
+  for x, i in xs.filter(|v| v > 1).enumerate()
+    print(i, x)
+  for x, i in xs.filter(
+      |v| v > 1).zip(ys)
+    print(x, i)
+  m = Map[String, Int]()
+  !m.put(String("a"), 1)
+  for e in ?m.items()
+    print(e.key, e.value)
+  s = Set[Int]()
+  !s.add(7)
+  for k in ?s.items()
+    print(k)
+RIG
+out=$(mig --apply old 2>err.txt)
+expect_rc $? 1 "the loops of 0.6, two zip loops MANUAL: $out $(cat err.txt)"
+expect_has "$out" "MANUAL old/main.rig:6: for x, y in (loops)" "a zip loop is MANUAL"
+expect_has "$out" "old/main.rig:4: for x, i in -> for i, x in (loops)" "an index loop swapped"
+expect_has "$out" "(loop.enumerate)" "a last enumerate dropped"
+expect_has "$out" "(loop.items)" "a Map's items() dropped"
+expect_eq "$(sed -n 4p old/main.rig)" "  for i, x in xs" "an index loop"
+expect_eq "$(sed -n 6p old/main.rig)" "  for x, y in xs.zip(ys)" "a zip loop left"
+expect_eq "$(sed -n 8p old/main.rig)" "  for i, x in xs.filter(|v| v > 1)" "an enumerate loop"
+expect_eq "$(sed -n 10p old/main.rig)" "  for x, i in xs.filter(" "a zip loop over several lines left"
+expect_eq "$(sed -n 15p old/main.rig)" "  for e in m" "a Map's items()"
+expect_eq "$(sed -n 19p old/main.rig)" "  for k in s" "a Set's items()"
+expect_eq "$("$RIG" run old/main.rig 2>&1)" "0 3
+1 1
+2 4
+3 10
+1 20
+0 3
+1 4
+3 10
+4 20
+a 1
+7" "the migrated loops run as the old ones did"
+
+# ---- a `zip` anywhere in a loop's source, in parentheses or not:
+# left as it is, MANUAL. A file the ledger has not seen gets no loop
+# fix: dropping its `.enumerate()` would read 0.6's order as 0.7's.
+mkdir -p zp/a zp/b
+( cd zp && git init -q . )
+cat >zp/a/main.rig <<'RIG'
+sub main()
+  xs = [1, 2]
+  ys = [10, 20]
+  for a, b in (xs.zip(ys))
+    print(a, b)
+  for x, y in xs.zip(ys)
+    print(x, y)
+RIG
+out=$(mig --apply zp 2>/dev/null)
+expect_rc $? 1 "a zip loop is MANUAL"
+expect_has "$out" "MANUAL zp/a/main.rig:4: for a, b in (loops): left as it is" "a zip in parentheses"
+expect_has "$out" "MANUAL zp/a/main.rig:6: for x, y in (loops)" "a zip loop"
+expect_eq "$(sed -n 4p zp/a/main.rig)" "  for a, b in (xs.zip(ys))" "a zip in parentheses left"
+cat >zp/b/main.rig <<'RIG'
+sub main()
+  xs = [5, 6]
+  for x, i in xs.enumerate()
+    print(i, x)
+RIG
+out=$(mig --apply zp 2>/dev/null)
+expect_has "$out" "UNSEEN zp/b/main.rig:3" "a new file is UNSEEN"
+expect_has "$out" "not made: this file's loops were not swapped" "no loop fix in an UNSEEN file"
+expect_eq "$(sed -n 3p zp/b/main.rig)" "  for x, i in xs.enumerate()" "an UNSEEN file's enumerate kept"
 
 out=$(mig --once-steps=nope unnamed 2>&1)
 expect_rc $? 2 "an unknown step"
@@ -543,12 +632,12 @@ sub main()
   show[k * Y]()
   print(x, q, r, a.len)
 RIG
-mig --apply bang >out.txt 2>&1 || fail "the =! forms: $(cat out.txt)"
+fixes --apply bang >out.txt 2>&1 || fail "the =! forms: $(cat out.txt)"
 expect_eq "$(grep -c '=!' bang/main.rig)" "0" "every =! fixed: $(cat bang/main.rig)"
 expect_has "$(cat bang/main.rig)" "pub Y: Int = 5" "a pub constant"
 expect_has "$(cat bang/main.rig)" "  new x = x + 1" "a new binding"
 expect_has "$(cat bang/main.rig)" "  q, r = two()" "results"
 "$RIG" check bang/main.rig >err.txt 2>&1 || fail "the fixed =! forms check: $(cat err.txt)"
 
-[[ ! -e $ROOT/migrate-0.7.ledger ]] || fail "a ledger landed in Rig's checkout"
+[[ "$(cat "$ROOT/migrate-0.7.ledger" 2>/dev/null)" == "$ledger_before" ]] || fail "a fixture changed Rig's own ledger"
 exit 0

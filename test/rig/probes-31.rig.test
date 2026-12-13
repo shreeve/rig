@@ -1692,7 +1692,7 @@ test "review-step45-e06 arrayiter indexed", '''
 '''
   # indexed consuming loop over array of owners with break
   a = [String("a"), String("b"), String("c")]
-  for x, i in <a
+  for i, x in <a
     print(i, x)
     if i == 1
       break
@@ -1775,7 +1775,7 @@ test "review-step45-e12 arrayiter vec elems", "2"
   # consuming loop over an array of List[Text], moving some into an outer List, break midway
   a = [List[String](), List[String](), List[String]()]
   keep: List[List[String]] = List()
-  for v, i in <a
+  for i, v in <a
     if i == 2
       break
     !keep.push(<v)

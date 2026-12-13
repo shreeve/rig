@@ -1,0 +1,340 @@
+# Format specs in a template's slots (SPEC "Format specs"):
+# `{x:[[fill]align][+][0][width][.precision][type]}`, checked against
+# the slot's type when the program compiles.
+
+# ---- integers ---------------------------------------------------------------
+
+test "an integer padded to a width, right by default", '''
+  [      42]
+  [42      ]
+  [   42   ]
+  [***42***]
+  [42]
+'''
+  n = 42
+  print(`[{n:8}]`)
+  print(`[{n:<8}]`)
+  print(`[{n:^8}]`)
+  print(`[{n:*^8}]`)
+  print(`[{n:>1}]`)
+
+test "an integer's sign and zero padding", '''
+  +5 -5 +0
+  -0000042 +0000042 00000042
+  -42 0000
+'''
+  a = 5
+  b = -5
+  z = 0
+  n = -42
+  m = 42
+  print(`{a:+} {b:+} {z:+}`)
+  print(`{n:08} {m:+08} {m:08}`)
+  print(`{n:02} {z:04}`)
+
+test "an integer in another base", '''
+  ff FF -ff 377 11111111
+  00000101 0x00ff
+  -8000000000000000 7fffffffffffffff
+'''
+  n = 255
+  neg = -255
+  five = 5
+  print(`{n:x} {n:X} {neg:x} {n:o} {n:b}`)
+  print(`{five:08b} 0x{n:04x}`)
+  lo = Int.min
+  hi = Int.max
+  print(`{lo:x} {hi:x}`)
+
+test "integers of every width take a spec", "ff 18446744073709551615 -80 ffffffffffffffff"
+  b = U8(255)
+  u = U64.max
+  i = I8.min
+  print(`{b:x} {u} {i:x} {u:x}`)
+
+test "a width the program gives", '''
+  [   7]
+  [7     ]
+  [0007]
+'''
+  n = 7
+  w = 4
+  print(`[{n:>{w}}]`)
+  print(`[{n:<{w + 2}}]`)
+  print(`[{n:0{w}}]`)
+
+# ---- floats -----------------------------------------------------------------
+
+test "a Float's precision rounds its exact value, ties to even", '''
+  3.14 2.67 0.12 2
+  -0.00 0.000
+  0.10000000000000000555
+'''
+  pi = 3.14159
+  a = 2.675
+  b = 0.125
+  c = 2.5
+  print(`{pi:.2} {a:.2} {b:.2} {c:.0}`)
+  d = -0.001
+  e = 0.0000001
+  print(`{d:.2} {e:.3}`)
+  f = 0.1
+  print(`{f:.20}`)
+
+test "a Float padded, signed, and zero padded", '''
+  [  123456.789]
+  [-0003.14]
+  [+3.1]
+  [     1.5]
+  [1.5     ]
+  [   3.142]
+'''
+  big = 123456.789
+  neg = -3.14159
+  pi = 3.14159
+  x = 1.5
+  print(`[{big:12.3}]`)
+  print(`[{neg:08.2}]`)
+  print(`[{pi:+.1}]`)
+  print(`[{x:8}]`)
+  print(`[{x:<8}]`)
+  print(`[{pi:>8.3}]`)
+
+test "a Float with an exponent", "1.2345e3 1.23e3 1e300 1.000e300 2.5e-7"
+  x = 1234.5
+  y = 1e300
+  z = 0.00000025
+  print(`{x:e} {x:.2e} {y:e} {y:.3e} {z:e}`)
+
+test "a NaN and the infinities under a spec", "[  nan] [ -inf] [+inf] [nan] [inf  ]"
+  zero = 0.0
+  n = zero / zero
+  i = 1.0 / zero
+  m = -i
+  print(`[{n:5.2}] [{m:05}] [{i:+}] [{n:+}] [{i:<5}]`)
+
+test "a precision and a width the program gives", '''
+  [  3.1416]
+  [3.1]
+'''
+  pi = 3.14159265
+  w = 8
+  p = 4
+  print(`[{pi:>{w}.{p}}]`)
+  print(`[{pi:.{p - 3}}]`)
+
+test "a precision past the exact digits writes zeros", "1.50000000000000000000000000000000000000000000000000"
+  x = 1.5
+  print(`{x:.50}`)
+
+test "an F32 takes a precision", "0.10 1.0e-1"
+  f = F32(0.1)
+  print(`{f:.2} {f:.1e}`)
+
+# ---- text and other values --------------------------------------------------
+
+test "text padded to a width", '''
+  [ab      ]
+  [      ab]
+  [   ab   ]
+  [--ab---]
+  [abcdefgh]
+'''
+  s = "ab"
+  long = "abcdefgh"
+  print(`[{s:8}]`)
+  print(`[{s:>8}]`)
+  print(`[{s:^8}]`)
+  print(`[{s:-^7}]`)
+  print(`[{long:4}]`)
+
+test "a width counts characters, not bytes or columns", '''
+  [   é]
+  [  日本]
+  [👍🏽   ]
+  [·····x]
+'''
+  e = "e\u{301}"
+  jp = "日本"
+  thumb = "👍🏽"
+  x = "x"
+  print(`[{e:>4}]`)
+  print(`[{jp:>4}]`)
+  print(`[{thumb:<4}]`)
+  print(`[{x:·>6}]`)
+
+test "a String, a Bool, an enum, and an optional padded", '''
+  [hi   ] [ true] [.red  ] [none  ] [3     ]
+'''
+  enum Color
+    red
+    green
+  s = String("hi")
+  b = true
+  c = Color.red
+  o: Int? = none
+  t: Int? = 3
+  print(`[{s:5}] [{b:>5}] [{c:6}] [{o:6}] [{t:6}]`)
+
+test "a show slot takes a spec", '''
+  n =       42 s = "ab"     x = 3.14
+'''
+  n = 42
+  s = "ab"
+  x = 3.14159
+  print(`{=n:8} {=s:<8} {=x:.2}`)
+
+test "a spec where a String is made", "[  42|ab  ]"
+  n = 42
+  s = "ab"
+  t: String = `[{n:4}|{s:<4}]`
+  print(t)
+
+test "a spec in String(...) and add", "0x2a, 0x2a"
+  n = 42
+  t = String(`0x{n:x}`)
+  !t.add(", ", `0x{n:x}`)
+  print(t)
+
+test "a symbol in a slot is no spec", ":a"
+  o: Symbol? = none
+  print(`{o ?? :a}`)
+
+test "a spec's part may hold brackets and calls", "[    5]"
+  ws = [5, 2]
+  n = 5
+  print(`[{n:>{ws[0]}}]`)
+
+bomb "a negative width the program gives panics", "a slot's width is negative: -1"
+  n = 5
+  w = -1
+  print(`{n:>{w}}`)
+
+bomb "a negative precision the program gives panics", "a slot's precision is negative: -2"
+  x = 1.5
+  p = -2
+  print(`{x:.{p}}`)
+
+# ---- what is rejected -------------------------------------------------------
+
+fail "a precision on text", "`{s:.3}`: a `Static` takes a fill, an align, and a width"
+  s = "abc"
+  print(`{s:.3}`)
+
+fail "a sign on text", "`{s:+}`: a `String` takes a fill, an align, and a width"
+  s = String("abc")
+  print(`{s:+}`)
+
+fail "zero padding on text", "a sign, `0`, a precision, and a type are a number's"
+  s = "abc"
+  print(`{s:08}`)
+
+fail "a base on a Bool", "a sign, `0`, a precision, and a type are a number's"
+  b = true
+  print(`{b:x}`)
+
+fail "a precision on an integer", "`{n:.2}`: `Int` is an integer, which takes a fill, an align, a width, `+`, `0`, and a base"
+  n = 5
+  print(`{n:.2}`)
+
+fail "an exponent on an integer", "a precision and `e` are a Float's"
+  n = 5
+  print(`{n:e}`)
+
+fail "a base on a Float", "`{x:x}`: `Float` is a Float, which takes"
+  x = 1.5
+  print(`{x:x}`)
+
+fail "an unknown type letter", "2:11: a format spec has no place for this character; a spec is `[[fill]align][+][0][width][.precision][type]`"
+  n = 5
+  print(`{n:d}`)
+
+fail "an empty spec", "an empty format spec; a spec is"
+  n = 5
+  print(`{n:}`)
+
+fail "an align with no width", "`{n:>}`: an align pads to a width, as `{n:>8}`"
+  n = 5
+  print(`{n:>}`)
+
+fail "zero padding and an align", "`0` pads a number with zeros after its sign, so it takes no align"
+  n = 5
+  print(`{n:<08}`)
+
+fail "a width with a leading zero", "a width has no leading zero"
+  n = 5
+  print(`{n:008}`)
+
+fail "a point with no precision", "a `.` in a format spec takes a precision after it"
+  x = 1.5
+  print(`{x:8.}`)
+
+fail "a width written too large", "a width or precision written in digits is at most 1048576"
+  x = 1.5
+  print(`{x:99999999}`)
+
+fail "a width the program gives is an Int", "expected `Int`"
+  n = 5
+  w = "4"
+  print(`{n:>{w}}`)
+
+fail "a precision the program gives is an Int", "expected `Int`"
+  x = 1.5
+  p = 1.5
+  print(`{x:.{p}}`)
+
+fail "two widths", "a format spec has no place for this character"
+  n = 5
+  w = 2
+  print(`{n:{w}{w}}`)
+
+fail "a spec runs to its slot's end on its line", "a slot ends on its template's line"
+  n = 5
+  print(`{n:>8
+
+fail "a colon in a spec's part", "a run-time part of a format spec, `{w}` in `{x:>{w}}`, is a width or a precision"
+  n = 5
+  w = 2
+  print(`{n:>{w:2}}`)
+
+# Review fixes: a fill is one character, a grapheme; a brace is no fill;
+# a width of 0; a run-time size past the cap; and the format_int fix in
+# the places a template does not stand for a String.
+
+test "a fill is one character, a grapheme", "[éééada] [ada👍🏽👍🏽]"
+  s = "ada"
+  print(`[{s:é>6}] [{s:👍🏽<5}]`)
+
+fail "a brace is no fill", "a brace is no fill: a format spec's braces are its slot's end and its run-time parts, and a spec takes no escapes"
+  s = "ada"
+  print(`{s:{>6}`)
+
+fail "a width of 0", "a width of 0 pads nothing"
+  n = 5
+  print(`{n:0}`)
+
+bomb "a width the program gives past the cap panics", "a slot's width is past 1048576: 2000000"
+  n = 5
+  w = 2000000
+  print(`{n:>{w}}`)
+
+fix "text.format_int", "print(`x{n:x}y`)", resolved: false, prints: "xffy"
+  use std.text
+  n = text.parse_int("255")!
+  print(`x{text.format_int(n, base: 16)}y`)
+
+fix "text.format_int", "print(String(`{n}`) == \"255\")", resolved: false, prints: "true"
+  use std.text
+  n = text.parse_int("255")!
+  print(text.format_int(n) == "255")
+
+fix "text.format_int", "e = String(`{n:o}`) if n > 0 else String(\"neg\")", resolved: false, prints: "377"
+  use std.text
+  n = text.parse_int("255")!
+  e = text.format_int(n, base: 8) if n > 0 else String("neg")
+  print(e)
+
+fix "text.format_int", "print(\"0x\", `{n ?? 0:X}`)", resolved: false, prints: "0x FF"
+  use std.text
+  n: Int? = text.parse_int("255") catch none
+  print("0x", text.format_int(n ?? 0, base: 16, upper: true))

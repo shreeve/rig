@@ -748,7 +748,7 @@ test "syntax-review-complete-bt1", "1"
     total
 
   sub add(n: !Node, i: Int, key: Int)
-    for k, j in !n.kids
+    for j, k in !n.kids
       if j == i
         !k.keys.push(key)
 
@@ -1007,7 +1007,7 @@ test "syntax-review-complete-g2", '''
     es: List[Entry]
 
     fun get(?@, k: ?String) -> (?Entry)?
-      for e, i in @es
+      for i, e in @es
         if e.k == k
           return ?@es[i]
       none
@@ -1072,7 +1072,7 @@ test "syntax-review-complete-g4", '''
     es: List[Entry]
 
     fun get(?@, k: ?String) -> (?Entry)?
-      for e, i in @es
+      for i, e in @es
         if e.k == k
           return ?@es[i]
       none

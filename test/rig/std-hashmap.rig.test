@@ -24,7 +24,7 @@ test "hashmap churn", '''
     len: Int = 0
 
     fun find(?@, k: Int) -> Int?
-      for p, i in ?@pairs
+      for i, p in ?@pairs
         return i if p.live and p.key == k
       none
 
@@ -70,7 +70,7 @@ test "hashmap churn", '''
 
   fun same_keys(a: ?List[Int], b: ?List[Int]) -> Bool
     return false if a.len != b.len
-    for x, i in a
+    for i, x in a
       return false if x != b[i]
     true
 
@@ -97,7 +97,7 @@ test "hashmap churn", '''
         got = v
       return false if got != want
     walked: List[Int] = List()
-    for e in ?m.items()
+    for e in m
       !walked.push(e.key)
     !walked.sort()
     same_keys(?walked, ?ref.keys())
@@ -141,7 +141,7 @@ test "hashmap churn", '''
     for x in 0..span
       return false if s.has(x * 1024) != (ref.find(x * 1024) != none)
     walked: List[Int] = List()
-    for k in ?s.items()
+    for k in s
       !walked.push(k)
     !walked.sort()
     same_keys(?walked, ?ref.keys())
@@ -200,7 +200,7 @@ test "hashmap model of text keys", "true true"
         return false if m.has(?w)
     return false if m.len != live
     n = 0
-    for e in ?m.items()
+    for e in m
       return false if e.value.len < 2
       n += 1
     n == live
@@ -580,12 +580,12 @@ fail "hashmap get keeps a view", "cannot change `m` while a read view of it is s
   print(r)
 
 fail "hashmap items then put", "cannot change `m` while a read view of it is still in use"
-  # The iterator `items` returns views the HashMap, which stays
-  # read-only while the loop walks it.
+  # A loop over a HashMap views it, so it stays read-only while the
+  # loop walks it.
 
   m = HashMap[String, Int].new()
   !m.put(String("a"), 1)
-  for e in ?m.items()
+  for e in m
     !m.put(String("c"), 2)
 
 fail "hashmap keys then take", "cannot change `s` while a read view of it is still in use"
@@ -593,7 +593,7 @@ fail "hashmap keys then take", "cannot change `s` while a read view of it is sti
 
   s = HashSet[Int].new()
   _ = (!s).add(1)
-  for k in ?s.items()
+  for k in s
     _ = (!s).take(k)
 
 fail "hashmap value view keeps its view", "cannot drop `t` while a read view of it is still in use"
@@ -706,7 +706,7 @@ test "hashmap map", '''
   print((!m).take("a"), (!m).take("a"), m.len)
   !m.put(String("a"), String("again"))
   vals: List[String] = List()
-  for e in ?m.items()
+  for e in m
     !vals.push(+e.value)
   !vals.sort()
   print(vals)
@@ -737,7 +737,7 @@ test "hashmap map", '''
   for i in 0..1000
     !ints.put(i * 7, 1)
   count = 0
-  for e in ?ints.items()
+  for e in ints
     count += e.value
   print(ints.len, count)
 
@@ -767,7 +767,7 @@ test "hashmap map", '''
   _ = (!s).add(String("z"))
   _ = (!s).add(String("x"))
   members: List[String] = List()
-  for k in ?s.items()
+  for k in s
     !members.push(+k)
   !members.sort()
   print(members)
@@ -935,7 +935,7 @@ test "hashmap writes", '''
     _ = (!nums).add(i)
   !nums.retain(|k| k % 5 != 0)
   out = List[Int]()
-  for k in ?nums.items()
+  for k in nums
     !out.push(k)
   !out.sort()
   print(nums.len, nums.has(5), nums.has(6), out)
@@ -1022,7 +1022,7 @@ test "hashmap release", "true 4000 1000", release: true
   for i in 0..1000
     _ = (!m).take(i * 1024)
   sum = 0
-  for e in ?m.items()
+  for e in m
     sum += 1 if e.key == e.value * 1024
   s = HashSet[String]()
   for i in 0..1000

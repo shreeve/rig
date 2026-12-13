@@ -16,6 +16,7 @@
 //! escaping that emit needs (`writeZigIdent`).
 
 const std = @import("std");
+const char_rules = @import("rig_char");
 const stable = @import("stable.zig");
 const parser = @import("parser.zig");
 const diag = @import("diag.zig");
@@ -285,7 +286,7 @@ pub fn stmtClass(tag: Tag) StmtClass {
         .raw_block => .raw,
         // Assignments, drops, `pass`, the exits and jumps, and expressions.
         .set, .destructure, .tuple, .drop, .pass, .rarely, .@"return", .@"break", .@"continue", .panic, .propagate, .propagate_none, .@"catch", .call, .builtin, .member, .index, .inst, .ct_call, .array, .array_fill, .lambda, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .template => .unit,
-        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .fixed, .task, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .dot_type => .none,
+        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .fixed, .task, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .spec, .dot_type => .none,
         // `>t`, rewritten to a call; `f: once T`, rewritten to a
         // parameter; and `(e)`, whose `paren` is dropped; `loop`,
         // rewritten to a `while`: each before any pass reads a statement.
@@ -385,7 +386,8 @@ pub const Template = struct {
         return ir.Template.parts(t).len / 2;
     }
 
-    /// Slot `i` of `t`: an expression, or a show slot `(show eq value)`.
+    /// Slot `i` of `t`: an expression, a show slot `(show eq value)`, or
+    /// either with its format spec, `(spec value text parts...)`.
     pub fn slot(t: Sexp, i: usize) Sexp {
         return ir.Template.parts(t)[2 * i + 1];
     }
@@ -402,10 +404,185 @@ pub const Template = struct {
     }
 };
 
-/// The expression a slot writes: itself, or a show slot's value.
+/// The expression a slot writes: itself, or a show slot's value, under
+/// its format spec.
 pub fn slotValue(s: Sexp) Sexp {
-    return if (s.isKind(.show)) ir.Show.value(s) else s;
+    const shown = slotShown(s);
+    return if (shown.isKind(.show)) ir.Show.value(shown) else shown;
 }
+
+/// What a slot writes, under its format spec: its expression, or its
+/// show form `(show eq value)`.
+pub fn slotShown(s: Sexp) Sexp {
+    return if (s.isKind(.spec)) ir.Spec.value(s) else s;
+}
+
+/// The format spec of slot `i` of template `t`, as written: from its
+/// `:` to the slot's `}`, its run-time parts' text with it (`{x:>{w}}`
+/// gives `:>{w}`). Null when the slot has none.
+pub fn specText(source: []const u8, t: Sexp, i: usize) ?[]const u8 {
+    const s = Template.slot(t, i);
+    if (!s.isKind(.spec)) return null;
+    const colon = ir.Spec.text(s).src.pos;
+    return source[colon..Template.piece(t, i + 1).src.pos];
+}
+
+/// A slot's format spec, `{x:SPEC}` (SPEC "Format specs"), read from its
+/// text: `[[fill]align][+][0][width][.precision][type]`. A width or a
+/// precision is digits, or a run-time part, `{e}`, an `Int` the program
+/// gives: the spec node's parts, in the order the text writes them.
+pub const FormatSpec = struct {
+    /// The fill's bytes: one character, a space unless written.
+    fill: []const u8 = " ",
+    alignment: Align = .none,
+    /// `+`: a sign on a number that is not negative too.
+    plus: bool = false,
+    /// `0`: a number padded with zeros after its sign.
+    zero: bool = false,
+    width: Size = .none,
+    precision: Size = .none,
+    kind: Kind = .none,
+
+    pub const Align = enum { none, left, right, center };
+    /// A width or a precision: none, digits, or a run-time part.
+    pub const Size = union(enum) { none, fixed: u32, part };
+    /// The type letter: an integer's base (`x X o b`), or a Float's
+    /// exponent (`e`).
+    pub const Kind = enum { none, hex, upper_hex, octal, binary, exp };
+
+    /// Where reading the spec failed, from the start of its text.
+    pub const Bad = struct { at: u32, why: Why };
+    pub const Why = enum {
+        /// Nothing after the `:`.
+        empty,
+        /// A character the grammar has no place for.
+        unexpected,
+        /// `.` with no precision after it.
+        no_precision,
+        /// A width or precision of digits too large, or a width with a
+        /// leading zero (`{n:008}`).
+        bad_number,
+        /// A width of 0 (`{n:0}`), which pads nothing.
+        zero_width,
+    };
+
+    pub const Read = union(enum) { spec: FormatSpec, bad: Bad };
+
+    /// The run-time parts the spec takes, in order.
+    pub fn parts(self: FormatSpec) usize {
+        return @as(usize, @intFromBool(self.width == .part)) + @intFromBool(self.precision == .part);
+    }
+
+    /// Read `text`, a spec from its `:` (`specText`).
+    pub fn read(text: []const u8) Read {
+        var f: FormatSpec = .{};
+        var p: u32 = 1;
+        const n: u32 = @intCast(text.len);
+        if (p >= n) return .{ .bad = .{ .at = 0, .why = .empty } };
+        // A fill is the character, a grapheme, before an align.
+        const first: u32 = @intCast(char_rules.char_end(text, p) - p);
+        if (p + first < n and alignOf(text[p + first]) != null) {
+            f.fill = text[p .. p + first];
+            f.alignment = alignOf(text[p + first]).?;
+            p += first + 1;
+        } else if (alignOf(text[p])) |a| {
+            f.alignment = a;
+            p += 1;
+        }
+        if (p < n and text[p] == '+') {
+            f.plus = true;
+            p += 1;
+        }
+        if (p + 1 < n and text[p] == '0' and (std.ascii.isDigit(text[p + 1]) or text[p + 1] == '{')) {
+            f.zero = true;
+            p += 1;
+        }
+        switch (size(text, &p, true)) {
+            .ok => |w| f.width = w,
+            .bad => |b| return .{ .bad = b },
+        }
+        if (p < n and text[p] == '.') {
+            p += 1;
+            switch (size(text, &p, false)) {
+                .ok => |w| f.precision = w,
+                .bad => |b| return .{ .bad = b },
+            }
+            if (f.precision == .none) return .{ .bad = .{ .at = p, .why = .no_precision } };
+        }
+        if (p < n) {
+            f.kind = switch (text[p]) {
+                'x' => .hex,
+                'X' => .upper_hex,
+                'o' => .octal,
+                'b' => .binary,
+                'e' => .exp,
+                else => return .{ .bad = .{ .at = p, .why = .unexpected } },
+            };
+            p += 1;
+        }
+        if (p < n) return .{ .bad = .{ .at = p, .why = .unexpected } };
+        return .{ .spec = f };
+    }
+
+    fn alignOf(c: u8) ?Align {
+        return switch (c) {
+            '<' => .left,
+            '>' => .right,
+            '^' => .center,
+            else => null,
+        };
+    }
+
+    const SizeRead = union(enum) { ok: Size, bad: Bad };
+
+    /// A width (`leading` rejects a leading zero) or a precision at
+    /// `p.*`: digits, a run-time part through its `}`, or none.
+    fn size(text: []const u8, p: *u32, leading: bool) SizeRead {
+        const start = p.*;
+        if (p.* < text.len and text[p.*] == '{') {
+            p.* = partEnd(text, p.*);
+            return .{ .ok = .part };
+        }
+        var v: u64 = 0;
+        while (p.* < text.len and std.ascii.isDigit(text[p.*])) : (p.* += 1) {
+            v = v * 10 + (text[p.*] - '0');
+            if (v > max_size) return .{ .bad = .{ .at = start, .why = .bad_number } };
+        }
+        if (p.* == start) return .{ .ok = .none };
+        if (leading and v == 0) return .{ .bad = .{ .at = start, .why = .zero_width } };
+        if (leading and text[start] == '0') return .{ .bad = .{ .at = start, .why = .bad_number } };
+        return .{ .ok = .{ .fixed = @intCast(v) } };
+    }
+
+    /// The largest width or precision, written as digits or given as
+    /// the program runs (past it a run-time one panics).
+    pub const max_size = 1 << 20;
+
+    /// Past the `}` that closes the run-time part whose `{` is at
+    /// `open`: its brackets and strings are code's.
+    fn partEnd(text: []const u8, open: u32) u32 {
+        var depth: u32 = 0;
+        var p = open;
+        while (p < text.len) : (p += 1) {
+            switch (text[p]) {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if (depth == 0) return p + 1;
+                },
+                '"', '\'' => {
+                    const q = text[p];
+                    p += 1;
+                    while (p < text.len and text[p] != q) : (p += 1) {
+                        if (q == '"' and text[p] == '\\') p += 1;
+                    }
+                },
+                else => {},
+            }
+        }
+        return @intCast(text.len);
+    }
+};
 
 /// Whether source leaf `leaf` is a string literal's, as `isStringText`
 /// tells from its text, read from its first byte.
@@ -439,9 +616,10 @@ pub fn templateText(text: []const u8) []const u8 {
 /// its outer spaces trimmed, from the `=` to the slot's `}` (the next
 /// piece's start).
 pub fn showLabel(source: []const u8, t: Sexp, i: usize) []const u8 {
-    const eq = ir.Show.eq(Template.slot(t, i));
-    const next = Template.piece(t, i + 1);
-    return std.mem.trim(u8, diag.textBetween(source, eq.src.pos + 1, next.src.pos), " ");
+    const s = Template.slot(t, i);
+    const eq = ir.Show.eq(slotShown(s));
+    const end = if (s.isKind(.spec)) ir.Spec.text(s).src.pos else Template.piece(t, i + 1).src.pos;
+    return std.mem.trim(u8, diag.textBetween(source, eq.src.pos + 1, end), " ");
 }
 
 /// The block of template `t` when it is over several lines: its head
@@ -1060,6 +1238,10 @@ pub const Lexer = struct {
     /// nesting outside it, where its `}` closes it and the template's
     /// text goes on. Templates do not nest, so one is open at most.
     slot: ?Slot = null,
+    /// A run-time part of the slot's format spec being lexed (`{w}` of
+    /// `{x:>{w}}`): the nesting where its `}` closes it and the spec
+    /// goes on.
+    spec_part: ?u32 = null,
     /// The template over several lines being lexed, whose text may span
     /// lines (`Block`).
     block: ?Block = null,
@@ -1189,6 +1371,7 @@ pub const Lexer = struct {
         slot_empty,
         slot_line,
         slot_colon,
+        brace_fill,
         slot_comment,
         slot_template,
         slot_show_space,
@@ -1267,7 +1450,8 @@ pub const Lexer = struct {
                 .template_join => "a `\\` at the end of a line of text is reserved for joining lines",
                 .slot_empty => "an empty slot; a slot holds an expression, `{x}`, or `{=x}` to show it",
                 .slot_line => "a slot ends on its template's line: close it with `}`",
-                .slot_colon => "a `:` in a slot is reserved for formatting; format with a method, or put the expression in parentheses",
+                .slot_colon => "a run-time part of a format spec, `{w}` in `{x:>{w}}`, is a width or a precision; put an expression with a `:` in parentheses",
+                .brace_fill => "a brace is no fill: a format spec's braces are its slot's end and its run-time parts, and a spec takes no escapes",
                 .slot_comment => "a slot holds no `#`; a template's text ends with its backtick",
                 .slot_template => "a template inside a slot is reserved; build the inner text first",
                 .slot_show_space => "the show form is written `{=x}`, the `=` touching the `{`",
@@ -1504,6 +1688,7 @@ pub const Lexer = struct {
         // A template the error is in ends there, so a tolerant reader
         // (the language server) goes on lexing code.
         self.slot = null;
+        self.spec_part = null;
         self.block = null;
         return .{ .cat = .err, .pre = 0, .pos = pos, .len = 0 };
     }
@@ -1700,8 +1885,15 @@ pub const Lexer = struct {
                 if (self.hiddenInText(tok, 1)) |bad| return bad;
             }
         }
+        if (self.spec_part) |part| if (self.nesting == part) {
+            if (tok.cat == .rbrace) return self.specPiece(tok.pos, .tpl_spec_mid);
+            if (tok.cat == .colon and !self.symbolColonAt(tok)) return self.fail(.slot_colon, tok.pos);
+        };
         if (tok.cat == .rbrace) if (self.slot) |slot| if (self.nesting == slot.nesting) return self.templateText(tok.pos);
-        if (self.slot) |slot| if (self.nesting == slot.nesting) if (self.slotError(tok)) |e| return self.fail(e, tok.pos);
+        if (self.slot) |slot| if (self.nesting == slot.nesting) {
+            if (tok.cat == .colon and !self.symbolColonAt(tok)) return self.specPiece(tok.pos, .tpl_spec);
+            if (self.slotError(tok)) |e| return self.fail(e, tok.pos);
+        };
         const after_value = self.after_value;
         var out = tok;
         if (tok.cat == .assign and self.slot != null and (self.last_cat == .tpl_head or self.last_cat == .tpl_mid) and tok.pos == self.prev_end) {
@@ -2343,14 +2535,48 @@ pub const Lexer = struct {
     // -------------------------------------------------------------------------
 
     /// What may not stand at the top of a slot, outside its own
-    /// brackets: a `:` (formatting is a method's), a `=` apart from the
-    /// `{` (`{ =x}`) or last (`{x=}`).
+    /// brackets: a `=` apart from the `{` (`{ =x}`) or last (`{x=}`).
     fn slotError(self: *const Lexer, tok: Token) ?LexError {
         return switch (tok.cat) {
-            .colon => if (self.symbolColonAt(tok)) null else .slot_colon,
             .assign => if (self.last_cat == .tpl_head or self.last_cat == .tpl_mid) (if (tok.pos == self.prev_end) null else .slot_show_space) else if (self.closesSlot(tok)) .slot_show_after else null,
             else => null,
         };
+    }
+
+    /// A piece of a slot's format spec, from `start`, a `:` at the top
+    /// of the slot (`kind` `.tpl_spec`) or a run-time part's `}`
+    /// (`.tpl_spec_mid`): to the slot's `}`, which the template's text
+    /// takes (`tpl_spec`, or `tpl_spec_close` after a part), or through
+    /// the `{` that opens a run-time part (`tpl_spec_open`, or
+    /// `tpl_spec_mid` between two), whose expression is lexed as code.
+    /// The checker reads what the spec says (`FormatSpec`); here it must
+    /// end on its line.
+    fn specPiece(self: *Lexer, start: u32, kind: TokenCat) Token {
+        const src = self.base.source;
+        var p: u32 = start + 1;
+        // A brace before an align would be a fill, but a spec's braces
+        // are its slot's end and its run-time parts, and it takes no
+        // escapes.
+        if (kind == .tpl_spec and p + 1 < src.len and (src[p] == '{' or src[p] == '}') and std.mem.findScalar(u8, "<>^", src[p + 1]) != null)
+            return self.fail(.brace_fill, p);
+        while (p < src.len) : (p += 1) {
+            const c = src[p];
+            switch (c) {
+                '}' => {
+                    self.base.pos = p;
+                    self.spec_part = null;
+                    return .{ .cat = if (kind == .tpl_spec) .tpl_spec else .tpl_spec_close, .pre = 0, .pos = start, .len = @intCast(p - start) };
+                },
+                '{' => {
+                    self.base.pos = p + 1;
+                    self.spec_part = self.nesting;
+                    return .{ .cat = if (kind == .tpl_spec) .tpl_spec_open else .tpl_spec_mid, .pre = 0, .pos = start, .len = @intCast(p + 1 - start) };
+                },
+                '\n', '\r', '`' => break,
+                else => if (c < 0x20 or c == 0x7f) return self.fail(.template_control, p),
+            }
+        }
+        return self.fail(.slot_line, self.slot.?.open);
     }
 
     /// A `:` touching a name where an operand starts: a symbol's
@@ -2932,6 +3158,11 @@ const HiddenName = enum(u16) {
     /// An inclusive range's cursor has taken its end, which may be its
     /// type's largest value, past which it cannot step.
     chain_done = 26,
+    /// The method a `for` over a Map or a Set walks it by
+    /// (`Parser.tableLoop`), and an entry's two fields (`lowerForChain`).
+    items_name = 27,
+    key_name = 28,
+    value_name = 29,
     /// The hidden bindings of a chain's stages, three a stage
     /// (`Parser.stageName`), `max_chain_stages` of them: the names past
     /// the last one above.
@@ -2966,12 +3197,15 @@ const HiddenName = enum(u16) {
             .range_to => "chain to",
             .chain_at => "chain at",
             .chain_done => "chain done",
+            .items_name => "items",
+            .key_name => "key",
+            .value_name => "value",
             _ => stage_texts[@intFromEnum(self) - first_stage],
         };
     }
 
     /// The first stage's names follow the last named one.
-    const first_stage = @intFromEnum(HiddenName.chain_done) + 1;
+    const first_stage = @intFromEnum(HiddenName.value_name) + 1;
 
     /// `chain stage n`, `chain count n`, and `chain limit n` of each stage.
     const stage_texts = blk: {
@@ -3429,7 +3663,9 @@ pub const ChainSource = enum { iterator, elements, range };
 /// that keeps one keeps its index (`Parser.lowerPeel`).
 /// `zip` and `zip_copies` say the same of a `zip`'s second source.
 /// `scope`: the scope it stands in, where its loop's names are declared.
-pub const Chain = struct { node: parser.NodeId, source: ChainSource, copies: bool = true, zip: ChainSource = .elements, zip_copies: bool = true, scope: u32 = 0 };
+/// `entries`: a `for k, v` over a Map's entries, whose two names are each
+/// entry's key and value rather than a count and the item.
+pub const Chain = struct { node: parser.NodeId, source: ChainSource, copies: bool = true, zip: ChainSource = .elements, zip_copies: bool = true, scope: u32 = 0, entries: bool = false };
 
 /// A group typecheck found (`Parser.flattenGroups`), `..net: Net` in a
 /// function's parameters, whose fields become the function's name-only
@@ -3475,7 +3711,10 @@ pub const SpreadSite = struct {
 pub const SpreadSigil = enum { none, move, clone };
 
 /// The stages a chain may take, in a call on a `for` source whose type
-/// declares no method of the name.
+/// declares no method of the name. `enumerate` is found only to be
+/// rejected (`StdFormCheck.noEnumerate`): a `for` with two names counts
+/// its items, as a hidden `enumerate` at the chain's end
+/// (`Parser.lowerIterChain`).
 pub const chain_stages = [_][]const u8{ "map", "filter", "take", "skip", "enumerate", "zip" };
 
 /// The consumers that end a chain.
@@ -3606,6 +3845,12 @@ pub const Parser = struct {
         /// of the `for`'s names in its body (`lowerForChain`): a loop
         /// binding, as immutable as any `for`'s.
         loop_name,
+        /// A `for` over a Map or a Set, whose source the checker wrote
+        /// again as the `items()` it walks (`tableLoop`).
+        table_loop,
+        /// A `table_loop` over a Map, whose two names are each entry's
+        /// key and value (`Chain.entries`).
+        entries_loop,
     };
 
     fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
@@ -4853,6 +5098,9 @@ pub const Parser = struct {
         }
         if (holds_stmts) self.rewritable = rewritable;
         if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp)) self.rewritable += 1;
+        // A `for` with two names over an iterator, a chain, or a Map is
+        // the loop of a chain (`Checker.countedLoop`).
+        if (sexp.kind() == .@"for" and ir.For.index(sexp) != .nil) self.rewritable += 1;
         if (sexp.isKind(.spread) or sexp.isKind(.group_param)) self.options += 1;
         if (in_type) self.type_depth -= 1;
         // A `for` source sigil the self rewrite left in place is the
@@ -6878,6 +7126,8 @@ pub const Parser = struct {
         copies: bool = true,
         /// A range source includes its end (`a..=b`).
         inclusive: bool = false,
+        /// A `for k, v` over a Map's entries (`Chain.entries`).
+        entries: bool = false,
 
         fn leaf(l: *const ChainLowering, name: HiddenName) std.mem.Allocator.Error!Sexp {
             return l.p.synthLeaf(l.home, name);
@@ -7205,9 +7455,21 @@ pub const Parser = struct {
             cur = ir.Member.object(callee);
         }
         std.mem.reverse(ChainStep, steps.items);
+        const own_stages = steps.items.len;
+        // A `for` with two names counts the items that reach it, as an
+        // `enumerate` stage at the chain's end, unless a `zip` gives the
+        // second name or the two are a Map entry's key and value.
+        const zipped = for (steps.items) |st| {
+            if (eq(st.name, "zip")) break true;
+        } else false;
+        if (is_for and ir.For.index(node) != .nil and !zipped and !c.entries) {
+            try steps.append(a, .{ .name = "enumerate", .args = &.{}, .at = if (steps.items.len > 0) steps.items[steps.items.len - 1].at else self.span(ir.For.source(node)).start });
+        }
         // Typecheck rejects a longer chain (`max_chain_stages`).
         std.debug.assert(steps.items.len <= max_chain_stages);
-        const root = cur;
+        // A `for` over an iterator alone takes it where its mode says
+        // so: `for i, x in <it` takes `it`.
+        const root = if (is_for and ir.For.mode(node).tag == .move and own_stages == 0) try self.base.newNode(.move, &.{cur}, self.span(cur)) else cur;
         const extent = self.span(node);
         const home = if (consumer) |cs| cs.at else if (steps.items.len > 0) steps.items[steps.items.len - 1].at else extent.start;
         const n = steps.items.len;
@@ -7225,6 +7487,7 @@ pub const Parser = struct {
             .copies = c.copies,
             .zip = c.zip,
             .zip_copies = c.zip_copies,
+            .entries = c.entries,
         };
         // Which second values are read: by a later `map` or `filter`
         // before another pair, or by the consumer's function or the
@@ -7355,13 +7618,26 @@ pub const Parser = struct {
         const item = try l.leaf(.chain_item);
         const views = l.source == .elements and !l.copies and !made;
         const value = if (made) try l.node(.move, &.{item}) else if (views) try l.node(.read, &.{item}) else item;
-        const bound = try l.node(.set, &.{ .{ .tag = .shadow }, ir.For.@"var"(node), .nil, value });
-        try body.append(a, bound);
-        try self.mark(.loop_name, bound);
-        if (ir.For.index(node) != .nil) if (l.second_of[last]) |s| {
-            const index = try l.node(.set, &.{ .{ .tag = .shadow }, ir.For.index(node), .nil, try l.leaf(s) });
-            try body.append(a, index);
-            try self.mark(.loop_name, index);
+        // Two names: a Map entry's key and value; a `zip`'s two items,
+        // in the order the names are written; or the count of the items
+        // and the item.
+        const zipped = for (l.steps) |st| {
+            if (eq(st.name, "zip")) break true;
+        } else false;
+        const index = ir.For.index(node);
+        var names: [2]Sexp = .{ ir.For.@"var"(node), .nil };
+        var values: [2]Sexp = .{ value, .nil };
+        if (index != .nil and l.entries) {
+            names = .{ index, ir.For.@"var"(node) };
+            values = .{ try l.node(.member, &.{ item, try l.leaf(.key_name) }), try l.node(.member, &.{ try l.leaf(.chain_item), try l.leaf(.value_name) }) };
+        } else if (index != .nil) if (l.second_of[last]) |s| {
+            names = if (zipped) .{ index, ir.For.@"var"(node) } else .{ ir.For.@"var"(node), index };
+            values[1] = try l.leaf(s);
+        };
+        for (names, values) |name, v| if (name != .nil) {
+            const bound = try l.node(.set, &.{ .{ .tag = .shadow }, name, .nil, v });
+            try body.append(a, bound);
+            try self.mark(.loop_name, bound);
         };
         for (ir.rest(ir.For.body(node), .stmts)) |s| try body.append(a, s);
         try pre.append(a, try l.loop(h, try l.block(body.items)));
@@ -7621,6 +7897,33 @@ pub const Parser = struct {
         out[ir.slot(.@"while", .body)] = ir.For.body(loop);
         out[ir.slot(.@"while", .@"else")] = .nil;
         return .{ .loop = .{ .list = parser.List.withId(out, loop.list.id) }, .hold = hold };
+    }
+
+    /// `for x in m` over a Map or a Set as the loop over the entries or
+    /// members its `items()` gives, `for x in ?m.items()`, which the
+    /// checker then checks: the source written again where it stands,
+    /// its read view a self sigil, and the loop marked (`table_loop`, and
+    /// `entries_loop` for a Map). The `items` leaf stands inside the
+    /// `for` keyword, where `iterWhile` puts none.
+    pub fn tableLoop(self: *Parser, loop: Sexp, entries: bool) std.mem.Allocator.Error!void {
+        const items = @constCast(loop.items());
+        const slot = ir.slot(.@"for", .source);
+        items[slot] = try self.itemsOf(items[slot], self.span(loop).start + 1);
+        items[ir.slot(.@"for", .mode)] = .{ .tag = .iter };
+        try self.mark(.table_loop, loop);
+        if (entries) try self.mark(.entries_loop, loop);
+    }
+
+    /// `?table.items()`, the iterator a Map's or a Set's loop or chain
+    /// walks, its `items` leaf at `pos`, a position no other hidden leaf
+    /// of the code there takes. A `table` written with a read view keeps
+    /// it as the self's.
+    pub fn itemsOf(self: *Parser, table: Sexp, pos: u32) std.mem.Allocator.Error!Sexp {
+        const at = self.span(table);
+        const view = if (table.isKind(.read)) table else try self.base.newNode(.read, &.{table}, at);
+        try self.mark(.self_sigil, view);
+        const member = try self.base.newNode(.member, &.{ view, self.hiddenLeaf(pos, .items_name) }, at);
+        return self.base.newNode(.call, &.{ .nil, member }, at);
     }
 
     /// A bare `for xs` is `for _ in xs`: the variable the grammar left
@@ -8457,7 +8760,7 @@ test "parser: every form parses" {
         \\    continue
         \\  loop
         \\    break
-        \\  for a, i in ?xs
+        \\  for i, a in ?xs
         \\    print(a[i])
         \\  match s
         \\    .circle(r) => print(r)

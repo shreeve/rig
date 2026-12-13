@@ -1470,7 +1470,7 @@ sub main()
   par.workers(!states, ?runs, |seen, run| tally(!seen, run))
   total = Map[String, Int]()
   for seen in ?states
-    for e in ?seen.items()
+    for e in seen
       (!total).ensure_by(e.key, |s| +s, 0) += e.value
   print(runs.len, total.len, total.get("user0"), total.get("user2"))
 ```
@@ -1547,7 +1547,7 @@ sub main()
   t: Table[Int, 1024] = Table()
   sizes = List([2, 0, 3, 1])
   par.push(!t, ?sizes, limit: 2, |run, k|
-    for x, i in !run
+    for i, x in !run
       x = k * 10 + i
   )
   print(t)
@@ -1686,7 +1686,7 @@ sub main()!
   for s in ["10.0.0.1:51820", "[2001:db8::1]:1", "[2001:db8::2]:2", "10.0.0.1:9"]
     a = net.Addr.parse(s)!
     (!seen).ensure(key(?a), 0) += 1
-  for e in ?seen.items()
+  for e in seen
     print(e.key, e.value)
   print(net.Addr(ip: .v6(1), port: 51820))
 ```
@@ -2355,6 +2355,11 @@ is new; otherwise `k` is dropped), `!s.take(k: ?K) -> K?`,
 `!s.retain(f)` with `f: ?fun(?K) -> Bool`, `clear()`, and
 `?s.items()`, each key a `?K`.
 
+A `for` walks a Map or a Set by its `items()`: `for k, v in m` binds
+each key and value, `for e in m` each entry, and `for x in s` each
+member (SPEC "for"); a chain on one, `m.filter(|e| e.value > 1)`,
+walks the same items.
+
 `print` writes a Map as `{"a": 1, "b": 2}` and a Set as `{1, 2}`, `{}`
 when empty: the entries in the order their keys were first put in, each
 key and value as an element of a List prints, text quoted
@@ -2461,7 +2466,7 @@ sub main()
   print(!ages.take("bob"), ages.has("bob"))
   name = String("cy")
   !ages.put(<name, 5)
-  for e in ?ages.items()
+  for e in ages
     print(e.key, e.value)
   seen = Set[?String].new()
   for w in ["b", "a", "b"]
@@ -2590,7 +2595,7 @@ sub main()
   for n in [3, 1, 3, 2]
     _ = !seen.add(n)
   order: List[Int] = List()
-  for n in ?seen.items()
+  for n in seen
     !order.push(n)
   !order.sort()
   print(seen.len, order)
@@ -3406,7 +3411,7 @@ sub main()
       _ => pass
     n = !counts.ensure(k, 0)
     n += 1
-  for e in ?counts.items()
+  for e in counts
     print(e.key, e.key.text, e.value)
 ```
 
@@ -3423,10 +3428,9 @@ reads as a `?String`: UTF-8 bytes by convention, and nothing here checks
 that it is. Every index is a byte index; a count names its unit; and
 whitespace and case are ASCII's. A function that returns a `?String`
 returns a part of the `?String` it was given, a view of the same bytes,
-so nothing here allocates but `format_int`, which returns a new String,
-`chunks`, which returns a new List, `edit_distance`, which grows the
-`row` it is given, and an `Interner`, which holds its strings' text and
-its table. A `?String` taken from a `String` ([SPEC §10](../SPEC.md#string)) keeps it
+so nothing here allocates but `chunks`, which returns a new List,
+`edit_distance`, which grows the `row` it is given, and an `Interner`,
+which holds its strings' text and its table. A `?String` taken from a `String` ([SPEC §10](../SPEC.md#string)) keeps it
 read-only through every part these functions return. The methods of
 text itself, `s.contains(x)`, `s.trim()`, `s.split(sep)`, `s.lines()`,
 `s.chars()`, `s.replace(old, new)`, `s.index_of(x)`, `s.ascii_upper()`,
@@ -3448,7 +3452,6 @@ and the rest, a byte's, `b.is_ascii_digit()` and its kin, and a List's
 | `CharBreak.new(tailored: Bool = false) -> CharBreak` | where chars start in text that comes a rune at a time: `!b.next(r) -> Bool` is whether a char starts at rune `r`, then reads it; `!b.reset()`. With `tailored`, Ghostty's rules ([below](#chars)) |
 | `width(s: ?String) -> Int` | the terminal columns `s` takes: `char_width` summed over its chars |
 | `parse_int(s: ?String, base: Int = 10) -> Int!` | `s` as an `Int` in base `base`, 2 to 36: an optional sign, `+` or `-`, then digits (letters `a` to `z`, in either case, are 10 to 35), and nothing else: no `0x`, no `_`; panics for another base |
-| `format_int(n: Int, base: Int = 10, upper: Bool = false) -> String` | `n` in base `base`, 2 to 36: a `-` if negative, then the digits, lower case unless `upper`; an owned `String`; panics for another base |
 | `parse_float(s: ?String) -> Float!` | `s` as a `Float`: an optional sign, then digits with an optional `.` and fraction and an optional exponent (`2.5`, `.5`, `1e-3`), or `inf`, `infinity`, or `nan` in any case; the nearest `Float` to the number |
 | `parse_bool(s: ?String) -> Bool!` | `true` for `"true"` and `false` for `"false"` |
 | `edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) -> Int` | the Levenshtein distance between `a` and `b` over runes (insert, delete, and substitute cost 1); `row` is the caller's scratch; with `max >= 0`, `max + 1` once the distance passes `max` |
@@ -3534,7 +3537,8 @@ Lima 10
 Oslo 7
 ```
 
-`parse_int` and `format_int` take a base from 2 to 36, and `edit_distance` counts
+`parse_int` takes a base from 2 to 36 (a template writes an integer in base 16,
+8, or 2 by its slot's format spec, `{n:x}`, [SPEC](../SPEC.md#format-specs)), and `edit_distance` counts
 the edits between two names over a scratch `row` the caller reuses, so the loop
 that compares one name with many candidates allocates once:
 
@@ -3544,7 +3548,9 @@ use std.text
 sub main()
   print(text.parse_int("ff", base: 16)!, text.parse_int("-101", base: 2)!, text.parse_int("zz", base: 36)!)
   print(text.parse_int("12", base: 2) catch -1)
-  print(text.format_int(255, base: 16), text.format_int(255, base: 16, upper: true), text.format_int(-8, base: 8))
+  n = 255
+  m = -8
+  print(`{n:x} {n:X} {m:o}`)
   row: List[Int] = List()
   print(text.edit_distance("kitten", "sitting", !row), text.edit_distance("", "abc", !row))
   print(text.edit_distance("\u{e9}a", "ea", !row), text.edit_distance("kitten", "sitting", !row, max: 2))

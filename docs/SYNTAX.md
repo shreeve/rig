@@ -322,9 +322,14 @@ A string holds no control character: a tab or newline in it is written
 
 A template is written between backticks, with each slot in
 braces: `` `{name} is {age}` ``. A slot holds one expression, on the
-template's line, and `{=e}` shows the expression with its value. A slot
-holds no `:` outside brackets, no `#`, and no template; a name may not
-touch a backtick, and two backticks together are reserved.
+template's line, and `{=e}` shows the expression with its value. A `:`
+outside brackets starts the slot's format spec,
+`[[fill]align][+][0][width][.precision][type]`: `{n:>8}`, `{x:.2}`,
+`{n:x}`, `{n:08}`, `{n:+}`, and `{x:>{w}.{p}}` for a width and a
+precision the program gives, checked against the value's type
+([SPEC](../SPEC.md#format-specs)). A slot holds no `#` and no template;
+a name may not touch a backtick, and two backticks together are
+reserved.
 
 Text over several lines opens with `"""` (escapes), `'''` (raw), or a
 backtick (a template), the opener ending its line; the closer's column
@@ -1393,8 +1398,13 @@ test first, `if not xs.any(f)`, or take a chain's result,
 `for x in source` walks a range `a..b` or `a..=b`, an array, a slice, a `?String`
 (its bytes), a `List`, or an iterator, a value whose type has
 `next(!@) -> T?` (`for x in !it` is `while !it.next() as x`).
-`for x, i in xs` also binds the index, after the element (not for an
-iterator). A sigil on the source says how the loop holds it.
+Two names are a key, then its value: `for i, x in xs` binds the index
+first, `for k, v in m` each key and value of a Map, and over an
+iterator, a chain, or a Set the first counts the items from 0
+(`for n, line in s.lines()`); a range has none, and a `zip`'s two
+names are its two items. `for e in m` binds each entry, `e.key` and
+`e.value`, and `for x in s` each member of a Set. A sigil on the
+source says how the loop holds it.
 
 A `for` with no variable, `for source`, is `for _ in source`: it runs
 the body once per item and binds nothing. Any source works, including
@@ -1410,7 +1420,7 @@ sub main()
     total += 100
   for i in 1..=3
     total += i
-  for c, i in ["a", "b"]
+  for i, c in ["a", "b"]
     print(i, c)
   print(total)
   xs = [1, 2, 3]
@@ -1496,7 +1506,7 @@ returns from its loop.
 
 ```rig
 fun index_of(xs: ?[4]Int, target: Int) -> Int
-  for x, i in xs
+  for i, x in xs
     return i if x == target
   -1
 

@@ -1884,7 +1884,7 @@ VIEWW_BINDINGS.update({
     "if_as_write_param": dict(param="o: !(TY?)", arg="mk()", argty="TY?", head=["if !o as b"], depth=2),
     "if_as_field": dict(decls="obj HO\n  o: TY?\n", setup=["h = HO(o: mk())"], head=["if !h.o as b"], depth=2),
     "if_as_payload": dict(decls="enum E\n  a(o: TY?)\n  z\n", setup=["e = E.a(mk())"], head=["match !e", "  .a(o) =>", "    if !o as b"], depth=6, after=["  .z => pass"]),
-    "for_index": dict(setup=["v: List[TY] = List()", "!v.push(mk())"], head=["for b, j in !v"], depth=2, after=["  _ = j"]),
+    "for_index": dict(setup=["v: List[TY] = List()", "!v.push(mk())"], head=["for j, b in !v"], depth=2, after=["  _ = j"]),
     "for_array": dict(setup=["v = [mk()]"], head=["for b in !v"], depth=2),
     "closure_of_payload": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(b0) =>", "    g = |!b0|"], depth=6, after=["    g()", "  .z => pass"], name="b0"),
     "held_of_payload": dict(decls=_VW_E, setup=["e = E.a(mk())"], head=["match !e", "  .a(b0) =>", "    b = !b0"], depth=4, after=["  .z => pass"]),

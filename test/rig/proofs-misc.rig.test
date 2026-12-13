@@ -164,7 +164,7 @@ test "count", "3 2 3"
 
   fun pairs(xs: ?List[Int]) -> Int
     c = 0
-    for x, i in xs
+    for i, x in xs
       if x > i
         c = c + 1 # proves: + no_overflow
     c
@@ -1609,7 +1609,7 @@ test "swar", release: true, '''
       if w & 0x8080808080808080 != 0
         break
       i += 8
-    for c, k in s[i..]
+    for k, c in s[i..]
       return i + k if c >= 128 or c == 34
     s.len
 

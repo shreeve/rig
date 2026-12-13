@@ -710,7 +710,7 @@ test "par push", seeds: 20, '''
   !t.push(Rec())
   sizes = List([3, 0, 2])
   par.push(!t, ?sizes, |run, k|
-    for r, l in !run
+    for l, r in !run
       r = Rec(file: U32(k), local: U32(l))
   )
   print(t.len, t[4].file, t[5].local)
@@ -719,11 +719,11 @@ test "par push", seeds: 20, '''
     !big.push((k * 7) % 23)
   a: Table[Rec, 65536] = Table()
   b: Table[Rec, 65536] = Table()
-  for n, k in big
+  for k, n in big
     for l in 0..n
       !a.push(Rec(file: U32(k), local: U32(l)))
   par.push(!b, ?big, |run, k|
-    for r, l in !run
+    for l, r in !run
       r = Rec(file: U32(k), local: U32(l))
   )
   same = a.len == b.len
@@ -822,7 +822,7 @@ test "par push made table", seeds: 20, '''
   !t.push(String("a"))
   sizes = List([2, 0, 3])
   par.push(!t, ?sizes, |run, k|
-    for s, l in !run
+    for l, s in !run
       s = `r{k}.{l}`
   )
   print(t)
@@ -938,7 +938,7 @@ test "par push path capture", seeds: 20, "[10, 11, 20] [10, 20]"
   ids = Ids(binder: Table(), base: List([10, 20]))
   sizes = [2, 1]
   par.push(!ids.binder, ?sizes, |?ids.base, run, k|
-    for r, l in !run
+    for l, r in !run
       r = ids.base[k] + l
   )
   print(ids.binder, ids.base)
@@ -1059,11 +1059,11 @@ test "par push cost", seeds: 20, "true 3289"
     !big.push((k * 7) % 23)
   a: Table[Rec, 65536] = Table()
   b: Table[Rec, 65536] = Table()
-  for n, k in big
+  for k, n in big
     for l in 0..n
       !a.push(Rec(file: U32(k), local: U32(l)))
   par.push(!b, ?big, cost: |?big, k| big[k], |run, k|
-    for r, l in !run
+    for l, r in !run
       r = Rec(file: U32(k), local: U32(l))
   )
   same = a.len == b.len

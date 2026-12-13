@@ -295,7 +295,7 @@ test "review-never-data-1-k03 view loop siblings", '''
     print(x.n)
   for x in ?rv[1..2]
     print(x.t)
-  for x, i in rv
+  for i, x in rv
     print(i, x.n)
   e = E.a(?p)
   match e
@@ -1573,7 +1573,7 @@ test "review-payload-view-3-p02 if as writeparam after", '''
 fail "review-payload-view-3-p03 for index write live", "cannot change `b` while a read view of it is still in use"
   v: List[String] = List()
   !v.push(String("hello"))
-  for b, i in !v
+  for i, b in !v
     s = ?b[1..]
     !b.add(" and more and more and more text to realloc the buffer")
     print(s, i)

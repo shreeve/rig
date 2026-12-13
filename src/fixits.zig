@@ -21,8 +21,11 @@
 //! spelling (`rename`), writes the node again from a template
 //! (`rewrite`), adds the `use` of a module (`insert_use`), deletes the
 //! line the error is on (`delete_line`), writes the character the
-//! error is at as its escape (`escape`), or writes the bounds of the
-//! type parameter the error is at in its brackets (`bounds`).
+//! error is at as its escape (`escape`), or, for a computed row, takes
+//! the edit its site writes (`edit`), or writes a call to a gone
+//! formatting function as a template slot with its format spec
+//! (`spec`), or writes the bounds of the type parameter the error is at
+//! in its brackets (`bounds`).
 
 const std = @import("std");
 const diag = @import("diag.zig");
@@ -107,6 +110,14 @@ pub const Shape = enum {
     /// written as its escape, `\u{200b}`: a computed row's, whose site
     /// finds the character.
     escape,
+    /// The checker writes the edit itself, from the code it meets: a
+    /// computed row's only exact shape.
+    edit,
+    /// The call the error is about, `text.format_int(n, base: 16)`, is
+    /// written as a template whose one slot holds its first argument
+    /// with the format spec its others give, `` `{n:x}` ``: a member
+    /// row's, whose site makes the slot.
+    spec,
     /// The bracket entry of the type parameter the error is at, `T` or
     /// `T: Eq`, is written again with the bounds its body needs, `T: Ord`:
     /// a computed row's, whose site finds the entry and the bounds.
@@ -340,12 +351,13 @@ comptime {
                 if (tail(r.new) != null and r.binds != .postfix) @compileError("rewrite fix-it row `" ++ r.id ++ "` keeps its self, so its template is a member's and binds as one");
             },
             .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
-            .delete_line, .escape, .bounds => if (r.site != .computed) @compileError("fix-it row `" ++ r.id ++ "` computes its edit, so its site is `computed`"),
+            .delete_line, .escape, .edit, .bounds => if (r.site != .computed) @compileError("fix-it row `" ++ r.id ++ "` computes its edit, so its site is `computed`"),
+            .spec => if (r.site != .member) @compileError("fix-it row `" ++ r.id ++ "` writes a call as a template slot, so its site is `member`"),
         };
         if (r.kind == .suggestion and r.shape != .rename) @compileError("suggestion fix-it row `" ++ r.id ++ "` has a shape: a suggestion makes no edit");
         if ((r.site == .method or r.site == .field) and std.meta.stringToEnum(Receiver, r.owner) == null) @compileError("fix-it row `" ++ r.id ++ "` of a built-in type names no Receiver as its owner");
         if (strayPlaceholder(r.says, fills(r.site, r.owner))) |name| @compileError("fix-it row `" ++ r.id ++ "` says `{" ++ name ++ "}`, which its site prints as written");
-        if (r.site == .computed and (r.old.len > 0 or (r.kind == .exact and r.shape != .delete_line and r.shape != .escape and r.shape != .bounds))) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact with no edit its site computes");
+        if (r.site == .computed and (r.old.len > 0 or (r.kind == .exact and r.shape != .delete_line and r.shape != .escape and r.shape != .edit and r.shape != .bounds))) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact with no edit its site computes");
         if (r.site != .computed and r.old.len == 0) @compileError("fix-it row `" ++ r.id ++ "` has no old spelling");
         if (r.site == .member and !std.mem.startsWith(u8, r.module, "std.")) @compileError("member fix-it row `" ++ r.id ++ "` names no std module");
         for (rows[0..i]) |q| {
@@ -594,7 +606,7 @@ pub const rows = [_]Row{
     exact("name.puts", .name, "", "", "puts", "print", "; Rig prints a line with `print(...)`"),
     suggest("name.printf", .name, "", "", "printf", "; Rig prints a line with `print(...)`"),
     suggest("name.range", .name, "", "", "range", "; Rig writes a range `0..3`, or `a..b` for `range(a, b)`"),
-    suggest("name.enumerate", .name, "", "", "enumerate", "; write `for x, i in xs`: the element first, then its index"),
+    suggest("name.enumerate", .name, "", "", "enumerate", "; write `for i, x in xs`: a `for` with two names counts any source's items"),
 
     // The task bounds' old names.
     exact("api.Moves", .api, "", "", "Moves", "Sends", ": a type that may go to another task"),
@@ -632,6 +644,13 @@ pub const rows = [_]Row{
     // `55.is_ascii_digit()`): `' '` alone is text and `55` an `Int`.
     .{ .id = "habit.byte_method", .kind = .suggestion, .site = .computed, .says = "; it is a method of a byte, a `U8`: write `U8({self}).{old}()`" },
 
+    // Loops: two names are the key first, then the value, and a `for`
+    // walks a Map, a Set, or any iterator itself, counting its items with
+    // two names. Exact where the loop then means what it meant.
+    .{ .id = "loop.enumerate", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` with two names counts any source's items: `for i, x in xs`" },
+    .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
+    // An integer written as text in a base is a template's format spec.
+    .{ .id = "text.format_int", .kind = .exact, .site = .member, .module = "std.text", .old = "format_int", .shape = .spec, .says = "; a template writes an integer in a base by a format spec in its slot: `` `{n:x}` `` for base 16 (`X` upper case), `o` for 8, `b` for 2, and no spec for 10" },
     // A generic whose body does with a type parameter what its bounds do
     // not give (0.7: every generic states its bounds): the bounds the
     // body needs are written in its brackets. A method called on a `T`
