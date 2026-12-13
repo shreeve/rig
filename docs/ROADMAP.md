@@ -18,8 +18,10 @@ change, so that a program migrates once for each:
 - **0.6, names: done** (2026-12-10). std's names have their 1.0
   spelling, and std's prelude declares methods of built-in types
   ([release notes](releases/v0.6.0.md), [MIGRATING-0.6](MIGRATING-0.6.md)).
-- **0.7, syntax: next.** The planned syntax changes, such as options
-  by name (under "Language" below).
+- **0.7, syntax and errors: done** (2026-12-13)
+  ([release notes](releases/v0.7.0.md), [MIGRATING-0.7](MIGRATING-0.7.md)).
+  Syntax changes still planned, such as options by name, are under
+  "Language" below.
 - **0.8, std.** std's remaining names and shapes.
 - **0.9, freeze.** No change to the language or std but fixes.
 - **1.0.** The freeze, tagged. Only additions and speed after it.

@@ -203,7 +203,7 @@ fun formatted(op: ?String, v: ?String, f: ?String) -> String
   String("-")
 
 # A value, or `error` when there is none.
-fun show[T](r: T?) -> String
+fun show[T: Copy + Print](r: T?) -> String
   if r as v
     return String(v)
   String("error")
