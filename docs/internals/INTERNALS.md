@@ -7089,11 +7089,24 @@ Each pass owns one part.
   still. One function lays out the text past the margin
   (`Block.write`), which emit (`rig.writeTemplatePiece`,
   `rig.zigLiteral`) and the checker (`rig.literalBytes`) read through.
+- **Format specs.** A `:` at the top of a slot makes the Lexer wrapper
+  read the spec to the slot's `}` as tokens of its own (`specPiece`:
+  `tpl_spec`, or `tpl_spec_open`, `tpl_spec_mid`, `tpl_spec_close`
+  around the code of a run-time width and precision), which the
+  grammar makes `(spec value text parts...)`. One reader,
+  `rig.FormatSpec.read`, takes the spec's text (`rig.specText`) for the
+  checker (`checkSpec`, which checks it against the slot's type and each
+  part as an `Int`) and for emit.
 - **Emit.** The pieces join the tuple a print, `String.of`, or `add`
   takes (`emitTemplatePieces`), a show slot as its label and
-  `rig.showSlot(v)`; a `String` is `rig.String.of(...)`, a buffered
-  temporary `rig.TextBuf.keep(...)`, and fixed text `rig.fixedText(...)`,
-  which Zig joins when it compiles.
+  `rig.showSlot(v)`, a slot with a spec as `rig.specSlot(spec, v, w, p,
+  count)`, the spec a constant `rig.SlotSpec` that `writeSpec` reads at
+  compile time; `count` is std's `char.zig`'s `char_count`, imported as
+  `__rig_chars` and written into the package (`Emitter.uses_chars`),
+  where a value that is no number is padded to a width. A `String` is
+  `rig.String.of(...)`, a buffered temporary `rig.TextBuf.keep(...)`,
+  and fixed text `rig.fixedText(...)`, which Zig joins when it
+  compiles.
 
 ## Where Rig meets Zig 0.17
 

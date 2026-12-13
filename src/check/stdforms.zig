@@ -707,10 +707,59 @@ pub fn checkTemplateSlots(self: *Checker, tpl: Sexp, who: []const u8, verb: []co
     }
     for (0..n) |i| {
         const v = rig.Template.value(tpl, i);
-        if (try literalSlot(self, v)) continue;
+        const slot = rig.Template.slot(tpl, i);
+        if (try literalSlot(self, v)) {
+            if (slot.isKind(.spec)) for (ir.Spec.parts(slot)) |part| try ViewCheck.checkExpr(self, part, self.t().int_id);
+            continue;
+        }
         try checkFormatArg(self, v, who, verb);
+        if (slot.isKind(.spec)) try checkSpec(self, tpl, i);
     }
     try self.ctx.recordType(tpl, self.t().string_id);
+}
+
+/// What every format spec error ends with: the specs there are.
+const valid_specs = "a spec is `[[fill]align][+][0][width][.precision][type]`: an align `<`, `>`, or `^` pads to a width (`{s:<10}`, `{x:*^8}`); a number also takes a sign `+`, zero padding `0` (`{n:08}`), and a type, an integer's base `x`, `X`, `o`, or `b`, or a Float's `e`; a Float, a precision (`{x:.2}`); and a width or precision may be an `Int` the program gives, `{x:>{w}.{p}}`";
+
+/// Slot `i` of template `tpl`'s format spec (SPEC "Format specs"),
+/// read (`rig.FormatSpec`) and checked against the type of the value it
+/// writes: a fill and an align pad any value to a width, which counts
+/// its characters; a sign, `0`, and a type letter are a number's; a
+/// precision is a Float's, and `e`; a base an integer's. Each run-time
+/// width and precision is an `Int`.
+fn checkSpec(self: *Checker, tpl: Sexp, i: usize) Error!void {
+    const slot = rig.Template.slot(tpl, i);
+    for (ir.Spec.parts(slot)) |part| try ViewCheck.checkExpr(self, part, self.t().int_id);
+    const text = rig.specText(self.ctx.source, tpl, i).?;
+    const at = ir.Spec.text(slot).src.pos;
+    const v = rig.Template.value(tpl, i);
+    const shown = CallCheck.sourceText(self, rig.slotShown(slot));
+    const f = switch (rig.FormatSpec.read(text)) {
+        .spec => |f| f,
+        .bad => |b| {
+            const why: []const u8 = switch (b.why) {
+                .empty => "an empty format spec",
+                .unexpected => "a format spec has no place for this character",
+                .no_precision => "a `.` in a format spec takes a precision after it, `.2` or `.{p}`",
+                .bad_number => if (text[b.at] == '0') "a width has no leading zero; a `0` before it pads a number with zeros, `{n:08}`" else "a width or precision written in digits is at most 1048576",
+                .brace_fill => "a brace is no fill",
+            };
+            return self.err(at + b.at, "{s}; {s}", .{ why, valid_specs });
+        },
+    };
+    if (f.parts() != ir.Spec.parts(slot).len) return self.err(at, "`{{{s}{s}}}` takes a run-time part for a width and one for a precision at most; {s}", .{ shown, text, valid_specs });
+    if (f.alignment != .none and f.width == .none) return self.err(at, "`{{{s}{s}}}`: an align pads to a width, as `{{{s}{s}8}}`", .{ shown, text, shown, text });
+    if (f.zero and f.alignment != .none) return self.err(at, "`{{{s}{s}}}`: `0` pads a number with zeros after its sign, so it takes no align; write `0` or an align", .{ shown, text });
+    const ty = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, self.ctx.typeOf(v) orelse return));
+    if (self.isPoison(ty)) return;
+    const name = try self.tyName(ty);
+    if (sema.isInteger(self.ctx, ty)) {
+        if (f.precision != .none or f.kind == .exp) return self.err(at, "`{{{s}{s}}}`: `{s}` is an integer, which takes a fill, an align, a width, `+`, `0`, and a base `x`, `X`, `o`, or `b`; a precision and `e` are a Float's", .{ shown, text, name });
+    } else if (sema.isFloatType(self.ctx, ty)) {
+        if (f.kind != .none and f.kind != .exp) return self.err(at, "`{{{s}{s}}}`: `{s}` is a Float, which takes a fill, an align, a width, `+`, `0`, a precision (`.2`), and `e`; a base `x`, `X`, `o`, or `b` is an integer's", .{ shown, text, name });
+    } else if (f.plus or f.zero or f.precision != .none or f.kind != .none) {
+        return self.err(at, "`{{{s}{s}}}`: a `{s}` takes a fill, an align, and a width, which counts its characters (`{{{s}:<10}}`); a sign, `0`, a precision, and a type are a number's", .{ shown, text, name, shown });
+    }
 }
 
 /// A slot holding only a literal (`{0}`, `{"a"}`, `{true}`, `{-1}`),
@@ -785,12 +834,12 @@ pub fn checkTemplateAgainst(self: *Checker, tpl: Sexp, expected: TypeId) Error!v
 
 /// Whether template `tpl` is fixed text: every slot an Int, a Bool, or
 /// a `Static` Zig knows when it compiles (`isComptimeKnown`), which
-/// it writes as text there; a show slot, a Float, and any other value
-/// is written as the program runs.
+/// it writes as text there; a show slot, a slot with a format spec, a
+/// Float, and any other value is written as the program runs.
 pub fn templateFolds(self: *Checker, tpl: Sexp) bool {
     for (0..rig.Template.slotCount(tpl)) |i| {
         const v = rig.Template.slot(tpl, i);
-        if (v.isKind(.show) or !CallCheck.isComptimeKnown(self, v)) return false;
+        if (v.isKind(.show) or v.isKind(.spec) or !CallCheck.isComptimeKnown(self, v)) return false;
         const ty = ExprCheck.canonical(self, self.ctx.typeOf(v) orelse return false);
         if (!(sema.isInteger(self.ctx, ty) or ty == self.t().bool_id or ty == self.t().static_id)) return false;
     }

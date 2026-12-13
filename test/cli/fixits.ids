@@ -194,3 +194,4 @@ hidden.comment
 hidden.code
 token.=!
 token.=!.other
+text.format_int

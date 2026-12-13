@@ -21,7 +21,7 @@ sub repeat(times: Int = 1, f: ?sub(Int))
 
 sub main()!
   print(connect("db", 5432, 5), connect("db", 5432, 1, false))
-  print(text.parse_int("ff", 16)!, text.format_int(255, 2))
+  print(text.parse_int("ff", 16)!, text.parse_int("11", 2)!)
   t = datetime.Time.new(8, 30)
   u = datetime.Time.new(hour: 8, minute: 30)
   dt = datetime.DateTime.new(2026, 11, 17, 8, 30)
@@ -41,7 +41,7 @@ sub repeat(times: Int = 1, f: ?sub(Int))
 
 sub main()!
   print(connect("db", 5432, timeout: 5), connect("db", 5432, timeout: 1, retry: false))
-  print(text.parse_int("ff", base: 16)!, text.format_int(255, base: 2))
+  print(text.parse_int("ff", base: 16)!, text.parse_int("11", base: 2)!)
   t = datetime.Time.new(8, 30, 0)
   u = datetime.Time.new(hour: 8, minute: 30, second: 0)
   dt = datetime.DateTime.new(2026, 11, 17, hour: 8, minute: 30)
@@ -54,8 +54,8 @@ use std.text
 test "parsed", "255"
   text.parse_int("ff", 16)!
 
-fail "missing", "has no parameter `width`"
-  print(text.format_int(5, 2, width: 3))
+fail "missing", "unbound name `width`"
+  print(text.parse_int("5", 2)!, width)
 EOF
 cat >doc.md <<'EOF'
 `text.parse_int("ff", 16)` in prose is left for a person.
@@ -81,7 +81,7 @@ expect_has "$(cat out.txt)" "doc.md: 1" "the rig block's one, the pending block 
 expect_has "$(cat out.txt)" "14 rewritten" "fourteen in all"
 diff prog.rig want.rig >diff.txt || fail "prog.rig migrated differs: $(cat diff.txt)"
 expect_eq "$(sed -n 4p cases.rig.test)" "  text.parse_int(\"ff\", base: 16)!" "the test case's call"
-expect_eq "$(sed -n 7p cases.rig.test)" "  print(text.format_int(5, base: 2, width: 3))" "the fail case's call"
+expect_eq "$(sed -n 7p cases.rig.test)" "  print(text.parse_int(\"5\", base: 2)!, width)" "the fail case's call"
 expect_eq "$(head -1 doc.md)" "\`text.parse_int(\"ff\", 16)\` in prose is left for a person." "prose left"
 expect_eq "$(sed -n 7p doc.md)" "  print(text.parse_int(\"ff\", base: 16)!)" "the block's call"
 expect_eq "$(sed -n 14p doc.md)" "  print(text.parse_int(\"ff\", 16)!)" "the pending block left"
@@ -90,7 +90,7 @@ expect_eq "$(sed -n 14p doc.md)" "  print(text.parse_int(\"ff\", 16)!)" "the pen
 python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" prog.rig >tov.txt 2>&1 || fail "migrate-tov: $(cat tov.txt)"
 out=$("$RIG" run prog.rig 2>&1) || fail "prog.rig after: $out"
 expect_eq "$out" "5438 5433
-255 11111111
+255 3
 08:30:00 08:30:00 2026-11-17T08:31:30 08:07:03.0000005
 once 0" "prog.rig prints what it means"
 # A second run changes nothing.

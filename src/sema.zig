@@ -4946,6 +4946,7 @@ pub const SemContext = struct {
         const made: ?diag.Edit = switch (row.shape) {
             .rename => null,
             .rewrite => if (rw) |w| try self.rewriteEdit(row, w) else null,
+            .spec => if (rw) |w| try self.specEdit(w) else null,
             .insert_use => try self.useEdit(row, at.start),
             .delete_line => self.lineEdit(at),
             .escape => try self.escapeEdit(at.start),
@@ -5011,6 +5012,52 @@ pub const SemContext = struct {
         const text = try fixits.render(a, row.new, row, fill);
         const shown = if (needsParens(self.source, whole, row.binds)) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
         return .{ .start = whole.start, .end = whole.end, .text = shown };
+    }
+
+    /// The edit of a `spec` row over `rw`'s call, `text.format_int(n,
+    /// base: 16, upper: true)`: the template `` `{n:X}` ``, its spec
+    /// from the base, 2, 8, 10, or 16, and `upper`, each a literal or
+    /// left out; `n` in parentheses when it holds a `:`; and the template
+    /// in `String(...)` where a member or an index follows the call, so
+    /// that what is made stays a String. Null where it cannot be so
+    /// written: another base or a base the program gives, a first
+    /// argument that is a literal (a slot of only a literal is rejected)
+    /// or holds a backtick or a line break, or a sigil written on the
+    /// call.
+    fn specEdit(self: *SemContext, rw: Rewrite) std.mem.Allocator.Error!?diag.Edit {
+        const src = self.source;
+        const whole = self.span(rw.node);
+        if (whole.end > src.len) return null;
+        if (whole.start > 0 and std.mem.findScalar(u8, "?!<", src[whole.start - 1]) != null) return null;
+        var value: ?Sexp = null;
+        var base: []const u8 = "10";
+        var upper: []const u8 = "false";
+        for (rw.args, 0..) |x, k| {
+            if (x.isKind(.kwarg)) {
+                const name = diag.textOf(src, self.span(ir.Kwarg.name(x)));
+                const given = diag.textOf(src, self.span(ir.Kwarg.value(x)));
+                if (std.mem.eql(u8, name, "base")) base = given else if (std.mem.eql(u8, name, "upper")) upper = given else return null;
+                continue;
+            }
+            switch (k) {
+                0 => value = x,
+                1 => base = diag.textOf(src, self.span(x)),
+                2 => upper = diag.textOf(src, self.span(x)),
+                else => return null,
+            }
+        }
+        const v = value orelse return null;
+        const up = if (std.mem.eql(u8, upper, "true")) true else if (std.mem.eql(u8, upper, "false")) false else return null;
+        const letter: []const u8 = if (std.mem.eql(u8, base, "16")) (if (up) ":X" else ":x") else if (std.mem.eql(u8, base, "8")) ":o" else if (std.mem.eql(u8, base, "2")) ":b" else if (std.mem.eql(u8, base, "10")) "" else return null;
+        const lit = if (v.isKind(.neg)) ir.Neg.operand(v) else v;
+        if (lit == .src and (isIntLiteralText(diag.textOf(src, self.span(lit))) or std.mem.eql(u8, diag.textOf(src, self.span(lit)), "none"))) return null;
+        const text = diag.textOf(src, self.span(v));
+        if (std.mem.findAny(u8, text, "`\n\r") != null) return null;
+        const a = self.arena.allocator();
+        const slot = if (std.mem.findScalar(u8, text, ':') != null) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
+        const tpl = try std.mem.concat(a, u8, &.{ "`{", slot, letter, "}`" });
+        const postfix = whole.end < src.len and (src[whole.end] == '.' or src[whole.end] == '[');
+        return .{ .start = whole.start, .end = whole.end, .text = if (postfix) try std.mem.concat(a, u8, &.{ "String(", tpl, ")" }) else tpl };
     }
 
     /// The edit that deletes the line `at` is on, its line ending with
@@ -17450,8 +17497,9 @@ fn shapeOf(source: []const u8, node: Sexp) Shape {
         // array literal is.
         // A template is text made where it stands (SPEC "Templates").
         .call, .builtin, .inst, .ct_call, .lambda, .match, .block, .raw_block, .enum_lit, .symbol, .array, .array_fill, .tuple, .result_part, .move, .clone, .share, .box, .weak, .template => .made,
-        // A template's show slot, `{=e}`, is a part of the template.
-        .show => .none,
+        // A template's show slot, `{=e}`, and a slot's format spec are
+        // parts of the template.
+        .show, .spec => .none,
         .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"and", .@"or", .@"..", .neg, .not => .made,
     };
 }

@@ -101,6 +101,7 @@ script does about it.
 | An unused `use` | `use std.text`, where nothing in the file names `text` | the line is deleted (`use.unused`, exact) |
 | `=!` | `x =! e`, 0.6's fixed binding | `x = e` (`token.=!`, exact), below |
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
+| `text.format_int` | `text.format_int(n, base: 16)` | a template with a format spec, `` `{n:x}` `` (`text.format_int`, exact), below |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -142,3 +143,27 @@ write view, as any local.
 `=!`; write `x = !y` to make a write view of `y`". Any other `=!`
 (`if x =! y`, `x=! 3`), likely a mistyped `!=`, has no exact fix: "Rig
 has no `=!`; a binding is `x = e`, and not equal is `!=`".
+
+## `text.format_int(n, base: b)` is a format spec
+
+A template's slot takes a format spec after a `:`
+([SPEC](../SPEC.md#format-specs)), and std.text's `format_int` is gone.
+The fix loop writes each call as a template whose slot holds the number
+with its base's spec (fix-it `text.format_int`, exact):
+
+| 0.6 | 0.7 |
+|---|---|
+| `text.format_int(n)`, `text.format_int(n, base: 10)` | `` `{n}` `` |
+| `text.format_int(n, base: 16)` | `` `{n:x}` `` |
+| `text.format_int(n, base: 16, upper: true)` | `` `{n:X}` `` |
+| `text.format_int(n, base: 8)`, `base: 2` | `` `{n:o}` ``, `` `{n:b}` `` |
+| `text.format_int(n, base: 16).len` | `` String(`{n:x}`).len `` |
+
+A template stands where a String goes, so the call's String is the
+template's. A number with a `:` in it goes in parentheses, and the
+`use std.text` nothing else names is deleted in a later round. A base
+other than 2, 8, 10, and 16, a base or `upper` the program gives, a
+literal number (`text.format_int(255, base: 16)`, whose text belongs in
+the template: write `ff`), and a call written with a sigil are
+`MANUAL`. The layout `format_int` left to the caller is a spec too:
+`{n:08x}` pads with zeros to 8 digits, `{n:>6}` with spaces.

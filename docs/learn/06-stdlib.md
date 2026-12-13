@@ -685,13 +685,13 @@ sub connect(host: ?String, port: Int, timeout: Int = 30, retry: Bool = true)
   print(host, port, timeout, retry)
 
 sub main()!
-  print(text.parse_int("ff", base: 16)!, text.format_int(255, base: 2))
+  print(text.parse_int("ff", base: 16)!, text.parse_int("11", base: 2)!)
   connect("db", 5432)
   connect("db", 5432, retry: false, timeout: 5)
 ```
 
 ```output
-255 11111111
+255 3
 db 5432 30 true
 db 5432 5 false
 ```

@@ -3424,10 +3424,9 @@ reads as a `?String`: UTF-8 bytes by convention, and nothing here checks
 that it is. Every index is a byte index; a count names its unit; and
 whitespace and case are ASCII's. A function that returns a `?String`
 returns a part of the `?String` it was given, a view of the same bytes,
-so nothing here allocates but `format_int`, which returns a new String,
-`chunks`, which returns a new List, `edit_distance`, which grows the
-`row` it is given, and an `Interner`, which holds its strings' text and
-its table. A `?String` taken from a `String` ([SPEC §10](../SPEC.md#string)) keeps it
+so nothing here allocates but `chunks`, which returns a new List,
+`edit_distance`, which grows the `row` it is given, and an `Interner`,
+which holds its strings' text and its table. A `?String` taken from a `String` ([SPEC §10](../SPEC.md#string)) keeps it
 read-only through every part these functions return. The methods of
 text itself, `s.contains(x)`, `s.trim()`, `s.split(sep)`, `s.lines()`,
 `s.chars()`, `s.replace(old, new)`, `s.index_of(x)`, `s.ascii_upper()`,
@@ -3449,7 +3448,6 @@ and the rest, a byte's, `b.is_ascii_digit()` and its kin, and a List's
 | `CharBreak.new(tailored: Bool = false) -> CharBreak` | where chars start in text that comes a rune at a time: `!b.next(r) -> Bool` is whether a char starts at rune `r`, then reads it; `!b.reset()`. With `tailored`, Ghostty's rules ([below](#chars)) |
 | `width(s: ?String) -> Int` | the terminal columns `s` takes: `char_width` summed over its chars |
 | `parse_int(s: ?String, base: Int = 10) -> Int!` | `s` as an `Int` in base `base`, 2 to 36: an optional sign, `+` or `-`, then digits (letters `a` to `z`, in either case, are 10 to 35), and nothing else: no `0x`, no `_`; panics for another base |
-| `format_int(n: Int, base: Int = 10, upper: Bool = false) -> String` | `n` in base `base`, 2 to 36: a `-` if negative, then the digits, lower case unless `upper`; an owned `String`; panics for another base |
 | `parse_float(s: ?String) -> Float!` | `s` as a `Float`: an optional sign, then digits with an optional `.` and fraction and an optional exponent (`2.5`, `.5`, `1e-3`), or `inf`, `infinity`, or `nan` in any case; the nearest `Float` to the number |
 | `parse_bool(s: ?String) -> Bool!` | `true` for `"true"` and `false` for `"false"` |
 | `edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) -> Int` | the Levenshtein distance between `a` and `b` over runes (insert, delete, and substitute cost 1); `row` is the caller's scratch; with `max >= 0`, `max + 1` once the distance passes `max` |
@@ -3535,7 +3533,8 @@ Lima 10
 Oslo 7
 ```
 
-`parse_int` and `format_int` take a base from 2 to 36, and `edit_distance` counts
+`parse_int` takes a base from 2 to 36 (a template writes an integer in base 16,
+8, or 2 by its slot's format spec, `{n:x}`, [SPEC](../SPEC.md#format-specs)), and `edit_distance` counts
 the edits between two names over a scratch `row` the caller reuses, so the loop
 that compares one name with many candidates allocates once:
 
@@ -3545,7 +3544,9 @@ use std.text
 sub main()
   print(text.parse_int("ff", base: 16)!, text.parse_int("-101", base: 2)!, text.parse_int("zz", base: 36)!)
   print(text.parse_int("12", base: 2) catch -1)
-  print(text.format_int(255, base: 16), text.format_int(255, base: 16, upper: true), text.format_int(-8, base: 8))
+  n = 255
+  m = -8
+  print(`{n:x} {n:X} {m:o}`)
   row: List[Int] = List()
   print(text.edit_distance("kitten", "sitting", !row), text.edit_distance("", "abc", !row))
   print(text.edit_distance("\u{e9}a", "ea", !row), text.edit_distance("kitten", "sitting", !row, max: 2))

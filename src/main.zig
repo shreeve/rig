@@ -2577,6 +2577,7 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
     var root_source: []const u8 = "";
     var links_libc = false;
     var uses_symbols = false;
+    var uses_chars = false;
     const tasks = makesTasks(graph);
     const task_guard = taskGuardOf(graph);
     const reads = readsOf(graph);
@@ -2600,6 +2601,7 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
         try em.emit(m.ir);
         links_libc = links_libc or em.links_libc;
         uses_symbols = uses_symbols or em.uses_symbols;
+        uses_chars = uses_chars or em.uses_chars;
         // The root module's settings; a batch's root has its own.
         if (i == 0 and !kind.batch) {
             var config = env.rootConfig(hook, task_guard, makesActors(graph), reads);
@@ -2657,6 +2659,17 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
         var out: std.Io.Writer.Allocating = .init(allocator);
         try emit.writeErrorGlue(allocator, &out.writer, mods, runtime_import);
         try files.append(allocator, .{ .path = emit.errors_filename, .contents = out.written() });
+    }
+    // std's chars, for a slot padded by its characters, where no module
+    // of std that names them brought them.
+    if (uses_chars) {
+        const have = for (files.items) |f| {
+            if (std.mem.eql(u8, f.path, emit.chars_filename)) break true;
+        } else false;
+        if (!have) {
+            const shims = (try graph.stdZigFiles(std.fs.path.basename(emit.chars_filename))) orelse fatal("error: the standard library has no `{s}`", .{std.fs.path.basename(emit.chars_filename)});
+            for (shims) |shim| try files.append(allocator, .{ .path = try std.fs.path.join(allocator, &.{ "rig", "std", shim.name }), .contents = shim.source });
+        }
     }
     // Every symbol of every module, numbered once (`src/symbols.zig`).
     if (uses_symbols) {

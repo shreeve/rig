@@ -1017,3 +1017,9 @@ fix "token.=!.other", "if x != y"
   y = 2
   if x =! y
     print(x)
+
+fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
+  # An integer in a base is written by a template's format spec.
+
+  n = 255
+  print(text.format_int(n, base: 16))
