@@ -88,7 +88,7 @@ fun code_points() -> Int
     n = out.len
     r = utf8.rune_at(?out, 0)
     b = utf8.rune_before(?out, n)
-    if not utf8ref.encodes(c, ?out) or r.rune != c or r.size != n or b.rune != c or b.size != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.len(c) ?? 0) != n
+    if not utf8ref.encodes(c, ?out) or r.rune != c or r.len != n or b.rune != c or b.len != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.len(c) ?? 0) != n
       bad += 1
   if utf8ref.encodes(0x110000, "") or utf8.len(0x110000) != none or utf8.len(-1) != none
     bad += 1
@@ -101,8 +101,8 @@ fun agrees(s: ?String) -> Bool
   return false if (utf8.rune_size(s, 0) ?? -1) != e
   r = utf8.rune_at(s, 0)
   if e < 0
-    return r.rune == utf8.replacement and r.size == 1
-  r.rune == utf8ref.code(s, 0) and r.size == e
+    return r.rune == utf8.replacement and r.len == 1
+  r.rune == utf8ref.code(s, 0) and r.len == e
 
 # Sets `s` to the bytes of `b`.
 sub set(s: !String, b: []Int)

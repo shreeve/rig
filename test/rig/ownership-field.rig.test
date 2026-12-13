@@ -541,7 +541,7 @@ fail "field read view field carries source", "12:1: cannot change `src` while a 
   src = String("abcd")
   s = Scanner(text: ?src, pos: 0)
   t = s.text[0..2]
-  !src.add("e")
+  !src.append("e")
   print(t)
 
 test "field read view field leaves its holder free", "ab 1"

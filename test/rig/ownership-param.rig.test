@@ -352,7 +352,7 @@ fail "param store swap", "11:5: cannot change `b` while a read view of it is sti
     q = Holder(s: ?b[0..1])
     swap(!a, !q)
     for _ in 0..100
-      !b.add("abcdefgh")
+      !b.append("abcdefgh")
     print(a.s)
     0
 
@@ -501,7 +501,7 @@ fail "param store view is rejected", "10:5: cannot change `b` while a read view 
   fun f(a: !Holder, b: !String) -> Int keeps b
     a.s = ?b[0..1]
     for _ in 0..100
-      !b.add("abcdefgh")
+      !b.append("abcdefgh")
     print(a.s)
     0
 

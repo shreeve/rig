@@ -1051,7 +1051,7 @@ fail "unequal branch operand read then written", "12:32: cannot change `a` while
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   a = String("a")
@@ -2474,7 +2474,7 @@ fail "while step reads binding after grow", "57:5: cannot change `v` while a rea
     t = String("abc")
     k = 0
     while mkt(?t) as h: k += (1 if h.s.ends_with("9") else 0)
-      !t.add("0123456789")
+      !t.append("0123456789")
     print(k)
 
   sub joined()
@@ -2617,7 +2617,7 @@ fail "whole self method field arg", "28:6: cannot change `@` while a read view o
     bytes: String
 
     fun add(!@, text: ?String) -> Int
-      !@bytes.add(text)
+      !@bytes.append(text)
       @bytes.len
 
   obj Parser

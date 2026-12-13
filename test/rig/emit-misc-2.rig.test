@@ -1031,7 +1031,7 @@ test "text add reads cell after later args", release: true, '''
   Cell(value: [])0
   Cell(value: [0, 1, 2]) 3
 '''
-  # `!t.add(...)` reads every place that owns storage when it is called,
+  # `!t.append(...)` reads every place that owns storage when it is called,
   # after its later arguments ran, as `print` does: here a later argument
   # replaces the Cell's List, which frees the old buffer.
   fun reset(c: !Cell[List[Int]]) -> Int

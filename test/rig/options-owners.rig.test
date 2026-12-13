@@ -249,7 +249,7 @@ fail "a kept view of a group keeps its place read-only", "13:1: cannot change `s
   s = String("a")
   b = Board(names: List())
   !b.pin(name: ?s)
-  !s.add("b")
+  !s.append("b")
   print(b.names)
 
 test "object update moves the owners and copies the rest", "a 2 x 1\na a 3\n1 2"

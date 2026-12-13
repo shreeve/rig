@@ -235,7 +235,7 @@ test "r3-s45-c-c08 signal", "x"
 fail "r3-s45-r-r11 write two", "cannot change `v` while a write view of it is still in use"
   sub both(a: !String, b: !String)
     !a.append("1")
-    !b.add("2")
+    !b.append("2")
 
   v: List[String] = List()
   !v.push(String("a"))
@@ -3866,7 +3866,7 @@ fail "rev210-f13 read beside write arg", "cannot change `p.a` while a read view 
     s: String
 
     sub add(!@, x: ?String)
-      !@s.add(x)
+      !@s.append(x)
 
     fun view(!@) -> ?String from @
       ?@s[0..1]
@@ -3894,7 +3894,7 @@ fail "rev210-f16 print grow same", "cannot change `p.a` while an earlier argumen
     s: String
 
     sub add(!@, x: ?String)
-      !@s.add(x)
+      !@s.append(x)
 
     fun view(!@) -> ?String from @
       ?@s[0..1]
@@ -3906,7 +3906,7 @@ fail "rev210-f16 print grow same", "cannot change `p.a` while an earlier argumen
     q: Holder
 
   fun grow(h: !Holder) -> Int
-    !h.s.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !h.s.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     h.s.len
 
   p = P(a: Holder(t: "", s: String("aa")), b: String("x"), c: "", q: Holder(t: "", s: String("qq")))

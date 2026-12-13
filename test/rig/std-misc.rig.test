@@ -2467,7 +2467,7 @@ fail "random moves is rejected", "6:22: use of `r` after move"
 
   r = random.Random.new(1)
   a = <r
-  print((!a).u64(), (!r).next())
+  print((!a).u64(), (!r).u64())
 
 fail "random no clone", "5:6: `+x` cannot clone a `random.Random`", errors: 1
   # A `Random` has no clone, which would repeat its stream: `fork` makes a
@@ -2482,7 +2482,7 @@ fail "random not copy", "4:5: `r` is a unique `random.Random`, which can't be co
 
   r = random.Random.new(1)
   a = r
-  print((!a).next())
+  print((!a).u64())
 
 fail "random old name", "4:20: no type `Rng` in module `random`; its generator is `Random`", "7:12: no member `Rng` in module `random`; its generator is `Random`"
   # `std.random` has no `Rng`: its generator is `Random`, and the old name

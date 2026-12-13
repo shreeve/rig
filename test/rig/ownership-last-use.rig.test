@@ -603,7 +603,7 @@ fail "last use drop of a reassigned value reads a place its new value writes", "
 
   fun grow(s: !String) -> Int
     for _ in 0..64
-      !s.add("xxxxxxxx")
+      !s.append("xxxxxxxx")
     1
 
   b = String("oldb")

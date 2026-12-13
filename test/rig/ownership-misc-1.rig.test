@@ -1428,7 +1428,7 @@ fail "assign through call stores view", "15:1: cannot change `t` while a read vi
   !v.push(H(s: "a"))
   t = String("b")
   slot(!v, 0) = H(s: ?t)
-  !t.add("c")
+  !t.append("c")
   print(v[0].s)
 
 test "assign through returned view", '''
@@ -2041,7 +2041,7 @@ fail "box member views", "15:4: cannot drop `b` while a read view of `b.t` is st
   sub c()
     bt = ^String("hi")
     s = first(?bt)
-    !bt.add("!")
+    !bt.append("!")
     print(s)
 
   sub d()
@@ -3585,7 +3585,7 @@ fail "coalesce view value keeps views", "12:1: cannot change `s` while a read vi
   hs = Map[String, H]()
   !hs.put(String("a"), H(s: ?s))
   h = hs.get("a") ?? H(s: "none")
-  !s.add("!")
+  !s.append("!")
   print(h.s)
 
 test "conditional move no later use", '''
@@ -4129,7 +4129,7 @@ fail "copies keep views", "22:3: cannot reassign `n` while a read view of it is 
     m = 2
     a = [3 of ?n]
     b = [?m, ?m]
-    !a[..2].copy(?b[..])
+    !a[..2].copy_from(?b[..])
     m = 7
     print(a[0])
 
@@ -4447,7 +4447,7 @@ fail "equal condition operand read then written", "10:15: cannot change `a` whil
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   a = String("a")
@@ -4465,7 +4465,7 @@ fail "equal operand read then moved", "12:19: cannot move `a` while the left ope
 
   a = String("a")
   for _ in 0..10
-    !a.add("abcdefgh")
+    !a.append("abcdefgh")
   print(a == renew(<a))
 
 fail "equal operand read then written", "11:18: cannot change `a` while the left operand's read of it is still in use", errors: 1
@@ -4475,7 +4475,7 @@ fail "equal operand read then written", "11:18: cannot change `a` while the left
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   a = String("a")
@@ -4488,7 +4488,7 @@ fail "equal optional operand read then written", "11:19: cannot change `a` while
   fun grow2(o: !String?) -> String?
     if !o as t
       for _ in 0..100
-        !t.add("abcdefgh")
+        !t.append("abcdefgh")
     String("x")
 
   a: String? = String("a")
@@ -4503,7 +4503,7 @@ fail "equal struct operand read then written", "13:19: cannot change `q` while t
 
   fun growq(q: !Q) -> Q
     for _ in 0..100
-      !q.t.add("abcdefgh")
+      !q.t.append("abcdefgh")
     Q(t: String("x"))
 
   q = Q(t: String("a"))
@@ -4515,7 +4515,7 @@ fail "equal write view operand read then written", "10:14: cannot change `w` whi
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   fun same(w: !String) -> Bool
@@ -5613,7 +5613,7 @@ fail "implicit views keep their places", "26:4: cannot drop `b` while a read vie
   sub three()
     t = String("a")
     s = keep_t(?t)
-    !t.add("b")
+    !t.append("b")
     print(s)
 
   sub four()
@@ -10651,9 +10651,9 @@ fail "string view results", "32:1: cannot change `t` while a read view of it is 
   a = trim(?t)
   !t.append("x")
   b = strip(?t)
-  !t.add("y")
+  !t.append("y")
   c = cut(?t)
-  !t.add("z")
+  !t.append("z")
   it = split(?t)
   d = (!it).next()
   <it

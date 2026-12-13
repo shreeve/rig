@@ -2386,7 +2386,7 @@ test "text build", '''
   99
   5000 0123456789
 '''
-  # `String(...)` and `!t.add(...)` write each value as `print` writes it at
+  # `String(...)` and `!t.append(...)` write each value as `print` writes it at
   # the top level, with no separators: Strings bare, numbers and floats as
   # `print` shows them, and objects, enums, optionals, arrays, and Vecs
   # with Strings quoted inside them.
@@ -2431,7 +2431,7 @@ fail "text forms", "5:5: a slice of a String views it; write `?t[0..1]`", "6:6: 
   a = t[0..1]
   b = !t[..]
   t.len = 2
-  t.add("x")
+  t.append("x")
   u = String(first: "x")
   !t.pop()
   print(a, b, u)

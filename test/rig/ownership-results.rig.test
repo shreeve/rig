@@ -400,7 +400,7 @@ fail "results write view part reused", "use of `x` after move"
     return x, g(!x)
 
   fun g(x: !String) -> Int
-    !x.add("2")
+    !x.append("2")
     x.len
 
   s = String("abc")

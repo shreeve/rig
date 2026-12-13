@@ -653,7 +653,7 @@ o = none "quoted" {braces}
 ```
 
 A template that reads the binding it assigns would copy all of its text
-on every step of a loop, so it is rejected; `!s.add(...)` appends in
+on every step of a loop, so it is rejected; `!s.append(...)` appends in
 place. A view of a temporary template may not outlive its statement.
 
 ```rig reject
@@ -665,7 +665,7 @@ sub main()
 ```
 
 ```error
-this template reads `s`, the binding it assigns, so it copies all of `s` each time; append in place with `!s.add(...)`
+this template reads `s`, the binding it assigns, so it copies all of `s` each time; append in place with `!s.append(...)`
 ```
 
 A template has a slot: fixed text is written `"…"`. A slot holds an
@@ -11967,7 +11967,7 @@ Each value is written as `print` writes it at the top level: a `?String`
 or a String as its text, a number as `print` shows it, an object, enum,
 optional, array, or List as `print` writes it, with the `?String` values inside
 it quoted. Rig has no `+` on text: text is built with `String(...)`,
-`!t.add(...)`, and a template where a String goes
+`!t.append(...)`, and a template where a String goes
 (`` u.name = `{first} {last}` ``, [Templates](#templates)), and every
 change to a String is written with `!`.
 
@@ -12079,7 +12079,7 @@ every value holding it, is past, the String is free again; a List holding
 one is in use until its last use, since dropping it reads no `?String`
 ([§7](#how-long-a-view-lasts)).
 
-`String(...)` and `!t.add(...)` only read their arguments, as `print`
+`String(...)` and `!t.append(...)` only read their arguments, as `print`
 does: a place is read where it is when the call runs, after its later
 arguments, and a value made there is a temporary its statement drops
 ([§7](#temporaries)). A `?String` viewing a temporary String, as in

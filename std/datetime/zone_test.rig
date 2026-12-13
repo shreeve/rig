@@ -65,20 +65,20 @@ fun huge() -> Float
 test "a duration form's failure is the module's own Error"
   out = String()
   Timestamp.min().add(huge()) catch |e|
-    !out.add(`{e}`)
+    !out.append(`{e}`)
     match e
-      Error.range => !out.add(" matched")
-      _ => !out.add(" other")
+      Error.range => !out.append(" matched")
+      _ => !out.append(" other")
   out == "Error.range matched"
 
 fun resolved_text(dt: DateTime, tz: TimeZone) -> String
   out = String()
   for how in [Resolve.compatible, Resolve.earlier, Resolve.later, Resolve.reject]
-    !out.add(" ") if out.len > 0
+    !out.append(" ") if out.len > 0
     z = dt.in_zone(tz, resolve: how) catch |e|
-      !out.add(`{e}`)
+      !out.append(`{e}`)
       continue
-    !out.add(`{z}`)
+    !out.append(`{z}`)
   out
 
 fun clock_at(y: Int, m: Int, d: Int, h: Int, mi: Int) -> DateTime

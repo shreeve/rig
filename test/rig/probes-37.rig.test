@@ -523,7 +523,7 @@ fail "review258-p130 summary plain", "`go` stores a view of `u` in `v`, which it
   !v.push(H(s: ?t))
   u = String("u")
   go(!v, ?u)
-  !u.add("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+  !u.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
   print(v[0].s)
 
 fail "review258-p131 summary opt", "`go` stores a view of `u` in `v`, which its caller reaches, but its signature does not keep `u`; say so: `keeps u`"

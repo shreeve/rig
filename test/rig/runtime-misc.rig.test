@@ -1504,7 +1504,7 @@ test "print map in text", '''
   {"a": [1]}|{:x, :y}
   true
 '''
-  # `String(...)` and `!t.add(...)` write a Map and a Set as `print` does.
+  # `String(...)` and `!t.append(...)` write a Map and a Set as `print` does.
 
   m = Map[String, List[Int]]()
   !m.put(String("a"), List([1]))
@@ -1631,7 +1631,7 @@ test "print pieces", '''
   # is written, so a call that prints inside an argument list prints its
   # line first; a failing argument writes nothing. Constant text, Ints and
   # Bools, the spaces between arguments, and the newline join into runs of
-  # text; and `String(...)` and `!t.add(...)` take the same pieces with no
+  # text; and `String(...)` and `!t.append(...)` take the same pieces with no
   # spaces.
 
   N = 7

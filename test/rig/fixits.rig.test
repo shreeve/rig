@@ -652,7 +652,7 @@ fix "habit.append", "!xs.push(3)", prints: "[1, 2, 3]"
   !xs.append(3)
   print(xs)
 
-fix "habit.prepend", "!xs.insert_at(0, 0)", resolved: false, prints: "[0, 1, 2]"
+fix "habit.prepend", "!xs.unshift(0)", prints: "[0, 1, 2]"
   xs = List[Int]([1, 2])
   !xs.prepend(0)
   print(xs)

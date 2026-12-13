@@ -1488,7 +1488,7 @@ fail "r3-or-repoint-unsound", "cannot use `n` while a write view of it is still 
     w = !m
     r = ?w
     w = !n
-    !m.add("!")
+    !m.append("!")
     print(r)
 
   new_place_held()

@@ -112,7 +112,7 @@ fail "slice copy same root", "6:3: cannot change `a` while a read view of it is 
 
   sub halves()
     a = [1, 2, 3, 4]
-    !a[..2].copy(?a[2..])
+    !a[..2].copy_from(?a[2..])
 
   sub reslices()
     a = [1, 2, 3, 4]
@@ -379,7 +379,7 @@ fail "slice of write view text", "12:3: cannot change `t` while a read view of i
 
   sub param_add(t: !String)
     s = word(?t[1..])
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
   sub param_assign(t: !String)
@@ -391,7 +391,7 @@ fail "slice of write view text", "12:3: cannot change `t` while a read view of i
     t = String("hello")
     w = !t
     s = word(?w[1..])
-    !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
   sub shared_assign(h: !*String)
@@ -401,7 +401,7 @@ fail "slice of write view text", "12:3: cannot change `t` while a read view of i
 
   sub box_add(b: !^String)
     s = word(?b[1..])
-    !b.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !b.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
   sub box_assign(b: !^String)

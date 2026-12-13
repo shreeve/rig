@@ -19,7 +19,7 @@ sub show(path: ?String)
     line = String(b.len, ":")
     i = 0
     while i < b.len and i < 8
-      !line.add(" ", b[i])
+      !line.append(" ", b[i])
       i += 1
     print(line)
   else
@@ -45,7 +45,7 @@ sub main()!
       wrong += 1
     i += 1
   print(b.len, wrong)
-  !s.add("!")
+  !s.append("!")
   print(s.len)
 EOF2
 

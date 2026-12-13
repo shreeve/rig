@@ -1071325,7 +1071325,7 @@ fail "p-q1", "cannot change `t` while a read view of it is still in use"
   t = String("abc")
   !t.append(?t[..])
   s = ?t[1..]
-  !t.add(s)
+  !t.append(s)
   print(t)
 
 fail "p-q2", "cannot change `n.title` while a read view of it is still in use"

@@ -32,7 +32,7 @@ fun source_map_version(contents: ?String) -> Int?
     v = j + 1
     if key == "version" and doc.kind(v) == .int
       version = doc.get_int(v)
-    j = doc.next(v)
+    j = doc.after(v)
   version
 
 # packagejson/packagejson.rig
@@ -47,7 +47,7 @@ fun field_count(data: ?String) -> Int!ParseError
       n += 1 if doc.get_bool(v)
     else if doc.kind(v) == .float
       n += 1 if doc.get_float(v) > 0.5
-    j = doc.next(v)
+    j = doc.after(v)
   n * 100 + doc.size()
 
 # jsnum/gostd.rig: whether `q` rounds up, by the rest past it.

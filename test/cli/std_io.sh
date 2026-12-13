@@ -30,7 +30,7 @@ sub copy(from: ?String, to: ?String)!
 sub main()!
   data = String()
   for i in 0..100000
-    !data.add(i, "\n")
+    !data.append(i, "\n")
   file.write("big.txt", data)!
   copy("big.txt", "out/copy.txt")!
   print((file.read("out/copy.txt")! ?? String()) == data)
@@ -130,7 +130,7 @@ sub main()!
   out = io.stdout()
   big = String()
   for _ in 0..20000
-    !big.add("x")
+    !big.append("x")
   print("start")
   (!out).write(big)!
   (!out).write("\n")!
@@ -165,7 +165,7 @@ sub main()
     out = io.stdout()
     big = String()
     for i in 0..20000
-      !big.add("line ", i, "\n")
+      !big.append("line ", i, "\n")
     for _ in 0..10
       (!out).write(big) catch |e|
         tell(e)

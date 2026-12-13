@@ -747,7 +747,7 @@ fail "review-payload-view-1-s02 two write views", "cannot change `t` while a wri
       w1 = !t
       w2 = !t
       !w1.append("a")
-      !w2.add("b")
+      !w2.append("b")
       print(w1)
     .b => pass
 
@@ -1168,7 +1168,7 @@ fail "review-payload-view-3-a04 string payload view of a view", "cannot change `
   match e
     .a(s) =>
       t = ?s[1..]
-      !x.add(" world, long enough to realloc")
+      !x.append(" world, long enough to realloc")
       print(t)
     .b => pass
 
@@ -1269,7 +1269,7 @@ fail "review-payload-view-3-f01 write binding moved out match value", "cannot re
     .a(t) => t
     .b => !d
   e = E.b
-  !r.add("x")
+  !r.append("x")
   print(r)
 
 fail "review-payload-view-3-f02 write binding break out", "bare use of write view `t` in `break` value would copy it, and a write view never copies; use `<t` to move it"

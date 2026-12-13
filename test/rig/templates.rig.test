@@ -321,7 +321,7 @@ test "template reads a name, never moves it", "ab ab"
   t = `{s}`
   print(s, t)
 
-fail "template that reads the binding it assigns", "this template reads `s`, the binding it assigns, so it copies all of `s` each time; append in place with `!s.add(...)`"
+fail "template that reads the binding it assigns", "this template reads `s`, the binding it assigns, so it copies all of `s` each time; append in place with `!s.append(...)`"
   s = String("a")
   for i in 0..3
     s = `{s}{i}`

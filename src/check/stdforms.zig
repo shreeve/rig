@@ -245,6 +245,11 @@ pub fn calleeName(self: *Checker, callee: Sexp) Error![]const u8 {
     if (callee.isKind(.member)) {
         const obj = ir.Member.object(callee);
         const name = self.text(ir.Member.name(callee));
+        // A function of a built-in type, `Int.parse(s)`, is a member of
+        // the prelude's hidden object once rewritten: named as written.
+        const owner_leaf = if (obj.isKind(.member)) ir.Member.name(obj) else obj;
+        if (owner_leaf == .src) if (rig.BuiltinOwner.ofHidden(self.text(owner_leaf))) |o|
+            return sema.memberText(self.ctx.arena.allocator(), o.shown(), name);
         if (obj == .src) return sema.memberText(self.ctx.arena.allocator(), self.text(obj), name);
         return name;
     }
@@ -608,7 +613,7 @@ pub fn placePanics(self: *Checker, e: Sexp, place: Checker.PanicPlace) Error!voi
     }
 }
 
-/// The values `print`, `String(...)`, and `!t.add(...)` (`who`) write
+/// The values `print`, `String(...)`, and `!t.append(...)` (`who`) write
 /// as text, each as `print` writes it: any value but a `Void`, a
 /// bare `none`, or one holding a `[]U8`, positionally. They are only
 /// read, and kept by nothing, so a viewed temporary lives long
@@ -697,7 +702,7 @@ pub fn checkFormatArg(self: *Checker, a: Sexp, who: []const u8, verb: []const u8
 }
 
 /// The slots of template `t` where `who` writes it (`print`, `warn`,
-/// `panic`, `String(...)`, `!t.add(...)`): each value checked as one
+/// `panic`, `String(...)`, `!t.append(...)`): each value checked as one
 /// of `who`'s arguments (`checkFormatArg`), left to right, and its
 /// text's escapes as a string literal's.
 pub fn checkTemplateSlots(self: *Checker, tpl: Sexp, who: []const u8, verb: []const u8) Error!void {

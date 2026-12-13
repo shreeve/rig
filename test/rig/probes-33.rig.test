@@ -249,7 +249,7 @@ fail "review-step45-r2-d01 repoint via view passed on move", "cannot reassign `w
   w2 = !w
   w = <w2
   a = String("A")
-  !w.add("!")
+  !w.append("!")
   print(a, b)
 
 fail "review-step45-r2-d02 repoint via fn of view passed on", "cannot reassign `w` while a write view of it is still in use"
@@ -262,7 +262,7 @@ fail "review-step45-r2-d02 repoint via fn of view passed on", "cannot reassign `
   w2 = id(!w)
   w = <w2
   a = String("A")
-  !w.add("!")
+  !w.append("!")
   print(a)
 
 test "review-step45-r2-d04b closure arg ok", "4"
@@ -307,7 +307,7 @@ fail "review-step45-r2-d06 repoint loop continue", "cannot reassign `a` while a 
     w = !c
     !w.append("x")
   a = String("A")
-  !w.add("!")
+  !w.append("!")
   print(a, b, c)
 
 fail "review-step45-r2-d07 repoint branch then old used", "cannot reassign `a` while a write view of it is still in use"

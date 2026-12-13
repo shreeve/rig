@@ -584,7 +584,7 @@ fail "review-payload-view-4-h06 as copy text", "cannot change `o` while a read v
   if o as k
     print(k)
     if !o as w
-      !w.add(" there")
+      !w.append(" there")
     print(k)
 
 fail "review-payload-view-4-h11 as int closure then write", "cannot change `o` while a read view of it is still in use"

@@ -294,7 +294,7 @@ fun value_of(line: ?String) -> Int!Config
 ```
 
 ```error
-`parse` may fail with `ParseError`, which `Config`, the error set `value_of` declares, does not hold
+`Int.parse` may fail with `ParseError`, which `Config`, the error set `value_of` declares, does not hold
 ```
 
 A function that calls into several sets names their union.
@@ -541,7 +541,7 @@ main ends
 
 ```stderr exit=1
 error: Config.missing
-  main.rig:7:30 in value_of
+  main.rig:7:38 in value_of
   main.rig:13:9 in main
 ```
 

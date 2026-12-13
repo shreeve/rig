@@ -69,7 +69,7 @@ sub main()
   c.open(!buf, tag, [12 of 0],
     header: nob) catch |e|
     print(e)
-  print(c, d, a.public().len, b.public().len, (!r).next() >= 0, (!s).next())
+  print(c, d, a.public().len, b.public().len, (!r).u64() >= 0, (!s).u64())
 EOF
 cat >want-makers.rig <<'EOF'
 use std.crypto
@@ -91,7 +91,7 @@ sub main()
   c.open(!buf, tag, [12 of 0],
     aad: nob) catch |e|
     print(e)
-  print(c, d, a.public().len, b.public().len, (!r).next() >= 0, (!s).next())
+  print(c, d, a.public().len, b.public().len, (!r).u64() >= 0, (!s).u64())
 EOF
 
 # `bigint.parse` is `BigInt.parse`, whose base is 10 unless given: a call
@@ -236,7 +236,7 @@ use std.random
 
 test "seeded", "true"
   r = random.Random.seeded(1)
-  print((!r).next() > 0)
+  print((!r).u64() > 0)
 
 fail "arch", "2:6: no variant `amd64`"
   # A comment.
@@ -299,7 +299,7 @@ use std.random
 
 test "seeded", "true"
   r = random.Random.new(1)
-  print((!r).next() > 0)
+  print((!r).u64() > 0)
 
 fail "arch", "2:6: no variant `amd64`"
   # A comment.
@@ -1224,7 +1224,7 @@ sub main()
     print(c.len)
   print(`{text.trim(?s)} text.trim(s)`, text.ends_with(`{s}y`, "y"), count(?s, true), "text.trim(s)")
   # text.trim(s) in a comment stays
-  print(text.trim(text.trim(?s)) == t, text.cut(?s, ",") != none)
+  print(text.trim(text.trim(?s)) == t, text.strip_prefix(?s, " ") != none)
 EOF
 cat >want-words.rig <<'EOF'
 use std.text
@@ -1255,7 +1255,7 @@ sub main()
     print(c.len)
   print(`{?s.trim()} text.trim(s)`, String(`{s}y`).ends_with("y"), count(?s, true), "text.trim(s)")
   # text.trim(s) in a comment stays
-  print(?s.trim().trim() == t, text.cut(?s, ",") != none)
+  print(?s.trim().trim() == t, text.strip_prefix(?s, " ") != none)
 EOF
 cat >r9/trig.rig <<'EOF'
 use std.text as stdtext
@@ -1483,7 +1483,7 @@ sub main()
   utf8.push_rune(!out, 0xE9)
   for r in utf8.runes(?out)
     print(r, utf8.size(r) ?? 0)
-  print(text.cut(?s, ",") != none)
+  print(text.strip_prefix(?s, "H") != none)
 EOF
 cat >want-names.rig <<'EOF'
 use std.text
@@ -1506,7 +1506,7 @@ sub main()
   !out.append_rune(0xE9)
   for r in ?out.runes()
     print(r, utf8.len(r) ?? 0)
-  print(text.cut(?s, ",") != none)
+  print(text.strip_prefix(?s, "H") != none)
 EOF
 cat >r10/drop.rig <<'EOF'
 use std.text
@@ -1788,7 +1788,7 @@ sub main()
   # math.abs(x) in a comment stays
   s = "a\u{e9}"
   d = utf8.rune_after(s, 1)
-  print(d.rune, d.size, utf8.size(0xE9), u16.size(0x1F600), utf8.REPLACEMENT, a < utf8.RUNE_SELF)
+  print(d.rune, d.len, utf8.size(0xE9), u16.size(0x1F600), utf8.REPLACEMENT, a < utf8.RUNE_SELF)
   p = u16.pair_from_rune(0x1F600)
   print(u16.rune_from_pair(p.hi, p.lo), unicode.VERSION, unicode.ID_VERSION)
 EOF
@@ -1814,7 +1814,7 @@ sub main()
   # math.abs(x) in a comment stays
   s = "a\u{e9}"
   d = utf8.rune_at(s, 1)
-  print(d.rune, d.size, utf8.len(0xE9), u16.len(0x1F600), utf8.replacement, a < 0x80)
+  print(d.rune, d.len, utf8.len(0xE9), u16.len(0x1F600), utf8.replacement, a < 0x80)
   p = u16.encode_rune(0x1F600)
   print(u16.decode_rune(p.hi, p.lo), unicode.version, unicode.id_version)
 EOF

@@ -296,15 +296,15 @@ sub main()
   b += 1
   if (!m).edit(1) as c
     c += 1
-  gone = (!m).take(2)
+  gone = (!m).remove(2)
   s = Set[Int].new()
   fresh = (!s).add(7)
-  out = (!s).take(7)
+  out = (!s).remove(7)
   print(old, added, gone, fresh, out, m.len, s.len)
 RIG
 emit writes.rig >/dev/null
 out=$(rig run writes.rig 2>&1) || fail "rig run writes.rig: $out"
-expect_eq "$out" "2 true 4 true 7 3 0" "writes.rig"
+expect_eq "$out" "2 true 4 true true 3 0" "writes.rig"
 python3 - "$RIG_OUT_DIR"/programs/writes/__rig_std_prelude.zig "$RIG_OUT_DIR"/programs/writes/rig/ordered.zig <<'PY' || fail "an inlined write method holds a loop"
 import re, sys
 src = open(sys.argv[1]).read().splitlines()
@@ -324,7 +324,7 @@ while i < len(src):
         fns[(struct, m.group(3))] = (m.group(2) == 'inline ', body)
     i += 1
 bad = []
-for struct, names in {'Map': ['put', 'replace', 'put_if_absent', 'ensure', 'ensure_with', 'edit', 'take'], 'Set': ['add', 'take']}.items():
+for struct, names in {'Map': ['put', 'replace', 'put_if_absent', 'ensure', 'ensure_with', 'edit', 'remove'], 'Set': ['add', 'remove']}.items():
     for n in names:
         if (struct, n) not in fns:
             bad.append(f'no {struct}.{n}')

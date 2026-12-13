@@ -8208,7 +8208,7 @@ fail "review-std-r5", "`r` is a unique `random.Random`, which can't be copied by
   r = random.Random.from_os()
   print(roll(r) == roll(r))
   a = r
-  print((!a).next() == (!r).next())
+  print((!a).u64() == (!r).u64())
 
 fail "review-std-s6", "cannot use `xs` while a write view of it is still in use"
   xs = [3, 1, 2]
@@ -8341,8 +8341,8 @@ fail "review-std-v7", "cannot change `v` while a write view of it is still in us
   !v.push(1)
   !v.push(2)
   !v.insert_at(0, v[1])
-  !v.insert(0, (!v).remove(2))
-  !v.insert(v.len, v.len)
+  !v.insert_at(0, (!v).remove_at(2))
+  !v.insert_at(v.len, v.len)
   print(v)
 
 fail "review-std-v8", "cannot change `v` while a write view of it is still in use"
@@ -8355,5 +8355,5 @@ fail "review-std-v8", "cannot change `v` while a write view of it is still in us
   v = List[^Res]()
   !v.push(^Res(n: 1))
   !v.push(^Res(n: 2))
-  !v.insert_at(0, (!v).remove(1))
+  !v.insert_at(0, (!v).remove_at(1))
   print(v[0].n)

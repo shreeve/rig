@@ -43,7 +43,7 @@ fail "review-printlow-add-alias-box", "cannot change `xs` while an earlier argum
   xs: List[String] = List()
   !xs.push(String("q"))
   !xs[0].append(xs, xs[0])
-  !b.add(b)
+  !b.append(b)
   print(b, xs)
 
 test "review-printlow-add-kinds", '''

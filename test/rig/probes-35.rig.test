@@ -687,7 +687,7 @@ fail "review-syntax-b-2-v05 if bang as escape ok", "`r` is dropped here, at the 
   sub f(w: !String?)
     s: ?String = ""
     if !w as r
-      !r.add("!")
+      !r.append("!")
       s = keep(?r[1..])
     print(s)
 
@@ -757,7 +757,7 @@ fail "review-syntax-b-2-v11 if bang as owned escape", "`r` is dropped here, at t
   o: String? = String("hello")
   s: ?String = ""
   if !o as r
-    !r.add("!")
+    !r.append("!")
     s = keep(?r[1..])
   print(s)
 

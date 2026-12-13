@@ -267,13 +267,13 @@ fail "a view handed to a call that writes what it views", "7:5: cannot change `m
   !m.put(String("a"), 1)
   it = ?m.items()
   e = (!it).next() ?? return
-  n = !m.take(e.key) ?? 0
+  n = !m.remove(e.key) ?? 0
   print(n)
   m2: Map[String, Int] = Map()
   !m2.put(String("a"), 1)
   it2 = ?m2.items()
   e2 = (!it2).next() ?? return
-  n2 = !m2.take(+e2.key) ?? 0
+  n2 = !m2.remove(+e2.key) ?? 0
   print(n2, e2.key)
 
 test "a clone into a read self ends a view before an argument writes", "2"

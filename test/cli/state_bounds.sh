@@ -17,7 +17,7 @@ pub fun total[T](xs: ?List[T]) -> T
   s
 
 pub fun count[K, V](m: ?Map[K, V], k: ?K) -> Int
-  m.len + (1 if m.has(k) else 0)
+  m.len + (1 if m.contains(k) else 0)
 
 pub obj Pair[T]
   pub a: T
