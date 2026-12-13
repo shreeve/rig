@@ -1956,7 +1956,7 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     // An error with fields made here is bound before it is viewed as
     // `error` or a union, so no view outlives it (`unionViewed`); one a
     // place holds is viewed where it is.
-    if (kind == .read and actual == from and hands(self, e).kind != .place and sema.errorValueViewed(self.ctx, from, expected)) return false;
+    if (kind == .read and actual == from and sema.errorValueViewed(self.ctx, from, expected) and hands(self, e).kind != .place) return false;
     const sliced = CallCheck.slicedArg(self, e);
     var made = (if (sliced) CompatCheck.sliceArgView(self.ctx, actual, expected) else sema.viewAs(self.ctx, from, kind, expected)) orelse
         return sliced and try sliceArgRejected(self, e, actual, expected);

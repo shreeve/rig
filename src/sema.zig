@@ -16925,11 +16925,12 @@ fn viewRows(ctx: *const SemContext, from: TypeId, kind: ViewKind, view: TypeId, 
 /// `view` goes: a read view of `error`, or of another set with fields
 /// that holds `from`.
 pub fn errorValueViewed(ctx: *const SemContext, from: TypeId, view: TypeId) bool {
-    if (!isErrorSet(ctx, from) or !setHasFields(ctx, from)) return false;
     const want = switch (ctx.types.get(view)) {
         .read_view => |inner| inner,
         else => return false,
     };
+    if (want != ctx.types.any_error_id and !isErrorSet(ctx, want)) return false;
+    if (!isErrorSet(ctx, from) or !setHasFields(ctx, from)) return false;
     if (want == ctx.types.any_error_id) return true;
     return want != from and isErrorSet(ctx, want) and setHasFields(ctx, want) and errorSubset(ctx, from, want);
 }

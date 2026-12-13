@@ -5212,3 +5212,4 @@ test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig kept
 test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig headed
 test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig walked
 test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig walked_coalesced
+test/behavior/types/error_compare_branch.rig pick
