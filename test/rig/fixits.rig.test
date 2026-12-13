@@ -1050,6 +1050,12 @@ fix "loop.items", "for e in m", resolved: false, prints: "a 1"
   !m.put(String("a"), 1)
   for e in ?m.items()
     print(e.key, e.value)
+
+fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
+  # An integer in a base is written by a template's format spec.
+
+  n = 255
+  print(text.format_int(n, base: 16))
 # 0.7: std's error members renamed, each read as its new name, and
 # crypto's two error sets folded into `crypto.Error`.
 

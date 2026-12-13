@@ -1198,8 +1198,9 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
             break :found asForeign(r.found);
         }
         // A member the table writes again, `math.powf(2, -1)`, is
-        // rewritten over the call that names it.
-        if (hint.row) |r| if (r.shape == .rewrite) if (self.expect.current_call) |c| {
+        // rewritten over the call that names it, and a gone formatting
+        // function's call as a template slot (`text.format_int`).
+        if (hint.row) |r| if (r.shape == .rewrite or r.shape == .spec) if (self.expect.current_call) |c| {
             const callee = ir.Call.callee(c);
             if (callee.isKind(.member) and srcPos(ir.Member.name(callee), 0) == pos) {
                 const args = ir.Call.args(c);

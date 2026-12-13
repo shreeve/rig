@@ -322,9 +322,14 @@ A string holds no control character: a tab or newline in it is written
 
 A template is written between backticks, with each slot in
 braces: `` `{name} is {age}` ``. A slot holds one expression, on the
-template's line, and `{=e}` shows the expression with its value. A slot
-holds no `:` outside brackets, no `#`, and no template; a name may not
-touch a backtick, and two backticks together are reserved.
+template's line, and `{=e}` shows the expression with its value. A `:`
+outside brackets starts the slot's format spec,
+`[[fill]align][+][0][width][.precision][type]`: `{n:>8}`, `{x:.2}`,
+`{n:x}`, `{n:08}`, `{n:+}`, and `{x:>{w}.{p}}` for a width and a
+precision the program gives, checked against the value's type
+([SPEC](../SPEC.md#format-specs)). A slot holds no `#` and no template;
+a name may not touch a backtick, and two backticks together are
+reserved.
 
 Text over several lines opens with `"""` (escapes), `'''` (raw), or a
 backtick (a template), the opener ending its line; the closer's column

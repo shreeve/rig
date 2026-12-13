@@ -1,6 +1,7 @@
 // The expected result of the case `text int go` in
-// test/rig/std-text-int-go.rig.test: std.text's parse_int and format_int
-// against Go's strconv.ParseInt(s, base, 64) and FormatInt. It generates
+// test/rig/std-text-int-go.rig.test: std.text's parse_int and a
+// template's base specs against Go's strconv.ParseInt(s, base, 64) and
+// FormatInt. It generates
 // the same strings as the case, in bases 2 to 36, writes for each a line
 // of the base, the string's bytes in hex, and the value, `invalid`, or
 // `overflow`, then the lines of FormatInt in every base and both cases,
