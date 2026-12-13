@@ -1071287,10 +1071287,11 @@ test "p-ix", '''
   98
   99
 '''
-  t = String("abc")
-  print((?t[..])[0])
-  for b in ?t[..]
-    print(b)
+  raw
+    t = String("abc")
+    print((?t[..])[0])
+    for b in ?t[..]
+      print(b)
 
 test "p-mw", "7 1 2"
   obj W

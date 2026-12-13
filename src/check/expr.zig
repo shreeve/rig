@@ -65,8 +65,20 @@ pub fn canonical(self: *Checker, ty: TypeId) TypeId {
 
 /// A double-quoted string literal's escapes: `\n`, `\r`, `\t`, `\\`,
 /// `\'`, `\"`, `\xNN`, and `\u{N...}`. A single-quoted string takes
-/// no escapes.
+/// no escapes. Text is UTF-8, so a `\xNN` past `\x7f` is a byte no text
+/// holds (`byteEscapes`); where a `U8` or a `[N]U8` goes, the literal is
+/// bytes, and takes it (`checkByteEscapes`).
 pub fn checkEscapes(self: *Checker, leaf: Sexp) Error!void {
+    return escapes(self, leaf, true);
+}
+
+/// `checkEscapes` of a literal that is bytes, not text: a `U8` or a
+/// `[N]U8` (`ViewCheck.byteString`).
+pub fn checkByteEscapes(self: *Checker, leaf: Sexp) Error!void {
+    return escapes(self, leaf, false);
+}
+
+fn escapes(self: *Checker, leaf: Sexp, text: bool) Error!void {
     const s = self.text(leaf);
     // A template's text takes `\{`, `\}`, and `\``` too.
     const template = rig.isTemplateText(s);
@@ -102,8 +114,45 @@ pub fn checkEscapes(self: *Checker, leaf: Sexp) Error!void {
             try self.err(pos + @as(u32, @intCast(i)), "invalid escape `\\{s}` in a string; the escapes are `\\n`, `\\r`, `\\t`, `\\\\`, `\\'`, `\\\"`, `\\xNN`, and `\\u{{N}}`", .{after});
             return;
         }
+        // Inside `raw`, the checker's boundary, text may hold any byte.
+        if (text and c == 'x' and self.raw_depth == 0 and hexByte(s[i + 2 ..][0..2]) >= 0x80) {
+            // The loop's step moves past the run's last escape.
+            i = try byteEscapes(self, s, pos, i) - 1;
+            continue;
+        }
         i += 1;
     }
+}
+
+fn hexByte(two: *const [2]u8) u8 {
+    return std.fmt.parseInt(u8, two, 16) catch unreachable;
+}
+
+/// The run of `\xNN` escapes at `s[i]`, the first past `\x7f`, in text,
+/// which is UTF-8: rejected. When the run's bytes are UTF-8, each of
+/// their runes is written as its `\u{N}`, an exact fix that keeps the
+/// text's bytes (`utf8.escape`); otherwise the bytes belong in a `[N]U8`
+/// or a `List[U8]`, a suggestion. The index past the run.
+fn byteEscapes(self: *Checker, s: []const u8, pos: u32, i: usize) Error!usize {
+    const a = self.ctx.arena.allocator();
+    var bytes: std.ArrayList(u8) = .empty;
+    var end = i;
+    while (end + 3 < s.len and s[end] == '\\' and s[end + 1] == 'x' and std.ascii.isHex(s[end + 2]) and std.ascii.isHex(s[end + 3])) : (end += 4) {
+        const b = hexByte(s[end + 2 ..][0..2]);
+        if (b < 0x80) break;
+        try bytes.append(a, b);
+    }
+    const row = comptime fixits.byId("utf8.escape");
+    const at = pos + @as(u32, @intCast(i));
+    const written = s[i..end];
+    if (std.unicode.utf8ValidateSlice(bytes.items)) {
+        var out: std.ArrayList(u8) = .empty;
+        var it = std.unicode.Utf8View.initUnchecked(bytes.items).iterator();
+        while (it.nextCodepoint()) |cp| try out.print(a, "\\u{{{x}}}", .{cp});
+        const edit: diag.Edit = .{ .start = at, .end = pos + @as(u32, @intCast(end)), .text = out.items };
+        try self.ctx.errEdits(at, row, &.{edit}, "`{s}` is no text: text is UTF-8{s}, `{s}`", .{ written, row.says, out.items });
+    } else try self.ctx.errEdits(at, row, &.{}, "`{s}` is no text: text is UTF-8, and {s}; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them", .{ written, if (bytes.items.len == 1) "a byte past `\\x7f` alone is none" else "these bytes are not" });
+    return end;
 }
 
 pub fn synthLeaf(self: *Checker, leaf: Sexp) Error!TypeId {

@@ -16,7 +16,9 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
   use std.utf16
   use std.unicode
 
-  PIECES = ["\x61", "\x00", "\x7f", "\x5a", "\x61\x62\x63\x64\x65\x66\x67\x68", "\xc2\x80", "\xdf\xbf", "\xc3\xa9", "\xe0\xa0\x80", "\xed\x9f\xbf", "\xee\x80\x80", "\xef\xbf\xbd", "\xef\xbf\xbf", "\xe4\xb8\xad", "\xf0\x90\x80\x80", "\xf4\x8f\xbf\xbf", "\xf0\x9f\x98\x80", "\x80", "\xbf", "\xc0", "\xc1", "\xc2", "\xe0", "\xe0\x80", "\xed\xa0", "\xed\xa0\x80", "\xf0", "\xf0\x8f", "\xf0\x9f\x98", "\xf4\x90", "\xf5", "\xf8", "\xff", "\xfe"]
+  fun piece_texts() -> [34]Static
+    raw
+      ["\x61", "\x00", "\x7f", "\x5a", "\x61\x62\x63\x64\x65\x66\x67\x68", "\u{80}", "\u{7ff}", "\u{e9}", "\u{800}", "\u{d7ff}", "\u{e000}", "\u{fffd}", "\u{ffff}", "\u{4e2d}", "\u{10000}", "\u{10ffff}", "\u{1f600}", "\x80", "\xbf", "\xc0", "\xc1", "\xc2", "\xe0", "\xe0\x80", "\xed\xa0", "\xed\xa0\x80", "\xf0", "\xf0\x8f", "\xf0\x9f\x98", "\xf4\x90", "\xf5", "\xf8", "\xff", "\xfe"]
   EDGES = [0xD7FF, 0xD800, 0xD801, 0xDBFF, 0xDC00, 0xDC01, 0xDFFF, 0xE000, 0, -1, 0x10000, 0xFFFD]
   SPOTS = [0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xE000, 0xFFFD, 0xFFFF, 0x10000, 0x10FFFF, 0x110000]
   M = 1000000007
@@ -38,24 +40,26 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
     h: Int = 0
 
   sub take(d: !Lines, line: ?String)
-    if d.print
-      print(line)
-      return
-    for x in line
-      d.h = (d.h * 31 + Int(x)) % M
-    d.h = (d.h * 31 + 10) % M
-    d.n += 1
+    raw
+      if d.print
+        print(line)
+        return
+      for x in line
+        d.h = (d.h * 31 + Int(x)) % M
+      d.h = (d.h * 31 + 10) % M
+      d.n += 1
 
   sub value(d: !Lines, r: Int)
-    b = String()
-    !b.append_rune(r)
-    line = String()
-    !line.append(r, " ", utf8.len(r) ?? -1, " ", utf16.len(r) ?? -1, " ")
-    for x in b
-      !line.append(Int(x), ".")
-    p = utf16.encode_rune(r)
-    !line.append(" ", utf16.is_surrogate(r), " ", p.hi, " ", p.lo, " ", unicode.is_space(r))
-    take(!d, ?line)
+    raw
+      b = String()
+      !b.append_rune(r)
+      line = String()
+      !line.append(r, " ", utf8.len(r) ?? -1, " ", utf16.len(r) ?? -1, " ")
+      for x in b
+        !line.append(Int(x), ".")
+      p = utf16.encode_rune(r)
+      !line.append(" ", utf16.is_surrogate(r), " ", p.hi, " ", p.lo, " ", unicode.is_space(r))
+      take(!d, ?line)
 
   sub text_line(d: !Lines, s: ?String)
     line = String()
@@ -81,61 +85,63 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
 
   # One hash of every value's results from -3 to 0x110003.
   fun hash_all() -> Int
-    h = 0
-    b = String()
-    r = -3
-    while r <= 0x110003 : r += 1
-      !b.clear()
-      !b.append_rune(r)
-      for x in b
-        h = (h * 31 + Int(x)) % M
-      p = utf16.encode_rune(r)
-      f = (utf8.len(r) ?? -1) + 2 + 8 * ((utf16.len(r) ?? -1) + 2)
-      f = f + (64 if utf16.is_surrogate(r) else 0) + (128 if unicode.is_space(r) else 0)
-      h = (h * 31 + f) % M
-      h = (h * 31 + p.hi) % M
-      h = (h * 31 + p.lo) % M
-    h
+    raw
+      h = 0
+      b = String()
+      r = -3
+      while r <= 0x110003 : r += 1
+        !b.clear()
+        !b.append_rune(r)
+        for x in b
+          h = (h * 31 + Int(x)) % M
+        p = utf16.encode_rune(r)
+        f = (utf8.len(r) ?? -1) + 2 + 8 * ((utf16.len(r) ?? -1) + 2)
+        f = f + (64 if utf16.is_surrogate(r) else 0) + (128 if unicode.is_space(r) else 0)
+        h = (h * 31 + f) % M
+        h = (h * 31 + p.hi) % M
+        h = (h * 31 + p.lo) % M
+      h
 
   sub main()
-    args = os.args()
-    lines = args.len > 1 and args[1] == "lines"
-    g = Gen(x: 42)
-    texts = Lines(print: lines)
-    for _ in 0..20000
-      s = String()
-      pieces = next(!g) % 13
-      for _ in 0..pieces
-        k = next(!g)
-        if k % 6 == 0
-          !s.push(U8(next(!g) % 256))
-        else
-          !s.append(PIECES[next(!g) % PIECES.len])
-      text_line(!texts, ?s)
-    values = Lines(print: lines)
-    for r in -3..0x900
-      value(!values, r)
-    for c in SPOTS
-      for d in -4..5
-        value(!values, c + d)
-    for _ in 0..20000
-      a = next(!g)
-      value(!values, (a * 32768 + next(!g)) % 0x110020 - 8)
-    pairs = Lines(print: lines)
-    for hi in EDGES
-      for lo in EDGES
+    raw
+      args = os.args()
+      lines = args.len > 1 and args[1] == "lines"
+      g = Gen(x: 42)
+      texts = Lines(print: lines)
+      for _ in 0..20000
+        s = String()
+        pieces = next(!g) % 13
+        for _ in 0..pieces
+          k = next(!g)
+          if k % 6 == 0
+            !s.push(U8(next(!g) % 256))
+          else
+            !s.append(piece_texts()[next(!g) % piece_texts().len])
+        text_line(!texts, ?s)
+      values = Lines(print: lines)
+      for r in -3..0x900
+        value(!values, r)
+      for c in SPOTS
+        for d in -4..5
+          value(!values, c + d)
+      for _ in 0..20000
+        a = next(!g)
+        value(!values, (a * 32768 + next(!g)) % 0x110020 - 8)
+      pairs = Lines(print: lines)
+      for hi in EDGES
+        for lo in EDGES
+          pair(!pairs, hi, lo)
+      for _ in 0..20000
+        hi = 0xD700 + next(!g) % 0xA00
+        lo = 0xD700 + next(!g) % 0xA00
         pair(!pairs, hi, lo)
-    for _ in 0..20000
-      hi = 0xD700 + next(!g) % 0xA00
-      lo = 0xD700 + next(!g) % 0xA00
-      pair(!pairs, hi, lo)
-    if lines
-      print(hash_all())
-      return
-    print("strings", texts.n, texts.h)
-    print("values", values.n, values.h)
-    print("pairs", pairs.n, pairs.h)
-    print("every value", hash_all())
+      if lines
+        print(hash_all())
+        return
+      print("strings", texts.n, texts.h)
+      print("values", values.n, values.h)
+      print("pairs", pairs.n, pairs.h)
+      print("every value", hash_all())
 
 test "join, replace, and the ASCII case copies agree with Go's strings", "43 rows agree", whole: true
   # The rows whose result is Go's.
@@ -150,48 +156,49 @@ test "join, replace, and the ASCII case copies agree with Go's strings", "43 row
       print("row", k, "gives", got, "not", want)
 
   sub main()
-    t = Tally()
-    check(!t, 1, ["a", "b", "c", "d"].join(""), "abcd")
-    check(!t, 2, ["\xe2\x98\xba", "\xe2\x98\xbb", "\xe2\x98\xb9"].join(""), "\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9")
-    check(!t, 3, ["\xe2\x98\xba", "\xef\xbf\xbd", "\xe2\x98\xb9"].join(""), "\xe2\x98\xba\xef\xbf\xbd\xe2\x98\xb9")
-    check(!t, 4, ["", "bcd"].join("a"), "abcd")
-    check(!t, 5, ["abcd"].join("z"), "abcd")
-    check(!t, 6, ["1", "2", "3", "4"].join(","), "1,2,3,4")
-    check(!t, 7, ["1", ".2", ".3", ".4"].join("..."), "1....2....3....4")
-    check(!t, 8, ["\xe2\x98\xba\xe2\x98\xbb", ""].join("\xe2\x98\xb9"), "\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9")
-    check(!t, 9, ["\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9"].join("~"), "\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9")
-    check(!t, 10, ["1", "2"].join(" "), "1 2")
-    check(!t, 11, [""].join("T"), "")
-    check(!t, 12, ["\xff", "-", "\xff"].join(""), "\xff-\xff")
-    check(!t, 13, ["\xff", "\xff"].join("-"), "\xff-\xff")
-    check(!t, 14, ["foo", "bar", "baz"].join(", "), "foo, bar, baz")
-    check(!t, 15, "hello".replace("l", "L"), "heLLo")
-    check(!t, 16, "hello".replace("x", "X"), "hello")
-    check(!t, 17, "".replace("x", "X"), "")
-    check(!t, 18, "radar".replace("r", "<r>"), "<r>ada<r>")
-    check(!t, 19, "".replace("", "<>"), "<>")
-    check(!t, 20, "banana".replace("a", "<>"), "b<>n<>n<>")
-    check(!t, 21, "banana".replace_first("a", "<>"), "b<>nana")
-    check(!t, 22, "banana".replace("an", "<>"), "b<><>a")
-    check(!t, 23, "banana".replace("ana", "<>"), "b<>na")
-    check(!t, 24, "banana".replace("", "<>"), "<>b<>a<>n<>a<>n<>a<>")
-    check(!t, 25, "banana".replace_first("", "<>"), "<>banana")
-    check(!t, 26, "banana".replace("a", "a"), "banana")
-    check(!t, 27, "banana".replace_first("a", "a"), "banana")
-    check(!t, 28, "\xe2\x98\xba\xe2\x98\xbb\xe2\x98\xb9".replace("", "<>"), "<>\xe2\x98\xba<>\xe2\x98\xbb<>\xe2\x98\xb9<>")
-    check(!t, 29, "".ascii_upper(), "")
-    check(!t, 30, "ONLYUPPER".ascii_upper(), "ONLYUPPER")
-    check(!t, 31, "abc".ascii_upper(), "ABC")
-    check(!t, 32, "AbC123".ascii_upper(), "ABC123")
-    check(!t, 33, "azAZ09_".ascii_upper(), "AZAZ09_")
-    check(!t, 34, "longStrinGwitHmixofsmaLLandcAps".ascii_upper(), "LONGSTRINGWITHMIXOFSMALLANDCAPS")
-    check(!t, 35, "RENAN BASTOS 93 AOSDAJDJAIDJAIDAJIaidsjjaidijadsjiadjiOOKKO".ascii_upper(), "RENAN BASTOS 93 AOSDAJDJAIDJAIDAJIAIDSJJAIDIJADSJIADJIOOKKO")
-    check(!t, 36, "a\xc2\x80\xf4\x8f\xbf\xbf".ascii_upper(), "A\xc2\x80\xf4\x8f\xbf\xbf")
-    check(!t, 37, "".ascii_lower(), "")
-    check(!t, 38, "abc".ascii_lower(), "abc")
-    check(!t, 39, "AbC123".ascii_lower(), "abc123")
-    check(!t, 40, "azAZ09_".ascii_lower(), "azaz09_")
-    check(!t, 41, "longStrinGwitHmixofsmaLLandcAps".ascii_lower(), "longstringwithmixofsmallandcaps")
-    check(!t, 42, "renan bastos 93 AOSDAJDJAIDJAIDAJIaidsjjaidijadsjiadjiOOKKO".ascii_lower(), "renan bastos 93 aosdajdjaidjaidajiaidsjjaidijadsjiadjiookko")
-    check(!t, 43, "A\xc2\x80\xf4\x8f\xbf\xbf".ascii_lower(), "a\xc2\x80\xf4\x8f\xbf\xbf")
-    print(t.n, "rows agree")
+    raw
+      t = Tally()
+      check(!t, 1, ["a", "b", "c", "d"].join(""), "abcd")
+      check(!t, 2, ["\u{263a}", "\u{263b}", "\u{2639}"].join(""), "\u{263a}\u{263b}\u{2639}")
+      check(!t, 3, ["\u{263a}", "\u{fffd}", "\u{2639}"].join(""), "\u{263a}\u{fffd}\u{2639}")
+      check(!t, 4, ["", "bcd"].join("a"), "abcd")
+      check(!t, 5, ["abcd"].join("z"), "abcd")
+      check(!t, 6, ["1", "2", "3", "4"].join(","), "1,2,3,4")
+      check(!t, 7, ["1", ".2", ".3", ".4"].join("..."), "1....2....3....4")
+      check(!t, 8, ["\u{263a}\u{263b}", ""].join("\u{2639}"), "\u{263a}\u{263b}\u{2639}")
+      check(!t, 9, ["\u{263a}\u{263b}\u{2639}"].join("~"), "\u{263a}\u{263b}\u{2639}")
+      check(!t, 10, ["1", "2"].join(" "), "1 2")
+      check(!t, 11, [""].join("T"), "")
+      check(!t, 12, ["\xff", "-", "\xff"].join(""), "\xff-\xff")
+      check(!t, 13, ["\xff", "\xff"].join("-"), "\xff-\xff")
+      check(!t, 14, ["foo", "bar", "baz"].join(", "), "foo, bar, baz")
+      check(!t, 15, "hello".replace("l", "L"), "heLLo")
+      check(!t, 16, "hello".replace("x", "X"), "hello")
+      check(!t, 17, "".replace("x", "X"), "")
+      check(!t, 18, "radar".replace("r", "<r>"), "<r>ada<r>")
+      check(!t, 19, "".replace("", "<>"), "<>")
+      check(!t, 20, "banana".replace("a", "<>"), "b<>n<>n<>")
+      check(!t, 21, "banana".replace_first("a", "<>"), "b<>nana")
+      check(!t, 22, "banana".replace("an", "<>"), "b<><>a")
+      check(!t, 23, "banana".replace("ana", "<>"), "b<>na")
+      check(!t, 24, "banana".replace("", "<>"), "<>b<>a<>n<>a<>n<>a<>")
+      check(!t, 25, "banana".replace_first("", "<>"), "<>banana")
+      check(!t, 26, "banana".replace("a", "a"), "banana")
+      check(!t, 27, "banana".replace_first("a", "a"), "banana")
+      check(!t, 28, "\u{263a}\u{263b}\u{2639}".replace("", "<>"), "<>\u{263a}<>\u{263b}<>\u{2639}<>")
+      check(!t, 29, "".ascii_upper(), "")
+      check(!t, 30, "ONLYUPPER".ascii_upper(), "ONLYUPPER")
+      check(!t, 31, "abc".ascii_upper(), "ABC")
+      check(!t, 32, "AbC123".ascii_upper(), "ABC123")
+      check(!t, 33, "azAZ09_".ascii_upper(), "AZAZ09_")
+      check(!t, 34, "longStrinGwitHmixofsmaLLandcAps".ascii_upper(), "LONGSTRINGWITHMIXOFSMALLANDCAPS")
+      check(!t, 35, "RENAN BASTOS 93 AOSDAJDJAIDJAIDAJIaidsjjaidijadsjiadjiOOKKO".ascii_upper(), "RENAN BASTOS 93 AOSDAJDJAIDJAIDAJIAIDSJJAIDIJADSJIADJIOOKKO")
+      check(!t, 36, "a\u{80}\u{10ffff}".ascii_upper(), "A\u{80}\u{10ffff}")
+      check(!t, 37, "".ascii_lower(), "")
+      check(!t, 38, "abc".ascii_lower(), "abc")
+      check(!t, 39, "AbC123".ascii_lower(), "abc123")
+      check(!t, 40, "azAZ09_".ascii_lower(), "azaz09_")
+      check(!t, 41, "longStrinGwitHmixofsmaLLandcAps".ascii_lower(), "longstringwithmixofsmallandcaps")
+      check(!t, 42, "renan bastos 93 AOSDAJDJAIDJAIDAJIaidsjjaidijadsjiadjiOOKKO".ascii_lower(), "renan bastos 93 aosdajdjaidjaidajiaidsjjaidijadsjiadjiookko")
+      check(!t, 43, "A\u{80}\u{10ffff}".ascii_lower(), "a\u{80}\u{10ffff}")
+      print(t.n, "rows agree")

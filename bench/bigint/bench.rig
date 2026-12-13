@@ -294,9 +294,11 @@ fun big_int_string(x: ?BigInt) -> String
   while j >= 0
     v = chunks[j]
     p: U32 = 100000000
-    while p > 0
-      !out.push(DIGIT_0 + U8((v / p) % 10))
-      p /= 10
+    # ASCII digits, written a byte at a time.
+    raw
+      while p > 0
+        !out.push(DIGIT_0 + U8((v / p) % 10))
+        p /= 10
     j -= 1
   out
 
@@ -371,9 +373,10 @@ fun digits(r: !random.Random, n: Int, hex: Bool) -> String
   out = String("0x") if hex else String()
   set = "0123456789abcdef"
   base = 16 if hex else 10
-  !out.push(set[!r.int(1, base)])
-  for 1..n
-    !out.push(set[!r.int(0, base)])
+  raw
+    !out.push(set[!r.int(1, base)])
+    for 1..n
+      !out.push(set[!r.int(0, base)])
   out
 
 K = 8

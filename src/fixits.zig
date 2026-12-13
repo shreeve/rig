@@ -772,6 +772,15 @@ pub const rows = [_]Row{
     .{ .id = "bigint.BigInt.to_float", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a BigInt converts as a number does: `Float(a)`" },
     rewrite("bigint.from_int", .member, "std.bigint", "", "from_int", "{self}.BigInt({args})", .postfix, "; a BigInt is made by a type call: `bigint.BigInt(n)`"),
     rewrite("net.Writer.batch", .member, "std.net", "Writer", "batch", "{self}.set_no_delay({not0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
+
+    // Text is UTF-8 (0.7 item 17): what would put other bytes in it is
+    // rejected. A byte escape past `\x7f` whose run is UTF-8 is written
+    // as its runes; a byte pushed is written as the text it is; a `for`
+    // walks chars or runes, or a `[]U8` view for bytes.
+    .{ .id = "utf8.escape", .kind = .exact, .site = .computed, .shape = .edit, .says = "; write its runes" },
+    .{ .id = "utf8.push", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a String is text" },
+    .{ .id = "utf8.extern", .kind = .suggestion, .site = .computed, .says = ", and text from C would be bytes no one checked: a String is made of bytes only by `String.from_utf8`" },
+    .{ .id = "utf8.loop", .kind = .exact, .site = .computed, .shape = .edit, .says = "; walk its chars, `for c in {self}.chars()`, or its runes, `for r in {self}.runes()`; for its bytes, give it where a `[]U8` goes, or index it, `{self}[i]`" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {

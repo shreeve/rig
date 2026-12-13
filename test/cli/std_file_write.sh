@@ -38,9 +38,10 @@ use std.file
 fun put(path: String, n: Int) -> Bool!
   data = String()
   i = 0
-  while i < n
-    !data.push(U8(i % 256))
-    i += 1
+  raw
+    while i < n
+      !data.push(U8(i % 256))
+      i += 1
   file.write(?path, ?data, parents: true) catch return false
   (file.read(?path)! ?? String()) == data
 

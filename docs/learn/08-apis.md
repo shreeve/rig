@@ -239,8 +239,9 @@ obj Tag: Eq + Hash + Print
     true
 
   sub hash_into(?@, h: !Hasher)
-    for b in ?@name[..]
-      !h.add(b.ascii_lower())
+    s = ?@name[..]
+    for i in 0..s.len
+      !h.add(s[i].ascii_lower())
 
   sub print(?@, out: !Printer)
     !out.text("#")

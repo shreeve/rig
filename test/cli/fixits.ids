@@ -262,3 +262,7 @@ shared.Map.new
 bigint.BigInt.from_int
 bigint.from_int
 bigint.BigInt.to_float
+utf8.escape
+utf8.push
+utf8.loop
+utf8.extern

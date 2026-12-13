@@ -3389,7 +3389,15 @@ pub const TypeResolver = struct {
         if (self.ctx.types.get(f.returns) == .fallible) {
             try self.ctx.err(pos, "an `extern` function cannot return a fallible type `{s}`; C functions report failure through their return value", .{try sema.formatType(self.ctx, f.returns)});
         } else if (f.returns != self.ctx.types.void_id and !self.isCAbiType(f.returns)) {
-            try self.ctx.err(pos, "`extern` function `{s}` cannot return `{s}`; only integers, floats, and Bool cross the C boundary", .{ name, try sema.formatType(self.ctx, f.returns) });
+            // Text from C is bytes no one checked: never a String.
+            const peeled = sema.unwrapViews(self.ctx, f.returns);
+            const text = switch (self.ctx.types.get(peeled)) {
+                .string_view, .static => true,
+                .optional => |inner| inner == self.ctx.types.string_view_id or inner == self.ctx.types.static_id or sema.unwrapViews(self.ctx, inner) == self.ctx.types.string_id,
+                else => peeled == self.ctx.types.string_id,
+            };
+            const row = comptime fixits.byId("utf8.extern");
+            try self.ctx.errFix(pos, if (text) row else null, "`extern` function `{s}` cannot return `{s}`; only integers, floats, and Bool cross the C boundary{s}", .{ name, try sema.formatType(self.ctx, f.returns), if (text) row.says else "" });
         }
         for (f.params) |p| {
             if (!self.isCAbiType(p)) {

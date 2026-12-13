@@ -2004,26 +2004,27 @@ test "match write payload view ends", release: true, '''
     print(e, f, h.e)
 
   sub forms()
-    e = E.a(String("k=v"))
-    match !e
-      .a(t) =>
-        f = |?t| t.len
-        print(f())
-        !t.append("1")
-        for c in ?t[..1]
-          print(c)
-        !t.append("2")
-        if t.split_once("=") as key, after
-          print(key.len, after)
-        !t.append("3")
-        h = H(s: ?t[1..])
-        print(h.s)
-        !t.append("4")
-        o: (?String)? = ?t
-        print(o)
-        !t.append("5")
-      .b => pass
-    print(e)
+    raw
+      e = E.a(String("k=v"))
+      match !e
+        .a(t) =>
+          f = |?t| t.len
+          print(f())
+          !t.append("1")
+          for c in ?t[..1]
+            print(c)
+          !t.append("2")
+          if t.split_once("=") as key, after
+            print(key.len, after)
+          !t.append("3")
+          h = H(s: ?t[1..])
+          print(h.s)
+          !t.append("4")
+          o: (?String)? = ?t
+          print(o)
+          !t.append("5")
+        .b => pass
+      print(e)
 
   fun whole_of(o: !E) -> ?E from o
     match o
@@ -2315,7 +2316,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
     e = E.a(String("hello"))
     match !e
       .a(t) =>
-        for c in ?t[..]
+        for c in ?t[..].runes()
           !t.append("x")
           print(c)
       .b => pass

@@ -153,13 +153,14 @@ def loop_cell(op, ty, n, ovf):
             assert lo <= acc[j] <= hi and (op != "neg" or lo <= -acc[j] <= hi), (op, ty, n)
     V = f"Simd[{ty}, {n}]"
     blocks = ITERS + 1 if ovf else ITERS
-    src = f"  s = String()\n  for k in 0..{blocks * n}\n    v = {formula}\n"
+    # The lanes' bytes, which are no text, are built in `raw`.
+    src = f"  s = String()\n  raw\n    for k in 0..{blocks * n}\n      v = {formula}\n"
     if ovf:
         # The extra block is zero but its last lane, which overflows the
         # accumulator, whatever its lanes are.
         big = {"add": hi, "sub": hi if not signed else lo, "mul": hi}[op]
-        src += f"    if k >= {ITERS * n}\n      v = {as_int(big, bits)} if k == {blocks * n - 1} else 0\n"
-    src += f"    for b in 0..{size}\n      !s.push(U8((v >> (8 * b)) & 255))\n"
+        src += f"      if k >= {ITERS * n}\n        v = {as_int(big, bits)} if k == {blocks * n - 1} else 0\n"
+    src += f"      for b in 0..{size}\n        !s.push(U8((v >> (8 * b)) & 255))\n"
     src += f"  t = ?s[..]\n  acc = {V}.splat({start})\n"
     if ovf:
         src += '  print("start")\n'

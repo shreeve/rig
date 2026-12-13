@@ -3957,12 +3957,13 @@ fail "for over int", "4:10: cannot iterate over `Int`; a `for` source must be a 
     print(i)
 
 test "for over string", "3"
-  # Iterating a String yields its bytes as `U8`.
+  raw
+    # Iterating a String yields its bytes as `U8`.
 
-  total: U8 = 0
-  for c in "ab"
-    total += c - 96
-  print(total)
+    total: U8 = 0
+    for c in "ab"
+      total += c - 96
+    print(total)
 
 test "for write copied array", "[1, 2] [2, 3] [1, 12] [2, 4, 6] [6, 7, 8]"
   # `for x in !xs` writes `xs`, however `xs` was made: a copy, an index
@@ -4941,7 +4942,7 @@ test "map forms the index message gives", '''
   n = Map[Int, String]()
   !n.put(1, String("one"))
   if !n.edit(1) as w
-    !w.push("x")
+    !w.append("x")
   s = Set[String]()
   !s.add(String("a"))
   print(m.get("a") ?? 0, s.contains("a"))

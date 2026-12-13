@@ -20,6 +20,13 @@ pub const find = if (rig.preempt) findApart else findPlain;
 pub const find_last = if (rig.preempt) findLastApart else findLastPlain;
 pub const count = if (rig.preempt) countApart else countPlain;
 
+/// `String.from_utf8`'s: a String holding a copy of `bytes`, or null
+/// when they are not UTF-8.
+pub fn string_of_utf8(bytes: []const u8) ?rig.String {
+    if (!std.unicode.utf8ValidateSlice(bytes)) return null;
+    return .ofBytes(bytes);
+}
+
 fn findPlain(s: []const u8, pat: []const u8) ?i64 {
     return findIn(s, pat);
 }

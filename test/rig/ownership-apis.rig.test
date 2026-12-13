@@ -222,7 +222,7 @@ fail "apis object box keeps a view until its drop", "cannot change `t` while a r
   t = String("hi")
   b: ^{Shape} = ^Note(text: ?t)
   print(b.area())
-  !t.push("x")
+  !t.append("x")
   print(t)
 
 test "apis object box a plain box's view ends at its last use", '''
@@ -243,7 +243,7 @@ hix
   t = String("hi")
   b = ^Note(text: ?t)
   print(b.area())
-  !t.push("x")
+  !t.append("x")
   print(t)
 
 test "apis object box Owned lets the owner change after its last use", '''
@@ -262,7 +262,7 @@ hix
   t = String("hi")
   b: ^{Shape + Owned} = ^Square(side: 1.0)
   print(b.area())
-  !t.push("x")
+  !t.append("x")
   print(t)
 
 test "apis object box ended, its views end", "1 1"

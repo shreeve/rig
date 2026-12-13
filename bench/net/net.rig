@@ -54,7 +54,7 @@ fun client(port: Int, msg: ?String, trips: Int) -> Int!
 fun message() -> String
   m = String()
   for 0..SIZE
-    !m.push(120)
+    !m.append("x")
   m
 
 called sub pingpong()!
