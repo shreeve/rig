@@ -1213,7 +1213,9 @@ test "json unicode runs", "cases 128908 checksum 16461944954488496087"
           # Whole, and cut short by 1 to 40 bytes.
           for cut in 0..41
             continue if cut > s.len - 4
-            sum = fold(sum, s[..s.len - cut])
+            # A cut may fall inside a rune: bytes that are no text.
+            raw
+              sum = fold(sum, s[..s.len - cut])
             cases += 1
     print("cases", cases, "checksum", sum)
 
@@ -3287,23 +3289,24 @@ test "utf16 units", release: true, '''
   # each other: at each rune boundary `i`, `byte_index` of the units before
   # `i` is `i`, and every unit count lands on the boundary at or after it.
   fun check(s: ?String) -> Int
-    bad = 0
-    total = utf16.unit_count(s)
-    bad += 1 if total != naive(s) else 0
-    bad += 1 if utf16.byte_index(s, total) != s.len or utf16.byte_index(s, total + 1) != s.len else 0
-    bad += 1 if utf16.byte_index(s, 0) != 0 or utf16.byte_index(s, -1) != 0 else 0
-    i = 0
-    units = 0
-    while i < s.len
-      bad += 1 if utf16.byte_index(s, units) != i or utf16.unit_count(s[..i]) != units else 0
-      d = utf8.rune_at(s, i)
-      w = utf16.len(d.rune) ?? 99
-      if w == 2
-        bad += 1 if utf16.byte_index(s, units + 1) != i + d.size else 0
-      i += d.size
-      units += w
-    bad += 1 if units != total else 0
-    bad
+    raw
+      bad = 0
+      total = utf16.unit_count(s)
+      bad += 1 if total != naive(s) else 0
+      bad += 1 if utf16.byte_index(s, total) != s.len or utf16.byte_index(s, total + 1) != s.len else 0
+      bad += 1 if utf16.byte_index(s, 0) != 0 or utf16.byte_index(s, -1) != 0 else 0
+      i = 0
+      units = 0
+      while i < s.len
+        bad += 1 if utf16.byte_index(s, units) != i or utf16.unit_count(s[..i]) != units else 0
+        d = utf8.rune_at(s, i)
+        w = utf16.len(d.rune) ?? 99
+        if w == 2
+          bad += 1 if utf16.byte_index(s, units + 1) != i + d.size else 0
+        i += d.size
+        units += w
+      bad += 1 if units != total else 0
+      bad
 
   sub main()
     raw

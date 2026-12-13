@@ -6,11 +6,10 @@
 # file again after a change to the program, which it holds.
 
 test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, release: true, timeout: 300
-  raw
-    strings 20000 117582238
-    values 22442 320441986
-    pairs 20144 896253900
-    every value 473633560
+  strings 20000 117582238
+  values 22442 320441986
+  pairs 20144 896253900
+  every value 473633560
 '''
   use std.os
   use std.utf8

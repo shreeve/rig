@@ -16,7 +16,7 @@ test "r3-s36-reads-x05 qtext param reads", "he hello"
 fail "r3-s36-reads-x05b qtext param for", "`b` is bound but never read; name it `_` to ignore the value"
   fun loopit(t: ?String) -> Int
     n = 0
-    for b in t
+    for b in t.chars()
       n += 1
     n
 
