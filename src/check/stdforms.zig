@@ -7,12 +7,12 @@ const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const sema = @import("../sema.zig");
+const fixits = @import("../fixits.zig");
 const arith = @import("../arith.zig");
 const lowering = @import("../lower.zig");
 const Wide = sema.Wide;
 const resolve = @import("../resolve.zig");
 const diag = @import("../diag.zig");
-const fixits = @import("../fixits.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const Tag = rig.Tag;
@@ -223,7 +223,7 @@ pub fn crossingTypeOf(self: *Checker, part: Sexp, ty: TypeId) Error!TypeId {
     };
 }
 
-/// A crossing at `at` that a `pub` declaration's type parameter
+/// A crossing at `at` that a generic declaration's type parameter
 /// `blocker` does not state, reported at the parameter
 /// (`sema.reportStated`): false for any other blocker.
 pub fn statedCrossing(self: *Checker, blocker: TypeId, how: sema.Crossing, at: u32) Error!bool {
@@ -2710,8 +2710,10 @@ pub fn typeParamCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, tv
     const tname = try self.tyName(tv);
     const psym = self.ctx.symbols.items[param];
     if (!sema.hasBounds(psym) and psym.flags.states_bounds) if (self.ctx.stated.get(param)) |decl| {
-        // A `pub` declaration calls a method on a `T` through a bound.
-        try self.ctx.err(psym.decl_pos, "`{s}` calls `{s}` on a `{s}`, which a `pub` generic does through a bound: {s}", .{ decl, method, tname, try boundForMethod(self, psym.name, method) });
+        // A generic calls a method on a `T` through a bound: which API,
+        // the writer decides (`bounds.method`).
+        const row = comptime fixits.byId("bounds.method");
+        try self.ctx.errFix(psym.decl_pos, row, "`{s}` calls `{s}` on a `{s}`, which a generic does through a bound{s}", .{ decl, method, tname, try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try boundForMethod(self, psym.name, method) }) });
         try self.ctx.note(pos, "here", .{});
         return CallCheck.skipCall(self, args);
     };
@@ -3654,7 +3656,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     // `for` over it does: its root is written again as `?m.items()`
     // (`rig.Parser.itemsOf`), where it stands.
     switch (try tableRoot(self, root, method, stages)) {
-        .no => {},
+        .no => if (try entriesRoot(self, root) and try twoNamesOverEntries(self, call)) return self.t().invalid_id,
         .rejected => return self.t().invalid_id,
         .map, .set => |table| {
             // A stage whose name the table's own method has (`take`)
@@ -3668,14 +3670,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
                 try self.errAt(ir.Member.name(innermost), "`{s}` is a {s}'s own method, which {s}; for the chain's stage over its {s}, write `?{s}.items().{s}(...)`", .{ first, what, does, items, try ViewCheck.plainText(self, root), first });
                 return self.t().invalid_id;
             }
-            // Two names over a chain of a Map's entries would be a count
-            // and an entry where `for k, v in m` is a key and a value.
-            const loop = self.expect.chain_for;
-            if (table == .map and loop != .nil and ir.For.index(loop) != .nil and CompatCheck.sameNode(call, ir.For.source(loop)) and !makesItems(self, call)) {
-                const v = self.text(ir.For.@"var"(loop));
-                try self.errAt(ir.For.index(loop), "over a chain of entries write one name, `for {s} in {s}`, and use `{s}.key` and `{s}.value`", .{ v, try ViewCheck.plainText(self, call), v, v });
-                return self.t().invalid_id;
-            }
+            if (table == .map and try twoNamesOverEntries(self, call)) return self.t().invalid_id;
             const p = self.ctx.parser.?;
             root = try p.itemsOf(root, self.startOf(ir.Member.name(innermost)));
             @constCast(innermost.items())[ir.slot(.member, .object)] = root;
@@ -3784,6 +3779,30 @@ fn tableRoot(self: *Checker, root: Sexp, method: []const u8, stages: usize) Erro
     const table = (try CallCheck.hashTable(self, peeled)) orelse return .no;
     if (stages == 0 and (try sema.methodOfType(self.ctx, peeled, method)) != null) return .no;
     return if (table == .map) .map else .set;
+}
+
+/// Two names over a chain of a Map's entries (`m.filter(f)`, or
+/// `?m.items().take(2)`) would be a count and an entry where `for k, v
+/// in m` is a key and a value: reported, for the `for` whose source the
+/// chain `call` is. True when reported.
+fn twoNamesOverEntries(self: *Checker, call: Sexp) Error!bool {
+    const loop = self.expect.chain_for;
+    if (loop == .nil or ir.For.index(loop) == .nil or !CompatCheck.sameNode(call, CompatCheck.stripSigil(ir.For.source(loop))) or makesItems(self, call)) return false;
+    const v = self.text(ir.For.@"var"(loop));
+    try self.errAt(ir.For.index(loop), "over a chain of entries write one name, `for {s} in {s}`, and use `{s}.key` and `{s}.value`", .{ v, try FlowCheck.headerSource(self, loop), v, v });
+    return true;
+}
+
+/// Whether a chain's `root` is a Map's `items()`, written so: its
+/// entries.
+fn entriesRoot(self: *Checker, root: Sexp) Error!bool {
+    const plain = if (root.isKind(.read)) ir.get(root, .operand) else root;
+    if (!plain.isKind(.call) or ir.Call.args(plain).len != 0 or !ir.Call.callee(plain).isKind(.member)) return false;
+    const callee = ir.Call.callee(plain);
+    if (!std.mem.eql(u8, self.text(ir.Member.name(callee)), "items")) return false;
+    const ty = try FlowCheck.synthQuiet(self, CompatCheck.stripSigil(ir.Member.object(callee)));
+    if (self.isPoison(ty)) return false;
+    return (try CallCheck.hashTable(self, sema.unwrapViews(self.ctx, ty))) == .map;
 }
 
 /// Whether a chain gives other items than its source's: a `map` stage

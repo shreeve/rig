@@ -1242,7 +1242,7 @@ test "function markers", release: true, '''
   called fun Counter.half(?@) -> Int
     @n / 2
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     value: T
 
     inline fun get(?@) -> T
@@ -1255,7 +1255,7 @@ test "function markers", release: true, '''
   called fun Wrap[T].same(?@) -> T
     @value
 
-  inline fun larger[T](a: T, b: T) -> T
+  inline fun larger[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun scaled[k: Int](x: Int) -> Int
@@ -1718,7 +1718,7 @@ test "keywords as member names", '''
     drop(!@)
       print("dropping", @type)
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     type: T
 
     fun error(?@) -> T
@@ -2858,7 +2858,7 @@ test "methods outside body", "3 8"
     x: Int
     y: Int
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
   fun Point.origin() -> Self
@@ -3388,8 +3388,8 @@ fail "parse error position", "3:5: unexpected `)`; expected an expression"
   x = )
   print(x)
 
-fail "pass as name", "3:5: unexpected keyword `pass`"
-  # `pass` is a keyword, so it names nothing.
+test "pass as name", 1
+  # `pass` is a keyword only alone on its line, so it names a function.
 
   sub pass(n: Int)
     print(n)
@@ -4070,7 +4070,7 @@ test "self move sigil", '''
       c.name = name
       <c
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun unwrap(<@) -> T
@@ -4200,10 +4200,10 @@ test "self sigils", '''
   b = Builder(parts: List())
   send(<b.with(1).with(2).finish())
 
-fail "reserved word as closure param", "3:6: unexpected keyword `when`"
+fail "reserved word as closure param", "3:6: unexpected keyword `yield`"
   # A keyword cannot name a closure parameter; the error names it.
 
-  f = |when: Int| when + 1
+  f = |yield: Int| yield + 1
   print(f(1))
 
 fail "reserved word as function", "3:5: unexpected keyword `yield`"
@@ -4214,26 +4214,26 @@ fail "reserved word as function", "3:5: unexpected keyword `yield`"
 
   print(1)
 
-fail "reserved word as local", "3:1: unexpected keyword `when`"
-  # `when` is reserved for a later form and cannot name a local.
+fail "reserved word as local", "3:1: unexpected keyword `try`"
+  # `try` is reserved for a later form and cannot name a local.
 
-  when = 3
-  print(when)
+  try = 3
+  print(try)
 
-fail "reserved word as param", "4:10: `const` is a keyword and cannot name a parameter"
-  # `const` is reserved: inside ( ) `const:` reads as a name, but it
+fail "reserved word as param", "4:10: `yield` is a keyword and cannot name a parameter"
+  # `yield` is reserved: inside ( ) `yield:` reads as a name, but it
   # cannot name a parameter.
 
-  sub show(const: Int)
+  sub show(yield: Int)
     print(1)
 
   show(1)
 
-fail "reserved word as variant", "4:3: `async` is a keyword, so it cannot name a variant; choose another name"
-  # `async` is reserved and cannot name an enum variant.
+fail "reserved word as variant", "4:3: `try` is a keyword, so it cannot name a variant; choose another name"
+  # `try` is reserved and cannot name an enum variant.
 
   enum Mode
-    async
+    try
     sync
 
   print(1)
@@ -5289,7 +5289,7 @@ test "whitespace insensitive", '''
     red
     green
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
@@ -5326,7 +5326,7 @@ test "whitespace insensitive", '''
     print(f(1), half(8), half(-1))
     print(a | b, a|b, a & b)
 
-fail "zig block reserved", "unexpected keyword `zig`", "inline Zig is reserved"
+fail "zig block reserved", "unexpected `zig`", "inline Zig is reserved"
   # Inline `zig "..."` source splicing is reserved and does not parse;
   # `raw` blocks and `extern` declarations are the escape hatches.
 
@@ -5508,3 +5508,29 @@ fail "arm arrow with nothing after it after a string with a hash", "3:9: an arm'
 
   sub main()
     print(f("#"))
+test "contextual words are names", "a,b 2 3 4 5 6 7 8 9 10", whole: true
+  # Only the reserved words are never names: `raw`, `pass`, `test`, and
+  # `zig` are keywords only in their one place, and `when`, `where`,
+  # `async`, `await`, `const`, `impl`, and `trait` start no form.
+  obj Parsed
+    raw: String
+    test: Int
+
+  fun pass(zig: Int) -> Int
+    zig + 1
+
+  sub main()
+    raw = String("a,b")
+    test = 2
+    zig = 3
+    when = pass(zig)
+    where = when + 1
+    async = where + 1
+    await = async + 1
+    const = await + 1
+    impl = const + 1
+    trait = impl + 1
+    p = Parsed(raw: <raw, test: test)
+    raw
+      pass
+    print(p.raw, p.test, zig, when, where, async, await, const, impl, trait)

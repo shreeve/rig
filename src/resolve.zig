@@ -202,9 +202,14 @@ const SymbolResolver = struct {
     /// declaration is checked after the whole module is walked.
     pending_shadows: std.ArrayList(PendingShadow) = .empty,
     /// The declaration about to be walked is `pub` (a function, a type,
-    /// or a `pub` method of a `pub` type): its type parameters state
-    /// their bounds (`markStated`). The walk of the declaration takes it.
+    /// or a `pub` method of a `pub` type), as the error that its type
+    /// parameters state their bounds names it (`markStated`). The walk
+    /// of the declaration takes it.
     pub_decl: bool = false,
+    /// The name being bound is a payload field's, in a variant pattern:
+    /// the field's name where it is bound by name (`:file`, `file: f`),
+    /// and "" where by position (`.not_found(f)`).
+    field_binding: ?[]const u8 = null,
 
     const PendingShadow = struct { name_node: Sexp, what: []const u8, at: usize };
 
@@ -480,9 +485,15 @@ const SymbolResolver = struct {
         return self.declare(name_node, .local, .{ .pattern_bound = true });
     }
 
-    /// Bind the name a pattern gives a variant's field.
-    fn bindField(self: *SymbolResolver, name_node: Sexp) Error!void {
-        if (try self.bindFresh(name_node, "pattern binding")) |id| self.ctx.symbols.items[id].flags.payload_field = true;
+    /// Bind the name a pattern gives a variant's field, `binding`.
+    fn bindField(self: *SymbolResolver, binding: Sexp) Error!void {
+        if (try self.bindFieldFresh(binding)) |id| self.ctx.symbols.items[id].flags.payload_field = true;
+    }
+
+    fn bindFieldFresh(self: *SymbolResolver, binding: Sexp) Error!?SymbolId {
+        self.field_binding = if (binding.isKind(.kwarg)) identAt(self.ctx.source, ir.Kwarg.name(binding)) orelse "" else "";
+        defer self.field_binding = null;
+        return self.bindFresh(sema.bindingName(binding), "pattern binding");
     }
 
     fn checkShadowing(self: *SymbolResolver, name_node: Sexp, what: []const u8) Error!void {
@@ -551,7 +562,10 @@ const SymbolResolver = struct {
         } else unreachable;
         const path = if (self.ctx.parser) |p| diag.textOf(self.ctx.source, p.span(ir.Use.name(decl))) else name;
         const other: []const u8 = if (name.len > 1) name[0..1] else "m";
-        if (std.mem.find(u8, what, "parameter") != null) {
+        if (self.field_binding) |key| {
+            const field: []const u8 = if (key.len > 0) try self.ctx.arena.allocator().print("{s}: {s}", .{ key, other }) else other;
+            try self.ctx.errAt(name_node, "{s} `{s}` has the name of the module this file uses as `{s}`; bind the field under another name, `{s}`, or import the module under another name, `use {s} as {s}`", .{ what, name, name, field, path, other });
+        } else if (std.mem.find(u8, what, "parameter") != null) {
             try self.ctx.errAt(name_node, "{s} `{s}` has the name of the module this file uses as `{s}`; import the module under another name, `use {s} as {s}`", .{ what, name, name, path, other });
         } else try self.ctx.errAt(name_node, "{s} `{s}` has the name of the module this file uses as `{s}`; import the module under another name, `use {s} as {s}`, or write `new {s} = ...`, which hides the module `{s}` for the rest of this scope", .{ what, name, name, path, other, name, name });
         try self.ctx.note(self.ctx.symbols.items[module].decl_pos, "`{s}` imported here", .{name});
@@ -559,7 +573,7 @@ const SymbolResolver = struct {
 
     /// The parameters and body of a `fun`, `sub`, or `drop`.
     fn walkFun(self: *SymbolResolver, node: Sexp) Error!void {
-        const stated = self.pub_decl;
+        const public = self.pub_decl;
         self.pub_decl = false;
         const prev = try self.enter(node, .function);
         defer self.scope = prev;
@@ -571,24 +585,23 @@ const SymbolResolver = struct {
             for (ir.get(node, .params).items()) |p| self.markSetParams(p);
             self.markSetParams(rig.returnType(node));
             if (rig.subFails(node)) self.markSetParam(rig.failSet(ir.Sub.fails(node)));
-            if (stated) {
-                var ids: std.ArrayList(SymbolId) = .empty;
-                for (tparams.items()) |p| {
-                    const id = self.ctx.symbolOf(sema.paramNameNode(p) orelse continue) orelse continue;
-                    try ids.append(self.ctx.arena.allocator(), id);
-                }
-                try self.markStated(node, tparams, ids.items);
+            var ids: std.ArrayList(SymbolId) = .empty;
+            for (tparams.items()) |p| {
+                const id = self.ctx.symbolOf(sema.paramNameNode(p) orelse continue) orelse continue;
+                try ids.append(self.ctx.arena.allocator(), id);
             }
+            try self.markStated(node, tparams, ids.items, public);
         }
         try self.walk(ir.get(node, .body));
     }
 
-    /// The type parameters `ids` of `pub` declaration `node`, whose
-    /// compile-time parameters are `tparams`, state their bounds: a set
-    /// parameter and a value parameter state none.
-    fn markStated(self: *SymbolResolver, node: Sexp, tparams: Sexp, ids: []const SymbolId) Error!void {
+    /// The type parameters `ids` of generic declaration `node`, whose
+    /// compile-time parameters are `tparams`, state their bounds (0.7):
+    /// a set parameter and a value parameter state none. The error that
+    /// one does not names the declaration as written, `pub` if `public`.
+    fn markStated(self: *SymbolResolver, node: Sexp, tparams: Sexp, ids: []const SymbolId, public: bool) Error!void {
         if (tparams == .nil) return;
-        const decl = try oneLine(self.ctx.arena.allocator(), "pub ", diag.textBetween(self.ctx.source, self.ctx.startOf(node), self.ctx.span(tparams).end));
+        const decl = try oneLine(self.ctx.arena.allocator(), if (public) "pub " else "", diag.textBetween(self.ctx.source, self.ctx.startOf(node), self.ctx.span(tparams).end));
         for (ids) |id| {
             const sym = &self.ctx.symbols.items[id];
             if (sym.kind != .generic_param or sym.flags.set_param) continue;
@@ -822,7 +835,7 @@ const SymbolResolver = struct {
 
     /// A `generic_struct` or `generic_enum`.
     fn walkGenericType(self: *SymbolResolver, node: Sexp) Error!void {
-        const stated = self.pub_decl;
+        const public = self.pub_decl;
         self.pub_decl = false;
         const name_node = ir.get(node, .name);
         const unique = node.isKind(.generic_struct) and ir.GenericStruct.unique(node) != .nil;
@@ -865,25 +878,25 @@ const SymbolResolver = struct {
             try ids.append(self.ctx.allocator, pid);
         }
         try self.ctx.setTypeParams(id, try self.ctx.arena.allocator().dupe(SymbolId, ids.items));
-        if (stated) try self.markStated(node, params, ids.items);
+        try self.markStated(node, params, ids.items, public);
         const header = try self.headerApis(node);
         self.ctx.symbols.items[id].apis = header.apis;
         self.ctx.symbols.items[id].user_apis = header.user;
         self.type_params = self.ctx.symbols.items[id].type_params.?;
         defer self.type_params = &.{};
-        try self.walkMembers(node, stated);
+        try self.walkMembers(node, public);
     }
 
     /// A `struct`, `enum`, or `errors`.
     fn walkNominalType(self: *SymbolResolver, node: Sexp, flags: sema.SymbolFlags) Error!void {
-        const stated = self.pub_decl;
+        const public = self.pub_decl;
         self.pub_decl = false;
         const header = try self.headerApis(node);
         if (try self.declare(ir.get(node, .name), .nominal_type, flags)) |id| {
             self.ctx.symbols.items[id].apis = header.apis;
             self.ctx.symbols.items[id].user_apis = header.user;
         }
-        try self.walkMembers(node, stated);
+        try self.walkMembers(node, public);
     }
 
     /// The bounds `written` on the type parameter named at `name_node`
@@ -1098,6 +1111,10 @@ const SymbolResolver = struct {
             if (try self.declare(pname, .generic_param, .{})) |pid| {
                 self.ctx.symbols.items[pid].apis = b.apis;
                 self.ctx.symbols.items[pid].user_apis = user.items;
+                // It states its bounds, as a declaration's does.
+                const decl = try oneLine(self.ctx.arena.allocator(), "", diag.textBetween(self.ctx.source, self.ctx.startOf(node), self.ctx.span(ty).end));
+                self.ctx.symbols.items[pid].flags.states_bounds = true;
+                try self.ctx.stated.put(self.ctx.allocator, pid, decl);
             }
         };
         // `add Slot[n]`, `add Table[T, n]`: a lowercase name is a value
@@ -1150,8 +1167,9 @@ const SymbolResolver = struct {
         try self.ctx.errAt(name_node, "a type parameter starts with a capital letter: `[{s}]`; a compile-time value parameter has a type: `[{s}: Int]`", .{ cap, name });
     }
 
-    /// The methods of the type `node`, `pub` (`type_pub`) or not: a `pub`
-    /// method of a `pub` type states the bounds of its own type parameters.
+    /// The methods of the type `node`, `pub` (`type_pub`) or not: each
+    /// states the bounds of its own type parameters, and a `pub` method
+    /// of a `pub` type is named `pub` in the error that one does not.
     fn walkMembers(self: *SymbolResolver, node: Sexp, type_pub: bool) Error!void {
         for (ir.rest(node, .members)) |m| {
             if (m.isKind(.fun) or m.isKind(.sub)) try self.ownerBounds(m);
@@ -1424,7 +1442,7 @@ const SymbolResolver = struct {
                 _ = try self.bindFresh(pattern, "pattern binding");
             },
             .list => if (pattern.isKind(.variant_pattern)) {
-                for (ir.VariantPattern.bindings(pattern)) |b| try self.bindField(sema.bindingName(b));
+                for (ir.VariantPattern.bindings(pattern)) |b| try self.bindField(b);
             } else if (pattern.isKind(.slice_pattern)) {
                 // Each element a name binds, and the rest's name: always
                 // new names, never constants, `matches` or not.
@@ -1462,7 +1480,7 @@ const SymbolResolver = struct {
                             }
                             continue;
                         }
-                        got.value_ptr.* = try self.bindFresh(b, "pattern binding");
+                        got.value_ptr.* = if (alt.isKind(.variant_pattern)) try self.bindFieldFresh(bound) else try self.bindFresh(b, "pattern binding");
                         if (alt.isKind(.variant_pattern)) if (got.value_ptr.*) |id| {
                             self.ctx.symbols.items[id].flags.payload_field = true;
                         };

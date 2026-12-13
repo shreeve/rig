@@ -42,7 +42,7 @@ code "markers each shape", "pub inline fn big(__rig_in_a: i64) i64 {", "pub inli
   called fun tiny(a: Int) -> Int
     a - 1
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     value: T
 
     inline fun get(?@) -> T
@@ -55,7 +55,7 @@ code "markers each shape", "pub inline fn big(__rig_in_a: i64) i64 {", "pub inli
     called fun same(?@) -> T
       @value
 
-  inline fun larger[T](a: T, b: T) -> T
+  inline fun larger[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   sub main()
@@ -97,7 +97,7 @@ code "markers none, the compiler's rule decides", "pub fn big(a: i64) i64 {", "p
   fun tiny(a: Int) -> Int
     a - 1
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     value: T
 
     fun get(?@) -> T
@@ -109,7 +109,7 @@ code "markers none, the compiler's rule decides", "pub fn big(a: i64) i64 {", "p
     fun same(?@) -> T
       @value
 
-  fun larger[T](a: T, b: T) -> T
+  fun larger[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   sub main()
@@ -126,7 +126,7 @@ code "markers none, a generic by its largest instance", "pub inline fn pick(comp
   fun pick[T](a: T, b: T, first: Bool) -> T
     a if first else b
 
-  fun spread[T](x: T) -> T
+  fun spread[T: Copy](x: T) -> T
     xs = [10000 of x]
     xs[7]
 
@@ -167,7 +167,7 @@ test "markers change no meaning", "5230176601 3 2 2 2 2 4", release: true
   called fun tiny(a: Int) -> Int
     a - 1
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     value: T
 
     inline fun get(?@) -> T
@@ -180,7 +180,7 @@ test "markers change no meaning", "5230176601 3 2 2 2 2 4", release: true
     called fun same(?@) -> T
       @value
 
-  inline fun larger[T](a: T, b: T) -> T
+  inline fun larger[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   sub main()
@@ -220,7 +220,7 @@ test "markers none change no meaning", "5230176601 3 2 2 2 2 4", release: true
   fun tiny(a: Int) -> Int
     a - 1
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     value: T
 
     fun get(?@) -> T
@@ -232,7 +232,7 @@ test "markers none change no meaning", "5230176601 3 2 2 2 2 4", release: true
     fun same(?@) -> T
       @value
 
-  fun larger[T](a: T, b: T) -> T
+  fun larger[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   sub main()

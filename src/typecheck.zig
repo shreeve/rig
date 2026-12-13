@@ -390,6 +390,9 @@ pub const MatchMode = enum { read, write, consume };
 
 pub const Checker = struct {
     ctx: *SemContext,
+    /// Each `x = x ?? return` of the bodies being checked, which leaves
+    /// `x` a `T?`: a later error about `x` gets a note (`noteRewraps`).
+    rewraps: std.ArrayList(Rewrap) = .empty,
     scope: ScopeId,
     module_scope: ScopeId,
     expect: Expect = .{},
@@ -514,6 +517,12 @@ pub const Checker = struct {
     /// the result is `T`, a `T!` propagated with `!`, or a `T?` with `?`.
     pub const ResultPath = enum { direct, propagate, propagate_none };
     pub const LiteralResult = struct { ty: TypeId, path: ResultPath };
+
+    /// `name = name ?? return ...` at `at`, ending at `after`: the
+    /// optional type quoted as messages quote it, and the note to give.
+    /// `killed`: `name` is assigned again in the body, so a later error
+    /// may come from that value, and the note is not given.
+    pub const Rewrap = struct { name: []const u8, ty_quoted: []const u8, message: []const u8, at: u32, after: u32, killed: bool = false };
 
     pub const Body = struct {
         /// Type `return` values must have; `unknown` while a closure's
@@ -2049,6 +2058,49 @@ pub const Checker = struct {
     /// A body's statements, checked as `context`; in a `fun`, the last one
     /// is its value.
     pub fn checkBody(self: *Checker, body: Sexp, context: Body) Error!void {
+        const diag_start = self.ctx.diagnostics.items.len;
+        const rewrap_start = self.rewraps.items.len;
+        try self.checkBodyStmts(body, context);
+        try self.noteRewraps(diag_start, rewrap_start);
+    }
+
+    /// `x = x ?? return` leaves `x` a `T?` (`StmtCheck.rewrapsOptional`):
+    /// the first later error in the body at a use of `x` that quotes its
+    /// `T?` says why, and names `new x = ...`, unless `x` is assigned
+    /// anywhere else in the body (`killed`).
+    fn noteRewraps(self: *Checker, diag_start: usize, rewrap_start: usize) Error!void {
+        defer self.rewraps.shrinkRetainingCapacity(rewrap_start);
+        const src = self.ctx.source;
+        for (self.rewraps.items[rewrap_start..]) |r| {
+            if (r.killed) continue;
+            var i = diag_start;
+            while (i < self.ctx.diagnostics.items.len) : (i += 1) {
+                const d = self.ctx.diagnostics.items[i];
+                if (d.severity != .@"error" or d.pos < r.after or d.pos >= src.len) continue;
+                if (std.mem.find(u8, d.message, r.ty_quoted) == null) continue;
+                if (!startsWithName(src[d.pos..], r.name)) continue;
+                const why: diag.Diagnostic = .{ .severity = .note, .pos = r.at, .end = r.at, .message = r.message };
+                try self.ctx.diagnostics.insert(self.ctx.allocator, i + 1, why);
+                break;
+            }
+        }
+    }
+
+    /// The error is at a use of `name`: its text starts with the name.
+    fn startsWithName(at: []const u8, name: []const u8) bool {
+        if (!std.mem.startsWith(u8, at, name)) return false;
+        return at.len == name.len or !(std.ascii.isAlphanumeric(at[name.len]) or at[name.len] == '_');
+    }
+
+    /// An assignment to `name` other than a guard's own: no earlier
+    /// `name = name ?? return` of the body gets its note.
+    pub fn killRewraps(self: *Checker, name: []const u8) void {
+        for (self.rewraps.items) |*r| if (std.mem.eql(u8, r.name, name)) {
+            r.killed = true;
+        };
+    }
+
+    fn checkBodyStmts(self: *Checker, body: Sexp, context: Body) Error!void {
         const saved = self.body;
         defer self.body = saved;
         self.body = context;
@@ -2100,7 +2152,13 @@ pub const Checker = struct {
                 .@"defer", .@"errdefer" => "deferred statement",
                 else => "jump",
             };
-            try self.errAt(s, "a function returning `{s}` must end with a value; this {s} produces none", .{ try self.tyName(ret), what });
+            // A local named like the word alone on the last line reads as it.
+            const hint: []const u8 = switch (s.kind() orelse .labeled) {
+                .pass => "; a local named `pass` is written `(pass)` here",
+                .rarely => "; a local named `rarely` is written `(rarely)` here",
+                else => "",
+            };
+            try self.errAt(s, "a function returning `{s}` must end with a value; this {s} produces none{s}", .{ try self.tyName(ret), what, hint });
             return;
         }
         const saved_tail = self.expect.results_tail;
@@ -4013,7 +4071,7 @@ test "frame owners: one list of each kind, and the owner of a call in each kind 
 
 test "check: a frame an inline call cannot count is an error at the call, never no values" {
     var r = try checkSource(std.testing.allocator,
-        \\inline fun big[T](x: T, i: Int) -> T
+        \\inline fun big[T: Copy](x: T, i: Int) -> T
         \\  t = [1000 of x]
         \\  t[i % 1000]
         \\

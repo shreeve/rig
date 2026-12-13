@@ -107,7 +107,7 @@ test "list filled", release: true, '''
     print("say", n)
     n
 
-  fun make[T](n: Int, x: T) -> List[T]
+  fun make[T: Copy](n: Int, x: T) -> List[T]
     List.filled(n, x)
 
   ints = List.filled(3, 0)
@@ -932,14 +932,14 @@ fail "contains needs elements == compares, on an array too", "8:10: `List.contai
   fs = [F(f: id)]
   print(fs.contains(F(f: id)))
 
-fail "index_of in a generic body is checked per instance", "12:7: `List.index_of` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
+fail "index_of in a generic body is checked per instance", "12:7: `bad[F]` cannot use `T = F`: `F` cannot be compared with `==`; its field `f` is a `fun(Int) -> Int`"
   obj F
     f: fun(Int) -> Int
 
   fun id(x: Int) -> Int
     x
 
-  fun bad[T](xs: ?List[T], x: ?T) -> Int
+  fun bad[T: Eq](xs: ?List[T], x: ?T) -> Int
     xs.index_of(x) ?? -1
 
   fs = List[F]()
@@ -1070,7 +1070,7 @@ test "extend keeps no view of its source", "[1, 4] [4, 5]"
   print(xs, ys)
 
 test "extend in a generic body", "[1, 2, 3]"
-  sub add_all[T](xs: !List[T], ys: []T)
+  sub add_all[T: Copy + Owned](xs: !List[T], ys: []T)
     !xs.extend(ys)
 
   xs: List[Int] = List()
@@ -1109,16 +1109,16 @@ fail "extend from its own List", "cannot change `xs` while a read view of it is 
   !xs.extend(xs)
   print(xs)
 
-fail "extend in a generic body of an owning element", "`add_all[String]` cannot use `T = String`: the generic body copies into a List with `extend` a value that holds a `T`, which would leak or duplicate the resource `String` owns"
-  sub add_all[T](xs: !List[T], ys: []T)
+fail "extend in a generic body of an owning element", "5:1: `add_all[String]` cannot use `T = String`: `String` cannot be copied"
+  sub add_all[T: Copy](xs: !List[T], ys: []T)
     !xs.extend(ys)
 
   xs: List[String] = List()
   add_all(!xs, [String("a")])
   print(xs.len)
 
-fail "extend in a generic body of an element that holds a view", "`add_all[?String]` cannot use `T = ?String`: the generic body copies `T`s into a List with `extend`, which holds no view, and a `?String` may view a String (a `Static` holds no view)"
-  sub add_all[T](xs: !List[T], ys: []T)
+fail "extend in a generic body of an element that holds a view", "6:1: `add_all[?String]` cannot use `T = ?String`: `?String` may hold a view"
+  sub add_all[T: Copy + Owned](xs: !List[T], ys: []T)
     !xs.extend(ys)
 
   s = String("hi")

@@ -203,16 +203,20 @@ Types are conventionally `CamelCase` and everything else `snake_case`.
 `_` alone discards: `_ = f()`, or a parameter or pattern binding that is
 not used.
 
-**Keywords** are reserved:
+**Keywords.** Thirty-one words are reserved, and the list is final.
+Each stands where a name could, so only the word tells them apart, and
+none names a local, a parameter, or a declaration:
 
-| Role | Keywords |
+| Role | Reserved |
 |---|---|
-| declarations | `fun` `sub` `enum` `error` `type` `use` `pub` `extern` `test` `drop` |
-| control | `if` `else` `while` `loop` `for` `in` `match` `break` `continue` `return` `defer` `errdefer` `pass` `panic` |
+| declarations | `fun` `sub` `enum` `error` `type` `use` `pub` `extern` `drop` |
+| control | `if` `else` `while` `loop` `for` `in` `match` `break` `continue` `return` `defer` `errdefer` `panic` |
 | expressions | `and` `or` `not` `as` `catch` `true` `false` |
-| boundaries | `raw` `zig` (in `extern zig`) |
-| reserved forms | `try`, and `zig` elsewhere |
-| held for later | `async` `await` `const` `when` `where` `yield`, and `impl` and `trait`, which say to write `add` and `api` |
+| held for later | `try` `yield` |
+
+Every other keyword is contextual: a keyword in one place and a name
+everywhere else (below). A form added later takes a contextual word, so
+no program's names break.
 
 Every keyword but `if` may still name a member, where it cannot be
 mistaken for the keyword: an `obj` field, a method, or a payload field.
@@ -267,7 +271,16 @@ fun f(in: Int) -> Int
 `in` is a keyword and cannot name a parameter
 ```
 
-Twelve words are keywords only in one position. `new` is a keyword at
+The contextual words are keywords only in one position. `raw` is a keyword
+only alone on a line at a statement's start, with the block it opens
+indented below it,
+and `pass` only where a statement starts, alone on its line or before
+a guard (`pass if c`); `test` only
+at the start of a module-level declaration, before the test's name in
+quotes; and `zig` only after `extern` (`extern zig "file.zig"`), or
+before a string where a statement starts, the reserved inline form. So
+`raw = read(path)`, `for pass in 0..3`, `test = 2`, and `zig.version`
+are ordinary. `new` is a keyword at
 the start of a statement (`new x = ...`), so a
 method may be named `new`. `obj` is a keyword at the start of a
 declaration, before the type's name (`obj Point`, `pub obj Pair[T]`),
@@ -292,9 +305,12 @@ declaration (after any `pub`), right before its `fun` or `sub`
 line, so a local, a parameter, a field, or a method may be named any of
 them. `none`
 is a reserved name, the absent optional, which no binding, variant, or
-error may take ([SPEC](../SPEC.md#enums)). The words
-held for later start no form yet. Words that are keywords elsewhere but
-not in Rig, such as Zig's `var` and `fn`, are ordinary names.
+error may take ([SPEC](../SPEC.md#enums)). `try` and `yield` start no
+form yet. Words that are keywords elsewhere but not in Rig, such as
+`const`, `async`, `await`, `impl`, `trait`, `when`, `where`, and Zig's
+`var` and `fn`, are ordinary names; a statement that starts with one as
+another language does (`const x = 5`, `trait Shape`) is rejected with
+Rig's spelling.
 
 The built-in types `Cell`, `List`, `String`, `Signal`, `Simd`, and
 `Endian` are reserved names. The built-in types `Map`, `Set`, `Table`,
@@ -791,7 +807,7 @@ sign -1
   -> ?String from s keeps s`, `sub save(p: !Page, s: ?String)!
   keeps s` ([CORE sentence 7](CORE.md#2-the-core-in-ten-sentences)).
 - Compile-time parameters go in brackets after the name:
-  `fun larger[T](a: T, b: T) -> T`, `sub show[n: Int]()`
+  `fun larger[T: Num](a: T, b: T) -> T`, `sub show[n: Int]()`
   ([Generics](#generics-and-compile-time-parameters)).
 - A marker before `fun` or `sub` says how calls compile, and changes no
   meaning: `inline fun number(s: ?String, i: Int) -> Num` inlines the
@@ -1098,14 +1114,19 @@ one ([SPEC, Bounds](../SPEC.md#bounds)). There is no `<T>` and no
 | | Declared | Used |
 |---|---|---|
 | generic type | `obj Pair[T, U]`, `enum Option[T]` | `Pair[Int, ?String]`, `Pair(first: 1, second: "x")`, `Option[Int].some(7)` |
-| generic function | `fun larger[T](a: T, b: T) -> T` | `larger(3, 7)`, `larger[Float](1, 2)` |
-| with bounds | `fun larger[T: Ord](a: T, b: T) -> T`, `obj Index[K: Hash + Print]` | `larger(3, 7)` |
+| generic function | `fun pick[T](a: T, b: T, first: Bool) -> T` | `pick(3, 7, true)`, `pick[Float](1, 2, false)` |
+| with bounds | `fun larger[T: Num](a: T, b: T) -> T`, `obj Index[K: Hash + Print]` | `larger(3, 7)`, `larger[Float](1, 2)` |
 | generic method | `fun map[U](?@, f: fun(T) -> U) -> Wrap[U]` | `b.map(label)` |
 | compile-time value | `fun check[mode: Mode](n: Int)` | `check[.strict](5)` |
-| both | `sub rep[T, n: Int](x: T)` | `rep[?String, 3]("hi")` |
+| both | `sub rep[T: Print, n: Int](x: T)` | `rep[?String, 3]("hi")` |
 | a length | `fun sum[n: Int](xs: [n]Int)` | `sum([1, 2, 3])`, `sum[3](xs)` |
 | a type with a value | `obj Ring[T, n: Int]` | `Ring[Int, 4]`, `Ring(items: [4 of 0])` |
 | compile-time function | `fun cap[n: Int] -> Int` | `cap[8]`, `[cap[8]]Int`, `Ring[Int, cap[2]]` |
+
+Every generic states its bounds: what its body does with a `T`, its
+bounds name, and one that only moves, stores, and gives back a `T`
+needs none (`pick`). A missing bound is an error with the bounds to
+write ([SPEC, Bounds](../SPEC.md#bounds)).
 
 A method's own parameters sit beside its type's: inside `Wrap[T]`,
 `fun map[U]` has both `T` and `U`. A call gives every compile-time
@@ -1118,16 +1139,16 @@ runs. `fun cap[n: Int] -> Int` is called `cap[3]`, and its value is a
 constant ([SPEC](../SPEC.md#compile-time-functions)).
 
 ```rig
-obj Wrap[T]
+obj Wrap[T: Copy]
   v: T
 
   fun map[U](?@, f: fun(T) -> U) -> Wrap[U]
     Wrap(v: f(@v))
 
-fun larger[T](a: T, b: T) -> T
+fun larger[T: Num](a: T, b: T) -> T
   a if a > b else b
 
-sub rep[T, n: Int](x: T)
+sub rep[T: Print, n: Int](x: T)
   for i in 0..n
     print(i, x)
 

@@ -627,14 +627,14 @@ STORE_FORMS = {
 GEN_FORMS = {
     "call": dict(params="f: ?fun(?String) -> T, p: ?String", said="f, p", body=["f(p)"], setup=[],
                  args="|s: ?String| s, ?t"),
-    "element": dict(params="p: []T", said="p", body=["p[0]"], setup=["a = [?t]"], args="?a[..]"),
-    "nullish": dict(params="p: T?", said="p, d", body=["p ?? d"], setup=["o: (?String)? = ?t"], args="o"),
+    "element": dict(params="p: []T", bound=": Copy", said="p", body=["p[0]"], setup=["a = [?t]"], args="?a[..]"),
+    "nullish": dict(params="p: T?", bound=": Copy", said="p, d", body=["p ?? d"], setup=["o: (?String)? = ?t"], args="o"),
     "as": dict(params="p: T?", said="p, d", body=["if <p as v", "  return v", "d"], setup=["o: (?String)? = ?t"],
                args="o"),
     "closure": dict(params="f: ?fun(?String) -> T, p: ?String", said="f, p", body=["h = |?f, ?p| f(p)", "h()"],
                     setup=[], args="|s: ?String| s, ?t"),
     "field": dict(field=True, params="p: ?String", said="p", body=["@f(p)"], setup=[], args="?t"),
-    "match": dict(params="p: ?Opt[T]", said="p, d", body=["match p", "  .some(v) => v", "  .nothing => d"],
+    "match": dict(params="p: ?Opt[T]", bound=": Copy", said="p, d", body=["match p", "  .some(v) => v", "  .nothing => d"],
                   setup=["o = Opt[?String].some(?t)"], args="?o"),
 }
 
@@ -651,7 +651,7 @@ def gen_program(fname, said, then):
         setup = ["h = H[K](f: *|s| K(s: s))"]
         show = "print(r.s)"
     else:
-        out.append(f"fun g[T]({f['params']}, d: T) -> T from {origin}\n{indent(f['body'], 2)}\n")
+        out.append(f"fun g[T{f.get('bound', '')}]({f['params']}, d: T) -> T from {origin}\n{indent(f['body'], 2)}\n")
         call = f"r = g({f['args']}, ?u)"
         setup = f["setup"]
         show = "print(r)"
@@ -1213,6 +1213,8 @@ def eq_program(tname, lform, rform, group):
     spec = EQ_TYPES[tname]
     ops = {"eq": ("eq", "ne"), "ord": ("lt", "ge"), "hash": ("hs",)}[group]
     symbol = {"eq": "==", "ne": "!=", "lt": "<", "ge": ">="}
+    # What the body does with `K`: a Float orders as a number (`Num`), not by `Ord`.
+    bound = {"eq": "Eq", "ord": "Num" if tname == "float" else "Ord", "hash": "Hash"}[group]
     lty, lmay, lbody = EQ_FORMS[lform]
     rty, rmay, rbody = EQ_FORMS[rform]
     lines = [spec["decl"].rstrip("\n")] if spec["decl"] else []
@@ -1223,7 +1225,7 @@ def eq_program(tname, lform, rform, group):
         l, r = lbody.format(v='a'), rbody.format(v='b')
         # Values `==` calls equal hash equal.
         test = f"not ({l} == {r}) or {l}.hash() == {r}.hash()" if op == "hs" else f"{l} {symbol[op]} {r}"
-        lines += [f"fun {op}[K](a: {lty}, b: {rty}) -> Bool", f"  {test}", ""]
+        lines += [f"fun {op}[K: {bound}](a: {lty}, b: {rty}) -> Bool", f"  {test}", ""]
     run, out = [], []
     def cases(form, may):
         d = EQ_DEPTH.get(form, 0)
@@ -1489,7 +1491,7 @@ def fold_program(c, a, op):
         helpers.append(f"sub f(x: {ty})\n  print({use('x')})\n")
         main.append(f"f({read})")
     elif a == "generic":
-        helpers.append(f"sub g[T](x: T)\n  print({use('x')})\n")
+        helpers.append(f"sub g[T: Copy + Print + Num](x: T)\n  print({use('x')})\n")
         main.append(f"g({read})")
     elif a == "subject":
         main += [f"match {read}", f"  {7 if c != 'text' else 7} => print(0)", f"  n => print({use('n')})"]
@@ -1698,7 +1700,7 @@ def payload_program(tname, sname, ename):
     if s.get("generic"):
         # The payload type is the function's `T`; `gok` is `ok` for it.
         res = "G[T]" if x.get("whole") else "T"
-        fun = "inner[T]"
+        fun = "inner[T: Copy]" if x.get("copy") else "inner[T]"
         out.append("fun gok[T](v: ?T) -> Bool\n  true\n")
     arms = [a.replace("ok(", "gok(") if s.get("generic") else a for a in x.get("ret", x.get("store", []))]
     if "ret" in x:
@@ -1784,11 +1786,13 @@ def viewpay_program(tname, sname, uname):
            "  b = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7]\n  a[1] + b[2]\n"]
     see = "gsee" if gen else "see"
     out.append(f"sub see(v: {ty})\n  print(clobber(1000))\n  {t['show']}\n")
-    out.append(f"sub gsee[T](v: {t['gen']})\n  print(clobber(1000))\n  print(v)\n")
+    out.append(f"sub gsee[T: Print](v: {t['gen']})\n  print(clobber(1000))\n  print(v)\n")
     arms = [a.replace("ok(", "gok(" if gen else "ok(").replace("see(", see + "(") for a in u["arms"]]
     subj, local = s["subj"], s.get("local", [])
     first = s.get("param", f"x: {vt}").replace("@V", ty)
-    head = f"fun inner{'[T]' if gen else ''}({first}, d: {vt}) -> {vt} from {first.split(':')[0]}, d"
+    # `gsee` prints its `T`, so a generic `inner` that calls it says so.
+    tparams = ("[T: Print]" if any("gsee(" in a for a in arms) else "[T]") if gen else ""
+    head = f"fun inner{tparams}({first}, d: {vt}) -> {vt} from {first.split(':')[0]}, d"
     if u.get("store"):
         body = [f"saved: {vt} = d"] + local + [f"match {subj}"] + ["  " + a for a in arms] + ["saved"]
     else:
@@ -2077,7 +2081,7 @@ CELLMUT_TYPES = {
     "part": dict(ty="W", decls="obj In\n  c: Cell[Int]\n  v: Cell[List[Int]]\n\nobj W\n  t: In\nMETHODS",
                  mk="*W(t: In(c: Cell(1), v: Cell(list2())))", c="E.t.c", v="E.t.v"),
     # a generic type at Int
-    "generic": dict(ty="G[Int]", decls="obj G[T]\n  c: Cell[T]\n  v: Cell[List[T]]\nMETHODS",
+    "generic": dict(ty="G[Int]", decls="obj G[T: Copy + Owned + Num]\n  c: Cell[T]\n  v: Cell[List[T]]\nMETHODS",
                     mk="*G(c: Cell(1), v: Cell(list2()))", c="E.c", v="E.v"),
     # a bare Cell[Int], and a bare Cell[List[Int]]
     "cell": dict(ty="Cell[Int]", decls="", mk="*Cell(1)", c="E", v=None),
@@ -2621,8 +2625,8 @@ def holder_program(oname, fname, change, then):
         return None, None
     out = ["obj Big\n  v: List[Int]\n",
            "fun same[T](x: T) -> T\n  x\n",
-           "fun boxed[T](x: T) -> ^T\n  ^x\n",
-           "obj Hold[T]\n  v: T\n\n  fun get(?@) -> T\n    @v\n",
+           "fun boxed[T: Copy](x: T) -> ^T\n  ^x\n",
+           "obj Hold[T: Copy]\n  v: T\n\n  fun get(?@) -> T\n    @v\n",
            "obj Pair[A, B]\n  a: A\n  b: B\n"]
     view = o["view"]
     body = list(o["mk"])
@@ -2682,7 +2686,7 @@ def nest_program(wname, home, oname):
     body = list(w["build"]) + [last]
     return "\n".join([
         "obj Hold[T]\n  v: T\n",
-        f"fun mk[T](x: T) -> {ret}\n{indent(body, 2)}\n",
+        f"fun mk[T: Copy + Owned](x: T) -> {ret}\n{indent(body, 2)}\n",
         "sub main()\n" + indent([o["make"], f"f = mk({o['arg']})", "print(1)"], 2) + "\n"])
 
 
@@ -2794,7 +2798,7 @@ def named_program(call, kind, order):
         lines += ["obj M", "  k: Int", "", f"  sub show(?@, v: {ptype}, w: Int)", f"    print({observe}, w)", ""]
         callee = "m.show"
     else:
-        lines += ["sub show[T](v: T, w: Int)", "  print(v, w)", ""]
+        lines += ["sub show[T: Print](v: T, w: Int)", "  print(v, w)", ""]
         callee = "show"
     lines += ["sub main()", "  " + setup.replace("\n", "\n  ")]
     if call == "method":

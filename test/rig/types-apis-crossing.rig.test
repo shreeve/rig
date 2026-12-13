@@ -633,7 +633,7 @@ fail "apis object crossing isolate gives a task in an owned closure", "an owned 
   f = task.isolate(|| mk()) catch return
   print(f())
 
-fail "apis object crossing a generic type that sends only where its argument does", "`Wrap[*Int]` is erased to `^{Job}`, which goes to other tasks, but `Wrap[*Int]` holds `*Int`", errors: 1
+fail "apis object crossing a generic type that sends only where its argument does", "`Wrap[*Int]` is erased to `^{Job}`, which goes to other tasks, but its field `x` is a `T`", "`Wrap` provides `Job`, which builds on `Sends`, but `Wrap` cannot be sent to another task: its field `x` is a `T`", errors: 2
   # Stage 3 lets `Wrap[T]` provide `Job` where its instance does; the
   # erasure checks the API's `Sends` of the instance.
   api Job: Sends
@@ -647,7 +647,7 @@ fail "apis object crossing a generic type that sends only where its argument doe
 
   w: ^{Job} = ^Wrap[*Int](x: *Int(2))
 
-fail "apis object crossing a generic type that clones only where its argument does", "`^Wrap[Tok](x: Tok(n: 1))` is erased to `^{Shape}`, whose API builds on `Clone`, and `Wrap[Tok]` is not `Clone`", errors: 1
+fail "apis object crossing a generic type that clones only where its argument does", "`^Wrap[Tok](x: Tok(n: 1))` is erased to `^{Shape}`, whose API builds on `Clone`, and `Wrap[Tok]` is not `Clone`", "`Wrap` provides `Shape`, which builds on `Clone`, but `Wrap` cannot be cloned: its field `x` is a `T`", errors: 2
   # The API's other built-in bounds are checked there too: `+w` would
   # clone a unique value through the table.
   api Shape: Clone
@@ -698,7 +698,7 @@ fail "apis object crossing a generic owned closure over a value holding its para
   g = outer(sq(2)&)
   print(g())
 
-fail "apis object crossing a generic body erases its parameter's instance without the bound", "`go[*Int]` cannot use `U = *Int`: a value that holds a `U` is erased to `^{Job + Sends}` in the generic body, and `*Int` is a `*` handle whose count is not atomic", "`sent[*Int]` cannot use `U = *Int`: a value that holds a `U` is erased to `^{Sent}` in the generic body", errors: 2
+fail "apis object crossing a generic body erases its parameter's instance without the bound", "`Wrap[U]` is erased to `^{Job + Sends}`, but `U` is not bounded by `Sends`: write `[U: Sends]`", "`Wrap[U]` is erased to `^{Sent}`, but `U` is not bounded by `Sends`: write `[U: Sends]`", "`Wrap` provides `Sent`, which builds on `Sends`, but `Wrap` cannot be sent to another task: its field `u` is a `U`", errors: 3
   # Review of phase 1: a `U` the body's bounds do not decide is decided
   # by each instance, as the erasure of a known type is; `Wrap[U]`
   # provides `Job` wherever its argument does.
@@ -728,7 +728,7 @@ fail "apis object crossing a generic body erases its parameter's instance withou
   h = *Int(1)
   print(go(+h), sent(+h).run(), h)
 
-fail "apis object crossing a generic body erases its parameter's instance without the other bounds", "`go[?List[Int]]` cannot use `U = ?List[Int]`: the generic body erases a value that holds a `U` to `^{Shape}`, whose braces or API name `Owned`, and `?List[Int]` is not `Owned`", "`dup[Tok]` cannot use `U = Tok`: the generic body erases a value that holds a `U` to `^{Copied}`, whose braces or API name `Clone`, and `Tok` is not `Clone`", "`show[^{Plain}]` cannot use `U = ^{Plain}`: the generic body erases a value that holds a `U` to `^{Plain + Print}`, whose braces or API name `Print`, and `^{Plain}` is not `Print`", errors: 3
+fail "apis object crossing a generic body erases its parameter's instance without the other bounds", "`Wrap[U]` is erased to `^{Shape}`, which holds no view, but its field `u` is a `U`", "`^Wrap[U](u: <u)` is erased to `^{Copied}`, whose API builds on `Clone`, and `Wrap[U]` is not `Clone`", "`^Wrap[U](u: <u)` is erased to `^{Plain + Print}`, which names `Print`, and `Wrap[U]` is not `Print`", "`Wrap` provides `Shape`, which builds on `Owned`, but `Wrap` may hold a view: its field `u` is a `U`", "`Wrap` provides `Copied`, which builds on `Clone`, but `Wrap` cannot be cloned: its field `u` is a `U`", errors: 5
   # The erased box of `go` outlived the List its field viewed (it printed
   # `Wrap(u: [])`), and `+b` would clone a unique `Tok` through the table.
   api Shape: Owned + Print
@@ -788,7 +788,7 @@ test "apis object crossing par over read views", seeds: 20, "[1.0, 4.0]"
   !xs.push(?b)
   print(par.map(?xs, |s| s.area()))
 
-fail "apis object crossing a generic body erases its parameter's instance without the API's Eq", "`go[*fun() -> Int]` cannot use `U = *fun() -> Int`: the generic body erases a value that holds a `U` to `^{Shape}`, whose braces or API name `Eq`", errors: 1
+fail "apis object crossing a generic body erases its parameter's instance without the API's Eq", "`^Wrap[U](u: <u)` is erased to `^{Shape}`, whose API builds on `Eq`, and `Wrap[U]` is not `Eq`", "`Wrap` provides `Shape`, which builds on `Eq`, but `Wrap` cannot be compared with `==`: its field `u` is a `U`", errors: 2
   # The table's `same` compares a `Wrap[U]`, which Zig rejected for an
   # owned closure.
   api Shape: Eq

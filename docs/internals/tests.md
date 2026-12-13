@@ -15,7 +15,8 @@ Rig source ──► rig ──► Zig ──► zig ──► executable ──
 |---|---|---|---|
 | `code` | to Zig | no | rig emits the Zig the case gives |
 | `fail` | no | no | rig rejects the case, with the errors it gives |
-| `fix` | no | no | rig rejects the case with one error, which carries the fix-it rule the case names, and the fix gives a program that checks |
+| `fix` | no | no | rig rejects the case with one error (or accepts it with one warning), which carries the fix-it rule the case names, and the fix gives a program that checks |
+| `warn` | no | no | rig accepts the case, with the warnings it gives |
 | `test` | yes | yes | the case prints the result it gives, and exits cleanly |
 | `bomb` | yes | yes | the case panics with the message it gives |
 
@@ -80,6 +81,9 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
   - `fail`: text an error contains, `"L:C: text"` to pin its position,
     counted from the body's first line; several items for several
     errors.
+  - `warn`: text a warning contains, `"L:C: text"` to pin its
+    position; `rig check` must accept the case, since a warning fails no
+    check.
   - `code`: Zig the emitted root module contains, compared without
     regard to spacing.
   - `fix`: its name is a rule of the fix-it table (src/fixits.zig), and
@@ -95,7 +99,10 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
     program then checks clean, once each `use` the fix leaves unused is
     deleted (`use.unused`), as migrate-0.7's next round deletes it, and
     with `prints: "TEXT"` it also runs
-    clean and prints TEXT, the meaning the old spelling had. test/rig/fixits.rig.test holds one
+    clean and prints TEXT, the meaning the old spelling had. A rule whose
+    fix rides on a warning (`"severity": "warning"`) works the same, but
+    the case's program checks, its exact fix is never resolved, and the
+    program fixed draws no warning. test/rig/fixits.rig.test holds one
     for each rule (test/rig/fixits-uses.rig.test those whose fix adds a
     `use`, in a file with no `use` to share), and test/cli/fixits.sh
     holds the table to its cases and to test/cli/fixits.ids, every id
@@ -113,7 +120,7 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
 - **Options follow as `key: value`:** `release: true` (also built and run
   in Zig's safe mode), `timeout: SECONDS` (default 120), `exit: N` (the
   status a `test` exits with), `errors: N` (exactly N errors, for a
-  `fail`), `resolved: false` (a `fix` whose exact rule the check does
+  `fail`), `warnings: N` (exactly N warnings, for a `warn`), `resolved: false` (a `fix` whose exact rule the check does
   not go on as, `nil`), `prints: "TEXT"` (what a `bomb` prints before it panics,
   or what a `fix` case's program prints once fixed),
   `stderr: "TEXT"` (what a `test` writes to stderr), `seeds: K` (a
@@ -134,7 +141,7 @@ crashes on fails too.
 
 1. **Read.** The file is split into its cases, and each becomes a program
    of its own.
-2. **`code`, `fail`, and `fix`** cases are checked one by one: each is
+2. **`code`, `fail`, `fix`, and `warn`** cases are checked one by one: each is
    compiled alone, so one the compiler rejects affects no other.
 3. **`test` and `bomb`** cases are built into **packs**: one executable
    holding the cases of several files of one family (the area's part
@@ -332,7 +339,9 @@ hint checked (`test/hints.py`), and one whose errors carry an exact fix
 of the fix-it table has each fix applied alone, from `rig check
 --fixes=json` (`checkFixesApply`): its error is gone. Where the check
 went on as the new spelling, every other error stays, and none comes
-while other fixes remain; where it did not, the fix may uncover a real
+while other fixes remain but a next fix of the same rule (a bound
+written draws the bound a caller needs, or the copy the ownership check
+finds); where it did not, the fix may uncover a real
 error on its line, but none that the new spelling is unknown. A test file a tool writes names the tool
 on its first line (`written by tools/NAME.py`), and a core job,
 `generated.<file>`, runs the tool's `--check`, which fails when the file

@@ -26,7 +26,7 @@ test "alias constructs any type", '''
   # a number type converts to it. An alias of a float type names its
   # limits, which a default value may be.
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun make(n: T) -> Wrap[T]
@@ -266,7 +266,7 @@ test "array as slice", '''
       n += x
     n
 
-  fun first[T](xs: []T) -> T
+  fun first[T: Copy](xs: []T) -> T
     xs[0]
 
   sub zero(s: ![]Int)
@@ -429,7 +429,7 @@ fail "array too large", "32:11: `[9000000]Color?` takes 18000000 bytes", "12:5: 
   # checked for the arrays it makes and for its own size. A type that
   # holds a type too large is not reported again.
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
   obj Half
@@ -443,7 +443,7 @@ fail "array too large", "32:11: `[9000000]Color?` takes 18000000 bytes", "12:5: 
     t: Two
     more: [2]Two
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     items: [2]T
 
   obj Pair[T]
@@ -746,16 +746,16 @@ test "builtin needs routes", '''
 
   type Ints = List[Int]
 
-  fun first[T](xs: ?List[T]) -> T?
+  fun first[T: Copy](xs: ?List[T]) -> T?
     List.get(xs, 0)
 
-  fun peek[T](c: ?Cell[T]) -> T
+  fun peek[T: Copy](c: ?Cell[T]) -> T
     Cell[T].get(c)
 
-  fun look[T](s: ?Signal[T]) -> T
+  fun look[T: Copy](s: ?Signal[T]) -> T
     s.get()
 
-  sub grow[T](xs: !List[T], x: T)
+  sub grow[T: Copy](xs: !List[T], x: T)
     List.resize(!xs, 3, x)
 
   c = *Cell(P(x: 1, y: 2))
@@ -778,7 +778,7 @@ test "builtin needs routes", '''
   bx = ^List.filled(2, 3)
   print(bx.get(1))
 
-fail "builtin needs routes is rejected", "22:7: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`", "23:18: `Cell.get` returns a copy of the value, and a `String` owns what it must release", "26:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share", "27:10: `List.get` would copy an element out of a `List` of `String`", "28:11: `List.get` would copy an element out of a `List` of `String`", "30:8: `List.get` would copy an element out of a `List` of `String`", "31:5: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "32:14: `resize` copies its value into every element it adds, and a `String` owns a resource", "33:10: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "34:18: `List.filled` copies its value into every element, and a `String` owns a resource", "35:7: `first[String]` cannot use `T = String`: the generic body copies an element out of a List", "35:19: `peek[String]` cannot use `T = String`: the generic body copies out with `Cell.get` a value", "35:29: `look[String]` cannot use `T = String`: the generic body copies out with `Cell.get` a value", "36:1: `grow[String]` cannot use `T = String`: the generic body copies into every element `resize` adds a value", errors: 14
+fail "builtin needs routes is rejected", "22:7: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value", "23:18: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value", "26:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "27:10: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "28:11: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "30:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "31:5: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "32:14: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "33:10: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "34:18: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "35:7: `first[String]` cannot use `T = String`: `String` cannot be copied", "35:19: `peek[String]` cannot use `T = String`: `String` cannot be copied", "35:29: `look[String]` cannot use `T = String`: `String` cannot be copied", "36:1: `grow[String]` cannot use `T = String`: `String` cannot be copied", errors: 14
   # A built-in method that copies a `T` declares that `T` must copy, and
   # every call meets it, as `xs.m(...)` and as `Type.m(xs, ...)` through
   # the type, and in a generic body for each instance: `Cell.get` and
@@ -787,16 +787,16 @@ fail "builtin needs routes is rejected", "22:7: `Cell.get` returns a copy of the
 
   type Names = List[String]
 
-  fun first[T](xs: ?List[T]) -> T?
+  fun first[T: Copy](xs: ?List[T]) -> T?
     List.get(xs, 0)
 
-  fun peek[T](c: ?Cell[T]) -> T
+  fun peek[T: Copy](c: ?Cell[T]) -> T
     Cell[T].get(c)
 
-  fun look[T](c: ?Cell[T]) -> T
+  fun look[T: Copy](c: ?Cell[T]) -> T
     c.get()
 
-  sub grow[T](xs: !List[T], x: T)
+  sub grow[T: Copy](xs: !List[T], x: T)
     List.resize(!xs, 3, x)
 
   c = *Cell(String("a"))
@@ -854,10 +854,10 @@ test "bytes generic", "[4, 3, 2, 1, 254, 255, 0, 0] 1027 true"
   # `read` and `write` take a type parameter as their `T`: each instance
   # reads or writes its own number type.
 
-  fun get[T](b: []U8) -> T
+  fun get[T: Num](b: []U8) -> T
     b.read[T, .big](0)
 
-  sub put[T](b: ![]U8, v: T)
+  sub put[T: Copy + Num](b: ![]U8, v: T)
     !b.write[T, .little](0, v)
 
   buf: [8]U8 = [8 of 0]
@@ -865,10 +865,10 @@ test "bytes generic", "[4, 3, 2, 1, 254, 255, 0, 0] 1027 true"
   put(!buf[4..], I16(-2))
   print(buf, get[U16](?buf[..]), get[F32](?buf[..]) > 0.0)
 
-fail "bytes generic non numeric", "7:7: `get[Bool]` cannot use `T = Bool`: the generic body applies `read` to a `T` in bytes, which takes an integer or float type"
+fail "bytes generic non numeric", "7:7: `get[Bool]` cannot use `T = Bool`: `Bool` is no number"
   # A type parameter read from bytes must be a number in every instance.
 
-  fun get[T](b: []U8) -> T
+  fun get[T: Num](b: []U8) -> T
     b.read[T, .big](0)
 
   buf: [2]U8 = [1, 2]
@@ -1192,7 +1192,7 @@ test "callable vs function views", '''
   sub set(dst: !fun(Int) -> Int, v: fun(Int) -> Int)
     dst = v
 
-  sub put[T](dst: !T, v: T)
+  sub put[T: Copy](dst: !T, v: T)
     dst = v
 
   sub run(f: ?sub())
@@ -1517,7 +1517,7 @@ test "coalesce view value", '''
   print(nm.get("a") ?? 9, nm.get("b") ?? 9, nm.get("c") ?? 9, (nm.get("a") ?? 9) ?? 1)
   print(m.get("x") ?? m.get("a") ?? 2)
 
-fail "coalesce view value generic", "8:3: `m.get(k) ?? d` would copy out the `T` that `m.get(k)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and `T` may not copy in every instance: make the fallback a view, so the result is one: `m.get(k) ?? ?d`", "12:5: only a value that copies is copied out of a view, and `T` may not copy in every instance", "21:3: `T` may not copy in every instance", errors: 3
+fail "coalesce view value generic", "8:3: `m.get(k) ?? d` would copy out the `T` that `m.get(k)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and `T` may not copy in every instance: make the fallback a view, so the result is one: `m.get(k) ?? ?d`", "10:13: `fun lookup2[T]` copies a `T`: write `[T: Copy]`", "21:3: `head(v) ?? d` would copy out the `T` that `head(v)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and `T` may not copy in every instance: make the fallback a view, so the result is one: `head(v) ?? ?d`", errors: 3
   # In a generic body, `m.get(k) ?? d` with `d: T` would copy out the `T`
   # the view reaches, and a `T` may not copy in every instance, so it is
   # rejected, as the copy out `if m.get(k) as v` then `v` else `d` is,
@@ -3138,13 +3138,13 @@ test "explicit type args", '''
   # function (`Pair[Int, ?String].make(...)`). The arguments nest, and may
   # be any type an expression can spell.
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
       @v
 
-  obj Pair[T, U]
+  obj Pair[T: Copy, U: Copy]
     a: T
     b: U
 
@@ -4268,7 +4268,7 @@ fail "frame too large", "15:5: `big` keeps 24000008 bytes of values on its stack
   # most 13 MiB together. Closures, `main`, and each instance of a generic
   # function or type are checked the same way.
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
     fun spread(?@) -> Int
@@ -4563,13 +4563,13 @@ test "hash follows eq", '''
   error Oops
     bad
 
-  fun same[T](a: ?T, b: ?T) -> Bool
+  fun same[T: Hash](a: ?T, b: ?T) -> Bool
     a == b and a.hash() == b.hash()
 
-  fun h[K](k: ?K) -> U64
+  fun h[K: Hash](k: ?K) -> U64
     k.hash()
 
-  fun ho[K](k: ?K?) -> U64
+  fun ho[K: Hash](k: ?K?) -> U64
     k.hash()
 
   t = String("q")
@@ -5388,15 +5388,15 @@ test "int128", '''
   !v.push(170141183460469231731687303715884105727)
   print(v.len, v[1] > v[0], [U128(1), 2, 3])
 
-fail "integer operator on float literals", "11:7: `half[Float]` cannot use `T = Float`: the generic body applies `+%` to `T`", "12:10: operator `+%` is for integers, and its literal operands here take the type `Float`", "13:12: operator `*%` is for integers", "14:12: operator `-%` is for integers", "16:10: operator `<<` is for integers"
+fail "integer operator on float literals", "12:10: operator `+%` is for integers, and its literal operands here take the type `Float`", "13:12: operator `*%` is for integers, and its literal operands here take the type `Float`", "14:12: operator `-%` is for integers, and its literal operands here take the type `Float`", "16:10: operator `<<` is for integers, and its literal operands here take the type `Float`", "11:7: `half[Float]` cannot use `T = Float`: `Float` is no integer"
   # Wrapping, bitwise, and shift operators are for integers. Literal
   # operands take their type from the context, so where that type is a
   # float, or a type parameter a float instantiates, they cannot use one.
 
-  fun half[T](x: T) -> T
+  fun half[T: Integer](x: T) -> T
     x / (2 +% 1)
 
-  fun mx[T](a: T, b: T) -> T
+  fun mx[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   print(half(5.0))
@@ -5710,7 +5710,7 @@ fail "list filled rejected", "13:10: `List.filled` copies its value into every e
   obj Named
     name: String
 
-  fun make[T](n: Int, x: T) -> List[T]
+  fun make[T: Copy](n: Int, x: T) -> List[T]
     List.filled(n, x)
 
   y = 5
@@ -5736,7 +5736,7 @@ fail "list resize rejected", "19:4: `resize` copies its value into every element
   obj Named
     name: String
 
-  sub grow[T](v: !List[T], x: T)
+  sub grow[T: Copy](v: !List[T], x: T)
     !v.resize(4, x)
 
   sub look(v: ?List[Int])
@@ -6013,7 +6013,7 @@ fail "marker generic frame", "10:5: `near_limit` keeps 13632032 bytes of values 
   # call makes: `near_limit` is under 13 MiB without `bump`'s 32 KB, and
   # over with it.
 
-  inline fun bump[T](x: T, i: Int) -> T
+  inline fun bump[T: Copy](x: T, i: Int) -> T
     t = [4000 of x]
     t[i % 4000]
 
@@ -6029,11 +6029,11 @@ test "marker generic instances", "1 true"
   # instance, with the marked function's values at that instance: `run[Bool]`
   # and `run[Int]` both fit, and run.
 
-  inline fun big[T](x: T, i: Int) -> T
+  inline fun big[T: Copy](x: T, i: Int) -> T
     t = [100000 of x]
     t[i % 100000]
 
-  fun run[T](x: T) -> T
+  fun run[T: Copy](x: T) -> T
     big(x, 1)
 
   print(run(1), run(true))
@@ -7202,12 +7202,12 @@ test "print a generic that prints itself", "G G"
   y: G[^{Shape}] = G(b: ^Sq(s: 2))
   print(x, y)
 
-fail "print byte slice generic", "9:1: `show[[]U8]` cannot use `T = []U8`: the generic body prints a value that holds a `T`, and a `[]U8` would print as text, like a `?String`", "10:6: cannot warn a `[]U8`: it would warn as text, like a `?String`; warn the bytes one by one", "11:14: cannot print a `[]U8`: it would print as text, like a `?String`; print the bytes one by one", errors: 3
+fail "print byte slice generic", "10:6: cannot warn a `[]U8`: it would warn as text, like a `?String`; warn the bytes one by one", "11:14: cannot print a `[]U8`: it would print as text, like a `?String`; print the bytes one by one", "9:1: `show[[]U8]` cannot use `T = []U8`: `[]U8` cannot be printed", errors: 3
   # Printability is a fact of each type, checked for each instance of a
   # generic body: a `T` that is `[]U8` would print as text. `warn` and
   # `panic` print as `print` does.
 
-  sub show[T](x: T)
+  sub show[T: Print](x: T)
     print(x)
 
   a: [3]U8 = [72, 105, 33]
@@ -7215,13 +7215,13 @@ fail "print byte slice generic", "9:1: `show[[]U8]` cannot use `T = []U8`: the g
   warn(?a[0..3])
   panic("bad", ?a[0..2])
 
-fail "print byte slice generic element", "13:1: `each[[]U8]` cannot use `T = []U8`: the generic body prints a value that holds a `T`", "14:1: `all[[]U8]` cannot use `T = []U8`: the generic body prints a value that holds a `T`", errors: 2
+fail "print byte slice generic element", "13:1: `each[[]U8]` cannot use `T = []U8`: `[]U8` cannot be printed", "14:1: `all[[]U8]` cannot use `T = []U8`: `[]U8` cannot be printed", errors: 2
   # A generic body prints the `T`s a slice or a `List` of them holds, so
   # an instance whose `T` is `[]U8` is rejected as a direct one is.
-  sub each[T](xs: []T)
+  sub each[T: Print](xs: []T)
     print(xs)
 
-  sub all[T](xs: ?List[T])
+  sub all[T: Print](xs: ?List[T])
     print(xs)
 
   a: [2]U8 = [72, 105]
@@ -7363,13 +7363,13 @@ fail "pub generic self nesting through method", "14:9: `f[T]` leads to ever deep
   obj Wrap[T]
     v: T
 
-  obj Hidden[T]
+  obj Hidden[T: Copy]
     v: T
 
     fun m(?@) -> Int
       f(Wrap(v: @v))
 
-  pub fun f[T](x: T) -> Int
+  pub fun f[T: Copy](x: T) -> Int
     Hidden(v: x).m()
 
   print(1)

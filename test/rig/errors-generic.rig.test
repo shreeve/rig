@@ -561,10 +561,9 @@ fail "the parameter's set into a declared set", "`f` may fail with `E`, which `B
 
   print(0)
 
-fail "a generic body takes a T's failure as the value's fallible", "18:7: `or_zero[Box]` cannot use `T = Box`: the generic body calls `b.get()`, taking its result as `Int!`, and `Box.get` gives `Int!Bad`", errors: 1
-  # Through `catch` in a `-> Int!` body the call's result is an `Int!`,
-  # not an `Int!!`; a method failing with a declared set does not fit a
-  # body that takes any error, until a bound states the set.
+fail "a generic body takes a T's failure through a bound", "13:13: `fun or_zero[T]` calls `get` on a `T`, which a generic does through a bound: declare an API with `get`, and bound `T` by it", errors: 1
+  # A method of a `T`, and the set it fails with, is an API's: a body
+  # calls none that no bound names.
   error Bad
     oops
 
@@ -581,8 +580,8 @@ fail "a generic body takes a T's failure as the value's fallible", "18:7: `or_ze
   b = Box(n: 3)
   print(or_zero(?b)!)
 
-fail "a generic body declaring a set passes no failure of a call on a T", "13:3: `b.get` is a call on a `T`, whose method the body takes to fail with any error, and `twice` declares `Int!Bad`: catch it, or declare `-> Int!`", errors: 2
-  # The body cannot know the set a `T`'s method fails with.
+fail "a generic body declaring a set calls no method of a T without a bound", "12:11: `fun twice[T]` calls `get` on a `T`, which a generic does through a bound: declare an API with `get`, and bound `T` by it", errors: 1
+  # The set a `T`'s method fails with is the API's that names it.
   error Bad
     oops
 

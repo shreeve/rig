@@ -110,7 +110,8 @@ const usage =
     \\                         instead (check), with no cap: each that
     \\                         carries a fix with its rule, its kind
     \\                         (exact or suggestion), and its edits as
-    \\                         byte ranges of its file
+    \\                         byte ranges of its file; warnings listed
+    \\                         apart, under `warnings`
     \\  --time                 Print the time each pass of the compiler
     \\                         takes, summed over the modules (check)
     \\  --release              Optimize (run, build, test) in Zig's safe
@@ -656,12 +657,14 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
             if (i == args.len) usageError("-o needs a path", .{});
             out_path = args[i];
         } else if (arg.len > 1 and arg[0] == '-') {
+            if (command == .run and path != null) usageError("unknown option `{s}`; if it is the program's, write `rig run {s} -- {s}`", .{ arg, path.?, arg });
             usageError("unknown option `{s}`", .{arg});
         } else if (command == null) {
             command = std.meta.stringToEnum(Command, arg) orelse usageError("unknown command `{s}`", .{arg});
         } else if (path == null) {
             path = arg;
         } else {
+            if (command == .run) programArgsFirst(path.?, args[i..]);
             usageError("unexpected argument `{s}`", .{arg});
         }
     }
@@ -920,6 +923,17 @@ fn eql(a: []const u8, b: []const u8) bool {
 fn releaseError(arg: []const u8) noreturn {
     if (eql(arg, "--release=fast")) usageError("`--release=fast` is gone: every build keeps Rig's checks; write `+%`, `-%` or `*%` for wrapping arithmetic, or `raw` for Zig builtins", .{});
     usageError("unknown option `{s}`: `--release` builds in Zig's safe mode, which keeps Rig's checks", .{arg});
+}
+
+/// `rig run f.rig a b`: the words after the file are the program's, so
+/// the error writes the command with `--` before them.
+fn programArgsFirst(path: []const u8, rest: []const []const u8) noreturn {
+    std.debug.print("error: unexpected argument `{s}`; a program's arguments go after `--`: `rig run {s} --", .{ rest[0], path });
+    for (rest) |a| {
+        if (!eql(a, "--")) std.debug.print(" {s}", .{a});
+    }
+    std.debug.print("`\nRun `rig --help` for usage.\n", .{});
+    std.process.exit(2);
 }
 
 fn usageError(comptime fmt: []const u8, args: anytype) noreturn {
