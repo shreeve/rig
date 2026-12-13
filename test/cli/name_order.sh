@@ -60,8 +60,8 @@ done
 
 # A name that is not module-level is free: the same names in two modules
 # do not clash.
-printf 'pub obj Thing\n  v: Int\n' >other.rig
-printf 'use other\n\nfun site(Thing: Int) -> Int\n  Thing\n\nsub main()\n  print(site(2))\n' >ok.rig
+printf 'pub obj Thing\n  v: Int\n\npub fun two() -> Int\n  2\n' >other.rig
+printf 'use other\n\nfun site(Thing: Int) -> Int\n  Thing\n\nsub main()\n  print(site(other.two()))\n' >ok.rig
 out=$(rig run ok.rig 2>&1); expect_rc $? 0 "name in another module"
 expect_eq "$out" "2" "name in another module"
 

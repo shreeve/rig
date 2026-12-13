@@ -2287,10 +2287,12 @@ cannot change `m` while a read view of it is still in use
 constants, and loop and pattern bindings may not. A local is a
 compile-time constant when nothing in its function reassigns it or
 writes it through a view, and its value is built from literals, module
-constants, compile-time parameters, `target` fields, and other such
-locals. It may then be an array length or a compile-time argument, and
-an `if` on it keeps one branch. A call's result never qualifies. A
-write anywhere in the function, even after the use, ends this. *(built)*
+constants, compile-time parameters, `target` fields and queries,
+conversions such as `U8(65)`, and other such locals. It may then be an
+array length or a compile-time argument, and an `if` on it keeps one
+branch. Any other call's result never qualifies, and neither does a
+float. A write anywhere in the function, even after the use, ends
+this. *(built)*
 
 ```rig
 sub main()

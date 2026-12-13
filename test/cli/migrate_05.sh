@@ -32,11 +32,11 @@ sub main()
   print(doc, math.min(1, 2))
 EOF
 cat >tree/blank.rig <<'EOF'
-use std.io
+use std.os
 use std.math
 
 sub main()
-  print(math.max(1, 2))
+  print(math.max(1, 2), os.args().len > 0)
 EOF
 cat >tree/method.rig <<'EOF'
 use std.math
@@ -88,7 +88,7 @@ sub main()
 EOF
 cmp -s tree/slot.rig want-slot.rig || fail "a template's slot is code, its text is not: $(cat tree/slot.rig)"
 cmp -s tree/block.rig want-block.rig || fail "text in triple quotes is not code: $(cat tree/block.rig)"
-expect_eq "$(cat tree/blank.rig)" "$(printf 'use std.io\n\nsub main()\n  print(max(1, 2))')" "the blank line after the uses stays"
+expect_eq "$(cat tree/blank.rig)" "$(printf 'use std.os\n\nsub main()\n  print(max(1, 2), os.args().len > 0)')" "the blank line after the uses stays"
 expect_eq "$(cat tree/method.rig | head -1)" "obj P: Ord" "a method max does not stop the rewrite"
 grep -q "use std.math" tree/value.rig || fail "a use still read was dropped: $(cat tree/value.rig)"
 for f in slot block blank method; do

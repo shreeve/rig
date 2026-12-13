@@ -13,7 +13,7 @@ cannot know, so std's own check runs as the program does, and prints
 `ok` or `fail`. `judge` fails on any tuple the two judge differently,
 and on a run that judged too few to mean anything.
 """
-import sys, os
+import os, re, sys
 
 I64 = 2**63 - 1
 # The range of timestamps, from std/datetime/timestamp.rig's documentation
@@ -133,8 +133,12 @@ def judge(d):
         for k in range(0, len(idx), size):
             chunk = idx[k:k + size]
             f = f"{d}/c{int(want)}_{k}.rig"
+            # A file imports only the modules its calls name: an unused
+            # `use` is an error.
+            uses = [m for m in ("datetime", "time") if any(re.search(rf"\b{m}\.", calls[i]) for i in chunk)]
+            first = len(uses) + 3
             with open(f, "w") as o:
-                o.write("use std.datetime\nuse std.time\n\nsub main()\n")
+                o.write("".join(f"use std.{m}\n" for m in uses) + "\nsub main()\n")
                 for i in chunk:
                     o.write(f"  _ = {calls[i]}\n")
             out = subprocess.run([os.environ["RIG"], "check", f], capture_output=True, text=True)
@@ -154,7 +158,7 @@ def judge(d):
             if out.returncode != (1 if errs else 0):
                 print(f"FAIL: {f}: rig check exited {out.returncode} with {len(errs)} refusals:\n{text}"); return 1
             for j, i in enumerate(chunk):
-                verdict[i] = (5 + j) not in errs
+                verdict[i] = (first + j) not in errs
     bad = 0
     made = refused = 0
     for i, tup in enumerate(tuples_):

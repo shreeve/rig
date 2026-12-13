@@ -7,8 +7,6 @@
 # (`[::1]:8080`), `localhost`, or nothing for every address of this
 # machine (`:8080`).
 
-use std.task
-
 pub error Error
   # The address does not parse, or names no host this can reach.
   address

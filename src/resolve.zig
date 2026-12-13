@@ -3277,6 +3277,7 @@ pub const TypeResolver = struct {
         const uses_stop = for (self.ctx.imports) |imp| {
             if (std.mem.eql(u8, imp.sema.name, "std.task")) break true;
         } else false;
+        if (fails and !self.declares_errors and uses_stop) self.ctx.zig_fails_stop = true;
         if (fails and !self.declares_errors and !uses_stop) {
             try self.ctx.errAt(name, "`{s}` can fail, so its module must declare the errors its Zig function returns: add an error set, `error Name`, with a member for each, or `use std.task` when it fails only with `task.Error`", .{text});
         }

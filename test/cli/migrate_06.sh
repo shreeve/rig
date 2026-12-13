@@ -1193,7 +1193,6 @@ expect_eq "$again8" "0 files would change" "a second run over round eight change
 # `text` as a local: only the bound name moves.
 mkdir -p r9
 cat >r9/words.rig <<'EOF'
-use std.io
 use std.text
 
 obj Entry
@@ -1228,7 +1227,6 @@ sub main()
   print(text.trim(text.trim(?s)) == t, text.cut(?s, ",") != none)
 EOF
 cat >want-words.rig <<'EOF'
-use std.io
 use std.text
 
 obj Entry

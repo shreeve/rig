@@ -1,0 +1,131 @@
+# The lexer: characters a source holds only as escapes (SPEC §2, "Hidden
+# characters"). A bidirectional control can make code read otherwise
+# than it runs, and other hidden characters show nothing, so neither is
+# written raw anywhere, comments included; text writes each as an escape
+# (`\u{200b}`). A joiner, variation selector, or tag character inside a
+# visible char stays, so emoji sequences are written as they are. The
+# characters themselves are in this file, raw, where each case says.
+
+fail "a bidirectional control in a comment", "bidirectional control character U+202E in a comment; delete it from the comment, or write it as `\\u{202e}`"
+  # admin‮ only
+  print(1)
+
+fail "a bidirectional control in text", "bidirectional control character U+202E in text; write it as an escape, `\\u{202e}`"
+  print("a‮b")
+
+fail "a bidirectional control in single-quoted text", "bidirectional control character U+202E in single-quoted text; single-quoted text takes no escape: write the text in double quotes, with the escape `\\u{202e}`"
+  print('a‮b')
+
+fail "a bidirectional control in a template", "bidirectional control character U+202E in text; write it as an escape, `\\u{202e}`"
+  a = 1
+  print(`a‮{a}`)
+
+fail "a zero width space in text", "hidden character U+200B in text; write it as an escape, `\\u{200b}`"
+  print("a​b")
+
+fail "a zero width space in text over several lines", "hidden character U+200B in text; write it as an escape, `\\u{200b}`"
+  s = """
+    a​b
+    """
+  print(s)
+
+fail "a zero width space in code", "hidden character U+200B; delete it"
+  x = 1​
+  print(x)
+
+fail "a byte order mark past the start of the file", "hidden character U+FEFF; delete it"
+  x = 1
+  ﻿print(x)
+
+fail "a soft hyphen in text", "hidden character U+00AD in text; write it as an escape, `\\u{ad}`"
+  print("co­op")
+
+fail "a control past ASCII in text", "hidden character U+0085 in text; write it as an escape, `\\u{85}`"
+  print("ab")
+
+fail "each hidden character in text is an error", "hidden character U+200B in text", "bidirectional control character U+202E in text", errors: 2
+  print("a​b")
+  print("c‮d")
+
+fail "a joiner with nothing before it", "hidden character U+200D in text; write it as an escape, `\\u{200d}`"
+  print("‍👩")
+
+fail "a joiner with nothing visible after it", "hidden character U+200D in text"
+  print("👨‍ b")
+
+fail "a variation selector after a space", "hidden character U+FE0F in text"
+  print("a ️")
+
+test "a joiner inside an emoji sequence", "18"
+  print("👨‍👩‍👧".len)
+
+test "a variation selector after the char it styles", "6"
+  print("❤️".len)
+
+test "tag characters inside a flag", "28"
+  print("🏴󠁧󠁢󠁥󠁮󠁧󠁿".len)
+
+test "joiners in a comment", "1"
+  # a family 👨‍👩‍👧, a heart ❤️, and a flag 🏴󠁧󠁢󠁥󠁮󠁧󠁿
+  print(1)
+
+test "an escape writes a hidden character", "5 5"
+  n = 1
+  s: String = `a\u{202e}{n}`
+  print("a\u{200b}b".len, s.len)
+
+fail "tag characters after a letter", "hidden character U+E0069 in text; write it as an escape, `\\u{e0069}`"
+  print("a󠁩󠁧󠁮󠁯󠁲󠁥")
+
+fail "tag characters in a comment", "hidden character U+E0072 in a comment"
+  # ok󠁲󠁭󠀠󠀭󠁲󠁦
+  print(1)
+
+fail "a run of tags after a flag with no cancel tag", "hidden character U+E0067 in text"
+  print("🏴󠁧󠁢󠁥󠁮󠁧")
+
+fail "a second run of tags after a flag's", "hidden character U+E0078 in text"
+  print("🏴󠁧󠁢󠁥󠁮󠁧󠁿󠁸󠁿")
+
+fail "two variation selectors", "hidden character U+FE0F in text"
+  print("❤️️")
+
+fail "a variation selector after a variation selector past the BMP", "hidden character U+E0101 in text"
+  print("a󠄀󠄁")
+
+fail "a variation selector after a flag's cancel tag", "hidden character U+FE0F in a comment"
+  # 🏴󠁧󠁢󠁥󠁮󠁧󠁿️
+  print(1)
+
+fail "a zero width non-joiner with nothing visible after it", "hidden character U+200C in text; write it as an escape, `\\u{200c}`"
+  print("a‌ b")
+
+fail "two Mongolian free variation selectors", "hidden character U+180C in text"
+  print("ᠠ᠋᠌")
+
+test "a zero width non-joiner between two letters", "17"
+  print("می‌خواهم".len)
+
+test "a Mongolian free variation selector after a letter", "6"
+  print("ᠠ᠋".len)
+
+test "a joiner after a variation selector", "13"
+  # a rainbow flag 🏳️‍🌈
+  print("❤️‍🔥".len)
+
+fail "an invalid escape names the whole character after its backslash", "invalid escape `\\é` in a string"
+  print("a\éb")
+
+fail "a space past ASCII in code", "space U+00A0 in code; write a plain space"
+  x = 1
+  print(x)
+
+fail "a run of tags after a flag that is no subdivision code", "hidden character U+E0049 in text"
+  print("🏴󠁉󠁇󠁎󠁏󠁒󠁅󠀠󠁁󠁌󠁌󠀡󠁿")
+
+fail "a run of more than six tags after a flag", "hidden character U+E0061 in a comment"
+  # 🏴󠁡󠁢󠁣󠁤󠁥󠁦󠁧󠁿
+  print(1)
+
+test "the flag of Scotland", "28"
+  print("🏴󠁧󠁢󠁳󠁣󠁴󠁿".len)

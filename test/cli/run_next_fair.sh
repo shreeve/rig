@@ -9,7 +9,6 @@
 source "$ROOT/test/cli/_lib.sh"
 
 cat > fair.rig <<'RIG'
-use std.task
 use std.time
 
 fun small(i: Int) -> Int

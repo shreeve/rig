@@ -244,8 +244,13 @@ def refers(c, use):
     if not m:
         return True
     name = m.group(2) or m.group(1).split(".")[-1]
-    lines = [t for t, _ in c["body"]] + [t for f in c["files"] if not f["hex"] for t, _ in f["lines"]]
-    if not any(re.search(r"\b" + name + r"\.", l) for l in lines):
+    lines = [t for t, _ in c["body"]]
+
+    def code(line):
+        line = re.sub(r'"(\\.|[^"\\])*"', '""', line)
+        return re.sub(r"#.*$", "", re.sub(r"'([^']|'')*'", "''", line))
+
+    if not any(not re.match(r"^\s*use\s", l) and re.search(r"\b" + name + r"\.", code(l)) for l in lines):
         return False
     binds = [re.compile(p) for p in (
         r"^\s*(pub )?(inline )?(fun|sub)\b[^(]*\(.*\b" + name + r"\s*:",
@@ -845,9 +850,11 @@ class Places:
             self.starts[path] = out
         return self.starts[path]
 
-    def offset(self, root, file, at):
+    def offset(self, root, file, at, end=False):
         """The source (real path, offset) of byte `at` of `file`, or None
-        for a byte of no source line."""
+        for a byte of no source line. The `end` of an edit at the start of
+        a line ends the line before it, its line break with it (a deleted
+        line), so it is that line's place past its line break."""
         file = os.path.abspath(file)
         if root.maps is None:
             real = self.tree.to_real(file)
@@ -857,15 +864,18 @@ class Places:
             return None
         starts = self.line_starts(file)
         k = max(i for i, s in enumerate(starts) if s <= at)
+        past = end and k > 0 and at == starts[k]
+        if past:
+            k -= 1
         if k >= len(m) or m[k][1] is None:
             return None
         real, src, shift = m[k]
         col = at - starts[k] + shift
         src_starts = self.line_starts(self.tree.to_work(real))
-        end = src_starts[src + 1] - 1 if src + 1 < len(src_starts) else len(read(self.tree.to_work(real)))
+        last = src_starts[src + 1] - 1 if src + 1 < len(src_starts) else len(read(self.tree.to_work(real)))
         # A byte the program adds (the `)` of a printed last line) is in
         # no source line.
-        if col < 0 or src_starts[src] + col > end:
+        if col < 0 or src_starts[src] + col > last + (1 if past else 0):
             return None
         return real, src_starts[src] + col
 
@@ -930,7 +940,7 @@ def fix_round(tree, rig, jobs, scratch, rnd):
                 continue
             mapped = []
             for e in fx["edits"]:
-                a, b = places.offset(root, e["file"], e["start"]), places.offset(root, e["file"], e["end"])
+                a, b = places.offset(root, e["file"], e["start"]), places.offset(root, e["file"], e["end"], end=e["end"] > e["start"])
                 if a is None or b is None or a[0] != b[0] or a[1] > b[1]:
                     mapped = None
                     break
@@ -938,11 +948,25 @@ def fix_round(tree, rig, jobs, scratch, rnd):
             if mapped is None:
                 left.append(("MANUAL", w, fx["message"] + " (its edit falls outside the files given)"))
                 continue
+            # A test file's margin `use` belongs to every case: one case
+            # that names its module only in a comment or a string does
+            # not make it unused.
+            if fx["rule"] == "use.unused" and any(kind_of(real) == "test" and tree.read(real)[s:s + 4] == b"use " and (s == 0 or tree.read(real)[s - 1:s] == b"\n") for real, s, _, _, _ in mapped):
+                left.append(("MANUAL", w, fx["message"] + " (a margin `use`, which every case of the file shares)"))
+                continue
             if any(kept(real, k) for real, s, e, _, _ in mapped
                    for k in range(tree.read(real).count(b"\n", 0, s) + 1, tree.read(real).count(b"\n", 0, e) + 2)):
                 left.append(("KEPT", w, fx["message"]))
                 continue
             for real, s, e, t, rule in mapped:
+                # A deleted line takes its indentation in the source with
+                # it (a case's body line is indented where the program's
+                # is not).
+                if rule == "use.unused":
+                    data = tree.read(real)
+                    whole = e >= len(data) or data[e - 1:e] == b"\n"
+                    while whole and s > 0 and data[s - 1:s] in (b" ", b"\t"):
+                        s -= 1
                 key = (real, s, e, t)
                 if key not in seen:
                     seen.add(key)
@@ -967,8 +991,12 @@ def apply_edits(tree, edits, read_at, report):
         for s, e, t, rule in sorted(edits[real], key=lambda x: (-x[0], -x[1])):
             if e > floor or (e == floor and s == e):
                 continue
-            line = data.count(b"\n", 0, s) + 1
-            report.edit(tree.show(real), line, text_of(data[s:e]), t, rule)
+            # A deleted line's break, before or after it, is no part of
+            # what the report shows, and the line is the one it held.
+            old = data[s:e]
+            lead = len(old) - len(old.lstrip(b"\r\n"))
+            line = data.count(b"\n", 0, s + lead) + 1
+            report.edit(tree.show(real), line, text_of(old).strip("\r\n"), t, rule)
             out = out[:s] + bytes_of(t) + out[e:]
             floor = s
             made += 1

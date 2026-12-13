@@ -680,11 +680,10 @@ test "a plain branch passed beside a write view of its leaf is a copy", "1 101"
   r = h(p if c else q, !p)
   print(r, p.x)
 
-fail "a plain value viewed bare is a temporary", "29:12: a view of the temporary `p if c else q` outlives its statement", "33:9: a view of the temporary `p if c else q` outlives its statement", "38:11: a view of the temporary `p if c else q` outlives its statement", "43:11: a view of the temporary `p if c else q` outlives its statement", "47:18: a view of the temporary `p if c else q` outlives its statement", "51:18: a view of the temporary `o ?? q` outlives its statement", errors: 6
+fail "a plain value viewed bare is a temporary", "28:12: a view of the temporary `p if c else q` outlives its statement", "32:9: a view of the temporary `p if c else q` outlives its statement", "37:11: a view of the temporary `p if c else q` outlives its statement", "42:11: a view of the temporary `p if c else q` outlives its statement", "46:18: a view of the temporary `p if c else q` outlives its statement", "50:18: a view of the temporary `o ?? q` outlives its statement", errors: 6
   # The view of a plain value made by a branch is the view of a
   # temporary, which may not outlive its statement: in a binding, a
   # task, a `keeps` parameter, an `if … as`, or a `for` header.
-  use std.task
 
   obj P
     x: Int

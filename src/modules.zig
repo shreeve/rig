@@ -895,7 +895,8 @@ pub const ModuleGraph = struct {
             error.ParseError => {
                 const d = p.diagnostic();
                 const n = self.get(id).sema.diagnostics.items.len;
-                try self.errorAt(id, .{ .start = d.pos, .end = d.end }, "{s}", .{d.message});
+                const message = if (p.lexError()) |e| (if (e.isHidden()) try self.get(id).sema.lexMessage(e, d.pos) else d.message) else d.message;
+                try self.errorAt(id, .{ .start = d.pos, .end = d.end }, "{s}", .{message});
                 if (p.lexError()) |e| try self.get(id).sema.tokenFix(n, e, d.pos, false);
                 if (p.habit) |h| try self.get(id).sema.habitFix(n, h);
                 for (p.moreDiagnostics()) |more| try self.errorAt(id, .{ .start = more.pos, .end = more.end }, "{s}", .{more.message});

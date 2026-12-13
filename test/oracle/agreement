@@ -6,4 +6,8 @@
 # listed: it always fails.
 reject/probes/sc2-p.rig rig-stricter unread-local the compiler rejects a local never read (a lint error); λRig has no such rule
 reject/types/none_as_name.rig rig-stricter reserved-name `none` is reserved in Rig; λRig's names are any text
+reject/syntax/a_bidirectional_control_in_a_comment.rig rig-stricter hidden-character the compiler rejects a bidirectional control in a comment (Trojan Source); λRig has no comments
+reject/syntax/tag_characters_in_a_comment.rig rig-stricter hidden-character the compiler rejects tag characters outside an emoji tag sequence (ASCII smuggling); λRig has no comments
+reject/syntax/a_variation_selector_after_a_flag's_cancel_tag.rig rig-stricter hidden-character the compiler rejects a variation selector after anything but a visible code point; λRig has no comments
+reject/syntax/a_run_of_more_than_six_tags_after_a_flag.rig rig-stricter hidden-character the compiler rejects a tag run that is no subdivision code (ASCII smuggling); λRig has no comments
 reject/syntax/fixed_assign_gone.rig rig-stricter removed-syntax 0.7 rejects 0.6's `=!`; λRig reads the program its fix gives
