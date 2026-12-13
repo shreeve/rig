@@ -195,6 +195,21 @@ over a Map walks its entries (`m.filter(|e| e.value > 1).count()`), and
 with two names any iterator or chain counts: `for n, line in
 s.lines()`.
 
+Through 0.9, two warnings catch a loop still in the old order, swapped
+by hand or merged in from a 0.6 branch: its second name, the element,
+indexes the loop's own source (`for p, i in perm` with `perm[i]`;
+suggestion, `loop.indexes_source`; not where the first name is an
+index's and the second is not), or is named as an index is (`i`, `j`,
+`idx`, `index`, `pos`, `*_i`, `*_idx`) where the first is not and the
+element is an integer, or the body uses it only where any type goes,
+`print(i)` or a template's slot
+(`loop.index_name`: exact, swapping the names, where the swapped loop
+checks too; a suggestion otherwise). A warning never fails a build; rename
+a loop that is right as it is (`for k, slot in order`). Both go at 1.0.
+Over a chain of a Map's entries, `items()` written or not, write one
+name: `for k, v in ?m.items().take(2)` is an error, as `for k, v in
+m.filter(f)` is.
+
 ## `text.format_int(n, base: b)` is a format spec
 
 A template's slot takes a format spec after a `:`
