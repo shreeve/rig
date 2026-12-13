@@ -77,8 +77,8 @@ fun reference(s: ?String, wide: Bool) -> Int
   i = 0
   while i < s.len
     d = utf8.rune_at(s, i)
-    n += 2 if wide and d.size == 4 else 1
-    i += d.size
+    n += 2 if wide and d.len == 4 else 1
+    i += d.len
   n
 
 sub main()
@@ -98,8 +98,8 @@ sub main()
     for e in ENDINGS
       !t.clear()
       while t.len + e.len < len
-        !t.add("\u{4e2d}" if t.len % 37 == 36 and t.len + 3 + e.len <= len else "x")
-      !t.add(e)
+        !t.append("\u{4e2d}" if t.len % 37 == 36 and t.len + 3 + e.len <= len else "x")
+      !t.append(e)
       s = guard.guarded(t)
       for i in 0..s.len + 1
         checked += 1

@@ -3,8 +3,8 @@
 # assembly Zig writes for them on each target, from this case's program).
 
 code "wide masks flip the bits after the reduction", "rig.maskBitsNot(rig.maskOr(", /^(?![\s\S]*rig\.maskBits\(rig\.maskNot\()/, "rig.maskAny(rig.maskNot(m))"
-  # `m.not().bits()` flips the bits after the reduction (`rig.maskBitsNot`),
-  # not the lanes before it, and `m.not().any()` keeps its lanes.
+  # `m.bit_not().bits()` flips the bits after the reduction (`rig.maskBitsNot`),
+  # not the lanes before it, and `m.bit_not().any()` keeps its lanes.
 
   type W64 = Simd[U8, 64]
   type W32 = Simd[U8, 32]
@@ -14,7 +14,7 @@ code "wide masks flip the bits after the reduction", "rig.maskBitsNot(rig.maskOr
     i = 0
     while i + 64 <= s.len : i += 64
       v = s.read[W64](i)
-      n += ((v == 0x20) | (v == 0x0A) | (v == 0x0D) | (v == 0x09)).not().bits().count_ones()
+      n += ((v == 0x20) | (v == 0x0A) | (v == 0x0D) | (v == 0x09)).bit_not().bits().count_ones()
     n
 
   fun nonspace32(s: ?String) -> Int
@@ -22,7 +22,7 @@ code "wide masks flip the bits after the reduction", "rig.maskBitsNot(rig.maskOr
     i = 0
     while i + 32 <= s.len : i += 32
       v = s.read[W32](i)
-      n += ((v == 0x20) | (v == 0x0A)).not().bits().count_ones()
+      n += ((v == 0x20) | (v == 0x0A)).bit_not().bits().count_ones()
     n
 
   fun starts(s: ?String) -> U64
@@ -36,10 +36,10 @@ code "wide masks flip the bits after the reduction", "rig.maskBitsNot(rig.maskOr
       lo = v | 0x20
       op = ((lo == 0x7B) | (lo == 0x7D) | (v == 0x3A) | (v == 0x2C)).bits()
       ws = ((v == 0x20) | (v == 0x0A) | (v == 0x0D) | (v == 0x09)).bits()
-      scalar = (op | ws).not()
+      scalar = (op | ws).bit_not()
       follows = (scalar << 1) | prev
       prev = scalar >> 63
-      acc = acc ^ ((op | (scalar & follows.not())) & (q | bs).not())
+      acc = acc ^ ((op | (scalar & follows.bit_not())) & (q | bs).bit_not())
     acc
 
   fun spaces(s: ?String) -> Int
@@ -47,8 +47,8 @@ code "wide masks flip the bits after the reduction", "rig.maskBitsNot(rig.maskOr
     i = 0
     while i + 64 <= s.len : i += 64
       m = (s.read[W64](i) == 0x20) | (s.read[W64](i) == 0x0A)
-      n += 1 if m.not().any() else 0
-      n += 2 if m.not().all() else 0
+      n += 1 if m.bit_not().any() else 0
+      n += 2 if m.bit_not().all() else 0
     n
 
   fun ends(s: ?String) -> U64
@@ -82,7 +82,7 @@ test "wide masks kernels", "699 775 1309964357605222691 16 882 410", release: tr
     i = 0
     while i + 64 <= s.len : i += 64
       v = s.read[W64](i)
-      n += ((v == 0x20) | (v == 0x0A) | (v == 0x0D) | (v == 0x09)).not().bits().count_ones()
+      n += ((v == 0x20) | (v == 0x0A) | (v == 0x0D) | (v == 0x09)).bit_not().bits().count_ones()
     n
 
   fun nonspace32(s: ?String) -> Int
@@ -90,7 +90,7 @@ test "wide masks kernels", "699 775 1309964357605222691 16 882 410", release: tr
     i = 0
     while i + 32 <= s.len : i += 32
       v = s.read[W32](i)
-      n += ((v == 0x20) | (v == 0x0A)).not().bits().count_ones()
+      n += ((v == 0x20) | (v == 0x0A)).bit_not().bits().count_ones()
     n
 
   fun starts(s: ?String) -> U64
@@ -104,10 +104,10 @@ test "wide masks kernels", "699 775 1309964357605222691 16 882 410", release: tr
       lo = v | 0x20
       op = ((lo == 0x7B) | (lo == 0x7D) | (v == 0x3A) | (v == 0x2C)).bits()
       ws = ((v == 0x20) | (v == 0x0A) | (v == 0x0D) | (v == 0x09)).bits()
-      scalar = (op | ws).not()
+      scalar = (op | ws).bit_not()
       follows = (scalar << 1) | prev
       prev = scalar >> 63
-      acc = acc ^ ((op | (scalar & follows.not())) & (q | bs).not())
+      acc = acc ^ ((op | (scalar & follows.bit_not())) & (q | bs).bit_not())
     acc
 
   fun spaces(s: ?String) -> Int
@@ -115,8 +115,8 @@ test "wide masks kernels", "699 775 1309964357605222691 16 882 410", release: tr
     i = 0
     while i + 64 <= s.len : i += 64
       m = (s.read[W64](i) == 0x20) | (s.read[W64](i) == 0x0A)
-      n += 1 if m.not().any() else 0
-      n += 2 if m.not().all() else 0
+      n += 1 if m.bit_not().any() else 0
+      n += 2 if m.bit_not().all() else 0
     n
 
   fun ends(s: ?String) -> U64

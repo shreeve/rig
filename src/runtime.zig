@@ -3318,7 +3318,7 @@ pub fn Cell(comptime T: type) type {
         // A `Cell(List(E))` answers its List's members. No user code runs
         // while the List is in use: `push`, `pop`, `len`, and the element
         // reads and writes of a plain-data `E` run no destructor, `clear`
-        // empties the cell before it drops the elements, and `keep` pops
+        // empties the cell before it drops the elements, and `truncate` pops
         // each element before it drops it.
 
         /// The element type when `T` is a List; referenced only then.
@@ -3351,7 +3351,7 @@ pub fn Cell(comptime T: type) type {
         /// Each element leaves the List before it drops, so a drop that
         /// reaches back into the cell finds the elements not yet dropped;
         /// what it pushes past the first `n` is dropped in turn.
-        pub fn listKeep(self: *Self, n: Int) void {
+        pub fn listTruncate(self: *Self, n: Int) void {
             const rest = indexHeld(n, self.value.len + 1);
             if (comptime !needsDrop(E)) {
                 self.value.len = rest;
@@ -3876,9 +3876,40 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             return pack(Opt(T), m.ptr[self.len]);
         }
 
+        /// `!xs.shift()`: remove and return the first element, moving
+        /// the rest down by one, or none when the List is empty; the
+        /// caller owns it.
+        pub fn shift(self: *Self) Opt(T) {
+            if (self.len == 0) return pack(Opt(T), null);
+            return pack(Opt(T), self.remove_at(0));
+        }
+
+        /// `!xs.unshift(x)`: put `value` at the front, moving the
+        /// elements up by one.
+        pub fn unshift(self: *Self, value: T) void {
+            self.insert_at(0, value);
+        }
+
+        /// `!xs.retain(f)`: keep the elements `f` passes, in their
+        /// order, dropping each it rejects then; `f` reads each once,
+        /// first to last.
+        pub fn retain(self: *Self, f: anytype) void {
+            const m = self.mem();
+            const n = self.len;
+            invariant(n <= m.len);
+            var kept: usize = 0;
+            for (0..n) |i| {
+                if (f.call(.{readView(&m.ptr[i])})) {
+                    if (kept != i) m.ptr[kept] = m.ptr[i];
+                    kept += 1;
+                } else if (comptime needsDrop(T)) dropElement(T, &m.ptr[i]);
+            }
+            self.len = kept;
+        }
+
         /// Insert `value` at `i`, moving the elements from `i` on up by
         /// one; `i` may be `len`. Panics unless `0 <= i <= len`.
-        pub fn insert(self: *Self, i: Int, value: T) void {
+        pub fn insert_at(self: *Self, i: Int, value: T) void {
             const idx = indexHeld(i, self.len + 1);
             self.reserveTotal(self.len + 1);
             const m = self.mem();
@@ -3890,7 +3921,7 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
         /// Remove and return the element at `i`, moving the ones after
         /// it down by one; the caller owns it. Panics unless
         /// `0 <= i < len`.
-        pub fn remove(self: *Self, i: Int) T {
+        pub fn remove_at(self: *Self, i: Int) T {
             const idx = indexHeld(i, self.len);
             const m = self.mem();
             const value = m[idx];
@@ -3963,14 +3994,14 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             }
         }
 
-        /// `!v.fit()`: the buffer cut to the elements the List holds, so
+        /// `!v.shrink_to_fit()`: the buffer cut to the elements the List holds, so
         /// it holds no room past them: freed when it holds none, and for
         /// a List with inline room, its elements moved back into the List
         /// when they fit there. A large buffer is cut where it lies, its
         /// room past the elements given back to the allocator with no
         /// copy (`alloc.shrinkLarge`); a small one is copied into the
         /// smallest block that holds them (`reallocSlice`).
-        pub fn fit(self: *Self) void {
+        pub fn shrink_to_fit(self: *Self) void {
             if (comptime @sizeOf(T) == 0) return;
             if (comptime inline_len > 0) {
                 if (self.buf.len == 0) return;
@@ -3985,10 +4016,10 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             self.buf = reallocSlice(T, self.buf, self.len);
         }
 
-        /// `!v.keep(n)`: keep the first `n` elements and drop the rest,
+        /// `!v.truncate(n)`: keep the first `n` elements and drop the rest,
         /// last first as `clear` does, keeping the buffer. Panics unless
         /// `0 <= n <= len`.
-        pub fn keep(self: *Self, n: Int) void {
+        pub fn truncate(self: *Self, n: Int) void {
             const rest = indexHeld(n, self.len + 1);
             if (comptime !needsDrop(T)) {
                 self.len = rest;
@@ -4022,11 +4053,11 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
         /// `!v.resize(n, x)`: grow to `n` elements with copies of `x`,
         /// one allocation at most (growing as `push` does, so resizing
         /// up by small steps stays linear) and one `@memset`, or shrink
-        /// to `n` as `keep` does. Sema admits only a `T` that copies.
+        /// to `n` as `truncate` does. Sema admits only a `T` that copies.
         /// Panics when `n` is negative.
         pub fn resize(self: *Self, n: Int, value: T) void {
             const want = std.math.cast(usize, n) orelse @panic("negative size");
-            if (want <= self.len) return self.keep(n);
+            if (want <= self.len) return self.truncate(n);
             self.reserveTotal(want);
             const m = self.mem();
             invariant(want <= m.len);
@@ -4225,7 +4256,7 @@ fn isPacked(comptime T: type) bool {
 // -----------------------------------------------------------------------------
 
 /// `String`: owned, growable bytes, UTF-8 by convention. `String(a, b)` and
-/// `!t.add(a, b)` write each value as `print` does at the top level
+/// `!t.append(a, b)` write each value as `print` does at the top level
 /// (`writeValue`), with no separators; a `?String` taken from a `String` views
 /// its buffer, which the ownership checker keeps from changing while a
 /// view is in use.
@@ -4306,7 +4337,7 @@ pub const String = struct {
         return t;
     }
 
-    /// `!t.add(a, b, ...)`: the pieces as `print` takes them (`piecesOf`),
+    /// `!t.append(a, b, ...)`: the pieces as `print` takes them (`piecesOf`),
     /// with no separators. Inlined, it is a straight line of appends:
     /// each run of text once, each value by the one writer of its type.
     pub inline fn add(self: *String, pieces: anytype) void {
@@ -4506,6 +4537,17 @@ pub const String = struct {
     /// `!t.clear()`: empty, keeping the buffer.
     pub fn clear(self: *String) void {
         self.list.items.len = 0;
+    }
+
+    /// `!t.truncate(n)`: keep the first `n` bytes, keeping the buffer.
+    /// Panics unless `0 <= n <= len` and byte `n` starts a char: the
+    /// end, or a byte that is no UTF-8 continuation byte.
+    pub fn truncate(self: *String, n: Int) void {
+        const items = self.list.items;
+        const want = std.math.cast(usize, n) orelse @panic("truncate: a negative length");
+        if (want > items.len) @panic("truncate: a length past the end of the text");
+        if (want < items.len and items[want] & 0xC0 == 0x80) @panic("truncate: a length inside a char");
+        self.list.items.len = want;
     }
 
     /// The bytes, as a `?String`: `?t[..]`, `?t` where a `?String` goes.
@@ -5631,19 +5673,7 @@ pub fn totalOrder(a: anytype, b: anytype) Order {
     return fromMath(intOrder(x, y));
 }
 
-/// `x.min(y)` of floats: the smaller, a NaN losing to a number (IEEE 754
-/// minimumNumber); NaN only when both are.
-pub fn floatMin(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
-    return @min(a, b);
-}
-
-/// `x.max(y)` of floats: the larger, a NaN losing to a number (IEEE 754
-/// maximumNumber); NaN only when both are.
-pub fn floatMax(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
-    return @max(a, b);
-}
-
-/// `x.clamp(lo, hi)` of floats: `lo` when `x < lo`, `hi` when `x > hi`,
+/// `clamp(x, lo, hi)` of floats: `lo` when `x < lo`, `hi` when `x > hi`,
 /// else `x`, so a NaN `x` stays one. Panics when `hi < lo` or either
 /// bound is a NaN.
 pub fn floatClamp(x: anytype, lo: @TypeOf(x), hi: @TypeOf(x)) @TypeOf(x) {
@@ -5688,7 +5718,7 @@ pub inline fn minOf(comptime T: type, a: T, b: T) T {
     return x;
 }
 
-/// The built-in `clamp(x, lo, hi)` and `x.clamp(lo, hi)`: `lo` when
+/// The built-in `clamp(x, lo, hi)`: `lo` when
 /// `x < lo`, `hi` when `hi < x`, else `x`. A float's is `floatClamp`.
 /// Panics when `hi < lo`. The two not given back are dropped.
 pub inline fn clampOf(comptime T: type, x: T, lo: T, hi: T) T {
@@ -6321,7 +6351,7 @@ pub inline fn maskArray(m: anytype) [maskLen(@TypeOf(m))]bool {
 }
 
 /// `a & b`, `a | b`, and `a ^ b` of two masks, and `a == b` and `a != b`,
-/// which compare them lane by lane; `m.not()`. On a wide mask's bytes, `&`
+/// which compare them lane by lane; `m.bit_not()`. On a wide mask's bytes, `&`
 /// and `|` are the lanes' minimum and maximum, which are the same for 0
 /// and 0xFF: LLVM turns `|` and `&` of the bytes of comparisons back into
 /// `<n x i1>` selects, which NEON then widens to bytes again with a shift
@@ -11924,13 +11954,13 @@ test "List of plain data" {
 test "List insert and remove move the elements after the index" {
     const before = usage();
     var v: List(i32) = .empty;
-    v.insert(0, 3);
-    v.insert(0, 1);
-    v.insert(2, 4);
-    v.insert(1, 2);
+    v.insert_at(0, 3);
+    v.insert_at(0, 1);
+    v.insert_at(2, 4);
+    v.insert_at(1, 2);
     try testing.expectEqualSlices(i32, &.{ 1, 2, 3, 4 }, v.items());
-    try testing.expectEqual(2, v.remove(1));
-    try testing.expectEqual(4, v.remove(2));
+    try testing.expectEqual(2, v.remove_at(1));
+    try testing.expectEqual(4, v.remove_at(2));
     try testing.expectEqualSlices(i32, &.{ 1, 3 }, v.items());
     v.__rig_drop();
     try expectNoLeaks(before);

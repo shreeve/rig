@@ -78,10 +78,10 @@ obj Style
     for k, name in FLAG_NAMES
       if @flags & (1 << k) != 0
         !out.push(' ') if out.len > 0
-        !out.add(name)
+        !out.append(name)
     if @underline != 0
       !out.push(' ') if out.len > 0
-      !out.add("ul=", UNDERLINE_NAMES[@underline])
+      !out.append("ul=", UNDERLINE_NAMES[@underline])
     color_text(!out, "fg=", @fg)
     color_text(!out, "bg=", @bg)
     color_text(!out, "ulc=", @ulc)
@@ -89,9 +89,9 @@ obj Style
 sub color_text(out: !String, name: ?String, c: Int)
   return if c == NONE
   !out.push(' ') if out.len > 0
-  !out.add(name)
+  !out.append(name)
   if c < RGB
-    !out.add(c)
+    !out.append(c)
     return
   !out.push('#')
   for shift in [16, 8, 0]
@@ -139,13 +139,13 @@ fun Terminal.sgr_one(!@, i: Int, n: Int) -> Int
     8 => @pen.flags |= INVISIBLE
     9 => @pen.flags |= STRIKE
     21 => @pen.underline = 2
-    22 => @pen.flags &= (BOLD | FAINT).not()
-    23 => @pen.flags &= ITALIC.not()
+    22 => @pen.flags &= (BOLD | FAINT).bit_not()
+    23 => @pen.flags &= ITALIC.bit_not()
     24 => @pen.underline = 0
-    25 => @pen.flags &= BLINK.not()
-    27 => @pen.flags &= INVERSE.not()
-    28 => @pen.flags &= INVISIBLE.not()
-    29 => @pen.flags &= STRIKE.not()
+    25 => @pen.flags &= BLINK.bit_not()
+    27 => @pen.flags &= INVERSE.bit_not()
+    28 => @pen.flags &= INVISIBLE.bit_not()
+    29 => @pen.flags &= STRIKE.bit_not()
     30..38 => @pen.fg = v - 30
     38, 48, 58 =>
       if rest >= 2
@@ -170,7 +170,7 @@ fun Terminal.sgr_one(!@, i: Int, n: Int) -> Int
     40..48 => @pen.bg = v - 40
     49 => @pen.bg = NONE
     53 => @pen.flags |= OVERLINE
-    55 => @pen.flags &= OVERLINE.not()
+    55 => @pen.flags &= OVERLINE.bit_not()
     59 => @pen.ulc = NONE
     90..98 => @pen.fg = v - 82
     100..108 => @pen.bg = v - 92
@@ -214,7 +214,7 @@ fun intern(styles: !List[Style], ids: !Map[Int, Int], s: ?Style) -> Int
       return j if t.same(s)
   key = style_key(s)
   !styles.push(+s)
-  !ids.put(key, styles.len - 1) if not ids.has(key)
+  !ids.put(key, styles.len - 1) if not ids.contains(key)
   styles.len - 1
 
 SMALL_STYLES = 32
@@ -225,7 +225,7 @@ STYLE_ROOM = 4096
 
 # `style_ids` of a terminal's first style, the plain one.
 fun plain_ids() -> Map[Int, Int]
-  ids = Map[Int, Int].new()
+  ids = Map[Int, Int]()
   !ids.put(style_key(?(Style.plain())), 0)
   ids
 
@@ -373,10 +373,10 @@ sub row_styles(out: !String, cells: ?List[U64], styles: ?List[Style], base: Int,
     if x == cols or m != mark(cells[base + first])
       k = mark(cells[base + first])
       if k != 0 and not styles[k].is_plain()
-        !out.add("~", y, " ", first, "-", x - 1, " ")
+        !out.append("~", y, " ", first, "-", x - 1, " ")
         line = String()
         styles[k].text(!line)
-        !out.add(line, "\n")
+        !out.append(line, "\n")
       first = x
 
 # A terminal of `cols` columns and `rows` rows. A cell is a U64: its rune in
@@ -575,12 +575,12 @@ pub obj Terminal
     for c in @other_cells
       to[mark(c)] = 0
     kept = List[Style]()
-    ids = Map[Int, Int].new()
+    ids = Map[Int, Int]()
     for k, t in @styles
       continue if to[k] < 0
       to[k] = kept.len
       key = style_key(t)
-      !ids.put(key, kept.len) if not ids.has(key)
+      !ids.put(key, kept.len) if not ids.contains(key)
       !kept.push(+t)
     for i in 0..@cells.len
       @cells[i] = renumber(@cells[i], ?to)
@@ -661,7 +661,7 @@ pub obj Terminal
         j = @map[@rot + @row - 1] * @cols + @cols - 1
         @cells[j] ^= HEAD if @cells[j] & KIND == HEAD
     if @cells[i] & EXTRA != 0
-      _ = !@extras.take(i)
+      _ = !@extras.remove(i)
     @cells[i] = U64(shown) | kind | @pen_bits
     @ends[p] = @col + 1 if @ends[p] <= @col else @ends[p]
     @flags[p] |= ROW_WIDE if kind != 0
@@ -751,7 +751,7 @@ pub obj Terminal
         if @cells[i] & EXTRA != 0
           # The char moves to the next row with its runes; its cell keeps
           # its style, as a spacer.
-          runes = !@extras.take(i) ?? List[U32]()
+          runes = !@extras.remove(i) ?? List[U32]()
           @cells[i] = ((@cells[i] >> 32) << 32) | (@cells[i] & PROT) | HEAD
           @flags[@map[@rot + @row]] |= ROW_WIDE
           !@wrap()
@@ -969,7 +969,7 @@ pub obj Terminal
     if @flags[p] & ROW_MORE != 0
       for i in base + from..base + to
         if @cells[i] & EXTRA != 0
-          _ = !@extras.take(i)
+          _ = !@extras.remove(i)
     if @blank_cell == 0
       end = @ends[p]
       return if from >= end
@@ -1174,7 +1174,7 @@ pub obj Terminal
       while x > @col
         x -= 1
         if @cells[base + x] & EXTRA != 0
-          if !@extras.take(base + x) as runes
+          if !@extras.remove(base + x) as runes
             !@extras.put(base + x + k, <runes) if x + k < @cols
     x = @cols
     while x > @col + k
@@ -1198,7 +1198,7 @@ pub obj Terminal
       # cells.
       for x in @col..@cols
         if @cells[base + x] & EXTRA != 0
-          if !@extras.take(base + x) as runes
+          if !@extras.remove(base + x) as runes
             !@extras.put(base + x - k, <runes) if x >= @col + k
     for x in @col..@cols - k
       @cells[base + x] = @cells[base + x + k]
@@ -1284,7 +1284,7 @@ pub obj Terminal
   sub erase_history(!@)
     for p in @hist
       !@spare.push(p)
-    !@hist.keep(0)
+    !@hist.truncate(0)
     @hist_at = 0
 
   # Whether the cell at `i` is empty, as Ghostty's isEmpty has it: no rune,
@@ -1357,7 +1357,7 @@ pub obj Terminal
       if @flags[p] & ROW_MORE != 0
         for i in base..base + @cols
           if @cells[i] & EXTRA != 0
-            _ = !@extras.take(i)
+            _ = !@extras.remove(i)
       !@cells[base..base + @cols].fill(e)
       @flags[p] = 0
       @ends[p] = @cols
@@ -1514,27 +1514,27 @@ pub obj Terminal
   sub report_mode(!@, m: Int)
     i = mode_index(m, false)
     state = 4 if m == 117 else (0 if i < 0 else (1 if @modes[i] else 2))
-    !@replies.add("\x1b[?", m, ";", state, "$y")
+    !@replies.append("\x1b[?", m, ";", state, "$y")
 
   # DA: the primary (`which` 0), secondary (`>`), or tertiary (`=`) device
   # attributes, as Ghostty's defaults give them: a VT220 with ANSI color.
   sub device_attributes(!@, which: Int)
     if which == 0
-      !@replies.add("\x1b[?62;22c")
+      !@replies.append("\x1b[?62;22c")
     else if which == Int(U8('>'))
-      !@replies.add("\x1b[>1;0;0c")
+      !@replies.append("\x1b[>1;0;0c")
     else
-      !@replies.add("\x1bP!|00000000\x1b\\")
+      !@replies.append("\x1bP!|00000000\x1b\\")
 
   # DSR 6: the cursor's row and column from 1, from the top margin in
   # origin mode.
   sub report_cursor(!@)
     y = @row - @top if @origin and @row >= @top else (0 if @origin else @row)
-    !@replies.add("\x1b[", y + 1, ";", @col + 1, "R")
+    !@replies.append("\x1b[", y + 1, ";", @col + 1, "R")
 
   # The kitty keyboard flags in use (CSI ? u).
   sub report_kitty(!@)
-    !@replies.add("\x1b[?", @kitty[@kitty_idx], "u")
+    !@replies.append("\x1b[?", @kitty[@kitty_idx], "u")
 
   # CSI > u: push `flags`, the oldest falling off a full ring.
   sub kitty_push(!@, flags: Int)
@@ -1554,7 +1554,7 @@ pub obj Terminal
   # CSI = u: set (1), add (2), or clear (3) the bits of `flags`.
   sub kitty_set(!@, flags: Int, how: Int)
     f = @kitty[@kitty_idx]
-    @kitty[@kitty_idx] = flags if how == 1 else (f | flags if how == 2 else f & flags.not() & 31)
+    @kitty[@kitty_idx] = flags if how == 1 else (f | flags if how == 2 else f & flags.bit_not() & 31)
 
   # Origin mode on or off, in the mode table too, without moving the
   # cursor (DECRC and DECALN set it so).
@@ -1662,21 +1662,21 @@ pub obj Terminal
     for y in 0..@rows
       row_styles(!out, ?@cells, ?@styles, @map[@rot + y] * @cols, @cols, y)
     if @replies.len > 0
-      !out.add("reply ")
+      !out.append("reply ")
       for b in @replies
         if b == 0x1B
-          !out.add("\\e")
+          !out.append("\\e")
         else if b == "\\"
-          !out.add("\\\\")
+          !out.append("\\\\")
         else if b < 0x20 or b > 0x7E
-          !out.add("\\x")
+          !out.append("\\x")
           !out.push(HEX[b >> 4])
           !out.push(HEX[b & 15])
         else
           !out.push(b)
       !out.push("\n")
-    !out.add("cursor ", @row, " ", @col)
-    !out.add(" wrap") if @pending_wrap
+    !out.append("cursor ", @row, " ", @col)
+    !out.append(" wrap") if @pending_wrap
     out
 
 # ---- The parser ----------------------------------------------------------
@@ -2063,7 +2063,7 @@ sub Terminal.csi_final(!@, b: U8)
     return
   if b == 'n' and n == 1 and (@inter == 0 or @inter == Int(U8('?')))
     if @inter == 0 and p0 == 5
-      !@replies.add("\x1b[0n")
+      !@replies.append("\x1b[0n")
     else if @inter == 0 and p0 == 6
       !@report_cursor()
     return
@@ -2071,7 +2071,7 @@ sub Terminal.csi_final(!@, b: U8)
     !@report_mode(p0)
     return
   if b == 'q' and @inter == Int(U8('>'))
-    !@replies.add("\x1bP>|", NAME, "\x1b\\")
+    !@replies.append("\x1bP>|", NAME, "\x1b\\")
     return
   if b == 'u' and @inter == Int(U8('?'))
     !@report_kitty()

@@ -2876,7 +2876,7 @@ pub const BuiltinCall = enum {
     list_push,
     list_pop,
     list_clear,
-    list_keep,
+    list_truncate,
     list_get,
     /// `ts.wait_first()` of a task set.
     wait_first,
@@ -2885,12 +2885,6 @@ pub const BuiltinCall = enum {
     /// `set`, `swap`, `compare_swap`, `add`, and `sub` of a Cell reached
     /// by value or by a view, which change it through its address.
     cell_change,
-    /// `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)` of a type that
-    /// provides `Ord`: `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`
-    /// (`Checker.extremeMethod`). A float's are its own (`ElemOp`).
-    max,
-    min,
-    clamp,
 };
 
 /// A built-in method on the elements of a slice, an array, a List, or a
@@ -2899,7 +2893,7 @@ pub const BuiltinCall = enum {
 /// and on bytes `buf.read[U16, .big](at)` and
 /// `!buf.write[U32, .little](at, v)`
 /// (`num` a number type or a vector of numbers);
-/// and the methods of an integer's bits: `x.not()`, the complement of an
+/// and the methods of an integer's bits: `x.bit_not()`, the complement of an
 /// integer or a `Bool`, or lane by lane of a vector, and
 /// `x.swap_bytes()` (`elem` and `num` are its type), and
 /// `x.leading_zeros()`, `x.trailing_zeros()`, and `x.count_ones()` (`num`
@@ -2927,12 +2921,12 @@ pub const ElemCall = struct {
 };
 
 pub const ElemOp = enum {
-    copy,
+    copy_from,
     fill,
     swap,
     read,
     write,
-    not,
+    bit_not,
     leading_zeros,
     trailing_zeros,
     count_ones,
@@ -2980,12 +2974,6 @@ pub const ElemOp = enum {
     /// `Ord` and gives no `order` of its own (`Checker.orderCall`); `num`
     /// is their type, `elem` `Order`.
     order,
-    /// `x.min(y)` and `x.max(y)` of floats: the smaller or larger, a NaN
-    /// losing to a number; `x.clamp(lo, hi)`: `x` limited to `lo..hi`.
-    /// `num` and `elem` are the float's type.
-    min,
-    max,
-    clamp,
     /// `x.total_order(?y)`: the `Order` of two floats by IEEE 754
     /// totalOrder; `num` is their type, `elem` `Order`.
     total_order,
@@ -3001,8 +2989,8 @@ pub const ElemOp = enum {
     /// not of the elements of a slice.
     pub fn isBits(op: ElemOp) bool {
         return switch (op) {
-            .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .fraction, .exponent => true,
-            .copy, .fill, .swap, .read, .write, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+            .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .fraction, .exponent => true,
+            .copy_from, .fill, .swap, .read, .write, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => false,
         };
     }
 
@@ -3021,7 +3009,7 @@ pub const ElemOp = enum {
     pub fn isSimd(op: ElemOp) bool {
         return switch (op) {
             .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag => true,
-            .copy, .fill, .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+            .copy_from, .fill, .swap, .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .hash, .order, .total_order, .sum, .prefetch => false,
         };
     }
 
@@ -3034,31 +3022,33 @@ pub const ElemOp = enum {
         };
     }
 
-    /// Whether the method is a float's (`Checker.floatCall`): `min`,
-    /// `max`, `clamp`, and `total_order`.
+    /// Whether the method is a float's (`Checker.floatCall`):
+    /// `total_order`.
     pub fn isFloat(op: ElemOp) bool {
         return switch (op) {
-            .min, .max, .clamp, .total_order => true,
+            .total_order => true,
             else => false,
         };
     }
 };
 
 /// A call of a built-in String operation: `String(a, b, ...)`, which builds
-/// one, and the methods `!t.add(a, b, ...)`, `!t.push(b)`, and
-/// `!t.clear()`. `new` and `add` format their arguments as `print` does,
+/// one, and the methods `!t.append(a, b, ...)`, `!t.push(b)`, and
+/// `!t.clear()`. `new` and `append` format their arguments as `print` does,
 /// reading them; `push` appends one byte, `push[T, e](v)` (`push_int`)
 /// the bytes of an integer, and `reserve(n)` makes room for `n` more.
 /// `push_keep` is `push(v, keep: k)` of a vector of bytes, or
 /// `push[T, e](w, keep: k)` of an integer: the first `k` bytes of `v`.
 pub const StringCall = enum {
     new,
-    add,
+    append,
     push,
     push_int,
     push_keep,
     reserve,
     clear,
+    /// `!t.truncate(n)`: the first `n` bytes kept, on a char boundary.
+    truncate,
     /// `!out.value(x)` of a Printer, which writes `x` as `print` shows a
     /// part of another value (`Checker.printerValue`).
     printer_value,
@@ -5298,13 +5288,18 @@ pub const SemContext = struct {
         const want = fixits.arity(row.new);
         if (rw.args.len < want.min or rw.args.len > want.max) return null;
         var fill: fixits.Fill = .{};
-        for (rw.args) |x| if (x.isKind(.kwarg)) return null;
+        // A named argument is written as it is where a template of no
+        // self takes the arguments whole, `Int.parse({args})`: the
+        // function it calls takes the names the old one did.
+        const whole_args = std.mem.find(u8, row.new, "{self}") == null and std.mem.find(u8, row.new, "{args}") != null and std.mem.find(u8, row.new, "{arg0}") == null and std.mem.find(u8, row.new, "{float0}") == null;
+        for (rw.args) |x| if (x.isKind(.kwarg) and !whole_args) return null;
         if (rw.args.len > 0) {
             const first = self.span(rw.args[0]);
             const last = self.span(rw.args[rw.args.len - 1]);
             fill.args = diag.textBetween(self.source, first.start, last.end);
             fill.arg0 = diag.textOf(self.source, first);
             fill.float0 = try self.asFloat(rw.args[0], fill.arg0);
+            fill.not0 = try self.negated(rw.args[0], fill.arg0);
             if (rw.args.len > 1) {
                 fill.arg1 = diag.textOf(self.source, self.span(rw.args[1]));
                 fill.float1 = try self.asFloat(rw.args[1], fill.arg1);
@@ -5313,6 +5308,13 @@ pub const SemContext = struct {
         const a = self.arena.allocator();
         if (fixits.tail(row.new)) |t| return .{ .start = rw.name, .end = whole.end, .text = try fixits.render(a, t, row, fill) };
         if (whole.start > 0 and std.mem.findScalar(u8, "?!<", self.source[whole.start - 1]) != null) return null;
+        // A template that names no self writes the node anew from its
+        // arguments: `text.parse_int(s)` is `Int.parse(s)`.
+        if (std.mem.find(u8, row.new, "{self}") == null) {
+            const text = try fixits.render(a, row.new, row, fill);
+            const shown = if (needsParens(self.source, whole, row.binds)) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
+            return .{ .start = whole.start, .end = whole.end, .text = shown };
+        }
         const own = self.span(rw.self orelse return null);
         if (own.start < whole.start or own.end > rw.name) return null;
         const gap = self.source[own.end..rw.name];
@@ -5321,6 +5323,10 @@ pub const SemContext = struct {
         var end = own.end + dot;
         while (end > own.end and isSpaceByte(self.source[end - 1])) end -= 1;
         fill.self = self.source[whole.start..end];
+        // A copy only read, `a.clone().pow(3)`, `Float(a.clone())`, is
+        // the self alone: the operator's copy would be one too many,
+        // which the compiler rejects.
+        if (row.binds == .prefix and onlyRead(self.source, whole)) return .{ .start = whole.start, .end = whole.end, .text = fill.self };
         const text = try fixits.render(a, row.new, row, fill);
         const shown = if (needsParens(self.source, whole, row.binds)) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
         return .{ .start = whole.start, .end = whole.end, .text = shown };
@@ -5416,6 +5422,21 @@ pub const SemContext = struct {
     /// Argument `arg`, written `text`, where a Float goes: as written
     /// when it is a number literal, negated or not, or a `Float(...)`,
     /// which is one visibly, and in `Float(...)` otherwise.
+    /// `arg`, written `text`, negated (`fixits.Fill.not0`): `a` of
+    /// `not a`, `not x` of an argument that binds as tightly as a call
+    /// (a name, a literal, a member, an index, a call, or one in
+    /// parentheses), and `not (x)` of any other, `not (a or b)`: `not`
+    /// binds tighter than `and` and `or`.
+    fn negated(self: *SemContext, arg: Sexp, text: []const u8) std.mem.Allocator.Error![]const u8 {
+        const a = self.arena.allocator();
+        if (arg.isKind(.@"not") and std.mem.startsWith(u8, text, "not")) {
+            const rest = std.mem.trimStart(u8, text["not".len..], " \t");
+            if (rest.len > 0) return rest;
+        }
+        const tight = arg == .src or arg.isKind(.member) or arg.isKind(.call) or arg.isKind(.index) or withinParens(text);
+        return std.mem.concat(a, u8, if (tight) &.{ "not ", text } else &.{ "not (", text, ")" });
+    }
+
     fn asFloat(self: *SemContext, arg: Sexp, text: []const u8) std.mem.Allocator.Error![]const u8 {
         var e = arg;
         if (e.isKind(.neg)) e = ir.Neg.operand(e);
@@ -7053,9 +7074,47 @@ pub const Rewrite = struct {
 /// there (`(`, `,`, `=`, `return`, `and`, a line of its own), it reads
 /// otherwise without them (`x ?? panic("unwrap") + 1`, `not x != none`).
 /// What it cannot tell, it parenthesizes.
+/// Whether `text` is one group in parentheses, `(a or b)`, and not
+/// `(a) or (b)`.
+fn withinParens(text: []const u8) bool {
+    if (text.len < 2 or text[0] != '(' or text[text.len - 1] != ')') return false;
+    var depth: usize = 0;
+    for (text, 0..) |c, i| switch (c) {
+        '(' => depth += 1,
+        ')' => {
+            depth -= 1;
+            if (depth == 0 and i != text.len - 1) return false;
+        },
+        else => {},
+    };
+    return true;
+}
+
 fn needsParens(source: []const u8, at: diag.Span, binds: fixits.Binds) bool {
     if (binds == .postfix) return false;
+    // A prefix operator's operand ends where a member, an index, or a
+    // call would continue it: `+a.pow(3)` is `+(a.pow(3))`.
+    if (binds == .prefix) return at.end < source.len and (source[at.end] == '[' or source[at.end] == '(' or (source[at.end] == '.' and (at.end + 1 >= source.len or source[at.end + 1] != '.')));
     return !(takesAnyBefore(source, at.start, binds) and takesAnyAfter(source, at.end, binds));
+}
+
+/// Whether the value at `at` is only read: a method's or an index's
+/// self, `X.pow(3)`, `X[0]`, or the lone argument of a conversion that
+/// reads it, `Float(X)`, `String(X)`.
+fn onlyRead(source: []const u8, at: diag.Span) bool {
+    if (at.end < source.len and (source[at.end] == '[' or (source[at.end] == '.' and (at.end + 1 >= source.len or source[at.end + 1] != '.')))) return true;
+    var j: usize = at.end;
+    while (j < source.len and (source[j] == ' ' or source[j] == '\t')) j += 1;
+    if (j >= source.len or source[j] != ')') return false;
+    var i: usize = at.start;
+    while (i > 0 and (source[i - 1] == ' ' or source[i - 1] == '\t')) i -= 1;
+    if (i == 0 or source[i - 1] != '(') return false;
+    i -= 1;
+    var w = i;
+    while (w > 0 and isWordByte(source[w - 1])) w -= 1;
+    if (w > 0 and (source[w - 1] == '.' or isWordByte(source[w - 1]))) return false;
+    const word = source[w..i];
+    return std.mem.eql(u8, word, "Float") or std.mem.eql(u8, word, "String");
 }
 
 fn takesAnyBefore(source: []const u8, start: u32, binds: fixits.Binds) bool {
@@ -16172,6 +16231,7 @@ pub fn builtinOwnerType(ctx: *SemContext, o: rig.BuiltinOwner) std.mem.Allocator
         .u8 => try ctx.intern(.{ .int = .{ .bits = 8, .signed = false } }),
         .int => ctx.types.int_id,
         .float => ctx.types.float_id,
+        .bool => ctx.types.bool_id,
         .list => null,
     };
 }
@@ -16191,7 +16251,7 @@ pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []c
         .string, .list => {
             if (std.mem.eql(u8, name, "get")) return true;
             if (op) |e| switch (e) {
-                .copy, .fill, .swap, .read, .write, .sum, .prefetch => return true,
+                .copy_from, .fill, .swap, .read, .write, .sum, .prefetch => return true,
                 else => {},
             };
             if (o == .string) return std.meta.stringToEnum(StringCall, name) != null;
@@ -16199,6 +16259,7 @@ pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []c
             for (fields) |f| if (std.mem.eql(u8, f.name, name)) return true;
             return false;
         },
+        .bool => return false,
         .u8, .int, .float => {
             const e = op orelse return false;
             if (o == .float and (e == .bits or (e.isNumber() and e != .pow) or e.isFloat())) return true;
@@ -20318,6 +20379,25 @@ test "a rewrite that binds loosely is parenthesized where the code around it wou
     for (cases) |c| {
         const at: u32 = @intCast(std.mem.findScalar(u8, c[0], 'X').?);
         try std.testing.expectEqual(c[2], needsParens(c[0], .{ .start = at, .end = at + 1 }, c[1]));
+    }
+}
+
+test "a copy only read is the value itself" {
+    const cases = [_]struct { []const u8, bool }{
+        .{ "X.pow(3)", true },
+        .{ "X[0]", true },
+        .{ "X..y", false },
+        .{ "Float(X)", true },
+        .{ "String( X )", true },
+        .{ "Float(X, 2)", false },
+        .{ "f(X)", false },
+        .{ "m.Float(X)", false },
+        .{ "y = X", false },
+        .{ "print(X)", false },
+    };
+    for (cases) |c| {
+        const at: u32 = @intCast(std.mem.findScalar(u8, c[0], 'X').?);
+        try std.testing.expectEqual(c[1], onlyRead(c[0], .{ .start = at, .end = at + 1 }));
     }
 }
 

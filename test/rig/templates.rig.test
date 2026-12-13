@@ -92,7 +92,7 @@ test "template slot kinds by caller", '''
   print(`{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`)
   print(String(`{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`))
   t = String()
-  !t.add(`{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`)
+  !t.append(`{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`)
   print(t)
   print(view(`{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`))
   s = `{i} {f} {b} {st} {str} {xs} {o} {made()} {p} {c}`
@@ -135,7 +135,7 @@ test "template in String", "<1>2"
 test "template in add", "[1, 2]"
   n = 1
   t = String("[")
-  !t.add(`{n}, {n + 1}`, "]")
+  !t.append(`{n}, {n + 1}`, "]")
   print(t)
 
 test "template where a ?String goes is a temporary", "true 4 3"
@@ -152,7 +152,7 @@ test "template temporary past 256 bytes spills to the heap", "300 true"
     s.ends_with(x)
   fill = String()
   for _ in 0..30
-    !fill.add("0123456789")
+    !fill.append("0123456789")
   print(trimmed(`  {fill}  `).len, ends(`{fill}!`, "9!"))
 
 test "template where a String goes", '''
@@ -289,9 +289,13 @@ fail "template view bound", "a template is a `?String` only as an argument a par
   print(s)
 
 fail "template view in a header binding", "a view of the temporary `k{n}=v` outlives its statement"
+  fun key(s: ?String) -> (?String)? from s
+    k, _ = s.split_once("=")?
+    k
+
   n = [1].len
-  if text.cut(`k{n}=v`, "=") as kv
-    print(kv.after)
+  if key(`k{n}=v`) as k
+    print(k)
 
 fail "template slot read and given a write view later", "cannot change `v` while an earlier argument's read of it is still in use"
   fun grow(v: !List[Int]) -> Int
@@ -309,7 +313,7 @@ fail "template argument read and given a write view later", "cannot change `v` w
 
 fail "template slot of the String it adds to", "cannot change `t` while an earlier argument's read of it is still in use"
   t = String("a")
-  !t.add(`{t}`)
+  !t.append(`{t}`)
   print(t)
 
 test "template reads a name, never moves it", "ab ab"
@@ -317,7 +321,7 @@ test "template reads a name, never moves it", "ab ab"
   t = `{s}`
   print(s, t)
 
-fail "template that reads the binding it assigns", "this template reads `s`, the binding it assigns, so it copies all of `s` each time; append in place with `!s.add(...)`"
+fail "template that reads the binding it assigns", "this template reads `s`, the binding it assigns, so it copies all of `s` each time; append in place with `!s.append(...)`"
   s = String("a")
   for i in 0..3
     s = `{s}{i}`

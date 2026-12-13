@@ -359,15 +359,14 @@
                      ^ operator
                        ^ constant.numeric
                         ^ punctuation
->   g = a.not() % 5 / 2
+>   g = a.bit_not() % 5 / 2
       ^ operator
          ^ punctuation
-          ^^^ keyword.operator
-             ^^ punctuation
-                ^ operator
-                  ^ constant.numeric
+                 ^^ punctuation
                     ^ operator
                       ^ constant.numeric
+                        ^ operator
+                          ^ constant.numeric
 >   a += 1
       ^^ operator
          ^ constant.numeric
@@ -562,13 +561,14 @@
                ^ punctuation
                  ^^ operator
                     ^ constant.numeric
->   x = text.parse_int("12")!
+>   x = Int.parse("12")!
       ^ operator
-            ^ punctuation
+        ^^^ type
+           ^ punctuation
+                 ^ punctuation
+                  ^^^^ string
                       ^ punctuation
-                       ^^^^ string
-                           ^ punctuation
-                            ^ storage.modifier
+                       ^ storage.modifier
 >   y = m.get(k)?
       ^ operator
          ^ punctuation

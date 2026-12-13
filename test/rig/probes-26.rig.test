@@ -42,8 +42,8 @@ fail "review-printlow-add-alias-box", "cannot change `xs` while an earlier argum
   b = ^String("abcdefgh")
   xs: List[String] = List()
   !xs.push(String("q"))
-  !xs[0].add(xs, xs[0])
-  !b.add(b)
+  !xs[0].append(xs, xs[0])
+  !b.append(b)
   print(b, xs)
 
 test "review-printlow-add-kinds", '''
@@ -57,12 +57,12 @@ test "review-printlow-add-kinds", '''
     s: String
 
   t = String("ab")
-  !t.add(t.len, "-", true, 1.5, -0.0)
+  !t.append(t.len, "-", true, 1.5, -0.0)
   u = String(t)
-  !t.add(u, " ", u, " ", ?u)
+  !t.append(u, " ", u, " ", ?u)
   p = P(a: 1, s: String("q"))
   o: Int? = none
-  !t.add(p, o, [1, 2], 0, -1, false)
+  !t.append(p, o, [1, 2], 0, -1, false)
   v = ?t
   w = String(v, v, t.len)
   print(t)
@@ -70,7 +70,7 @@ test "review-printlow-add-kinds", '''
   e = String()
   f = String("")
   print(e.len, f.len, String(e, f).len)
-  !e.add()
+  !e.append()
   print(e.len)
 
 test "review-printlow-args-before-add", '''
@@ -88,7 +88,7 @@ test "review-printlow-args-before-add", '''
     s.len
 
   t = String("abc")
-  !t.add("-", t.len, "-", count(t), "-", +t)
+  !t.append("-", t.len, "-", count(t), "-", +t)
   print(t)
   print(t, count(t), t.len, String(t, count(t)))
   u = String(count(t), t, count(t))
@@ -271,7 +271,7 @@ test "review-printlow-handles", '''
 
   sub show(t: !String, u: ?String, v: ?*String)
     print(t, u, v)
-    !t.add(u, v, "|")
+    !t.append(u, v, "|")
     w = String(t, u, v)
     print(w)
 
@@ -358,7 +358,7 @@ test "review-printlow-literals", '''
 
   sub main()
     print("a\nb", "\t|", "\u{e9}", "\\", "\"", 'raw\n', K)
-    print(U, NEGU, BIGU, FLAG, U.not())
+    print(U, NEGU, BIGU, FLAG, U.bit_not())
     print(1 << 62, -(1 << 62) * 2)
     print(1_000_000, 0o17, 0xff_ff)
     print(-9223372036854775807 - 1)
@@ -498,7 +498,7 @@ test "review-printlow-past-buffer", '''
 '''
   t = String()
   for _ in 0..10000
-    !t.add("abcdefghij")
+    !t.append("abcdefghij")
   xs: List[Int] = List()
   for i in 0..10000
     !xs.push(i)
@@ -507,7 +507,7 @@ test "review-printlow-past-buffer", '''
   print(xs)
   u = String("<", t, "|", xs, ">")
   print(u.len)
-  !u.add(t, " ", xs.len, " ", xs)
+  !u.append(t, " ", xs.len, " ", xs)
   print(u.len)
   print("end")
 
@@ -760,7 +760,7 @@ fail "review-results-z04", "cannot change `x` while a read view of it is still i
 
   fun mk(s: !String, t: Int) -> (Guard, Int)
     for _ in 0..50
-      !s.add("grow-grow-grow")
+      !s.append("grow-grow-grow")
     s = String("replaced")
     return Guard(s: "lit", tag: t), t
 

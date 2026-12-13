@@ -2969,8 +2969,8 @@ test "inline owned params", release: true, '''
     t
 
   sub fill(out: !String, n: Int)
-    !out.add("n=")
-    !out.add(String(n))
+    !out.append("n=")
+    !out.append(String(n))
 
   consume(Tag(name: String("a")))
   t = hand(Tag(name: String("b")))
@@ -3453,8 +3453,8 @@ test "marker inline large", release: true, '''
     x + y + z + w + v
 
   inline sub consume(t: Tag, out: !String)
-    !out.add(t.name)
-    !out.add("!")
+    !out.append(t.name)
+    !out.append("!")
 
   inline fun scaled(xs: ?List[Int], k: Int) -> Int
     total = 0

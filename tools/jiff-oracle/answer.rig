@@ -11,15 +11,14 @@
 use std.datetime
 use std.file
 use std.os
-use std.text
 use std.time
 
 sub main()!
   src = file.read(os.args()[1])! ?? String()
   rows = ?src.lines()
   for row in !rows
-    if text.cut(row, " ") as c
-      answer(c.before, c.after)
+    if row.split_once(" ") as before, after
+      answer(before, after)
     else
       answer(row, "")
 
@@ -184,8 +183,8 @@ sub answer(op: ?String, rest: ?String)
     # the program runs, so by `try_format`, which a test holds to
     # `format` for every directive on every type
     # (test/cli/datetime_format_table.sh).
-    if text.cut(rest, " ") as c
-      print(formatted(op, c.before, c.after))
+    if rest.split_once(" ") as before, after
+      print(formatted(op, before, after))
     else
       print("-")
   else
@@ -199,8 +198,8 @@ fun formatted(op: ?String, v: ?String, f: ?String) -> String
     return time_of(v).try_format(f) catch String("error")
   if op == "format.datetime"
     return datetime_of(v).try_format(f) catch String("error")
-  if text.cut(f, " ") as c
-    return zoned(v, c.before).try_format(c.after) catch String("error")
+  if f.split_once(" ") as before, after
+    return zoned(v, before).try_format(after) catch String("error")
   String("-")
 
 # A value, or `error` when there is none.
@@ -251,7 +250,7 @@ fun maybe_duration(s: ?String) -> time.Duration?
   time.Duration.parse(s) catch return none
 
 fun int(s: ?String) -> Int
-  text.parse_int(s) catch panic("not an integer:", s)
+  Int.parse(s) catch panic("not an integer:", s)
 
 fun date(s: ?String) -> datetime.Date
   datetime.Date.parse(s) catch panic("not a date:", s)

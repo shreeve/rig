@@ -448,7 +448,7 @@ fun trickled(port: Int) -> Int!
 
 sub main()!
   l = net.listen("127.0.0.1:0")!
-  port = l.port()
+  port = Int(l.port())
   t = run(<l)&
   print(closes(port, "")!, closes(port, "GET /k HTTP/1.1\r\nHost: x\r\n\r\n")!, closes(port, "GET / HTTP/1.1\r\nHo")!, kept(port)!, trickled(port)!)
   _ = <t.cancel() catch -1

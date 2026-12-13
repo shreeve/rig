@@ -52,7 +52,7 @@ called fun int_miss(m: ?IntMap, n: Int) -> Row
   found = 0
   t = time.Stopwatch.start()
   for i in n..2 * n
-    if m.has(i *% -7046029254386353131)
+    if m.contains(i *% -7046029254386353131)
       found += 1
   Row(ns: Int(t.elapsed().ns()), check: found)
 
@@ -64,7 +64,7 @@ called fun int_walk(m: ?IntMap) -> Row
   Row(ns: Int(t.elapsed().ns()), check: sum)
 
 called sub ints(n: Int)
-  m = IntMap.new()
+  m = IntMap()
   r = int_insert(!m, n)
   print("int insert", r.ns, r.check)
   r = int_hit(?m, n)
@@ -92,7 +92,7 @@ called fun string_miss(m: ?StringMap, miss: ?List[String]) -> Row
   found = 0
   t = time.Stopwatch.start()
   for k in miss
-    if m.has(k)
+    if m.contains(k)
       found += 1
   Row(ns: Int(t.elapsed().ns()), check: found)
 
@@ -111,7 +111,7 @@ called sub strings(n: Int)
     !put.push(String("key", i))
     !look.push(String("key", i))
     !miss.push(String("key", n + i))
-  m = StringMap.new()
+  m = StringMap()
   r = string_insert(!m, <put)
   print("string insert", r.ns, r.check)
   r = string_hit(?m, ?look)
@@ -149,12 +149,12 @@ called fun pair_miss(m: ?PairMap, n: Int) -> Row
   found = 0
   t = time.Stopwatch.start()
   for i in n..2 * n
-    if m.has(pair(i))
+    if m.contains(pair(i))
       found += 1
   Row(ns: Int(t.elapsed().ns()), check: found)
 
 called sub pairs(n: Int)
-  m = PairMap.new()
+  m = PairMap()
   r = pair_insert(!m, n)
   print("pair insert", r.ns, r.check)
   r = pair_hit(?m, n)
@@ -191,12 +191,12 @@ called fun triple_miss(m: ?TripleMap, n: Int) -> Row
   found = 0
   t = time.Stopwatch.start()
   for i in n..2 * n
-    if m.has(triple(i))
+    if m.contains(triple(i))
       found += 1
   Row(ns: Int(t.elapsed().ns()), check: found)
 
 called sub triples(n: Int)
-  m = TripleMap.new()
+  m = TripleMap()
   r = triple_insert(!m, n)
   print("triple insert", r.ns, r.check)
   r = triple_hit(?m, n)
@@ -215,7 +215,7 @@ called fun small_hit(m: ?IntMap, n: Int, size: Int) -> Row
   Row(ns: Int(t.elapsed().ns()), check: sum)
 
 called sub small(n: Int, size: Int)
-  m = IntMap.new()
+  m = IntMap()
   for i in 0..size
     !m.put(i *% -7046029254386353131, i)
   r = small_hit(?m, n, size)
@@ -268,7 +268,7 @@ called fun int_ensure_pass(m: !IntMap, n: Int) -> Int
   Int(t.elapsed().ns())
 
 called sub int_ensure(n: Int)
-  m = IntMap.new()
+  m = IntMap()
   ns = int_ensure_pass(!m, n)
   print("int ensure-miss", ns, m.len)
   ns = int_ensure_pass(!m, n)
@@ -282,7 +282,7 @@ called fun int_ensure_with_pass(m: !IntMap, n: Int) -> Int
   Int(t.elapsed().ns())
 
 called sub int_ensure_with(n: Int)
-  m = IntMap.new()
+  m = IntMap()
   ns = int_ensure_with_pass(!m, n)
   print("int ensure_with-miss", ns, m.len)
   ns = int_ensure_with_pass(!m, n)
@@ -299,7 +299,7 @@ called fun int_edit_put_pass(m: !IntMap, n: Int) -> Int
   Int(t.elapsed().ns())
 
 called sub int_edit_put(n: Int)
-  m = IntMap.new()
+  m = IntMap()
   ns = int_edit_put_pass(!m, n)
   print("int edit_put-miss", ns, m.len)
   ns = int_edit_put_pass(!m, n)
@@ -315,7 +315,7 @@ called fun string_ensure_pass(m: !StringMap, ks: List[String]) -> Int
 called sub string_ensure(n: Int)
   put = keys(n)
   look = keys(n)
-  m = StringMap.new()
+  m = StringMap()
   ns = string_ensure_pass(!m, <put)
   print("string ensure-miss", ns, m.len)
   ns = string_ensure_pass(!m, <look)
@@ -331,7 +331,7 @@ called fun string_ensure_with_pass(m: !StringMap, ks: List[String]) -> Int
 called sub string_ensure_with(n: Int)
   put = keys(n)
   look = keys(n)
-  m = StringMap.new()
+  m = StringMap()
   ns = string_ensure_with_pass(!m, <put)
   print("string ensure_with-miss", ns, m.len)
   ns = string_ensure_with_pass(!m, <look)
@@ -349,7 +349,7 @@ called fun string_edit_put_pass(m: !StringMap, ks: List[String]) -> Int
 called sub string_edit_put(n: Int)
   put = keys(n)
   look = keys(n)
-  m = StringMap.new()
+  m = StringMap()
   ns = string_edit_put_pass(!m, <put)
   print("string edit_put-miss", ns, m.len)
   ns = string_edit_put_pass(!m, <look)
@@ -393,7 +393,7 @@ called fun rnd_remove(maps: !List[IntMap], ks: ?List[Int], k: Int, s: Int) -> Ro
     m = !maps[j]
     base = j * s
     for i in 0..s
-      check += !m.take(ks[base + i]) ?? 0
+      check += !m.remove(ks[base + i]) ?? 0
   Row(ns: Int(t.elapsed().ns()), check: check)
 
 called fun rnd_hit(m: ?IntMap, hit: ?List[Int], rounds: Int) -> Row
@@ -410,7 +410,7 @@ called fun rnd_miss(m: ?IntMap, miss: ?List[Int], rounds: Int) -> Row
   t = time.Stopwatch.start()
   for _ in 0..rounds
     for key in miss
-      found += 1 if m.has(key)
+      found += 1 if m.contains(key)
   Row(ns: Int(t.elapsed().ns()), check: found)
 
 called fun walk_rounds(m: ?IntMap, rounds: Int) -> Row
@@ -482,7 +482,7 @@ called fun int_remove_maps(maps: !List[IntMap], k: Int, s: Int) -> Row
     m = !maps[j]
     base = j * s
     for i in 0..s
-      check += !m.take((base + i) *% -7046029254386353131) ?? 0
+      check += !m.remove((base + i) *% -7046029254386353131) ?? 0
   Row(ns: Int(t.elapsed().ns()), check: check)
 
 called fun int_hit_rounds(m: ?IntMap, s: Int, rounds: Int) -> Row
@@ -499,7 +499,7 @@ called fun int_miss_rounds(m: ?IntMap, s: Int, rounds: Int) -> Row
   t = time.Stopwatch.start()
   for _ in 0..rounds
     for i in s..2 * s
-      found += 1 if m.has(i *% -7046029254386353131)
+      found += 1 if m.contains(i *% -7046029254386353131)
   Row(ns: Int(t.elapsed().ns()), check: found)
 
 called sub sized(s: Int)
@@ -587,7 +587,7 @@ called fun churn_turns(m: !IntMap, ks: ?List[Int], s: Int, turns: Int) -> Row
   check = 0
   t = time.Stopwatch.start()
   for i in 0..turns
-    check +%= !m.take(ks[i]) ?? 0
+    check +%= !m.remove(ks[i]) ?? 0
     !m.put(ks[s + i], s + i)
   Row(ns: Int(t.elapsed().ns()), check: check)
 
@@ -636,7 +636,7 @@ called fun str_remove(maps: !List[StringMap], take: ?List[String], s: Int) -> Ro
   j = 0
   i = 0
   for key in take
-    check += !maps[j].take(key) ?? 0
+    check += !maps[j].remove(key) ?? 0
     i += 1
     if i == s
       i = 0
@@ -657,7 +657,7 @@ called fun str_miss(m: ?StringMap, miss: ?List[String], rounds: Int) -> Row
   t = time.Stopwatch.start()
   for _ in 0..rounds
     for key in miss
-      found += 1 if m.has(key)
+      found += 1 if m.contains(key)
   Row(ns: Int(t.elapsed().ns()), check: found)
 
 # Text keys, each moved into the Map and found by an equal text made
@@ -718,7 +718,7 @@ called fun big_remove(maps: !List[BigMap], ks: ?List[Int], k: Int, s: Int) -> Ro
     m = !maps[j]
     base = j * s
     for i in 0..s
-      if !m.take(ks[base + i]) as v
+      if !m.remove(ks[base + i]) as v
         check += v.h
   Row(ns: Int(t.elapsed().ns()), check: check)
 
