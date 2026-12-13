@@ -836,13 +836,13 @@ test "catch handler constructor", '''
     !v.push(1)
     <v
 
-  fun g[T](ok: Bool, x: T) -> List[T]!
+  fun g[T: Copy](ok: Bool, x: T) -> List[T]!
     return E.e if not ok
     v = List[T]()
     !v.push(x)
     <v
 
-  fun fresh[T](x: T) -> List[T]
+  fun fresh[T: Copy](x: T) -> List[T]
     v = g(false, x) catch List(capacity: 1)
     !v.push(x)
     <v
@@ -1171,13 +1171,13 @@ test "cell view forms", release: true, '''
       !@hit()
       @
 
-  obj Gn[T]
+  obj Gn[T: Copy + Owned]
     c: Cell[T]
 
     sub put(!@, x: T)
       !@c.set(x)
 
-  sub touch[T](g: !Gn[T], x: T)
+  sub touch[T: Copy](g: !Gn[T], x: T)
     !g.put(x)
 
   fun pick(a: !C, b: !C, k: Bool) -> !C

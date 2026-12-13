@@ -440,7 +440,7 @@ test "write slice empty", '''
   # Empty and nested write slices: at the end of an array, of an empty array
   # or List or String, reslices down to nothing, and a generic `![]T`.
 
-  fun first[T](s: ![]T) -> T
+  fun first[T: Copy](s: ![]T) -> T
     t = s[0]
     s[0] = s[s.len - 1]
     s[s.len - 1] = t
@@ -514,7 +514,7 @@ test "write slice places", '''
   obj S
     arr: [3]Int
 
-  fun first[T](xs: []T) -> T
+  fun first[T: Copy](xs: []T) -> T
     xs[0]
 
   fun head(xs: []S) -> []Int

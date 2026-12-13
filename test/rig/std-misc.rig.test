@@ -865,7 +865,7 @@ test "enum order generic", '''
     small = 10
     medium = 20
 
-  fun least[T](xs: []T) -> T
+  fun least[T: Copy + Ord](xs: []T) -> T
     best = xs[0]
     for x in xs
       if x < best
@@ -2681,7 +2681,7 @@ fail "random read loop", "23:11: cannot make a view of `a if f else b`: it may b
   # `T` does (`count`), and one over an array made here takes it, but a
   # branching source, which may be a name's, is bound to a name first.
 
-  fun count[T](xs: ?[2]T) -> Int
+  fun count[T](xs: []T) -> Int
     new n = 0
     for x in xs
       n += 1
@@ -2703,7 +2703,7 @@ fail "random read loop", "23:11: cannot make a view of `a if f else b`: it may b
   for r in [random.Random.new(5), random.Random.new(6)]
     print(r)
   look(?a[..])
-  print(count(?a))
+  print(count(?a[..]))
 
 fail "random unique kept out", "6:7: `==` is not defined for `random.Random`: `random.Random` is unique", "8:7: `Cell.get` returns a copy of the value, and a `random.Random` is unique, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value"
   # A `Random` is unique: `==` is not defined for it, and `Cell.get` would

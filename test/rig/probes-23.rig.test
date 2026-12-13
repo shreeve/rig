@@ -259,14 +259,14 @@ test "review-view-base-3-n-n01", "6 3"
   print((?b).count(), b.items.len)
 
 test "review-view-base-3-n-n03", "3"
-  fun firsts[T](xs: []T) -> T
+  fun firsts[T: Copy](xs: []T) -> T
     (?xs[..])[0]
 
   a = [3, 4]
   print(firsts(?a[..]))
 
 test "review-view-base-3-n-n04", "9"
-  sub setf[T](xs: ![]T, v: T)
+  sub setf[T: Copy](xs: ![]T, v: T)
     (!xs[..])[0] = v
 
   a = [3, 4]
@@ -3615,13 +3615,13 @@ test "review-needs50-generic-view", '''
     Str(s: String)
     Empty
 
-  obj Box[T]
+  obj Box[T: Eq]
     x: T
 
   fun Box[T].same(?@, y: ?T) -> Bool
     @x == y
 
-  fun count[T](xs: ?List[T], x: ?T) -> Int
+  fun count[T: Eq](xs: ?List[T], x: ?T) -> Int
     n = 0
     for y in xs
       n += 1 if y == x
@@ -3980,13 +3980,13 @@ test "review-never-data-1-a06 enum payload", "9"
       pass
 
 test "review-never-data-1-a11 generic struct cell", "7"
-  obj W[T]
+  obj W[T: Copy + Owned]
     c: Cell[T]
 
     sub put(!@, x: T)
       !@c.set(x)
 
-  sub bump[T](w: !W[T], x: T)
+  sub bump[T: Copy](w: !W[T], x: T)
     !w.put(x)
 
   w = *W(c: Cell(1))

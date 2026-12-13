@@ -411,7 +411,7 @@ test "print reads cell places after later args", release: true, '''
   sub write_param(c: ?*Cell[List[Int]], o: !*Cell[List[Int]])
     print(c, grow(!o))
 
-  sub generic[T](x: ?T, c: !Cell[List[Int]])
+  sub generic[T: Print](x: ?T, c: !Cell[List[Int]])
     print(x, grow(!c))
 
   c: *Cell[List[Int]] = *Cell(List())
@@ -682,7 +682,7 @@ test "read view of plain data rebound", '''
     v = w
     v
 
-  sub show[T](p: ?Pair[T], o: ?T)
+  sub show[T: Print](p: ?Pair[T], o: ?T)
     q = p.left(o)
     q = choose(?p.x, o, false)
     q = ?p.x

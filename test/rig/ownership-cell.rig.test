@@ -39,7 +39,7 @@ fail "cell holder copies", "14:5: `a` is a `*Counter` handle, which can't be cop
   f = o ?? e
   print(b.hits.get(), d.get(), k.hits.get(), copy[0].hits.get(), x.hits.get(), f.hits.get())
 
-fail "cell holder generic copy", "15:5: `keep[*Counter]` cannot use `T = *Counter`: the generic body copies a `T`, which would duplicate the resource `*Counter` owns", errors: 1
+fail "cell holder generic copy", "15:5: `keep[*Counter]` cannot use `T = *Counter`: `*Counter` cannot be copied", errors: 1
   # A generic body that copies a `T` cannot take `T = *Counter`, the
   # handle a value that holds a Cell lives behind: the copy would
   # duplicate the handle.
@@ -50,7 +50,7 @@ fail "cell holder generic copy", "15:5: `keep[*Counter]` cannot use `T = *Counte
   obj Wrap[T]
     v: T
 
-  fun keep[T](x: T) -> Wrap[T]
+  fun keep[T: Copy](x: T) -> Wrap[T]
     Wrap(v: x)
 
   a = *Counter(hits: Cell(0))
@@ -376,7 +376,7 @@ fail "cell temporary view kept", "19:11: a view of the temporary `mkc()` outlive
   k = K(r: ?mkc())
   print(x.c.get(), k.r.c.get())
 
-fail "cell vec element view", "6:3: cannot store a view of `s` in a `Cell`", "15:1: cannot store a view of `t` in a `Cell`", "17:1: `fill[?String]` cannot use `T = ?String`", errors: 3
+fail "cell vec element view", "6:3: cannot store a view of `s` in a `Cell`", "12:1: cannot store a view of `t` in a `Cell`", errors: 2
   # Assigning an element of a Cell's List stores the value in the Cell,
   # which every handle reaches: a String that may view
   # a Text cannot go there, as with `set` and `push`. A literal can.
@@ -384,15 +384,21 @@ fail "cell vec element view", "6:3: cannot store a view of `s` in a `Cell`", "15
   sub put(c: !Cell[List[?String]], s: ?String)
     (!c)[0] = s
 
-  sub fill[T](c: !Cell[List[T]], x: T)
-    (!c)[0] = x
-
   t = String("abcdefghijklmnop")
   cv: *Cell[List[?String]] = *Cell(List())
   !cv.push("lit")
   put(!cv, ?t[..3])
   (!cv)[0] = ?t[..2]
   (!cv)[0] = "free"
+  print(cv[0])
+
+fail "cell vec element of a generic needs Owned", "7:1: `fill[?String]` cannot use `T = ?String`: `?String` may hold a view"
+  # A generic's `T` stored in a Cell's List holds no view: `Owned`.
+  sub fill[T: Copy + Owned](c: !Cell[List[T]], x: T)
+    (!c)[0] = x
+
+  cv: *Cell[List[?String]] = *Cell(List())
+  !cv.push("lit")
   fill(!cv, "x")
   print(cv[0])
 

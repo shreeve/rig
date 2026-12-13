@@ -203,7 +203,7 @@ test "stdlib-probe-h2", "3 none"
     k: K
     v: V
 
-  obj Map[K, V]
+  obj Map[K: Copy + Eq, V: Copy]
     slots: List[Pair[K, V]]
 
     fun get(?@, k: K) -> V?
@@ -256,7 +256,7 @@ test "stdlib-probe-i1", '''
   2
   3
 '''
-  obj Iter[T]
+  obj Iter[T: Copy]
     xs: []T
     i: Int = 0
 
@@ -314,7 +314,7 @@ test "stdlib-probe-i3", "13 91"
   print((!r).below(100), (!r).below(100))
 
 test "stdlib-probe-i4", "2 2 1"
-  fun lower_bound[T](xs: []T, x: T) -> Int
+  fun lower_bound[T: Ord](xs: []T, x: T) -> Int
     lo = 0
     hi = xs.len
     while lo < hi
@@ -345,7 +345,7 @@ test "stdlib-probe-m3", '''
   3
   5
 '''
-  fun first[T](xs: []T) -> T?
+  fun first[T: Copy](xs: []T) -> T?
     return none if xs.len == 0
     xs[0]
 
@@ -373,7 +373,7 @@ test "stdlib-rig-g12c", "-6"
   print(x ^ -1)
 
 test "stdlib-rig-g14b find", "1 9 1"
-  fun index_of[T](xs: []T, x: T) -> Int?
+  fun index_of[T: Eq](xs: []T, x: T) -> Int?
     i = 0
     for y in xs
       if y == x
@@ -381,7 +381,7 @@ test "stdlib-rig-g14b find", "1 9 1"
       i += 1
     none
 
-  fun max_of[T](xs: []T) -> T?
+  fun max_of[T: Copy + Ord](xs: []T) -> T?
     if xs.len == 0
       return none
     m = xs[0]
@@ -398,7 +398,7 @@ test "stdlib-rig-g17 wrap", "11613906214716018861 12344"
   print(x *% 11400714819323198485, x +% U64.max)
 
 test "stdlib-rig-g18 hashfn", "0 none"
-  obj Map[K, V]
+  obj Map[K: Copy + Eq, V]
     keys: List[K]
     vals: List[V]
 
@@ -782,7 +782,7 @@ test "syntax-review-complete-bt3", "[1, 3]"
   print(root.keys)
 
 test "syntax-review-complete-bt4", "three none"
-  obj Node[K, V]
+  obj Node[K: Copy + Ord, V: Copy]
     keys: List[K]
     vals: List[V]
     kids: List[^Node[K, V]]
@@ -1205,7 +1205,7 @@ test "syntax-review-complete-gm1", '''
     k: K
     v: V
 
-  obj Map[K, V]
+  obj Map[K: Copy + Eq, V]
     es: List[^Entry[K, V]]
 
     sub put(!@, k: K, v: V)
@@ -1268,7 +1268,7 @@ test "syntax-review-complete-hm4", '''
   print(hs(?k))
 
 test "syntax-review-complete-hm6", "11 2 none 2"
-  obj Map[K, V]
+  obj Map[K: Copy + Eq, V: Copy]
     keys: List[K?]
     vals: List[V?]
     hash: fun(?K) -> U64
@@ -1558,13 +1558,13 @@ test "syntax-review-complete-vw1", '''
   4
   5
 '''
-  obj Bag[T]
+  obj Bag[T: Copy]
     items: List[T]
 
     fun iter(?@) -> BagIter[T]
       BagIter(bag: @, i: 0)
 
-  obj BagIter[T]
+  obj BagIter[T: Copy]
     bag: ?Bag[T]
     i: Int
 

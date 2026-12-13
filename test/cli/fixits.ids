@@ -210,6 +210,8 @@ constant.call
 loop.indexes_source
 loop.index_name
 stmt.unwrap
+bounds.write
+bounds.method
 utf8.escape
 utf8.push
 utf8.loop

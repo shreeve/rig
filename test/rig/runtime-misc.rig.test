@@ -2362,7 +2362,7 @@ test "string push wide", '''
         ok = false
     ok
 
-  sub put[T](t: !String, v: T)
+  sub put[T: Integer](t: !String, v: T)
     raw
       !t.push[T, .big](v)
 

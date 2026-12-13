@@ -72,21 +72,24 @@ test "reduce fallible", '''
     String()
 
 test "reduce in a generic body", "13.0 3.0"
-  # A `[]T` of a type parameter: the closure's `x.area()` takes its type
-  # from the other operand, `sum`, a `Float`.
-  obj Square
+  # A `[]T` of a type parameter: the closure calls `x.area()` through
+  # the bound, beside the other operand, `sum`, a `Float`.
+  api Shape
+    fun area(?@) -> Float
+
+  obj Square: Shape
     side: Float
 
     fun area(?@) -> Float
       @side * @side
 
-  obj Circle
+  obj Circle: Shape
     r: Float
 
     fun area(?@) -> Float
       3.0 * @r * @r
 
-  fun total[T](xs: []T) -> Float
+  fun total[T: Shape](xs: []T) -> Float
     xs.reduce(0.0, |sum, x| sum + x.area())
 
   print(total([Square(side: 2.0), Square(side: 3.0)]), total([Circle(r: 1.0)]))

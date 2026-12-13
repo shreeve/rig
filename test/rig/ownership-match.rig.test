@@ -435,7 +435,7 @@ fail "match generic branch of places", "16:9: a `match` reads a place or takes a
     some(v: T)
     nothing
 
-  sub guarded[T](a: T, b: T, k: T, c: Bool)
+  sub guarded[T: Print](a: T, b: T, k: T, c: Bool)
     o1 = Opt.some(v: <a)
     o2 = Opt.some(v: <b)
     saved = ?k
@@ -445,7 +445,7 @@ fail "match generic branch of places", "16:9: a `match` reads a place or takes a
       .nothing => pass
     print(saved)
 
-  sub plain[T](a: T, b: T, k: T, c: Bool)
+  sub plain[T: Print](a: T, b: T, k: T, c: Bool)
     o1 = Opt.some(v: <a)
     o2 = Opt.some(v: <b)
     saved = ?k
