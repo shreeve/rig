@@ -7064,7 +7064,7 @@ test "payload by name", release: true, '''
     .bare => pass
   print(w)
 
-fail "payload by name is rejected", "12:4: `rect` has 2 fields; bind them by name: `.rect(:w, :h)`", "15:4: `rect` has 2 fields; bind them by name: `.rect(:w, :h)`", "18:9: no field `width` on variant `rect`", "21:15: field `w` is bound twice", "24:4: variant `point` has no payload to destructure", errors: 5
+fail "payload by name is rejected", "12:4: `rect` has 2 fields; bind them by name: `.rect(w: a, h: b)`", "15:4: `rect` has 2 fields; bind them by name: `.rect(w: a, h: b)`", "18:9: no field `width` on variant `rect`", "21:15: field `w` is bound twice", "24:4: variant `point` has no payload to destructure", errors: 5
   # A pattern binds a variant's fields by name, any of them; only a
   # variant with one field binds by position. Each name is a field of
   # the variant, bound once.
