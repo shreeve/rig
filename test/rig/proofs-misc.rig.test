@@ -1780,6 +1780,21 @@ bomb "text slice inside a rune mut", "slice of text at byte 2, inside a rune", r
 
   print(upto("aé"))
 
+bomb "text slice raw bytes proven end", "slice of text at byte 1, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)"
+  # A slice end proven a rune boundary meets a byte that continues a
+  # rune only in text `raw` code made: debug says so, and where.
+
+  fun after(s: ?String, p: ?String) -> Int
+    if s.starts_with(p)
+      return s[p.len..].len # proves: slice start
+    0
+
+  t = String()
+  raw
+    !t.add("a")
+    !t.push(0x80)
+  print(after(t, "a"))
+
 bomb "text slice rune loop rewalk step", "slice of text at byte 2, inside a rune", release: true
   # The loop is walked again under fewer assumed boundaries; the walk that
   # proves nothing of the slice ends what the first proved.

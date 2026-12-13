@@ -5474,9 +5474,11 @@ pub inline fn textSliceProven(items: []const u8, lo: anytype, hi: anytype, compt
     const n = items.len;
     const test_lo = !(@TypeOf(lo) == comptime_int and lo == 0) and !known.lo;
     const test_hi = @TypeOf(hi) != @TypeOf(null) and !known.hi;
+    // A proven end inside a rune means the text holds bytes that are not
+    // UTF-8, which only `raw` code can have put there.
     if (verify_proofs) {
-        if (known.lo and b[0] < n and continues(p[b[0]])) proofPanic();
-        if (known.hi and b[1] < n and continues(p[b[1]])) proofPanic();
+        if (known.lo and b[0] < n and continues(p[b[0]])) rawTextPanic(b[0]);
+        if (known.hi and b[1] < n and continues(p[b[1]])) rawTextPanic(b[1]);
     }
     // `bounds` gave `b[0] <= b[1] <= n`, so below `n` each read is in
     // the text.
@@ -5495,6 +5497,12 @@ pub inline fn textSliceProven(items: []const u8, lo: anytype, hi: anytype, compt
 /// Whether byte `c` continues a rune, `0b10xxxxxx`: below -64 as an `i8`.
 inline fn continues(c: u8) bool {
     return @as(i8, @bitCast(c)) < -64;
+}
+
+fn rawTextPanic(byte: usize) noreturn {
+    @branchHint(.cold);
+    var buf: [128]u8 = undefined;
+    @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)", .{byte}) catch "slice of text inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)");
 }
 
 fn runePanic(items: []const u8, b: [2]usize) noreturn {
