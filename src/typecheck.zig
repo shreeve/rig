@@ -658,6 +658,10 @@ pub const Checker = struct {
         /// The call `if c as x` binds one name of, for the hint that binds
         /// each of several results.
         as_call: Sexp = .nil,
+        /// The block `if` whose condition, a lone `c as x`, is being
+        /// checked: 0.6's `text.cut` there is written again whole
+        /// (`CallCheck.cutAsSplit`).
+        as_if: Sexp = .nil,
         /// The name an assignment re-binds while its value is checked, when
         /// that name holds a `Static` (`staticHint`).
         static_target: []const u8 = "",

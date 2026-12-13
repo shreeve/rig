@@ -1231,6 +1231,98 @@ fn asForeign(f: sema.Foreign) Checker.Foreign {
     return .{ .ctx = f.ctx, .module_id = f.module_id, .id = f.id, .sym = f.ctx.symbols.items[f.id] };
 }
 
+/// `if text.cut(x, "sep") as c`, 0.6's cut, whose block reads its parts
+/// only as `c.before` and `c.after`: the error's exact fix writes it as
+/// `if x.split_once("sep") as before, after`, each part read by its
+/// name, and a part the block never reads discarded first, `_ = after`.
+/// False for any other shape (a separator that is no literal, `c` read
+/// whole, a name `before` or `after` already in use), where the row's
+/// suggestion stands.
+fn cutAsSplit(self: *Checker, pos: u32, row: *const fixits.Row, name: []const u8, module_name: []const u8, says: []const u8) Error!bool {
+    const node = self.expect.as_if;
+    if (node == .nil) return false;
+    const cond = ir.If.cond(node);
+    const call = self.expect.current_call orelse return false;
+    if (!CompatCheck.sameNode(ir.As.value(cond), call)) return false;
+    const callee = ir.Call.callee(call);
+    if (!callee.isKind(.member) or srcPos(ir.Member.name(callee), 0) != pos) return false;
+    const args = ir.Call.args(call);
+    if (args.len != 2 or args[0].isKind(.kwarg) or args[1].isKind(.kwarg)) return false;
+    const sep = sourceText(self, args[1]);
+    if (args[1] != .src or sep.len < 3 or sep[0] != '"') return false;
+    const bound = ir.As.name(cond);
+    if (bound != .src) return false;
+    const then = ir.If.then(node);
+    if (!then.isKind(.block) or ir.Block.stmts(then).len == 0) return false;
+    const parts = [_][]const u8{ "before", "after" };
+    for (parts) |p| if (lookupAt(self, self.scope, p, pos) != null) return false;
+    const gpa = self.ctx.arena.allocator();
+    var edits: std.ArrayList(diag.Edit) = .empty;
+    var used = [2]bool{ false, false };
+    const Walk = struct {
+        c: *Checker,
+        name: []const u8,
+        edits: *std.ArrayList(diag.Edit),
+        used: *[2]bool,
+        gpa: std.mem.Allocator,
+        fn go(w: @This(), n: Sexp) Error!bool {
+            switch (n) {
+                .src => {
+                    const t = w.c.text(n);
+                    return !std.mem.eql(u8, t, w.name) and !std.mem.eql(u8, t, "before") and !std.mem.eql(u8, t, "after");
+                },
+                .list => {
+                    if (n.isKind(.member)) {
+                        const obj = ir.Member.object(n);
+                        if (obj == .src and std.mem.eql(u8, w.c.text(obj), w.name)) {
+                            const field = ir.Member.name(n);
+                            if (field != .src) return false;
+                            for (parts, 0..) |p, i| if (std.mem.eql(u8, w.c.text(field), p)) {
+                                const sp = w.c.ctx.span(n);
+                                try w.edits.append(w.gpa, .{ .start = sp.start, .end = sp.end, .text = p });
+                                w.used[i] = true;
+                                return true;
+                            };
+                            return false;
+                        }
+                    }
+                    for (n.items()) |child| if (!try w.go(child)) return false;
+                    return true;
+                },
+                else => return true,
+            }
+        }
+    };
+    const walk: Walk = .{ .c = self, .name = self.text(bound), .edits = &edits, .used = &used, .gpa = gpa };
+    if (!try walk.go(then)) return false;
+    // The text: `?s` is read as `s`; an operator's operands keep together.
+    const recv = CompatCheck.stripSigil(args[0]);
+    const shown = sourceText(self, recv);
+    const simple = recv == .src or recv.isKind(.member) or recv.isKind(.call) or recv.isKind(.index);
+    const split = if (simple) try std.fmt.allocPrint(gpa, "{s}.split_once({s})", .{ shown, sep }) else try std.fmt.allocPrint(gpa, "({s}).split_once({s})", .{ shown, sep });
+    const call_sp = self.ctx.span(call);
+    try edits.append(gpa, .{ .start = call_sp.start, .end = call_sp.end, .text = split });
+    const bound_sp = self.ctx.span(bound);
+    try edits.append(gpa, .{ .start = bound_sp.start, .end = bound_sp.end, .text = "before, after" });
+    // A part no line reads is discarded before the block's first line.
+    if (!used[0] or !used[1]) {
+        const first = self.ctx.span(ir.Block.stmts(then)[0]).start;
+        var line = first;
+        while (line > 0 and self.ctx.source[line - 1] != '\n') line -= 1;
+        const indent = self.ctx.source[line..first];
+        var text: std.ArrayList(u8) = .empty;
+        for (parts, used) |p, u| if (!u) try text.print(gpa, "_ = {s}\n{s}", .{ p, indent });
+        try edits.append(gpa, .{ .start = first, .end = first, .text = text.items });
+    }
+    std.mem.sort(diag.Edit, edits.items, {}, struct {
+        fn lt(_: void, a: diag.Edit, b: diag.Edit) bool {
+            return a.start < b.start;
+        }
+    }.lt);
+    try self.ctx.errAtEdits(ir.Member.name(callee), row, edits.items, "no member `{s}` in module `{s}`{s}", .{ name, module_name, says });
+    return true;
+}
+
 /// A public module-level symbol of an imported module.
 pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos: u32) Error!?Checker.Foreign {
     const module_name = self.ctx.symbols.items[module_sym].name;
@@ -1260,6 +1352,7 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
                 return null;
             }
         };
+        if (hint.row) |r| if (std.mem.eql(u8, r.id, "text.cut")) if (try cutAsSplit(self, pos, r, name, module_name, hint.says)) return null;
         try self.errFix(pos, hint.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
         return null;
     };

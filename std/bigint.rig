@@ -1,16 +1,17 @@
 # std.bigint: integers of any size. A BigInt owns its magnitude, 64 bits
-# a limb, on the heap, so it moves rather than copies, and `clone` makes
-# a second one. Every operation that makes a BigInt returns a new one,
+# a limb, on the heap, so it moves rather than copies, and `+a` makes a
+# second one. Every operation that makes a BigInt returns a new one,
 # which allocates its limbs, sized before they are filled, but none for
-# zero; `pow` allocates one more List while it works. `text` allocates
-# the String it returns, and for a number of more than 8 limbs a copy of
-# the limbs to divide and a List of the groups. Reading one, by `==`,
+# zero; `pow` allocates one more List while it works. Printing one,
+# `String(a)` or `print(a)`, allocates the String of its digits, and for
+# a number of more than 8 limbs a copy of the limbs to divide and a List
+# of the groups. Reading one, by `==`,
 # `<` and its kin, `order`, `hash`, `sign`, `bit_len`, and `to_float`,
 # allocates nothing.
 
 # An integer of any size: a sign and a magnitude. `==` compares two,
 # `<` and `order` order them by value, and a `Map` keys on one.
-pub obj BigInt: Eq + Ord + Hash
+pub obj BigInt: Eq + Ord + Hash + Print
   # Whether the number is below zero; never for zero.
   neg: Bool
   # The magnitude, least significant limb first, with no zero limb at
@@ -18,10 +19,14 @@ pub obj BigInt: Eq + Ord + Hash
   limbs: List[U64]
 
   # The number as decimal digits, with a `-` when it is negative and no
-  # leading zeros: `0` for zero. Allocates the String, and for more than
-  # 8 limbs (about 154 digits) a copy of the limbs and a List of the
-  # 19-digit groups.
-  pub fun text(?@) -> String
+  # leading zeros: `0` for zero, as `print(a)` and `String(a)` write it.
+  sub print(?@, out: !Printer)
+    !out.text(?@digits())
+
+  # The decimal digits `print` writes. Allocates the String, and for
+  # more than 8 limbs (about 154 digits) a copy of the limbs and a List
+  # of the 19-digit groups.
+  fun digits(?@) -> String
     n = @limbs.len
     out = String()
     if n <= 1
@@ -42,11 +47,6 @@ pub obj BigInt: Eq + Ord + Hash
     g = to_groups(!q, !groups)
     write_groups(!out, @neg, ?groups[..g])
     out
-
-  # A new BigInt of the same number, which `+x` would make if it
-  # cloned a type from another module. Allocates its limbs.
-  pub fun clone(?@) -> BigInt
-    BigInt(neg: @neg, limbs: +@limbs)
 
   # Whether this number equals `other`: the same sign and limbs.
   fun eq(?@, other: ?BigInt) -> Bool

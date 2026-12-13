@@ -734,6 +734,8 @@ pub const rows = [_]Row{
     .{ .id = "http.json.view", .kind = .exact, .site = .computed, .shape = .edit, .says = "; it takes an owned `String`: `http.json(+s)` copies a view" },
     // `l.port()` is a `U16`; where an `Int` is expected it is widened.
     .{ .id = "net.Listener.port", .kind = .exact, .site = .computed, .shape = .edit, .says = "; `l.port()` is a `U16`: `Int(l.port())` where an `Int` is expected" },
+    rewrite("bigint.BigInt.text", .member, "std.bigint", "BigInt", "text", "String({self})", .postfix, "; a BigInt provides `Print`: `String(a)` gives its digits"),
+    rewrite("bigint.BigInt.clone", .member, "std.bigint", "BigInt", "clone", "+{self}", .postfix, "; `+a` copies it"),
     rewrite("net.Writer.batch", .member, "std.net", "Writer", "batch", "{self}.set_no_delay(not {arg0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
 };
 

@@ -250,3 +250,5 @@ net.Stream.batch
 net.Writer.batch
 http.json.view
 net.Listener.port
+bigint.BigInt.text
+bigint.BigInt.clone
