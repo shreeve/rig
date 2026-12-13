@@ -2251,8 +2251,7 @@ test "logical not", '''
 fail "lone carriage return", "3:11: carriage return without a line feed"
   # Lines end with LF or CRLF; a carriage return alone is an error.
 
-  sub main()
-  print(1)
+  sub main()  print(1)
 
 test "loop value", '''
   2 -1
