@@ -133,8 +133,10 @@ pub const Shape = enum {
 /// a call or a member (`postfix`) binds as tightly as the node it
 /// replaces; `x ?? y` (`fallback`) and `x == y` (`compare`) bind more
 /// loosely, and are parenthesized unless what is around them takes any
-/// value; `+x` (`prefix`) is parenthesized where a member, an index, or
-/// a call follows it, `(+a).pow(3)` (`sema.SemContext.needsParens`).
+/// value; `+x` (`prefix`), a copy, is its self alone where the copy is
+/// only read, by a member, an index, or a conversion, `a.pow(3)`,
+/// `Float(a)` (`sema.onlyRead`), and is parenthesized where a call
+/// follows it (`sema.needsParens`).
 pub const Binds = enum { postfix, fallback, compare, prefix };
 
 /// The built-in types a `method` or `field` row's `owner` names: each a set the

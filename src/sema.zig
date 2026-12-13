@@ -5323,6 +5323,10 @@ pub const SemContext = struct {
         var end = own.end + dot;
         while (end > own.end and isSpaceByte(self.source[end - 1])) end -= 1;
         fill.self = self.source[whole.start..end];
+        // A copy only read, `a.clone().pow(3)`, `Float(a.clone())`, is
+        // the self alone: the operator's copy would be one too many,
+        // which the compiler rejects.
+        if (row.binds == .prefix and onlyRead(self.source, whole)) return .{ .start = whole.start, .end = whole.end, .text = fill.self };
         const text = try fixits.render(a, row.new, row, fill);
         const shown = if (needsParens(self.source, whole, row.binds)) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
         return .{ .start = whole.start, .end = whole.end, .text = shown };
@@ -7092,6 +7096,25 @@ fn needsParens(source: []const u8, at: diag.Span, binds: fixits.Binds) bool {
     // call would continue it: `+a.pow(3)` is `+(a.pow(3))`.
     if (binds == .prefix) return at.end < source.len and (source[at.end] == '[' or source[at.end] == '(' or (source[at.end] == '.' and (at.end + 1 >= source.len or source[at.end + 1] != '.')));
     return !(takesAnyBefore(source, at.start, binds) and takesAnyAfter(source, at.end, binds));
+}
+
+/// Whether the value at `at` is only read: a method's or an index's
+/// self, `X.pow(3)`, `X[0]`, or the lone argument of a conversion that
+/// reads it, `Float(X)`, `String(X)`.
+fn onlyRead(source: []const u8, at: diag.Span) bool {
+    if (at.end < source.len and (source[at.end] == '[' or (source[at.end] == '.' and (at.end + 1 >= source.len or source[at.end + 1] != '.')))) return true;
+    var j: usize = at.end;
+    while (j < source.len and (source[j] == ' ' or source[j] == '\t')) j += 1;
+    if (j >= source.len or source[j] != ')') return false;
+    var i: usize = at.start;
+    while (i > 0 and (source[i - 1] == ' ' or source[i - 1] == '\t')) i -= 1;
+    if (i == 0 or source[i - 1] != '(') return false;
+    i -= 1;
+    var w = i;
+    while (w > 0 and isWordByte(source[w - 1])) w -= 1;
+    if (w > 0 and (source[w - 1] == '.' or isWordByte(source[w - 1]))) return false;
+    const word = source[w..i];
+    return std.mem.eql(u8, word, "Float") or std.mem.eql(u8, word, "String");
 }
 
 fn takesAnyBefore(source: []const u8, start: u32, binds: fixits.Binds) bool {
@@ -20356,6 +20379,25 @@ test "a rewrite that binds loosely is parenthesized where the code around it wou
     for (cases) |c| {
         const at: u32 = @intCast(std.mem.findScalar(u8, c[0], 'X').?);
         try std.testing.expectEqual(c[2], needsParens(c[0], .{ .start = at, .end = at + 1 }, c[1]));
+    }
+}
+
+test "a copy only read is the value itself" {
+    const cases = [_]struct { []const u8, bool }{
+        .{ "X.pow(3)", true },
+        .{ "X[0]", true },
+        .{ "X..y", false },
+        .{ "Float(X)", true },
+        .{ "String( X )", true },
+        .{ "Float(X, 2)", false },
+        .{ "f(X)", false },
+        .{ "m.Float(X)", false },
+        .{ "y = X", false },
+        .{ "print(X)", false },
+    };
+    for (cases) |c| {
+        const at: u32 = @intCast(std.mem.findScalar(u8, c[0], 'X').?);
+        try std.testing.expectEqual(c[1], onlyRead(c[0], .{ .start = at, .end = at + 1 }));
     }
 }
 
