@@ -31,10 +31,15 @@ const unsigiled = state.unsigiled;
 
 /// A type parameter with bounds is checked against its bounds alone:
 /// a body copies a `T` only when its bounds name `Copy`, and stores
-/// one where no loan is tracked only when they name `Owned`.
+/// one where no loan is tracked only when they name `Owned`. A
+/// parameter of a declaration (every generic's, `sema.statedError`) gets
+/// one error, at the parameter, with the bounds to write and a note
+/// where the body first needs them.
 pub fn checkBoundedCopies(self: *Checker) Error!void {
     const ctx = self.sema;
     const a = self.arena();
+    const Stated = struct { param: sema.SymbolId, adds: sema.Apis, does: std.ArrayList([]const u8), pos: u32 };
+    var stated: std.ArrayList(Stated) = .empty;
     for (self.plain_reqs.items[0..self.own_plain_reqs]) |r| {
         // A function value's requirement is no bound's: each instance,
         // or each call of the method, answers it (`checkCallables`).
@@ -45,15 +50,30 @@ pub fn checkBoundedCopies(self: *Checker) Error!void {
         if (sema.narrowedAt(ctx, 0, r.pos, r.param)) continue;
         const api: sema.Api = if (r.view) .Owned else .Copy;
         if (sema.boundApis(ctx, sym).contains(api)) continue;
-        // A `pub` declaration's parameter: at the parameter, with the
-        // bounds to write, and a note where the body does it.
-        if (try sema.statedMessage(ctx, a, r.param, .{ .api = api }, try sema.boundUse(a, api, sym.name, ""))) |msg| {
-            try notes.err(self, sym.decl_pos, "{s}", .{msg});
-            try notes.note(self, r.pos, "here", .{});
+        if (sym.flags.states_bounds and ctx.stated.contains(r.param)) {
+            const does = try sema.boundUse(a, api, sym.name, "");
+            const s = for (stated.items) |*s| {
+                if (s.param == r.param) break s;
+            } else blk: {
+                try stated.append(a, .{ .param = r.param, .adds = .empty, .does = .empty, .pos = r.pos });
+                break :blk &stated.items[stated.items.len - 1];
+            };
+            s.adds.insert(api);
+            const seen = for (s.does.items) |d| {
+                if (std.mem.eql(u8, d, does)) break true;
+            } else false;
+            if (!seen) try s.does.append(a, does);
             continue;
         }
         const what = if (r.view) try std.fmt.allocPrint(a, "a value that holds no view, which {s} keeps", .{r.home.keeper()}) else if (r.element) "taking an element its collection still owns" else "a copy";
         try notes.err(self, r.pos, "{s}", .{try sema.unboundedMessage(ctx, a, sym, api, what)});
+    }
+    for (stated.items) |s| {
+        const e = (try sema.statedError(ctx, a, s.param, s.adds, s.does.items)) orelse continue;
+        const n = self.diagnostics.items.len;
+        try notes.err(self, ctx.symbols.items[s.param].decl_pos, "{s}", .{e.message});
+        if (self.diagnostics.items.len > n) self.diagnostics.items[n].fix = e.fix;
+        try notes.note(self, s.pos, "here", .{});
     }
 }
 

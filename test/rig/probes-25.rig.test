@@ -1874,7 +1874,7 @@ test "review-place-b7-v010 readptr field assign box", "1"
   print(h.r.v.len)
 
 fail "review-place-b9-x009 generic field T wb", "`n` is assigned but never read; use it, or discard the value with `_ = ...`"
-  obj W[T]
+  obj W[T: Copy]
     v: T
 
     sub set(!@, x: T)

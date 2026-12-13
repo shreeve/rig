@@ -1042,8 +1042,17 @@ pub fn checkBoundedBodies(ctx: *SemContext) Error!void {
         if (r.module_id != 0) continue;
         const sym = ctx.symbols.items[r.param];
         if (!sema.checkedByBounds(sym)) continue;
-        const api = apiOf(r.req) orelse continue;
-        if (boundsGive(ctx, sym, r.req, api)) continue;
+        const of = apiOf(r.req) orelse continue;
+        if (boundsGive(ctx, sym, r.req, of)) continue;
+        // `<` gives a `T` `Ord` or `Num`, which a float provides: which
+        // one its instances decide, and where none decides, the writer.
+        var api = of;
+        if (r.req == .ordered) {
+            const ob = try orderBound(ctx, r.param);
+            if (ob.api) |o| api = o else {
+                if (try sema.reportStatedEither(ctx, r.pos, r.param, ob.text, ob.float)) continue;
+            }
+        }
         // Where `$plain(T)` has held, a `T` copies and holds no loan.
         if (sema.plainApis().contains(api) and sema.narrowedAt(ctx, 0, r.pos, r.param)) continue;
         if (try sema.reportStated(ctx, r.pos, r.param, api, r.op)) continue;
@@ -1051,8 +1060,107 @@ pub fn checkBoundedBodies(ctx: *SemContext) Error!void {
     }
 }
 
-/// A body at `pos` does with a `T` (`param`, which has bounds or is one
-/// of a `pub` declaration's) what `api` gives (`what`), and its bounds do
+/// Which bound gives `<` to every instance of type parameter `param`:
+/// `Ord` where each provides it (text and integers, no float), `Num`
+/// where each is a number (a float too), and neither (`either`) where
+/// no one bound fits them all, or an instance this check cannot see
+/// decides: a `pub` declaration's, which importers instantiate. A type
+/// parameter given as an instance's argument is followed to its bounds,
+/// or, with none that order, to its own instances.
+pub const OrderBound = struct {
+    api: ?sema.Api,
+    /// An instance only `Ord` fits (`Static`), and one only `Num` fits
+    /// (`Float`), for the message where neither does.
+    text: ?TypeId = null,
+    float: ?TypeId = null,
+};
+
+pub fn orderBound(ctx: *SemContext, param: SymbolId) Error!OrderBound {
+    var seen: std.AutoHashMapUnmanaged(SymbolId, void) = .empty;
+    defer seen.deinit(ctx.allocator);
+    var acc: OrderAcc = .{};
+    try orderInstances(ctx, param, &seen, &acc);
+    if (acc.unseen) return .{ .api = null, .text = acc.text, .float = acc.float };
+    // An instance neither fits was rejected before any bound was
+    // written, and is still.
+    if (acc.float == null) return .{ .api = .Ord };
+    if (acc.text == null) return .{ .api = .Num };
+    return .{ .api = null, .text = acc.text, .float = acc.float };
+}
+
+const OrderAcc = struct {
+    /// An instance that is no number (so `Num` rejects it), and one that
+    /// is not ordered (a float, so `Ord` rejects it).
+    text: ?TypeId = null,
+    float: ?TypeId = null,
+    unseen: bool = false,
+};
+
+fn orderInstances(ctx: *SemContext, param: SymbolId, seen: *std.AutoHashMapUnmanaged(SymbolId, void), acc: *OrderAcc) Error!void {
+    if ((try seen.getOrPut(ctx.allocator, param)).found_existing) return;
+    if (std.mem.startsWith(u8, ctx.stated.get(param) orelse "", "pub ")) acc.unseen = true;
+    const p = ctx.ref(param);
+    for (ctx.fn_instances.items) |f| for (f.inst.params, f.inst.args) |q, arg| {
+        if (q.module_id == p.module_id and q.sym == p.sym) try orderArg(ctx, param, arg, seen, acc);
+    };
+    // An instance a generic body makes at its own type parameters.
+    for (ctx.generic_fn_uses.items) |f| for (f.params, f.args) |q, arg| {
+        if (q.module_id == p.module_id and q.sym == p.sym) try orderArg(ctx, param, arg, seen, acc);
+    };
+    var it = ctx.instantiation_sites.iterator();
+    while (it.next()) |entry| {
+        try orderTypeArg(ctx, param, entry.key_ptr.*, seen, acc);
+    }
+    for (ctx.generic_uses.items) |use| try orderTypeArg(ctx, param, use, seen, acc);
+}
+
+/// `orderArg` for the argument `ty`, an instance of a generic type,
+/// gives `param` where it is one of the type's parameters.
+fn orderTypeArg(ctx: *SemContext, param: SymbolId, ty: TypeId, seen: *std.AutoHashMapUnmanaged(SymbolId, void), acc: *OrderAcc) Error!void {
+    const pn = switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| pn,
+        else => return,
+    };
+    if (!ctx.owns(pn.sym) or sema.symbolAt(ctx, pn.sym).type_params == null) return;
+    const p = ctx.ref(param);
+    for (sema.paramRefs(ctx, pn.sym), pn.args) |q, arg| {
+        if (q.module_id == p.module_id and q.sym == p.sym) try orderArg(ctx, param, arg, seen, acc);
+    }
+}
+
+fn orderArg(ctx: *SemContext, param: SymbolId, arg: TypeId, seen: *std.AutoHashMapUnmanaged(SymbolId, void), acc: *OrderAcc) Error!void {
+    switch (ctx.types.get(arg)) {
+        .type_var => |v| {
+            if (!ctx.owns(v)) {
+                acc.unseen = true;
+                return;
+            }
+            const local = ctx.localSym(v);
+            if (local == param) return;
+            const apis = sema.boundApis(ctx, ctx.symbols.items[local]);
+            if (apis.contains(.Ord)) {
+                if (!apis.contains(.Num)) acc.text = acc.text orelse arg;
+            } else if (apis.contains(.Num)) {
+                acc.float = acc.float orelse arg;
+            } else try orderInstances(ctx, local, seen, acc);
+            return;
+        },
+        else => {},
+    }
+    if (sema.containsTypeVar(ctx, arg)) {
+        acc.unseen = true;
+        return;
+    }
+    const no_ord = (try sema.lacks(ctx, arg, .Ord)) != null;
+    const no_num = (try sema.lacks(ctx, arg, .Num)) != null;
+    if (no_ord and no_num) return;
+    if (no_ord) {
+        acc.float = acc.float orelse arg;
+    } else if (no_num) acc.text = acc.text orelse arg;
+}
+
+/// A body at `pos` does with a `T` (`param`, which every generic
+/// declaration's is checked by its bounds) what `api` gives (`what`), and its bounds do
 /// not name it.
 pub fn reportUnbounded(ctx: *SemContext, pos: u32, param: SymbolId, api: sema.Api, what: []const u8) Error!void {
     if (try sema.reportStated(ctx, pos, param, api, "")) return;

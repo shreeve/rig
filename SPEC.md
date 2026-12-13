@@ -3032,7 +3032,7 @@ obj Point
   x: Int
   y: Int
 
-obj Wrap[T]
+obj Wrap[T: Copy]
   v: T
 
 fun Point.origin() -> Self
@@ -3502,7 +3502,7 @@ parameter gives. Its body follows the rules of
 [generic bodies](#generic-bodies).
 
 ```rig
-obj Pair[T, U]
+obj Pair[T: Copy, U: Copy]
   first: T
   second: U
 
@@ -3543,7 +3543,7 @@ and a constructor infers it from an array field:
 ```rig
 LIMIT = 2
 
-obj Ring[T, n: Int]
+obj Ring[T: Copy, n: Int]
   items: [n]T
   head: Int = 0
 
@@ -3582,7 +3582,7 @@ generic type `List` expects 1 type argument, got 2
 
 A type parameter among a function's compile-time parameters
 ([§16](#16-compile-time-parameters)) makes it generic:
-`fun larger[T](a: T, b: T) -> T`. A `sub`, a method, and an associated
+`fun larger[T: Ord](a: T, b: T) -> T`. A `sub`, a method, and an associated
 function take them too, and a method's own sit after its type's: a
 method `fun map[U](?@, u: U)` of `Wrap[T]` has both.
 
@@ -3661,7 +3661,7 @@ obj Wrap[T]
   fun with[U](?@, u: U) -> U
     u
 
-fun larger[T](a: T, b: T) -> T
+fun larger[T: Num](a: T, b: T) -> T
   a if a > b else b
 
 fun sum[n: Int](xs: [n]Int) -> Int
@@ -3699,7 +3699,7 @@ drop 1
 ```
 
 ```rig
-fun larger[T](a: T, b: T) -> T
+fun larger[T: Num](a: T, b: T) -> T
   a if a > b else b
 
 fun empty[T]() -> List[T]
@@ -3711,7 +3711,7 @@ fun id[T](a: T) -> T
 fun nothing[T]() -> T?
   none
 
-fun half[T](x: T) -> T
+fun half[T: Num](x: T) -> T
   x / 2
 
 sub main()
@@ -3758,64 +3758,44 @@ conflicting values for `n` in the call to `both`: `2` (argument 1) and `3` (argu
 ### Generic bodies
 
 A generic type's methods and a generic function's body are checked
-once, with each type parameter standing for any type. A parameter with
-bounds, or of a `pub` declaration, is checked against its bounds alone
-([Bounds](#bounds)); for any other, what the body does with a `T` that only some types
-support (arithmetic, ordering, `==`, a literal beside a `T`, a copy of a
-`T`) is recorded, a viewed operand (`?T`, `!T`) as the `T` it
-reaches, and every instance the program makes, spelled or
-inferred, directly or through other generic bodies, in any module, is
-checked against it. A method makes the instances its signature and
-body name where the program reaches the method, by a call, an API's
-table, or `drop`: `Wrap[T?]` named in a method of `Wrap[T]` is made
-for `Wrap[Int]` only where that method is reached on one. On a `T`, `==` compares whatever `==` compares
-outside a generic body, and ordering compares what `<` compares outside
-one. A failure is reported at the call or type that makes the instance, with a
-note at the body line that needs the operation, in the module that
-declares the body. A body cannot read a field of a `T` or call `T`
-itself.
+once, with each type parameter standing for any type, against its
+bounds alone ([Bounds](#bounds)): what the body does with a `T` that
+only some types support (arithmetic, ordering, `==`, hashing, printing,
+a copy of a `T`, a method call) its bounds must name, and the error that
+they do not is at the parameter, with the bounds to write. What no API
+names (a literal beside a `T`, a whole-number division beside one, a
+shift's width, an array length) is recorded, a viewed operand (`?T`,
+`!T`) as the `T` it reaches, and every instance the program makes,
+spelled or inferred, directly or through other generic bodies, in any
+module, is checked against it. A method makes the instances its
+signature and body name where the program reaches the method, by a
+call, an API's table, or `drop`: `Wrap[T?]` named in a method of
+`Wrap[T]` is made for `Wrap[Int]` only where that method is reached on
+one. On a `T`, `==` compares whatever `==` compares outside a generic
+body, and ordering compares what `<` compares outside one. A failure is
+reported at the call or type that makes the instance, with a note at
+the body line that needs the operation, in the module that declares the
+body. A body cannot read a field of a `T` or call `T` itself.
 
-A private generic's body may call a method on a `T` with no bound, or
-on a view of one (`?T`, `!T`), and a `pub` one calls it through an API
-its bounds name ([APIs](#apis)):
-`x.m(args)` reads self, `!x.m(args)` writes it, and `<x.m(args)`
-consumes it, as the sigil says at any call. The call's result takes its
-type from where the call stands: the type its context expects (a typed
-binding, an argument, a return, an assignment), through `!`, `?`,
-`catch`, and `??`, which make it fallible or optional; the other operand
-of an arithmetic or comparison operator, a literal there as a binding of
-it would be; nothing, as a statement; and any result that cannot fail,
-dropped at once, under `_ =`. Anywhere else the body cannot know the
-result's type, and the call is rejected. Each instance's type must be an
-`obj` or an `enum` that declares the method, visible from the body's
-module, taking self as the sigil does, and the arguments with the types
-the body passes (a literal as `Int` or `Float`), and giving exactly the
-result the body takes. Through `!` and `catch` the body takes the result
-to fail with any error, so a method failing with a declared set does not
-fit it, and a body declaring a set of its own cannot pass such a failure
-on with `!`, and catches it. The
-method of a built-in type, one marked
-`inline`, and one with compile-time parameters of its own are not
-reached through a `T`. The body's ownership check treats the call as a
-call of a function value with no `from` or `keeps`: its result may
-count as a view of self and of every view argument, and a call that
-writes self may store in it what any argument views. A `T` the body
-holds by value, in a local, a parameter it owns, or self's storage,
-holds no view it tracks. So wherever the body could put a view into
-one, its type argument must hold no view. That happens where a method of
-the instance keeps an argument's view in it, or gives a result that
-views its self or an argument (as its `from` says). It happens where a
-function value is given a write view of one beside another view, read
-or write. And it happens where the body holds as one a function value's
-result from a call given a view of memory the body owns. An instance
-whose type argument can hold the view, one that is not `Owned`, is
-refused at the call or type that makes it, with a note at the body
-line; the function value's type at the instance decides, so a
+A body calls a method on a `T`, or on a view of one (`?T`, `!T`), only
+through an API its bounds name ([APIs](#apis)): `x.m(args)` reads self,
+`!x.m(args)` writes it, and `<x.m(args)` consumes it, as the sigil says
+at any call, and the API's declaration gives the method's arguments and
+result. A method no bound names is rejected at the type parameter, with
+the API that declares it, or the advice to declare one; which API a `T`
+is bound by, every instance's type then provides, so that fix is the
+writer's. A `T` the body holds by value, in a local, a parameter it
+owns, or self's storage, holds no view it tracks. So wherever the body
+could put a view into one, its type argument must hold no view. That
+happens where a function value is given a write view of one beside
+another view, read or write, and where the body holds as one a function
+value's result from a call given a view of memory the body owns. An
+instance whose type argument can hold the view, one that is not
+`Owned`, is refused at the call or type that makes it, with a note at
+the body line; the function value's type at the instance decides, so a
 `Map[?String, Int]`'s `update` passes, since an `Int` holds no view. A
-view passed to the body stays tracked as any view parameter is:
-through a write view, `!T`, the function's own `keeps` says what may be
-stored.
-Every method is within that, so an instance needs no second check.
+view passed to the body stays tracked as any view parameter is: through
+a write view, `!T`, the function's own `keeps` says what may be stored.
 
 ```rig reject
 sub main()
@@ -3829,19 +3809,22 @@ sub main()
 ```
 
 ```rig
-obj Square
+api Shape
+  fun area(?@) -> Float
+
+obj Square: Shape
   side: Float
 
   fun area(?@) -> Float
     @side * @side
 
-obj Circle
+obj Circle: Shape
   r: Float
 
   fun area(?@) -> Float
     3.0 * @r * @r
 
-fun total[T](xs: []T) -> Float
+fun total[T: Shape](xs: []T) -> Float
   t = 0.0
   for x in xs
     t += x.area()
@@ -3862,26 +3845,27 @@ obj Counter
   sub bump(!@)
     @n += 1
 
-fun touch[T](x: ?T)
-  x.bump()
+fun touch[T](x: !T)
+  !x.bump()
 
 sub main()
   c = Counter(n: 0)
-  touch(?c)
+  touch(!c)
 ```
 
 ```error
-`touch[Counter]` cannot use `T = Counter`: the generic body calls `x.bump()`, which reads `x`, but `Counter.bump` takes `self` as `!@`
+`fun touch[T]` calls `bump` on a `T`, which a generic does through a bound: declare an API with `bump`, and bound `T` by it
 ```
 
 A literal becomes a `T` only as an operand beside one (`x * 3`), and
 must fit every instance's `T`; a binding annotated `T` takes a `T`,
 not a literal (`y: T = 7` is a mismatch). Beside a `T`, a division of
-whole-number literals divides integers, so `x * (3 / 2)` is `x * 1`, and
-an instance whose `T` is a float is rejected rather than given `1.5`.
+whole-number literals divides integers, so `x * (3 / 2)` is `x * 1`, the
+body needs `T: Integer`, and an instance whose `T` is a float is
+rejected rather than given `1.5`.
 
 ```rig reject
-fun scale[T](x: T) -> T
+fun scale[T: Num](x: T) -> T
   x * (3 / 2)
 
 sub main()
@@ -3889,7 +3873,7 @@ sub main()
 ```
 
 ```error
-`scale[Float]` cannot use `T = Float`: the generic body gives a `T` the division of whole numbers `3 / 2`, which divides integers, not a `Float`
+`fun scale[T: Num]` does arithmetic on `T`s: write `[T: Integer]`
 ```
 
 The body is ownership-checked once, for a `T` that may own a resource.
@@ -3993,11 +3977,12 @@ sub main()
 4 1 true false
 ```
 
-The `else` of such a test runs where `T` is not plain, so it is checked
-for every instance:
+The `else` of such a test runs where `T` is not plain, and is checked
+all the same: a copy there needs `T: Copy`, which `String` does not
+give:
 
 ```rig reject
-fun dup[T](x: T) -> Int
+fun dup[T: Copy](x: T) -> Int
   if $plain(T)
     return 1
   else
@@ -4009,7 +3994,7 @@ sub main()
 ```
 
 ```error
-`dup[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns
+`dup[String]` cannot use `T = String`: `String` cannot be copied
 ```
 
 A declaration that makes a shared or weak
@@ -4073,10 +4058,10 @@ instance's type arguments nest more than 24 deep.
 obj Point
   x: Int
 
-fun bigger[T](a: T, b: T) -> T
+fun bigger[T: Ord](a: T, b: T) -> T
   a if a > b else b
 
-fun larger[T](a: ?T, b: !T) -> Bool
+fun larger[T: Ord](a: ?T, b: !T) -> Bool
   a > b
 
 sub main()
@@ -4089,9 +4074,8 @@ sub main()
 ```
 
 ```error
-`bigger[Point]` cannot use `T = Point`: the generic body applies `>` to `T`, which `Point` does not support
-`>` used on `T` here (ordering comparison)
-`larger[Point]` cannot use `T = Point`: the generic body applies `>` to `T`, which `Point` does not support
+`bigger[Point]` cannot use `T = Point`: `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`
+`larger[Point]` cannot use `T = Point`: `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`
 ```
 
 ```rig reject
@@ -4105,7 +4089,7 @@ obj Pair[A, B]
   first: A
   second: B
 
-fun twice[T](x: T) -> Pair[T, T]
+fun twice[T: Copy](x: T) -> Pair[T, T]
   Pair(first: x, second: x)
 
 sub main()
@@ -4114,8 +4098,7 @@ sub main()
 ```
 
 ```error
-`twice[Res]` cannot use `T = Res`: the generic body copies a `T`, which would duplicate the resource `Res` owns
-`T` copied here; move it with `<` instead
+`twice[Res]` cannot use `T = Res`: `Res` cannot be copied
 ```
 
 ### Bounds
@@ -4170,8 +4153,7 @@ a Cell, a Signal, an owned closure, or a channel, or make a channel of
 mk[T: Owned]() -> *Chan[T]`. Whether a literal fits a `T` is still checked at each instance.
 A bounded `T` passed to another generic provides only what its bounds
 name, and one without `Sends` or `Syncs` does not cross to another
-task. A `T` checked by its bounds (a bounded `T`, or a `pub`
-declaration's) that a generic it calls prints, through any number of
+task. A `T` (every type parameter is checked by its bounds) that a generic it calls prints, through any number of
 calls, a method's included, or that a generic type it names at `T`
 prints in a method, states `Print`: `pub sub show[T: Print](x: ?T)`
 passing `x` to a private `helper(x)` that prints it. A comparison reads its operands where they are and drops none: a
@@ -4204,16 +4186,24 @@ the program's own is never implied: its witness is a compile-time
 parameter of the declaration, so the declaration writes it. An implied
 bound holds at each instance, as a written one does.
 
-**Public generics state their bounds.** A `pub` generic names by
+**Generics state their bounds.** Every generic, `pub` or not, names by
 bounds everything its body does with each type parameter, so a reader
-of its signature knows what an instance needs: a `pub` function's and a
-`pub` type's parameters do, in every method of the type, and so do a
-`pub` method's own when its type is `pub`. The error is at the
-parameter, with the bounds to write; `tools/state-bounds.py` writes
-them from the errors. A private generic keeps per-instance checking,
-since its author sees every instance, and what no API names (a
-literal's fit, a table's default, freezing) is checked at each instance
-everywhere.
+of its signature knows what an instance needs: a function's and a
+type's parameters do, in every method of the type, and so do a
+method's own and an addition's (`add lib.Wrap[T: Shape]: Shape`). One
+that only moves, stores, and gives back a `T` needs none. The error is
+at the parameter, one for each parameter, naming all the body does and
+the bounds to write: `` `fun same[T]` compares `T`s with `==` and
+orders `T`s: write `[T: Ord]` ``. Its fix (`bounds.write`) writes them
+in the brackets, and `rig check --fixes=json` gives it, exact; where
+the body compares with `<` and the module makes an instance at a float,
+the bound written is `Num`, which a float provides, and else `Ord`. A
+method called on a `T` names an API, which the writer chooses
+(`bounds.method`, a suggestion). The check goes on as though the bounds
+were written, so a module that imports the generic is checked against
+them too; a copy of a `T` is the ownership check's, which runs after,
+so its bound comes in a second round. What no API names (a literal's
+fit, a table's default, freezing) is checked at each instance.
 
 ```rig
 pub fun count[K, V](m: ?Map[K, V], k: ?K) -> Int
@@ -4223,22 +4213,27 @@ pub fun shown[K: Print, V](m: ?Map[K, V], k: ?K) -> Bool
   print(k)
   m.has(k)
 
-fun sum[T](a: T, b: T) -> T
+fun sum[T: Num](a: T, b: T) -> T
   a + b
+
+fun keep[T](x: T) -> List[T]
+  out: List[T] = List()
+  !out.push(<x)
+  out
 
 sub main()
   m: Map[Int, Int] = Map()
   !m.put(1, 2)
-  print(count(?m, ?1), shown(?m, ?3), sum(1, 2))
+  print(count(?m, ?1), shown(?m, ?3), sum(1, 2), keep(4).len)
 ```
 
 ```output
 3
-2 false 3
+2 false 3 1
 ```
 
 ```rig reject
-pub fun total[T](xs: ?List[T]) -> T
+fun total[T](xs: ?List[T]) -> T
   s = xs[0]
   for x in ?xs[1..]
     s = s + x
@@ -4251,7 +4246,7 @@ sub main()
 ```
 
 ```error
-`pub fun total[T]` adds `T`s: write `[T: Num]`
+`fun total[T]` adds `T`s: write `[T: Num]`
 ```
 
 ```rig
@@ -4287,7 +4282,7 @@ sub main()
 ```
 
 ```error
-`T` is bounded by `Ord`, which does not give arithmetic; add `Num` to its bounds: `[T: Ord + Num]`
+`fun add[T: Ord]` adds `T`s: write `[T: Ord + Num]`
 ```
 
 ```rig reject
@@ -4710,7 +4705,7 @@ sub main()
 ```
 
 ```error
-`T` has no method `area`: `total[T]` gives `T` no bound; write `[T: Shape]`, which declares `area`
+`fun total[T]` calls `area` on a `T`, which a generic does through a bound: write `[T: Shape]`
 ```
 
 A method that exists only for some instances of a generic type states
@@ -14541,7 +14536,7 @@ ones are: `boxes.Wrap[Int]` names an instance in a type or an
 expression, its type arguments are given or inferred, and its methods
 and variants are reached through it. Each instance a module makes is
 checked where it is made: against the bounds the declaring module
-states, since a `pub` generic states them ([Bounds](#bounds)), and
+states, since every generic states them ([Bounds](#bounds)), and
 against what its bodies do with the facts no API names, such as a
 literal's fit ([§3](#generic-bodies)), with a note at that body's line,
 in its file. An instance is
@@ -14886,7 +14881,7 @@ fun either[mode: Mode](a: Int, b: Int) -> Bool
 sub show[n: Int]()
   print(n * 2)
 
-sub tag[T, loud: Bool](x: T)
+sub tag[T: Print, loud: Bool](x: T)
   print(x, loud)
 
 sub main()
@@ -15005,7 +15000,7 @@ fun width[m: Mode] -> Int
     .loose => 1
     .strict => 2
 
-obj Ring[T, n: Int]
+obj Ring[T: Copy, n: Int]
   items: [n]T
 
 TABLE = squares[5]
@@ -15774,8 +15769,8 @@ types, for every instance, so an instance gives a task that crosses no
 type, or an API's default, is checked at each type that reaches it: by
 a call, through a bound, or by erasing a value to an object of its API,
 whose table holds every method. A method that nothing reaches is never
-compiled, and is not checked. A `T` checked by its bounds (a bounded
-`T`, or a `pub` declaration's) that a generic function it calls gives
+compiled, and is not checked. A `T` (every type parameter is checked
+by its bounds) that a generic function it calls gives
 to a task that may run on another core states `Sends`, or `Syncs` when
 passed as a read view: `pub fun outer[U: Syncs](x: ?U)`.
 

@@ -209,10 +209,10 @@ test "closure fewer params generic", '''
   # lists: sigiled entries are captures and bare names are parameters, so
   # a closure that omits parameters still captures what it names.
 
-  sub each_pair[T](a: T, b: T, f: ?sub(T, T))
+  sub each_pair[T: Copy](a: T, b: T, f: ?sub(T, T))
     f(a, b)
 
-  fun pick[T](a: T, b: T, f: ?fun(T, T) -> T) -> T
+  fun pick[T: Copy](a: T, b: T, f: ?fun(T, T) -> T) -> T
     f(a, b)
 
   each_pair(1, 2, |a| print(a))

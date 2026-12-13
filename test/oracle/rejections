@@ -767,6 +767,10 @@ field.self.write.sib.assign.closure.fall P.run
 field.self.write.sib.read.closure.fall P.run
 field.self.write.sib.take.closure.fall P.run
 field.self.write.sib.write.closure.fall P.run
+gen.element.unsaid.drop g
+gen.element.unsaid.read g
+gen.match.unsaid.drop g
+gen.match.unsaid.read g
 int.arg_then_write.destructure_write run
 int.arg_then_write.move run
 int.arg_then_write.read_view run
@@ -1909,6 +1913,15 @@ target.name_compound.plain.read main
 target.name_compound.ternary.grow main
 target.name_compound.ternary.move main
 target.name_compound.ternary.read main
+test/reject/ownership/generic_value_from.rig first
+test/reject/ownership/generic_value_from.rig mk
+test/reject/ownership/generic_value_from.rig payload
+test/reject/probes/rev215-a01_ret_object_view_and_t.rig mk
+test/reject/probes/rev215-a12_recursion_swap.rig g
+test/reject/probes/rev215-a13_method_box.rig Box.pick
+test/reject/probes/rev215-a14_match.rig g
+test/reject/probes/rev215-a19_match_object_payload.rig g
+test/reject/probes/rev215-a23_ret_object_K.rig mk
 test/reject/concurrency/task_copy.rig main
 test/reject/concurrency/wait_result_through_a_write_view_that_could_hold_the_view.rig Pool.run
 test/reject/concurrency/wait_twice.rig main
@@ -3427,6 +3440,7 @@ test/reject/ownership/kept_self_view_leaves_tail.rig main
 test/reject/ownership/kept_self_view_leaves_tail.rig view
 test/reject/ownership/kept_self_view_outlives_statement.rig main
 test/reject/ownership/labeled_break_carries_move.rig main
+test/reject/ownership/string_view_untracked.rig main
 test/reject/ownership/view_of_a_table_keeps_it_viewed.rig boxed_array
 test/reject/ownership/view_of_a_table_keeps_it_viewed.rig boxed_struct
 test/reject/ownership/view_of_a_table_keeps_it_viewed.rig handle_text

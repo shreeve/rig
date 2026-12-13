@@ -8488,7 +8488,7 @@ fail "owned closure callee writes self", "14:12: cannot change `@` while the cal
       if @opt as f
         f(!@)
 
-  obj H[T]
+  obj H[T: Copy]
     n: T
     hook: *sub(!H[T], T)
 
@@ -10479,7 +10479,7 @@ fail "string copies keep text", "13:1: cannot change `t` while a read view of it
   # views, not the List: dropping the List is fine, changing the Text is not,
   # and the Text must outlive the copy.
 
-  fun first[T](xs: ?List[T]) -> T
+  fun first[T: Copy](xs: ?List[T]) -> T
     xs[0]
 
   v: List[?String] = List()
@@ -10681,16 +10681,29 @@ fail "string view stores", "18:2: cannot drop `t` while a read view of it is sti
   <t
   print(a, c, d, n)
 
-fail "string view untracked", "14:1: `put[?String]` cannot use `T = ?String`: the generic body stores a `T` in a Cell, which holds no view, and a `?String` may view a String (a `Static` holds no view)", "15:5: `later[?String]` cannot use `T = ?String`", "`s` is dropped here, at the end of its scope, while a read view of it is still in use", "18:15: a read view of `s` is made here", "21:10: cannot store a view of `t` in a `Signal`"
+fail "string view untracked", "8:39: `s` is dropped here, at the end of its scope, while a read view of it is still in use", "11:10: cannot store a view of `t` in a `Signal`: every handle to it could reach the view; a value stored in a Cell or Signal may not hold one"
   # Loans are not followed into a Cell's or Signal's contents or an owned
   # closure's captures, so a String that may view a Text cannot go there:
-  # not a view, not a String parameter, not a closure's String parameter
-  # stored through a capture, and not a generic `T` that is a String.
+  # not a view, and not a closure's String parameter stored through a
+  # capture.
 
-  sub put[T](c: !Cell[T], x: T)
+  t = String("abc")
+  out: List[?String] = List()
+  keep = |!out, s: ?String| !out.push(s)
+  keep("x")
+  sig: *Signal[?String] = *Signal("s")
+  !sig.set(?t[..1])
+  print(out)
+
+fail "string view untracked in a generic", "13:1: `put[?String]` cannot use `T = ?String`: `?String` may hold a view", "14:5: `later[?String]` cannot use `T = ?String`: `?String` may hold a view", errors: 2
+  # A generic `T` that is a `?String` cannot go into a Cell or an owned
+  # closure: a bound that gives a `T` no view (`Copy + Owned`) is the
+  # check, and an instance that may hold a view is rejected.
+
+  sub put[T: Copy + Owned](c: !Cell[T], x: T)
     !c.set(x)
 
-  fun later[T](x: T) -> *sub()
+  fun later[T: Clone + Owned + Print](x: T) -> *sub()
     *|+x| print(x)
 
   t = String("abc")
@@ -10698,12 +10711,7 @@ fail "string view untracked", "14:1: `put[?String]` cannot use `T = ?String`: th
   put(!cell, ?t[..])
   f = later(?t[1..])
   f()
-  out: List[?String] = List()
-  keep = |!out, s: ?String| !out.push(s)
-  keep("x")
-  sig: *Signal[?String] = *Signal("s")
-  !sig.set(?t[..1])
-  print(cell.get(), out)
+  print(cell.get())
 
 fail "swap same collection", "9:14: cannot change `a` while a write view of it is still in use: to swap two elements of `a`, write `!a.swap(i, i + 2)`", "11:20: cannot change `d.cards` while a write view of it is still in use: to swap two elements of `d.cards`, write `!d.cards.swap(0, 1)`"
   # `swap` of two elements of one collection makes a write view of the

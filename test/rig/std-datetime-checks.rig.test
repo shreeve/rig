@@ -141,7 +141,7 @@ fail "a date's add refuses a duration by position", "6:13: a `Date` has no time 
   print(d.add("x")!)
   print(d.add(weeks: 1, hours: 2))
 
-fail "a generic body cannot call a method with options", "18:7: `bump[datetime.DateTime]` cannot use `T = datetime.DateTime`: the generic body calls `x.add(d, 2, 0, 0, 0)`, and `datetime.DateTime.add` has options, given by name, which a call in a generic body cannot give; call it where its type is written, or pass a closure that does", "19:7: `next[datetime.Date]` cannot use `T = datetime.Date`: the generic body calls `x.add(0, 0, 0, 1)`, and `datetime.Date.add` has options, given by name", "20:7: `change[datetime.Date]` cannot use `T = datetime.Date`: the generic body calls `x.with(y, y, y)`, and `datetime.Date.with` has options, given by name", "21:7: `near[datetime.Time]` cannot use `T = datetime.Time`: the generic body calls `x.round(k, k, k, k, k, k)`, and `datetime.Time.round` has options, given by name", "22:7: `near[time.Duration]` cannot use `T = time.Duration`: the generic body calls `x.round(k, k, k, k, k, k)`, and `time.Duration.round` has options, given by name", errors: 5
+fail "a generic body cannot call a method with options", "4:10: `fun bump[T]` calls `add` on a `T`, which a generic does through a bound: declare an API with `add`, and bound `T` by it", "7:10: `fun next[T]` calls `add` on a `T`, which a generic does through a bound: declare an API with `add`, and bound `T` by it", "10:12: `fun change[T]` calls `with` on a `T`, which a generic does through a bound: declare an API with `with`, and bound `T` by it", "13:10: `fun near[T]` calls `round` on a `T`, which a generic does through a bound: declare an API with `round`, and bound `T` by it", errors: 4
   # A generic body passes every argument by position, so it would give
   # options by position: `x.add(d, 2, …)` on a `DateTime` would be two
   # years. A method with options is refused there, as it is as a value.
@@ -165,18 +165,13 @@ fail "a generic body cannot call a method with options", "18:7: `bump[datetime.D
   print(near(datetime.Time.new(1, 7, 0), 15))
   print(near(time.duration(90), none))
 
-test "a generic body calls an unchecked method", '''
-  01:00:01 2027-01-31T01:00:01
-'''
-  # `Time.add` takes one duration and checks nothing, so a generic body
-  # may call it; a closure carries a checked one.
-  fun later[T](x: T, d: time.Duration) -> T
-    x.add(d)
-
-  fun apply[T](x: T, f: ?fun(T) -> T!) -> T!
+test "a generic body takes a checked add as a closure", "2027-01-31T01:00:01"
+  # A generic body calls a method on a `T` only through a bound; a
+  # closure carries a checked `add`.
+  fun apply[T: Copy](x: T, f: ?fun(T) -> T!) -> T!
     f(x)!
 
-  print(later(datetime.Time.new(1, 0, 0), time.duration(1)), apply(datetime.DateTime.new(2027, 1, 31, hour: 1), |x| x.add(duration: 1)!)!)
+  print(apply(datetime.DateTime.new(2027, 1, 31, hour: 1), |x| x.add(duration: 1)!)!)
 
 test "datetime add of several units", '''
   2026-03-09T05:00:00 2026-03-09T04:00:00 2026-03-08T02:59:59.5

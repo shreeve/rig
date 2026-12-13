@@ -504,10 +504,10 @@ test "review-sc5-w2", '''
   print(I128(-5) % 3, I128(-7) / 2)
 
 test "review-sc5-w4", "44 -170141183460469231731687303715884105728 88"
-  fun wr[T](a: T, b: T) -> T
+  fun wr[T: Integer](a: T, b: T) -> T
     a +% b
 
-  fun wm[T](a: T) -> T
+  fun wm[T: Integer](a: T) -> T
     a *% 3
 
   a: U8 = 200
@@ -3547,7 +3547,7 @@ fail "review-seam2-r2-y05 generic recv named", "`s` is dropped here, at the end 
     drop(!@)
       print("dropH sees", @rs)
 
-  obj W[V]
+  obj W[V: Copy]
     h: H
     xs: List[V]
 
@@ -3589,7 +3589,7 @@ fail "review-seam2-r2-y06 generic fn recv", "a view of the temporary `mk(1)` is 
     drop(!@)
       print("dropH sees", @rs)
 
-  obj W[V]
+  obj W[V: Copy]
     h: H
     xs: List[V]
 
@@ -3603,7 +3603,7 @@ fail "review-seam2-r2-y06 generic fn recv", "a view of the temporary `mk(1)` is 
   fun mkw[V]() -> W[V]
     W(h: H(rs: List()), xs: List[V]())
 
-  sub go[V](v: V)
+  sub go[V: Copy](v: V)
     !mkw[V]().put(?mk(1).t, <v)
 
   go(5)

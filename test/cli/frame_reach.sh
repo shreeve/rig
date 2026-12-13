@@ -82,7 +82,7 @@ enum T
 fun g(a: ?A, k: Int) -> Int
   take(a) + k
 
-fun same[X](x: X) -> X
+fun same[X: Copy](x: X) -> X
   y = x
   z = y
   z
