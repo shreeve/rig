@@ -1167,7 +1167,7 @@ fail "a std member with fields written bare", "`file.Error.not_found` carries fi
 
   print(find("") catch -1)
 
-test "a field an open member gains with a default is left out", "lib.Net.refused(address: \"a\", port: 0) 0"
+test "a field an open member gains with a default is left out", "Net.refused(address: \"a\", port: 0) 0"
   use lib
 
   e = lib.Net.refused(address: String("a"))
