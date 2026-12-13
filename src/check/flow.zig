@@ -758,8 +758,118 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
         }
         frame.part = .body;
         try StmtCheck.checkStmt(self, ir.For.body(node));
+        // After the body: its names are bound as it is checked.
+        if (index_binding != .nil and !source.isKind(.@"..") and !self.isPoison(elem_ty)) try loopOrderWarnings(self, node, elem_ty);
     }
     self.body.loops = frame.parent;
+}
+
+// ---- The loop-order warnings, through 0.9: delete at 1.0 -----------------
+// 0.7 put a `for`'s index first (`for i, x in xs`, was `for x, i in xs`).
+// A loop swapped by hand, or merged in from 0.6, still checks when its
+// body does not care which name is which (`print(i, x)`). Two warnings
+// catch it until 1.0 (0.7 decisions, item 1). At 1.0 delete this
+// section, its call in `checkFor`, the rows `loop.indexes_source` and
+// `loop.index_name` (src/fixits.zig; their ids stay in
+// test/cli/fixits.ids), and their cases.
+
+/// Warn about a `for` over a List, an array, a slice or text whose two
+/// names read as the 0.6 order, once its body is checked:
+///   - its second name, the element, indexes the loop's own source
+///     (`perm[p]`), unless the first is named as an index is and the
+///     second is not (`for i, p in parent` with `parent[p]`);
+///   - or the element is named as an index is (`i`, `j`, `idx`, `index`,
+///     `pos`, `*_i`, `*_idx`), the first is not, and the element is an
+///     integer, which checks in either order, or the body uses it only
+///     where any type goes (`print(i)`, a template's slot): one that uses
+///     a non-integer element as its own type (`i.name`, `i == k`) wrote
+///     the loop in 0.7 order. The fix swaps the names: exact when
+///     the swapped loop checks too, both names used only where any type
+///     goes and the element text, a number, or a Bool; a suggestion
+///     otherwise.
+fn loopOrderWarnings(self: *Checker, node: Sexp, elem_ty: TypeId) Error!void {
+    const first = ir.For.index(node);
+    const second = ir.For.@"var"(node);
+    const elem = self.ctx.symbolOf(second) orelse return;
+    const a = self.ctx.span(first);
+    const b = self.ctx.span(second);
+    if (b.end > self.ctx.source.len or a.end > b.start) return;
+    const k = self.text(first);
+    const v = self.text(second);
+    const body = ir.For.body(node);
+    const shown = CallCheck.sourceText(self, ir.For.source(node));
+    const header = try headerSource(self, node);
+    if (!(indexLike(k) and !indexLike(v)) and indexesSource(self, body, shown, elem)) {
+        const row = comptime fixits.byId("loop.indexes_source");
+        try self.ctx.warnAtEdits(second, row, &.{}, "`{s}` is the element here, and indexes `{s}` itself: since 0.7 a `for` names the index first, `for {s}, {s} in {s}`{s}", .{ v, shown, v, k, header, row.says });
+        return;
+    }
+    if (!indexLike(v) or indexLike(k)) return;
+    // An integer element checks in either order, however it is used.
+    const int = sema.isInteger(self.ctx, elem_ty);
+    if (!int and typedUse(self, body, elem)) return;
+    const row = comptime fixits.byId("loop.index_name");
+    const index = self.ctx.symbolOf(first);
+    const swaps = !int and CallCheck.receives(self, elem_ty, .Shown) and (index == null or !typedUse(self, body, index.?));
+    const edits: []const diag.Edit = if (!swaps) &.{} else &.{
+        .{ .start = a.start, .end = a.end, .text = v },
+        .{ .start = b.start, .end = b.end, .text = k },
+    };
+    try self.ctx.warnAtEdits(second, row, edits, "`{s}` is the element here, though named as an index: since 0.7 a `for` names the index first, `for {s}, {s} in {s}`{s}", .{ v, v, k, header, row.says });
+}
+
+/// Whether `node` uses the name bound to `sym` anywhere but where any
+/// type goes: an argument of `print` or `String`, or a template's slot.
+/// A use in double-quoted text is no node, and so is no such use.
+fn typedUse(self: *Checker, node: Sexp, sym: sema.SymbolId) bool {
+    if (node != .list) return false;
+    const any_type = node.isKind(.template) or (node.isKind(.call) and anyTypeCallee(self, ir.Call.callee(node)));
+    for (node.items()) |child| {
+        if (child == .src) {
+            if (!any_type and self.ctx.symbolOf(child) == sym) return true;
+        } else if (typedUse(self, child, sym)) return true;
+    }
+    return false;
+}
+
+fn anyTypeCallee(self: *Checker, callee: Sexp) bool {
+    if (callee != .src) return false;
+    const name = self.text(callee);
+    return std.mem.eql(u8, name, "print") or std.mem.eql(u8, name, "String");
+}
+
+/// The source of `for` loop `node` as written after its `in`, its sigil
+/// with it (`?xs`), which the loop's mode may hold.
+pub fn headerSource(self: *Checker, node: Sexp) Error![]const u8 {
+    const text = CallCheck.sourceText(self, ir.For.source(node));
+    const name = self.ctx.span(ir.For.@"var"(node));
+    const end = self.ctx.span(ir.For.source(node)).end;
+    if (name.end >= end or end > self.ctx.source.len) return text;
+    const between = std.mem.trimStart(u8, self.ctx.source[name.end..end], " \t");
+    if (!std.mem.startsWith(u8, between, "in ")) return text;
+    return std.mem.trimStart(u8, between["in ".len..], " \t");
+}
+
+/// Whether `body` reads `SOURCE[x]`, where `SOURCE` is written as
+/// `shown` and `x` is the name bound to `elem`.
+fn indexesSource(self: *Checker, body: Sexp, shown: []const u8, elem: sema.SymbolId) bool {
+    if (body != .list) return false;
+    if (body.isKind(.index)) {
+        const at = ir.Index.index(body);
+        if (at == .src and self.ctx.symbolOf(at) == elem) {
+            const object = ir.Index.object(body);
+            if (std.mem.eql(u8, diag.textOf(self.ctx.source, self.ctx.span(CompatCheck.stripSigil(object))), shown)) return true;
+        }
+    }
+    for (body.items()) |child| if (indexesSource(self, child, shown, elem)) return true;
+    return false;
+}
+
+/// A name as an index is named: `i`, `j`, `idx`, `index`, `pos`, or one
+/// ending `_i` or `_idx`.
+fn indexLike(name: []const u8) bool {
+    for ([_][]const u8{ "i", "j", "idx", "index", "pos" }) |w| if (std.mem.eql(u8, name, w)) return true;
+    return std.mem.endsWith(u8, name, "_i") or std.mem.endsWith(u8, name, "_idx");
 }
 
 /// Leave a loop's `frame` before its `for` is checked in another form,

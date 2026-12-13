@@ -157,3 +157,43 @@ out=$("$RIG" check near.rig 2>&1); expect_rc $? 1 "rig check of missing built-in
 expect_eq "$(grep error: <<<"$out")" "near.rig:3:11: error: type \`Static\` has no method \`rite\`
 near.rig:5:11: error: no method \`summ\` on type \`List\`
 near.rig:7:11: error: no method \`summ\` on type \`List\`; did you mean \`sum\`?" "built-in methods offered by type"
+
+# `x = x ?? return` keeps `x` a `T?`: the note naming `new x = ...` goes
+# only on a later error about `x` itself, with no other assignment to `x`
+# after the guard.
+cat >rewrap.rig <<'EOF2'
+fun f(o: Int?) -> Int
+  x = o
+  x = x ?? return 1
+  x + 1
+
+sub main()
+  print(f(2))
+EOF2
+out=$("$RIG" check rewrap.rig 2>&1); expect_rc $? 1 "rewrap"
+expect_has "$out" "rewrap.rig:3:3:   note: \`x\` is still an \`Int?\`: \`x = x ?? return 1\` keeps its type" "rewrap"
+cat >rewrap_again.rig <<'EOF2'
+fun next(n: Int) -> Int?
+  none if n > 3 else n + 1
+
+sub main()
+  cur: Int? = 0
+  loop
+    cur = cur ?? break
+    cur = next(cur ?? 0)
+    print(cur + 1)
+EOF2
+out=$("$RIG" check rewrap_again.rig 2>&1); expect_rc $? 1 "rewrap, then assigned again"
+expect_has "$out" "requires numeric operands" "rewrap, then assigned again"
+grep -qF "is still" <<<"$out" && fail "rewrap, then assigned again: the note blames the guard: $out"
+cat >rewrap_other.rig <<'EOF2'
+sub main()
+  x: Int? = 3
+  y: Int? = 4
+  x = x ?? return
+  z: Int = y + (x ?? 0)
+  print(z)
+EOF2
+out=$("$RIG" check rewrap_other.rig 2>&1); expect_rc $? 1 "rewrap, error about another name"
+grep -qF "is still" <<<"$out" && fail "rewrap, error about another name: the note names x: $out"
+exit 0
