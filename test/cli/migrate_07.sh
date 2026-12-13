@@ -357,7 +357,7 @@ expect_rc $? 1 "an unseen file"
 expect_has "$out" "UNSEEN loops/src/new.rig:2: for n, line in (loops)" "an unseen file"
 expect_eq "$(sed -n 2p loops/src/new.rig)" '  for n, line in ["a", "b"]' "an unseen file is not swapped"
 grep -q ' src/new.rig$' loops/migrate-0.7.ledger && fail "an unseen file entered"
-expect_has "$out" "If this file is still 0.6 order: --swap loops/src/new.rig" "an unseen file's way out"
+expect_has "$out" "If this file is still 0.6 order: --once-steps=loops --swap loops/src/new.rig" "an unseen file's way out"
 # One of 0.7 code is entered as it is with --mark, which says what it
 # did not change ...
 out=$(mig --apply --once-steps=loops --mark loops/src/new.rig 2>/dev/null) || fail "--mark"

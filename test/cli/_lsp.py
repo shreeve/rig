@@ -91,7 +91,7 @@ def path_of(file_uri):
     return unquote(file_uri[len("file://"):])
 
 
-HEADER = re.compile(r"^(.+?):(\d+):(\d+): (error|  note): (.*)$")
+HEADER = re.compile(r"^(.+?):(\d+):(\d+): (error|warning|  note): (.*)$")
 
 # A note's message with its place in front, `std/x.rig:3:5: ...`.
 PLACED = re.compile(r"^\S+\.rig:\d+:\d+: ")
@@ -134,6 +134,11 @@ def cli_diagnostics(rig, root, cwd):
     return run.returncode, out
 
 
+def severity(d):
+    """A published diagnostic's severity as `rig check` labels it."""
+    return {1: "error", 2: "warning"}.get(d["severity"], "note")
+
+
 def lsp_diagnostics(client, root):
     """What the language server publishes when `root` is opened: the same
     tuples as `cli_diagnostics`, a note in a file no editor can open given
@@ -148,7 +153,7 @@ def lsp_diagnostics(client, root):
         path = path_of(n["params"]["uri"])
         for d in n["params"]["diagnostics"]:
             start = d["range"]["start"]
-            out.append((path, start["line"], start["character"], "error" if d["severity"] == 1 else "note", d["message"]))
+            out.append((path, start["line"], start["character"], severity(d), d["message"]))
             for r in d.get("relatedInformation", []):
                 if r["location"] == {"uri": n["params"]["uri"], "range": d["range"]} and PLACED.match(r["message"]):
                     out.append(("", 0, 0, "note", r["message"]))

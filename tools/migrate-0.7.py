@@ -34,7 +34,7 @@ may hold 0.7 code: one the ledger has not seen (UNSEEN: a new file, or
 one renamed and edited), or one it holds whose bytes changed (CHANGED:
 0.7 code edited, maybe with a 0.6 branch merged in). For each it prints
 what it would change and leaves the file. A person decides, file by
-file: `--swap FILE` runs the step on that file and enters it (for a
+file: `--once-steps=STEP --swap FILE` runs the step on that file and enters it (for a
 CHANGED file, whose migrated lines would swap back too, fix the merged
 lines by hand instead), and `--mark` enters the files as they are,
 printing each change it does not make. A file with nothing the step
@@ -140,7 +140,7 @@ def bytes_of(text):
 # Verbs of a test file whose cases are checked and edited; `fail` and
 # `fix` cases hold old spellings on purpose.
 EDITED_VERBS = ("test", "bomb", "code")
-CASE_HEAD = re.compile(r'^(code|fail|fix|test|bomb) "((?:[^"\\]|\\.)*)"(.*)$')
+CASE_HEAD = re.compile(r'^(code|fail|fix|warn|test|bomb) "((?:[^"\\]|\\.)*)"(.*)$')
 FILE_HEAD = re.compile(r'^file "([^"]+)"(, hex)?\s*$')
 
 
@@ -756,8 +756,8 @@ class OnceSteps:
                 if doubt:
                     self.held.add(real)
                     for line, old, now in notes:
-                        report.remain(doubt, "%s:%d" % (show, line), "%s (%s): would be %s; not run. If this file is still 0.6 order: --swap %s"
-                                      % (old.strip(), step.name, now.strip(), show))
+                        report.remain(doubt, "%s:%d" % (show, line), "%s (%s): would be %s; not run. If this file is still 0.6 order: --once-steps=%s --swap %s"
+                                      % (old.strip(), step.name, now.strip(), step.name, show))
                     continue
                 for line, old, now in notes:
                     report.edit(show, line, old.strip(), now.strip(), step.name)
@@ -998,7 +998,7 @@ def fix_round(tree, rig, jobs, scratch, rnd, held=frozenset()):
                 left.append(("MANUAL", w, fx["message"] + " (its edit falls outside the files given)"))
                 continue
             if fx["rule"] in LOOP_FIXES and any(real in held for real, _, _, _, _ in mapped):
-                left.append(("MANUAL", w, fx["message"] + " (not made: this file's loops were not swapped; --swap it, or check it by hand)"))
+                left.append(("MANUAL", w, fx["message"] + " (not made: this file's loops were not swapped; --once-steps=loops --swap it, or check it by hand)"))
                 continue
             # A test file's margin `use` belongs to every case: one case
             # that names its module only in a comment or a string does

@@ -204,6 +204,10 @@ const SymbolResolver = struct {
     /// or a `pub` method of a `pub` type): its type parameters state
     /// their bounds (`markStated`). The walk of the declaration takes it.
     pub_decl: bool = false,
+    /// The name being bound is a payload field's, in a variant pattern:
+    /// the field's name where it is bound by name (`:file`, `file: f`),
+    /// and "" where by position (`.not_found(f)`).
+    field_binding: ?[]const u8 = null,
 
     const PendingShadow = struct { name_node: Sexp, what: []const u8, at: usize };
 
@@ -479,9 +483,15 @@ const SymbolResolver = struct {
         return self.declare(name_node, .local, .{ .pattern_bound = true });
     }
 
-    /// Bind the name a pattern gives a variant's field.
-    fn bindField(self: *SymbolResolver, name_node: Sexp) Error!void {
-        if (try self.bindFresh(name_node, "pattern binding")) |id| self.ctx.symbols.items[id].flags.payload_field = true;
+    /// Bind the name a pattern gives a variant's field, `binding`.
+    fn bindField(self: *SymbolResolver, binding: Sexp) Error!void {
+        if (try self.bindFieldFresh(binding)) |id| self.ctx.symbols.items[id].flags.payload_field = true;
+    }
+
+    fn bindFieldFresh(self: *SymbolResolver, binding: Sexp) Error!?SymbolId {
+        self.field_binding = if (binding.isKind(.kwarg)) identAt(self.ctx.source, ir.Kwarg.name(binding)) orelse "" else "";
+        defer self.field_binding = null;
+        return self.bindFresh(sema.bindingName(binding), "pattern binding");
     }
 
     fn checkShadowing(self: *SymbolResolver, name_node: Sexp, what: []const u8) Error!void {
@@ -550,7 +560,10 @@ const SymbolResolver = struct {
         } else unreachable;
         const path = if (self.ctx.parser) |p| diag.textOf(self.ctx.source, p.span(ir.Use.name(decl))) else name;
         const other: []const u8 = if (name.len > 1) name[0..1] else "m";
-        if (std.mem.find(u8, what, "parameter") != null) {
+        if (self.field_binding) |key| {
+            const field: []const u8 = if (key.len > 0) try self.ctx.arena.allocator().print("{s}: {s}", .{ key, other }) else other;
+            try self.ctx.errAt(name_node, "{s} `{s}` has the name of the module this file uses as `{s}`; bind the field under another name, `{s}`, or import the module under another name, `use {s} as {s}`", .{ what, name, name, field, path, other });
+        } else if (std.mem.find(u8, what, "parameter") != null) {
             try self.ctx.errAt(name_node, "{s} `{s}` has the name of the module this file uses as `{s}`; import the module under another name, `use {s} as {s}`", .{ what, name, name, path, other });
         } else try self.ctx.errAt(name_node, "{s} `{s}` has the name of the module this file uses as `{s}`; import the module under another name, `use {s} as {s}`, or write `new {s} = ...`, which hides the module `{s}` for the rest of this scope", .{ what, name, name, path, other, name, name });
         try self.ctx.note(self.ctx.symbols.items[module].decl_pos, "`{s}` imported here", .{name});
@@ -1423,7 +1436,7 @@ const SymbolResolver = struct {
                 _ = try self.bindFresh(pattern, "pattern binding");
             },
             .list => if (pattern.isKind(.variant_pattern)) {
-                for (ir.VariantPattern.bindings(pattern)) |b| try self.bindField(sema.bindingName(b));
+                for (ir.VariantPattern.bindings(pattern)) |b| try self.bindField(b);
             } else if (pattern.isKind(.slice_pattern)) {
                 // Each element a name binds, and the rest's name: always
                 // new names, never constants, `matches` or not.
@@ -1461,7 +1474,7 @@ const SymbolResolver = struct {
                             }
                             continue;
                         }
-                        got.value_ptr.* = try self.bindFresh(b, "pattern binding");
+                        got.value_ptr.* = if (alt.isKind(.variant_pattern)) try self.bindFieldFresh(bound) else try self.bindFresh(b, "pattern binding");
                         if (alt.isKind(.variant_pattern)) if (got.value_ptr.*) |id| {
                             self.ctx.symbols.items[id].flags.payload_field = true;
                         };
