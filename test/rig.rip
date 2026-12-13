@@ -493,10 +493,17 @@ zigJobs = ->
 # (`--max 1`), its task holding 4 workers (`-c 4`, with zig's -j4), so
 # builds never fill the pool's workers that the cases wait on; under
 # another launcher it runs as a case's command does.
+# The task holds min(4, the pool's workers) of them (`-c` above the pool's
+# size is refused), and no `-c` where the pool's size is unknown.
+poolWorkers = null
+buildWorkers = ->
+  poolWorkers ?= Number(Bun.spawnSync({ cmd: ['mete', 'status', '--json'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().match(/"workers":(\d+)/)?[1] ?? 0)
+  Math.min(4, poolWorkers)
 buildLauncher = ->
   return launcher unless launcher[0] is 'mete'
-  ['mete', 'run', '-l', 'rig:build', '-c', '4', '--max', '1', '-t', '30m', '--']
-buildJobs = -> if launcher[0] is 'mete' then ['-j4'] else zigJobs()
+  k = buildWorkers()
+  ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '--max', '1', '-t', '30m', '--']
+buildJobs = -> if launcher[0] is 'mete' and buildWorkers() > 1 then ["-j#{buildWorkers()}"] else zigJobs()
 
 # This runner's hash: what it writes changes with it.
 runner = Bun.CryptoHasher.new('sha256').update(readFileSync(join(root, 'test', 'rig.rip'))).digest('hex')
@@ -813,9 +820,10 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 #
 # `mete` is what a case asks of mete 0.13 (ignored under another launcher):
 # `expect`, the exit code that passes, so a pass is a pass and mete's
-# "died" counts real deaths only (the run then sees 0, as `expect`, for a
-# pass, and 1 with `masked` set for any other end, whose code mete keeps),
-# and `memory`, a cap (`8G`) past which the kernel kills a runaway
+# "died" counts real deaths only (mete then answers 0 or 1, so the command
+# runs in a shell that writes its true code to a file, which is the code
+# returned; mete's own lines, "mete: timeout", "mete: signal 6", come back
+# as `mete`), and `memory`, a cap (`8G`) past which the kernel kills a runaway
 # task on Linux.
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) ->
   flags = []
@@ -829,7 +837,9 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) 
   # stderr (mete's "waiting for a free worker"), which are no part of
   # the command's output and are kept only when the command never ran.
   errFile = if pooled and via.length then join(tmpdir(), "rig-run-#{crypto.randomUUID()}.err") else null
-  cmd = [...via, 'sh', '-c', 'exec "$@" 2>"$0"', errFile, ...cmd] if errFile
+  codeFile = if errFile and expect? then errFile + '.code' else null
+  script = if codeFile then '"$@" 2>"$0"; c=$?; echo $c >"$0.code"; exit $c' else 'exec "$@" 2>"$0"'
+  cmd = [...via, 'sh', '-c', script, errFile, ...cmd] if errFile
   start = performance.now()
   r = Bun.spawnSync({ cmd, cwd, env: { ...baseEnv, ...env }, stdout: 'pipe', stderr: 'pipe', timeout: seconds * 1000 })
   ended = null
@@ -841,9 +851,11 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) 
     err = readFileSync(errFile, "utf8") if existsSync(errFile)
     rmSync(errFile, { force: true })
   code = r.exitCode
-  masked = expect? and code is 1
-  code = expect if expect? and code is 0
-  { code, masked, ended, out: r.stdout.toString(), err }
+  if codeFile
+    code = Number(readFileSync(codeFile, 'utf8').trim()) if existsSync(codeFile)
+    rmSync(codeFile, { force: true })
+  mete = if errFile then r.stderr.toString().split('\n').filter((l) -> /^mete: (?!waiting)/.test(l)).map((l) -> l + '\n').join('') else ''
+  { code, mete, ended, out: r.stdout.toString(), err }
 
 # How a signal ended a command, by its name and number: Bun names a
 # signal it knows, and gives the number of one it does not.
@@ -865,10 +877,10 @@ bodyAt = (c, file, line, col) ->
 
 checkFail = (c) ->
   r = run([rig, 'check', c.path], {}, 120, root, true, launcher, { expect: 1 })
-  all = r.out + r.err
+  all = r.mete + r.out + r.err
   throw Error.new(r.ended) unless r.code?
   throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
-  throw Error.new('not rejected (a `fail` case must be rejected with exit 1): it was accepted or ended some other way') if r.masked
+  throw Error.new("ended with no verdict: #{r.mete.trim()}") if r.mete isnt ''
   throw Error.new('accepted (a `fail` case must be rejected)') if r.code is 0
   msgs = []
   for l in all.split('\n')
@@ -1166,16 +1178,17 @@ checkRunWith = (c, seedEnv, seedNote) ->
   r = run(cmd, { RIG_SANITIZE: '1', RIG_OUT_DIR: outDirOf(c, (if c.release then '.release' else '.debug')), ...quiet, ...seedEnv }, seconds, root, true, launcher, { expect: expectExit })
   mode = (if c.release then ' (release)' else '') + seedNote
   throw Error.new("#{r.ended}#{mode}") unless r.code?
+  throw Error.new("#{r.mete.trim()}#{mode}") if r.mete isnt ''
   rejected = r.err.match(/(\S+\.rig):(\d+):(\d+): error: (.*)/)
   throw Error.new("rejected by rig at #{bodyAt(c, rejected[1], Number(rejected[2]), Number(rejected[3]))}: #{rejected[4]}") if rejected and r.code is 1 and not inPack
   throw Error.new("did not run#{mode}: #{firstLine(r.err)}") if r.code is 125 or r.err.includes('rig: the program did not run')
   throw Error.new("a proven check failed#{mode}") if r.err.includes('rig: a proven check failed')
   if panic?
-    throw Error.new("expected panic \"#{panic}\", exited 0#{mode}") if r.code is 0 and not r.masked
+    throw Error.new("expected panic \"#{panic}\", exited 0#{mode}") if r.code is 0
     throw Error.new("expected panic \"#{panic}\"#{mode}; got: #{firstLine(r.err)}") unless r.err.includes(panic)
   throw Error.new("#{firstLine(r.err.split('\n').filter((l) -> /memory leak|rig: (use of freed|access past|double free)/.test(l)).join('\n'))}#{mode}") if /memory leak detected|rig: (use of freed memory|access past the end|double free)/.test(r.err)
   exitWant = Number(c.opts.exit ?? (if panic? then 134 else 0))
-  throw Error.new("expected exit #{exitWant}, got #{if r.masked then 'another exit' else r.code}#{mode}: #{firstLine(r.err)}") unless r.code is exitWant and not r.masked
+  throw Error.new("expected exit #{exitWant}, got #{r.code}#{mode}: #{firstLine(r.err)}") unless r.code is exitWant
   # A release build shows a failure with no trace: its expected stderr
   # is the debug build's without the trace's lines (`  file.rig:L:C in f`).
   untraced = (text) -> if c.release then text.split('\n').filter((l) -> not /^  \S+\.rig:\d+:\d+( in .*)?$/.test(l)).join('\n') else text
