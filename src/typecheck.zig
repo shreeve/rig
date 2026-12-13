@@ -2587,6 +2587,14 @@ pub const Checker = struct {
         } else if (local) |id| {
             if (sema.changeLine(self.ctx, id)) |line| {
                 try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; `{s}` changes at line {d}", .{ i + 1, callee, self.text(a), line });
+            } else if (self.ctx.const_floats.get(id)) |v| {
+                // Never inferred (Zig folds NaN == NaN as true): point at a
+                // module constant, which is.
+                const arena = self.ctx.arena.allocator();
+                const name = try std.ascii.allocUpperString(arena, self.text(a));
+                const num = try std.fmt.allocPrint(arena, "{d}", .{v});
+                const frac = if (std.mem.indexOfAny(u8, num, ".en") == null) ".0" else "";
+                try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; `{s}` is a float local, and a float local is never a compile-time constant; bind a module constant, `{s} = {s}{s}`", .{ i + 1, callee, self.text(a), name, num, frac });
             } else try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; `{s}` is bound to a value computed when the program runs", .{ i + 1, callee, self.text(a) });
         } else try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, or arithmetic on them", .{ i + 1, callee });
     }

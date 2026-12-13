@@ -37,6 +37,17 @@ fail "ct local reassigned", "9:5: an array length must be known at compile time;
   show[j]()
   inc(!j)
 
+fail "ct float local", "8:9: compile-time argument 1 of `g` must be known at compile time; `v` is a float local, and a float local is never a compile-time constant; bind a module constant, `V = 2.5`", "9:9: compile-time argument 1 of `g` must be known at compile time; `w` is a float local, and a float local is never a compile-time constant; bind a module constant, `W = 4.0`"
+  # A float local is never a compile-time constant (Zig would fold
+  # NaN == NaN as true), so the error points at a module constant.
+  fun g[x: Float]() -> Float
+    x
+
+  v = 2.5
+  w = 2.0 * 2.0
+  print(g[v]())
+  print(g[w]())
+
 test "ct arg constants", '''
   true
   false

@@ -132,8 +132,11 @@ time, is a compile-time constant, as a `=!` one was: `k = 3` then
 `show[k]()` or `a: [k]Int` checks, and after `os = target.os`, Zig
 compiles only the branch of `if os == .linux` the target takes. One
 that changes anywhere in its function is not ("`k` changes at line
-12"). "cannot reassign fixed binding" no longer guards a local: it may
-be reassigned and given a write view, as any local.
+12"). The one exception is a float: a float local is never a
+compile-time constant, so `v =! 2.5` then `g[v]()` no longer checks;
+bind a module constant instead (`V = 2.5`). "cannot reassign fixed
+binding" no longer guards a local: it may be reassigned and given a
+write view, as any local.
 
 `x =!y`, with no space, is rejected as before, now with "Rig has no
 `=!`; write `x = !y` to make a write view of `y`". Any other `=!`
