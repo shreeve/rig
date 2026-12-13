@@ -86,7 +86,7 @@ test "string literal String default", '''
   j: Slot[4] = 1
   h = Here[Int]()
   if ?h.o as o
-    print(t[j].name, t[j].k, h.b.name, h.n, h.b.v)
+    print(o.name, t[j].k, h.b.name, h.n, h.b.v)
 
 test "string literal String default of another module", '''
   localhost localhost 80
@@ -178,7 +178,7 @@ fail "string literal keeps its type where a type parameter has two", "8:7: confl
   s = String("z")
   print(both(<s, "lit"))
 
-fail "string literal keeps its type where a type parameter is inferred", "5:15: type mismatch: expected `String`, got `Static`; `id` takes `T = Static` from argument 1; to pass `String` on to it, give it in brackets: `id[String](...)`"
+fail "string literal keeps its type where a type parameter is inferred", "5:13: type mismatch: expected `String`, got `Static`; `id` takes `T = Static` from argument 1; to pass `String` on to it, give it in brackets: `id[String](...)`"
   fun id[T](x: T) -> T
     x
 

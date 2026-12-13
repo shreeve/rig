@@ -1938,7 +1938,7 @@ pub const Checker = struct {
         if (!ok) {
             if (field and try self.emptyConstructorGap(value)) return;
             if (field) {
-                try self.errAt(value, "a default field value must be a literal, a module constant, a number type's limit, or an empty or literal constructor: `List()`, `String()`, `Cell(0)`, `[n of 0]`, or `T()` of an object whose every field has a default", .{});
+                try self.errAt(value, "a default field value must be a literal, a module constant, a number type's limit, or an empty or literal constructor: `List()`, `String()`, `String(\"…\")`, `Cell(0)`, `[n of 0]`, or `T()` of an object whose every field has a default", .{});
             } else try self.errAt(value, "a default parameter value must be a literal, a module constant, or a number type's limit", .{});
             return;
         }
