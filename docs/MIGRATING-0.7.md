@@ -263,6 +263,13 @@ ownership check, which runs after the types are clean, so its `Copy`
 comes in a later round of the loop. A parameter with bounds already
 gets the missing ones added in order, `[T: Copy + Num]`.
 
+A generic type a body makes at its type parameters, by a constructor
+(`Box(v: x)`) or named in an expression (`Wrap[T].mk()`), meets that
+type's bounds by the body's: with `obj Box[U: Print]`, `sub boxed[T](x:
+?T)` making `Box(v: x)` needs `[T: Print]` (fix-it `bounds.write`). 0.6
+did not check this even in a `pub` generic, so such a body may need a
+bound it did not.
+
 A method called on a `T` is called only through an API bound, so 0.6's
 per-instance method call is a `MANUAL` line (`bounds.method`): `` `fun
 total[T]` calls `area` on a `T`, which a generic does through a bound:
