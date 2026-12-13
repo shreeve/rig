@@ -1219,3 +1219,21 @@ fail "a std member with fields written bare after `?? return`", "`file.Error.not
     0
 
   print(look(".") catch -1)
+
+fail "a bare member of a std set with fields, where a value goes", "`.denied` is not a value of `Int`; to fail, name the error set: `file.Error.denied(path: ...)`"
+  use std.file
+
+  fun open_it() -> Int!file.Error
+    return .denied
+
+  print(open_it() catch -1)
+
+test "the form the hint names, its field given, checks and fails", "file.Error.denied(path: \"p\")"
+  use std.file
+
+  fun open_it() -> Int!file.Error
+    return file.Error.denied(path: String("p"))
+
+  _ = open_it() catch |e|
+    print(e)
+    0

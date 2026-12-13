@@ -96,7 +96,22 @@ pub fn errorChoices(self: *Checker, sets: []const TypeId, name: []const u8, memb
             if (i > 0) try out.appendSlice(a, ", ");
         } else if (i > 0) try out.print(a, "{s} {s} ", .{ if (sets.len > 2) "," else "", conj });
         const sp = try setSpelling(self, set);
-        if (members) try out.print(a, "`{s}.{s}`", .{ sp.text, name }) else try out.print(a, "`{s}`", .{sp.text});
+        if (members) {
+            // A member with fields is built naming them, those with no
+            // default (`reportBareMember`), as the written form says.
+            try out.print(a, "`{s}.{s}", .{ sp.text, name });
+            if (try sema.lookupVariant(self.ctx, set, name)) |v| if (v.payload.len > 0) {
+                try out.appendSlice(a, "(");
+                var n: usize = 0;
+                for (v.payload) |f| {
+                    if (f.is_method or f.is_variant or f.default != null) continue;
+                    try out.print(a, "{s}{s}: ...", .{ if (n > 0) ", " else "", f.name });
+                    n += 1;
+                }
+                try out.appendSlice(a, ")");
+            };
+            try out.appendSlice(a, "`");
+        } else try out.print(a, "`{s}`", .{sp.text});
         if (members) if (sp.import) |m| try out.print(a, " (import `{s}` to name it)", .{m});
     }
     return out.items;

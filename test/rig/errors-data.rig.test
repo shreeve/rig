@@ -1414,7 +1414,7 @@ fail "a short-form member with fields viewed where a view of a union or `error` 
   sub main()
     view(.bad(at: 1), .plain)
 
-fail "a short-form member with fields where a `T!` goes", "5:11: `.bad` is not a value of `Int`; to fail, name the error set: `Oops.bad`"
+fail "a short-form member with fields where a `T!` goes", "5:11: `.bad` is not a value of `Int`; to fail, name the error set: `Oops.bad(at: ...)`"
   error Oops
     bad(at: Int)
 
