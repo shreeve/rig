@@ -2396,9 +2396,10 @@ test "default array constant", "2 [1, 2, 3]"
   sub main()
     print(g(), S().a)
 
-fail "default field heap constructor", "4:19: a default field value must be a literal", "5:19: a default field value must be a literal", "6:15: a default field value must be a literal"
-  # A field default is evaluated where the field is, with no allocation:
-  # a constructor that allocates (a box or a shared handle) is not one.
+fail "default field heap constructor", "4:19: a default field value must be a literal", "5:19: a default field value must be a literal", errors: 2
+  # A field default is evaluated where the field is: a constructor that
+  # allocates a box or a shared handle is not one. A `String` of a
+  # literal is, made where each value is.
   obj S
     a: ^List[Int] = ^List[Int]()
     b: *List[Int] = *List[Int]()

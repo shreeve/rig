@@ -2900,9 +2900,11 @@ pub const TypeResolver = struct {
     /// the default in, as typecheck writes one in a statement
     /// (`Checker.checkRewritten`). Where a `String` goes (also in a
     /// `String?`), it is the `String` it makes, `String("…")`
-    /// (`ViewCheck.ownedString`); where a `U8` or a `[N]U8` goes, its byte
-    /// or bytes (`ViewCheck.byteString`). A literal that is no such byte
-    /// or bytes stays, for typecheck to report.
+    /// (`ViewCheck.ownedString`), which typecheck rejects as a
+    /// parameter's (`sema.madeDefault`); where a `U8` or a `[N]U8` goes,
+    /// its byte or the array of its bytes (`ViewCheck.byteString`), which
+    /// is then judged as any array default is. A literal that is no such
+    /// byte or bytes stays, for typecheck to report.
     fn literalDefault(self: *TypeResolver, d: Sexp, ty: TypeId) Error!void {
         const slot = &@constCast(d.items())[ir.slot(.default, .value)];
         const v = slot.*;

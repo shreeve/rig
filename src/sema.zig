@@ -12006,6 +12006,26 @@ pub const NominalDecl = struct {
     }
 };
 
+/// Whether default `d`, of a field or a parameter of type `ty`, is made
+/// as the program runs, so no Zig default can hold it: `String("…")`
+/// where a `String` (or a `String?`) goes, which a `String` default
+/// written as a literal is (`resolve.literalDefault`), or `T()` of an
+/// object a default of whose fields is. Emit makes such a field's where
+/// each value is made (`Facts.madeDefault`); a parameter's is rejected,
+/// as a call would make it before arguments that may leave.
+pub fn madeDefault(ctx: *const SemContext, d: Sexp, ty: TypeId) bool {
+    if (!d.isKind(.call)) return false;
+    const t = unwrapOptionals(ctx, ty);
+    if (t == ctx.types.string_id) return ir.Call.args(d).len > 0;
+    if (ir.Call.args(d).len != 0) return false;
+    const decl = nominalDecl(ctx, t) orelse return false;
+    for (decl.symbol().fields orelse &.{}) |f| {
+        if (f.is_method or f.is_variant) continue;
+        if (madeDefault(decl.ctx, f.default orelse continue, f.ty)) return true;
+    }
+    return false;
+}
+
 /// The declaration behind a (possibly viewed) nominal type, local or
 /// imported.
 pub fn nominalDecl(ctx: *const SemContext, ty_id: TypeId) ?NominalDecl {

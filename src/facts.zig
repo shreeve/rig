@@ -577,21 +577,10 @@ pub const Facts = struct {
         return out;
     }
 
-    /// Whether default `d`, of a field this module declares, is made as
-    /// the program runs, so a Zig default cannot hold it and each value
-    /// makes its own where it is made: `String("…")`, which a `String`
-    /// default written as a literal is (`resolve.literalDefault`), or
-    /// `T()` of an object with such a default.
-    pub fn madeDefault(f: Facts, d: Sexp) bool {
-        if (!d.isKind(.call)) return false;
-        if (f.node(.stringCall, d) == .new) return ir.Call.args(d).len > 0;
-        if (ir.Call.args(d).len != 0) return false;
-        const n = f.nominalDecl(f.node(.typeOf, d) orelse return false) orelse return false;
-        for (n.symbol().fields orelse &.{}) |field| {
-            if (field.is_method or field.is_variant) continue;
-            if (n.facts.madeDefault(field.default orelse continue)) return true;
-        }
-        return false;
+    /// Whether default `d`, of a field of type `ty` this module
+    /// declares, is made as the program runs (`sema.madeDefault`).
+    pub fn madeDefault(f: Facts, d: Sexp, ty: TypeId) bool {
+        return sema.madeDefault(f.c(), d, ty);
     }
 
     pub fn nominalDecl(f: Facts, ty: TypeId) ?Nominal {

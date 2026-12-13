@@ -1515,6 +1515,16 @@ pub const Checker = struct {
                 ok = false;
                 break;
             };
+            // An option's default is filled in by each call, ahead of the
+            // arguments after it, so it is never one made as the program
+            // runs (`sema.madeDefault`), as a parameter's is not.
+            const home: *const SemContext = if (g.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+            for (g.fields) |f| if (f.default) |d| if (sema.madeDefault(home, d, f.ty)) {
+                try self.errAt(p, "group `{s}` of `{s}` is a `{s}`, whose field `{s}` has a default made as the program runs, which an option's default cannot be: an option's default is a literal or a constant, as a parameter's is", .{ gname, fname, g.name, f.name });
+                try self.noteGroupField(g, f);
+                ok = false;
+                break;
+            };
             count += g.fields.len;
             for (g.fields) |f| {
                 for (names.items) |n| {
@@ -1931,6 +1941,14 @@ pub const Checker = struct {
                 try self.errAt(value, "a default field value must be a literal, a module constant, a number type's limit, or an empty or literal constructor: `List()`, `String()`, `Cell(0)`, `[n of 0]`, or `T()` of an object whose every field has a default", .{});
             } else try self.errAt(value, "a default parameter value must be a literal, a module constant, or a number type's limit", .{});
             return;
+        }
+        // A parameter's default is filled in by each call, ahead of the
+        // arguments after it, which may leave the call: one made as the
+        // program runs, a `String`, would be left behind.
+        if (!field and sema.madeDefault(self.ctx, value, ty)) {
+            const args = ir.Call.args(value);
+            const shown = if (args.len == 1) try ViewCheck.plainText(self, args[0]) else "\"...\"";
+            return self.errAt(value, "a parameter's default is made each time a call fills it in, and a `String` would be made before the arguments after it: take a `?String`, which a literal views, `{s}: ?String = {s}`", .{ name, shown });
         }
         const saved_home = self.expect.cell_home;
         defer self.expect.cell_home = saved_home;

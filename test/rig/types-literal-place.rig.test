@@ -51,12 +51,11 @@ test "string literal String default", '''
   in t lab
   given in 5
   in 9
-  you1 hi2 in 2
+  in 2 box 7 none
 '''
-  # A `String` default written as a literal is made where each value
-  # is, a field's at each constructor that leaves it out (nested in
-  # another default, too) and in each slot of a table, a parameter's at
-  # each call.
+  # A field's `String` default written as a literal is made where each
+  # value is: at each constructor that leaves it out (nested in another
+  # default, too, and in a generic object), and in each slot of a table.
 
   obj Inner
     name: String = "in"
@@ -67,8 +66,14 @@ test "string literal String default", '''
     tag: String? = "t"
     label: String = "lab"
 
-  fun greet(name: String = "you", n: Int = 1) -> String
-    String(name, n)
+  obj Box[T]
+    v: T? = none
+    name: String = "box"
+
+  obj Here[T]
+    b: Box[T] = Box[T]()
+    o: Inner? = Inner()
+    n: Int = 7
 
   a = Outer()
   b = Outer(label: "given")
@@ -79,11 +84,13 @@ test "string literal String default", '''
   i = !t.push(Inner(k: 9))
   print(t[i].name, t[i].k)
   j: Slot[4] = 1
-  print(greet(), greet(name: "hi", n: 2), t[j].name, t[j].k)
+  h = Here[Int]()
+  if ?h.o as o
+    print(t[j].name, t[j].k, h.b.name, h.n, h.b.v)
 
 test "string literal String default of another module", '''
   localhost localhost 80
-  hi you
+  box 3
 '''
   use lib
 
@@ -91,7 +98,8 @@ test "string literal String default of another module", '''
     c = lib.Conf()
     w = lib.Wrap()
     print(c.host, w.conf.host, w.conf.port)
-    print(lib.greet())
+    k = lib.Keep[Int](v: 3)
+    print(k.name, k.v)
 
   file "lib.rig"
     pub obj Conf
@@ -101,8 +109,25 @@ test "string literal String default of another module", '''
     pub obj Wrap
       pub conf: Conf = Conf()
 
-    pub fun greet(name: String = "you") -> String
-      String("hi ", name)
+    pub obj Keep[T]
+      pub v: T
+      pub name: String = "box"
+
+fail "string default of a parameter", "1:26: a parameter's default is made each time a call fills it in, and a `String` would be made before the arguments after it: take a `?String`, which a literal views, `name: ?String = \"you\"`"
+  fun greet(name: String = "you", n: Int = 0) -> String
+    String(name, n)
+
+  print(greet())
+
+fail "string default of a group's field", "group `net` of `dial` is a `Net`, whose field `host` has a default made as the program runs"
+  obj Net
+    host: String = "localhost"
+    port: Int = 80
+
+  fun dial(..net: Net) -> Int
+    net.port
+
+  print(dial(port: 1))
 
 test "byte literal defaults", "120 120"
   # A string literal where a `U8` goes, as a default, is its byte.
@@ -143,18 +168,21 @@ test "number literal takes its place's type", '''
   !xs.push(1)
   print(f(), f(x: 2), xs, f(y: 1) + 3)
 
-fail "string literal keeps its type where a type parameter has two", "11:7: conflicting types for `T` in the call to `both`: `String` (argument 1) and `Static` (argument 2); make the literal a `String`, `String(\"lit\")`", "12:15: type mismatch: expected `String`, got `Static`; `id` takes `T = Static` from argument 1; to pass `String` on to it, give it in brackets: `id[String](...)`"
+fail "string literal keeps its type where a type parameter has two", "8:7: conflicting types for `T` in the call to `both`: `String` (argument 1) and `Static` (argument 2); make the literal a `String`, `String(\"lit\")`"
   # A type parameter is no one type: the literal keeps its own, and the
   # error names the conversion.
 
   fun both[T](a: T, b: T) -> T
     a
 
+  s = String("z")
+  print(both(<s, "lit"))
+
+fail "string literal keeps its type where a type parameter is inferred", "5:15: type mismatch: expected `String`, got `Static`; `id` takes `T = Static` from argument 1; to pass `String` on to it, give it in brackets: `id[String](...)`"
   fun id[T](x: T) -> T
     x
 
-  s = String("z")
-  print(both(<s, "lit"))
+  # `T` is the argument's type, `Static`, not the result's place's.
   t: String = id("a")
   print(t)
 

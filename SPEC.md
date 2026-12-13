@@ -2495,13 +2495,17 @@ field also takes it by position: `Meters(3.5)` is
 value, and a constructor may omit that field. Like a parameter default,
 it is a literal (a number, a string, `true` / `false`, `none`, or
 `.variant`) or a module constant, of this module or an imported one
-(`LIMIT`, `lib.LIMIT`, `U8.max`); a string literal where a `String` goes
-is the `String` it makes, `name: String = "ada"`, made each time the
-default is filled in ([String](#string)); a field's may also be an empty or
-literal constructor: `List()`, `List[T]()`, `String()`, `Cell(0)`, `[n of x]` with
+(`LIMIT`, `lib.LIMIT`, `U8.max`); a field's may also be an empty or
+literal constructor: `List()`, `List[T]()`, `String()`, `String("…")`
+(which a string literal where a `String` goes is, `name: String = "ada"`,
+[String](#string)), `Cell(0)`, `[n of x]` with
 a literal or constant `x`, or `T()` of an object whose every field has a
 default (`Bag()`, `lib.Bag()`, `Stack[Int]()`). Each value the
-constructor makes gets a fresh default, so no two share a `List`. An object with a `Cell` field lives
+constructor makes gets a fresh default, so no two share a `List`, and a
+`String` default is made for each value that leaves it out, in each slot
+of a table too. A parameter's default, and so a group's field's, is
+never a `String`, which each call would make before the arguments after
+it: a parameter that reads text takes a `?String`, which a literal views. An object with a `Cell` field lives
 only behind a shared handle, so it is made under `*`
 ([§10](#cell)).
 
@@ -11999,7 +12003,7 @@ A string literal where a `String` goes is the `String` it makes, as
 `String("…")` makes it: it allocates, as a template where a String goes
 does. A `String` goes where the place has that one type: a binding
 declared `String` (or `String?`), a field in a constructor or a field's
-default, an argument or a parameter's default, a returned value, an
+default ([Objects](#objects)), an argument, a returned value, an
 element, a field or element assigned, and the right of `??` after a
 `String?`. A number literal takes its place's type the same way
 (`w: Float = 2`). Where the place has more than one candidate, the

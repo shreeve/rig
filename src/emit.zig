@@ -1899,7 +1899,7 @@ pub const Emitter = struct {
             if (!self.nominal.?.word and self.facts.wordAlignedField(f.ty)) try self.w.writeAll(" align(4)");
             // A default made as the program runs is no Zig default: each
             // value's is made where the value is (`emitFieldInit`).
-            if (f.default) |d| if (!self.facts.madeDefault(d)) {
+            if (f.default) |d| if (!self.facts.madeDefault(d, f.ty)) {
                 try self.w.writeAll(" = ");
                 try self.emitDefault(self.facts, d, f.ty, true);
             };
@@ -1917,14 +1917,14 @@ pub const Emitter = struct {
         for (self.nominalFields()) |f| {
             if (f.is_method or f.is_variant) continue;
             const d = f.default orelse return;
-            if (self.facts.madeDefault(d)) any = true;
+            if (self.facts.madeDefault(d, f.ty)) any = true;
         }
         if (!any) return;
         try self.writeIndent(depth);
         try self.w.writeAll("pub fn " ++ runtime_names.decl(.made) ++ "() @This() {\n");
         try self.writeIndent(depth + 1);
         try self.w.writeAll("return .");
-        try self.emitFieldInit(&.{}, self.nominalFields(), self.facts);
+        try self.emitFieldInit(&.{}, self.nominalFields(), .{ .facts = self.facts, .this = true });
         try self.w.writeAll(";\n");
         try self.writeIndent(depth);
         try self.w.writeAll("}\n");
@@ -10460,10 +10460,10 @@ pub const Emitter = struct {
         if (e.isKind(.call) and ir.Call.args(e).len == 0) {
             // One whose fields' defaults are made as the program runs
             // makes them here.
-            if (decl.madeDefault(e)) if (decl.node(.typeOf, e)) |t| if (decl.nominalDecl(t)) |n| {
-                try self.w.writeAll(".");
-                return self.emitFieldInit(&.{}, n.symbol().fields orelse &.{}, n.facts);
-            };
+            // A field's made as the program runs is made by its
+            // constructor (`emitFieldInit`), and no parameter has one
+            // (`sema.madeDefault`).
+            if (decl.node(.typeOf, e)) |t| if (decl.madeDefault(e, t)) return self.unsupported(e, "a default made as the program runs, filled in by a call");
             return self.w.writeAll(".{}");
         }
         if (e.isKind(.array_fill)) {
@@ -10769,7 +10769,7 @@ pub const Emitter = struct {
         } else {
             try self.writeNominalName(sym_id);
         }
-        try self.emitFieldInit(ir.Call.args(call), self.facts.symbols.items[sym_id].fields orelse &.{}, self.facts);
+        try self.emitFieldInit(ir.Call.args(call), self.facts.symbols.items[sym_id].fields orelse &.{}, if (self.typeOf(call)) |t| self.declOf(t) else null);
     }
 
     /// The members of the object or enum type `ty` is declared as.
@@ -10791,7 +10791,7 @@ pub const Emitter = struct {
     /// A field the arguments leave out whose default is made as the
     /// program runs (`Facts.madeDefault`) is made here, as written in
     /// `decl`, the module that declares `fields`.
-    fn emitFieldInit(self: *Emitter, args: []const Sexp, fields: []const facts.Field, decl: ?Facts) Error!void {
+    fn emitFieldInit(self: *Emitter, args: []const Sexp, fields: []const facts.Field, decl: ?MadeIn) Error!void {
         var sole: ?facts.Field = null;
         for (fields) |f| {
             if (f.is_method or f.is_variant) continue;
@@ -10811,16 +10811,40 @@ pub const Emitter = struct {
             try self.emitStored(ir.Kwarg.value(a));
         }
         var n = args.len;
-        if (decl) |d| for (fields) |f| {
+        if (decl) |in| for (fields) |f| {
             if (f.is_method or f.is_variant) continue;
             const value = f.default orelse continue;
-            if (!d.madeDefault(value) or self.givenField(args, f.name, sole)) continue;
+            if (!in.facts.madeDefault(value, f.ty) or self.givenField(args, f.name, sole)) continue;
             try self.w.writeAll(if (n == 0) " " else ", ");
             n += 1;
             try self.w.print(".{f} = ", .{ident(f.name)});
-            try self.emitDefault(d, value, f.ty, true);
+            try self.emitMadeField(in, f, value);
         };
         try self.w.writeAll(if (n > 0) " }" else "}");
+    }
+
+    /// The value of field `f` whose default `value` is made as the
+    /// program runs, of the object `in` names: a `String` is made as
+    /// written, `rig.String.of(.{ "…" })`; an object by the maker its type
+    /// has (`emitMade`), named through the field's type, which the
+    /// default's own text may write with the type's parameters. A field
+    /// that is an optional packs it.
+    fn emitMadeField(self: *Emitter, in: MadeIn, f: facts.Field, value: Sexp) Error!void {
+        const field_ty = try self.fmt("@FieldType({s}, \"{s}\")", .{ if (in.this) "@This()" else try self.typeText(in.ty), f.name });
+        const opt = switch (in.facts.types.get(f.ty)) {
+            .optional => |inner| if (in.facts.types.get(inner) == .optional) return self.unsupported(value, "a default made as the program runs of an optional of an optional") else true,
+            else => false,
+        };
+        if (opt) try self.w.print(rt(.pack) ++ "({s}, ", .{field_ty});
+        if (value.isKind(.call) and ir.Call.args(value).len > 0) {
+            // Its lift to the optional is the pack written here.
+            const saved = self.making(value, .lift);
+            defer self.coercing = saved;
+            try self.emitDefault(in.facts, value, facts.type_invalid, true);
+        } else if (opt) {
+            try self.w.print(rt(.Payload) ++ "({s})." ++ runtime_names.decl(.made) ++ "()", .{field_ty});
+        } else try self.w.print("{s}." ++ runtime_names.decl(.made) ++ "()", .{field_ty});
+        if (opt) try self.w.writeAll(")");
     }
 
     /// Whether `args` give field `name`: by name, or as the one
@@ -10836,9 +10860,15 @@ pub const Emitter = struct {
         return false;
     }
 
-    /// The module that declares object type `ty`.
-    fn declOf(self: *Emitter, ty: TypeId) ?Facts {
-        return (self.facts.nominalDecl(ty) orelse return null).facts;
+    /// Where a constructor's fields made as the program runs are made
+    /// (`emitFieldInit`): the module that declares them, and the Zig type
+    /// of the value, `ty`, or the type being declared, `@This()`.
+    const MadeIn = struct { facts: Facts, ty: TypeId = facts.type_invalid, this: bool = false };
+
+    /// `MadeIn` of object type `ty`.
+    fn declOf(self: *Emitter, ty: TypeId) ?MadeIn {
+        const decl = self.facts.nominalDecl(ty) orelse return null;
+        return .{ .facts = decl.facts, .ty = ty };
     }
 
     /// A constructor of an object that names its none (`none id == 0`):
