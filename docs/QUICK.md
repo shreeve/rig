@@ -192,7 +192,8 @@ b`. `!` never negates. On an integer, `x.not()` flips every bit
 (`0.not() == -1`); `not x` is rejected. `x.count_ones()`,
 `x.leading_zeros()`, and `x.trailing_zeros()` count bits, `x.swap_bytes()` reverses bytes, and `x <<% n`
 shifts left, dropping the bits that fall off. `a +| b` and `a -| b`
-saturate, stopping at the type's limits.
+saturate, stopping at the type's limits. There is no `**`: `n.pow(k)`
+is an integer's exact power, and `math.pow(x, y)` a Float's.
 
 **Vectors.** `Simd[U8, 16]` holds 16 lanes, operated on together:
 `v + 1` and `v == q` work lane by lane, a comparison gives a mask
