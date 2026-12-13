@@ -101,6 +101,7 @@ script does about it.
 | An unused `use` | `use std.text`, where nothing in the file names `text` | the line is deleted (`use.unused`, exact) |
 | `=!` | `x =! e`, 0.6's fixed binding | `x = e` (`token.=!`, exact), below |
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
+| `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated; `math.pow(x, y)` of `F32`s, an `F32` | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.pow(Float(x), y)` (`math.pow.float`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
 | Loops: the index first | `for x, i in xs` | `for i, x in xs`, every two-name loop but a `zip`'s, once per file by the ledger (`loops`); `.enumerate()` that ends a `for` source and `?m.items()` in a `for` dropped (`loop.enumerate`, `loop.items`, exact); see [Loops](#loops) |
 
 An unused `use` is reported only once its module has no other error,
@@ -113,6 +114,29 @@ character inside an invalid escape (`"\<U+200B>"`) is `MANUAL`, as its
 escape would write a backslash. A raw line or paragraph separator
 (U+2028, U+2029) in a comment, which some sources hold from text pasted
 in, is `MANUAL` too: delete it, or write the comment again.
+
+### `math.pow` takes Floats; an integer's power is `n.pow(k)`
+
+`math.pow(base: Float, power: Float) -> Float` is a Float's power, with
+C's answers, and an integer literal is a Float there:
+`math.pow(2, -1)` is 0.5 (0.6 gave 0), and `math.pow(2, 10)` is
+`1024.0`. An integer's exact power is its own method, with no `use`:
+`n.pow(k)`, of `n`'s type, which panics on overflow and on a negative
+`k`.
+
+| 0.6 | 0.7 |
+|---|---|
+| `math.pow(n, k)` of Ints | `n.pow(k)`, or `math.pow(Float(n), Float(k))`: the error names both (a suggestion, `math.pow.int`) |
+| `math.pow(2, 10)`, an `Int` 1024 | `2.pow(10)`; `math.pow(2, 10)` still checks, and is the Float `1024.0` |
+| `n.pow(-1)`, or any constant negative power | rejected: `math.pow(Float(n), -1)` (a suggestion, `int.pow.negative`) |
+| `math.pow(x, y)` of `F32`s, an `F32` | `math.pow(Float(x), y)`, a Float; `F32(math.pow(Float(x), y))` for an `F32` (a suggestion, `math.pow.float`) |
+| `math.pow(n, k)` in a `[T: Num]` body | no generic power: an integer type's is `n.pow(k)`, a Float's `math.pow(x, y)`; a generic body takes the power as a parameter, or is written for the one type it serves |
+| `math.powf(x, y)` | `math.pow(x, y)`, exact; an argument not visibly a Float is written `Float(x)` |
+| `2 ** 3` | `2.pow(3)`, or `math.pow(x, y)` of floats (a suggestion, `token.**`) |
+
+`math.pow` of two integer literals still checks, so the script cannot
+find it: search for `pow(` with literal arguments where an `Int` was
+meant.
 
 ## `x =! e` is `x = e`
 

@@ -2700,6 +2700,10 @@ pub const ElemOp = enum {
     floor,
     ceil,
     trunc,
+    /// `n.pow(k)`: integer `n` to the power `k`, exact, by squaring
+    /// (`StdFormCheck.powCall`); `num` is self's type, the result's, and
+    /// `elem` the power's, an integer of any type.
+    pow,
     from_bits,
     wrap,
     from_int,
@@ -2754,7 +2758,7 @@ pub const ElemOp = enum {
     pub fn isBits(op: ElemOp) bool {
         return switch (op) {
             .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .fraction, .exponent => true,
-            .copy, .fill, .swap, .read, .write, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+            .copy, .fill, .swap, .read, .write, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
         };
     }
 
@@ -2773,15 +2777,15 @@ pub const ElemOp = enum {
     pub fn isSimd(op: ElemOp) bool {
         return switch (op) {
             .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag => true,
-            .copy, .fill, .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
+            .copy, .fill, .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => false,
         };
     }
 
     /// Whether the method is a number's own value (`numberCall`): `abs`,
-    /// `floor`, `ceil`, and `trunc`.
+    /// `floor`, `ceil`, `trunc`, and an integer's `pow`.
     pub fn isNumber(op: ElemOp) bool {
         return switch (op) {
-            .abs, .floor, .ceil, .trunc => true,
+            .abs, .floor, .ceil, .trunc, .pow => true,
             else => false,
         };
     }
@@ -5008,7 +5012,11 @@ pub const SemContext = struct {
             const last = self.span(rw.args[rw.args.len - 1]);
             fill.args = diag.textBetween(self.source, first.start, last.end);
             fill.arg0 = diag.textOf(self.source, first);
-            if (rw.args.len > 1) fill.arg1 = diag.textOf(self.source, self.span(rw.args[1]));
+            fill.float0 = try self.asFloat(rw.args[0], fill.arg0);
+            if (rw.args.len > 1) {
+                fill.arg1 = diag.textOf(self.source, self.span(rw.args[1]));
+                fill.float1 = try self.asFloat(rw.args[1], fill.arg1);
+            }
         }
         const a = self.arena.allocator();
         if (fixits.tail(row.new)) |t| return .{ .start = rw.name, .end = whole.end, .text = try fixits.render(a, t, row, fill) };
@@ -5060,6 +5068,23 @@ pub const SemContext = struct {
         const c = rig.hiddenChar(self.source, pos) orelse return null;
         const n = std.unicode.utf8CodepointSequenceLength(c) catch return null;
         return .{ .start = pos, .end = pos + n, .text = try escapeOf(self.arena.allocator(), c) };
+    }
+
+    /// Argument `arg`, written `text`, where a Float goes: as written
+    /// when it is a number literal, negated or not, or a `Float(...)`,
+    /// which is one visibly, and in `Float(...)` otherwise.
+    fn asFloat(self: *SemContext, arg: Sexp, text: []const u8) std.mem.Allocator.Error![]const u8 {
+        var e = arg;
+        if (e.isKind(.neg)) e = ir.Neg.operand(e);
+        if (e == .src) {
+            const t = diag.textOf(self.source, self.span(e));
+            if (t.len > 0 and std.ascii.isDigit(t[0])) return text;
+        }
+        if (arg.isKind(.call)) {
+            const callee = ir.Call.callee(arg);
+            if (callee == .src and std.mem.eql(u8, diag.textOf(self.source, self.span(callee)), "Float")) return text;
+        }
+        return std.mem.concat(self.arena.allocator(), u8, &.{ "Float(", text, ")" });
     }
 
     /// The edit that adds `use` of module `row.new` to the file `pos` is
@@ -15736,8 +15761,8 @@ pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []c
         },
         .u8, .int, .float => {
             const e = op orelse return false;
-            if (o == .float and (e == .bits or e.isNumber() or e.isFloat())) return true;
-            return e.isBits() or e.isTypeFn() or (o == .int and e == .abs);
+            if (o == .float and (e == .bits or (e.isNumber() and e != .pow) or e.isFloat())) return true;
+            return e.isBits() or e.isTypeFn() or (o == .int and e == .abs) or (o != .float and e == .pow);
         },
     }
 }

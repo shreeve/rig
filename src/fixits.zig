@@ -223,6 +223,11 @@ pub const Fill = struct {
     args: []const u8 = "",
     arg0: []const u8 = "",
     arg1: []const u8 = "",
+    /// Each argument where a Float goes: as written when it is a
+    /// number literal, negated or not, or a `Float(...)`, and in
+    /// `Float(...)` otherwise.
+    float0: []const u8 = "",
+    float1: []const u8 = "",
 };
 
 /// `row.says` with its placeholders filled in.
@@ -239,7 +244,7 @@ pub fn render(a: std.mem.Allocator, template: []const u8, row: *const Row, fill:
     while (i < template.len) {
         if (template[i] == '{') if (std.mem.findScalarPos(u8, template, i, '}')) |close| {
             const name = template[i + 1 .. close];
-            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else if (std.mem.eql(u8, name, "args")) fill.args else if (std.mem.eql(u8, name, "arg0")) fill.arg0 else if (std.mem.eql(u8, name, "arg1")) fill.arg1 else null;
+            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else if (std.mem.eql(u8, name, "args")) fill.args else if (std.mem.eql(u8, name, "arg0")) fill.arg0 else if (std.mem.eql(u8, name, "arg1")) fill.arg1 else if (std.mem.eql(u8, name, "float0")) fill.float0 else if (std.mem.eql(u8, name, "float1")) fill.float1 else null;
             if (value) |v| {
                 // `String({self})` of a self written in parentheses,
                 // `(<q)`, takes it without them: `String(<q)`.
@@ -281,12 +286,13 @@ pub fn withoutParens(text: []const u8) []const u8 {
     return text[1 .. text.len - 1];
 }
 
-/// How many arguments a rewrite's template takes: `{arg1}` two,
-/// `{arg0}` one, `{args}` one or more, and none of them none. A site
-/// whose call has another count gives the row's fix as a suggestion.
+/// How many arguments a rewrite's template takes: `{arg1}` or
+/// `{float1}` two, `{arg0}` or `{float0}` one, `{args}` one or more, and
+/// none of them none. A site whose call has another count gives the
+/// row's fix as a suggestion.
 pub fn arity(template: []const u8) struct { min: usize, max: usize } {
-    if (std.mem.find(u8, template, "{arg1}") != null) return .{ .min = 2, .max = 2 };
-    if (std.mem.find(u8, template, "{arg0}") != null) return .{ .min = 1, .max = 1 };
+    if (std.mem.find(u8, template, "{arg1}") != null or std.mem.find(u8, template, "{float1}") != null) return .{ .min = 2, .max = 2 };
+    if (std.mem.find(u8, template, "{arg0}") != null or std.mem.find(u8, template, "{float0}") != null) return .{ .min = 1, .max = 1 };
     if (std.mem.find(u8, template, "{args}") != null) return .{ .min = 1, .max = std.math.maxInt(usize) };
     return .{ .min = 0, .max = 0 };
 }
@@ -329,7 +335,7 @@ comptime {
             .rename => if (r.site != .token and !isIdent(r.new)) @compileError("exact fix-it row `" ++ r.id ++ "` renames to no identifier"),
             .rewrite => {
                 if (r.new.len == 0) @compileError("rewrite fix-it row `" ++ r.id ++ "` has no template");
-                if (strayPlaceholder(r.new, &.{ "self", "args", "arg0", "arg1" })) |name| @compileError("rewrite fix-it row `" ++ r.id ++ "` names `{" ++ name ++ "}`, which no rewrite fills in");
+                if (strayPlaceholder(r.new, &.{ "self", "args", "arg0", "arg1", "float0", "float1" })) |name| @compileError("rewrite fix-it row `" ++ r.id ++ "` names `{" ++ name ++ "}`, which no rewrite fills in");
                 if (tail(r.new) != null and r.binds != .postfix) @compileError("rewrite fix-it row `" ++ r.id ++ "` keeps its self, so its template is a member's and binds as one");
             },
             .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
@@ -494,10 +500,9 @@ pub const rows = [_]Row{
     exact("HashMap.put_new", .member, "std.prelude", "HashMap", "put_new", "put_if_absent", "; it is `put_if_absent(k, v)`"),
     exact("shared.Map.put_new", .member, "std.shared", "Map", "put_new", "put_if_absent", "; it is `put_if_absent(k, v)`"),
     // std.math
-    // `powf` took two Floats, so `math.powf(2, -1)` was 0.5; `pow` keeps
-    // the Ints, and `math.pow(2, -1)` is 0, so each argument is made a
-    // Float.
-    rewrite("math.powf", .member, "std.math", "", "powf", "{self}.pow(Float({arg0}), Float({arg1}))", .postfix, "; `{alias}.pow` takes floats too: `{alias}.pow(Float(x), Float(y))`"),
+    // `powf` took two Floats, as `pow` does: a literal stays as written,
+    // and any other argument, a Float already, is made one visibly.
+    rewrite("math.powf", .member, "std.math", "", "powf", "{self}.pow({float0}, {float1})", .postfix, "; it is `{alias}.pow(x, y)`, which takes Floats"),
     suggest("math.max", .member, "std.math", "", "max", "; `max` is built in, with no `use`: `max(a, b)`"),
     suggest("math.min", .member, "std.math", "", "min", "; `min` is built in, with no `use`: `min(a, b)`"),
     suggest("math.clamp", .member, "std.math", "", "clamp", "; `clamp` is built in, with no `use`: `clamp(x, lo, hi)`"),
@@ -508,6 +513,12 @@ pub const rows = [_]Row{
     suggest("math.ceil", .member, "std.math", "", "ceil", "; it is a method of the float, with no `use`: `x.ceil()`"),
     suggest("math.trunc", .member, "std.math", "", "trunc", "; it is a method of the float, with no `use`: `x.trunc()`"),
     exact("math.ln", .member, "std.math", "", "ln", "log", "; it is `math.log(x)`"),
+    // `math.pow` takes Floats, and an Int or an `F32` is not one unseen
+    // (`StdFormCheck.mathPowInts`); an integer's `pow` of a negative
+    // constant has no integer answer (`StdFormCheck.powCall`).
+    .{ .id = "math.pow.int", .kind = .suggestion, .site = .computed, .says = "; an integer's exact power is `n.pow(k)`, and a Float power `math.pow(Float(n), Float(k))`" },
+    .{ .id = "int.pow.negative", .kind = .suggestion, .site = .computed, .says = "; a negative power gives a fraction, a Float: `math.pow(Float(n), -1)`" },
+    .{ .id = "math.pow.float", .kind = .suggestion, .site = .computed, .says = "; `math.pow` takes Floats, and an `F32` is made one as written: `math.pow(Float(x), y)`" },
     // std.bigint
     suggest("bigint.BigInt.compare", .member, "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`"),
     suggest("bigint.BigInt.equals", .member, "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`"),
@@ -592,7 +603,7 @@ pub const rows = [_]Row{
     exact("token.&&", .token, "", "", "&&", "and", "`&&` is not a Rig operator; use `and`"),
     exact("token.||", .token, "", "", "||", "or", "`||` is not a Rig operator; use `or`, or `??` for an optional's fallback"),
     .{ .id = "token.||.fallback", .kind = .suggestion, .site = .computed, .says = "`||` is not a Rig operator; a fallback value for an optional is written with `??`: `x ?? 0`" },
-    suggest("token.**", .token, "", "", "**", "`**` is not a Rig operator"),
+    suggest("token.**", .token, "", "", "**", "`**` is not a Rig operator; an integer's exact power is `n.pow(k)`, and a Float's `math.pow(x, y)`"),
     suggest("token.++", .token, "", "", "++", "Rig has no `++`; write `x += 1`"),
     suggest("token.--", .token, "", "", "--", "Rig has no `--`; write `x -= 1`"),
     suggest("token.//", .token, "", "", "//", "comments start with `#`; Rig has no `//` or `/* */` comments"),
@@ -659,9 +670,9 @@ test "a rewrite's template is filled in from the node it writes again" {
     const powf = member("std.math", "", "powf").?;
     try std.testing.expectEqual(.rewrite, powf.shape);
     try std.testing.expectEqual(2, arity(powf.new).min);
-    const p = try render(a, tail(powf.new).?, powf, .{ .arg0 = "2", .arg1 = "-1" });
+    const p = try render(a, tail(powf.new).?, powf, .{ .float0 = "Float(x)", .float1 = "-1" });
     defer a.free(p);
-    try std.testing.expectEqualStrings("pow(Float(2), Float(-1))", p);
+    try std.testing.expectEqualStrings("pow(Float(x), -1)", p);
     const prepend = comptime byId("habit.prepend");
     try std.testing.expectEqual(1, arity(prepend.new).min);
     try std.testing.expectEqual(std.math.maxInt(usize), arity(prepend.new).max);

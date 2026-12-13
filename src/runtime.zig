@@ -4992,6 +4992,26 @@ pub inline fn abs(x: anytype) @TypeOf(x) {
     return if (v < 0) -v else v;
 }
 
+/// `n.pow(k)`: `base` to the power `power`, exact, by squaring, whose
+/// `*` panics on overflow as Rig's does; a negative `power`, which has
+/// no integer answer, panics. A power of constants never gets here: the
+/// checker computes it, and rejects one that overflows or a negative
+/// power at compile time, as it does constant `*` (`StdFormCheck.powCall`).
+pub fn powInt(base: anytype, power: anytype) @TypeOf(base) {
+    if (comptime @typeInfo(@TypeOf(power)).int.signedness == .signed) {
+        if (power < 0) @panic("pow: the power is negative; `math.pow(Float(n), Float(k))` gives the fraction");
+    }
+    var result: @TypeOf(base) = 1;
+    var b = base;
+    var e = power;
+    while (e > 0) {
+        if (e & 1 == 1) result *= b;
+        e >>= 1;
+        if (e > 0) b *= b;
+    }
+    return result;
+}
+
 /// `x.fraction()`: the fraction of `frexp`, in [0.5, 1) in magnitude.
 pub fn frexpFraction(x: anytype) @TypeOf(x) {
     return std.math.frexp(x).significand;
