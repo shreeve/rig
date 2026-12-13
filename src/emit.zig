@@ -10458,11 +10458,10 @@ pub const Emitter = struct {
         // value its fields' defaults make, and `[n of x]` the array of `x`,
         // each as the parameter's type takes it.
         if (e.isKind(.call) and ir.Call.args(e).len == 0) {
-            // One whose fields' defaults are made as the program runs
-            // makes them here.
-            // A field's made as the program runs is made by its
-            // constructor (`emitFieldInit`), and no parameter has one
-            // (`sema.madeDefault`).
+            // A default made as the program runs (`made_defaults`) is a
+            // field's, made by its constructor (`emitFieldInit`): the
+            // checker rejects one as a parameter's or an option's, so
+            // none reaches here.
             if (decl.madeDefault(e)) return self.unsupported(e, "a default made as the program runs, filled in by a call");
             return self.w.writeAll(".{}");
         }

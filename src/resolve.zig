@@ -2919,10 +2919,9 @@ pub const TypeResolver = struct {
     /// (`Checker.checkRewritten`). Where a `String` goes (also in a
     /// `String?`), it is the `String` it makes, `String("…")`
     /// (`ViewCheck.ownedString`), which typecheck rejects as a
-    /// parameter's (`sema.madeDefault`); where a `U8` or a `[N]U8` goes,
-    /// its byte or the array of its bytes (`ViewCheck.byteString`), which
-    /// is then judged as any array default is. A literal that is no such
-    /// byte or bytes stays, for typecheck to report.
+    /// parameter's (`sema.madeDefault`); where a `U8` goes, its byte
+    /// (`ViewCheck.byteString`). A literal that is no such byte stays, for
+    /// typecheck to report (where a `[N]U8` goes, `checkDefaultValue`).
     fn literalDefault(self: *TypeResolver, d: Sexp, ty: TypeId) Error!void {
         const slot = &@constCast(d.items())[ir.slot(.default, .value)];
         const v = slot.*;
@@ -2935,13 +2934,10 @@ pub const TypeResolver = struct {
             else => break,
         };
         if (target == self.ctx.types.string_id) return p.ownedStrings(slot, &.{v.src.pos});
-        const len: ?u64 = switch (self.ctx.types.get(target)) {
-            .array => |a| if (CompatCheck.isU8(self.ctx, a.elem)) (sema.arrayLen(self.ctx, a) orelse return) else return,
-            else => if (CompatCheck.isU8(self.ctx, target)) null else return,
-        };
+        if (!CompatCheck.isU8(self.ctx, target)) return;
         const bytes = CompatCheck.textLiteralBytes(self.ctx.arena.allocator(), identAt(self.ctx.source, v).?) orelse return;
-        if (bytes.len != len orelse 1) return;
-        try p.byteLiterals(slot, &.{.{ .pos = v.src.pos, .bytes = bytes, .array = len != null }});
+        if (bytes.len != 1) return;
+        try p.byteLiterals(slot, &.{.{ .pos = v.src.pos, .bytes = bytes, .array = false }});
     }
 
     /// The parameters that take a duration form (`sema.duration`):

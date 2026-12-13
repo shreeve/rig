@@ -199,3 +199,34 @@ fail "local fixed at its first binding", "5:5: type mismatch: expected `Static`,
   print(x)
   x = String("b")
   print(x)
+
+fail "string literal of a String module constant", "3:16: a `String` is made as the program runs, which a module constant, known at compile time, is not: write `NAME = \"x\"`, a `Static`, or `NAME: ?String = \"x\"` to view it"
+  # A module constant is known at compile time; a `String` is made as the
+  # program runs, so the literal stays the constant's own text.
+  NAME: String = "x"
+
+  sub main()
+    print(NAME)
+
+fail "byte array default written as text", "5:14: a field's default is no array written out, so `\"abc\"` is no `[3]U8` default: give `a` its bytes where the value is made", "7:18: a parameter's default is no array written out, so `\"abc\"` is no `[3]U8` default: give `a` its bytes where the value is made", errors: 2
+  # A default is no array but `[n of x]`, so text where a `[N]U8` goes is
+  # no default; a `U8`'s is its byte.
+
+  obj B
+    a: [3]U8 = "abc"
+
+  fun f(a: [3]U8 = "abc") -> U8
+    a[0]
+
+  sub main()
+    print(B().a[0], f())
+
+fail "string literal elements of a viewed array", "8:8: type mismatch: expected `![]String`, got `![2]Static`; a literal element is a `String` where the array goes, not inside a view of it: write each one `String(\"a\")`"
+  # A literal element of an array is a `String` where the array goes as a
+  # `[]String`; inside a view, `![...]`, it keeps its own type.
+
+  sub fill(xs: ![]String)
+    !xs[0].add("!")
+
+  sub main()
+    fill(!["a", "b"])

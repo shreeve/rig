@@ -988,6 +988,14 @@ pub const Checker = struct {
         // module constant's whole value: it is a Zig `var` (`emitConst`),
         // and an array or a branch holding one would be known to Zig.
         const vector = value.isKind(.call) and self.isVectorMade(value) and self.isConstExpr(ir.Call.args(value)[0]);
+        // A literal where a `String` goes is one made as the program runs
+        // (`String("x")`), which no constant is: the constant keeps the
+        // literal's own text, or views it.
+        if (self.isLiteralString(value) and self.ctx.typeOf(target) == self.t().string_id) {
+            const lit = self.text(ir.Call.args(value)[0]);
+            const name = self.text(target);
+            return self.errAt(value, "a `String` is made as the program runs, which a module constant, known at compile time, is not: write `{s} = {s}`, a `Static`, or `{s}: ?String = {s}` to view it", .{ name, lit, name, lit });
+        }
         if (!vector and !self.isConstExpr(value)) {
             try self.errAt(value, "a module-level constant needs a value known at compile time: a literal, `.variant`, a constant, or operators, ternaries, and arrays over them, or a vector of them (`Simd[T, n](array)`, `Simd[T, n].splat(x)`)", .{});
             return;
@@ -1529,7 +1537,7 @@ pub const Checker = struct {
             // runs (`sema.madeDefault`), as a parameter's is not.
             const home: *const SemContext = if (g.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
             for (g.fields) |f| if (f.default) |d| if (sema.madeDefault(home, d, f.ty)) {
-                try self.errAt(p, "group `{s}` of `{s}` is a `{s}`, whose field `{s}` has a default made as the program runs, which an option's default cannot be: an option's default is a literal or a constant, as a parameter's is", .{ gname, fname, g.name, f.name });
+                try self.errAt(p, "group `{s}` of `{s}` is {s} `{s}`, whose field `{s}` has a default made as the program runs, which an option's default cannot be: an option's default is a literal or a constant, as a parameter's is", .{ gname, fname, CompatCheck.article(g.name), g.name, f.name });
                 try self.noteGroupField(g, f);
                 ok = false;
                 break;
@@ -1943,6 +1951,14 @@ pub const Checker = struct {
         if (sema.tableElem(self.ctx, ty) != null) {
             return self.errAt(value, "a table is made as the program runs, so it is no {s}'s default: make it where the value is made, `{s}()` in a constructor or a function", .{ what, "Table" });
         }
+        // Text where a `[N]U8` goes is an array of bytes, which no default
+        // is but `[n of x]` (a `U8`'s is its byte, `resolve.literalDefault`).
+        if (value == .src and sema.isStringLiteralText(self.text(value))) switch (self.ctx.types.get(sema.unwrapOptionals(self.ctx, ty))) {
+            .array => |a| if (CompatCheck.isU8(self.ctx, a.elem)) {
+                return self.errAt(value, "a {s}'s default is no array written out, so `{s}` is no `{s}` default: give `{s}` its bytes where the value is made", .{ what, self.text(value), try self.tyName(ty), name });
+            },
+            else => {},
+        };
         const ok = CompatCheck.isDefaultLiteral(self.ctx.source, value) or self.isConstantDefault(value) or self.isLiteralString(value) or (field and try self.isConstructorDefault(value));
         if (!ok) {
             if (field and try self.emptyConstructorGap(value)) return;

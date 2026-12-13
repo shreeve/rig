@@ -2646,7 +2646,30 @@ pub fn mismatch(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error
     }
     const match_hint = if (self.ctx.types.get(expected) == .write_view) try PatternCheck.readMatchHint(self, place.sym) else "";
     if (match_hint.len > 0) return self.errAt(e, "type mismatch: expected `{s}`, got `{s}`{s}", .{ try self.tyName(expected), try self.tyName(actual), match_hint });
-    try self.errAt(e, "type mismatch: expected `{s}`, got {s}{s}{s}{s}{s}", .{ try self.tyName(expected), try gotText(self, e, actual), try FlowCheck.loopOrderHint(self, e, expected), staticHint(self, e, expected, actual), try ownerHint(self, e, expected, actual), try optionalHint(self, e, expected, actual) });
+    try self.errAt(e, "type mismatch: expected `{s}`, got {s}{s}{s}{s}{s}{s}", .{ try self.tyName(expected), try gotText(self, e, actual), try FlowCheck.loopOrderHint(self, e, expected), staticHint(self, e, expected, actual), try ownerHint(self, e, expected, actual), try optionalHint(self, e, expected, actual), try elementHint(self, e, expected, actual) });
+}
+
+/// Where a view of an array or a slice of `String` goes and a view of
+/// an array of literals is given, `!["a", "b"]`: a literal element is
+/// a `String` where the array itself goes (`ownedString`), not inside a
+/// view of it, so each is written as the `String` it makes.
+fn elementHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error![]const u8 {
+    const lit = CompatCheck.stripSigil(e);
+    if (CompatCheck.sameNode(lit, e) or !lit.isKind(.array)) return "";
+    const elems = ir.Array.elems(lit);
+    if (elems.len == 0 or elems[0] != .src or !sema.isStringLiteralText(self.text(elems[0]))) return "";
+    if (elemOf(self, sema.unwrapViews(self.ctx, expected)) != self.t().string_id) return "";
+    if (elemOf(self, sema.unwrapViews(self.ctx, actual)) != self.t().static_id) return "";
+    return self.ctx.arena.allocator().print("; a literal element is a `String` where the array goes, not inside a view of it: write each one `String({s})`", .{self.text(elems[0])});
+}
+
+/// The element type of an array or a slice `ty`; null for any other.
+fn elemOf(self: *Checker, ty: TypeId) ?TypeId {
+    return switch (self.ctx.types.get(ty)) {
+        .array => |a| a.elem,
+        .slice => |sl| sl.elem,
+        else => null,
+    };
 }
 
 /// What a mismatch got, `e` of type `actual`: its type, and for a
