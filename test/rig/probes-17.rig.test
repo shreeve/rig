@@ -1870,7 +1870,7 @@ fail "review-b4b-1-p02 write as push in body", "cannot use `v` while a write vie
   if !v[idx(?String("a"))] as t
     for _ in 0..64
       !v.push(String("zz"))
-    !t.add("x")
+    !t.append("x")
   print(v)
 
 fail "review-b4b-1-p03 match write push in arm", "cannot use `v` while a write view of it is still in use"
@@ -1888,7 +1888,7 @@ fail "review-b4b-1-p03 match write push in arm", "cannot use `v` while a write v
     .a(t) =>
       for _ in 0..64
         !v.push(E.b(n: 5))
-      !t.add("x")
+      !t.append("x")
     .b(n) => n += 1
   print(v.len)
 
@@ -1905,7 +1905,7 @@ fail "review-b4b-1-p04 match write push in arm notemp", "cannot use `v` while a 
     .a(t) =>
       for _ in 0..64
         !v.push(E.b(n: 5))
-      !t.add("x")
+      !t.append("x")
     .b(n) => n += 1
   print(v.len)
 
@@ -1984,7 +1984,7 @@ test "review-b4b-1-p09 while as push", "axxx 193"
   !v.push(String("a"))
   k = 0
   while !v[idx(?String("a"))] as t
-    !t.add("x")
+    !t.append("x")
     for _ in 0..64
       !v.push(String("zzzzzzzzzzzzzzzzzzz"))
     k += 1
@@ -2002,7 +2002,7 @@ fail "review-b4b-1-p10 while as push use after", "cannot use `v` while a write v
   while !v[idx(?String("a"))] as t
     for _ in 0..64
       !v.push(String("zzzzzzzzzzzzzzzzzzz"))
-    !t.add("x")
+    !t.append("x")
     k += 1
     break if k > 2
   print(v[0], v.len)
@@ -2023,7 +2023,7 @@ test "review-b4b-1-p12 wm value pos", '''
   r = match !v[i]
     .a(:n, :t) if k > 2 =>
       n += 1
-      !t.add("g")
+      !t.append("g")
       n
     .a(:n) => n
     .b => 0

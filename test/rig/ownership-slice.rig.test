@@ -29,7 +29,7 @@ fail "slice argument view", "23:1: cannot assign to `w[0]` while a read view of 
   m = keep(mk()[..])
   print(m)
   s = word(?t[1..])
-  !t.add("d")
+  !t.append("d")
   print(s)
 
   # oracle: main reject C4
@@ -112,12 +112,12 @@ fail "slice copy same root", "6:3: cannot change `a` while a read view of it is 
 
   sub halves()
     a = [1, 2, 3, 4]
-    !a[..2].copy(?a[2..])
+    !a[..2].copy_from(?a[2..])
 
   sub reslices()
     a = [1, 2, 3, 4]
     w = !a[..]
-    !w[..2].copy(?w[2..])
+    !w[..2].copy_from(?w[2..])
 
   halves()
 
@@ -284,7 +284,7 @@ test "slice of text view", release: true, '''
   sub write_param(t: !String)
     s = word(?t[1..])
     print(s)
-    !t.add("!")
+    !t.append("!")
     print(t, word(?t[..2]))
 
   t = String("hello")
@@ -299,7 +299,7 @@ test "slice of text view", release: true, '''
   w = !t
   x = word(?w[1..])
   print(x)
-  !w.add("?")
+  !w.append("?")
   print(t)
   write_param(!t)
 
@@ -328,14 +328,14 @@ test "slice of view bound first", release: true, '''
   sub f(a: !String, b: !String, c: Bool)
     s = keep((?a if c else ?b)[1..])
     print(s)
-    !a.add("x")
+    !a.append("x")
     print(a)
 
   h = H(t: String("hello"))
   w = get(!h)
   s = keep(?w[1..])
   print(s)
-  !h.t.add("x")
+  !h.t.append("x")
   print(h.t)
   x = String("hello")
   y = String("world")
@@ -379,7 +379,7 @@ fail "slice of write view text", "12:3: cannot change `t` while a read view of i
 
   sub param_add(t: !String)
     s = word(?t[1..])
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
   sub param_assign(t: !String)
@@ -391,7 +391,7 @@ fail "slice of write view text", "12:3: cannot change `t` while a read view of i
     t = String("hello")
     w = !t
     s = word(?w[1..])
-    !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
   sub shared_assign(h: !*String)
@@ -401,7 +401,7 @@ fail "slice of write view text", "12:3: cannot change `t` while a read view of i
 
   sub box_add(b: !^String)
     s = word(?b[1..])
-    !b.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !b.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
   sub box_assign(b: !^String)

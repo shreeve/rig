@@ -101,7 +101,7 @@ fun outer_done(o: ![8]U32, h: ?[8]U32) -> [32]U8
   compress(!o, blk[..], 0, 96, true)
   digest(o)
 
-# An incremental BLAKE2s hash: `add` bytes as they come, then `done`.
+# An incremental BLAKE2s hash: `update` with bytes as they come, then `finalize`.
 pub obj Hasher unique
   h: [8]U32 = H32
   t: U64 = 0
@@ -109,7 +109,7 @@ pub obj Hasher unique
   n: Int = 0
 
   # Adds `data` to what is hashed.
-  pub sub add(!@, data: []U8)
+  pub sub update(!@, data: []U8)
     return if data.len == 0
     at = 0
     room = 64 - @n
@@ -129,7 +129,7 @@ pub obj Hasher unique
     @n += data.len - at
 
   # The hash of everything added.
-  pub fun done(<@) -> [32]U8
+  pub fun finalize(<@) -> [32]U8
     h = @h
     last = @buf
     for i in @n..64
@@ -226,7 +226,7 @@ sub compress(h: ![8]U32, b: []U8, at: Int, t: U64, last: Bool)
   v[12] ^= U32.wrap(t)
   v[13] ^= U32.wrap(t >> 32)
   if last
-    v[14] = v[14].not()
+    v[14] = v[14].bit_not()
   round[0](!v, m)
   round[1](!v, m)
   round[2](!v, m)

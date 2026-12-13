@@ -44,7 +44,8 @@ pub obj Map[K: Hash, V]
   # How many entries the Map holds.
   pub ?len: Int = 0
 
-  # An empty Map, as `Map[K, V]()` is, with room for `capacity` entries.
+  # An empty Map with room for `capacity` entries, which a program
+  # writes as a type call, `Map[K, V](capacity: n)` (`CallCheck.makers`).
   pub fun new(capacity: Int = 0) -> Map[K, V]
     m = Map[K, V]()
     !m.reserve(capacity) if capacity > 0
@@ -56,7 +57,7 @@ pub obj Map[K: Hash, V]
     !@t.reserve(n)
 
   # Whether the Map holds the key `k`.
-  pub inline fun has(?@, k: ?K) -> Bool
+  pub inline fun contains(?@, k: ?K) -> Bool
     @t.find(k) != none
 
   # The value of the key `k`, viewed where the Map holds it, or `none`.
@@ -151,9 +152,9 @@ pub obj Map[K: Hash, V]
     !@t.retain(f)
     @len = @t.count()
 
-  # Take the entry of the key `k` out: its value is handed back, and its
+  # Remove the entry of the key `k`: its value is handed back, and its
   # key dropped. `none` when the Map has no such key.
-  pub inline fun take(!@, k: ?K) -> V?
+  pub inline fun remove(!@, k: ?K) -> V?
     v = !@t.take(k)
     @len = @t.count()
     v
@@ -167,7 +168,7 @@ pub obj Map[K: Hash, V]
   # key and its value, each viewed where the Map holds it, or `none` when
   # `i` is not below `len`. One step while no entry is gone; otherwise
   # it counts the live entries before it, 64 at a time.
-  pub fun at(?@, i: Int) -> (?K, ?V)? from @
+  pub fun entry_at(?@, i: Int) -> (?K, ?V)? from @
     return none if i < 0 or i >= @len
     j = @t.nth(i)
     return ?@t.key(j), ?@t.value(j)
@@ -206,7 +207,8 @@ pub obj Set[K: Hash]
   # How many keys the Set holds.
   pub ?len: Int = 0
 
-  # An empty Set, as `Set[K]()` is, with room for `capacity` keys.
+  # An empty Set with room for `capacity` keys, which a program writes
+  # as a type call, `Set[K](capacity: n)` (`CallCheck.makers`).
   pub fun new(capacity: Int = 0) -> Set[K]
     s = Set[K]()
     !s.reserve(capacity) if capacity > 0
@@ -218,7 +220,7 @@ pub obj Set[K: Hash]
     !@t.reserve(n)
 
   # Whether the Set holds the key `k`.
-  pub inline fun has(?@, k: ?K) -> Bool
+  pub inline fun contains(?@, k: ?K) -> Bool
     @t.find(k) != none
 
   # Add the key `k`: true when it is new; otherwise `k` is dropped.
@@ -227,12 +229,11 @@ pub obj Set[K: Hash]
     @len += 1 if added
     added
 
-  # Take the key `k` out and hand it back, or `none` when the Set has
-  # no such key.
-  pub inline fun take(!@, k: ?K) -> K?
+  # Remove the key `k`, dropping it: true when the Set held it.
+  pub inline fun remove(!@, k: ?K) -> Bool
     key = !@t.take(k)
     @len = @t.count()
-    key
+    key != none
 
   # Keep the keys for which `f` is true, in order; a key it rejects is
   # dropped then. The keys keep the memory the Set has.
@@ -348,7 +349,7 @@ pub obj HashMap[K: Hash, V]
     !@t.reserve(n)
 
   # Whether the HashMap holds the key `k`.
-  pub inline fun has(?@, k: ?K) -> Bool
+  pub inline fun contains(?@, k: ?K) -> Bool
     @t.find(k) != none
 
   # The value of the key `k`, viewed where the HashMap holds it, or
@@ -437,9 +438,9 @@ pub obj HashMap[K: Hash, V]
     !@t.retain(f)
     @len = @t.count()
 
-  # Take the entry of the key `k` out: its value is handed back, and its
+  # Remove the entry of the key `k`: its value is handed back, and its
   # key dropped. `none` when the HashMap has no such key.
-  pub inline fun take(!@, k: ?K) -> V?
+  pub inline fun remove(!@, k: ?K) -> V?
     v = !@t.take(k)
     @len = @t.count()
     v
@@ -489,7 +490,7 @@ pub obj HashSet[K: Hash]
     !@t.reserve(n)
 
   # Whether the HashSet holds the key `k`.
-  pub inline fun has(?@, k: ?K) -> Bool
+  pub inline fun contains(?@, k: ?K) -> Bool
     @t.find(k) != none
 
   # Add the key `k`: true when it is new; otherwise `k` is dropped.
@@ -498,12 +499,11 @@ pub obj HashSet[K: Hash]
     @len += 1 if added
     added
 
-  # Take the key `k` out and hand it back, or `none` when the HashSet
-  # has no such key.
-  pub inline fun take(!@, k: ?K) -> K?
+  # Remove the key `k`, dropping it: true when the HashSet held it.
+  pub inline fun remove(!@, k: ?K) -> Bool
     key = !@t.take(k)
     @len = @t.count()
-    key
+    key != none
 
   # Keep the keys for which `f` is true; a key it rejects is dropped
   # then. The keys keep the memory the HashSet has.
@@ -633,6 +633,25 @@ pub fun String.trim_end(?@) -> ?String
     n -= 1
   @[..n]
 
+# The text after `prefix`, removed once, or the text unchanged when it
+# does not start with `prefix`.
+pub fun String.trim_prefix(?@, prefix: ?String) -> ?String from @
+  @[prefix.len..] if @starts_with(prefix) else @
+
+# The text before `suffix`, removed once, or the text unchanged when it
+# does not end with `suffix`.
+pub fun String.trim_suffix(?@, suffix: ?String) -> ?String from @
+  @[..@len - suffix.len] if @ends_with(suffix) else @
+
+# The parts of the text before and after the first `sep`, two results,
+# or `none` when it holds no `sep`: `if s.split_once("=") as k, v`. Both
+# view the text. Panics when `sep` is empty.
+pub fun String.split_once(?@, sep: ?String) -> (?String, ?String)? from @
+  if sep.len == 0
+    panic("split_once: the separator is empty")
+  i = find(@, sep) ?? return none
+  return @[..i], @[i + sep.len..]
+
 # The parts of the text between the occurrences of `sep`, left to right:
 # one more than the occurrences, some of which may be empty. Panics when
 # `sep` is empty.
@@ -668,9 +687,9 @@ pub fun String.replace(?@, old: ?String, new: ?String) -> String
   !out.reserve(size)
   i = 0
   while find(@[i..], old) as at
-    !out.add(@[i..i + at], new)
+    !out.append(@[i..i + at], new)
     i += at + old.len
-  !out.add(@[i..])
+  !out.append(@[i..])
   out
 
 # The text with its first occurrence of `old` replaced by `new`, as a
@@ -680,10 +699,10 @@ pub fun String.replace_first(?@, old: ?String, new: ?String) -> String
   out = String()
   if find(@, old) as at
     !out.reserve(@len - old.len + new.len)
-    !out.add(@[..at], new, @[at + old.len..])
+    !out.append(@[..at], new, @[at + old.len..])
   else
     !out.reserve(@len)
-    !out.add(@)
+    !out.append(@)
   out
 
 # The chars of the text, each a `?String` viewing its bytes in the text.
@@ -846,6 +865,41 @@ pub fun U8.ascii_upper(?@) -> U8
 pub fun U8.ascii_lower(?@) -> U8
   @ + 32 if @ >= 65 and @ <= 90 else @
 
+# ---- Numbers from text ---------------------------------------------------
+
+# Why a parse failed: the text is not a number as written, or it is one
+# too large for its type.
+pub open error ParseError
+  invalid
+  range
+
+# `s` as an `Int` in base `base`, 2 to 36 (10 by default): an optional
+# sign, `+` or `-`, then one or more digits, letters `a` to `z` in
+# either case standing for 10 to 35, and nothing else: no prefix such as
+# `0x`, and no `_`. Fails with `ParseError.invalid` when `s` is not
+# written so, and `ParseError.range` when its value is not an `Int`.
+# Panics when `base` is not between 2 and 36.
+pub fun Int.parse(s: ?String, base: Int = 10) -> Int!ParseError
+  if base < 2 or base > 36
+    panic("Int.parse: the base is not between 2 and 36")
+  parse_radix(s, base)!
+
+# `s` as a `Float`: an optional sign, then digits with an optional `.`
+# and fraction (one side of the `.` may be empty) and an optional
+# exponent (`e` or `E`, an optional sign, and digits), or `inf`,
+# `infinity`, or `nan` in any case. The nearest Float to the value;
+# fails with `ParseError.invalid` when `s` is not written so, and
+# `ParseError.range` when its magnitude is beyond `Float.max`.
+pub fun Float.parse(s: ?String) -> Float!ParseError
+  parse_float(s)!
+
+# `true` for "true" and `false` for "false"; fails with
+# `ParseError.invalid` for any other text.
+pub fun Bool.parse(s: ?String) -> Bool!ParseError
+  return true if s == "true"
+  return false if s == "false"
+  return ParseError.invalid
+
 # ---- Lists ---------------------------------------------------------------
 #
 # The methods of a List that std writes in Rig, each of which a fixed
@@ -971,8 +1025,8 @@ pub inline sub List[T].sort_by[K: Ord](!@, key: ?fun(?T) -> K)
 pub fun List[T: Print].join(?@, sep: ?String) -> String
   out = String()
   for i in 0..@len
-    !out.add(sep) if i > 0
-    !out.add(@[i])
+    !out.append(sep) if i > 0
+    !out.append(@[i])
   out
 
 # ---- Sorting -------------------------------------------------------------
@@ -1409,11 +1463,11 @@ sub append_multi(out: !String, r: Int)
 fun replace_runes(s: ?String, new: ?String) -> String
   out = String()
   !out.reserve(s.len + (rune_count(s) + 1) * new.len)
-  !out.add(new)
+  !out.append(new)
   i = 0
   while i < s.len
     n = rune_size(s, i)
-    !out.add(s[i..i + n], new)
+    !out.append(s[i..i + n], new)
     i += n
   out
 
@@ -1427,6 +1481,10 @@ extern zig "text.zig"
   # How many times `pat` occurs in `s`, counting from the left without
   # overlaps.
   fun count(s: ?String, pat: ?String) -> Int
+  # `s` as an `Int` in base `base`, 2 to 36: see `Int.parse`.
+  fun parse_radix(s: ?String, base: Int) -> Int!ParseError
+  # `s` as a `Float`: see `Float.parse`.
+  fun parse_float(s: ?String) -> Float!ParseError
 
 extern zig "char.zig"
   # How many chars `s` holds.

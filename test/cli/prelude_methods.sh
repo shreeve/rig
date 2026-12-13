@@ -21,7 +21,7 @@ pub fun String.first_word(?@) -> ?String
   @[0..i]
 
 pub sub String.bang(!@)
-  !@add("!")
+  !@append("!")
 
 fun String.secret(?@) -> Int
   @len
@@ -51,8 +51,8 @@ pub sub List[T: Ord].sort2(!@)
 pub fun List[T: Print].join2(?@, sep: ?String) -> String
   out = String()
   for i in 0..@len
-    !out.add(sep) if i > 0
-    !out.add(@[i])
+    !out.append(sep) if i > 0
+    !out.append(@[i])
   out
 
 pub fun List[T].take_all(<@) -> Int

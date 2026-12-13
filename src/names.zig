@@ -56,7 +56,7 @@ pub const Name = enum {
     ErasedWrite, ErrData, ErrorGlueOps, errorShown, ErrorValue, ErrSlot,
     eval_quota, exitStatus, expectShim, fail, failMain, failMainReported,
     failSlot, failValue, failWith, fill, finish, fixedText, floatClamp,
-    floatMax, floatMin, FnRef, fold, frexpExponent, frexpFraction,
+    FnRef, fold, frexpExponent, frexpFraction,
     Frozen, frozen, hash, Hasher, httpServe, indexBelow, InlineList, isError,
     isErrorDiscard, isNone, isolateInto, isVariant, isVariantDiscard, IterItem,
     keep, lag, lane, lenOf, lookup, makerPanic, maxOf, minOf, mapTraceFound, mapTraceKey, mapTraceOp,

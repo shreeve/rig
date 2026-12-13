@@ -163,7 +163,7 @@ test "for writing through a call's write view", ["a!"]
   !inner.push(String("a"))
   !ls.push(<inner)
   for x in !first_mut(!ls)
-    !x.add("!")
+    !x.append("!")
   print(ls[0])
 
 test "for over a part through a call's view", "a"

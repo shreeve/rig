@@ -13,11 +13,11 @@ fun fill(n: Int) -> Int
 
 sub main()
   m: Map[String, Int] = Map()
-  print(m.has("z"))
+  print(m.contains("z"))
   !m.put(String("a"), 1)
   !m.put(String("a"), 2)
   print(m.get("a") ?? 0)
-  print((!m).take("a") ?? 0)
+  print((!m).remove("a") ?? 0)
   !m.put(String("abcdefghijklmnopqrstuvwxyz0123"), 3)
   !m.clear()
   s: Set[Int] = Set()

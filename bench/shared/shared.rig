@@ -16,7 +16,6 @@
 use std.os
 use std.shared
 use std.task
-use std.text
 use std.time
 
 KEYS = 100_000
@@ -117,7 +116,7 @@ fun mixed_actors(keys: ?List[String], s: ?List[*Actor[Ints]], w: Int, n: Int) ->
 sub main()
   shape = os.args()[1]
   phase = os.args()[2]
-  tasks = text.parse_int(os.args()[3]) catch 1
+  tasks = Int.parse(os.args()[3]) catch 1
   _ = task.set_worker_count(tasks)
   keys: List[String] = List(capacity: KEYS)
   for i in 0..KEYS
@@ -137,7 +136,7 @@ sub main()
       sum += v
     ns = Int(start.elapsed().ns())
   else if shape == "shared"
-    m = shared.Map[String, Int].new()
+    m = *shared.Map[String, Int]()
     if phase == "hit"
       for i in 0..KEYS
         _ = !m.ensure(String(keys[i]), i)

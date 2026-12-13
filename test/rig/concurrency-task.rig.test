@@ -343,7 +343,7 @@ test "task methods through a handle give views", seeds: 20, '''
   h = *Hits(n: Cell(0), title: String("t"))
   t = (!h).hit()&
   print(>t)
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   u = (!m).ensure(1, String("one"))&
   print(>u)
 
@@ -1424,7 +1424,7 @@ test "task returned with a text view", seeds: 20, '''
   s = String("abc")
   t = start(?s)
   print(>t)
-  !s.add("d")
+  !s.append("d")
   print(s)
 
 fail "task returned with a text view keeps it", "cannot change `s` while a read view of it is still in use", errors: 1
@@ -1437,7 +1437,7 @@ fail "task returned with a text view keeps it", "cannot change `s` while a read 
 
   s = String("abc")
   t = start(?s)
-  !s.add("d")
+  !s.append("d")
   print(>t)
 
 fail "task in a local object keeps its view", "cannot change `xs` while a read view of it is still in use", errors: 1

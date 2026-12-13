@@ -44,7 +44,7 @@ stack and no other list: an open array's or object's tape entry holds
 the entry of the one around it until it closes. Escaped strings are
 decoded into one buffer. Integers that fit an `Int` are `Int`s; every
 other number is the nearest `Float`: Clinger, then Eisel-Lemire with
-Rig's `U128`, then `std.text.parse_float` for the rare undecided case or
+Rig's `U128`, then `Float.parse` for the rare undecided case or
 more than 19 digits. Each `load` reuses the Doc's lists, so a load
 allocates only when a list must grow.
 Nothing is lazy: `parse` does all the work Zig's std.json does.

@@ -245,6 +245,11 @@ pub fn calleeName(self: *Checker, callee: Sexp) Error![]const u8 {
     if (callee.isKind(.member)) {
         const obj = ir.Member.object(callee);
         const name = self.text(ir.Member.name(callee));
+        // A function of a built-in type, `Int.parse(s)`, is a member of
+        // the prelude's hidden object once rewritten: named as written.
+        const owner_leaf = if (obj.isKind(.member)) ir.Member.name(obj) else obj;
+        if (owner_leaf == .src) if (rig.BuiltinOwner.ofHidden(self.text(owner_leaf))) |o|
+            return sema.memberText(self.ctx.arena.allocator(), o.shown(), name);
         if (obj == .src) return sema.memberText(self.ctx.arena.allocator(), self.text(obj), name);
         return name;
     }
@@ -387,6 +392,9 @@ pub fn constructGeneric(self: *Checker, callee: Sexp, gref: SymbolRef, args: []c
         try self.errAt(callee, "type arguments go in brackets: `{s}[{s}](...)`", .{ name, self.text(args[0]) });
         return self.t().invalid_id;
     }
+    // `Map(capacity: n)`: written through `Map.new`, which infers the
+    // type arguments from the type expected.
+    if (self.expect.current_call) |call| if (try CallCheck.genericMaker(self, call, gref, args, pos)) |ty| return ty;
     const fields = sema.symbolAt(self.ctx, gref).fields orelse &.{};
     // An update makes the instance its spread's value is
     // (`objectUpdate`).
@@ -608,7 +616,7 @@ pub fn placePanics(self: *Checker, e: Sexp, place: Checker.PanicPlace) Error!voi
     }
 }
 
-/// The values `print`, `String(...)`, and `!t.add(...)` (`who`) write
+/// The values `print`, `String(...)`, and `!t.append(...)` (`who`) write
 /// as text, each as `print` writes it: any value but a `Void`, a
 /// bare `none`, or one holding a `[]U8`, positionally. They are only
 /// read, and kept by nothing, so a viewed temporary lives long
@@ -697,7 +705,7 @@ pub fn checkFormatArg(self: *Checker, a: Sexp, who: []const u8, verb: []const u8
 }
 
 /// The slots of template `t` where `who` writes it (`print`, `warn`,
-/// `panic`, `String(...)`, `!t.add(...)`): each value checked as one
+/// `panic`, `String(...)`, `!t.append(...)`): each value checked as one
 /// of `who`'s arguments (`checkFormatArg`), left to right, and its
 /// text's escapes as a string literal's.
 pub fn checkTemplateSlots(self: *Checker, tpl: Sexp, who: []const u8, verb: []const u8) Error!void {
@@ -799,7 +807,7 @@ pub fn synthTemplate(self: *Checker, tpl: Sexp) Error!TypeId {
         try self.ctx.recordType(tpl, self.t().invalid_id);
         return self.t().invalid_id;
     }
-    try self.errAt(tpl, "a template stands where text is written (`print`, `warn`, `panic`, `String(...)`, `!t.add(...)`) or where a `String` or `?String` goes; bind it to a name first", .{});
+    try self.errAt(tpl, "a template stands where text is written (`print`, `warn`, `panic`, `String(...)`, `!t.append(...)`) or where a `String` or `?String` goes; bind it to a name first", .{});
     try self.ctx.recordType(tpl, self.t().invalid_id);
     return self.t().invalid_id;
 }
@@ -849,7 +857,7 @@ pub fn templateFolds(self: *Checker, tpl: Sexp) bool {
 }
 
 /// `s = `{s}…``: a template that reads the binding it assigns copies
-/// all of it to add to it, on every step of a loop; `!s.add(...)`
+/// all of it to add to it, on every step of a loop; `!s.append(...)`
 /// appends in place.
 pub fn checkTemplateGrows(self: *Checker, rhs: Sexp, target: Sexp) Error!void {
     if (!rhs.isKind(.template) or target.isKind(.paren)) return;
@@ -858,7 +866,7 @@ pub fn checkTemplateGrows(self: *Checker, rhs: Sexp, target: Sexp) Error!void {
         const v = rig.Template.value(rhs, i);
         const read = if (v.isKind(.read)) ir.Read.operand(v) else v;
         if (!std.mem.eql(u8, CallCheck.sourceText(self, read), assigned)) continue;
-        return self.errAt(v, "this template reads `{s}`, the binding it assigns, so it copies all of `{s}` each time; append in place with `!{s}.add(...)`", .{ assigned, assigned, assigned });
+        return self.errAt(v, "this template reads `{s}`, the binding it assigns, so it copies all of `{s}` each time; append in place with `!{s}.append(...)`", .{ assigned, assigned, assigned });
     }
 }
 
@@ -870,8 +878,8 @@ pub fn checkStringNew(self: *Checker, call: Sexp, args: []const Sexp) Error!Type
     return self.t().string_id;
 }
 
-/// `!t.add(a, b, ...)`, which appends each value as `print` writes
-/// it, and `!t.clear()`, on a String self written `!t`, recorded
+/// `!t.append(a, b, ...)`, which appends each value as `print` writes
+/// it, `!t.truncate(n)`, and `!t.clear()`, on a String self written `!t`, recorded
 /// on the callee. Null when self is no String or the method
 /// none of these.
 pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
@@ -899,7 +907,7 @@ pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, metho
         if (ViewCheck.hands(self, obj).kind != .made) try ViewCheck.rejectResourceTemporary(self, obj, obj_ty);
     }
     switch (op) {
-        .add => try checkFormatArgs(self, args, "`add`", "write"),
+        .append => try checkFormatArgs(self, args, "`append`", "write"),
         // One byte, as a List's `push` takes one element.
         .push_int, .push_keep, .printer_value, .hasher_add => unreachable,
         // `push[T, e](v)`: the bytes of an integer; `push(v, keep:
@@ -916,12 +924,12 @@ pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, metho
             try self.err(pos, "`push` takes one byte, a `U8`; got {d} arguments", .{args.len});
             try CallCheck.synthArgs(self, args);
         } else try ViewCheck.checkExpr(self, args[0], try ViewCheck.byteType(self)),
-        // Room for `n` more bytes.
-        .reserve => if (args.len == 1 and args[0].isKind(.kwarg)) {
-            try self.errAt(args[0], "`reserve` takes its count by position, not by name: `!t.reserve({s})`", .{CallCheck.sourceText(self, ir.Kwarg.value(args[0]))});
+        // Room for `n` more bytes, or the first `n` bytes kept.
+        .reserve, .truncate => if (args.len == 1 and args[0].isKind(.kwarg)) {
+            try self.errAt(args[0], "`{s}` takes its count by position, not by name: `!t.{s}({s})`", .{ method, method, CallCheck.sourceText(self, ir.Kwarg.value(args[0])) });
             try CallCheck.synthArgs(self, args);
         } else if (args.len != 1) {
-            try self.err(pos, "`reserve` takes one argument, the number of bytes to make room for; got {d} arguments", .{args.len});
+            try self.err(pos, "`{s}` takes one argument, the number of bytes {s}; got {d} arguments", .{ method, if (op == .reserve) "to make room for" else "to keep", args.len });
             try CallCheck.synthArgs(self, args);
         } else try ViewCheck.checkExpr(self, args[0], self.t().int_id),
         else => if (args.len > 0) {
@@ -1058,8 +1066,9 @@ pub fn pushVector(self: *Checker, callee: Sexp, pos: u32, args: []const Sexp) Er
 }
 
 /// The methods of an integer's bits, all on its bit pattern, so a
-/// negative value counts as its two's complement: `x.not()`, the
-/// complement (every bit flipped), also of a `Bool`; `x.swap_bytes()`,
+/// negative value counts as its two's complement: `x.bit_not()`, the
+/// complement (every bit flipped), also of a mask's lanes (a `Bool`'s
+/// is `not b`); `x.swap_bytes()`,
 /// the bytes reversed; both in self's own type. And
 /// `x.leading_zeros()`, `x.trailing_zeros()`, and `x.count_ones()`,
 /// an `Int` (a zero has as many of each zero count as it has bits).
@@ -1072,15 +1081,15 @@ pub fn bitCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: 
     if (!op.isBits()) return null;
     const value = sema.unwrapViews(self.ctx, obj_ty);
     if (op == .fraction or op == .exponent) return frexpCall(self, callee, obj, obj_ty, value, op, method, pos, args);
-    // `v.not()` of a vector: lane by lane, of integer or `Bool` lanes.
-    // A mask's bits are counted as `bits()`'s.
-    const lane = if (sema.simdOf(self.ctx, value)) |v| (if (op == .not) v.elem else {
+    // `v.bit_not()` of a vector: lane by lane, of integer or `Bool`
+    // lanes. A mask's bits are counted as `bits()`'s.
+    const is_mask = if (sema.simdOf(self.ctx, value)) |v| v.elem == self.t().bool_id else false;
+    const lane = if (sema.simdOf(self.ctx, value)) |v| (if (op == .bit_not) v.elem else {
         if (v.elem != self.t().bool_id or op == .swap_bytes) return null;
         const recv = try selfText(self, obj);
         return try CallCheck.badCall(self, args, pos, "`{s}` counts an integer's bits, and `{s}` is a mask, `{s}`: count the bits `bits()` gives, `{s}.bits().{s}()`", .{ method, try ViewCheck.plainText(self, obj), try self.tyName(value), recv, method });
     }) else value;
-    const is_bool = lane == self.t().bool_id;
-    if (!(is_bool and op == .not) and !sema.isInteger(self.ctx, lane)) return null;
+    if (!(is_mask and op == .bit_not) and !sema.isInteger(self.ctx, lane)) return null;
     if (ViewCheck.isSelfSigil(self, obj)) try ViewCheck.misplacedSigil(self, obj, method, "does not consume `self`");
     _ = try ViewCheck.readThrough(self, obj, obj_ty, value);
     if (value == self.t().int_literal_id) try ViewCheck.defaultIntLiteral(self, obj);
@@ -1461,16 +1470,13 @@ fn extremeType(self: *Checker, at: u32, ty: TypeId, op: sema.Extreme, what: []co
     return false;
 }
 
-/// `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)` of a type that
-/// provides `Ord` and declares no method of the name: the built-in
-/// function, with self its first argument (`max(a, b)`). A literal self
-/// takes the arguments' type, as in `max(3, U8(4))`. A self that copies,
-/// a view among them, is read, as a float's is (`floatCall`), and a view
-/// of a value that copies is read as the value; an owned one is taken,
-/// as a `<@` method takes it. A float's are its own. Null when `method`
-/// names none of them.
+/// `a.max(b)`, `a.min(b)`, and `x.clamp(lo, hi)` of a value whose type
+/// declares no method of the name, nor does an API it provides: the
+/// built-in function is the one spelling, `max(a, b)`, and the call is
+/// reported with its fix (`Receiver.Ordered`). Null when `method` names
+/// none of them, or a bound of a type parameter declares it.
 pub fn extremeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
-    const op = std.meta.stringToEnum(sema.Extreme, method) orelse return null;
+    _ = std.meta.stringToEnum(sema.Extreme, method) orelse return null;
     // A bound API's own method is the type parameter's (`typeParamCall`).
     switch (self.ctx.types.get(sema.unwrapViews(self.ctx, obj_ty))) {
         .type_var => |tv| {
@@ -1479,99 +1485,8 @@ pub fn extremeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
         },
         else => {},
     }
-    const n: usize = if (op == .clamp) 3 else 2;
-    const names: []const []const u8 = if (op == .clamp) &.{ "lo", "hi" } else &.{"other"};
-    var ty = obj_ty;
-    if (ty == self.t().int_literal_id) {
-        ty = self.t().int_id;
-        if (args.len == n - 1) {
-            const t_ref = self.ctx.builtins.extreme_t;
-            const tv = try self.ctx.intern(.{ .type_var = t_ref });
-            const declared: []const TypeId = &.{ tv, tv };
-            const generic: FunctionType = .{ .params = declared[0 .. n - 1], .returns = tv, .is_sub = false, .ct_params = &.{tv}, .ct_syms = &.{t_ref} };
-            const saved = self.expect.no_brackets;
-            defer self.expect.no_brackets = saved;
-            self.expect.no_brackets = true;
-            const inferred = (try CallCheck.inferCallTypeArgs(self, generic, &.{t_ref}, args, .{ .names = names }, 0, method, pos)) orelse return try CallCheck.skipCall(self, args);
-            // A number type; another is reported as the argument's
-            // mismatch with an `Int` self.
-            if (inferred[0] != self.t().int_literal_id and (sema.isNumeric(self.ctx, inferred[0]) or inferred[0] == self.t().float_literal_id)) ty = inferred[0];
-        }
-        if (ty == self.t().float_literal_id) ty = self.t().float_id;
-        try ViewCheck.recordLiteralType(self, obj, ty);
-        try BuiltinCheck.checkLiteralFits(self, obj, ty);
-    }
-    switch (self.ctx.types.get(ty)) {
-        .read_view, .write_view => |inner| if (sema.moves(self.ctx, inner) == .no) {
-            ty = inner;
-        },
-        else => {},
-    }
-    if (!try extremeType(self, pos, ty, op, method)) return try CallCheck.skipCall(self, args);
-    // A type parameter's own `max`, which an instance's type may
-    // declare, would be called by concrete code; the body's is the
-    // built-in, so such an instance is rejected.
-    switch (self.ctx.types.get(sema.unwrapViews(self.ctx, ty))) {
-        .type_var => |tv| try ExprCheck.require(self, self.ctx.localSym(tv), .{ .extreme = op }, pos, method),
-        else => {},
-    }
-    const params = try self.ctx.arena.allocator().alloc(TypeId, n);
-    @memset(params, ty);
-    // A literal argument beside a type parameter is one of its values,
-    // as in `max(a, 0)`.
-    if (self.ctx.types.get(ty) == .type_var and args.len == n - 1) for (args, params[1..]) |a, *p| {
-        if (a.isKind(.kwarg)) continue;
-        const at = try CallCheck.argType(self, a);
-        if (at != self.t().int_literal_id and at != self.t().float_literal_id) continue;
-        try ExprCheck.requireHoldsLiteral(self, ty, at, a, self.startOf(a), method);
-        p.* = at;
-    };
-    try noteCallee(self, .{ .params = params, .returns = ty, .is_sub = false });
-    // A self that copies is read, as a `?@` method's is, and a view is
-    // read through, as a `?@` method of what it views is; an owned self
-    // is taken, as a `<@` method's is.
-    const mode: sema.SelfMode = if (sema.moves(self.ctx, ty) == .no) .read else .value;
-    // A self that is or holds a view: the function form, whose result
-    // views what either argument views.
-    if (mode == .read and sema.mayHoldView(self.ctx, ty)) {
-        const gpa = self.ctx.arena.allocator();
-        var call: std.ArrayList(u8) = .empty;
-        const bare = CompatCheck.stripSigil(obj);
-        const view: []const u8 = if (obj.isKind(.read) or (bare.isKind(.read))) "?" else "";
-        try call.print(gpa, "{s}({s}{s}", .{ method, view, try ViewCheck.plainText(self, if (bare.isKind(.read)) ir.get(bare, .operand) else bare) });
-        for (args) |a| try call.print(gpa, ", {s}", .{CallCheck.sourceText(self, a)});
-        try call.append(gpa, ')');
-        return try CallCheck.badCall(self, args, pos, "`{s}` of views is the function, whose result views what either argument views: write `{s}`", .{ method, call.items });
-    }
-    const recv = switch (self.ctx.types.get(ty)) {
-        .read_view => ty,
-        else => if (mode == .read) try self.ctx.intern(.{ .read_view = ty }) else ty,
-    };
-    _ = try noteMethod(self, callee, mode, ty);
-    const misplaced = try ViewCheck.checkSelfSigil(self, obj, mode, ty, method);
-    if (mode == .value) try ViewCheck.recordUse(self, obj, .take);
-    if (mode == .read and !misplaced and !ViewCheck.hands(self, obj).hasStorage()) try ViewCheck.readLeaf(self, obj);
-    if (!misplaced) {
-        const saved_of = self.expect.self_of;
-        defer self.expect.self_of = saved_of;
-        self.expect.self_of = callee;
-        const kind: CompatCheck.SelfTypeKind = switch (self.ctx.types.get(obj_ty)) {
-            .read_view => .read_view,
-            .write_view => .write_view,
-            else => .other,
-        };
-        try ViewCheck.checkSelfMode(self, obj, mode, kind, method, pos, ty);
-    }
-    const rest: FunctionType = .{ .params = params[1..], .returns = ty, .is_sub = false };
-    self.expect.view_call = true;
-    self.expect.view_recv = recv;
-    try CallCheck.checkArgs(self, args, rest, .{ .names = names }, method, pos, .{ .has_self = true, .origins = .{ .stores = 0 }, .declared = params[1..] });
-    try self.ctx.record(.builtin_calls, callee, switch (op) {
-        .max => .max,
-        .min => .min,
-        .clamp => .clamp,
-    });
-    return ty;
+    const row = CallCheck.builtinRow(self, obj_ty, method) orelse return null;
+    return try CallCheck.reportRow(self, callee, obj, obj_ty, row, pos, args, null, false, try self.ctx.arena.allocator().print("no method `{s}` on type `{s}`", .{ method, try self.tyName(sema.unwrapAccess(self.ctx, obj_ty)) }));
 }
 
 /// `!h.add(x)`: the hash of `x`, any value that provides `Hash`, mixed
@@ -1648,43 +1563,28 @@ pub fn frexpCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, value:
     return result;
 }
 
-/// The methods of a float that compare it, `F32`'s as `Float`'s:
-/// `x.min(y)` and `x.max(y)`, the smaller and the larger, where a NaN
-/// loses to a number (IEEE 754 minimumNumber and maximumNumber, as
-/// Zig's `@min` and `@max`); `x.clamp(lo, hi)`, `x` limited to
-/// `lo..hi`; and `x.total_order(?y)`, the `Order` of IEEE 754
-/// totalOrder, which orders every float, NaN too. Null when `method`
-/// is none of them or self is not a float.
+/// The method of a float that orders it, `F32`'s as `Float`'s:
+/// `x.total_order(?y)`, the `Order` of IEEE 754 totalOrder, which
+/// orders every float, NaN too. (The smaller and the larger are the
+/// built-in `min(a, b)` and `max(a, b)`.) Null when `method` is not it
+/// or self is not a float.
 pub fn floatCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
     const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return null;
     if (!op.isFloat()) return null;
     var value = sema.unwrapViews(self.ctx, obj_ty);
     if (value == self.t().float_literal_id) {
         value = self.t().float_id;
-        // A literal self takes the argument's float type, as in
-        // `max(3.0, F32(1))`.
-        if (op != .total_order and args.len >= 1) {
-            const at = sema.unwrapViews(self.ctx, try CallCheck.argType(self, if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]));
-            if (self.ctx.types.get(at) == .float) value = at;
-        }
         try ViewCheck.recordLiteralType(self, obj, value);
     }
     if (self.ctx.types.get(value) != .float) return null;
     if (ViewCheck.isSelfSigil(self, obj)) try ViewCheck.misplacedSigil(self, obj, method, "does not consume `self`");
     _ = try ViewCheck.readThrough(self, obj, obj_ty, value);
-    if (op == .total_order) {
-        const order_ty = try self.ctx.intern(.{ .nominal = self.ctx.builtins.order });
-        const view = try self.ctx.intern(.{ .read_view = value });
-        try noteCallee(self, .{ .params = try self.ctx.dupeIds(&.{ view, view }), .returns = order_ty, .is_sub = false });
-        try CallCheck.checkArgs(self, args, .{ .params = try self.ctx.dupeIds(&.{view}), .returns = order_ty, .is_sub = false }, .{ .names = &.{"other"} }, method, pos, .{ .has_self = true, .origins = .{ .result = 0, .stores = 0 }, .declared = &.{view} });
-        try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = order_ty, .num = value });
-        return order_ty;
-    }
-    const params: []const TypeId = if (op == .clamp) &.{ value, value } else &.{value};
-    try noteCallee(self, .{ .params = try self.ctx.dupeIds(if (op == .clamp) &.{ value, value, value } else &.{ value, value }), .returns = value, .is_sub = false });
-    try CallCheck.checkArgs(self, args, .{ .params = try self.ctx.dupeIds(params), .returns = value, .is_sub = false }, .{}, method, pos, .{ .has_self = true, .origins = .{ .result = 0, .stores = 0 }, .declared = params });
-    try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = value, .num = value });
-    return value;
+    const order_ty = try self.ctx.intern(.{ .nominal = self.ctx.builtins.order });
+    const view = try self.ctx.intern(.{ .read_view = value });
+    try noteCallee(self, .{ .params = try self.ctx.dupeIds(&.{ view, view }), .returns = order_ty, .is_sub = false });
+    try CallCheck.checkArgs(self, args, .{ .params = try self.ctx.dupeIds(&.{view}), .returns = order_ty, .is_sub = false }, .{ .names = &.{"other"} }, method, pos, .{ .has_self = true, .origins = .{ .result = 0, .stores = 0 }, .declared = &.{view} });
+    try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = order_ty, .num = value });
+    return order_ty;
 }
 
 /// The unsigned integer type as wide as a float of `info`.
@@ -1714,6 +1614,9 @@ pub fn numberTypeCall(self: *Checker, callee: Sexp, obj: Sexp, target: TypeId, m
         const words: [2][]const u8 = if (op == .max) .{ "largest", "larger" } else .{ "smallest", "smaller" };
         return CallCheck.badCall(self, args, pos, "`{s}.{s}` is the {s} {s}; for the {s} of two, write `{s}`", .{ shown, method, words[0], shown, words[1], call });
     };
+    // `Int.parse(s)`: a function std's prelude declares on the type.
+    const owner: ?rig.BuiltinOwner = if (target == self.t().int_id) .int else if (target == self.t().float_id) .float else null;
+    if (owner) |o| if (ct == null) if (try CallCheck.preludeFunction(self, callee, o, method, pos, args)) |ty| return ty;
     if ((is_wrap and tt != .int) or (is_bits and tt != .float) or !(is_wrap or is_bits)) {
         const fns: []const u8 = if (tt == .int) "`wrap`" else "`from_bits`";
         return CallCheck.badCall(self, args, pos, "`{s}` has no function `{s}`; its function is {s}, and its limits are `{s}.min` and `{s}.max`", .{ shown, method, fns, shown, shown });
@@ -2210,7 +2113,7 @@ pub fn maskAsBool(self: *Checker, e: Sexp, actual: TypeId) Error!void {
     const shown = try ViewCheck.plainText(self, e);
     const recv = try selfText(self, e);
     const ty = try self.tyName(actual);
-    if (CompatCheck.sameSite(e, self.expect.not_operand)) return self.errAt(e, "`not` takes a Bool, and `{s}` is a mask, `{s}`: write `{s}.not()` for its lanes flipped, or reduce it with `.any()` or `.all()`", .{ shown, ty, recv });
+    if (CompatCheck.sameSite(e, self.expect.not_operand)) return self.errAt(e, "`not` takes a Bool, and `{s}` is a mask, `{s}`: write `{s}.bit_not()` for its lanes flipped, or reduce it with `.any()` or `.all()`", .{ shown, ty, recv });
     if (self.expect.logic_op.len > 0 and (CompatCheck.sameSite(e, self.expect.logic_operands[0]) or CompatCheck.sameSite(e, self.expect.logic_operands[1]))) {
         const sym: []const u8 = if (std.mem.eql(u8, self.expect.logic_op, "and")) "&" else "|";
         return self.errAt(e, "`{s}` takes Bools, and `{s}` is a mask, `{s}`: combine masks lane by lane with `{s}`, each in parentheses, or reduce each with `.any()` or `.all()`", .{ self.expect.logic_op, shown, ty, sym });
@@ -3529,30 +3432,30 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
     if (op != .swap and try ViewCheck.cannotCopy(self, elem, pos, "copies into the elements a value")) {
         if (op == .fill) {
             try ViewCheck.notDuplicated(self, pos, "`fill` copies its value into every element", elem, "`for i in 0..xs.len` with `xs[i] = +x`", "");
-        } else try ViewCheck.notDuplicated(self, pos, "`copy` copies every element of its source", elem, "`for i in 0..src.len` with `xs[i] = +src[i]`", "");
+        } else try ViewCheck.notDuplicated(self, pos, "`copy_from` copies every element of its source", elem, "`for i in 0..src.len` with `xs[i] = +src[i]`", "");
         return try CallCheck.skipCall(self, args);
     }
     for (args) |a| if (a.isKind(.kwarg)) return try CallCheck.badCall(self, args, a, "`{s}` takes no keyword arguments", .{method});
     const want: usize = if (op == .swap) 2 else 1;
     if (args.len != want) return try CallCheck.badCall(self, args, pos, "`{s}` takes {s}; got {d} argument{s}", .{ method, switch (op) {
-        .copy => "one argument, the `[]T` to copy from",
+        .copy_from => "one argument, the `[]T` to copy from",
         .fill => "one argument, the value for every element",
         .swap => "two arguments, the indexes of the elements to swap",
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
     }, args.len, if (args.len == 1) "" else "s" });
     const recv = try self.ctx.intern(.{ .write_view = peeled });
     const params: []const TypeId = switch (op) {
-        .copy => &.{ recv, try self.ctx.intern(.{ .slice = .{ .elem = elem } }) },
+        .copy_from => &.{ recv, try self.ctx.intern(.{ .slice = .{ .elem = elem } }) },
         .fill => &.{ recv, elem },
         .swap => &.{ recv, self.t().int_id, self.t().int_id },
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
     };
     try noteCallee(self, .{ .params = try self.ctx.dupeIds(params), .returns = self.t().void_id, .is_sub = true });
     try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = elem });
     switch (op) {
-        // `copy` keeps nothing of its source: a temporary array may
+        // `copy_from` keeps nothing of its source: a temporary array may
         // be viewed as it.
-        .copy => {
+        .copy_from => {
             const saved = self.expect.viewed_temp;
             defer self.expect.viewed_temp = saved;
             self.expect.viewed_temp = args[0];
@@ -3560,7 +3463,7 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
         },
         .fill => try ViewCheck.checkExpr(self, args[0], params[1]),
         .swap => for (args) |a| try checkIndexArg(self, a, len),
-        .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
     }
     return self.t().void_id;
 }
@@ -3659,6 +3562,12 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
         .no => if (try entriesRoot(self, root) and try twoNamesOverEntries(self, call)) return self.t().invalid_id,
         .rejected => return self.t().invalid_id,
         .map, .set => |table| {
+            // `!s.take(k)`, a call no chain could be (it ends in no
+            // consumer and is no `for` source), under a name a Map's or a
+            // Set's method gave up: the old method's, reported with its
+            // fix-it row (`take`, now `remove`).
+            if (stages == 0 and !rig.isChainConsumer(method) and !(self.expect.chain_for != .nil and CompatCheck.sameNode(call, ir.For.source(self.expect.chain_for))))
+                for ([_][]const u8{ "Map", "Set", "HashMap", "HashSet" }) |owner| if (fixits.member("std.prelude", owner, method) != null) return null;
             // A stage whose name the table's own method has (`take`)
             // keeps the method's meaning; the chain is written over the
             // entries' iterator.
@@ -5537,18 +5446,23 @@ pub fn spelledWait(self: *Checker, obj: Sexp, obj_ty: TypeId, method: []const u8
     return try CallCheck.badCall(self, args, pos, "a task is waited for with `>`: write `>{s}`", .{shown});
 }
 
-/// A `Cell[List[E]]` answers its List's `push`, `pop`, `keep`,
+/// A `Cell[List[E]]` answers its List's `push`, `pop`, `truncate`,
 /// `clear`, and, for a plain-data `E`, `get(i)`, through any path to
 /// the cell, as `set` does. Null for the Cell's own members.
 pub fn cellListCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, elem: TypeId, pos: u32, args: []const Sexp) Error!?TypeId {
     const method = self.text(ir.Member.name(callee));
-    const Member = enum { push, pop, keep, clear, get };
-    const member = std.meta.stringToEnum(Member, method) orelse return null;
+    const Member = enum { push, pop, truncate, clear, get };
+    // 0.6's `keep` is `truncate`, read as it.
+    const member = std.meta.stringToEnum(Member, method) orelse if (std.mem.eql(u8, method, "keep")) member: {
+        const row = comptime fixits.byId("List.keep");
+        try self.errFixed(pos, row, "no method `keep` on type `{s}`{s}", .{ try self.tyName(obj_ty), row.says });
+        break :member Member.truncate;
+    } else return null;
     if (member == .get and args.len == 0) return null;
     try self.ctx.record(.builtin_calls, callee, switch (member) {
         .push => .list_push,
         .pop => .list_pop,
-        .keep => .list_keep,
+        .truncate => .list_truncate,
         .clear => .list_clear,
         .get => .list_get,
     });
@@ -5558,15 +5472,15 @@ pub fn cellListCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, ele
     const params: []const TypeId = switch (member) {
         .push => &.{ recv, elem },
         .pop, .clear => &.{recv},
-        .keep, .get => &.{ recv, self.t().int_id },
+        .truncate, .get => &.{ recv, self.t().int_id },
     };
     const f: FunctionType = .{
         .params = try self.ctx.dupeIds(params),
         .returns = switch (member) {
-            .push, .keep, .clear => self.t().void_id,
+            .push, .truncate, .clear => self.t().void_id,
             .pop, .get => opt_elem,
         },
-        .is_sub = member == .push or member == .keep or member == .clear,
+        .is_sub = member == .push or member == .truncate or member == .clear,
     };
     try noteCallee(self, f);
     if (member == .get) {

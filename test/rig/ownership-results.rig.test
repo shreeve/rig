@@ -204,7 +204,7 @@ fail "results forward local view", "cannot return a view of `t`, which belongs t
 
 fail "results move then use", "use of `s` after move"
   fun len(s: !String) -> Int
-    !s.add("x")
+    !s.append("x")
     s.len
 
   fun two() -> (String, Int)
@@ -293,7 +293,7 @@ fail "results view outlives", "cannot change `t` while a read view of it is stil
 
   t = String("hello")
   a, b = split(?t, 2)
-  !t.add("!")
+  !t.append("!")
   print(a, b)
 
 test "results views", '''
@@ -310,7 +310,7 @@ test "results views", '''
   t = String("hello")
   a, b = split(?t, 2)
   print(a, b)
-  !t.add("!")
+  !t.append("!")
   print(t)
 
 fail "results write and read", "`two` gives a write view and another result, `?Int`, that could both view `@`"
@@ -396,11 +396,11 @@ fail "results write view live", "cannot use `c.n` while a write view of `c` is s
 
 fail "results write view part reused", "use of `x` after move"
   fun f(x: !String) -> (!String, Int)
-    !x.add("1")
+    !x.append("1")
     return x, g(!x)
 
   fun g(x: !String) -> Int
-    !x.add("2")
+    !x.append("2")
     x.len
 
   s = String("abc")

@@ -389,7 +389,7 @@ fail "apis object shared keeps a view until its last count", "cannot change `t` 
   s: *{Named} = *Holder(name: ?t)
   g = +s
   <s
-  !t.add("d")
+  !t.append("d")
   print(g.size())
 
 fail "apis object shared keeps a view until its drop", "cannot change `t` while a read view of it is still in use"
@@ -407,7 +407,7 @@ fail "apis object shared keeps a view until its drop", "cannot change `t` while 
   t = String("abc")
   s: *{Named} = *Holder(name: ?t)
   print(s.size())
-  !t.add("d")
+  !t.append("d")
   print(t)
 
 fail "apis object shared a weak handle keeps the view", "cannot change `t` while a read view of it is still in use"
@@ -426,7 +426,7 @@ fail "apis object shared a weak handle keeps the view", "cannot change `t` while
   s: *{Named} = *Holder(name: ?t)
   w = ~s
   <s
-  !t.add("d")
+  !t.append("d")
   if *w as g
     print(g.size())
 
@@ -446,7 +446,7 @@ test "apis object shared Owned and Syncs hold no view", "3 3 abcd"
   t = String("abc")
   s: *{Named + Owned} = *Holder(name: +t)
   f: *{Named + Syncs} = *Frozen(Holder(name: +t))
-  !t.add("d")
+  !t.append("d")
   print(s.size(), f.size(), t)
 
 test "apis object shared a view ends with the last count", "3 abcd"
@@ -465,7 +465,7 @@ test "apis object shared a view ends with the last count", "3 abcd"
   n = g.size()
   <s
   <g
-  !t.add("d")
+  !t.append("d")
   print(n, t)
 
 fail "apis object shared an owned closure's capture", "an owned closure holds no view, and a `*{Named}` may hold one: write `*{Named + Owned}`"

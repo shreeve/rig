@@ -44,7 +44,6 @@
 # NEEDS; docs/design/json.md ("Open items") lists them.
 
 use std.target
-use std.text
 use std.utf8
 
 # The bytes a string's scan stops at, named for the vector compares, and
@@ -188,7 +187,7 @@ pub obj Doc
 
   # The index just past the value at `i`: past its end entry, for an
   # array or object.
-  pub fun next(?@, i: Int) -> Int
+  pub fun after(?@, i: Int) -> Int
     e = @tape[i]
     tag = e & 15
     return (e >> 4) + 1 if tag == T_ARRAY or tag == T_OBJECT
@@ -465,7 +464,7 @@ pub obj Doc
     n = src.len
     return !@fail(.too_large, 0) if n < 0 or n > MAX_INPUT
     offset = @text.len
-    !@text.add(src[start..at])
+    !@text.append(src[start..at])
     i = at
     loop
       c = src[i]
@@ -485,7 +484,7 @@ pub obj Doc
       j = !@plain(src, i)
       return -1 if j < 0
       return !@fail(.eof, j) if j >= src.len
-      !@text.add(src[i..j])
+      !@text.append(src[i..j])
       i = j
     -1
 
@@ -923,13 +922,13 @@ fun skip_plain_ascii(s: ?String, at: Int) -> Int
 # zero where `(x - 1) & ~x` sets its top bit; a carry can mark bytes
 # only after a true one. `(x - 0x20) & ~x` likewise marks a byte below
 # 0x20, and `w`'s own top bits mark the bytes of 0x80 or more.
-# Rig writes `~x` as `x.not()`, since `~` is the weak sigil.
+# Rig writes `~x` as `x.bit_not()`, since `~` is the weak sigil.
 fun special64(w: U64) -> U64
   quote = w ^ (ONES64 * 0x22)
   slash = w ^ (ONES64 * 0x5C)
-  zero_quote = (quote -% ONES64) & quote.not()
-  zero_slash = (slash -% ONES64) & slash.not()
-  control = (w -% ONES64 * 0x20) & w.not()
+  zero_quote = (quote -% ONES64) & quote.bit_not()
+  zero_slash = (slash -% ONES64) & slash.bit_not()
+  control = (w -% ONES64 * 0x20) & w.bit_not()
   (zero_quote | zero_slash | control | w) & (ONES64 * 0x80)
 
 # The index of the first byte `special64` marked in `m` (not 0).
@@ -950,7 +949,7 @@ fun utf8_end(s: ?String, at: Int) -> Int
     lead = w & 0xFF
     if w & 0xC0C0F0 == 0x8080E0 and lead != 0xE0 and lead != 0xED
       return at + 3
-  n = utf8.rune_at(s, at).size
+  n = utf8.rune_at(s, at).len
   return -1 if n == 1
   at + n
 
@@ -978,7 +977,7 @@ fun decimal_to_float(m: U64, q: Int, digits: Int) -> Float?
 
 # The nearest Float to the text of a JSON number, by std.text.
 fun slow_float(s: ?String) -> Float
-  text.parse_float(s) catch infinity()
+  Float.parse(s) catch infinity()
 
 fun infinity() -> Float
   big = Float.max

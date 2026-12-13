@@ -1137,7 +1137,7 @@ fn answer(comptime F: type, f: F, request: *std.http.Server.Request, settings: S
     const code = @field(resp, "status");
     if (code < 200) return failed(request, keep_alive);
     const status: u10 = @intCast(rig.unsigned(@min(code, 999)));
-    const kind = contentType(@field(resp, "type")) orelse return failed(request, keep_alive);
+    const kind = contentType(@field(resp, "content_type")) orelse return failed(request, keep_alive);
     respond(request, status, kind, @field(resp, "body").list.items, keep_alive) catch return .close;
     return after(request, keep_alive);
 }

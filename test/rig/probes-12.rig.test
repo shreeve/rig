@@ -81,12 +81,12 @@ test "r3-or-formal-cursor", "1 2"
   b = (!c).next()
   print(a.n, b.n)
 
-test "r3-or-formal-cut", "v =x"
+test "r3-or-formal-cut", "k v =x"
   t = String("k=v")
   sep = String("=")
-  if text.cut(?t, ?sep) as kv
-    !sep.add("x")
-    print(kv.after, sep)
+  if t.split_once(?sep) as key, after
+    !sep.append("x")
+    print(key, after, sep)
 
 fail "r3-or-formal-deep1", "cannot change `x` while a read view of it is still in use"
   obj Pair
@@ -359,7 +359,7 @@ fail "r3-or-formal-split", "cannot change `sep` while a read view of it is still
   sep = String(",")
   parts = ?line.split(?sep)
   if (!parts).next() as first
-    !sep.add(";")
+    !sep.append(";")
     print(first, sep)
 
 test "r3-or-formal-store", '''
@@ -388,7 +388,7 @@ test "r3-or-formal-strip", "bc ax"
   t = String("abc")
   p = String("a")
   r = text.strip_prefix(?t, ?p)
-  !p.add("x")
+  !p.append("x")
   print(r ?? "", p)
 
 fail "r3-or-generic-loopcopy", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
@@ -699,10 +699,10 @@ test "r3-or-impl-cursor own", "1"
   a = (!c).next()
   print(a.n)
 
-test "r3-or-impl-hdr sep temp", "v"
+test "r3-or-impl-hdr sep temp", "k v"
   t = String("k=v")
-  if text.cut(?t, ?String("=")) as kv
-    print(kv.after)
+  if t.split_once(?String("=")) as key, after
+    print(key, after)
 
 fail "r3-or-impl-kw args", "cannot change `y` while a read view of it is still in use"
   fun first(a: ?List[Int], b: ?List[Int]) -> ?List[Int]
@@ -1111,7 +1111,7 @@ fail "r3-or-power-table get free", "cannot change `q` while a read view of it is
   env = Env(keys: ?ks[..], vals: ?vs[..])
   q = String("HO", "ME")
   v = get(?env, ?q) ?? "?"
-  !q.add("X")
+  !q.append("X")
   print(v, q)
 
 test "r3-or-red-c2 wcap call twice viewed", '''
@@ -1488,7 +1488,7 @@ fail "r3-or-repoint-unsound", "cannot use `n` while a write view of it is still 
     w = !m
     r = ?w
     w = !n
-    !m.add("!")
+    !m.append("!")
     print(r)
 
   new_place_held()

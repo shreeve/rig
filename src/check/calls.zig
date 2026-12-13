@@ -113,14 +113,14 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
         };
         if (has_elems) if (std.meta.stringToEnum(sema.ElemOp, field)) |op| if (!op.isBits() and !op.isSimd() and !op.isTypeFn() and !op.isFloat() and !op.isNumber() and op != .hash and op != .order) {
             const shown = switch (op) {
-                .copy => "!xs.copy(src)",
+                .copy_from => "!xs.copy_from(src)",
                 .fill => "!xs.fill(v)",
                 .swap => "!xs.swap(i, j)",
                 .read => "xs.read[U32, .little](at)",
                 .write => "!xs.write[U32, .little](at, v)",
                 .sum => "xs.sum()",
                 .prefetch => "xs.prefetch(i)",
-                .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order => unreachable,
+                .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order => unreachable,
             };
             try self.err(pos, "`{s}` is a method of `{s}`, only called: `{s}`", .{ field, try self.tyName(obj_ty), shown });
             return self.t().invalid_id;
@@ -211,11 +211,163 @@ pub fn noteReadOnly(self: *Checker, member: Sexp, f: Field, owner: sema.Symbol, 
     try self.ctx.record(.read_only_fields, member, .{ .field = f.name, .owner = owner_name, .module = foreign.name });
 }
 
+/// The functions std writes a type call or a conversion through
+/// (`rig.MakerCall`), which a program does not call by name: it writes
+/// the type call, `Map[K, V](capacity: n)`, `*shared.Map[K, V]()`,
+/// `BigInt(n)`, or the conversion, `Float(a)`. `empty`: a type call
+/// with no arguments is one too (a shared map has no defaults);
+/// `share`: the type call is written under `*`, which makes the handle.
+const Maker = struct { module: []const u8, owner: []const u8, name: []const u8, row: *const fixits.Row, conversion: bool = false, empty: bool = false, share: bool = false };
+const makers = [_]Maker{
+    .{ .module = "std.prelude", .owner = "Map", .name = "new", .row = fixits.byId("Map.new") },
+    .{ .module = "std.prelude", .owner = "Set", .name = "new", .row = fixits.byId("Set.new") },
+    .{ .module = "std.shared", .owner = "Map", .name = "new", .row = fixits.byId("shared.Map.new"), .empty = true, .share = true },
+    .{ .module = "std.bigint", .owner = "BigInt", .name = "from_int", .row = fixits.byId("bigint.BigInt.from_int") },
+    .{ .module = "std.bigint", .owner = "BigInt", .name = "to_float", .row = fixits.byId("bigint.BigInt.to_float"), .conversion = true },
+};
+
+/// The maker of std type `owner` of module `module` named `name`, or,
+/// for an empty `name`, its type call's.
+fn makerNamed(module: []const u8, owner: []const u8, name: []const u8) ?*const Maker {
+    for (&makers) |*m| {
+        if (!std.mem.eql(u8, m.module, module) or !std.mem.eql(u8, m.owner, owner)) continue;
+        if (if (name.len == 0) !m.conversion else std.mem.eql(u8, m.name, name)) return m;
+    }
+    return null;
+}
+
+/// The maker a type call of std's type `sym_id` with `args` is written
+/// through: `capacity: n` for a map or a set (none at all for a shared
+/// map), one number for a BigInt. Null for a construction of fields.
+fn typeCallMaker(self: *Checker, fo: Checker.ForeignFields, sym_id: SymbolId, args: []const Sexp) ?*const Maker {
+    // Only `Map`, `Set`, and `BigInt` have one: most types pass here.
+    const tname = fo.ctx.symbols.items[sym_id].name;
+    switch (tname.len) {
+        3 => if (tname[0] != 'M' and tname[0] != 'S') return null,
+        6 => if (tname[0] != 'B') return null,
+        else => return null,
+    }
+    const foreign = self.ctx.foreign_semas.get(fo.module_id) orelse return null;
+    if (!foreign.is_std) return null;
+    const m = makerNamed(foreign.name, tname, "") orelse return null;
+    if (std.mem.eql(u8, m.name, "new")) {
+        if (args.len == 0) return if (m.empty) m else null;
+        if (args.len != 1 or !args[0].isKind(.kwarg)) return null;
+        if (!std.mem.eql(u8, self.text(ir.Kwarg.name(args[0])), "capacity")) return null;
+    } else if (args.len != 1 or args[0].isKind(.kwarg)) return null;
+    return m;
+}
+
+/// The conversion a BigInt makes to `Float`, when `ty` is one.
+fn conversionMaker(self: *Checker, ty: TypeId) ?*const Maker {
+    const r = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, ty))) {
+        .nominal => |r| r,
+        else => return null,
+    };
+    if (self.ctx.owns(r)) return null;
+    const foreign = self.ctx.foreign_semas.get(r.module_id) orelse return null;
+    if (!foreign.is_std) return null;
+    const m = makerNamed(foreign.name, sema.symbolAt(self.ctx, r).name, "to_float") orelse return null;
+    return if (m.conversion) m else null;
+}
+
+/// Type call `call`, of `args`, written through maker `m`
+/// (`makerCall`); an error where the maker's type lives behind its
+/// handle and the call is not under `*`. Null where `call` is not the
+/// one `args` are of.
+fn makerTypeCall(self: *Checker, call: Sexp, m: *const Maker, args: []const Sexp, pos: u32) Error!?TypeId {
+    const given = ir.Call.args(call);
+    if (given.len != args.len or (args.len > 0 and given.ptr != args.ptr)) return null;
+    if (m.share and !CompatCheck.sameNode(call, self.expect.shared_operand)) {
+        const shown = sourceText(self, call);
+        return try badCall(self, args, pos, "`{s}` makes a shared map, which lives behind its handle: write `*{s}`", .{ shown, shown });
+    }
+    return try makerCall(self, call, m.name, false, m.share, pos, args);
+}
+
+/// `Map(capacity: n)`, `*shared.Map()`: type call `call` of maker type
+/// `gref` (or of the alias the module has of it) that names no type
+/// arguments, which the function it is written through infers from
+/// the type expected of it. Null for any other generic type.
+pub fn genericMaker(self: *Checker, call: Sexp, gref: SymbolRef, args: []const Sexp, pos: u32) Error!?TypeId {
+    var home = gref;
+    if (self.ctx.owns(gref)) {
+        const s = sema.symbolAt(self.ctx, gref).*;
+        if (!sema.isAlias(s)) return null;
+        home = s.from;
+    }
+    const fctx = self.ctx.foreign_semas.get(home.module_id) orelse return null;
+    const m = typeCallMaker(self, .{ .ctx = fctx, .module_id = home.module_id }, home.sym, args) orelse return null;
+    return makerTypeCall(self, call, m, args, pos);
+}
+
+/// `call` to be written through its type's function `name` and checked
+/// again (`rig.MakerCall`): its type is known once it is.
+fn makerCall(self: *Checker, call: Sexp, name: []const u8, conversion: bool, unshare: bool, pos: u32, args: []const Sexp) Error!TypeId {
+    if (self.ctx.parser == null or self.rewrites_open == 0) {
+        try self.err(pos, "internal error: this call of `{s}` is outside any statement checked again", .{name});
+        return try skipCall(self, args);
+    }
+    const id = call.list.id;
+    for (self.maker_calls.items) |c| if (c.node == id) return self.t().unknown_id;
+    try self.maker_calls.append(self.ctx.allocator, .{ .node = id, .name = name, .conversion = conversion, .unshare = unshare });
+    return self.t().unknown_id;
+}
+
+/// Whether `name` may be a maker's (`makers`): its length and first
+/// byte, so the common method passes at once.
+inline fn mayNameMaker(name: []const u8) bool {
+    return switch (name.len) {
+        3 => name[0] == 'n',
+        8 => name[0] == 'f' or name[0] == 't',
+        else => false,
+    };
+}
+
+/// A maker of std's (`makers`) called by name at `pos`, as 0.6 wrote it:
+/// an error whose exact fix writes the type call, `Map[K, V].new()` as
+/// `Map[K, V]()`, or the conversion, `a.to_float()` as `Float(a)`. The
+/// check goes on with the call as written. Std's own calls, and the
+/// calls std wrote (`maker_nodes`), are no such spelling.
+fn makerSpelled(self: *Checker, owner: sema.Symbol, name: []const u8, module: ?u32, pos: u32) Error!void {
+    if (self.ctx.is_std) return;
+    const m = module orelse return;
+    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    if (!foreign.is_std) return;
+    // A generic type of another module is named as this one spells it,
+    // `shared.Map`: the type's own name is the last part.
+    const bare = if (std.mem.lastIndexOfScalar(u8, owner.name, '.')) |dot| owner.name[dot + 1 ..] else owner.name;
+    const maker = makerNamed(foreign.name, bare, name) orelse return;
+    const call = self.expect.current_call orelse return;
+    if (self.maker_nodes.contains(call.list.id)) return;
+    const callee = ir.Call.callee(call);
+    if (!callee.isKind(.member) or srcPos(ir.Member.name(callee), 0) != pos) return;
+    const obj = ir.Member.object(callee);
+    const gpa = self.ctx.arena.allocator();
+    const call_sp = self.ctx.span(call);
+    if (maker.conversion) {
+        const text = try std.fmt.allocPrint(gpa, "Float({s})", .{sourceText(self, CompatCheck.stripSigil(obj))});
+        try self.ctx.errAtEdits(ir.Member.name(callee), maker.row, &.{.{ .start = call_sp.start, .end = call_sp.end, .text = text }}, "a BigInt converts as a number does: `{s}`, not `{s}()`", .{ text, name });
+        return;
+    }
+    const shown = sourceText(self, obj);
+    var edits: [2]diag.Edit = undefined;
+    var n: usize = 0;
+    if (maker.share) {
+        edits[n] = .{ .start = call_sp.start, .end = call_sp.start, .text = "*" };
+        n += 1;
+    }
+    edits[n] = .{ .start = self.ctx.span(obj).end, .end = self.ctx.span(callee).end, .text = "" };
+    n += 1;
+    try self.ctx.errAtEdits(ir.Member.name(callee), maker.row, edits[0..n], "`{s}.{s}(...)` is written as a type call: `{s}{s}(...)`", .{ shown, name, if (maker.share) "*" else "", shown });
+}
+
 /// A field or method of a type another module declares, used at
 /// `pos`, must be declared `pub` there; variants always are visible.
 /// `owner` is the type's symbol: in module `module` (an imported
 /// type), or here (a proxy stands for another module's generic type).
 pub fn checkVisible(self: *Checker, f: Field, owner: sema.Symbol, module: ?u32, pos: u32) Error!void {
+    if (f.is_method and mayNameMaker(f.name)) try makerSpelled(self, owner, f.name, module, pos);
     if (f.is_pub or f.is_variant) return;
     const m = module orelse return;
     if (m == self.ctx.module_id) return;
@@ -295,6 +447,7 @@ pub fn builtinOwnerOfValue(self: *Checker, obj_ty: TypeId) Error!?rig.BuiltinOwn
     if (t == s.string_id or t == s.string_view_id or t == s.static_id) return .string;
     if (t == s.int_id or t == s.int_literal_id) return .int;
     if (t == s.float_id or t == s.float_literal_id) return .float;
+    if (t == s.bool_id) return .bool;
     if (t == try ViewCheck.byteType(self)) return .u8;
     if (sema.listElem(self.ctx, t) != null) return .list;
     return switch (self.ctx.types.get(t)) {
@@ -396,6 +549,39 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     return self.t().unknown_id;
 }
 
+/// `Int.parse(s)`: a function std's prelude declares, with no self, on
+/// built-in type `owner`, called through the type. As for a method
+/// (`preludeMethod`), the statement is checked again with the call
+/// written through the prelude's hidden object, `__rig_Int.parse(s)`.
+/// Null when the prelude declares no such function.
+pub fn preludeFunction(self: *Checker, callee: Sexp, owner: rig.BuiltinOwner, name: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    const m = (try preludeMethodOf(self, owner, name)) orelse return null;
+    if (m.field.self_mode != .none) return null;
+    const mark = self.ctx.diagnostics.items.len;
+    if (!m.field.has_groups) {
+        const info = methodParams(m.field, false, "");
+        const n = m.fn_ty.params.len;
+        var required: usize = 0;
+        for (0..n) |i| required += @intFromBool(info.default(i) == null);
+        if (args.len > n or args.len < required) {
+            if (required == n) {
+                try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ name, n, CompatCheck.plural(n), args.len });
+            } else try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ name, required, n, args.len });
+        }
+    }
+    if (self.ctx.diagnostics.items.len > mark) return try skipCall(self, args);
+    const call = self.expect.current_call orelse return null;
+    if (!CompatCheck.sameNode(ir.Call.callee(call), callee)) return null;
+    if (self.ctx.parser == null or self.rewrites_open == 0) {
+        try self.err(pos, "internal error: this call of `{s}.{s}` is outside any statement checked again", .{ owner.shown(), name });
+        return try skipCall(self, args);
+    }
+    const id = call.list.id;
+    for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
+    try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null, .static = true });
+    return self.t().unknown_id;
+}
+
 /// Offer `near` the members of built-in type `ty` (views peeled from
 /// `obj_ty`) that no declaration lists, for a "did you mean": the field
 /// `len` of text, arrays, slices, and Lists (near `length` and `size`
@@ -414,7 +600,7 @@ pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.
     if (want != .method) return;
     near.offer("is_empty");
     if (ty == self.t().string_id) {
-        for ([_][]const u8{ "add", "push", "reserve", "clear", "prefetch" }) |m| near.offer(m);
+        for ([_][]const u8{ "append", "push", "reserve", "clear", "prefetch" }) |m| near.offer(m);
         return;
     }
     const elem, const writes = switch (self.ctx.types.get(ty)) {
@@ -425,7 +611,7 @@ pub fn builtinMembers(self: *Checker, obj_ty: TypeId, ty: TypeId, want: Checker.
     };
     near.offer("prefetch");
     if (sema.listElem(self.ctx, ty) == null) near.offer("get");
-    if (writes) for ([_][]const u8{ "copy", "fill", "swap" }) |m| near.offer(m);
+    if (writes) for ([_][]const u8{ "copy_from", "fill", "swap" }) |m| near.offer(m);
     if (elem == try ViewCheck.byteType(self)) {
         near.offer("read");
         if (writes) near.offer("write");
@@ -478,6 +664,16 @@ pub fn receives(self: *Checker, ty: TypeId, r: fixits.Receiver) bool {
         .Fallible => self.ctx.types.get(ty) == .fallible,
         .Float => sema.isFloatType(self.ctx, ty),
         .Int => sema.isInteger(self.ctx, ty),
+        .Bool => ty == self.t().bool_id,
+        .Simd => sema.simdOf(self.ctx, ty) != null,
+        .Elems => sema.listElem(self.ctx, ty) != null or switch (self.ctx.types.get(ty)) {
+            .array, .slice => true,
+            else => false,
+        },
+        .Ordered => sema.listElem(self.ctx, ty) == null and switch (self.ctx.types.get(ty)) {
+            .optional, .fallible, .array, .slice, .function, .simd => false,
+            else => true,
+        },
         .Shown => ty == self.t().bool_id or receives(self, ty, .Float) or receives(self, ty, .Int) or receives(self, ty, .Text),
         .Sized => receives(self, ty, .List) or receives(self, ty, .Text) or switch (self.ctx.types.get(ty)) {
             .array, .slice => true,
@@ -499,13 +695,13 @@ pub fn callOf(self: *Checker, callee: Sexp) ?Sexp {
 /// is checked again as its new name (`resolving` keeps that to once), so
 /// the call is typed as the new method's; a rewrite carries the call it
 /// writes again, and the call is skipped, as for a suggestion.
-fn reportRow(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, row: *const fixits.Row, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool, head: []const u8) Error!TypeId {
+pub fn reportRow(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, row: *const fixits.Row, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool, head: []const u8) Error!TypeId {
     const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)), .old = row.old });
     // A failure the call before it does not handle is reported there,
     // with this fix (`fallibleHabit`).
     if (self.ctx.types.get(sema.unwrapAccess(self.ctx, obj_ty)) == .fallible and obj.isKind(.call) and self.ctx.hasFixAt(row.id, self.startOf(ir.Call.callee(obj)))) return skipCall(self, args);
-    const kind = fixKind(self, row, obj, obj_ty, args);
-    if (kind == .exact and resolves(self, row, resolving)) {
+    const kind = fixKind(self, row, callee, obj, obj_ty, args);
+    if (kind == .exact and resolves(self, row, obj_ty, resolving)) {
         try self.errFixed(pos, row, "{s}{s}", .{ head, says });
         return methodOn(self, callee, obj, obj_ty, row.new, pos, args, ct, true);
     }
@@ -523,20 +719,26 @@ fn reportRow(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, row: *cons
 /// so is a rewrite that takes the value out of an optional with `??`
 /// (`o.unwrap()`, `o ?? panic("unwrap")`) when the optional is a place
 /// whose value does not copy, which `??` would move out of.
-fn fixKind(self: *Checker, row: *const fixits.Row, obj: Sexp, obj_ty: TypeId, args: []const Sexp) fixits.Kind {
+fn fixKind(self: *Checker, row: *const fixits.Row, callee: Sexp, obj: Sexp, obj_ty: TypeId, args: []const Sexp) fixits.Kind {
     if (row.kind != .exact) return row.kind;
     if (row.index and args.len > 0) if (ExprCheck.constInt(self, args[0])) |i| if (i < 0) return .suggestion;
+    if (row.discarded) {
+        const call = callOf(self, callee) orelse return .suggestion;
+        if (!CompatCheck.sameNode(call, self.expect.discarded)) return .suggestion;
+    }
     if (row.shape == .rewrite and row.binds == .fallback and !CompatCheck.stripSigil(obj).isKind(.call) and
         sema.copies(self.ctx, sema.unwrapAccess(self.ctx, obj_ty)) != .yes) return .suggestion;
     return rewriteKind(self, row, args);
 }
 
 /// Whether the method check goes on as `row`'s new name: an exact
-/// rename, once (`resolving`), to a name no method the prelude declares
-/// has. Such a method is checked by writing the statement again from the
-/// name as written (`preludeMethod`), so it is not checked as the new one.
-fn resolves(self: *Checker, row: *const fixits.Row, resolving: bool) bool {
+/// rename, once (`resolving`), to a method of the type's own (a Map's
+/// `contains`), or to a name no method the prelude declares has. Such a
+/// method is checked by writing the statement again from the name as
+/// written (`preludeMethod`), so it is not checked as the new one.
+fn resolves(self: *Checker, row: *const fixits.Row, obj_ty: TypeId, resolving: bool) bool {
     if (row.kind != .exact or row.shape != .rename or resolving) return false;
+    if (sema.hasMethodNamed(self.ctx, obj_ty, row.new)) return true;
     const p = self.ctx.parser orelse return true;
     const names = p.prelude_methods orelse return true;
     return !names.contains(row.new);
@@ -650,6 +852,8 @@ pub fn aliasNamedType(self: *Checker, ty: TypeId) ?Checker.NamedType {
 pub fn namedTypeName(self: *Checker, nt: Checker.NamedType) Error![]const u8 {
     const fo = nt.foreign orelse return nt.sym.name;
     if (nt.sym.kind == .generic_type) return nt.sym.name;
+    // A type of the prelude a program names directly, `ParseError`.
+    if (sema.isPrelude(fo.ctx) and rig.builtinTypeBit(nt.sym.name) != 0) return nt.sym.name;
     return self.ctx.arena.allocator().print("{s}.{s}", .{ fo.ctx.name, nt.sym.name });
 }
 
@@ -1183,6 +1387,98 @@ fn asForeign(f: sema.Foreign) Checker.Foreign {
     return .{ .ctx = f.ctx, .module_id = f.module_id, .id = f.id, .sym = f.ctx.symbols.items[f.id] };
 }
 
+/// `if text.cut(x, "sep") as c`, 0.6's cut, whose block reads its parts
+/// only as `c.before` and `c.after`: the error's exact fix writes it as
+/// `if x.split_once("sep") as before, after`, each part read by its
+/// name, and a part the block never reads discarded first, `_ = after`.
+/// False for any other shape (a separator that is no literal, `c` read
+/// whole, a name `before` or `after` already in use), where the row's
+/// suggestion stands.
+fn cutAsSplit(self: *Checker, pos: u32, row: *const fixits.Row, name: []const u8, module_name: []const u8, says: []const u8) Error!bool {
+    const node = self.expect.as_if;
+    if (node == .nil) return false;
+    const cond = ir.If.cond(node);
+    const call = self.expect.current_call orelse return false;
+    if (!CompatCheck.sameNode(ir.As.value(cond), call)) return false;
+    const callee = ir.Call.callee(call);
+    if (!callee.isKind(.member) or srcPos(ir.Member.name(callee), 0) != pos) return false;
+    const args = ir.Call.args(call);
+    if (args.len != 2 or args[0].isKind(.kwarg) or args[1].isKind(.kwarg)) return false;
+    const sep = sourceText(self, args[1]);
+    if (args[1] != .src or sep.len < 3 or sep[0] != '"') return false;
+    const bound = ir.As.name(cond);
+    if (bound != .src) return false;
+    const then = ir.If.then(node);
+    if (!then.isKind(.block) or ir.Block.stmts(then).len == 0) return false;
+    const parts = [_][]const u8{ "before", "after" };
+    for (parts) |p| if (lookupAt(self, self.scope, p, pos) != null) return false;
+    const gpa = self.ctx.arena.allocator();
+    var edits: std.ArrayList(diag.Edit) = .empty;
+    var used = [2]bool{ false, false };
+    const Walk = struct {
+        c: *Checker,
+        name: []const u8,
+        edits: *std.ArrayList(diag.Edit),
+        used: *[2]bool,
+        gpa: std.mem.Allocator,
+        fn go(w: @This(), n: Sexp) Error!bool {
+            switch (n) {
+                .src => {
+                    const t = w.c.text(n);
+                    return !std.mem.eql(u8, t, w.name) and !std.mem.eql(u8, t, "before") and !std.mem.eql(u8, t, "after");
+                },
+                .list => {
+                    if (n.isKind(.member)) {
+                        const obj = ir.Member.object(n);
+                        if (obj == .src and std.mem.eql(u8, w.c.text(obj), w.name)) {
+                            const field = ir.Member.name(n);
+                            if (field != .src) return false;
+                            for (parts, 0..) |p, i| if (std.mem.eql(u8, w.c.text(field), p)) {
+                                const sp = w.c.ctx.span(n);
+                                try w.edits.append(w.gpa, .{ .start = sp.start, .end = sp.end, .text = p });
+                                w.used[i] = true;
+                                return true;
+                            };
+                            return false;
+                        }
+                    }
+                    for (n.items()) |child| if (!try w.go(child)) return false;
+                    return true;
+                },
+                else => return true,
+            }
+        }
+    };
+    const walk: Walk = .{ .c = self, .name = self.text(bound), .edits = &edits, .used = &used, .gpa = gpa };
+    if (!try walk.go(then)) return false;
+    // The text: `?s` is read as `s`; an operator's operands keep together.
+    const recv = CompatCheck.stripSigil(args[0]);
+    const shown = sourceText(self, recv);
+    const simple = recv == .src or recv.isKind(.member) or recv.isKind(.call) or recv.isKind(.index);
+    const split = if (simple) try std.fmt.allocPrint(gpa, "{s}.split_once({s})", .{ shown, sep }) else try std.fmt.allocPrint(gpa, "({s}).split_once({s})", .{ shown, sep });
+    const call_sp = self.ctx.span(call);
+    try edits.append(gpa, .{ .start = call_sp.start, .end = call_sp.end, .text = split });
+    const bound_sp = self.ctx.span(bound);
+    try edits.append(gpa, .{ .start = bound_sp.start, .end = bound_sp.end, .text = "before, after" });
+    // A part no line reads is discarded before the block's first line.
+    if (!used[0] or !used[1]) {
+        const first = self.ctx.span(ir.Block.stmts(then)[0]).start;
+        var line = first;
+        while (line > 0 and self.ctx.source[line - 1] != '\n') line -= 1;
+        const indent = self.ctx.source[line..first];
+        var text: std.ArrayList(u8) = .empty;
+        for (parts, used) |p, u| if (!u) try text.print(gpa, "_ = {s}\n{s}", .{ p, indent });
+        try edits.append(gpa, .{ .start = first, .end = first, .text = text.items });
+    }
+    std.mem.sort(diag.Edit, edits.items, {}, struct {
+        fn lt(_: void, a: diag.Edit, b: diag.Edit) bool {
+            return a.start < b.start;
+        }
+    }.lt);
+    try self.ctx.errAtEdits(ir.Member.name(callee), row, edits.items, "no member `{s}` in module `{s}`{s}", .{ name, module_name, says });
+    return true;
+}
+
 /// A public module-level symbol of an imported module.
 pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos: u32) Error!?Checker.Foreign {
     const module_name = self.ctx.symbols.items[module_sym].name;
@@ -1212,6 +1508,7 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
                 return null;
             }
         };
+        if (hint.row) |r| if (std.mem.eql(u8, r.id, "text.cut")) if (try cutAsSplit(self, pos, r, name, module_name, hint.says)) return null;
         try self.errFix(pos, hint.row, "no member `{s}` in module `{s}`{s}", .{ name, module_name, hint.says });
         return null;
     };
@@ -1396,7 +1693,7 @@ pub fn hashFix(self: *Checker, e: Sexp, obj_ty: TypeId, idx_ty: TypeId) Error!bo
     const k = try asType(self, k_text, key);
     const use = if (CompatCheck.sameExpr(e, self.expect.index_use.at)) self.expect.index_use else Checker.IndexUse{};
     if (is_set) {
-        try self.errAt(object, "cannot index a value of type `{s}`: a {s} holds keys and no values, so `{s}[k]` is no place; test a key with `{s}.has({s})`, add one with `!{s}.add({s})`", .{ shown, sym.name, m_plain, m, if (key_fits) k_text else "k", m_plain, if (key_fits) k else "k" });
+        try self.errAt(object, "cannot index a value of type `{s}`: a {s} holds keys and no values, so `{s}[k]` is no place; test a key with `{s}.contains({s})`, add one with `!{s}.add({s})`", .{ shown, sym.name, m_plain, m, if (key_fits) k_text else "k", m_plain, if (key_fits) k else "k" });
         return true;
     }
     const val = pn.args[1];
@@ -2053,6 +2350,8 @@ pub fn checkConversion(self: *Checker, target: TypeId, name: []const u8, args: [
     }
     // A slot's number: `Int(s)`.
     if (self.ctx.types.get(sema.unwrapViews(self.ctx, from)) == .slot) return target;
+    // `Float(a)` of a BigInt: written through the BigInt's `to_float`.
+    if (target == self.t().float_id) if (conversionMaker(self, from)) |m| if (self.expect.current_call) |call| if (ir.Call.args(call).len == 1 and CompatCheck.sameSite(ir.Call.args(call)[0], arg)) return makerCall(self, call, m.name, true, false, pos, args);
     if (!sema.isNumeric(self.ctx, from)) {
         try self.errAt(arg, "`{s}(x)` converts a number; `x` has type `{s}`", .{ name, try self.tyName(from) });
     } else if (self.ctx.types.get(target) == .int) {
@@ -4372,6 +4671,9 @@ pub fn construct(self: *Checker, sym_id: SymbolId, args: []const Sexp, pos: u32,
         if (f.is_variant) break true;
     } else false;
     if (is_enum) return badCall(self, args, pos, "`{s}` is an enum; construct a variant with `{s}.name` or `.name(...)`", .{ sym.name, sym.name });
+    // `Map[K, V](capacity: n)`, `BigInt(n)`: a type call std writes
+    // through a function of the type.
+    if (foreign) |fo| if (typeCallMaker(self, fo, sym_id, args)) |m| if (self.expect.current_call) |call| if (try makerTypeCall(self, call, m, args, pos)) |ty| return ty;
     for (args) |x| if (x.isKind(.spread)) {
         try self.objectUpdate(args, fields, result, sym.name);
         return result;
@@ -4555,7 +4857,17 @@ pub fn checkFieldArgs(self: *Checker, args: []const Sexp, fields: []const Field,
             continue;
         }
         try seen.put(self.ctx.allocator, fname, fpos);
-        const f = (try CompatCheck.findDataField(self.ctx, fields, fname)) orelse {
+        // A field std renamed exactly is set by its new name:
+        // `http.Response(type: t)` is `content_type: t`.
+        const renamed: ?*const fixits.Row = if (info.kind == .constructor) if (info.foreign) |fo| sema.stdRow(fo.ctx, info.owner, fname) else null else null;
+        const found = (try CompatCheck.findDataField(self.ctx, fields, fname)) orelse if (renamed) |r| if (r.kind == .exact and r.shape == .rename) found: {
+            const f = (try CompatCheck.findDataField(self.ctx, fields, r.new)) orelse break :found null;
+            if (seen.contains(r.new)) break :found null;
+            try self.errFixed(fpos, r, "no field `{s}` on type `{s}`{s}", .{ fname, info.owner, try fixits.says(self.ctx.arena.allocator(), r, .{ .old = fname }) });
+            try seen.put(self.ctx.allocator, r.new, fpos);
+            break :found f;
+        } else null else null;
+        const f = found orelse {
             const likely = ExprCheck.memberSuggest(fields, fname, .field);
             if (likely.best) |b| try meant.put(self.ctx.allocator, b, {});
             try self.err(fpos, "no field `{s}` on {s} `{s}`{s}", .{ fname, if (info.kind == .constructor) "type" else "variant", info.owner, try likely.hint(self.ctx.arena.allocator()) });
@@ -4694,6 +5006,9 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (try StdFormCheck.builtinTypeNamed(self, obj, self.ctx.localSym(self.ctx.builtins.simd), .simd)) |vt| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.simdTypeCall(self, callee, vt, method, pos, args, ct));
     if (try StdFormCheck.builtinTypeNamed(self, obj, self.ctx.localSym(self.ctx.builtins.slot), .slot)) |st| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.slotTypeCall(self, callee, st, method, pos, args, ct));
     if (StdFormCheck.symbolNamed(self, obj)) return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.symbolTypeCall(self, callee, method, pos, args, ct));
+    // `Bool.parse(s)`: a function std's prelude declares on `Bool`, when
+    // no name of the program's own is `Bool`.
+    if (ct == null and obj == .src and (obj.src.len == 4 or rig.isNamedLeaf(obj)) and std.mem.eql(u8, self.text(obj), "Bool") and lookupQuiet(self, obj) == null) if (try preludeFunction(self, callee, .bool, method, pos, args)) |ty| return ty;
     if (try ViewCheck.numberType(self, obj)) |nty| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.numberTypeCall(self, callee, obj, nty, method, pos, args, ct));
     if (try StdFormCheck.apiNamedCallee(self, obj)) |ref| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.apiNameCall(self, ref, sourceText(self, obj), method, pos, args, ct));
     if (try namedType(self, obj)) |nt| {
@@ -4732,7 +5047,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     if (sema.actorOfHandle(self.ctx, obj_ty)) |value| return StdFormCheck.actorCall(self, callee, obj, value, method, pos, args, ct);
     if (std.mem.eql(u8, method, "reduce")) if (try StdFormCheck.reduceCall(self, obj, obj_ty, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .read, ty);
     if (try StdFormCheck.elemsCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| {
-        const reads = switch (std.meta.stringToEnum(sema.ElemOp, method) orelse .copy) {
+        const reads = switch (std.meta.stringToEnum(sema.ElemOp, method) orelse .copy_from) {
             .read, .sum, .prefetch => true,
             else => false,
         };
@@ -4876,7 +5191,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
             try builtinMembers(self, obj_ty, peeled, .method, &near);
             if (sema.stdRow(decl.ctx, sym.name, method) orelse builtinRow(self, obj_ty, method)) |r| {
                 const ty = try reportRow(self, callee, obj, obj_ty, r, pos, args, ct, resolving, try self.ctx.arena.allocator().print("no method `{s}` on type `{s}`", .{ method, try declName(self, decl) }));
-                if (!resolves(self, r, resolving)) try PatternCheck.noteDeclaredAt(self, decl);
+                if (!resolves(self, r, obj_ty, resolving)) try PatternCheck.noteDeclaredAt(self, decl);
                 return ty;
             }
             try self.err(pos, "no method `{s}` on type `{s}`{s}", .{ method, try declName(self, decl), try methodHint(self, obj, near) });

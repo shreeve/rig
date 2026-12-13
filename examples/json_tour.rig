@@ -26,11 +26,11 @@ sub main()
       print(key, "is the float", doc.float(i))
     else if k == .array
       print(key, "holds")
-      for j in i + 1..doc.next(i) - 1
+      for j in i + 1..doc.after(i) - 1
         print("-", doc.string(j))
     else
       print(key, "is skipped")
-    i = doc.next(i)
+    i = doc.after(i)
 
   # A Doc made empty is filled by `load`, again and again, reusing its
   # lists; a failure names its reason and the byte where reading stopped.

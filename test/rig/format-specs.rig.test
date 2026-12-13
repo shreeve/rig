@@ -193,7 +193,7 @@ test "a spec where a String is made", "[  42|ab  ]"
 test "a spec in String(...) and add", "0x2a, 0x2a"
   n = 42
   t = String(`0x{n:x}`)
-  !t.add(", ", `0x{n:x}`)
+  !t.append(", ", `0x{n:x}`)
   print(t)
 
 test "a symbol in a slot is no spec", ":a"
@@ -320,21 +320,21 @@ bomb "a width the program gives past the cap panics", "a slot's width is past 10
 
 fix "text.format_int", "print(`x{n:x}y`)", resolved: false, prints: "xffy"
   use std.text
-  n = text.parse_int("255")!
+  n = Int.parse("255")!
   print(`x{text.format_int(n, base: 16)}y`)
 
 fix "text.format_int", "print(String(`{n}`) == \"255\")", resolved: false, prints: "true"
   use std.text
-  n = text.parse_int("255")!
+  n = Int.parse("255")!
   print(text.format_int(n) == "255")
 
 fix "text.format_int", "e = String(`{n:o}`) if n > 0 else String(\"neg\")", resolved: false, prints: "377"
   use std.text
-  n = text.parse_int("255")!
+  n = Int.parse("255")!
   e = text.format_int(n, base: 8) if n > 0 else String("neg")
   print(e)
 
 fix "text.format_int", "print(\"0x\", `{n ?? 0:X}`)", resolved: false, prints: "0x FF"
   use std.text
-  n: Int? = text.parse_int("255") catch none
+  n: Int? = Int.parse("255") catch none
   print("0x", text.format_int(n ?? 0, base: 16, upper: true))

@@ -15,7 +15,6 @@ source "$ROOT/test/cli/_lib.sh"
 
 cat >deep.rig <<'RIG'
 use std.os
-use std.text
 
 # The same recursion for the caller's use of its stack and the method's,
 # so both take the same frames.
@@ -34,7 +33,7 @@ obj Deep
     deep(k, none, 0) + @calls
 
 fun arg(i: Int) -> Int
-  text.parse_int(os.args()[i]) catch 0
+  Int.parse(os.args()[i]) catch 0
 
 sub main()
   mode = os.args()[1]

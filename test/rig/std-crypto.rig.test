@@ -422,8 +422,8 @@ test "crypto blake2s rfc 7693", '''
     nob: [0]U8 = []
     for inlen in [0, 3, 64, 65, 255, 1024]
       input = seq(inlen, U32(inlen))
-      !grand.add(blake2s.mac[n](nob, input))
-      !grand.add(blake2s.mac[n](seq(n, U32(n)), input))
+      !grand.update(blake2s.mac[n](nob, input))
+      !grand.update(blake2s.mac[n](seq(n, U32(n)), input))
 
   # Appendix B: "abc".
   abc: [3]U8 = [0x61, 0x62, 0x63]
@@ -435,7 +435,7 @@ test "crypto blake2s rfc 7693", '''
   feed[20](!grand)
   feed[28](!grand)
   feed[32](!grand)
-  print(hx(<grand.done()))
+  print(hx(<grand.finalize()))
 
 test "crypto blake2s keyed", '''
   48a8997da407876b3d79c0d92325ad3b89cbb754d86ab71aee047ad345fd2c49
@@ -530,9 +530,9 @@ test "crypto blake2s wireguard", '''
   ck = blake2s.hash(text("Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s"))
   print(hx(ck))
   h = blake2s.Hasher()
-  !h.add(ck)
-  !h.add(text("WireGuard v1 zx2c4 Jason@zx2c4.com"))
-  print(hx(<h.done()))
+  !h.update(ck)
+  !h.update(text("WireGuard v1 zx2c4 Jason@zx2c4.com"))
+  print(hx(<h.finalize()))
 
 test "crypto blake2s hasher", true
   # Added in two pieces, at every split of every length to 300, a Hasher
@@ -544,9 +544,9 @@ test "crypto blake2s hasher", true
   for n in 0..301
     for cut in [0, n / 3, n / 2, n]
       h = blake2s.Hasher()
-      !h.add(data[..cut])
-      !h.add(data[cut..n])
-      same = same and crypto.equal(<h.done(), blake2s.hash(data[..n]))
+      !h.update(data[..cut])
+      !h.update(data[cut..n])
+      same = same and crypto.equal(<h.finalize(), blake2s.hash(data[..n]))
   same
 
 test "crypto wipe and equal", "0 true false false true"

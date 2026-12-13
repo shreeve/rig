@@ -10,21 +10,21 @@ test "shared map puts and gets", '''
   one none
   true false
 '''
-  m = shared.Map[String, String].new()
-  print((!m).put_if_absent(String("a"), String("one")), m.has("b"), m.has("a"), m.len())
+  m = *shared.Map[String, String]()
+  print((!m).put_if_absent(String("a"), String("one")), m.contains("b"), m.contains("a"), m.len())
   # A key keeps the first value put under it.
   print((!m).put_if_absent(String("a"), String("uno")), m.len())
   print((!m).put_if_absent(String("b"), String("two")), m.len())
   k = String("a")
   print(m.get(?k), m.get("c"))
-  print(m.has("b"), m.has("c"))
+  print(m.contains("b"), m.contains("c"))
 
 fail "shared map put_new is put_if_absent", "2:12: no method `put_new` on type `shared.Map`; it is `put_if_absent(k, v)`"
-  m = shared.Map[Int, Int].new()
+  m = *shared.Map[Int, Int]()
   print((!m).put_new(1, 2))  # migrate: keep
 
 test "shared map ensure views the first value", "uno uno uno 1"
-  m = shared.Map[String, String].new()
+  m = *shared.Map[String, String]()
   # A view keeps the handle it came through given as a read view, so a put while
   # it lives goes through another handle; the value it views never
   # changes.
@@ -36,7 +36,7 @@ test "shared map ensure views the first value", "uno uno uno 1"
 test "shared map views outlive growth", "/p/0 /p/9999 10000 true"
   # A view taken while the map is small still reads its value after every
   # shard has grown many times: values never move.
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   !m.put_if_absent(0, String("/p/0"))
   first = ?m.get(0) ?? ""
   h = +m
@@ -54,7 +54,7 @@ test "shared map lookup or insert", "3 3 5 2"
       return v
     !m.ensure(String(k), k.len)
 
-  m = shared.Map[String, Int].new(capacity: 1000)
+  m = *shared.Map[String, Int](capacity: 1000)
   print(size(+m, "abc"), size(+m, "abc"), size(+m, "hello"), m.len())
 
 test "shared map first writer wins across tasks", seeds: 20, "450 true true"
@@ -70,7 +70,7 @@ test "shared map first writer wins across tasks", seeds: 20, "450 true true"
       sum += m.get(String("k", i)) ?? -1
     sum
 
-  m = shared.Map[String, Int].new()
+  m = *shared.Map[String, Int]()
   ts = Tasks[Int]()
   for w in 0..8
     !ts.add(work(+m, w)&)
@@ -99,7 +99,7 @@ test "shared map views across tasks while it grows", seeds: 20, "true 4000"
     for i in from..from + n
       _ = !m.put_if_absent(i, String("v", i))
 
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   ws = Tasks[Void]()
   rs = Tasks[Bool]()
   for w in 0..4
@@ -120,7 +120,7 @@ test "shared map in par workers", seeds: 20, "500 124750 true"
   xs = List[Int]()
   for i in 0..1000
     !xs.push(i)
-  m = shared.Map[Int, Int].new()
+  m = *shared.Map[Int, Int]()
   ys = par.map(?xs, |?m, x| put(+m, x))
   sum = 0
   for i in 0..500
@@ -138,12 +138,12 @@ test "shared map keys of every kind", '''
     x: Int
     y: Int
 
-  p = shared.Map[Point, *Frozen[String]].new()
+  p = *shared.Map[Point, *Frozen[String]]()
   !p.put_if_absent(Point(x: 1, y: 2), *Frozen(String("a")))
   !p.put_if_absent(Point(x: 2, y: 1), *Frozen(String("b")))
   if p.get(Point(x: 1, y: 2)) as a
     print(p.len(), a)
-  b = shared.Map[Bool, List[Int]].new()
+  b = *shared.Map[Bool, List[Int]]()
   !b.put_if_absent(true, List([1, 2]))
   !b.put_if_absent(false, List([3]))
   if b.get(true) as xs
@@ -153,23 +153,23 @@ fail "shared map value that stays on one thread", "`shared.Map[String, *Node]` c
   obj Node
     v: Int
 
-  m = shared.Map[String, *Node].new()
+  m = *shared.Map[String, *Node]()
   print(m.len())
 
 fail "shared map value that holds a view", "`shared.Map[String, ?String]` cannot use `V = ?String`: `?String` may hold a view"
-  m = shared.Map[String, ?String].new()
+  m = *shared.Map[String, ?String]()
   print(m.len())
 
 test "shared map put while a view lives", "none 1"
   # A put makes a read view of the map (Core §4): it never moves a value, so a
   # view of one lives across it.
-  m = shared.Map[String, Int].new()
+  m = *shared.Map[String, Int]()
   v = ?m.get("a")
   !m.put_if_absent(String("a"), 1)
   print(v, m.len())
 
 fail "shared map dropped while a view lives", "cannot drop `m` while a read view of it is still in use", errors: 1
-  m = shared.Map[String, Int].new()
+  m = *shared.Map[String, Int]()
   v = ?m.get("a")
   <m
   print(v)
@@ -201,7 +201,7 @@ test "shared map views survive every change", seeds: 20, '''
       _ = !m.put_if_absent(i, String("t"))
       _ = !m.ensure(i, String("u"))
 
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   a = !m.ensure(1, String("first-value-long-enough-for-heap"))
   _ = !m.put_if_absent(2, String("second-value-long-enough-for-heap"))
   b = ?m.get(2) ?? "none"
@@ -213,7 +213,7 @@ test "shared map views survive every change", seeds: 20, '''
   _ = !m.ensure(2, String("dropped too"))
   >t
   print(a, b)
-  print(m.len(), m.has(49999))
+  print(m.len(), m.contains(49999))
 
 test "shared map key whose eq panics in an isolate", seeds: 20, timeout: 30, whole: true, '''
   task.Error.panicked
@@ -242,7 +242,7 @@ test "shared map key whose eq panics in an isolate", seeds: 20, timeout: 30, who
 
   sub main()
     calls = *Cell(0)
-    m = shared.Map[Key, Int].new()
+    m = *shared.Map[Key, Int]()
     _ = !m.put_if_absent(Key(n: 1, calls: +calls), 10)
     m2 = +m
     c2 = +calls

@@ -29,7 +29,7 @@ sub main()!
   print(es.len, sorted)
   for e in ?es
     if not e.name.starts_with("f")
-      print(e.name, e.kind, e.link)
+      print(e.name, e.kind, e.is_link)
 EOF2
 
 cat >file.rig <<'EOF2'

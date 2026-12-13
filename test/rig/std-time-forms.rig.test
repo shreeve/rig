@@ -27,7 +27,7 @@ test "duration forms at each kind of callee", '''
   # the same forms; a `Duration` passes as it is, positionally or by its
   # parameter's name.
   fun twice(d: time.Duration) -> time.Duration!
-    d.times(2)!
+    d.mul(2)!
 
   fun first[T](d: time.Duration, x: T) -> time.Duration
     d
@@ -39,7 +39,7 @@ test "duration forms at each kind of callee", '''
     k: Int
 
     fun wait(?@, d: time.Duration) -> time.Duration!
-      d.times(@k)!
+      d.mul(@k)!
 
     fun make(d: time.Duration) -> time.Duration
       d
@@ -76,7 +76,7 @@ test "duration forms of another module", '''
     use std.time
 
     pub fun twice(d: time.Duration) -> time.Duration!
-      d.times(2)!
+      d.mul(2)!
 
     pub fun maybe(x: Int, d: time.Duration? = none) -> Int
       x + (d ?? time.duration(0)).seconds()
@@ -100,7 +100,7 @@ test "duration forms through an API object", "30ms 3s 2us"
     k: Int
 
     fun wait(?@, d: time.Duration) -> time.Duration!
-      d.times(@k)!
+      d.mul(@k)!
 
   fun dyn(w: ?{Waits}) -> time.Duration!
     w.wait(ms: 10)!
@@ -127,7 +127,7 @@ test "duration through a function value", "2s 4s"
   # A function value has no parameter names: its caller passes a
   # `Duration`.
   fun twice(d: time.Duration) -> time.Duration!
-    d.times(2)!
+    d.mul(2)!
 
   f = twice
   g: fun(time.Duration) -> time.Duration!time.Error = time.duration
@@ -328,7 +328,7 @@ test "several units at each kind of callee", '''
   # through an API object, and an optional `Duration?` each take several
   # units, beside the call's other arguments by position or name.
   fun twice(d: time.Duration) -> time.Duration!
-    d.times(2)!
+    d.mul(2)!
 
   fun first[T](d: time.Duration, x: T) -> time.Duration
     d
@@ -343,7 +343,7 @@ test "several units at each kind of callee", '''
     k: Int
 
     fun wait(?@, d: time.Duration) -> time.Duration!
-      d.times(@k)!
+      d.mul(@k)!
 
     fun make(d: time.Duration) -> time.Duration
       d
@@ -371,7 +371,7 @@ test "several units of another module", "1m 30s 7 61"
     use std.time
 
     pub fun twice(d: time.Duration) -> time.Duration!
-      d.times(2)!
+      d.mul(2)!
 
     pub fun maybe(x: Int, d: time.Duration? = none) -> Int
       x + (d ?? time.duration(0)).seconds()

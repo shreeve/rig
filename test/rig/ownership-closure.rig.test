@@ -668,7 +668,7 @@ fail "closure stores an enclosing view in its parameter", "7:28: cannot store a 
     f(!d)
 
   sub all(d: ![]?String, s: []?String)
-    f = |?s, dd: ![]?String| !dd.copy(s)
+    f = |?s, dd: ![]?String| !dd.copy_from(s)
     f(!d)
 
   sub gen[T: Copy](d: ![]T, s: []T)
@@ -779,7 +779,7 @@ test "closure stores a capture through a captured write view", "x x"
   print(d[0], d[1])
 
 test "closure stores through a captured write view by a method", "x x x x x"
-  # Rule: a method called on a captured write view (`!d.copy(s)`) stores
+  # Rule: a method called on a captured write view (`!d.copy_from(s)`) stores
   # into the place it views as an assignment (`d[0] = s[0]`) does: what
   # the captures view, the closure's making stores there, and the
   # enclosing signature's `keeps` says so.
@@ -793,7 +793,7 @@ test "closure stores through a captured write view by a method", "x x x x x"
       f()
 
   sub cc(d: ![]?String, s: []?String) keeps s
-    f = |!d, +s| !d.copy(s)
+    f = |!d, +s| !d.copy_from(s)
     f()
 
   sub gf[T: Copy](d: ![]T, s: []T) keeps s
@@ -801,7 +801,7 @@ test "closure stores through a captured write view by a method", "x x x x x"
     f()
 
   sub gc[T: Copy](d: ![]T, s: []T) keeps s
-    f = |!d, +s| !d.copy(s)
+    f = |!d, +s| !d.copy_from(s)
     f()
 
   x = String("x")
@@ -822,7 +822,7 @@ test "closure stores through a captured write view by a method", "x x x x x"
 fail "closure stores through a captured write view by a method, kept", "12:2: cannot drop `x` while a read view of it is still in use", errors: 1
   # Why: `gc` keeps `s`, so `d` holds what `a`'s elements view.
   sub gc[T: Copy](d: ![]T, s: []T) keeps s
-    f = |!d, +s| !d.copy(s)
+    f = |!d, +s| !d.copy_from(s)
     f()
 
   x = String("a string long enough to live on the heap, not in the value")

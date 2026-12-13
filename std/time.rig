@@ -16,7 +16,7 @@ use std.task
 # range (`add`, `sub`, `times`, `round`, `floor`, `Stopwatch.at` and
 # `add`, and a duration form's conversion where the call takes it):
 # `range`.
-pub open error Error
+pub error Error
   invalid
   range
 
@@ -55,7 +55,7 @@ pub obj Duration: Eq + Ord + Hash + Print
   # duration form.
   # With `subsec_ns`, the parts of a duration; with constant arguments
   # it is checked as Rig compiles and takes no `!`.
-  pub fun from_parts(seconds: Int, ns: Int) -> Duration!Error
+  pub fun from_parts(seconds: Int, ns: Int) -> Duration!
     if ns <= -SECOND_NS or ns >= SECOND_NS or (seconds < 0 and ns > 0) or (seconds > 0 and ns < 0)
       return Error.invalid
     if seconds < -MAX_S
@@ -76,7 +76,7 @@ pub obj Duration: Eq + Ord + Hash + Print
   # a unit of a day or more is never taken, since a day is not always 24
   # hours. Fails with `Error.invalid` when `s` is not written so or
   # is beyond a `Duration`'s range.
-  pub fun parse(s: ?String) -> Duration!Error
+  pub fun parse(s: ?String) -> Duration!
     if s.len == 0
       return Error.invalid
     neg = s[0] == '-'
@@ -124,19 +124,19 @@ pub obj Duration: Eq + Ord + Hash + Print
 
   # The sum of two durations, and their difference. Fail with
   # `Error.range` beyond the range.
-  pub fun add(?@, d: Duration) -> Duration!Error
+  pub fun add(?@, d: Duration) -> Duration!
     of_parts(I128(@s) + I128(d.s), I128(@nano) + I128(d.nano)) ?? return Error.range
 
-  pub fun sub(?@, d: Duration) -> Duration!Error
+  pub fun sub(?@, d: Duration) -> Duration!
     of_parts(I128(@s) - I128(d.s), I128(@nano) - I128(d.nano)) ?? return Error.range
 
   # The duration `n` times over, failing with `Error.range` beyond
   # the range; and divided by `n`, truncated toward zero, failing with
   # `Error.invalid` for `div(0)` and only then.
-  pub fun times(?@, n: Int) -> Duration!Error
+  pub fun mul(?@, n: Int) -> Duration!
     of_parts(I128(@s) * I128(n), I128(@nano) * I128(n)) ?? return Error.range
 
-  pub fun div(?@, n: Int) -> Duration!Error
+  pub fun div(?@, n: Int) -> Duration!
     if n == 0
       return Error.invalid
     of_ns(@ns() / I128(n)) ?? return Error.range
@@ -156,13 +156,13 @@ pub obj Duration: Eq + Ord + Hash + Print
   # 1,000,000,000, checked where it is called when it is a constant;
   # another fails with `Error.invalid`, and a result beyond the
   # range with `Error.range`.
-  pub fun round(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none) -> Duration!Error
+  pub fun round(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none) -> Duration!
     of_ns(to_multiple(@ns(), increment_ns([ns, us, ms, seconds, minutes, hours])!, false)) ?? return Error.range
 
   # The multiple of one unit's increment at or before the duration,
   # toward negative infinity: `d.floor(seconds: 1)!`. Its argument and
   # its failures are `round`'s.
-  pub fun floor(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none) -> Duration!Error
+  pub fun floor(?@, ns: Int? = none, us: Int? = none, ms: Int? = none, seconds: Int? = none, minutes: Int? = none, hours: Int? = none) -> Duration!
     of_ns(to_multiple(@ns(), increment_ns([ns, us, ms, seconds, minutes, hours])!, true)) ?? return Error.range
 
   # ISO 8601, in hours, minutes, and seconds: `PT2H30M`,
@@ -170,10 +170,10 @@ pub obj Duration: Eq + Ord + Hash + Print
   pub fun iso(?@) -> String
     out = String()
     if @s < 0 or @nano < 0
-      !out.add("-")
-    !out.add("PT")
+      !out.append("-")
+    !out.append("PT")
     if @s == 0 and @nano == 0
-      !out.add("0S")
+      !out.append("0S")
       return out
     whole = magnitude(@s)
     h = whole / 3600
@@ -181,19 +181,19 @@ pub obj Duration: Eq + Ord + Hash + Print
     s = whole % 60
     f = magnitude(Int(@nano))
     if h != 0
-      !out.add(`{h}H`)
+      !out.append(`{h}H`)
     if m != 0
-      !out.add(`{m}M`)
+      !out.append(`{m}M`)
     if s != 0 or f != 0
-      !out.add(`{s}`)
+      !out.append(`{s}`)
       if f != 0
-        !out.add(".")
+        !out.append(".")
         digit = 100_000_000
         while f != 0
-          !out.add(`{f / digit}`)
+          !out.append(`{f / digit}`)
           f = f % digit
           digit = digit / 10
-      !out.add("S")
+      !out.append("S")
     out
 
   # The friendly form: each unit that is not zero, from the hour down,
@@ -239,13 +239,13 @@ pub obj Stopwatch: Eq + Ord + Hash
   # that is handed the time rather than reading it:
   # `Stopwatch.at(0)!.add(1)!`. Fails with `Error.range` when that is
   # negative or past 146 years.
-  pub fun at(d: Duration) -> Stopwatch!Error
+  pub fun at(d: Duration) -> Stopwatch!
     reading(d.ns()) ?? return Error.range
 
   # The reading a duration after this one, before it when the duration
   # is negative: a deadline, `start.add(120)!`. Fails with
   # `Error.range` when that is negative or past 146 years.
-  pub fun add(?@, d: Duration) -> Stopwatch!Error
+  pub fun add(?@, d: Duration) -> Stopwatch!
     reading(I128(@n) + d.ns()) ?? return Error.range
 
   # The duration from `earlier` to this reading; negative when
@@ -272,7 +272,7 @@ pub fun since_start() -> Duration
 # a `Duration!`, which fails with `Error.invalid` for a number that
 # is not finite and `Error.range` beyond the range:
 # `time.duration(minutes: n)!`.
-pub fun duration(d: Duration) -> Duration!Error
+pub fun duration(d: Duration) -> Duration!
   d
 
 # Wait at least a duration; not at all when it is not positive. A
@@ -350,7 +350,7 @@ fun magnitude(n: Int) -> Int
 # given, as `[ns, us, ms, seconds, minutes, hours]`, or
 # `Error.invalid` for anything but one unit and an increment from 1
 # to 1,000,000,000.
-fun increment_ns(given: [6]Int?) -> I128!Error
+fun increment_ns(given: [6]Int?) -> I128!
   units = [1, US_NS, MS_NS, SECOND_NS, MINUTE_NS, HOUR_NS]
   out: I128 = 0
   for i in 0..6
@@ -382,13 +382,13 @@ fun to_multiple(x: I128, inc: I128, down: Bool) -> I128
 
 # The duration of `total` nanoseconds, negated when `neg`, or
 # `Error.invalid` beyond the range.
-fun signed(total: I128, neg: Bool) -> Duration!Error
+fun signed(total: I128, neg: Bool) -> Duration!
   of_ns(-total if neg else total) ?? return Error.invalid
 
 # The nanoseconds of ISO 8601's time part, from just after its `P`:
 # `T`, then hours, minutes, and seconds, each at most once and in that
 # order, the last with a fraction or not; no date part.
-fun iso_ns(s: ?String, at: Int) -> I128!Error
+fun iso_ns(s: ?String, at: Int) -> I128!
   if at == s.len or (s[at] != 'T' and s[at] != 't')
     return Error.invalid
   i = at + 1
@@ -422,7 +422,7 @@ fun iso_ns(s: ?String, at: Int) -> I128!Error
 
 # The nanoseconds of the friendly form from `at`, after any sign, and
 # whether it ends in `ago`.
-fun friendly_ns(s: ?String, at: Int) -> (I128, Bool)!Error
+fun friendly_ns(s: ?String, at: Int) -> (I128, Bool)!
   i, v = digits(s, at)!
   if i == at
     return Error.invalid
@@ -515,7 +515,7 @@ fun part(frac: I128, unit: Int) -> I128
 # The digits from `at` as a number, and where they end; `at` when there
 # are none. At most 21 digits are read, and a number past `U64.max`
 # fails.
-fun digits(s: ?String, at: Int) -> (Int, I128)!Error
+fun digits(s: ?String, at: Int) -> (Int, I128)!
   i = at
   v: I128 = 0
   while i < s.len and i - at <= 20 and s[i] >= '0' and s[i] <= '9'
@@ -527,7 +527,7 @@ fun digits(s: ?String, at: Int) -> (Int, I128)!Error
 
 # The fraction's digits from `at`, one to nine, as billionths, and
 # where they end.
-fun fraction(s: ?String, at: Int) -> (Int, I128)!Error
+fun fraction(s: ?String, at: Int) -> (Int, I128)!
   i = at
   v: I128 = 0
   while i < s.len and i - at < 9 and s[i] >= '0' and s[i] <= '9'

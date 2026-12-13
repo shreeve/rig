@@ -102,7 +102,7 @@ fun shout(s: ?String) -> String
 
 sub main()
   name = String("ada")
-  !name.add(" lovelace", 1815)
+  !name.append(" lovelace", 1815)
   loud = shout(name)
   tag = "x"
   print(name, loud, tag)
@@ -116,7 +116,7 @@ n=42 ok=true 12
 ```
 
 `String(a, b, ...)` builds a String from any values, written as `print`
-writes them, with no separators. `!name.add(...)` appends the same way,
+writes them, with no separators. `!name.append(...)` appends the same way,
 and the `!` marks the change, as it does everywhere. `!out.push(b)`
 appends one byte. `shout` takes a `?String`, so it reads `name` without
 copying it, and a literal or a `String` both fit. It returns a `String`
@@ -132,7 +132,7 @@ sub main()
 ```
 
 ```error
-Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`
+Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`
 ```
 
 A `+` that allocates reads like arithmetic and hides a cost, which
@@ -222,7 +222,7 @@ view lives:
 sub main()
   name = String("Ada")
   first = ?name[..1]
-  !name.add(" Lovelace")
+  !name.append(" Lovelace")
   print(first)
 ```
 
@@ -362,7 +362,7 @@ sub main()
   for r in s.runes()
     print(r, utf8.len(r))
   d = utf8.rune_at(s, 1)
-  print(d.rune, d.size, utf8.rune_at(s, 1 + d.size).size)
+  print(d.rune, d.len, utf8.rune_at(s, 1 + d.len).len)
   bad = "a\xffb"
   print(utf8.is_valid(s), utf8.is_valid(bad), utf8.rune_count(bad), utf8.rune_at(bad, 1).rune)
 ```
@@ -452,7 +452,7 @@ fun fold(s: ?String) -> String
 sub main()
   line = "The cat sat. The CAT, the Dog; don't stop, the cat!"
   low = fold(line)
-  seen = Map[?String, Int].new()
+  seen = Map[?String, Int]()
   for w in ?low.words()
     n = !seen.ensure(w, 0)
     n += 1
@@ -508,7 +508,7 @@ byte table cannot know that `É` and `é` are one letter in two cases.
 That needs Unicode's case data, which Rig does not ship.
 
 Other finders are the same shape. `s.index_of(x)` and `s.last_index_of(x)`
-return an `Int?`, `text.cut` splits around the first separator, and the
+return an `Int?`, `s.split_once(sep)` splits around the first separator, and the
 other methods of text, with no `use`, do the rest: `s.split(sep)` and `s.lines()` walk
 the parts, and `s.trim()` takes ASCII white space off both ends.
 
@@ -700,7 +700,7 @@ sub main()
 - [The standard library: a tool in an afternoon](06-stdlib.md) builds a command-line tool from `std.os`, `std.file`,
   `std.json`, and `std.net`, using the text words from this chapter.
 - [Errors and optionals](03-errors.md) covers `Int?` and `Int!`, which
-  `s.index_of(x)` and `text.parse_int` return.
+  `s.index_of(x)` and `Int.parse` return.
 - [design/text.md](../design/text.md) is the design: the names, why
   text is built this way, and how other languages compare.
 - [STD.md](../STD.md#stdtext) lists every `std.text` function, and

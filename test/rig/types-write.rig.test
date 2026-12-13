@@ -47,7 +47,7 @@ test "write call short form", '''
 '''
   # A write call whose value is used and is no `Bool` is written short,
   # `!v.m(...)`: the `!` makes a write view of self of the chain's first
-  # method call, `@` in `!@new_node(k)`, `@nodes` in `!@nodes.remove(0).len`.
+  # method call, `@` in `!@new_node(k)`, `@nodes` in `!@nodes.remove_at(0).len`.
   # Inside a generic body a call returning a `T` is short, since `T` is a
   # parameter there, and so is a `Bool?`, which no condition or `not` takes.
   # Where self's type arguments make the result a `Bool` (`List[Bool]`,
@@ -66,13 +66,13 @@ test "write call short form", '''
       return t + !@new_node(8)
 
     fun texts(!@) -> Int
-      !@nodes.remove(0).len
+      !@nodes.remove_at(0).len
 
   obj Box[T]
     items: List[T]
 
     fun take(!@) -> T
-      !@items.remove(0)
+      !@items.remove_at(0)
 
     fun maybe(!@) -> Bool?
       none
@@ -84,8 +84,8 @@ test "write call short form", '''
   print(!p.first(), !p.texts(), p.nodes.len)
   !p.flags.push(true)
   !p.flags.push(false)
-  b = (!p.flags).remove(0)
-  print(b, "generic") if (!p.flags).remove(0) == false
+  b = (!p.flags).remove_at(0)
+  print(b, "generic") if (!p.flags).remove_at(0) == false
   x: Box[Bool] = Box(items: List([true]))
   if (!x).take()
     print("boxed")
@@ -95,36 +95,36 @@ test "write call short form", '''
   if !v.pop() as n
     print(twice(n) + 1)
 
-fail "write call on a List[Bool]", "13:4: `!` makes a write view of `flags` and never negates: write `(!flags).remove(0)` for what `remove` returns, or `not (!flags).remove(0)` for its opposite", "16:5: `!` makes a write view of `b` and never negates: write `(!b).take()` for what `take` returns, or `not (!b).take()` for its opposite", "18:9: `!` makes a write view of `flags` and never negates: write `not (!flags).remove(0)`", errors: 3
+fail "write call on a List[Bool]", "13:4: `!` makes a write view of `flags` and never negates: write `(!flags).remove_at(0)` for what `remove_at` returns, or `not (!flags).remove_at(0)` for its opposite", "16:5: `!` makes a write view of `b` and never negates: write `(!b).take()` for what `take` returns, or `not (!b).take()` for its opposite", "18:9: `!` makes a write view of `flags` and never negates: write `not (!flags).remove_at(0)`", errors: 3
   # A write call's result is judged with self's type arguments applied
-  # where the call knows them: `remove` on a `List[Bool]` returns a
-  # `Bool`, so `if !flags.remove(0)` would read as "if not removed", as
+  # where the call knows them: `remove_at` on a `List[Bool]` returns a
+  # `Bool`, so `if !flags.remove_at(0)` would read as "if not removed", as
   # Rust's `if !flags.remove(0)` does. Under `not` the negation is meant,
   # and the long form under it is the one offered.
   obj Box[T]
     items: List[T]
 
     fun take(!@) -> T
-      !@items.remove(0)
+      !@items.remove_at(0)
 
   flags = List([true, false, true])
-  if !flags.remove(0)
+  if !flags.remove_at(0)
     print("true")
   b = Box(items: List([true]))
   x = !b.take()
   print(x)
-  c = not !flags.remove(0)
+  c = not !flags.remove_at(0)
   print(c)
 
 test "write call on a generic body's T", "true false"
   # Inside a generic body a `T` stays a `T`, though an instance makes it
   # a `Bool`: the short form is checked once, for every instance.
   fun first[T](xs: !List[T]) -> T
-    !xs.remove(0)
+    !xs.remove_at(0)
 
   fun pair[T](xs: !List[T]) -> List[T]
     out: List[T] = List()
-    !out.push(!xs.remove(0))
+    !out.push(!xs.remove_at(0))
     out
 
   flags = List([true, false])
@@ -163,7 +163,7 @@ fail "write call short form on a Bool", "19:5: `!` makes a write view of `@seen`
     print(a, b)
     0
 
-code "write call short form emit", "const x: i64 = (v.pop() orelse 0);", "const n: i64 = self.items.remove(0);"
+code "write call short form emit", "const x: i64 = (v.pop() orelse 0);", "const n: i64 = self.items.remove_at(0);"
   # The short form is the long form's tree (`Parser.selfSigil`), so
   # it emits the same Zig as "write call long form emit".
 
@@ -171,7 +171,7 @@ code "write call short form emit", "const x: i64 = (v.pop() orelse 0);", "const 
     items: List[Int]
 
     fun take(!@) -> Int
-      n = !@items.remove(0)
+      n = !@items.remove_at(0)
       n
 
   v: List[Int] = List([1])
@@ -179,7 +179,7 @@ code "write call short form emit", "const x: i64 = (v.pop() orelse 0);", "const 
   b = Box(items: List([2]))
   print(x, !b.take())
 
-code "write call long form emit", "const x: i64 = (v.pop() orelse 0);", "const n: i64 = self.items.remove(0);"
+code "write call long form emit", "const x: i64 = (v.pop() orelse 0);", "const n: i64 = self.items.remove_at(0);"
   # The long form `(!v).m(...)` stays valid everywhere, and emits what
   # the short form does.
 
@@ -187,7 +187,7 @@ code "write call long form emit", "const x: i64 = (v.pop() orelse 0);", "const n
     items: List[Int]
 
     fun take(!@) -> Int
-      n = (!@items).remove(0)
+      n = (!@items).remove_at(0)
       n
 
   v: List[Int] = List([1])
@@ -451,7 +451,7 @@ test "write slice empty", '''
   print(z.len, z)
   !z.fill(9)
   k = [7]
-  !z.copy(?k[1..])
+  !z.copy_from(?k[1..])
   e: [0]Int = []
   !e.fill(1)
   print(e)
@@ -794,7 +794,7 @@ test "taken bindings given write views", '''
     !h.n.set(h.n.get() + 1)
 
   sub grow(s: !String)
-    !s.add("!")
+    !s.append("!")
 
   sub extend(v: !List[Int])
     !v.push(9)
@@ -935,7 +935,7 @@ fail "write view of string type from a closure's type", "9:15: closure parameter
   m = Map[String, ?String]()
   !m.put(String("a-long-key-on-the-heap-0123456789"), ?s)
   !m.update(|k, v| v = k)
-  if (!m).take("a-long-key-on-the-heap-0123456789") as v
+  if (!m).remove("a-long-key-on-the-heap-0123456789") as v
     junk = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
     print(v, junk.len)
 

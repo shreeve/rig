@@ -629,7 +629,7 @@ test "an error with fields keys a Set and a Map", "2 true true 1"
     !s.add(E.plain)
     m = Map[E, Int]()
     !m.put(E.bad(msg: String("k")), 1)
-    print(s.len, s.has(E.plain), s.has(E.bad(msg: String("a"))), m.get(E.bad(msg: String("k"))) ?? -1)
+    print(s.len, s.contains(E.plain), s.contains(E.bad(msg: String("a"))), m.get(E.bad(msg: String("k"))) ?? -1)
 
 test "a match on an error made there runs it once", '''
   mk 1

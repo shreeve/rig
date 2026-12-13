@@ -89,7 +89,7 @@ sub main()
   if args.len < 3
     print("usage: guard ROW REPS")
     return
-  reps = text.parse_int(args[2]) catch 1
+  reps = Int.parse(args[2]) catch 1
   row = args[1]
   s = corpus()
   if row == "short"
