@@ -280,9 +280,9 @@ fn strayPlaceholder(text: []const u8, allowed: []const []const u8) ?[]const u8 {
 }
 
 // The table's checks, run as it compiles: ids are unique; keys are
-// unique; an exact rename is to an identifier, a rewrite's template
-// names only what a rewrite fills in, and an added `use` names a std
-// module, for a name; a computed row has no key; a method row's owner
+// unique; an exact rename is to an identifier (a token's, to a token),
+// a rewrite's template names only what a rewrite fills in, and an added
+// `use` names a std module, for a name; a computed row has no key; a method row's owner
 // is a `Receiver`; and no row's `says` names a placeholder its site
 // does not fill in (`fills`), so none is printed as written.
 comptime {
@@ -290,7 +290,7 @@ comptime {
     for (rows, 0..) |r, i| {
         if (r.id.len == 0 or r.says.len == 0) @compileError("a fix-it row needs an id and says: " ++ r.id);
         if (r.kind == .exact) switch (r.shape) {
-            .rename => if (!isIdent(r.new)) @compileError("exact fix-it row `" ++ r.id ++ "` renames to no identifier"),
+            .rename => if (r.site != .token and !isIdent(r.new)) @compileError("exact fix-it row `" ++ r.id ++ "` renames to no identifier"),
             .rewrite => {
                 if (r.new.len == 0) @compileError("rewrite fix-it row `" ++ r.id ++ "` has no template");
                 if (strayPlaceholder(r.new, &.{ "self", "args", "arg0", "arg1" })) |name| @compileError("rewrite fix-it row `" ++ r.id ++ "` names `{" ++ name ++ "}`, which no rewrite fills in");
@@ -559,6 +559,7 @@ pub const rows = [_]Row{
     suggest("token.++", .token, "", "", "++", "Rig has no `++`; write `x += 1`"),
     suggest("token.--", .token, "", "", "--", "Rig has no `--`; write `x -= 1`"),
     suggest("token.//", .token, "", "", "//", "comments start with `#`; Rig has no `//` or `/* */` comments"),
+    exact("token.=!", .token, "", "", "=!", "=", "Rig has no `=!`; a binding is `x = e`"),
 
     // Another language's forms the checker meets: a key read from a Map
     // as an index, an index counted from the end, and a part of a tuple.

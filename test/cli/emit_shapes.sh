@@ -20,17 +20,15 @@ sub main()
   x = 1
   y = two()
   z = 5
-  user =! 1
   if y > 1
     x = 3
-  print(x + y + z + user)
+  print(x + y + z)
 EOF
 out=$("$RIG" emit bindings.rig 2>/dev/null) || fail "rig emit bindings.rig"
 expect_has "$out" 'var x: i64 = 1;' "reassigned binding"
 expect_has "$out" 'const y: i64 = rig.rt(two());' "unchanged binding"
 # A constant initializer is kept out of Zig's compile-time evaluation.
 expect_has "$out" 'var z: i64 = 5;' "constant initializer"
-expect_has "$out" 'const user: i64 = 1;' "fixed binding"
 expect_has "$out" 'x = 3;' "reassignment"
 
 cat >fallible.rig <<'EOF'

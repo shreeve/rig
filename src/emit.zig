@@ -519,7 +519,7 @@ pub const Emitter = struct {
     /// whether a value is one of them walks no arm.
     match_parts: std.AutoHashMapUnmanaged(PartKey, std.AutoHashMapUnmanaged(PartKey, void)) = .empty,
     /// Emitting an operand of arithmetic or an index: compile-time names
-    /// (compile-time parameters, `=!` bindings) are read through `rig.rt` so Zig
+    /// (compile-time parameters, fixed locals of them) are read through `rig.rt` so Zig
     /// evaluates the operation at run time, as Rig checked it.
     rt_names: bool = false,
     /// Emitting a compile-time argument, which must stay compile-time known.

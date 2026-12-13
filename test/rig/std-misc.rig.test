@@ -2473,8 +2473,7 @@ test "target enum variants are constants", ".x86_64 true 32 1 .linux"
   fun h[o: target.Os]() -> target.Os
     o
 
-  y =! target.Os.linux
-  print(X, TIER >= 0, lanes[target.Arch.x86_64](), g(X), h[y]())
+  print(X, TIER >= 0, lanes[target.Arch.x86_64](), g(X), h[target.Os.linux]())
 
 test "alias variants are constants", ".red .red 1"
   # A variant named through a type alias is a constant, as one named
@@ -2796,7 +2795,7 @@ test "target arch", '''
     print(TIER == 0 or TIER == 16, (TIER == 0) == (target.arch == .x86_64))
     print(lanes[target.arch]() == (32 if HERE == .x86_64 else 16))
     print(scan_from(TIER) == 2 * TIER + 1)
-    local =! target.arch
+    local = target.arch
     print(local == HERE, target.arch != .wasm32, target.Arch.riscv64)
     b: [2]U8 = [1, 2]
     print(b.read[U16, ORDER](0))
@@ -2846,7 +2845,7 @@ bomb "target arch shift panics", "shift amount `16` is out of range for `U8` (0.
     x >>= BIG
     print(x)
 
-fail "target arch values", "8:8: an enum value must be known when Rig checks the program; the value of `LANES` is chosen for each target", "14:7: an array length must be known when Rig checks the program; the value of `TIER` is chosen for each target", "15:16: compile-time argument 2 of `Simd` must be known when Rig checks the program; the value of `LANES`", "16:15: compile-time argument 1 of `twice` must be known when Rig checks the program; the value of `TIER`", "18:15: the number of lanes `lag` takes must be known when Rig checks the program; the value of `LANES`", "20:5: the bounds of a range pattern must be known when Rig checks the program; the value of `LANES`", "23:7: an array length must be known when Rig checks the program; the value of `k` is chosen for each target"
+fail "target arch values", "8:8: an enum value must be known when Rig checks the program; the value of `LANES` is chosen for each target", "14:7: an array length must be known when Rig checks the program; the value of `TIER` is chosen for each target", "15:16: compile-time argument 2 of `Simd` must be known when Rig checks the program; the value of `LANES`", "16:15: compile-time argument 1 of `twice` must be known when Rig checks the program; the value of `TIER`", "18:15: the number of lanes `lag` takes must be known when Rig checks the program; the value of `LANES`", "20:5: the bounds of a range pattern must be known when Rig checks the program; the value of `LANES`", "22:7: an array length must be known when Rig checks the program; the value of `TIER` is chosen for each target"
   # Rig never assumes the value of `target.arch`, or of a constant that
   # names it: a place that needs the value is rejected on every machine.
 
@@ -2868,8 +2867,7 @@ fail "target arch values", "8:8: an enum value must be known when Rig checks the
     match 5
       0..LANES => print("low")
       _ => print("high")
-    k =! TIER
-    c: [k]U8 = [4 of 0]
+    c: [TIER]U8 = [4 of 0]
     print(a, v, c, Code.ok)
 
 test "target markers", "true false", release: true

@@ -1313,8 +1313,8 @@ test "review-enumtext-comptime", '''
     Mode.from_text(w)
 
   print(name[.strict](), name[Mode.loose](), parse["loose"](), parse["x"]())
-  m =! Mode.strict
-  print(m.text, name[m]())
+  m = Mode.strict
+  print(m.text, name[Mode.strict]())
 
 test "review-enumtext-deep-receivers", '''
   blue

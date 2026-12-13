@@ -41,7 +41,7 @@ means the same thing wherever it appears:
 
 | Mechanic | Sigils |
 |---|---|
-| Binding | `x = e` binds, `x =! e` binds a fixed local |
+| Binding | `x = e` binds or assigns, `new x = e` shadows |
 | Taking and copying | `<x` moves (alone on a line, drops), `+x` copies or makes another handle |
 | Views | `?x` makes a read view, `!x` a write view; as types, `?T` and `!T` |
 | Holding | `*x` shared (`*w` upgrades a weak handle), `^x` boxed, `~x` weak, `@` self |
@@ -518,7 +518,7 @@ support file.
 
 | Idea | Rust | Zig | Rig |
 |---|---|---|---|
-| binding | `let x = 1;` | `const x = 1;` | `x = 1` (fixed: `x =! 1`) |
+| binding | `let x = 1;` | `const x = 1;` | `x = 1` |
 | reassignment | `let mut x = 1;` then `x = 2;` | `var x: i64 = 1;` then `x = 2;` | `x = 1`, then `x = 2` |
 | typed binding | `let x: u8 = 1;` | `const x: u8 = 1;` | `x: U8 = 1` |
 | shadowing | `let x = x + 1;` | not allowed | `new x = x + 1` |
@@ -852,7 +852,7 @@ sub main()
 ```
 
 ```error
-Rig has no `let`; bind a name with `x = 5`, or `x =! 5` for one that never changes
+Rig has no `let`; bind a name with `x = 5`
 ```
 
 A block's header takes no `:`, a comment starts with `#`, and `i++`

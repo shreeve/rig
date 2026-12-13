@@ -322,7 +322,7 @@ pub fn checkAssignable(self: *Checker, id: VarId, pos: u32) Error!void {
     }
     if (v.fixed) {
         try notes.err(self, pos, "cannot reassign fixed binding `{s}`", .{v.name});
-        try notes.note(self, v.decl, "`{s}` was bound here with `=!`", .{v.name});
+        try notes.note(self, v.decl, "`{s}` was bound here", .{v.name});
         return;
     }
     // Assigning a captured write view writes through it.

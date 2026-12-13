@@ -978,3 +978,9 @@ fix "token.--", "n -= 1"
 fix "token.//", "# a comment"
   // a comment
   print(1)
+
+fix "token.=!", "limit = 3", prints: "3"
+  # 0.6's fixed binding, `x =! e`, is a binding: `x = e`.
+
+  limit =! 3
+  print(limit)

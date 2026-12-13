@@ -186,7 +186,7 @@ test "closure capture copy", '''
   # `|+n|` captures a copy of a Copy value; the outer binding is
   # unaffected and still readable.
 
-  n =! 7
+  n = 7
   add = |+n|
     n * 2
   print(add())
@@ -417,11 +417,11 @@ test "consuming loop break drops rest in reverse", '''
   print("end")
 
 bomb "convert fixed float out of range", "integer part of floating point value out of bounds", prints: "2"
-  # Converting a `=!` binding is checked when the program runs, like any
-  # other value: an out-of-range float panics.
+  # Converting a binding's value is checked when the program runs, like
+  # any other value: an out-of-range float panics.
 
-  small =! 2.75
-  huge =! 1e300
+  small = 2.75
+  huge = 1e300
   print(Int(small))
   print(Int(huge))
 

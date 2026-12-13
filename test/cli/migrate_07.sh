@@ -14,8 +14,9 @@ unset GIT_DIR GIT_WORK_TREE
 
 mig() { python3 "$ROOT/tools/migrate-0.7.py" --rig "$RIG" "$@"; }
 
-# ---- the fix loop over a tree: a directory module, and a program whose
-# imported file is fixed in round one and its own text in round two.
+# ---- the fix loop over a tree: a directory module, its `_test.rig`
+# file among its files, and a program whose imported file is fixed in
+# round one and its own text in round two.
 mkdir -p tree/app
 cat >tree/app/a.rig <<'RIG'
 use std.math
@@ -28,6 +29,12 @@ use std.math
 
 pub fun e() -> Float
   math.E
+RIG
+cat >tree/app/a_test.rig <<'RIG'
+use std.math
+
+test "half"
+  print(half() < math.PI)
 RIG
 cat >tree/lib.rig <<'RIG'
 pub fun f() -> Int
@@ -52,11 +59,12 @@ expect_has "$out" "-  math.PI / 2.0" "the dry run's diff"
 expect_has "$out" "+  math.pi / 2.0" "the dry run's diff"
 diff -r before tree >/dev/null || fail "a dry run changed the tree: $(diff -r before tree)"
 [[ ! -e tree/migrate-0.7.ledger ]] || fail "a dry run wrote a ledger"
-expect_has "$(cat err.txt)" "4 files would change" "the dry run's count"
+expect_has "$(cat err.txt)" "5 files would change" "the dry run's count"
 
 out=$(mig --apply tree 2>err.txt)
 expect_rc $? 0 "--apply on a tree it can fix: $(cat err.txt)"
 expect_has "$out" "tree/app/a.rig:4: PI -> pi (math.PI)" "an edit in a directory module"
+expect_has "$out" "tree/app/a_test.rig:4: PI -> pi (math.PI)" "an edit in a directory module's test file"
 expect_has "$out" "tree/lib.rig:3: put_new -> put_if_absent (Map.put_new)" "the imported file's edit"
 expect_has "$out" "tree/main.rig:6: nil -> none (name.nil)" "the program's own edit, a round later"
 expect_has "$out" "tree/main.rig:7: PI -> pi (math.PI)" "the program's own edit"

@@ -5,16 +5,9 @@ states the ownership model in full; [SYNTAX](SYNTAX.md) and
 [SPEC](../SPEC.md) give every form.
 
 Sigils are the language's mechanics; words are its libraries. Rig has
-ten sigil characters, `! < + ? ^ * ~ @ &` and `>`; `=!` is `=` with
-`!`. Each means the same thing wherever it appears, and its position
+ten sigil characters, `! < + ? ^ * ~ @ &` and `>`. Each means the same thing wherever it appears, and its position
 (before a value, before a type, after a type, after an expression) says
 which of its uses it is.
-
-**Binding.**
-
-| Sigil | Meaning | Example |
-|---|---|---|
-| `=!` | binds a fixed local, which is never reassigned or given a write view, like Rust's `let` without `mut`; `x = e` binds or assigns | `limit =! 100` |
 
 **Taking and copying.**
 

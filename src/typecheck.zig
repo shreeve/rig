@@ -2585,8 +2585,8 @@ pub const Checker = struct {
         if (CallCheck.isCtArithmetic(self, a)) {
             try self.errAt(a, "compile-time argument {d} of `{s}` does arithmetic on a compile-time parameter, which Rig cannot check for overflow or division by zero; use a parameter or a constant", .{ i + 1, callee });
         } else if (fixed) {
-            try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; `{s}` is bound with `=!` to a value computed when the program runs", .{ i + 1, callee, self.text(a) });
-        } else try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, a `=!` binding of one, or arithmetic on them", .{ i + 1, callee });
+            try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; `{s}` is bound to a value computed when the program runs", .{ i + 1, callee, self.text(a) });
+        } else try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, or arithmetic on them", .{ i + 1, callee });
     }
 
     /// Where inside an argument's type `bindArg` found a type

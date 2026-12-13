@@ -13,6 +13,8 @@ test "ct arg constants", '''
 
   LIM = 4
   FL = 1.5
+  A = 7
+  J = A * 2
 
   sub g[n: Int]()
     print(n)
@@ -24,23 +26,20 @@ test "ct arg constants", '''
     print(x)
 
   sub f[n: Int]()
-    k =! n > 1
-    h[k]()
-    h[n > 1 and not k]()
+    h[n > 1]()
+    h[n > 1 and n < 1]()
     g[LIM * 2]()
     fl[FL * 2.0]()
-    a =! 7
-    j =! a * 2
-    g[j]()
-    g[a * 3 - LIM]()
+    g[J]()
+    g[A * 3 - LIM]()
 
   sub main()
     f[3]()
 
-fail "ct arg param arithmetic", "9:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "10:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "11:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "18:5: compile-time argument 1 of `g` does arithmetic on a compile-time parameter", "18:15: compile-time argument 1 of `g` must be known at compile time; `k` is bound with `=!` to a value computed when the program runs"
+fail "ct arg param arithmetic", "9:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "10:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "11:9: compile-time argument 1 of `inner` does arithmetic on a compile-time parameter", "17:5: compile-time argument 1 of `g` does arithmetic on a compile-time parameter"
   # Arithmetic in a compile-time argument is checked only when Rig folds
   # it to a constant. On a compile-time parameter it would be computed per
-  # instance, unchecked, so it is rejected, as is a `=!` binding of it.
+  # instance, unchecked, so it is rejected.
 
   sub inner[n: U8]()
     print(n)
@@ -54,8 +53,7 @@ fail "ct arg param arithmetic", "9:9: compile-time argument 1 of `inner` does ar
     n
 
   fun f[n: Int]() -> Int
-    k =! n * 2
-    g[-n]() + g[k]()
+    g[-n]()
 
   outer[255]()
   print(f[3]())
@@ -82,8 +80,7 @@ test "ct array const", '''
     d: [LIMIT * 2 + 1]U8 = [9 of 7]
     e: [(A + B) * 2][LIMIT - 2]Int = [6 of [1, 2]]
     f: [0]Int = []
-    k =! 3
-    g: [k]Int = [1, 2, 3]
+    g: [A + B]Int = [1, 2, 3]
     h = |xs: [LIMIT + 1]Int| xs[4]
     print(b, c.len, d.len, e.len, e[5], f.len, g, h([1, 2, 3, 4, 5]))
     print(count([1, 2]), count[3]([3 of 0]))
@@ -128,9 +125,8 @@ test "ct array infer", '''
 
   # A generic body passes its own parameter on, inferred or named.
   fun twice[n: Int](xs: [n]Int) -> Int
-    k =! n
-    ys: [k]Int = xs
-    sum(ys) + sum[k](xs) + sum[n](xs)
+    ys: [n]Int = xs
+    sum(ys) + sum(xs) + sum[n](xs)
 
   print(sum([1, 2, 3]))
   a = [4, 5, 6, 7]

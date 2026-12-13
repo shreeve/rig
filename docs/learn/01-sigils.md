@@ -35,7 +35,7 @@ and later ones assign it:
 sub main()
   total = 0
   total = total + 30
-  limit =! 100
+  limit = 100
   print(total, limit)
 ```
 
@@ -43,19 +43,19 @@ sub main()
 30 100
 ```
 
-`limit =! 100` binds `limit` for good: a fixed local, never reassigned
-or given a write view, like Rust's `let` without `mut`. Read the `!` as "for
-real": the name never changes, and the compiler holds you to it.
+A binding at module level is a constant: it never changes, and the
+compiler holds you to it.
 
 ```rig reject
+LIMIT = 100
+
 sub main()
-  limit =! 100
-  limit = 101
-  print(limit)
+  LIMIT = 101
+  print(LIMIT)
 ```
 
 ```error
-cannot reassign fixed binding `limit`
+cannot reassign constant `LIMIT`
 ```
 
 That is the first sigil, and the only one about names. Every other
@@ -604,7 +604,7 @@ Here are all of them, grouped by what they do:
 
 | Mechanic | Sigils |
 |---|---|
-| Binding | `x = e` binds, `x =! e` binds a fixed local |
+| Binding | `x = e` binds or assigns, `new x = e` shadows |
 | Taking and copying | `<x` moves (alone on a line, drops), `+x` copies or makes another handle |
 | Views | `?x` makes a read view, `!x` a write view; as types, `?T` and `!T` |
 | Holding | `*x` shared (`*w` upgrades a weak handle), `^x` boxed, `~x` weak, `@` self |

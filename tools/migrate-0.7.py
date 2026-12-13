@@ -815,7 +815,10 @@ def unit_roots(tree, scratch):
 
 
 def check(rig, root):
-    r = subprocess.run([rig, "check", "--fixes=json", root.target], capture_output=True, stdin=subprocess.DEVNULL)
+    # A directory module is checked with its `_test.rig` files, which
+    # `rig check` alone leaves out.
+    tests = ["--tests"] if os.path.isdir(root.target) else []
+    r = subprocess.run([rig, "check", "--fixes=json"] + tests + [root.target], capture_output=True, stdin=subprocess.DEVNULL)
     try:
         return json.loads(r.stdout.decode("utf-8", "replace"))
     except ValueError:

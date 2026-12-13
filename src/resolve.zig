@@ -141,7 +141,7 @@ pub fn resolveFlattened(ctx: *SemContext, def: Sexp, nominal_sym: SymbolId, flat
 /// Group `f`, used whole, bound at its function's start
 /// (`rig.Parser.elaborateOptions`): its symbol is the binding's, a
 /// constant local of the body, declared before the body's others, as the
-/// walk of `net =! Net(...)` would declare it.
+/// walk of the fixed binding `net = Net(...)` would declare it.
 pub fn bindGroup(ctx: *SemContext, f: rig.Parser.Flattened) Error!void {
     const id = ctx.symbolOf(f.name) orelse return;
     const body = ir.get(f.def, .body);
@@ -1225,7 +1225,7 @@ const SymbolResolver = struct {
                 if (self.scope != self.module_scope and !rig.shadows(ir.Set.op(node))) {
                     if (self.visibleLocal(self.scope, identAt(self.ctx.source, target).?)) |prev| {
                         const name = self.ctx.symbols.items[prev].name;
-                        try self.ctx.errAt(target, "`{s}` is already bound; `=!` declares a new binding. Assign with `{s} = ...` or shadow with `new {s} =! ...`", .{ name, name, name });
+                        try self.ctx.errAt(target, "`{s}` is already bound; assign with `{s} = ...`, or shadow it with `new {s} = ...`", .{ name, name, name });
                         try self.ctx.note(self.ctx.symbols.items[prev].decl_pos, "`{s}` declared here", .{name});
                         try self.ctx.recordName(target, prev);
                         return;
@@ -4901,8 +4901,8 @@ pub const TypeResolver = struct {
         return null;
     }
 
-    /// The `ct_param` of the compile-time integer parameter (or `k =! n`
-    /// alias of one) a name leaf denotes; null for any other name.
+    /// The `ct_param` of the compile-time integer parameter (or fixed
+    /// local alias of one) a name leaf denotes; null for any other name.
     fn ctParamNamed(self: *TypeResolver, leaf: Sexp) Error!?TypeId {
         const name = identAt(self.ctx.source, leaf) orelse return null;
         for (self.nominal.type_params) |tp| {

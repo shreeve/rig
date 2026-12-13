@@ -853,9 +853,9 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     // a later constant may branch on it.
     const ternary_const = s.scope == self.module_scope and rhs.isKind(.@"if") and self.isConstExpr(rhs);
     if (kind == .fixed and (ternary_const or CallCheck.isComptimeKnown(self, rhs))) s.flags.comptime_known = true;
-    // A `=!` local of a value the target sets is set by it too.
+    // A fixed local of a value the target sets is set by it too.
     if (s.flags.comptime_known and s.scope != self.module_scope and sema.perTargetLeaf(self.ctx, rhs) != null) s.flags.per_target = true;
-    // `k =! n` stands for the compile-time parameter `n` where an
+    // A fixed `k = n` stands for the compile-time parameter `n` where an
     // array length or a compile-time argument names it.
     if (kind == .fixed and is_decl and s.kind == .local) if (try StdFormCheck.ctParamOf(self, rhs)) |ct| try self.ctx.putIn(.check, .ct_locals, sym_id, ct);
     try self.ctx.recordType(target, s.ty);
@@ -1394,7 +1394,7 @@ pub fn requireBinding(self: *Checker, place: Checker.Place, access: Checker.Acce
             if (whole) return true;
             if (root == .constant) {
                 try self.err(pos, "cannot {s} constant `{s}`{s}", .{ verb.head, name, verb.tail });
-            } else try self.err(pos, "cannot {s} fixed binding `{s}`{s} (bound with `=!`)", .{ verb.head, name, verb.tail });
+            } else try self.err(pos, "cannot {s} fixed binding `{s}`{s}", .{ verb.head, name, verb.tail });
             return false;
         } else if (sym.flags.pattern_bound) {
             // A write view a match that only reads its subject binds

@@ -1052,12 +1052,6 @@ test "review-lang4-c8", '''
   print(n, m)
   print(k)
 
-fail "review-lang4-fx", "cannot reassign fixed binding `w`"
-  n = 1
-  w =! !n
-  w += 1
-  print(n)
-
 test "review-lang4-l1", '''
   1 -1
   5

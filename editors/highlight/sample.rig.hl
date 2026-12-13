@@ -960,13 +960,13 @@
   ^^^^^ keyword
           ^ operator
             ^ constant.numeric
->   z =! x
-      ^^ operator
->   new y =! x * 2
+>   z = x
+      ^ operator
+>   new y = x * 2
   ^^^^^ keyword
-          ^^ operator
-               ^ operator
-                 ^ constant.numeric
+          ^ operator
+              ^ operator
+                ^ constant.numeric
 >   st: Status = .missing
     ^^ variable.parameter
       ^ punctuation
@@ -1083,5 +1083,5 @@
 > q = a && b
     ^ operator
         ^^ invalid
-> x =!y
+> x =! y
     ^^ invalid

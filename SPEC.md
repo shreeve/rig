@@ -1090,7 +1090,7 @@ a view of the temporary `[1, 2]` outlives its statement
 `!xs[a..b]` is a **writable slice**, of type `![]T`: a write view of
 the elements, taken of an array or a `List` that could be given a
 write view (`!xs`), or of another `![]T`. A `?String` and a `[]T` are
-read-only, and so is what a fixed binding, a loop or pattern binding,
+read-only, and so is what a module constant, a loop or pattern binding,
 or a parameter other than a `!T` one holds. A `![]T` is a write view
 like any other ([§7](#write-views)): while it is in use, what it
 views is unusable, so two write slices of one array in use at once,
@@ -1923,7 +1923,7 @@ sub main()
   print(q, r)
   _, r = divmod(9, 4)
   new q, r = again(1, 1)
-  a, b =! divmod(8, 3)
+  a, b = divmod(8, 3)
   print(q, r, a, b)
 ```
 
@@ -1979,7 +1979,7 @@ sub main()
 the rule `x = e` has (§4): it declares the name, or assigns the visible
 one, writing through a `!T` local given a value and re-pointing it
 given a write view; an assigned name drops its old value. `new q, r =
-f()` declares new names, and `q, r =! f()` fixed ones. `_`
+f()` declares new names. `_`
 discards a result, which is dropped at the statement's end, after the
 bindings, the last first. Every result is bound or discarded: the names match the
 results in number. Each target is a name or `_`, each named once; a
@@ -5430,19 +5430,8 @@ sub main()
 constant `A` depends on itself (`A` → `B` → `A`)
 ```
 
-There are no mutable module-level variables, so a module-level binding
-needs no `=!`, and one written with it is rejected:
-
-```rig reject
-LIMIT =! 4
-
-sub main()
-  print(LIMIT)
-```
-
-```error
-a module-level binding is already a constant; write `LIMIT = 4`
-```
+There are no mutable module-level variables: a module-level binding,
+written with `=` as a local is, is a constant.
 
 ### The target
 
@@ -5546,8 +5535,7 @@ declaration ([§14](#14-modules)), and `extern` declares a C symbol
 The forms are in [SYNTAX §9](docs/SYNTAX.md#9-bindings-and-assignment). `x =
 e` binds a new local `x` when no `x` is visible, and otherwise assigns
 the visible one: through it, when `x` holds a write view
-([View places](#view-places)). `x =! e` binds a fixed local, which
-cannot be reassigned or given a write view. `_ = e` evaluates `e` and discards it, and an
+([View places](#view-places)). `_ = e` evaluates `e` and discards it, and an
 owning value discarded so is dropped at once. A binding's type comes
 from its annotation or its value.
 
@@ -5612,8 +5600,8 @@ index
 ```
 
 There is no implicit shadowing. A local may not reuse the name of a
-visible local, parameter, or module-level declaration, and `x =! e`
-always declares. To reuse a name on purpose, write `new`:
+visible local, parameter, or module-level declaration. To reuse a name
+on purpose, write `new`:
 
 ```rig
 sub main()
@@ -5629,13 +5617,12 @@ sub main()
 now a string
 ```
 
-`new` takes the other binding forms too: `new x: T = e`, and `new x =!
-e`, which shadows with a fixed local.
+`new` takes a typed binding too: `new x: T = e`.
 
 ```rig
 sub main()
-  limit =! 3
-  new limit =! limit * 2
+  limit = 3
+  new limit = limit * 2
   n = 7
   new n: U8 = U8(n)
   print(limit, n)
@@ -8260,8 +8247,8 @@ container, or an optional's value, and none out of a type on its path
 with a `drop` body, which expects every field: move the object whole,
 or exchange the field with `swap` ([Places](#places)). An optional
 field keeps its take, which leaves `none` and the object whole. Of a
-binding whose fields cannot be assigned (a parameter, a capture, or a
-`=!` local), a take could not write that `none`, so an optional field
+binding whose fields cannot be assigned (a parameter or a capture), a
+take could not write that `none`, so an optional field
 moves like any other, and the binding stays partly moved. Owned
 bindings are names: `if <o as s`, `match <x`, and `for x in <v` each
 give their fields up. Closures and deferred code move no field, as they
@@ -8575,7 +8562,7 @@ sub main()
 ```
 
 A `!x` view needs a binding that may change: a parameter (other than
-`!T`), a fixed binding, a capture, or a loop binding is never given a
+`!T`), a module constant, a capture, or a loop binding is never given a
 write view. `!` makes a write view of any value, named or temporary
 ([Core 4](docs/CORE.md#2-the-core-in-ten-sentences)): a temporary, such
 as a call's result or an object literal, or a field or element of one,
@@ -8755,8 +8742,8 @@ while `f(x, grow(!v))` hands `x` over as a view, which keeps `v`
 read-only until `f` returns. A call's arguments are evaluated in the
 order the call writes them, a keyword argument given out of its
 parameter's order too, and an assignment's value before the target's
-indexes, so a name read in one is used where it is written, a fixed
-view binding (`r =! ?v[0]`) as much as a plain one.
+indexes, so a name read in one is used where it is written, a view
+binding (`r = ?v[0]`) among them.
 
 ```rig
 obj Wrap
@@ -11001,7 +10988,7 @@ else, since the value lives only behind a handle and a handle's other
 fields only read: `swap` does not exchange it whole. A
 write view of a handle is of the handle itself, `!*C`, which a callee
 may point elsewhere, only where the handle may be written (an owned mutable local, a `!*C` parameter,
-a handle field of a write view); anywhere else (a `=!` binding, a parameter that
+a handle field of a write view); anywhere else (a parameter that
 is not a `!` view, a capture, a field of a value another handle shares) `!h`
 makes a write view of what it holds, a `!C`, and a `!*C` parameter is a
 type mismatch whose hint is to pass `+h` for a handle of your own. No
@@ -14612,11 +14599,10 @@ the signature holds, may be left to inference
 ([generic functions](#generic-functions)), any other value never. A
 value argument must be known at compile time: a literal
 (`none` included), an enum value, a module constant, a compile-time
-parameter, a `=!` binding of one of these, or a comparison or `and`,
-`or`, `not` of them. Arithmetic in a compile-time argument must fold to
+parameter, or a comparison or `and`, `or`, `not` of them; a local is
+not, even one never reassigned. Arithmetic in a compile-time argument must fold to
 a constant (`LIMIT * 2`), which is checked like constant arithmetic;
-arithmetic on a compile-time parameter (`n + 1`), directly or through a
-`=!` binding, is rejected, since each instance would compute it
+arithmetic on a compile-time parameter (`n + 1`) is rejected, since each instance would compute it
 unchecked. Inside a body, a compile-time value is an ordinary value, and
 arithmetic on it is checked when it runs. Whether `x[...]` indexes `x`
 or gives it compile-time arguments is decided by what `x` names
@@ -14709,7 +14695,7 @@ argument of the parameter's type (`fib[n - 1]`), but one for a
 parameter the result's type names (`-> [n]Int`), which follows the rule
 of compile-time arguments. Recursion and mutual recursion are allowed.
 
-The body may use locals (`=`, `=!`, assignment, compound assignment,
+The body may use locals (`=`, assignment, compound assignment,
 and assignment to an element of a local array), integer, `Bool`, and
 plain enum literals and operators, conversions between integer types
 (`U8(x)`), integer constants (this module's or another's), integer
@@ -16553,8 +16539,9 @@ not parse, and their words and sigils stay reserved:
 | `for *x in v` | `` `for *x in` is reserved `` |
 | `try` blocks | `` `try` blocks are reserved `` |
 | `zig "..."` | `` inline Zig is reserved `` |
-| `const x = e`, `new const x = e` | `` Rig has no `const`; write `x =! e` for a binding that never changes `` |
-| `x =!y` | `` `=!` needs a space after it: write `x =! y` for a fixed binding, or `x = !y` to make a write view of `y` `` |
+| `const x = e`, `new const x = e` | `` Rig has no `const`; bind a name with `x = e`; one at module level is a constant `` |
+| `x =! e`, 0.6's fixed binding | `` Rig has no `=!`; a binding is `x = e` `` |
+| `x =!y` | `` Rig has no `=!`; write `x = !y` to make a write view of `y` `` |
 | `when`, `yield`, ... as a name | `` unexpected keyword `when` `` (every other word held for later: `async` `await` `impl` `trait` `when` `where` `yield`) |
 | `while true` | `` write `loop`: `while` takes a condition that can end it `` |
 | an `else` after a loop | `` a loop has no `else`; to act when nothing matched, test first, as in `if not xs.any(f)` or `xs.find(f) ?? d` `` |

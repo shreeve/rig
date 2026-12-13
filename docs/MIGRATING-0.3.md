@@ -38,7 +38,7 @@ It rewrites every `.rig` file under the path, the cases of its
 | `self.x`, `self.m()`, `self` in a method | `@x`, `@m()`, `@` |
 | `:outer for`, `break :outer`, `continue :outer` | `$outer: for`, `break $outer`, `continue $outer` |
 | `@size(T)`, `@name(T)`, `@intCast(x)` under `raw` | `$size(T)`, `$name(T)`, `$intCast(x)` |
-| `const x = e`, `new const x = e` | `x =! e`, `new x =! e` |
+| `const x = e`, `new const x = e` | `x =! e`, `new x =! e` (0.7: `x = e`, `new x = e`) |
 
 A file that spells none of `Vec[`, `Vec(`, `Box[`, `Box(`, or `Text` is
 taken as 0.3 already for the first renames; name such a 0.2 file after
@@ -167,7 +167,8 @@ sub main()
 8 44
 ```
 
-A fixed binding is `x =! e`, and a module-level binding needs neither:
+A fixed binding was `x =! e` (0.7 drops it: a binding is `x = e`), and
+a module-level binding needs neither:
 
 ```rig reject
 sub main()
@@ -176,14 +177,14 @@ sub main()
 ```
 
 ```error
-Rig has no `const`; write `x =! e`
+Rig has no `const`
 ```
 
 ```rig
 LIMIT = 10
 
 sub main()
-  lim =! 10
+  lim = 10
   print(lim + LIMIT)
 ```
 

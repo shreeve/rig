@@ -28,9 +28,10 @@ It works in two parts.
 **The fix loop.** The compiler knows each old spelling it has a new one
 for: one table, `src/fixits.zig`, and `rig check --fixes=json` prints
 each error's fix. The script checks every program under the paths (a
-directory module, a file of a program's directory, each case of a
-`.rig.test` file, each `rig` block of Markdown), applies every fix the
-table marks **exact**, which keeps the meaning, and checks again until
+directory module with its `_test.rig` files, a file of a program's
+directory, each case of a `.rig.test` file, each `rig` block of
+Markdown), applies every fix the table marks **exact**, which keeps the
+meaning, and checks again until
 none is left. A `fail` or `fix` case, and a `rig reject`, `rig pending`,
 or `rig fragment` block, holds old spellings on purpose and is left.
 
@@ -89,3 +90,29 @@ It exits 0 when every program checks and nothing is left, 1 when any
 line but an edit or a `CHECK` is, 2 on a usage error, and 3 when it
 fails or is stopped; the ledger then already holds every file a step
 changed.
+
+## `x =! e` is `x = e`
+
+0.6's fixed binding is gone; a binding has one spelling, `x = e`, and a
+module-level binding is a constant as before. The fix loop rewrites
+each `=!` (fix-it `token.=!`, exact): `x =! e`, `x: T =! e`,
+`new x =! e`, and `q, r =! f()`.
+
+| 0.6 | 0.7 |
+|---|---|
+| `limit =! 3` | `limit = 3` |
+| `new n: U8 =! U8(n)` | `new n: U8 = U8(n)` |
+| `LIMIT =! 4` at module level (rejected in 0.6 too) | `LIMIT = 4` |
+
+What a fixed local alone could do, a local cannot now, so a program
+that leaned on it has an `ERROR` line after the fix:
+
+- **A compile-time argument or an array length.** `k =! 3` then
+  `show[k]()` or `a: [k]Int` is rejected ("must be known at compile
+  time"): write the literal, or bind a module constant, `K = 3`, and
+  name it.
+- **"cannot reassign fixed binding"** no longer guards a local: it may
+  be reassigned and given a write view, as any local.
+
+`x =!y`, with no space, is rejected as before, now with "Rig has no
+`=!`; write `x = !y` to make a write view of `y`".

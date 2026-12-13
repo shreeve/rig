@@ -4934,18 +4934,6 @@ fail "handle view p09 holder field via readview", "9:4: cannot make a write view
   f(?s)
   print(s.h.get())
 
-fail "handle view p44 repoint const", "9:3: type mismatch: expected `!*Cell[Int]`, got `!Cell[Int]`: this handle is read-only here; pass `+c` to share a new handle, or pass a view of the contents", errors: 1
-  # A fixed (`=!`) handle may not be pointed elsewhere, so `!c` views
-  # only what it holds. (A handle is viewed as itself, `!*T`, only where
-  # it may be written; the review probe of that name.)
-
-  sub g(x: !*Cell[Int])
-    x = *Cell(9)
-
-  c: *Cell[Int] =! *Cell(1)
-  g(!c)
-  print(c.get())
-
 fail "handle view p45 repoint param", "9:5: type mismatch: expected `!*Cell[Int]`, got `!Cell[Int]`: this handle is read-only here; pass `+c` to share a new handle, or pass a view of the contents", errors: 1
   # A handle parameter that is not a `!` view may not be pointed
   # elsewhere. (A handle is viewed as itself, `!*T`, only where it may
@@ -4975,21 +4963,6 @@ fail "handle view p46 repoint capture", "10:5: type mismatch: expected `!*Cell[I
   f()
   f()
 
-fail "handle view p49 repoint global", "11:5: type mismatch: expected `!*Cell[Int]`, got `!Cell[Int]`: this handle is read-only here; pass `+d` to share a new handle, or pass a view of the contents", errors: 1
-  # A module-level handle is read-only here, so `!c` views only what it
-  # holds. (A handle is viewed as itself, `!*T`, only where it may be
-  # written; the review probe of that name.)
-
-  sub g(x: !*Cell[Int])
-    x = *Cell(9)
-
-  c = *Cell(1)
-  if true
-    d =! +c
-    g(!d)
-    print(d.get())
-  print(c.get())
-
 fail "handle view p51 repoint for uaf", "14:12: cannot make a write view through a read view `?*Cell[List[Int]]`; take a write view, or share a handle of your own with `+h`", errors: 1
   # A read loop binds a read view of a handle: no write view is made
   # through it. (A handle is viewed as itself, `!*T`, only where it may
@@ -5005,19 +4978,6 @@ fail "handle view p51 repoint for uaf", "14:12: cannot make a write view through
   !v.push(<w)
   for c in v
     k(v[0], !c)
-
-fail "handle view p52 repoint const uaf", "11:6: type mismatch: expected `!*Cell[List[Int]]`, got `!Cell[List[Int]]`: this handle is read-only here; pass `+c` to share a new handle, or pass a view of the contents", errors: 1
-  # Pointing a fixed (`=!`) handle elsewhere would free a box another
-  # view reads. (A handle is viewed as itself, `!*T`, only where it may
-  # be written; the review probe of that name.)
-
-  sub k(a: ?Cell[List[Int]], b: !*Cell[List[Int]])
-    b = *Cell(List[Int]())
-    print(a.len)
-
-  c: *Cell[List[Int]] =! *Cell(List())
-  !c.push(1)
-  k(c, !c)
 
 fail "handle view p69 repoint match read", "14:17: cannot make a write view through a read view `?*Cell[List[Int]]`; `c` is a read view of a field of `e`, which is reached through a read view, so nothing writes through it; take a write view, or share a handle of your own with `+h`", errors: 1
   # A read `match` binds a read view of a handle: no write view is made
@@ -5053,7 +5013,7 @@ test "handle view writable", '''
   # `!c` views the handle itself, which a callee may point elsewhere,
   # only where `c` may be written: an owned mutable local, a `!*T`
   # parameter, a handle field of a value reached through a write view. A
-  # fixed (`=!`) handle or a read-only parameter views what it holds.
+  # read-only parameter views what it holds.
 
   obj W
     h: *Cell[Int]
@@ -5079,7 +5039,7 @@ test "handle view writable", '''
   w = W(h: *Cell(1))
   through(!w)
   print(w.h.get())
-  k =! *Cell(1)
+  k = *Cell(1)
   set5(!k)
   print(k.get())
 
@@ -9264,18 +9224,6 @@ test "reassign after move", '''
   rc = *Wrap(payload: 2)
   print(rc.payload)
 
-fail "reassign fixed binding", "cannot reassign fixed binding `user`"
-  # A binding made with `=!` is fixed and cannot be reassigned.
-
-  obj User
-    name: ?String
-
-  fun loadUser(id: Int) -> User
-    User(name: "Steve")
-
-  user =! loadUser(1)
-  user = loadUser(2)
-
 test "reassign shared drops old", '''
   111
   22
@@ -9860,15 +9808,6 @@ test "return write view", "5"
   c = C(n: 1)
   set_through(!c)
   print(c.n)
-
-fail "shadow fixed is fixed", "6:1: cannot reassign fixed binding `x`"
-  # `new x =! e` shadows the visible `x` with a fixed binding, which
-  # cannot be reassigned.
-
-  x = 1
-  new x =! x + 1
-  x = 3
-  print(x)
 
 fail "share named drop glue", "`o` owns an `Owner`, which can't be copied into a counted handle: write `<o` to move it or `+o` to clone it"
   # `*o` moves `o` into a new counted handle; with a bare name that would leave

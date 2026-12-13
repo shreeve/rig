@@ -51,7 +51,7 @@ test "imported alias variants are constants", ".red 1 .blue"
     1 if c == .red else 2
 
   sub main()
-    y =! colors.Hue.blue
+    y = colors.Hue.blue
     print(X, h[colors.Hue.red](), y)
 
   file "colors.rig"

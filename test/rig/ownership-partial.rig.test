@@ -822,10 +822,11 @@ test "partial optional parameter field moves", seeds: 20, '''
   1
 '''
   # 14. An optional field of a binding whose fields cannot be assigned (a
-  # parameter, a capture, a `=!` local) moves like a name, since a take could
-  # not write its `none`: in an argument, an `if <p.f as t` with an else, a
+  # parameter, a capture) moves like a name, since a take could not write
+  # its `none`: in an argument, an `if <p.f as t` with an else, a
   # binding, a statement, a loop that breaks, a `match` arm, a task, a
-  # generic body, a `<@` method, a fixed local, and a `once` closure.
+  # generic body, a `<@` method, and a `once` closure. A local's is taken,
+  # as everywhere.
   # oracle: by_arg accept
   # oracle: by_if accept
   # oracle: bound accept
@@ -834,7 +835,7 @@ test "partial optional parameter field moves", seeds: 20, '''
   # oracle: matched accept
   # oracle: generic accept
   # oracle: Pair.drained accept
-  # oracle: fixed accept
+  # oracle: local accept
   # oracle: closed accept
   obj Pair
     name: String
@@ -905,8 +906,8 @@ test "partial optional parameter field moves", seeds: 20, '''
     v = <p.val
     v != none
 
-  sub fixed()
-    q =! mk("cd", 3)
+  sub local()
+    q = mk("cd", 3)
     print(count(<q.tags), q.name)
 
   fun closed(p: Pair) -> Int
@@ -921,7 +922,7 @@ test "partial optional parameter field moves", seeds: 20, '''
     print(looped(mk("y", 1)))
     print(matched(mk("y", 0), E.a), matched(mk("yz", 0), E.b))
     print(generic(Two(name: String("a"), val: String("x"))), generic(Two[Int](name: String("b"), val: 3)))
-    fixed()
+    local()
     print(tasked(mk("z", 2)))
     print(mk("abc", 2).drained())
     print(closed(mk("z", 0)))
