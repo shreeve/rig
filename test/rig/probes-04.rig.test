@@ -2649,7 +2649,7 @@ test "audit-fuzz-c-ctx2-p00333", '''
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T: Ord](a: T, b: T) -> T
+  fun gmax[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -5043,7 +5043,7 @@ test "audit-fuzz-pf1-accepted-d20598854b", "3 3.5 3.5"
   fun half[T: Num](x: T) -> T
     x / 2
 
-  fun max[T: Ord](a: T, b: T) -> T
+  fun max[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   f: Float = half(7)

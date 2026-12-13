@@ -1747,10 +1747,10 @@ test "generic fn across modules", '''
     pub fun max[T: Ord](a: T, b: T) -> T
       a if a > b else b
 
-    fun bigger[T: Ord](a: T, b: T) -> T
+    fun bigger[T: Num](a: T, b: T) -> T
       a if a > b else b
 
-    pub fun biggest[T: Copy + Ord](a: T, b: T, c: T) -> T
+    pub fun biggest[T: Copy + Num](a: T, b: T, c: T) -> T
       bigger(bigger(a, b), c)
 
     pub fun keep[T](x: T) -> T
@@ -1766,14 +1766,14 @@ test "generic fn in module", "9 1.5 3"
 
   use lib
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a < b else b
 
   sub main()
     print(lib.biggest(3, 9, 4), lib.widest(1.5, 0.5), max(3, 9))
 
   file "lib.rig"
-    fun max[T: Ord](a: T, b: T) -> T
+    fun max[T: Num](a: T, b: T) -> T
       a if a > b else b
 
     pub fun biggest(a: Int, b: Int, c: Int) -> Int

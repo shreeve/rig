@@ -3048,7 +3048,7 @@ test "R3c1-t37 prec", '''
   obj P
     x: Int
 
-  fun g[T: Ord](a: T, b: T) -> Bool
+  fun g[T: Eq + Num](a: T, b: T) -> Bool
     not (a < b) and not (a == b) or a >= b
 
   s = "a"
@@ -4437,7 +4437,7 @@ test "audit-emit-nn", '''
         .err(c) => -c
         .ok => 0
 
-  fun total[T: Copy + Ord + Num](rs: ?List[Res[T]], zero: T) -> T
+  fun total[T: Ord + Num](rs: ?List[Res[T]], zero: T) -> T
     t = zero
     for r in rs
       match r

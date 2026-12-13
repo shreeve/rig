@@ -910,13 +910,13 @@ test "generic fn expected nested", '''
   fun id[T](a: T) -> T
     a
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun make(v: T) -> Wrap[T]
       Wrap(v: v)
 
-  fun max[T: Ord](a: T, b: T) -> T
+  fun max[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   fun parse[T](ok: Bool, x: T) -> T!
@@ -979,13 +979,13 @@ test "generic fn expected type", '''
   # payload variants and associated functions take their type arguments
   # the same way.
 
-  fun max[T: Ord](a: T, b: T) -> T
+  fun max[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   fun empty[T]() -> List[T]
     List()
 
-  fun first[T](xs: ?List[T]) -> T?
+  fun first[T: Copy](xs: ?List[T]) -> T?
     if xs.len > 0
       return xs[0]
     none
@@ -1031,7 +1031,7 @@ test "generic fn expected type", '''
     fun pick[U](?@, a: U, b: U) -> U
       a if @v > 0 else b
 
-  obj Pair[T, U]
+  obj Pair[T: Copy, U: Copy]
     first: T
     second: U
 
@@ -1133,7 +1133,7 @@ test "generic fn explicit", '''
   # type. A generic function with no run-time parameters is called by a
   # statement `hello[Int]` as by `hello[Int]()`.
 
-  fun max[T: Ord](a: T, b: T) -> T
+  fun max[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   sub tag[T: Print, n: Int](x: T)
@@ -1343,7 +1343,7 @@ test "generic fn max", '''
   # arguments, a literal taking its default type, or from a typed value
   # beside a literal.
 
-  fun max[T: Ord](a: T, b: T) -> T
+  fun max[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   small: I8 = -3
@@ -1486,10 +1486,10 @@ test "generic fn nested", '''
   fun pair[T, U](a: T, b: U) -> Pair[T, U]
     Pair(first: <a, second: <b)
 
-  fun twice[T](x: T) -> Pair[T, T]
+  fun twice[T: Copy](x: T) -> Pair[T, T]
     pair(x, x)
 
-  fun sum_to[T: Ord + Num](n: T) -> T
+  fun sum_to[T: Num](n: T) -> T
     n if n <= 1 else n + sum_to(n - 1)
 
   fun count_down[T](n: Int, x: T) -> T
@@ -1497,7 +1497,7 @@ test "generic fn nested", '''
       return <x
     count_down(n - 1, <x)
 
-  fun first[T, U](p: ?Pair[T, U]) -> T
+  fun first[T: Copy, U](p: ?Pair[T, U]) -> T
     p.first
 
   p = pair(1, "one")
@@ -1822,7 +1822,7 @@ test "generic fn viewed operands", '''
   fun add[T: Num](a: ?T, b: ?T) -> T
     a + b
 
-  fun bigger[T: Ord](a: ?T, b: ?T) -> Bool
+  fun bigger[T: Num](a: ?T, b: ?T) -> Bool
     a > b
 
   fun same[T: Eq](a: ?T, b: ?T) -> Bool
@@ -1834,7 +1834,7 @@ test "generic fn viewed operands", '''
   fun bump[T: Num](a: ?T) -> T
     a + 1
 
-  fun below[T: Ord](a: !T, b: ?T) -> Bool
+  fun below[T: Num](a: !T, b: ?T) -> Bool
     a < b or a <= 1
 
   fun flip[T: Signed](a: ?T) -> T
@@ -1861,7 +1861,7 @@ test "generic fn viewed operands", '''
     a /= wr(!b)
     a %= wr(!b) + wr(!b)
 
-  fun order[T: Ord](a: !T, b: !T) -> Bool
+  fun order[T: Eq + Num](a: !T, b: !T) -> Bool
     wr(!a) < wr(!b) and wr(!a) != wr(!b)
 
   obj Acc[T: Num]
@@ -2204,7 +2204,7 @@ test "generic literal order", '''
   # makes it `Float`, in any argument order, for generic functions and
   # generic types alike.
 
-  fun max[T: Ord](a: T, b: T) -> T
+  fun max[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   obj P[T]
