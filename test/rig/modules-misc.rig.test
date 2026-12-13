@@ -1109,7 +1109,7 @@ fail "error name in two modules", "9:8: error sets `io.IoError` and `lex.LexErro
       match e
         .eof => 1
         _ => 2
-    b = io.read(0) catch |e| (1 if e == io.IoError.eof else 2)
+    b = io.read(0) catch |e| (1 if e matches io.IoError.eof else 2)
     print(a, b)
 
   file "io.rig"

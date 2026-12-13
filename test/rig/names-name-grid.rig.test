@@ -946,7 +946,7 @@ fail "name grid error none", "none"
         t += 1
     print(t)
     f0(1) catch |e|
-      print(e, e == E0.none, e == E0.zz)
+      print(e, e matches E0.none, e matches E0.zz)
     c = f0(1) catch |e|
       match e
         E0.none => 7
@@ -979,7 +979,7 @@ fail "name grid error type", ""
         t += 1
     print(t)
     f0(1) catch |e|
-      print(e, e == E0.type, e == E0.zz)
+      print(e, e matches E0.type, e matches E0.zz)
     c = f0(1) catch |e|
       match e
         E0.type => 7
@@ -1012,7 +1012,7 @@ fail "name grid error drop", ""
         t += 1
     print(t)
     f0(1) catch |e|
-      print(e, e == E0.drop, e == E0.zz)
+      print(e, e matches E0.drop, e matches E0.zz)
     c = f0(1) catch |e|
       match e
         E0.drop => 7
@@ -1045,7 +1045,7 @@ fail "name grid error panic", ""
         t += 1
     print(t)
     f0(1) catch |e|
-      print(e, e == E0.panic, e == E0.zz)
+      print(e, e matches E0.panic, e matches E0.zz)
     c = f0(1) catch |e|
       match e
         E0.panic => 7
@@ -3698,7 +3698,7 @@ fail "name grid module none", "`none` is the absent optional"
       .zz => print("z")
     print(pv0(lib.P0.none(w: 5)), gv0(lib.G0[Int].none(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.none, e)
+      print(e matches lib.E0.none, e)
       -1
     print(x, lib.Box0(none: 9).none)
 
@@ -3766,7 +3766,7 @@ fail "name grid module type", ""
       .zz => print("z")
     print(pv0(lib.P0.type(w: 5)), gv0(lib.G0[Int].type(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.type, e)
+      print(e matches lib.E0.type, e)
       -1
     print(x, lib.Box0(type: 9).type)
 
@@ -3834,7 +3834,7 @@ fail "name grid module drop", ""
       .zz => print("z")
     print(pv0(lib.P0.drop(w: 5)), gv0(lib.G0[Int].drop(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.drop, e)
+      print(e matches lib.E0.drop, e)
       -1
     print(x, lib.Box0(drop: 9).drop)
 
@@ -3902,7 +3902,7 @@ fail "name grid module panic", ""
       .zz => print("z")
     print(pv0(lib.P0.panic(w: 5)), gv0(lib.G0[Int].panic(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.panic, e)
+      print(e matches lib.E0.panic, e)
       -1
     print(x, lib.Box0(panic: 9).panic)
 
@@ -3970,7 +3970,7 @@ fail "name grid module main", "cyclic import"
       .zz => print("z")
     print(pv0(lib.P0.main(w: 5)), gv0(lib.G0[Int].main(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.main, e)
+      print(e matches lib.E0.main, e)
       -1
     print(x, lib.Box0(main: 9).main)
 
@@ -4035,7 +4035,7 @@ fail "name grid module from_int", "from_int"
       .zz => print("z")
     print(pv0(lib.P0.from_int(w: 5)), gv0(lib.G0[Int].from_int(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.from_int, e)
+      print(e matches lib.E0.from_int, e)
       -1
     print(x, lib.Box0(from_int: 9).from_int)
 
@@ -4103,7 +4103,7 @@ fail "name grid module __rig", "reserved for the compiler"
       .zz => print("z")
     print(pv0(lib.P0.__rig(w: 5)), gv0(lib.G0[Int].__rig(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.__rig, e)
+      print(e matches lib.E0.__rig, e)
       -1
     print(x, lib.Box0(__rig: 9).__rig)
 
@@ -4171,7 +4171,7 @@ fail "name grid module __rig_x", "reserved for the compiler"
       .zz => print("z")
     print(pv0(lib.P0.__rig_x(w: 5)), gv0(lib.G0[Int].__rig_x(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.__rig_x, e)
+      print(e matches lib.E0.__rig_x, e)
       -1
     print(x, lib.Box0(__rig_x: 9).__rig_x)
 
@@ -4239,7 +4239,7 @@ fail "name grid module __rig_tmp_1", "reserved for the compiler"
       .zz => print("z")
     print(pv0(lib.P0.__rig_tmp_1(w: 5)), gv0(lib.G0[Int].__rig_tmp_1(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.__rig_tmp_1, e)
+      print(e matches lib.E0.__rig_tmp_1, e)
       -1
     print(x, lib.Box0(__rig_tmp_1: 9).__rig_tmp_1)
 
@@ -4307,7 +4307,7 @@ fail "name grid module __rig_Self", "reserved for the compiler"
       .zz => print("z")
     print(pv0(lib.P0.__rig_Self(w: 5)), gv0(lib.G0[Int].__rig_Self(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.__rig_Self, e)
+      print(e matches lib.E0.__rig_Self, e)
       -1
     print(x, lib.Box0(__rig_Self: 9).__rig_Self)
 
@@ -4375,7 +4375,7 @@ fail "name grid module __rig_module", "reserved for the compiler"
       .zz => print("z")
     print(pv0(lib.P0.__rig_module(w: 5)), gv0(lib.G0[Int].__rig_module(w: 6)))
     x = lib.fails0(0) catch |e|
-      print(e == lib.E0.__rig_module, e)
+      print(e matches lib.E0.__rig_module, e)
       -1
     print(x, lib.Box0(__rig_module: 9).__rig_module)
 

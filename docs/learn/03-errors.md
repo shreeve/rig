@@ -286,8 +286,9 @@ has the type `Config`, so a `match` that names its three members is
 complete and needs no `_`. Add a member to `Config`, and every `match`
 that misses it stops compiling.
 
-The set is a promise. `text.parse_int` may fail with any error, which
-`!` cannot pass into `Config`, so the `catch` turns it into a member.
+The set is a promise. `text.parse_int` fails with `text.ParseError`,
+which `!` cannot pass into `Config`, so the `catch` turns it into a
+member.
 Written with `!`, it is rejected:
 
 ```rig reject
@@ -302,7 +303,7 @@ fun value_of(line: ?String) -> Int!Config
 ```
 
 ```error
-`text.parse_int` may fail with any error, and `value_of` declares `Int!Config`: catch it, or declare `-> Int!`
+`text.parse_int` may fail with `text.ParseError`, which `Config`, the error set `value_of` declares, does not hold: catch it, or declare a set that holds both (`error L = Config | text.ParseError`)
 ```
 
 A function that calls into several sets names their union.

@@ -304,7 +304,7 @@ sub t{i}()
       t += 1
   print(t)
   f{i}(1) catch |e|
-    print(e, e == E{i}.{n}, e == E{i}.zz)
+    print(e, e matches E{i}.{n}, e matches E{i}.zz)
   c = f{i}(1) catch |e|
     match e
       E{i}.{n} => 7
@@ -481,7 +481,7 @@ sub t{i}()
     .zz => print("z")
   print(pv{i}(lib.P{i}.{n}(w: 5)), gv{i}(lib.G{i}[Int].{n}(w: 6)))
   x = lib.fails{i}(0) catch |e|
-    print(e == lib.E{i}.{n}, e)
+    print(e matches lib.E{i}.{n}, e)
     -1
   print(x, lib.Box{i}({n}: 9).{n})
 """, f"1 4 5 1 0 101 2\ntrue true\nm\n5 6\ntrue E{i}.{n}\n-1 9"

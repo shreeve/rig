@@ -2563,7 +2563,7 @@ fail "review-copies-2-q06a-catch-handler-block-local-copyout", "`loc` does not l
 
   a = N(s: "aa", k: 1)
   v: N = get(?a, false) catch |e|
-    loc = N(s: "loc", k: 3 if e == Bad.oops else 4)
+    loc = N(s: "loc", k: 3 if e matches Bad.oops else 4)
     ?loc
   w = 0
   x = N(s: "junk", k: 99)
@@ -2583,7 +2583,7 @@ fail "review-copies-2-q06b-catch-handler-block-local-view", "`loc` does not live
 
   a = N(s: "aa", k: 1)
   v = get(?a, false) catch |e|
-    loc = N(s: "loc", k: 3 if e == Bad.oops else 4)
+    loc = N(s: "loc", k: 3 if e matches Bad.oops else 4)
     ?loc
   print(v.s, v.k)
 
@@ -2627,7 +2627,7 @@ fail "review-copies-2-q06e-catch-handler-block-local-text", "`loc` does not live
   a = N(s: "aa", k: 1)
   v: N = get(?a, false) catch |e|
     t = mk(3)
-    loc = N(s: ?t, k: 3 if e == Bad.oops else 4)
+    loc = N(s: ?t, k: 3 if e matches Bad.oops else 4)
     ?loc
   print(v.s, v.k)
 
@@ -2644,7 +2644,7 @@ fail "review-copies-2-q06f-catch-handler-block-int-copyout", "`loc` does not liv
 
   a = P(x: 1)
   v: P = get(?a, false) catch |e|
-    loc = P(x: 3 if e == Bad.oops else 4)
+    loc = P(x: 3 if e matches Bad.oops else 4)
     ?loc
   x = P(x: 99)
   print(v.x, x.x)

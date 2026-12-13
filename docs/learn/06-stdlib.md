@@ -94,7 +94,7 @@ sub main()!
 ```output
 Orders file is .file 163 bytes
 true
-file.Error.is_directory
+file.Error.is_directory(path: "tally-file")
 true true false
 true
 ```

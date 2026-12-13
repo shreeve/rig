@@ -658,7 +658,7 @@ sub main()!
 ```output
 # The smallest meaningful Rig program.
 true
-file.Error.is_directory
+file.Error.is_directory(path: "examples")
 ```
 
 The suite runs these examples from the repository's root, where
