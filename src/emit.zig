@@ -9271,6 +9271,16 @@ pub const Emitter = struct {
                 try self.emitBare(ir.Member.object(callee));
                 return self.w.writeAll("))");
             },
+            // `rig.powInt(@as(T, n), @as(K, k))`.
+            .pow => {
+                try self.w.writeAll(rt(.powInt) ++ "(");
+                try self.writeAsOpen(ec.num);
+                try self.emitBare(ir.Member.object(callee));
+                try self.w.writeAll("), ");
+                try self.writeAsOpen(ec.elem);
+                try self.emitBare(args[0]);
+                return self.w.writeAll("))");
+            },
             // `@as(f64, @bitCast(@as(u64, u)))`.
             .from_bits => {
                 try self.writeAsOpen(ec.num);
