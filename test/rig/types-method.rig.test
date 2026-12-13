@@ -431,8 +431,8 @@ test "method a constant read is a new value each time", '''
   1
   drop 1
   1
-  drop 1
   somebody nobody
+  drop 1
 '''
   # A read is a call with no arguments: each makes a new value, which
   # is freed, and dropped, as a call's is.
@@ -456,13 +456,20 @@ test "method a constant read is a new value each time", '''
     p.name = String("somebody")
     print(p.name, Person.nobody.name)
 
-fail "method a constant is no place", "6:3: cannot assign to a field or element of a temporary", "7:8: a view of the temporary `P.origin` outlives its statement", errors: 2
+fail "method a constant is no place", "6:3: cannot assign to a field or element of a temporary"
   obj P
     x: Int
     pub origin = P(x: 0)
 
   sub main()
     P.origin.x = 5
+
+fail "method a constant is no place to view", "6:8: a view of the temporary `P.origin` outlives its statement"
+  obj P
+    x: Int
+    pub origin = P(x: 0)
+
+  sub main()
     q = !P.origin
     q.x = 3
 
