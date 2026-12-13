@@ -4113,7 +4113,17 @@ or a `for` element that views a slot of the List it walks
 ownership checker rejects such a `<x` by it, and the type checker's
 hint for a statement `-x` offers `<x` only where it drops. Closures use
 outer locals only through captures, and never consume their captured
-resources; and a value whose drop runs a user `drop` body may not
+resources; a closure body stores no view of an enclosing function's
+value (a local or a parameter) in what its own parameters lead to,
+since a call of it passes on only its arguments' views
+(`origins.enclosingLoan`), while a captured write view may take one,
+which the closure's making records, by a method called on it as by an
+assignment (`absorbLoans` gives it to `storeThroughCapture`). A closure body is checked with
+its type parameters as read views (`generic.holdsItem`, as the walk of
+an associated type's instance is): a value of a type parameter's type
+carries what reached it as a `?String` does, through locals,
+containers, loops, and calls, so the store is found where that value
+is stored, and nowhere else; and a value whose drop runs a user `drop` body may not
 view, directly or through what it views, a value dropped before it
 (declared later in the same scope), since the body could read it.
 
@@ -4352,7 +4362,7 @@ and each desugars into forms the checker already walks:
 | a `?T` or `!T` where a `T` that copies is expected (`p: P = r`, `f(r)`, a result) | a read through the view, the node `Facts.reads` marks, as for a `?Int` (`copiedThrough`); a write view written there, or anywhere its view is only read (`f(!n)`, `Opt.some(v: !n)`, `!n + 1`, `print(!n)`, `rd(!n)` for a `?Int`), is rejected instead, since its `!` would view nothing to write: `Checker.readOf`, the one place type checking records a read, asks `Checker.writeViewRead` first, and `print`, `?!x`, a read view's slot, a `?@` self, and inference (`argType`) ask it too; a value that branches or loops is decided at each leaf (`sema.yieldedLeaves`) |
 | `x = w` with a `!T` of a `T` that copies | `x: T = w` |
 | `[n of e]` | `t = e`, then `[t, t, ..., t]`: `n` copies of one value, each carrying `t`'s loans |
-| `!xs.fill(e)`, `!xs.copy(src)` | `xs[i] = e` (or `src[i]`) for each `i`: a store into `xs` of a value carrying those loans |
+| `!xs.fill(e)`, `!xs.copy(src)` | `xs[i] = e` (or `src[i]`) for each `i`: a store into `xs` of a value carrying those loans; at a type parameter's elements, which carry no loan in a generic body, a store of a value of that type (`origins.storesNothing`), so what reached `e` or `src` is stored in `xs` as for `!xs.push(x)`; `!xs.swap(i, j)` only reorders and stores nothing |
 | `List.filled(n, e)` | `k = n`, `t = e`, then `xs: List[T] = List(capacity: k)` and `!xs.push(t)` `k` times, a new List of `k` copies of one value, each carrying `t`'s loans, which is the call's result. Emit writes `rig.List(T).filled(k, t)`, which makes one allocation of exactly `k` slots and fills it with one `@memset` (`std.mem.Allocator` has no zeroed allocation, so a fill of zero is a `@memset` too) |
 | `!xs.extend(s)` | `xs` viewed for writing, `s` (a `[]T`) to read, and nothing of `s` kept: the method's origins keep no argument (`copiesArgs`), since its elements copy and hold no view (`Needs.plain`; in a generic body each instance's `T` holds none, `requireNoView`, `.list_extend`); a source that views `xs` is viewed for reading while `xs` is viewed for writing, so it is rejected. Emit writes `xs.extend(s)`, which grows once and copies the elements in with one `@memcpy` |
 | `!xs.extend_from_bytes(s)` | `xs` viewed for writing, `s` to read, and nothing of `s` kept: the method's origins keep no argument (`copiesArgs`), since it copies the bytes; elements that copy and own nothing are added |
@@ -4551,7 +4561,14 @@ its views), and as stored in each parameter the body stores such a value
 in, past that parameter itself (`noteGenericStore`). A store into what a
 parameter leads to whose type holds a type parameter records the loans
 of the parameters it carries as stored there, through the write views a
-local holds (`genericStoreIn`), but takes no loan. This is coarser than
+local holds (`genericStoreIn`), but takes no loan; one into a value of
+the body's records them as reaching a type parameter's value
+(`taintLoans`), as a closure's making does when it stores what one
+capture views in a local another captures as a write view (`f = |!l,
++u| !l.push(u[0])`). tools/generic-diff.py (test/cli/generic_diff.sh)
+checks the whole: each generic function and object of test/rig's cases,
+copied with its type parameters written as a view, may be refused only
+where the generic one is, or its callers at that instance are. This is coarser than
 a loan: one read of a `[]T` parameter's element counts it as returned
 wherever the body returns a `T`, and as stored wherever it stores one.
 A type parameter whose bounds give `Owned` is left out
