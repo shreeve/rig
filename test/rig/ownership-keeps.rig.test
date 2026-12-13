@@ -170,7 +170,7 @@ test "keeps checker name lookup", "0 1"
 
     fun property_of(!@, t: Int, name: ?String) -> Int
       @lookups += 1
-      for n, i in ?@names
+      for i, n in ?@names
         return i if n == name
       -1
 

@@ -162,6 +162,29 @@ true
 Ada: 6 6
 ```
 
+A slot may say how its value is laid out, after a `:`: a width to pad
+to, `{name:<8}` (left) or `{n:>5}` (right); a Float's digits after its
+point, `{x:.2}`; an integer in hex, `{n:x}`; zeros, `{n:04}`. The
+compiler checks each against the value's type, so `{name:.2}` is an
+error that says what a String takes.
+
+```rig
+sub row(name: ?String, score: Float)
+  print(`{name:<8}|{score:>7.2}|`)
+
+sub main()
+  row("Ada", 3.14159)
+  row("Grace", 2.5)
+  n = 255
+  print(`{n:x} {n:04} {n:b}`)
+```
+
+```output
+Ada     |   3.14|
+Grace   |   2.50|
+ff 0255 11111111
+```
+
 Text over several lines, such as a usage message, opens with three
 quotes at the end of a line and closes with the same three:
 
@@ -433,7 +456,7 @@ sub main()
   for w in ?low.words()
     n = !seen.ensure(w, 0)
     n += 1
-  for e in ?seen.items()
+  for e in seen
     print(e.key, e.value)
 ```
 

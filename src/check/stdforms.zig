@@ -11,6 +11,8 @@ const arith = @import("../arith.zig");
 const lowering = @import("../lower.zig");
 const Wide = sema.Wide;
 const resolve = @import("../resolve.zig");
+const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const Tag = rig.Tag;
@@ -39,7 +41,6 @@ const FlowCheck = @import("flow.zig");
 const PatternCheck = @import("patterns.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
-const fixits = @import("../fixits.zig");
 
 /// Whether `part`, of type `part_ty`, an argument of the task `call`
 /// or its method's self (taken as `as_self` says), may go to the task
@@ -708,10 +709,59 @@ pub fn checkTemplateSlots(self: *Checker, tpl: Sexp, who: []const u8, verb: []co
     }
     for (0..n) |i| {
         const v = rig.Template.value(tpl, i);
-        if (try literalSlot(self, v)) continue;
+        const slot = rig.Template.slot(tpl, i);
+        if (try literalSlot(self, v)) {
+            if (slot.isKind(.spec)) for (ir.Spec.parts(slot)) |part| try ViewCheck.checkExpr(self, part, self.t().int_id);
+            continue;
+        }
         try checkFormatArg(self, v, who, verb);
+        if (slot.isKind(.spec)) try checkSpec(self, tpl, i);
     }
     try self.ctx.recordType(tpl, self.t().string_id);
+}
+
+/// What every format spec error ends with: the specs there are.
+const valid_specs = "a spec is `[[fill]align][+][0][width][.precision][type]`: an align `<`, `>`, or `^` pads to a width (`{s:<10}`, `{x:*^8}`); a number also takes a sign `+`, zero padding `0` (`{n:08}`), and a type, an integer's base `x`, `X`, `o`, or `b`, or a Float's `e`; a Float, a precision (`{x:.2}`); and a width or precision may be an `Int` the program gives, `{x:>{w}.{p}}`";
+
+/// Slot `i` of template `tpl`'s format spec (SPEC "Format specs"),
+/// read (`rig.FormatSpec`) and checked against the type of the value it
+/// writes: a fill and an align pad any value to a width, which counts
+/// its characters; a sign, `0`, and a type letter are a number's; a
+/// precision is a Float's, and `e`; a base an integer's. Each run-time
+/// width and precision is an `Int`.
+fn checkSpec(self: *Checker, tpl: Sexp, i: usize) Error!void {
+    const slot = rig.Template.slot(tpl, i);
+    for (ir.Spec.parts(slot)) |part| try ViewCheck.checkExpr(self, part, self.t().int_id);
+    const text = rig.specText(self.ctx.source, tpl, i).?;
+    const at = ir.Spec.text(slot).src.pos;
+    const v = rig.Template.value(tpl, i);
+    const shown = CallCheck.sourceText(self, rig.slotShown(slot));
+    const f = switch (rig.FormatSpec.read(text)) {
+        .spec => |f| f,
+        .bad => |b| {
+            const why: []const u8 = switch (b.why) {
+                .empty => "an empty format spec",
+                .unexpected => "a format spec has no place for this character",
+                .no_precision => "a `.` in a format spec takes a precision after it, `.2` or `.{p}`",
+                .bad_number => if (text[b.at] == '0') "a width has no leading zero; a `0` before it pads a number with zeros, `{n:08}`" else "a width or precision written in digits is at most 1048576",
+                .zero_width => "a width of 0 pads nothing; a `0` before a width pads a number with zeros, `{n:08}`",
+            };
+            return self.err(at + b.at, "{s}; {s}", .{ why, valid_specs });
+        },
+    };
+    if (f.parts() != ir.Spec.parts(slot).len) return self.err(at, "`{{{s}{s}}}` takes a run-time part for a width and one for a precision at most; {s}", .{ shown, text, valid_specs });
+    if (f.alignment != .none and f.width == .none) return self.err(at, "`{{{s}{s}}}`: an align pads to a width, as `{{{s}{s}8}}`", .{ shown, text, shown, text });
+    if (f.zero and f.alignment != .none) return self.err(at, "`{{{s}{s}}}`: `0` pads a number with zeros after its sign, so it takes no align; write `0` or an align", .{ shown, text });
+    const ty = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, self.ctx.typeOf(v) orelse return));
+    if (self.isPoison(ty)) return;
+    const name = try self.tyName(ty);
+    if (sema.isInteger(self.ctx, ty)) {
+        if (f.precision != .none or f.kind == .exp) return self.err(at, "`{{{s}{s}}}`: `{s}` is an integer, which takes a fill, an align, a width, `+`, `0`, and a base `x`, `X`, `o`, or `b`; a precision and `e` are a Float's", .{ shown, text, name });
+    } else if (sema.isFloatType(self.ctx, ty)) {
+        if (f.kind != .none and f.kind != .exp) return self.err(at, "`{{{s}{s}}}`: `{s}` is a Float, which takes a fill, an align, a width, `+`, `0`, a precision (`.2`), and `e`; a base `x`, `X`, `o`, or `b` is an integer's", .{ shown, text, name });
+    } else if (f.plus or f.zero or f.precision != .none or f.kind != .none) {
+        return self.err(at, "`{{{s}{s}}}`: {s} `{s}` takes a fill, an align, and a width, which counts its characters (`{{{s}:<10}}`); a sign, `0`, a precision, and a type are a number's", .{ shown, text, CompatCheck.article(name), name, shown });
+    }
 }
 
 /// A slot holding only a literal (`{0}`, `{"a"}`, `{true}`, `{-1}`),
@@ -786,12 +836,12 @@ pub fn checkTemplateAgainst(self: *Checker, tpl: Sexp, expected: TypeId) Error!v
 
 /// Whether template `tpl` is fixed text: every slot an Int, a Bool, or
 /// a `Static` Zig knows when it compiles (`isComptimeKnown`), which
-/// it writes as text there; a show slot, a Float, and any other value
-/// is written as the program runs.
+/// it writes as text there; a show slot, a slot with a format spec, a
+/// Float, and any other value is written as the program runs.
 pub fn templateFolds(self: *Checker, tpl: Sexp) bool {
     for (0..rig.Template.slotCount(tpl)) |i| {
         const v = rig.Template.slot(tpl, i);
-        if (v.isKind(.show) or !CallCheck.isComptimeKnown(self, v)) return false;
+        if (v.isKind(.show) or v.isKind(.spec) or !CallCheck.isComptimeKnown(self, v)) return false;
         const ty = ExprCheck.canonical(self, self.ctx.typeOf(v) orelse return false);
         if (!(sema.isInteger(self.ctx, ty) or ty == self.t().bool_id or ty == self.t().static_id)) return false;
     }
@@ -3490,15 +3540,49 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var root = ir.Member.object(callee);
     var stages: usize = 0;
     var first = method;
+    var innermost = callee;
     while (root.isKind(.call) and ir.Call.callee(root).isKind(.member) and rig.isChainStage(self.text(ir.Member.name(ir.Call.callee(root))))) {
         stages += 1;
         first = self.text(ir.Member.name(ir.Call.callee(root)));
-        root = ir.Member.object(ir.Call.callee(root));
+        innermost = ir.Call.callee(root);
+        root = ir.Member.object(innermost);
+    }
+    // A chain over a Map or a Set walks its entries or members, as a
+    // `for` over it does: its root is written again as `?m.items()`
+    // (`rig.Parser.itemsOf`), where it stands.
+    switch (try tableRoot(self, root, method, stages)) {
+        .no => {},
+        .rejected => return self.t().invalid_id,
+        .map, .set => |table| {
+            // A stage whose name the table's own method has (`take`)
+            // keeps the method's meaning; the chain is written over the
+            // entries' iterator.
+            const peeled = sema.unwrapViews(self.ctx, try FlowCheck.synthQuiet(self, root));
+            if (stages > 0 and (try sema.methodOfType(self.ctx, peeled, first)) != null) {
+                const what: []const u8 = if (table == .map) "Map" else "Set";
+                const does: []const u8 = if (table == .map) "takes out the entry under a key" else "takes out a member";
+                const items: []const u8 = if (table == .map) "entries" else "members";
+                try self.errAt(ir.Member.name(innermost), "`{s}` is a {s}'s own method, which {s}; for the chain's stage over its {s}, write `?{s}.items().{s}(...)`", .{ first, what, does, items, try ViewCheck.plainText(self, root), first });
+                return self.t().invalid_id;
+            }
+            // Two names over a chain of a Map's entries would be a count
+            // and an entry where `for k, v in m` is a key and a value.
+            const loop = self.expect.chain_for;
+            if (table == .map and loop != .nil and ir.For.index(loop) != .nil and CompatCheck.sameNode(call, ir.For.source(loop)) and !makesItems(self, call)) {
+                const v = self.text(ir.For.@"var"(loop));
+                try self.errAt(ir.For.index(loop), "over a chain of entries write one name, `for {s} in {s}`, and use `{s}.key` and `{s}.value`", .{ v, try ViewCheck.plainText(self, call), v, v });
+                return self.t().invalid_id;
+            }
+            const p = self.ctx.parser.?;
+            root = try p.itemsOf(root, self.startOf(ir.Member.name(innermost)));
+            @constCast(innermost.items())[ir.slot(.member, .object)] = root;
+        },
     }
     const found = (try chainSource(self, root, method, stages)) orelse return null;
     const kind = found.kind;
     const consumer = rig.isChainConsumer(method);
     const for_source = self.expect.chain_for != .nil and CompatCheck.sameNode(call, ir.For.source(self.expect.chain_for));
+    if (try noEnumerate(self, call, for_source)) return self.t().invalid_id;
     if (!consumer and !for_source) {
         try self.errAt(call, "a chain is not a value: end it with a consumer (`.count()`, `.collect()`), or make it a `for` loop's source", .{});
         return self.t().invalid_id;
@@ -3554,7 +3638,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
             return self.t().invalid_id;
         };
         if (second.kind == .range) {
-            try self.errAt(ys, "`zip` with a range: write its numbers with `enumerate`, or hold the range's bounds", .{});
+            try self.errAt(ys, "`zip` with a range: count the items with a `for` of two names, `for i, x in xs`, or hold the range's bounds", .{});
             return self.t().invalid_id;
         }
         if (second.kind == .iterator and !madeHere(ys) and !ys.isKind(.write)) {
@@ -3583,6 +3667,73 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     for (self.chains.items) |c| if (c.node == id) return self.t().unknown_id;
     try self.chains.append(self.ctx.allocator, .{ .node = id, .source = kind, .copies = found.copies, .zip = zip, .zip_copies = zip_copies, .scope = self.scope });
     return self.t().unknown_id;
+}
+
+/// Whether a chain's `root` is a Map or a Set, which has no method
+/// `method` of its own (`m.filter(f)`, but not a Map's `m.count()`).
+fn tableRoot(self: *Checker, root: Sexp, method: []const u8, stages: usize) Error!enum { no, rejected, map, set } {
+    if (self.ctx.parser == null) return .no;
+    const plain = if (root.isKind(.read)) ir.get(root, .operand) else root;
+    if (plain.isKind(.call) and ir.Call.callee(plain).isKind(.member) and std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(plain))), "items")) return .no;
+    const ty = try FlowCheck.synthQuiet(self, plain);
+    if (self.isPoison(ty)) return .no;
+    const peeled = sema.unwrapViews(self.ctx, ty);
+    const table = (try CallCheck.hashTable(self, peeled)) orelse return .no;
+    if (stages == 0 and (try sema.methodOfType(self.ctx, peeled, method)) != null) return .no;
+    return if (table == .map) .map else .set;
+}
+
+/// Whether a chain gives other items than its source's: a `map` stage
+/// or a `zip` makes new ones.
+fn makesItems(self: *Checker, call: Sexp) bool {
+    var at = call;
+    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+        const n = self.text(ir.Member.name(ir.Call.callee(at)));
+        if (std.mem.eql(u8, n, "map") or std.mem.eql(u8, n, "zip")) return true;
+    }
+    return false;
+}
+
+/// The error for an `enumerate` stage: a `for` with two names counts
+/// any source's items. One that ends a `for`'s source is dropped
+/// exactly (`for i, x in xs.enumerate()` is `for i, x in xs`); one
+/// elsewhere in a chain gets a suggestion. True when reported.
+fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
+    var at = call;
+    var last = true;
+    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (last = false) {
+        const callee = ir.Call.callee(at);
+        const name = ir.Member.name(callee);
+        const text = self.text(name);
+        if (!last and !rig.isChainStage(text)) break;
+        if (std.mem.eql(u8, text, "enumerate") and ir.Call.args(at).len == 0) {
+            const row = comptime fixits.byId("loop.enumerate");
+            // After a `zip`, a `for`'s two names are the pair, so a count
+            // has no spelling: dropping the stage would bind the pair's
+            // second item where the count was.
+            if (zipBelow(self, ir.Member.object(callee))) {
+                try self.ctx.errAtEdits(name, row, &.{}, "`enumerate` is no stage; after `zip` a `for`'s two names are the pair: keep a count in the loop", .{});
+                return true;
+            }
+            if (last and for_source) {
+                const object = ir.Member.object(callee);
+                const edit: diag.Edit = .{ .start = self.ctx.span(object).end, .end = self.ctx.span(at).end, .text = "" };
+                try self.ctx.errAtEdits(name, row, &.{edit}, "`enumerate` is no stage{s}", .{row.says});
+            } else try self.ctx.errAtEdits(name, row, &.{}, "`enumerate` is no stage{s}; a chain that counts is written as its loop", .{row.says});
+            return true;
+        }
+        at = ir.Member.object(callee);
+    }
+    return false;
+}
+
+/// Whether a stage of the chain that ends at `e` is a `zip`.
+fn zipBelow(self: *Checker, e: Sexp) bool {
+    var at = e;
+    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+        if (std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(at))), "zip")) return true;
+    }
+    return false;
 }
 
 /// A value made where it stands: a call, or a literal.
@@ -3695,9 +3846,9 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
     }
     std.mem.reverse(Sexp, calls.items);
     var item = try chainSourceItem(self, root, kind);
-    // The second value `enumerate` or `zip` passes with each item.
+    // The second value `zip` passes with each item.
     var second: ?TypeId = null;
-    var pairs: enum { none, index, zip } = .none;
+    var pairs: enum { none, zip } = .none;
     // Whether a `map` made one value of each pair since it began.
     var mapped = false;
     for (calls.items) |c| {
@@ -3707,7 +3858,6 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
         const args = ir.Call.args(c);
         const what: []const u8 = switch (pairs) {
             .none => "each item",
-            .index => "each item and its index",
             .zip => "each item and the item `zip` pairs with it",
         };
         // `min_by` and `max_by`, as `min` and `max`, take each item
@@ -3719,8 +3869,7 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
         // A consumer of the items alone takes one value per item.
         const one_value = by or std.mem.eql(u8, name, "sum") or std.mem.eql(u8, name, "min") or std.mem.eql(u8, name, "max") or std.mem.eql(u8, name, "collect");
         if (one_value and pairs != .none and !mapped) {
-            const stage, const params_shown = if (pairs == .index) .{ "enumerate", "x, i" } else .{ "zip", "x, y" };
-            try self.errAt(name_node, "`{s}` takes one value per item, and after `{s}` each item is two: map them to one first, `.map(|{s}| ...).{s}({s})`", .{ name, stage, params_shown, name, if (by) "..." else "" });
+            try self.errAt(name_node, "`{s}` takes one value per item, and after `zip` each item is two: map them to one first, `.map(|x, y| ...).{s}({s})`", .{ name, name, if (by) "..." else "" });
             return false;
         }
         const takes_fn = by or std.mem.eql(u8, name, "map") or std.mem.eql(u8, name, "filter") or std.mem.eql(u8, name, "any") or std.mem.eql(u8, name, "all") or std.mem.eql(u8, name, "find");
@@ -3745,10 +3894,6 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
                 try self.errAt(args[0], "`{s}` takes a count, an `Int`; `{s}` is a `{s}`", .{ name, try ViewCheck.plainText(self, args[0]), try self.tyName(n) });
                 return false;
             }
-        } else if (std.mem.eql(u8, name, "enumerate")) {
-            pairs = .index;
-            mapped = false;
-            second = self.t().int_id;
         } else if (std.mem.eql(u8, name, "zip")) {
             pairs = .zip;
             mapped = false;

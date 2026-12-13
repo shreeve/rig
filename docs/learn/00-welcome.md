@@ -744,7 +744,7 @@ program; [INTERNALS](../internals/INTERNALS.md) describes it.
 | logic | `&&`, `\|\|`, `!` | `and`, `or`, `not` | `&&`, `\|\|`, `!` | `and`, `or`, `not` |
 | increment | `i++` | `i += 1` | `i++` | `i += 1` |
 | counting loop | `for (i = 0; i < n; i++)` | `for i in range(n)` / `n.times` | `for i := 0; i < n; i++` | `for i in 0..n` |
-| index and element | by hand | `for i, x in enumerate(xs)` | `for i, x := range xs` | `for x, i in xs` (element first) |
+| index and element | by hand | `for i, x in enumerate(xs)` | `for i, x := range xs` | `for i, x in xs` |
 | loop forever | `while (1)` | `while True:` / `loop do` | `while (true)` / `for {}` | `loop`, left by `break` (`r = loop` ... `break v` gives a value) |
 | first match | a loop | `next(x for x in xs if f(x))` / `xs.find` | `xs.find(f)` / a loop | `xs.find(f) ?? d`, `xs.index_of(x)` |
 | list comprehension | a loop | `[x * 2 for x in xs]` / `xs.map` | `xs.map(f)` / a loop | `xs.map(\|x\| x * 2).collect()` |
@@ -1075,19 +1075,20 @@ sub main()
 256
 ```
 
-**Index first.** `for x, i in xs` binds the element, then the index, the
-reverse of Python's `enumerate` and Go's `range`. Written the other
-way, the error says so where a binding is used as the other one:
+**Index first.** `for i, x in xs` binds the index, then the element,
+as Python's `enumerate` and Go's `range` do, and `for k, v in m` a
+Map's key, then its value. Written the other way, the error says so
+where a binding is used as the other one:
 
 ```rig reject
 sub main()
   xs = ["a", "bb"]
-  for i, x in xs
+  for x, i in xs
     print(xs[i])
 ```
 
 ```error
-`x` is the index here: Rig writes the element first, `for x, i in xs`
+`x` is the index here: Rig writes the index first, `for i, x in xs`
 ```
 
 **Unread and shadowed locals.** `x = e` both declares and assigns, so a

@@ -203,7 +203,7 @@ test "last generic comparison then a store of a type parameter's value", "1 0"
     sub remove(!@, key: ?K, value: ?V) keeps key
       at = -1
       if @m.get(key) as values
-        for v, i in values
+        for i, v in values
           if v == value
             at = i
             break

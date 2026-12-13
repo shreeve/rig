@@ -980,7 +980,7 @@ test "review-loop-lowering-e02-value-loop-owned-break", '''
 
   fun take(q: List[D]) -> D
     $l: loop
-      for e, i in <q
+      for i, e in <q
         y = D(n: 100 + i)
         continue if i == 0
         break $l <e if i == 1
@@ -1199,7 +1199,7 @@ test "review-loop-lowering-gen5-s11-0001", '''
             _ =>
               z2 = "ab"
               p2 = 0
-              $a: for ch2, c2 in z2
+              $a: for c2, ch2 in z2
                 guard += 1
                 if guard > 300
                   print("cap")
@@ -1431,7 +1431,7 @@ test "review-loop-lowering-gen5-s11-0550", '''
   guard = 0
   v0 = ints(3)
   p0 = 0
-  for x0, c0 in v0
+  for c0, x0 in v0
     guard += 1
     if guard > 300
       print("cap")
@@ -1442,7 +1442,7 @@ test "review-loop-lowering-gen5-s11-0550", '''
     print("b0", c0, x0)
     q1 = mkvec(1, 2)
     p1 = 0
-    for e1, c1 in <q1
+    for c1, e1 in <q1
       guard += 1
       if guard > 300
         print("cap")
@@ -1724,7 +1724,7 @@ test "review-loop-lowering-gen5-s11-1103", '''
   guard = 0
   v0 = ints(3)
   p0 = 0
-  $a: for x0, c0 in v0
+  $a: for c0, x0 in v0
     guard += 1
     if guard > 300
       print("cap")
@@ -1754,7 +1754,7 @@ test "review-loop-lowering-gen5-s11-1103", '''
             break
           z2 = "ab"
           p2 = 0
-          $a: for ch2, c2 in z2
+          $a: for c2, ch2 in z2
             guard += 1
             if guard > 300
               print("cap")
@@ -1914,7 +1914,7 @@ test "review-loop-lowering-gen5-s11-1162", '''
   guard = 0
   z0 = "abc"
   p0 = 0
-  $l0: for ch0, c0 in z0
+  $l0: for c0, ch0 in z0
     guard += 1
     if guard > 300
       print("cap")
@@ -1927,7 +1927,7 @@ test "review-loop-lowering-gen5-s11-1162", '''
     print("b0", c0)
     z1 = "ab"
     p1 = 0
-    $l1: for ch1, c1 in z1
+    $l1: for c1, ch1 in z1
       guard += 1
       if guard > 300
         print("cap")
@@ -2073,7 +2073,7 @@ test "review-loop-lowering-gen5-s23-d3-0000", '''
   guard = 0
   z0 = "abc"
   p0 = 0
-  for ch0, c0 in z0
+  for c0, ch0 in z0
     guard += 1
     if guard > 300
       print("cap")

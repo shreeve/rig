@@ -1871,7 +1871,7 @@ const Lowerer = struct {
         try l.step(r, .{ .region = scope });
     }
 
-    /// `for x, i in source` and its body: the
+    /// `for i, x in source` and its body: the
     /// loop's storage lives in a scope around it, an element's in the
     /// body, made anew each pass.
     fn forLoop(l: *Lowerer, loop: Sexp, r: RegionId) Error!void {

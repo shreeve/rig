@@ -2679,7 +2679,7 @@ test "text view is string", '''
   for x in ?names
     print(size(?x), x == "ab")
   total = 0
-  for x, i in ?names
+  for i, x in ?names
     total += size(?x) + i
   print(total)
 

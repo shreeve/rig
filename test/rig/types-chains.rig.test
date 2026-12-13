@@ -111,9 +111,8 @@ test "chains over iterators", '''
   t = Countdown(n: 10)
   print((!t).take(3).collect(), t.n)
 
-test "zip and enumerate pass two values", '''
+test "zip passes two values", '''
   32
-  [4, 8]
   1 1
   2 0
   1
@@ -129,7 +128,6 @@ test "zip and enumerate pass two values", '''
   a = [1, 2, 3]
   b = List[Int]([4, 5, 6, 7])
   print(a.zip(b).map(|x, y| x * y).sum())
-  print(b.enumerate().filter(|x, i| i % 2 == 0).map(|x, i| x + i).collect())
   for x, y in a.zip(Countdown(n: 2))
     print(x, y)
   names = List[String]()
@@ -178,7 +176,7 @@ test "trim: the oldest ready entry, by a chain", "2 60 4"
 
   c = Cache(entries: Map[String, Entry](), bytes: 0, retired: List[Image]())
   names = ["a", "b", "c", "d", "e", "f"]
-  for n, i in names
+  for i, n in names
     !c.entries.put(String(n), Entry(state: State.ready(rendered: Rendered(image: Image(id: i, name: String(n)))), touched: 10 - i, bytes: 30))
     c.bytes += 30
   (!c).trim()
@@ -197,10 +195,10 @@ code "a chain is the loop it means: one key call per item, no allocation", '''
 
   print(oldest(?Map[String, Entry]()))
 
-fail "a for over a chain may not shadow a local", "3:5: `for` binding `x` shadows the local `x`; use a different name", "3:8: `for` binding `i` shadows the local `i`; use a different name", errors: 2
+fail "a for over a chain may not shadow a local", "3:5: `for` binding `i` shadows the local `i`; use a different name", "3:8: `for` binding `x` shadows the local `x`; use a different name", errors: 2
   x = 1
   i = 0
-  for x, i in [1, 2].filter(|v| v > 0).enumerate()
+  for i, x in [1, 2].filter(|v| v > 0)
     print(x, i)
   print(x, i)
 
@@ -259,7 +257,7 @@ fail "a chain takes one zip", "a chain takes one `zip`"
 
 test "a chain's function may take fewer values than its stage passes", "6 2"
   xs = List[Int]([1, 2, 3])
-  print(xs.enumerate().map(|x| x).sum(), xs.enumerate().filter(|x| x > 1).count())
+  print(xs.zip(xs).map(|x| x).sum(), xs.zip(xs).filter(|x| x > 1).count())
 
 fail "sum in a chain adds numbers", "7:27: `sum` adds numbers, and these items are `String`s"
   obj P
@@ -372,7 +370,7 @@ fail "a chain's function after zip takes two values at most", "`filter` passes i
   a = [1, 2]
   print(a.zip(a).filter(|x, y, z| x > y).count())
 
-test "a chain after zip or enumerate counts, and a second value no one reads is not bound", '''
+test "a chain after zip counts, and a second value no one reads is not bound", '''
   3 4 2 2
   1
   2
@@ -388,14 +386,14 @@ test "a chain after zip or enumerate counts, and a second value no one reads is 
 
   a = [1, 2, 3]
   b = List[Int]([10, 20, 30, 40])
-  print(a.zip(b).count(), b.enumerate().count(), a.zip(Countdown(n: 2)).count(), a.zip(b).take(2).count())
+  print(a.zip(b).count(), b.zip(b).count(), a.zip(Countdown(n: 2)).count(), a.zip(b).take(2).count())
   for x in a.zip(b)
     print(x)
 
 test "min and max stop at take and zip, and start the rest after the first item", '''
   3 8 6 16 -1
   10 90 5 1
-  0 9
+  10 9
   2 -1
 '''
   obj Countdown
@@ -413,7 +411,7 @@ test "min and max stop at take and zip, and start the rest after the first item"
   print(xs.take(2).min() ?? 0, xs.take(3).max() ?? 0, xs.map(|x| x * 2).take(2).min() ?? 0, xs.map(|x| x * 2).skip(1).max() ?? 0, xs.filter(|x| x > 100).take(1).min() ?? -1)
   print(a.zip(b).map(|x, y| x * y).min() ?? 0, a.zip(b).map(|x, y| x * y).max() ?? 0, xs.zip(a).map(|x, y| x - y).max() ?? 0, xs.zip(a).map(|x, y| x - y).min() ?? 0)
   # `min_by` and `max_by`, as `min` and `max`, take each item alone.
-  print(b.enumerate().map(|x, i| x * i).max_by(|v| 0 - v) ?? 0, a.zip(b).map(|x, y| y - x).min_by(|v| v % 7) ?? 0)
+  print(b.zip(a).map(|x, y| x * y).max_by(|v| 0 - v) ?? 0, a.zip(b).map(|x, y| y - x).min_by(|v| v % 7) ?? 0)
   # An iterator `zip` that ends before the first item gives none.
   print(a.zip(Countdown(n: 2)).map(|x, y| x + y).min() ?? 0, a.zip(Countdown(n: 0)).map(|x, y| x + y).max() ?? -1)
 
@@ -422,13 +420,13 @@ fail "sum after zip takes one value per item", "3:16: `sum` takes one value per 
   b = [10, 20, 30]
   print(a.zip(b).sum())
 
-fail "max after enumerate takes one value per item", "2:22: `max` takes one value per item, and after `enumerate` each item is two: map them to one first, `.map(|x, i| ...).max()`"
+fail "max after zip takes one value per item", "2:17: `max` takes one value per item, and after `zip` each item is two: map them to one first, `.map(|x, y| ...).max()`"
   b = List[Int]([10, 20, 30])
-  print((b.enumerate().max() ?? 0))
+  print((b.zip(b).max() ?? 0))
 
-fail "min_by after enumerate takes one value per item", "`min_by` takes one value per item, and after `enumerate` each item is two: map them to one first, `.map(|x, i| ...).min_by(...)`"
+fail "min_by after zip takes one value per item", "`min_by` takes one value per item, and after `zip` each item is two: map them to one first, `.map(|x, y| ...).min_by(...)`"
   b = List[Int]([10, 20, 30])
-  print(b.enumerate().min_by(|x, i| i) ?? 0)
+  print(b.zip(b).min_by(|x, y| y) ?? 0)
 
 fail "collect after zip takes one value per item", "`collect` takes one value per item, and after `zip` each item is two: map them to one first, `.map(|x, y| ...).collect()`"
   a = [1, 2]

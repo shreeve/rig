@@ -1447,7 +1447,7 @@ test "rev236-fuzz", "true true"
     len: Int = 0
 
     fun find(?@, k: ?String) -> Int?
-      for p, i in ?@pairs
+      for i, p in ?@pairs
         return i if p.live and p.key == k
       none
 
@@ -1476,7 +1476,7 @@ test "rev236-fuzz", "true true"
       else
         return false if m.contains(?k)
     i = 0
-    for e in ?m.items()
+    for e in m
       while i < ref.pairs.len and not ref.pairs[i].live
         i += 1
       return false if i >= ref.pairs.len
@@ -1568,7 +1568,7 @@ test "rev236-sfuzz", "true true"
       x = (!r).next(span)
       k = mk(x)
       at: Int? = none
-      for e, i in ?ref
+      for i, e in ?ref
         at = i if e == k
       if op < 9
         added = (!s).add(+k)
@@ -1588,7 +1588,7 @@ test "rev236-sfuzz", "true true"
         !ref.clear()
       return false if s.len != ref.len
       i = 0
-      for e in ?s.items()
+      for e in s
         return false if i >= ref.len or ref[i] != e
         i += 1
       return false if i != ref.len
@@ -1757,7 +1757,7 @@ test "rev240-m01 drop counting", "true true true 0"
       else if (!r).next(20) == 0
         !m.clear()
     n = 0
-    for e in ?m.items()
+    for e in m
       n += e.value.n
     n
 
@@ -1789,7 +1789,7 @@ test "rev240-m02 string model", '''
     len: Int = 0
 
     fun find(?@, k: ?String) -> Int?
-      for p, i in ?@pairs
+      for i, p in ?@pairs
         return i if p.live and p.key == k
       none
 
@@ -1815,7 +1815,7 @@ test "rev240-m02 string model", '''
 
   fun same(a: ?List[Int], b: ?List[Int]) -> Bool
     return false if a.len != b.len
-    for x, i in a
+    for i, x in a
       return false if x != b[i]
     true
 
@@ -1832,7 +1832,7 @@ test "rev240-m02 string model", '''
       else
         return false if got != none or m.contains(k)
     i = 0
-    for e in ?m.items()
+    for e in m
       while i < ref.pairs.len and not ref.pairs[i].live
         i += 1
       return false if i >= ref.pairs.len or ref.pairs[i].key != e.key
@@ -1931,7 +1931,7 @@ test "rev240-m02 string model", '''
         kk = String("key", x)
         return step if s.contains(kk) != (ref.find(kk) != none)
       i = 0
-      for kk in ?s.items()
+      for kk in s
         while i < ref.pairs.len and not ref.pairs[i].live
           i += 1
         return step if i >= ref.pairs.len or ref.pairs[i].key != kk
@@ -1988,7 +1988,7 @@ test "rev240-m03 value kinds", '''
   _ = (!boxes).put_if_absent(1, ^Node(name: String("dup"), n: 0))
   !boxes.retain(|k, b| b.n % 2 == 1)
   t = 0
-  for e in ?boxes.items()
+  for e in boxes
     t += e.value.n
   print(boxes.len, t, boxes.get(1) != none)
 
@@ -2006,7 +2006,7 @@ test "rev240-m03 value kinds", '''
     _ = (!shapes).ensure_with(i % 17, shape_of)
   !shapes.retain(|k, s| weight(s) > 1)
   w = 0
-  for e in ?shapes.items()
+  for e in shapes
     w += weight(e.value)
   print(shapes.len, w)
 
@@ -2022,7 +2022,7 @@ test "rev240-m03 value kinds", '''
   _ = (!views).put_if_absent(?c, ?a)
   # No `retain` here: at a `V` that can hold a view it is refused (SPEC
   # "Generic bodies").
-  for e in ?views.items()
+  for e in views
     print(e.key, e.value)
 
   vs = Set[?String]()
@@ -2033,7 +2033,7 @@ test "rev240-m03 value kinds", '''
   _ = (!vs).add(?b)
   _ = (!vs).add(?a[0..3])
   out = List[?String]()
-  for k in ?vs.items()
+  for k in vs
     !out.push(k)
   print(vs.len, out)
 

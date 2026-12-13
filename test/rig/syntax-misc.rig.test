@@ -890,7 +890,7 @@ test "for bare", release: true, '''
 
   for n in 0..2
     print("var", n)
-  for x, i in xs
+  for i, x in xs
     print(x, i)
 
 test "for iterator", release: true, '''
@@ -1019,12 +1019,12 @@ fail "for iterator signature", "31:10: cannot iterate over `Reads`: a `for` walk
   for x in 3
     print(x)
 
-fail "for iterator source", "29:10: a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `xs[0]` to a name first", "31:11: a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `xs[1]` to a name first", "33:11: a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `xs[0]` to a name first", "35:10: a `for` walks an iterator that is a place or a value made here; bind `mk().a` to a name first", "37:10: a `for` walks an iterator that is a place or a value made here; bind `p.a if c.lo > 0 else p.b` to a name first", "39:11: `for n in ?p.a` would only read an iterator, which `next` cannot advance; write `for n in !p.a` to advance it in place", "41:11: a `for` walks an iterator that is a place or a value made here; bind `mk().a` to a name first", "43:11: `!mk_count()` advances a place, and this is a value made here; write `for n in mk_count()`, which holds it for the loop", "45:8: an iterator has no index binding; keep a count in the loop: `for n in !c`", errors: 9
+fail "for iterator source", "29:10: a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `xs[0]` to a name first", "31:11: a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `xs[1]` to a name first", "33:11: a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `xs[0]` to a name first", "35:10: a `for` walks an iterator that is a place or a value made here; bind `mk().a` to a name first", "37:10: a `for` walks an iterator that is a place or a value made here; bind `p.a if c.lo > 0 else p.b` to a name first", "39:11: `for n in ?p.a` would only read an iterator, which `next` cannot advance; write `for n in !p.a` to advance it in place", "41:11: a `for` walks an iterator that is a place or a value made here; bind `mk().a` to a name first", "43:11: `!mk_count()` advances a place, and this is a value made here; write `for n in mk_count()`, which holds it for the loop", "45:13: write `for i, n in !c`: the loop advances `c`", errors: 9
   # What a `for` over an iterator can walk: a name or a field path it
   # advances where it stands (written `!`), a value made there, or a place it takes with
   # `<`. An element, a read view, a part of a made value, a branching
-  # value, and `!` of a value made there cannot be advanced, and an
-  # iterator has no index binding.
+  # value, and `!` of a value made there cannot be advanced; with two
+  # names it is written `!` too.
 
   obj Count
     lo: Int
@@ -1064,7 +1064,7 @@ fail "for iterator source", "29:10: a `for` advances an iterator named by a name
     print(n)
   for n in !mk_count()
     print(n)
-  for n, i in c
+  for i, n in c
     print(n, i)
 
 test "for viewed made iterator", '''
@@ -2274,7 +2274,7 @@ test "loop value", '''
 
   fun find(xs: ?[4]Int, t: Int) -> Int
     $l: loop
-      for x, i in xs
+      for i, x in xs
         break $l i if x == t
       break $l -1
 

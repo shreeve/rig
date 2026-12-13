@@ -1,8 +1,10 @@
-# std: std.text's parse_int and format_int against Go's strconv.
+# std: std.text's parse_int and a template's base specs against Go's
+# strconv.
 
 test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210 559323481", release: true
-  # std.text's parse_int and format_int against Go's strconv.ParseInt(s,
-  # base, 64) and FormatInt, recorded: tools/text_int_go.go generates the
+  # std.text's parse_int against Go's strconv.ParseInt(s, base, 64), and
+  # a template's `{n:x}`, `X`, `o`, `b`, and bare slot against FormatInt,
+  # recorded: tools/text_int_go.go generates the
   # same strings in Go and prints the digest of its lines this prints.
   # Each line is the base, the string's bytes in hex, and the value,
   # `invalid`, or `overflow`. The strings: random digits of every length
@@ -13,11 +15,12 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
   # zeros, and every byte alone and after a `1`. Where the digits
   # overflow before a bad byte, Go reports the overflow and std the bad
   # byte, as `parse_int` documents, and the Go program writes `invalid`
-  # for any string that is not a sign and digits. Then format_int writes,
-  # in every base and both cases, the powers of 10 and of the base and
-  # their neighbors, the ends of Int, and random values of every
-  # magnitude. A change to the strings here is made in the Go program
-  # too, and `go run tools/text_int_go.go` gives the new result.
+  # for any string that is not a sign and digits. Then each base writes,
+  # in both cases, the powers of 10 and of the base and their neighbors,
+  # the ends of Int, and random values of every magnitude: bases 2, 8,
+  # 10, and 16 by their format specs, the others by `in_base`. A change
+  # to the strings here is made in the Go program too, and `go run
+  # tools/text_int_go.go` gives the new result.
   use std.text
 
   CASES = 120000
@@ -26,6 +29,40 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
   BAD = " _x.+-/:@[`{\x80\xff\x00"
   ODD = ["", "+", "-", "+-1", "-+1", "--1", "++1", " 1", "1 ", "0x1", "0b1", "1_0", "-0", "+0", "00", "-00", "+ 1"]
   HEX = "0123456789abcdef"
+
+  # `n` in base `base`, 2 to 36: a `-` when negative, then its digits,
+  # the letters lower case unless `upper`.
+  fun in_base(n: Int, base: Int, upper: Bool = false) -> String
+    letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" if upper else "0123456789abcdefghijklmnopqrstuvwxyz"
+    buf = [64 of U8(0)]
+    i = buf.len
+    rest = U64.wrap(0 -% n) if n < 0 else U64(n)
+    b = U64(base)
+    loop
+      q = rest / b
+      i -= 1
+      buf[i] = letters[Int(rest - q * b)]
+      rest = q
+      break if rest == 0
+    out = String()
+    !out.push(45) if n < 0
+    for k in i..buf.len
+      !out.push(buf[k])
+    out
+
+  # `n` in base `base` in both cases, after the base, as a line: by a
+  # template's format spec in bases 2, 8, 10, and 16.
+  sub add_in_base(line: !String, base: Int, n: Int)
+    if base == 16
+      !line.add(`{base} {n:x} {n:X}`)
+    else if base == 8
+      !line.add(`{base} {n:o} {n:o}`)
+    else if base == 2
+      !line.add(`{base} {n:b} {n:b}`)
+    else if base == 10
+      !line.add(`{base} {n} {n}`)
+    else
+      !line.add(base, " ", in_base(n, base), " ", in_base(n, base, upper: true))
 
   # A linear congruential generator, the same as the Go program's.
   obj Gen
@@ -58,10 +95,10 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
     kind = next(!g) % 8
     if kind == 0
       sign(!g, !s)
-      n = 1 + next(!g) % (text.format_int(Int.max, base: base).len + 3)
+      n = 1 + next(!g) % (in_base(Int.max, base).len + 3)
       digits(!g, !s, base, n)
     else if kind == 1 or kind == 2
-      t = text.format_int(Int.max if kind == 1 else Int.min, base: base)
+      t = in_base(Int.max if kind == 1 else Int.min, base)
       tv = ?t[..]
       pos = kind - 1 + next(!g) % (t.len - kind + 1)
       for i in 0..t.len
@@ -97,7 +134,7 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
       v = -v if next(!g) % 2 == 0 else v
       up = next(!g) % 2 == 0
       !s.push(43) if v >= 0 and next(!g) % 4 == 0
-      !s.append(text.format_int(v, base: base, upper: up))
+      !s.append(in_base(v, base, upper: up))
 
   # The digest of the lines Go's program writes: two polynomial hashes of
   # every byte of every line, its newline included, each byte counted as
@@ -149,8 +186,8 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
     for _ in 0..70
       !zeros.push(48)
     for base in 2..37
-      max = text.format_int(Int.max, base: base)
-      min = text.format_int(Int.min, base: base)
+      max = in_base(Int.max, base)
+      min = in_base(Int.min, base)
       edges = [String(max), String(min), String(min[1..]), String("+", min[1..]), String("-", max),
                String(max, "0"), String(min, "0"), String(zeros, max), String("-", zeros, min[1..]),
                String("+", zeros, min[1..]), String(min, "1")]
@@ -184,7 +221,7 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
       for v in values
         for w in [v, -v, -v - 1]
           !line.clear()
-          !line.append(base, " ", text.format_int(w, base: base), " ", text.format_int(w, base: base, upper: true))
+          add_in_base(!line, base, w)
           take(!d, ?line)
       while values.len > 0 and q > 1
         q /= base

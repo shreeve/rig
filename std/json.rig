@@ -318,7 +318,7 @@ pub obj Doc
     if end <= src.len and src[at..end] == word
       !@tape.push(tag)
       return end
-    for b, k in word
+    for k, b in word
       return !@fail(.eof(at: at + k)) if at + k >= src.len
       return !@fail(.unexpected(at: at + k)) if src[at + k] != b
     -1
@@ -867,7 +867,7 @@ fun skip_plain_ascii(s: ?String, at: Int) -> Int
     m = special64(s.read[U64, .little](i))
     return i + first_marked64(m) if m != 0
     i += 8
-  for c, k in s[i..]
+  for k, c in s[i..]
     return i + k if c == '"' or c == "\\" or c < 0x20 or c >= 0x80
   s.len
 

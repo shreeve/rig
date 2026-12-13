@@ -75,7 +75,7 @@ obj Style
 
   # The style as a dump writes it: the flags set, then ul=, fg=, bg=, ulc=.
   sub text(?@, out: !String)
-    for name, k in FLAG_NAMES
+    for k, name in FLAG_NAMES
       if @flags & (1 << k) != 0
         !out.push(' ') if out.len > 0
         !out.append(name)
@@ -206,11 +206,11 @@ VS_BASE = 8
 # (and in the rare case another style has that key, by looking at each).
 fun intern(styles: !List[Style], ids: !Map[Int, Int], s: ?Style) -> Int
   if styles.len <= SMALL_STYLES
-    for t, k in styles
+    for k, t in styles
       return k if t.same(s)
   else if ids.get(style_key(s)) as k
     return k if styles[k].same(s)
-    for t, j in styles
+    for j, t in styles
       return j if t.same(s)
   key = style_key(s)
   !styles.push(+s)
@@ -576,7 +576,7 @@ pub obj Terminal
       to[mark(c)] = 0
     kept = List[Style]()
     ids = Map[Int, Int].new()
-    for t, k in @styles
+    for k, t in @styles
       continue if to[k] < 0
       to[k] = kept.len
       key = style_key(t)

@@ -1048,9 +1048,13 @@ pub fn walkReadArgs(self: *Checker, owner: lowered.Expr, args: []const Sexp, fir
 pub fn walkTemplateSlots(self: *Checker, t: lowered.Expr) Error!void {
     for (0..rig.Template.slotCount(t.node)) |i| {
         // A slot is operand `2i + 1`, after its text; a show slot's
-        // value is its operand 1, after its `=`.
+        // value is its operand 1, after its `=`. Under a format spec the
+        // slot is its operand 0, and the spec's run-time width and
+        // precision follow its text, each read as the slot is.
         const slot = lowered.operand(self, t, 2 * i + 1);
-        try walkReadArgE(self, if (slot.node.isKind(.show)) lowered.operand(self, slot, 1) else slot);
+        const shown = if (slot.node.isKind(.spec)) lowered.operand(self, slot, 0) else slot;
+        try walkReadArgE(self, if (shown.node.isKind(.show)) lowered.operand(self, shown, 1) else shown);
+        if (slot.node.isKind(.spec)) for (2..lowered.operandCount(slot)) |k| try walkReadArgE(self, lowered.operand(self, slot, k));
     }
 }
 

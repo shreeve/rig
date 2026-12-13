@@ -10,7 +10,7 @@ test "sort keeps equal keys in order through sort_by", "true"
     id: Int
 
   fun stable(ps: []Rec) -> Bool
-    for p, i in ps
+    for i, p in ps
       if i > 0
         q = ?ps[i - 1]
         if q.key > p.key or (q.key == p.key and q.id > p.id)
@@ -34,7 +34,7 @@ test "sort keeps equal keys in order through sort_by", "true"
     id: Int
 
   fun stable(ps: []Rec) -> Bool
-    for p, i in ps
+    for i, p in ps
       if i > 0
         q = ?ps[i - 1]
         if q.name > p.name or (q.name == p.name and q.id > p.id)
@@ -83,7 +83,7 @@ test "sort keeps equal elements of an own order in order", '''
     !os.push(Outer(k: Key(n: (!r).int(0, 5), tag: String("t"), id: i)))
   !os[..].sort()
   ok = true
-  for o, i in ?os[..]
+  for i, o in ?os[..]
     if i > 0
       p = ?os[i - 1]
       if p.k.n > o.k.n or (p.k.n == o.k.n and p.k.id > o.k.id)
@@ -114,7 +114,7 @@ test "sort orders plain values at every size and pattern", "true"
   fun same(a: []Int, b: []Int) -> Bool
     if a.len != b.len
       return false
-    for x, i in a
+    for i, x in a
       if x != b[i]
         return false
     true
@@ -205,7 +205,7 @@ test "sort matches a reference on random input", "true", seeds: 4
     reference(!want[..])
     !v[..].sort()
     !down[..].sort_with(|a, b| a > b)
-    for x, i in ?v[..]
+    for i, x in ?v[..]
       ok = ok and x == want[i] and down[n - 1 - i] == x
   print(ok)
 
@@ -246,7 +246,7 @@ test "sort of many Ints", "true", release: true
       !keys.push(Key(k: x))
     !v[..].sort()
     !keys[..].sort()
-    for x, i in ?v[..]
+    for i, x in ?v[..]
       if i > 0 and (v[i - 1] > x or keys[i - 1].k > keys[i].k)
         ok = false
       if keys[i].k != x
@@ -267,7 +267,7 @@ test "sort of integers agrees with the stable sort at every width, size, and pat
       !want.push(x)
     !want[..].sort_with(|a, b| a < b)
     !xs.sort()
-    for x, i in ?xs
+    for i, x in ?xs
       if x != want[i]
         return false
     true
@@ -449,7 +449,7 @@ test "sort keeps equal keys in order through the merge at every size and pattern
     id: Int
 
   fun stable(ps: []Rec, down: Bool) -> Bool
-    for p, i in ps
+    for i, p in ps
       if p.id < 0
         return false
       if i > 0
@@ -496,7 +496,7 @@ test "sort keeps equal keys in order through the quicksort at every size to 33 a
     id: Int
 
   fun stable(ps: []Rec) -> Bool
-    for p, i in ps
+    for i, p in ps
       if i > 0
         q = ?ps[i - 1]
         if q.key > p.key or (q.key == p.key and q.id > p.id)
@@ -548,7 +548,7 @@ test "sort keeps every element when the comparator always or never says less", "
         !ts.push(Tagged(name: <name, id: i))
       !ts[..].sort_with(|+always, a, b| always)
       seen: List[Bool] = List.filled(n, false)
-      for t, i in ?ts
+      for i, t in ?ts
         want: String = `t{t.id}`
         ok = ok and t.name == want and not seen[t.id] and (always or t.id == i)
         seen[t.id] = true

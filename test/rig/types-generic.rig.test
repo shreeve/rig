@@ -678,7 +678,7 @@ test "generic equality", '''
     second: B
 
   fun index_of[T](xs: []T, want: ?T) -> Int
-    for x, i in xs
+    for i, x in xs
       if x == want
         return i
     -1
@@ -721,7 +721,7 @@ fail "generic equality owning", "24:7: `same[Res]` cannot use `T = Res`: the gen
     a == b
 
   fun pos[T](xs: []T, want: ?T) -> Int
-    for x, i in xs
+    for i, x in xs
       if x == want
         return i
     -1
