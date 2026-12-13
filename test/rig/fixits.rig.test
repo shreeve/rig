@@ -40,9 +40,8 @@ fix "random.Random.seeded", "r = random.Random.new(1)"
 
 # std.http
 
-fix "http.ok", "res = http.text(<s)"
-  s = String("hi")
-  res = http.ok(<s)
+fix "http.ok", "res = http.text(\"hi\")"
+  res = http.ok("hi")
   r: http.Response = <res
   print(r.status)
 
@@ -1268,7 +1267,7 @@ fix "file.Entry.link", "print(e.is_link)", resolved: false
       break
 
 fix "http.Response.type", "print(r.content_type)", resolved: false, prints: ".json"
-  r = http.json(String("{}"))
+  r = http.json("{}")
   print(r.type)
 
 fix "json.Doc.next", "n = d.after(1)", prints: "4"
@@ -1339,11 +1338,6 @@ fix "net.Stream.batch", "!s.set_no_delay(not true)", resolved: false
 fix "net.Writer.batch", "!w.set_no_delay(not false)", resolved: false
   sub go(w: !net.Writer)
     !w.batch(false)
-
-fix "http.json.view", "r = http.json(+s)", resolved: false, prints: "{}"
-  s = String("{}")
-  r = http.json(?s)
-  print(r.body)
 
 fix "net.Listener.port", "n: Int = Int(l.port())", resolved: false
   sub go(l: ?net.Listener)

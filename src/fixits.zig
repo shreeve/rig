@@ -737,8 +737,6 @@ pub const rows = [_]Row{
     rewrite("text.parse_bool", .member, "std.text", "", "parse_bool", "Bool.parse({args})", .postfix, "; it is `Bool.parse(s)`, which fails with the prelude's `ParseError`"),
     rewrite("utf8.rune_size", .member, "std.utf8", "", "rune_size", "{self}.rune_at({args}).len", .postfix, "; it is `{alias}.rune_at(s, i).len`, the length of the rune at `i`"),
     rewrite("net.Stream.batch", .member, "std.net", "Stream", "batch", "{self}.set_no_delay(not {arg0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
-    // A view passed to an http response maker: the place is computed.
-    .{ .id = "http.json.view", .kind = .exact, .site = .computed, .shape = .edit, .says = "; it takes an owned `String`: `http.json(+s)` copies a view" },
     // `l.port()` is a `U16`; where an `Int` is expected it is widened.
     .{ .id = "net.Listener.port", .kind = .exact, .site = .computed, .shape = .edit, .says = "; `l.port()` is a `U16`: `Int(l.port())` where an `Int` is expected" },
     rewrite("bigint.BigInt.text", .member, "std.bigint", "BigInt", "text", "String({self})", .postfix, "; a BigInt provides `Print`: `String(a)` gives its digits"),

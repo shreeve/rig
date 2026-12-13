@@ -322,7 +322,6 @@ script gives every fix.
 | `text.parse_bool(s)` | `Bool.parse(s)`, with no `use` | exact |
 | `utf8.rune_size(s, i)` | `utf8.rune_at(s, i).len`, which is 1 for a bad byte and 0 at `s.len`, where `rune_size` gave `none` | exact |
 | `!s.batch(on)` on a `net.Stream` or `net.Writer` | `!s.set_no_delay(not on)` | exact |
-| `http.text(s)`, `http.json(s)`, `http.html(s)`, `http.status(c, s)` with a view or a literal | an owned String: `http.json(+s)`, `http.text(String("ok"))` | exact |
 | `l.port()` where an `Int` is expected | `Int(l.port())`: the port is a `U16` | exact |
 | `bigint.from_int(n)`, `bigint.BigInt.from_int(n)` | `bigint.BigInt(n)` | exact |
 | `a.to_float()`, `a.clone()`, `a.text()` of a BigInt | `Float(a)`, `+a`, `String(a)` (a BigInt prints in base 10) | exact |
