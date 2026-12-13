@@ -859,7 +859,7 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     const unchanged = is_decl and s.kind == .local and s.scope != self.module_scope and (kind == .default or kind == .shadow) and
         !s.flags.reassigned and !s.flags.written and !s.flags.pattern_bound and !holdsFloat(self, s.ty);
     const ternary_const = (s.scope == self.module_scope or unchanged) and rhs.isKind(.@"if") and self.isConstExpr(rhs);
-    if ((kind == .fixed or unchanged) and (ternary_const or CallCheck.isComptimeKnown(self, rhs))) {
+    if ((kind == .fixed or (unchanged and namesOnlyConstants(self, rhs))) and (ternary_const or CallCheck.isComptimeKnown(self, rhs))) {
         s.flags.comptime_known = true;
         s.flags.fixed = true;
     }
@@ -884,6 +884,28 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         .value => |v| try self.ctx.putIn(.check, .const_floats, sym_id, v),
         else => {},
     };
+}
+
+/// Whether no name in `e` is a local, parameter, or capture whose value
+/// is not known at compile time: what a compile-time value needs, and
+/// cheap to rule out, so a local's value is classified
+/// (`CallCheck.isComptimeKnown`) only when it may be one.
+fn namesOnlyConstants(self: *Checker, e: Sexp) bool {
+    switch (e) {
+        .src => {
+            const id = self.ctx.symbolOf(e) orelse return true;
+            const sym = self.ctx.symbols.items[id];
+            return switch (sym.kind) {
+                .local, .param, .capture => sym.flags.comptime_known,
+                else => true,
+            };
+        },
+        .list => {
+            for (e.items()) |c| if (!namesOnlyConstants(self, c)) return false;
+            return true;
+        },
+        else => return true,
+    }
 }
 
 /// Whether `ty` is a float, or an optional one.
