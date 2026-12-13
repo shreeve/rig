@@ -159,7 +159,8 @@ joins sets.
 
 **Loops.** `for x in xs` and `while c` repeat and give no value; two
 names are a key, then its value: `for i, x in xs`, `for k, v in m` over
-a Map, and a count over anything else, `for n, line in s.lines()`. `loop`
+a Map, and a count over an iterator, a chain, or a Set, `for n, line in
+s.lines()`; a range has none. `loop`
 repeats until a `break`, and is the one loop that gives one:
 `r = loop` ... `break v`. No loop has an `else`, and `??` takes one
 value or a jump, `o ?? return`, never a block. A search is a chain,

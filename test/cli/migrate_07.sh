@@ -551,7 +551,8 @@ sub main()
     print(k)
 RIG
 out=$(mig --apply old 2>err.txt)
-expect_rc $? 0 "the loops of 0.6: $out $(cat err.txt)"
+expect_rc $? 1 "the loops of 0.6, two zip loops MANUAL: $out $(cat err.txt)"
+expect_has "$out" "MANUAL old/main.rig:6: for x, y in (loops)" "a zip loop is MANUAL"
 expect_has "$out" "old/main.rig:4: for x, i in -> for i, x in (loops)" "an index loop swapped"
 expect_has "$out" "(loop.enumerate)" "a last enumerate dropped"
 expect_has "$out" "(loop.items)" "a Map's items() dropped"
@@ -572,6 +573,36 @@ expect_eq "$("$RIG" run old/main.rig 2>&1)" "0 3
 4 20
 a 1
 7" "the migrated loops run as the old ones did"
+
+# ---- a `zip` anywhere in a loop's source, in parentheses or not:
+# left as it is, MANUAL. A file the ledger has not seen gets no loop
+# fix: dropping its `.enumerate()` would read 0.6's order as 0.7's.
+mkdir -p zp/a zp/b
+( cd zp && git init -q . )
+cat >zp/a/main.rig <<'RIG'
+sub main()
+  xs = [1, 2]
+  ys = [10, 20]
+  for a, b in (xs.zip(ys))
+    print(a, b)
+  for x, y in xs.zip(ys)
+    print(x, y)
+RIG
+out=$(mig --apply zp 2>/dev/null)
+expect_rc $? 1 "a zip loop is MANUAL"
+expect_has "$out" "MANUAL zp/a/main.rig:4: for a, b in (loops): left as it is" "a zip in parentheses"
+expect_has "$out" "MANUAL zp/a/main.rig:6: for x, y in (loops)" "a zip loop"
+expect_eq "$(sed -n 4p zp/a/main.rig)" "  for a, b in (xs.zip(ys))" "a zip in parentheses left"
+cat >zp/b/main.rig <<'RIG'
+sub main()
+  xs = [5, 6]
+  for x, i in xs.enumerate()
+    print(i, x)
+RIG
+out=$(mig --apply zp 2>/dev/null)
+expect_has "$out" "UNSEEN zp/b/main.rig:3" "a new file is UNSEEN"
+expect_has "$out" "not made: this file's loops were not swapped" "no loop fix in an UNSEEN file"
+expect_eq "$(sed -n 3p zp/b/main.rig)" "  for x, i in xs.enumerate()" "an UNSEEN file's enumerate kept"
 
 out=$(mig --once-steps=nope unnamed 2>&1)
 expect_rc $? 2 "an unknown step"
@@ -601,7 +632,7 @@ sub main()
   show[k * Y]()
   print(x, q, r, a.len)
 RIG
-mig --apply bang >out.txt 2>&1 || fail "the =! forms: $(cat out.txt)"
+fixes --apply bang >out.txt 2>&1 || fail "the =! forms: $(cat out.txt)"
 expect_eq "$(grep -c '=!' bang/main.rig)" "0" "every =! fixed: $(cat bang/main.rig)"
 expect_has "$(cat bang/main.rig)" "pub Y: Int = 5" "a pub constant"
 expect_has "$(cat bang/main.rig)" "  new x = x + 1" "a new binding"

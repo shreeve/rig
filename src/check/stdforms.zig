@@ -3470,10 +3470,33 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     // A chain over a Map or a Set walks its entries or members, as a
     // `for` over it does: its root is written again as `?m.items()`
     // (`rig.Parser.itemsOf`), where it stands.
-    if (try tableRoot(self, root, method, stages)) {
-        const p = self.ctx.parser.?;
-        root = try p.itemsOf(root, self.startOf(ir.Member.name(innermost)));
-        @constCast(innermost.items())[ir.slot(.member, .object)] = root;
+    switch (try tableRoot(self, root, method, stages)) {
+        .no => {},
+        .rejected => return self.t().invalid_id,
+        .map, .set => |table| {
+            // A stage whose name the table's own method has (`take`)
+            // keeps the method's meaning; the chain is written over the
+            // entries' iterator.
+            const peeled = sema.unwrapViews(self.ctx, try FlowCheck.synthQuiet(self, root));
+            if (stages > 0 and (try sema.methodOfType(self.ctx, peeled, first)) != null) {
+                const what: []const u8 = if (table == .map) "Map" else "Set";
+                const does: []const u8 = if (table == .map) "takes out the entry under a key" else "takes out a member";
+                const items: []const u8 = if (table == .map) "entries" else "members";
+                try self.errAt(ir.Member.name(innermost), "`{s}` is a {s}'s own method, which {s}; for the chain's stage over its {s}, write `?{s}.items().{s}(...)`", .{ first, what, does, items, try ViewCheck.plainText(self, root), first });
+                return self.t().invalid_id;
+            }
+            // Two names over a chain of a Map's entries would be a count
+            // and an entry where `for k, v in m` is a key and a value.
+            const loop = self.expect.chain_for;
+            if (table == .map and loop != .nil and ir.For.index(loop) != .nil and CompatCheck.sameNode(call, ir.For.source(loop)) and !makesItems(self, call)) {
+                const v = self.text(ir.For.@"var"(loop));
+                try self.errAt(ir.For.index(loop), "over a chain of entries write one name, `for {s} in {s}`, and use `{s}.key` and `{s}.value`", .{ v, try ViewCheck.plainText(self, call), v, v });
+                return self.t().invalid_id;
+            }
+            const p = self.ctx.parser.?;
+            root = try p.itemsOf(root, self.startOf(ir.Member.name(innermost)));
+            @constCast(innermost.items())[ir.slot(.member, .object)] = root;
+        },
     }
     const found = (try chainSource(self, root, method, stages)) orelse return null;
     const kind = found.kind;
@@ -3568,16 +3591,27 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
 
 /// Whether a chain's `root` is a Map or a Set, which has no method
 /// `method` of its own (`m.filter(f)`, but not a Map's `m.count()`).
-fn tableRoot(self: *Checker, root: Sexp, method: []const u8, stages: usize) Error!bool {
-    if (self.ctx.parser == null) return false;
+fn tableRoot(self: *Checker, root: Sexp, method: []const u8, stages: usize) Error!enum { no, rejected, map, set } {
+    if (self.ctx.parser == null) return .no;
     const plain = if (root.isKind(.read)) ir.get(root, .operand) else root;
-    if (plain.isKind(.call) and ir.Call.callee(plain).isKind(.member) and std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(plain))), "items")) return false;
+    if (plain.isKind(.call) and ir.Call.callee(plain).isKind(.member) and std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(plain))), "items")) return .no;
     const ty = try FlowCheck.synthQuiet(self, plain);
-    if (self.isPoison(ty)) return false;
+    if (self.isPoison(ty)) return .no;
     const peeled = sema.unwrapViews(self.ctx, ty);
-    if ((try CallCheck.hashTable(self, peeled)) == null) return false;
-    if (stages == 0 and (try sema.methodOfType(self.ctx, peeled, method)) != null) return false;
-    return true;
+    const table = (try CallCheck.hashTable(self, peeled)) orelse return .no;
+    if (stages == 0 and (try sema.methodOfType(self.ctx, peeled, method)) != null) return .no;
+    return if (table == .map) .map else .set;
+}
+
+/// Whether a chain gives other items than its source's: a `map` stage
+/// or a `zip` makes new ones.
+fn makesItems(self: *Checker, call: Sexp) bool {
+    var at = call;
+    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+        const n = self.text(ir.Member.name(ir.Call.callee(at)));
+        if (std.mem.eql(u8, n, "map") or std.mem.eql(u8, n, "zip")) return true;
+    }
+    return false;
 }
 
 /// The error for an `enumerate` stage: a `for` with two names counts
@@ -3594,6 +3628,13 @@ fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
         if (!last and !rig.isChainStage(text)) break;
         if (std.mem.eql(u8, text, "enumerate") and ir.Call.args(at).len == 0) {
             const row = comptime fixits.byId("loop.enumerate");
+            // After a `zip`, a `for`'s two names are the pair, so a count
+            // has no spelling: dropping the stage would bind the pair's
+            // second item where the count was.
+            if (zipBelow(self, ir.Member.object(callee))) {
+                try self.ctx.errAtEdits(name, row, &.{}, "`enumerate` is no stage; after `zip` a `for`'s two names are the pair: keep a count in the loop", .{});
+                return true;
+            }
             if (last and for_source) {
                 const object = ir.Member.object(callee);
                 const edit: diag.Edit = .{ .start = self.ctx.span(object).end, .end = self.ctx.span(at).end, .text = "" };
@@ -3602,6 +3643,15 @@ fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
             return true;
         }
         at = ir.Member.object(callee);
+    }
+    return false;
+}
+
+/// Whether a stage of the chain that ends at `e` is a `zip`.
+fn zipBelow(self: *Checker, e: Sexp) bool {
+    var at = e;
+    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+        if (std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(at))), "zip")) return true;
     }
     return false;
 }

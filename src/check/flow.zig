@@ -813,6 +813,12 @@ fn itemsLoop(self: *Checker, node: Sexp, source: Sexp) Error!bool {
         try self.ctx.errAtEdits(source, row, &.{}, "`for {s} in {s}` counts the entries: `for {s} in {s}` gives each key and value; to count the entries, keep a count in the loop", .{ names, try ViewCheck.plainText(self, source), names, shown });
         return true;
     }
+    // A table made where it stands is bound first: the loop walks one a
+    // name holds.
+    if (!isFieldPath(plain)) {
+        try self.ctx.errAtEdits(source, row, &.{}, "a `for` walks a Map or a Set itself: bind `{s}` to a name, then write `for {s} in` it", .{ shown, names });
+        return true;
+    }
     const from = @min(self.startOf(object), self.startOf(source));
     const edit: diag.Edit = .{ .start = from, .end = self.ctx.span(source).end, .text = shown };
     try self.ctx.errAtEdits(source, row, &.{edit}, "write `for {s} in {s}`{s}", .{ names, shown, row.says });

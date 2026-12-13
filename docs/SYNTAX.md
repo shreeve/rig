@@ -1391,7 +1391,7 @@ Two names are a key, then its value: `for i, x in xs` binds the index
 first, `for k, v in m` each key and value of a Map, and over an
 iterator, a chain, or a Set the first counts the items from 0
 (`for n, line in s.lines()`); a range has none, and a `zip`'s two
-names are its two items. `for x in m` binds each entry, `e.key` and
+names are its two items. `for e in m` binds each entry, `e.key` and
 `e.value`, and `for x in s` each member of a Set. A sigil on the
 source says how the loop holds it.
 

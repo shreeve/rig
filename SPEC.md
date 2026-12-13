@@ -6843,11 +6843,14 @@ bounds have one integer type, the element's, and are evaluated once.
 
 Two names are a key, then its value. `for i, x in xs` binds each
 element's index and the element, of an array, a slice, a `?String`, or
-a `List`; `for k, v in m` each key and value of a Map; and over any
-other source but a range, an iterator, a chain, or a Set, the first
-name counts the items from 0: `for n, line in s.lines()`. A range has
-no key: its element is already the position. A chain that ends in a
-`zip` gives its two items, in order: `for x, y in xs.zip(ys)`. Where a
+a `List`; `for k, v in m` each key and value of a Map; and over an
+iterator, a chain, or a Set, the first name counts the items from 0:
+`for n, line in s.lines()`. A range has no key: its element is already
+the position. A chain with a `zip` among its stages gives its two
+items, in order: `for x, y in xs.zip(ys)`, and after a `filter` or a
+`map` of the pair too. Over a chain of a Map's entries
+(`m.filter(f)`), write one name, `for e in m.filter(f)`, and use
+`e.key` and `e.value`; two names there are an error. Where a
 loop written element first gives a binding the other's type, the error
 says so. A `for` gives no value, and no loop
 has an `else`: to act when nothing matched, test first (`if not
@@ -7067,7 +7070,9 @@ more than `@`, or one that gives no optional) is not an iterator, and
 a `for` over it is rejected with the shape to write. An element
 (`xs[i]`), whose index the body could change, is bound to a name first.
 With two names, `for n, x in !it` counts the items it takes, from 0, as
-a chain's loop does (below). The `List`, array, slice, `?String`, and range sources
+a chain's loop does (below), and, as a chain does, holds `it` for the
+whole loop: the body may not use `it` itself, as it may in `for x in
+!it`. The `List`, array, slice, `?String`, and range sources
 keep the meanings above. A type that is an iterator provides `Iter`,
 the built-in API a bound names, `[I: Iter]`, whose `I.Item` is the `T`
 its `next` gives: the loop and the bound decide it by one rule

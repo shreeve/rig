@@ -154,8 +154,8 @@ test "zip keeps its two names in order", '''
 
 test "a chain over a Map walks its entries, and over a Set its members", '''
   2 7
-  0 bb
-  1 cc
+  bb
+  cc
   cc
   1 13
 '''
@@ -164,8 +164,8 @@ test "a chain over a Map walks its entries, and over a Set its members", '''
   !m.put(String("bb"), 2)
   !m.put(String("cc"), 5)
   print(m.filter(|e| e.key.len > 1).count(), ?m.filter(|e| e.value > 1).map(|e| e.value).sum())
-  for i, e in m.filter(|e| e.value > 1)
-    print(i, e.key)
+  for e in m.filter(|x| x.value > 1)
+    print(e.key)
   best = ?m.max_by(|e| e.value) ?? return
   print(best.key)
   s = Set[Int]()
@@ -200,4 +200,41 @@ fail "enumerate is no stage", "2:10: `enumerate` is no stage; a `for` with two n
 fail "a count over a Map's items() is no key and value", "`for i, e in m.items()` counts the entries: `for i, e in m` gives each key and value; to count the entries, keep a count in the loop"
   m = Map[String, Int]()
   for i, e in ?m.items()
+    print(i, e.key)
+
+fail "enumerate after zip is no count", "2:24: `enumerate` is no stage; after `zip` a `for`'s two names are the pair: keep a count in the loop"
+  xs = [1, 2]
+  for p, i in xs.zip(xs).enumerate()
+    print(p, i)
+
+fail "items() of a Map made in place", "3:10: a `for` walks a Map or a Set itself: bind `mk()` to a name, then write `for e in` it"
+  fun mk() -> Map[String, Int]
+    Map[String, Int]()
+  for e in mk().items()
+    print(e.key)
+
+fail "take on a Map is its own method", "3:9: `take` is a Map's own method, which takes out the entry under a key; for the chain's stage over its entries, write `?m.items().take(...)`"
+  m = Map[Int, Int]()
+  !m.put(2, 3)
+  print(m.take(1).count())
+
+fail "take on a Set is its own method", "3:9: `take` is a Set's own method, which takes out a member; for the chain's stage over its members, write `?s.items().take(...)`"
+  s = Set[Int]()
+  !s.add(2)
+  print(s.take(1).count())
+
+fail "two names over a chain of entries", "4:5: over a chain of entries write one name, `for e in m.filter(|x| x.value > 1)`, and use `e.key` and `e.value`"
+  m = Map[String, Int]()
+  !m.put(String("a"), 1)
+  !m.put(String("b"), 2)
+  for i, e in m.filter(|x| x.value > 1)
+    print(i, e.key)
+
+test "a count over a chain of entries named by items()", '''
+  0 b
+'''
+  m = Map[String, Int]()
+  !m.put(String("a"), 1)
+  !m.put(String("b"), 2)
+  for i, e in ?m.items().filter(|x| x.value > 1)
     print(i, e.key)

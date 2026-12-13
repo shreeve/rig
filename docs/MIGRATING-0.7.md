@@ -150,14 +150,17 @@ Two names in a `for` are a key, then its value: `for i, x in xs` binds
 the index first (0.6 wrote `for x, i in xs`). Both are often `Int`, so
 an old loop can still check, reading the index as the element: the
 `loops` step swaps every two-name loop once, by the ledger. A loop over
-a `zip`, `for x, y in xs.zip(ys)`, keeps its order: its names are its
-two items. The fix loop then makes the rest of 0.7's loops:
+a `zip`, `for x, y in xs.zip(ys)`, keeps its order, its names being its
+two items, so a loop whose source holds a `zip` anywhere is left as it
+is and printed MANUAL: check it by hand. The fix loop then makes the
+rest of 0.7's loops, in every file whose loops the step swapped (not
+one it printed UNSEEN or CHANGED):
 
 | 0.6 | 0.7 | Fix |
 |---|---|---|
 | `for x, i in xs.filter(f).enumerate()` | `for i, x in xs.filter(f)` | exact (`loop.enumerate`): a `for` with two names counts any source's items |
 | `xs.enumerate()` inside a chain | the loop | suggestion |
-| `for e in ?m.items()` | `for e in m` | exact (`loop.items`), a Map's or a Set's |
+| `for e in ?m.items()` | `for e in m` | exact (`loop.items`) for a Map or a Set a name or a field holds; a suggestion for a Map with two names, or a table made where it stands |
 
 A `for` walks a Map or a Set itself: `for k, v in m` gives each key and
 value, `for e in m` each entry, and `for x in s` each member. A chain

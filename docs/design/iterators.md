@@ -137,6 +137,10 @@ sub main()
 | `enumerate()` | `x, i`, two values, as `for x, i in xs` binds them |
 | `zip(ys)` | `x, y`, until either source ends |
 
+(2026-12-12, Rig 0.7: `enumerate` is gone. A `for` with two names
+counts any source's items, `for i, x in xs.filter(f)`, and the index
+comes first.)
+
 | Consumer | Result |
 |---|---|
 | `sum()`, `count()` | a number, as `xs.sum()` gives; 0 for no items |
