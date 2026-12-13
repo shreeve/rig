@@ -5,9 +5,9 @@ states the ownership model in full; [SYNTAX](SYNTAX.md) and
 [SPEC](../SPEC.md) give every form.
 
 Sigils are the language's mechanics; words are its libraries. Rig has
-ten sigil characters, `! < + ? ^ * ~ @ &` and `>`. Each means the same thing wherever it appears, and its position
-(before a value, before a type, after a type, after an expression) says
-which of its uses it is.
+ten sigil characters, `! < + ? ^ * ~ @ &` and `>`. Each means the same
+thing wherever it appears, and its position (before a value, before a
+type, after a type, after an expression) says which of its uses it is.
 
 **Taking and copying.**
 

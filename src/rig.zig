@@ -900,8 +900,9 @@ pub fn writeZigIdent(w: *std.Io.Writer, name: []const u8, spelling: ZigSpelling)
 //
 //   Token boundaries still matter, as in `!=` and `==`: `=!`, 0.6's
 //   fixed binding, is still one token, so that it is rejected rather
-//   than read as `= !`: `x =! e` is read as `x = e` (its fix), and
-//   `x =!y`, which may mean `x = !y`, is an error.
+//   than read as `= !`: `x =! e` where a binding starts is read as
+//   `x = e` (its fix); `x =!y`, which may mean `x = !y`, and any other
+//   `=!` (`if x =! y`, which may mean `!=`) are errors.
 //
 // `if`
 //   After `return`/`break`/`continue` or a value, `if` is a postfix guard
@@ -1156,6 +1157,7 @@ pub const Lexer = struct {
         bad_number,
         fixed_touch,
         fixed_bind,
+        fixed_other,
         detached_prefix,
         semicolon,
         brace,
@@ -1198,6 +1200,7 @@ pub const Lexer = struct {
                 .bad_number => "malformed number; `_` may separate digits, and a space or an operator ends a number",
                 .fixed_touch => "Rig has no `=!`; write `x = !y` to make a write view of `y`",
                 .fixed_bind => "Rig has no `=!`; a binding is `x = e`",
+                .fixed_other => "Rig has no `=!`; a binding is `x = e`, and not equal is `!=`",
                 .detached_prefix => "a prefix sigil touches its operand",
                 .semicolon => "unexpected `;`",
                 .brace => "Rig has no braces: a block is the lines indented under its header",
@@ -1397,6 +1400,18 @@ pub const Lexer = struct {
 
     /// Whether `tok`, which is the error `e`, is read as its new
     /// spelling (`fixes`), and recorded.
+    /// Which error 0.6's `=!` at `tok` is: `fixed_bind` where it binds
+    /// (`x =! e`, `x: T =! e`, `new x =! e`, `q, r =! f()`, a blank on
+    /// each side, the statement's head a name), `fixed_touch` where a
+    /// name or `(` touches it (`x =!y`, `x = !y`?), else `fixed_other`.
+    fn fixedAssign(self: *const Lexer, tok: Token) LexError {
+        const after = self.charAfter(tok);
+        if (!isBlank(after)) return if (isIdentStart(after) or after == '(' or after == '@') .fixed_touch else .fixed_other;
+        const blank_before = tok.pos > 0 and isBlank(self.base.source[tok.pos - 1]);
+        const binds = blank_before and self.nesting == 0 and (self.line_head == .ident or self.line_head == .new);
+        return if (binds) .fixed_bind else .fixed_other;
+    }
+
     fn readFix(self: *Lexer, e: LexError, tok: Token) bool {
         const fixes = self.fixes orelse return false;
         if (fixes.len == max_fixes) return false;
@@ -1630,10 +1645,12 @@ pub const Lexer = struct {
             .slash => if (self.charAfter(tok) == '/' or self.charAfter(tok) == '*') return self.fail(.slash_comment, tok.pos) else .slash,
             .power => return self.fail(.power_operator, tok.pos),
             // 0.6's fixed binding, `x =! e`, is `x = e`; `x =!y` may be
-            // `x = !y`, a write view.
-            .fixed_assign => if (!isBlank(self.charAfter(tok)))
-                return self.fail(.fixed_touch, tok.pos)
-            else if (self.readFix(.fixed_bind, tok)) .assign else return self.fail(.fixed_bind, tok.pos),
+            // `x = !y`, a write view; any other `=!` (`if x =! y`) may
+            // be `!=`.
+            .fixed_assign => switch (self.fixedAssign(tok)) {
+                .fixed_bind => if (self.readFix(.fixed_bind, tok)) .assign else return self.fail(.fixed_bind, tok.pos),
+                else => |e| return self.fail(e, tok.pos),
+            },
             // `xs[a..]`: an open range ends at the `]`.
             .dotdot => if (self.nextJoined().cat == .rbracket) .dotdot_open else .dotdot,
             .colon => if (self.label_name) .label_colon else switch (self.classifyColon(tok, after_value)) {
@@ -1978,7 +1995,7 @@ pub const Lexer = struct {
         // A `loop` a binding or `return` takes may be labeled:
         // `r = $found: loop`.
         const value_loop = switch (self.last_cat) {
-            .assign, .fixed_assign, .@"return" => after.cat == .colon and touches and probe.next().cat == .loop,
+            .assign, .@"return" => after.cat == .colon and touches and probe.next().cat == .loop,
             else => false,
         };
         if (!jump and !value_loop and !self.labelStart()) return .{ .err = .dollar_stray };
@@ -2558,7 +2575,7 @@ fn isInfix(cat: TokenCat) bool {
         .plus, .minus, .star, .slash, .percent, .plus_wrap, .minus_wrap, .star_wrap, .plus_sat, .minus_sat => true,
         .eq, .ne, .lt, .gt, .le, .ge, .nullish, .nullish_jump => true,
         .bar, .ampersand, .caret, .lshift, .lshift_wrap, .rshift => true,
-        .assign, .fixed_assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => true,
+        .assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => true,
         .amp_assign, .bar_assign, .caret_assign, .lshift_assign, .lshift_wrap_assign, .rshift_assign => true,
         .plus_wrap_assign, .minus_wrap_assign, .star_wrap_assign, .plus_sat_assign, .minus_sat_assign => true,
         else => false,
@@ -4025,7 +4042,7 @@ pub const Parser = struct {
         // keyword that ends an operand or a jump is no name.
         if (prev_pos < src.len and keyword(prev_text) != null and prev_text.len > 0 and !std.mem.eql(u8, prev_text, "new")) {
             const names_it = switch (tok.cat) {
-                .assign, .fixed_assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => lexer.head_pos == prev_pos,
+                .assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => lexer.head_pos == prev_pos,
                 .rparen, .comma => true,
                 else => false,
             };
@@ -7591,9 +7608,26 @@ test "a prefix sigil touches its operand; after a value it is infix or a suffix"
     try expectCats("f = | +b , a | a", &.{ .ident, .assign, .bar_capture, .plus, .ident, .comma, .ident, .bar_capture, .ident });
 }
 
-test "`=!` is no longer Rig: an error, or with fixes recorded `=`" {
-    for ([_][]const u8{ "x =! y", "x =!\ty", "x =!y", "x=!y", "x =!(y)", "x =!=y", "x =!1", "x =!", "x =!\n", "x =!# c", "x =!\\\n  1" }) |src| {
-        try expectCats(src, &.{ .ident, .err });
+test "`=!` is no longer Rig: an error, or where it binds and fixes are recorded `=`" {
+    const cases = [_]struct { []const u8, Lexer.LexError }{
+        .{ "x =! y", .fixed_bind },            .{ "x =!\ty", .fixed_bind },        .{ "new x =! y", .fixed_bind },
+        .{ "x: Int =! 1", .fixed_bind },       .{ "q, r =! f()", .fixed_bind },     .{ "x =! !y", .fixed_bind },
+        .{ "x =!y", .fixed_touch },            .{ "x=!y", .fixed_touch },           .{ "x =!(y)", .fixed_touch },
+        .{ "x =!=y", .fixed_other },           .{ "x =!= y", .fixed_other },        .{ "x =!1", .fixed_other },
+        .{ "x =!", .fixed_other },             .{ "x =!\n", .fixed_other },         .{ "x =!# c", .fixed_other },
+        .{ "x =!\\\n  1", .fixed_other },     .{ "x=! 3", .fixed_other },          .{ "if x =! y", .fixed_other },
+        .{ "while x =! 3", .fixed_other },     .{ "print(x =! 2)", .fixed_other },  .{ "return x =! 2", .fixed_other },
+    };
+    for (cases) |c| {
+        var lx = Lexer.init(c[0]);
+        while (true) {
+            const t = lx.next();
+            if (t.cat == .err or t.cat == .eof) break;
+        }
+        testing.expectEqual(c[1], lx.err) catch |e| {
+            std.debug.print("source: {s}\n", .{c[0]});
+            return e;
+        };
     }
     try expectCats("x = !y", &.{ .ident, .assign, .not_sym, .ident });
     try expectCats("x != y", &.{ .ident, .ne, .ident });

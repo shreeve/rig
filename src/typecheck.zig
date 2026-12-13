@@ -2581,11 +2581,13 @@ pub const Checker = struct {
         const mark = self.ctx.diagnostics.items.len;
         try ViewCheck.checkExpr(self, a, ty);
         if (self.ctx.diagnostics.items.len != mark or CallCheck.isComptimeKnown(self, a)) return;
-        const fixed = a == .src and if (self.ctx.symbolOf(a)) |id| self.ctx.symbols.items[id].flags.fixed else false;
+        const local: ?SymbolId = if (a == .src) if (self.ctx.symbolOf(a)) |id| (if (self.ctx.symbols.items[id].kind == .local and self.ctx.symbols.items[id].scope != self.module_scope) id else null) else null else null;
         if (CallCheck.isCtArithmetic(self, a)) {
             try self.errAt(a, "compile-time argument {d} of `{s}` does arithmetic on a compile-time parameter, which Rig cannot check for overflow or division by zero; use a parameter or a constant", .{ i + 1, callee });
-        } else if (fixed) {
-            try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; `{s}` is bound to a value computed when the program runs", .{ i + 1, callee, self.text(a) });
+        } else if (local) |id| {
+            if (sema.changeLine(self.ctx, id)) |line| {
+                try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; `{s}` changes at line {d}", .{ i + 1, callee, self.text(a), line });
+            } else try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; `{s}` is bound to a value computed when the program runs", .{ i + 1, callee, self.text(a) });
         } else try self.errAt(a, "compile-time argument {d} of `{s}` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, or arithmetic on them", .{ i + 1, callee });
     }
 

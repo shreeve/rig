@@ -560,6 +560,7 @@ pub const rows = [_]Row{
     suggest("token.--", .token, "", "", "--", "Rig has no `--`; write `x -= 1`"),
     suggest("token.//", .token, "", "", "//", "comments start with `#`; Rig has no `//` or `/* */` comments"),
     exact("token.=!", .token, "", "", "=!", "=", "Rig has no `=!`; a binding is `x = e`"),
+    .{ .id = "token.=!.other", .kind = .suggestion, .site = .computed, .says = "Rig has no `=!`; a binding is `x = e`, and not equal is `!=`" },
 
     // Another language's forms the checker meets: a key read from a Map
     // as an index, an index counted from the end, and a part of a tuple.

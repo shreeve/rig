@@ -4043,11 +4043,10 @@ fail "audit-ownership-v05 wb to param store", "cannot store a view of `y` throug
 
 test "audit-sema-al4", "1 255"
   type Byte = U8
-  K = Byte.max
 
-  sub main()
-    a: [K]Int = [K of 1]
-    print(a[0], K)
+  k = Byte.max
+  a: [k]Int = [k of 1]
+  print(a[0], k)
 
 test "audit-sema-cf2", '''
   44 1
@@ -4116,19 +4115,15 @@ test "audit-sema-ff1", '''
         P(f: twice)
 
 test "audit-sema-if2", "4 4"
-  N = 3
-  K = 4 if N > 2 else 2
-
-  sub main()
-    a: [K]Int = [K of 1]
-    print(K, a.len)
+  n = 3
+  k = 4 if n > 2 else 2
+  a: [k]Int = [k of 1]
+  print(k, a.len)
 
 test "audit-sema-mc3", "4 4"
-  K: U8 = 250 +% 10
-
-  sub main()
-    a: [K]Int = [K of 1]
-    print(K, a.len)
+  k: U8 = 250 +% 10
+  a: [k]Int = [k of 1]
+  print(k, a.len)
 
 fail "audit-sema-sig4", "2:4: a value of `Signal[Int]` holds a Cell, so it lives only behind a shared handle: write `*Signal[Int]`", errors: 1
   x = *Signal[Int](value: 1)

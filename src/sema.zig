@@ -1080,12 +1080,14 @@ pub const SymbolKind = enum {
 
 pub const SymbolFlags = packed struct(u64) {
     /// A fixed binding, which cannot be reassigned: a module constant,
-    /// or a local the Parser wrapper binds (a group's, `net`).
+    /// a local the Parser wrapper binds (a group's, `net`), or a
+    /// compile-time constant local (`comptime_known`).
     fixed: bool = false,
     is_public: bool = false,
     /// Value known at compile time: a compile-time parameter
-    /// (`fun f[n: Int]`), or a fixed binding
-    /// initialized with a compile-time-known expression.
+    /// (`fun f[n: Int]`), a module constant, or a local its function
+    /// never reassigns or writes through, initialized with a
+    /// compile-time-known expression (`checkSet`).
     comptime_known: bool = false,
     /// Bound by a `for` loop or a match pattern: not assignable.
     pattern_bound: bool = false,
@@ -6704,6 +6706,7 @@ pub fn tokenRow(e: rig.Lexer.LexError) ?*const fixits.Row {
         .decrement => comptime fixits.byId("token.--"),
         .slash_comment => comptime fixits.byId("token.//"),
         .fixed_bind => comptime fixits.byId("token.=!"),
+        .fixed_other => comptime fixits.byId("token.=!.other"),
         else => null,
     };
 }
@@ -17680,6 +17683,25 @@ fn foreignMemberOf(ctx: *const SemContext, e: Sexp) ?Symbol {
 /// and the member's symbol there.
 pub const Foreign = struct { ctx: *SemContext, module_id: u32, id: SymbolId };
 
+/// The line where local `id` first changes after it is bound, by an
+/// assignment or a write through it (`SemContext.recordWrite`), which
+/// keeps it from being a compile-time constant; null for any other
+/// symbol, and for a local that never changes. Read only for a
+/// diagnostic: it walks every write site.
+pub fn changeLine(ctx: *const SemContext, id: SymbolId) ?u32 {
+    const sym = ctx.symbols.items[id];
+    if (sym.kind != .local or sym.scope == module_scope or !(sym.flags.reassigned or sym.flags.written)) return null;
+    var first: ?u32 = null;
+    var it = ctx.write_sites.iterator();
+    while (it.next()) |e| {
+        if (e.value_ptr.sym != id or e.value_ptr.kind == .move) continue;
+        const node: Sexp = .{ .list = .{ .ptr = parser.List.empty.ptr, .len = 0, .id = e.key_ptr.* } };
+        const at = ctx.span(node).start;
+        if (at > sym.decl_pos and (first == null or at < first.?)) first = at;
+    }
+    return diag.lineCol(ctx.source, first orelse return null).line;
+}
+
 /// Why a value Rig needs is not known when it checks the program: the
 /// target sets `leaf` (`perTargetLeaf`).
 pub const per_target_why = "the value of `{s}` is chosen for each target when Zig compiles the program, so Rig does not know it";
@@ -18734,14 +18756,22 @@ test "symbols: binding flags" {
         \\
         \\sub main()
         \\  y = 2
-        \\  show[2]()
+        \\  show[y]()
         \\  print(read(?U(n: y)))
+        \\  z = 3
+        \\  z += 1
+        \\  print(z)
         \\
     );
     defer r.deinit();
+    // A local that never changes, of a compile-time value, is a
+    // compile-time constant; one reassigned is not.
     const y = r.ctx.symbols.items[r.sym("y", 0).?];
-    try std.testing.expect(!y.flags.fixed);
-    try std.testing.expect(!y.flags.comptime_known);
+    try std.testing.expect(y.flags.fixed);
+    try std.testing.expect(y.flags.comptime_known);
+    const z = r.ctx.symbols.items[r.sym("z", 0).?];
+    try std.testing.expect(!z.flags.fixed);
+    try std.testing.expect(!z.flags.comptime_known);
     const k = r.ctx.symbols.items[r.sym("k", 0).?];
     try std.testing.expect(k.flags.comptime_known);
     const show = r.ctx.types.get(r.ctx.symbols.items[r.ctx.lookup(1, "show").?].ty).function;

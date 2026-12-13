@@ -3155,7 +3155,9 @@ pub const Emitter = struct {
         const rebound = s.flags.repointed or s.flags.rebound;
         // A constant initializer would make a Zig `const` compile-time
         // known, and Zig would then evaluate later arithmetic on it at
-        // compile time; Rig treats it as a run-time value.
+        // compile time; Rig treats it as a run-time value, unless the
+        // binding is a compile-time constant (`comptime_known`), whose
+        // arithmetic is read through `rig.rt` (`rt_names`).
         // So would the address of a constant's part, which Zig reads
         // through at compile time (`row = ?grid[1]` of a module constant):
         // the view is held in a `var`, a run-time pointer.

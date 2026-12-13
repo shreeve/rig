@@ -609,7 +609,8 @@ test "ct imported enum value", '''
 
   sub main()
     print(lib.check[lib.Mode.a](3), lib.check[lib.Mode.b](3), lib.check[.b](4))
-    print(lib.check[lib.Mode.b](5))
+    m = lib.Mode.b
+    print(lib.check[m](5))
 
   file "lib.rig"
     pub enum Mode

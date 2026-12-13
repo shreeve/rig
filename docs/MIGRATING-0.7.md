@@ -104,15 +104,16 @@ each `=!` (fix-it `token.=!`, exact): `x =! e`, `x: T =! e`,
 | `new n: U8 =! U8(n)` | `new n: U8 = U8(n)` |
 | `LIMIT =! 4` at module level (rejected in 0.6 too) | `LIMIT = 4` |
 
-What a fixed local alone could do, a local cannot now, so a program
-that leaned on it has an `ERROR` line after the fix:
-
-- **A compile-time argument or an array length.** `k =! 3` then
-  `show[k]()` or `a: [k]Int` is rejected ("must be known at compile
-  time"): write the literal, or bind a module constant, `K = 3`, and
-  name it.
-- **"cannot reassign fixed binding"** no longer guards a local: it may
-  be reassigned and given a write view, as any local.
+The fix keeps what a fixed local did. A local that is never reassigned
+and never written through a view, whose value is known at compile
+time, is a compile-time constant, as a `=!` one was: `k = 3` then
+`show[k]()` or `a: [k]Int` checks, and after `os = target.os`, Zig
+compiles only the branch of `if os == .linux` the target takes. One
+that changes anywhere in its function is not ("`k` changes at line
+12"). "cannot reassign fixed binding" no longer guards a local: it may
+be reassigned and given a write view, as any local.
 
 `x =!y`, with no space, is rejected as before, now with "Rig has no
-`=!`; write `x = !y` to make a write view of `y`".
+`=!`; write `x = !y` to make a write view of `y`". Any other `=!`
+(`if x =! y`, `x=! 3`), likely a mistyped `!=`, has no exact fix: "Rig
+has no `=!`; a binding is `x = e`, and not equal is `!=`".

@@ -371,8 +371,8 @@ fail "array fill rejected", "11:6: an array length must be known at compile time
   fun make[T](x: T) -> [3]T
     [3 of x]
 
-  k = 3
   v = List[Int]()
+  k = v.len + 3
   y = 5
   a = [k of 0]
   b = [3 of none]
@@ -1761,8 +1761,9 @@ test "comptime param args", '''
   15 20
 '''
   # A compile-time parameter, `[n: Int]`, accepts literals, enum values,
-  # constants, and compile-time parameters. A call gives those arguments
-  # in brackets, before its run-time ones.
+  # compile-time parameters, and locals of compile-time values that never
+  # change. A call gives those arguments in brackets, before its run-time
+  # ones.
 
   enum Mode
     fast
@@ -1781,7 +1782,8 @@ test "comptime param args", '''
     scale[factor](scale[factor](x))
 
   show[3]()
-  show[2 * 2]()
+  k = 4
+  show[k]()
   mode[.safe]()
   print(scale[3](5), twice[2](5))
 
@@ -1838,7 +1840,8 @@ test "comptime param calls", '''
   s = Scale.unit[6]()
   !s.bump[1]()
   print(s.times[5](), Scale.times[2](?s))
-  show[7]()
+  limit = 7
+  show[limit]()
 
 bomb "comptime param overflow panics", "integer overflow", prints: "251"
   # Arithmetic on a compile-time parameter runs when the program runs: an overflow
@@ -1850,9 +1853,9 @@ bomb "comptime param overflow panics", "integer overflow", prints: "251"
   show[1]()
   show[10]()
 
-fail "comptime param runtime arg", "9:6: compile-time argument 1 of `show` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, or arithmetic on them", "11:6: compile-time argument 1 of `show` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, or arithmetic on them"
+fail "comptime param runtime arg", "9:6: compile-time argument 1 of `show` must be known at compile time; `k` changes at line 9"
   # An argument for a compile-time parameter must be known at compile
-  # time; a local is not, even one never reassigned.
+  # time: a local that changes is not.
 
   sub show[n: Int]()
     print(n)
@@ -1860,8 +1863,6 @@ fail "comptime param runtime arg", "9:6: compile-time argument 1 of `show` must 
   k = 0
   k += 3
   show[k]()
-  j = 3
-  show[j]()
 
 fail "const arithmetic unknown", "10:9: the operands of a module constant's arithmetic must be values Rig computes when it checks the program, and it does not compute `HUGE`", errors: 1
   # A module constant that branches on an enum has no value Rig computes,
@@ -2643,7 +2644,7 @@ fail "endian misuse", "5:20: no variant `native` on enum `Endian`", "6:19: type 
   b: [8]U8 = [8 of 0]
   print(b.read[U16, .native](0))
   print(b.read[U16, 1](0))
-  e: Endian = .big
+  e: Endian = .big if b[0] == 0 else .little
   print(b.read[U16, e](0))
   print(b.read[.big, U16](0))
   print(b.read[U16](0))

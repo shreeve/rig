@@ -1303,7 +1303,7 @@ fun starts(s: ?String, prefix: ?String) -> Bool
 
 sub main()
   a = "x"
-  n = 2
+  n = a.len + 1
   if starts(`{a}y{n}`, "xy")
     print("starts")
   if text.cut(`k{n}=v`, "=") as kv
@@ -1947,8 +1947,8 @@ makes a local's field usable again. Where `p`'s scope ends, only the
 fields it still holds drop. Until every moved field is assigned again
 on every path, no use touches all of `p` except `p = x`. An optional
 field is taken, leaving `none`, where `p.f = x` could assign it; of a
-parameter, a capture, or a `=!` local, where it could not, it moves
-like any other field. *(built)*
+parameter or a capture, where it could not, it moves like any other
+field. *(built)*
 
 ```rig
 obj Entry
@@ -2223,7 +2223,7 @@ fun f(a: Int, b: Int) -> Int
 sub main()
   v: List[Int] = List()
   !v.push(1)
-  r =! ?v[0]
+  r = ?v[0]
   print(f(b: r, a: bump(!v)))
 ```
 
@@ -2283,17 +2283,38 @@ sub main()
 cannot change `m` while a read view of it is still in use
 ```
 
-**Bindings.** A local binding may be reassigned. Parameters and fixed
-bindings (`x =! e`) may not. *(built)*
+**Bindings.** A local binding may be reassigned. Parameters, module
+constants, and loop and pattern bindings may not. A local is a
+compile-time constant when nothing in its function reassigns it or
+writes it through a view, and its value is built from literals, module
+constants, compile-time parameters, `target` fields, and other such
+locals. It may then be an array length or a compile-time argument, and
+an `if` on it keeps one branch. A call's result never qualifies. A
+write anywhere in the function, even after the use, ends this. *(built)*
 
 ```rig
 sub main()
-  limit =! 3
-  print(limit)
+  n = 3
+  a: [n]Int = [n of 0]
+  limit = 3
+  limit += 1
+  print(a.len, limit)
 ```
 
 ```output
-3
+3 4
+```
+
+```rig reject
+sub main()
+  n = 3
+  a: [n]Int = [n of 0]
+  n = 4
+  print(a.len, n)
+```
+
+```error
+`n` changes at line 4
 ```
 
 **View places.** Assigning a view to a place that holds one re-points
@@ -2496,7 +2517,6 @@ rule in SYNTAX is syntax too.
   rejected; a drop is written `<x` (sentence 2). *(built)*
 - **The self-sigil rule:** `!v.push(x)` applies `!` to `v`, and
   `!mk().pop()` applies it to `mk()`. *(built)*
-- **`x =! e`:** a local binding that never changes. *(built)*
 - **The sigil leads the whole path.** Write `!p.x` for a write view of
   a field, `p.x` to read it, and `p.x = 4` to assign it. `(!p).x`,
   `(?arr)[0]` and `(!v)[0..2]` are rejected. Parentheses around a view

@@ -320,11 +320,6 @@ pub fn checkAssignable(self: *Checker, id: VarId, pos: u32) Error!void {
         try notes.note(self, v.decl, "`{s}` is declared here", .{v.name});
         return;
     }
-    if (v.fixed) {
-        try notes.err(self, pos, "cannot reassign fixed binding `{s}`", .{v.name});
-        try notes.note(self, v.decl, "`{s}` was bound here", .{v.name});
-        return;
-    }
     // Assigning a captured write view writes through it.
     // (A capture the type checker rejected is reported there.)
     const writes_capture = v.kind == .capture and (v.ref == .write or types.isPoisonType(self, v.ty));

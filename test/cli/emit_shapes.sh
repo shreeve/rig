@@ -27,8 +27,9 @@ EOF
 out=$("$RIG" emit bindings.rig 2>/dev/null) || fail "rig emit bindings.rig"
 expect_has "$out" 'var x: i64 = 1;' "reassigned binding"
 expect_has "$out" 'const y: i64 = rig.rt(two());' "unchanged binding"
-# A constant initializer is kept out of Zig's compile-time evaluation.
-expect_has "$out" 'var z: i64 = 5;' "constant initializer"
+# A local that never changes, of a value known at compile time, is a
+# compile-time constant.
+expect_has "$out" 'const z: i64 = 5;' "compile-time constant local"
 expect_has "$out" 'x = 3;' "reassignment"
 
 cat >fallible.rig <<'EOF'
@@ -55,8 +56,8 @@ sub main()
   print(var + rig)
 EOF
 out=$("$RIG" emit names.rig 2>/dev/null) || fail "rig emit names.rig"
-expect_has "$out" 'var @"var": i64 = 3;' "Zig keyword"
-expect_has "$out" "var @\"rig'\": i64 = 4;" "emitter name"
+expect_has "$out" 'const @"var": i64 = 3;' "Zig keyword"
+expect_has "$out" "const @\"rig'\": i64 = 4;" "emitter name"
 
 # A read `match` views a payload that is not plain data where it is, and
 # a catch-all binding of a viewed subject is the address of the value

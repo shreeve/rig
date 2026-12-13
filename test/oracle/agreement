@@ -6,3 +6,4 @@
 # listed: it always fails.
 reject/probes/sc2-p.rig rig-stricter unread-local the compiler rejects a local never read (a lint error); λRig has no such rule
 reject/types/none_as_name.rig rig-stricter reserved-name `none` is reserved in Rig; λRig's names are any text
+reject/syntax/fixed_assign_gone.rig rig-stricter removed-syntax 0.7 rejects 0.6's `=!`; λRig reads the program its fix gives

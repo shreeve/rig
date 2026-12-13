@@ -65,10 +65,11 @@ appears:
 | Failure and absence | `T?` may be absent, `T!` may fail; `e?` and `e!` pass them on |
 | Concurrency | `f(x)&` sends work off, `>t` takes its result back |
 
-They are ten characters, `! < + ? ^ * ~ @ &` and `>`. What a library chooses stays a word: canceling a task is
-`<t.cancel()`. Rig spells negation `not`, so `!` never means "not".
-[docs/QUICK.md](docs/QUICK.md) lists every use of each sigil on one
-page, and [the sigils journey](docs/learn/01-sigils.md) teaches them.
+They are ten characters, `! < + ? ^ * ~ @ &` and `>`. What a library
+chooses stays a word: canceling a task is `<t.cancel()`. Rig spells
+negation `not`, so `!` never means "not". [docs/QUICK.md](docs/QUICK.md)
+lists every use of each sigil on one page, and [the sigils
+journey](docs/learn/01-sigils.md) teaches them.
 
 ## Status
 

@@ -984,3 +984,11 @@ fix "token.=!", "limit = 3", prints: "3"
 
   limit =! 3
   print(limit)
+
+fix "token.=!.other", "if x != y"
+  # A `=!` where no binding starts is likely `!=`: a suggestion.
+
+  x = 1
+  y = 2
+  if x =! y
+    print(x)

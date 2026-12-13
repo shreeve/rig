@@ -774,7 +774,7 @@ fun zeros[n: Int]() -> [n]Int
   [0, 0]
 
 sub main()
-  k = 3
+  k = [1, 2, 3].len
   a: [k]Int = [1, 2, 3]
   b = [-1 of 0]
   c = [2 of List[Int]()]
@@ -5476,7 +5476,10 @@ checks both branches of `a if target.arch == .x86_64 else b`, and Zig
 keeps the one the target picks, when it compiles, so a function called
 only in the other branch is never compiled or linked. A constant whose
 value names `target.arch`, `target.os`, `target.is_debug`, or
-`target.has_feature` is set by the target too.
+`target.has_feature` is set by the target too, and so is a local that
+is a compile-time constant ([§4](#4-bindings-and-assignment)): after
+`os = target.os`, Zig keeps only the branch of `if os == .linux` the
+target picks.
 
 ```rig
 use std.target
@@ -5537,7 +5540,15 @@ e` binds a new local `x` when no `x` is visible, and otherwise assigns
 the visible one: through it, when `x` holds a write view
 ([View places](#view-places)). `_ = e` evaluates `e` and discards it, and an
 owning value discarded so is dropped at once. A binding's type comes
-from its annotation or its value.
+from its annotation or its value. A local that is never reassigned and
+never written through a view, whose value is known at compile time, is
+a compile-time constant: it works as an array length and a compile-time
+argument (`k = 3`, then `a: [k]Int`), and a branch on it is chosen when
+Zig compiles ([The target](#the-target)). One assigned again, or given
+a write view, anywhere in its function is not, and neither is a call's
+result or a float (Zig would compare a compile-time NaN as equal to
+itself). A closure's copy of one (`|+k|`) is a capture, not a
+compile-time constant.
 
 A compound assignment `x op= e` stores `x op e` in `x`, finding the
 place `x` once, and keeps its target's type: an arithmetic operator
@@ -14599,10 +14610,12 @@ the signature holds, may be left to inference
 ([generic functions](#generic-functions)), any other value never. A
 value argument must be known at compile time: a literal
 (`none` included), an enum value, a module constant, a compile-time
-parameter, or a comparison or `and`, `or`, `not` of them; a local is
-not, even one never reassigned. Arithmetic in a compile-time argument must fold to
-a constant (`LIMIT * 2`), which is checked like constant arithmetic;
-arithmetic on a compile-time parameter (`n + 1`) is rejected, since each instance would compute it
+parameter, a local that is a compile-time constant
+([§4](#4-bindings-and-assignment)), or a comparison or `and`, `or`,
+`not` of them. Arithmetic in a compile-time argument must fold to a
+constant (`LIMIT * 2`), which is checked like constant arithmetic;
+arithmetic on a compile-time parameter (`n + 1`), directly or through a
+local bound to it, is rejected, since each instance would compute it
 unchecked. Inside a body, a compile-time value is an ordinary value, and
 arithmetic on it is checked when it runs. Whether `x[...]` indexes `x`
 or gives it compile-time arguments is decided by what `x` names
@@ -14660,7 +14673,7 @@ sub outer[n: Int]()
   show[n + 1]()
 
 sub main()
-  k = 3
+  k = [1, 2, 3].len
   show[k]()
   outer[1]()
 ```
@@ -16542,6 +16555,7 @@ not parse, and their words and sigils stay reserved:
 | `const x = e`, `new const x = e` | `` Rig has no `const`; bind a name with `x = e`; one at module level is a constant `` |
 | `x =! e`, 0.6's fixed binding | `` Rig has no `=!`; a binding is `x = e` `` |
 | `x =!y` | `` Rig has no `=!`; write `x = !y` to make a write view of `y` `` |
+| any other `=!`, `if x =! y` | `` Rig has no `=!`; a binding is `x = e`, and not equal is `!=` `` |
 | `when`, `yield`, ... as a name | `` unexpected keyword `when` `` (every other word held for later: `async` `await` `impl` `trait` `when` `where` `yield`) |
 | `while true` | `` write `loop`: `while` takes a condition that can end it `` |
 | an `else` after a loop | `` a loop has no `else`; to act when nothing matched, test first, as in `if not xs.any(f)` or `xs.find(f) ?? d` `` |

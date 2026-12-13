@@ -491,9 +491,8 @@ a prefix `-` touches its operand: write `-b`
 Tokens split by the longest match, as in C and Zig, so `a == b` is not
 `a = = b`. `=!`, 0.6's fixed binding, is still one token, so `x =! e`
 is rejected rather than read as `x = !e`; write `x = !y` for a write
-view. A
-sigil after the `]` of an array or slice type starts its element type: in
-`[2]?Int`, each element is a read view.
+view. A sigil after the `]` of an array or slice type starts its
+element type: in `[2]?Int`, each element is a read view.
 
 Postfixes bind tighter than prefixes: `-a.len` is `-(a.len)`, and
 `+n.first()` clones what `first` returns. There are two exceptions: a

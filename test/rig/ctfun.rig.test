@@ -561,7 +561,7 @@ fail "ctfun run-time argument", "compile-time argument 1 of `cap` must be known 
   fun cap[n: Int] -> Int
     n
 
-  k = 3
+  k = [1, 2, 3].len
   print(cap[k])
 
 fail "ctfun as a value", "`cap` takes compile-time parameters, so it can only be called, not used as a value"
@@ -733,7 +733,7 @@ fail "ctfun arithmetic length unchanged", "an array length `n + 1` does arithmet
 
 # ---- what reaches Zig -------------------------------------------------------
 
-code "ctfun scalar emits a literal", "var x: i64 = @as(i64, 7);"
+code "ctfun scalar emits a literal", "const x: i64 = @as(i64, 7);"
   fun cap[n: Int] -> Int
     n * 2 + 1
 

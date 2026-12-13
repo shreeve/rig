@@ -1221,16 +1221,8 @@ const SymbolResolver = struct {
                 try self.checkNewLocal(target);
                 _ = try self.declare(target, .local, .{ .closure = ir.Set.value(node).isKind(.lambda) });
             },
+            // A module constant (`Parser.moduleConsts`).
             .fixed => {
-                if (self.scope != self.module_scope and !rig.shadows(ir.Set.op(node))) {
-                    if (self.visibleLocal(self.scope, identAt(self.ctx.source, target).?)) |prev| {
-                        const name = self.ctx.symbols.items[prev].name;
-                        try self.ctx.errAt(target, "`{s}` is already bound; assign with `{s} = ...`, or shadow it with `new {s} = ...`", .{ name, name, name });
-                        try self.ctx.note(self.ctx.symbols.items[prev].decl_pos, "`{s}` declared here", .{name});
-                        try self.ctx.recordName(target, prev);
-                        return;
-                    }
-                }
                 try self.checkNewLocal(target);
                 _ = try self.declare(target, .local, .{ .fixed = true, .closure = ir.Set.value(node).isKind(.lambda) });
             },
@@ -4808,6 +4800,10 @@ pub const TypeResolver = struct {
                     try self.ctx.errAt(node, "{s} is an integer; `{s}` is {s} `{s}`", .{ what, text, an(ty), ty });
                     return null;
                 }
+            }
+            if (sema.changeLine(self.ctx, id)) |line| {
+                try self.ctx.errAt(node, "{s} must be known at compile time; `{s}` changes at line {d}", .{ what, text, line });
+                return null;
             }
         } else if (node.isKind(.member)) {
             if (try self.memberNotCtInt(node, what)) return null;
