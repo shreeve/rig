@@ -12074,7 +12074,7 @@ fun greet(name: String) -> String
 
 sub main()
   name: String = "ada"
-  !name.add("!")
+  !name.append("!")
   u = User(name: "bob")
   nick: String? = none
   print(name, u.name, u.role, greet("cy"), <nick ?? "anon")

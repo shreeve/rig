@@ -226,7 +226,7 @@ fail "string literal elements of a viewed array", "8:8: type mismatch: expected 
   # `[]String`; inside a view, `![...]`, it keeps its own type.
 
   sub fill(xs: ![]String)
-    !xs[0].add("!")
+    !xs[0].append("!")
 
   sub main()
     fill(!["a", "b"])
