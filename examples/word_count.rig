@@ -17,7 +17,7 @@ sub main()
   print(seen.len, seen.get("the") ?? 0, seen.get("fish") ?? 0)
 
   counts: List[Count] = List()
-  for e in ?seen.items()
+  for e in seen
     !counts.push(Count(word: e.key, n: e.value))
   !counts.sort_with(|a, b| a.n > b.n)
   for c in ?counts

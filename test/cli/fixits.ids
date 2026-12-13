@@ -197,3 +197,5 @@ token.=!.other
 math.pow.int
 int.pow.negative
 math.pow.float
+loop.enumerate
+loop.items

@@ -88,7 +88,7 @@ need that protocol tuned before they could promise Rust's cost.
 Fusion also fits two of Rig's rules that adapter values would fight.
 Several results never form a value, so `zip` and `enumerate` would need
 a pair object as their item; in a fused chain they pass two values to
-the next closure, as `for x, i in xs` binds two names. And a chain's
+the next closure, as `for i, x in xs` binds two names. And a chain's
 allocation is its `collect`, whose result is a `List`.
 
 ## The proposal
@@ -136,6 +136,10 @@ sub main()
 | `take(n)`, `skip(n)` | the first `n`, or all but them |
 | `enumerate()` | `x, i`, two values, as `for x, i in xs` binds them |
 | `zip(ys)` | `x, y`, until either source ends |
+
+(2026-12-12, Rig 0.7: `enumerate` is gone. A `for` with two names
+counts any source's items, `for i, x in xs.filter(f)`, and the index
+comes first.)
 
 | Consumer | Result |
 |---|---|

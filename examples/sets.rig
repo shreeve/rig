@@ -14,19 +14,19 @@ sub main()
     !yours.add(name)
 
   both = Set[?String].new()
-  for k in ?mine.items()
+  for k in mine
     !both.add(k)
-  for k in ?yours.items()
+  for k in yours
     !both.add(k)
 
   only_mine: List[?String] = List()
-  for k in ?mine.items()
+  for k in mine
     if not yours.has(k)
       !only_mine.push(k)
 
   print(mine.len, yours.len, both.len, mine.has("bob"), yours.has("bob"))
   print(only_mine)
-  for k in ?both.items()
+  for k in both
     print(k)
 
 # expect:

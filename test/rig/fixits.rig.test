@@ -937,7 +937,7 @@ fix "name.range", "for i in 0..3"
   for i in range(0, 3)
     print(i)
 
-fix "name.enumerate", "for x, i in xs"
+fix "name.enumerate", "for i, x in xs"
   xs = [1, 2]
   for i, x in enumerate(xs)
     print(i + x)
@@ -1034,3 +1034,19 @@ fix "token.=!.other", "if x != y"
   y = 2
   if x =! y
     print(x)
+
+# Loops: two names are the key first, then the value, and a `for` walks
+# a Map, a Set, or any iterator itself.
+
+fix "loop.enumerate", "for i, x in xs", resolved: false, prints: "13"
+  xs = [1, 2]
+  t = 0
+  for i, x in xs.enumerate()
+    t += i * 10 + x
+  print(t)
+
+fix "loop.items", "for e in m", resolved: false, prints: "a 1"
+  m = Map[String, Int]()
+  !m.put(String("a"), 1)
+  for e in ?m.items()
+    print(e.key, e.value)
