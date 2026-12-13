@@ -168,7 +168,7 @@ fail "a generic body cannot call a method with options", "18:7: `bump[datetime.D
 test "a generic body takes a checked add as a closure", "2027-01-31T01:00:01"
   # A generic body calls a method on a `T` only through a bound; a
   # closure carries a checked `add`.
-  fun apply[T](x: T, f: ?fun(T) -> T!) -> T!
+  fun apply[T: Copy](x: T, f: ?fun(T) -> T!) -> T!
     f(x)!
 
   print(apply(datetime.DateTime.new(2027, 1, 31, hour: 1), |x| x.add(duration: 1)!)!)

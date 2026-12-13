@@ -1116,7 +1116,7 @@ runs. `fun cap[n: Int] -> Int` is called `cap[3]`, and its value is a
 constant ([SPEC](../SPEC.md#compile-time-functions)).
 
 ```rig
-obj Wrap[T]
+obj Wrap[T: Copy]
   v: T
 
   fun map[U](?@, f: fun(T) -> U) -> Wrap[U]
