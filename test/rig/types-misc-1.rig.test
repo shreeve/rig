@@ -2927,11 +2927,11 @@ test "error compare branch", '''
     two
 
   fun same(o: error?, b: error) -> Bool
-    err = o ?? b
+    err = <o ?? <b
     err matches X.one
 
   fun pick(c: Bool, a: error, b: error) -> Bool
-    err = a if c else b
+    err = <a if c else <b
     err matches X.one
 
   print(same(none, X.one), same(X.two, X.one))
