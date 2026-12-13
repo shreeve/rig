@@ -13769,16 +13769,16 @@ the set `f` declares ([Declared sets and fields](#declared-sets-and-fields)):
 `-> T!E` gives `err` the type `E`, and a `match` that names every
 member of `E` needs no `_`. A function declared `-> T!` may fail with
 any error, so `err` then has the type `error` ([Any error](#any-error)),
-and a `match` on it ends with a `_` arm. `err` is compared with
-error-set members (`err == E.name`), matched by them (`E.name =>`),
+and a `match` on it ends with a `_` arm. `err` is tested for a
+member (`err matches E.name`), matched by them (`E.name =>`),
 printed, and returned from a fallible function. It is the handler's own: `<err` or `return
 err` moves it on, and `+err` clones it. The handler may be a block.
 
 An error is its set's member: a failure with `Net.timeout` is not
-`Disk.timeout`, so `err == Disk.timeout` is false for it and a
+`Disk.timeout`, so `err matches Disk.timeout` is false for it and a
 `Disk.timeout =>` arm does not match it. A set of another module is
 named through the module: `io.IoError.eof`, also as a pattern. A bare
-`.name` compared or matched with `err` is the member of the one error
+`.name` tested or matched with `err` is the member of the one error
 set that may mean it: the module's own sets, private ones included, and
 the `pub` sets of the modules it reaches through its imports; another
 module's private set never counts. It is rejected when no such set has
@@ -13867,7 +13867,7 @@ fun fetch() -> Int!
   return Disk.timeout
 
 sub main()
-  n = fetch() catch |err| (1 if err == .timeout else 2)
+  n = fetch() catch |err| (1 if err matches .timeout else 2)
   print(n)
 ```
 
@@ -14033,7 +14033,12 @@ std's sets do (`file.Error`, `json.Error`). A `match` on one, or on a
 union that joins one, ends with `_` (an arm `g: E =>` covers all of
 `E`), and a pattern binds an open member's fields by name only,
 `.not_found(:path)`, never by place, so a field added later breaks no
-pattern. A `match` whose value goes nowhere is fixed with `_ => pass`,
+pattern. Only the module that declares an open set makes its members,
+and std makes std's: `json.Error.eof(at: 1, line: 1, column: 2)` in a
+program is rejected, as a field added later would break it; a program
+gets a std error from a call that fails. Naming a member is not making
+one: a pattern, `matches`, and `==` against a member still name it. A
+`match` whose value goes nowhere is fixed with `_ => pass`,
 which none of today's members reach; elsewhere the fix is a suggestion,
 since the writer chooses the value.
 

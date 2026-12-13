@@ -1192,3 +1192,22 @@ fix "error.matches", "print(e matches E.bad)", resolved: false, prints: "true"
   _ = f() catch |e|
     print(e == E.bad)
     0
+
+# 0.7: only an open set's module makes its members (std makes std's),
+# and an error of a set with fields moves.
+fix "error.open_made", "return 0 if src.len == 0", prints: "2 0"
+  use std.json
+
+  fun count(src: ?String) -> Int!json.Error
+    return json.Error.eof(at: 0, line: 1, column: 1) if src.len == 0
+    json.parse(src)!.len
+
+  print(count("[1]") catch -1, count("") catch -1)
+
+fix "error.moves", "a = +e", prints: "json.Error.eof(at: 1, line: 1, column: 2) json.Error.eof(at: 1, line: 1, column: 2)"
+  use std.json
+
+  _ = json.parse("[") catch |e|
+    a = e
+    print(a, e)
+    json.Doc()

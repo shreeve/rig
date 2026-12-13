@@ -369,8 +369,8 @@ task.Error`), and `e == E.name` is `e matches E.name`.
 | a statement `match e` over an open set's members, no `_` | the same with `_ => pass` last | exact (`match.open.pass`) |
 | a `match` whose value is used, no `_` | add `_ => value` | `MANUAL` (`match.open`) |
 | `.refused(a)` on an open member with one field | `.refused(address: a)` | exact (`pattern.open_by_name`) |
-| `file.Error.not_found` made by a program | `file.Error.not_found(path: String(p))` | none: the check names the field |
-| `json.Error.eof(at: 5)` made by a program | `json.Error.eof(at: 5, line: 1, column: 6)` | none: the check names the fields |
+| `file.Error.not_found`, `json.Error.eof(at: 5)`, `task.Error.canceled` made by a program | an error from a call that fails, or a set of the program's own: only std makes std's errors | `MANUAL` (`error.open_made`) |
+| `a = e`, `e` a `json.Error` (its `at` made it copy) | `a = <e` where nothing reads `e` after, `a = +e` where something does | `MANUAL` (`error.moves`) |
 
 `==` on an optional error, `e: error?`, is left as it is: `matches`
 takes no optional, and `e == M` also tests that `e` holds an error.

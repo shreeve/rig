@@ -683,6 +683,8 @@ pub const rows = [_]Row{
     .{ .id = "match.open.pass", .kind = .exact, .site = .computed, .shape = .edit, .says = "; add `_ => pass`" },
     .{ .id = "pattern.open_by_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; bind its field by name" },
     .{ .id = "error.matches", .kind = .exact, .site = .computed, .shape = .edit, .says = "; test the member with `matches`" },
+    .{ .id = "error.open_made", .kind = .suggestion, .site = .computed, .says = "; get one from a call that fails, or make an error set of your own" },
+    .{ .id = "error.moves", .kind = .suggestion, .site = .computed, .says = "; an error with fields owns them and moves (0.7): `<e` where nothing reads `e` after, `+e` where something does" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {

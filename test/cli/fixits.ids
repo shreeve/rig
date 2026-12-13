@@ -216,3 +216,5 @@ match.open
 match.open.pass
 pattern.open_by_name
 error.matches
+error.open_made
+error.moves

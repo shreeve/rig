@@ -1133,3 +1133,62 @@ test "a branching error's places cloned are matched", "true false"
 
   a = X.two
   print(same(none, X.one(path: String("p"))), same(<a, X.one(path: String("q"))))
+
+fail "a std error is made by std", "`json.Error.eof` is made by std: std's error sets are open, and may gain fields, so only std makes their members; get one from a call that fails, or make an error set of your own"
+  use std.json
+
+  x: json.Error = json.Error.eof(at: 1, line: 1, column: 2)
+  print(x)
+
+fail "a std error's member named where its set is expected is made by std", "`file.Error.not_found` is made by std"
+  use std.file
+
+  e: file.Error = .not_found(path: String("x"))
+  print(e)
+
+fail "a std error with no fields is made by std too", "`task.Error.canceled` is made by std"
+  use std.task
+
+  fun stop() -> Int!task.Error
+    return task.Error.canceled
+
+  print(stop() catch -1)
+
+fail "an open set's member is made only by its module", "`lib.Net.refused` is made only by the module that declares `lib.Net`, an open error set, which may gain fields"
+  use lib
+
+  fun dial() -> Int!lib.Net
+    return lib.Net.refused
+
+  print(dial() catch -1)
+
+  file "lib.rig"
+    pub open error Net
+      timeout
+      refused
+
+test "an open set's module makes its members, and others name them in patterns", "1 2 true"
+  use lib
+
+  fun why(n: Int) -> Int
+    lib.dial(n) catch |e|
+      match e
+        lib.Net.timeout => 1
+        .refused => 2
+        _ => 0
+
+  fun refused(n: Int) -> Bool
+    _ = lib.dial(n) catch |e|
+      return e matches lib.Net.refused
+    false
+
+  print(why(0), why(1), refused(1))
+
+  file "lib.rig"
+    pub open error Net
+      timeout
+      refused
+
+    pub fun dial(n: Int) -> Int!Net
+      return Net.timeout if n == 0
+      return Net.refused

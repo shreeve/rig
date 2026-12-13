@@ -4136,7 +4136,8 @@ before it returns.
 
 A failure is a member of `json.Error` naming the reason, each with `at`,
 the byte offset of the byte that cannot be read, and its `line` and
-`column`, from 1, the column in bytes, counted only when a read fails:
+`column`, from 1, lines ending at `\n` and the column in bytes, counted
+only when a read fails:
 `empty` (only whitespace), `unexpected`, `eof`, `number`, `range`,
 `escape`, `surrogate`, `control`, `utf8`, `trailing`, `depth`, or
 `too_large`. It prints as `json.Error.eof(at: 5, line: 1, column: 6)`,

@@ -1095,7 +1095,15 @@ pub fn synthNeg(self: *Checker, e: Sexp) Error!TypeId {
 
 pub fn synthEquality(self: *Checker, e: Sexp) Error!TypeId {
     const reported = self.ctx.diagnostics.items.len;
-    const ty = try synthEqualityOf(self, e);
+    const saved = self.expect.compared;
+    const l = ir.get(e, .left);
+    const r = ir.get(e, .right);
+    self.expect.compared = .{ .{ self.startOf(l), self.ctx.span(l).end }, .{ self.startOf(r), self.ctx.span(r).end } };
+    const ty = synthEqualityOf(self, e) catch |x| {
+        self.expect.compared = saved;
+        return x;
+    };
+    self.expect.compared = saved;
     if (self.ctx.diagnostics.items.len == reported) try memberCompared(self, e);
     return ty;
 }
@@ -1151,7 +1159,7 @@ fn memberCompared(self: *Checker, e: Sexp) Error!void {
             var from: u32 = at;
             for (leaves.items) |leaf| {
                 const k = ViewCheck.hands(self, leaf).kind;
-                if (k != .place and k != .part_of_made) continue;
+                if (k != .place and k != .part_of_made or bareErrorMember(self, leaf)) continue;
                 const start = self.startOf(leaf);
                 try cloned.appendSlice(a, src[from..start]);
                 try cloned.append(a, '+');

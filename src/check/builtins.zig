@@ -331,11 +331,28 @@ pub fn constPatternValue(self: *Checker, pattern: Sexp, ty: TypeId, subject: Typ
     return null;
 }
 
+/// Whether `set.member`, made at `pos`, is a member of an `open` error
+/// set another module declares, which is rejected, reported here: an
+/// open set may gain fields, so only its module makes its members (std
+/// makes std's), as Rust's `#[non_exhaustive]` does. A member a pattern
+/// names, or a bare one `==` compares (`error.matches`), is not made.
+pub fn madeElsewhere(self: *Checker, decl: *const sema.SemContext, sym: sema.Symbol, set: []const u8, member: []const u8, pos: u32) Error!bool {
+    if (decl == self.ctx or self.ctx.is_std or !sym.flags.error_set or !sym.flags.open_set) return false;
+    if (self.expect.member_pattern != .nil) return false;
+    for (self.expect.compared) |span| if (pos >= span[0] and pos < span[1]) return false;
+    const row = comptime fixits.byId("error.open_made");
+    if (decl.is_std) {
+        try self.ctx.errFix(pos, row, "`{s}.{s}` is made by std: std's error sets are open, and may gain fields, so only std makes their members{s}", .{ set, member, row.says });
+    } else try self.ctx.errFix(pos, row, "`{s}.{s}` is made only by the module that declares `{s}`, an open error set, which may gain fields{s}", .{ set, member, set, row.says });
+    return true;
+}
+
 pub fn checkEnumLit(self: *Checker, name_node: Sexp, expected: TypeId) Error!void {
     const name = self.text(name_node);
     const pos = srcPos(name_node, 0);
     if (self.isPoison(expected)) return;
     if (try sema.lookupVariant(self.ctx, expected, name)) |v| {
+        if (sema.nominalDecl(self.ctx, expected)) |d| if (try madeElsewhere(self, d.ctx, d.symbol(), try self.tyName(sema.unwrapViews(self.ctx, expected)), name, pos)) return;
         if (v.payload.len > 0) {
             try self.err(pos, "variant `{s}` carries a payload; construct it with `.{s}(...)`", .{ name, name });
         }
@@ -353,6 +370,10 @@ pub fn checkPayloadVariant(self: *Checker, call: Sexp, expected: TypeId) Error!v
     const args = ir.Call.args(call);
     const resolved = (try sema.lookupVariant(self.ctx, expected, name)) orelse {
         try PatternCheck.reportMissingVariant(self, expected, name, pos);
+        try CallCheck.synthArgs(self, args);
+        return;
+    };
+    if (sema.nominalDecl(self.ctx, expected)) |d| if (try madeElsewhere(self, d.ctx, d.symbol(), try self.tyName(sema.unwrapViews(self.ctx, expected)), name, pos)) {
         try CallCheck.synthArgs(self, args);
         return;
     };

@@ -5748,6 +5748,7 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
         }
         if (ct) |b| return CallCheck.badCall(self, args, b, "`{s}.{s}` is not a function; it takes no compile-time arguments", .{ tname, name });
         if (!m.is_variant) break :found;
+        if (nt.foreign) |fo| if (try BuiltinCheck.madeElsewhere(self, fo.ctx, nt.sym, tname, name, pos)) return CallCheck.skipCall(self, args);
         const payload = m.payload orelse &.{};
         if (payload.len == 0) return CallCheck.badCall(self, args, pos, "variant `{s}.{s}` takes no payload", .{ tname, name });
         var subst = TypeSubst.empty;

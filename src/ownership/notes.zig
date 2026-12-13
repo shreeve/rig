@@ -6,6 +6,7 @@ const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const sema = @import("../sema.zig");
 const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const TypeId = sema.TypeId;
@@ -867,8 +868,15 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
             try msg.print(a, "; if `{s}` only reads it, make its parameter a read view", .{f.name});
         } else try msg.print(a, "; if `{s}` only reads it, make its parameter {s} `?{s}`", .{ f.name, article(param), param });
     }
+    const n = self.diagnostics.items.len;
     try err(self, pos, "{s}", .{msg.items});
+    // An error of a set with fields moves since 0.7 (`json.Error`'s
+    // `at` made it copy before): which of `<` and `+` keeps the meaning
+    // is the writer's to say.
+    if (self.diagnostics.items.len > n and sema.isErrorSet(ctx, t) and sema.setHasFields(ctx, t)) self.diagnostics.items[n].fix = &error_moves;
 }
+
+const error_moves: diag.Fix = .{ .rule = fixits.byId("error.moves").id, .kind = .suggestion };
 
 /// The function or method whose argument at `pos` is the one being
 /// walked (`arg_call`), when it is declared: its parameter could be
