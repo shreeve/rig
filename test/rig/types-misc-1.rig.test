@@ -285,13 +285,13 @@ test "array as slice", '''
   print(total([4, 5]), total([3 of 2]), total(three(10)), total(?a))
   print(first(?a), first([7, 8]), head(?a))
   b = [0, 0, 0]
-  !b[..2].copy([9, 8])
-  !b[2..].copy(?a[..1])
+  !b[..2].copy_from([9, 8])
+  !b[2..].copy_from(?a[..1])
   print(b)
   zero(!b)
   print(b)
   bytes: [4]U8 = [0, 0, 0, 0]
-  !bytes[..2].copy([1, 2])
+  !bytes[..2].copy_from([1, 2])
   print(bytes)
   v = View(xs: ?a)
   print(v.xs)
@@ -778,7 +778,7 @@ test "builtin needs routes", '''
   bx = ^List.filled(2, 3)
   print(bx.get(1))
 
-fail "builtin needs routes is rejected", "22:7: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value", "23:18: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value", "26:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "27:10: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "28:11: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "30:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "31:5: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "32:14: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "33:10: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "34:18: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "35:7: `first[String]` cannot use `T = String`: `String` cannot be copied", "35:19: `peek[String]` cannot use `T = String`: `String` cannot be copied", "35:29: `look[String]` cannot use `T = String`: `String` cannot be copied", "36:1: `grow[String]` cannot use `T = String`: `String` cannot be copied", errors: 14
+fail "builtin needs routes is rejected", "22:7: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value", "23:18: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value", "26:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "27:10: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "28:11: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "30:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "31:5: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.truncate(n)` shrinks any List", "32:14: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.truncate(n)` shrinks any List", "33:10: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "34:18: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "35:7: `first[String]` cannot use `T = String`: `String` cannot be copied", "35:19: `peek[String]` cannot use `T = String`: `String` cannot be copied", "35:29: `look[String]` cannot use `T = String`: `String` cannot be copied", "36:1: `grow[String]` cannot use `T = String`: `String` cannot be copied", errors: 14
   # A built-in method that copies a `T` declares that `T` must copy, and
   # every call meets it, as `xs.m(...)` and as `Type.m(xs, ...)` through
   # the type, and in a generic body for each instance: `Cell.get` and
@@ -919,7 +919,7 @@ test "bytes read viewed string", "1684234849 25701 abcde"
 
   s = String("abcd")
   n = (?s).read[U32, .little](0)
-  !s.add("e")
+  !s.append("e")
   m = (?s).read[U16, .big](3)
   print(n, m, s)
 
@@ -1324,20 +1324,20 @@ test "clone owners", '''
   print(v.len, w.len)
   b = ^String("x")
   c = +b
-  !c.add("y")
+  !c.append("y")
   print(b, c)
   h = H(name: String("n"), tags: List(), h: *5, o: ^String("ob"))
   !h.tags.push(3)
   g = +h
   !g.tags.push(4)
-  !g.name.add("!")
+  !g.name.append("!")
   print(h.name, h.tags, g.name, g.tags, g.h, g.o)
   vs: List[List[String]] = List()
   row: List[String] = List()
   !row.push(String("q"))
   !vs.push(<row)
   ws = +vs
-  !ws[0][0].add("z")
+  !ws[0][0].append("z")
   print(vs, ws, +vs[0])
   es: List[E] = List()
   !es.push(E.a(t: String("ea")))
@@ -2606,7 +2606,7 @@ test "elements are places", '''
   print(rows[0], rows[0].len, size(?rows[0]), size(rows[0]))
   ts: List[String] = List()
   !ts.push(String("a"))
-  !ts[0].add("b")
+  !ts[0].append("b")
   ts[0] = String("zz")
   print(ts, first(?ts), ts[0] == ts[0], +ts[0])
   rs: List[Rec] = List()
@@ -2633,7 +2633,7 @@ test "elements are places", '''
   for t in m[0]
     print(t)
   for t in !m[0]
-    !t.add("!")
+    !t.append("!")
   m[0][0] = String("r")
   print(m)
   print("end")
@@ -2906,10 +2906,10 @@ test "error any type", '''
   print(log.len, log[1].at, log[1].err)
   if first(?log) as f
     print("first", f)
-    r = refail(<f) catch |e| (1 if e == Net.timeout else 2)
+    r = refail(<f) catch |e| (1 if e matches Net.timeout else 2)
     print(r)
   d = pick(2)
-  print(d == Disk.full, describe(?d))
+  print(d matches Disk.full, describe(?d))
   kept: error? = none
   kept = <d
   print(kept)
@@ -2921,18 +2921,19 @@ test "error compare branch", '''
   true false
   true false
 '''
-  # `==` reads an `error` operand where it is, a branching one too: the
-  # value is compared, and nothing moves.
+  # A branching `error` is tested for a member once a name holds it.
 
   error X
     one
     two
 
   fun same(o: error?, b: error) -> Bool
-    (o ?? b) == X.one
+    err = <o ?? <b
+    err matches X.one
 
   fun pick(c: Bool, a: error, b: error) -> Bool
-    (a if c else b) == X.one
+    err = <a if c else <b
+    err matches X.one
 
   print(same(none, X.one), same(X.two, X.one))
   print(pick(true, X.one, X.two), pick(false, X.one, X.two))
@@ -2972,11 +2973,11 @@ test "error match move", '''
     s = f(n) catch |e|
       match <e
         A.x => 10
-        other => 20 if other == B.z else 30
+        other => 20 if other matches B.z else 30
     t = f(n) catch |e|
       match <e
         A.x if n == 0 => 100
-        q => 200 if q == A.y else 300
+        q => 200 if q matches A.y else 300
     print(r, s, t)
 
 fail "error name needs its set", "28:6: error sets `Net` and `Disk` both have a member `timeout`; name the set: `Net.timeout` or `Disk.timeout`", "29:9: no member `bogus` on type `Net`", "31:5: duplicate arm for variant `Net.refused`", "33:36: error sets `Net` and `Disk` both have a member `timeout`; name the set: `Net.timeout` or `Disk.timeout`", "36:3: type mismatch: expected `Net`, got `Disk`", "41:3: a pattern names a variant without its enum: `.red`", "45:3: `s.err` is a value, which a pattern cannot name", "47:11: type mismatch: expected `Disk`, got `Net`", "48:13: cannot compare `Net` with `Disk`", errors: 9
@@ -3280,10 +3281,10 @@ test "fail through return", '''
       return err
     n + 1
 
-  print(named(2) catch -1, named(0) catch |e| (10 if e == E.worse else 20))
-  print(ternary(3) catch -1, ternary(0) catch |e| (10 if e == E.bad else 20))
-  print(arm(5) catch -1, arm(0) catch |e| (10 if e == E.bad else 20), arm(1) catch |e| (10 if e == E.worse else 20))
-  print(caught(1) catch -1, caught(0) catch |e| (10 if e == E.bad else 20))
+  print(named(2) catch -1, named(0) catch |e| (10 if e matches E.worse else 20))
+  print(ternary(3) catch -1, ternary(0) catch |e| (10 if e matches E.bad else 20))
+  print(arm(5) catch -1, arm(0) catch |e| (10 if e matches E.bad else 20), arm(1) catch |e| (10 if e matches E.worse else 20))
+  print(caught(1) catch -1, caught(0) catch |e| (10 if e matches E.bad else 20))
 
 fail "fallback not fresh", "15:16: `e` owns a `String`, which can't be copied by `=`: write `<e` to move it, `+e` to clone it, or `?e` to view it", "15:28: `g` owns a `String`, which can't be copied by `=`: write `<g` to move it, `+g` to clone it, or `?g` to view it", errors: 2
   # A binding takes the value of `??`, and so each of its operands: a
@@ -3595,7 +3596,7 @@ test "field default string", '''
 
   a = Buf()
   b = Buf()
-  !a.name.add("hello", " ", 42)
+  !a.name.append("hello", " ", 42)
   !a.parts.push(String("x"))
   print(a.name, a.name.len, a.parts.len)
   print(b.name.len, b.parts.len, b.note)
@@ -3958,12 +3959,13 @@ fail "for over int", "4:10: cannot iterate over `Int`; a `for` source must be a 
     print(i)
 
 test "for over string", "3"
-  # Iterating a String yields its bytes as `U8`.
+  raw
+    # Iterating a String yields its bytes as `U8`.
 
-  total: U8 = 0
-  for c in "ab"
-    total += c - 96
-  print(total)
+    total: U8 = 0
+    for c in "ab"
+      total += c - 96
+    print(total)
 
 test "for write copied array", "[1, 2] [2, 3] [1, 12] [2, 4, 6] [6, 7, 8]"
   # `for x in !xs` writes `xs`, however `xs` was made: a copy, an index
@@ -4513,7 +4515,7 @@ fail "hash float", "`.hash()` does not take a `Float`", "`.hash()` does not take
   print(1.5.hash())
   p = P(x: 1, w: 2.0)
   print(p.hash())
-  m = Map[Float, Int].new()
+  m = Map[Float, Int]()
   print(m.len)
 
 test "hash follows eq", '''
@@ -4916,7 +4918,7 @@ fail "index map forms", "5:1: cannot index a value of type `Map[String, Int]`: a
   z = n[1]
   m[3] = 1
 
-fail "index set forms", "4:5: cannot index a value of type `Set[String]`: a Set holds keys and no values, so `s[k]` is no place; test a key with `s.has(\"a\")`, add one with `!s.add(String(\"a\"))`", "6:5: cannot index a value of type `HashSet[Int]`: a HashSet holds keys and no values, so `h[k]` is no place; test a key with `h.has(3)`, add one with `!h.add(3)`", "8:5: cannot index a value of type `HashMap[Int, Int]`: a key may be absent, so `m[k]` is no place; read the value, which is `none` when the key is absent, with: `m.get(1) ?? 0`", errors: 3
+fail "index set forms", "4:5: cannot index a value of type `Set[String]`: a Set holds keys and no values, so `s[k]` is no place; test a key with `s.contains(\"a\")`, add one with `!s.add(String(\"a\"))`", "6:5: cannot index a value of type `HashSet[Int]`: a HashSet holds keys and no values, so `h[k]` is no place; test a key with `h.contains(3)`, add one with `!h.add(3)`", "8:5: cannot index a value of type `HashMap[Int, Int]`: a key may be absent, so `m[k]` is no place; read the value, which is `none` when the key is absent, with: `m.get(1) ?? 0`", errors: 3
   # A Set, a HashSet, and a HashMap are told so as a Map is.
 
   s = Set[String]()
@@ -4942,10 +4944,10 @@ test "map forms the index message gives", '''
   n = Map[Int, String]()
   !n.put(1, String("one"))
   if !n.edit(1) as w
-    !w.push("x")
+    !w.append("x")
   s = Set[String]()
   !s.add(String("a"))
-  print(m.get("a") ?? 0, s.has("a"))
+  print(m.get("a") ?? 0, s.contains("a"))
   print(m, f, n, s)
 
 test "ensure through a self sigil", "{\"a\": 3}"
@@ -5224,7 +5226,7 @@ test "int bit counts uses", release: true, '''
   print(first_marked(0x0000_0080_0000_8000), first_marked(0x80), first_marked(0x8000_0000_0000_0000))
   print(last_marked(0x0000_0080_0000_8000), last_marked(0x80), last_marked(0x8000_0000_0000_0000))
   m: U64 = 0xFF00_FF00_FF00_FF00
-  print(m.count_ones(), m.not().count_ones())
+  print(m.count_ones(), m.bit_not().count_ones())
   w: U32 = 0x5555_5555
   print(w.count_ones(), (w & 0xFFFF).count_ones())
   print(0.leading_zeros(), 255.count_ones(), (-1).count_ones(), 8.trailing_zeros())
@@ -5291,39 +5293,39 @@ test "int not", '''
   false true false
   true
 '''
-  # `x.not()` is the bitwise complement of an integer, every bit flipped,
+  # `x.bit_not()` is the bitwise complement of an integer, every bit flipped,
   # and `not b` for a Bool.
 
   fun flip32(x: I32) -> I32
-    x.not()
+    x.bit_not()
 
-  print(0.not(), 5.not(), (-1).not())
+  print(0.bit_not(), 5.bit_not(), (-1).bit_not())
   a: U8 = 0b1010_0101
-  print(a.not())
+  print(a.bit_not())
   b: I8 = 0
-  print(b.not())
+  print(b.bit_not())
   c: U16 = 1
-  print(c.not())
+  print(c.bit_not())
   d: I16 = 255
-  print(d.not())
+  print(d.bit_not())
   e: U32 = 0xF0F0_F0F0
-  print(e.not())
+  print(e.bit_not())
   print(flip32(7))
   f: U64 = 0
-  print(f.not())
+  print(f.bit_not())
   g: I64 = 12345
-  print(g.not())
+  print(g.bit_not())
   h: U128 = 0
-  print(h.not())
+  print(h.bit_not())
   i: I128 = 1
-  print(i.not())
+  print(i.bit_not())
   j: U128 = 0xFF
-  print(j.not().not() == j)
+  print(j.bit_not().bit_not() == j)
   x = 6
-  print((x & 3).not() & 0xFF, x.not().not())
+  print((x & 3).bit_not() & 0xFF, x.bit_not().bit_not())
   t = true
-  print(t.not(), false.not(), (1 < 2).not())
-  print(t.not() == (not t))
+  print(not t, not false, not (1 < 2))
+  print((not t) == (not t))
 
 test "int swap bytes", release: true, '''
   171
@@ -5726,7 +5728,7 @@ fail "list filled rejected", "13:10: `List.filled` copies its value into every e
   j = List.filled(3)
   print(a, b, c, d, e, f, g, i, j)
 
-fail "list resize rejected", "19:4: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "20:4: `resize` copies its value into every element it adds, and a `String` owns a resource", "22:4: `resize` copies its value into every element it adds, and a `Named` owns a resource", "24:3: method `resize` needs a write view of `self`; write `!v.resize(3, 0)`", "25:14: type mismatch: expected `Int`, got `Static`", "26:1: `grow[String]` cannot use `T = String`", "14:4: cannot make a write view through a read view `?List[Int]`", errors: 7
+fail "list resize rejected", "19:4: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.truncate(n)` shrinks any List", "20:4: `resize` copies its value into every element it adds, and a `String` owns a resource", "22:4: `resize` copies its value into every element it adds, and a `Named` owns a resource", "24:3: method `resize` needs a write view of `self`; write `!v.resize(3, 0)`", "25:14: type mismatch: expected `Int`, got `Static`", "26:1: `grow[String]` cannot use `T = String`", "14:4: cannot make a write view through a read view `?List[Int]`", errors: 7
   # `!v.resize(n, x)` copies `x` into every element it adds, so the element
   # type must copy, even when the call would only shrink (line 20 shrinks
   # a List of two Strings to one): a List of owners grows by a loop that
@@ -6584,8 +6586,8 @@ fail "none unannotated", "cannot infer the type of `none`"
   x = none
   print(1)
 
-fail "not on integer", "5:11: `not` takes a Bool; for the bitwise complement write `x.not()`", "5:18: `not` takes a Bool; for the bitwise complement write `x.not()`", "5:25: `not` takes a Bool; for the bitwise complement write `x.not()`"
-  # `not` takes a Bool; the bitwise complement of an integer is `x.not()`.
+fail "not on integer", "5:11: `not` takes a Bool; for the bitwise complement write `x.bit_not()`", "5:18: `not` takes a Bool; for the bitwise complement write `x.bit_not()`", "5:25: `not` takes a Bool; for the bitwise complement write `x.bit_not()`"
+  # `not` takes a Bool; the bitwise complement of an integer is `x.bit_not()`.
 
   x = 5
   y: U8 = 3

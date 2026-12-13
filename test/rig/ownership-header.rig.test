@@ -192,17 +192,17 @@ test "header branch points", release: true, '''
   w: String? = String("w")
   c = v.len == 1
   if (!v[idx(?String("a"))] if c else !w) as t
-    !t.add("x")
+    !t.append("x")
   if (!w if c else !v[idx(?String("a"))]) as t
-    !t.add("x")
+    !t.append("x")
   n = 0
   while (!v[idx(?String("a"))] if c else !w) as t
-    !t.add("x")
+    !t.append("x")
     break
   h = H(f: List())
   !h.f.push(S(o: String("q")))
   if (!h.f[idx(?String("a"))].o if c else !w) as t
-    !t.add("x")
+    !t.append("x")
   if (?v[idx(?String("a"))] if c else ?w) as t
     print(t)
   arr: [1]Int? = [1]
@@ -447,7 +447,7 @@ test "header branch takes unique", '''
     b = pair(3)
     for r in (<a if f else <b)
       new g = <r
-      print((!g).next() % 1000 >= 0)
+      print((!g).u64() % 1000 >= 0)
 
   sub matches(f: Bool)
     x = E.a(d: Die(r: random.Random.new(5)))
@@ -455,7 +455,7 @@ test "header branch takes unique", '''
     match (<x if f else <y)
       .a(d) =>
         new e = <d
-        print((!e.r).next() % 1000 >= 0)
+        print((!e.r).u64() % 1000 >= 0)
       .b => pass
 
   loops(true)
@@ -992,8 +992,8 @@ test "header points through temporary", release: true, '''
 
   sub write_match(v: !List[E])
     match !v[idx(?String("a"))]
-      .a(t) if t.len > 1 => !t.add("x")
-      .a(t) => !t.add("?")
+      .a(t) if t.len > 1 => !t.append("x")
+      .a(t) => !t.append("?")
       .b(n) => n += 1
 
   fun read_match(v: ?List[E]) -> Int
@@ -1003,12 +1003,12 @@ test "header points through temporary", release: true, '''
 
   sub field_match(v: !List[S])
     match !v[idx(?String("a"))].e
-      .a(t) => !t.add("f")
+      .a(t) => !t.append("f")
       .b(n) => print(n)
 
   sub write_as(v: !List[String?])
     if !v[idx(?String("a"))] as t
-      !t.add("w")
+      !t.append("w")
 
   sub read_as(v: ?List[(*C)?])
     if v[idx(?String("a"))] as c
@@ -1018,7 +1018,7 @@ test "header points through temporary", release: true, '''
   sub write_while(v: !List[String?])
     k = 0
     while !v[idx(?String("ab"))] as t
-      !t.add("l")
+      !t.append("l")
       k += 1
       break if k > 1
 
@@ -1028,7 +1028,7 @@ test "header points through temporary", release: true, '''
 
   sub branch(v: !List[String?], w: !String?, c: Bool)
     if (!v[idx(?String("a"))] if c else !w) as t
-      !t.add("b")
+      !t.append("b")
 
   es = [E.a(t: String("e")), E.b(n: 3)]
   ev: List[E] = List()
@@ -1184,51 +1184,53 @@ test "header reads in place", '''
     Bag(v: <v, o: Res(n: n))
 
   fun bytes(t: ?String) -> Int
-    n = 0
-    for _ in t
-      n += 1
-    n
+    raw
+      n = 0
+      for _ in t
+        n += 1
+      n
 
-  v: List[Int] = List()
-  !v.push(1)
-  !v.push(2)
-  for i, x in v
-    print(x, i)
-  rs: List[*Res] = List()
-  !rs.push(*Res(n: 7))
-  for r in rs
-    print(r.n)
-  t = String("hi")
-  for b in t
-    print(b)
-  print(bytes(?t))
-  o: Res? = Res(n: 3)
-  if o as x
-    print("in", x.n)
-  m = 2
-  while o as x and m > 0
-    print("while", x.n)
-    m -= 1
-  b = ^Shape.circle(r: 4)
-  match b
-    .circle(r) => print("circle", r)
-    .square(s) => print("square", s)
-  h = *Shape.square(s: 5)
-  match h
-    .circle(r) => print("circle", r)
-    .square(s) => print("square", s)
-  for x in mk(10).v
-    print(x)
-  if mk(20).o as r
-    print("held", r.n)
-  toks = [Tok(n: 1), Tok(n: 2)]
-  n = 0
-  for k in toks
-    n += k.n
-  for k in [Tok(n: 3)]
-    new e = <k
-    print(e.n)
-  print(n)
+  raw
+    v: List[Int] = List()
+    !v.push(1)
+    !v.push(2)
+    for i, x in v
+      print(x, i)
+    rs: List[*Res] = List()
+    !rs.push(*Res(n: 7))
+    for r in rs
+      print(r.n)
+    t = String("hi")
+    for b in t
+      print(b)
+    print(bytes(?t))
+    o: Res? = Res(n: 3)
+    if o as x
+      print("in", x.n)
+    m = 2
+    while o as x and m > 0
+      print("while", x.n)
+      m -= 1
+    b = ^Shape.circle(r: 4)
+    match b
+      .circle(r) => print("circle", r)
+      .square(s) => print("square", s)
+    h = *Shape.square(s: 5)
+    match h
+      .circle(r) => print("circle", r)
+      .square(s) => print("square", s)
+    for x in mk(10).v
+      print(x)
+    if mk(20).o as r
+      print("held", r.n)
+    toks = [Tok(n: 1), Tok(n: 2)]
+    n = 0
+    for k in toks
+      n += k.n
+    for k in [Tok(n: 3)]
+      new e = <k
+      print(e.n)
+    print(n)
 
 fail "header taken value views temporary", "18:12: a view of the temporary `String(\"a text long enough to live on the heap\")` outlives its statement", "21:9: a view of the temporary `String(\"a text long enough to live on the heap\")` outlives its statement", "23:15: a view of the temporary `String(\"a text long enough to live on the heap\")` outlives its statement", errors: 3
   # A header that takes a value a call makes binds that value, but what it

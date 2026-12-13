@@ -286,7 +286,7 @@ pub fn stmtClass(tag: Tag) StmtClass {
         .raw_block => .raw,
         // Assignments, drops, `pass`, the exits and jumps, and expressions.
         .set, .destructure, .tuple, .drop, .pass, .rarely, .@"return", .@"break", .@"continue", .panic, .propagate, .propagate_none, .@"catch", .call, .builtin, .member, .index, .inst, .ct_call, .array, .array_fill, .lambda, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .template => .unit,
-        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .fixed, .task, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .spec, .dot_type => .none,
+        .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .open, .fixed, .task, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .spec, .dot_type => .none,
         // `>t`, rewritten to a call; `f: once T`, rewritten to a
         // parameter; and `(e)`, whose `paren` is dropped; `loop`,
         // rewritten to a `while`: each before any pass reads a statement.
@@ -2084,6 +2084,8 @@ pub const Lexer = struct {
         // names everywhere else: `user.api`, `!set.add(x)`, `add = 2`.
         if (std.mem.eql(u8, word, "api")) return if (self.moduleDeclStart(true) and self.nextIsName()) .api else .ident;
         if (std.mem.eql(u8, word, "add")) return if (self.moduleDeclStart(true) and self.nextStartsType()) .add else .ident;
+        // `open` before the `error` of a module-level declaration.
+        if (std.mem.eql(u8, word, "open")) return if (self.moduleDeclStart(true) and self.nextIsError()) .open else .ident;
         if (isMarker(word)) {
             if (!(self.stmtStart() or self.last_cat == .@"pub") or !self.nextIsFunOrSub()) return .ident;
             return if (word[0] == 'i') .@"inline" else .called;
@@ -2584,6 +2586,11 @@ pub const Lexer = struct {
             .question, .not_sym, .star, .caret, .tilde, .lbracket, .lparen => true,
             else => false,
         };
+    }
+
+    fn nextIsError(self: *const Lexer) bool {
+        var probe = self.base;
+        return probe.next().cat == .@"error";
     }
 
     fn nextIsName(self: *const Lexer) bool {
@@ -3397,15 +3404,15 @@ pub const builtin_module_name = "prelude";
 /// a program's own `prelude` never meets it.
 pub const builtin_binding_name = "__rig_prelude";
 
-/// The built-in types written in Rig, in `std/prelude.rig`: a
-/// program names them with no import, and its own declaration of one
+/// The built-in types written in Rig, in `std/prelude.rig`, and its
+/// error set `ParseError`: a program names them with no import, and its own declaration of one
 /// hides it.
 /// Each has a bit of `Parser.prelude_names`.
 const builtin_type_names = std.StaticStringMap(u16).initComptime(.{
     .{ "Map", 1 << 0 },        .{ "Set", 1 << 1 },        .{ "Item", 1 << 2 },        .{ "Items", 1 << 3 },
     .{ "Keys", 1 << 4 },       .{ "Values", 1 << 5 },     .{ "Members", 1 << 6 },     .{ "HashMap", 1 << 7 },
     .{ "HashSet", 1 << 8 },    .{ "HashItems", 1 << 9 },  .{ "HashKeys", 1 << 10 },   .{ "HashValues", 1 << 11 },
-    .{ "HashMembers", 1 << 12 }, .{ "Lanes", 1 << 13 },
+    .{ "HashMembers", 1 << 12 }, .{ "Lanes", 1 << 13 },     .{ "ParseError", 1 << 14 },
 });
 
 /// The bit of `Parser.prelude_names` that says a module names the
@@ -3427,12 +3434,13 @@ pub const BuiltinOwner = enum {
     int,
     float,
     list,
+    bool,
 
     const names = std.StaticStringMap(BuiltinOwner).initComptime(.{
-        .{ "String", .string }, .{ "U8", .u8 }, .{ "Int", .int }, .{ "Float", .float }, .{ "List", .list },
+        .{ "String", .string }, .{ "U8", .u8 }, .{ "Int", .int }, .{ "Float", .float }, .{ "List", .list }, .{ "Bool", .bool },
     });
     const hidden = std.StaticStringMap(BuiltinOwner).initComptime(.{
-        .{ "__rig_String", .string }, .{ "__rig_U8", .u8 }, .{ "__rig_Int", .int }, .{ "__rig_Float", .float }, .{ "__rig_List", .list },
+        .{ "__rig_String", .string }, .{ "__rig_U8", .u8 }, .{ "__rig_Int", .int }, .{ "__rig_Float", .float }, .{ "__rig_List", .list }, .{ "__rig_Bool", .bool },
     });
 
     /// The owner a declaration names, `String` in `fun String.trim`.
@@ -3453,6 +3461,7 @@ pub const BuiltinOwner = enum {
             .int => "Int",
             .float => "Float",
             .list => "List",
+            .bool => "Bool",
         };
     }
 
@@ -3464,6 +3473,7 @@ pub const BuiltinOwner = enum {
             .int => "__rig_Int",
             .float => "__rig_Float",
             .list => "__rig_List",
+            .bool => "__rig_Bool",
         };
     }
 };
@@ -3477,14 +3487,26 @@ pub const BuiltinOwner = enum {
 /// (`Parser.preludeCalls`): `read_self` when it reads its self, `?@`,
 /// through a write view (`s: !String`), which the call it becomes takes
 /// as `?s`, as a method of an object reads one.
-pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false };
+/// A call std writes through a function of the type (`Checker.makerCall`):
+/// a type call, `Map[K, V](capacity: n)`, is `Map[K, V].new(capacity: n)`,
+/// and `BigInt(n)` is `BigInt.from_int(n)`; a conversion, `Float(a)` of a
+/// BigInt, is `a.to_float()`.
+/// `unshare`: the call stands under the `*` that makes its handle,
+/// `*shared.Map[K, V]()`, which the function makes itself, so the `*`
+/// goes.
+pub const MakerCall = struct { node: parser.NodeId, name: []const u8, conversion: bool = false, unshare: bool = false };
+
+pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false, static: bool = false };
 
 /// The names of the methods `source`, std's prelude, declares on the
 /// built-in types (`BuiltinOwner`): a declaration at the left margin,
 /// `[pub] [inline|called] fun|sub Owner[...].name`. A module that calls
 /// a method of one of these names uses the prelude
 /// (`Parser.preludeUse`), and its statement that does is checked under
-/// a mark (`Parser.Mark.rewrite`).
+/// a mark (`Parser.Mark.rewrite`). A function of the type, which takes no
+/// self (`pub fun Int.parse(s: ?String)`), is entered as the type names
+/// it, `Int.parse`, so that only a call so written uses the prelude, and
+/// not every `parse` of another module.
 pub fn preludeMethodNames(gpa: std.mem.Allocator, source: []const u8) std.mem.Allocator.Error!std.StringHashMapUnmanaged(void) {
     var out: std.StringHashMapUnmanaged(void) = .empty;
     var lines = std.mem.splitScalar(u8, source, '\n');
@@ -3501,7 +3523,13 @@ pub fn preludeMethodNames(gpa: std.mem.Allocator, source: []const u8) std.mem.Al
         if (std.mem.startsWith(u8, rest, "[")) rest = rest[(std.mem.indexOfScalar(u8, rest, ']') orelse continue) + 1 ..];
         if (!std.mem.startsWith(u8, rest, ".")) continue;
         const name = identAt(rest, 1);
-        if (name.len > 0) try out.put(gpa, name, {});
+        if (name.len == 0) continue;
+        // Past the function's own compile-time parameters, `sort_by[K: Ord]`.
+        var after = rest[1 + name.len ..];
+        if (std.mem.startsWith(u8, after, "[")) after = after[(std.mem.indexOfScalar(u8, after, ']') orelse continue) + 1 ..];
+        const params = std.mem.trimStart(u8, after, "(");
+        const static = !std.mem.startsWith(u8, std.mem.trimStart(u8, params, "?!<"), "@");
+        try out.put(gpa, if (static) try std.mem.concat(gpa, u8, &.{ owner, ".", name }) else name, {});
     }
     return out;
 }
@@ -3801,6 +3829,13 @@ fn mayBeChain(source: []const u8, node: Sexp) bool {
     return chain_names.has(leafText(source, name.src));
 }
 
+/// The built-in types no type call is a maker's call of
+/// (`Parser.mayBeMakerCall`): each constructs or converts.
+const no_maker_types = std.StaticStringMap(void).initComptime(.{
+    .{"List"}, .{"String"}, .{"Int"}, .{"Bool"}, .{"U8"}, .{"U16"}, .{"U32"}, .{"U64"}, .{"I8"}, .{"I16"}, .{"I32"}, .{"I64"},
+    .{"F32"}, .{"Cell"}, .{"Signal"}, .{"Tasks"}, .{"Simd"}, .{"Table"}, .{"Slot"}, .{"Chan"}, .{"Actor"}, .{"Frozen"},
+});
+
 /// The names a chain's stages and consumers have (`mayBeChain`).
 const chain_names = std.StaticStringMap(void).initComptime(blk: {
     var kvs: [chain_stages.len + chain_consumers.len]struct { []const u8 } = undefined;
@@ -3828,6 +3863,10 @@ pub const Habit = enum {
 
 pub const Parser = struct {
     base: BaseParser,
+    /// Whether the module slices text, `s[a..b]` of a `?String` or a
+    /// `Static` (`CallCheck.synthSlice`): the proofs pass looks for rune
+    /// boundaries only then.
+    slices_text: bool = false,
     /// Set when parsing succeeded but the tree was rejected.
     failure: ?diag.Diagnostic = null,
     /// The definitions after the first rejected one that also leave
@@ -3854,6 +3893,11 @@ pub const Parser = struct {
     /// each names: each is that parameter, whatever the body declares of
     /// its name (`Parser.elaborateOptions`).
     group_targets: std.AutoHashMapUnmanaged(u32, Sexp) = .empty,
+    /// The names of the objects and enums the module declares, whose
+    /// type calls construct them (`mayBeMakerCall`): any other type
+    /// named with a capital, an alias or another module's, may be one
+    /// std writes through a function of the type.
+    local_types: std.StringHashMapUnmanaged(void) = .empty,
     /// How many string literals and calls that may be chains the walk has
     /// met (`rewrite`).
     rewritable: u32 = 0,
@@ -5159,6 +5203,7 @@ pub const Parser = struct {
         const holds_stmts = sexp.kind() == .block or sexp.kind() == .module;
         const rewritable = self.rewritable;
         const is_module = sexp.kind() == .module;
+        if (is_module) try self.noteLocalTypes(items);
         for (items, 0..) |child, i| {
             const before = self.rewritable;
             const options = self.options;
@@ -5167,7 +5212,8 @@ pub const Parser = struct {
             if (holds_stmts and flags and walked[i] == .list) try self.mark(.rewrite, walked[i]);
         }
         if (holds_stmts) self.rewritable = rewritable;
-        if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp)) self.rewritable += 1;
+        // Each asks for a call: the kind is read once for all three.
+        if (sexp.isKind(.call) and (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp))) self.rewritable += 1;
         // A `for` with two names over an iterator, a chain, or a Map is
         // the loop of a chain (`Checker.countedLoop`).
         if (sexp.kind() == .@"for" and ir.For.index(sexp) != .nil) self.rewritable += 1;
@@ -5402,12 +5448,70 @@ pub const Parser = struct {
         return name == .src and names.count() > 0 and !isHiddenLeaf(name) and names.contains(leafText(self.base.source, name.src));
     }
 
+    /// Whether `member` names a function the prelude declares on a
+    /// built-in type as the type names it, `Int.parse`.
+    fn isPreludeFunction(self: *const Parser, member: Sexp) bool {
+        const names = self.prelude_methods orelse return false;
+        const obj = ir.Member.object(member);
+        const name = ir.Member.name(member);
+        if (obj != .src or name != .src or isHiddenLeaf(obj) or isHiddenLeaf(name)) return false;
+        const owner = leafText(self.base.source, obj.src);
+        if (BuiltinOwner.named(owner) == null) return false;
+        var buf: [96]u8 = undefined;
+        const key = std.fmt.bufPrint(&buf, "{s}.{s}", .{ owner, leafText(self.base.source, name.src) }) catch return false;
+        return names.contains(key);
+    }
+
     /// Whether `node` is a call of a method named as one the prelude
     /// declares on a built-in type, which typecheck may find is one
     /// (`Checker.preludeMethod`).
+    /// Whether `node` may be a type call std writes through a function
+    /// of the type, `Map[K, V](capacity: n)`, `shared.Map[K, V]()`,
+    /// `BigInt(n)`, or a conversion it writes through a method,
+    /// `Float(a)` (`rig.MakerCall`): typecheck knows which.
+    fn mayBeMakerCall(self: *const Parser, node: Sexp) bool {
+        if (self.prelude) return false;
+        var callee = ir.Call.callee(node);
+        while (callee.isKind(.index) or callee.isKind(.inst)) callee = callee.items()[1];
+        const qualified = callee.isKind(.member);
+        if (qualified) callee = ir.Member.name(callee);
+        if (callee != .src or isHiddenLeaf(callee)) return false;
+        // Most calls are a method's or a function's, lower case: a
+        // source leaf that starts with no capital names no type.
+        const leaf = callee.src;
+        if (leaf.id < named_id_base and leaf.pos < self.base.source.len and !std.ascii.isUpper(self.base.source[leaf.pos])) return false;
+        const name = leafText(self.base.source, leaf);
+        if (name.len == 0 or !std.ascii.isUpper(name[0])) return false;
+        const args = ir.Call.args(node);
+        if (std.mem.eql(u8, name, "Float")) return args.len == 1 and !(args[0] == .src and std.ascii.isDigit(leafText(self.base.source, args[0].src)[0]));
+        // Another module's type, `shared.Map[K, V]()`, or an alias of
+        // one, `lib.M(capacity: 4)`.
+        if (qualified) return true;
+        if (std.mem.eql(u8, name, "Map") or std.mem.eql(u8, name, "Set") or std.mem.eql(u8, name, "BigInt")) return true;
+        // A type the module declares, or a built-in one with no maker,
+        // is constructed or converted to: an alias, `type M = Map[K, V]`,
+        // may name a maker's type.
+        return !no_maker_types.has(name) and !self.local_types.contains(name);
+    }
+
+    /// The module's objects and enums (`local_types`), from its
+    /// declarations `decls`.
+    fn noteLocalTypes(self: *Parser, decls: []const Sexp) std.mem.Allocator.Error!void {
+        for (decls) |d| {
+            const t = unpub(d);
+            switch (t.kind() orelse continue) {
+                .@"struct", .@"enum", .generic_struct, .generic_enum => {},
+                else => continue,
+            }
+            const n = ir.get(t, .name);
+            if (n == .src and !isHiddenLeaf(n)) try self.local_types.put(self.allocator(), leafText(self.base.source, n.src), {});
+        }
+    }
+
     fn mayBePreludeCall(self: *const Parser, node: Sexp) bool {
         if (!node.isKind(.call) or !ir.Call.callee(node).isKind(.member)) return false;
-        return self.isPreludeMethodName(ir.Member.name(ir.Call.callee(node)));
+        const callee = ir.Call.callee(node);
+        return self.isPreludeMethodName(ir.Member.name(callee)) or self.isPreludeFunction(callee);
     }
 
     /// A module that names a built-in type written in Rig
@@ -5475,7 +5579,7 @@ pub const Parser = struct {
             .list => if (node.isKind(.member)) {
                 self.builtinNames(ir.Member.object(node), first);
                 const name = ir.Member.name(node);
-                if (name == .src and (std.mem.eql(u8, leafText(self.base.source, name.src), "lanes") or self.isPreludeMethodName(name))) first.mark(name.src.pos);
+                if (name == .src and (std.mem.eql(u8, leafText(self.base.source, name.src), "lanes") or self.isPreludeMethodName(name) or self.isPreludeFunction(node))) first.mark(name.src.pos);
             } else {
                 // A function by a name the prelude declares a method by
                 // (an addition's, `add String: Api`), which the prelude's
@@ -6889,7 +6993,9 @@ pub const Parser = struct {
     /// through the prelude's hidden object it is, self first as it was
     /// written: `s.trim()` is `__rig_prelude.__rig_String.trim(s)`,
     /// `!xs.sort()` is `__rig_prelude.__rig_List.sort(!xs)`, and of a
-    /// write view `s: !String`, `s.trim()` reads it, `trim(?s)`. Inside the
+    /// write view `s: !String`, `s.trim()` reads it, `trim(?s)`; a function
+    /// of the type, `Int.parse(s)`, is `__rig_prelude.__rig_Int.parse(s)`.
+    /// Inside the
     /// prelude the object is its own, `__rig_String.trim(s)`. The call
     /// keeps its id, and the new nodes span its callee.
     pub fn preludeCalls(self: *Parser, slot: *const Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {
@@ -6911,6 +7017,13 @@ pub const Parser = struct {
             const owner = try self.namedLeaf(home, c.owner.hiddenName());
             const ty = if (c.local) owner else try self.base.newNode(.member, &.{ try self.synthLeaf(home, .builtin_module), owner }, at);
             const member = try self.base.newNode(.member, &.{ ty, name }, at);
+            // A function of the type, `Int.parse(s)`, takes no self: the
+            // type's name goes.
+            if (c.static) {
+                const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member }, ir.Call.args(old) });
+                slot.* = .{ .list = parser.List.withId(items, id) };
+                return;
+            }
             // Self is now an argument: a sigil before it is the
             // argument's, no self's.
             if (self.marked(.self_sigil, recv)) self.marks.getPtr(.self_sigil).unset(recv.list.id);
@@ -6940,6 +7053,40 @@ pub const Parser = struct {
             .list => for (@constCast(slot.items())) |*child| try self.ownedStringsAt(child, lits),
             else => {},
         }
+    }
+
+    /// Each call of `calls` written through its type's function
+    /// (`MakerCall`): the type call `T(args)` as `T.name(args)`, and the
+    /// conversion `Float(a)` as `a.name()`. The call keeps its node.
+    pub fn makerCalls(self: *Parser, slot: *const Sexp, calls: []const MakerCall) std.mem.Allocator.Error!void {
+        if (calls.len == 0) return;
+        try self.makerCallsAt(@constCast(slot), calls);
+    }
+
+    fn makerCallsAt(self: *Parser, slot: *Sexp, calls: []const MakerCall) std.mem.Allocator.Error!void {
+        if (slot.* != .list) return;
+        if (slot.isKind(.share)) {
+            const op = ir.Share.operand(slot.*);
+            if (op == .list) for (calls) |c| if (c.unshare and c.node == op.list.id) {
+                slot.* = op;
+                break;
+            };
+        }
+        for (@constCast(slot.items())) |*child| try self.makerCallsAt(child, calls);
+        const id = slot.list.id;
+        for (calls) |c| if (c.node == id) {
+            const old = slot.*;
+            const callee = ir.Call.callee(old);
+            const args = ir.Call.args(old);
+            const recv = if (c.conversion) args[0] else callee;
+            const at = self.span(callee);
+            const name = try self.namedLeaf(at.start, c.name);
+            const member = try self.base.newNode(.member, &.{ recv, name }, at);
+            const rest: []const Sexp = if (c.conversion) &.{} else args;
+            const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member }, rest });
+            slot.* = .{ .list = parser.List.withId(items, id) };
+            return;
+        };
     }
 
     fn bytesAt(self: *Parser, slot: *Sexp, lits: []const ByteLiteral, at: *const std.AutoHashMapUnmanaged(u32, usize)) std.mem.Allocator.Error!void {
@@ -8181,11 +8328,14 @@ test "keywords are reserved; `new` only at statement start" {
     // Every keyword category but the contextual ones is a lexer rule.
     for (@intFromEnum(TokenCat.true)..@intFromEnum(TokenCat.yield) + 1) |c| {
         const cat: TokenCat = @enumFromInt(c);
-        if (cat == .obj or cat == .api or cat == .add or cat == .@"inline" or cat == .called or cat == .rarely) continue;
+        if (cat == .obj or cat == .api or cat == .add or cat == .open or cat == .@"inline" or cat == .called or cat == .rarely) continue;
         if (cat == .pass or cat == .raw or cat == .@"test" or cat == .zig) continue;
         try testing.expectEqual(cat, keyword(@tagName(cat)).?);
         if (cat != .new) try expectCats(@tagName(cat), &.{cat});
     }
+    try expectCats("open error E", &.{ .open, .@"error", .ident });
+    try expectCats("pub open error E", &.{ .@"pub", .open, .@"error", .ident });
+    try expectCats("open = 1", &.{ .ident, .assign, .integer });
     try expectCats("new x = 1", &.{ .new, .ident, .assign, .integer });
     try expectCats("p = Point.new(1)", &.{ .ident, .assign, .ident, .dot, .ident, .lparen, .integer, .rparen });
     try expectCats("O(new: 1)", &.{ .ident, .lparen, .kwarg_name, .colon, .integer, .rparen });

@@ -83,7 +83,7 @@ test "review-copies-2-q08e-error-value-of-other-errset", '''
   a = P(x: 1)
   b = P(x: 2)
   for k in 0..3
-    v = get(?a, k) catch |e| (?b if e == Bad.oops else ?a)
+    v = get(?a, k) catch |e| (?b if e matches Bad.oops else ?a)
     print(v.x)
 
 test "review-copies-2-q09a-coalesce-copyout-into-optional", "1"
@@ -440,7 +440,7 @@ fail "review-copies-p08-copy-read-views-mutate", "cannot reassign `n` while a re
   m = 2
   src = [?n, ?n]
   dst = [?m, ?m]
-  !dst.copy(?src[..])
+  !dst.copy_from(?src[..])
   n = 9
   print(dst[0])
 
@@ -790,7 +790,7 @@ fail "review-copies-p39-fill-through-slice-param-scope", "`n` is dropped here, a
 
 fail "review-copies-p40-copy-through-slice-param-scope", "`b` is dropped here, at the end of its scope, while a read view of it is still in use"
   sub copyit(d: ![]?Int, s: []?Int) keeps s
-    !d.copy(s)
+    !d.copy_from(s)
 
   m = 1
   a = [?m, ?m]
@@ -814,7 +814,7 @@ fail "review-copies-p42-copy-local-scope", "`n` is dropped here, at the end of i
   if true
     n = 5
     b = [?n, ?n]
-    !a.copy(?b[..])
+    !a.copy_from(?b[..])
   print(a[0])
 
 fail "review-copies-p43-copy-text-views-drop", "`t` is dropped here, at the end of its scope, while a read view of it is still in use"
@@ -822,7 +822,7 @@ fail "review-copies-p43-copy-text-views-drop", "`t` is dropped here, at the end 
   if true
     t = String("a long heap allocated text here")
     b: [2]?String = [?t, ?t]
-    !a.copy(?b[..])
+    !a.copy_from(?b[..])
   print(a[0])
 
 fail "review-copies-p44-n-of-text-view-drop", "cannot return a view of `t`, which belongs to this function"
@@ -973,7 +973,7 @@ fail "review-copies-p49d-while-step-text-holder", "cannot change `t` while a rea
   t = String("abc")
   k = 0
   while mk(?t) as h: k += (1 if h.s.ends_with("9") else 0)
-    !t.add("0123456789")
+    !t.append("0123456789")
   print(k, t.len)
 
 test "review-copies-p49e-while-step-struct-reads-only", "12"
@@ -1670,33 +1670,34 @@ test "review-enumtext-values", '''
   fun echo(s: ?String) -> ?String
     s
 
-  print(name_of(.blue), name_of(none), parse_name("red"), parse_name("x"), len_of("dark_red"))
-  c: Color = .dark_red
-  d: Color = .red
-  k = false
-  x = c.text if k else "other"
-  names: List[Static] = List()
-  !names.push(c.text)
-  !names.push(d.text)
-  print(x, names, names[0] == "dark_red", c.text < d.text, c.text == d.text)
-  print(echo(c.text), c.text[0..4], c.text.hash() == "dark_red".hash())
-  s = String(c.text, "-", d.text)
-  print(s, s.len)
-  views: List[?String] = List()
-  !views.push(c.text)
-  print(views)
-  arr = [c.text, d.text, Color.blue.text]
-  print(arr, arr.len)
-  for ch in c.text
-    print(ch)
-    break
-  m = match c
-    .dark_red => c.text
-    _ => "?"
-  print(m)
-  y = Color.from_text(c.text) ?? .blue
-  z = Color.from_text(?s[0..8])
-  print(y, z)
+  raw
+    print(name_of(.blue), name_of(none), parse_name("red"), parse_name("x"), len_of("dark_red"))
+    c: Color = .dark_red
+    d: Color = .red
+    k = false
+    x = c.text if k else "other"
+    names: List[Static] = List()
+    !names.push(c.text)
+    !names.push(d.text)
+    print(x, names, names[0] == "dark_red", c.text < d.text, c.text == d.text)
+    print(echo(c.text), c.text[0..4], c.text.hash() == "dark_red".hash())
+    s = String(c.text, "-", d.text)
+    print(s, s.len)
+    views: List[?String] = List()
+    !views.push(c.text)
+    print(views)
+    arr = [c.text, d.text, Color.blue.text]
+    print(arr, arr.len)
+    for ch in c.text
+      print(ch)
+      break
+    m = match c
+      .dark_red => c.text
+      _ => "?"
+    print(m)
+    y = Color.from_text(c.text) ?? .blue
+    z = Color.from_text(?s[0..8])
+    print(y, z)
 
 test "review-errors-a1", '''
   Rec(e: Disk.full, f: none)
@@ -1730,7 +1731,7 @@ test "review-errors-a1", '''
   !v.push(.full)
   !v.push(Disk.timeout)
   print(v, dflt(), dflt(e: .full))
-  print(r.e == .full, r.e != Disk.timeout)
+  print(r.e matches .full, not r.e matches Disk.timeout)
   <v
 
 test "review-errors-a2", '''
@@ -1867,7 +1868,7 @@ test "review-errors-b4", '''
     return Disk.full
 
   x = f() catch |e|
-    print(.full == e, Disk.full == e, Net.down == e, .down != e)
+    print(e matches .full, e matches Disk.full, e matches Net.down, not e matches .down)
     0
   print(x)
 
@@ -1904,7 +1905,7 @@ test "review-errors-b9", '''
     match e
       D.full => print("alias full")
       _ => print("other")
-    print(e == D.full)
+    print(e matches D.full)
     0
   print(x, D.full)
 
@@ -1934,7 +1935,7 @@ test "review-errors-m10", '''
     r: lib.R = .bad(.full)
     print(r, lib.mk(0))
     match lib.mk(0)
-      .bad(e) => print(e == .empty, e == lib.Disk.empty)
+      .bad(e) => print(e matches .empty, e matches lib.Disk.empty)
       .ok(v) => print(v)
 
   file "lib.rig"
@@ -1967,11 +1968,11 @@ test "review-errors-m2", '''
   sub main()
     r = lib.Rec()
     print(r, lib.dflt(), lib.dflt(e: .full), lib.dflt(e: lib.Disk.full))
-    print(lib.opt(0), r.e == .full, r.e == lib.Disk.full)
+    print(lib.opt(0), r.e matches .full, r.e matches lib.Disk.full)
     x = lib.fail(1) catch 5
     print(x)
     y = lib.fail(0) catch |e|
-      print(e, e == .full, e == lib.Disk.full, e == .timeout)
+      print(e, e matches .full, e matches lib.Disk.full, e matches .timeout)
       7
     print(y)
     match r.e
@@ -2038,7 +2039,7 @@ test "review-errors-m4", "hi"
 
   test "catch in test"
     x = util.f(0) catch |e|
-      print(e == .bad, e)
+      print(e matches .bad, e)
       0
     print(x)
 
@@ -2096,7 +2097,7 @@ test "review-errors-m6", '''
   sub main()
     print(lib.DEF, lib.DEF2, LOCAL)
     x = lib.fail(lib.DEF) catch |e|
-      print(e == lib.DEF, e == LOCAL, e == .full)
+      print(e == lib.DEF, e == LOCAL, e matches .full)
       0
     print(x)
     match LOCAL

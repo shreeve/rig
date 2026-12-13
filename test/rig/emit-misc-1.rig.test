@@ -2001,37 +2001,38 @@ test "for index counter", '''
       n += x * 100 + i
     n
 
-  a = [10, 20, 30, 40]
-  empty: [0]Int = []
-  one = [7]
-  for i, x in ?empty[..]
-    print("never", x, i)
-  for i, x in ?one[..]
-    print("one", x, i)
-  for i, x in ?a[2..]
-    print("tail", x, i)
-  print(tally(?a[1..3]))
+  raw
+    a = [10, 20, 30, 40]
+    empty: [0]Int = []
+    one = [7]
+    for i, x in ?empty[..]
+      print("never", x, i)
+    for i, x in ?one[..]
+      print("one", x, i)
+    for i, x in ?a[2..]
+      print("tail", x, i)
+    print(tally(?a[1..3]))
 
-  for i, x in ?a[..]
-    continue if i == 1
-    break if i == 3
-    print("jump", x, i)
+    for i, x in ?a[..]
+      continue if i == 1
+      break if i == 3
+      print("jump", x, i)
 
-  for i, x in ?a[..2]
-    for j, y in ?a[2..]
-      print("grid", i, j, x + y)
+    for i, x in ?a[..2]
+      for j, y in ?a[2..]
+        print("grid", i, j, x + y)
 
-  s = String("héy")
-  for k, _ in ?s
-    print("byte", k)
+    s = String("héy")
+    for k, _ in ?s
+      print("byte", k)
 
-  v: List[Int] = List()
-  !v.push(5)
-  !v.push(6)
-  for i, x in ?v
-    print("list", x, i)
-  for i, x in <v
-    print("take", x, i)
+    v: List[Int] = List()
+    !v.push(5)
+    !v.push(6)
+    for i, x in ?v
+      print("list", x, i)
+    for i, x in <v
+      print("take", x, i)
 
 test "for index discard", '''
   1
@@ -2969,8 +2970,8 @@ test "inline owned params", release: true, '''
     t
 
   sub fill(out: !String, n: Int)
-    !out.add("n=")
-    !out.add(String(n))
+    !out.append("n=")
+    !out.append(String(n))
 
   consume(Tag(name: String("a")))
   t = hand(Tag(name: String("b")))
@@ -3453,8 +3454,8 @@ test "marker inline large", release: true, '''
     x + y + z + w + v
 
   inline sub consume(t: Tag, out: !String)
-    !out.add(t.name)
-    !out.add("!")
+    !out.append(t.name)
+    !out.append("!")
 
   inline fun scaled(xs: ?List[Int], k: Int) -> Int
     total = 0

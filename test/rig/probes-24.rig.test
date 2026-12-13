@@ -512,7 +512,7 @@ fail "review-payload-view-1-p05 nested in for", "cannot change `t` while a read 
       .a(t) =>
         s = ?t[1..]
         for _ in 0..50
-          !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+          !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
       .b => pass
 
@@ -527,7 +527,7 @@ fail "review-payload-view-1-p06 in closure", "cannot change `t` while a read vie
       .a(t) =>
         s = ?t[1..]
         for _ in 0..50
-          !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+          !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
       .b => print("b")
   f()
@@ -548,7 +548,7 @@ fail "review-payload-view-1-p07 catchall named field", "cannot change `q.t` whil
         .a(p: q) =>
           s = ?q.t[1..]
           for _ in 0..50
-            !q.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+            !q.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
           print(s)
         .b => pass
 
@@ -568,7 +568,7 @@ fail "review-payload-view-1-p10 call returns write bare", "cannot change `t` whi
     .a(t) =>
       s = ?t[1..]
       for _ in 0..50
-        !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => pass
 
@@ -588,7 +588,7 @@ fail "review-payload-view-1-p11 nested path", "cannot change `t` while a read vi
       .a(t) =>
         s = ?t[1..]
         for _ in 0..50
-          !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+          !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
       .b => pass
 
@@ -606,7 +606,7 @@ fail "review-payload-view-1-p14 defer in arm", "cannot change `t` while a read v
       s = ?t[1..]
       defer print(s)
       for _ in 0..50
-        !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     .b => pass
 
 test "review-payload-view-1-p15 defer write after view", "ello"
@@ -617,7 +617,7 @@ test "review-payload-view-1-p15 defer write after view", "ello"
   e = E.a(String("hello"))
   match !e
     .a(t) =>
-      defer !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      defer !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       s = ?t[1..]
       print(s)
     .b => pass
@@ -649,7 +649,7 @@ fail "review-payload-view-1-q05 move binding", "cannot move out of `t`: it is a 
       s = ?t[1..]
       w2 = <t
       for _ in 0..50
-        !w2.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !w2.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => pass
 
@@ -664,7 +664,7 @@ fail "review-payload-view-1-q07 capture write", "cannot change `t` while a read 
       s = ?t[1..]
       f = |!t|
         for _ in 0..50
-          !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+          !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       f()
       print(s)
     .b => pass
@@ -732,7 +732,7 @@ fail "review-payload-view-1-s01 catchall then inner write", "cannot change `x` w
       match !x
         .a(t) =>
           for _ in 0..50
-            !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+            !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         .b => pass
       print(r)
 
@@ -746,8 +746,8 @@ fail "review-payload-view-1-s02 two write views", "cannot change `t` while a wri
     .a(t) =>
       w1 = !t
       w2 = !t
-      !w1.add("a")
-      !w2.add("b")
+      !w1.append("a")
+      !w2.append("b")
       print(w1)
     .b => pass
 
@@ -762,7 +762,7 @@ fail "review-payload-view-1-s03 index subject", "cannot change `t` while a read 
     .a(t) =>
       s = ?t[1..]
       for _ in 0..50
-        !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => pass
 
@@ -777,7 +777,7 @@ fail "review-payload-view-1-s05 ifas then match", "cannot change `t` while a rea
       .a(t) =>
         s = ?t[1..]
         for _ in 0..50
-          !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+          !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
       .b => pass
 
@@ -791,7 +791,7 @@ fail "review-payload-view-1-s06 write view then read binding", "cannot use `t` w
     .a(t) =>
       w = !t
       print(t)
-      !w.add("a")
+      !w.append("a")
     .b => pass
 
 fail "review-payload-view-1-s08 vec payload for read", "cannot reassign `xs` while a read view of it is still in use"
@@ -822,7 +822,7 @@ test "review-payload-view-1-v01 return write of payload", "hello!"
   e = E.a(String("hello"))
   d = String("d")
   w = get(!e, !d)
-  !w.add("!")
+  !w.append("!")
   print(w)
 
 test "review-payload-view-1-v02 return read of payload", "hel"
@@ -833,7 +833,7 @@ test "review-payload-view-1-v02 return read of payload", "hel"
   fun head(e: !E) -> ?String
     match !e
       .a(t) =>
-        !t.add("!")
+        !t.append("!")
         ?t[..3]
       .b => ""
 
@@ -866,7 +866,7 @@ test "review-payload-view-1-v05 view after write in arm", '''
     .a(t) =>
       s = keep(?t[1..])
       print(s)
-      !t.add("!")
+      !t.append("!")
       s2 = ?t[..]
       print(s2)
     .b => pass
@@ -919,7 +919,7 @@ ello!
       .a(t) =>
         s = ?t[i..]
         print(s)
-        !t.add("!")
+        !t.append("!")
       .b => pass
   print(e)
 
@@ -938,7 +938,7 @@ test "review-payload-view-1-v11 tail value used in arm only", '''
     .a(t) =>
       s = keep(?t[1..])
       k = s.len
-      !t.add("!")
+      !t.append("!")
       k
     .b => 0
   print(n, e)
@@ -961,7 +961,7 @@ test "review-payload-view-1-v12 struct payload view then write after", '''
       r = ?p.xs[..]
       print(r)
       !p.xs.push(1)
-      !p.t.add("!")
+      !p.t.append("!")
       print(p.t, p.xs.len)
     .b => pass
 
@@ -970,7 +970,7 @@ ello
 hellox
 '''
   sub f(t: !String)
-    defer !t.add("x")
+    defer !t.append("x")
     s = ?t[1..]
     print(s)
 
@@ -984,7 +984,7 @@ hellox
 '''
   o: String? = String("hello")
   if !o as t
-    defer !t.add("x")
+    defer !t.append("x")
     s = ?t[1..]
     print(s)
   print(o ?? String("none"))
@@ -1044,7 +1044,7 @@ test "review-payload-view-1-w05 ifas return write", "hello!"
   o: String? = String("hello")
   d = String("d")
   w = get(!o, !d)
-  !w.add("!")
+  !w.append("!")
   print(w)
 
 test "review-payload-view-1-w06 alt read match return", "hello"
@@ -1071,7 +1071,7 @@ test "review-payload-view-1-w07 for return write", "a!"
   !v.push(String("a"))
   d = String("d")
   w = first(!v, !d)
-  !w.add("!")
+  !w.append("!")
   print(w)
 
 test "review-payload-view-2-g09 baseline if value int view", "1"
@@ -1114,7 +1114,7 @@ fail "review-payload-view-2-h04 ifas escape then owner", "cannot use `x` while a
   if o as w
     r = ?w[1..]
   for _ in 0..50
-    !x.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !x.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(r)
 
 fail "review-payload-view-3-a01 slice local view of a view", "cannot change `v` while a read view of it is still in use"
@@ -1168,7 +1168,7 @@ fail "review-payload-view-3-a04 string payload view of a view", "cannot change `
   match e
     .a(s) =>
       t = ?s[1..]
-      !x.add(" world, long enough to realloc")
+      !x.append(" world, long enough to realloc")
       print(t)
     .b => pass
 
@@ -1269,7 +1269,7 @@ fail "review-payload-view-3-f01 write binding moved out match value", "cannot re
     .a(t) => t
     .b => !d
   e = E.b
-  !r.add("x")
+  !r.append("x")
   print(r)
 
 fail "review-payload-view-3-f02 write binding break out", "bare use of write view `t` in `break` value would copy it, and a write view never copies; use `<t` to move it"
@@ -1508,7 +1508,7 @@ fail "review-payload-view-3-o02 defer view live", "cannot change `t` while a rea
     match !e
       .a(t) =>
         s = ?t[1..]
-        !t.add(" and more and more and more text to realloc the buffer")
+        !t.append(" and more and more and more text to realloc the buffer")
         print(s)
       .z => pass
   print("x")
@@ -1537,7 +1537,7 @@ fail "review-payload-view-3-o04 method self match write", "cannot change `t` whi
       match !@
         .a(t) =>
           s = ?t[1..]
-          !t.add(" and more and more and more text to realloc the buffer")
+          !t.append(" and more and more and more text to realloc the buffer")
           print(s)
         .z => pass
 
@@ -1548,7 +1548,7 @@ fail "review-payload-view-3-p01 if as writeparam live", "cannot change `b` while
   sub f(o: !(String?))
     if !o as b
       s = ?b[1..]
-      !b.add(" and more and more and more text to realloc the buffer")
+      !b.append(" and more and more and more text to realloc the buffer")
       print(s)
 
   y: String? = String("hello")
@@ -1563,7 +1563,7 @@ test "review-payload-view-3-p02 if as writeparam after", '''
     if !o as b
       s = ?b[1..]
       print(s)
-      !b.add("!")
+      !b.append("!")
       print(b)
 
   y: String? = String("hello")
@@ -1575,7 +1575,7 @@ fail "review-payload-view-3-p03 for index write live", "cannot change `b` while 
   !v.push(String("hello"))
   for i, b in !v
     s = ?b[1..]
-    !b.add(" and more and more and more text to realloc the buffer")
+    !b.append(" and more and more and more text to realloc the buffer")
     print(s, i)
 
 fail "review-payload-view-4-e03 call live reassign", "cannot reassign `e` while a write view of it is still in use"

@@ -510,7 +510,7 @@ test "discard write call", "2"
     !v.push(i)
   _ = !v.pop()
   _ = (!v).pop()
-  _ = !v.remove(0)
+  _ = !v.remove_at(0)
   print(v.len)
 
 fail "dot chain needs deeper line", "4:1: variant `.abs(...)` needs a known enum type; annotate the binding"
@@ -3910,7 +3910,7 @@ test "catch block handler", "-1"
     n
 
   v = check(-5) catch |e|
-    -1 if e == E.bad else -2
+    -1 if e matches E.bad else -2
   print(v)
 
 test "catch handler parenthesized", "1 2 true true"
@@ -3929,10 +3929,10 @@ test "catch handler parenthesized", "1 2 true true"
     check(n)!
     true
 
-  a = check(-1) catch |e| (1 if e == E.bad else 2)
-  b = check(0) catch |e| (1 if e == E.bad else 2)
-  c = valid(-1) catch |e| (e == E.bad)
-  d = valid(0) catch |e| (e == E.bad or e == E.worse)
+  a = check(-1) catch |e| (1 if e matches E.bad else 2)
+  b = check(0) catch |e| (1 if e matches E.bad else 2)
+  c = valid(-1) catch |e| (e matches E.bad)
+  d = valid(0) catch |e| (e matches E.bad or e matches E.worse)
   print(a, b, c, d)
 
 fail "catch handler ternary unparenthesized", "10:30: use of unbound name `e`"

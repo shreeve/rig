@@ -12,7 +12,7 @@ use std.os
 
 sub show(path: ?String)!
   if file.stat(path)! as s
-    print(path, s.kind, s.link, s.size)
+    print(path, s.kind, s.is_link, s.size)
   else
     print(path, "none")
 
@@ -21,7 +21,7 @@ sub main()!
     show(p)!
   if file.read_dir("d")! as es
     for e in es
-      print(" ", e.name, e.kind, e.link)
+      print(" ", e.name, e.kind, e.is_link)
   _ = file.read_dir("d/a.txt") catch |e|
     print(e)
     none
@@ -67,16 +67,16 @@ sub main()!
   if file.read_dir("many")! as es
     names = String()
     for e in es
-      !names.add(e.name)
-      if e.link
-        !names.add("@")
-      !names.add(" ")
+      !names.append(e.name)
+      if e.is_link
+        !names.append("@")
+      !names.append(" ")
     print(es.len, names)
   deep = String("deep")
   for _ in 0..12
-    !deep.add("/")
+    !deep.append("/")
     for _ in 0..50
-      !deep.add("x")
+      !deep.append("x")
   f = String(deep, "/f.txt")
   print(deep.len > 512, file.exists(deep)!, file.exists(f)!)
   file.write(f, "long")!
@@ -122,7 +122,7 @@ d/missing none
   old.txt .file false
   sub .directory false
   sublink .directory true
-file.Error.not_directory
+file.Error.not_directory(path: "d/a.txt")
 true
 true none
 true true true

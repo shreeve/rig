@@ -160,12 +160,12 @@ fail "sb-r retlocal", "cannot return a view of `a`, which belongs to this functi
 fail "sb-r same2", "cannot change `w` while a read view of it is still in use"
   a = [1, 2, 3, 4]
   w = !a[..]
-  !w[..2].copy(?w[2..])
+  !w[..2].copy_from(?w[2..])
   print(a)
 
 fail "sb-r same4", "cannot change `a` while a read view of it is still in use"
   a = [1, 2, 3, 4]
-  !a.copy(?a[..])
+  !a.copy_from(?a[..])
   print(a)
 
 test "sb-r temp", "[1, 5]"
@@ -282,7 +282,7 @@ test "sbv-q", '''
   print(s[6..], s[..5], a.len)
   b = [0, 0, 0]
   !b[1..].fill(7)
-  !b[..1].copy([9])
+  !b[..1].copy_from([9])
   print(b)
 
 fail "sc2-p", "`x` is assigned but never read; use it, or discard the value with `_ = ...`"
@@ -470,7 +470,7 @@ fail "seam3-holder-stack", "cannot change `v` while a read view of it is still i
 fail "seam3-holder-text", "cannot change `t` while a read view of it is still in use"
   t = String("abc")
   b = ^?t
-  !t.add("d")
+  !t.append("d")
   print(b)
 
 fail "seam3-review1-a01 box ret param", "cannot change `v` while a read view of it is still in use"
@@ -617,7 +617,7 @@ fail "seam3-review1-e12 gen vec cell string base", "`keep[?String]` cannot use `
     *Cell(<xs)
 
   t = String("hello")
-  !t.add(" world, a long text that lives on the heap")
+  !t.append(" world, a long text that lives on the heap")
   c = keep(?t[..])
   <t
   old = (!c).swap(List())
@@ -630,7 +630,7 @@ fail "seam3-review1-e13 gen vec closure string base", "8:5: `mk[?String]` cannot
     *|<xs| print(xs[0])
 
   t = String("hello")
-  !t.add(" world, a long text that lives on the heap")
+  !t.append(" world, a long text that lives on the heap")
   f = mk(?t[..])
   <t
   f()
@@ -1063,7 +1063,7 @@ test "seams-strategy-tasks", '''
     out = String("tasks: ", tasks.len, "\n")
     for t in tasks
       mark = "x" if t.done else " "
-      !out.add("[", mark, "] ", t.name, " (p", t.priority, ")\n")
+      !out.append("[", mark, "] ", t.name, " (p", t.priority, ")\n")
     out
 
   board: List[Job] = List()
@@ -1096,7 +1096,7 @@ test "seams-strategy-tasks box", '''
     out = String("tasks: ", tasks.len, "\n")
     for t in ?tasks
       mark = "x" if t.done else " "
-      !out.add("[", mark, "] ", t.name, " (p", t.priority, ")\n")
+      !out.append("[", mark, "] ", t.name, " (p", t.priority, ")\n")
     out
 
   board: List[^Job] = List()

@@ -117,7 +117,7 @@ use std.time
 fun big() -> String
   s = String()
   for _ in 0..100000
-    !s.add("0123456789")
+    !s.append("0123456789")
   <s
 
 sub main()!
@@ -134,7 +134,7 @@ use std.time
 fun big() -> String
   s = String()
   for _ in 0..100000
-    !s.add("0123456789")
+    !s.append("0123456789")
   <s
 
 sub work()!
@@ -177,7 +177,7 @@ use std.time
 fun big() -> String
   s = String()
   for _ in 0..100000
-    !s.add("0123456789")
+    !s.append("0123456789")
   <s
 
 sub put(data: ?String)!
@@ -248,7 +248,7 @@ sub reader()!
   if file.open("reg")! as f
     time.sleep(ms: 100)!
     s = String()
-    !s.add("twelve bytes")
+    !s.append("twelve bytes")
     time.within(ms: 20, |!f, !s| rd(!f, !s)!) catch |e|
       print("stopped:", e)
     print("kept:", s)

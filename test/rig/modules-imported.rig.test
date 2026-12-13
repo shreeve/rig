@@ -972,7 +972,7 @@ fail "imported write call short form", "12:6: `!` makes a write view of `b` and 
       pub items: List[T]
 
       pub fun take(!@) -> T
-        !@items.remove(0)
+        !@items.remove_at(0)
 
 test "imported enum's optional payload field", "0 2"
   # The fields of another module's variant hold types of that module's

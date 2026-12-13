@@ -49,8 +49,8 @@ test "text chars conformance", "766 tests, 0 failed", release: true
     starts = List[Int]()
     at = 0
     for c in s.chars()
-      !got.add(" ") if got.len > 0
-      !got.add(c.len)
+      !got.append(" ") if got.len > 0
+      !got.append(c.len)
       !starts.push(at)
       at += c.len
     if got != want
@@ -854,27 +854,14 @@ test "text chars table", "3238430853"
 
   # Appends `c` to `t` in UTF-8.
   sub push_rune(t: !String, c: Int)
-    if c < 0x80
-      !t.push(U8(c))
-    else if c < 0x800
-      !t.push(U8(0xC0 + c / 64))
-      !t.push(U8(0x80 + c % 64))
-    else if c < 0x10000
-      !t.push(U8(0xE0 + c / 4096))
-      !t.push(U8(0x80 + c / 64 % 64))
-      !t.push(U8(0x80 + c % 64))
-    else
-      !t.push(U8(0xF0 + c / 262144))
-      !t.push(U8(0x80 + c / 4096 % 64))
-      !t.push(U8(0x80 + c / 64 % 64))
-      !t.push(U8(0x80 + c % 64))
+    !t.append_rune(c)
 
   # The chars of `before`, `c`, and `after`, written in `t`.
   fun count(t: !String, before: ?String, c: Int, after: ?String) -> Int
     !t.clear()
-    !t.add(before)
+    !t.append(before)
     push_rune(!t, c)
-    !t.add(after)
+    !t.append(after)
     ?t[..].char_count()
 
   t = String()
@@ -912,20 +899,7 @@ test "unicode widths table", release: true, '''
 
   # Appends `c` to `t` in UTF-8.
   sub push_rune(t: !String, c: Int)
-    if c < 0x80
-      !t.push(U8(c))
-    else if c < 0x800
-      !t.push(U8(0xC0 + c / 64))
-      !t.push(U8(0x80 + c % 64))
-    else if c < 0x10000
-      !t.push(U8(0xE0 + c / 4096))
-      !t.push(U8(0x80 + c / 64 % 64))
-      !t.push(U8(0x80 + c % 64))
-    else
-      !t.push(U8(0xF0 + c / 262144))
-      !t.push(U8(0x80 + c / 4096 % 64))
-      !t.push(U8(0x80 + c / 64 % 64))
-      !t.push(U8(0x80 + c % 64))
+    !t.append_rune(c)
 
   t = String()
   counts = [0, 0, 0]
@@ -935,12 +909,12 @@ test "unicode widths table", release: true, '''
     w = unicode.width(c)
     counts[w] += 1
     !t.clear()
-    !t.add("a")
+    !t.append("a")
     push_rune(!t, c)
     after = text.char_width(?t[..])
     !t.clear()
     push_rune(!t, c)
-    !t.add("\u{fe0f}")
+    !t.append("\u{fe0f}")
     before = text.char_width(?t[..])
     h = (h * 31 + w + 3 * after + 9 * before) % 4294967296
   print(counts[0], counts[1], counts[2])

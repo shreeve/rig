@@ -745,7 +745,7 @@ test "chan of an object with a niche", seeds: 20, "1 2 3 4 done"
   loop
     got = next_or_none(!o)
     r = <got ?? break
-    !slots.add(`{r.slot} `)
+    !slots.append(`{r.slot} `)
   >t!
   print(`{slots}done`)
 
@@ -769,7 +769,7 @@ test "chan of a box", seeds: 20, "1 2 3 done"
     got = (!o).recv() catch none
     b = <got ?? break
     r = <b
-    !slots.add(`{r.slot} `)
+    !slots.append(`{r.slot} `)
   >t!
   print(`{slots}done`)
 

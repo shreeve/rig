@@ -74,14 +74,16 @@ journey](docs/learn/01-sigils.md) teaches them.
 ## Status
 
 Rig is young, and its language still changes. The latest release is
-`v0.6.0` ([its summary](docs/releases/v0.6.0.md)). `^T`, `List`,
+`v0.7.0` ([its summary](docs/releases/v0.7.0.md)). `^T`, `List`,
 `String`, and `obj` are the spellings since 0.3 of `Box`, `Vec`, `Text`,
 and `struct`, which `v0.2.9` used;
 [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md) migrates 0.2 programs,
 `tools/migrate-0.3.py` first, 0.3.0 programs to 0.4.0, and 0.4
 programs to 0.5.0, with `tools/migrate-0.5.py`.
 [docs/MIGRATING-0.6.md](docs/MIGRATING-0.6.md) migrates 0.5 programs to
-0.6.0, with `tools/migrate-0.6.py`.
+0.6.0, with `tools/migrate-0.6.py`, and
+[docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md) migrates 0.6 programs to
+0.7.0, with `tools/migrate-0.7.py`.
 
 Built and tested: the language, its ownership checker, generics, APIs
 and API objects, compile-time functions, closures, modules, C

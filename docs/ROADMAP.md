@@ -18,8 +18,10 @@ change, so that a program migrates once for each:
 - **0.6, names: done** (2026-12-10). std's names have their 1.0
   spelling, and std's prelude declares methods of built-in types
   ([release notes](releases/v0.6.0.md), [MIGRATING-0.6](MIGRATING-0.6.md)).
-- **0.7, syntax: next.** The planned syntax changes, such as options
-  by name (under "Language" below).
+- **0.7, syntax and errors: done** (2026-12-13)
+  ([release notes](releases/v0.7.0.md), [MIGRATING-0.7](MIGRATING-0.7.md)).
+  Syntax changes still planned, such as options by name, are under
+  "Language" below.
 - **0.8, std.** std's remaining names and shapes.
 - **0.9, freeze.** No change to the language or std but fixes.
 - **1.0.** The freeze, tagged. Only additions and speed after it.
@@ -39,7 +41,7 @@ change, so that a program migrates once for each:
 - **A read view of a branch**: `?(a if c else b)` makes a read view of whichever name the branch picks, with no copy; today each branch gets its own, `?a if c else ?b` (CORE §3, pending example).
 - **A `for` over a made List of owners**: `for x in names()` walks the List a call makes and drops it after the loop, as a `for` over plain elements does; today the List is bound to a name first (CORE §3, pending example).
 - **Tables, next** (`Table[T, n]` and `Slot[n]` are built, SPEC "Table"): a `Span` that std mints, covering a run of slots (`start`, `count`) with no test per element; then `program.files` as a table (an eager table of an owning `File`, for Trig); and, only if catching an id from another table at compile time is ever worth it, generative brands (`Table[T, B]`, `Id[B]`, a scope whose brand is fresh), which need rank-2 scopes and erased parameters. `pop`, `clear`, and `keep` (a `clear` restores every touched slot to `T()`).
-- **std's I/O sets in its signatures**: `file.Error` and `net.Error` exist (`std.file`, `std.net`), but std's I/O functions and its other fallible ones (`text.parse_int -> Int!`, `std.io`) still fail with any error, so a caller cannot match their members, and a function that declares a set cannot pass their failures on with `!` rather than catch them ([SPEC §13](../SPEC.md#declared-sets-and-fields)). Declaring them in the signatures waits for the owner's names for the rest.
+- **std's I/O sets in its signatures**: `file.Error` and `net.Error` exist (`std.file`, `std.net`), but std's I/O functions and its other fallible ones (`std.io`) still fail with any error, so a caller cannot match their members, and a function that declares a set cannot pass their failures on with `!` rather than catch them ([SPEC §13](../SPEC.md#declared-sets-and-fields)). Declaring them in the signatures waits for the owner's names for the rest.
 - **Per-server `http.serve` limits**: arguments to `http.serve` that set the header, body, and timeout limits for one server; the environment sets them for the whole process today ([STD, std.http](STD.md#stdhttp)).
 - **Constant tables**: module constants built from constructors of plain types, for Trig's diagnostics catalog.
 - **`none =>` in a `match` of a poll**: `match task.poll(...)` with `none =>` beside the arms' variants, the surface the owner approved for `task.poll(...)` (built, its value taken out with `if ... as r` today; records/2026-11/revamp-compiler/panel-select-designer.md), which needs `match` to take an optional subject (SPEC "Channels", pending example).

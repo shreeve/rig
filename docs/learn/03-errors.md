@@ -67,10 +67,9 @@ The parser's first step finds a line's key, the text before its `=`.
 A line without one has no key:
 
 ```rig
-use std.text
-
 fun key_of(line: ?String) -> (?String)? from line
-  (text.cut(line, "=")?.before).trim()
+  key, _ = line.split_once("=")?
+  key.trim()
 
 sub show_key(line: ?String)
   k = key_of(line) ?? return
@@ -93,8 +92,9 @@ name is set
 key: debug
 ```
 
-`text.cut` splits a text around its first `=` and returns `none` when
-there is no `=`. The `?` after the call passes that `none` up:
+`line.split_once("=")` gives the parts of a text before and after its
+first `=`, two results, or `none` when there is no `=`. The `?` after
+the call passes that `none` up:
 `key_of` returns `none` at once, and otherwise goes on with the value.
 `(?String)? from line` is an optional view of `line`, as
 [journey 02](02-ownership.md) showed.
@@ -118,16 +118,14 @@ A missing key is not always fine. In a config file, a line that says
 That is a failure, not an absence:
 
 ```rig
-use std.text
-
 error Config
   missing
   empty_key
 
 fun value_of(line: ?String) -> Int!
-  c = text.cut(line, "=") ?? return Config.missing
-  return Config.empty_key if c.before.trim().len == 0
-  text.parse_int(c.after.trim())!
+  before, after = line.split_once("=") ?? return Config.missing
+  return Config.empty_key if before.trim().len == 0
+  Int.parse(after.trim())!
 
 sub main()
   print(value_of("port = 8080")!)
@@ -148,7 +146,7 @@ an `Int` or fails with an error.
 
 A function fails by returning an error, and `?? return
 Config.missing` turns an absence into one. The `!` after
-`text.parse_int` passes its failure up as it is: `ParseError.invalid`,
+`Int.parse` passes its failure up as it is: `ParseError.invalid`,
 from `std.text`'s own set. An error prints as its set and its name.
 
 Every call to a fallible function says what happens to the failure.
@@ -159,7 +157,7 @@ compile:
 use std.text
 
 sub main()
-  n = text.parse_int("8080")
+  n = Int.parse("8080")
   print(n)
 ```
 
@@ -177,23 +175,21 @@ things: `return` with an error, and `!` after a call.
 handler sees the error, and a `match` tells the errors apart:
 
 ```rig
-use std.text
-
 error Config
   missing
   empty_key
 
 fun value_of(line: ?String) -> Int!
-  c = text.cut(line, "=") ?? return Config.missing
-  return Config.empty_key if c.before.trim().len == 0
-  text.parse_int(c.after.trim())!
+  before, after = line.split_once("=") ?? return Config.missing
+  return Config.empty_key if before.trim().len == 0
+  Int.parse(after.trim())!
 
 fun explain(line: ?String) -> ?String
   n = value_of(line) catch |e|
     match e
       .missing => return "no `=`"
       .empty_key => return "no key"
-      text.ParseError.invalid => return "not a number"
+      ParseError.invalid => return "not a number"
       _ => return "something else"
   "ok" if n >= 0 else "negative"
 
@@ -215,8 +211,8 @@ arm of its `match` returns, so `n` is bound only when the call
 succeeded.
 
 A bare `.missing` in an arm means the member of the one error set that
-has it, here `Config`, and another module's is named through it,
-`text.ParseError.invalid`. An error belongs to its set, so
+has it, here `Config`, and another set's is named through its set,
+`ParseError.invalid`, the prelude's, which `Int.parse` fails with. An error belongs to its set, so
 `Config.missing` and another set's `missing` are different errors.
 
 The `_` arm is required here. `value_of` is declared `-> Int!`, which
@@ -249,17 +245,15 @@ A function may name the set it fails with, `-> Int!Config`. Then the
 handler knows every error it can see:
 
 ```rig
-use std.text
-
 error Config
   missing
   empty_key
   not_a_number
 
 fun value_of(line: ?String) -> Int!Config
-  c = text.cut(line, "=") ?? return Config.missing
-  return Config.empty_key if c.before.trim().len == 0
-  text.parse_int(c.after.trim()) catch return Config.not_a_number
+  before, after = line.split_once("=") ?? return Config.missing
+  return Config.empty_key if before.trim().len == 0
+  Int.parse(after.trim()) catch return Config.not_a_number
 
 fun explain(line: ?String) -> ?String
   _ = value_of(line) catch |e|
@@ -286,23 +280,21 @@ has the type `Config`, so a `match` that names its three members is
 complete and needs no `_`. Add a member to `Config`, and every `match`
 that misses it stops compiling.
 
-The set is a promise. `text.parse_int` may fail with any error, which
-`!` cannot pass into `Config`, so the `catch` turns it into a member.
-Written with `!`, it is rejected:
+The set is a promise. `Int.parse` fails with the prelude's
+`ParseError`, which `!` cannot pass into `Config`, so the `catch` turns
+it into a member. Written with `!`, it is rejected:
 
 ```rig reject
-use std.text
-
 error Config
   missing
 
 fun value_of(line: ?String) -> Int!Config
-  c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim())!
+  _, after = line.split_once("=") ?? return Config.missing
+  Int.parse(after.trim())!
 ```
 
 ```error
-`text.parse_int` may fail with any error, and `value_of` declares `Int!Config`: catch it, or declare `-> Int!`
+`Int.parse` may fail with `ParseError`, which `Config`, the error set `value_of` declares, does not hold
 ```
 
 A function that calls into several sets names their union.
@@ -310,8 +302,6 @@ A function that calls into several sets names their union.
 holds every member of both:
 
 ```rig
-use std.text
-
 error Config
   missing
   not_a_number
@@ -322,8 +312,8 @@ error Limit
 error LoadError = Config | Limit
 
 fun value_of(line: ?String) -> Int!Config
-  c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim()) catch return Config.not_a_number
+  _, after = line.split_once("=") ?? return Config.missing
+  Int.parse(after.trim()) catch return Config.not_a_number
 
 fun load(lines: []?String) -> Int!LoadError
   return Limit.too_many(count: lines.len) if lines.len > 3
@@ -371,16 +361,14 @@ An error can say which line failed. A member may carry fields, as an
 enum's variant does:
 
 ```rig
-use std.text
-
 error Config
   missing(line: Int)
   not_a_number(line: Int, found: String)
 
 fun value_of(n: Int, line: ?String) -> Int!Config
-  c = text.cut(line, "=") ?? return Config.missing(line: n)
-  v = c.after.trim()
-  text.parse_int(v) catch return Config.not_a_number(line: n, found: String(v))
+  _, after = line.split_once("=") ?? return Config.missing(line: n)
+  v = after.trim()
+  Int.parse(v) catch return Config.not_a_number(line: n, found: String(v))
 
 sub main()
   lines = ["port = 80", "debug", "workers = four"]
@@ -395,7 +383,7 @@ sub main()
     match e
       .missing(line) => print("  line", line, "has no `=`")
       .not_a_number(:line, :found) => print("  line", line, "has", found)
-  print(bad[0] == Config.missing)
+  print(bad[0] matches Config.missing)
 ```
 
 ```output
@@ -446,17 +434,15 @@ A config line has two parts worth keeping. A function can give both at
 once, and fail as a whole:
 
 ```rig
-use std.text
-
 error Config
   missing
   empty_key
 
 fun setting(line: ?String) -> (?String, Int)! from line
-  c = text.cut(line, "=") ?? return Config.missing
-  key = c.before.trim()
+  before, after = line.split_once("=") ?? return Config.missing
+  key = before.trim()
   return Config.empty_key if key.len == 0
-  return key, text.parse_int(c.after.trim())!
+  return key, Int.parse(after.trim())!
 
 sub main()
   count = 0
@@ -488,14 +474,12 @@ when a scope ends, however it ends. `errdefer` runs only when the
 function fails:
 
 ```rig
-use std.text
-
 error Config
   missing
 
 fun value_of(line: ?String) -> Int!
-  c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim())!
+  _, after = line.split_once("=") ?? return Config.missing
+  Int.parse(after.trim())!
 
 fun load(lines: []?String) -> Int!
   print("open")
@@ -536,14 +520,12 @@ A failure that nobody handles reaches `main`. `main` may pass it on
 with `!` too, and then the program ends:
 
 ```rig
-use std.text
-
 error Config
   missing
 
 fun value_of(line: ?String) -> Int!
-  c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim())!
+  _, after = line.split_once("=") ?? return Config.missing
+  Int.parse(after.trim())!
 
 sub main()
   defer print("main ends")
@@ -559,8 +541,8 @@ main ends
 
 ```stderr exit=1
 error: Config.missing
-  main.rig:7:30 in value_of
-  main.rig:13:9 in main
+  main.rig:5:38 in value_of
+  main.rig:11:9 in main
 ```
 
 The second call's failure leaves `main` through `!`. Its `defer` runs
@@ -618,19 +600,17 @@ The marks combine, and a type reads left to right. Here a lookup may
 fail on a bad line, and may also find nothing:
 
 ```rig
-use std.text
-
 error Config
   missing
 
 fun value_of(line: ?String) -> Int!
-  c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim())!
+  _, after = line.split_once("=") ?? return Config.missing
+  Int.parse(after.trim())!
 
 fun port(lines: []?String) -> Int?!
   for line in lines
-    c = text.cut(line, "=") ?? continue
-    return value_of(line)! if c.before.trim() == "port"
+    before, _ = line.split_once("=") ?? continue
+    return value_of(line)! if before.trim() == "port"
   none
 
 sub main()

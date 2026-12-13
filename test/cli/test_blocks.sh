@@ -124,7 +124,7 @@ test "parse reads text"
   parse("abc")! == 3
 
 test "parse rejects empty text"
-  _ = parse("") catch |e| return e == Parse.empty
+  _ = parse("") catch |e| return e matches Parse.empty
   false
 
 test "sum is wrong on purpose"
@@ -144,11 +144,11 @@ test "an early return false"
   print("not here")
 
 test "no error comes"
-  _ = parse("ab") catch |e| return e == Parse.empty
+  _ = parse("ab") catch |e| return e matches Parse.empty
   false
 
 test "another error comes"
-  _ = parse("abcdef") catch |e| return e == Parse.empty
+  _ = parse("abcdef") catch |e| return e matches Parse.empty
   false
 
 test "a failing bang"
@@ -156,7 +156,7 @@ test "a failing bang"
 EOF
 rig test bool.rig >out.txt 2>&1; rc=$?
 expect_rc $rc 1 "a run a test gave false in"
-expect_eq "$(cat out.txt)" $'ok    test "sum adds the elements"\nok    test "a list grows and shrinks"\nok    test "parse reads text"\nok    test "parse rejects empty text"\nFAIL  test "sum is wrong on purpose": sum([1, 2, 3]) == 7 is false\n9\nok    test "prints and passes"\nok    test "make sure move works"\nFAIL  test "an early return false": return false if n > 2\nFAIL  test "no error comes": reached false on line 52\nFAIL  test "another error comes": e == Parse.empty is false\nFAIL  test "a failing bang": Parse.long\n  bool.rig:13:3 in parse\n  bool.rig:59:3 in test "a failing bang"\n6 passed, 5 failed\nseed 1: `rig test --seed=1` runs these tests the same way again' "Bool report"
+expect_eq "$(cat out.txt)" $'ok    test "sum adds the elements"\nok    test "a list grows and shrinks"\nok    test "parse reads text"\nok    test "parse rejects empty text"\nFAIL  test "sum is wrong on purpose": sum([1, 2, 3]) == 7 is false\n9\nok    test "prints and passes"\nok    test "make sure move works"\nFAIL  test "an early return false": return false if n > 2\nFAIL  test "no error comes": reached false on line 52\nFAIL  test "another error comes": e matches Parse.empty is false\nFAIL  test "a failing bang": Parse.long\n  bool.rig:13:3 in parse\n  bool.rig:59:3 in test "a failing bang"\n6 passed, 5 failed\nseed 1: `rig test --seed=1` runs these tests the same way again' "Bool report"
 
 # A test that fails with fields shows them, and drops them before the
 # next test's leak check.

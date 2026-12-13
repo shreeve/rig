@@ -49,7 +49,7 @@ bytes.
 | Word | Means | Spelled | Cost |
 |---|---|---|---|
 | `len` | how many elements a container stores: bytes for a String, elements for a List | a field: `s.len`, `v.len`; of one rune, the bytes or units it encodes to, `utf8.len(r)`, `utf16.len(r)` | stored, instant |
-| `size` | how much space one thing takes, in its module's unit | `d.size`, `utf8.rune_size(s, i)` | instant |
+| `size` | how much space one thing takes, in its module's unit | `d.size`, `utf8.rune_at(s, i).len` | instant |
 | `count` | found by scanning; always names its unit | a call: `utf8.rune_count(s)`, `utf16.unit_count(s)`, `s.char_count()` | scans the text |
 
 A field is known; a call does work. So bytes, which a string stores, are
@@ -96,13 +96,14 @@ There is no module-level `unit_index(s, bytes)`; the one-off form is
 ## Bytes: the default
 
 Every string operation works on bytes unless its name says otherwise:
-`s.len`, `s[i]` (a `U8`), `s[a..b]`, `for b in s`, and
-`s.read[U32, .little](../i)`. They are what parsers, protocols, and
-std.json need, they cost a bounds check and no more, and a `?String`
-does not promise valid UTF-8, so a byte is the one unit that always
-means what it says. A byte slice can cut through a rune or a char; when
+`s.len`, `s[i]` (a `U8`), `s[a..b]`, and `s.read[U32, .little](../i)`,
+and text goes where a `[]U8` argument goes, to walk its bytes. They are
+what parsers, protocols, and std.json need, and a byte is the one unit
+that always means what it says. Text is UTF-8 (0.7 rejects what would
+put other bytes in it, but in `raw`), so a slice whose start or end
+falls inside a rune panics; one can still cut through a char, and when
 that is not what you mean, use the char tools below, which say "char" in
-their names.
+their names. A `for` walks no text: it names `chars()` or `runes()`.
 
 ```rig
 sub main()
@@ -197,9 +198,9 @@ use std.utf8
 sub main()
   s = "h\u{e9}"
   d = utf8.rune_at(s, 1)
-  print(d.rune, d.size)
+  print(d.rune, d.len)
   b = utf8.rune_before(s, s.len)
-  print(b.rune, b.size)
+  print(b.rune, b.len)
 ```
 
 ```output

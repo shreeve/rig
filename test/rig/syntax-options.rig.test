@@ -9,7 +9,7 @@ test "options by name, in any order, after the required values", "5437 5433 5462
 
   print(connect("db", 5432, timeout: 5), connect("db", 5432, retry: false, timeout: 1), connect(port: 5432, host: "db"))
 
-fail "an option by position, at each kind of call", "16:19: `by` has a default, so it is an option, given by name: `by: 2`", "16:28: `width` has a default, so it is an option, given by name: `width: 24`", "18:15: `n` has a default, so it is an option, given by name: `n: 3`", "18:31: `n` has a default, so it is an option, given by name: `n: 4`", "18:56: `base` has a default, so it is an option, given by name: `base: 16`", errors: 5
+fail "an option by position, at each kind of call", "16:19: `by` has a default, so it is an option, given by name: `by: 2`", "16:28: `width` has a default, so it is an option, given by name: `width: 24`", "18:15: `n` has a default, so it is an option, given by name: `n: 3`", "18:31: `n` has a default, so it is an option, given by name: `n: 4`", "18:51: `base` has a default, so it is an option, given by name: `base: 16`", errors: 5
   # A function, the first parameter too, a method, an associated
   # function through its type, and std's.
   obj Box
@@ -27,7 +27,7 @@ fail "an option by position, at each kind of call", "16:19: `by` has a default, 
   sub main()!
     print(scaled(3, 2), area(24))
     b = Box(v: 1)
-    print(b.add(3), Box.add(?b, 4), text.parse_int("ff", 16)!)
+    print(b.add(3), Box.add(?b, 4), Int.parse("ff", 16)!)
 
 fail "a duration option by position", "4:15: `timeout` has a default, so it is an option, given by name: `timeout: 0.5`", errors: 1
   sub wait_for(url: ?String, timeout: time.Duration? = none)
@@ -92,7 +92,7 @@ test "a callback may follow the options", "hi\nhi"
 
   run(times: 2, || print("hi"))
 
-fail "a function with options is not a value", "11:7: `scaled` has options, given by name, so it is not a value: write a closure that calls it", "12:12: `text.parse_int` has options, given by name, so it is not a value", "13:11: `Box.add` has options, given by name, so it is not a value", errors: 3
+fail "a function with options is not a value", "11:7: `scaled` has options, given by name, so it is not a value: write a closure that calls it", "12:12: `text.edit_distance` has options, given by name, so it is not a value", "13:11: `Box.add` has options, given by name, so it is not a value", errors: 3
   obj Box
     v: Int
 
@@ -104,7 +104,7 @@ fail "a function with options is not a value", "11:7: `scaled` has options, give
 
   sub main()
     f = scaled
-    g = text.parse_int
+    g = text.edit_distance
     h = Box.add
     print(f, g, h)
 

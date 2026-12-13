@@ -49,42 +49,42 @@ test "vec fit", '''
   # its elements and grows again as before. Empty, already fitted, small,
   # large, owning elements, and inline room, each pushed to again.
   e = List[Int]()
-  !e.fit()
+  !e.shrink_to_fit()
   print(e, e.len)
   !e.push(5)
-  !e.fit()
-  !e.fit()
+  !e.shrink_to_fit()
+  !e.shrink_to_fit()
   print(e)
   small = List[Int]()
   for i in 0..5
     !small.push(i)
-  !small.keep(3)
-  !small.fit()
+  !small.truncate(3)
+  !small.shrink_to_fit()
   print(small, small.len)
   big = List[Int]()
   for i in 0..100_000
     !big.push(i)
-  !big.fit()
+  !big.shrink_to_fit()
   !big.push(7)
   print(big.len, big[99_999], big[100_000])
   names = List[String]()
   for s in ["a", "b", "c", "d"]
     !names.push(String(s))
-  !names.keep(3)
-  !names.fit()
+  !names.truncate(3)
+  !names.shrink_to_fit()
   print(names)
   t = List[Int, inline: 4]()
   for i in 0..9
     !t.push(i)
-  !t.keep(3)
-  !t.fit()
+  !t.truncate(3)
+  !t.shrink_to_fit()
   !t.push(99)
   print(t, t.len)
   u = List[Int, inline: 4]()
   for i in 0..9
     !u.push(i)
-  !u.keep(7)
-  !u.fit()
+  !u.truncate(7)
+  !u.shrink_to_fit()
   print(u, u.len)
 
 test "vec fit gives back room", "true true true true", release: true
@@ -96,7 +96,7 @@ test "vec fit gives back room", "true true true true", release: true
   for i in 0..300_000
     !v.push(i)
   a = os.memory()
-  !v.fit()
+  !v.shrink_to_fit()
   b = os.memory()
   !v.push(1)
   e = List[Int]()
@@ -104,7 +104,7 @@ test "vec fit gives back room", "true true true true", release: true
     !e.push(i)
   !e.clear()
   c = os.memory()
-  !e.fit()
+  !e.shrink_to_fit()
   d = os.memory()
   print(a.live - b.live > 500_000, v.len == 300_001, c.live - d.live >= 80_000, e.len == 0)
 
@@ -146,8 +146,8 @@ bomb "vec insert past end", "index out of bounds"
   # `insert` takes an index from 0 to `len`; past that it panics.
 
   v: List[Int] = List()
-  !v.insert(0, 1)
-  !v.insert(2, 3)
+  !v.insert_at(0, 1)
+  !v.insert_at(2, 3)
 
 test "vec insert remove", '''
   [1, 2, 3, 5]
@@ -170,26 +170,26 @@ test "vec insert remove", '''
       print("drop", @n)
 
   v: List[Int] = List()
-  !v.insert(0, 3)
-  !v.insert(0, 1)
-  !v.insert(2, 5)
-  !v.insert(1, 2)
+  !v.insert_at(0, 3)
+  !v.insert_at(0, 1)
+  !v.insert_at(2, 5)
+  !v.insert_at(1, 2)
   print(v)
-  first = (!v).remove(0)
-  last = (!v).remove(v.len - 1)
+  first = (!v).remove_at(0)
+  last = (!v).remove_at(v.len - 1)
   print(first, last, v)
 
   bs: List[*B] = List()
   !bs.push(*B(n: 1))
-  !bs.insert(0, *B(n: 2))
+  !bs.insert_at(0, *B(n: 2))
   b = *B(n: 3)
-  !bs.insert(1, <b)
-  r = (!bs).remove(1)
+  !bs.insert_at(1, <b)
+  r = (!bs).remove_at(1)
   print("removed", r.n, bs.len)
 
   boxes: List[^B] = List()
-  !boxes.insert(0, ^B(n: 9))
-  y = (!boxes).remove(0)
+  !boxes.insert_at(0, ^B(n: 9))
+  y = (!boxes).remove_at(0)
   print("unboxed", y.n, boxes.len)
 
 test "vec swap remove", '''
@@ -423,7 +423,7 @@ bomb "vec remove empty", "index out of bounds"
   # `remove` takes an index of an element; on an empty List it panics.
 
   v: List[Int] = List()
-  print((!v).remove(0))
+  print((!v).remove_at(0))
 
 test "vec shared", "4 200 300"
   # A List shared between handles lives in a Cell: `*Cell[List[Int]]`. A

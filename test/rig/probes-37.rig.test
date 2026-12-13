@@ -476,7 +476,7 @@ fail "review258-p125 closure store then mutate", "cannot change `u` while a read
   u = String("u")
   f = |!v, ?u| slot(!v) = H(s: u)
   f()
-  !u.add("x")
+  !u.append("x")
   print(v[0].s)
 
 fail "review258-p126 store then drop source", "cannot drop `u` while a read view of it is still in use"
@@ -523,7 +523,7 @@ fail "review258-p130 summary plain", "`go` stores a view of `u` in `v`, which it
   !v.push(H(s: ?t))
   u = String("u")
   go(!v, ?u)
-  !u.add("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+  !u.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
   print(v[0].s)
 
 fail "review258-p131 summary opt", "`go` stores a view of `u` in `v`, which its caller reaches, but its signature does not keep `u`; say so: `keeps u`"
@@ -2827,7 +2827,7 @@ bomb "rvtests-w1-copy", "copy between slices of different lengths"
 
   a = [1, 2, 3]
   b = [4, 5, 6]
-  !a.copy(?b[..rt(2)])
+  !a.copy_from(?b[..rt(2)])
 
 bomb "rvtests-w1-index", "index out of bounds"
   fun rt(n: Int) -> Int

@@ -25,7 +25,7 @@ fail "review-syntax-b-2-c03 call ret write arg", "a view reached through `get(!h
   h = H(t: String("hello"))
   s = keep(?get(!h)[1..])
   for _ in 0..50
-    !h.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !h.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-c05 call ret write ok", "a view reached through `get(!h)` outlives its statement, which holds `get(!h)`, itself a view, only while it runs; bind `get(!h)` to a name first"
@@ -41,7 +41,7 @@ fail "review-syntax-b-2-c05 call ret write ok", "a view reached through `get(!h)
   h = H(t: String("hello"))
   s = keep(?get(!h)[1..])
   print(s)
-  !h.t.add("x")
+  !h.t.append("x")
   print(h.t)
 
 fail "review-syntax-b-2-c07 branch views write", "a view reached through `!x if c else !y` outlives its statement, which holds `!x if c else !y`, itself a view, only while it runs; bind `!x if c else !y` to a name first"
@@ -53,7 +53,7 @@ fail "review-syntax-b-2-c07 branch views write", "a view reached through `!x if 
   c = true
   s = keep(?(!x if c else !y)[1..])
   for _ in 0..50
-    !x.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !x.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-c08 method ret write view", "a view reached through `(!h).get()` outlives its statement, which holds `(!h).get()`, itself a view, only while it runs; bind `(!h).get()` to a name first"
@@ -69,7 +69,7 @@ fail "review-syntax-b-2-c08 method ret write view", "a view reached through `(!h
   h = H(t: String("hello"))
   s = keep(?(!h).get()[1..])
   for _ in 0..50
-    !h.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !h.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-c12 writeview moved slice", "cannot move `w` while a read view of it is still in use"
@@ -77,7 +77,7 @@ fail "review-syntax-b-2-c12 writeview moved slice", "cannot move `w` while a rea
     s
 
   sub g(w: !String)
-    !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
 
   sub f(w: !String)
     s = keep(?w[1..])
@@ -93,7 +93,7 @@ fail "review-syntax-b-2-c13 writeview view of a view slice", "cannot change `w` 
 
   sub g(w: !String)
     for _ in 0..50
-      !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
 
   sub f(w: !String)
     s = keep(?w[1..])
@@ -111,7 +111,7 @@ fail "review-syntax-b-2-c19 closure ret write slice", "cannot return a view of `
   f = |!t| keep(?t[1..])
   s = f()
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-d05 writeslice slice of slice", "cannot assign to `w[0]` while a read view of `w` is still in use"
@@ -210,7 +210,7 @@ fail "review-syntax-b-2-f02 trim writeview slice", "cannot change `w` while a re
   sub f(w: !String)
     s = ?w[1..].trim()
     for _ in 0..50
-      !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
   t = String(" hello ")
@@ -220,7 +220,7 @@ fail "review-syntax-b-2-f03 split writeview", "cannot change `w` while a read vi
   sub f(w: !String)
     it = ?w[0..].split(" ")
     for _ in 0..50
-      !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     while (!it).next() as p
       print(p)
 
@@ -233,7 +233,7 @@ test "review-syntax-b-2-f05 writeview print ok", '''
 '''
   sub f(w: !String)
     print(?w[1..].trim())
-    !w.add("!")
+    !w.append("!")
     print(w)
 
   t = String(" hello ")
@@ -241,10 +241,10 @@ test "review-syntax-b-2-f05 writeview print ok", '''
 
 fail "review-syntax-b-2-g01 for bytes writeview add", "cannot change `w` while a read view of it is still in use"
   sub f(w: !String)
-    for b in w
+    for b in w.runes()
       if b == 104
         for _ in 0..50
-          !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+          !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(b)
 
   t = String("hello")
@@ -265,7 +265,7 @@ fail "review-syntax-b-2-g02 for vec writeview push", "cannot change `w` while a 
 
 fail "review-syntax-b-2-g03 for bytes box writeview", "cannot reassign `w` while a read view of it is still in use"
   sub f(w: !^String)
-    for b in w
+    for b in w.runes()
       if b == 104
         w = ^String("x")
       print(b)
@@ -289,7 +289,7 @@ fail "review-syntax-b-2-m02 match bang bound written", "cannot change `t` while 
     .a(t) =>
       s = ?t[1..]
       for _ in 0..50
-        !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => print("b")
 
@@ -308,7 +308,7 @@ fail "review-syntax-b-2-m03 match bang readview", "cannot change `t` while a rea
   match !e
     .a(t) =>
       r = ?t
-      !t.add("x")
+      !t.append("x")
       print(r)
     .b => print("b")
 
@@ -347,7 +347,7 @@ fail "review-syntax-b-2-m05 match bang param", "cannot change `t` while a read v
       .a(t) =>
         s = keep(?t[1..])
         for _ in 0..50
-          !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+          !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
       .b => print("b")
 
@@ -408,7 +408,7 @@ fail "review-syntax-b-2-m09 match bang struct payload", "cannot change `p.t` whi
     .a(p) =>
       s = keep(?p.t[1..])
       for _ in 0..50
-        !p.t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !p.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => print("b")
 
@@ -434,7 +434,7 @@ fail "review-syntax-b-2-m11 for bang binding", "cannot change `t` while a read v
   for t in !v
     s = ?t[1..]
     for _ in 0..50
-      !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
 fail "review-syntax-b-2-m12 if bang as written", "cannot change `w` while a read view of it is still in use"
@@ -442,7 +442,7 @@ fail "review-syntax-b-2-m12 if bang as written", "cannot change `w` while a read
   if !o as w
     s = ?w[1..]
     for _ in 0..50
-      !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
 fail "review-syntax-b-2-m13 match bang box subject", "cannot change `t` while a read view of it is still in use"
@@ -455,7 +455,7 @@ fail "review-syntax-b-2-m13 match bang box subject", "cannot change `t` while a 
     .a(t) =>
       s = ?t[1..]
       for _ in 0..50
-        !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     .b => print("b")
 
@@ -489,14 +489,14 @@ fail "review-syntax-b-2-m15 match bang named payload", "cannot change `x` while 
     .a(t: x) =>
       s = ?x[1..]
       for _ in 0..50
-        !x.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        !x.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       print(s)
     _ => pass
 
 fail "review-syntax-b-2-m17 match bang arrow call", "cannot use `t` while a write view of it is still in use"
   fun grow(t: !String, s: ?String) -> ?String
     for _ in 0..50
-      !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     s
 
   enum E
@@ -568,7 +568,7 @@ fail "review-syntax-b-2-o05 write holder readview bad", "cannot change `t` while
   w = !r
   s = w.f[1..]
   for _ in 0..50
-    !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+    !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   print(s)
 
 fail "review-syntax-b-2-o06 closure read of writeview", "cannot change `w` while a read view of it is still in use"
@@ -576,7 +576,7 @@ fail "review-syntax-b-2-o06 closure read of writeview", "cannot change `w` while
     g = |?w| w[1..]
     s = g()
     for _ in 0..50
-      !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
     print(s)
 
   t = String("hello")
@@ -585,7 +585,7 @@ fail "review-syntax-b-2-o06 closure read of writeview", "cannot change `w` while
 fail "review-syntax-b-2-o08 read of write then move", "cannot move `w` while a read view of it is still in use"
   sub g(w: !String)
     for _ in 0..50
-      !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !w.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
 
   t = String("hello")
   w = !t
@@ -603,7 +603,7 @@ fail "review-syntax-b-2-o13 callable view write capture", "cannot use `t` while 
   t = String("hello")
   g = |!t|
     for _ in 0..50
-      !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
   f(?t, g)
 
 test "review-syntax-b-2-o17 write holder shared readview field", "ello"
@@ -657,7 +657,7 @@ fail "review-syntax-b-2-v01 call ret write written", "a view reached through `ge
   h = H(t: String("hello"))
   s = keep(?get(!h)[1..])
   print(s)
-  !h.t.add("x")
+  !h.t.append("x")
   print(h.t)
 
 test "review-syntax-b-2-v02 call ret write bound", '''
@@ -677,7 +677,7 @@ test "review-syntax-b-2-v02 call ret write bound", '''
   w = get(!h)
   s = keep(?w[1..])
   print(s)
-  !h.t.add("x")
+  !h.t.append("x")
   print(h.t)
 
 fail "review-syntax-b-2-v05 if bang as escape ok", "`r` is dropped here, at the end of its scope, while a read view of it is still in use"
@@ -687,7 +687,7 @@ fail "review-syntax-b-2-v05 if bang as escape ok", "`r` is dropped here, at the 
   sub f(w: !String?)
     s: ?String = ""
     if !w as r
-      !r.add("!")
+      !r.append("!")
       s = keep(?r[1..])
     print(s)
 
@@ -701,7 +701,7 @@ fail "review-syntax-b-2-v06 if bang as escape written", "`r` is dropped here, at
   sub f(w: !String?)
     s: ?String = ""
     if !w as r
-      !r.add("!")
+      !r.append("!")
       s = keep(?r[1..])
     print(s)
 
@@ -757,7 +757,7 @@ fail "review-syntax-b-2-v11 if bang as owned escape", "`r` is dropped here, at t
   o: String? = String("hello")
   s: ?String = ""
   if !o as r
-    !r.add("!")
+    !r.append("!")
     s = keep(?r[1..])
   print(s)
 

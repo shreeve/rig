@@ -87,7 +87,7 @@ fun twice(f: ?fun(Int) -> Int!, x: Int) -> Int!
 sub main()!
   print(half.half(8)!, twice(half.half, 12)!)
   n = half.half(7) catch |e|
-    print(e, e == half.Odd.odd)
+    print(e, e matches half.Odd.odd)
     -1
   half.even(3) catch |e|
     match e

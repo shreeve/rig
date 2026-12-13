@@ -169,7 +169,7 @@ pub const CallKind = enum(u8) {
     swap,
     /// `max(a, b)`, `min(a, b)`, `clamp(x, lo, hi)` (`sema.Extreme`).
     extreme,
-    /// `String(...)`, `!t.add(...)` (`facts.StringCall`).
+    /// `String(...)`, `!t.append(...)` (`facts.StringCall`).
     string,
     /// A call through a type alias: of a number, a List, a Signal, or
     /// an object.

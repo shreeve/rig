@@ -8,18 +8,17 @@
 use std.file
 use std.os
 use std.terminal
-use std.text
 use std.time
 
 sub main()!
   args = os.args()
   data = file.read(args[1])! ?? String()
-  n = text.parse_int(args[2])!
-  cols = text.parse_int(args[3])!
-  rows = text.parse_int(args[4])!
+  n = Int.parse(args[2])!
+  cols = Int.parse(args[3])!
+  rows = Int.parse(args[4])!
   scrollback = 10000
   if args.len > 5
-    scrollback = text.parse_int(args[5])!
+    scrollback = Int.parse(args[5])!
   ns = 0
   check = U64(0)
   for i in 0..n
@@ -32,7 +31,7 @@ sub main()!
   print(ns, check)
 
 # The 64-bit FNV-1a hash of `s`.
-fun fnv(s: ?String) -> U64
+fun fnv(s: []U8) -> U64
   h = U64(0xcbf29ce484222325)
   for b in s
     h = (h ^ U64(b)) *% 0x100000001b3

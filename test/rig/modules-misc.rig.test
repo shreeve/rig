@@ -1038,7 +1038,7 @@ test "error constants and aliases", '''
   sub main()
     print(lib.DEF, take(lib.DEF), H(), g())
     x = lib.fail(0) catch |e|
-      print(e == lib.DEF, e == L.full, e == lib.D.full, e == L.empty)
+      print(e == lib.DEF, e matches L.full, e matches lib.D.full, e matches L.empty)
       match e
         L.empty => 1
         lib.D.full => 2
@@ -1109,7 +1109,7 @@ fail "error name in two modules", "9:8: error sets `io.IoError` and `lex.LexErro
       match e
         .eof => 1
         _ => 2
-    b = io.read(0) catch |e| (1 if e == io.IoError.eof else 2)
+    b = io.read(0) catch |e| (1 if e matches io.IoError.eof else 2)
     print(a, b)
 
   file "io.rig"
@@ -1141,7 +1141,7 @@ test "error name private sets", '''
     return Net.timeout
 
   sub main()
-    x = g() catch |e| (1 if e == .timeout else 2)
+    x = g() catch |e| (1 if e matches .timeout else 2)
     y = a.f(0) catch |e|
       print(e)
       match e
@@ -1190,13 +1190,13 @@ test "error sets per module", '''
     for n in -1..4
       print(n, describe(n))
     a = parse.parse(0) catch |e|
-      print(e, e == io.IoError.eof, e == parse.ParseError.eof)
+      print(e, e matches io.IoError.eof, e matches parse.ParseError.eof)
       0
     b = parse.parse(1) catch |e|
-      print(e, e == io.IoError.eof, e == parse.ParseError.eof)
+      print(e, e matches io.IoError.eof, e matches parse.ParseError.eof)
       0
     c = parse.parse(2) catch |e|
-      print(e, e == io.IoError.eof, e == parse.ParseError.eof)
+      print(e, e matches io.IoError.eof, e matches parse.ParseError.eof)
       0
     print(a + b + c, io.kind(), io.kind(e: io.IoError.eof))
 

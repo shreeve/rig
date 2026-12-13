@@ -1786,7 +1786,7 @@ instead of re-deriving it by name:
 | `instanceOf(node)` | for a bracket list of compile-time arguments: the generic type's instance (`List[Int]`), or a function's arguments |
 | `get(.ct_calls, node)` | for a compile-time call, `(ct_call cap 8)`: the value the checker computed and its type (`cteval.Result`), none in a compile-time function's body ([Compile-time functions](#compile-time-functions)) |
 | `calleeOf(call)`, `ctArgsOf(call)` | a call's callee without its bracket list (`f` for `f[3](x)`, `Wrap` for `Wrap[Int](v: 3)`), and its compile-time arguments |
-| `elemCallOf(callee)` | for a call of a built-in element method (`!dst.copy(src)`, `!s.fill(v)`, `!s.swap(i, j)`, `b.read[T, e](at)`, `!b.write[T, e](at, v)`): which one, and for `read` and `write` the number type `T` (or vector of numbers); the bracket list is recorded as compile-time arguments (`instanceOf`). Also a number's own (`x.abs()`, `f.floor()`, `n.pow(k)`, whose `num` is `n`'s type and `elem` `k`'s), the methods of an integer's bits (`x.not()`, `x.count_ones()`) and of a vector (`Simd[T, n].splat(x)`, `m.bits()`, `m.select(a, b)`, ...), and the functions of a number type or a plain enum (`I32.wrap(x)`, `Status.from_int(n)`, `Color.from_text(word)`) |
+| `elemCallOf(callee)` | for a call of a built-in element method (`!dst.copy_from(src)`, `!s.fill(v)`, `!s.swap(i, j)`, `b.read[T, e](at)`, `!b.write[T, e](at, v)`): which one, and for `read` and `write` the number type `T` (or vector of numbers); the bracket list is recorded as compile-time arguments (`instanceOf`). Also a number's own (`x.abs()`, `f.floor()`, `n.pow(k)`, whose `num` is `n`'s type and `elem` `k`'s), the methods of an integer's bits (`x.not()`, `x.count_ones()`) and of a vector (`Simd[T, n].splat(x)`, `m.bits()`, `m.select(a, b)`, ...), and the functions of a number type or a plain enum (`I32.wrap(x)`, `Status.from_int(n)`, `Color.from_text(word)`) |
 | `builtinCallOf(callee)` | for a call of a built-in type's method that emit lowers on its own (`sema.BuiltinCall`): `x.is_empty()` of a built-in length, a Cell-held List's `push`, `pop`, `clear`, `keep`, and `get`, a task set's `wait_first`, `get` of an array, a slice, or a `?String`, and a Cell's `set`, `swap`, `compare_swap`, `add`, and `sub`, recorded where typecheck resolves each, so emit matches no method name |
 | `builtinOf(call)` | for a call of a built-in function, not hidden by a declaration, which one it names (`sema.Builtin`): `print`, `warn`, a conversion to a number type named by its built-in name (`I32(x)`), or `swap`, with whether it exchanges two places or puts a value in one (`sema.SwapCall`, by `sema.swapsTwoPlaces`; `swapCallOf`). Decided where typecheck checks the call, and read by storage, the ownership checker, the oracle, and emit, so no later pass asks a callee's text |
 | `splatOf(node)` | for a scalar operand of a lane-wise operator or of `select`: the vector type it stands for, every lane its value; emit writes it `@as(V, @splat(x))` ([Vectors](#vectors)) |
@@ -1807,7 +1807,7 @@ instead of re-deriving it by name:
 | `readsInPlace(node)` | whether a branch of a read branching value is a place (`a` in `print(a if c else b)`): emit reads it where it is, never moving it out |
 | `useOf(node)` | for a name, or a value that yields one of its parts: whether its context reads, takes, or views it (`Use`); emit moves a name at a tail of the value out of its binding only where it is taken |
 | `headerOf(header)`, `heldBaseOf(header)` | how a `for`, `match`, or `as` has a bare subject that is not plain data (`Header`): `viewed` (a place, read as `?p`), `taken` (a value made there, as `<e`), or `held` (a part of a made value, whose made value `heldBaseOf` gives); `takesSubject(match)` is `taken` |
-| `stringCallOf(node)` | for a `String(...)` call, or the callee of `!t.add(...)` or `!t.clear()`: which built-in String operation it is (`push[T, e](v)` is `push_int`, whose integer type `stringNumOf(callee)` gives; `push(v, keep: k)` is `push_keep`, whose vector or integer type it gives, emitted as `pushKeep(T, v, k, e)`; `reserve(n)` is `reserve`). `new` and `add` format their arguments as `print` does, so the ownership checker walks them as `print`'s (read, kept by nothing) and emit writes them in the tuple of pieces `rig.String.of` and `add` take; `?t` of a String viewed as a `?String` is a `viewOf` `text`, walked as `?t[..]` |
+| `stringCallOf(node)` | for a `String(...)` call, or the callee of `!t.append(...)` or `!t.clear()`: which built-in String operation it is (`push[T, e](v)` is `push_int`, whose integer type `stringNumOf(callee)` gives; `push(v, keep: k)` is `push_keep`, whose vector or integer type it gives, emitted as `pushKeep(T, v, k, e)`; `reserve(n)` is `reserve`). `new` and `add` format their arguments as `print` does, so the ownership checker walks them as `print`'s (read, kept by nothing) and emit writes them in the tuple of pieces `rig.String.of` and `add` take; `?t` of a String viewed as a `?String` is a `viewOf` `text`, walked as `?t[..]` |
 | `payloadBindings(pattern)` | for a variant pattern the checker accepted, the binding of each payload field of its variant, in field order: a name, or none for a field the pattern leaves out. A pattern binds by name, any of the fields (`:w` is one leaf in both slots of its `kwarg`, so it reads as `w: w`), and a variant with one field by position too, and `.rect(h: b)` on `rect(w, h)` desugars to `.rect(_, b)`; typecheck decides the mapping once (`fieldBindings`), and every pass that pairs bindings with fields reads it: typecheck's binding types, lowering, the ownership checker, emit's captures, guards, and `match <x` parts (a field left out is dropped at the end of the arm), and the reference checker |
 | `jumpDestOf(jump)` | for a `break` or `continue`, where it goes (`JumpDest`): the loop or labeled block it names, and `exit`, `step`, or `head` ([Loops](#loops)). The type checker resolves every jump once; emit writes the Zig jump from it, and the ownership checker files the state at the jump by it |
 | `genericCallOf(call)` | for a call with compile-time arguments, or of a generic function (or a statement `f[Int]`, which is the call): its type arguments, inferred or given, one per compile-time parameter (an integer value parameter's `ct_value` or `ct_param`, and `type_invalid` at any other value parameter, whose value is in the bracket list), and whether a self passed as an argument comes first (`P.scale[2](p)`) |
@@ -3745,7 +3745,7 @@ and its arguments, and its body is checked against its origins; so the
 result never outlives anything it may point into. A call may store the
 loans of the arguments its origins name, its self among them, into
 its write self and into what its `!` arguments and other write
-views lead to, except a built-in element method (`!dst.copy(src)`)
+views lead to, except a built-in element method (`!dst.copy_from(src)`)
 whose elements hold no view, which stores only plain elements. Assigning a local write view, or a field
 or element through one (`w = v`, `w.f = v`), stores `v` in what `w`
 views (`storeThroughLocal`), unless the assignment gives `w` a view
@@ -4113,7 +4113,17 @@ or a `for` element that views a slot of the List it walks
 ownership checker rejects such a `<x` by it, and the type checker's
 hint for a statement `-x` offers `<x` only where it drops. Closures use
 outer locals only through captures, and never consume their captured
-resources; and a value whose drop runs a user `drop` body may not
+resources; a closure body stores no view of an enclosing function's
+value (a local or a parameter) in what its own parameters lead to,
+since a call of it passes on only its arguments' views
+(`origins.enclosingLoan`), while a captured write view may take one,
+which the closure's making records, by a method called on it as by an
+assignment (`absorbLoans` gives it to `storeThroughCapture`). A closure body is checked with
+its type parameters as read views (`generic.holdsItem`, as the walk of
+an associated type's instance is): a value of a type parameter's type
+carries what reached it as a `?String` does, through locals,
+containers, loops, and calls, so the store is found where that value
+is stored, and nowhere else; and a value whose drop runs a user `drop` body may not
 view, directly or through what it views, a value dropped before it
 (declared later in the same scope), since the body could read it.
 
@@ -4352,7 +4362,7 @@ and each desugars into forms the checker already walks:
 | a `?T` or `!T` where a `T` that copies is expected (`p: P = r`, `f(r)`, a result) | a read through the view, the node `Facts.reads` marks, as for a `?Int` (`copiedThrough`); a write view written there, or anywhere its view is only read (`f(!n)`, `Opt.some(v: !n)`, `!n + 1`, `print(!n)`, `rd(!n)` for a `?Int`), is rejected instead, since its `!` would view nothing to write: `Checker.readOf`, the one place type checking records a read, asks `Checker.writeViewRead` first, and `print`, `?!x`, a read view's slot, a `?@` self, and inference (`argType`) ask it too; a value that branches or loops is decided at each leaf (`sema.yieldedLeaves`) |
 | `x = w` with a `!T` of a `T` that copies | `x: T = w` |
 | `[n of e]` | `t = e`, then `[t, t, ..., t]`: `n` copies of one value, each carrying `t`'s loans |
-| `!xs.fill(e)`, `!xs.copy(src)` | `xs[i] = e` (or `src[i]`) for each `i`: a store into `xs` of a value carrying those loans |
+| `!xs.fill(e)`, `!xs.copy_from(src)` | `xs[i] = e` (or `src[i]`) for each `i`: a store into `xs` of a value carrying those loans; at a type parameter's elements, which carry no loan in a generic body, a store of a value of that type (`origins.storesNothing`), so what reached `e` or `src` is stored in `xs` as for `!xs.push(x)`; `!xs.swap(i, j)` only reorders and stores nothing |
 | `List.filled(n, e)` | `k = n`, `t = e`, then `xs: List[T] = List(capacity: k)` and `!xs.push(t)` `k` times, a new List of `k` copies of one value, each carrying `t`'s loans, which is the call's result. Emit writes `rig.List(T).filled(k, t)`, which makes one allocation of exactly `k` slots and fills it with one `@memset` (`std.mem.Allocator` has no zeroed allocation, so a fill of zero is a `@memset` too) |
 | `!xs.extend(s)` | `xs` viewed for writing, `s` (a `[]T`) to read, and nothing of `s` kept: the method's origins keep no argument (`copiesArgs`), since its elements copy and hold no view (`Needs.plain`; in a generic body each instance's `T` holds none, `requireNoView`, `.list_extend`); a source that views `xs` is viewed for reading while `xs` is viewed for writing, so it is rejected. Emit writes `xs.extend(s)`, which grows once and copies the elements in with one `@memcpy` |
 | `!xs.extend_from_bytes(s)` | `xs` viewed for writing, `s` to read, and nothing of `s` kept: the method's origins keep no argument (`copiesArgs`), since it copies the bytes; elements that copy and own nothing are added |
@@ -4551,7 +4561,14 @@ its views), and as stored in each parameter the body stores such a value
 in, past that parameter itself (`noteGenericStore`). A store into what a
 parameter leads to whose type holds a type parameter records the loans
 of the parameters it carries as stored there, through the write views a
-local holds (`genericStoreIn`), but takes no loan. This is coarser than
+local holds (`genericStoreIn`), but takes no loan; one into a value of
+the body's records them as reaching a type parameter's value
+(`taintLoans`), as a closure's making does when it stores what one
+capture views in a local another captures as a write view (`f = |!l,
++u| !l.push(u[0])`). tools/generic-diff.py (test/cli/generic_diff.sh)
+checks the whole: each generic function and object of test/rig's cases,
+copied with its type parameters written as a view, may be refused only
+where the generic one is, or its callers at that instance are. This is coarser than
 a loan: one read of a `[]T` parameter's element counts it as returned
 wherever the body returns a `T`, and as stored wherever it stores one.
 A type parameter whose bounds give `Owned` is left out
@@ -6103,7 +6120,7 @@ that is a recorded fact.
   error sets (`ParseError || ...`, as `emitErrorSet` wrote them), and
   each error of `E` must be one of them, so a shim cannot fail with an
   error Rig does not know. A shim names a Rig error by its Zig name,
-  `error.@"std.text.ParseError.invalid"`: the module, the set, and
+  `error.@"std.prelude.ParseError.invalid"`: the module, the set, and
   the member (Zig cannot build an error set from names computed at
   compile time, so the shim spells its set out). A misspelled or undeclared
   name fails the build, naming the declaration and the error. The
@@ -6143,12 +6160,28 @@ program-wide mode.
 
 - **The value.** An error of a set without fields is its Zig code. An
   error of a set with fields, a union of one, or `error` is a
-  `rig.ErrorValue`: the code and `ErrData`, bytes sized and aligned for
-  the program's largest member's fields, none where no set has fields.
+  `rig.ErrorValue`: the code and `ErrData`, one word where some set has
+  fields and none where none does. The word points at a heap block that
+  holds the member's fields, made only as a call fails
+  (`writeErrorFields`, `ErrorGlueOps.context`), so a `T!E` and the
+  slot stay one word whatever the fields: a handler's error is 16 bytes
+  where an inline `String` field made it 40. `fieldsAs` reads the
+  block, `takeFields` moves the fields out and frees it (a `match <e`
+  that binds them), and the glue's drop frees it with them.
   Emit writes each member's fields as a struct, `Set__member`, and, when
   some set has fields, the program's glue, `__rig_errors.zig`, which the
-  root names as `Config.error_glue`: the size, alignment, and the drop,
-  clone, `==`, hash, and print of each member's fields, chosen by code.
+  root names as `Config.error_glue`: the drop, clone, `==`, hash, and
+  print of each member's fields, chosen by code, and `context`, which
+  makes the fields of a member whose one field is a `String` of a text
+  a Zig shim gives (`rig.failText(out, code, text)`: std.file's path,
+  std.net's address; a no-op for any other member).
+- **Open sets.** `open error E` sets `SymbolFlags.open_set`
+  (`sema.isOpenErrorSet`, `openSetCount`). A `match` covers one only
+  with `_` or a set pattern naming it (`MatchCoverage.open_sets`,
+  `open_whole`), and emit switches on `@as(anyerror, ...)` there, so
+  Zig takes the `else` that no member of today's set reaches.
+  `fieldBindings` rejects a positional binding of an open member's
+  field (`pattern.open_by_name`).
   `error` is owning (`holdsIn` gives it glue) and clones.
 - **Coercion.** A value of a set without fields that goes where an
   `ErrorValue` goes (`error`, a set or union with fields, through any
@@ -7095,7 +7128,7 @@ Each pass owns one part.
   piece is a leaf that reads as a string literal (`isStringLiteralText`);
   its escapes are checked with a string's (`Checker.checkEscapes`).
 - **Type checker.** Where the template stands decides it. An argument of
-  `print`, `warn`, `panic`, `String(...)`, or `!t.add(...)` is its slots,
+  `print`, `warn`, `panic`, `String(...)`, or `!t.append(...)` is its slots,
   each checked as one of the call's arguments (`checkFormatArgs`,
   `checkTemplateSlots`). Where a `String` or `?String` goes
   (`checkTemplateAgainst`) and as an unannotated local's value
@@ -7174,7 +7207,7 @@ that code in `src/fp/` as `rig.fp`, upstream's text unchanged but for
 the MIT notice and one public function, `fp.shortest`, the shortest
 digits and power of ten that `render` keeps to itself: `writeFloat`
 lays them out its own way, and std.math's `shortest_bits` keeps them as
-numbers. `fp.parse` is carried but not called: `std.text.parse_float`
+numbers. `fp.parse` is carried but not called: `Float.parse`
 stays on 0.17's `parseFloat` until `fp.parse` is as fast on every input
 (it is slower on short integer text), or the Zig upgrade. The output is
 the old one byte for byte, every F32 and 17 billion random F64s

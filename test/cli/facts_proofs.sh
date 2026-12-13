@@ -24,6 +24,9 @@ expected='11:9 index upper
 28:5 += no_overflow
 34:9 read upper
 37:5 += no_overflow
+38:23 index upper
+38:38 index upper
+39:5 += no_overflow
 46:9 read lower upper
 49:5 += no_overflow'
 diff <(echo "$expected") facts.txt >diff.txt || fail "the proofs of swar.rig differ (expected vs actual):

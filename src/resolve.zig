@@ -264,7 +264,7 @@ const SymbolResolver = struct {
             .generic_struct, .generic_enum => try self.walkGenericType(sexp),
             .@"struct" => try self.walkNominalType(sexp, .{ .unique = ir.Struct.unique(sexp) != .nil, .exact = ir.Struct.exact(sexp) != .nil }),
             .@"enum" => try self.walkNominalType(sexp, .{}),
-            .errors => try self.walkNominalType(sexp, .{ .error_set = true }),
+            .errors => try self.walkNominalType(sexp, .{ .error_set = true, .open_set = ir.get(sexp, .open) != .nil }),
             .api => try self.walkApi(sexp),
             .api_add => try self.walkAdd(sexp),
             // A union of error sets: a set of its own, with no members.
@@ -3419,7 +3419,15 @@ pub const TypeResolver = struct {
         if (self.ctx.types.get(f.returns) == .fallible) {
             try self.ctx.err(pos, "an `extern` function cannot return a fallible type `{s}`; C functions report failure through their return value", .{try sema.formatType(self.ctx, f.returns)});
         } else if (f.returns != self.ctx.types.void_id and !self.isCAbiType(f.returns)) {
-            try self.ctx.err(pos, "`extern` function `{s}` cannot return `{s}`; only integers, floats, and Bool cross the C boundary", .{ name, try sema.formatType(self.ctx, f.returns) });
+            // Text from C is bytes no one checked: never a String.
+            const peeled = sema.unwrapViews(self.ctx, f.returns);
+            const text = switch (self.ctx.types.get(peeled)) {
+                .string_view, .static => true,
+                .optional => |inner| inner == self.ctx.types.string_view_id or inner == self.ctx.types.static_id or sema.unwrapViews(self.ctx, inner) == self.ctx.types.string_id,
+                else => peeled == self.ctx.types.string_id,
+            };
+            const row = comptime fixits.byId("utf8.extern");
+            try self.ctx.errFix(pos, if (text) row else null, "`extern` function `{s}` cannot return `{s}`; only integers, floats, and Bool cross the C boundary{s}", .{ name, try sema.formatType(self.ctx, f.returns), if (text) row.says else "" });
         }
         for (f.params) |p| {
             if (!self.isCAbiType(p)) {
@@ -3661,7 +3669,7 @@ pub const TypeResolver = struct {
                                 try fields.append(self.ctx.allocator, .{ .name = vname, .ty = self.ctx.types.void_id, .decl_pos = name_node.src.pos, .is_variant = true, .value = value });
                                 continue;
                             }
-                            try self.resolveVariant(m, &fields, &names, sym_name);
+                            try self.resolveVariant(m, &fields, &names, sym_name, head == .errors);
                         },
                         .fun, .sub => {
                             if (head == .errors) {
@@ -4248,7 +4256,9 @@ pub const TypeResolver = struct {
         return true;
     }
 
-    fn resolveVariant(self: *TypeResolver, variant: Sexp, fields: *std.ArrayList(Field), names: *std.StringHashMapUnmanaged(u32), owner: []const u8) Error!void {
+    /// A member of an error set (`in_errors`) may give a field a
+    /// default, so a field added later breaks no member built by name.
+    fn resolveVariant(self: *TypeResolver, variant: Sexp, fields: *std.ArrayList(Field), names: *std.StringHashMapUnmanaged(u32), owner: []const u8, in_errors: bool) Error!void {
         const name_node = ir.Variant.name(variant);
         const vname = identAt(self.ctx.source, name_node).?;
         const vpos = name_node.src.pos;
@@ -4259,7 +4269,8 @@ pub const TypeResolver = struct {
         defer payload_names.deinit(self.ctx.allocator);
         {
             for (ir.Variant.params(variant).items()) |p| {
-                if (!p.isKind(.@":")) {
+                const defaulted = in_errors and p.isKind(.default);
+                if (!p.isKind(.@":") and !defaulted) {
                     if (p.isKind(.default)) {
                         try self.ctx.errAt(ir.Default.name(p), "variant payload fields cannot have defaults", .{});
                         continue;
@@ -4276,6 +4287,7 @@ pub const TypeResolver = struct {
                     .name = fname,
                     .ty = fty,
                     .decl_pos = srcPos(field_name, 0),
+                    .default = if (defaulted) ir.Default.value(p) else null,
                 });
             }
         }
@@ -5604,7 +5616,7 @@ const list_filled: sema.Needs = .{ .t = .copies, .op = "copies into every elemen
 /// `!xs.resize(n, x)` writes a copy of `x` into every element it adds.
 /// The element type decides, so a call that only shrinks needs it too.
 const list_resize: sema.Needs = .{ .t = .copies, .op = "copies into every element `resize` adds a value", .says = .{
-    .into_elements = .{ .what = "`resize` copies its value into every element it adds", .loop = "`for xs.len..n` with `!xs.push(+x)`", .tail = "; `!xs.keep(n)` shrinks any List" },
+    .into_elements = .{ .what = "`resize` copies its value into every element it adds", .loop = "`for xs.len..n` with `!xs.push(+x)`", .tail = "; `!xs.truncate(n)` shrinks any List" },
 } };
 
 /// `!xs.extend(?s)` copies each element of `s` into the List, which
@@ -5689,16 +5701,22 @@ pub fn registerBuiltins(ctx: *SemContext, module_scope: ScopeId) Error!void {
         const read_self = try ctx.intern(.{ .read_view = g.self_ty });
         const write_self = try ctx.intern(.{ .write_view = g.self_ty });
         const opt_t = try ctx.intern(.{ .optional = t });
+        // `retain`'s test reads each element.
+        const read_t = try ctx.intern(.{ .read_view = t });
+        const retain_f = try sema.callableOfFn(ctx, try ctx.intern(.{ .function = .{ .params = try ctx.dupeIds(&.{read_t}), .returns = ctx.types.bool_id, .is_sub = false } }));
         try setFields(ctx, g.sym, &.{
             try method(ctx, "push", .write, &.{ write_self, t }, ctx.types.void_id, null),
             try method(ctx, "clear", .write, &.{write_self}, ctx.types.void_id, null),
-            try method(ctx, "keep", .write, &.{ write_self, ctx.types.int_id }, ctx.types.void_id, null),
+            try method(ctx, "truncate", .write, &.{ write_self, ctx.types.int_id }, ctx.types.void_id, null),
             try method(ctx, "reserve", .write, &.{ write_self, ctx.types.int_id }, ctx.types.void_id, null),
-            try method(ctx, "fit", .write, &.{write_self}, ctx.types.void_id, null),
+            try method(ctx, "shrink_to_fit", .write, &.{write_self}, ctx.types.void_id, null),
             try method(ctx, "get", .read, &.{ read_self, ctx.types.int_id }, opt_t, &list_get),
             try method(ctx, "pop", .write, &.{write_self}, opt_t, null),
-            try method(ctx, "insert", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, null),
-            try method(ctx, "remove", .write, &.{ write_self, ctx.types.int_id }, t, null),
+            try method(ctx, "shift", .write, &.{write_self}, opt_t, null),
+            try method(ctx, "unshift", .write, &.{ write_self, t }, ctx.types.void_id, null),
+            try method(ctx, "retain", .write, &.{ write_self, retain_f }, ctx.types.void_id, null),
+            try method(ctx, "insert_at", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, null),
+            try method(ctx, "remove_at", .write, &.{ write_self, ctx.types.int_id }, t, null),
             try method(ctx, "swap_remove_at", .write, &.{ write_self, ctx.types.int_id }, t, null),
             try method(ctx, "resize", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, &list_resize),
             // It copies the elements, plain data, so the List keeps no
@@ -6296,7 +6314,7 @@ test "builtins: registered with methods" {
     try registerBuiltins(&ctx, scope);
     const list = ctx.lookup(scope, "List").?;
     try std.testing.expectEqual(ctx.builtins.list, ctx.ref(list));
-    try std.testing.expectEqual(@as(usize, 14), ctx.symbols.items[list].fields.?.len);
+    try std.testing.expectEqual(@as(usize, 17), ctx.symbols.items[list].fields.?.len);
     try std.testing.expect(ctx.lookup(scope, "T") == null);
 }
 

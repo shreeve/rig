@@ -19,7 +19,7 @@ sub show(path: ?String)
     line = String(b.len, ":")
     i = 0
     while i < b.len and i < 8
-      !line.add(" ", b[i])
+      !line.append(" ", b[i])
       i += 1
     print(line)
   else
@@ -45,7 +45,7 @@ sub main()!
       wrong += 1
     i += 1
   print(b.len, wrong)
-  !s.add("!")
+  !s.append("!")
   print(s.len)
 EOF2
 
@@ -66,13 +66,13 @@ printf 'a\0b\xff\n' >binary.dat
 mkdir adir
 python3 -c "import sys; sys.stdout.buffer.write(bytes(i % 251 for i in range(8 << 20)))" >big.dat
 paths=(text.txt binary.dat empty.dat missing.dat adir)
-want=$'6: 104 101 108 108 111 10\n5: 97 0 98 255 10\n0:\nnone\nfile.Error.is_directory'
+want=$'6: 104 101 108 108 111 10\n5: 97 0 98 255 10\n0:\nnone\nfile.Error.is_directory(path: "adir")'
 # An unreadable file; root reads it anyway, so it is left out then.
 if [[ $(id -u) -ne 0 ]]; then
     printf 'secret\n' >locked.dat
     chmod 000 locked.dat
     paths+=(locked.dat)
-    want+=$'\nfile.Error.denied'
+    want+=$'\nfile.Error.denied(path: "locked.dat")'
 fi
 
 for mode in debug release; do

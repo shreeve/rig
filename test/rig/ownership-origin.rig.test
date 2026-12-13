@@ -73,7 +73,7 @@ test "origin from", '''
   !env.entries.push(Entry(key: "HOME", value: "/home"))
   q = String("HO", "ME")
   if env.get(?q) as home
-    !q.add("X")
+    !q.append("X")
     print(home, q)
   w = String("abcd")
   l = label(?w)
@@ -394,7 +394,7 @@ test "origin store by type", '''
   c = Counter(n: 0)
   t = String("abc")
   bump(!c, ?t)
-  !t.add("d")
+  !t.append("d")
   print(c.n, t)
   a = [1, 2]
   b = [3, 4]
@@ -779,7 +779,7 @@ fail "origin self path held views", "cannot change `w` while a read view of it i
   b = Bag(words: <l, n: 0)
   r = ?b.first()
   b.n = 1
-  !w.add("!")
+  !w.append("!")
   print(r)
 
 fail "origin self path handle", "while a read view of it is still in use"

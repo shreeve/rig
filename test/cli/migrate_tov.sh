@@ -56,8 +56,9 @@ grep -q '^  k = datetime.Timestamp.from_unix_ns(7)$' prog.rig || fail "from_unix
 grep -q '^  h = datetime.Timestamp.from_unix_float(1.5)!$' prog.rig || fail "from_unix of a Float: $(cat prog.rig)"
 grep -q 'span(time.duration(minutes: n)!)' prog.rig || fail "the form made visibly: $(cat prog.rig)"
 grep -q 'time.duration(ms: 250).times(2)!' prog.rig || fail "Duration.times given !: $(cat prog.rig)"
-# The time's checked_add, left for a person, is the one line it does not fix.
-sed -i.bak 's/^  print(t.checked_add(time.duration(hours: 2)) catch t)$/  print(t.add(hours: 2))/' prog.rig
+# The time's checked_add, left for a person, is the one line it does not fix;
+# and 0.7 names `Duration.times` `mul`.
+sed -i.bak -e 's/^  print(t.checked_add(time.duration(hours: 2)) catch t)$/  print(t.add(hours: 2))/' -e 's/time.duration(ms: 250).times(2)!/time.duration(ms: 250).mul(2)!/' prog.rig
 out=$("$RIG" run prog.rig 2>&1) || fail "prog.rig after: $out"
 expect_eq "$out" "2026-02-01 2026-02-02 2026-02-28
 2023-11-14T22:13:20Z 1969-12-31T23:59:58.5Z 1970-01-01T00:00:00.000000007Z 1970-01-01T00:00:01.5Z 2023-11-14T22:00:00Z

@@ -9,52 +9,63 @@
 # only when nothing is there (nothing by its name, or a file where a
 # directory on the way to it would be); every other failure is an error.
 
+use std.task
+
 # Why a call on a path or a file failed: the system's own reason, one
-# member for each, with its words in `reason`.
-pub error Error
+# member for each, with its words in `reason`. Each member holds the
+# path the call was given, or the path of the file it was called on (a
+# standard stream's is `/dev/stdin`, `/dev/stdout`, or `/dev/stderr`,
+# and one the system cannot name is ""): `rename`'s is its `from`. The
+# set is open: a `match` on it ends with `_`, and binds `path` by name,
+# `.not_found(:path)`.
+pub open error Error
   # Nothing is at the path, or at a directory on the way to it (ENOENT).
-  not_found
+  not_found(path: String)
   # Something is at the path already (EEXIST).
-  already_exists
+  already_exists(path: String)
   # The permissions do not allow it (EACCES).
-  denied
+  denied(path: String)
   # The system does not allow it whatever the permissions: removing a
   # device, a file of another user's in a sticky directory (EPERM).
-  not_permitted
+  not_permitted(path: String)
   # The file system is read-only (EROFS).
-  read_only
+  read_only(path: String)
   # The path given `read_dir` names a file, or a file stands where a
   # call needs a directory on the way (ENOTDIR).
-  not_directory
+  not_directory(path: String)
   # The path names a directory, where a file is wanted (EISDIR).
-  is_directory
+  is_directory(path: String)
   # The directory to remove holds entries (ENOTEMPTY).
-  not_empty
+  not_empty(path: String)
   # Symbolic links on the path name one another, or too many of them
   # (ELOOP).
-  link_loop
+  link_loop(path: String)
   # The path, or a name in it, is longer than the system takes
   # (ENAMETOOLONG).
-  name_too_long
+  name_too_long(path: String)
   # What the call needs is in use: a mount point (EBUSY).
-  busy
+  busy(path: String)
   # `rename` across file systems (EXDEV).
-  cross_device
+  cross_device(path: String)
   # No space is left on the device (ENOSPC).
-  no_space
+  no_space(path: String)
   # The system rejects an argument: a directory moved into itself, a
   # path with a 0 byte in it (EINVAL).
-  invalid
+  invalid(path: String)
   # The file is not open for this: a write to a file opened to read, a
   # read of one opened to write, a closed standard stream (EBADF).
-  bad_descriptor
+  bad_descriptor(path: String)
   # A write to a pipe or a socket whose reader has closed it (EPIPE).
-  broken_pipe
+  broken_pipe(path: String)
   # The device failed to read or write (EIO).
-  io
+  io(path: String)
   # Anything else the system reports: too many open files, a file too
   # large, a quota.
-  failed
+  failed(path: String)
+
+# How a call of std.file fails: a member of `Error`, or as a waiting
+# point a `task.Error`.
+pub error Failure = Error | task.Error
 
 # What `stat` and `read_dir` find at a path.
 pub enum Kind
@@ -68,7 +79,7 @@ pub enum Kind
 # 1970-01-01 00:00 UTC.
 pub obj Stat
   pub kind: Kind
-  pub link: Bool
+  pub is_link: Bool
   pub size: Int
   pub modified: Int
 
@@ -77,7 +88,7 @@ pub obj Stat
 pub obj Entry
   pub name: String
   pub kind: Kind
-  pub link: Bool
+  pub is_link: Bool
 
 # An open file, read and written from where the last read or write
 # ended, as a `net.Stream` is: `open` gives one to read, `create` one to
@@ -92,17 +103,17 @@ pub obj File
   # for `max` more is read into as it is, so a buffer cleared and read
   # into again takes no allocation; one without room grows first, and a
   # String with no buffer at all gets one cut to what came.
-  pub fun read(!@, into: !String, max: Int) -> Int!
+  pub fun read(!@, into: !String, max: Int) -> Int!Failure
     read_from(@fd, !into, max)!
 
   # Write all of `bytes`, with nothing added. On stdout they go through
   # `print`'s buffer; on stderr, after what `print` buffered.
-  pub sub write(!@, bytes: ?String)!
+  pub sub write(!@, bytes: ?String)!Failure
     write_to(@fd, bytes)!
 
   # Write out what `print` has buffered, when this is stdout; nothing
   # for any other file, whose writes are not buffered.
-  pub sub flush(!@)!
+  pub sub flush(!@)!Failure
     flush_fd(@fd)!
 
   # Write the file's bytes, and what the file system records of it (its
@@ -111,18 +122,18 @@ pub obj File
   # drive to empty its cache. On stdout, what `print` buffered is
   # written out first. A pipe or a socket cannot be synced
   # (`Error.invalid`); a terminal can on macOS, not on Linux.
-  pub sub sync(!@)!
+  pub sub sync(!@)!Failure
     sync_fd(@fd, 0)!
 
   # The same for the bytes, and what reading them back needs (the
   # size), but not the times: fdatasync. On macOS it is `sync`.
-  pub sub sync_data(!@)!
+  pub sub sync_data(!@)!Failure
     sync_fd(@fd, 1)!
 
   # Write out everything waiting for the file system that holds this
   # file: Linux's syncfs. Other systems have no such call, and write out
   # every file system, as `os.sync()` does.
-  pub sub sync_fs(!@)!
+  pub sub sync_fs(!@)!Failure
     sync_fd(@fd, 2)!
 
   # Whether this file is a terminal: isatty. A standard stream asks
@@ -137,47 +148,48 @@ pub obj File
     close(@fd)
 
 # The system's own words for `e`, as `strerror` gives them: "No such
-# file or directory" for `Error.not_found`. `Error.failed`,
-# which stands for several reasons, is "Unknown error".
-pub fun reason(e: Error) -> Static
+# file or directory" for `Error.not_found`. `Error.failed`, which stands
+# for several reasons, is "Unknown error", as is an error of any other
+# set.
+pub fun reason(e: ?error) -> Static
   match e
-    .not_found => reason_text(0)
-    .already_exists => reason_text(1)
-    .denied => reason_text(2)
-    .not_permitted => reason_text(3)
-    .read_only => reason_text(4)
-    .not_directory => reason_text(5)
-    .is_directory => reason_text(6)
-    .not_empty => reason_text(7)
-    .link_loop => reason_text(8)
-    .name_too_long => reason_text(9)
-    .busy => reason_text(10)
-    .cross_device => reason_text(11)
-    .no_space => reason_text(12)
-    .invalid => reason_text(13)
-    .bad_descriptor => reason_text(14)
-    .broken_pipe => reason_text(15)
-    .io => reason_text(16)
-    .failed => reason_text(17)
+    Error.not_found => reason_text(0)
+    Error.already_exists => reason_text(1)
+    Error.denied => reason_text(2)
+    Error.not_permitted => reason_text(3)
+    Error.read_only => reason_text(4)
+    Error.not_directory => reason_text(5)
+    Error.is_directory => reason_text(6)
+    Error.not_empty => reason_text(7)
+    Error.link_loop => reason_text(8)
+    Error.name_too_long => reason_text(9)
+    Error.busy => reason_text(10)
+    Error.cross_device => reason_text(11)
+    Error.no_space => reason_text(12)
+    Error.invalid => reason_text(13)
+    Error.bad_descriptor => reason_text(14)
+    Error.broken_pipe => reason_text(15)
+    Error.io => reason_text(16)
+    _ => reason_text(17)
 
 # Whether a file, a directory, or anything else is at `path`, following
 # symbolic links: a link that names nothing is not. Any failure but
 # "nothing there" is an error.
-pub fun exists(path: ?String) -> Bool!
+pub fun exists(path: ?String) -> Bool!Failure
   exists_at(path)!
 
 # What is at `path`, or `none` when nothing is. A symbolic link that
 # names nothing is a link of kind `other`, so `stat(p)! != none` asks
 # whether anything is at `p`, a broken link included.
-pub fun stat(path: ?String) -> Stat?!
+pub fun stat(path: ?String) -> Stat?!Failure
   info = List[Int](capacity: 4)
   if not stat_into(path, !info)!
     return none
-  Stat(kind: kind_of(info[0]), link: info[1] == 1, size: info[2], modified: info[3])
+  Stat(kind: kind_of(info[0]), is_link: info[1] == 1, size: info[2], modified: info[3])
 
 # The entries of the directory at `path`, sorted by name, without `.`
 # and `..`; `none` when nothing is at `path`.
-pub fun read_dir(path: ?String) -> List[Entry]?!
+pub fun read_dir(path: ?String) -> List[Entry]?!Failure
   names = List[String]()
   codes = List[Int]()
   if not dir_entries(path, !names, !codes)!
@@ -185,7 +197,7 @@ pub fun read_dir(path: ?String) -> List[Entry]?!
   entries = List[Entry](capacity: names.len)
   while !names.pop() as name
     c = !codes.pop() ?? 0
-    !entries.push(Entry(name: <name, kind: kind_of(c % 4), link: c / 4 == 1))
+    !entries.push(Entry(name: <name, kind: kind_of(c % 4), is_link: c / 4 == 1))
   <entries
 
 # The file at `path` to read, or `none` when nothing is there. With
@@ -193,7 +205,7 @@ pub fun read_dir(path: ?String) -> List[Entry]?!
 # to be ready; the reads after it wait as any read does (a FIFO with no
 # writer reads as its end, 0 bytes). On macOS a FIFO's reads wait in a
 # poll of at most 64 ms rather than in the read, either way.
-pub fun open(path: ?String, wait: Bool = true) -> File?!
+pub fun open(path: ?String, wait: Bool = true) -> File?!Failure
   if open_fd(path, wait)! as fd
     return File(fd: fd)
   none
@@ -201,25 +213,25 @@ pub fun open(path: ?String, wait: Bool = true) -> File?!
 # The file at `path` to write, created, or emptied when it is there.
 # With `parents: true` it makes each missing directory on the way to it
 # first; without, a missing one fails with `Error.not_found`.
-pub fun create(path: ?String, parents: Bool = false) -> File!
+pub fun create(path: ?String, parents: Bool = false) -> File!Failure
   File(fd: create_fd(path, parents)!)
 
 # Write `data` as the whole file at `path`: create it, or replace what
 # it holds. With `parents: true` it makes each missing directory on the
 # way to it first; without, a missing one fails with
 # `Error.not_found`.
-pub sub write(path: ?String, data: ?String, parents: Bool = false)!
+pub sub write(path: ?String, data: ?String, parents: Bool = false)!Failure
   write_file(path, data, false, parents)!
 
 # Write `data` at the end of the file at `path`, creating it when it is
 # not there; `parents:` as for `write`.
-pub sub append(path: ?String, data: ?String, parents: Bool = false)!
+pub sub append(path: ?String, data: ?String, parents: Bool = false)!Failure
   write_file(path, data, true, parents)!
 
 # Make the directory `path`; a directory there already is fine. With
 # `parents: true` it makes each missing one on the way to it too;
 # without, a missing one fails with `Error.not_found`.
-pub sub mkdir(path: ?String, parents: Bool = false)!
+pub sub mkdir(path: ?String, parents: Bool = false)!Failure
   make_dir(path, parents)!
 
 fun kind_of(k: Int) -> Kind
@@ -231,71 +243,71 @@ fun kind_of(k: Int) -> Kind
 extern zig "file.zig"
   # The whole file at `path`, a fresh String of exactly its bytes, or
   # `none` when nothing is there.
-  pub fun read(path: ?String) -> String?!
+  pub fun read(path: ?String) -> String?!Failure
 
   # Write `data` as the file at `path`, emptied first, or at its end;
   # making the directories on the way to it when `parents`.
-  sub write_file(path: ?String, data: ?String, at_end: Bool, parents: Bool)!
+  sub write_file(path: ?String, data: ?String, at_end: Bool, parents: Bool)!Failure
 
   # Move what is at `from` to `to`, replacing a file at `to`.
-  pub sub rename(from: ?String, to: ?String)!
+  pub sub rename(from: ?String, to: ?String)!Failure
 
   # Make the directory `path`, and the ones on the way when `parents`.
-  sub make_dir(path: ?String, parents: Bool)!
+  sub make_dir(path: ?String, parents: Bool)!Failure
 
   # Whether anything is at `path`, links followed.
-  fun exists_at(path: ?String) -> Bool!
+  fun exists_at(path: ?String) -> Bool!Failure
 
   # Remove the file, or the empty directory, at `path`, whichever is
   # there, as C's `remove` does: true, or false when nothing was there.
-  pub fun remove(path: ?String) -> Bool!
+  pub fun remove(path: ?String) -> Bool!Failure
 
   # Remove the file at `path`, whatever its kind but a directory: a
   # symbolic link itself, never what it names. `true`, or `false` when
   # nothing was there. A directory fails: `Error.is_directory` on
   # Linux, `not_permitted` on macOS, each the system's own reason.
-  pub fun unlink(path: ?String) -> Bool!
+  pub fun unlink(path: ?String) -> Bool!Failure
 
   # Remove the empty directory at `path`: `true`, or `false` when nothing
   # was there. A file fails with `Error.not_directory`, a directory
   # that holds entries with `not_empty`.
-  pub fun rmdir(path: ?String) -> Bool!
+  pub fun rmdir(path: ?String) -> Bool!Failure
 
   # The absolute path `path` names, every symbolic link in it resolved,
   # or `none` when nothing is there.
-  pub fun realpath(path: ?String) -> String?!
+  pub fun realpath(path: ?String) -> String?!Failure
 
   # What the symbolic link at `path` holds: the path it names, as written
   # in the link and not resolved, so it may be relative to the link's
   # directory; `none` when nothing is at `path`. A path that is not a
   # link fails with `Error.invalid`, the system's own reason. To
   # follow every link to the end, `realpath`.
-  pub fun read_link(path: ?String) -> String?!
+  pub fun read_link(path: ?String) -> String?!Failure
 
   # What `stat` gives, onto `info`: its kind (0 a file, 1 a directory, 2
   # other), 1 when the path is a link, its size, and when it changed;
   # false when nothing is at `path`.
-  fun stat_into(path: ?String, info: !List[Int]) -> Bool!
+  fun stat_into(path: ?String, info: !List[Int]) -> Bool!Failure
 
   # The entries of a directory, last name first, onto `names`, and each
   # one's kind plus 4 when it is a link onto `codes`; false when nothing
   # is at `path`.
-  fun dir_entries(path: ?String, names: !List[String], codes: !List[Int]) -> Bool!
+  fun dir_entries(path: ?String, names: !List[String], codes: !List[Int]) -> Bool!Failure
 
   # A descriptor of the file at `path` open to read, or none; without
   # `wait`, opened without waiting for a writer, then made to block. On
   # macOS a FIFO's is left not blocking, either way, and its reads wait
   # in a poll.
-  fun open_fd(path: ?String, wait: Bool) -> Int?!
+  fun open_fd(path: ?String, wait: Bool) -> Int?!Failure
 
   # A descriptor of the file at `path`, created or emptied, open to write.
-  fun create_fd(path: ?String, parents: Bool) -> Int!
+  fun create_fd(path: ?String, parents: Bool) -> Int!Failure
 
-  fun read_from(fd: Int, into: !String, max: Int) -> Int!
-  sub write_to(fd: Int, bytes: ?String)!
-  sub flush_fd(fd: Int)!
+  fun read_from(fd: Int, into: !String, max: Int) -> Int!Failure
+  sub write_to(fd: Int, bytes: ?String)!Failure
+  sub flush_fd(fd: Int)!Failure
   # `sync` (0), `sync_data` (1), or `sync_fs` (2) of `fd`.
-  sub sync_fd(fd: Int, how: Int)!
+  sub sync_fd(fd: Int, how: Int)!Failure
   fun terminal_fd(fd: Int) -> Bool
   # Close `fd`, unless it is a standard stream's (0, 1, or 2).
   sub close(fd: Int)

@@ -1541,7 +1541,7 @@ test "audit-fuzz-pf2-accepted-b300870132", '''
     n * 10
 
   fun describe(s: ?String) -> ?String
-    n = parse(s) catch |e| return "error" if e == E.bad else "other"
+    n = parse(s) catch |e| return "error" if e matches E.bad else "other"
     "ok" if n > 0 else "empty"
 
   sub report(xs: ?List[Int], k: Int)
@@ -1873,12 +1873,13 @@ bomb "audit-fuzz-pf2-accepted-ce75805152", "integer does not fit in destination 
 
 test "audit-fuzz-pf2-accepted-d9eb6ba285", "4 251 -128 9948945366585317705"
   fun fnv1a(s: ?String) -> U64
-    h: U64 = 14695981039346656037
-    for b in s
-      h ^= U64(b)
+    raw
+      h: U64 = 14695981039346656037
+      for b in s
+        h ^= U64(b)
 
-      h *%= 1099511628211
-    h
+        h *%= 1099511628211
+      h
 
   a: U8 = 250
   i: I8 = 127

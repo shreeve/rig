@@ -39,7 +39,7 @@ test "last use of a read view before a defer that writes a match payload", "ello
   e = E.a(String("hello"))
   match !e
     .a(t) =>
-      defer !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      defer !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       s = ?t[1..]
       print(s)
     .b => pass
@@ -49,7 +49,7 @@ test "last use of a read view before a defer that writes a parameter", '''
   hellox
 '''
   sub f(t: !String)
-    defer !t.add("x")
+    defer !t.append("x")
     s = ?t[1..]
     print(s)
 
@@ -63,7 +63,7 @@ test "last use of a read view before a defer that writes an if as binding", '''
 '''
   o: String? = String("hello")
   if !o as t
-    defer !t.add("x")
+    defer !t.append("x")
     s = ?t[1..]
     print(s)
   print(o ?? String("none"))
@@ -71,7 +71,7 @@ test "last use of a read view before a defer that writes an if as binding", '''
 test "last use of an element view before a defer that writes the element", "a"
   v: List[String] = List()
   !v.push(String("a"))
-  defer !v[0].add("!")
+  defer !v[0].append("!")
   x = ?v[0]
   print(x)
 
@@ -88,7 +88,7 @@ test "last use of a re-pointed write view before its block's defer", "bd"
   if true
     a = String("a")
     w = !a
-    defer !w.add("d")
+    defer !w.append("d")
     w = !b
   print(b)
 
@@ -254,7 +254,7 @@ test "last use of a view declared before a loop and re-pointed in each pass", ''
       .a(t) =>
         s = ?t[i..]
         print(s)
-        !t.add("!")
+        !t.append("!")
       .b => pass
   print(e)
 
@@ -603,7 +603,7 @@ fail "last use drop of a reassigned value reads a place its new value writes", "
 
   fun grow(s: !String) -> Int
     for _ in 0..64
-      !s.add("xxxxxxxx")
+      !s.append("xxxxxxxx")
     1
 
   b = String("oldb")

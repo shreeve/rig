@@ -94,7 +94,7 @@ sub main()!
 ```output
 Orders file is .file 163 bytes
 true
-file.Error.is_directory
+file.Error.is_directory(path: "tally-file")
 true true false
 true
 ```
@@ -190,7 +190,7 @@ fun read_orders(doc: ?json.Doc) -> List[Order]
         o.item = doc.string(i)
       else if key == "qty"
         o.qty = doc.int(i)
-      i = doc.next(i)
+      i = doc.after(i)
     !orders.push(o)
     i += 1
   orders
@@ -208,7 +208,7 @@ sub main()!
     print(o.who, o.item, o.qty)
   _ = json.parse("[1, 2") catch |e|
     match e
-      .eof(at) => print("cut short at byte", at)
+      .eof(:at) => print("cut short at byte", at)
       _ => print(e)
     json.Doc()
   _ = file.remove(path)!
@@ -225,11 +225,11 @@ cut short at byte 5
 ```
 
 `json.parse` checks the whole text before it returns a Doc holding the
-tape, or fails with the reason and the byte where reading stopped,
-`json.Error.eof(at: 5)`; a bad document never reaches the walk, and the
+tape, or fails with the reason and where reading stopped,
+`json.Error.eof(at: 5, line: 1, column: 6)`; a bad document never reaches the walk, and the
 handler's `json.Doc()`, an empty Doc, is what a failed parse gives
 here. `doc.kind(i)` says what entry `i` is, `doc.string(i)` and
-`doc.int(i)` read it, and `doc.next(i)` gives the entry after the value
+`doc.int(i)` read it, and `doc.after(i)` gives the entry after the value
 at `i`, so it skips an array or an object whole.
 
 A string without escapes is a view of `src`, so an `Order` holds
@@ -255,13 +255,13 @@ sub main()
     Order(who: "ada", item: "pen", qty: 3), Order(who: "bob", item: "ink", qty: 1),
     Order(who: "ada", item: "ink", qty: 2), Order(who: "cy", item: "pen", qty: 5),
   ]
-  units = Map[?String, Int].new()
-  items = Set[?String].new()
+  units = Map[?String, Int]()
+  items = Set[?String]()
   for o in orders
     (!units).ensure(o.who, 0) += o.qty
     if (!items).add(o.item)
       print("first order of", o.item)
-  print(units.len, items.len, units.get("ada"), units.get("dee"), items.has("ink"))
+  print(units.len, items.len, units.get("ada"), units.get("dee"), items.contains("ink"))
   for e in units
     print(e.key, e.value)
 ```
@@ -289,7 +289,7 @@ cannot change while the view lives:
 ```rig reject
 
 sub main()
-  units = Map[?String, Int].new()
+  units = Map[?String, Int]()
   !units.put("ada", 5)
   top = ?units.get("ada")
   !units.put("bob", 5)
@@ -325,7 +325,7 @@ sub main()
     Order(who: "ada", item: "pen", qty: 3), Order(who: "bob", item: "ink", qty: 1),
     Order(who: "ada", item: "ink", qty: 2), Order(who: "cy", item: "pen", qty: 5),
   ]
-  units = Map[?String, Int].new()
+  units = Map[?String, Int]()
   for o in orders
     (!units).ensure(o.who, 0) += o.qty
   totals = List[Total]()
@@ -383,7 +383,7 @@ monotonic clock, and `elapsed()` is the time since that reading:
 use std.time
 
 fun tally(qtys: ?List[Int]) -> Int
-  counts = Map[Int, Int].new()
+  counts = Map[Int, Int]()
   for q in qtys
     (!counts).ensure(q, 0) += 1
   counts.len
@@ -473,7 +473,7 @@ use std.random
 sub main()
   a = random.Random.new(7)
   b = a
-  print(!a.next() == !b.next())
+  print(!a.u64() == !b.u64())
 ```
 
 ```error
@@ -490,15 +490,15 @@ use std.bigint
 
 sub main()!
   ids = ["18446744073709551615", "36893488147419103232", "7"]
-  sum = bigint.from_int(0)
+  sum = bigint.BigInt(0)
   best = bigint.BigInt.parse(ids[0])!
   for s in ids
     n = bigint.BigInt.parse(s)!
     sum = sum.add(n)
     if n > best
-      best = n.clone()
-  print(sum.text(), best.text(), best.bit_len())
-  print((bigint.BigInt.parse("12x") catch bigint.from_int(-1)).text())
+      best = +n
+  print(String(sum), String(best), best.bit_len())
+  print(String(bigint.BigInt.parse("12x") catch bigint.BigInt(-1)))
 ```
 
 ```output
@@ -508,7 +508,7 @@ sub main()!
 
 `bigint.BigInt.parse` fails with `ParseError.invalid` on text that is
 not a number, and `catch` gives a fallback. A `BigInt` owns its limbs on the
-heap, so it moves, and `n.clone()` makes the second one that `best` keeps.
+heap, so it moves, and `+n` makes the second one that `best` keeps.
 A BigInt compares by value with `==` and `<`, as a number does, and
 `bit_len` counts the bits of the magnitude.
 
@@ -565,12 +565,12 @@ obj Order
   qty: Int
 
 fun report(orders: []Order) -> String
-  units = Map[?String, Int].new()
+  units = Map[?String, Int]()
   for o in orders
     (!units).ensure(o.who, 0) += o.qty
   out = String()
   for e in units
-    !out.add(String(e.key, " ", e.value, "\n"))
+    !out.append(String(e.key, " ", e.value, "\n"))
   out
 
 sub main()!
@@ -627,11 +627,11 @@ program writes one map four ways:
 ```rig
 
 sub main()
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   !m.put(String("ada"), 1)
   print((!m).put_if_absent(String("ada"), 2), m.get("ada"))
   print(!m.replace(String("ada"), 3), m.get("ada"))
-  print(!m.take("ada"), m.len)
+  print(!m.remove("ada"), m.len)
   name = String("bob")
   !m.put(<name, 4)
   print(m.get("bob"))
@@ -658,7 +658,7 @@ the mark and the error says what to write:
 ```rig reject
 
 sub main()
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   m.put(String("ada"), 1)
 ```
 
@@ -680,13 +680,12 @@ gives it, by position. A parameter with a default is an option: the call
 may leave it out, and gives it by name.
 
 ```rig
-use std.text
 
 sub connect(host: ?String, port: Int, timeout: Int = 30, retry: Bool = true)
   print(host, port, timeout, retry)
 
 sub main()!
-  print(text.parse_int("ff", base: 16)!, text.parse_int("11", base: 2)!)
+  print(Int.parse("ff", base: 16)!, Int.parse("11", base: 2)!)
   connect("db", 5432)
   connect("db", 5432, retry: false, timeout: 5)
 ```
@@ -704,7 +703,7 @@ option is refused, and the error gives the fix:
 use std.text
 
 sub main()!
-  print(text.parse_int("ff", 16)!)
+  print(Int.parse("ff", 16)!)
 ```
 
 ```error
@@ -760,14 +759,14 @@ The same spread updates an object, `Net(retries: 0, ..slow)`, a copy of
 | read arguments and variables | `os.args()`, `os.env("NAME") ?? "x"` |
 | write, read, remove a file | `file.write(p, s)!`, `file.read(p)!`, `file.remove(p)!` |
 | build a file into the program | `$embed("f.txt")`, read as records of an `obj Name exact` |
-| read JSON | `json.parse(?src)!`, then `doc.kind(i)`, `doc.string(i)`, `doc.next(i)` |
+| read JSON | `json.parse(?src)!`, then `doc.kind(i)`, `doc.string(i)`, `doc.after(i)` |
 | count by key | `(!m).ensure(k, 0) += 1` |
 | keep each key once | `!s.add(k)` |
 | put in order | `!xs.sort()`, `!xs.sort_with(less)` |
 | time a step | `time.Stopwatch.start()`, `sw.elapsed()`, `time.within(d, f)` |
 | draw at random | `random.Random.new(n)`, `!r.shuffle(!xs)` |
 | count past 64 bits | `bigint.BigInt.parse(s)!`, `a.add(b)`, `a < b` |
-| give an option | by name, after the operands: `text.parse_int(s, base: 16)!` |
+| give an option | by name, after the operands: `Int.parse(s, base: 16)!` |
 | share options, keep them, pass them on | a group, `..net: Net`, and a spread, `fetch(url, ..saved)` |
 | check color | `terminal.Terminal.new(c, r)`, `!t.feed(s)`, `t.dump()` |
 | serve | `http.serve(<l, f)!` |

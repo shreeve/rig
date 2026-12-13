@@ -28,7 +28,7 @@ for i, size in enumerate(sizes):
     sums = (sums * 31 + h(val * k)) % 2**64
 
 def main(pre):
-    lines = ['fun hash(s: ?String) -> U64', '  h: U64 = 0', '  for b in s', '    h = h *% 31 +% U64(b)', '  h', '',
+    lines = ['fun hash(s: []U8) -> U64', '  h: U64 = 0', '  for b in s', '    h = h *% 31 +% U64(b)', '  h', '',
              'sub main()', '  n = 0', '  h: U64 = 0']
     for i in range(len(decls)):
         lines += [f'  n += {pre}d{i}.len', f'  h = h *% 31 +% hash(?{pre}d{i})']

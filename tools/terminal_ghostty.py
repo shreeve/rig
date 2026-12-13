@@ -604,16 +604,34 @@ def answers(cases):
 
 
 def literal(data):
-    """A Rig string literal of `data`: printable ASCII as itself, every other byte escaped."""
+    """A Rig string literal of `data`: printable ASCII as itself, a run of
+    bytes past 0x7f that is UTF-8 as its runes, and every other byte
+    escaped. The second value says whether a byte escaped is past 0x7f,
+    which text holds only in `raw`."""
     out = []
-    for b in data:
+    raw = False
+    i = 0
+    while i < len(data):
+        b = data[i]
+        if b >= 0x80:
+            j = i
+            while j < len(data) and data[j] >= 0x80:
+                j += 1
+            try:
+                out.extend("\\u{%x}" % ord(c) for c in data[i:j].decode("utf-8"))
+            except UnicodeDecodeError:
+                out.extend("\\x%02x" % c for c in data[i:j])
+                raw = True
+            i = j
+            continue
         if b == 0x22 or b == 0x5C:
             out.append("\\" + chr(b))
         elif 0x20 <= b < 0x7F:
             out.append(chr(b))
         else:
             out.append("\\x%02x" % b)
-    return '"' + "".join(out) + '"'
+        i += 1
+    return '"' + "".join(out) + '"', raw
 
 
 def text(cases, dumps):
@@ -630,9 +648,16 @@ def text(cases, dumps):
         out.append('test "%s", \'\'\'' % name)
         out.extend("  " + line for line in dump.split("\n"))
         out.append("'''")
-        out.append("  t = terminal.Terminal.new(%d, %d)" % (cols, rows))
-        out.append("  !t.feed(%s)" % literal(data))
-        out.append("  print(t.dump())")
+        lit, raw = literal(data)
+        if raw:
+            out.append("  raw")
+            out.append("    t = terminal.Terminal.new(%d, %d)" % (cols, rows))
+            out.append("    !t.feed(%s)" % lit)
+            out.append("    print(t.dump())")
+        else:
+            out.append("  t = terminal.Terminal.new(%d, %d)" % (cols, rows))
+            out.append("  !t.feed(%s)" % lit)
+            out.append("  print(t.dump())")
     return "\n".join(out) + "\n"
 
 

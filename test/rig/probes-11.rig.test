@@ -72,11 +72,12 @@ test "purity-newbie-probe str2", '''
   111
   1 3.5
 '''
-  a = "foo"
-  print(a[0], a.len, a[1..], a == "foo")
-  for c in a
-    print(c)
-  print(3 / 2, 7.0 / 2)
+  raw
+    a = "foo"
+    print(a[0], a.len, a[1..], a == "foo")
+    for c in a
+      print(c)
+    print(3 / 2, 7.0 / 2)
 
 test "purity-newbie-shared", '''
   left clicked; total now 1
@@ -884,12 +885,13 @@ test "purity-rustzig-stock", '''
 
   # Parse a quantity like "12": fails on anything but digits.
   fun parse_qty(s: ?String) -> Int!
-    return StockError.bad_qty if s.len == 0
-    n = 0
-    for b in s
-      return StockError.bad_qty if b < 48 or b > 57
-      n = n * 10 + Int(b - 48)
-    n
+    raw
+      return StockError.bad_qty if s.len == 0
+      n = 0
+      for b in s
+        return StockError.bad_qty if b < 48 or b > 57
+        n = n * 10 + Int(b - 48)
+      n
 
   # One order: parse, then take. Either failure propagates.
   fun ship(stock: !Stock, name: ?String, qty: ?String) -> Int!
@@ -935,10 +937,11 @@ test "purity-rustzig-words", '''
     b + 32 if b >= 65 and b <= 90 else b
 
   fun same_word(a: ?String, b: ?String) -> Bool
-    return false if a.len != b.len
-    for i, x in a
-      return false if lower(x) != lower(b[i])
-    true
+    raw
+      return false if a.len != b.len
+      for i, x in a
+        return false if lower(x) != lower(b[i])
+      true
 
   sub add(counts: !List[Entry], word: ?String) keeps word
     for e in !counts
@@ -948,14 +951,15 @@ test "purity-rustzig-words", '''
     !counts.push(Entry(word: word, count: 1))
 
   fun tally(text: ?String) -> List[Entry]
-    counts: List[Entry] = List()
-    start = 0
-    for i, b in text
-      if not is_letter(b)
-        add(!counts, text[start..i]) if i > start
-        start = i + 1
-    add(!counts, text[start..]) if start < text.len
-    counts
+    raw
+      counts: List[Entry] = List()
+      start = 0
+      for i, b in text
+        if not is_letter(b)
+          add(!counts, text[start..i]) if i > start
+          start = i + 1
+      add(!counts, text[start..]) if start < text.len
+      counts
 
   # Insertion sort: most frequent first, ties in first-seen order.
   sub rank(xs: !List[Entry])
@@ -986,7 +990,7 @@ test "q2-ok", '''
 test "r3-kinds-b-t01 text kinds", "ab abc x"
   t = String("ab")
   u = +t
-  !u.add("c")
+  !u.append("c")
   b = ^String("x")
   print(t, u, ?b)
 
@@ -1018,7 +1022,7 @@ fail "r3-kinds-b-t06 struct string copy", "cannot change `t` while a read view o
   t = String("hello")
   a = Tag(s: ?t[..])
   b = a
-  !t.add("!")
+  !t.append("!")
   print(a, b)
 
 test "r3-kinds-b-t07 box clone", "x"
@@ -1094,10 +1098,10 @@ test "r3-kinds-n16b as take rng then write", '''
   o: G? = G(r: random.Random.new(1), n: 0)
   if <o as g
     g.n = 4
-    print((!g.r).next() != 0, g.n)
+    print((!g.r).u64() != 0, g.n)
   p: random.Random? = random.Random.new(1)
   if <p as r
-    print((!r).next() != 0)
+    print((!r).u64() != 0)
 
 test "r3-or-arm-unsound", '''
   1
@@ -1407,7 +1411,7 @@ fail "r3-or-carry-match string payload text changed", "cannot change `t` while a
   match ?h
     .has(s) =>
       h = .no
-      !t.add("x")
+      !t.append("x")
       print(s)
     .no => print("no")
 
@@ -1513,7 +1517,7 @@ fail "r3-or-carry-result string text changed", "cannot change `t` while a read v
   a = [1, 2]
   p = P(src: ?t, toks: ?a[..])
   s = ?p.head()
-  !t.add("x")
+  !t.append("x")
   print(s)
 
 test "r3-or-carry-slice field holder write after", "1 1"
@@ -1601,7 +1605,7 @@ fail "r3-or-carry-string field text changed", "cannot change `t` while a read vi
   t = String("abc")
   p = P(src: ?t, pos: 0)
   a = (!p).word()
-  !t.add("d")
+  !t.append("d")
   print(a)
 
 test "r3-or-carry-string field through write self", "a 5"

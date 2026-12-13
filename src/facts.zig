@@ -134,6 +134,8 @@ pub const Facts = struct {
     zig_file: []const u8,
     /// The program's root module.
     is_root: bool,
+    /// A module of the standard library.
+    is_std: bool,
     /// The built-in types and enums, by their refs in module 0.
     builtins: *const sema.Builtins,
 
@@ -146,6 +148,7 @@ pub const Facts = struct {
             .name = ctx.name,
             .zig_file = ctx.zig_file,
             .is_root = ctx.is_root,
+            .is_std = ctx.is_std,
             .builtins = ctx.builtins,
         };
     }
@@ -182,7 +185,7 @@ pub const Facts = struct {
         "altsBind",        "payloadTests",      "copiesHeader",   "stringCall",
         "stringNumOf",     "isPrintCall",       "isNoneLeaf",     "isTypeCallee",
         "moduleMemberSym", "selfOf",            "selfWrites",     "lambdaYields",
-        "matchedType",
+        "matchedType",     "constMakerReturns",
     };
 
     /// How a type or a symbol is spelled and held in Zig: one answer per
@@ -208,7 +211,7 @@ pub const Facts = struct {
         "viewHeldAsPointer", "viewByValue",      "viewsStringBytes",        "genericReadView",
         "namedNoneOf",       "wordBitsOfSym",    "optionalRouted",          "isCompoundSym",
         "cloneable",         "enumVariantCount", "typeHasDropGlue",         "cellObjectSym",
-        "slicePatternElem",
+        "slicePatternElem",  "isOpenErrorSet",
     };
 
     fn listed(comptime list: []const []const u8, comptime name: []const u8) void {

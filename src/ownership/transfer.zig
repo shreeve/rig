@@ -1030,7 +1030,7 @@ pub fn walkMember(self: *Checker, m: lowered.Expr) Error!Value {
     return origins.carry(self, types.exprType(self, e), obj);
 }
 
-/// The arguments of `print`, `panic`, `String(...)`, and `!t.add(...)`,
+/// The arguments of `print`, `panic`, `String(...)`, and `!t.append(...)`,
 /// which are only read: a slice there is a read view, as `?a` would
 /// be, and none is held past the call. `args` are operands of `owner`
 /// from operand `first` on.
@@ -2130,7 +2130,8 @@ pub fn walkFieldAssign(self: *Checker, set: Sexp, target: Sexp, value: Value, ba
     if (v.ref != .none or place.through_view or place.through_shared or self.isGlobal(id)) {
         // Stored into something the caller owns: only views the
         // caller handed in may go there.
-        for (value.loans) |l| if (origins.isLocalLoan(self, l) or self.isGlobal(id)) {
+        for (value.loans) |l| if (origins.isLocalLoan(self, l) or self.isGlobal(id) or origins.enclosingLoan(self, id, l)) {
+            if (!origins.isLocalLoan(self, l) and !self.isGlobal(id)) return notes.reportEnclosingStore(self, pos, l, try notes.placeText(self, target));
             const stored = self.vars.items[l.root].name;
             const into = try notes.placeText(self, target);
             // A local view: what outlives it is what `v` views.
@@ -2223,7 +2224,8 @@ pub fn storeInViewed(self: *Checker, id: VarId, pos: u32, value: Value, depth: u
 /// creation already let the captured value hold it (`walkLambda`).
 pub fn storeThroughCapture(self: *Checker, v: Var, pos: u32, value: Value) Error!void {
     for (value.loans) |l| if (l.root >= self.func.closure_base) {
-        try notes.err(self, pos, "cannot store a view of `{s}` through captured `{s}`: `{s}` outlives every call of the closure, and the closure's parameters and own values last one call at most", .{ self.vars.items[l.root].name, v.name, v.name });
+        const name = self.vars.items[l.root].name;
+        try notes.err(self, pos, "cannot store a view of `{s}` through captured `{s}`: `{s}` outlives every call of the closure, and the closure's parameters and own values last one call at most; store a value that owns its data instead, or capture the view where the closure is made, `|!{s}, +{s}|` for a `{s}` of the enclosing function", .{ name, v.name, v.name, v.name, name, name });
         return;
     };
 }
@@ -2477,7 +2479,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     const value_ty = try generic.calledValueType(self, node, callee, field_call);
     if (callee.isKind(.member) and !field_call) try generic.noteMethodCall(self, node, callee);
 
-    // `print`, `String(...)`, and `!t.add(...)` only read their
+    // `print`, `String(...)`, and `!t.append(...)` only read their
     // arguments, and hold none of them past the call: a String keeps
     // their text, not them.
     if (rec.flags.text_only) {

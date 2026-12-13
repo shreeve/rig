@@ -657,6 +657,228 @@ fail "closure path capture stores a view of itself once", "8:6: cannot let this 
   f = |!p.a, ?p.b| !p.a.push(p.b)
   f()
 
+fail "closure stores an enclosing view in its parameter", "7:28: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "11:28: cannot store a view of `s` in `dd`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "15:22: cannot store a view of `s` in `dd`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 3
+  # Why: a call of a closure passes on only the views its arguments
+  # carry (Core sentence 7); one of the enclosing function's values,
+  # captured, may not go into what the closure's caller gave it, as one
+  # of the closure's own may not.
+  # From: the view-copy-uaf probes: `cp` left `d` viewing freed text.
+  sub at(d: ![]?String, s: []?String)
+    f = |+s, dd: ![]?String| dd[0] = s[0]
+    f(!d)
+
+  sub all(d: ![]?String, s: []?String)
+    f = |?s, dd: ![]?String| !dd.copy_from(s)
+    f(!d)
+
+  sub gen[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T| !dd.fill(s[0])
+    f(!d)
+
+  pass
+
+fail "closure stores an enclosing view its function keeps", "6:28: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "10:22: cannot store a view of `s` in `dd`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 2
+  # Why: the closure's caller may give `dd` any place, not only the one
+  # the enclosing function's `keeps s` covers, so a captured view of `s`
+  # stays out of what the closure is given; the hint captures the target.
+  # From: the #1477 review's o03 and o04.
+  sub at(d: ![]?String, s: []?String) keeps s
+    f = |+s, dd: ![]?String| dd[0] = s[0]
+    f(!d)
+
+  sub gen[T: Copy](d: ![]T, s: []T) keeps s
+    f = |+s, dd: ![]T| !dd.fill(s[0])
+    f(!d)
+
+  pass
+
+fail "closure stores an enclosing view through a local", "12:5: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "18:5: cannot store a view of `s` in `dd`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "26:5: cannot store a view of `s` in `dd[1]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "32:5: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "41:7: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 5
+  # Why: in a closure a value of a type parameter's type keeps the
+  # enclosing function's views that reach it wherever it is held: in a
+  # local, a made object, or a branch's value, as a `?String` does.
+  # From: the #1477 recheck's n10, n12, n4, n5, n9, each read freed text
+  # on main.
+  obj W[T: Copy]
+    a: T
+
+  sub hop[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      p = s[0]
+      dd[0] = p
+    f(!d)
+
+  sub hop_fill[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      p = s[0]
+      !dd.fill(p)
+    f(!d)
+
+  sub mix[T: Copy](d: ![]T, s: []T, w: T)
+    f = |+s, dd: ![]T, v: T|
+      p = s[0]
+      q = v
+      dd[0] = q
+      dd[1] = p
+    f(!d, w)
+
+  sub wrapped[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      b = W(a: s[0])
+      dd[0] = b.a
+    f(!d)
+
+  sub branch[T: Copy](d: ![]T, s: []T, w: T)
+    f = |+s, dd: ![]T, v: T|
+      k = s[0]
+      if dd.len > 1
+        dd[0] = v
+      else
+        dd[0] = k
+    f(!d, w)
+
+  pass
+
+fail "closure stores an enclosing view through a loop or a List", "9:7: cannot store a view of `s` in `dd[0]`: `dd` outlives it", "16:5: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 2
+  # Why: a closure body is checked with its type parameters as read
+  # views, so what reaches a `T` is tracked as a `?String`'s view is: a
+  # loop element of a captured slice, and a closure-local List a `push`
+  # fills, carry the enclosing view to where they are stored.
+  # From: the #1477 recheck's r5 and r6, each read freed text on main.
+  sub each[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      for v in s
+        dd[0] = v
+    f(!d)
+
+  sub held[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      l = List[T]()
+      !l.push(s[0])
+      dd[0] = l[0]
+    f(!d)
+
+  pass
+
+test "closure stores a capture through a captured write view", "x x"
+  # Rule: what a capture views may go into what a captured write view
+  # leads to, which the enclosing function's signature then keeps.
+  sub at(d: ![]?String, s: []?String) keeps s
+    f = |!d, +s| d[0] = s[0]
+    f()
+
+  sub gen[T: Copy](d: ![]T, s: []T) keeps s
+    f = |!d, +s| d[1] = s[0]
+    f()
+
+  x = String("x")
+  e = String("e")
+  d = [?e, ?e]
+  a = [?x]
+  at(!d[..], ?a[..])
+  gen(!d[..], ?a[..])
+  print(d[0], d[1])
+
+test "closure stores through a captured write view by a method", "x x x x x"
+  # Rule: a method called on a captured write view (`!d.copy_from(s)`) stores
+  # into the place it views as an assignment (`d[0] = s[0]`) does: what
+  # the captures view, the closure's making stores there, and the
+  # enclosing signature's `keeps` says so.
+  # From: the #1477 recheck's p08c, p08f, p08k, and m3k; the hint for a
+  # closure's store in its own parameter names this form.
+  obj Box[T: Copy]
+    items: List[T]
+
+    sub add_first(!@, s: []T) keeps s
+      f = |!@, +s| !@items.push(s[0])
+      f()
+
+  sub cc(d: ![]?String, s: []?String) keeps s
+    f = |!d, +s| !d.copy_from(s)
+    f()
+
+  sub gf[T: Copy](d: ![]T, s: []T) keeps s
+    f = |!d, +s| !d.fill(s[0])
+    f()
+
+  sub gc[T: Copy](d: ![]T, s: []T) keeps s
+    f = |!d, +s| !d.copy_from(s)
+    f()
+
+  x = String("x")
+  e = String("e")
+  a = [?x, ?x]
+  d1 = [?e, ?e]
+  cc(!d1[..], ?a[..])
+  d2 = [?e, ?e]
+  gf(!d2[..], ?a[..])
+  d3 = [?e, ?e]
+  gc(!d3[..], ?a[..])
+  l = List[?String]()
+  !l.push(?e)
+  b: Box[?String] = Box(items: <l)
+  !b.add_first(?a[..])
+  print(d1[0], d2[1], d3[0], b.items[1], d1[1])
+
+fail "closure stores through a captured write view by a method, kept", "12:2: cannot drop `x` while a read view of it is still in use", errors: 1
+  # Why: `gc` keeps `s`, so `d` holds what `a`'s elements view.
+  sub gc[T: Copy](d: ![]T, s: []T) keeps s
+    f = |!d, +s| !d.copy_from(s)
+    f()
+
+  x = String("a string long enough to live on the heap, not in the value")
+  e = String("e")
+  d = [?e, ?e]
+  a = [?x, ?x]
+  gc(!d[..], ?a[..])
+  print(d[0])
+  <x
+  print(d[1])
+
+fail "closure stores through a captured write view of a local", "10:3: `push` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", "16:3: `index` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", "25:3: `field` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", "33:3: `nested` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", "41:3: `hop` stores a view of `u` in `d`, which its caller reaches, but its signature does not keep `u`; say so: `keeps s, u`", errors: 5
+  # Why: the closure stores what `u` views in the local it captures as a
+  # write view, so the local holds it after the call, and what the body
+  # stores from it in `d` keeps `u`, as for a `?String` local.
+  # From: the #1477 recheck 4's q4; its twins at a `?String` and with no
+  # closure are refused alike (tools/generic-diff.py).
+  sub push[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    l = List[T]()
+    f = |!l, +u| !l.push(u[0])
+    f()
+    !d.fill(l[0])
+
+  sub index[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    l = [s[0], s[0]]
+    f = |!l, +u| l[0] = u[0]
+    f()
+    d[0] = l[0]
+
+  obj Box[T: Copy]
+    v: T
+
+  sub field[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    b = Box(v: s[0])
+    f = |!b, +u| b.v = u[0]
+    f()
+    d[0] = b.v
+
+  sub nested[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    l = List[T]()
+    f = |!l, +u|
+      h = |!l, +u| !l.push(u[0])
+      h()
+    f()
+    !d.fill(l[0])
+
+  sub hop[T: Copy](d: ![]T, s: []T, u: []T) keeps s
+    l = List[T]()
+    m = ?u
+    w = !l
+    f = |!w, +m| !w.push(m[0])
+    f()
+    !d.fill(l[0])
+
+  pass
+
 test "a function value held behind a read view views nothing", "2 2"
   # `Prog.hook` is a function value, a named function's address, which
   # holds nothing (Core §7), so a `?Prog` self holds views no part of a

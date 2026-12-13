@@ -1771,7 +1771,7 @@ fail "closure stores its parameter's view in a generic body's value", "9:2: `Map
   m = Map[String, (?String)?]()
   !m.put(String("a-long-key-on-the-heap-0123456789"), ?s)
   !m.update(|k, v| v = k)
-  if (!m).take("a-long-key-on-the-heap-0123456789") as v
+  if (!m).remove("a-long-key-on-the-heap-0123456789") as v
     junk = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
     if v as w
       print(w, junk.len)
@@ -1782,7 +1782,7 @@ fail "closure pushes its parameter's view in a generic body's value", "5:2: `Map
   m = Map[String, List[?String]]()
   !m.put(String("a-long-key-on-the-heap-0123456789"), List[?String]())
   !m.update(|k, v| !v.push(k))
-  if (!m).take("a-long-key-on-the-heap-0123456789") as v
+  if (!m).remove("a-long-key-on-the-heap-0123456789") as v
     junk = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
     print(v[0], junk.len)
 

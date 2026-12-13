@@ -1257,14 +1257,13 @@ data's version. "A message" below means that documentation.
 
 ```rig
 use std.datetime
-use std.text
 
 sub main()!
-  s = text.parse_int("9300000000")!
+  s = Int.parse("9300000000")!
   i = datetime.Timestamp.from_unix_s(s)!
   print(i, i.unix_s(), i.unix_ms())
   print(datetime.Timestamp.from_unix_ns(-1))
-  print(datetime.Timestamp.from_unix_float(text.parse_float("1700000000.5")!)!)
+  print(datetime.Timestamp.from_unix_float(Float.parse("1700000000.5")!)!)
   print(datetime.Timestamp.from_unix_ms(s * 1_000_000) catch datetime.Timestamp.max)
 ```
 

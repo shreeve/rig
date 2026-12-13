@@ -5,6 +5,7 @@
 # where the program also takes that name as a local or a parameter and
 # MANUAL where it cannot rewrite, and changes nothing a second time.
 # Run by hand, with no ROOT, it works in a new temporary folder.
+# timeout: 300
 if [[ -z "${ROOT:-}" ]]; then
     ROOT=$(cd "$(dirname "$0")/../.." && pwd)
     RIG=${RIG:-$ROOT/bin/rig}
@@ -69,7 +70,7 @@ sub main()
   c.open(!buf, tag, [12 of 0],
     header: nob) catch |e|
     print(e)
-  print(c, d, a.public().len, b.public().len, (!r).next() >= 0, (!s).next())
+  print(c, d, a.public().len, b.public().len, (!r).u64() >= 0, (!s).u64())
 EOF
 cat >want-makers.rig <<'EOF'
 use std.crypto
@@ -91,7 +92,7 @@ sub main()
   c.open(!buf, tag, [12 of 0],
     aad: nob) catch |e|
     print(e)
-  print(c, d, a.public().len, b.public().len, (!r).next() >= 0, (!s).next())
+  print(c, d, a.public().len, b.public().len, (!r).u64() >= 0, (!s).u64())
 EOF
 
 # `bigint.parse` is `BigInt.parse`, whose base is 10 unless given: a call
@@ -100,23 +101,23 @@ cat >tree/bigint.rig <<'EOF'
 use std.bigint
 
 sub main()
-  a = bigint.parse("0x10") catch bigint.from_int(0)
-  b = bigint.parse("ff", base: 16) catch bigint.from_int(0)
+  a = bigint.parse("0x10") catch bigint.BigInt(0)
+  b = bigint.parse("ff", base: 16) catch bigint.BigInt(0)
   c = bigint.parse(
     "0b11",  # a prefix
-  ) catch bigint.from_int(0)
-  print(a.text(), b.text(), c.text())
+  ) catch bigint.BigInt(0)
+  print(a, b, c)
 EOF
 cat >want-bigint.rig <<'EOF'
 use std.bigint
 
 sub main()
-  a = bigint.BigInt.parse("0x10", base: 0) catch bigint.from_int(0)
-  b = bigint.BigInt.parse("ff", base: 16) catch bigint.from_int(0)
+  a = bigint.BigInt.parse("0x10", base: 0) catch bigint.BigInt(0)
+  b = bigint.BigInt.parse("ff", base: 16) catch bigint.BigInt(0)
   c = bigint.BigInt.parse(
     "0b11", base: 0,  # a prefix
-  ) catch bigint.from_int(0)
-  print(a.text(), b.text(), c.text())
+  ) catch bigint.BigInt(0)
+  print(a, b, c)
 EOF
 
 # `Os`, `Arch`, and `Feature` are std.target's: a program that binds no
@@ -236,7 +237,7 @@ use std.random
 
 test "seeded", "true"
   r = random.Random.seeded(1)
-  print((!r).next() > 0)
+  print((!r).u64() > 0)
 
 fail "arch", "2:6: no variant `amd64`"
   # A comment.
@@ -299,7 +300,7 @@ use std.random
 
 test "seeded", "true"
   r = random.Random.new(1)
-  print((!r).next() > 0)
+  print((!r).u64() > 0)
 
 fail "arch", "2:6: no variant `amd64`"
   # A comment.
@@ -484,18 +485,18 @@ error Job
 error L = Job | task.Stop
 
 fun read(n: Int) -> Int!f.FileError
-  return f.FileError.not_found if n == 0
+  return f.FileError.not_found(path: String("p")) if n == 0
   n
 
 fun first(e: FileError) -> Bool
-  e == f.FileError.not_found
+  e matches f.FileError.not_found
 
 sub main()
   s: task.Stop = .canceled
-  n: NetError = .refused
+  n: NetError = .refused(address: String("a"))
   j: json.JsonError? = none
   x = read(0) catch -1
-  print(s, n, j, x, first(.not_found), Job.late, "FileError")
+  print(s, n, j, x, first(.not_found(path: String("p"))), Job.late, "FileError")
 EOF
 cat >want-errs.rig <<'EOF'
 use std.file as f
@@ -509,18 +510,18 @@ error Job
 error L = Job | task.Error
 
 fun read(n: Int) -> Int!f.Error
-  return f.Error.not_found if n == 0
+  return f.Error.not_found(path: String("p")) if n == 0
   n
 
 fun first(e: f.Error) -> Bool
-  e == f.Error.not_found
+  e matches f.Error.not_found
 
 sub main()
   s: task.Error = .canceled
-  n: net.Error = .refused
+  n: net.Error = .refused(address: String("a"))
   j: json.Error? = none
   x = read(0) catch -1
-  print(s, n, j, x, first(.not_found), Job.late, "FileError")
+  print(s, n, j, x, first(.not_found(path: String("p"))), Job.late, "FileError")
 EOF
 printf '' >r3/std/prelude.rig
 cat >r3/std/file.rig <<'EOF'
@@ -594,7 +595,7 @@ expect_eq "$(cat r3/kept.rig)" "$(cat want-r3-kept)" "a call whose last line is 
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, a function, or a type of its own" "an error set named target"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`use std.file\`, and this program gives \`file\` to a local, a constant, a parameter, a function, or a type of its own" "an object named file"
 (cd r3 && "$RIG" run errs.rig) >run-errs.txt 2>&1 || fail "r3/errs.rig: $(cat run-errs.txt)"
-expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused none -1 true Job.late FileError" "the migrated error sets program"
+expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused(address: \"a\") none -1 true Job.late FileError" "the migrated error sets program"
 again3=$(python3 "$M" r3 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again3" "0 files would change" "a second run over round three changes nothing"
 
@@ -646,7 +647,7 @@ fun waited(start: time.Monotonic) -> Bool
   start.elapsed() >= time.duration(0)
 
 fun bad(e: TimeError) -> Bool
-  e == time.TimeError.range
+  e matches time.TimeError.range
 
 sub main()
   start = time.monotonic()
@@ -667,7 +668,7 @@ fun waited(start: time.Stopwatch) -> Bool
   start.elapsed() >= time.duration(0)
 
 fun bad(e: time.Error) -> Bool
-  e == time.Error.range
+  e matches time.Error.range
 
 sub main()
   start = time.Stopwatch.start()
@@ -1224,7 +1225,7 @@ sub main()
     print(c.len)
   print(`{text.trim(?s)} text.trim(s)`, text.ends_with(`{s}y`, "y"), count(?s, true), "text.trim(s)")
   # text.trim(s) in a comment stays
-  print(text.trim(text.trim(?s)) == t, text.cut(?s, ",") != none)
+  print(text.trim(text.trim(?s)) == t, text.strip_prefix(?s, " ") != none)
 EOF
 cat >want-words.rig <<'EOF'
 use std.text
@@ -1255,7 +1256,7 @@ sub main()
     print(c.len)
   print(`{?s.trim()} text.trim(s)`, String(`{s}y`).ends_with("y"), count(?s, true), "text.trim(s)")
   # text.trim(s) in a comment stays
-  print(?s.trim().trim() == t, text.cut(?s, ",") != none)
+  print(?s.trim().trim() == t, text.strip_prefix(?s, " ") != none)
 EOF
 cat >r9/trig.rig <<'EOF'
 use std.text as stdtext
@@ -1483,7 +1484,7 @@ sub main()
   utf8.push_rune(!out, 0xE9)
   for r in utf8.runes(?out)
     print(r, utf8.size(r) ?? 0)
-  print(text.cut(?s, ",") != none)
+  print(text.strip_prefix(?s, "H") != none)
 EOF
 cat >want-names.rig <<'EOF'
 use std.text
@@ -1506,7 +1507,7 @@ sub main()
   !out.append_rune(0xE9)
   for r in ?out.runes()
     print(r, utf8.len(r) ?? 0)
-  print(text.cut(?s, ",") != none)
+  print(text.strip_prefix(?s, "H") != none)
 EOF
 cat >r10/drop.rig <<'EOF'
 use std.text
@@ -1602,7 +1603,7 @@ sub main()
   # sort.sort(!xs) in a comment stays
   m = Map[Int, Int]()
   _ = (!m).put_new(1, 2)
-  s = shared.Map[Int, Int].new()
+  s = *shared.Map[Int, Int]()
   print((!m).put_new(1, 3), (!s).put_new(1, 2), m.get(1) ?? 0)
 EOF
 cat >want-lists.rig <<'EOF'
@@ -1644,7 +1645,7 @@ sub main()
   # sort.sort(!xs) in a comment stays
   m = Map[Int, Int]()
   _ = (!m).put_if_absent(1, 2)
-  s = shared.Map[Int, Int].new()
+  s = *shared.Map[Int, Int]()
   print((!m).put_if_absent(1, 3), (!s).put_if_absent(1, 2), m.get(1) ?? 0)
 EOF
 cat >r11/drop.rig <<'EOF'
@@ -1788,7 +1789,7 @@ sub main()
   # math.abs(x) in a comment stays
   s = "a\u{e9}"
   d = utf8.rune_after(s, 1)
-  print(d.rune, d.size, utf8.size(0xE9), u16.size(0x1F600), utf8.REPLACEMENT, a < utf8.RUNE_SELF)
+  print(d.rune, d.len, utf8.size(0xE9), u16.size(0x1F600), utf8.REPLACEMENT, a < utf8.RUNE_SELF)
   p = u16.pair_from_rune(0x1F600)
   print(u16.rune_from_pair(p.hi, p.lo), unicode.VERSION, unicode.ID_VERSION)
 EOF
@@ -1814,7 +1815,7 @@ sub main()
   # math.abs(x) in a comment stays
   s = "a\u{e9}"
   d = utf8.rune_at(s, 1)
-  print(d.rune, d.size, utf8.len(0xE9), u16.len(0x1F600), utf8.replacement, a < 0x80)
+  print(d.rune, d.len, utf8.len(0xE9), u16.len(0x1F600), utf8.replacement, a < 0x80)
   p = u16.encode_rune(0x1F600)
   print(u16.decode_rune(p.hi, p.lo), unicode.version, unicode.id_version)
 EOF

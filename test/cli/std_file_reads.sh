@@ -13,8 +13,10 @@ use std.file
 sub main()!
   s = file.read("/dev/stdin")! ?? String()
   sum = 0
-  for b in ?s[..]
-    sum += Int(b)
+  # A file's bytes, which may be no text, are read in `raw`.
+  raw
+    for b in ?s[..]
+      sum += Int(b)
   print(s.len, sum)
 EOF2
 
@@ -29,7 +31,7 @@ sub main()!
   print(es.len, sorted)
   for e in ?es
     if not e.name.starts_with("f")
-      print(e.name, e.kind, e.link)
+      print(e.name, e.kind, e.is_link)
 EOF2
 
 cat >file.rig <<'EOF2'

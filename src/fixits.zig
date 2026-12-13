@@ -87,6 +87,10 @@ pub const Row = struct {
     /// from the end when it is negative (Ruby's `xs.delete_at(-1)`):
     /// with a negative constant there, the fix is a suggestion.
     index: bool = false,
+    /// The new spelling gives another result, so the fix keeps the
+    /// meaning only where the call's value is not used: a statement, or
+    /// `_ = ...`. Elsewhere it is a suggestion.
+    discarded: bool = false,
     /// The end of the error's message.
     says: []const u8,
 };
@@ -97,6 +101,7 @@ pub const Shape = enum {
     /// The node the error is about is written again from `new`, a
     /// template of the site's text: `{self}`, the self as written, sigil
     /// and all; `{args}`, the arguments; `{arg0}` and `{arg1}`, each
+    /// one; `{not0}`, the first negated (`Fill.not0`);
     /// one. A template that starts `{self}.` keeps the self where it
     /// stands and writes only what follows its `.`; the self is read once,
     /// and the same way, either way.
@@ -128,8 +133,11 @@ pub const Shape = enum {
 /// a call or a member (`postfix`) binds as tightly as the node it
 /// replaces; `x ?? y` (`fallback`) and `x == y` (`compare`) bind more
 /// loosely, and are parenthesized unless what is around them takes any
-/// value (`sema.SemContext.needsParens`).
-pub const Binds = enum { postfix, fallback, compare };
+/// value; `+x` (`prefix`), a copy, is its self alone where the copy is
+/// only read, by a member, an index, or a conversion, `a.pow(3)`,
+/// `Float(a)` (`sema.onlyRead`), and is parenthesized where a call
+/// follows it (`sema.needsParens`).
+pub const Binds = enum { postfix, fallback, compare, prefix };
 
 /// The built-in types a `method` or `field` row's `owner` names: each a set the
 /// checker sorts a self's type into (`check/calls.zig`, `builtinRow`),
@@ -151,6 +159,16 @@ pub const Receiver = enum {
     Int,
     /// A value `String(x)` writes as text: a number, a `Bool`, or text.
     Shown,
+    /// A `Bool`.
+    Bool,
+    /// A vector, `Simd[T, n]`: of integer lanes, or a mask's.
+    Simd,
+    /// A List, an array, or a slice: what has elements to copy into.
+    Elems,
+    /// A value of a type that may provide `Ord`, whose smaller and larger
+    /// are the built-in `min` and `max`: any but a container, an optional,
+    /// or a function.
+    Ordered,
     /// A value whose length is the field `len`: a List, text, an array,
     /// or a slice.
     Sized,
@@ -240,6 +258,10 @@ pub const Fill = struct {
     /// `Float(...)` otherwise.
     float0: []const u8 = "",
     float1: []const u8 = "",
+    /// The first argument negated: `not x` of an argument that binds as
+    /// tightly as a call, `not (a or b)` of any other, and `a` of
+    /// `not a`.
+    not0: []const u8 = "",
 };
 
 /// `row.says` with its placeholders filled in.
@@ -256,7 +278,7 @@ pub fn render(a: std.mem.Allocator, template: []const u8, row: *const Row, fill:
     while (i < template.len) {
         if (template[i] == '{') if (std.mem.findScalarPos(u8, template, i, '}')) |close| {
             const name = template[i + 1 .. close];
-            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else if (std.mem.eql(u8, name, "args")) fill.args else if (std.mem.eql(u8, name, "arg0")) fill.arg0 else if (std.mem.eql(u8, name, "arg1")) fill.arg1 else if (std.mem.eql(u8, name, "float0")) fill.float0 else if (std.mem.eql(u8, name, "float1")) fill.float1 else null;
+            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else if (std.mem.eql(u8, name, "args")) fill.args else if (std.mem.eql(u8, name, "arg0")) fill.arg0 else if (std.mem.eql(u8, name, "arg1")) fill.arg1 else if (std.mem.eql(u8, name, "float0")) fill.float0 else if (std.mem.eql(u8, name, "float1")) fill.float1 else if (std.mem.eql(u8, name, "not0")) fill.not0 else null;
             if (value) |v| {
                 // `String({self})` of a self written in parentheses,
                 // `(<q)`, takes it without them: `String(<q)`.
@@ -299,12 +321,12 @@ pub fn withoutParens(text: []const u8) []const u8 {
 }
 
 /// How many arguments a rewrite's template takes: `{arg1}` or
-/// `{float1}` two, `{arg0}` or `{float0}` one, `{args}` one or more, and
+/// `{float1}` two, `{arg0}`, `{float0}`, or `{not0}` one, `{args}` one or more, and
 /// none of them none. A site whose call has another count gives the
 /// row's fix as a suggestion.
 pub fn arity(template: []const u8) struct { min: usize, max: usize } {
     if (std.mem.find(u8, template, "{arg1}") != null or std.mem.find(u8, template, "{float1}") != null) return .{ .min = 2, .max = 2 };
-    if (std.mem.find(u8, template, "{arg0}") != null or std.mem.find(u8, template, "{float0}") != null) return .{ .min = 1, .max = 1 };
+    if (std.mem.find(u8, template, "{arg0}") != null or std.mem.find(u8, template, "{float0}") != null or std.mem.find(u8, template, "{not0}") != null) return .{ .min = 1, .max = 1 };
     if (std.mem.find(u8, template, "{args}") != null) return .{ .min = 1, .max = std.math.maxInt(usize) };
     return .{ .min = 0, .max = 0 };
 }
@@ -347,7 +369,7 @@ comptime {
             .rename => if (r.site != .token and !isIdent(r.new)) @compileError("exact fix-it row `" ++ r.id ++ "` renames to no identifier"),
             .rewrite => {
                 if (r.new.len == 0) @compileError("rewrite fix-it row `" ++ r.id ++ "` has no template");
-                if (strayPlaceholder(r.new, &.{ "self", "args", "arg0", "arg1", "float0", "float1" })) |name| @compileError("rewrite fix-it row `" ++ r.id ++ "` names `{" ++ name ++ "}`, which no rewrite fills in");
+                if (strayPlaceholder(r.new, &.{ "self", "args", "arg0", "arg1", "float0", "float1", "not0" })) |name| @compileError("rewrite fix-it row `" ++ r.id ++ "` names `{" ++ name ++ "}`, which no rewrite fills in");
                 if (tail(r.new) != null and r.binds != .postfix) @compileError("rewrite fix-it row `" ++ r.id ++ "` keeps its self, so its template is a member's and binds as one");
             },
             .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
@@ -382,6 +404,13 @@ fn exact(id: []const u8, site: Site, module: []const u8, owner: []const u8, old:
 
 fn suggest(id: []const u8, site: Site, module: []const u8, owner: []const u8, old: []const u8, text: []const u8) Row {
     return .{ .id = id, .kind = .suggestion, .site = site, .module = module, .owner = owner, .old = old, .says = text };
+}
+
+/// `row`, exact only where the call's value is not used (`Row.discarded`).
+fn discarded(row: Row) Row {
+    var r = row;
+    r.discarded = true;
+    return r;
 }
 
 /// `row`, whose first argument is an index (`Row.index`).
@@ -449,19 +478,19 @@ pub const rows = [_]Row{
     suggest("time.MINUTE", .member, "std.time", "", "MINUTE", "; a length of time is a `time.Duration`: `time.duration(minutes: 1)`, or `minutes: 1` where a duration is taken"),
     suggest("time.Duration.checked_add", .member, "std.time", "Duration", "checked_add", "; it is `add(...)!`, which fails past the range"),
     suggest("time.Duration.checked_sub", .member, "std.time", "Duration", "checked_sub", "; it is `sub(...)!`, which fails past the range"),
-    suggest("time.Duration.checked_times", .member, "std.time", "Duration", "checked_times", "; it is `times(...)!`, which fails past the range"),
+    suggest("time.Duration.checked_times", .member, "std.time", "Duration", "checked_times", "; it is `mul(...)!`, which fails past the range"),
     // std.json
     suggest("json.new_doc", .member, "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one"),
-    suggest("json.error_name", .member, "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`"),
+    suggest("json.error_name", .member, "std.json", "", "error_name", "; a `json.Error` names its reason and where: `print(e)`, or `match e` with `.eof(:at) => ...`"),
     suggest("json.Doc.size", .member, "std.json", "Doc", "size", "; the number of tape entries is the field `doc.len`"),
     exact("json.Doc.get_int", .member, "std.json", "Doc", "get_int", "int", "; write `doc.int(i)`"),
     exact("json.Doc.get_str", .member, "std.json", "Doc", "get_str", "string", "; write `doc.string(i)`"),
     exact("json.Doc.get_bool", .member, "std.json", "Doc", "get_bool", "bool", "; write `doc.bool(i)`"),
     exact("json.Doc.get_float", .member, "std.json", "Doc", "get_float", "float", "; write `doc.float(i)`"),
     suggest("json.Doc.parse", .member, "std.json", "Doc", "parse", "; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again, each failing with a `json.Error`"),
-    suggest("json.Doc.error", .member, "std.json", "Doc", "error", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`"),
-    suggest("json.Doc.error_pos", .member, "std.json", "Doc", "error_pos", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`"),
-    suggest("json.Error.bad", .member, "std.json", "Error", "bad", "; each reason is a member of its own with its offset: `.eof(at)`, `json.Error.unexpected(at: 3)`"),
+    suggest("json.Doc.error", .member, "std.json", "Doc", "error", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, line, and column, `json.Error.eof(at: 5, line: 1, column: 6)`"),
+    suggest("json.Doc.error_pos", .member, "std.json", "Doc", "error_pos", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, line, and column, `json.Error.eof(at: 5, line: 1, column: 6)`"),
+    suggest("json.Error.bad", .member, "std.json", "Error", "bad", "; each reason is a member of its own with its offset, line, and column: `.eof(:at)`, `json.Error.unexpected(at: 3, line: 1, column: 4)`"),
     // std.text: functions that are methods of the text now
     suggest("text.compare", .member, "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`"),
     suggest("text.contains", .member, "std.text", "", "contains", "; it is a method of the text, with no `use`: `s.contains(x)`"),
@@ -535,13 +564,13 @@ pub const rows = [_]Row{
     // std.bigint
     suggest("bigint.BigInt.compare", .member, "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`"),
     suggest("bigint.BigInt.equals", .member, "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`"),
-    exact("bigint.BigInt.to_f64", .member, "std.bigint", "BigInt", "to_f64", "to_float", "; write `a.to_float()`"),
+    rewrite("bigint.BigInt.to_f64", .member, "std.bigint", "BigInt", "to_f64", "Float({self})", .postfix, "; write `Float(a)`"),
 
     // The built-in Map's and HashMap's methods in other languages.
     exact("Map.insert", .member, "std.prelude", "Map", "insert", "put", "; it is `put(k, v)`, which replaces the value of a key already there"),
     exact("HashMap.insert", .member, "std.prelude", "HashMap", "insert", "put", "; it is `put(k, v)`, which replaces the value of a key already there"),
-    exact("Map.contains_key", .member, "std.prelude", "Map", "contains_key", "has", "; it is `has(k)`"),
-    exact("HashMap.contains_key", .member, "std.prelude", "HashMap", "contains_key", "has", "; it is `has(k)`"),
+    exact("Map.contains_key", .member, "std.prelude", "Map", "contains_key", "contains", "; it is `contains(k)`"),
+    exact("HashMap.contains_key", .member, "std.prelude", "HashMap", "contains_key", "contains", "; it is `contains(k)`"),
     suggest("Map.setdefault", .member, "std.prelude", "Map", "setdefault", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
     suggest("HashMap.setdefault", .member, "std.prelude", "HashMap", "setdefault", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
     suggest("Map.entry", .member, "std.prelude", "Map", "entry", "; `ensure(k, v)` puts `v` under `k` when the key is absent and gives a write view of the value: `!m.ensure(k, v)`"),
@@ -552,15 +581,15 @@ pub const rows = [_]Row{
     exact("List.swap_remove", .method, "", "List", "swap_remove", "swap_remove_at", "; it is `swap_remove_at(i)`"),
     suggest("List.length", .method, "", "List", "length", "; its length is `.len`, as for an array: `v.len`"),
     exact("habit.append", .method, "", "List", "append", "push", "; it is `push(x)`"),
-    rewrite("habit.prepend", .method, "", "List", "prepend", "{self}.insert(0, {args})", .postfix, "; it is `insert(0, x)`"),
-    indexed(exact("habit.delete_at", .method, "", "List", "delete_at", "remove", "; it is `remove(i)`, which gives the element; an index counts from the start, so the last is `{self}.len - 1`")),
-    exact("habit.push_str", .method, "", "String", "push_str", "add", "; it is `add(x)`"),
+    exact("habit.prepend", .method, "", "List", "prepend", "unshift", "; it is `unshift(x)`"),
+    indexed(exact("habit.delete_at", .method, "", "List", "delete_at", "remove_at", "; it is `remove_at(i)`, which gives the element; an index counts from the start, so the last is `{self}.len - 1`")),
+    exact("habit.push_str", .method, "", "String", "push_str", "append", "; it is `append(x)`"),
     exact("habit.strip", .method, "", "Text", "strip", "trim", "; it is `trim()`"),
     exact("habit.startswith", .method, "", "Text", "startswith", "starts_with", "; it is `starts_with(x)`"),
     exact("habit.endswith", .method, "", "Text", "endswith", "ends_with", "; it is `ends_with(x)`"),
     suggest("habit.upper", .method, "", "Text", "upper", "; it is `{self}.ascii_upper()`, which changes only ASCII letters"),
     suggest("habit.lower", .method, "", "Text", "lower", "; it is `{self}.ascii_lower()`, which changes only ASCII letters"),
-    suggest("habit.chomp", .method, "", "Text", "chomp", "; Rig has no `chomp`: `text.strip_suffix({self}, \"\\n\") ?? {self}` (with `use std.text`) drops one newline at the end, and `{self}.lines()` gives each line without its ending"),
+    suggest("habit.chomp", .method, "", "Text", "chomp", "; Rig has no `chomp`: `{self}.trim_suffix(\"\\n\")` drops one newline at the end, and `{self}.lines()` gives each line without its ending"),
     suggest("habit.chop", .method, "", "Text", "chop", "; Rig has no `chop`: a slice drops the end, `{self}[0..n]`"),
     rewrite("habit.unwrap", .method, "", "Optional", "unwrap", "{self} ?? panic(\"unwrap\")", .fallback, "; take the value out with `??`: `{self} ?? panic(\"unwrap\")`"),
     rewrite("habit.expect", .method, "", "Optional", "expect", "{self} ?? panic({arg0})", .fallback, "; take the value out with `??`: `{self} ?? panic(\"...\")`"),
@@ -653,7 +682,7 @@ pub const rows = [_]Row{
     .{ .id = "text.format_int", .kind = .exact, .site = .member, .module = "std.text", .old = "format_int", .shape = .spec, .says = "; a template writes an integer in a base by a format spec in its slot: `` `{n:x}` `` for base 16 (`X` upper case), `o` for 8, `b` for 2, and no spec for 10" },
     // 0.7: std's error members renamed, and crypto's two sets folded into
     // one, `crypto.Error` (0.6 decision 6).
-    exact("text.ParseError.overflow", .member, "std.text", "ParseError", "overflow", "range", "; it is `range`: the value is beyond the type's range"),
+    exact("text.ParseError.overflow", .member, "std.prelude", "ParseError", "overflow", "range", "; it is `range`: the value is beyond the type's range"),
     exact("file.Error.exists", .member, "std.file", "Error", "exists", "already_exists", "; it is `already_exists`"),
     exact("net.Error.address", .member, "std.net", "Error", "address", "invalid", "; it is `invalid`: the address does not parse"),
     exact("crypto.Forged", .member, "std.crypto", "", "Forged", "Error", "; it is `{alias}.Error`, whose member `forged` a message that fails to open gives"),
@@ -676,6 +705,93 @@ pub const rows = [_]Row{
     // chooses, and every instance's type then provides.
     .{ .id = "bounds.write", .kind = .exact, .site = .computed, .shape = .bounds, .says = ": write `{self}`" },
     .{ .id = "bounds.method", .kind = .suggestion, .site = .computed, .says = ": {self}" },
+    // 0.7: the names Rig 0.6 kept for one more release (stdlib-api.md,
+    // Appendix A), each found by the type of what it is called on.
+    // The tables: `contains`, `remove`, and `entry_at`, as a List's.
+    exact("Map.has", .member, "std.prelude", "Map", "has", "contains", "; it is `contains(k)`"),
+    exact("Set.has", .member, "std.prelude", "Set", "has", "contains", "; it is `contains(k)`"),
+    exact("HashMap.has", .member, "std.prelude", "HashMap", "has", "contains", "; it is `contains(k)`"),
+    exact("HashSet.has", .member, "std.prelude", "HashSet", "has", "contains", "; it is `contains(k)`"),
+    exact("shared.Map.has", .member, "std.shared", "Map", "has", "contains", "; it is `contains(k)`"),
+    exact("Map.take", .member, "std.prelude", "Map", "take", "remove", "; it is `remove(k)`, which hands back the value, or `none`"),
+    exact("HashMap.take", .member, "std.prelude", "HashMap", "take", "remove", "; it is `remove(k)`, which hands back the value, or `none`"),
+    discarded(exact("Set.take", .member, "std.prelude", "Set", "take", "remove", "; it is `remove(k)`, which drops the key and says whether it was there: `if !s.remove(k)`")),
+    discarded(exact("HashSet.take", .member, "std.prelude", "HashSet", "take", "remove", "; it is `remove(k)`, which drops the key and says whether it was there: `if !s.remove(k)`")),
+    exact("Map.at", .member, "std.prelude", "Map", "at", "entry_at", "; it is `entry_at(i)`"),
+    // A List's.
+    exact("List.insert", .method, "", "List", "insert", "insert_at", "; it is `insert_at(i, x)`"),
+    exact("List.remove", .method, "", "List", "remove", "remove_at", "; it is `remove_at(i)`, which hands back the element"),
+    exact("List.keep", .method, "", "List", "keep", "truncate", "; it is `truncate(n)`"),
+    exact("List.fit", .method, "", "List", "fit", "shrink_to_fit", "; it is `shrink_to_fit()`"),
+    exact("elems.copy", .method, "", "Elems", "copy", "copy_from", "; it is `copy_from(src)`"),
+    // A String's.
+    exact("String.add", .method, "", "String", "add", "append", "; it is `append(x)`"),
+    // Numbers and Bools: `max`, `min`, and `clamp` are functions, `not`
+    // is an operator, and an integer's complement is `bit_not`.
+    rewrite("Ordered.max", .method, "", "Ordered", "max", "max({self}, {args})", .postfix, "; it is the built-in function: `max({self}, b)`"),
+    rewrite("Ordered.min", .method, "", "Ordered", "min", "min({self}, {args})", .postfix, "; it is the built-in function: `min({self}, b)`"),
+    rewrite("Ordered.clamp", .method, "", "Ordered", "clamp", "clamp({self}, {args})", .postfix, "; it is the built-in function: `clamp({self}, lo, hi)`"),
+    rewrite("Bool.not", .method, "", "Bool", "not", "not {self}", .compare, "; it is the operator: `not {self}`"),
+    exact("Int.not", .method, "", "Int", "not", "bit_not", "; it is `bit_not()`, every bit flipped"),
+    exact("Simd.not", .method, "", "Simd", "not", "bit_not", "; it is `bit_not()`, each lane's bits flipped"),
+    // The rest of std.
+    exact("utf8.Decoded.size", .member, "std.utf8", "Decoded", "size", "len", "; it is `len`"),
+    exact("file.Stat.link", .member, "std.file", "Stat", "link", "is_link", "; it is `is_link`"),
+    exact("file.Entry.link", .member, "std.file", "Entry", "link", "is_link", "; it is `is_link`"),
+    exact("http.Response.type", .member, "std.http", "Response", "type", "content_type", "; it is `content_type`"),
+    exact("json.Doc.next", .member, "std.json", "Doc", "next", "after", "; it is `after(i)`, the entry after the value at `i`"),
+    exact("random.Random.next", .member, "std.random", "Random", "next", "u64", "; it is `u64()`, the next 64 random bits"),
+    exact("time.Duration.times", .member, "std.time", "Duration", "times", "mul", "; it is `mul(n)`"),
+    exact("blake2s.Hasher.add", .member, "std.crypto.blake2s", "Hasher", "add", "update", "; it is `update(data)`"),
+    exact("blake2s.Hasher.done", .member, "std.crypto.blake2s", "Hasher", "done", "finalize", "; it is `finalize()`"),
+    // Numbers from text are made by their types, failing with the
+    // prelude's `ParseError`.
+    rewrite("text.parse_int", .member, "std.text", "", "parse_int", "Int.parse({args})", .postfix, "; it is `Int.parse(s)`, which fails with the prelude's `ParseError`"),
+    rewrite("text.parse_float", .member, "std.text", "", "parse_float", "Float.parse({args})", .postfix, "; it is `Float.parse(s)`, which fails with the prelude's `ParseError`"),
+    suggest("text.ParseError", .member, "std.text", "", "ParseError", "; it is the prelude's `ParseError`, named with no module: `ParseError.invalid`"),
+    suggest("bigint.ParseError", .member, "std.bigint", "", "ParseError", "; it is the prelude's `ParseError`, named with no module: `ParseError.invalid`"),
+    // `text.cut`'s two parts are two results.
+    suggest("text.cut", .member, "std.text", "", "cut", "; it is a method of the text, which gives the two parts as two results: `if s.split_once(sep) as before, after`"),
+    suggest("text.Cut", .member, "std.text", "", "Cut", "; `s.split_once(sep)` gives the two parts as two results, `if s.split_once(sep) as before, after`, and no `Cut`"),
+    // 0.7, part 2 (item 16b): the rows part 1 left.
+    rewrite("text.parse_bool", .member, "std.text", "", "parse_bool", "Bool.parse({args})", .postfix, "; it is `Bool.parse(s)`, which fails with the prelude's `ParseError`"),
+    // Not exact: `rune_at(s, i).len` is 1 for a bad byte and 0 at the
+    // end, where `rune_size` gave `none`.
+    suggest("utf8.rune_size", .member, "std.utf8", "", "rune_size", "; `{alias}.rune_at(s, i).len` is the length of the rune at `i`, but 1 for a bad byte and 0 at the end, where `rune_size` gave `none`"),
+    rewrite("net.Stream.batch", .member, "std.net", "Stream", "batch", "{self}.set_no_delay({not0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
+    // `l.port()` is a `U16`; where an `Int` is expected it is widened.
+    .{ .id = "net.Listener.port", .kind = .exact, .site = .computed, .shape = .edit, .says = "; `l.port()` is a `U16`: `Int(l.port())` where an `Int` is expected" },
+    rewrite("bigint.BigInt.text", .member, "std.bigint", "BigInt", "text", "String({self})", .postfix, "; a BigInt provides `Print`: `String(a)` gives its digits"),
+    rewrite("bigint.BigInt.clone", .member, "std.bigint", "BigInt", "clone", "+{self}", .prefix, "; `+a` copies it"),
+    // A type call std writes through a function of the type, and a
+    // BigInt's conversion to Float: the edit is computed (`CallCheck.makerSpelled`).
+    .{ .id = "Map.new", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a Map is made by a type call: `Map[K, V]()`, `Map[K, V](capacity: n)`" },
+    .{ .id = "Set.new", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a Set is made by a type call: `Set[K]()`, `Set[K](capacity: n)`" },
+    .{ .id = "shared.Map.new", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a shared map is made by a type call under `*`: `*shared.Map[K, V](capacity: n)`" },
+    .{ .id = "bigint.BigInt.from_int", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a BigInt is made by a type call: `BigInt(n)`" },
+    .{ .id = "bigint.BigInt.to_float", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a BigInt converts as a number does: `Float(a)`" },
+    rewrite("bigint.from_int", .member, "std.bigint", "", "from_int", "{self}.BigInt({args})", .postfix, "; a BigInt is made by a type call: `bigint.BigInt(n)`"),
+    rewrite("net.Writer.batch", .member, "std.net", "Writer", "batch", "{self}.set_no_delay({not0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
+
+    // Text is UTF-8 (0.7 item 17): what would put other bytes in it is
+    // rejected. A byte escape past `\x7f` whose run is UTF-8 is written
+    // as its runes; a byte pushed is written as the text it is; a `for`
+    // walks chars or runes, or a `[]U8` view for bytes.
+    .{ .id = "utf8.escape", .kind = .exact, .site = .computed, .shape = .edit, .says = "; write its runes" },
+    .{ .id = "utf8.push", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a String is text" },
+    .{ .id = "utf8.extern", .kind = .suggestion, .site = .computed, .says = ", and text from C would be bytes no one checked: a String is made of bytes only by `String.from_utf8`" },
+    .{ .id = "utf8.loop", .kind = .exact, .site = .computed, .shape = .edit, .says = "; walk its chars, `for c in {self}.chars()`, or its runes, `for r in {self}.runes()`; for its bytes, give it where a `[]U8` goes, or index it, `{self}[i]`" },
+
+    // 0.7: std's error sets are open, so a `match` on one ends with `_`
+    // and a member's field is bound by name; and a member is tested with
+    // `matches`, which never compares fields.
+    .{ .id = "match.open", .kind = .suggestion, .site = .computed, .says = "; add `_ =>` for the members it may gain" },
+    .{ .id = "match.open.pass", .kind = .exact, .site = .computed, .shape = .edit, .says = "; add `_ => pass`" },
+    .{ .id = "pattern.open_by_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; bind its field by name" },
+    .{ .id = "error.matches", .kind = .exact, .site = .computed, .shape = .edit, .says = "; test the member with `matches`" },
+    .{ .id = "error.open_by_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; build it naming its field" },
+    .{ .id = "error.fields", .kind = .suggestion, .site = .computed, .says = "; a member with fields is built naming each (0.7: std's errors carry them)" },
+    .{ .id = "error.moves", .kind = .suggestion, .site = .computed, .says = "; an error with fields owns them and moves (0.7): `<e` where nothing reads `e` after, `+e` where something does" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {
@@ -713,9 +829,9 @@ test "a rewrite's template is filled in from the node it writes again" {
     const p = try render(a, tail(powf.new).?, powf, .{ .float0 = "Float(x)", .float1 = "-1" });
     defer a.free(p);
     try std.testing.expectEqualStrings("pow(Float(x), -1)", p);
-    const prepend = comptime byId("habit.prepend");
-    try std.testing.expectEqual(1, arity(prepend.new).min);
-    try std.testing.expectEqual(std.math.maxInt(usize), arity(prepend.new).max);
+    const most = comptime byId("Ordered.max");
+    try std.testing.expectEqual(1, arity(most.new).min);
+    try std.testing.expectEqual(std.math.maxInt(usize), arity(most.new).max);
 }
 
 test "a self in parentheses goes into a template's parentheses without its own" {

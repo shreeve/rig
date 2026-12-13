@@ -31,8 +31,7 @@ test "building a string from parts", "ab"
   String("a", "b")
 
 test "a parse of empty text fails, and the caller handles it", true
-  use std.text
-  text.parse_bool("") catch |e| (e == text.ParseError.invalid)
+  Bool.parse("") catch |e| (e matches ParseError.invalid)
 
 test "splitting on a space", '''
   a
@@ -326,7 +325,9 @@ its own: `behavior/<area>/<name>.rig` and `reject/<area>/<name>.rig` (or
 `<name>/main.rig`), under `.zig-cache/rig-tests/tree`. The scripts of
 `test/cli` read them there (`$RIG_TESTS`), `tools/equiv.py` compares two
 compilers over them (`swarm test/rig.rip tree` writes them alone,
-building and running nothing), the compiler's unit test of emit's unit
+building and running nothing), `tools/generic-diff.py`
+(`cli.generic_diff`) checks each generic body there against its copy
+with its type parameters written as a view, the compiler's unit test of emit's unit
 order reads the `emit` and `proofs` programs there, and the oracle
 (`test/oracle`) reads them by those names: its `tests` set (the probes
 of past reviews among them), with the examples, its `docs` set (every

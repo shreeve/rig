@@ -165,7 +165,7 @@ sub main()
   town = String("Porto")
   r = longest(?city, ?town)
   print(r, r.len)
-  !town.add(" and Gaia")
+  !town.append(" and Gaia")
   print(longest(city, town))
 ```
 
@@ -289,7 +289,7 @@ sub main()
   <word
   !w.look("cat")
   print(w.page, w.hits)
-  !page.add(" jumps")
+  !page.append(" jumps")
   print(page)
 ```
 
@@ -313,7 +313,7 @@ sub main()
   w = Watcher(page: "")
   page = String("the quick brown fox")
   !w.watch(?page)
-  !page.add(" jumps")
+  !page.append(" jumps")
   print(w.page)
 ```
 

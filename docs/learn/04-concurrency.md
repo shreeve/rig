@@ -294,12 +294,12 @@ sub load(ids: *shared.Map[String, Int], w: Int)
     _ = !ids.ensure(String("file", i), w * 100 + i)
 
 sub main()
-  ids = shared.Map[String, Int].new()
+  ids = *shared.Map[String, Int]()
   ts = Tasks[Void]()
   for w in 0..4
     !ts.add(load(+ids, w)&)
   >ts
-  print(ids.len(), ids.has("file3"), ids.has("file10"))
+  print(ids.len(), ids.contains("file3"), ids.contains("file10"))
   print((ids.get("file3") ?? -1) % 100)
 ```
 
@@ -775,7 +775,7 @@ sub main()
 | count across tasks | `*Cell(0)`, `!c.add(1)` |
 | share larger state | `*Actor(x)`, `!a.method()` |
 | share what never changes | `*Frozen(x)`, `+f` to any task |
-| fill one map from many tasks | `shared.Map[K, V].new()`, `!m.ensure(k, v)` |
+| fill one map from many tasks | `*shared.Map[K, V]()`, `!m.ensure(k, v)` |
 | pass values along | `*Chan[T](n)`, `!ch.send(<v)!`, `!ch.recv()!`, `task.select` |
 | stop a bug at a boundary | `task.isolate(f)`, `*Actor.supervised(make)` |
 | stop a task | `<t.cancel()` |

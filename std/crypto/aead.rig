@@ -39,7 +39,7 @@ M44: U64 = 0xFFFFFFFFFFF
 M42: U64 = 0x3FFFFFFFFFF
 
 # Why a crypto call failed.
-pub error Error
+pub open error Error
   # A message that fails to open: its tag is not the one its key,
   # nonce, and additional data give, so it was changed or forged.
   forged
@@ -565,9 +565,9 @@ obj Mac: Poly
     g2 = h2 +% (g1 >> 44) -% (U64(1) << 42)
     g1 = g1 & M44
     mask = barrier((g2 >> 63) -% 1)
-    h0 = (h0 & mask.not()) | (g0 & mask)
-    h1 = (h1 & mask.not()) | (g1 & mask)
-    h2 = (h2 & mask.not()) | (g2 & M42 & mask)
+    h0 = (h0 & mask.bit_not()) | (g0 & mask)
+    h1 = (h1 & mask.bit_not()) | (g1 & mask)
+    h2 = (h2 & mask.bit_not()) | (g2 & M42 & mask)
     t0 = h0 | (h1 <<% 44)
     t1 = (h1 >> 20) | (h2 <<% 24)
     lo, up = add_c(t0, @pad0)
@@ -656,8 +656,8 @@ obj Mac64: Poly
     g1, k1 = add_c(@h1, k0)
     g2 = @h2 +% k1
     mask = barrier(U64(0) -% (g2 >> 2))
-    h0 = (@h0 & mask.not()) | (g0 & mask)
-    h1 = (@h1 & mask.not()) | (g1 & mask)
+    h0 = (@h0 & mask.bit_not()) | (g0 & mask)
+    h1 = (@h1 & mask.bit_not()) | (g1 & mask)
     lo, up = add_c(h0, @pad0)
     return lo, h1 +% @pad1 +% up
 

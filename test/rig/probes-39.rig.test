@@ -226,10 +226,11 @@ test "stdlib-probe-h2", "3 none"
 
 test "stdlib-probe-h4", "11"
   fun hash(s: ?String) -> U64
-    h: U64 = 14695981039346656037
-    for b in s
-      h = (h ^ U64(b)) *% 1099511628211
-    h
+    raw
+      h: U64 = 14695981039346656037
+      for b in s
+        h = (h ^ U64(b)) *% 1099511628211
+      h
 
   print(hash("abc") % 16)
 
@@ -548,7 +549,7 @@ test "stdlib-rig-g5 errors", "0"
 
   sub main()
     n = read() catch |e|
-      if e == parse.ParseError.eof
+      if e matches parse.ParseError.eof
         print("confused: io eof equals parse eof")
       0
     print(n)
@@ -774,10 +775,10 @@ test "syntax-review-complete-bt3", "[1, 3]"
 
   root = Node(keys: List(), kids: List())
   !root.kids.push(^Node(keys: List(), kids: List()))
-  !root.kids.insert(0, ^Node(keys: List(), kids: List()))
-  x = (!root.kids).remove(0)
+  !root.kids.insert_at(0, ^Node(keys: List(), kids: List()))
+  x = (!root.kids).remove_at(0)
   !root.keys.push(3)
-  !root.keys.insert(0, 1)
+  !root.keys.insert_at(0, 1)
   print(root.keys)
 
 test "syntax-review-complete-bt4", "three none"
@@ -833,7 +834,7 @@ test "syntax-review-complete-by1", '''
   for _ in 0..16
     !v.push(0)
   !v.write[U32, .big](0, 5)
-  !v[4..8].copy(p.bytes(8, 12))
+  !v[4..8].copy_from(p.bytes(8, 12))
   print(v.read[U32, .big](0), v[4])
   pages: List[^Page] = List()
   !pages.push(^<p)
@@ -1306,10 +1307,11 @@ test "syntax-review-complete-hm6", "11 2 none 2"
       @vals[i] = <v
 
   fun hash_str(s: ?String) -> U64
-    h: U64 = 5381
-    for b in s
-      h = (h * 33 + U64(b)) % 1000000007
-    h
+    raw
+      h: U64 = 5381
+      for b in s
+        h = (h * 33 + U64(b)) % 1000000007
+      h
 
   m = Map[?String, Int].new(hash_str)
   !m.put("one", 1)
@@ -1390,10 +1392,11 @@ test "syntax-review-complete-k1", '''
     ?a[..] < ?b[..]
 
   fun bytes(s: ?String) -> List[U8]
-    v: List[U8] = List()
-    for c in s
-      !v.push(c)
-    v
+    raw
+      v: List[U8] = List()
+      for c in s
+        !v.push(c)
+      v
 
   keys: List[^List[U8]] = List()
   !keys.push(^bytes("pear"))
