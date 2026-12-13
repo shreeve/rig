@@ -97,7 +97,7 @@ test "hash churn", '''
 
   fun run(seed: U64, span: Int, steps: Int, reserve: Int) -> Bool
     r = Rand(s: seed)
-    m = Map[Int, Int].new(capacity: reserve)
+    m = Map[Int, Int](capacity: reserve)
     ref = Model()
     for step in 0..steps
       op = (!r).next(20)
@@ -145,7 +145,7 @@ test "hash churn", '''
 
   fun run_set(seed: U64, span: Int, steps: Int, reserve: Int) -> Bool
     r = Rand(s: seed)
-    s = Set[Int].new(capacity: reserve)
+    s = Set[Int](capacity: reserve)
     ref = Model()
     for _ in 0..steps
       op = (!r).next(10)
@@ -237,14 +237,14 @@ test "hash compound keys", '''
     name: ?String
     n: Int
 
-  m = Map[Key, Int].new()
+  m = Map[Key, Int]()
   !m.put(Key(name: String("a"), n: 1), 10)
   c = (!m).ensure(Key(name: String("b"), n: 2), 0)
   c += 5
   print(m.get(Key(name: String("a"), n: 1)), m.get(Key(name: String("b"), n: 2)), m.contains(Key(name: String("a"), n: 2)))
 
   t = String("a")
-  v = Map[KeyView, Int].new()
+  v = Map[KeyView, Int]()
   !v.put(KeyView(name: ?t, n: 1), 10)
   w = (!v).ensure(KeyView(name: "b", n: 2), 0)
   w += 5
@@ -255,7 +255,7 @@ test "hash ensure chain", "[5, 6] 1"
   # statement, with no `!` before self it already views.
 
 
-  b = Map[Int, List[Int]].new()
+  b = Map[Int, List[Int]]()
   (!b).ensure(1, List()).push(5)
   (!b).ensure(1, List()).push(6)
   print(b.get(1), b.len)
@@ -265,7 +265,7 @@ fail "hash ensure keeps a view", "cannot use `m.len` while a write view of `m` i
   # as a write view, so the Map cannot be read or written while the view lives.
 
 
-  m = Map[Int, Int].new()
+  m = Map[Int, Int]()
   c = (!m).ensure(1, 0)
   print(m.len)
   c += 1
@@ -297,7 +297,7 @@ test "hash ensure with", '''
     l
 
   count = 0
-  m = Map[String, List[String]].new()
+  m = Map[String, List[String]]()
   for w in ["ab", "cd", "ab", "ab", "ef", "cd"]
     added = false
     g = (!m).ensure_with(String(w), |!count, !added, k| make(k, !count, !added))
@@ -308,7 +308,7 @@ test "hash ensure with", '''
     print(e.key, e.value)
 
   calls = 0
-  sq = Map[Int, Int].new()
+  sq = Map[Int, Int]()
   for i in 0..40
     v = (!sq).ensure_with(i % 10, |!calls, k| square(k, !calls))
     v += 1
@@ -323,7 +323,7 @@ fail "hash ensure with no map", "cannot change `m` while a read view of it is st
   # `make` cannot capture the Map.
 
 
-  m = Map[Int, Int].new()
+  m = Map[Int, Int]()
   v = (!m).ensure_with(1, |?m, k| m.len + k)
   v += 1
 
@@ -343,12 +343,12 @@ test "hash ensure by", '''
     +s
 
   made = 0
-  counts = Map[String, Int].new()
+  counts = Map[String, Int]()
   for w in ["to", "be", "or", "not", "to", "be"]
     (!counts).ensure_by(w, |!made, s| keyed(s, !made), 0) += 1
   print(counts, made)
 
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   buf = String()
   for w in ["to", "be", "to"]
     !buf.clear()
@@ -356,7 +356,7 @@ test "hash ensure by", '''
     (!m).ensure_by(?buf, |s| +s, 0) += 1
   print(m)
 
-  sq = Map[Int, List[Int]].new()
+  sq = Map[Int, List[Int]]()
   for i in 0..40
     k = i % 10
     l = (!sq).ensure_by(?k, |n| n, List[Int]())
@@ -368,7 +368,7 @@ fail "hash ensure by view keys stay viewed", "cannot change `buf` while a read v
   # A Map of view keys keeps what `key` made from the viewed key, so the
   # buffer stays in use while the Map is used.
 
-  m = Map[?String, Int].new()
+  m = Map[?String, Int]()
   buf = String("to")
   (!m).ensure_by(?buf, |s| s, 0) += 1
   !buf.clear()
@@ -378,7 +378,7 @@ bomb "hash ensure by key other than k", "Map: `ensure_by`'s `key(k)` made a key 
   # The key `key(k)` makes must equal `k`: one that differs, here a key
   # the Map holds already, would leave two equal keys in it.
 
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   !m.put(String("b"), 1)
   (!m).ensure_by("a", |s| String("b"), 5) += 0
   print(m)
@@ -388,7 +388,7 @@ fail "hash get keeps a view","cannot change `m` while a read view of it is still
   # so the Map cannot be written while the view lives.
 
 
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   r = ?m.get("a")
   !m.put(String("b"), 1)
   print(r)
@@ -398,7 +398,7 @@ fail "hash items then put", "cannot change `m` while a read view of it is still 
   # walks it.
 
 
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   !m.put(String("a"), 1)
   for e in m
     !m.put(String("c"), 2)
@@ -423,7 +423,7 @@ fail "hash key same type", "type mismatch: expected `?Key`, got `KeyView`"
     name: ?String
     n: Int
 
-  m = Map[Key, Int].new()
+  m = Map[Key, Int]()
   print(m.get(KeyView(name: "a", n: 1)))
 
 fail "hash len read only", "7:9: `len` is a field of `Map[String, Int]`, not a method: write `m.len`", "7:18: `len` is a field of `Set[Int]`, not a method: write `s.len`", "8:3: cannot assign to `m.len`: field `len` of `Map` is read-only outside the methods of `Map`", "9:3: cannot assign to `s.len`: field `len` of `Set` is read-only outside the methods of `Set`", errors: 4
@@ -493,7 +493,7 @@ test "hash map", '''
     ids: Map[U32, U32] = Map[U32, U32]()
     seen: Set[U32] = Set[U32]()
 
-  m = Map[String, String].new()
+  m = Map[String, String]()
   print(m.len, m.contains("a"), m.get("a"))
   !m.put(String("a"), String("one"))
   !m.put(String("b"), String("two"))
@@ -516,7 +516,7 @@ test "hash map", '''
   !m.clear()
   print(m.len, m.get("b"))
 
-  ints = Map[Int, Int].new()
+  ints = Map[Int, Int]()
   for i in 0..1000
     !ints.put(i * 7, i)
   for i in 0..1000
@@ -539,7 +539,7 @@ test "hash map", '''
     break
   print(first)
 
-  counts = Map[?String, Int].new()
+  counts = Map[?String, Int]()
   words = ["to", "be", "or", "not", "to", "be"]
   for w in words
     if (!counts).edit(w) as c
@@ -550,17 +550,17 @@ test "hash map", '''
   for e in counts
     print(e.key, e.value)
 
-  pts = Map[Pt, ?String].new()
+  pts = Map[Pt, ?String]()
   !pts.put(Pt(x: 1, y: 2), "a")
   !pts.put(Pt(x: 2, y: 1), "b")
   print(pts.get(?Pt(x: 1, y: 2)), pts.get(?Pt(x: 2, y: 1)), pts.contains(?Pt(x: 1, y: 1)))
 
-  keyed = Map[Key, Int].new()
+  keyed = Map[Key, Int]()
   !keyed.put(Key.name(s: String("x")), 1)
   !keyed.put(Key.num(n: 5), 2)
   print(keyed.get(Key.name(s: String("x"))), keyed.get(Key.num(n: 5)), keyed.get(Key.num(n: 6)))
 
-  s = Set[String].new()
+  s = Set[String]()
   print((!s).add(String("x")), (!s).add(String("y")), (!s).add(String("x")), s.len)
   print(s.contains("x"), s.contains("z"), (!s).remove("x"), (!s).remove("x"), s.len)
   _ = (!s).add(String("z"))
@@ -615,7 +615,7 @@ fail "hash retain no map", "cannot change `m` while a read view of it is still i
   # the closure cannot capture the Map, to read it or to write it.
 
 
-  m = Map[Int, Int].new()
+  m = Map[Int, Int]()
   !m.put(1, 1)
   !m.retain(|?m, k, v| m.len > 1)
   print(m.len)
@@ -650,7 +650,7 @@ test "hash write drops", '''
     print("make", k)
     Res(n: k * 100)
 
-  m = Map[Int, Res].new()
+  m = Map[Int, Res]()
   print(m.len, (!m).put_if_absent(1, Res(n: 1)))
   print("a", (!m).put_if_absent(1, Res(n: 2)))
   c = (!m).ensure(1, Res(n: 3))
@@ -720,28 +720,28 @@ test "hash writes", '''
 
   words = ["to", "be", "or", "not", "to", "be", "to"]
 
-  counts = Map[String, Int].new()
+  counts = Map[String, Int]()
   for w in words
     c = (!counts).ensure(String(w), 0)
     c += 1
   for e in counts
     print(e.key, e.value)
 
-  groups = Map[Int, List[String]].new()
+  groups = Map[Int, List[String]]()
   for w in words
     g = (!groups).ensure(w.len, List())
     !g.push(String(w))
   for e in groups
     print(e.key, e.value)
 
-  seen = Map[?String, Int].new()
+  seen = Map[?String, Int]()
   order = List[?String]()
   for i in 0..words.len
     if (!seen).put_if_absent(words[i], i)
       !order.push(words[i])
   print(order, seen.get("to"), seen.get("be"), seen.len)
 
-  made = Map[String, String].new()
+  made = Map[String, String]()
   for w in ["ab", "cd", "ab"]
     if (!made).edit(w) as s
       !s.append("+")
@@ -750,7 +750,7 @@ test "hash writes", '''
   for e in made
     print(e.key, e.value)
 
-  res = Map[Int, Res].new()
+  res = Map[Int, Res]()
   for i in 0..12
     !res.put(i, Res(n: i * 10))
   !res.retain(|k, r| keep(k, !r))
@@ -761,7 +761,7 @@ test "hash writes", '''
   !res.put(30, Res(n: 1))
   print(res.len, res.contains(30))
 
-  nums = Set[Int].new()
+  nums = Set[Int]()
   for i in 0..20
     _ = (!nums).add(i)
   !nums.retain(|k| k % 5 != 0)
@@ -784,7 +784,7 @@ test "hash built in", '''
 
   m: Map[String, Int] = Map()
   !m.put(String("a"), 1)
-  s = Set[Int].new()
+  s = Set[Int]()
   _ = (!s).add(2)
   print(m.get("a"), s.contains(2))
   print($name(Map[String, Int]))
@@ -931,7 +931,7 @@ fail "hash no module", "3:1: the standard library has no module `hash`"
 
 bomb "hash reserve past the entry limit", "a Map holds at most 4294967295 entries"
   # The limit is tested before the index is built: no memory is touched.
-  m = Map[Int, Int].new(capacity: 5000000000)
+  m = Map[Int, Int](capacity: 5000000000)
   print(m.len)
 
 fail "put_new is put_if_absent on a Map and a HashMap", "3:12: no method `put_new` on type `Map`; it is `put_if_absent(k, v)`", "4:12: no method `put_new` on type `HashMap`; it is `put_if_absent(k, v)`", errors: 2

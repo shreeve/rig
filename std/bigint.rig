@@ -132,7 +132,7 @@ pub obj BigInt: Eq + Ord + Hash + Print
     q = n / 64
     r = n % 64
     if q >= x.len
-      return from_int(-1 if @neg else 0)
+      return of_int(-1 if @neg else 0)
     # The limbs of `x` from `q` up, shifted down `r` bits. Only the top
     # one can come out zero, as `x` is normalized.
     z: List[U64] = List(capacity: x.len - q + (1 if @neg else 0))
@@ -167,14 +167,14 @@ pub obj BigInt: Eq + Ord + Hash + Print
     neg = @neg and e % 2 == 1
     x = ?@limbs[..]
     if e == 0
-      return from_int(1)
+      return of_int(1)
     if x.len == 0
       return zero()
     # A power of two is a shift.
     top = x.len - 1
     if x[top].count_ones() == 1 and is_zero_below(x, top)
       p = (top * 64 + x[top].trailing_zeros()) * e
-      one = from_int(-1 if neg else 1)
+      one = of_int(-1 if neg else 1)
       return one.shl(p)
     # Room for the result and one limb more, which a product's slot has.
     room = (@bit_len() * e) / 64 + 2
@@ -229,6 +229,11 @@ pub obj BigInt: Eq + Ord + Hash + Print
       else
         f = Float(hi | U64(1) if below else hi) * Float.from_bits(U64(e + 1023) << 52)
     -f if @neg else f
+
+  # The BigInt of `n`, which a program writes as a type call,
+  # `BigInt(n)` (`CallCheck.makers`). Allocates one limb unless `n` is 0.
+  pub fun from_int(n: Int) -> BigInt
+    of_int(n)
 
   # The integer `s` writes, in base `base`, 10 unless given: an optional
   # `+` or `-`, then digits, the letters `a` to `z` in either case for 10
@@ -308,7 +313,7 @@ pub obj BigInt: Eq + Ord + Hash + Print
     BigInt(neg: neg and limbs.len > 0, limbs: <limbs)
 
 # The BigInt of `n`. Allocates one limb unless `n` is 0.
-pub fun from_int(n: Int) -> BigInt
+fun of_int(n: Int) -> BigInt
   limbs: List[U64] = List()
   if n != 0
     !limbs.push(U64.wrap(0 -% n) if n < 0 else U64(n))

@@ -379,7 +379,7 @@ fun digits(r: !random.Random, n: Int, hex: Bool) -> String
 K = 8
 
 fun std_of(s: ?String) -> bigint.BigInt
-  bigint.BigInt.parse(s, base: 0) catch bigint.from_int(0)
+  bigint.BigInt.parse(s, base: 0) catch bigint.BigInt(0)
 
 fun port_of(s: ?String) -> BigInt
   big_int_set_string(s) ?? BigInt(neg: false, abs: List())
@@ -441,7 +441,7 @@ sub main()
       t = 0
       for i in 0..n
         j = i % K
-        t += a[j].text().len
+        t += String(a[j]).len
       t
     ))
     report("add", size, measure(|?pa, ?pb, n|
@@ -506,7 +506,7 @@ sub main()
       t = 0
       for i in 0..n
         j = i % K
-        t +%= Int.wrap(a[j].to_float().bits())
+        t +%= Int.wrap(Float(a[j]).bits())
       t
     ))
   for p in [[10, 22], [3, 100], [7, 500], [123, 1000]]
@@ -526,7 +526,7 @@ sub main()
       t = 0
       for i in 0..n
         j = i % K
-        t += bigint.from_int(bases[j]).pow(e).bit_len()
+        t += bigint.BigInt(bases[j]).pow(e).bit_len()
       t
     ))
     report("pow_f64", size, measure(|?bases, +e, n|
@@ -538,6 +538,6 @@ sub main()
     ), measure(|?bases, +e, n|
       t = 0
       for i in 0..n
-        t +%= Int.wrap(bigint.from_int(bases[i % K]).pow(e).to_float().bits())
+        t +%= Int.wrap(Float(bigint.BigInt(bases[i % K]).pow(e)).bits())
       t
     ))

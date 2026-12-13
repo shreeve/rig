@@ -294,7 +294,7 @@ sub load(ids: *shared.Map[String, Int], w: Int)
     _ = !ids.ensure(String("file", i), w * 100 + i)
 
 sub main()
-  ids = shared.Map[String, Int].new()
+  ids = *shared.Map[String, Int]()
   ts = Tasks[Void]()
   for w in 0..4
     !ts.add(load(+ids, w)&)

@@ -4,16 +4,16 @@
 
 
 sub main()
-  mine = Set[?String].new()
+  mine = Set[?String]()
   for name in ["ada", "bob", "cy", "bob"]
     if not (!mine).add(name)
       print("again", name)
 
-  yours = Set[?String].new()
+  yours = Set[?String]()
   for name in ["cy", "dee", "ada"]
     !yours.add(name)
 
-  both = Set[?String].new()
+  both = Set[?String]()
   for k in mine
     !both.add(k)
   for k in yours

@@ -44,7 +44,8 @@ pub obj Map[K: Hash, V]
   # How many entries the Map holds.
   pub ?len: Int = 0
 
-  # An empty Map, as `Map[K, V]()` is, with room for `capacity` entries.
+  # An empty Map with room for `capacity` entries, which a program
+  # writes as a type call, `Map[K, V](capacity: n)` (`CallCheck.makers`).
   pub fun new(capacity: Int = 0) -> Map[K, V]
     m = Map[K, V]()
     !m.reserve(capacity) if capacity > 0
@@ -206,7 +207,8 @@ pub obj Set[K: Hash]
   # How many keys the Set holds.
   pub ?len: Int = 0
 
-  # An empty Set, as `Set[K]()` is, with room for `capacity` keys.
+  # An empty Set with room for `capacity` keys, which a program writes
+  # as a type call, `Set[K](capacity: n)` (`CallCheck.makers`).
   pub fun new(capacity: Int = 0) -> Set[K]
     s = Set[K]()
     !s.reserve(capacity) if capacity > 0

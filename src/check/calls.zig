@@ -211,11 +211,116 @@ pub fn noteReadOnly(self: *Checker, member: Sexp, f: Field, owner: sema.Symbol, 
     try self.ctx.record(.read_only_fields, member, .{ .field = f.name, .owner = owner_name, .module = foreign.name });
 }
 
+/// The functions std writes a type call or a conversion through
+/// (`rig.MakerCall`), which a program does not call by name: it writes
+/// the type call, `Map[K, V](capacity: n)`, `*shared.Map[K, V]()`,
+/// `BigInt(n)`, or the conversion, `Float(a)`. `empty`: a type call
+/// with no arguments is one too (a shared map has no defaults);
+/// `share`: the type call is written under `*`, which makes the handle.
+const Maker = struct { module: []const u8, owner: []const u8, name: []const u8, row: *const fixits.Row, conversion: bool = false, empty: bool = false, share: bool = false };
+const makers = [_]Maker{
+    .{ .module = "std.prelude", .owner = "Map", .name = "new", .row = fixits.byId("Map.new") },
+    .{ .module = "std.prelude", .owner = "Set", .name = "new", .row = fixits.byId("Set.new") },
+    .{ .module = "std.shared", .owner = "Map", .name = "new", .row = fixits.byId("shared.Map.new"), .empty = true, .share = true },
+    .{ .module = "std.bigint", .owner = "BigInt", .name = "from_int", .row = fixits.byId("bigint.BigInt.from_int") },
+    .{ .module = "std.bigint", .owner = "BigInt", .name = "to_float", .row = fixits.byId("bigint.BigInt.to_float"), .conversion = true },
+};
+
+/// The maker of std type `owner` of module `module` named `name`, or,
+/// for an empty `name`, its type call's.
+fn makerNamed(module: []const u8, owner: []const u8, name: []const u8) ?*const Maker {
+    for (&makers) |*m| {
+        if (!std.mem.eql(u8, m.module, module) or !std.mem.eql(u8, m.owner, owner)) continue;
+        if (if (name.len == 0) !m.conversion else std.mem.eql(u8, m.name, name)) return m;
+    }
+    return null;
+}
+
+/// The maker a type call of std's type `sym_id` with `args` is written
+/// through: `capacity: n` for a map or a set (none at all for a shared
+/// map), one number for a BigInt. Null for a construction of fields.
+fn typeCallMaker(self: *Checker, fo: Checker.ForeignFields, sym_id: SymbolId, args: []const Sexp) ?*const Maker {
+    const foreign = self.ctx.foreign_semas.get(fo.module_id) orelse return null;
+    if (!foreign.is_std) return null;
+    const m = makerNamed(foreign.name, fo.ctx.symbols.items[sym_id].name, "") orelse return null;
+    if (std.mem.eql(u8, m.name, "new")) {
+        if (args.len == 0) return if (m.empty) m else null;
+        if (args.len != 1 or !args[0].isKind(.kwarg)) return null;
+        if (!std.mem.eql(u8, self.text(ir.Kwarg.name(args[0])), "capacity")) return null;
+    } else if (args.len != 1 or args[0].isKind(.kwarg)) return null;
+    return m;
+}
+
+/// The conversion a BigInt makes to `Float`, when `ty` is one.
+fn conversionMaker(self: *Checker, ty: TypeId) ?*const Maker {
+    const r = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, ty))) {
+        .nominal => |r| r,
+        else => return null,
+    };
+    if (self.ctx.owns(r)) return null;
+    const foreign = self.ctx.foreign_semas.get(r.module_id) orelse return null;
+    if (!foreign.is_std) return null;
+    const m = makerNamed(foreign.name, sema.symbolAt(self.ctx, r).name, "to_float") orelse return null;
+    return if (m.conversion) m else null;
+}
+
+/// `call` to be written through its type's function `name` and checked
+/// again (`rig.MakerCall`): its type is known once it is.
+fn makerCall(self: *Checker, call: Sexp, name: []const u8, conversion: bool, unshare: bool, pos: u32, args: []const Sexp) Error!TypeId {
+    if (self.ctx.parser == null or self.rewrites_open == 0) {
+        try self.err(pos, "internal error: this call of `{s}` is outside any statement checked again", .{name});
+        return try skipCall(self, args);
+    }
+    const id = call.list.id;
+    for (self.maker_calls.items) |c| if (c.node == id) return self.t().unknown_id;
+    try self.maker_calls.append(self.ctx.allocator, .{ .node = id, .name = name, .conversion = conversion, .unshare = unshare });
+    return self.t().unknown_id;
+}
+
+/// A maker of std's (`makers`) called by name at `pos`, as 0.6 wrote it:
+/// an error whose exact fix writes the type call, `Map[K, V].new()` as
+/// `Map[K, V]()`, or the conversion, `a.to_float()` as `Float(a)`. The
+/// check goes on with the call as written. Std's own calls, and the
+/// calls std wrote (`maker_nodes`), are no such spelling.
+fn makerSpelled(self: *Checker, owner: sema.Symbol, name: []const u8, module: ?u32, pos: u32) Error!void {
+    if (self.ctx.is_std) return;
+    const m = module orelse return;
+    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    if (!foreign.is_std) return;
+    // A generic type of another module is named as this one spells it,
+    // `shared.Map`: the type's own name is the last part.
+    const bare = if (std.mem.lastIndexOfScalar(u8, owner.name, '.')) |dot| owner.name[dot + 1 ..] else owner.name;
+    const maker = makerNamed(foreign.name, bare, name) orelse return;
+    const call = self.expect.current_call orelse return;
+    if (self.maker_nodes.contains(call.list.id)) return;
+    const callee = ir.Call.callee(call);
+    if (!callee.isKind(.member) or srcPos(ir.Member.name(callee), 0) != pos) return;
+    const obj = ir.Member.object(callee);
+    const gpa = self.ctx.arena.allocator();
+    const call_sp = self.ctx.span(call);
+    if (maker.conversion) {
+        const text = try std.fmt.allocPrint(gpa, "Float({s})", .{sourceText(self, CompatCheck.stripSigil(obj))});
+        try self.ctx.errAtEdits(ir.Member.name(callee), maker.row, &.{.{ .start = call_sp.start, .end = call_sp.end, .text = text }}, "a BigInt converts as a number does: `{s}`, not `{s}()`", .{ text, name });
+        return;
+    }
+    const shown = sourceText(self, obj);
+    var edits: [2]diag.Edit = undefined;
+    var n: usize = 0;
+    if (maker.share) {
+        edits[n] = .{ .start = call_sp.start, .end = call_sp.start, .text = "*" };
+        n += 1;
+    }
+    edits[n] = .{ .start = self.ctx.span(obj).end, .end = self.ctx.span(callee).end, .text = "" };
+    n += 1;
+    try self.ctx.errAtEdits(ir.Member.name(callee), maker.row, edits[0..n], "`{s}.{s}(...)` is written as a type call: `{s}{s}(...)`", .{ shown, name, if (maker.share) "*" else "", shown });
+}
+
 /// A field or method of a type another module declares, used at
 /// `pos`, must be declared `pub` there; variants always are visible.
 /// `owner` is the type's symbol: in module `module` (an imported
 /// type), or here (a proxy stands for another module's generic type).
 pub fn checkVisible(self: *Checker, f: Field, owner: sema.Symbol, module: ?u32, pos: u32) Error!void {
+    if (f.is_method) try makerSpelled(self, owner, f.name, module, pos);
     if (f.is_pub or f.is_variant) return;
     const m = module orelse return;
     if (m == self.ctx.module_id) return;
@@ -2194,6 +2299,8 @@ pub fn checkConversion(self: *Checker, target: TypeId, name: []const u8, args: [
     }
     // A slot's number: `Int(s)`.
     if (self.ctx.types.get(sema.unwrapViews(self.ctx, from)) == .slot) return target;
+    // `Float(a)` of a BigInt: written through the BigInt's `to_float`.
+    if (target == self.t().float_id) if (conversionMaker(self, from)) |m| if (self.expect.current_call) |call| if (ir.Call.args(call).len == 1 and CompatCheck.sameSite(ir.Call.args(call)[0], arg)) return makerCall(self, call, m.name, true, false, pos, args);
     if (!sema.isNumeric(self.ctx, from)) {
         try self.errAt(arg, "`{s}(x)` converts a number; `x` has type `{s}`", .{ name, try self.tyName(from) });
     } else if (self.ctx.types.get(target) == .int) {
@@ -4512,6 +4619,9 @@ pub fn construct(self: *Checker, sym_id: SymbolId, args: []const Sexp, pos: u32,
         if (f.is_variant) break true;
     } else false;
     if (is_enum) return badCall(self, args, pos, "`{s}` is an enum; construct a variant with `{s}.name` or `.name(...)`", .{ sym.name, sym.name });
+    // `Map[K, V](capacity: n)`, `BigInt(n)`: a type call std writes
+    // through a function of the type.
+    if (foreign) |fo| if (typeCallMaker(self, fo, sym_id, args)) |m| if (self.expect.current_call) |call| if (ir.Call.args(call).len == args.len) if (!m.share or CompatCheck.sameNode(call, self.expect.shared_operand)) return makerCall(self, call, m.name, false, m.share, pos, args);
     for (args) |x| if (x.isKind(.spread)) {
         try self.objectUpdate(args, fields, result, sym.name);
         return result;

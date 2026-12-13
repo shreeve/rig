@@ -224,7 +224,7 @@ test "http request fields", seeds: 20, '''
     http.serve(<l, |+seen, req| route(req, +seen))!
     0
 
-  seen = shared.Map[String, String].new()
+  seen = *shared.Map[String, String]()
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   t = run(<l, +seen)&

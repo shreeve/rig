@@ -551,7 +551,7 @@ pub const rows = [_]Row{
     // std.bigint
     suggest("bigint.BigInt.compare", .member, "std.bigint", "BigInt", "compare", "; compare with `<` and its kin, or write `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`"),
     suggest("bigint.BigInt.equals", .member, "std.bigint", "BigInt", "equals", "; a BigInt compares with `==`"),
-    exact("bigint.BigInt.to_f64", .member, "std.bigint", "BigInt", "to_f64", "to_float", "; write `a.to_float()`"),
+    rewrite("bigint.BigInt.to_f64", .member, "std.bigint", "BigInt", "to_f64", "Float({self})", .postfix, "; write `Float(a)`"),
 
     // The built-in Map's and HashMap's methods in other languages.
     exact("Map.insert", .member, "std.prelude", "Map", "insert", "put", "; it is `put(k, v)`, which replaces the value of a key already there"),
@@ -736,6 +736,14 @@ pub const rows = [_]Row{
     .{ .id = "net.Listener.port", .kind = .exact, .site = .computed, .shape = .edit, .says = "; `l.port()` is a `U16`: `Int(l.port())` where an `Int` is expected" },
     rewrite("bigint.BigInt.text", .member, "std.bigint", "BigInt", "text", "String({self})", .postfix, "; a BigInt provides `Print`: `String(a)` gives its digits"),
     rewrite("bigint.BigInt.clone", .member, "std.bigint", "BigInt", "clone", "+{self}", .postfix, "; `+a` copies it"),
+    // A type call std writes through a function of the type, and a
+    // BigInt's conversion to Float: the edit is computed (`CallCheck.makerSpelled`).
+    .{ .id = "Map.new", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a Map is made by a type call: `Map[K, V]()`, `Map[K, V](capacity: n)`" },
+    .{ .id = "Set.new", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a Set is made by a type call: `Set[K]()`, `Set[K](capacity: n)`" },
+    .{ .id = "shared.Map.new", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a shared map is made by a type call under `*`: `*shared.Map[K, V](capacity: n)`" },
+    .{ .id = "bigint.BigInt.from_int", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a BigInt is made by a type call: `BigInt(n)`" },
+    .{ .id = "bigint.BigInt.to_float", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a BigInt converts as a number does: `Float(a)`" },
+    rewrite("bigint.from_int", .member, "std.bigint", "", "from_int", "{self}.BigInt({args})", .postfix, "; a BigInt is made by a type call: `bigint.BigInt(n)`"),
     rewrite("net.Writer.batch", .member, "std.net", "Writer", "batch", "{self}.set_no_delay(not {arg0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
 };
 

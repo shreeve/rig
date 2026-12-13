@@ -556,7 +556,7 @@ test "cell views shared map ensure", "2 ten"
   # read view, so the map takes more keys while the view lives.
   use std.shared
 
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   r = !m.ensure(1, String("ten"))
   _ = !m.put_if_absent(2, String("twenty"))
   print(m.len(), r)
@@ -658,7 +658,7 @@ test "cell views breaker ensure view across puts", "first-value-long-enough-for-
   # handle, which grow the map: the map never moves a value (attack 1).
   use std.shared
 
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   r = !m.ensure(1, String("first-value-long-enough-for-heap"))
   for i in 2..20000
     _ = !m.put_if_absent(i, String("v"))

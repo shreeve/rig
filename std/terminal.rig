@@ -225,7 +225,7 @@ STYLE_ROOM = 4096
 
 # `style_ids` of a terminal's first style, the plain one.
 fun plain_ids() -> Map[Int, Int]
-  ids = Map[Int, Int].new()
+  ids = Map[Int, Int]()
   !ids.put(style_key(?(Style.plain())), 0)
   ids
 
@@ -575,7 +575,7 @@ pub obj Terminal
     for c in @other_cells
       to[mark(c)] = 0
     kept = List[Style]()
-    ids = Map[Int, Int].new()
+    ids = Map[Int, Int]()
     for k, t in @styles
       continue if to[k] < 0
       to[k] = kept.len

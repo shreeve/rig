@@ -343,7 +343,7 @@ test "task methods through a handle give views", seeds: 20, '''
   h = *Hits(n: Cell(0), title: String("t"))
   t = (!h).hit()&
   print(>t)
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   u = (!m).ensure(1, String("one"))&
   print(>u)
 

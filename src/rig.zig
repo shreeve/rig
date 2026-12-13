@@ -3418,6 +3418,15 @@ pub const BuiltinOwner = enum {
 /// (`Parser.preludeCalls`): `read_self` when it reads its self, `?@`,
 /// through a write view (`s: !String`), which the call it becomes takes
 /// as `?s`, as a method of an object reads one.
+/// A call std writes through a function of the type (`Checker.makerCall`):
+/// a type call, `Map[K, V](capacity: n)`, is `Map[K, V].new(capacity: n)`,
+/// and `BigInt(n)` is `BigInt.from_int(n)`; a conversion, `Float(a)` of a
+/// BigInt, is `a.to_float()`.
+/// `unshare`: the call stands under the `*` that makes its handle,
+/// `*shared.Map[K, V]()`, which the function makes itself, so the `*`
+/// goes.
+pub const MakerCall = struct { node: parser.NodeId, name: []const u8, conversion: bool = false, unshare: bool = false };
+
 pub const PreludeCall = struct { node: parser.NodeId, owner: BuiltinOwner, local: bool, read_self: bool = false, static: bool = false };
 
 /// The names of the methods `source`, std's prelude, declares on the
@@ -5109,7 +5118,7 @@ pub const Parser = struct {
             if (holds_stmts and flags and walked[i] == .list) try self.mark(.rewrite, walked[i]);
         }
         if (holds_stmts) self.rewritable = rewritable;
-        if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp)) self.rewritable += 1;
+        if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp)) self.rewritable += 1;
         // A `for` with two names over an iterator, a chain, or a Map is
         // the loop of a chain (`Checker.countedLoop`).
         if (sexp.kind() == .@"for" and ir.For.index(sexp) != .nil) self.rewritable += 1;
@@ -5361,6 +5370,22 @@ pub const Parser = struct {
     /// Whether `node` is a call of a method named as one the prelude
     /// declares on a built-in type, which typecheck may find is one
     /// (`Checker.preludeMethod`).
+    /// Whether `node` may be a type call std writes through a function
+    /// of the type, `Map[K, V](capacity: n)`, `shared.Map[K, V]()`,
+    /// `BigInt(n)`, or a conversion it writes through a method,
+    /// `Float(a)` (`rig.MakerCall`): typecheck knows which.
+    fn mayBeMakerCall(self: *const Parser, node: Sexp) bool {
+        if (!node.isKind(.call)) return false;
+        var callee = ir.Call.callee(node);
+        while (callee.isKind(.index) or callee.isKind(.inst)) callee = callee.items()[1];
+        if (callee.isKind(.member)) callee = ir.Member.name(callee);
+        if (callee != .src or isHiddenLeaf(callee)) return false;
+        const name = leafText(self.base.source, callee.src);
+        const args = ir.Call.args(node);
+        if (std.mem.eql(u8, name, "Float")) return args.len == 1 and !(args[0] == .src and std.ascii.isDigit(leafText(self.base.source, args[0].src)[0]));
+        return std.mem.eql(u8, name, "Map") or std.mem.eql(u8, name, "Set") or std.mem.eql(u8, name, "BigInt");
+    }
+
     fn mayBePreludeCall(self: *const Parser, node: Sexp) bool {
         if (!node.isKind(.call) or !ir.Call.callee(node).isKind(.member)) return false;
         const callee = ir.Call.callee(node);
@@ -6882,6 +6907,40 @@ pub const Parser = struct {
             if (self.marked(.self_sigil, recv)) self.marks.getPtr(.self_sigil).unset(recv.list.id);
             const arg = if (c.read_self) try self.base.newNode(.read, &.{recv}, self.span(recv)) else recv;
             const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member, arg }, ir.Call.args(old) });
+            slot.* = .{ .list = parser.List.withId(items, id) };
+            return;
+        };
+    }
+
+    /// Each call of `calls` written through its type's function
+    /// (`MakerCall`): the type call `T(args)` as `T.name(args)`, and the
+    /// conversion `Float(a)` as `a.name()`. The call keeps its node.
+    pub fn makerCalls(self: *Parser, slot: *const Sexp, calls: []const MakerCall) std.mem.Allocator.Error!void {
+        if (calls.len == 0) return;
+        try self.makerCallsAt(@constCast(slot), calls);
+    }
+
+    fn makerCallsAt(self: *Parser, slot: *Sexp, calls: []const MakerCall) std.mem.Allocator.Error!void {
+        if (slot.* != .list) return;
+        if (slot.isKind(.share)) {
+            const op = ir.Share.operand(slot.*);
+            if (op == .list) for (calls) |c| if (c.unshare and c.node == op.list.id) {
+                slot.* = op;
+                break;
+            };
+        }
+        for (@constCast(slot.items())) |*child| try self.makerCallsAt(child, calls);
+        const id = slot.list.id;
+        for (calls) |c| if (c.node == id) {
+            const old = slot.*;
+            const callee = ir.Call.callee(old);
+            const args = ir.Call.args(old);
+            const recv = if (c.conversion) args[0] else callee;
+            const at = self.span(callee);
+            const name = try self.namedLeaf(at.start, c.name);
+            const member = try self.base.newNode(.member, &.{ recv, name }, at);
+            const rest: []const Sexp = if (c.conversion) &.{} else args;
+            const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member }, rest });
             slot.* = .{ .list = parser.List.withId(items, id) };
             return;
         };

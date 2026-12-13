@@ -4512,7 +4512,7 @@ fail "hash float", "`.hash()` does not take a `Float`", "`.hash()` does not take
   print(1.5.hash())
   p = P(x: 1, w: 2.0)
   print(p.hash())
-  m = Map[Float, Int].new()
+  m = Map[Float, Int]()
   print(m.len)
 
 test "hash follows eq", '''

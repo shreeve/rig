@@ -1488,7 +1488,7 @@ test "rev236-fuzz", "true true"
 
   fun run(seed: U64, span: Int, steps: Int) -> Bool
     r = Rand(s: seed)
-    m = Map[String, String].new(capacity: (!r).next(20))
+    m = Map[String, String](capacity: (!r).next(20))
     ref = Model()
     for step in 0..steps
       op = (!r).next(20)
@@ -1561,7 +1561,7 @@ test "rev236-sfuzz", "true true"
 
   fun run(seed: U64, span: Int, steps: Int) -> Bool
     r = Rand(s: seed)
-    s = Set[String].new(capacity: (!r).next(20))
+    s = Set[String](capacity: (!r).next(20))
     ref: List[String] = List()
     for _ in 0..steps
       op = (!r).next(20)
@@ -1735,7 +1735,7 @@ test "rev240-m01 drop counting", "true true true 0"
 
   fun run(seed: U64, span: Int, steps: Int, live: ?*Cell[Int]) -> Int
     r = Rand(s: seed)
-    m = Map[String, Res].new()
+    m = Map[String, Res]()
     for step in 0..steps
       op = (!r).next(12)
       k = String("k", (!r).next(span))
@@ -1843,7 +1843,7 @@ test "rev240-m02 string model", '''
 
   fun run(seed: U64, span: Int, steps: Int, reserve: Int) -> Int
     r = Rand(s: seed)
-    m = Map[String, List[Int]].new(capacity: reserve)
+    m = Map[String, List[Int]](capacity: reserve)
     ref = Model()
     for step in 0..steps
       op = (!r).next(20)
@@ -1981,7 +1981,7 @@ test "rev240-m03 value kinds", '''
       .line(len) => return len
       .label(text) => return text.len
 
-  boxes = Map[Int, ^Node].new()
+  boxes = Map[Int, ^Node]()
   for i in 0..30
     b = (!boxes).ensure_with(i % 13, box_of)
     b.n += 1
@@ -1992,7 +1992,7 @@ test "rev240-m03 value kinds", '''
     t += e.value.n
   print(boxes.len, t, boxes.get(1) != none)
 
-  shared = Map[String, *Node].new()
+  shared = Map[String, *Node]()
   one = *Node(name: String("one"), n: 1)
   for i in 0..20
     _ = (!shared).ensure(String("s", i % 11), +one)
@@ -2001,7 +2001,7 @@ test "rev240-m03 value kinds", '''
   <shared
   print(one.n)
 
-  shapes = Map[Int, Shape].new()
+  shapes = Map[Int, Shape]()
   for i in 0..25
     _ = (!shapes).ensure_with(i % 17, shape_of)
   !shapes.retain(|k, s| weight(s) > 1)
@@ -2013,7 +2013,7 @@ test "rev240-m03 value kinds", '''
   a = String("alpha")
   b = String("beta")
   c = String("gamma")
-  views = Map[?String, ?String].new()
+  views = Map[?String, ?String]()
   x = (!views).ensure(?a, ?b)
   print(x)
   x = ?c
@@ -2060,7 +2060,7 @@ test "rev240-m05 retain drop interleaving", '''
     print("f", k)
     k % 2 == 0
 
-  m = Map[Int, Res].new()
+  m = Map[Int, Res]()
   for i in 0..4
     !m.put(i, Res(n: i))
   !m.retain(|k, r| keep(k, !r))
@@ -2070,7 +2070,7 @@ fail "rev240-p03 ensure with view across take", "cannot use `m` while a write vi
   fun mk(k: ?Int) -> String
     String("v")
 
-  m = Map[Int, String].new()
+  m = Map[Int, String]()
   c = (!m).ensure_with(1, mk)
   t = (!m).remove(1)
   !c.append("x")
@@ -2078,7 +2078,7 @@ fail "rev240-p03 ensure with view across take", "cannot use `m` while a write vi
 
 fail "rev240-p10 return ensure view of local map", "cannot return a view of `m`, which belongs to this function"
   fun grab() -> !Int
-    m = Map[Int, Int].new()
+    m = Map[Int, Int]()
     (!m).ensure(1, 0)
 
   r = grab()
@@ -2094,7 +2094,7 @@ test "rev240-s01 ensure with write capture read early", '''
     0
 
   count = 0
-  m = Map[Int, Int].new()
+  m = Map[Int, Int]()
   c = (!m).ensure_with(1, |!count, k| mk(k, !count))
   print(count)
   c += 1
@@ -2102,8 +2102,8 @@ test "rev240-s01 ensure with write capture read early", '''
 
 test "rev240-s10 reuse fn value for two maps", "30 20 2"
   count = 0
-  a = Map[Int, Int].new()
-  b = Map[Int, Int].new()
+  a = Map[Int, Int]()
+  b = Map[Int, Int]()
   f = |!count, k: ?Int| tick(k, !count)
   x = (!a).ensure_with(1, ?f)
   y = (!b).ensure_with(2, ?f)

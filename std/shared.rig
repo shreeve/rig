@@ -36,7 +36,9 @@ pub obj Map[K: Hash + Owned + Sends + Syncs, V: Owned + Sends + Syncs]
   t: Table
 
   # An empty map, behind a new handle, with room for `capacity` entries
-  # before any shard grows.
+  # before any shard grows, which a program writes as a type call under
+  # the `*` that makes the handle, `*shared.Map[K, V](capacity: n)`
+  # (`CallCheck.makers`).
   pub fun new(capacity: Int = 0) -> *Map[K, V]
     *Map[K, V](t: Table(addr: Cell(make[K, V](capacity))))
 

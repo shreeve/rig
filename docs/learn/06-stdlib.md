@@ -255,8 +255,8 @@ sub main()
     Order(who: "ada", item: "pen", qty: 3), Order(who: "bob", item: "ink", qty: 1),
     Order(who: "ada", item: "ink", qty: 2), Order(who: "cy", item: "pen", qty: 5),
   ]
-  units = Map[?String, Int].new()
-  items = Set[?String].new()
+  units = Map[?String, Int]()
+  items = Set[?String]()
   for o in orders
     (!units).ensure(o.who, 0) += o.qty
     if (!items).add(o.item)
@@ -325,7 +325,7 @@ sub main()
     Order(who: "ada", item: "pen", qty: 3), Order(who: "bob", item: "ink", qty: 1),
     Order(who: "ada", item: "ink", qty: 2), Order(who: "cy", item: "pen", qty: 5),
   ]
-  units = Map[?String, Int].new()
+  units = Map[?String, Int]()
   for o in orders
     (!units).ensure(o.who, 0) += o.qty
   totals = List[Total]()
@@ -383,7 +383,7 @@ monotonic clock, and `elapsed()` is the time since that reading:
 use std.time
 
 fun tally(qtys: ?List[Int]) -> Int
-  counts = Map[Int, Int].new()
+  counts = Map[Int, Int]()
   for q in qtys
     (!counts).ensure(q, 0) += 1
   counts.len
@@ -490,15 +490,15 @@ use std.bigint
 
 sub main()!
   ids = ["18446744073709551615", "36893488147419103232", "7"]
-  sum = bigint.from_int(0)
+  sum = bigint.BigInt(0)
   best = bigint.BigInt.parse(ids[0])!
   for s in ids
     n = bigint.BigInt.parse(s)!
     sum = sum.add(n)
     if n > best
-      best = n.clone()
-  print(sum.text(), best.text(), best.bit_len())
-  print((bigint.BigInt.parse("12x") catch bigint.from_int(-1)).text())
+      best = +n
+  print(String(sum), String(best), best.bit_len())
+  print(String(bigint.BigInt.parse("12x") catch bigint.BigInt(-1)))
 ```
 
 ```output
@@ -565,7 +565,7 @@ obj Order
   qty: Int
 
 fun report(orders: []Order) -> String
-  units = Map[?String, Int].new()
+  units = Map[?String, Int]()
   for o in orders
     (!units).ensure(o.who, 0) += o.qty
   out = String()
@@ -627,7 +627,7 @@ program writes one map four ways:
 ```rig
 
 sub main()
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   !m.put(String("ada"), 1)
   print((!m).put_if_absent(String("ada"), 2), m.get("ada"))
   print(!m.replace(String("ada"), 3), m.get("ada"))

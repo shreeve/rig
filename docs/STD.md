@@ -224,13 +224,13 @@ use std.bigint
 
 sub main()!
   a = bigint.BigInt.parse("123456789012345678901234567890")!
-  b = bigint.from_int(-42)
-  print(a.mul(b).text())
-  print(a.add(b).text(), a.sub(b).text(), a.order(?b), a == a.clone(), b < a)
-  print(bigint.BigInt.parse("0xffff_ffff_ffff_ffff", base: 0)!.add(bigint.from_int(1)).text())
-  print(bigint.from_int(1).shl(100).text(), b.shr(4).text())
-  print(bigint.from_int(3).pow(50).text(), bigint.from_int(10).pow(400).to_float())
-  print(bigint.BigInt.parse("9007199254740993")!.to_float(), (bigint.BigInt.parse("1_000", base: 10) catch bigint.from_int(-1)).text())
+  b = bigint.BigInt(-42)
+  print(String(a.mul(b)))
+  print(String(a.add(b)), String(a.sub(b)), a.order(?b), a == +a, b < a)
+  print(String(bigint.BigInt.parse("0xffff_ffff_ffff_ffff", base: 0)!.add(bigint.BigInt(1))))
+  print(String(bigint.BigInt(1).shl(100)), String(b.shr(4)))
+  print(String(bigint.BigInt(3).pow(50)), Float(bigint.BigInt(10).pow(400)))
+  print(Float(bigint.BigInt.parse("9007199254740993")!), String(bigint.BigInt.parse("1_000", base: 10) catch bigint.BigInt(-1)))
 ```
 
 ```output
@@ -1604,7 +1604,7 @@ sub load(ids: *shared.Map[String, Int], w: Int)
     _ = id_of(+ids, String("/src/file", i % 50, ".ts"), w * 1000 + i)
 
 sub main()
-  ids = shared.Map[String, Int].new(capacity: 1000)
+  ids = *shared.Map[String, Int](capacity: 1000)
   ts = Tasks[Void]()
   for w in 0..4
     !ts.add(load(+ids, w)&)
@@ -1628,7 +1628,7 @@ obj Package
   main: String
 
 sub main()
-  pkgs = shared.Map[String, Package].new()
+  pkgs = *shared.Map[String, Package]()
   h = +pkgs
   p = !h.ensure(String("/a/package.json"), Package(name: String("a"), main: String("index.js")))
   q = !pkgs.ensure(String("/a/package.json"), Package(name: String("b"), main: String("b.js")))
@@ -2396,17 +2396,17 @@ fun twice(k: ?String) -> String
   String(k, k)
 
 sub main()
-  made = Map[String, String].new()
+  made = Map[String, String]()
   for w in ["ab", "cd", "ab"]
     s = !made.ensure_with(String(w), twice)
     !s.append("+")
-  again = Map[String, String].new()
+  again = Map[String, String]()
   for w in ["ab", "cd", "ab"]
     if !again.edit(w) as s
       !s.append("+")
     else
       !again.put(String(w), String(w, w, "+"))
-  counts = Map[String, Int].new()
+  counts = Map[String, Int]()
   for w in ["to", "be", "to"]
     (!counts).ensure(String(w), 0) += 1
   print(made.get("ab"), made.get("cd"), again.get("ab"), counts.get("to"), counts.get("be"))
@@ -2422,7 +2422,7 @@ and `at` reads the entries by index, in the order they were put in:
 ```rig
 
 sub main()
-  counts = Map[String, Int].new()
+  counts = Map[String, Int]()
   for w in ["to", "be", "to"]
     c, added = !counts.ensure_added(String(w), 0)
     c += 1
@@ -2457,7 +2457,7 @@ value while the Map changes, clone it (`+e.value`).
 ```rig
 
 sub main()
-  ages = Map[String, Int].new()
+  ages = Map[String, Int]()
   !ages.put(String("ada"), 36)
   !ages.put(String("bob"), 41)
   !ages.put(String("ada"), 37)
@@ -2469,7 +2469,7 @@ sub main()
   !ages.put(<name, 5)
   for e in ages
     print(e.key, e.value)
-  seen = Set[?String].new()
+  seen = Set[?String]()
   for w in ["b", "a", "b"]
     if (!seen).add(w)
       print("new", w)
@@ -2510,7 +2510,7 @@ keeps no view:
 ```rig
 
 sub main()
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   for w in ["a", "b", "a"]
     n = m.get(w) ?? 0
     !m.put(String(w), n + 1)

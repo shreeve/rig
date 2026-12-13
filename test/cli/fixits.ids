@@ -252,3 +252,9 @@ http.json.view
 net.Listener.port
 bigint.BigInt.text
 bigint.BigInt.clone
+Map.new
+Set.new
+shared.Map.new
+bigint.BigInt.from_int
+bigint.from_int
+bigint.BigInt.to_float

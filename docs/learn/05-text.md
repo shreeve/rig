@@ -452,7 +452,7 @@ fun fold(s: ?String) -> String
 sub main()
   line = "The cat sat. The CAT, the Dog; don't stop, the cat!"
   low = fold(line)
-  seen = Map[?String, Int].new()
+  seen = Map[?String, Int]()
   for w in ?low.words()
     n = !seen.ensure(w, 0)
     n += 1

@@ -10895,7 +10895,7 @@ the map takes more keys while it lives, but is not reassigned.
 use std.shared
 
 sub main()
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   r = !m.ensure(1, String("ten"))
   _ = !m.put_if_absent(2, String("twenty"))
   print(m.len(), r)

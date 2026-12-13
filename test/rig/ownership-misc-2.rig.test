@@ -1729,7 +1729,7 @@ test "variant literal made a view", '''
   print(size(.Table(m: three())) + size(v: .Table(m: three()), k: 10))
   b = Bag(n: 0)
   b.look(.Table(m: three()))
-  m = Map[Key, Int].new()
+  m = Map[Key, Int]()
   !m.put(Key.S(s: String("a")), 10)
   print(m.get(.S(s: String("a"))) ?? 0, m.contains(.K(n: 2)))
   for _ in 0..2

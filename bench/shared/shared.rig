@@ -136,7 +136,7 @@ sub main()
       sum += v
     ns = Int(start.elapsed().ns())
   else if shape == "shared"
-    m = shared.Map[String, Int].new()
+    m = *shared.Map[String, Int]()
     if phase == "hit"
       for i in 0..KEYS
         _ = !m.ensure(String(keys[i]), i)
