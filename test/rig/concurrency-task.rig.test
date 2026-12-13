@@ -2464,7 +2464,7 @@ fail "task generic instance local", "`spawn[*fun() -> Int]` cannot use `T = *fun
   cb: *fun() -> Int = *|| 4
   print(spawn(?cb))
 
-fail "task generic instance result", "`go[*fun() -> Int]` cannot use `T = *fun() -> Int`: a value that holds a `T` is given back by a task in the generic body", errors: 1
+fail "task generic instance result", "`go[*fun() -> Int]` cannot use `T = *fun() -> Int`: `*fun() -> Int` cannot be sent to another task", errors: 1
   fun mk() -> *fun() -> Int
     *|| 4
 
@@ -2706,9 +2706,13 @@ test "task generic instances that go to tasks", seeds: 20, "1 1 1 1 1"
   f: fun() -> Int = mk
   print(spawn(?3), spawn(?String("a")), pinned(?List([1])), spawn(?f), pinned(?f))
 
-fail "task generic instance stays on one thread", "`run_all[*Node]` cannot use `T = *Node`: a value that holds a `T` is passed to a task as a read view in the generic body, and `*Node` is a `*` handle whose count is not atomic, so two cores could change it at once; the body's task may run on another core in every instance, so it takes nothing that stays on one thread", errors: 1
-  # The body's task crosses for every instance, so no instance gives it
-  # what stays on one thread, as a known type's would make it local.
+test "task generic body whose T is not Syncs makes a local task", '''
+  1
+  1
+'''
+  # A `T` crosses as its bounds say: without `Syncs` a read view of one
+  # goes to no other core, so the body's task is local in every
+  # instance, and a `*Node`, whose count is not atomic, is passed to it.
   obj Node
     v: Int
 
@@ -2771,7 +2775,11 @@ test "task generic type method not reached", seeds: 20, "1"
   b = Box(x: *Node(v: 1))
   print(b.get())
 
-fail "task generic type method reached in a generic body", "`Box[*Node].run` cannot use `T = *Node`", errors: 1
+test "task generic type method whose T is not Syncs makes a local task", '''
+  1 1
+'''
+  # `Box`'s `T` has no `Syncs`, so `run`'s task is local in every
+  # instance, the one `outer` reaches at a `*Node` too.
   obj Node
     v: Int
 

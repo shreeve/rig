@@ -3048,7 +3048,7 @@ test "R3c1-t37 prec", '''
   obj P
     x: Int
 
-  fun g[T: Eq + Num](a: T, b: T) -> Bool
+  fun g[T: Eq + Ord](a: T, b: T) -> Bool
     not (a < b) and not (a == b) or a >= b
 
   s = "a"
@@ -3058,7 +3058,7 @@ test "R3c1-t37 prec", '''
   print(not (p == p), not (p != p), (p == p) == (p != p))
   x = s < t
   y = p == P(x: 1) if s < t else false
-  print(x, y, g(1, 2), g("b", "a"), g(2.0, 2.0))
+  print(x, y, g(1, 2), g("b", "a"), g(2, 2))
   if not (s >= t)
     print("ok")
   z = 1 if "a" < "b" else 2

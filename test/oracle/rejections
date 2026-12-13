@@ -1913,6 +1913,8 @@ target.name_compound.plain.read main
 target.name_compound.ternary.grow main
 target.name_compound.ternary.move main
 target.name_compound.ternary.read main
+test/behavior/probes/R15-p-k1.rig cp
+test/behavior/probes/syntax-review-ux-rs2.rig fold
 test/reject/concurrency/task_copy.rig main
 test/reject/concurrency/wait_result_through_a_write_view_that_could_hold_the_view.rig Pool.run
 test/reject/concurrency/wait_twice.rig main

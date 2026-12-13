@@ -411,7 +411,7 @@ fail "actor read view changes", "cannot make a write view through a read view `?
   r = ?c
   !r.bump()
 
-fail "actor made in a generic holds no view", "16:5: `mk[?String]` cannot use `T = ?String`: the generic body makes an actor whose value holds a `T`, which holds no view, and a `?String` may view a String (a `Static` holds no view)", "17:5: `again[?String]` cannot use `T = ?String`", errors: 2
+fail "actor made in a generic holds no view", "16:5: `mk[?String]` cannot use `T = ?String`: `?String` may hold a view", "17:5: `again[?String]` cannot use `T = ?String`", errors: 2
   # An actor's value holds no view, wherever the actor is made: in a
   # generic body, each instance's `T` holds none.
   obj Box[T]
@@ -900,7 +900,7 @@ fail "actor closure literal in a call", "12:18: an actor runs its methods on a t
   k = 3
   print((!c).apply(|+k, x| x + k))
 
-fail "actor generic instance value", "`go[*fun() -> Int]` cannot use `T = *fun() -> Int`: a value that holds a `T` is given to an actor's task in the generic body, and `*fun() -> Int` is an owned closure", errors: 1
+fail "actor generic instance value", "`go[*fun() -> Int]` cannot use `T = *fun() -> Int`: `*fun() -> Int` cannot be sent to another task", errors: 1
   obj Box[T]
     x: T
 
@@ -914,7 +914,7 @@ fail "actor generic instance value", "`go[*fun() -> Int]` cannot use `T = *fun()
   cb: *fun() -> Int = *|| 4
   print(go(<cb))
 
-fail "actor generic instance argument", "`go[*fun() -> Int]` cannot use `T = *fun() -> Int`: a value that holds a `T` is given to an actor's task in the generic body", errors: 1
+fail "actor generic instance argument", "`go[*fun() -> Int]` cannot use `T = *fun() -> Int`: `*fun() -> Int` cannot be sent to another task", errors: 1
   obj Box[T]
     n: Int
 

@@ -1494,11 +1494,10 @@ fail "foreign constant write", "9:3: cannot assign to constant `geo.KP`", "10:9:
     pub fun mk() -> Point
       Point(x: 0, y: 0, o: 1)
 
-fail "foreign instance names", "9:13: `conv[Bool]` cannot use `U = Bool`", "9:13: `conv[Bool]` is made by `lib.run[Bool]`", "10:19: `lib.Plain.sq` takes compile-time parameters", "11:11: `lib.max` takes compile-time parameters"
+fail "foreign instance names", "9:13: `lib.run[Bool]` cannot use `T = Bool`: `Bool` is no number", "10:19: `lib.Plain.sq` takes compile-time parameters", "11:11: `lib.max` takes compile-time parameters"
   # Another module's generics are named as this module spells them: a
-  # function as `lib.max`, a type's member as `lib.Plain.sq`, and a
-  # method instance by its own name, even where the module has a function
-  # of that name.
+  # function as `lib.max` or `lib.run[Bool]`, and a type's member as
+  # `lib.Plain.sq`.
 
   use lib
 

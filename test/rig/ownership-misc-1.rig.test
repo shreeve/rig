@@ -10681,7 +10681,7 @@ fail "string view stores", "18:2: cannot drop `t` while a read view of it is sti
   <t
   print(a, c, d, n)
 
-fail "string view untracked", "14:1: `put[?String]` cannot use `T = ?String`: the generic body stores a `T` in a Cell, which holds no view, and a `?String` may view a String (a `Static` holds no view)", "15:5: `later[?String]` cannot use `T = ?String`", "`s` is dropped here, at the end of its scope, while a read view of it is still in use", "18:15: a read view of `s` is made here", "21:10: cannot store a view of `t` in a `Signal`"
+fail "string view untracked", "14:1: `put[?String]` cannot use `T = ?String`: `?String` may hold a view", "15:5: `later[?String]` cannot use `T = ?String`", "`s` is dropped here, at the end of its scope, while a read view of it is still in use", "18:15: a read view of `s` is made here", "21:10: cannot store a view of `t` in a `Signal`"
   # Loans are not followed into a Cell's or Signal's contents or an owned
   # closure's captures, so a String that may view a Text cannot go there:
   # not a view, not a String parameter, not a closure's String parameter

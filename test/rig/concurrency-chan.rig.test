@@ -439,7 +439,7 @@ fail "chan send arm stores no view", "9:36: cannot store a view of `s` in a `Cha
 
   print(1)
 
-fail "chan send arm of a generic stores no view at an instance", "8:3: `stash[?String]` cannot use `T = ?String`: the generic body sends a `T` into a channel, which holds no view, and a `?String` may view a String (a `Static` holds no view)", errors: 1
+fail "chan send arm of a generic stores no view at an instance", "8:3: `stash[?String]` cannot use `T = ?String`: `?String` may hold a view", errors: 1
   use std.task
 
   sub stash[T: Copy + Owned](ch: *Chan[T], v: T)!
@@ -451,17 +451,17 @@ fail "chan send arm of a generic stores no view at an instance", "8:3: `stash[?S
 
   print(1)
 
-fail "chan made in a bounded generic needs Owned", "8:4: `T` is bounded by `Sends`, which does not give a value that holds no view, which a channel keeps; add `Owned` to its bounds: `[T: Owned + Sends]`", "11:4: `T` is bounded by `Sends`, which does not give a value that holds no view, which an actor's value keeps; add `Owned` to its bounds: `[T: Owned + Sends]`", errors: 2
+fail "chan made in a bounded generic needs Owned", "7:8: `fun mk[T: Sends]` keeps a `T` where no view is tracked: write `[T: Owned + Sends]`", "10:9: `fun mka[T: Sends]` keeps a `T` where no view is tracked: write `[T: Owned + Sends]`", errors: 2
   # A generic checked by its bounds says what it does with `T`: making a
   # channel of `T`, or an actor whose value holds one, keeps a `T` where
   # no loan is tracked, which needs `Owned`, though nothing is put in.
   obj Box[T]
     v: T
 
-  fun mk[T: Owned + Sends]() -> *Chan[T]
+  fun mk[T: Sends]() -> *Chan[T]
     *Chan[T](1)
 
-  fun mka[T: Owned + Sends](v: T) -> *Actor[Box[T]]
+  fun mka[T: Sends](v: T) -> *Actor[Box[T]]
     *Actor(Box(v: <v))
 
   fun fine[T: Sends + Owned]() -> *Chan[T]
@@ -469,7 +469,7 @@ fail "chan made in a bounded generic needs Owned", "8:4: `T` is bounded by `Send
 
   print(1)
 
-fail "chan made in a generic holds no view", "11:5: `mk[?String]` cannot use `T = ?String`: the generic body makes a channel of `T`, which holds no view, and a `?String` may view a String (a `Static` holds no view)", "12:5: `pool[?String]` cannot use `T = ?String`", errors: 2
+fail "chan made in a generic holds no view", "11:5: `mk[?String]` cannot use `T = ?String`: `?String` may hold a view", "12:5: `pool[?String]` cannot use `T = ?String`", errors: 2
   # A channel's values hold no view, wherever the channel is made: in a
   # generic body, each instance's `T` holds none.
   fun mk[T: Owned]() -> *Chan[T]

@@ -3847,11 +3847,12 @@ sub main()
 4 1 true false
 ```
 
-The `else` of such a test runs where `T` is not plain, so it is checked
-for every instance:
+The `else` of such a test runs where `T` is not plain, and is checked
+all the same: a copy there needs `T: Copy`, which `String` does not
+give:
 
 ```rig reject
-fun dup[T](x: T) -> Int
+fun dup[T: Copy](x: T) -> Int
   if $plain(T)
     return 1
   else
@@ -3863,7 +3864,7 @@ sub main()
 ```
 
 ```error
-`dup[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns
+`dup[String]` cannot use `T = String`: `String` cannot be copied
 ```
 
 A declaration that makes a shared or weak
@@ -3958,7 +3959,7 @@ obj Pair[A, B]
   first: A
   second: B
 
-fun twice[T](x: T) -> Pair[T, T]
+fun twice[T: Copy](x: T) -> Pair[T, T]
   Pair(first: x, second: x)
 
 sub main()
@@ -3967,8 +3968,7 @@ sub main()
 ```
 
 ```error
-`twice[Res]` cannot use `T = Res`: the generic body copies a `T`, which would duplicate the resource `Res` owns
-`T` copied here; move it with `<` instead
+`twice[Res]` cannot use `T = Res`: `Res` cannot be copied
 ```
 
 ### Bounds

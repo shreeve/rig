@@ -31,7 +31,7 @@ test "generic as binding move", '''
   c: Wrap[Int] = Wrap(v: 0)
   print(<c.first(none, 7))
 
-fail "generic as view", "24:5: `unwrap[Res]` cannot use `T = Res`: the generic body copies a `T`, which would duplicate the resource `Res` owns", errors: 1
+fail "generic as view", "24:5: `unwrap[Res]` cannot use `T = Res`: `Res` cannot be copied", errors: 1
   # In a generic body, `if o as v` or `while o as v` over a viewed
   # optional of `T` binds the `T` where it stands, so only taking it out
   # (`return v`) needs every instance to be plain data; `drain` only
@@ -336,7 +336,7 @@ test "generic loop reads a slice's elements where they stand", '''
   !us.push(U(n: 1))
   print(total(?l[..]), total_viewed(?a[..]), total_list(?l), show(?t[..]), count(?t[..]), count(?us[..]))
 
-fail "generic loop takes no element of a slice it reads", "`take[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 1
+fail "generic loop takes no element of a slice it reads", "`take[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   fun take[T: Copy](xs: []T) -> T?
     for s in xs
       return s
@@ -965,7 +965,7 @@ test "generic optional of a Copy parameter copies", "hello 3 world"
   !xs.push(?t)
   print(or_else(a, ?t), or_else(none, 3), first_non_zero(?xs[..]) ?? ?s)
 
-fail "generic optional of a parameter keeps what its bounds say", "cannot return a view of `local`, which belongs to this function", "`E` is bounded by `Hash`, which does not give a copy", errors: 2
+fail "generic optional of a parameter keeps what its bounds say", "cannot return a view of `local`, which belongs to this function", "`fun or_hash[E: Hash]` copies a `E`: write `[E: Copy + Hash]`", errors: 2
   # The sibling shapes: an `E?` the body holds is still a local whose
   # view cannot leave, and one of an `E` that does not copy is not copied.
   # oracle: local_opt reject C5
@@ -975,7 +975,7 @@ fail "generic optional of a parameter keeps what its bounds say", "cannot return
     local: E? = d
     ?local
 
-  fun or_hash[E: Copy + Hash](value: E?, default_value: E) -> E
+  fun or_hash[E: Hash](value: E?, default_value: E) -> E
     if value as v
       return v
     default_value
@@ -1053,7 +1053,7 @@ test "generic plain runs a defer in the branch where the branch ends", '''
   _ = later(3)
   _ = later(String("s"))
 
-fail "generic plain does not narrow the else", "`dup[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 1
+fail "generic plain does not narrow the else", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   fun dup[T: Copy](x: T) -> Int
     if $plain(T)
       return 1
@@ -1099,7 +1099,7 @@ test "generic plain narrows the operands after it", "1 0 0"
   !w.push(String("s"))
   print(first(?v, 1), first(?w, 1), first(?v, 0))
 
-fail "generic plain under not narrows nothing", "`swap_case[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain under not narrows nothing", "`swap_case[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   # Nor does its `else`: write the plain case first.
   fun swap_case[T: Copy](x: T) -> Int
     if not $plain(T)
@@ -1111,7 +1111,7 @@ fail "generic plain under not narrows nothing", "`swap_case[String]` cannot use 
 
   print(swap_case(3), swap_case(String("s")))
 
-fail "generic plain of a type that holds a parameter narrows nothing", "`boxed[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain of a type that holds a parameter narrows nothing", "`boxed[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   # `$plain(Box[T])` asks about `Box[T]`; write `$plain(T)`.
   obj Box[T]
     v: T
@@ -1435,7 +1435,7 @@ test "generic plain keeps a private T per instance", "true false"
 
   print(less(1, 2), less(String("a"), String("b")))
 
-fail "generic plain checks the branch at plain instances", "`less[P]` cannot use `T = P`: the generic body applies `<` to `T`, which `P` does not support", errors: 1
+fail "generic plain checks the branch at plain instances", "`less[P]` cannot use `T = P`: `P` cannot be ordered; name `Ord` on its header: `obj P: Ord`", errors: 1
   # What the branch needs of a plain instance is checked there.
   obj P
     n: Int
@@ -1447,9 +1447,9 @@ fail "generic plain checks the branch at plain instances", "`less[P]` cannot use
 
   print(less(P(n: 1), P(n: 2)), less(String("a"), String("b")))
 
-fail "generic plain under bounds orders only by its bounds", "`T` is bounded by `Copy + Owned`, which does not give ordering comparison; add `Ord` to its bounds: `[T: Copy + Owned + Ord]`", errors: 1
+fail "generic plain under bounds orders only by its bounds", "`fun less[T: Copy + Owned]` orders `T`s: write `[T: Copy + Owned + Ord]`", errors: 1
   # The bounded form keeps its bounds alone; narrowing never bounds `T`.
-  fun less[T: Copy + Owned + Ord](x: T, y: T) -> Bool
+  fun less[T: Copy + Owned](x: T, y: T) -> Bool
     x < y
 
   print(less(1, 2))
@@ -1467,7 +1467,7 @@ test "generic plain narrows only a test in the and chain", "1"
 
   print(dup(String("s"), true, true))
 
-fail "generic plain under or narrows nothing", "`dup[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain under or narrows nothing", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   # `($plain(T) or c) and d` holds for a `String` when `c` and `d` do.
   fun dup[T: Copy](x: T, c: Bool, d: Bool) -> Int
     if ($plain(T) or c) and d
@@ -1477,7 +1477,7 @@ fail "generic plain under or narrows nothing", "`dup[String]` cannot use `T = St
 
   print(dup(1, true, true), dup(String("s"), true, true))
 
-fail "generic plain and then or narrows nothing", "`dup[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain and then or narrows nothing", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   fun dup[T: Copy](x: T, c: Bool, d: Bool) -> Int
     if ($plain(T) and c) or d
       y = x
@@ -1486,7 +1486,7 @@ fail "generic plain and then or narrows nothing", "`dup[String]` cannot use `T =
 
   print(dup(1, true, true), dup(String("s"), true, true))
 
-fail "generic plain under two nots narrows nothing", "`dup[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain under two nots narrows nothing", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   fun dup[T: Copy](x: T) -> Int
     if not not $plain(T)
       y = x
@@ -1495,7 +1495,7 @@ fail "generic plain under two nots narrows nothing", "`dup[String]` cannot use `
 
   print(dup(1), dup(String("s")))
 
-fail "generic plain in a ternary narrows nothing", "`dup[String]` cannot use `T = String`: the generic body copies a `T`", errors: 1
+fail "generic plain in a ternary narrows nothing", "`dup[String]` cannot use `T = String`: `String` cannot be copied", errors: 1
   fun dup[T: Copy](x: T) -> Int
     y = x if $plain(T) else <x
     _ = y
@@ -2035,7 +2035,7 @@ fail "generic value from a parameter given by value", "`key_of[?String, Person]`
   k = key_of(Person(name: String("a")), |p| ?p.name)
   print(k)
 
-fail "generic value from a method's result that views self", "`Pairs[Name, ?String]` cannot use `K = Name`: the generic body calls `@ks[0].view()`, and `Name.view` gives a view of `@ks[0]` or an argument, which the body holds as a `V`"
+fail "generic value from a method's result that views self", "6:11: `obj Pairs[K, V]` calls `view` on a `K`, which a generic does through a bound: declare an API with `view`, and bound `K` by it"
   obj Name
     s: String
     fun view(?@) -> ?String
