@@ -418,7 +418,6 @@ A helper that runs a function it is given fails however that function
 fails. Its error set is a parameter, `E`, written after `!`:
 
 ```rig
-
 error Config
   missing
   not_a_number
@@ -513,7 +512,6 @@ When the closure can fail, so can `reduce`, and its call says what
 happens to the failure:
 
 ```rig
-
 fun total(lines: []?String) -> Int!
   lines.reduce(0, |sum, l| sum + Int.parse(l)!)!
 

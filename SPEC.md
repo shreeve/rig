@@ -603,7 +603,7 @@ Where a template stands decides what it becomes:
 
 - an argument of `print`, `warn`, or `panic`: its pieces, written
   straight to the output, with nothing allocated;
-- an argument of `String(...)` or `!t.add(...)`: its pieces, as that
+- an argument of `String(...)` or `!t.append(...)`: its pieces, as that
   call's arguments;
 - where a `?String` is expected: a temporary of its statement
   ([§7](#temporaries)), built in 256 bytes of the caller's stack and
@@ -1191,7 +1191,7 @@ cannot change `a` while a write view of it is still in use
 
 Three methods write the elements of a `![]T`, an array, or a List,
 called on `!xs` (or on a `![]T` binding):
-`!dst.copy(src)` copies a `[]T` of the same length into them, and
+`!dst.copy_from(src)` copies a `[]T` of the same length into them, and
 panics in every build mode when the lengths differ; `!s.fill(v)` sets
 every element to `v`; `!s.swap(i, j)` exchanges two elements of any
 type, with both indexes checked. `copy` and `fill` duplicate values, as
@@ -1450,8 +1450,8 @@ trailing zeros and a clear of the lowest bit in one register: on x86
 `pmovmskb`, on ARM the nibble mask of 16 lanes (`shrn`) and the bytes of
 8, where `bits()` would gather one bit a lane. It is the way to visit
 every match of a comparison. `m.any()` and
-`m.all()` reduce a mask to a `Bool`, `m.not()` flips every lane (as
-`v.not()` flips every bit of an integer vector), and `m.select(a, b)`
+`m.all()` reduce a mask to a `Bool`, `m.bit_not()` flips every lane (as
+`v.bit_not()` flips every bit of an integer vector), and `m.select(a, b)`
 is the vector whose lane `i` is `a`'s where `m`'s is true and `b`'s
 where it is false; `a` and `b` are vectors with as many lanes, or
 scalars standing for every lane. A mask is not a `Bool`, so a condition,
@@ -2689,9 +2689,9 @@ subject, `??`): `if !seen.insert(k)` would read as "if not inserted".
 Such a call is written in the long form, `(!set).insert(k)` for what
 it returns, or `not (!set).insert(k)` for its opposite. Its result is
 judged with self's type arguments applied where the call knows them:
-`!flags.remove(0)` on a `List[Bool]` returns a `Bool`, and is written
-`(!flags).remove(0)`, while inside a generic body, where a `List[T]`'s
-`T` is a parameter, `!xs.remove(0)` returns a `T`, and is short. Any
+`!flags.remove_at(0)` on a `List[Bool]` returns a `Bool`, and is written
+`(!flags).remove_at(0)`, while inside a generic body, where a `List[T]`'s
+`T` is a parameter, `!xs.remove_at(0)` returns a `T`, and is short. Any
 other write call is written short wherever its value goes, `x =
 !v.pop()`, `while !it.next() as x`, `t = !@new_node(k)`. A `for`
 source is no exception: `for x in !b.drain()` is `for x in
@@ -6051,10 +6051,10 @@ sub main()
 operator `+%` requires integer operands; got `Float`
 ```
 
-`x.not()` is the bitwise complement of an integer of any type: it
-flips every bit, so `0.not() == -1` and, for a `U8`, `5.not() == 250`. On
-a `Bool` it equals `not b`. `not x` on an integer is rejected, since
-`not` takes a `Bool`.
+`x.bit_not()` is the bitwise complement of an integer of any type: it
+flips every bit, so `0.bit_not() == -1` and, for a `U8`,
+`5.bit_not() == 250`. `not x` on an integer is rejected, since `not`
+takes a `Bool`.
 
 ```rig
 sub main()
@@ -6075,7 +6075,7 @@ sub main()
 ```
 
 ```error
-`not` takes a Bool; for the bitwise complement write `x.not()`
+`not` takes a Bool; for the bitwise complement write `x.bit_not()`
 ```
 
 The other methods of an integer's bits take no arguments and work on
@@ -9312,7 +9312,7 @@ field, a List, or a returned value, it is rejected.
 temporaries end with the header, before the body runs; what the header
 binds lives through the body. So `if String(a, b).starts_with("x")`
 works, but `if String(a, b).split_once("=") as before, after` must bind the
-String first, because `kv` outlives the header. A value made there that
+String first, because `before` and `after` outlive the header. A value made there that
 `if … as`, `while … as`, `match`, or `for` binds is taken, as `<e`
 would take it: a call's result, or a branching value whose every
 branch is made there (`make() if c else <a`). An arm of `match make()`
@@ -9322,7 +9322,6 @@ path through one (`?(a if c else b).items`), would copy that name's
 value, so it is rejected: put the sigil on each branch, `?a if c else ?b`.
 
 ```rig
-
 sub main()
   print(String("  padded  ").trim() == "padded")
   n = String("abc").index_of("b") ?? -1
@@ -10898,7 +10897,7 @@ default (`hits: Cell[Int] = Cell(0)`).
 | `!c.swap(v)` | store `v` and return the old value |
 | `(!c).compare_swap(old, new)` | store `new` if the value is `old`, at once; whether it did (a Cell of one word) |
 | `!c.add(n)`, `!c.sub(n)` | count, and return the new value (a `Cell[Int]`) |
-| `!c.push(x)`, `!c.pop()`, `!c.keep(n)`, `!c.clear()`, `c.len` | a `Cell[List[T]]`: its List's members |
+| `!c.push(x)`, `!c.pop()`, `!c.truncate(n)`, `!c.clear()`, `c.len` | a `Cell[List[T]]`: its List's members |
 | `c[i]`, `(!c)[i] = x`, `c.get(i)` | a `Cell[List[T]]` whose `T` copies: an element, bounds-checked, or `T?` |
 
 `T` is plain data ([§2](#kinds-of-value)), a value that copies and
@@ -11177,15 +11176,17 @@ owns one), and read views.
 | `v.get(i)` | a copy of the element as `T?` (a `T` that copies; otherwise read `v[i]` or view it, `?v[i]`) |
 | `v.contains(x)`, `v.index_of(x)` | whether some element equals `x`, and the index of the first that does, as `Int?`, `none` when no element is (`==`, a type's own `eq` included); `T: Eq`. std's, from the prelude ([STD, List](docs/STD.md#list)), as are `reverse` and the sorts, each of which an array and a slice have too |
 | `!v.pop()` | remove the last element, as `T?`; a handle is handed over to the caller |
-| `!v.keep(n)` | keep the first `n` elements and drop the rest, last first; `n == v.len` changes nothing, `n == 0` drops every element; panics unless `0 <= n <= v.len` |
-| `!v.resize(n, x)` | grow to `n` elements with copies of `x`, or shrink to `n` as `keep` does; `n == v.len` changes nothing; `x` must copy (below); panics when `n` is negative |
-| `!v.insert(i, x)` | put `x` at index `i`, moving the elements from `i` on up by one; `i` may be `v.len`; panics past it |
-| `!v.remove(i)` | remove the element at `i` and hand it over, moving the rest down by one; panics out of range |
+| `!v.shift()`, `!v.unshift(x)` | remove the first element, as `T?`, moving the rest down by one; and put `x` at the front, moving the elements up by one |
+| `!v.truncate(n)` | keep the first `n` elements and drop the rest, last first; `n == v.len` changes nothing, `n == 0` drops every element; panics unless `0 <= n <= v.len` |
+| `!v.resize(n, x)` | grow to `n` elements with copies of `x`, or shrink to `n` as `truncate` does; `n == v.len` changes nothing; `x` must copy (below); panics when `n` is negative |
+| `!v.insert_at(i, x)` | put `x` at index `i`, moving the elements from `i` on up by one; `i` may be `v.len`; panics past it |
+| `!v.remove_at(i)` | remove the element at `i` and hand it over, moving the rest down by one; panics out of range |
 | `!v.swap_remove_at(i)` | remove the element at `i` and hand it over, moving the last element into its place: one element moves, not the rest, and the order of what is left changes; panics out of range |
 | `!v.reverse()` | reverse the order of the elements in place |
 | `!v.sort()`, `!v.sort_by(key)`, `!v.sort_with(less)` | sort the elements in place, stably: by `<` (`T: Ord`), by the key `key(x)` gives (`K: Ord`), or by the comparator `less(a, b)`, true when `a` belongs before `b` |
+| `!v.retain(f)` | keep the elements `f`, a `?fun(?T) -> Bool`, is true for, in order, dropping each it rejects then |
 | `!v.clear()` | drop every element |
-| `!v.fit()` | give back the room past the elements, so the List's buffer holds exactly `v.len` of them (none when it is empty, and its inline room when they fit there); the elements, their order, and `v.len` are unchanged, and the List grows again as before. A large buffer is cut where it lies, a small one copied |
+| `!v.shrink_to_fit()` | give back the room past the elements, so the List's buffer holds exactly `v.len` of them (none when it is empty, and its inline room when they fit there); the elements, their order, and `v.len` are unchanged, and the List grows again as before. A large buffer is cut where it lies, a small one copied |
 | `!v.extend(s)` | append a copy of each element of `s`, a `[]T` (`?ys[a..b]`, an array, or a List), in one copy, growing once; `T` copies and holds no view (below), and `s` may not view `v`, which is unusable meanwhile |
 | `!v.extend_from_bytes(s)` | append the records the bytes of `s`, a `?String` (or a `Static`), hold, in one copy, growing once; `T` is a type whose every bit pattern is a value, or with `Bool`s and enums when `s` is written `$embed(path)` (below); panics unless `s.len` is a whole number of `$size(T)` |
 
@@ -11821,11 +11822,12 @@ String. A `?String` is the view of text; a String is where text is built.
 |---|---|
 | `String()` | an empty String; nothing is allocated until text is added |
 | `String(a, b, ...)` | a String holding each value as `print` writes it ([§17](#17-printing-and-stopping)), with no separators |
-| `!t.add(a, b, ...)` | append each value the same way; a `U8` is written as a number |
+| `!t.append(a, b, ...)` | append each value the same way; a `U8` is written as a number |
 | `!t.push(b)` | append one byte `b`, a `U8`, given by position |
 | `!t.push[T, e](v)` | append the `$size(T)` bytes of the integer `v`, a `T`, in byte order `e` (`.little` or `.big`), in one write; a one-byte `T` takes no `e`, and `push[U8](b)` is `push(b)` |
 | `!t.push(v, keep: k)`, `!t.push[T, e](w, keep: k)` | append the first `k` bytes of `v`, a `Simd[U8, n]`, or of the integer `w` in byte order `e`; `0 <= k <= size of v`, else it panics (a constant `k` out of range is an error); with no `keep:`, `push[T, e]` keeps every byte |
 | `!t.reserve(n)` | make room for `n` more bytes, so the next `n` bytes of `push` allocate nothing; the length is unchanged |
+| `!t.truncate(n)` | keep the first `n` bytes; panics unless `0 <= n <= t.len` and byte `n` starts a char |
 | `!t.clear()` | empty it |
 | `t.len` | its length in bytes, read-only |
 | `?t[a..b]`, `?t[a..]`, `?t[..]` | a `?String` viewing its bytes from `a` up to `b`, bounds-checked like any slice ([§2](#slices)) |
@@ -14605,10 +14607,10 @@ A Zig-backed function may fail, returning `T!` or declared
 ([§3](#error-sets)): it fails only with their errors, since its Zig
 function's type must name the errors it returns, each one of those
 sets' members. Its failures are errors like any other
-([§13](#13-errors)), named through the module:
+([§13](#13-errors)), named through their set; `Int.parse`, in the
+prelude, calls one:
 
 ```rig
-
 sub main()
   n = Int.parse("12x") catch |err|
     print(err, err == ParseError.invalid)

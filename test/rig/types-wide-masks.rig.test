@@ -3,8 +3,8 @@
 # assembly Zig writes for them on each target, from this case's program).
 
 code "wide masks flip the bits after the reduction", "rig.maskBitsNot(rig.maskOr(", /^(?![\s\S]*rig\.maskBits\(rig\.maskNot\()/, "rig.maskAny(rig.maskNot(m))"
-  # `m.not().bits()` flips the bits after the reduction (`rig.maskBitsNot`),
-  # not the lanes before it, and `m.not().any()` keeps its lanes.
+  # `m.bit_not().bits()` flips the bits after the reduction (`rig.maskBitsNot`),
+  # not the lanes before it, and `m.bit_not().any()` keeps its lanes.
 
   type W64 = Simd[U8, 64]
   type W32 = Simd[U8, 32]

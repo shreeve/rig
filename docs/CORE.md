@@ -1282,8 +1282,6 @@ starts
 ```
 
 ```rig reject
-use std.text
-
 sub main()
   if String("k", "=v").split_once("=") as before, after
     print(after)
@@ -1296,8 +1294,6 @@ a view of the temporary `String("k", "=v")` outlives its statement
 A template where a `?String` goes is the same temporary:
 
 ```rig reject
-use std.text
-
 fun starts(s: ?String, prefix: ?String) -> Bool
   s.starts_with(prefix)
 

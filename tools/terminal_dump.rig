@@ -7,7 +7,6 @@
 use std.file
 use std.os
 use std.terminal
-use std.text
 
 sub main()!
   data = file.read(os.args()[1])! ?? String()
@@ -17,9 +16,9 @@ sub main()!
     eol = rest.index_of("\n") ?? rest.len
     fields = rest[..eol].split(" ")
     _ = !fields.next()
-    cols = text.parse_int((!fields).next() ?? "")!
-    rows = text.parse_int((!fields).next() ?? "")!
-    len = text.parse_int((!fields).next() ?? "")!
+    cols = Int.parse((!fields).next() ?? "")!
+    rows = Int.parse((!fields).next() ?? "")!
+    len = Int.parse((!fields).next() ?? "")!
     t = terminal.Terminal.new(cols, rows, scrollback: 1 << 30)
     !t.feed(rest[eol + 1..eol + 1 + len])
     print(t.dump())

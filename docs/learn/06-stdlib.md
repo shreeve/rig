@@ -229,7 +229,7 @@ tape, or fails with the reason and the byte where reading stopped,
 `json.Error.eof(at: 5)`; a bad document never reaches the walk, and the
 handler's `json.Doc()`, an empty Doc, is what a failed parse gives
 here. `doc.kind(i)` says what entry `i` is, `doc.string(i)` and
-`doc.int(i)` read it, and `doc.next(i)` gives the entry after the value
+`doc.int(i)` read it, and `doc.after(i)` gives the entry after the value
 at `i`, so it skips an array or an object whole.
 
 A string without escapes is a view of `src`, so an `Order` holds
@@ -703,7 +703,7 @@ option is refused, and the error gives the fix:
 use std.text
 
 sub main()!
-  print(text.parse_int("ff", 16)!)
+  print(Int.parse("ff", 16)!)
 ```
 
 ```error
@@ -759,14 +759,14 @@ The same spread updates an object, `Net(retries: 0, ..slow)`, a copy of
 | read arguments and variables | `os.args()`, `os.env("NAME") ?? "x"` |
 | write, read, remove a file | `file.write(p, s)!`, `file.read(p)!`, `file.remove(p)!` |
 | build a file into the program | `$embed("f.txt")`, read as records of an `obj Name exact` |
-| read JSON | `json.parse(?src)!`, then `doc.kind(i)`, `doc.string(i)`, `doc.next(i)` |
+| read JSON | `json.parse(?src)!`, then `doc.kind(i)`, `doc.string(i)`, `doc.after(i)` |
 | count by key | `(!m).ensure(k, 0) += 1` |
 | keep each key once | `!s.add(k)` |
 | put in order | `!xs.sort()`, `!xs.sort_with(less)` |
 | time a step | `time.Stopwatch.start()`, `sw.elapsed()`, `time.within(d, f)` |
 | draw at random | `random.Random.new(n)`, `!r.shuffle(!xs)` |
 | count past 64 bits | `bigint.BigInt.parse(s)!`, `a.add(b)`, `a < b` |
-| give an option | by name, after the operands: `text.parse_int(s, base: 16)!` |
+| give an option | by name, after the operands: `Int.parse(s, base: 16)!` |
 | share options, keep them, pass them on | a group, `..net: Net`, and a spread, `fetch(url, ..saved)` |
 | check color | `terminal.Terminal.new(c, r)`, `!t.feed(s)`, `t.dump()` |
 | serve | `http.serve(<l, f)!` |

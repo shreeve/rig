@@ -116,7 +116,7 @@ fun ownership(p: ^Point, h: *Point, w: ~Point, xs: !List[Int], v: ?Point) -> Int
 
 fun fallible(m: ?Map[String, Int], k: ?String) -> Int!
   n = m.get(k) ?? 0
-  x = text.parse_int("12")!
+  x = Int.parse("12")!
   y = m.get(k)?
   z = m.get("z") ?? return 0
   n + x + y + z

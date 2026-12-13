@@ -1030,7 +1030,7 @@ Odin's `string`; Rust's `String` is Rig's `String`. A literal is a
 program, so it can also be kept in a `Cell` ([SPEC](../../SPEC.md#static)).
 Text is built in a
 `String`, which owns its bytes: `String(a, b)` writes each value as
-`print` would, and `!t.add(...)` appends more ([SPEC §10](../../SPEC.md#string)):
+`print` would, and `!t.append(...)` appends more ([SPEC §10](../../SPEC.md#string)):
 
 ```rig reject
 sub main()
@@ -1039,7 +1039,7 @@ sub main()
 ```
 
 ```error
-Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`
+Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`
 ```
 
 ```rig

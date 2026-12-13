@@ -67,7 +67,6 @@ The parser's first step finds a line's key, the text before its `=`.
 A line without one has no key:
 
 ```rig
-
 fun key_of(line: ?String) -> (?String)? from line
   key, _ = line.split_once("=")?
   key.trim()
@@ -119,7 +118,6 @@ A missing key is not always fine. In a config file, a line that says
 That is a failure, not an absence:
 
 ```rig
-
 error Config
   missing
   empty_key
@@ -148,7 +146,7 @@ an `Int` or fails with an error.
 
 A function fails by returning an error, and `?? return
 Config.missing` turns an absence into one. The `!` after
-`text.parse_int` passes its failure up as it is: `ParseError.invalid`,
+`Int.parse` passes its failure up as it is: `ParseError.invalid`,
 from `std.text`'s own set. An error prints as its set and its name.
 
 Every call to a fallible function says what happens to the failure.
@@ -159,7 +157,7 @@ compile:
 use std.text
 
 sub main()
-  n = text.parse_int("8080")
+  n = Int.parse("8080")
   print(n)
 ```
 
@@ -177,7 +175,6 @@ things: `return` with an error, and `!` after a call.
 handler sees the error, and a `match` tells the errors apart:
 
 ```rig
-
 error Config
   missing
   empty_key
@@ -248,7 +245,6 @@ A function may name the set it fails with, `-> Int!Config`. Then the
 handler knows every error it can see:
 
 ```rig
-
 error Config
   missing
   empty_key
@@ -284,7 +280,7 @@ has the type `Config`, so a `match` that names its three members is
 complete and needs no `_`. Add a member to `Config`, and every `match`
 that misses it stops compiling.
 
-The set is a promise. `text.parse_int` may fail with any error, which
+The set is a promise. `Int.parse` may fail with any error, which
 `!` cannot pass into `Config`, so the `catch` turns it into a member.
 Written with `!`, it is rejected:
 
@@ -296,11 +292,11 @@ error Config
 
 fun value_of(line: ?String) -> Int!Config
   before, after = line.split_once("=") ?? return Config.missing
-  text.parse_int(after.trim())!
+  Int.parse(after.trim())!
 ```
 
 ```error
-`text.parse_int` may fail with any error, and `value_of` declares `Int!Config`: catch it, or declare `-> Int!`
+`Int.parse` may fail with any error, and `value_of` declares `Int!Config`: catch it, or declare `-> Int!`
 ```
 
 A function that calls into several sets names their union.
@@ -308,7 +304,6 @@ A function that calls into several sets names their union.
 holds every member of both:
 
 ```rig
-
 error Config
   missing
   not_a_number
@@ -368,7 +363,6 @@ An error can say which line failed. A member may carry fields, as an
 enum's variant does:
 
 ```rig
-
 error Config
   missing(line: Int)
   not_a_number(line: Int, found: String)
@@ -442,7 +436,6 @@ A config line has two parts worth keeping. A function can give both at
 once, and fail as a whole:
 
 ```rig
-
 error Config
   missing
   empty_key
@@ -483,7 +476,6 @@ when a scope ends, however it ends. `errdefer` runs only when the
 function fails:
 
 ```rig
-
 error Config
   missing
 
@@ -530,7 +522,6 @@ A failure that nobody handles reaches `main`. `main` may pass it on
 with `!` too, and then the program ends:
 
 ```rig
-
 error Config
   missing
 
@@ -611,7 +602,6 @@ The marks combine, and a type reads left to right. Here a lookup may
 fail on a bad line, and may also find nothing:
 
 ```rig
-
 error Config
   missing
 

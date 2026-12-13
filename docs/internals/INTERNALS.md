@@ -7129,7 +7129,7 @@ that code in `src/fp/` as `rig.fp`, upstream's text unchanged but for
 the MIT notice and one public function, `fp.shortest`, the shortest
 digits and power of ten that `render` keeps to itself: `writeFloat`
 lays them out its own way, and std.math's `shortest_bits` keeps them as
-numbers. `fp.parse` is carried but not called: `std.text.parse_float`
+numbers. `fp.parse` is carried but not called: `Float.parse`
 stays on 0.17's `parseFloat` until `fp.parse` is as fast on every input
 (it is slower on short integer text), or the Zig upgrade. The output is
 the old one byte for byte, every F32 and 17 billion random F64s

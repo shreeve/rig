@@ -6363,7 +6363,7 @@ pub inline fn maskArray(m: anytype) [maskLen(@TypeOf(m))]bool {
 }
 
 /// `a & b`, `a | b`, and `a ^ b` of two masks, and `a == b` and `a != b`,
-/// which compare them lane by lane; `m.not()`. On a wide mask's bytes, `&`
+/// which compare them lane by lane; `m.bit_not()`. On a wide mask's bytes, `&`
 /// and `|` are the lanes' minimum and maximum, which are the same for 0
 /// and 0xFF: LLVM turns `|` and `&` of the bytes of comparisons back into
 /// `<n x i1>` selects, which NEON then widens to bytes again with a shift

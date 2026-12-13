@@ -2057,7 +2057,7 @@ pub fn maskAsBool(self: *Checker, e: Sexp, actual: TypeId) Error!void {
     const shown = try ViewCheck.plainText(self, e);
     const recv = try selfText(self, e);
     const ty = try self.tyName(actual);
-    if (CompatCheck.sameSite(e, self.expect.not_operand)) return self.errAt(e, "`not` takes a Bool, and `{s}` is a mask, `{s}`: write `{s}.not()` for its lanes flipped, or reduce it with `.any()` or `.all()`", .{ shown, ty, recv });
+    if (CompatCheck.sameSite(e, self.expect.not_operand)) return self.errAt(e, "`not` takes a Bool, and `{s}` is a mask, `{s}`: write `{s}.bit_not()` for its lanes flipped, or reduce it with `.any()` or `.all()`", .{ shown, ty, recv });
     if (self.expect.logic_op.len > 0 and (CompatCheck.sameSite(e, self.expect.logic_operands[0]) or CompatCheck.sameSite(e, self.expect.logic_operands[1]))) {
         const sym: []const u8 = if (std.mem.eql(u8, self.expect.logic_op, "and")) "&" else "|";
         return self.errAt(e, "`{s}` takes Bools, and `{s}` is a mask, `{s}`: combine masks lane by lane with `{s}`, each in parentheses, or reduce each with `.any()` or `.all()`", .{ self.expect.logic_op, shown, ty, sym });

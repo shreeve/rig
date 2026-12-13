@@ -116,7 +116,7 @@ n=42 ok=true 12
 ```
 
 `String(a, b, ...)` builds a String from any values, written as `print`
-writes them, with no separators. `!name.add(...)` appends the same way,
+writes them, with no separators. `!name.append(...)` appends the same way,
 and the `!` marks the change, as it does everywhere. `!out.push(b)`
 appends one byte. `shout` takes a `?String`, so it reads `name` without
 copying it, and a literal or a `String` both fit. It returns a `String`
@@ -132,7 +132,7 @@ sub main()
 ```
 
 ```error
-Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`
+Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`
 ```
 
 A `+` that allocates reads like arithmetic and hides a cost, which
@@ -677,7 +677,7 @@ sub main()
 - [The standard library: a tool in an afternoon](06-stdlib.md) builds a command-line tool from `std.os`, `std.file`,
   `std.json`, and `std.net`, using the text words from this chapter.
 - [Errors and optionals](03-errors.md) covers `Int?` and `Int!`, which
-  `s.index_of(x)` and `text.parse_int` return.
+  `s.index_of(x)` and `Int.parse` return.
 - [design/text.md](../design/text.md) is the design: the names, why
   text is built this way, and how other languages compare.
 - [STD.md](../STD.md#stdtext) lists every `std.text` function, and

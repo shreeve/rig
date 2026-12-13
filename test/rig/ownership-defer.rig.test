@@ -734,7 +734,7 @@ test "defer at a failure in a write call's argument", '''
   # call starts, so the `errdefer` it runs finds no view of self in use:
   # the reservation that holds self to read until the call starts ends
   # with the statement the exit leaves. The same as hoisting the argument
-  # first, `v = text.parse_int(w)!` then `!nums.push(v)`.
+  # first, `v = Int.parse(w)!` then `!nums.push(v)`.
 
   sub parse_all(nums: !List[Int], words: ?List[String])!
     n = nums.len

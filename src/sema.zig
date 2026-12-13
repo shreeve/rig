@@ -2649,7 +2649,7 @@ pub const BuiltinCall = enum {
 /// and on bytes `buf.read[U16, .big](at)` and
 /// `!buf.write[U32, .little](at, v)`
 /// (`num` a number type or a vector of numbers);
-/// and the methods of an integer's bits: `x.not()`, the complement of an
+/// and the methods of an integer's bits: `x.bit_not()`, the complement of an
 /// integer or a `Bool`, or lane by lane of a vector, and
 /// `x.swap_bytes()` (`elem` and `num` are its type), and
 /// `x.leading_zeros()`, `x.trailing_zeros()`, and `x.count_ones()` (`num`

@@ -188,8 +188,8 @@ kept past its statement is an object. One result may be a write view,
 
 **`not`** negates: `not done`. A comparison under it takes parentheses,
 `not (a > b)`, or is flipped, `a <= b`. `not a and b` is `(not a) and
-b`. `!` never negates. On an integer, `x.not()` flips every bit
-(`0.not() == -1`); `not x` is rejected. `x.count_ones()`,
+b`. `!` never negates. On an integer, `x.bit_not()` flips every bit
+(`0.bit_not() == -1`); `not x` is rejected. `x.count_ones()`,
 `x.leading_zeros()`, and `x.trailing_zeros()` count bits, `x.swap_bytes()` reverses bytes, and `x <<% n`
 shifts left, dropping the bits that fall off. `a +| b` and `a -| b`
 saturate, stopping at the type's limits. There is no `**`: `n.pow(k)`

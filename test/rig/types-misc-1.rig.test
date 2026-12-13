@@ -5290,7 +5290,7 @@ test "int not", '''
   false true false
   true
 '''
-  # `x.not()` is the bitwise complement of an integer, every bit flipped,
+  # `x.bit_not()` is the bitwise complement of an integer, every bit flipped,
   # and `not b` for a Bool.
 
   fun flip32(x: I32) -> I32
@@ -6583,8 +6583,8 @@ fail "none unannotated", "cannot infer the type of `none`"
   x = none
   print(1)
 
-fail "not on integer", "5:11: `not` takes a Bool; for the bitwise complement write `x.not()`", "5:18: `not` takes a Bool; for the bitwise complement write `x.not()`", "5:25: `not` takes a Bool; for the bitwise complement write `x.not()`"
-  # `not` takes a Bool; the bitwise complement of an integer is `x.not()`.
+fail "not on integer", "5:11: `not` takes a Bool; for the bitwise complement write `x.bit_not()`", "5:18: `not` takes a Bool; for the bitwise complement write `x.bit_not()`", "5:25: `not` takes a Bool; for the bitwise complement write `x.bit_not()`"
+  # `not` takes a Bool; the bitwise complement of an integer is `x.bit_not()`.
 
   x = 5
   y: U8 = 3

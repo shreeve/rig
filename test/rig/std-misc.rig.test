@@ -939,7 +939,7 @@ test "json floats past the fast paths keep their sign", '''
 '''
   # A number of 19 digits or fewer that both Eisel-Lemire forms leave
   # undecided (found by tools/json-undecided.py), and one of more than 19
-  # digits: each the bits of std.text.parse_float (Zig's parseFloat), sign
+  # digits: each the bits of Float.parse (Zig's parseFloat), sign
   # and all. Too large is a range error either way.
   for s in ["-9495784171365944765e-329", "9495784171365944765e-329", "-12345678901234567890123.5"]
     doc = json.parse(?s) catch |e|

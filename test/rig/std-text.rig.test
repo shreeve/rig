@@ -858,12 +858,12 @@ test "parse_float rounds long and signed numbers near a tie exactly", '''
       continue
     print(x.bits())
 
-fail "text parse fails", "5:5: fallible call to `text.parse_int` must be wrapped with `!` (propagate) or `catch` (handle)", "6:6: `!` needs a fallible operand; this expression has type `Int?` and cannot fail", "7:61: no member `empty` on type `std.text.ParseError`", errors: 3
+fail "text parse fails", "5:5: fallible call to `Int.parse` must be wrapped with `!` (propagate) or `catch` (handle)", "6:6: `!` needs a fallible operand; this expression has type `Int?` and cannot fail", "7:61: no member `empty` on type `std.text.ParseError`", errors: 3
   # std.text's parsers can fail, and say so: a call handles the failure or
   # propagates it, a search that cannot fail takes neither, and the
   # errors are `ParseError`'s.
 
-  n = text.parse_int("1")
+  n = Int.parse("1")
   at = "abc".index_of("b")!
   ok = text.parse_bool("yes") catch |e| (e == ParseError.empty)
   print(n, at, ok)
@@ -915,12 +915,12 @@ test "text radix", '''
     !edge.append("0")
   print(Int.parse(?edge[..], base: 2)! == Int.min)
 
-bomb "text radix base high panics", "text.parse_int: the base is not between 2 and 36"
+bomb "text radix base high panics", "Int.parse: the base is not between 2 and 36"
   # Bases run from 2 to 36.
 
   print(Int.parse("1", base: 37) catch 0)
 
-bomb "text radix base low panics", "text.parse_int: the base is not between 2 and 36"
+bomb "text radix base low panics", "Int.parse: the base is not between 2 and 36"
   # Bases run from 2 to 36.
 
   print(Int.parse("1", base: 1) catch 0)
