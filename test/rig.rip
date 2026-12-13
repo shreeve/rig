@@ -1324,11 +1324,17 @@ oracleInputs = (parts, programs) ->
 passedBefore = (c, key) -> existsSync(join(work, 'oracle', "#{c.name}.passed")) and readFileSync(join(work, 'oracle', "#{c.name}.passed"), 'utf8') is key
 passedNow = (c, key) -> writeFileSync(join(work, 'oracle', "#{c.name}.passed"), key)
 
+# A task the kernel killed (137: out of memory past its `-m` cap) or mete
+# ended says so, with mete's own reason, never a bare status.
+endedBy = (r) ->
+  "exit #{r.code}" + (if r.code is 137 then ' (SIGKILL: out of memory past the -m cap, or killed from outside)' else '') + (if r.mete isnt '' then ': ' + r.mete.trim() else '')
+
 checkOracle = (c) ->
   key = oracleInputs([c.name, readFileSync(c.path, 'utf8')], readFileSync(c.path, 'utf8').split('\n').filter((l) -> l isnt '').map((l) -> l.split('\t')[1]))
   return if passedBefore(c, key)
   r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', '--coverage', 'test/oracle/coverage', '--list', c.path], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
+  throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
   unless r.code is 0
     all = (r.out + r.err).split('\n')
     bad = all.filter((l) -> /^(DIFF|STRICTER|FIXED|FAIL|LOST|UNLISTED)/.test(l))
@@ -1347,6 +1353,8 @@ trigStubs =
   buildinfo: 'pub fun rig_commit() -> Static\n  "oracle"\n\npub fun trig_commit() -> Static\n  "oracle"\n'
   libtrees: 'use ast\n\npub fun sections(name: ?String) -> List[Static]\n  List()\n\npub fun node_records(name: ?String) -> List[ast.NodeRec]\n  List()\n'
 
+# Trig's peak is 12.5 GB (measured on the Mac, `/usr/bin/time -l`), so its
+# task's `-m` cap is 19G (1.5 times); the other oracle tasks keep 8G.
 checkTrig = (c) ->
   src = join(c.path, 'src')
   main = join(c.path, 'tools', 'trig', 'main.rig')
@@ -1368,8 +1376,9 @@ checkTrig = (c) ->
   for name, text of trigStubs
     mkdirSync(join(dir, name))
     writeFileSync(join(dir, name, "#{name}.rig"), text)
-  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
+  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, launcher, { memory: '19G' })
   throw Error.new(r.ended) unless r.code?
+  throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
   all = (r.out + r.err).split('\n')
   unless r.code is 0
     # A function the compiler accepts and the oracle rejects comes first.
@@ -1387,6 +1396,7 @@ checkMatrix = (c) ->
   return if passedBefore(c, key)
   r = run(['python3', join(root, 'test', 'matrix.py'), '--oracle'], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
+  throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
   unless r.code is 0
     all = (r.out + r.err).split('\n')
     bad = all.filter((l) -> /^(DIFF|STRICTER|FIXED|FAIL|LOST|UNLISTED)/.test(l))
