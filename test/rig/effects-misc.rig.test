@@ -678,7 +678,7 @@ test "jump as fallback", '''
       print("drop", @id)
 
   fun find(xs: ?List[Int], k: Int) -> Int?
-    for x, i in xs
+    for i, x in xs
       return i if x == k
     none
 

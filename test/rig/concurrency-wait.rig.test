@@ -155,7 +155,7 @@ test "wait result through a write view views only what its type could hold", see
   fun check(c: Checker, program: ?Program, slots: ?List[Int], k: Int) -> Group
     new c = <c
     files: List[Int] = List()
-    for s, f in slots
+    for f, s in slots
       if s == k
         !files.push(f)
         c.seen += program.names.len

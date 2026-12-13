@@ -245,7 +245,7 @@ test "a clone ends a view before the call writes what it views", "2 60"
       while @entries.len > 2 or @bytes > 100
         oldest: Item[?String, ?Entry]? = none
         touched = 0
-        for e in ?@entries.items()
+        for e in @entries
           if e.value.ready and (oldest == none or e.value.touched < touched)
             oldest = e
             touched = e.value.touched
@@ -254,7 +254,7 @@ test "a clone ends a view before the call writes what it views", "2 60"
         @bytes -= entry.bytes
 
   c = Cache(entries: Map[String, Entry](), bytes: 0)
-  for n, i in ["a", "b", "c", "d", "e", "f"]
+  for i, n in ["a", "b", "c", "d", "e", "f"]
     !c.entries.put(String(n), Entry(ready: i != 1, touched: 10 - i, bytes: 30))
     c.bytes += 30
   (!c).trim()

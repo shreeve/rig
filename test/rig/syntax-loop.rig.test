@@ -176,7 +176,7 @@ fail "range is written as a range", "1:10: use of unbound name `range`; Rig writ
   for i in range(3)
     print(i)
 
-fail "enumerate is written in the for", "2:13: use of unbound name `enumerate`; write `for x, i in xs`: the element first, then its index"
+fail "enumerate is written in the for", "2:13: use of unbound name `enumerate`; write `for i, x in xs`: a `for` with two names counts any source's items"
   xs = [1]
   for i, x in enumerate(xs)
     print(i)

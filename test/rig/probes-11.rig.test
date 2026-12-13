@@ -12,7 +12,7 @@ test "purity-newbie-optional fail", '''
 '''
   # An optional-returning function and a fallible one, TS/Python habits
   fun find_index(xs: ?List[?String], target: ?String) -> Int?
-    for x, i in ?xs
+    for i, x in ?xs
       if x == target
         return i
     return none
@@ -145,7 +145,7 @@ test "purity-newbie-todo", '''
       @items[index].done = true
 
     sub show(?@)
-      for item, i in ?@items
+      for i, item in ?@items
         mark = "[x]" if item.done else "[ ]"
         print(i, mark, item.title)
 
@@ -870,7 +870,7 @@ test "purity-rustzig-stock", '''
       !@items.push(Item(name: name, qty: qty))
 
     fun find(?@, name: ?String) -> Int?
-      for it, i in ?@items
+      for i, it in ?@items
         return i if it.name == name
       none
 
@@ -936,7 +936,7 @@ test "purity-rustzig-words", '''
 
   fun same_word(a: ?String, b: ?String) -> Bool
     return false if a.len != b.len
-    for x, i in a
+    for i, x in a
       return false if lower(x) != lower(b[i])
     true
 
@@ -950,7 +950,7 @@ test "purity-rustzig-words", '''
   fun tally(text: ?String) -> List[Entry]
     counts: List[Entry] = List()
     start = 0
-    for b, i in text
+    for i, b in text
       if not is_letter(b)
         add(!counts, text[start..i]) if i > start
         start = i + 1

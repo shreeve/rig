@@ -41,8 +41,11 @@ printing each change it does not make. A file with nothing the step
 would change is entered silently. The steps
 (`--once-steps`; those marked "not yet" run only when named):
 
-  loops     `for x, i in` -> `for i, x in`: the index first (0.7 item 1)
-            (not yet: 0.7 does not read `for i, x` so until item 1 lands)
+  loops     `for x, i in` -> `for i, x in`: the index first (0.7 item 1);
+            a loop over a `zip`, whose two names are its two items in
+            order, is left. The fix loop then drops a last `.enumerate()`
+            (`loop.enumerate`) and walks a Map or a Set itself
+            (`loop.items`).
 
 The fix loop: `rig check --fixes=json` of each program under the PATHs
 (a directory module, a `.rig` file of a program's directory, a case of
@@ -378,12 +381,42 @@ def kept_lines(kind, text, lines):
 LOOP = re.compile(r"(?<![\w$@.])for([ \t]+)([A-Za-z_]\w*)([ \t]*),([ \t]*)([A-Za-z_]\w*)([ \t]+)in(?!\w)")
 
 
+def zips(text, mask, at):
+    """Whether the loop source that starts at `at` holds `.zip(`, in code,
+    at any depth (inside parentheses, a call's arguments, or a closure
+    too): on its line, on a line its open brackets carry on to, or on a
+    line after it that starts with `.`."""
+    depth, i, n, line_start = 0, at, len(text), True
+    while i < n:
+        c = text[i]
+        if c == "\n":
+            j = i + 1
+            while j < n and text[j] in " \t":
+                j += 1
+            if depth > 0 or (j < n and text[j] == "." and text[j + 1:j + 2] != "."):
+                i = j
+                continue
+            return False
+        if mask[i]:
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+            elif text.startswith(".zip(", i) and not text[i - 1:i] == ".":
+                return True
+        i += 1
+    return False
+
+
 def swap_loops(path, kind, text):
-    """`for x, i in` -> `for i, x in`, in code only. Returns the new text,
+    """`for x, i in` -> `for i, x in`, in code only, except over a chain
+    with a `zip`, whose names keep their order. Returns the new text,
     a note for each swap, (line, old, new), and one for each two-name
     loop it leaves on a line not kept, (line, text): in a string, a
     comment, Markdown's prose, a `fail` or `fix` case, a ```rig reject,
-    pending, or fragment block."""
+    pending, or fragment block; and (line, text, "zip") for a loop whose
+    source holds a `zip` anywhere, which keeps its order or not as the
+    `zip` stands, so the writer decides (MANUAL)."""
     lines = text.split("\n")
     mask = M6.code_mask(text, kind == "md")
     ok = edited_lines(kind, lines)
@@ -399,6 +432,9 @@ def swap_loops(path, kind, text):
             continue
         if not ok[k] or not all(mask[j] for j in range(m.start(), m.end()) if not text[j].isspace()):
             left.append((k + 1, m.group(0)))
+            continue
+        if zips(text, mask, m.end()):
+            left.append((k + 1, m.group(0), "zip"))
             continue
         new = "for" + m.group(1) + m.group(5) + m.group(3) + "," + m.group(4) + m.group(2) + m.group(6) + "in"
         edits.append((m.start(), m.end(), new))
@@ -416,7 +452,7 @@ class Step:
 # The once-steps, in the order they run. A step is `ready` once 0.7
 # reads what it writes; until then it runs only when named.
 ONCE_STEPS = [
-    Step("loops", "`for x, i in` -> `for i, x in` (0.7 item 1)", swap_loops, ready=False),
+    Step("loops", "`for x, i in` -> `for i, x in` (0.7 item 1)", swap_loops, ready=True),
 ]
 
 
@@ -673,6 +709,10 @@ class OnceSteps:
     def __init__(self, tree, steps, swap, mark, report):
         self.tree, self.steps, self.swap, self.mark, self.report = tree, steps, swap, mark, report
         self.entered = []
+        # The files whose loops a step held back (UNSEEN or CHANGED): the
+        # fix loop makes no loop fix in them, which would read 0.6's order
+        # as 0.7's.
+        self.held = set()
 
     def status(self, step, real):
         """What `step` does with the file: `held` (the ledger holds it at
@@ -714,14 +754,19 @@ class OnceSteps:
                     self.entered.append((step, real))
                     continue
                 if doubt:
+                    self.held.add(real)
                     for line, old, now in notes:
                         report.remain(doubt, "%s:%d" % (show, line), "%s (%s): would be %s; not run. If this file is still 0.6 order: --swap %s"
                                       % (old.strip(), step.name, now.strip(), show))
                     continue
                 for line, old, now in notes:
                     report.edit(show, line, old.strip(), now.strip(), step.name)
-                for line, old in left:
-                    print("CHECK %s:%d: %s (%s): left as it is" % (show, line, old.strip(), step.name))
+                for line, old, *why in left:
+                    if why:
+                        report.remain("MANUAL", "%s:%d" % (show, line), "%s (%s): left as it is; a loop over a chain with a `zip` keeps its names' order (`for x, y in xs.zip(ys)`), and one where the `zip` is not the source's own stage may need the swap: check it by hand"
+                                      % (old.strip(), step.name))
+                    else:
+                        print("CHECK %s:%d: %s (%s): left as it is" % (show, line, old.strip(), step.name))
                 if new != text:
                     tree.write(real, bytes_of(new))
                 self.entered.append((step, real))
@@ -903,7 +948,11 @@ class Report:
         self.left += 1
 
 
-def fix_round(tree, rig, jobs, scratch, rnd):
+# The fixes that read a loop's names in 0.7's order.
+LOOP_FIXES = ("loop.enumerate", "loop.items")
+
+
+def fix_round(tree, rig, jobs, scratch, rnd, held=frozenset()):
     """One round: every program checked, every exact fix gathered.
     Returns the edits by file and what is left: (tag, where, message)."""
     unit_dir = os.path.join(scratch, "round%d" % rnd)
@@ -947,6 +996,9 @@ def fix_round(tree, rig, jobs, scratch, rnd):
                 mapped.append((a[0], a[1], b[1], e["text"], fx["rule"]))
             if mapped is None:
                 left.append(("MANUAL", w, fx["message"] + " (its edit falls outside the files given)"))
+                continue
+            if fx["rule"] in LOOP_FIXES and any(real in held for real, _, _, _, _ in mapped):
+                left.append(("MANUAL", w, fx["message"] + " (not made: this file's loops were not swapped; --swap it, or check it by hand)"))
                 continue
             # A test file's margin `use` belongs to every case: one case
             # that names its module only in a comment or a string does
@@ -1005,11 +1057,11 @@ def apply_edits(tree, edits, read_at, report):
     return made
 
 
-def fix_loop(tree, rig, jobs, report):
+def fix_loop(tree, rig, jobs, report, held=frozenset()):
     scratch = tempfile.mkdtemp(prefix="migrate-0.7-units-")
     try:
         for rnd in range(1, ROUNDS + 1):
-            edits, left, read_at = fix_round(tree, rig, jobs, scratch, rnd)
+            edits, left, read_at = fix_round(tree, rig, jobs, scratch, rnd, held)
             if not apply_edits(tree, edits, read_at, report):
                 done = set()
                 for tag, w, msg in left:
@@ -1136,7 +1188,7 @@ def main(argv):
             # Written now, before any check, so that a run stopped later
             # never leaves a swapped file out of its ledger.
             once.record()
-        settled = mark or fix_loop(tree, rig, jobs, report)
+        settled = mark or fix_loop(tree, rig, jobs, report, once.held)
         once.record()
         changed = 0
         for real in tree.files:

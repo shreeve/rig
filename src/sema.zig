@@ -4878,6 +4878,18 @@ pub const SemContext = struct {
         if (row) |r| try self.attachFix(n, r, kind, self.span(node), false);
     }
 
+    /// An error about `node` that carries the fix of `row`, a computed
+    /// row whose edits its site writes (`fixits.Shape.edit`): exact with
+    /// `edits`, a suggestion when there are none.
+    pub fn errAtEdits(self: *SemContext, node: Sexp, row: *const fixits.Row, edits: []const diag.Edit, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.errAt(node, fmt, args);
+        if (self.diagnostics.items.len <= n) return;
+        const fix = try self.arena.allocator().create(diag.Fix);
+        fix.* = if (edits.len > 0) .{ .rule = row.id, .kind = .exact, .edits = try self.arena.allocator().dupe(diag.Edit, edits) } else .{ .rule = row.id, .kind = .suggestion };
+        self.diagnostics.items[n].fix = fix;
+    }
+
     /// The name this module imports the module named `name` (`std.text`)
     /// under, if it imports it.
     pub fn importsModule(self: *const SemContext, name: []const u8) ?[]const u8 {
@@ -4954,6 +4966,7 @@ pub const SemContext = struct {
             .insert_use => try self.useEdit(row, at.start),
             .delete_line => self.lineEdit(at),
             .escape => try self.escapeEdit(at.start),
+            .edit => null,
         };
         if (row.shape != .rename) {
             const e = made orelse return;
@@ -19624,7 +19637,7 @@ test "facts: optional bindings, index bindings, defaults, and shadows have facts
         \\  if m as v
         \\    print(v, scaled(v))
         \\  xs = [1, 2]
-        \\  for x, i in xs
+        \\  for i, x in xs
         \\    print(x + i)
         \\  w: List[Int] = List()
         \\  while !w.pop() as y

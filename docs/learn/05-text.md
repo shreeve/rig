@@ -456,7 +456,7 @@ sub main()
   for w in ?low.words()
     n = !seen.ensure(w, 0)
     n += 1
-  for e in ?seen.items()
+  for e in seen
     print(e.key, e.value)
 ```
 

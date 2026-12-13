@@ -98,7 +98,7 @@ test "text chunks", '''
 
   texts = ["a\nbb\nccc\ndddd\neeeee\n", "a\nbb\nccc\ndddd\neeeee\n", "a\nbb\nccc\ndddd\neeeee\n", "one long line", "x\r\ny\r\nz", ""]
   counts = [2, 1, 99, 4, 3, 3]
-  for s, i in texts
+  for i, s in texts
     runs = text.chunks(s, counts[i])
     joined = String()
     for r in ?runs

@@ -12,7 +12,7 @@ use std.os
 fun main() -> Int
   args = os.args()
   warn(args[0])
-  for a, i in args[1..]
+  for i, a in args[1..]
     print(i, a)
   print(os.env("RIG_STD_OS_TEST") ?? "unset")
   args.len - 1
