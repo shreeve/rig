@@ -311,6 +311,7 @@ of a copy of them, or the error `TextError.utf8`.
 | `for b in s`, `for k, b in s` of a `?String` or `Static` `s`, a name or a literal | `for i in 0..s.len` whose body starts `b = s[i]` (`for k in 0..s.len`, `b = s[k]`) | exact (`utf8.loop`) |
 | `for b in ?t` of a String, `for b in f()` | `for c in s.chars()`, `for r in s.runes()`, or the bytes: `for i in 0..s.len` with `s[i]`, or `s` passed where a `[]U8` goes | `MANUAL` (`utf8.loop`) |
 | `extern fun f() -> ?String` (C) | a C function gives bytes: `String.from_utf8` makes them text | suggestion (`utf8.extern`) |
+| `$embed("x.bin")` of a file that is not UTF-8, as text (0.7.1) | `$embed` written where bytes go: the argument of a `[]U8` parameter, or `!xs.extend_from_bytes($embed("x.bin"))` into a `List[U8]` or a List of records; or the `$embed` inside `raw` | none: the error names the file and its first byte that is not UTF-8 |
 | `s[a..b]` with `a` or `b` inside a rune | panics, in every build mode: "slice of text at byte N, inside a rune" | none: the check runs as the program does |
 
 Unchanged: `s[i]` reads a byte, a `U8`, for good, and `s.len` counts
@@ -337,7 +338,12 @@ After migrating, run your tests. Binary data kept in a String (records
 read back by offset, as Trig's prebuilt reader did) compiles as before,
 but a slice of it that does not fall on a rune boundary now panics at
 run time, "slice of text at byte N, inside a rune". Slice such data
-inside `raw`, or hold it as a `[]U8` or a `List[U8]`.
+inside `raw`, or hold it as a `[]U8` or a `List[U8]`. An embedded
+file is text, checked to be UTF-8 when the program is compiled (0.7.1),
+but where bytes go: binary data a program embeds is read into a
+`List[U8]` or a List of records with `extend_from_bytes($embed(path))`,
+or passed as `$embed(path)` where a `[]U8` parameter goes; inside
+`raw`, an `$embed` is not checked.
 
 ## Every generic states its bounds
 

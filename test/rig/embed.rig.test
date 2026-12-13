@@ -146,3 +146,130 @@ fail "written through", "read-only"
 
   file "greeting.txt"
     hello
+
+# Text is UTF-8 (0.7.1 item 17c): an `$embed` is text, and its file is
+# checked to be UTF-8 when the program is compiled, but where bytes go,
+# as the argument of a `[]U8` parameter or of `extend_from_bytes`, and
+# inside `raw`.
+
+test "text of runes", '''
+  café 日本 🎉
+  18 true true 5
+'''
+  fun chop(s: Static) -> Static
+    s[0..s.len - 1]
+
+  s = $embed("runes.txt")
+  print(chop(s))
+  print(s.len, s.starts_with("café"), s.ends_with("🎉\n"), s[0..5].len)
+
+  file "runes.txt"
+    café 日本 🎉
+
+test "bytes where a []U8 goes and of extend_from_bytes", "4 4 255 65"
+  fun count(b: []U8) -> Int
+    b.len
+
+  sub main()
+    xs: List[U8] = List()
+    !xs.extend_from_bytes($embed("bytes.bin"))
+    print(count($embed("bytes.bin")), xs.len, xs[0], xs[3])
+
+  file "bytes.bin", hex
+    ff fe 00 41
+
+test "bytes in a release build", "4 254", release: true
+  fun second(b: []U8) -> U8
+    b[1]
+
+  sub main()
+    xs: List[U8] = List()
+    !xs.extend_from_bytes($embed("bytes.bin"))
+    print(xs.len, second($embed("bytes.bin")))
+
+  file "bytes.bin", hex
+    ff fe 00 41
+
+test "text of any bytes inside raw", "4 true"
+  # Inside `raw`, the checker's boundary, text may hold any bytes, as a
+  # byte escape there may.
+  sub main()
+    raw
+      s = $embed("bytes.bin")
+      print(s.len, s[0] == 255)
+
+  file "bytes.bin", hex
+    ff fe 00 41
+
+fail "text with a byte that starts no rune", "2:14: $embed: \"bad.txt\" is no text: text is UTF-8, and byte 2 (0xff) starts no rune; an `$embed` is bytes as an argument where a `[]U8` goes, or of `extend_from_bytes` (a `List[U8]`)"
+  sub main()
+    s = $embed("bad.txt")
+    print(s.starts_with("ab"))
+
+  file "bad.txt", hex
+    61 62 ff 63
+
+fail "text with a byte that continues a rune first", "byte 0 (0x80) starts no rune"
+  print($embed("bad.txt"))
+
+  file "bad.txt", hex
+    80 61
+
+fail "text that ends inside a rune", "and the file ends inside the rune that starts at byte 3 (0xc3)"
+  print($embed("bad.txt"))
+
+  file "bad.txt", hex
+    63 61 66 c3
+
+fail "text with a rune cut short", "the rune that starts at byte 1 (0xe2) is cut short at byte 3 (0x41)"
+  print($embed("bad.txt"))
+
+  file "bad.txt", hex
+    61 e2 82 41
+
+fail "text with an overlong rune", "byte 1 (0xc0) starts an overlong rune, U+002F in more bytes than it takes"
+  print($embed("bad.txt"))
+
+  file "bad.txt", hex
+    61 c0 af
+
+fail "text with an overlong rune of four bytes", "byte 0 (0xf0) starts an overlong rune, U+20AC in more bytes than it takes"
+  print($embed("bad.txt"))
+
+  file "bad.txt", hex
+    f0 82 82 ac
+
+fail "text with a surrogate", "byte 0 (0xed) starts a surrogate, U+D800, which UTF-8 never holds"
+  print($embed("bad.txt"))
+
+  file "bad.txt", hex
+    ed a0 80
+
+fail "text past U+10FFFF", "byte 0 (0xf4) starts a rune past U+10FFFF"
+  print($embed("bad.txt"))
+
+  file "bad.txt", hex
+    f4 90 80 80
+
+fail "a module constant is text", "$embed: \"libs.bin\" is no text"
+  # Only an `$embed` written where bytes go is bytes; a constant may be
+  # read anywhere as text.
+  LIBS = $embed("libs.bin")
+
+  sub main()
+    xs: List[U8] = List()
+    !xs.extend_from_bytes(LIBS)
+    print(xs.len)
+
+  file "libs.bin", hex
+    01 ff
+
+fail "the same file as bytes at one call and text at another", "5:16: $embed: \"bytes.bin\" is no text"
+  sub main()
+    xs: List[U8] = List()
+    !xs.extend_from_bytes($embed("bytes.bin"))
+    print(xs.len)
+    print($embed("bytes.bin"))
+
+  file "bytes.bin", hex
+    ff fe
