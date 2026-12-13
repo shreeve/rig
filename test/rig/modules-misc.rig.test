@@ -3819,3 +3819,21 @@ fail "write view through module", "26:9: `!` here reaches `lib`, a module, not t
 
     pub fun ok() -> Bool
       true
+
+fail "a field pattern named like a module", "15:17: pattern binding `file` has the name of the module this file uses as `file`; bind the field under another name, `file: f`, or import the module under another name, `use std.file as f`", whole: true
+  # `:file` binds the field `file` under its own name, which `use
+  # std.file` holds: the message names the binding to write first.
+  use std.file
+
+  error E
+    missing(file: String, line: Int)
+
+  fun g() -> Int!E
+    return E.missing(file: String("x"), line: 2)
+
+  sub main()
+    _ = file.exists("x") catch false
+    n = g() catch |e|
+      match e
+        .missing(:file, :line) => line
+    print(n)

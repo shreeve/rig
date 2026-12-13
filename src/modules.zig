@@ -1239,12 +1239,14 @@ pub const ModuleGraph = struct {
     /// Write every error as one JSON document, `rig check --fixes=json`:
     /// those of the program's own modules that carry a fix under
     /// `fixes`, each with its rule, kind, and edits, and the rest under
-    /// `errors`; notes are left out, and nothing is capped. An edit's
-    /// `start` and `end` are byte offsets into its file as it is on
-    /// disk, and a position's line and column are 1-based, as `rig
-    /// check` prints them. An edit an earlier fix of the module makes
-    /// already (two errors fixed by one added `use`) is written once,
-    /// with the first: a later exact fix may list no edits.
+    /// `errors`; the warnings of the program's own modules under
+    /// `warnings`, `"severity": "warning"`, with their fix as a fix's
+    /// entry has it, if they carry one; notes are left out, and nothing
+    /// is capped. An edit's `start` and `end` are byte offsets into its
+    /// file as it is on disk, and a position's line and column are
+    /// 1-based, as `rig check` prints them. An edit an earlier fix of the
+    /// module makes already (two errors fixed by one added `use`) is
+    /// written once, with the first: a later exact fix may list no edits.
     pub fn writeFixesJson(self: *const ModuleGraph, w: *std.Io.Writer, version: []const u8) !void {
         try w.writeAll("{\"rig\": ");
         try writeJsonString(w, version);
@@ -1257,31 +1259,10 @@ pub const ModuleGraph = struct {
             const file: diag.File = .{ .source = m.source, .path = m.display, .parts = m.parts };
             written.clearRetainingCapacity();
             for (m.sema.diagnostics.items) |d| {
-                const fix = d.fix orelse continue;
-                if (d.severity != .@"error" or d.module != 0) continue;
+                if (d.fix == null or d.severity != .@"error" or d.module != 0) continue;
                 try w.writeAll(if (first) "\n" else ",\n");
                 first = false;
-                const in = file.locate(d.pos);
-                try w.writeAll("{\"rule\": ");
-                try writeJsonString(w, fix.rule);
-                try w.print(", \"kind\": \"{s}\", \"severity\": \"error\", \"resolved\": {s}, ", .{ @tagName(fix.kind), if (fix.resolved) "true" else "false" });
-                try writeJsonPlace(w, in, d.pos);
-                try w.writeAll(", \"message\": ");
-                try writeJsonString(w, d.message);
-                try w.writeAll(", \"edits\": [");
-                var k: usize = 0;
-                edits: for (fix.edits) |e| {
-                    for (written.items) |o| if (o.start == e.start and o.end == e.end and std.mem.eql(u8, o.text, e.text)) continue :edits;
-                    try written.append(self.allocator, e);
-                    const at = file.locate(e.start);
-                    try w.writeAll(if (k == 0) "{\"file\": " else ", {\"file\": ");
-                    k += 1;
-                    try writeJsonString(w, at.path);
-                    try w.print(", \"start\": {d}, \"end\": {d}, \"text\": ", .{ e.start - at.start, e.end - at.start });
-                    try writeJsonString(w, e.text);
-                    try w.writeAll("}");
-                }
-                try w.writeAll("]}");
+                try writeJsonFix(w, file, d, &written, self.allocator);
             }
         }
         try w.writeAll("],\n\"errors\": [");
@@ -1308,9 +1289,56 @@ pub const ModuleGraph = struct {
                 try w.writeAll("}");
             }
         }
+        try w.writeAll("],\n\"warnings\": [");
+        first = true;
+        for (self.modules.items, files) |m, file| {
+            if (m.is_std) continue;
+            written.clearRetainingCapacity();
+            for (m.sema.diagnostics.items) |d| {
+                if (d.severity != .warning or d.module != 0) continue;
+                try w.writeAll(if (first) "\n" else ",\n");
+                first = false;
+                if (d.fix != null) {
+                    try writeJsonFix(w, file, d, &written, self.allocator);
+                    continue;
+                }
+                try w.writeAll("{\"severity\": \"warning\", ");
+                try writeJsonPlace(w, file.locate(d.pos), d.pos);
+                try w.writeAll(", \"message\": ");
+                try writeJsonString(w, d.message);
+                try w.writeAll("}");
+            }
+        }
         try w.writeAll("]}\n");
     }
 };
+
+/// The entry of diagnostic `d` of the module of `file`, which carries a
+/// fix: its rule, kind, severity, place, message, and edits. An edit in
+/// `written` already is left out; each written is added to it.
+fn writeJsonFix(w: *std.Io.Writer, file: diag.File, d: diag.Diagnostic, written: *std.ArrayList(diag.Edit), allocator: std.mem.Allocator) !void {
+    const fix = d.fix.?;
+    try w.writeAll("{\"rule\": ");
+    try writeJsonString(w, fix.rule);
+    try w.print(", \"kind\": \"{s}\", \"severity\": \"{s}\", \"resolved\": {s}, ", .{ @tagName(fix.kind), @tagName(d.severity), if (fix.resolved) "true" else "false" });
+    try writeJsonPlace(w, file.locate(d.pos), d.pos);
+    try w.writeAll(", \"message\": ");
+    try writeJsonString(w, d.message);
+    try w.writeAll(", \"edits\": [");
+    var k: usize = 0;
+    edits: for (fix.edits) |e| {
+        for (written.items) |o| if (o.start == e.start and o.end == e.end and std.mem.eql(u8, o.text, e.text)) continue :edits;
+        try written.append(allocator, e);
+        const at = file.locate(e.start);
+        try w.writeAll(if (k == 0) "{\"file\": " else ", {\"file\": ");
+        k += 1;
+        try writeJsonString(w, at.path);
+        try w.print(", \"start\": {d}, \"end\": {d}, \"text\": ", .{ e.start - at.start, e.end - at.start });
+        try writeJsonString(w, e.text);
+        try w.writeAll("}");
+    }
+    try w.writeAll("]}");
+}
 
 /// `"file": …, "line": …, "col": …` of `pos`, in the file `in` is.
 fn writeJsonPlace(w: *std.Io.Writer, in: diag.Located, pos: u32) !void {

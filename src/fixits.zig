@@ -662,6 +662,13 @@ pub const rows = [_]Row{
     // `Float.nan` (0.6 decision 9). Its fix deletes the parentheses.
     .{ .id = "constant.call", .kind = .exact, .site = .computed, .shape = .edit, .says = "; it is read with no call: `{self}.{old}`" },
     suggest("x25519.KeyError", .member, "std.crypto.x25519", "", "KeyError", "; it is std.crypto's `Error`: a peer's key of low order is `crypto.Error.low_order`, with `use std.crypto`"),
+
+    // The loop-order warnings, through 0.9 (check/flow.zig,
+    // `loopOrderWarnings`): delete these two rows at 1.0.
+    .{ .id = "loop.indexes_source", .kind = .suggestion, .site = .computed, .says = "; if the loop was written element first, swap its names" },
+    .{ .id = "loop.index_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; if the loop was written element first, swap its names" },
+    // `a ?? return 1` as a statement drops the value it takes out.
+    .{ .id = "stmt.unwrap", .kind = .exact, .site = .computed, .shape = .edit, .says = "; to go on with the value, bind it" },
     // A generic whose body does with a type parameter what its bounds do
     // not give (0.7: every generic states its bounds): the bounds the
     // body needs are written in its brackets. A method called on a `T`
