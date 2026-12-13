@@ -96,13 +96,14 @@ There is no module-level `unit_index(s, bytes)`; the one-off form is
 ## Bytes: the default
 
 Every string operation works on bytes unless its name says otherwise:
-`s.len`, `s[i]` (a `U8`), `s[a..b]`, `for b in s`, and
-`s.read[U32, .little](../i)`. They are what parsers, protocols, and
-std.json need, they cost a bounds check and no more, and a `?String`
-does not promise valid UTF-8, so a byte is the one unit that always
-means what it says. A byte slice can cut through a rune or a char; when
+`s.len`, `s[i]` (a `U8`), `s[a..b]`, and `s.read[U32, .little](../i)`,
+and text goes where a `[]U8` argument goes, to walk its bytes. They are
+what parsers, protocols, and std.json need, and a byte is the one unit
+that always means what it says. Text is UTF-8 (0.7 rejects what would
+put other bytes in it, but in `raw`), so a slice whose start or end
+falls inside a rune panics; one can still cut through a char, and when
 that is not what you mean, use the char tools below, which say "char" in
-their names.
+their names. A `for` walks no text: it names `chars()` or `runes()`.
 
 ```rig
 sub main()

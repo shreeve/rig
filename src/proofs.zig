@@ -2864,7 +2864,7 @@ test "counts: a counter of a `for` over a place has room below its length" {
         \\      c += 1
         \\  c
         \\
-        \\fun pairs(xs: ?List[Int], s: ?String) -> Int
+        \\fun pairs(xs: ?List[Int], s: []U8) -> Int
         \\  c = 0
         \\  for i, x in xs
         \\    if x > i

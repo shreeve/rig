@@ -3743,7 +3743,9 @@ function takes a `?String` and allocates nothing; a String's own methods
 read its runes, `s.runes()`, and write one, `!s.append_rune(r)`
 ([String](#string)). Each function with a twin in Go's `unicode/utf8` reads every
 input, valid or not, as that twin does, so a Go port is a rename; [TEXT](design/text.md) says
-how runes fit with bytes, units, and chars.
+how runes fit with bytes, units, and chars. Text in Rig is UTF-8, so the
+examples here that show what a reader does with bytes that are not
+write them in `raw`, the one place text may hold them.
 
 | Name | Meaning | Go |
 |---|---|---|

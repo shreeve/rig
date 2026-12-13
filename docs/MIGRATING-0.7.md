@@ -237,6 +237,7 @@ of a copy of them, or the error `TextError.utf8`.
 | `!t.push(34)`, `!t.push('"')` | `!t.add("\"")` | exact (`utf8.push`) for an ASCII constant |
 | `!t.push(b)` of any other byte, `!t.push[U8](b)` | `!t.add(...)` of text, `!t.append_rune(r)`, or the bytes in a `List[U8]` then `String.from_utf8` | `MANUAL` (`utf8.push`) |
 | `for b in s`, `for b in ?t` | `for c in s.chars()`, `for r in s.runes()`, or the bytes: `for i in 0..s.len` with `s[i]`, or `s` passed where a `[]U8` goes | `MANUAL` (`utf8.loop`) |
+| `extern fun f() -> ?String` (C) | a C function gives bytes: `String.from_utf8` makes them text | suggestion (`utf8.extern`) |
 | `s[a..b]` with `a` or `b` inside a rune | panics, in every build mode: "slice of text at byte N, inside a rune" | none: the check runs as the program does |
 
 Unchanged: `s[i]` reads a byte, a `U8`, for good, and `s.len` counts
@@ -244,7 +245,10 @@ bytes. A `?String`, a `Static`, or a String (`?t`) passes where a `[]U8`
 parameter goes, to a call that keeps no view of it (its result and its
 write views hold none). A byte escape past `\x7f` stays where a `U8` or
 a `[N]U8` goes (`ESC: U8 = "\x1b"`, `b: [2]U8 = "\xff\xfe"`), and
-inside `raw`, the checker's boundary, text may hold any bytes. `push[T,
+inside `raw`, the checker's boundary, text may hold any bytes: its
+escapes, `push` of a byte, and `for b in s` are allowed there, and its
+slices of text are not checked for runes (a fuzzer's or a decoder's
+test that feeds bytes that are no text puts them in `raw`). `push[T,
 e](v)` and `push(v, keep: k)` of wider values stay in 0.7. The standard
 library keeps writing and walking bytes where it keeps text UTF-8, and
 its I/O (`file.read`, `os.args`) gives text as it reads it until 0.8.

@@ -485,8 +485,10 @@ and its write views hold none). Lengths and indexes count bytes, and
 `s[i]` reads one, a `U8`. A slice of text ends on rune boundaries:
 `s[a..b]` panics, in every build mode, when `a` or `b` falls inside a
 rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
-checker's boundary, text may hold any bytes, and the standard library's
-I/O gives text as it reads it until 0.8.
+checker's boundary, text may hold any bytes: its escapes, `push` of a
+byte, and a `for` over text are allowed there, and its slices are not
+checked for runes. The standard library's I/O gives text as it reads it
+until 0.8.
 
 Text is measured in four units, each with one name: a **byte**, what
 `s.len` counts; a **rune**, one code point; a **unit**, one UTF-16 code

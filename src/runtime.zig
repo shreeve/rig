@@ -5461,10 +5461,12 @@ pub fn textSlice(items: []const u8, lo: anytype, hi: anytype) []const u8 {
     const b = bounds(items.len, lo, hi);
     const open_lo = @TypeOf(lo) == comptime_int and lo == 0;
     const open_hi = @TypeOf(hi) == @TypeOf(null);
-    const first: i8 = if (open_lo or b[0] == items.len) 0 else @bitCast(items[b[0]]);
-    const end: i8 = if (open_hi or b[1] == items.len) 0 else @bitCast(items[b[1]]);
-    if (@min(first, end) < -64) runePanic(items, b);
-    return items[b[0]..b[1]];
+    // A continuation byte, 0x80 to 0xBF, is below -64 as an `i8`; `bounds`
+    // put each end at most at the length, so the pointer's reads are in it.
+    const p = items.ptr;
+    if (!open_lo and b[0] < items.len and @as(i8, @bitCast(p[b[0]])) < -64) runePanic(items, b);
+    if (!open_hi and b[1] < items.len and @as(i8, @bitCast(p[b[1]])) < -64) runePanic(items, b);
+    return p[b[0]..b[1]];
 }
 
 fn runePanic(items: []const u8, b: [2]usize) noreturn {
