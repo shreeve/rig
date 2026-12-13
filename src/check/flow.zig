@@ -755,6 +755,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
         }
         frame.part = .body;
         try StmtCheck.checkStmt(self, ir.For.body(node));
+        // After the body: its names are bound as it is checked.
         if (index_binding != .nil and !source.isKind(.@"..") and !self.isPoison(elem_ty)) try loopOrderWarnings(self, node, elem_ty);
     }
     self.body.loops = frame.parent;
@@ -770,11 +771,18 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
 // test/cli/fixits.ids), and their cases.
 
 /// Warn about a `for` over a List, an array, a slice or text whose two
-/// names read as the 0.6 order: its second name, the element, indexes
-/// the loop's own source (`perm[p]`), or is named as an index is (`i`,
-/// `j`, `idx`, `index`, `pos`, `*_i`, `*_idx`) where the first is not.
-/// The fix swaps the names: exact when the element is no integer, which
-/// only the old order makes sense of; a suggestion otherwise.
+/// names read as the 0.6 order, once its body is checked:
+///   - its second name, the element, indexes the loop's own source
+///     (`perm[p]`), unless the first is named as an index is and the
+///     second is not (`for i, p in parent` with `parent[p]`);
+///   - or the element is named as an index is (`i`, `j`, `idx`, `index`,
+///     `pos`, `*_i`, `*_idx`), the first is not, and the body uses the
+///     element only where any type goes (`print(i)`, a template's slot):
+///     one that uses it as its own type (`i.name`, `xs[i]`, `i == k`)
+///     wrote the loop in 0.7 order. The fix swaps the names: exact when
+///     the swapped loop checks too, both names used only where any type
+///     goes and the element text, a number, or a Bool; a suggestion
+///     otherwise.
 fn loopOrderWarnings(self: *Checker, node: Sexp, elem_ty: TypeId) Error!void {
     const first = ir.For.index(node);
     const second = ir.For.@"var"(node);
@@ -784,20 +792,43 @@ fn loopOrderWarnings(self: *Checker, node: Sexp, elem_ty: TypeId) Error!void {
     if (b.end > self.ctx.source.len or a.end > b.start) return;
     const k = self.text(first);
     const v = self.text(second);
+    const body = ir.For.body(node);
     const shown = CallCheck.sourceText(self, ir.For.source(node));
     const header = try headerSource(self, node);
-    if (indexesSource(self, ir.For.body(node), shown, elem)) {
+    if (!(indexLike(k) and !indexLike(v)) and indexesSource(self, body, shown, elem)) {
         const row = comptime fixits.byId("loop.indexes_source");
         try self.ctx.warnAtEdits(second, row, &.{}, "`{s}` is the element here, and indexes `{s}` itself: since 0.7 a `for` names the index first, `for {s}, {s} in {s}`{s}", .{ v, shown, v, k, header, row.says });
         return;
     }
-    if (!indexLike(v) or indexLike(k)) return;
+    if (!indexLike(v) or indexLike(k) or typedUse(self, body, elem)) return;
     const row = comptime fixits.byId("loop.index_name");
-    const edits: []const diag.Edit = if (sema.isInteger(self.ctx, elem_ty)) &.{} else &.{
+    const index = self.ctx.symbolOf(first);
+    const swaps = !sema.isInteger(self.ctx, elem_ty) and CallCheck.receives(self, elem_ty, .Shown) and (index == null or !typedUse(self, body, index.?));
+    const edits: []const diag.Edit = if (!swaps) &.{} else &.{
         .{ .start = a.start, .end = a.end, .text = v },
         .{ .start = b.start, .end = b.end, .text = k },
     };
     try self.ctx.warnAtEdits(second, row, edits, "`{s}` is the element here, though named as an index: since 0.7 a `for` names the index first, `for {s}, {s} in {s}`{s}", .{ v, v, k, header, row.says });
+}
+
+/// Whether `node` uses the name bound to `sym` anywhere but where any
+/// type goes: an argument of `print` or `String`, or a template's slot.
+/// A use in double-quoted text is no node, and so is no such use.
+fn typedUse(self: *Checker, node: Sexp, sym: sema.SymbolId) bool {
+    if (node != .list) return false;
+    const any_type = node.isKind(.template) or (node.isKind(.call) and anyTypeCallee(self, ir.Call.callee(node)));
+    for (node.items()) |child| {
+        if (child == .src) {
+            if (!any_type and self.ctx.symbolOf(child) == sym) return true;
+        } else if (typedUse(self, child, sym)) return true;
+    }
+    return false;
+}
+
+fn anyTypeCallee(self: *Checker, callee: Sexp) bool {
+    if (callee != .src) return false;
+    const name = self.text(callee);
+    return std.mem.eql(u8, name, "print") or std.mem.eql(u8, name, "String");
 }
 
 /// The source of `for` loop `node` as written after its `in`, its sigil

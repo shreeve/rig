@@ -998,7 +998,7 @@ def fix_round(tree, rig, jobs, scratch, rnd, held=frozenset()):
                 left.append(("MANUAL", w, fx["message"] + " (its edit falls outside the files given)"))
                 continue
             if fx["rule"] in LOOP_FIXES and any(real in held for real, _, _, _, _ in mapped):
-                left.append(("MANUAL", w, fx["message"] + " (not made: this file's loops were not swapped; --swap it, or check it by hand)"))
+                left.append(("MANUAL", w, fx["message"] + " (not made: this file's loops were not swapped; --once-steps=loops --swap it, or check it by hand)"))
                 continue
             # A test file's margin `use` belongs to every case: one case
             # that names its module only in a comment or a string does

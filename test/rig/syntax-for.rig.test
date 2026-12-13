@@ -269,3 +269,36 @@ warn "only a loop in the old order warns", "4:8: `row_idx` is the element here",
     print(n, row_idx)
   for i, x in xs
     print(xs[i], x)
+
+warn "an element used as its own type does not warn", warnings: 0
+  obj Doc
+    tags: Int
+  js_doc = List([Doc(tags: 1), Doc(tags: 2)])
+  for k, j in ?js_doc
+    is_last = k == js_doc.len - 1
+    print(is_last, j.tags)
+
+warn "an element read through its field does not warn", warnings: 0
+  obj Input
+    name: String
+  inputs = List[Input]()
+  !inputs.push(Input(name: String("a")))
+  for k, i in ?inputs
+    print(k, i.name)
+
+warn "an element that indexes another List does not warn", warnings: 0
+  langs = ["rig", "zig"]
+  rows = [1, 0]
+  cells = [10, 20]
+  for k, i in rows
+    print(langs[i], cells[k])
+
+warn "an index-like first name that indexes the source does not warn", warnings: 0
+  parent = List([0, 0, 1, 2])
+  for i, p in ?parent
+    print(i, parent[p])
+
+warn "a swap that would not check is only suggested", "2:11: `i` is the element here, though named as an index", warnings: 1
+  names = ["a", "b"]
+  for name, i in names
+    print(i, name + 1)

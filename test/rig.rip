@@ -867,9 +867,10 @@ checkFail = (c) ->
 
 # A `warn` case: `rig check` accepts it, and prints a warning holding
 # each text it gives, `"L:C: text"` to pin its place; `warnings: N`, that
-# many in all.
+# many in all (`warnings: 0`, and no text: none).
 checkWarn = (c) ->
-  throw Error.new('a `warn` case gives the text of a warning') if c.args.length is 0
+  none = c.opts.warnings? and Number(c.opts.warnings) is 0
+  throw Error.new('a `warn` case gives the text of a warning, or says `warnings: 0`') if c.args.length is 0 and not none
   r = run([rig, 'check', c.path], {}, 120)
   all = r.out + r.err
   throw Error.new(r.ended) unless r.code?
@@ -879,7 +880,7 @@ checkWarn = (c) ->
   for l in all.split('\n')
     m = l.match(/(\S+\.rig):(\d+):(\d+): warning: (.*)$/)
     msgs.push({ at: bodyAt(c, m[1], Number(m[2]), Number(m[3])), text: m[4] }) if m
-  throw Error.new('no warning') if msgs.length is 0
+  throw Error.new('no warning') if msgs.length is 0 and not none
   for a in c.args
     want = printed(a)
     pin = null

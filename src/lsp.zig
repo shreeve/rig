@@ -754,7 +754,7 @@ fn addDiagnostics(a: Allocator, items: *std.ArrayList(Item), found: []const diag
                 showing = b.* > 0;
                 if (showing) b.* -= 1;
             },
-            .warning => showing = b.* > 0,
+            .warning => showing = true,
             .note => {},
         };
         if (!showing) continue;

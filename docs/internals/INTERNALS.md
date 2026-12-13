@@ -3178,7 +3178,7 @@ check`'s.
 
 **Warnings.** A diagnostic is an error, a warning, or a note
 (`diag.Severity`). A warning (`SemContext.warnAt`) prints as an error
-does, labelled `warning`, takes none of the error cap, and never fails
+does, labelled `warning`, takes none of the error cap (it prints past it), and never fails
 `rig check`, `build`, or `run` (`diag.hasErrorsIn` counts errors only);
 the editor shows it as one (LSP severity 2), and the standard library
 gives none. A `warn` case of test/rig.rip checks one. `rig check --fixes=rules` lists each rule's id, kind, and

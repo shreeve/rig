@@ -111,8 +111,8 @@ pub fn write(items: []const Diagnostic, source: []const u8, file_path: []const u
 }
 
 /// `write` while `budget` lasts: each error takes one from it, and its
-/// notes print with it; a warning prints while any is left, and takes
-/// none. Returns how many errors were not printed. A
+/// notes print with it; a warning, with its notes, always prints, and
+/// takes none. Returns how many errors were not printed. A
 /// diagnostic about another module's code (`Diagnostic.module`, 1-based)
 /// points into `modules[module - 1]`.
 pub fn writeSome(items: []const Diagnostic, home: File, modules: []const File, w: anytype, budget: *u32) !u32 {
@@ -128,7 +128,7 @@ pub fn writeSome(items: []const Diagnostic, home: File, modules: []const File, w
                 showing = budget.* > 0;
                 if (showing) budget.* -= 1 else hidden += 1;
             },
-            .warning => showing = budget.* > 0,
+            .warning => showing = true,
             .note => {},
         }
         if (!showing) continue;
@@ -337,7 +337,7 @@ test "writeSome: a note in another module's file" {
     , w.buffered());
 }
 
-test "writeSome: a warning prints, takes no budget, and is no error" {
+test "writeSome: a warning always prints, takes no budget, and is no error" {
     var buf: [256]u8 = undefined;
     var w = std.Io.Writer.fixed(&buf);
     var budget: u32 = 1;
@@ -345,10 +345,11 @@ test "writeSome: a warning prints, takes no budget, and is no error" {
         .{ .severity = .warning, .pos = 0, .message = "odd" },
         .{ .severity = .note, .pos = 1, .message = "its note" },
         .{ .severity = .@"error", .pos = 1, .message = "one" },
-        .{ .severity = .warning, .pos = 1, .message = "past the budget" },
+        .{ .severity = .@"error", .pos = 1, .message = "past the budget" },
+        .{ .severity = .warning, .pos = 0, .message = "still shown" },
     };
     const hidden = try writeSome(items, .{ .source = "ab", .path = "m.rig" }, &.{}, &w, &budget);
-    try std.testing.expectEqual(@as(u32, 0), hidden);
+    try std.testing.expectEqual(@as(u32, 1), hidden);
     try std.testing.expectEqualStrings(
         \\m.rig:1:1: warning: odd
         \\ab
@@ -359,6 +360,9 @@ test "writeSome: a warning prints, takes no budget, and is no error" {
         \\m.rig:1:2: error: one
         \\ab
         \\ ^
+        \\m.rig:1:1: warning: still shown
+        \\ab
+        \\^
         \\
     , w.buffered());
     try std.testing.expect(hasErrorsIn(items));
