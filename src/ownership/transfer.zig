@@ -2224,7 +2224,8 @@ pub fn storeInViewed(self: *Checker, id: VarId, pos: u32, value: Value, depth: u
 /// creation already let the captured value hold it (`walkLambda`).
 pub fn storeThroughCapture(self: *Checker, v: Var, pos: u32, value: Value) Error!void {
     for (value.loans) |l| if (l.root >= self.func.closure_base) {
-        try notes.err(self, pos, "cannot store a view of `{s}` through captured `{s}`: `{s}` outlives every call of the closure, and the closure's parameters and own values last one call at most", .{ self.vars.items[l.root].name, v.name, v.name });
+        const name = self.vars.items[l.root].name;
+        try notes.err(self, pos, "cannot store a view of `{s}` through captured `{s}`: `{s}` outlives every call of the closure, and the closure's parameters and own values last one call at most; store a value that owns its data instead, or capture the view where the closure is made, `|!{s}, +{s}|` for a `{s}` of the enclosing function", .{ name, v.name, v.name, v.name, name, name });
         return;
     };
 }
