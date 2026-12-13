@@ -2396,9 +2396,10 @@ test "default array constant", "2 [1, 2, 3]"
   sub main()
     print(g(), S().a)
 
-fail "default field heap constructor", "4:19: a default field value must be a literal", "5:19: a default field value must be a literal", "6:15: a default field value must be a literal"
-  # A field default is evaluated where the field is, with no allocation:
-  # a constructor that allocates (a box or a shared handle) is not one.
+fail "default field heap constructor", "5:19: a default field value must be a literal", "6:19: a default field value must be a literal", errors: 2
+  # A field default is evaluated where the field is: a constructor that
+  # allocates a box or a shared handle is not one. A `String` of a
+  # literal is, made where each value is.
   obj S
     a: ^List[Int] = ^List[Int]()
     b: *List[Int] = *List[Int]()
@@ -2407,7 +2408,7 @@ fail "default field heap constructor", "4:19: a default field value must be a li
   s = S()
   print(s.c)
 
-fail "default value forms", "11:12: a default field value must be a literal, a module constant, a number type's limit, or an empty or literal constructor: `List()`, `String()`, `Cell(0)`, `[n of 0]`", "12:18: a default field value must be a literal", "13:18: a default field value must be a literal", "16:19: a default field value must be a literal", "18:30: a default parameter value must be a literal, a module constant, or a number type's limit", "21:24: a default parameter value must be a literal, a module constant, or a number type's limit"
+fail "default value forms", "11:12: a default field value must be a literal, a module constant, a number type's limit, or an empty or literal constructor: `List()`, `String()`, `String(\"…\")`, `Cell(0)`, `[n of 0]`", "12:18: a default field value must be a literal", "13:18: a default field value must be a literal", "16:19: a default field value must be a literal", "18:30: a default parameter value must be a literal, a module constant, or a number type's limit", "21:24: a default parameter value must be a literal, a module constant, or a number type's limit"
   # A default is a literal or a module constant; a field's may also be an
   # empty or literal constructor. Anything computed, a local, or a
   # parameter's constructor is rejected.

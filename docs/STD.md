@@ -1642,8 +1642,8 @@ obj Package
 sub main()
   pkgs = *shared.Map[String, Package]()
   h = +pkgs
-  p = !h.ensure(String("/a/package.json"), Package(name: String("a"), main: String("index.js")))
-  q = !pkgs.ensure(String("/a/package.json"), Package(name: String("b"), main: String("b.js")))
+  p = !h.ensure("/a/package.json", Package(name: "a", main: "index.js"))
+  q = !pkgs.ensure("/a/package.json", Package(name: "b", main: "b.js"))
   print(p.name, q.main, pkgs.len())
 ```
 
@@ -2068,7 +2068,7 @@ use std.target
 
 sub main()
   results: List[String] = List()
-  !results.push(String("done"))
+  !results.push("done")
   print(results[0])
   # A release build ends here, without freeing `results`; a debug
   # build goes on to drop it and check that nothing leaked.
@@ -2383,12 +2383,12 @@ the same text.
 ```rig
 sub main()
   ages = Map[String, Int]()
-  !ages.put(String("ada"), 36)
-  !ages.put(String("bo"), 5)
-  !ages.put(String("cy"), 2)
+  !ages.put("ada", 36)
+  !ages.put("bo", 5)
+  !ages.put("cy", 2)
   _ = !ages.remove("bo")
   seen = Set[String]()
-  _ = !seen.add(String("x"))
+  _ = !seen.add("x")
   print(ages, seen, Map[Int, Int]())
   print(String("ages: ", ages))
 ```
@@ -2471,9 +2471,9 @@ value while the Map changes, clone it (`+e.value`).
 
 sub main()
   ages = Map[String, Int]()
-  !ages.put(String("ada"), 36)
-  !ages.put(String("bob"), 41)
-  !ages.put(String("ada"), 37)
+  !ages.put("ada", 36)
+  !ages.put("bob", 41)
+  !ages.put("ada", 37)
   print(ages.len, ages.get("ada"), ages.get("cy"))
   if !ages.edit("bob") as a
     a += 1
