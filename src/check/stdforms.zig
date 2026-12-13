@@ -13,7 +13,6 @@ const lowering = @import("../lower.zig");
 const Wide = sema.Wide;
 const resolve = @import("../resolve.zig");
 const diag = @import("../diag.zig");
-const fixits = @import("../fixits.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const Tag = rig.Tag;
