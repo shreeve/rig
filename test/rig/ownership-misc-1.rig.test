@@ -5276,9 +5276,9 @@ fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix
   if text.strip_prefix(?String("pre-fix"), "pre-") as rest
     o = rest
   v: List[?String] = List()
-  if String("q,r").split_once(",") as before, after and after.len > 0
+  if String("q,r").split_once(",") as before, _
     !v.push(before)
-  if String("s,t").split_once(",") as before, after and before.len > 0
+  if String("s,t").split_once(",") as _, after
     o = after
   keep: List[Int] = List()
   p = ?keep
@@ -5286,7 +5286,7 @@ fail "if header view escapes", "18:23: a view of the temporary `String(\"pre-fix
     p = r
   if false
     print("x")
-  else if String("u,w").split_once(",") as before, after and after.len > 0
+  else if String("u,w").split_once(",") as before, _
     o = before
   print(o, v, p)
 
@@ -5312,14 +5312,14 @@ fail "if value header view escapes", "10:29: a view of the temporary `String(\"p
   else
     "q"
   h = H(s: "x")
-  h.s = if String("k=v").split_once("=") as before, after and before.len > 0
+  h.s = if String("k=v").split_once("=") as _, after
     after
   else
     "none"
   q: ?String = "a"
   q = if false
     "b"
-  else if String("k=v").split_once("=") as before, after and after.len > 0
+  else if String("k=v").split_once("=") as before, _
     before
   else
     "c"

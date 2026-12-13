@@ -499,8 +499,9 @@ pub fn checkResultsBinding(self: *Checker, node: Sexp) Error!void {
     }
     // A header's temporaries end with it, before its body runs, and a
     // result `_` discarded there would be dropped after them: a result
-    // that owns a value is bound to a name, which the body owns.
-    if (ok) for (names, parts) |n, part| {
+    // that owns a value is bound to a name, which the body owns. A
+    // poisoned value gives no parts, and nothing to check.
+    if (ok and parts.len == names.len) for (names, parts) |n, part| {
         if (n.isKind(.set) or self.isPoison(part) or !mayOwn(self, part)) continue;
         const shown = try self.tyName(part);
         try self.errAt(n, "`as` binds a result that owns its value to a name, and this one is {s} `{s}`: name it, and where the body does not use it, discard it there with `_ = name`", .{ CompatCheck.article(shown), shown });

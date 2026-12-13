@@ -7811,7 +7811,8 @@ fun size(s: Shape) -> ?String
 
 fun parse(s: ?String) -> Int!
   return CalcError.empty if s.len == 0
-  for i, c in s
+  for i in 0..s.len
+    c = s[i]
     return CalcError.bad_char(at: i) if c == '$'
   s.len
 

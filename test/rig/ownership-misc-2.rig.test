@@ -789,7 +789,7 @@ fail "temporary views kept", "11:3: cannot return a view of `String(\" x \")`, w
   !v.push(String(" c ").trim())
   r = ?String("d")
   last: ?String = "none"
-  while String("k=v").split_once("=") as before, after and before.len > 0
+  while String("k=v").split_once("=") as _, after
     print(last)
     last = after
   print(s, e, v, r, f())
@@ -2224,13 +2224,13 @@ fail "while header view one error", "7:7: a view of the temporary `String(\"k=v\
 
 
   o: ?String = "init"
-  while String("k=v").split_once("=") as before, after and before.len > 0
+  while String("k=v").split_once("=") as _, after
     o = after
     break
   print(o)
   p: ?String = "init"
   $outer: for _ in 0..2
-    while String("a=b").split_once("=") as before, after and before.len > 0
+    while String("a=b").split_once("=") as _, after
       p = after
       continue $outer
   print(p)
