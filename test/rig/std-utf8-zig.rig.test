@@ -60,7 +60,7 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
         take(!d, Int(x))
       r = utf8.rune_at(?out, 0)
       b = utf8.rune_before(?out, n)
-      if r.rune != c or r.size != n or b.rune != c or b.size != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.len(c) ?? 0) != n
+      if r.rune != c or r.len != n or b.rune != c or b.len != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.len(c) ?? 0) != n
         bad += 1
     if utf8.len(0x110000) != none or utf8.len(-1) != none
       bad += 1
@@ -72,7 +72,7 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
     take(!d, utf8.rune_size(s, 0) ?? -1)
     r = utf8.rune_at(s, 0)
     take(!d, r.rune)
-    take(!d, r.size)
+    take(!d, r.len)
 
   # Sets `s` to the bytes of `b`.
   sub set(s: !String, b: []Int)

@@ -85,7 +85,7 @@ test "r3-or-formal-cut", "v =x"
   t = String("k=v")
   sep = String("=")
   if text.cut(?t, ?sep) as kv
-    !sep.add("x")
+    !sep.append("x")
     print(kv.after, sep)
 
 fail "r3-or-formal-deep1", "cannot change `x` while a read view of it is still in use"
@@ -388,7 +388,7 @@ test "r3-or-formal-strip", "bc ax"
   t = String("abc")
   p = String("a")
   r = text.strip_prefix(?t, ?p)
-  !p.add("x")
+  !p.append("x")
   print(r ?? "", p)
 
 fail "r3-or-generic-loopcopy", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"

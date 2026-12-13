@@ -169,12 +169,12 @@ test "drop ends string view", '''
   s = ?t[..2]
   print(s)
   <s
-  !t.add("d")
+  !t.append("d")
   it = split(?t)
   if (!it).next() as first
     print(first)
   <it
-  !t.add("e")
+  !t.append("e")
   p = Pair(a: ?t[1..], b: 1)
   print(p.a, p.b)
   <p

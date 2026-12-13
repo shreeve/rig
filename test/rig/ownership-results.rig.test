@@ -310,7 +310,7 @@ test "results views", '''
   t = String("hello")
   a, b = split(?t, 2)
   print(a, b)
-  !t.add("!")
+  !t.append("!")
   print(t)
 
 fail "results write and read", "`two` gives a write view and another result, `?Int`, that could both view `@`"

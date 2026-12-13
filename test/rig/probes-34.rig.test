@@ -760,7 +760,7 @@ test "review-syntax-b-1-s99 holder keep text ok", '''
   h = H(s: "x")
   !h.keep(?t[1..])
   print(h.s)
-  !t.add("zz")
+  !t.append("zz")
   print(t)
 
 test "review-syntax-b-1-w01 postfix if stmt", "[]"

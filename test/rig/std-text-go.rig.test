@@ -50,31 +50,31 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
     b = String()
     !b.append_rune(r)
     line = String()
-    !line.add(r, " ", utf8.len(r) ?? -1, " ", utf16.len(r) ?? -1, " ")
+    !line.append(r, " ", utf8.len(r) ?? -1, " ", utf16.len(r) ?? -1, " ")
     for x in b
-      !line.add(Int(x), ".")
+      !line.append(Int(x), ".")
     p = utf16.encode_rune(r)
-    !line.add(" ", utf16.is_surrogate(r), " ", p.hi, " ", p.lo, " ", unicode.is_space(r))
+    !line.append(" ", utf16.is_surrogate(r), " ", p.hi, " ", p.lo, " ", unicode.is_space(r))
     take(!d, ?line)
 
   sub text_line(d: !Lines, s: ?String)
     line = String()
-    !line.add(s.len, " ", utf8.rune_count(s), " ", utf8.is_valid(s), " ", utf8.is_ascii(s), " ", utf16.unit_count(s), " |")
+    !line.append(s.len, " ", utf8.rune_count(s), " ", utf8.is_valid(s), " ", utf8.is_ascii(s), " ", utf16.unit_count(s), " |")
     for i in 0..s.len + 1
       e = utf8.rune_at(s, i)
       f = utf8.rune_before(s, i)
-      !line.add(" ", e.rune, "/", e.size, "/", f.rune, "/", f.size, "/", utf8.rune_size(s, i) ?? 0)
-    !line.add(" |")
+      !line.append(" ", e.rune, "/", e.len, "/", f.rune, "/", f.len, "/", utf8.rune_size(s, i) ?? 0)
+    !line.append(" |")
     for r in s.runes()
-      !line.add(" ", r)
-    !line.add(" |")
+      !line.append(" ", r)
+    !line.append(" |")
     for u in -1..utf16.unit_count(s) + 3
-      !line.add(" ", utf16.byte_index(s, u))
+      !line.append(" ", utf16.byte_index(s, u))
     take(!d, ?line)
 
   sub pair(d: !Lines, hi: Int, lo: Int)
     line = String()
-    !line.add(hi, " ", lo, " ", utf16.decode_rune(hi, lo))
+    !line.append(hi, " ", lo, " ", utf16.decode_rune(hi, lo))
     take(!d, ?line)
 
   # One hash of every value's results from -3 to 0x110003.
@@ -108,7 +108,7 @@ test "std.utf8, std.utf16, and is_space agree with Go", ''', whole: true, releas
         if k % 6 == 0
           !s.push(U8(next(!g) % 256))
         else
-          !s.add(PIECES[next(!g) % PIECES.len])
+          !s.append(PIECES[next(!g) % PIECES.len])
       text_line(!texts, ?s)
     values = Lines(print: lines)
     for r in -3..0x900

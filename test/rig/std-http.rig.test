@@ -218,7 +218,7 @@ test "http request fields", seeds: 20, '''
     !keys.add(String(req.path))
     first = String(seen.get("/one") ?? "-") if req.path != "/one" else String("-")
     last = String(":", ?req.body[req.body.len - 1..]) if req.body.len > 0 else String()
-    http.text(String(req.method, " ", p, " ", req.query, " ", req.arg("a") ?? String(""), " ", t, " ", p == req.path and ?p[1..] == ?req.path[1..], " ", keys.has(?req.path), " ", first, " ", req.body.len, last, "\n"))
+    http.text(String(req.method, " ", p, " ", req.query, " ", req.arg("a") ?? String(""), " ", t, " ", p == req.path and ?p[1..] == ?req.path[1..], " ", keys.contains(?req.path), " ", first, " ", req.body.len, last, "\n"))
 
   fun run(l: net.Listener, seen: *shared.Map[String, String]) -> Int!
     http.serve(<l, |+seen, req| route(req, +seen))!
@@ -237,10 +237,10 @@ test "http request fields", seeds: 20, '''
     !body.push(98)
   chunks = String()
   for 0..20
-    !chunks.add("3e8\r\n")
+    !chunks.append("3e8\r\n")
     for 0..1000
       !chunks.push(99)
-    !chunks.add("\r\n")
+    !chunks.append("\r\n")
   (!c).write(String("GET /one?a=1&b=2 HTTP/1.1\r\nHost: x\r\nX-Tag:  tag-1 \r\n\r\nPOST /two HTTP/1.1\r\nHost: x\r\nX-Big: ", big, "\r\nContent-Length: 20000\r\n\r\n", body))!
   (!c).write(String("POST /four HTTP/1.1\r\nHost: x\r\nX-Big: ", big, "\r\nTransfer-Encoding: chunked\r\n\r\n", chunks, "0\r\n\r\n"))!
   (!c).write("GET /three?a=3 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")!
@@ -271,9 +271,9 @@ test "http responses", seeds: 20, '''
     http.serve(<l, |req|
       match req.path
         "/ok" => http.text(String("moved ", req.path))
-        "/png" => http.Response(status: 201, type: kind_of("a.png"), body: String("png"))
-        "/ico" => http.Response(status: 200, type: .other("image/x-icon"), body: String("ico"))
-        "/none" => http.Response(status: 204, type: .other(""), body: String())
+        "/png" => http.Response(status: 201, content_type: kind_of("a.png"), body: String("png"))
+        "/ico" => http.Response(status: 200, content_type: .other("image/x-icon"), body: String("ico"))
+        "/none" => http.Response(status: 204, content_type: .other(""), body: String())
         _ => http.json("{\"a\":1}")
     )!
     0
@@ -340,7 +340,7 @@ test "http content types", seeds: 20, '''
       _ => .other("application/x-thing; v=1")
 
   fun run(l: net.Listener) -> Int!
-    http.serve(<l, |req| http.Response(status: 200, type: type_of(?req.path[1..]), body: String()))!
+    http.serve(<l, |req| http.Response(status: 200, content_type: type_of(?req.path[1..]), body: String()))!
     0
 
   l = net.listen("127.0.0.1:0")!
@@ -372,16 +372,15 @@ test "http answers 500 for what it cannot send", seeds: 20, '''
   # and is followed by the final one, and a status below 100 is none: each
   # is answered 500, as is a type whose text holds a CR, LF, or NUL, which
   # no header line may hold.
-  use std.text
 
   fun route(req: ?http.Request) -> http.Response
     if req.path.starts_with("/s/")
-      code = text.parse_int(?req.path[3..]) catch 0
+      code = Int.parse(?req.path[3..]) catch 0
       return http.status(code, String("s", code))
     match req.path
-      "/cr" => http.Response(status: 200, type: .other("text/html\rSet-Cookie: x=1"), body: String("cr"))
-      "/lf" => http.Response(status: 200, type: .other("text/html\nSet-Cookie: x=1"), body: String("lf"))
-      _ => http.Response(status: 200, type: .other("a\x00b"), body: String("nul"))
+      "/cr" => http.Response(status: 200, content_type: .other("text/html\rSet-Cookie: x=1"), body: String("cr"))
+      "/lf" => http.Response(status: 200, content_type: .other("text/html\nSet-Cookie: x=1"), body: String("lf"))
+      _ => http.Response(status: 200, content_type: .other("a\x00b"), body: String("nul"))
 
   fun run(l: net.Listener) -> Int!
     http.serve(<l, |req| route(req))!
@@ -482,15 +481,14 @@ test "http answers byte for byte", seeds: 20, '''
   # 304, which carry no length and no body, an empty type, a 500,
   # keep-alive and close on HTTP/1.1 and 1.0, where an HTTP/1.0 client
   # that asked to keep the connection is told it is kept, 413, and 417.
-  use std.text
 
   fun route(req: ?http.Request) -> http.Response
     if req.path.starts_with("/s/")
-      code = text.parse_int(?req.path[3..]) catch 0
+      code = Int.parse(?req.path[3..]) catch 0
       return http.status(code, String("s", code))
     match req.path
       "/j" => http.json("{}")
-      "/e" => http.Response(status: 200, type: .other(""), body: String("e"))
+      "/e" => http.Response(status: 200, content_type: .other(""), body: String("e"))
       "/boom" => http.text(String([1][req.path.len]))
       _ => http.text(String(req.path, ":", req.body))
 
@@ -560,7 +558,7 @@ test "http host and connect", seeds: 20, '''
     out = String()
     for piece in ?got.split("\r\n")
       if piece.len > 0 and not piece.starts_with("content-")
-        !out.add("[", piece.trim(), "]")
+        !out.append("[", piece.trim(), "]")
     out
 
   hits = *Cell(0)
@@ -596,9 +594,9 @@ test "http headers", seeds: 20, '''
     got = String(req.path, " ")
     for name, i in each
       if i > 0
-        !got.add("|")
-      !got.add(req.header(name) ?? String("-"))
-    !got.add(" kept ", copy.header("X-One") ?? String("-"), "\n")
+        !got.append("|")
+      !got.append(req.header(name) ?? String("-"))
+    !got.append(" kept ", copy.header("X-One") ?? String("-"), "\n")
     http.text(<got)
 
   fun run(l: net.Listener) -> Int!
@@ -611,7 +609,7 @@ test "http headers", seeds: 20, '''
   c = net.connect(String("127.0.0.1:", port))!
   many = String()
   for i in 0..80
-    !many.add("H", i, ": h", i, "\r\n")
+    !many.append("H", i, ": h", i, "\r\n")
   (!c).write(String("GET /a HTTP/1.1\r\nHost: x\r\nX-One:  v1 \r\nx-two:b:c\r\nDUP: first\r\ndup: second\r\nH70: h70\r\n\r\n"))!
   (!c).write("GET /b HTTP/1.1\r\nHost: x\r\n\r\n")!
   (!c).write(String("GET /c HTTP/1.1\r\nHost: x\r\n", many, "Connection: close\r\n\r\n"))!

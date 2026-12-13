@@ -9,6 +9,7 @@
 use std.bigint
 use std.crypto
 use std.crypto.x25519
+use std.crypto.blake2s
 use std.datetime
 use std.file
 use std.http
@@ -238,7 +239,7 @@ fix "time.Duration.checked_sub", "print(d.sub(d)!)"
     d = time.duration(1)
     print(d.checked_sub(d))
 
-fix "time.Duration.checked_times", "print(d.times(2)!)"
+fix "time.Duration.checked_times", "print(d.mul(2)!)"
   sub main()!
     d = time.duration(1)
     print(d.checked_times(2))
@@ -513,14 +514,14 @@ fix "HashMap.insert", "!m.put(1, 2)", prints: "2"
   !m.insert(1, 2)
   print(m.get(1) ?? 0)
 
-fix "Map.contains_key", "b = m.has(1)", prints: "true"
+fix "Map.contains_key", "b = m.contains(1)", prints: "true"
   m = Map[Int, Int]()
   !m.put(1, 2)
   b = m.contains_key(1)
   k: Bool = b
   print(k)
 
-fix "HashMap.contains_key", "b = m.has(1)", prints: "true"
+fix "HashMap.contains_key", "b = m.contains(1)", prints: "true"
   m = HashMap[Int, Int]()
   !m.put(1, 2)
   b = m.contains_key(1)
@@ -651,18 +652,18 @@ fix "habit.append", "!xs.push(3)", prints: "[1, 2, 3]"
   !xs.append(3)
   print(xs)
 
-fix "habit.prepend", "!xs.insert(0, 0)", resolved: false, prints: "[0, 1, 2]"
+fix "habit.prepend", "!xs.insert_at(0, 0)", resolved: false, prints: "[0, 1, 2]"
   xs = List[Int]([1, 2])
   !xs.prepend(0)
   print(xs)
 
-fix "habit.delete_at", "y = !xs.remove(0)", prints: "1 [2]"
+fix "habit.delete_at", "y = !xs.remove_at(0)", prints: "1 [2]"
   xs = List[Int]([1, 2])
   y = !xs.delete_at(0)
   k: Int = y
   print(k, xs)
 
-fix "habit.push_str", "!s.add(\"c\")", prints: "abc"
+fix "habit.push_str", "!s.append(\"c\")", prints: "abc"
   s = String("ab")
   !s.push_str("c")
   print(s)
@@ -1034,3 +1035,207 @@ fix "token.=!.other", "if x != y"
   y = 2
   if x =! y
     print(x)
+
+# 0.7: the names 0.6 kept for one more release, each found by the type
+# of what it is called on.
+
+fix "Map.has", "b = m.contains(1)", prints: "true"
+  m = Map[Int, Int]()
+  !m.put(1, 2)
+  b = m.has(1)
+  k: Bool = b
+  print(k)
+
+fix "Set.has", "b = s.contains(1)", prints: "false"
+  s = Set[Int]()
+  b = s.has(1)
+  k: Bool = b
+  print(k)
+
+fix "HashMap.has", "b = m.contains(1)", prints: "false"
+  m = HashMap[Int, Int]()
+  b = m.has(1)
+  k: Bool = b
+  print(k)
+
+fix "HashSet.has", "b = s.contains(1)", prints: "true"
+  s = HashSet[Int]()
+  _ = !s.add(1)
+  b = s.has(1)
+  k: Bool = b
+  print(k)
+
+fix "shared.Map.has", "b = m.contains(1)", prints: "false"
+  use std.shared
+
+  m = shared.Map[Int, Int].new()
+  b = m.has(1)
+  k: Bool = b
+  print(k)
+
+fix "Map.take", "v = !m.remove(1)", prints: "2 0"
+  m = Map[Int, Int]()
+  !m.put(1, 2)
+  v = !m.take(1)
+  k: Int? = v
+  print(k, m.len)
+
+fix "HashMap.take", "v = !m.remove(1)", prints: "2 0"
+  m = HashMap[Int, Int]()
+  !m.put(1, 2)
+  v = !m.take(1)
+  k: Int? = v
+  print(k, m.len)
+
+fix "Set.take", "!s.remove(1)", prints: "0"
+  s = Set[Int]()
+  _ = !s.add(1)
+  !s.take(1)
+  n: Int = s.len
+  print(n)
+
+fix "HashSet.take", "_ = !s.remove(1)", prints: "0"
+  # The value is dropped, so the Bool `remove` gives keeps the meaning;
+  # `if !s.take(1) as k` would be a suggestion.
+
+  s = HashSet[Int]()
+  _ = !s.add(1)
+  _ = !s.take(1)
+  print(s.len)
+
+fix "Map.at", "e = m.entry_at(0)", prints: "1 2"
+  m = Map[Int, Int]()
+  !m.put(1, 2)
+  e = m.entry_at(0)
+  if e as k, v
+    print(k, v)
+
+fix "List.insert", "!xs.insert_at(0, 5)", prints: "[5, 1]"
+  xs = List[Int]([1])
+  !xs.insert(0, 5)
+  print(xs)
+
+fix "List.remove", "v = !xs.remove_at(0)", prints: "1 [2]"
+  xs = List[Int]([1, 2])
+  v = !xs.remove(0)
+  k: Int = v
+  print(k, xs)
+
+fix "List.keep", "!xs.truncate(1)", prints: "[1]"
+  xs = List[Int]([1, 2, 3])
+  !xs.keep(1)
+  print(xs)
+
+fix "List.fit", "!xs.shrink_to_fit()", prints: "[1]"
+  xs = List[Int]([1])
+  !xs.fit()
+  print(xs)
+
+fix "elems.copy", "!xs.copy_from([7, 8][..])", prints: "[7, 8]"
+  xs = List[Int]([1, 2])
+  !xs.copy([7, 8][..])
+  print(xs)
+
+fix "String.add", "!s.append(\"b\", 1)", prints: "ab1"
+  s = String("a")
+  !s.add("b", 1)
+  print(s)
+
+fix "Ordered.max", "print(max(x, 2.0))", resolved: false, prints: "2.0"
+  x = 1.5
+  print(x.max(2.0))
+
+fix "Ordered.min", "print(min(3, 4))", resolved: false, prints: "3"
+  print(3.min(4))
+
+fix "Ordered.clamp", "print(clamp(x, 0.0, 1.0))", resolved: false, prints: "1.0"
+  x = 1.5
+  print(x.clamp(0.0, 1.0))
+
+fix "Bool.not", "print(not (n < 2))", resolved: false, prints: "true"
+  n = 3
+  print((n < 2).not())
+
+fix "Int.not", "b = n.bit_not()", prints: "-6"
+  n = 5
+  b = n.not()
+  k: Int = b
+  print(k)
+
+fix "Simd.not", "b = m.bit_not()", prints: "6"
+  v = Simd[U8, 4](1, 2, 3, 4)
+  m = v < 2
+  b = m.not()
+  print(b.bits())
+
+fix "utf8.Decoded.size", "print(d.len)", resolved: false, prints: "1"
+  d = utf8.rune_at("a", 0)
+  print(d.size)
+
+fix "file.Stat.link", "print(st.is_link)", resolved: false, prints: "false"
+  sub main()!
+    st = file.stat(".")! ?? return
+    print(st.link)
+
+fix "file.Entry.link", "print(e.is_link)", resolved: false
+  sub main()!
+    for e in file.read_dir(".")! ?? return
+      print(e.link)
+      break
+
+fix "http.Response.type", "print(r.content_type)", resolved: false, prints: "json"
+  r = http.json("{}")
+  print(r.type)
+
+fix "json.Doc.next", "n = d.after(1)", prints: "3"
+  sub main()!
+    d = json.parse("[[1], 2]")!
+    n = d.next(1)
+    k: Int = n
+    print(k)
+
+fix "random.Random.next", "n = !r.u64()"
+  r = random.Random.new(1)
+  n = !r.next()
+  k: U64 = n
+  print(k > 0)
+
+fix "time.Duration.times", "print(d.mul(3)!)", prints: "3s"
+  sub main()!
+    d = time.duration(1)
+    print(d.times(3)!)
+
+fix "blake2s.Hasher.add", "!h.update(\"ab\".bytes())"
+  h = blake2s.Hasher()
+  !h.add("ab".bytes())
+  print((<h).finalize()[0])
+
+fix "blake2s.Hasher.done", "d = (<h).finalize()"
+  h = blake2s.Hasher()
+  d = (<h).done()
+  k: [32]U8 = d
+  print(k[0])
+
+fix "text.parse_int", "n = Int.parse(\"ff\", base: 16) catch -1", resolved: false, prints: "255"
+  n = text.parse_int("ff", base: 16) catch -1
+  print(n)
+
+fix "text.parse_float", "f = Float.parse(\"1.5\") catch 0.0", resolved: false, prints: "1.5"
+  f = text.parse_float("1.5") catch 0.0
+  print(f)
+
+fix "text.ParseError", "e = ParseError.invalid", prints: "ParseError.invalid"
+  e = text.ParseError.invalid
+  print(e)
+
+fix "bigint.ParseError", "e = ParseError.invalid", prints: "ParseError.invalid"
+  e = bigint.ParseError.invalid
+  print(e)
+
+fix "text.cut", "if \"a=b\".split_once(\"=\") as k, v", prints: "a b"
+  if text.cut("a=b", "=") as c
+    print(c.before, c.after)
+
+fix "text.Cut", "c: (?String, ?String)? = \"a=b\".split_once(\"=\")"
+  c: text.Cut? = none
+  print(c == none)

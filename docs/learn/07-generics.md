@@ -426,7 +426,7 @@ error Config
 
 fun value_of(line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim()) catch return Config.not_a_number
+  Int.parse(c.after.trim()) catch return Config.not_a_number
 
 fun width(line: ?String) -> Int!
   return Config.missing if line.len == 0
@@ -514,10 +514,9 @@ When the closure can fail, so can `reduce`, and its call says what
 happens to the failure:
 
 ```rig
-use std.text
 
 fun total(lines: []?String) -> Int!
-  lines.reduce(0, |sum, l| sum + text.parse_int(l)!)!
+  lines.reduce(0, |sum, l| sum + Int.parse(l)!)!
 
 sub main()
   print(total(["1", "2", "3"])!)

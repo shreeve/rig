@@ -61,7 +61,7 @@ test "duration arithmetic", '''
   # `add`, `sub`, `times`, `div` (truncating), `neg`, and `abs`; `add`
   # and `sub` take a duration form.
   h = time.duration(hours: 1)
-  print(h.add(minutes: 30)!, h.sub(1800)!, h.times(2)!, h.add(h)!.add(ms: 1_800_000)!, h.div(4)!, h.neg(), h.neg().times(1)!, h.neg().abs())
+  print(h.add(minutes: 30)!, h.sub(1800)!, h.mul(2)!, h.add(h)!.add(ms: 1_800_000)!, h.div(4)!, h.neg(), h.neg().mul(1)!, h.neg().abs())
   print(time.duration(ns: 7).div(2)! == time.duration(ns: 3), time.duration(ns: -7).div(2)! == time.duration(ns: -3))
 
 test "duration arithmetic past the range", '''
@@ -88,14 +88,14 @@ test "duration arithmetic past the range", '''
     print(d)
 
   sub times(a: time.Duration, k: Int)
-    d = a.times(k) catch |e|
+    d = a.mul(k) catch |e|
       print(e)
       return
     print(d)
 
   big = time.Duration.max()
   small = time.Duration.min()
-  print(time.duration(1800).add(1800)!, big.sub(big)! == time.duration(0), small.times(1)! == small)
+  print(time.duration(1800).add(1800)!, big.sub(big)! == time.duration(0), small.mul(1)! == small)
   add(big, time.duration(ns: 1))
   sub_(small, time.duration(ns: 1))
   times(big, 2)
@@ -166,14 +166,14 @@ test "duration parse accepts Jiff's forms", '''
   ok = ["1.5h", "1h30m", "1 hour, 30 minutes", "01:30:00", "2h 30m ago", "1h 90m", "1500ms", "+1h", "PT1.5H", "1µs", "1us"]
   line = String()
   for s in ok
-    !line.add(" ") if line.len > 0
-    !line.add(`{time.Duration.parse(s)!}`)
+    !line.append(" ") if line.len > 0
+    !line.append(`{time.Duration.parse(s)!}`)
   print(line)
   more = ["-1h", "1,5h", "2 hrs 30 mins", "1:2:3.5", "pt1h30m", "0.000000001s", "1hours", "2 seconds "]
   line = String()
   for s in more
-    !line.add(" ") if line.len > 0
-    !line.add(`{time.Duration.parse(s)!}`)
+    !line.append(" ") if line.len > 0
+    !line.append(`{time.Duration.parse(s)!}`)
   print(line)
 
 test "duration parse refuses", '''
@@ -191,14 +191,14 @@ test "duration parse refuses", '''
   bad = ["1h -30m", "30m 1h", "1h 1h", "PT-1H", "P1D", "1 day", "90", "", "-", "1w"]
   line = String()
   for s in bad
-    !line.add(" ") if line.len > 0
-    !line.add(`{code(s)}`)
+    !line.append(" ") if line.len > 0
+    !line.append(`{code(s)}`)
   print(line)
   worse = ["1h, ", "-1h ago", "1.5ns", "1h 01:00:00", " 1h", "9223372036854775808s", "PT2562047788015216H", "1.0000000001s", "1.5h 30m"]
   line = String()
   for s in worse
-    !line.add(" ") if line.len > 0
-    !line.add(`{code(s)}`)
+    !line.append(" ") if line.len > 0
+    !line.append(`{code(s)}`)
   print(line)
 
 test "duration round and floor", '''

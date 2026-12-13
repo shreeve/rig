@@ -421,7 +421,7 @@ test "keeps generic owned siblings", "1 1 1 1 1 1 0 1 1 0 3 2 2"
     !dst.push(<x)
 
   sub shift[K: Hash + Owned, V: Owned](dst: !Map[K, V], src: !Map[K, V], k: K)
-    v = !src.take(?k) ?? panic("none")
+    v = !src.remove(?k) ?? panic("none")
     !dst.put(<k, <v)
 
   sub closure[T: Owned](dst: !List[T], src: !List[T])
@@ -659,7 +659,7 @@ test "keeps holder by type", '''
   t = String("x")
   !p.f(!k, ?t)
   print(p.src)
-  !t.add("y")
+  !t.append("y")
   print(k, t)
 
 fail "keeps into write arg unsaid", "6:3: say so: `keeps s`"
@@ -1056,7 +1056,7 @@ test "keeps view field store", '''
     pos: Int
 
     sub add_to(!@, out: !String)
-      !out.add(@text[0..1])
+      !out.append(@text[0..1])
 
     fun first(!@) -> String
       out = String()
@@ -1143,7 +1143,7 @@ test "keeps a Map's and a Set's views by their signatures", '''
     s = String("a")
     st: Set[?String] = Set()
     _ = !st.add(?s)
-    print(st.has(?s))
+    print(st.contains(?s))
 
   sub edit_then_put()
     m: Map[String, Int] = Map()

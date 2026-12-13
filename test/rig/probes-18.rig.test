@@ -35,7 +35,7 @@ test "review-b4b-1-p15 wm box elem", '''
   match !v[i]
     .a(:n, :t) =>
       n += 1
-      !t.add("x")
+      !t.append("x")
     .b => pass
   print(v[0])
 
@@ -202,7 +202,7 @@ test "review-b4b-1-p36 generic view base", '''
   tv: List[[2]String?] = List()
   !tv.push([String("x"), none])
   if !firstw(!tv)[idx(?String("a"))] as t
-    !t.add("y")
+    !t.append("y")
   if first(?tv)[idx(?String("a"))] as t
     print(clobber(1000), t)
   print(tv[0])
@@ -340,7 +340,7 @@ test "review-b4b-1-p45 while set elem", "[none] 1"
   !a.push(String("a"))
   k = 0
   while !a[idx(?String("a"))] as t
-    !t.add("x")
+    !t.append("x")
     a[0] = none
     k += 1
   print(a, k)
@@ -389,7 +389,7 @@ test "review-b4b-1-p54 wm option elem", '''
   !v.push(E.a(t: String("x")))
   if !v[idx(?String("a"))] as e
     match !e
-      .a(t) => !t.add("y")
+      .a(t) => !t.append("y")
       .b => pass
   print(v)
 
@@ -450,9 +450,9 @@ test "review-b4b-1-p60 branch variants", '''
 
   sub f(v: !List[String?], w: !String?, c: Int)
     if (!v[0] if yes(?String("a")) else !w) as t
-      !t.add("1")
+      !t.append("1")
     if (!v[idx(?String("a"))] if c > 1 else (!w if c > 0 else !v[1])) as t
-      !t.add("2")
+      !t.append("2")
     if (?v[idx(?String("a"))] if c > 5 else ?v[idx(?String("ab"))]) as t
       print(clobber(1), t)
 
@@ -484,7 +484,7 @@ test "review-b4b-1-p62 wm box vec", '''
     match !h.f[i]
       .a(:n, :t) =>
         n += 1
-        !t.add("p")
+        !t.append("p")
       .b => pass
 
   i = 0
@@ -568,12 +568,12 @@ test "review-b4b-1-p66 propagate in index", '''
 
   fun go(v: !List[String?], w: String) -> Int?
     if !v[idxo(?String(w))?] as t
-      !t.add("o")
+      !t.append("o")
     1
 
   fun gof(v: !List[String?], w: String) -> Int!
     if !v[idxf(?String(w))!] as t
-      !t.add("f")
+      !t.append("f")
     1
 
   v: List[String?] = List()
@@ -593,11 +593,11 @@ test "review-b4b-1-p67 nested headers", '''
   !vv.push([String("a"), String("b")])
   for row in !vv[idx(?String("a"))..1]
     if !row[idx(?String("ab"))] as t
-      !t.add("x")
+      !t.append("x")
   if !vv[idx(?String("a"))][idx(?String("a"))] as t
-    !t.add("y")
+    !t.append("y")
     if !vv[0][idx(?String("ab"))] as u
-      !u.add("z")
+      !u.append("z")
   print(vv)
 
 fail "review-b4b-1-p70 box catchall escape", "cannot assign to `bs[0]` while a read view of `bs` is still in use"

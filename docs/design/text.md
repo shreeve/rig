@@ -197,9 +197,9 @@ use std.utf8
 sub main()
   s = "h\u{e9}"
   d = utf8.rune_at(s, 1)
-  print(d.rune, d.size)
+  print(d.rune, d.len)
   b = utf8.rune_before(s, s.len)
-  print(b.rune, b.size)
+  print(b.rune, b.len)
 ```
 
 ```output

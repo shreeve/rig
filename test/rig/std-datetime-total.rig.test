@@ -22,10 +22,10 @@ test "a user's last date plus a day fails", '''
 
   stop = datetime.Date.parse("9999-12-31")!
   print(next_day(stop) catch stop)
-  s = text.parse_int("8000000")!
+  s = Int.parse("8000000")!
   start = datetime.Date.new(2026, 11, 21)
   start.add(days: s) catch |e| print("failed:", e)
-  n = text.parse_int("99999999")!
+  n = Int.parse("99999999")!
   datetime.Date.new(2027, 1, 31).add(days: n) catch |e| print(e)
 
 test "a renewal period from text fails", '''
@@ -39,18 +39,18 @@ test "a renewal period from text fails", '''
     start.add(months: period * k)!
 
   start = datetime.Date.parse("2027-01-31")!
-  period = text.parse_int("1")!
+  period = Int.parse("1")!
   line = String()
   for k in 0..4
-    !line.add(" ") if line.len > 0
-    !line.add(`{nth_renewal(start, period, k)!}`)
+    !line.append(" ") if line.len > 0
+    !line.append(`{nth_renewal(start, period, k)!}`)
   print(line)
   steps = [time.duration(ms: 120), time.duration(ms: 80), time.duration(ms: 100)]
   total = time.duration(0)
   for d in steps
     total = total.add(d)!
   print(total, total.div(3)!)
-  bad = text.parse_int("200000")!
+  bad = Int.parse("200000")!
   nth_renewal(start, bad, 1) catch |e| print("renewal beyond 9999:", e)
 
 test "the last instant rounded to the second fails", '''
@@ -112,7 +112,7 @@ test "calls past the ends fail with their member", '''
   datetime.Timestamp.min().floor(hours: 24) catch |e| print(e)
   time.Duration.max().add(ns: 1) catch |e| print(e)
   time.Duration.min().sub(ns: 1) catch |e| print(e)
-  time.Duration.max().times(k(2)) catch |e| print(e)
+  time.Duration.max().mul(k(2)) catch |e| print(e)
   time.Duration.max().div(k(0)) catch |e| print(e)
 
 test "time's total calls at the ends", '''
@@ -170,7 +170,7 @@ test "a duration form folded into a program's call", '''
     other
 
   fun twice(d: time.Duration) -> time.Duration!
-    d.times(2)!
+    d.mul(2)!
 
   fun span(d: time.Duration) -> Int!E
     return E.other if d < time.duration(0)

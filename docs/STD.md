@@ -78,7 +78,7 @@ use std.math
 
 sub main()
   print((-7).abs(), (-0.5).abs(), clamp(15, 0, 10), clamp(-3, 0, 10))
-  print(min(4, 2), 1.5.max(2.5), min("pear", "fig"))
+  print(min(4, 2), max(1.5, 2.5), min("pear", "fig"))
   print(math.gcd(-12, 18), math.gcd(0, 0))
   print(3.pow(4), (-2).pow(3), math.pow(2, -1), math.pow(2, 10))
   print(-7 % 3, math.mod(-7, 3), math.mod(7, -3))
@@ -614,7 +614,7 @@ use std.file
 
 sub main()!
   if file.stat("examples")! as s
-    print(s.kind, s.link, s.modified > 0)
+    print(s.kind, s.is_link, s.modified > 0)
   if file.read_dir("examples")! as entries
     print(entries.len > 0, entries[0].kind)
   print(file.stat("no/such/file")! == none, file.realpath("no/such/file")! == none)
@@ -1462,7 +1462,7 @@ sub tally(seen: !Map[String, Int], lines: ?String)
 sub main()
   log = String()
   for i in 0..1000
-    !log.add("user", i % 3, "\n")
+    !log.append("user", i % 3, "\n")
   states = List[Map[String, Int]]()
   for _ in 0..2
     !states.push(Map[String, Int]())
@@ -1876,16 +1876,16 @@ fun count(n: Int) -> http.Response
   http.text(String("count: ", n))
 
 fun image(png: ?String) -> http.Response
-  http.Response(status: 200, type: .png, body: String(png))
+  http.Response(status: 200, content_type: .png, body: String(png))
 
 fun icon(ico: ?String) -> http.Response
-  http.Response(status: 200, type: .other("image/x-icon"), body: String(ico))
+  http.Response(status: 200, content_type: .other("image/x-icon"), body: String(ico))
 
 sub main()
   r = count(3)
   i = image("PNG")
-  print(r.status, r.type, r.body)
-  print(i.type, i.body.len, icon("ICO").type)
+  print(r.status, r.content_type, r.body)
+  print(i.content_type, i.body.len, icon("ICO").content_type)
 ```
 
 ```output
@@ -2159,7 +2159,7 @@ use std.random
 sub main()
   r = random.Random.new(2024)
   again = random.Random.new(2024)
-  print(!r.next() == !again.next())
+  print(!r.u64() == !again.u64())
   roll = !r.int(1, 7)
   print(roll >= 1 and roll <= 6, !r.float() < 1.0)
   deck = [1, 2, 3, 4, 5]
@@ -2367,7 +2367,7 @@ sub main()
   !ages.put(String("ada"), 36)
   !ages.put(String("bo"), 5)
   !ages.put(String("cy"), 2)
-  _ = !ages.take("bo")
+  _ = !ages.remove("bo")
   seen = Set[String]()
   _ = !seen.add(String("x"))
   print(ages, seen, Map[Int, Int]())
@@ -2393,11 +2393,11 @@ sub main()
   made = Map[String, String].new()
   for w in ["ab", "cd", "ab"]
     s = !made.ensure_with(String(w), twice)
-    !s.add("+")
+    !s.append("+")
   again = Map[String, String].new()
   for w in ["ab", "cd", "ab"]
     if !again.edit(w) as s
-      !s.add("+")
+      !s.append("+")
     else
       !again.put(String(w), String(w, w, "+"))
   counts = Map[String, Int].new()
@@ -2422,7 +2422,7 @@ sub main()
     c += 1
     print(w, "is new") if added
   i = 0
-  while counts.at(i) as k, n
+  while counts.entry_at(i) as k, n
     print(i, k, n)
     i += 1
 ```
@@ -2458,7 +2458,7 @@ sub main()
   print(ages.len, ages.get("ada"), ages.get("cy"))
   if !ages.edit("bob") as a
     a += 1
-  print(!ages.take("bob"), ages.has("bob"))
+  print(!ages.remove("bob"), ages.contains("bob"))
   name = String("cy")
   !ages.put(<name, 5)
   for e in ?ages.items()
@@ -2467,7 +2467,7 @@ sub main()
   for w in ["b", "a", "b"]
     if (!seen).add(w)
       print("new", w)
-  print(seen.len, seen.has("a"))
+  print(seen.len, seen.contains("a"))
 ```
 
 ```output
@@ -2582,7 +2582,7 @@ sub main()
   !ages.put(String("ada"), 36)
   !ages.put(String("bo"), 5)
   !ages.put(String("ada"), 37)
-  _ = !ages.take("bo")
+  _ = !ages.remove("bo")
   if !ages.edit("ada") as a
     a += 1
   print(ages.len, ages.get("ada"), ages.get("bo"), ages)
@@ -2815,7 +2815,7 @@ sub main()
   for i in 0..3
     !v.push(i * i)
   print(v.len, v)
-  !v.keep(1)
+  !v.truncate(1)
   print(v)
 ```
 
@@ -3492,13 +3492,13 @@ use std.text
 fun total(xs: []?String) -> Int!
   sum = 0
   for x in xs
-    sum += text.parse_int(x.trim())!
+    sum += Int.parse(x.trim())!
   sum
 
 sub main()
   print(total(["12", " -3 ", "+4"]) catch -1, total(["1", "one"]) catch -1)
-  print(text.parse_float("-2.5e3") catch 0.0, text.parse_bool("false") catch true)
-  n = text.parse_int("9223372036854775808") catch |err|
+  print(Float.parse("-2.5e3") catch 0.0, text.parse_bool("false") catch true)
+  n = Int.parse("9223372036854775808") catch |err|
     print(err, err == text.ParseError.overflow)
     0
   print(n)
@@ -3542,8 +3542,8 @@ that compares one name with many candidates allocates once:
 use std.text
 
 sub main()
-  print(text.parse_int("ff", base: 16)!, text.parse_int("-101", base: 2)!, text.parse_int("zz", base: 36)!)
-  print(text.parse_int("12", base: 2) catch -1)
+  print(Int.parse("ff", base: 16)!, Int.parse("-101", base: 2)!, Int.parse("zz", base: 36)!)
+  print(Int.parse("12", base: 2) catch -1)
   print(text.format_int(255, base: 16), text.format_int(255, base: 16, upper: true), text.format_int(-8, base: 8))
   row: List[Int] = List()
   print(text.edit_distance("kitten", "sitting", !row), text.edit_distance("", "abc", !row))
@@ -3757,7 +3757,7 @@ sub main()
   for s in ["", "\u{fffd}", "\xe2\x82", "\xed\xa0\x80", "\x80\x80\x80\x80\x80"]
     a = utf8.rune_at(s, 0)
     b = utf8.rune_before(s, s.len)
-    print(s.len, a.rune, a.size, b.rune, b.size, utf8.rune_count(s), utf8.is_valid(s))
+    print(s.len, a.rune, a.len, b.rune, b.len, utf8.rune_count(s), utf8.is_valid(s))
 ```
 
 ```output
@@ -3780,13 +3780,13 @@ sub main()
   i = 0
   while i < s.len
     d = utf8.rune_at(s, i)
-    print(d.rune, d.size)
-    i += d.size
+    print(d.rune, d.len)
+    i += d.len
   while i > 0
     d = utf8.rune_before(s, i)
-    print(d.rune, d.size)
-    i -= d.size
-  print(utf8.rune_at(s, s.len).size, utf8.rune_size(s, 1) ?? 0, utf8.rune_size(s, 2) ?? 0, utf8.rune_size(s, 6) ?? 0)
+    print(d.rune, d.len)
+    i -= d.len
+  print(utf8.rune_at(s, s.len).len, utf8.rune_size(s, 1) ?? 0, utf8.rune_size(s, 2) ?? 0, utf8.rune_size(s, 6) ?? 0)
 ```
 
 ```output
@@ -3825,7 +3825,7 @@ sub main()
   while i < s.len
     j = utf8.ascii_end(s, i)
     print(i, j, s[i..j])
-    i = j + utf8.rune_at(s, j).size if j < s.len else j
+    i = j + utf8.rune_at(s, j).len if j < s.len else j
   t = "a\u{e9}\u{1f600}\xff"
   print(utf8.rune_count(t), utf16.unit_count(t), utf8.ascii_end(s, s.len))
 ```

@@ -423,7 +423,7 @@ test "box members compose", '''
   b = ^S(n: 1, t: String("x"))
   b.n = 5
   !b.bump()
-  !b.t.add("y")
+  !b.t.append("y")
   print(b.n, b.get(), read(?b), b.t)
   v: ^List[Int] = ^List()
   !v.push(3)

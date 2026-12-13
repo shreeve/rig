@@ -352,7 +352,7 @@ test "field match write arms write other", "3"
   p = P(a: .word(text: String("ab")), b: 0)
   match !p.a
     .word(text) =>
-      !text.add("c")
+      !text.append("c")
       p.b = text.len
     .num(n) => p.b = n
   print(p.b)
@@ -924,7 +924,7 @@ test "field through write param", "toktok"
     bytes: String
 
     sub add(!@, text: ?String)
-      !@bytes.add(text)
+      !@bytes.append(text)
 
   obj Parser
     scanner: Scanner
@@ -959,7 +959,7 @@ test "field token value to arena", '''
     count: Int
 
     fun add(!@, text: ?String) -> Int
-      !@bytes.add(text)
+      !@bytes.append(text)
       @count += 1
       @count
 
@@ -1020,7 +1020,7 @@ test "field view local across arms", '''
     bytes: String
 
     fun add(!@, tag: ?String, text: ?String) -> Int
-      !@bytes.add(tag, text, ";")
+      !@bytes.append(tag, text, ";")
       @bytes.len
 
   obj Parser

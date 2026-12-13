@@ -1722,7 +1722,7 @@ test "review-step45-e08 array read loop", '''
   for x in a
     print(x)
   for x in !a
-    !x.add("!")
+    !x.append("!")
   print(a)
 
 test "review-step45-e09 array optional owners", '''

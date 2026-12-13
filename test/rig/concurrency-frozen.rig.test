@@ -257,7 +257,7 @@ test "frozen methods, Maps, and views", '''
   m = Map[String, Int]()
   !m.put(String("a"), 1)
   fm = *Frozen(<m)
-  print(fm.get("a") ?? 0, fm.has("b"), fm.len)
+  print(fm.get("a") ?? 0, fm.contains("b"), fm.len)
   a = *Frozen(String("abc"))
   b = *Frozen(String("abc"))
   print(size(?a), ?a == ?b)

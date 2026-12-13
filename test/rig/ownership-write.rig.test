@@ -1157,7 +1157,7 @@ test "write view temporary siblings", '''
   Wrap(v: 7).again()
   !mkc().bump()
   print((!mkc()).pop())
-  !String("a").add("b")
+  !String("a").append("b")
   print(sorted(!mka()[..]), sorted(!mkv()[..]), sorted(!mka()))
   !mka().sort()
   !mkv().sort()
@@ -2603,17 +2603,17 @@ test "write a String from a sibling field", "5 4"
 
     sub raw(!@)
       @n = @b.len
-      !@b.add(@nl)
+      !@b.append(@nl)
 
     sub raw2(!@)
-      !@b.add(@nl)
+      !@b.append(@nl)
 
     sub raw3(!@)
-      !@b.add(?@nl)
+      !@b.append(?@nl)
       @n = @b.len
 
   sub viaparam(w: !W)
-    !w.b.add(w.nl)
+    !w.b.append(w.nl)
 
   w = W(nl: String("\n"), b: String("x"))
   !w.raw()

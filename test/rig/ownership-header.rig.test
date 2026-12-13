@@ -192,17 +192,17 @@ test "header branch points", release: true, '''
   w: String? = String("w")
   c = v.len == 1
   if (!v[idx(?String("a"))] if c else !w) as t
-    !t.add("x")
+    !t.append("x")
   if (!w if c else !v[idx(?String("a"))]) as t
-    !t.add("x")
+    !t.append("x")
   n = 0
   while (!v[idx(?String("a"))] if c else !w) as t
-    !t.add("x")
+    !t.append("x")
     break
   h = H(f: List())
   !h.f.push(S(o: String("q")))
   if (!h.f[idx(?String("a"))].o if c else !w) as t
-    !t.add("x")
+    !t.append("x")
   if (?v[idx(?String("a"))] if c else ?w) as t
     print(t)
   arr: [1]Int? = [1]
@@ -447,7 +447,7 @@ test "header branch takes unique", '''
     b = pair(3)
     for r in (<a if f else <b)
       new g = <r
-      print((!g).next() % 1000 >= 0)
+      print((!g).u64() % 1000 >= 0)
 
   sub matches(f: Bool)
     x = E.a(d: Die(r: random.Random.new(5)))
@@ -455,7 +455,7 @@ test "header branch takes unique", '''
     match (<x if f else <y)
       .a(d) =>
         new e = <d
-        print((!e.r).next() % 1000 >= 0)
+        print((!e.r).u64() % 1000 >= 0)
       .b => pass
 
   loops(true)
@@ -992,8 +992,8 @@ test "header points through temporary", release: true, '''
 
   sub write_match(v: !List[E])
     match !v[idx(?String("a"))]
-      .a(t) if t.len > 1 => !t.add("x")
-      .a(t) => !t.add("?")
+      .a(t) if t.len > 1 => !t.append("x")
+      .a(t) => !t.append("?")
       .b(n) => n += 1
 
   fun read_match(v: ?List[E]) -> Int
@@ -1003,12 +1003,12 @@ test "header points through temporary", release: true, '''
 
   sub field_match(v: !List[S])
     match !v[idx(?String("a"))].e
-      .a(t) => !t.add("f")
+      .a(t) => !t.append("f")
       .b(n) => print(n)
 
   sub write_as(v: !List[String?])
     if !v[idx(?String("a"))] as t
-      !t.add("w")
+      !t.append("w")
 
   sub read_as(v: ?List[(*C)?])
     if v[idx(?String("a"))] as c
@@ -1018,7 +1018,7 @@ test "header points through temporary", release: true, '''
   sub write_while(v: !List[String?])
     k = 0
     while !v[idx(?String("ab"))] as t
-      !t.add("l")
+      !t.append("l")
       k += 1
       break if k > 1
 
@@ -1028,7 +1028,7 @@ test "header points through temporary", release: true, '''
 
   sub branch(v: !List[String?], w: !String?, c: Bool)
     if (!v[idx(?String("a"))] if c else !w) as t
-      !t.add("b")
+      !t.append("b")
 
   es = [E.a(t: String("e")), E.b(n: 3)]
   ev: List[E] = List()

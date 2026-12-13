@@ -1046,7 +1046,7 @@ Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`
 sub main()
   name = "ada"
   t = String("hi ", name)
-  !t.add(", you are ", 36)
+  !t.append(", you are ", 36)
   print(t)
   print(String("bye ", name).len)
 ```

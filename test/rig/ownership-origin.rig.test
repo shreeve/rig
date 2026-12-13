@@ -73,7 +73,7 @@ test "origin from", '''
   !env.entries.push(Entry(key: "HOME", value: "/home"))
   q = String("HO", "ME")
   if env.get(?q) as home
-    !q.add("X")
+    !q.append("X")
     print(home, q)
   w = String("abcd")
   l = label(?w)
@@ -394,7 +394,7 @@ test "origin store by type", '''
   c = Counter(n: 0)
   t = String("abc")
   bump(!c, ?t)
-  !t.add("d")
+  !t.append("d")
   print(c.n, t)
   a = [1, 2]
   b = [3, 4]

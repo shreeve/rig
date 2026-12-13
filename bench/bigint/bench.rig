@@ -289,7 +289,7 @@ fun big_int_string(x: ?BigInt) -> String
     nat_norm(!q)
     !chunks.push(U32(rem))
   out = String("-") if x.neg else String()
-  !out.add(chunks[chunks.len - 1])
+  !out.append(chunks[chunks.len - 1])
   j = chunks.len - 2
   while j >= 0
     v = chunks[j]

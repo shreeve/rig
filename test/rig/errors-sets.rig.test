@@ -712,7 +712,7 @@ test "sets a code viewed as a key and into an optional view of a union with fiel
   m: Map[L, Int] = Map()
   !m.put(A.x(n: 1), 1)
   !m.put(B.y, 2)
-  print(m.get(B.y) ?? -1, m.get(B.z) ?? -1, m.has(B.y))
+  print(m.get(B.y) ?? -1, m.get(B.z) ?? -1, m.contains(B.y))
   b = B.z
   print(opt(b), opt(none), opt(?b))
 

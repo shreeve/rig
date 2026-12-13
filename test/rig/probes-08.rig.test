@@ -33,7 +33,7 @@ test "copies-fill-f16", '''
   s: ?String = ?t
   a = [2 of s]
   print(a[0])
-  !t.add("d")
+  !t.append("d")
   print(t)
 
 test "copies-fill-f4", '''
@@ -64,7 +64,7 @@ test "copies-fill-f8", '''
   m = 2
   a = [3 of ?n]
   b = [?m, ?m]
-  !a[..2].copy(?b[..])
+  !a[..2].copy_from(?b[..])
   print(a[0])
   m = 7
   print(m)
@@ -106,7 +106,7 @@ test "copies-string-holder-copy-after-use", '''
   s = S(s: ?t)
   u = get(?s)
   print(u.s)
-  !t.add("d")
+  !t.append("d")
   print(t)
 
 fail "copies-string-holder-copy-keeps-view", "cannot change `t` while a read view of it is still in use"

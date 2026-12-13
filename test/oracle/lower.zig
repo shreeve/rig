@@ -3885,25 +3885,25 @@ const Lowerer = struct {
                     stored = st;
                 } else if (self.ctx.elemCallOf(callee)) |ec| switch (ec.op) {
                     // `fill` stores a copy of its value in every element,
-                    // and `copy` copies of the values its slice's elements
+                    // and `copy_from` copies of the values its slice's elements
                     // hold (Core §5): a copy of a view carries its loan.
                     .fill => {
                         shapes = try self.shapesOf(self.ctx, &.{ec.elem});
                         stored = &.{true};
                     },
-                    .copy => {
+                    .copy_from => {
                         elem_copy = ec.elem;
                         shapes = &.{.view};
                         stored = &.{true};
                     },
-                    .swap, .read, .write, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => all_read = true,
+                    .swap, .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => all_read = true,
                 } else all_read = true;
-                // `get`, `pop`, `remove_at`, and `swap_remove_at` hand back an
+                // `get`, `pop`, `shift`, `remove_at`, and `swap_remove_at` hand back an
                 // element of a List: a value it held, which carries the
                 // loans the List's elements carry, and no loan on the List
                 // (Core s7: a view reached through another carries that
                 // view's loans).
-                const elem_method = self.isList(recv_ty) and for ([_][]const u8{ "get", "pop", "remove_at", "swap_remove_at" }) |m| {
+                const elem_method = self.isList(recv_ty) and for ([_][]const u8{ "get", "pop", "shift", "remove_at", "swap_remove_at" }) |m| {
                     if (std.mem.eql(u8, m, leafText(ir.Member.name(callee), self.src))) break true;
                 } else false;
                 const arm = if (fn_params) |fp| fp.arm else false;
@@ -4853,12 +4853,12 @@ const Lowerer = struct {
             return .{ am.field.self_mode, .{ .ctx = am.ctx, .params = ft.function.params[1..], .full = ft.function, .builtin = false, .decl_pos = am.field.decl_pos } };
         }
         if (self.ctx.elemCallOf(callee)) |ec| {
-            // `copy`, `fill`, `swap`, and a byte `write` change the elements
+            // `copy_from`, `fill`, `swap`, and a byte `write` change the elements
             // of their self; every other such method reads it as a value,
             // `sum` and `prefetch` reading its elements.
             return .{ switch (ec.op) {
-                .copy, .fill, .swap, .write => .write,
-                .read, .not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .min, .max, .clamp, .total_order, .sum, .prefetch => .read,
+                .copy_from, .fill, .swap, .write => .write,
+                .read, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => .read,
             }, null };
         }
         if (self.ctx.stringCallOf(callee)) |tc| {

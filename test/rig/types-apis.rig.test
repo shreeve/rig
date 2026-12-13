@@ -3821,13 +3821,13 @@ test "apis pub states its bounds with implied bounds", "true false 2 true"
   # does (`Index[K]`), declared before or after.
 
   pub fun has[K](ix: ?Index[K], k: ?K) -> Bool
-    ix.m.has(k)
+    ix.m.contains(k)
 
   obj Index[K]
     m: Map[K, Int]
 
   fun shown[K: Print, V](m: ?Map[K, V], k: ?K) -> Bool
-    m.has(k)
+    m.contains(k)
 
   pub fun count[K, V](m: ?Map[K, V], k: ?K) -> Int
     m.len + (1 if k.hash() > 0 else 0)

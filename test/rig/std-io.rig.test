@@ -22,7 +22,7 @@ test "io copy between sockets", seeds: 20, "20000 true"
   far = net.connect(String("127.0.0.1:", port))!
   data = String()
   for i in 0..2000
-    !data.add("line ", i % 10, "...\n")
+    !data.append("line ", i % 10, "...\n")
   send(port, ?data)!
   got = String()
   while (!far).read(!got, 65536)! > 0

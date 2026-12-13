@@ -380,7 +380,7 @@ test "simd lanes", '''
   fun shown[n: Int](m: Simd[Bool, n]) -> String
     out = String()
     for k in m.lanes()
-      !out.add(" " if out.len > 0 else "", k)
+      !out.append(" " if out.len > 0 else "", k)
     out
 
   fun first_of(it: !Lanes) -> Int
@@ -480,7 +480,7 @@ test "simd lanes beside names of its own", "0 2\n2 3"
     v = Simd[U8, 4]([1, 2, 1, 4])
     out = String()
     for k in (v == 1).lanes()
-      !out.add(" " if out.len > 0 else "", k)
+      !out.append(" " if out.len > 0 else "", k)
     print(out)
     print(Lanes(n: 2).n, Road(w: 3).lanes())
 
@@ -828,7 +828,7 @@ test "simd generic lanes", '''
     m2 = (v < w) | (v <= s) | (s > v) | (v >= 2) | (0x20 < w) | (w > 1)
     m3 = (v < 0) ^ (w >= v)
     print(a, b, c)
-    (m1 & m2.not() | m3).bits()
+    (m1 & m2.bit_not() | m3).bits()
 
   fun viewed[n: Int](v: ?Simd[I32, n], w: !Simd[I32, n]) -> Simd[Bool, n]
     w += v
@@ -849,7 +849,7 @@ test "simd generic lanes", '''
     both = m.select(0, 1)
     z = Simd[U8, n].splat(k)
     f = Simd[U8, n](arr)
-    print(m.bits(), m.any(), m.all(), m.not().bits(), v.not()[0], picked, both, z == f, v[1], v.with(0, k)[0])
+    print(m.bits(), m.any(), m.all(), m.bit_not().bits(), v.bit_not()[0], picked, both, z == f, v[1], v.with(0, k)[0])
     Int(arr[n - 1]) + n
 
   fun read[n: Int](s: ?String, at: Int) -> U64
@@ -993,7 +993,7 @@ test "simd json ws classify", release: true, '''
 
   fun nonspace(s: ?String, at: Int) -> U64
     v = s.read[Wide](at)
-    (WS.lookup(v & 0x0F) == v).not().bits()
+    (WS.lookup(v & 0x0F) == v).bit_not().bits()
 
   fun nonspace_scalar(s: ?String, at: Int) -> U64
     m: U64 = 0
@@ -1040,7 +1040,7 @@ test "simd lag", release: true, '''
     i = Simd[I32, 4]([-1, -2, -3, -4])
     print(i.lag[1](i * 10), i.lag[2](i * 10), i.lag[3](i * 10))
     m = Simd[Bool, 2]([true, false])
-    print(m.lag[1](m.not()))
+    print(m.lag[1](m.bit_not()))
     a: [64]U8 = [64 of 0]
     for k in 0..64
       a[k] = U8(k)
@@ -1278,7 +1278,7 @@ test "simd masks", '''
 
   sub check2(v: Simd[U8, 2])
     m = v > 1
-    print(m.bits(), m.any(), m.all(), m.not().bits())
+    print(m.bits(), m.any(), m.all(), m.bit_not().bits())
 
   check2(Simd[U8, 2]([1, 2]))
   a4 = Simd[I64, 4]([5, -1, 5, 0])
@@ -1297,12 +1297,12 @@ test "simd masks", '''
   digits = (b64 >= 0x30) & (b64 <= 0x39)
   bang = b64 == 0x21
   print(digits.bits(), bang.bits(), bang.bits().leading_zeros(), (digits | bang).bits().count_ones())
-  print((b64 > 0).all(), (b64 > 0).bits() == every(64), (b64 == 0).any(), (b64 == 0).not().all())
+  print((b64 > 0).all(), (b64 > 0).bits() == every(64), (b64 == 0).any(), (b64 == 0).bit_not().all())
   f = Simd[F32, 4]([1.0, -0.5, 0.0, 2.0])
   pos = f > 0.0
   print(pos.select(f, 0.0), (f < 0.0).select(-f, f), pos.bits())
   flags = Simd[Bool, 4]([true, false, true, false])
-  print(flags.select(flags.not(), flags), (flags ^ pos).bits())
+  print(flags.select(flags.bit_not(), flags), (flags ^ pos).bits())
 
 fail "simd methods", "7:9: `bits` is a method of a mask, `Simd[Bool, n]`, which a comparison gives; got `Simd[U8, 4]`", "7:19: `any` is a method of a mask, `Simd[Bool, n]`, which a comparison gives; got `Simd[U8, 4]`", "7:28: `select` is a method of a mask, `Simd[Bool, n]`, which a comparison gives; got `Simd[U8, 4]`", "8:9: `select` takes two arguments, the lanes where the mask is true and where it is false; got 1 argument", "8:22: `bits` takes no arguments; got 1 argument", "8:38: lane `4` is out of range for `Simd[U8, 4]`, whose lanes are 0 to 3", "8:55: integer value `300` does not fit in `U8` (0..255)", "9:16: `select` picks lanes from two vectors of one type; got `Simd[U8, 4]` and `Simd[U8, 8]`", "9:54: type mismatch: expected `U8`, got `Float`", "10:19: `Simd[U8, 4]` has no function `zero`; a vector is made with `Simd[U8, 4].splat(x)`, every lane `x`, or from an array of its lanes, `Simd[U8, 4]([...])`", "10:39: `splat` takes one argument, the value of every lane; got 0", "10:66: integer value `256` does not fit in `U8` (0..255)", "11:7: a vector names its lane type and count: `Simd[U8, 16](array)`, or `Simd[U8, 16].splat(x)`", "11:28: type mismatch: expected `[4]U8`, got `Int`", "11:44: array literal has 3 elements; `[4]U8` needs 4", "12:9: type `Simd[U8, 4]` has no method `sum`", "12:18: `min` takes two values of a type that provides `Ord`, or two floats, and `Simd[U8, 4]` cannot be ordered", errors: 17
   # A vector's methods: `bits`, `any`, `all`, and `select` are a mask's;
@@ -1406,16 +1406,16 @@ test "simd operators", '''
   x = Simd[I32, 4].splat(10)
   print(viewed(?v, !x), x)
   u = Simd[U8, 4]([0, 1, 254, 255])
-  print(u +% 1, u -% 1, u *% 2, u.not(), u ^ 0xFF)
+  print(u +% 1, u -% 1, u *% 2, u.bit_not(), u ^ 0xFF)
   b = Simd[I8, 2]([-128, 127])
-  print(b +% 1, b -% 1, b.not())
+  print(b +% 1, b -% 1, b.bit_not())
   f = Simd[F32, 4]([1.5, -2.0, 0.25, 8.0])
   print(f + 0.5, f * f, -f, f == f, f < 0.0)
   g = Simd[F64, 2]([1.0, 2.5])
   print(g - 1.0, g >= 2.5)
   m = v < w
   n = v > 1
-  print(m & n, m | n, m ^ n, m == n, m != n, m.not())
+  print(m & n, m | n, m ^ n, m == n, m != n, m.bit_not())
   t = Simd[U64, 2]([1, 18446744073709551614])
   print(t + 1, t == 1)
   y = v
@@ -1909,7 +1909,7 @@ test "simd methods read through a call's write view", '''
 
   v: List[Simd[I8, 4]] = List()
   !v.push(Simd[I8, 4]([1, 2, 3, 4]))
-  print(vs(!v, 0).with(0, 7), vs(!v, 0).not(), vs(!v, 0).array())
+  print(vs(!v, 0).with(0, 7), vs(!v, 0).bit_not(), vs(!v, 0).array())
   m: List[Simd[Bool, 4]] = List()
   !m.push(Simd[Bool, 4]([true, false, true, false]))
   print(ms(!m, 0).any(), ms(!m, 0).all(), ms(!m, 0).bits(), ms(!m, 0).select(vs(!v, 0), 0), ms(!m, 0).with(1, true))
@@ -1933,7 +1933,7 @@ test "bit methods read through a call's write view", '''
 
   v: List[U8] = List()
   !v.push(U8(200))
-  print(sl(!v, 0).count_ones(), sl(!v, 0).leading_zeros(), sl(!v, 0).not(), sl(!v, 0).swap_bytes())
+  print(sl(!v, 0).count_ones(), sl(!v, 0).leading_zeros(), sl(!v, 0).bit_not(), sl(!v, 0).swap_bytes())
   f: List[Float] = List()
   !f.push(1.5)
   print(fs(!f, 0).bits(), fs(!f, 0).fraction(), fs(!f, 0).exponent())

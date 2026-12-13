@@ -2803,6 +2803,8 @@ pub const StringCall = enum {
     push_keep,
     reserve,
     clear,
+    /// `!t.truncate(n)`: the first `n` bytes kept, on a char boundary.
+    truncate,
     /// `!out.value(x)` of a Printer, which writes `x` as `print` shows a
     /// part of another value (`Checker.printerValue`).
     printer_value,
@@ -4981,9 +4983,10 @@ pub const SemContext = struct {
         const want = fixits.arity(row.new);
         if (rw.args.len < want.min or rw.args.len > want.max) return null;
         var fill: fixits.Fill = .{};
-        // A named argument is written as it is where the template takes
-        // the arguments whole, `{args}`, and nowhere else.
-        const whole_args = std.mem.find(u8, row.new, "{args}") != null and fixits.arity(row.new).min == 1 and std.mem.find(u8, row.new, "{arg0}") == null and std.mem.find(u8, row.new, "{float0}") == null;
+        // A named argument is written as it is where a template of no
+        // self takes the arguments whole, `Int.parse({args})`: the
+        // function it calls takes the names the old one did.
+        const whole_args = std.mem.find(u8, row.new, "{self}") == null and std.mem.find(u8, row.new, "{args}") != null and std.mem.find(u8, row.new, "{arg0}") == null and std.mem.find(u8, row.new, "{float0}") == null;
         for (rw.args) |x| if (x.isKind(.kwarg) and !whole_args) return null;
         if (rw.args.len > 0) {
             const first = self.span(rw.args[0]);

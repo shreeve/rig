@@ -4567,7 +4567,17 @@ pub fn checkFieldArgs(self: *Checker, args: []const Sexp, fields: []const Field,
             continue;
         }
         try seen.put(self.ctx.allocator, fname, fpos);
-        const f = (try CompatCheck.findDataField(self.ctx, fields, fname)) orelse {
+        // A field std renamed exactly is set by its new name:
+        // `http.Response(type: t)` is `content_type: t`.
+        const renamed: ?*const fixits.Row = if (info.kind == .constructor) if (info.foreign) |fo| sema.stdRow(fo.ctx, info.owner, fname) else null else null;
+        const found = (try CompatCheck.findDataField(self.ctx, fields, fname)) orelse if (renamed) |r| if (r.kind == .exact and r.shape == .rename) found: {
+            const f = (try CompatCheck.findDataField(self.ctx, fields, r.new)) orelse break :found null;
+            if (seen.contains(r.new)) break :found null;
+            try self.errFixed(fpos, r, "no field `{s}` on type `{s}`{s}", .{ fname, info.owner, try fixits.says(self.ctx.arena.allocator(), r, .{ .old = fname }) });
+            try seen.put(self.ctx.allocator, r.new, fpos);
+            break :found f;
+        } else null else null;
+        const f = found orelse {
             const likely = ExprCheck.memberSuggest(fields, fname, .field);
             if (likely.best) |b| try meant.put(self.ctx.allocator, b, {});
             try self.err(fpos, "no field `{s}` on {s} `{s}`{s}", .{ fname, if (info.kind == .constructor) "type" else "variant", info.owner, try likely.hint(self.ctx.arena.allocator()) });

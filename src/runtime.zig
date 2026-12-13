@@ -3876,6 +3876,37 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             return pack(Opt(T), m.ptr[self.len]);
         }
 
+        /// `!xs.shift()`: remove and return the first element, moving
+        /// the rest down by one, or none when the List is empty; the
+        /// caller owns it.
+        pub fn shift(self: *Self) Opt(T) {
+            if (self.len == 0) return pack(Opt(T), null);
+            return pack(Opt(T), self.remove_at(0));
+        }
+
+        /// `!xs.unshift(x)`: put `value` at the front, moving the
+        /// elements up by one.
+        pub fn unshift(self: *Self, value: T) void {
+            self.insert_at(0, value);
+        }
+
+        /// `!xs.retain(f)`: keep the elements `f` passes, in their
+        /// order, dropping each it rejects then; `f` reads each once,
+        /// first to last.
+        pub fn retain(self: *Self, f: anytype) void {
+            const m = self.mem();
+            const n = self.len;
+            invariant(n <= m.len);
+            var kept: usize = 0;
+            for (0..n) |i| {
+                if (f.call(.{readView(&m.ptr[i])})) {
+                    if (kept != i) m.ptr[kept] = m.ptr[i];
+                    kept += 1;
+                } else if (comptime needsDrop(T)) dropElement(T, &m.ptr[i]);
+            }
+            self.len = kept;
+        }
+
         /// Insert `value` at `i`, moving the elements from `i` on up by
         /// one; `i` may be `len`. Panics unless `0 <= i <= len`.
         pub fn insert_at(self: *Self, i: Int, value: T) void {
@@ -4506,6 +4537,17 @@ pub const String = struct {
     /// `!t.clear()`: empty, keeping the buffer.
     pub fn clear(self: *String) void {
         self.list.items.len = 0;
+    }
+
+    /// `!t.truncate(n)`: keep the first `n` bytes, keeping the buffer.
+    /// Panics unless `0 <= n <= len` and byte `n` starts a char: the
+    /// end, or a byte that is no UTF-8 continuation byte.
+    pub fn truncate(self: *String, n: Int) void {
+        const items = self.list.items;
+        const want = std.math.cast(usize, n) orelse @panic("truncate: a negative length");
+        if (want > items.len) @panic("truncate: a length past the end of the text");
+        if (want < items.len and items[want] & 0xC0 == 0x80) @panic("truncate: a length inside a char");
+        self.list.items.len = want;
     }
 
     /// The bytes, as a `?String`: `?t[..]`, `?t` where a `?String` goes.

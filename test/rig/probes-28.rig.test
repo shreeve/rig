@@ -1696,12 +1696,12 @@ test "review-seam2-d02 text branch", '''
     [7, 8, 9]
 
   sub fill(t: !String)
-    !t.add("!")
+    !t.append("!")
     print(t)
 
   c = f(1) == 1
-  !mkt("a").add("b")
-  !(String("x") if c else mkt("y")).add("z")
+  !mkt("a").append("b")
+  !(String("x") if c else mkt("y")).append("z")
   fill(!(mkt("p") if c else String("q")))
   fill(!String("lit"))
   !(mkv() if c else List[Int]()).push(2)
@@ -2103,18 +2103,18 @@ test "review-seam2-m01 text", '''
     n
 
   sub app(t: !String)
-    !t.add("+")
+    !t.append("+")
     print("app", t)
 
   c = f(1) == 1
-  !mkh("a").t.add("b")
-  (!mkh("c")).tv().add("d")
-  !mkh("e").ts[0].add("f")
+  !mkh("a").t.append("b")
+  (!mkh("c")).tv().append("d")
+  !mkh("e").ts[0].append("f")
   app(!mkh("g").t)
   app((!mkh("h")).tv())
   app(!(mkh("i") if c else mkh("j")).t)
-  !(mkh("k") if c else mkh("l")).t.add("m")
-  !(mkt("n") if c else mkt("o")).add("p")
+  !(mkh("k") if c else mkh("l")).t.append("m")
+  !(mkt("n") if c else mkt("o")).append("p")
   print((!(mkh("q") if c else mkh("r"))).show())
   app(!mkh("s").ts[0])
   app(![mkt("u"), mkt("v")][1])
@@ -2147,8 +2147,8 @@ test "review-seam2-m02 text view fn", '''
     h
 
   t = String("a")
-  !wt(!t).add("b")
-  wt(!t).add("c")
+  !wt(!t).append("b")
+  wt(!t).append("c")
   print(wt(!t).len)
   print(wt(!t).len)
   print(t)
@@ -2158,7 +2158,7 @@ test "review-seam2-m02 text view fn", '''
   print(wv(!v).len)
   print(v)
   h = H(t: String("h"), v: List())
-  !wh(!h).t.add("i")
+  !wh(!h).t.append("i")
   !wh(!h).v.push(3)
   print(h.t, h.v)
 
@@ -2304,7 +2304,7 @@ test "review-seam2-o02 hoisted branch", '''
 
     fun pick(!@, x: Int, y: Int) -> Int
       @n += x * 10 + y
-      !@t.add("!")
+      !@t.append("!")
       print(@t)
       @n
 

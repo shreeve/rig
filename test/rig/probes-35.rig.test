@@ -233,7 +233,7 @@ test "review-syntax-b-2-f05 writeview print ok", '''
 '''
   sub f(w: !String)
     print(?w[1..].trim())
-    !w.add("!")
+    !w.append("!")
     print(w)
 
   t = String(" hello ")
@@ -677,7 +677,7 @@ test "review-syntax-b-2-v02 call ret write bound", '''
   w = get(!h)
   s = keep(?w[1..])
   print(s)
-  !h.t.add("x")
+  !h.t.append("x")
   print(h.t)
 
 fail "review-syntax-b-2-v05 if bang as escape ok", "`r` is dropped here, at the end of its scope, while a read view of it is still in use"

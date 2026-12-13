@@ -617,7 +617,7 @@ test "review-payload-view-1-p15 defer write after view", "ello"
   e = E.a(String("hello"))
   match !e
     .a(t) =>
-      defer !t.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+      defer !t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
       s = ?t[1..]
       print(s)
     .b => pass
@@ -822,7 +822,7 @@ test "review-payload-view-1-v01 return write of payload", "hello!"
   e = E.a(String("hello"))
   d = String("d")
   w = get(!e, !d)
-  !w.add("!")
+  !w.append("!")
   print(w)
 
 test "review-payload-view-1-v02 return read of payload", "hel"
@@ -833,7 +833,7 @@ test "review-payload-view-1-v02 return read of payload", "hel"
   fun head(e: !E) -> ?String
     match !e
       .a(t) =>
-        !t.add("!")
+        !t.append("!")
         ?t[..3]
       .b => ""
 
@@ -866,7 +866,7 @@ test "review-payload-view-1-v05 view after write in arm", '''
     .a(t) =>
       s = keep(?t[1..])
       print(s)
-      !t.add("!")
+      !t.append("!")
       s2 = ?t[..]
       print(s2)
     .b => pass
@@ -919,7 +919,7 @@ ello!
       .a(t) =>
         s = ?t[i..]
         print(s)
-        !t.add("!")
+        !t.append("!")
       .b => pass
   print(e)
 
@@ -938,7 +938,7 @@ test "review-payload-view-1-v11 tail value used in arm only", '''
     .a(t) =>
       s = keep(?t[1..])
       k = s.len
-      !t.add("!")
+      !t.append("!")
       k
     .b => 0
   print(n, e)
@@ -961,7 +961,7 @@ test "review-payload-view-1-v12 struct payload view then write after", '''
       r = ?p.xs[..]
       print(r)
       !p.xs.push(1)
-      !p.t.add("!")
+      !p.t.append("!")
       print(p.t, p.xs.len)
     .b => pass
 
@@ -970,7 +970,7 @@ ello
 hellox
 '''
   sub f(t: !String)
-    defer !t.add("x")
+    defer !t.append("x")
     s = ?t[1..]
     print(s)
 
@@ -984,7 +984,7 @@ hellox
 '''
   o: String? = String("hello")
   if !o as t
-    defer !t.add("x")
+    defer !t.append("x")
     s = ?t[1..]
     print(s)
   print(o ?? String("none"))
@@ -1044,7 +1044,7 @@ test "review-payload-view-1-w05 ifas return write", "hello!"
   o: String? = String("hello")
   d = String("d")
   w = get(!o, !d)
-  !w.add("!")
+  !w.append("!")
   print(w)
 
 test "review-payload-view-1-w06 alt read match return", "hello"
@@ -1071,7 +1071,7 @@ test "review-payload-view-1-w07 for return write", "a!"
   !v.push(String("a"))
   d = String("d")
   w = first(!v, !d)
-  !w.add("!")
+  !w.append("!")
   print(w)
 
 test "review-payload-view-2-g09 baseline if value int view", "1"
@@ -1563,7 +1563,7 @@ test "review-payload-view-3-p02 if as writeparam after", '''
     if !o as b
       s = ?b[1..]
       print(s)
-      !b.add("!")
+      !b.append("!")
       print(b)
 
   y: String? = String("hello")

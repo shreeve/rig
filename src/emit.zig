@@ -9037,12 +9037,12 @@ pub const Emitter = struct {
                 try self.emitExpr(args[0]);
                 return self.w.writeAll(")");
             },
-            .append, .push, .push_int, .push_keep, .reserve, .clear => {
+            .append, .push, .push_int, .push_keep, .reserve, .truncate, .clear => {
                 const recv = ir.Member.object(self.facts.node(.calleeOf, call));
                 try self.emitMemberBase(recv, self.typeOf(recv));
                 if (self.typeOf(recv)) |t| try self.writeReach(t);
                 if (op == .clear) return self.w.writeAll(".clear()");
-                if (op == .push or op == .reserve) {
+                if (op == .push or op == .reserve or op == .truncate) {
                     try self.w.print(".{s}(", .{@tagName(op)});
                     try self.emitBare(args[0]);
                     return self.w.writeAll(")");

@@ -124,7 +124,7 @@ bomb "mask list shrinks", "index out of bounds", release: true
       !xs.push(v)
     if xs.len > 0
       m = xs.len -% 1
-      !xs.keep(2)
+      !xs.truncate(2)
       return xs[h & m] # keeps: index upper
     0
 
@@ -138,7 +138,7 @@ bomb "mask list emptied", "index out of bounds", release: true
     xs: List[Int] = List()
     !xs.push(1)
     if xs.len > 0
-      !xs.keep(0)
+      !xs.truncate(0)
       m = xs.len -% 1
       return xs[h & m] # keeps: index lower upper
     0

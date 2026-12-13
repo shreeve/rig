@@ -455,7 +455,7 @@ test "param store view", '''
 
   # A String viewing a Text stays readable beside the Text.
   fun text_view(a: !Text2, b: !String) -> Int keeps b
-    !b.add("def")
+    !b.append("def")
     a.s = ?b[1..4]
     print(a.s, b)
     b.len

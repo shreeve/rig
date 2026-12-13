@@ -510,7 +510,7 @@ test "discard write call", "2"
     !v.push(i)
   _ = !v.pop()
   _ = (!v).pop()
-  _ = !v.remove(0)
+  _ = !v.remove_at(0)
   print(v.len)
 
 fail "dot chain needs deeper line", "4:1: variant `.abs(...)` needs a known enum type; annotate the binding"

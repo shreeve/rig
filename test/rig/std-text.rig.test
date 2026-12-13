@@ -102,11 +102,11 @@ test "text chunks", '''
     runs = text.chunks(s, counts[i])
     joined = String()
     for r in ?runs
-      !joined.add(r)
+      !joined.append(r)
     print(runs.len, runs, joined == s)
   log = String()
   for k in 0..300
-    !log.add("line ", k, "\n")
+    !log.append("line ", k, "\n")
   runs = text.chunks(?log, 3)
   whole = 0
   for r in ?runs
@@ -165,15 +165,15 @@ test "text chars", release: true, '''
   fun sizes(s: ?String) -> String
     out = String()
     for c in s.chars()
-      !out.add(" ") if out.len > 0
-      !out.add(c.len)
+      !out.append(" ") if out.len > 0
+      !out.append(c.len)
     out
 
   # `piece`, `n` times.
   fun repeat(piece: ?String, n: Int) -> String
     out = String()
     for _ in 0..n
-      !out.add(piece)
+      !out.append(piece)
     out
 
   sub show(name: ?String, s: ?String)
@@ -183,15 +183,15 @@ test "text chars", release: true, '''
   sub boundaries(s: ?String)
     out = String()
     for i in 0..s.len + 1
-      !out.add(" ") if out.len > 0
-      !out.add(text.char_boundary(s, i))
+      !out.append(" ") if out.len > 0
+      !out.append(text.char_boundary(s, i))
     print(out)
 
   sub ends(s: ?String)
     out = String()
     for n in 0..s.char_count() + 2
-      !out.add(" ") if out.len > 0
-      !out.add(text.first_chars(s, n).len, "/", text.last_chars(s, n).len)
+      !out.append(" ") if out.len > 0
+      !out.append(text.first_chars(s, n).len, "/", text.last_chars(s, n).len)
     print(out)
 
   show("a", "a")
@@ -252,8 +252,8 @@ test "text char break", '''
     b = text.CharBreak.new(tailored: tailored)
     out = String()
     for r in s.runes()
-      !out.add("|" if (!b).next(r) else "")
-      !out.add("x")
+      !out.append("|" if (!b).next(r) else "")
+      !out.append("x")
     out
 
   sub main()
@@ -262,10 +262,10 @@ test "text char break", '''
     tailored = String()
     agree = true
     for s in texts
-      !plain.add(" ") if plain.len > 0
-      !tailored.add(" ") if tailored.len > 0
-      !plain.add(splits(false, s))
-      !tailored.add(splits(true, s))
+      !plain.append(" ") if plain.len > 0
+      !tailored.append(" ") if tailored.len > 0
+      !plain.append(splits(false, s))
+      !tailored.append(splits(true, s))
       b = text.CharBreak.new()
       n = 0
       for r in s.runes()
@@ -701,7 +701,7 @@ test "text os from", '''
   t = String("abc")
   p = String("a")
   r = text.strip_prefix(?t, ?p)
-  !p.add("x")
+  !p.append("x")
   print(r ?? "", p)
   q = String("c")
   s = text.strip_suffix(?t, ?q)
@@ -710,7 +710,7 @@ test "text os from", '''
   kv = String("k=v")
   sep = String("=")
   if text.cut(?kv, ?sep) as parts
-    !sep.add("x")
+    !sep.append("x")
     print(parts.before, parts.after, sep)
   n = String("NO_SUCH_RIG_VARIABLE_", "X")
   e = os.env(?n) ?? "unset"
@@ -783,13 +783,13 @@ test "text parse", '''
   # any with whitespace.
 
   sub int(s: ?String)
-    n = text.parse_int(s) catch |e|
+    n = Int.parse(s) catch |e|
       print("[", s, "]", e)
       return
     print("[", s, "]", n)
 
   sub float(s: ?String)
-    x = text.parse_float(s) catch |e|
+    x = Float.parse(s) catch |e|
       print("[", s, "]", e)
       return
     print("[", s, "]", x)
@@ -803,7 +803,7 @@ test "text parse", '''
   fun sum(xs: []?String) -> Int!
     total = 0
     for x in xs
-      total += text.parse_int(x)!
+      total += Int.parse(x)!
     total
 
   sub main()!
@@ -824,15 +824,15 @@ test "text parse", '''
     for s in ["true", "false", "True", "", " true", "1"]
       boolean(s)
 
-    print(text.parse_float("1e308")! == 1e308, text.parse_float("1.7976931348623157e308")! == Float.max)
+    print(Float.parse("1e308")! == 1e308, Float.parse("1.7976931348623157e308")! == Float.max)
     print(sum(["1", "2", "3"])!, sum(["1", "x"]) catch -1)
-    n = text.parse_int("12") catch |e|
+    n = Int.parse("12") catch |e|
       match e
         text.ParseError.invalid => -1
         text.ParseError.overflow => -2
         _ => -3
-    over = text.parse_int("1x") catch |e| (0 if e == text.ParseError.overflow else 1)
-    print(n, over, text.parse_int("  64\n".trim())!)
+    over = Int.parse("1x") catch |e| (0 if e == text.ParseError.overflow else 1)
+    print(n, over, Int.parse("  64\n".trim())!)
 
 test "parse_float rounds long and signed numbers near a tie exactly", '''
   14069245235905429505
@@ -852,10 +852,9 @@ test "parse_float rounds long and signed numbers near a tie exactly", '''
   # many leading zeros, and a 19-digit number std.json's Eisel-Lemire
   # leaves undecided, signed and not.
 
-  use std.text
 
   for s in ["-9007199254740993.0000000000000000000000001", "2.4703282292062327208828439643411068618252990130716238221279284125033775364e-324", "-2.4703282292062327208828439643411068618252990130716238221279284125033775363e-324", "1.7976931348623158e308", "-1.7976931348623159e308", "123456789012345678901234567890e-30", "-0.0000000000000000000000000000001e+00000000000000000000000000031", "9495784171365944765e-329", "-9495784171365944765e-329"]
-    x = text.parse_float(s) catch |e|
+    x = Float.parse(s) catch |e|
       print(e)
       continue
     print(x.bits())
@@ -890,42 +889,42 @@ test "text radix", '''
   # `parse_int` and `format_int` in bases 2 to 36, with base 10 the default.
 
   fun overflows(s: ?String, base: Int) -> Bool
-    text.parse_int(s, base: base) catch |err|
+    Int.parse(s, base: base) catch |err|
       return err == text.ParseError.overflow
     false
 
-  print(text.parse_int("ff", base: 16)!, text.parse_int("-101", base: 2)!, text.parse_int("zz", base: 36)!)
-  print(text.parse_int("FF", base: 16)!, text.parse_int("+17", base: 8)!, text.parse_int("42")!)
-  print(text.parse_int("12", base: 2) catch -1)
-  print(text.parse_int("", base: 16) catch -1, text.parse_int("-", base: 2) catch -1, text.parse_int("0x1f", base: 16) catch -1)
-  print(text.parse_int("1_0", base: 10) catch -1, text.parse_int(" 1", base: 10) catch -1)
+  print(Int.parse("ff", base: 16)!, Int.parse("-101", base: 2)!, Int.parse("zz", base: 36)!)
+  print(Int.parse("FF", base: 16)!, Int.parse("+17", base: 8)!, Int.parse("42")!)
+  print(Int.parse("12", base: 2) catch -1)
+  print(Int.parse("", base: 16) catch -1, Int.parse("-", base: 2) catch -1, Int.parse("0x1f", base: 16) catch -1)
+  print(Int.parse("1_0", base: 10) catch -1, Int.parse(" 1", base: 10) catch -1)
   print(text.format_int(255, base: 16), text.format_int(255, base: 16, upper: true), text.format_int(-8, base: 8))
   print(text.format_int(0, base: 2), text.format_int(5), text.format_int(35, base: 36), text.format_int(35, base: 36, upper: true))
   for base in [2, 8, 10, 16, 36]
     s = text.format_int(Int.min, base: base)
     t = text.format_int(Int.max, base: base)
-    print(base, s, t, text.parse_int(s, base: base)! == Int.min, text.parse_int(t, base: base)! == Int.max)
+    print(base, s, t, Int.parse(s, base: base)! == Int.min, Int.parse(t, base: base)! == Int.max)
   big = String("1")
   for _ in 0..64
-    !big.add("0")
+    !big.append("0")
   print(overflows(?big[..], 2))
   neg = String("-")
-  !neg.add(?big[..])
+  !neg.append(?big[..])
   print(overflows(?neg[..], 2))
   edge = String("-1")
   for _ in 0..63
-    !edge.add("0")
-  print(text.parse_int(?edge[..], base: 2)! == Int.min)
+    !edge.append("0")
+  print(Int.parse(?edge[..], base: 2)! == Int.min)
 
 bomb "text radix base high panics", "text.parse_int: the base is not between 2 and 36"
   # Bases run from 2 to 36.
 
-  print(text.parse_int("1", base: 37) catch 0)
+  print(Int.parse("1", base: 37) catch 0)
 
 bomb "text radix base low panics", "text.parse_int: the base is not between 2 and 36"
   # Bases run from 2 to 36.
 
-  print(text.parse_int("1", base: 1) catch 0)
+  print(Int.parse("1", base: 1) catch 0)
 
 test "text search", '''
   1 4 none none

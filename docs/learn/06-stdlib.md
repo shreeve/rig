@@ -190,7 +190,7 @@ fun read_orders(doc: ?json.Doc) -> List[Order]
         o.item = doc.string(i)
       else if key == "qty"
         o.qty = doc.int(i)
-      i = doc.next(i)
+      i = doc.after(i)
     !orders.push(o)
     i += 1
   orders
@@ -261,7 +261,7 @@ sub main()
     (!units).ensure(o.who, 0) += o.qty
     if (!items).add(o.item)
       print("first order of", o.item)
-  print(units.len, items.len, units.get("ada"), units.get("dee"), items.has("ink"))
+  print(units.len, items.len, units.get("ada"), units.get("dee"), items.contains("ink"))
   for e in ?units.items()
     print(e.key, e.value)
 ```
@@ -569,7 +569,7 @@ fun report(orders: []Order) -> String
     (!units).ensure(o.who, 0) += o.qty
   out = String()
   for e in ?units.items()
-    !out.add(String(e.key, " ", e.value, "\n"))
+    !out.append(String(e.key, " ", e.value, "\n"))
   out
 
 sub main()!
@@ -630,7 +630,7 @@ sub main()
   !m.put(String("ada"), 1)
   print((!m).put_if_absent(String("ada"), 2), m.get("ada"))
   print(!m.replace(String("ada"), 3), m.get("ada"))
-  print(!m.take("ada"), m.len)
+  print(!m.remove("ada"), m.len)
   name = String("bob")
   !m.put(<name, 4)
   print(m.get("bob"))
@@ -685,7 +685,7 @@ sub connect(host: ?String, port: Int, timeout: Int = 30, retry: Bool = true)
   print(host, port, timeout, retry)
 
 sub main()!
-  print(text.parse_int("ff", base: 16)!, text.format_int(255, base: 2))
+  print(Int.parse("ff", base: 16)!, text.format_int(255, base: 2))
   connect("db", 5432)
   connect("db", 5432, retry: false, timeout: 5)
 ```

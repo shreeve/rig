@@ -209,7 +209,7 @@ test "last generic comparison then a store of a type parameter's value", "1 0"
             break
       return if at < 0
       if (!@m).edit(key) as values
-        old = (!values).remove(at)
+        old = (!values).remove_at(at)
         <old
 
   mm: Multi[Int, Int] = Multi()

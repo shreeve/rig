@@ -66,13 +66,13 @@ test "write call short form", '''
       return t + !@new_node(8)
 
     fun texts(!@) -> Int
-      !@nodes.remove(0).len
+      !@nodes.remove_at(0).len
 
   obj Box[T]
     items: List[T]
 
     fun take(!@) -> T
-      !@items.remove(0)
+      !@items.remove_at(0)
 
     fun maybe(!@) -> Bool?
       none
@@ -84,8 +84,8 @@ test "write call short form", '''
   print(!p.first(), !p.texts(), p.nodes.len)
   !p.flags.push(true)
   !p.flags.push(false)
-  b = (!p.flags).remove(0)
-  print(b, "generic") if (!p.flags).remove(0) == false
+  b = (!p.flags).remove_at(0)
+  print(b, "generic") if (!p.flags).remove_at(0) == false
   x: Box[Bool] = Box(items: List([true]))
   if (!x).take()
     print("boxed")
@@ -120,11 +120,11 @@ test "write call on a generic body's T", "true false"
   # Inside a generic body a `T` stays a `T`, though an instance makes it
   # a `Bool`: the short form is checked once, for every instance.
   fun first[T](xs: !List[T]) -> T
-    !xs.remove(0)
+    !xs.remove_at(0)
 
   fun pair[T](xs: !List[T]) -> List[T]
     out: List[T] = List()
-    !out.push(!xs.remove(0))
+    !out.push(!xs.remove_at(0))
     out
 
   flags = List([true, false])
@@ -171,7 +171,7 @@ code "write call short form emit", "const x: i64 = (v.pop() orelse 0);", "const 
     items: List[Int]
 
     fun take(!@) -> Int
-      n = !@items.remove(0)
+      n = !@items.remove_at(0)
       n
 
   v: List[Int] = List([1])
@@ -187,7 +187,7 @@ code "write call long form emit", "const x: i64 = (v.pop() orelse 0);", "const n
     items: List[Int]
 
     fun take(!@) -> Int
-      n = (!@items).remove(0)
+      n = (!@items).remove_at(0)
       n
 
   v: List[Int] = List([1])
@@ -451,7 +451,7 @@ test "write slice empty", '''
   print(z.len, z)
   !z.fill(9)
   k = [7]
-  !z.copy(?k[1..])
+  !z.copy_from(?k[1..])
   e: [0]Int = []
   !e.fill(1)
   print(e)
@@ -794,7 +794,7 @@ test "taken bindings given write views", '''
     !h.n.set(h.n.get() + 1)
 
   sub grow(s: !String)
-    !s.add("!")
+    !s.append("!")
 
   sub extend(v: !List[Int])
     !v.push(9)

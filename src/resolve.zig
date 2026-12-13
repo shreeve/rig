@@ -5637,6 +5637,9 @@ pub fn registerBuiltins(ctx: *SemContext, module_scope: ScopeId) Error!void {
         const read_self = try ctx.intern(.{ .read_view = g.self_ty });
         const write_self = try ctx.intern(.{ .write_view = g.self_ty });
         const opt_t = try ctx.intern(.{ .optional = t });
+        // `retain`'s test reads each element.
+        const read_t = try ctx.intern(.{ .read_view = t });
+        const retain_f = try sema.callableOfFn(ctx, try ctx.intern(.{ .function = .{ .params = try ctx.dupeIds(&.{read_t}), .returns = ctx.types.bool_id, .is_sub = false } }));
         try setFields(ctx, g.sym, &.{
             try method(ctx, "push", .write, &.{ write_self, t }, ctx.types.void_id, null),
             try method(ctx, "clear", .write, &.{write_self}, ctx.types.void_id, null),
@@ -5645,6 +5648,9 @@ pub fn registerBuiltins(ctx: *SemContext, module_scope: ScopeId) Error!void {
             try method(ctx, "shrink_to_fit", .write, &.{write_self}, ctx.types.void_id, null),
             try method(ctx, "get", .read, &.{ read_self, ctx.types.int_id }, opt_t, &list_get),
             try method(ctx, "pop", .write, &.{write_self}, opt_t, null),
+            try method(ctx, "shift", .write, &.{write_self}, opt_t, null),
+            try method(ctx, "unshift", .write, &.{ write_self, t }, ctx.types.void_id, null),
+            try method(ctx, "retain", .write, &.{ write_self, retain_f }, ctx.types.void_id, null),
             try method(ctx, "insert_at", .write, &.{ write_self, ctx.types.int_id, t }, ctx.types.void_id, null),
             try method(ctx, "remove_at", .write, &.{ write_self, ctx.types.int_id }, t, null),
             try method(ctx, "swap_remove_at", .write, &.{ write_self, ctx.types.int_id }, t, null),

@@ -165,7 +165,7 @@ sub main()
   town = String("Porto")
   r = longest(?city, ?town)
   print(r, r.len)
-  !town.add(" and Gaia")
+  !town.append(" and Gaia")
   print(longest(city, town))
 ```
 
@@ -289,7 +289,7 @@ sub main()
   <word
   !w.look("cat")
   print(w.page, w.hits)
-  !page.add(" jumps")
+  !page.append(" jumps")
   print(page)
 ```
 

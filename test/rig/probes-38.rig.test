@@ -282,7 +282,7 @@ test "sbv-q", '''
   print(s[6..], s[..5], a.len)
   b = [0, 0, 0]
   !b[1..].fill(7)
-  !b[..1].copy([9])
+  !b[..1].copy_from([9])
   print(b)
 
 fail "sc2-p", "`x` is assigned but never read; use it, or discard the value with `_ = ...`"
@@ -1063,7 +1063,7 @@ test "seams-strategy-tasks", '''
     out = String("tasks: ", tasks.len, "\n")
     for t in tasks
       mark = "x" if t.done else " "
-      !out.add("[", mark, "] ", t.name, " (p", t.priority, ")\n")
+      !out.append("[", mark, "] ", t.name, " (p", t.priority, ")\n")
     out
 
   board: List[Job] = List()
@@ -1096,7 +1096,7 @@ test "seams-strategy-tasks box", '''
     out = String("tasks: ", tasks.len, "\n")
     for t in ?tasks
       mark = "x" if t.done else " "
-      !out.add("[", mark, "] ", t.name, " (p", t.priority, ")\n")
+      !out.append("[", mark, "] ", t.name, " (p", t.priority, ")\n")
     out
 
   board: List[^Job] = List()

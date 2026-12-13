@@ -6603,7 +6603,7 @@ test "audit-fuzz-pf2-accepted-6bc0b88552", '''
 
   a = [1, 2, 3, 4, 5, 6]
   b = [9, 8, 7]
-  !a[..3].copy(?b[..])
+  !a[..3].copy_from(?b[..])
   print(a)
   !a[3..].fill(0)
   print(a)
@@ -6618,7 +6618,7 @@ test "audit-fuzz-pf2-accepted-6bc0b88552", '''
   !v.push(2)
   !v.swap(0, 1)
   !v.fill(3)
-  !v.copy(?b[1..])
+  !v.copy_from(?b[1..])
   print(v)
   ps = [P(x: 1), P(x: 2)]
   print(ps[0].x, ps[1].x)

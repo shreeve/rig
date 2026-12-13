@@ -102,8 +102,8 @@ test "max min methods chain", '''
 
   a = 3
   s = Size.small
-  print(a.max(9).max(4), a.min(9), 15.clamp(0, 10), I8(4).max(-2))
-  print(s.max(.large), "fig".max("pear"), 1.5.max(2.5))
+  print(max(max(a, 9), 4), min(a, 9), clamp(15, 0, 10), max(I8(4), -2))
+  print(max(s, .large), max("fig", "pear"), max(1.5, 2.5))
 
 test "max min in generic bodies", "5 1.5 c 7"
   # A `[T: Num]` body takes floats and integers alike; a `[T: Ord]` one
@@ -113,7 +113,7 @@ test "max min in generic bodies", "5 1.5 c 7"
     max(a, max(b, c))
 
   fun top[T: Ord + Copy](a: T, b: T, c: T) -> T
-    max(a, b).max(c)
+    max(max(a, b), c)
 
   print(biggest(1, 5, 3), biggest(1.5, Float.nan(), 0.5), top("a", "c", "b"), top(3, 7, 5))
 
@@ -189,7 +189,7 @@ test "max of float views", "2.5 1.5 1.5"
   a = 1.5
   b = Float.nan()
   c = 2.5
-  print(max(?a, ?c), min(?b, ?a), (?a).max(?b))
+  print(max(?a, ?c), min(?b, ?a), max((?a), ?b))
 
 fail "max arity", "`max` takes two values of one type: `max(a, b)`", "`min` takes two values of one type: `min(a, b)`", "`clamp` takes a value and two bounds of one type: `clamp(x, lo, hi)`", "`max` takes two values of one type: `max(a, b)`", errors: 4
   print(max(1))
@@ -221,8 +221,8 @@ test "max method of a read view and of a literal", "5 4 3.0"
   # self takes the argument's type, as in `max(3, U8(4))`.
 
   a = 5
-  u: U8 = 3.max(U8(4))
-  print((?a).max(1), u, 3.max(2.5))
+  u: U8 = max(3, U8(4))
+  print(max((?a), 1), u, max(3, 2.5))
 
 fail "max method of views", "2:5: `max` of views is the function, whose result views what either argument views: write `max(a, b)`"
   fun pick(a: ?String, b: ?String) -> ?String
@@ -322,22 +322,22 @@ test "max method in a generic body of an enum with a variant max", "true true"
     max
 
   fun top[T: Ord + Copy](a: T, b: T) -> T
-    a.max(b)
+    max(a, b)
 
-  print(Lvl.min.max(.mid) == .mid, top(Lvl.min, Lvl.mid) == .mid)
+  print(max(Lvl.min, .mid) == .mid, top(Lvl.min, Lvl.mid) == .mid)
 
 test "max method of a float literal and of a literal in a generic body", "3.0 0 2.5"
   # A float literal self takes the argument's float type; beside a `T`,
   # a literal argument is a `T`.
 
   fun clip[T: Copy + Num](a: T) -> T
-    a.max(0)
+    max(a, 0)
 
-  print(3.0.max(F32(1)), clip(-3), clip(2.5))
+  print(max(3.0, F32(1)), clip(-3), clip(2.5))
 
 test "max method of a float literal and a view", "1.0 3.0 4"
   # A literal self takes the type of a view argument too, and of one
   # given by name.
 
   f = F32(1)
-  print(3.0.min(?f), 3.0.max(?f), 3.max(other: U8(4)))
+  print(min(3.0, ?f), max(3.0, ?f), max(3, U8(4)))

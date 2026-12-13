@@ -127,7 +127,7 @@ error Config
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
   return Config.empty_key if c.before.trim().len == 0
-  text.parse_int(c.after.trim())!
+  Int.parse(c.after.trim())!
 
 sub main()
   print(value_of("port = 8080")!)
@@ -186,7 +186,7 @@ error Config
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
   return Config.empty_key if c.before.trim().len == 0
-  text.parse_int(c.after.trim())!
+  Int.parse(c.after.trim())!
 
 fun explain(line: ?String) -> ?String
   n = value_of(line) catch |e|
@@ -259,7 +259,7 @@ error Config
 fun value_of(line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing
   return Config.empty_key if c.before.trim().len == 0
-  text.parse_int(c.after.trim()) catch return Config.not_a_number
+  Int.parse(c.after.trim()) catch return Config.not_a_number
 
 fun explain(line: ?String) -> ?String
   _ = value_of(line) catch |e|
@@ -323,7 +323,7 @@ error LoadError = Config | Limit
 
 fun value_of(line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim()) catch return Config.not_a_number
+  Int.parse(c.after.trim()) catch return Config.not_a_number
 
 fun load(lines: []?String) -> Int!LoadError
   return Limit.too_many(count: lines.len) if lines.len > 3
@@ -380,7 +380,7 @@ error Config
 fun value_of(n: Int, line: ?String) -> Int!Config
   c = text.cut(line, "=") ?? return Config.missing(line: n)
   v = c.after.trim()
-  text.parse_int(v) catch return Config.not_a_number(line: n, found: String(v))
+  Int.parse(v) catch return Config.not_a_number(line: n, found: String(v))
 
 sub main()
   lines = ["port = 80", "debug", "workers = four"]
@@ -456,7 +456,7 @@ fun setting(line: ?String) -> (?String, Int)! from line
   c = text.cut(line, "=") ?? return Config.missing
   key = c.before.trim()
   return Config.empty_key if key.len == 0
-  return key, text.parse_int(c.after.trim())!
+  return key, Int.parse(c.after.trim())!
 
 sub main()
   count = 0
@@ -495,7 +495,7 @@ error Config
 
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim())!
+  Int.parse(c.after.trim())!
 
 fun load(lines: []?String) -> Int!
   print("open")
@@ -543,7 +543,7 @@ error Config
 
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim())!
+  Int.parse(c.after.trim())!
 
 sub main()
   defer print("main ends")
@@ -625,7 +625,7 @@ error Config
 
 fun value_of(line: ?String) -> Int!
   c = text.cut(line, "=") ?? return Config.missing
-  text.parse_int(c.after.trim())!
+  Int.parse(c.after.trim())!
 
 fun port(lines: []?String) -> Int?!
   for line in lines

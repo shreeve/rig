@@ -21,10 +21,10 @@ sub main()
 
   only_mine: List[?String] = List()
   for k in ?mine.items()
-    if not yours.has(k)
+    if not yours.contains(k)
       !only_mine.push(k)
 
-  print(mine.len, yours.len, both.len, mine.has("bob"), yours.has("bob"))
+  print(mine.len, yours.len, both.len, mine.contains("bob"), yours.contains("bob"))
   print(only_mine)
   for k in ?both.items()
     print(k)

@@ -1984,7 +1984,7 @@ test "review-b4b-1-p09 while as push", "axxx 193"
   !v.push(String("a"))
   k = 0
   while !v[idx(?String("a"))] as t
-    !t.add("x")
+    !t.append("x")
     for _ in 0..64
       !v.push(String("zzzzzzzzzzzzzzzzzzz"))
     k += 1
@@ -2023,7 +2023,7 @@ test "review-b4b-1-p12 wm value pos", '''
   r = match !v[i]
     .a(:n, :t) if k > 2 =>
       n += 1
-      !t.add("g")
+      !t.append("g")
       n
     .a(:n) => n
     .b => 0

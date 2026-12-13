@@ -205,17 +205,17 @@ test "list keep cell", release: true, '''
   c: *Cell[List[Int]] = *Cell(List())
   for i in 1..8
     !c.push(i)
-  !c.keep(c.len)
-  !c.keep(3)
+  !c.truncate(c.len)
+  !c.truncate(3)
   print(c.len, c[2])
-  !c.keep(0)
+  !c.truncate(0)
   print(c.len)
 
   bc: *Cell[List[B]] = *Cell(List())
   !bc.push(B(n: 1))
   !bc.push(B(n: 2))
   !bc.push(B(n: 3))
-  !bc.keep(1)
+  !bc.truncate(1)
   print("kept", bc.len)
 
 bomb "list keep cell negative", "index out of bounds", release: true
@@ -224,7 +224,7 @@ bomb "list keep cell negative", "index out of bounds", release: true
   c: *Cell[List[Int]] = *Cell(List())
   !c.push(1)
   n = 0 - 1
-  !c.keep(n)
+  !c.truncate(n)
   print(c.len)
 
 bomb "list keep cell past len", "index out of bounds", release: true
@@ -232,7 +232,7 @@ bomb "list keep cell past len", "index out of bounds", release: true
 
   c: *Cell[List[String]] = *Cell(List())
   !c.push(String("a"))
-  !c.keep(c.len + 1)
+  !c.truncate(c.len + 1)
   print(c.len)
 
 test "list keep cell reenter keep", release: true, '''
@@ -267,7 +267,7 @@ test "list keep cell reenter keep", release: true, '''
           if @clears
             !h.items.clear()
           else
-            !h.items.keep(0)
+            !h.items.truncate(0)
 
   sub fill(h: *Holder, clears: Bool)
     for i in 1..5
@@ -275,12 +275,12 @@ test "list keep cell reenter keep", release: true, '''
 
   a = *Holder(items: Cell(List()))
   fill(+a, false)
-  !a.items.keep(2)
+  !a.items.truncate(2)
   print("after keep", a.items.len)
 
   b = *Holder(items: Cell(List()))
   fill(+b, true)
-  !b.items.keep(1)
+  !b.items.truncate(1)
   print("after clear", b.items.len)
 
 test "list keep cell reentrant", '''
@@ -311,9 +311,9 @@ test "list keep cell reentrant", '''
   !items.push(*Item(id: 1, owner: ~items))
   !items.push(*Item(id: 2, owner: ~items))
   !items.push(*Item(id: 3, owner: ~items))
-  !items.keep(1)
+  !items.truncate(1)
   print("after keep", items.len)
-  !items.keep(0)
+  !items.truncate(0)
   print("end", items.len)
 
 test "list keep drop body", release: true, '''
@@ -345,14 +345,14 @@ test "list keep drop body", release: true, '''
   bs: List[B] = List()
   for i in 1..8
     !bs.push(B(n: i))
-  !bs.keep(bs.len)
+  !bs.truncate(bs.len)
   print("keep len", bs.len)
-  !bs.keep(4)
+  !bs.truncate(4)
   print("keep 4", bs.len)
-  !bs.keep(1)
+  !bs.truncate(1)
   print("keep 1", bs.len, bs[0].n)
   !bs.push(B(n: 8))
-  !bs.keep(0)
+  !bs.truncate(0)
   print("keep 0", bs.len)
   !bs.push(B(n: 9))
   !bs.push(B(n: 10))
@@ -385,11 +385,11 @@ test "list keep handles", release: true, '''
   boxes: List[^B] = List()
   for i in 1..5
     !boxes.push(^B(n: i))
-  !boxes.keep(boxes.len)
-  !boxes.keep(2)
+  !boxes.truncate(boxes.len)
+  !boxes.truncate(2)
   print("boxes", boxes.len, boxes[1].n)
-  !boxes.keep(1)
-  !boxes.keep(0)
+  !boxes.truncate(1)
+  !boxes.truncate(0)
   print("boxes empty", boxes.len)
 
   kept = *B(n: 10)
@@ -397,11 +397,11 @@ test "list keep handles", release: true, '''
   !hs.push(*B(n: 11))
   !hs.push(+kept)
   !hs.push(*B(n: 12))
-  !hs.keep(hs.len)
-  !hs.keep(1)
+  !hs.truncate(hs.len)
+  !hs.truncate(1)
   print("handles", hs.len, hs[0].n)
   print("still kept", kept.n)
-  !hs.keep(0)
+  !hs.truncate(0)
   print("end")
 
 test "list keep int", release: true, '''
@@ -421,22 +421,22 @@ test "list keep int", release: true, '''
   v: List[Int] = List()
   for i in 1..8
     !v.push(i)
-  !v.keep(v.len)
+  !v.truncate(v.len)
   print(v)
-  !v.keep(2)
+  !v.truncate(2)
   print(v)
-  !v.keep(1)
+  !v.truncate(1)
   print(v, v.len)
-  !v.keep(0)
+  !v.truncate(0)
   print(v, v.len)
-  !v.keep(0)
+  !v.truncate(0)
   print(v)
 
   mark = v.len
   !v.push(4)
   !v.push(5)
   print(v)
-  !v.keep(mark)
+  !v.truncate(mark)
   print(v)
   !v.push(6)
   print(v)
@@ -447,7 +447,7 @@ bomb "list keep negative", "index out of bounds", release: true
   v: List[Int] = List()
   !v.push(1)
   n = 0 - 1
-  !v.keep(n)
+  !v.truncate(n)
   print(v)
 
 test "list keep nested", release: true, '''
@@ -468,15 +468,15 @@ test "list keep nested", release: true, '''
   rows: List[List[String]] = List()
   for k in 0..5
     !rows.push(row(k))
-  !rows.keep(rows.len)
-  !rows.keep(4)
+  !rows.truncate(rows.len)
+  !rows.truncate(4)
   print(rows)
-  !rows[3].keep(1)
-  !rows[2].keep(0)
+  !rows[3].truncate(1)
+  !rows[2].truncate(0)
   print(rows)
-  !rows.keep(1)
+  !rows.truncate(1)
   print(rows)
-  !rows.keep(0)
+  !rows.truncate(0)
   print(rows.len)
 
 bomb "list keep past len", "index out of bounds", release: true
@@ -485,7 +485,7 @@ bomb "list keep past len", "index out of bounds", release: true
   v: List[String] = List()
   !v.push(String("a"))
   !v.push(String("b"))
-  !v.keep(v.len + 1)
+  !v.truncate(v.len + 1)
   print(v)
 
 test "list keep string", release: true, '''
@@ -499,13 +499,13 @@ test "list keep string", release: true, '''
   v: List[String] = List()
   for i in 0..6
     !v.push(String("s", i))
-  !v.keep(v.len)
-  !v.keep(4)
+  !v.truncate(v.len)
+  !v.truncate(4)
   print(v)
-  !v.keep(1)
+  !v.truncate(1)
   print(v)
   !v.push(String("more"))
-  !v.keep(0)
+  !v.truncate(0)
   print(v, v.len)
   !v.push(String("again"))
   print(v)
@@ -754,14 +754,14 @@ test "list zero bit", release: true, '''
   xs = List.filled(1, One.only)
   !xs.resize(3, One.only)
   !xs.push(One.only)
-  !xs.insert(0, One.only)
+  !xs.insert_at(0, One.only)
   print(xs.len, xs[4])
   ys: List[One] = List()
   for 0..100
     !ys.push(One.only)
   _ = (!ys).pop()
   !ys.resize(10, One.only)
-  !ys.keep(2)
+  !ys.truncate(2)
   zs = +ys
   print(ys.len, zs, ys.get(1))
 

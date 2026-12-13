@@ -284,7 +284,7 @@ test "slice of text view", release: true, '''
   sub write_param(t: !String)
     s = word(?t[1..])
     print(s)
-    !t.add("!")
+    !t.append("!")
     print(t, word(?t[..2]))
 
   t = String("hello")
@@ -299,7 +299,7 @@ test "slice of text view", release: true, '''
   w = !t
   x = word(?w[1..])
   print(x)
-  !w.add("?")
+  !w.append("?")
   print(t)
   write_param(!t)
 
@@ -328,14 +328,14 @@ test "slice of view bound first", release: true, '''
   sub f(a: !String, b: !String, c: Bool)
     s = keep((?a if c else ?b)[1..])
     print(s)
-    !a.add("x")
+    !a.append("x")
     print(a)
 
   h = H(t: String("hello"))
   w = get(!h)
   s = keep(?w[1..])
   print(s)
-  !h.t.add("x")
+  !h.t.append("x")
   print(h.t)
   x = String("hello")
   y = String("world")

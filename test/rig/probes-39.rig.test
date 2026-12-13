@@ -774,10 +774,10 @@ test "syntax-review-complete-bt3", "[1, 3]"
 
   root = Node(keys: List(), kids: List())
   !root.kids.push(^Node(keys: List(), kids: List()))
-  !root.kids.insert(0, ^Node(keys: List(), kids: List()))
-  x = (!root.kids).remove(0)
+  !root.kids.insert_at(0, ^Node(keys: List(), kids: List()))
+  x = (!root.kids).remove_at(0)
   !root.keys.push(3)
-  !root.keys.insert(0, 1)
+  !root.keys.insert_at(0, 1)
   print(root.keys)
 
 test "syntax-review-complete-bt4", "three none"
@@ -833,7 +833,7 @@ test "syntax-review-complete-by1", '''
   for _ in 0..16
     !v.push(0)
   !v.write[U32, .big](0, 5)
-  !v[4..8].copy(p.bytes(8, 12))
+  !v[4..8].copy_from(p.bytes(8, 12))
   print(v.read[U32, .big](0), v[4])
   pages: List[^Page] = List()
   !pages.push(^<p)

@@ -102,7 +102,7 @@ fun shout(s: ?String) -> String
 
 sub main()
   name = String("ada")
-  !name.add(" lovelace", 1815)
+  !name.append(" lovelace", 1815)
   loud = shout(name)
   tag = "x"
   print(name, loud, tag)
@@ -339,7 +339,7 @@ sub main()
   for r in s.runes()
     print(r, utf8.len(r))
   d = utf8.rune_at(s, 1)
-  print(d.rune, d.size, utf8.rune_at(s, 1 + d.size).size)
+  print(d.rune, d.len, utf8.rune_at(s, 1 + d.len).len)
   bad = "a\xffb"
   print(utf8.is_valid(s), utf8.is_valid(bad), utf8.rune_count(bad), utf8.rune_at(bad, 1).rune)
 ```

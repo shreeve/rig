@@ -1071239,7 +1071239,7 @@ test "p-it", '''
     print(l)
   w = trim(?t)
   print(c, w)
-  !t.add("!")
+  !t.append("!")
   print(t)
 
 fail "p-it2", "cannot change `t` while a read view of it is still in use"

@@ -10,7 +10,7 @@ test "file read reads into the buffer it is given", "true 0 true"
   whole = file.read("examples/hello.rig")! ?? String()
   f = file.open("examples/hello.rig")! ?? return
   buf = String()
-  !buf.add("> ")
+  !buf.append("> ")
   !buf.reserve(65536)
   before = os.memory().allocs
   n = (!f).read(!buf, 65536)!
@@ -96,7 +96,7 @@ test "file errors are the system's", '''
 
   long = String()
   for _ in 0..300
-    !long.add("a")
+    !long.append("a")
   create("no/such/dir/f")
   file.mkdir("AGENTS.md") catch |e| show(e)
   create("examples")

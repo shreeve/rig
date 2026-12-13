@@ -27,9 +27,9 @@ test "review-step45-r2-b06 match call write temp", "322"
   match getw(!e, ?String("a"))
     .a(t) if t.len > 0 =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .a(t) =>
-      !t.add("?")
+      !t.append("?")
     .b(n) =>
       print(n)
   match e
@@ -47,7 +47,7 @@ test "review-step45-r2-c01 branch subject temp write", "qxxxxxxxxxxxxxxxxxxxxxxx
   c = v.len == 1
   if (!v[idx(?String("a"))] if c else !w) as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
   print(v[0], w)
 
 test "review-step45-r2-c01b branch subject temp plain", "[50] 2"
@@ -71,7 +71,7 @@ test "review-step45-r2-c01c branch subject temp noindex", "qxxxxxxxxxxxxxxxxxxxx
   w: String? = String("w")
   if (!o if f(?String("a")) else !w) as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
   print(o, w)
 
 test "review-step45-r2-c03 branch match temp write", "322"
@@ -89,9 +89,9 @@ test "review-step45-r2-c03 branch match temp write", "322"
   match (!v[idx(?String("a"))] if c else !v[0])
     .a(t) if t.len > 0 =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .a(t) =>
-      !t.add("?")
+      !t.append("?")
     .b(n) =>
       print(n)
   match v[0]
@@ -110,7 +110,7 @@ test "review-step45-r2-c08 branch while temp write", "qxxxxxxxxxxxxxxxxxxxxxxxxx
   n = 0
   while (!v[idx(?String("a"))] if c else !w) as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
     n += 1
     if n == 2
       break
@@ -133,7 +133,7 @@ test "review-step45-r2-c09 branch field temp write", "qxxxxxxxxxxxxxxxxxxxxxxxxx
   c = h.f.len == 1
   if (!h.f[idx(?String("a"))].o if c else !w) as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
   print(h.f[0].o)
 
 test "review-step45-r2-c10 branch rhs only temp write", "wxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
@@ -147,7 +147,7 @@ test "review-step45-r2-c10 branch rhs only temp write", "wxxxxxxxxxxxxxxxxxxxxxx
   c = v.len == 1
   if (!w if c else !v[idx(?String("a"))]) as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
   print(w)
 
 test "review-step45-r2-c11 branch read escape", '''
@@ -225,7 +225,7 @@ test "review-step45-r2-c12 match value subject temp", "qxxxxxxxxxxxxxxxxxxxxxxxx
     _ => !w
   if !o as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
   print(v[0])
 
 test "review-step45-r2-c13 branch temp in cond plain leaves", "qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx w"
@@ -238,7 +238,7 @@ test "review-step45-r2-c13 branch temp in cond plain leaves", "qxxxxxxxxxxxxxxxx
   w: String? = String("w")
   if (!v[0] if f(?String("x")) else !w) as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
   print(v[0], w)
 
 fail "review-step45-r2-d01 repoint via view passed on move", "cannot reassign `w` while a write view of it is still in use"
@@ -328,7 +328,7 @@ test "review-step45-r2-d08 repoint defer uses w", "bd"
   if true
     a = String("a")
     w = !a
-    defer !w.add("d")
+    defer !w.append("d")
     w = !b
   print(b)
 
@@ -341,7 +341,7 @@ test "review-step45-r2-d09 repoint rhs reads old target", "a b!"
   b = String("b")
   w = !a
   w = pick(?a, !b)
-  !w.add("!")
+  !w.append("!")
   print(a, b)
 
 test "review-step45-r2-d10 repoint rhs drops old target", "replaced b!"
@@ -354,7 +354,7 @@ test "review-step45-r2-d10 repoint rhs drops old target", "replaced b!"
   b = String("b")
   w = !a
   w = swapin(!a, !b)
-  !w.add("!")
+  !w.append("!")
   print(a, b)
 
 test "review-step45-r2-d11 repoint slice loop", '''
@@ -785,12 +785,12 @@ test "review-step45-r23 stmt temp index forms", '''
 
   sub grow(t: !String)
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
 
   v: List[String] = List()
   !v.push(String("q"))
   v[idx(?String("a"))] = String("z")
-  !v[idx(?String("a"))].add("!")
+  !v[idx(?String("a"))].append("!")
   grow(!v[idx(?String("a"))])
   print(v[0].len)
   o: List[String?] = List()
@@ -821,9 +821,9 @@ test "review-step45-r24 match write elem field header temp", "322"
   match !v[idx(?String("a"))].e
     .a(t) if t.len > 0 =>
       for _ in 0..40
-        !t.add("xxxxxxxx")
+        !t.append("xxxxxxxx")
     .a(t) =>
-      !t.add("?")
+      !t.append("?")
     .b(n) =>
       print(n)
   match v[0].e
@@ -840,7 +840,7 @@ test "review-step45-r25 while write elem header temp", "641"
   n = 0
   while !v[idx(?String("a"))] as t
     for _ in 0..40
-      !t.add("xxxxxxxx")
+      !t.append("xxxxxxxx")
     n += 1
     if n == 2
       break
@@ -855,7 +855,7 @@ test "review-step45-s01 repoint branch rhs", "m a! b"
   w = !m
   c = a.len == 1
   w = !a if c else !b
-  !w.add("!")
+  !w.append("!")
   print(m, a, b)
 
 test "review-step45-s02 repoint slice local", '''
@@ -895,7 +895,7 @@ test "review-step45-s04 repoint annotated", "a b!"
   w = match k
     1 => !a
     _ => !b
-  !w.add("!")
+  !w.append("!")
   print(a, b)
 
 fail "review-step45-t02 remove string view", "cannot drop `t` while a read view of it is still in use"

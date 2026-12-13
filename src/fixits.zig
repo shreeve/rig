@@ -556,7 +556,7 @@ pub const rows = [_]Row{
     exact("List.swap_remove", .method, "", "List", "swap_remove", "swap_remove_at", "; it is `swap_remove_at(i)`"),
     suggest("List.length", .method, "", "List", "length", "; its length is `.len`, as for an array: `v.len`"),
     exact("habit.append", .method, "", "List", "append", "push", "; it is `push(x)`"),
-    rewrite("habit.prepend", .method, "", "List", "prepend", "{self}.insert_at(0, {args})", .postfix, "; it is `insert_at(0, x)`"),
+    exact("habit.prepend", .method, "", "List", "prepend", "unshift", "; it is `unshift(x)`"),
     indexed(exact("habit.delete_at", .method, "", "List", "delete_at", "remove_at", "; it is `remove_at(i)`, which gives the element; an index counts from the start, so the last is `{self}.len - 1`")),
     exact("habit.push_str", .method, "", "String", "push_str", "append", "; it is `append(x)`"),
     exact("habit.strip", .method, "", "Text", "strip", "trim", "; it is `trim()`"),
@@ -564,7 +564,7 @@ pub const rows = [_]Row{
     exact("habit.endswith", .method, "", "Text", "endswith", "ends_with", "; it is `ends_with(x)`"),
     suggest("habit.upper", .method, "", "Text", "upper", "; it is `{self}.ascii_upper()`, which changes only ASCII letters"),
     suggest("habit.lower", .method, "", "Text", "lower", "; it is `{self}.ascii_lower()`, which changes only ASCII letters"),
-    suggest("habit.chomp", .method, "", "Text", "chomp", "; Rig has no `chomp`: `text.strip_suffix({self}, \"\\n\") ?? {self}` (with `use std.text`) drops one newline at the end, and `{self}.lines()` gives each line without its ending"),
+    suggest("habit.chomp", .method, "", "Text", "chomp", "; Rig has no `chomp`: `{self}.trim_suffix(\"\\n\")` drops one newline at the end, and `{self}.lines()` gives each line without its ending"),
     suggest("habit.chop", .method, "", "Text", "chop", "; Rig has no `chop`: a slice drops the end, `{self}[0..n]`"),
     rewrite("habit.unwrap", .method, "", "Optional", "unwrap", "{self} ?? panic(\"unwrap\")", .fallback, "; take the value out with `??`: `{self} ?? panic(\"unwrap\")`"),
     rewrite("habit.expect", .method, "", "Optional", "expect", "{self} ?? panic({arg0})", .fallback, "; take the value out with `??`: `{self} ?? panic(\"...\")`"),
@@ -733,9 +733,9 @@ test "a rewrite's template is filled in from the node it writes again" {
     const p = try render(a, tail(powf.new).?, powf, .{ .float0 = "Float(x)", .float1 = "-1" });
     defer a.free(p);
     try std.testing.expectEqualStrings("pow(Float(x), -1)", p);
-    const prepend = comptime byId("habit.prepend");
-    try std.testing.expectEqual(1, arity(prepend.new).min);
-    try std.testing.expectEqual(std.math.maxInt(usize), arity(prepend.new).max);
+    const most = comptime byId("Ordered.max");
+    try std.testing.expectEqual(1, arity(most.new).min);
+    try std.testing.expectEqual(std.math.maxInt(usize), arity(most.new).max);
 }
 
 test "a self in parentheses goes into a template's parentheses without its own" {

@@ -90,14 +90,14 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
         else
           !s.push(digit(!g, base))
     else if kind == 6
-      !s.add(ODD[next(!g) % ODD.len])
+      !s.append(ODD[next(!g) % ODD.len])
     else
       v = next(!g) * 35184372088832 + next(!g) * 1073741824 + next(!g) * 32768 + next(!g)
       v = v >> (next(!g) % 63)
       v = -v if next(!g) % 2 == 0 else v
       up = next(!g) % 2 == 0
       !s.push(43) if v >= 0 and next(!g) % 4 == 0
-      !s.add(text.format_int(v, base: base, upper: up))
+      !s.append(text.format_int(v, base: base, upper: up))
 
   # The digest of the lines Go's program writes: two polynomial hashes of
   # every byte of every line, its newline included, each byte counted as
@@ -120,18 +120,18 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
 
   sub check(d: !Digest, line: !String, base: Int, s: ?String)
     !line.clear()
-    !line.add(base, " x")
+    !line.append(base, " x")
     for b in s
       !line.push(HEX[Int(b) >> 4])
       !line.push(HEX[Int(b) & 15])
-    v = text.parse_int(s, base: base) catch |err|
+    v = Int.parse(s, base: base) catch |err|
       over = err == text.ParseError.overflow
-      !line.add(" ", "overflow" if over else "invalid")
+      !line.append(" ", "overflow" if over else "invalid")
       d.overflow += 1 if over else 0
       d.invalid += 0 if over else 1
       take(!d, ?line)
       return
-    !line.add(" ", v)
+    !line.append(" ", v)
     take(!d, ?line)
 
   sub main()
@@ -184,7 +184,7 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
       for v in values
         for w in [v, -v, -v - 1]
           !line.clear()
-          !line.add(base, " ", text.format_int(w, base: base), " ", text.format_int(w, base: base, upper: true))
+          !line.append(base, " ", text.format_int(w, base: base), " ", text.format_int(w, base: base, upper: true))
           take(!d, ?line)
       while values.len > 0 and q > 1
         q /= base

@@ -93,7 +93,7 @@ test "a type parameter bounded by Clone clones", '''
   o: String? = String("o")
   w = Wrap(v: String("w"), n: 1)
   t = dup(?s)
-  !t.add("c")
+  !t.append("c")
   xs = List[Int]()
   !xs.push(5)
   print(dup(?s), cap(?s), opt(?o), own(2), loose(?w))
@@ -250,7 +250,7 @@ test "a clone ends a view before the call writes what it views", "2 60"
             oldest = e
             touched = e.value.touched
         o = oldest ?? break
-        entry = !@entries.take(+o.key) ?? break
+        entry = !@entries.remove(+o.key) ?? break
         @bytes -= entry.bytes
 
   c = Cache(entries: Map[String, Entry](), bytes: 0)

@@ -821,7 +821,7 @@ pub fn checkStringNew(self: *Checker, call: Sexp, args: []const Sexp) Error!Type
 }
 
 /// `!t.append(a, b, ...)`, which appends each value as `print` writes
-/// it, and `!t.clear()`, on a String self written `!t`, recorded
+/// it, `!t.truncate(n)`, and `!t.clear()`, on a String self written `!t`, recorded
 /// on the callee. Null when self is no String or the method
 /// none of these.
 pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
@@ -866,12 +866,12 @@ pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, metho
             try self.err(pos, "`push` takes one byte, a `U8`; got {d} arguments", .{args.len});
             try CallCheck.synthArgs(self, args);
         } else try ViewCheck.checkExpr(self, args[0], try ViewCheck.byteType(self)),
-        // Room for `n` more bytes.
-        .reserve => if (args.len == 1 and args[0].isKind(.kwarg)) {
-            try self.errAt(args[0], "`reserve` takes its count by position, not by name: `!t.reserve({s})`", .{CallCheck.sourceText(self, ir.Kwarg.value(args[0]))});
+        // Room for `n` more bytes, or the first `n` bytes kept.
+        .reserve, .truncate => if (args.len == 1 and args[0].isKind(.kwarg)) {
+            try self.errAt(args[0], "`{s}` takes its count by position, not by name: `!t.{s}({s})`", .{ method, method, CallCheck.sourceText(self, ir.Kwarg.value(args[0])) });
             try CallCheck.synthArgs(self, args);
         } else if (args.len != 1) {
-            try self.err(pos, "`reserve` takes one argument, the number of bytes to make room for; got {d} arguments", .{args.len});
+            try self.err(pos, "`{s}` takes one argument, the number of bytes {s}; got {d} arguments", .{ method, if (op == .reserve) "to make room for" else "to keep", args.len });
             try CallCheck.synthArgs(self, args);
         } else try ViewCheck.checkExpr(self, args[0], self.t().int_id),
         else => if (args.len > 0) {
@@ -5276,7 +5276,12 @@ pub fn spelledWait(self: *Checker, obj: Sexp, obj_ty: TypeId, method: []const u8
 pub fn cellListCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, elem: TypeId, pos: u32, args: []const Sexp) Error!?TypeId {
     const method = self.text(ir.Member.name(callee));
     const Member = enum { push, pop, truncate, clear, get };
-    const member = std.meta.stringToEnum(Member, method) orelse return null;
+    // 0.6's `keep` is `truncate`, read as it.
+    const member = std.meta.stringToEnum(Member, method) orelse if (std.mem.eql(u8, method, "keep")) member: {
+        const row = comptime fixits.byId("List.keep");
+        try self.errFixed(pos, row, "no method `keep` on type `{s}`{s}", .{ try self.tyName(obj_ty), row.says });
+        break :member Member.truncate;
+    } else return null;
     if (member == .get and args.len == 0) return null;
     try self.ctx.record(.builtin_calls, callee, switch (member) {
         .push => .list_push,

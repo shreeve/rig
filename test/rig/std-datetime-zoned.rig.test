@@ -348,8 +348,8 @@ test "text round trips: String(z), then parse, gives the instant and the zone", 
   for s in ["2026-11-17T08:07:03.512094-07:00[America/Denver]", "2026-11-01T01:30:00-07:00[America/Denver]", "-000001-06-30T23:59:59.999999999+05:30[+05:30]", "9999-12-30T22:00:00.999999999+00:00[UTC]"]
     z = datetime.ZonedDateTime.parse(s)!
     back = datetime.ZonedDateTime.parse(String(z))!
-    !line.add(" ") if line.len > 0
-    !line.add(`{back == z and back.zone() == z.zone() and String(back) == s}`)
+    !line.append(" ") if line.len > 0
+    !line.append(`{back == z and back.zone() == z.zone() and String(back) == s}`)
   print(line)
 
 test "add fails at each end of the range", '''
@@ -394,10 +394,10 @@ test "round, floor, start_of_day, with and in_zone fail at each end of the range
     last = datetime.Timestamp.max().in_zone(utc)
     first = datetime.Timestamp.min().in_zone(utc)
     line = String()
-    last.round(seconds: 1) catch |e| !line.add(`{e} `)
-    first.floor(hours: 1) catch |e| !line.add(`{e} `)
-    last.round(days: 1) catch |e| !line.add(`{e} `)
-    first.start_of_day() catch |e| !line.add(`{e}`)
+    last.round(seconds: 1) catch |e| !line.append(`{e} `)
+    first.floor(hours: 1) catch |e| !line.append(`{e} `)
+    last.round(days: 1) catch |e| !line.append(`{e} `)
+    first.start_of_day() catch |e| !line.append(`{e}`)
     print(line)
     first.with(hour: 0) catch |e| print(e)
     last.with(hour: 23) catch |e| print(e)

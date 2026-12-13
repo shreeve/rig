@@ -918,7 +918,7 @@ test "as read write view value", release: true, '''
     print(t.len, t[1..])
   if !o as w
     w.n = 9
-    !w.t.add("!")
+    !w.t.append("!")
   print(p.t, p.n)
 
 fail "as temp header cell copy", "14:6: a value of `Counter` holds a Cell, so it lives only behind a shared handle"
@@ -3322,7 +3322,7 @@ test "clone reads operand", '''
   w = +(t if c else u)
   print(w, (+(u if c else t)).len)
   p = +String("made")
-  !p.add("!")
+  !p.append("!")
   print(p, t, u)
 
 test "clone shared field", '''
@@ -3814,7 +3814,7 @@ test "copies clone capture", '''
   print(f(), v.len)
   t = String("hi")
   g = |+t| t.len
-  !t.add("!")
+  !t.append("!")
   print(g(), t)
   r = ?t
   k = |+r| r.len
@@ -3956,7 +3956,7 @@ test "copies fill read views", '''
   !a.fill(?m)
   print(a[0], a[2])
   b = [?n, ?n]
-  !a[..2].copy(?b[..])
+  !a[..2].copy_from(?b[..])
   print(a)
   n = 5
   m = 6
@@ -3964,7 +3964,7 @@ test "copies fill read views", '''
   t = String("abc")
   s = [2 of ?t[..2]]
   print(s[1])
-  !t.add("d")
+  !t.append("d")
   print(t)
   k = 4
   print(twice(?k)[1])
@@ -3973,7 +3973,7 @@ test "copies fill read views", '''
   r = 3
   c = [?p, ?p]
   d = [?q, ?q]
-  !c.copy(?d[..])
+  !c.copy_from(?d[..])
   d[0] = ?r
   print(c, d)
 
@@ -7210,7 +7210,7 @@ test "list filled views end", '''
   !rs.resize(2, ?a[..2])
   !rs.resize(1, ?a[1..])
   print(vs, rs)
-  !s.add("d")
+  !s.append("d")
   a[0] = 5
   print(s, a)
 
@@ -8258,11 +8258,11 @@ test "operand read order", '''
 
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("ab")
+      !t.append("ab")
     String("x")
 
   fun growi(t: !String) -> Int
-    !t.add("ab")
+    !t.append("ab")
     t.len
 
   fun look(p: ?P) -> Int
@@ -9579,7 +9579,7 @@ test "repoint releases old view", '''
       w = !b
     else
       w = !a
-    !w.add("x")
+    !w.append("x")
   print(a, b)
   v: List[String] = List()
   !v.push(String("p"))
@@ -9588,7 +9588,7 @@ test "repoint releases old view", '''
   u = !m
   for i in 0..v.len
     u = !v[i]
-    !u.add("!")
+    !u.append("!")
   print(v, m)
   c = String("c")
   d = String("d")
@@ -9597,7 +9597,7 @@ test "repoint releases old view", '''
   z = match k
     1 => !c
     _ => !d
-  !z.add("!")
+  !z.append("!")
   print(c, d)
 
 fail "repointed view outlived", "`n` is dropped here, at the end of its scope, while a read view of it is still in use", "14:10: a read view of `n` is made here", "`o` is dropped here, at the end of its scope, while a write view of it is still in use", "15:8: a write view of `o` is made here"
@@ -10613,7 +10613,7 @@ test "string view iterators", '''
   print((!more).next() ?? "?", (!more).next() ?? "?", (!more).next() ?? "?", (!more).next() ?? "done")
   c = cut(?t, "\n") ?? Cut(before: "", after: "")
   print(c.before.len, c.after)
-  !t.add("!")
+  !t.append("!")
   s = view(!t)
   print(t.len, s.len, s[..3])
 

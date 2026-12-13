@@ -140,7 +140,7 @@ sub bump(v: !Simd[U8, 4])
 sub main()
   s = String("abcd")
   v = ?s.read[Simd[U8, 4]](0)
-  !s.add("e")
+  !s.append("e")
   bump(!v)
   w = v.with(0, 0)
   print(v, w, s)
@@ -1563,7 +1563,7 @@ fun or_none(s: (?String)?) -> ?String
 sub main()
   t = String("  hi  ")
   print(?t.trim(), or_none(?t).len)
-  !t.add("!")
+  !t.append("!")
   print(t)
 ```
 
@@ -2261,7 +2261,7 @@ sub main()
   !m.put(String("a"), 1)
   it = ?m.items()
   e = !it.next() ?? return
-  n = !m.take(+e.key) ?? 0
+  n = !m.remove(+e.key) ?? 0
   print(n, m.len)
 ```
 
