@@ -2613,7 +2613,7 @@ fail "bare error sets are their modules'", "3:4: use of unbound type `FileError`
   print(e, n, j)
 
 test "error sets by their module", '''
-  file.Error.not_found(path: "x") true
+  file.Error.not_found(path: "no-such-dir/x") true
   net.Error.invalid(address: "y")
   json.Error.eof(at: 1, line: 1, column: 2)
 '''
@@ -2622,7 +2622,7 @@ test "error sets by their module", '''
 
   # An error prints as a program names it: its module's `Error`, then
   # the member and its fields.
-  _ = file.read("x") catch |e|
+  _ = file.read("no-such-dir/x") catch |e|
     print(e, file.reason(e).len > 0)
     none
   sub show(s: ?String)

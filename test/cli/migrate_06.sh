@@ -593,8 +593,12 @@ expect_has "$(cat r3/own.rig)" "print(FileError.gone, Light.Stop)" "a program's 
 expect_eq "$(cat r3/kept.rig)" "$(cat want-r3-kept)" "a call whose last line is kept"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, a function, or a type of its own" "an error set named target"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`use std.file\`, and this program gives \`file\` to a local, a constant, a parameter, a function, or a type of its own" "an object named file"
-(cd r3 && "$RIG" run errs.rig) >run-errs.txt 2>&1 || fail "r3/errs.rig: $(cat run-errs.txt)"
-expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused(address: \"a\") none -1 true Job.late FileError" "the migrated error sets program"
+# Every name the program gives resolves: what it is told since 0.7 is
+# that std makes std's errors, which are open (`error.open_made`), at
+# each of its four.
+(cd r3 && "$RIG" check errs.rig) >run-errs.txt 2>&1 && fail "r3/errs.rig makes std's errors and checks"
+expect_eq "$(grep -c "error: .* is made by std" run-errs.txt)" "4" "the migrated error sets program: $(cat run-errs.txt)"
+expect_eq "$(grep -c "error: " run-errs.txt)" "4" "the migrated error sets program, no other error: $(cat run-errs.txt)"
 again3=$(python3 "$M" r3 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again3" "0 files would change" "a second run over round three changes nothing"
 

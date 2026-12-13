@@ -45,6 +45,11 @@ expect_has "$out" '0 passed, 0 failed' "a module under a directory"
 out=$(RIG_STD="$PWD/lib" rig test std.terminal 2>&1); expect_rc $? 0 "rig test std.terminal: $out"
 expect_has "$out" ' 0 failed' "std.terminal's count"
 
+# std.file's reasons, one for each member: only std makes std.file's
+# errors, which are open.
+out=$(RIG_STD="$PWD/lib" rig test std.file 2>&1); expect_rc $? 0 "rig test std.file: $out"
+expect_has "$out" 'ok    test "each error'"'"'s reason is the system'"'"'s text"' "std.file's reasons"
+
 # The embedded library, with no RIG_STD.
 out=$(rig test std.utf8 2>&1); expect_rc $? 0 "rig test std.utf8, embedded: $out"
 expect_has "$out" '0 passed, 0 failed' "the embedded std.utf8"
