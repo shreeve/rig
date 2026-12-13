@@ -2783,7 +2783,8 @@ fn firstHigh(s: []const u8) ?usize {
     var i: usize = 0;
     while (i + 16 <= s.len) : (i += 16) {
         const v: V = s[i..][0..16].*;
-        if (@reduce(.Or, v >= @as(V, @splat(0x80)))) break;
+        const high: u16 = @bitCast(v >= @as(V, @splat(0x80)));
+        if (high != 0) return i + @ctz(high);
     }
     while (i < s.len) : (i += 1) if (s[i] >= 0x80) return i;
     return null;
@@ -7684,6 +7685,16 @@ test "a hidden character is found in text and comments; a joiner between visible
     // blanks, at a joiner, at the end when there is none.
     try std.testing.expectEqual(@as(u32, 10), nextMark("a\u{2014}b\u{a0}c\u{e9}\u{fe0f}", 0));
     try std.testing.expectEqual(@as(u32, 5), nextMark("a\u{2014}b", 0));
+}
+
+test "a code point's hidden kind is its range's, by every shortcut" {
+    var c: u21 = 0x80;
+    while (c <= 0x10FFFF) : (c += 1) {
+        const want: hidden_tables.Kind = for (hidden_tables.ranges) |r| {
+            if (c >= r.first and c <= r.last) break r.kind;
+        } else .visible;
+        try std.testing.expectEqual(want, hidden_tables.kind(c));
+    }
 }
 
 test "keywords are reserved; `new` only at statement start" {

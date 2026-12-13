@@ -68,8 +68,38 @@ pub const ranges = [_]Range{
     .{ .first = 0xE01F0, .last = 0xE0FFF, .kind = .hidden },
 };
 
-/// The kind of code point `c`.
+/// The kind of code point `c`: a code point of the BMP in a block of 64
+/// that no range touches is visible at once, and General Punctuation,
+/// where a dash or a quote is, is read from its own table.
 pub fn kind(c: u21) Kind {
+    if (c < 0x10000) {
+        if (c >= 0x2000 and c < 0x2070) return punctuation[c - 0x2000];
+        if (!touched[c >> 6]) return .visible;
+    }
+    return search(c);
+}
+
+/// The blocks of 64 code points of the BMP that some range touches.
+const touched = blk: {
+    var set: [1024]bool = @splat(false);
+    for (ranges) |r| {
+        if (r.first >= 0x10000) continue;
+        var b: usize = r.first >> 6;
+        while (b <= @min(r.last, 0xFFFF) >> 6) : (b += 1) set[b] = true;
+    }
+    break :blk set;
+};
+
+/// The kinds of U+2000 to U+206F, General Punctuation.
+const punctuation = blk: {
+    @setEvalBranchQuota(100_000);
+    var out: [0x70]Kind = undefined;
+    for (&out, 0..) |*k, i| k.* = search(0x2000 + i);
+    break :blk out;
+};
+
+/// The kind of code point `c`, by a binary search of `ranges`.
+fn search(c: u21) Kind {
     var lo: usize = 0;
     var hi: usize = ranges.len;
     while (lo < hi) {
