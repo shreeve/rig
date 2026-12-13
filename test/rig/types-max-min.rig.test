@@ -239,7 +239,7 @@ fail "max of views keeps them", "cannot change `s` while a read view of it is st
   t = String("fig")
   v = ?s
   r = max(v, ?t)
-  !s.push("x")
+  !s.add("x")
   print(r)
 
 fail "max offers no brackets", "cannot infer `T` for `max` from its arguments or the type expected of its result; give an argument a type"

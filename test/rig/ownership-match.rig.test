@@ -2316,7 +2316,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
     e = E.a(String("hello"))
     match !e
       .a(t) =>
-        for c in ?t[..]
+        for c in ?t[..].runes()
           !t.add("x")
           print(c)
       .b => pass

@@ -222,7 +222,7 @@ fail "apis object box keeps a view until its drop", "cannot change `t` while a r
   t = String("hi")
   b: ^{Shape} = ^Note(text: ?t)
   print(b.area())
-  !t.push("x")
+  !t.add("x")
   print(t)
 
 test "apis object box a plain box's view ends at its last use", '''

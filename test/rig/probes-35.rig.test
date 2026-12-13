@@ -241,7 +241,7 @@ test "review-syntax-b-2-f05 writeview print ok", '''
 
 fail "review-syntax-b-2-g01 for bytes writeview add", "cannot change `w` while a read view of it is still in use"
   sub f(w: !String)
-    for b in w
+    for b in w.runes()
       if b == 104
         for _ in 0..50
           !w.add("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
@@ -265,7 +265,7 @@ fail "review-syntax-b-2-g02 for vec writeview push", "cannot change `w` while a 
 
 fail "review-syntax-b-2-g03 for bytes box writeview", "cannot reassign `w` while a read view of it is still in use"
   sub f(w: !^String)
-    for b in w
+    for b in w.runes()
       if b == 104
         w = ^String("x")
       print(b)

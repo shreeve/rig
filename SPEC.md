@@ -5159,7 +5159,7 @@ sub main()
   t = String("hi")
   b: ^{Shape} = ^Note(text: ?t)
   print(b.area())
-  !t.push("!")
+  !t.add("!")
 ```
 
 ```error
