@@ -1134,7 +1134,7 @@ test "syntax-review-ux-rs2", '''
         !out.push(x)
     out
 
-  fun fold[T, A: Copy](xs: ?List[T], init: A, f: ?fun(A, ?T) -> A) -> A
+  fun fold[T, A: Copy + Owned](xs: ?List[T], init: A, f: ?fun(A, ?T) -> A) -> A
     acc = init
     for x in xs
       acc = f(acc, ?x)

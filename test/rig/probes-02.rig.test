@@ -67,7 +67,7 @@ test "R15-p-k1", '''
   sub fillall[T: Copy](s: ![]T, v: T)
     !s.fill(v)
 
-  sub cp[T: Copy](d: ![]T, s: []T)
+  sub cp[T: Copy + Owned](d: ![]T, s: []T)
     !d.copy(s)
 
   a = [1, 2, 3, 4]

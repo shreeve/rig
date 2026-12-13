@@ -314,11 +314,11 @@ sub t{i}()
 
 
 def tparam(n, i):
-    return f"""obj GT{i}[{n}: Copy]
+    return f"""obj GT{i}[{n}]
   x: {n}
 
-  fun first(?@) -> {n}
-    @x
+  fun first(?@) -> ?{n}
+    ?@x
 
 enum HT{i}[{n}]
   one(v: {n})

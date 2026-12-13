@@ -561,7 +561,7 @@ fail "the parameter's set into a declared set", "`f` may fail with `E`, which `B
 
   print(0)
 
-fail "a generic body takes a T's failure through a bound", "14:13: `fun or_zero[T]` calls `get` on a `T`, which a generic does through a bound: declare an API with `get`, and bound `T` by it", errors: 1
+fail "a generic body takes a T's failure through a bound", "13:13: `fun or_zero[T]` calls `get` on a `T`, which a generic does through a bound: declare an API with `get`, and bound `T` by it", errors: 1
   # A method of a `T`, and the set it fails with, is an API's: a body
   # calls none that no bound names.
   error Bad

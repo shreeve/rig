@@ -778,7 +778,7 @@ test "builtin needs routes", '''
   bx = ^List.filled(2, 3)
   print(bx.get(1))
 
-fail "builtin needs routes is rejected", "22:7: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`", "23:18: `Cell.get` returns a copy of the value, and a `String` owns what it must release", "26:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share", "27:10: `List.get` would copy an element out of a `List` of `String`", "28:11: `List.get` would copy an element out of a `List` of `String`", "30:8: `List.get` would copy an element out of a `List` of `String`", "31:5: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "32:14: `resize` copies its value into every element it adds, and a `String` owns a resource", "33:10: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "34:18: `List.filled` copies its value into every element, and a `String` owns a resource", "35:7: `first[String]` cannot use `T = String`: the generic body copies an element out of a List", "35:19: `peek[String]` cannot use `T = String`: the generic body copies out with `Cell.get` a value", "35:29: `look[String]` cannot use `T = String`: the generic body copies out with `Cell.get` a value", "36:1: `grow[String]` cannot use `T = String`: the generic body copies into every element `resize` adds a value", errors: 14
+fail "builtin needs routes is rejected", "22:7: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value", "23:18: `Cell.get` returns a copy of the value, and a `String` owns what it must release, so it can't be copied; write `(!cell).swap(<new)`, which puts `new` in and hands back the old value", "26:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "27:10: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "28:11: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "30:8: `List.get` would copy an element out of a `List` of `String`, which a copy cannot share; read it in place with `v[i]`, or make a view of it with `?v[i]`", "31:5: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "32:14: `resize` copies its value into every element it adds, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for xs.len..n` with `!xs.push(+x)`); `!xs.keep(n)` shrinks any List", "33:10: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "34:18: `List.filled` copies its value into every element, and a `String` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for 0..n` with `!xs.push(+x)`)", "35:7: `first[String]` cannot use `T = String`: `String` cannot be copied", "35:19: `peek[String]` cannot use `T = String`: `String` cannot be copied", "35:29: `look[String]` cannot use `T = String`: `String` cannot be copied", "36:1: `grow[String]` cannot use `T = String`: `String` cannot be copied", errors: 14
   # A built-in method that copies a `T` declares that `T` must copy, and
   # every call meets it, as `xs.m(...)` and as `Type.m(xs, ...)` through
   # the type, and in a generic body for each instance: `Cell.get` and
@@ -865,7 +865,7 @@ test "bytes generic", "[4, 3, 2, 1, 254, 255, 0, 0] 1027 true"
   put(!buf[4..], I16(-2))
   print(buf, get[U16](?buf[..]), get[F32](?buf[..]) > 0.0)
 
-fail "bytes generic non numeric", "7:7: `get[Bool]` cannot use `T = Bool`: the generic body applies `read` to a `T` in bytes, which takes an integer or float type"
+fail "bytes generic non numeric", "7:7: `get[Bool]` cannot use `T = Bool`: `Bool` is no number"
   # A type parameter read from bytes must be a number in every instance.
 
   fun get[T: Num](b: []U8) -> T
@@ -1517,7 +1517,7 @@ test "coalesce view value", '''
   print(nm.get("a") ?? 9, nm.get("b") ?? 9, nm.get("c") ?? 9, (nm.get("a") ?? 9) ?? 1)
   print(m.get("x") ?? m.get("a") ?? 2)
 
-fail "coalesce view value generic", "8:3: `m.get(k) ?? d` would copy out the `T` that `m.get(k)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and `T` may not copy in every instance: make the fallback a view, so the result is one: `m.get(k) ?? ?d`", "12:5: only a value that copies is copied out of a view, and `T` may not copy in every instance", "21:3: `T` may not copy in every instance", errors: 3
+fail "coalesce view value generic", "8:3: `m.get(k) ?? d` would copy out the `T` that `m.get(k)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and `T` may not copy in every instance: make the fallback a view, so the result is one: `m.get(k) ?? ?d`", "10:13: `fun lookup2[T]` copies a `T`: write `[T: Copy]`", "21:3: `head(v) ?? d` would copy out the `T` that `head(v)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and `T` may not copy in every instance: make the fallback a view, so the result is one: `head(v) ?? ?d`", errors: 3
   # In a generic body, `m.get(k) ?? d` with `d: T` would copy out the `T`
   # the view reaches, and a `T` may not copy in every instance, so it is
   # rejected, as the copy out `if m.get(k) as v` then `v` else `d` is,
@@ -1527,7 +1527,7 @@ fail "coalesce view value generic", "8:3: `m.get(k) ?? d` would copy out the `T`
   fun lookup[T](m: ?Map[String, T], k: ?String, d: T) -> T
     m.get(k) ?? d
 
-  fun lookup2[T: Copy](m: ?Map[String, T], k: ?String, d: T) -> T
+  fun lookup2[T](m: ?Map[String, T], k: ?String, d: T) -> T
     if m.get(k) as v
       v
     else
@@ -5387,7 +5387,7 @@ test "int128", '''
   !v.push(170141183460469231731687303715884105727)
   print(v.len, v[1] > v[0], [U128(1), 2, 3])
 
-fail "integer operator on float literals", "11:7: `half[Float]` cannot use `T = Float`: the generic body applies `+%` to `T`", "12:10: operator `+%` is for integers, and its literal operands here take the type `Float`", "13:12: operator `*%` is for integers", "14:12: operator `-%` is for integers", "16:10: operator `<<` is for integers"
+fail "integer operator on float literals", "12:10: operator `+%` is for integers, and its literal operands here take the type `Float`", "13:12: operator `*%` is for integers, and its literal operands here take the type `Float`", "14:12: operator `-%` is for integers, and its literal operands here take the type `Float`", "16:10: operator `<<` is for integers, and its literal operands here take the type `Float`", "11:7: `half[Float]` cannot use `T = Float`: `Float` is no integer"
   # Wrapping, bitwise, and shift operators are for integers. Literal
   # operands take their type from the context, so where that type is a
   # float, or a type parameter a float instantiates, they cannot use one.
@@ -7201,7 +7201,7 @@ test "print a generic that prints itself", "G G"
   y: G[^{Shape}] = G(b: ^Sq(s: 2))
   print(x, y)
 
-fail "print byte slice generic", "9:1: `show[[]U8]` cannot use `T = []U8`: the generic body prints a value that holds a `T`, and a `[]U8` would print as text, like a `?String`", "10:6: cannot warn a `[]U8`: it would warn as text, like a `?String`; warn the bytes one by one", "11:14: cannot print a `[]U8`: it would print as text, like a `?String`; print the bytes one by one", errors: 3
+fail "print byte slice generic", "10:6: cannot warn a `[]U8`: it would warn as text, like a `?String`; warn the bytes one by one", "11:14: cannot print a `[]U8`: it would print as text, like a `?String`; print the bytes one by one", "9:1: `show[[]U8]` cannot use `T = []U8`: `[]U8` cannot be printed", errors: 3
   # Printability is a fact of each type, checked for each instance of a
   # generic body: a `T` that is `[]U8` would print as text. `warn` and
   # `panic` print as `print` does.
@@ -7214,7 +7214,7 @@ fail "print byte slice generic", "9:1: `show[[]U8]` cannot use `T = []U8`: the g
   warn(?a[0..3])
   panic("bad", ?a[0..2])
 
-fail "print byte slice generic element", "13:1: `each[[]U8]` cannot use `T = []U8`: the generic body prints a value that holds a `T`", "14:1: `all[[]U8]` cannot use `T = []U8`: the generic body prints a value that holds a `T`", errors: 2
+fail "print byte slice generic element", "13:1: `each[[]U8]` cannot use `T = []U8`: `[]U8` cannot be printed", "14:1: `all[[]U8]` cannot use `T = []U8`: `[]U8` cannot be printed", errors: 2
   # A generic body prints the `T`s a slice or a `List` of them holds, so
   # an instance whose `T` is `[]U8` is rejected as a direct one is.
   sub each[T: Print](xs: []T)

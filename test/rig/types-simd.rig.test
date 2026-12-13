@@ -237,7 +237,7 @@ test "simd construct", '''
   g: Simd[U64, 2] = Simd[U64, 2].splat(18446744073709551615)
   print(g)
 
-fail "simd equality", "12:7: `==` is not defined for `L`: field `v` is a `Simd[U8, 4]`, whose `==` compares lane by lane; compare the fields and reduce the mask: `(x.v == y.v).all()`", "14:7: `==` is not defined for `Simd[U8, 4]?`: `Simd[U8, 4]` holds a vector, whose `==` compares lane by lane", "17:7: `==` is not defined for `[2]Simd[U8, 4]`: `Simd[U8, 4]` holds a vector, whose `==` compares lane by lane", "15:7: `same[Simd[U8, 4]]` cannot use `T = Simd[U8, 4]`: the generic body applies `==` to `T`, which `Simd[U8, 4]` does not support: `Simd[U8, 4]` holds a vector, whose `==` compares lane by lane", errors: 4
+fail "simd equality", "12:7: `==` is not defined for `L`: field `v` is a `Simd[U8, 4]`, whose `==` compares lane by lane; compare the fields and reduce the mask: `(x.v == y.v).all()`", "14:7: `==` is not defined for `Simd[U8, 4]?`: `Simd[U8, 4]` holds a vector, whose `==` compares lane by lane", "17:7: `==` is not defined for `[2]Simd[U8, 4]`: `Simd[U8, 4]` holds a vector, whose `==` compares lane by lane", "15:7: `same[Simd[U8, 4]]` cannot use `T = Simd[U8, 4]`: `Simd[U8, 4]` cannot be compared with `==`", errors: 4
   # A vector's `==` is lane by lane and gives a mask, so a value that holds
   # a vector has no `==`, and neither has a generic `T` that is one.
 

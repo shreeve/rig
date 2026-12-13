@@ -623,7 +623,7 @@ fail "seam3-review1-e12 gen vec cell string base", "`keep[?String]` cannot use `
   old = (!c).swap(List())
   print(old[0])
 
-fail "seam3-review1-e13 gen vec closure string base", "`mk[?String]` cannot use `T = ?String`: the generic body stores a `T` in an owned closure, which holds no view, and a `?String` may view a String (a `Static` holds no view)"
+fail "seam3-review1-e13 gen vec closure string base", "8:5: `mk[?String]` cannot use `T = ?String`: `?String` may hold a view"
   fun mk[T: Copy + Owned + Print](x: T) -> *sub()
     xs: List[T] = List()
     !xs.push(x)
@@ -635,7 +635,7 @@ fail "seam3-review1-e13 gen vec closure string base", "`mk[?String]` cannot use 
   <t
   f()
 
-fail "seam3-review1-e15 gen shared closure box owner", "`mk[?^String]` cannot use `T = ?^String`: the generic body stores a `T` in an owned closure, which holds no view, and a view keeps what it views read-only"
+fail "seam3-review1-e15 gen shared closure box owner", "9:5: `mk[?^String]` cannot use `T = ?^String`: `?^String` may hold a view"
   obj Hold[T]
     v: T
 
@@ -648,7 +648,7 @@ fail "seam3-review1-e15 gen shared closure box owner", "`mk[?^String]` cannot us
   <b
   f()
 
-fail "seam3-review1-e16 gen weak closure", "`mk[?^String]` cannot use `T = ?^String`: the generic body stores a `T` in an owned closure, which holds no view, and a view keeps what it views read-only"
+fail "seam3-review1-e16 gen weak closure", "10:5: `mk[?^String]` cannot use `T = ?^String`: `?^String` may hold a view"
   obj Hold[T]
     v: T
 

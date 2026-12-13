@@ -1396,7 +1396,13 @@ pub fn instantiate(self: *Checker, gref: SymbolRef, args: []const TypeId, pos: u
             // as a written one is (`resolve`'s `instance_stacking`).
             try sema.checkInstanceStacked(self.ctx, ty, pos);
         }
-    } else try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos);
+    } else {
+        // Made in a generic body at its type parameters: each instance of
+        // the body makes this one, which meets its bounds by the body's
+        // (as `resolve` checks a spelled one).
+        if (sema.symbolAt(self.ctx, gref).type_params != null) _ = try sema.checkBounds(self.ctx, sema.paramRefs(self.ctx, gref), self.ctx.types.get(ty).parameterized_nominal.args, pos, .{ .type = ty });
+        try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos);
+    }
     return ty;
 }
 

@@ -528,7 +528,7 @@ test "saturating", release: true, '''
     d +|= 127
     print(d)
 
-fail "saturating operands", "12:7: operator `+|` requires integer operands; got `Float`", "12:17: operator `-|` requires integer operands; got `Bool`", "12:25: operator `+|` operands have different types `U8` and `I8`", "13:1: `+|=` requires an integer target; `f` has type `Float`", "14:1: `-|=` requires an integer target; `f` has type `Float`", "15:17: `twice[Float]` cannot use `T = Float`: the generic body applies `+|` to `T`, which `Float` does not support", "16:12: integer value `256` does not fit in `U8` (0..255)", errors: 7
+fail "saturating operands", "12:7: operator `+|` requires integer operands; got `Float`", "12:17: operator `-|` requires integer operands; got `Bool`", "12:25: operator `+|` operands have different types `U8` and `I8`", "13:1: `+|=` requires an integer target; `f` has type `Float`", "14:1: `-|=` requires an integer target; `f` has type `Float`", "16:12: integer value `256` does not fit in `U8` (0..255)", "15:17: `twice[Float]` cannot use `T = Float`: `Float` is no integer", errors: 7
   # `+|` and `-|` saturate integers: a float, a Bool, or two integer types
   # are rejected, as for the wrapping forms, and so is a generic body's `T`
   # that is no integer.
@@ -1530,7 +1530,7 @@ fail "string plus int", "4:5: operator `+` requires numeric operands; got `Stati
   t = s + 1
   print(t)
 
-fail "string push generic", "7:1: `put[Float]` cannot use `T = Float`: the generic body applies `push` to `T`, which `Float` does not support"
+fail "string push generic", "7:1: `put[Float]` cannot use `T = Float`: `Float` is no integer"
   # A type parameter given to `push[T, e]` must be an integer in every instance.
 
   sub put[T: Integer](t: !String, v: T)

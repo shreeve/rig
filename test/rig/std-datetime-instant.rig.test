@@ -187,7 +187,7 @@ fail "round has options, so it is not a value", "1:24: `std.datetime.Timestamp.r
   f = datetime.Timestamp.round
   g = datetime.Timestamp.floor
 
-fail "a generic body cannot round an instant", "3:7: `nearest[datetime.Timestamp]` cannot use `T = datetime.Timestamp`: the generic body calls `x.round(k, k, k, k, k, k)`, and `datetime.Timestamp.round` has options, given by name, which a call in a generic body cannot give; call it where its type is written, or pass a closure that does", errors: 1
+fail "a generic body cannot round an instant", "1:13: `fun nearest[T]` calls `round` on a `T`, which a generic does through a bound: declare an API with `round`, and bound `T` by it", errors: 1
   fun nearest[T](x: T, k: Int?) -> T
     x.round(k, k, k, k, k, k)
   print(nearest(datetime.Timestamp.from_unix_s(0), 1))

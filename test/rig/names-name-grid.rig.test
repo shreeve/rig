@@ -1056,11 +1056,11 @@ fail "name grid error panic", ""
     t0()
 
 fail "name grid tparam addrspace", "a type parameter starts with a capital letter"
-  obj GT0[addrspace: Copy]
+  obj GT0[addrspace]
     x: addrspace
 
-    fun first(?@) -> addrspace
-      @x
+    fun first(?@) -> ?addrspace
+      ?@x
 
   enum HT0[addrspace]
     one(v: addrspace)
@@ -1084,11 +1084,11 @@ fail "name grid tparam addrspace", "a type parameter starts with a capital lette
     t0()
 
 fail "name grid tparam align", "a type parameter starts with a capital letter"
-  obj GT0[align: Copy]
+  obj GT0[align]
     x: align
 
-    fun first(?@) -> align
-      @x
+    fun first(?@) -> ?align
+      ?@x
 
   enum HT0[align]
     one(v: align)
@@ -1112,11 +1112,11 @@ fail "name grid tparam align", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam allowzero", "a type parameter starts with a capital letter"
-  obj GT0[allowzero: Copy]
+  obj GT0[allowzero]
     x: allowzero
 
-    fun first(?@) -> allowzero
-      @x
+    fun first(?@) -> ?allowzero
+      ?@x
 
   enum HT0[allowzero]
     one(v: allowzero)
@@ -1140,11 +1140,11 @@ fail "name grid tparam allowzero", "a type parameter starts with a capital lette
     t0()
 
 fail "name grid tparam anyframe", "a type parameter starts with a capital letter"
-  obj GT0[anyframe: Copy]
+  obj GT0[anyframe]
     x: anyframe
 
-    fun first(?@) -> anyframe
-      @x
+    fun first(?@) -> ?anyframe
+      ?@x
 
   enum HT0[anyframe]
     one(v: anyframe)
@@ -1168,11 +1168,11 @@ fail "name grid tparam anyframe", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam anytype", "a type parameter starts with a capital letter"
-  obj GT0[anytype: Copy]
+  obj GT0[anytype]
     x: anytype
 
-    fun first(?@) -> anytype
-      @x
+    fun first(?@) -> ?anytype
+      ?@x
 
   enum HT0[anytype]
     one(v: anytype)
@@ -1196,11 +1196,11 @@ fail "name grid tparam anytype", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam asm", "a type parameter starts with a capital letter"
-  obj GT0[asm: Copy]
+  obj GT0[asm]
     x: asm
 
-    fun first(?@) -> asm
-      @x
+    fun first(?@) -> ?asm
+      ?@x
 
   enum HT0[asm]
     one(v: asm)
@@ -1224,11 +1224,11 @@ fail "name grid tparam asm", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam callconv", "a type parameter starts with a capital letter"
-  obj GT0[callconv: Copy]
+  obj GT0[callconv]
     x: callconv
 
-    fun first(?@) -> callconv
-      @x
+    fun first(?@) -> ?callconv
+      ?@x
 
   enum HT0[callconv]
     one(v: callconv)
@@ -1252,11 +1252,11 @@ fail "name grid tparam callconv", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam comptime", "a type parameter starts with a capital letter"
-  obj GT0[comptime: Copy]
+  obj GT0[comptime]
     x: comptime
 
-    fun first(?@) -> comptime
-      @x
+    fun first(?@) -> ?comptime
+      ?@x
 
   enum HT0[comptime]
     one(v: comptime)
@@ -1280,11 +1280,11 @@ fail "name grid tparam comptime", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam export", "a type parameter starts with a capital letter"
-  obj GT0[export: Copy]
+  obj GT0[export]
     x: export
 
-    fun first(?@) -> export
-      @x
+    fun first(?@) -> ?export
+      ?@x
 
   enum HT0[export]
     one(v: export)
@@ -1308,11 +1308,11 @@ fail "name grid tparam export", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam fn", "a type parameter starts with a capital letter"
-  obj GT0[fn: Copy]
+  obj GT0[fn]
     x: fn
 
-    fun first(?@) -> fn
-      @x
+    fun first(?@) -> ?fn
+      ?@x
 
   enum HT0[fn]
     one(v: fn)
@@ -1336,11 +1336,11 @@ fail "name grid tparam fn", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam inline", "a type parameter starts with a capital letter"
-  obj GT0[inline: Copy]
+  obj GT0[inline]
     x: inline
 
-    fun first(?@) -> inline
-      @x
+    fun first(?@) -> ?inline
+      ?@x
 
   enum HT0[inline]
     one(v: inline)
@@ -1364,11 +1364,11 @@ fail "name grid tparam inline", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam linksection", "a type parameter starts with a capital letter"
-  obj GT0[linksection: Copy]
+  obj GT0[linksection]
     x: linksection
 
-    fun first(?@) -> linksection
-      @x
+    fun first(?@) -> ?linksection
+      ?@x
 
   enum HT0[linksection]
     one(v: linksection)
@@ -1392,11 +1392,11 @@ fail "name grid tparam linksection", "a type parameter starts with a capital let
     t0()
 
 fail "name grid tparam noalias", "a type parameter starts with a capital letter"
-  obj GT0[noalias: Copy]
+  obj GT0[noalias]
     x: noalias
 
-    fun first(?@) -> noalias
-      @x
+    fun first(?@) -> ?noalias
+      ?@x
 
   enum HT0[noalias]
     one(v: noalias)
@@ -1420,11 +1420,11 @@ fail "name grid tparam noalias", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam noinline", "a type parameter starts with a capital letter"
-  obj GT0[noinline: Copy]
+  obj GT0[noinline]
     x: noinline
 
-    fun first(?@) -> noinline
-      @x
+    fun first(?@) -> ?noinline
+      ?@x
 
   enum HT0[noinline]
     one(v: noinline)
@@ -1448,11 +1448,11 @@ fail "name grid tparam noinline", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam nosuspend", "a type parameter starts with a capital letter"
-  obj GT0[nosuspend: Copy]
+  obj GT0[nosuspend]
     x: nosuspend
 
-    fun first(?@) -> nosuspend
-      @x
+    fun first(?@) -> ?nosuspend
+      ?@x
 
   enum HT0[nosuspend]
     one(v: nosuspend)
@@ -1476,11 +1476,11 @@ fail "name grid tparam nosuspend", "a type parameter starts with a capital lette
     t0()
 
 fail "name grid tparam opaque", "a type parameter starts with a capital letter"
-  obj GT0[opaque: Copy]
+  obj GT0[opaque]
     x: opaque
 
-    fun first(?@) -> opaque
-      @x
+    fun first(?@) -> ?opaque
+      ?@x
 
   enum HT0[opaque]
     one(v: opaque)
@@ -1504,11 +1504,11 @@ fail "name grid tparam opaque", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam orelse", "a type parameter starts with a capital letter"
-  obj GT0[orelse: Copy]
+  obj GT0[orelse]
     x: orelse
 
-    fun first(?@) -> orelse
-      @x
+    fun first(?@) -> ?orelse
+      ?@x
 
   enum HT0[orelse]
     one(v: orelse)
@@ -1532,11 +1532,11 @@ fail "name grid tparam orelse", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam packed", "a type parameter starts with a capital letter"
-  obj GT0[packed: Copy]
+  obj GT0[packed]
     x: packed
 
-    fun first(?@) -> packed
-      @x
+    fun first(?@) -> ?packed
+      ?@x
 
   enum HT0[packed]
     one(v: packed)
@@ -1560,11 +1560,11 @@ fail "name grid tparam packed", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam resume", "a type parameter starts with a capital letter"
-  obj GT0[resume: Copy]
+  obj GT0[resume]
     x: resume
 
-    fun first(?@) -> resume
-      @x
+    fun first(?@) -> ?resume
+      ?@x
 
   enum HT0[resume]
     one(v: resume)
@@ -1588,11 +1588,11 @@ fail "name grid tparam resume", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam struct", "a type parameter starts with a capital letter"
-  obj GT0[struct: Copy]
+  obj GT0[struct]
     x: struct
 
-    fun first(?@) -> struct
-      @x
+    fun first(?@) -> ?struct
+      ?@x
 
   enum HT0[struct]
     one(v: struct)
@@ -1616,11 +1616,11 @@ fail "name grid tparam struct", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam suspend", "a type parameter starts with a capital letter"
-  obj GT0[suspend: Copy]
+  obj GT0[suspend]
     x: suspend
 
-    fun first(?@) -> suspend
-      @x
+    fun first(?@) -> ?suspend
+      ?@x
 
   enum HT0[suspend]
     one(v: suspend)
@@ -1644,11 +1644,11 @@ fail "name grid tparam suspend", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam switch", "a type parameter starts with a capital letter"
-  obj GT0[switch: Copy]
+  obj GT0[switch]
     x: switch
 
-    fun first(?@) -> switch
-      @x
+    fun first(?@) -> ?switch
+      ?@x
 
   enum HT0[switch]
     one(v: switch)
@@ -1672,11 +1672,11 @@ fail "name grid tparam switch", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam threadlocal", "a type parameter starts with a capital letter"
-  obj GT0[threadlocal: Copy]
+  obj GT0[threadlocal]
     x: threadlocal
 
-    fun first(?@) -> threadlocal
-      @x
+    fun first(?@) -> ?threadlocal
+      ?@x
 
   enum HT0[threadlocal]
     one(v: threadlocal)
@@ -1700,11 +1700,11 @@ fail "name grid tparam threadlocal", "a type parameter starts with a capital let
     t0()
 
 fail "name grid tparam union", "a type parameter starts with a capital letter"
-  obj GT0[union: Copy]
+  obj GT0[union]
     x: union
 
-    fun first(?@) -> union
-      @x
+    fun first(?@) -> ?union
+      ?@x
 
   enum HT0[union]
     one(v: union)
@@ -1728,11 +1728,11 @@ fail "name grid tparam union", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam unreachable", "a type parameter starts with a capital letter"
-  obj GT0[unreachable: Copy]
+  obj GT0[unreachable]
     x: unreachable
 
-    fun first(?@) -> unreachable
-      @x
+    fun first(?@) -> ?unreachable
+      ?@x
 
   enum HT0[unreachable]
     one(v: unreachable)
@@ -1756,11 +1756,11 @@ fail "name grid tparam unreachable", "a type parameter starts with a capital let
     t0()
 
 fail "name grid tparam usingnamespace", "a type parameter starts with a capital letter"
-  obj GT0[usingnamespace: Copy]
+  obj GT0[usingnamespace]
     x: usingnamespace
 
-    fun first(?@) -> usingnamespace
-      @x
+    fun first(?@) -> ?usingnamespace
+      ?@x
 
   enum HT0[usingnamespace]
     one(v: usingnamespace)
@@ -1784,11 +1784,11 @@ fail "name grid tparam usingnamespace", "a type parameter starts with a capital 
     t0()
 
 fail "name grid tparam var", "a type parameter starts with a capital letter"
-  obj GT0[var: Copy]
+  obj GT0[var]
     x: var
 
-    fun first(?@) -> var
-      @x
+    fun first(?@) -> ?var
+      ?@x
 
   enum HT0[var]
     one(v: var)
@@ -1812,11 +1812,11 @@ fail "name grid tparam var", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam volatile", "a type parameter starts with a capital letter"
-  obj GT0[volatile: Copy]
+  obj GT0[volatile]
     x: volatile
 
-    fun first(?@) -> volatile
-      @x
+    fun first(?@) -> ?volatile
+      ?@x
 
   enum HT0[volatile]
     one(v: volatile)
@@ -1840,11 +1840,11 @@ fail "name grid tparam volatile", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam null", "a type parameter starts with a capital letter"
-  obj GT0[null: Copy]
+  obj GT0[null]
     x: null
 
-    fun first(?@) -> null
-      @x
+    fun first(?@) -> ?null
+      ?@x
 
   enum HT0[null]
     one(v: null)
@@ -1868,11 +1868,11 @@ fail "name grid tparam null", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam undefined", "a type parameter starts with a capital letter"
-  obj GT0[undefined: Copy]
+  obj GT0[undefined]
     x: undefined
 
-    fun first(?@) -> undefined
-      @x
+    fun first(?@) -> ?undefined
+      ?@x
 
   enum HT0[undefined]
     one(v: undefined)
@@ -1896,11 +1896,11 @@ fail "name grid tparam undefined", "a type parameter starts with a capital lette
     t0()
 
 fail "name grid tparam u8", "a type parameter starts with a capital letter"
-  obj GT0[u8: Copy]
+  obj GT0[u8]
     x: u8
 
-    fun first(?@) -> u8
-      @x
+    fun first(?@) -> ?u8
+      ?@x
 
   enum HT0[u8]
     one(v: u8)
@@ -1924,11 +1924,11 @@ fail "name grid tparam u8", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam i64", "a type parameter starts with a capital letter"
-  obj GT0[i64: Copy]
+  obj GT0[i64]
     x: i64
 
-    fun first(?@) -> i64
-      @x
+    fun first(?@) -> ?i64
+      ?@x
 
   enum HT0[i64]
     one(v: i64)
@@ -1952,11 +1952,11 @@ fail "name grid tparam i64", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam u0", "a type parameter starts with a capital letter"
-  obj GT0[u0: Copy]
+  obj GT0[u0]
     x: u0
 
-    fun first(?@) -> u0
-      @x
+    fun first(?@) -> ?u0
+      ?@x
 
   enum HT0[u0]
     one(v: u0)
@@ -1980,11 +1980,11 @@ fail "name grid tparam u0", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam i7", "a type parameter starts with a capital letter"
-  obj GT0[i7: Copy]
+  obj GT0[i7]
     x: i7
 
-    fun first(?@) -> i7
-      @x
+    fun first(?@) -> ?i7
+      ?@x
 
   enum HT0[i7]
     one(v: i7)
@@ -2008,11 +2008,11 @@ fail "name grid tparam i7", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam u65535", "a type parameter starts with a capital letter"
-  obj GT0[u65535: Copy]
+  obj GT0[u65535]
     x: u65535
 
-    fun first(?@) -> u65535
-      @x
+    fun first(?@) -> ?u65535
+      ?@x
 
   enum HT0[u65535]
     one(v: u65535)
@@ -2036,11 +2036,11 @@ fail "name grid tparam u65535", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam bool", "a type parameter starts with a capital letter"
-  obj GT0[bool: Copy]
+  obj GT0[bool]
     x: bool
 
-    fun first(?@) -> bool
-      @x
+    fun first(?@) -> ?bool
+      ?@x
 
   enum HT0[bool]
     one(v: bool)
@@ -2064,11 +2064,11 @@ fail "name grid tparam bool", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam void", "a type parameter starts with a capital letter"
-  obj GT0[void: Copy]
+  obj GT0[void]
     x: void
 
-    fun first(?@) -> void
-      @x
+    fun first(?@) -> ?void
+      ?@x
 
   enum HT0[void]
     one(v: void)
@@ -2092,11 +2092,11 @@ fail "name grid tparam void", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam type", ""
-  obj GT0[type: Copy]
+  obj GT0[type]
     x: type
 
-    fun first(?@) -> type
-      @x
+    fun first(?@) -> ?type
+      ?@x
 
   enum HT0[type]
     one(v: type)
@@ -2120,11 +2120,11 @@ fail "name grid tparam type", ""
     t0()
 
 fail "name grid tparam noreturn", "a type parameter starts with a capital letter"
-  obj GT0[noreturn: Copy]
+  obj GT0[noreturn]
     x: noreturn
 
-    fun first(?@) -> noreturn
-      @x
+    fun first(?@) -> ?noreturn
+      ?@x
 
   enum HT0[noreturn]
     one(v: noreturn)
@@ -2148,11 +2148,11 @@ fail "name grid tparam noreturn", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam anyerror", "a type parameter starts with a capital letter"
-  obj GT0[anyerror: Copy]
+  obj GT0[anyerror]
     x: anyerror
 
-    fun first(?@) -> anyerror
-      @x
+    fun first(?@) -> ?anyerror
+      ?@x
 
   enum HT0[anyerror]
     one(v: anyerror)
@@ -2176,11 +2176,11 @@ fail "name grid tparam anyerror", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam anyopaque", "a type parameter starts with a capital letter"
-  obj GT0[anyopaque: Copy]
+  obj GT0[anyopaque]
     x: anyopaque
 
-    fun first(?@) -> anyopaque
-      @x
+    fun first(?@) -> ?anyopaque
+      ?@x
 
   enum HT0[anyopaque]
     one(v: anyopaque)
@@ -2204,11 +2204,11 @@ fail "name grid tparam anyopaque", "a type parameter starts with a capital lette
     t0()
 
 fail "name grid tparam f16", "a type parameter starts with a capital letter"
-  obj GT0[f16: Copy]
+  obj GT0[f16]
     x: f16
 
-    fun first(?@) -> f16
-      @x
+    fun first(?@) -> ?f16
+      ?@x
 
   enum HT0[f16]
     one(v: f16)
@@ -2232,11 +2232,11 @@ fail "name grid tparam f16", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam f32", "a type parameter starts with a capital letter"
-  obj GT0[f32: Copy]
+  obj GT0[f32]
     x: f32
 
-    fun first(?@) -> f32
-      @x
+    fun first(?@) -> ?f32
+      ?@x
 
   enum HT0[f32]
     one(v: f32)
@@ -2260,11 +2260,11 @@ fail "name grid tparam f32", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam f64", "a type parameter starts with a capital letter"
-  obj GT0[f64: Copy]
+  obj GT0[f64]
     x: f64
 
-    fun first(?@) -> f64
-      @x
+    fun first(?@) -> ?f64
+      ?@x
 
   enum HT0[f64]
     one(v: f64)
@@ -2288,11 +2288,11 @@ fail "name grid tparam f64", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam f80", "a type parameter starts with a capital letter"
-  obj GT0[f80: Copy]
+  obj GT0[f80]
     x: f80
 
-    fun first(?@) -> f80
-      @x
+    fun first(?@) -> ?f80
+      ?@x
 
   enum HT0[f80]
     one(v: f80)
@@ -2316,11 +2316,11 @@ fail "name grid tparam f80", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam f128", "a type parameter starts with a capital letter"
-  obj GT0[f128: Copy]
+  obj GT0[f128]
     x: f128
 
-    fun first(?@) -> f128
-      @x
+    fun first(?@) -> ?f128
+      ?@x
 
   enum HT0[f128]
     one(v: f128)
@@ -2344,11 +2344,11 @@ fail "name grid tparam f128", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam usize", "a type parameter starts with a capital letter"
-  obj GT0[usize: Copy]
+  obj GT0[usize]
     x: usize
 
-    fun first(?@) -> usize
-      @x
+    fun first(?@) -> ?usize
+      ?@x
 
   enum HT0[usize]
     one(v: usize)
@@ -2372,11 +2372,11 @@ fail "name grid tparam usize", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam isize", "a type parameter starts with a capital letter"
-  obj GT0[isize: Copy]
+  obj GT0[isize]
     x: isize
 
-    fun first(?@) -> isize
-      @x
+    fun first(?@) -> ?isize
+      ?@x
 
   enum HT0[isize]
     one(v: isize)
@@ -2400,11 +2400,11 @@ fail "name grid tparam isize", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam c_int", "a type parameter starts with a capital letter"
-  obj GT0[c_int: Copy]
+  obj GT0[c_int]
     x: c_int
 
-    fun first(?@) -> c_int
-      @x
+    fun first(?@) -> ?c_int
+      ?@x
 
   enum HT0[c_int]
     one(v: c_int)
@@ -2428,11 +2428,11 @@ fail "name grid tparam c_int", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam c_char", "a type parameter starts with a capital letter"
-  obj GT0[c_char: Copy]
+  obj GT0[c_char]
     x: c_char
 
-    fun first(?@) -> c_char
-      @x
+    fun first(?@) -> ?c_char
+      ?@x
 
   enum HT0[c_char]
     one(v: c_char)
@@ -2456,11 +2456,11 @@ fail "name grid tparam c_char", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam c_long", "a type parameter starts with a capital letter"
-  obj GT0[c_long: Copy]
+  obj GT0[c_long]
     x: c_long
 
-    fun first(?@) -> c_long
-      @x
+    fun first(?@) -> ?c_long
+      ?@x
 
   enum HT0[c_long]
     one(v: c_long)
@@ -2484,11 +2484,11 @@ fail "name grid tparam c_long", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam comptime_int", "a type parameter starts with a capital letter"
-  obj GT0[comptime_int: Copy]
+  obj GT0[comptime_int]
     x: comptime_int
 
-    fun first(?@) -> comptime_int
-      @x
+    fun first(?@) -> ?comptime_int
+      ?@x
 
   enum HT0[comptime_int]
     one(v: comptime_int)
@@ -2512,11 +2512,11 @@ fail "name grid tparam comptime_int", "a type parameter starts with a capital le
     t0()
 
 fail "name grid tparam comptime_float", "a type parameter starts with a capital letter"
-  obj GT0[comptime_float: Copy]
+  obj GT0[comptime_float]
     x: comptime_float
 
-    fun first(?@) -> comptime_float
-      @x
+    fun first(?@) -> ?comptime_float
+      ?@x
 
   enum HT0[comptime_float]
     one(v: comptime_float)
@@ -2540,11 +2540,11 @@ fail "name grid tparam comptime_float", "a type parameter starts with a capital 
     t0()
 
 fail "name grid tparam std", "a type parameter starts with a capital letter"
-  obj GT0[std: Copy]
+  obj GT0[std]
     x: std
 
-    fun first(?@) -> std
-      @x
+    fun first(?@) -> ?std
+      ?@x
 
   enum HT0[std]
     one(v: std)
@@ -2568,11 +2568,11 @@ fail "name grid tparam std", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam rig", "a type parameter starts with a capital letter"
-  obj GT0[rig: Copy]
+  obj GT0[rig]
     x: rig
 
-    fun first(?@) -> rig
-      @x
+    fun first(?@) -> ?rig
+      ?@x
 
   enum HT0[rig]
     one(v: rig)
@@ -2596,11 +2596,11 @@ fail "name grid tparam rig", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam panic", ""
-  obj GT0[panic: Copy]
+  obj GT0[panic]
     x: panic
 
-    fun first(?@) -> panic
-      @x
+    fun first(?@) -> ?panic
+      ?@x
 
   enum HT0[panic]
     one(v: panic)
@@ -2624,11 +2624,11 @@ fail "name grid tparam panic", ""
     t0()
 
 fail "name grid tparam debug", "a type parameter starts with a capital letter"
-  obj GT0[debug: Copy]
+  obj GT0[debug]
     x: debug
 
-    fun first(?@) -> debug
-      @x
+    fun first(?@) -> ?debug
+      ?@x
 
   enum HT0[debug]
     one(v: debug)
@@ -2652,11 +2652,11 @@ fail "name grid tparam debug", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam os", "a type parameter starts with a capital letter"
-  obj GT0[os: Copy]
+  obj GT0[os]
     x: os
 
-    fun first(?@) -> os
-      @x
+    fun first(?@) -> ?os
+      ?@x
 
   enum HT0[os]
     one(v: os)
@@ -2680,11 +2680,11 @@ fail "name grid tparam os", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam tracy", "a type parameter starts with a capital letter"
-  obj GT0[tracy: Copy]
+  obj GT0[tracy]
     x: tracy
 
-    fun first(?@) -> tracy
-      @x
+    fun first(?@) -> ?tracy
+      ?@x
 
   enum HT0[tracy]
     one(v: tracy)
@@ -2708,11 +2708,11 @@ fail "name grid tparam tracy", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam main", "a type parameter starts with a capital letter"
-  obj GT0[main: Copy]
+  obj GT0[main]
     x: main
 
-    fun first(?@) -> main
-      @x
+    fun first(?@) -> ?main
+      ?@x
 
   enum HT0[main]
     one(v: main)
@@ -2736,11 +2736,11 @@ fail "name grid tparam main", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam std_options", "a type parameter starts with a capital letter"
-  obj GT0[std_options: Copy]
+  obj GT0[std_options]
     x: std_options
 
-    fun first(?@) -> std_options
-      @x
+    fun first(?@) -> ?std_options
+      ?@x
 
   enum HT0[std_options]
     one(v: std_options)
@@ -2764,11 +2764,11 @@ fail "name grid tparam std_options", "a type parameter starts with a capital let
     t0()
 
 fail "name grid tparam std_options_debug_io", "a type parameter starts with a capital letter"
-  obj GT0[std_options_debug_io: Copy]
+  obj GT0[std_options_debug_io]
     x: std_options_debug_io
 
-    fun first(?@) -> std_options_debug_io
-      @x
+    fun first(?@) -> ?std_options_debug_io
+      ?@x
 
   enum HT0[std_options_debug_io]
     one(v: std_options_debug_io)
@@ -2792,11 +2792,11 @@ fail "name grid tparam std_options_debug_io", "a type parameter starts with a ca
     t0()
 
 fail "name grid tparam std_options_cwd", "a type parameter starts with a capital letter"
-  obj GT0[std_options_cwd: Copy]
+  obj GT0[std_options_cwd]
     x: std_options_cwd
 
-    fun first(?@) -> std_options_cwd
-      @x
+    fun first(?@) -> ?std_options_cwd
+      ?@x
 
   enum HT0[std_options_cwd]
     one(v: std_options_cwd)
@@ -2820,11 +2820,11 @@ fail "name grid tparam std_options_cwd", "a type parameter starts with a capital
     t0()
 
 fail "name grid tparam wWinMain", "a type parameter starts with a capital letter"
-  obj GT0[wWinMain: Copy]
+  obj GT0[wWinMain]
     x: wWinMain
 
-    fun first(?@) -> wWinMain
-      @x
+    fun first(?@) -> ?wWinMain
+      ?@x
 
   enum HT0[wWinMain]
     one(v: wWinMain)
@@ -2848,11 +2848,11 @@ fail "name grid tparam wWinMain", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam wWinMainCRTStartup", "a type parameter starts with a capital letter"
-  obj GT0[wWinMainCRTStartup: Copy]
+  obj GT0[wWinMainCRTStartup]
     x: wWinMainCRTStartup
 
-    fun first(?@) -> wWinMainCRTStartup
-      @x
+    fun first(?@) -> ?wWinMainCRTStartup
+      ?@x
 
   enum HT0[wWinMainCRTStartup]
     one(v: wWinMainCRTStartup)
@@ -2876,11 +2876,11 @@ fail "name grid tparam wWinMainCRTStartup", "a type parameter starts with a capi
     t0()
 
 fail "name grid tparam self", "a type parameter starts with a capital letter"
-  obj GT0[self: Copy]
+  obj GT0[self]
     x: self
 
-    fun first(?@) -> self
-      @x
+    fun first(?@) -> ?self
+      ?@x
 
   enum HT0[self]
     one(v: self)
@@ -2904,11 +2904,11 @@ fail "name grid tparam self", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam none", "a type parameter starts with a capital letter"
-  obj GT0[none: Copy]
+  obj GT0[none]
     x: none
 
-    fun first(?@) -> none
-      @x
+    fun first(?@) -> ?none
+      ?@x
 
   enum HT0[none]
     one(v: none)
@@ -2932,11 +2932,11 @@ fail "name grid tparam none", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam some", "a type parameter starts with a capital letter"
-  obj GT0[some: Copy]
+  obj GT0[some]
     x: some
 
-    fun first(?@) -> some
-      @x
+    fun first(?@) -> ?some
+      ?@x
 
   enum HT0[some]
     one(v: some)
@@ -2960,11 +2960,11 @@ fail "name grid tparam some", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam from_int", "a type parameter starts with a capital letter"
-  obj GT0[from_int: Copy]
+  obj GT0[from_int]
     x: from_int
 
-    fun first(?@) -> from_int
-      @x
+    fun first(?@) -> ?from_int
+      ?@x
 
   enum HT0[from_int]
     one(v: from_int)
@@ -2988,11 +2988,11 @@ fail "name grid tparam from_int", "a type parameter starts with a capital letter
     t0()
 
 fail "name grid tparam drop", ""
-  obj GT0[drop: Copy]
+  obj GT0[drop]
     x: drop
 
-    fun first(?@) -> drop
-      @x
+    fun first(?@) -> ?drop
+      ?@x
 
   enum HT0[drop]
     one(v: drop)
@@ -3016,11 +3016,11 @@ fail "name grid tparam drop", ""
     t0()
 
 fail "name grid tparam new", "a type parameter starts with a capital letter"
-  obj GT0[new: Copy]
+  obj GT0[new]
     x: new
 
-    fun first(?@) -> new
-      @x
+    fun first(?@) -> ?new
+      ?@x
 
   enum HT0[new]
     one(v: new)
@@ -3044,11 +3044,11 @@ fail "name grid tparam new", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam len", "a type parameter starts with a capital letter"
-  obj GT0[len: Copy]
+  obj GT0[len]
     x: len
 
-    fun first(?@) -> len
-      @x
+    fun first(?@) -> ?len
+      ?@x
 
   enum HT0[len]
     one(v: len)
@@ -3072,11 +3072,11 @@ fail "name grid tparam len", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam get", "a type parameter starts with a capital letter"
-  obj GT0[get: Copy]
+  obj GT0[get]
     x: get
 
-    fun first(?@) -> get
-      @x
+    fun first(?@) -> ?get
+      ?@x
 
   enum HT0[get]
     one(v: get)
@@ -3100,11 +3100,11 @@ fail "name grid tparam get", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam it", "a type parameter starts with a capital letter"
-  obj GT0[it: Copy]
+  obj GT0[it]
     x: it
 
-    fun first(?@) -> it
-      @x
+    fun first(?@) -> ?it
+      ?@x
 
   enum HT0[it]
     one(v: it)
@@ -3128,11 +3128,11 @@ fail "name grid tparam it", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam value", "a type parameter starts with a capital letter"
-  obj GT0[value: Copy]
+  obj GT0[value]
     x: value
 
-    fun first(?@) -> value
-      @x
+    fun first(?@) -> ?value
+      ?@x
 
   enum HT0[value]
     one(v: value)
@@ -3156,11 +3156,11 @@ fail "name grid tparam value", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam init", "a type parameter starts with a capital letter"
-  obj GT0[init: Copy]
+  obj GT0[init]
     x: init
 
-    fun first(?@) -> init
-      @x
+    fun first(?@) -> ?init
+      ?@x
 
   enum HT0[init]
     one(v: init)
@@ -3184,11 +3184,11 @@ fail "name grid tparam init", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam clone", "a type parameter starts with a capital letter"
-  obj GT0[clone: Copy]
+  obj GT0[clone]
     x: clone
 
-    fun first(?@) -> clone
-      @x
+    fun first(?@) -> ?clone
+      ?@x
 
   enum HT0[clone]
     one(v: clone)
@@ -3212,11 +3212,11 @@ fail "name grid tparam clone", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam x0", "a type parameter starts with a capital letter"
-  obj GT0[x0: Copy]
+  obj GT0[x0]
     x: x0
 
-    fun first(?@) -> x0
-      @x
+    fun first(?@) -> ?x0
+      ?@x
 
   enum HT0[x0]
     one(v: x0)
@@ -3240,11 +3240,11 @@ fail "name grid tparam x0", "a type parameter starts with a capital letter"
     t0()
 
 fail "name grid tparam Self", "built-in type"
-  obj GT0[Self: Copy]
+  obj GT0[Self]
     x: Self
 
-    fun first(?@) -> Self
-      @x
+    fun first(?@) -> ?Self
+      ?@x
 
   enum HT0[Self]
     one(v: Self)

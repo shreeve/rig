@@ -137,8 +137,8 @@ test "num bound compares", "2.5 3 2.5 3 true"
 
   print(larger(1.5, 2.5), larger(3, 2), magnitude(-2.5), (-3).abs(), not (larger(Float.nan(), 1.0) < 0.0))
 
-fail "num bound gives no order method", "2:5: `T` is bounded by `Num`, which gives no method `order`"
-  fun cmp[T: Ord + Num](a: T, b: T) -> Order
+fail "num bound gives no order method", "1:9: `fun cmp[T: Num]` orders `T`s: write `[T: Ord + Num]`"
+  fun cmp[T: Num](a: T, b: T) -> Order
     a.order(?b)
 
   print(cmp(1, 2))
@@ -194,7 +194,7 @@ fail "float order method rejected", "2:7: `Float` has no `order`: a NaN is neith
   y: F32 = 1.5
   print(y.order(?y))
 
-fail "float order in generic rejected", "`cmp[Float]` cannot use `T = Float`: the generic body orders a `T` with `order`, and `Float` cannot be ordered: a NaN is neither below nor above a number"
+fail "float order in generic rejected", "4:18: `cmp[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too"
   fun cmp[T: Ord](a: T, b: T) -> Order
     a.order(?b)
 

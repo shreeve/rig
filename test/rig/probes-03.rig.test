@@ -4437,7 +4437,7 @@ test "audit-emit-nn", '''
         .err(c) => -c
         .ok => 0
 
-  fun total[T: Ord + Num](rs: ?List[Res[T]], zero: T) -> T
+  fun total[T: Copy + Ord + Num](rs: ?List[Res[T]], zero: T) -> T
     t = zero
     for r in rs
       match r

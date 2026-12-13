@@ -1914,7 +1914,15 @@ target.name_compound.ternary.grow main
 target.name_compound.ternary.move main
 target.name_compound.ternary.read main
 test/behavior/probes/R15-p-k1.rig cp
-test/behavior/probes/syntax-review-ux-rs2.rig fold
+test/reject/ownership/generic_value_from.rig first
+test/reject/ownership/generic_value_from.rig mk
+test/reject/ownership/generic_value_from.rig payload
+test/reject/probes/rev215-a01_ret_object_view_and_t.rig mk
+test/reject/probes/rev215-a12_recursion_swap.rig g
+test/reject/probes/rev215-a13_method_box.rig Box.pick
+test/reject/probes/rev215-a14_match.rig g
+test/reject/probes/rev215-a19_match_object_payload.rig g
+test/reject/probes/rev215-a23_ret_object_K.rig mk
 test/reject/concurrency/task_copy.rig main
 test/reject/concurrency/wait_result_through_a_write_view_that_could_hold_the_view.rig Pool.run
 test/reject/concurrency/wait_twice.rig main

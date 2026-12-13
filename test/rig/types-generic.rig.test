@@ -1,6 +1,6 @@
 # types: tests whose names start `generic`.
 
-fail "generic array of resources", "`Wrap[*Int]` cannot use `T = *Int`: the generic body keeps in an array a value that holds a `T`"
+fail "generic array of resources", "8:4: `Wrap[*Int]` cannot use `T = *Int`: `*Int` cannot be copied"
   # `[N]T` in a generic type needs plain data for `T`: an instance whose
   # argument owns a resource is rejected.
 
@@ -21,7 +21,7 @@ fail "generic bare type", "generic type `Wrap` requires type arguments"
   x: Wrap = Wrap(value: 5)
   print(x.value)
 
-fail "generic body arith string", "11:4: `Wrap[?String]` cannot use `T = ?String`: the generic body applies `+` to `T`, which `?String` does not support"
+fail "generic body arith string", "11:4: `Wrap[?String]` cannot use `T = ?String`: `?String` is no number"
   # A generic body's operations on `T` are requirements on every
   # instantiation: `@value + 1` needs a numeric `T`, so `Wrap[?String]` is
   # rejected.
@@ -35,7 +35,7 @@ fail "generic body arith string", "11:4: `Wrap[?String]` cannot use `T = ?String
   b: Wrap[?String] = Wrap(value: "a")
   print(b.bump())
 
-fail "generic body copies resource", "`Keeper[*B]` cannot use `T = *B`: the generic body discards a value that holds a `T`", errors: 1
+fail "generic body copies resource", "24:4: `Keeper[*B]` cannot use `T = *B`: `*B` cannot be copied", errors: 1
   # A generic body is checked once, for any `T`. Where it discards a `T`,
   # or leaves one as a temporary, every instantiation must use plain data
   # for `T`. A `|+x|` capture clones, which a handle does: `Counter[*B]`.
@@ -64,7 +64,7 @@ fail "generic body copies resource", "`Keeper[*B]` cannot use `T = *B`: the gene
   i: Counter[Int] = Counter(v: 4)
   print(i.count(5))
 
-fail "generic body discards results", "`g[String]` cannot use `T = String`: the generic body discards a value that holds a `T`", "`both[String]` cannot use `T = String`: the generic body discards a value that holds a `T`", errors: 2
+fail "generic body discards results", "17:1: `g[String]` cannot use `T = String`: `String` cannot be copied", "18:1: `both[String]` cannot use `T = String`: `String` cannot be copied", errors: 2
   # Several results that hold a `T` are discarded as one `T` is: an
   # instance whose `T` owns would leak them.
   use std.task
@@ -142,7 +142,7 @@ fail "generic body copies resource ownership", "`Wrap[*B]` cannot use `T = *B`: 
   h: Holder[*B] = Holder(v: *B(n: 3))
   print(h.peek(*B(n: 4), *B(n: 5)))
 
-fail "generic body method on param", "`Wrap[Int]` cannot use `T = Int`: the generic body calls `len` on a `T`, and a call on a `T` reaches only the methods of an `obj` or an `enum` a module declares, not those of `Int`"
+fail "generic body method on param", "5:10: `obj Wrap[T]` calls `len` on a `T`, which a generic does through a bound: declare an API with `len`, and bound `T` by it"
   # A call on a `T` reaches a method an `obj` or an `enum` declares;
   # emit lowers a built-in type's methods by the type it knows at the
   # call, which a `T` does not give.
@@ -586,7 +586,7 @@ test "generic eq branching", '''
   print(made(true, 5, 6, 5), made(false, 5, 6, 5))
   print(flipped(false, String("a"), String("b"), String("b")), flipped(true, 3, 4, 4))
 
-fail "generic eq made temporary", "`same[String]` cannot use `T = String`: the generic body leaves a temporary that holds a `T`"
+fail "generic eq made temporary", "12:7: `same[String]` cannot use `T = String`: `String` cannot be copied"
   # A made `T` compared with `==` is a temporary of `T`, which a generic
   # body may leave only for an instance that needs no cleanup: the same rule
   # as any other temporary of `T` (`print(pick(<a))`).
@@ -600,7 +600,7 @@ fail "generic eq made temporary", "`same[String]` cannot use `T = String`: the g
   print(same(true, 1, 2, 1))
   print(same(true, String("a"), String("b"), String("a")))
 
-fail "generic ordering made temporary", "`lt[String]` cannot use `K = String`: the generic body leaves a temporary that holds a `K`", "`le[String]` cannot use `K = String`: the generic body leaves a temporary that holds a `K`", "`gt[String]` cannot use `K = String`: the generic body leaves a temporary that holds a `K`", "`ge[String]` cannot use `K = String`: the generic body leaves a temporary that holds a `K`", errors: 4
+fail "generic ordering made temporary", "20:7: `lt[String]` cannot use `K = String`: `String` cannot be copied", "20:15: `le[String]` cannot use `K = String`: `String` cannot be copied", "20:27: `gt[String]` cannot use `K = String`: `String` cannot be copied", "20:48: `ge[String]` cannot use `K = String`: `String` cannot be copied", errors: 4
   # A made `K` beside `<` and its kin is a temporary of `K`, as beside
   # `==`: an instance that owns a resource is rejected, never leaked.
 
@@ -622,11 +622,11 @@ fail "generic ordering made temporary", "`lt[String]` cannot use `K = String`: t
   s = String("b")
   print(lt(mk), le(mk, ?s), gt(mk, String("c")), ge(mk))
 
-fail "bounded ordering made temporary", "5:3: `K` is bounded by `Ord`, which does not give a value that owns no resource; add `Copy` to its bounds: `[K: Copy + Ord]`", "5:9: `K` is bounded by `Ord`", errors: 2
+fail "bounded ordering made temporary", "4:8: `fun lt[K: Ord]` copies a `K`: write `[K: Copy + Ord]`", errors: 1
   # Under a bound, the body is checked against the bound alone: `Ord`
   # gives no value that owns no resource, so its temporaries need `Copy`.
 
-  fun lt[K: Copy + Ord](f: ?fun() -> K) -> Bool
+  fun lt[K: Ord](f: ?fun() -> K) -> Bool
     f() < f()
 
   fun mk() -> Int
@@ -703,7 +703,7 @@ test "generic equality", '''
   o: Point? = p
   print(same(?o, ?o), same(?p, ?q))
 
-fail "generic equality owning", "24:7: `same[Res]` cannot use `T = Res`: the generic body applies `==` to `T`, which `Res` does not support: `Res` declares `drop`", "15:3: `==` used on `T` here", "26:7: `same[Tagged]` cannot use `T = Tagged`: the generic body applies `==` to `T`, which `Tagged` does not support: field `h` is a handle `*Res`"
+fail "generic equality owning", "24:7: `same[Res]` cannot use `T = Res`: `Res` cannot be compared with `==`", "26:7: `same[Tagged]` cannot use `T = Tagged`: `Tagged` cannot be compared with `==`; its field `h` is a `*Res`"
   # `==` in a generic body is checked per instance: a `T` that owns a
   # resource or holds a handle has no `==`, and the reason is named.
 
@@ -1439,7 +1439,7 @@ test "generic fn methods", '''
   d = <c.into(true)
   print(d.v)
 
-fail "generic fn missing operation", "15:7: `max[P]` cannot use `T = P`: the generic body applies `>` to `T`, which `P` does not support", "16:7: `bump[P]` cannot use `T = P`: the generic body applies `+` to `T`, which `P` does not support", "17:7: `bump[Bool]` cannot use `T = Bool`: the generic body applies `+` to `T`, which `Bool` does not support"
+fail "generic fn missing operation", "15:7: `max[P]` cannot use `T = P`: `P` cannot be ordered; name `Ord` on its header: `obj P: Ord`", "16:7: `bump[P]` cannot use `T = P`: `P` is no number", "17:7: `bump[Bool]` cannot use `T = Bool`: `Bool` is no number"
   # A generic function's body is checked for every instance its calls
   # make: `>` is defined for numbers and Strings, not for an object, and
   # the error names the call and, in a note, the body line that needs it.
@@ -1775,7 +1775,7 @@ fail "generic fn undetermined", "20:7: cannot infer `T` for `make` from its argu
   print(first(none, none))
   print(pick(.red))
 
-fail "generic fn viewed operand missing", "20:7: `same[H]` cannot use `T = H`: the generic body applies `==` to `T`, which `H` does not support: field `p` is a handle `*P`", "12:3: `==` used on `T` here", "21:7: `bigger[P]` cannot use `T = P`: the generic body applies `>` to `T`, which `P` does not support", "15:3: `>` used on `T` here"
+fail "generic fn viewed operand missing", "20:7: `same[H]` cannot use `T = H`: `H` cannot be compared with `==`; its field `p` is a `*P`", "21:7: `bigger[P]` cannot use `T = P`: `P` cannot be ordered; name `Ord` on its header: `obj P: Ord`"
   # A viewed `T` operand records the requirement a `T` operand would:
   # an instance whose type lacks the operation is reported at the call,
   # with a note at the body line.
@@ -1855,7 +1855,7 @@ test "generic fn viewed operands", '''
     a *= wr(!b)
     a -= -wr(!b)
 
-  sub shift[T: Integer](a: !T, b: !T)
+  sub shift[T: Integer + Copy + Owned](a: !T, b: !T)
     a <<= wr(!b)
     a >>= wr(!b)
     a /= wr(!b)
@@ -2131,7 +2131,7 @@ test "generic literal division", '''
   print(Wrap(v: 3).half(), Wrap(v: 3).mix(), Wrap(v: 3).more())
   print(Scale(v: 3.0).scale(), Scale(v: U8(3)).scale())
 
-fail "generic literal must fit", "`Half[Int]` cannot use `T = Int`: the generic body applies `*` to a `T` and a float literal, which `Int` cannot hold", "the generic body applies `+` to a `T` and the literal `300`, which `U8` cannot hold", "`Neg[U8]` cannot use `T = U8`: the generic body applies `-` to `T`", "`Wide[U8]` cannot use `T = U8`: the generic body shifts a `T` by 9 bits, which `U8` is too narrow for"
+fail "generic literal must fit", "24:4: `Half[Int]` cannot use `T = Int`: the generic body applies `*` to a `T` and a float literal, which `Int` cannot hold", "25:4: `Big[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `300`, which `U8` cannot hold", "26:4: `Neg[U8]` cannot use `T = U8`: `U8` is no signed number", "27:4: `Wide[U8]` cannot use `T = U8`: the generic body shifts a `T` by 9 bits, which `U8` is too narrow for"
   # A literal in a generic body becomes a `T`, so every instance must hold
   # it; negation needs a signed `T`, and a constant shift a wide enough one.
 
@@ -2377,7 +2377,7 @@ fail "generic optional literal", "8:7: `is3[?String]` cannot use `T = ?String`: 
   b: U8? = 44
   print(is3(s), is3(b))
 
-fail "generic ordering", "11:7: `max[Point]` cannot use `T = Point`: the generic body applies `>` to `T`, which `Point` does not support", "8:8: `>` used on `T` here (ordering comparison)"
+fail "generic ordering", "11:7: `max[Point]` cannot use `T = Point`: `Point` cannot be ordered; name `Ord` on its header: `obj Point: Ord`"
   # `<` in a generic body is checked per instance: numbers and Strings are
   # ordered, objects are not.
 
@@ -2463,7 +2463,7 @@ test "generic param only in own type", '''
   m: Marker[?String] = Marker(n: 1)
   print(m.next().n)
 
-fail "generic payload copy any subject", "`place[String]` cannot use `T = String`: the generic body copies a `T`", "`view[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", "`call[String]` cannot use `T = String`: the generic body copies a `T`", "`view_call[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", "`branch[String]` cannot use `T = String`: the generic body copies a `T`", "`branch_call[String]` cannot use `T = String`: the generic body copies a `T`", "`field[String]` cannot use `T = String`: the generic body copies a `T`", "`field_of_call[String]` cannot use `T = String`: the generic body copies a `T`", "`field_of_branch[String]` cannot use `T = String`: the generic body copies a `T`", "`elem[String]` cannot use `T = String`: the generic body copies a `T`", "`elem_of_call[String]` cannot use `T = String`: the generic body copies a `T`", "`guarded[String]` cannot use `T = String`: the generic body copies a `T`", "`branch_value[String]` cannot use `T = String`: the generic body copies a `T`", "`holder[String]` cannot use `T = String`: the generic body copies a `T`", "`nested[String]` cannot use `T = String`: the generic body copies a `T`", "`catch_all[String]` cannot use `T = String`: the generic body copies a `T`", "`as_field_of_call[String]` cannot use `T = String`: the generic body copies a `T`", "`while_field_of_branch[String]` cannot use `T = String`: the generic body copies a `T`", "`for_call[String]` cannot use `T = String`: the generic body copies a `T`", errors: 19
+fail "generic payload copy any subject", "141:7: `place[String]` cannot use `T = String`: `String` cannot be copied", "142:7: `view[String]` cannot use `T = String`: `String` cannot be copied", "143:7: `call[String]` cannot use `T = String`: `String` cannot be copied", "144:7: `view_call[String]` cannot use `T = String`: `String` cannot be copied", "145:7: `branch[String]` cannot use `T = String`: `String` cannot be copied", "146:7: `branch_call[String]` cannot use `T = String`: `String` cannot be copied", "147:7: `field[String]` cannot use `T = String`: `String` cannot be copied", "148:7: `field_of_call[String]` cannot use `T = String`: `String` cannot be copied", "149:7: `field_of_branch[String]` cannot use `T = String`: `String` cannot be copied", "150:7: `elem[String]` cannot use `T = String`: `String` cannot be copied", "151:7: `elem_of_call[String]` cannot use `T = String`: `String` cannot be copied", "152:7: `guarded[String]` cannot use `T = String`: `String` cannot be copied", "153:7: `branch_value[String]` cannot use `T = String`: `String` cannot be copied", "154:7: `holder[String]` cannot use `T = String`: `String` cannot be copied", "156:7: `nested[String]` cannot use `T = String`: `String` cannot be copied", "157:7: `catch_all[String]` cannot use `T = String`: `String` cannot be copied", "160:7: `as_field_of_call[String]` cannot use `T = String`: `String` cannot be copied", "161:7: `while_field_of_branch[String]` cannot use `T = String`: `String` cannot be copied", "162:7: `for_call[String]` cannot use `T = String`: `String` cannot be copied", errors: 19
   # A generic body that copies a `T` out of what a `match`, an `if … as`,
   # or a `for` reads, and gives the copy away, needs every instance's `T`
   # to own nothing, whatever the subject: a place, a view, a view a call
@@ -2855,7 +2855,7 @@ test "generic method names a deeper instance of its type", "1 1 true"
   w = <b.wrap()
   print(w.v.v.n, c.v, c.name().len > 0)
 
-fail "generic share of weak", "15:5: `share[~Node]` cannot use `T = ~Node`: the generic body copies a `T`, which would duplicate the resource `~Node` owns", errors: 1
+fail "generic share of weak", "15:5: `share[~Node]` cannot use `T = ~Node`: `~Node` cannot be copied", errors: 1
   # The meaning of `*x` is decided once, by the type the body sees: on a
   # type parameter `T` it copies `x` into a new counted handle, which needs
   # a `T` that copies, in every instance. An instance with `T = ~U` is
@@ -3135,7 +3135,7 @@ fail "generic value param args", "13:6: `n` is a compile-time value, not a type"
   f = Ring(items: [2 of List[Int]()])
   print(a, b, c, d, e, f)
 
-fail "generic value param names", "8:10: generic parameter `Int` has the name of a built-in type", "11:10: generic parameter `LIMIT` has the same name as the module-level declaration `LIMIT`", "14:18: duplicate generic parameter `n` on `C`", "17:10: generic parameter `n` has the same name as a method of the type", "26:11: parameter `n` has the name of the generic parameter `n`", "30:5: local `n` has the name of the generic parameter `n`"
+fail "generic value param names", "8:16: generic parameter `Int` has the name of a built-in type", "11:16: generic parameter `LIMIT` has the same name as the module-level declaration `LIMIT`", "14:24: duplicate generic parameter `n` on `C`", "17:16: generic parameter `n` has the same name as a method of the type", "26:11: parameter `n` has the name of the generic parameter `n`", "30:5: local `n` has the name of the generic parameter `n`"
   # A generic type's value parameter needs a name of its own, as a type
   # parameter does: not a built-in type, a module-level declaration,
   # another parameter, or a method of the type, and no local or parameter
@@ -3187,7 +3187,7 @@ fail "generic variant arity", "11:9: variant `some` has one field: write `.some(
   z = Two.pair(1, 2)
   print(x, y, z)
 
-fail "generic variant payload literal", "15:7: `holds[fun(Int) -> Int]` cannot use `T = fun(Int) -> Int`: the generic body applies `==` to `T`, which `fun(Int) -> Int` does not support: `fun(Int) -> Int` is a function value", "9:3: `==` used on `T` here"
+fail "generic variant payload literal", "15:7: `holds[fun(Int) -> Int]` cannot use `T = fun(Int) -> Int`: `fun(Int) -> Int` cannot be compared with `==`"
   # A payload variant literal in a generic body compares a `T`, so each
   # instance needs `==` on its `T`.
 
@@ -3249,7 +3249,7 @@ test "generic vec owning instances", "0 1"
   !o.items.push(Owner(h: *3))
   print(s.items.len, o.items.len)
 
-fail "generic whole division", "11:7: `Wrap[Float]` cannot use `T = Float`: the generic body gives a `T` the division of whole numbers `1 / 2`, which divides integers, not a `Float`"
+fail "generic whole division", "11:7: `Wrap[Float]` cannot use `T = Float`: `Float` is no integer"
   # A division of whole-number literals divides integers, so an instance
   # whose type parameter is a float is rejected where the body gives a `T`
   # one.
