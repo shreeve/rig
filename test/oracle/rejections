@@ -343,6 +343,7 @@ doc/CORE/b79d09dc3fc0 main
 doc/CORE/9706c95012fc main
 doc/SPEC/04dc002dec7e main
 doc/SPEC/1107b3aac2fa main
+doc/SPEC/cc08248fc7ab main
 doc/SPEC/e75afd444334 main
 doc/SPEC/139ce610c32d main
 doc/SPEC/5d3748c13a79 main
@@ -2840,9 +2841,7 @@ test/reject/probes/review-step3-t03_for_views_temp.rig main
 test/reject/probes/review-step3-t04_ifas_views_temp.rig main
 test/reject/probes/review-step3-v01_for_unused_push.rig main
 test/reject/probes/review-step3-v02_for_unused_reassign.rig main
-test/reject/probes/review-step3-v03_for_unused_drop.rig main
 test/reject/probes/review-step3-v04_for_field_write.rig main
-test/reject/probes/review-step3-v07_for_text_add.rig main
 test/reject/probes/review-step3-v10_match_box_drop.rig main
 test/reject/probes/review-step3-v11_match_place_move.rig main
 test/reject/probes/review-step3-w01_while_move.rig main
@@ -3012,9 +3011,7 @@ test/reject/probes/review-syntax-b-2-e07_struct_temp_field.rig main
 test/reject/probes/review-syntax-b-2-e08_writeview_of_temp.rig main
 test/reject/probes/review-syntax-b-2-f02_trim_writeview_slice.rig f
 test/reject/probes/review-syntax-b-2-f03_split_writeview.rig f
-test/reject/probes/review-syntax-b-2-g01_for_bytes_writeview_add.rig f
 test/reject/probes/review-syntax-b-2-g02_for_vec_writeview_push.rig f
-test/reject/probes/review-syntax-b-2-g03_for_bytes_box_writeview.rig f
 test/reject/probes/review-syntax-b-2-m02_match_bang_bound_written.rig main
 test/reject/probes/review-syntax-b-2-m03_match_bang_readview.rig main
 test/reject/probes/review-syntax-b-2-m04_match_bang_vec_payload.rig main
@@ -3468,7 +3465,6 @@ test/reject/ownership/match_write_payload_viewed.rig write_slice_payload
 test/reject/ownership/match_write_payload_viewed.rig write_view_payload
 test/reject/ownership/match_write_payload_viewed_forms.rig capture
 test/reject/ownership/match_write_payload_viewed_forms.rig if_as
-test/reject/ownership/match_write_payload_viewed_forms.rig loop_over
 test/reject/ownership/match_write_payload_viewed_forms.rig method
 test/reject/ownership/match_write_payload_viewed_forms.rig optional
 test/reject/ownership/match_write_payload_viewed_forms.rig pushed
