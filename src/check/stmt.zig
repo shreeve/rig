@@ -6,6 +6,7 @@ const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const sema = @import("../sema.zig");
 const lowering = @import("../lower.zig");
 const resolve = @import("../resolve.zig");
@@ -227,6 +228,7 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
         }
         if (stmt.kind() == null and self.ctx.types.get(ty) == .function)
             return self.errAt(stmt, "`{s}` is a function; call it with `{s}()`", .{ self.text(stmt), self.text(stmt) });
+        if (try unwrapStatement(self, stmt)) return;
         return self.errAt(stmt, "this expression does nothing as a statement; use its value, or discard it with `_ = ...`", .{});
     }
     if ((try ViewCheck.needsCleanup(self, ty, self.startOf(stmt), "discards a value"))) {
@@ -240,6 +242,27 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
 
 /// Whether evaluating `e` runs code or leaves: a call, a builtin, a
 /// propagation, or a `catch`.
+/// `a ?? return 1` as a statement: the jump runs when `a` is `none`, and
+/// the value is dropped otherwise. Going on with the value is binding it:
+/// `new a = a ?? return 1`, exact where `a` is a local's plain name.
+fn unwrapStatement(self: *Checker, stmt: Sexp) Error!bool {
+    if (!stmt.isKind(.@"??") or !rig.leaves(ir.@"??".right(stmt))) return false;
+    const row = comptime fixits.byId("stmt.unwrap");
+    const left = ir.@"??".left(stmt);
+    const src = CallCheck.sourceText(self, stmt);
+    const local = left == .src and if (self.ctx.symbolOf(left)) |id| switch (self.ctx.symbols.items[id].kind) {
+        .local, .param => true,
+        else => false,
+    } else false;
+    if (local) {
+        const name = self.text(left);
+        const insert = try self.ctx.arena.allocator().print("new {s} = ", .{name});
+        const edit: diag.Edit = .{ .start = self.startOf(stmt), .end = self.startOf(stmt), .text = insert };
+        try self.ctx.errAtEdits(stmt, row, &.{edit}, "to go on with `{s}`'s value, write `new {s} = {s}`", .{ name, name, src });
+    } else try self.ctx.errAtEdits(stmt, row, &.{}, "to go on with the value of `{s}`, bind it: `v = {s}`", .{ CallCheck.sourceText(self, left), src });
+    return true;
+}
+
 pub fn hasEffect(e: Sexp) bool {
     return effectIn(e, false) != null;
 }

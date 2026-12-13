@@ -315,8 +315,10 @@ else. The lexer rewriter decides thirteen (`Lexer.classifyWord`,
 `obj` at the start of a declaration (after any `pub`) before a name,
 `api` and `add` at the start of a module-level declaration, `inline`
 and `called` there before `fun` or `sub`, `rarely`, `raw`, and `pass`
-at the start of a statement alone on its line (`pass` also before a
-guard), `test` at the start of
+at the start of a statement alone on its line, not after `=>` (`rarely`
+before another statement of its block, `raw` before the block indented
+below it that is not a chain's `.` line, and `pass` also before a guard
+with no `else`), `test` at the start of
 a module-level declaration before a string, `zig` after `extern` or
 before a string at a statement's start, `of` after a value directly
 inside `[ ]` (`[n of x]`), and `matches` after a value. Words other

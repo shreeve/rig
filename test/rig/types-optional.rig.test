@@ -918,3 +918,19 @@ test "new x = x ?? return binds the value", "3 1 5", whole: true
 
   sub main()
     print(f(4), f(3), g(3))
+
+fail "a ?? return as a statement names the binding", "5:3: to go on with `a`'s value, write `new a = a ?? return`", "9:3: to go on with the value of `p.x`, bind it: `v = p.x ?? return`", errors: 2, whole: true
+  obj P
+    x: Int?
+
+  sub show(a: Int?)
+    a ?? return
+    print(a)
+
+  sub field(p: ?P)
+    p.x ?? return
+    print(1)
+
+  sub main()
+    show(1)
+    field(P(x: 2))

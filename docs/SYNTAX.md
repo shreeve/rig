@@ -272,7 +272,8 @@ fun f(in: Int) -> Int
 ```
 
 The contextual words are keywords only in one position. `raw` is a keyword
-only alone on a line at a statement's start, where it opens its block,
+only alone on a line at a statement's start, with the block it opens
+indented below it,
 and `pass` only where a statement starts, alone on its line or before
 a guard (`pass if c`); `test` only
 at the start of a module-level declaration, before the test's name in

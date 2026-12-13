@@ -124,7 +124,7 @@ tokens
     panic
     pass            # a keyword only at a statement's start, alone on its line or before a guard
     pub
-    raw             # a keyword only alone on a line, at a statement's start (its block's header)
+    raw             # a keyword only alone on a line at a statement's start, a block indented below it
     return
     sub
     test            # a keyword only at the start of a module-level declaration, before a string

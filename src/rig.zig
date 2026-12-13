@@ -8162,8 +8162,10 @@ test "`inline` and `called` are keywords only before a declaration's `fun` or `s
     try expectCats("called fun f()", &.{ .called, .fun, .ident, .lparen, .rparen });
     try expectCats("called = 1", &.{ .ident, .assign, .integer });
     try expectCats("pub called sub s()", &.{ .@"pub", .called, .sub, .ident, .lparen, .rparen });
-    try expectCats("rarely", &.{.rarely});
-    try expectCats("rarely  # cold", &.{.rarely});
+    try expectCats("rarely\nx", &.{ .rarely, .newline, .ident });
+    try expectCats("rarely  # cold\nx", &.{.rarely});
+    // Alone with no statement after it in its block, it is a value.
+    try expectCats("rarely", &.{.ident});
     try expectCats("rarely fun f()", &.{ .ident, .fun, .ident, .lparen, .rparen });
     try expectCats("rarely = 2", &.{ .ident, .assign, .integer });
     try expectCats("inline = 5", &.{ .ident, .assign, .integer });

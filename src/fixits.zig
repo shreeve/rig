@@ -646,6 +646,8 @@ pub const rows = [_]Row{
     .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
     // An integer written as text in a base is a template's format spec.
     .{ .id = "text.format_int", .kind = .exact, .site = .member, .module = "std.text", .old = "format_int", .shape = .spec, .says = "; a template writes an integer in a base by a format spec in its slot: `` `{n:x}` `` for base 16 (`X` upper case), `o` for 8, `b` for 2, and no spec for 10" },
+    // `a ?? return 1` as a statement drops the value it takes out.
+    .{ .id = "stmt.unwrap", .kind = .exact, .site = .computed, .shape = .edit, .says = "; to go on with the value, bind it" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {
