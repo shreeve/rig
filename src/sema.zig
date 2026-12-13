@@ -5075,10 +5075,15 @@ pub const SemContext = struct {
         const text = diag.textOf(src, self.span(v));
         if (std.mem.findAny(u8, text, "`\n\r") != null) return null;
         const a = self.arena.allocator();
-        const slot = if (std.mem.findScalar(u8, text, ':') != null) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
+        const slot = if (topColon(text)) try std.mem.concat(a, u8, &.{ "(", text, ")" }) else text;
         const tpl = try std.mem.concat(a, u8, &.{ "`{", slot, letter, "}`" });
-        const postfix = whole.end < src.len and (src[whole.end] == '.' or src[whole.end] == '[');
-        return .{ .start = whole.start, .end = whole.end, .text = if (postfix) try std.mem.concat(a, u8, &.{ "String(", tpl, ")" }) else tpl };
+        return switch (formatIntPlace(src, whole)) {
+            // The whole slot of a template: the spec joins it.
+            .slot => .{ .start = whole.start, .end = whole.end, .text = try std.mem.concat(a, u8, &.{ slot, letter }) },
+            .template => .{ .start = whole.start, .end = whole.end, .text = tpl },
+            .string => .{ .start = whole.start, .end = whole.end, .text = try std.mem.concat(a, u8, &.{ "String(", tpl, ")" }) },
+            .none => null,
+        };
     }
 
     /// The edit that deletes the line `at` is on, its line ending with
@@ -6803,6 +6808,89 @@ fn takesAnyAfter(source: []const u8, end: u32, binds: fixits.Binds) bool {
         '<', '>' => c2 != c and c2 != '%' and binds == .fallback,
         else => false,
     };
+}
+
+/// Where a `text.format_int(...)` call at `at` stands, for its fix: the
+/// whole of a template's slot (`` `x{text.format_int(n)}` ``), where a
+/// template stands for a String (a call's argument, a binding's value, a
+/// `return`'s), or elsewhere, where `String(...)` makes one (an operand,
+/// a branch, a receiver). In a show slot or beside a spec, none.
+const FormatIntPlace = enum { slot, template, string, none };
+
+fn formatIntPlace(source: []const u8, at: diag.Span) FormatIntPlace {
+    var i: usize = at.start;
+    while (i > 0 and (source[i - 1] == ' ' or source[i - 1] == '\t')) i -= 1;
+    var j: usize = at.end;
+    while (j < source.len and (source[j] == ' ' or source[j] == '\t')) j += 1;
+    const before: u8 = if (i > 0) source[i - 1] else '\n';
+    const after: u8 = if (j < source.len) source[j] else '\n';
+    const line_end = after == '\n' or after == '\r' or after == '#';
+    if (before == '{') return if (after == '}') .slot else .none;
+    if (before == '=' and i >= 2 and source[i - 2] == '{') return .none;
+    switch (before) {
+        // An argument, by position or by name, of a call.
+        '(', ',', ':' => {
+            if (!(after == ')' or after == ',' or line_end)) return .string;
+            return if (inCallArgs(source, i - 1)) .template else .string;
+        },
+        // A binding's value: `=`, not `==`, `+=`, or the like.
+        '=' => {
+            if (!line_end) return .string;
+            if (i >= 2 and std.mem.findScalar(u8, "=!<>+-*/%&|^~?", source[i - 2]) != null) return .string;
+            return .template;
+        },
+        else => {
+            if (line_end and i >= 6 and std.mem.eql(u8, source[i - 6 .. i], "return") and (i == 6 or !isWordByte(source[i - 7]))) return .template;
+            return .string;
+        },
+    }
+}
+
+/// Whether the innermost open bracket at or before `pos` is a call's
+/// `(`: one right after a name or a closing bracket.
+fn inCallArgs(source: []const u8, pos: usize) bool {
+    var depth: usize = 0;
+    var k = pos + 1;
+    while (k > 0) {
+        k -= 1;
+        switch (source[k]) {
+            ')', ']' => depth += 1,
+            '(', '[' => {
+                if (depth > 0) {
+                    depth -= 1;
+                    continue;
+                }
+                if (source[k] == '[' or k == 0) return false;
+                const b = source[k - 1];
+                return isWordByte(b) or b == ')' or b == ']';
+            },
+            else => {},
+        }
+    }
+    return false;
+}
+
+/// Whether `text` holds a `:` outside its brackets and strings, which
+/// would start a format spec in a slot.
+fn topColon(text: []const u8) bool {
+    var depth: usize = 0;
+    var k: usize = 0;
+    while (k < text.len) : (k += 1) {
+        switch (text[k]) {
+            '(', '[' => depth += 1,
+            ')', ']' => depth -|= 1,
+            '"', '\'' => {
+                const q = text[k];
+                k += 1;
+                while (k < text.len and text[k] != q) : (k += 1) {
+                    if (text[k] == '\\') k += 1;
+                }
+            },
+            ':' => if (depth == 0) return true,
+            else => {},
+        }
+    }
+    return false;
 }
 
 fn isSpaceByte(c: u8) bool {

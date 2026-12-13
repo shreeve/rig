@@ -10283,8 +10283,9 @@ pub fn Formatted(comptime T: type, comptime spec: SlotSpec, comptime count: anyt
 /// program gives when the spec takes them (`Formatted`); a negative one
 /// panics.
 pub inline fn specSlot(comptime spec: SlotSpec, v: anytype, w: i64, p: i64, comptime count: anytype) Formatted(SpecStored(@TypeOf(v)), spec, count) {
-    if (spec.width_part and w < 0) slotSizeNegative("width", w);
-    if (spec.precision_part and p < 0) slotSizeNegative("precision", p);
+    // One compare each: a negative size is past the cap as unsigned.
+    if (spec.width_part and @as(u64, @bitCast(w)) > slot_size_max) slotSizeBad("width", w);
+    if (spec.precision_part and @as(u64, @bitCast(p)) > slot_size_max) slotSizeBad("precision", p);
     return .{
         .value = v,
         .width = if (spec.width_part) @intCast(w) else spec.width,
@@ -10302,9 +10303,14 @@ fn SpecStored(comptime T: type) type {
     };
 }
 
-fn slotSizeNegative(what: []const u8, n: i64) noreturn {
+/// The largest run-time width or precision, as the largest one written
+/// in digits (the checker's `FormatSpec.max_size`).
+const slot_size_max = 1 << 20;
+
+fn slotSizeBad(what: []const u8, n: i64) noreturn {
     @branchHint(.cold);
-    std.debug.panic("a slot's {s} is negative: {d}", .{ what, n });
+    if (n < 0) std.debug.panic("a slot's {s} is negative: {d}", .{ what, n });
+    std.debug.panic("a slot's {s} is past {d}: {d}", .{ what, slot_size_max, n });
 }
 
 /// The number a slot with a format spec writes, past the address it is
@@ -10347,7 +10353,7 @@ fn writeSpec(w: *std.Io.Writer, f: anytype) std.Io.Writer.Error!void {
     var stack: [rendered_stack]u8 = undefined;
     var out: Spill = .init(&stack);
     defer out.deinit();
-    writeValue(&out.writer, f.value, true) catch unreachable;
+    writeValue(&out.writer, f.value, true) catch oom();
     const text = out.writer.buffered();
     const chars: usize = if (asciiNoCr(text)) text.len else @intCast(F.__rig_count(text));
     try writePadded(w, spec, false, "", text, 0, "", chars, f.width);

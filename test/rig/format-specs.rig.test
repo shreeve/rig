@@ -297,3 +297,44 @@ fail "a colon in a spec's part", "a run-time part of a format spec, `{w}` in `{x
   w = 2
   print(`{n:>{w:2}}`)
 
+# Review fixes: a fill is one character, a grapheme; a brace is no fill;
+# a width of 0; a run-time size past the cap; and the format_int fix in
+# the places a template does not stand for a String.
+
+test "a fill is one character, a grapheme", "[éééada] [ada👍🏽👍🏽]"
+  s = "ada"
+  print(`[{s:é>6}] [{s:👍🏽<5}]`)
+
+fail "a brace is no fill", "a brace is no fill: a format spec's braces are its slot's end and its run-time parts, and a spec takes no escapes"
+  s = "ada"
+  print(`{s:{>6}`)
+
+fail "a width of 0", "a width of 0 pads nothing"
+  n = 5
+  print(`{n:0}`)
+
+bomb "a width the program gives past the cap panics", "a slot's width is past 1048576: 2000000"
+  n = 5
+  w = 2000000
+  print(`{n:>{w}}`)
+
+fix "text.format_int", "print(`x{n:x}y`)", resolved: false, prints: "xffy"
+  use std.text
+  n = text.parse_int("255")!
+  print(`x{text.format_int(n, base: 16)}y`)
+
+fix "text.format_int", "print(String(`{n}`) == \"255\")", resolved: false, prints: "true"
+  use std.text
+  n = text.parse_int("255")!
+  print(text.format_int(n) == "255")
+
+fix "text.format_int", "e = String(`{n:o}`) if n > 0 else String(\"neg\")", resolved: false, prints: "377"
+  use std.text
+  n = text.parse_int("255")!
+  e = text.format_int(n, base: 8) if n > 0 else String("neg")
+  print(e)
+
+fix "text.format_int", "print(\"0x\", `{n ?? 0:X}`)", resolved: false, prints: "0x FF"
+  use std.text
+  n: Int? = text.parse_int("255") catch none
+  print("0x", text.format_int(n ?? 0, base: 16, upper: true))

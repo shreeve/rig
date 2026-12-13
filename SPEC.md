@@ -693,8 +693,9 @@ says how its value is laid out:
   takes fewer is padded. It counts characters, Rig's `char` (grapheme
   clusters), not bytes or terminal columns.
 - **align**: `<` left, `>` right, `^` center (an odd one over goes
-  right), padding with the **fill** written before it, one character,
-  a space unless written (`{s:*^9}`). A number goes right and anything
+  right), padding with the **fill** written before it, one character
+  (a grapheme: `é`, `👍🏽`), a space unless written (`{s:*^9}`). A
+  brace is no fill, as a spec takes no escapes. A number goes right and anything
   else left when no align is written. An align takes a width.
 - **`+`**: a sign on a number that is not negative too.
 - **`0`**: a number padded with zeros after its sign, to the width
@@ -706,14 +707,19 @@ says how its value is laid out:
   Float's exponent form, `e`, `1.5e3`.
 
 A width or a precision may be an `Int` the program gives, an expression
-in braces: `{x:>{w}.{p}}`. A negative one panics. A NaN is `nan`, with
+in braces: `{x:>{w}.{p}}`. A width or a precision is at most 1048576,
+and one the program gives past it, or negative, panics; a width of 0
+pads nothing and is rejected. A NaN is `nan`, with
 no sign, and a NaN or an infinity padded by `0` takes spaces.
 
 The spec is checked against the slot's type when the program is
 compiled: a fill, an align, and a width pad any value; `+` and `0` are
 a number's; a precision and `e` a Float's; a base an integer's.
 Anything else is an error that names the specs there are. A spec
-works in a show slot too, after its expression, `{=x:.2}`. A slot with
+works in a show slot too, after its expression, `{=x:.2}`. A value
+whose type is a type parameter, in a generic body, or an optional
+number (`Int?`) takes only what any value takes: a fill, an align, and
+a width. A slot with
 a spec is written as the program runs, so a template holding one is
 not fixed text.
 

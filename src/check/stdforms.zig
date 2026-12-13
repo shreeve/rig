@@ -744,7 +744,7 @@ fn checkSpec(self: *Checker, tpl: Sexp, i: usize) Error!void {
                 .unexpected => "a format spec has no place for this character",
                 .no_precision => "a `.` in a format spec takes a precision after it, `.2` or `.{p}`",
                 .bad_number => if (text[b.at] == '0') "a width has no leading zero; a `0` before it pads a number with zeros, `{n:08}`" else "a width or precision written in digits is at most 1048576",
-                .brace_fill => "a brace is no fill",
+                .zero_width => "a width of 0 pads nothing; a `0` before a width pads a number with zeros, `{n:08}`",
             };
             return self.err(at + b.at, "{s}; {s}", .{ why, valid_specs });
         },
@@ -760,7 +760,7 @@ fn checkSpec(self: *Checker, tpl: Sexp, i: usize) Error!void {
     } else if (sema.isFloatType(self.ctx, ty)) {
         if (f.kind != .none and f.kind != .exp) return self.err(at, "`{{{s}{s}}}`: `{s}` is a Float, which takes a fill, an align, a width, `+`, `0`, a precision (`.2`), and `e`; a base `x`, `X`, `o`, or `b` is an integer's", .{ shown, text, name });
     } else if (f.plus or f.zero or f.precision != .none or f.kind != .none) {
-        return self.err(at, "`{{{s}{s}}}`: a `{s}` takes a fill, an align, and a width, which counts its characters (`{{{s}:<10}}`); a sign, `0`, a precision, and a type are a number's", .{ shown, text, name, shown });
+        return self.err(at, "`{{{s}{s}}}`: {s} `{s}` takes a fill, an align, and a width, which counts its characters (`{{{s}:<10}}`); a sign, `0`, a precision, and a type are a number's", .{ shown, text, CompatCheck.article(name), name, shown });
     }
 }
 

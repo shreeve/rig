@@ -207,9 +207,14 @@ with its base's spec (fix-it `text.format_int`, exact):
 | `text.format_int(n, base: 16, upper: true)` | `` `{n:X}` `` |
 | `text.format_int(n, base: 8)`, `base: 2` | `` `{n:o}` ``, `` `{n:b}` `` |
 | `text.format_int(n, base: 16).len` | `` String(`{n:x}`).len `` |
+| `` `x{text.format_int(n, base: 16)}` `` | `` `x{n:x}` `` |
+| `text.format_int(n) == "255"` | `` String(`{n}`) == "255" `` |
 
-A template stands where a String goes, so the call's String is the
-template's. A number with a `:` in it goes in parentheses, and the
+A template stands for a String as a call's argument, a binding's value,
+and a `return`'s, so there the call's String is the template's; as the
+whole of a slot, the spec joins the slot; anywhere else, an operand or
+a branch, `String(...)` makes the String. A call in a show slot, or in
+a slot with a spec of its own, is `MANUAL`. A number with a `:` in it goes in parentheses, and the
 `use std.text` nothing else names is deleted in a later round. A base
 other than 2, 8, 10, and 16, a base or `upper` the program gives, a
 literal number (`text.format_int(255, base: 16)`, whose text belongs in

@@ -83,6 +83,10 @@ pub fn build(b: *std.Build) void {
     main_mod.addOptions("build_options", options);
     // The standard library's sources, embedded in the compiler.
     main_mod.addImport("rig_std", b.createModule(.{ .root_source_file = b.path("std/embed.zig") }));
+    // std's rules for where a char (a grapheme) ends, by which the
+    // checker reads a format spec's fill.
+    const char_mod = b.createModule(.{ .root_source_file = b.path("std/char.zig") });
+    main_mod.addImport("rig_char", char_mod);
 
     const exe = b.addExecutable(.{
         .name = "rig",
@@ -143,6 +147,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     lib_mod.addImport("rig_std", b.createModule(.{ .root_source_file = b.path("std/embed.zig") }));
+    lib_mod.addImport("rig_char", char_mod);
     lib_mod.addOptions("build_options", options);
     const oracle_exe = b.addExecutable(.{
         .name = "rig-oracle",

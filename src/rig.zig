@@ -16,6 +16,7 @@
 //! escaping that emit needs (`writeZigIdent`).
 
 const std = @import("std");
+const char_rules = @import("rig_char");
 const stable = @import("stable.zig");
 const parser = @import("parser.zig");
 const diag = @import("diag.zig");
@@ -461,8 +462,8 @@ pub const FormatSpec = struct {
         /// A width or precision of digits too large, or a width with a
         /// leading zero (`{n:008}`).
         bad_number,
-        /// `{` or `}` as the fill.
-        brace_fill,
+        /// A width of 0 (`{n:0}`), which pads nothing.
+        zero_width,
     };
 
     pub const Read = union(enum) { spec: FormatSpec, bad: Bad };
@@ -478,10 +479,9 @@ pub const FormatSpec = struct {
         var p: u32 = 1;
         const n: u32 = @intCast(text.len);
         if (p >= n) return .{ .bad = .{ .at = 0, .why = .empty } };
-        // A fill is the character before an align.
-        const first = std.unicode.utf8ByteSequenceLength(text[p]) catch 1;
+        // A fill is the character, a grapheme, before an align.
+        const first: u32 = @intCast(char_rules.char_end(text, p) - p);
         if (p + first < n and alignOf(text[p + first]) != null) {
-            if (text[p] == '{' or text[p] == '}') return .{ .bad = .{ .at = p, .why = .brace_fill } };
             f.fill = text[p .. p + first];
             f.alignment = alignOf(text[p + first]).?;
             p += first + 1;
@@ -549,11 +549,13 @@ pub const FormatSpec = struct {
             if (v > max_size) return .{ .bad = .{ .at = start, .why = .bad_number } };
         }
         if (p.* == start) return .{ .ok = .none };
+        if (leading and v == 0) return .{ .bad = .{ .at = start, .why = .zero_width } };
         if (leading and text[start] == '0') return .{ .bad = .{ .at = start, .why = .bad_number } };
         return .{ .ok = .{ .fixed = @intCast(v) } };
     }
 
-    /// The largest width or precision written as digits.
+    /// The largest width or precision, written as digits or given as
+    /// the program runs (past it a run-time one panics).
     pub const max_size = 1 << 20;
 
     /// Past the `}` that closes the run-time part whose `{` is at
@@ -1369,6 +1371,7 @@ pub const Lexer = struct {
         slot_empty,
         slot_line,
         slot_colon,
+        brace_fill,
         slot_comment,
         slot_template,
         slot_show_space,
@@ -1448,6 +1451,7 @@ pub const Lexer = struct {
                 .slot_empty => "an empty slot; a slot holds an expression, `{x}`, or `{=x}` to show it",
                 .slot_line => "a slot ends on its template's line: close it with `}`",
                 .slot_colon => "a run-time part of a format spec, `{w}` in `{x:>{w}}`, is a width or a precision; put an expression with a `:` in parentheses",
+                .brace_fill => "a brace is no fill: a format spec's braces are its slot's end and its run-time parts, and a spec takes no escapes",
                 .slot_comment => "a slot holds no `#`; a template's text ends with its backtick",
                 .slot_template => "a template inside a slot is reserved; build the inner text first",
                 .slot_show_space => "the show form is written `{=x}`, the `=` touching the `{`",
@@ -2550,6 +2554,11 @@ pub const Lexer = struct {
     fn specPiece(self: *Lexer, start: u32, kind: TokenCat) Token {
         const src = self.base.source;
         var p: u32 = start + 1;
+        // A brace before an align would be a fill, but a spec's braces
+        // are its slot's end and its run-time parts, and it takes no
+        // escapes.
+        if (kind == .tpl_spec and p + 1 < src.len and (src[p] == '{' or src[p] == '}') and std.mem.findScalar(u8, "<>^", src[p + 1]) != null)
+            return self.fail(.brace_fill, p);
         while (p < src.len) : (p += 1) {
             const c = src[p];
             switch (c) {
