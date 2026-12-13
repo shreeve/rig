@@ -995,7 +995,7 @@ one-line note for Trig and loco.
      copies. The check refuses a bare spread that would give a field
      that moves, `..<v` that moves nothing, `..?v` and `..!v`, and any
      update of a `drop` type or a `unique` type.
-   - A body that uses a group whole binds it, `net =! Net(name: <name,
+   - A body that uses a group whole binds it, fixed, `net = Net(name: <name,
      ...)`, taking each field that moves; its field reads and spreads then
      read the binding, as an object's. A field read is no name in the
      return position, so a result moves a field out only by `<net.name`,

@@ -1069,7 +1069,7 @@ fail "simd lag forms", "7:9: `lag` takes a constant number of lanes, on a vector
 
   v = Simd[U8, 16].splat(1)
   w = Simd[U16, 16].splat(1)
-  k = 2
+  k = [1, 2].len
   print(v.lag[0](v), v.lag[16](v), v.lag[-1](v), v.lag[k](v))
   print(v.lag[1, 2](v), v.lag[1](w), v.lag[1](), v.lag[1](v, v), v.lag[1](1))
   print(back[2](v), any_lanes(v))

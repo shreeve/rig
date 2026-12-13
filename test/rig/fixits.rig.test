@@ -1015,3 +1015,17 @@ fix "hidden.comment", "# a b"
 
 fix "hidden.code", "print(1)"
   print(1)​
+
+fix "token.=!", "limit = 3", prints: "3"
+  # 0.6's fixed binding, `x =! e`, is a binding: `x = e`.
+
+  limit =! 3
+  print(limit)
+
+fix "token.=!.other", "if x != y"
+  # A `=!` where no binding starts is likely `!=`: a suggestion.
+
+  x = 1
+  y = 2
+  if x =! y
+    print(x)

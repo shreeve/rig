@@ -104,7 +104,7 @@
 //!   binding, and `<p.f` or `<v[i]` of an optional empties it to `none`
 //!   where its binding can be assigned. `<p.a` of any other field of an
 //!   object a local or parameter owns, an optional one among them where
-//!   its fields cannot be assigned (a parameter, a capture, a `=!`
+//!   its fields cannot be assigned (a parameter, a capture, a fixed
 //!   local), moves it as a name (Core §5): the var stays live, partly moved
 //!   (`Flow.parts`), and a use overlapping a moved path is rejected until
 //!   the path is assigned again; `p = x` assigns them all. Any other
@@ -287,15 +287,6 @@ test "hello passes" {
         \\  print("hello")
         \\
     );
-}
-
-test "fixed binding cannot be reassigned" {
-    try expectErrorWithSema(unit_prelude ++
-        \\sub main()
-        \\  user =! make()
-        \\  user = make()
-        \\
-    , "cannot reassign fixed binding `user`");
 }
 
 test "explicit shadow allowed" {

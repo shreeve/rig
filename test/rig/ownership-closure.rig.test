@@ -4,13 +4,13 @@ fail "closure alias", "closure `f` cannot be moved, returned, stored, or copied;
   # A closure binding cannot be aliased (`g = f`): copying the closure
   # would duplicate its captures.
 
-  n =! 5
+  n = 5
   f = |+n|
     n + 1
   g = f
   g()
 
-fail "closure capture view rules", "5:9: cannot change parameter `n`", "9:9: cannot change fixed binding `k`"
+fail "closure capture view rules", "5:9: cannot change parameter `n`"
   # `|!x|` follows the rules of `!x`: a write view needs a binding that
   # may change.
 
@@ -18,10 +18,6 @@ fail "closure capture view rules", "5:9: cannot change parameter `n`", "9:9: can
     f = |!n|
       n += 1
     f()
-    k =! 3
-    g = |!k|
-      k += 1
-    g()
 
   go(1)
 
@@ -219,7 +215,7 @@ fail "closure pass as arg", "10:9: closure `f` cannot be moved, returned, stored
   sub consume(f: fun() -> Int)
     print(f())
 
-  n =! 3
+  n = 3
   f = |+n|
     n
   consume(f)
@@ -257,7 +253,7 @@ fail "closure reassign", "cannot reassign closure binding `f`"
   # Closure bindings are fixed; rebinding one is rejected with a
   # closure-specific diagnostic.
 
-  n =! 7
+  n = 7
   f = |+n|
     n
   f = |+n|

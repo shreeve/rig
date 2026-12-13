@@ -2489,8 +2489,8 @@ pub fn isTypeName(self: *Checker, e: Sexp) bool {
     };
 }
 
-/// The `ct_param` of the compile-time integer parameter (or `k =! n`
-/// binding of one) that `e` names; null for anything else.
+/// The `ct_param` of the compile-time integer parameter (or fixed local
+/// of one) that `e` names; null for anything else.
 pub fn ctParamOf(self: *Checker, e: Sexp) Error!?TypeId {
     if (e != .src) return null;
     const id = self.ctx.symbolOf(e) orelse return null;

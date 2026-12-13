@@ -208,10 +208,9 @@ writes the payload in place, `match <e` takes it). Self is written
 parameter name. A task is started with `f(x)&` and taken with `>t`,
 the pair of marks every task shares. A move-assignment is `a = <b`, and a move to nowhere,
 `<x` alone on a line, is a drop: releasing a value early needs no sigil
-of its own, so `-` means only negation. The fixed binding `x =! e`
-("set, dammit!") is the one place `!` appears in an operator that is
-not about views or failure, and still marks what is for real: this
-value, final.
+of its own, so `-` means only negation. `!` appears in no operator
+but `!=`: 0.6's fixed binding `x =! e` gave it a meaning not about views
+or failure, and read as `!=`, so 0.7 dropped it.
 
 Here the algebra is at work in one small program:
 
@@ -380,8 +379,8 @@ about it are in [launch/faq](launch/faq.md).
 `x = e` binds or assigns, as in Python and Ruby, so there is no `var`
 or `let`. What Rig forbids is the classic accident of that style:
 implicit shadowing. A local may not reuse a visible name; `new x = e`
-shadows on purpose. `x =! e` marks a binding that never changes.
-Rig does not flip to immutable-by-default: whether a binding is a Zig
+shadows on purpose. A module-level binding is a constant; a local has
+one spelling, `x = e`. Rig does not flip to immutable-by-default: whether a binding is a Zig
 `const` or `var` is the emitter's choice, made from what the checker
 knows, and visible mutation is better expressed through types like
 `Cell` and the `!` at each write than through binding syntax.

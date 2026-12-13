@@ -1079,12 +1079,15 @@ pub const SymbolKind = enum {
 };
 
 pub const SymbolFlags = packed struct(u64) {
-    /// `=!` binding: cannot be reassigned.
+    /// A fixed binding, which cannot be reassigned: a module constant,
+    /// a local the Parser wrapper binds (a group's, `net`), or a
+    /// compile-time constant local (`comptime_known`).
     fixed: bool = false,
     is_public: bool = false,
     /// Value known at compile time: a compile-time parameter
-    /// (`fun f[n: Int]`), or a `=!` binding
-    /// initialized with a compile-time-known expression.
+    /// (`fun f[n: Int]`), a module constant, or a local its function
+    /// never reassigns or writes through, initialized with a
+    /// compile-time-known expression (`checkSet`).
     comptime_known: bool = false,
     /// Bound by a `for` loop or a match pattern: not assignable.
     pattern_bound: bool = false,
@@ -4474,7 +4477,7 @@ pub const SemContext = struct {
     byte_sizes: FastMap(TypeId, ?u128) = .empty,
     /// `valueDepth` of each type measured so far.
     value_depths: FastMap(TypeId, u32) = .empty,
-    /// A local `k =! n` binding of a compile-time integer parameter ->
+    /// A fixed local binding of a compile-time integer parameter ->
     /// the `ct_param` it stands for, where an array length or a
     /// compile-time argument names it.
     ct_locals: FastMap(SymbolId, TypeId) = .empty,
@@ -6778,6 +6781,8 @@ pub fn tokenRow(e: rig.Lexer.LexError) ?*const fixits.Row {
         .increment => comptime fixits.byId("token.++"),
         .decrement => comptime fixits.byId("token.--"),
         .slash_comment => comptime fixits.byId("token.//"),
+        .fixed_bind => comptime fixits.byId("token.=!"),
+        .fixed_other => comptime fixits.byId("token.=!.other"),
         .hidden_text => comptime fixits.byId("hidden.text"),
         .hidden_raw => comptime fixits.byId("hidden.raw"),
         .hidden_comment => comptime fixits.byId("hidden.comment"),
@@ -17347,7 +17352,7 @@ fn fieldSource(ctx: *const SemContext, e: Sexp, sym: Symbol) MoveSource {
 /// Whether `e`, an optional field path from binding `sym` whose value
 /// moves, is one a take could never empty, because the binding cannot be
 /// assigned: a parameter or capture that is not a write view, or a
-/// fixed local (`=!`) that is not a pattern's: one whose fields cannot
+/// fixed local that is not a pattern's: one whose fields cannot
 /// be assigned. Every step is a field of a value held by value, no view,
 /// handle, box, or slice, and no field a take could not write
 /// (read-only, or a type's named none). Decided
@@ -17445,7 +17450,7 @@ fn shapeOf(source: []const u8, node: Sexp) Shape {
         // Declarations and their parts.
         .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .rarely, .@":", .bound, .assoc_bound, .default, .group_param, .valued, .none_value, .variant, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write => .none,
         // Statements, and the parts of statements, conditions, and calls.
-        .set, .destructure, .results, .drop, .pass, .@"defer", .@"errdefer", .as, .as_results, .as_pattern, .as_match, .shadow, .shadow_fixed, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .kwarg, .spread => .none,
+        .set, .destructure, .results, .drop, .pass, .@"defer", .@"errdefer", .as, .as_results, .as_pattern, .as_match, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .kwarg, .spread => .none,
         // `.(fields)`'s `.`, which stands for the type its call makes.
         .dot_type => .none,
         // Patterns and arms.
@@ -17881,6 +17886,25 @@ fn foreignMemberOf(ctx: *const SemContext, e: Sexp) ?Symbol {
 /// A member of a module this file uses: the module's context and id,
 /// and the member's symbol there.
 pub const Foreign = struct { ctx: *SemContext, module_id: u32, id: SymbolId };
+
+/// The line where local `id` first changes after it is bound, by an
+/// assignment or a write through it (`SemContext.recordWrite`), which
+/// keeps it from being a compile-time constant; null for any other
+/// symbol, and for a local that never changes. Read only for a
+/// diagnostic: it walks every write site.
+pub fn changeLine(ctx: *const SemContext, id: SymbolId) ?u32 {
+    const sym = ctx.symbols.items[id];
+    if (sym.kind != .local or sym.scope == module_scope or !(sym.flags.reassigned or sym.flags.written)) return null;
+    var first: ?u32 = null;
+    var it = ctx.write_sites.iterator();
+    while (it.next()) |e| {
+        if (e.value_ptr.sym != id or e.value_ptr.kind == .move) continue;
+        const node: Sexp = .{ .list = .{ .ptr = parser.List.empty.ptr, .len = 0, .id = e.key_ptr.* } };
+        const at = ctx.span(node).start;
+        if (at > sym.decl_pos and (first == null or at < first.?)) first = at;
+    }
+    return diag.lineCol(ctx.source, first orelse return null).line;
+}
 
 /// Why a value Rig needs is not known when it checks the program: the
 /// target sets `leaf` (`perTargetLeaf`).
@@ -18590,7 +18614,7 @@ test "facts: captures, parameters, and self resolve to their symbols" {
         \\    @n
         \\
         \\sub main()
-        \\  s =! "hi"
+        \\  s = "hi"
         \\  f = |+s|
         \\    print(s)
         \\  f()
@@ -18935,15 +18959,23 @@ test "symbols: binding flags" {
         \\  print(k)
         \\
         \\sub main()
-        \\  y =! 2
+        \\  y = 2
         \\  show[y]()
         \\  print(read(?U(n: y)))
+        \\  z = 3
+        \\  z += 1
+        \\  print(z)
         \\
     );
     defer r.deinit();
+    // A local that never changes, of a compile-time value, is a
+    // compile-time constant; one reassigned is not.
     const y = r.ctx.symbols.items[r.sym("y", 0).?];
     try std.testing.expect(y.flags.fixed);
     try std.testing.expect(y.flags.comptime_known);
+    const z = r.ctx.symbols.items[r.sym("z", 0).?];
+    try std.testing.expect(!z.flags.fixed);
+    try std.testing.expect(!z.flags.comptime_known);
     const k = r.ctx.symbols.items[r.sym("k", 0).?];
     try std.testing.expect(k.flags.comptime_known);
     const show = r.ctx.types.get(r.ctx.symbols.items[r.ctx.lookup(1, "show").?].ty).function;

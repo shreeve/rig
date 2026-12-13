@@ -161,7 +161,7 @@ test "review-printlow-ct-params", '''
     misc[1.5, true, "hi", .strict, none]()
     misc[-0.0, LIMIT > 9, NAME, .loose, 4]()
     misc[3.0, not false, "", .loose, -4]()
-    k =! LIMIT + 1
+    k = LIMIT + 1
     print(k, "k", k)
 
 test "review-printlow-floats", '''

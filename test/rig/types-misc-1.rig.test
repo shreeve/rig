@@ -371,8 +371,8 @@ fail "array fill rejected", "11:6: an array length must be known at compile time
   fun make[T](x: T) -> [3]T
     [3 of x]
 
-  k = 3
   v = List[Int]()
+  k = v.len + 3
   y = 5
   a = [k of 0]
   b = [3 of none]
@@ -1270,7 +1270,7 @@ test "capture type shared local name", '''
     s = 3
     print(s)
 
-  s =! "hello"
+  s = "hello"
   f = |+s|
     print(s)
   f()
@@ -1761,8 +1761,9 @@ test "comptime param args", '''
   15 20
 '''
   # A compile-time parameter, `[n: Int]`, accepts literals, enum values,
-  # compile-time parameters, and `=!` bindings of compile-time values. A
-  # call gives those arguments in brackets, before its run-time ones.
+  # compile-time parameters, and locals of compile-time values that never
+  # change. A call gives those arguments in brackets, before its run-time
+  # ones.
 
   enum Mode
     fast
@@ -1781,7 +1782,7 @@ test "comptime param args", '''
     scale[factor](scale[factor](x))
 
   show[3]()
-  k =! 4
+  k = 4
   show[k]()
   mode[.safe]()
   print(scale[3](5), twice[2](5))
@@ -1839,7 +1840,7 @@ test "comptime param calls", '''
   s = Scale.unit[6]()
   !s.bump[1]()
   print(s.times[5](), Scale.times[2](?s))
-  limit =! 7
+  limit = 7
   show[limit]()
 
 bomb "comptime param overflow panics", "integer overflow", prints: "251"
@@ -1852,9 +1853,9 @@ bomb "comptime param overflow panics", "integer overflow", prints: "251"
   show[1]()
   show[10]()
 
-fail "comptime param runtime arg", "9:6: compile-time argument 1 of `show` must be known at compile time; pass a literal, an enum value, a module constant, a compile-time parameter, a `=!` binding of one, or arithmetic on them"
+fail "comptime param runtime arg", "9:6: compile-time argument 1 of `show` must be known at compile time; `k` changes at line 9"
   # An argument for a compile-time parameter must be known at compile
-  # time.
+  # time: a local that changes is not.
 
   sub show[n: Int]()
     print(n)
@@ -1980,7 +1981,7 @@ test "constant bindings all folded", '''
   7 7
 '''
   # A constant binding whose every use is computed ahead of time (inside a
-  # block value, or a `=!` binding) is still fine to declare.
+  # block value, or another binding's value) is still fine to declare.
 
   x = 3
   y = if x > 2
@@ -1988,9 +1989,9 @@ test "constant bindings all folded", '''
     z + 1
   else
     0
-  k =! 4
+  k = 4
   print(k + 1)
-  j =! k * 2
+  j = k * 2
   print(y, j - 1)
 
 test "constant bindings fold", "255 11 9223372036854775806"
@@ -2643,7 +2644,7 @@ fail "endian misuse", "5:20: no variant `native` on enum `Endian`", "6:19: type 
   b: [8]U8 = [8 of 0]
   print(b.read[U16, .native](0))
   print(b.read[U16, 1](0))
-  e: Endian = .big
+  e: Endian = .big if b[0] == 0 else .little
   print(b.read[U16, e](0))
   print(b.read[.big, U16](0))
   print(b.read[U16](0))
@@ -3647,25 +3648,6 @@ fail "field on int", "type `Int` has no field `size`"
   x = 3
   print(x.size)
 
-fail "fixed binding reuses visible name", "`x` is already bound; `=!` declares a new binding"
-  # `=!` declares a new binding, and a local may not silently reuse a
-  # visible name: shadowing is written `new x =! ...`.
-
-  x = 1
-  if x > 0
-    x =! 2
-    print(x)
-  print(x)
-
-fail "fixed discard", "7:1: `_` binds nothing, so it cannot be fixed; discard with `_ = ...`"
-  # `_` discards a value and binds nothing, so there is nothing to fix:
-  # a discard is `_ = e`, never `_ =! e`.
-
-  fun f() -> Int
-    1
-
-  _ =! f()
-
 test "float bits", '''
   4609434218613702656 1.5 -0.0
   1069547520 1.5
@@ -3707,7 +3689,7 @@ bomb "number abs constant min", "integer overflow"
   print(I8(-128).abs())
 
 bomb "number abs fixed min", "integer overflow"
-  x =! I8(-128)
+  x = I8(-128)
   print(x.abs())
 
 fail "number methods of other types", "2:9: `abs` is a method of a signed integer or a float, and `b` is of type `U8`", "4:9: `floor` is a method of a float, and `n` is of type `Int`: write `Float(n).floor()`", "5:9: type `Int` has no method `bits`", "6:11: `trunc` takes no arguments; got 1"
@@ -3858,7 +3840,7 @@ test "float literal division", '''
   y: F32 = 1 / 3.0
   c: F32 = -7.0 / 2
   d: Float = 7.0 / 2 + 1
-  k: Float =! 7 / 2.0
+  k: Float = 7 / 2.0
   print(b, y, c, d, k * 2)
   print(7.0 / 2 * 2)
   r: Float = 7.0 % 2
@@ -6213,8 +6195,8 @@ test "module constant branch", '''
   4 4 big 0.5
   1 200 8 2
 '''
-  # A module constant may pick a branch on a constant condition, as a local
-  # `=!` binding may; it folds, so a type can use it as an array length.
+  # A module constant may pick a branch on a constant condition; it
+  # folds, so a type can use it as an array length.
   # A constant picked this way is itself constant, so a later branch may
   # test it.
 
@@ -6234,7 +6216,7 @@ test "module constant branch", '''
 
 fail "module constant write", "10:9: cannot change constant `LIMIT`"
   # A module constant cannot be given a write view from a function: it is
-  # named a constant, not a `=!` binding, in what the checkers say.
+  # named a constant in what the checkers say.
 
   LIMIT = 4
 
@@ -6247,7 +6229,7 @@ fail "module constant write", "10:9: cannot change constant `LIMIT`"
 
 fail "module constant write ownership", "7:3: cannot reassign constant `LIMIT`"
   # A module constant cannot be reassigned from a function: it is named a
-  # constant, not a `=!` binding, in what the checkers say.
+  # constant in what the checkers say.
 
   LIMIT = 4
 
@@ -6299,10 +6281,9 @@ test "module constants fold", '''
   4 1024 255
   4 1024 255
 '''
-  # A module constant folds as a local `=!` binding does, so a type can
-  # use it as an array length: wrapping literals take its declared type, a
-  # shift is in its left operand's type, and an alias of a number type
-  # names its limits.
+  # A module constant folds, so a type can use it as an array length:
+  # wrapping literals take its declared type, a shift is in its left
+  # operand's type, and an alias of a number type names its limits.
 
   type Byte = U8
 
@@ -6318,7 +6299,7 @@ test "module constants fold", '''
     print(A, C, E)
     print(a.len, c.len, e.len)
 
-fail "module level binding", "14:5: a module-level constant needs a value known at compile time", "15:5: a module-level constant needs a value known at compile time", "19:8: does not fit in `Int`", "20:1: a module-level binding is a constant; write `k = value`", "22:10: parameter `big` has the same name as the module-level declaration `big`", "26:3: local `over` has the same name as the module-level declaration `over`", "28:5: a module-level constant needs a value known at compile time"
+fail "module level binding", "14:5: a module-level constant needs a value known at compile time", "15:5: a module-level constant needs a value known at compile time", "19:8: does not fit in `Int`", "20:1: a module-level binding is a constant; write `k = value`", "22:10: parameter `big` has the same name as the module-level declaration `big`", "28:5: a module-level constant needs a value known at compile time"
   # A module-level binding is a constant whose value is known at compile
   # time, bound once, and whose name no function reuses.
 
@@ -6344,7 +6325,7 @@ fail "module level binding", "14:5: a module-level constant needs a value known 
     big
 
   sub main()
-    over =! 2
+    print(over)
 
   t = 1 if k > 2 else f()
 
@@ -6659,7 +6640,7 @@ fail "numeric conversion checks", "integer value `300` does not fit in `U8`", "i
   # A conversion takes one number; a constant is converted at compile
   # time, so it must fit the target type.
 
-  big =! 300
+  big = 300
   a = U8(big)
   b = U8(-1)
   c = I8(200.5)

@@ -4044,7 +4044,7 @@ fail "audit-ownership-v05 wb to param store", "cannot store a view of `y` throug
 test "audit-sema-al4", "1 255"
   type Byte = U8
 
-  k =! Byte.max
+  k = Byte.max
   a: [k]Int = [k of 1]
   print(a[0], k)
 
@@ -4115,13 +4115,13 @@ test "audit-sema-ff1", '''
         P(f: twice)
 
 test "audit-sema-if2", "4 4"
-  n =! 3
-  k =! 4 if n > 2 else 2
+  n = 3
+  k = 4 if n > 2 else 2
   a: [k]Int = [k of 1]
   print(k, a.len)
 
 test "audit-sema-mc3", "4 4"
-  k: U8 =! 250 +% 10
+  k: U8 = 250 +% 10
   a: [k]Int = [k of 1]
   print(k, a.len)
 

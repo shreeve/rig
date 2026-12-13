@@ -28,9 +28,10 @@ It works in two parts.
 **The fix loop.** The compiler knows each old spelling it has a new one
 for: one table, `src/fixits.zig`, and `rig check --fixes=json` prints
 each error's fix. The script checks every program under the paths (a
-directory module, a file of a program's directory, each case of a
-`.rig.test` file, each `rig` block of Markdown), applies every fix the
-table marks **exact**, which keeps the meaning, and checks again until
+directory module with its `_test.rig` files, a file of a program's
+directory, each case of a `.rig.test` file, each `rig` block of
+Markdown), applies every fix the table marks **exact**, which keeps the
+meaning, and checks again until
 none is left. A `fail` or `fix` case, and a `rig reject`, `rig pending`,
 or `rig fragment` block, holds old spellings on purpose and is left.
 
@@ -98,6 +99,7 @@ script does about it.
 | Change | 0.6 accepted | 0.7, by the script |
 |---|---|---|
 | An unused `use` | `use std.text`, where nothing in the file names `text` | the line is deleted (`use.unused`, exact) |
+| `=!` | `x =! e`, 0.6's fixed binding | `x = e` (`token.=!`, exact), below |
 | Hidden characters | a bidirectional control (U+202E and its kin) or a character that shows nothing (U+200B, U+00AD, U+2060, …), raw, anywhere | in double-quoted text or a template, its escape, `\u{200b}` (`hidden.text`, exact); in single-quoted text, a comment, or code, `MANUAL` |
 | `math.pow` takes Floats | `math.pow(n, k)` of Ints, `n` to the power `k` truncated | `MANUAL`: `n.pow(k)`, or `math.pow(Float(n), Float(k))` (`math.pow.int`); `math.powf(x, y)` is `math.pow(x, y)` (exact); below |
 
@@ -132,3 +134,33 @@ C's answers, and an integer literal is a Float there:
 `math.pow` of two integer literals still checks, so the script cannot
 find it: search for `pow(` with literal arguments where an `Int` was
 meant.
+
+## `x =! e` is `x = e`
+
+0.6's fixed binding is gone; a binding has one spelling, `x = e`, and a
+module-level binding is a constant as before. The fix loop rewrites
+each `=!` (fix-it `token.=!`, exact): `x =! e`, `x: T =! e`,
+`new x =! e`, and `q, r =! f()`.
+
+| 0.6 | 0.7 |
+|---|---|
+| `limit =! 3` | `limit = 3` |
+| `new n: U8 =! U8(n)` | `new n: U8 = U8(n)` |
+| `LIMIT =! 4` at module level (rejected in 0.6 too) | `LIMIT = 4` |
+
+The fix keeps what a fixed local did. A local that is never reassigned
+and never written through a view, whose value is known at compile
+time, is a compile-time constant, as a `=!` one was: `k = 3` then
+`show[k]()` or `a: [k]Int` checks, and after `os = target.os`, Zig
+compiles only the branch of `if os == .linux` the target takes. One
+that changes anywhere in its function is not ("`k` changes at line
+12"). The one exception is a float: a float local is never a
+compile-time constant, so `v =! 2.5` then `g[v]()` no longer checks;
+bind a module constant instead (`V = 2.5`). "cannot reassign fixed
+binding" no longer guards a local: it may be reassigned and given a
+write view, as any local.
+
+`x =!y`, with no space, is rejected as before, now with "Rig has no
+`=!`; write `x = !y` to make a write view of `y`". Any other `=!`
+(`if x =! y`, `x=! 3`), likely a mistyped `!=`, has no exact fix: "Rig
+has no `=!`; a binding is `x = e`, and not equal is `!=`".

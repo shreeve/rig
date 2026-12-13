@@ -747,9 +747,9 @@ test "r3-s36-emit-g06 method", '''
   print((!s).take() catch -1)
 
 test "r3-s36-emit-s18 eqbang not", "false"
-  # C habit: `ok =! done` means `ok = !done` (not). Rig: a fixed binding of `done`.
+  # C habit: `ok =! done` for `ok = !done` (not); Rig has no `=!`.
   done = false
-  ok =! done
+  ok = done
   print(ok)
 
 test "r3-s36-kinds-k05 clone plain", "3 P(x: 1) P(x: 7) hi"
