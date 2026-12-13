@@ -1108,3 +1108,12 @@ fix "loop.index_name", "for i, name in names", prints: "0 a"
   names = ["a"]
   for name, i in names
     print(i, name)
+
+fix "stmt.unwrap", "new a = a ?? return", resolved: false, prints: "2"
+  sub show(o: Int?)
+    a = o
+    a ?? return
+    print(a)
+
+  show(2)
+  show(none)

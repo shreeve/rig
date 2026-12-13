@@ -662,6 +662,8 @@ pub const rows = [_]Row{
     // `loopOrderWarnings`): delete these two rows at 1.0.
     .{ .id = "loop.indexes_source", .kind = .suggestion, .site = .computed, .says = "; if the loop was written element first, swap its names" },
     .{ .id = "loop.index_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; if the loop was written element first, swap its names" },
+    // `a ?? return 1` as a statement drops the value it takes out.
+    .{ .id = "stmt.unwrap", .kind = .exact, .site = .computed, .shape = .edit, .says = "; to go on with the value, bind it" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {
