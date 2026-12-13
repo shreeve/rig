@@ -78,13 +78,13 @@ test "file reason is the system's text", '''
     print(file.reason(e))
 
 test "file errors are the system's", '''
-  file.Error.not_found No such file or directory
-  file.Error.already_exists File exists
-  file.Error.is_directory Is a directory
-  file.Error.not_empty Directory not empty
-  file.Error.not_directory Not a directory
-  file.Error.name_too_long File name too long
-  file.Error.invalid Invalid argument
+  file.Error.not_found(path: "no/such/dir/f") No such file or directory
+  file.Error.already_exists(path: "AGENTS.md") File exists
+  file.Error.is_directory(path: "examples") Is a directory
+  file.Error.not_empty(path: "examples") Directory not empty
+  file.Error.not_directory(path: "AGENTS.md/f") Not a directory
+  true File name too long
+  file.Error.invalid(path: "examples") Invalid argument
 '''
   sub show(e: ?error)
     match e
@@ -106,8 +106,9 @@ test "file errors are the system's", '''
     show(e)
     false
   create("AGENTS.md/f")
+  # The path is the call's, 300 bytes long.
   _ = file.open(long) catch |e|
-    show(e)
+    print(e matches file.Error.name_too_long, file.reason(e))
     none
   # A directory moved into itself.
   file.rename("examples", "examples/inside") catch |e| show(e)
@@ -214,8 +215,8 @@ test "file reads from many tasks on the scheduler", "true 8"
   print(same, done)
 
 test "file unlink and rmdir refuse the other kind", '''
-  file.Error.not_directory
-  file.Error.not_directory
+  file.Error.not_directory(path: "AGENTS.md")
+  file.Error.not_directory(path: "AGENTS.md/x")
   false false false
 '''
   # rmdir(2) takes only a directory, and a file on the way is not one;

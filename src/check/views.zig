@@ -1953,6 +1953,10 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     // A slice argument is viewed the way its name is: `total(w[1..3])`
     // is `total(?w[1..3])`, whose slice `synthSlice` made, so the
     // view goes where its own type does.
+    // An error with fields made here is bound before it is viewed as
+    // `error` or a union, so no view outlives it (`unionViewed`); one a
+    // place holds is viewed where it is.
+    if (kind == .read and actual == from and hands(self, e).kind != .place and sema.errorValueViewed(self.ctx, from, expected)) return false;
     const sliced = CallCheck.slicedArg(self, e);
     var made = (if (sliced) CompatCheck.sliceArgView(self.ctx, actual, expected) else sema.viewAs(self.ctx, from, kind, expected)) orelse
         return sliced and try sliceArgRejected(self, e, actual, expected);

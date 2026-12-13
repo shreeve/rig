@@ -737,7 +737,7 @@ fix "habit.is_ok", "ok = text.parse_int(\"3\") catch 0"
   ok = text.parse_int("3").is_ok()
   print(ok)
 
-fix "habit.map_err", "n = text.parse_int(\"3\") catch |e| 0"
+fix "habit.map_err", "n = text.parse_int(\"3\") catch |e| (0 if e matches .range else -1)"
   n = text.parse_int("3").map_err(|e| e)
   print(n)
 
@@ -1059,9 +1059,9 @@ fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
 # 0.7: std's error members renamed, each read as its new name, and
 # crypto's two error sets folded into `crypto.Error`.
 
-fix "text.ParseError.overflow", "if e == text.ParseError.range", prints: "range"
+fix "text.ParseError.overflow", "if e matches text.ParseError.range", prints: "range"
   _ = text.parse_int("99999999999999999999") catch |e|
-    if e == text.ParseError.overflow
+    if e matches text.ParseError.overflow
       print("range")
     0
 
@@ -1071,10 +1071,10 @@ fix "file.Error.exists", ".already_exists => \"taken\"", prints: "taken"
       .exists => "taken"
       _ => "other"
 
-  print(why(file.Error.already_exists))
+  print(why(file.Error.already_exists(path: String("p"))))
 
-fix "net.Error.address", "print(net.Error.invalid)", prints: "net.Error.invalid"
-  print(net.Error.address)
+fix "net.Error.address", "print(net.Error.invalid(address: String(\"x\")))", prints: "net.Error.invalid(address: \"x\")"
+  print(net.Error.address(address: String("x")))
 
 fix "crypto.Forged", "fun f(e: crypto.Error) -> crypto.Error"
   fun f(e: crypto.Forged) -> crypto.Error
@@ -1132,6 +1132,7 @@ fix "pattern.open_by_name", ".refused(address: a) => print(a)", resolved: false,
 fix "error.matches", "print(e matches E.bad)", resolved: false, prints: "true"
   error E
     bad
+    worse
 
   fun f() -> Int!E
     return E.bad

@@ -5598,7 +5598,7 @@ pub const Emitter = struct {
                 const fields = self.variantPayload(enum_ty, vname) orelse &.{};
                 const err_value = self.matchesErrorValue(info);
                 // An error's fields are taken out of their block first.
-                const taken_fields = if (err_value and fields.len > 0) try self.hiddenStorage(arm, .payload, .owned, .fresh) else "";
+                const taken_fields = if (err_value and fields.len > 0) try self.fmt("__rig_fields_{d}", .{self.nextId()}) else "";
                 const payload = if (taken_fields.len > 0) taken_fields else if (err_value) try self.fmt("{s}.*", .{try self.errorFieldsText(pattern, info, whole)}) else try self.fmt("{s}.{f}", .{ whole, ident(vname) });
                 prelude = try self.consumedPayload(pattern, fields, payload, body);
                 if (taken_fields.len > 0) {

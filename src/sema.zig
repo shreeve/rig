@@ -8232,6 +8232,14 @@ fn symbolContents(ctx: *SemContext, id: SymbolId) std.mem.Allocator.Error!void {
             c.any_error = c.any_error or h.any_error;
         }
     }
+    // An error set's fields are held out of line, in a block the error
+    // owns (`rig.ErrData`), so a set with any fields owns that block.
+    if (ctx.symbols.items[id].flags.error_set) for (ctx.symbols.items[id].fields orelse &.{}) |*f| {
+        if (dataFields(f).len > 0) {
+            c.glue = true;
+            c.plain = false;
+        }
+    };
     // A union of error sets owns what its sets' members carry.
     for (ctx.symbols.items[id].error_parts orelse &.{}) |part| if (fieldsAt(ctx, part, 1)) {
         c.glue = true;
@@ -16894,7 +16902,7 @@ fn viewRows(ctx: *const SemContext, from: TypeId, kind: ViewKind, view: TypeId, 
 /// Whether an error of set `from`, which has fields, is viewed where
 /// `view` goes: a read view of `error`, or of another set with fields
 /// that holds `from`.
-fn errorValueViewed(ctx: *const SemContext, from: TypeId, view: TypeId) bool {
+pub fn errorValueViewed(ctx: *const SemContext, from: TypeId, view: TypeId) bool {
     if (!isErrorSet(ctx, from) or !setHasFields(ctx, from)) return false;
     const want = switch (ctx.types.get(view)) {
         .read_view => |inner| inner,

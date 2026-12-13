@@ -986,7 +986,10 @@ test "an open set's match ends with `_`, which none of its members reach", '''
         _ => print("other")
       0
 
-test "set patterns cover an open set whole", "net Net.timeout disk Disk.full"
+test "set patterns cover an open set whole", '''
+  net Net.timeout
+  disk Disk.full
+'''
   open error Net
     timeout
 
@@ -1056,7 +1059,10 @@ test "a closed set's member binds its one field by position", "x"
 # `e matches E.name` tests which member an error is, and compares no
 # fields; `==` with a member is rejected for it.
 
-test "`matches` tests an error's member", "true false true true"
+test "`matches` tests an error's member", '''
+  true false true
+  true
+'''
   open error Net
     timeout
     refused(address: String)
@@ -1075,6 +1081,7 @@ test "`matches` tests an error's member", "true false true true"
 fail "`==` with an error's member", "an error is tested for a member with `matches`, which compares no fields: write `e matches E.bad`"
   error E
     bad
+    worse
 
   fun f() -> Int!E
     return E.bad
@@ -1086,6 +1093,7 @@ fail "`==` with an error's member", "an error is tested for a member with `match
 fail "`!=` with an error's member", "an error is tested for a member with `matches`, which compares no fields: write `not e matches .bad`"
   error E
     bad(n: Int)
+    worse
 
   fun f() -> Int!E
     return E.bad(n: 1)

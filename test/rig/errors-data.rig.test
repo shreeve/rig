@@ -490,10 +490,10 @@ test "`fun main() -> Int!` fails with fields", "ok 0", exit: 1, stderr: "error: 
 
 test "a cause boxed as `^error`, cloned with `+e`", '''
   W.wrapped(msg: "load", cause: IoError.closed)
-  true
+  W.wrapped(msg: "load", cause: IoError.closed)
   -1
   W.wrapped(msg: "load", cause: IoError.denied(path: "/etc"))
-  true
+  W.wrapped(msg: "load", cause: IoError.denied(path: "/etc"))
   -1
   2
 '''
@@ -519,7 +519,7 @@ test "a cause boxed as `^error`, cloned with `+e`", '''
       v = load(p) catch |e|
         c = +e
         print(e)
-        print(`{c}` == `{e}`)
+        print(c)
         -1
       print(v)
 

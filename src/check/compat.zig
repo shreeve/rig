@@ -140,7 +140,7 @@ pub fn meets(ctx: *const SemContext, actual: TypeId, expected: TypeId) bool {
         // no loan. Only where the text is read: a place that can be
         // written (`!x`) holds exactly its type.
         .string_view => if (a == .static) return true,
-        .read_view => |inner| if (sema.readsAsStringView(ctx, actual, expected)) return true else if (a == .write_view) return a.write_view == inner else if (inner == ts.any_error_id and a == .read_view and sema.isSetParam(ctx, a.read_view)) return true,
+        .read_view => |inner| if (sema.readsAsStringView(ctx, actual, expected)) return true else if (a == .write_view) return a.write_view == inner else if (inner == ts.any_error_id and a == .read_view and sema.isSetParam(ctx, a.read_view)) return true else if (a == .read_view and sema.errorValueViewed(ctx, a.read_view, expected)) return true,
         // A `T!` holds a `T`; an error value meets it only as `return`'s
         // operand (`Checker.isReturnLeaf`).
         .fallible => |inner| {
