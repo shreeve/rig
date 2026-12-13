@@ -64,7 +64,11 @@ use std.os
 use std.utf16
 use std.utf8
 
-ENDINGS = ["", "\xc3\xa9", "\xe4\xb8\xad", "\xf0\x9f\x98\x80", "\xc3", "\xe4\xb8", "\xf0\x9f\x98", "\x80", "\xff"]
+# Text that ends in a rune cut short, or in bytes that start none, is
+# written in `raw`, and sliced there at every byte.
+fun endings() -> [9]Static
+  raw
+    ["", "\xc3\xa9", "\xe4\xb8\xad", "\xf0\x9f\x98\x80", "\xc3", "\xe4\xb8", "\xf0\x9f\x98", "\x80", "\xff"]
 
 fun scan(s: ?String, i: Int) -> Int
   k = i
@@ -77,8 +81,8 @@ fun reference(s: ?String, wide: Bool) -> Int
   i = 0
   while i < s.len
     d = utf8.rune_at(s, i)
-    n += 2 if wide and d.size == 4 else 1
-    i += d.size
+    n += 2 if wide and d.len == 4 else 1
+    i += d.len
   n
 
 sub main()
@@ -94,20 +98,21 @@ sub main()
   checked = 0
   wrong = 0
   t = String()
-  for len in 0..most
-    for e in ENDINGS
-      !t.clear()
-      while t.len + e.len < len
-        !t.add("\u{4e2d}" if t.len % 37 == 36 and t.len + 3 + e.len <= len else "x")
-      !t.add(e)
-      s = guard.guarded(t)
-      for i in 0..s.len + 1
-        checked += 1
-        wrong += 1 if utf8.ascii_end(s, i) != scan(s, i)
-        units = utf16.unit_count(s[i..])
-        wrong += 1 if utf8.rune_count(s[i..]) != reference(s[i..], false) or units != reference(s[i..], true)
-        wrong += 1 if utf16.byte_index(s[i..], units) != s.len - i
-        _ = utf8.is_valid(s[i..])
+  raw
+    for len in 0..most
+      for e in endings()
+        !t.clear()
+        while t.len + e.len < len
+          !t.append("\u{4e2d}" if t.len % 37 == 36 and t.len + 3 + e.len <= len else "x")
+        !t.append(e)
+        s = guard.guarded(t)
+        for i in 0..s.len + 1
+          checked += 1
+          wrong += 1 if utf8.ascii_end(s, i) != scan(s, i)
+          units = utf16.unit_count(s[i..])
+          wrong += 1 if utf8.rune_count(s[i..]) != reference(s[i..], false) or units != reference(s[i..], true)
+          wrong += 1 if utf16.byte_index(s[i..], units) != s.len - i
+          _ = utf8.is_valid(s[i..])
   print(checked, wrong)
 EOF
 

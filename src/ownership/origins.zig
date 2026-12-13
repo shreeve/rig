@@ -187,12 +187,12 @@ pub fn keepsCallable(self: *const Checker, call: Sexp, arg: Sexp) bool {
     return types.mayCarryLoan(self, ctx.types.get(fn_ty).function.returns);
 }
 
-/// The element type of a call of `copy`, a built-in element method
+/// The element type of a call of `copy_from`, a built-in element method
 /// that stores copies of the elements its argument views.
 pub fn copiedElem(self: *const Checker, callee: Sexp) ?TypeId {
     const ctx = self.sema;
     const ec = ctx.elemCallOf(callee) orelse return null;
-    return if (ec.op == .copy) ec.elem else null;
+    return if (ec.op == .copy_from) ec.elem else null;
 }
 
 /// A call of a built-in element method whose elements hold no

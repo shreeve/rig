@@ -277,8 +277,9 @@ obj Name: Eq + Hash                            # Name gives Eq and Hash its own 
     true
 
   sub hash_into(?@, h: !Hasher)
-    for b in ?@text[..]
-      !h.add(b.ascii_lower())
+    s = ?@text[..]
+    for i in 0..s.len
+      !h.add(s[i].ascii_lower())
 
 obj Version: Ord                               # Ord named, no `order`: ordered by its fields
   major: Int

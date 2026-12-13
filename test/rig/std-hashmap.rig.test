@@ -113,7 +113,7 @@ test "hashmap churn", '''
         !m.put(k, step)
         !ref.put(k, step)
       else if op < 14
-        return false if (!m).take(k) != (!ref).take(k)
+        return false if (!m).remove(k) != (!ref).take(k)
       else if op < 15
         if (!m).edit(k) as v
           v += 1
@@ -139,7 +139,7 @@ test "hashmap churn", '''
   fun set_agrees(s: ?HashSet[Int], ref: ?Model, span: Int) -> Bool
     return false if s.len != ref.len
     for x in 0..span
-      return false if s.has(x * 1024) != (ref.find(x * 1024) != none)
+      return false if s.contains(x * 1024) != (ref.find(x * 1024) != none)
     walked: List[Int] = List()
     for k in s
       !walked.push(k)
@@ -157,8 +157,8 @@ test "hashmap churn", '''
         return false if (!s).add(k) != (ref.find(k) == none)
         !ref.put(k, 0)
       else if op < 9
-        got = (!s).take(k)
-        return false if (got != none) != ((!ref).take(k) != none)
+        got = (!s).remove(k)
+        return false if got != ((!ref).take(k) != none)
       else if (!r).next(10) == 0
         !s.retain(|key| kept_after(key, 0))
         !ref.retain(0)
@@ -197,7 +197,7 @@ test "hashmap model of text keys", "true true"
         live += 1
         return false if m.get(?w) != String("v", ref[x])
       else
-        return false if m.has(?w)
+        return false if m.contains(?w)
     return false if m.len != live
     n = 0
     for e in m
@@ -220,9 +220,9 @@ test "hashmap model of text keys", "true true"
         _ = (!s).add(word(x))
         ref[x] = step
       else if op < 75
-        got = (!m).take(word(x))
+        got = (!m).remove(word(x))
         return false if (got != none) != (ref[x] >= 0)
-        _ = (!s).take(word(x))
+        _ = (!s).remove(word(x))
         ref[x] = -1
       else if op < 90
         _ = (!m).ensure(word(x), String("v", step))
@@ -302,7 +302,7 @@ test "hashmap drops each key and value once", '''
     print(m.len, ks.get(), vs.get())
     for i in 0..100
       continue if i % 3 != 0
-      _ = (!m).take(K(n: i, name: String("x"), tally: +ks))
+      _ = (!m).remove(K(n: i, name: String("x"), tally: +ks))
       keys += 1
     !m.retain(|k, v| k.n % 2 == 0)
     for i in 0..20
@@ -324,8 +324,8 @@ test "hashmap drops each key and value once", '''
       _ = (!s).add(K(n: i % 25, name: String("s"), tally: +ks))
       keys += 1
     print(m.len, s.len + 5)
-    if (!s).take(K(n: 3, name: String("q"), tally: +ks)) as got
-      print("got", got.n)
+    if (!s).remove(K(n: 3, name: String("q"), tally: +ks))
+      print("got", 3)
     keys += 1
     !s.retain(|k| k.n % 2 == 0)
   print("total", keys, ks.get(), values, vs.get())
@@ -351,14 +351,14 @@ test "hashmap compound keys", '''
   !m.put(Key(name: String("a"), n: 1), 10)
   c = (!m).ensure(Key(name: String("b"), n: 2), 0)
   c += 5
-  print(m.get(Key(name: String("a"), n: 1)), m.get(Key(name: String("b"), n: 2)), m.has(Key(name: String("a"), n: 2)))
+  print(m.get(Key(name: String("a"), n: 1)), m.get(Key(name: String("b"), n: 2)), m.contains(Key(name: String("a"), n: 2)))
 
   t = String("a")
   v = HashMap[KeyView, Int].new()
   !v.put(KeyView(name: ?t, n: 1), 10)
   w = (!v).ensure(KeyView(name: "b", n: 2), 0)
   w += 5
-  print(v.get(KeyView(name: "a", n: 1)), v.get(KeyView(name: "b", n: 2)), v.has(KeyView(name: "a", n: 2)))
+  print(v.get(KeyView(name: "a", n: 1)), v.get(KeyView(name: "b", n: 2)), v.contains(KeyView(name: "a", n: 2)))
 
 test "hashmap keys of every kind", '''
   mod 150 0
@@ -402,7 +402,7 @@ test "hashmap keys of every kind", '''
     !m.put(Mod(n: i), i)
   for i in 0..300
     continue if i % 4 != 0
-    _ = (!m).take(Mod(n: i + 1000))
+    _ = (!m).remove(Mod(n: i + 1000))
   !m.retain(|k, v| v % 3 != 0)
   bad = 0
   for i in 0..300
@@ -413,18 +413,18 @@ test "hashmap keys of every kind", '''
   for i in 1..40
     s = String()
     for _ in 0..i
-      !s.add("x")
+      !s.append("x")
     !nm.put(Name(text: <s), i)
   print("name", nm.len, nm.get(Name(text: String("abcdefghij"))))
   em = HashMap[Color, Int]()
   !em.put(.red, 1)
   !em.put(.blue, 3)
-  _ = (!em).take(.blue)
+  _ = (!em).remove(.blue)
   print(em)
   bm = HashMap[Bool, Int]()
   !bm.put(true, 1)
   !bm.put(false, 0)
-  _ = (!bm).take(true)
+  _ = (!bm).remove(true)
   print(bm)
   om = HashMap[Int?, Int]()
   for i in 0..40
@@ -438,7 +438,7 @@ test "hashmap keys of every kind", '''
     !um.put(U8(i), i)
   for i in 0..256
     continue if i % 2 != 0
-    _ = (!um).take(U8(i))
+    _ = (!um).remove(U8(i))
   print(um.len, um.get(U8(255)), um.get(U8(254)))
   sm = HashMap[Static, Int]()
   !sm.put("a", 1)
@@ -539,7 +539,7 @@ test "hashmap ensure by", '''
   buf = String()
   for w in ["to", "be", "to"]
     !buf.clear()
-    !buf.add(w)
+    !buf.append(w)
     (!m).ensure_by(?buf, |s| +s, 0) += 1
   print(m.get("to"), m.get("be"), m.len)
 
@@ -594,7 +594,7 @@ fail "hashmap keys then take", "cannot change `s` while a read view of it is sti
   s = HashSet[Int].new()
   _ = (!s).add(1)
   for k in s
-    _ = (!s).take(k)
+    _ = (!s).remove(k)
 
 fail "hashmap value view keeps its view", "cannot drop `t` while a read view of it is still in use"
   # A value that views text, taken out of a HashMap, still views it.
@@ -602,7 +602,7 @@ fail "hashmap value view keeps its view", "cannot drop `t` while a read view of 
   t = String("x")
   m = HashMap[Int, ?String]()
   !m.put(1, ?t)
-  v = (!m).take(1)
+  v = (!m).remove(1)
   <t
   print(v)
 
@@ -664,7 +664,7 @@ test "hashmap map", '''
   a b false
   1 2 none
   true true false 2
-  true false x none 1
+  true false true false 1
   ["x", "y", "z"]
   0 false
   true false 1 1 0 0
@@ -692,18 +692,18 @@ test "hashmap map", '''
     seen: HashSet[U32] = HashSet[U32]()
 
   m = HashMap[String, String].new()
-  print(m.len, m.has("a"), m.get("a"))
+  print(m.len, m.contains("a"), m.get("a"))
   !m.put(String("a"), String("one"))
   !m.put(String("b"), String("two"))
   !m.put(String("a"), String("uno"))
-  print(m.len, m.get("a"), m.get("b"), m.has("c"))
+  print(m.len, m.get("a"), m.get("b"), m.contains("c"))
   old = (!m).replace(String("b"), String("dos"))
   print(old, (!m).replace(String("c"), String("tres")))
   if (!m).edit("c") as v
-    !v.add("!")
+    !v.append("!")
   t = String("b")
   print(m.get(?t))
-  print((!m).take("a"), (!m).take("a"), m.len)
+  print((!m).remove("a"), (!m).remove("a"), m.len)
   !m.put(String("a"), String("again"))
   vals: List[String] = List()
   for e in m
@@ -728,12 +728,12 @@ test "hashmap map", '''
     !ints.put(i * 7, i)
   for i in 0..1000
     if i % 3 == 0
-      _ = (!ints).take(i * 7)
+      _ = (!ints).remove(i * 7)
   sum = 0
   for i in 0..1000
     if ints.get(i * 7) as v
       sum += v
-  print(ints.len, sum, ints.has(7), ints.has(14), ints.get(6993))
+  print(ints.len, sum, ints.contains(7), ints.contains(14), ints.get(6993))
   for i in 0..1000
     !ints.put(i * 7, 1)
   count = 0
@@ -754,7 +754,7 @@ test "hashmap map", '''
   pts = HashMap[Pt, ?String].new()
   !pts.put(Pt(x: 1, y: 2), "a")
   !pts.put(Pt(x: 2, y: 1), "b")
-  print(pts.get(?Pt(x: 1, y: 2)), pts.get(?Pt(x: 2, y: 1)), pts.has(?Pt(x: 1, y: 1)))
+  print(pts.get(?Pt(x: 1, y: 2)), pts.get(?Pt(x: 2, y: 1)), pts.contains(?Pt(x: 1, y: 1)))
 
   keyed = HashMap[Key, Int].new()
   !keyed.put(Key.name(s: String("x")), 1)
@@ -763,7 +763,7 @@ test "hashmap map", '''
 
   s = HashSet[String].new()
   print((!s).add(String("x")), (!s).add(String("y")), (!s).add(String("x")), s.len)
-  print(s.has("x"), s.has("z"), (!s).take("x"), (!s).take("x"), s.len)
+  print(s.contains("x"), s.contains("z"), (!s).remove("x"), (!s).remove("x"), s.len)
   _ = (!s).add(String("z"))
   _ = (!s).add(String("x"))
   members: List[String] = List()
@@ -772,13 +772,13 @@ test "hashmap map", '''
   !members.sort()
   print(members)
   !s.clear()
-  print(s.len, s.has("y"))
+  print(s.len, s.contains("y"))
   bd = Binder()
   other = Binder()
   !bd.ids.put(1, 10)
   print((!bd.seen).add(1), (!bd.seen).add(1), bd.ids.len, bd.seen.len, other.ids.len, other.seen.len)
   e = HashMap[Int, Int]()
-  print(e.len, e.has(1))
+  print(e.len, e.contains(1))
   one = HashMap[String, Int]()
   !one.put(String("k"), 1)
   print(one)
@@ -851,7 +851,7 @@ test "hashmap write drops", '''
   print("c", d.n)
   e = (!m).ensure_with(2, mk)
   print("d", e.n)
-  t = (!m).take(1)
+  t = (!m).remove(1)
   print("e", t != none)
   <t
   f = (!m).ensure(1, Res(n: 4))
@@ -908,7 +908,7 @@ test "hashmap writes", '''
   made = HashMap[String, String].new()
   for w in ["ab", "cd", "ab"]
     if (!made).edit(w) as s
-      !s.add("+")
+      !s.append("+")
     else
       !made.put(String(w), String(w, w))
   print(made.get("ab"), made.get("cd"))
@@ -926,9 +926,9 @@ test "hashmap writes", '''
     if res.get(0) as r0
       bumped = r9.n + r0.n + 9 if res.get(10) == none
   print("kept", res.len, kept, bumped)
-  print(res.has(3), res.get(4) != none)
+  print(res.contains(3), res.get(4) != none)
   !res.put(30, Res(n: 1))
-  print(res.len, res.has(30))
+  print(res.len, res.contains(30))
 
   nums = HashSet[Int].new()
   for i in 0..20
@@ -938,7 +938,7 @@ test "hashmap writes", '''
   for k in nums
     !out.push(k)
   !out.sort()
-  print(nums.len, nums.has(5), nums.has(6), out)
+  print(nums.len, nums.contains(5), nums.contains(6), out)
   print("end")
 
   fun keep(k: ?Int, r: !Res) -> Bool
@@ -956,7 +956,7 @@ test "hashmap built in", '''
   !m.put(String("a"), 1)
   s = HashSet[Int].new()
   _ = (!s).add(2)
-  print(m.get("a"), s.has(2))
+  print(m.get("a"), s.contains(2))
   print($name(HashMap[String, Int]), $name(HashSet[Int]))
 
 test "hashmap clone and nest", '''
@@ -973,7 +973,7 @@ test "hashmap clone and nest", '''
   !m.put(String("b"), List[Int]())
   c = +m
   !c.put(String("c"), List[Int]())
-  _ = (!m).take("a")
+  _ = (!m).remove("a")
   print(c.len, m.len, c.get("a") != none)
   nest = HashMap[Int, HashMap[String, Int]]()
   inner = HashMap[String, Int]()
@@ -1020,7 +1020,7 @@ test "hashmap release", "true 4000 1000", release: true
   for i in 0..5000
     !m.put(i * 1024, i)
   for i in 0..1000
-    _ = (!m).take(i * 1024)
+    _ = (!m).remove(i * 1024)
   sum = 0
   for e in m
     sum += 1 if e.key == e.value * 1024

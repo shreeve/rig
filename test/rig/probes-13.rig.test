@@ -48,15 +48,15 @@ test "r3-s36-containers-br t07 text swap box", '''
   !v.push(^String("a"))
   !v.swap(0, 1)
   for t in !v
-    !t.add("!")
+    !t.append("!")
   print(v)
-  x = (!v).remove(0)
+  x = (!v).remove_at(0)
   print(x)
 
 test "r3-s36-containers-br x01 env text name", "unset RIG_NOPEX"
   name = String("RIG_", "NOPE")
   v = os.env(?name) ?? "unset"
-  !name.add("X")
+  !name.append("X")
   print(v, name)
 
 test "r3-s36-containers-br x05 text field struct vec box", "x 1"
@@ -106,7 +106,7 @@ test "r3-s36-containers-br x10 split ifas", '''
     print(p)
 
 test "r3-s36-containers-br x11 parse bool bare", "true false"
-  print(text.parse_bool("true") catch false, text.parse_bool("x") catch false)
+  print(Bool.parse("true") catch false, Bool.parse("x") catch false)
 
 fail "r3-s36-containers-f02 field take", "`h.d` owns a `D`, which can't be copied by `=`: write `?h.d` to view it"
   obj D
@@ -200,8 +200,8 @@ test "r3-s36-containers-h03 handle swap", '''
     print(p.x)
   for p in !v
     print(p.x)
-  !v.insert(0, *P(x: 0))
-  r = (!v).remove(1)
+  !v.insert_at(0, *P(x: 0))
+  r = (!v).remove_at(1)
   print(r.x, v.len)
 
 test "r3-s36-containers-h04 handle clone elem", "1"
@@ -344,7 +344,7 @@ test "r3-s36-containers-p01 plain ops", '''
   v: List[P] = List()
   !v.push(P(x: 3, y: 0))
   !v.push(P(x: 1, y: 0))
-  !v.insert(1, P(x: 2, y: 0))
+  !v.insert_at(1, P(x: 2, y: 0))
   print(v[0].x, v.get(1))
   print(get(?v[0]))
   bump(!v[1])
@@ -355,7 +355,7 @@ test "r3-s36-containers-p01 plain ops", '''
     print(p.x)
   for p in !v
     p.y = 9
-  r = (!v).remove(0)
+  r = (!v).remove_at(0)
   print(r, v.len)
   if (!v).pop() as q
     print(q)
@@ -426,7 +426,7 @@ test "r3-s36-containers-v04 vec box", '''
     print(p.x)
   if (!v).pop() as last
     print(last.x)
-  x = (!v).remove(0)
+  x = (!v).remove_at(0)
   print(x.x, v.len)
 
 test "r3-s36-containers-v05 vec view", "1 2"

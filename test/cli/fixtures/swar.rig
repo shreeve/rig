@@ -35,9 +35,9 @@ fun skip_plain_ascii(s: ?String, at: Int) -> Int
     if w & 0x8080808080808080 != 0
       break
     i += 8
-  for k, c in s[i..]
-    return i + k if c >= 128 or c == 34
-  s.len
+  while i < s.len and s[i] < 128 and s[i] != 34
+    i += 1
+  i
 
 fun count_high(s: ?String) -> Int
   n = 0

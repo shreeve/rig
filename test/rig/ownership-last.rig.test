@@ -209,7 +209,7 @@ test "last generic comparison then a store of a type parameter's value", "1 0"
             break
       return if at < 0
       if (!@m).edit(key) as values
-        old = (!values).remove(at)
+        old = (!values).remove_at(at)
         <old
 
   mm: Multi[Int, Int] = Multi()
@@ -257,7 +257,7 @@ fail "last String operand's write view while it is read", "cannot use `a` while 
 fail "last String view operand while a later one writes", "cannot change `t` while a read view of it is still in use"
   fun mk(t: !String) -> String
     for _ in 0..64
-      !t.add("grow-grow-grow")
+      !t.append("grow-grow-grow")
     String("x")
 
   t = String("x")

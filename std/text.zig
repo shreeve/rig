@@ -1,15 +1,15 @@
 //! `std.text`: searching text (`?String`s) 16 bytes at a time, comparing
 //! it on Zig's `std.mem`, and parsing numbers with `std.fmt`. A parse fails with the errors of
-//! `std.text.ParseError`, which the emitter names
-//! `error.@"std.text.ParseError.name"`.
+//! `std.prelude.ParseError`, the prelude's, which the emitter names
+//! `error.@"std.prelude.ParseError.name"`.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const rig = @import("../runtime.zig");
 
 const ParseError = error{
-    @"std.text.ParseError.invalid",
-    @"std.text.ParseError.range",
+    @"std.prelude.ParseError.invalid",
+    @"std.prelude.ParseError.range",
 };
 
 // `find`, `find_last`, and `count` are, in a build with signal
@@ -19,6 +19,13 @@ const ParseError = error{
 pub const find = if (rig.preempt) findApart else findPlain;
 pub const find_last = if (rig.preempt) findLastApart else findLastPlain;
 pub const count = if (rig.preempt) countApart else countPlain;
+
+/// `String.from_utf8`'s: a String holding a copy of `bytes`, or null
+/// when they are not UTF-8.
+pub fn string_of_utf8(bytes: []const u8) ?rig.String {
+    if (!std.unicode.utf8ValidateSlice(bytes)) return null;
+    return .ofBytes(bytes);
+}
 
 fn findPlain(s: []const u8, pat: []const u8) ?i64 {
     return findIn(s, pat);
@@ -588,12 +595,12 @@ pub fn parse_radix(s: []const u8, base: i64) ParseError!i64 {
         negative = s[0] == '-';
         digits = s[1..];
     }
-    if (digits.len == 0) return error.@"std.text.ParseError.invalid";
+    if (digits.len == 0) return error.@"std.prelude.ParseError.invalid";
     if (digits.len > safe_digits[@intCast(b)]) return parseLong(digits, b, negative);
     var acc: u64 = 0;
     for (digits) |c| {
         const d = digit_values[c];
-        if (d >= b) return error.@"std.text.ParseError.invalid";
+        if (d >= b) return error.@"std.prelude.ParseError.invalid";
         acc = acc *% b +% d;
     }
     const value: i64 = @bitCast(acc);
@@ -609,23 +616,23 @@ fn parseLong(digits: []const u8, base: u64, negative: bool) ParseError!i64 {
     var over = false;
     for (digits) |c| {
         const d = digit_values[c];
-        if (d >= base) return error.@"std.text.ParseError.invalid";
+        if (d >= base) return error.@"std.prelude.ParseError.invalid";
         const scaled = @mulWithOverflow(acc, base);
         const next = @addWithOverflow(scaled[0], d);
         over = over or scaled[1] != 0 or next[1] != 0;
         acc = next[0];
     }
     const limit: u64 = if (negative) 1 << 63 else std.math.maxInt(i64);
-    if (over or acc > limit) return error.@"std.text.ParseError.range";
+    if (over or acc > limit) return error.@"std.prelude.ParseError.range";
     return if (negative) @bitCast(0 -% acc) else @bitCast(acc);
 }
 
 pub fn parse_float(s: []const u8) ParseError!f64 {
     // `std.fmt` also reads hexadecimal floats and `_` between digits.
     const rest = if (s.len > 0 and (s[0] == '+' or s[0] == '-')) s[1..] else s;
-    if (std.mem.findScalar(u8, rest, '_') != null) return error.@"std.text.ParseError.invalid";
-    if (rest.len >= 2 and rest[0] == '0' and (rest[1] == 'x' or rest[1] == 'X')) return error.@"std.text.ParseError.invalid";
-    const x = std.fmt.parseFloat(f64, s) catch return error.@"std.text.ParseError.invalid";
-    if (std.math.isInf(x) and std.ascii.toLower(rest[0]) != 'i') return error.@"std.text.ParseError.range";
+    if (std.mem.findScalar(u8, rest, '_') != null) return error.@"std.prelude.ParseError.invalid";
+    if (rest.len >= 2 and rest[0] == '0' and (rest[1] == 'x' or rest[1] == 'X')) return error.@"std.prelude.ParseError.invalid";
+    const x = std.fmt.parseFloat(f64, s) catch return error.@"std.prelude.ParseError.invalid";
+    if (std.math.isInf(x) and std.ascii.toLower(rest[0]) != 'i') return error.@"std.prelude.ParseError.range";
     return x;
 }

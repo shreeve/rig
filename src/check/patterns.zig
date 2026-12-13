@@ -5,6 +5,7 @@ const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const sema = @import("../sema.zig");
 const lowering = @import("../lower.zig");
 const Wide = sema.Wide;
@@ -93,7 +94,7 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
     const saved_matching = self.expect.matching;
     defer self.expect.matching = saved_matching;
     self.expect.matching = node;
-    var cov: Checker.MatchCoverage = .{ .variant_total = try BuiltinCheck.variantTotal(self, sema.unwrapViews(self.ctx, scrutinee)), .subject = scrutinee };
+    var cov: Checker.MatchCoverage = .{ .variant_total = try BuiltinCheck.variantTotal(self, sema.unwrapViews(self.ctx, scrutinee)), .open_sets = try sema.openSetCount(self.ctx, sema.unwrapViews(self.ctx, scrutinee), self.ctx.arena.allocator()), .subject = scrutinee };
     var arm_values: std.ArrayList(Checker.Typed) = .empty;
     defer arm_values.deinit(self.ctx.allocator);
     defer cov.deinit(self.ctx.allocator);
@@ -122,7 +123,7 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
         // A guarded arm may not run for the values its pattern
         // matches, so it covers none of them; later arms may repeat
         // its pattern.
-        var guarded: Checker.MatchCoverage = .{ .before = &cov, .variant_total = cov.variant_total, .subject = scrutinee };
+        var guarded: Checker.MatchCoverage = .{ .before = &cov, .variant_total = cov.variant_total, .open_sets = cov.open_sets, .subject = scrutinee };
         defer guarded.deinit(self.ctx.allocator);
         const partial = guard != .nil;
         const into = if (partial) &guarded else &cov;
@@ -189,7 +190,7 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
     if (result) |r| for (arm_values.items) |av| try FlowCheck.adaptLiteral(self, av.node, av.ty, r);
     const exhaustive = coversAll(self, &cov, scrutinee) or try genericLenCovered(self, &cov, scrutinee);
     if (exhaustive) try self.ctx.record(.exhaustive, node, {});
-    if (matchable and !cov.has_default and !cov.rejected and !exhaustive and !self.isPoison(scrutinee)) try notExhaustive(self, &cov, scrutinee, scrut_pos);
+    if (matchable and !cov.has_default and !cov.rejected and !exhaustive and !self.isPoison(scrutinee)) try notExhaustive(self, &cov, scrutinee, scrut_pos, if (tested == .nil) node else .nil, position == .statement);
     if (position == .statement) return self.t().void_id;
     return result orelse self.t().invalid_id;
 }
@@ -667,7 +668,7 @@ pub fn poisonBinding(self: *Checker, b: Sexp) Error!void {
 /// Whether the arms so far match every value of the scrutinee type.
 pub fn coversAll(self: *Checker, cov: *Checker.MatchCoverage, scrutinee: TypeId) bool {
     const ty = sema.unwrapViews(self.ctx, scrutinee);
-    if (cov.variant_total) |total| return cov.variants.count() >= total;
+    if (cov.variant_total) |total| return cov.variants.count() >= total and cov.open_whole >= cov.open_sets;
     if (cov.lens.items.len > 0) if (sliceLens(self, ty)) |all| return cov.uncoveredLen(all[0], all[1]) == null;
     switch (self.ctx.types.get(ty)) {
         .bool => return cov.bools[0] and cov.bools[1],
@@ -688,7 +689,10 @@ pub fn coversAll(self: *Checker, cov: *Checker.MatchCoverage, scrutinee: TypeId)
 
 /// A `match` whose arms miss some values: the error names what they
 /// miss, the first few variants or the least integer.
-pub fn notExhaustive(self: *Checker, cov: *const Checker.MatchCoverage, scrutinee: TypeId, pos: u32) Error!void {
+/// `match_node`: the `match` (not a `matches`), whose last arm an open
+/// set's error points at; with `statement`, its value goes nowhere, and
+/// the `_` arm it needs is exactly `_ => pass`.
+pub fn notExhaustive(self: *Checker, cov: *const Checker.MatchCoverage, scrutinee: TypeId, pos: u32, match_node: Sexp, statement: bool) Error!void {
     const ty = sema.unwrapViews(self.ctx, scrutinee);
     const fix = "add an arm for it, or `_ =>` for the rest";
     if (CompatCheck.isText(self.ctx, ty)) return self.err(pos, "`match` on text is not exhaustive without `_ =>`: no set of strings covers every text", .{});
@@ -716,6 +720,26 @@ pub fn notExhaustive(self: *Checker, cov: *const Checker.MatchCoverage, scrutine
         }
         if (count > 4) try missing.print(a, ", and {d} more", .{count - 4});
         if (count > 0) return self.err(pos, "`match` is not exhaustive: it misses {s}; {s}", .{ missing.items, if (count > 1) "add an arm for each, or `_ =>` for the rest" else fix });
+    };
+    if (cov.open_whole < cov.open_sets) if (try sema.openSetOf(self.ctx, ty, self.ctx.arena.allocator())) |open| {
+        const set = try self.tyName(try open.typeIn(self.ctx));
+        const a = self.ctx.arena.allocator();
+        const why = if (sema.isErrorUnion(self.ctx, ty)) try a.print("it joins `{s}`, an open error set, which may gain members", .{set}) else try a.print("`{s}` is an open error set, which may gain members", .{set});
+        // A match whose value goes nowhere keeps its meaning with a
+        // `_` arm that does nothing, which none of today's members
+        // reach: the fix adds it. Elsewhere the writer chooses its value.
+        const arms: []const Sexp = if (match_node != .nil) ir.Match.arms(match_node) else &.{};
+        if (statement and arms.len > 0) {
+            const row = comptime fixits.byId("match.open.pass");
+            const last = arms[arms.len - 1];
+            const start = self.startOf(last);
+            const line_start = if (std.mem.lastIndexOfScalar(u8, self.ctx.source[0..start], '\n')) |nl| nl + 1 else 0;
+            const indent = self.ctx.source[line_start..start];
+            const edit: diag.Edit = .{ .start = self.ctx.span(last).end, .end = self.ctx.span(last).end, .text = try a.print("\n{s}_ => pass", .{indent}) };
+            return self.ctx.errAtEdits(last, row, &.{edit}, "`match` on `{s}` is not exhaustive: {s}; add `_ => pass`", .{ try self.tyName(ty), why });
+        }
+        const row = comptime fixits.byId("match.open");
+        return self.ctx.errFix(if (arms.len > 0) self.startOf(arms[arms.len - 1]) else pos, row, "`match` on `{s}` is not exhaustive: {s}{s}", .{ try self.tyName(ty), why, row.says });
     };
     switch (self.ctx.types.get(ty)) {
         .bool => return self.err(pos, "`match` is not exhaustive: it misses {s}; {s}", .{ if (cov.bools[0]) "`true`" else if (cov.bools[1]) "`false`" else "`true` and `false`", fix }),
@@ -1307,7 +1331,7 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
         for (bindings) |b| try poisonBinding(self, sema.bindingName(b));
         return;
     }
-    const written = (try fieldBindings(self, pattern, resolved.payload)) orelse {
+    const written = (try fieldBindings(self, pattern, resolved.payload, try sema.openSetOf(self.ctx, set, self.ctx.arena.allocator()) != null)) orelse {
         try recordCovered(self, key, null, vpos, cov);
         for (bindings) |b| try poisonBinding(self, sema.bindingName(b));
         return;
@@ -1555,9 +1579,10 @@ pub fn variantPatternSet(self: *Checker, pattern: Sexp, subject: TypeId, several
 /// pattern `pattern` writes. A pattern binds a variant's fields by
 /// name (`:w`, `w: width`), and a variant with one field also by
 /// position (`.circle(r)`); `.nil` stands for a field it leaves out
-/// (`sema.SemContext.payloadBindings`). Null after reporting a
-/// pattern that does neither.
-pub fn fieldBindings(self: *Checker, pattern: Sexp, fields: []const Field) Error!?[]const Sexp {
+/// (`sema.SemContext.payloadBindings`), unless it is a member of an
+/// `open` set, which may gain fields. Null after reporting a pattern
+/// that does neither.
+pub fn fieldBindings(self: *Checker, pattern: Sexp, fields: []const Field, open: bool) Error!?[]const Sexp {
     const name = rig.variantPatternName(pattern);
     const vname = self.text(name);
     const bindings = ir.VariantPattern.bindings(pattern);
@@ -1581,6 +1606,16 @@ pub fn fieldBindings(self: *Checker, pattern: Sexp, fields: []const Field) Error
         }
     }
     if (named == 0 and fields.len == 1) {
+        if (bindings.len == 1 and open) {
+            // An open set's member may gain fields, which would rebind
+            // a field bound by position: it is bound by name.
+            const row = comptime fixits.byId("pattern.open_by_name");
+            const fixed = try byNameText(self, pattern, fields, true);
+            const span = self.ctx.span(pattern);
+            const edit: diag.Edit = .{ .start = self.startOf(pattern), .end = span.end, .text = fixed };
+            try self.ctx.errAtEdits(pattern, row, &.{edit}, "`{s}` is a member of an open error set, which may gain fields: bind its field by name, `{s}`", .{ vname, fixed });
+            return null;
+        }
         if (bindings.len == 1) return bindings;
         try self.err(name.src.pos, "`{s}` has one field: bind it as `{s}(x)`, or by name, `{s}(:{s})`", .{ vname, patternHead(self, pattern), patternHead(self, pattern), fields[0].name });
         return null;

@@ -8,7 +8,7 @@ test "another module's object clones part by part", "a ab 1"
     a = lib.Box2(name: String("a"))
     !a.tags.push(String("t"))
     b = +a
-    !b.name.push("b")
+    !b.name.append("b")
     print(a.name, b.name, b.tags.len)
 
   file "lib.rig"
@@ -93,7 +93,7 @@ test "a type parameter bounded by Clone clones", '''
   o: String? = String("o")
   w = Wrap(v: String("w"), n: 1)
   t = dup(?s)
-  !t.add("c")
+  !t.append("c")
   xs = List[Int]()
   !xs.push(5)
   print(dup(?s), cap(?s), opt(?o), own(2), loose(?w))
@@ -250,7 +250,7 @@ test "a clone ends a view before the call writes what it views", "2 60"
             oldest = e
             touched = e.value.touched
         o = oldest ?? break
-        entry = !@entries.take(+o.key) ?? break
+        entry = !@entries.remove(+o.key) ?? break
         @bytes -= entry.bytes
 
   c = Cache(entries: Map[String, Entry](), bytes: 0)
@@ -267,13 +267,13 @@ fail "a view handed to a call that writes what it views", "7:5: cannot change `m
   !m.put(String("a"), 1)
   it = ?m.items()
   e = (!it).next() ?? return
-  n = !m.take(e.key) ?? 0
+  n = !m.remove(e.key) ?? 0
   print(n)
   m2: Map[String, Int] = Map()
   !m2.put(String("a"), 1)
   it2 = ?m2.items()
   e2 = (!it2).next() ?? return
-  n2 = !m2.take(+e2.key) ?? 0
+  n2 = !m2.remove(+e2.key) ?? 0
   print(n2, e2.key)
 
 test "a clone into a read self ends a view before an argument writes", "2"
@@ -405,5 +405,5 @@ test "objects nested by value deeper than inlining compare, hash, and clone", "t
   a = make11()
   b = +a
   c = make11()
-  !c.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.s.push("y")
+  !c.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.s.append("y")
   print(a == b, a.hash() == b.hash(), a != c, b.v)

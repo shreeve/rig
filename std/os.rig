@@ -9,10 +9,10 @@ use std.file
 # fallible waiting point; it fails with `file.Error.not_found` when
 # the directory was removed, and with another `file.Error` when it
 # cannot be read.
-pub fun cwd() -> String!
+pub fun cwd() -> String!file.Failure
   if file.realpath(".")! as path
     return path
-  return file.Error.not_found
+  return file.Error.not_found(path: String("."))
 
 # What the program's allocations come to, as `memory()` reads them.
 pub obj Memory

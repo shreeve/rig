@@ -28,7 +28,7 @@ obj Key: Eq + Hash
 
 sub main()
   k = *Cell(0)
-  m = shared.Map[Key, Int].new()
+  m = *shared.Map[Key, Int]()
   _ = !m.put_if_absent(Key(n: 1, m: +m, k: +k), 10)
   warn("first put")
   _ = !m.put_if_absent(Key(n: 2, m: none, k: +k), 20)

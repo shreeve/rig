@@ -161,13 +161,12 @@ pub const errors_filename = "__rig_errors.zig";
 pub const GlueModule = struct { facts: Facts, path: []const u8 };
 
 /// `__rig_errors.zig`: one `Glue` for the whole program, which every
-/// error with fields is read through (`rig.error_glue`): the size and
-/// alignment of the largest member's fields, and drop, clone, `==`, and
-/// print of member `code`'s fields, each a switch on the code. The root
-/// module names it in its `Config` (`error_glue`).
+/// error with fields is read through (`rig.error_glue`): drop, clone,
+/// `==`, and print of member `code`'s fields, each a switch on the code.
+/// The root module names it in its `Config` (`error_glue`).
 pub fn writeErrorGlue(a: std.mem.Allocator, w: *Writer, mods: []const GlueModule, runtime_path: []const u8) !void {
     try w.print("const std = @import(\"std\");\nconst rig = @import(\"{s}\");\n", .{runtime_path});
-    const Member = struct { module: usize, set: []const u8, name: []const u8, facts: Facts, compares: facts.MemberCompares };
+    const Member = struct { module: usize, set: []const u8, name: []const u8, facts: Facts, compares: facts.MemberCompares, text: bool };
     var members: std.ArrayList(Member) = .empty;
     for (mods, 0..) |m, i| {
         var used = false;
@@ -175,22 +174,19 @@ pub fn writeErrorGlue(a: std.mem.Allocator, w: *Writer, mods: []const GlueModule
             if (!sym.flags.error_set or sym.error_parts != null) continue;
             for (sym.fields orelse &.{}) |f| {
                 if (!f.is_variant or f.payload == null or f.payload.?.len == 0) continue;
-                try members.append(a, .{ .module = i, .set = sym.name, .name = f.name, .facts = m.facts, .compares = m.facts.layout(.memberCompares, f) });
+                // A member whose one field is a String: the runtime may
+                // fail with it, given the text (`rig.failText`).
+                const text = f.payload.?.len == 1 and f.payload.?[0].ty == m.facts.types.string_id;
+                try members.append(a, .{ .module = i, .set = sym.name, .name = f.name, .facts = m.facts, .compares = m.facts.layout(.memberCompares, f), .text = text });
                 used = true;
             }
         }
         if (used) try w.print("const m{d} = @import(\"{s}\");\n", .{ i, m.path });
     }
     try w.writeAll("\npub const Glue = struct {\n    const Ops = " ++ rt(.ErrorGlueOps) ++ ";\n");
-    // The size and alignment of the largest member's fields.
-    for ([2][]const u8{ "size", "alignment" }) |what| {
-        try w.print("    pub const {s}: usize = @max(1", .{what});
-        for (members.items) |m| try w.print(", @{s}(m{d}.{f})", .{ if (what[0] == 's') "sizeOf" else "alignOf", m.module, ident(try std.fmt.allocPrint(a, "{s}__{s}", .{ m.set, m.name })) });
-        try w.writeAll(");\n");
-    }
     // `eql` and `hash` list only the members whose fields compare and
     // hash; the checkers let no other reach them.
-    const Needs = enum { all, eq, hash };
+    const Needs = enum { all, eq, hash, text };
     // (`marks` keeps a parameter no listed member reads from being unused.)
     const ops = [_]struct { head: []const u8, call: []const u8, other: []const u8, needs: Needs = .all, marks: []const u8 = "" }{
         .{ .head = "drop(code: anyerror, data: *" ++ rt(.ErrData) ++ ") void", .call = "drop(data)", .other = "{}" },
@@ -198,6 +194,7 @@ pub fn writeErrorGlue(a: std.mem.Allocator, w: *Writer, mods: []const GlueModule
         .{ .head = "eql(code: anyerror, a: *const " ++ rt(.ErrData) ++ ", b: *const " ++ rt(.ErrData) ++ ") bool", .call = "eqlFields(a, b)", .other = "true", .needs = .eq, .marks = "_ = &a;\n        _ = &b;\n        " },
         .{ .head = "hash(code: anyerror, data: *const " ++ rt(.ErrData) ++ ") u64", .call = "hash(data)", .other = "0", .needs = .hash, .marks = "_ = &data;\n        " },
         .{ .head = "print(code: anyerror, data: *const " ++ rt(.ErrData) ++ ", w: *std.Io.Writer) std.Io.Writer.Error!void", .call = "print(" ++ rt(.errorShown) ++ "(code), data, w)", .other = "w.writeAll(" ++ rt(.errorShown) ++ "(code))" },
+        .{ .head = "context(code: anyerror, data: *" ++ rt(.ErrData) ++ ", text: []const u8) void", .call = "context(data, text)", .other = "{}", .needs = .text, .marks = "_ = &data;\n        _ = &text;\n        " },
     };
     for (ops) |op| {
         try w.print("    pub fn {s} {{\n        {s}switch (code) {{\n", .{ op.head, op.marks });
@@ -206,6 +203,7 @@ pub fn writeErrorGlue(a: std.mem.Allocator, w: *Writer, mods: []const GlueModule
                 .all => {},
                 .eq => if (!m.compares.eq) continue,
                 .hash => if (!m.compares.hash) continue,
+                .text => if (!m.text) continue,
             }
             try w.writeAll("            error.");
             try writeErrorName(w, m.facts, m.set, m.name);
@@ -922,7 +920,13 @@ pub const Emitter = struct {
                 try self.w.writeAll(") ");
                 try self.emitTypeTy(f.returns);
                 try self.w.writeAll(" {\n");
-                if (out) try self.w.writeAll("    _ = __out;\n");
+                if (out) {
+                    // A Zig function that takes the slot last fills it
+                    // (`rig.failText`).
+                    try self.w.print("    if (comptime " ++ rt(.shimTakesSlot) ++ "({s}.{f}, {d})) return {s}.{f}(", .{ shim, exactIdent(self.srcText(name)), f.params.len, shim, exactIdent(self.srcText(name)) });
+                    for (0..f.params.len) |i| try self.w.print("__rig_a{d}, ", .{i});
+                    try self.w.writeAll("__out);\n");
+                }
                 try self.w.print("    return {s}.{f}(", .{ shim, exactIdent(self.srcText(name)) });
                 for (0..f.params.len) |i| try self.w.print("{s}__rig_a{d}", .{ if (i > 0) ", " else "", i });
                 try self.w.writeAll(");\n}\n");
@@ -1168,6 +1172,10 @@ pub const Emitter = struct {
             for (payload) |p| {
                 try self.w.print("    {f}: ", .{ident(p.name)});
                 try self.emitTypeTy(p.ty);
+                if (p.default) |d| {
+                    try self.w.writeAll(" = ");
+                    try self.emitDefault(self.facts, d, p.ty, true);
+                }
                 try self.w.writeAll(",\n");
             }
             try self.w.writeAll("};\n");
@@ -4719,6 +4727,13 @@ pub const Emitter = struct {
         const place = info.reread;
         const subject = info.subject;
         try self.w.writeAll("switch (");
+        // An open set's `_` arm matches none of the members it has
+        // today, which Zig rejects as an unreachable `else`: the switch
+        // is on any error.
+        const open_default = info.error_set and info.ty != null and self.facts.layout(.isOpenErrorSet, self.peelViews(info.ty.?)) and for (ir.Match.arms(sexp)) |arm| {
+            if (try self.catchesAll(arm)) break true;
+        } else false;
+        if (open_default) try self.w.writeAll("@as(anyerror, ");
         // A plain enum holds a named tag in safe code, which the switch
         // states rather than tests (`rig.namedTag`); inside `raw`, Zig
         // tests it.
@@ -4781,6 +4796,7 @@ pub const Emitter = struct {
             if (by_ptr and h.label.len > 0 and info.boxed) try self.writeMatchReach(self.typeOf(subject).?);
         }
         if (named_tag) try self.w.writeAll(")");
+        if (open_default) try self.w.writeAll(")");
         try self.w.writeAll(") ");
         try self.openBrace();
 
@@ -4875,9 +4891,9 @@ pub const Emitter = struct {
                             const saved_w = self.w;
                             self.w = &buf.writer;
                             defer self.w = saved_w;
-                            try self.w.print("const {s} = {s}.fieldsAs(", .{ payload, place });
+                            try self.w.print("const {s} = {s}.takeFields(", .{ payload, place });
                             try self.emitMemberFieldsTy(arm_info.ty.?, vname);
-                            try self.w.writeAll(").*;");
+                            try self.w.writeAll(");");
                         }
                         prelude.head = buf.written();
                     } else if (fields.len > 0) {
@@ -5617,8 +5633,17 @@ pub const Emitter = struct {
                 const vname = self.srcText(rig.variantPatternName(pattern));
                 const enum_ty = if (info.error_set) self.typeOf(pattern) orelse info.ty.? else info.ty.?;
                 const fields = self.variantPayload(enum_ty, vname) orelse &.{};
-                const payload = if (self.matchesErrorValue(info)) try self.fmt("{s}.*", .{try self.errorFieldsText(pattern, info, whole)}) else try self.fmt("{s}.{f}", .{ whole, ident(vname) });
+                const err_value = self.matchesErrorValue(info);
+                // An error's fields are taken out of their block first.
+                const taken_fields = if (err_value and fields.len > 0) try self.fmt("__rig_fields_{d}", .{self.nextId()}) else "";
+                const payload = if (taken_fields.len > 0) taken_fields else if (err_value) try self.fmt("{s}.*", .{try self.errorFieldsText(pattern, info, whole)}) else try self.fmt("{s}.{f}", .{ whole, ident(vname) });
                 prelude = try self.consumedPayload(pattern, fields, payload, body);
+                if (taken_fields.len > 0) {
+                    const fields_text = try self.errorFieldsText(pattern, info, whole);
+                    const ty_text = fields_text[whole.len + ".fieldsAs(".len .. fields_text.len - 1];
+                    prelude.head = try self.fmt("{s} const {s} = {s}.takeFields({s});", .{ head, taken_fields, whole, ty_text });
+                    return prelude;
+                }
             } else if (pattern.isKind(.set_pattern) and self.matchesErrorValue(info) and self.isErrorValueTy(self.peelViews(self.typeOf(pattern) orelse info.ty.?))) {
                 // `g: E =>` of an error that carries fields: the arm owns
                 // the error itself as `g`.
@@ -8066,8 +8091,19 @@ pub const Emitter = struct {
     fn emitSlice(self: *Emitter, slice: Sexp, base: Sexp, base_ty: ?TypeId, range: Sexp) Error!void {
         self.place_chain = false;
         const writes = self.isWriteSliceExpr(slice);
-        try self.w.writeAll(if (writes) rt(.sliceMut) ++ "(" else rt(.slice) ++ "(");
         const ty = self.peelViews(base_ty orelse return self.unsupported(base, "a slice of an untyped value"));
+        // A slice of text ends on rune boundaries (`rig.textSlice`); the
+        // standard library's slices are its own algorithms', which read
+        // bytes that are not UTF-8 as Go does, and so may code in `raw`.
+        const text = !writes and !self.facts.is_std and self.raw_depth == 0 and (self.stringReach(ty) != null or switch (self.facts.types.get(ty)) {
+            .string_view, .static => true,
+            else => false,
+        });
+        // An end the proofs pass found a rune boundary is not tested
+        // (`rig.textSliceProven`).
+        const runes = if (text) self.provenOf(slice) else facts.Proven{};
+        const on_runes = runes.lower or runes.upper;
+        try self.w.writeAll(if (writes) rt(.sliceMut) ++ "(" else if (on_runes) rt(.textSliceProven) ++ "(" else if (text) rt(.textSlice) ++ "(" else rt(.slice) ++ "(");
         // A constant is sliced where it is stored, not through a copy.
         const saved_rt = self.rt_names;
         self.rt_names = false;
@@ -8093,6 +8129,7 @@ pub const Emitter = struct {
             if (bound == .nil) try self.w.writeAll(open) else try self.emitBare(bound);
             if (through) try self.w.writeAll(")");
         }
+        if (on_runes) try self.w.print(", .{{ .lo = {}, .hi = {} }}", .{ runes.lower, runes.upper });
         try self.w.writeAll(")");
     }
 
@@ -9064,7 +9101,7 @@ pub const Emitter = struct {
         return reach;
     }
 
-    /// `String(a, b)` → `rig.String.of(.{ a, &b })`; `!t.add(a, b)` →
+    /// `String(a, b)` → `rig.String.of(.{ a, &b })`; `!t.append(a, b)` →
     /// `t.add(.{ a, &b })`, the arguments written as `print`'s are
     /// (`emitPrintArgs`), so a place is read at the call; `!t.clear()` →
     /// `t.clear()`; `!t.reserve(n)` → `t.reserve(n)`; `!t.push[T, e](v)` →
@@ -9083,12 +9120,12 @@ pub const Emitter = struct {
                 try self.emitExpr(args[0]);
                 return self.w.writeAll(")");
             },
-            .add, .push, .push_int, .push_keep, .reserve, .clear => {
+            .append, .push, .push_int, .push_keep, .reserve, .truncate, .clear => {
                 const recv = ir.Member.object(self.facts.node(.calleeOf, call));
                 try self.emitMemberBase(recv, self.typeOf(recv));
                 if (self.typeOf(recv)) |t| try self.writeReach(t);
                 if (op == .clear) return self.w.writeAll(".clear()");
-                if (op == .push or op == .reserve) {
+                if (op == .push or op == .reserve or op == .truncate) {
                     try self.w.print(".{s}(", .{@tagName(op)});
                     try self.emitBare(args[0]);
                     return self.w.writeAll(")");
@@ -9188,10 +9225,10 @@ pub const Emitter = struct {
                     try self.emitBare(obj);
                     return self.w.writeAll(")))");
                 }
-                // `m.not().bits()` is `rig.maskBitsNot(m)`: NEON flips
+                // `m.bit_not().bits()` is `rig.maskBitsNot(m)`: NEON flips
                 // the bits after the reduction, where flipping the lanes
                 // first costs a vector instruction per 16 lanes.
-                if (ec.op == .bits and obj.isKind(.call)) if (self.facts.node(.elemCallOf, self.facts.node(.calleeOf, obj))) |inner| if (inner.op == .not) {
+                if (ec.op == .bits and obj.isKind(.call)) if (self.facts.node(.elemCallOf, self.facts.node(.calleeOf, obj))) |inner| if (inner.op == .bit_not) {
                     try self.w.writeAll(rt(.maskBitsNot) ++ "(");
                     try self.emitBare(ir.Member.object(self.facts.node(.calleeOf, obj)));
                     return self.w.writeAll(")");
@@ -9258,8 +9295,8 @@ pub const Emitter = struct {
                 }
                 return self.w.writeAll(")");
             },
-            // `(~x)`, or `(!x)` of a Bool.
-            .not => {
+            // `(~x)`, or a mask's lanes flipped.
+            .bit_not => {
                 const obj = ir.Member.object(callee);
                 const lanes = switch (self.facts.types.get(self.peelViews(ec.num))) {
                     .simd => |v| v.elem,
@@ -9268,11 +9305,6 @@ pub const Emitter = struct {
                 if (lanes == self.facts.types.bool_id and lanes != self.peelViews(ec.num)) {
                     try self.w.writeAll(rt(.maskNot) ++ "(");
                     try self.emitBare(obj);
-                    return self.w.writeAll(")");
-                }
-                if (lanes == self.facts.types.bool_id) {
-                    try self.w.writeAll("(!");
-                    try self.emitExpr(obj);
                     return self.w.writeAll(")");
                 }
                 // In self's type, so that a literal is typed.
@@ -9405,25 +9437,6 @@ pub const Emitter = struct {
                 try self.emitExpr(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]);
                 return self.w.writeAll(")");
             },
-            // `rig.floatMin(@as(f64, x), @as(f64, y))`, and `floatMax`
-            // and `floatClamp` likewise.
-            .min, .max, .clamp => {
-                try self.w.writeAll(switch (ec.op) {
-                    .min => rt(.floatMin) ++ "(",
-                    .max => rt(.floatMax) ++ "(",
-                    else => rt(.floatClamp) ++ "(",
-                });
-                try self.writeAsOpen(ec.num);
-                try self.emitBare(ir.Member.object(callee));
-                try self.w.writeAll(")");
-                for (args) |a| {
-                    try self.w.writeAll(", ");
-                    try self.writeAsOpen(ec.num);
-                    try self.emitBare(a);
-                    try self.w.writeAll(")");
-                }
-                return self.w.writeAll(")");
-            },
             // `rig.hash(x)`, of the value self reaches.
             .hash => {
                 try self.w.writeAll(rt(.hash) ++ "(");
@@ -9436,12 +9449,12 @@ pub const Emitter = struct {
                 try self.emitBare(ir.Member.object(callee));
                 return self.w.writeAll("))");
             },
-            .copy, .fill, .swap => {
+            .copy_from, .fill, .swap => {
                 // A swap's tests known to pass, of both indexes, are
                 // omitted (`provenOf`).
                 const proven = if (ec.op == .swap) provenTests(self.provenOf(callee)) else null;
                 try self.w.writeAll(switch (ec.op) {
-                    .copy => rt(.copy) ++ "(",
+                    .copy_from => rt(.copy) ++ "(",
                     .fill => rt(.fill) ++ "(",
                     else => if (proven != null) rt(.swapProven) ++ "(" else rt(.swap) ++ "(",
                 });
@@ -9538,7 +9551,13 @@ pub const Emitter = struct {
     fn emitCall(self: *Emitter, sexp: Sexp) Error!void {
         const c = try self.callRecord(sexp);
         if (!c.wrap.const_maker) return self.emitCallHeld(sexp, c);
+        // A maker that declares a set without fields takes no slot.
         const id = self.nextId();
+        if (!self.failsWithFieldsCall(sexp)) {
+            try self.w.writeAll("(");
+            try self.emitCallHeld(sexp, c);
+            return self.w.print(" catch |__rig_maker_{d}| " ++ rt(.makerPanic) ++ "(__rig_maker_{d}))", .{ id, id });
+        }
         const name = try self.fmt("__rig_fail_{d}", .{id});
         const label = try self.fmt("__rig_fb_{d}", .{id});
         const saved = self.fail_slot;
@@ -9741,7 +9760,7 @@ pub const Emitter = struct {
             // names.
             .conversion, .alias_conversion => return self.emitConversion(sexp),
             .swap => return self.emitSwapCall(args, self.facts.node(.builtinOf, sexp).?.swap),
-            .extreme => return self.emitExtreme(sexp, self.facts.node(.builtinOf, sexp).?.extreme, null),
+            .extreme => return self.emitExtreme(sexp, self.facts.node(.builtinOf, sexp).?.extreme),
             .string => return self.emitStringCall(sexp, self.facts.node(.stringCall, sexp).?),
             .list, .alias_list => return self.emitListConstruction(sexp),
             .table => return self.emitTableConstruction(sexp),
@@ -9909,12 +9928,12 @@ pub const Emitter = struct {
                 return self.w.writeAll(")");
             },
             // `http.serve(<listener, f)`, `io.copy(!from, !to)`: the
-            // runtime's own calls, which take no slot.
+            // runtime's own calls, which fill the slot as they fail.
             .http_serve, .io_copy => {
-                _ = self.takeFailSlot(sexp);
+                const out = self.slotOf(sexp);
                 try self.w.writeAll(if (kind == .http_serve) rt(.httpServe) ++ "(" else rt(.net) ++ ".copy(");
                 try self.emitArgs(sexp);
-                return self.w.writeAll(")");
+                return self.w.print(", {s})", .{out});
             },
             // `xs.reduce(start, f)`: `rig.reduceInto(elems, start, f, slot)`.
             .reduce => {
@@ -10017,13 +10036,13 @@ pub const Emitter = struct {
                 try self.emitMemberNamed(callee, "len");
                 return self.w.writeAll(" == 0)");
             },
-            .list_push, .list_pop, .list_clear, .list_keep, .list_get => {
+            .list_push, .list_pop, .list_clear, .list_truncate, .list_get => {
                 try self.emitCellPtr(obj);
                 try self.w.writeAll(switch (b) {
                     .list_push => ".listPush(",
                     .list_pop => ".listPop(",
                     .list_clear => ".listClear(",
-                    .list_keep => ".listKeep(",
+                    .list_truncate => ".listTruncate(",
                     else => ".listGet(",
                 });
             },
@@ -10041,23 +10060,17 @@ pub const Emitter = struct {
                 try self.emitCellAddress(obj);
                 try self.w.print(".{f}(", .{ident(self.srcText(ir.Member.name(callee)))});
             },
-            .max, .min, .clamp => return self.emitExtreme(sexp, switch (b) {
-                .max => .max,
-                .min => .min,
-                else => .clamp,
-            }, obj),
         }
         try self.emitArgs(sexp);
         try self.w.writeAll(")");
     }
 
-    /// `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`, and their
-    /// methods, whose self (`obj`) is the first argument: of numbers,
+    /// `max(a, b)`, `min(a, b)`, and `clamp(x, lo, hi)`: of numbers,
     /// Zig's `@max` or `@min`, where a float's NaN loses to a number;
     /// otherwise the runtime's `rig.maxOf(T, a, b)`, `minOf`, or
     /// `clampOf`, which take their arguments and drop those they do not
     /// give back. `T` is the call's type, which each argument has.
-    fn emitExtreme(self: *Emitter, sexp: Sexp, op: facts.Extreme, obj: ?Sexp) Error!void {
+    fn emitExtreme(self: *Emitter, sexp: Sexp, op: facts.Extreme) Error!void {
         const ty = self.typeOf(sexp) orelse return self.unsupported(sexp, "an untyped `max`, `min`, or `clamp`");
         const number = switch (self.facts.types.get(ty)) {
             .int, .float => true,
@@ -10076,10 +10089,7 @@ pub const Emitter = struct {
             try self.emitTypeTy(ty);
             try self.w.writeAll(", ");
         }
-        if (obj) |o| {
-            try self.emitBare(o);
-            try self.emitArgsAfter(sexp, true);
-        } else try self.emitArgs(sexp);
+        try self.emitArgs(sexp);
         try self.w.writeAll(if (number and op != .clamp) "))" else ")");
     }
 
@@ -10370,6 +10380,9 @@ pub const Emitter = struct {
     fn failsWithFieldsCall(self: *Emitter, value: Sexp) bool {
         if (!value.isKind(.call)) return false;
         if (self.failsWithFields(self.typeOf(value))) return true;
+        // A maker's call checked as Rig compiles has its callee's `T!`
+        // unwrapped: that `T!` says.
+        if (self.facts.node(.constMakerReturns, value)) |r| return self.failsWithFields(r);
         // A function generic over its set takes the slot whatever set the
         // call binds, as a callable view of a fallible function does
         // (`emitCallableTy`).
@@ -11157,7 +11170,7 @@ pub const Emitter = struct {
         n.* += 1;
     }
 
-    /// Whether a `print`, `String(...)`, or `add` argument `a` reads a
+    /// Whether a `print`, `String(...)`, or `append` argument `a` reads a
     /// place that owns storage, or is viewed from one: a local, or a
     /// field or element of one (not a slice, which is a new value).
     fn printsByAddress(self: *Emitter, a: Sexp) Error!bool {
@@ -12527,6 +12540,7 @@ test "every runtime call of a function value passes the slot it takes" {
         .{ .file = "runtime.zig", .call = "return c.invoke(argsFor(n, args))", .why = "`FnRef.ofClosure` passes on the arguments its view was called with, the slot among them where the closure takes one" },
         .{ .file = "runtime.zig", .call = "cb.value.invoke(.{})", .why = "a Signal's subscriber is a `*sub()`, which cannot fail" },
         .{ .file = "runtime.zig", .call = "} else acc = f.call(.{ acc, readView(x) })", .why = no_fail },
+        .{ .file = "runtime.zig", .call = "if (f.call(.{readView(&m.ptr[i])})) {", .why = "`List.retain`'s `f` is a `?fun(?T) -> Bool`, which cannot fail" },
         .{ .file = "tasks.zig", .call = "} else c.out[i] = c.f.call(.{rt.readView(&c.xs[i])})", .why = no_fail },
         .{ .file = "tasks.zig", .call = "else c.f.call(.{&c.xs[i]})", .why = no_fail },
         .{ .file = "tasks.zig", .call = "else c.f.call(.{ run, i })", .why = no_fail },

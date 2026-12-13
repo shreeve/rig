@@ -9,6 +9,7 @@
 use std.bigint
 use std.crypto
 use std.crypto.x25519
+use std.crypto.blake2s
 use std.datetime
 use std.file
 use std.http
@@ -238,7 +239,7 @@ fix "time.Duration.checked_sub", "print(d.sub(d)!)"
     d = time.duration(1)
     print(d.checked_sub(d))
 
-fix "time.Duration.checked_times", "print(d.times(2)!)"
+fix "time.Duration.checked_times", "print(d.mul(2)!)"
   sub main()!
     d = time.duration(1)
     print(d.checked_times(2))
@@ -297,7 +298,7 @@ fix "json.Doc.error_pos", "print(d.len)"
   d = json.Doc()
   print(d.error_pos)
 
-fix "json.Error.bad", "print(json.Error.eof(at: 3))"
+fix "json.Error.bad", "print(json.Error.eof(at: 3, line: 1, column: 4))"
   print(json.Error.bad(at: 3))
 
 # std.text: functions that are methods of the text
@@ -496,7 +497,7 @@ fix "HashMap.put_new", "added = (!m).put_if_absent(1, 2)"
 fix "shared.Map.put_new", "added = (!m).put_if_absent(1, 2)"
   use std.shared
 
-  m = shared.Map[Int, Int].new()
+  m = *shared.Map[Int, Int]()
   added = (!m).put_new(1, 2)
   b: Bool = added
   print(b)
@@ -513,14 +514,14 @@ fix "HashMap.insert", "!m.put(1, 2)", prints: "2"
   !m.insert(1, 2)
   print(m.get(1) ?? 0)
 
-fix "Map.contains_key", "b = m.has(1)", prints: "true"
+fix "Map.contains_key", "b = m.contains(1)", prints: "true"
   m = Map[Int, Int]()
   !m.put(1, 2)
   b = m.contains_key(1)
   k: Bool = b
   print(k)
 
-fix "HashMap.contains_key", "b = m.has(1)", prints: "true"
+fix "HashMap.contains_key", "b = m.contains(1)", prints: "true"
   m = HashMap[Int, Int]()
   !m.put(1, 2)
   b = m.contains_key(1)
@@ -608,16 +609,16 @@ fix "math.pow.float", "print(math.pow(Float(x), 3.0))", prints: "8.0"
 
 # std.bigint
 
-fix "bigint.BigInt.compare", "print(a < bigint.from_int(2))"
-  a = bigint.from_int(1)
-  print(a.compare(bigint.from_int(2)))
+fix "bigint.BigInt.compare", "print(a < bigint.BigInt(2))"
+  a = bigint.BigInt(1)
+  print(a.compare(bigint.BigInt(2)))
 
-fix "bigint.BigInt.equals", "print(a == bigint.from_int(2))"
-  a = bigint.from_int(1)
-  print(a.equals(bigint.from_int(2)))
+fix "bigint.BigInt.equals", "print(a == bigint.BigInt(2))"
+  a = bigint.BigInt(1)
+  print(a.equals(bigint.BigInt(2)))
 
-fix "bigint.BigInt.to_f64", "v = a.to_float()"
-  a = bigint.from_int(1)
+fix "bigint.BigInt.to_f64", "v = Float(a)", resolved: false
+  a = bigint.BigInt(1)
   v = a.to_f64()
   f: Float = v
   print(f)
@@ -651,18 +652,18 @@ fix "habit.append", "!xs.push(3)", prints: "[1, 2, 3]"
   !xs.append(3)
   print(xs)
 
-fix "habit.prepend", "!xs.insert(0, 0)", resolved: false, prints: "[0, 1, 2]"
+fix "habit.prepend", "!xs.unshift(0)", prints: "[0, 1, 2]"
   xs = List[Int]([1, 2])
   !xs.prepend(0)
   print(xs)
 
-fix "habit.delete_at", "y = !xs.remove(0)", prints: "1 [2]"
+fix "habit.delete_at", "y = !xs.remove_at(0)", prints: "1 [2]"
   xs = List[Int]([1, 2])
   y = !xs.delete_at(0)
   k: Int = y
   print(k, xs)
 
-fix "habit.push_str", "!s.add(\"c\")", prints: "abc"
+fix "habit.push_str", "!s.append(\"c\")", prints: "abc"
   s = String("ab")
   !s.push_str("c")
   print(s)
@@ -729,16 +730,16 @@ fix "habit.and_then", "print(x ?? 0)"
   x: Int? = 3
   print(x.and_then(|v| v))
 
-fix "habit.ok", "n: Int? = text.parse_int(\"3\") catch none"
-  n: Int? = text.parse_int("3").ok()
+fix "habit.ok", "n: Int? = Int.parse(\"3\") catch none"
+  n: Int? = Int.parse("3").ok()
   print(n ?? 0)
 
-fix "habit.is_ok", "ok = text.parse_int(\"3\") catch 0"
-  ok = text.parse_int("3").is_ok()
+fix "habit.is_ok", "ok = Int.parse(\"3\") catch 0"
+  ok = Int.parse("3").is_ok()
   print(ok)
 
-fix "habit.map_err", "n = text.parse_int(\"3\") catch |e| 0"
-  n = text.parse_int("3").map_err(|e| e)
+fix "habit.map_err", "n = Int.parse(\"3\") catch |_| 0"
+  n = Int.parse("3").map_err(|e| e)
   print(n)
 
 fix "habit.to_float", "f = Float(n) / 2.0", resolved: false, prints: "1.5"
@@ -1059,9 +1060,10 @@ fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
 # 0.7: std's error members renamed, each read as its new name, and
 # crypto's two error sets folded into `crypto.Error`.
 
-fix "text.ParseError.overflow", "if e == text.ParseError.range", prints: "range"
-  _ = text.parse_int("99999999999999999999") catch |e|
-    if e == text.ParseError.overflow
+fix "text.ParseError.overflow", "if e matches ParseError.range", prints: "range"
+  # The set is the prelude's since 0.7 (`text.ParseError`'s row).
+  _ = Int.parse("99999999999999999999") catch |e|
+    if e matches ParseError.overflow
       print("range")
     0
 
@@ -1071,10 +1073,10 @@ fix "file.Error.exists", ".already_exists => \"taken\"", prints: "taken"
       .exists => "taken"
       _ => "other"
 
-  print(why(file.Error.already_exists))
+  print(why(file.Error.already_exists(path: String("p"))))
 
-fix "net.Error.address", "print(net.Error.invalid)", prints: "net.Error.invalid"
-  print(net.Error.address)
+fix "net.Error.address", "print(net.Error.invalid(address: String(\"x\")))", prints: "net.Error.invalid(address: \"x\")"
+  print(net.Error.address(address: String("x")))
 
 fix "crypto.Forged", "fun f(e: crypto.Error) -> crypto.Error"
   fun f(e: crypto.Forged) -> crypto.Error
@@ -1148,3 +1150,355 @@ fix "bounds.method", "fun total[T: Shape](x: ?T) -> Float", prints: "4.0"
     x.area()
 
   print(total(?Square(side: 2.0)))
+# 0.7: the names 0.6 kept for one more release, each found by the type
+# of what it is called on.
+
+fix "Map.has", "b = m.contains(1)", prints: "true"
+  m = Map[Int, Int]()
+  !m.put(1, 2)
+  b = m.has(1)
+  k: Bool = b
+  print(k)
+
+fix "Set.has", "b = s.contains(1)", prints: "false"
+  s = Set[Int]()
+  b = s.has(1)
+  k: Bool = b
+  print(k)
+
+fix "HashMap.has", "b = m.contains(1)", prints: "false"
+  m = HashMap[Int, Int]()
+  b = m.has(1)
+  k: Bool = b
+  print(k)
+
+fix "HashSet.has", "b = s.contains(1)", prints: "true"
+  s = HashSet[Int]()
+  _ = !s.add(1)
+  b = s.has(1)
+  k: Bool = b
+  print(k)
+
+fix "shared.Map.has", "b = m.contains(1)", prints: "false"
+  use std.shared
+
+  m = *shared.Map[Int, Int]()
+  b = m.has(1)
+  k: Bool = b
+  print(k)
+
+fix "Map.take", "v = !m.remove(1)", prints: "2 0"
+  m = Map[Int, Int]()
+  !m.put(1, 2)
+  v = !m.take(1)
+  k: Int? = v
+  print(k, m.len)
+
+fix "HashMap.take", "v = !m.remove(1)", prints: "2 0"
+  m = HashMap[Int, Int]()
+  !m.put(1, 2)
+  v = !m.take(1)
+  k: Int? = v
+  print(k, m.len)
+
+fix "Set.take", "!s.remove(1)", prints: "0"
+  s = Set[Int]()
+  _ = !s.add(1)
+  !s.take(1)
+  n: Int = s.len
+  print(n)
+
+fix "HashSet.take", "_ = !s.remove(1)", prints: "0"
+  # The value is dropped, so the Bool `remove` gives keeps the meaning;
+  # `if !s.take(1) as k` would be a suggestion.
+
+  s = HashSet[Int]()
+  _ = !s.add(1)
+  _ = !s.take(1)
+  print(s.len)
+
+fix "Map.at", "if m.entry_at(0) as k, v", prints: "1 2"
+  m = Map[Int, Int]()
+  !m.put(1, 2)
+  if m.at(0) as k, v
+    print(k, v)
+
+fix "List.insert", "!xs.insert_at(0, 5)", prints: "[5, 1]"
+  xs = List[Int]([1])
+  !xs.insert(0, 5)
+  print(xs)
+
+fix "List.remove", "v = !xs.remove_at(0)", prints: "1 [2]"
+  xs = List[Int]([1, 2])
+  v = !xs.remove(0)
+  k: Int = v
+  print(k, xs)
+
+fix "List.keep", "!xs.truncate(1)", prints: "[1]"
+  xs = List[Int]([1, 2, 3])
+  !xs.keep(1)
+  print(xs)
+
+fix "List.fit", "!xs.shrink_to_fit()", prints: "[1]"
+  xs = List[Int]([1])
+  !xs.fit()
+  print(xs)
+
+fix "elems.copy", "!xs.copy_from(?[7, 8][..])", prints: "[7, 8]"
+  xs = List[Int]([1, 2])
+  !xs.copy(?[7, 8][..])
+  print(xs)
+
+fix "String.add", "!s.append(\"b\", 1)", prints: "ab1"
+  s = String("a")
+  !s.add("b", 1)
+  print(s)
+
+fix "Ordered.max", "print(max(x, 2.0))", resolved: false, prints: "2.0"
+  x = 1.5
+  print(x.max(2.0))
+
+fix "Ordered.min", "print(min(3, 4))", resolved: false, prints: "3"
+  print(3.min(4))
+
+fix "Ordered.clamp", "print(clamp(x, 0.0, 1.0))", resolved: false, prints: "1.0"
+  x = 1.5
+  print(x.clamp(0.0, 1.0))
+
+fix "Bool.not", "print(not (n < 2))", resolved: false, prints: "true"
+  n = 3
+  print((n < 2).not())
+
+fix "Int.not", "b = n.bit_not()", prints: "-6"
+  n = 5
+  b = n.not()
+  k: Int = b
+  print(k)
+
+fix "Simd.not", "b = m.bit_not()", prints: "14"
+  v = Simd[U8, 4]([1, 2, 3, 4])
+  m = v < 2
+  b = m.not()
+  print(b.bits())
+
+fix "utf8.Decoded.size", "print(d.len)", resolved: false, prints: "1"
+  d = utf8.rune_at("a", 0)
+  print(d.size)
+
+fix "file.Stat.link", "print(st.is_link)", resolved: false, prints: "false"
+  sub main()!
+    st = file.stat(".")! ?? return
+    print(st.link)
+
+fix "file.Entry.link", "print(e.is_link)", resolved: false
+  sub main()!
+    entries = file.read_dir(".")! ?? return
+    for e in entries
+      print(e.link)
+      break
+
+fix "http.Response.type", "print(r.content_type)", resolved: false, prints: ".json"
+  r = http.json("{}")
+  print(r.type)
+
+fix "json.Doc.next", "n = d.after(1)", prints: "4"
+  sub main()!
+    d = json.parse("[[1], 2]")!
+    n = d.next(1)
+    k: Int = n
+    print(k)
+
+fix "random.Random.next", "n = !r.u64()"
+  r = random.Random.new(1)
+  n = !r.next()
+  k: U64 = n
+  print(k > 0)
+
+fix "time.Duration.times", "print(d.mul(3)!)", prints: "3s"
+  sub main()!
+    d = time.duration(1)
+    print(d.times(3)!)
+
+fix "blake2s.Hasher.add", "!h.update(?b[..])", prints: "25"
+  h = blake2s.Hasher()
+  b: [2]U8 = [97, 98]
+  !h.add(?b[..])
+  print((<h).finalize()[0])
+
+fix "blake2s.Hasher.done", "d = (<h).finalize()"
+  h = blake2s.Hasher()
+  d = (<h).done()
+  k: [32]U8 = d
+  print(k[0])
+
+fix "text.parse_int", "n = Int.parse(\"ff\", base: 16) catch -1", resolved: false, prints: "255"
+  n = text.parse_int("ff", base: 16) catch -1
+  print(n)
+
+fix "text.parse_float", "f = Float.parse(\"1.5\") catch 0.0", resolved: false, prints: "1.5"
+  f = text.parse_float("1.5") catch 0.0
+  print(f)
+
+fix "text.ParseError", "e = ParseError.invalid", prints: "ParseError.invalid"
+  e = text.ParseError.invalid
+  print(e)
+
+fix "bigint.ParseError", "e = ParseError.invalid", prints: "ParseError.invalid"
+  e = bigint.ParseError.invalid
+  print(e)
+
+fix "text.Cut", "c: String? = none"
+  # No type stands for the two parts: a program keeps the one it needs.
+  c: text.Cut? = none
+  print(c == none)
+
+# 0.7, part 2 (item 16b): the rows part 1 left.
+
+fix "text.parse_bool", "b = Bool.parse(\"true\") catch false", resolved: false, prints: "true"
+  b = text.parse_bool("true") catch false
+  print(b)
+
+fix "utf8.rune_size", "n: Int? = utf8.rune_at(\"é\", 0).len", prints: "2"
+  n: Int? = utf8.rune_size("é", 0)
+  print(n ?? 0)
+
+fix "net.Stream.batch", "!s.set_no_delay(not true)", resolved: false
+  sub go(s: !net.Stream)
+    !s.batch(true)
+
+fix "net.Writer.batch", "!w.set_no_delay(not false)", resolved: false
+  sub go(w: !net.Writer)
+    !w.batch(false)
+
+fix "net.Listener.port", "n: Int = Int(l.port())", resolved: false
+  sub go(l: ?net.Listener)
+    n: Int = l.port()
+    print(n)
+
+fix "bigint.BigInt.text", "print(String(a))", resolved: false, prints: "12"
+  a = bigint.BigInt(12)
+  print(a.text())
+
+fix "bigint.BigInt.clone", "b = +a", resolved: false, prints: "true"
+  a = bigint.BigInt(12)
+  b = a.clone()
+  print(a == b)
+
+fix "text.cut", "if s.split_once(\"=\") as before, after", resolved: false, prints: "v"
+  s = String("k=v")
+  if text.cut(?s, "=") as c
+    print(c.after)
+
+fix "Map.new", "m = Map[Int, Int](capacity: 8)", resolved: false, prints: "0"
+  m = Map[Int, Int].new(capacity: 8)
+  print(m.len)
+
+fix "Set.new", "s = Set[Int]()", resolved: false, prints: "0"
+  s = Set[Int].new()
+  print(s.len)
+
+fix "shared.Map.new", "m = *shared.Map[Int, Int](capacity: 8)", resolved: false, prints: "0"
+  use std.shared
+
+  m = shared.Map[Int, Int].new(capacity: 8)
+  print(m.len())
+
+fix "bigint.BigInt.from_int", "a = bigint.BigInt(5)", resolved: false, prints: "5"
+  a = bigint.BigInt.from_int(5)
+  print(a)
+
+fix "bigint.from_int", "a = bigint.BigInt(5)", resolved: false, prints: "5"
+  a = bigint.from_int(5)
+  print(a)
+
+fix "bigint.BigInt.to_float", "print(Float(a))", resolved: false, prints: "5.0"
+  a = bigint.BigInt(5)
+  print(a.to_float())
+
+# Text is UTF-8: a byte escape past `\x7f` whose run is UTF-8 is written
+# as its runes; a String appends text, not a byte; a `for` over text is
+# the index loop over its bytes it was.
+
+fix "utf8.escape", "print(\"caf\\u{e9}\")", resolved: false, prints: "café"
+  print("caf\xc3\xa9")
+
+fix "utf8.push", "!t.append(\"!\")", resolved: false, prints: "hi!"
+  t = String("hi")
+  !t.push(33)
+  print(t)
+
+fix "utf8.loop", "for i in 0..s.len", resolved: false, prints: "195"
+  s = "ab"
+  n = 0
+  for c in s
+    n += Int(c)
+  print(n)
+
+fix "utf8.extern", "extern fun abs(n: I32) -> I32"
+  extern fun abs(n: I32) -> ?String
+  sub main()
+    print(1)
+
+# Open error sets (0.7): a `match` ends with `_`, an open member's fields
+# bind by name, and an error's member is tested with `matches`.
+
+fix "match.open", ".refused => 2\n_ => 0"
+  open error Net
+    timeout
+    refused
+
+  fun why(e: Net) -> Int
+    match e
+      .timeout => 1
+      .refused => 2
+
+  print(why(Net.timeout))
+
+fix "match.open.pass", ".timeout => print(\"t\")", resolved: false, prints: "t"
+  open error Net
+    timeout
+
+  e: Net = Net.timeout
+  match e
+    .timeout => print("t")
+
+fix "pattern.open_by_name", ".refused(address: a) => print(a)", resolved: false, prints: "x"
+  open error Net
+    refused(address: String)
+
+  e: Net = Net.refused(address: String("x"))
+  match e
+    .refused(a) => print(a)
+    _ => pass
+
+fix "error.matches", "print(e matches E.bad)", resolved: false, prints: "true"
+  error E
+    bad
+    worse
+
+  fun f() -> Int!E
+    return E.bad
+
+  _ = f() catch |e|
+    print(e == E.bad)
+    0
+
+# 0.7: an open set's member is built by name, and a std error carries
+# fields; an error of a set with fields moves.
+fix "error.open_by_name", "print(file.Error.not_found(path: String(\"p\")))", prints: "file.Error.not_found(path: \"p\")"
+  print(file.Error.not_found(String("p")))
+
+fix "error.fields", "return file.Error.not_found(path: +root) if root.len == 0", prints: "-1"
+  fun find(root: ?String) -> Int!file.Error
+    return file.Error.not_found if root.len == 0
+    1
+
+  print(find("") catch -1)
+
+fix "error.moves", "a = +e", prints: "json.Error.eof(at: 1, line: 1, column: 2) json.Error.eof(at: 1, line: 1, column: 2)"
+  use std.json
+
+  _ = json.parse("[") catch |e|
+    a = e
+    print(a, e)
+    json.Doc()

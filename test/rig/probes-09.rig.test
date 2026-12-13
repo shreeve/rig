@@ -73,7 +73,7 @@ fail "fold-grid-generic-add", "cannot change `o` while a read view of it is stil
   o = String("hello")
   keep: ?String = ""
   keep = id(?o)
-  !o.add("xyz")
+  !o.append("xyz")
   print(keep)
 
 fail "fold-grid-generic-assign", "cannot reassign `o` while a read view of it is still in use"
@@ -272,7 +272,7 @@ fail "fold-grid-slice-add", "cannot change `o` while a read view of it is still 
   o = String("hello")
   keep: ?String = ""
   keep = ?o[1..]
-  !o.add("xyz")
+  !o.append("xyz")
   print(keep)
 
 fail "fold-grid-slice-assign", "cannot reassign `o` while a read view of it is still in use"
@@ -345,7 +345,7 @@ fail "fold-grid-struct-store-add", "cannot change `o` while a read view of it is
   keep: ?String = ""
   s = S(name: ?o)
   keep = s.name
-  !o.add("xyz")
+  !o.append("xyz")
   print(keep)
 
 fail "fold-grid-struct-store-assign", "cannot reassign `o` while a read view of it is still in use"
@@ -521,7 +521,7 @@ fail "fold-grid-vec-store-add", "cannot change `o` while a read view of it is st
   keep: ?String = ""
   !vs.push(?o)
   keep = vs[0]
-  !o.add("xyz")
+  !o.append("xyz")
   print(keep)
 
 fail "fold-grid-vec-store-assign", "cannot reassign `o` while a read view of it is still in use"
@@ -669,7 +669,7 @@ test "fold-order-i01c-named-args-qtext-param", '''
   # order (fold regression): a `?String` parameter; main emitted &t (safe), the fold emits t.bytes() before grow
   fun grow(t: !String) -> Int
     for _ in 0..200
-      !t.add("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+      !t.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
     1
 
   sub show(s: ?String, n: Int)
@@ -829,7 +829,7 @@ test "fold-write-match-ok", '''
 
   e = E.full(t: String("a"))
   match !e
-    .full(p) => !p.add("b")
+    .full(p) => !p.append("b")
     .empty => pass
   print(e)
 
@@ -2324,7 +2324,7 @@ test "lead-s45-f1 for write temp path", "abcdefghijklmnopqrstuvwxyz0123456789"
   !inner.push(String("a"))
   !v.push(<inner)
   for t in !v[idx(?String("k"))]
-    !t.add("bcdefghijklmnopqrstuvwxyz0123456789")
+    !t.append("bcdefghijklmnopqrstuvwxyz0123456789")
   for t in v[0]
     print(t)
 
@@ -2345,7 +2345,7 @@ test "lead-s45-f5 for write temp path array text", "abcdefghijklmnopqrstuvwxyz01
   v: List[[1]String] = List()
   !v.push([String("a")])
   for t in !v[idx(?String("k"))]
-    !t.add("bcdefghijklmnopqrstuvwxyz0123456789")
+    !t.append("bcdefghijklmnopqrstuvwxyz0123456789")
   print(v[0][0])
 
 test "lead-s45-f7 for temp path nested array", "9 9"
@@ -2925,7 +2925,7 @@ fail "optwrite-r22-caller-sees-store-write", "cannot change `u` while a read vie
   u = String("new")
   h = H(s: ?t)
   set(!h, ?u)
-  !u.add("x")
+  !u.append("x")
   print(h.s)
 
 fail "optwrite-relax-p01-closure-store", "cannot store a view of `v` through captured `h`: `h` outlives every call of the closure, and the closure's parameters and own values last one call at most"

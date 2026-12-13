@@ -65,8 +65,20 @@ pub fn canonical(self: *Checker, ty: TypeId) TypeId {
 
 /// A double-quoted string literal's escapes: `\n`, `\r`, `\t`, `\\`,
 /// `\'`, `\"`, `\xNN`, and `\u{N...}`. A single-quoted string takes
-/// no escapes.
+/// no escapes. Text is UTF-8, so a `\xNN` past `\x7f` is a byte no text
+/// holds (`byteEscapes`); where a `U8` or a `[N]U8` goes, the literal is
+/// bytes, and takes it (`checkByteEscapes`).
 pub fn checkEscapes(self: *Checker, leaf: Sexp) Error!void {
+    return escapes(self, leaf, true);
+}
+
+/// `checkEscapes` of a literal that is bytes, not text: a `U8` or a
+/// `[N]U8` (`ViewCheck.byteString`).
+pub fn checkByteEscapes(self: *Checker, leaf: Sexp) Error!void {
+    return escapes(self, leaf, false);
+}
+
+fn escapes(self: *Checker, leaf: Sexp, text: bool) Error!void {
     const s = self.text(leaf);
     // A template's text takes `\{`, `\}`, and `\``` too.
     const template = rig.isTemplateText(s);
@@ -102,8 +114,45 @@ pub fn checkEscapes(self: *Checker, leaf: Sexp) Error!void {
             try self.err(pos + @as(u32, @intCast(i)), "invalid escape `\\{s}` in a string; the escapes are `\\n`, `\\r`, `\\t`, `\\\\`, `\\'`, `\\\"`, `\\xNN`, and `\\u{{N}}`", .{after});
             return;
         }
+        // Inside `raw`, the checker's boundary, text may hold any byte.
+        if (text and c == 'x' and self.raw_depth == 0 and hexByte(s[i + 2 ..][0..2]) >= 0x80) {
+            // The loop's step moves past the run's last escape.
+            i = try byteEscapes(self, s, pos, i) - 1;
+            continue;
+        }
         i += 1;
     }
+}
+
+fn hexByte(two: *const [2]u8) u8 {
+    return std.fmt.parseInt(u8, two, 16) catch unreachable;
+}
+
+/// The run of `\xNN` escapes at `s[i]`, the first past `\x7f`, in text,
+/// which is UTF-8: rejected. When the run's bytes are UTF-8, each of
+/// their runes is written as its `\u{N}`, an exact fix that keeps the
+/// text's bytes (`utf8.escape`); otherwise the bytes belong in a `[N]U8`
+/// or a `List[U8]`, a suggestion. The index past the run.
+fn byteEscapes(self: *Checker, s: []const u8, pos: u32, i: usize) Error!usize {
+    const a = self.ctx.arena.allocator();
+    var bytes: std.ArrayList(u8) = .empty;
+    var end = i;
+    while (end + 3 < s.len and s[end] == '\\' and s[end + 1] == 'x' and std.ascii.isHex(s[end + 2]) and std.ascii.isHex(s[end + 3])) : (end += 4) {
+        const b = hexByte(s[end + 2 ..][0..2]);
+        if (b < 0x80) break;
+        try bytes.append(a, b);
+    }
+    const row = comptime fixits.byId("utf8.escape");
+    const at = pos + @as(u32, @intCast(i));
+    const written = s[i..end];
+    if (std.unicode.utf8ValidateSlice(bytes.items)) {
+        var out: std.ArrayList(u8) = .empty;
+        var it = std.unicode.Utf8View.initUnchecked(bytes.items).iterator();
+        while (it.nextCodepoint()) |cp| try out.print(a, "\\u{{{x}}}", .{cp});
+        const edit: diag.Edit = .{ .start = at, .end = pos + @as(u32, @intCast(end)), .text = out.items };
+        try self.ctx.errEdits(at, row, &.{edit}, "`{s}` is no text: text is UTF-8{s}, `{s}`", .{ written, row.says, out.items });
+    } else try self.ctx.errEdits(at, row, &.{}, "`{s}` is no text: text is UTF-8, and {s}; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them", .{ written, if (bytes.items.len == 1) "a byte past `\\x7f` alone is none" else "these bytes are not" });
+    return end;
 }
 
 pub fn synthLeaf(self: *Checker, leaf: Sexp) Error!TypeId {
@@ -888,9 +937,9 @@ pub fn numericOperands(self: *Checker, e: Sexp, op: []const u8, req: Requirement
                     try self.errAt(operands[1 - i], "operator `{s}` orders two values of one type, and `{s}` is {s} `{s}` beside {s} `{s}`{s}", .{ op, shown, CompatCheck.article(try self.tyName(other)), try self.tyName(other), CompatCheck.article(try self.tyName(ty)), try self.tyName(ty), fix });
                 } else try orderingOperand(self, operands[i], op, ty);
             } else {
-                // String is built, not added: `String(a, b)`, `!t.add(b)`.
+                // String is built, not added: `String(a, b)`, `!t.append(b)`.
                 const is_text = ty == self.t().string_view_id or ty == self.t().static_id or ty == self.t().string_id;
-                const hint = if (is_text and std.mem.eql(u8, op, "+")) "; Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`" else "";
+                const hint = if (is_text and std.mem.eql(u8, op, "+")) "; Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`" else "";
                 try self.errAt(operands[i], "operator `{s}` requires {s} operands; got `{s}`{s}", .{ op, if (want_int) "integer" else "numeric", try self.tyName(ty), hint });
             }
             return self.t().invalid_id;
@@ -1094,6 +1143,129 @@ pub fn synthNeg(self: *Checker, e: Sexp) Error!TypeId {
 }
 
 pub fn synthEquality(self: *Checker, e: Sexp) Error!TypeId {
+    const reported = self.ctx.diagnostics.items.len;
+    const ty = try synthEqualityOf(self, e);
+    if (self.ctx.diagnostics.items.len == reported) try memberCompared(self, e);
+    return ty;
+}
+
+/// `e == E.name` or `e != .name`, where `e` is an error: a test of which
+/// member it is, which is written `e matches E.name` (SPEC §13,
+/// "Naming the error"): it compares no fields, as `==` would.
+fn memberCompared(self: *Checker, e: Sexp) Error!void {
+    const l = ir.get(e, .left);
+    const r = ir.get(e, .right);
+    for ([2]Sexp{ l, r }, 0..) |side, i| {
+        if (!bareErrorMember(self, side)) continue;
+        const other = if (i == 0) r else l;
+        if (bareErrorMember(self, other)) return;
+        const ty = sema.unwrapViews(self.ctx, self.ctx.typeOf(other) orelse return);
+        if (self.isPoison(ty)) return;
+        const row = comptime fixits.byId("error.matches");
+        const negated = e.isKind(.@"!=");
+        const src = self.ctx.source;
+        // The operands as written, with any parentheses around them.
+        const lw = grouped(src, self.startOf(l), self.ctx.span(l).end, self.startOf(r));
+        const rw = grouped(src, self.startOf(l), self.ctx.span(r).end, self.startOf(r));
+        const left = src[lw.start..lw.end];
+        const right = src[rw.start..rw.end];
+        const subject = if (i == 0) right else left;
+        const member = if (i == 0) left else right;
+        const fixed = try self.ctx.arena.allocator().print("{s}{s} matches {s}", .{ if (negated) "not " else "", subject, member });
+        // An optional error keeps `==`: `matches` takes no optional,
+        // and `o == E.x` is also a test that it holds one.
+        if (!sema.isErrorValue(self.ctx, ty) or self.ctx.types.get(ty) == .optional) return;
+        // A set of one member holds it always, and `matches` says so.
+        if (sema.isErrorSet(self.ctx, ty) and try BuiltinCheck.variantTotal(self, ty) == 1 and try sema.openSetCount(self.ctx, ty, self.ctx.arena.allocator()) == 0) {
+            try self.ctx.errAtEdits(e, row, &.{}, "an error is tested for a member with `matches`, which compares no fields; `{s}` is always `{s}`, its set's one member, so the test is `{s}`", .{ subject, member, if (negated) "false" else "true" });
+            return;
+        }
+        // A branching value that moves, or a part of one made here, is
+        // matched as a value made there, as a `match` takes one: each of
+        // its places is cloned, `(+a if c else +b) matches X.one`, which
+        // `==`, a read, left as it was.
+        const hands = ViewCheck.hands(self, other).kind;
+        var text = fixed;
+        if ((hands == .branches or hands == .part_of_made) and sema.moves(self.ctx, ty) != .no) {
+            const a = self.ctx.arena.allocator();
+            var leaves: std.ArrayList(Sexp) = .empty;
+            if (hands == .branches) try sema.valueLeaves(a, other, &leaves) else try leaves.append(a, other);
+            std.mem.sort(Sexp, leaves.items, self, struct {
+                fn before(c: *Checker, x: Sexp, y: Sexp) bool {
+                    return c.startOf(x) < c.startOf(y);
+                }
+            }.before);
+            const at = if (i == 0) rw.start else lw.start;
+            var cloned: std.ArrayList(u8) = .empty;
+            var from: u32 = at;
+            for (leaves.items) |leaf| {
+                const k = ViewCheck.hands(self, leaf).kind;
+                if (k != .place and k != .part_of_made or bareErrorMember(self, leaf)) continue;
+                const start = self.startOf(leaf);
+                try cloned.appendSlice(a, src[from..start]);
+                try cloned.append(a, '+');
+                from = start;
+            }
+            try cloned.appendSlice(a, src[from .. if (i == 0) rw.end else lw.end]);
+            text = try a.print("{s}{s} matches {s}", .{ if (negated) "not " else "", cloned.items, member });
+        }
+        const edit: diag.Edit = .{ .start = lw.start, .end = rw.end, .text = text };
+        try self.ctx.errAtEdits(e, row, &.{edit}, "an error is tested for a member with `matches`, which compares no fields: write `{s}`", .{text});
+        return;
+    }
+}
+
+/// The operand of a comparison from `l_start` to `r_end` (its operator
+/// between `l_end` and `r_start`), widened over the parentheses that
+/// group it: the left one, `(o ?? b)`, when given `l_end`, else the
+/// right. Each `)` between the left operand and the operator closes a
+/// `(` before it, and each `(` after the operator opens one closed after
+/// the right.
+fn grouped(src: []const u8, l_start: u32, end: u32, r_start: u32) struct { start: u32, end: u32 } {
+    var start = l_start;
+    var stop = end;
+    if (end <= r_start) {
+        // The left operand: walk back over one `(` for each `)` after it.
+        var k: usize = 0;
+        for (src[end..r_start]) |c| if (c == ')') {
+            k += 1;
+        };
+        var i = l_start;
+        while (k > 0 and i > 0) {
+            i -= 1;
+            if (src[i] == '(') k -= 1 else if (src[i] != ' ') break;
+        }
+        if (k == 0 and i < l_start) start = i;
+        while (stop < r_start and (src[stop] == ')' or src[stop] == ' ')) : (stop += 1) {}
+        while (stop > end and src[stop - 1] == ' ') stop -= 1;
+        return .{ .start = start, .end = stop };
+    }
+    // The right operand: walk forward over one `)` for each `(` before it.
+    var k: usize = 0;
+    var j = r_start;
+    while (j > 0 and (src[j - 1] == '(' or src[j - 1] == ' ')) {
+        j -= 1;
+        if (src[j] == '(') k += 1;
+    }
+    while (j < r_start and src[j] == ' ') j += 1;
+    start = j;
+    while (k > 0 and stop < src.len) : (stop += 1) {
+        if (src[stop] == ')') k -= 1 else if (src[stop] != ' ') break;
+    }
+    return .{ .start = start, .end = stop };
+}
+
+/// Whether `e` names an error member without its fields: `.name` or
+/// `E.name`, typed as its set.
+fn bareErrorMember(self: *Checker, e: Sexp) bool {
+    if (!e.isKind(.enum_lit) and !e.isKind(.member)) return false;
+    const ty = self.ctx.typeOf(e) orelse return false;
+    if (!sema.isErrorSet(self.ctx, sema.unwrapViews(self.ctx, ty))) return false;
+    if (e.isKind(.enum_lit)) return true;
+    return self.ctx.isErrorMember(e);
+}
+
+fn synthEqualityOf(self: *Checker, e: Sexp) Error!TypeId {
     const op = @tagName(e.kind().?);
     const l = ir.get(e, .left);
     const r = ir.get(e, .right);

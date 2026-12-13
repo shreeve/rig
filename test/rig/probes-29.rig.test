@@ -7977,7 +7977,7 @@ test "review-std-al", "true true"
     dice.wait()!
     f: random.Random = dice.fresh()
     s = random.Random.new(1)
-    print(x >= 1 and x <= 6, (!f).next() == (!s).next())
+    print(x >= 1 and x <= 6, (!f).u64() == (!s).u64())
 
   file "dice.rig"
     use std.random as rnd
@@ -8208,7 +8208,7 @@ fail "review-std-r5", "`r` is a unique `random.Random`, which can't be copied by
   r = random.Random.from_os()
   print(roll(r) == roll(r))
   a = r
-  print((!a).next() == (!r).next())
+  print((!a).u64() == (!r).u64())
 
 fail "review-std-s6", "cannot use `xs` while a write view of it is still in use"
   xs = [3, 1, 2]
@@ -8288,15 +8288,15 @@ test "review-std-v1", '''
   v = List[*Res]()
   !v.push(*Res(n: 1))
   !v.push(*Res(n: 2))
-  !v.insert(1, *Res(n: 3))
+  !v.insert_at(1, *Res(n: 3))
   h = *Res(n: 4)
-  !v.insert(0, <h)
-  _ = !v.remove(2)
+  !v.insert_at(0, <h)
+  _ = !v.remove_at(2)
   print("after discard")
-  r = (!v).remove(0)
+  r = (!v).remove_at(0)
   print("got", r.n)
   x = *Res(n: 5)
-  !v.insert(v.len, <x)
+  !v.insert_at(v.len, <x)
   print("len", v.len)
 
 bomb "review-std-v2", "index out of bounds", prints: "1 1"
@@ -8308,41 +8308,41 @@ bomb "review-std-v2", "index out of bounds", prints: "1 1"
 
   v = List[^Res]()
   !v.push(^Res(n: 1))
-  !v.insert(0, ^Res(n: 2))
-  b = (!v).remove(1)
+  !v.insert_at(0, ^Res(n: 2))
+  b = (!v).remove_at(1)
   print(b.n, v.len)
-  _ = !v.remove(5)
+  _ = !v.remove_at(5)
 
 bomb "review-std-v3", "index out of bounds"
   v = List[Int]()
-  !v.insert(-1, 3)
+  !v.insert_at(-1, 3)
 
 bomb "review-std-v4", "index out of bounds"
   v = List[Int]()
   !v.push(1)
-  !v.remove(-1)
+  !v.remove_at(-1)
 
 fail "review-std-v5", "cannot change `v` while a read view of it is still in use"
   v = List[Int]()
   !v.push(1)
   !v.push(2)
   for x in ?v
-    !v.insert(0, x)
+    !v.insert_at(0, x)
 
 fail "review-std-v6", "cannot change `v` while a read view of it is still in use"
   v = List[Int]()
   !v.push(1)
   s = ?v[..]
-  !v.insert(0, 5)
+  !v.insert_at(0, 5)
   print(s)
 
 fail "review-std-v7", "cannot change `v` while a write view of it is still in use"
   v = List[Int]()
   !v.push(1)
   !v.push(2)
-  !v.insert(0, v[1])
-  !v.insert(0, (!v).remove(2))
-  !v.insert(v.len, v.len)
+  !v.insert_at(0, v[1])
+  !v.insert_at(0, (!v).remove_at(2))
+  !v.insert_at(v.len, v.len)
   print(v)
 
 fail "review-std-v8", "cannot change `v` while a write view of it is still in use"
@@ -8355,5 +8355,5 @@ fail "review-std-v8", "cannot change `v` while a write view of it is still in us
   v = List[^Res]()
   !v.push(^Res(n: 1))
   !v.push(^Res(n: 2))
-  !v.insert(0, (!v).remove(1))
+  !v.insert_at(0, (!v).remove_at(1))
   print(v[0].n)

@@ -389,6 +389,8 @@ pub const CopySource = struct {
 pub const MatchMode = enum { read, write, consume };
 
 pub const Checker = struct {
+    pub const ByteLoop = struct { start: u32, end: u32, name: []const u8 };
+
     ctx: *SemContext,
     /// Each `x = x ?? return` of the bodies being checked, which leaves
     /// `x` a `T?`: a later error about `x` gets a note (`noteRewraps`).
@@ -425,6 +427,11 @@ pub const Checker = struct {
     /// The calls of methods std's prelude declares on built-in types
     /// found so (`preludeMethod`).
     prelude_calls: std.ArrayList(rig.PreludeCall) = .empty,
+    /// The type calls and conversions std writes through a function of
+    /// the type found so (`CallCheck.makerCall`), and the calls written
+    /// so, which are std's own and no program's spelling.
+    maker_calls: std.ArrayList(rig.MakerCall) = .empty,
+    maker_nodes: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
     /// The uses of groups made parameters (`noteGroupUse`), and the
     /// spreads (`recordSpread`), found in the module's declaration being
     /// checked, which is checked again with them rewritten
@@ -436,6 +443,9 @@ pub const Checker = struct {
     rewrites_open: u32 = 0,
     /// Enclosing `raw` blocks.
     raw_depth: u32 = 0,
+    /// The index names `utf8.loop`'s exact fixes gave, each with its
+    /// loop's span: a loop inside one picks another (`flow.freshIndex`).
+    byte_loops: std.ArrayList(ByteLoop) = .empty,
     /// The locals that hold a task given a write view, each moved only
     /// into its own wait, `>t`, or `<t.cancel()`.
     write_tasks: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
@@ -667,6 +677,10 @@ pub const Checker = struct {
         /// The call `if c as x` binds one name of, for the hint that binds
         /// each of several results.
         as_call: Sexp = .nil,
+        /// The block `if` whose condition, a lone `c as x`, is being
+        /// checked: 0.6's `text.cut` there is written again whole
+        /// (`CallCheck.cutAsSplit`).
+        as_if: Sexp = .nil,
         /// The name an assignment re-binds while its value is checked, when
         /// that name holds a `Static` (`staticHint`).
         static_target: []const u8 = "",
@@ -793,6 +807,8 @@ pub const Checker = struct {
         self.bytes.deinit(a);
         self.chains.deinit(a);
         self.prelude_calls.deinit(a);
+        self.maker_calls.deinit(a);
+        self.maker_nodes.deinit(a);
         self.group_uses.deinit(a);
         self.spreads.deinit(a);
         self.refused.deinit(a);
@@ -1074,6 +1090,7 @@ pub const Checker = struct {
             if (f.payload != null and f.payload.?.len > 0) try self.ctx.recordMemberCompares(f, compares);
             for (f.payload orelse &.{}) |p| {
                 if (self.isPoison(p.ty)) continue;
+                if (p.default) |d| try self.checkDefaultValue(d, p.ty, "field", p.name);
                 const shown = try self.tyName(p.ty);
                 if (p.ty == self.t().any_error_id or p.ty == self_ty) {
                     try self.err(p.decl_pos, "a member holding `{s}` contains itself: write `^{s}`", .{ shown, shown });
@@ -2174,10 +2191,11 @@ pub const Checker = struct {
             const bytes = self.bytes.items.len;
             const chains = self.chains.items.len;
             const prelude_calls = self.prelude_calls.items.len;
+            const maker_calls = self.maker_calls.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
-            if (self.bytes.items.len == bytes and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and !options) {
+            if (self.bytes.items.len == bytes and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and !options) {
                 self.ctx.commit(m);
                 return result;
             }
@@ -2188,6 +2206,9 @@ pub const Checker = struct {
             self.bytes.shrinkRetainingCapacity(bytes);
             try p.preludeCalls(slot, self.prelude_calls.items[prelude_calls..]);
             self.prelude_calls.shrinkRetainingCapacity(prelude_calls);
+            for (self.maker_calls.items[maker_calls..]) |c| try self.maker_nodes.put(self.ctx.allocator, c.node, {});
+            try p.makerCalls(slot, self.maker_calls.items[maker_calls..]);
+            self.maker_calls.shrinkRetainingCapacity(maker_calls);
             if (self.chains.items.len > chains) {
                 // The rewritten tree stays, inside a check an open mark
                 // may take back, and so do the names and scopes of its
@@ -2523,6 +2544,12 @@ pub const Checker = struct {
         /// How many variants the scrutinee's type has, when it is an
         /// enum (`sema.enumVariantCount`), counted once for the match.
         variant_total: ?usize = null,
+        /// How many of the sets an error subject may be are declared
+        /// `open error`, and how many of those a set pattern (`g: E =>`)
+        /// covers whole: the arms cover every value only when each is,
+        /// since an open set may gain members.
+        open_sets: u32 = 0,
+        open_whole: u32 = 0,
         /// For a guarded arm, which covers nothing after it, what the
         /// arms before it cover: its patterns may not repeat that either,
         /// and what they cover is its own.

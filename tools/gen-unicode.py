@@ -630,20 +630,7 @@ use std.text
 
 # Appends `c` to `t` in UTF-8.
 sub push_rune(t: !String, c: Int)
-  if c < 0x80
-    !t.push(U8(c))
-  else if c < 0x800
-    !t.push(U8(0xC0 + c / 64))
-    !t.push(U8(0x80 + c % 64))
-  else if c < 0x10000
-    !t.push(U8(0xE0 + c / 4096))
-    !t.push(U8(0x80 + c / 64 % 64))
-    !t.push(U8(0x80 + c % 64))
-  else
-    !t.push(U8(0xF0 + c / 262144))
-    !t.push(U8(0x80 + c / 4096 % 64))
-    !t.push(U8(0x80 + c / 64 % 64))
-    !t.push(U8(0x80 + c % 64))
+  !t.append_rune(c)
 
 # The chars of `before`, `c`, and `after`, written in `t`.
 fun count(t: !String, before: ?String, c: Int, after: ?String) -> Int
@@ -960,20 +947,7 @@ use std.unicode
 
 # Appends `c` to `t` in UTF-8.
 sub push_rune(t: !String, c: Int)
-  if c < 0x80
-    !t.push(U8(c))
-  else if c < 0x800
-    !t.push(U8(0xC0 + c / 64))
-    !t.push(U8(0x80 + c % 64))
-  else if c < 0x10000
-    !t.push(U8(0xE0 + c / 4096))
-    !t.push(U8(0x80 + c / 64 % 64))
-    !t.push(U8(0x80 + c % 64))
-  else
-    !t.push(U8(0xF0 + c / 262144))
-    !t.push(U8(0x80 + c / 4096 % 64))
-    !t.push(U8(0x80 + c / 64 % 64))
-    !t.push(U8(0x80 + c % 64))
+  !t.append_rune(c)
 
 sub main()
   t = String()

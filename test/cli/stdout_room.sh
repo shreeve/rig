@@ -64,7 +64,6 @@ EOF2
 
 cat >talk.rig <<'EOF2'
 use std.os
-use std.text
 use std.time
 
 fun talk(id: Int, lines: Int) -> Int!
@@ -75,7 +74,7 @@ fun talk(id: Int, lines: Int) -> Int!
   id
 
 sub main()!
-  lines = text.parse_int(os.args()[1])!
+  lines = Int.parse(os.args()[1])!
   a = talk(1, lines)&
   b = talk(2, lines)&
   c = talk(3, lines)&

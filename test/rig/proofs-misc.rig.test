@@ -1603,15 +1603,16 @@ test "swar", release: true, '''
     i
 
   fun skip_plain_ascii(s: ?String, at: Int) -> Int
-    i = at
-    while i + 8 <= s.len
-      w = s.read[U64, .little](i)
-      if w & 0x8080808080808080 != 0
-        break
-      i += 8
-    for k, c in s[i..]
-      return i + k if c >= 128 or c == 34
-    s.len
+    raw
+      i = at
+      while i + 8 <= s.len
+        w = s.read[U64, .little](i)
+        if w & 0x8080808080808080 != 0
+          break
+        i += 8
+      for k, c in s[i..]
+        return i + k if c >= 128 or c == 34
+      s.len
 
   fun count_high(s: ?String) -> Int
     n = 0
@@ -1720,3 +1721,126 @@ bomb "wrapping guard mut", "byte read out of range", release: true
     n
 
   print(count("abcdefghij", Int.max - 3))
+
+test "text slices on rune boundaries", "6 2 2 2 2 0 205", release: true
+  # A slice of text leaves out the test of an end the pass finds a rune
+  # boundary (0.7 item 17): a byte tested ASCII, and the next; a prefix
+  # or suffix tested; a match; and the end of a scan whose test fails
+  # only at the end or at an ASCII byte, or holds only of ASCII bytes.
+
+  fun is_word(c: U8) -> Bool
+    (c >= 97 and c <= 122) or c == 95
+
+  fun at(s: ?String, i: Int) -> Int
+    c = s[i]
+    if is_word(c)
+      return s[i..].len + s[..i + 1].len # proves: slice start end
+    0
+
+  fun ascii(s: ?String, i: Int) -> Int
+    if s[i] < 0x80
+      return s[i..i + 1].len + 1 # proves: slice start end
+    0
+
+  fun ends(s: ?String, x: ?String) -> Int
+    if s.starts_with("é")
+      return s[2..].len # proves: slice start
+    if s.ends_with(x)
+      return s[..s.len - x.len].len # proves: slice end
+    0
+
+  fun found(s: ?String, x: ?String) -> Int
+    if s.index_of(x) as k
+      return s[k..k + x.len].len # proves: slice start end
+    0
+
+  fun words(s: ?String) -> Int
+    i = 0
+    while i < s.len and is_word(s[i])
+      i += 1
+    j = i
+    while j < s.len and s[j] != 32
+      j += 1
+    a = s[..i].len # proves: slice end
+    b = s[i..j].len # proves: slice start end
+    c = s[j + 1..].len # proves: slice start
+    a * 100 + b * 10 + c
+
+  print(at("aé_b", 3), ascii("é/", 2), ends("éxy", "q"), ends("abé", "é"), found("aéb", "é"), found("x", "é"), words("ab é xy"))
+
+bomb "text slice inside a rune mut", "slice of text at byte 2, inside a rune", release: true
+  # A scan whose test fails at a byte that is not ASCII may end inside a
+  # rune, so the slice keeps its test.
+
+  fun upto(s: ?String) -> Int
+    j = 0
+    while j < s.len and s[j] != 0xA9
+      j += 1
+    s[..j].len # keeps: slice end
+
+  print(upto("aé"))
+
+bomb "text slice raw bytes proven end", "slice of text at byte 1, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)"
+  # A slice end proven a rune boundary meets a byte that continues a
+  # rune only in text `raw` code made: debug says so, and where.
+
+  fun after(s: ?String, p: ?String) -> Int
+    if s.starts_with(p)
+      return s[p.len..].len # proves: slice start
+    0
+
+  t = String()
+  raw
+    !t.append("a")
+    !t.push(0x80)
+  print(after(t, "a"))
+
+bomb "text slice rune loop rewalk step", "slice of text at byte 2, inside a rune", release: true
+  # The loop is walked again under fewer assumed boundaries; the walk that
+  # proves nothing of the slice ends what the first proved.
+
+  fun f(s: ?String) -> Int
+    i = 0
+    h = 0
+    while i < s.len
+      h += s[i..].len # keeps: slice start
+      if s[i] < 0x80
+        i += 2
+      else
+        i += 1
+    h
+
+  print(f("aé"))
+
+bomb "text slice rune loop rewalk continue", "slice of text at byte 2, inside a rune", release: true
+  fun f(s: ?String) -> Int
+    i = 0
+    h = 0
+    while i < s.len
+      h += s[i..].len # keeps: slice start
+      if i == 0
+        i += 2
+        continue
+      i += 1
+    h
+
+  print(f("aéb"))
+
+bomb "text slice rune loop rewalk inner", "slice of text at byte 6, inside a rune", release: true
+  # The inner loop is walked once for each walk of the outer one.
+
+  fun f(s: ?String) -> Int
+    i = 0
+    h = 0
+    while i < s.len
+      j = i
+      while j < s.len
+        h += s[j..].len # keeps: slice start
+        j += 3
+      if s[i] < 0x80
+        i += 1
+      else
+        i += 2
+    h
+
+  print(f("aéaaé"))

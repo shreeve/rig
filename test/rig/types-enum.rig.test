@@ -1347,6 +1347,6 @@ test "enum variants may take the names of built-in types", '''
 
   print(name(.Set), name(.Map))
   n = pick(0) catch |e|
-    print(e == .Keys, e == .Set)
+    print(e matches .Keys, e matches .Set)
     -1
   print(n)

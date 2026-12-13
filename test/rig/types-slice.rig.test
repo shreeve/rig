@@ -154,7 +154,7 @@ test "slice copy fill swap", '''
 
   a = [1, 2, 3, 4, 5, 6]
   b = [9, 8, 7]
-  !a[..3].copy(?b[..])
+  !a[..3].copy_from(?b[..])
   print(a)
   !a[3..].fill(0)
   print(a)
@@ -169,7 +169,7 @@ test "slice copy fill swap", '''
   !v.push(2)
   !v.swap(0, 1)
   !v.fill(3)
-  !v.copy(?b[1..])
+  !v.copy_from(?b[1..])
   print(v)
   ps = [P(x: 1), P(x: 2)]
   !ps.fill(P(x: 5))
@@ -197,15 +197,15 @@ test "slice copy into param", '''
 
   sub load(s: ![]Int)
     c = [7, 8]
-    !s.copy(?c[..])
+    !s.copy_from(?c[..])
 
   sub load_array(a: ![3]Int)
     c = [4, 5]
-    !a[1..].copy(?c[..])
+    !a[1..].copy_from(?c[..])
 
   sub load_vec(v: !List[Int])
     c = [6]
-    !v[..1].copy(?c[..])
+    !v[..1].copy_from(?c[..])
 
   a = [1, 2]
   load(!a[..])
@@ -220,16 +220,16 @@ test "slice copy into param", '''
   print(v)
   x = [1, 2, 3]
   y = [0, 0, 0]
-  !y.copy(?x[..])
+  !y.copy_from(?x[..])
   x[0] = 9
-  !v.copy(?x[1..])
+  !v.copy_from(?x[1..])
   !v.push(3)
   w = !y[1..]
-  !w.copy(?x[..2])
+  !w.copy_from(?x[..2])
   !x.fill(0)
   print(x, y, v)
 
-fail "slice elem methods", "10:3: cannot `fill` a `[]Int`; its elements are read-only", "13:1: `fill` writes the elements; make a write view of `self` with `!`: `!a.fill(0)`", "15:1: cannot `swap` a `?String`; a `?String` is read-only", "17:5: `fill` copies its value into every element, and a `*P` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for i in 0..xs.len` with `xs[i] = +x`)", "19:9: type mismatch: expected `[]Int`, got `[]U8`", "20:12: index `2` is out of bounds for an array of length 2", "`swap` takes two arguments, the indexes of the elements to swap; got 1 argument", "`fill` takes no compile-time arguments", "24:1: `fill` does not consume `self`; remove the `<`"
+fail "slice elem methods", "10:3: cannot `fill` a `[]Int`; its elements are read-only", "13:1: `fill` writes the elements; make a write view of `self` with `!`: `!a.fill(0)`", "15:1: cannot `swap` a `?String`; a `?String` is read-only", "17:5: `fill` copies its value into every element, and a `*P` owns a resource, so it cannot be copied: write a loop that makes each element with `+x` (`for i in 0..xs.len` with `xs[i] = +x`)", "19:14: type mismatch: expected `[]Int`, got `[]U8`", "20:12: index `2` is out of bounds for an array of length 2", "`swap` takes two arguments, the indexes of the elements to swap; got 1 argument", "`fill` takes no compile-time arguments", "24:1: `fill` does not consume `self`; remove the `<`"
   # `copy`, `fill`, and `swap` write the elements: self is written
   # `!xs` (or is a `![]T`), never moved, and a String or a `[]T` is
   # read-only. `fill` and `copy` copy values in, so the elements are plain
@@ -248,7 +248,7 @@ fail "slice elem methods", "10:3: cannot `fill` a `[]Int`; its elements are read
   hs: List[*P] = List()
   !hs.fill(*P(x: 1))
   b: [2]U8 = [1, 2]
-  !a.copy(?b[..])
+  !a.copy_from(?b[..])
   !a.swap(0, 2)
   !a.swap(1)
   !a.fill[Int](0)

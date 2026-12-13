@@ -200,8 +200,8 @@ variable.
 | `U8` `U16` `U32` `U64` `U128` | unsigned integers | `u8` ... `u128` |
 | `F32` `F64` | floats | `f32`, `f64` |
 | `Bool` | `true` or `false` | `bool` |
-| `String` | owned, growable text: bytes on the heap, UTF-8 by convention ([§10](#string)) | `rig.String` |
-| `?String` | a read view of text: bytes, UTF-8 by convention, that it does not own ([strings](#strings)) | `[]const u8` |
+| `String` | owned, growable text: UTF-8 bytes on the heap ([§10](#string)) | `rig.String` |
+| `?String` | a read view of text: UTF-8 bytes that it does not own ([strings](#strings)) | `[]const u8` |
 | `Static` | text that lives for the whole program: a string literal, or text derived only from literals; plain data that limits no place ([Static](#static)) | `[]const u8` |
 | `Symbol` | a name the program writes, `:width`; plain data, 4 bytes ([Symbols](#symbols)) | an `enum(u32)` |
 | `Void` | no value (what a `sub` returns) | `void` |
@@ -284,7 +284,10 @@ whose patterns and range bounds may be bytes (`'0'..='9'`). The quotes
 decide only the escapes, as for any string: `"\x1b"` is one byte, and
 `'\n'` the two bytes `\` and `n`. A literal whose bytes do not fit its
 type is an error. With no type expected, a string literal is text, as
-`x = 3` is an `Int`.
+`x = 3` is an `Int`. Text is UTF-8, so a byte escape past `\x7f` is a
+byte only here, where a `U8` or a `[N]U8` goes (`b: [2]U8 =
+"\xff\xfe"`); in text it is an error, and a run of them that is UTF-8
+is written as its runes: `"\xc3\xa9"` is `"\u{e9}"` ([Strings](#strings)).
 
 ```rig
 ESC: U8 = "\x1b"
@@ -452,8 +455,10 @@ type `Int` has no method `bits`
 ### Strings
 
 A `?String` has a length `s.len` and can be indexed (`s[0]`, or
-`s.get(i)`, a `U8?` that is `none` past the end), and a `for` loop over
-it yields its bytes as `U8`. `s.is_empty()` is `s.len == 0`; it works
+`s.get(i)`, a `U8?` that is `none` past the end), a byte, a `U8`. A
+`for` walks no text: its chars are `s.chars()` and its runes
+`s.runes()`, and its bytes are walked by index, `for i in 0..s.len`, or
+where a `[]U8` goes. `s.is_empty()` is `s.len == 0`; it works
 the same on a List, an array, a slice, and a `Cell[List[T]]`, and a
 type's own `is_empty` method wins on that type.
 
@@ -493,9 +498,32 @@ true false false
 
 A `?String` is a read view of bytes it does not own. A `Static`'s last as
 long as the program ([Static](#static)); one taken from a `String`
-(`?t[..]`) keeps the String read-only while it is used ([§10](#string)). The bytes are
-UTF-8 by convention, and nothing checks it: lengths and indexes count
-bytes, and a slice checks only its bounds.
+(`?t[..]`) keeps the String read-only while it is used ([§10](#string)).
+
+**Text is UTF-8.** What would put other bytes in a `String`, a
+`?String`, or a `Static` is rejected: a byte escape past `\x7f` in text
+([byte literals](#byte-literals)), `push` of bytes on a String
+(`push(b)`, `push[T, e](v)`, `push(v, keep: k)`), and a `for` over
+text. Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
+`String.from_utf8(bytes)` is the one way they become text: a new String
+of a copy of them, or the error `TextError.utf8` when they are not
+UTF-8. Text passes where bytes go: a `?String`, a `Static`, or a String
+is the `[]U8` argument of a call that keeps no view of it (its result
+and its write views hold none). Lengths and indexes count bytes, and
+`s[i]` reads one, a `U8`. A slice of text ends on rune boundaries:
+`s[a..b]` panics, in every build mode, when `a` or `b` falls inside a
+rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
+checker's boundary, text may hold any bytes: its escapes, `push`, and
+a `for` over text are allowed there, and its slices are not checked for
+runes. Text `raw` made that is not UTF-8 may leave it, at its writer's
+risk; a String made outside `raw` is always UTF-8. Outside `raw`, every
+operation on such text is memory-safe: `runes()` reads each bad byte as
+U+FFFD, `chars()` as a char of its own, and a slice whose end falls on
+a byte that continues a rune panics, except at an end the compiler
+proved a rune boundary, which a release build does not test (a debug
+build panics there, saying the text holds bytes made in `raw`). Every
+slice still checks its bounds. The standard library's I/O gives text as it reads it
+until 0.8.
 
 Text is measured in four units, each with one name: a **byte**, what
 `s.len` counts; a **rune**, one code point; a **unit**, one UTF-16 code
@@ -503,7 +531,7 @@ unit; and a **char**, what a reader sees as one character. The four
 words, a table of one char at 1, 2, 3, 8, and 18 bytes, and each unit's
 module are in [TEXT](docs/design/text.md#four-units-four-words).
 
-A `String` holds UTF-8 by convention: a byte from 0 to 127 is
+A `String` holds UTF-8: a byte from 0 to 127 is
 ASCII and a whole rune on its own; every other rune takes 2 to 4 bytes,
 each from 128 to 255, none of them a rune by itself. `s.len` counts
 bytes:
@@ -630,7 +658,7 @@ Where a template stands decides what it becomes:
 
 - an argument of `print`, `warn`, or `panic`: its pieces, written
   straight to the output, with nothing allocated;
-- an argument of `String(...)` or `!t.add(...)`: its pieces, as that
+- an argument of `String(...)` or `!t.append(...)`: its pieces, as that
   call's arguments;
 - where a `?String` is expected: a temporary of its statement
   ([§7](#temporaries)), built in 256 bytes of the caller's stack and
@@ -666,7 +694,7 @@ sub main()
   u = User(name: `{first} lovelace`, age: 36)
   print(label(?u), String(`  {u.age}  `).trim().len)
   t = String("[")
-  !t.add(`{n}, {n * 2}`, "]")
+  !t.append(`{n}, {n * 2}`, "]")
   print(t, `{=first} {=n * 2}`)
   o: Int? = none
   print(`{=o} "quoted" \{braces\}`)
@@ -680,7 +708,7 @@ o = none "quoted" {braces}
 ```
 
 A template that reads the binding it assigns would copy all of its text
-on every step of a loop, so it is rejected; `!s.add(...)` appends in
+on every step of a loop, so it is rejected; `!s.append(...)` appends in
 place. A view of a temporary template may not outlive its statement.
 
 ```rig reject
@@ -692,7 +720,7 @@ sub main()
 ```
 
 ```error
-this template reads `s`, the binding it assigns, so it copies all of `s` each time; append in place with `!s.add(...)`
+this template reads `s`, the binding it assigns, so it copies all of `s` each time; append in place with `!s.append(...)`
 ```
 
 A template has a slot: fixed text is written `"…"`. A slot holds an
@@ -870,7 +898,7 @@ List's does.
 A `Map`, a `HashMap`, a `Set`, and a `HashSet` take no index: `xs[i]` is a
 place, and `m[k]` cannot be one without panicking on an absent key or giving
 an optional, and an assignment would hide an insertion and an allocation. They
-are read with `get` and `has`, written with `put`, `add`, and `edit`, and
+are read with `get` and `contains`, written with `put`, `add`, and `edit`, and
 changed in place with `ensure`; the error names the one that fits the form
 written.
 An array holds any value, as a List does, and drops its elements with
@@ -1150,7 +1178,7 @@ sub zero(s: ![]Int)
 sub main()
   a = [1, 2, 3]
   print(total(?a), total([4, 5]), total([3 of 2]))
-  !a[..2].copy([7, 8])
+  !a[..2].copy_from([7, 8])
   print(a)
   zero(!a)
   print(a)
@@ -1292,7 +1320,7 @@ cannot change `a` while a write view of it is still in use
 
 Three methods write the elements of a `![]T`, an array, or a List,
 called on `!xs` (or on a `![]T` binding):
-`!dst.copy(src)` copies a `[]T` of the same length into them, and
+`!dst.copy_from(src)` copies a `[]T` of the same length into them, and
 panics in every build mode when the lengths differ; `!s.fill(v)` sets
 every element to `v`; `!s.swap(i, j)` exchanges two elements of any
 type, with both indexes checked. `copy` and `fill` duplicate values, as
@@ -1305,7 +1333,7 @@ the write view of self excludes a read of the same value.
 sub main()
   a = [1, 2, 3, 4, 5, 6]
   b = [9, 8, 7]
-  !a[..3].copy(?b[..])
+  !a[..3].copy_from(?b[..])
   !a[3..].fill(0)
   !a.swap(0, 5)
   t: List[String] = List()
@@ -1413,7 +1441,7 @@ sub main()
 ```rig reject
 sub main()
   a = [1, 2, 3, 4]
-  !a[..2].copy(?a[2..])
+  !a[..2].copy_from(?a[2..])
 ```
 
 ```error
@@ -1551,8 +1579,8 @@ trailing zeros and a clear of the lowest bit in one register: on x86
 `pmovmskb`, on ARM the nibble mask of 16 lanes (`shrn`) and the bytes of
 8, where `bits()` would gather one bit a lane. It is the way to visit
 every match of a comparison. `m.any()` and
-`m.all()` reduce a mask to a `Bool`, `m.not()` flips every lane (as
-`v.not()` flips every bit of an integer vector), and `m.select(a, b)`
+`m.all()` reduce a mask to a `Bool`, `m.bit_not()` flips every lane (as
+`v.bit_not()` flips every bit of an integer vector), and `m.select(a, b)`
 is the vector whose lane `i` is `a`'s where `m`'s is true and `b`'s
 where it is false; `a` and `b` are vectors with as many lanes, or
 scalars standing for every lane. A mask is not a `Bool`, so a condition,
@@ -2845,9 +2873,9 @@ subject, `??`): `if !seen.insert(k)` would read as "if not inserted".
 Such a call is written in the long form, `(!set).insert(k)` for what
 it returns, or `not (!set).insert(k)` for its opposite. Its result is
 judged with self's type arguments applied where the call knows them:
-`!flags.remove(0)` on a `List[Bool]` returns a `Bool`, and is written
-`(!flags).remove(0)`, while inside a generic body, where a `List[T]`'s
-`T` is a parameter, `!xs.remove(0)` returns a `T`, and is short. Any
+`!flags.remove_at(0)` on a `List[Bool]` returns a `Bool`, and is written
+`(!flags).remove_at(0)`, while inside a generic body, where a `List[T]`'s
+`T` is a parameter, `!xs.remove_at(0)` returns a `T`, and is short. Any
 other write call is written short wherever its value goes, `x =
 !v.pop()`, `while !it.next() as x`, `t = !@new_node(k)`. A `for`
 source is no exception: `for x in !b.drain()` is `for x in
@@ -4233,11 +4261,11 @@ fit, a table's default, freezing) is checked at each instance.
 
 ```rig
 pub fun count[K, V](m: ?Map[K, V], k: ?K) -> Int
-  m.len + (1 if m.has(k) else 0)
+  m.len + (1 if m.contains(k) else 0)
 
 pub fun shown[K: Print, V](m: ?Map[K, V], k: ?K) -> Bool
   print(k)
-  m.has(k)
+  m.contains(k)
 
 fun sum[T: Num](a: T, b: T) -> T
   a + b
@@ -4483,7 +4511,7 @@ sub main()
   s = String("pear")
   t = String("fig")
   print(max(3, 9), min(2.5, Float.nan), clamp(15, 0, 10), max(?s, ?t))
-  print(Size.small.max(.large).min(.medium), 3.max(9).max(4), Int.max)
+  print(min(max(Size.small, .large), .medium), max(max(3, 9), 4), Int.max)
 ```
 
 ```output
@@ -5216,7 +5244,7 @@ sub main()
   t = String("hi")
   b: ^{Shape} = ^Note(text: ?t)
   print(b.area())
-  !t.push("!")
+  !t.append("!")
 ```
 
 ```error
@@ -5539,7 +5567,7 @@ test "parse reads text"
 
 # Expecting an error: `catch` decides, and getting no error fails.
 test "parse rejects empty text"
-  _ = parse("") catch |e| return e == Parse.empty
+  _ = parse("") catch |e| return e matches Parse.empty
   false
 
 test "sum is wrong on purpose"
@@ -6175,7 +6203,7 @@ shift amount `8` is out of range for `U8` (0..7)
 ```
 
 ```rig
-fun fnv1a(s: ?String) -> U64
+fun fnv1a(s: []U8) -> U64
   h: U64 = 14695981039346656037
   for b in s
     h ^= U64(b)
@@ -6202,17 +6230,17 @@ sub main()
 operator `+%` requires integer operands; got `Float`
 ```
 
-`x.not()` is the bitwise complement of an integer of any type: it
-flips every bit, so `0.not() == -1` and, for a `U8`, `5.not() == 250`. On
-a `Bool` it equals `not b`. `not x` on an integer is rejected, since
-`not` takes a `Bool`.
+`x.bit_not()` is the bitwise complement of an integer of any type: it
+flips every bit, so `0.bit_not() == -1` and, for a `U8`,
+`5.bit_not() == 250`. `not x` on an integer is rejected, since `not`
+takes a `Bool`.
 
 ```rig
 sub main()
   a: U8 = 5
   s: I32 = 0
   b: U128 = 0
-  print(a.not(), s.not(), b.not(), true.not())
+  print(a.bit_not(), s.bit_not(), b.bit_not(), not true)
 ```
 
 ```output
@@ -6226,7 +6254,7 @@ sub main()
 ```
 
 ```error
-`not` takes a Bool; for the bitwise complement write `x.not()`
+`not` takes a Bool; for the bitwise complement write `x.bit_not()`
 ```
 
 The other methods of an integer's bits take no arguments and work on
@@ -6536,7 +6564,7 @@ a float orders by its own `order`, written with `total_order`
 sub main()
   nan = Float.nan
   inf = Float.inf
-  print(nan < 1.0, 1.0 < nan, nan == nan, 2.5.min(nan), nan.max(-1.0), 7.5.clamp(0.0, 5.0))
+  print(nan < 1.0, 1.0 < nan, nan == nan, min(2.5, nan), max(nan, -1.0), clamp(7.5, 0.0, 5.0))
   print(nan.total_order(?inf), (-0.0).total_order(?0.0), 1.0.total_order(?1.0))
   xs = [2.0, nan, -0.0, -inf, 0.0, 1.5]
   !xs.sort_with(|a, b| a.total_order(?b) == .less)
@@ -6854,8 +6882,8 @@ hello
 GREETING = $embed("greeting.txt")
 
 fun first_line(s: Static) -> Static
-  for i, b in s
-    return s[0..i] if b == 10
+  for i in 0..s.len
+    return s[0..i] if s[i] == 10
   s
 
 sub main()
@@ -9184,7 +9212,7 @@ before `a` is read.
 
 ```rig reject
 fun grow(t: !String) -> String
-  !t.add("more")
+  !t.append("more")
   String("x")
 
 sub main()
@@ -9579,8 +9607,8 @@ field, a List, or a returned value, it is rejected.
 `match` guard, and the subject of a `match` or `for`. A header's
 temporaries end with the header, before the body runs; what the header
 binds lives through the body. So `if String(a, b).starts_with("x")`
-works, but `if text.cut(?String(a, b), "=") as kv` must bind the
-String first, because `kv` outlives the header. A value made there that
+works, but `if String(a, b).split_once("=") as before, after` must bind the
+String first, because `before` and `after` outlive the header. A value made there that
 `if … as`, `while … as`, `match`, or `for` binds is taken, as `<e`
 would take it: a call's result, or a branching value whose every
 branch is made there (`make() if c else <a`). An arm of `match make()`
@@ -9590,16 +9618,14 @@ path through one (`?(a if c else b).items`), would copy that name's
 value, so it is rejected: put the sigil on each branch, `?a if c else ?b`.
 
 ```rig
-use std.text
-
 sub main()
   print(String("  padded  ").trim() == "padded")
   n = String("abc").index_of("b") ?? -1
   if String("x", n).starts_with("x1")
     print("starts")
   kv_text = String("k=v")
-  if text.cut(?kv_text, "=") as kv
-    print(kv.before, kv.after)
+  if kv_text.split_once("=") as before, after
+    print(before, after)
 ```
 
 ```output
@@ -11012,7 +11038,7 @@ the map takes more keys while it lives, but is not reassigned.
 use std.shared
 
 sub main()
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   r = !m.ensure(1, String("ten"))
   _ = !m.put_if_absent(2, String("twenty"))
   print(m.len(), r)
@@ -11026,9 +11052,9 @@ sub main()
 use std.shared
 
 sub main()
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   r = !m.ensure(1, String("ten"))
-  m = shared.Map[Int, String].new()
+  m = *shared.Map[Int, String]()
   print(r)
 ```
 
@@ -11167,7 +11193,7 @@ default (`hits: Cell[Int] = Cell(0)`).
 | `!c.swap(v)` | store `v` and return the old value |
 | `(!c).compare_swap(old, new)` | store `new` if the value is `old`, at once; whether it did (a Cell of one word) |
 | `!c.add(n)`, `!c.sub(n)` | count, and return the new value (a `Cell[Int]`) |
-| `!c.push(x)`, `!c.pop()`, `!c.keep(n)`, `!c.clear()`, `c.len` | a `Cell[List[T]]`: its List's members |
+| `!c.push(x)`, `!c.pop()`, `!c.truncate(n)`, `!c.clear()`, `c.len` | a `Cell[List[T]]`: its List's members |
 | `c[i]`, `(!c)[i] = x`, `c.get(i)` | a `Cell[List[T]]` whose `T` copies: an element, bounds-checked, or `T?` |
 
 `T` is plain data ([§2](#kinds-of-value)), a value that copies and
@@ -11180,10 +11206,10 @@ String ([String](#string)), since every handle to the cell reaches it.
 
 A `Cell[List[T]]` answers its List's members as `set` does, each a marked
 call: `push` moves or clones an owning element in (`<x`, `+x`), `pop`
-hands the last one out as `T?`, `keep(n)` drops all but the first `n`, and
+hands the last one out as `T?`, `truncate(n)` drops all but the first `n`, and
 `clear` drops them all. No user code runs while the cell's List is in use:
 `clear` leaves the cell holding an empty List before it drops the
-elements, and `keep` pops each element before it drops it, so a `drop`
+elements, and `truncate` pops each element before it drops it, so a `drop`
 body that reaches back into the cell finds a valid List. For the same reason an element is a
 copy: `c[i]` and `c.get(i)` read one and `c[i] = x` writes one only
 when `T` copies, nothing makes a view of an element, and a field of one is
@@ -11264,7 +11290,7 @@ sub main()
 ```
 
 Every call that changes a Cell is marked: `set`, `swap`, `push`,
-`pop`, `keep`, `clear`, `c[i] = x` (written `(!c)[i] = x`), and a `Signal`'s `set`
+`pop`, `truncate`, `clear`, `c[i] = x` (written `(!c)[i] = x`), and a `Signal`'s `set`
 and `subscribe`. They take `!@`, so the self-sigil rule enforces
 the mark, and a read view (`?Cell[T]`, a `?@` method of an object
 holding one) cannot change a Cell. A marked call makes a write view of
@@ -11446,15 +11472,17 @@ owns one), and read views.
 | `v.get(i)` | a copy of the element as `T?` (a `T` that copies; otherwise read `v[i]` or view it, `?v[i]`) |
 | `v.contains(x)`, `v.index_of(x)` | whether some element equals `x`, and the index of the first that does, as `Int?`, `none` when no element is (`==`, a type's own `eq` included); `T: Eq`. std's, from the prelude ([STD, List](docs/STD.md#list)), as are `reverse` and the sorts, each of which an array and a slice have too |
 | `!v.pop()` | remove the last element, as `T?`; a handle is handed over to the caller |
-| `!v.keep(n)` | keep the first `n` elements and drop the rest, last first; `n == v.len` changes nothing, `n == 0` drops every element; panics unless `0 <= n <= v.len` |
-| `!v.resize(n, x)` | grow to `n` elements with copies of `x`, or shrink to `n` as `keep` does; `n == v.len` changes nothing; `x` must copy (below); panics when `n` is negative |
-| `!v.insert(i, x)` | put `x` at index `i`, moving the elements from `i` on up by one; `i` may be `v.len`; panics past it |
-| `!v.remove(i)` | remove the element at `i` and hand it over, moving the rest down by one; panics out of range |
+| `!v.shift()`, `!v.unshift(x)` | remove the first element, as `T?`, moving the rest down by one; and put `x` at the front, moving the elements up by one |
+| `!v.truncate(n)` | keep the first `n` elements and drop the rest, last first; `n == v.len` changes nothing, `n == 0` drops every element; panics unless `0 <= n <= v.len` |
+| `!v.resize(n, x)` | grow to `n` elements with copies of `x`, or shrink to `n` as `truncate` does; `n == v.len` changes nothing; `x` must copy (below); panics when `n` is negative |
+| `!v.insert_at(i, x)` | put `x` at index `i`, moving the elements from `i` on up by one; `i` may be `v.len`; panics past it |
+| `!v.remove_at(i)` | remove the element at `i` and hand it over, moving the rest down by one; panics out of range |
 | `!v.swap_remove_at(i)` | remove the element at `i` and hand it over, moving the last element into its place: one element moves, not the rest, and the order of what is left changes; panics out of range |
 | `!v.reverse()` | reverse the order of the elements in place |
 | `!v.sort()`, `!v.sort_by(key)`, `!v.sort_with(less)` | sort the elements in place, stably: by `<` (`T: Ord`), by the key `key(x)` gives (`K: Ord`), or by the comparator `less(a, b)`, true when `a` belongs before `b` |
+| `!v.retain(f)` | keep the elements `f`, a `?fun(?T) -> Bool`, is true for, in order, dropping each it rejects then |
 | `!v.clear()` | drop every element |
-| `!v.fit()` | give back the room past the elements, so the List's buffer holds exactly `v.len` of them (none when it is empty, and its inline room when they fit there); the elements, their order, and `v.len` are unchanged, and the List grows again as before. A large buffer is cut where it lies, a small one copied |
+| `!v.shrink_to_fit()` | give back the room past the elements, so the List's buffer holds exactly `v.len` of them (none when it is empty, and its inline room when they fit there); the elements, their order, and `v.len` are unchanged, and the List grows again as before. A large buffer is cut where it lies, a small one copied |
 | `!v.extend(s)` | append a copy of each element of `s`, a `[]T` (`?ys[a..b]`, an array, or a List), in one copy, growing once; `T` copies and holds no view (below), and `s` may not view `v`, which is unusable meanwhile |
 | `!v.extend_from_bytes(s)` | append the records the bytes of `s`, a `?String` (or a `Static`), hold, in one copy, growing once; `T` is a type whose every bit pattern is a value, or with `Bool`s and enums when `s` is written `$embed(path)` (below); panics unless `s.len` is a whole number of `$size(T)` |
 
@@ -11500,9 +11528,9 @@ sub main()
 [1, 2, 3, 4] [5.5, 6.5] [2, 3]
 ```
 
-`keep`'s count is the length that remains, as `!t.push(v, keep: k)` keeps
+`truncate`'s count is the length that remains, as `!t.push(v, keep: k)` keeps
 the first `k` bytes of `v` ([String](#string)): a rewind saves
-`mark = v.len` and later calls `!v.keep(mark)`.
+`mark = v.len` and later calls `!v.truncate(mark)`.
 
 ```rig
 obj Step
@@ -11517,12 +11545,12 @@ sub main()
   mark = steps.len
   !steps.push(Step(name: String("read")))
   !steps.push(Step(name: String("parse")))
-  !steps.keep(mark)
+  !steps.truncate(mark)
   print(steps.len, steps[0].name)
   nums: List[Int] = List()
   for i in 1..8
     !nums.push(i)
-  !nums.keep(2)
+  !nums.truncate(2)
   print(nums)
 ```
 
@@ -11663,7 +11691,7 @@ sub main()
 data or a read view, each copy limiting what the view limits. A call that
 is handed one owner never makes several: a List of Strings, Lists,
 boxes, handles, or objects that own one is grown by a loop whose `+x`
-makes each element, and shrunk with `keep`. `n` is evaluated first,
+makes each element, and shrunk with `truncate`. `n` is evaluated first,
 then `x`, once, even when nothing is added.
 
 ```rig
@@ -11739,9 +11767,9 @@ sub main()
 sub main()
   v: List[?String] = List()
   !v.push("b")
-  !v.insert(0, "a")
-  !v.insert(v.len, "c")
-  gone = !v.remove(1)
+  !v.insert_at(0, "a")
+  !v.insert_at(v.len, "c")
+  gone = !v.remove_at(1)
   print(gone, v)
 ```
 
@@ -11881,7 +11909,7 @@ type mismatch: expected `Slot[8]`, got `Int`
 ```
 
 A table grows only by `push` and `grow` and never shrinks: it has no
-`pop`, `clear`, or `keep`, and no clone (`+t`). An id read from data
+`pop`, `clear`, or `truncate`, and no clone (`+t`). An id read from data
 enters with `of`, its one test.
 
 `!t.grow(k)` readies slots that are read by slot before they are
@@ -12081,7 +12109,7 @@ sub main()
 
 ### String
 
-`String` is owned, growable text: bytes on the heap, UTF-8 by convention,
+`String` is owned, growable text: UTF-8 bytes on the heap,
 released when the String is dropped. It is an owning value, so a bare
 name moves nothing: `<t` moves it and `+t` copies its bytes into a new
 String. A `?String` is the view of text; a String is where text is built.
@@ -12090,18 +12118,18 @@ String. A `?String` is the view of text; a String is where text is built.
 |---|---|
 | `String()` | an empty String; nothing is allocated until text is added |
 | `String(a, b, ...)` | a String holding each value as `print` writes it ([§17](#17-printing-and-stopping)), with no separators |
-| `!t.add(a, b, ...)` | append each value the same way; a `U8` is written as a number |
-| `!t.push(b)` | append one byte `b`, a `U8`, given by position |
-| `!t.push[T, e](v)` | append the `$size(T)` bytes of the integer `v`, a `T`, in byte order `e` (`.little` or `.big`), in one write; a one-byte `T` takes no `e`, and `push[U8](b)` is `push(b)` |
-| `!t.push(v, keep: k)`, `!t.push[T, e](w, keep: k)` | append the first `k` bytes of `v`, a `Simd[U8, n]`, or of the integer `w` in byte order `e`; `0 <= k <= size of v`, else it panics (a constant `k` out of range is an error); with no `keep:`, `push[T, e]` keeps every byte |
+| `!t.append(a, b, ...)` | append each value the same way; a `U8` is written as a number |
+| `String.from_utf8(b)` | a new String of a copy of the bytes `b`, a `[]U8`, or the error `TextError.utf8` when they are not UTF-8 |
+| `!t.push[T, e](v)` | in `raw`: append the `$size(T)` bytes of the integer `v`, a `T`, in byte order `e` (`.little` or `.big`), in one write; a one-byte `T` takes no `e` |
+| `!t.push(v, keep: k)`, `!t.push[T, e](w, keep: k)` | in `raw`: append the first `k` bytes of `v`, a `Simd[U8, n]`, or of the integer `w` in byte order `e`; `0 <= k <= size of v`, else it panics (a constant `k` out of range is an error); with no `keep:`, `push[T, e]` keeps every byte |
 | `!t.reserve(n)` | make room for `n` more bytes, so the next `n` bytes of `push` allocate nothing; the length is unchanged |
+| `!t.truncate(n)` | keep the first `n` bytes; panics unless `0 <= n <= t.len` and byte `n` starts a char |
 | `!t.clear()` | empty it |
 | `t.len` | its length in bytes, read-only |
 | `?t[a..b]`, `?t[a..]`, `?t[..]` | a `?String` viewing its bytes from `a` up to `b`, bounds-checked like any slice ([§2](#slices)) |
 | `?t`, with or without a `?String` or `(?String)?` expected | `?t[..]`; a bare `t` argument too ([§7](#views)) |
 | a view `p: ?String` (a name, or a call's result) | a `?String`: `p[a..b]` is a view of its bytes, with no further `?` |
 | a write view `w: !String` (also of a `*String` or a `^String`) | `?w[a..b]`, which views `w`, as a slice of the String itself does: `w` may add to the String or replace it |
-| `for b in t`, `for b in ?t` | its bytes, as `U8`s |
 | `?b[a..b]`, `?b` of a `^String` | the same, through the box |
 | `+t`, `+s` of a `?String` | a new String holding the same bytes |
 | `t == u`, `t == s` | compares its bytes with a String's or a `?String`'s; a boxed String too |
@@ -12110,7 +12138,7 @@ Each value is written as `print` writes it at the top level: a `?String`
 or a String as its text, a number as `print` shows it, an object, enum,
 optional, array, or List as `print` writes it, with the `?String` values inside
 it quoted. Rig has no `+` on text: text is built with `String(...)`,
-`!t.add(...)`, and a template where a String goes
+`!t.append(...)`, and a template where a String goes
 (`` u.name = `{first} {last}` ``, [Templates](#templates)), and every
 change to a String is written with `!`.
 
@@ -12121,12 +12149,12 @@ obj Point
 
 sub main()
   t = String("n=", 42, " p=", Point(x: 1, y: 2.5))
-  !t.add(" ok=", true, " ", ["a", "b"])
+  !t.append(" ok=", true, " ", ["a", "b"])
   print(t)
   print(t.len, t == "n=42", t[..4])
   u = +t
   !u.clear()
-  !u.add("fresh")
+  !u.append("fresh")
   print(u, u.len)
 ```
 
@@ -12136,7 +12164,12 @@ n=42 p=Point(x: 1, y: 2.5) ok=true ["a", "b"]
 fresh 5
 ```
 
-`push[T, e]` is the writing side of `bytes.read[T, e](at)` ([Bytes](#bytes)):
+Each `push` writes bytes, not text, so it is written in `raw`
+([Strings](#strings)), by code that keeps the String UTF-8 itself, as
+an encoder of ASCII does; outside `raw` every `push` on a String is
+rejected (`utf8.push`), and bytes go in a `List[U8]`, which
+`String.from_utf8` makes text of. `push[T, e]` is the writing side of
+`bytes.read[T, e](at)` ([Bytes](#bytes)):
 `T` is an integer type (or a type parameter every instance gives one),
 `e` a compile-time `Endian`, and a multi-byte `T` without `e` is an
 error. `reserve(n)` is amortized: it grows the buffer at least
@@ -12159,9 +12192,10 @@ sub main()
   v: ?String = ?src
   block = v.read[Simd[U8, 16]](0)
   t = String()
-  !t.push(block, keep: 5)
-  !t.push[U32, .big](0x2d2d2d2d, keep: 2)
-  !t.push(block, keep: 0)
+  raw
+    !t.push(block, keep: 5)
+    !t.push[U32, .big](0x2d2d2d2d, keep: 2)
+    !t.push(block, keep: 0)
   print(t, t.len)
 ```
 
@@ -12187,9 +12221,10 @@ sub main()
 sub main()
   t = String()
   !t.reserve(16)
-  !t.push[U16, .big](0x4869)
-  !t.push[U8](33)
-  !t.push[U32, .little](0x2e2e2e2e)
+  raw
+    !t.push[U16, .big](0x4869)
+    !t.append("!")
+    !t.push[U32, .little](0x2e2e2e2e)
   v: ?String = ?t
   print(t, t.len, v.read[U16, .big](0), v.read[U32, .little](3))
 ```
@@ -12222,7 +12257,7 @@ every value holding it, is past, the String is free again; a List holding
 one is in use until its last use, since dropping it reads no `?String`
 ([§7](#how-long-a-view-lasts)).
 
-`String(...)` and `!t.add(...)` only read their arguments, as `print`
+`String(...)` and `!t.append(...)` only read their arguments, as `print`
 does: a place is read where it is when the call runs, after its later
 arguments, and a value made there is a temporary its statement drops
 ([§7](#temporaries)). A `?String` viewing a temporary String, as in
@@ -12248,7 +12283,7 @@ sub main()
   !names.push(w)
   print(w, e, names)
   <names
-  !t.add("!")
+  !t.append("!")
   print(t)
 ```
 
@@ -12268,7 +12303,7 @@ fun local() -> ?String
 sub main()
   t = String("hello world")
   w = first_word(?t)
-  !t.add("!")
+  !t.append("!")
   print(w, local())
 ```
 
@@ -12305,7 +12340,7 @@ sub main()
   views: List[?String] = List()
   !views.push(?t[..1])
   print(owned, views)
-  !t.add("!")
+  !t.append("!")
   print(t)
 ```
 
@@ -13862,16 +13897,16 @@ the set `f` declares ([Declared sets and fields](#declared-sets-and-fields)):
 `-> T!E` gives `err` the type `E`, and a `match` that names every
 member of `E` needs no `_`. A function declared `-> T!` may fail with
 any error, so `err` then has the type `error` ([Any error](#any-error)),
-and a `match` on it ends with a `_` arm. `err` is compared with
-error-set members (`err == E.name`), matched by them (`E.name =>`),
+and a `match` on it ends with a `_` arm. `err` is tested for a
+member (`err matches E.name`), matched by them (`E.name =>`),
 printed, and returned from a fallible function. It is the handler's own: `<err` or `return
 err` moves it on, and `+err` clones it. The handler may be a block.
 
 An error is its set's member: a failure with `Net.timeout` is not
-`Disk.timeout`, so `err == Disk.timeout` is false for it and a
+`Disk.timeout`, so `err matches Disk.timeout` is false for it and a
 `Disk.timeout =>` arm does not match it. A set of another module is
 named through the module: `io.IoError.eof`, also as a pattern. A bare
-`.name` compared or matched with `err` is the member of the one error
+`.name` tested or matched with `err` is the member of the one error
 set that may mean it: the module's own sets, private ones included, and
 the `pub` sets of the modules it reaches through its imports; another
 module's private set never counts. It is rejected when no such set has
@@ -13938,7 +13973,7 @@ fun describe(n: Int) -> ?String
 sub main()
   print(describe(1), describe(2), describe(3), describe(4))
   x = fetch(2) catch |err|
-    print(err, err == Net.timeout, err == Disk.timeout)
+    print(err, err matches Net.timeout, err matches Disk.timeout)
     0
   print(x)
 ```
@@ -13960,7 +13995,7 @@ fun fetch() -> Int!
   return Disk.timeout
 
 sub main()
-  n = fetch() catch |err| (1 if err == .timeout else 2)
+  n = fetch() catch |err| (1 if err matches .timeout else 2)
   print(n)
 ```
 
@@ -14085,9 +14120,11 @@ and `error` is inside none. No conversion runs at `!`; a union is how a
 function takes in several callees' sets. A function that fails with `A`
 is passed where a `?fun(...) -> T!L` goes when `L` holds `A`. An error
 of `A` goes where an `L` or `error` goes, and is viewed where a view of
-one goes: a member without fields as itself, a constant, and one with
-fields once a binding holds it as the union (`k: L = A.x(n: 1)`, then
-`?k`). Waiting for
+one goes: a member without fields as itself, a constant; an error a
+binding holds, of a set with fields, as itself where a view of `error`
+or of a union with fields goes; and a member with fields made there
+once a binding holds it as the union (`k: L = A.x(n: 1)`, then `?k`).
+Waiting for
 a task also fails with `task.Error`, so a task's set, and the set of an
 actor's method called through a handle, holds it (`time.sleep` and
 `task.check` declare `!task.Error`).
@@ -14102,14 +14139,38 @@ it, or passes it on (`return err`), and it drops when the handler ends.
 A `catch` that binds no name drops it before its handler runs. A
 pattern names a member with its set, `E.name(fields)`, or alone,
 `.name(fields)`, where one set the subject may be has it; `E.name`
-without parentheses, a pattern or `e == E.name`, tests the member and
-compares no fields. An error prints as `E.name(field: value, ...)`; a
+without parentheses, a pattern or `e matches E.name`, tests the member
+and compares no fields. `==` compares two errors, fields and all, and
+`e == E.name` is rejected, its fix `e matches E.name` (`!=`, `not e
+matches E.name`), since it read as a test of the member that compared
+fields. An error prints as `E.name(field: value, ...)`; a
 set named `Error` that a module other than the program's root declares
 has the module's name before it, `file.Error.not_found`. `main` or a
 `test` that fails with one shows it so. A task, a set's
 waits, `task.all`, `par`, `task.isolate`, `task.supervise`,
 `time.within`, and an actor's method hand a failure's fields to whoever
-waits.
+waits. The fields are kept apart from the result, made only as a
+function fails: a `T!E` is as large as a `T!` whose set has none, and
+the error a handler holds is two words, its member and where its fields
+are. So an error of a set with fields owns them, and moves, as `error`
+and a union with fields do, whatever its fields' types; `+e` clones it.
+
+A set declared `open error E` may gain members, and its members fields,
+in a later version without breaking the programs that use it, as
+std's sets do (`file.Error`, `json.Error`). A `match` on one, or on a
+union that joins one, ends with `_` (an arm `g: E =>` covers all of
+`E`), and a pattern binds an open member's fields by name only,
+`.not_found(:path)`, never by place, so a field added later breaks no
+pattern. A field added to an open set's member later has a default, and
+the member is built naming its fields, `file.Error.not_found(path:
+root)`, never by position, so building it breaks no program either: a
+defaulted field is left out, and a one-field member built by position,
+`file.Error.not_found(root)`, is fixed by naming the field. A member
+with fields written bare, `file.Error.not_found`, is rejected with the
+fields it needs named. A
+`match` whose value goes nowhere is fixed with `_ => pass`,
+which none of today's members reach; elsewhere the fix is a suggestion,
+since the writer chooses the value.
 
 ```rig
 error GlobError
@@ -14299,6 +14360,50 @@ sub main()
 
 ```error
 use of `err` after move
+```
+
+```rig
+open error Net
+  timeout
+  refused(address: String)
+
+fun connect(n: Int) -> Int!Net
+  return Net.timeout if n == 1
+  return Net.refused(address: String("x:80")) if n == 2
+  n
+
+sub main()
+  for n in [1, 2, 3]
+    v = connect(n) catch |e|
+      print(e matches .timeout)
+      match e
+        .refused(:address) => print("refused", address)
+        _ => pass
+      0
+    print(v)
+```
+
+```output
+true
+0
+false
+refused x:80
+0
+3
+```
+
+```rig reject
+open error Net
+  refused(address: String)
+
+fun why(e: Net) -> Int
+  match e
+    .refused(a) => a.len
+    _ => 0
+```
+
+```error
+`refused` is a member of an open error set, which may gain fields: bind its field by name, `.refused(address: a)`
 ```
 
 ### Generic sets
@@ -14874,16 +14979,15 @@ A Zig-backed function may fail, returning `T!` or declared
 ([§3](#error-sets)): it fails only with their errors, since its Zig
 function's type must name the errors it returns, each one of those
 sets' members. Its failures are errors like any other
-([§13](#13-errors)), named through the module:
+([§13](#13-errors)), named through their set; `Int.parse`, in the
+prelude, calls one:
 
 ```rig
-use std.text
-
 sub main()
-  n = text.parse_int("12x") catch |err|
-    print(err, err == text.ParseError.invalid)
+  n = Int.parse("12x") catch |err|
+    print(err, err matches ParseError.invalid)
     0
-  print(n + text.parse_int("-30")!)
+  print(n + Int.parse("-30")!)
 ```
 
 ```output

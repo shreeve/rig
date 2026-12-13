@@ -50,16 +50,15 @@ test "reduce fallible", '''
 '''
   # A closure that can fail makes `reduce` fallible: the first failure
   # ends it, and the running value the closure took is dropped.
-  use std.text
 
   fun total(words: []?String, calls: *Cell[Int]) -> Int!
     words.reduce(0, |+calls, sum, w|
       !calls.add(1)
-      sum + text.parse_int(w)!
+      sum + Int.parse(w)!
     )!
 
   fun joined(words: []?String) -> String!
-    words.reduce(String(), |s, w| String(s, text.parse_int(w)!))!
+    words.reduce(String(), |s, w| String(s, Int.parse(w)!))!
 
   calls = *Cell(0)
   print(total(["1", "2", "3"], +calls)!)

@@ -211,13 +211,13 @@ test "review-step1-round2-q06 made loop rng", '''
 
 
   for r in [random.Random.new(1), random.Random.new(2)]
-    print((!r).next() % 10)
+    print((!r).u64() % 10)
   a = [random.Random.new(1), random.Random.new(2)]
   for r in !a
-    print((!r).next() % 10)
+    print((!r).u64() % 10)
   for r in a
     print(r)
-  print((!a[0]).next() % 10)
+  print((!a[0]).u64() % 10)
   !a.swap(0, 1)
   print(a)
 
@@ -286,7 +286,7 @@ fail "review-step1-round2-q70 rng slices", "`s[0]` is a unique `random.Random`, 
 
   sub adv(w: ![]random.Random)
     for r in !w
-      print((!r).next() % 100)
+      print((!r).u64() % 100)
     x = w[0]
     print(x)
 
@@ -305,9 +305,9 @@ test "review-step1-round2-q71 rng slices ok", '''
 '''
   sub adv(w: ![]random.Random)
     for r in !w
-      print((!r).next() % 100)
+      print((!r).u64() % 100)
     w[0] = random.Random.new(7)
-    print((!w[0]).next() % 100)
+    print((!w[0]).u64() % 100)
 
   fun peek(s: []random.Random) -> Int
     n = 0
@@ -1581,7 +1581,7 @@ fail "review-step2-p1-h1", "cannot change `a` while `self`'s read of it is still
 fail "review-step2-p1-h15", "cannot change `a` while an earlier argument's read of it is still in use"
   fun grow(t: !String) -> Int
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     1
 
   a = String("a")
@@ -1590,7 +1590,7 @@ fail "review-step2-p1-h15", "cannot change `a` while an earlier argument's read 
 fail "review-step2-p1-h16", "cannot change `a` while a read view of it is still in use"
   fun grow(t: !String) -> Int
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     1
 
   fun two(x: ?String, n: Int) -> Int
@@ -1643,7 +1643,7 @@ fail "review-step2-p1-h8", "cannot change `a` while a read view of it is still i
 fail "review-step2-p1-h9", "cannot change `a` while the left operand's read of it is still in use"
   fun grow(t: !String) -> String
     for _ in 0..100
-      !t.add("abcdefgh")
+      !t.append("abcdefgh")
     String("x")
 
   a = String("a")
@@ -1934,7 +1934,7 @@ test "review-step3-b03 generic infer view", '''
   t = String("q")
   k = keep(?t)
   print(k)
-  !t.add("z")
+  !t.append("z")
 
 fail "review-step3-b04 copy arg view", "cannot use `p` while a write view of it is still in use"
   obj P
@@ -2039,16 +2039,17 @@ test "review-step3-f03 text forms", '''
   101
   102
 '''
-  bt = ^String("ab")
-  for b in bt
-    print(b)
-  h = *String("cd")
-  for b in h
-    print(b)
-  o: String? = String("ef")
-  if o as s
-    for b in s
+  raw
+    bt = ^String("ab")
+    for b in bt
       print(b)
+    h = *String("cd")
+    for b in h
+      print(b)
+    o: String? = String("ef")
+    if o as s
+      for b in s
+        print(b)
 
 fail "review-step3-k01 closure view move", "an owned closure cannot capture a view of `k`: it can be stored anywhere, so it could outlive `k`; capture an owned value, or use a stack closure (`|...|`)"
   fun twice(f: ?fun(Int) -> Int, x: Int) -> Int
@@ -2096,7 +2097,7 @@ fail "review-step3-k04 text view then write", "cannot change `t` while a read vi
     s.len + n
 
   fun grow(t: !String) -> Int
-    !t.add("0123456789012345678901234567890123456789")
+    !t.append("0123456789012345678901234567890123456789")
     0
 
   t = String("abc")

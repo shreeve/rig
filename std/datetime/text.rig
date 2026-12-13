@@ -9,7 +9,7 @@
 # a sign and six; then the month and the day of two digits each, all
 # joined by `-` or none at all (Jiff's `parse_date_spec`,
 # `fmt/temporal/parser.rs:524`).
-fun date_text(s: ?String, at: Int) -> (Int, Date)!
+fun date_text(s: ?String, at: Int) -> (Int, Date)!Error
   i, year = year_text(s, at)!
   extended = i < s.len and s[i] == '-'
   i = date_separator(s, i, extended)!
@@ -22,7 +22,7 @@ fun date_text(s: ?String, at: Int) -> (Int, Date)!
   return i + 2, out
 
 # The year at `at`, and where it ends (`parse_year`, `parser.rs:693`).
-fun year_text(s: ?String, at: Int) -> (Int, Int)!
+fun year_text(s: ?String, at: Int) -> (Int, Int)!Error
   if at < s.len and (s[at] == '+' or s[at] == '-')
     v = digits_value(s, at + 1, 6)!
     if v == 0 and s[at] == '-'
@@ -34,7 +34,7 @@ fun year_text(s: ?String, at: Int) -> (Int, Int)!
 
 # Past the `-` between a date's parts when `extended`, else where it is
 # (`parse_date_separator`, `parser.rs:858`).
-fun date_separator(s: ?String, at: Int, extended: Bool) -> Int!
+fun date_separator(s: ?String, at: Int, extended: Bool) -> Int!Error
   if not extended
     if at < s.len and s[at] == '-'
       return Error.invalid
@@ -47,7 +47,7 @@ fun date_separator(s: ?String, at: Int, extended: Bool) -> Int!
 # are joined by `:`: the hour, then the minute and the second, each of
 # two digits, and a fraction of one to nine digits after `.` or `,`.
 # A second of 60 is read as 59 (`parse_time_spec`, `parser.rs:560`).
-fun time_text(s: ?String, at: Int) -> (Int, Time, Bool)!
+fun time_text(s: ?String, at: Int) -> (Int, Time, Bool)!Error
   hour = two_digits(s, at)!
   if hour > 23
     return Error.invalid
@@ -85,7 +85,7 @@ fun time_separator(s: ?String, at: Int, extended: Bool) -> (Int, Bool)
 # The fraction of a second from `at`, one to nine digits, as
 # nanoseconds, and where it ends (`parse_temporal_fraction`,
 # `fmt/util.rs:727`).
-fun fraction_text(s: ?String, at: Int) -> (Int, Int)!
+fun fraction_text(s: ?String, at: Int) -> (Int, Int)!Error
   i = at
   v = 0
   while i < s.len and i - at < 9 and is_digit(s[i])
@@ -126,7 +126,7 @@ fun year_month(s: ?String) -> Bool
 # second. At most 25:59:59, and with no seconds after the minutes when
 # not `subminute`, as in a zone in brackets (Jiff's `offset::Parser`,
 # `fmt/offset.rs:422` to `:658`).
-fun offset_text(s: ?String, at: Int, subminute: Bool) -> (Int, Int)!
+fun offset_text(s: ?String, at: Int, subminute: Bool) -> (Int, Int)!Error
   if at >= s.len
     return Error.invalid
   if subminute and (s[at] == 'Z' or s[at] == 'z')
@@ -174,7 +174,7 @@ fun offset_text(s: ?String, at: Int, subminute: Bool) -> (Int, Int)!
 # `!` that marks it critical or not. Each is checked as written and none
 # is used; a critical `[!key=value]` fails, since none is understood
 # (Jiff's `rfc9557::Parser`, `fmt/rfc9557.rs:238`).
-fun annotations_text(s: ?String, at: Int) -> Int!
+fun annotations_text(s: ?String, at: Int) -> Int!Error
   i = zone_annotation(s, at)!
   while i < s.len and s[i] == '['
     i = key_annotation(s, i)!
@@ -183,7 +183,7 @@ fun annotations_text(s: ?String, at: Int) -> Int!
 # Past a zone in brackets at `at`, `[America/Denver]` or `[-07:00]`; `at`
 # when there is none, or the brackets hold a key and a value
 # (`parse_time_zone_annotation`, `rfc9557.rs:261`).
-fun zone_annotation(s: ?String, at: Int) -> Int!
+fun zone_annotation(s: ?String, at: Int) -> Int!Error
   if at >= s.len or s[at] != '['
     return at
   i = at + 1
@@ -201,7 +201,7 @@ fun zone_annotation(s: ?String, at: Int) -> Int!
 
 # Past one part of a zone's name at `at`: a letter, `.`, or `_`, then
 # any of those, a digit, `+`, or `-`.
-fun zone_component(s: ?String, at: Int) -> Int!
+fun zone_component(s: ?String, at: Int) -> Int!Error
   if at >= s.len or not (is_alpha(s[at]) or s[at] == '.' or s[at] == '_')
     return Error.invalid
   i = at + 1
@@ -212,7 +212,7 @@ fun zone_component(s: ?String, at: Int) -> Int!
 # Past `[key=value]` at `at`, its key a lowercase letter or `_`, then
 # any of those, a digit, or `-`; its value letters and digits, in parts
 # joined by `-` (`parse_annotation`, `rfc9557.rs:331`).
-fun key_annotation(s: ?String, at: Int) -> Int!
+fun key_annotation(s: ?String, at: Int) -> Int!Error
   i = at + 1
   critical = i < s.len and s[i] == '!'
   if critical
@@ -232,7 +232,7 @@ fun key_annotation(s: ?String, at: Int) -> Int!
     return Error.invalid
   i
 
-fun value_component(s: ?String, at: Int) -> Int!
+fun value_component(s: ?String, at: Int) -> Int!Error
   i = at
   while i < s.len and (is_alpha(s[i]) or is_digit(s[i]))
     i += 1
@@ -240,7 +240,7 @@ fun value_component(s: ?String, at: Int) -> Int!
     return Error.invalid
   i
 
-fun close_bracket(s: ?String, at: Int) -> Int!
+fun close_bracket(s: ?String, at: Int) -> Int!Error
   if at >= s.len or s[at] != ']'
     return Error.invalid
   at + 1
@@ -252,11 +252,11 @@ fun is_lower(b: U8) -> Bool
   b >= 'a' and b <= 'z'
 
 # The two digits at `at` as a number.
-fun two_digits(s: ?String, at: Int) -> Int!
+fun two_digits(s: ?String, at: Int) -> Int!Error
   digits_value(s, at, 2)!
 
 # The `n` digits at `at` as a number; fails unless all `n` are digits.
-fun digits_value(s: ?String, at: Int, n: Int) -> Int!
+fun digits_value(s: ?String, at: Int, n: Int) -> Int!Error
   if at + n > s.len
     return Error.invalid
   v = 0

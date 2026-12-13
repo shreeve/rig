@@ -96,13 +96,13 @@ string literal is one.
 ```rig
 fun shout(s: ?String) -> String
   out = String()
-  for b in s
-    !out.push(b.ascii_upper())
+  for c in s.chars()
+    !out.append(c.ascii_upper())
   out
 
 sub main()
   name = String("ada")
-  !name.add(" lovelace", 1815)
+  !name.append(" lovelace", 1815)
   loud = shout(name)
   tag = "x"
   print(name, loud, tag)
@@ -116,9 +116,9 @@ n=42 ok=true 12
 ```
 
 `String(a, b, ...)` builds a String from any values, written as `print`
-writes them, with no separators. `!name.add(...)` appends the same way,
-and the `!` marks the change, as it does everywhere. `!out.push(b)`
-appends one byte. `shout` takes a `?String`, so it reads `name` without
+writes them, with no separators. `!name.append(...)` appends the same way,
+and the `!` marks the change, as it does everywhere. `for c in s.chars()`
+walks the text a char at a time. `shout` takes a `?String`, so it reads `name` without
 copying it, and a literal or a `String` both fit. It returns a `String`
 because it built text of its own, and the owner of the result frees it.
 
@@ -132,7 +132,7 @@ sub main()
 ```
 
 ```error
-Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`
+Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`
 ```
 
 A `+` that allocates reads like arithmetic and hides a cost, which
@@ -222,7 +222,7 @@ view lives:
 sub main()
   name = String("Ada")
   first = ?name[..1]
-  !name.add(" Lovelace")
+  !name.append(" Lovelace")
   print(first)
 ```
 
@@ -254,13 +254,12 @@ Where text is only read, declare `?String`, which takes a `Static` too.
 ## Bytes are the default
 
 Every operation on text counts bytes unless its name says otherwise:
-`s.len`, `s[i]` (a `U8`), `s[a..b]`, and `for b in s`. They cost a
-bounds check and nothing more, and a byte is the one unit that always
-means what it says, since a `?String` does not promise valid UTF-8.
-Parsers, protocols, and file formats work in bytes.
-
-The price is that a byte slice can cut through a character. Here is a
-preview of a post, cut at three bytes:
+`s.len`, `s[i]` (a `U8`), and `s[a..b]`. A byte is the one unit that
+always means what it says, and parsers, protocols, and file formats
+work in bytes. Text is UTF-8, so a slice whose start or end falls
+inside a rune would cut it in two: that panics, "slice of text at byte
+3, inside a rune", in every build. Here is a preview of a post, cut at
+three bytes:
 
 ```rig
 use std.text
@@ -268,21 +267,18 @@ use std.utf8
 
 sub main()
   post = "na\u{ef}ve caf\u{e9}"
-  cut = post[..3]
-  print(post.len, cut.len, utf8.is_valid(cut))
   safe = post[..text.char_boundary(post, 3)]
-  print(safe, safe.len, utf8.is_valid(safe))
+  print(post.len, safe, safe.len, utf8.is_valid(safe))
   print(text.first_chars(post, 3), post.char_count())
 ```
 
 ```output
-12 3 false
-na 2 true
+12 na 2 true
 naï 10
 ```
 
-The `ï` takes two bytes, and `post[..3]` kept one of them, so `cut` is
-not valid UTF-8. `text.char_boundary(post, 3)` moves back to the start
+The `ï` takes two bytes, bytes 2 and 3, so `post[..3]` would end inside
+it and panic. `text.char_boundary(post, 3)` moves back to the start
 of the char that byte 3 is inside, here 2, so `safe` ends cleanly.
 `text.first_chars(post, 3)` takes three chars, not bytes. Use
 `char_boundary` to cut at a byte limit, such as a 4,096-byte column,
@@ -362,9 +358,10 @@ sub main()
   for r in s.runes()
     print(r, utf8.len(r))
   d = utf8.rune_at(s, 1)
-  print(d.rune, d.size, utf8.rune_at(s, 1 + d.size).size)
-  bad = "a\xffb"
-  print(utf8.is_valid(s), utf8.is_valid(bad), utf8.rune_count(bad), utf8.rune_at(bad, 1).rune)
+  print(d.rune, d.len, utf8.rune_at(s, 1 + d.len).len)
+  raw
+    bad = "a\xffb"
+    print(utf8.is_valid(s), utf8.is_valid(bad), utf8.rune_count(bad), utf8.rune_at(bad, 1).rune)
 ```
 
 ```output
@@ -380,7 +377,8 @@ a `Decoded`, which holds the `rune` and the `size` in bytes it took.
 Add the size to `i` to step to the next one. Invalid input never stops
 a reader: the stray `\xff` reads as U+FFFD (65533), one byte wide, so a
 loop moves past it. `utf8.is_valid` asks whether the text is well
-formed.
+formed. Text in Rig is UTF-8, and only a `raw` block may write bytes
+that are not, as `bad` does here to show what a reader does with them.
 
 Facts about one rune live in `std.unicode`:
 
@@ -442,17 +440,18 @@ that is not part of a word into a space, and splits on white space:
 ```rig
 fun fold(s: ?String) -> String
   out = String()
-  for b in s
+  for c in s.chars()
+    b = c[0]
     if b.is_ascii_alpha() or b == 0x27 or b >= 0x80
-      !out.push(b.ascii_lower())
+      !out.append(c)
     else
-      !out.push(0x20)
-  out
+      !out.append(" ")
+  out.ascii_lower()
 
 sub main()
   line = "The cat sat. The CAT, the Dog; don't stop, the cat!"
   low = fold(line)
-  seen = Map[?String, Int].new()
+  seen = Map[?String, Int]()
   for w in ?low.words()
     n = !seen.ensure(w, 0)
     n += 1
@@ -469,9 +468,10 @@ don't 1
 stop 1
 ```
 
-`fold` keeps ASCII letters, the apostrophe, and every byte of 128 or
-more (so words in other scripts stay whole), lowercases the ASCII
-letters, and replaces the rest with a space. `low.words()` yields
+`fold` keeps ASCII letters, the apostrophe, and every char that is not
+ASCII (its first byte is 128 or more, so words in other scripts stay
+whole), replaces the rest with a space, and lowercases the ASCII
+letters. `low.words()` yields
 each nonempty run between spaces, as views into `low`. `ensure(w, 0)`
 puts a zero under an unseen word and makes a write view of the count, so one line
 counts every word. The map holds views, which is why `low` must outlive
@@ -484,12 +484,13 @@ ask whether one contains the other:
 ```rig
 fun fold(s: ?String) -> String
   out = String()
-  for b in s
+  for c in s.chars()
+    b = c[0]
     if b.is_ascii_alpha() or b == 0x27 or b >= 0x80
-      !out.push(b.ascii_lower())
+      !out.append(c)
     else
-      !out.push(0x20)
-  out
+      !out.append(" ")
+  out.ascii_lower()
 
 fun has_word(hay: ?String, needle: ?String) -> Bool
   fold(hay).contains(fold(needle))
@@ -508,7 +509,7 @@ byte table cannot know that `É` and `é` are one letter in two cases.
 That needs Unicode's case data, which Rig does not ship.
 
 Other finders are the same shape. `s.index_of(x)` and `s.last_index_of(x)`
-return an `Int?`, `text.cut` splits around the first separator, and the
+return an `Int?`, `s.split_once(sep)` splits around the first separator, and the
 other methods of text, with no `use`, do the rest: `s.split(sep)` and `s.lines()` walk
 the parts, and `s.trim()` takes ASCII white space off both ends.
 
@@ -526,13 +527,13 @@ use std.text
 fun pad_bytes(name: ?String, cols: Int) -> String
   out = String(name)
   for 0..(cols - name.len)
-    !out.push(0x20)
+    !out.append(" ")
   out
 
 fun pad(name: ?String, cols: Int) -> String
   out = String(name)
   for 0..(cols - text.width(name))
-    !out.push(0x20)
+    !out.append(" ")
   out
 
 sub main()
@@ -700,7 +701,7 @@ sub main()
 - [The standard library: a tool in an afternoon](06-stdlib.md) builds a command-line tool from `std.os`, `std.file`,
   `std.json`, and `std.net`, using the text words from this chapter.
 - [Errors and optionals](03-errors.md) covers `Int?` and `Int!`, which
-  `s.index_of(x)` and `text.parse_int` return.
+  `s.index_of(x)` and `Int.parse` return.
 - [design/text.md](../design/text.md) is the design: the names, why
   text is built this way, and how other languages compare.
 - [STD.md](../STD.md#stdtext) lists every `std.text` function, and

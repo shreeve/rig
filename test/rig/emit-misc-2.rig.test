@@ -106,7 +106,7 @@ test "named args source order", release: true, '''
 
   fun grow(t: !String) -> Int
     for _ in 0..200
-      !t.add("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+      !t.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
     1
 
   fun fill(v: !List[Int]) -> Int
@@ -1031,7 +1031,7 @@ test "text add reads cell after later args", release: true, '''
   Cell(value: [])0
   Cell(value: [0, 1, 2]) 3
 '''
-  # `!t.add(...)` reads every place that owns storage when it is called,
+  # `!t.append(...)` reads every place that owns storage when it is called,
   # after its later arguments ran, as `print` does: here a later argument
   # replaces the Cell's List, which frees the old buffer.
   fun reset(c: !Cell[List[Int]]) -> Int
@@ -1048,10 +1048,10 @@ test "text add reads cell after later args", release: true, '''
     !c.push(i * 1000)
   t = String()
   d = +c
-  !t.add(c, reset(!d))
+  !t.append(c, reset(!d))
   print(t)
   !t.clear()
-  !t.add(c, " ", fill(!d))
+  !t.append(c, " ", fill(!d))
   print(t)
 
 test "text reads cell after later args", release: true, '''
@@ -1999,6 +1999,7 @@ test "read of a fallback over places", '''
   # by address, with the error bound or not.
   error E
     bad
+    worse
 
   obj HT
     n: Int
@@ -2014,7 +2015,7 @@ test "read of a fallback over places", '''
   d = HT(n: 9, t: String("dflt"))
   print((mkf(1) catch d).t)
   print((mkf(-1) catch d).t)
-  print((mkf(-1) catch |e| (d if e == E.bad else d)).t)
+  print((mkf(-1) catch |e| (d if e matches E.bad else d)).t)
   print((mko(-1) ?? d).t)
   print((mko(1) ?? d).n)
 

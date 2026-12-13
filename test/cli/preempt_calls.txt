@@ -19,6 +19,7 @@ rig.runtime.*.growInline    a List's growth allocates
 rig.runtime.String.ofPieces builds a String: allocates
 rig.runtime.String.ofText builds a String of text pieces: allocates
 rig.runtime.Counted(*).dropLast  the last handle of a shared value: frees it
+__rig_errors.Glue.*         an error's fields: their drop and clone free and allocate the block that holds them
 rig.ordered.*.reserveOne    a table's growth allocates
 rig.ordered.*.insertSmallSlow  may grow the table: allocates
 rig.ordered.*.addNew        may grow the table: allocates

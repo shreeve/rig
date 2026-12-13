@@ -103,7 +103,14 @@ pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Che
     if (position == .statement and else_node == .nil and !isBlockIf(self, node) and rig.bindsInCondition(cond)) {
         try self.errAt(cond, "a postfix guard's condition binds no names; write an `if` block", .{});
     }
+    // Only a block `if` of a lone `c as x` is one (`expect.as_if`); any
+    // other leaves it as it was, which `cutAsSplit` matches against its
+    // own call.
+    const as_if = cond.isKind(.as) and position == .statement and isBlockIf(self, node);
+    const saved_as_if = self.expect.as_if;
+    if (as_if) self.expect.as_if = node;
     try checkCondition(self, cond);
+    if (as_if) self.expect.as_if = saved_as_if;
     self.expect.plain_cond = saved_plain;
     self.expect.ternary_cond = saved_cond;
     self.expect.no_hold = saved_hold;
@@ -1281,6 +1288,106 @@ pub fn sharedLoopElement(self: *Checker, source: Sexp, inner_source: Sexp, walke
     return try loopElement(self, .read, elem);
 }
 
+/// A `for` over text, rejected (0.7 item 17): its bytes are no text's
+/// parts, and a reader may expect its chars. The suggestion names
+/// both walks and the bytes' (`utf8.loop`); over a `?String` or a
+/// `Static` (`indexed`, which `s[i]` reads), it is exact, the index
+/// loop the walk was (`byteLoop`). (The standard library
+/// walks bytes where it means bytes, as its Zig does, and so may code
+/// inside `raw`, the checker's boundary.)
+fn textLoop(self: *Checker, inner_source: Sexp, indexed: bool) Error!TypeId {
+    const row = comptime fixits.byId("utf8.loop");
+    const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(inner_source));
+    const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = shown });
+    if (if (indexed) try byteLoop(self, shown) else null) |fix| {
+        if (std.mem.eql(u8, fix.byte, "_"))
+            try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: count its bytes, `for {s} in 0..{s}.len`", .{ fix.index, shown })
+        else
+            try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: walk its bytes by index, `for {s} in 0..{s}.len` with `{s} = {s}[{s}]`, or its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`", .{ fix.index, shown, fix.byte, shown, fix.index, shown, shown });
+    } else if (indexed)
+        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says})
+    else
+        // A String is not indexed: its `?String` view is.
+        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text; walk its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`; for its bytes, index its view, `v = ?{s}`, then `for i in 0..v.len` with `b = v[i]`", .{ shown, shown, shown });
+    return self.t().invalid_id;
+}
+
+/// `for b in s` (or `for k, b in s`) over text `shown`, a name or a
+/// literal, read again at each index: the edits that make it the index
+/// loop over its bytes it was, `for i in 0..s.len` whose body starts
+/// `b = s[i]`. Null for a loop of another shape, or a body not on lines
+/// of its own.
+fn byteLoop(self: *Checker, shown: []const u8) Error!?struct { edits: []const diag.Edit, index: []const u8, byte: []const u8 } {
+    const node = self.expect.chain_for;
+    if (!node.isKind(.@"for")) return null;
+    if (!sema.isStringLiteralText(shown) and !isName(shown)) return null;
+    const v = ir.For.@"var"(node);
+    if (v != .src or !isName(self.text(v))) return null;
+    const byte = self.text(v);
+    const body = ir.For.body(node);
+    if (!body.isKind(.block)) return null;
+    const stmts = ir.Block.stmts(body);
+    if (stmts.len == 0) return null;
+    const src = self.ctx.source;
+    // The body's first line, whose statement may start with a sigil the
+    // statement's span leaves out (`!buf.append(...)`).
+    var line = self.ctx.span(stmts[0]).start;
+    while (line > 0 and src[line - 1] != '\n') line -= 1;
+    var first = line;
+    while (first < src.len and src[first] == ' ') first += 1;
+    if (first == line or line <= self.ctx.span(ir.For.source(node)).end) return null;
+    const indent = src[line..first];
+    const a = self.ctx.arena.allocator();
+    const k = ir.For.index(node);
+    // An index named `_` is read now, so it gets a name, unless no
+    // element is bound either.
+    const named = k != .nil and !std.mem.eql(u8, self.text(k), "_");
+    const unread = std.mem.eql(u8, byte, "_");
+    const index = if (named) (if (k == .src and isName(self.text(k))) self.text(k) else return null) else if (unread) "_" else freshIndex(self, node) orelse return null;
+    const loop = self.ctx.span(node);
+    try self.byte_loops.append(a, .{ .start = loop.start, .end = loop.end, .name = index });
+    const edits = try a.alloc(diag.Edit, if (unread) 1 else 2);
+    // `for k, b in s` names its index first.
+    const head = if (k != .nil) @min(self.ctx.span(k).start, self.ctx.span(v).start) else self.ctx.span(v).start;
+    edits[0] = .{ .start = head, .end = self.ctx.span(ir.For.source(node)).end, .text = try std.fmt.allocPrint(a, "{s} in 0..{s}.len", .{ index, shown }) };
+    if (edits.len == 2) edits[1] = .{ .start = first, .end = first, .text = try std.fmt.allocPrint(a, "{s} = {s}[{s}]\n{s}", .{ byte, shown, index, indent }) };
+    return .{ .edits = edits, .index = index, .byte = byte };
+}
+
+fn isName(t: []const u8) bool {
+    if (t.len == 0 or !(std.ascii.isAlphabetic(t[0]) or t[0] == '_')) return false;
+    for (t) |c| if (!(std.ascii.isAlphanumeric(c) or c == '_')) return false;
+    return true;
+}
+
+/// A name for the index of `loop` that nothing in it or around it uses,
+/// nor the fix of a loop around it (`Checker.byte_loops`).
+fn freshIndex(self: *Checker, loop: Sexp) ?[]const u8 {
+    const span = self.ctx.span(loop);
+    const text = self.ctx.source[span.start..span.end];
+    next: for ([_][]const u8{ "i", "j", "k", "at", "pos", "byte_index" }) |name| {
+        if (CallCheck.lookupAt(self, self.scope, name, span.start) != null) continue;
+        if (usesWord(text, name)) continue;
+        for (self.byte_loops.items) |b| {
+            if (b.start <= span.start and span.end <= b.end and b.end - b.start > span.end - span.start and std.mem.eql(u8, b.name, name)) continue :next;
+        }
+        return name;
+    }
+    return null;
+}
+
+fn usesWord(text: []const u8, word: []const u8) bool {
+    var at: usize = 0;
+    while (std.mem.indexOfPos(u8, text, at, word)) |p| {
+        const before = p == 0 or !(std.ascii.isAlphanumeric(text[p - 1]) or text[p - 1] == '_');
+        const end = p + word.len;
+        const after = end == text.len or !(std.ascii.isAlphanumeric(text[end]) or text[end] == '_');
+        if (before and after) return true;
+        at = p + 1;
+    }
+    return false;
+}
+
 /// Whether `e` is a write view whose loans name only places
 /// (`sema.livesIn`): what it points at outlives the statement.
 pub fn writeViewOfPlaces(self: *Checker, e: Sexp) bool {
@@ -1364,17 +1471,24 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
             }
             return switch (self.ctx.types.get(peeled)) {
                 .slice => |sl| try loopElement(self, .read, sl.elem),
-                else => try ViewCheck.byteType(self),
+                else => if (self.ctx.is_std or self.raw_depth > 0) try ViewCheck.byteType(self) else try textLoop(self, inner_source, true),
             };
         },
         else => {},
     }
-    // `for b in ?t` walks the bytes of the `?String` `?t` makes.
+    // `for b in ?t` would walk the bytes of the `?String` `?t` makes.
     if (mode == .read and CompatCheck.stringOrBoxed(self.ctx, peeled) == self.t().string_id) {
+        if (!self.ctx.is_std and self.raw_depth == 0) return textLoop(self, inner_source, false);
         if (!StmtCheck.placeOf(self, source).named()) try ViewCheck.viewTemp(self, source);
         return ViewCheck.byteType(self);
     }
-    const text_hint = if (sema.unwrapViews(self.ctx, source_ty) == self.t().string_id) "; walk a String's bytes through its `?String` view: `for b in ?t`" else "";
+    // In `raw`, a String's bytes; elsewhere, its chars or runes.
+    const text_hint = if (sema.unwrapViews(self.ctx, source_ty) != self.t().string_id)
+        ""
+    else if (self.ctx.is_std or self.raw_depth > 0)
+        "; walk a String's bytes through its `?String` view: `for b in ?t`"
+    else
+        "; walk a String's chars, `for c in t.chars()`, or its runes, `for r in t.runes()`";
     try self.err(pos, "cannot iterate over `{s}`; a `for` source must be a range `a..b`, an array, a `?String`, a `List`, or an iterator (a type with `next(!@) -> T?`){s}", .{ try self.tyName(source_ty), text_hint });
     return self.t().invalid_id;
 }

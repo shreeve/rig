@@ -47,7 +47,7 @@ cat >use.rig <<'EOF2'
 use std.shared
 
 sub main()
-  m = shared.Map[Int, Int].new()
+  m = *shared.Map[Int, Int]()
   print(m.len())
 EOF2
 RIG_STD="$PWD/stdcopy" "$RIG" check use.rig >bad.txt 2>&1 && fail "a std copy with an unlisted view of a shared value was accepted"

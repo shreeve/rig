@@ -154,6 +154,7 @@ test "a task's set holds `task.Error`", '''
       task.Error.canceled => -3
       task.Error.timeout => -4
       task.Error.panicked => -5
+      _ => -6
   print(v)
 
 test "a bare member tests the variant, comparing no payload", '''
@@ -384,9 +385,9 @@ test "`.name` against a union is the member of its one set", '''
 
   for n in [0, 1, 2]
     v = f(n) catch |e|
-      if e == B.y
+      if e matches B.y
         -10
-      else if e == .x
+      else if e matches .x
         -11
       else
         -12
@@ -418,7 +419,7 @@ test "a set arm after a member of its set, and a guard that reads the set's bind
     v = f(n) catch |e|
       match e
         A.x => -1
-        g: A if n > 0 and g == .w => -2
+        g: A if n > 0 and g matches .w => -2
         _: L => -5
     print(v)
 
@@ -654,7 +655,7 @@ test "sets a member without fields viewed where a union with fields goes", "0 0 
       B.y => 0
 
   fun any(e: ?error) -> Int
-    if e == B.y
+    if e matches B.y
       return 1
     2
 
@@ -712,13 +713,13 @@ test "sets a code viewed as a key and into an optional view of a union with fiel
   m: Map[L, Int] = Map()
   !m.put(A.x(n: 1), 1)
   !m.put(B.y, 2)
-  print(m.get(B.y) ?? -1, m.get(B.z) ?? -1, m.has(B.y))
+  print(m.get(B.y) ?? -1, m.get(B.z) ?? -1, m.contains(B.y))
   b = B.z
   print(opt(b), opt(none), opt(?b))
 
-fail "sets a member with fields is bound before it is viewed as `error`", "10:11: type mismatch: expected `?error`, got `A`; bind it first, `k: error = <a`, then pass `?k`", "11:11: type mismatch: expected `?error`, got `A`; bind it first, `k: error = A.x(s: String(\"q\"))`, then pass `?k`", errors: 2
-  # As where a view of its union goes; a place that moves is moved
-  # into the binding.
+fail "sets a member with fields is bound before it is viewed as `error`", "11:11: type mismatch: expected `?error`, got `A`; bind it first, `k: error = A.x(s: String(\"q\"))`, then pass `?k`", errors: 1
+  # As where a view of its union goes. A name that holds one is viewed
+  # where it is: it is an `error` value already.
   error A
     x(s: String)
 
@@ -951,4 +952,288 @@ test "a read view of a code where an error with fields goes", "true 1 true"
   !m.put(?B.y, 2)
   e: L = ?B.y
   q: L? = ?B.y
-  print(e == B.y, m.len, q != none)
+  print(e matches B.y, m.len, q != none)
+
+# Open sets (`open error`): a set that may gain members and fields, as
+# std's are. A `match` on one ends with `_`, a set pattern covers it
+# whole, and a pattern binds a member's fields by name.
+
+test "an open set's match ends with `_`, which none of its members reach", '''
+  timed out
+  refused x:80
+  other
+'''
+  open error Net
+    timeout
+    refused(address: String)
+
+  error Disk
+    full
+
+  error Load = Net | Disk
+
+  fun f(n: Int) -> Int!Load
+    return Net.timeout if n == 1
+    return Net.refused(address: String("x:80")) if n == 2
+    return Disk.full if n == 3
+    n
+
+  for n in [1, 2, 3]
+    _ = f(n) catch |e|
+      match e
+        .timeout => print("timed out")
+        .refused(:address) => print("refused", address)
+        _ => print("other")
+      0
+
+test "set patterns cover an open set whole", '''
+  net Net.timeout
+  disk Disk.full
+'''
+  open error Net
+    timeout
+
+  error Disk
+    full
+
+  error Load = Net | Disk
+
+  fun f(n: Int) -> Int!Load
+    return Net.timeout if n == 1
+    return Disk.full
+
+  for n in [1, 2]
+    _ = f(n) catch |e|
+      match e
+        g: Net => print("net", g)
+        d: Disk => print("disk", d)
+      0
+
+fail "a match on an open set without `_`", "`match` on `Net` is not exhaustive: `Net` is an open error set, which may gain members; add `_ => pass`"
+  open error Net
+    timeout
+    refused
+
+  fun f() -> Int!Net
+    return Net.timeout
+
+  _ = f() catch |e|
+    match e
+      .timeout => print("t")
+      .refused => print("r")
+    0
+
+fail "a value match on a union that joins an open set", "`match` on `Load` is not exhaustive: it joins `Net`, an open error set, which may gain members; add `_ =>` for the members it may gain"
+  open error Net
+    timeout
+
+  error Disk
+    full
+
+  error Load = Net | Disk
+
+  fun why(e: Load) -> Int
+    match e
+      .timeout => 1
+      .full => 2
+
+  print(why(Disk.full))
+
+fail "an open member's one field bound by position", "`refused` is a member of an open error set, which may gain fields: bind its field by name, `.refused(:address)`"
+  open error Net
+    refused(address: String)
+
+  e: Net = Net.refused(address: String("x"))
+  match e
+    .refused(address) => print(address)
+    _ => pass
+
+test "a closed set's member binds its one field by position", "x"
+  error Net
+    refused(address: String)
+
+  e: Net = Net.refused(address: String("x"))
+  match e
+    .refused(a) => print(a)
+
+# `e matches E.name` tests which member an error is, and compares no
+# fields; `==` with a member is rejected for it.
+
+test "`matches` tests an error's member", '''
+  true false true
+  true
+'''
+  open error Net
+    timeout
+    refused(address: String)
+
+  fun f(n: Int) -> Int!Net
+    return Net.timeout if n == 1
+    return Net.refused(address: String("x"))
+
+  _ = f(1) catch |e|
+    print(e matches Net.timeout, e matches .refused, not e matches .refused)
+    0
+  _ = f(2) catch |e|
+    print(e matches Net.refused)
+    0
+
+fail "`==` with an error's member", "an error is tested for a member with `matches`, which compares no fields: write `e matches E.bad`"
+  error E
+    bad
+    worse
+
+  fun f() -> Int!E
+    return E.bad
+
+  _ = f() catch |e|
+    print(e == E.bad)
+    0
+
+fail "`!=` with an error's member", "an error is tested for a member with `matches`, which compares no fields: write `not e matches .bad`"
+  error E
+    bad(n: Int)
+    worse
+
+  fun f() -> Int!E
+    return E.bad(n: 1)
+
+  _ = f() catch |e|
+    print(e != .bad)
+    0
+
+test "two errors still compare whole with `==`", "true false"
+  error E
+    bad(n: Int)
+
+  a: E = E.bad(n: 1)
+  b: E = E.bad(n: 1)
+  c: E = E.bad(n: 2)
+  print(a == b, a == c)
+
+fail "`==` with a branching error that moves", "an error is tested for a member with `matches`, which compares no fields: write `(+o ?? +b) matches X.one`"
+  # A `match` takes a value made there, where `==` only read `o` and
+  # `b`: the fix clones each place.
+  error X
+    one(path: String)
+    two
+
+  fun same(o: X?, b: X) -> Bool
+    (o ?? b) == X.one
+
+  print(same(none, X.two))
+
+test "a branching error's places cloned are matched", "true false"
+  error X
+    one(path: String)
+    two
+
+  fun same(o: X?, b: X) -> Bool
+    (+o ?? +b) matches X.one
+
+  a = X.two
+  print(same(none, X.one(path: String("p"))), same(<a, X.one(path: String("q"))))
+
+test "a program builds a std error naming its fields", '''
+  json.Error.eof(at: 1, line: 1, column: 2) true
+  file.Error.not_found(path: "x") task.Error.canceled
+'''
+  use std.file
+  use std.json
+  use std.task
+
+  x: json.Error = json.Error.eof(at: 1, line: 1, column: 2)
+  print(x, x matches json.Error.eof)
+  e: file.Error = .not_found(path: String("x"))
+  print(e, task.Error.canceled)
+
+fail "an open member built by position", "`file.Error.not_found` is a member of an open error set, which may gain fields: build it naming its field, `file.Error.not_found(path: ...)`"
+  use std.file
+
+  print(file.Error.not_found(String("x")))
+
+fail "an open member built by position where its set is expected", "`.refused` is a member of an open error set, which may gain fields: build it naming its field, `.refused(address: ...)`"
+  use std.net
+
+  n: net.Error = .refused(String("y"))
+  print(n)
+
+fail "a std member with fields written bare", "`file.Error.not_found` carries fields: build it naming them, `file.Error.not_found(path: ...)`"
+  use std.file
+
+  fun find(root: ?String) -> Int!file.Error
+    return file.Error.not_found if root.len == 0
+    1
+
+  print(find("") catch -1)
+
+test "a field an open member gains with a default is left out", "Net.refused(address: \"a\", port: 0) 0"
+  use lib
+
+  e = lib.Net.refused(address: String("a"))
+  match e
+    .refused(:port) => print(e, port)
+    _ => print("other")
+
+  file "lib.rig"
+    pub open error Net
+      timeout
+      refused(address: String, port: Int = 0)
+
+test "an open set's module makes its members, and others name them in patterns", "1 2 true"
+  use lib
+
+  fun why(n: Int) -> Int
+    lib.dial(n) catch |e|
+      match e
+        lib.Net.timeout => 1
+        .refused => 2
+        _ => 0
+
+  fun refused(n: Int) -> Bool
+    _ = lib.dial(n) catch |e|
+      return e matches lib.Net.refused
+    false
+
+  print(why(0), why(1), refused(1))
+
+  file "lib.rig"
+    pub open error Net
+      timeout
+      refused
+
+    pub fun dial(n: Int) -> Int!Net
+      return Net.timeout if n == 0
+      return Net.refused
+
+fail "a std member with fields written bare after `?? return`", "`file.Error.not_found` carries fields: build it naming them, `file.Error.not_found(path: ...)`", errors: 3
+  use std.file
+
+  # loc's shape: a function that may fail with any error.
+  fun look(root: ?String) -> Int!
+    info = file.stat(root)! ?? return file.Error.not_found
+    if info.kind == .directory
+      entries = file.read_dir(root)! ?? return file.Error.not_found
+      return entries.len
+    _ = file.open(root)! ?? return file.Error.not_found
+    0
+
+  print(look(".") catch -1)
+
+fail "a bare member of a std set with fields, where a value goes", "`.denied` is not a value of `Int`; to fail, name the error set: `file.Error.denied(path: ...)`"
+  use std.file
+
+  fun open_it() -> Int!file.Error
+    return .denied
+
+  print(open_it() catch -1)
+
+test "the form the hint names, its field given, checks and fails", "file.Error.denied(path: \"p\")"
+  use std.file
+
+  fun open_it() -> Int!file.Error
+    return file.Error.denied(path: String("p"))
+
+  _ = open_it() catch |e|
+    print(e)
+    0

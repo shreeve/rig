@@ -980,9 +980,10 @@ test "actor dies holding a String it grew", seeds: 20, '''
   use std.task
 
   sub fill(out: !String, xs: ?List[Int], n: Int)
-    for i in 0..n
-      !out.push[U64, .big](U64(xs[i % 3]))
-    !out.push(U8(xs[n]))
+    raw
+      for i in 0..n
+        !out.push[U64, .big](U64(xs[i % 3]))
+      !out.push(U8(xs[n]))
 
   obj Log
     text: String
@@ -1014,9 +1015,10 @@ test "actor supervised restarts after a String it grew", seeds: 20, '''
   use std.task
 
   sub fill(out: !String, n: Int)
-    for i in 0..n
-      !out.push[U64, .big](U64(i))
-    !out.push(U8([1, 2, 3][n]))
+    raw
+      for i in 0..n
+        !out.push[U64, .big](U64(i))
+      !out.push(U8([1, 2, 3][n]))
 
   obj Log
     text: String

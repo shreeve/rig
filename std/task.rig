@@ -7,7 +7,7 @@
 # `isolate(f)`, which the checker types, is the boundary a panic stops
 # at: it fails with `Error.panicked`.
 
-pub error Error
+pub open error Error
   canceled
   timeout
   panicked

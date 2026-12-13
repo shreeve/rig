@@ -161,7 +161,7 @@ test "self sigil value used", release: true, '''
   for i in 0..6
     !v.push(i)
   c = Counter(n: 0)
-  x = (!v).remove(0)
+  x = (!v).remove_at(0)
   _ = !v.pop()
   !v.pop()
   if (!v).pop() as t
@@ -219,7 +219,7 @@ test "self sigil value used short", '''
   !v.push(1)
   !v.push(2)
   c = Counter(n: 0)
-  x = !v.remove(0)
+  x = !v.remove_at(0)
   !v.pop()
   if !v.pop() as t
     print(t)
@@ -1473,7 +1473,7 @@ test "string owned and view", '''
     s.len
 
   sub shout(s: !String)
-    !s.add("!")
+    !s.append("!")
 
   fun copy_of(s: ?String) -> String
     +s
@@ -1482,7 +1482,7 @@ test "string owned and view", '''
   shout(!s)
   print(s, length(?s), length("lit"))
   t = copy_of(?s)
-  !t.add(" there")
+  !t.append(" there")
   v: ?String = ?t[..2]
   print(t, s, v)
 
@@ -1577,6 +1577,31 @@ fail "string push wide", "5:9: `push` appends an integer type; got `F32`", "6:9:
   !s.reserve[U8](1)
   !s.reserve("x")
   !s.push()
+
+fail "string push bytes outside raw", "6:4: `push[U16, .big]` gives a String bytes; a String is text: put the bytes in a `List[U8]`, which `String.from_utf8(bytes)` makes text of, or, where the code keeps `s` UTF-8 itself, write the `push` in `raw`", "7:4: `push(v, keep: k)` gives a String bytes; a String is text: put the bytes in a `List[U8]`, which `String.from_utf8(bytes)` makes text of, or, where the code keeps `s` UTF-8 itself, write the `push` in `raw`", "11:11: cannot iterate over `String`; a `for` source must be a range `a..b`, an array, a `?String`, a `List`, or an iterator (a type with `next(!@) -> T?`); walk a String's chars, `for c in t.chars()`, or its runes, `for r in t.runes()`", "13:6: cannot make a write view of a slice of a String; a String changes only through its methods (`!t.append(...)`, `!t.append_rune(r)`, `!t.clear()`)"
+  # Every `push` on a String writes bytes, so it is written in `raw`;
+  # outside it, each is rejected (0.7 item 17). A String's write hints
+  # name its text methods.
+  s = String()
+  block = Simd[U8, 16].splat(97)
+  !s.push[U16, .big](0x4869)
+  !s.push(block, keep: 2)
+  raw
+    !s.push[U16, .big](0x4869)
+    !s.push(block, keep: 2)
+  for b in !s
+    print(b)
+  x = !s[0..1]
+  print(s)
+
+fail "string loop and byte run hints", "4:11: a `for` walks no text; walk its chars, `for c in t.chars()`, or its runes, `for r in t.runes()`; for its bytes, index its view, `v = ?t`, then `for i in 0..v.len` with `b = v[i]`", "6:8: `\\xed\\xa0\\x80` is no text: text is UTF-8, and these bytes are not; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them", "7:8: `\\xa9` is no text: text is UTF-8, and a byte past `\\x7f` alone is none; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them"
+  # A String is not indexed, so the hint indexes its view; a run of
+  # bytes that is not UTF-8 is named as a run.
+  t = String("ab")
+  for c in ?t
+    print(c)
+  print("\xed\xa0\x80")
+  print("\xa9")
 
 fail "string type by another name", "4:13: use of unbound type `Text`; owned text is `String`, and its read view is `?String`", "7:5: use of unbound name `Text`; owned text is `String`, and its read view is `?String`"
   # Owned text is `String` and its read view is `?String`. `Text` is
@@ -2305,7 +2330,7 @@ test "symbol plain", '''
   set = Set[Symbol]()
   !set.add(:a)
   !set.add(:a)
-  print(set.len, set.has(:a), set.has(:b))
+  print(set.len, set.contains(:a), set.contains(:b))
   w = :width
   print(w.hash() == (:width).hash(), w.hash() == (:height).hash())
 
@@ -2386,7 +2411,7 @@ test "text build", '''
   99
   5000 0123456789
 '''
-  # `String(...)` and `!t.add(...)` write each value as `print` writes it at
+  # `String(...)` and `!t.append(...)` write each value as `print` writes it at
   # the top level, with no separators: Strings bare, numbers and floats as
   # `print` shows them, and objects, enums, optionals, arrays, and Vecs
   # with Strings quoted inside them.
@@ -2407,7 +2432,7 @@ test "text build", '''
   print(e.len, e == "")
   t = String("n=", 42, " f=", 2.5, " b=", true, " u=", U8(200), " i=", I128.min)
   print(t)
-  !t.add(" nan=", 0.0 / 0.0, " one=", 1.0, " tiny=", 0.1 + 0.2)
+  !t.append(" nan=", 0.0 / 0.0, " one=", 1.0, " tiny=", 0.1 + 0.2)
   print(t)
   o: Int? = none
   s = Shape.circle(r: 1.5)
@@ -2415,15 +2440,15 @@ test "text build", '''
   !v.push(1)
   !v.push(2)
   u = String(Point(x: 1, y: 2.0), " ", User(name: "ada", age: 36), " ", s, " ", Shape.dot)
-  !u.add(" ", o, " ", [1, 2], " ", v, " ", ["a", "b"], " ", 'c')
+  !u.append(" ", o, " ", [1, 2], " ", v, " ", ["a", "b"], " ", 'c')
   print(u)
   print(u.len)
   big = String()
   for i in 0..5000
-    !big.add(i % 10)
+    !big.append(i % 10)
   print(big.len, big[4990..])
 
-fail "text forms", "5:5: a slice of a String views it; write `?t[0..1]`", "6:6: cannot make a write view of a slice of a String", "7:3: cannot assign to `.len`; a length is read-only", "8:3: method `add` needs a write view of `self`; write `!t.add(\"x\")`", "9:12: `String(...)` takes no keyword arguments", "10:4: has no method `pop`"
+fail "text forms", "5:5: a slice of a String views it; write `?t[0..1]`", "6:6: cannot make a write view of a slice of a String", "7:3: cannot assign to `.len`; a length is read-only", "8:3: method `append` needs a write view of `self`; write `!t.append(\"x\")`", "9:12: `String(...)` takes no keyword arguments", "10:4: has no method `pop`"
   # A Text is changed only through its `!` methods, and viewed only
   # through a visible `?` view.
 
@@ -2431,7 +2456,7 @@ fail "text forms", "5:5: a slice of a String views it; write `?t[0..1]`", "6:6: 
   a = t[0..1]
   b = !t[..]
   t.len = 2
-  t.add("x")
+  t.append("x")
   u = String(first: "x")
   !t.pop()
   print(a, b, u)
@@ -2487,24 +2512,25 @@ test "text friction", '''
     print(mko(k)?, mkf(k)!, mko(k)?.len)
     k
 
-  print(fresh(1) catch 0, fresh(0) catch 0)
-  t = String()
-  for b in "Hi"
-    !t.push(b.ascii_lower())
-  !t.add(" ", U8(65))
-  print(t)
-  texts: List[^String] = List()
-  !texts.push(^String(" one "))
-  !texts.push(^String("two"))
-  for b in ?texts
-    print(?b.trim(), b[..2])
-  bx = ^String("boxed")
-  print(bx[1..], bx.starts_with("box"))
-  print(mkv()[0], mkv().len, mkw().v[0], mkw().t.len, ?bx == "boxed", bx == String("boxed"))
-  a = maybe(1) ?? N(id: 10)
-  c = maybe(0) ?? N(id: 20)
-  print(a.id, c.id, (maybe(0) ?? N(id: 30)).id)
-  print("end")
+  raw
+    print(fresh(1) catch 0, fresh(0) catch 0)
+    t = String()
+    for b in "Hi"
+      !t.push(b.ascii_lower())
+    !t.append(" ", U8(65))
+    print(t)
+    texts: List[^String] = List()
+    !texts.push(^String(" one "))
+    !texts.push(^String("two"))
+    for b in ?texts
+      print(?b.trim(), b[..2])
+    bx = ^String("boxed")
+    print(bx[1..], bx.starts_with("box"))
+    print(mkv()[0], mkv().len, mkw().v[0], mkw().t.len, ?bx == "boxed", bx == String("boxed"))
+    a = maybe(1) ?? N(id: 10)
+    c = maybe(0) ?? N(id: 20)
+    print(a.id, c.id, (maybe(0) ?? N(id: 30)).id)
+    print("end")
 
 fail "text hints", "8:7: cannot index a value of type `String`; index its `?String` view: `(?t[..])[i]`", "9:3: `!t` here is read, not held: `f` only reads `t`; write `f(?t)`", errors: 2
   # A Text is indexed through its String view, and viewed as a String to
@@ -2552,8 +2578,8 @@ fail "text push bytes", "4:9: `\"ab\"` is 2 bytes; a `U8` is one byte", "5:4: `p
   !t.push(1, 2)
   !t.push(b: U8(68))
 
-fail "text string plus", "4:7: operator `+` requires numeric operands; got `Static`; Rig has no `+` on text: build it with `String(a, b)` or `!t.add(...)`"
-  # Rig has no `+` on text: build it with `String(...)` or `!t.add(...)`.
+fail "text string plus", "4:7: operator `+` requires numeric operands; got `Static`; Rig has no `+` on text: build it with `String(a, b)` or `!t.append(...)`"
+  # Rig has no `+` on text: build it with `String(...)` or `!t.append(...)`.
 
   a = "x"
   print(a + "y")
@@ -2587,14 +2613,14 @@ test "text values", '''
 
   sub grow(t: !String, n: Int)
     for i in 0..n
-      !t.add(i)
+      !t.append(i)
 
   fun take(t: String) -> Int
     t.len
 
   a = String("abc")
   b = +a
-  !b.add("d")
+  !b.append("d")
   print(a, b, a == b, a != b, a == "abc", "abcd" == b, b == ?a[..])
   c = shout(?a)
   print(c, c.len)
@@ -2603,7 +2629,7 @@ test "text values", '''
   !c.clear()
   shown = String("[", c, "]")
   print(c.len, c == "", shown)
-  !c.add("again")
+  !c.append("again")
   print(c)
   note = Note(title: String("hi"), n: 2)
   print(note, note.title)
@@ -2666,7 +2692,7 @@ test "text view is string", '''
 
   fun shout(s: ?String) -> String
     v = +s
-    !v.add("!")
+    !v.append("!")
     v
 
   t = String("hello")
@@ -2703,7 +2729,7 @@ test "text view is string", '''
   print(u, u.len, v)
   print(v == "hello")
   own = *|+v| print(v, v.len)
-  !t.add("?")
+  !t.append("?")
   print(t)
   own()
 
@@ -2725,11 +2751,12 @@ test "text views", '''
     s[..i]
 
   fun count(s: ?String, b: U8) -> Int
-    n = 0
-    for c in s
-      if c == b
-        n += 1
-    n
+    raw
+      n = 0
+      for c in s
+        if c == b
+          n += 1
+      n
 
   t = String("hello world")
   w = ?t[0..5]
@@ -2737,7 +2764,7 @@ test "text views", '''
   print(w, rest, w.len, ?t[..] == "hello world")
   print(first_word(?t), count(?t, 111), first_word(?t[6..]))
   print(t.len)
-  !t.add("!")
+  !t.append("!")
   f = first_word(?t)
   print(f, t)
   !t.clear()
@@ -2782,17 +2809,18 @@ test "text views as strings", '''
     !s.push("lit")
     W(s: <s)
 
-  s = S(t: String(" padded "))
-  print(s.get().trim(), s.get()[1..].trim(), n(s.get()))
-  e = E(value: String("v"))
-  print(find(?e, true) ?? "none", find(?e, false) ?? "none")
-  t = String("ab")
-  for b in ?t
-    print(b)
-  bx = ^String("c")
-  for b in ?bx
-    print(b)
-  print(mkw().s.get(0), mkw().s[0])
+  raw
+    s = S(t: String(" padded "))
+    print(s.get().trim(), s.get()[1..].trim(), n(s.get()))
+    e = E(value: String("v"))
+    print(find(?e, true) ?? "none", find(?e, false) ?? "none")
+    t = String("ab")
+    for b in ?t
+      print(b)
+    bx = ^String("c")
+    for b in ?bx
+      print(b)
+    print(mkw().s.get(0), mkw().s[0])
 
 fail "type args misuse", "19:7: cannot index a value of type `Int`", "20:7: an index is one value with no trailing comma; a list in brackets gives compile-time arguments", "21:5: generic type `Pair` expects 2 type arguments, got 1", "22:5: `Point` is not a generic type; it takes no type arguments", "23:7: `plain` takes no compile-time arguments; call it with `plain(...)`", "24:7: `scaled` expects 1 compile-time argument, got 2", "25:7: `scaled` takes 1 compile-time argument in brackets: `scaled[...](...)`", "26:10: `3` is not a type", "27:5: `Pair[Int, ?String]` is a type, not a value", "28:1: `scaled[2]` is a function with compile-time arguments; call it with `scaled[2](...)`"
   # Brackets after a name give compile-time arguments only to a generic
@@ -3861,7 +3889,7 @@ test "viewed copy reads as value", '''
     e == E.bad and x == E.bad
 
   fun is_boom(o: ?Oops) -> Bool
-    o == Oops.boom
+    o matches Oops.boom
 
   fun at(a: ?[3]Int, i: ?Int, j: !Int) -> Int
     a[i] + a[j]
@@ -4065,11 +4093,12 @@ test "wrapping arithmetic", '''
   # any integer type; `+%=`, `-%=`, and `*%=` assign the wrapped result.
 
   fun fnv1a(s: ?String) -> U64
-    h: U64 = 14695981039346656037
-    for b in s
-      h ^= U64(b)
-      h *%= 1099511628211
-    h
+    raw
+      h: U64 = 14695981039346656037
+      for b in s
+        h ^= U64(b)
+        h *%= 1099511628211
+      h
 
   a: U8 = 250
   print(a +% 10, a -% 255, a *% 2)

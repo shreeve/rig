@@ -78,7 +78,7 @@ use std.math
 
 sub main()
   print((-7).abs(), (-0.5).abs(), clamp(15, 0, 10), clamp(-3, 0, 10))
-  print(min(4, 2), 1.5.max(2.5), min("pear", "fig"))
+  print(min(4, 2), max(1.5, 2.5), min("pear", "fig"))
   print(math.gcd(-12, 18), math.gcd(0, 0))
   print(3.pow(4), (-2).pow(3), math.pow(2, -1), math.pow(2, 10))
   print(-7 % 3, math.mod(-7, 3), math.mod(7, -3))
@@ -179,30 +179,33 @@ none
 `BigInt` is an integer of any size, written in Rig: a sign and a
 magnitude of 64-bit limbs on the heap, kept normalized, so zero has no
 limbs and is never negative. A BigInt owns its limbs, so it moves
-(`b = <a`) and `clone` makes a second one. Its fields are private: a
-BigInt is made by `parse` or `from_int`, or by an operation on others.
+(`b = <a`) and `+a` makes a second one. Its fields are private: a
+BigInt is made by `parse` or a type call, `bigint.BigInt(n)`, or by an
+operation on others.
 
 Every operation that makes a BigInt allocates one List for its limbs,
 sized before they are filled, but none for a result of zero, and `pow`
-one more List of the result's size while it works. `text` allocates the String it returns,
+one more List of the result's size while it works. Printing one,
+`print(a)` or `String(a)`, allocates the String of its digits,
 and for a number of more than 8 limbs (about 154 digits) a copy of the
 limbs to divide and a List of the 19-digit groups. `==`, `<` and its
-kin, `order`, hashing, `sign`, `bit_len`, and `to_float` only read, and
+kin, `order`, hashing, `sign`, `bit_len`, and `Float(a)` only read, and
 allocate nothing.
 
-A BigInt provides `Eq`, `Ord`, and `Hash` ([SPEC, Own
+A BigInt provides `Eq`, `Ord`, `Hash`, and `Print` ([SPEC, Own
 meanings](../SPEC.md#own-meanings)): `==` compares two by value, `<`,
 `a.order(?b)`, and `sort` order them by value, and a `Map` or a `Set`
 keys on one. Each compares the signs first, then the limb counts, and
 walks the limbs only when both agree, as `==` of two Strings walks
-their bytes.
+their bytes. It prints in base 10, with a `-` when it is negative and
+no leading zeros.
 
 | Member | Result |
 |---|---|
 | `bigint.BigInt.parse(s: ?String, base: Int = 10) -> BigInt!` | the integer `s` writes in base `base`, or `ParseError.invalid`; base 0 reads a prefix; panics unless `base` is 0 or from 2 to 36 |
-| `bigint.from_int(n: Int) -> BigInt` | `n` as a BigInt |
-| `a.text() -> String` | the number in base 10: a `-` when it is negative, no leading zeros |
-| `a.clone() -> BigInt` | a second BigInt of the same value |
+| `bigint.BigInt(n: Int) -> BigInt` | `n` as a BigInt |
+| `String(a)`, `print(a)` | the number in base 10: a `-` when it is negative, no leading zeros |
+| `+a` | a second BigInt of the same value |
 | `a == b`, `a < b`, `a.order(?b) -> Order` | whether the two are equal; their order by value, `.less`, `.equal`, or `.greater` |
 | `a.sign() -> Int` | -1, 0, or 1 |
 | `a.bit_len() -> Int` | the bits of the magnitude: 0 for zero, 64 for 2^63 |
@@ -210,7 +213,7 @@ their bytes.
 | `a.shl(n: Int) -> BigInt` | `a` times 2^n; panics when `n` is negative |
 | `a.shr(n: Int) -> BigInt` | `a` divided by 2^n, rounded toward minus infinity as `>>` rounds, so -1 at the least for a negative number; panics when `n` is negative |
 | `a.pow(e: Int) -> BigInt` | `a` to the power `e`, 1 when `e` is 0; panics when `e` is negative |
-| `a.to_float() -> Float` | the nearest `Float`, ties to even, and infinite past the largest |
+| `Float(a)` | the nearest `Float`, ties to even, and infinite past the largest |
 
 `parse` reads Go's `Int.SetString` syntax: an optional sign, then
 digits in `base`, upper or lower case. Base 0 reads the base from a
@@ -224,13 +227,13 @@ use std.bigint
 
 sub main()!
   a = bigint.BigInt.parse("123456789012345678901234567890")!
-  b = bigint.from_int(-42)
-  print(a.mul(b).text())
-  print(a.add(b).text(), a.sub(b).text(), a.order(?b), a == a.clone(), b < a)
-  print(bigint.BigInt.parse("0xffff_ffff_ffff_ffff", base: 0)!.add(bigint.from_int(1)).text())
-  print(bigint.from_int(1).shl(100).text(), b.shr(4).text())
-  print(bigint.from_int(3).pow(50).text(), bigint.from_int(10).pow(400).to_float())
-  print(bigint.BigInt.parse("9007199254740993")!.to_float(), (bigint.BigInt.parse("1_000", base: 10) catch bigint.from_int(-1)).text())
+  b = bigint.BigInt(-42)
+  print(String(a.mul(b)))
+  print(String(a.add(b)), String(a.sub(b)), a.order(?b), a == +a, b < a)
+  print(String(bigint.BigInt.parse("0xffff_ffff_ffff_ffff", base: 0)!.add(bigint.BigInt(1))))
+  print(String(bigint.BigInt(1).shl(100)), String(b.shr(4)))
+  print(String(bigint.BigInt(3).pow(50)), Float(bigint.BigInt(10).pow(400)))
+  print(Float(bigint.BigInt.parse("9007199254740993")!), String(bigint.BigInt.parse("1_000", base: 10) catch bigint.BigInt(-1)))
 ```
 
 ```output
@@ -435,7 +438,7 @@ sub main()!
 ```
 
 ```output
-file.Error.not_directory
+file.Error.not_directory(path: "out/rm/f")
 true true false
 ```
 
@@ -474,10 +477,19 @@ reports a file it may not read.
 | `io` | the device failed to read or write | Input/output error |
 | `failed` | anything else: too many open files, a file too large, a quota | Unknown error |
 
-Each member is one reason the system gives (an `errno`), and
-`file.reason(e) -> Static` is the system's own words for it, as
-`strerror` gives them, so a program reports a failure as the system's
-tools do: `cat: f: No such file or directory`.
+Each member is one reason the system gives (an `errno`), and carries
+`path: String`, the path the call was given (`from` for `rename`), or
+for a `File`'s method the path the system gives for its descriptor
+(`/dev/stdin`, `/dev/stdout`, `/dev/stderr` for 0 to 2; on Linux a
+pipe's is `pipe:[N]`; "" when it gives none). The set is `open error`:
+a later version may add members and fields, each field it adds with a
+default, so a `match` on it ends with `_`, binds the path by name,
+`.not_found(:path)`, and a program builds one by name too,
+`file.Error.not_found(path: root)`, which no later field breaks. Each call
+fails with `file.Failure`, `file.Error | task.Error`, since each is a
+waiting point. `file.reason(e) -> Static` is the system's own words
+for a member, as `strerror` gives them, so a program reports a failure
+as the system's tools do: `cat: f: No such file or directory`.
 
 ```rig
 use std.file
@@ -485,13 +497,13 @@ use std.file
 sub main()
   _ = file.create("no/such/dir/f") catch |e|
     match e
-      f: file.Error => print(String("f: ", file.reason(f)))
+      .not_found(:path) => print(String(path, ": ", file.reason(e)))
       _ => print(e)
     return
 ```
 
 ```output
-f: No such file or directory
+no/such/dir/f: No such file or directory
 ```
 
 **Each call is a fallible waiting point.** One that may wait runs on
@@ -614,7 +626,7 @@ use std.file
 
 sub main()!
   if file.stat("examples")! as s
-    print(s.kind, s.link, s.modified > 0)
+    print(s.kind, s.is_link, s.modified > 0)
   if file.read_dir("examples")! as entries
     print(entries.len > 0, entries[0].kind)
   print(file.stat("no/such/file")! == none, file.realpath("no/such/file")! == none)
@@ -651,7 +663,7 @@ sub main()!
 ```output
 # The smallest meaningful Rig program.
 true
-file.Error.is_directory
+file.Error.is_directory(path: "examples")
 ```
 
 The suite runs these examples from the repository's root, where
@@ -869,7 +881,7 @@ takes a duration form: `d.add(ms: 5)!`. A total kept over a loop is
 | `Duration.from_parts(seconds: Int, ns: Int) -> Duration!` | the duration of `seconds` and `ns` more nanoseconds, which agree in sign and `ns` within ±999,999,999, or it fails with `time.Error.invalid`, and with `time.Error.range` for `Int.min` seconds, past the range; with constant arguments it is checked as Rig compiles and takes no `!` |
 | `Duration.min`, `Duration.max` | the shortest and the longest duration: ±(2^63 - 1) seconds and 999,999,999 nanoseconds |
 | `d.add(`*duration*`)!`, `d.sub(`*duration*`)!` | the sum and the difference; fail with `time.Error.range` beyond the range |
-| `d.times(n: Int)!`, `d.div(n: Int)!` | the duration `n` times over, failing with `time.Error.range` beyond the range; and divided by `n`, truncated toward zero, failing with `time.Error.invalid` for 0 and only then |
+| `d.mul(n: Int)!`, `d.div(n: Int)!` | the duration `n` times over, failing with `time.Error.range` beyond the range; and divided by `n`, truncated toward zero, failing with `time.Error.invalid` for 0 and only then |
 | `d.neg()`, `d.abs()` | the duration negated, and without its sign; they do not fail, the range being symmetric |
 | `d.round(`*unit*`: n)!`, `d.floor(`*unit*`: n)!` | the nearest multiple of `n` of one unit, from `ns:` to `hours:`, a half away from zero, and the one at or before it, toward negative infinity: `d.round(minutes: 15)!`. A call names exactly one unit by its keyword, never a duration's several, and an increment from 1 to 1,000,000,000, checked where it is called when it is a constant, and failing with `time.Error.invalid` when it is not; a result beyond the range fails with `time.Error.range`; neither is taken as a value |
 | `print(d)`, `String(d)` | the friendly form: each unit that is not zero, from the hour down, `2h 30m`, `1ms 234us 567ns`, `-1s 500ms`, `0s`, `9600h` |
@@ -1462,7 +1474,7 @@ sub tally(seen: !Map[String, Int], lines: ?String)
 sub main()
   log = String()
   for i in 0..1000
-    !log.add("user", i % 3, "\n")
+    !log.append("user", i % 3, "\n")
   states = List[Map[String, Int]]()
   for _ in 0..2
     !states.push(Map[String, Int]())
@@ -1578,9 +1590,9 @@ count is not atomic.
 
 | Member | Signature | Ownership |
 |---|---|---|
-| `shared.Map[K, V].new(capacity: n)` | `pub fun new(capacity: Int = 0) -> *Map[K, V]` | an empty map behind a new handle, with room for `n` entries before a shard grows |
+| `*shared.Map[K, V]()`, `*shared.Map[K, V](capacity: n)` | a type call under `*` | an empty map behind a new handle, with room for `n` entries before a shard grows |
 | `m.get(k)` | `pub fun get(?@, k: ?K) -> (?V)? from @` | the value of `k`, viewed where the map holds it, or `none` |
-| `m.has(k)` | `pub fun has(?@, k: ?K) -> Bool` | whether the map holds `k` |
+| `m.contains(k)` | `pub fun contains(?@, k: ?K) -> Bool` | whether the map holds `k` |
 | `(!m).put_if_absent(k, v)` | `pub fun put_if_absent(!@, k: K, v: V) -> Bool` | put `v` under `k` only when `k` is new: true if it did; otherwise `k` and `v` are dropped |
 | `!m.ensure(k, v)` | `pub fun ensure(!@, k: K, v: V) -> ?V from @, k, v` | put `v` under `k` when `k` is new, and view the value under `k`: `v`, or the one another task put first |
 | `m.len()` | `pub fun len(?@) -> Int` | how many entries it holds: exact when no task is putting one |
@@ -1604,13 +1616,13 @@ sub load(ids: *shared.Map[String, Int], w: Int)
     _ = id_of(+ids, String("/src/file", i % 50, ".ts"), w * 1000 + i)
 
 sub main()
-  ids = shared.Map[String, Int].new(capacity: 1000)
+  ids = *shared.Map[String, Int](capacity: 1000)
   ts = Tasks[Void]()
   for w in 0..4
     !ts.add(load(+ids, w)&)
   >ts
   first = ids.get("/src/file7.ts") ?? -1
-  print(ids.len(), first % 1000, ids.has("/src/file50.ts"))
+  print(ids.len(), first % 1000, ids.contains("/src/file50.ts"))
 ```
 
 ```output
@@ -1628,7 +1640,7 @@ obj Package
   main: String
 
 sub main()
-  pkgs = shared.Map[String, Package].new()
+  pkgs = *shared.Map[String, Package]()
   h = +pkgs
   p = !h.ensure(String("/a/package.json"), Package(name: String("a"), main: String("index.js")))
   q = !pkgs.ensure(String("/a/package.json"), Package(name: String("b"), main: String("b.js")))
@@ -1665,10 +1677,10 @@ address as `::ffff:a.b.c.d`). `String(a)` is that text, which
 | Member | Result |
 |---|---|
 | `enum Ip`, `.v4(bits: U32)`, `.v6(bits: U128)` | an IPv4 address, `a.b.c.d` held as `a << 24 \| b << 16 \| c << 8 \| d`, or an IPv6 one, its first group the top 16 bits |
-| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `net.Error.invalid` |
+| `Ip.parse(s)!` | the address `s` writes, `10.0.0.1`, `::1`, or `::ffff:10.0.0.1`, without brackets or a zone; fails with `net.Error.invalid(address: s)` |
 | `ip.prefix(n)` | the address with all but its first `n` bits zero, the network of an `/n` prefix; `n` past its width keeps all of it, and a negative `n` panics |
 | `obj Addr`, `Addr(ip: ip, port: p)` | an `Ip` and a `U16` port, its fields `ip` and `port` |
-| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `net.Error.invalid` |
+| `Addr.parse(s)!` | the address and port `s` writes, `10.0.0.1:51820` or `[::1]:51820`; fails with `net.Error.invalid(address: s)` |
 
 A limit by sender keys on an IPv4 address whole and on an IPv6
 address's /64, which one host may hold all of:
@@ -1699,24 +1711,25 @@ sub main()!
 
 | Member | Result |
 |---|---|
-| `error Error` | `address` (it does not parse, or names no host this can reach), `in_use`, `refused`, `reset`, `closed`, and `failed` (anything else the system reports) |
+| `open error Error` | `invalid` (it does not parse, or names no host this can reach), `in_use`, `refused`, `reset`, `closed`, and `failed` (anything else the system reports), each with `address: String`: the address the call was given (`listen`, `connect`, `Ip.parse`, `Addr.parse`), or a socket's, the other end's for a `Stream`'s reads and writes and a `Listener`'s own for `accept` ("" once the system gives none, as after a reset). A `match` on it ends with `_`, and binds the address by name, `.refused(:address)` |
+| `error Failure` | `Error \| task.Error`, the set the socket calls fail with, as waiting points |
 | `listen(addr)!` | a `Listener` taking connections on `addr` |
 | `connect(addr)!` | a `Stream` connected to `addr`, once the connection is made |
 | `l.accept()!` | the next connection, a `Stream`, once one comes; tasks that share the listener may each wait for one |
-| `l.port()` | the port it listens on, the one the system chose for port 0 |
+| `l.port() -> U16` | the port it listens on, the one the system chose for port 0 |
 | `!s.read(!into, max)!` | read up to `max` bytes onto the end of the String `into`, once any come: how many, or 0 once the other end has closed |
 | `!s.write(bytes)!` | write all of `bytes`, a `?String` |
-| `!s.batch(on)` | with `on`, the system may hold small writes and send them together; with `on` false, each is sent at once again |
+| `!s.set_no_delay(on)` | with `on`, as a stream begins, each write is sent at once (`TCP_NODELAY`); with `on` false, the system may hold small writes and send them together |
 | `r, w = <s.split()` | the stream in two halves, a `Reader` and a `Writer`, which two tasks may own |
 | `!r.read(!into, max)!` | a `Reader`'s read, as a stream's |
-| `!w.write(bytes)!`, `!w.batch(on)` | a `Writer`'s write and batch, as a stream's |
+| `!w.write(bytes)!`, `!w.set_no_delay(on)` | a `Writer`'s write and `set_no_delay`, as a stream's |
 | `<w.close()` | end this side's writing (a half-close): the other end reads the end of the connection, while the `Reader` still reads |
 
 A `Stream`, accepted or connected, sends each write at once
 (`TCP_NODELAY`): a small write is never held back to join the next, so
 a request written in pieces, or one that follows another not yet
-answered, waits for no acknowledgment of the one before. `batch(true)`
-lets the system hold small writes and send them together, which saves
+answered, waits for no acknowledgment of the one before.
+`set_no_delay(false)` lets the system hold small writes and send them together, which saves
 packets where nothing waits for an answer to each.
 
 `split` gives a stream's reading and its writing to two owners: a task
@@ -1876,16 +1889,16 @@ fun count(n: Int) -> http.Response
   http.text(String("count: ", n))
 
 fun image(png: ?String) -> http.Response
-  http.Response(status: 200, type: .png, body: String(png))
+  http.Response(status: 200, content_type: .png, body: String(png))
 
 fun icon(ico: ?String) -> http.Response
-  http.Response(status: 200, type: .other("image/x-icon"), body: String(ico))
+  http.Response(status: 200, content_type: .other("image/x-icon"), body: String(ico))
 
 sub main()
   r = count(3)
   i = image("PNG")
-  print(r.status, r.type, r.body)
-  print(i.type, i.body.len, icon("ICO").type)
+  print(r.status, r.content_type, r.body)
+  print(i.content_type, i.body.len, icon("ICO").content_type)
 ```
 
 ```output
@@ -2147,7 +2160,7 @@ platform. It is not for cryptography.
 |---|---|
 | `Random.new(seed: U64) -> Random` | a generator whose sequence `seed` fixes |
 | `Random.from_os() -> Random` | a generator seeded from the operating system's entropy, different on each run |
-| `!r.next() -> U64` | the next 64 random bits |
+| `!r.u64() -> U64` | the next 64 random bits |
 | `!r.fork() -> Random` | a new generator, seeded from `r`'s next number |
 | `!r.int(lo: Int, hi: Int) -> Int` | an `Int` from `lo` up to but not including `hi`, each equally likely, for any range up to `Int.min` to `Int.max`, by Lemire's method: the top 64 bits of the next 64 bits times the range's size, one multiply, drawing again for the few values that would make some results likelier; panics unless `lo < hi` |
 | `!r.float() -> Float` | a `Float` from 0 up to but not including 1 |
@@ -2159,7 +2172,7 @@ use std.random
 sub main()
   r = random.Random.new(2024)
   again = random.Random.new(2024)
-  print(!r.next() == !again.next())
+  print(!r.u64() == !again.u64())
   roll = !r.int(1, 7)
   print(roll >= 1 and roll <= 6, !r.float() < 1.0)
   deck = [1, 2, 3, 4, 5]
@@ -2226,7 +2239,7 @@ bytes made them 38% slower on an Apple M5.
 |---|---|
 | `hash(data: []U8) -> [32]U8` | the BLAKE2s hash of `data` |
 | `mac[n](key: []U8, data: []U8) -> [n]U8` | keyed BLAKE2s of `n` bytes, 1 to 32, with a key of up to 32 bytes (the unkeyed hash of `n` bytes when the key is empty); panics when either is out of range |
-| `Hasher()` | an incremental hash: `!h.add(data)` adds bytes, and `<h.done() -> [32]U8` gives the hash of all of them |
+| `Hasher()` | an incremental hash: `!h.update(data)` adds bytes, and `<h.finalize() -> [32]U8` gives the hash of all of them |
 | `hmac(key: []U8, data: []U8) -> [32]U8` | HMAC-BLAKE2s; a key longer than 64 bytes is hashed first |
 | `Hmac.of(key: []U8) -> Hmac` | HMAC-BLAKE2s with the key's pads compressed once: `m.mac(data) -> [32]U8` costs half what `hmac` does on a short message; wiped when it drops |
 
@@ -2328,10 +2341,10 @@ a Set.
 
 | Member | Signature | Ownership |
 |---|---|---|
-| `Map[K, V]()`, `Map[K, V].new(capacity: n)` | `fun new(capacity: Int = 0) -> Map[K, V]` | an empty Map, which allocates nothing until the first `put`, or with room for `n` entries |
+| `Map[K, V]()`, `Map[K, V](capacity: n)` | a type call | an empty Map, which allocates nothing until the first `put`, or with room for `n` entries |
 | `!m.reserve(n)` | `sub reserve(!@, n: Int)` | makes room for `n` more entries at once, sizing the entries and the table for them rather than growing as they are put |
 | `m.len` | `pub ?len: Int` | the number of entries: a field any code reads and only the Map's own methods write |
-| `m.has(k)` | `fun has(?@, k: ?K) -> Bool` | reads |
+| `m.contains(k)` | `fun contains(?@, k: ?K) -> Bool` | reads |
 | `m.get(k)` | `fun get(?@, k: ?K) -> (?V)? from @` | the view leaves `m` read-only, not `k` |
 | `!m.edit(k)` | `fun edit(!@, k: ?K) -> (!V)? from @` | leaves `m` unusable |
 | `!m.put(k, v)` | `sub put(!@, k: K, v: V)` | puts `v` under `k`, inserting or overwriting; the old value is dropped, and a key already there keeps its place and `k` is dropped |
@@ -2341,17 +2354,18 @@ a Set.
 | `!m.ensure_with(k, make)` | `fun ensure_with(!@, k: K, make: ?fun(?K) -> V) -> !V from @, k` | as `ensure`, with the value `make(k)` made only when `k` is new; when `k` is there, `make` is not called and `k` is dropped. The value `make` gives may view the key or what `make` captured, so a `V` that can hold a view (`(?String)?`, `List[?String]`) is refused ([SPEC "Generic bodies"](../SPEC.md#generic-bodies)): use a `V` that owns what it holds, or `edit` and `put`; the Map keeps nothing of `make` |
 | `!m.ensure_by(k, key, v)` | `fun ensure_by(!@, k: ?K, key: ?fun(?K) -> K, v: V) -> !V from @, k, key, v keeps k, key` | as `ensure`, with the key viewed: `key(k)` makes the key to put only when `k` is new, so a count by a viewed key, `(!m).ensure_by(word, \|w\| +w, 0) += 1`, makes no key for a word already there; otherwise `key` is not called and `v` is dropped. The key `key(k)` makes must equal `k`: one that differs panics, since the Map would hold it where `k` was looked up. Where a key may view memory (`Map[?String, V]`), the Map keeps a view of `k`; a key that owns its memory, a String or an Int, keeps nothing, though a named `k` is written `?k` |
 | `w, added = !m.ensure_added(k, v)` | `fun ensure_added(!@, k: K, v: V) -> (!V, Bool) from @, k, v` | as `ensure`, and also whether `k` was new; `w` leaves `m` unusable, `added` keeps nothing |
-| `if m.at(i) as k, v` | `fun at(?@, i: Int) -> (?K, ?V)? from @` | the entry at index `i` in order, its key and value viewed where the Map holds them, or `none` past the end; both views leave `m` read-only. One step while no entry is gone since the entries were last compacted; else it counts the live entries before it, 64 at a time |
-| `!m.take(k)` | `fun take(!@, k: ?K) -> V?` | the value back, owned; the key dropped at once |
+| `if m.entry_at(i) as k, v` | `fun entry_at(?@, i: Int) -> (?K, ?V)? from @` | the entry at index `i` in order, its key and value viewed where the Map holds them, or `none` past the end; both views leave `m` read-only. One step while no entry is gone since the entries were last compacted; else it counts the live entries before it, 64 at a time |
+| `!m.remove(k)` | `fun remove(!@, k: ?K) -> V?` | the value back, owned; the key dropped at once |
 | `!m.clear()` | `sub clear(!@)` | drops every entry |
 | `?m.items()` | `fun items(?@) -> Items[K, V] from @` | the iterator leaves `m` read-only; each `Item[?K, ?V]` (`e.key`, `e.value`) views `m` (`next(!@) -> Item[?K, ?V]? from @map`), and leaves it read-only while it lives |
 | `?m.keys()`, `?m.values()` | `fun keys(?@) -> Keys[K, V] from @` | likewise, each a `?K` or a `?V` |
 | `!m.update(f)` | `sub update(!@, f: ?sub(?K, !V))` | writes each value in place; keys stay read-only. `f` could store the key's view in the value, so a `V` that can hold it is refused, whatever `f` does ([SPEC "Generic bodies"](../SPEC.md#generic-bodies)): use a `V` that owns what it holds, or walk `items` |
 | `!m.retain(f)` | `sub retain(!@, f: ?fun(?K, !V) -> Bool)` | keeps the entries `f` is true for, in order; `f` reads each key and may write its value, in order, and cannot reach `m`; an entry it rejects is dropped then. A `V` that can hold the key's view is refused, as for `update` |
 
-`Set[K]` has `Set[K]()` and `new(capacity: n)`, `reserve(n)`,
-the field `len`, `has(k: ?K)`, `(!s).add(k: K) -> Bool` (true when `k`
-is new; otherwise `k` is dropped), `!s.take(k: ?K) -> K?`,
+`Set[K]` has `Set[K]()` and `Set[K](capacity: n)`, `reserve(n)`,
+the field `len`, `contains(k: ?K)`, `(!s).add(k: K) -> Bool` (true when `k`
+is new; otherwise `k` is dropped), `!s.remove(k: ?K) -> Bool` (true when
+it held `k`, which is dropped),
 `!s.retain(f)` with `f: ?fun(?K) -> Bool`, `clear()`, and
 `?s.items()`, each key a `?K`.
 
@@ -2372,7 +2386,7 @@ sub main()
   !ages.put(String("ada"), 36)
   !ages.put(String("bo"), 5)
   !ages.put(String("cy"), 2)
-  _ = !ages.take("bo")
+  _ = !ages.remove("bo")
   seen = Set[String]()
   _ = !seen.add(String("x"))
   print(ages, seen, Map[Int, Int]())
@@ -2395,17 +2409,17 @@ fun twice(k: ?String) -> String
   String(k, k)
 
 sub main()
-  made = Map[String, String].new()
+  made = Map[String, String]()
   for w in ["ab", "cd", "ab"]
     s = !made.ensure_with(String(w), twice)
-    !s.add("+")
-  again = Map[String, String].new()
+    !s.append("+")
+  again = Map[String, String]()
   for w in ["ab", "cd", "ab"]
     if !again.edit(w) as s
-      !s.add("+")
+      !s.append("+")
     else
       !again.put(String(w), String(w, w, "+"))
-  counts = Map[String, Int].new()
+  counts = Map[String, Int]()
   for w in ["to", "be", "to"]
     (!counts).ensure(String(w), 0) += 1
   print(made.get("ab"), made.get("cd"), again.get("ab"), counts.get("to"), counts.get("be"))
@@ -2421,13 +2435,13 @@ and `at` reads the entries by index, in the order they were put in:
 ```rig
 
 sub main()
-  counts = Map[String, Int].new()
+  counts = Map[String, Int]()
   for w in ["to", "be", "to"]
     c, added = !counts.ensure_added(String(w), 0)
     c += 1
     print(w, "is new") if added
   i = 0
-  while counts.at(i) as k, n
+  while counts.entry_at(i) as k, n
     print(i, k, n)
     i += 1
 ```
@@ -2456,23 +2470,23 @@ value while the Map changes, clone it (`+e.value`).
 ```rig
 
 sub main()
-  ages = Map[String, Int].new()
+  ages = Map[String, Int]()
   !ages.put(String("ada"), 36)
   !ages.put(String("bob"), 41)
   !ages.put(String("ada"), 37)
   print(ages.len, ages.get("ada"), ages.get("cy"))
   if !ages.edit("bob") as a
     a += 1
-  print(!ages.take("bob"), ages.has("bob"))
+  print(!ages.remove("bob"), ages.contains("bob"))
   name = String("cy")
   !ages.put(<name, 5)
   for e in ages
     print(e.key, e.value)
-  seen = Set[?String].new()
+  seen = Set[?String]()
   for w in ["b", "a", "b"]
     if (!seen).add(w)
       print("new", w)
-  print(seen.len, seen.has("a"))
+  print(seen.len, seen.contains("a"))
 ```
 
 ```output
@@ -2491,7 +2505,7 @@ changed while it lives:
 ```rig reject
 
 sub main()
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   !m.put(String("a"), 1)
   r = ?m.get("a")
   !m.put(String("b"), 2)
@@ -2509,7 +2523,7 @@ keeps no view:
 ```rig
 
 sub main()
-  m = Map[String, Int].new()
+  m = Map[String, Int]()
   for w in ["a", "b", "a"]
     n = m.get(w) ?? 0
     !m.put(String(w), n + 1)
@@ -2525,7 +2539,7 @@ A key needs `.hash()`, which a `Float` does not have:
 ```rig reject
 
 sub main()
-  m = Map[Float, Int].new()
+  m = Map[Float, Int]()
   print(m.len)
 ```
 
@@ -2567,15 +2581,15 @@ are faster than a `Map`, most at takes, at a Map turned over, at misses,
 and at large sizes; a `Map` stays the default, and walks faster.
 
 A HashMap has every member of a Map, each declared as the Map's is,
-with the same ownership, but `at`, which reads entries by an order a
+with the same ownership, but `entry_at`, which reads entries by an order a
 HashMap does not keep: `HashMap[K, V]()` and `new(capacity: n)`,
-`reserve(n)`, the field `len`, `has`, `get`, `edit`, `put`, `replace`,
+`reserve(n)`, the field `len`, `contains`, `get`, `edit`, `put`, `replace`,
 `put_if_absent`, `ensure`, `ensure_added`, `ensure_with`, `ensure_by` (whose
-`key(k)` must equal `k`, or it panics), `take`, `clear`, `items` (each
+`key(k)` must equal `k`, or it panics), `remove`, `clear`, `items` (each
 an `Item[?K, ?V]`, from a `HashItems[K, V]`), `keys` (`HashKeys`),
 `values` (`HashValues`), `update`, and `retain`, which keeps the
 entries `f` is true for. A HashSet has every member of a Set: `new`,
-`reserve`, `len`, `has`, `add`, `take`, `retain`, `clear`, and `items`
+`reserve`, `len`, `contains`, `add`, `remove`, `retain`, `clear`, and `items`
 (`HashMembers[K]`). Keys are what a Map takes, and hash and compare
 alike; `+m` clones each key and value. `print` writes a HashMap as
 `{"a": 1}` and a HashSet as `{1}`, the entries in the table's order.
@@ -2587,7 +2601,7 @@ sub main()
   !ages.put(String("ada"), 36)
   !ages.put(String("bo"), 5)
   !ages.put(String("ada"), 37)
-  _ = !ages.take("bo")
+  _ = !ages.remove("bo")
   if !ages.edit("ada") as a
     a += 1
   print(ages.len, ages.get("ada"), ages.get("bo"), ages)
@@ -2606,18 +2620,18 @@ sub main()
 3 [1, 2, 3]
 ```
 
-HashMap and HashSet have no `at`, since an unordered table has no
+HashMap and HashSet have no `entry_at`, since an unordered table has no
 stable position:
 
 ```rig reject
 
 sub main()
   m = HashMap[String, Int]()
-  print(m.at(0))
+  print(m.entry_at(0))
 ```
 
 ```error
-no method `at` on type `HashMap`
+no method `entry_at` on type `HashMap`
 ```
 
 A HashMap's entries sit in slots, in groups of 7 on arm64 and 15 on
@@ -2703,9 +2717,9 @@ main.rig:4:3: panic: lost ["a\tb"]
 
 `List[T]` is built in ([SPEC §10](../SPEC.md)). `!v.reserve(n)` makes room
 for `n` more elements without changing the length, so the next `n`
-pushes allocate nothing; a negative `n` panics. `!v.keep(n)` keeps the
+pushes allocate nothing; a negative `n` panics. `!v.truncate(n)` keeps the
 first `n` elements and drops the rest, so a List can be rewound to a
-length saved earlier. `!v.fit()` gives back the room past the elements,
+length saved earlier. `!v.shrink_to_fit()` gives back the room past the elements,
 so a List built by pushes into a large buffer is kept at its length
 without a copy: the allocator cuts a large buffer where it lies and
 copies only a small one.
@@ -2820,7 +2834,7 @@ sub main()
   for i in 0..3
     !v.push(i * i)
   print(v.len, v)
-  !v.keep(1)
+  !v.truncate(1)
   print(v)
 ```
 
@@ -3222,11 +3236,44 @@ sub main()
 
 ## String
 
-`String` is built in ([SPEC §10](../SPEC.md#string)). Besides `add` and
-`push(b)`, it takes two methods for building binary text: `!t.reserve(n)`
-makes room for `n` more bytes without changing the length, and
-`!t.push[T, e](v)` appends the bytes of the integer `v` in byte order `e`
-in one write, as `bytes.read[T, e](at)` reads them back.
+`String` is built in ([SPEC §10](../SPEC.md#string)), and holds UTF-8.
+`String.from_utf8(bytes)` makes text of bytes, a `[]U8`: a new String of
+a copy of them, or the error `TextError.utf8` when they are not UTF-8,
+the one way bytes become text (a String takes no byte alone, `push(b)`).
+A `?String`, a `Static`, or a String passes where a `[]U8` argument
+goes, to a call that keeps no view of it.
+
+```rig
+fun high(b: []U8) -> Int
+  n = 0
+  for x in b
+    n += 1 if x > 0x7f else 0
+  n
+
+sub main()
+  bytes = List[U8]()
+  !bytes.extend([0x63, 0x61, 0x66, 0xc3, 0xa9])
+  s = String.from_utf8(?bytes)!
+  print(s, s.len, high(s))
+  !bytes.push(0xff)
+  t = String.from_utf8(?bytes) catch |e|
+    print(e)
+    String()
+  print(t.len)
+```
+
+```output
+café 5 2
+TextError.utf8
+0
+```
+
+Besides `append`, it takes two methods for building binary text: `!t.reserve(n)`
+makes room for `n` more bytes without changing the length, and, in
+`raw`, where code keeps the String UTF-8 itself, `!t.push[T, e](v)`
+appends the bytes of the integer `v` in byte order `e` in one write, as
+`bytes.read[T, e](at)` reads them back (outside `raw` a `push` is
+rejected: bytes go in a `List[U8]`).
 `!t.push(v, keep: k)` appends only the first `k` bytes of a `Simd[U8, n]`
 (or `!t.push[T, e](w, keep: k)` of an integer's bytes), `0 <= k <= n`:
 it stores the whole block after the length in one write, and keeps `k`
@@ -3237,8 +3284,9 @@ bytes, so text is copied a block at a time while it is scanned
 sub main()
   t = String()
   !t.reserve(8)
-  !t.push[U32, .big](0x52696721)
-  !t.push[U16, .little](0x2121)
+  raw
+    !t.push[U32, .big](0x52696721)
+    !t.push[U16, .little](0x2121)
   print(t, t.len)
 ```
 
@@ -3263,6 +3311,8 @@ owns; and `append_rune` grows its self.
 | `s.starts_with(prefix: ?String) -> Bool`, `s.ends_with(suffix: ?String) -> Bool` | whether `s` begins with `prefix`, or ends with `suffix` |
 | `s.trim() -> ?String` | `s` without its leading and trailing ASCII whitespace |
 | `s.trim_start() -> ?String`, `s.trim_end() -> ?String` | `s` without its leading, or its trailing, ASCII whitespace |
+| `s.trim_prefix(p: ?String) -> ?String`, `s.trim_suffix(x: ?String) -> ?String` | `s` after `p`, or before `x`, removed once, or `s` unchanged when it does not start with `p`, or end with `x` |
+| `s.split_once(sep: ?String) -> (?String, ?String)?` | the parts of `s` before and after the first `sep`, two results, or `none` when it holds no `sep`: `if s.split_once("=") as k, v`; panics when `sep` is `""` |
 | `s.split(sep: ?String)` | the parts of `s` between the occurrences of `sep`, one more than `text.count(s, sep)`, some perhaps empty; panics when `sep` is `""` |
 | `s.lines()` | the lines of `s`, without their endings, `\n` or `\r\n`; a line ending at the end of `s` adds no empty line, so `""` has none |
 | `s.words()` | the words of `s`: the nonempty runs of bytes between ASCII whitespace |
@@ -3275,6 +3325,18 @@ owns; and `append_rune` grows its self.
 | `s.ascii_upper() -> String`, `s.ascii_lower() -> String` | a copy of `s` with its ASCII letters in upper, or lower, case and every other byte as it is: case is ASCII's only (`"é"` stays `"é"`) |
 | `s.runes()` | the runes of `s`, each an `Int`, in order, a byte that is not UTF-8 one U+FFFD, as `utf8.rune_at` reads them ([std.utf8](#stdutf8)) |
 | `!s.append_rune(r: Int)` | appends the UTF-8 bytes of the rune `r`, one to four, or of U+FFFD when `r` is not a rune: a negative, a surrogate, or past 0x10FFFF |
+
+The compiler implements `!s.truncate(n)`, which keeps the first `n`
+bytes and panics unless `0 <= n <= s.len` and byte `n` starts a char.
+
+A number is read from text by its type, failing with the prelude's
+error set `ParseError`, whose members are `invalid` and `overflow`, and
+which a program names with no `use`:
+
+| Function | Result |
+|---|---|
+| `Int.parse(s: ?String, base: Int = 10) -> Int!ParseError` | `s` as an `Int` in base `base`, 2 to 36: an optional sign, `+` or `-`, then digits (letters `a` to `z`, in either case, are 10 to 35), and nothing else: no `0x`, no `_`; panics for another base |
+| `Float.parse(s: ?String) -> Float!ParseError` | `s` as a `Float`: an optional sign, then digits with an optional `.` and fraction and an optional exponent (`2.5`, `.5`, `1e-3`), or `inf`, `infinity`, or `nan` in any case; the nearest `Float` to the number |
 
 A view a method returns keeps its self read-only while it lives, as
 any method's view of its self does: of an owned String, the call that
@@ -3347,8 +3409,9 @@ made one: `U8(' ').is_ascii_space()`.
 ```rig
 sub main()
   digits = 0
-  for b in "a1 B22"
-    digits += 1 if b.is_ascii_digit() else 0
+  s = "a1 B22"
+  for i in 0..s.len
+    digits += 1 if s[i].is_ascii_digit() else 0
   print(digits, U8('q').ascii_upper(), U8(65).ascii_lower(), U8(' ').is_ascii_space())
 ```
 
@@ -3361,7 +3424,7 @@ sub main()
 A plain enum's names are built in ([SPEC, Enums](../SPEC.md#enums)):
 `e.text` is the name of `e`'s variant, a `Static`, and
 `E.from_text(word)` is the variant named `word`, or `none`. Neither
-allocates, so a word read from input becomes a value as `text.parse_int`
+allocates, so a word read from input becomes a value as `Int.parse`
 makes a number, and a value prints back as text. For names that are
 not an enum's, known only when the program runs, `text.Interner` gives
 each one a dense id ([Interner](#interner)).
@@ -3444,15 +3507,12 @@ and the rest, a byte's, `b.is_ascii_digit()` and its kin, and a List's
 | `class_end(s: ?String, i: Int, table: ?[256]U8, mask: U8) -> Int` | the first index at or after `i` whose byte's class, `table[b]`, has no bit of `mask`, or `s.len`; the caller's table gives each byte its class bits; panics unless `0 <= i <= s.len` |
 | `strip_prefix(s: ?String, prefix: ?String) -> (?String)? from s` | `s` after `prefix`, or `none` when `s` does not begin with it |
 | `strip_suffix(s: ?String, suffix: ?String) -> (?String)? from s` | `s` before `suffix`, or `none` when `s` does not end with it |
-| `cut(s: ?String, sep: ?String) -> Cut? from s` | `s` around the first `sep`: a `Cut` of the part `before` it and the part `after` it, or `none` when `sep` does not occur |
 | `chunks(s: ?String, n: Int) -> List[?String] from s` | `s` cut into at most `n` runs of whole lines, in order, each about `s.len / n` bytes and ending with its line's ending, to hand out to tasks ([std.par](#stdpar)); together they are `s`, a line longer than a run's share makes its run longer and the runs fewer, and `""` has none; panics unless `n` is positive |
 | `first_chars(s: ?String, n: Int) -> ?String`, `last_chars(s: ?String, n: Int) -> ?String` | the first, or last, `n` chars of `s`, or all of `s` if it has fewer; panics when `n` is negative |
 | `char_boundary(s: ?String, i: Int) -> Int` | the char boundary at or before byte `i`: `i` where a char starts and at `s.len`, else the start of the char `i` is inside; panics unless `0 <= i <= s.len` |
 | `char_width(c: ?String) -> Int` | the terminal columns the first char of `c` takes, 0, 1, or 2 ([below](#chars)); 0 for `""` |
 | `CharBreak.new(tailored: Bool = false) -> CharBreak` | where chars start in text that comes a rune at a time: `!b.next(r) -> Bool` is whether a char starts at rune `r`, then reads it; `!b.reset()`. With `tailored`, Ghostty's rules ([below](#chars)) |
 | `width(s: ?String) -> Int` | the terminal columns `s` takes: `char_width` summed over its chars |
-| `parse_int(s: ?String, base: Int = 10) -> Int!` | `s` as an `Int` in base `base`, 2 to 36: an optional sign, `+` or `-`, then digits (letters `a` to `z`, in either case, are 10 to 35), and nothing else: no `0x`, no `_`; panics for another base |
-| `parse_float(s: ?String) -> Float!` | `s` as a `Float`: an optional sign, then digits with an optional `.` and fraction and an optional exponent (`2.5`, `.5`, `1e-3`), or `inf`, `infinity`, or `nan` in any case; the nearest `Float` to the number |
 | `parse_bool(s: ?String) -> Bool!` | `true` for `"true"` and `false` for `"false"` |
 | `edit_distance(a: ?String, b: ?String, row: !List[Int], max: Int = -1) -> Int` | the Levenshtein distance between `a` and `b` over runes (insert, delete, and substitute cost 1); `row` is the caller's scratch; with `max >= 0`, `max + 1` once the distance passes `max` |
 
@@ -3461,8 +3521,8 @@ use std.text
 
 sub main()
   line = "  name = Ada Lovelace  "
-  if text.cut(line.trim(), " = ") as kv
-    print(kv.before, "is", kv.after)
+  if line.trim().split_once(" = ") as before, after
+    print(before, "is", after)
   print("banana".index_of("an"), "banana".last_index_of("an"), text.count("banana", "a"))
   print("main.rig".starts_with("main"), text.strip_suffix("main.rig", ".rig") ?? "?")
   print("banana".contains("nab"), text.strip_prefix("banana", "x") ?? "no prefix")
@@ -3490,19 +3550,18 @@ the number is too large for its type: an `Int` outside `Int.min` to
 `Float` too small to hold is 0.
 
 ```rig
-use std.text
 
 fun total(xs: []?String) -> Int!
   sum = 0
   for x in xs
-    sum += text.parse_int(x.trim())!
+    sum += Int.parse(x.trim())!
   sum
 
 sub main()
   print(total(["12", " -3 ", "+4"]) catch -1, total(["1", "one"]) catch -1)
-  print(text.parse_float("-2.5e3") catch 0.0, text.parse_bool("false") catch true)
-  n = text.parse_int("9223372036854775808") catch |err|
-    print(err, err == text.ParseError.range)
+  print(Float.parse("-2.5e3") catch 0.0, Bool.parse("false") catch true)
+  n = Int.parse("9223372036854775808") catch |err|
+    print(err, err matches ParseError.range)
     0
   print(n)
 ```
@@ -3537,7 +3596,7 @@ Lima 10
 Oslo 7
 ```
 
-`parse_int` takes a base from 2 to 36 (a template writes an integer in base 16,
+`Int.parse` takes a base from 2 to 36 (a template writes an integer in base 16,
 8, or 2 by its slot's format spec, `{n:x}`, [SPEC](../SPEC.md#format-specs)), and `edit_distance` counts
 the edits between two names over a scratch `row` the caller reuses, so the loop
 that compares one name with many candidates allocates once:
@@ -3546,8 +3605,8 @@ that compares one name with many candidates allocates once:
 use std.text
 
 sub main()
-  print(text.parse_int("ff", base: 16)!, text.parse_int("-101", base: 2)!, text.parse_int("zz", base: 36)!)
-  print(text.parse_int("12", base: 2) catch -1)
+  print(Int.parse("ff", base: 16)!, Int.parse("-101", base: 2)!, Int.parse("zz", base: 36)!)
+  print(Int.parse("12", base: 2) catch -1)
   n = 255
   m = -8
   print(`{n:x} {n:X} {m:o}`)
@@ -3590,7 +3649,8 @@ sub main()
   for c in s.chars()
     print(c, c.len)
   print(text.first_chars(s, 4), text.last_chars(s, 2))
-  print(s[..text.char_boundary(s, 5)], "\xff\xfe\r\n".char_count())
+  raw
+    print(s[..text.char_boundary(s, 5)], "\xff\xfe\r\n".char_count())
 ```
 
 ```output
@@ -3710,15 +3770,16 @@ function takes a `?String` and allocates nothing; a String's own methods
 read its runes, `s.runes()`, and write one, `!s.append_rune(r)`
 ([String](#string)). Each function with a twin in Go's `unicode/utf8` reads every
 input, valid or not, as that twin does, so a Go port is a rename; [TEXT](design/text.md) says
-how runes fit with bytes, units, and chars.
+how runes fit with bytes, units, and chars. Text in Rig is UTF-8, so the
+examples here that show what a reader does with bytes that are not
+write them in `raw`, the one place text may hold them.
 
 | Name | Meaning | Go |
 |---|---|---|
-| `Decoded` | a rune read from a `?String`: its `rune: Int`, and the `size: Int` in bytes it took there | |
+| `Decoded` | a rune read from a `?String`: its `rune: Int`, and the `len: Int` in bytes it took there | |
 | `replacement` | 0xFFFD, read in place of a byte that is not UTF-8, and written in place of a value that is not a rune; a byte below 0x80 is a whole rune (Go's `RuneSelf`) | `RuneError` |
 | `rune_at(s: ?String, i: Int) -> Decoded` | the rune just after the cursor `i`, whose sequence starts at `i` | `DecodeRuneInString(s[i:])` |
 | `rune_before(s: ?String, i: Int) -> Decoded` | the rune just before the cursor `i`, whose sequence ends at `i` | `DecodeLastRuneInString(s[:i])` |
-| `rune_size(s: ?String, i: Int) -> Int?` | the size in bytes, 1 to 4, of the valid rune that starts at `i`, or `none` when the bytes there are not valid UTF-8 or `i` is `s.len` | |
 | `len(r: Int) -> Int?` | the bytes, 1 to 4, that `r` takes in UTF-8, or `none` when `r` is not a rune: a negative, a surrogate, or past 0x10FFFF | `RuneLen` |
 | `rune_count(s: ?String) -> Int` | the runes of `s`, each bad byte counted as one | `RuneCountInString` |
 | `is_valid(s: ?String) -> Bool` | whether `s` is well-formed UTF-8 | `ValidString` |
@@ -3744,11 +3805,11 @@ test/cli/text_go.sh` asks Go again, when it is installed).
 
 - **Size 1:** where the bytes are not valid UTF-8 (a stray continuation
   byte, a truncated or overlong sequence, an encoded surrogate, or
-  anything past U+10FFFF), the result is `Decoded(rune: 0xFFFD, size: 1)`,
+  anything past U+10FFFF), the result is `Decoded(rune: 0xFFFD, len: 1)`,
   so a reader steps over one byte.
 - **Size 0:** where there is nothing to read, `rune_at(s, s.len)`
   and `rune_before(s, 0)`, the empty `?String` included, the result is
-  `Decoded(rune: 0xFFFD, size: 0)`.
+  `Decoded(rune: 0xFFFD, len: 0)`.
 - `rune_before` gives size 1 when the bytes behind `i` do not form one
   valid rune ending at `i`.
 - An index outside 0 to `s.len` panics, as indexing does.
@@ -3760,10 +3821,11 @@ from an error, while `utf8.len(utf8.replacement)` is always 3:
 use std.utf8
 
 sub main()
-  for s in ["", "\u{fffd}", "\xe2\x82", "\xed\xa0\x80", "\x80\x80\x80\x80\x80"]
-    a = utf8.rune_at(s, 0)
-    b = utf8.rune_before(s, s.len)
-    print(s.len, a.rune, a.size, b.rune, b.size, utf8.rune_count(s), utf8.is_valid(s))
+  raw
+    for s in ["", "\u{fffd}", "\xe2\x82", "\xed\xa0\x80", "\x80\x80\x80\x80\x80"]
+      a = utf8.rune_at(s, 0)
+      b = utf8.rune_before(s, s.len)
+      print(s.len, a.rune, a.len, b.rune, b.len, utf8.rune_count(s), utf8.is_valid(s))
 ```
 
 ```output
@@ -3782,17 +3844,18 @@ gives the runes read forward:
 use std.utf8
 
 sub main()
-  s = "a\u{e9}\u{20ac}\xff\u{1f600}"
-  i = 0
-  while i < s.len
-    d = utf8.rune_at(s, i)
-    print(d.rune, d.size)
-    i += d.size
-  while i > 0
-    d = utf8.rune_before(s, i)
-    print(d.rune, d.size)
-    i -= d.size
-  print(utf8.rune_at(s, s.len).size, utf8.rune_size(s, 1) ?? 0, utf8.rune_size(s, 2) ?? 0, utf8.rune_size(s, 6) ?? 0)
+  raw
+    s = "a\u{e9}\u{20ac}\xff\u{1f600}"
+    i = 0
+    while i < s.len
+      d = utf8.rune_at(s, i)
+      print(d.rune, d.len)
+      i += d.len
+    while i > 0
+      d = utf8.rune_before(s, i)
+      print(d.rune, d.len)
+      i -= d.len
+    print(utf8.rune_at(s, s.len).len, utf8.rune_at(s, 1).len, utf8.rune_at(s, 2).len, utf8.rune_at(s, 6).len)
 ```
 
 ```output
@@ -3806,7 +3869,7 @@ sub main()
 8364 3
 233 2
 97 1
-0 2 0 0
+0 2 1 1
 ```
 
 `ascii_end` finds where a run of ASCII ends, testing many bytes at
@@ -3831,9 +3894,10 @@ sub main()
   while i < s.len
     j = utf8.ascii_end(s, i)
     print(i, j, s[i..j])
-    i = j + utf8.rune_at(s, j).size if j < s.len else j
-  t = "a\u{e9}\u{1f600}\xff"
-  print(utf8.rune_count(t), utf16.unit_count(t), utf8.ascii_end(s, s.len))
+    i = j + utf8.rune_at(s, j).len if j < s.len else j
+  raw
+    t = "a\u{e9}\u{1f600}\xff"
+    print(utf8.rune_count(t), utf16.unit_count(t), utf8.ascii_end(s, s.len))
 ```
 
 ```output
@@ -3851,8 +3915,9 @@ use std.utf8
 
 sub main()
   out = String()
-  for r in "\u{e9}t\u{e9}\x80".runes()
-    !out.append_rune(r)
+  raw
+    for r in "\u{e9}t\u{e9}\x80".runes()
+      !out.append_rune(r)
   !out.append_rune(0xD800)
   print(out, out.len, ?out == "\u{e9}t\u{e9}\u{fffd}\u{fffd}", utf8.is_ascii(?out))
   for r in [0x41, 0xe9, 0x20ac, 0x1f600, 0xd800, 0x110000, -1]
@@ -3902,7 +3967,8 @@ use std.utf16
 
 sub main()
   s = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"
-  print(s.len, utf16.unit_count(s), utf16.unit_count("a\xffb"))
+  raw
+    print(s.len, utf16.unit_count(s), utf16.unit_count("a\xffb"))
   for u in [0, 1, 2, 3, 8, 20]
     print(u, utf16.byte_index(s, u))
   print(utf16.len(0x41) ?? 0, utf16.len(0x1f600) ?? 0, utf16.len(0xd800) ?? 0)
@@ -4124,13 +4190,16 @@ before it returns.
 | `doc.kind(i: Int) -> Kind` | the entry at `i`: `null`, `bool`, `int`, `float`, `string`, `array`, `array_end`, `object`, or `object_end` |
 | `doc.bool(i: Int) -> Bool`, `doc.int(i: Int) -> Int`, `doc.float(i: Int) -> Float` | the value of a `bool`, `int`, or `float` entry |
 | `doc.string(i: Int) -> ?String` | a `string` entry, an object's key included: its decoded UTF-8 bytes |
-| `doc.next(i: Int) -> Int` | the index just past the value at `i`, past its closing entry for an array or object, to skip it |
+| `doc.after(i: Int) -> Int` | the index just past the value at `i`, past its closing entry for an array or object, to skip it |
 
 A failure is a member of `json.Error` naming the reason, each with `at`,
-the byte offset of the byte that cannot be read: `empty` (only
-whitespace), `unexpected`, `eof`, `number`, `range`, `escape`,
-`surrogate`, `control`, `utf8`, `trailing`, `depth`, or `too_large`.
-It prints as `json.Error.eof(at: 5)`, and a `match` takes it apart.
+the byte offset of the byte that cannot be read, and its `line` and
+`column`, from 1, lines ending at `\n` and the column in bytes, counted
+only when a read fails:
+`empty` (only whitespace), `unexpected`, `eof`, `number`, `range`,
+`escape`, `surrogate`, `control`, `utf8`, `trailing`, `depth`, or
+`too_large`. It prints as `json.Error.eof(at: 5, line: 1, column: 6)`,
+and a `match` takes it apart.
 
 An object's entries are its keys and values, alternating, between its
 `object` and `object_end` entries. A string without escapes is a view of
@@ -4200,7 +4269,7 @@ sub main()
   n = count("[1, 2") catch |e|
     print(e)
     match e
-      .eof(at) => print("cut short at byte", at)
+      .eof(:at) => print("cut short at byte", at)
       _ => print("not JSON")
     -1
   print(n)
@@ -4216,10 +4285,10 @@ sub main()
 
 ```output
 5
-json.Error.eof(at: 5)
+json.Error.eof(at: 5, line: 1, column: 6)
 cut short at byte 5
 -1
-json.Error.unexpected(at: 3)
+json.Error.unexpected(at: 3, line: 1, column: 4)
 10
 ```
 

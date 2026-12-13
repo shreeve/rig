@@ -276,7 +276,7 @@ RIG
 cat >loops/notes.md <<'MD'
 ```rig
 sub main()
-  for c, k in "ab"
+  for c, k in ["a", "b"]
     print(k, c)
 ```
 
@@ -638,6 +638,30 @@ expect_has "$(cat bang/main.rig)" "pub Y: Int = 5" "a pub constant"
 expect_has "$(cat bang/main.rig)" "  new x = x + 1" "a new binding"
 expect_has "$(cat bang/main.rig)" "  q, r = two()" "results"
 "$RIG" check bang/main.rig >err.txt 2>&1 || fail "the fixed =! forms check: $(cat err.txt)"
+
+# ---- `for b in s` over text is the index loop it was, exact: nested
+# loops each get an index of their own, a loop that binds no element
+# keeps `_`, and the program prints what it did.
+mkdir -p textloops
+cat >textloops/main.rig <<'RIG'
+fun sum(s: ?String) -> Int
+  h = 0
+  for b in s
+    for c in s
+      for _ in s
+        h += Int(b) * Int(c)
+  h
+
+sub main()
+  print(sum("ab"))
+RIG
+fixes --apply textloops >out.txt 2>&1 || fail "the text loops: $(cat out.txt)"
+expect_has "$(cat textloops/main.rig)" "  for i in 0..s.len
+    b = s[i]
+    for j in 0..s.len
+      c = s[j]
+      for _ in 0..s.len" "nested text loops: $(cat textloops/main.rig)"
+expect_eq "$("$RIG" run textloops/main.rig 2>&1)" "76050" "the fixed text loops run"
 
 [[ "$(cat "$ROOT/migrate-0.7.ledger" 2>/dev/null)" == "$ledger_before" ]] || fail "a fixture changed Rig's own ledger"
 exit 0

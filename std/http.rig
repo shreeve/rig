@@ -50,24 +50,24 @@ pub enum ContentType
 # 304 is sent with no type and no body, whatever these hold.
 pub obj Response
   pub status: Int
-  pub type: ContentType
+  pub content_type: ContentType
   pub body: String
 
 # A 200 response of plain text.
 pub fun text(body: ?String) -> Response
-  Response(status: 200, type: .text, body: String(body))
+  Response(status: 200, content_type: .text, body: String(body))
 
 # A 200 response of JSON, `body` written as JSON already.
 pub fun json(body: ?String) -> Response
-  Response(status: 200, type: .json, body: String(body))
+  Response(status: 200, content_type: .json, body: String(body))
 
 # A 200 response of HTML.
 pub fun html(body: ?String) -> Response
-  Response(status: 200, type: .html, body: String(body))
+  Response(status: 200, content_type: .html, body: String(body))
 
 # A response of status `code` and plain text `body`.
 pub fun status(code: Int, body: ?String) -> Response
-  Response(status: code, type: .text, body: String(body))
+  Response(status: code, content_type: .text, body: String(body))
 
 # 404, not found.
 pub fun not_found() -> Response

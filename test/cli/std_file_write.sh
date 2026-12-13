@@ -38,9 +38,10 @@ use std.file
 fun put(path: String, n: Int) -> Bool!
   data = String()
   i = 0
-  while i < n
-    !data.push(U8(i % 256))
-    i += 1
+  raw
+    while i < n
+      !data.push(U8(i % 256))
+      i += 1
   file.write(?path, ?data, parents: true) catch return false
   (file.read(?path)! ?? String()) == data
 
@@ -64,12 +65,12 @@ EOF2
 want='a.txt 7 true
 a.txt 1 true
 empty.txt 0 true
-deep/er/est/b.txt file.Error.not_found
+deep/er/est/b.txt file.Error.not_found(path: "deep/er/est/b.txt")
 deep/er/est/b.txt 4 true
 deep/c.txt 6 true
-a.txt/c.txt file.Error.not_directory
-deep file.Error.is_directory
- file.Error.not_found'
+a.txt/c.txt file.Error.not_directory(path: "a.txt/c.txt")
+deep file.Error.is_directory(path: "deep")
+ file.Error.not_found(path: "")'
 for mode in debug release; do
     flag=; [[ $mode == release ]] && flag=--release
     rm -rf a.txt empty.txt deep t
@@ -84,7 +85,7 @@ for mode in debug release; do
         out=$(RIG_SANITIZE=1 rig run $flag denied.rig 2>&1); rc=$?
         chmod 700 ro
         expect_rc $rc 0 "$mode denied: $out"
-        expect_eq "$out" $'ro/a.txt file.Error.denied\nro/sub/a.txt file.Error.denied' "$mode: denied"
+        expect_eq "$out" $'ro/a.txt file.Error.denied(path: "ro/a.txt")\nro/sub/a.txt file.Error.denied(path: "ro/sub/a.txt")' "$mode: denied"
     fi
 done
 exit 0

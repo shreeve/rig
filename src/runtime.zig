@@ -226,23 +226,36 @@ pub const Config = struct {
 pub const config: Config = if (@hasDecl(root, decl(.config))) root.__rig_config else .{};
 
 // Errors with data. A program in which a member with fields reaches
-// `error` names its error glue in its root's `Config`: the size and
-// alignment of the program's largest member's fields, and functions that
-// drop and print a member's fields given its code. A failure is its Zig
-// error code and an `ErrData`, the bytes of its fields, which the code
-// says how to read. Every place the runtime keeps or discards a Rig
-// failure keeps or drops its data. With no glue, `ErrData` has no bytes
-// and every branch on it is dead at compile time, so a program none of
-// whose errors has fields runs as it would without any of this. The
-// runtime's own tests use `TestErrorGlue`, which counts what it drops.
+// `error` names its error glue in its root's `Config`: functions that
+// drop, clone, compare, and print a member's fields given its code. A
+// failure is its Zig error code and an `ErrData`, one word that points
+// at its fields, out of line in a block of their own that the failing
+// `return` allocates, which the code says how to read. So a failure
+// costs its allocation only when it fails, and an error held as a value
+// is two words whatever its fields. Every place the runtime keeps or
+// discards a Rig failure keeps or drops its data. With no glue, `ErrData`
+// has no bytes and every branch on it is dead at compile time, so a
+// program none of whose errors has fields runs as it would without any
+// of this. The runtime's own tests use `TestErrorGlue`, which counts what
+// it drops.
 
 /// The program's error glue, if a member with fields reaches `error`.
 pub const error_glue: ?type = if (builtin.is_test) TestErrorGlue else config.error_glue;
 
-/// The bytes of a failure's fields: room for the program's largest
-/// member's, or none.
+/// A failure's fields: the address of the block that holds them, for a
+/// member with fields, or nothing at all in a program with no glue.
 pub const ErrData = extern struct {
-    bytes: [if (error_glue) |g| g.size else 0]u8 align(if (error_glue) |g| g.alignment else 1),
+    bytes: [if (error_glue != null) @sizeOf(usize) else 0]u8 align(if (error_glue != null) @alignOf(usize) else 1),
+
+    /// The block of fields `F` the bytes point at.
+    inline fn box(data: *const ErrData, comptime F: type) *F {
+        return @as(*const *F, @ptrCast(@alignCast(&data.bytes))).*;
+    }
+
+    /// Point the bytes at `p`, a block of fields.
+    inline fn setBox(data: *ErrData, p: anytype) void {
+        @as(*@TypeOf(p), @ptrCast(@alignCast(&data.bytes))).* = p;
+    }
 };
 
 /// Where a function that may fail with fields writes them: the hidden
@@ -301,7 +314,17 @@ pub const ErrorValue = struct {
 
     /// The member's fields, read in place as their struct `F`.
     pub fn fieldsAs(self: *const ErrorValue, comptime F: type) *const F {
-        return @ptrCast(@alignCast(&self.data));
+        return self.data.box(F);
+    }
+
+    /// The member's fields, taken as their struct `F`: the value owns
+    /// none of them after, and their block is freed (`match <e`).
+    pub fn takeFields(self: *const ErrorValue, comptime F: type) F {
+        if (comptime @sizeOf(F) == 0) return .{};
+        const p = self.data.box(F);
+        const out = p.*;
+        destroy(p);
+        return out;
     }
 
     pub fn __rig_drop(self: *ErrorValue) void {
@@ -368,6 +391,26 @@ pub inline fn failWith(out: ErrSlot, code: anyerror, members_fields: anytype) an
     return code;
 }
 
+/// A failure of std's Zig with `code`, given `text`, what the call was
+/// about (a path, an address): a member whose one field is a String
+/// (`file.Error.not_found(path:)`) takes a copy of it, in slot `out`, as
+/// the program's glue makes it; any other code (a `task.Error`) fails as
+/// it is. The fields are made only here, as the call fails.
+pub fn failText(out: anytype, code: anytype, text: []const u8) @TypeOf(code) {
+    @branchHint(.cold);
+    // A call no one takes the fields of (`no_slot`) makes none.
+    if (comptime @TypeOf(out) == ErrSlot and @sizeOf(ErrData) > 0) if (comptime error_glue) |g| g.context(code, out, text);
+    return code;
+}
+
+/// Whether the Zig function `f` of a Zig-backed Rig function with `n`
+/// parameters takes the slot its failure's fields go in, last
+/// (`failText`).
+pub fn shimTakesSlot(comptime f: anytype, comptime n: usize) bool {
+    const params = @typeInfo(@TypeOf(f)).@"fn".param_types;
+    return params.len == n + 1 and params[n] == ErrSlot;
+}
+
 /// `e == E.name`: whether `v`, an error value or a code, is `code`.
 pub inline fn isError(v: anytype, code: anyerror) bool {
     const V = @TypeOf(v);
@@ -411,14 +454,16 @@ pub inline fn failValue(out: ErrSlot, v: ErrorValue) anyerror {
     return v.code;
 }
 
-/// Write `fields`, a member's struct of fields, into the bytes `data`
-/// (a failure's slot, or an `ErrorValue`'s); nothing for a member
-/// without fields.
+/// Put `fields`, a member's struct of fields, in a block of their own
+/// that `data` (a failure's slot, or an `ErrorValue`'s) points at;
+/// nothing for a member without fields.
 pub inline fn writeErrorFields(data: *ErrData, fields: anytype) void {
     const F = @TypeOf(fields);
     if (comptime @sizeOf(F) == 0) return;
-    comptime std.debug.assert(@sizeOf(F) <= @sizeOf(ErrData) and @alignOf(F) <= @alignOf(ErrData));
-    @as(*F, @ptrCast(@alignCast(data))).* = fields;
+    comptime std.debug.assert(@sizeOf(ErrData) == @sizeOf(usize));
+    const p = create(F);
+    p.* = fields;
+    data.setBox(p);
 }
 
 /// The glue a program declares for its members with fields, written by
@@ -427,22 +472,33 @@ pub inline fn writeErrorFields(data: *ErrData, fields: anytype) void {
 pub fn ErrorGlueOps(comptime F: type) type {
     return struct {
         pub fn drop(data: *ErrData) void {
-            dropElement(F, @as(*F, @ptrCast(@alignCast(data))));
+            const p = data.box(F);
+            dropElement(F, p);
+            destroy(p);
         }
         pub fn clone(src: *const ErrData, dst: *ErrData) void {
-            @as(*F, @ptrCast(@alignCast(dst))).* = cloneValue(@as(*const F, @ptrCast(@alignCast(src))));
+            const p = create(F);
+            p.* = cloneValue(@as(*const F, src.box(F)));
+            dst.setBox(p);
         }
         pub fn hash(data: *const ErrData) u64 {
-            return hashAs(F, @as(*const F, @ptrCast(@alignCast(data))).*);
+            return hashAs(F, data.box(F).*);
         }
         pub fn eqlFields(a: *const ErrData, b: *const ErrData) bool {
-            return eql(@as(*const F, @ptrCast(@alignCast(a))).*, @as(*const F, @ptrCast(@alignCast(b))).*);
+            return eql(a.box(F).*, b.box(F).*);
+        }
+        /// The fields of a member whose one field is a String, made of
+        /// a copy of `text` (`failText`).
+        pub fn context(data: *ErrData, text: []const u8) void {
+            const p = create(F);
+            @field(p.*, @typeInfo(F).@"struct".field_names[0]) = String.ofBytes(text);
+            data.setBox(p);
         }
         /// `Set.member(field: value, ...)`, the name given.
         pub fn print(name: []const u8, data: *const ErrData, w: *std.Io.Writer) std.Io.Writer.Error!void {
             try w.writeAll(name);
             try w.writeAll("(");
-            const v: *const F = @ptrCast(@alignCast(data));
+            const v: *const F = data.box(F);
             inline for (@typeInfo(F).@"struct".field_names, 0..) |name_f, i| {
                 if (i > 0) try w.writeAll(", ");
                 try w.print("{s}: ", .{name_f});
@@ -453,11 +509,9 @@ pub fn ErrorGlueOps(comptime F: type) type {
     };
 }
 
-/// The glue of the runtime's tests: `error.WithData` carries 16 bytes,
-/// and each drop of them is counted.
+/// The glue of the runtime's tests: `error.WithData` carries a word,
+/// and each drop of it is counted.
 pub const TestErrorGlue = struct {
-    pub const size: usize = 16;
-    pub const alignment: usize = 8;
     /// Counted from any thread: a test's tasks fail on several.
     pub var drops: std.atomic.Value(usize) = .init(0);
 
@@ -484,6 +538,12 @@ pub const TestErrorGlue = struct {
     pub fn eql(code: anyerror, a: *const ErrData, b: *const ErrData) bool {
         _ = code;
         return std.mem.eql(u8, &a.bytes, &b.bytes);
+    }
+
+    pub fn context(code: anyerror, data: *ErrData, text: []const u8) void {
+        _ = code;
+        _ = data;
+        _ = text;
     }
 };
 pub const Control = tasks.Control;
@@ -3318,7 +3378,7 @@ pub fn Cell(comptime T: type) type {
         // A `Cell(List(E))` answers its List's members. No user code runs
         // while the List is in use: `push`, `pop`, `len`, and the element
         // reads and writes of a plain-data `E` run no destructor, `clear`
-        // empties the cell before it drops the elements, and `keep` pops
+        // empties the cell before it drops the elements, and `truncate` pops
         // each element before it drops it.
 
         /// The element type when `T` is a List; referenced only then.
@@ -3351,7 +3411,7 @@ pub fn Cell(comptime T: type) type {
         /// Each element leaves the List before it drops, so a drop that
         /// reaches back into the cell finds the elements not yet dropped;
         /// what it pushes past the first `n` is dropped in turn.
-        pub fn listKeep(self: *Self, n: Int) void {
+        pub fn listTruncate(self: *Self, n: Int) void {
             const rest = indexHeld(n, self.value.len + 1);
             if (comptime !needsDrop(E)) {
                 self.value.len = rest;
@@ -3876,9 +3936,40 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             return pack(Opt(T), m.ptr[self.len]);
         }
 
+        /// `!xs.shift()`: remove and return the first element, moving
+        /// the rest down by one, or none when the List is empty; the
+        /// caller owns it.
+        pub fn shift(self: *Self) Opt(T) {
+            if (self.len == 0) return pack(Opt(T), null);
+            return pack(Opt(T), self.remove_at(0));
+        }
+
+        /// `!xs.unshift(x)`: put `value` at the front, moving the
+        /// elements up by one.
+        pub fn unshift(self: *Self, value: T) void {
+            self.insert_at(0, value);
+        }
+
+        /// `!xs.retain(f)`: keep the elements `f` passes, in their
+        /// order, dropping each it rejects then; `f` reads each once,
+        /// first to last.
+        pub fn retain(self: *Self, f: anytype) void {
+            const m = self.mem();
+            const n = self.len;
+            invariant(n <= m.len);
+            var kept: usize = 0;
+            for (0..n) |i| {
+                if (f.call(.{readView(&m.ptr[i])})) {
+                    if (kept != i) m.ptr[kept] = m.ptr[i];
+                    kept += 1;
+                } else if (comptime needsDrop(T)) dropElement(T, &m.ptr[i]);
+            }
+            self.len = kept;
+        }
+
         /// Insert `value` at `i`, moving the elements from `i` on up by
         /// one; `i` may be `len`. Panics unless `0 <= i <= len`.
-        pub fn insert(self: *Self, i: Int, value: T) void {
+        pub fn insert_at(self: *Self, i: Int, value: T) void {
             const idx = indexHeld(i, self.len + 1);
             self.reserveTotal(self.len + 1);
             const m = self.mem();
@@ -3890,7 +3981,7 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
         /// Remove and return the element at `i`, moving the ones after
         /// it down by one; the caller owns it. Panics unless
         /// `0 <= i < len`.
-        pub fn remove(self: *Self, i: Int) T {
+        pub fn remove_at(self: *Self, i: Int) T {
             const idx = indexHeld(i, self.len);
             const m = self.mem();
             const value = m[idx];
@@ -3963,14 +4054,14 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             }
         }
 
-        /// `!v.fit()`: the buffer cut to the elements the List holds, so
+        /// `!v.shrink_to_fit()`: the buffer cut to the elements the List holds, so
         /// it holds no room past them: freed when it holds none, and for
         /// a List with inline room, its elements moved back into the List
         /// when they fit there. A large buffer is cut where it lies, its
         /// room past the elements given back to the allocator with no
         /// copy (`alloc.shrinkLarge`); a small one is copied into the
         /// smallest block that holds them (`reallocSlice`).
-        pub fn fit(self: *Self) void {
+        pub fn shrink_to_fit(self: *Self) void {
             if (comptime @sizeOf(T) == 0) return;
             if (comptime inline_len > 0) {
                 if (self.buf.len == 0) return;
@@ -3985,10 +4076,10 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             self.buf = reallocSlice(T, self.buf, self.len);
         }
 
-        /// `!v.keep(n)`: keep the first `n` elements and drop the rest,
+        /// `!v.truncate(n)`: keep the first `n` elements and drop the rest,
         /// last first as `clear` does, keeping the buffer. Panics unless
         /// `0 <= n <= len`.
-        pub fn keep(self: *Self, n: Int) void {
+        pub fn truncate(self: *Self, n: Int) void {
             const rest = indexHeld(n, self.len + 1);
             if (comptime !needsDrop(T)) {
                 self.len = rest;
@@ -4022,11 +4113,11 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
         /// `!v.resize(n, x)`: grow to `n` elements with copies of `x`,
         /// one allocation at most (growing as `push` does, so resizing
         /// up by small steps stays linear) and one `@memset`, or shrink
-        /// to `n` as `keep` does. Sema admits only a `T` that copies.
+        /// to `n` as `truncate` does. Sema admits only a `T` that copies.
         /// Panics when `n` is negative.
         pub fn resize(self: *Self, n: Int, value: T) void {
             const want = std.math.cast(usize, n) orelse @panic("negative size");
-            if (want <= self.len) return self.keep(n);
+            if (want <= self.len) return self.truncate(n);
             self.reserveTotal(want);
             const m = self.mem();
             invariant(want <= m.len);
@@ -4225,7 +4316,7 @@ fn isPacked(comptime T: type) bool {
 // -----------------------------------------------------------------------------
 
 /// `String`: owned, growable bytes, UTF-8 by convention. `String(a, b)` and
-/// `!t.add(a, b)` write each value as `print` does at the top level
+/// `!t.append(a, b)` write each value as `print` does at the top level
 /// (`writeValue`), with no separators; a `?String` taken from a `String` views
 /// its buffer, which the ownership checker keeps from changing while a
 /// view is in use.
@@ -4306,7 +4397,7 @@ pub const String = struct {
         return t;
     }
 
-    /// `!t.add(a, b, ...)`: the pieces as `print` takes them (`piecesOf`),
+    /// `!t.append(a, b, ...)`: the pieces as `print` takes them (`piecesOf`),
     /// with no separators. Inlined, it is a straight line of appends:
     /// each run of text once, each value by the one writer of its type.
     pub inline fn add(self: *String, pieces: anytype) void {
@@ -4506,6 +4597,17 @@ pub const String = struct {
     /// `!t.clear()`: empty, keeping the buffer.
     pub fn clear(self: *String) void {
         self.list.items.len = 0;
+    }
+
+    /// `!t.truncate(n)`: keep the first `n` bytes, keeping the buffer.
+    /// Panics unless `0 <= n <= len` and byte `n` starts a char: the
+    /// end, or a byte that is no UTF-8 continuation byte.
+    pub fn truncate(self: *String, n: Int) void {
+        const items = self.list.items;
+        const want = std.math.cast(usize, n) orelse @panic("truncate: a negative length");
+        if (want > items.len) @panic("truncate: a length past the end of the text");
+        if (want < items.len and items[want] & 0xC0 == 0x80) @panic("truncate: a length inside a char");
+        self.list.items.len = want;
     }
 
     /// The bytes, as a `?String`: `?t[..]`, `?t` where a `?String` goes.
@@ -4724,10 +4826,12 @@ pub fn expectShim(comptime f: anytype, comptime Rig: type, comptime Errors: type
     };
     const ri = @typeInfo(Rig).@"fn";
     const ret = fi.return_type orelse shimMismatch(F, lowered, name);
-    if (@typeInfo(ret) != .error_union or fi.attrs.varargs or fi.param_types.len != ri.param_types.len or
+    // It may take the slot its failure's fields go in, last (`failText`).
+    const n = if (shimTakesSlot(f, ri.param_types.len)) ri.param_types.len else fi.param_types.len;
+    if (@typeInfo(ret) != .error_union or fi.attrs.varargs or n != ri.param_types.len or
         @typeInfo(ret).error_union.payload != @typeInfo(rig_ret).error_union.payload or
         !std.meta.eql(fi.attrs.@"callconv", ri.attrs.@"callconv")) shimMismatch(F, lowered, name);
-    for (fi.param_types, ri.param_types, fi.param_attrs, ri.param_attrs) |p, q, pa, qa| if (p != q or pa.@"noalias" != qa.@"noalias") shimMismatch(F, lowered, name);
+    for (fi.param_types[0..n], ri.param_types, fi.param_attrs[0..n], ri.param_attrs) |p, q, pa, qa| if (p != q or pa.@"noalias" != qa.@"noalias") shimMismatch(F, lowered, name);
     const set = @typeInfo(@typeInfo(ret).error_union.error_set).error_set.error_names orelse
         @compileError("rig: the Zig function of `" ++ name ++ "` returns `anyerror`; it must name the errors it returns, each an error of module `" ++ moduleOf(name) ++ "`");
     const allowed = @typeInfo(Errors || Stop).error_set.error_names.?;
@@ -5452,6 +5556,66 @@ pub fn slice(items: anytype, lo: anytype, hi: anytype) []const std.meta.Elem(@Ty
     return items[b[0]..b[1]];
 }
 
+/// `s[lo..hi]` of text: `slice`, and it panics, in every build mode,
+/// unless each end is on a rune boundary: the text's end, or a byte that
+/// starts a rune, not one that continues it (`0b10xxxxxx`).
+/// An open end, 0 or the length, is a boundary, and is not tested; a
+/// continuing byte is one below -64 as an `i8`.
+pub fn textSlice(items: []const u8, lo: anytype, hi: anytype) []const u8 {
+    return textSliceProven(items, lo, hi, .{});
+}
+
+/// The ends of a slice of text the compiler proved on rune boundaries
+/// (`Proven.lower` the start, `.upper` the end): those are not tested,
+/// but asserted under `verify_proofs`.
+pub const RuneEnds = struct { lo: bool = false, hi: bool = false };
+
+/// `textSlice` with the ends `known` proves untested. Inside the text,
+/// both ends are tested in one branch.
+pub inline fn textSliceProven(items: []const u8, lo: anytype, hi: anytype, comptime known: RuneEnds) []const u8 {
+    const b = bounds(items.len, lo, hi);
+    const p = items.ptr;
+    const n = items.len;
+    const test_lo = !(@TypeOf(lo) == comptime_int and lo == 0) and !known.lo;
+    const test_hi = @TypeOf(hi) != @TypeOf(null) and !known.hi;
+    // A proven end inside a rune means the text holds bytes that are not
+    // UTF-8, which only `raw` code can have put there.
+    if (verify_proofs) {
+        if (known.lo and b[0] < n and continues(p[b[0]])) rawTextPanic(b[0]);
+        if (known.hi and b[1] < n and continues(p[b[1]])) rawTextPanic(b[1]);
+    }
+    // `bounds` gave `b[0] <= b[1] <= n`, so below `n` each read is in
+    // the text.
+    if (test_lo and test_hi) {
+        if (b[1] < n) {
+            if (@intFromBool(continues(p[b[0]])) | @intFromBool(continues(p[b[1]])) != 0) runePanic(items, b);
+        } else if (b[0] < n and continues(p[b[0]])) runePanic(items, b);
+    } else if (test_lo) {
+        if (b[0] < n and continues(p[b[0]])) runePanic(items, b);
+    } else if (test_hi) {
+        if (b[1] < n and continues(p[b[1]])) runePanic(items, b);
+    }
+    return p[b[0]..b[1]];
+}
+
+/// Whether byte `c` continues a rune, `0b10xxxxxx`: below -64 as an `i8`.
+inline fn continues(c: u8) bool {
+    return @as(i8, @bitCast(c)) < -64;
+}
+
+fn rawTextPanic(byte: usize) noreturn {
+    @branchHint(.cold);
+    var buf: [128]u8 = undefined;
+    @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)", .{byte}) catch "slice of text inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)");
+}
+
+fn runePanic(items: []const u8, b: [2]usize) noreturn {
+    @branchHint(.cold);
+    const byte = if (b[0] < items.len and items[b[0]] & 0xC0 == 0x80) b[0] else b[1];
+    var buf: [96]u8 = undefined;
+    @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune", .{byte}) catch "slice of text inside a rune");
+}
+
 /// `!xs[lo..hi]`: `slice`, writable.
 pub fn sliceMut(items: anytype, lo: anytype, hi: anytype) []std.meta.Elem(@TypeOf(items)) {
     const b = bounds(items.len, lo, hi);
@@ -5631,19 +5795,7 @@ pub fn totalOrder(a: anytype, b: anytype) Order {
     return fromMath(intOrder(x, y));
 }
 
-/// `x.min(y)` of floats: the smaller, a NaN losing to a number (IEEE 754
-/// minimumNumber); NaN only when both are.
-pub fn floatMin(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
-    return @min(a, b);
-}
-
-/// `x.max(y)` of floats: the larger, a NaN losing to a number (IEEE 754
-/// maximumNumber); NaN only when both are.
-pub fn floatMax(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
-    return @max(a, b);
-}
-
-/// `x.clamp(lo, hi)` of floats: `lo` when `x < lo`, `hi` when `x > hi`,
+/// `clamp(x, lo, hi)` of floats: `lo` when `x < lo`, `hi` when `x > hi`,
 /// else `x`, so a NaN `x` stays one. Panics when `hi < lo` or either
 /// bound is a NaN.
 pub fn floatClamp(x: anytype, lo: @TypeOf(x), hi: @TypeOf(x)) @TypeOf(x) {
@@ -5688,7 +5840,7 @@ pub inline fn minOf(comptime T: type, a: T, b: T) T {
     return x;
 }
 
-/// The built-in `clamp(x, lo, hi)` and `x.clamp(lo, hi)`: `lo` when
+/// The built-in `clamp(x, lo, hi)`: `lo` when
 /// `x < lo`, `hi` when `hi < x`, else `x`. A float's is `floatClamp`.
 /// Panics when `hi < lo`. The two not given back are dropped.
 pub inline fn clampOf(comptime T: type, x: T, lo: T, hi: T) T {
@@ -6321,7 +6473,7 @@ pub inline fn maskArray(m: anytype) [maskLen(@TypeOf(m))]bool {
 }
 
 /// `a & b`, `a | b`, and `a ^ b` of two masks, and `a == b` and `a != b`,
-/// which compare them lane by lane; `m.not()`. On a wide mask's bytes, `&`
+/// which compare them lane by lane; `m.bit_not()`. On a wide mask's bytes, `&`
 /// and `|` are the lanes' minimum and maximum, which are the same for 0
 /// and 0xFF: LLVM turns `|` and `&` of the bytes of comparisons back into
 /// `<n x i1>` selects, which NEON then widens to bytes again with a shift
@@ -11924,13 +12076,13 @@ test "List of plain data" {
 test "List insert and remove move the elements after the index" {
     const before = usage();
     var v: List(i32) = .empty;
-    v.insert(0, 3);
-    v.insert(0, 1);
-    v.insert(2, 4);
-    v.insert(1, 2);
+    v.insert_at(0, 3);
+    v.insert_at(0, 1);
+    v.insert_at(2, 4);
+    v.insert_at(1, 2);
     try testing.expectEqualSlices(i32, &.{ 1, 2, 3, 4 }, v.items());
-    try testing.expectEqual(2, v.remove(1));
-    try testing.expectEqual(4, v.remove(2));
+    try testing.expectEqual(2, v.remove_at(1));
+    try testing.expectEqual(4, v.remove_at(2));
     try testing.expectEqualSlices(i32, &.{ 1, 3 }, v.items());
     v.__rig_drop();
     try expectNoLeaks(before);

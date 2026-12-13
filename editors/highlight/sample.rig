@@ -75,7 +75,7 @@ fun numbers() -> Int
   d = a +| 1 -| 2
   e = a << 2 >> 1 <<% 3
   f = (a & 7) | (a ^ 3)
-  g = a.not() % 5 / 2
+  g = a.bit_not() % 5 / 2
   a += 1
   a -= 1
   a *= 2
@@ -116,7 +116,7 @@ fun ownership(p: ^Point, h: *Point, w: ~Point, xs: !List[Int], v: ?Point) -> Int
 
 fun fallible(m: ?Map[String, Int], k: ?String) -> Int!
   n = m.get(k) ?? 0
-  x = text.parse_int("12")!
+  x = Int.parse("12")!
   y = m.get(k)?
   z = m.get("z") ?? return 0
   n + x + y + z
@@ -146,7 +146,7 @@ fun closures(xs: !List[Int]) -> Int
   bump = |!count, n| count += n
   quiet = || print(1)
   !xs.sort_with(|a, b| a < b)
-  m = Map[Int, Int].new(capacity: 16)
+  m = Map[Int, Int](capacity: 16)
   grid = [3 of 0]
   tail = xs[1..]
   all = xs[..]

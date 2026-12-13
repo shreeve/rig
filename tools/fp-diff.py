@@ -36,7 +36,7 @@ point and fraction (at least one digit in all) and an optional exponent
 (`e`, an optional sign, digits), or `0x` hex digits with an optional
 point and fraction and an optional `p` exponent; `_` may stand between
 two digits of the same run. `text.parse_float`'s (STD.md) allows no `_`
-and no hex, and is `ParseError.overflow` past the largest float.
+and no hex, and is `ParseError.range` past the largest float.
 
 The inputs are generated from a seed, so a run is the same every time:
 random bit patterns, each type's edges (zero, the least subnormal, the
@@ -377,7 +377,7 @@ def ref_parse_float(t):
         return ref_parse(F64, t)
     if not RIG_FLOAT.match(t): return "ParseError.invalid"
     b = ref_parse(F64, t)
-    if b & ~F64.sign == F64.inf: return "ParseError.overflow"
+    if b & ~F64.sign == F64.inf: return "ParseError.range"
     return b
 
 RIG_JUNK = ["0x10", "-0x1p3", "1_0", "1.5_", " 1", "1 ", "\t1", "1e+5", "+.5e-3", "5.", "-5.e2", "infinity",

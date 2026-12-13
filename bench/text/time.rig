@@ -42,8 +42,9 @@ sub main()
         for kind in ["early", "late", "miss"]
           at = s.len / 16 if kind == "early" else (s.len - k) * 15 / 16
           pat = String()
-          for j in 0..k
-            !pat.push(1 if kind == "miss" and j == k / 2 else s[at + j])
+          raw
+            for j in 0..k
+              !pat.push(1 if kind == "miss" and j == k / 2 else s[at + j])
           found = s.index_of(pat) ?? -1
           work = (s.len if found < 0 else found) + 64
           reps = 100000000 / work
