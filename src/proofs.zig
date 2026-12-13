@@ -2862,7 +2862,8 @@ const EndsFinder = struct {
     /// The pairs of module `root` (`EndsPair`).
     fn find(ctx: *SemContext, a: std.mem.Allocator, root: Sexp) Error![]const EndsPair {
         var f: EndsFinder = .{ .ctx = ctx, .a = a };
-        if (ctx.is_std) return &.{};
+        // Writes were recorded only where an object may have the shape.
+        if (!ctx.ends_fields) return &.{};
         for (ir.Module.decls(root)) |decl| {
             const d = if (decl.isKind(.@"pub")) ir.Pub.decl(decl) else decl;
             if (!d.isKind(.@"struct") and !d.isKind(.generic_struct)) continue;

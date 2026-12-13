@@ -1429,6 +1429,7 @@ pub fn recordTableWrites(self: *Checker, e: Sexp) Error!void {
     var p = CompatCheck.stripSigil(e);
     while (p.isKind(.member) or p.isKind(.index)) : (p = ir.get(p, .object)) {
         if (!p.isKind(.index)) {
+            if (!self.ctx.ends_fields) continue;
             const fty = self.ctx.typeOf(p) orelse {
                 try self.ctx.record(.field_writes, p, {});
                 continue;

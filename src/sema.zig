@@ -2490,6 +2490,32 @@ pub const Facts = struct {
     }
 };
 
+/// Whether an object declared in module `tree` has a field written
+/// `String` and one written `List[U32]` or `List[Int]` with the default
+/// `List()`, as written, before any name is resolved: the shape every
+/// `proofs.EndsPair` has (one spelled another way, through an alias, is
+/// no pair, since this says no).
+fn mayRecordEnds(tree: Sexp, source: []const u8) bool {
+    if (!tree.isKind(.module)) return false;
+    for (ir.Module.decls(tree)) |decl| {
+        const d = if (decl.isKind(.@"pub")) ir.Pub.decl(decl) else decl;
+        if (!d.isKind(.@"struct") and !d.isKind(.generic_struct)) continue;
+        var text = false;
+        var ends = false;
+        for (ir.rest(d, .members)) |m| {
+            const ty = if (m.isKind(.default)) ir.Default.type(m) else if (m.isKind(.@":")) ir.@":".type(m) else continue;
+            if (ty == .src and std.mem.eql(u8, identAt(source, ty) orelse "", "String")) text = true;
+            if (!m.isKind(.default) or !ty.isKind(.generic_inst)) continue;
+            const args = ir.GenericInst.args(ty);
+            if (args.len != 1 or !std.mem.eql(u8, identAt(source, ir.GenericInst.name(ty)) orelse "", "List")) continue;
+            const elem = identAt(source, args[0]) orelse continue;
+            if (std.mem.eql(u8, elem, "U32") or std.mem.eql(u8, elem, "Int")) ends = true;
+        }
+        if (text and ends) return true;
+    }
+    return false;
+}
+
 /// The passes that record facts about a module, in the order they run.
 /// `check` is the module's check: the resolver and the type checker,
 /// which since rewrites are elaborated where they are found run
@@ -4555,6 +4581,12 @@ pub const SemContext = struct {
     zig_file: []const u8 = "",
     /// A module of the standard library.
     is_std: bool = false,
+    /// Whether an object of the module may have a text field whose ends a
+    /// List field records (`mayRecordEnds`): only then does the type
+    /// checker record the writes of String and List fields
+    /// (`Facts.field_writes`), and the proof pass look for such pairs
+    /// (`proofs.EndsPair`).
+    ends_fields: bool = false,
     /// std.datetime's: the names file of its zone data (`ZoneNames`),
     /// which `TimeZone.named`'s check of a literal reads; empty in any
     /// other module.
@@ -7469,6 +7501,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     ctx.name = opts.name;
     ctx.zig_file = opts.zig_file;
     ctx.is_std = opts.is_std;
+    ctx.ends_fields = !opts.is_std and mayRecordEnds(tree, source);
     ctx.zone_names = opts.zone_names;
     ctx.parts = opts.parts;
     // The caller's slice is temporary; the emitter reads the imports later.
