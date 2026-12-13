@@ -916,8 +916,10 @@ pub fn stringCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, metho
             try self.err(pos, "`push` takes one byte, a `U8`; got {d} arguments", .{args.len});
             try CallCheck.synthArgs(self, args);
         } else {
+            // A byte that is itself an error (`push("ab")`) draws that one.
+            const before = self.ctx.diagnostics.items.len;
             try ViewCheck.checkExpr(self, args[0], try ViewCheck.byteType(self));
-            try pushedByte(self, callee, args[0]);
+            if (self.ctx.diagnostics.items.len == before) try pushedByte(self, callee, args[0]);
         },
         // Room for `n` more bytes.
         .reserve => if (args.len == 1 and args[0].isKind(.kwarg)) {

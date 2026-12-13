@@ -67,8 +67,9 @@ use std.time
 fun searcher(k: Int, stop: *Cell[Int]) -> Int!
   n = 0
   big = String()
-  for i in 0..200000
-    !big.push(U8(0x61 + (i * 7 + k) % 23))
+  raw
+    for i in 0..200000
+      !big.push(U8(0x61 + (i * 7 + k) % 23))
   while stop.get() == 0
     n += big.index_of("zzzq") ?? 1
   n

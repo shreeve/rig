@@ -152,7 +152,7 @@ fun cpu_raw() -> Int
 fun cpu_zig() -> Int
   s = String()
   for 0..4000000
-    !s.push(97)
+    !s.add("a")
   w = 0
   for 0..20
     w += text.width(?s)
@@ -168,9 +168,9 @@ fun cpu_strcmp() -> Int
   a = String()
   b = String()
   for 0..200
-    !a.push(97)
-    !b.push(97)
-  !b.push(98)
+    !a.add("a")
+    !b.add("a")
+  !b.add("b")
   n = 0
   for 0..N / 12
     if a == b
@@ -183,7 +183,7 @@ fun cpu_hash() -> Int
   m: HashMap[String, Int] = HashMap()
   key = String()
   for 0..100
-    !key.push(120)
+    !key.add("x")
   !m.put(String(key), 1)
   n = 0
   for 0..N / 2

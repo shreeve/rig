@@ -226,10 +226,11 @@ test "stdlib-probe-h2", "3 none"
 
 test "stdlib-probe-h4", "11"
   fun hash(s: ?String) -> U64
-    h: U64 = 14695981039346656037
-    for b in s
-      h = (h ^ U64(b)) *% 1099511628211
-    h
+    raw
+      h: U64 = 14695981039346656037
+      for b in s
+        h = (h ^ U64(b)) *% 1099511628211
+      h
 
   print(hash("abc") % 16)
 
@@ -1306,10 +1307,11 @@ test "syntax-review-complete-hm6", "11 2 none 2"
       @vals[i] = <v
 
   fun hash_str(s: ?String) -> U64
-    h: U64 = 5381
-    for b in s
-      h = (h * 33 + U64(b)) % 1000000007
-    h
+    raw
+      h: U64 = 5381
+      for b in s
+        h = (h * 33 + U64(b)) % 1000000007
+      h
 
   m = Map[?String, Int].new(hash_str)
   !m.put("one", 1)
@@ -1390,10 +1392,11 @@ test "syntax-review-complete-k1", '''
     ?a[..] < ?b[..]
 
   fun bytes(s: ?String) -> List[U8]
-    v: List[U8] = List()
-    for c in s
-      !v.push(c)
-    v
+    raw
+      v: List[U8] = List()
+      for c in s
+        !v.push(c)
+      v
 
   keys: List[^List[U8]] = List()
   !keys.push(^bytes("pear"))

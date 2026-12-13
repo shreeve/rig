@@ -13,8 +13,10 @@ use std.file
 sub main()!
   s = file.read("/dev/stdin")! ?? String()
   sum = 0
-  for b in ?s[..]
-    sum += Int(b)
+  # A file's bytes, which may be no text, are read in `raw`.
+  raw
+    for b in ?s[..]
+      sum += Int(b)
   print(s.len, sum)
 EOF2
 

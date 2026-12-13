@@ -276,7 +276,7 @@ RIG
 cat >loops/notes.md <<'MD'
 ```rig
 sub main()
-  for c, k in "ab"
+  for c, k in ["a", "b"]
     print(k, c)
 ```
 

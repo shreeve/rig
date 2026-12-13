@@ -231,15 +231,15 @@ test "http request fields", seeds: 20, '''
   c = net.connect(String("127.0.0.1:", port))!
   big = String()
   for 0..6000
-    !big.push(120)
+    !big.add("x")
   body = String()
   for 0..20000
-    !body.push(98)
+    !body.add("b")
   chunks = String()
   for 0..20
     !chunks.add("3e8\r\n")
     for 0..1000
-      !chunks.push(99)
+      !chunks.add("c")
     !chunks.add("\r\n")
   (!c).write(String("GET /one?a=1&b=2 HTTP/1.1\r\nHost: x\r\nX-Tag:  tag-1 \r\n\r\nPOST /two HTTP/1.1\r\nHost: x\r\nX-Big: ", big, "\r\nContent-Length: 20000\r\n\r\n", body))!
   (!c).write(String("POST /four HTTP/1.1\r\nHost: x\r\nX-Big: ", big, "\r\nTransfer-Encoding: chunked\r\n\r\n", chunks, "0\r\n\r\n"))!

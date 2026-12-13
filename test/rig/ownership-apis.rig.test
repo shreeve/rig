@@ -243,7 +243,7 @@ hix
   t = String("hi")
   b = ^Note(text: ?t)
   print(b.area())
-  !t.push("x")
+  !t.add("x")
   print(t)
 
 test "apis object box Owned lets the owner change after its last use", '''
@@ -262,7 +262,7 @@ hix
   t = String("hi")
   b: ^{Shape + Owned} = ^Square(side: 1.0)
   print(b.area())
-  !t.push("x")
+  !t.add("x")
   print(t)
 
 test "apis object box ended, its views end", "1 1"

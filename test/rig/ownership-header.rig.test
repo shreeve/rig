@@ -1184,51 +1184,53 @@ test "header reads in place", '''
     Bag(v: <v, o: Res(n: n))
 
   fun bytes(t: ?String) -> Int
-    n = 0
-    for _ in t
-      n += 1
-    n
+    raw
+      n = 0
+      for _ in t
+        n += 1
+      n
 
-  v: List[Int] = List()
-  !v.push(1)
-  !v.push(2)
-  for i, x in v
-    print(x, i)
-  rs: List[*Res] = List()
-  !rs.push(*Res(n: 7))
-  for r in rs
-    print(r.n)
-  t = String("hi")
-  for b in t
-    print(b)
-  print(bytes(?t))
-  o: Res? = Res(n: 3)
-  if o as x
-    print("in", x.n)
-  m = 2
-  while o as x and m > 0
-    print("while", x.n)
-    m -= 1
-  b = ^Shape.circle(r: 4)
-  match b
-    .circle(r) => print("circle", r)
-    .square(s) => print("square", s)
-  h = *Shape.square(s: 5)
-  match h
-    .circle(r) => print("circle", r)
-    .square(s) => print("square", s)
-  for x in mk(10).v
-    print(x)
-  if mk(20).o as r
-    print("held", r.n)
-  toks = [Tok(n: 1), Tok(n: 2)]
-  n = 0
-  for k in toks
-    n += k.n
-  for k in [Tok(n: 3)]
-    new e = <k
-    print(e.n)
-  print(n)
+  raw
+    v: List[Int] = List()
+    !v.push(1)
+    !v.push(2)
+    for i, x in v
+      print(x, i)
+    rs: List[*Res] = List()
+    !rs.push(*Res(n: 7))
+    for r in rs
+      print(r.n)
+    t = String("hi")
+    for b in t
+      print(b)
+    print(bytes(?t))
+    o: Res? = Res(n: 3)
+    if o as x
+      print("in", x.n)
+    m = 2
+    while o as x and m > 0
+      print("while", x.n)
+      m -= 1
+    b = ^Shape.circle(r: 4)
+    match b
+      .circle(r) => print("circle", r)
+      .square(s) => print("square", s)
+    h = *Shape.square(s: 5)
+    match h
+      .circle(r) => print("circle", r)
+      .square(s) => print("square", s)
+    for x in mk(10).v
+      print(x)
+    if mk(20).o as r
+      print("held", r.n)
+    toks = [Tok(n: 1), Tok(n: 2)]
+    n = 0
+    for k in toks
+      n += k.n
+    for k in [Tok(n: 3)]
+      new e = <k
+      print(e.n)
+    print(n)
 
 fail "header taken value views temporary", "18:12: a view of the temporary `String(\"a text long enough to live on the heap\")` outlives its statement", "21:9: a view of the temporary `String(\"a text long enough to live on the heap\")` outlives its statement", "23:15: a view of the temporary `String(\"a text long enough to live on the heap\")` outlives its statement", errors: 3
   # A header that takes a value a call makes binds that value, but what it

@@ -254,13 +254,12 @@ Where text is only read, declare `?String`, which takes a `Static` too.
 ## Bytes are the default
 
 Every operation on text counts bytes unless its name says otherwise:
-`s.len`, `s[i]` (a `U8`), `s[a..b]`, and `for b in s`. They cost a
-bounds check and nothing more, and a byte is the one unit that always
-means what it says, since a `?String` does not promise valid UTF-8.
-Parsers, protocols, and file formats work in bytes.
-
-The price is that a byte slice can cut through a character. Here is a
-preview of a post, cut at three bytes:
+`s.len`, `s[i]` (a `U8`), and `s[a..b]`. A byte is the one unit that
+always means what it says, and parsers, protocols, and file formats
+work in bytes. Text is UTF-8, so a slice whose start or end falls
+inside a rune would cut it in two: that panics, "slice of text at byte
+3, inside a rune", in every build. Here is a preview of a post, cut at
+three bytes:
 
 ```rig
 use std.text
@@ -268,21 +267,18 @@ use std.utf8
 
 sub main()
   post = "na\u{ef}ve caf\u{e9}"
-  cut = post[..3]
-  print(post.len, cut.len, utf8.is_valid(cut))
   safe = post[..text.char_boundary(post, 3)]
-  print(safe, safe.len, utf8.is_valid(safe))
+  print(post.len, safe, safe.len, utf8.is_valid(safe))
   print(text.first_chars(post, 3), post.char_count())
 ```
 
 ```output
-12 3 false
-na 2 true
+12 na 2 true
 naï 10
 ```
 
-The `ï` takes two bytes, and `post[..3]` kept one of them, so `cut` is
-not valid UTF-8. `text.char_boundary(post, 3)` moves back to the start
+The `ï` takes two bytes, bytes 2 and 3, so `post[..3]` would end inside
+it and panic. `text.char_boundary(post, 3)` moves back to the start
 of the char that byte 3 is inside, here 2, so `safe` ends cleanly.
 `text.first_chars(post, 3)` takes three chars, not bytes. Use
 `char_boundary` to cut at a byte limit, such as a 4,096-byte column,

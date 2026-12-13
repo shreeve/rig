@@ -2487,24 +2487,25 @@ test "text friction", '''
     print(mko(k)?, mkf(k)!, mko(k)?.len)
     k
 
-  print(fresh(1) catch 0, fresh(0) catch 0)
-  t = String()
-  for b in "Hi"
-    !t.push(b.ascii_lower())
-  !t.add(" ", U8(65))
-  print(t)
-  texts: List[^String] = List()
-  !texts.push(^String(" one "))
-  !texts.push(^String("two"))
-  for b in ?texts
-    print(?b.trim(), b[..2])
-  bx = ^String("boxed")
-  print(bx[1..], bx.starts_with("box"))
-  print(mkv()[0], mkv().len, mkw().v[0], mkw().t.len, ?bx == "boxed", bx == String("boxed"))
-  a = maybe(1) ?? N(id: 10)
-  c = maybe(0) ?? N(id: 20)
-  print(a.id, c.id, (maybe(0) ?? N(id: 30)).id)
-  print("end")
+  raw
+    print(fresh(1) catch 0, fresh(0) catch 0)
+    t = String()
+    for b in "Hi"
+      !t.push(b.ascii_lower())
+    !t.add(" ", U8(65))
+    print(t)
+    texts: List[^String] = List()
+    !texts.push(^String(" one "))
+    !texts.push(^String("two"))
+    for b in ?texts
+      print(?b.trim(), b[..2])
+    bx = ^String("boxed")
+    print(bx[1..], bx.starts_with("box"))
+    print(mkv()[0], mkv().len, mkw().v[0], mkw().t.len, ?bx == "boxed", bx == String("boxed"))
+    a = maybe(1) ?? N(id: 10)
+    c = maybe(0) ?? N(id: 20)
+    print(a.id, c.id, (maybe(0) ?? N(id: 30)).id)
+    print("end")
 
 fail "text hints", "8:7: cannot index a value of type `String`; index its `?String` view: `(?t[..])[i]`", "9:3: `!t` here is read, not held: `f` only reads `t`; write `f(?t)`", errors: 2
   # A Text is indexed through its String view, and viewed as a String to
@@ -2725,11 +2726,12 @@ test "text views", '''
     s[..i]
 
   fun count(s: ?String, b: U8) -> Int
-    n = 0
-    for c in s
-      if c == b
-        n += 1
-    n
+    raw
+      n = 0
+      for c in s
+        if c == b
+          n += 1
+      n
 
   t = String("hello world")
   w = ?t[0..5]
@@ -2782,17 +2784,18 @@ test "text views as strings", '''
     !s.push("lit")
     W(s: <s)
 
-  s = S(t: String(" padded "))
-  print(s.get().trim(), s.get()[1..].trim(), n(s.get()))
-  e = E(value: String("v"))
-  print(find(?e, true) ?? "none", find(?e, false) ?? "none")
-  t = String("ab")
-  for b in ?t
-    print(b)
-  bx = ^String("c")
-  for b in ?bx
-    print(b)
-  print(mkw().s.get(0), mkw().s[0])
+  raw
+    s = S(t: String(" padded "))
+    print(s.get().trim(), s.get()[1..].trim(), n(s.get()))
+    e = E(value: String("v"))
+    print(find(?e, true) ?? "none", find(?e, false) ?? "none")
+    t = String("ab")
+    for b in ?t
+      print(b)
+    bx = ^String("c")
+    for b in ?bx
+      print(b)
+    print(mkw().s.get(0), mkw().s[0])
 
 fail "type args misuse", "19:7: cannot index a value of type `Int`", "20:7: an index is one value with no trailing comma; a list in brackets gives compile-time arguments", "21:5: generic type `Pair` expects 2 type arguments, got 1", "22:5: `Point` is not a generic type; it takes no type arguments", "23:7: `plain` takes no compile-time arguments; call it with `plain(...)`", "24:7: `scaled` expects 1 compile-time argument, got 2", "25:7: `scaled` takes 1 compile-time argument in brackets: `scaled[...](...)`", "26:10: `3` is not a type", "27:5: `Pair[Int, ?String]` is a type, not a value", "28:1: `scaled[2]` is a function with compile-time arguments; call it with `scaled[2](...)`"
   # Brackets after a name give compile-time arguments only to a generic
@@ -4065,11 +4068,12 @@ test "wrapping arithmetic", '''
   # any integer type; `+%=`, `-%=`, and `*%=` assign the wrapped result.
 
   fun fnv1a(s: ?String) -> U64
-    h: U64 = 14695981039346656037
-    for b in s
-      h ^= U64(b)
-      h *%= 1099511628211
-    h
+    raw
+      h: U64 = 14695981039346656037
+      for b in s
+        h ^= U64(b)
+        h *%= 1099511628211
+      h
 
   a: U8 = 250
   print(a +% 10, a -% 255, a *% 2)

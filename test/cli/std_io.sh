@@ -80,8 +80,9 @@ fun main() -> Int!
     n = (!input).read(!buf, 4096)!
     break if n == 0
     total += n
-    for b in ?buf[..]
-      sum += Int(b)
+    raw
+      for b in ?buf[..]
+        sum += Int(b)
   print(total, sum)
   0
 EOF2

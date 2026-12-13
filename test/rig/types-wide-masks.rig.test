@@ -69,8 +69,9 @@ code "wide masks flip the bits after the reduction", "rig.maskBitsNot(rig.maskOr
   sub main()
     s = String()
     # Each block of 64 ends in a space, so `starts` shifts out no bit.
-    for k in 0..1024
-      !s.push(0x20 if k % 64 == 63 else U8(" \x0a{\"a\": 1, \"b\": [2, 3]}\x09\x0d:x"[k % 26]))
+    raw
+      for k in 0..1024
+        !s.push(0x20 if k % 64 == 63 else U8(" \x0a{\"a\": 1, \"b\": [2, 3]}\x09\x0d:x"[k % 26]))
     print(nonspace64(?s), nonspace32(?s), starts(?s), spaces(?s), ends(?s), low(?s))
 
 test "wide masks kernels", "699 775 1309964357605222691 16 882 410", release: true
@@ -135,8 +136,9 @@ test "wide masks kernels", "699 775 1309964357605222691 16 882 410", release: tr
     acc
 
   sub main()
-    s = String()
-    # Each block of 64 ends in a space, so `starts` shifts out no bit.
-    for k in 0..1024
-      !s.push(0x20 if k % 64 == 63 else U8(" \x0a{\"a\": 1, \"b\": [2, 3]}\x09\x0d:x"[k % 26]))
-    print(nonspace64(?s), nonspace32(?s), starts(?s), spaces(?s), ends(?s), low(?s))
+    raw
+      s = String()
+      # Each block of 64 ends in a space, so `starts` shifts out no bit.
+      for k in 0..1024
+        !s.push(0x20 if k % 64 == 63 else U8(" \x0a{\"a\": 1, \"b\": [2, 3]}\x09\x0d:x"[k % 26]))
+      print(nonspace64(?s), nonspace32(?s), starts(?s), spaces(?s), ends(?s), low(?s))

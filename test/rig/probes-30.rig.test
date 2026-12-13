@@ -2039,16 +2039,17 @@ test "review-step3-f03 text forms", '''
   101
   102
 '''
-  bt = ^String("ab")
-  for b in bt
-    print(b)
-  h = *String("cd")
-  for b in h
-    print(b)
-  o: String? = String("ef")
-  if o as s
-    for b in s
+  raw
+    bt = ^String("ab")
+    for b in bt
       print(b)
+    h = *String("cd")
+    for b in h
+      print(b)
+    o: String? = String("ef")
+    if o as s
+      for b in s
+        print(b)
 
 fail "review-step3-k01 closure view move", "an owned closure cannot capture a view of `k`: it can be stored anywhere, so it could outlive `k`; capture an owned value, or use a stack closure (`|...|`)"
   fun twice(f: ?fun(Int) -> Int, x: Int) -> Int

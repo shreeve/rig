@@ -1603,15 +1603,16 @@ test "swar", release: true, '''
     i
 
   fun skip_plain_ascii(s: ?String, at: Int) -> Int
-    i = at
-    while i + 8 <= s.len
-      w = s.read[U64, .little](i)
-      if w & 0x8080808080808080 != 0
-        break
-      i += 8
-    for k, c in s[i..]
-      return i + k if c >= 128 or c == 34
-    s.len
+    raw
+      i = at
+      while i + 8 <= s.len
+        w = s.read[U64, .little](i)
+        if w & 0x8080808080808080 != 0
+          break
+        i += 8
+      for k, c in s[i..]
+        return i + k if c >= 128 or c == 34
+      s.len
 
   fun count_high(s: ?String) -> Int
     n = 0

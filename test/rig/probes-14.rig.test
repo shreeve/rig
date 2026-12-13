@@ -1549,6 +1549,7 @@ test "r3-s36-reads-x04 text for q", '''
   104
   105
 '''
-  t = String("hi")
-  for b in ?t
-    print(b)
+  raw
+    t = String("hi")
+    for b in ?t
+      print(b)

@@ -2004,26 +2004,27 @@ test "match write payload view ends", release: true, '''
     print(e, f, h.e)
 
   sub forms()
-    e = E.a(String("k=v"))
-    match !e
-      .a(t) =>
-        f = |?t| t.len
-        print(f())
-        !t.add("1")
-        for c in ?t[..1]
-          print(c)
-        !t.add("2")
-        if text.cut(?t, "=") as kv
-          print(kv.after)
-        !t.add("3")
-        h = H(s: ?t[1..])
-        print(h.s)
-        !t.add("4")
-        o: (?String)? = ?t
-        print(o)
-        !t.add("5")
-      .b => pass
-    print(e)
+    raw
+      e = E.a(String("k=v"))
+      match !e
+        .a(t) =>
+          f = |?t| t.len
+          print(f())
+          !t.add("1")
+          for c in ?t[..1]
+            print(c)
+          !t.add("2")
+          if text.cut(?t, "=") as kv
+            print(kv.after)
+          !t.add("3")
+          h = H(s: ?t[1..])
+          print(h.s)
+          !t.add("4")
+          o: (?String)? = ?t
+          print(o)
+          !t.add("5")
+        .b => pass
+      print(e)
 
   fun whole_of(o: !E) -> ?E from o
     match o

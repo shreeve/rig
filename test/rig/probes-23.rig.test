@@ -1171,52 +1171,53 @@ test "review-loop-lowering-gen5-s11-0001", '''
       !v.push(10 + i)
     v
 
-  guard = 0
-  c0 = 0
-  p0 = 0
-  $a: while mkd(0, c0, 3) as h0: c0 = st(0, c0)
-    guard += 1
-    if guard > 300
-      print("cap")
-      return
-    p0 += 1
-    _ = p0
-    y0 = D(n: 0 + c0)
-    print("b0", c0, h0.n)
-    $a: match c0
-      _ =>
-        c1 = 0
-        p1 = 0
-        $a: while c1 < 2: c1 = st(1, c1)
-          guard += 1
-          if guard > 300
-            print("cap")
-            return
-          p1 += 1
-          _ = p1
-          print("b1", c0, c1)
-          $a: match c1
-            _ =>
-              z2 = "ab"
-              p2 = 0
-              $a: for c2, ch2 in z2
-                guard += 1
-                if guard > 300
-                  print("cap")
-                  return
-                p2 += 1
-                _ = p2
-                y2 = D(n: 200 + c2)
-                defer print("d2", c2)
-                _ = ch2
-                print("b2", c0, c1, c2)
-                print("t2", c0, c1, c2)
-              print("e2", c0, c1)
-              print("w1", c0, c1)
-          print("t1", c0, c1)
-        print("w0", c0)
-    print("t0", c0)
-  print("end")
+  raw
+    guard = 0
+    c0 = 0
+    p0 = 0
+    $a: while mkd(0, c0, 3) as h0: c0 = st(0, c0)
+      guard += 1
+      if guard > 300
+        print("cap")
+        return
+      p0 += 1
+      _ = p0
+      y0 = D(n: 0 + c0)
+      print("b0", c0, h0.n)
+      $a: match c0
+        _ =>
+          c1 = 0
+          p1 = 0
+          $a: while c1 < 2: c1 = st(1, c1)
+            guard += 1
+            if guard > 300
+              print("cap")
+              return
+            p1 += 1
+            _ = p1
+            print("b1", c0, c1)
+            $a: match c1
+              _ =>
+                z2 = "ab"
+                p2 = 0
+                $a: for c2, ch2 in z2
+                  guard += 1
+                  if guard > 300
+                    print("cap")
+                    return
+                  p2 += 1
+                  _ = p2
+                  y2 = D(n: 200 + c2)
+                  defer print("d2", c2)
+                  _ = ch2
+                  print("b2", c0, c1, c2)
+                  print("t2", c0, c1, c2)
+                print("e2", c0, c1)
+                print("w1", c0, c1)
+            print("t1", c0, c1)
+          print("w0", c0)
+      print("t0", c0)
+    print("end")
 
 test "review-loop-lowering-gen5-s11-0186", '''
   b0 0
@@ -1721,58 +1722,59 @@ test "review-loop-lowering-gen5-s11-1103", '''
       !v.push(10 + i)
     v
 
-  guard = 0
-  v0 = ints(3)
-  p0 = 0
-  $a: for c0, x0 in v0
-    guard += 1
-    if guard > 300
-      print("cap")
-      return
-    p0 += 1
-    _ = p0
-    y0 = D(n: 0 + c0)
-    defer print("d0", c0)
-    print("b0", c0, x0)
-    $w0: match c0
-      _ =>
-        c1 = 0
-        p1 = 0
-        r1 = 0
-        left1 = false
-        while lim(c1, 2) as h1: c1 = adv(1, c1, c0 == 1 and p1 == 2) ?? return
-          guard += 1
-          if guard > 300
-            print("cap")
-            return
-          p1 += 1
-          _ = p1
-          print("b1", c0, c1, h1)
-          if c1 == 99
-            r1 = 77
-            left1 = true
-            break
-          z2 = "ab"
-          p2 = 0
-          $a: for c2, ch2 in z2
+  raw
+    guard = 0
+    v0 = ints(3)
+    p0 = 0
+    $a: for c0, x0 in v0
+      guard += 1
+      if guard > 300
+        print("cap")
+        return
+      p0 += 1
+      _ = p0
+      y0 = D(n: 0 + c0)
+      defer print("d0", c0)
+      print("b0", c0, x0)
+      $w0: match c0
+        _ =>
+          c1 = 0
+          p1 = 0
+          r1 = 0
+          left1 = false
+          while lim(c1, 2) as h1: c1 = adv(1, c1, c0 == 1 and p1 == 2) ?? return
             guard += 1
             if guard > 300
               print("cap")
               return
-            p2 += 1
-            _ = p2
-            _ = ch2
-            print("b2", c0, c1, c2)
-            print("t2", c0, c1, c2)
-          print("e2", c0, c1)
-          print("t1", c0, c1)
-        if not left1
-          print("e1", c0)
-          r1 = -1
-        print("r1", r1)
-        print("w0", c0)
-    print("t0", c0)
-  print("end")
+            p1 += 1
+            _ = p1
+            print("b1", c0, c1, h1)
+            if c1 == 99
+              r1 = 77
+              left1 = true
+              break
+            z2 = "ab"
+            p2 = 0
+            $a: for c2, ch2 in z2
+              guard += 1
+              if guard > 300
+                print("cap")
+                return
+              p2 += 1
+              _ = p2
+              _ = ch2
+              print("b2", c0, c1, c2)
+              print("t2", c0, c1, c2)
+            print("e2", c0, c1)
+            print("t1", c0, c1)
+          if not left1
+            print("e1", c0)
+            r1 = -1
+          print("r1", r1)
+          print("w0", c0)
+      print("t0", c0)
+    print("end")
 
 test "review-loop-lowering-gen5-s11-1162", '''
   b0 0
@@ -1911,49 +1913,50 @@ test "review-loop-lowering-gen5-s11-1162", '''
       !v.push(10 + i)
     v
 
-  guard = 0
-  z0 = "abc"
-  p0 = 0
-  $l0: for c0, ch0 in z0
-    guard += 1
-    if guard > 300
-      print("cap")
-      return
-    p0 += 1
-    _ = p0
-    y0 = D(n: 0 + c0)
-    defer print("d0", c0)
-    _ = ch0
-    print("b0", c0)
-    z1 = "ab"
-    p1 = 0
-    $l1: for c1, ch1 in z1
+  raw
+    guard = 0
+    z0 = "abc"
+    p0 = 0
+    $l0: for c0, ch0 in z0
       guard += 1
       if guard > 300
         print("cap")
         return
-      p1 += 1
-      _ = p1
-      defer print("d1", c1)
-      _ = ch1
-      print("b1", c0, c1)
-      continue $l0 if c0 == 1 and c1 == 1
-      c2 = 0
-      p2 = 0
-      $l2: while (limf(c2, 2, false) catch break) as h2: c2 = st(2, h2)
+      p0 += 1
+      _ = p0
+      y0 = D(n: 0 + c0)
+      defer print("d0", c0)
+      _ = ch0
+      print("b0", c0)
+      z1 = "ab"
+      p1 = 0
+      $l1: for c1, ch1 in z1
         guard += 1
         if guard > 300
           print("cap")
           return
-        p2 += 1
-        _ = p2
-        y2 = D(n: 200 + c2)
-        print("b2", c0, c1, c2, h2)
-        print("t2", c0, c1, c2)
-      print("e2", c0, c1)
-      print("t1", c0, c1)
-    print("t0", c0)
-  print("end")
+        p1 += 1
+        _ = p1
+        defer print("d1", c1)
+        _ = ch1
+        print("b1", c0, c1)
+        continue $l0 if c0 == 1 and c1 == 1
+        c2 = 0
+        p2 = 0
+        $l2: while (limf(c2, 2, false) catch break) as h2: c2 = st(2, h2)
+          guard += 1
+          if guard > 300
+            print("cap")
+            return
+          p2 += 1
+          _ = p2
+          y2 = D(n: 200 + c2)
+          print("b2", c0, c1, c2, h2)
+          print("t2", c0, c1, c2)
+        print("e2", c0, c1)
+        print("t1", c0, c1)
+      print("t0", c0)
+    print("end")
 
 test "review-loop-lowering-gen5-s23-d3-0000", '''
   b0 0
@@ -2070,56 +2073,57 @@ test "review-loop-lowering-gen5-s23-d3-0000", '''
       !v.push(10 + i)
     v
 
-  guard = 0
-  z0 = "abc"
-  p0 = 0
-  for c0, ch0 in z0
-    guard += 1
-    if guard > 300
-      print("cap")
-      return
-    p0 += 1
-    _ = p0
-    defer print("d0", c0)
-    _ = ch0
-    print("b0", c0)
-    $a: match c0
-      _ =>
-        o1 = ints(1)
-        c1 = 0
-        p1 = 0
-        $l1: while (limf(c1, 2, false) catch continue) as h1: c1 = grow(!o1, 1, c1)
-          guard += 1
-          if guard > 300
-            print("cap")
-            return
-          p1 += 1
-          _ = p1
-          y1 = D(n: 100 + c1)
-          sv1 = ?o1[..]
-          defer print("od1", sv1[0])
-          print("b1", c0, c1, h1)
-          $a: match c1
-            _ =>
-              c2 = 0
-              p2 = 0
-              while c2 < 2 and (gate(c0 == 1 and c1 == 1 and c2 == 1) ?? return) > 0: c2 = st(2, c2)
-                guard += 1
-                if guard > 300
-                  print("cap")
-                  return
-                p2 += 1
-                _ = p2
-                print("b2", c0, c1, c2)
-                print("t2", c0, c1, c2)
-              print("e2", c0, c1)
-              print("w1", c0, c1)
-          print("t1", c0, c1)
-        print("e1", c0)
-        continue if c0 == 1
-        print("w0", c0)
-    print("t0", c0)
-  print("end")
+  raw
+    guard = 0
+    z0 = "abc"
+    p0 = 0
+    for c0, ch0 in z0
+      guard += 1
+      if guard > 300
+        print("cap")
+        return
+      p0 += 1
+      _ = p0
+      defer print("d0", c0)
+      _ = ch0
+      print("b0", c0)
+      $a: match c0
+        _ =>
+          o1 = ints(1)
+          c1 = 0
+          p1 = 0
+          $l1: while (limf(c1, 2, false) catch continue) as h1: c1 = grow(!o1, 1, c1)
+            guard += 1
+            if guard > 300
+              print("cap")
+              return
+            p1 += 1
+            _ = p1
+            y1 = D(n: 100 + c1)
+            sv1 = ?o1[..]
+            defer print("od1", sv1[0])
+            print("b1", c0, c1, h1)
+            $a: match c1
+              _ =>
+                c2 = 0
+                p2 = 0
+                while c2 < 2 and (gate(c0 == 1 and c1 == 1 and c2 == 1) ?? return) > 0: c2 = st(2, c2)
+                  guard += 1
+                  if guard > 300
+                    print("cap")
+                    return
+                  p2 += 1
+                  _ = p2
+                  print("b2", c0, c1, c2)
+                  print("t2", c0, c1, c2)
+                print("e2", c0, c1)
+                print("w1", c0, c1)
+            print("t1", c0, c1)
+          print("e1", c0)
+          continue if c0 == 1
+          print("w0", c0)
+      print("t0", c0)
+    print("end")
 
 test "review-loop-lowering-gen5-s23-d3-1250", '''
   b0 0 0

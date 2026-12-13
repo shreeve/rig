@@ -45,26 +45,27 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
 
   # The code points that do not read back as they were written.
   fun code_points(d: !Digest) -> Int
-    bad = 0
-    out = String()
-    c = 0
-    while c <= 0x10FFFF : c += 1
-      if c >= 0xD800 and c <= 0xDFFF
-        bad += 1 if utf8.len(c) != none else 0
-        continue
-      !out.clear()
-      !out.append_rune(c)
-      n = out.len
-      take(!d, n)
-      for x in out
-        take(!d, Int(x))
-      r = utf8.rune_at(?out, 0)
-      b = utf8.rune_before(?out, n)
-      if r.rune != c or r.size != n or b.rune != c or b.size != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.len(c) ?? 0) != n
+    raw
+      bad = 0
+      out = String()
+      c = 0
+      while c <= 0x10FFFF : c += 1
+        if c >= 0xD800 and c <= 0xDFFF
+          bad += 1 if utf8.len(c) != none else 0
+          continue
+        !out.clear()
+        !out.append_rune(c)
+        n = out.len
+        take(!d, n)
+        for x in out
+          take(!d, Int(x))
+        r = utf8.rune_at(?out, 0)
+        b = utf8.rune_before(?out, n)
+        if r.rune != c or r.size != n or b.rune != c or b.size != n or (utf8.rune_size(?out, 0) ?? 0) != n or (utf8.len(c) ?? 0) != n
+          bad += 1
+      if utf8.len(0x110000) != none or utf8.len(-1) != none
         bad += 1
-    if utf8.len(0x110000) != none or utf8.len(-1) != none
-      bad += 1
-    bad
+      bad
 
   # Reads `s` at 0.
   sub read(d: !Digest, s: ?String)
@@ -76,9 +77,10 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
 
   # Sets `s` to the bytes of `b`.
   sub set(s: !String, b: []Int)
-    !s.clear()
-    for x in b
-      !s.push(U8(x))
+    raw
+      !s.clear()
+      for x in b
+        !s.push(U8(x))
 
   sub main()
     d = Digest(a: 0, b: 0, n: 0)

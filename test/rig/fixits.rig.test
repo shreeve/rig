@@ -1060,10 +1060,10 @@ fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
 # as its runes; a String appends text, not a byte; a `for` walks a
 # text's chars or runes, not its bytes.
 
-fix "utf8.escape", "print(\"caf\\u{e9}\")", prints: "café"
+fix "utf8.escape", "print(\"caf\\u{e9}\")", resolved: false, prints: "café"
   print("caf\xc3\xa9")
 
-fix "utf8.push", "!t.add(\"!\")", prints: "hi!"
+fix "utf8.push", "!t.add(\"!\")", resolved: false, prints: "hi!"
   t = String("hi")
   !t.push(33)
   print(t)
