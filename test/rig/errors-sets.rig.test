@@ -717,9 +717,9 @@ test "sets a code viewed as a key and into an optional view of a union with fiel
   b = B.z
   print(opt(b), opt(none), opt(?b))
 
-fail "sets a member with fields is bound before it is viewed as `error`", "10:11: type mismatch: expected `?error`, got `A`; bind it first, `k: error = <a`, then pass `?k`", "11:11: type mismatch: expected `?error`, got `A`; bind it first, `k: error = A.x(s: String(\"q\"))`, then pass `?k`", errors: 2
-  # As where a view of its union goes; a place that moves is moved
-  # into the binding.
+fail "sets a member with fields is bound before it is viewed as `error`", "11:11: type mismatch: expected `?error`, got `A`; bind it first, `k: error = A.x(s: String(\"q\"))`, then pass `?k`", errors: 1
+  # As where a view of its union goes. A name that holds one is viewed
+  # where it is: it is an `error` value already.
   error A
     x(s: String)
 

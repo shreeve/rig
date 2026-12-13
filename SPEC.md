@@ -14002,7 +14002,8 @@ waits, `task.all`, `par`, `task.isolate`, `task.supervise`,
 waits. The fields are kept apart from the result, made only as a
 function fails: a `T!E` is as large as a `T!` whose set has none, and
 the error a handler holds is two words, its member and where its fields
-are.
+are. So an error of a set with fields owns them, and moves, as `error`
+and a union with fields do, whatever its fields' types; `+e` clones it.
 
 A set declared `open error E` may gain members, and its members fields,
 in a later version without breaking the programs that use it, as

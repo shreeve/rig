@@ -195,7 +195,7 @@ pub obj Doc
     !@floats.clear()
     !@ints.clear()
     @len = 0
-    e = @fault ?? Error.unexpected(at: 0)
+    e = <@fault ?? Error.unexpected(at: 0)
     return e
 
   # Parses the one value `src` holds, with whitespace around it.
@@ -259,7 +259,7 @@ pub obj Doc
 
   # Records the first error; returns -1 for the caller to pass up.
   fun fail(!@, e: Error) -> Int
-    @fault = e
+    @fault = <e
     -1
 
   # Opens an array or object (`c` its bracket), nested inside the one
