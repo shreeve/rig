@@ -5,10 +5,11 @@
 # an object holding one), and fails on a program the compiler accepts
 # whose copy it refuses, unless test/oracle/generic-diff lists it, and
 # on a listed one no longer flagged. The run fails, too, when fewer
-# programs than `floor` are judged, so a copy that never type-checks
-# cannot pass it.
+# programs than `floor` are judged, or more than `untyped` have no copy
+# that type-checks, so a tool that judges less cannot pass it.
 source "$ROOT/test/cli/_lib.sh"
 
-floor=550
+floor=880
+untyped=160
 [[ -d ${RIG_TESTS:-} ]] || fail "no \$RIG_TESTS"
-python3 "$ROOT/tools/generic-diff.py" --rig "$RIG" --tree "$RIG_TESTS" -j 1 --floor "$floor" || fail "a generic body keeps less than its view instance (above)"
+python3 "$ROOT/tools/generic-diff.py" --rig "$RIG" --tree "$RIG_TESTS" -j 1 --floor "$floor" --most-untyped "$untyped" || fail "a generic body keeps less than its view instance (above)"
