@@ -1057,11 +1057,11 @@ fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
   n = 255
   print(text.format_int(n, base: 16))
 
-fix "stmt.unwrap", "new a = a ?? return", prints: "3"
+fix "stmt.unwrap", "new a = a ?? return", resolved: false, prints: "2"
   sub show(o: Int?)
     a = o
     a ?? return
-    print(a + 1)
+    print(a)
 
   show(2)
   show(none)
