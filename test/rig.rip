@@ -1243,6 +1243,9 @@ checkScript = (c) ->
   # Its output directory stays between runs, as Zig's caches of the
   # programs it builds do; its working directory starts empty.
   out = join(work, 'cli', c.name)
+  # A run that timed out may leave a directory it made unwritable
+  # (std_file_ops's `ro`): make it writable before removing it.
+  Bun.spawnSync(['chmod', '-R', 'u+rwx', join(out, 'work')]) if existsSync(join(out, 'work'))
   rmSync(join(out, 'work'), { recursive: true, force: true })
   mkdirSync(join(out, 'work'), { recursive: true })
   seconds = Number(c.opts.timeout)
