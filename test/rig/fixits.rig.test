@@ -40,7 +40,7 @@ fix "random.Random.seeded", "r = random.Random.new(1)"
 
 # std.http
 
-fix "http.ok", "res = http.text(s)"
+fix "http.ok", "res = http.text(<s)"
   s = String("hi")
   res = http.ok(<s)
   r: http.Response = <res
@@ -1359,7 +1359,7 @@ fix "bigint.BigInt.clone", "b = +a", resolved: false, prints: "true"
   b = a.clone()
   print(a == b)
 
-fix "text.cut", "_ = before", resolved: false, prints: "v"
+fix "text.cut", "if s.split_once(\"=\") as before, after", resolved: false, prints: "v"
   s = String("k=v")
   if text.cut(?s, "=") as c
     print(c.after)
