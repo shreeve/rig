@@ -1674,7 +1674,7 @@ const Pass = struct {
         // Rune boundaries are found only for a body that may slice text
         // whose ends are tested: not the standard library's, whose slices
         // are its own algorithms' (`Emitter.emitSlice`).
-        p.runes_on = p.ctx.slices_text and !p.ctx.is_std and slicesBody(p, body);
+        p.runes_on = (if (p.ctx.parser) |pr| pr.slices_text else true) and !p.ctx.is_std and slicesBody(p, body);
         var fresh: State = .{};
         if (body.isKind(.block)) return p.walkBlock(f.body, &fresh, true);
         try p.walkStmt(p.shapeOf(f.body, body), &fresh);

@@ -1482,7 +1482,9 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
     const peeled = CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, obj_ty));
     const elem: TypeId = switch (self.ctx.types.get(peeled)) {
         .string_view, .static, .slice => {
-            if (peeled == self.t().string_view_id or peeled == self.t().static_id) self.ctx.slices_text = true;
+            if (peeled == self.t().string_view_id or peeled == self.t().static_id) if (self.ctx.parser) |pr| {
+                pr.slices_text = true;
+            };
             _ = try ViewCheck.reachThrough(self, object, obj_ty, peeled);
             try checkSliceBounds(self, range, null);
             // A `![]T` is viewed like the array it views: a read
