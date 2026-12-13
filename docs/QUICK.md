@@ -34,17 +34,18 @@ fun widest(text: ?String) -> Int
 
 sub main()
   report = String("ab\nabcd")
-  sizes: List[Int] = List()
-  for line in ?report.lines()
-    !sizes.push(line.len)
+  for i, line in ?report.lines()
+    print(i, line)
   at = report.index_of("c")
   new at = at ?? return
   t = ?report
-  print(widest(report), sizes.len, at, t[at])
+  print(widest(report), at, t[at])
 ```
 
 ```output
-4 2 5 99
+0 ab
+1 abcd
+4 5 99
 ```
 
 Sigils are the language's mechanics; words are its libraries. Rig has

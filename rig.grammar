@@ -610,7 +610,7 @@ tokens
     keyword.control     line-start [ \t]* "pass" not after [ \t]* [^ \t#]
     keyword.control     "=>" [ \t]+ "pass" not after [ \t]* [^ \t#]
     keyword             line-start "test" after [ \t]+ ["']
-    keyword             "extern" [ \t]+ "zig"
+    keyword             "zig" before "extern " after [ \t]+ '"'
     keyword             line-start [ \t]* "new" after [ \t]+ [A-Za-z_]
     keyword             line-start ("pub" [ \t]+)? "api" after [ \t]+ [A-Za-z_]
     keyword             line-start "add" after [ \t]+ [A-Za-z_?!*^~(\[]

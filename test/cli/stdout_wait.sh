@@ -12,7 +12,7 @@ use std.net
 sub main()!
   l = net.listen("127.0.0.1:0")!
   print("listening on", l.port())
-  http.serve(<l, |req| http.text(req.path))!
+  http.serve(<l, |req| http.text(+req.path))!
 EOF
 
 cat >nap.rig <<'EOF'

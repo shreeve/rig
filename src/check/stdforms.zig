@@ -5156,7 +5156,7 @@ pub fn armResult(self: *Checker, f: Sexp, params: []const TypeId) Error!?TypeId 
 /// when its task is canceled. Null when `module_sym`, `std.http`,
 /// declares no `Request` or `Response`.
 pub fn httpServe(self: *Checker, module_sym: SymbolId, pos: u32, args: []const Sexp) Error!?TypeId {
-    const example = "`http.serve(<listener, |req| http.text(\"hi\"))`";
+    const example = "`http.serve(<listener, |req| http.text(String(\"hi\")))`";
     if (args.len != 2 or args[0].isKind(.kwarg) or args[1].isKind(.kwarg)) return try CallCheck.badCall(self, args, pos, "`http.serve` takes a `net.Listener` and the function that answers each request: {s}", .{example});
     const req_sym = CallCheck.foreignLookup(self, module_sym, "Request") orelse return null;
     const resp_sym = CallCheck.foreignLookup(self, module_sym, "Response") orelse return null;
