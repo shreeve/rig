@@ -8,7 +8,7 @@ test "another module's object clones part by part", "a ab 1"
     a = lib.Box2(name: String("a"))
     !a.tags.push(String("t"))
     b = +a
-    !b.name.push("b")
+    !b.name.append("b")
     print(a.name, b.name, b.tags.len)
 
   file "lib.rig"
@@ -405,5 +405,5 @@ test "objects nested by value deeper than inlining compare, hash, and clone", "t
   a = make11()
   b = +a
   c = make11()
-  !c.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.s.push("y")
+  !c.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.s.append("y")
   print(a == b, a.hash() == b.hash(), a != c, b.v)

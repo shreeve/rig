@@ -1670,33 +1670,34 @@ test "review-enumtext-values", '''
   fun echo(s: ?String) -> ?String
     s
 
-  print(name_of(.blue), name_of(none), parse_name("red"), parse_name("x"), len_of("dark_red"))
-  c: Color = .dark_red
-  d: Color = .red
-  k = false
-  x = c.text if k else "other"
-  names: List[Static] = List()
-  !names.push(c.text)
-  !names.push(d.text)
-  print(x, names, names[0] == "dark_red", c.text < d.text, c.text == d.text)
-  print(echo(c.text), c.text[0..4], c.text.hash() == "dark_red".hash())
-  s = String(c.text, "-", d.text)
-  print(s, s.len)
-  views: List[?String] = List()
-  !views.push(c.text)
-  print(views)
-  arr = [c.text, d.text, Color.blue.text]
-  print(arr, arr.len)
-  for ch in c.text
-    print(ch)
-    break
-  m = match c
-    .dark_red => c.text
-    _ => "?"
-  print(m)
-  y = Color.from_text(c.text) ?? .blue
-  z = Color.from_text(?s[0..8])
-  print(y, z)
+  raw
+    print(name_of(.blue), name_of(none), parse_name("red"), parse_name("x"), len_of("dark_red"))
+    c: Color = .dark_red
+    d: Color = .red
+    k = false
+    x = c.text if k else "other"
+    names: List[Static] = List()
+    !names.push(c.text)
+    !names.push(d.text)
+    print(x, names, names[0] == "dark_red", c.text < d.text, c.text == d.text)
+    print(echo(c.text), c.text[0..4], c.text.hash() == "dark_red".hash())
+    s = String(c.text, "-", d.text)
+    print(s, s.len)
+    views: List[?String] = List()
+    !views.push(c.text)
+    print(views)
+    arr = [c.text, d.text, Color.blue.text]
+    print(arr, arr.len)
+    for ch in c.text
+      print(ch)
+      break
+    m = match c
+      .dark_red => c.text
+      _ => "?"
+    print(m)
+    y = Color.from_text(c.text) ?? .blue
+    z = Color.from_text(?s[0..8])
+    print(y, z)
 
 test "review-errors-a1", '''
   Rec(e: Disk.full, f: none)

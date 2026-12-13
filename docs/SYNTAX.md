@@ -323,7 +323,7 @@ The built-in types `Cell`, `List`, `String`, `Signal`, `Simd`, and
 |---|---|---|
 | integer | `42`, `1_000_000`, `0xff`, `0b1010`, `0o17` | `_` separates digits; radix prefixes are lowercase; no leading zero and no type suffix |
 | float | `3.14`, `.5`, `1e10`, `2.5e-3`, `1.5E+2` | a `.` or an exponent; the digits before `.` may be left out |
-| string | `"tab\t, newline\n"`, `'it''s raw'` | double quotes take Zig's escapes (`\n`, `\t`, `\\`, `\"`, `\x41`, `\u{e9}`); single quotes take none, and `''` is one `'`; where a `U8` is expected, a string of one byte is that byte (`'A'` is 65, `"\n"` is 10), and where a `[N]U8` is, its bytes ([SPEC](../SPEC.md#byte-literals)) |
+| string | `"tab\t, newline\n"`, `'it''s raw'` | double quotes take Zig's escapes (`\n`, `\t`, `\\`, `\"`, `\x41`, `\u{e9}`; text is UTF-8, so `\x80` and past are bytes only where a `U8` or `[N]U8` goes); single quotes take none, and `''` is one `'`; where a `U8` is expected, a string of one byte is that byte (`'A'` is 65, `"\n"` is 10), and where a `[N]U8` is, its bytes ([SPEC](../SPEC.md#byte-literals)) |
 | template | `` `n = {n}` ``, `` `{=total}` `` | text built from pieces and slots; a `"` needs no escape, and `\{`, `\}`, `` \` `` are literal; at least one slot ([SPEC](../SPEC.md#templates)) |
 | bool | `true`, `false` | |
 | absent optional | `none` | |

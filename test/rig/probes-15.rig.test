@@ -16,7 +16,7 @@ test "r3-s36-reads-x05 qtext param reads", "he hello"
 fail "r3-s36-reads-x05b qtext param for", "`b` is bound but never read; name it `_` to ignore the value"
   fun loopit(t: ?String) -> Int
     n = 0
-    for b in t
+    for b in t.chars()
       n += 1
     n
 
@@ -3420,59 +3420,61 @@ test "rev193-utf8-counts-fuzz", "14800 0"
       j += 1
     j
 
-  PIECES = ["\xc3\xa9", "\xe4\xb8\xad", "\xf0\x9f\x98\x80", "\xed\x9f\xbf", "\xee\x80\x80", "\xf4\x8f\xbf\xbf", "\x80", "\xbf", "\xc0\x80", "\xc1\xbf", "\xe0\x9f\xbf", "\xed\xa0\x80", "\xed\xbf\xbf", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xfe", "\xff", "\xe0", "\xf0\x9f", "\xf0\x9f\x98", "\xc3"]
 
   sub check(s: ?String, bad: !Int)
-    r = reference(s, false)
-    u = reference(s, true)
-    if utf8.rune_count(s) != r or utf16.unit_count(s) != u
-      bad += 1
-      print("COUNT", s.len, utf8.rune_count(s), r, utf16.unit_count(s), u)
-    if utf8.is_valid(s) != ref_valid(s)
-      bad += 1
-      print("VALID", s.len)
-    for i in 0..s.len + 1
-      if utf8.ascii_end(s, i) != ref_end(s, i)
+    raw
+      r = reference(s, false)
+      u = reference(s, true)
+      if utf8.rune_count(s) != r or utf16.unit_count(s) != u
         bad += 1
-        print("END", s.len, i, utf8.ascii_end(s, i), ref_end(s, i))
-    # byte_index inverts unit_count at every rune start
-    i = 0
-    while i < s.len
-      k = utf16.unit_count(s[..i])
-      if utf16.byte_index(s, k) != i
+        print("COUNT", s.len, utf8.rune_count(s), r, utf16.unit_count(s), u)
+      if utf8.is_valid(s) != ref_valid(s)
         bad += 1
-        print("BYTEINDEX", s.len, i, utf16.byte_index(s, k))
-      i += utf8.rune_at(s, i).len
+        print("VALID", s.len)
+      for i in 0..s.len + 1
+        if utf8.ascii_end(s, i) != ref_end(s, i)
+          bad += 1
+          print("END", s.len, i, utf8.ascii_end(s, i), ref_end(s, i))
+      # byte_index inverts unit_count at every rune start
+      i = 0
+      while i < s.len
+        k = utf16.unit_count(s[..i])
+        if utf16.byte_index(s, k) != i
+          bad += 1
+          print("BYTEINDEX", s.len, i, utf16.byte_index(s, k))
+        i += utf8.rune_at(s, i).len
 
   sub main()
-    g = Gen(x: 193)
-    bad = 0
-    total = 0
-    t = String()
-    for _ in 0..6000
-      !t.clear()
-      len = next(!g) % 200
-      mode = next(!g) % 4
-      while t.len < len
-        k = next(!g) % 100
-        if mode == 0
-          !t.push(U8(next(!g) % 256))
-        else if k < 60 + mode * 10
-          !t.push(U8(0x20 + next(!g) % 90))
-        else
-          !t.append(PIECES[next(!g) % PIECES.len])
-      check(t, !bad)
-      total += 1
-    # every exact length 0..200 of each piece pattern, ending cut
-    for p in PIECES
-      for len in 0..200
+    raw
+      PIECES = ["\u{e9}", "\u{4e2d}", "\u{1f600}", "\u{d7ff}", "\u{e000}", "\u{10ffff}", "\x80", "\xbf", "\xc0\x80", "\xc1\xbf", "\xe0\x9f\xbf", "\xed\xa0\x80", "\xed\xbf\xbf", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xfe", "\xff", "\xe0", "\xf0\x9f", "\xf0\x9f\x98", "\xc3"]
+      g = Gen(x: 193)
+      bad = 0
+      total = 0
+      t = String()
+      for _ in 0..6000
         !t.clear()
+        len = next(!g) % 200
+        mode = next(!g) % 4
         while t.len < len
-          !t.append(p)
+          k = next(!g) % 100
+          if mode == 0
+            !t.push(U8(next(!g) % 256))
+          else if k < 60 + mode * 10
+            !t.push(U8(0x20 + next(!g) % 90))
+          else
+            !t.append(PIECES[next(!g) % PIECES.len])
         check(t, !bad)
-        check(t[..len], !bad)
-        total += 2
-    print(total, bad)
+        total += 1
+      # every exact length 0..200 of each piece pattern, ending cut
+      for p in PIECES
+        for len in 0..200
+          !t.clear()
+          while t.len < len
+            !t.append(p)
+          check(t, !bad)
+          check(t[..len], !bad)
+          total += 2
+      print(total, bad)
 
 fail "rev203-b01b closure dropped", "cannot drop `h` while a read view of it is still in use"
   obj S

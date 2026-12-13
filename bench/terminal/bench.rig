@@ -31,7 +31,7 @@ sub main()!
   print(ns, check)
 
 # The 64-bit FNV-1a hash of `s`.
-fun fnv(s: ?String) -> U64
+fun fnv(s: []U8) -> U64
   h = U64(0xcbf29ce484222325)
   for b in s
     h = (h ^ U64(b)) *% 0x100000001b3

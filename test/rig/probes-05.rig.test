@@ -1873,12 +1873,13 @@ bomb "audit-fuzz-pf2-accepted-ce75805152", "integer does not fit in destination 
 
 test "audit-fuzz-pf2-accepted-d9eb6ba285", "4 251 -128 9948945366585317705"
   fun fnv1a(s: ?String) -> U64
-    h: U64 = 14695981039346656037
-    for b in s
-      h ^= U64(b)
+    raw
+      h: U64 = 14695981039346656037
+      for b in s
+        h ^= U64(b)
 
-      h *%= 1099511628211
-    h
+        h *%= 1099511628211
+      h
 
   a: U8 = 250
   i: I8 = 127

@@ -110,6 +110,7 @@ script does about it.
 | `text.format_int` | `text.format_int(n, base: 16)` | a template with a format spec, `` `{n:x}` `` (`text.format_int`, exact), below |
 | Error members renamed | `text.ParseError.overflow`, `file.Error.exists`, `net.Error.address`, `crypto.Forged.tag` | `.range`, `.already_exists`, `.invalid`, `crypto.Error.forged` (exact), below |
 | Constants, not calls | `Float.nan()`, `Float.inf()`, `time.Duration.max()`, `datetime.TimeZone.utc()`, … | `Float.nan`, `Float.inf`, `time.Duration.max`, `datetime.TimeZone.utc` (`constant.call`, exact), below |
+| Text is UTF-8 | `"\xff"` and `"\xc3\xa9"` as text; `!t.push(b)` of a byte, `push[T, e](v)`, `push(v, keep: k)`; `for b in s` over text's bytes | a run of byte escapes that is UTF-8 is written as its runes, `"\u{e9}"` (`utf8.escape`, exact), any other is `MANUAL`; `!t.push(33)` of an ASCII constant is `!t.append("!")` (`utf8.push`, exact), any other byte and every wider `push` `MANUAL`; `for b in s` over a `?String` or a `Static` named or written there is the index loop `for i in 0..s.len` with `b = s[i]` (`utf8.loop`, exact), any other `MANUAL`; see [Text is UTF-8](#text-is-utf-8) |
 | Bounds on every generic | `fun sum[T](xs: []T) -> T` adding `T`s, a private generic with no bound | `fun sum[T: Num](...)`, the bounds its body needs (`bounds.write`, exact); a method called on a `T`, `MANUAL` (`bounds.method`), below |
 
 An unused `use` is reported only once its module has no other error,
@@ -291,6 +292,52 @@ A program's own object may declare one the same way, `pub origin =
 Point(x: 0, y: 0)` in its body, read `Point.origin`. A read is a call
 with no arguments: each makes a new value, so `Point.origin.x = 5` is
 rejected, and `p = Point.origin` then `p.x = 5` writes `p` alone.
+
+## Text is UTF-8
+
+A `String`, a `?String`, and a `Static` hold UTF-8, and 0.7 rejects
+what would put other bytes in them, so that 0.8's UTF-8 String needs no
+second migration. Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
+`String.from_utf8(bytes)` is the one way they become text: a new String
+of a copy of them, or the error `TextError.utf8`.
+
+| 0.6 | 0.7 | Fix |
+|---|---|---|
+| `"caf\xc3\xa9"` | `"caf\u{e9}"` | exact (`utf8.escape`): the run's bytes are UTF-8, written as its runes |
+| `"\xff"`, `"\xe2\x82"` as text | bytes: `b: [1]U8 = "\xff"`, a `List[U8]`; inside `raw`, text may still hold them | `MANUAL` (`utf8.escape`) |
+| `!t.push(34)`, `!t.push('"')` | `!t.append("\"")` | exact (`utf8.push`) for an ASCII constant |
+| `!t.push(b)` of any other byte, `!t.push[U8](b)` | `!t.append(...)` of text, `!t.append_rune(r)`, or the bytes in a `List[U8]` then `String.from_utf8` | `MANUAL` (`utf8.push`) |
+| `!t.push[T, e](v)`, `!t.push(v, keep: k)` | the bytes in a `List[U8]` then `String.from_utf8`, or, where the code keeps the String UTF-8 itself (an encoder of ASCII), the `push` in `raw` | `MANUAL` (`utf8.push`) |
+| `for b in s`, `for k, b in s` of a `?String` or `Static` `s`, a name or a literal | `for i in 0..s.len` whose body starts `b = s[i]` (`for k in 0..s.len`, `b = s[k]`) | exact (`utf8.loop`) |
+| `for b in ?t` of a String, `for b in f()` | `for c in s.chars()`, `for r in s.runes()`, or the bytes: `for i in 0..s.len` with `s[i]`, or `s` passed where a `[]U8` goes | `MANUAL` (`utf8.loop`) |
+| `extern fun f() -> ?String` (C) | a C function gives bytes: `String.from_utf8` makes them text | suggestion (`utf8.extern`) |
+| `s[a..b]` with `a` or `b` inside a rune | panics, in every build mode: "slice of text at byte N, inside a rune" | none: the check runs as the program does |
+
+Unchanged: `s[i]` reads a byte, a `U8`, for good, and `s.len` counts
+bytes. A `?String`, a `Static`, or a String (`?t`) passes where a `[]U8`
+parameter goes, to a call that keeps no view of it (its result and its
+write views hold none). A byte escape past `\x7f` stays where a `U8` or
+a `[N]U8` goes (`ESC: U8 = "\x1b"`, `b: [2]U8 = "\xff\xfe"`), and
+inside `raw`, the checker's boundary, text may hold any bytes: its
+escapes, `push`, and `for b in s` are allowed there, and its slices of
+text are not checked for runes (a fuzzer's or a decoder's test that
+feeds bytes that are no text puts them in `raw`). Text `raw` made
+that is not UTF-8 may leave it, at its writer's risk; a String made
+outside `raw` is always UTF-8. Outside `raw`, every operation on such
+text stays memory-safe: `runes()` reads each bad byte as U+FFFD,
+`chars()` as a char of its own, and a slice whose end falls on a byte
+that continues a rune panics, as in UTF-8 text, except at an end the
+compiler proved a rune boundary, which a release build does not test
+(a debug build panics there, saying the text holds bytes made in
+`raw`). Every slice still checks its bounds. The standard
+library keeps writing and walking bytes where it keeps text UTF-8, and
+its I/O (`file.read`, `os.args`) gives text as it reads it until 0.8.
+
+After migrating, run your tests. Binary data kept in a String (records
+read back by offset, as Trig's prebuilt reader did) compiles as before,
+but a slice of it that does not fall on a rune boundary now panics at
+run time, "slice of text at byte N, inside a rune". Slice such data
+inside `raw`, or hold it as a `[]U8` or a `List[U8]`.
 
 ## Every generic states its bounds
 

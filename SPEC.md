@@ -200,8 +200,8 @@ variable.
 | `U8` `U16` `U32` `U64` `U128` | unsigned integers | `u8` ... `u128` |
 | `F32` `F64` | floats | `f32`, `f64` |
 | `Bool` | `true` or `false` | `bool` |
-| `String` | owned, growable text: bytes on the heap, UTF-8 by convention ([§10](#string)) | `rig.String` |
-| `?String` | a read view of text: bytes, UTF-8 by convention, that it does not own ([strings](#strings)) | `[]const u8` |
+| `String` | owned, growable text: UTF-8 bytes on the heap ([§10](#string)) | `rig.String` |
+| `?String` | a read view of text: UTF-8 bytes that it does not own ([strings](#strings)) | `[]const u8` |
 | `Static` | text that lives for the whole program: a string literal, or text derived only from literals; plain data that limits no place ([Static](#static)) | `[]const u8` |
 | `Symbol` | a name the program writes, `:width`; plain data, 4 bytes ([Symbols](#symbols)) | an `enum(u32)` |
 | `Void` | no value (what a `sub` returns) | `void` |
@@ -284,7 +284,10 @@ whose patterns and range bounds may be bytes (`'0'..='9'`). The quotes
 decide only the escapes, as for any string: `"\x1b"` is one byte, and
 `'\n'` the two bytes `\` and `n`. A literal whose bytes do not fit its
 type is an error. With no type expected, a string literal is text, as
-`x = 3` is an `Int`.
+`x = 3` is an `Int`. Text is UTF-8, so a byte escape past `\x7f` is a
+byte only here, where a `U8` or a `[N]U8` goes (`b: [2]U8 =
+"\xff\xfe"`); in text it is an error, and a run of them that is UTF-8
+is written as its runes: `"\xc3\xa9"` is `"\u{e9}"` ([Strings](#strings)).
 
 ```rig
 ESC: U8 = "\x1b"
@@ -452,8 +455,10 @@ type `Int` has no method `bits`
 ### Strings
 
 A `?String` has a length `s.len` and can be indexed (`s[0]`, or
-`s.get(i)`, a `U8?` that is `none` past the end), and a `for` loop over
-it yields its bytes as `U8`. `s.is_empty()` is `s.len == 0`; it works
+`s.get(i)`, a `U8?` that is `none` past the end), a byte, a `U8`. A
+`for` walks no text: its chars are `s.chars()` and its runes
+`s.runes()`, and its bytes are walked by index, `for i in 0..s.len`, or
+where a `[]U8` goes. `s.is_empty()` is `s.len == 0`; it works
 the same on a List, an array, a slice, and a `Cell[List[T]]`, and a
 type's own `is_empty` method wins on that type.
 
@@ -493,9 +498,32 @@ true false false
 
 A `?String` is a read view of bytes it does not own. A `Static`'s last as
 long as the program ([Static](#static)); one taken from a `String`
-(`?t[..]`) keeps the String read-only while it is used ([§10](#string)). The bytes are
-UTF-8 by convention, and nothing checks it: lengths and indexes count
-bytes, and a slice checks only its bounds.
+(`?t[..]`) keeps the String read-only while it is used ([§10](#string)).
+
+**Text is UTF-8.** What would put other bytes in a `String`, a
+`?String`, or a `Static` is rejected: a byte escape past `\x7f` in text
+([byte literals](#byte-literals)), `push` of bytes on a String
+(`push(b)`, `push[T, e](v)`, `push(v, keep: k)`), and a `for` over
+text. Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
+`String.from_utf8(bytes)` is the one way they become text: a new String
+of a copy of them, or the error `TextError.utf8` when they are not
+UTF-8. Text passes where bytes go: a `?String`, a `Static`, or a String
+is the `[]U8` argument of a call that keeps no view of it (its result
+and its write views hold none). Lengths and indexes count bytes, and
+`s[i]` reads one, a `U8`. A slice of text ends on rune boundaries:
+`s[a..b]` panics, in every build mode, when `a` or `b` falls inside a
+rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
+checker's boundary, text may hold any bytes: its escapes, `push`, and
+a `for` over text are allowed there, and its slices are not checked for
+runes. Text `raw` made that is not UTF-8 may leave it, at its writer's
+risk; a String made outside `raw` is always UTF-8. Outside `raw`, every
+operation on such text is memory-safe: `runes()` reads each bad byte as
+U+FFFD, `chars()` as a char of its own, and a slice whose end falls on
+a byte that continues a rune panics, except at an end the compiler
+proved a rune boundary, which a release build does not test (a debug
+build panics there, saying the text holds bytes made in `raw`). Every
+slice still checks its bounds. The standard library's I/O gives text as it reads it
+until 0.8.
 
 Text is measured in four units, each with one name: a **byte**, what
 `s.len` counts; a **rune**, one code point; a **unit**, one UTF-16 code
@@ -503,7 +531,7 @@ unit; and a **char**, what a reader sees as one character. The four
 words, a table of one char at 1, 2, 3, 8, and 18 bytes, and each unit's
 module are in [TEXT](docs/design/text.md#four-units-four-words).
 
-A `String` holds UTF-8 by convention: a byte from 0 to 127 is
+A `String` holds UTF-8: a byte from 0 to 127 is
 ASCII and a whole rune on its own; every other rune takes 2 to 4 bytes,
 each from 128 to 255, none of them a rune by itself. `s.len` counts
 bytes:
@@ -5190,7 +5218,7 @@ sub main()
   t = String("hi")
   b: ^{Shape} = ^Note(text: ?t)
   print(b.area())
-  !t.push("!")
+  !t.append("!")
 ```
 
 ```error
@@ -6149,7 +6177,7 @@ shift amount `8` is out of range for `U8` (0..7)
 ```
 
 ```rig
-fun fnv1a(s: ?String) -> U64
+fun fnv1a(s: []U8) -> U64
   h: U64 = 14695981039346656037
   for b in s
     h ^= U64(b)
@@ -6828,8 +6856,8 @@ hello
 GREETING = $embed("greeting.txt")
 
 fun first_line(s: Static) -> Static
-  for i, b in s
-    return s[0..i] if b == 10
+  for i in 0..s.len
+    return s[0..i] if s[i] == 10
   s
 
 sub main()
@@ -11988,7 +12016,7 @@ sub main()
 
 ### String
 
-`String` is owned, growable text: bytes on the heap, UTF-8 by convention,
+`String` is owned, growable text: UTF-8 bytes on the heap,
 released when the String is dropped. It is an owning value, so a bare
 name moves nothing: `<t` moves it and `+t` copies its bytes into a new
 String. A `?String` is the view of text; a String is where text is built.
@@ -11998,9 +12026,9 @@ String. A `?String` is the view of text; a String is where text is built.
 | `String()` | an empty String; nothing is allocated until text is added |
 | `String(a, b, ...)` | a String holding each value as `print` writes it ([§17](#17-printing-and-stopping)), with no separators |
 | `!t.append(a, b, ...)` | append each value the same way; a `U8` is written as a number |
-| `!t.push(b)` | append one byte `b`, a `U8`, given by position |
-| `!t.push[T, e](v)` | append the `$size(T)` bytes of the integer `v`, a `T`, in byte order `e` (`.little` or `.big`), in one write; a one-byte `T` takes no `e`, and `push[U8](b)` is `push(b)` |
-| `!t.push(v, keep: k)`, `!t.push[T, e](w, keep: k)` | append the first `k` bytes of `v`, a `Simd[U8, n]`, or of the integer `w` in byte order `e`; `0 <= k <= size of v`, else it panics (a constant `k` out of range is an error); with no `keep:`, `push[T, e]` keeps every byte |
+| `String.from_utf8(b)` | a new String of a copy of the bytes `b`, a `[]U8`, or the error `TextError.utf8` when they are not UTF-8 |
+| `!t.push[T, e](v)` | in `raw`: append the `$size(T)` bytes of the integer `v`, a `T`, in byte order `e` (`.little` or `.big`), in one write; a one-byte `T` takes no `e` |
+| `!t.push(v, keep: k)`, `!t.push[T, e](w, keep: k)` | in `raw`: append the first `k` bytes of `v`, a `Simd[U8, n]`, or of the integer `w` in byte order `e`; `0 <= k <= size of v`, else it panics (a constant `k` out of range is an error); with no `keep:`, `push[T, e]` keeps every byte |
 | `!t.reserve(n)` | make room for `n` more bytes, so the next `n` bytes of `push` allocate nothing; the length is unchanged |
 | `!t.truncate(n)` | keep the first `n` bytes; panics unless `0 <= n <= t.len` and byte `n` starts a char |
 | `!t.clear()` | empty it |
@@ -12009,7 +12037,6 @@ String. A `?String` is the view of text; a String is where text is built.
 | `?t`, with or without a `?String` or `(?String)?` expected | `?t[..]`; a bare `t` argument too ([§7](#views)) |
 | a view `p: ?String` (a name, or a call's result) | a `?String`: `p[a..b]` is a view of its bytes, with no further `?` |
 | a write view `w: !String` (also of a `*String` or a `^String`) | `?w[a..b]`, which views `w`, as a slice of the String itself does: `w` may add to the String or replace it |
-| `for b in t`, `for b in ?t` | its bytes, as `U8`s |
 | `?b[a..b]`, `?b` of a `^String` | the same, through the box |
 | `+t`, `+s` of a `?String` | a new String holding the same bytes |
 | `t == u`, `t == s` | compares its bytes with a String's or a `?String`'s; a boxed String too |
@@ -12044,7 +12071,12 @@ n=42 p=Point(x: 1, y: 2.5) ok=true ["a", "b"]
 fresh 5
 ```
 
-`push[T, e]` is the writing side of `bytes.read[T, e](at)` ([Bytes](#bytes)):
+Each `push` writes bytes, not text, so it is written in `raw`
+([Strings](#strings)), by code that keeps the String UTF-8 itself, as
+an encoder of ASCII does; outside `raw` every `push` on a String is
+rejected (`utf8.push`), and bytes go in a `List[U8]`, which
+`String.from_utf8` makes text of. `push[T, e]` is the writing side of
+`bytes.read[T, e](at)` ([Bytes](#bytes)):
 `T` is an integer type (or a type parameter every instance gives one),
 `e` a compile-time `Endian`, and a multi-byte `T` without `e` is an
 error. `reserve(n)` is amortized: it grows the buffer at least
@@ -12067,9 +12099,10 @@ sub main()
   v: ?String = ?src
   block = v.read[Simd[U8, 16]](0)
   t = String()
-  !t.push(block, keep: 5)
-  !t.push[U32, .big](0x2d2d2d2d, keep: 2)
-  !t.push(block, keep: 0)
+  raw
+    !t.push(block, keep: 5)
+    !t.push[U32, .big](0x2d2d2d2d, keep: 2)
+    !t.push(block, keep: 0)
   print(t, t.len)
 ```
 
@@ -12095,9 +12128,10 @@ sub main()
 sub main()
   t = String()
   !t.reserve(16)
-  !t.push[U16, .big](0x4869)
-  !t.push[U8](33)
-  !t.push[U32, .little](0x2e2e2e2e)
+  raw
+    !t.push[U16, .big](0x4869)
+    !t.append("!")
+    !t.push[U32, .little](0x2e2e2e2e)
   v: ?String = ?t
   print(t, t.len, v.read[U16, .big](0), v.read[U32, .little](3))
 ```

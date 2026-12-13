@@ -2799,7 +2799,7 @@ test "two-byte runes", '''
   cursor 0 8
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("caf\xc3\xa9 \xc3\xb1 \xc3\xbc")
+  !t.feed("caf\u{e9} \u{f1} \u{fc}")
   print(t.dump())
 
 test "three-byte runes of width 1", '''
@@ -2808,7 +2808,7 @@ test "three-byte runes of width 1", '''
   cursor 0 4
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xe2\x94\x80\xe2\x94\x82\xe2\x94\x8c\xe2\x82\xac")
+  !t.feed("\u{2500}\u{2502}\u{250c}\u{20ac}")
   print(t.dump())
 
 test "Greek and Cyrillic", '''
@@ -2817,7 +2817,7 @@ test "Greek and Cyrillic", '''
   cursor 0 11
 '''
   t = terminal.Terminal.new(12, 2)
-  !t.feed("\xce\xa9\xce\xbc\xce\xad\xce\xb3\xce\xb1 \xd0\x96\xd0\xb8\xd0\xb7\xd0\xbd\xd1\x8c")
+  !t.feed("\u{3a9}\u{3bc}\u{3ad}\u{3b3}\u{3b1} \u{416}\u{438}\u{437}\u{43d}\u{44c}")
   print(t.dump())
 
 test "a rune wraps like any other", '''
@@ -2826,7 +2826,7 @@ test "a rune wraps like any other", '''
   cursor 1 1
 '''
   t = terminal.Terminal.new(4, 2)
-  !t.feed("\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9")
+  !t.feed("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}")
   print(t.dump())
 
 test "a stray continuation byte", '''
@@ -2834,81 +2834,90 @@ test "a stray continuation byte", '''
   |
   cursor 0 5
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("a\x80b\xbfc")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("a\x80b\xbfc")
+    print(t.dump())
 
 test "a maximal subpart is one replacement", '''
   |a�b
   |
   cursor 0 3
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("a\xe2\x82b")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("a\xe2\x82b")
+    print(t.dump())
 
 test "overlong forms", '''
   |�����!
   |
   cursor 0 6
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("\xc0\xaf\xe0\x80\xaf!")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("\xc0\xaf\xe0\x80\xaf!")
+    print(t.dump())
 
 test "a surrogate", '''
   |���!
   |
   cursor 0 4
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("\xed\xa0\x80!")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("\xed\xa0\x80!")
+    print(t.dump())
 
 test "past U+10FFFF", '''
   |����!
   |
   cursor 0 5
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("\xf4\x90\x80\x80!")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("\xf4\x90\x80\x80!")
+    print(t.dump())
 
 test "bytes that never start a rune", '''
   |���!
   |
   cursor 0 4
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("\xc1\xf5\xff!")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("\xc1\xf5\xff!")
+    print(t.dump())
 
 test "a rune cut by a control", '''
   |b�
   |
   cursor 0 1
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("a\xc3\x0db")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("a\xc3\x0db")
+    print(t.dump())
 
 test "a rune cut by ESC", '''
   |a�  b
   |
   cursor 0 5
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("a\xe2\x82\x1b[2Cb")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("a\xe2\x82\x1b[2Cb")
+    print(t.dump())
 
 test "a rune cut at the end", '''
   |ab
   |
   cursor 0 2
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("ab\xe2\x82")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("ab\xe2\x82")
+    print(t.dump())
 
 test "a UTF-8 C1 control is ignored", '''
   |abc
@@ -2916,7 +2925,7 @@ test "a UTF-8 C1 control is ignored", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("a\xc2\x84b\xc2\x9bc")
+  !t.feed("a\u{84}b\u{9b}c")
   print(t.dump())
 
 test "a raw C1 byte in the ground state is a replacement", '''
@@ -2924,9 +2933,10 @@ test "a raw C1 byte in the ground state is a replacement", '''
   |
   cursor 0 7
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("a\x84b\x9b2Ac")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("a\x84b\x9b2Ac")
+    print(t.dump())
 
 test "C1 CSI in a sequence", '''
   |
@@ -2934,9 +2944,10 @@ test "C1 CSI in a sequence", '''
   |
   cursor 1 3
 '''
-  t = terminal.Terminal.new(10, 3)
-  !t.feed("\x1b\x9b2;3HX")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 3)
+    !t.feed("\x1b\x9b2;3HX")
+    print(t.dump())
 
 test "C1 IND in CSI parameters", '''
   |ab
@@ -2944,9 +2955,10 @@ test "C1 IND in CSI parameters", '''
   |
   cursor 1 3
 '''
-  t = terminal.Terminal.new(10, 3)
-  !t.feed("ab\x1b[1\x84Y")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 3)
+    !t.feed("ab\x1b[1\x84Y")
+    print(t.dump())
 
 test "C1 NEL, HTS, and RI after ESC", '''
   |ad
@@ -2954,36 +2966,40 @@ test "C1 NEL, HTS, and RI after ESC", '''
   |
   cursor 0 2
 '''
-  t = terminal.Terminal.new(20, 3)
-  !t.feed("ab\x1b\x85c\x1b\x88\x1b\x8dd")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(20, 3)
+    !t.feed("ab\x1b\x85c\x1b\x88\x1b\x8dd")
+    print(t.dump())
 
 test "C1 ST ends an APC", '''
   |ab
   |
   cursor 0 2
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("a\x1b_xyz\x9cb")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("a\x1b_xyz\x9cb")
+    print(t.dump())
 
 test "C1 in an OSC is data", '''
   |ab
   |
   cursor 0 2
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("a\x1b]0;x\x9cy\x07b")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("a\x1b]0;x\x9cy\x07b")
+    print(t.dump())
 
 test "C1 in a DCS body is data", '''
   |ab
   |
   cursor 0 2
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("a\x1bPq\x9c\x84\x1b\\b")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("a\x1bPq\x9c\x84\x1b\\b")
+    print(t.dump())
 
 test "C1 in DCS parameters acts", '''
   |a
@@ -2991,9 +3007,10 @@ test "C1 in DCS parameters acts", '''
   |
   cursor 1 2
 '''
-  t = terminal.Terminal.new(10, 3)
-  !t.feed("a\x1bP1\x84b")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 3)
+    !t.feed("a\x1bP1\x84b")
+    print(t.dump())
 
 test "C1 CSI starts a sequence after ESC", '''
   |X
@@ -3001,9 +3018,10 @@ test "C1 CSI starts a sequence after ESC", '''
   ~0 0-0 fg=1
   cursor 0 1
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b\x9b31mX")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("\x1b\x9b31mX")
+    print(t.dump())
 
 test "C1 DECID replies", '''
   |
@@ -3011,18 +3029,20 @@ test "C1 DECID replies", '''
   reply \e[?62;22c
   cursor 0 0
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[\x9a")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("\x1b[\x9a")
+    print(t.dump())
 
 test "C1 SS2 shifts one rune", '''
   |─q
   |
   cursor 0 2
 '''
-  t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b*0\x1b[\x8eqq")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 2)
+    !t.feed("\x1b*0\x1b[\x8eqq")
+    print(t.dump())
 
 test "a high byte in CSI is ignored", '''
   |
@@ -3030,9 +3050,10 @@ test "a high byte in CSI is ignored", '''
   |
   cursor 1 3
 '''
-  t = terminal.Terminal.new(10, 3)
-  !t.feed("\x1b[2\xa0;3HX")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(10, 3)
+    !t.feed("\x1b[2\xa0;3HX")
+    print(t.dump())
 
 test "a mapped charset shows non-ASCII as space", '''
   |é
@@ -3040,7 +3061,7 @@ test "a mapped charset shows non-ASCII as space", '''
   cursor 0 1
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b(0\xc3\xa9")
+  !t.feed("\x1b(0\u{e9}")
   print(t.dump())
 
 test "the British set keeps non-ASCII", '''
@@ -3049,7 +3070,7 @@ test "the British set keeps non-ASCII", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b(A\xc3\xa9#")
+  !t.feed("\x1b(A\u{e9}#")
   print(t.dump())
 
 test "wide runes take two cells", '''
@@ -3058,7 +3079,7 @@ test "wide runes take two cells", '''
   cursor 0 6
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xe4\xb8\xad\xe6\x96\x87\xe5\xad\x97")
+  !t.feed("\u{4e2d}\u{6587}\u{5b57}")
   print(t.dump())
 
 test "emoji, fullwidth forms, and Hangul are wide", '''
@@ -3067,7 +3088,7 @@ test "emoji, fullwidth forms, and Hangul are wide", '''
   cursor 0 10
 '''
   t = terminal.Terminal.new(16, 2)
-  !t.feed("\xf0\x9f\x98\x80\xf0\x9f\x91\x8d\xef\xbc\xa1\xef\xbf\xa4\xed\x95\x9c")
+  !t.feed("\u{1f600}\u{1f44d}\u{ff21}\u{ffe4}\u{d55c}")
   print(t.dump())
 
 test "each regional indicator is wide alone", '''
@@ -3076,7 +3097,7 @@ test "each regional indicator is wide alone", '''
   cursor 0 5
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xf0\x9f\x87\xba\xf0\x9f\x87\xb8!")
+  !t.feed("\u{1f1fa}\u{1f1f8}!")
   print(t.dump())
 
 test "zero-width runes change nothing", '''
@@ -3085,7 +3106,7 @@ test "zero-width runes change nothing", '''
   cursor 0 4
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("e\xcc\x81a\xe2\x80\x8bb\xef\xb8\x8fc")
+  !t.feed("e\u{301}a\u{200b}b\u{fe0f}c")
   print(t.dump())
 
 test "a combining mark at the first column", '''
@@ -3094,7 +3115,7 @@ test "a combining mark at the first column", '''
   cursor 0 1
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xcc\x81x\x0d\xcc\x81y")
+  !t.feed("\u{301}x\x0d\u{301}y")
   print(t.dump())
 
 test "a zero-width rune keeps a pending wrap", '''
@@ -3103,7 +3124,7 @@ test "a zero-width rune keeps a pending wrap", '''
   cursor 1 1
 '''
   t = terminal.Terminal.new(3, 2)
-  !t.feed("abc\xcc\x81d")
+  !t.feed("abc\u{301}d")
   print(t.dump())
 
 test "a wide rune at the last column wraps, leaving a spacer", '''
@@ -3112,7 +3133,7 @@ test "a wide rune at the last column wraps, leaving a spacer", '''
   cursor 1 3
 '''
   t = terminal.Terminal.new(5, 2)
-  !t.feed("abcd\xe4\xb8\xade")
+  !t.feed("abcd\u{4e2d}e")
   print(t.dump())
 
 test "a wide rune wraps with a pending wrap", '''
@@ -3121,7 +3142,7 @@ test "a wide rune wraps with a pending wrap", '''
   cursor 1 2
 '''
   t = terminal.Terminal.new(4, 2)
-  !t.feed("abcd\xe4\xb8\xad")
+  !t.feed("abcd\u{4e2d}")
   print(t.dump())
 
 test "with autowrap off a wide rune at the last column is not written", '''
@@ -3130,7 +3151,7 @@ test "with autowrap off a wide rune at the last column is not written", '''
   cursor 0 4 wrap
 '''
   t = terminal.Terminal.new(5, 2)
-  !t.feed("\x1b[?7labcd\xe4\xb8\xadx")
+  !t.feed("\x1b[?7labcd\u{4e2d}x")
   print(t.dump())
 
 test "a wide rune in a single column", '''
@@ -3139,7 +3160,7 @@ test "a wide rune in a single column", '''
   cursor 1 0 wrap
 '''
   t = terminal.Terminal.new(1, 2)
-  !t.feed("\xe4\xb8\xada")
+  !t.feed("\u{4e2d}a")
   print(t.dump())
 
 test "a wide rune at the bottom right scrolls", '''
@@ -3149,7 +3170,7 @@ test "a wide rune at the bottom right scrolls", '''
   cursor 1 2
 '''
   t = terminal.Terminal.new(4, 2)
-  !t.feed("abcdefg\xe4\xb8\xad")
+  !t.feed("abcdefg\u{4e2d}")
   print(t.dump())
 
 test "a narrow rune over the first half empties the second", '''
@@ -3158,7 +3179,7 @@ test "a narrow rune over the first half empties the second", '''
   cursor 0 1
 '''
   t = terminal.Terminal.new(6, 2)
-  !t.feed("\xe4\xb8\xad\xe6\x96\x87\x1b[1;1Hx")
+  !t.feed("\u{4e2d}\u{6587}\x1b[1;1Hx")
   print(t.dump())
 
 test "a narrow rune over the second half empties the first", '''
@@ -3167,7 +3188,7 @@ test "a narrow rune over the second half empties the first", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(6, 2)
-  !t.feed("\xe4\xb8\xad\xe6\x96\x87\x1b[1;2Hx")
+  !t.feed("\u{4e2d}\u{6587}\x1b[1;2Hx")
   print(t.dump())
 
 test "a wide rune over halves of two", '''
@@ -3176,7 +3197,7 @@ test "a wide rune over halves of two", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("\xe4\xb8\xad\xe6\x96\x87\x1b[1;2H\xe5\xad\x97")
+  !t.feed("\u{4e2d}\u{6587}\x1b[1;2H\u{5b57}")
   print(t.dump())
 
 test "a spacer keeps the style the rune had", '''
@@ -3185,7 +3206,7 @@ test "a spacer keeps the style the rune had", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(6, 2)
-  !t.feed("\x1b[41m\xe4\xb8\xad\x1b[0m\x1b[1;2Hx")
+  !t.feed("\x1b[41m\u{4e2d}\x1b[0m\x1b[1;2Hx")
   print(t.dump())
 
 test "REP repeats a wide rune", '''
@@ -3194,7 +3215,7 @@ test "REP repeats a wide rune", '''
   cursor 0 8
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xe4\xb8\xad\x1b[3b")
+  !t.feed("\u{4e2d}\x1b[3b")
   print(t.dump())
 
 test "a single shift is spent on the spacer of a wrapping rune", '''
@@ -3203,7 +3224,7 @@ test "a single shift is spent on the spacer of a wrapping rune", '''
   cursor 1 3
 '''
   t = terminal.Terminal.new(5, 2)
-  !t.feed("\x1b*0abcd\x1b[\xc2\x8e\xe4\xb8\xadq")
+  !t.feed("\x1b*0abcd\x1b[\u{8e}\u{4e2d}q")
   print(t.dump())
 
 test "a mapped charset writes a wide rune as two blank cells", '''
@@ -3212,7 +3233,7 @@ test "a mapped charset writes a wide rune as two blank cells", '''
   cursor 0 4
 '''
   t = terminal.Terminal.new(6, 2)
-  !t.feed("\x1b(0a\xe4\xb8\xadb")
+  !t.feed("\x1b(0a\u{4e2d}b")
   print(t.dump())
 
 test "insert mode makes room for both cells", '''
@@ -3221,7 +3242,7 @@ test "insert mode makes room for both cells", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("abcd\x1b[1;1H\x1b[4h\xe4\xb8\xad")
+  !t.feed("abcd\x1b[1;1H\x1b[4h\u{4e2d}")
   print(t.dump())
 
 test "insert mode at the next to last column", '''
@@ -3230,7 +3251,7 @@ test "insert mode at the next to last column", '''
   cursor 0 4 wrap
 '''
   t = terminal.Terminal.new(5, 2)
-  !t.feed("abcde\x1b[1;4H\x1b[4h\xe4\xb8\xad")
+  !t.feed("abcde\x1b[1;4H\x1b[4h\u{4e2d}")
   print(t.dump())
 
 test "ICH on a spacer empties its rune", '''
@@ -3239,7 +3260,7 @@ test "ICH on a spacer empties its rune", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("ab\xe4\xb8\xadcd\x1b[1;4H\x1b[2@")
+  !t.feed("ab\u{4e2d}cd\x1b[1;4H\x1b[2@")
   print(t.dump())
 
 test "ICH pushing a spacer off the row empties its rune", '''
@@ -3248,7 +3269,7 @@ test "ICH pushing a spacer off the row empties its rune", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(5, 2)
-  !t.feed("abc\xe4\xb8\xad\x1b[1;1H\x1b[@")
+  !t.feed("abc\u{4e2d}\x1b[1;1H\x1b[@")
   print(t.dump())
 
 test "DCH from a spacer", '''
@@ -3257,7 +3278,7 @@ test "DCH from a spacer", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("a\xe4\xb8\xadb\xe6\x96\x87c\x1b[1;3H\x1b[P")
+  !t.feed("a\u{4e2d}b\u{6587}c\x1b[1;3H\x1b[P")
   print(t.dump())
 
 test "DCH ending in the middle of a rune", '''
@@ -3266,7 +3287,7 @@ test "DCH ending in the middle of a rune", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("a\xe4\xb8\xadb\xe6\x96\x87c\x1b[1;1H\x1b[4P")
+  !t.feed("a\u{4e2d}b\u{6587}c\x1b[1;1H\x1b[4P")
   print(t.dump())
 
 test "ECH on a spacer", '''
@@ -3275,7 +3296,7 @@ test "ECH on a spacer", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("a\xe4\xb8\xadb\x1b[1;3H\x1b[X")
+  !t.feed("a\u{4e2d}b\x1b[1;3H\x1b[X")
   print(t.dump())
 
 test "ECH ending on a first half takes the second", '''
@@ -3284,7 +3305,7 @@ test "ECH ending on a first half takes the second", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("ab\xe4\xb8\xadc\x1b[1;1H\x1b[3X")
+  !t.feed("ab\u{4e2d}c\x1b[1;1H\x1b[3X")
   print(t.dump())
 
 test "EL to the end from a spacer", '''
@@ -3293,7 +3314,7 @@ test "EL to the end from a spacer", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("a\xe4\xb8\xadb\x1b[1;3H\x1b[K")
+  !t.feed("a\u{4e2d}b\x1b[1;3H\x1b[K")
   print(t.dump())
 
 test "EL to the start from a first half", '''
@@ -3302,7 +3323,7 @@ test "EL to the start from a first half", '''
   cursor 0 1
 '''
   t = terminal.Terminal.new(8, 2)
-  !t.feed("a\xe4\xb8\xadb\x1b[1;2H\x1b[1K")
+  !t.feed("a\u{4e2d}b\x1b[1;2H\x1b[1K")
   print(t.dump())
 
 test "ECH empties the spacer of a wrapped row", '''
@@ -3314,7 +3335,7 @@ test "ECH empties the spacer of a wrapped row", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(5, 3)
-  !t.feed("\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x1b[1;1H\x1b[X")
+  !t.feed("\x1b[41mabcd\u{4e2d}\x1b[0m\x1b[1;1H\x1b[X")
   print(t.dump())
 
 test "DCH to the end empties the spacer of a wrapped row", '''
@@ -3326,7 +3347,7 @@ test "DCH to the end empties the spacer of a wrapped row", '''
   cursor 0 1
 '''
   t = terminal.Terminal.new(5, 3)
-  !t.feed("\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x1b[1;2H\x1b[9P")
+  !t.feed("\x1b[41mabcd\u{4e2d}\x1b[0m\x1b[1;2H\x1b[9P")
   print(t.dump())
 
 test "DCH at the start of a wrapped-into row empties the spacer above", '''
@@ -3337,7 +3358,7 @@ test "DCH at the start of a wrapped-into row empties the spacer above", '''
   cursor 1 0
 '''
   t = terminal.Terminal.new(5, 3)
-  !t.feed("\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x1b[2;1H\x1b[P")
+  !t.feed("\x1b[41mabcd\u{4e2d}\x1b[0m\x1b[2;1H\x1b[P")
   print(t.dump())
 
 test "after IL a row no longer wraps", '''
@@ -3349,7 +3370,7 @@ test "after IL a row no longer wraps", '''
   cursor 1 0
 '''
   t = terminal.Terminal.new(5, 3)
-  !t.feed("\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x1b[1;1H\x1b[L\x1b[2;1H\x1b[X")
+  !t.feed("\x1b[41mabcd\u{4e2d}\x1b[0m\x1b[1;1H\x1b[L\x1b[2;1H\x1b[X")
   print(t.dump())
 
 test "after SU at the top a row still wraps", '''
@@ -3362,7 +3383,7 @@ test "after SU at the top a row still wraps", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(5, 3)
-  !t.feed("\x0a\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x1b[S\x1b[1;1H\x1b[X")
+  !t.feed("\x0a\x1b[41mabcd\u{4e2d}\x1b[0m\x1b[S\x1b[1;1H\x1b[X")
   print(t.dump())
 
 test "after SU in a region a row no longer wraps", '''
@@ -3373,7 +3394,7 @@ test "after SU in a region a row no longer wraps", '''
   cursor 1 0
 '''
   t = terminal.Terminal.new(5, 4)
-  !t.feed("\x1b[2;4r\x1b[2;1H\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x1b[S\x1b[2;1H\x1b[X")
+  !t.feed("\x1b[2;4r\x1b[2;1H\x1b[41mabcd\u{4e2d}\x1b[0m\x1b[S\x1b[2;1H\x1b[X")
   print(t.dump())
 
 test "a row scrolled by a line feed still wraps", '''
@@ -3384,7 +3405,7 @@ test "a row scrolled by a line feed still wraps", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(5, 2)
-  !t.feed("\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x0a\x1b[1;1H\x1b[X")
+  !t.feed("\x1b[41mabcd\u{4e2d}\x1b[0m\x0a\x1b[1;1H\x1b[X")
   print(t.dump())
 
 test "a narrow rune over a wrapped-into rune unmarks the spacer above", '''
@@ -3395,7 +3416,7 @@ test "a narrow rune over a wrapped-into rune unmarks the spacer above", '''
   cursor 1 0
 '''
   t = terminal.Terminal.new(5, 3)
-  !t.feed("\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x1b[2;1Hx\x1b[2;1H\x1b[P")
+  !t.feed("\x1b[41mabcd\u{4e2d}\x1b[0m\x1b[2;1Hx\x1b[2;1H\x1b[P")
   print(t.dump())
 
 test "DECALN clears wide runes and wraps", '''
@@ -3405,7 +3426,7 @@ test "DECALN clears wide runes and wraps", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(5, 3)
-  !t.feed("abcd\xe4\xb8\xad\x1b#8\x1b[1;1H\x1b[X")
+  !t.feed("abcd\u{4e2d}\x1b#8\x1b[1;1H\x1b[X")
   print(t.dump())
 
 test "the alternate screen has its own row flags", '''
@@ -3417,7 +3438,7 @@ test "the alternate screen has its own row flags", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(5, 3)
-  !t.feed("\x1b[41mabcd\xe4\xb8\xad\x1b[0m\x1b[?1047h\x1b[?1047l\x1b[1;1H\x1b[X")
+  !t.feed("\x1b[41mabcd\u{4e2d}\x1b[0m\x1b[?1047h\x1b[?1047l\x1b[1;1H\x1b[X")
   print(t.dump())
 
 test "a combining mark joins the char before", '''
@@ -3426,7 +3447,7 @@ test "a combining mark joins the char before", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("e\xcc\x81a\xcc\x88b")
+  !t.feed("e\u{301}a\u{308}b")
   print(t.dump())
 
 test "marks join a wide char", '''
@@ -3435,7 +3456,7 @@ test "marks join a wide char", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xe4\xb8\xad\xcc\x81\xcc\x82x")
+  !t.feed("\u{4e2d}\u{301}\u{302}x")
   print(t.dump())
 
 test "a mark at the first column is dropped", '''
@@ -3444,7 +3465,7 @@ test "a mark at the first column is dropped", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xcc\x81a\x0d\xcc\x82")
+  !t.feed("\u{301}a\x0d\u{302}")
   print(t.dump())
 
 test "a mark joins the last char while a wrap is pending", '''
@@ -3453,7 +3474,7 @@ test "a mark joins the last char while a wrap is pending", '''
   cursor 1 1
 '''
   t = terminal.Terminal.new(3, 2)
-  !t.feed("abc\xcc\x81d")
+  !t.feed("abc\u{301}d")
   print(t.dump())
 
 test "a mark after an empty cell is dropped", '''
@@ -3462,7 +3483,7 @@ test "a mark after an empty cell is dropped", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("a\x1b[3G\xcc\x81b")
+  !t.feed("a\x1b[3G\u{301}b")
   print(t.dump())
 
 test "VS16 joins an emoji only, outside mode 2027", '''
@@ -3471,7 +3492,7 @@ test "VS16 joins an emoji only, outside mode 2027", '''
   cursor 0 4
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xe2\x9d\xa4\xef\xb8\x8fa\xef\xb8\x8f\xf0\x9f\x91\x8d\xef\xb8\x8f")
+  !t.feed("\u{2764}\u{fe0f}a\u{fe0f}\u{1f44d}\u{fe0f}")
   print(t.dump())
 
 test "ZWJ joins, and the emoji after it is a char of its own", '''
@@ -3480,7 +3501,7 @@ test "ZWJ joins, and the emoji after it is a char of its own", '''
   cursor 0 5
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9x")
+  !t.feed("\u{1f468}\u{200d}\u{1f469}x")
   print(t.dump())
 
 test "a char's runes go when its cell is written", '''
@@ -3489,7 +3510,7 @@ test "a char's runes go when its cell is written", '''
   cursor 0 1
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("e\xcc\x81\x0de")
+  !t.feed("e\u{301}\x0de")
   print(t.dump())
 
 test "ICH and DCH move a char's runes with it", '''
@@ -3498,7 +3519,7 @@ test "ICH and DCH move a char's runes with it", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("ae\xcc\x81b\x1b[1;1H\x1b[2@\x1b[1;1H\x1b[P")
+  !t.feed("ae\u{301}b\x1b[1;1H\x1b[2@\x1b[1;1H\x1b[P")
   print(t.dump())
 
 test "ECH and EL drop a char's runes", '''
@@ -3507,7 +3528,7 @@ test "ECH and EL drop a char's runes", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("e\xcc\x81e\xcc\x82e\xcc\x83\x1b[1;1H\x1b[X\x1b[1;3H\x1b[K")
+  !t.feed("e\u{301}e\u{302}e\u{303}\x1b[1;1H\x1b[X\x1b[1;3H\x1b[K")
   print(t.dump())
 
 test "a char's runes scroll with its row", '''
@@ -3517,7 +3538,7 @@ test "a char's runes scroll with its row", '''
   cursor 1 0
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("e\xcc\x81\x0d\x0a\x0d\x0a")
+  !t.feed("e\u{301}\x0d\x0a\x0d\x0a")
   print(t.dump())
 
 test "a char's runes stay on their screen", '''
@@ -3526,7 +3547,7 @@ test "a char's runes stay on their screen", '''
   cursor 0 1
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("e\xcc\x81\x1b[?1049ha\xcc\x82\x1b[?1049l")
+  !t.feed("e\u{301}\x1b[?1049ha\u{302}\x1b[?1049l")
   print(t.dump())
 
 test "mode 2027 joins an emoji ZWJ sequence", '''
@@ -3535,7 +3556,7 @@ test "mode 2027 joins an emoji ZWJ sequence", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x91\xa7x")
+  !t.feed("\x1b[?2027h\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}x")
   print(t.dump())
 
 test "mode 2027 joins a flag", '''
@@ -3544,7 +3565,7 @@ test "mode 2027 joins a flag", '''
   cursor 0 5
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\xf0\x9f\x87\xba\xf0\x9f\x87\xb8\xf0\x9f\x87\xa6x")
+  !t.feed("\x1b[?2027h\u{1f1fa}\u{1f1f8}\u{1f1e6}x")
   print(t.dump())
 
 test "mode 2027: VS16 makes a char wide", '''
@@ -3553,7 +3574,7 @@ test "mode 2027: VS16 makes a char wide", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\xe2\x9d\xa4\xef\xb8\x8fx")
+  !t.feed("\x1b[?2027h\u{2764}\u{fe0f}x")
   print(t.dump())
 
 test "mode 2027: VS15 makes a wide char narrow", '''
@@ -3562,7 +3583,7 @@ test "mode 2027: VS15 makes a wide char narrow", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\xe2\x8c\x9a\xef\xb8\x8ex")
+  !t.feed("\x1b[?2027h\u{231a}\u{fe0e}x")
   print(t.dump())
 
 test "mode 2027: a variation selector after a letter is dropped", '''
@@ -3571,7 +3592,7 @@ test "mode 2027: a variation selector after a letter is dropped", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027ha\xef\xb8\x8fb")
+  !t.feed("\x1b[?2027ha\u{fe0f}b")
   print(t.dump())
 
 test "mode 2027: a skin tone joins a modifier base only", '''
@@ -3580,7 +3601,7 @@ test "mode 2027: a skin tone joins a modifier base only", '''
   cursor 0 5
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\xf0\x9f\x91\x8d\xf0\x9f\x8f\xbda\xf0\x9f\x8f\xbd")
+  !t.feed("\x1b[?2027h\u{1f44d}\u{1f3fd}a\u{1f3fd}")
   print(t.dump())
 
 test "mode 2027: a spacing mark makes a char wide", '''
@@ -3589,7 +3610,7 @@ test "mode 2027: a spacing mark makes a char wide", '''
   cursor 0 4
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\xe0\xa4\x95\xe0\xa4\xbf\xe0\xa4\x95\xe0\xa5\x8d\xe0\xa4\xb7")
+  !t.feed("\x1b[?2027h\u{915}\u{93f}\u{915}\u{94d}\u{937}")
   print(t.dump())
 
 test "mode 2027: Hangul jamo join into one wide char", '''
@@ -3598,7 +3619,7 @@ test "mode 2027: Hangul jamo join into one wide char", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\xe1\x84\x80\xe1\x85\xa1\xe1\x86\xa8x")
+  !t.feed("\x1b[?2027h\u{1100}\u{1161}\u{11a8}x")
   print(t.dump())
 
 test "mode 2027: a char made wide at the last column wraps", '''
@@ -3608,7 +3629,7 @@ test "mode 2027: a char made wide at the last column wraps", '''
   cursor 1 3
 '''
   t = terminal.Terminal.new(4, 3)
-  !t.feed("\x1b[?2027habc\xe2\x9d\xa4\xef\xb8\x8fx")
+  !t.feed("\x1b[?2027habc\u{2764}\u{fe0f}x")
   print(t.dump())
 
 test "mode 2027: a char with runes made wide at the last column wraps with them", '''
@@ -3620,7 +3641,7 @@ test "mode 2027: a char with runes made wide at the last column wraps with them"
   cursor 1 3
 '''
   t = terminal.Terminal.new(4, 3)
-  !t.feed("\x1b[?2027h\x1b[41mabc\xe2\x9d\xa4\xcc\x81\x1b[42m\xe0\xa4\xbfx")
+  !t.feed("\x1b[?2027h\x1b[41mabc\u{2764}\u{301}\x1b[42m\u{93f}x")
   print(t.dump())
 
 test "mode 2027: with autowrap off a char at the last column stays narrow", '''
@@ -3630,7 +3651,7 @@ test "mode 2027: with autowrap off a char at the last column stays narrow", '''
   cursor 0 3 wrap
 '''
   t = terminal.Terminal.new(4, 3)
-  !t.feed("\x1b[?2027h\x1b[?7labc\xe2\x9d\xa4\xef\xb8\x8fx")
+  !t.feed("\x1b[?2027h\x1b[?7labc\u{2764}\u{fe0f}x")
   print(t.dump())
 
 test "mode 2027: a zero-width rune that starts a char is dropped", '''
@@ -3639,7 +3660,7 @@ test "mode 2027: a zero-width rune that starts a char is dropped", '''
   cursor 1 1
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027ha\x0d\x0a\xe2\x80\x8b\xcc\x81b")
+  !t.feed("\x1b[?2027ha\x0d\x0a\u{200b}\u{301}b")
   print(t.dump())
 
 test "mode 2027 set later reads runes already joined", '''
@@ -3648,7 +3669,7 @@ test "mode 2027 set later reads runes already joined", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xe2\x9d\xa4\xcc\x81\x1b[?2027h\xef\xb8\x8fx")
+  !t.feed("\u{2764}\u{301}\x1b[?2027h\u{fe0f}x")
   print(t.dump())
 
 test "mode 2027: DEL and the soft hyphen join marks as other runes", '''
@@ -3657,7 +3678,7 @@ test "mode 2027: DEL and the soft hyphen join marks as other runes", '''
   cursor 0 3
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\x7f\xcc\x81\xc2\xad\xcc\x8ex")
+  !t.feed("\x1b[?2027h\x7f\u{301}\u{ad}\u{30e}x")
   print(t.dump())
 
 test "mode 2027: a prepend joins a bidi mark", '''
@@ -3666,7 +3687,7 @@ test "mode 2027: a prepend joins a bidi mark", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027h\xd8\x80\xe2\x80\x8ex")
+  !t.feed("\x1b[?2027h\u{600}\u{200e}x")
   print(t.dump())
 
 test "mode 2027 joins after a zero-width space attached before it", '''
@@ -3675,7 +3696,7 @@ test "mode 2027 joins after a zero-width space attached before it", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\xc2\xab\xe2\x80\x8b\x1b[?2027h\xe2\x80\x8dx")
+  !t.feed("\u{ab}\u{200b}\x1b[?2027h\u{200d}x")
   print(t.dump())
 
 test "DECRQM reports mode 2027", '''
@@ -3694,7 +3715,7 @@ test "a char keeps 64 runes after its first", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("e\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81x")
+  !t.feed("e\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}x")
   print(t.dump())
 
 test "mode 2027: a char keeps 64 runes after its first", '''
@@ -3703,7 +3724,7 @@ test "mode 2027: a char keeps 64 runes after its first", '''
   cursor 0 2
 '''
   t = terminal.Terminal.new(10, 2)
-  !t.feed("\x1b[?2027he\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xef\xb8\x8fx")
+  !t.feed("\x1b[?2027he\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{fe0f}x")
   print(t.dump())
 
 test "after SPA, EL leaves protected cells", '''
@@ -3794,9 +3815,10 @@ test "C1 SPA and EPA", '''
   |
   cursor 0 0
 '''
-  t = terminal.Terminal.new(8, 2)
-  !t.feed("\x96ab\x97cd\x1b[1;1H\x1b[K")
-  print(t.dump())
+  raw
+    t = terminal.Terminal.new(8, 2)
+    !t.feed("\x96ab\x97cd\x1b[1;1H\x1b[K")
+    print(t.dump())
 
 test "DECSC and DECRC keep protection", '''
   |ab
@@ -4022,7 +4044,7 @@ test "wide runes go with their rows", '''
   cursor 1 1
 '''
   t = terminal.Terminal.new(5, 2)
-  !t.feed("\xe4\xb8\x80\xe4\xb8\x80\xe4\xb8\x80x\x0d\x0a2\x0d\x0a3")
+  !t.feed("\u{4e00}\u{4e00}\u{4e00}x\x0d\x0a2\x0d\x0a3")
   print(t.dump())
 
 test "a wide rune wrapped leaves its spacer in the history", '''
@@ -4033,7 +4055,7 @@ test "a wide rune wrapped leaves its spacer in the history", '''
   cursor 1 1
 '''
   t = terminal.Terminal.new(3, 2)
-  !t.feed("ab\xe4\xb8\x80\x0d\x0a3\x0d\x0a4")
+  !t.feed("ab\u{4e00}\x0d\x0a3\x0d\x0a4")
   print(t.dump())
 
 test "joined runes go with their cells", '''
@@ -4043,7 +4065,7 @@ test "joined runes go with their cells", '''
   cursor 1 1
 '''
   t = terminal.Terminal.new(6, 2)
-  !t.feed("e\xcc\x81x\x0d\x0a2\x0d\x0a3")
+  !t.feed("e\u{301}x\x0d\x0a2\x0d\x0a3")
   print(t.dump())
 
 test "chars of mode 2027 go with their cells", '''
@@ -4053,7 +4075,7 @@ test "chars of mode 2027 go with their cells", '''
   cursor 1 1
 '''
   t = terminal.Terminal.new(6, 2)
-  !t.feed("\x1b[?2027h\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9x\x0d\x0a2\x0d\x0a3")
+  !t.feed("\x1b[?2027h\u{1f468}\u{200d}\u{1f469}x\x0d\x0a2\x0d\x0a3")
   print(t.dump())
 
 test "protected cells go with their rows", '''
@@ -4143,7 +4165,7 @@ test "rows erased by ED 3 come back blank", '''
   cursor 2 0
 '''
   t = terminal.Terminal.new(10, 3)
-  !t.feed("\x1b[44m1\x1b[K\x0d\x0a\x1b[m\xe4\xb8\x80e\xcc\x81\x0d\x0a3\x0d\x0a4\x0d\x0a5\x1b[3J\x0d\x0a6\x0d\x0a\x0d\x0a\x0d\x0a")
+  !t.feed("\x1b[44m1\x1b[K\x0d\x0a\x1b[m\u{4e00}e\u{301}\x0d\x0a3\x0d\x0a4\x0d\x0a5\x1b[3J\x0d\x0a6\x0d\x0a\x0d\x0a\x0d\x0a")
   print(t.dump())
 
 test "ED 3 on the alternate screen keeps the primary's history", '''
@@ -4279,7 +4301,7 @@ test "ED 22 counts a row with a spacer", '''
   cursor 0 1
 '''
   t = terminal.Terminal.new(3, 4)
-  !t.feed("ab\xe4\xb8\x80\x1b[3;1H\x1b[22JX")
+  !t.feed("ab\u{4e00}\x1b[3;1H\x1b[22JX")
   print(t.dump())
 
 test "ED 22 counts a wide rune on one column as empty", '''
@@ -4289,7 +4311,7 @@ test "ED 22 counts a wide rune on one column as empty", '''
   cursor 0 0
 '''
   t = terminal.Terminal.new(1, 2)
-  !t.feed("\x1b[42m\xea\xb0\x9f\x1b[22J")
+  !t.feed("\x1b[42m\u{ac1f}\x1b[22J")
   print(t.dump())
 
 test "ED 22 brings in rows without the pen's background", '''

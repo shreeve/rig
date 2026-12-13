@@ -3863,6 +3863,10 @@ pub const Habit = enum {
 
 pub const Parser = struct {
     base: BaseParser,
+    /// Whether the module slices text, `s[a..b]` of a `?String` or a
+    /// `Static` (`CallCheck.synthSlice`): the proofs pass looks for rune
+    /// boundaries only then.
+    slices_text: bool = false,
     /// Set when parsing succeeded but the tree was rejected.
     failure: ?diag.Diagnostic = null,
     /// The definitions after the first rejected one that also leave

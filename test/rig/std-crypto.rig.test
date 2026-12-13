@@ -13,12 +13,13 @@ test "crypto chacha rfc 8439", '''
   a0784d7a4716f3feb4f64e7f4b39bf04
 '''
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   fun unhex[n: Int](h: ?String) -> [n]U8
     out: [n]U8 = [n of 0]
@@ -29,16 +30,18 @@ test "crypto chacha rfc 8439", '''
     out
 
   fun text(s: ?String) -> List[U8]
-    out: List[U8] = List()
-    for b in s
-      !out.push(b)
-    out
+    raw
+      out: List[U8] = List()
+      for b in s
+        !out.push(b)
+      out
 
   fun show(b: []U8) -> String
-    s = String()
-    for x in b
-      !s.push(x)
-    s
+    raw
+      s = String()
+      for x in b
+        !s.push(x)
+      s
 
   sun = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
   # §2.8.2: seal, then open.
@@ -203,12 +206,13 @@ test "crypto chacha rfc 8439 past the short path", '''
   # §2.8.2's 114, on it. std.crypto's own tests check each target's
   # loop MAC on every machine (`rig test std.crypto`).
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   fun unhex[n: Int](h: ?String) -> [n]U8
     out: [n]U8 = [n of 0]
@@ -219,31 +223,33 @@ test "crypto chacha rfc 8439 past the short path", '''
     out
 
   fun show(b: []U8) -> String
-    s = String()
-    for x in b
-      !s.push(x)
-    s
+    raw
+      s = String()
+      for x in b
+        !s.push(x)
+      s
 
   sub vectors()!
-    c = crypto.ChaCha20Poly1305.new(unhex[32]("1c9240a5eb55d38af333888604f6b5f0473917c1402b80099dca5cbc207075c0"))
-    nonce = unhex[12]("000000000102030405060708")
-    header = unhex[12]("f33388860000000000004e91")
-    sealed = unhex[265]("64a0861575861af460f062c79be643bd5e805cfd345cf389f108670ac76c8cb24c6cfc18755d43eea09ee94e382d26b0bdb7b73c321b0100d4f03b7f355894cf332f830e710b97ce98c8a84abd0b948114ad176e008d33bd60f982b1ff37c8559797a06ef4f0ef61c186324e2b3506383606907b6a7c02b0f9f6157b53c867e4b9166c767b804d46a59b5216cde7a4e99040c5a40433225ee282a1b0a06c523eaf4534d7f83fa1155b0047718cbc546a0d072b04b3564eea1b422273f548271a0bb2316053fa76991955ebd63159434ecebb4e466dae5a1073a6727627097a1049e617d91d361094fa68f0ff77987130305beaba2eda04df997b714d6c6f2c29a6ad5cb4022b02709b")
-    buf = sealed
-    c.open(!buf, unhex[16]("eead9d67890cbb22392336fea1851f38"), nonce, header)!
-    print(show(buf[0..69]))
-    tag = c.seal(!buf, nonce, header)
-    same = true
-    for i in 0..265
-      same = same and buf[i] == sealed[i]
-    print(hx(tag), same)
-    sun = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
-    text: List[U8] = List()
-    for b in sun
-      !text.push(b)
-    d = crypto.ChaCha20Poly1305.new(unhex[32]("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"))
-    t = d.seal(!text, unhex[12]("070000004041424344454647"), unhex[12]("50515253c0c1c2c3c4c5c6c7"))
-    print(hx(text[0..16]), hx(t))
+    raw
+      c = crypto.ChaCha20Poly1305.new(unhex[32]("1c9240a5eb55d38af333888604f6b5f0473917c1402b80099dca5cbc207075c0"))
+      nonce = unhex[12]("000000000102030405060708")
+      header = unhex[12]("f33388860000000000004e91")
+      sealed = unhex[265]("64a0861575861af460f062c79be643bd5e805cfd345cf389f108670ac76c8cb24c6cfc18755d43eea09ee94e382d26b0bdb7b73c321b0100d4f03b7f355894cf332f830e710b97ce98c8a84abd0b948114ad176e008d33bd60f982b1ff37c8559797a06ef4f0ef61c186324e2b3506383606907b6a7c02b0f9f6157b53c867e4b9166c767b804d46a59b5216cde7a4e99040c5a40433225ee282a1b0a06c523eaf4534d7f83fa1155b0047718cbc546a0d072b04b3564eea1b422273f548271a0bb2316053fa76991955ebd63159434ecebb4e466dae5a1073a6727627097a1049e617d91d361094fa68f0ff77987130305beaba2eda04df997b714d6c6f2c29a6ad5cb4022b02709b")
+      buf = sealed
+      c.open(!buf, unhex[16]("eead9d67890cbb22392336fea1851f38"), nonce, header)!
+      print(show(buf[0..69]))
+      tag = c.seal(!buf, nonce, header)
+      same = true
+      for i in 0..265
+        same = same and buf[i] == sealed[i]
+      print(hx(tag), same)
+      sun = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+      text: List[U8] = List()
+      for b in sun
+        !text.push(b)
+      d = crypto.ChaCha20Poly1305.new(unhex[32]("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"))
+      t = d.seal(!text, unhex[12]("070000004041424344454647"), unhex[12]("50515253c0c1c2c3c4c5c6c7"))
+      print(hx(text[0..16]), hx(t))
 
   vectors()!
 
@@ -254,12 +260,13 @@ test "crypto xchacha draft", '''
   crypto.Error.forged
 '''
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   fun unhex[n: Int](h: ?String) -> [n]U8
     out: [n]U8 = [n of 0]
@@ -269,25 +276,26 @@ test "crypto xchacha draft", '''
       out[i] = (hi - 48 if hi <= 57 else hi - 87) * 16 + (lo - 48 if lo <= 57 else lo - 87)
     out
 
-  # draft-irtf-cfrg-xchacha-03 §A.3.1, whose HChaCha20 subkey is §2.2.1's.
-  sun = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
-  x = crypto.XChaCha20Poly1305.new(unhex[32]("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"))
-  nonce = unhex[24]("404142434445464748494a4b4c4d4e4f5051525354555657")
-  header = unhex[12]("50515253c0c1c2c3c4c5c6c7")
-  buf: List[U8] = List()
-  for b in sun
-    !buf.push(b)
-  tag = x.seal(!buf, nonce, header)
-  print(hx(buf))
-  print(hx(tag))
-  x.open(!buf, tag, nonce, header)!
-  back = true
-  for i in 0..sun.len
-    back = back and buf[i] == sun[i]
-  print(back)
-  tag[0] ^= 1
-  x.open(!buf, tag, nonce, header) catch |e|
-    print(e)
+  raw
+    # draft-irtf-cfrg-xchacha-03 §A.3.1, whose HChaCha20 subkey is §2.2.1's.
+    sun = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+    x = crypto.XChaCha20Poly1305.new(unhex[32]("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"))
+    nonce = unhex[24]("404142434445464748494a4b4c4d4e4f5051525354555657")
+    header = unhex[12]("50515253c0c1c2c3c4c5c6c7")
+    buf: List[U8] = List()
+    for b in sun
+      !buf.push(b)
+    tag = x.seal(!buf, nonce, header)
+    print(hx(buf))
+    print(hx(tag))
+    x.open(!buf, tag, nonce, header)!
+    back = true
+    for i in 0..sun.len
+      back = back and buf[i] == sun[i]
+    print(back)
+    tag[0] ^= 1
+    x.open(!buf, tag, nonce, header) catch |e|
+      print(e)
 
 test "crypto x25519 rfc 7748", '''
   c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552
@@ -298,12 +306,13 @@ test "crypto x25519 rfc 7748", '''
   4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742
 '''
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   fun unhex[n: Int](h: ?String) -> [n]U8
     out: [n]U8 = [n of 0]
@@ -331,12 +340,13 @@ test "crypto x25519 iterated", '''
   684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51
 '''
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   # §5.2, iterated: k and u start at 9; each step k, u = X25519(k, u), k.
   k: [32]U8 = [32 of 0]
@@ -397,12 +407,13 @@ test "crypto blake2s rfc 7693", '''
   6a411f08ce25adcdfb02aba641451cec53c598b24f4fc787fbdc88797f4c1dfe
 '''
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   # Appendix E's sequence: a Fibonacci stream's top bytes.
   fun seq(n: Int, seed: U32) -> List[U8]
@@ -444,12 +455,13 @@ test "crypto blake2s keyed", '''
   cd075928ab7e6883e697fe7fd3ac43ee
 '''
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   # The BLAKE2 team's keyed known answers (blake2s-kat.txt): key 00..1f,
   # inputs of 0, 1, and 255 bytes 00, 01, ...; and the 16-byte MAC of the
@@ -475,12 +487,13 @@ test "crypto blake2s hmac", '''
   true
 '''
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   # HMAC-BLAKE2s as Zig's std.crypto.auth.hmac gives it, with keys of 32,
   # 64, 100 (hashed first), and 1 bytes.
@@ -512,18 +525,20 @@ test "crypto blake2s wireguard", '''
   2211b361081ac566691243db458ad5322d9c6c662293e8b70ee19c65ba079ef3
 '''
   fun hx(b: []U8) -> String
-    d = "0123456789abcdef"
-    s = String()
-    for x in b
-      !s.push(d[Int(x >> 4)])
-      !s.push(d[Int(x & 15)])
-    s
+    raw
+      d = "0123456789abcdef"
+      s = String()
+      for x in b
+        !s.push(d[Int(x >> 4)])
+        !s.push(d[Int(x & 15)])
+      s
 
   fun text(s: ?String) -> List[U8]
-    out: List[U8] = List()
-    for b in s
-      !out.push(b)
-    out
+    raw
+      out: List[U8] = List()
+      for b in s
+        !out.push(b)
+      out
 
   # WireGuard's first chaining key, the hash of its construction, and its
   # first hash, of that key and its identifier.

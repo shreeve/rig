@@ -511,7 +511,7 @@ pub fn writeSlice(self: *Checker, slice: Sexp) Error!TypeId {
             return self.t().invalid_id;
         },
         .string => {
-            try self.errAt(object, "cannot make a write view of a slice of a String; a String changes only through its methods (`!t.append(...)`, `!t.push(b)`, `!t.clear()`)", .{});
+            try self.errAt(object, "cannot make a write view of a slice of a String; a String changes only through its methods (`!t.append(...)`, `!t.append_rune(r)`, `!t.clear()`)", .{});
             return self.t().invalid_id;
         },
         .slice => |s| blk: {
@@ -2804,7 +2804,7 @@ pub fn byteString(self: *Checker, e: Sexp, target: TypeId) Error!?TypeId {
     };
     const lit = self.text(e);
     const mark = self.ctx.diagnostics.items.len;
-    try ExprCheck.checkEscapes(self, e);
+    try ExprCheck.checkByteEscapes(self, e);
     if (self.ctx.diagnostics.items.len > mark) return self.t().invalid_id;
     const bytes = CompatCheck.textLiteralBytes(self.ctx.arena.allocator(), lit) orelse return self.t().invalid_id;
     if (len) |n| {

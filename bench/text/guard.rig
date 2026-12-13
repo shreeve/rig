@@ -30,10 +30,8 @@ called fun corpus() -> String
   !s.reserve(SIZE + 64)
   rnd = Rand(x: 5)
   while s.len < SIZE
-    for b in WORDS[!rnd.next() % WORDS.len]
-      !s.push(b)
-  for b in "interface Last { end: never; }\n"
-    !s.push(b)
+    !s.append(WORDS[!rnd.next() % WORDS.len])
+  !s.append("interface Last { end: never; }\n")
   s
 
 # `index_of` of a 3-byte needle in windows of 32 bytes at scattered offsets:

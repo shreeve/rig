@@ -389,6 +389,8 @@ pub const CopySource = struct {
 pub const MatchMode = enum { read, write, consume };
 
 pub const Checker = struct {
+    pub const ByteLoop = struct { start: u32, end: u32, name: []const u8 };
+
     ctx: *SemContext,
     /// Each `x = x ?? return` of the bodies being checked, which leaves
     /// `x` a `T?`: a later error about `x` gets a note (`noteRewraps`).
@@ -441,6 +443,9 @@ pub const Checker = struct {
     rewrites_open: u32 = 0,
     /// Enclosing `raw` blocks.
     raw_depth: u32 = 0,
+    /// The index names `utf8.loop`'s exact fixes gave, each with its
+    /// loop's span: a loop inside one picks another (`flow.freshIndex`).
+    byte_loops: std.ArrayList(ByteLoop) = .empty,
     /// The locals that hold a task given a write view, each moved only
     /// into its own wait, `>t`, or `<t.cancel()`.
     write_tasks: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,

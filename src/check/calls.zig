@@ -1783,6 +1783,9 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
     const peeled = CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, obj_ty));
     const elem: TypeId = switch (self.ctx.types.get(peeled)) {
         .string_view, .static, .slice => {
+            if (peeled == self.t().string_view_id or peeled == self.t().static_id) if (self.ctx.parser) |pr| {
+                pr.slices_text = true;
+            };
             _ = try ViewCheck.reachThrough(self, object, obj_ty, peeled);
             try checkSliceBounds(self, range, null);
             // A `![]T` is viewed like the array it views: a read
@@ -5011,6 +5014,8 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
     if (ct == null and obj == .src and (obj.src.len == 4 or rig.isNamedLeaf(obj)) and std.mem.eql(u8, self.text(obj), "Bool") and lookupQuiet(self, obj) == null) if (try preludeFunction(self, callee, .bool, method, pos, args)) |ty| return ty;
     if (try ViewCheck.numberType(self, obj)) |nty| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.numberTypeCall(self, callee, obj, nty, method, pos, args, ct));
     if (try StdFormCheck.apiNamedCallee(self, obj)) |ref| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.apiNameCall(self, ref, sourceText(self, obj), method, pos, args, ct));
+    // `String.from_utf8(b)`, likewise on `String`.
+    if (ct == null and misreached == null and obj == .src and std.mem.eql(u8, self.text(obj), "String") and lookupQuiet(self, obj) == null) if (try preludeFunction(self, callee, .string, method, pos, args)) |ty| return ty;
     if (try namedType(self, obj)) |nt| {
         if (nt.ref(self.ctx) == self.ctx.builtins.actor) return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.actorSupervised(self, callee, method, pos, args));
         return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.associatedCall(self, obj, nt, method, pos, args, ct));

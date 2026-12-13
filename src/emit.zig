@@ -8054,8 +8054,19 @@ pub const Emitter = struct {
     fn emitSlice(self: *Emitter, slice: Sexp, base: Sexp, base_ty: ?TypeId, range: Sexp) Error!void {
         self.place_chain = false;
         const writes = self.isWriteSliceExpr(slice);
-        try self.w.writeAll(if (writes) rt(.sliceMut) ++ "(" else rt(.slice) ++ "(");
         const ty = self.peelViews(base_ty orelse return self.unsupported(base, "a slice of an untyped value"));
+        // A slice of text ends on rune boundaries (`rig.textSlice`); the
+        // standard library's slices are its own algorithms', which read
+        // bytes that are not UTF-8 as Go does, and so may code in `raw`.
+        const text = !writes and !self.facts.is_std and self.raw_depth == 0 and (self.stringReach(ty) != null or switch (self.facts.types.get(ty)) {
+            .string_view, .static => true,
+            else => false,
+        });
+        // An end the proofs pass found a rune boundary is not tested
+        // (`rig.textSliceProven`).
+        const runes = if (text) self.provenOf(slice) else facts.Proven{};
+        const on_runes = runes.lower or runes.upper;
+        try self.w.writeAll(if (writes) rt(.sliceMut) ++ "(" else if (on_runes) rt(.textSliceProven) ++ "(" else if (text) rt(.textSlice) ++ "(" else rt(.slice) ++ "(");
         // A constant is sliced where it is stored, not through a copy.
         const saved_rt = self.rt_names;
         self.rt_names = false;
@@ -8081,6 +8092,7 @@ pub const Emitter = struct {
             if (bound == .nil) try self.w.writeAll(open) else try self.emitBare(bound);
             if (through) try self.w.writeAll(")");
         }
+        if (on_runes) try self.w.print(", .{{ .lo = {}, .hi = {} }}", .{ runes.lower, runes.upper });
         try self.w.writeAll(")");
     }
 

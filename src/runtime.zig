@@ -5556,6 +5556,66 @@ pub fn slice(items: anytype, lo: anytype, hi: anytype) []const std.meta.Elem(@Ty
     return items[b[0]..b[1]];
 }
 
+/// `s[lo..hi]` of text: `slice`, and it panics, in every build mode,
+/// unless each end is on a rune boundary: the text's end, or a byte that
+/// starts a rune, not one that continues it (`0b10xxxxxx`).
+/// An open end, 0 or the length, is a boundary, and is not tested; a
+/// continuing byte is one below -64 as an `i8`.
+pub fn textSlice(items: []const u8, lo: anytype, hi: anytype) []const u8 {
+    return textSliceProven(items, lo, hi, .{});
+}
+
+/// The ends of a slice of text the compiler proved on rune boundaries
+/// (`Proven.lower` the start, `.upper` the end): those are not tested,
+/// but asserted under `verify_proofs`.
+pub const RuneEnds = struct { lo: bool = false, hi: bool = false };
+
+/// `textSlice` with the ends `known` proves untested. Inside the text,
+/// both ends are tested in one branch.
+pub inline fn textSliceProven(items: []const u8, lo: anytype, hi: anytype, comptime known: RuneEnds) []const u8 {
+    const b = bounds(items.len, lo, hi);
+    const p = items.ptr;
+    const n = items.len;
+    const test_lo = !(@TypeOf(lo) == comptime_int and lo == 0) and !known.lo;
+    const test_hi = @TypeOf(hi) != @TypeOf(null) and !known.hi;
+    // A proven end inside a rune means the text holds bytes that are not
+    // UTF-8, which only `raw` code can have put there.
+    if (verify_proofs) {
+        if (known.lo and b[0] < n and continues(p[b[0]])) rawTextPanic(b[0]);
+        if (known.hi and b[1] < n and continues(p[b[1]])) rawTextPanic(b[1]);
+    }
+    // `bounds` gave `b[0] <= b[1] <= n`, so below `n` each read is in
+    // the text.
+    if (test_lo and test_hi) {
+        if (b[1] < n) {
+            if (@intFromBool(continues(p[b[0]])) | @intFromBool(continues(p[b[1]])) != 0) runePanic(items, b);
+        } else if (b[0] < n and continues(p[b[0]])) runePanic(items, b);
+    } else if (test_lo) {
+        if (b[0] < n and continues(p[b[0]])) runePanic(items, b);
+    } else if (test_hi) {
+        if (b[1] < n and continues(p[b[1]])) runePanic(items, b);
+    }
+    return p[b[0]..b[1]];
+}
+
+/// Whether byte `c` continues a rune, `0b10xxxxxx`: below -64 as an `i8`.
+inline fn continues(c: u8) bool {
+    return @as(i8, @bitCast(c)) < -64;
+}
+
+fn rawTextPanic(byte: usize) noreturn {
+    @branchHint(.cold);
+    var buf: [128]u8 = undefined;
+    @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)", .{byte}) catch "slice of text inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)");
+}
+
+fn runePanic(items: []const u8, b: [2]usize) noreturn {
+    @branchHint(.cold);
+    const byte = if (b[0] < items.len and items[b[0]] & 0xC0 == 0x80) b[0] else b[1];
+    var buf: [96]u8 = undefined;
+    @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune", .{byte}) catch "slice of text inside a rune");
+}
+
 /// `!xs[lo..hi]`: `slice`, writable.
 pub fn sliceMut(items: anytype, lo: anytype, hi: anytype) []std.meta.Elem(@TypeOf(items)) {
     const b = bounds(items.len, lo, hi);

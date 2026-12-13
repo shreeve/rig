@@ -152,12 +152,13 @@ test "net read of more than a block", seeds: 20, "100000 true"
   # A read of more than the worker's block takes what is waiting behind
   # it too, and every byte comes in order.
   fun send(port: Int) -> Int!
-    c = net.connect(String("127.0.0.1:", port))!
-    text = String()
-    for i in 0..100000
-      !text.push(U8(48 + i % 10))
-    (!c).write(?text)!
-    0
+    raw
+      c = net.connect(String("127.0.0.1:", port))!
+      text = String()
+      for i in 0..100000
+        !text.push(U8(48 + i % 10))
+      (!c).write(?text)!
+      0
 
   l = net.listen("127.0.0.1:0")!
   t = send(Int(l.port()))&
@@ -409,13 +410,14 @@ test "net writes go on after the other end half-closes", seeds: 20, "200000 2000
   c = net.connect(String("127.0.0.1:", port))!
   end = String()
   _ = (!c).read(!end, 16)!
-  text = String()
-  for i in 0..200000
-    !text.push(U8(48 + i % 10))
-  (!c).write(?text)!
-  sent = text.len
-  <c
-  print(sent, >t!)
+  raw
+    text = String()
+    for i in 0..200000
+      !text.push(U8(48 + i % 10))
+    (!c).write(?text)!
+    sent = text.len
+    <c
+    print(sent, >t!)
 
 test "net a write fails once the other end closes", seeds: 20, "failed"
   # A write waiting for room on a connection the other end closes
@@ -432,7 +434,7 @@ test "net a write fails once the other end closes", seeds: 20, "failed"
   c = net.connect(String("127.0.0.1:", port))!
   text = String()
   for 0..8000000
-    !text.push(U8(120))
+    !text.append("x")
   (!c).write(?text) catch |e|
     print("failed")
   _ = >t!
@@ -453,7 +455,7 @@ test "net a write to a closed peer fails when a broken pipe dies", seeds: 20, "f
   c = net.connect(String("127.0.0.1:", port))!
   text = String()
   for 0..8000000
-    !text.push(U8(120))
+    !text.append("x")
   (!c).write(?text) catch |e|
     print("failed")
   _ = >t!

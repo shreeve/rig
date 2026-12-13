@@ -28,7 +28,7 @@ def sq(n):
 sizes = [65532, 65533, 65534, 65535, 65536, 1 << 20]
 name = 'n' + 'x' * 69999
 kind_name = 'K' + 'k' * 69999
-lines = ['fun hash(s: ?String) -> U64', '  h: U64 = 0', '  for b in s', '    h = h *% 31 +% U64(b)', '  h', '',
+lines = ['fun hash(s: []U8) -> U64', '  h: U64 = 0', '  for b in s', '    h = h *% 31 +% U64(b)', '  h', '',
          f'obj {kind_name}', '  v: Int', '', 'sub main()']
 want = []
 lines.append('  # ' + 'c' * 70000)

@@ -3236,11 +3236,44 @@ sub main()
 
 ## String
 
-`String` is built in ([SPEC §10](../SPEC.md#string)). Besides `add` and
-`push(b)`, it takes two methods for building binary text: `!t.reserve(n)`
-makes room for `n` more bytes without changing the length, and
-`!t.push[T, e](v)` appends the bytes of the integer `v` in byte order `e`
-in one write, as `bytes.read[T, e](at)` reads them back.
+`String` is built in ([SPEC §10](../SPEC.md#string)), and holds UTF-8.
+`String.from_utf8(bytes)` makes text of bytes, a `[]U8`: a new String of
+a copy of them, or the error `TextError.utf8` when they are not UTF-8,
+the one way bytes become text (a String takes no byte alone, `push(b)`).
+A `?String`, a `Static`, or a String passes where a `[]U8` argument
+goes, to a call that keeps no view of it.
+
+```rig
+fun high(b: []U8) -> Int
+  n = 0
+  for x in b
+    n += 1 if x > 0x7f else 0
+  n
+
+sub main()
+  bytes = List[U8]()
+  !bytes.extend([0x63, 0x61, 0x66, 0xc3, 0xa9])
+  s = String.from_utf8(?bytes)!
+  print(s, s.len, high(s))
+  !bytes.push(0xff)
+  t = String.from_utf8(?bytes) catch |e|
+    print(e)
+    String()
+  print(t.len)
+```
+
+```output
+café 5 2
+TextError.utf8
+0
+```
+
+Besides `append`, it takes two methods for building binary text: `!t.reserve(n)`
+makes room for `n` more bytes without changing the length, and, in
+`raw`, where code keeps the String UTF-8 itself, `!t.push[T, e](v)`
+appends the bytes of the integer `v` in byte order `e` in one write, as
+`bytes.read[T, e](at)` reads them back (outside `raw` a `push` is
+rejected: bytes go in a `List[U8]`).
 `!t.push(v, keep: k)` appends only the first `k` bytes of a `Simd[U8, n]`
 (or `!t.push[T, e](w, keep: k)` of an integer's bytes), `0 <= k <= n`:
 it stores the whole block after the length in one write, and keeps `k`
@@ -3251,8 +3284,9 @@ bytes, so text is copied a block at a time while it is scanned
 sub main()
   t = String()
   !t.reserve(8)
-  !t.push[U32, .big](0x52696721)
-  !t.push[U16, .little](0x2121)
+  raw
+    !t.push[U32, .big](0x52696721)
+    !t.push[U16, .little](0x2121)
   print(t, t.len)
 ```
 
@@ -3375,8 +3409,9 @@ made one: `U8(' ').is_ascii_space()`.
 ```rig
 sub main()
   digits = 0
-  for b in "a1 B22"
-    digits += 1 if b.is_ascii_digit() else 0
+  s = "a1 B22"
+  for i in 0..s.len
+    digits += 1 if s[i].is_ascii_digit() else 0
   print(digits, U8('q').ascii_upper(), U8(65).ascii_lower(), U8(' ').is_ascii_space())
 ```
 
@@ -3614,7 +3649,8 @@ sub main()
   for c in s.chars()
     print(c, c.len)
   print(text.first_chars(s, 4), text.last_chars(s, 2))
-  print(s[..text.char_boundary(s, 5)], "\xff\xfe\r\n".char_count())
+  raw
+    print(s[..text.char_boundary(s, 5)], "\xff\xfe\r\n".char_count())
 ```
 
 ```output
@@ -3734,7 +3770,9 @@ function takes a `?String` and allocates nothing; a String's own methods
 read its runes, `s.runes()`, and write one, `!s.append_rune(r)`
 ([String](#string)). Each function with a twin in Go's `unicode/utf8` reads every
 input, valid or not, as that twin does, so a Go port is a rename; [TEXT](design/text.md) says
-how runes fit with bytes, units, and chars.
+how runes fit with bytes, units, and chars. Text in Rig is UTF-8, so the
+examples here that show what a reader does with bytes that are not
+write them in `raw`, the one place text may hold them.
 
 | Name | Meaning | Go |
 |---|---|---|
@@ -3783,10 +3821,11 @@ from an error, while `utf8.len(utf8.replacement)` is always 3:
 use std.utf8
 
 sub main()
-  for s in ["", "\u{fffd}", "\xe2\x82", "\xed\xa0\x80", "\x80\x80\x80\x80\x80"]
-    a = utf8.rune_at(s, 0)
-    b = utf8.rune_before(s, s.len)
-    print(s.len, a.rune, a.len, b.rune, b.len, utf8.rune_count(s), utf8.is_valid(s))
+  raw
+    for s in ["", "\u{fffd}", "\xe2\x82", "\xed\xa0\x80", "\x80\x80\x80\x80\x80"]
+      a = utf8.rune_at(s, 0)
+      b = utf8.rune_before(s, s.len)
+      print(s.len, a.rune, a.len, b.rune, b.len, utf8.rune_count(s), utf8.is_valid(s))
 ```
 
 ```output
@@ -3805,17 +3844,18 @@ gives the runes read forward:
 use std.utf8
 
 sub main()
-  s = "a\u{e9}\u{20ac}\xff\u{1f600}"
-  i = 0
-  while i < s.len
-    d = utf8.rune_at(s, i)
-    print(d.rune, d.len)
-    i += d.len
-  while i > 0
-    d = utf8.rune_before(s, i)
-    print(d.rune, d.len)
-    i -= d.len
-  print(utf8.rune_at(s, s.len).len, utf8.rune_at(s, 1).len, utf8.rune_at(s, 2).len, utf8.rune_at(s, 6).len)
+  raw
+    s = "a\u{e9}\u{20ac}\xff\u{1f600}"
+    i = 0
+    while i < s.len
+      d = utf8.rune_at(s, i)
+      print(d.rune, d.len)
+      i += d.len
+    while i > 0
+      d = utf8.rune_before(s, i)
+      print(d.rune, d.len)
+      i -= d.len
+    print(utf8.rune_at(s, s.len).len, utf8.rune_at(s, 1).len, utf8.rune_at(s, 2).len, utf8.rune_at(s, 6).len)
 ```
 
 ```output
@@ -3855,8 +3895,9 @@ sub main()
     j = utf8.ascii_end(s, i)
     print(i, j, s[i..j])
     i = j + utf8.rune_at(s, j).len if j < s.len else j
-  t = "a\u{e9}\u{1f600}\xff"
-  print(utf8.rune_count(t), utf16.unit_count(t), utf8.ascii_end(s, s.len))
+  raw
+    t = "a\u{e9}\u{1f600}\xff"
+    print(utf8.rune_count(t), utf16.unit_count(t), utf8.ascii_end(s, s.len))
 ```
 
 ```output
@@ -3874,8 +3915,9 @@ use std.utf8
 
 sub main()
   out = String()
-  for r in "\u{e9}t\u{e9}\x80".runes()
-    !out.append_rune(r)
+  raw
+    for r in "\u{e9}t\u{e9}\x80".runes()
+      !out.append_rune(r)
   !out.append_rune(0xD800)
   print(out, out.len, ?out == "\u{e9}t\u{e9}\u{fffd}\u{fffd}", utf8.is_ascii(?out))
   for r in [0x41, 0xe9, 0x20ac, 0x1f600, 0xd800, 0x110000, -1]
@@ -3925,7 +3967,8 @@ use std.utf16
 
 sub main()
   s = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"
-  print(s.len, utf16.unit_count(s), utf16.unit_count("a\xffb"))
+  raw
+    print(s.len, utf16.unit_count(s), utf16.unit_count("a\xffb"))
   for u in [0, 1, 2, 3, 8, 20]
     print(u, utf16.byte_index(s, u))
   print(utf16.len(0x41) ?? 0, utf16.len(0x1f600) ?? 0, utf16.len(0xd800) ?? 0)

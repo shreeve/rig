@@ -24,30 +24,31 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
 
   CASES = 120000
   COMMON = [2, 8, 10, 16]
-  CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+-_ x./:@[`{\x80\xff\x00"
-  BAD = " _x.+-/:@[`{\x80\xff\x00"
+  CHARS: [77]U8 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+-_ x./:@[`{\x80\xff\x00"
+  BAD: [15]U8 = " _x.+-/:@[`{\x80\xff\x00"
   ODD = ["", "+", "-", "+-1", "-+1", "--1", "++1", " 1", "1 ", "0x1", "0b1", "1_0", "-0", "+0", "00", "-00", "+ 1"]
   HEX = "0123456789abcdef"
 
   # `n` in base `base`, 2 to 36: a `-` when negative, then its digits,
   # the letters lower case unless `upper`.
   fun in_base(n: Int, base: Int, upper: Bool = false) -> String
-    letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" if upper else "0123456789abcdefghijklmnopqrstuvwxyz"
-    buf = [64 of U8(0)]
-    i = buf.len
-    rest = U64.wrap(0 -% n) if n < 0 else U64(n)
-    b = U64(base)
-    loop
-      q = rest / b
-      i -= 1
-      buf[i] = letters[Int(rest - q * b)]
-      rest = q
-      break if rest == 0
-    out = String()
-    !out.push(45) if n < 0
-    for k in i..buf.len
-      !out.push(buf[k])
-    out
+    raw
+      letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" if upper else "0123456789abcdefghijklmnopqrstuvwxyz"
+      buf = [64 of U8(0)]
+      i = buf.len
+      rest = U64.wrap(0 -% n) if n < 0 else U64(n)
+      b = U64(base)
+      loop
+        q = rest / b
+        i -= 1
+        buf[i] = letters[Int(rest - q * b)]
+        rest = q
+        break if rest == 0
+      out = String()
+      !out.append("-") if n < 0
+      for k in i..buf.len
+        !out.push(buf[k])
+      out
 
   # `n` in base `base` in both cases, after the base, as a line: by a
   # template's format spec in bases 2, 8, 10, and 16.
@@ -81,59 +82,61 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
 
   sub sign(g: !Gen, s: !String)
     k = next(!g) % 3
-    !s.push(43) if k == 1
-    !s.push(45) if k == 2
+    !s.append("+") if k == 1
+    !s.append("-") if k == 2
 
   sub digits(g: !Gen, s: !String, base: Int, n: Int)
-    for _ in 0..n
-      !s.push(digit(!g, base))
+    raw
+      for _ in 0..n
+        !s.push(digit(!g, base))
 
   # Sets `s` to a random case in `base`.
   sub random_case(g: !Gen, s: !String, base: Int)
-    !s.clear()
-    kind = next(!g) % 8
-    if kind == 0
-      sign(!g, !s)
-      n = 1 + next(!g) % (in_base(Int.max, base).len + 3)
-      digits(!g, !s, base, n)
-    else if kind == 1 or kind == 2
-      t = in_base(Int.max if kind == 1 else Int.min, base)
-      tv = ?t[..]
-      pos = kind - 1 + next(!g) % (t.len - kind + 1)
-      for i in 0..t.len
-        if i == pos
-          !s.push(digit(!g, base))
-        else
-          !s.push(tv[i])
-    else if kind == 3
-      n = next(!g) % 26
-      for _ in 0..n
-        !s.push(CHARS[next(!g) % CHARS.len])
-    else if kind == 4
-      sign(!g, !s)
-      z = next(!g) % 70
-      for _ in 0..z
-        !s.push(48)
-      n = next(!g) % 22
-      digits(!g, !s, base, n)
-    else if kind == 5
-      sign(!g, !s)
-      n = 15 + next(!g) % 60
-      pos = next(!g) % (n + 1)
-      for i in 0..n + 1
-        if i == pos
-          !s.push(BAD[next(!g) % BAD.len])
-        else
-          !s.push(digit(!g, base))
-    else if kind == 6
-      !s.append(ODD[next(!g) % ODD.len])
-    else
-      v = next(!g) * 35184372088832 + next(!g) * 1073741824 + next(!g) * 32768 + next(!g)
-      v = v >> (next(!g) % 63)
-      v = -v if next(!g) % 2 == 0 else v
-      up = next(!g) % 2 == 0
-      !s.push(43) if v >= 0 and next(!g) % 4 == 0
-      !s.append(in_base(v, base, upper: up))
+    raw
+      !s.clear()
+      kind = next(!g) % 8
+      if kind == 0
+        sign(!g, !s)
+        n = 1 + next(!g) % (in_base(Int.max, base).len + 3)
+        digits(!g, !s, base, n)
+      else if kind == 1 or kind == 2
+        t = in_base(Int.max if kind == 1 else Int.min, base)
+        tv = ?t[..]
+        pos = kind - 1 + next(!g) % (t.len - kind + 1)
+        for i in 0..t.len
+          if i == pos
+            !s.push(digit(!g, base))
+          else
+            !s.push(tv[i])
+      else if kind == 3
+        n = next(!g) % 26
+        for _ in 0..n
+          !s.push(CHARS[next(!g) % CHARS.len])
+      else if kind == 4
+        sign(!g, !s)
+        z = next(!g) % 70
+        for _ in 0..z
+          !s.push(48)
+        n = next(!g) % 22
+        digits(!g, !s, base, n)
+      else if kind == 5
+        sign(!g, !s)
+        n = 15 + next(!g) % 60
+        pos = next(!g) % (n + 1)
+        for i in 0..n + 1
+          if i == pos
+            !s.push(BAD[next(!g) % BAD.len])
+          else
+            !s.push(digit(!g, base))
+      else if kind == 6
+        !s.append(ODD[next(!g) % ODD.len])
+      else
+        v = next(!g) * 35184372088832 + next(!g) * 1073741824 + next(!g) * 32768 + next(!g)
+        v = v >> (next(!g) % 63)
+        v = -v if next(!g) % 2 == 0 else v
+        up = next(!g) % 2 == 0
+        !s.push(43) if v >= 0 and next(!g) % 4 == 0
+        !s.append(in_base(v, base, upper: up))
 
   # The digest of the lines Go's program writes: two polynomial hashes of
   # every byte of every line, its newline included, each byte counted as
@@ -147,83 +150,86 @@ test "text int go", "lines 462386 invalid 56368 overflow 18082 digest 1923786210
     overflow: Int
 
   sub take(d: !Digest, line: ?String)
-    for c in line
-      d.a = (d.a * 257 + Int(c) + 1) % 2147483647
-      d.b = (d.b * 263 + Int(c) + 1) % 2147483629
-    d.a = (d.a * 257 + 11) % 2147483647
-    d.b = (d.b * 263 + 11) % 2147483629
-    d.lines += 1
+    raw
+      for c in line
+        d.a = (d.a * 257 + Int(c) + 1) % 2147483647
+        d.b = (d.b * 263 + Int(c) + 1) % 2147483629
+      d.a = (d.a * 257 + 11) % 2147483647
+      d.b = (d.b * 263 + 11) % 2147483629
+      d.lines += 1
 
   sub check(d: !Digest, line: !String, base: Int, s: ?String)
-    !line.clear()
-    !line.append(base, " x")
-    for b in s
-      !line.push(HEX[Int(b) >> 4])
-      !line.push(HEX[Int(b) & 15])
-    v = Int.parse(s, base: base) catch |err|
-      over = err matches ParseError.range
-      !line.append(" ", "overflow" if over else "invalid")
-      d.overflow += 1 if over else 0
-      d.invalid += 0 if over else 1
+    raw
+      !line.clear()
+      !line.append(base, " x")
+      for b in s
+        !line.push(HEX[Int(b) >> 4])
+        !line.push(HEX[Int(b) & 15])
+      v = Int.parse(s, base: base) catch |err|
+        over = err matches ParseError.range
+        !line.append(" ", "overflow" if over else "invalid")
+        d.overflow += 1 if over else 0
+        d.invalid += 0 if over else 1
+        take(!d, ?line)
+        return
+      !line.append(" ", v)
       take(!d, ?line)
-      return
-    !line.append(" ", v)
-    take(!d, ?line)
 
   sub main()
-    d = Digest(a: 0, b: 0, lines: 0, invalid: 0, overflow: 0)
-    line = String()
-    s = String()
-    g = Gen(x: 7)
-    for _ in 0..CASES
-      pick = next(!g)
-      base = 2 + next(!g) % 35
-      base = COMMON[pick / 2 % 4] if pick % 2 == 0 else base
-      random_case(!g, !s, base)
-      check(!d, !line, base, ?s)
-    zeros = String()
-    for _ in 0..70
-      !zeros.push(48)
-    for base in 2..37
-      max = in_base(Int.max, base)
-      min = in_base(Int.min, base)
-      edges = [String(max), String(min), String(min[1..]), String("+", min[1..]), String("-", max),
-               String(max, "0"), String(min, "0"), String(zeros, max), String("-", zeros, min[1..]),
-               String("+", zeros, min[1..]), String(min, "1")]
-      for e in edges
-        check(!d, !line, base, ?e)
-      for b in 0..256
-        one = String()
-        !one.push(U8(b))
-        check(!d, !line, base, ?one)
-        !one.clear()
-        !one.push(49)
-        !one.push(U8(b))
-        check(!d, !line, base, ?one)
-    values: List[Int] = List()
-    for v in [0, 1, 9, 10, 11, 99, 100, 101, 999, 1000, 35, 36, 37, Int.max, Int.max - 1]
-      !values.push(v)
-    p = 1
-    while p <= Int.max / 10
-      p *= 10
-      !values.push(p - 1)
-      !values.push(p)
-    for _ in 0..3000
-      v = next(!g) * 35184372088832 + next(!g) * 1073741824 + next(!g) * 32768 + next(!g)
-      !values.push(v >> (next(!g) % 63))
-    for base in 2..37
-      q = 1
-      while q <= Int.max / base
-        q *= base
-        !values.push(q - 1)
-        !values.push(q)
-      for v in values
-        for w in [v, -v, -v - 1]
-          !line.clear()
-          add_in_base(!line, base, w)
-          take(!d, ?line)
-      while values.len > 0 and q > 1
-        q /= base
-        _ = !values.pop()
-        _ = !values.pop()
-    print("lines", d.lines, "invalid", d.invalid, "overflow", d.overflow, "digest", d.a, d.b)
+    raw
+      d = Digest(a: 0, b: 0, lines: 0, invalid: 0, overflow: 0)
+      line = String()
+      s = String()
+      g = Gen(x: 7)
+      for _ in 0..CASES
+        pick = next(!g)
+        base = 2 + next(!g) % 35
+        base = COMMON[pick / 2 % 4] if pick % 2 == 0 else base
+        random_case(!g, !s, base)
+        check(!d, !line, base, ?s)
+      zeros = String()
+      for _ in 0..70
+        !zeros.append("0")
+      for base in 2..37
+        max = in_base(Int.max, base)
+        min = in_base(Int.min, base)
+        edges = [String(max), String(min), String(min[1..]), String("+", min[1..]), String("-", max),
+                 String(max, "0"), String(min, "0"), String(zeros, max), String("-", zeros, min[1..]),
+                 String("+", zeros, min[1..]), String(min, "1")]
+        for e in edges
+          check(!d, !line, base, ?e)
+        for b in 0..256
+          one = String()
+          !one.push(U8(b))
+          check(!d, !line, base, ?one)
+          !one.clear()
+          !one.append("1")
+          !one.push(U8(b))
+          check(!d, !line, base, ?one)
+      values: List[Int] = List()
+      for v in [0, 1, 9, 10, 11, 99, 100, 101, 999, 1000, 35, 36, 37, Int.max, Int.max - 1]
+        !values.push(v)
+      p = 1
+      while p <= Int.max / 10
+        p *= 10
+        !values.push(p - 1)
+        !values.push(p)
+      for _ in 0..3000
+        v = next(!g) * 35184372088832 + next(!g) * 1073741824 + next(!g) * 32768 + next(!g)
+        !values.push(v >> (next(!g) % 63))
+      for base in 2..37
+        q = 1
+        while q <= Int.max / base
+          q *= base
+          !values.push(q - 1)
+          !values.push(q)
+        for v in values
+          for w in [v, -v, -v - 1]
+            !line.clear()
+            add_in_base(!line, base, w)
+            take(!d, ?line)
+        while values.len > 0 and q > 1
+          q /= base
+          _ = !values.pop()
+          _ = !values.pop()
+      print("lines", d.lines, "invalid", d.invalid, "overflow", d.overflow, "digest", d.a, d.b)

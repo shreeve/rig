@@ -1415,6 +1415,30 @@ fix "bigint.BigInt.to_float", "print(Float(a))", resolved: false, prints: "5.0"
   a = bigint.BigInt(5)
   print(a.to_float())
 
+# Text is UTF-8: a byte escape past `\x7f` whose run is UTF-8 is written
+# as its runes; a String appends text, not a byte; a `for` over text is
+# the index loop over its bytes it was.
+
+fix "utf8.escape", "print(\"caf\\u{e9}\")", resolved: false, prints: "café"
+  print("caf\xc3\xa9")
+
+fix "utf8.push", "!t.append(\"!\")", resolved: false, prints: "hi!"
+  t = String("hi")
+  !t.push(33)
+  print(t)
+
+fix "utf8.loop", "for i in 0..s.len", resolved: false, prints: "195"
+  s = "ab"
+  n = 0
+  for c in s
+    n += Int(c)
+  print(n)
+
+fix "utf8.extern", "extern fun abs(n: I32) -> I32"
+  extern fun abs(n: I32) -> ?String
+  sub main()
+    print(1)
+
 # Open error sets (0.7): a `match` ends with `_`, an open member's fields
 # bind by name, and an error's member is tested with `matches`.
 
