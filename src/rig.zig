@@ -1016,11 +1016,12 @@ pub const Lexer = struct {
     /// only as an escape could be (`hidden`); an ASCII source is never
     /// scanned for one.
     high: bool = false,
-    /// No byte of `clean_from..clean_to` is past ASCII, and
-    /// `clean_to` is one or the source's end: a text or comment inside
-    /// it holds no hidden character, so only one that reaches past it is
-    /// scanned (`mayHide`, `hidden`). Of the source, not of the lexer's
-    /// place, so a copy the parser rewinds to keeps it true.
+    /// No character of `clean_from..clean_to` is one a source may hold
+    /// only as an escape, whatever text or comment it is in: each is
+    /// ASCII, visible, or a blank (`nextMark`). A text or comment inside
+    /// the range holds no hidden character, so only one that reaches
+    /// past it is scanned (`mayHide`, `hidden`). Of the source, not of
+    /// the lexer's place, so a copy the parser rewinds to keeps it true.
     clean_from: u32 = 0,
     clean_to: u32 = 0,
     /// The bracket nesting of the `while` header being lexed, whose first
@@ -1446,12 +1447,13 @@ pub const Lexer = struct {
     noinline fn hidden(self: *Lexer, start: u32, end: u32, e: LexError) ?Token {
         const src = self.base.source;
         if (!self.mayHide(start, end)) return null;
-        // The bytes from `start` to the next past ASCII are clean.
-        const first = start + @as(u32, @intCast(firstHigh(src[start..]) orelse src.len - start));
+        // The characters from `start` to the next that may be hidden are
+        // clean, for every text or comment after this one up to it too.
+        const mark = nextMark(src, start);
         self.clean_from = start;
-        self.clean_to = first;
-        if (end <= first) return null;
-        var p = first;
+        self.clean_to = mark;
+        if (end <= mark) return null;
+        var p = mark;
         while (hiddenIn(src, p, start, end)) |at| {
             if (!self.readFix(e, .{ .cat = .err, .pre = 0, .pos = at.pos, .len = @intCast(at.len) })) return self.fail(e, at.pos);
             p = at.pos + at.len;
@@ -2726,6 +2728,24 @@ pub fn hiddenIn(src: []const u8, from: u32, start: u32, end: u32) ?Hidden {
         p += n;
     }
     return null;
+}
+
+/// The position of the first character at or after `from` that is hidden
+/// in some text or comment (`hiddenIn`): one past ASCII neither visible
+/// nor a blank, a joiner among them; the source's end when there is
+/// none. A source whose characters past ASCII all show is decoded once.
+fn nextMark(src: []const u8, from: u32) u32 {
+    var p = from;
+    while (p < src.len) {
+        p += @intCast(firstHigh(src[p..]) orelse return @intCast(src.len));
+        const n: u32 = std.unicode.utf8ByteSequenceLength(src[p]) catch 1;
+        if (p + n <= src.len) if (std.unicode.utf8Decode(src[p..][0..n])) |cp| switch (hidden_tables.kind(cp)) {
+            .visible, .blank => {},
+            else => return p,
+        } else |_| {};
+        p += n;
+    }
+    return @intCast(src.len);
 }
 
 /// The code point at `p`, when it is a character a source holds only as
@@ -7660,6 +7680,10 @@ test "a hidden character is found in text and comments; a joiner between visible
     try std.testing.expectEqual(@as(?u32, null), H.at("a\u{a0}b\u{600}"));
     // Past 16 bytes of ASCII.
     try std.testing.expectEqual(@as(?u32, 20), H.at("0123456789abcdefghij\u{2060}"));
+    // The next character hidden in some text: past visible ones and
+    // blanks, at a joiner, at the end when there is none.
+    try std.testing.expectEqual(@as(u32, 10), nextMark("a\u{2014}b\u{a0}c\u{e9}\u{fe0f}", 0));
+    try std.testing.expectEqual(@as(u32, 5), nextMark("a\u{2014}b", 0));
 }
 
 test "keywords are reserved; `new` only at statement start" {
