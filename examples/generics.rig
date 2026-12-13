@@ -29,7 +29,7 @@ obj Stack[T]
       !out.push(f(?x))
     out
 
-obj Ring[T, n: Int]
+obj Ring[T: Copy, n: Int]
   items: [n]T
   count: Int = 0
 
@@ -49,7 +49,7 @@ fun total[n: Int](xs: [n]Int) -> Int
 fun minutes(t: ?*Tape) -> Int
   t.minutes
 
-fun larger[T](a: T, b: T) -> T
+fun larger[T: Num](a: T, b: T) -> T
   a if a > b else b
 
 fun pick[T](a: T, b: T, first: Bool) -> T

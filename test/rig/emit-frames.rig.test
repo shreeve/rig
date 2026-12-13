@@ -16,7 +16,7 @@ test "frames every owner", ''', whole: true
       t[k] = k + i
     t[i % 2000]
 
-  fun gen[T](x: T, i: Int) -> Int
+  fun gen[T: Copy](x: T, i: Int) -> Int
     y = x
     v(i) + v(i + 1) + v(i + 2)
 
@@ -73,7 +73,7 @@ test "frames inline callers", ''', whole: true
   inline fun mid(i: Int) -> Int
     big(i) + big(i + 1)
 
-  inline fun gen[T](x: T, i: Int) -> Int
+  inline fun gen[T: Copy](x: T, i: Int) -> Int
     t = [50000 of 0]
     for k in 0..50000
       t[k] = k + i

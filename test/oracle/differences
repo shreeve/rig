@@ -68,9 +68,13 @@ test/reject/probes/r3-s36-reads-f06_for_array_write_in_body.rig main prod-reject
 
 # A generic body that reads `if o as v` of a `T?` where it stands copies
 # no `T` (Core s1), so an instance at an owner is sound; the compiler's
-# emitted body copies the payload, and it rejects the instance.
+# emitted body copies the payload, and it rejects the instance, and
+# (item 7) the body itself, which it reads as copying a `T` no bound
+# lets it copy.
 test/reject/probes/audit-emit-q2.rig main prod-rejects prod-strict `peek(^R(n: 1))` at `T = ^R`
 test/reject/probes/review-step45-r2-e14_match.rig main prod-rejects prod-strict `cnt(?o)` at `T = String`, whose body reads `if x as y` of a loop element where it stands
+test/reject/probes/audit-emit-q2.rig peek prod-rejects prod-strict `fun peek[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/review-step45-r2-e14_match.rig cnt prod-rejects prod-strict `fun cnt[T]` copies a `T`: write `[T: Copy]`
 
 # A bare variant literal whose enum comes from a view held by address
 # (`keep(.dot)` where `keep(v: ?S) -> ?S`) is a constant, which lives for
@@ -212,6 +216,34 @@ test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig keys prod-re
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig nested prod-rejects ref-gap a `List[T]` popped from `src` pushed onto `dst`, `T` unbounded
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig closure prod-rejects ref-gap a `T` a closure pops from `src` pushed onto `dst`, `T` unbounded
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig Bin.take_from prod-rejects ref-gap a `T` popped from `src` pushed onto a field of self, `T` unbounded
+test/reject/ownership/type_param_method_stores_through_an_owned_value.rig stash prod-rejects ref-gap cannot let this call store a view of `s` in `x`, a `T`: a generic body tracks no view a value of a type parameter holds
+
+# Every generic states its bounds (0.7, item 7): a body that copies a
+# `T`, or keeps one where no view is tracked, without a bound that
+# names it is rejected at the type parameter, whatever its instances.
+# The Core checks such a body per instance, as the oracle does (it
+# abstains on an instance at an owner or a view), so it accepts the
+# body. Each case keeps the unbounded body its instances are tested on.
+test/reject/ownership/generic_for_takes_element.rig steal prod-rejects prod-strict `fun steal[T]` copies a `T`: write `[T: Copy]`
+test/reject/ownership/generic_for_takes_element.rig copyall prod-rejects prod-strict `fun copyall[T]` copies a `T`: write `[T: Copy]`
+test/reject/ownership/generic_for_takes_element.rig dropall prod-rejects prod-strict `sub dropall[T]` copies a `T`: write `[T: Copy]`
+test/reject/ownership/generic_for_takes_element.rig first prod-rejects prod-strict `fun first[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/lead-s45-g1_push_loop_elem.rig copy_all prod-rejects prod-strict `sub copy_all[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/lead-s45-g3_store_loop_elem.rig keep prod-rejects prod-strict `sub keep[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/review-step1-p29_rng.rig dup prod-rejects prod-strict `fun dup[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/review-step45-r2-e02_field.rig hold prod-rejects prod-strict `fun hold[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/review-step45-r2-e03_arg.rig all prod-rejects prod-strict `fun all[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/review-step45-r2-e04_closure.rig cap prod-rejects prod-strict `fun cap[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/review-step45-r2-e07_box.rig bx prod-rejects prod-strict `fun bx[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/review-step45-r2-e08_bind_copy.rig last prod-rejects prod-strict `fun last[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/review-step45-r2-e15_take_from_opt.rig grab prod-rejects prod-strict `fun grab[T]` copies a `T`: write `[T: Copy]`
+test/reject/probes/seam3-review1-d02_gen_closure_box.rig mk prod-rejects prod-strict `fun mk[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
+test/reject/probes/seam3-review1-d04_gen_struct_closure.rig mk prod-rejects prod-strict `fun mk[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
+test/reject/probes/seam3-review1-d08_gen_opt_closure.rig mk prod-rejects prod-strict `fun mk[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
+test/reject/probes/seam3-review1-e12_gen_vec_cell_string_base.rig keep prod-rejects prod-strict `fun keep[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
+test/reject/probes/seam3-review1-j02_gen_cell_set_vec.rig stash prod-rejects prod-strict `sub stash[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
+test/reject/types/apis_a_call_through_a_bound_checks_the_method's_copies.rig Sq.keep prod-rejects prod-strict `fun keep[K]` copies a `K`: write `[K: Copy]`
+test/reject/types/generic_fn_copies_owning.rig twice prod-rejects prod-strict `fun twice[T]` copies a `T`: write `[T: Copy]`
 
 # The rest are rejections the compiler makes and the oracle does not. The
 # oracle checks the ownership core (Core §1 to §7) on lowered functions,
@@ -232,16 +264,14 @@ test/reject/ownership/apis_the_API's_keeps,_not_the_instance's.rig run prod-reje
 test/reject/ownership/apis_the_API's_keeps,_not_the_instance's.rig mine prod-rejects ref-gap cannot let this call store a view of `t` in `w`: `w` outlives it
 test/reject/ownership/apis_the_API's_keeps,_said_by_the_caller.rig pass_on prod-rejects ref-gap `pass_on` stores a view of `s` in `w`, which its caller reaches, but its signature does not keep `s`
 test/reject/ownership/cell_vec_element_view.rig put prod-rejects ref-gap cannot store a view of `s` in a `Cell`: every handle to it could reach the view
+test/reject/ownership/cell_vec_element_view.rig main prod-rejects ref-gap cannot store a view of `t` in a `Cell`: every handle to it could reach the view
 test/reject/ownership/a_loop_over_a_read_view_binding_binds_slot_views,_as_one_over_?p_does.rig main prod-rejects prod-strict cannot move loop view `x`
 test/reject/ownership/a_loop_over_?p_binds_slot_views.rig main prod-rejects prod-strict cannot move loop view `y`
 test/reject/ownership/generic_payload_view_moved.rig returned prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
 test/reject/ownership/generic_payload_view_moved.rig whole prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
 test/reject/ownership/generic_value_from.rig pick prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
-test/reject/ownership/generic_value_from.rig first prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
 test/reject/ownership/generic_value_from.rig get prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
 test/reject/ownership/generic_value_from.rig unwrap prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
-test/reject/ownership/generic_value_from.rig mk prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
-test/reject/ownership/generic_value_from.rig payload prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
 test/reject/ownership/type_param_method_stores_argument.rig put prod-rejects ref-gap `put` stores a view of `t` in `x`, which its caller reaches, but its signature does not keep `t`
 test/reject/ownership/generic_value_from_a_viewed_parameter_through_a_local_into_self.rig Pairs.upd prod-rejects ref-gap `upd` stores a view of `xs` in `@`, which its caller reaches, but its signature does not keep `xs`
 test/behavior/ownership/last_use_of_a_view_held_across_passes_of_a_match_on_a_branch.rig main prod-rejects ref-gap cannot change `e` while a write view of it is still in use
@@ -253,13 +283,7 @@ test/reject/ownership/once_called_in_a_loop.rig looped prod-rejects ref-gap `f` 
 test/reject/ownership/once_handed_to_a_closure_parameter.rig handed prod-rejects ref-gap `f` is called at most once (`once`), so it is only called, `f()`, or passed to another `once` parameter
 test/reject/ownership/origin_self_path_eight_fields.rig L7.get prod-rejects ref-gap `get` returns a view of `@a.b.c.d.e.f.g.j`, but its signature says it views only `@a.b.c.d.e.f.g.i`
 test/reject/ownership/slice_of_view_result.rig main prod-rejects ref-gap a view reached through `get(!h)` outlives its statement, which holds `get(!h)`, itself a view, only while it runs
-test/reject/probes/rev215-a01_ret_object_view_and_t.rig mk prod-rejects ref-gap `mk` returns a view of `x`, but its signature says it views only `c`
 test/reject/probes/rev215-a04_closure_local.rig pick prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
-test/reject/probes/rev215-a12_recursion_swap.rig g prod-rejects ref-gap `g` returns a view of `xs`, but its signature says it views only `ys`
-test/reject/probes/rev215-a13_method_box.rig Box.pick prod-rejects ref-gap `pick` returns a view of `@`, but its signature says it views only `other`
-test/reject/probes/rev215-a14_match.rig g prod-rejects ref-gap `g` returns a view of `o`, but its signature says it views only `d`
-test/reject/probes/rev215-a19_match_object_payload.rig g prod-rejects ref-gap `g` returns a view of `o`, but its signature says it views only `d`
-test/reject/probes/rev215-a23_ret_object_K.rig mk prod-rejects ref-gap `mk` returns a view of `x`, but its signature says it views only `c`
 test/reject/probes/rev255-f11_generic_mk_store.rig fill prod-rejects ref-gap `fill` stores a view of `s` in `out`, which its caller reaches, but its signature does not keep `s`
 test/reject/probes/rev255-h07_for_write_holder.rig main prod-rejects ref-gap cannot drop `t` while a read view of it is still in use
 test/reject/probes/rev255-h07d_for_write_direct_store.rig main prod-rejects ref-gap cannot store a view of `t` in `x.src`: `x` views `xs`, which outlives it
@@ -297,16 +321,12 @@ box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `
 drop.recv_view.catch run prod-rejects ref-gap a view of the temporary `fail(c)` outlives its statement, which drops it
 gen.call.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.call.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.element.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.element.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.nullish.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.nullish.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.as.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.as.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.closure.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.match.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.match.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 viewpay.text.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 viewpay.int.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 viewpay.int.param.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`

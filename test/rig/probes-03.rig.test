@@ -16,7 +16,7 @@ fail "R3c1-m2", "`==` is not defined for `[1]?T`: `?T` is a view"
   obj Wrap[T]
     item: T
 
-  fun eqT[T](a: ?T, b: ?T) -> Bool
+  fun eqT[T: Eq](a: ?T, b: ?T) -> Bool
     a == b
 
   fun wrapEq[T](a: ?T, b: ?T) -> Bool
@@ -49,7 +49,7 @@ fail "R3c1-m2", "`==` is not defined for `[1]?T`: `?T` is a view"
       id: Int
       h: *Node
 
-    fun same[T](a: T, b: T) -> Bool
+    fun same[T: Copy + Eq](a: T, b: T) -> Bool
       Wrap(item: a, id: 1) == Wrap(item: b, id: 1)
 
     pub fun check(a: Point, b: Point) -> Bool
@@ -2968,7 +2968,7 @@ test "R3c1-t28 num", '''
   fun f(n: ?Int, m: !U8) -> Bool
     n < 3 and m >= 2 and 1 < n and n <= 9
 
-  fun g[T](a: ?T, b: T) -> Bool
+  fun g[T: Ord](a: ?T, b: T) -> Bool
     a < b and b > a and a <= 5
 
   x: U8 = 3
@@ -2985,7 +2985,7 @@ test "R3c1-t31 ring", '''
   true true false true
   false true true
 '''
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy + Eq, n: Int]
     items: [n]T
     len: Int
 
@@ -3015,7 +3015,7 @@ test "R3c1-t32 ctn", '''
   fun f[n: Int](a: [n]Int, b: [n]Int) -> Bool
     a == b
 
-  fun g[T, n: Int](a: [n]T, b: [n]T) -> Bool
+  fun g[T: Copy + Eq, n: Int](a: [n]T, b: [n]T) -> Bool
     a != b
 
   fun h[T](a: T?, b: T) -> Bool
@@ -3048,7 +3048,7 @@ test "R3c1-t37 prec", '''
   obj P
     x: Int
 
-  fun g[T](a: T, b: T) -> Bool
+  fun g[T: Eq + Ord](a: T, b: T) -> Bool
     not (a < b) and not (a == b) or a >= b
 
   s = "a"
@@ -3058,7 +3058,7 @@ test "R3c1-t37 prec", '''
   print(not (p == p), not (p != p), (p == p) == (p != p))
   x = s < t
   y = p == P(x: 1) if s < t else false
-  print(x, y, g(1, 2), g("b", "a"), g(2.0, 2.0))
+  print(x, y, g(1, 2), g("b", "a"), g(2, 2))
   if not (s >= t)
     print("ok")
   z = 1 if "a" < "b" else 2
@@ -3093,10 +3093,10 @@ test "R3c1-t41 genall", '''
     a(p: P)
     b
 
-  fun same[T](a: T, b: T) -> Bool
+  fun same[T: Eq](a: T, b: T) -> Bool
     a == b and not (a != b)
 
-  fun sameB[T](a: ?T, b: !T) -> Bool
+  fun sameB[T: Eq](a: ?T, b: !T) -> Bool
     a == b
 
   k1: K = .a(p: P(x: 1, s: "q"))
@@ -3407,7 +3407,7 @@ test "audit-docs-p-e1", "200 1 255 [300, 300, 300, 300] 4 7 nan"
     a
     b
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   x = 300
@@ -3841,7 +3841,7 @@ test "audit-emit-dd1", '''
       t += f(?x)
     t
 
-  fun twice[T](x: T, f: ?fun(T) -> T) -> T
+  fun twice[T: Copy](x: T, f: ?fun(T) -> T) -> T
     g = |?f, a: T| f(f(a))
     g(x)
 
@@ -4422,7 +4422,7 @@ test "audit-emit-nn", '''
   P(x: 1) P(x: 1)
   5
 '''
-  enum Res[T]
+  enum Res[T: Copy + Eq]
     ok(v: T)
     err(code: Int)
 
@@ -4437,7 +4437,7 @@ test "audit-emit-nn", '''
         .err(c) => -c
         .ok => 0
 
-  fun total[T](rs: ?List[Res[T]], zero: T) -> T
+  fun total[T: Copy + Ord + Num](rs: ?List[Res[T]], zero: T) -> T
     t = zero
     for r in rs
       match r
@@ -4519,7 +4519,7 @@ test "audit-emit-p1", '''
     else
       <b
 
-  fun largest[T](xs: ?List[T]) -> T?
+  fun largest[T: Copy + Ord](xs: ?List[T]) -> T?
     best: T? = none
     for x in xs
       if best as b
