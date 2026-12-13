@@ -530,6 +530,9 @@ const Pass = struct {
     /// only for an ASCII byte (`fnAscii`), by `pos << 1 | want`.
     fns: ?*const std.AutoHashMapUnmanaged(u32, Sexp) = null,
     fn_ascii: std.AutoHashMapUnmanaged(u64, bool) = .empty,
+    /// Whether the body being walked slices a binding (`slicesName`), so
+    /// the walk finds rune boundaries.
+    runes_on: bool = false,
 
     // ------------------------------------------------------------------
     // Subjects and bounds (positive lists)
@@ -1075,6 +1078,14 @@ const Pass = struct {
         return out;
     }
 
+    /// Whether `e` holds a slice of a binding, `s[a..b]`.
+    fn slicesName(e: Sexp) bool {
+        if (e != .list) return false;
+        if (e.isKind(.index) and ir.Index.object(e) == .src and ir.Index.index(e).isKind(.@"..")) return true;
+        for (e.items()) |c| if (slicesName(c)) return true;
+        return false;
+    }
+
     /// Whether a `break` in `body` leaves loop `loop`.
     fn breaksOut(p: *const Pass, loop: Sexp, e: Sexp) bool {
         if (e != .list) return false;
@@ -1509,7 +1520,7 @@ const Pass = struct {
     fn genStore(p: *Pass, set: Sexp, before: *const State, out: *State) Error!void {
         const kind = rig.bindingKindOf(ir.Set.op(set));
         if (kind.operator() != null) return;
-        try p.genRuneStore(set, before, out);
+        if (p.runes_on) try p.genRuneStore(set, before, out);
         // E2: `d = g(...)`, where `g` bounds fields of its result.
         if (p.structLocal(ir.Set.target(set))) |d| {
             const value = ir.Set.value(set);
@@ -1628,8 +1639,8 @@ const Pass = struct {
         if (body == .nil) return;
         const lowered = &(p.ctx.lowered orelse return);
         const f = lowered.owners[lowered.roots.get(sema.decisionKeyOf(owner) orelse return) orelse return].func orelse return;
-        const saved = .{ p.f, p.body_root, p.defers, p.loops, p.flags_on, p.depth };
-        defer p.f, p.body_root, p.defers, p.loops, p.flags_on, p.depth = saved;
+        const saved = .{ p.f, p.body_root, p.defers, p.loops, p.flags_on, p.depth, p.runes_on };
+        defer p.f, p.body_root, p.defers, p.loops, p.flags_on, p.depth, p.runes_on = saved;
         p.f = f;
         p.body_root = p.ctx.scopeOf(owner);
         p.defers = .empty;
@@ -1638,6 +1649,8 @@ const Pass = struct {
         // inside the closure's own declaration.
         p.flags_on = !owner.isKind(.lambda);
         p.depth = 0;
+        // Rune boundaries are found only for a body that slices a binding.
+        p.runes_on = slicesName(body);
         var fresh: State = .{};
         if (body.isKind(.block)) return p.walkBlock(f.body, &fresh, true);
         try p.walkStmt(p.shapeOf(f.body, body), &fresh);
@@ -1786,7 +1799,7 @@ const Pass = struct {
     fn walkUnit(p: *Pass, root: Sexp, kind: UnitKind, st: *State) Error!void {
         if (root != .list) return;
         // `i += c` moves the rune boundaries `i + k` it passes.
-        const shifted = if (root.isKind(.set)) try p.shiftedRunes(root, st) else null;
+        const shifted = if (p.runes_on and root.isKind(.set)) try p.shiftedRunes(root, st) else null;
         const k = try p.unitKills(root);
         applyKills(st, &k);
         try p.walkParts(root, st);
@@ -1919,10 +1932,10 @@ const Pass = struct {
         applyKills(t, &k);
         try p.walkParts(g, t);
         // What `as` binds is the value it names, after its writes.
-        if (rig.isAsPart(g)) return p.genRuneAs(g, t);
+        if (rig.isAsPart(g)) return if (p.runes_on) p.genRuneAs(g, t);
         var made: State = .{};
         try p.genGuard(g, &made);
-        try p.genRuneGuard(g, t, &made);
+        if (p.runes_on) try p.genRuneGuard(g, t, &made);
         try p.addMade(t, &made, &k);
     }
 
@@ -1956,7 +1969,7 @@ const Pass = struct {
         // next iteration starts. What a walk proved under a false
         // assumption is dropped, as a node keeps only what every visit
         // proved (`record`).
-        var assumed = try p.runeCandidates(st, &kills);
+        var assumed: std.ArrayList(Fact) = if (p.runes_on) try p.runeCandidates(st, &kills) else .empty;
         var head: State = undefined;
         while (true) {
             head = try st.clone(p.a);
@@ -1994,7 +2007,7 @@ const Pass = struct {
         // Left by its condition, and no `break`, the loop ends where its
         // start's facts hold, and a scan's end is a rune boundary
         // (`scanExit`).
-        if (p.breaksOut(node, ir.While.body(node))) return;
+        if (!p.runes_on or p.breaksOut(node, ir.While.body(node))) return;
         const cond_kills = try p.killsOf(ir.While.cond(node));
         for (assumed.items) |f| if (!cond_kills.ends(f)) try st.add(p.a, f, 0);
         if (cond_kills.effects.items.len != 0 or cond_kills.all) return;
