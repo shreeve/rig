@@ -718,7 +718,7 @@ pub fn typeMember(self: *Checker, e: Sexp, nt: Checker.NamedType, field: []const
         }
         if (m.payload != null and m.payload.?.len > 0 and !(nt.sym.flags.error_set and self.expect.member_pattern != .nil and pos == self.startOf(ir.Member.name(self.expect.member_pattern)))) {
             if (nt.sym.flags.error_set) {
-                try BuiltinCheck.reportBareMember(self, try self.ctx.arena.allocator().print("{s}.{s}", .{ tname, field }), m.payload.?, pos);
+                try BuiltinCheck.reportBareMember(self, try self.ctx.arena.allocator().print("{s}.{s}", .{ try self.tyName(try namedTypeValue(self, nt)), field }), m.payload.?, pos);
                 return self.t().invalid_id;
             }
             try self.err(pos, "variant `{s}.{s}` carries a payload; construct it with `{s}.{s}(...)`", .{ tname, field, tname, field });

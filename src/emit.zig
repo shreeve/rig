@@ -1172,6 +1172,10 @@ pub const Emitter = struct {
             for (payload) |p| {
                 try self.w.print("    {f}: ", .{ident(p.name)});
                 try self.emitTypeTy(p.ty);
+                if (p.default) |d| {
+                    try self.w.writeAll(" = ");
+                    try self.emitDefault(self.facts, d, p.ty, true);
+                }
                 try self.w.writeAll(",\n");
             }
             try self.w.writeAll("};\n");

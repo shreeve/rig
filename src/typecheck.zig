@@ -1074,6 +1074,7 @@ pub const Checker = struct {
             if (f.payload != null and f.payload.?.len > 0) try self.ctx.recordMemberCompares(f, compares);
             for (f.payload orelse &.{}) |p| {
                 if (self.isPoison(p.ty)) continue;
+                if (p.default) |d| try self.checkDefaultValue(d, p.ty, "field", p.name);
                 const shown = try self.tyName(p.ty);
                 if (p.ty == self.t().any_error_id or p.ty == self_ty) {
                     try self.err(p.decl_pos, "a member holding `{s}` contains itself: write `^{s}`", .{ shown, shown });

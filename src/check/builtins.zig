@@ -331,20 +331,22 @@ pub fn constPatternValue(self: *Checker, pattern: Sexp, ty: TypeId, subject: Typ
     return null;
 }
 
-/// Whether `member(value)`, built of `sym`'s member with `fields`, is
-/// a member of an `open` error set built by position, which is
-/// rejected, reported here with its fix, the field named: an open set's
-/// member may gain fields, each with a default, so it is built by name,
-/// as it is bound (`pattern.open_by_name`).
-pub fn openByPosition(self: *Checker, sym: sema.Symbol, shown: []const u8, fields: []const sema.Field, args: []const Sexp) Error!bool {
-    if (!sym.flags.open_set or !sym.flags.error_set or args.len != 1 or args[0].isKind(.kwarg)) return false;
-    const f = CallCheck.soleField(fields) orelse return false;
+/// `member(value)`, built of `sym`'s member with `fields`: a member of
+/// an `open` error set built by position is rejected, reported here
+/// with its exact fix, the field named, and checked on as that: an open
+/// set's member may gain fields, each with a default, so it is built by
+/// name, as it is bound (`pattern.open_by_name`).
+pub fn openByPosition(self: *Checker, sym: sema.Symbol, shown: []const u8, fields: []const sema.Field, args: []const Sexp) Error!void {
+    if (!sym.flags.open_set or !sym.flags.error_set or args.len != 1 or args[0].isKind(.kwarg)) return;
+    const f = CallCheck.soleField(fields) orelse return;
     const row = comptime fixits.byId("error.open_by_name");
     const at = self.startOf(args[0]);
     const edit: diag.Edit = .{ .start = at, .end = at, .text = try self.ctx.arena.allocator().print("{s}: ", .{f.name}) };
+    const n = self.ctx.diagnostics.items.len;
     try self.ctx.errAtEdits(args[0], row, &.{edit}, "`{s}` is a member of an open error set, which may gain fields: build it naming its field, `{s}({s}: ...)`", .{ shown, shown, f.name });
-    try CallCheck.synthArgs(self, args);
-    return true;
+    if (self.ctx.diagnostics.items.len > n) if (self.ctx.diagnostics.items[n].fix) |fix| {
+        @constCast(fix).resolved = true;
+    };
 }
 
 /// A bare member of an error set whose member has `fields`, at `pos`:
@@ -387,7 +389,7 @@ pub fn checkPayloadVariant(self: *Checker, call: Sexp, expected: TypeId) Error!v
         try CallCheck.synthArgs(self, args);
         return;
     };
-    if (sema.nominalDecl(self.ctx, expected)) |d| if (try openByPosition(self, d.symbol(), try self.ctx.arena.allocator().print(".{s}", .{name}), resolved.payload, args)) return;
+    if (sema.nominalDecl(self.ctx, expected)) |d| if (d.symbol().flags.open_set) try openByPosition(self, d.symbol(), try self.ctx.arena.allocator().print(".{s}", .{name}), resolved.payload, args);
     const owner = resolved.owner_name;
     if (resolved.payload.len == 0) {
         if (args.len > 0) try self.err(pos, "variant `{s}` of enum `{s}` takes no payload", .{ name, owner });

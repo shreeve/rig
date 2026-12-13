@@ -1382,7 +1382,7 @@ test "a short-form member where `error` or a union goes, and as a default", '''
     k: Both = .bad(at: 4)
     view(?k)
 
-fail "a short-form member with fields made without them", "13:9: variant `bad` carries a payload; construct it with `.bad(...)`", "14:9: variant `bad` carries a payload; construct it with `.bad(...)`", errors: 2
+fail "a short-form member with fields made without them", "13:9: `.bad` carries fields: build it naming them, `.bad(at: ...)`", "14:9: `.bad` carries fields: build it naming them, `.bad(at: ...)`", errors: 2
   error Oops
     bad(at: Int)
 
