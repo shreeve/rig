@@ -481,16 +481,16 @@ pub const rows = [_]Row{
     suggest("time.Duration.checked_times", .member, "std.time", "Duration", "checked_times", "; it is `mul(...)!`, which fails past the range"),
     // std.json
     suggest("json.new_doc", .member, "std.json", "", "new_doc", "; an empty Doc is `json.Doc()`, and `json.parse(?src)!` parses into a new one"),
-    suggest("json.error_name", .member, "std.json", "", "error_name", "; a `json.Error` names its reason and offset: `print(e)`, or `match e` with `.eof(at) => ...`"),
+    suggest("json.error_name", .member, "std.json", "", "error_name", "; a `json.Error` names its reason and where: `print(e)`, or `match e` with `.eof(:at) => ...`"),
     suggest("json.Doc.size", .member, "std.json", "Doc", "size", "; the number of tape entries is the field `doc.len`"),
     exact("json.Doc.get_int", .member, "std.json", "Doc", "get_int", "int", "; write `doc.int(i)`"),
     exact("json.Doc.get_str", .member, "std.json", "Doc", "get_str", "string", "; write `doc.string(i)`"),
     exact("json.Doc.get_bool", .member, "std.json", "Doc", "get_bool", "bool", "; write `doc.bool(i)`"),
     exact("json.Doc.get_float", .member, "std.json", "Doc", "get_float", "float", "; write `doc.float(i)`"),
     suggest("json.Doc.parse", .member, "std.json", "Doc", "parse", "; `json.parse(?src)!` makes a Doc, and `(!doc).load(?src)!` fills one again, each failing with a `json.Error`"),
-    suggest("json.Doc.error", .member, "std.json", "Doc", "error", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`"),
-    suggest("json.Doc.error_pos", .member, "std.json", "Doc", "error_pos", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, `json.Error.eof(at: 5)`"),
-    suggest("json.Error.bad", .member, "std.json", "Error", "bad", "; each reason is a member of its own with its offset: `.eof(at)`, `json.Error.unexpected(at: 3)`"),
+    suggest("json.Doc.error", .member, "std.json", "Doc", "error", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, line, and column, `json.Error.eof(at: 5, line: 1, column: 6)`"),
+    suggest("json.Doc.error_pos", .member, "std.json", "Doc", "error_pos", "; `json.parse` and `load` fail with a `json.Error` that carries the offset, line, and column, `json.Error.eof(at: 5, line: 1, column: 6)`"),
+    suggest("json.Error.bad", .member, "std.json", "Error", "bad", "; each reason is a member of its own with its offset, line, and column: `.eof(:at)`, `json.Error.unexpected(at: 3, line: 1, column: 4)`"),
     // std.text: functions that are methods of the text now
     suggest("text.compare", .member, "std.text", "", "compare", "; order two texts with `a.order(?b)`, which gives `.less`, `.equal`, or `.greater`"),
     suggest("text.contains", .member, "std.text", "", "contains", "; it is a method of the text, with no `use`: `s.contains(x)`"),
@@ -781,6 +781,17 @@ pub const rows = [_]Row{
     .{ .id = "utf8.push", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a String is text" },
     .{ .id = "utf8.extern", .kind = .suggestion, .site = .computed, .says = ", and text from C would be bytes no one checked: a String is made of bytes only by `String.from_utf8`" },
     .{ .id = "utf8.loop", .kind = .exact, .site = .computed, .shape = .edit, .says = "; walk its chars, `for c in {self}.chars()`, or its runes, `for r in {self}.runes()`; for its bytes, give it where a `[]U8` goes, or index it, `{self}[i]`" },
+
+    // 0.7: std's error sets are open, so a `match` on one ends with `_`
+    // and a member's field is bound by name; and a member is tested with
+    // `matches`, which never compares fields.
+    .{ .id = "match.open", .kind = .suggestion, .site = .computed, .says = "; add `_ =>` for the members it may gain" },
+    .{ .id = "match.open.pass", .kind = .exact, .site = .computed, .shape = .edit, .says = "; add `_ => pass`" },
+    .{ .id = "pattern.open_by_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; bind its field by name" },
+    .{ .id = "error.matches", .kind = .exact, .site = .computed, .shape = .edit, .says = "; test the member with `matches`" },
+    .{ .id = "error.open_by_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; build it naming its field" },
+    .{ .id = "error.fields", .kind = .suggestion, .site = .computed, .says = "; a member with fields is built naming each (0.7: std's errors carry them)" },
+    .{ .id = "error.moves", .kind = .suggestion, .site = .computed, .says = "; an error with fields owns them and moves (0.7): `<e` where nothing reads `e` after, `+e` where something does" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {

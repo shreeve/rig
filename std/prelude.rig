@@ -883,7 +883,7 @@ pub fun U8.ascii_lower(?@) -> U8
 
 # Why a parse failed: the text is not a number as written, or it is one
 # too large for its type.
-pub error ParseError
+pub open error ParseError
   invalid
   range
 

@@ -83,7 +83,7 @@ test "review-copies-2-q08e-error-value-of-other-errset", '''
   a = P(x: 1)
   b = P(x: 2)
   for k in 0..3
-    v = get(?a, k) catch |e| (?b if e == Bad.oops else ?a)
+    v = get(?a, k) catch |e| (?b if e matches Bad.oops else ?a)
     print(v.x)
 
 test "review-copies-2-q09a-coalesce-copyout-into-optional", "1"
@@ -1731,7 +1731,7 @@ test "review-errors-a1", '''
   !v.push(.full)
   !v.push(Disk.timeout)
   print(v, dflt(), dflt(e: .full))
-  print(r.e == .full, r.e != Disk.timeout)
+  print(r.e matches .full, not r.e matches Disk.timeout)
   <v
 
 test "review-errors-a2", '''
@@ -1868,7 +1868,7 @@ test "review-errors-b4", '''
     return Disk.full
 
   x = f() catch |e|
-    print(.full == e, Disk.full == e, Net.down == e, .down != e)
+    print(e matches .full, e matches Disk.full, e matches Net.down, not e matches .down)
     0
   print(x)
 
@@ -1905,7 +1905,7 @@ test "review-errors-b9", '''
     match e
       D.full => print("alias full")
       _ => print("other")
-    print(e == D.full)
+    print(e matches D.full)
     0
   print(x, D.full)
 
@@ -1935,7 +1935,7 @@ test "review-errors-m10", '''
     r: lib.R = .bad(.full)
     print(r, lib.mk(0))
     match lib.mk(0)
-      .bad(e) => print(e == .empty, e == lib.Disk.empty)
+      .bad(e) => print(e matches .empty, e matches lib.Disk.empty)
       .ok(v) => print(v)
 
   file "lib.rig"
@@ -1968,11 +1968,11 @@ test "review-errors-m2", '''
   sub main()
     r = lib.Rec()
     print(r, lib.dflt(), lib.dflt(e: .full), lib.dflt(e: lib.Disk.full))
-    print(lib.opt(0), r.e == .full, r.e == lib.Disk.full)
+    print(lib.opt(0), r.e matches .full, r.e matches lib.Disk.full)
     x = lib.fail(1) catch 5
     print(x)
     y = lib.fail(0) catch |e|
-      print(e, e == .full, e == lib.Disk.full, e == .timeout)
+      print(e, e matches .full, e matches lib.Disk.full, e matches .timeout)
       7
     print(y)
     match r.e
@@ -2039,7 +2039,7 @@ test "review-errors-m4", "hi"
 
   test "catch in test"
     x = util.f(0) catch |e|
-      print(e == .bad, e)
+      print(e matches .bad, e)
       0
     print(x)
 
@@ -2097,7 +2097,7 @@ test "review-errors-m6", '''
   sub main()
     print(lib.DEF, lib.DEF2, LOCAL)
     x = lib.fail(lib.DEF) catch |e|
-      print(e == lib.DEF, e == LOCAL, e == .full)
+      print(e == lib.DEF, e == LOCAL, e matches .full)
       0
     print(x)
     match LOCAL

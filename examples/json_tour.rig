@@ -38,7 +38,7 @@ sub main()
   again = json.Doc()
   !again.load(?bad) catch |e|
     match e
-      .eof(at) => print("cut short at byte", at)
+      .eof(:at) => print("cut short at byte", at)
       _ => print(e)
 
 # expect:

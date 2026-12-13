@@ -5541,7 +5541,7 @@ test "parse reads text"
 
 # Expecting an error: `catch` decides, and getting no error fails.
 test "parse rejects empty text"
-  _ = parse("") catch |e| return e == Parse.empty
+  _ = parse("") catch |e| return e matches Parse.empty
   false
 
 test "sum is wrong on purpose"
@@ -13804,16 +13804,16 @@ the set `f` declares ([Declared sets and fields](#declared-sets-and-fields)):
 `-> T!E` gives `err` the type `E`, and a `match` that names every
 member of `E` needs no `_`. A function declared `-> T!` may fail with
 any error, so `err` then has the type `error` ([Any error](#any-error)),
-and a `match` on it ends with a `_` arm. `err` is compared with
-error-set members (`err == E.name`), matched by them (`E.name =>`),
+and a `match` on it ends with a `_` arm. `err` is tested for a
+member (`err matches E.name`), matched by them (`E.name =>`),
 printed, and returned from a fallible function. It is the handler's own: `<err` or `return
 err` moves it on, and `+err` clones it. The handler may be a block.
 
 An error is its set's member: a failure with `Net.timeout` is not
-`Disk.timeout`, so `err == Disk.timeout` is false for it and a
+`Disk.timeout`, so `err matches Disk.timeout` is false for it and a
 `Disk.timeout =>` arm does not match it. A set of another module is
 named through the module: `io.IoError.eof`, also as a pattern. A bare
-`.name` compared or matched with `err` is the member of the one error
+`.name` tested or matched with `err` is the member of the one error
 set that may mean it: the module's own sets, private ones included, and
 the `pub` sets of the modules it reaches through its imports; another
 module's private set never counts. It is rejected when no such set has
@@ -13880,7 +13880,7 @@ fun describe(n: Int) -> ?String
 sub main()
   print(describe(1), describe(2), describe(3), describe(4))
   x = fetch(2) catch |err|
-    print(err, err == Net.timeout, err == Disk.timeout)
+    print(err, err matches Net.timeout, err matches Disk.timeout)
     0
   print(x)
 ```
@@ -13902,7 +13902,7 @@ fun fetch() -> Int!
   return Disk.timeout
 
 sub main()
-  n = fetch() catch |err| (1 if err == .timeout else 2)
+  n = fetch() catch |err| (1 if err matches .timeout else 2)
   print(n)
 ```
 
@@ -14027,9 +14027,11 @@ and `error` is inside none. No conversion runs at `!`; a union is how a
 function takes in several callees' sets. A function that fails with `A`
 is passed where a `?fun(...) -> T!L` goes when `L` holds `A`. An error
 of `A` goes where an `L` or `error` goes, and is viewed where a view of
-one goes: a member without fields as itself, a constant, and one with
-fields once a binding holds it as the union (`k: L = A.x(n: 1)`, then
-`?k`). Waiting for
+one goes: a member without fields as itself, a constant; an error a
+binding holds, of a set with fields, as itself where a view of `error`
+or of a union with fields goes; and a member with fields made there
+once a binding holds it as the union (`k: L = A.x(n: 1)`, then `?k`).
+Waiting for
 a task also fails with `task.Error`, so a task's set, and the set of an
 actor's method called through a handle, holds it (`time.sleep` and
 `task.check` declare `!task.Error`).
@@ -14044,14 +14046,38 @@ it, or passes it on (`return err`), and it drops when the handler ends.
 A `catch` that binds no name drops it before its handler runs. A
 pattern names a member with its set, `E.name(fields)`, or alone,
 `.name(fields)`, where one set the subject may be has it; `E.name`
-without parentheses, a pattern or `e == E.name`, tests the member and
-compares no fields. An error prints as `E.name(field: value, ...)`; a
+without parentheses, a pattern or `e matches E.name`, tests the member
+and compares no fields. `==` compares two errors, fields and all, and
+`e == E.name` is rejected, its fix `e matches E.name` (`!=`, `not e
+matches E.name`), since it read as a test of the member that compared
+fields. An error prints as `E.name(field: value, ...)`; a
 set named `Error` that a module other than the program's root declares
 has the module's name before it, `file.Error.not_found`. `main` or a
 `test` that fails with one shows it so. A task, a set's
 waits, `task.all`, `par`, `task.isolate`, `task.supervise`,
 `time.within`, and an actor's method hand a failure's fields to whoever
-waits.
+waits. The fields are kept apart from the result, made only as a
+function fails: a `T!E` is as large as a `T!` whose set has none, and
+the error a handler holds is two words, its member and where its fields
+are. So an error of a set with fields owns them, and moves, as `error`
+and a union with fields do, whatever its fields' types; `+e` clones it.
+
+A set declared `open error E` may gain members, and its members fields,
+in a later version without breaking the programs that use it, as
+std's sets do (`file.Error`, `json.Error`). A `match` on one, or on a
+union that joins one, ends with `_` (an arm `g: E =>` covers all of
+`E`), and a pattern binds an open member's fields by name only,
+`.not_found(:path)`, never by place, so a field added later breaks no
+pattern. A field added to an open set's member later has a default, and
+the member is built naming its fields, `file.Error.not_found(path:
+root)`, never by position, so building it breaks no program either: a
+defaulted field is left out, and a one-field member built by position,
+`file.Error.not_found(root)`, is fixed by naming the field. A member
+with fields written bare, `file.Error.not_found`, is rejected with the
+fields it needs named. A
+`match` whose value goes nowhere is fixed with `_ => pass`,
+which none of today's members reach; elsewhere the fix is a suggestion,
+since the writer chooses the value.
 
 ```rig
 error GlobError
@@ -14241,6 +14267,50 @@ sub main()
 
 ```error
 use of `err` after move
+```
+
+```rig
+open error Net
+  timeout
+  refused(address: String)
+
+fun connect(n: Int) -> Int!Net
+  return Net.timeout if n == 1
+  return Net.refused(address: String("x:80")) if n == 2
+  n
+
+sub main()
+  for n in [1, 2, 3]
+    v = connect(n) catch |e|
+      print(e matches .timeout)
+      match e
+        .refused(:address) => print("refused", address)
+        _ => pass
+      0
+    print(v)
+```
+
+```output
+true
+0
+false
+refused x:80
+0
+3
+```
+
+```rig reject
+open error Net
+  refused(address: String)
+
+fun why(e: Net) -> Int
+  match e
+    .refused(a) => a.len
+    _ => 0
+```
+
+```error
+`refused` is a member of an open error set, which may gain fields: bind its field by name, `.refused(address: a)`
 ```
 
 ### Generic sets
@@ -14822,7 +14892,7 @@ prelude, calls one:
 ```rig
 sub main()
   n = Int.parse("12x") catch |err|
-    print(err, err == ParseError.invalid)
+    print(err, err matches ParseError.invalid)
     0
   print(n + Int.parse("-30")!)
 ```

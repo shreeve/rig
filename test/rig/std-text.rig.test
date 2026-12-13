@@ -841,7 +841,8 @@ test "text parse", '''
       match e
         ParseError.invalid => -1
         ParseError.range => -2
-    over = Int.parse("1x") catch |e| (0 if e == ParseError.range else 1)
+        _ => -3
+    over = Int.parse("1x") catch |e| (0 if e matches ParseError.range else 1)
     print(n, over, Int.parse("  64\n".trim())!)
 
 test "parse_float rounds long and signed numbers near a tie exactly", '''
@@ -907,7 +908,7 @@ test "text radix", '''
 
   fun overflows(s: ?String, base: Int) -> Bool
     Int.parse(s, base: base) catch |err|
-      return err == ParseError.range
+      return err matches ParseError.range
     false
 
   print(Int.parse("ff", base: 16)!, Int.parse("-101", base: 2)!, Int.parse("zz", base: 36)!)
@@ -1303,7 +1304,7 @@ test "building a string from parts", "ab"
   String("a", "b")
 
 test "a parse of empty text fails, and the caller handles it", true
-  Bool.parse("") catch |e| (e == ParseError.invalid)
+  Bool.parse("") catch |e| (e matches ParseError.invalid)
 
 test "splitting on a space", '''
   a

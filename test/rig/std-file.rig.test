@@ -63,26 +63,28 @@ test "file reason is the system's text", '''
   Input/output error
   Unknown error
 '''
-  es = [file.Error.not_found, file.Error.already_exists, file.Error.denied, file.Error.not_permitted, file.Error.read_only, file.Error.not_directory, file.Error.is_directory, file.Error.not_empty, file.Error.link_loop, file.Error.name_too_long]
+  es = [file.Error.not_found(path: String()), file.Error.already_exists(path: String()), file.Error.denied(path: String()), file.Error.not_permitted(path: String()), file.Error.read_only(path: String()), file.Error.not_directory(path: String()), file.Error.is_directory(path: String()), file.Error.not_empty(path: String()), file.Error.link_loop(path: String()), file.Error.name_too_long(path: String())]
   for e in es
     print(file.reason(e))
   # The two whose words differ between macOS and glibc.
-  busy = file.reason(file.Error.busy)
+  b: file.Error = file.Error.busy(path: String())
+  busy = file.reason(b)
   print(busy == "Resource busy" or busy == "Device or resource busy")
-  cross = file.reason(file.Error.cross_device)
+  x: file.Error = file.Error.cross_device(path: String())
+  cross = file.reason(x)
   print(cross == "Cross-device link" or cross == "Invalid cross-device link")
-  rest = [file.Error.no_space, file.Error.invalid, file.Error.bad_descriptor, file.Error.broken_pipe, file.Error.io, file.Error.failed]
+  rest = [file.Error.no_space(path: String()), file.Error.invalid(path: String()), file.Error.bad_descriptor(path: String()), file.Error.broken_pipe(path: String()), file.Error.io(path: String()), file.Error.failed(path: String())]
   for e in rest
     print(file.reason(e))
 
 test "file errors are the system's", '''
-  file.Error.not_found No such file or directory
-  file.Error.already_exists File exists
-  file.Error.is_directory Is a directory
-  file.Error.not_empty Directory not empty
-  file.Error.not_directory Not a directory
-  file.Error.name_too_long File name too long
-  file.Error.invalid Invalid argument
+  file.Error.not_found(path: "no/such/dir/f") No such file or directory
+  file.Error.already_exists(path: "AGENTS.md") File exists
+  file.Error.is_directory(path: "examples") Is a directory
+  file.Error.not_empty(path: "examples") Directory not empty
+  file.Error.not_directory(path: "AGENTS.md/f") Not a directory
+  true File name too long
+  file.Error.invalid(path: "examples") Invalid argument
 '''
   sub show(e: ?error)
     match e
@@ -104,8 +106,9 @@ test "file errors are the system's", '''
     show(e)
     false
   create("AGENTS.md/f")
+  # The path is the call's, 300 bytes long.
   _ = file.open(long) catch |e|
-    show(e)
+    print(e matches file.Error.name_too_long, file.reason(e))
     none
   # A directory moved into itself.
   file.rename("examples", "examples/inside") catch |e| show(e)
@@ -167,7 +170,7 @@ test "file reads from many tasks", seeds: 20, "true 8"
       k -= 1 if dev.len != 0
       k -= 1 if file.read("no/such/file")! != none
       _ = file.read("examples") catch |e|
-        k -= 1 if e != file.Error.is_directory
+        k -= 1 if not e matches file.Error.is_directory
         none
     k
 
@@ -196,7 +199,7 @@ test "file reads from many tasks on the scheduler", "true 8"
       k -= 1 if dev.len != 0
       k -= 1 if file.read("no/such/file")! != none
       _ = file.read("examples") catch |e|
-        k -= 1 if e != file.Error.is_directory
+        k -= 1 if not e matches file.Error.is_directory
         none
     k
 
@@ -212,8 +215,8 @@ test "file reads from many tasks on the scheduler", "true 8"
   print(same, done)
 
 test "file unlink and rmdir refuse the other kind", '''
-  file.Error.not_directory
-  file.Error.not_directory
+  file.Error.not_directory(path: "AGENTS.md")
+  file.Error.not_directory(path: "AGENTS.md/x")
   false false false
 '''
   # rmdir(2) takes only a directory, and a file on the way is not one;
@@ -229,9 +232,9 @@ test "file unlink and rmdir refuse the other kind", '''
     false
   wrong = file.unlink("examples") catch |e|
     if target.os == .linux
-      e != file.Error.is_directory
+      not e matches file.Error.is_directory
     else
-      e != file.Error.not_permitted
+      not e matches file.Error.not_permitted
   print(wrong, file.unlink("no/such/f")!, file.rmdir("no/such/dir")!)
 
 test "file sync of a file open to read", "true"

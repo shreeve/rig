@@ -1090,6 +1090,7 @@ pub const Checker = struct {
             if (f.payload != null and f.payload.?.len > 0) try self.ctx.recordMemberCompares(f, compares);
             for (f.payload orelse &.{}) |p| {
                 if (self.isPoison(p.ty)) continue;
+                if (p.default) |d| try self.checkDefaultValue(d, p.ty, "field", p.name);
                 const shown = try self.tyName(p.ty);
                 if (p.ty == self.t().any_error_id or p.ty == self_ty) {
                     try self.err(p.decl_pos, "a member holding `{s}` contains itself: write `^{s}`", .{ shown, shown });
@@ -2537,6 +2538,12 @@ pub const Checker = struct {
         /// How many variants the scrutinee's type has, when it is an
         /// enum (`sema.enumVariantCount`), counted once for the match.
         variant_total: ?usize = null,
+        /// How many of the sets an error subject may be are declared
+        /// `open error`, and how many of those a set pattern (`g: E =>`)
+        /// covers whole: the arms cover every value only when each is,
+        /// since an open set may gain members.
+        open_sets: u32 = 0,
+        open_whole: u32 = 0,
         /// For a guarded arm, which covers nothing after it, what the
         /// arms before it cover: its patterns may not repeat that either,
         /// and what they cover is its own.

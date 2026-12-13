@@ -298,7 +298,7 @@ fix "json.Doc.error_pos", "print(d.len)"
   d = json.Doc()
   print(d.error_pos)
 
-fix "json.Error.bad", "print(json.Error.eof(at: 3))"
+fix "json.Error.bad", "print(json.Error.eof(at: 3, line: 1, column: 4))"
   print(json.Error.bad(at: 3))
 
 # std.text: functions that are methods of the text
@@ -1060,10 +1060,10 @@ fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
 # 0.7: std's error members renamed, each read as its new name, and
 # crypto's two error sets folded into `crypto.Error`.
 
-fix "text.ParseError.overflow", "if e == ParseError.range", prints: "range"
+fix "text.ParseError.overflow", "if e matches ParseError.range", prints: "range"
   # The set is the prelude's since 0.7 (`text.ParseError`'s row).
   _ = Int.parse("99999999999999999999") catch |e|
-    if e == ParseError.overflow
+    if e matches ParseError.overflow
       print("range")
     0
 
@@ -1073,10 +1073,10 @@ fix "file.Error.exists", ".already_exists => \"taken\"", prints: "taken"
       .exists => "taken"
       _ => "other"
 
-  print(why(file.Error.already_exists))
+  print(why(file.Error.already_exists(path: String("p"))))
 
-fix "net.Error.address", "print(net.Error.invalid)", prints: "net.Error.invalid"
-  print(net.Error.address)
+fix "net.Error.address", "print(net.Error.invalid(address: String(\"x\")))", prints: "net.Error.invalid(address: \"x\")"
+  print(net.Error.address(address: String("x")))
 
 fix "crypto.Forged", "fun f(e: crypto.Error) -> crypto.Error"
   fun f(e: crypto.Forged) -> crypto.Error
@@ -1438,3 +1438,67 @@ fix "utf8.extern", "extern fun abs(n: I32) -> I32"
   extern fun abs(n: I32) -> ?String
   sub main()
     print(1)
+
+# Open error sets (0.7): a `match` ends with `_`, an open member's fields
+# bind by name, and an error's member is tested with `matches`.
+
+fix "match.open", ".refused => 2\n_ => 0"
+  open error Net
+    timeout
+    refused
+
+  fun why(e: Net) -> Int
+    match e
+      .timeout => 1
+      .refused => 2
+
+  print(why(Net.timeout))
+
+fix "match.open.pass", ".timeout => print(\"t\")", resolved: false, prints: "t"
+  open error Net
+    timeout
+
+  e: Net = Net.timeout
+  match e
+    .timeout => print("t")
+
+fix "pattern.open_by_name", ".refused(address: a) => print(a)", resolved: false, prints: "x"
+  open error Net
+    refused(address: String)
+
+  e: Net = Net.refused(address: String("x"))
+  match e
+    .refused(a) => print(a)
+    _ => pass
+
+fix "error.matches", "print(e matches E.bad)", resolved: false, prints: "true"
+  error E
+    bad
+    worse
+
+  fun f() -> Int!E
+    return E.bad
+
+  _ = f() catch |e|
+    print(e == E.bad)
+    0
+
+# 0.7: an open set's member is built by name, and a std error carries
+# fields; an error of a set with fields moves.
+fix "error.open_by_name", "print(file.Error.not_found(path: String(\"p\")))", prints: "file.Error.not_found(path: \"p\")"
+  print(file.Error.not_found(String("p")))
+
+fix "error.fields", "return file.Error.not_found(path: +root) if root.len == 0", prints: "-1"
+  fun find(root: ?String) -> Int!file.Error
+    return file.Error.not_found if root.len == 0
+    1
+
+  print(find("") catch -1)
+
+fix "error.moves", "a = +e", prints: "json.Error.eof(at: 1, line: 1, column: 2) json.Error.eof(at: 1, line: 1, column: 2)"
+  use std.json
+
+  _ = json.parse("[") catch |e|
+    a = e
+    print(a, e)
+    json.Doc()

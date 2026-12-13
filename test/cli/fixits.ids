@@ -266,3 +266,10 @@ utf8.escape
 utf8.push
 utf8.loop
 utf8.extern
+match.open
+match.open.pass
+pattern.open_by_name
+error.matches
+error.open_by_name
+error.fields
+error.moves

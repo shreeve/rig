@@ -44,7 +44,7 @@ pub obj TimeZone: Eq + Hash + Print
   # data does not hold; nothing falls back to UTC. A string literal is
   # checked as Rig compiles, a name that is no zone is a compile error,
   # and the call takes no `!`: `TimeZone.named("America/Denver")`.
-  pub fun named(name: ?String) -> TimeZone!
+  pub fun named(name: ?String) -> TimeZone!Error
     if is_utc(name)
       return TimeZone.utc
     id = zone_find(name)
@@ -59,7 +59,7 @@ pub obj TimeZone: Eq + Hash + Print
   # `TimeZone.utc`. Fails with `Error.invalid` for two signs and
   # `Error.range` beyond ±25:59; with constant arguments it is
   # checked as Rig compiles and takes no `!`.
-  pub fun fixed(hours: Int = 0, minutes: Int = 0) -> TimeZone!
+  pub fun fixed(hours: Int = 0, minutes: Int = 0) -> TimeZone!Error
     if (hours < 0 and minutes > 0) or (hours > 0 and minutes < 0)
       return Error.invalid
     if hours < -25 or hours > 25 or minutes < -MAX_FIXED_MINUTES or minutes > MAX_FIXED_MINUTES
@@ -76,7 +76,7 @@ pub obj TimeZone: Eq + Hash + Print
   # or beyond ±25:59 fails with `Error.invalid`, and a name the
   # data does not hold, `UTC+5` among them, with
   # `Error.unknown_zone`.
-  pub fun parse(text: ?String) -> TimeZone!
+  pub fun parse(text: ?String) -> TimeZone!Error
     if text == "Z" or text == "z"
       return TimeZone.utc
     if text.len > 0 and (text[0] == '+' or text[0] == '-')
@@ -144,7 +144,7 @@ pub obj TimeZone: Eq + Hash + Print
 # images, and on Windows, `TZ` names the zone. It reads the environment
 # and the file system, so it allocates and may wait, and fails as a
 # waiting point does (`task.Error`).
-pub fun local() -> TimeZone!
+pub fun local() -> TimeZone!Failure
   if os.env("TZ") as tz
     return tz_zone(tz)!
   if link_chain("/etc/localtime")! as target
@@ -156,11 +156,15 @@ pub fun local() -> TimeZone!
       return TimeZone.named(name)!
   return Error.no_system_zone
 
+# How `local()` fails: a member of `Error`, or as a waiting point, since
+# it reads the file system, a `task.Error`.
+pub error Failure = Error | task.Error
+
 # ---- local's readers ------------------------------------------------------
 
 # The zone a set `TZ` names: `TimeZone.utc` for empty text, a path or a name
 # after `:`, else a path, a name, or a rule with no daylight saving.
-fun tz_zone(tz: ?String) -> TimeZone!
+fun tz_zone(tz: ?String) -> TimeZone!Failure
   if tz.len == 0
     return TimeZone.utc
   if tz[0] == ':'
@@ -177,7 +181,7 @@ fun tz_zone(tz: ?String) -> TimeZone!
 # The zone a name or a path names: a path cut to what follows
 # `zoneinfo/`, an absolute path with none read as a link and what it
 # names cut so, and any other text a name.
-fun path_zone(p: ?String) -> TimeZone!
+fun path_zone(p: ?String) -> TimeZone!Failure
   if after_zoneinfo(p) as cut
     return TimeZone.named(cut)!
   if p.len > 0 and p[0] == '/'
@@ -193,7 +197,7 @@ MAX_LINKS = 8
 # relative one from its link's directory, until a path with
 # `zoneinfo/` in it, or one that is not a link; `none` when `path` is not
 # a link, and after `MAX_LINKS` links, which a cycle reaches.
-fun link_chain(path: ?String) -> String?!
+fun link_chain(path: ?String) -> String?!Failure
   at = String(path)
   for _ in 0..MAX_LINKS
     target = link_target(?at)! ?? return none
@@ -231,7 +235,7 @@ fun after_zoneinfo(p: ?String) -> (?String)?
 # What the link at `path` names; `none` when nothing is there, it is not
 # a link, or the system refuses (`std.file`'s `file.Error`). A stop of the
 # task fails.
-fun link_target(path: ?String) -> String?!
+fun link_target(path: ?String) -> String?!Failure
   file.read_link(path) catch |e|
     match e
       s: task.Error => return s
@@ -239,7 +243,7 @@ fun link_target(path: ?String) -> String?!
 
 # The file at `path`; `none` when nothing is there or it cannot be read.
 # A stop of the task fails.
-fun file_text(path: ?String) -> String?!
+fun file_text(path: ?String) -> String?!Failure
   file.read(path) catch |e|
     match e
       s: task.Error => return s
@@ -313,7 +317,7 @@ fun is_utc(s: ?String) -> Bool
 
 # The fixed zone of an offset written `+05:30`, `+0530`, or `+05`, within
 # ±25:59; `Error.invalid` for any other text.
-fun offset_zone(s: ?String) -> TimeZone!
+fun offset_zone(s: ?String) -> TimeZone!Error
   sign = -1 if s[0] == '-' else 1
   hours = two_digits(s, 1)!
   minutes = 0

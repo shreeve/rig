@@ -383,7 +383,7 @@ sub main()
     match e
       .missing(line) => print("  line", line, "has no `=`")
       .not_a_number(:line, :found) => print("  line", line, "has", found)
-  print(bad[0] == Config.missing)
+  print(bad[0] matches Config.missing)
 ```
 
 ```output

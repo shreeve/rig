@@ -161,13 +161,12 @@ pub const errors_filename = "__rig_errors.zig";
 pub const GlueModule = struct { facts: Facts, path: []const u8 };
 
 /// `__rig_errors.zig`: one `Glue` for the whole program, which every
-/// error with fields is read through (`rig.error_glue`): the size and
-/// alignment of the largest member's fields, and drop, clone, `==`, and
-/// print of member `code`'s fields, each a switch on the code. The root
-/// module names it in its `Config` (`error_glue`).
+/// error with fields is read through (`rig.error_glue`): drop, clone,
+/// `==`, and print of member `code`'s fields, each a switch on the code.
+/// The root module names it in its `Config` (`error_glue`).
 pub fn writeErrorGlue(a: std.mem.Allocator, w: *Writer, mods: []const GlueModule, runtime_path: []const u8) !void {
     try w.print("const std = @import(\"std\");\nconst rig = @import(\"{s}\");\n", .{runtime_path});
-    const Member = struct { module: usize, set: []const u8, name: []const u8, facts: Facts, compares: facts.MemberCompares };
+    const Member = struct { module: usize, set: []const u8, name: []const u8, facts: Facts, compares: facts.MemberCompares, text: bool };
     var members: std.ArrayList(Member) = .empty;
     for (mods, 0..) |m, i| {
         var used = false;
@@ -175,22 +174,19 @@ pub fn writeErrorGlue(a: std.mem.Allocator, w: *Writer, mods: []const GlueModule
             if (!sym.flags.error_set or sym.error_parts != null) continue;
             for (sym.fields orelse &.{}) |f| {
                 if (!f.is_variant or f.payload == null or f.payload.?.len == 0) continue;
-                try members.append(a, .{ .module = i, .set = sym.name, .name = f.name, .facts = m.facts, .compares = m.facts.layout(.memberCompares, f) });
+                // A member whose one field is a String: the runtime may
+                // fail with it, given the text (`rig.failText`).
+                const text = f.payload.?.len == 1 and f.payload.?[0].ty == m.facts.types.string_id;
+                try members.append(a, .{ .module = i, .set = sym.name, .name = f.name, .facts = m.facts, .compares = m.facts.layout(.memberCompares, f), .text = text });
                 used = true;
             }
         }
         if (used) try w.print("const m{d} = @import(\"{s}\");\n", .{ i, m.path });
     }
     try w.writeAll("\npub const Glue = struct {\n    const Ops = " ++ rt(.ErrorGlueOps) ++ ";\n");
-    // The size and alignment of the largest member's fields.
-    for ([2][]const u8{ "size", "alignment" }) |what| {
-        try w.print("    pub const {s}: usize = @max(1", .{what});
-        for (members.items) |m| try w.print(", @{s}(m{d}.{f})", .{ if (what[0] == 's') "sizeOf" else "alignOf", m.module, ident(try std.fmt.allocPrint(a, "{s}__{s}", .{ m.set, m.name })) });
-        try w.writeAll(");\n");
-    }
     // `eql` and `hash` list only the members whose fields compare and
     // hash; the checkers let no other reach them.
-    const Needs = enum { all, eq, hash };
+    const Needs = enum { all, eq, hash, text };
     // (`marks` keeps a parameter no listed member reads from being unused.)
     const ops = [_]struct { head: []const u8, call: []const u8, other: []const u8, needs: Needs = .all, marks: []const u8 = "" }{
         .{ .head = "drop(code: anyerror, data: *" ++ rt(.ErrData) ++ ") void", .call = "drop(data)", .other = "{}" },
@@ -198,6 +194,7 @@ pub fn writeErrorGlue(a: std.mem.Allocator, w: *Writer, mods: []const GlueModule
         .{ .head = "eql(code: anyerror, a: *const " ++ rt(.ErrData) ++ ", b: *const " ++ rt(.ErrData) ++ ") bool", .call = "eqlFields(a, b)", .other = "true", .needs = .eq, .marks = "_ = &a;\n        _ = &b;\n        " },
         .{ .head = "hash(code: anyerror, data: *const " ++ rt(.ErrData) ++ ") u64", .call = "hash(data)", .other = "0", .needs = .hash, .marks = "_ = &data;\n        " },
         .{ .head = "print(code: anyerror, data: *const " ++ rt(.ErrData) ++ ", w: *std.Io.Writer) std.Io.Writer.Error!void", .call = "print(" ++ rt(.errorShown) ++ "(code), data, w)", .other = "w.writeAll(" ++ rt(.errorShown) ++ "(code))" },
+        .{ .head = "context(code: anyerror, data: *" ++ rt(.ErrData) ++ ", text: []const u8) void", .call = "context(data, text)", .other = "{}", .needs = .text, .marks = "_ = &data;\n        _ = &text;\n        " },
     };
     for (ops) |op| {
         try w.print("    pub fn {s} {{\n        {s}switch (code) {{\n", .{ op.head, op.marks });
@@ -206,6 +203,7 @@ pub fn writeErrorGlue(a: std.mem.Allocator, w: *Writer, mods: []const GlueModule
                 .all => {},
                 .eq => if (!m.compares.eq) continue,
                 .hash => if (!m.compares.hash) continue,
+                .text => if (!m.text) continue,
             }
             try w.writeAll("            error.");
             try writeErrorName(w, m.facts, m.set, m.name);
@@ -922,7 +920,13 @@ pub const Emitter = struct {
                 try self.w.writeAll(") ");
                 try self.emitTypeTy(f.returns);
                 try self.w.writeAll(" {\n");
-                if (out) try self.w.writeAll("    _ = __out;\n");
+                if (out) {
+                    // A Zig function that takes the slot last fills it
+                    // (`rig.failText`).
+                    try self.w.print("    if (comptime " ++ rt(.shimTakesSlot) ++ "({s}.{f}, {d})) return {s}.{f}(", .{ shim, exactIdent(self.srcText(name)), f.params.len, shim, exactIdent(self.srcText(name)) });
+                    for (0..f.params.len) |i| try self.w.print("__rig_a{d}, ", .{i});
+                    try self.w.writeAll("__out);\n");
+                }
                 try self.w.print("    return {s}.{f}(", .{ shim, exactIdent(self.srcText(name)) });
                 for (0..f.params.len) |i| try self.w.print("{s}__rig_a{d}", .{ if (i > 0) ", " else "", i });
                 try self.w.writeAll(");\n}\n");
@@ -1168,6 +1172,10 @@ pub const Emitter = struct {
             for (payload) |p| {
                 try self.w.print("    {f}: ", .{ident(p.name)});
                 try self.emitTypeTy(p.ty);
+                if (p.default) |d| {
+                    try self.w.writeAll(" = ");
+                    try self.emitDefault(self.facts, d, p.ty, true);
+                }
                 try self.w.writeAll(",\n");
             }
             try self.w.writeAll("};\n");
@@ -4719,6 +4727,13 @@ pub const Emitter = struct {
         const place = info.reread;
         const subject = info.subject;
         try self.w.writeAll("switch (");
+        // An open set's `_` arm matches none of the members it has
+        // today, which Zig rejects as an unreachable `else`: the switch
+        // is on any error.
+        const open_default = info.error_set and info.ty != null and self.facts.layout(.isOpenErrorSet, self.peelViews(info.ty.?)) and for (ir.Match.arms(sexp)) |arm| {
+            if (try self.catchesAll(arm)) break true;
+        } else false;
+        if (open_default) try self.w.writeAll("@as(anyerror, ");
         // A plain enum holds a named tag in safe code, which the switch
         // states rather than tests (`rig.namedTag`); inside `raw`, Zig
         // tests it.
@@ -4781,6 +4796,7 @@ pub const Emitter = struct {
             if (by_ptr and h.label.len > 0 and info.boxed) try self.writeMatchReach(self.typeOf(subject).?);
         }
         if (named_tag) try self.w.writeAll(")");
+        if (open_default) try self.w.writeAll(")");
         try self.w.writeAll(") ");
         try self.openBrace();
 
@@ -4875,9 +4891,9 @@ pub const Emitter = struct {
                             const saved_w = self.w;
                             self.w = &buf.writer;
                             defer self.w = saved_w;
-                            try self.w.print("const {s} = {s}.fieldsAs(", .{ payload, place });
+                            try self.w.print("const {s} = {s}.takeFields(", .{ payload, place });
                             try self.emitMemberFieldsTy(arm_info.ty.?, vname);
-                            try self.w.writeAll(").*;");
+                            try self.w.writeAll(");");
                         }
                         prelude.head = buf.written();
                     } else if (fields.len > 0) {
@@ -5584,8 +5600,17 @@ pub const Emitter = struct {
                 const vname = self.srcText(rig.variantPatternName(pattern));
                 const enum_ty = if (info.error_set) self.typeOf(pattern) orelse info.ty.? else info.ty.?;
                 const fields = self.variantPayload(enum_ty, vname) orelse &.{};
-                const payload = if (self.matchesErrorValue(info)) try self.fmt("{s}.*", .{try self.errorFieldsText(pattern, info, whole)}) else try self.fmt("{s}.{f}", .{ whole, ident(vname) });
+                const err_value = self.matchesErrorValue(info);
+                // An error's fields are taken out of their block first.
+                const taken_fields = if (err_value and fields.len > 0) try self.fmt("__rig_fields_{d}", .{self.nextId()}) else "";
+                const payload = if (taken_fields.len > 0) taken_fields else if (err_value) try self.fmt("{s}.*", .{try self.errorFieldsText(pattern, info, whole)}) else try self.fmt("{s}.{f}", .{ whole, ident(vname) });
                 prelude = try self.consumedPayload(pattern, fields, payload, body);
+                if (taken_fields.len > 0) {
+                    const fields_text = try self.errorFieldsText(pattern, info, whole);
+                    const ty_text = fields_text[whole.len + ".fieldsAs(".len .. fields_text.len - 1];
+                    prelude.head = try self.fmt("{s} const {s} = {s}.takeFields({s});", .{ head, taken_fields, whole, ty_text });
+                    return prelude;
+                }
             } else if (pattern.isKind(.set_pattern) and self.matchesErrorValue(info) and self.isErrorValueTy(self.peelViews(self.typeOf(pattern) orelse info.ty.?))) {
                 // `g: E =>` of an error that carries fields: the arm owns
                 // the error itself as `g`.
@@ -9489,7 +9514,13 @@ pub const Emitter = struct {
     fn emitCall(self: *Emitter, sexp: Sexp) Error!void {
         const c = try self.callRecord(sexp);
         if (!c.wrap.const_maker) return self.emitCallHeld(sexp, c);
+        // A maker that declares a set without fields takes no slot.
         const id = self.nextId();
+        if (!self.failsWithFieldsCall(sexp)) {
+            try self.w.writeAll("(");
+            try self.emitCallHeld(sexp, c);
+            return self.w.print(" catch |__rig_maker_{d}| " ++ rt(.makerPanic) ++ "(__rig_maker_{d}))", .{ id, id });
+        }
         const name = try self.fmt("__rig_fail_{d}", .{id});
         const label = try self.fmt("__rig_fb_{d}", .{id});
         const saved = self.fail_slot;
@@ -9860,12 +9891,12 @@ pub const Emitter = struct {
                 return self.w.writeAll(")");
             },
             // `http.serve(<listener, f)`, `io.copy(!from, !to)`: the
-            // runtime's own calls, which take no slot.
+            // runtime's own calls, which fill the slot as they fail.
             .http_serve, .io_copy => {
-                _ = self.takeFailSlot(sexp);
+                const out = self.slotOf(sexp);
                 try self.w.writeAll(if (kind == .http_serve) rt(.httpServe) ++ "(" else rt(.net) ++ ".copy(");
                 try self.emitArgs(sexp);
-                return self.w.writeAll(")");
+                return self.w.print(", {s})", .{out});
             },
             // `xs.reduce(start, f)`: `rig.reduceInto(elems, start, f, slot)`.
             .reduce => {
@@ -10312,6 +10343,9 @@ pub const Emitter = struct {
     fn failsWithFieldsCall(self: *Emitter, value: Sexp) bool {
         if (!value.isKind(.call)) return false;
         if (self.failsWithFields(self.typeOf(value))) return true;
+        // A maker's call checked as Rig compiles has its callee's `T!`
+        // unwrapped: that `T!` says.
+        if (self.facts.node(.constMakerReturns, value)) |r| return self.failsWithFields(r);
         // A function generic over its set takes the slot whatever set the
         // call binds, as a callable view of a fallible function does
         // (`emitCallableTy`).

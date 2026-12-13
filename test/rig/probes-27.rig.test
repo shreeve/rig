@@ -694,7 +694,7 @@ test "review-sc3-c1", '''
 
   sub s(k: Int)!
     r = Res(id: 50 + k)
-    n = p(k) catch |e| return E.worse if e == E.bad else e
+    n = p(k) catch |e| return E.worse if e matches E.bad else e
     print("s", n, r.id)
 
   print(q(2) catch -9, q(0) catch -9)
@@ -1126,7 +1126,7 @@ test "review-sc3-j6", '''
   got = first_bad(?ys)
   print("got", got)
   v = loop
-    q = mk(3) catch |e| break (1 if e == E.bad else 2)
+    q = mk(3) catch |e| break (1 if e matches E.bad else 2)
     print(q.id)
   print("v", v)
 

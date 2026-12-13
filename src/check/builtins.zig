@@ -96,7 +96,22 @@ pub fn errorChoices(self: *Checker, sets: []const TypeId, name: []const u8, memb
             if (i > 0) try out.appendSlice(a, ", ");
         } else if (i > 0) try out.print(a, "{s} {s} ", .{ if (sets.len > 2) "," else "", conj });
         const sp = try setSpelling(self, set);
-        if (members) try out.print(a, "`{s}.{s}`", .{ sp.text, name }) else try out.print(a, "`{s}`", .{sp.text});
+        if (members) {
+            // A member with fields is built naming them, those with no
+            // default (`reportBareMember`), as the written form says.
+            try out.print(a, "`{s}.{s}", .{ sp.text, name });
+            if (try sema.lookupVariant(self.ctx, set, name)) |v| if (v.payload.len > 0) {
+                try out.appendSlice(a, "(");
+                var n: usize = 0;
+                for (v.payload) |f| {
+                    if (f.is_method or f.is_variant or f.default != null) continue;
+                    try out.print(a, "{s}{s}: ...", .{ if (n > 0) ", " else "", f.name });
+                    n += 1;
+                }
+                try out.appendSlice(a, ")");
+            };
+            try out.appendSlice(a, "`");
+        } else try out.print(a, "`{s}`", .{sp.text});
         if (members) if (sp.import) |m| try out.print(a, " (import `{s}` to name it)", .{m});
     }
     return out.items;
@@ -223,6 +238,8 @@ pub fn checkSetPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *C
             try fresh.append(self.ctx.arena.allocator(), .{ .set = leaf_ty, .name = f.name });
         }
     }
+    // An open set is covered whole by its set pattern alone.
+    cov.open_whole += try sema.openSetCount(self.ctx, set, self.ctx.arena.allocator());
     if (fresh.items.len == 0) try self.errAt(pattern, "this arm never runs: the arms before it cover every member of `{s}`", .{try self.tyName(set)});
     try self.ctx.record(.set_pattern_members, pattern, fresh.items);
 }
@@ -329,12 +346,45 @@ pub fn constPatternValue(self: *Checker, pattern: Sexp, ty: TypeId, subject: Typ
     return null;
 }
 
+/// `member(value)`, built of `sym`'s member with `fields`: a member of
+/// an `open` error set built by position is rejected, reported here
+/// with its exact fix, the field named, and checked on as that: an open
+/// set's member may gain fields, each with a default, so it is built by
+/// name, as it is bound (`pattern.open_by_name`).
+pub fn openByPosition(self: *Checker, sym: sema.Symbol, shown: []const u8, fields: []const sema.Field, args: []const Sexp) Error!void {
+    if (!sym.flags.open_set or !sym.flags.error_set or args.len != 1 or args[0].isKind(.kwarg)) return;
+    const f = CallCheck.soleField(fields) orelse return;
+    const row = comptime fixits.byId("error.open_by_name");
+    const at = self.startOf(args[0]);
+    const edit: diag.Edit = .{ .start = at, .end = at, .text = try self.ctx.arena.allocator().print("{s}: ", .{f.name}) };
+    const n = self.ctx.diagnostics.items.len;
+    try self.ctx.errAtEdits(args[0], row, &.{edit}, "`{s}` is a member of an open error set, which may gain fields: build it naming its field, `{s}({s}: ...)`", .{ shown, shown, f.name });
+    if (self.ctx.diagnostics.items.len > n) if (self.ctx.diagnostics.items[n].fix) |fix| {
+        @constCast(fix).resolved = true;
+    };
+}
+
+/// A bare member of an error set whose member has `fields`, at `pos`:
+/// rejected, with a suggestion that names the fields it needs (those
+/// with no default), `file.Error.not_found(path: ...)`.
+pub fn reportBareMember(self: *Checker, shown: []const u8, fields: []const sema.Field, pos: u32) Error!void {
+    const a = self.ctx.arena.allocator();
+    var need: std.ArrayList(u8) = .empty;
+    for (fields) |f| {
+        if (f.is_method or f.is_variant or f.default != null) continue;
+        try need.print(a, "{s}{s}: ...", .{ if (need.items.len > 0) ", " else "", f.name });
+    }
+    const row = comptime fixits.byId("error.fields");
+    try self.ctx.errFix(pos, row, "`{s}` carries fields: build it naming them, `{s}({s})`{s}", .{ shown, shown, need.items, row.says });
+}
+
 pub fn checkEnumLit(self: *Checker, name_node: Sexp, expected: TypeId) Error!void {
     const name = self.text(name_node);
     const pos = srcPos(name_node, 0);
     if (self.isPoison(expected)) return;
     if (try sema.lookupVariant(self.ctx, expected, name)) |v| {
         if (v.payload.len > 0) {
+            if (sema.nominalDecl(self.ctx, expected)) |d| if (d.symbol().flags.error_set) return reportBareMember(self, try self.ctx.arena.allocator().print(".{s}", .{name}), v.payload, pos);
             try self.err(pos, "variant `{s}` carries a payload; construct it with `.{s}(...)`", .{ name, name });
         }
         return;
@@ -354,6 +404,7 @@ pub fn checkPayloadVariant(self: *Checker, call: Sexp, expected: TypeId) Error!v
         try CallCheck.synthArgs(self, args);
         return;
     };
+    if (sema.nominalDecl(self.ctx, expected)) |d| if (d.symbol().flags.open_set) try openByPosition(self, d.symbol(), try self.ctx.arena.allocator().print(".{s}", .{name}), resolved.payload, args);
     const owner = resolved.owner_name;
     if (resolved.payload.len == 0) {
         if (args.len > 0) try self.err(pos, "variant `{s}` of enum `{s}` takes no payload", .{ name, owner });

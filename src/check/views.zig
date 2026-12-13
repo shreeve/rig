@@ -1445,7 +1445,7 @@ pub fn crossModuleCall(self: *Checker, module_sym: SymbolId, name: []const u8, p
             // whose form has an error of its own asks for no `!` besides.
             if (sema.duration.isMaker(found.ctx, name) and self.ctx.diagnostics.items.len > mark) return self.t().invalid_id;
             if (sema.duration.isMaker(found.ctx, name)) if (self.expect.current_call) |call| if (!StdFormCheck.formFolds(self, call, args) and ir.Call.task(call) == .nil) {
-                try self.ctx.record(.const_makers, call, {});
+                try self.ctx.record(.const_makers, call, f.returns);
                 return switch (self.ctx.types.get(f.returns)) {
                     .fallible => |fl| fl.ok,
                     else => f.returns,
@@ -1966,6 +1966,10 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     // A slice argument is viewed the way its name is: `total(w[1..3])`
     // is `total(?w[1..3])`, whose slice `synthSlice` made, so the
     // view goes where its own type does.
+    // An error with fields made here is bound before it is viewed as
+    // `error` or a union, so no view outlives it (`unionViewed`); one a
+    // place holds is viewed where it is.
+    if (kind == .read and actual == from and sema.errorValueViewed(self.ctx, from, expected) and hands(self, e).kind != .place) return false;
     const sliced = CallCheck.slicedArg(self, e);
     var made = (if (sliced) CompatCheck.sliceArgView(self.ctx, actual, expected) else sema.viewAs(self.ctx, from, kind, expected)) orelse
         return sliced and try sliceArgRejected(self, e, actual, expected);

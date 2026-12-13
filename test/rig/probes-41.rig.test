@@ -733,7 +733,7 @@ test "viewvalue-b1", '''
   fun go(a: ?P, n: Int) -> Int
     q = pick(a, n) catch |e|
       print("handler", e)
-      return -1 if e == Bad.worse
+      return -1 if e matches Bad.worse
       P(x: 50)
     q.x
 

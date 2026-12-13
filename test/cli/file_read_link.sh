@@ -29,8 +29,8 @@ expect_eq "$out" "rel d/file
 dangling nowhere
 chain abs
 missing none
-d/file file.Error.invalid
-d file.Error.invalid
+d/file file.Error.invalid(path: \"d/file\")
+d file.Error.invalid(path: \"d\")
 d/file/x none" "read_link"
 
 cat >abs.rig <<'EOF2'

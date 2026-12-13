@@ -56,7 +56,7 @@ sub main()
   print(price.checked(250, 5000)!)
 
 test "an error crosses units"
-  _ = price.checked(250, -1) catch |e| return e == price.Price.negative
+  _ = price.checked(250, -1) catch |e| return e matches price.Price.negative
   false
 
 test "text crosses units"

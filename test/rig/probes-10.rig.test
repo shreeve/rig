@@ -1071575,7 +1071575,7 @@ test "purity-designer-y05 err identity", "2"
   fun f() -> Int!
     return A.timeout
 
-  x = f() catch |e| (1 if e == B.timeout else 2)
+  x = f() catch |e| (1 if e matches B.timeout else 2)
   print(x)
 
 test "purity-newbie-bank", '''

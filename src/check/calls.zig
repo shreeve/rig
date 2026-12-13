@@ -921,6 +921,10 @@ pub fn typeMember(self: *Checker, e: Sexp, nt: Checker.NamedType, field: []const
             return self.t().invalid_id;
         }
         if (m.payload != null and m.payload.?.len > 0 and !(nt.sym.flags.error_set and self.expect.member_pattern != .nil and pos == self.startOf(ir.Member.name(self.expect.member_pattern)))) {
+            if (nt.sym.flags.error_set) {
+                try BuiltinCheck.reportBareMember(self, try self.ctx.arena.allocator().print("{s}.{s}", .{ try self.tyName(try namedTypeValue(self, nt)), field }), m.payload.?, pos);
+                return self.t().invalid_id;
+            }
             try self.err(pos, "variant `{s}.{s}` carries a payload; construct it with `{s}.{s}(...)`", .{ tname, field, tname, field });
             return self.t().invalid_id;
         }
@@ -3131,7 +3135,7 @@ pub fn constMakerCall(self: *Checker, home: *const SemContext, maker: sema.Const
     }
     const i = sema.makerFault(maker, values[0..parts.len]) orelse {
         if (ir.Call.task(call) != .nil) return returns;
-        try self.ctx.record(.const_makers, call, {});
+        try self.ctx.record(.const_makers, call, returns);
         return ok;
     };
     const a = self.ctx.arena.allocator();
@@ -3187,7 +3191,7 @@ pub fn zoneNamedCall(self: *Checker, home: *const SemContext, call: Sexp, args: 
     };
     if (sema.zoneNamed(home.zone_names, name)) {
         if (ir.Call.task(call) != .nil) return returns;
-        try self.ctx.record(.const_makers, call, {});
+        try self.ctx.record(.const_makers, call, returns);
         return ok;
     }
     const shown = std.mem.trimEnd(u8, try ViewCheck.plainText(self, call), "& ");
@@ -3230,7 +3234,7 @@ pub fn formatCall(self: *Checker, ft: sema.FormatType, args: []const Sexp, retur
     };
     const fault = sema.formatFault(ft, fmt_text) orelse {
         if (ir.Call.task(call) != .nil) return returns;
-        try self.ctx.record(.const_makers, call, {});
+        try self.ctx.record(.const_makers, call, returns);
         return ok;
     };
     const a = self.ctx.arena.allocator();

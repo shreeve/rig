@@ -78,7 +78,7 @@ fail "a value known only as the program runs still needs the !", "3:7: fallible 
   make = datetime.Date.new
   print(make(2026, 1, 31))
 
-code "a constant maker's call is unwrapped where it is made", "__rig_m2_std_datetime.Date.new(2026, 1, 31, rig.failSlot(&__rig_fail_1))) catch |__rig_fail_1_e| rig.makerPanic(__rig_fail_1_e)"
+code "a constant maker's call is unwrapped where it is made", "__rig_m2_std_datetime.Date.new(2026, 1, 31)) catch |__rig_maker_1| rig.makerPanic(__rig_maker_1)"
   print(datetime.Date.new(2026, 1, 31))
 
 test "each date either side of a boundary: made by a constant call", '''
@@ -153,8 +153,9 @@ test "a constant maker beside a binding the program names e", "2026-01-31 1 2026
   e = 1
   print(datetime.Date.new(2026, 1, 31), e, datetime.DateTime.new(2026, 1, 31, hour: 8))
 
-test "a task of a constant maker's call holds what it declares", "2026-01-31"
-  # The rule is the call's: a task of it waits for a `Date!`.
+fail "a task of a constant maker's call holds what it declares", "`new` fails with `datetime.Error`, and waiting for it also fails with `task.Error`"
+  # The rule is the call's: `new` declares `Date!datetime.Error`, which
+  # holds no `task.Error`.
   t = datetime.Date.new(2026, 1, 31)&
   print(>t!)
 

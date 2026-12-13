@@ -185,7 +185,7 @@ pub const Facts = struct {
         "altsBind",        "payloadTests",      "copiesHeader",   "stringCall",
         "stringNumOf",     "isPrintCall",       "isNoneLeaf",     "isTypeCallee",
         "moduleMemberSym", "selfOf",            "selfWrites",     "lambdaYields",
-        "matchedType",
+        "matchedType",     "constMakerReturns",
     };
 
     /// How a type or a symbol is spelled and held in Zig: one answer per
@@ -211,7 +211,7 @@ pub const Facts = struct {
         "viewHeldAsPointer", "viewByValue",      "viewsStringBytes",        "genericReadView",
         "namedNoneOf",       "wordBitsOfSym",    "optionalRouted",          "isCompoundSym",
         "cloneable",         "enumVariantCount", "typeHasDropGlue",         "cellObjectSym",
-        "slicePatternElem",
+        "slicePatternElem",  "isOpenErrorSet",
     };
 
     fn listed(comptime list: []const []const u8, comptime name: []const u8) void {

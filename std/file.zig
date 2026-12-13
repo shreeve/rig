@@ -100,7 +100,7 @@ fn absent(err: anyerror) Error!void {
 /// else, a device, a FIFO elsewhere, or a failure to report, on the pool
 /// from the path (`readHere`), a FIFO among them read as `fifoBytes`
 /// reads.
-pub fn read(path: []const u8) Error!?rig.String {
+fn read_impl(path: []const u8) Error!?rig.String {
     return switch (try readInline(path)) {
         .got => |s| s,
         .fifo => |fd| pool(?rig.String, readFifo, .{Fd{ .fd = fd }}),
@@ -282,7 +282,7 @@ fn readRest(fd: i32, s: *rig.String) (Error || error{WouldBlock})!void {
 /// Write `data` as the whole file at `path`, creating it or emptying it
 /// first, or at its end (`at_end`), and making each missing directory
 /// on the way to it when `parents`.
-pub fn write_file(path: []const u8, data: []const u8, at_end: bool, parents: bool) Error!void {
+fn write_file_impl(path: []const u8, data: []const u8, at_end: bool, parents: bool) Error!void {
     return pool(void, writeHere, .{ path, data, at_end, parents });
 }
 
@@ -293,7 +293,7 @@ fn writeHere(path: []const u8, data: []const u8, at_end: bool, parents: bool) Er
 }
 
 /// Move what is at `from` to `to`.
-pub fn rename(from: []const u8, to: []const u8) Error!void {
+fn rename_impl(from: []const u8, to: []const u8) Error!void {
     return pool(void, renameHere, .{ from, to });
 }
 
@@ -318,7 +318,7 @@ fn renameHere(from: []const u8, to: []const u8) Error!void {
 
 /// Make the directory `path`, and each missing one on the way to it when
 /// `parents`. A directory there already is fine.
-pub fn make_dir(path: []const u8, parents: bool) Error!void {
+fn make_dir_impl(path: []const u8, parents: bool) Error!void {
     return pool(void, mkdirHere, .{ path, parents });
 }
 
@@ -341,7 +341,7 @@ fn mkdirHere(path: []const u8, parents: bool) FileError!void {
 /// nothing is not. Any failure but "nothing there" is an error. In the
 /// task, as each call that only looks at a path is: none opens what is
 /// there, so none waits on another process.
-pub fn exists_at(path: []const u8) Error!bool {
+fn exists_at_impl(path: []const u8) Error!bool {
     try rig.checkStop();
     return existsHere(path);
 }
@@ -362,7 +362,7 @@ fn isFile(path: []const u8) bool {
 
 /// Remove the file or empty directory at `path`, whichever is there, as
 /// C's `remove(3)` does: false when nothing was there.
-pub fn remove(path: []const u8) Error!bool {
+fn remove_impl(path: []const u8) Error!bool {
     return pool(bool, removeHere, .{path});
 }
 
@@ -383,7 +383,7 @@ fn removeHere(path: []const u8) Error!bool {
 /// Remove what is at `path` but a directory, a symbolic link itself and
 /// not what it names: false when nothing was there. A directory fails
 /// with the system's reason: EISDIR on Linux, EPERM on macOS.
-pub fn unlink(path: []const u8) Error!bool {
+fn unlink_impl(path: []const u8) Error!bool {
     return pool(bool, unlinkHere, .{path});
 }
 
@@ -404,7 +404,7 @@ fn unlinkAt(z: [*:0]const u8) Error!bool {
 
 /// Remove the empty directory at `path`: false when nothing was there.
 /// A file, or a file on the way, fails with ENOTDIR.
-pub fn rmdir(path: []const u8) Error!bool {
+fn rmdir_impl(path: []const u8) Error!bool {
     return pool(bool, rmdirHere, .{path});
 }
 
@@ -427,7 +427,7 @@ fn rmdirAt(z: [*:0]const u8) Error!bool {
 /// is there. In the task: resolving a path reads links, and opens
 /// nothing that waits (Zig's own, without libc, opens with O_PATH and
 /// O_NONBLOCK).
-pub fn realpath(path: []const u8) Error!?rig.String {
+fn realpath_impl(path: []const u8) Error!?rig.String {
     try rig.checkStop();
     return realpathHere(path);
 }
@@ -453,7 +453,7 @@ fn realpathHere(path: []const u8) Error!?rig.String {
 /// fails with `file.Error.invalid` (EINVAL), as readlink(2) does, and so
 /// does a path with a 0 byte in it. In the task, written straight into
 /// the String's room for the longest path, as `realpathHere` is.
-pub fn read_link(path: []const u8) Error!?rig.String {
+fn read_link_impl(path: []const u8) Error!?rig.String {
     try rig.checkStop();
     if (std.mem.findScalar(u8, path, 0) != null) return error.@"std.file.Error.invalid";
     var s: rig.String = .empty;
@@ -474,7 +474,7 @@ pub fn read_link(path: []const u8) Error!?rig.String {
 
 /// `stat`'s answer onto `info` (std/file.rig), or false when nothing is
 /// at `path`. In the task.
-pub fn stat_into(path: []const u8, info: *rig.List(i64)) Error!bool {
+fn stat_into_impl(path: []const u8, info: *rig.List(i64)) Error!bool {
     try rig.checkStop();
     const got = (try statHere(path)) orelse return false;
     for (got) |n| info.push(n);
@@ -523,7 +523,7 @@ fn kindCode(kind: std.Io.File.Kind) i64 {
 /// and each one's kind, plus 4 for a link, onto `codes`; false when
 /// nothing is at `path`. In the task: the directory is opened with
 /// O_DIRECTORY, which fails on anything else without opening it.
-pub fn dir_entries(path: []const u8, names: *rig.List(rig.String), codes: *rig.List(i64)) Error!bool {
+fn dir_entries_impl(path: []const u8, names: *rig.List(rig.String), codes: *rig.List(i64)) Error!bool {
     try rig.checkStop();
     var got = (try entriesHere(path)) orelse return false;
     std.mem.swap(rig.List(rig.String), names, &got.names);
@@ -633,7 +633,7 @@ fn openDirAt(path: []const u8) Error!?posix.fd_t {
 /// not blocking, either way, and its reads wait in `poll`
 /// (`rig.net.FifoWait`): a read parked in the kernel there can miss the
 /// end its writers leave.
-pub fn open_fd(path: []const u8, wait: bool) Error!?i64 {
+fn open_fd_impl(path: []const u8, wait: bool) Error!?i64 {
     const got = (try pool(?Fd, openHere, .{ path, wait })) orelse return null;
     return got.fd;
 }
@@ -681,7 +681,7 @@ fn fcntl(fd: i32, cmd: i32, arg: usize) FileError!usize {
 
 /// A descriptor of the file at `path`, created or emptied, open to
 /// write, each missing directory on the way to it made when `parents`.
-pub fn create_fd(path: []const u8, parents: bool) Error!i64 {
+fn create_fd_impl(path: []const u8, parents: bool) Error!i64 {
     return (try pool(Fd, createHere, .{ path, parents })).fd;
 }
 
@@ -807,20 +807,30 @@ fn pathFailure(e: posix.E) FileError {
 
 /// `File.read`: up to `max` bytes onto the end of `into`, read into its
 /// own buffer (`rig.net.fileReadInto`).
-pub fn read_from(fd: i64, into: *rig.String, max: i64) Error!i64 {
+fn read_from_impl(fd: i64, into: *rig.String, max: i64) Error!i64 {
     return @intCast(try rig.net.fileReadInto(fd, into, @intCast(@max(max, 0))));
 }
 
 /// `File.write`: on the blocking pool, or for a standard stream through
 /// `print`'s buffer (`rig.net.fileWrite`).
-pub const write_to = rig.net.fileWrite;
+pub fn write_to(fd: i64, bytes: []const u8, out: rig.ErrSlot) Error!void {
+    return rig.net.fileWrite(fd, bytes) catch |e| {
+        var buf: [rig.net.path_max]u8 = undefined;
+        return rig.failText(out, e, rig.net.fdPath(fd, &buf));
+    };
+}
 
 /// `File.flush`: what `print` buffered, written out, for stdout.
-pub const flush_fd = rig.net.fileFlush;
+pub fn flush_fd(fd: i64, out: rig.ErrSlot) Error!void {
+    return rig.net.fileFlush(fd) catch |e| {
+        var buf: [rig.net.path_max]u8 = undefined;
+        return rig.failText(out, e, rig.net.fdPath(fd, &buf));
+    };
+}
 
 /// `File.sync`, `sync_data`, and `sync_fs` (`how` 0, 1, 2): the file
 /// written out to its device, on the blocking pool (`rig.net.fileSync`).
-pub fn sync_fd(fd: i64, how: i64) Error!void {
+fn sync_fd_impl(fd: i64, how: i64) Error!void {
     return rig.net.fileSync(fd, @enumFromInt(how));
 }
 
@@ -898,3 +908,78 @@ pub fn reason_text(member: i64) []const u8 {
 fn fresh(bytes: []const u8) rig.String {
     return .ofBytes(bytes);
 }
+
+// The calls std/file.rig binds: each fails with the path it was given,
+// or the path of the file it was given (`rig.net.fdPath`), as the fields of its
+// `file.Error` member (`rig.failText`), made only as it fails.
+
+pub fn read(path: []const u8, out: rig.ErrSlot) Error!?rig.String {
+    return read_impl(path) catch |e| rig.failText(out, e, path);
+}
+
+pub fn write_file(path: []const u8, data: []const u8, at_end: bool, parents: bool, out: rig.ErrSlot) Error!void {
+    return write_file_impl(path, data, at_end, parents) catch |e| rig.failText(out, e, path);
+}
+
+pub fn rename(from: []const u8, to: []const u8, out: rig.ErrSlot) Error!void {
+    return rename_impl(from, to) catch |e| rig.failText(out, e, from);
+}
+
+pub fn make_dir(path: []const u8, parents: bool, out: rig.ErrSlot) Error!void {
+    return make_dir_impl(path, parents) catch |e| rig.failText(out, e, path);
+}
+
+pub fn exists_at(path: []const u8, out: rig.ErrSlot) Error!bool {
+    return exists_at_impl(path) catch |e| rig.failText(out, e, path);
+}
+
+pub fn remove(path: []const u8, out: rig.ErrSlot) Error!bool {
+    return remove_impl(path) catch |e| rig.failText(out, e, path);
+}
+
+pub fn unlink(path: []const u8, out: rig.ErrSlot) Error!bool {
+    return unlink_impl(path) catch |e| rig.failText(out, e, path);
+}
+
+pub fn rmdir(path: []const u8, out: rig.ErrSlot) Error!bool {
+    return rmdir_impl(path) catch |e| rig.failText(out, e, path);
+}
+
+pub fn realpath(path: []const u8, out: rig.ErrSlot) Error!?rig.String {
+    return realpath_impl(path) catch |e| rig.failText(out, e, path);
+}
+
+pub fn read_link(path: []const u8, out: rig.ErrSlot) Error!?rig.String {
+    return read_link_impl(path) catch |e| rig.failText(out, e, path);
+}
+
+pub fn stat_into(path: []const u8, info: *rig.List(i64), out: rig.ErrSlot) Error!bool {
+    return stat_into_impl(path, info) catch |e| rig.failText(out, e, path);
+}
+
+pub fn dir_entries(path: []const u8, names: *rig.List(rig.String), codes: *rig.List(i64), out: rig.ErrSlot) Error!bool {
+    return dir_entries_impl(path, names, codes) catch |e| rig.failText(out, e, path);
+}
+
+pub fn open_fd(path: []const u8, wait: bool, out: rig.ErrSlot) Error!?i64 {
+    return open_fd_impl(path, wait) catch |e| rig.failText(out, e, path);
+}
+
+pub fn create_fd(path: []const u8, parents: bool, out: rig.ErrSlot) Error!i64 {
+    return create_fd_impl(path, parents) catch |e| rig.failText(out, e, path);
+}
+
+pub fn read_from(fd: i64, into: *rig.String, max: i64, out: rig.ErrSlot) Error!i64 {
+    return read_from_impl(fd, into, max) catch |e| {
+        var buf: [rig.net.path_max]u8 = undefined;
+        return rig.failText(out, e, rig.net.fdPath(fd, &buf));
+    };
+}
+
+pub fn sync_fd(fd: i64, how: i64, out: rig.ErrSlot) Error!void {
+    return sync_fd_impl(fd, how) catch |e| {
+        var buf: [rig.net.path_max]u8 = undefined;
+        return rig.failText(out, e, rig.net.fdPath(fd, &buf));
+    };
+}
+

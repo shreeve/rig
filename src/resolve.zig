@@ -263,7 +263,7 @@ const SymbolResolver = struct {
             .generic_struct, .generic_enum => try self.walkGenericType(sexp),
             .@"struct" => try self.walkNominalType(sexp, .{ .unique = ir.Struct.unique(sexp) != .nil, .exact = ir.Struct.exact(sexp) != .nil }),
             .@"enum" => try self.walkNominalType(sexp, .{}),
-            .errors => try self.walkNominalType(sexp, .{ .error_set = true }),
+            .errors => try self.walkNominalType(sexp, .{ .error_set = true, .open_set = ir.get(sexp, .open) != .nil }),
             .api => try self.walkApi(sexp),
             .api_add => try self.walkAdd(sexp),
             // A union of error sets: a set of its own, with no members.
@@ -3638,7 +3638,7 @@ pub const TypeResolver = struct {
                                 try fields.append(self.ctx.allocator, .{ .name = vname, .ty = self.ctx.types.void_id, .decl_pos = name_node.src.pos, .is_variant = true, .value = value });
                                 continue;
                             }
-                            try self.resolveVariant(m, &fields, &names, sym_name);
+                            try self.resolveVariant(m, &fields, &names, sym_name, head == .errors);
                         },
                         .fun, .sub => {
                             if (head == .errors) {
@@ -4225,7 +4225,9 @@ pub const TypeResolver = struct {
         return true;
     }
 
-    fn resolveVariant(self: *TypeResolver, variant: Sexp, fields: *std.ArrayList(Field), names: *std.StringHashMapUnmanaged(u32), owner: []const u8) Error!void {
+    /// A member of an error set (`in_errors`) may give a field a
+    /// default, so a field added later breaks no member built by name.
+    fn resolveVariant(self: *TypeResolver, variant: Sexp, fields: *std.ArrayList(Field), names: *std.StringHashMapUnmanaged(u32), owner: []const u8, in_errors: bool) Error!void {
         const name_node = ir.Variant.name(variant);
         const vname = identAt(self.ctx.source, name_node).?;
         const vpos = name_node.src.pos;
@@ -4236,7 +4238,8 @@ pub const TypeResolver = struct {
         defer payload_names.deinit(self.ctx.allocator);
         {
             for (ir.Variant.params(variant).items()) |p| {
-                if (!p.isKind(.@":")) {
+                const defaulted = in_errors and p.isKind(.default);
+                if (!p.isKind(.@":") and !defaulted) {
                     if (p.isKind(.default)) {
                         try self.ctx.errAt(ir.Default.name(p), "variant payload fields cannot have defaults", .{});
                         continue;
@@ -4253,6 +4256,7 @@ pub const TypeResolver = struct {
                     .name = fname,
                     .ty = fty,
                     .decl_pos = srcPos(field_name, 0),
+                    .default = if (defaulted) ir.Default.value(p) else null,
                 });
             }
         }

@@ -56,7 +56,10 @@ sub main()!
   if file.open("d")! as dir
     got = String()
     _ = (!dir).read(!got, 10) catch |e|
-      print("read a directory", e)
+      # The descriptor's path is absolute, so only its tail is printed.
+      match e
+        .is_directory(:path) => print("read a directory file.Error.is_directory", path.ends_with("/d"))
+        _ => print("read a directory", e)
       0
   file.remove("d/link")!
   if file.read_dir("d")! as es
@@ -369,20 +372,20 @@ sub main()!
   print(before == after, before > 2)
 EOF2
 
-want_ops='append with no parent file.Error.not_found
+want_ops='append with no parent file.Error.not_found(path: "d/new/b.txt")
 hello world b
-mkdir with no parent file.Error.not_found
-mkdir on a file file.Error.already_exists
-mkdir parents on a file file.Error.already_exists
-create with no parent file.Error.not_found
+mkdir with no parent file.Error.not_found(path: "d/x/y/z")
+mkdir on a file file.Error.already_exists(path: "d/a.txt")
+mkdir parents on a file file.Error.already_exists(path: "d/a.txt")
+create with no parent file.Error.not_found(path: "d/q/f.txt")
 true true false false false
 true hello world
-rename nothing file.Error.not_found
-remove a full directory file.Error.not_empty
+rename nothing file.Error.not_found(path: "d/nothing")
+remove a full directory file.Error.not_empty(path: "d/x")
 true false true
 b 0123456789abcdef
 true
-read a directory file.Error.is_directory
+read a directory file.Error.is_directory true
   copy .directory
   long.txt .file
   long2.txt .file
@@ -393,15 +396,15 @@ read a directory file.Error.is_directory
 # system's reason.
 if [[ $(uname -s) == Darwin ]]; then
     want_slash='rmdir link/ true false'
-    want_dir=$'unlink dir/ file.Error.not_permitted\nunlink dir/ false'
+    want_dir=$'unlink dir/ file.Error.not_permitted(path: "u/d/")\nunlink dir/ false'
 else
-    want_slash=$'rmdir link/ file.Error.not_directory\nrmdir link/ false true'
-    want_dir=$'unlink dir/ file.Error.is_directory\nunlink dir/ false'
+    want_slash=$'rmdir link/ file.Error.not_directory(path: "u/elink/")\nrmdir link/ false true'
+    want_dir=$'unlink dir/ file.Error.is_directory(path: "u/d/")\nunlink dir/ false'
 fi
 want_rm="true true true false
 true false
-rmdir a full directory file.Error.not_empty
-rmdir a link to a directory file.Error.not_directory
+rmdir a full directory file.Error.not_empty(path: \"u/full\")
+rmdir a link to a directory file.Error.not_directory(path: \"u/elink\")
 $want_slash
 $want_dir
 true false false true"
@@ -473,7 +476,7 @@ sys.exit(p.wait())
         out=$(RIG_SANITIZE=1 rig run $flag denied.rig 2>&1); rc=$?
         chmod 700 ro shut
         expect_rc $rc 0 "$mode denied: $out"
-        expect_eq "$out" $'append file.Error.denied\nremove file.Error.denied\nunlink file.Error.denied\nrmdir file.Error.denied\nrename file.Error.denied\ncreate file.Error.denied\nexists file.Error.denied' "$mode: denied"
+        expect_eq "$out" $'append file.Error.denied(path: "ro/f.txt")\nremove file.Error.denied(path: "ro/f.txt")\nunlink file.Error.denied(path: "ro/f.txt")\nrmdir file.Error.denied(path: "ro/sub")\nrename file.Error.denied(path: "ro/f.txt")\ncreate file.Error.denied(path: "ro/g.txt")\nexists file.Error.denied(path: "shut/f.txt")' "$mode: denied"
     fi
 done
 exit 0

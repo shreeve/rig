@@ -1174,7 +1174,11 @@ pub const SymbolFlags = packed struct(u64) {
     /// which its self's type names with no leaf of its own (`[]T`,
     /// resolve's `builtinListSelf`): used, as a parameter a type names.
     self_elem: bool = false,
-    _: u6 = 0,
+    /// An error set declared `open error`: a `match` on it ends with a
+    /// `_` arm, and a pattern binds a member's fields by name, so the
+    /// set may gain members and fields.
+    open_set: bool = false,
+    _: u5 = 0,
     /// Room for flags to come.
     spare: u30 = 0,
 };
@@ -2297,8 +2301,9 @@ pub const Facts = struct {
     builtin_calls: FastMap(NodeKey, BuiltinCall) = .empty,
     /// Calls of a std maker whose arguments are all constants that pass
     /// its check (`ConstMaker`): the call gives the plain `T` of its
-    /// callee's `T!`, which emit unwraps.
-    const_makers: FastMap(NodeKey, void) = .empty,
+    /// callee's `T!`, which emit unwraps. Each holds that `T!`, which
+    /// says whether the callee takes a slot for a failure's fields.
+    const_makers: FastMap(NodeKey, TypeId) = .empty,
     /// Calls of a built-in function, not hidden by a declaration: which
     /// one each names (`Builtin`).
     builtins: FastMap(NodeKey, Builtin) = .empty,
@@ -3550,7 +3555,7 @@ fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Write
         const sym = ctx.symbols.items[v];
         return w.print(" {s} {s}", .{ sym.name, @tagName(sym.kind) });
     }
-    if (comptime std.mem.eql(u8, name, "types") or std.mem.eql(u8, name, "payload_fields") or std.mem.eql(u8, name, "string_nums") or std.mem.eql(u8, name, "splats"))
+    if (comptime std.mem.eql(u8, name, "types") or std.mem.eql(u8, name, "payload_fields") or std.mem.eql(u8, name, "string_nums") or std.mem.eql(u8, name, "splats") or std.mem.eql(u8, name, "const_makers"))
         return w.print(" {s}", .{try formatTypeIn(ctx, a, v)});
     if (comptime std.mem.eql(u8, name, "scopes")) return w.print(" scope {d}", .{v});
     if (comptime std.mem.eql(u8, name, "task_joins")) return w.writeAll(if (v) " values" else " nothing");
@@ -6426,6 +6431,12 @@ pub const SemContext = struct {
         return self.facts.const_makers.contains(nodeKey(call) orelse return false);
     }
 
+    /// The `T!` a std maker's call checked as Rig compiles unwraps
+    /// (`isConstMaker`); null for any other call.
+    pub fn constMakerReturns(self: *const SemContext, call: Sexp) ?TypeId {
+        return self.facts.const_makers.get(nodeKey(call) orelse return null);
+    }
+
     /// The built-in function `call` names (`Facts.builtins`); null for
     /// any other call.
     pub fn builtinOf(self: *const SemContext, call: Sexp) ?Builtin {
@@ -8569,6 +8580,14 @@ fn symbolContents(ctx: *SemContext, id: SymbolId) std.mem.Allocator.Error!void {
             c.any_error = c.any_error or h.any_error;
         }
     }
+    // An error set's fields are held out of line, in a block the error
+    // owns (`rig.ErrData`), so a set with any fields owns that block.
+    if (ctx.symbols.items[id].flags.error_set) for (ctx.symbols.items[id].fields orelse &.{}) |*f| {
+        if (dataFields(f).len > 0) {
+            c.glue = true;
+            c.plain = false;
+        }
+    };
     // A union of error sets owns what its sets' members carry.
     for (ctx.symbols.items[id].error_parts orelse &.{}) |part| if (fieldsAt(ctx, part, 1)) {
         c.glue = true;
@@ -10090,6 +10109,25 @@ fn fieldsAt(ctx: *const SemContext, ty: TypeId, depth: u32) bool {
     return false;
 }
 
+/// Whether error set `ty`, a set or a union, is or joins a set declared
+/// `open error`: a `match` on it ends with `_`, which Zig switches on
+/// as any error, since the set's members today leave it no values.
+pub fn isOpenErrorSet(ctx: *const SemContext, ty: TypeId) bool {
+    return openAt(ctx, ty, 0);
+}
+
+fn openAt(ctx: *const SemContext, ty: TypeId, depth: u32) bool {
+    if (depth > union_depth) return false;
+    const d = nominalDecl(ctx, ty) orelse return false;
+    const sym = d.symbol();
+    if (!sym.flags.error_set) return false;
+    if (sym.error_parts) |parts| {
+        for (parts) |part| if (openAt(d.ctx, part, depth + 1)) return true;
+        return false;
+    }
+    return sym.flags.open_set;
+}
+
 /// Whether any error set this module declares has a member with fields.
 pub fn declaresErrorFields(ctx: *const SemContext) bool {
     for (ctx.symbols.items) |sym| {
@@ -10185,6 +10223,29 @@ pub const SetKey = struct {
 /// A member of the declared error set `set`, a type of the module that
 /// records it.
 pub const SetMember = struct { set: TypeId, name: []const u8 };
+
+/// The first set declared `open error` that `ty`, a set or a union,
+/// stands for, or null: a `match` on a value of `ty` ends with `_`.
+pub fn openSetOf(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator) std.mem.Allocator.Error!?SetKey {
+    if (!isOpenErrorSet(ctx, ty)) return null;
+    var leaves: std.ArrayList(SetKey) = .empty;
+    try errorSetLeaves(ctx, ty, &leaves, a);
+    for (leaves.items) |leaf| if (leaf.ctx.symbols.items[leaf.sym].flags.open_set) return leaf;
+    return null;
+}
+
+/// How many of the sets `ty`, a set or a union, stands for are declared
+/// `open error`.
+pub fn openSetCount(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator) std.mem.Allocator.Error!u32 {
+    if (!isOpenErrorSet(ctx, ty)) return 0;
+    var leaves: std.ArrayList(SetKey) = .empty;
+    try errorSetLeaves(ctx, ty, &leaves, a);
+    var n: u32 = 0;
+    for (leaves.items) |leaf| if (leaf.ctx.symbols.items[leaf.sym].flags.open_set) {
+        n += 1;
+    };
+    return n;
+}
 
 /// A union of error sets (`error L = A | B`).
 pub fn isErrorUnion(ctx: *const SemContext, ty: TypeId) bool {
@@ -17162,6 +17223,10 @@ fn viewRows(ctx: *const SemContext, from: TypeId, kind: ViewKind, view: TypeId, 
         },
     };
     if (kind == .read and codeViewed(ctx, from, view)) return made.push(.code);
+    // An error with fields is viewed as itself where a view of `error`,
+    // or of a set with fields that holds it, goes: each is a
+    // `rig.ErrorValue`.
+    if (kind == .read and errorValueViewed(ctx, from, view)) return true;
     switch (types.get(from)) {
         // An array gives `[]T`, and `![]T` to write.
         .array => |a| return viewElems(ctx, a.elem, kind, view, made),
@@ -17183,6 +17248,20 @@ fn viewRows(ctx: *const SemContext, from: TypeId, kind: ViewKind, view: TypeId, 
         },
     }
     return false;
+}
+
+/// Whether an error of set `from`, which has fields, is viewed where
+/// `view` goes: a read view of `error`, or of another set with fields
+/// that holds `from`.
+pub fn errorValueViewed(ctx: *const SemContext, from: TypeId, view: TypeId) bool {
+    const want = switch (ctx.types.get(view)) {
+        .read_view => |inner| inner,
+        else => return false,
+    };
+    if (want != ctx.types.any_error_id and !isErrorSet(ctx, want)) return false;
+    if (!isErrorSet(ctx, from) or !setHasFields(ctx, from)) return false;
+    if (want == ctx.types.any_error_id) return true;
+    return want != from and isErrorSet(ctx, want) and setHasFields(ctx, want) and errorSubset(ctx, from, want);
 }
 
 /// Whether an error of set `from` is a code viewed as an error value where
@@ -17986,7 +18065,7 @@ fn shapeOf(source: []const u8, node: Sexp) Shape {
         // A function's marker.
         .outside => .none,
         // Types.
-        .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .results_type, .api_object, .field_of, .fails, .unique, .exact, .fixed, .task, .inclusive => .none,
+        .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .results_type, .api_object, .field_of, .fails, .unique, .exact, .open, .fixed, .task, .inclusive => .none,
         .@"return", .@"break", .@"continue", .panic => .jump,
         .read, .write => .view,
         .member, .index => .path,

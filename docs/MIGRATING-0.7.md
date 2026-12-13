@@ -456,3 +456,33 @@ element, as `T?`), `!xs.unshift(x)`, and `!xs.retain(f)`; a String's
 `!s.truncate(n)` (on a char boundary), `s.trim_prefix(p)`, and
 `s.trim_suffix(x)`, which give the text unchanged where `text.strip_prefix`
 and `text.strip_suffix` give `none`.
+
+## Errors: context fields, open sets, `matches`
+
+std's error members carry the context to act on: each of `file.Error`
+has `path: String`, each of `net.Error` `address: String`, and each of
+`json.Error` keeps `at` and gains `line` and `column`. std's sets
+are `open error`: a later version may add members and fields, so a
+`match` on one ends with `_`, and its fields bind by name. std's
+functions declare their sets (`file.Failure` is `file.Error |
+task.Error`), and `e == E.name` is `e matches E.name`.
+
+| 0.6 | 0.7 | fix |
+|---|---|---|
+| `e == file.Error.not_found` | `e matches file.Error.not_found` | exact (`error.matches`) |
+| `e != .range` | `not e matches .range` | exact (`error.matches`) |
+| `(o ?? b) == E.x`, an error that moves | `(+o ?? +b) matches E.x`: a `match` takes a value made there, and `==` only read them | exact (`error.matches`) |
+| `e == E.x`, `E` a closed set of one member | `true` (`!=`: `false`): `matches` rejects a test that always holds | `MANUAL` (`error.matches`) |
+| a statement `match e` over an open set's members, no `_` | the same with `_ => pass` last | exact (`match.open.pass`) |
+| a `match` whose value is used, no `_` | add `_ => value` | `MANUAL` (`match.open`) |
+| `.refused(a)` on an open member with one field | `.refused(address: a)` | exact (`pattern.open_by_name`) |
+| `file.Error.not_found` with no fields, `json.Error.eof(at: 5)` | each field named, `file.Error.not_found(path: root)`, `json.Error.eof(at: 5, line: 1, column: 6)` | `MANUAL` (`error.fields` names the fields) |
+| `file.Error.not_found(p)`, an open member built by position | `file.Error.not_found(path: p)` | exact (`error.open_by_name`) |
+| `a = e`, `e` a `json.Error` (its `at` made it copy) | `a = <e` where nothing reads `e` after, `a = +e` where something does | `MANUAL` (`error.moves`) |
+
+`==` on an optional error, `e: error?`, is left as it is: `matches`
+takes no optional, and `e == M` also tests that `e` holds an error.
+
+What a program prints for a std error now shows its field,
+`file.Error.not_found(path: "/etc/x")`; a test's expected output that
+says the bare member is the writer's to change.

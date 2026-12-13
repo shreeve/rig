@@ -5759,6 +5759,7 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
         if (!m.is_variant) break :found;
         const payload = m.payload orelse &.{};
         if (payload.len == 0) return CallCheck.badCall(self, args, pos, "variant `{s}.{s}` takes no payload", .{ tname, name });
+        if (nt.sym.flags.open_set) try BuiltinCheck.openByPosition(self, nt.sym, try self.ctx.arena.allocator().print("{s}.{s}", .{ try self.tyName(try CallCheck.namedTypeValue(self, nt)), name }), payload, args);
         var subst = TypeSubst.empty;
         var ty = try CallCheck.namedTypeValue(self, nt);
         if (nt.args) |given| {

@@ -7,19 +7,31 @@
 # (`[::1]:8080`), `localhost`, or nothing for every address of this
 # machine (`:8080`).
 
-pub error Error
+use std.task
+
+# Why a call failed, with the address it was about: the one it was
+# given (`listen`, `connect`, `Ip.parse`, `Addr.parse`), or a socket's,
+# the other end's for a `Stream`'s reads and writes and a `Listener`'s own
+# for `accept` ("" once the system gives none, as after a reset). The set
+# is open: a `match` on it ends with `_`, and binds `address` by name,
+# `.refused(:address)`.
+pub open error Error
   # The address does not parse, or names no host this can reach.
-  invalid
+  invalid(address: String)
   # Another socket listens on the address already.
-  in_use
+  in_use(address: String)
   # No one listens on the address connected to.
-  refused
+  refused(address: String)
   # The other end reset the connection.
-  reset
+  reset(address: String)
   # The connection is closed, and cannot be written.
-  closed
+  closed(address: String)
   # Anything else the system reports.
-  failed
+  failed(address: String)
+
+# How a call of std.net fails: a member of `Error`, or as a waiting
+# point a `task.Error`.
+pub error Failure = Error | task.Error
 
 # An IPv4 or IPv6 address, as plain data: `==` compares two, a `Map`
 # keys on one, and `print` writes the usual text, `10.0.0.1` or
@@ -33,11 +45,11 @@ pub enum Ip: Eq + Hash + Print
   # The address `s` writes: an IPv4 address, `10.0.0.1`, or an IPv6
   # one, `::1` or `::ffff:10.0.0.1`, without brackets or a zone. Fails
   # with `Error.invalid` when `s` is not written so.
-  pub fun parse(s: ?String) -> Ip!
+  pub fun parse(s: ?String) -> Ip!Error
     for i in 0..s.len
       if s[i] == COLON
-        return .v6(parse_v6(s, 0, s.len)!)
-    .v4(parse_v4(s, 0, s.len)!)
+        return .v6(parse_v6(s, 0, s.len) ?? return Error.invalid(address: String(s)))
+    .v4(parse_v4(s, 0, s.len) ?? return Error.invalid(address: String(s)))
 
   # The address with all but its first `n` bits zero, the network of an
   # `/n` prefix: a rate limit by an IPv6 /64 keys on `ip.prefix(64)`.
@@ -65,25 +77,25 @@ pub obj Addr: Eq + Hash + Print
   # `10.0.0.1:51820`, or an IPv6 address in brackets and a port,
   # `[::1]:51820`. Fails with `Error.invalid` when `s` is not
   # written so.
-  pub fun parse(s: ?String) -> Addr!
+  pub fun parse(s: ?String) -> Addr!Error
     # The port follows the last `:`.
     c = s.len - 1
     while c >= 0 and s[c] != COLON
       c -= 1
     if c < 1 or c == s.len - 1
-      return Error.invalid
+      return Error.invalid(address: String(s))
     port = 0
     for i in c + 1..s.len
       if s[i] < 48 or s[i] > 57
-        return Error.invalid
+        return Error.invalid(address: String(s))
       port = port * 10 + Int(s[i] - 48)
       if port > 65535
-        return Error.invalid
+        return Error.invalid(address: String(s))
     if s[0] != OPEN
-      return Addr(ip: .v4(parse_v4(s, 0, c)!), port: U16(port))
+      return Addr(ip: .v4(parse_v4(s, 0, c) ?? return Error.invalid(address: String(s))), port: U16(port))
     if s[c - 1] != CLOSE
-      return Error.invalid
-    Addr(ip: .v6(parse_v6(s, 1, c - 1)!), port: U16(port))
+      return Error.invalid(address: String(s))
+    Addr(ip: .v6(parse_v6(s, 1, c - 1) ?? return Error.invalid(address: String(s))), port: U16(port))
 
   sub print(?@, out: !Printer)
     match @ip
@@ -103,8 +115,8 @@ CLOSE: U8 = 93
 HEX = "0123456789abcdef"
 
 # The IPv4 address `s[from..to]` writes, four decimal parts each 0 to
-# 255, with no leading zero.
-fun parse_v4(s: ?String, from: Int, to: Int) -> U32!
+# 255, with no leading zero; `none` when it is not written so.
+fun parse_v4(s: ?String, from: Int, to: Int) -> U32?
   bits: U32 = 0
   # The parts done, and the one being read.
   parts = 0
@@ -114,28 +126,29 @@ fun parse_v4(s: ?String, from: Int, to: Int) -> U32!
     c = s[i]
     if c == DOT
       if digits == 0 or parts == 3
-        return Error.invalid
+        return none
       bits = bits << 8 | U32(n)
       parts += 1
       n = 0
       digits = 0
     else if c >= 48 and c <= 57
       if digits > 0 and n == 0
-        return Error.invalid
+        return none
       n = n * 10 + Int(c - 48)
       digits += 1
       if n > 255
-        return Error.invalid
+        return none
     else
-      return Error.invalid
+      return none
   if parts != 3 or digits == 0
-    return Error.invalid
+    return none
   bits << 8 | U32(n)
 
 # The IPv6 address `s[from..to]` writes: eight groups of one to four hex
 # digits, `::` once for one or more groups of zeros, and the last two
-# groups as an IPv4 address if it ends so.
-fun parse_v6(s: ?String, from: Int, to: Int) -> U128!
+# groups as an IPv4 address if it ends so; `none` when it is not written
+# so.
+fun parse_v6(s: ?String, from: Int, to: Int) -> U128?
   # The groups before `::` (all of them without it), and after it.
   head: U128 = 0
   tail: U128 = 0
@@ -158,14 +171,14 @@ fun parse_v6(s: ?String, from: Int, to: Int) -> U128!
     # An IPv4 address ends the text, as two groups.
     w = 16
     if i < to and s[i] == DOT
-      g = Int(parse_v4(s, start, to)!)
+      g = Int(parse_v4(s, start, to)?)
       w = 32
       i = to
     else if i == start or i - start > 4
-      return Error.invalid
+      return none
     groups += w / 16
     if groups > 8
-      return Error.invalid
+      return none
     if gap
       tail = tail << w | U128(g)
     else
@@ -174,15 +187,15 @@ fun parse_v6(s: ?String, from: Int, to: Int) -> U128!
     if i == to
       break
     if s[i] != COLON or i + 1 == to
-      return Error.invalid
+      return none
     i += 1
     if s[i] == COLON
       if gap
-        return Error.invalid
+        return none
       gap = true
       i += 1
   if (gap and groups > 7) or (not gap and groups != 8)
-    return Error.invalid
+    return none
   if before == 0
     return tail
   head << (16 * (8 - before)) | tail
@@ -249,7 +262,7 @@ pub obj Listener
 
   # The next connection, once one comes. Tasks that share the listener
   # may each wait for one.
-  pub fun accept(?@) -> Stream!
+  pub fun accept(?@) -> Stream!Failure
     fd = accept_on(@fd, @reg)!
     Stream(fd: fd, reg: watch(fd))
 
@@ -269,11 +282,11 @@ pub obj Stream
 
   # Read up to `max` bytes onto the end of `into`, once any come: how
   # many it read, or 0 once the other end has closed.
-  pub fun read(!@, into: !String, max: Int) -> Int!
+  pub fun read(!@, into: !String, max: Int) -> Int!Failure
     read_from(@fd, @reg, !into, max)!
 
   # Write all of `bytes`.
-  pub sub write(!@, bytes: ?String)!
+  pub sub write(!@, bytes: ?String)!Failure
     write_to(@fd, @reg, bytes)!
 
   # With `on`, as a stream begins, each write is sent at once
@@ -306,7 +319,7 @@ pub obj Reader
 
   # Read up to `max` bytes onto the end of `into`, once any come: how
   # many it read, or 0 once the other end has closed.
-  pub fun read(!@, into: !String, max: Int) -> Int!
+  pub fun read(!@, into: !String, max: Int) -> Int!Failure
     read_from(@fd, @reg, !into, max)!
 
   drop(!@)
@@ -321,7 +334,7 @@ pub obj Writer
   pair: Int
 
   # Write all of `bytes`.
-  pub sub write(!@, bytes: ?String)!
+  pub sub write(!@, bytes: ?String)!Failure
     write_to(@fd, @reg, bytes)!
 
   # With `on`, as a stream begins, each write is sent at once
@@ -342,35 +355,35 @@ pub obj Writer
 
 # A socket listening on `addr`; port 0 lets the system choose one
 # (`port`).
-pub fun listen(addr: ?String) -> Listener!
+pub fun listen(addr: ?String) -> Listener!Failure
   fd = listen_on(addr)!
   Listener(fd: fd, reg: watch(fd))
 
 # A connection to `addr`, once it is made.
-pub fun connect(addr: ?String) -> Stream!
+pub fun connect(addr: ?String) -> Stream!Failure
   fd = open_to(addr)!
   s = Stream(fd: fd, reg: watch(fd))
-  finish_connect(s.fd, s.reg)!
+  finish_connect(s.fd, s.reg, addr)!
   s
 
 extern zig "net.zig"
   # A non-blocking socket bound to `addr` and listening.
-  fun listen_on(addr: ?String) -> Int!
+  fun listen_on(addr: ?String) -> Int!Failure
 
   # A non-blocking socket whose connection to `addr` has begun.
-  fun open_to(addr: ?String) -> Int!
+  fun open_to(addr: ?String) -> Int!Failure
 
   # Wait for the connection `open_to` began, and fail as it failed.
-  sub finish_connect(fd: Int, reg: Int)!
+  sub finish_connect(fd: Int, reg: Int, addr: ?String)!Failure
 
   # Watch `fd` with a worker's poller: its registration, or 0 in a
   # program that makes no tasks.
   fun watch(fd: Int) -> Int
 
-  fun accept_on(fd: Int, reg: Int) -> Int!
+  fun accept_on(fd: Int, reg: Int) -> Int!Failure
   fun local_port(fd: Int) -> Int
-  fun read_from(fd: Int, reg: Int, into: !String, max: Int) -> Int!
-  sub write_to(fd: Int, reg: Int, bytes: ?String)!
+  fun read_from(fd: Int, reg: Int, into: !String, max: Int) -> Int!Failure
+  sub write_to(fd: Int, reg: Int, bytes: ?String)!Failure
 
   # Stop watching `fd` and close it; nothing for an `fd` below 0.
   sub close(fd: Int, reg: Int)

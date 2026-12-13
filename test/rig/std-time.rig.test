@@ -185,7 +185,7 @@ test "duration parse refuses", '''
   # fraction before another unit, and text past the range.
   fun code(s: ?String) -> Int
     time.Duration.parse(s) catch |e|
-      return 10 if e == time.Error.invalid else 20
+      return 10 if e matches time.Error.invalid else 20
     0
 
   bad = ["1h -30m", "30m 1h", "1h 1h", "PT-1H", "P1D", "1 day", "90", "", "-", "1w"]

@@ -237,7 +237,7 @@ def test_file(lines):
 
 
 def declares(line):
-    return re.match(r'^(pub )?(inline )?(fun|sub|obj|enum|error|type|use|extern|api) [A-Za-z_"]', line) is not None or re.match(r"^add [A-Za-z_?!*^~(\[]", line) is not None
+    return re.match(r'^(pub )?(open )?(inline )?(fun|sub|obj|enum|error|type|use|extern|api) [A-Za-z_"]', line) is not None or re.match(r"^add [A-Za-z_?!*^~(\[]", line) is not None
 
 
 def refers(c, use):

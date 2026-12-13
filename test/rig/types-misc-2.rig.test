@@ -3889,7 +3889,7 @@ test "viewed copy reads as value", '''
     e == E.bad and x == E.bad
 
   fun is_boom(o: ?Oops) -> Bool
-    o == Oops.boom
+    o matches Oops.boom
 
   fun at(a: ?[3]Int, i: ?Int, j: !Int) -> Int
     a[i] + a[j]

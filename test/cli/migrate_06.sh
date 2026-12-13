@@ -485,18 +485,18 @@ error Job
 error L = Job | task.Stop
 
 fun read(n: Int) -> Int!f.FileError
-  return f.FileError.not_found if n == 0
+  return f.FileError.not_found(path: String("p")) if n == 0
   n
 
 fun first(e: FileError) -> Bool
-  e == f.FileError.not_found
+  e matches f.FileError.not_found
 
 sub main()
   s: task.Stop = .canceled
-  n: NetError = .refused
+  n: NetError = .refused(address: String("a"))
   j: json.JsonError? = none
   x = read(0) catch -1
-  print(s, n, j, x, first(.not_found), Job.late, "FileError")
+  print(s, n, j, x, first(.not_found(path: String("p"))), Job.late, "FileError")
 EOF
 cat >want-errs.rig <<'EOF'
 use std.file as f
@@ -510,18 +510,18 @@ error Job
 error L = Job | task.Error
 
 fun read(n: Int) -> Int!f.Error
-  return f.Error.not_found if n == 0
+  return f.Error.not_found(path: String("p")) if n == 0
   n
 
 fun first(e: f.Error) -> Bool
-  e == f.Error.not_found
+  e matches f.Error.not_found
 
 sub main()
   s: task.Error = .canceled
-  n: net.Error = .refused
+  n: net.Error = .refused(address: String("a"))
   j: json.Error? = none
   x = read(0) catch -1
-  print(s, n, j, x, first(.not_found), Job.late, "FileError")
+  print(s, n, j, x, first(.not_found(path: String("p"))), Job.late, "FileError")
 EOF
 printf '' >r3/std/prelude.rig
 cat >r3/std/file.rig <<'EOF'
@@ -595,7 +595,7 @@ expect_eq "$(cat r3/kept.rig)" "$(cat want-r3-kept)" "a call whose last line is 
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, a function, or a type of its own" "an error set named target"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`use std.file\`, and this program gives \`file\` to a local, a constant, a parameter, a function, or a type of its own" "an object named file"
 (cd r3 && "$RIG" run errs.rig) >run-errs.txt 2>&1 || fail "r3/errs.rig: $(cat run-errs.txt)"
-expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused none -1 true Job.late FileError" "the migrated error sets program"
+expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused(address: \"a\") none -1 true Job.late FileError" "the migrated error sets program"
 again3=$(python3 "$M" r3 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again3" "0 files would change" "a second run over round three changes nothing"
 
@@ -647,7 +647,7 @@ fun waited(start: time.Monotonic) -> Bool
   start.elapsed() >= time.duration(0)
 
 fun bad(e: TimeError) -> Bool
-  e == time.TimeError.range
+  e matches time.TimeError.range
 
 sub main()
   start = time.monotonic()
@@ -668,7 +668,7 @@ fun waited(start: time.Stopwatch) -> Bool
   start.elapsed() >= time.duration(0)
 
 fun bad(e: time.Error) -> Bool
-  e == time.Error.range
+  e matches time.Error.range
 
 sub main()
   start = time.Stopwatch.start()

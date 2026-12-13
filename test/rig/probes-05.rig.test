@@ -1541,7 +1541,7 @@ test "audit-fuzz-pf2-accepted-b300870132", '''
     n * 10
 
   fun describe(s: ?String) -> ?String
-    n = parse(s) catch |e| return "error" if e == E.bad else "other"
+    n = parse(s) catch |e| return "error" if e matches E.bad else "other"
     "ok" if n > 0 else "empty"
 
   sub report(xs: ?List[Int], k: Int)

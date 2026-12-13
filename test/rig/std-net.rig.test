@@ -84,9 +84,9 @@ test "net many connections", seeds: 20, "20000 20000"
   print(back, >s!)
 
 test "net errors", seeds: 20, '''
-  net.Error.refused
+  net.Error.refused true
   task.Error.timeout
-  net.Error.invalid
+  net.Error.invalid(address: "nonsense")
 '''
   # Connecting where no one listens is refused; an accept past its
   # deadline fails with `task.Error.timeout`; an address must parse.
@@ -94,7 +94,10 @@ test "net errors", seeds: 20, '''
 
   fun try_connect(port: Int) -> Int
     c = net.connect(String("127.0.0.1:", port)) catch |e|
-      print(e)
+      # The error carries the address connected to.
+      match e
+        .refused(:address) => print("net.Error.refused", address == String("127.0.0.1:", port))
+        _ => print(e)
       return -1
     1
 
@@ -510,7 +513,7 @@ test "net ip rejects", "18 of 18"
   all = ["", "1.2.3", "1.2.3.4.5", "01.2.3.4", "256.1.1.1", "1..2.3", ":", ":::", "1:::2", "1::2::3", "1:2:3:4:5:6:7:8:9", "12345::", "1:2:3:4:5:6:7:8::", ":1::", "1:", "::1.2.3", "fe80::1%eth0", "g::"]
   for s in all
     _ = net.Ip.parse(s) catch |e|
-      bad += 1 if e == net.Error.invalid else 0
+      bad += 1 if e matches net.Error.invalid else 0
       net.Ip.v4(0)
   print(bad, "of", all.len)
 
@@ -558,7 +561,7 @@ test "net addr parse and print", '''
   all = ["10.0.0.1", "10.0.0.1:", ":80", "[::1]", "::1:80", "[::1]80", "1.2.3.4:65536", "[1.2.3.4]:5", "1.2.3.4:-1"]
   for s in all
     _ = net.Addr.parse(s) catch |e|
-      bad += 1 if e == net.Error.invalid else 0
+      bad += 1 if e matches net.Error.invalid else 0
       net.Addr(ip: .v4(0), port: 0)
   print(bad, "of", all.len)
 
