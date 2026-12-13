@@ -160,7 +160,7 @@ test "syntax-review-designer-p33 cell vec view", "3"
   print(total)
 
 test "syntax-review-designer-p34 generic eq fn", "1 none"
-  obj Map[K, V]
+  obj Map[K: Copy + Eq, V: Copy]
     keys: List[K]
     vals: List[V]
 
@@ -1127,14 +1127,14 @@ test "syntax-review-ux-rs2", '''
       !out.push(f(?x))
     out
 
-  fun filter[T](xs: ?List[T], keep: ?fun(?T) -> Bool) -> List[T]
+  fun filter[T: Copy](xs: ?List[T], keep: ?fun(?T) -> Bool) -> List[T]
     out: List[T] = List()
     for x in xs
       if keep(?x)
         !out.push(x)
     out
 
-  fun fold[T, A](xs: ?List[T], init: A, f: ?fun(A, ?T) -> A) -> A
+  fun fold[T, A: Copy + Owned](xs: ?List[T], init: A, f: ?fun(A, ?T) -> A) -> A
     acc = init
     for x in xs
       acc = f(acc, ?x)

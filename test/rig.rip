@@ -967,7 +967,12 @@ checkFixesApply = (c) ->
       now = [...after.fixes, ...after.errors].map(key(after, out))
       gone = before.find((k) -> not now.includes(k))
       throw Error.new("#{shown} takes away an error elsewhere, so the check went on as something else: #{gone}") if gone?
-      came = now.find((k) -> not before.includes(k))
+      # A fix of the same rule the next round brings is the fix going
+      # on, not something else: a bound written draws the bound a
+      # caller of the generic needs, and the copy the ownership check
+      # finds once no fix is left (`bounds.write`).
+      next = after.fixes.filter((g) -> g.rule is f.rule).map(key(after, out))
+      came = now.find((k) -> not before.includes(k) and not next.includes(k))
       throw Error.new("#{shown} draws an error the check did not find as it went on as the new spelling: #{came}") if came? and (after.fixes.length > 0 or fresh.length > 0)
     continue if fresh.length is 0
     unknown = fresh.find((m) -> /^unexpected |^use of unbound (name|type) |^no (member|method|type|field|variant) /.test(m))

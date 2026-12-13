@@ -482,7 +482,14 @@ inline fun limbs(data: []U8, at: Int) -> (U64, U64, U64)
   t1 = data.read[U64, .little](at + 8)
   return t0 & M44, ((t0 >> 44) | (t1 <<% 20)) & M44, (t1 >> 24) | (1 << 40)
 
-obj Mac
+# What `long` asks of its MAC, which `Mac` and `Mac64` provide: a step
+# over four blocks at `at`, whole blocks, and the tag's two halves.
+api Poly
+  sub step(!@, data: []U8, at: Int)
+  sub blocks(!@, data: []U8)
+  fun final(!@, aad_len: Int, ct_len: Int) -> (U64, U64)
+
+obj Mac: Poly
   h0: U64
   h1: U64
   h2: U64
@@ -593,7 +600,7 @@ inline fun add_c(a: U64, b: U64) -> (U64, U64)
 # five products a block to the 44-bit step's twelve. r is clamped, so r1
 # is a multiple of 4 and s1 = r1 + r1 / 4 folds the product's 2^128
 # terms back in.
-obj Mac64
+obj Mac64: Poly
   h0: U64
   h1: U64
   h2: U64
@@ -699,7 +706,7 @@ called fun run_long[ip: Bool, arch: target.Arch](dst: ![]U8, src: []U8, aad: []U
 # multiplier runs while the vector unit does. Opening MACs a group's
 # ciphertext in its own rounds, before the xor; sealing MACs it in the
 # next group's.
-fun long[ip: Bool, M](dst: ![]U8, src: []U8, aad: []U8, s: ?[16]U32, opening: Bool, mac: M) -> (U64, U64)
+fun long[ip: Bool, M: Poly + Copy](dst: ![]U8, src: []U8, aad: []U8, s: ?[16]U32, opening: Bool, mac: M) -> (U64, U64)
   n = dst.len
   new p = mac
   !p.blocks(aad)

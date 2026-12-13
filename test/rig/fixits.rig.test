@@ -1117,6 +1117,38 @@ fix "stmt.unwrap", "new a = a ?? return", resolved: false, prints: "2"
 
   show(2)
   show(none)
+
+# Every generic states its bounds (0.7): what a body does with a `T`,
+# its bounds give. The bounds it needs are written in its brackets, one
+# error for each parameter naming all it does; the check goes on as
+# though they were written.
+
+fix "bounds.write", "fun pair[K, V: Eq + Num](k: K, v: V) -> V", prints: "4"
+  # The bounds written stay, and the one the body needs joins them.
+
+  fun pair[K, V: Eq](k: K, v: V) -> V
+    v + v
+
+  print(pair("a", 2))
+
+fix "bounds.method", "fun total[T: Shape](x: ?T) -> Float", prints: "4.0"
+  # A method called on a `T` is an API's, which the writer chooses, and
+  # every instance's type provides.
+
+  api Shape
+    fun area(?@) -> Float
+
+  obj Square: Shape
+    side: Float
+
+    fun area(?@) -> Float
+      @side * @side
+
+  fun total[T](x: ?T) -> Float
+    x.area()
+
+  print(total(?Square(side: 2.0)))
+
 # Open error sets (0.7): a `match` ends with `_`, an open member's fields
 # bind by name, and an error's member is tested with `matches`.
 

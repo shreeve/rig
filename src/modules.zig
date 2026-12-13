@@ -1205,10 +1205,21 @@ pub const ModuleGraph = struct {
         try m.sema.diagnostics.append(self.allocator, .{ .severity = .@"error", .pos = at.start, .end = at.end, .message = message });
     }
 
+    /// Adds the ownership checker's diagnostic `d` to module `id`'s,
+    /// in the module's arena, with its fix (an ownership error that a
+    /// generic states its bounds carries one, `sema.statedError`).
     fn addDiagnostic(self: *ModuleGraph, id: ModuleId, d: sema.Diagnostic) Error!void {
         const m = self.get(id);
-        const owned = try m.sema.arena.allocator().dupe(u8, d.message);
-        try m.sema.diagnostics.append(self.allocator, .{ .severity = d.severity, .pos = d.pos, .end = d.end, .message = owned, .module = d.module });
+        const a = m.sema.arena.allocator();
+        const owned = try a.dupe(u8, d.message);
+        const fix: ?*const diag.Fix = if (d.fix) |f| blk: {
+            const edits = try a.alloc(diag.Edit, f.edits.len);
+            for (edits, f.edits) |*e, from| e.* = .{ .start = from.start, .end = from.end, .text = try a.dupe(u8, from.text) };
+            const out = try a.create(diag.Fix);
+            out.* = .{ .rule = f.rule, .kind = f.kind, .resolved = f.resolved, .edits = edits };
+            break :blk out;
+        } else null;
+        try m.sema.diagnostics.append(self.allocator, .{ .severity = d.severity, .pos = d.pos, .end = d.end, .message = owned, .module = d.module, .fix = fix });
     }
 
     /// Write every diagnostic, as `path:line:col: error: message`, up to

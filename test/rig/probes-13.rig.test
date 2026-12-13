@@ -159,7 +159,7 @@ test "r3-s36-containers-g01 lit to readparam", '''
   true
   true
 '''
-  fun f[T](xs: []T, x: ?T) -> Bool
+  fun f[T: Eq](xs: []T, x: ?T) -> Bool
     for e in xs
       if e == x
         return true

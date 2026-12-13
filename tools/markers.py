@@ -27,7 +27,7 @@ fun small(a: Int) -> Int
 called fun tiny(a: Int) -> Int
   a - 1
 
-obj Wrap[T]
+obj Wrap[T: Copy]
   value: T
 
   inline fun get(?@) -> T
@@ -40,7 +40,7 @@ obj Wrap[T]
   called fun same(?@) -> T
     @value
 
-inline fun larger[T](a: T, b: T) -> T
+inline fun larger[T: Ord](a: T, b: T) -> T
   a if a > b else b
 
 sub main()
@@ -192,7 +192,7 @@ test "markers"
 GENERIC = """fun pick[T](a: T, b: T, first: Bool) -> T
   a if first else b
 
-fun spread[T](x: T) -> T
+fun spread[T: Copy](x: T) -> T
   xs = [10000 of x]
   xs[7]
 

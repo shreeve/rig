@@ -581,7 +581,7 @@ test "ct array module const", "[1, 2, 3] 4 [1, 2, 3] 2"
 
   use lib
 
-  obj Ring[T, n: Int]
+  obj Ring[T: Copy, n: Int]
     items: [n]T
 
   sub main()
@@ -1494,11 +1494,10 @@ fail "foreign constant write", "9:3: cannot assign to constant `geo.KP`", "10:9:
     pub fun mk() -> Point
       Point(x: 0, y: 0, o: 1)
 
-fail "foreign instance names", "9:13: `conv[Bool]` cannot use `U = Bool`", "9:13: `conv[Bool]` is made by `lib.run[Bool]`", "10:19: `lib.Plain.sq` takes compile-time parameters", "11:11: `lib.max` takes compile-time parameters"
+fail "foreign instance names", "9:19: `lib.Plain.sq` takes compile-time parameters, so it can only be called, not used as a value", "10:11: `lib.max` takes compile-time parameters, so it can only be called, not used as a value", "8:13: `lib.run[Bool]` cannot use `T = Bool`: `Bool` is no number"
   # Another module's generics are named as this module spells them: a
-  # function as `lib.max`, a type's member as `lib.Plain.sq`, and a
-  # method instance by its own name, even where the module has a function
-  # of that name.
+  # function as `lib.max` or `lib.run[Bool]`, and a type's member as
+  # `lib.Plain.sq`.
 
   use lib
 
@@ -1512,13 +1511,13 @@ fail "foreign instance names", "9:13: `conv[Bool]` cannot use `U = Bool`", "9:13
     obj Wrap[T]
       v: T
 
-      fun conv[U](?@, u: U) -> U
+      fun conv[U: Num](?@, u: U) -> U
         u + u
 
     pub obj Plain
       x: Int
 
-      fun sq[U](?@, u: U) -> U
+      pub fun sq[U: Num](?@, u: U) -> U
         u * u
 
     pub fun conv(n: Int) -> Int
@@ -1527,7 +1526,7 @@ fail "foreign instance names", "9:13: `conv[Bool]` cannot use `U = Bool`", "9:13
     pub fun max[T](a: T, b: T) -> T
       a
 
-    pub fun run[T: Copy](x: T) -> T
+    pub fun run[T: Copy + Num](x: T) -> T
       w = Wrap(v: 1)
       w.conv(x)
 
@@ -1623,7 +1622,7 @@ fail "foreign polymorphic recursion", "9:13: `walk[Int]` leads to ever deeper in
     obj Walker
       n: Int
 
-      fun walk[U](?@, x: U) -> Int
+      fun walk[U: Copy](?@, x: U) -> Int
         @walk(Wrap(v: x))
 
     pub obj Outer
@@ -1747,10 +1746,10 @@ test "generic fn across modules", '''
     pub fun max[T: Ord](a: T, b: T) -> T
       a if a > b else b
 
-    fun bigger[T](a: T, b: T) -> T
+    fun bigger[T: Num](a: T, b: T) -> T
       a if a > b else b
 
-    pub fun biggest[T: Copy](a: T, b: T, c: T) -> T
+    pub fun biggest[T: Copy + Num](a: T, b: T, c: T) -> T
       bigger(bigger(a, b), c)
 
     pub fun keep[T](x: T) -> T
@@ -1766,14 +1765,14 @@ test "generic fn in module", "9 1.5 3"
 
   use lib
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a < b else b
 
   sub main()
     print(lib.biggest(3, 9, 4), lib.widest(1.5, 0.5), max(3, 9))
 
   file "lib.rig"
-    fun max[T](a: T, b: T) -> T
+    fun max[T: Num](a: T, b: T) -> T
       a if a > b else b
 
     pub fun biggest(a: Int, b: Int, c: Int) -> Int
@@ -1861,10 +1860,10 @@ test "generic method own param", '''
           i += 1
         Chain(items: <out)
 
-    obj Wrap[T]
+    obj Wrap[T: Copy]
       v: T
 
-      fun tag[U](?@, u: U) -> Wrap[Pair[T, U]]
+      fun tag[U: Copy](?@, u: U) -> Wrap[Pair[T, U]]
         Wrap(v: Pair(a: @v, b: u))
 
     pub fun tagged[T: Copy](x: T) -> Int
@@ -2207,7 +2206,7 @@ fail "marker frame instance across", "`gen` keeps 16000", "in `lib.gen[Int]`", e
     print(lib.gen(1, 0))
 
   file "lib.rig"
-    inline fun big[T](x: T, i: Int) -> Int
+    inline fun big[T: Copy](x: T, i: Int) -> Int
       t = [1000000 of x]
       t.len - 1000000 + i
 
@@ -2900,7 +2899,7 @@ test "public surface generic instances", '''
     print(w.inner.value, lib.uncover(w))
 
   file "lib.rig"
-    obj Wrap[T]
+    obj Wrap[T: Copy]
       pub v: T
 
       pub fun get(?@) -> T

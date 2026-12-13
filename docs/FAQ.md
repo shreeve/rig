@@ -111,8 +111,8 @@ Yes, and it calls them APIs, `api Shape`: the methods a type provides.
 `obj Square: Shape` names one on a type's header, `add Int: Shape`
 gives one to a type declared elsewhere, a bound `[T: Shape]` makes each
 call through it direct, and an API object, `?{Shape}` or `^{Shape}`,
-calls through a table, as Rust's `dyn` does. A generic body with no
-bound is checked at each instance a program makes
+calls through a table, as Rust's `dyn` does. Every generic names the
+bounds its body needs, and `rig check` writes the ones it can
 ([why](DESIGN.md#per-instance-checking-bounds-and-apis),
 [design/apis.md](design/apis.md)).
 

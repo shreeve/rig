@@ -1242,7 +1242,7 @@ test "function markers", release: true, '''
   called fun Counter.half(?@) -> Int
     @n / 2
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     value: T
 
     inline fun get(?@) -> T
@@ -1255,7 +1255,7 @@ test "function markers", release: true, '''
   called fun Wrap[T].same(?@) -> T
     @value
 
-  inline fun larger[T](a: T, b: T) -> T
+  inline fun larger[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun scaled[k: Int](x: Int) -> Int
@@ -1718,7 +1718,7 @@ test "keywords as member names", '''
     drop(!@)
       print("dropping", @type)
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     type: T
 
     fun error(?@) -> T
@@ -2858,7 +2858,7 @@ test "methods outside body", "3 8"
     x: Int
     y: Int
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
   fun Point.origin() -> Self
@@ -4070,7 +4070,7 @@ test "self move sigil", '''
       c.name = name
       <c
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun unwrap(<@) -> T
@@ -5289,7 +5289,7 @@ test "whitespace insensitive", '''
     red
     green
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T

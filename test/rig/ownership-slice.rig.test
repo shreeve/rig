@@ -67,7 +67,7 @@ test "slice argument viewed", release: true, '''
   fun head(s: (?String)?) -> ?String
     s ?? "none"
 
-  fun first[T](xs: []T) -> T
+  fun first[T: Copy](xs: []T) -> T
     xs[0]
 
   fun echo[T](x: T) -> T

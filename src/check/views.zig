@@ -1154,8 +1154,9 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         const arg = args[b.param];
         const pname = home.symbols.items[tparams[b.param]].name;
         const shown = try self.tyName(arg);
-        // A type parameter with no bound, which each instance decides;
-        // a `pub` declaration's is checked by its bounds, below.
+        // A type parameter not checked by its bounds, which each
+        // instance decides; a generic declaration's is checked by its
+        // bounds, below.
         var held: std.ArrayList(SymbolId) = .empty;
         try sema.reachedTypeVars(self.ctx, arg, &held, a);
         for (held.items) |p| {
@@ -1402,7 +1403,13 @@ pub fn instantiate(self: *Checker, gref: SymbolRef, args: []const TypeId, pos: u
             // as a written one is (`resolve`'s `instance_stacking`).
             try sema.checkInstanceStacked(self.ctx, ty, pos);
         }
-    } else try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos);
+    } else {
+        // Made in a generic body at its type parameters: each instance of
+        // the body makes this one, which meets its bounds by the body's
+        // (as `resolve` checks a spelled one).
+        if (sema.symbolAt(self.ctx, gref).type_params != null) _ = try sema.checkBounds(self.ctx, sema.paramRefs(self.ctx, gref), self.ctx.types.get(ty).parameterized_nominal.args, pos, .{ .type = ty });
+        try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos);
+    }
     return ty;
 }
 

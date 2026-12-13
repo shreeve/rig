@@ -24,7 +24,8 @@
 //! error is at as its escape (`escape`), or, for a computed row, takes
 //! the edit its site writes (`edit`), or writes a call to a gone
 //! formatting function as a template slot with its format spec
-//! (`spec`).
+//! (`spec`), or writes the bounds of the type parameter the error is at
+//! in its brackets (`bounds`).
 
 const std = @import("std");
 const diag = @import("diag.zig");
@@ -117,6 +118,10 @@ pub const Shape = enum {
     /// with the format spec its others give, `` `{n:x}` ``: a member
     /// row's, whose site makes the slot.
     spec,
+    /// The bracket entry of the type parameter the error is at, `T` or
+    /// `T: Eq`, is written again with the bounds its body needs, `T: Ord`:
+    /// a computed row's, whose site finds the entry and the bounds.
+    bounds,
 };
 
 /// How tightly a rewrite's template binds, from the grammar's levels:
@@ -346,13 +351,13 @@ comptime {
                 if (tail(r.new) != null and r.binds != .postfix) @compileError("rewrite fix-it row `" ++ r.id ++ "` keeps its self, so its template is a member's and binds as one");
             },
             .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
-            .delete_line, .escape, .edit => if (r.site != .computed) @compileError("fix-it row `" ++ r.id ++ "` computes its edit, so its site is `computed`"),
+            .delete_line, .escape, .edit, .bounds => if (r.site != .computed) @compileError("fix-it row `" ++ r.id ++ "` computes its edit, so its site is `computed`"),
             .spec => if (r.site != .member) @compileError("fix-it row `" ++ r.id ++ "` writes a call as a template slot, so its site is `member`"),
         };
         if (r.kind == .suggestion and r.shape != .rename) @compileError("suggestion fix-it row `" ++ r.id ++ "` has a shape: a suggestion makes no edit");
         if ((r.site == .method or r.site == .field) and std.meta.stringToEnum(Receiver, r.owner) == null) @compileError("fix-it row `" ++ r.id ++ "` of a built-in type names no Receiver as its owner");
         if (strayPlaceholder(r.says, fills(r.site, r.owner))) |name| @compileError("fix-it row `" ++ r.id ++ "` says `{" ++ name ++ "}`, which its site prints as written");
-        if (r.site == .computed and (r.old.len > 0 or (r.kind == .exact and r.shape != .delete_line and r.shape != .escape and r.shape != .edit))) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact with no edit its site computes");
+        if (r.site == .computed and (r.old.len > 0 or (r.kind == .exact and r.shape != .delete_line and r.shape != .escape and r.shape != .edit and r.shape != .bounds))) @compileError("computed fix-it row `" ++ r.id ++ "` has a key, or is exact with no edit its site computes");
         if (r.site != .computed and r.old.len == 0) @compileError("fix-it row `" ++ r.id ++ "` has no old spelling");
         if (r.site == .member and !std.mem.startsWith(u8, r.module, "std.")) @compileError("member fix-it row `" ++ r.id ++ "` names no std module");
         for (rows[0..i]) |q| {
@@ -664,6 +669,13 @@ pub const rows = [_]Row{
     .{ .id = "loop.index_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; if the loop was written element first, swap its names" },
     // `a ?? return 1` as a statement drops the value it takes out.
     .{ .id = "stmt.unwrap", .kind = .exact, .site = .computed, .shape = .edit, .says = "; to go on with the value, bind it" },
+    // A generic whose body does with a type parameter what its bounds do
+    // not give (0.7: every generic states its bounds): the bounds the
+    // body needs are written in its brackets. A method called on a `T`
+    // with no bound needs an API that declares it, which the writer
+    // chooses, and every instance's type then provides.
+    .{ .id = "bounds.write", .kind = .exact, .site = .computed, .shape = .bounds, .says = ": write `{self}`" },
+    .{ .id = "bounds.method", .kind = .suggestion, .site = .computed, .says = ": {self}" },
     // 0.7: std's error sets are open, so a `match` on one ends with `_`
     // and a member's field is bound by name; and a member is tested with
     // `matches`, which never compares fields.

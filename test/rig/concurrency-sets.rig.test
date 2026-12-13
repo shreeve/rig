@@ -368,7 +368,7 @@ test "sets all generic statement", seeds: 20, '''
   fun sq(n: Int) -> Int
     n * n
 
-  sub both[T](a: Task[T], b: Task[T])
+  sub both[T: Copy](a: Task[T], b: Task[T])
     task.all(<a, <b)
     print("waited")
 
@@ -390,7 +390,7 @@ test "sets all generic mixed", seeds: 20, '''
   fun sq(n: Int) -> Int
     n * n
 
-  sub both[T, U](a: Task[T], b: Task[U])
+  sub both[T: Copy, U: Copy](a: Task[T], b: Task[U])
     task.all(<a, <b)
     print("waited")
 

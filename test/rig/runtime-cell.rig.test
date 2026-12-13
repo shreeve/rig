@@ -394,7 +394,7 @@ test "cell through handle param", '''
     (!c).push(v + 1)
     print((!c).pop() ?? -1, c[0], c.len)
 
-  sub fill[T](c: *Cell[List[T]], v: T)
+  sub fill[T: Copy + Owned](c: *Cell[List[T]], v: T)
     (!c)[0] = v
     (!c).push(v)
 

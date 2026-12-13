@@ -148,7 +148,7 @@ expect_has "$facts" 'a closure' "a closure is an owner"
 {
     echo "$helper"
     echo
-    echo 'fun gen[T](x: T, i: Int) -> Int'
+    echo 'fun gen[T: Copy](x: T, i: Int) -> Int'
     echo '  y = x'
     echo '  s = 0'
     pile '  '

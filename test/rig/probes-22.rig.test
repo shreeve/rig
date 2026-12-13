@@ -240,7 +240,7 @@ test "review-hotfix7-p14-nested-place-payload", "5"
   fun getw[T](w: ?W[T]) -> ?W[T] from w
     w
 
-  fun nest[T](o: ?Opt[Opt[T]], d: T) -> T
+  fun nest[T: Copy](o: ?Opt[Opt[T]], d: T) -> T
     match o
       .some(inner) =>
         match inner

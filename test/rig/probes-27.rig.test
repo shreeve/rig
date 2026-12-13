@@ -1,7 +1,7 @@
 # Probes from past reviews and audits, 27 of 41: review-revamp-rest-p6-g04 to review-sc5-c5.
 
 test "review-revamp-rest-p6-g04", "8"
-  obj W[T]
+  obj W[T: Copy]
     v: T
     fun apply(?@, f: ?fun(T) -> T) -> T
       f(@v)
@@ -250,7 +250,7 @@ test "review-rule2-cell-handle-forms", '''
     (!y)[0] = 30
     (!y).push(31)
 
-  sub generic[T](c: *Cell[T], d: *Cell[T], v: T)
+  sub generic[T: Copy + Owned](c: *Cell[T], d: *Cell[T], v: T)
     (!c).set(v)
     _ = d.get()
 

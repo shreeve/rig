@@ -435,7 +435,7 @@ test "r3-or-generic-sound", "3 2 1"
   # oracle: take_both accept
   # oracle: main accept
 
-  obj Pair[T]
+  obj Pair[T: Copy]
     a: T
     b: T
 
@@ -445,7 +445,7 @@ test "r3-or-generic-sound", "3 2 1"
     sub put(!@, x: T)
       @a = <x
 
-  fun first[T](v: ?List[T]) -> T
+  fun first[T: Copy](v: ?List[T]) -> T
     v[0]
 
   fun take_both[T](x: T, y: T) -> List[T]

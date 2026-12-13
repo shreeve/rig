@@ -90,7 +90,7 @@ test "audit-emit-z1", '''
     print("side", k, c.n)
     k
 
-  fun pair[T](a: T, b: T) -> T
+  fun pair[T: Num](a: T, b: T) -> T
     a * 10 + b
 
   fun idx(c: !C) -> Int
@@ -690,7 +690,7 @@ test "audit-fuzz-c-ctx-.chk-c1376", "-32768"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -751,7 +751,7 @@ test "audit-fuzz-c-ctx-.chk-c193", "-9"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -813,7 +813,7 @@ test "audit-fuzz-c-ctx-.chk-c538", "-2.0 W538(f: -2.0, g: 1)"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -877,7 +877,7 @@ test "audit-fuzz-c-ctx-.chk-c928", "-5593548366059344594"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -943,7 +943,7 @@ test "audit-fuzz-c-ctx2-.chk-c1084", "191694661597162117"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1012,7 +1012,7 @@ test "audit-fuzz-c-ctx2-.chk-c1147", "541"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1074,7 +1074,7 @@ test "audit-fuzz-c-ctx2-.chk-c1339", "10.25"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1133,7 +1133,7 @@ test "audit-fuzz-c-ctx2-.chk-c1706", "128"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1193,7 +1193,7 @@ test "audit-fuzz-c-ctx2-.chk-c1745", "3"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1253,7 +1253,7 @@ test "audit-fuzz-c-ctx2-.chk-c1777", "29257"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1319,7 +1319,7 @@ test "audit-fuzz-c-ctx2-.chk-c1967", "-3.0"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1378,7 +1378,7 @@ test "audit-fuzz-c-ctx2-.chk-c2047", "-5"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1444,7 +1444,7 @@ test "audit-fuzz-c-ctx2-.chk-c2118", "2147483647 W2118(f: 2147483647, g: 1)"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1508,7 +1508,7 @@ test "audit-fuzz-c-ctx2-.chk-c223", "-170141183460469231731687303715884105728"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1567,7 +1567,7 @@ test "audit-fuzz-c-ctx2-.chk-c2293", "false false true"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1627,7 +1627,7 @@ test "audit-fuzz-c-ctx2-.chk-c3011", "-128"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1685,7 +1685,7 @@ test "audit-fuzz-c-ctx2-.chk-c4191", "2.5 0.0"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1755,7 +1755,7 @@ test "audit-fuzz-c-ctx2-.chk-c4248", "-9859"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1821,7 +1821,7 @@ test "audit-fuzz-c-ctx2-.chk-c4291", "340282366920938463463374607431768211455 [0
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1884,7 +1884,7 @@ test "audit-fuzz-c-ctx2-.chk-c4521", "[-5]"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -1943,7 +1943,7 @@ test "audit-fuzz-c-ctx2-.chk-c4532", "4"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2011,7 +2011,7 @@ test "audit-fuzz-c-ctx2-.chk-c4646", "127 5"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2072,7 +2072,7 @@ test "audit-fuzz-c-ctx2-.chk-c472", "6 [0, 0, 6]"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2138,7 +2138,7 @@ test "audit-fuzz-c-ctx2-.chk-c5129", "18"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2204,7 +2204,7 @@ test "audit-fuzz-c-ctx2-.chk-c5213", "129158169027848300914956498531366630129"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2262,7 +2262,7 @@ test "audit-fuzz-c-ctx2-.chk-c526", ".some(v: 1.0)"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2325,7 +2325,7 @@ test "audit-fuzz-c-ctx2-.chk-c531", "3.0"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2383,7 +2383,7 @@ test "audit-fuzz-c-ctx2-.chk-c5449", "30 30"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2448,7 +2448,7 @@ test "audit-fuzz-c-ctx2-.chk-c5551", "4 4"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2507,7 +2507,7 @@ test "audit-fuzz-c-ctx2-.chk-c5806", "-7"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2573,7 +2573,7 @@ test "audit-fuzz-c-ctx2-.chk-c5859", "[19]"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -2649,7 +2649,7 @@ test "audit-fuzz-c-ctx2-p00333", '''
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -3404,19 +3404,19 @@ test "audit-fuzz-c-lit-.chk-c2862", "[127, 127]"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
-  fun gmin[T](a: T, b: T) -> T
+  fun gmin[T: Ord](a: T, b: T) -> T
     a if a < b else b
 
-  fun gadd[T](a: T, b: T) -> T
+  fun gadd[T: Num](a: T, b: T) -> T
     a + b
 
-  fun gdbl[T](a: T) -> T
+  fun gdbl[T: Num](a: T) -> T
     a * 2
 
-  fun ghalf[T](a: T) -> T
+  fun ghalf[T: Num](a: T) -> T
     a / 2
 
   fun gsome[T](a: T) -> T?
@@ -3435,7 +3435,7 @@ test "audit-fuzz-c-lit-.chk-c2862", "[127, 127]"
   error GE
     bad
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
@@ -3444,7 +3444,7 @@ test "audit-fuzz-c-lit-.chk-c2862", "[127, 127]"
     fun make(x: T) -> Wrap[T]
       Wrap(v: x)
 
-  enum Opt[T]
+  enum Opt[T: Copy]
     some(v: T)
     nothing
 
@@ -3542,19 +3542,19 @@ test "audit-fuzz-c-lit-.chk-c891", "-32768"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
-  fun gmin[T](a: T, b: T) -> T
+  fun gmin[T: Ord](a: T, b: T) -> T
     a if a < b else b
 
-  fun gadd[T](a: T, b: T) -> T
+  fun gadd[T: Num](a: T, b: T) -> T
     a + b
 
-  fun gdbl[T](a: T) -> T
+  fun gdbl[T: Num](a: T) -> T
     a * 2
 
-  fun ghalf[T](a: T) -> T
+  fun ghalf[T: Num](a: T) -> T
     a / 2
 
   fun gsome[T](a: T) -> T?
@@ -3573,7 +3573,7 @@ test "audit-fuzz-c-lit-.chk-c891", "-32768"
   error GE
     bad
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
@@ -3582,7 +3582,7 @@ test "audit-fuzz-c-lit-.chk-c891", "-32768"
     fun make(x: T) -> Wrap[T]
       Wrap(v: x)
 
-  enum Opt[T]
+  enum Opt[T: Copy]
     some(v: T)
     nothing
 
@@ -3695,19 +3695,19 @@ test "audit-fuzz-c-lit-p00005", '''
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
-  fun gmin[T](a: T, b: T) -> T
+  fun gmin[T: Ord](a: T, b: T) -> T
     a if a < b else b
 
-  fun gadd[T](a: T, b: T) -> T
+  fun gadd[T: Num](a: T, b: T) -> T
     a + b
 
-  fun gdbl[T](a: T) -> T
+  fun gdbl[T: Num](a: T) -> T
     a * 2
 
-  fun ghalf[T](a: T) -> T
+  fun ghalf[T: Num](a: T) -> T
     a / 2
 
   fun gsome[T](a: T) -> T?
@@ -3726,7 +3726,7 @@ test "audit-fuzz-c-lit-p00005", '''
   error GE
     bad
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     v: T
 
     fun get(?@) -> T
@@ -3735,7 +3735,7 @@ test "audit-fuzz-c-lit-p00005", '''
     fun make(x: T) -> Wrap[T]
       Wrap(v: x)
 
-  enum Opt[T]
+  enum Opt[T: Copy]
     some(v: T)
     nothing
 
@@ -5040,10 +5040,10 @@ test "audit-fuzz-pf1-accepted-abca6d5a73", '''
     print(r12)
 
 test "audit-fuzz-pf1-accepted-d20598854b", "3 3.5 3.5"
-  fun half[T](x: T) -> T
+  fun half[T: Num](x: T) -> T
     x / 2
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Num](a: T, b: T) -> T
     a if a > b else b
 
   f: Float = half(7)
@@ -5238,7 +5238,7 @@ test "audit-fuzz-pf2-accepted-2173e5e6f5", "10.25 0.0"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -5301,7 +5301,7 @@ test "audit-fuzz-pf2-accepted-28965b4750", "14"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -6023,7 +6023,7 @@ test "audit-fuzz-pf2-accepted-52e968d706", "-12 [0, 0, -12]"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
@@ -6097,7 +6097,7 @@ test "audit-fuzz-pf2-accepted-5f14120516", "2"
   fun gid[T](a: T) -> T
     a
 
-  fun gmax[T](a: T, b: T) -> T
+  fun gmax[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   fun gsome[T](a: T) -> T?
