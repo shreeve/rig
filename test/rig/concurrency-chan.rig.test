@@ -442,7 +442,7 @@ fail "chan send arm stores no view", "9:36: cannot store a view of `s` in a `Cha
 fail "chan send arm of a generic stores no view at an instance", "8:3: `stash[?String]` cannot use `T = ?String`: the generic body sends a `T` into a channel, which holds no view, and a `?String` may view a String (a `Static` holds no view)", errors: 1
   use std.task
 
-  sub stash[T](ch: *Chan[T], v: T)!
+  sub stash[T: Copy + Owned](ch: *Chan[T], v: T)!
     _ = task.select(put: !ch.on_send(v))!
 
   sub keep(ch: *Chan[?String])!
@@ -458,10 +458,10 @@ fail "chan made in a bounded generic needs Owned", "8:4: `T` is bounded by `Send
   obj Box[T]
     v: T
 
-  fun mk[T: Sends]() -> *Chan[T]
+  fun mk[T: Owned + Sends]() -> *Chan[T]
     *Chan[T](1)
 
-  fun mka[T: Sends](v: T) -> *Actor[Box[T]]
+  fun mka[T: Owned + Sends](v: T) -> *Actor[Box[T]]
     *Actor(Box(v: <v))
 
   fun fine[T: Sends + Owned]() -> *Chan[T]
@@ -472,10 +472,10 @@ fail "chan made in a bounded generic needs Owned", "8:4: `T` is bounded by `Send
 fail "chan made in a generic holds no view", "11:5: `mk[?String]` cannot use `T = ?String`: the generic body makes a channel of `T`, which holds no view, and a `?String` may view a String (a `Static` holds no view)", "12:5: `pool[?String]` cannot use `T = ?String`", errors: 2
   # A channel's values hold no view, wherever the channel is made: in a
   # generic body, each instance's `T` holds none.
-  fun mk[T]() -> *Chan[T]
+  fun mk[T: Owned]() -> *Chan[T]
     *Chan[T](1)
 
-  fun pool[T]() -> List[*Chan[T]]
+  fun pool[T: Owned]() -> List[*Chan[T]]
     xs = List[*Chan[T]]()
     !xs.push(*Chan[T](1))
     xs

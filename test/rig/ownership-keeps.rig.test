@@ -310,7 +310,7 @@ fail "keeps generic body values is rejected", "10:5: `run` stores a view of `s` 
     sub fill(?@, out: !T, s: ?String)
       out = @f(s)
 
-  sub copy_all[T](out: !List[T], xs: []T)
+  sub copy_all[T: Copy](out: !List[T], xs: []T)
     for x in xs
       !out.push(x)
 

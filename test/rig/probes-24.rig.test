@@ -489,7 +489,7 @@ fail "review-payload-view-1-p03 generic payload", "cannot reassign `v` while a r
     some(v: T)
     nothing
 
-  sub f[T](o: !Opt[T], x: T)
+  sub f[T: Print](o: !Opt[T], x: T)
     match !o
       .some(v) =>
         s = ?v
@@ -1211,7 +1211,7 @@ fail "review-payload-view-3-c02 generic readmatch reassign", "cannot reassign `o
     some(t: T)
     nothing
 
-  fun f[T](a: Opt[T], d: Opt[T]) -> Int
+  fun f[T: Print](a: Opt[T], d: Opt[T]) -> Int
     o = <a
     match o
       .some(x) =>
@@ -1228,7 +1228,7 @@ fail "review-payload-view-3-c03 generic catchall reassign", "cannot reassign `o`
     some(t: T)
     nothing
 
-  fun f[T](a: Opt[T], d: Opt[T]) -> Int
+  fun f[T: Print](a: Opt[T], d: Opt[T]) -> Int
     o = <a
     match o
       .some(x) =>
@@ -1246,7 +1246,7 @@ fail "review-payload-view-3-c04 generic writematch view", "cannot reassign `x` w
     some(t: T)
     nothing
 
-  fun f[T](a: Opt[T], d: T) -> Int
+  fun f[T: Print](a: Opt[T], d: T) -> Int
     o = <a
     match !o
       .some(x) =>

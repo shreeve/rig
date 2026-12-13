@@ -4023,8 +4023,7 @@ a Cell, a Signal, an owned closure, or a channel, or make a channel of
 mk[T: Owned]() -> *Chan[T]`. Whether a literal fits a `T` is still checked at each instance.
 A bounded `T` passed to another generic provides only what its bounds
 name, and one without `Sends` or `Syncs` does not cross to another
-task. A `T` checked by its bounds (a bounded `T`, or a `pub`
-declaration's) that a generic it calls prints, through any number of
+task. A `T` (every type parameter is checked by its bounds) that a generic it calls prints, through any number of
 calls, a method's included, or that a generic type it names at `T`
 prints in a method, states `Print`: `pub sub show[T: Print](x: ?T)`
 passing `x` to a private `helper(x)` that prints it. A comparison reads its operands where they are and drops none: a

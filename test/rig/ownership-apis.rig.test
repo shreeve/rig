@@ -495,7 +495,7 @@ fail "apis object a generic body's owned closure names the object", "`stash[^{Sh
     fun area(?@) -> Float
       @side * @side
 
-  fun stash[T](x: T) -> *fun() -> Int
+  fun stash[T: Owned](x: T) -> *fun() -> Int
     *|<x| 2
 
   b: ^{Shape} = ^Square(side: 2.0)

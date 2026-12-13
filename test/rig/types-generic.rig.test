@@ -4,7 +4,7 @@ fail "generic array of resources", "`Wrap[*Int]` cannot use `T = *Int`: the gene
   # `[N]T` in a generic type needs plain data for `T`: an instance whose
   # argument owns a resource is rejected.
 
-  obj Wrap[T]
+  obj Wrap[T: Copy]
     xs: [2]T
 
   a: Wrap[Int] = Wrap(xs: [1, 2])
@@ -26,7 +26,7 @@ fail "generic body arith string", "11:4: `Wrap[?String]` cannot use `T = ?String
   # instantiation: `@value + 1` needs a numeric `T`, so `Wrap[?String]` is
   # rejected.
 
-  obj Wrap[T]
+  obj Wrap[T: Num]
     value: T
 
     fun bump(?@) -> T
@@ -43,7 +43,7 @@ fail "generic body copies resource", "`Keeper[*B]` cannot use `T = *B`: the gene
   obj B
     n: Int
 
-  obj Keeper[T]
+  obj Keeper[T: Copy]
     v: T
 
     fun id(?@, x: T) -> T
@@ -52,7 +52,7 @@ fail "generic body copies resource", "`Keeper[*B]` cannot use `T = *B`: the gene
     sub run(?@, x: T)
       @id(<x)
 
-  obj Counter[T]
+  obj Counter[T: Clone]
     v: T
 
     fun count(?@, x: T) -> Int
@@ -72,10 +72,10 @@ fail "generic body discards results", "`g[String]` cannot use `T = String`: the 
   fun two[T](a: T, b: T) -> (T, T)
     return <a, <b
 
-  sub g[T](a: T, b: T)
+  sub g[T: Copy](a: T, b: T)
     two(<a, <b)
 
-  sub both[T](a: Task[T], b: Task[T])
+  sub both[T: Copy](a: Task[T], b: Task[T])
     task.all(<a, <b)
 
   fun mk(n: Int) -> String
@@ -480,7 +480,7 @@ fail "generic copy of cell holder", "16:17: a value of `Counter` holds a Cell, s
   obj Counter
     hits: Cell[Int]
 
-  sub each[T](xs: ?[2]T, f: ?fun(?T) -> Int)
+  sub each[T: Copy](xs: ?[2]T, f: ?fun(?T) -> Int)
     for k in xs
       _ = f(?k)
 
@@ -594,7 +594,7 @@ fail "generic eq made temporary", "`same[String]` cannot use `T = String`: the g
   fun pick[T](v: T) -> T
     v
 
-  fun same[T](c: Bool, a: T, b: T, x: T) -> Bool
+  fun same[T: Copy + Eq](c: Bool, a: T, b: T, x: T) -> Bool
     (pick(<a) if c else b) == x
 
   print(same(true, 1, 2, 1))
@@ -607,16 +607,16 @@ fail "generic ordering made temporary", "`lt[String]` cannot use `K = String`: t
   fun mk() -> String
     String("a")
 
-  fun lt[K](f: ?fun() -> K) -> Bool
+  fun lt[K: Copy + Ord](f: ?fun() -> K) -> Bool
     f() < f()
 
-  fun le[K](f: ?fun() -> K, k: ?K) -> Bool
+  fun le[K: Copy + Ord](f: ?fun() -> K, k: ?K) -> Bool
     f() <= k
 
-  fun gt[K](f: ?fun() -> K, k: K) -> Bool
+  fun gt[K: Copy + Ord](f: ?fun() -> K, k: K) -> Bool
     k > f()
 
-  fun ge[K](f: ?fun() -> K) -> Bool
+  fun ge[K: Copy + Ord](f: ?fun() -> K) -> Bool
     f() >= f()
 
   s = String("b")
@@ -626,7 +626,7 @@ fail "bounded ordering made temporary", "5:3: `K` is bounded by `Ord`, which doe
   # Under a bound, the body is checked against the bound alone: `Ord`
   # gives no value that owns no resource, so its temporaries need `Copy`.
 
-  fun lt[K: Ord](f: ?fun() -> K) -> Bool
+  fun lt[K: Copy + Ord](f: ?fun() -> K) -> Bool
     f() < f()
 
   fun mk() -> Int
@@ -717,10 +717,10 @@ fail "generic equality owning", "24:7: `same[Res]` cannot use `T = Res`: the gen
     id: Int
     h: *Res
 
-  fun same[T](a: ?T, b: ?T) -> Bool
+  fun same[T: Eq](a: ?T, b: ?T) -> Bool
     a == b
 
-  fun pos[T](xs: []T, want: ?T) -> Int
+  fun pos[T: Eq](xs: []T, want: ?T) -> Int
     for x, i in xs
       if x == want
         return i
@@ -1447,10 +1447,10 @@ fail "generic fn missing operation", "15:7: `max[P]` cannot use `T = P`: the gen
   obj P
     n: Int
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
-  fun bump[T](x: T) -> T
+  fun bump[T: Num](x: T) -> T
     x + 1
 
   print(max(3, 7))
@@ -1786,10 +1786,10 @@ fail "generic fn viewed operand missing", "20:7: `same[H]` cannot use `T = H`: t
   obj H
     p: *P
 
-  fun same[T](a: ?T, b: ?T) -> Bool
+  fun same[T: Eq](a: ?T, b: ?T) -> Bool
     a == b
 
-  fun bigger[T](a: !T, b: ?T) -> Bool
+  fun bigger[T: Ord](a: !T, b: ?T) -> Bool
     a > b
 
   s = H(p: *P(n: 0))
@@ -2135,22 +2135,22 @@ fail "generic literal must fit", "`Half[Int]` cannot use `T = Int`: the generic 
   # A literal in a generic body becomes a `T`, so every instance must hold
   # it; negation needs a signed `T`, and a constant shift a wide enough one.
 
-  obj Half[T]
+  obj Half[T: Num]
     v: T
     fun get(?@) -> T
       @v * 1.5
 
-  obj Big[T]
+  obj Big[T: Num]
     v: T
     fun get(?@) -> T
       @v + 300
 
-  obj Neg[T]
+  obj Neg[T: Signed]
     v: T
     fun get(?@) -> T
       -@v
 
-  obj Wide[T]
+  obj Wide[T: Integer]
     v: T
     fun get(?@) -> T
       @v << 9
@@ -2384,7 +2384,7 @@ fail "generic ordering", "11:7: `max[Point]` cannot use `T = Point`: the generic
   obj Point
     x: Int
 
-  fun max[T](a: T, b: T) -> T
+  fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
   print(max("a", "b"))
@@ -2500,77 +2500,77 @@ fail "generic payload copy any subject", "`place[String]` cannot use `T = String
   fun getxs[T](xs: ?List[T]) -> ?List[T] from xs
     xs
 
-  fun place[T](o: ?Opt[T], d: T) -> T
+  fun place[T: Copy](o: ?Opt[T], d: T) -> T
     match o
       .some(v) => v
       .nothing => <d
 
-  fun view[T](o: ?Opt[T], d: T) -> T
+  fun view[T: Copy](o: ?Opt[T], d: T) -> T
     match ?o
       .some(v) => v
       .nothing => <d
 
-  fun call[T](o: ?Opt[T], d: T) -> T
+  fun call[T: Copy](o: ?Opt[T], d: T) -> T
     match get(o)
       .some(v) => v
       .nothing => <d
 
-  fun view_call[T](o: ?Opt[T], d: T) -> T
+  fun view_call[T: Copy](o: ?Opt[T], d: T) -> T
     match ?get(o)
       .some(v) => v
       .nothing => <d
 
-  fun branch[T](o: ?Opt[T], o2: ?Opt[T], c: Bool, d: T) -> T
+  fun branch[T: Copy](o: ?Opt[T], o2: ?Opt[T], c: Bool, d: T) -> T
     match (o if c else o2)
       .some(v) => v
       .nothing => <d
 
-  fun branch_call[T](o: ?Opt[T], o2: ?Opt[T], c: Bool, d: T) -> T
+  fun branch_call[T: Copy](o: ?Opt[T], o2: ?Opt[T], c: Bool, d: T) -> T
     match (get(o) if c else get(o2))
       .some(v) => v
       .nothing => <d
 
-  fun field[T](w: ?W[T], d: T) -> T
+  fun field[T: Copy](w: ?W[T], d: T) -> T
     match w.o
       .some(v) => v
       .nothing => <d
 
-  fun field_of_call[T](w: ?W[T], d: T) -> T
+  fun field_of_call[T: Copy](w: ?W[T], d: T) -> T
     match getw(w).o
       .some(v) => v
       .nothing => <d
 
-  fun field_of_branch[T](w: ?W[T], w2: ?W[T], c: Bool, d: T) -> T
+  fun field_of_branch[T: Copy](w: ?W[T], w2: ?W[T], c: Bool, d: T) -> T
     match (w if c else w2).o
       .some(v) => v
       .nothing => <d
 
-  fun elem[T](a: ?List[Opt[T]], d: T) -> T
+  fun elem[T: Copy](a: ?List[Opt[T]], d: T) -> T
     match a[0]
       .some(v) => v
       .nothing => <d
 
-  fun elem_of_call[T](a: ?List[Opt[T]], d: T) -> T
+  fun elem_of_call[T: Copy](a: ?List[Opt[T]], d: T) -> T
     match geta(a)[0]
       .some(v) => v
       .nothing => <d
 
-  fun guarded[T](o: ?Opt[T], c: Bool, d: T) -> T
+  fun guarded[T: Copy](o: ?Opt[T], c: Bool, d: T) -> T
     match get(o)
       .some(v) if c => v
       _ => <d
 
-  fun branch_value[T](o: ?Opt[T], c: Bool, d: T) -> T
+  fun branch_value[T: Copy](o: ?Opt[T], c: Bool, d: T) -> T
     match get(o)
       .some(v) => v if c else <d
       .nothing => <d
 
-  fun holder[T](e: ?E[T], d: T) -> P[T]
+  fun holder[T: Copy](e: ?E[T], d: T) -> P[T]
     match gete(e)
       .has(p) => p
       _ => P(x: <d)
 
-  fun nested[T](o: ?Opt[Opt[T]], d: T) -> T
+  fun nested[T: Copy](o: ?Opt[Opt[T]], d: T) -> T
     match get(o)
       .some(inner) =>
         match inner
@@ -2578,21 +2578,21 @@ fail "generic payload copy any subject", "`place[String]` cannot use `T = String
           .nothing => <d
       .nothing => <d
 
-  fun catch_all[T](w: ?W[T]) -> Opt[T]
+  fun catch_all[T: Copy](w: ?W[T]) -> Opt[T]
     match getw(w).o
       x => x
 
-  fun as_field_of_call[T](w: ?W[T], d: T) -> T
+  fun as_field_of_call[T: Copy](w: ?W[T], d: T) -> T
     if getw(w).p as v
       return v
     <d
 
-  fun while_field_of_branch[T](w: ?W[T], w2: ?W[T], c: Bool, d: T) -> T
+  fun while_field_of_branch[T: Copy](w: ?W[T], w2: ?W[T], c: Bool, d: T) -> T
     while (w if c else w2).p as v
       return v
     <d
 
-  fun for_call[T](xs: ?List[T], d: T) -> T
+  fun for_call[T: Copy](xs: ?List[T], d: T) -> T
     for x in getxs(xs)
       return x
     <d
@@ -2865,7 +2865,7 @@ fail "generic share of weak", "15:5: `share[~Node]` cannot use `T = ~Node`: the 
   obj Node
     id: Int
 
-  fun share[T](x: T) -> T
+  fun share[T: Copy](x: T) -> T
     h = *x
     x
 
@@ -3195,7 +3195,7 @@ fail "generic variant payload literal", "15:7: `holds[fun(Int) -> Int]` cannot u
     some(value: T)
     nothing
 
-  fun holds[T](o: ?Opt[T], x: T) -> Bool
+  fun holds[T: Copy + Eq](o: ?Opt[T], x: T) -> Bool
     o == .some(value: x)
 
   fun inc(x: Int) -> Int
@@ -3254,7 +3254,7 @@ fail "generic whole division", "11:7: `Wrap[Float]` cannot use `T = Float`: the 
   # whose type parameter is a float is rejected where the body gives a `T`
   # one.
 
-  obj Wrap[T]
+  obj Wrap[T: Integer]
     v: T
 
     fun half(?@) -> T

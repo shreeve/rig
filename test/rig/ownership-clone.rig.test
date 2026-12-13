@@ -112,14 +112,14 @@ fail "a type parameter clones only where its instance clones", "`dup[Res]` canno
   fun dup[T: Clone](x: ?T) -> T
     +x
 
-  fun loose[T](x: ?T) -> T
+  fun loose[T: Clone](x: ?T) -> T
     +x
 
-  fun capl[T](x: ?T) -> Int
+  fun capl[T: Clone](x: ?T) -> Int
     f = |+x| 1
     f()
 
-  fun ord[T: Ord](x: ?T) -> T
+  fun ord[T: Clone + Ord](x: ?T) -> T
     +x
 
   r = Res(n: 1)

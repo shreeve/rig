@@ -2471,7 +2471,7 @@ fail "task generic instance result", "`go[*fun() -> Int]` cannot use `T = *fun()
   fun call[T](f: fun() -> T) -> T
     f()
 
-  fun go[T](f: fun() -> T) -> T
+  fun go[T: Sends](f: fun() -> T) -> T
     t = call(f)&
     >t
 

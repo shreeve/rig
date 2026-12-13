@@ -1324,7 +1324,7 @@ fail "review-b4b-2-p32 generic catchall made", "`x` is dropped here, at the end 
   fun mk[T](a: T) -> Opt[T]
     Opt.some(v: <a)
 
-  sub g[T](a: T, b: T)
+  sub g[T: Copy + Print](a: T, b: T)
     w = Opt.some(v: <b)
     ws = ?w
     match mk(<a)
@@ -1712,7 +1712,7 @@ fail "review-b4b-2-p76 generic elem temp push", "cannot change `v` while a read 
     a = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7]
     a[1]
 
-  sub g[T](a: T, b: T, c: T, k: T)
+  sub g[T: Print](a: T, b: T, c: T, k: T)
     v: List[Opt[T]] = List()
     !v.push(Opt.some(v: <a))
     !v.push(Opt.some(v: <b))
@@ -1742,7 +1742,7 @@ fail "review-b4b-2-p77 generic box", "cannot reassign `bx` while a read view of 
     a = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7]
     a[1]
 
-  sub g[T](a: T, b: T, k: T)
+  sub g[T: Print](a: T, b: T, k: T)
     bx = ^Opt.some(v: <a)
     saved = ?k
     match bx

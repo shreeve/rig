@@ -8488,7 +8488,7 @@ fail "owned closure callee writes self", "14:12: cannot change `@` while the cal
       if @opt as f
         f(!@)
 
-  obj H[T]
+  obj H[T: Copy]
     n: T
     hook: *sub(!H[T], T)
 
@@ -10479,7 +10479,7 @@ fail "string copies keep text", "13:1: cannot change `t` while a read view of it
   # views, not the List: dropping the List is fine, changing the Text is not,
   # and the Text must outlive the copy.
 
-  fun first[T](xs: ?List[T]) -> T
+  fun first[T: Copy](xs: ?List[T]) -> T
     xs[0]
 
   v: List[?String] = List()
@@ -10687,10 +10687,10 @@ fail "string view untracked", "14:1: `put[?String]` cannot use `T = ?String`: th
   # not a view, not a String parameter, not a closure's String parameter
   # stored through a capture, and not a generic `T` that is a String.
 
-  sub put[T](c: !Cell[T], x: T)
+  sub put[T: Copy + Owned](c: !Cell[T], x: T)
     !c.set(x)
 
-  fun later[T](x: T) -> *sub()
+  fun later[T: Clone + Owned + Print](x: T) -> *sub()
     *|+x| print(x)
 
   t = String("abc")

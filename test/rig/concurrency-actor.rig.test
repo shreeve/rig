@@ -420,10 +420,10 @@ fail "actor made in a generic holds no view", "16:5: `mk[?String]` cannot use `T
     fun get(?@) -> Int
       1
 
-  fun mk[T](v: T) -> *Actor[Box[T]]
+  fun mk[T: Copy + Owned + Sends](v: T) -> *Actor[Box[T]]
     *Actor(Box(v: v))
 
-  fun again[T]() -> *Actor[Box[T?]]
+  fun again[T: Owned + Sends]() -> *Actor[Box[T?]]
     *Actor.supervised(*|| Box[T?](v: none))
 
   s = String("text on the heap")
@@ -907,7 +907,7 @@ fail "actor generic instance value", "`go[*fun() -> Int]` cannot use `T = *fun()
     fun get(?@) -> Int
       1
 
-  fun go[T](x: T) -> Int
+  fun go[T: Sends](x: T) -> Int
     a = *Actor(Box[T](x: <x))
     a.get()
 
@@ -921,7 +921,7 @@ fail "actor generic instance argument", "`go[*fun() -> Int]` cannot use `T = *fu
     fun take(?@, x: T) -> Int
       @n
 
-  fun go[T](x: T) -> Int
+  fun go[T: Sends](x: T) -> Int
     a = *Actor(Box[T](n: 1))
     a.take(<x)
 

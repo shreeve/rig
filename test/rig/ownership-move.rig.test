@@ -596,7 +596,7 @@ fail "move part of made value", "44:3: cannot move a part out of the temporary `
   obj G[T]
     f: T
 
-  fun generic[T](x: T) -> T
+  fun generic[T: Copy](x: T) -> T
     <G(f: <x).f
 
   sub owning()

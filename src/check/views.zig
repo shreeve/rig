@@ -1149,8 +1149,9 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         const arg = args[b.param];
         const pname = home.symbols.items[tparams[b.param]].name;
         const shown = try self.tyName(arg);
-        // A type parameter with no bound, which each instance decides;
-        // a `pub` declaration's is checked by its bounds, below.
+        // A type parameter not checked by its bounds, which each
+        // instance decides; a generic declaration's is checked by its
+        // bounds, below.
         var held: std.ArrayList(SymbolId) = .empty;
         try sema.reachedTypeVars(self.ctx, arg, &held, a);
         for (held.items) |p| {

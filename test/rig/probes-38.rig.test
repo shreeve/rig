@@ -624,7 +624,7 @@ fail "seam3-review1-e12 gen vec cell string base", "`keep[?String]` cannot use `
   print(old[0])
 
 fail "seam3-review1-e13 gen vec closure string base", "`mk[?String]` cannot use `T = ?String`: the generic body stores a `T` in an owned closure, which holds no view, and a `?String` may view a String (a `Static` holds no view)"
-  fun mk[T](x: T) -> *sub()
+  fun mk[T: Copy + Owned + Print](x: T) -> *sub()
     xs: List[T] = List()
     !xs.push(x)
     *|<xs| print(xs[0])
@@ -639,7 +639,7 @@ fail "seam3-review1-e15 gen shared closure box owner", "`mk[?^String]` cannot us
   obj Hold[T]
     v: T
 
-  fun mk[T](x: T) -> *sub()
+  fun mk[T: Copy + Owned + Print](x: T) -> *sub()
     h = *Hold(v: x)
     *|<h| print(h.v)
 
@@ -652,7 +652,7 @@ fail "seam3-review1-e16 gen weak closure", "`mk[?^String]` cannot use `T = ?^Str
   obj Hold[T]
     v: T
 
-  fun mk[T](x: T) -> *sub()
+  fun mk[T: Copy + Owned + Print](x: T) -> *sub()
     h = *Hold(v: x)
     w = ~h
     *|<w, <h| print(h.v)

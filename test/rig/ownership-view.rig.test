@@ -463,7 +463,7 @@ fail "view result owning value", "15:10: type mismatch: expected `T`, got `!T`; 
   fun wr[T](a: !T) -> !T
     a
 
-  fun copy[T](a: !T) -> T
+  fun copy[T: Copy](a: !T) -> T
     x: T = wr(!a)
     x
 

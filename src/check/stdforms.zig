@@ -222,7 +222,7 @@ pub fn crossingTypeOf(self: *Checker, part: Sexp, ty: TypeId) Error!TypeId {
     };
 }
 
-/// A crossing at `at` that a `pub` declaration's type parameter
+/// A crossing at `at` that a generic declaration's type parameter
 /// `blocker` does not state, reported at the parameter
 /// (`sema.reportStated`): false for any other blocker.
 pub fn statedCrossing(self: *Checker, blocker: TypeId, how: sema.Crossing, at: u32) Error!bool {

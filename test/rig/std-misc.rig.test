@@ -2674,7 +2674,7 @@ fail "random read loop", "23:11: cannot make a view of `a if f else b`: it may b
   # `T` does (`count`), and one over an array made here takes it, but a
   # branching source, which may be a name's, is bound to a name first.
 
-  fun count[T](xs: ?[2]T) -> Int
+  fun count[T: Copy](xs: ?[2]T) -> Int
     new n = 0
     for x in xs
       n += 1

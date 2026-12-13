@@ -533,7 +533,7 @@ fail "saturating operands", "12:7: operator `+|` requires integer operands; got 
   # are rejected, as for the wrapping forms, and so is a generic body's `T`
   # that is no integer.
 
-  fun twice[T](x: T) -> T
+  fun twice[T: Integer](x: T) -> T
     x +| x
 
   f = 1.5
@@ -1533,7 +1533,7 @@ fail "string plus int", "4:5: operator `+` requires numeric operands; got `Stati
 fail "string push generic", "7:1: `put[Float]` cannot use `T = Float`: the generic body applies `push` to `T`, which `Float` does not support"
   # A type parameter given to `push[T, e]` must be an integer in every instance.
 
-  sub put[T](t: !String, v: T)
+  sub put[T: Integer](t: !String, v: T)
     !t.push[T, .big](v)
 
   s = String()

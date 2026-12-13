@@ -121,7 +121,7 @@ fail "apis bound passed on", "`max[U]` cannot use `T = U`: `U` cannot be ordered
   fun max[T: Ord](a: T, b: T) -> T
     a if a > b else b
 
-  fun pick[U: Eq](a: U, b: U) -> U
+  fun pick[U: Copy + Ord](a: U, b: U) -> U
     max(a, b)
 
   print(pick(1, 2))
@@ -129,7 +129,7 @@ fail "apis bound passed on", "`max[U]` cannot use `T = U`: `U` cannot be ordered
 fail "apis body beyond bounds", "`T` is bounded by `Ord`, which does not give arithmetic; add `Num` to its bounds: `[T: Ord + Num]`", "`T` is bounded by `Ord`, which gives no method `area`; a call on a `T` is checked at each instance only where `T` has no bound"
   # A bounded parameter is checked against its bounds alone.
 
-  fun add[T: Ord](a: T, b: T) -> T
+  fun add[T: Ord + Num](a: T, b: T) -> T
     a + b
 
   fun area[T: Ord](x: ?T) -> Float
@@ -140,7 +140,7 @@ fail "apis body beyond bounds", "`T` is bounded by `Ord`, which does not give ar
 fail "apis bounded copy", "`T` is bounded by `Eq`, which does not give a copy; add `Copy` to its bounds: `[T: Copy + Eq]`"
   # A body copies a bounded `T` only when its bounds name `Copy`.
 
-  fun twice[T: Eq](a: T) -> T
+  fun twice[T: Copy + Eq](a: T) -> T
     b = a
     a
 
@@ -167,7 +167,7 @@ fail "apis bounded copy through a view", "`T` is bounded by `Eq`, which does not
   # A bounded `T` without `Copy` is copied out of a view no more than out
   # of a name.
 
-  fun get[T: Eq](x: ?T) -> T
+  fun get[T: Copy + Eq](x: ?T) -> T
     x
 
   n = 9
@@ -729,7 +729,7 @@ fail "apis own unprovided bound", "`count[U]` cannot use `T = U`: `count` needs 
   fun count[T: Shape](xs: ?List[T]) -> Int
     xs.len
 
-  fun outer[U: Print](xs: ?List[U]) -> Int
+  fun outer[U: Shape + Print](xs: ?List[U]) -> Int
     count(?xs)
 
   xs: List[Int] = List()
@@ -773,7 +773,7 @@ fail "apis own bounded body", "`T` is bounded by `Shape`, which does not give or
   api Shape
     fun area(?@) -> Float
 
-  fun bigger[T: Shape](a: T, b: T) -> Bool
+  fun bigger[T: Shape + Ord](a: T, b: T) -> Bool
     a < b
 
   fun edge[T: Shape](x: ?T) -> Float
@@ -1710,14 +1710,14 @@ fail "apis a call through a bound checks the method's instance", errors: 3, "`Sq
   obj Sq: Keyed
     n: Int
 
-    fun look[K](?@, k: ?K) -> Bool
+    fun look[K: Hash](?@, k: ?K) -> Bool
       k.hash() > 0
 
     fun size[n: Int](!@) -> Int
       a: [n]Int = [n of 0]
       a.len + @n
 
-    fun scale[T](<@, x: T) -> Int
+    fun scale[T: Num](<@, x: T) -> Int
       y = x * 300
       @n
 
@@ -1744,13 +1744,13 @@ fail "apis a call through an API checks an addition's instance", errors: 2, "`In
     fun first(?@) -> Bool
 
   add Int: Keyed
-    fun look[K](?@, k: ?K) -> Bool
+    fun look[K: Hash](?@, k: ?K) -> Bool
       k.hash() > 0
 
     fun first(?@) -> Bool
       @ > 0
 
-  add List[T]: Keyed
+  add List[T: Hash]: Keyed
     fun look[K](?@, k: ?K) -> Bool
       true
 
@@ -1775,7 +1775,7 @@ fail "apis an addition's instance is named by its type", errors: 1, "`Map[Int, I
     fun look[K](?@, k: ?K) -> Bool
 
   add Map[K, V]: Keyed
-    fun look[J](?@, k: ?J) -> Bool
+    fun look[J: Hash](?@, k: ?J) -> Bool
       k.hash() > 0
 
   fun probe[T: Keyed](t: ?T) -> Bool
@@ -1800,13 +1800,13 @@ fail "apis a default's call through Self checks the method's instance", errors: 
   obj Sq: Keyed
     n: Int
 
-    fun look[K](?@, k: ?K) -> Bool
+    fun look[K: Hash](?@, k: ?K) -> Bool
       k.hash() > 0
 
   obj Tri: Keyed
     n: Int
 
-    fun look[K](?@, k: ?K) -> Bool
+    fun look[K: Hash](?@, k: ?K) -> Bool
       k.hash() > 1
 
   fun relay[T: Keyed](t: ?T) -> Bool
@@ -1825,13 +1825,13 @@ fail "apis a call through an API's name checks the method's instance", errors: 2
   obj Sq: Keyed
     n: Int
 
-    fun look[K](?@, k: ?K) -> Bool
+    fun look[K: Hash](?@, k: ?K) -> Bool
       k.hash() > 0
 
   obj Tri: Keyed
     n: Int
 
-    fun look[K](?@, k: ?K) -> Bool
+    fun look[K: Hash](?@, k: ?K) -> Bool
       k.hash() > 1
 
   fun named[T: Keyed](t: ?T) -> Bool
@@ -1865,7 +1865,7 @@ fail "apis a call through a bound checks another module's method", errors: 2, "`
       fun look[K](?@, k: ?K) -> Bool
 
     add Int: Keyed
-      fun look[K](?@, k: ?K) -> Bool
+      fun look[K: Hash](?@, k: ?K) -> Bool
         k.hash() > 0
 
     pub fun probe[T: Keyed](t: ?T) -> Bool
@@ -1903,7 +1903,7 @@ fail "apis a call through a bound reports a method's bound once", errors: 1, "`l
     fun look[K: Hash](?@, k: ?K) -> Bool
       k.hash() > 0
 
-  fun probe[T: Keyed, X](t: ?T, x: ?X) -> Bool
+  fun probe[T: Keyed, X: Hash](t: ?T, x: ?X) -> Bool
     t.look(?x)
 
   print(probe(?Sq(n: 1), ?1.5))
@@ -2278,16 +2278,16 @@ fail "apis own unbounded meets a bound", "13:22: `Bag[T]` cannot use `T = T`: `B
   fun total[T: Shape](x: ?T) -> Float
     x.area()
 
-  fun make[T](x: T) -> Bag[T]
+  fun make[T: Shape](x: T) -> Bag[T]
     Bag[T](items: List())
 
-  obj Holder[U]
+  obj Holder[U: Shape]
     b: Bag[U]
 
   fun count[T: Shape](b: ?Bag[T]) -> Int
     b.items.len
 
-  fun outer[T](x: ?T) -> Float
+  fun outer[T: Shape](x: ?T) -> Float
     total(x)
 
   print(1)
@@ -2607,7 +2607,7 @@ fail "apis own method bounds and a parameter with no bound", "`Wrap[U].doubled` 
   api Shape
     fun area(?@) -> Float
 
-  obj Wrap[T]
+  obj Wrap[T: Shape]
     x: T
 
     fun twice(?@) -> Float
@@ -2616,7 +2616,7 @@ fail "apis own method bounds and a parameter with no bound", "`Wrap[U].doubled` 
   fun Wrap[T: Shape].doubled(?@) -> Float
     2.0 * @x.area()
 
-  fun f[U](w: ?Wrap[U]) -> Float
+  fun f[U: Shape](w: ?Wrap[U]) -> Float
     w.doubled()
 
   print(1)
@@ -2678,7 +2678,7 @@ fail "apis own method bounds of how a value moves", "`Box.c` bounds `T` by `Copy
 fail "apis own method bounds in the body", "`T` is bounded by `Print`, which does not give `==` / `!=`; add `Eq` to its bounds: `[T: Eq + Print]`"
   # A body under a bound does what its bounds name, as any bounded body.
 
-  obj Pair[T]
+  obj Pair[T: Eq + Print]
     a: T
     b: T
 
@@ -3574,37 +3574,37 @@ fail "apis pub states the Print of a body it forwards to", "8:14: `pub sub show[
   # print of its `T`: directly, through two of them, in what a `[]T`
   # holds, from a method, through a generic type's instance, and a
   # bounded `T` its bounds.
-  sub helper[U](x: ?U)
+  sub helper[U: Print](x: ?U)
     print(x)
 
-  pub sub show[T](x: ?T)
+  pub sub show[T: Print](x: ?T)
     helper(x)
 
-  fun text[U](x: ?U) -> String
+  fun text[U: Print](x: ?U) -> String
     String("<", x, ">")
 
-  fun wrap[U](x: ?U) -> String
+  fun wrap[U: Print](x: ?U) -> String
     text(x)
 
-  pub fun label[T](x: ?T) -> String
+  pub fun label[T: Print](x: ?T) -> String
     wrap(x)
 
-  sub each[U](xs: []U)
+  sub each[U: Print](xs: []U)
     print(xs)
 
-  pub sub list[T](xs: []T)
+  pub sub list[T: Print](xs: []T)
     each(xs)
 
-  pub obj Wrap[T]
+  pub obj Wrap[T: Print]
     v: T
 
     pub sub show(?@)
       helper(?@v)
 
-  sub keyed[T: Eq](x: ?T)
+  sub keyed[T: Eq + Print](x: ?T)
     helper(x)
 
-  obj Box[U]
+  obj Box[U: Print]
     v: U
 
     sub show(?@)
@@ -3690,10 +3690,10 @@ fail "apis pub states Print of a library body it forwards to, unstated", "`pub s
     shown.show(?7)
 
   file "shown.rig"
-    sub helper[U](x: ?U)
+    sub helper[U: Print](x: ?U)
       print(x)
 
-    pub sub show[T](x: ?T)
+    pub sub show[T: Print](x: ?T)
       helper(x)
 
 fail "apis pub states its bounds arithmetic", "`pub fun sum[T]` adds `T`s: write `[T: Num]`", "`pub fun neg[T]` negates a `T`: write `[T: Signed]`", "`pub fun low[T]` applies `&` to `T`s: write `[T: Integer]`"
@@ -3919,7 +3919,7 @@ fail "apis a call through a bound checks the implementation's instance", "`Sq.lo
   obj Sq: Keyed
     n: Int
 
-    fun look[K](?@, k: ?K) -> Bool
+    fun look[K: Hash](?@, k: ?K) -> Bool
       k.hash() > 0
 
   fun probe[T: Keyed](t: ?T) -> Bool
@@ -6270,10 +6270,10 @@ fail "apis object printed through a generic body", "`show[?{Shape}]` cannot use 
     fun area(?@) -> Float
       @side * @side
 
-  sub show[T](x: T)
+  sub show[T: Print](x: T)
     print(x)
 
-  sub show_view[T](x: ?T)
+  sub show_view[T: Print](x: ?T)
     print(x)
 
   sq = Square(side: 1.0)
@@ -6826,3 +6826,95 @@ test "apis own bound after a value parameter, given in brackets", "10 9"
 
   q = Square(side: 3)
   print(total[true, Square](?q), total[false, Square](?q))
+
+fail "apis a generic that copies a T out of a view states Copy", "4:11: `fun twice[T]` copies a `T`: write `[T: Copy]`", "6:13: here"
+  # A copy out of a view is the types' check, so its bound comes in the
+  # same round as the others.
+
+  fun twice[T](x: ?T) -> List[T]
+    out: List[T] = List()
+    !out.push(x)
+    !out.push(x)
+    out
+
+  print(twice(?1).len)
+
+fail "apis ordering that no one bound fits is the writer's", "`fun big[T]` orders `T`s, a `Static` by `Ord` and a `Float` by `Num`, which no one bound both gives: write `[T: Ord]` or `[T: Num]`"
+  # `<` is `Ord`'s, which text gives and a float does not, or `Num`'s,
+  # which a float gives and text does not: where the instances need
+  # both, the fix is a suggestion that names both.
+
+  fun big[T](a: T, b: T) -> T
+    if a < b
+      return b
+    a
+
+  print(big(1, 2), big("a", "b"), big(1.5, 2.5))
+
+fail "apis ordering a type's parameter that a float instance takes is Num", "`obj Pair[A]` orders `A`s: write `[A: Num]`"
+  # The instances of a generic type decide its bound too, written or
+  # inferred.
+
+  obj Pair[A]
+    a: A
+    b: A
+
+    fun lo(?@) -> A
+      @a if @a < @b else @b
+
+  p = Pair[Float](a: 2.5, b: 1.5)
+  q = Pair(a: 2.5, b: 1.5)
+  print(p.lo(), q.lo())
+
+fail "apis ordering follows an instance a generic constructor makes", "`obj Pair[A, B]` orders `A`s: write `[A: Num]`"
+  obj Pair[A, B]
+    a: A
+    b: B
+
+    fun bigger(?@) -> Bool
+      @a > @a
+
+  fun mk[A, B](a: A, b: B) -> Pair[A, B]
+    Pair(a: a, b: b)
+
+  p = mk(1, "x")
+  print(p.bigger())
+  q = mk(2.5, 3)
+  print(q.a)
+
+fail "apis ordering follows a type parameter to its instances", "`fun lt[T]` orders `T`s: write `[T: Num]`"
+  # `lt` is made at `lt2`'s `U`, which has no bound: `U`'s own
+  # instances, a float among them, decide.
+
+  fun lt[T](a: T, b: T) -> Bool
+    a < b
+
+  fun lt2[U](a: U, b: U) -> Bool
+    lt(a, b)
+
+  print(lt2(1, 2), lt2(1.5, 0.5))
+
+fail "apis ordering follows a type parameter's bounds and leaves a pub signature", "`fun lt[T]` orders `T`s: write `[T: Num]`", errors: 1
+  # `U: Num` already orders, so `lt` takes `Num`, and `lt2`, whose
+  # importers pass floats, keeps its bounds.
+
+  use lib
+
+  sub main()
+    print(lib.lt2(1.5, 0.5), lib.lt2(1, 2))
+
+  file "lib.rig"
+    fun lt[T](a: T, b: T) -> Bool
+      a < b
+
+    pub fun lt2[U: Copy + Num](a: U, b: U) -> Bool
+      lt(a, b)
+
+fail "apis a pub generic's bound is the writer's", "`pub fun sum[T]` adds `T`s: write `[T: Num]`"
+  # Importers this check does not see may pass what a bound added
+  # rejects, so the fix on a `pub` declaration is a suggestion.
+
+  pub fun sum[T](a: T, b: T) -> T
+    a + b
+
+  print(sum(1, 2))

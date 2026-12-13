@@ -244,7 +244,7 @@ fail "simd equality", "12:7: `==` is not defined for `L`: field `v` is a `Simd[U
   obj L
     v: Simd[U8, 4]
 
-  fun same[T](a: T, b: T) -> Bool
+  fun same[T: Eq](a: T, b: T) -> Bool
     a == b
 
   a = L(v: Simd[U8, 4].splat(1))

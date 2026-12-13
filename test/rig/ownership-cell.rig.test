@@ -50,7 +50,7 @@ fail "cell holder generic copy", "15:5: `keep[*Counter]` cannot use `T = *Counte
   obj Wrap[T]
     v: T
 
-  fun keep[T](x: T) -> Wrap[T]
+  fun keep[T: Copy](x: T) -> Wrap[T]
     Wrap(v: x)
 
   a = *Counter(hits: Cell(0))
@@ -384,7 +384,7 @@ fail "cell vec element view", "6:3: cannot store a view of `s` in a `Cell`", "15
   sub put(c: !Cell[List[?String]], s: ?String)
     (!c)[0] = s
 
-  sub fill[T](c: !Cell[List[T]], x: T)
+  sub fill[T: Copy + Owned](c: !Cell[List[T]], x: T)
     (!c)[0] = x
 
   t = String("abcdefghijklmnop")

@@ -1543,6 +1543,7 @@ pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbo
 pub fn boundUse(a: std.mem.Allocator, api: Api, tname: []const u8, op: []const u8) std.mem.Allocator.Error![]const u8 {
     const verbs = [_]struct { []const u8, []const u8 }{ .{ "+", "adds" }, .{ "-", "subtracts" }, .{ "*", "multiplies" }, .{ "/", "divides" } };
     for (verbs) |v| if ((api == .Num or api == .Integer) and std.mem.eql(u8, op, v[0])) return a.print("{s} `{s}`s", .{ v[1], tname });
+    for ([_][]const u8{ "<", "<=", ">", ">=" }) |o| if (api == .Num and std.mem.eql(u8, op, o)) return a.print("orders `{s}`s", .{tname});
     const operator = op.len > 0 and op.len <= 3 and !std.ascii.isAlphabetic(op[0]);
     return switch (api) {
         .Num, .Integer => if (operator) a.print("applies `{s}` to `{s}`s", .{ op, tname }) else a.print("does arithmetic on `{s}`s", .{tname}),
@@ -1573,6 +1574,9 @@ pub const StatedError = struct {
     /// The APIs of a program's own it asks for beyond those written: the
     /// check does not go on as though they were (`reportStatedBound`).
     users: []const ApiRef,
+    /// The body orders a `T` that `Ord` or `Num` may give, and no one
+    /// bound fits every instance (`reportStatedEither`).
+    either: bool = false,
 };
 
 /// `sym` with `add` among its bounds: those written and `add`, less one
@@ -1598,25 +1602,37 @@ fn withBound(a: std.mem.Allocator, sym: Symbol, add: StatedBound) std.mem.Alloca
 /// do not name `add`: at the parameter, with a note where the body does
 /// it, and the fix that writes the bounds in its brackets
 /// (`bounds.write`). A parameter's second such use adds to its one
-/// error, which then names all its body does and every bound. The check
-/// goes on as though the bound were written (the fix is resolved), so an
-/// importer is checked against it too; an API of a program's own is not
-/// added so (a call through it needs a witness the body never had), and
-/// that error's fix is not resolved. False for a parameter of no such
+/// error, which then names all its body does and every bound. The fix is
+/// exact, and the check goes on as though the bound were written
+/// (resolved), so an importer is checked against it too; an API of a
+/// program's own is not added so (a call through it needs a witness the
+/// body never had), and that error's fix is not resolved. It is a
+/// suggestion, which the writer decides, where `add` is null (the body
+/// orders a `T` and no one bound fits every instance,
+/// `reportStatedEither`) and on a `pub` declaration, whose importers may
+/// pass what a bound added rejects. False for a parameter of no such
 /// declaration, for the caller's own error.
-fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: StatedBound, does: []const u8) std.mem.Allocator.Error!bool {
+fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBound, does: []const u8) std.mem.Allocator.Error!bool {
     const a = ctx.arena.allocator();
     const sym = &ctx.symbols.items[param];
     if (!sym.flags.states_bounds) return false;
     const decl = ctx.stated.get(param) orelse return false;
-    var shown = try withBound(a, sym.*, add);
-    if (add == .api) sym.apis = shown.apis;
+    var shown = if (add) |b| try withBound(a, sym.*, b) else sym.*;
+    if (add) |b| if (b == .api) {
+        sym.apis = shown.apis;
+    };
     const prior = ctx.stated_errors.getPtr(param);
     // The APIs of its own asked for before, which the symbol does not keep.
     if (prior) |p| for (p.users) |r| {
         shown = try withBound(a, shown, .{ .user = r });
     };
     const users = shown.user_apis[sym.user_apis.len..];
+    const either = add == null or (if (prior) |p| p.either else false);
+    const says = try statedSays(ctx, a, sym.name, shown, either);
+    // A `pub` declaration's bounds are a contract with importers this
+    // check does not see, which a bound added may break: the writer
+    // decides, as where no one bound fits every instance.
+    const kind: fixits.Kind = if (either or std.mem.startsWith(u8, decl, "pub ")) .suggestion else .exact;
     const bounds = try formatBounds(ctx, a, shown, null);
     if (prior) |p| {
         const d = &ctx.diagnostics.items[p.index];
@@ -1625,17 +1641,45 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: StatedBoun
         } else false;
         if (!seen) p.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
         p.users = users;
-        d.message = try a.print("`{s}` {s}{s}", .{ decl, try joinDoes(a, p.does), try boundsSays(a, sym.name, bounds) });
-        if (d.fix) |f| d.fix = try boundsFix(a, ctx.source, sym.*, bounds, users.len == 0, f.kind);
+        p.either = either;
+        d.message = try a.print("`{s}` {s}{s}", .{ decl, try joinDoes(a, p.does), says });
+        d.fix = try boundsFix(a, ctx.source, sym.*, bounds, users.len == 0, kind);
         return true;
     }
     const n = ctx.diagnostics.items.len;
-    try ctx.err(sym.decl_pos, "`{s}` {s}{s}", .{ decl, does, try boundsSays(a, sym.name, bounds) });
+    try ctx.err(sym.decl_pos, "`{s}` {s}{s}", .{ decl, does, says });
     if (ctx.diagnostics.items.len <= n) return true;
-    ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, sym.*, bounds, users.len == 0, .exact);
-    try ctx.stated_errors.put(ctx.allocator, param, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users });
+    ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, sym.*, bounds, users.len == 0, kind);
+    try ctx.stated_errors.put(ctx.allocator, param, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
     try ctx.note(at, "here", .{});
     return true;
+}
+
+/// The end of the error that type parameter `name` states its bounds,
+/// with `shown` its bounds and those the body needs: one set, or, where
+/// the body orders a `T` that `Ord` or `Num` may give (`either`), the
+/// set with each.
+fn statedSays(ctx: *const SemContext, a: std.mem.Allocator, name: []const u8, shown: Symbol, either: bool) std.mem.Allocator.Error![]const u8 {
+    if (!either) return boundsSays(a, name, try formatBounds(ctx, a, shown, null));
+    var by_ord = shown;
+    by_ord.apis = strongest(shown.apis.unionWith(Apis.initOne(.Ord)));
+    var by_num = shown;
+    by_num.apis = strongest(shown.apis.unionWith(Apis.initOne(.Num)));
+    return fixits.says(a, comptime fixits.byId("bounds.write"), .{ .self = try a.print("[{s}: {s}]` or `[{s}: {s}]", .{ name, try formatBounds(ctx, a, by_ord, null), name, try formatBounds(ctx, a, by_num, null) }) });
+}
+
+/// `reportStatedBound` for a body that orders a `T` whose instances no
+/// one bound fits: `text`, one only `Ord` gives `<`, and `float`, one
+/// only `Num` does, where both are known. The fix is a suggestion that
+/// names both sets.
+pub fn reportStatedEither(ctx: *SemContext, at: u32, param: SymbolId, text: ?TypeId, float: ?TypeId) std.mem.Allocator.Error!bool {
+    const a = ctx.arena.allocator();
+    const name = ctx.symbols.items[param].name;
+    const does = if (text != null and float != null)
+        try a.print("orders `{s}`s, a `{s}` by `Ord` and a `{s}` by `Num`, which no one bound both gives", .{ name, try formatType(ctx, text.?), try formatType(ctx, float.?) })
+    else
+        try a.print("orders `{s}`s, by `Ord` for text or `Num` for floats, which instances this check does not see decide", .{name});
+    return reportStatedBound(ctx, at, param, null, does);
 }
 
 /// The error that generic declaration's body does with its type
@@ -1653,7 +1697,7 @@ pub fn statedError(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId
     const bounds = try formatBounds(ctx, a, shown, null);
     return .{
         .message = try a.print("`{s}` {s}{s}", .{ decl, try joinDoes(a, does), try boundsSays(a, sym.name, bounds) }),
-        .fix = try boundsFix(a, ctx.source, sym, bounds, false, .exact),
+        .fix = try boundsFix(a, ctx.source, sym, bounds, false, if (std.mem.startsWith(u8, decl, "pub ")) .suggestion else .exact),
     };
 }
 
@@ -11449,9 +11493,9 @@ pub fn floatOrderFix(ctx: *const SemContext, of: InstanceRoot) []const u8 {
     return "";
 }
 
-/// A type parameter `ty` (`sym`): what its bounds name; with no bound,
-/// nothing, since each instance decides, unless it is a `pub`
-/// declaration's (`checkedByBounds`).
+/// A type parameter `ty` (`sym`): what its bounds name, where it is
+/// checked by them (`checkedByBounds`, every generic declaration's);
+/// otherwise nothing, since each instance decides.
 fn boundLack(ctx: *const SemContext, ty: TypeId, sym: SymbolId, api: Api) ?Lack {
     if (!checkedByBounds(ctx.symbols.items[sym]) or boundApis(ctx, ctx.symbols.items[sym]).contains(api)) return null;
     return .{ .ty = ty, .bound = true };
@@ -13792,8 +13836,9 @@ fn blockerOf(ctx: *const SemContext, ty: TypeId, how: Crossing) ?Blocker {
 }
 
 /// A type parameter `ty` reaches whose bounds do not name `Sends` (or
-/// `Syncs`, by `how`): a bounded `T`, or a `pub` declaration's, crosses
-/// only as its bounds say; any other as each instance does.
+/// `Syncs`, by `how`): a `T` checked by its bounds (every generic
+/// declaration's) crosses only as its bounds say; any other as each
+/// instance does.
 fn boundBlocker(ctx: *const SemContext, ty: TypeId, how: Crossing) ?TypeId {
     if (!ctx.typeInfo(ty).has_type_var) return null;
     var params: std.ArrayList(SymbolId) = .empty;

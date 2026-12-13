@@ -184,10 +184,24 @@ writes them (fix-it `bounds.write`, exact):
 | `obj Box[T]` whose method adds `T`s | `obj Box[T: Num]` |
 
 A body that only moves, stores, and gives back a `T` needs none. The
-bound is the weakest the body needs: `==` is `Eq`, `<` is `Ord`, or
-`Num` where the program uses the generic with a float, which has no
-`Ord` (a NaN is neither below nor above a number); arithmetic and a
-number literal beside a `T` are `Num`. A copy is found by the
+bound is the weakest the body needs: `==` is `Eq`, arithmetic and a
+number literal beside a `T` are `Num`, and `<` is `Ord` or `Num`, as
+the generic's instances decide: `Ord` where none is a float (a NaN is
+neither below nor above a number, so a float has no `Ord`), `Num`
+where all are numbers, followed through other generics to the types
+they are made with. Where a generic orders both text and floats, or is
+made where the check does not see, no one bound fits: the error names
+both, `write `[T: Ord]` or `[T: Num]``, and the line is `MANUAL`.
+A bound that a type in the signature implies (`obj Ring[T: Copy]`
+named as `Ring[T]`) is still checked at each instance, and needs no
+edit.
+
+**A `pub` generic's fix is `MANUAL`.** Its importers, which the script
+may not see, can pass what a bound added rejects, so the bound is
+yours to choose; the message says which the body needs. The first
+fixes of a private generic it calls can ask for one: `pub fun
+biggest[T: Copy]` calling a private `bigger` that orders, used with
+floats elsewhere, becomes `biggest[T: Copy + Num]`, by hand. A copy is found by the
 ownership check, which runs after the types are clean, so its `Copy`
 comes in a later round of the loop. A parameter with bounds already
 gets the missing ones added in order, `[T: Copy + Num]`.

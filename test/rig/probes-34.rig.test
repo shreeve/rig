@@ -66,7 +66,7 @@ test "review-syntax-b-1-d17 closure param drop", "1"
   f(String("a"))
 
 fail "review-syntax-b-1-d19 generic capture", "cannot move captured `x`: the closure keeps what it captures for every call"
-  sub run[T](x: T)
+  sub run[T: Copy](x: T)
     f = |+x|
       <x
     f()
