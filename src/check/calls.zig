@@ -697,9 +697,6 @@ pub fn typeMember(self: *Checker, e: Sexp, nt: Checker.NamedType, field: []const
         // `Duration.max`: a constant of the type, its method called.
         if (m.is_constant) {
             try checkVisible(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, pos);
-            try self.ctx.record(.type_constants, e, {});
-            // What the read calls, for inlining (`StdFormCheck.noteTarget`).
-            if (m.decl_pos < sema.imported_decl_pos) try self.ctx.record(.call_targets, e, .{ .function = .{ .module = if (nt.foreign) |fo| fo.module_id else self.ctx.module_id, .pos = m.decl_pos } });
             return self.ctx.types.get(try memberType(self, nt.foreign, m.ty)).function.returns;
         }
         // `Type.method` is a plain function value whose first
@@ -4929,7 +4926,9 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
                 try self.err(pos, "`{s}.{s}{s}` is a {s} of the type, not a method; for the {s} of two, write `{s}({s}, {s})`", .{ resolved.owner, method, if (constant) "" else "()", if (constant) "constant" else "function", if (op == .max) "larger" else "smaller", method, sourceText(self, CompatCheck.stripSigil(obj)), sourceText(self, args[0]) });
                 return skipCall(self, args);
             };
-            try self.err(pos, "method `{s}` takes no self; call as `{s}.{s}(...)`", .{ method, resolved.owner, method });
+            if (resolved.field.is_constant) {
+                try self.err(pos, "`{s}` is a constant of type `{s}`, read through the type: `{s}.{s}`", .{ method, resolved.owner, resolved.owner, method });
+            } else try self.err(pos, "method `{s}` takes no self; call as `{s}.{s}(...)`", .{ method, resolved.owner, method });
         }
         try synthArgs(self, args);
         return resolved.fn_ty.returns;

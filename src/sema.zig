@@ -6996,6 +6996,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try recordCellObjects(&ctx);
     timing.stop(opts.timing, .resolve, t0);
     t0 = timing.start(opts.timing);
+    try typecheck.callConstants(&ctx, tree);
     try typecheck.checkModule(&ctx, tree, module_scope);
     try typecheck.recordFrameOwners(&ctx, tree);
     try checkUnreadLocals(&ctx, tree);

@@ -254,7 +254,7 @@ sub main()!
 | `datetime.Date` | `Date.new(y, m, d)!`; `Date.parse(s)!`; `datetime.Date.today(tz)`; `min()` `max()` | `year()` `month()` `day()` `weekday()` `day_of_year()` `days_in_month()` `iso_week()` `iso_week_year()` | `add(…)!` `with(…)!` `at(t)` `in_zone(tz)!` `first_of_month()` `last_of_month()` `nth_weekday(n, w)!` `nth_weekday_of_month(n, w)!` | the counts (6.4); `Eq` `Ord` `Hash` |
 | `datetime.Time` | `Time.new(h, m, s, ns)!`; `Time.parse(s)!`; `min()` `max()` | `hour()` `minute()` `second()` `nanosecond()` | `add(…)` (wraps) `with(…)!` `round(…)` (wraps) `floor(…)` | `since`; `Eq` `Ord` `Hash` |
 | `datetime.DateTime` | `DateTime.new(y, m, d, h, mi, s, ns)!`; `date.at(t)`; `DateTime.parse(s)!`; `min()` `max()` | `date()` `time()`, and the readers of both | `add(…)!` `with(…)!` `round(…)!` `floor(…)!` `in_zone(tz, …)!` | `since`; the counts; `Eq` `Ord` `Hash` |
-| `datetime.TimeZone` | `named(s)!` `fixed(hours:, minutes:)!` `utc()` `parse(s)!`; `datetime.local()!` | `name()` `offset_at(i)` | | `Eq` `Hash` |
+| `datetime.TimeZone` | `named(s)!` `fixed(hours:, minutes:)!` `TimeZone.utc` `parse(s)!`; `datetime.local()!` | `name()` `offset_at(i)` | | `Eq` `Hash` |
 | `datetime.ZonedDateTime` | `i.in_zone(tz)`; `dt.in_zone(tz, …)!`; `ZonedDateTime.parse(s, …)!` | `timestamp()` `datetime()` `date()` `time()` `zone()` `offset()` `offset_text()`, and the readers of a date and a time | `add(…)!` `with(…)!` `in_zone(tz)` `start_of_day()!` `round(…)!` `floor(…)!` | `since`; the counts; by instant: `Eq` `Ord` `Hash` |
 | `datetime.Weekday` | `.monday` … `.sunday` | `iso_number()` | | `Eq` `Ord` `Hash` |
 
@@ -1037,7 +1037,7 @@ program, or a fixed offset. It never allocates and has no reference count.
   - **A string literal that names no zone is a compile error**, with the nearest name
     as its fix, and a literal that names one needs no `!` (10.6):
     `TimeZone.named("America/Denver")`.
-  - `named("UTC")`, in any case, returns `utc()` (Jiff does the same).
+  - `named("UTC")`, in any case, returns `TimeZone.utc` (Jiff does the same).
 - **`TimeZone.fixed(hours:, minutes:)!`** **[Owner, 2026-11-22]**
   - **[Owner]** Whole minutes only. Offsets with seconds are all historic (measured
     over the 598 names in the data): none is in use today, and the last ended on
@@ -1054,12 +1054,12 @@ program, or a fixed offset. It never allocates and has no reference count.
   - Out of range, or mixed signs: a compile error for constants, which then need no
     `!` (10.6); otherwise it fails `.range` beyond ±25:59 and `.invalid` for mixed
     signs.
-  - `fixed(hours: 0)` is `utc()`.
+  - `fixed(hours: 0)` is `TimeZone.utc`.
 - **`TimeZone.utc`**
 - **[Owner] `TimeZone.parse(s)!`** reads a zone name, or an offset as `+05:30`, `+0530`
   or `+05`. It is the fallible way to turn an offset from a file or a user into a zone,
   and `TimeZone.parse(tz.name())!` gives `tz` back.
-  - **[Judgment]** `Z` or `z`, `+00:00` and `-00:00` give `utc()`. (Jiff reads `Z` as
+  - **[Judgment]** `Z` or `z`, `+00:00` and `-00:00` give `TimeZone.utc`. (Jiff reads `Z` as
     an offset but not inside brackets, so `…[Z]` in a zoned string still fails.)
   - An offset with seconds (`+05:30:00`), with one digit (`-7`), or with a name before
     it (`UTC+5`) fails.
@@ -1068,7 +1068,7 @@ program, or a fixed offset. It never allocates and has no reference count.
     `named("america/denver")` is `America/Denver`, and `named("Asia/Calcutta")` stays
     `Asia/Calcutta`;
   - a fixed zone: its offset, `-07:00`;
-  - `utc()`: `UTC`.
+  - `TimeZone.utc`: `UTC`.
   - This is what a `ZonedDateTime` prints in its brackets.
 - **`tz.offset_at(i: Timestamp) -> Duration`**, total.
 - **Equality and hashing** [Jiff], measured:
@@ -1078,8 +1078,8 @@ program, or a fixed offset. It never allocates and has no reference count.
   | `Asia/Calcutta`, `Asia/Kolkata` | yes: the same *primary identifier* |
   | `America/Denver`, `America/Shiprock` | yes |
   | `Africa/Accra`, `Africa/Abidjan` | **no**, though their rules are identical |
-  | `UTC` (which is `utc()`), `Etc/UTC` | **no** |
-  | `utc()`, `fixed(hours: 0)`, `named("UTC")` | yes: one value |
+  | `UTC` (which is `TimeZone.utc`), `Etc/UTC` | **no** |
+  | `TimeZone.utc`, `fixed(hours: 0)`, `named("UTC")` | yes: one value |
   | `Etc/GMT+7`, `fixed(hours: -7)` | **no**: a named zone never equals a fixed one |
 
   - Two named zones are equal when their primary identifiers are equal
@@ -1185,7 +1185,7 @@ data's version. "A message" below means that documentation.
 - **Differences from Jiff:** Jiff tries `TZ` as a rule before a name, reads rules with
   daylight saving, reads the bytes of `/etc/localtime`, caches the answer, and has a
   form that falls back to an "unknown" zone instead of failing. Two results differ:
-  - `TZ=UTC0` is `utc()` in Rig and prints `[UTC]`; in Jiff it is a separate zone that
+  - `TZ=UTC0` is `TimeZone.utc` in Rig and prints `[UTC]`; in Jiff it is a separate zone that
     prints `[+00:00]`.
   - `TZ=EST5` is -05:00 in both, but Rig's fixed zone has no abbreviation, so `%Z`
     prints `-05` where Jiff prints `EST`.
@@ -1408,7 +1408,7 @@ A small strftime, with Jiff's meanings for each directive.
     a precision.
   - `%Z` is the zone's abbreviation at that instant (`MST`, `MDT`), in capitals as
     Jiff writes it (Guam's `ChST` is `CHST`). A fixed zone has none and prints its
-    offset in Jiff's short form (`-07`, `+05:30`), and `utc()` prints `UTC`.
+    offset in Jiff's short form (`-07`, `+05:30`), and `TimeZone.utc` prints `UTC`.
   - A year below 0 follows Jiff: `%Y` of year -1 is `-001` and `%F` is `-0001-01-01`,
     which does not read back. `print` is the form that does (8.1).
 - **Not in v1:** `%c %r %x %X` (locale forms), `%y %g` (two-digit years), `%Q %q %::z

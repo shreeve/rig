@@ -210,6 +210,13 @@ any error goes.
 | `crypto.Forged`, `crypto.Forged.tag` | `crypto.Error`, `crypto.Error.forged` (`crypto.Forged`, then `crypto.Error.tag`) |
 | `x25519.KeyError.low_order` | `crypto.Error.low_order`, with `use std.crypto` (`MANUAL`) |
 
+std.crypto's `open` and `x25519.Secret.share` both fail with
+`crypto.Error` now, so a `match` that covered every member of one old
+set misses the other's: an exhaustive `match e` with `.tag =>` (fixed
+to `.forged =>`) needs `.low_order =>` or `_ =>` too, and one over
+`share`'s error with `.low_order =>` needs `.forged =>` or `_ =>`. The
+check names the missing member; the script does not add the arm.
+
 What a program prints for the error changes with it: `ParseError.range`,
 `file.Error.already_exists`, `crypto.Error.forged`. A string or a
 test's expected output that says the old name is the writer's to
@@ -230,4 +237,6 @@ parentheses, and the check reads it as the constant
 | `datetime.TimeZone.utc()` | `datetime.TimeZone.utc` |
 
 A program's own object may declare one the same way, `pub origin =
-Point(x: 0, y: 0)` in its body, read `Point.origin`.
+Point(x: 0, y: 0)` in its body, read `Point.origin`. A read is a call
+with no arguments: each makes a new value, so `Point.origin.x = 5` is
+rejected, and `p = Point.origin` then `p.x = 5` writes `p` alone.

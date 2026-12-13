@@ -35,7 +35,6 @@ const CompatCheck = @import("compat.zig");
 const GenericCheck = @import("generics.zig");
 const BuiltinCheck = @import("builtins.zig");
 const CallCheck = @import("calls.zig");
-const fixits = @import("../fixits.zig");
 const ClosureCheck = @import("closures.zig");
 const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
@@ -5622,8 +5621,9 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
     // The first member of that name decides.
     found: {
         const m = members[(try sema.findMember(self.ctx, members, name, .any)) orelse break :found];
-        // `Duration.max()`: a constant called; read as the constant.
-        if (m.is_constant) {
+        // `Duration.max()`: a constant called; read as the constant. A
+        // read, `Duration.max`, is a call of it (`typecheck.callConstants`).
+        if (m.is_constant and !(if (self.expect.current_call) |call| self.ctx.isTypeConstant(call) else false)) {
             try CallCheck.checkVisible(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, pos);
             const returns = self.ctx.types.get(try CallCheck.memberType(self, nt.foreign, m.ty)).function.returns;
             try constantCalled(self, obj, name, pos, args);

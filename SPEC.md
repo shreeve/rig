@@ -2643,15 +2643,20 @@ touching the `@` (`@n`, `@bump()`); `@.n` is rejected. A method that
 takes no self, or a function, has no `@`, and nothing else is named
 `@`.
 
-A member `name = value` declares a **constant of the type**, read
+A member `pub name = value` declares a **constant of the type**, read
 through the type with no call, as `Int.max` is: `Point.origin`, or
-`time.Duration.max` in std. The value is any expression of the type,
-which may name the type's other constants and the module's; it is
-computed where it is read, like an associated function with no
-parameters, and `pub` makes it visible to other modules as it does a
-method. Called (`Point.origin()`), it is rejected with the exact fix
-that deletes the parentheses; read through a value (`p.origin`), it is
-rejected. A generic object declares none.
+`time.Duration.max` in std. Its value is always of the object's own
+type, and may name the type's other constants and the module's. A read
+is exactly a call with no arguments of a function that makes the value:
+each read makes a new value (a new `String` in a field each time),
+which is a temporary, dropped where a call's result is, and not a
+place, so `Point.origin.x = 5` is rejected as a write to a call's
+result is. Bind it first: `p = Point.origin`. A constant whose value
+reads itself, directly or through other constants, is an error.
+Called (`Point.origin()`), it is rejected with the exact fix that
+deletes the parentheses; read through a value (`p.origin`), it is
+rejected. Only `pub` declares one: without it, `count = 0` is a field
+missing its type, `count: Int = 0`. A generic object declares none.
 
 ```rig
 obj Point

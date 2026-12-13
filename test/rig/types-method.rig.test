@@ -379,14 +379,14 @@ fail "method typo near a built-in member", "3:11: type `String` has no method `l
     !s.pussh(65)
 
 test "method a constant of a type", "0 1 2 true"
-  # `name = value` in an object's body is a constant of its type, read
-  # through the type with no call; it may name another.
+  # `pub name = value` in an object's body is a constant of its type,
+  # read through the type with no call; it may name another.
 
   obj Point: Eq
     x: Int
     y: Int
     pub origin = Point(x: 0, y: 0)
-    unit = Point(x: 1, y: Point.origin.y + 1)
+    pub unit = Point(x: 1, y: Point.origin.y + 1)
 
     fun sum(?@) -> Int
       @x + @y
@@ -425,3 +425,80 @@ fail "method a constant is no default value", "default"
     p.x
 
   print(f())
+
+test "method a constant read is a new value each time", '''
+  nobody 6 true
+  1
+  drop 1
+  1
+  drop 1
+  somebody nobody
+'''
+  # A read is a call with no arguments: each makes a new value, which
+  # is freed, and dropped, as a call's is.
+
+  obj Person: Eq
+    name: String
+    pub nobody = Person(name: String("nobody"))
+
+  obj R
+    n: Int
+    pub one = R(n: 1)
+    drop(!@)
+      print("drop", @n)
+
+  sub main()
+    print(Person.nobody.name, Person.nobody.name.len, Person.nobody == Person.nobody)
+    print(R.one.n)
+    r = R.one
+    print(r.n)
+    p = Person.nobody
+    p.name = String("somebody")
+    print(p.name, Person.nobody.name)
+
+fail "method a constant is no place", "6:3: cannot assign to a field or element of a temporary", "7:8: a view of the temporary `P.origin` outlives its statement", errors: 2
+  obj P
+    x: Int
+    pub origin = P(x: 0)
+
+  sub main()
+    P.origin.x = 5
+    q = !P.origin
+    q.x = 3
+
+fail "method a constant that reads itself", "constant `P.a` reads itself, which never finishes: `P.a` reads `P.b` reads `P.a`", "constant `P.c` reads itself, which never finishes: `P.c` reads `P.c`"
+  obj P
+    x: Int
+    pub a = P.b
+    pub b = P.a
+    pub c = P(x: P.c.x + 1)
+
+  print(P.a.x)
+
+fail "method a field missing its type", "2:3: field `count` needs a type (`count: T = value`)"
+  obj Counter
+    count = 0
+
+  print(Counter().count)
+
+fail "method a constant of a literal", "`pub count = 0` declares a constant of `Counter`, which must be a `Counter`; a field with a default is `count: Int = 0`"
+  obj Counter
+    pub count = 0
+
+  print(Counter.count)
+
+fail "method a constant called through a value", "7:11: `origin` is a constant of type `P`, read through the type: `P.origin`"
+  obj P
+    x: Int
+    pub origin = P(x: 0)
+
+  sub main()
+    p = P(x: 1)
+    print(p.origin().x)
+
+fail "method a generic object's constant", "a generic object declares no constants"
+  obj Box[T]
+    v: T
+    pub empty = Box(v: 0)
+
+  print(1)

@@ -241,12 +241,6 @@ pub const OwnerWalker = struct {
                 const of: Decl = .{ .member = true, .generic_type = decl.generic_type or kind == .generic_struct or kind == .generic_enum, .type_name = sema.identAt(ctx.source, ir.get(node, .name)) orelse "" };
                 for (rig.children(node)) |c| try self.walk(c, owner, copies, of);
             },
-            // `Duration.max`, a constant of a type: a call of its method.
-            .member => if (ctx.isTypeConstant(node)) {
-                const i: u32 = @intCast(ctx.frame_calls.items.len);
-                try ctx.frame_calls.append(ctx.allocator, .{ .node = node, .owner = owner, .copies = copies });
-                if (sema.decisionKeyOf(node)) |k| try ctx.call_index.put(ctx.allocator, k, i);
-            } else for (rig.children(node)) |c| try self.walk(c, owner, copies, decl),
             .call => {
                 // The callee first, as its object's calls run first.
                 try self.walk(ir.Call.callee(node), owner, copies, decl);

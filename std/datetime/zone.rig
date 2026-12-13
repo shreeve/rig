@@ -25,7 +25,7 @@ MAX_FIXED_MINUTES = 1559
 # equals `Asia/Kolkata`, the same primary identifier, but
 # `Africa/Accra` does not equal `Africa/Abidjan`, whose rules are the
 # same; a named zone never equals a fixed one (`Etc/GMT+7` and
-# `fixed(hours: -7)`), and `utc()`, `fixed(hours: 0)`, and
+# `fixed(hours: -7)`), and `TimeZone.utc`, `fixed(hours: 0)`, and
 # `named("UTC")` are one value, apart from `named("Etc/UTC")`. `print`
 # writes its `name()`, `America/Denver`, `-07:00`, or `UTC`.
 pub obj TimeZone: Eq + Hash + Print
@@ -40,7 +40,7 @@ pub obj TimeZone: Eq + Hash + Print
 
   # The zone the data names `name`, in any ASCII case:
   # `named("america/denver")` is `America/Denver`. `UTC`, in any case,
-  # is `utc()`. Fails with `Error.unknown_zone` for a name the
+  # is `TimeZone.utc`. Fails with `Error.unknown_zone` for a name the
   # data does not hold; nothing falls back to UTC. A string literal is
   # checked as Rig compiles, a name that is no zone is a compile error,
   # and the call takes no `!`: `TimeZone.named("America/Denver")`.
@@ -56,7 +56,7 @@ pub obj TimeZone: Eq + Hash + Print
   # whole minutes within ±25:59; the two are given by name and agree in
   # sign: -05:30 is `fixed(hours: -5, minutes: -30)`, and minutes may
   # pass 59, `fixed(minutes: 330)` is +05:30. `fixed(hours: 0)` is
-  # `utc()`. Fails with `Error.invalid` for two signs and
+  # `TimeZone.utc`. Fails with `Error.invalid` for two signs and
   # `Error.range` beyond ±25:59; with constant arguments it is
   # checked as Rig compiles and takes no `!`.
   pub fun fixed(hours: Int = 0, minutes: Int = 0) -> TimeZone!
@@ -71,7 +71,7 @@ pub obj TimeZone: Eq + Hash + Print
 
   # The zone `text` writes: a name, as `named` reads one, or an offset of
   # whole minutes within ±25:59, `+05:30`, `+0530`, or `+05`; `Z`, `z`,
-  # `+00:00`, and `-00:00` are `utc()`. `TimeZone.parse(tz.name())!` is
+  # `+00:00`, and `-00:00` are `TimeZone.utc`. `TimeZone.parse(tz.name())!` is
   # `tz`. An offset with seconds (`+05:30:00`), with one digit (`-7`),
   # or beyond ±25:59 fails with `Error.invalid`, and a name the
   # data does not hold, `UTC+5` among them, with
@@ -85,7 +85,7 @@ pub obj TimeZone: Eq + Hash + Print
 
   # The zone's name: a named zone's as the data spells it, the name that
   # was asked for, so `named("Asia/Calcutta")` stays `Asia/Calcutta`; a
-  # fixed zone's offset, `-07:00`; and `UTC` for `utc()`.
+  # fixed zone's offset, `-07:00`; and `UTC` for `TimeZone.utc`.
   pub fun name(?@) -> String
     out = String()
     !out.add(`{@}`)
@@ -128,7 +128,7 @@ pub obj TimeZone: Eq + Hash + Print
     !h.add(Int(@mins) if plain else zone_primary(Int(@id)))
 
 # The system's own zone, read when it is called and never kept
-# (DATETIME-DESIGN §7.7). `TZ`, when it is set: empty is `utc()`; a
+# (DATETIME-DESIGN §7.7). `TZ`, when it is set: empty is `TimeZone.utc`; a
 # zone's name, a leading `:` dropped and a path cut to what follows
 # `zoneinfo/`; an absolute path with no `zoneinfo/`, read as a link and
 # what it names, followed through up to eight links, cut the same way;
@@ -158,7 +158,7 @@ pub fun local() -> TimeZone!
 
 # ---- local's readers ------------------------------------------------------
 
-# The zone a set `TZ` names: `utc()` for empty text, a path or a name
+# The zone a set `TZ` names: `TimeZone.utc` for empty text, a path or a name
 # after `:`, else a path, a name, or a rule with no daylight saving.
 fun tz_zone(tz: ?String) -> TimeZone!
   if tz.len == 0
