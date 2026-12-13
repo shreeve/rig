@@ -178,7 +178,7 @@ test "trim: the oldest ready entry, by a chain", "2 60 4"
 
   c = Cache(entries: Map[String, Entry](), bytes: 0, retired: List[Image]())
   names = ["a", "b", "c", "d", "e", "f"]
-  for n, i in names
+  for i, n in names
     !c.entries.put(String(n), Entry(state: State.ready(rendered: Rendered(image: Image(id: i, name: String(n)))), touched: 10 - i, bytes: 30))
     c.bytes += 30
   (!c).trim()
@@ -197,10 +197,10 @@ code "a chain is the loop it means: one key call per item, no allocation", '''
 
   print(oldest(?Map[String, Entry]()))
 
-fail "a for over a chain may not shadow a local", "3:5: `for` binding `x` shadows the local `x`; use a different name", "3:8: `for` binding `i` shadows the local `i`; use a different name", errors: 2
+fail "a for over a chain may not shadow a local", "3:5: `for` binding `i` shadows the local `i`; use a different name", "3:8: `for` binding `x` shadows the local `x`; use a different name", errors: 2
   x = 1
   i = 0
-  for x, i in [1, 2].filter(|v| v > 0).enumerate()
+  for i, x in [1, 2].filter(|v| v > 0)
     print(x, i)
   print(x, i)
 

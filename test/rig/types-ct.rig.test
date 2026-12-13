@@ -181,7 +181,7 @@ test "ct array len", '''
 
   fun copy[n: Int](xs: ?[n]Int) -> [n]Int
     out: [n]Int = [n of 0]
-    for x, i in xs
+    for i, x in xs
       out[i] = x
     out
 

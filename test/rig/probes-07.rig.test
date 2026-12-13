@@ -107,7 +107,7 @@ test "audit-tests-probes-rg53 for index order", '''
   20 1
 '''
   xs = [10, 20]
-  for i, x in xs
+  for x, i in xs
     print(i, x)
 
 fail "audit-tests-probes-rg86 vec index owning", "`xs[0]` owns an `S`, which can't be copied by `=`: write `+xs[0]` to clone it or `?xs[0]` to view it"
@@ -800,7 +800,7 @@ test "c1v-e", '''
     a if a > b else b
 
   fun index_of[T](xs: ?[3]T, x: T) -> Int
-    for v, i in xs
+    for i, v in xs
       return i if v == x
     -1
 

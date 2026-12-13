@@ -1242,8 +1242,11 @@ step     = assign
          | "<" operand:postfix                      → (move)
 
 # The Parser wrapper moves a `?xs` / `!xs` / `<xs` source sigil into the
-# mode slot, unless it views a method call's self (`!b.each()`).
-for      = FOR var:name ["," index:name] IN source:value body:block [ELSE else:block]
+# mode slot, unless it views a method call's self (`!b.each()`). Two
+# names are the key first, then the value: `for i, x in xs`.
+for      = FOR var:name IN source:value body:block [ELSE else:block]
+                                                    → (for mode:iter)
+         | FOR index:name "," var:name IN source:value body:block [ELSE else:block]
                                                     → (for mode:iter)
          | FOR source:value body:block [ELSE else:block]
                                                     → (for mode:iter var:_)

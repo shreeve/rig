@@ -11,6 +11,8 @@ const arith = @import("../arith.zig");
 const lowering = @import("../lower.zig");
 const Wide = sema.Wide;
 const resolve = @import("../resolve.zig");
+const diag = @import("../diag.zig");
+const fixits = @import("../fixits.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const Tag = rig.Tag;
@@ -3458,15 +3460,26 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var root = ir.Member.object(callee);
     var stages: usize = 0;
     var first = method;
+    var innermost = callee;
     while (root.isKind(.call) and ir.Call.callee(root).isKind(.member) and rig.isChainStage(self.text(ir.Member.name(ir.Call.callee(root))))) {
         stages += 1;
         first = self.text(ir.Member.name(ir.Call.callee(root)));
-        root = ir.Member.object(ir.Call.callee(root));
+        innermost = ir.Call.callee(root);
+        root = ir.Member.object(innermost);
+    }
+    // A chain over a Map or a Set walks its entries or members, as a
+    // `for` over it does: its root is written again as `?m.items()`
+    // (`rig.Parser.itemsOf`), where it stands.
+    if (try tableRoot(self, root, method, stages)) {
+        const p = self.ctx.parser.?;
+        root = try p.itemsOf(root, self.startOf(ir.Member.name(innermost)));
+        @constCast(innermost.items())[ir.slot(.member, .object)] = root;
     }
     const found = (try chainSource(self, root, method, stages)) orelse return null;
     const kind = found.kind;
     const consumer = rig.isChainConsumer(method);
     const for_source = self.expect.chain_for != .nil and CompatCheck.sameNode(call, ir.For.source(self.expect.chain_for));
+    if (try noEnumerate(self, call, for_source)) return self.t().invalid_id;
     if (!consumer and !for_source) {
         try self.errAt(call, "a chain is not a value: end it with a consumer (`.count()`, `.collect()`), or make it a `for` loop's source", .{});
         return self.t().invalid_id;
@@ -3522,7 +3535,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
             return self.t().invalid_id;
         };
         if (second.kind == .range) {
-            try self.errAt(ys, "`zip` with a range: write its numbers with `enumerate`, or hold the range's bounds", .{});
+            try self.errAt(ys, "`zip` with a range: count the items with a `for` of two names, `for i, x in xs`, or hold the range's bounds", .{});
             return self.t().invalid_id;
         }
         if (second.kind == .iterator and !madeHere(ys) and !ys.isKind(.write)) {
@@ -3551,6 +3564,46 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     for (self.chains.items) |c| if (c.node == id) return self.t().unknown_id;
     try self.chains.append(self.ctx.allocator, .{ .node = id, .source = kind, .copies = found.copies, .zip = zip, .zip_copies = zip_copies, .scope = self.scope });
     return self.t().unknown_id;
+}
+
+/// Whether a chain's `root` is a Map or a Set, which has no method
+/// `method` of its own (`m.filter(f)`, but not a Map's `m.count()`).
+fn tableRoot(self: *Checker, root: Sexp, method: []const u8, stages: usize) Error!bool {
+    if (self.ctx.parser == null) return false;
+    const plain = if (root.isKind(.read)) ir.get(root, .operand) else root;
+    if (plain.isKind(.call) and ir.Call.callee(plain).isKind(.member) and std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(plain))), "items")) return false;
+    const ty = try FlowCheck.synthQuiet(self, plain);
+    if (self.isPoison(ty)) return false;
+    const peeled = sema.unwrapViews(self.ctx, ty);
+    if ((try CallCheck.hashTable(self, peeled)) == null) return false;
+    if (stages == 0 and (try sema.methodOfType(self.ctx, peeled, method)) != null) return false;
+    return true;
+}
+
+/// The error for an `enumerate` stage: a `for` with two names counts
+/// any source's items. One that ends a `for`'s source is dropped
+/// exactly (`for i, x in xs.enumerate()` is `for i, x in xs`); one
+/// elsewhere in a chain gets a suggestion. True when reported.
+fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
+    var at = call;
+    var last = true;
+    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (last = false) {
+        const callee = ir.Call.callee(at);
+        const name = ir.Member.name(callee);
+        const text = self.text(name);
+        if (!last and !rig.isChainStage(text)) break;
+        if (std.mem.eql(u8, text, "enumerate") and ir.Call.args(at).len == 0) {
+            const row = comptime fixits.byId("loop.enumerate");
+            if (last and for_source) {
+                const object = ir.Member.object(callee);
+                const edit: diag.Edit = .{ .start = self.ctx.span(object).end, .end = self.ctx.span(at).end, .text = "" };
+                try self.ctx.errAtEdits(name, row, &.{edit}, "`enumerate` is no stage{s}", .{row.says});
+            } else try self.ctx.errAtEdits(name, row, &.{}, "`enumerate` is no stage{s}; a chain that counts is written as its loop", .{row.says});
+            return true;
+        }
+        at = ir.Member.object(callee);
+    }
+    return false;
 }
 
 /// A value made where it stands: a call, or a literal.
@@ -3663,9 +3716,9 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
     }
     std.mem.reverse(Sexp, calls.items);
     var item = try chainSourceItem(self, root, kind);
-    // The second value `enumerate` or `zip` passes with each item.
+    // The second value `zip` passes with each item.
     var second: ?TypeId = null;
-    var pairs: enum { none, index, zip } = .none;
+    var pairs: enum { none, zip } = .none;
     // Whether a `map` made one value of each pair since it began.
     var mapped = false;
     for (calls.items) |c| {
@@ -3675,7 +3728,6 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
         const args = ir.Call.args(c);
         const what: []const u8 = switch (pairs) {
             .none => "each item",
-            .index => "each item and its index",
             .zip => "each item and the item `zip` pairs with it",
         };
         // `min_by` and `max_by`, as `min` and `max`, take each item
@@ -3687,8 +3739,7 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
         // A consumer of the items alone takes one value per item.
         const one_value = by or std.mem.eql(u8, name, "sum") or std.mem.eql(u8, name, "min") or std.mem.eql(u8, name, "max") or std.mem.eql(u8, name, "collect");
         if (one_value and pairs != .none and !mapped) {
-            const stage, const params_shown = if (pairs == .index) .{ "enumerate", "x, i" } else .{ "zip", "x, y" };
-            try self.errAt(name_node, "`{s}` takes one value per item, and after `{s}` each item is two: map them to one first, `.map(|{s}| ...).{s}({s})`", .{ name, stage, params_shown, name, if (by) "..." else "" });
+            try self.errAt(name_node, "`{s}` takes one value per item, and after `zip` each item is two: map them to one first, `.map(|x, y| ...).{s}({s})`", .{ name, name, if (by) "..." else "" });
             return false;
         }
         const takes_fn = by or std.mem.eql(u8, name, "map") or std.mem.eql(u8, name, "filter") or std.mem.eql(u8, name, "any") or std.mem.eql(u8, name, "all") or std.mem.eql(u8, name, "find");
@@ -3713,10 +3764,6 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
                 try self.errAt(args[0], "`{s}` takes a count, an `Int`; `{s}` is a `{s}`", .{ name, try ViewCheck.plainText(self, args[0]), try self.tyName(n) });
                 return false;
             }
-        } else if (std.mem.eql(u8, name, "enumerate")) {
-            pairs = .index;
-            mapped = false;
-            second = self.t().int_id;
         } else if (std.mem.eql(u8, name, "zip")) {
             pairs = .zip;
             mapped = false;

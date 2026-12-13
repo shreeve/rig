@@ -274,8 +274,8 @@ pub const Checker = struct {
     /// A loop element or `as` binding that copies from a place: the
     /// place, named when the binding is written (`checkBindingWritable`).
     copied_from: std.AutoHashMapUnmanaged(SymbolId, CopySource) = .empty,
-    /// The element and index bindings of `for x, i in xs`, each mapped
-    /// to both, for the hint on a loop written index first.
+    /// The index and element bindings of `for i, x in xs`, each mapped
+    /// to both, for the hint on a loop written element first.
     loop_pairs: std.AutoHashMapUnmanaged(SymbolId, LoopPair) = .empty,
     /// The bindings of a `match <x` arm: each owns what it binds.
     owned_bindings: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
@@ -2199,6 +2199,9 @@ pub const Checker = struct {
         /// A loop over an iterator, which is the `while` it means
         /// (`elaborateFor`), walking its source so.
         rewrite: rig.IterSource,
+        /// A loop over an iterator with two names, the loop of a chain
+        /// (`FlowCheck.countedLoop`), checked again rewritten.
+        counted,
     };
 
     pub const LoopPair = struct { elem: SymbolId, index: SymbolId, source: Sexp };

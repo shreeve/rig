@@ -66,7 +66,7 @@ test "for consuming iteration", '''
   v: List[*B] = List()
   for i in 0..4
     !v.push(*B(n: i))
-  for x, i in <v
+  for i, x in <v
     if i == 1
       eat(<x)
       continue
@@ -786,7 +786,7 @@ test "for over temporary vec", '''
 
   for x in mk(2)
     print(x)
-  for x, i in mk(3)
+  for i, x in mk(3)
     print(i, x)
   for x in mk(5)
     break if x > 10
@@ -957,7 +957,7 @@ test "for through a shared List", '''
     n += x
   print(n)
   n = 0
-  for x, i in ?h
+  for i, x in ?h
     n += x + i
   print(n)
   print(total(?h))

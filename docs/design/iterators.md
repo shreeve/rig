@@ -88,7 +88,7 @@ need that protocol tuned before they could promise Rust's cost.
 Fusion also fits two of Rig's rules that adapter values would fight.
 Several results never form a value, so `zip` and `enumerate` would need
 a pair object as their item; in a fused chain they pass two values to
-the next closure, as `for x, i in xs` binds two names. And a chain's
+the next closure, as `for i, x in xs` binds two names. And a chain's
 allocation is its `collect`, whose result is a `List`.
 
 ## The proposal

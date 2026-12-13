@@ -2686,13 +2686,13 @@ test "sort", '''
     id: Int
 
   fun sorted(xs: []Int) -> Bool
-    for x, i in xs
+    for i, x in xs
       if i > 0 and xs[i - 1] > x
         return false
     true
 
   fun stable(ps: []P) -> Bool
-    for p, i in ps
+    for i, p in ps
       if i > 0
         q = ps[i - 1]
         if q.key > p.key or (q.key == p.key and q.id > p.id)
@@ -3065,7 +3065,7 @@ test "utf16 go", "0 0 0 0 0", release: true
           print("pair", r, p.hi, p.lo)
           failed += 1
     same = out.len == want.len
-    for u, k in want
+    for k, u in want
       same = same and k < out.len and out[k] == u
     if not same
       print("encode", rs.len)
@@ -3505,7 +3505,7 @@ test "utf8 go", release: true, '''
   # bad it is `ERROR` of size 1.
   fun decode() -> Int
     failed = 0
-    for m, n in SEQS
+    for n, m in SEQS
       c = CODES[n]
       failed += 1 if not want("decode", n, utf8.rune_at(m, 0), c, m.len) else 0
       nul = String(m, "\x00")
@@ -3524,7 +3524,7 @@ test "utf8 go", release: true, '''
   # either side.
   fun surrogates() -> Int
     failed = 0
-    for m, n in SURROGATES
+    for n, m in SURROGATES
       failed += 1 if not want("surrogate", n, utf8.rune_at(m, 0), ERROR, 1) else 0
       failed += 1 if not want("surrogate last", n, utf8.rune_before(m, m.len), ERROR, 1) else 0
     failed
@@ -3532,7 +3532,7 @@ test "utf8 go", release: true, '''
   # TestDecodeInvalidSequence: each is `ERROR`, of size 1.
   fun invalid() -> Int
     failed = 0
-    for m, n in INVALID
+    for n, m in INVALID
       failed += 1 if not want("invalid", n, utf8.rune_at(m, 0), ERROR, 1) else 0
     failed
 
@@ -3588,7 +3588,7 @@ test "utf8 go", release: true, '''
   # as `replacement` is.
   fun encode() -> Int
     failed = 0
-    for m, n in SEQS
+    for n, m in SEQS
       out = String()
       !out.append_rune(CODES[n])
       init = String("init")
@@ -3621,7 +3621,7 @@ test "utf8 go", release: true, '''
   # TestRuneCount: `rune_count` of each.
   fun rune_counts() -> Int
     failed = 0
-    for s, n in COUNTED
+    for n, s in COUNTED
       if utf8.rune_count(s) != COUNTS[n]
         print("rune_count", n, "gave", utf8.rune_count(s), "want", COUNTS[n])
         failed += 1

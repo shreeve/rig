@@ -67,8 +67,8 @@ one repository take turns on its ledger.
 |---|---|---|
 | `loops` | `for x, i in xs` | `for i, x in xs`: the index first |
 
-The `loops` step runs only when named, `--once-steps=loops`, until 0.7
-reads `for i, x`. `--once-steps=off` runs none, and `all` every one.
+Every step runs unless `--once-steps` names others: `--once-steps=off`
+runs none, `all` every one, and `loops` that one.
 
 It prints a line for each place:
 
@@ -89,3 +89,24 @@ It exits 0 when every program checks and nothing is left, 1 when any
 line but an edit or a `CHECK` is, 2 on a usage error, and 3 when it
 fails or is stopped; the ledger then already holds every file a step
 changed.
+
+## Loops
+
+Two names in a `for` are a key, then its value: `for i, x in xs` binds
+the index first (0.6 wrote `for x, i in xs`). Both are often `Int`, so
+an old loop can still check, reading the index as the element: the
+`loops` step swaps every two-name loop once, by the ledger. A loop over
+a `zip`, `for x, y in xs.zip(ys)`, keeps its order: its names are its
+two items. The fix loop then makes the rest of 0.7's loops:
+
+| 0.6 | 0.7 | Fix |
+|---|---|---|
+| `for x, i in xs.filter(f).enumerate()` | `for i, x in xs.filter(f)` | exact (`loop.enumerate`): a `for` with two names counts any source's items |
+| `xs.enumerate()` inside a chain | the loop | suggestion |
+| `for e in ?m.items()` | `for e in m` | exact (`loop.items`), a Map's or a Set's |
+
+A `for` walks a Map or a Set itself: `for k, v in m` gives each key and
+value, `for e in m` each entry, and `for x in s` each member. A chain
+over a Map walks its entries (`m.filter(|e| e.value > 1).count()`), and
+with two names any iterator or chain counts: `for n, line in
+s.lines()`.

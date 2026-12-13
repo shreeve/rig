@@ -886,7 +886,7 @@ test "for bare", release: true, '''
 
   for n in 0..2
     print("var", n)
-  for x, i in xs
+  for i, x in xs
     print(x, i)
 
 test "for iterator", release: true, '''
@@ -2270,7 +2270,7 @@ test "loop value", '''
 
   fun find(xs: ?[4]Int, t: Int) -> Int
     $l: loop
-      for x, i in xs
+      for i, x in xs
         break $l i if x == t
       break $l -1
 

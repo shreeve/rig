@@ -73,7 +73,7 @@ test "slice array", '''
   print(total(?a[0..4]), total(?a[2..2]))
   print(tail(?a[0..4]), tail(s)[0])
   print(s[1..2])
-  for x, i in ?a[2..4]
+  for i, x in ?a[2..4]
     print(i, x)
   print(first_two(?a))
   g = Grid(cells: [5, 6, 7, 8])
@@ -375,7 +375,7 @@ test "slice open range", '''
   print(t[1..], t[..1], t[..], rest(t), rest(?v[..]))
   k = 2
   print(s[k + 1..], a[k..], s[..k * 2])
-  for x, i in ?a[2..]
+  for i, x in ?a[2..]
     print(i, x)
 
 test "slice string", '''

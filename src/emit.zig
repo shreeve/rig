@@ -4382,7 +4382,7 @@ pub const Emitter = struct {
         try self.w.writeAll(")");
     }
 
-    /// The index binding of `for x, i in ...` when the body reads it.
+    /// The index binding of `for i, x in ...` when the body reads it.
     fn loopIndex(self: *Emitter, sexp: Sexp) ?SymbolId {
         const sym = self.facts.node(.symbolOf, ir.For.index(sexp)) orelse return null;
         return if (self.facts.layout(.isUsed, sym)) sym else null;

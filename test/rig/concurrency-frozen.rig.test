@@ -35,7 +35,7 @@ test "for through a frozen List", seeds: 20, '''
 
   fun lens(f: *Frozen[List[String]]) -> Int
     n = 0
-    for s, i in ?f
+    for i, s in ?f
       n += s.len + i
     n
 

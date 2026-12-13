@@ -8805,7 +8805,7 @@ fail "range field call whole self", "20:7: cannot change `@` while a read view o
         !@imports.push(node)
 
     sub collect_all(!@)
-      for _, i in ?@ast.kinds
+      for i, _ in ?@ast.kinds
         !@collect(i)
 
   a = Ast(kinds: List())

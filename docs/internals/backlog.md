@@ -55,7 +55,7 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
     different parameters whose types could both hold either, and
     several write views a function proves disjoint (sentence 5);
   - a `catch` or `??` fallback that gives every result (`catch 0, 0`);
-  - `for k, v in it` over an iterator whose `next` gives several
+  - a `for` over an iterator whose `next` gives several
     results, decided with iterators as values;
   - `ResultBound` per result, so a proven bound on a result reaches the
     name that takes it (`src/proofs.zig`).

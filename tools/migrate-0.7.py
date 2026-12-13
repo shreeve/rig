@@ -41,8 +41,11 @@ printing each change it does not make. A file with nothing the step
 would change is entered silently. The steps
 (`--once-steps`; those marked "not yet" run only when named):
 
-  loops     `for x, i in` -> `for i, x in`: the index first (0.7 item 1)
-            (not yet: 0.7 does not read `for i, x` so until item 1 lands)
+  loops     `for x, i in` -> `for i, x in`: the index first (0.7 item 1);
+            a loop over a `zip`, whose two names are its two items in
+            order, is left. The fix loop then drops a last `.enumerate()`
+            (`loop.enumerate`) and walks a Map or a Set itself
+            (`loop.items`).
 
 The fix loop: `rig check --fixes=json` of each program under the PATHs
 (a directory module, a `.rig` file of a program's directory, a case of
@@ -373,8 +376,36 @@ def kept_lines(kind, text, lines):
 LOOP = re.compile(r"(?<![\w$@.])for([ \t]+)([A-Za-z_]\w*)([ \t]*),([ \t]*)([A-Za-z_]\w*)([ \t]+)in(?!\w)")
 
 
+def zips(text, mask, at):
+    """Whether the loop source that starts at `at` is a chain with a
+    `.zip(` stage: on its line, or on a line after it that starts with
+    `.`, at the source's own depth (not in a call's arguments or a
+    closure), in code."""
+    depth, i, n, line_start = 0, at, len(text), True
+    while i < n:
+        c = text[i]
+        if c == "\n":
+            j = i + 1
+            while j < n and text[j] in " \t":
+                j += 1
+            if depth > 0 or (j < n and text[j] == "." and text[j + 1:j + 2] != "."):
+                i = j
+                continue
+            return False
+        if mask[i]:
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+            elif depth == 0 and text.startswith(".zip(", i) and not text[i - 1:i] == ".":
+                return True
+        i += 1
+    return False
+
+
 def swap_loops(path, kind, text):
-    """`for x, i in` -> `for i, x in`, in code only. Returns the new text,
+    """`for x, i in` -> `for i, x in`, in code only, except over a chain
+    with a `zip`, whose names keep their order. Returns the new text,
     a note for each swap, (line, old, new), and one for each two-name
     loop it leaves on a line not kept, (line, text): in a string, a
     comment, Markdown's prose, a `fail` or `fix` case, a ```rig reject,
@@ -395,6 +426,8 @@ def swap_loops(path, kind, text):
         if not ok[k] or not all(mask[j] for j in range(m.start(), m.end()) if not text[j].isspace()):
             left.append((k + 1, m.group(0)))
             continue
+        if zips(text, mask, m.end()):
+            continue
         new = "for" + m.group(1) + m.group(5) + m.group(3) + "," + m.group(4) + m.group(2) + m.group(6) + "in"
         edits.append((m.start(), m.end(), new))
         notes.append((k + 1, m.group(0), new))
@@ -411,7 +444,7 @@ class Step:
 # The once-steps, in the order they run. A step is `ready` once 0.7
 # reads what it writes; until then it runs only when named.
 ONCE_STEPS = [
-    Step("loops", "`for x, i in` -> `for i, x in` (0.7 item 1)", swap_loops, ready=False),
+    Step("loops", "`for x, i in` -> `for i, x in` (0.7 item 1)", swap_loops, ready=True),
 ]
 
 

@@ -80,7 +80,7 @@ fun checkers() -> List[Checker]
 sub gather(parts: List[Part], out: !List[Int], work: !List[Int])
   for p in parts
     !work.push(p.checker.work)
-    for i, k in ?p.items
+    for k, i in ?p.items
       out[i] = p.values[k]
 
 fun run_fixed(weights: ?List[Int], work: !List[Int]) -> List[Int]
@@ -120,7 +120,7 @@ fun run_workers(weights: ?List[Int], order: ?List[Int], work: !List[Int]) -> Lis
   out: List[Int] = List()
   for _ in 0..ITEMS
     !out.push(0)
-  for i, k in ?order
+  for k, i in ?order
     out[i] = got[k]
   for c in states
     !work.push(c.work)
