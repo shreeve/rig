@@ -642,11 +642,14 @@ pub const syntax = struct {
     pub const contains = lowering.contains;
     pub const isStringLiteralText = sema.isStringLiteralText;
     pub const SingleQuoted = sema.SingleQuoted;
-    /// A template's slots and pieces, its pieces' text, and a show slot's
-    /// label (SPEC "Templates").
+    /// A template's slots and pieces, its pieces' text, a show slot's
+    /// label, and a slot's format spec (SPEC "Templates").
     pub const Template = rig.Template;
     pub const templateText = rig.templateText;
     pub const showLabel = rig.showLabel;
+    pub const slotShown = rig.slotShown;
+    pub const specText = rig.specText;
+    pub const FormatSpec = rig.FormatSpec;
     pub const templateBlock = rig.templateBlock;
     pub const writeTemplatePiece = rig.writeTemplatePiece;
     pub const isBlockText = rig.isBlockText;

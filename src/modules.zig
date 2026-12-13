@@ -758,6 +758,34 @@ pub const ModuleGraph = struct {
         return true;
     }
 
+    /// The Zig file `file` of the standard library and every file it
+    /// imports, as shims (`loadShims`): what the package holds of std for
+    /// the runtime's own use, `char.zig` for a slot padded by its
+    /// characters (`emit.Emitter.uses_chars`). Null when std lacks one.
+    pub fn stdZigFiles(self: *ModuleGraph, file: []const u8) !?[]const Shim {
+        var out: std.ArrayList(Shim) = .empty;
+        const a = self.arena.allocator();
+        const first = (try self.readStd(file)) orelse return null;
+        try out.append(a, .{ .name = file, .source = first.source });
+        var next: usize = 0;
+        while (next < out.items.len) : (next += 1) {
+            var rest = out.items[next].source;
+            const import = "@import(\"";
+            while (std.mem.find(u8, rest, import)) |k| {
+                rest = rest[k + import.len ..];
+                const name = rest[0 .. std.mem.findScalar(u8, rest, '"') orelse break];
+                if (!plainZigFile(name)) continue;
+                for (out.items) |shim| {
+                    if (std.mem.eql(u8, shim.name, name)) break;
+                } else {
+                    const found = (try self.readStd(name)) orelse return null;
+                    try out.append(a, .{ .name = name, .source = found.source });
+                }
+            }
+        }
+        return out.items;
+    }
+
     /// std.datetime's names file of its zone data, which it reads as a
     /// shim (`tzdb_names.zig`, imported by `datetime.zig`), so a std
     /// given by `$RIG_STD` gives its own; empty for any other module.

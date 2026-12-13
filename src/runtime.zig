@@ -10270,6 +10270,265 @@ pub inline fn showSlot(v: anytype) Shown(@TypeOf(v)) {
     return .{ .value = v };
 }
 
+/// A slot's format spec (SPEC "Format specs"), as the compiler reads it
+/// from `{x:SPEC}` (`rig.FormatSpec`): a constant of the program. A width
+/// or precision the program gives (`width_part`, `precision_part`) is
+/// the slot's own (`Formatted`).
+pub const SlotSpec = struct {
+    fill: []const u8 = " ",
+    alignment: enum { none, left, right, center } = .none,
+    plus: bool = false,
+    zero: bool = false,
+    kind: enum { none, hex, upper_hex, octal, binary, exp } = .none,
+    width: usize = 0,
+    width_part: bool = false,
+    precision: ?usize = null,
+    precision_part: bool = false,
+};
+
+/// The value of a slot with a format spec, `{x:>8}`, its width and
+/// precision with it: written as `writeSpec` writes it. `count` counts
+/// the characters of the text a value that is no number writes, which a
+/// width pads (`std/char.zig`'s `char_count`); `null` where none is
+/// counted.
+pub fn Formatted(comptime T: type, comptime spec: SlotSpec, comptime count: anytype) type {
+    return struct {
+        value: T,
+        width: usize,
+        precision: usize,
+        pub const __rig_spec = spec;
+        pub const __rig_count = count;
+    };
+}
+
+/// `{x:SPEC}`'s value, `v`, with the width `w` and precision `p` the
+/// program gives when the spec takes them (`Formatted`); a negative one
+/// panics.
+pub inline fn specSlot(comptime spec: SlotSpec, v: anytype, w: i64, p: i64, comptime count: anytype) Formatted(SpecStored(@TypeOf(v)), spec, count) {
+    // One compare each: a negative size is past the cap as unsigned.
+    if (spec.width_part and @as(u64, @bitCast(w)) > slot_size_max) slotSizeBad("width", w);
+    if (spec.precision_part and @as(u64, @bitCast(p)) > slot_size_max) slotSizeBad("precision", p);
+    return .{
+        .value = v,
+        .width = if (spec.width_part) @intCast(w) else spec.width,
+        .precision = if (spec.precision_part) @intCast(p) else spec.precision orelse 0,
+    };
+}
+
+/// What `Formatted` holds of a value of type `T`: a number known when the
+/// program compiles as the `Int` or `Float` it is.
+fn SpecStored(comptime T: type) type {
+    return switch (T) {
+        comptime_int => i64,
+        comptime_float => f64,
+        else => T,
+    };
+}
+
+/// The largest run-time width or precision, as the largest one written
+/// in digits (the checker's `FormatSpec.max_size`).
+const slot_size_max = 1 << 20;
+
+fn slotSizeBad(what: []const u8, n: i64) noreturn {
+    @branchHint(.cold);
+    if (n < 0) std.debug.panic("a slot's {s} is negative: {d}", .{ what, n });
+    std.debug.panic("a slot's {s} is past {d}: {d}", .{ what, slot_size_max, n });
+}
+
+/// The number a slot with a format spec writes, past the address it is
+/// written by (`printsByAddress`) and a show slot's wrapper, whose number
+/// shows as it prints; any other value's type as it is.
+fn SpecNumber(comptime T: type) type {
+    switch (@typeInfo(T)) {
+        .int, .float => return T,
+        .pointer => |p| if (p.size == .one) return SpecNumber(p.child),
+        .@"struct" => if (@hasDecl(T, "__rig_shown")) return SpecNumber(@FieldType(T, "value")),
+        else => {},
+    }
+    return void;
+}
+
+fn specNumber(v: anytype) SpecNumber(@TypeOf(v)) {
+    const T = @TypeOf(v);
+    return switch (@typeInfo(T)) {
+        .int, .float => v,
+        .pointer => specNumber(v.*),
+        else => specNumber(v.value),
+    };
+}
+
+/// A slot's value under its format spec: an integer in its base, a Float
+/// at its precision or with its exponent, each with its sign and padding;
+/// any other value as `writeValue` writes it, padded to the width by its
+/// characters.
+fn writeSpec(w: *std.Io.Writer, f: anytype) std.Io.Writer.Error!void {
+    const F = @TypeOf(f);
+    const spec = F.__rig_spec;
+    const N = SpecNumber(@TypeOf(f.value));
+    switch (@typeInfo(N)) {
+        .int => return writeIntSpec(w, specNumber(f.value), spec, f.width),
+        .float => return writeFloatSpec(w, specNumber(f.value), spec, f.width, f.precision),
+        else => {},
+    }
+    if (f.width == 0) return writeValue(w, f.value, true);
+    if (comptime @TypeOf(F.__rig_count) == @TypeOf(null)) @compileError("rig: a padded slot's characters are not counted (compiler bug)");
+    var stack: [rendered_stack]u8 = undefined;
+    var out: Spill = .init(&stack);
+    defer out.deinit();
+    writeValue(&out.writer, f.value, true) catch oom();
+    const text = out.writer.buffered();
+    const chars: usize = if (asciiNoCr(text)) text.len else @intCast(F.__rig_count(text));
+    try writePadded(w, spec, false, "", text, 0, "", chars, f.width);
+}
+
+/// Whether `text` is ASCII with no carriage return, so that each byte
+/// is one character (a CR and the LF after it are one).
+fn asciiNoCr(text: []const u8) bool {
+    for (text) |c| if (c >= 0x80 or c == '\r') return false;
+    return true;
+}
+
+/// An integer under spec `spec`: `-` or (with `+`) `+`, then its digits
+/// in the spec's base, padded to `width`.
+noinline fn writeIntSpec(w: *std.Io.Writer, v: anytype, comptime spec: SlotSpec, width: usize) std.Io.Writer.Error!void {
+    const negative = @typeInfo(@TypeOf(v)).int.signedness == .signed and v < 0;
+    // The digits at the buffer's end, with a byte before them for the
+    // sign, so that a slot that needs no padding is one write.
+    var buf: [130]u8 = undefined;
+    var i = intDigits(&buf, @abs(v), spec.kind);
+    const signed = negative or spec.plus;
+    if (signed) {
+        i -= 1;
+        buf[i] = if (negative) '-' else '+';
+    }
+    const text = buf[i..];
+    if (width <= text.len) return w.writeAll(text);
+    const sign_len = @intFromBool(signed);
+    try writePadded(w, spec, true, text[0..sign_len], text[sign_len..], 0, "", text.len, width);
+}
+
+/// The digits of `magnitude` in the base `kind` names, written at the
+/// end of `buf`; the index of the first. Base 10 takes two digits a
+/// step, and a power of two's base a shift and a mask per digit.
+inline fn intDigits(buf: *[130]u8, magnitude: anytype, comptime kind: @FieldType(SlotSpec, "kind")) usize {
+    const U = if (@bitSizeOf(@TypeOf(magnitude)) <= 64) u64 else u128;
+    var rest: U = magnitude;
+    var i: usize = buf.len;
+    switch (kind) {
+        .hex, .upper_hex, .octal, .binary => {
+            const shift = switch (kind) {
+                .hex, .upper_hex => 4,
+                .octal => 3,
+                else => 1,
+            };
+            const digits = if (kind == .upper_hex) "0123456789ABCDEF" else "0123456789abcdef";
+            while (true) {
+                i -= 1;
+                buf[i] = digits[@intCast(rest & ((1 << shift) - 1))];
+                rest >>= shift;
+                if (rest == 0) break;
+            }
+        },
+        else => {
+            while (rest >= 100) {
+                i -= 2;
+                buf[i..][0..2].* = std.fmt.digits2(@intCast(rest % 100));
+                rest /= 100;
+            }
+            if (rest >= 10) {
+                i -= 2;
+                buf[i..][0..2].* = std.fmt.digits2(@intCast(rest));
+            } else {
+                i -= 1;
+                buf[i] = '0' + @as(u8, @intCast(rest));
+            }
+        },
+    }
+    return i;
+}
+
+/// The most digits a Float's precision writes; past them each digit is
+/// a `0` (a binary64's exact value ends within 1074 places).
+const float_spec_digits = 1100;
+
+/// A Float under spec `spec`: its sign (`-`, or `+` with `+`), then its
+/// digits: at `precision` places, rounded to the nearest (ties to even)
+/// from its exact value, when the spec gives one; with an exponent for
+/// `e`; else as `print` writes it. A NaN is `nan`, with no sign, and the
+/// infinities `inf`.
+noinline fn writeFloatSpec(w: *std.Io.Writer, v: anytype, comptime spec: SlotSpec, width: usize, precision: usize) std.Io.Writer.Error!void {
+    const has_precision = spec.precision != null or spec.precision_part;
+    const nan = std.math.isNan(v);
+    const negative = !nan and std.math.signbit(v);
+    const sign: []const u8 = if (negative) "-" else if (spec.plus and !nan) "+" else "";
+    var buf: [float_spec_digits + 400]u8 = undefined;
+    var body: []const u8 = undefined;
+    var tail: []const u8 = "";
+    var zeros: usize = 0;
+    if (nan or std.math.isInf(v)) {
+        body = if (nan) "nan" else "inf";
+        // Zeros pad only digits: `nan` and `inf` take spaces.
+        const spaced = comptime blk: {
+            var plain = spec;
+            plain.zero = false;
+            break :blk plain;
+        };
+        return writePadded(w, spaced, true, sign, body, 0, "", sign.len + body.len, width);
+    }
+    const magnitude = @abs(v);
+    if (spec.kind == .exp or has_precision) {
+        const digits = if (has_precision) @min(precision, float_spec_digits) else null;
+        const text = fp.render(&buf, magnitude, .{ .mode = if (spec.kind == .exp) .scientific else .decimal, .precision = digits }) catch unreachable;
+        if (has_precision and precision > float_spec_digits) zeros = precision - float_spec_digits;
+        if (spec.kind == .exp) {
+            const e = std.mem.findScalar(u8, text, 'e').?;
+            body = text[0..e];
+            tail = text[e..];
+        } else body = text;
+    } else if (magnitude == 0) {
+        body = floatText(&buf, false, "0", 1);
+    } else {
+        const d = fp.shortest(magnitude);
+        var digits: [40]u8 = undefined;
+        const shown = std.fmt.bufPrint(&digits, "{d}", .{d.m}) catch unreachable;
+        body = floatText(&buf, false, shown, d.e + @as(i32, @intCast(shown.len)));
+    }
+    try writePadded(w, spec, true, sign, body, zeros, tail, sign.len + body.len + zeros + tail.len, width);
+}
+
+/// `sign`, `body`, `zeros` zeros, and `tail`, which hold `chars`
+/// characters, padded to `width`: with zeros after the sign for the
+/// spec's `0`, else with its fill on the side its align leaves (a
+/// `number` to the left by default, any other value to the right; a
+/// center's odd one to the right).
+fn writePadded(w: *std.Io.Writer, comptime spec: SlotSpec, number: bool, sign: []const u8, body: []const u8, zeros: usize, tail: []const u8, chars: usize, width: usize) std.Io.Writer.Error!void {
+    const gap = width -| chars;
+    if (spec.zero) {
+        try w.writeAll(sign);
+        try w.splatByteAll('0', gap);
+        try w.writeAll(body);
+        try w.splatByteAll('0', zeros);
+        return w.writeAll(tail);
+    }
+    const left = switch (spec.alignment) {
+        .none => if (number) gap else 0,
+        .left => 0,
+        .right => gap,
+        .center => gap / 2,
+    };
+    try writeFill(w, spec.fill, left);
+    try w.writeAll(sign);
+    try w.writeAll(body);
+    try w.splatByteAll('0', zeros);
+    try w.writeAll(tail);
+    try writeFill(w, spec.fill, gap - left);
+}
+
+fn writeFill(w: *std.Io.Writer, comptime bytes: []const u8, n: usize) std.Io.Writer.Error!void {
+    if (bytes.len == 1) return w.splatByteAll(bytes[0], n);
+    for (0..n) |_| try w.writeAll(bytes);
+}
+
 /// The text of a template that a `?String` reads, a temporary of its
 /// statement: written into the slot's own `stack` while it fits, and
 /// into one heap block past it, which `__rig_drop` frees. The slot lives
@@ -10743,6 +11002,8 @@ fn writeValue(w: *std.Io.Writer, value: anytype, top: bool) std.Io.Writer.Error!
     const T = @TypeOf(value);
     // A template's show slot, `{=e}`: the value as a part of another.
     if (comptime @typeInfo(T) == .@"struct" and @hasDecl(T, "__rig_shown")) return writeValue(w, value.value, false);
+    // A slot with a format spec, `{x:>8}`.
+    if (comptime @typeInfo(T) == .@"struct" and @hasDecl(T, "__rig_spec")) return writeSpec(w, value);
     if (comptime ownsApi(T, .own_print)) {
         var out: Printer = .{ .w = w };
         T.__rig_own_print(&value, &out);

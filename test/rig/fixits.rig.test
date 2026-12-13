@@ -1051,6 +1051,11 @@ fix "loop.items", "for e in m", resolved: false, prints: "a 1"
   for e in ?m.items()
     print(e.key, e.value)
 
+fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
+  # An integer in a base is written by a template's format spec.
+
+  n = 255
+  print(text.format_int(n, base: 16))
 # Text is UTF-8: a byte escape past `\x7f` whose run is UTF-8 is written
 # as its runes; a String appends text, not a byte; a `for` walks a
 # text's chars or runes, not its bytes.

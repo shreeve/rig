@@ -3069,7 +3069,7 @@ test "unicode space", release: true, '''
   r = -1
   while r <= 0x110000 : r += 1
     if unicode.is_space(r)
-      !found.add(",", text.format_int(r, base: 16))
+      !found.add(`,{r:x}`)
       n += 1
   print(n)
   print(found)
