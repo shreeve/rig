@@ -657,6 +657,45 @@ fail "closure path capture stores a view of itself once", "8:6: cannot let this 
   f = |!p.a, ?p.b| !p.a.push(p.b)
   f()
 
+fail "closure stores an enclosing view in its parameter", "7:28: cannot store a view of `s` in `dd[0]`: `dd` outlives it", "11:22: cannot let this call store a view of `s` in `dd`: `dd` outlives it", "15:22: cannot let this closure store a view of `s` in `dd`: `dd` outlives it, and in an instance a value of a type parameter's type may be a view", errors: 3
+  # Why: a call of a closure passes on only the views its arguments
+  # carry (Core sentence 7); one of the enclosing function's values,
+  # captured, may not go into what the closure's caller gave it, as one
+  # of the closure's own may not.
+  # From: the view-copy-uaf probes: `cp` left `d` viewing freed text.
+  sub at(d: ![]?String, s: []?String)
+    f = |+s, dd: ![]?String| dd[0] = s[0]
+    f(!d)
+
+  sub all(d: ![]?String, s: []?String)
+    f = |?s, dd: ![]?String| !dd.copy(s)
+    f(!d)
+
+  sub gen[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T| !dd.fill(s[0])
+    f(!d)
+
+  pass
+
+test "closure stores a capture through a captured write view", "x x"
+  # Rule: what a capture views may go into what a captured write view
+  # leads to, which the enclosing function's signature then keeps.
+  sub at(d: ![]?String, s: []?String) keeps s
+    f = |!d, +s| d[0] = s[0]
+    f()
+
+  sub gen[T: Copy](d: ![]T, s: []T) keeps s
+    f = |!d, +s| d[1] = s[0]
+    f()
+
+  x = String("x")
+  e = String("e")
+  d = [?e, ?e]
+  a = [?x]
+  at(!d[..], ?a[..])
+  gen(!d[..], ?a[..])
+  print(d[0], d[1])
+
 test "a function value held behind a read view views nothing", "2 2"
   # `Prog.hook` is a function value, a named function's address, which
   # holds nothing (Core §7), so a `?Prog` self holds views no part of a

@@ -367,6 +367,11 @@ pub const FnCtx = struct {
     /// and where the body first returns such a value.
     generic: sema.ParamMask = 0,
     generic_returned_at: ?u32 = null,
+    /// In a closure body, the first var of an enclosing function whose
+    /// loan reached such a value (`taintGeneric`): no call of the
+    /// closure passes it on, so the body stores none in what its own
+    /// parameters lead to (`origins.enclosingLoan`).
+    enclosing_generic: ?VarId = null,
     /// Where the body first stores a value of a type parameter's type in
     /// what each parameter leads to, past the parameter itself
     /// (`noteGenericStore`).

@@ -2130,7 +2130,7 @@ pub fn walkFieldAssign(self: *Checker, set: Sexp, target: Sexp, value: Value, ba
     if (v.ref != .none or place.through_view or place.through_shared or self.isGlobal(id)) {
         // Stored into something the caller owns: only views the
         // caller handed in may go there.
-        for (value.loans) |l| if (origins.isLocalLoan(self, l) or self.isGlobal(id)) {
+        for (value.loans) |l| if (origins.isLocalLoan(self, l) or self.isGlobal(id) or origins.enclosingLoan(self, id, l)) {
             const stored = self.vars.items[l.root].name;
             const into = try notes.placeText(self, target);
             // A local view: what outlives it is what `v` views.

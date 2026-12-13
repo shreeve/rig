@@ -196,11 +196,14 @@ pub fn copiedElem(self: *const Checker, callee: Sexp) ?TypeId {
 }
 
 /// A call of a built-in element method whose elements hold no
-/// view: it stores none of its arguments' views.
+/// view: it stores none of its arguments' views. An element of a
+/// type parameter's type carries no loan in a generic body, but an
+/// instance's may hold a view, so what reaches one is stored there
+/// (`genericStoreIn`).
 pub fn storesNothing(self: *const Checker, callee: Sexp) bool {
     const ctx = self.sema;
     const ec = ctx.elemCallOf(callee) orelse return false;
-    return !types.mayCarryLoan(self, ec.elem);
+    return !types.mayCarryLoan(self, ec.elem) and !generic.genericType(self, ec.elem);
 }
 
 /// A view of a value that copies and carries no loan (`k` with
@@ -334,7 +337,7 @@ pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []
         // The caller accounts for views it passed in; only views
         // of this function's own values cannot be stored. Nothing
         // viewed may be stored in a module-level binding.
-        for (out.items) |l| if (isLocalLoan(self, l) or self.isGlobal(id)) {
+        for (out.items) |l| if (isLocalLoan(self, l) or self.isGlobal(id) or enclosingLoan(self, id, l)) {
             const name = self.vars.items[l.root].name;
             if (self.vars.items[l.root].erased_of.len > 0) {
                 try notes.reportErasedCopy(self, l, self.vars.items[l.root]);
@@ -382,6 +385,18 @@ pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []
 pub fn callerOwns(self: *const Checker, id: VarId) bool {
     const v = self.vars.items[id];
     return v.kind == .param and (v.ref != .none or types.carriesWriteView(self, v.ty));
+}
+
+/// Whether loan `l`, stored in var `id`, is on a value of a function
+/// enclosing the closure being checked, where `id` is one of the
+/// closure's own parameters. The closure's caller gave it `id`, and
+/// knows nothing of the enclosing function's values: a call of the
+/// closure passes on only the views its arguments carry (Core
+/// sentence 7), so such a loan is not kept there, as one on the
+/// closure's own values is not.
+pub fn enclosingLoan(self: *const Checker, id: VarId, l: Loan) bool {
+    if (!self.func.in_closure or id < self.func.closure_base) return false;
+    return l.root < self.func.closure_base and !self.isGlobal(l.root);
 }
 
 /// A loan on a value owned by the current function (as opposed to one
@@ -662,6 +677,14 @@ pub fn paramShown(self: *Checker, param: Sexp) Error!struct { shown: []const u8,
 /// its origins name. `params` are its run-time parameters.
 pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
     try checkSelfPaths(self, name);
+    // A closure that stores a value of a type parameter's type in what
+    // one of its parameters leads to, where a view of an enclosing
+    // function's value reached one: in an instance that value may be a
+    // view, which no call of the closure passes on.
+    if (self.func.enclosing_generic) |root| if (self.func.generic_store_count > 0) {
+        const s = self.func.generic_stores[0];
+        try notes.err(self, s.pos, "cannot let this closure store a view of `{s}` in `{s}`: `{s}` outlives it, and in an instance a value of a type parameter's type may be a view", .{ self.vars.items[root].name, s.name, s.name });
+    };
     if (self.func.returned | self.func.stored | self.func.generic == 0) return;
     const what = try whatOf(self, name);
     const o = self.func.origins;

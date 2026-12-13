@@ -590,6 +590,9 @@ pub fn holdsGeneric(self: *const Checker, ty: ?TypeId) bool {
 /// returned or stored wherever such a value is (`checkOrigins`).
 pub fn taintGeneric(self: *Checker, ty: ?TypeId, v: Value) void {
     if (v.loans.len == 0 or !genericType(self, ty)) return;
+    for (v.loans) |l| if (self.func.enclosing_generic == null and origins.enclosingLoan(self, self.func.closure_base, l)) {
+        self.func.enclosing_generic = l.root;
+    };
     for (v.loans) |l| if (origins.paramOf(self, l)) |i| {
         self.func.generic |= sema.paramBit(i);
         if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
