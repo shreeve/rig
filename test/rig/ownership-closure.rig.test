@@ -657,7 +657,7 @@ fail "closure path capture stores a view of itself once", "8:6: cannot let this 
   f = |!p.a, ?p.b| !p.a.push(p.b)
   f()
 
-fail "closure stores an enclosing view in its parameter", "7:28: cannot store a view of `s` in `dd[0]`: `dd` outlives it", "11:28: cannot let this call store a view of `s` in `dd`: `dd` outlives it", "15:22: cannot let this closure store a view of `s` in `dd`: `dd` outlives it, and in an instance a value of a type parameter's type may be a view", errors: 3
+fail "closure stores an enclosing view in its parameter", "7:28: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "11:28: cannot store a view of `s` in `dd`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "15:22: cannot store a view of `s` in `dd`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 3
   # Why: a call of a closure passes on only the views its arguments
   # carry (Core sentence 7); one of the enclosing function's values,
   # captured, may not go into what the closure's caller gave it, as one
@@ -672,6 +672,21 @@ fail "closure stores an enclosing view in its parameter", "7:28: cannot store a 
     f(!d)
 
   sub gen[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T| !dd.fill(s[0])
+    f(!d)
+
+  pass
+
+fail "closure stores an enclosing view its function keeps", "6:28: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "10:22: cannot store a view of `s` in `dd`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 2
+  # Why: the closure's caller may give `dd` any place, not only the one
+  # the enclosing function's `keeps s` covers, so a captured view of `s`
+  # stays out of what the closure is given; the hint captures the target.
+  # From: the #1477 review's o03 and o04.
+  sub at(d: ![]?String, s: []?String) keeps s
+    f = |+s, dd: ![]?String| dd[0] = s[0]
+    f(!d)
+
+  sub gen[T: Copy](d: ![]T, s: []T) keeps s
     f = |+s, dd: ![]T| !dd.fill(s[0])
     f(!d)
 

@@ -441,9 +441,9 @@ pub fn carriesNoLoan(self: *const Checker, e: Sexp) bool {
 pub fn copiedOut(self: *Checker, reached: TypeId, temps_start: usize, v: Value) Error!Value {
     const ctx = self.sema;
     if (!types.mayCarryLoan(self, reached)) {
-        generic.taintGeneric(self, reached, v);
+        const kept = try generic.genericKept(self, reached, v);
         self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
-        return .{};
+        return kept;
     }
     if (sema.holdsViewOnly(ctx, reached)) return keepViewTemps(self, temps_start, try origins.carry(self, reached, v));
     return origins.carry(self, reached, v);
@@ -1023,10 +1023,7 @@ pub fn walkMember(self: *Checker, m: lowered.Expr) Error!Value {
         if (e.isKind(.index)) try walkIndexOf(self, object, lowered.operand(self, m, 1));
         break :blk v;
     };
-    if (!types.mayCarryLoan(self, types.exprType(self, e))) {
-        generic.taintGeneric(self, types.exprType(self, e), obj);
-        return .{};
-    }
+    if (!types.mayCarryLoan(self, types.exprType(self, e))) return generic.genericKept(self, types.exprType(self, e), obj);
     return origins.carry(self, types.exprType(self, e), obj);
 }
 
@@ -1183,10 +1180,7 @@ pub fn walkTake(self: *Checker, ie: lowered.Expr) Error!Value {
     if (!try rules.checkLivePath(self, id, place.path, pos)) return .{};
     if (try rules.conflicts(self, id, place.path, .write, pos)) return .{};
     try self.markNone(place);
-    if (!types.mayCarryLoan(self, types.exprType(self, inner))) {
-        generic.taintGeneric(self, types.exprType(self, inner), live.varValue(self, id));
-        return .{};
-    }
+    if (!types.mayCarryLoan(self, types.exprType(self, inner))) return generic.genericKept(self, types.exprType(self, inner), live.varValue(self, id));
     return live.varValue(self, id);
 }
 
@@ -1390,10 +1384,7 @@ pub fn moveField(self: *Checker, inner: Sexp, place: Place) Error!Value {
     f.parts = parts.items;
     try self.setFlow(id, f);
     try holdMoved(self, value);
-    if (!types.mayCarryLoan(self, types.exprType(self, inner))) {
-        generic.taintGeneric(self, types.exprType(self, inner), value);
-        return .{};
-    }
+    if (!types.mayCarryLoan(self, types.exprType(self, inner))) return generic.genericKept(self, types.exprType(self, inner), value);
     return origins.carry(self, types.exprType(self, inner), value);
 }
 
@@ -2131,6 +2122,7 @@ pub fn walkFieldAssign(self: *Checker, set: Sexp, target: Sexp, value: Value, ba
         // Stored into something the caller owns: only views the
         // caller handed in may go there.
         for (value.loans) |l| if (origins.isLocalLoan(self, l) or self.isGlobal(id) or origins.enclosingLoan(self, id, l)) {
+            if (!origins.isLocalLoan(self, l) and !self.isGlobal(id)) return notes.reportEnclosingStore(self, pos, l, try notes.placeText(self, target));
             const stored = self.vars.items[l.root].name;
             const into = try notes.placeText(self, target);
             // A local view: what outlives it is what `v` views.
@@ -2666,12 +2658,12 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
             return .{};
         };
-        generic.taintGeneric(self, types.exprType(self, node), if (field_call) from_args else result);
+        const kept = try generic.genericKept(self, types.exprType(self, node), if (field_call) from_args else result);
         // An arm of `task.select` views until the select returns,
         // which runs the arm it commits after making every arm (the
         // arm's storage lives for the select): the select ends them.
         if (arm == null) self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
-        return .{};
+        return kept;
     }
     // The result views only what could hold it (Core sentence 7). A
     // `?String`'s views end here but for those it keeps.
@@ -3018,10 +3010,7 @@ pub fn takenValue(self: *Checker, view: Sexp, ty: ?TypeId, first: Value) Error!V
 /// shared value holds; a write view held there cannot be duplicated,
 /// whoever made it.
 pub fn newHandle(self: *Checker, pos: u32, what: []const u8, ty: ?TypeId, id: ?VarId, v: Value, weak: bool) Error!Value {
-    if (!types.mayCarryLoan(self, ty)) {
-        generic.taintGeneric(self, ty, v);
-        return .{};
-    }
+    if (!types.mayCarryLoan(self, ty)) return generic.genericKept(self, ty, v);
     const out = heldThroughHandle(self, ty, id) orelse v;
     if (types.carriesWriteView(self, ty)) {
         try notes.err(self, pos, "cannot {s} `{s}`: it holds a write view, which cannot be duplicated", .{ if (weak) "take a weak handle to" else "clone", what });

@@ -497,6 +497,9 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
             try notes.err(self, pos, "cannot let this call store a view of `{s}` in `{s}`: `{s}` outlives it", .{ self.vars.items[l.root].name, c.name, c.name });
             return;
         };
+        for (stored.loans) |l| if (origins.enclosingLoan(self, id, l) and !origins.isLocalLoan(self, l)) {
+            return notes.reportEnclosingStore(self, pos, l, c.name);
+        };
         try heldStore(self, id, stored, true);
         var out: std.ArrayList(Loan) = .empty;
         for (stored.loans) |l| if (l.root != id and !origins.isLocalLoan(self, l)) try out.append(self.arena(), l);
@@ -590,13 +593,26 @@ pub fn holdsGeneric(self: *const Checker, ty: ?TypeId) bool {
 /// returned or stored wherever such a value is (`checkOrigins`).
 pub fn taintGeneric(self: *Checker, ty: ?TypeId, v: Value) void {
     if (v.loans.len == 0 or !genericType(self, ty)) return;
-    for (v.loans) |l| if (self.func.enclosing_generic == null and origins.enclosingLoan(self, self.func.closure_base, l)) {
-        self.func.enclosing_generic = l.root;
-    };
     for (v.loans) |l| if (origins.paramOf(self, l)) |i| {
         self.func.generic |= sema.paramBit(i);
         if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
     };
+}
+
+/// What a value of `ty`, which a generic body tracks no loan in
+/// (`genericType`), keeps of `v`'s loans after they reach it
+/// (`taintGeneric`): none, but in a closure body those on an enclosing
+/// function's values (`origins.enclosingLoan`), so that a store of the
+/// value in what the closure's own parameters lead to is found where
+/// it is made. Nothing in the closure changes those values, so such a
+/// loan limits nothing there. A value of a type that holds no view
+/// keeps nothing.
+pub fn genericKept(self: *Checker, ty: ?TypeId, v: Value) Error!Value {
+    taintGeneric(self, ty, v);
+    if (!self.func.in_closure or v.loans.len == 0 or !genericType(self, ty)) return .{};
+    var out: std.ArrayList(Loan) = .empty;
+    for (v.loans) |l| if (origins.enclosingLoan(self, self.func.closure_base, l) and !containsLoan(out.items, l)) try out.append(self.arena(), l);
+    return .{ .loans = out.items };
 }
 
 /// No loans, for a value of `ty` that carries none, after `v`'s reach

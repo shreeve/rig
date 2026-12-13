@@ -200,9 +200,11 @@ pub fn copiedElem(self: *const Checker, callee: Sexp) ?TypeId {
 /// type parameter's type carries no loan in a generic body, but an
 /// instance's may hold a view, so what reaches one is stored there
 /// (`genericStoreIn`).
+/// A `swap` only reorders the elements its self holds.
 pub fn storesNothing(self: *const Checker, callee: Sexp) bool {
     const ctx = self.sema;
     const ec = ctx.elemCallOf(callee) orelse return false;
+    if (ec.op == .swap) return true;
     return !types.mayCarryLoan(self, ec.elem) and !generic.genericType(self, ec.elem);
 }
 
@@ -338,6 +340,7 @@ pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []
         // of this function's own values cannot be stored. Nothing
         // viewed may be stored in a module-level binding.
         for (out.items) |l| if (isLocalLoan(self, l) or self.isGlobal(id) or enclosingLoan(self, id, l)) {
+            if (!isLocalLoan(self, l) and !self.isGlobal(id)) return notes.reportEnclosingStore(self, pos, l, c.name);
             const name = self.vars.items[l.root].name;
             if (self.vars.items[l.root].erased_of.len > 0) {
                 try notes.reportErasedCopy(self, l, self.vars.items[l.root]);
@@ -677,14 +680,6 @@ pub fn paramShown(self: *Checker, param: Sexp) Error!struct { shown: []const u8,
 /// its origins name. `params` are its run-time parameters.
 pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
     try checkSelfPaths(self, name);
-    // A closure that stores a value of a type parameter's type in what
-    // one of its parameters leads to, where a view of an enclosing
-    // function's value reached one: in an instance that value may be a
-    // view, which no call of the closure passes on.
-    if (self.func.enclosing_generic) |root| if (self.func.generic_store_count > 0) {
-        const s = self.func.generic_stores[0];
-        try notes.err(self, s.pos, "cannot let this closure store a view of `{s}` in `{s}`: `{s}` outlives it, and in an instance a value of a type parameter's type may be a view", .{ self.vars.items[root].name, s.name, s.name });
-    };
     if (self.func.returned | self.func.stored | self.func.generic == 0) return;
     const what = try whatOf(self, name);
     const o = self.func.origins;

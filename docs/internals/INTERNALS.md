@@ -4107,9 +4107,11 @@ outer locals only through captures, and never consume their captured
 resources; a closure body stores no view of an enclosing function's
 value (a local or a parameter) in what its own parameters lead to,
 since a call of it passes on only its arguments' views
-(`origins.enclosingLoan`; at a type parameter, `FnCtx.enclosing_generic`),
-while a captured write view may take one, which the closure's making
-records; and a value whose drop runs a user `drop` body may not
+(`origins.enclosingLoan`), while a captured write view may take one,
+which the closure's making records. In a closure body a value of a
+type parameter's type keeps the loans on enclosing values that reach
+it (`generic.genericKept`), so the store is found where that value is
+stored, and nowhere else; and a value whose drop runs a user `drop` body may not
 view, directly or through what it views, a value dropped before it
 (declared later in the same scope), since the body could read it.
 
@@ -4348,7 +4350,7 @@ and each desugars into forms the checker already walks:
 | a `?T` or `!T` where a `T` that copies is expected (`p: P = r`, `f(r)`, a result) | a read through the view, the node `Facts.reads` marks, as for a `?Int` (`copiedThrough`); a write view written there, or anywhere its view is only read (`f(!n)`, `Opt.some(v: !n)`, `!n + 1`, `print(!n)`, `rd(!n)` for a `?Int`), is rejected instead, since its `!` would view nothing to write: `Checker.readOf`, the one place type checking records a read, asks `Checker.writeViewRead` first, and `print`, `?!x`, a read view's slot, a `?@` self, and inference (`argType`) ask it too; a value that branches or loops is decided at each leaf (`sema.yieldedLeaves`) |
 | `x = w` with a `!T` of a `T` that copies | `x: T = w` |
 | `[n of e]` | `t = e`, then `[t, t, ..., t]`: `n` copies of one value, each carrying `t`'s loans |
-| `!xs.fill(e)`, `!xs.copy(src)` | `xs[i] = e` (or `src[i]`) for each `i`: a store into `xs` of a value carrying those loans; at a type parameter's elements, which carry no loan in a generic body, a store of a value of that type (`origins.storesNothing`), so what reached `e` or `src` is stored in `xs` as for `!xs.push(x)` |
+| `!xs.fill(e)`, `!xs.copy(src)` | `xs[i] = e` (or `src[i]`) for each `i`: a store into `xs` of a value carrying those loans; at a type parameter's elements, which carry no loan in a generic body, a store of a value of that type (`origins.storesNothing`), so what reached `e` or `src` is stored in `xs` as for `!xs.push(x)`; `!xs.swap(i, j)` only reorders and stores nothing |
 | `List.filled(n, e)` | `k = n`, `t = e`, then `xs: List[T] = List(capacity: k)` and `!xs.push(t)` `k` times, a new List of `k` copies of one value, each carrying `t`'s loans, which is the call's result. Emit writes `rig.List(T).filled(k, t)`, which makes one allocation of exactly `k` slots and fills it with one `@memset` (`std.mem.Allocator` has no zeroed allocation, so a fill of zero is a `@memset` too) |
 | `!xs.extend(s)` | `xs` viewed for writing, `s` (a `[]T`) to read, and nothing of `s` kept: the method's origins keep no argument (`copiesArgs`), since its elements copy and hold no view (`Needs.plain`; in a generic body each instance's `T` holds none, `requireNoView`, `.list_extend`); a source that views `xs` is viewed for reading while `xs` is viewed for writing, so it is rejected. Emit writes `xs.extend(s)`, which grows once and copies the elements in with one `@memcpy` |
 | `!xs.extend_from_bytes(s)` | `xs` viewed for writing, `s` to read, and nothing of `s` kept: the method's origins keep no argument (`copiesArgs`), since it copies the bytes; elements that copy and own nothing are added |

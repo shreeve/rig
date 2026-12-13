@@ -23,6 +23,7 @@ const SymbolId = sema.SymbolId;
 const Error = std.mem.Allocator.Error;
 const state = @import("state.zig");
 const generic = @import("generic.zig");
+const origins = @import("origins.zig");
 const types = @import("types.zig");
 const lowered = @import("lowered.zig");
 const Checker = state.Checker;
@@ -895,6 +896,23 @@ pub fn addTemp(self: *Checker, l: Loan) Error!void {
     try self.temps.append(self.gpa, l);
 }
 
+/// The loans of `held` on an enclosing function's values, in a
+/// closure body (`origins.enclosingLoan`). Where the copy cannot be
+/// made, all of `held`, which keeps at least those.
+fn enclosingOf(self: *Checker, held: []const Loan) Value {
+    var n: usize = 0;
+    for (held) |l| n += @intFromBool(origins.enclosingLoan(self, self.func.closure_base, l));
+    if (n == 0) return .{};
+    if (n == held.len) return .{ .loans = held };
+    const out = self.arena().alloc(Loan, n) catch return .{ .loans = held };
+    var i: usize = 0;
+    for (held) |l| if (origins.enclosingLoan(self, self.func.closure_base, l)) {
+        out[i] = l;
+        i += 1;
+    };
+    return .{ .loans = out };
+}
+
 /// Loans carried by the current value of var `id`.
 pub fn varValue(self: *Checker, id: VarId) Value {
     const v = self.vars.items[id];
@@ -904,10 +922,14 @@ pub fn varValue(self: *Checker, id: VarId) Value {
             // instance, what its binding views (a match payload's
             // view of the matched value), and a parameter taken by
             // value what its caller's argument viewed.
-            generic.taintGeneric(self, v.ty, .{ .loans = self.flows.items[id].loans });
+            const held = self.flows.items[id].loans;
+            generic.taintGeneric(self, v.ty, .{ .loans = held });
             if (v.kind == .param and v.ref == .none) if (v.param_index) |i| {
                 self.func.generic |= sema.paramBit(i);
             };
+            // In a closure body it keeps those on an enclosing
+            // function's values (`generic.genericKept`).
+            if (self.func.in_closure) return enclosingOf(self, held);
         }
         return .{};
     }
