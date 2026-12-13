@@ -230,11 +230,42 @@ fail "two names over a chain of entries", "4:5: over a chain of entries write on
   for i, e in m.filter(|x| x.value > 1)
     print(i, e.key)
 
-test "a count over a chain of entries named by items()", '''
-  0 b
-'''
+fail "two names over a chain of entries named by items()", "4:5: over a chain of entries write one name, `for e in ?m.items().filter(|x| x.value > 1)`, and use `e.key` and `e.value`"
   m = Map[String, Int]()
   !m.put(String("a"), 1)
   !m.put(String("b"), 2)
   for i, e in ?m.items().filter(|x| x.value > 1)
     print(i, e.key)
+
+fail "two names over items() and take", "3:5: over a chain of entries write one name"
+  m = Map[Int, Int]()
+  !m.put(5, 50)
+  for k, v in ?m.items().take(2)
+    print(k, v.key)
+
+test "two names over a map of entries count", '''
+  0 50
+'''
+  m = Map[Int, Int]()
+  !m.put(5, 50)
+  for k, v in ?m.items().map(|e| e.value)
+    print(k, v)
+
+warn "an index-like name in second place", "2:11: `i` is the element here, though named as an index: since 0.7 a `for` names the index first, `for i, name in names`", warnings: 1
+  names = ["a", "b"]
+  for name, i in names
+    print(i, name)
+
+warn "a second name that indexes its own source", "2:8: `i` is the element here, and indexes `perm` itself", warnings: 1
+  perm = [1, 0]
+  for p, i in perm
+    print(p, perm[i])
+
+warn "only a loop in the old order warns", "4:8: `row_idx` is the element here", warnings: 1
+  xs = [3, 4]
+  for i, j in xs
+    print(i, j)
+  for n, row_idx in xs
+    print(n, row_idx)
+  for i, x in xs
+    print(xs[i], x)

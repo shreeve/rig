@@ -636,6 +636,11 @@ pub const rows = [_]Row{
     // two names. Exact where the loop then means what it meant.
     .{ .id = "loop.enumerate", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` with two names counts any source's items: `for i, x in xs`" },
     .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
+
+    // The loop-order warnings, through 0.9 (check/flow.zig,
+    // `loopOrderWarnings`): delete these two rows at 1.0.
+    .{ .id = "loop.indexes_source", .kind = .suggestion, .site = .computed, .says = "; if the loop was written element first, swap its names" },
+    .{ .id = "loop.index_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; if the loop was written element first, swap its names" },
 };
 
 test "a row's text is filled in from its site and its own spellings" {

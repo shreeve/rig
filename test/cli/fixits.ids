@@ -199,3 +199,5 @@ int.pow.negative
 math.pow.float
 loop.enumerate
 loop.items
+loop.indexes_source
+loop.index_name

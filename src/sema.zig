@@ -4884,6 +4884,20 @@ pub const SemContext = struct {
     pub fn errAtEdits(self: *SemContext, node: Sexp, row: *const fixits.Row, edits: []const diag.Edit, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
         const n = self.diagnostics.items.len;
         try self.errAt(node, fmt, args);
+        try self.attachEdits(n, row, edits);
+    }
+
+    /// `errAtEdits` for a warning (`warnAt`).
+    pub fn warnAtEdits(self: *SemContext, node: Sexp, row: *const fixits.Row, edits: []const diag.Edit, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+        const n = self.diagnostics.items.len;
+        try self.warnAt(node, fmt, args);
+        try self.attachEdits(n, row, edits);
+    }
+
+    /// Give the diagnostic at index `n`, when one was reported there, the
+    /// fix of computed row `row`: exact with `edits`, a suggestion when
+    /// there are none.
+    fn attachEdits(self: *SemContext, n: usize, row: *const fixits.Row, edits: []const diag.Edit) std.mem.Allocator.Error!void {
         if (self.diagnostics.items.len <= n) return;
         const fix = try self.arena.allocator().create(diag.Fix);
         fix.* = if (edits.len > 0) .{ .rule = row.id, .kind = .exact, .edits = try self.arena.allocator().dupe(diag.Edit, edits) } else .{ .rule = row.id, .kind = .suggestion };
