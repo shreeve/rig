@@ -5299,6 +5299,7 @@ pub const SemContext = struct {
             fill.args = diag.textBetween(self.source, first.start, last.end);
             fill.arg0 = diag.textOf(self.source, first);
             fill.float0 = try self.asFloat(rw.args[0], fill.arg0);
+            fill.not0 = try self.negated(rw.args[0], fill.arg0);
             if (rw.args.len > 1) {
                 fill.arg1 = diag.textOf(self.source, self.span(rw.args[1]));
                 fill.float1 = try self.asFloat(rw.args[1], fill.arg1);
@@ -5417,6 +5418,21 @@ pub const SemContext = struct {
     /// Argument `arg`, written `text`, where a Float goes: as written
     /// when it is a number literal, negated or not, or a `Float(...)`,
     /// which is one visibly, and in `Float(...)` otherwise.
+    /// `arg`, written `text`, negated (`fixits.Fill.not0`): `a` of
+    /// `not a`, `not x` of an argument that binds as tightly as a call
+    /// (a name, a literal, a member, an index, a call, or one in
+    /// parentheses), and `not (x)` of any other, `not (a or b)`: `not`
+    /// binds tighter than `and` and `or`.
+    fn negated(self: *SemContext, arg: Sexp, text: []const u8) std.mem.Allocator.Error![]const u8 {
+        const a = self.arena.allocator();
+        if (arg.isKind(.@"not") and std.mem.startsWith(u8, text, "not")) {
+            const rest = std.mem.trimStart(u8, text["not".len..], " \t");
+            if (rest.len > 0) return rest;
+        }
+        const tight = arg == .src or arg.isKind(.member) or arg.isKind(.call) or arg.isKind(.index) or withinParens(text);
+        return std.mem.concat(a, u8, if (tight) &.{ "not ", text } else &.{ "not (", text, ")" });
+    }
+
     fn asFloat(self: *SemContext, arg: Sexp, text: []const u8) std.mem.Allocator.Error![]const u8 {
         var e = arg;
         if (e.isKind(.neg)) e = ir.Neg.operand(e);
@@ -7054,8 +7070,27 @@ pub const Rewrite = struct {
 /// there (`(`, `,`, `=`, `return`, `and`, a line of its own), it reads
 /// otherwise without them (`x ?? panic("unwrap") + 1`, `not x != none`).
 /// What it cannot tell, it parenthesizes.
+/// Whether `text` is one group in parentheses, `(a or b)`, and not
+/// `(a) or (b)`.
+fn withinParens(text: []const u8) bool {
+    if (text.len < 2 or text[0] != '(' or text[text.len - 1] != ')') return false;
+    var depth: usize = 0;
+    for (text, 0..) |c, i| switch (c) {
+        '(' => depth += 1,
+        ')' => {
+            depth -= 1;
+            if (depth == 0 and i != text.len - 1) return false;
+        },
+        else => {},
+    };
+    return true;
+}
+
 fn needsParens(source: []const u8, at: diag.Span, binds: fixits.Binds) bool {
     if (binds == .postfix) return false;
+    // A prefix operator's operand ends where a member, an index, or a
+    // call would continue it: `+a.pow(3)` is `+(a.pow(3))`.
+    if (binds == .prefix) return at.end < source.len and (source[at.end] == '[' or source[at.end] == '(' or (source[at.end] == '.' and (at.end + 1 >= source.len or source[at.end + 1] != '.')));
     return !(takesAnyBefore(source, at.start, binds) and takesAnyAfter(source, at.end, binds));
 }
 

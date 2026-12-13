@@ -392,6 +392,9 @@ pub fn constructGeneric(self: *Checker, callee: Sexp, gref: SymbolRef, args: []c
         try self.errAt(callee, "type arguments go in brackets: `{s}[{s}](...)`", .{ name, self.text(args[0]) });
         return self.t().invalid_id;
     }
+    // `Map(capacity: n)`: written through `Map.new`, which infers the
+    // type arguments from the type expected.
+    if (self.expect.current_call) |call| if (try CallCheck.genericMaker(self, call, gref, args, pos)) |ty| return ty;
     const fields = sema.symbolAt(self.ctx, gref).fields orelse &.{};
     // An update makes the instance its spread's value is
     // (`objectUpdate`).

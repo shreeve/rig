@@ -34,6 +34,10 @@ Markdown), applies every fix the table marks **exact**, which keeps the
 meaning, and checks again until
 none is left. A `fail` or `fix` case, and a `rig reject`, `rig pending`,
 or `rig fragment` block, holds old spellings on purpose and is left.
+The loop reaches only a program the compiler can check: one whose
+modules it cannot resolve from where the script stands (a tool's
+program that `use`s a folder beside it, say) is left as it was, so
+run the script on each such program too.
 
 **The once-steps.** A change whose old text still checks under 0.7,
 with another meaning, cannot be found by the compiler: the script
@@ -381,12 +385,13 @@ script gives every fix.
 | `!r.next()` (std.random) | `!r.u64()` | exact |
 | `d.times(n)` (a `Duration`) | `d.mul(n)` | exact |
 | `blake2s.Hasher`'s `add` and `done` | `update` and `finalize` | exact |
-| `Map[K, V].new()`, `Map[K, V].new(capacity: n)`, the same of a `Set` | `Map[K, V]()`, `Map[K, V](capacity: n)`: a type call | exact |
+| `Map[K, V].new()`, `Map[K, V].new(capacity: n)`, the same of a `Set` | `Map[K, V]()`, `Map[K, V](capacity: n)`: a type call; `Map(capacity: n)` takes its type arguments from the type expected, as `Map()` does, and so does a call through an alias | exact |
 | `shared.Map[K, V].new(capacity: n)` | `*shared.Map[K, V](capacity: n)`, the type call under the `*` that makes the handle | exact |
 | `text.parse_bool(s)` | `Bool.parse(s)`, with no `use` | exact |
-| `utf8.rune_size(s, i)` | `utf8.rune_at(s, i).len`, which is 1 for a bad byte and 0 at `s.len`, where `rune_size` gave `none` | exact |
+| `utf8.rune_size(s, i)` | `utf8.rune_at(s, i).len`, which is 1 for a bad byte and 0 at `s.len`, where `rune_size` gave `none` | suggestion |
 | `!s.batch(on)` on a `net.Stream` or `net.Writer` | `!s.set_no_delay(not on)` | exact |
 | `l.port()` where an `Int` is expected | `Int(l.port())`: the port is a `U16` | exact |
+| `l.port() * 1000`, arithmetic on the port | `Int(l.port()) * 1000`: arithmetic on a `U16` is `U16` arithmetic, which panics past 65535, and no error says so | by hand |
 | `bigint.from_int(n)`, `bigint.BigInt.from_int(n)` | `bigint.BigInt(n)` | exact |
 | `a.to_float()`, `a.clone()`, `a.text()` of a BigInt | `Float(a)`, `+a`, `String(a)` (a BigInt prints in base 10) | exact |
 

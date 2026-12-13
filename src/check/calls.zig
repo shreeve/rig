@@ -271,6 +271,36 @@ fn conversionMaker(self: *Checker, ty: TypeId) ?*const Maker {
     return if (m.conversion) m else null;
 }
 
+/// Type call `call`, of `args`, written through maker `m`
+/// (`makerCall`); an error where the maker's type lives behind its
+/// handle and the call is not under `*`. Null where `call` is not the
+/// one `args` are of.
+fn makerTypeCall(self: *Checker, call: Sexp, m: *const Maker, args: []const Sexp, pos: u32) Error!?TypeId {
+    const given = ir.Call.args(call);
+    if (given.len != args.len or (args.len > 0 and given.ptr != args.ptr)) return null;
+    if (m.share and !CompatCheck.sameNode(call, self.expect.shared_operand)) {
+        const shown = sourceText(self, call);
+        return try badCall(self, args, pos, "`{s}` makes a shared map, which lives behind its handle: write `*{s}`", .{ shown, shown });
+    }
+    return try makerCall(self, call, m.name, false, m.share, pos, args);
+}
+
+/// `Map(capacity: n)`, `*shared.Map()`: type call `call` of maker type
+/// `gref` (or of the alias the module has of it) that names no type
+/// arguments, which the function it is written through infers from
+/// the type expected of it. Null for any other generic type.
+pub fn genericMaker(self: *Checker, call: Sexp, gref: SymbolRef, args: []const Sexp, pos: u32) Error!?TypeId {
+    var home = gref;
+    if (self.ctx.owns(gref)) {
+        const s = sema.symbolAt(self.ctx, gref).*;
+        if (!sema.isAlias(s)) return null;
+        home = s.from;
+    }
+    const fctx = self.ctx.foreign_semas.get(home.module_id) orelse return null;
+    const m = typeCallMaker(self, .{ .ctx = fctx, .module_id = home.module_id }, home.sym, args) orelse return null;
+    return makerTypeCall(self, call, m, args, pos);
+}
+
 /// `call` to be written through its type's function `name` and checked
 /// again (`rig.MakerCall`): its type is known once it is.
 fn makerCall(self: *Checker, call: Sexp, name: []const u8, conversion: bool, unshare: bool, pos: u32, args: []const Sexp) Error!TypeId {
@@ -4639,7 +4669,7 @@ pub fn construct(self: *Checker, sym_id: SymbolId, args: []const Sexp, pos: u32,
     if (is_enum) return badCall(self, args, pos, "`{s}` is an enum; construct a variant with `{s}.name` or `.name(...)`", .{ sym.name, sym.name });
     // `Map[K, V](capacity: n)`, `BigInt(n)`: a type call std writes
     // through a function of the type.
-    if (foreign) |fo| if (typeCallMaker(self, fo, sym_id, args)) |m| if (self.expect.current_call) |call| if (ir.Call.args(call).len == args.len) if (!m.share or CompatCheck.sameNode(call, self.expect.shared_operand)) return makerCall(self, call, m.name, false, m.share, pos, args);
+    if (foreign) |fo| if (typeCallMaker(self, fo, sym_id, args)) |m| if (self.expect.current_call) |call| if (try makerTypeCall(self, call, m, args, pos)) |ty| return ty;
     for (args) |x| if (x.isKind(.spread)) {
         try self.objectUpdate(args, fields, result, sym.name);
         return result;

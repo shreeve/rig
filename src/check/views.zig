@@ -2697,6 +2697,11 @@ pub fn optionalHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) E
 /// nothing. False for any other mismatch.
 fn portAsInt(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error!bool {
     if (expected != self.t().int_id) return false;
+    // A `port()` call's, which 0.6 gave as an `Int`: another `U16` is
+    // no such spelling.
+    if (!e.isKind(.call) or ir.Call.args(e).len != 0) return false;
+    const callee = ir.Call.callee(e);
+    if (!callee.isKind(.member) or !std.mem.eql(u8, self.text(ir.Member.name(callee)), "port")) return false;
     switch (self.ctx.types.get(actual)) {
         .int => |i| if (i.signed or i.bits != 16) return false,
         else => return false,
@@ -2926,6 +2931,9 @@ pub fn contextualCall(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
     } else {
         const r = self.ctx.ref(id);
         const foreign: ?Checker.ForeignFields = if (self.ctx.owns(r)) null else .{ .ctx = self.ctx.foreign_semas.get(r.module_id).?, .module_id = r.module_id };
+        // `Map(capacity: n)` where a `Map[K, V]` is expected: written
+        // through the maker its type has.
+        if (try CallCheck.genericMaker(self, e, r, ir.Call.args(e), callee.src.pos)) |_| return target;
         _ = try CallCheck.construct(self, r.sym, ir.Call.args(e), callee.src.pos, .{ .params = sema.paramRefs(self.ctx, r), .args = tt.parameterized_nominal.args }, foreign);
     }
     return target;

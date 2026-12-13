@@ -1358,7 +1358,7 @@ fix "text.parse_bool", "b = Bool.parse(\"true\") catch false", resolved: false, 
   b = text.parse_bool("true") catch false
   print(b)
 
-fix "utf8.rune_size", "n: Int? = utf8.rune_at(\"é\", 0).len", resolved: false, prints: "2"
+fix "utf8.rune_size", "n: Int? = utf8.rune_at(\"é\", 0).len", prints: "2"
   n: Int? = utf8.rune_size("é", 0)
   print(n ?? 0)
 

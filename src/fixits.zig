@@ -101,6 +101,7 @@ pub const Shape = enum {
     /// The node the error is about is written again from `new`, a
     /// template of the site's text: `{self}`, the self as written, sigil
     /// and all; `{args}`, the arguments; `{arg0}` and `{arg1}`, each
+    /// one; `{not0}`, the first negated (`Fill.not0`);
     /// one. A template that starts `{self}.` keeps the self where it
     /// stands and writes only what follows its `.`; the self is read once,
     /// and the same way, either way.
@@ -132,8 +133,9 @@ pub const Shape = enum {
 /// a call or a member (`postfix`) binds as tightly as the node it
 /// replaces; `x ?? y` (`fallback`) and `x == y` (`compare`) bind more
 /// loosely, and are parenthesized unless what is around them takes any
-/// value (`sema.SemContext.needsParens`).
-pub const Binds = enum { postfix, fallback, compare };
+/// value; `+x` (`prefix`) is parenthesized where a member, an index, or
+/// a call follows it, `(+a).pow(3)` (`sema.SemContext.needsParens`).
+pub const Binds = enum { postfix, fallback, compare, prefix };
 
 /// The built-in types a `method` or `field` row's `owner` names: each a set the
 /// checker sorts a self's type into (`check/calls.zig`, `builtinRow`),
@@ -254,6 +256,10 @@ pub const Fill = struct {
     /// `Float(...)` otherwise.
     float0: []const u8 = "",
     float1: []const u8 = "",
+    /// The first argument negated: `not x` of an argument that binds as
+    /// tightly as a call, `not (a or b)` of any other, and `a` of
+    /// `not a`.
+    not0: []const u8 = "",
 };
 
 /// `row.says` with its placeholders filled in.
@@ -270,7 +276,7 @@ pub fn render(a: std.mem.Allocator, template: []const u8, row: *const Row, fill:
     while (i < template.len) {
         if (template[i] == '{') if (std.mem.findScalarPos(u8, template, i, '}')) |close| {
             const name = template[i + 1 .. close];
-            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else if (std.mem.eql(u8, name, "args")) fill.args else if (std.mem.eql(u8, name, "arg0")) fill.arg0 else if (std.mem.eql(u8, name, "arg1")) fill.arg1 else if (std.mem.eql(u8, name, "float0")) fill.float0 else if (std.mem.eql(u8, name, "float1")) fill.float1 else null;
+            const value: ?[]const u8 = if (std.mem.eql(u8, name, "alias")) fill.alias else if (std.mem.eql(u8, name, "self")) fill.self else if (std.mem.eql(u8, name, "old")) (if (fill.old.len > 0) fill.old else row.old) else if (std.mem.eql(u8, name, "new")) row.new else if (std.mem.eql(u8, name, "module")) row.module else if (std.mem.eql(u8, name, "args")) fill.args else if (std.mem.eql(u8, name, "arg0")) fill.arg0 else if (std.mem.eql(u8, name, "arg1")) fill.arg1 else if (std.mem.eql(u8, name, "float0")) fill.float0 else if (std.mem.eql(u8, name, "float1")) fill.float1 else if (std.mem.eql(u8, name, "not0")) fill.not0 else null;
             if (value) |v| {
                 // `String({self})` of a self written in parentheses,
                 // `(<q)`, takes it without them: `String(<q)`.
@@ -313,12 +319,12 @@ pub fn withoutParens(text: []const u8) []const u8 {
 }
 
 /// How many arguments a rewrite's template takes: `{arg1}` or
-/// `{float1}` two, `{arg0}` or `{float0}` one, `{args}` one or more, and
+/// `{float1}` two, `{arg0}`, `{float0}`, or `{not0}` one, `{args}` one or more, and
 /// none of them none. A site whose call has another count gives the
 /// row's fix as a suggestion.
 pub fn arity(template: []const u8) struct { min: usize, max: usize } {
     if (std.mem.find(u8, template, "{arg1}") != null or std.mem.find(u8, template, "{float1}") != null) return .{ .min = 2, .max = 2 };
-    if (std.mem.find(u8, template, "{arg0}") != null or std.mem.find(u8, template, "{float0}") != null) return .{ .min = 1, .max = 1 };
+    if (std.mem.find(u8, template, "{arg0}") != null or std.mem.find(u8, template, "{float0}") != null or std.mem.find(u8, template, "{not0}") != null) return .{ .min = 1, .max = 1 };
     if (std.mem.find(u8, template, "{args}") != null) return .{ .min = 1, .max = std.math.maxInt(usize) };
     return .{ .min = 0, .max = 0 };
 }
@@ -361,7 +367,7 @@ comptime {
             .rename => if (r.site != .token and !isIdent(r.new)) @compileError("exact fix-it row `" ++ r.id ++ "` renames to no identifier"),
             .rewrite => {
                 if (r.new.len == 0) @compileError("rewrite fix-it row `" ++ r.id ++ "` has no template");
-                if (strayPlaceholder(r.new, &.{ "self", "args", "arg0", "arg1", "float0", "float1" })) |name| @compileError("rewrite fix-it row `" ++ r.id ++ "` names `{" ++ name ++ "}`, which no rewrite fills in");
+                if (strayPlaceholder(r.new, &.{ "self", "args", "arg0", "arg1", "float0", "float1", "not0" })) |name| @compileError("rewrite fix-it row `" ++ r.id ++ "` names `{" ++ name ++ "}`, which no rewrite fills in");
                 if (tail(r.new) != null and r.binds != .postfix) @compileError("rewrite fix-it row `" ++ r.id ++ "` keeps its self, so its template is a member's and binds as one");
             },
             .insert_use => if (r.site != .name or !std.mem.startsWith(u8, r.new, "std.")) @compileError("fix-it row `" ++ r.id ++ "` adds the `use` of no std module, or not for a name"),
@@ -747,12 +753,14 @@ pub const rows = [_]Row{
     suggest("text.Cut", .member, "std.text", "", "Cut", "; `s.split_once(sep)` gives the two parts as two results, `if s.split_once(sep) as before, after`, and no `Cut`"),
     // 0.7, part 2 (item 16b): the rows part 1 left.
     rewrite("text.parse_bool", .member, "std.text", "", "parse_bool", "Bool.parse({args})", .postfix, "; it is `Bool.parse(s)`, which fails with the prelude's `ParseError`"),
-    rewrite("utf8.rune_size", .member, "std.utf8", "", "rune_size", "{self}.rune_at({args}).len", .postfix, "; it is `{alias}.rune_at(s, i).len`, the length of the rune at `i`"),
-    rewrite("net.Stream.batch", .member, "std.net", "Stream", "batch", "{self}.set_no_delay(not {arg0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
+    // Not exact: `rune_at(s, i).len` is 1 for a bad byte and 0 at the
+    // end, where `rune_size` gave `none`.
+    suggest("utf8.rune_size", .member, "std.utf8", "", "rune_size", "; `{alias}.rune_at(s, i).len` is the length of the rune at `i`, but 1 for a bad byte and 0 at the end, where `rune_size` gave `none`"),
+    rewrite("net.Stream.batch", .member, "std.net", "Stream", "batch", "{self}.set_no_delay({not0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
     // `l.port()` is a `U16`; where an `Int` is expected it is widened.
     .{ .id = "net.Listener.port", .kind = .exact, .site = .computed, .shape = .edit, .says = "; `l.port()` is a `U16`: `Int(l.port())` where an `Int` is expected" },
     rewrite("bigint.BigInt.text", .member, "std.bigint", "BigInt", "text", "String({self})", .postfix, "; a BigInt provides `Print`: `String(a)` gives its digits"),
-    rewrite("bigint.BigInt.clone", .member, "std.bigint", "BigInt", "clone", "+{self}", .postfix, "; `+a` copies it"),
+    rewrite("bigint.BigInt.clone", .member, "std.bigint", "BigInt", "clone", "+{self}", .prefix, "; `+a` copies it"),
     // A type call std writes through a function of the type, and a
     // BigInt's conversion to Float: the edit is computed (`CallCheck.makerSpelled`).
     .{ .id = "Map.new", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a Map is made by a type call: `Map[K, V]()`, `Map[K, V](capacity: n)`" },
@@ -761,7 +769,7 @@ pub const rows = [_]Row{
     .{ .id = "bigint.BigInt.from_int", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a BigInt is made by a type call: `BigInt(n)`" },
     .{ .id = "bigint.BigInt.to_float", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a BigInt converts as a number does: `Float(a)`" },
     rewrite("bigint.from_int", .member, "std.bigint", "", "from_int", "{self}.BigInt({args})", .postfix, "; a BigInt is made by a type call: `bigint.BigInt(n)`"),
-    rewrite("net.Writer.batch", .member, "std.net", "Writer", "batch", "{self}.set_no_delay(not {arg0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
+    rewrite("net.Writer.batch", .member, "std.net", "Writer", "batch", "{self}.set_no_delay({not0})", .postfix, "; it is `set_no_delay(on)`, the inverse: `set_no_delay(not on)`"),
 };
 
 test "a row's text is filled in from its site and its own spellings" {

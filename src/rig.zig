@@ -3822,6 +3822,13 @@ fn mayBeChain(source: []const u8, node: Sexp) bool {
     return chain_names.has(leafText(source, name.src));
 }
 
+/// The built-in types no type call is a maker's call of
+/// (`Parser.mayBeMakerCall`): each constructs or converts.
+const no_maker_types = std.StaticStringMap(void).initComptime(.{
+    .{"List"}, .{"String"}, .{"Int"}, .{"Bool"}, .{"U8"}, .{"U16"}, .{"U32"}, .{"U64"}, .{"I8"}, .{"I16"}, .{"I32"}, .{"I64"},
+    .{"F32"}, .{"Cell"}, .{"Signal"}, .{"Tasks"}, .{"Simd"}, .{"Table"}, .{"Slot"}, .{"Chan"}, .{"Actor"}, .{"Frozen"},
+});
+
 /// The names a chain's stages and consumers have (`mayBeChain`).
 const chain_names = std.StaticStringMap(void).initComptime(blk: {
     var kvs: [chain_stages.len + chain_consumers.len]struct { []const u8 } = undefined;
@@ -3875,6 +3882,11 @@ pub const Parser = struct {
     /// each names: each is that parameter, whatever the body declares of
     /// its name (`Parser.elaborateOptions`).
     group_targets: std.AutoHashMapUnmanaged(u32, Sexp) = .empty,
+    /// The names of the objects and enums the module declares, whose
+    /// type calls construct them (`mayBeMakerCall`): any other type
+    /// named with a capital, an alias or another module's, may be one
+    /// std writes through a function of the type.
+    local_types: std.StringHashMapUnmanaged(void) = .empty,
     /// How many string literals and calls that may be chains the walk has
     /// met (`rewrite`).
     rewritable: u32 = 0,
@@ -5180,6 +5192,7 @@ pub const Parser = struct {
         const holds_stmts = sexp.kind() == .block or sexp.kind() == .module;
         const rewritable = self.rewritable;
         const is_module = sexp.kind() == .module;
+        if (is_module) try self.noteLocalTypes(items);
         for (items, 0..) |child, i| {
             const before = self.rewritable;
             const options = self.options;
@@ -5446,22 +5459,42 @@ pub const Parser = struct {
     /// `BigInt(n)`, or a conversion it writes through a method,
     /// `Float(a)` (`rig.MakerCall`): typecheck knows which.
     fn mayBeMakerCall(self: *const Parser, node: Sexp) bool {
-        if (!node.isKind(.call)) return false;
+        if (self.prelude) return false;
         var callee = ir.Call.callee(node);
         while (callee.isKind(.index) or callee.isKind(.inst)) callee = callee.items()[1];
-        if (callee.isKind(.member)) callee = ir.Member.name(callee);
+        const qualified = callee.isKind(.member);
+        if (qualified) callee = ir.Member.name(callee);
         if (callee != .src or isHiddenLeaf(callee)) return false;
         // Most calls are a method's or a function's, lower case: a
-        // source leaf whose first byte starts no maker's name is none.
+        // source leaf that starts with no capital names no type.
         const leaf = callee.src;
-        if (leaf.id < named_id_base and leaf.pos < self.base.source.len) switch (self.base.source[leaf.pos]) {
-            'F', 'M', 'S', 'B' => {},
-            else => return false,
-        };
+        if (leaf.id < named_id_base and leaf.pos < self.base.source.len and !std.ascii.isUpper(self.base.source[leaf.pos])) return false;
         const name = leafText(self.base.source, leaf);
+        if (name.len == 0 or !std.ascii.isUpper(name[0])) return false;
         const args = ir.Call.args(node);
         if (std.mem.eql(u8, name, "Float")) return args.len == 1 and !(args[0] == .src and std.ascii.isDigit(leafText(self.base.source, args[0].src)[0]));
-        return std.mem.eql(u8, name, "Map") or std.mem.eql(u8, name, "Set") or std.mem.eql(u8, name, "BigInt");
+        // Another module's type, `shared.Map[K, V]()`, or an alias of
+        // one, `lib.M(capacity: 4)`.
+        if (qualified) return true;
+        if (std.mem.eql(u8, name, "Map") or std.mem.eql(u8, name, "Set") or std.mem.eql(u8, name, "BigInt")) return true;
+        // A type the module declares, or a built-in one with no maker,
+        // is constructed or converted to: an alias, `type M = Map[K, V]`,
+        // may name a maker's type.
+        return !no_maker_types.has(name) and !self.local_types.contains(name);
+    }
+
+    /// The module's objects and enums (`local_types`), from its
+    /// declarations `decls`.
+    fn noteLocalTypes(self: *Parser, decls: []const Sexp) std.mem.Allocator.Error!void {
+        for (decls) |d| {
+            const t = unpub(d);
+            switch (t.kind() orelse continue) {
+                .@"struct", .@"enum", .generic_struct, .generic_enum => {},
+                else => continue,
+            }
+            const n = ir.get(t, .name);
+            if (n == .src and !isHiddenLeaf(n)) try self.local_types.put(self.allocator(), leafText(self.base.source, n.src), {});
+        }
     }
 
     fn mayBePreludeCall(self: *const Parser, node: Sexp) bool {
