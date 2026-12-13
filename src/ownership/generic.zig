@@ -615,11 +615,13 @@ pub fn genericKept(self: *Checker, ty: ?TypeId, v: Value) Error!Value {
     return .{ .loans = out.items };
 }
 
-/// No loans, for a value of `ty` that carries none, after `v`'s reach
-/// it (`taintGeneric`).
-pub fn taintedNone(self: *Checker, ty: ?TypeId, v: Value) []const Loan {
-    taintGeneric(self, ty, v);
-    return &.{};
+/// The loans a var of `ty`, which carries none, holds of `v` once it
+/// is bound or assigned (`taintGeneric`): none, but in a closure body
+/// those on an enclosing function's values, which a value of a type
+/// parameter's type keeps there (`genericKept`), so a local, a made
+/// object, or a loop element passes them on to where it is stored.
+pub fn genericHeld(self: *Checker, ty: ?TypeId, v: Value) Error![]const Loan {
+    return (try genericKept(self, ty, v)).loans;
 }
 
 /// The body stores, at `pos`, a value whose type mentions a type

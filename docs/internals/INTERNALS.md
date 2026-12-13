@@ -4110,8 +4110,9 @@ since a call of it passes on only its arguments' views
 (`origins.enclosingLoan`), while a captured write view may take one,
 which the closure's making records. In a closure body a value of a
 type parameter's type keeps the loans on enclosing values that reach
-it (`generic.genericKept`), so the store is found where that value is
-stored, and nowhere else; and a value whose drop runs a user `drop` body may not
+it (`generic.genericKept`), and so does a var that holds one, a local,
+a made object, a loop element, or a match payload (`generic.genericHeld`),
+so the store is found where that value is stored, and nowhere else; and a value whose drop runs a user `drop` body may not
 view, directly or through what it views, a value dropped before it
 (declared later in the same scope), since the body could read it.
 

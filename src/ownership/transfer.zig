@@ -1994,7 +1994,7 @@ pub fn bindNew(self: *Checker, node: Sexp, fixed: bool, closure: bool, value: Va
         .fixed = fixed or closure,
         .closure = closure,
         .as_view = in_place,
-    }, .{ .loans = if (closure or in_place) value.loans else if (types.mayCarryLoan(self, ty)) (try origins.carry(self, ty, value)).loans else generic.taintedNone(self, ty, value) });
+    }, .{ .loans = if (closure or in_place) value.loans else if (types.mayCarryLoan(self, ty)) (try origins.carry(self, ty, value)).loans else try generic.genericHeld(self, ty, value) });
 }
 
 /// `x = value`. A `!T` local given a view (`repoints`) points at
@@ -2035,7 +2035,7 @@ pub fn reassign(self: *Checker, id: VarId, pos: u32, value: Value, repoints: boo
     }
     // The old value is dropped (if still owned) and the binding is
     // live again with the new value.
-    try self.setFlow(id, .{ .loans = if (types.mayCarryLoan(self, v.ty)) (try origins.carry(self, v.ty, value)).loans else generic.taintedNone(self, v.ty, value) });
+    try self.setFlow(id, .{ .loans = if (types.mayCarryLoan(self, v.ty)) (try origins.carry(self, v.ty, value)).loans else try generic.genericHeld(self, v.ty, value) });
 }
 
 /// Whether storing `value` in a place of type `ty` may store a loan:
@@ -3887,7 +3887,7 @@ pub fn bindPayload(self: *Checker, node: Sexp, info: Scrutinee, scrut_value: Val
     // field (`match ?e`) views the matched value instead.
     const copied = types.copies(self, ty) and v.ref == .none;
     // A copy views what the matched value views.
-    if (copied and !types.mayCarryLoan(self, ty)) generic.taintGeneric(self, ty, scrut_value);
+    if (copied and !types.mayCarryLoan(self, ty)) loans = try generic.genericHeld(self, ty, scrut_value);
     if (copied and types.mayCarryLoan(self, ty)) {
         const r_loans: []const Loan = if (info.root) |r| self.flows.items[r].loans else &.{};
         loans = (try origins.carry(self, ty, .{ .loans = try self.unionLoans(scrut_value.loans, r_loans) })).loans;
@@ -4266,7 +4266,7 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
             .loop_view = spec.resource_list,
             .elem_view = spec.elem_view,
             .elem_of = if (elem_loans.len > 0) spec.source_root else null,
-        }, .{ .loans = if (types.mayCarryLoan(self, ty)) try self.unionLoans(elem_loans, spec.moved) else generic.taintedNone(self, ty, .{ .loans = try self.unionLoans(elem_loans, spec.moved) }) });
+        }, .{ .loans = if (types.mayCarryLoan(self, ty)) try self.unionLoans(elem_loans, spec.moved) else try generic.genericHeld(self, ty, .{ .loans = try self.unionLoans(elem_loans, spec.moved) }) });
     }
     if (spec.elem2 == .src) {
         const pos = spec.elem2.src.pos;
