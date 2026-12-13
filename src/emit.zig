@@ -9522,7 +9522,13 @@ pub const Emitter = struct {
     fn emitCall(self: *Emitter, sexp: Sexp) Error!void {
         const c = try self.callRecord(sexp);
         if (!c.wrap.const_maker) return self.emitCallHeld(sexp, c);
+        // A maker that declares a set without fields takes no slot.
         const id = self.nextId();
+        if (!self.failsWithFieldsCall(sexp)) {
+            try self.w.writeAll("(");
+            try self.emitCallHeld(sexp, c);
+            return self.w.print(" catch |__rig_maker_{d}| " ++ rt(.makerPanic) ++ "(__rig_maker_{d}))", .{ id, id });
+        }
         const name = try self.fmt("__rig_fail_{d}", .{id});
         const label = try self.fmt("__rig_fb_{d}", .{id});
         const saved = self.fail_slot;
