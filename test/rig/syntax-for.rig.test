@@ -286,7 +286,7 @@ warn "an element read through its field does not warn", warnings: 0
   for k, i in ?inputs
     print(k, i.name)
 
-warn "an element that indexes another List does not warn", warnings: 0
+warn "an Int element that indexes another List warns, either order checking", "4:8: `i` is the element here, though named as an index", warnings: 1
   langs = ["rig", "zig"]
   rows = [1, 0]
   cells = [10, 20]
@@ -302,3 +302,23 @@ warn "a swap that would not check is only suggested", "2:11: `i` is the element 
   names = ["a", "b"]
   for name, i in names
     print(i, name + 1)
+
+warn "an Int element named as an index warns where it is compared", "2:8: `i` is the element here, though named as an index", warnings: 1
+  nums = [5, 6, 7]
+  for x, i in nums
+    if i > 0
+      print(",")
+    print(x)
+
+warn "an Int element named as an index warns where it is multiplied", "3:8: `i` is the element here, though named as an index", warnings: 1
+  scores = [3, 4, 5]
+  total = 0
+  for s, i in scores
+    total += s * i
+  print(total)
+
+warn "an Int element named as an index warns where it indexes another List", "3:8: `i` is the element here, though named as an index", warnings: 1
+  a = [1, 2]
+  b = [10, 20]
+  for x, i in a
+    print(x + b[i])

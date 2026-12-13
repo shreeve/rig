@@ -776,10 +776,11 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
 ///     (`perm[p]`), unless the first is named as an index is and the
 ///     second is not (`for i, p in parent` with `parent[p]`);
 ///   - or the element is named as an index is (`i`, `j`, `idx`, `index`,
-///     `pos`, `*_i`, `*_idx`), the first is not, and the body uses the
-///     element only where any type goes (`print(i)`, a template's slot):
-///     one that uses it as its own type (`i.name`, `xs[i]`, `i == k`)
-///     wrote the loop in 0.7 order. The fix swaps the names: exact when
+///     `pos`, `*_i`, `*_idx`), the first is not, and the element is an
+///     integer, which checks in either order, or the body uses it only
+///     where any type goes (`print(i)`, a template's slot): one that uses
+///     a non-integer element as its own type (`i.name`, `i == k`) wrote
+///     the loop in 0.7 order. The fix swaps the names: exact when
 ///     the swapped loop checks too, both names used only where any type
 ///     goes and the element text, a number, or a Bool; a suggestion
 ///     otherwise.
@@ -800,10 +801,13 @@ fn loopOrderWarnings(self: *Checker, node: Sexp, elem_ty: TypeId) Error!void {
         try self.ctx.warnAtEdits(second, row, &.{}, "`{s}` is the element here, and indexes `{s}` itself: since 0.7 a `for` names the index first, `for {s}, {s} in {s}`{s}", .{ v, shown, v, k, header, row.says });
         return;
     }
-    if (!indexLike(v) or indexLike(k) or typedUse(self, body, elem)) return;
+    if (!indexLike(v) or indexLike(k)) return;
+    // An integer element checks in either order, however it is used.
+    const int = sema.isInteger(self.ctx, elem_ty);
+    if (!int and typedUse(self, body, elem)) return;
     const row = comptime fixits.byId("loop.index_name");
     const index = self.ctx.symbolOf(first);
-    const swaps = !sema.isInteger(self.ctx, elem_ty) and CallCheck.receives(self, elem_ty, .Shown) and (index == null or !typedUse(self, body, index.?));
+    const swaps = !int and CallCheck.receives(self, elem_ty, .Shown) and (index == null or !typedUse(self, body, index.?));
     const edits: []const diag.Edit = if (!swaps) &.{} else &.{
         .{ .start = a.start, .end = a.end, .text = v },
         .{ .start = b.start, .end = b.end, .text = k },
