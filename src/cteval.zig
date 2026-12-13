@@ -1286,7 +1286,7 @@ pub fn FloatFold(comptime F: type) type {
 /// The value of a constant float expression computed in float type `F`
 /// as the program computes it, each literal and each operation rounded
 /// to `F`: number literals, a float type's limit (`F32.max`),
-/// `Float.inf()` and `Float.nan()`, and the arithmetic of these; with
+/// `Float.inf` and `Float.nan`, and the arithmetic of these; with
 /// `bindings`, also a binding whose value is constant (`const_floats`,
 /// `const_ints`).
 pub fn foldFloat(comptime F: type, ctx: *const SemContext, e: Sexp, bindings: bool) FloatFold(F) {
@@ -1309,8 +1309,7 @@ pub fn foldFloat(comptime F: type, ctx: *const SemContext, e: Sexp, bindings: bo
     }
     const h = e.kind() orelse return .unknown;
     switch (h) {
-        .member => return if (floatLimit(F, ctx, e)) |v| .{ .value = v } else .unknown,
-        .call => return if (isNotFinite(ctx, e)) .not_finite else .unknown,
+        .member => return if (floatLimit(F, ctx, e)) |v| .{ .value = v } else if (isNotFinite(ctx, e)) .not_finite else .unknown,
         .neg => return switch (foldFloat(F, ctx, ir.Neg.operand(e), bindings)) {
             .value => |v| .{ .value = -v },
             else => |o| o,
@@ -1359,12 +1358,11 @@ fn floatLimit(comptime F: type, ctx: *const SemContext, e: Sexp) ?F {
     return if (std.math.isFinite(v)) v else null;
 }
 
-/// `Float.inf()` or `Float.nan()`, of any float type, named through the
+/// `Float.inf` or `Float.nan`, of any float type, named through the
 /// type or an alias of it.
 fn isNotFinite(ctx: *const SemContext, e: Sexp) bool {
-    if (ir.Call.args(e).len != 0 or !ir.Call.callee(e).isKind(.member)) return false;
-    const name = identAt(ctx.source, ir.Member.name(ir.Call.callee(e))) orelse return false;
-    if (floatTypeOf(ctx, ir.Member.object(ir.Call.callee(e))) == null) return false;
+    const name = identAt(ctx.source, ir.Member.name(e)) orelse return false;
+    if (floatTypeOf(ctx, ir.Member.object(e)) == null) return false;
     return std.mem.eql(u8, name, "inf") or std.mem.eql(u8, name, "nan");
 }
 

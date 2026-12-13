@@ -7,10 +7,7 @@
 # and keeps one by a mask. Arm's DIT bit is set around both, since
 # without it Apple's cores time a multiply by its operands.
 
-# A peer's key that cannot give a shared secret.
-pub error KeyError
-  # The peer's key has low order, so the shared secret would be zero.
-  low_order
+use std.crypto
 
 # An X25519 secret key, wiped when it drops. It prints as `Secret(…)`,
 # never its key.
@@ -43,14 +40,14 @@ pub obj Secret: Print
     public_key(?@key)
 
   # The secret shared with the holder of `peer`, a public key; fails with
-  # `KeyError.low_order` when `peer` has low order, which would make it
+  # `crypto.Error.low_order` when `peer` has low order, which would make it
   # zero.
-  pub fun share(?@, peer: [32]U8) -> ([32]U8)!KeyError
+  pub fun share(?@, peer: [32]U8) -> ([32]U8)!crypto.Error
     old = dit_on()
     out = scalarmult(?@key, ?peer)
     dit_restore(old)
     if is_zero(?out)
-      return KeyError.low_order
+      return crypto.Error.low_order
     out
 
 # Clamped as RFC 7748 §5 says: a multiple of 8, below 2^255, with bit 254.

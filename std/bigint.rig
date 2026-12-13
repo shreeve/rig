@@ -229,7 +229,7 @@ pub obj BigInt: Eq + Ord + Hash
       # The power of two that scales the top 64 bits.
       e = n * 64 - s - 64
       if e > 1023
-        f = Float.inf()
+        f = Float.inf
       else
         f = Float(hi | U64(1) if below else hi) * Float.from_bits(U64(e + 1023) << 52)
     -f if @neg else f

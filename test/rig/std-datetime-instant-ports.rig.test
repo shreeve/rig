@@ -99,8 +99,8 @@ test "checked_arithmetic_at_max", "true true true"
   # instant's seconds, less a nanosecond, is the last instant, as one sum
   # and as a `Duration` of its parts.
   ts = datetime.Timestamp.from_unix_s(1)
-  seconds = datetime.Timestamp.max().unix_s()
-  print(ts.add(seconds: 253_402_207_200, ns: -1)! == datetime.Timestamp.max(), ts.add(time.Duration.from_parts(seconds, 0)!.add(ns: -1)!)! == datetime.Timestamp.max(), datetime.Timestamp.max().add(time.Duration.from_parts(seconds, 0)!.neg().add(ns: 1)!)! == ts)
+  seconds = datetime.Timestamp.max.unix_s()
+  print(ts.add(seconds: 253_402_207_200, ns: -1)! == datetime.Timestamp.max, ts.add(time.Duration.from_parts(seconds, 0)!.add(ns: -1)!)! == datetime.Timestamp.max, datetime.Timestamp.max.add(time.Duration.from_parts(seconds, 0)!.neg().add(ns: 1)!)! == ts)
 
 test "nanosecond_roundtrip_boundaries", '''
   0 true
@@ -108,10 +108,10 @@ test "nanosecond_roundtrip_boundaries", '''
 '''
   # jiff timestamp.rs:3699: the nanoseconds since 1970 of the first and
   # the last instant, an `I128`, give the instant back.
-  lo = datetime.Timestamp.min()
+  lo = datetime.Timestamp.min
   n = lo.unix().ns()
   print(n % 1_000_000_000, datetime.Timestamp.from_unix_s(Int(n / 1_000_000_000), ns: Int(n % 1_000_000_000))! == lo)
-  hi = datetime.Timestamp.max()
+  hi = datetime.Timestamp.max
   m = hi.unix().ns()
   print(m % 1_000_000_000, datetime.Timestamp.from_unix_s(Int(m / 1_000_000_000), ns: Int(m % 1_000_000_000))! == hi)
 

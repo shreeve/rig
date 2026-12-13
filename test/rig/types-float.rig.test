@@ -7,7 +7,7 @@ test "float compare nan", "false false false false true"
   # `<`, `<=`, `>`, and `>=` beside a NaN are false, as IEEE 754 says,
   # and `!=` is true.
 
-  nan = Float.nan()
+  nan = Float.nan
   print(nan < 1.0, 1.0 < nan, nan <= nan, nan >= 1.0, nan != nan)
 
 test "float min max", '''
@@ -17,7 +17,7 @@ test "float min max", '''
   # `x.min(y)` and `x.max(y)`: a NaN loses to a number, whichever side
   # it is on, and two NaNs give a NaN.
 
-  nan = Float.nan()
+  nan = Float.nan
   a = 1.5
   b = 2.5
   both = nan.min(nan)
@@ -35,7 +35,7 @@ test "float min max f32", "1.5 2.5 1.5"
 test "float clamp", "0.0 1.0 0.5 true 2.0"
   # `x.clamp(lo, hi)`: a NaN `x` stays a NaN.
 
-  nan = Float.nan()
+  nan = Float.nan
   c = nan.clamp(0.0, 1.0)
   print((-3.0).clamp(0.0, 1.0), 7.0.clamp(0.0, 1.0), 0.5.clamp(0.0, 1.0), c != c, 2.0.clamp(2.0, 2.0))
 
@@ -50,7 +50,7 @@ bomb "float clamp nan bound", "clamp: the low bound is above the high bound, or 
   # A NaN bound has no place on the line, so it panics too.
 
   x = 0.5
-  print(x.clamp(Float.nan(), 1.0))
+  print(x.clamp(Float.nan, 1.0))
 
 test "float total order", '''
   .less .less .greater .equal .less
@@ -59,8 +59,8 @@ test "float total order", '''
   # IEEE 754 totalOrder: -NaN < -inf < negative numbers < -0.0 < +0.0 <
   # positive numbers < +inf < +NaN. A NaN equals itself here.
 
-  nan = Float.nan()
-  inf = Float.inf()
+  nan = Float.nan
+  inf = Float.inf
   print((-0.0).total_order(?0.0), 0.0.total_order(?1.0), 0.0.total_order(?(-0.0)), nan.total_order(?nan), inf.total_order(?nan))
   print((-nan).total_order(?(-inf)), (-inf).total_order(?(-1.0)), 1.0.total_order(other: ?1.0), 5e-324.total_order(?1e-300), inf.total_order(?Float.max))
 
@@ -69,7 +69,7 @@ test "float total order f32", ".less .greater .less"
 
   x: F32 = -0.0
   y: F32 = 0.0
-  n = F32.nan()
+  n = F32.nan
   v = ?y
   print(x.total_order(?y), v.total_order(?x), y.total_order(?n))
 
@@ -80,8 +80,8 @@ test "float sort total order", '''
   # Floats that may hold a NaN sort by `total_order`: every float has a
   # place, and a NaN goes last.
 
-  nan = Float.nan()
-  xs = [3.0, nan, -0.0, 1.0, Float.inf(), 0.0, -2.5, -Float.inf()]
+  nan = Float.nan
+  xs = [3.0, nan, -0.0, 1.0, Float.inf, 0.0, -2.5, -Float.inf]
   !xs.sort_with(|a, b| a.total_order(?b) == .less)
   print(xs)
   l: List[Float] = List()
@@ -135,7 +135,7 @@ test "num bound compares", "2.5 3 2.5 3 true"
   pub fun magnitude[T: Signed](x: T) -> T
     x if x >= 0 else -x
 
-  print(larger(1.5, 2.5), larger(3, 2), magnitude(-2.5), (-3).abs(), not (larger(Float.nan(), 1.0) < 0.0))
+  print(larger(1.5, 2.5), larger(3, 2), magnitude(-2.5), (-3).abs(), not (larger(Float.nan, 1.0) < 0.0))
 
 fail "num bound gives no order method", "2:5: `T` is bounded by `Num`, which gives no method `order`"
   fun cmp[T: Num](a: T, b: T) -> Order
@@ -147,7 +147,7 @@ fail "num bound gives no order method", "2:5: `T` is bounded by `Num`, which giv
 # Each rejection says why and names the fix.
 
 fail "float sort rejected", "2:5: `sort[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too; sort floats with `!xs.sort_with(|a, b| a.total_order(?b) == .less)`"
-  xs = [3.0, Float.nan(), 1.0]
+  xs = [3.0, Float.nan, 1.0]
   !xs.sort()
 
 fail "float sort f32 and search rejected", "`sort[F32]` cannot use `T = F32`: `F32` cannot be ordered: a NaN", "`sort.search[Float]` cannot use `T = Float`: `Float` cannot be ordered: a NaN", "`sort_by[Float, Float]` cannot use `K = Float`: `Float` cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too; sort by a float key with `!xs.sort_with(|a, b| key(a).total_order(?key(b)) == .less)`", errors: 3
@@ -166,13 +166,13 @@ test "float built-in min max clamp", "1.5 2.5 0.5 1.0"
   # The built-ins take floats as the floats' own methods do: a NaN loses
   # to a number.
 
-  print(min(1.5, Float.nan()), max(1.5, 2.5), clamp(0.5, 0.0, 1.0), clamp(F32(3.0), 0.0, 1.0))
+  print(min(1.5, Float.nan), max(1.5, 2.5), clamp(0.5, 0.0, 1.0), clamp(F32(3.0), 0.0, 1.0))
 
 fail "float obj ord rejected", "1:5: `V` names `Ord`, so it is ordered by its fields, but its field `v` is a `Float`, which cannot be ordered: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`"
   obj V: Ord
     v: Float
 
-  a = V(v: Float.nan())
+  a = V(v: Float.nan)
   print(a < V(v: 1.0))
 
 fail "float enum ord rejected", "`Reading` names `Ord`, so it is ordered by its fields, but its field `at.t` is a `F32`, which cannot be ordered: a NaN"
@@ -189,7 +189,7 @@ fail "float generic ord rejected", "`larger[Float]` cannot use `T = Float`: `Flo
   print(larger(1.5, 2.5))
 
 fail "float order method rejected", "2:7: `Float` has no `order`: a NaN is neither below nor above a number; order floats by `x.total_order(?y)`, which places every float, a NaN too", "4:7: `F32` has no `order`: a NaN", errors: 2
-  n = Float.nan()
+  n = Float.nan
   print(n.order(?1.0))
   y: F32 = 1.5
   print(y.order(?y))
@@ -215,7 +215,7 @@ test "float less stays", "true false false true true .less"
   fun le[T: Num](a: T, b: T) -> Bool
     a <= b
 
-  nan = Float.nan()
+  nan = Float.nan
   print(1.5 < 2.5, nan < 1.0, lt(nan, 1.0), lt(1.5, 2.5), le(F32(1.5), 1.5), 1.5.total_order(?2.5))
 
 test "float own order", "false true .equal .less"
@@ -229,7 +229,7 @@ test "float own order", "false true .equal .less"
     fun order(?@, other: ?Reading) -> Order
       @at.order(?other.at).then(@value.total_order(?other.value))
 
-  a = Reading(at: 1, value: Float.nan())
+  a = Reading(at: 1, value: Float.nan)
   b = Reading(at: 1, value: 0.25)
   rs = [a, b]
   !rs.sort()

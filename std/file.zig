@@ -48,7 +48,7 @@ fn failure(err: anyerror) FileError {
     if (std.mem.startsWith(u8, @errorName(err), "std.file.Error.")) return @errorCast(err);
     return switch (err) {
         error.FileNotFound => not_found,
-        error.PathAlreadyExists => error.@"std.file.Error.exists",
+        error.PathAlreadyExists => error.@"std.file.Error.already_exists",
         error.AccessDenied => error.@"std.file.Error.denied",
         error.PermissionDenied => error.@"std.file.Error.not_permitted",
         error.ReadOnlyFileSystem => error.@"std.file.Error.read_only",
@@ -325,14 +325,14 @@ pub fn make_dir(path: []const u8, parents: bool) Error!void {
 fn mkdirHere(path: []const u8, parents: bool) FileError!void {
     if (!parents) {
         std.Io.Dir.cwd().createDir(rig.io(), path, .default_dir) catch |err| return switch (failure(err)) {
-            error.@"std.file.Error.exists" => if (isFile(path)) error.@"std.file.Error.exists" else {},
+            error.@"std.file.Error.already_exists" => if (isFile(path)) error.@"std.file.Error.already_exists" else {},
             else => |e| e,
         };
         return;
     }
     std.Io.Dir.cwd().createDirPath(rig.io(), path) catch |err| return switch (failure(err)) {
         // A file where a directory is wanted is something there already.
-        error.@"std.file.Error.not_directory" => if (isFile(path)) error.@"std.file.Error.exists" else error.@"std.file.Error.not_directory",
+        error.@"std.file.Error.not_directory" => if (isFile(path)) error.@"std.file.Error.already_exists" else error.@"std.file.Error.not_directory",
         else => |e| e,
     };
 }
