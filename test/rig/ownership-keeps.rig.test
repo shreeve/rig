@@ -316,6 +316,137 @@ fail "keeps generic body values is rejected", "10:5: `run` stores a view of `s` 
 
   pass
 
+fail "keeps generic element methods", "8:3: `cp` stores a view of `s` in `d`, which its caller reaches, but its signature does not keep `s`; say so: `keeps s`", "11:3: `fl` stores a view of `s` in `d`, which its caller reaches, but its signature does not keep `s`; say so: `keeps s`", "14:3: `part` stores a view of `s` in `d`, which its caller reaches, but its signature does not keep `s`; say so: `keeps s`", "17:3: `one` stores a view of `s` in `d`, which its caller reaches, but its signature does not keep `s`; say so: `keeps s`", "23:5: `take_all` stores a view of `s` in `@`, which its caller reaches, but its signature does not keep `s`; say so: `keeps s`", errors: 5
+  # Why: `copy` and `fill` store elements, and a generic body's `T` holds
+  # no loan, but an instance's may be a `?String`: what reaches a `T` is
+  # stored there, as through `!out.push(x)`.
+  # From: the bounds builder's k1gap probe: `cp[?String]` left `d`
+  # viewing a String its caller then dropped.
+
+  sub cp[T: Copy](d: ![]T, s: []T)
+    !d.copy(s)
+
+  sub fl[T: Copy](d: ![]T, s: []T)
+    !d.fill(s[0])
+
+  sub part[T: Copy](d: ![]T, s: []T)
+    !d[0..1].copy(s[1..2])
+
+  sub one[T: Copy](d: ![]T, s: ?T)
+    !d.fill(s)
+
+  obj Box[T: Copy]
+    items: List[T]
+
+    sub take_all(!@, s: []T)
+      !@items[..].copy(s)
+
+  pass
+
+fail "keeps generic element methods keep the source", "11:2: cannot drop `x` while a read view of it is still in use"
+  # Why: `cp` keeps `s`, so `d` holds views of what `a`'s elements view.
+  # Rule: a kept view lasts while its holder is used (Core sentence 7).
+  sub cp[T: Copy](d: ![]T, s: []T) keeps s
+    !d.copy(s)
+
+  x = String("a string long enough to live on the heap, not in the value")
+  e = String("e")
+  d = [?e, ?e]
+  a = [?x, ?x]
+  cp(!d[..], ?a[..])
+  <x
+  print(d[0])
+
+test "keeps generic element methods at each instance", "x x 3 3"
+  # Rule: `copy` and `fill` at a `T` that holds a view need `keeps`;
+  # any `T` that copies may then use them.
+  sub cp[T: Copy](d: ![]T, s: []T) keeps s
+    !d.copy(s)
+
+  sub fl[T: Copy](d: ![]T, s: []T) keeps s
+    !d.fill(s[0])
+
+  x = String("x")
+  e = String("e")
+  d = [?e, ?e]
+  a = [?x, ?x]
+  cp(!d[..], ?a[..])
+  n = [1, 2]
+  fl(!n[..], ?[3, 4][..])
+  print(d[0], d[1], n[0], n[1])
+
+fail "keeps generic element methods through a wrapper", "12:3: `wcp` stores a view of `s` in `d`, which its caller reaches, but its signature does not keep `s`; say so: `keeps s`", "15:3: `wfl` stores a view of `s` in `d`, which its caller reaches, but its signature does not keep `s`; say so: `keeps s`", "18:3: `rcp` stores a view of `s` in `h`, which its caller reaches, but its signature does not keep `s`; say so: `keeps s`", errors: 3
+  # Why: a `T` inside another type (`W[T]`, a List in a List field)
+  # reaches the elements `copy` and `fill` store as a bare `T` does.
+  # From: the #1477 review's p41, p42, p43.
+
+  obj W[T: Copy]
+    a: T
+
+  obj H[T]
+    rows: List[List[T]]
+
+  sub wcp[T: Copy](d: ![]W[T], s: []W[T])
+    !d.copy(s)
+
+  sub wfl[T: Copy](d: ![]W[T], s: []T)
+    !d.fill(W(a: s[0]))
+
+  sub rcp[T: Copy](h: !H[T], s: []T)
+    !h.rows[0][..].copy(s)
+
+  pass
+
+test "keeps generic swap and closure stores of its own", "e y 3"
+  # Rule: `!d.swap(i, j)` only reorders what `d` holds, and a closure that
+  # reads a `T` of an enclosing value but stores only its own keeps none
+  # of it: neither needs `keeps`.
+  # From: the #1477 review's o09, o14, o14c, o15, o20, which main accepts.
+
+  sub body[T: Copy](d: ![]T, s: []T)
+    k = s[0]
+    !d.swap(0, 1)
+    _ = k
+
+  sub loc[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      k = s[0]
+      !dd.swap(0, 1)
+      _ = k
+    f(!d)
+
+  sub within[T: Copy](d: ![]T, s: []T)
+    f = |+s, dd: ![]T|
+      k = s[0]
+      dd[0] = dd[1]
+      _ = k
+    f(!d)
+
+  sub sib[T: Copy](d: ![]T, s: []T, v: T)
+    f = |+s, dd: ![]T, w: T|
+      k = s[0]
+      dd[0] = w
+      _ = k
+    f(!d, v)
+
+  sub rev[T: Copy](d: ![]T, s: []T)
+    k = s[0]
+    for i in 0..d.len / 2
+      !d.swap(i, d.len - 1 - i)
+    _ = k
+
+  e = String("e")
+  y = String("y")
+  d = [?e, ?y]
+  a = [?e]
+  body(!d[..], ?a[..])
+  loc(!d[..], ?a[..])
+  within(!d[..], ?a[..])
+  sib(!d[..], ?a[..], ?e)
+  n = [1, 2, 3]
+  rev(!n[..], ?[9][..])
+  print(d[0], d[1], n[0])
+
 test "keeps generic field text", "4"
   # Rule: a call keeps a view parameter its `keeps` names where something
   # it writes could hold what the parameter views (Core sentence 7). A
