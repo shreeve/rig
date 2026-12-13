@@ -445,7 +445,9 @@ CONTEXTS = {
     "elem_assign_call": dict(inline="vs[0] = through(!vs, E)", needs="vs", after="print(vs.len)"),
     "elem_index_call": dict(block="vs[grow(!vs)] = E", needs="vs", after="print(vs.len)"),
     "match_subject": dict(inline="match E\n    y => print(look(?y))"),
-    "for_source": dict(inline="for e in ?E\n    print(e)"),
+    # A `for` walks no text (SPEC "Strings"): over text, the loop walks
+    # the runes of the same view of the form.
+    "for_source": dict(inline="for e in ?E\n    print(e)", over_text="for e in (?E).runes()\n    print(e)"),
     # A loop over an array made in its header, which it takes.
     "for_literal": dict(inline="for e in [E, mk(6)]\n    print(look(?e))"),
     # A loop over a branch whose arms are arrays: each element is a copy.
@@ -1057,8 +1059,9 @@ VLIT_PLACES = {
     "kept": ("fun keep(v: ?T) -> ?T\n  return v\n", ["x = keep(@L)", "show(x)"], False, True, ""),
     "default": ("sub dflt(v: ?T = @L)\n  show(v)\n", ["dflt()"], False, True, ""),
     # A fallback that is a value copies out what `o` views, which only a
-    # value that copies may; a plain enum's fallback must be viewed too.
-    "coalesce": ("", ["o: (?@T)? = none", "show(o ?? @L)"], False, False, ""),
+    # value that copies may (SPEC "The fallback of `??`"): a plain enum's
+    # is copied out, and the rest must be viewed.
+    "coalesce": ("", ["o: (?@T)? = none", "show(o ?? @L)"], False, True, ""),
 }
 VLIT_DECLS = """enum S
   dot
@@ -1405,7 +1408,9 @@ FOLD_CONSTS = {
                   access=("direct", "bound", "runtime", "arg", "generic", "subject", "arm", "for", "slice")),
     "nested": dict(top=f"K = [{FOLD_ARRAY}, {FOLD_ARRAY}]", read="K[1][{r}]", ty="i",
                    access=("direct", "bound", "runtime", "arg", "generic", "subject", "arm", "row")),
-    "text": dict(top='K = "\\xff\\x00\\x00\\xff"', read="K[{r}]", ty="u",
+    # Text holds bytes that are no UTF-8 only inside `raw` (SPEC
+    # "Strings"), so the text and every read of it are in a `raw` block.
+    "text": dict(top="", raw='K = "\\xff\\x00\\x00\\xff"', read="K[{r}]", ty="u",
                  access=("direct", "bound", "runtime", "arg", "generic", "subject", "arm", "for", "guard")),
     "literal": dict(top="", read=f"{FOLD_ARRAY}[{{r}}]", ty="i", access=("direct", "bound", "runtime", "arg", "generic", "subject", "arm")),
     "ctor": dict(top="", read="P(a: " + FOLD_VALUES[0] + ", b: " + FOLD_VALUES[1] + ", c: 0, d: (-1)).{f}", ty="i",
@@ -1516,6 +1521,8 @@ def fold_program(c, a, op):
         mark = "!" if c == "fallible" else "?"
         helpers.append(f"fun p() -> Int{mark}\n" + f"  v = {src_}{mark}\n  print({use('v')})\n  v\n")
         main.append("print(p() " + ("catch 0)" if c == "fallible" else "?? 0)"))
+    if spec.get("raw"):
+        main = ["raw", "  " + spec["raw"]] + ["  " + l for l in "\n".join(main).split("\n")]
     src = "\n".join(top) + "\n" + "\n".join(helpers) + "\nsub main()\n" + "\n".join("  " + l for l in main) + "\n"
     return src, not FOLD_CONSTS[c].get("rejected", False)
 
@@ -3336,6 +3343,8 @@ def program(tname, fname, cname):
         body += form[1:]
     else:
         text = ctx.get("inline") or ctx["block"]
+        if "over_text" in ctx and tname in ("string", "static", "text"):
+            text = ctx["over_text"]
         if "recv" in ctx:
             text = text.replace("M", ctx["recv"][tname])
         if ctx.get("write"):
