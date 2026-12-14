@@ -1846,6 +1846,11 @@ the `?String`, and emit writes each as the String's `.bytes()`:
 - `for x in ?v` over a String element is `for e in ?v` with `x = ?e[..]` in
   the body: the loop walks the elements by address and binds each one's
   bytes (`lower.bindsStringBytes`, the loop's `element` storage);
+- `for x in xs` whose body writes `?x` or a view of a part of `x`, with `x`
+  of a type that only may copy (a `T`), walks the elements by address
+  (`lower.bindsInPlace`, the step's `in_place`), and the ownership checker
+  gives `?x` the loans of a view of the slot (`Var.in_slot`), so the view
+  may outlive the pass;
 - a payload binding of a String field, `.full(t)`, is `t = ?payload.t[..]`,
   bound by address (`viewsStringBytes`, `lower.payloadByAddress`), and
   the ownership checker gives it the `read` ref a view of a field has,
@@ -1905,9 +1910,30 @@ view or a value of its own, the argument is rejected with what to write
 A view that is kept is written. `unmarkedView` reports a bare place, an
 owner or a held write view, where a read view of it is bound, stored in a
 field, a payload, or an element, assigned, or returned; `keptViews` reports
-one a call's result, a chain's, or a `match` over a slice carries out of
-its statement, and one a call stores. Both give the `?` as an exact fix
-(`view.kept`, `view.returned`).
+one a call's result or a chain's carries out of its statement, and one a
+call stores. Both give the `?` as an exact fix (`view.kept`,
+`view.returned`).
+
+**A name a header binds** is held to the same rule by `keptName`, which
+`keptViews` asks of each leaf of a kept value. The type checker records each
+name a `for`, `match`, `matches`, or `as` binds (`Checker.header_names`):
+its header's subject, whether the source writes `?` before it (`marked`),
+whether the name is the whole of what the header finds (`whole`), and
+whether the header makes that (`made`, a Map's entry). `unmarked` walks from
+a leaf to the owners its header reads with no `?`, through what the subject
+itself reads: a path, a slice, a branch's leaves, the self and arguments a
+call's result carries, the hidden value a rewritten loop holds
+(`hidden_values`), and another header's name, where the mark belongs to that
+header. A part that is a view is copied, so what is found through one is
+only what the header's calls made of it (`inside`). An owner counts when a
+value of the leaf's type may view memory the owner's type owns
+(`sema.ownsViewed`, which reads a type parameter as a type of its own: a
+`?T` found in a `List[?T]` is the List's item, not a view of it). A value
+the header makes or takes (`Unmarked.own`) is marked at the keep only, and
+where it is kept past the header nothing is said here, since the ownership
+checker rejects it. `reportKeptName` gives the keep's `?` as the exact fix
+and names the header's. This is a question of spelling: the ownership
+checker never asks it, and both places of the `?` emit the same Zig.
 
 A variant literal whose enum comes from where it goes, `.v` or
 `.v(...)`, where a view held by address goes (a `?E` of an enum that is

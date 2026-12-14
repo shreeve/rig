@@ -44,6 +44,11 @@ run time: what it leaves its place is checked by the compiler alone.
 In Rust's terms, a read view is a `&T`, and a write view of an
 ordinary value is a `&mut T`.
 
+**The ownership principle.** *Moving ownership, cloning an owned resource,
+granting write access, and creating a retained read view are explicit.
+Temporary reads may be implicit.* The first three are written `<x`, `+x`,
+and `!x`, and the fourth, a read view that is kept, `?x` (sentence 4).
+
 ```rig reject
 sub main()
   v: List[Int] = List()
@@ -365,17 +370,63 @@ whichever the context expects** ([§4](#4-one-view-table)). Nothing
 changes what a read view sees while it is in use, except a cell's own
 calls (sentence 9). *(built)*
 
-**Write `?` to keep a view; leave it out to use one.** A view is kept by a
+**Write `?` to keep a view. Leave it out to use one.** A view is kept by a
 name, a field, or a `return`, and by a call, closure, or task that holds on
 to it; and a result that holds a view is kept the same way: `r = ?v`,
-`r = head(?v)`, `xs = ?b.all()`, `!p.watch(?t)`, `!xs.push(head(?v))`.
-Returning a read view that is already one (`return v`, `v: ?T`) makes none,
-so it needs no `?`. Anywhere else a view is only used and needs no `?`: an
-argument, a method's self, what `print` and `String` read, and a header's
-subject with every place a call there reads (`for line in body.lines()`),
-which is read-only while the loop walks it. A `?` may be written for a use
-too, and no `?` lets a view outlive what it views. Every `!` is written, so
-a held write view given bare where a read view goes is only read. *(built)*
+`r = head(?v)`, `xs = ?b.all()`, `!p.watch(?t)`, `!xs.push(head(?v))`. An
+existing read view can be forwarded without another `?`: `return v` of a
+`v: ?T`. On plain data, `?` creates a view instead of copying the value.
+Anywhere else a view is only used and needs no `?`: an argument, a method's
+self, what `print` and `String` read, and a header's subject with every
+place a call there reads (`for line in body.lines()`), which is read-only
+while the loop walks it. A `?` may be written for a use too, and no `?` lets
+a view outlive what it views. Every `!` is written, so a held write view
+given bare where a read view goes is only read. *(built)*
+
+**When a header reads an owned value with no `?`, the names it binds are for
+use: to keep one, or a part of one, write the `?` there (`best = ?line`) or
+on the header (`for line in ?text.lines()`).** The header is a `for`, a
+`match`, a `matches`, or an `if` or `while ... as`. Both places make the same
+program. A header's `?` covers the views the header makes; a new view of an
+owned field takes its own (`b = ?p.name`), as one of a field of any `p: ?P`
+does. A value that is already a view, one read by `?`, held in a name, or
+found in what the header reads, gives its names as views, to forward bare.
+Plain data is copied, and needs no mark. No `?` keeps a value the header
+makes: a view of `mk().name` ends with the header that calls `mk`. *(built)*
+
+```rig
+fun longest(text: ?String) -> ?String
+  best: ?String = ""
+  for line in text.lines()
+    best = line if line.len > best.len
+  best
+
+sub main()
+  body = String("Faro\nLisbon\nPorto")
+  best: ?String = ""
+  for line in body.lines()
+    best = ?line if line.len > best.len
+  for line in ?body.lines()
+    best = line if line.len > best.len
+  print(best, longest(body))
+```
+
+```output
+Lisbon Lisbon
+```
+
+```rig reject
+sub main()
+  body = String("Faro\nLisbon")
+  best: ?String = ""
+  for line in body.lines()
+    best = line
+  print(best)
+```
+
+```error
+`line` is for use: the `for` that binds it reads `body` with no `?`; to keep it in `best`, write `?line`, or `for line in ?body.lines()`
+```
 
 `!` makes a write view of any value, named or temporary: `!mk().pop()` makes
 one of the value `mk()` makes, which lives until its statement ends ([§3](#3-temporaries)),
