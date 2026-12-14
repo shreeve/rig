@@ -513,17 +513,29 @@ and its write views hold none). Lengths and indexes count bytes, and
 `s[i]` reads one, a `U8`. A slice of text ends on rune boundaries:
 `s[a..b]` panics, in every build mode, when `a` or `b` falls inside a
 rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
-checker's boundary, text may hold any bytes: its escapes, `push`, and
-a `for` over text are allowed there, and its slices are not checked for
-runes. Text `raw` made that is not UTF-8 may leave it, at its writer's
-risk; a String made outside `raw` is always UTF-8. Outside `raw`, every
-operation on such text is memory-safe: `runes()` reads each bad byte as
-U+FFFD, `chars()` as a char of its own, and a slice whose end falls on
-a byte that continues a rune panics, except at an end the compiler
-proved a rune boundary, which a release build does not test (a debug
-build panics there, saying the text holds bytes made in `raw`). Every
-slice still checks its bounds. The standard library's I/O gives text as it reads it
-until 0.8.
+checker's boundary, code may write text's bytes: its escapes, `push`,
+and a `for` over text are allowed there, and its slices are not checked
+for runes. It must leave every String UTF-8, as Rust's `unsafe` must
+leave a `str` UTF-8: text in the middle of a `raw` block may hold any
+bytes, but what leaves the block is text. A debug build checks it as
+control leaves the block, and panics naming the block, "text leaving
+`raw` is not UTF-8 (byte 1)" after its `file.rig:line:column`: the block's
+value, a value a `return` inside it gives, and each `String`,
+`?String`, or `Static` place declared before it that it assigns or
+writes in place, read again at the exit (an element reached by an index
+the block makes is checked with every element of its List or array). A
+release build does not check, and text a `raw` block passes to a call
+or keeps inside is not checked. Text that is not UTF-8 and leaves
+anyway breaks the contract, never memory safety: `runes()` reads each
+bad byte as U+FFFD, `chars()` as a char of its own, and a slice whose
+end falls on a byte that continues a rune panics, except at an end the
+compiler proved a rune boundary, which a release build does not test
+(a debug build panics there, saying the text holds bytes made in
+`raw`). Every slice still checks its bounds. Text that is not UTF-8 by
+design, JavaScript's with its lone surrogates, is `std.wtf8`'s `Wtf8`
+([STD](docs/STD.md#stdwtf8)), and bytes are a `[]U8` or a `List[U8]`.
+The standard library's I/O gives text as it reads it, unchecked, until
+0.8.
 
 Text is measured in four units, each with one name: a **byte**, what
 `s.len` counts; a **rune**, one code point; a **unit**, one UTF-16 code
@@ -14941,7 +14953,31 @@ or stored as a value, even inside `raw`. Rig has no raw pointers yet ([roadmap](
 
 Everything else inside a `raw` block is still checked. A `raw` block
 can yield a value, and a safe function may wrap raw code, which is the
-intended pattern: its callers need no `raw`.
+intended pattern: its callers need no `raw`. Text may hold any bytes
+inside `raw`, but must be UTF-8 again as it leaves, which a debug build
+checks ([Strings](#strings)):
+
+```rig
+sub put_bytes(out: !String, bytes: []U8)
+  raw
+    for i in 0..bytes.len
+      !out.push(bytes[i])
+
+sub main()
+  t = String("caf")
+  e: [2]U8 = "\xc3\xa9"
+  put_bytes(!t, ?e[..])
+  print(t, t.len)
+```
+
+```output
+café 5
+```
+
+Given only `C3`, the first of é's bytes, `put_bytes` would leave `t`
+holding a byte that is no text, and a debug build would panic as the
+block ends: "text leaving `raw` is not UTF-8 (byte 3)", after the
+block's place in the file.
 
 ```rig
 extern fun abs(n: I32) -> I32

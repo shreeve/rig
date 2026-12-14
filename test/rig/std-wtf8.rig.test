@@ -1,0 +1,237 @@
+# std.wtf8: WTF-8 text, UTF-8 that may hold lone surrogates, and its
+# views both ways with text; the examples of the WTF-8 spec
+# (https://simonsapin.github.io/wtf-8/).
+
+use std.wtf8
+
+test "wtf8 lone surrogates", '''
+  a\u{d83d} 4 2 true
+  [97, 237, 160, 189]
+  a😀 5 3 a😀
+'''
+  # A lone surrogate is its three bytes, ED A0 BD for U+D83D, and makes
+  # the text no String; its partner after it makes one rune.
+  w = wtf8.Wtf8()
+  !w.append_text("a")
+  !w.append_code_point(0xD83D)
+  print(w, w.len(), w.unit_count(), w.as_string() == none)
+  bytes: List[Int] = List()
+  for c in ?w.code_points()
+    if c < 0x80
+      !bytes.push(c)
+    else
+      !bytes.push(0xED)
+      !bytes.push(0x80 | ((c >> 6) & 0x3F))
+      !bytes.push(0x80 | (c & 0x3F))
+  print(bytes)
+  !w.append_code_point(0xDE00)
+  print(w, w.len(), w.unit_count(), w.as_string() ?? "none")
+
+test "wtf8 joins merge a pair", '''
+  😀x 5 true
+  😀 😀 true
+  \u{dc00}\u{d800} 6 false
+  \u{d800}😀 7 false
+  😀😀 8 true
+'''
+  # WTF-8's concatenation: a lead at the end and a trail at the start
+  # become the rune they encode, by `append`, `append_code_point`, and
+  # `append_unit`; a trail then a lead stay two lone surrogates.
+  a = wtf8.Wtf8()
+  !a.append_unit(0xD83D)
+  b = wtf8.Wtf8()
+  !b.append_unit(0xDE00)
+  !b.append_text("x")
+  !a.append(b.view())
+  print(a, a.len(), a.as_string() != none)
+  c = wtf8.Wtf8()
+  !c.append_unit(0xD83D)
+  !c.append_unit(0xDE00)
+  d = wtf8.Wtf8()
+  !d.append_code_point(0xD83D)
+  !d.append_code_point(0xDE00)
+  print(c, d, c == d and c.view() == wtf8.view("\u{1f600}"))
+  e = wtf8.Wtf8()
+  !e.append_code_point(0xDC00)
+  !e.append_code_point(0xD800)
+  print(e, e.len(), e.as_string() != none)
+  # Two leads, then a trail: the second lead pairs, the first stays.
+  f = wtf8.Wtf8()
+  !f.append_unit(0xD800)
+  !f.append_unit(0xD83D)
+  !f.append(b.slice(0, 3))
+  print(f, f.len(), f.as_string() != none)
+  # Joining two texts each ending and starting a pair's halves.
+  g = wtf8.Wtf8()
+  !g.append_unit(0xD83D)
+  !g.append_unit(0xDE00)
+  !g.append_unit(0xD83D)
+  h = wtf8.Wtf8()
+  !h.append_unit(0xDE00)
+  !g.append(h.view())
+  print(g, g.len(), g.as_string() != none)
+
+test "wtf8 utf16 round trip", '''
+  a\u{dc00}\u{d800}𐀁b 12
+  [97, 56320, 55296, 55296, 56321, 98] 6 true
+  0 0
+'''
+  # UTF-16 to WTF-8 and back is the identity, lone surrogates and all.
+  units: List[U16] = List()
+  for u in [0x61, 0xDC00, 0xD800, 0xD800, 0xDC01, 0x62]
+    !units.push(U16(u))
+  w = wtf8.Wtf8.from_utf16(?units)
+  print(w, w.len())
+  back = w.to_utf16()
+  print(back, w.unit_count(), ?back[..] == ?units[..])
+  # Every unit alone, and every unit after each lead and each trail of a
+  # sample, round trips; a lead before a trail is the pair's rune.
+  bad = 0
+  pairs = 0
+  for x in [0, 0x41, 0x7FF, 0x800, 0xD7FF, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xE000, 0xFFFF]
+    y = 0
+    while y < 0x10000 : y += 7
+      us: List[U16] = List()
+      !us.push(U16(x))
+      !us.push(U16(y))
+      v = wtf8.Wtf8.from_utf16(?us)
+      back2 = v.to_utf16()
+      bad += 0 if ?back2[..] == ?us[..] and v.unit_count() == 2 and wtf8.is_valid(?v.to_bytes()) else 1
+      lead = x >= 0xD800 and x < 0xDC00
+      trail = y >= 0xDC00 and y < 0xE000
+      pairs += 0 if (v.code_point_at(0).len == v.len()) == (lead and trail) else 1
+  print(bad, pairs)
+
+test "wtf8 lossy and checked", '''
+  a\u{d800}b none a�b 3 a�b
+  héllo héllo héllo
+'''
+  units: List[U16] = List()
+  for u in [0x61, 0xD800, 0x62]
+    !units.push(U16(u))
+  w = wtf8.Wtf8.from_utf16(?units)
+  print(w, w.to_string() ?? "none", w.to_string_lossy(), w.to_string_lossy().char_count(), w.view().to_string_lossy())
+  t = wtf8.view("héllo")
+  print(t.to_string() ?? "none", t.to_string_lossy(), t.to_wtf8().to_string() ?? "none")
+
+test "wtf8 views both ways", '''
+  héllo 6 héllo true
+  hé llo é
+  ok none
+'''
+  # A `?String` is a View for free, and a Wtf8 with no lone surrogate
+  # is text for free: both are views of the same bytes.
+  s = String("héllo")
+  v = wtf8.view(?s)
+  print(v, v.len(), v.as_string() ?? "none", (v.as_string() ?? "") == s)
+  print(v.slice(0, 3), v.slice(3, 6), v.slice(1, 3).as_string() ?? "none")
+  w = v.to_wtf8()
+  !w.append_code_point(0xDFFF)
+  # A slice of a Wtf8 that holds a lone surrogate is text where it holds none.
+  print("ok" if w.slice(0, 6).as_string() != none and w.slice(0, 6) == v else "no", w.slice(3, 9).as_string() ?? "none")
+
+fail "wtf8 as_string views", "cannot drop `w` while a read view of it is still in use", errors: 1
+  w = wtf8.Wtf8()
+  !w.append_text("hi")
+  t = ?w.as_string() ?? ""
+  <w
+  print(t)
+
+fail "wtf8 view views", "cannot change `s` while a read view of it is still in use", errors: 1
+  s = String("hi")
+  v = wtf8.view(?s)
+  print(v)
+  !s.append("!")
+  print(v)
+
+test "wtf8 keys", '''
+  1 2 -1 true
+  2 true
+'''
+  # Views and Wtf8s compare and hash by their bytes: a key found by a
+  # View made of a slice of other text, with no copy.
+  pair = wtf8.Wtf8()
+  !pair.append_code_point(0xD83D)
+  m = Map[wtf8.View, Int]()
+  !m.put(?pair.view(), 1)
+  !m.put(wtf8.view("héllo"), 2)
+  big = String("xhéllox")
+  lead = wtf8.Wtf8()
+  !lead.append_unit(0xD83D)
+  !lead.append_text("z")
+  print(m.get(lead.slice(0, 3)) ?? -1, m.get(wtf8.view(big[1..7])) ?? -1, m.get(wtf8.view("hello")) ?? -1, pair.view().hash() == lead.slice(0, 3).hash())
+  set = Set[wtf8.Wtf8]()
+  _ = !set.add(+pair)
+  _ = !set.add(lead.slice(0, 3).to_wtf8())
+  _ = !set.add(wtf8.view("a").to_wtf8())
+  print(set.len, set.contains(?pair))
+
+test "wtf8 order", "true true false true"
+  a = wtf8.view("a")
+  b = wtf8.view("b")
+  s = wtf8.Wtf8()
+  !s.append_code_point(0xD800)
+  print(a < b, a.to_wtf8() < b.to_wtf8(), s.view() < a, s.view() < wtf8.view("\u{ffff}"))
+
+test "wtf8 code points", '''
+  [104, 55296, 128512, 233]
+  104 1 55296 3 128512 4 233 2
+  5 4
+'''
+  w = wtf8.Wtf8()
+  !w.append_text("h")
+  !w.append_code_point(0xD800)
+  !w.append_code_point(0x1F600)
+  !w.append_text("é")
+  cs: List[Int] = List()
+  for c in ?w.code_points()
+    !cs.push(c)
+  print(cs)
+  i = 0
+  line = String()
+  while i < w.len()
+    d = w.code_point_at(i)
+    !line.append(" ") if i > 0
+    !line.append(d.rune, " ", d.len)
+    i += d.len
+  print(line)
+  print(w.unit_count(), cs.len)
+
+bomb "wtf8 slice inside a code point", "slice of WTF-8 text at byte 2, inside a code point"
+  w = wtf8.Wtf8()
+  !w.append_text("a")
+  !w.append_code_point(0xD800)
+  print(w.slice(2, 4))
+
+test "wtf8 valid", '''
+  true true true true
+  false false false false false
+'''
+  # The spec's well-formed and ill-formed byte sequences.
+  ok1: [3]U8 = "\xed\xa0\x80"
+  ok2: [6]U8 = "\xed\xb0\x80\xed\xa0\x80"
+  ok3: [4]U8 = "\xf0\x9f\x98\x80"
+  ok4: [3]U8 = "\xed\x9f\xbf"
+  print(wtf8.is_valid(?ok1[..]), wtf8.is_valid(?ok2[..]), wtf8.is_valid(?ok3[..]), wtf8.is_valid(?ok4[..]))
+  # A lead then a trail (the pair spelled as two surrogates), a cut
+  # sequence, an overlong form, a byte past F4, and a continuation alone.
+  bad1: [6]U8 = "\xed\xa0\xbd\xed\xb8\x80"
+  bad2: [2]U8 = "\xed\xa0"
+  bad3: [2]U8 = "\xc0\xaf"
+  bad4: [1]U8 = "\xf5"
+  bad5: [1]U8 = "\x80"
+  print(wtf8.is_valid(?bad1[..]), wtf8.is_valid(?bad2[..]), wtf8.is_valid(?bad3[..]), wtf8.is_valid(?bad4[..]), wtf8.is_valid(?bad5[..]))
+
+test "wtf8 long", '''
+  8 1 25 true
+  33 32 true
+'''
+  # A lone surrogate past the first 16 bytes is found 16 bytes at a test.
+  w = wtf8.Wtf8()
+  !w.append_text("0123456789abcdef0123")
+  !w.append_code_point(0xDBFF)
+  !w.append_text("xy")
+  print(w.slice(15, 23).len(), 1 if w.slice(15, 23).as_string() == none else 0, w.len(), w.slice(0, 20).as_string() != none)
+  !w.clear()
+  !w.append_text("é0123456789abcdef0123456789abcde")
+  print(w.len(), w.unit_count(), w.as_string() != none)

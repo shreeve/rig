@@ -21,18 +21,36 @@ use std.utf8
 
 # ---- Byte sets -----------------------------------------------------------
 
-# The index of the first byte of `s` at or after `i` that is one of the
-# bytes of `set`, or `none` when there is none; an empty `set` holds no
-# byte, so the result is `none`. `i` is a cursor, `0 <= i <= s.len`;
+# The index of the first rune of `s` at or after `i` that is one of the
+# runes of `set`, or `none` when there is none; an empty `set` holds no
+# rune, so the result is `none`. `i` is a cursor, `0 <= i <= s.len`;
 # outside that it panics, as indexing does. `set` is known at compile
-# time, so each set is its own instance, with its bytes as constants.
+# time, so each set is its own instance, with its bytes as constants. A
+# rune of the set past ASCII is found whole: `find_any["\n\u{2028}"]`
+# stops at a line feed or at U+2028, and at no other rune whose first
+# byte is U+2028's (`E2`), and never inside a rune.
+#
+# The search is for the first bytes of the set's runes (`first_of`); a
+# byte past ASCII found that way is a match when the rest of one of the
+# set's runes follows it (`rune_in`), and the search goes on after it
+# when none does. A set of ASCII alone takes one test of the byte found.
+pub fun find_any[set: ?String](s: ?String, i: Int) -> Int?
+  j = i
+  while first_of[set](s, j) as k
+    return k if s[k] < 0x80 or rune_in[set](s, k)
+    j = k + 1
+  none
+
+# The index of the first byte of `s` at or after `i` that is the first
+# byte of one of the runes of `set`, or `none`; panics unless `0 <= i <=
+# s.len`.
 #
 # It tests 16 bytes at a time, then the last 16 bytes of `s` read again,
 # leaving out the lanes already tested; in a text shorter than 16 bytes,
 # one U64 (`set64`), then byte by byte. Each step asks of a block of
 # bytes which hold a byte of the set, so the same walk serves any other
 # test of one byte at a time.
-pub fun find_any[set: ?String](s: ?String, i: Int) -> Int?
+fun first_of[set: ?String](s: ?String, i: Int) -> Int?
   if i >= 0 and i <= s.len
     return none if set.len == 0
     j = i
@@ -51,16 +69,29 @@ pub fun find_any[set: ?String](s: ?String, i: Int) -> Int?
       j += 8
     while j < s.len : j += 1
       for b in set
-        return j if s[j] == b
+        return j if s[j] == b and b & 0xC0 != 0x80
     return none
   _ = s[i]  # outside 0 to `s.len`: panics, as indexing does
   none
 
-# The lanes of `v` that hold a byte of `set`: one compare for each byte.
+# Whether one of the runes of `set` of two bytes or more starts at byte
+# `k` of `s`.
+fun rune_in[set: ?String](s: ?String, k: Int) -> Bool
+  j = 0
+  while j < set.len
+    b = set[j]
+    n = 1 if b < 0xC0 else (2 if b < 0xE0 else (3 if b < 0xF0 else 4))
+    return true if n > 1 and k + n <= s.len and s[k..k + n] == set[j..j + n]
+    j += n
+  false
+
+# The lanes of `v` that hold a byte of `set` that starts a rune: one
+# compare for each.
 fun set16[set: ?String](v: Simd[U8, 16]) -> Simd[Bool, 16]
   m = Simd[Bool, 16].splat(false)
   for b in set
-    m |= v == b
+    if b & 0xC0 != 0x80
+      m |= v == b
   m
 
 # The top bit of each byte of `w` that holds a byte of `set`, exact only
@@ -72,8 +103,9 @@ fun set16[set: ?String](v: Simd[U8, 16]) -> Simd[Bool, 16]
 fun set64[set: ?String](w: U64) -> U64
   m: U64 = 0
   for b in set
-    x = w ^ (ONES64 * U64(b))
-    m |= (x -% ONES64) & x.bit_not()
+    if b & 0xC0 != 0x80
+      x = w ^ (ONES64 * U64(b))
+      m |= (x -% ONES64) & x.bit_not()
   m & HIGHS64
 
 # The index of the first byte of `s` at or after `i` whose class,

@@ -321,10 +321,19 @@ a `[N]U8` goes (`ESC: U8 = "\x1b"`, `b: [2]U8 = "\xff\xfe"`), and
 inside `raw`, the checker's boundary, text may hold any bytes: its
 escapes, `push`, and `for b in s` are allowed there, and its slices of
 text are not checked for runes (a fuzzer's or a decoder's test that
-feeds bytes that are no text puts them in `raw`). Text `raw` made
-that is not UTF-8 may leave it, at its writer's risk; a String made
-outside `raw` is always UTF-8. Outside `raw`, every operation on such
-text stays memory-safe: `runes()` reads each bad byte as U+FFFD,
+feeds bytes that are no text puts them in `raw`). Since 0.7.1 the
+text must be UTF-8 again as it leaves `raw`, as Rust's `unsafe` must
+leave a `str` UTF-8, and a debug build checks it, panicking "text
+leaving `raw` is not UTF-8 (byte N)" after the block's
+`file.rig:line:column`; a release build does not check. Text that is
+not UTF-8 by design, JavaScript's with lone surrogates, is
+`std.wtf8`'s `Wtf8`; a byte search for a rune's first byte is
+`text.find_any` of the rune itself (`find_any["\n\u{2028}"]`, not
+`"\n\xe2"`), a byte test at an offset is `s.starts_with(p, at: i)`,
+and binary records go in a `List[U8]`, grown with `resize` and written
+with `write[T, e](at, v)`. Text that is not UTF-8 and leaves anyway breaks the contract,
+never memory safety. Outside `raw`, every operation on such text stays
+memory-safe: `runes()` reads each bad byte as U+FFFD,
 `chars()` as a char of its own, and a slice whose end falls on a byte
 that continues a rune panics, as in UTF-8 text, except at an end the
 compiler proved a rune boundary, which a release build does not test
@@ -336,8 +345,9 @@ its I/O (`file.read`, `os.args`) gives text as it reads it until 0.8.
 After migrating, run your tests. Binary data kept in a String (records
 read back by offset, as Trig's prebuilt reader did) compiles as before,
 but a slice of it that does not fall on a rune boundary now panics at
-run time, "slice of text at byte N, inside a rune". Slice such data
-inside `raw`, or hold it as a `[]U8` or a `List[U8]`.
+run time, "slice of text at byte N, inside a rune", and, since 0.7.1,
+a debug build panics as the `raw` block that wrote it ends. Hold such
+data as a `[]U8` or a `List[U8]`.
 
 ## Every generic states its bounds
 

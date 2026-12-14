@@ -606,9 +606,13 @@ pub obj Lanes
 pub fun String.contains(?@, pat: ?String) -> Bool
   find(@, pat) != none
 
-# Whether the text begins with `prefix`.
-pub fun String.starts_with(?@, prefix: ?String) -> Bool
-  prefix.len <= @len and @[..prefix.len] == prefix
+# Whether the text begins with `prefix`, or, given `at`, whether its
+# bytes from `at` are `prefix`'s: a test of bytes, so `at + prefix.len`
+# need not be a rune boundary; false when `prefix` would run past the
+# end. Panics unless `0 <= at <= len`.
+pub fun String.starts_with(?@, prefix: ?String, at: Int = 0) -> Bool
+  _ = @[at] if at != @len  # outside 0 to `len`: panics, as indexing does
+  at + prefix.len <= @len and @[at..at + prefix.len] == prefix
 
 # Whether the text ends with `suffix`.
 pub fun String.ends_with(?@, suffix: ?String) -> Bool

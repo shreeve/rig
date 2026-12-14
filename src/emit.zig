@@ -501,6 +501,12 @@ pub const Emitter = struct {
     /// `raw` blocks around the current point. A `match` inside one keeps
     /// Zig's test that its enum holds a named tag (`rig.namedTag`).
     raw_depth: u32 = 0,
+    /// The innermost `raw` block around the current point, as
+    /// `file.rig:L:C`, which a debug build's check of the text leaving it
+    /// names (`rig.rawText`), and the closures around it: a `return` in a
+    /// closure inside it leaves the closure, not the block.
+    raw_at: ?[]const u8 = null,
+    raw_closures: u32 = 0,
     nominal: ?Nominal = null,
     /// The module's additions (`add Int: Shape`), whose methods its
     /// witnesses hold (`emitWitnesses`).
@@ -2963,11 +2969,24 @@ pub const Emitter = struct {
             .labeled => try self.emitLabeled(sexp),
             .match => try self.emitMatch(sexp, false, null),
             .block => try self.emitBlock(sexp),
-            // `raw` marks an audit boundary for sema; it lowers to a block.
+            // `raw` marks an audit boundary for sema; it lowers to a block,
+            // inside one whose `defer` checks the text it wrote as control
+            // leaves it (`openRawExits`).
             .raw_block => {
                 self.raw_depth += 1;
                 defer self.raw_depth -= 1;
-                try self.emitBlock(ir.RawBlock.body(sexp));
+                const saved_at = self.raw_at;
+                const saved_closures = self.raw_closures;
+                defer {
+                    self.raw_at = saved_at;
+                    self.raw_closures = saved_closures;
+                }
+                self.raw_at = try self.rawAt(sexp);
+                self.raw_closures = self.closure_depth;
+                const body = ir.RawBlock.body(sexp);
+                const exits = try self.openRawExits(body, null);
+                try self.emitBlock(body);
+                if (exits) try self.w.writeAll(" }");
             },
             .@"defer", .@"errdefer" => {
                 try self.w.print("{s} ", .{@tagName(head)});
@@ -3796,8 +3815,162 @@ pub const Emitter = struct {
         // A return that may fail is a site of a failure's trace.
         if (self.typeOf(value)) |t| if (self.facts.layout(.isErrorValue, t) or self.facts.types.get(t) == .fallible) try self.markSite(node);
         try self.w.writeAll("return ");
+        // Text a `return` inside `raw` gives leaves the block: a debug
+        // build checks it.
+        const raw_at = if (self.raw_at != null and self.closure_depth == self.raw_closures and self.fun.return_ty != null and self.isRawText(self.fun.return_ty.?)) self.raw_at else null;
+        if (raw_at != null) try self.w.writeAll(rt(.rawText) ++ "(");
         try self.emitReturnValue(value);
+        if (raw_at) |at| try self.w.print(", \"{f}\")", .{std.zig.fmtString(at)});
         try self.w.writeAll(";");
+    }
+
+    /// Where the `raw` block `node` starts, as `file.rig:L:C`.
+    fn rawAt(self: *Emitter, node: Sexp) Error![]const u8 {
+        const pos = self.facts.node(.startOf, node);
+        const at = self.file.locate(pos);
+        const lc = diag.lineCol(at.text, pos - at.start);
+        return self.fmt("{s}:{d}:{d}", .{ at.path, lc.line, lc.col });
+    }
+
+    /// Whether `ty` is text a debug build checks as it leaves `raw`: a
+    /// String, a `?String`, a `Static`, or an optional of one.
+    fn isRawText(self: *Emitter, ty: TypeId) bool {
+        const t = self.unwrapOptionals(self.peelViews(ty));
+        return t == self.facts.types.string_id or switch (self.facts.types.get(t)) {
+            .string_view, .static => true,
+            else => false,
+        };
+    }
+
+    /// Whether `ty` holds text as its elements: a List or an array of
+    /// `isRawText`.
+    fn holdsRawText(self: *Emitter, ty: TypeId) bool {
+        const t = self.peelViews(ty);
+        if (self.isListTy(t)) return switch (self.facts.types.get(t)) {
+            .parameterized_nominal => |pn| pn.args.len == 1 and self.isRawText(pn.args[0]),
+            else => false,
+        };
+        return switch (self.facts.types.get(t)) {
+            .array => |a| self.isRawText(a.elem),
+            else => false,
+        };
+    }
+
+    /// Opens, when the `raw` block `body` writes text declared before it,
+    /// the Zig block around it whose `defer` checks that text as control
+    /// leaves it, in a debug build (`rig.rawTextAt`): each `String`,
+    /// `?String`, or `Static` place it assigns (`t = s[..k]`) or writes
+    /// through a write view (`!t.push(b)`), read again at the exit, so
+    /// only a place every name of which was declared before the block,
+    /// and whose root the block neither moves nor drops; a place reached
+    /// by an index the block makes is checked through the List or array
+    /// it is an element of. `label` names a block whose value is used.
+    /// True when it opened one, which the caller closes.
+    fn openRawExits(self: *Emitter, body: Sexp, label: ?[]const u8) Error!bool {
+        var places: std.ArrayList(Sexp) = .empty;
+        try self.rawWrites(body, &places);
+        var any = false;
+        for (places.items, 0..) |p, i| {
+            const place = self.rawStablePlace(body, p) orelse continue;
+            // One check of each place, however often the block writes it.
+            const dup = for (places.items[0..i]) |q| {
+                if (self.rawStablePlace(body, q)) |earlier| if (self.samePlace(earlier, place)) break true;
+            } else false;
+            if (dup) continue;
+            if (!any) {
+                if (label) |l| try self.w.print("{s}: ", .{l});
+                try self.w.writeAll("{ defer if (" ++ rt(.raw_text_checked) ++ ") {");
+                any = true;
+            }
+            try self.w.writeAll(" " ++ rt(.rawTextAt) ++ "(");
+            try self.emitAddressOf(place);
+            try self.w.print(", \"{f}\");", .{std.zig.fmtString(self.raw_at.?)});
+        }
+        if (any) try self.w.writeAll(" }; ");
+        return any;
+    }
+
+    /// The text places the `raw` block `e` writes (`openRawExits`): the
+    /// targets of its assignments and the selves of its methods called
+    /// through a write view, outside the closures it makes.
+    fn rawWrites(self: *Emitter, e: Sexp, out: *std.ArrayList(Sexp)) Error!void {
+        if (e != .list) return;
+        if (e.isKind(.lambda)) return;
+        if (e.isKind(.set)) {
+            const target = ir.Set.target(e);
+            if (self.typeOf(target)) |t| if (self.isRawText(t)) try out.append(self.arena.allocator(), target);
+        } else if (e.isKind(.call)) {
+            // `!t.push[U32, .little](v)` calls an instance of the method.
+            const called = ir.Call.callee(e);
+            const callee = if (called.isKind(.inst)) ir.Inst.object(called) else called;
+            if (callee.isKind(.member)) {
+                const obj = ir.Member.object(callee);
+                if (obj.isKind(.write)) {
+                    const place = ir.Write.operand(obj);
+                    if (self.typeOf(place)) |t| if (self.isRawText(t)) try out.append(self.arena.allocator(), place);
+                }
+            }
+        }
+        for (e.items()) |c| try self.rawWrites(c, out);
+    }
+
+    /// `p`, a text place the `raw` block `body` writes, as the place to
+    /// check as control leaves it: `p` itself when every name in it was
+    /// declared before the block, else the List or array of text it is an
+    /// element of when that one's names were; `null` when neither, or when
+    /// the block moves or drops its root.
+    fn rawStablePlace(self: *Emitter, body: Sexp, p: Sexp) ?Sexp {
+        const root = rawRoot(p) orelse return null;
+        if (root == .src and self.localOf(root) == null) return null;
+        if (rawMovesRoot(self, body, root)) return null;
+        if (self.declaredBefore(p)) return p;
+        if (p.isKind(.index)) {
+            const container = ir.Index.object(p);
+            if (self.typeOf(container)) |t| if (self.holdsRawText(t) and self.declaredBefore(container)) return container;
+        }
+        return null;
+    }
+
+    /// Whether every name `e` reads names a local in scope here, so `e`
+    /// can be read again where they all are; a field's name is no read,
+    /// and a call may do anything.
+    fn declaredBefore(self: *Emitter, e: Sexp) bool {
+        if (e == .src) return self.localOf(e) != null or self.facts.node(.symbolOf, e) == null;
+        if (e != .list) return true;
+        if (e.isKind(.member)) return self.declaredBefore(ir.Member.object(e));
+        if (e.isKind(.call) or e.isKind(.lambda)) return false;
+        for (e.items()) |c| if (!self.declaredBefore(c)) return false;
+        return true;
+    }
+
+    /// Whether `body` moves or drops what `root` names.
+    fn rawMovesRoot(self: *Emitter, body: Sexp, root: Sexp) bool {
+        if (body != .list) return false;
+        if (body.isKind(.move) or body.isKind(.drop)) {
+            const target = if (body.isKind(.move)) ir.Move.operand(body) else ir.Drop.target(body);
+            if (rawRoot(target)) |r| if (r == .src and root == .src and self.samePlace(r, root)) return true;
+        }
+        for (body.items()) |c| if (self.rawMovesRoot(c, root)) return true;
+        return false;
+    }
+
+    /// Whether `a` and `b` are written alike: each name the same symbol,
+    /// each other leaf the same text, in the same shape.
+    fn samePlace(self: *Emitter, a: Sexp, b: Sexp) bool {
+        return switch (a) {
+            .src => |x| b == .src and blk: {
+                const sa = self.facts.node(.symbolOf, a);
+                const sb = self.facts.node(.symbolOf, b);
+                if (sa != null or sb != null) break :blk sa == sb;
+                break :blk std.mem.eql(u8, rig.leafText(self.source, x), rig.leafText(self.source, b.src));
+            },
+            .tag => |t| b == .tag and b.tag == t,
+            .nil => b == .nil,
+            .str => |t| b == .str and std.mem.eql(u8, t, b.str),
+            .list => b == .list and a.items().len == b.items().len and for (a.items(), b.items()) |x, y| {
+                if (!self.samePlace(x, y)) break false;
+            } else true,
+        };
     }
 
     /// A value leaving the function. Resource bindings reached in tail
@@ -7552,10 +7725,32 @@ pub const Emitter = struct {
                 if (num != null) try self.w.writeAll(")") else if (!bare and head == .@"if") try self.w.writeAll(")");
             },
             .block => try self.emitValueBlock(sexp, .{}, self.typeOf(sexp)),
+            // A `raw` block's value: checked UTF-8 when it is text, and
+            // the text it wrote checked as control leaves it, in a debug
+            // build (`openRawExits`).
             .raw_block => {
                 self.raw_depth += 1;
                 defer self.raw_depth -= 1;
-                try self.emitValueBlock(ir.RawBlock.body(sexp), .{}, self.typeOf(sexp));
+                const saved_at = self.raw_at;
+                const saved_closures = self.raw_closures;
+                defer {
+                    self.raw_at = saved_at;
+                    self.raw_closures = saved_closures;
+                }
+                self.raw_at = try self.rawAt(sexp);
+                self.raw_closures = self.closure_depth;
+                const body = ir.RawBlock.body(sexp);
+                const stmts = try self.stmtsOf(body);
+                const terminates = stmts.len > 0 and isTerminatingStmt(stmts[stmts.len - 1]);
+                const ty = self.typeOf(sexp);
+                const text = !terminates and ty != null and self.isRawText(ty.?);
+                const label: ?[]const u8 = if (terminates) null else try self.fmt("__rig_raw_{d}", .{self.nextId()});
+                const exits = try self.openRawExits(body, label);
+                if (exits) if (label) |l| try self.w.print("break :{s} ", .{l});
+                if (text) try self.w.writeAll(rt(.rawText) ++ "(");
+                try self.emitValueBlock(body, .{}, ty);
+                if (text) try self.w.print(", \"{f}\")", .{std.zig.fmtString(self.raw_at.?)});
+                if (exits) try self.w.writeAll(if (terminates) " }" else "; }");
             },
             .@"while", .@"for", .labeled => if (facts.syntax.hasValueBreaks(self.source, sexp)) try self.emitLoopValue(sexp) else return self.unsupported(sexp, "a loop without a value in value position"),
             .array => if (self.lowered.?.holdsParts(sexp)) try self.emitHoistedArray(sexp) else try self.emitArray(sexp),
@@ -12579,6 +12774,16 @@ fn movesCompound(e: Sexp) bool {
 const argValue = facts.syntax.argValue;
 
 const contains = facts.syntax.contains;
+
+/// The leaf a place starts from, through its fields, indexes, and
+/// views: `a` in `(!a.b)[i]`.
+fn rawRoot(e: Sexp) ?Sexp {
+    var x = e;
+    while (true) {
+        if (x == .src) return x;
+        x = if (x.isKind(.member)) ir.Member.object(x) else if (x.isKind(.index)) ir.Index.object(x) else if (x.isKind(.write)) ir.Write.operand(x) else if (x.isKind(.read)) ir.Read.operand(x) else if (x.isKind(.paren)) ir.Paren.value(x) else return null;
+    }
+}
 
 /// The same IR node: the same leaf, or the same list.
 fn sameNode(a: Sexp, b: Sexp) bool {

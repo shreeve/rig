@@ -1,0 +1,127 @@
+# A String is always UTF-8: `raw` may write any bytes, but a debug build
+# checks the text that leaves each `raw` block (its value, a value a
+# `return` inside it gives, and the text places outside it that it
+# writes), and panics naming the block; a release build does not.
+
+bomb "raw text leaves through a write view", "text leaving `raw` is not UTF-8 (byte 1)"
+  sub put(out: !String, c: Int)
+    raw
+      !out.push(0xED)
+      !out.push(U8(0x80 | ((c >> 6) & 0x3F)))
+      !out.push(U8(0x80 | (c & 0x3F)))
+
+  t = String("a")
+  put(!t, 0xD800)
+  print(t.len)
+
+test "raw text unchecked in release", "4", release: true
+  sub put(out: !String, c: Int)
+    raw
+      !out.push(0xED)
+      !out.push(U8(0x80 | ((c >> 6) & 0x3F)))
+      !out.push(U8(0x80 | (c & 0x3F)))
+
+  t = String("a")
+  put(!t, 0xD800)
+  print(t.len)
+
+test "raw text written a byte at a time", '''
+  café 5
+'''
+  # Text is checked as it leaves, not at each write: é's two bytes are
+  # UTF-8 together.
+  t = String("caf")
+  raw
+    !t.push(0xC3)
+    !t.push(0xA9)
+  print(t, t.len)
+
+bomb "raw text returned", "text leaving `raw` is not UTF-8 (byte 1)"
+  fun cut(s: ?String, n: Int) -> ?String
+    raw
+      return s[0..n]
+
+  print(cut("h\u{e9}", 2).len)
+
+bomb "raw text as the value", "text leaving `raw` is not UTF-8 (byte 0)"
+  fun tail(s: ?String) -> ?String
+    raw
+      s[1..]
+
+  print(tail("\u{e9}").len)
+
+bomb "raw text assigned", "text leaving `raw` is not UTF-8 (byte 0)"
+  s = "\u{e9}"
+  v = s[0..0]
+  raw
+    v = s[1..]
+  print(v.len)
+
+bomb "raw text in a field", "text leaving `raw` is not UTF-8 (byte 0)"
+  obj Box
+    t: String
+
+  b = Box(t: String())
+  raw
+    !b.t.push(0xFF)
+  print(b.t.len)
+
+bomb "raw text in an element", "text leaving `raw` is not UTF-8 (byte 7)"
+  obj Sections
+    all: List[String]
+
+    sub word(!@, v: U32)
+      raw
+        !@all[@all.len - 1].push[U32, .little](v)
+
+  s = Sections(all: List())
+  !s.all.push(String())
+  !s.word(0x41424344)
+  !s.word(0xFF424344)
+  print(s.all)
+
+bomb "raw text through a loop's index", "text leaving `raw` is not UTF-8 (byte 0)"
+  # The index is the block's own, so the List it indexes is checked.
+  xs: List[String] = List()
+  !xs.push(String())
+  !xs.push(String())
+  raw
+    for i in 0..xs.len
+      !xs[i].push(U8(0x41 if i == 0 else 0xC3))
+  print(xs)
+
+test "raw text kept inside", '''
+  1 true
+  1
+'''
+  # Text that is not UTF-8 may be made, passed to calls, and dropped in
+  # `raw`: only what leaves it is checked.
+  raw
+    b = "\xff"
+    print(b.len, b[0] == 0xFF)
+    t = String()
+    !t.push(0xFF)
+    print(t.len)
+
+test "raw text moved out is not read again", "abc"
+  t = String("ab")
+  raw
+    !t.push(0x63)
+    s = <t
+    print(s)
+
+test "bytes need no raw", '''
+  [68, 67, 66, 65, 255]
+  TextError.utf8
+  0
+'''
+  # Binary records go in a `List[U8]`, written and read by byte order.
+  b: List[U8] = List()
+  !b.resize(4, 0)
+  !b.write[U32, .little](0, 0x41424344)
+  !b.push(U8(0xFF))
+  print(b)
+  t = String.from_utf8(?b) catch |e|
+    print(e)
+    String()
+  print(t.len)

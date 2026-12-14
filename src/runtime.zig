@@ -5609,6 +5609,72 @@ fn rawTextPanic(byte: usize) noreturn {
     @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)", .{byte}) catch "slice of text inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)");
 }
 
+/// Whether the text a `raw` block lets out is checked to be UTF-8: in a
+/// debug build, as the emitter writes each block's exits (its value, a
+/// value a `return` inside it gives, and the text places outside it that
+/// it writes). A release build trusts the block, as Rust trusts `unsafe`.
+pub const raw_text_checked = builtin.optimize == .debug;
+
+/// `v`, text leaving the `raw` block at `where` (`file.rig:L:C`), once it is
+/// checked to be UTF-8.
+pub inline fn rawText(v: anytype, comptime where: []const u8) @TypeOf(v) {
+    if (comptime raw_text_checked) rawTextIn(@TypeOf(v), &v, where);
+    return v;
+}
+
+/// The text at `p`, a place the `raw` block at `where` wrote, checked to be
+/// UTF-8 as control leaves the block.
+pub fn rawTextAt(p: anytype, comptime where: []const u8) void {
+    if (comptime raw_text_checked) rawTextIn(@typeInfo(@TypeOf(p)).pointer.child, p, where);
+}
+
+/// Each text that `T` is or holds at `p`: a String, a `?String` or a
+/// `Static` (bytes), an optional one, or the elements of a List or an
+/// array of them, which the emitter chose by their Rig type.
+fn rawTextIn(comptime T: type, p: *const T, comptime where: []const u8) void {
+    if (T == String) return rawTextBytes(p.list.items, where);
+    switch (@typeInfo(T)) {
+        .optional => |o| if (p.*) |*x| rawTextIn(o.child, x, where),
+        .array => |a| for (p) |*x| rawTextIn(a.child, x, where),
+        .pointer => |ptr| switch (ptr.size) {
+            .slice => if (ptr.child == u8) rawTextBytes(p.*, where) else for (p.*) |*x| rawTextIn(ptr.child, x, where),
+            .one => switch (@typeInfo(ptr.child)) {
+                .array => |a| if (a.child == u8) rawTextBytes(p.*, where) else rawTextIn(ptr.child, p.*, where),
+                else => rawTextIn(ptr.child, p.*, where),
+            },
+            else => @compileError("rawText: a pointer of no length: " ++ @typeName(T)),
+        },
+        .@"struct" => if (@hasDecl(T, "items")) {
+            for (p.items()) |*x| rawTextIn(@TypeOf(x.*), x, where);
+        } else @compileError("rawText: no text in " ++ @typeName(T)),
+        else => @compileError("rawText: no text in " ++ @typeName(T)),
+    }
+}
+
+fn rawTextBytes(b: []const u8, comptime where: []const u8) void {
+    if (std.unicode.utf8ValidateSlice(b)) return;
+    rawTextPanicAt(firstNotUtf8(b), where);
+}
+
+/// The index of the first byte of `b` that starts no valid UTF-8
+/// sequence, or `b.len`.
+fn firstNotUtf8(b: []const u8) usize {
+    var i: usize = 0;
+    while (i < b.len) {
+        const n = std.unicode.utf8ByteSequenceLength(b[i]) catch return i;
+        if (i + n > b.len) return i;
+        _ = std.unicode.utf8Decode(b[i..][0..n]) catch return i;
+        i += n;
+    }
+    return b.len;
+}
+
+fn rawTextPanicAt(byte: usize, comptime where: []const u8) noreturn {
+    @branchHint(.cold);
+    var buf: [128 + where.len]u8 = undefined;
+    @panic(std.fmt.bufPrint(&buf, where ++ ": text leaving `raw` is not UTF-8 (byte {d})", .{byte}) catch where ++ ": text leaving `raw` is not UTF-8");
+}
+
 fn runePanic(items: []const u8, b: [2]usize) noreturn {
     @branchHint(.cold);
     const byte = if (b[0] < items.len and items[b[0]] & 0xC0 == 0x80) b[0] else b[1];
