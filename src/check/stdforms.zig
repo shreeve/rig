@@ -3504,7 +3504,7 @@ pub fn misreachedWrite(self: *Checker, sigil: ?Sexp, place: Sexp, method: []cons
 /// has no elements.
 pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
     const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return null;
-    if (op.isBits() or op.isSimd() or op.isTypeFn() or op.isFloat() or op.isNumber() or op == .hash or op == .order) return null;
+    if (op.isBits() or op.isSimd() or op.isTypeFn() or op.isFloat() or op.isNumber() or op == .hash or op == .order or op == .push_bytes) return null;
     const peeled = sema.unwrapViews(self.ctx, obj_ty);
     var len: ?u64 = null;
     const elem: TypeId = switch (self.ctx.types.get(peeled)) {
@@ -3539,14 +3539,14 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
         .copy_from => "one argument, the `[]T` to copy from",
         .fill => "one argument, the value for every element",
         .swap => "two arguments, the indexes of the elements to swap",
-        .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .push_bytes, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
     }, args.len, if (args.len == 1) "" else "s" });
     const recv = try self.ctx.intern(.{ .write_view = peeled });
     const params: []const TypeId = switch (op) {
         .copy_from => &.{ recv, try self.ctx.intern(.{ .slice = .{ .elem = elem } }) },
         .fill => &.{ recv, elem },
         .swap => &.{ recv, self.t().int_id, self.t().int_id },
-        .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .push_bytes, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
     };
     try noteCallee(self, .{ .params = try self.ctx.dupeIds(params), .returns = self.t().void_id, .is_sub = true });
     try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = elem });
@@ -3561,7 +3561,7 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
         },
         .fill => try ViewCheck.checkExpr(self, args[0], params[1]),
         .swap => for (args) |a| try checkIndexArg(self, a, len),
-        .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
+        .read, .write, .push_bytes, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => unreachable,
     }
     return self.t().void_id;
 }
@@ -4212,14 +4212,20 @@ pub fn prefetchCall(self: *Checker, callee: Sexp, obj: Sexp, peeled: TypeId, ele
 /// checked now against an array's length when it is constant, and
 /// when the program runs otherwise.
 pub fn bytesCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, elem: TypeId, len: ?u64, op: sema.ElemOp, pos: u32, args: []const Sexp, ct: ?Sexp) Error!TypeId {
-    const method = @tagName(op);
+    const push = op == .push_bytes;
+    const method = if (push) "push" else @tagName(op);
     const peeled = sema.unwrapViews(self.ctx, obj_ty);
     const byte = try ViewCheck.byteType(self);
+    if (elem != byte and push) return CallCheck.badCall(self, args, obj, "`push[T, e](v)` appends the bytes of a number to a `List[U8]`; got `{s}`, whose `push(x)` takes one element", .{try self.tyName(obj_ty)});
     if (elem != byte) return CallCheck.badCall(self, args, obj, "`{s}` works on bytes: a `[]U8`, an `![]U8`, a `[N]U8`, a `List[U8]`, or a `?String`; got `{s}`", .{ method, try self.tyName(obj_ty) });
-    if (op == .write) {
+    if (op != .read) {
         if (!try writesElements(self, obj, obj_ty, peeled, method)) return CallCheck.skipCall(self, args);
     } else if (ViewCheck.isSelfSigil(self, obj) and !obj.isKind(.read)) try ViewCheck.misplacedSigil(self, obj, method, "only reads `self`");
-    const example = if (op == .read) "read[U32, .little](at)" else "write[U32, .little](at, value)";
+    const example = switch (op) {
+        .read => "read[U32, .little](at)",
+        .push_bytes => "push[U32, .little](value)",
+        else => "write[U32, .little](at, value)",
+    };
     const b = ct orelse return CallCheck.badCall(self, args, pos, "`{s}` takes the type and the byte order in brackets: `{s}`", .{ method, example });
     try self.ctx.record(.instances, b, .function);
     const given = sema.bracketArgs(b);
@@ -4236,10 +4242,10 @@ pub fn bytesCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, elem: 
         .float => {},
         // A type parameter: each instance must be a number.
         .type_var => |param| try ExprCheck.require(self, self.ctx.localSym(param), .bytes, self.startOf(given[0]), method),
-        else => return CallCheck.badCall(self, args, given[0], "`{s}` {s} an integer or float type, or a `Simd` of them; got `{s}`", .{ method, if (op == .read) "reads" else "writes", try self.tyName(num) }),
+        else => return CallCheck.badCall(self, args, given[0], "`{s}` {s} an integer or float type, or a `Simd` of them; got `{s}`", .{ method, if (op == .read) "reads" else if (push) "appends" else "writes", try self.tyName(num) }),
     }
     if (one_byte) {
-        if (given.len == 2) return CallCheck.badCall(self, args, given[1], "`{s}` of {s}`{s}`{s} takes no byte order: `{s}[{s}]{s}`", .{ method, if (lanes == null) "a one-byte " else "", try self.tyName(num), if (lanes == null) "" else ", whose lanes are one byte,", method, try self.tyName(num), if (op == .read) "(at)" else "(at, value)" });
+        if (given.len == 2) return CallCheck.badCall(self, args, given[1], "`{s}` of {s}`{s}`{s} takes no byte order: `{s}[{s}]{s}`", .{ method, if (lanes == null) "a one-byte " else "", try self.tyName(num), if (lanes == null) "" else ", whose lanes are one byte,", method, try self.tyName(num), if (op == .read) "(at)" else if (push) "(value)" else "(at, value)" });
     } else if (given.len != 2) {
         return CallCheck.badCall(self, args, b, "`{s}` of a `{s}` takes a byte order too: `{s}`", .{ method, try self.tyName(num), example });
     } else {
@@ -4247,16 +4253,32 @@ pub fn bytesCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, elem: 
         try self.checkCtValue(given[1], endian, 1, method);
     }
     for (args) |a| if (a.isKind(.kwarg)) return CallCheck.badCall(self, args, a, "`{s}` takes no keyword arguments", .{method});
-    const want: usize = if (op == .read) 1 else 2;
-    if (args.len != want) return CallCheck.badCall(self, args, pos, "`{s}` takes {s}; got {d} argument{s}", .{ method, if (op == .read) "one argument, the offset of the first byte" else "two arguments, the offset of the first byte and the value", args.len, if (args.len == 1) "" else "s" });
+    const want: usize = if (op == .write) 2 else 1;
+    if (args.len != want) return CallCheck.badCall(self, args, pos, "`{s}` takes {s}; got {d} argument{s}", .{ method, if (op == .read) "one argument, the offset of the first byte" else if (push) "one argument, the value to append" else "two arguments, the offset of the first byte and the value", args.len, if (args.len == 1) "" else "s" });
     const recv = try self.ctx.intern(if (op == .read) Type{ .read_view = peeled } else Type{ .write_view = peeled });
-    const params: []const TypeId = if (op == .read) &.{ recv, self.t().int_id } else &.{ recv, self.t().int_id, num };
+    const params: []const TypeId = if (op == .read) &.{ recv, self.t().int_id } else if (push) &.{ recv, num } else &.{ recv, self.t().int_id, num };
     const returns = if (op == .read) num else self.t().void_id;
-    try noteCallee(self, .{ .params = try self.ctx.dupeIds(params), .returns = returns, .is_sub = op == .write });
+    try noteCallee(self, .{ .params = try self.ctx.dupeIds(params), .returns = returns, .is_sub = op != .read });
     try self.ctx.record(.elem_calls, callee, .{ .op = op, .elem = elem, .num = num });
-    try checkOffsetArg(self, args[0], num, len, method);
-    if (op == .write) try ViewCheck.checkExpr(self, args[1], num);
+    // `mk().read[T, e](i)` reads a temporary, dropped when its statement
+    // ends.
+    if (op == .read and ViewCheck.isTemporary(self, obj)) try ViewCheck.viewTemp(self, obj);
+    if (!push) try checkOffsetArg(self, args[0], num, len, method);
+    if (op != .read) try ViewCheck.checkExpr(self, args[args.len - 1], num);
     return returns;
+}
+
+/// `!xs.push[T, e](v)` of a List, whose elements must be bytes: what
+/// `write[T, e]` stores, after the last element (`bytesCall`). Null
+/// for any other type or a `push` of one element.
+pub fn listPushBytes(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
+    if (ct == null or !std.mem.eql(u8, method, "push")) return null;
+    const elem = sema.listElem(self.ctx, sema.unwrapViews(self.ctx, obj_ty)) orelse return null;
+    if (obj.isKind(.move) and ViewCheck.isSelfSigil(self, obj)) {
+        try ViewCheck.misplacedSigil(self, obj, method, "does not consume `self`");
+        return try CallCheck.skipCall(self, args);
+    }
+    return try bytesCall(self, callee, obj, obj_ty, elem, null, .push_bytes, pos, args, ct);
 }
 
 /// The offset of a `read` or `write` of a `num`: an integer, checked

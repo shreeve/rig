@@ -67,8 +67,17 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
         bad += 1
       bad
 
+  # Reads the bytes of `b`, put in `s`, at 0. Text that is not UTF-8
+  # stays in `raw`.
+  sub read(d: !Digest, b: []Int)
+    raw
+      s = String()
+      for x in b
+        !s.push(U8(x))
+      read_text(!d, ?s)
+
   # Reads `s` at 0.
-  sub read(d: !Digest, s: ?String)
+  sub read_text(d: !Digest, s: ?String)
     d.n += 1
     r = utf8.rune_at(s, 0)
     # The size of the valid rune there, or -1 where none starts.
@@ -76,28 +85,16 @@ test "utf8 zig", "0 834832 1601181413 1085834100", release: true
     take(!d, r.rune)
     take(!d, r.len)
 
-  # Sets `s` to the bytes of `b`.
-  sub set(s: !String, b: []Int)
-    raw
-      !s.clear()
-      for x in b
-        !s.push(U8(x))
-
   sub main()
     d = Digest(a: 0, b: 0, n: 0)
     bad = code_points(!d)
-    s = String()
     for a in 0..256
-      set(!s, [a])
-      read(!d, ?s)
+      read(!d, [a])
       for b in 0..256
-        set(!s, [a, b])
-        read(!d, ?s)
+        read(!d, [a, b])
         for x in BOUND
-          set(!s, [a, b, x])
-          read(!d, ?s)
+          read(!d, [a, b, x])
           if a >= 0xC0 and (wide(a) or bound(b))
             for y in EDGE
-              set(!s, [a, b, x, y])
-              read(!d, ?s)
+              read(!d, [a, b, x, y])
     print(bad, d.n, d.a, d.b)

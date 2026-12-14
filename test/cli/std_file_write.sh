@@ -36,14 +36,12 @@ cat >tasks.rig <<'EOF2'
 use std.file
 
 fun put(path: String, n: Int) -> Bool!
-  data = String()
-  i = 0
   raw
-    while i < n
+    data = String()
+    for i in 0..n
       !data.push(U8(i % 256))
-      i += 1
-  file.write(?path, ?data, parents: true) catch return false
-  (file.read(?path)! ?? String()) == data
+    file.write(?path, ?data, parents: true) catch return false
+    (file.read(?path)! ?? String()) == data
 
 sub main()!
   a = put(String("t/1/a.bin"), 1000)&

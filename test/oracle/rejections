@@ -3852,6 +3852,7 @@ test/reject/ownership/write_view_view_in_loop.rig main
 test/reject/ownership/write_view_while_read_live.rig main
 test/reject/runtime/extend_from_a_slice_of_its_own_List.rig main
 test/reject/runtime/extend_from_its_own_List.rig main
+test/reject/runtime/list_push_bytes_while_viewed.rig main
 test/reject/std/bigint_use_after_move.rig main
 test/reject/std/crypto_a_key_moves.rig main
 test/reject/std/hashmap_value_view_keeps_its_view.rig main

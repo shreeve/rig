@@ -33,6 +33,99 @@ bomb "bytes read past end", "byte read out of range: 2 bytes at offset 3 of 4", 
   print(b.read[U16, .big](rt(2)))
   print(b.read[U16, .big](rt(3)))
 
+test "bytes read of a List made there", "513 1"
+  # The List a call makes is dropped when the statement that reads its
+  # bytes ends.
+  fun made() -> List[U8]
+    xs: List[U8] = List()
+    !xs.push(1)
+    !xs.push(2)
+    xs
+
+  print(made().read[U16, .little](0), made().read[U8](0))
+
+test "list push bytes", release: true, '''
+  [68, 67, 66, 65, 65, 66, 67, 68, 255, 255, 254, 63, 192, 0, 0]
+  [1, 2, 3, 4, 0, 1, 0, 2, 2, 1, 10, 0, 0, 0, 2, 1]
+  [0, 7, 255, 255, 255, 255, 255, 255, 255, 255] 2
+  8000 0
+  [[5, 6]] 1
+  9 2
+'''
+  # `!xs.push[T, e](v)` of a `List[U8]` appends the bytes `!bs.write[T,
+  # e](at, v)` stores: of an integer, a float, or a vector, in byte order
+  # `e`, however little room is left; `read` reads each back.
+  obj Pack
+    out: List[U8]
+    n: Int
+
+    sub put[T: Copy + Integer](!@, v: T)
+      !@out.push[T, .big](v)
+      @n += 1
+
+  sub tail(xs: !List[U8])
+    !xs.push[U16, .little](0x0102)
+
+  fun size(xs: ?List[U8]) -> U32
+    U32(xs.len)
+
+  fun empty() -> List[U8]
+    List()
+
+  sub main()
+    xs: List[U8] = List()
+    !xs.push[U32, .little](0x41424344)
+    !xs.push[U32, .big](0x41424344)
+    !xs.push[U8](0xFF)
+    !xs.push[I16, .big](-2)
+    !xs.push[F32, .big](1.5)
+    print(xs)
+    !xs.clear()
+    !xs.push[Simd[U8, 4]](Simd[U8, 4]([1, 2, 3, 4]))
+    !xs.push[Simd[U16, 2], .big](Simd[U16, 2]([1, 2]))
+    tail(!xs)
+    !xs.push[U32, .little](size(?xs))
+    !xs.push[U16, .big](xs.read[U16, .little](0))
+    print(xs)
+    p = Pack(out: List(), n: 0)
+    !p.put(U16(7))
+    !p.put(I64(-1))
+    print(p.out, p.n)
+    n = xs.len
+    bad = 0
+    for i in 0..1000
+      !xs.push[U64, .little](U64(i) *% 0x0102030405060708)
+    for i in 0..1000
+      bad += 1 if xs.read[U64, .little](n + i * 8) != U64(i) *% 0x0102030405060708
+    print(xs.len - n, bad)
+    ys: List[List[U8]] = List()
+    !ys.push(List())
+    !ys[0].push[U16, .big](0x0506)
+    !empty().push[U16, .little](7)
+    print(ys, ys.len)
+    e = xs.len
+    if e >= 8
+      !xs.push[U16, .big](9)
+      print(xs[xs.len - 1], xs.len - e)
+
+fail "list push bytes misused", "3:1: `push[T, e](v)` appends the bytes of a number to a `List[U8]`; got `!List[Int]`, whose `push(x)` takes one element", "4:2: `push` of a `U32` takes a byte order too: `push[U32, .little](value)`", "5:14: `push` of a one-byte `U8` takes no byte order: `push[U8](value)`", "6:5: `push` takes one argument, the value to append; got 2 arguments", "7:10: `push` appends an integer or float type, or a `Simd` of them; got `String`", "8:1: `push` writes the elements; make a write view of `self` with `!`: `!xs.push(...)`", "9:24: integer value `70000` does not fit in `U16` (0..65535)", "10:24: `push` takes no keyword arguments", errors: 8
+  xs: List[U8] = List()
+  ns: List[Int] = List()
+  !ns.push[U32, .little](1)
+  !xs.push[U32](1)
+  !xs.push[U8, .little](1)
+  !xs.push[U32, .little](1, 2)
+  !xs.push[String](1)
+  xs.push[U32, .little](1)
+  !xs.push[U16, .little](70000)
+  !xs.push[U16, .little](x: 7)
+
+fail "list push bytes while viewed", "cannot change `xs` while a read view of it is still in use"
+  xs: List[U8] = List()
+  v = ?xs[..]
+  !xs.push[U16, .little](7)
+  print(v.len)
+
 bomb "bytes write past end", "byte write out of range: 2 bytes at offset -1 of 3"
   # A `write` whose bytes run past the end panics, and so does a negative
   # offset.
@@ -2219,22 +2312,17 @@ test "string push keep", release: true, '''
   # the String never shows them.
 
   # 32 bytes counting up from `base`.
-  fun counting(base: Int) -> String
-    raw
-      s = String()
-      for i in 0..32
-        !s.push(U8(base + i))
-      s
+  fun counting(base: Int) -> List[U8]
+    s: List[U8] = List()
+    for i in 0..32
+      !s.push(U8(base + i))
+    s
 
   fun block16(base: Int) -> Simd[U8, 16]
-    s = counting(base)
-    v: ?String = ?s
-    v.read[Simd[U8, 16]](0)
+    counting(base).read[Simd[U8, 16]](0)
 
   fun block32(base: Int) -> Simd[U8, 32]
-    s = counting(base)
-    v: ?String = ?s
-    v.read[Simd[U8, 32]](0)
+    counting(base).read[Simd[U8, 32]](0)
 
   raw
     bad = 0
