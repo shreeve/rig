@@ -539,6 +539,13 @@ block:
 
 The check costs what the block wrote, not what the text holds, so a
 `raw` block that adds a byte may run once for each byte of a long text.
+That is so of text it writes where it is, and of a String it takes from
+a local or a field of one and gives back by name: `u = <t` (or
+`<t ?? String()`), then `return <u`, `t = <u`, or `u` as the block's
+value. A String it gets or
+gives any other way, from a call (`u = add(<t, b)`, `return add(<t, b)`)
+or a branch (`u = <t if c else String()`), is read whole as it leaves,
+and so is one whose text an assignment replaced by a new one.
 A function called from inside `raw` is checked at the exits of its own
 `raw` block: one that adds only `C3`, for the next call to finish the
 rune, panics.
@@ -548,11 +555,12 @@ It does not see, and the contract holds there all the same:
 - an element, `!xs[i].push(b)`, or a field reached through an index, a
   handle, or a view held in a local;
 - a write through a name of its own, `w = !t`, through a write view the
-  block gives to a call or a closure, or of a closure's capture by a
-  `raw` block inside the closure;
+  block gives to a call or a closure (`put(!t)`, `swap(!t, s)`), or of a
+  closure's capture by a `raw` block inside the closure;
 - text of a `!T` parameter the block also names alone, `print(out)`
   (`print(out[..])` does not);
-- what the block adds after a call it makes shortens the text;
+- what the block adds after a call it makes, or a write view it gives,
+  shortens the text;
 - an object or a List the block assigns, moves, or fills whole
   (`p = Part(t: <t)`, `!xs.push(<t)`), or a place it moves or drops;
 - text whose type is a type parameter there, `@v = <x` of a `T`;

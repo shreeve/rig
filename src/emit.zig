@@ -382,7 +382,8 @@ const RawFrame = struct {
     places: []const RawPlace = &.{},
 };
 
-/// Text a `raw` block writes and a debug build checks as it ends.
+/// Text a `raw` block writes, or takes, whose part that is the block's own
+/// a debug build knows.
 const RawPlace = struct {
     node: Sexp,
     /// Its address: a name and its fields, which run nothing.
@@ -392,7 +393,9 @@ const RawPlace = struct {
     alive: []const u8,
     /// Reached through a `!T` parameter: the caller's.
     param: bool,
-    /// The variable that holds where its check starts.
+    /// Whether it is checked where it is as the block ends.
+    read: bool,
+    /// The variable that holds where the block's own text starts.
     from: []const u8 = "",
 };
 
@@ -3895,7 +3898,7 @@ pub const Emitter = struct {
     /// from where the block began to write it, as its place is.
     fn closeRawText(self: *Emitter, frame: ?RawFrame, value: Sexp, open: bool) Error!void {
         if (!open) return;
-        const place = self.rawPlaceOf(frame, if (value.isKind(.move)) ir.Move.operand(value) else value);
+        const place = self.rawPlaceOf(frame, moved(value));
         try self.w.print(", {s}, \"{f}\")", .{ if (place) |p| p.from else "0", std.zig.fmtString(frame.?.at) });
     }
 
@@ -3906,15 +3909,22 @@ pub const Emitter = struct {
         return null;
     }
 
-    /// ` from = 0;`, after an assignment in a `raw` block, of each checked
-    /// text it replaced: all of that is the block's.
+    /// ` from = 0;`, after an assignment in a `raw` block, of each text it
+    /// replaced: all of that is the block's. A String taken from a place
+    /// (`rawTaken`) brings its own, ` from = from_there;`.
     fn rawAssigned(self: *Emitter, set: Sexp) Error!void {
         const f = self.rawLeft() orelse return;
+        const target = ir.Set.target(set);
+        const taken = if (rawTaken(ir.Set.value(set))) |t| self.rawPlaceOf(f, t) else null;
         for (f.places) |p| {
             var at = p.node;
-            while (!self.samePlace(at, ir.Set.target(set))) at = if (at.isKind(.member)) ir.Member.object(at) else break;
-            if (self.samePlace(at, ir.Set.target(set))) try self.w.print(" {s} = 0;", .{p.from});
+            while (!self.samePlace(at, target)) at = if (at.isKind(.member)) ir.Member.object(at) else break;
+            if (!self.samePlace(at, target)) continue;
+            const whole = taken == null or !self.samePlace(p.node, target);
+            try self.w.print(" {s} = {s};", .{ p.from, if (whole) "0" else taken.?.from });
         }
+        // Left empty, it holds nothing of before.
+        if (taken) |t| try self.w.print(" {s} = 0;", .{t.from});
     }
 
     /// Where the `raw` block `node` starts, as `file.rig:L:C`.
@@ -3946,7 +3956,8 @@ pub const Emitter = struct {
     /// `n` is where the text the block wrote starts: its end as the block
     /// began, lowered by a `truncate` or `clear` (`rig.rawCut`) and by an
     /// assignment (`rawAssigned`). So the check costs what the block wrote,
-    /// however long the text is.
+    /// however long the text is. A place the block moves out has one too,
+    /// which the String it was moved into takes over.
     ///
     /// The caller marks `state` as the body ends, and each jump out does
     /// (`leaveRaw`); a failure leaves it `.failed`, which checks nothing.
@@ -3966,13 +3977,18 @@ pub const Emitter = struct {
         try self.w.print("{{ var {s}: " ++ rt(.RawExit) ++ " = .failed; _ = &{s}; ", .{ state, state });
         for (places, 0..) |*p, i| {
             p.from = try self.fmt("{s}_{d}", .{ state, i });
-            try self.w.print("var {s} = ", .{p.from});
+            try self.w.print("var {s}: usize = ", .{p.from});
+            if (p.address.len == 0) {
+                try self.w.print("0; _ = &{s}; ", .{p.from});
+                continue;
+            }
             if (p.alive.len > 0) try self.w.print("if ({s}) ", .{p.alive});
             try self.w.print(rt(.rawTextEnd) ++ "({s}){s}; _ = &{s}; ", .{ p.address, if (p.alive.len > 0) " else 0" else "", p.from });
         }
         self.raw_frame.?.places = places;
         try self.w.writeAll("defer if (" ++ rt(.raw_text_checked) ++ ") {");
         for (places) |p| {
+            if (!p.read) continue;
             try self.w.print(" if ({s} {s}", .{ state, if (p.param) "!= .failed" else "== .ran" });
             if (p.alive.len > 0) try self.w.print(" and {s}", .{p.alive});
             try self.w.print(") " ++ rt(.rawTextAt) ++ "({s}, {s}, \"{f}\");", .{ p.address, p.from, std.zig.fmtString(self.raw_frame.?.at) });
@@ -3981,18 +3997,20 @@ pub const Emitter = struct {
         return true;
     }
 
-    /// The text places the `raw` block `body` assigns or writes by a
-    /// String's own methods, that are there to read when it ends however
-    /// it ran: a local String (a `String?`, a `Static`) or a field path
-    /// of a local object, or the same through a `!T` parameter, whose
-    /// local the block neither moves, drops, nor gives a write view of.
-    /// An element, a view, and text in a handle or an optional are none,
-    /// since reading them again could run code, fail, or read what was
-    /// freed.
+    /// The text places the `raw` block `body` assigns, writes by a
+    /// String's own methods, or takes: a local String (a `String?`, a
+    /// `Static`) or a field path of a local object, or the same through a
+    /// `!T` parameter. One is there to read when the block ends however it
+    /// ran (`read`) when the block neither moves it, drops it, nor gives a
+    /// write view of it. An element, a view, and text in a handle or an
+    /// optional are none, since reading them again could run code, fail,
+    /// or read what was freed.
     fn rawPlaces(self: *Emitter, body: Sexp) Error![]RawPlace {
         var nodes: std.ArrayList(Sexp) = .empty;
         try self.rawWrites(body, &nodes);
         const a = self.arena.allocator();
+        const stmts = try self.stmtsOf(body);
+        if (stmts.len > 0) try nodes.append(a, stmts[stmts.len - 1]);
         var out: std.ArrayList(RawPlace) = .empty;
         for (nodes.items) |p| {
             for (out.items) |q| {
@@ -4002,12 +4020,18 @@ pub const Emitter = struct {
         return out.items;
     }
 
-    /// The places of text the `raw` block's `e` writes, checked or not:
-    /// the targets of its assignments, and the Strings whose own methods
-    /// it calls through a write view.
+    /// The places of text the `raw` block's `e` writes or takes, or that
+    /// may be one: the targets of its assignments, the Strings whose own
+    /// methods it calls through a write view, and what it moves or returns.
     fn rawWrites(self: *Emitter, e: Sexp, out: *std.ArrayList(Sexp)) Error!void {
         if (e != .list or e.isKind(.lambda)) return;
-        const place = if (e.isKind(.set)) ir.Set.target(e) else self.rawMethodSelf(e);
+        const place: ?Sexp = if (e.kind()) |k| switch (k) {
+            .set => ir.Set.target(e),
+            .move => ir.Move.operand(e),
+            .@"return" => ir.Return.value(e),
+            .@"break" => ir.Break.value(e),
+            else => self.rawMethodSelf(e),
+        } else null;
         if (place) |p| try out.append(self.arena.allocator(), p);
         for (e.items()) |c| try self.rawWrites(c, out);
     }
@@ -4037,7 +4061,11 @@ pub const Emitter = struct {
             }
         }
         if (root != .src) return null;
-        const local = self.localOf(root) orelse return null;
+        const local = self.localOf(root) orelse {
+            // A local of the block, of use when it takes another's text.
+            if (p != .src or self.typeOf(p) != types.string_id or !self.rawTakes(body, p)) return null;
+            return .{ .node = p, .address = "", .alive = "", .param = false, .read = false };
+        };
         const root_ty = local.ty orelse return null;
         const param = types.get(root_ty) == .write_view;
         const ty = self.typeOf(p) orelse return null;
@@ -4048,10 +4076,17 @@ pub const Emitter = struct {
         if (param) {
             if (sym.kind != .param or !local.is_ptr or sym.flags.repointed) return null;
         } else {
-            if (local.is_ptr or local.parts.len > 0 or sym.kind == .capture) return null;
+            if (local.is_ptr or sym.kind == .capture) return null;
             if (local.guard == .none and !(static and p == .src)) return null;
         }
-        if (!self.rawKeeps(body, local.sym, param)) return null;
+        // A field a use may move out is there behind its flag.
+        var alive = consumeFlag(local) orelse "";
+        if (try self.partsOf(p)) |at| for (local.parts, local.part_flags) |part, flag| {
+            if (!std.mem.eql(u8, part, at.path)) {
+                if (partUnder(part, at.path) != null or partUnder(at.path, part) != null) return null;
+            } else alive = if (alive.len > 0) try self.fmt("{s} and {s}", .{ alive, flag }) else flag;
+        };
+        const read = self.rawKeeps(body, p, local.sym, param);
 
         var buf: Writer.Allocating = .init(self.arena.allocator());
         const saved = self.w;
@@ -4061,21 +4096,31 @@ pub const Emitter = struct {
         // A field reached by a call is not read again.
         const address = buf.written();
         if (std.mem.indexOfAny(u8, address, "([{") != null) return null;
-        return .{ .node = p, .address = address, .alive = consumeFlag(local) orelse "", .param = param };
+        return .{ .node = p, .address = address, .alive = alive, .param = param, .read = read };
     }
 
-    /// Whether `e`, in a `raw` block, leaves the local `sym` its value and
-    /// no other holder of a write view of it: it neither moves nor drops
-    /// any of it, a closure does not name it, and `!sym...` is only the
-    /// self of a String's own method, or of a call that keeps nothing (it
-    /// gives plain data, and takes no other write view to keep one in). A
+    /// Whether the `raw` block's `e` binds or assigns the local `p` a
+    /// String it takes.
+    fn rawTakes(self: *Emitter, e: Sexp, p: Sexp) bool {
+        if (e != .list or e.isKind(.lambda)) return false;
+        if (e.isKind(.set) and rawTaken(ir.Set.value(e)) != null and self.samePlace(ir.Set.target(e), p)) return true;
+        for (e.items()) |c| if (self.rawTakes(c, p)) return true;
+        return false;
+    }
+
+    /// Whether `e`, in a `raw` block, leaves `place`, a field path of the
+    /// local `sym`, its value and no other holder of a write view of it:
+    /// it neither moves nor drops any of it, a closure does not name it,
+    /// and `!sym...` is only the self of a String's own method, or of a
+    /// call that keeps nothing (it gives plain data, and takes no other
+    /// write view to keep one in), or of another field's (`apart`). A
     /// `!T` parameter (`param`) is also never named alone, which passes
     /// the view on. A local a `return` moves out is not read there, so
     /// that leaves it.
-    fn rawKeeps(self: *Emitter, e: Sexp, sym: SymbolId, param: bool) bool {
+    fn rawKeeps(self: *Emitter, e: Sexp, place: Sexp, sym: SymbolId, param: bool) bool {
         if (e == .src) return !param or self.facts.node(.symbolOf, e) != sym;
         if (e != .list) return true;
-        switch (e.kind() orelse return self.rawKeepsAll(e, sym, param)) {
+        switch (e.kind() orelse return self.rawKeepsAll(e, place, sym, param)) {
             .lambda => return !self.namesSym(e, sym),
             .@"return" => {
                 const value = ir.Return.value(e);
@@ -4087,20 +4132,20 @@ pub const Emitter = struct {
                     .drop => ir.Drop.target(e),
                     else => ir.Write.operand(e),
                 };
-                if (self.rootedAt(operand, sym)) return false;
+                if (self.rootedAt(operand, sym)) return self.apart(operand, place) and self.rawKeepsPath(operand, place, sym, param);
             },
             // A field or an element read; only an index can do more.
-            .member => if (self.rootedAt(e, sym)) return self.rawKeepsPath(e, sym, param),
-            .index => if (self.rootedAt(e, sym)) return self.rawKeepsPath(e, sym, param),
-            .read => if (self.rootedAt(e, sym)) return self.rawKeepsPath(e, sym, param),
+            .member => if (self.rootedAt(e, sym)) return self.rawKeepsPath(e, place, sym, param),
+            .index => if (self.rootedAt(e, sym)) return self.rawKeepsPath(e, place, sym, param),
+            .read => if (self.rootedAt(e, sym)) return self.rawKeepsPath(e, place, sym, param),
             .set => {
                 const target = ir.Set.target(e);
                 if (self.rootedAt(target, sym)) {
-                    return self.rawKeepsPath(target, sym, param) and self.rawKeeps(ir.Set.value(e), sym, param);
+                    return self.rawKeepsPath(target, place, sym, param) and self.rawKeeps(ir.Set.value(e), place, sym, param);
                 }
             },
             .call => if (writtenSelf(e)) |self_place| if (self.rootedAt(self_place, sym)) {
-                if (self.rawMethodSelf(e) == null) {
+                if (self.rawMethodSelf(e) == null and !self.apart(self_place, place)) {
                     if (self.typeOf(e)) |t| if (t != self.facts.types.void_id) switch (self.facts.types.get(t)) {
                         .int, .float, .bool => {},
                         else => return false,
@@ -4108,28 +4153,37 @@ pub const Emitter = struct {
                     for (ir.Call.args(e)) |x| if (contains(x, &.{.write})) return false;
                     if (ir.get(e, .task) != .nil) return false;
                 }
-                if (!self.rawKeepsPath(self_place, sym, param)) return false;
-                for (ir.Call.args(e)) |x| if (!self.rawKeeps(x, sym, param)) return false;
+                if (!self.rawKeepsPath(self_place, place, sym, param)) return false;
+                for (ir.Call.args(e)) |x| if (!self.rawKeeps(x, place, sym, param)) return false;
                 return true;
             },
             else => {},
         }
-        return self.rawKeepsAll(e, sym, param);
+        return self.rawKeepsAll(e, place, sym, param);
     }
 
-    fn rawKeepsAll(self: *Emitter, e: Sexp, sym: SymbolId, param: bool) bool {
-        for (e.items()) |c| if (!self.rawKeeps(c, sym, param)) return false;
+    fn rawKeepsAll(self: *Emitter, e: Sexp, place: Sexp, sym: SymbolId, param: bool) bool {
+        for (e.items()) |c| if (!self.rawKeeps(c, place, sym, param)) return false;
         return true;
     }
 
     /// `rawKeeps` of the indexes on the path `e` from `sym`.
-    fn rawKeepsPath(self: *Emitter, e: Sexp, sym: SymbolId, param: bool) bool {
+    fn rawKeepsPath(self: *Emitter, e: Sexp, place: Sexp, sym: SymbolId, param: bool) bool {
         var x = e;
         while (x != .src) {
-            if (x.isKind(.index) and !self.rawKeeps(ir.Index.index(x), sym, param)) return false;
+            if (x.isKind(.index) and !self.rawKeeps(ir.Index.index(x), place, sym, param)) return false;
             x = pathBase(x).?;
         }
         return true;
+    }
+
+    /// Whether the places `a` and `b`, of one local, are in different
+    /// fields of it, so that a write of one leaves the other.
+    fn apart(self: *Emitter, a: Sexp, b: Sexp) bool {
+        if (a == .src or b == .src) return false;
+        if (self.apart(pathBase(a).?, b) or self.apart(a, pathBase(b).?)) return true;
+        return a.isKind(.member) and b.isKind(.member) and self.samePlace(ir.Member.object(a), ir.Member.object(b)) and
+            !std.mem.eql(u8, self.srcText(ir.Member.name(a)), self.srcText(ir.Member.name(b)));
     }
 
     fn rootedAt(self: *Emitter, e: Sexp, sym: SymbolId) bool {
@@ -9547,7 +9601,11 @@ pub const Emitter = struct {
                 // `rig.rawCut(&t, &from, t.truncate(n))` where a `raw` block's
                 // check reads `t`: from its new end at most.
                 const cut = if ((op == .truncate or op == .clear) and recv.isKind(.write)) self.rawPlaceOf(self.rawLeft(), ir.Write.operand(recv)) else null;
-                if (cut) |p| try self.w.print(rt(.rawCut) ++ "({s}, &{s}, ", .{ p.address, p.from });
+                if (cut) |p| {
+                    try self.w.writeAll(rt(.rawCut) ++ "(");
+                    try self.emitAddressOf(p.node);
+                    try self.w.print(", &{s}, ", .{p.from});
+                }
                 try self.emitMemberBase(recv, self.typeOf(recv));
                 if (self.typeOf(recv)) |t| try self.writeReach(t);
                 if (op == .clear) return self.w.writeAll(if (cut != null) ".clear())" else ".clear()");
@@ -13012,6 +13070,17 @@ fn calledMember(call: Sexp) ?Sexp {
     const called = ir.Call.callee(call);
     const callee = if (called.isKind(.inst)) ir.Inst.object(called) else called;
     return if (callee.isKind(.member)) callee else null;
+}
+
+/// `x` of `<x`, or `e` itself.
+fn moved(e: Sexp) Sexp {
+    return if (e.isKind(.move)) ir.Move.operand(e) else e;
+}
+
+/// The place whose text `value` takes: `t` of `<t`, and of `<t ?? x`.
+fn rawTaken(value: Sexp) ?Sexp {
+    const e = if (value.isKind(.@"??")) ir.@"??".left(value) else value;
+    return if (e.isKind(.move)) ir.Move.operand(e) else null;
 }
 
 /// `x` of the method call `!x.m(...)`.

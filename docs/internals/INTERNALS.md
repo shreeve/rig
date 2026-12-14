@@ -6215,8 +6215,10 @@ Rig stays memory-safe when it is broken. So:
   by an assignment (`rawAssigned`), as each runs. The check starts at
   the rune the mark falls in, so text that is UTF-8 passes wherever the
   mark is: a mark made wrong, by a call that changed the text, can only
-  miss. A String the block was given and gives back (`return <t`) is
-  read from its mark too.
+  miss. A String the block takes (`u = <t`) takes the mark with it, and
+  one it gives back by name (`return <u`) is read from there, so each
+  place it moves has a mark as well, and only `read` places are checked
+  where they are.
 - **A long view is read at its ends.** A view costs nothing to make, so
   there is no work to charge its check to: of one longer than 4 KB
   (`raw_view_end` twice) only the first and last 2 KB are read, each
