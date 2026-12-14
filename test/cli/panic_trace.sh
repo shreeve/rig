@@ -5,7 +5,7 @@
 # a release build and a stripped one show the report alone; a program
 # built as several units shows the same trace; panics on several threads
 # do not mix, nor deadlock when reading a trace panics; a trace whose
-# debug information is gone says so.
+# debug information is gone, or replaced by another build's, says so.
 # test/rig/runtime-panic-trace.rig.test holds the trace of each kind of
 # panic.
 # timeout: 300
@@ -54,9 +54,12 @@ RIG_ZIG_TRACE=1 ./mod >/dev/null 2>err.txt
 grep -q '^  mod\.rig:6:9 in main$' err.txt || fail "RIG_ZIG_TRACE=1 drops the Rig trace: $(cat err.txt)"
 grep -qE '__rig_main\.zig:[0-9]+:[0-9]+: 0x[0-9a-f]+ in ' err.txt || fail "RIG_ZIG_TRACE=1 shows no Zig line: $(cat err.txt)"
 
-# A release build and a stripped one: the report alone.
+# A release build and a stripped one: the report alone, from a package
+# that carries no table of places, which a debug build's does.
+grep -q '__rig_sites_anchor' "$RIG_OUT_DIR"/programs/mod/__rig_main.zig || fail "a debug build's package has no table of places"
 for flag in --release --strip; do
     rig build $flag -o mod-bare mod.rig >build.txt 2>&1 || fail "build $flag mod.rig: $(cat build.txt)"
+    if grep -lE $'__rig_sites_anchor|[\x01\x02]' "$RIG_OUT_DIR"/programs/mod/*.zig; then fail "a $flag build's package holds places"; fi
     ./mod-bare >/dev/null 2>err.txt; expect_rc $? 134 "the panic of a $flag build"
     expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds' "what a $flag build writes for a panic"
 done
@@ -195,5 +198,49 @@ if [[ $(uname -s) == Darwin ]] && command -v dsymutil >/dev/null; then
     ./gone >/dev/null 2>err.txt; expect_rc $? 134 "the panic without its debug information"
     expect_eq "$(grep -v 'killed by signal' err.txt)" "panic: index out of bounds
   (no trace: the program's debug information is gone)" "a panic whose debug information is gone"
+
+    # A split build writes its units' objects where the last one did, so a
+    # copy of the last one's executable names objects that describe
+    # another program: it shows no place of either.
+    cat >again.rig <<'EOF2'
+use std.os
+
+fun gf0(xs: ?List[Int], i: Int) -> Int
+  xs[i] + 1
+
+fun fail(n: Int) -> Int!
+  return Odd.much if n > 2
+  n
+
+sub main()!
+  xs = List[Int]([1, 2, 3])
+  n = fail(os.args().len)!
+  print(gf0(?xs, n + 4))
+
+error Odd
+  much
+EOF2
+    RIG_BUILD_STORE= RIG_OUT_DIR="$PWD/own" rig build --units=2 -o old again.rig >build.txt 2>&1 || fail "build again.rig: $(cat build.txt)"
+    ./old >/dev/null 2>err.txt; expect_rc $? 134 "the panic of a split build"
+    expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds
+  again.rig:4:3 in gf0
+  again.rig:13:9 in main' "the trace of a split build"
+    sed -i.bak 's/^fun gf0/fun other() -> Int\
+  7\
+\
+&/; s/gf0/gf1/g' again.rig
+    sleep 1.1 # the linker keeps an object's time in seconds
+    RIG_BUILD_STORE= RIG_OUT_DIR="$PWD/own" rig build --units=2 -o new again.rig >build.txt 2>&1 || fail "build again.rig again: $(cat build.txt)"
+    replaced='  (no trace: the program was built again, which replaced its debug information)'
+    ./old >/dev/null 2>err.txt; expect_rc $? 134 "the panic of the build replaced"
+    expect_eq "$(grep -v 'killed by signal' err.txt)" "panic: index out of bounds
+$replaced" "a panic whose debug information was replaced"
+    ./old a b >/dev/null 2>err.txt; expect_rc $? 1 "the failure of the build replaced"
+    expect_eq "$(cat err.txt)" "error: Odd.much
+$replaced" "a failure whose debug information was replaced"
+    ./new >/dev/null 2>err.txt; expect_rc $? 134 "the panic of the build that replaced it"
+    expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds
+  again.rig:7:3 in gf1
+  again.rig:16:9 in main' "the trace of the build that replaced it"
 fi
 exit 0

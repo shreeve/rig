@@ -44,6 +44,27 @@ bomb "a panic on the right of `??` names the function the none reached", "panic:
   sub main()
     print(port(os.args().len))
 
+bomb "a panic in a drop names the drop, and those it runs in", "panic: inner 5", file: "dropped.rig", prints: "1\n5", stderr: "dropped.rig:5:5: panic: inner 5\n  dropped.rig:5:5 in Inner.drop\n  dropped.rig:11:5 in Res.drop\n  dropped.rig:15:3 in use_it\n  dropped.rig:19:3 in main", release: true
+  obj Inner
+    n: Int
+
+    drop(!@)
+      panic("inner", @n) if @n > 2
+
+  obj Res
+    n: Int
+
+    drop(!@)
+      i = Inner(n: @n)
+      print(i.n)
+
+  sub use_it(n: Int)
+    r = Res(n: n)
+
+  sub main()
+    use_it(1)
+    use_it(5)
+
 bomb "a panic in a method names the method", "panic: empty box", file: "method.rig", prints: "0", stderr: "method.rig:6:7: panic: empty box\n  method.rig:6:7 in Box.take\n  method.rig:12:9 in main", release: true
   obj Box
     n: Int

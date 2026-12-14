@@ -6325,18 +6325,24 @@ in (SPEC §17, "A panic's trace"). A release build, or a stripped one,
 compiles none of it (`rig.panic_traced`) and writes the report alone.
 
 - **Lines.** Emit marks each statement, call, `panic`, function's head,
-  and closure's head with its Rig place and the function it is in,
-  between two bytes of 1, which Zig source never holds
-  (`Emitter.enterLine`), and after each, the place it stands in again,
-  or, after a function, an empty mark: code with no Rig place
-  (`leaveLine`). The call of another unit's copy that starts a function
+  and closure's head with its Rig place: a byte of 1, which Zig source
+  never holds, and the line and column in seven more
+  (`Emitter.enterLine`), or a byte of 2, the same, and the file and
+  function where they are not the last mark's. After each comes the
+  place it stands in again, or, after a function, line 0: code with no
+  Rig place (`leaveLine`); a statement's mark alone ends the one before
+  it, and a call that starts where its statement does has none. The call of another unit's copy that starts a function
   a split build cuts (`emitCut`) has none either: the function's frame
   is the one in the unit that owns it. `emit.placeSites` takes them out
-  with the sites and gives the module's lines: `L:C l:c` for each mark,
-  the Zig line and column after it and the Rig place, under a line
-  `=file.rig` and ` in NAME` (tab apart) where the file or function
-  changes, of two marks with only space between them the second.
-  `__rig_sites` carries them beside the sites (`SiteTable.lines`).
+  with the sites and gives the module's lines: `N:C l:c` for each mark,
+  the Zig line, counted from the line before it, and column after it,
+  and the Rig place, under a line `=file.rig` and ` in NAME` (tab apart,
+  the file left out where it is the last one named) where the file or
+  function changes; of two marks with no code between them, the second.
+  `__rig_sites` carries them beside the sites (`SiteTable.lines`). Only
+  a debug build that is not stripped reads the sites or the lines, so
+  `rig build --release`, `--strip`, `--pgo`, and `--bolt` emit no mark
+  and no table (`PackageKind.places`).
 - **The frames.** `rig.writePanicTrace` walks the stack from where the
   panic was raised, with the unwinder that cannot fault, as Zig's own
   traces do (`captureCurrentStackTrace`), and reads each address's Zig
@@ -6355,7 +6361,11 @@ compiles none of it (`rig.panic_traced`) and writes the report alone.
   upgrade). It runs under Zig's own lock (`lockInfo`), and its answer
   lasts only until the next call: on macOS each object file's DWARF (a
   split build has one for each unit) is in a table that moves as it
-  grows.
+  grows. On macOS `rig.debugInfoReplaced` first compares the time of each
+  object file the executable names (its `N_OSO` symbols) with the file's:
+  a split build writes its units' objects where the last one did, so an
+  older executable's would describe another program, and a panic or a
+  failure then shows one line in the place of its trace.
 - **One panic at a time.** `rig.panics.lock` is held from a panic's
   report to the end of its trace, so panics that stop at isolates on
   several threads do not mix. A panic raised while the lock's holder shows

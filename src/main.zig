@@ -1130,7 +1130,7 @@ fn loadChecked(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const
 fn emitCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, path: []const u8, profiled: bool) !void {
     var graph = try loadProject(allocator, io, env, path, .path, false, profiled, null);
     defer graph.deinit();
-    const pkg = try emitPackage(allocator, env, &graph, .{ .pgo = profiled });
+    const pkg = try emitPackage(allocator, env, &graph, .{ .pgo = profiled, .places = !profiled });
     const dir = try outputDir(allocator, env, graph.root(), false);
     try writePackage(allocator, io, dir, pkg.files.items);
 
@@ -1164,7 +1164,7 @@ fn buildCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, opts: Option
     const seeded = opts.command == .run and (opts.seed != null or env.get("RIG_SEED") != null);
     // A program `rig run` builds starts by creating the file
     // RIG_PROGRAM_STARTED names; `rig test`'s driver is its root instead.
-    var pkg = try emitPackage(allocator, env, &graph, .{ .hook = opts.command == .run, .pgo = opts.pgo, .seeded = seeded, .tests = opts.command == .@"test", .units = split });
+    var pkg = try emitPackage(allocator, env, &graph, .{ .places = opts.mode == .debug and !opts.strip, .hook = opts.command == .run, .pgo = opts.pgo, .seeded = seeded, .tests = opts.command == .@"test", .units = split });
     pkg.strip = opts.strip;
     // The frame warning reads each function's frame by its name
     // (`warnFrames`), and a stripped executable names none.
@@ -2428,8 +2428,9 @@ const Package = struct {
     }
 };
 
-/// A file of a package; `module` for a module emit wrote, whose sites
-/// `writePackage` places (`emit.placeSites`).
+/// A file of a package; `module` for a module emit wrote with the marks
+/// of its Rig places, which `writePackage` puts in its table
+/// (`emit.placeSites`).
 const PackageFile = struct { path: []const u8, contents: []const u8, module: bool = false };
 
 /// The runtime's files, written beside every program's modules, or once
@@ -2576,6 +2577,10 @@ const PackageKind = struct {
     /// A split build's count of units (`units.decide`), whose roots,
     /// entry, and error seed the package holds (`splitFiles`).
     units: u16 = 1,
+    /// Whether the package is for a build that shows the Rig places of a
+    /// failure's or a panic's trace, a debug one not stripped: each module
+    /// carries its table of them (`emit.writeSiteTable`).
+    places: bool = true,
 };
 
 /// Emit the runtime and every module. With `RIG_LEAK_TRACE` or
@@ -2608,6 +2613,7 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
         em.no_proofs = env.flag("RIG_NO_PROOFS");
         em.strict_optionals = env.flag("RIG_STRICT_OPTIONALS");
         em.yield_checks = tasks;
+        em.places = kind.places;
         em.code_section = preempting;
         em.runtime_import = runtime_import;
         em.file = try packageFile(allocator, graph, m);
@@ -2635,7 +2641,7 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
             for (graph.modules.items[1..]) |*other| try file_buffer.writer.print(" @import(\"{s}\"),", .{other.out_basename});
             try file_buffer.writer.writeAll(" };\n");
         }
-        try files.append(allocator, .{ .path = m.out_basename, .contents = file_buffer.written(), .module = true });
+        try files.append(allocator, .{ .path = m.out_basename, .contents = file_buffer.written(), .module = kind.places });
         for (m.shims.items) |shim| {
             // A shim beside the runtime imports it by its path; in a batch
             // it imports the module the batch shares.
@@ -2828,7 +2834,7 @@ fn writePackage(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, files
             const placed = try emit.placeSites(allocator, contents);
             contents = placed.zig;
             if (placed.sites.len > 0 or placed.lines.len > 0) {
-                var with: std.Io.Writer.Allocating = .init(allocator);
+                var with: std.Io.Writer.Allocating = try .initCapacity(allocator, contents.len + placed.sites.len + placed.lines.len + 256);
                 try with.writer.writeAll(contents);
                 try emit.writeSiteTable(&with.writer, placed.sites, placed.lines);
                 contents = with.written();

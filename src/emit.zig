@@ -62,96 +62,263 @@ pub const embed_dir_mark = "\\u{0}rig-package\\u{0}/";
 /// which Zig source never holds, so a mark is never taken for code.
 pub const site_mark: u8 = 0;
 
-/// The byte around each line's mark (`Emitter.enterLine`): another byte
-/// Zig source never holds. A line's mark stands before the Zig of each
-/// statement, call, `panic`, and function's head, and after it, for
-/// the place it stands in, and holds the Rig place, `L:C`, its file, and
-/// ` in NAME`, tab apart; an empty one ends the code with a Rig place, as
-/// a function ends.
+/// The byte each line's mark starts with (`Emitter.enterLine`): another
+/// byte Zig source never holds. A line's mark stands before the Zig of
+/// each statement, call, `panic`, and function's head, and after it, for
+/// the place it stands in, and is the byte and the Rig line and column
+/// (`MarkedPlace.Bytes`); line 0 ends the code with a Rig place, as a
+/// function ends.
 pub const line_mark: u8 = 1;
-/// The mark that ends the code with a Rig place.
-const line_end = [2]u8{ line_mark, line_mark };
+/// The byte a line's mark starts with where its file and function are not
+/// those of the mark before it: after the place come the file and
+/// ` in NAME`, tab apart, and the byte again.
+pub const named_mark: u8 = 2;
+
+/// A Rig line and column, as a line's mark holds them.
+const MarkedPlace = struct {
+    line: u32 = 0,
+    col: u32 = 0,
+
+    /// Seven bits to a byte, the lowest first, each byte above any the
+    /// scan for marks stops at: four of the line, three of the column.
+    const Bytes = [7]u8;
+
+    fn bytes(p: MarkedPlace) Bytes {
+        const bits = @as(u64, @min(p.line, (1 << 28) - 1)) | @as(u64, @min(p.col, (1 << 21) - 1)) << 28;
+        var out: Bytes = undefined;
+        inline for (&out, 0..) |*b, i| b.* = 0x80 | @as(u8, @as(u7, @truncate(bits >> 7 * i)));
+        return out;
+    }
+
+    fn of(b: *const Bytes) MarkedPlace {
+        var bits: u64 = 0;
+        inline for (b, 0..) |x, i| bits |= @as(u64, x & 0x7f) << 7 * i;
+        return .{ .line = @intCast(bits & ((1 << 28) - 1)), .col = @intCast(bits >> 28) };
+    }
+};
 
 /// A module's Zig, `text`, without its site and line marks
-/// (`Emitter.markSite`, `Emitter.enterLine`), its sites, and its lines.
-/// The sites are a line `L:C file.rig:L:C` for each, the line and
-/// column in the Zig of the `try` or `return` after the mark, then the
-/// Rig place. The lines are the same for each line's mark, in the order
-/// of the Zig: `L:C l:c` for a place at `l:c` of the Rig, `L:C` for the
-/// end of code with a Rig place, and, before the first in a file or
-/// function, `=file.rig` and ` in NAME`, tab apart, which the lines
-/// after it are in; of two marks with no code between them, the second.
-/// `rig` takes the marks out as it writes the package, after the last
-/// change to the text (`writePackage`), and the module carries its sites
-/// and lines in a table (`writeSiteTable`), where the runtime finds the
-/// places of a failure's trace (`rig.writeTrace`) and of a panic's frames
-/// (`rig.writePanicTrace`). A text with no marks is itself, with neither.
+/// (`Emitter.markSite`, `Emitter.enterLine`), its sites, and its lines,
+/// the last two as a Zig string literal holds them. The sites are a line
+/// `L:C file.rig:L:C` for each, the line and column in the Zig of the
+/// `try` or `return` after the mark, then the Rig place. The lines are
+/// one for each line's mark, in the order of the Zig, its line counted
+/// from the one before it: `N:C l:c` for a place at `l:c` of the Rig,
+/// `N:C` for the end of code with a Rig place, and, before the first in
+/// a file or function, `=file.rig` and ` in NAME`, tab apart, which the
+/// lines after it are in, the file left out where it is the one named
+/// before; of two marks with no code between them, the
+/// second. `rig` takes the marks out as it writes the package, after the
+/// last change to the text (`writePackage`), and the module carries its
+/// sites and lines in a table (`writeSiteTable`), where the runtime finds
+/// the places of a failure's trace (`rig.writeTrace`) and of a panic's
+/// frames (`rig.writePanicTrace`). A text with no marks is itself, with
+/// neither.
+///
+/// Every debug build runs it on every module, so it reads the text once,
+/// a block of bytes at a time, and copies the short runs between marks a
+/// block at a time too.
 pub fn placeSites(allocator: std.mem.Allocator, text: []const u8) error{OutOfMemory}!struct { zig: []const u8, sites: []const u8, lines: []const u8 } {
-    const marks = [_]u8{ site_mark, line_mark };
-    if (std.mem.findAny(u8, text, &marks) == null) return .{ .zig = text, .sites = "", .lines = "" };
-    var zig: Writer.Allocating = .init(allocator);
-    var sites: Writer.Allocating = .init(allocator);
-    var lines: Writer.Allocating = .init(allocator);
-    var line: usize = 1;
-    // Where the current line starts in the Zig written so far.
-    var line_start: usize = 0;
+    // The room after the text takes the whole block a run's copy ends in.
+    const zig = try allocator.alloc(u8, text.len + run_block);
+    var sites: std.ArrayList(u8) = .empty;
+    var lines: std.ArrayList(u8) = .empty;
+    // How much of `zig` is written, from the text before `at`.
+    var len: usize = 0;
     var at: usize = 0;
-    // The file and function the lines written last are in.
+    var line: u32 = 1;
+    // Where the current line starts in the Zig.
+    var line_start: usize = 0;
+    // Where the mark the scan is in starts, after its first byte, or 0.
+    var open: usize = 0;
+    // The file and function the last mark is in, and the one the lines
+    // written last are in, with the last one's line.
     var in: []const u8 = "";
-    // The last line's mark, written once code follows it: its line and
-    // column in the Zig, its body, and where in the Zig it stands.
-    var held: ?struct { line: usize, column: usize, body: []const u8, at: usize } = null;
-    while (std.mem.findAnyPos(u8, text, at, &marks)) |open| {
-        const mark = text[open];
-        const close = std.mem.findScalarPos(u8, text, open + 1, mark) orelse unreachable;
-        const part = text[at..open];
-        zig.writer.writeAll(part) catch return error.OutOfMemory;
-        const newlines = std.mem.countScalar(u8, part, '\n');
-        if (newlines > 0) {
-            line += newlines;
-            line_start = zig.written().len - (part.len - 1 - std.mem.findScalarLast(u8, part, '\n').?);
+    var written: WrittenLine = .{};
+    // The last line's mark, written once code follows it.
+    var held: ?HeldMark = null;
+
+    const Block = @Vector(64, u8);
+    const last_block = text.len -| 63;
+    var base: usize = 0;
+    while (base < text.len) : (base += 64) {
+        var hits: u64 = 0;
+        if (base < last_block) {
+            const b: Block = text[base..][0..64].*;
+            const none: Block = @splat(0);
+            const one: Block = @splat(1);
+            const hit = @select(u8, b <= @as(Block, @splat(named_mark)), one, none) | @select(u8, b == @as(Block, @splat('\n')), one, none);
+            hits = @bitCast(hit != none);
+        } else for (text[base..], 0..) |c, i| {
+            if (c <= named_mark or c == '\n') hits |= @as(u64, 1) << @intCast(i);
         }
-        const column = zig.written().len - line_start + 1;
-        const body = text[open + 1 .. close];
-        if (mark == site_mark) {
-            sites.writer.print("{d}:{d} {s}\n", .{ line, column, body }) catch return error.OutOfMemory;
-        } else {
-            if (held) |h| if (std.mem.findNone(u8, zig.written()[h.at..], " \n") != null) {
-                in = try writeLine(&lines.writer, in, h.line, h.column, h.body);
-            };
-            held = .{ .line = line, .column = column, .body = body, .at = zig.written().len };
+        while (hits != 0) : (hits &= hits - 1) {
+            const i = base + @ctz(hits);
+            const c = text[i];
+            if (c == '\n') {
+                // A line break in a mark's name is none of the Zig's.
+                if (open != 0) continue;
+                line += 1;
+                line_start = len + (i + 1 - at);
+                continue;
+            }
+            if (open == 0) {
+                copyRun(zig[len..], text[at..], i - at);
+                len += i - at;
+                at = i + 1;
+                if (c != line_mark) open = at;
+                if (c == site_mark) continue;
+                if (held) |*h| if (holdsCode(zig[h.at..len])) try writeLine(allocator, &lines, &written, h);
+                const place: *const MarkedPlace.Bytes = text[at..][0..@sizeOf(MarkedPlace.Bytes)];
+                at += place.len;
+                held = .{ .line = line, .column = @intCast(len - line_start + 1), .place = .of(place), .in = in, .at = len };
+                continue;
+            }
+            // The end of a mark that holds text, from `at` for a named one.
+            const body = text[if (c == site_mark) open else at..i];
+            open = 0;
+            at = i + 1;
+            if (c == site_mark) {
+                try writeSite(allocator, &sites, line, @intCast(len - line_start + 1), body);
+                continue;
+            }
+            in = body;
+            held.?.in = in;
         }
-        at = close + 1;
     }
-    zig.writer.writeAll(text[at..]) catch return error.OutOfMemory;
-    if (held) |h| _ = try writeLine(&lines.writer, in, h.line, h.column, h.body);
-    return .{ .zig = zig.written(), .sites = sites.written(), .lines = lines.written() };
+    std.debug.assert(open == 0);
+    @memcpy(zig[len..][0 .. text.len - at], text[at..]);
+    len += text.len - at;
+    if (held) |*h| try writeLine(allocator, &lines, &written, h);
+    return .{ .zig = zig[0..len], .sites = sites.items, .lines = lines.items };
 }
 
-/// A line of `placeSites`'s lines, for the mark at `line` and `column` of
-/// the Zig with body `body`, after the line that names its file and
-/// function when it is other than `in`, the one the lines before it are
-/// in; the file and function it is in.
-fn writeLine(w: *Writer, in: []const u8, line: usize, column: usize, body: []const u8) error{OutOfMemory}![]const u8 {
-    const tab = std.mem.findScalar(u8, body, '\t') orelse {
-        w.print("{d}:{d}\n", .{ line, column }) catch return error.OutOfMemory;
-        return in;
+/// A line's mark `placeSites` has read: its line and column in the Zig,
+/// its Rig place (line 0, for the end of code with one) and the file and
+/// function it is in, and where in the Zig it stands.
+const HeldMark = struct { line: u32, column: u32, place: MarkedPlace, in: []const u8, at: usize };
+
+/// The last of the lines written: the Zig line it names, the file and
+/// function it is in, and the file alone.
+const WrittenLine = struct { line: u32 = 0, in: []const u8 = "", file: []const u8 = "" };
+
+/// The bytes `copyRun` copies at once.
+const run_block = 64;
+
+/// Copy the first `n` bytes of `from` to `to`, a short run in one block:
+/// the bytes after it are written over later.
+inline fn copyRun(to: []u8, from: []const u8, n: usize) void {
+    if (n <= run_block and from.len >= run_block and to.len >= run_block) {
+        to[0..run_block].* = from[0..run_block].*;
+    } else @memcpy(to[0..n], from[0..n]);
+}
+
+/// Whether Zig `text` holds a token that code can stand at: more than
+/// space, and what ends a call, a statement, or a block.
+inline fn holdsCode(text: []const u8) bool {
+    for (text) |c| switch (c) {
+        ' ', '\n', ')', ';', '}' => {},
+        else => return true,
     };
-    const now = body[tab + 1 ..];
-    if (!std.mem.eql(u8, now, in)) w.print("={s}\n", .{now}) catch return error.OutOfMemory;
-    w.print("{d}:{d} {s}\n", .{ line, column, body[0..tab] }) catch return error.OutOfMemory;
-    return now;
+    return false;
 }
 
-/// The table of a module's `sites` and `lines` (`placeSites`), written
-/// at its end, after every line they name: the text of each, and a
-/// function of the module's whose address the debug information names
-/// the module's file by, which a trace's addresses are matched against
-/// (`rig.SiteTable`). So the places travel with the executable. Only a
-/// debug build reads it; any other compiles none of it.
-pub fn writeSiteTable(w: *Writer, sites: []const u8, lines: []const u8) Writer.Error!void {
-    try w.print("\nfn __rig_sites_anchor() callconv(.c) void {{}}\npub const " ++ runtime_names.decl(.sites) ++ ": " ++ rt(.SiteTable) ++ " = .{{ .anchor = &__rig_sites_anchor, .text = \"{f}\", .lines = \"{f}\" }};\n", .{ std.zig.fmtString(sites), std.zig.fmtString(lines) });
+/// The most bytes of one of `placeSites`'s lines: two places, a space,
+/// and `\\n`.
+const line_room = 2 * place_max + 3;
+
+/// A line of `placeSites`'s lines, for mark `h`, after the line that
+/// names its file and function when the one before it, `last`, is in
+/// another.
+fn writeLine(allocator: std.mem.Allocator, lines: *std.ArrayList(u8), last: *WrittenLine, h: *const HeldMark) error{OutOfMemory}!void {
+    if (h.place.line > 0 and h.in.ptr != last.in.ptr) {
+        if (!std.mem.eql(u8, h.in, last.in)) {
+            const tab = std.mem.findScalar(u8, h.in, '\t').?;
+            const file = h.in[0..tab];
+            try lines.append(allocator, '=');
+            if (!std.mem.eql(u8, file, last.file)) try appendZigText(allocator, lines, file);
+            last.file = file;
+            try lines.appendSlice(allocator, "\\t");
+            try appendZigText(allocator, lines, h.in[tab + 1 ..]);
+            try lines.appendSlice(allocator, "\\n");
+        }
+        last.in = h.in;
+    }
+    try lines.ensureUnusedCapacity(allocator, line_room);
+    const to = lines.unusedCapacitySlice()[0..line_room];
+    var n = lineColText(to, 0, h.line - last.line, h.column);
+    last.line = h.line;
+    if (h.place.line > 0) {
+        to[n] = ' ';
+        n = lineColText(to, n + 1, h.place.line, h.place.col);
+    }
+    to[n..][0..2].* = "\\n".*;
+    lines.items.len += n + 2;
 }
+
+/// `text`, as a Zig string literal holds it.
+fn appendZigText(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) error{OutOfMemory}!void {
+    // Most needs no escape: looked for in every byte, which is one pass of
+    // a vector's blocks.
+    var escapes: u8 = 0;
+    for (text) |c| escapes |= @intFromBool(c < ' ') | @intFromBool(c == 0x7f) | @intFromBool(c == '"') | @intFromBool(c == '\\');
+    if (escapes != 0) return out.print(allocator, "{f}", .{std.zig.fmtString(text)});
+    try out.appendSlice(allocator, text);
+}
+
+/// A line of `placeSites`'s sites, for a mark with body `body`.
+fn writeSite(allocator: std.mem.Allocator, sites: *std.ArrayList(u8), line: u32, column: u32, body: []const u8) error{OutOfMemory}!void {
+    var buf: [place_max]u8 = undefined;
+    const n = lineColText(&buf, 0, line, column);
+    try sites.print(allocator, "{s} {f}\\n", .{ buf[0..n], std.zig.fmtString(body) });
+}
+
+/// The most bytes `lineColText` writes.
+const place_max = 2 * 10 + 1;
+
+/// Write `L:C` at `from` of `to`; where it ends.
+fn lineColText(to: []u8, from: usize, line: u32, column: u32) usize {
+    const colon = decimal(to, from, line);
+    to[colon] = ':';
+    return decimal(to, colon + 1, column);
+}
+
+/// Write `n` at `from` of `to`; where it ends.
+inline fn decimal(to: []u8, from: usize, n: u32) usize {
+    if (n < 10) {
+        to[from] = '0' + @as(u8, @intCast(n));
+        return from + 1;
+    }
+    if (n < 100) {
+        to[from..][0..2].* = .{ '0' + @as(u8, @intCast(n / 10)), '0' + @as(u8, @intCast(n % 10)) };
+        return from + 2;
+    }
+    const end = from + @as(usize, if (n < 1000) 3 else if (n < 10000) 4 else std.math.log10_int(n) + 1);
+    var rest = n;
+    var i = end;
+    while (i > from) {
+        i -= 1;
+        to[i] = '0' + @as(u8, @intCast(rest % 10));
+        rest /= 10;
+    }
+    return end;
+}
+
+/// The table of a module's `sites` and `lines`, as `placeSites` gives
+/// them, written at its end, after every line they name: the text of
+/// each, and a function of the module's whose address the debug
+/// information names the module's file by, which a trace's addresses are
+/// matched against (`rig.SiteTable`). So the places travel with the
+/// executable. Only a debug build that keeps its debug information reads
+/// it, and `rig build` writes it for no other (`Emitter.places`).
+pub fn writeSiteTable(w: *Writer, sites: []const u8, lines: []const u8) Writer.Error!void {
+    try w.writeAll("\nfn __rig_sites_anchor() callconv(.c) void {}\npub const " ++ runtime_names.decl(.sites) ++ ": " ++ rt(.SiteTable) ++ " = .{ .anchor = &__rig_sites_anchor, .text = \"");
+    try w.writeAll(sites);
+    try w.writeAll("\", .lines = \"");
+    try w.writeAll(lines);
+    try w.writeAll("\" };\n");
+}
+
 /// The runtime's tasks (`src/tasks.zig`), written beside it.
 pub const tasks_filename = "rig/tasks.zig";
 pub const tasks_source = @embedFile("tasks.zig");
@@ -680,9 +847,18 @@ pub const Emitter = struct {
     /// Where each line of `source` starts, for the place of a failure's
     /// site (`markSite`), made at the first.
     line_starts: std.ArrayList(u32) = .empty,
-    /// The marks of the places the Zig being written stands in,
-    /// innermost last (`enterLine`).
-    line_marks: std.ArrayList([]const u8) = .empty,
+    /// The line of `source` the last place was on (`placeAt`).
+    last_line: usize = 0,
+    /// Whether the Zig carries the marks `placeSites` reads its Rig
+    /// places from: not for a release or a stripped build, which reads no
+    /// trace's places.
+    places: bool = true,
+    /// The places the Zig being written stands in, innermost last
+    /// (`enterLine`).
+    line_marks: std.ArrayList(Place) = .empty,
+    /// Whether the place `endLine` went back to is in the file and
+    /// function of the one it left.
+    left_outer: bool = false,
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8, w: *Writer, ctx: Facts) Emitter {
         return .{
@@ -1022,7 +1198,10 @@ pub const Emitter = struct {
         // A test that may fail with fields is given the slot they go in,
         // which `rig.runTests` shows and drops.
         try self.w.print("fn {s}(__out: " ++ rt(.ErrSlot) ++ ") anyerror!void ", .{func});
-        self.fun = .{ .name = try self.fmt("test {s}", .{self.srcText(ir.Test.name(node))}), .has_out = true, .out_unmarked = true };
+        // A trace names it on one line.
+        const shown = try self.arena.allocator().dupe(u8, self.srcText(ir.Test.name(node)));
+        std.mem.replaceScalar(u8, shown, '\n', ' ');
+        self.fun = .{ .name = try self.fmt("test {s}", .{shown}), .has_out = true, .out_unmarked = true };
         try self.enterLine(node);
         try self.emitBlock(ir.Test.body(node));
         try self.leaveLine();
@@ -2041,10 +2220,12 @@ pub const Emitter = struct {
         // A large frame is never inlined into `__rig_drop`'s.
         try self.w.print("{s}fn __rig_user_drop(self: *{s}) void ", .{ if (self.facts.isLargeOwner(node)) "noinline " else "", nom });
         const params = ir.DropDecl.params(node);
-        self.fun = .{ .params = params };
+        self.fun = .{ .name = try self.methodName("drop"), .params = params };
         try self.pushScope();
         try self.bindParams(params, false);
+        try self.enterLine(node);
         try self.emitBlock(ir.DropDecl.body(node));
+        try self.leaveLine();
         try self.popScope();
         try self.w.writeAll("\n\n");
         try self.line("pub fn " ++ runtime_names.decl(.drop) ++ "(self: *{s}) void {{", .{nom});
@@ -2056,6 +2237,19 @@ pub const Emitter = struct {
     // -------------------------------------------------------------------------
     // Functions
     // -------------------------------------------------------------------------
+
+    /// `rig.exitStatus(`, marked with the place of `main`, `node`.
+    fn emitExitStatus(self: *Emitter, node: Sexp) Error!void {
+        try self.enterLine(node);
+        try self.w.writeAll(rt(.exitStatus) ++ "(");
+        try self.leaveLine();
+    }
+
+    /// What a trace names function `name` by: `Box.take` for a method.
+    fn methodName(self: *Emitter, name: []const u8) Error![]const u8 {
+        const nom = self.nominal orelse return name;
+        return if (nom.rig_name.len > 0) self.fmt("{s}.{s}", .{ nom.rig_name, name }) else name;
+    }
 
     /// `(fun name params returns body)` / `(sub name params _ body)`.
     fn emitFun(self: *Emitter, node: Sexp) Error!void {
@@ -2079,8 +2273,7 @@ pub const Emitter = struct {
         // A function that always panics is cold, as a `rarely` one is,
         // so a call of it is laid out off the path that does not.
         const cold = marker == .rarely or (marker == .none and !is_main and rig.alwaysPanics(body));
-        const shown_name = if (self.nominal) |nom| (if (nom.rig_name.len > 0) try self.fmt("{s}.{s}", .{ nom.rig_name, name }) else name) else name;
-        self.fun = .{ .name = shown_name, .return_ty = return_ty, .params = params, .tparams = tparams, .leak_check = is_main, .inlined = inlined, .cold = cold, .rarely = facts.syntax.funRarely(node), .entry_check = entry_check };
+        self.fun = .{ .name = try self.methodName(name), .return_ty = return_ty, .params = params, .tparams = tparams, .leak_check = is_main, .inlined = inlined, .cold = cold, .rarely = facts.syntax.funRarely(node), .entry_check = entry_check };
         // `main` holds the slot its failure's fields go in.
         // (A `main` that declares no failure but uses `!` fails with any
         // error.)
@@ -2106,20 +2299,24 @@ pub const Emitter = struct {
         // A `main` whose failure may carry fields runs its body with the
         // slot they go in (`__rig_fail_main`), which shows the failure and
         // drops them after the body's drops and defers, before `finish`.
-        // A status outside 0..255 panics outside the body: at `main` itself.
-        const status_mark = if (main_status) try self.lineMark(node) else "";
+        // A status outside 0..255 panics outside the body: at `main` itself,
+        // which is marked around the `exitStatus` that checks it.
         if (self.fun.main_slot) {
             const ret = if (main_status) "u8" else "void";
             try self.w.print("pub fn main(__rig_init: std.process.Init.Minimal) {s} {{\n    return " ++ rt(.onOwnStack) ++ "(__rig_fail_main, .{{__rig_init}});\n}}\n\n", .{ret});
             try self.w.print("fn __rig_fail_main(__rig_init: std.process.Init.Minimal) {s} {{\n    var __rig_main_slot: " ++ rt(.ErrData) ++ " = undefined;\n", .{ret});
             try self.w.writeAll("    const result = __rig_run_main(__rig_init, " ++ rt(.failSlot) ++ "(&__rig_main_slot)) catch |__rig_failed| {\n        " ++ rt(.reportFailure) ++ "(__rig_failed, &__rig_main_slot);\n        " ++ rt(.finish) ++ "();\n        " ++ rt(.failMainReported) ++ "(__rig_failed);\n    };\n    " ++ rt(.finish) ++ "();\n");
-            if (main_status) try self.w.print("    return {s}" ++ rt(.exitStatus) ++ "({s}result);\n}}\n\n", .{ status_mark, &line_end }) else try self.w.writeAll("    return result;\n}\n\n");
+            try self.w.writeAll("    return ");
+            if (main_status) try self.emitExitStatus(node);
+            try self.w.writeAll(if (main_status) "result);\n}\n\n" else "result;\n}\n\n");
             try self.w.writeAll("fn __rig_run_main(");
         } else if (is_main) {
             const catches = if (!main_fails) "" else " catch |__rig_failed| " ++ rt(.failMain) ++ "(__rig_failed)";
             const run = rt(.onOwnStack) ++ "(__rig_run_main, .{__rig_init})";
             if (main_status) {
-                try self.w.print("pub fn main(__rig_init: std.process.Init.Minimal) u8 {{\n    return {s}" ++ rt(.exitStatus) ++ "({s}{s}{s});\n}}\n\n", .{ status_mark, &line_end, run, catches });
+                try self.w.writeAll("pub fn main(__rig_init: std.process.Init.Minimal) u8 {\n    return ");
+                try self.emitExitStatus(node);
+                try self.w.print("{s}{s});\n}}\n\n", .{ run, catches });
             } else try self.w.print("pub fn main(__rig_init: std.process.Init.Minimal) void {{\n    {s}{s};\n}}\n\n", .{ run, catches });
             try self.w.writeAll("fn __rig_run_main(");
         } else {
@@ -2289,9 +2486,10 @@ pub const Emitter = struct {
             if (self.fun.cut.len > 0) {
                 // No Rig place: the function's frame is the one in the unit
                 // that owns it.
-                try self.w.writeAll(&line_end);
+                const marked = self.line_marks.items.len > 0;
+                if (marked) try self.endPlaces();
                 try self.line("{s}", .{self.fun.cut});
-                if (self.line_marks.getLastOrNull()) |mark| try self.w.writeAll(mark);
+                if (marked) try self.writeMark(&self.line_marks.items[self.line_marks.items.len - 1], true);
                 self.fun.cut = "";
             }
             if (!self.fun.inlined) try self.line("@setEvalBranchQuota(" ++ rt(.eval_quota) ++ ");", .{});
@@ -2760,9 +2958,13 @@ pub const Emitter = struct {
     fn emitStmts(self: *Emitter, stmts: []const Sexp) Error!void {
         for (stmts) |stmt| {
             try self.writeIndent(self.indent);
-            try self.emitStmt(stmt);
+            try self.beginLine(stmt);
+            defer self.endLine();
+            try self.emitMarkedStmt(stmt);
             try self.w.writeAll("\n");
         }
+        // Each statement's mark ended the one before it; the last ends here.
+        if (stmts.len > 0) try self.markOuter();
     }
 
     /// A function body whose last expression statement is its value.
@@ -2799,8 +3001,14 @@ pub const Emitter = struct {
     /// its end: declared before it, each with a `defer` for an exit from
     /// inside it (a failure, a jump), and dropped right after it.
     fn emitStmt(self: *Emitter, sexp: Sexp) Error!void {
-        try self.enterLine(sexp);
-        defer self.leaveLine() catch {};
+        try self.beginLine(sexp);
+        try self.emitMarkedStmt(sexp);
+        self.endLine();
+        try self.markOuter();
+    }
+
+    /// `emitStmt` after the mark of its place (`beginLine`).
+    fn emitMarkedStmt(self: *Emitter, sexp: Sexp) Error!void {
         try self.emitFlag(sexp);
         const erased = self.erased_slots.items.len;
         defer self.erased_slots.shrinkRetainingCapacity(erased);
@@ -2848,6 +3056,10 @@ pub const Emitter = struct {
         const f = flat orelse return;
         self.w = f.saved;
         try self.w.writeAll(f.bufs.?[0].written());
+        // The values ended in the place of what they are in; the text after
+        // them is the statement's.
+        const n = self.line_marks.items.len;
+        if (n > 0) try self.writeMark(&self.line_marks.items[n - 1], true);
         try self.w.writeAll(f.bufs.?[1].written());
     }
 
@@ -11169,26 +11381,77 @@ pub const Emitter = struct {
     /// function's head, as the Rig place of the Zig written next, in the
     /// function being emitted (`placeSites`): a panic's frame in that Zig
     /// shows as the place, `file.rig:L:C in NAME` (`rig.writePanicTrace`).
-    /// `leaveLine` ends it, the place it stands in going on after it.
+    /// `leaveLine` ends it, the place it stands in going on after it. A
+    /// `node` that starts where that place does needs no mark.
     fn enterLine(self: *Emitter, node: Sexp) Error!void {
-        const mark = try self.lineMark(node);
-        try self.line_marks.append(self.allocator, mark);
-        try self.w.writeAll(mark);
-    }
-
-    /// The mark `enterLine` writes for `node`.
-    fn lineMark(self: *Emitter, node: Sexp) Error![]const u8 {
-        const p = try self.placeOf(node);
-        const name = if (self.fun.name.len > 0) try self.fmt(" in {s}", .{self.fun.name}) else "";
-        return self.fmt("{c}{d}:{d}\t{s}\t{s}{c}", .{ line_mark, p.line, p.col, p.path, name, line_mark });
+        if (!self.places) return;
+        const pos = self.facts.node(.startOf, node);
+        if (self.line_marks.items.len > 0) {
+            const outer = &self.line_marks.items[self.line_marks.items.len - 1];
+            if (outer.pos == pos and outer.isIn(self.fun.name)) {
+                outer.shared += 1;
+                return;
+            }
+        }
+        try self.beginPlace(pos);
     }
 
     /// End the place `enterLine` marked: the Zig after it is the place's
     /// it stood in, or, out of every one, has no Rig place.
     fn leaveLine(self: *Emitter) Error!void {
-        _ = self.line_marks.pop();
-        const outer = self.line_marks.getLastOrNull() orelse &line_end;
-        try self.w.writeAll(outer);
+        if (!self.places) return;
+        const inner = &self.line_marks.items[self.line_marks.items.len - 1];
+        if (inner.shared > 0) {
+            inner.shared -= 1;
+            return;
+        }
+        self.endLine();
+        try self.markOuter();
+    }
+
+    /// Mark `node`'s place, which the mark of another ends: `endLine`
+    /// leaves it, and the next place's mark, or `markOuter`, follows.
+    fn beginLine(self: *Emitter, node: Sexp) Error!void {
+        if (self.places) try self.beginPlace(self.facts.node(.startOf, node));
+    }
+
+    fn beginPlace(self: *Emitter, pos: u32) Error!void {
+        const p = try self.placeAt(pos);
+        const same = if (self.line_marks.getLastOrNull()) |outer| outer.path.ptr == p.path.ptr and outer.isIn(p.fun) else false;
+        try self.line_marks.append(self.allocator, p);
+        try self.writeMark(&p, same);
+    }
+
+    fn endLine(self: *Emitter) void {
+        if (!self.places) return;
+        const inner = self.line_marks.pop().?;
+        // What `markOuter` needs to know of the place it ends.
+        self.left_outer = if (self.line_marks.getLastOrNull()) |outer| outer.path.ptr == inner.path.ptr and outer.isIn(inner.fun) else false;
+    }
+
+    /// Mark the place `endLine` went back to, or that there is none.
+    fn markOuter(self: *Emitter) Error!void {
+        if (!self.places) return;
+        const n = self.line_marks.items.len;
+        if (n == 0) return self.endPlaces();
+        try self.writeMark(&self.line_marks.items[n - 1], self.left_outer);
+    }
+
+    /// Write the mark of `p`, without its file and function where they are
+    /// those of the mark before it (`same`).
+    fn writeMark(self: *Emitter, p: *const Place, same: bool) Error!void {
+        try self.w.writeAll(&([1]u8{if (same) line_mark else named_mark} ++ p.at.bytes()));
+        if (same) return;
+        try self.w.writeAll(p.path);
+        try self.w.writeAll(if (p.fun.len > 0) "\t in " else "\t");
+        try self.w.writeAll(p.fun);
+        try self.w.writeByte(named_mark);
+    }
+
+    /// Write the mark of Zig with no Rig place.
+    fn endPlaces(self: *Emitter) Error!void {
+        const none: MarkedPlace = .{};
+        try self.w.writeAll(&([1]u8{line_mark} ++ none.bytes()));
     }
 
     /// Mark where `node` stands as a site of a failure's trace: the Zig
@@ -11198,32 +11461,57 @@ pub const Emitter = struct {
     /// (`file.rig:L:C in parse`), says what that address shows as
     /// (`placeSites`).
     fn markSite(self: *Emitter, node: Sexp) Error!void {
-        const p = try self.placeOf(node);
-        try self.w.print("{c}{s}:{d}:{d}", .{ site_mark, p.path, p.line, p.col });
-        if (self.fun.name.len > 0) try self.w.print(" in {s}", .{self.fun.name});
+        if (!self.places) return;
+        const p = try self.placeAt(self.facts.node(.startOf, node));
+        try self.w.writeByte(site_mark);
+        try self.w.writeAll(p.path);
+        try self.w.writeByte(':');
+        try self.w.print("{d}:{d}", .{ p.at.line, p.at.col });
+        if (p.fun.len > 0) try self.w.writeAll(" in ");
+        try self.w.writeAll(p.fun);
         try self.w.writeByte(site_mark);
     }
 
-    /// Where `node` starts: its file, and the line and column in it, the
-    /// column counting runes from 1.
-    fn placeOf(self: *Emitter, node: Sexp) Error!struct { path: []const u8, line: usize, col: usize } {
-        const pos = self.facts.node(.startOf, node);
+    /// A Rig place: its file, the function it is in, or "", where it is in
+    /// `source`, and its line and column in the file, the column counting
+    /// runes from 1.
+    const Place = struct {
+        path: []const u8,
+        fun: []const u8,
+        pos: u32,
+        at: MarkedPlace,
+        /// How many places inside it start where it does (`enterLine`).
+        shared: u32 = 0,
+
+        /// Whether it is in function `fun`, as the emitter holds its name.
+        fn isIn(p: Place, fun: []const u8) bool {
+            return p.fun.ptr == fun.ptr and p.fun.len == fun.len;
+        }
+    };
+
+    /// The place at `pos` of `source`, in the function being emitted.
+    fn placeAt(self: *Emitter, pos: u32) Error!Place {
         const at = self.file.locate(pos);
         if (self.line_starts.items.len == 0) {
             try self.line_starts.append(self.allocator, 0);
-            for (self.source, 0..) |c, i| if (c == '\n') try self.line_starts.append(self.allocator, @intCast(i + 1));
+            var i: usize = 0;
+            while (std.mem.findScalarPos(u8, self.source, i, '\n')) |at_end| : (i = at_end + 1) try self.line_starts.append(self.allocator, @intCast(at_end + 1));
         }
         const starts = self.line_starts.items;
         const end: u32 = @intCast(@min(pos, self.source.len));
+        // The line of the last place, the next one, or one searched for.
+        var at_line = self.last_line;
+        if (at_line + 1 < starts.len and starts[at_line + 1] <= end) at_line += 1;
+        if (starts[at_line] > end or (at_line + 1 < starts.len and starts[at_line + 1] <= end)) at_line = std.sort.upperBound(u32, starts, end, orderU32) - 1;
+        self.last_line = at_line;
         // The lines of the file `pos` is in count from its start.
-        const at_line = std.sort.upperBound(u32, starts, end, orderU32) - 1;
-        const first = std.sort.upperBound(u32, starts, at.start, orderU32) - 1;
+        const first = if (at.start == 0) 0 else std.sort.upperBound(u32, starts, at.start, orderU32) - 1;
         var from: u32 = @max(starts[at_line], at.start);
         // A byte order mark at a file's start takes no column (`diag.lineCol`).
         if (from == at.start and std.mem.startsWith(u8, at.text, "\xEF\xBB\xBF") and end >= from + 3) from += 3;
-        var col: usize = 1;
+        var col: u32 = 1;
         for (self.source[@min(from, end)..end]) |c| col += @intFromBool(c & 0xC0 != 0x80);
-        return .{ .path = at.path, .line = at_line - first + 1, .col = col };
+        return .{ .path = at.path, .fun = self.fun.name, .pos = pos, .at = .{ .line = @intCast(at_line - first + 1), .col = col } };
     }
 
     const closure_prefix = "a closure in ";
@@ -12838,26 +13126,64 @@ test "placeSites takes the marks out and names the line and column after each" {
     const text = "fn f() !void {\n    \x00a.rig:2:3\x00try g();\n    \x00a.rig:3:5\x00return error.E;\n}\n";
     const placed = try placeSites(arena.allocator(), text);
     try std.testing.expectEqualStrings("fn f() !void {\n    try g();\n    return error.E;\n}\n", placed.zig);
-    try std.testing.expectEqualStrings("2:5 a.rig:2:3\n3:5 a.rig:3:5\n", placed.sites);
+    try std.testing.expectEqualStrings("2:5 a.rig:2:3\\n3:5 a.rig:3:5\\n", placed.sites);
     const two = try placeSites(arena.allocator(), "x(\x00b.rig:1:1\x00try f(), \x00b.rig:1:9\x00try g());\n");
     try std.testing.expectEqualStrings("x(try f(), try g());\n", two.zig);
-    try std.testing.expectEqualStrings("1:3 b.rig:1:1\n1:12 b.rig:1:9\n", two.sites);
+    try std.testing.expectEqualStrings("1:3 b.rig:1:1\\n1:12 b.rig:1:9\\n", two.sites);
     const plain = try placeSites(arena.allocator(), "const x = 1;\n");
     try std.testing.expectEqualStrings("const x = 1;\n", plain.zig);
     try std.testing.expectEqualStrings("", plain.sites);
     try std.testing.expectEqualStrings("", plain.lines);
 }
 
+/// A line's mark, as `Emitter.writeMark` writes it, of a place in `in`.
+inline fn markedAt(comptime line: u32, comptime col: u32, comptime in: []const u8) []const u8 {
+    const place: MarkedPlace = .{ .line = line, .col = col };
+    return comptime if (in.len == 0) &([1]u8{line_mark} ++ place.bytes()) else [1]u8{named_mark} ++ place.bytes() ++ in ++ [1]u8{named_mark};
+}
+
+test "a marked place keeps its line and column" {
+    for ([_]MarkedPlace{ .{}, .{ .line = 1, .col = 1 }, .{ .line = 127, .col = 128 }, .{ .line = 34001, .col = 16384 }, .{ .line = (1 << 28) - 1, .col = (1 << 21) - 1 } }) |p| {
+        const b = p.bytes();
+        for (b) |x| try std.testing.expect(x >= 0x80);
+        try std.testing.expectEqual(p, MarkedPlace.of(&b));
+    }
+}
+
+test "placeSites reads a text of any length" {
+    const a = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    for (0..200) |n| {
+        const pad = try arena.allocator().alloc(u8, n);
+        @memset(pad, 'x');
+        const text = try std.mem.concat(arena.allocator(), u8, &.{ pad, "\n", pad, markedAt(10, 2, "a.rig\t") ++ "y;" ++ markedAt(0, 0, ""), pad, "\n\x00a.rig:3:4\x00z" ++ markedAt(11, 2, "") ++ "w", pad });
+        const placed = try placeSites(arena.allocator(), text);
+        try std.testing.expectEqualStrings(try std.mem.concat(arena.allocator(), u8, &.{ pad, "\n", pad, "y;", pad, "\nzw", pad }), placed.zig);
+        try std.testing.expectEqualStrings("3:1 a.rig:3:4\\n", placed.sites);
+        try std.testing.expectEqualStrings(try arena.allocator().print("=a.rig\\t\\n2:{d} 10:2\\n0:{d}\\n1:2 11:2\\n", .{ n + 1, n + 3 }), placed.lines);
+    }
+}
+
+test "placeSites writes a name as a Zig string literal holds it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const text = "\x001:1\x00a();" ++ markedAt(2, 12345, "d\u{e9} \"q\\.rig\t in f") ++ "b();\n" ++ @as([1233]u8, @splat('\n')) ++ markedAt(3, 100, "") ++ "c();";
+    const placed = try placeSites(arena.allocator(), text);
+    try std.testing.expectEqualStrings("1:1 1:1\\n", placed.sites);
+    try std.testing.expectEqualStrings("=d\u{e9} \\\"q\\\\.rig\\t in f\\n1:5 2:12345\\n1234:1 3:100\\n", placed.lines);
+}
+
 test "placeSites names each line's Zig place, under its file and function" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    const text = "fn f() void \x011:1\ta.rig\t in f\x01{\n    \x012:3\ta.rig\t in f\x01g(\x00a.rig:2:5\x00try h());\n}\n\x01\x01fn k() void \x014:1\ta.rig\t in k\x01{}\n";
+    const text = "fn f() void " ++ markedAt(1, 1, "a.rig\t in f") ++ "{\n    " ++ markedAt(2, 3, "") ++ "g(\x00a.rig:2:5\x00try h());\n}\n" ++ markedAt(0, 0, "") ++ "fn k() void " ++ markedAt(4, 1, "a.rig\t in k") ++ "{}\n";
     const placed = try placeSites(arena.allocator(), text);
     try std.testing.expectEqualStrings("fn f() void {\n    g(try h());\n}\nfn k() void {}\n", placed.zig);
-    try std.testing.expectEqualStrings("2:7 a.rig:2:5\n", placed.sites);
-    try std.testing.expectEqualStrings("=a.rig\t in f\n1:13 1:1\n2:5 2:3\n4:1\n=a.rig\t in k\n4:13 4:1\n", placed.lines);
-    // Of two marks with only space between them, the second.
-    const next = try placeSites(arena.allocator(), "\x01\x01  \x013:3\tb.rig\t\x01y;\n");
-    try std.testing.expectEqualStrings("  y;\n", next.zig);
-    try std.testing.expectEqualStrings("=b.rig\t\n1:3 3:3\n", next.lines);
+    try std.testing.expectEqualStrings("2:7 a.rig:2:5\\n", placed.sites);
+    try std.testing.expectEqualStrings("=a.rig\\t in f\\n1:13 1:1\\n1:5 2:3\\n2:1\\n=\\t in k\\n0:13 4:1\\n", placed.lines);
+    // Of two marks with no code between them, the second.
+    const next = try placeSites(arena.allocator(), markedAt(0, 0, "") ++ "  );" ++ markedAt(3, 3, "b.rig\t") ++ "y;\n");
+    try std.testing.expectEqualStrings("  );y;\n", next.zig);
+    try std.testing.expectEqualStrings("=b.rig\\t\\n1:5 3:3\\n", next.lines);
 }

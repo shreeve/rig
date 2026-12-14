@@ -15574,7 +15574,11 @@ stands, build the program without those flags and run it again. On macOS
 the debug information stays in the object file the build left in Rig's
 cache, and the executable names it: with that file gone, a panic's trace
 is the one line `  (no trace: the program's debug information is gone)`,
-and building again brings it back. `RIG_ZIG_TRACE=1` adds the stack of
+and building again brings it back. A build in several units (`--units`)
+writes those files where the last one did, so an executable kept from an
+earlier build shows, for a panic's trace or a failure's, the one line
+`  (no trace: the program was built again, which replaced its debug information)`.
+`RIG_ZIG_TRACE=1` adds the stack of
 the emitted Zig after the trace, for work on Rig itself.
 
 ```rig
