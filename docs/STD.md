@@ -2711,6 +2711,7 @@ total 3
 ```stderr exit=134
 slow: 2.5 s
 main.rig:4:3: panic: lost ["a\tb"]
+  main.rig:4:3 in main
 ```
 
 ## List

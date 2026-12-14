@@ -1225,7 +1225,7 @@ test "owned closure write param reentrant", '''
   f(!c, 0)
   print(c.n)
 
-bomb "panic branch values", "panic: negative -1", prints: "2 zero é\n7 8\n3\n3 1", stderr: "panic_branch_values.rig:15:28: panic: negative -1", release: true
+bomb "panic branch values", "panic: negative -1", prints: "2 zero é\n7 8\n3\n3 1", stderr: "panic_branch_values.rig:15:28: panic: negative -1\n  panic_branch_values.rig:15:28 in sign\n  panic_branch_values.rig:33:9 in main", release: true
   # `panic` gives no value, so it stands for any: as a branch of a
   # ternary, a match arm, the right side of `??`, a `catch` handler, and a
   # destructuring fallback. The column counts runes: the `é` before the
@@ -1260,7 +1260,7 @@ bomb "panic branch values", "panic: negative -1", prints: "2 zero é\n7 8\n3\n3 
     print(q, r)
     print(sign(-1))
 
-bomb "panic statement", "panic: index 5 past 3", prints: "before 2", stderr: "panic_statement.rig:13:5: panic: index 5 past 3 [\"é\"]", release: true
+bomb "panic statement", "panic: index 5 past 3", prints: "before 2", stderr: "panic_statement.rig:13:5: panic: index 5 past 3 [\"é\"]\n  panic_statement.rig:13:5 in pick\n  panic_statement.rig:23:9 in main", release: true
   # `panic(a, b)` ends the program where it stands: what `print`
   # buffered is written out, then stderr gets `file.rig:L:C: panic: ` and
   # the line `print` would write, and the program exits 134 in every build
