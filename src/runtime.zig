@@ -4203,7 +4203,11 @@ pub const embeds_aligned = builtin.zig_backend == .stage2_llvm and (builtin.obje
 /// weak definition marks the executable as binding weak symbols, which
 /// dyld then resolves at every launch, about 9 million instructions for
 /// Trig's 238 embeds (10% of a small project's run); each unit of a split
-/// build, a debug build, holds its own copy.
+/// build, a debug build, holds its own copy. Its section there,
+/// `__TEXT,__rig_embed`, holds only embeds: in `__TEXT,__const` the
+/// assembler would reach a constant of the compiler's that follows an
+/// embed from the embed's symbol, by an offset past the 8 MB an arm64
+/// relocation's addend holds ("addend too big for relocation").
 pub fn Embed(comptime Owner: type, comptime size: usize, comptime path: []const u8) type {
     @setEvalBranchQuota(100_000);
     const macho = builtin.object_format == .macho;
@@ -4212,7 +4216,7 @@ pub fn Embed(comptime Owner: type, comptime size: usize, comptime path: []const 
     const text = comptime blk: {
         var quoted: []const u8 = "";
         for (path) |c| quoted = quoted ++ (if (c == '"' or c == '\\') "\\" ++ [1]u8{c} else [1]u8{c});
-        break :blk (if (macho) ".pushsection __TEXT,__const\n" else ".pushsection .rodata." ++ name ++ ",\"aG\",@progbits," ++ name ++ ",comdat\n") ++
+        break :blk (if (macho) ".pushsection __TEXT,__rig_embed\n" else ".pushsection .rodata." ++ name ++ ",\"aG\",@progbits," ++ name ++ ",comdat\n") ++
             ".balign 16\n" ++
             (if (macho) "" else ".hidden " ++ symbol ++ "\n.weak " ++ symbol ++ "\n") ++
             symbol ++ ":\n" ++
