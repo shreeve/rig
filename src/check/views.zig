@@ -2500,17 +2500,16 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
 }
 
 /// Whether `arg` is a place viewed to read where a view goes, with no
-/// `?` written (`View.implicit`). A held write view is kept as it is
-/// (`r = head(q)`, `q: !List[Int]`).
+/// `?` written (`View.implicit`), a held write view (`head(q)`,
+/// `q: !List[Int]`) too.
 pub fn implicitArgument(self: *Checker, arg: Sexp) bool {
     const view = self.ctx.viewOf(arg) orelse return false;
-    if (!view.implicit or hands(self, arg).kind != .place) return false;
-    return self.ctx.types.get(self.ctx.typeOf(arg) orelse return true) != .write_view;
+    return view.implicit and hands(self, arg).kind == .place;
 }
 
 /// Whether `recv`, the self of a method that reads it, is a place
-/// the call views to read with no `?` written: an owner, not a view
-/// that is copied.
+/// the call views to read with no `?` written: an owner, or a held write
+/// view of one, not a read view, which is copied.
 pub fn implicitSelf(self: *Checker, recv: Sexp) bool {
     return implicitSelfOf(self, recv, self.ctx.typeOf(recv) orelse return false);
 }
@@ -2520,7 +2519,7 @@ pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) bool {
     if (recv.isKind(.read) or recv.isKind(.write) or recv.isKind(.move)) return false;
     if (self.isPoison(ty)) return false;
     switch (self.ctx.types.get(ty)) {
-        .read_view, .write_view, .slice, .string_view, .static => return false,
+        .read_view, .slice, .string_view, .static => return false,
         else => {},
     }
     return hands(self, recv).kind == .place and StmtCheck.placeOf(self, recv).named();

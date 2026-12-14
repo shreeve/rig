@@ -275,6 +275,29 @@ test "a returned view written `?` is made of a held write view's place", "b b"
   p = P(n: String("b"))
   print(name(!p), p.n)
 
+fail "a view kept from a held write view is written `?`", "15:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "16:11: `h.keep(q)` keeps a view of `q` in what `keep` stores; write `!h.keep(?q)`", "17:7: `h.first()` keeps a view of `h` while `s` lives; write `?h.first()`", "19:15: `head(q)` keeps a view of `q` in the value it returns; write `head(?q)`", errors: 4
+  obj H
+    v: ?List[String]
+
+    sub keep(!@, w: ?List[String]) keeps w
+      @v = w
+
+    fun first(?@) -> ?String from @v
+      ?@v[0]
+
+  fun head(v: ?List[String]) -> ?String
+    ?v[0]
+
+  fun f(q: !List[String], h: !H) -> ?String
+    print(head(q))
+    r = head(q)
+    !h.keep(q)
+    s = h.first()
+    print(r, s)
+    return head(q)
+
+  print(1)
+
 test "a view of a held write view that is only used needs none", "3 2\n2"
   fun head(v: ?List[Int]) -> ?Int
     ?v[0]
