@@ -26,6 +26,12 @@ the `rig` to check with).
 
 - **`-> Never`: a function that never returns.** `fun fail(msg: ?String) -> Never` declares that no path of the body returns, fails, or reaches its end, which the checker proves ("`fail` is declared `-> Never`, but it returns here; ..."). A direct call of one, or of a method, ends its path as a `panic` does: it fits any branch's type, `n ?? fail("no n")`, `.red => fail("red")`, the moves and views on its path count for nothing where paths meet, an index tested on the way to it is proved after it, and code after it is an error. It stands where `panic` may. As a function value, a task, or a method called through an API or an actor, it is a `sub`. `Never` stands only as a function's whole result: `Never!`, `T!Never`, `Never?`, `List[Never]`, a parameter, a function type, an API's method, and an `extern fun` each get one error that says what to write ([SPEC, Functions that never return](SPEC.md#functions-that-never-return), [CORE](docs/CORE.md) sentence 3). The check for tasks that can fail and are never waited for counts only the paths that reach their scope's end. A `match` whose arms cover every value and all leave ends its path too, as an `if` and `else` that both leave did.
 
+### Fixed
+
+- **Nested fallbacks check fast.** The time to check `a ?? (b ?? (c ?? d))`, or the same with `catch`, grew two to four times with each level, so a chain of thirty did not finish. A fallback's type is now found once, and the work grows with the square of the depth.
+- **`round(minutes: k)` is taken however often its statement is checked.** An increment a name gives, `k = 7`, is checked as the program runs, and fails with `invalid`. Beside a call the compiler rewrites (`t.trim()`), in a generic call's argument, or in a fallback, it was refused as a constant.
+- **Bytes as the fallback of text are one error.** `count(text ?? ?bytes)`, where a `[]U8` goes, reported the bytes and then the whole argument, "type mismatch: expected `[]U8`, got `?String`".
+
 ## v0.7.1 (2026-12-14)
 
 The [release notes](docs/releases/v0.7.1.md) summarize it and say what to
