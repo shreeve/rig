@@ -551,3 +551,102 @@ fail "a module's constant returned bare needs its `?`", "5:10: returning a view 
 
   sub main()
     print(f().n)
+
+# ---- Beside a call that never returns, and inside nested fallbacks ----------
+
+fail "a kept view beside a call that never returns is written `?`", "14:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "15:12: a view of `q` is kept here, so it is written `?q`", "20:5: returning a view of `q` keeps it, so it is written `?q`", "26:10: `q.trim()` keeps a view of `q` in the value it returns; write `?q.trim()`", errors: 4, whole: true
+  obj H
+    v: ?String
+
+  fun fail(m: ?String) -> Never
+    panic("stopped ", m)
+
+  fun head(t: ?String) -> ?String
+    t
+
+  fun size(t: ?String) -> Int
+    t.len
+
+  sub f(q: !String, c: Bool)
+    r = head(q) if c else fail(q)
+    h = H(v: q if c else fail("no"))
+    print(r, h.v, size(q) if c else fail(q))
+
+  fun g(q: !String, c: Bool) -> ?String
+    if c
+      q
+    else
+      fail(q[..])
+
+  fun k(q: !String, n: Int) -> ?String
+    match n
+      0 => q.trim()
+      _ => fail(q)
+
+  sub main()
+    s = String("abc")
+    f(!s, true)
+    print(g(!s, true), k(!s, 0))
+
+fail "a kept view in each of nested fallbacks is written `?`", "14:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "14:24: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "15:24: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", "15:39: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", errors: 4, whole: true
+  error Bad
+    no
+
+  fun fail(m: ?String) -> Never
+    panic("stopped ", m)
+
+  fun head(t: ?String) -> (?String)?
+    t
+
+  fun find(t: ?String) -> (?String)!
+    t if t.len > 0 else return Bad.no
+
+  sub f(q: !String)
+    r = head(q) ?? (head(q) ?? fail(q))
+    t = find(?q) catch (find(q) catch (find(q) catch fail(q)))
+    print(r, t)
+
+  sub main()
+    s = String("abc")
+    f(!s)
+
+test "kept views beside a call that never returns, each written `?`", "abc abc\nabc\nx", whole: true
+  fun fail(m: ?String) -> Never
+    panic("stopped ", m)
+
+  fun head(t: ?String) -> (?String)?
+    t
+
+  fun g(q: !String, c: Bool) -> ?String
+    if c
+      ?q
+    else
+      fail(q)
+
+  sub f(q: !String)
+    r = head(?q) ?? (head(?q) ?? fail(q))
+    t = head(?q) ?? fail(q)
+    print(r, t)
+
+  sub main()
+    s = String("abc")
+    f(!s)
+    print(g(!s, true))
+    a: List[String] = List()
+    !a.push(String("x"))
+    r = ?a[..].find(|s| s.len > 9) ?? (?a[..].find(|s| s.len > 0) ?? fail("no"))
+    print(r)
+
+fail "a kept view inside a nested fallback holds its owner", "11:4: cannot change `s` while a read view of it is still in use", errors: 1, whole: true
+  fun fail(m: ?String) -> Never
+    panic("stopped ", m)
+
+  fun head(t: ?String) -> (?String)?
+    t
+
+  sub main()
+    s = String("abc")
+    e = String("e")
+    r = head(?e) ?? (head(?s) ?? fail(s))
+    !s.clear()
+    print(r)

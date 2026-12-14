@@ -486,3 +486,140 @@ sub f(q: !String)
 sub main()
   s = String(" a ")
   f(!s)
+=== a slice matched beside an arm that never returns
+fun fail(m: ?String) -> Never
+  panic("stopped ", m)
+
+fun size(t: ?String) -> Int
+  t.len
+
+sub main()
+  s = String("abc")
+  n = match¿s[1..]
+    "x" => fail(¿s[1..])
+    v => v.len
+  !s.clear()
+  print(n, s.len)
+=== a slice matched, changed in the arm beside one that never returns ! 9: cannot change `s` while a read view of it is still in use
+fun fail(m: ?String) -> Never
+  panic("stopped ", m)
+
+sub main()
+  s = String("abc")
+  match¿s[1..]
+    "x" => fail("x")
+    v =>
+      !s.clear()
+      print(v)
+=== a slice matched and returned past an arm that never returns ! 6: cannot return a view of `s`, which belongs to this function
+fun fail(m: ?String) -> Never
+  panic("stopped ", m)
+
+fun f() -> ?String
+  s = String("abc")
+  match¿s[1..]
+    "x" => fail("x")
+    v => v
+
+sub main()
+  print(f())
+=== a slice of a parameter, returned past a call that never returns ! 6: cannot return a view of `s`, which belongs to this function
+fun fail(m: ?String) -> Never
+  panic("stopped ", m)
+
+fun f(s: String, o: Int?) -> ?String
+  n = o ?? fail("none")
+  match¿s[n..]
+    "x" => fail(¿s[n..])
+    v => v
+
+sub main()
+  print(f(String("abc"), 1))
+=== a slice in a fallback that never returns
+fun fail(m: ?String) -> Never
+  panic("stopped ", m)
+
+sub main()
+  s = String("abc")
+  o: Int? = 4
+  n = o ?? fail(¿s[1..])
+  print(n,¿s[1..] == "bc")
+  !s.clear()
+=== arguments inside nested fallbacks
+fun fail(m: ?String) -> Never
+  panic("stopped ", m)
+
+fun look(t: ?String) -> Int?
+  return none if t.len > 5
+  t.len
+
+sub main()
+  s = String("abcdef")
+  p = s.len
+  n = look(¿s) ?? (look(¿s[..]) ?? (look(¿s[1..]) ?? fail(¿s)))
+  m = look(¿s) ?? look(¿s[1..]) ?? p
+  !s.clear()
+  print(n, m)
+=== an argument inside a nested fallback, and a change beside it ! 11: cannot change `s` while a read view of it is still in use
+fun look(t: ?String, k: Int) -> Int?
+  return none if t.len > 5
+  t.len + k
+
+fun w(s: !String) -> Int
+  !s.clear()
+  1
+
+sub main()
+  s = String("abcdef")
+  n = look(¿s, 0) ?? (look(¿s[1..], w(!s)) ?? 7)
+  print(n)
+=== a slice compared inside nested `catch`es, and a change beside it ! 14: cannot change `s` while a read view of it is still in use
+error Bad
+  no
+
+fun look(t: ?String) -> Int!
+  return Bad.no if t.len > 5
+  t.len
+
+fun w(s: !String) -> ?String
+  !s.clear()
+  "bc"
+
+sub main()
+  s = String("abcdef")
+  n = look(¿s) catch (look(¿s[1..]) catch (1 if¿s[1..] == w(!s) else 2))
+  print(n)
+=== chains inside nested fallbacks
+fun look(n: Int) -> Int?
+  return none if n > 5
+  n
+
+sub main()
+  xs = [8, 9]
+  n = look(7) ?? (look(8) ?? (¿xs[1..]).map(|x| x + 1).sum())
+  m = look(7) ?? (¿xs).reverse().filter(|x| x > 1).count()
+  print(n, m)
+=== slices inside nested fallbacks in closures
+fun look(n: Int) -> Int?
+  return none if n > 5
+  n
+
+sub main()
+  s = String("abc")
+  f = |?s, k: Int| look(k) ?? (look(k + 1) ?? (¿s[1..]).len)
+  print(f(9))
+  n = [1, 9].map(|k| look(k) ?? (look(k + 1) ?? (1 if¿s[1..] == "bc" else 2))).sum()
+  !s.clear()
+  print(n)
+=== a loop and a comparison beside a call that never returns
+fun fail(m: ?String) -> Never
+  panic("stopped ", m)
+
+sub main()
+  s = String("a b")
+  for w in (¿s).split(" ")
+    print(w) if w.len > 0 else fail(¿w)
+  if (¿s[1..]) == " b"
+    print("yes")
+  else
+    fail(¿s)
