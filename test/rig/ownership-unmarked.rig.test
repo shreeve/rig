@@ -354,7 +354,11 @@ test "a slice read where it stands is a view of what it slices", "bc\n2 2\n2\ntr
   !xs.clear()
   print(s.len + xs.len)
 
-fail "a slice a `match` matches is held through its arms", "5:5: cannot change `s` while a read view of it is still in use", "9:3: cannot change `xs` while a read view of it is still in use", errors: 2
+fail "a slice a `match` matches is held through its arms", "9:5: cannot change `s` while a read view of it is still in use", "13:3: cannot change `xs` while a read view of it is still in use", errors: 2
+  # The reference checker (test/oracle) reads a bare slice as a view too.
+  #
+  # oracle: main reject C4
+
   s = String("abc")
   match s[1..]
     "x" => pass
@@ -366,7 +370,9 @@ fail "a slice a `match` matches is held through its arms", "5:5: cannot change `
     !xs.clear()
     print(a, r[0])
 
-fail "a slice a `match` matches is not returned with its owner", "3:9: cannot return a view of `s`, which belongs to this function", errors: 1
+fail "a slice a `match` matches is not returned with its owner", "5:9: cannot return a view of `s`, which belongs to this function", errors: 1
+  # oracle: f reject C5
+
   fun f() -> ?String
     s = String("abc")
     match s[1..]
@@ -375,7 +381,9 @@ fail "a slice a `match` matches is not returned with its owner", "3:9: cannot re
 
   print(f())
 
-fail "a slice compared is held until both sides are read", "7:20: cannot change `s` while a read view of it is still in use", errors: 1
+fail "a slice compared is held until both sides are read", "9:20: cannot change `s` while a read view of it is still in use", errors: 1
+  # oracle: main reject C4
+
   fun w(s: !String) -> Static
     !s.clear()
     "bc"
