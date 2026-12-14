@@ -1882,9 +1882,12 @@ is that view too (`viewedSlice`). The ownership checker walks an implicit
 view with no rows as `?e` (`walkImplicitView`), so the slice is walked
 exactly as `?xs[a..b]` is, and emit writes it as it writes
 `?xs[a..b]`: the slice. It asks for one wherever it walks an expression
-(`bareView`), not at each construct that may read one, and a self-checking
-build stops at an implicit view recorded in code it walked and never
-walked as a view (`expectViewsWalked`). Where the parameter takes a write
+(`bareView`), not at each construct that may read one. A bit per node and
+leaf (`SemContext.bare_views`), set as a view is recorded and never
+cleared, answers no for nearly every expression before any table is read.
+A self-checking build stops at a view that bit leaves out, and at an
+implicit view recorded in code it walked and never walked as a view
+(`expectViewsWalked`). Where the parameter takes a write
 view or a value of its own, the argument is rejected with what to write
 (`sliceArgRejected`); a slice anywhere else is written with its view.
 
