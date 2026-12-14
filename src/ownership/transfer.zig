@@ -4178,9 +4178,9 @@ pub const LoopSpec = struct {
     /// held, which its elements carry.
     moved: []const Loan = &.{},
     /// A source made in the header and walked in place (a call's
-    /// view): the loans its value carries, which the loop holds for
-    /// its whole run, as it holds a place's loan, while the header's
-    /// own loans end with it (Core §3).
+    /// view), or a view held in a place: the loans its value carries,
+    /// which the loop holds for its whole run, as it holds a place's
+    /// loan, while the header's own loans end with it (Core §3).
     held: []const Loan = &.{},
     source_loan: LoanKind = .read,
     source_pos: u32 = 0,
@@ -4318,10 +4318,13 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
         // A read view held in a binding or a part of a value (`all`,
         // `s.names`, a `?List[T]` or a `[]T`) is read as any view is, and its
         // elements view what it views, not the place holding it: the
-        // loop walks the view it read, as `?all[0]` does.
+        // loop walks the view it read, as `?all[0]` does, and holds what
+        // that views until it ends.
         const held_view = if (resolvePlace(self, source) != null) mode != .write and types.readsView(self, types.exprType(self, source)) else false;
         if (held_view) {
             spec.moved = value.loans;
+            spec.held = value.loans;
+            spec.source_pos = notes.startOf(self, source);
             // Its elements are slot views, as `for x in ?p`'s are.
             spec.resource_list = sema.forViewsSlot(self.sema, node);
         }
