@@ -1440,3 +1440,78 @@ test "a source of the most bytes a module holds is read, and one byte more is no
 test "moduleName strips the directory and .rig" {
     try std.testing.expectEqualStrings("baz", moduleName("/foo/bar/baz.rig"));
 }
+
+test "a field std adds to a member of an open error set has a default" {
+    // A program builds a member of an open set by naming its fields
+    // (SPEC, "Errors"), so a field std adds later must have a default, or
+    // that program stops building. These are the fields without one that
+    // std's open sets held at 0.7.0, by module, set, and member; any other
+    // field of an open set's member has a default. (A member std adds
+    // later is new to every program: its own fields may join this list.)
+    const before = [_][]const u8{
+        "file.Error.not_found.path",      "file.Error.already_exists.path", "file.Error.denied.path",
+        "file.Error.not_permitted.path",  "file.Error.read_only.path",      "file.Error.not_directory.path",
+        "file.Error.is_directory.path",   "file.Error.not_empty.path",      "file.Error.link_loop.path",
+        "file.Error.name_too_long.path",  "file.Error.busy.path",           "file.Error.cross_device.path",
+        "file.Error.no_space.path",       "file.Error.invalid.path",        "file.Error.bad_descriptor.path",
+        "file.Error.broken_pipe.path",    "file.Error.io.path",             "file.Error.failed.path",
+        "net.Error.invalid.address",      "net.Error.in_use.address",       "net.Error.refused.address",
+        "net.Error.reset.address",        "net.Error.closed.address",       "net.Error.failed.address",
+        "json.Error.empty.at",            "json.Error.empty.line",          "json.Error.empty.column",
+        "json.Error.unexpected.at",       "json.Error.unexpected.line",     "json.Error.unexpected.column",
+        "json.Error.eof.at",              "json.Error.eof.line",            "json.Error.eof.column",
+        "json.Error.number.at",           "json.Error.number.line",         "json.Error.number.column",
+        "json.Error.range.at",            "json.Error.range.line",          "json.Error.range.column",
+        "json.Error.escape.at",           "json.Error.escape.line",         "json.Error.escape.column",
+        "json.Error.surrogate.at",        "json.Error.surrogate.line",      "json.Error.surrogate.column",
+        "json.Error.control.at",          "json.Error.control.line",        "json.Error.control.column",
+        "json.Error.utf8.at",             "json.Error.utf8.line",           "json.Error.utf8.column",
+        "json.Error.trailing.at",         "json.Error.trailing.line",       "json.Error.trailing.column",
+        "json.Error.depth.at",            "json.Error.depth.line",          "json.Error.depth.column",
+        "json.Error.too_large.at",        "json.Error.too_large.line",      "json.Error.too_large.column",
+    };
+    const a = std.testing.allocator;
+    var p = parser.Parser.init(a, "");
+    defer p.deinit();
+    var seen: [before.len]bool = @splat(false);
+    var open_sets: usize = 0;
+    for (std_lib.files) |entry| {
+        const path, const source = entry;
+        if (!std.mem.endsWith(u8, path, ".rig")) continue;
+        // A module's name as a program uses it: a directory module's,
+        // for a file in its directory.
+        const module = std.fs.path.basename(std.fs.path.dirname(path) orelse path[0 .. path.len - ".rig".len]);
+        p.reset(source);
+        p.prelude = std.mem.eql(u8, path, rig.builtin_module_name ++ ".rig");
+        const tree = try p.parseProgram();
+        for (ir.Module.decls(tree)) |d0| {
+            const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
+            if (!d.isKind(.errors) or ir.Errors.open(d) == .nil) continue;
+            open_sets += 1;
+            const set = rig.leafText(source, ir.Errors.name(d).src);
+            for (ir.Errors.members(d)) |m| {
+                if (!m.isKind(.variant)) continue;
+                const member = rig.leafText(source, ir.Variant.name(m).src);
+                for (ir.Variant.params(m).items()) |f| {
+                    if (f.isKind(.default)) continue;
+                    const field = rig.leafText(source, ir.get(f, .name).src);
+                    const name = try std.fmt.allocPrint(a, "{s}.{s}.{s}.{s}", .{ module, set, member, field });
+                    defer a.free(name);
+                    const i = for (before, 0..) |b, i| {
+                        if (std.mem.eql(u8, b, name)) break i;
+                    } else {
+                        std.debug.print("field `{s}` of std's open set has no default: give it one, so a program that builds the member by name keeps building\n", .{name});
+                        return error.TestUnexpectedResult;
+                    };
+                    seen[i] = true;
+                }
+            }
+        }
+    }
+    try std.testing.expect(open_sets >= 7);
+    // A field of the list that has gone, or has a default now, leaves it.
+    for (before, seen) |b, s| if (!s) {
+        std.debug.print("`{s}` is no field without a default of std's open sets: take it off the list\n", .{b});
+        return error.TestUnexpectedResult;
+    };
+}
