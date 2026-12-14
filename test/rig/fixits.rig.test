@@ -1502,3 +1502,29 @@ fix "error.moves", "a = +e", prints: "json.Error.eof(at: 1, line: 1, column: 2) 
     a = e
     print(a, e)
     json.Doc()
+
+# 0.7.2: a function declared `-> Never` never returns, so what follows a
+# call of one in its block never ran: the fix deletes it, and keeps a
+# comment on the call's line.
+fix "never.after", "os.exit(2)  # the status", resolved: false, prints: "1"
+  fun pick(n: Int) -> Int
+    if n > 0
+      n
+    else
+      os.exit(2)  # the status
+      print("never")
+      0
+
+  print(pick(1))
+
+fix "never.set", "fun one() -> Int", resolved: false, prints: "1"
+  fun one() -> Int!Never
+    1
+
+  print(one())
+
+fix "never.fails", "sub serve()!", prints: "served"
+  fun serve() -> Never!
+    print("served")
+
+  serve() catch pass

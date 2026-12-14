@@ -344,7 +344,9 @@ pub fn loopsForever(source: []const u8, s: Sexp) bool {
     return sema.isLoop(source, s) and !sema.breaksOut(source, s, false);
 }
 
-/// `return`, `break`, `continue`, or `panic`: a fallback that leaves.
+/// `return`, `break`, `continue`, or `panic`: a fallback that leaves,
+/// as the parse alone tells (`SemContext.leaves` knows calls that never
+/// return too, once they are typed).
 pub fn isJumpNode(e: Sexp) bool {
     return rig.leaves(e);
 }

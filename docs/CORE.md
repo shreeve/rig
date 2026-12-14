@@ -343,9 +343,22 @@ still holds ([§5](#5-containers-and-fields-hold-values)). *(built)*
 A value no name holds is dropped where its
 statement ends ([§3](#3-temporaries)). *(built)*
 
-`os.exit(code)` ([std.os](STD.md#stdos)) ends the process at once:
-no later drop point or `defer` is reached, and what is still owned goes
-back to the operating system with the process. *(built)*
+**A call that never returns.** `panic`, and a call of a function declared
+`-> Never`, as `os.exit` ([std.os](STD.md#stdos)) is, never come back. No
+later drop point or `defer` of the scopes around the call is reached: what
+they own goes back to the operating system with the process or, where
+`task.isolate` or an actor stops a panic, is never dropped. `Never` stands
+only as a function's whole result, and no path of its body returns, fails,
+or reaches the end. *(built)*
+
+**Where paths meet, only the paths that get there count.** A name is moved
+if any of them moved it, and a place is limited by the views any of them
+made. A path that ends in `return`, `break`, `continue`, a failure, `panic`,
+or a call that never returns does not reach the code after it, so it adds no
+move and no view there; what a `break` or `continue` did counts where it
+goes. A value whose drop uses its views, as a task's handle does, keeps them
+in use to the end of such a path, though the drop never comes: the task is
+still running. *(built)*
 
 **4. `?x` makes a read view of the place `x`, and `!x` a write view,
 whichever the context expects** ([§4](#4-one-view-table)). Nothing
@@ -1443,8 +1456,8 @@ their last use there: `w = pick(!v) ?? !v` works, and a view of the same
 place that another part of the statement holds stays in use. When `b` is
 a `T`, the type the view sees, `v` is copied out to match it, as above:
 `m.get(k) ?? 0` is an `Int`, and `m` stays free to change. A fallback
-that is a view or a jump leaves the view, and so does `none` where an
-optional view is expected. When the viewed type does not copy, a `T`
+that is a view, a jump, or a call that never returns leaves the view, and
+so does `none` where an optional view is expected. When the viewed type does not copy, a `T`
 fallback is rejected: make the fallback a view and clone the result, as in
 `+(m.get(k) ?? ?String("none"))`. *(built)*
 
@@ -2583,7 +2596,8 @@ no pass decides them again by looking at syntax.
   a loan; cloneable; how a read view is represented (a copy, or a
   pointer). *(built)*
 - **Per expression, one classification** of what it hands over: a
-  place, a made value, a sigil's view, branches, or a jump; and of what the
+  place, a made value, a sigil's view, branches, or a jump (a call that
+  never returns is one here); and of what the
   loans its value carries name: a place, a value made in its statement,
   both, or neither, composed from its parts (a name names a place, a
   path what its root names, a sigil's view where its operand lives, a call what

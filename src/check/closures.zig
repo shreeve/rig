@@ -172,7 +172,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
 
     var sites: std.ArrayList(Checker.ReturnSite) = .empty;
     defer sites.deinit(self.ctx.allocator);
-    self.body = .{ .ret = self.t().unknown_id, .is_sub = false, .fail_to = if (fails) .caller else .closure, .returns = &sites, .in_closure = true };
+    self.body = .{ .ret = self.t().unknown_id, .is_sub = false, .fail_to = if (fails) .caller else .closure, .returns = &sites, .in_closure = true, .root = body };
     var ret = self.t().void_id;
     var ends_in_return = false;
     if (body.isKind(.block)) {
@@ -182,7 +182,6 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
         if (stmts.len > 0) {
             for (stmts[0 .. stmts.len - 1]) |*s| try self.checkRewritten(s, StmtCheck.checkStmt, .{});
             const last = &stmts[stmts.len - 1];
-            ends_in_return = last.isKind(.@"return") or last.isKind(.panic);
             // A closure ending in a statement, or an `if` without
             // `else`, returns nothing.
             const no_value = FlowCheck.yieldsNoValue(self, last.*) or CompatCheck.ifWithoutValue(last.*);
@@ -198,6 +197,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
                 if (self.ctx.diagnostics.items.len == mark) try ViewCheck.keptViews(self, last.*, .returned);
                 break :blk ty;
             };
+            ends_in_return = last.isKind(.@"return") or last.isKind(.panic) or self.ctx.neverReturns(last.*);
         }
     } else {
         try ViewCheck.recordUse(self, body, .take);

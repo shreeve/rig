@@ -94,7 +94,6 @@ pub fn checkModule(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) Error!vo
         .tree = tree,
     };
     defer c.deinit();
-    try NeverCheck.placePanics(&c, tree, .value);
     for (ctx.const_order.items) |*decl| try c.checkRewritten(decl, Checker.checkDecl, .{});
     // A compile-time function was checked before the constants that call
     // it (`resolve.ensureCtFun`, `checkCtFun`).
@@ -115,7 +114,6 @@ pub fn checkCtFun(ctx: *SemContext, decl: Sexp) Error!void {
         .in_ct_fun = true,
     };
     defer c.deinit();
-    try NeverCheck.placePanics(&c, decl, .value);
     try c.checkRewritten(&decl, Checker.checkDecl, .{});
     try ViewCheck.checkViewBases(&c, decl, decl, false, true);
 }
@@ -474,9 +472,10 @@ pub const Checker = struct {
     /// and that construct (`sema.eachJumpTo`), recorded as the construct
     /// is entered (`enterFrame`).
     jump_targets: std.AutoHashMapUnmanaged(parser.NodeId, Sexp) = .empty,
-    /// Where each `panic` of a body stands (`placePanics`); one absent
-    /// stands where a value is needed.
-    panic_places: std.AutoHashMapUnmanaged(parser.NodeId, NeverCheck.PanicPlace) = .empty,
+    /// Where each `panic` and call of a body stands, of the bodies
+    /// `NeverCheck.placeOf` has walked; one absent stands where a value is
+    /// needed.
+    places: std.AutoHashMapUnmanaged(parser.NodeId, NeverCheck.Place) = .empty,
     /// The types inference found for arguments (`argType`).
     arg_types: std.AutoHashMapUnmanaged(parser.NodeId, TypeId) = .empty,
     /// The arguments `arg_types` holds, in the order it took them while a
@@ -544,6 +543,10 @@ pub const Checker = struct {
         /// return type is inferred.
         ret: TypeId,
         is_sub: bool = true,
+        /// The body, where one is being checked (`NeverCheck.placeOf`).
+        root: Sexp = .nil,
+        /// The body of a function declared `-> Never`.
+        never: bool = false,
         /// Where a `!` in the code being checked sends its failure.
         fail_to: FailTarget = .module,
         /// The `return`s of the closure whose return type is inferred.
@@ -840,7 +843,7 @@ pub const Checker = struct {
         self.literal_results.deinit(a);
         self.result_hints.deinit(a);
         self.jump_targets.deinit(a);
-        self.panic_places.deinit(a);
+        self.places.deinit(a);
         self.else_conds.deinit(a);
     }
 
@@ -1537,10 +1540,11 @@ pub const Checker = struct {
         } else false;
         // `main` lowers to a fallible Zig `main`.
         const fallible = is_main or rig.subFails(node) or rig.returnType(node).isKind(.error_union);
-        if (node.isKind(.fun) and !is_main) try self.checkFunReturns(node, ret);
+        const never = self.ctx.declaredNever(name.src.pos);
+        if (node.isKind(.fun) and !is_main and !never) try self.checkFunReturns(node, ret);
         // A Zig-backed declaration's body is its Zig function.
         if (ir.get(node, .body) == .nil) return;
-        try self.checkBody(ir.get(node, .body), .{ .ret = ret, .is_sub = is_sub, .fail_to = if (fallible) .caller else .{ .infallible = name }, .name = name });
+        try self.checkBody(ir.get(node, .body), .{ .ret = ret, .is_sub = is_sub, .fail_to = if (fallible) .caller else .{ .infallible = name }, .name = name, .never = never });
     }
 
     // -------------------------------------------------------------------------
@@ -2348,6 +2352,7 @@ pub const Checker = struct {
         const saved = self.body;
         defer self.body = saved;
         self.body = context;
+        self.body.root = body;
         const ret = context.ret;
         const wants_value = !context.is_sub and ret != self.t().void_id;
         if (!body.isKind(.block)) {

@@ -74,7 +74,7 @@ extern zig "os.zig"
   # is flushed first; then the process ends at once, and nothing else
   # runs: no drop, `defer`, `errdefer`, or leak check, and the program's
   # other tasks end with it, wherever they are.
-  pub sub exit(code: Int)
+  pub fun exit(code: Int) -> Never
 
   # Write out everything every file system holds for its devices:
   # sync(2). It can take seconds, so it runs on the blocking pool, and

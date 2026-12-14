@@ -87,7 +87,7 @@ const Pass = struct {
         const h = s.kind() orelse return false;
         return switch (h) {
             .panic => true,
-            .call => self.callNever(module, s),
+            .call => self.ctx(module).neverReturns(s) or self.callNever(module, s),
             .block => for (ir.Block.stmts(s)) |st| {
                 if (self.diverges(module, st)) break true;
             } else false,
@@ -123,7 +123,8 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph) !void {
             };
             if (f.returns != c.types.void_id) continue;
             try pass.by_pos.put(a, .{ .module = m.id, .at = o.pos }, @intCast(pass.fns.items.len));
-            try pass.fns.append(a, .{ .module = i, .body = body, .pos = o.pos });
+            // One declared `-> Never` is proved by its check.
+            try pass.fns.append(a, .{ .module = i, .body = body, .pos = o.pos, .never = c.declaredNever(o.pos) });
         }
     }
     // The least fixed point: each round marks what the marks so far

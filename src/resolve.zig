@@ -2407,6 +2407,9 @@ pub const TypeResolver = struct {
     /// gives it the built-in bounds of that argument's parameter
     /// (`implyBounds`).
     implying: []const SymbolId = &.{},
+    /// Within an `extern zig` block of std, whose functions may be
+    /// declared `-> Never`.
+    in_zig_extern: bool = false,
     /// The method whose body the types are spelled in, when one a call
     /// reaches (`Checker.bodyRef`): a generic instance spelled there is
     /// made where the method is reached (`SemContext.addUse`).
@@ -2466,6 +2469,8 @@ pub const TypeResolver = struct {
             },
             .extern_fun, .extern_sub => try self.resolveExternFun(sexp),
             .zig_extern => for (ir.ZigExtern.decls(sexp)) |d| {
+                self.in_zig_extern = self.ctx.is_std;
+                defer self.in_zig_extern = false;
                 try self.resolveDecl(d);
                 const decl = if (d.isKind(.@"pub")) ir.Pub.decl(d) else d;
                 if (!decl.isKind(.zig_const)) try self.checkZigBacked(decl);
@@ -2539,6 +2544,10 @@ pub const TypeResolver = struct {
             if (try self.checkDuplicateMember(&names, mname, name.src.pos, owner)) continue;
             const fn_ty = try self.resolveFunction(m, sema.symbol_invalid);
             const params = ir.get(m, .params);
+            if (of == .api and self.ctx.declaredNever(name.src.pos)) {
+                try self.ctx.errAt(rig.returnType(m), "a call through an API may return, so an API asks for a `sub`: write `sub {s}(...)`, which a type's own method declared `-> Never` gives", .{mname});
+                continue;
+            }
             const self_mode: SelfMode = if (params.items().len > 0 and self.isSelfParam(params.items()[0])) self.classifySelf(fn_ty) else .none;
             if (self_mode == .none) {
                 try self.ctx.err(name.src.pos, "`{s}.{s}` takes no self: an API's method takes self first, `fun {s}(?@)`", .{ owner, mname, mname });
@@ -2776,12 +2785,14 @@ pub const TypeResolver = struct {
         defer self.implying = saved_implying;
         self.implying = ct_syms.items;
         const returns = rig.returnType(node);
+        const never = self.namesNever(returns);
+        if (never) try self.ctx.never_fns.put(self.ctx.allocator, name.src.pos, {});
         const fail_set = if (rig.subFails(node)) try self.resolveFailSet(rig.failSet(ir.Sub.fails(node))) else self.ctx.types.any_error_id;
         const return_ty = if (fail_set == self.ctx.types.invalid_id)
             self.ctx.types.invalid_id
         else if (rig.subFails(node))
             try self.ctx.intern(.{ .fallible = .{ .ok = self.ctx.types.void_id, .set = fail_set } })
-        else if (returns == .nil) self.ctx.types.void_id else try self.resolveReturnType(returns);
+        else if (returns == .nil or never) self.ctx.types.void_id else if (try self.failsAsNever(name, returns)) self.ctx.types.invalid_id else try self.resolveReturnType(returns);
         var param_types: std.ArrayList(TypeId) = .empty;
         defer param_types.deinit(self.ctx.allocator);
         for (params.items()) |p| {
@@ -2797,7 +2808,7 @@ pub const TypeResolver = struct {
         const fn_ty = try self.ctx.intern(.{ .function = .{
             .params = try self.ctx.dupeIds(param_types.items),
             .returns = return_ty,
-            .is_sub = is_sub,
+            .is_sub = is_sub or never,
             .ct_params = try self.ctx.dupeIds(ct_types.items),
             .ct_syms = try self.ctx.refs(ct_syms.items),
         } });
@@ -2813,6 +2824,26 @@ pub const TypeResolver = struct {
             }
         }
         return fn_ty;
+    }
+
+    /// Whether type node `node` is the name `Never`.
+    fn namesNever(self: *const TypeResolver, node: Sexp) bool {
+        return node == .src and std.mem.eql(u8, identAt(self.ctx.source, node) orelse return false, never_name);
+    }
+
+    /// `fun serve() -> Never!`: a function that can fail does return.
+    /// Reported, naming the fallible `sub` it is; false for any other
+    /// result.
+    fn failsAsNever(self: *TypeResolver, name: Sexp, returns: Sexp) Error!bool {
+        if (!returns.isKind(.error_union) or !self.namesNever(ir.ErrorUnion.type(returns))) return false;
+        // The header as written: its name to the `->`.
+        const src = self.ctx.source;
+        const at = self.ctx.span(returns);
+        const header = src[name.src.pos..at.start];
+        const arrow = std.mem.lastIndexOf(u8, header, "->") orelse header.len;
+        const set = ir.ErrorUnion.set(returns);
+        try self.ctx.errAtFix(returns, comptime fixits.byId("never.fails"), "a function that can fail does return, with its error, so it is not `Never`; write `sub {s}!{s}`", .{ std.mem.trim(u8, header[0..arrow], " \t\r\n"), if (set == .nil) "" else try self.sourceText(set) });
+        return true;
     }
 
     /// A set parameter written in a signature as a value's type: a value
@@ -3096,6 +3127,13 @@ pub const TypeResolver = struct {
             try self.ctx.errAt(node, "several results are fallible, `(A, B)!`, or optional, `(A, B)?`, not both", .{});
             return self.ctx.types.invalid_id;
         }
+        if (node.isKind(.error_union) and self.namesNever(ir.ErrorUnion.set(node))) {
+            const shown = try self.sourceText(ir.ErrorUnion.type(node));
+            const sp = self.ctx.span(node);
+            const edit: diag.Edit = .{ .start = sp.start, .end = sp.end, .text = shown };
+            try self.ctx.errAtEdits(node, comptime fixits.byId("never.set"), &.{edit}, "`Never` is not an error set: a function that cannot fail returns `{s}`; write `-> {s}`", .{ shown, shown });
+            return self.ctx.types.invalid_id;
+        }
         if (node.isKind(.error_union)) {
             const inner = try self.resolveType(ir.ErrorUnion.type(node));
             if (sema.isErrorValue(self.ctx, inner)) {
@@ -3339,9 +3377,14 @@ pub const TypeResolver = struct {
         const name = ir.get(node, .name);
         const params = ir.get(node, .params);
         const returns: Sexp = if (is_sub) .nil else ir.ExternFun.returns(node);
-        const return_ty = if (returns == .nil) self.ctx.types.void_id else try self.resolveReturnType(returns);
+        // Std's own Zig, as `os.exit` is, may be trusted never to return;
+        // a C function may not (docs/SPEC.md, "Functions that never
+        // return").
+        const never = self.in_zig_extern and self.namesNever(returns);
+        if (never) try self.ctx.never_fns.put(self.ctx.allocator, name.src.pos, {});
+        const return_ty = if (returns == .nil or never) self.ctx.types.void_id else try self.resolveReturnType(returns);
         // As for `fun`: an `extern fun` returns a value.
-        if (!is_sub and (returns == .nil or return_ty == self.ctx.types.void_id)) {
+        if (!is_sub and !never and (returns == .nil or return_ty == self.ctx.types.void_id)) {
             try self.ctx.errAt(if (returns == .nil) name else returns, "an `extern fun` returns a value; declare `-> T`, or make `{s}` an `extern sub`", .{identAt(self.ctx.source, name) orelse "it"});
         }
         var ps: std.ArrayList(TypeId) = .empty;
@@ -3353,7 +3396,7 @@ pub const TypeResolver = struct {
         const fn_ty = try self.ctx.intern(.{ .function = .{
             .params = try self.ctx.dupeIds(ps.items),
             .returns = return_ty,
-            .is_sub = is_sub,
+            .is_sub = is_sub or never,
         } });
         const id = self.ctx.symbolOf(name) orelse return;
         self.ctx.symbols.items[id].ty = fn_ty;
@@ -4548,6 +4591,10 @@ pub const TypeResolver = struct {
                 const name = identAt(self.ctx.source, sexp).?;
                 // The keyword `error` is the type of an error of any set.
                 if (std.mem.eql(u8, name, "error")) return t.any_error_id;
+                if (std.mem.eql(u8, name, never_name)) {
+                    try self.ctx.errAt(sexp, "`Never` stands only as a function's whole result, `-> Never`: no value has that type", .{});
+                    return t.invalid_id;
+                }
                 if (primitiveTypeId(self.ctx, name)) |id| return id;
                 if (sizedTypeId(self.ctx, name)) |id| return try id;
                 if (!self.nominal.isEmpty()) {
@@ -5574,8 +5621,12 @@ fn isNominalBuiltinName(name: []const u8) bool {
 }
 
 pub fn isBuiltinTypeName(ctx: *const SemContext, name: []const u8) bool {
-    return primitiveTypeId(ctx, name) != null or sizedTypeBits(name) != null or std.mem.eql(u8, name, "error");
+    return primitiveTypeId(ctx, name) != null or sizedTypeBits(name) != null or std.mem.eql(u8, name, "error") or std.mem.eql(u8, name, never_name);
 }
+
+/// What a function that never returns declares as its whole result, and
+/// nothing else names (`TypeResolver.namesNever`).
+const never_name = "Never";
 
 /// Whether `name` spells a numeric type: `Int`, `Float`, or a sized one.
 /// Called like a function, such a name converts a number to that type.
@@ -6094,7 +6145,7 @@ fn registerPrelude(ctx: *SemContext, module_scope: ScopeId) Error!void {
 /// take: a primitive or sized number, `Self`, a built-in generic or enum,
 /// or a type of the prelude (`registerPrelude`).
 fn isBuiltinName(ctx: *const SemContext, name: []const u8) bool {
-    if (primitiveTypeId(ctx, name) != null or isNumericTypeName(name) or std.mem.eql(u8, name, "Self")) return true;
+    if (primitiveTypeId(ctx, name) != null or isNumericTypeName(name) or std.mem.eql(u8, name, "Self") or std.mem.eql(u8, name, never_name)) return true;
     // A module's own declaration hides a prelude type of its name.
     if (ctx.lookupInScopeOnly(sema.module_scope, name)) |d| return ctx.symbols.items[d].decl_pos == sema.builtin_decl_pos;
     const outer = ctx.scopes.items[sema.module_scope].parent orelse return false;

@@ -27,7 +27,7 @@ pub fn memory_allocs() i64 {
     return rig.memoryTotals().allocs;
 }
 
-pub fn exit(code: i64) void {
+pub fn exit(code: i64) noreturn {
     rig.exitNow(code);
 }
 

@@ -273,3 +273,6 @@ error.matches
 error.open_by_name
 error.fields
 error.moves
+never.after
+never.set
+never.fails

@@ -4930,7 +4930,7 @@ pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
         const given: []const TypeId = if (recv) try self.ctx.dupeIds(&.{try self.ctx.intern(.{ .optional = elem })}) else &.{};
         const f = arm_args[arm_args.len - 1];
         const gives = (try armResult(self, f, given)) orelse return try CallCheck.skipCall(self, args);
-        const panics = gives == self.t().noreturn_id or (f.isKind(.lambda) and sema.tailOf(ir.Lambda.body(f)).isKind(.panic));
+        const panics = gives == self.t().noreturn_id or (f.isKind(.lambda) and neverEnds(self, sema.tailOf(ir.Lambda.body(f))));
         out.* = .{ .recv = recv, .elem = elem, .given = given, .gives = gives, .panics = panics };
     }
     // The join: the first returning arm's value, failing when any arm can, with
@@ -4979,6 +4979,11 @@ pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
 pub fn taskPoll(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
     if (args.len == 0) return try CallCheck.badCall(self, args, pos, "`task.poll` takes the arms to try, each named: `task.poll(got: !ch.on_recv())`, and gives `none` when none can complete now", .{});
     return taskSelectNamed(self, .poll, pos, args);
+}
+
+/// Whether an arm's tail is a `panic` or a call that never returns.
+fn neverEnds(self: *const Checker, tail: Sexp) bool {
+    return tail.isKind(.panic) or self.ctx.neverReturns(tail);
 }
 
 /// Which named form a call is: `task.select`, which waits, or

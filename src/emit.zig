@@ -980,7 +980,7 @@ pub const Emitter = struct {
             try self.w.print("comptime {{\n    " ++ rt(.expectShim) ++ "({s}.{f}, fn (", .{ shim, exactIdent(self.srcText(name)) });
             try self.emitTypeList(f.params);
             try self.w.writeAll(") ");
-            if (f.returns == self.facts.types.void_id) try self.w.writeAll("void") else try self.emitTypeTy(f.returns);
+            if (f.returns == self.facts.types.void_id) try self.w.writeAll(if (self.facts.declaredNever(name)) "noreturn" else "void") else try self.emitTypeTy(f.returns);
             try self.w.print(", {s}, \"{s}.{s}\");\n}}\n", .{ self.module_errors, self.facts.name, self.srcText(name) });
         }
     }

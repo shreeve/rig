@@ -625,6 +625,9 @@ const Builder = struct {
         switch (o.kind) {
             .propagate, .propagate_none => if (try bd.past(try bd.leave(p, 0, true), exit_bit | id)) |last| try bd.to_exit.append(bd.a, last),
             .panic => bd.prev = null,
+            .call => if (bd.c.sema.neverReturns(node)) {
+                bd.prev = null;
+            },
             else => {},
         }
         return p;
