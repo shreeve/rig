@@ -190,6 +190,23 @@ test "bytes in a release build", "4 254", release: true
   file "bytes.bin", hex
     ff fe 00 41
 
+test "bytes as a branch of an argument", "5 4"
+  # Each `$embed` the argument may give is bytes.
+  fun count(b: []U8) -> Int
+    b.len
+
+  sub main()
+    n = 0
+    for c in [true, false]
+      n += count($embed("two.bin") if c else $embed("three.bin"))
+    print(n, count($embed("two.bin")) + 2)
+
+  file "two.bin", hex
+    ff fe
+
+  file "three.bin", hex
+    ff fe 00
+
 test "text of any bytes inside raw", "4 true"
   # Inside `raw`, the checker's boundary, text may hold any bytes, as a
   # byte escape there may.

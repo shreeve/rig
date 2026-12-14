@@ -401,8 +401,8 @@ directory.
 | Function | Result |
 |---|---|
 | `read(path: ?String) -> String?!` | the file at `path` as a fresh `String` of exactly its bytes; `none` when nothing is there. A regular file is read up to the size it has when opened: bytes another writer adds while it is read are left out, as if they came after. One that reports no size (a pipe, a device, a Linux `/proc` file) is read to its end |
-| `write(path: ?String, data: ?String, parents: Bool = false)!` | writes `data` as the whole file at `path`, creating it or replacing what it holds |
-| `append(path: ?String, data: ?String, parents: Bool = false)!` | writes `data` at the end of the file at `path`, creating it when it is not there |
+| `write(path: ?String, data: []U8, parents: Bool = false)!` | writes `data`, bytes or text, as the whole file at `path`, creating it or replacing what it holds |
+| `append(path: ?String, data: []U8, parents: Bool = false)!` | writes `data` at the end of the file at `path`, creating it when it is not there |
 | `exists(path: ?String) -> Bool!` | whether anything is at `path`, following symbolic links: a link that names nothing is not |
 | `stat(path: ?String) -> Stat?!` | what is at `path`: its `kind`, whether it is a `link`, its `size`, and when it was `modified`; `none` when nothing is there |
 | `read_dir(path: ?String) -> List[Entry]?!` | the entries of the directory at `path`, sorted by name, each with its `name`, `kind`, and `link`; `none` when nothing is there |
@@ -534,7 +534,7 @@ standard streams are `File`s too ([std.io](#stdio)), which stay open:
 | Method | Result |
 |---|---|
 | `f.read(!@, into: !String, max: Int) -> Int!` | reads up to `max` bytes onto the end of `into`, into its own buffer: how many, or 0 at the end of the file |
-| `f.write(!@, bytes: ?String)!` | writes all of `bytes`, with nothing added |
+| `f.write(!@, bytes: []U8)!` | writes all of `bytes`, bytes or text, with nothing added |
 | `f.flush(!@)!` | writes out what `print` has buffered, when `f` is stdout; nothing for any other file, whose writes are not buffered |
 | `f.sync(!@)!` | writes the file's bytes and what the file system records of it (its size, its times) out to the device, and waits until the device has them: fsync, or on macOS `F_FULLFSYNC`, which also asks the drive to empty its cache. On stdout, what `print` buffered goes first |
 | `f.sync_data(!@)!` | the same for the bytes and what reading them back needs (the size), not the times: fdatasync; on macOS, `sync` |
@@ -1718,7 +1718,7 @@ sub main()!
 | `l.accept()!` | the next connection, a `Stream`, once one comes; tasks that share the listener may each wait for one |
 | `l.port() -> U16` | the port it listens on, the one the system chose for port 0 |
 | `!s.read(!into, max)!` | read up to `max` bytes onto the end of the String `into`, once any come: how many, or 0 once the other end has closed |
-| `!s.write(bytes)!` | write all of `bytes`, a `?String` |
+| `!s.write(bytes)!` | write all of `bytes`, a `[]U8`: bytes or text |
 | `!s.set_no_delay(on)` | with `on`, as a stream begins, each write is sent at once (`TCP_NODELAY`); with `on` false, the system may hold small writes and send them together |
 | `r, w = <s.split()` | the stream in two halves, a `Reader` and a `Writer`, which two tasks may own |
 | `!r.read(!into, max)!` | a `Reader`'s read, as a stream's |
@@ -3240,8 +3240,8 @@ sub main()
 `String.from_utf8(bytes)` makes text of bytes, a `[]U8`: a new String of
 a copy of them, or the error `TextError.utf8` when they are not UTF-8,
 the one way bytes become text (a String takes no byte alone, `push(b)`).
-A `?String`, a `Static`, or a String passes where a `[]U8` argument
-goes, to a call that keeps no view of it.
+A `?String`, a `Static`, a String, or a template passes where a `[]U8`
+argument goes, to a call that keeps no view of it, and is not copied.
 
 ```rig
 fun high(b: []U8) -> Int

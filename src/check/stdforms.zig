@@ -2535,11 +2535,22 @@ fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!Typ
         else => return param,
     };
     if (!CompatCheck.isU8(self.ctx, elem) or arg.isKind(.array) or callRetains(self, f, null)) return param;
-    const ty = try CallCheck.argType(self, arg);
-    const t = self.ctx.types.get(sema.unwrapViews(self.ctx, ty));
-    const text = t == .string_view or t == .static or CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, ty)) == self.t().string_id;
+    // Each value the argument may be: itself, or the branches of one,
+    // `a if c else b`.
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.valueLeaves(self.ctx.allocator, arg, &leaves);
+    // A template is text wherever it goes, and has no type of its own.
+    const template = for (leaves.items) |leaf| {
+        if (leaf.isKind(.template)) break true;
+    } else false;
+    const text = template or blk: {
+        const ty = sema.unwrapViews(self.ctx, try CallCheck.argType(self, arg));
+        const t = self.ctx.types.get(ty);
+        break :blk t == .string_view or t == .static or CompatCheck.stringOrBoxed(self.ctx, ty) == self.t().string_id;
+    };
     // An `$embed(path)` passed here is the file's bytes, not text.
-    if (text and ViewCheck.isEmbedCall(self, arg)) try self.ctx.recordEmbedBytes(arg);
+    if (text) for (leaves.items) |leaf| if (ViewCheck.isEmbedCall(self, leaf)) try self.ctx.recordEmbedBytes(leaf);
     return if (text) self.t().string_view_id else param;
 }
 

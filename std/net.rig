@@ -286,7 +286,7 @@ pub obj Stream
     read_from(@fd, @reg, !into, max)!
 
   # Write all of `bytes`.
-  pub sub write(!@, bytes: ?String)!Failure
+  pub sub write(!@, bytes: []U8)!Failure
     write_to(@fd, @reg, bytes)!
 
   # With `on`, as a stream begins, each write is sent at once
@@ -334,7 +334,7 @@ pub obj Writer
   pair: Int
 
   # Write all of `bytes`.
-  pub sub write(!@, bytes: ?String)!Failure
+  pub sub write(!@, bytes: []U8)!Failure
     write_to(@fd, @reg, bytes)!
 
   # With `on`, as a stream begins, each write is sent at once
@@ -383,7 +383,7 @@ extern zig "net.zig"
   fun accept_on(fd: Int, reg: Int) -> Int!Failure
   fun local_port(fd: Int) -> Int
   fun read_from(fd: Int, reg: Int, into: !String, max: Int) -> Int!Failure
-  sub write_to(fd: Int, reg: Int, bytes: ?String)!Failure
+  sub write_to(fd: Int, reg: Int, bytes: []U8)!Failure
 
   # Stop watching `fd` and close it; nothing for an `fd` below 0.
   sub close(fd: Int, reg: Int)
