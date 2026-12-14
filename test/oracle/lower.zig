@@ -559,7 +559,7 @@ const Lowerer = struct {
             }
         }
         // One declared `-> Never` gives no value, and never returns.
-        self.never = self.ctx.declaredNever(ir.get(decl, .name).src.pos);
+        self.never = kind == .fun and self.ctx.declaredNever(ir.get(decl, .name).src.pos);
         try self.lowerBody(ir.get(decl, .body), kind == .fun and !self.never);
     }
 
