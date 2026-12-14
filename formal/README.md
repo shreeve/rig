@@ -662,6 +662,11 @@ by the compiler alone for rules λRig does not have (an unread local,
   semantics; the test suite and the sanitizer stand in for it.
 - **Anything outside the slice:** objects, optionals, `List`,
   functions, `*T`, `~T`, `Cell`, loops.
+- **Calls that never return.** λRig has no branches, so Core's rule that
+  a path ending in a `panic` or in a call of a function declared
+  `-> Never` adds no move and no view where paths meet, while a running
+  task on it keeps its views, is not proved: the suite and the oracle
+  hold it.
 - **Temporaries beyond Temps.lean.** A temporary is given a read view, as
   the first argument of one call; one given a write view (`!mk().pop()`), a
   temporary a call keeps (`!p.watch(?t)`, which needs stores, Next, 4),
