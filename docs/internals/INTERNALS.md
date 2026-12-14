@@ -6322,20 +6322,21 @@ runs what is named below:
 
 A debug build shows a panic with the Rig place of each frame it stands
 in (SPEC §17, "A panic's trace"). A release build, or a stripped one,
-runs none of it, and after a panic that ends the program writes a note
-naming the build that shows the trace.
+compiles none of it (`rig.panic_traced`) and writes the report alone.
 
 - **Lines.** Emit marks each statement, call, `panic`, function's head,
   and closure's head with its Rig place and the function it is in,
   between two bytes of 1, which Zig source never holds
   (`Emitter.enterLine`), and after each, the place it stands in again,
   or, after a function, an empty mark: code with no Rig place
-  (`leaveLine`). `emit.placeSites` takes them out with the sites and
-  gives the module's lines: `L:C l:c` for each mark, the Zig line and
-  column after it and the Rig place, under a line `=file.rig` and ` in
-  NAME` (tab apart) where the file or function changes, of two marks
-  with only space between them the second. `__rig_sites` carries them
-  beside the sites (`SiteTable.lines`).
+  (`leaveLine`). The call of another unit's copy that starts a function
+  a split build cuts (`emitCut`) has none either: the function's frame
+  is the one in the unit that owns it. `emit.placeSites` takes them out
+  with the sites and gives the module's lines: `L:C l:c` for each mark,
+  the Zig line and column after it and the Rig place, under a line
+  `=file.rig` and ` in NAME` (tab apart) where the file or function
+  changes, of two marks with only space between them the second.
+  `__rig_sites` carries them beside the sites (`SiteTable.lines`).
 - **The frames.** `rig.writePanicTrace` walks the stack from where the
   panic was raised, with the unwinder that cannot fault, as Zig's own
   traces do (`captureCurrentStackTrace`), and reads each address's Zig
@@ -6351,7 +6352,18 @@ naming the build that shows the trace.
   Zig's own trace of the emitted Zig after it. `dwarfOf` reaches the
   debug information Zig's lookup loaded for the address, which its
   `SelfInfo` keeps private, on macOS and Linux (to recheck at each Zig
-  upgrade).
+  upgrade). It runs under Zig's own lock (`lockInfo`), and its answer
+  lasts only until the next call: on macOS each object file's DWARF (a
+  split build has one for each unit) is in a table that moves as it
+  grows.
+- **One panic at a time.** `rig.panics.lock` is held from a panic's
+  report to the end of its trace, so panics that stop at isolates on
+  several threads do not mix. A panic raised while the lock's holder shows
+  one came from showing it (damaged debug information, say): it writes
+  one line in the trace's place, lets the lock go, and the first panic
+  goes on where it would have (`panicWhileShown`); no later panic reads a
+  trace, since Zig's lock may be left taken. A fault there ends the
+  program (`onOverflow`).
 
 ### Symbols
 

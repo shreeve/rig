@@ -15550,24 +15550,32 @@ sub main()
 In a debug build (`rig run`, `rig test`, `rig build` without
 `--release`), a panic's report is followed by its trace: a line
 `  file.rig:L:C in NAME` for each frame the panic stands in, innermost
-first, the function named as in a failure's trace ([§13](#a-failures-trace)).
-The first is where the panic stands: the `panic`, or for a runtime
-panic the call or statement whose check failed. Each after it is the
-call of the function before it, out to `main`, the function a task
-runs, or the test. A function the compiler made part of its caller
-(a small one, or one marked `inline`) shows as called all the same.
-A frame of std's code shows under std's file, `std/text.rig`; the
-runtime's frames, and Zig's, are left out. A panic in a task shows the
-task's frames, then the panic its waiter takes, with its own trace
-([§18](#isolating-a-panic)).
+first, the function named as in a failure's trace
+([§13](#a-failures-trace)). The first is where the panic stands: the
+`panic`, or for a runtime panic the call or statement whose check
+failed. Each after it is the call of the function before it, out to
+`main`, the function a task runs, or the test. A function the compiler
+made part of its caller (a small one, or one marked `inline`) shows as
+called all the same. A frame of std's code shows under std's file,
+`std/text.rig`; the runtime's frames, and Zig's, are left out. A status
+outside 0..255 that `fun main() -> Int` gives panics at `main` itself,
+where the function starts. A panic in a task shows the task's frames,
+out to the function it runs, and on through its waiter's when the task
+ran on the waiter's stack; the report `panic: a task this one waited for
+panicked`, which may follow, has no trace of its own. A line `  ...`
+stands for frames that could not be named. When panics stop at isolates
+on several threads at once ([§18](#isolating-a-panic)), each report is
+followed by its own trace before the next begins.
 
-The trace is read from the stack and the executable's debug
-information: a stripped build (`rig build --strip`) and a release build
-(`--release`) have no lines to name, and after a panic that ends the
-program say how to get them, ``note: a debug build (without `--release`)
-shows the panic's trace``. Neither costs a program that does not panic
-anything. `RIG_ZIG_TRACE=1` adds the stack of the emitted Zig after the
-trace, for work on Rig itself.
+The trace is read from the stack and the program's debug information, so
+only a debug build has one. A release build (`--release`) and a stripped
+one (`--strip`) write the report alone: to see where such a panic
+stands, build the program without those flags and run it again. On macOS
+the debug information stays in the object file the build left in Rig's
+cache, and the executable names it: with that file gone, a panic's trace
+is the one line `  (no trace: the program's debug information is gone)`,
+and building again brings it back. `RIG_ZIG_TRACE=1` adds the stack of
+the emitted Zig after the trace, for work on Rig itself.
 
 ```rig
 fun at(xs: ?List[Int], i: Int) -> Int
@@ -15580,7 +15588,7 @@ fun total(xs: ?List[Int], n: Int) -> Int
   sum
 
 sub main()
-  xs: List[Int] = [1, 2, 3]
+  xs = List[Int]([1, 2, 3])
   print(total(?xs, 3))
   print(total(?xs, 4))
 ```
@@ -15593,7 +15601,7 @@ sub main()
 panic: index out of bounds
   main.rig:2:3 in at
   main.rig:7:12 in total
-  main.rig:12:9 in main
+  main.rig:13:9 in main
 ```
 
 ---

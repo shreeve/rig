@@ -579,11 +579,15 @@ sub main()
 
 ```stderr exit=134
 main.rig:3:3: panic: digit called on byte 112
+  main.rig:3:3 in digit
+  main.rig:9:9 in main
 ```
 
 Passing `digit` a `p` is a bug in its caller, not bad input, so
 `digit` does not return `Int!`. The panic writes its place and message
-to stderr and ends the program with status 134.
+to stderr and ends the program with status 134. A debug build adds the
+calls that led there, innermost first; a `--release` build writes the
+first line alone.
 
 Nothing else runs: no `defer`, no `errdefer`, no drop, and no `catch`
 stops it, because a program in a state it did not expect has no safe

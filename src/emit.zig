@@ -69,6 +69,8 @@ pub const site_mark: u8 = 0;
 /// ` in NAME`, tab apart; an empty one ends the code with a Rig place, as
 /// a function ends.
 pub const line_mark: u8 = 1;
+/// The mark that ends the code with a Rig place.
+const line_end = [2]u8{ line_mark, line_mark };
 
 /// A module's Zig, `text`, without its site and line marks
 /// (`Emitter.markSite`, `Emitter.enterLine`), its sites, and its lines.
@@ -2104,18 +2106,20 @@ pub const Emitter = struct {
         // A `main` whose failure may carry fields runs its body with the
         // slot they go in (`__rig_fail_main`), which shows the failure and
         // drops them after the body's drops and defers, before `finish`.
+        // A status outside 0..255 panics outside the body: at `main` itself.
+        const status_mark = if (main_status) try self.lineMark(node) else "";
         if (self.fun.main_slot) {
             const ret = if (main_status) "u8" else "void";
             try self.w.print("pub fn main(__rig_init: std.process.Init.Minimal) {s} {{\n    return " ++ rt(.onOwnStack) ++ "(__rig_fail_main, .{{__rig_init}});\n}}\n\n", .{ret});
             try self.w.print("fn __rig_fail_main(__rig_init: std.process.Init.Minimal) {s} {{\n    var __rig_main_slot: " ++ rt(.ErrData) ++ " = undefined;\n", .{ret});
             try self.w.writeAll("    const result = __rig_run_main(__rig_init, " ++ rt(.failSlot) ++ "(&__rig_main_slot)) catch |__rig_failed| {\n        " ++ rt(.reportFailure) ++ "(__rig_failed, &__rig_main_slot);\n        " ++ rt(.finish) ++ "();\n        " ++ rt(.failMainReported) ++ "(__rig_failed);\n    };\n    " ++ rt(.finish) ++ "();\n");
-            try self.w.writeAll(if (main_status) "    return " ++ rt(.exitStatus) ++ "(result);\n}\n\n" else "    return result;\n}\n\n");
+            if (main_status) try self.w.print("    return {s}" ++ rt(.exitStatus) ++ "({s}result);\n}}\n\n", .{ status_mark, &line_end }) else try self.w.writeAll("    return result;\n}\n\n");
             try self.w.writeAll("fn __rig_run_main(");
         } else if (is_main) {
             const catches = if (!main_fails) "" else " catch |__rig_failed| " ++ rt(.failMain) ++ "(__rig_failed)";
             const run = rt(.onOwnStack) ++ "(__rig_run_main, .{__rig_init})";
             if (main_status) {
-                try self.w.print("pub fn main(__rig_init: std.process.Init.Minimal) u8 {{\n    return " ++ rt(.exitStatus) ++ "({s}{s});\n}}\n\n", .{ run, catches });
+                try self.w.print("pub fn main(__rig_init: std.process.Init.Minimal) u8 {{\n    return {s}" ++ rt(.exitStatus) ++ "({s}{s}{s});\n}}\n\n", .{ status_mark, &line_end, run, catches });
             } else try self.w.print("pub fn main(__rig_init: std.process.Init.Minimal) void {{\n    {s}{s};\n}}\n\n", .{ run, catches });
             try self.w.writeAll("fn __rig_run_main(");
         } else {
@@ -2283,7 +2287,11 @@ pub const Emitter = struct {
             self.fun.quota = false;
             if (self.fun.cold) try self.line("@branchHint(.cold);", .{});
             if (self.fun.cut.len > 0) {
+                // No Rig place: the function's frame is the one in the unit
+                // that owns it.
+                try self.w.writeAll(&line_end);
                 try self.line("{s}", .{self.fun.cut});
+                if (self.line_marks.getLastOrNull()) |mark| try self.w.writeAll(mark);
                 self.fun.cut = "";
             }
             if (!self.fun.inlined) try self.line("@setEvalBranchQuota(" ++ rt(.eval_quota) ++ ");", .{});
@@ -11163,18 +11171,23 @@ pub const Emitter = struct {
     /// shows as the place, `file.rig:L:C in NAME` (`rig.writePanicTrace`).
     /// `leaveLine` ends it, the place it stands in going on after it.
     fn enterLine(self: *Emitter, node: Sexp) Error!void {
-        const p = try self.placeOf(node);
-        const name = if (self.fun.name.len > 0) try self.fmt(" in {s}", .{self.fun.name}) else "";
-        const mark = try self.fmt("{c}{d}:{d}\t{s}\t{s}{c}", .{ line_mark, p.line, p.col, p.path, name, line_mark });
+        const mark = try self.lineMark(node);
         try self.line_marks.append(self.allocator, mark);
         try self.w.writeAll(mark);
+    }
+
+    /// The mark `enterLine` writes for `node`.
+    fn lineMark(self: *Emitter, node: Sexp) Error![]const u8 {
+        const p = try self.placeOf(node);
+        const name = if (self.fun.name.len > 0) try self.fmt(" in {s}", .{self.fun.name}) else "";
+        return self.fmt("{c}{d}:{d}\t{s}\t{s}{c}", .{ line_mark, p.line, p.col, p.path, name, line_mark });
     }
 
     /// End the place `enterLine` marked: the Zig after it is the place's
     /// it stood in, or, out of every one, has no Rig place.
     fn leaveLine(self: *Emitter) Error!void {
         _ = self.line_marks.pop();
-        const outer = self.line_marks.getLastOrNull() orelse &.{ line_mark, line_mark };
+        const outer = self.line_marks.getLastOrNull() orelse &line_end;
         try self.w.writeAll(outer);
     }
 

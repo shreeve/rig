@@ -2,8 +2,7 @@
 # of the build takes `-fstrip`, one unit or several, and a build without
 # it takes none. The stripped program prints what the plain one does and
 # panics as it does, with the message and status 134; a stripped debug
-# build's panic prints its message and, for a trace, a note to build
-# without `--strip`. A stripped release
+# build's panic prints its message and no trace. A stripped release
 # build keeps its dense stacks: the guard below them is sized from the
 # functions its unwind tables tell apart, as the plain build's is from
 # its symbols, and is no larger (Zig leaves the code that reads debug
@@ -95,12 +94,11 @@ expect_eq "$(compiles)" 3 "Zig commands of a build of two units"
 expect_eq "$(stripped)" 3 "Zig commands with -fstrip in a stripped build of two units"
 expect_eq "$(./lean2)" "$want" "the stripped program of two units"
 
-# A debug build: the panic's message, and a note in place of the trace.
+# A debug build: the panic's message, and no trace.
 out=$(rig build --strip -o leand p.rig 2>&1); expect_rc $? 0 "build --strip: $out"
 expect_eq "$out" "" "what a stripped debug build says, which reads no frames"
 expect_eq "$(./leand)" "$want" "the stripped debug program"
 got=$(quiet ./leand a b c 2>&1); expect_rc $? 134 "the stripped debug program's panic"
 expect_eq "$got" "2
-panic: index out of bounds
-note: a build without \`--strip\` shows the panic's trace" "the stripped debug program's panic"
+panic: index out of bounds" "the stripped debug program's panic"
 exit 0

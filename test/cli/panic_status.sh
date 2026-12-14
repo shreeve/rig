@@ -3,8 +3,7 @@
 # 134 (SIGABRT), what `print` buffered written out first, then the panic
 # message on stderr. A debug build adds the panic's trace, the Rig place
 # of each frame: its first is the statement whose check failed, in
-# `main`. An optimized build prints the message and a note naming the
-# build that shows the trace. Each program is built with
+# `main`. An optimized build prints the message alone. Each program is built with
 # `rig build` and its executable run, so the status is the program's own.
 # test/rig/runtime-panic-status.rig.test holds every program as a case,
 # which checks the status, the output, and the message in debug and
@@ -38,7 +37,6 @@ expect_panic() {
         ! grep -q '\.zig:' err.txt || fail "a Zig line in the trace of $what in $mode: $(cat err.txt)"
     else
         ! grep -qE '\.(zig|rig):[0-9]+:[0-9]+:? (0x[0-9a-f]+ )?in ' err.txt || fail "a trace in $mode for $what: $(cat err.txt)"
-        expect_has "$(cat err.txt)" "note: a debug build (without \`--release\`) shows the panic's trace" "the note of $what in $mode"
     fi
 }
 
@@ -162,6 +160,8 @@ for mode in $all; do
     expect_panic "$exe" slice "$mode" "panic: slice bounds out of range" before slice
     expect_panic "$exe" filled "$mode" "panic: negative size" before filled
     expect_panic "$exe" status "$mode" "panic: exit status 301 is not in 0..255" before status
+    # `main` has returned: the panic stands at `main` itself.
+    [[ $mode != debug ]] || grep -qx '  every\.rig:14:1 in main' err.txt || fail "no place at main for its status: $(cat err.txt)"
     expect_panic "$exe" oom "$mode" "panic: out of memory" before oom
     expect_panic "$exe" recurse "$mode" "error: rig: stack overflow" before recurse
     expect_panic "$exe" overflow "$mode" "panic: integer overflow" before overflow
