@@ -192,6 +192,7 @@ pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params
     try bindParams(self, params);
     try origins.bindSelfPaths(self);
     const result = try walkBody(self, returns_value);
+    if (self.reachable and name == .src and self.sema.declaredNever(name.src.pos)) try exits.neverEnded(self, name, body);
     try self.popScopeWith(result.loans);
     if (name != .nil) try origins.checkOrigins(self, name, params);
     try self.rewind(outer);
@@ -1959,7 +1960,7 @@ pub fn walkSet(self: *Checker, node: Sexp, set_steps: []const lir.Step) Error!vo
     // that view's loans end here (Core sentence 6), before the right
     // side makes a view anew.
     if (kind == .default and self.sema.repoints(node)) if (self.find(target)) |id| {
-        if (!readsName(self, expr, name) and !leavesEarly(expr)) try self.setFlow(id, .{ .status = self.flows.items[id].status, .at = self.flows.items[id].at });
+        if (!readsName(self, expr, name) and !leavesEarly(self, expr)) try self.setFlow(id, .{ .status = self.flows.items[id].status, .at = self.flows.items[id].at });
     };
     const value: Value = switch (kind) {
         .default, .fixed, .shadow => if (is_lambda) blk: {
@@ -2022,12 +2023,12 @@ pub fn readsName(self: *const Checker, e: Sexp, name: []const u8) bool {
 }
 
 /// Whether evaluating `e` may leave before it gives its value: a
-/// propagation, a `return`, a `break`, a `continue`, or a `panic`
-/// inside it.
-pub fn leavesEarly(e: Sexp) bool {
+/// propagation, a `return`, a `break`, a `continue`, a `panic`, or a
+/// call that never returns inside it.
+pub fn leavesEarly(self: *const Checker, e: Sexp) bool {
     if (e != .list) return false;
-    if (rig.leavesBody(e) or rig.leaves(e)) return true;
-    for (e.items()) |item| if (leavesEarly(item)) return true;
+    if (rig.leavesBody(e) or self.sema.leaves(e)) return true;
+    for (e.items()) |item| if (leavesEarly(self, item)) return true;
     return false;
 }
 
@@ -2314,6 +2315,12 @@ pub fn walkCall(self: *Checker, call: lowered.Expr) Error!Value {
         }
         self.results_of = .{ .node = node, .parts = parts };
     };
+    // It never returns, so nothing after it on its path runs, as after a
+    // `panic`.
+    if (self.sema.neverReturns(node)) {
+        self.reachable = false;
+        return .{};
+    }
     return out;
 }
 
@@ -2815,7 +2822,7 @@ pub fn walkDestructure(self: *Checker, e: lowered.Expr) Error!void {
     // again, when the value does not read it and cannot leave early:
     // its loans end before the call makes a view anew, as for `w = e`.
     const ctx = self.sema;
-    if (!leavesEarly(value)) for (targets) |t| {
+    if (!leavesEarly(self, value)) for (targets) |t| {
         if (!t.isKind(.set) or !ctx.repoints(t)) continue;
         const name = types.text(self, ir.Set.target(t));
         if (readsName(self, value, name)) continue;
@@ -3796,8 +3803,10 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
         acc = if (acc) |a| try self.join(a, s) else s;
         if (failed) |f| start = try self.join(start, f);
     }
-    // Without a catch-all arm, no arm may run.
-    if (!catch_all) acc = if (acc) |a| try self.join(a, start) else start;
+    // Without a catch-all arm, no arm may run, unless every arm leaves
+    // and sema found that they cover every value: nothing goes on then.
+    const all_leave = if (acc) |a| !a.reachable and self.sema.isExhaustive(match) else false;
+    if (!catch_all and !all_leave) acc = if (acc) |a| try self.join(a, start) else start;
     try self.apply(acc orelse start);
     if (self.flows.items[hold].loans.len > 0) try self.setFlow(hold, .{});
     // The value the match held ends with it.

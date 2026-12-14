@@ -124,6 +124,29 @@ test "optional error compare", '''
   print(e == n)
   print(n != E.bad)
 
+test "a deep chain of fallbacks", "1 2 t 3"
+  # A fallback that holds another is checked once for each level, not
+  # twice: thirty levels would not end.
+  error Bad
+    no
+
+  fun may(n: Int) -> Int?
+    return none if n > 0
+    n
+
+  fun tried(n: Int) -> Int!Bad
+    return Bad.no if n > 0
+    n
+
+  fun lit(n: Int) -> Static?
+    return none if n > 0
+    "a"
+
+  m: Map[Int, Int] = Map()
+  t = String("t")
+  n = t.len
+  print(may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (may(n) ?? (1)))))))))))))))))))))))))))))), tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (tried(n) catch (2)))))))))))))))))))))))))))))), lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (lit(n) ?? (?t)))))))))))))))))))))))))))))), m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (m.get(n) ?? (3)))))))))))))))))))))))))))))))
+
 test "optional fallback from context", "0 3 4 7"
   # Where an optional is expected, the fallback of `??` or `catch` may be
   # `none` or another optional.

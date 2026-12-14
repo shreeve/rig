@@ -6,6 +6,7 @@ const std = @import("std");
 const self_check = @import("build_options").self_check;
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
+const fixits = @import("../fixits.zig");
 const sema = @import("../sema.zig");
 const diag = @import("../diag.zig");
 const Sexp = parser.Sexp;
@@ -18,6 +19,8 @@ const lowered = @import("lowered.zig");
 const lir = @import("../lir.zig");
 const rules = @import("rules.zig");
 const notes = @import("notes.zig");
+const types = @import("types.zig");
+const returns_here = @import("../check/never.zig").returns_here;
 const Checker = state.Checker;
 const Loan = state.Loan;
 const Point = state.Point;
@@ -362,7 +365,7 @@ pub fn walkJump(self: *Checker, e: lowered.Expr, jump: Jump) Error!void {
 /// `i`, which no path reaches; either way the statements it does not
 /// walk are checked as `checkAfterJump` and `checkRestAfterJump` check them.
 pub fn unreached(self: *Checker, stmts: lowered.Stmts, i: usize) Error!bool {
-    if (i > 0) try checkAfterJump(self, stmts.node(i - 1), stmts.node(i));
+    if (i > 0) try checkAfterJump(self, stmts.node(i - 1), stmts.node(i), stmts.node(stmts.len() - 1));
     if (self.reachable) return false;
     try checkRestAfterJump(self, stmts, i);
     return true;
@@ -370,10 +373,32 @@ pub fn unreached(self: *Checker, stmts: lowered.Stmts, i: usize) Error!bool {
 
 /// Code right after `return`, `break`, `continue`, or `panic` in the
 /// same block never runs; Zig rejects it, and so does Rig: `stmt`,
-/// after `prev`.
-fn checkAfterJump(self: *Checker, prev: Sexp, stmt: Sexp) Error!void {
-    if (!rig.leaves(prev)) return;
-    try notes.errSpan(self, stmtSpan(self, stmt), "unreachable code: this statement follows a `{s}`", .{@tagName(prev.kind().?)});
+/// after `prev`, in a block whose last statement is `last`. So does code
+/// after a call that never returns.
+fn checkAfterJump(self: *Checker, prev: Sexp, stmt: Sexp, last: Sexp) Error!void {
+    if (!self.sema.leaves(prev)) return;
+    if (!prev.isKind(.call)) return notes.errSpan(self, stmtSpan(self, stmt), "unreachable code: this statement follows a `{s}`", .{@tagName(prev.kind().?)});
+    const n = self.diagnostics.items.len;
+    try notes.errSpan(self, stmtSpan(self, stmt), "unreachable code: this statement follows `{s}`, which never returns", .{notes.spanText(self, prev)});
+    if (self.diagnostics.items.len == n) return;
+    // The fix deletes the rest of the block, which never ran, and keeps a
+    // comment on the call's own line.
+    const a = self.arena_state.allocator();
+    const end = notes.span(self, prev).end;
+    const line = std.mem.findScalarPos(u8, self.source, end, '\n') orelse end;
+    const from: u32 = if (line < notes.span(self, stmt).start) @intCast(line) else end;
+    const edits = try a.dupe(diag.Edit, &.{.{ .start = from, .end = notes.span(self, last).end, .text = "" }});
+    const fix = try a.create(diag.Fix);
+    fix.* = .{ .rule = comptime fixits.byId("never.after").id, .kind = .exact, .edits = edits };
+    self.diagnostics.items[n].fix = fix;
+}
+
+/// The end of the body of `name`, declared `-> Never`, is reached: an
+/// error at its last statement.
+pub fn neverEnded(self: *Checker, name: Sexp, body: Sexp) Error!void {
+    const stmts = if (body.isKind(.block)) ir.Block.stmts(body) else &.{};
+    const last = if (stmts.len > 0) stmts[stmts.len - 1] else name;
+    try notes.errSpan(self, stmtSpan(self, last), returns_here, .{types.text(self, name)});
 }
 
 /// Statements from `i` on, which are not walked: the one before `i`
@@ -383,9 +408,9 @@ fn checkAfterJump(self: *Checker, prev: Sexp, stmt: Sexp) Error!void {
 /// `checkAfterJump` reports it.
 fn checkRestAfterJump(self: *Checker, stmts: lowered.Stmts, i: usize) Error!void {
     if (self_check) for (i..stmts.len()) |j| try transfer.noteUnwalked(self, stmts.node(j));
-    if (i > 0 and rig.leaves(stmts.node(i - 1))) return;
+    if (i > 0 and self.sema.leaves(stmts.node(i - 1))) return;
     for (i..stmts.len()) |j| {
-        if (j > i) try checkAfterJump(self, stmts.node(j - 1), stmts.node(j));
+        if (j > i) try checkAfterJump(self, stmts.node(j - 1), stmts.node(j), stmts.node(stmts.len() - 1));
         try checkJumpsUnder(self, stmts.node(j));
     }
 }
@@ -395,7 +420,7 @@ pub fn checkJumpsUnder(self: *Checker, e: Sexp) Error!void {
     if (e.isKind(.block)) {
         const stmts = ir.Block.stmts(e);
         for (stmts, 0..) |s, j| {
-            if (j > 0) try checkAfterJump(self, stmts[j - 1], s);
+            if (j > 0) try checkAfterJump(self, stmts[j - 1], s, stmts[stmts.len - 1]);
             try checkJumpsUnder(self, s);
         }
         return;

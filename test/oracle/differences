@@ -269,6 +269,7 @@ test/reject/concurrency/sets_lost.rig main prod-rejects ref-gap the tasks of `ws
 test/reject/concurrency/task_fallible_lost.rig main prod-rejects ref-gap the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
 test/reject/ctfun/ctfun_view_of_a_call_outlives_it.rig main prod-rejects ref-gap a view of the temporary `sq[3]` outlives its statement, which drops it
 test/reject/ctfun/ctfun_returned_view_of_a_call.rig get prod-rejects ref-gap cannot return a view of `sq[3]`, which belongs to this function
+test/reject/never/a_path_that_reaches_the_scope's_end_still_waits_for_its_tasks.rig main prod-rejects ref-gap the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost
 test/reject/ownership/apis_the_API's_keeps,_not_the_instance's.rig run prod-rejects ref-gap cannot let this call store a view of `t` in `w`: `w` outlives it
 test/reject/ownership/apis_the_API's_keeps,_not_the_instance's.rig mine prod-rejects ref-gap cannot let this call store a view of `t` in `w`: `w` outlives it
 test/reject/ownership/apis_the_API's_keeps,_said_by_the_caller.rig pass_on prod-rejects ref-gap `pass_on` stores a view of `s` in `w`, which its caller reaches, but its signature does not keep `s`

@@ -681,6 +681,7 @@ const Checker = struct {
         // captured to write outlives each call, so it keeps no view of
         // what one call received (Core §7).
         if (op.what == .ret) {
+            if (self.f.never) return self.report(.N1, op.pos, "a function declared `-> Never` returns here", .{});
             // A function that says what its result views views nothing
             // else its caller gave it a view of (Core s7).
             if (self.f.from) |from| for (op.reads) |v| {

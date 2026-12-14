@@ -277,3 +277,6 @@ chain.reverse_unused
 chain.reverse_range
 view.returned
 view.kept
+never.after
+never.set
+never.fails

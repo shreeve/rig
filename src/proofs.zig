@@ -1917,9 +1917,9 @@ const Pass = struct {
         const k = try p.unitKills(root);
         applyKills(st, &k);
         try p.walkParts(root, st);
-        // What follows a `return`, `break`, `continue`, or `panic` statement
-        // does not run. (A failing `e!` leaves too, but only when it fails.)
-        if (kind == .stmt and rig.leaves(root)) {
+        // What follows a `return`, `break`, `continue`, or `panic` statement,
+        // or a call that never returns, does not run. (A failing `e!` leaves too, but only when it fails.)
+        if (kind == .stmt and p.ctx.leaves(root)) {
             st.dead = true;
             return;
         }

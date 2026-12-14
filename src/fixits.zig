@@ -705,6 +705,11 @@ pub const rows = [_]Row{
     .{ .id = "loop.index_name", .kind = .exact, .site = .computed, .shape = .edit, .says = "; if the loop was written element first, swap its names" },
     // `a ?? return 1` as a statement drops the value it takes out.
     .{ .id = "stmt.unwrap", .kind = .exact, .site = .computed, .shape = .edit, .says = "; to go on with the value, bind it" },
+    // 0.7.2: a call of a function declared `-> Never`, as `os.exit` is,
+    // ends its block: the fix deletes what followed it, which never ran.
+    .{ .id = "never.after", .kind = .exact, .site = .computed, .shape = .edit, .says = "; delete it" },
+    .{ .id = "never.set", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a function that cannot fail names no set" },
+    .{ .id = "never.fails", .kind = .suggestion, .site = .computed, .says = "; a function that can fail does return" },
     // A generic whose body does with a type parameter what its bounds do
     // not give (0.7: every generic states its bounds): the bounds the
     // body needs are written in its brackets. A method called on a `T`

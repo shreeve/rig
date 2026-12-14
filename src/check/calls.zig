@@ -27,6 +27,7 @@ const srcPos = sema.srcPos;
 const tc = @import("../typecheck.zig");
 const Checker = tc.Checker;
 const CompatCheck = @import("compat.zig");
+const NeverCheck = @import("never.zig");
 const GenericCheck = @import("generics.zig");
 const BuiltinCheck = @import("builtins.zig");
 const ClosureCheck = @import("closures.zig");
@@ -2159,7 +2160,7 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
             if (sym.decl_pos != sema.builtin_decl_pos) try self.note(sym.decl_pos, "`{s}` declared as fallible here", .{name});
         }
     }
-    return ty;
+    return if (ty == self.t().void_id) NeverCheck.checkCall(self, node, ty) else ty;
 }
 
 /// `f(x)&`: the call made a task, of type `Task[T]` for the call's
@@ -3363,6 +3364,49 @@ pub fn stdArgTypes(self: *Checker, module: ?u32, owner: []const u8, method: []co
     }
 }
 
+/// The value of increment `e` where it is a constant: integers, module
+/// constants, and arithmetic on them. A local's name is an increment
+/// known only as the program runs, whatever it is bound to.
+fn constIncrement(self: *Checker, e: Sexp) ?Wide {
+    return switch (sema.cteval.constIntBy(self.ctx, e, ModuleConsts{ .checker = self })) {
+        .value => |v| v,
+        else => null,
+    };
+}
+
+/// What `sema.cteval` knows of an expression that is not checked yet: a
+/// name is looked up where it stands, and has a value where it is a
+/// module constant's, this module's or an imported one's. It reads
+/// nothing the check of the expression records, so the answer is the
+/// same however often that is checked.
+const ModuleConsts = struct {
+    checker: *Checker,
+
+    pub fn symbol(self: ModuleConsts, e: Sexp) ?SymbolId {
+        return if (e == .src) lookupQuiet(self.checker, e) else null;
+    }
+
+    pub fn name(self: ModuleConsts, e: Sexp) ?sema.cteval.TypedInt {
+        const ctx = self.checker.ctx;
+        const id = self.symbol(e) orelse return null;
+        if (ctx.symbols.items[id].scope != sema.module_scope) return null;
+        const c = ctx.const_ints.get(id) orelse return null;
+        return .{ .v = c.value };
+    }
+
+    pub fn member(self: ModuleConsts, e: Sexp) ?sema.cteval.TypedInt {
+        const module = self.symbol(ir.Member.object(e)) orelse return null;
+        const f = foreignLookup(self.checker, module, self.checker.text(ir.Member.name(e))) orelse return null;
+        if (!f.sym.flags.is_public) return null;
+        const c = f.ctx.const_ints.get(f.id) orelse return null;
+        return .{ .v = c.value };
+    }
+
+    pub fn literalInt(_: ModuleConsts, _: Sexp) ?sema.IntInfo {
+        return null;
+    }
+};
+
 /// `round` or `floor` (`sema.ArgCheck.unit_increment` and its kin):
 /// exactly one unit's keyword and its increment; an increment written
 /// as a constant is from 1 to 1,000,000,000, and on a `Time` or a
@@ -3389,7 +3433,7 @@ pub fn checkUnitIncrement(self: *Checker, method: []const u8, args: []const Sexp
         return false;
     }
     const value = ir.Kwarg.value(args[0]);
-    const v = ExprCheck.constInt(self, value) orelse {
+    const v = constIncrement(self, value) orelse {
         // A `Time`'s `round` and `floor` cannot fail, so their
         // increment is a constant; a step known only as the program
         // runs rounds a `DateTime`, whose `round` can fail with
@@ -3452,7 +3496,7 @@ pub fn oneIncrement(self: *Checker, method: []const u8, args: []const Sexp, kind
             continue;
         };
         smallest = @min(smallest orelse unit, unit);
-        const v = ExprCheck.constInt(self, ir.Kwarg.value(kw));
+        const v = constIncrement(self, ir.Kwarg.value(kw));
         total = if (total != null and v != null and @abs(v.?) <= 1_000_000_000) total.? + @as(i128, @intCast(v.?)) * unit else null;
     }
     const u = smallest orelse return std.fmt.allocPrint(a, "name one unit and its increment, `{s}(minutes: 15)`", .{method});
@@ -3469,7 +3513,7 @@ pub fn oneIncrement(self: *Checker, method: []const u8, args: []const Sexp, kind
         // takes it, or the largest increment below it that it takes.
         const name = self.text(ir.Kwarg.name(args[0]));
         const unit = sema.duration.unitNs(name) orelse return std.fmt.allocPrint(a, "name one of them, `{s}({s})`", .{ method, try ViewCheck.plainText(self, args[0]) });
-        const v = ExprCheck.constInt(self, ir.Kwarg.value(args[0])) orelse return std.fmt.allocPrint(a, "name one of them, `{s}({s})`", .{ method, try ViewCheck.plainText(self, args[0]) });
+        const v = constIncrement(self, ir.Kwarg.value(args[0])) orelse return std.fmt.allocPrint(a, "name one of them, `{s}({s})`", .{ method, try ViewCheck.plainText(self, args[0]) });
         if (v >= 1 and v <= 1_000_000_000 and incrementAllowed(kind, unit, v)) return std.fmt.allocPrint(a, "name one of them, `{s}({s})`", .{ method, try ViewCheck.plainText(self, args[0]) });
         return std.fmt.allocPrint(a, "name one unit and an increment it takes, `{s}({s}: {d})`", .{ method, name, largestIncrement(kind, unit, v) });
     }
@@ -4036,9 +4080,20 @@ fn synthLeaves(self: *Checker, e: Sexp) Error!Checker.ArgFound {
             const ty = ViewCheck.liftTarget(self, self.ctx.typeOf(leaf) orelse continue);
             if (ViewCheck.isText(self, ty)) found.text = true else if (ViewCheck.listsBytes(self, ty)) found.bytes = true;
         }
+        found.text_first = ViewCheck.isText(self, found.ty) and givesTextFirst(self, e);
     }
     _ = try FlowCheck.endQuiet(self, m);
     return found;
+}
+
+/// Whether a value `e` may be (`sema.valueParts`), at any depth, is
+/// given by a `??` or `catch` whose left side is text, which makes it
+/// text whatever its fallback is.
+fn givesTextFirst(self: *Checker, e: Sexp) bool {
+    if (e.isKind(.@"??") or e.isKind(.@"catch")) if (self.ctx.typeOf(e)) |ty| if (ViewCheck.isText(self, ty)) return true;
+    var parts = sema.valueParts(e);
+    while (parts.next()) |p| if (p.node != .nil and givesTextFirst(self, p.node)) return true;
+    return false;
 }
 
 /// The literal or `none` a generic call binds like as an argument

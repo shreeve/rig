@@ -4336,6 +4336,7 @@ pub const Parser = struct {
         if (self.keywordMember(tok)) |d| return d;
         if (self.typeColon(tok)) |d| return d;
         if (self.guardBlock(tok)) |d| return d;
+        if (self.subNever(tok)) |d| return d;
         const message: []const u8 = switch (tok.cat) {
             .err => return .{ .severity = .@"error", .pos = pos, .end = end, .message = switch (lexer.err) {
                 .semicolon => self.semicolonMessage(tok),
@@ -4373,6 +4374,23 @@ pub const Parser = struct {
         const hint = self.printHint(tok) orelse self.bracketHint(tok) orelse self.typeSuffixHint(tok) orelse tokenHint(tok) orelse self.waitHint(src, tok) orelse chainedComparison(src, tok) orelse reservedHint(src, tok, expected orelse "");
         const full = if (hint) |h| self.format("{s}; {s}", .{ with_expected, h }) else with_expected;
         return .{ .severity = .@"error", .pos = pos, .end = end, .message = full };
+    }
+
+    /// `sub fail() -> Never`: a `sub` gives no result to declare, and
+    /// one that can fail does return.
+    fn subNever(self: *Parser, tok: Token) ?diag.Diagnostic {
+        const src = self.base.source;
+        if (tok.cat != .arrow) return null;
+        const rest = std.mem.trimStart(u8, src[tok.pos + 2 ..], " ");
+        if (!std.mem.startsWith(u8, rest, "Never") or (rest.len > 5 and isIdentCont(rest[5]))) return null;
+        const line = src[lineStart(src, tok.pos)..tok.pos];
+        const at = if (std.mem.startsWith(u8, line, "sub ")) 0 else 1 + (std.mem.find(u8, line, " sub ") orelse return null);
+        const header = std.mem.trim(u8, line[at + 4 ..], " ");
+        // What follows its parameters: `!`, `!E`, `keeps s`, or nothing.
+        const end = if (std.mem.findScalarLast(u8, header, ')') orelse std.mem.findScalarLast(u8, header, ']')) |i| i + 1 else 0;
+        if (std.mem.findScalar(u8, header[end..], '!') != null) return .{ .severity = .@"error", .pos = tok.pos, .end = tok.pos + 2, .message = self.format("a `sub` that can fail does return, with its error, so it is not `Never`: write `sub {s}`", .{header}) };
+        if (std.mem.find(u8, header[end..], " keeps ")) |k| return .{ .severity = .@"error", .pos = tok.pos, .end = tok.pos + 2, .message = self.format("a `sub` returns, and one that never does is a `fun`: write `fun {s} -> Never{s}`", .{ header[0 .. end + k], header[end + k ..] }) };
+        return .{ .severity = .@"error", .pos = tok.pos, .end = tok.pos + 2, .message = self.format("a `sub` returns, and one that never does is a `fun`: write `fun {s} -> Never`", .{header}) };
     }
 
     /// Whether `{`, which the parser did not expect, stands where an

@@ -36,7 +36,6 @@ sub main()!
   time.sleep(ms: 5)!
   print("exiting", keep.len)
   os.exit(4)
-  _ = >ts!
 EOF
 
 # Tasks that never wait keep their workers from stopping. Main exits once
@@ -69,7 +68,6 @@ sub main()!
     _ = !started.recv()!
   print("exiting", keep.len)
   os.exit(6)
-  >ts!
 EOF
 
 # Little to free: waking the workers would cost more than it saves.
@@ -88,7 +86,6 @@ sub main()!
   time.sleep(ms: 5)!
   print("exiting")
   os.exit(3)
-  _ = >ts!
 EOF
 
 td=0; [[ $(uname) == Darwin || $(uname) == Linux ]] && td=1
@@ -222,8 +219,6 @@ sub main()!
   _ = !ch.recv()!
   print("exiting", keep.len)
   os.exit(5)
-  _ = >ts!
-  >p!
 EOF
 rig build --release -o elsewhere elsewhere.rig >build.log 2>&1 || fail "build elsewhere: $(cat build.log)"
 for workers in 2 2 2 2 3; do

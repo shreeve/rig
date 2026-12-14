@@ -339,6 +339,11 @@ pub const Facts = struct {
     pub fn neverReturns(f: Facts, name: Sexp) bool {
         return f.c().decides(.never_returns, f.c().startOf(name));
     }
+    /// Whether the function whose name leaf is `name` is declared
+    /// `-> Never`.
+    pub fn declaredNever(f: Facts, name: Sexp) bool {
+        return name == .src and f.c().declaredNever(name.src.pos);
+    }
     /// In a split build, the unit that owns the function or method whose
     /// name leaf is `name`, when it is cut (`units.decide`).
     pub fn splitUnitOf(f: Facts, name: Sexp) ?u16 {

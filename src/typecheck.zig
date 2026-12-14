@@ -64,6 +64,7 @@ const CallCheck = @import("check/calls.zig");
 const ClosureCheck = @import("check/closures.zig");
 const ExprCheck = @import("check/expr.zig");
 const FlowCheck = @import("check/flow.zig");
+const NeverCheck = @import("check/never.zig");
 const PatternCheck = @import("check/patterns.zig");
 const StdFormCheck = @import("check/stdforms.zig");
 const StmtCheck = @import("check/stmt.zig");
@@ -93,7 +94,6 @@ pub fn checkModule(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) Error!vo
         .tree = tree,
     };
     defer c.deinit();
-    try StdFormCheck.placePanics(&c, tree, .value);
     for (ctx.const_order.items) |*decl| try c.checkRewritten(decl, Checker.checkDecl, .{});
     // A compile-time function was checked before the constants that call
     // it (`resolve.ensureCtFun`, `checkCtFun`).
@@ -114,7 +114,6 @@ pub fn checkCtFun(ctx: *SemContext, decl: Sexp) Error!void {
         .in_ct_fun = true,
     };
     defer c.deinit();
-    try StdFormCheck.placePanics(&c, decl, .value);
     try c.checkRewritten(&decl, Checker.checkDecl, .{});
     try ViewCheck.checkViewBases(&c, decl, decl, false, true);
 }
@@ -475,15 +474,19 @@ pub const Checker = struct {
     /// and that construct (`sema.eachJumpTo`), recorded as the construct
     /// is entered (`enterFrame`).
     jump_targets: std.AutoHashMapUnmanaged(parser.NodeId, Sexp) = .empty,
-    /// Where each `panic` of a body stands (`placePanics`); one absent
-    /// stands where a value is needed.
-    panic_places: std.AutoHashMapUnmanaged(parser.NodeId, PanicPlace) = .empty,
+    /// Where each `panic` and call of a body stands, of the bodies
+    /// `NeverCheck.placeOf` has walked; one absent stands where a value is
+    /// needed.
+    places: std.AutoHashMapUnmanaged(parser.NodeId, NeverCheck.Place) = .empty,
     /// The types inference found for arguments (`argType`).
     arg_types: std.AutoHashMapUnmanaged(parser.NodeId, ArgFound) = .empty,
     /// The arguments `arg_types` holds, in the order it took them while a
     /// statement may be rewritten: those a check that found a rewrite
     /// typed are typed again (`checkUnderMark`).
     arg_typed: std.ArrayList(parser.NodeId) = .empty,
+    /// The types quiet checks found for the fallbacks inside the `??` or
+    /// `catch` being checked (`ExprCheck.fallbackGives`).
+    fallbacks: Fallbacks = .{},
     /// What typing found that the walk over paths reads
     /// (`checkViewBases`): the members a call resolved as a method, with
     /// how it takes its self and what it returns; the type each
@@ -502,6 +505,11 @@ pub const Checker = struct {
     loop_pairs: std.AutoHashMapUnmanaged(SymbolId, LoopPair) = .empty,
     /// The bindings of a `match <x` arm: each owns what it binds.
     owned_bindings: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
+    /// Whether the last closure whose result was inferred ends in a
+    /// `panic` or a call that never returns, so it gives no value to
+    /// join: a quiet check of one takes its `never_calls` back
+    /// (`ClosureCheck.checkLambdaGiven`).
+    never_gives: bool = false,
     /// Inside `argType`, whose argument the call checks again with the
     /// type it is expected to have: the generic instances found there
     /// are not recorded.
@@ -542,6 +550,10 @@ pub const Checker = struct {
         /// return type is inferred.
         ret: TypeId,
         is_sub: bool = true,
+        /// The body, where one is being checked (`NeverCheck.placeOf`).
+        root: Sexp = .nil,
+        /// The body of a function declared `-> Never`.
+        never: bool = false,
         /// Where a `!` in the code being checked sends its failure.
         fail_to: FailTarget = .module,
         /// The `return`s of the closure whose return type is inferred.
@@ -600,17 +612,38 @@ pub const Checker = struct {
 
     pub const ReturnSite = struct { node: Sexp, ty: ?TypeId };
 
-    /// What the node being checked stands in, which its context sets for
-    /// the check below it and puts back after: one value, saved and put
-    /// back whole or by field (docs/internals/INTERNALS.md, "Typecheck's
-    /// context").
+    /// The fallbacks of the `??` and `catch` forms being checked, and how
+    /// many of those forms are open. A fallback that holds another is
+    /// checked twice or more, to learn its type and then against the type
+    /// wanted, and each check asks for the type of the one inside, so the
+    /// checks would double with each level. Within the outermost form a
+    /// fallback's type is the same each time: what it names is bound
+    /// before it or in it. A closure's parameters may take other types
+    /// each time its body is checked, so a body has its own
+    /// (`ClosureCheck.checkLambdaGiven`).
+    pub const Fallbacks = struct {
+        open: u32 = 0,
+        types: std.AutoHashMapUnmanaged(parser.NodeId, TypeId) = .empty,
+
+        pub fn close(self: *Fallbacks) void {
+            self.open -= 1;
+            if (self.open == 0) self.types.clearRetainingCapacity();
+        }
+    };
+
     /// What a quiet check of an argument finds (`CallCheck.argFound`):
     /// its type, and, where it gives one of its parts
     /// (`sema.yieldsThroughParts`), whether a leaf of it
     /// (`sema.yieldedLeaves`) is text and whether one is bytes. An
-    /// `$embed` is neither: it goes beside either.
-    pub const ArgFound = struct { ty: TypeId, text: bool = false, bytes: bool = false };
+    /// `$embed` is neither: it goes beside either. `text_first` where it
+    /// is text by a `??` or `catch` whose left side is text
+    /// (`CallCheck.givesTextFirst`).
+    pub const ArgFound = struct { ty: TypeId, text: bool = false, bytes: bool = false, text_first: bool = false };
 
+    /// What the node being checked stands in, which its context sets for
+    /// the check below it and puts back after: one value, saved and put
+    /// back whole or by field (docs/internals/INTERNALS.md, "Typecheck's
+    /// context").
     pub const Expect = struct {
         /// The position of a name that is the object of a field read or a
         /// spread's operand being checked: a group's name there reads its
@@ -840,6 +873,7 @@ pub const Checker = struct {
         self.refused.deinit(a);
         self.arg_types.deinit(a);
         self.arg_typed.deinit(a);
+        self.fallbacks.types.deinit(a);
         self.methods.deinit(a);
         self.expected.deinit(a);
         self.value_tails.deinit(a);
@@ -852,7 +886,7 @@ pub const Checker = struct {
         self.literal_results.deinit(a);
         self.result_hints.deinit(a);
         self.jump_targets.deinit(a);
-        self.panic_places.deinit(a);
+        self.places.deinit(a);
         self.else_conds.deinit(a);
     }
 
@@ -1549,10 +1583,11 @@ pub const Checker = struct {
         } else false;
         // `main` lowers to a fallible Zig `main`.
         const fallible = is_main or rig.subFails(node) or rig.returnType(node).isKind(.error_union);
-        if (node.isKind(.fun) and !is_main) try self.checkFunReturns(node, ret);
+        const never = self.ctx.declaredNever(name.src.pos);
+        if (node.isKind(.fun) and !is_main and !never) try self.checkFunReturns(node, ret);
         // A Zig-backed declaration's body is its Zig function.
         if (ir.get(node, .body) == .nil) return;
-        try self.checkBody(ir.get(node, .body), .{ .ret = ret, .is_sub = is_sub, .fail_to = if (fallible) .caller else .{ .infallible = name }, .name = name });
+        try self.checkBody(ir.get(node, .body), .{ .ret = ret, .is_sub = is_sub, .fail_to = if (fallible) .caller else .{ .infallible = name }, .name = name, .never = never });
     }
 
     // -------------------------------------------------------------------------
@@ -2360,6 +2395,7 @@ pub const Checker = struct {
         const saved = self.body;
         defer self.body = saved;
         self.body = context;
+        self.body.root = body;
         const ret = context.ret;
         const wants_value = !context.is_sub and ret != self.t().void_id;
         if (!body.isKind(.block)) {
@@ -2488,6 +2524,7 @@ pub const Checker = struct {
             // A call to be rewritten has no type yet (`preludeMethod`).
             for (self.arg_typed.items[typed..]) |id| _ = self.arg_types.remove(id);
             self.arg_typed.shrinkRetainingCapacity(typed);
+            self.fallbacks.types.clearRetainingCapacity();
             const p = self.ctx.parser.?;
             try p.byteLiterals(slot, self.bytes.items[bytes..]);
             self.bytes.shrinkRetainingCapacity(bytes);
@@ -3052,16 +3089,6 @@ pub const Checker = struct {
     /// How a value is hidden from the rules that wait for a task
     /// (`hidesNoTask`).
     pub const Hidden = enum { erased, isolated, captured };
-
-    /// Where a `panic` stands (`placePanics`).
-    pub const PanicPlace = enum {
-        /// A statement, or a branch's value: allowed.
-        statement,
-        /// Where a value is needed.
-        value,
-        /// In a `defer` or `errdefer`.
-        deferred,
-    };
 
     // ---- templates -------------------------------------------------------------
 

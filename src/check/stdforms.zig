@@ -553,69 +553,6 @@ pub fn checkPrint(self: *Checker, call: Sexp, args: []const Sexp, to: Output) Er
     return self.t().void_id;
 }
 
-/// `panic(a, b, ...)`: a message, written as `print` writes it, and
-/// the end of the program, so it gives no value. It stands where
-/// `placePanics` allows it.
-pub fn checkPanic(self: *Checker, e: Sexp) Error!TypeId {
-    const args = ir.Panic.args(e);
-    const place = self.panic_places.get(CompatCheck.nodeId(e)) orelse .value;
-    switch (place) {
-        .statement => {},
-        .value => try self.errAt(e, "`panic` ends the program and gives no value, so it stands as a statement or as a branch's value", .{}),
-        .deferred => try self.errAt(e, "`panic` cannot stand in deferred code, which runs as its scope ends; check before the scope ends instead", .{}),
-    }
-    if (args.len == 0) try self.errAt(e, "`panic` needs a message: say what went wrong", .{});
-    try checkFormatArgs(self, args, "`panic`", "print");
-    // A misplaced `panic` is poison, so what uses it reports nothing more.
-    return if (place == .statement) self.t().noreturn_id else self.t().invalid_id;
-}
-
-/// Record where each `panic` under `e` stands, `e` standing at
-/// `place`, by a positive list: a block's statement, the value of an
-/// `if` or `match` branch, the right side of `??`, and the tail of a
-/// `catch` handler stand as statements, and a body is a block.
-/// Everything else needs a value. Deferred code keeps `deferred`.
-pub fn placePanics(self: *Checker, e: Sexp, place: Checker.PanicPlace) Error!void {
-    const kind = e.kind() orelse return;
-    const stmt: Checker.PanicPlace = if (place == .deferred) .deferred else .statement;
-    const value: Checker.PanicPlace = if (place == .deferred) .deferred else .value;
-    switch (kind) {
-        .panic => {
-            try self.panic_places.put(self.ctx.allocator, CompatCheck.nodeId(e), place);
-            for (ir.Panic.args(e)) |a| try placePanics(self, a, value);
-        },
-        .block => for (ir.Block.stmts(e)) |s| try placePanics(self, s, stmt),
-        .@"if" => {
-            try placePanics(self, ir.If.cond(e), value);
-            try placePanics(self, ir.If.then(e), stmt);
-            try placePanics(self, ir.If.@"else"(e), stmt);
-        },
-        .match => {
-            try placePanics(self, ir.Match.subject(e), value);
-            for (ir.Match.arms(e)) |arm| {
-                try placePanics(self, ir.Arm.pattern(arm), value);
-                try placePanics(self, ir.Arm.guard(arm), value);
-                try placePanics(self, ir.Arm.body(arm), stmt);
-            }
-        },
-        .@"??" => {
-            try placePanics(self, ir.@"??".left(e), value);
-            try placePanics(self, ir.@"??".right(e), stmt);
-        },
-        .@"catch" => {
-            try placePanics(self, ir.Catch.value(e), value);
-            try placePanics(self, ir.Catch.handler(e), stmt);
-        },
-        .labeled => try placePanics(self, ir.Labeled.stmt(e), place),
-        .@"defer", .@"errdefer" => try placePanics(self, ir.get(e, .body), .deferred),
-        .fun, .sub, .drop_decl, .@"test", .lambda => {
-            const body = ir.get(e, .body);
-            for (rig.children(e)) |c| try placePanics(self, c, if (CompatCheck.sameNode(c, body)) .statement else .value);
-        },
-        else => for (rig.children(e)) |c| try placePanics(self, c, value),
-    }
-}
-
 /// The values `print`, `String(...)`, and `!t.append(...)` (`who`) write
 /// as text, each as `print` writes it: any value but a `Void`, a
 /// bare `none`, or one holding a `[]U8`, positionally. They are only
@@ -2549,7 +2486,9 @@ fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!Typ
         if (leaf.isKind(.template)) break true;
     } else false;
     const found = try CallCheck.argFound(self, arg);
-    const text = template or (!found.bytes and (found.text or ViewCheck.isText(self, found.ty)));
+    // `a ?? b` and `a catch b` are of the type of `a`: where that is text,
+    // bytes in `b` are the mistake, and the argument is no second one.
+    const text = template or found.text_first or (!found.bytes and (found.text or ViewCheck.isText(self, found.ty)));
     // An `$embed(path)` passed here is the file's bytes, not text, beside
     // text or beside bytes (`ViewCheck.embeddedBytes`).
     for (leaves.items) |leaf| if (ViewCheck.isEmbedCall(self, leaf)) try self.ctx.recordEmbedBytes(leaf);
@@ -5107,7 +5046,7 @@ pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
     const shape = "each arm of `task.select` is `(!ch).on_recv(|v| ...)` or `(!ch).on_send(<v, || ...)`";
     // Every arm's function first, each typed alone (`armResult`):
     // their join is what each must give, so no arm's order decides it.
-    const Arm = struct { recv: bool, elem: TypeId, given: []const TypeId, gives: TypeId, panics: bool };
+    const Arm = struct { recv: bool, elem: TypeId, given: []const TypeId, gives: TypeId, never: bool };
     const arms = try self.ctx.arena.allocator().alloc(Arm, args.len);
     for (args, arms) |arm, *out| {
         if (!arm.isKind(.call) or !ir.Call.callee(arm).isKind(.member)) return try CallCheck.badCall(self, args, arm, "{s}", .{shape});
@@ -5126,16 +5065,19 @@ pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
         const given: []const TypeId = if (recv) try self.ctx.dupeIds(&.{try self.ctx.intern(.{ .optional = elem })}) else &.{};
         const f = arm_args[arm_args.len - 1];
         const gives = (try armResult(self, f, given)) orelse return try CallCheck.skipCall(self, args);
-        const panics = gives == self.t().noreturn_id or (f.isKind(.lambda) and sema.tailOf(ir.Lambda.body(f)).isKind(.panic));
-        out.* = .{ .recv = recv, .elem = elem, .given = given, .gives = gives, .panics = panics };
+        out.* = .{ .recv = recv, .elem = elem, .given = given, .gives = gives, .never = f.isKind(.lambda) and self.never_gives };
     }
     // The join: the first returning arm's value, failing when any arm can, with
     // the set of them that holds every other, else any error.
     var sets: std.ArrayList(TypeId) = .empty;
     for (arms) |arm| if (self.ctx.types.get(arm.gives) == .fallible) try sets.append(self.ctx.arena.allocator(), self.ctx.types.get(arm.gives).fallible.set);
-    // An arm that never returns (`panic`) gives no value to join.
+    // An arm whose last line never returns, a `panic` or a call of a
+    // function declared `-> Never`, gives a value only where it returns
+    // early, so it decides the join only when every arm ends so.
     const first = for (arms) |arm| {
-        if (!arm.panics) break arm.gives;
+        if (!arm.never) break arm.gives;
+    } else for (arms) |arm| {
+        if (!sema.returnsNothing(self.ctx, arm.gives)) break arm.gives;
     } else arms[0].gives;
     const value = if (self.ctx.types.get(first) == .fallible) self.ctx.types.get(first).fallible.ok else first;
     const returns = if (sets.items.len == 0) value else try self.ctx.intern(.{ .fallible = .{ .ok = value, .set = for (sets.items) |held| {
@@ -5368,6 +5310,7 @@ pub fn stdModule(self: *Checker, module_sym: SymbolId) ?[]const u8 {
 /// written there (`closureType`), a closure's view, or a function's
 /// name.
 pub fn armResult(self: *Checker, f: Sexp, params: []const TypeId) Error!?TypeId {
+    self.never_gives = false;
     if (f.isKind(.lambda)) {
         const ty = try closureType(self, f, params, false);
         if (self.isPoison(ty) or self.ctx.types.get(ty) != .function) return null;

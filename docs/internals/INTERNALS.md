@@ -1956,7 +1956,9 @@ reported once and does not report again among them (`kept_reported`,
 check taken back reports its errors again. The types `argType` finds
 (`Checker.arg_types`) are not on it, since a quiet check keeps them so
 that nested calls are typed once; `checkUnderMark` forgets those of a
-statement it rewrites. `rollback` gives
+statement it rewrites. Nor are the types of the fallbacks inside the
+`??` or `catch` being checked (`Checker.fallbacks`), kept so that nested
+fallbacks are, until the outermost form is checked. `rollback` gives
 every column what it held at the mark, drops the diagnostics reported
 and the decisions asked since, and closes the mark; `commit` closes it
 and keeps them. Marks nest, and with none open the trail is empty and
@@ -5980,15 +5982,34 @@ that is a recorded fact.
   nor is a function that gives a value: the runtime reads some
   functions' Zig results by reflection, and an actor's method maps
   `noreturn` back to `void` (`Result` in `tasks.zig`), which it could not
-  do for a value type. No checker reads the fact, so nothing a program
-  means changes: a call is still typed `Void`, and code after it is
-  still accepted, which Zig 0.17 compiles after a call of a `noreturn`
+  do for a value type. A function declared `-> Never` starts marked
+  (`SemContext.never_fns`), its body proved by the ownership walk, and a
+  direct call of one, std's `os.exit` among them, diverges
+  (`Facts.never_calls`). No checker reads a fact the pass infers, so
+  nothing a program means changes: a call of a function not declared so
+  is still typed `Void`, and code after it is still accepted, which Zig 0.17 compiles after a call of a `noreturn`
   function, coercing a pointer to one to a pointer to a function
   returning `void` as well. LLVM then drops each caller's path past the
   call, which a `void` result kept in a split build. `rig.split.crosses`
   refuses a `noreturn` function, so no unit cuts it: each compiles it,
   and every call is direct. `test/rig/emit-never-returns.rig.test` holds
   the cases.
+
+- **`-> Never`.** A function declared so has a `sub`'s type, so a value,
+  a task, an API's witness, an actor's method, lowering, and emit need
+  nothing of their own; `SemContext.never_fns` holds its declaration.
+  `NeverCheck.checkCall` (src/check/never.zig) types a direct call of one
+  `noreturn`, where it stands as a statement or a branch's value, and
+  records it in `Facts.never_calls`; `SemContext.leaves` is `rig.leaves`
+  with those calls, and every pass after typing asks it. The place is
+  found by a walk of the body, made when the first `panic` or call of the
+  kind in it is checked, so a body with neither costs nothing. The
+  ownership walk and its liveness end the path at the call, as at a
+  `panic`; a body of one whose end the walk still reaches is an error
+  there (`exits.neverEnded`), and a `return` in it is one in the check.
+  A holder whose drop runs a body stays live to its scope's end on such a
+  path (`live.holderLiveDepth`), so a running task keeps its views.
+  `test/rig/never.rig.test` holds the cases.
 
 - **Evaluation order of arguments.** A call's arguments are evaluated
   in the order they are written and passed in the order the parameters

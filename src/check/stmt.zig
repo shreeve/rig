@@ -24,6 +24,7 @@ const GenericCheck = @import("generics.zig");
 const CallCheck = @import("calls.zig");
 const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
+const NeverCheck = @import("never.zig");
 const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const ViewCheck = @import("views.zig");
@@ -81,7 +82,7 @@ pub fn checkStmt(self: *Checker, stmt: Sexp) Error!void {
         },
         .@"break" => try FlowCheck.checkBreak(self, stmt),
         .@"continue" => _ = try FlowCheck.resolveJump(self, stmt),
-        .panic => _ = try StdFormCheck.checkPanic(self, stmt),
+        .panic => _ = try NeverCheck.checkPanic(self, stmt),
         .pass, .rarely => {},
         .@"defer", .@"errdefer" => {
             if (head == .@"errdefer") try checkErrdeferCanRun(self, stmt);
@@ -218,7 +219,9 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
     if (try StdFormCheck.discardedSwap(self, stmt)) return;
     // A test's last line is its value: a `Bool` decides the test.
     if (self.body.in_test and CompatCheck.sameSite(stmt, self.expect.test_tail) and ExprCheck.canonical(self, ty) == self.t().bool_id) return self.ctx.record(.test_checks, stmt, try testReport(self, stmt));
-    if (!hasEffect(stmt)) {
+    // A fallback that never returns does nothing for the value it guards.
+    const guards = stmt.isKind(.@"??") and self.ctx.neverReturns(ir.@"??".right(stmt)) and !hasEffect(ir.@"??".left(stmt));
+    if (guards or !hasEffect(stmt)) {
         // A statement `<e` is a drop everywhere but on a line whose
         // value is used, which a closure's last line is, though this
         // closure gives none.
@@ -246,7 +249,7 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
 /// the value is dropped otherwise. Going on with the value is binding it:
 /// `new a = a ?? return 1`, exact where `a` is a local's plain name.
 fn unwrapStatement(self: *Checker, stmt: Sexp) Error!bool {
-    if (!stmt.isKind(.@"??") or !rig.leaves(ir.@"??".right(stmt))) return false;
+    if (!stmt.isKind(.@"??") or !self.ctx.leaves(ir.@"??".right(stmt))) return false;
     const row = comptime fixits.byId("stmt.unwrap");
     const left = ir.@"??".left(stmt);
     const src = CallCheck.sourceText(self, stmt);
@@ -311,6 +314,10 @@ pub fn checkReturn(self: *Checker, node: Sexp) Error!void {
     if (value != .nil) try ViewCheck.recordUse(self, value, .take);
     const ret = self.body.ret;
     if (self.body.fail_to == .deferred) try self.errAt(node, "cannot `return` inside `defer`; the deferred code runs as the function exits", .{});
+    if (self.body.never) {
+        if (value != .nil) _ = try PatternCheck.synthExpr(self, value);
+        return self.errAt(node, NeverCheck.returns_here, .{self.text(self.body.name)});
+    }
     // A test returns the `Bool` that decides it.
     if (self.body.in_test and value != .nil) {
         const ty = try PatternCheck.synthExpr(self, value);
@@ -399,7 +406,7 @@ pub fn checkDestructure(self: *Checker, node: Sexp) Error!void {
     if (value.isKind(.results)) return parallelAssignment(self, node, targets, value);
     var ok = try checkResultTargets(self, targets);
     const call = CompatCheck.resultCall(value) orelse Sexp.nil;
-    if (ok and !isResultsValue(self, value)) {
+    if (ok and !try isResultsValue(self, value)) {
         try self.errAt(value, "several results are bound from a call that gives them: `{s} = f()`, `f()!`, `f()?`, or a fallback that jumps (`f() ?? return`, `f() catch return`, `catch break`, `catch continue`); a value cannot stand for several results", .{try targetNames(self, targets)});
         _ = try FlowCheck.synthQuiet(self, value);
         for (targets) |tg| if (tg.isKind(.set)) try poisonTarget(self, tg);
@@ -497,15 +504,14 @@ pub fn checkResultTargets(self: *Checker, targets: []const Sexp) Error!bool {
 
 /// The value of a destructure, by a positive list: a call, alone or
 /// under `!` or `?`, or with a `??` or `catch` fallback that jumps.
-pub fn isResultsValue(self: *const Checker, value: Sexp) bool {
-    _ = self;
+pub fn isResultsValue(self: *Checker, value: Sexp) Error!bool {
     const head = value.kind() orelse return false;
     return switch (head) {
         .call => true,
         .propagate => ir.Propagate.value(value).isKind(.call),
         .propagate_none => ir.PropagateNone.value(value).isKind(.call),
-        .@"??" => ir.@"??".left(value).isKind(.call) and CompatCheck.isJumpNode(ir.@"??".right(value)),
-        .@"catch" => ir.Catch.value(value).isKind(.call) and CompatCheck.isJumpNode(ir.Catch.handler(value)),
+        .@"??" => ir.@"??".left(value).isKind(.call) and try NeverCheck.leaves(self, ir.@"??".right(value)),
+        .@"catch" => ir.Catch.value(value).isKind(.call) and try NeverCheck.leaves(self, ir.Catch.handler(value)),
         else => false,
     };
 }
@@ -605,6 +611,10 @@ pub fn checkReturnResults(self: *Checker, node: Sexp, value: Sexp) Error!void {
     if (self.body.fail_to == .deferred) try self.errAt(node, "cannot `return` inside `defer`; the deferred code runs as the function exits", .{});
     for (parts) |p| try ViewCheck.recordUse(self, p, .take);
     const ret = self.body.ret;
+    if (self.body.never) {
+        for (parts) |p| _ = try PatternCheck.synthExpr(self, p);
+        return self.errAt(node, NeverCheck.returns_here, .{self.text(self.body.name)});
+    }
     const tys: ?[]const TypeId = if (self.body.returns != null) null else sema.resultsOf(self.ctx, ret);
     const want = tys orelse {
         for (parts) |p| _ = try PatternCheck.synthExpr(self, p);
@@ -949,7 +959,7 @@ fn rewrapsOptional(self: *Checker, name: []const u8, ty: TypeId, target: Sexp, r
     };
     if (!rhs.isKind(.@"??")) return;
     const left = ir.@"??".left(rhs);
-    if (left != .src or !std.mem.eql(u8, self.text(left), name) or !rig.leaves(ir.@"??".right(rhs))) return;
+    if (left != .src or !std.mem.eql(u8, self.text(left), name) or !self.ctx.leaves(ir.@"??".right(rhs))) return;
     const a = self.ctx.arena.allocator();
     const src = CallCheck.sourceText(self, rhs);
     const ty_name = try self.tyName(ty);

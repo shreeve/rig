@@ -357,11 +357,17 @@ fn markMoved(ctx: *SemContext, e: Sexp) !void {
         .@"if" => if (ir.If.@"else"(e) != .nil) try moveTail(ctx, e),
         .@"??", .@"catch", .match, .@"while", .raw_block => try moveTail(ctx, e),
         .cap_move => if (ctx.symbolOf(ir.get(e, .name))) |cap| ctx.moved.set(ctx.symbols.items[cap].origin),
-        .fun => if (ir.Fun.returns(e) != .nil) try moveTail(ctx, ir.Fun.body(e)),
+        .fun => if (givesValue(ctx, e)) try moveTail(ctx, ir.Fun.body(e)),
         .lambda => if (lambdaYields(ctx, e)) try moveTail(ctx, ir.Lambda.body(e)),
         else => {},
     }
     for (rig.children(e)) |c| try markMoved(ctx, c);
+}
+
+/// Whether the last statement of `decl`'s body is its value: a `fun`'s,
+/// but not one's declared `-> Never`.
+fn givesValue(ctx: *const SemContext, decl: Sexp) bool {
+    return decl.isKind(.fun) and ir.Fun.returns(decl) != .nil and !ctx.declaredNever(ir.Fun.name(decl).src.pos);
 }
 
 fn moveName(ctx: *SemContext, node: Sexp) void {
@@ -728,7 +734,7 @@ const Lowerer = struct {
             }
         };
         const body = ir.get(decl, .body);
-        const value = try l.stmts(body, f.body, decl.isKind(.fun) and ir.Fun.returns(decl) != .nil);
+        const value = try l.stmts(body, f.body, givesValue(l.ctx, decl));
         f.region(f.body).value = value;
         try l.heldHeaders(decl, body);
         try l.seal(f);

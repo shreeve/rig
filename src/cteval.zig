@@ -309,6 +309,9 @@ pub fn checkSignature(ctx: *SemContext, def: Sexp, fn_ty: TypeId) Error!void {
         if (isScalar(ctx, ty)) continue;
         try ctx.errAt(ir.get(p, .type), "compile-time function `{s}` cannot take a `{s}`: its parameters are integers, `Bool`, and plain enums", .{ name, try sema.formatType(ctx, ty) });
     }
+    if (ctx.declaredNever(ir.Fun.name(def).src.pos)) {
+        return ctx.errAt(ir.Fun.returns(def), "compile-time function `{s}` cannot be `-> Never`: it gives an integer, a `Bool`, a plain enum, or an array of them; write the `panic(...)` where it is called", .{name});
+    }
     if (!sema.containsPoison(ctx, f.returns) and !isPlain(ctx, f.returns)) {
         try ctx.errAt(ir.Fun.returns(def), "compile-time function `{s}` cannot give a `{s}`: it gives an integer, a `Bool`, a plain enum, or an array of them", .{ name, try sema.formatType(ctx, f.returns) });
     }
