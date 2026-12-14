@@ -106,14 +106,14 @@ test "in a release build", "hello", release: true
   file "greeting.txt"
     hello
 
-test "printed, joined, and in a template, in a release build", '''
+test "printed, joined, and in a template, in a release build", release: true, '''
   hello
   hello hello
   <hello> hello! hello
   hello hello true
   hello hello
   hello hello hello hello
-''', release: true
+'''
   # The assembler places the bytes, so Zig knows where they are as it
   # compiles but not what they hold: `print`, `String(...)`, and a
   # template write them as the program runs.

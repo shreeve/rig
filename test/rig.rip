@@ -159,11 +159,18 @@ cases = (file) ->
         else if /^\/.*\/[a-z]*$/.test(it)
           cur.args.push({ regex: it.slice(1, it.lastIndexOf('/')), flags: it.slice(it.lastIndexOf('/') + 1) })
         else if it is "'''"
+          # What no `'''` alone closes would take the cases after it as
+          # its text, which then never run, so it stops the run.
           text = []
+          opened = i + 1
           i++
           while i < lines.length and lines[i] isnt "'''"
-            text.push(lines[i].replace(/^  /, ''))
+            l = lines[i]
+            throw Error.new("#{basename(file)}:#{i + 1}: `'''` closes a result alone on its line; its case's options go before it, on the header's line") if l.startsWith("'''")
+            throw Error.new("#{basename(file)}:#{i + 1}: a case starts inside the result that `'''` opens at line #{opened}, which no `'''` alone closes") if /^(code|fail|fix|warn|test|bomb) "/.test(l)
+            text.push(l.replace(/^  /, ''))
             i++
+          throw Error.new("#{basename(file)}:#{opened}: no `'''` alone closes the result") if i >= lines.length
           cur.args.push({ heredoc: text.join('\n') })
         else
           cur.args.push({ text: it })
@@ -709,7 +716,7 @@ setup = ->
       slots.get(c).push(p)
   for plan in plans
     for c, i in plan.all
-      job = { file: plan.label ?? basename(plan.file), name: c.name, verb: c.verb, line: c.line, bodyLine: c.bodyLine, args: c.args, opts: c.opts, map: c.map, path: c.path, out: c.out, err: c.err, given: c.given }
+      job = { file: plan.label ?? basename(plan.file), name: c.name, verb: c.verb, line: c.line, bodyLine: c.bodyLine, args: c.args, opts: c.opts, map: c.map, path: c.path, sum: sumOf(c.source, c.files), files: c.files.map((f) -> f.path), out: c.out, err: c.err, given: c.given }
       id = "#{plan.area}.#{String(i).padStart(3, '0')}"
       unless c.verb in ['test', 'bomb']
         todo(id, JSON.stringify(job))
@@ -1102,6 +1109,25 @@ checkCode = (c) ->
     need = printed(a).split('\n').map(norm).filter((l) -> l isnt '').join('\n')
     throw Error.new("the emitted Zig has no #{JSON.stringify(need.split('\n')[0])}") unless got.includes(need)
 
+# What a case's program is, in one hash: its source and its other files.
+sumOf = (source, files) ->
+  h = Bun.CryptoHasher.new('sha256').update(source)
+  h.update("\0#{f.path}\0").update(f.text) for f in files
+  h.digest('hex')
+
+# A job runs its own case's program: the files at its path hold what the
+# test file gave the case when the job was queued. A path that holds
+# another case's program fails here, and never passes or fails as it.
+checkOwn = (c) ->
+  return unless c.sum?
+  home = dirname(c.path)
+  try
+    text = readFileSync(c.path, (if c.verb is 'torture' then 'latin1' else 'utf8'))
+    held = sumOf(text, c.files.map((p) -> { path: p, text: readFileSync(join(home, p)) }))
+  catch err
+    throw Error.new("the case's program is not at #{relative(root, c.path)}: #{err.message}")
+  throw Error.new("#{relative(root, c.path)} holds another program than this case's: the case did not run") unless held is c.sum
+
 # A pack's job: one Zig compile of the cases of a file (`rig batch build`).
 # Its `state` says which build it records, and whether it built, for the
 # cases that wait on it. A pack none of whose cases rig accepts builds
@@ -1453,6 +1479,7 @@ perform = (task, ctx) ->
   started = Date.now()
   failure = null
   try
+    checkOwn(c)
     switch c.verb
       when 'fail' then checkFail(c)
       when 'fix' then checkFix(c)
