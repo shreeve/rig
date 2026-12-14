@@ -1358,6 +1358,12 @@ trigStubs =
 # Trig's peak is 12.5 GB on the Mac (`/usr/bin/time -l`) but about 45 GB on
 # Linux (burst's mete log: 45.8 GB), a bug to fix; until then its task's
 # `-m` cap is 48G. The other oracle tasks keep 8G.
+# Its own job under mete, one at a time (`--max 1`), with the cap above and
+# the time limit the task has had (5m).
+trigLauncher = ->
+  return launcher unless launcher[0] is 'mete'
+  ['mete', 'run', '-l', 'rig:oracle-trig', '--max', '1', '-m', '48G', '-t', '5m', '--']
+
 checkTrig = (c) ->
   src = join(c.path, 'src')
   main = join(c.path, 'tools', 'trig', 'main.rig')
@@ -1379,7 +1385,7 @@ checkTrig = (c) ->
   for name, text of trigStubs
     mkdirSync(join(dir, name))
     writeFileSync(join(dir, name, "#{name}.rig"), text)
-  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, launcher, { memory: '48G' })
+  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, trigLauncher())
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
   all = (r.out + r.err).split('\n')
