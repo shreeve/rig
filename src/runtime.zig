@@ -9677,6 +9677,7 @@ fn writePanicTrace(w: *std.Io.Writer) void {
 }
 
 /// Take the lock Zig reads and adds to the debug information under.
+/// Uncounted for preemption: the caller holds `panics.lock`, which is.
 fn lockInfo(info: *std.debug.SelfInfo, debug_io: std.Io) void {
     if (builtin.os.tag == .macos) info.mutex.lockUncancelable(debug_io) else info.rwlock.lockUncancelable(debug_io);
 }
