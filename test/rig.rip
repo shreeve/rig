@@ -502,6 +502,8 @@ zigJobs = ->
 # another launcher it runs as a case's command does.
 # The task holds min(4, the pool's workers) of them (`-c` above the pool's
 # size is refused), and no `-c` where the pool's size is unknown.
+# `-m 16G`: rig and rig-oracle compile side by side, up to 4.2 GB each on
+# Linux, and a third compile can run beside them, so 8G killed some builds.
 poolWorkers = null
 buildWorkers = ->
   poolWorkers ?= Number(Bun.spawnSync({ cmd: ['mete', 'status', '--json'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().match(/"workers":(\d+)/)?[1] ?? 0)
@@ -509,7 +511,7 @@ buildWorkers = ->
 buildLauncher = ->
   return launcher unless launcher[0] is 'mete'
   k = buildWorkers()
-  ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '-m', '8G', '--max', '1', '-t', '30m', '--']
+  ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '-m', '16G', '--max', '1', '-t', '30m', '--']
 buildJobs = -> if launcher[0] is 'mete' and buildWorkers() > 1 then ["-j#{buildWorkers()}"] else zigJobs()
 
 # This runner's hash: what it writes changes with it.
