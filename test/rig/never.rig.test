@@ -470,6 +470,59 @@ fail "an actor's call goes on", "8:4: `f` is declared `-> Never`, but it returns
 
   f(*Actor(Door(n: 1)))
 
+test "a select arm that ends in a call joins nothing", seeds: 20, "7 7 7"
+  # An arm that never returns gives no value, so it decides no type,
+  # wherever it stands and however its paths end.
+  use std.os
+  use std.task
+
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  fun ready() -> *Chan[Int]!
+    c = *Chan[Int](1)
+    !c.send(7)!
+    c
+
+  a = *Chan[Int](1)
+  b = ready()!
+  x = task.select(
+    (!a).on_recv(|v| fail("no")),
+    (!b).on_recv(|v| v ?? 0),
+  )!
+  c = ready()!
+  y = task.select(
+    (!c).on_recv(|v| v ?? 0),
+    (!a).on_recv(|v| os.exit(3)),
+  )!
+  d = ready()!
+  z = task.select(
+    (!a).on_recv(|v|
+      if v == none
+        os.exit(4)
+      else
+        panic("no")
+    ),
+    (!d).on_recv(|v| v ?? 0),
+  )!
+  print(x, y, z)
+
+bomb "a select arm that ends in a call runs it", "got 7", prints: "before"
+  use std.task
+
+  fun fail(n: Int) -> Never
+    panic("got", n)
+
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  !a.send(7)!
+  print("before")
+  x = task.select(
+    (!a).on_recv(|v| fail(v ?? 0)),
+    (!b).on_recv(|v| v ?? 0),
+  )!
+  print(x)
+
 # ---- The body ---------------------------------------------------------------
 
 fail "a body that can reach its end", "2:3: `fail` is declared `-> Never`, but it returns here; end this path with `panic(...)`, `os.exit(...)`, or a `loop` with no `break`", errors: 1
@@ -629,6 +682,37 @@ fail "a sub returns", "a `sub` returns, and one that never does is a `fun`: writ
 
   stop(1)
 
+fail "a sub that fails", "a `sub` that can fail does return, with its error, so it is not `Never`: write `sub serve()!`"
+  sub serve()! -> Never
+    panic("x")
+
+  print(1)
+
+fail "a sub that fails with a set", "a `sub` that can fail does return, with its error, so it is not `Never`: write `sub serve(n: Int)!Bad`"
+  error Bad
+    low
+
+  sub serve(n: Int)!Bad -> Never
+    panic(n)
+
+  print(1)
+
+fail "a sub that keeps a view", "a `sub` returns, and one that never does is a `fun`: write `fun put(v: !List[?String], s: ?String) -> Never keeps s`"
+  sub put(v: !List[?String], s: ?String) keeps s -> Never
+    panic(s)
+
+  print(1)
+
+fail "a compile-time function", "1:24: compile-time function `cfail` cannot be `-> Never`: it gives an integer, a `Bool`, a plain enum, or an array of them; write the `panic(...)` where it is called", errors: 1
+  fun cfail[n: Int] -> Never
+    panic("ct")
+
+  fun cap[n: Int] -> Int
+    panic("too big") if n > 3
+    n * 2
+
+  print(cap[2])
+
 fail "the name Never is taken", "`Never` is a reserved built-in nominal name and cannot be redefined"
   obj Never
     n: Int
@@ -641,7 +725,7 @@ fail "an API asks for no method that never returns", "so an API asks for a `sub`
 
   print(1)
 
-fail "a C function that never returns", "`Never`", errors: 1
+fail "a C function that never returns", "1:23: nothing checks that a function outside Rig never returns, so it is not declared `-> Never`: write `extern sub abort(...)`, and a `panic(...)` after a call of it", errors: 1
   extern fun abort() -> Never
 
   print(1)
