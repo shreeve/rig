@@ -106,6 +106,40 @@ test "in a release build", "hello", release: true
   file "greeting.txt"
     hello
 
+test "printed, joined, and in a template, in a release build", '''
+  hello
+  hello hello
+  <hello> hello! hello
+  hello hello true
+''', release: true
+  # The assembler places the bytes, so Zig knows where they are as it
+  # compiles but not what they hold: `print`, `String(...)`, and a
+  # template write them as the program runs.
+  use lib
+
+  GREETING = $embed("w.txt")
+  ALSO = GREETING
+  PICKED = GREETING if FLAG else "other"
+  FLAG = true
+
+  sub main()
+    print($embed("w.txt"))
+    s = $embed("w.txt")
+    print(s, ALSO)
+    t = String(ALSO, "!")
+    print(`<{GREETING}>`, t, lib.WORD)
+    o: ?String = PICKED
+    u = String()
+    !u.append(o)
+    v: String = `{s}`
+    print(u, `{lib.WORD}`, v == "hello")
+
+  file "lib.rig"
+    pub WORD = $embed("w.txt")
+
+  file "w.txt", hex
+    68 65 6c 6c 6f
+
 fail "a missing file", "1:12: $embed: cannot read \"nothing.txt\" (no such file), relative to "
   s = $embed("nothing.txt")
   print(s)

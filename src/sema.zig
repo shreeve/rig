@@ -1134,6 +1134,12 @@ pub const SymbolFlags = packed struct(u64) {
     /// (`target.has_feature`), whose call on constants is one. Rig knows its
     /// type, never its value, so its verdict is the same on every machine.
     per_target: bool = false,
+    /// A constant, or a local, whose value holds the bytes of a file
+    /// `$embed` gives (`embedLeaf`). Zig knows where those bytes are as
+    /// it compiles, since the assembler places them (`rig.Embed`), but
+    /// not what they hold, so `print` and a template read them as the
+    /// program runs.
+    embeds: bool = false,
     /// A function declared `inline fun`: it has no address, so it is only
     /// called, never a value.
     inline_marked: bool = false,
@@ -1180,7 +1186,7 @@ pub const SymbolFlags = packed struct(u64) {
     open_set: bool = false,
     _: u5 = 0,
     /// Room for flags to come.
-    spare: u30 = 0,
+    spare: u29 = 0,
 };
 
 /// How a method takes its self, from the declared first parameter.
@@ -2283,6 +2289,11 @@ pub const Facts = struct {
     /// Call of a generic function (or a statement `f[Int]` that is the
     /// call) -> its type arguments.
     generic_calls: FastMap(NodeKey, GenericCall) = .empty,
+    /// A value `print`, `String(...)`, or a template's slot writes that
+    /// holds an embedded file's bytes (`embedLeaf`): emit writes it as a
+    /// run-time value (`rig.rt`), so Zig never joins its bytes into the
+    /// text around it as it compiles.
+    embed_reads: FastMap(u64, void) = .empty,
     /// `$embed("path")` -> the file's place in the package,
     /// `__rig_embed/` and its path from the program's directory, set by
     /// the module graph once it found the file (`EmbedSite`).
@@ -5872,6 +5883,13 @@ pub const SemContext = struct {
     pub fn scopeOf(self: *const SemContext, node: Sexp) ?ScopeId {
         const key = nodeKey(node) orelse return null;
         return self.facts.scopes.get(key);
+    }
+
+    /// Whether `print`, `String(...)`, or a template writes `e`, which
+    /// holds an embedded file's bytes, as a run-time value
+    /// (`Facts.embed_reads`).
+    pub fn readsEmbed(self: *const SemContext, e: Sexp) bool {
+        return self.facts.embed_reads.contains(exprKey(e) orelse return false);
     }
 
     /// Whether a match's arms, without a default arm, cover every value
@@ -18527,6 +18545,44 @@ pub fn perTargetLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
         },
         else => return null,
     }
+}
+
+/// The first `$embed(...)` in `e`, or name or `module.name` of a
+/// constant or a local whose value holds one (`SymbolFlags.embeds`).
+/// Null when `e` names none.
+pub fn embedLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
+    switch (e) {
+        .src => {
+            const id = ctx.symbolOf(e) orelse ctx.lookupInScopeOnly(module_scope, identAt(ctx.source, e) orelse return null) orelse return null;
+            return if (ctx.symbols.items[id].flags.embeds) e else null;
+        },
+        .list => {
+            if (e.isKind(.enum_lit) or e.isKind(.symbol)) return null;
+            if (e.isKind(.builtin) and std.mem.eql(u8, identAt(ctx.source, ir.Builtin.name(e)) orelse "", "embed")) return e;
+            if (e.isKind(.member)) {
+                if (foreignMemberOf(ctx, e)) |f| return if (f.flags.embeds) e else null;
+                return embedLeaf(ctx, ir.Member.object(e));
+            }
+            for (e.items()) |c| if (embedLeaf(ctx, c)) |leaf| return leaf;
+            return null;
+        },
+        else => return null,
+    }
+}
+
+/// Whether a value of `ty` may view an embedded file's bytes
+/// (`embedLeaf`): text, `Static` or `?String`, or a `[]U8`, through
+/// views and optionals.
+pub fn mayViewEmbed(ctx: *const SemContext, ty: TypeId) bool {
+    const t = unwrapOptionals(ctx, unwrapViews(ctx, ty));
+    if (t == ctx.types.static_id or t == ctx.types.string_view_id) return true;
+    return switch (ctx.types.get(t)) {
+        .slice => |sl| switch (ctx.types.get(sl.elem)) {
+            .int => |i| i.bits == 8 and !i.signed,
+            else => false,
+        },
+        else => false,
+    };
 }
 
 /// The symbol `module.name` names in an imported module; null when `e`

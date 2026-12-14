@@ -653,6 +653,7 @@ pub fn checkFormatArg(self: *Checker, a: Sexp, who: []const u8, verb: []const u8
         try self.ctx.recordView(a, implicit);
     };
     if (try ViewCheck.writeViewRead(self, a, ty, .{ .value = sema.unwrapViews(self.ctx, ty) })) return;
+    if (!self.isPoison(ty) and sema.mayViewEmbed(self.ctx, ty) and sema.embedLeaf(self.ctx, a) != null) try self.ctx.record(.embed_reads, a, {});
     // A task shows nothing of what it gives: what is meant is its
     // result, and `<t` and `>t` are one key apart.
     if (!self.isPoison(ty) and (sema.isTask(self.ctx, sema.unwrapViews(self.ctx, ty)) or sema.isTaskSet(self.ctx, sema.unwrapViews(self.ctx, ty)))) {
@@ -852,6 +853,8 @@ pub fn templateFolds(self: *Checker, tpl: Sexp) bool {
         if (v.isKind(.show) or v.isKind(.spec) or !CallCheck.isComptimeKnown(self, v)) return false;
         const ty = ExprCheck.canonical(self, self.ctx.typeOf(v) orelse return false);
         if (!(sema.isInteger(self.ctx, ty) or ty == self.t().bool_id or ty == self.t().static_id)) return false;
+        // An embedded file's bytes are known only as the program runs.
+        if (ty == self.t().static_id and sema.embedLeaf(self.ctx, v) != null) return false;
     }
     return true;
 }

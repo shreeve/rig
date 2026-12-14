@@ -4557,8 +4557,9 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
                 // `cap[8]`: a compile-time call, whose value the
                 // checker computed.
                 .ct_call => if (self.ctx.get(.ct_calls, e)) |c| c.result != null else false,
-                // `$variants(T)`, and `$embed("f")`, whose bytes Zig
-                // reads when it compiles.
+                // `$variants(T)`, and `$embed("f")`, whose place Zig
+                // knows when it compiles (its bytes only as the program
+                // runs, `embedLeaf`).
                 .builtin => std.mem.eql(u8, self.text(ir.Builtin.name(e)), "variants") or std.mem.eql(u8, self.text(ir.Builtin.name(e)), "embed"),
                 // `U8(65)`: a constant integer as an integer type;
                 // `target.has_feature(.avx2)`: a fact of the target.

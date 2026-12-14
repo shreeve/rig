@@ -674,7 +674,8 @@ Anywhere else, such as an operand of `==` or the object of `.len`, a
 template is rejected.
 
 A template whose every slot is an Int, a Bool, or a `Static` known when
-the program is compiled is **fixed text**, a `Static` built then: it
+the program is compiled (not an embedded file's bytes, `$embed`) is
+**fixed text**, a `Static` built then: it
 may stand where a `Static` goes, where a `?String` goes it needs no
 temporary, and a module's constant may be one. A slot of any other
 kind, a Float, an enum, or a show slot `{=e}` among them, is written
@@ -6880,7 +6881,9 @@ many megabytes costs a build about what copying it costs. A file that cannot be 
 file of 2 GiB or more are rejected where the call is written. A build
 after the file's bytes change builds again. The call is a constant, so
 a module constant may be one, but a compile-time function, which holds
-no text, cannot make one.
+no text, cannot make one. Its bytes are placed as the program is linked,
+so a template that holds them is not fixed text, and `print` writes
+them as the program runs.
 
 ```rig file=greeting.txt
 hello

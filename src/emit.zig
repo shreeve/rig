@@ -11165,7 +11165,15 @@ pub const Emitter = struct {
         try self.emitPrintOperand(a);
     }
 
+    /// A value that holds an embedded file's bytes goes through `rig.rt`
+    /// (`SemContext.readsEmbed`): Zig would join a constant's bytes into
+    /// the text around it as it compiles, and the assembler places these.
     fn emitPrintOperand(self: *Emitter, a: Sexp) Error!void {
+        if (self.facts.node(.readsEmbed, a)) {
+            try self.w.writeAll(rt(.rt) ++ "(");
+            try self.emitBare(a);
+            return self.w.writeAll(")");
+        }
         if (try self.printsByAddress(a)) {
             const saved_read = self.read_place;
             defer self.read_place = saved_read;
