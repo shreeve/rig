@@ -240,7 +240,7 @@ fail "a returned place is viewed with `?`, on each branch", "6:12: returning a v
 
   print(P(a: List(), n: String("a")).one(0))
 
-fail "a view of what the function owns is not returned, marked or not", "9:10: cannot return a view of `s`, which belongs to this function", "13:10: cannot return a view of `p`, which belongs to this function", "16:10: cannot return a view of `p`, which belongs to this function", "21:15: cannot return a view of `xs`, which belongs to this function", errors: 4
+fail "a view of what the function owns is not returned, marked or not", "9:10: cannot return a view of `s`, which belongs to this function", "13:10: cannot return a view of `p`, which belongs to this function", "16:10: cannot return a view of `p`: a parameter taken by value belongs to this function and ends with it; take `p: ?P` to return a view of the caller's value", "21:15: cannot return a view of `xs`, which belongs to this function", errors: 4
   obj P
     n: String
 
@@ -588,7 +588,7 @@ fail "a kept view beside a call that never returns is written `?`", "14:12: `hea
     f(!s, true)
     print(g(!s, true), k(!s, 0))
 
-fail "a kept view in each of nested fallbacks is written `?`", "15:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "15:24: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "16:24: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", "16:39: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", errors: 4, whole: true
+fail "a kept view in each of nested fallbacks is written `?`", "15:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "15:24: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "16:28: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", "16:43: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", errors: 4, whole: true
   error Bad
     no
 
