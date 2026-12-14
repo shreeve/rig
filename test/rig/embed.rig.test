@@ -106,6 +106,135 @@ test "in a release build", "hello", release: true
   file "greeting.txt"
     hello
 
+test "printed, joined, and in a template, in a release build", release: true, '''
+  hello
+  hello hello
+  <hello> hello! hello
+  hello hello true
+  hello hello
+  hello hello hello hello
+'''
+  # The assembler places the bytes, so Zig knows where they are as it
+  # compiles but not what they hold: `print`, `String(...)`, and a
+  # template write them as the program runs.
+  use lib
+
+  GREETING = $embed("w.txt")
+  ALSO = GREETING
+  PICKED = GREETING if FLAG else "other"
+  FLAG = true
+
+  obj Page
+    body: Static = GREETING
+    n: Int
+
+  PAGE = Page(n: 1)
+
+  sub main()
+    print($embed("w.txt"))
+    s = $embed("w.txt")
+    print(s, ALSO)
+    t = String(ALSO, "!")
+    print(`<{GREETING}>`, t, lib.WORD)
+    o: ?String = PICKED
+    u = String()
+    !u.append(o)
+    v: String = `{s}`
+    print(u, `{lib.WORD}`, v == "hello")
+    w: Static? = GREETING
+    if w as x
+      print(x, `{x}`)
+    match GREETING
+      "no" => print("no")
+      x => print(x, PAGE.body, lib.PAGE.body, `{PAGE.body}`)
+
+  file "lib.rig"
+    pub WORD = $embed("w.txt")
+
+    pub obj Page
+      pub body: Static = WORD
+      pub n: Int
+
+    pub PAGE = Page(n: 1)
+
+  file "w.txt", hex
+    68 65 6c 6c 6f
+
+test "printed from a value a constructor makes", '''
+  hello hello <hello> hello
+  hello Page(body: "hello", n: 2) hello
+  hello hello hello ["hello"]
+  hello <hello> 5
+  hello hello
+  hello hello own
+'''
+  # Zig knows a constructor's field where it is made, an `inline`
+  # function's argument, and a payload as it compiles: one that holds an
+  # embedded file's bytes is written as the program runs.
+  use lib
+
+  G = $embed("w.txt")
+
+  obj Page
+    body: Static = G
+    n: Int
+
+  obj Book
+    page: Page
+    n: Int
+
+  enum Ev
+    text(s: Static)
+    done
+
+  inline fun shown(s: Static) -> Int
+    print(s, `<{s}>`, s.len)
+    s.len
+
+  sub main()
+    print(Page(n: 1).body, String(Page(n: 1).body), `<{Page(n: 1).body}>`, lib.Page(n: 4).body)
+    p = Page(n: 2)
+    print(p.body, p, `{p.body}`)
+    print([Page(n: 1)][0].body, Book(page: Page(n: 1), n: 1).page.body, [G, "x"][0], [G])
+    _ = shown(Page(n: 1).body)
+    match Ev.text(s: Page(n: 1).body)
+      .text(s) => print(s, `{s}`)
+      .done => print("done")
+    u = String()
+    !u.append(Page(n: 1).body)
+    print(u, Page(n: 1).body if u == "hello" else "b", Page(body: "own", n: 1).body)
+
+  file "lib.rig"
+    pub WORD = $embed("w.txt")
+
+    pub obj Page
+      pub body: Static = WORD
+      pub n: Int
+
+  file "w.txt", hex
+    68 65 6c 6c 6f
+
+fail "compared in a module constant", "5:6: `G` is an embedded file's text, which is read only as the program runs, so a module constant cannot compare it: compare it in a function", "6:29: `ALSO` is an embedded file's text", "7:8: `lib.WORD` is an embedded file's text", "8:15: `$embed(\"w.txt\")` is an embedded file's text", errors: 4, whole: true
+  use lib
+
+  G = $embed("w.txt")
+  ALSO: Static? = G
+  EQ = G == "hello"
+  PICK = 1 if not ("hello" == ALSO) else 2
+  LESS = lib.WORD < "z"
+  SAME = "a" != $embed("w.txt")
+  # Whether it is there at all, and how long it is, Zig knows.
+  HELD = ALSO != none
+
+  sub main()
+    print(HELD)
+
+  file "lib.rig"
+    pub WORD = $embed("w.txt")
+
+  file "w.txt"
+    hello
+
 fail "a missing file", "1:12: $embed: cannot read \"nothing.txt\" (no such file), relative to "
   s = $embed("nothing.txt")
   print(s)

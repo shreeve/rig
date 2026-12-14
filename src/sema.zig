@@ -60,6 +60,7 @@ const resolve = @import("resolve.zig");
 const typecheck = @import("typecheck.zig");
 const lir = @import("lir.zig");
 const lowering = @import("lower.zig");
+pub const liftLevels = lir.liftLevels;
 const accounts = @import("accounts.zig");
 const timing = @import("timing.zig");
 pub const cteval = @import("cteval.zig");
@@ -1134,6 +1135,12 @@ pub const SymbolFlags = packed struct(u64) {
     /// (`target.has_feature`), whose call on constants is one. Rig knows its
     /// type, never its value, so its verdict is the same on every machine.
     per_target: bool = false,
+    /// A constant, the module's or a fixed local, whose value names the
+    /// bytes of a file `$embed` gives (`embedLeaf`). Zig knows where they
+    /// are as it compiles, not what they hold, since the assembler places
+    /// them (`rig.Embed`): no comparison or fixed template reads them at
+    /// compile time.
+    embeds: bool = false,
     /// A function declared `inline fun`: it has no address, so it is only
     /// called, never a value.
     inline_marked: bool = false,
@@ -1180,7 +1187,7 @@ pub const SymbolFlags = packed struct(u64) {
     open_set: bool = false,
     _: u5 = 0,
     /// Room for flags to come.
-    spare: u30 = 0,
+    spare: u29 = 0,
 };
 
 /// How a method takes its self, from the declared first parameter.
@@ -4995,6 +5002,15 @@ pub const SemContext = struct {
         try ctx.scopes.append(allocator, .{ .parent = null });
         try ctx.syncTypeInfo();
         return ctx;
+    }
+
+    /// The module the names emitted for this module's errors and types
+    /// carry (`error.@"geo.Error.bad"`, a type's `__rig_name`): its own,
+    /// or none for the root. A module of the standard library keeps its
+    /// name as the root (`rig test std.NAME`), since its Zig shim names
+    /// its errors by it (`error.@"std.file.Error.not_found"`).
+    pub fn nameModule(self: *const SemContext) []const u8 {
+        return if (self.is_root and !self.is_std) "" else self.name;
     }
 
     pub fn deinit(self: *SemContext) void {
@@ -18573,6 +18589,29 @@ pub fn perTargetLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
                 return perTargetLeaf(ctx, ir.Member.object(e));
             }
             for (e.items()) |c| if (perTargetLeaf(ctx, c)) |leaf| return leaf;
+            return null;
+        },
+        else => return null,
+    }
+}
+
+/// The first `$embed(...)` in `e`, or name or `module.name` of a
+/// constant whose value names one (`SymbolFlags.embeds`). Null when `e`
+/// names none.
+pub fn embedLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
+    switch (e) {
+        .src => {
+            const id = ctx.symbolOf(e) orelse ctx.lookupInScopeOnly(module_scope, identAt(ctx.source, e) orelse return null) orelse return null;
+            return if (ctx.symbols.items[id].flags.embeds) e else null;
+        },
+        .list => {
+            if (e.isKind(.enum_lit) or e.isKind(.symbol)) return null;
+            if (e.isKind(.builtin) and std.mem.eql(u8, identAt(ctx.source, ir.Builtin.name(e)) orelse "", "embed")) return e;
+            if (e.isKind(.member)) {
+                if (foreignMemberOf(ctx, e)) |f| return if (f.flags.embeds) e else null;
+                return embedLeaf(ctx, ir.Member.object(e));
+            }
+            for (e.items()) |c| if (embedLeaf(ctx, c)) |leaf| return leaf;
             return null;
         },
         else => return null,

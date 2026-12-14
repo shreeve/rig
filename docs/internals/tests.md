@@ -115,7 +115,9 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
   `main`, not a module constant: a case that needs a module constant,
   or a function beside `main`, is a whole program with `sub main()`.
 - **`'''` opens a result of many lines**, closed by `'''` alone at the
-  left margin; its lines are written two spaces in.
+  left margin; its lines are written two spaces in. Options go before it,
+  on the header's line. A result nothing closes stops the run, as the
+  cases after it would be read as its text.
 - **Options follow as `key: value`:** `release: true` (also built and run
   in Zig's safe mode), `timeout: SECONDS` (default 120), `exit: N` (the
   status a `test` exits with), `errors: N` (exactly N errors, for a
