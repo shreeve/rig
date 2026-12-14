@@ -4734,6 +4734,25 @@ fail "text to view in a branch where bytes go", "type mismatch: expected `?Strin
 
     print(count(t if t.len == 1 else "b"))
 
+fail "text as the fallback of bytes", "`\"lit\"` is text, and another branch of the argument is bytes", "`?t` is text, and another branch of the argument is bytes", "`t.trim()` is text, and another branch of the argument is bytes", "`\"x\"` is text, and another branch of the argument is bytes", "`\"in\"` is text, and another branch of the argument is bytes", "`\"slot\"` is text, and another branch of the argument is bytes", errors: 6
+  fun count(b: []U8) -> Int
+    b.len
+
+  fun part(b: []U8, k: Int) -> ([]U8)? from b
+    return none if k == 0
+    b
+
+  sub main()
+    xs: List[U8] = List()
+    t = String(" own ")
+    s: []U8 = ?xs
+    print(count(part(s, 0) ?? "lit"))
+    print(count(part(s, 0) ?? ?t))
+    print(count(part(s, 0) ?? t.trim()))
+    print(count(part(s, 0) ?? (s if t.len == 1 else "x")))
+    print(count(s if count(part(s, 0) ?? "in") == 1 else s))
+    print(`{count(part(s, 0) ?? "slot")}`)
+
 test "text a method keeps in its self as bytes", "3 2 1"
   obj Log
     items: List[[]U8]
