@@ -1803,7 +1803,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
                 try self.errAt(e, "a slice of a `![]T` views it; write `?{s}` or `!{s}`", .{ try ViewCheck.plainText(self, e), try ViewCheck.plainText(self, e) });
                 return self.t().invalid_id;
             }
-            return peeled;
+            return viewedSlice(self, e, peeled, used and viewed);
         },
         .array => |a| a.elem,
         // A view of a String is a `?String` that views it.
@@ -1812,16 +1812,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
             // A slice of a view of a String views what that view does,
             // as a slice of a `?String` does.
             if (!viewed and sliceViewsObject(self, obj_ty)) {
-                // A method's receiver takes the `?` inside parentheses
-                // when it slices a temporary: `?mk()[1..].trim()` puts
-                // it before the whole call.
-                const receiver = if (self.expect.current_call) |c| blk: {
-                    const callee = ir.Call.callee(c);
-                    break :blk callee.isKind(.member) and CompatCheck.sameNode(ir.Member.object(callee), e);
-                } else false;
-                if (receiver and !StmtCheck.placeOf(self, object).named()) {
-                    try self.errAt(e, "a slice of a String views it; write `(?{s})`", .{try ViewCheck.plainText(self, e)});
-                } else try self.errAt(e, "a slice of a String views it; write `?{s}`", .{try ViewCheck.plainText(self, e)});
+                try self.errAt(e, "a slice of a String views it; write `?{s}`", .{try ViewCheck.plainText(self, e)});
                 return self.t().invalid_id;
             }
             if (viewed and !StmtCheck.placeOf(self, object).named()) try ViewCheck.viewTempIn(self, object, e);

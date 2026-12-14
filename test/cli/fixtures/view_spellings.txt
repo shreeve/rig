@@ -344,3 +344,128 @@ sub main()
   xs = List[Int]([1, 2, 3])
   for x in ¿xs.reverse()
     !xs.push(x)
+=== a slice a `match` matches
+sub main()
+  s = String("abc")
+  match ¿s[1..]
+    "x" => print("x")
+    v => print(v)
+  !s.clear()
+  xs = List[Int]([1, 2, 3])
+  match ¿xs[1..]
+    [a, ..r] => print(a, r.len)
+    _ => pass
+  !xs.clear()
+  print(s.len, xs.len)
+=== a slice a `match` matches, and a change in its arm ! 5: cannot change `s` while a read view of it is still in use
+sub main()
+  s = String("abc")
+  match ¿s[1..]
+    v =>
+      !s.clear()
+      print(v)
+=== a slice a `match` matches, returned ! 5: cannot return a view of `s`, which belongs to this function
+fun f() -> ?String
+  s = String("abc")
+  match ¿s[1..]
+    "x" => return "x"
+    v => return v
+
+sub main()
+  print(f())
+=== a slice a `match` matches, kept past its source ! 7: cannot move `s` while a read view of it is still in use
+sub main()
+  keep: ?String = ""
+  s = String("abc")
+  match ¿s[1..]
+    "x" => pass
+    v => keep = v
+  <s
+  print(keep)
+=== a slice a `match` matches, pushed, and a change after ! 7: cannot assign to `s` while a read view of it is still in use
+sub main()
+  s = String("ab;cd")
+  o: List[?String] = List()
+  match ¿s[0..]
+    "" => pass
+    v => !o.push(v)
+  s = String("Z")
+  print(o[0])
+=== a slice of a held write view a `match` matches ! 4: cannot change `q` while a read view of it is still in use
+fun f(q: ![]Int) -> Int
+  match ¿q[1..]
+    [_, ..r] =>
+      q[2] = 77
+      r[0]
+    _ => 0
+
+sub main()
+  a = [1, 2, 3]
+  print(f(!a))
+=== a slice of a held String a `match` matches ! 4: cannot change `q` while a read view of it is still in use
+sub f(q: !String)
+  match ¿q[1..]
+    v =>
+      !q.clear()
+      print(v)
+
+sub main()
+  s = String("abc")
+  f(!s)
+=== a slice a `match` matches, while a task changes its source ! 8: cannot change `s` while a read view of it is still in use
+sub wr(a: !String)
+  !a.clear()
+
+sub main()
+  s = String("abc")
+  match ¿s[1..]
+    v =>
+      t = wr(!s)&
+      print(v)
+      >t
+=== a slice `matches` tests
+sub main()
+  xs = List[Int]([1, 2, 3])
+  if ¿xs[1..] matches [a, ..r]
+    print(a, r[0])
+  !xs.clear()
+=== a slice `matches` tests, and a change under it ! 4: cannot change `xs` while a read view of it is still in use
+sub main()
+  xs = List[Int]([1, 2, 3])
+  if ¿xs[1..] matches [a, ..r]
+    !xs.clear()
+    print(a, r[0])
+=== slices compared
+sub main()
+  s = String("abc")
+  t = String("xbc")
+  xs = List[Int]([1, 2])
+  print((¿s[1..]) == (¿t[1..]), (¿s[..1]) < (¿t[..1]), (¿xs[1..]) != (¿xs[..1]))
+  !s.clear()
+=== a slice compared, and a change beside it ! 7: cannot change `s` while a read view of it is still in use
+fun w(s: !String) -> Static
+  !s.clear()
+  "bc"
+
+sub main()
+  s = String("abc")
+  print((¿s[1..]) == w(!s))
+=== slices of a List compared, and a change beside it ! 7: cannot change `s` while a read view of it is still in use
+fun w(s: !List[Int]) -> Int
+  !s.clear()
+  1
+
+sub main()
+  s = List([1, 2, 3])
+  print((¿s[1..]) == (¿s[w(!s)..]))
+=== an element's field of a slice, and a change beside it ! 10: cannot change `xs` while a read view of it is still in use
+obj P
+  n: String
+
+fun w(s: !List[P]) -> Int
+  !s.clear()
+  1
+
+sub main()
+  xs = List([P(n: "ab"), P(n: "cd")])
+  print((¿xs[1..])[0].n, w(!xs))

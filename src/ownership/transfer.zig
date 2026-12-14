@@ -92,6 +92,8 @@ pub fn walkDecl(self: *Checker, sexp: Sexp) Error!void {
             lowered.dropConstants(self);
             self.decl_phase = .code;
             for (ir.Module.decls(sexp)) |c| if (!rig.isModuleConst(c)) try walkDecl(self, c);
+            // A body with an error in it may be walked in part.
+            if (self_check and self.errors_found == 0) expectViewsWalked(self, sexp);
         },
         .fun, .sub, .drop_decl, .@"test", .api, .api_add => if (self.decl_phase != .values) try walkCode(self, sexp),
         .@"struct", .@"enum", .errors, .generic_struct => {
@@ -287,7 +289,10 @@ pub fn walkStmtValueE(self: *Checker, e: lowered.Expr, sink: ?Sink) Error!Value 
     const stmt = e.node;
     const p = notes.span(self, stmt);
     if (!p.isEmpty()) self.anchor = p.start;
-    if (!self.reachable) return .{};
+    if (!self.reachable) {
+        if (self_check) try noteUnwalked(self, stmt);
+        return .{};
+    }
     // The temporaries from before stay first: every state the
     // statement reaches keeps them, and a scope it leaves is younger.
     const temps_len = self.temps.items.len;
@@ -377,6 +382,7 @@ pub fn walkUnerased(self: *Checker, e: lowered.Expr) Error!Value {
         // Plain data read through a view is copied where it stands,
         // and keeps nothing viewed (Core §6).
         .src => {
+            if (bareView(self, sexp)) |view| return walkImplicitView(self, e, view);
             if (ctx.readsThrough(sexp)) if (ctx.typeOf(sexp)) |ty| {
                 const reached = sema.unwrapViews(ctx, ty);
                 if (!types.mayCarryLoan(self, reached) and !generic.genericType(self, reached)) {
@@ -397,6 +403,7 @@ pub fn walkUnerased(self: *Checker, e: lowered.Expr) Error!Value {
         try rules.checkReadable(self, h.id, takePlaceRead(self, sexp), notes.startOf(self, sexp));
         return live.varValue(self, h.id);
     };
+    if (bareView(self, sexp)) |view| return walkImplicitView(self, e, view);
     // A temporary is taken into its statement's slot: a block or
     // `match` value's tail leaves its scope as it would for a binding.
     if (ctx.dropsTemp(sexp)) {
@@ -577,6 +584,9 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
 /// binding there was reported with it.
 pub fn walkRejectedView(self: *Checker, e: lowered.Expr) Error!Value {
     const operand = e.node;
+    const saved = self.viewing;
+    defer self.viewing = saved;
+    self.viewing = sema.decisionKeyOf(operand);
     if (operand == .src) if (self.find(operand)) |id| if (self.vars.items[id].closure) return .{};
     return walkE(self, e);
 }
@@ -585,7 +595,7 @@ pub fn walkRejectedView(self: *Checker, e: lowered.Expr) Error!Value {
 pub fn walkConsumedE(self: *Checker, e: lowered.Expr, sink: Sink) Error!Value {
     const expr = e.node;
     // A bare value viewed to read where a view is expected is walked as
-    // `?expr` (`View.implicit`).
+    // `?expr` (`bareView`).
     if (lowered.implicitView(self, e)) |view| {
         if (self_check) expectRole(self, e, .{ .use = .read_view, .implicit = true, .elems = viewsElements(self, expr) });
         return walkImplicitView(self, e, view);
@@ -1504,10 +1514,53 @@ pub fn viewsElements(self: *const Checker, e: Sexp) bool {
     return false;
 }
 
+/// The view bare value `e` is, wherever the walk meets it: one viewed to
+/// read with no `?` written (`View.implicit`), and a slice of what
+/// holds its elements, which views it however it is written
+/// (`SemContext.sliceViewOf`). Null for any other, and for the value a
+/// view is being walked of. Every walk of an expression asks here, so
+/// what a view keeps never depends on how it is spelled, or on which
+/// construct reads it.
+pub fn bareView(self: *const Checker, e: Sexp) ?sema.View {
+    const ctx = self.sema;
+    if (self.viewing) |v| if (sema.decisionKeyOf(e) == v) return null;
+    if (ctx.viewOf(e)) |view| return if (view.implicit) view else null;
+    if (!rig.isRangeIndex(e)) return null;
+    const view = ctx.sliceViewOf(e) orelse return null;
+    return if (view.has(.elems) or view.has(.text) or view.has(.read_only)) view else null;
+}
+
+/// In a self-checking build, that no path reaches statement `stmt`, so
+/// the walk leaves it out (`expectViewsWalked`).
+pub fn noteUnwalked(self: *Checker, stmt: Sexp) Error!void {
+    if (self_check) if (sema.decisionKeyOf(stmt)) |k| try self.views_walked.put(self.gpa, k, {});
+}
+
+/// In a self-checking build, that every implicit view recorded in the code
+/// of `e` was walked as one (`walkImplicitView`): one the walk missed
+/// would view its value and keep nothing from changing it.
+fn expectViewsWalked(self: *Checker, e: Sexp) void {
+    if (!self_check) return;
+    const key = sema.decisionKeyOf(e);
+    const walked = if (key) |k| self.views_walked.contains(k) else false;
+    if (self.sema.viewOf(e)) |view| if (view.implicit and !walked) {
+        const at = diag.lineCol(self.sema.source, self.sema.startOf(e));
+        std.debug.panic("{s}:{d}:{d}: internal error: an implicit view the ownership checker never walked", .{ self.sema.name, at.line, at.col });
+    };
+    if (e != .list) return;
+    // A statement no path reaches is not walked.
+    if (walked and self.sema.viewOf(e) == null) return;
+    for (rig.children(e)) |c| expectViewsWalked(self, c);
+}
+
 /// `e`, a bare value viewed to read where a view is expected, walked as
 /// the view `?e` would be: of its elements (`?a[..]`, `?t[..]`) when
 /// the view's first row is theirs, of the value otherwise.
 pub fn walkImplicitView(self: *Checker, e: lowered.Expr, view: sema.View) Error!Value {
+    if (self_check) if (sema.decisionKeyOf(e.node)) |k| try self.views_walked.put(self.gpa, k, {});
+    const saved = self.viewing;
+    defer self.viewing = saved;
+    self.viewing = sema.decisionKeyOf(e.node);
     for (view.steps()) |step| switch (step) {
         .lift => {},
         .elems, .text => return walkElems(self, e, e, .read),
@@ -1518,6 +1571,9 @@ pub fn walkImplicitView(self: *Checker, e: lowered.Expr, view: sema.View) Error!
 
 pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
     const inner = ie.node;
+    const saved = self.viewing;
+    defer self.viewing = saved;
+    self.viewing = sema.decisionKeyOf(inner);
     if (rig.isRangeIndex(inner)) return walkElems(self, ie, lowered.operand(self, ie, 0), kind);
     if (kind == .read and origins.throughReadView(self, inner)) return origins.walkThroughView(self, ie);
     const place = resolvePlace(self, inner) orelse {
@@ -1558,6 +1614,8 @@ pub fn writeViewTemp(self: *Checker, v: Value, start: usize) Error!Value {
 /// what the path's start views, whatever the type of each step.
 pub fn walkViewedPath(self: *Checker, e: lowered.Expr) Error!Value {
     if (!e.node.isKind(.member) and !e.node.isKind(.index)) return walkE(self, e);
+    // A slice on the way is a view of its own (`?xs[1..][0]`).
+    if (bareView(self, e.node) != null) return walkE(self, e);
     const obj = try walkViewedPath(self, lowered.operand(self, e, 0));
     if (e.node.isKind(.index)) _ = try walkE(self, lowered.operand(self, e, 1));
     return obj;
@@ -3793,7 +3851,7 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr, word: []const
     var info: Scrutinee = .{};
     var node = scrut;
     const written = scrut.isKind(.read) or scrut.isKind(.write);
-    const viewed = written or header == .viewed or header == .held;
+    const viewed = written or header == .viewed or header == .held or bareView(self, scrut) != null;
     if (viewed) {
         if (written) node = ir.get(scrut, .operand);
         info.via = .viewed;
