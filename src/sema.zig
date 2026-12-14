@@ -4952,6 +4952,15 @@ pub const SemContext = struct {
         return ctx;
     }
 
+    /// The module the names emitted for this module's errors and types
+    /// carry (`error.@"geo.Error.bad"`, a type's `__rig_name`): its own,
+    /// or none for the root. A module of the standard library keeps its
+    /// name as the root (`rig test std.NAME`), since its Zig shim names
+    /// its errors by it (`error.@"std.file.Error.not_found"`).
+    pub fn nameModule(self: *const SemContext) []const u8 {
+        return if (self.is_root and !self.is_std) "" else self.name;
+    }
+
     pub fn deinit(self: *SemContext) void {
         for (self.scopes.items) |*s| {
             s.symbols.deinit(self.allocator);
