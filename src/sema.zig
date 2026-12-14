@@ -4905,6 +4905,11 @@ pub const SemContext = struct {
     embed_sites: std.ArrayList(EmbedSite) = .empty,
     /// The embedded files calls make records from (`EmbedRecord`).
     embed_records: std.ArrayList(EmbedRecord) = .empty,
+    /// The `$embed` calls written where bytes go, as the argument of a
+    /// `[]U8` parameter or of `extend_from_bytes`, whose files may hold
+    /// any bytes; every other is text, which the module graph checks is
+    /// UTF-8 (`ModuleGraph.checkEmbeds`).
+    embed_bytes: std.ArrayList(NodeKey) = .empty,
     /// Each group made parameters before any body is checked
     /// (`typecheck.flattenGroups`), by the position of its name: its uses
     /// in the body are rewritten where typecheck finds them.
@@ -5029,6 +5034,7 @@ pub const SemContext = struct {
         self.group_params.deinit(self.allocator);
         self.embed_sites.deinit(self.allocator);
         self.embed_records.deinit(self.allocator);
+        self.embed_bytes.deinit(self.allocator);
         self.module_refs.deinit(self.allocator);
         self.file_uses.deinit(self.allocator);
         self.const_order.deinit(self.allocator);
@@ -6157,6 +6163,13 @@ pub const SemContext = struct {
         for (self.embed_sites.items) |e| if (e.node == id) return;
         const at = self.span(arg);
         try self.embed_sites.append(self.allocator, .{ .node = id, .start = at.start, .end = at.end, .path = path });
+    }
+
+    /// The `$embed` call `node` is written where bytes go
+    /// (`embed_bytes`); recorded once.
+    pub fn recordEmbedBytes(self: *SemContext, node: Sexp) !void {
+        const id = recordKey(node);
+        if (std.mem.findScalar(NodeKey, self.embed_bytes.items, id) == null) try self.embed_bytes.append(self.allocator, id);
     }
 
     /// The `$embed` call `node`, whose file a call makes records from;

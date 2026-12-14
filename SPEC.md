@@ -503,8 +503,9 @@ long as the program ([Static](#static)); one taken from a `String`
 **Text is UTF-8.** What would put other bytes in a `String`, a
 `?String`, or a `Static` is rejected: a byte escape past `\x7f` in text
 ([byte literals](#byte-literals)), `push` of bytes on a String
-(`push(b)`, `push[T, e](v)`, `push(v, keep: k)`), and a `for` over
-text. Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
+(`push(b)`, `push[T, e](v)`, `push(v, keep: k)`), a `for` over text,
+and `$embed(path)` of a file that is not UTF-8, as text
+([§5](#5-expressions)). Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
 `String.from_utf8(bytes)` is the one way they become text: a new String
 of a copy of them, or the error `TextError.utf8` when they are not
 UTF-8. Text passes where bytes go: a `?String`, a `Static`, or a String
@@ -6922,10 +6923,18 @@ It may not be absolute, and may not leave the program's directory, the
 one its root's imports are found in ([§1](#1-programs)), so a program
 is the files under that directory, wherever it is copied, as a Zig
 module is. The bytes are taken as they are: nothing in them is escaped
-or read as Rig, and Zig builds them into the program, so `rig check`
-reads none of them, but for the records of `Bool`s and enums a call
-makes of them, whose values it checks ([List](#list)), and a file of
-many megabytes costs a build about what copying it costs. A file that cannot be read, a directory, and a
+or read as Rig, and Zig builds them into the program, so a file of many
+megabytes costs a build about what copying it costs. A `Static` is
+text, which is UTF-8 ([§2](#2-types)), so the compiler reads the file
+and rejects one that is not, naming the byte where it stops being
+UTF-8, `$embed: "table.bin" is no text: text is UTF-8, and byte 0
+(0xff) starts no rune`, unless the call is written where bytes go: as
+the argument of a `[]U8` parameter (of a call that keeps no view of
+it), or of `extend_from_bytes`, which makes records of the bytes and
+checks the values of their `Bool`s and enums ([List](#list)), or
+inside `raw`, where text may hold any bytes. `rig check` reads no other
+file it embeds, and the program checks nothing
+when it runs. A file that cannot be read, a directory, and a
 file of 2 GiB or more are rejected where the call is written. A build
 after the file's bytes change builds again. The call is a constant, so
 a module constant may be one, but a compile-time function, which holds

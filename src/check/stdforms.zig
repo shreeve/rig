@@ -2538,6 +2538,8 @@ fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!Typ
     const ty = try CallCheck.argType(self, arg);
     const t = self.ctx.types.get(sema.unwrapViews(self.ctx, ty));
     const text = t == .string_view or t == .static or CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, ty)) == self.t().string_id;
+    // An `$embed(path)` passed here is the file's bytes, not text.
+    if (text and ViewCheck.isEmbedCall(self, arg)) try self.ctx.recordEmbedBytes(arg);
     return if (text) self.t().string_view_id else param;
 }
 
