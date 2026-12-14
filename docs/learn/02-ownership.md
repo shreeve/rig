@@ -1,5 +1,9 @@
 # Ownership without a collector
 
+> **Make ordinary code effortless and consequential decisions explicit.**
+>
+> Write `?` to keep a view. Leave it out to use one.
+
 Every program that allocates must answer one question: when is
 memory given back? C leaves it to you, and a missed `free` leaks while
 a second one corrupts the heap. Go, Java, and Python hand it to a
