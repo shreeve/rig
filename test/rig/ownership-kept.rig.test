@@ -1,0 +1,88 @@
+# ownership: views that are kept: a view of a name that holds one, and
+# the names a header binds.
+
+test "a view of a name that holds text or a slice is the view it holds", "bc bc cd\n[2, 3] [2, 3] 2\ndef\n1 2", whole: true
+  # `?v` of a `?String` or a `[]T` is a copy of it, as `v` is: it may
+  # outlive the name, and the name may be changed.
+
+  fun tail(t: ?String) -> ?String
+    v = ?t[1..]
+    w = ?v
+    ?w
+
+  fun rest(xs: []Int) -> []Int
+    r = ?xs[1..]
+    ?r
+
+  fun after(t: ?String) -> ?String
+    match t
+      v => return ?v
+
+  sub main()
+    t = String("abc")
+    v = ?t[1..]
+    w = v
+    k = ?w
+    inner: ?String = "q"
+    if t.len > 2
+      u = ?t[1..]
+      inner = ?u
+    print(k, inner, tail("bcd"))
+    a = [1, 2, 3]
+    s = rest(?a)
+    n = ?s
+    q = rest(?a)
+    print(n, q, n[0])
+    # The name is changed while a view made of it lives.
+    cur: ?String = "def"
+    was = ?cur
+    cur = "g"
+    print(was)
+    match a
+      [_, ..r] =>
+        m = ?r
+        print(a[0], m[0])
+
+fail "a view of a name that holds text or a slice holds what the name views", "7:3: cannot change `t` while a read view of it is still in use", "14:3: cannot assign to `a[1]` while a read view of `a` is still in use", "21:8: cannot move `t` while a read view of it is still in use", "26:8: cannot return a view of `t`, which belongs to this function", "31:8: cannot return a view of `a`, which belongs to this function", "38:3: cannot change `l` while a read view of it is still in use", errors: 6, whole: true
+  # An array's own storage is what its slice views, and stays viewed.
+
+  sub text()
+    t = String("abc")
+    v = ?t[1..]
+    k = ?v
+    !t.append("d")
+    print(k)
+
+  sub slice()
+    a = [1, 2, 3]
+    s = ?a[1..]
+    k = ?s
+    a[1] = 9
+    print(k)
+
+  sub moved()
+    t = String("abc")
+    v = ?t[1..]
+    k = ?v
+    u = <t
+    print(k, u)
+
+  fun local() -> ?String
+    t = String("abc")
+    v = ?t[1..]
+    return ?v
+
+  fun array() -> []Int
+    a = [1, 2, 3]
+    s = ?a[1..]
+    return ?s
+
+  sub list()
+    l = List([1, 2, 3])
+    s = ?l[1..]
+    k = ?s
+    !l.push(4)
+    print(k)
+
+  sub main()
+    pass

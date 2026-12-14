@@ -1727,12 +1727,24 @@ pub fn inVarStorage(self: *const Checker, e: Sexp) bool {
 /// is (`viewTarget`).
 pub fn viewOn(self: *Checker, id: VarId, loan: Loan) Error!Value {
     const held = self.flows.items[id].loans;
-    const v: Value = switch (viewTarget(self, self.vars.items[id])) {
+    const whole_read = loan.kind == .read and loan.path == whole_path;
+    const target: ViewTarget = if (whole_read and holdsTextOrSlice(self, id)) .read_view else viewTarget(self, self.vars.items[id]);
+    const v: Value = switch (target) {
         .write_view => .{ .loans = try self.unionLoans(try self.oneLoan(throughBinding(self, id, loan)), held) },
         .read_view => .{ .loans = held },
         .owner => .{ .loans = try self.oneLoan(loan) },
     };
     return if (origins.isSelfVar(self, id)) origins.tagSelf(self, v, id, loan.path) else v;
+}
+
+/// Whether var `id` holds a `?String` or a `[]T`. A view of it whole,
+/// `?v`, is a copy of it, as `v` is, whatever the binding's access: it
+/// reaches the bytes or elements, never the name.
+fn holdsTextOrSlice(self: *const Checker, id: VarId) bool {
+    return switch (types.typeData(self, self.vars.items[id].ty orelse return false)) {
+        .string_view, .slice => true,
+        else => false,
+    };
 }
 
 /// `loan`, on var `id`, marked a loan on the binding only

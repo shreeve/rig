@@ -15294,6 +15294,17 @@ const TargetWalk = struct {
         }
     }
 
+    /// What a `?T` of a `T` that is `ty` views through the copy it holds
+    /// (`copiedByReadView`): a `?[]Int` is the slice, and views its
+    /// elements.
+    fn copied(self: *TargetWalk, node: ViewNode) std.mem.Allocator.Error!void {
+        switch (node.ctx.types.get(node.ty)) {
+            .slice, .function, .callable => try self.visit(node),
+            .optional => |inner| try self.copied(.{ .ctx = node.ctx, .ty = inner, .args = node.args }),
+            else => {},
+        }
+    }
+
     fn visit(self: *TargetWalk, node: ViewNode) std.mem.Allocator.Error!void {
         const ctx = node.ctx;
         const t = ctx.types.get(node.ty);
@@ -15308,7 +15319,11 @@ const TargetWalk = struct {
                 .slice => |sl| .{ .ctx = ctx, .ty = sl.elem, .args = node.args, .elem = true },
                 else => .{ .ctx = ctx, .ty = inner, .args = node.args },
             }),
-            .read_view => |inner| try self.target(.{ .ctx = ctx, .ty = inner, .args = node.args }),
+            .read_view => |inner| {
+                try self.target(.{ .ctx = ctx, .ty = inner, .args = node.args });
+                try self.copied(.{ .ctx = ctx, .ty = inner, .args = node.args });
+                if (ctx.types.get(inner) == .type_var) if (node.args) |args| for (args.tys) |arg| try self.copied(.{ .ctx = args.ctx, .ty = arg });
+            },
             .slice => |sl| try self.target(.{ .ctx = ctx, .ty = sl.elem, .args = node.args, .elem = true }),
             .string_view => self.out.bytes = true,
             else => self.out.any = true,
