@@ -82,9 +82,13 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
     const outer = self.scope;
     const prev = self.enter(node);
     const saved = self.body;
+    const fallbacks = self.fallbacks;
+    self.fallbacks = .{};
     defer {
         self.scope = prev;
         self.body = saved;
+        self.fallbacks.types.deinit(self.ctx.allocator);
+        self.fallbacks = fallbacks;
     }
 
     for (captures) |cap| try checkCapture(self, cap, outer);

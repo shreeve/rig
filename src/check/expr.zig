@@ -1665,6 +1665,8 @@ pub fn synthBlock(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId {
 
 /// `a ?? b`: the value inside optional `a`, or `b` when `a` is `none`.
 pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
+    self.fallbacks.open += 1;
+    defer self.fallbacks.close();
     const left = ir.@"??".left(e);
     const right = ir.@"??".right(e);
     const opt = try PatternCheck.synthExpr(self, left);
@@ -1704,17 +1706,25 @@ pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
     return result;
 }
 
+/// The type a fallback, after `??` or `catch`, gives without its
+/// context, by a quiet check made once (`Checker.Fallbacks`).
+fn fallbackGives(self: *Checker, fallback: Sexp) Error!TypeId {
+    const id = if (fallback == .list) fallback.list.id else 0;
+    if (id != 0) if (self.fallbacks.types.get(id)) |ty| return ty;
+    self.tentative += 1;
+    defer self.tentative -= 1;
+    const ty = try FlowCheck.synthQuiet(self, fallback);
+    if (id != 0) try self.fallbacks.types.put(self.ctx.allocator, id, ty);
+    return ty;
+}
+
 /// A fallback, after `??` or `catch`, that names an error where a
 /// value is wanted: an error is returned, not given, so the hint
 /// writes the jump (`?? return Config.missing`). True when it
 /// reported.
 pub fn errorAsFallback(self: *Checker, fallback: Sexp, wanted: TypeId, op: []const u8) Error!bool {
     if (CompatCheck.isJumpNode(fallback) or self.isPoison(wanted) or sema.isErrorSet(self.ctx, wanted)) return false;
-    const ty = ty: {
-        self.tentative += 1;
-        defer self.tentative -= 1;
-        break :ty try FlowCheck.synthQuiet(self, fallback);
-    };
+    const ty = try fallbackGives(self, fallback);
     if (!sema.isErrorSet(self.ctx, ty)) return false;
     const shown = CallCheck.sourceText(self, fallback);
     try self.errAt(fallback, "`{s}` is an error, and `{s}` needs a fallback of type `{s}`; to fail with it, return it: `{s} return {s}`", .{ shown, op, try self.tyName(wanted), op, shown });
@@ -1743,11 +1753,7 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
     // A `?String` views a `String`, which never copies: reported.
     const viewed = sema.payloadViewed(self.ctx, holder_ty) orelse if (view == self.t().string_view_id) self.t().string_id else return null;
     const copies = copies: {
-        const ty = ty: {
-            self.tentative += 1;
-            defer self.tentative -= 1;
-            break :ty try FlowCheck.synthQuiet(self, fallback);
-        };
+        const ty = try fallbackGives(self, fallback);
         // A fallback whose type only its context gives (`.point`,
         // `List()`) is a value made there, never a view.
         if (self.isPoison(ty)) break :copies true;
@@ -1796,9 +1802,7 @@ pub fn viewedFallbackText(self: *Checker, fallback: Sexp, viewed: TypeId) Error!
 /// (`readsAsStringView`), as a branch joins the two.
 pub fn joinFallback(self: *Checker, result: TypeId, fallback: Sexp) Error!TypeId {
     if (result != self.t().static_id) return result;
-    self.tentative += 1;
-    defer self.tentative -= 1;
-    const ty = try FlowCheck.synthQuiet(self, fallback);
+    const ty = try fallbackGives(self, fallback);
     return if (CompatCheck.readValue(self.ctx, ty) == self.t().string_view_id) self.t().string_view_id else result;
 }
 
@@ -1842,6 +1846,8 @@ pub fn fallbackType(self: *Checker, inner: TypeId, expected: ?TypeId) TypeId {
 /// `expr catch |err| handler` names the error for the handler; it
 /// may be any error, since functions do not declare their errors.
 pub fn synthCatch(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
+    self.fallbacks.open += 1;
+    defer self.fallbacks.close();
     const value = ir.Catch.value(e);
     const name = ir.Catch.name(e);
     const handler = ir.Catch.handler(e);

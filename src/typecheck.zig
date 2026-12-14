@@ -482,6 +482,9 @@ pub const Checker = struct {
     /// statement may be rewritten: those a check that found a rewrite
     /// typed are typed again (`checkUnderMark`).
     arg_typed: std.ArrayList(parser.NodeId) = .empty,
+    /// The types quiet checks found for the fallbacks inside the `??` or
+    /// `catch` being checked (`ExprCheck.fallbackGives`).
+    fallbacks: Fallbacks = .{},
     /// What typing found that the walk over paths reads
     /// (`checkViewBases`): the members a call resolved as a method, with
     /// how it takes its self and what it returns; the type each
@@ -606,6 +609,25 @@ pub const Checker = struct {
     pub const Typed = struct { node: Sexp, ty: TypeId };
 
     pub const ReturnSite = struct { node: Sexp, ty: ?TypeId };
+
+    /// The fallbacks of the `??` and `catch` forms being checked, and how
+    /// many of those forms are open. A fallback that holds another is
+    /// checked twice or more, to learn its type and then against the type
+    /// wanted, and each check asks for the type of the one inside, so the
+    /// checks would double with each level. Within the outermost form a
+    /// fallback's type is the same each time: what it names is bound
+    /// before it or in it. A closure's parameters may take other types
+    /// each time its body is checked, so a body has its own
+    /// (`ClosureCheck.checkLambdaGiven`).
+    pub const Fallbacks = struct {
+        open: u32 = 0,
+        types: std.AutoHashMapUnmanaged(parser.NodeId, TypeId) = .empty,
+
+        pub fn close(self: *Fallbacks) void {
+            self.open -= 1;
+            if (self.open == 0) self.types.clearRetainingCapacity();
+        }
+    };
 
     /// What a quiet check of an argument finds (`CallCheck.argFound`):
     /// its type, and, where it gives one of its parts
@@ -843,6 +865,7 @@ pub const Checker = struct {
         self.refused.deinit(a);
         self.arg_types.deinit(a);
         self.arg_typed.deinit(a);
+        self.fallbacks.types.deinit(a);
         self.methods.deinit(a);
         self.expected.deinit(a);
         self.value_tails.deinit(a);
@@ -2493,6 +2516,7 @@ pub const Checker = struct {
             // A call to be rewritten has no type yet (`preludeMethod`).
             for (self.arg_typed.items[typed..]) |id| _ = self.arg_types.remove(id);
             self.arg_typed.shrinkRetainingCapacity(typed);
+            self.fallbacks.types.clearRetainingCapacity();
             const p = self.ctx.parser.?;
             try p.byteLiterals(slot, self.bytes.items[bytes..]);
             self.bytes.shrinkRetainingCapacity(bytes);
