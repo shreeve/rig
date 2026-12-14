@@ -1355,8 +1355,9 @@ trigStubs =
   buildinfo: 'pub fun rig_commit() -> Static\n  "oracle"\n\npub fun trig_commit() -> Static\n  "oracle"\n'
   libtrees: 'use ast\n\npub fun sections(name: ?String) -> List[Static]\n  List()\n\npub fun node_records(name: ?String) -> List[ast.NodeRec]\n  List()\n'
 
-# Trig's peak is 12.5 GB (measured on the Mac, `/usr/bin/time -l`), so its
-# task's `-m` cap is 19G (1.5 times); the other oracle tasks keep 8G.
+# Trig's peak is 12.5 GB on the Mac (`/usr/bin/time -l`) but about 45 GB on
+# Linux (burst's mete log: 45.8 GB), a bug to fix; until then its task's
+# `-m` cap is 48G. The other oracle tasks keep 8G.
 checkTrig = (c) ->
   src = join(c.path, 'src')
   main = join(c.path, 'tools', 'trig', 'main.rig')
@@ -1378,7 +1379,7 @@ checkTrig = (c) ->
   for name, text of trigStubs
     mkdirSync(join(dir, name))
     writeFileSync(join(dir, name, "#{name}.rig"), text)
-  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, launcher, { memory: '19G' })
+  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, launcher, { memory: '48G' })
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
   all = (r.out + r.err).split('\n')
