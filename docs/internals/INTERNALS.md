@@ -1887,7 +1887,9 @@ leaf (`SemContext.bare_views`), set as a view is recorded and never
 cleared, answers no for nearly every expression before any table is read.
 A self-checking build stops at a view that bit leaves out, and at an
 implicit view recorded in code it walked and never walked as a view
-(`expectViewsWalked`). Where the parameter takes a write
+(`expectViewsWalked`). A view is checked at the point of the operand
+that makes it (`live.enter`), where what a later operand uses is still in
+use, not at the point of the call. Where the parameter takes a write
 view or a value of its own, the argument is rejected with what to write
 (`sliceArgRejected`); a slice anywhere else is written with its view.
 
@@ -2023,7 +2025,8 @@ walks as taking the source; and for each argument of `print`,
 (`print_by_address`: a function's binding, or a field or element, not a
 slice, of a type read by address), which emit passes as an address. The
 ownership checker holds every place an argument reads in place while the
-later arguments run (`holdRead`), a rule of loans that covers these;
+later arguments run (`holdRead`), through a write view what it reaches, a
+slice's elements included, a rule of loans that covers these;
 and for each operand of `==` or `!=` beside `none` or a bare `.variant`,
 whether the test drops it (`drops_when_tested`: a value made there that
 moves and that no statement slot keeps, which `rig.isNone` or
