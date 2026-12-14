@@ -2497,7 +2497,7 @@ fn matchedBy(self: *Checker, e: Sexp, decl: u32) ?Sexp {
 
 fn reportMatched(self: *Checker, slice: Sexp, kept: Checker.Kept) Error!void {
     if (hands(self, slice).kind != .place) return;
-    if (kept == .returned) if (try ownLocal(self, slice)) |name| return self.errAt(slice, "cannot return a view of `{s}`, which belongs to this function", .{name});
+    if (kept == .returned and try endsWithFunction(self, slice)) return;
     const a = self.ctx.arena.allocator();
     const shown = try plainText(self, slice);
     const at = self.ctx.span(slice).start;
@@ -2630,7 +2630,7 @@ pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) Error!bool {
 
 pub fn reportKept(self: *Checker, call: Sexp, viewed: Sexp, kept: Checker.Kept) Error!void {
     const a = self.ctx.arena.allocator();
-    if (kept == .returned) if (try ownLocal(self, viewed)) |name| return self.errAt(viewed, "cannot return a view of `{s}`, which belongs to this function", .{name});
+    if (kept == .returned and try endsWithFunction(self, viewed)) return;
     const shown = try plainText(self, viewed);
     const fixed = try spliced(self, call, &.{viewed}, &.{try a.print("?{s}", .{shown})});
     const call_text = CallCheck.sourceText(self, call);
@@ -2765,9 +2765,7 @@ fn unmarkedView(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error
     const at = self.ctx.span(e).start;
     const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
     if (try mayYield(self, self.expect.return_operand, e) or try mayYield(self, self.expect.fn_tail, e)) {
-        if (try ownLocal(self, e)) |name| {
-            try self.errAt(e, "cannot return a view of `{s}`, which belongs to this function", .{name});
-        } else try self.ctx.errAtEdits(e, comptime fixits.byId("view.returned"), &edits, "returning a view of `{s}` keeps it, so it is written `?{s}`", .{ shown, shown });
+        if (!try endsWithFunction(self, e)) try self.ctx.errAtEdits(e, comptime fixits.byId("view.returned"), &edits, "returning a view of `{s}` keeps it, so it is written `?{s}`", .{ shown, shown });
     } else try self.ctx.errAtEdits(e, comptime fixits.byId("view.kept"), &edits, "a view of `{s}` is kept here, so it is written `?{s}`", .{ shown, shown });
     return true;
 }
@@ -2783,10 +2781,20 @@ fn mayYield(self: *Checker, value: Sexp, e: Sexp) Error!bool {
     return false;
 }
 
-/// The name of the local or parameter that owns place `e`, so that a view
-/// of `e` ends with the function; null when a view or a slice lies on the
-/// way to it.
-fn ownLocal(self: *Checker, e: Sexp) Error!?[]const u8 {
+/// Whether a view of `e`, which is returned, ends with the function: reports
+/// it, as the ownership checker reports the view written out
+/// (`checkEscape`).
+fn endsWithFunction(self: *Checker, e: Sexp) Error!bool {
+    const sym = try ownLocal(self, e) orelse return false;
+    if (sym.kind == .param) {
+        try self.errAt(e, "cannot return a view of `{s}`: a parameter taken by value belongs to this function and ends with it; take `{s}: ?{s}` to return a view of the caller's value", .{ sym.name, sym.name, try self.tyName(sym.ty) });
+    } else try self.errAt(e, "cannot return a view of `{s}`, which belongs to this function", .{sym.name});
+    return true;
+}
+
+/// The local or parameter that owns place `e`, so that a view of `e` ends
+/// with the function; null when a view or a slice lies on the way to it.
+fn ownLocal(self: *Checker, e: Sexp) Error!?*const sema.Symbol {
     var p = e;
     while (p.isKind(.member) or p.isKind(.index)) {
         p = ir.get(p, .object);
@@ -2803,7 +2811,7 @@ fn ownLocal(self: *Checker, e: Sexp) Error!?[]const u8 {
     if ((sym.kind != .local and sym.kind != .param) or sym.scope == sema.module_scope) return null;
     // What views something else may be returned while that lives.
     if (sema.mayHoldView(self.ctx, self.ctx.typeOf(p) orelse return null)) return null;
-    return sym.name;
+    return sym;
 }
 
 /// A String, or a write view of one, where a `?String` is expected: it

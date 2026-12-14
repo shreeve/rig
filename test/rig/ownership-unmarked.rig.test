@@ -588,7 +588,7 @@ fail "a kept view beside a call that never returns is written `?`", "14:12: `hea
     f(!s, true)
     print(g(!s, true), k(!s, 0))
 
-fail "a kept view in each of nested fallbacks is written `?`", "14:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "14:24: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "15:24: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", "15:39: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", errors: 4, whole: true
+fail "a kept view in each of nested fallbacks is written `?`", "15:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "15:24: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "16:24: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", "16:39: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", errors: 4, whole: true
   error Bad
     no
 
@@ -599,7 +599,8 @@ fail "a kept view in each of nested fallbacks is written `?`", "14:12: `head(q)`
     t
 
   fun find(t: ?String) -> (?String)!
-    t if t.len > 0 else return Bad.no
+    return Bad.no if t.len == 0
+    t
 
   sub f(q: !String)
     r = head(q) ?? (head(q) ?? fail(q))
@@ -634,10 +635,10 @@ test "kept views beside a call that never returns, each written `?`", "abc abc\n
     print(g(!s, true))
     a: List[String] = List()
     !a.push(String("x"))
-    r = ?a[..].find(|s| s.len > 9) ?? (?a[..].find(|s| s.len > 0) ?? fail("no"))
+    r = ?a[..].find(|x| x.len > 9) ?? (?a[..].find(|x| x.len > 0) ?? fail("no"))
     print(r)
 
-fail "a kept view inside a nested fallback holds its owner", "11:4: cannot change `s` while a read view of it is still in use", errors: 1, whole: true
+fail "a kept view inside a nested fallback holds its owner", "11:3: cannot change `s` while a read view of it is still in use", errors: 1, whole: true
   fun fail(m: ?String) -> Never
     panic("stopped ", m)
 

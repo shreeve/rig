@@ -523,7 +523,7 @@ fun f() -> ?String
 
 sub main()
   print(f())
-=== a slice of a parameter, returned past a call that never returns ! 6: cannot return a view of `s`, which belongs to this function
+=== a slice of a parameter, returned past a call that never returns ! 6: cannot return a view of `s`: a parameter taken by value belongs to this function and ends with it; take `s: ?String` to return a view of the caller's value
 fun fail(m: ?String) -> Never
   panic("stopped ", m)
 
@@ -608,7 +608,7 @@ sub main()
   s = String("abc")
   f = |?s, k: Int| look(k) ?? (look(k + 1) ?? (¿s[1..]).len)
   print(f(9))
-  n = [1, 9].map(|k| look(k) ?? (look(k + 1) ?? (1 if¿s[1..] == "bc" else 2))).sum()
+  n = [1, 9].map(|?s, k: Int| look(k) ?? (look(k + 1) ?? (1 if¿s[1..] == "bc" else 2))).sum()
   !s.clear()
   print(n)
 === a loop and a comparison beside a call that never returns
