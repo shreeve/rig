@@ -51,6 +51,9 @@ pub const Rule = enum {
     /// §5: a value never holds a view of itself: what is stored in a
     /// var carries no loan on that var, but the views it goes in by.
     C9,
+    /// s3: no path of a body declared `-> Never` returns or reaches its
+    /// end.
+    N1,
     /// s4: `?` promises that nothing changes, so no marked call changes
     /// what a handle seen through a read view (a `?T`, or a `[]T` of its
     /// elements) reaches: a Cell's or Signal's change, an actor's `!@`

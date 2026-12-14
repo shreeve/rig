@@ -489,6 +489,8 @@ const Lowerer = struct {
     /// The label of the statement being lowered, from `(labeled ...)`.
     label: ?[]const u8 = null,
     write_params: std.ArrayList(VarId) = .empty,
+    /// The body is of a function declared `-> Never`.
+    never: bool = false,
     /// Roots whose places are being found while an index runs.
     finding: std.ArrayList(VarId) = .empty,
     /// The region of each binding.
@@ -556,8 +558,9 @@ const Lowerer = struct {
                 if (i < 64 and viewParamType(self.ctx, self.f.vars.items[p].ty)) self.f.viewed |= @as(u64, 1) << @intCast(i);
             }
         }
-        // One declared `-> Never` gives no value.
-        try self.lowerBody(ir.get(decl, .body), kind == .fun and !self.ctx.declaredNever(ir.get(decl, .name).src.pos));
+        // One declared `-> Never` gives no value, and never returns.
+        self.never = self.ctx.declaredNever(ir.get(decl, .name).src.pos);
+        try self.lowerBody(ir.get(decl, .body), kind == .fun and !self.never);
     }
 
     /// A body's statements, its last one its value when it `returns`.
@@ -2232,6 +2235,16 @@ const Lowerer = struct {
         var reads: std.ArrayList(VarId) = .empty;
         for (try self.flatArgs(ir.Panic.args(s))) |a| if (try self.eval(a, .read, null)) |v| try reads.append(self.a, v);
         try self.emit(.{ .pos = self.posOf(s), .what = .use, .reads = reads.items });
+        try self.endPath(self.posOf(s));
+    }
+
+    /// The path ends at `pos`, at a `panic` or a call that never returns,
+    /// with no exit: nothing is dropped, and a var whose drop reads what
+    /// it views, as a running task's does, keeps it to here (Core s3).
+    fn endPath(self: *Lowerer, pos: u32) Error!void {
+        var held: std.ArrayList(VarId) = .empty;
+        for (self.regions.items) |r| for (r.vars.items) |v| if (self.f.vars.items[v].drop_reads) try held.append(self.a, v);
+        if (held.items.len > 0) try self.emit(.{ .pos = pos, .what = .use, .keep = held.items });
         self.cur = null;
     }
 
@@ -2269,6 +2282,7 @@ const Lowerer = struct {
     }
 
     fn retPath(self: *Lowerer, r: []const VarId, pos: u32, fails: bool) Error!void {
+        if (self.never) return self.found(.N1, pos, "a function declared `-> Never` returns here", .{});
         try self.unwind(0, pos, fails);
         // A write parameter's caller sees what it holds (Core s7).
         try self.emit(.{ .pos = pos, .what = .ret, .reads = r, .keep = self.write_params.items });
@@ -2507,8 +2521,7 @@ const Lowerer = struct {
             .call => {
                 const v = try self.call(e, how, &.{});
                 if (!self.ctx.neverReturns(e)) return v;
-                // The path ends there with no exit, as a `panic`'s does.
-                self.cur = null;
+                try self.endPath(self.posOf(e));
                 return null;
             },
             // A destructure's target takes its result, which leaves the
