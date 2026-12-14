@@ -62,24 +62,46 @@ pub const embed_dir_mark = "\\u{0}rig-package\\u{0}/";
 /// which Zig source never holds, so a mark is never taken for code.
 pub const site_mark: u8 = 0;
 
-/// A module's Zig, `text`, without its site marks (`Emitter.markSite`),
-/// and its sites: a line `L:C file.rig:L:C` for each, the line and
+/// The byte around each line's mark (`Emitter.enterLine`): another byte
+/// Zig source never holds. A line's mark stands before the Zig of each
+/// statement, call, `panic`, and function's head, and after it, for
+/// the place it stands in, and holds the Rig place, `L:C`, its file, and
+/// ` in NAME`, tab apart; an empty one ends the code with a Rig place, as
+/// a function ends.
+pub const line_mark: u8 = 1;
+
+/// A module's Zig, `text`, without its site and line marks
+/// (`Emitter.markSite`, `Emitter.enterLine`), its sites, and its lines.
+/// The sites are a line `L:C file.rig:L:C` for each, the line and
 /// column in the Zig of the `try` or `return` after the mark, then the
-/// Rig place. `rig` takes the marks out as it writes the package, after
-/// the last change to the text (`writePackage`), and the module carries
-/// its sites in a table (`writeSiteTable`), where the runtime finds a
-/// failure's trace's places (`rig.writeTrace`). A text with no marks is
-/// itself, with no sites.
-pub fn placeSites(allocator: std.mem.Allocator, text: []const u8) error{OutOfMemory}!struct { zig: []const u8, sites: []const u8 } {
-    if (std.mem.findScalar(u8, text, site_mark) == null) return .{ .zig = text, .sites = "" };
+/// Rig place. The lines are the same for each line's mark, in the order
+/// of the Zig: `L:C l:c` for a place at `l:c` of the Rig, `L:C` for the
+/// end of code with a Rig place, and, before the first in a file or
+/// function, `=file.rig` and ` in NAME`, tab apart, which the lines
+/// after it are in; of two marks with no code between them, the second.
+/// `rig` takes the marks out as it writes the package, after the last
+/// change to the text (`writePackage`), and the module carries its sites
+/// and lines in a table (`writeSiteTable`), where the runtime finds the
+/// places of a failure's trace (`rig.writeTrace`) and of a panic's frames
+/// (`rig.writePanicTrace`). A text with no marks is itself, with neither.
+pub fn placeSites(allocator: std.mem.Allocator, text: []const u8) error{OutOfMemory}!struct { zig: []const u8, sites: []const u8, lines: []const u8 } {
+    const marks = [_]u8{ site_mark, line_mark };
+    if (std.mem.findAny(u8, text, &marks) == null) return .{ .zig = text, .sites = "", .lines = "" };
     var zig: Writer.Allocating = .init(allocator);
     var sites: Writer.Allocating = .init(allocator);
+    var lines: Writer.Allocating = .init(allocator);
     var line: usize = 1;
     // Where the current line starts in the Zig written so far.
     var line_start: usize = 0;
     var at: usize = 0;
-    while (std.mem.findScalarPos(u8, text, at, site_mark)) |open| {
-        const close = std.mem.findScalarPos(u8, text, open + 1, site_mark) orelse unreachable;
+    // The file and function the lines written last are in.
+    var in: []const u8 = "";
+    // The last line's mark, written once code follows it: its line and
+    // column in the Zig, its body, and where in the Zig it stands.
+    var held: ?struct { line: usize, column: usize, body: []const u8, at: usize } = null;
+    while (std.mem.findAnyPos(u8, text, at, &marks)) |open| {
+        const mark = text[open];
+        const close = std.mem.findScalarPos(u8, text, open + 1, mark) orelse unreachable;
         const part = text[at..open];
         zig.writer.writeAll(part) catch return error.OutOfMemory;
         const newlines = std.mem.countScalar(u8, part, '\n');
@@ -87,21 +109,46 @@ pub fn placeSites(allocator: std.mem.Allocator, text: []const u8) error{OutOfMem
             line += newlines;
             line_start = zig.written().len - (part.len - 1 - std.mem.findScalarLast(u8, part, '\n').?);
         }
-        sites.writer.print("{d}:{d} {s}\n", .{ line, zig.written().len - line_start + 1, text[open + 1 .. close] }) catch return error.OutOfMemory;
+        const column = zig.written().len - line_start + 1;
+        const body = text[open + 1 .. close];
+        if (mark == site_mark) {
+            sites.writer.print("{d}:{d} {s}\n", .{ line, column, body }) catch return error.OutOfMemory;
+        } else {
+            if (held) |h| if (std.mem.findNone(u8, zig.written()[h.at..], " \n") != null) {
+                in = try writeLine(&lines.writer, in, h.line, h.column, h.body);
+            };
+            held = .{ .line = line, .column = column, .body = body, .at = zig.written().len };
+        }
         at = close + 1;
     }
     zig.writer.writeAll(text[at..]) catch return error.OutOfMemory;
-    return .{ .zig = zig.written(), .sites = sites.written() };
+    if (held) |h| _ = try writeLine(&lines.writer, in, h.line, h.column, h.body);
+    return .{ .zig = zig.written(), .sites = sites.written(), .lines = lines.written() };
 }
 
-/// The table of a module's `sites` (`placeSites`), written at its end,
-/// after every line a site names: the text, and a function of the
-/// module's whose address the debug information names the module's file
-/// by, which a trace's addresses are matched against (`rig.SiteTable`).
-/// So the places travel with the executable. Only a build that keeps
-/// traces reads it; any other compiles none of it.
-pub fn writeSiteTable(w: *Writer, sites: []const u8) Writer.Error!void {
-    try w.print("\nfn __rig_sites_anchor() callconv(.c) void {{}}\npub const " ++ runtime_names.decl(.sites) ++ ": " ++ rt(.SiteTable) ++ " = .{{ .anchor = &__rig_sites_anchor, .text = \"{f}\" }};\n", .{std.zig.fmtString(sites)});
+/// A line of `placeSites`'s lines, for the mark at `line` and `column` of
+/// the Zig with body `body`, after the line that names its file and
+/// function when it is other than `in`, the one the lines before it are
+/// in; the file and function it is in.
+fn writeLine(w: *Writer, in: []const u8, line: usize, column: usize, body: []const u8) error{OutOfMemory}![]const u8 {
+    const tab = std.mem.findScalar(u8, body, '\t') orelse {
+        w.print("{d}:{d}\n", .{ line, column }) catch return error.OutOfMemory;
+        return in;
+    };
+    const now = body[tab + 1 ..];
+    if (!std.mem.eql(u8, now, in)) w.print("={s}\n", .{now}) catch return error.OutOfMemory;
+    w.print("{d}:{d} {s}\n", .{ line, column, body[0..tab] }) catch return error.OutOfMemory;
+    return now;
+}
+
+/// The table of a module's `sites` and `lines` (`placeSites`), written
+/// at its end, after every line they name: the text of each, and a
+/// function of the module's whose address the debug information names
+/// the module's file by, which a trace's addresses are matched against
+/// (`rig.SiteTable`). So the places travel with the executable. Only a
+/// debug build reads it; any other compiles none of it.
+pub fn writeSiteTable(w: *Writer, sites: []const u8, lines: []const u8) Writer.Error!void {
+    try w.print("\nfn __rig_sites_anchor() callconv(.c) void {{}}\npub const " ++ runtime_names.decl(.sites) ++ ": " ++ rt(.SiteTable) ++ " = .{{ .anchor = &__rig_sites_anchor, .text = \"{f}\", .lines = \"{f}\" }};\n", .{ std.zig.fmtString(sites), std.zig.fmtString(lines) });
 }
 /// The runtime's tasks (`src/tasks.zig`), written beside it.
 pub const tasks_filename = "rig/tasks.zig";
@@ -631,6 +678,9 @@ pub const Emitter = struct {
     /// Where each line of `source` starts, for the place of a failure's
     /// site (`markSite`), made at the first.
     line_starts: std.ArrayList(u32) = .empty,
+    /// The marks of the places the Zig being written stands in,
+    /// innermost last (`enterLine`).
+    line_marks: std.ArrayList([]const u8) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8, w: *Writer, ctx: Facts) Emitter {
         return .{
@@ -658,6 +708,7 @@ pub const Emitter = struct {
         self.cut_exports.deinit(self.allocator);
         self.flag_names.deinit(self.allocator);
         self.line_starts.deinit(self.allocator);
+        self.line_marks.deinit(self.allocator);
         if (self.lowered) |*l| l.deinit();
         self.arena.deinit();
     }
@@ -970,7 +1021,9 @@ pub const Emitter = struct {
         // which `rig.runTests` shows and drops.
         try self.w.print("fn {s}(__out: " ++ rt(.ErrSlot) ++ ") anyerror!void ", .{func});
         self.fun = .{ .name = try self.fmt("test {s}", .{self.srcText(ir.Test.name(node))}), .has_out = true, .out_unmarked = true };
+        try self.enterLine(node);
         try self.emitBlock(ir.Test.body(node));
+        try self.leaveLine();
         try self.w.writeAll("\n");
     }
 
@@ -2121,8 +2174,10 @@ pub const Emitter = struct {
             try self.emitTypeTy(if (main_status) self.facts.types.int_id else self.facts.types.void_id);
         } else if (return_ty) |r| try self.emitTypeTy(r) else try self.w.writeAll(if (self.facts.neverReturns(name_node)) "noreturn" else "void");
         try self.w.writeAll(" ");
+        try self.enterLine(node);
         // A `sub` yields no value, even one that may fail (`Void!`).
         if (return_ty != null and !f.is_sub) try self.emitValueBody(body) else try self.emitBlock(body);
+        try self.leaveLine();
         try self.w.writeAll("\n");
     }
 
@@ -2711,6 +2766,8 @@ pub const Emitter = struct {
         try self.emitStmts(stmts[0..last]);
         try self.writeIndent(self.indent);
         if (self.yieldsValue(stmts[last])) {
+            try self.enterLine(stmts[last]);
+            defer self.leaveLine() catch {};
             const first = self.temp_slots.items.len;
             defer self.temp_slots.shrinkRetainingCapacity(first);
             const erased = self.erased_slots.items.len;
@@ -2734,6 +2791,8 @@ pub const Emitter = struct {
     /// its end: declared before it, each with a `defer` for an exit from
     /// inside it (a failure, a jump), and dropped right after it.
     fn emitStmt(self: *Emitter, sexp: Sexp) Error!void {
+        try self.enterLine(sexp);
+        defer self.leaveLine() catch {};
         try self.emitFlag(sexp);
         const erased = self.erased_slots.items.len;
         defer self.erased_slots.shrinkRetainingCapacity(erased);
@@ -7349,7 +7408,11 @@ pub const Emitter = struct {
                 try self.emitExpr(ir.Weak.operand(sexp));
                 try self.w.writeAll(".weakRef()");
             },
-            .call => try self.emitCall(sexp),
+            .call => {
+                try self.enterLine(sexp);
+                try self.emitCall(sexp);
+                try self.leaveLine();
+            },
             // Compile-time arguments are emitted by the call or type that
             // takes them; sema rejects a bracket list as a value.
             .inst => return self.unsupported(sexp, "a bracket list of compile-time arguments as a value"),
@@ -11081,6 +11144,8 @@ pub const Emitter = struct {
     /// (`file.rig:L:C: panic: `), which the runtime writes to stderr once
     /// stdout is flushed, and then ends the program.
     fn emitPanic(self: *Emitter, node: Sexp) Error!void {
+        try self.enterLine(node);
+        defer self.leaveLine() catch {};
         const pos = self.facts.node(.startOf, node);
         const at = self.file.locate(pos);
         const lc = diag.lineCol(at.text, pos - at.start);
@@ -11092,6 +11157,27 @@ pub const Emitter = struct {
         try self.w.writeAll(")");
     }
 
+    /// Mark where `node` stands, a statement, a call, a `panic`, or a
+    /// function's head, as the Rig place of the Zig written next, in the
+    /// function being emitted (`placeSites`): a panic's frame in that Zig
+    /// shows as the place, `file.rig:L:C in NAME` (`rig.writePanicTrace`).
+    /// `leaveLine` ends it, the place it stands in going on after it.
+    fn enterLine(self: *Emitter, node: Sexp) Error!void {
+        const p = try self.placeOf(node);
+        const name = if (self.fun.name.len > 0) try self.fmt(" in {s}", .{self.fun.name}) else "";
+        const mark = try self.fmt("{c}{d}:{d}\t{s}\t{s}{c}", .{ line_mark, p.line, p.col, p.path, name, line_mark });
+        try self.line_marks.append(self.allocator, mark);
+        try self.w.writeAll(mark);
+    }
+
+    /// End the place `enterLine` marked: the Zig after it is the place's
+    /// it stood in, or, out of every one, has no Rig place.
+    fn leaveLine(self: *Emitter) Error!void {
+        _ = self.line_marks.pop();
+        const outer = self.line_marks.getLastOrNull() orelse &.{ line_mark, line_mark };
+        try self.w.writeAll(outer);
+    }
+
     /// Mark where `node` stands as a site of a failure's trace: the Zig
     /// written next, a `try` or a failing `return`, records its address
     /// in Zig's error return trace when a failure passes it, and the
@@ -11099,6 +11185,15 @@ pub const Emitter = struct {
     /// (`file.rig:L:C in parse`), says what that address shows as
     /// (`placeSites`).
     fn markSite(self: *Emitter, node: Sexp) Error!void {
+        const p = try self.placeOf(node);
+        try self.w.print("{c}{s}:{d}:{d}", .{ site_mark, p.path, p.line, p.col });
+        if (self.fun.name.len > 0) try self.w.print(" in {s}", .{self.fun.name});
+        try self.w.writeByte(site_mark);
+    }
+
+    /// Where `node` starts: its file, and the line and column in it, the
+    /// column counting runes from 1.
+    fn placeOf(self: *Emitter, node: Sexp) Error!struct { path: []const u8, line: usize, col: usize } {
         const pos = self.facts.node(.startOf, node);
         const at = self.file.locate(pos);
         if (self.line_starts.items.len == 0) {
@@ -11115,9 +11210,7 @@ pub const Emitter = struct {
         if (from == at.start and std.mem.startsWith(u8, at.text, "\xEF\xBB\xBF") and end >= from + 3) from += 3;
         var col: usize = 1;
         for (self.source[@min(from, end)..end]) |c| col += @intFromBool(c & 0xC0 != 0x80);
-        try self.w.print("{c}{s}:{d}:{d}", .{ site_mark, at.path, at_line - first + 1, col });
-        if (self.fun.name.len > 0) try self.w.print(" in {s}", .{self.fun.name});
-        try self.w.writeByte(site_mark);
+        return .{ .path = at.path, .line = at_line - first + 1, .col = col };
     }
 
     const closure_prefix = "a closure in ";
@@ -11401,9 +11494,11 @@ pub const Emitter = struct {
         if (ret) |r| try self.emitTypeTy(r) else try self.w.writeAll("void");
         try self.w.writeAll(" ");
         const body = ir.Lambda.body(lambda);
+        try self.enterLine(lambda);
         if (self.facts.node(.lambdaYields, lambda)) try self.emitValueBody(body) else try self.emitBlock(body);
         try self.w.writeAll("\n");
         try self.closeBrace();
+        try self.leaveLine();
     }
 
     /// The field of a closure's environment that holds capture `name`:
@@ -12737,4 +12832,19 @@ test "placeSites takes the marks out and names the line and column after each" {
     const plain = try placeSites(arena.allocator(), "const x = 1;\n");
     try std.testing.expectEqualStrings("const x = 1;\n", plain.zig);
     try std.testing.expectEqualStrings("", plain.sites);
+    try std.testing.expectEqualStrings("", plain.lines);
+}
+
+test "placeSites names each line's Zig place, under its file and function" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const text = "fn f() void \x011:1\ta.rig\t in f\x01{\n    \x012:3\ta.rig\t in f\x01g(\x00a.rig:2:5\x00try h());\n}\n\x01\x01fn k() void \x014:1\ta.rig\t in k\x01{}\n";
+    const placed = try placeSites(arena.allocator(), text);
+    try std.testing.expectEqualStrings("fn f() void {\n    g(try h());\n}\nfn k() void {}\n", placed.zig);
+    try std.testing.expectEqualStrings("2:7 a.rig:2:5\n", placed.sites);
+    try std.testing.expectEqualStrings("=a.rig\t in f\n1:13 1:1\n2:5 2:3\n4:1\n=a.rig\t in k\n4:13 4:1\n", placed.lines);
+    // Of two marks with only space between them, the second.
+    const next = try placeSites(arena.allocator(), "\x01\x01  \x013:3\tb.rig\t\x01y;\n");
+    try std.testing.expectEqualStrings("  y;\n", next.zig);
+    try std.testing.expectEqualStrings("=b.rig\t\n1:3 3:3\n", next.lines);
 }

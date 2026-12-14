@@ -144,10 +144,6 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
     a copy by kind (H12);
   - `swap(!h.g, v)` of a `^{Shape}` is refused as a value that may hold
     a view, where a `^{Shape + Owned}` swaps.
-- **Traces in Rig terms**: a panic, or an error that leaves `main`,
-  prints Zig's stack trace, whose lines are in the emitted Zig (in the
-  package directory `rig run` names); mapping them to `.rig` lines would
-  need a source map.
 - **An explicit emitter context**: the emitter keeps per-function state
   in `Emitter.fun`, swapped out around a closure's body; passing it
   explicitly would make what each helper reads visible.

@@ -6291,6 +6291,41 @@ runs what is named below:
   keeps a failure's sites in a thread-local (`rt.acrossTrace`), which
   `split.call` adds to the caller's trace.
 
+### Panic traces
+
+A debug build shows a panic with the Rig place of each frame it stands
+in (SPEC §17, "A panic's trace"). A release build, or a stripped one,
+runs none of it, and after a panic that ends the program writes a note
+naming the build that shows the trace.
+
+- **Lines.** Emit marks each statement, call, `panic`, function's head,
+  and closure's head with its Rig place and the function it is in,
+  between two bytes of 1, which Zig source never holds
+  (`Emitter.enterLine`), and after each, the place it stands in again,
+  or, after a function, an empty mark: code with no Rig place
+  (`leaveLine`). `emit.placeSites` takes them out with the sites and
+  gives the module's lines: `L:C l:c` for each mark, the Zig line and
+  column after it and the Rig place, under a line `=file.rig` and ` in
+  NAME` (tab apart) where the file or function changes, of two marks
+  with only space between them the second. `__rig_sites` carries them
+  beside the sites (`SiteTable.lines`).
+- **The frames.** `rig.writePanicTrace` walks the stack from where the
+  panic was raised, with the unwinder that cannot fault, as Zig's own
+  traces do (`captureCurrentStackTrace`), and reads each address's Zig
+  line and column. Zig's lookup names the innermost function's line
+  alone, so for a function Zig inlined (an `inline fn`, which Rig emits
+  for small functions, `inlining.zig`) `rig.inlinedCalls` reads the
+  unit's debug entries and takes the call of each
+  `DW_TAG_inlined_subroutine` that holds the address, outermost first,
+  each shown as a frame of its own. Each Zig place shows as the place of
+  the last line at or before it in its module's lines
+  (`writeRigPlace`); a place in the runtime, in Zig's library, or after
+  an empty mark matches none and is left out. `RIG_ZIG_TRACE=1` adds
+  Zig's own trace of the emitted Zig after it. `dwarfOf` reaches the
+  debug information Zig's lookup loaded for the address, which its
+  `SelfInfo` keeps private, on macOS and Linux (to recheck at each Zig
+  upgrade).
+
 ### Symbols
 
 A symbol, `:name`, is one `SYMBOL_COLON` and the name after it, a
@@ -6546,7 +6581,7 @@ context, `freeSlice`, and the allocator's `free` paths
 | `eql`, `compare` | `==` on anything but a number, `Bool`, plain enum, or error, and every `==` in a generic body: dispatched on the type at compile time, `bytesEql` for text and for slices of integers, Bools, and enums (`std.mem.eql` where a value has bits that do not count), element by element for arrays and other slices (floats included, so a NaN is never equal), field by field for structs, tag then payload for tagged unions, and presence then value for optionals. `compare` is an ordering operator in a generic body or on a plain enum: numbers by the operator, a plain enum's values by `@intFromEnum`, `?String` values by `textLess` (eight bytes at a time as big-endian words). Outside a generic body a `?String` or `[]U8` ordering is `textLess` or `textGreater` itself |
 | `bytesEql`, `textIs` | byte equality, for text `==`, a string pattern (`textIs`), the text keys of the built-in tables, and `E.from_text`: lengths first, then by size, 0-3 bytes by their first, middle, and last; 4-16 by two overlapping words; 17-32 by two overlapping 16-byte vectors; longer by the first 16 bytes, then 32 a step and the last 32. Each word and vector is one unaligned pointer load. An array `@bitCast`, `std.mem.eql`'s, is lowered byte by byte and folded into a load only where LLVM optimizes for speed, so in code a profile finds cold (`--pgo`) it stays byte by byte, through the stack. `bench/eql` times it against `std.mem.eql` by length |
 | `expectShim` | the compile-time check of a Zig-backed declaration: its Zig function's type is exactly the one the Rig signature lowers to, or that type called inline, except that a fallible one returns a named error set of the module's errors in place of `anyerror` |
-| `panic` | the root panic handler, for a runtime panic: flush `print` output, then `panic: msg` on stderr (and the stack trace in a debug build), then `abort`, as `fail` does |
+| `panic` | the root panic handler, for a runtime panic: flush `print` output, then `panic: msg` on stderr (and the trace of Rig places in a debug build, [Panic traces](#panic-traces)), then `abort`, as `fail` does |
 | `io` | the `std.Io` the runtime and the standard library's Zig files use, synchronous on the calling thread: `std.Io.Threaded.global_single_threaded`, or, in a program that makes tasks, a `Threaded` instance `start` sets up and `finish` tears down after its last flush, which the scheduler's threads call into and which runs no tasks |
 | `start`, `process`, `processArgs`, `exitStatus` | what the process started with, stored by the emitted `main` (and `rig test`'s): `std.process.Init.Minimal`, and the arguments as `?String` values, gathered once and freed by `finish`; in a package `rig run` or `rig test` built (whose root sets `Config.run_started`), `start` also creates the file `RIG_PROGRAM_STARTED` names, their evidence that the program ran; `exitStatus` checks the status of `fun main() -> Int`. With `RIG_NO_CRASH_REPORT=1` in its environment, in every build mode, on Linux `start` first sets its core limit to exactly 1 (`RLIMIT_CORE` {1, 1}), at which the kernel passes it to no `core_pattern` pipe (apport) and writes no core. On macOS the program does nothing itself: clearing its own crash handler would stop only the user's ReportCrash, and the system's would still file the crash in /Library/Logs/DiagnosticReports. The process that starts it answers its crash as handled instead: `rig run` and `rig test`, always, with or without the variable (`CrashCatcher` in main.zig, around their `zig run` child; a panic's message and trace are on stderr already). The trade-off: `zig run` compiles and runs in one process, so inside such a run a compiler crash files no .ips either; it still fails the run loudly (no `RIG_RUN_STARTED`, a nonzero status). It still dies by its signal, its stderr unchanged. A test harness sets it for programs that panic on purpose |
 | `sinceStartNs`, `memoryTotals` | `time.since_start` and `os.memory`, which only a program that names one pays for: typecheck notes the name (`sema.noteRuntimeRead`), and the program's root sets `Config.since_start`, for which `start` reads the clock, or `Config.memory`, for which each heap of `alloc.zig` counts what it hands out (`counts`) and the debug leak checker its peak and allocations. Any other program compiles to the runtime with neither the reading nor the counts, and a program that reaches either function without its flag fails to compile |

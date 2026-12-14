@@ -1,9 +1,10 @@
 # timeout: 120
 # A runtime panic aborts the program in every build mode: exit status
 # 134 (SIGABRT), what `print` buffered written out first, then the panic
-# message on stderr. A debug build adds Zig's trace: its first frame is
-# where the check failed, and it holds the program's own line. An
-# optimized build prints the message alone. Each program is built with
+# message on stderr. A debug build adds the panic's trace, the Rig place
+# of each frame: its first is the statement whose check failed, in
+# `main`. An optimized build prints the message and a note naming the
+# build that shows the trace. Each program is built with
 # `rig build` and its executable run, so the status is the program's own.
 # test/rig/runtime-panic-status.rig.test holds every program as a case,
 # which checks the status, the output, and the message in debug and
@@ -33,10 +34,11 @@ expect_panic() {
     expect_has "$(cat err.txt)" "$msg" "the message of $what in $mode"
     [[ $msg == *"stack overflow"* ]] && return
     if [[ $mode == debug ]]; then
-        grep -qE '\.zig:[0-9]+:[0-9]+: 0x[0-9a-f]+ in ' err.txt || fail "no location in the trace of $what in $mode: $(cat err.txt)"
-        expect_has "$(cat err.txt)" "__rig_main.zig:" "the program's line in the trace of $what in $mode"
+        grep -qE '^  [a-z_]+\.rig:[0-9]+:[0-9]+ in main$' err.txt || fail "no place in main in the trace of $what in $mode: $(cat err.txt)"
+        ! grep -q '\.zig:' err.txt || fail "a Zig line in the trace of $what in $mode: $(cat err.txt)"
     else
-        ! grep -qE '\.zig:[0-9]+:[0-9]+: 0x[0-9a-f]+ in ' err.txt || fail "a trace in $mode for $what: $(cat err.txt)"
+        ! grep -qE '\.(zig|rig):[0-9]+:[0-9]+:? (0x[0-9a-f]+ )?in ' err.txt || fail "a trace in $mode for $what: $(cat err.txt)"
+        expect_has "$(cat err.txt)" "note: a debug build (without \`--release\`) shows the panic's trace" "the note of $what in $mode"
     fi
 }
 

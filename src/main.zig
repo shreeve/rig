@@ -2827,10 +2827,10 @@ fn writePackage(allocator: std.mem.Allocator, io: std.Io, dir: []const u8, files
         if (f.module) {
             const placed = try emit.placeSites(allocator, contents);
             contents = placed.zig;
-            if (placed.sites.len > 0) {
+            if (placed.sites.len > 0 or placed.lines.len > 0) {
                 var with: std.Io.Writer.Allocating = .init(allocator);
                 try with.writer.writeAll(contents);
-                try emit.writeSiteTable(&with.writer, placed.sites);
+                try emit.writeSiteTable(&with.writer, placed.sites, placed.lines);
                 contents = with.written();
             }
         }
