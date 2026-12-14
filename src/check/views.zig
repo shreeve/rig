@@ -501,7 +501,7 @@ pub fn writeSlice(self: *Checker, slice: Sexp) Error!TypeId {
     const obj_ty = if (!hands(self, object).hasStorage()) try PatternCheck.synthExpr(self, object) else try synthOperand(self, object);
     try CallCheck.checkSliceRange(self, range);
     if (self.isPoison(obj_ty)) return obj_ty;
-    if (sema.sliceView(self.ctx, obj_ty)) |view| try self.ctx.record(.slice_views, slice, view);
+    if (sema.sliceView(self.ctx, obj_ty)) |view| try self.ctx.recordSliceView(slice, view);
     const peeled = sema.unwrapViews(self.ctx, obj_ty);
     var len: ?u64 = null;
     const elem: TypeId = switch (self.ctx.types.get(peeled)) {
@@ -1840,7 +1840,7 @@ pub fn checkExprAgainstType(self: *Checker, e: Sexp, expected: TypeId) Error!voi
 pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error!void {
     // A written `!x` where a read view goes only reads.
     if (readViewSlot(self, expected) and try writeViewRead(self, e, actual, .{ .read_view = expected })) return;
-    if (try unmarkedView(self, e, actual, expected)) return;
+    if (actual != expected and try unmarkedView(self, e, actual, expected)) return;
     const into = erasureTarget(self, actual, expected);
     if (try viewByRows(self, e, actual, into)) return;
     if (try arrayAsSlice(self, e, actual, expected)) return;

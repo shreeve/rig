@@ -4998,6 +4998,11 @@ pub const SemContext = struct {
     /// a task, or an API's or actor's method it is one; only a direct
     /// call of it ends a path (`Facts.never_calls`).
     never_fns: FastMap(u32, void) = .empty,
+    /// The expressions that were ever recorded as an implicit view
+    /// (`recordView`) or as a slice of what it views (`recordSliceView`).
+    /// A check taken back leaves them here, so one in it may be neither;
+    /// one that is not in it is neither (`maybeBareView`).
+    bare_views: fastmap.KeySet = .empty,
     /// Every `$embed` of the module (`EmbedSite`), recorded once each.
     embed_sites: std.ArrayList(EmbedSite) = .empty,
     /// The embedded files calls make records from (`EmbedRecord`).
@@ -5137,6 +5142,7 @@ pub const SemContext = struct {
         self.declared_keeps.deinit(self.allocator);
         self.declared_once.deinit(self.allocator);
         self.never_fns.deinit(self.allocator);
+        self.bare_views.deinit(self.allocator);
         self.flat_groups.deinit(self.allocator);
         self.group_fields.deinit(self.allocator);
         self.group_params.deinit(self.allocator);
@@ -6429,7 +6435,27 @@ pub const SemContext = struct {
     /// rows of the view table `view` names (`viewOf`).
     pub fn recordView(self: *SemContext, node: Sexp, view: View) !void {
         std.debug.assert(view.len > 0 or view.implicit);
-        try self.putIn(.check, .views, recordExprKey(node) orelse return, view);
+        const key = recordExprKey(node) orelse return;
+        if (view.implicit) try self.bare_views.add(self.allocator, key);
+        try self.putIn(.check, .views, key, view);
+    }
+
+    /// Slice `slice` views, by `view`, the value it slices (`sliceView`).
+    pub fn recordSliceView(self: *SemContext, slice: Sexp, view: View) !void {
+        const key = recordExprKey(slice) orelse return;
+        try self.bare_views.add(self.allocator, key);
+        try self.record(.slice_views, slice, view);
+    }
+
+    /// Whether `node`, with no sigil written, may be a view
+    /// (`bare_views`): false for nearly every expression, with no table
+    /// read.
+    pub inline fn maybeBareView(self: *const SemContext, node: Sexp) bool {
+        return switch (node) {
+            .src => |s| self.bare_views.hasLeaf(s.leaf),
+            .list => |l| self.bare_views.hasNode(l.id),
+            else => false,
+        };
     }
 
     /// What slice `slice` views of the value it slices (`sliceView`);

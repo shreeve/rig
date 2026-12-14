@@ -1202,10 +1202,7 @@ pub fn placeOf(self: *Checker, e: Sexp) Checker.Place {
         if (index) {
             if (place.cell_list_elem == null and CompatCheck.cellListElement(self.ctx, ty) != null) place.cell_list_elem = step;
             const is_text = obj == .string_view or obj == .static;
-            if (!rig.isRangeIndex(step) and CallCheck.ownedText(self, ty)) {
-                place.block(.byte, self.startOf(p));
-                if (!crossed) place.leaf_blocked = true;
-            } else if (is_text or (obj == .slice and sema.writeSliceElem(self.ctx, ty) == null)) {
+            if (is_text or (obj == .slice and sema.writeSliceElem(self.ctx, ty) == null)) {
                 place.block(if (is_text) .string else .slice, self.startOf(p));
                 if (!crossed) place.leaf_blocked = true;
                 // A `[]T` is a read view of its elements: nothing
@@ -1215,6 +1212,9 @@ pub fn placeOf(self: *Checker, e: Sexp) Checker.Place {
                     place.view_blocked = true;
                     if (place.view == null) place.view = .{ .ty = ty, .pos = self.startOf(p) };
                 }
+            } else if (CompatCheck.stringOrBoxed(self.ctx, inner) == self.t().string_id and !rig.isRangeIndex(step)) {
+                place.block(.byte, self.startOf(p));
+                if (!crossed) place.leaf_blocked = true;
             }
         } else if (if (sema.namedNoneOf(self.ctx, inner)) |n| std.mem.eql(u8, n.field, self.text(ir.Member.name(step))) else false) {
             place.block(.none_field, self.startOf(ir.Member.name(step)));

@@ -597,10 +597,10 @@ pub fn walkConsumedE(self: *Checker, e: lowered.Expr, sink: Sink) Error!Value {
     const expr = e.node;
     // A bare value viewed to read where a view is expected is walked as
     // `?expr` (`bareView`).
-    if (lowered.implicitView(self, e)) |view| {
+    if (self_check or self.sema.maybeBareView(expr)) if (lowered.implicitView(self, e)) |view| {
         if (self_check) expectRole(self, e, .{ .use = .read_view, .implicit = true, .elems = viewsElements(self, expr) });
         return walkImplicitView(self, e, view);
-    }
+    };
     if (expr.isKind(.lambda)) {
         if (self_check) expectRole(self, e, .{ .use = .made });
         // A closure literal given to a call as a callable view
@@ -1522,7 +1522,15 @@ pub fn viewsElements(self: *const Checker, e: Sexp) bool {
 /// view is being walked of. Every walk of an expression asks here, so
 /// what a view keeps never depends on how it is spelled, or on which
 /// construct reads it.
-pub fn bareView(self: *const Checker, e: Sexp) ?sema.View {
+pub inline fn bareView(self: *const Checker, e: Sexp) ?sema.View {
+    if (!self.sema.maybeBareView(e)) {
+        if (self_check and bareViewIn(self, e) != null) std.debug.panic("internal error: `bare_views` leaves out a view at {d}", .{self.sema.startOf(e)});
+        return null;
+    }
+    return bareViewIn(self, e);
+}
+
+fn bareViewIn(self: *const Checker, e: Sexp) ?sema.View {
     const ctx = self.sema;
     if (self.viewing) |v| if (sema.decisionKeyOf(e) == v) return null;
     if (ctx.viewOf(e)) |view| return if (view.implicit) view else null;

@@ -542,12 +542,12 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     // A write view a place holds is viewed to read where it stands, as
     // any argument is; one a call gives is read as the value is: the
     // call takes `?f()`. A write slice is read as the slice it is.
-    const read_self = mode == .read and !obj.isKind(.read) and switch (ViewCheck.hands(self, obj).kind) {
-        .place, .part_of_made => false,
-        else => true,
-    } and switch (self.ctx.types.get(obj_ty)) {
+    const read_self = mode == .read and !obj.isKind(.read) and switch (self.ctx.types.get(obj_ty)) {
         .write_view => |inner| self.ctx.types.get(inner) != .slice,
         else => false,
+    } and switch (ViewCheck.hands(self, obj).kind) {
+        .place, .part_of_made => false,
+        else => true,
     };
     try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null, .read_self = read_self });
     return self.t().unknown_id;
@@ -1586,12 +1586,6 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
         try StdFormCheck.checkLaneIndex(self, index, sema.unwrapViews(self.ctx, obj_ty));
         return v.elem;
     }
-    // A byte of a String is copied out of it, through the views, boxes,
-    // and handles it is reached by.
-    if (ownedText(self, obj_ty)) {
-        _ = try ViewCheck.reachThrough(self, object, obj_ty, sema.unwrapViews(self.ctx, obj_ty));
-        return ViewCheck.byteType(self);
-    }
     const peeled = sema.unwrapReadAccess(self.ctx, obj_ty);
     switch (self.ctx.types.get(peeled)) {
         .array => |a| {
@@ -1626,6 +1620,12 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
         },
         else => {},
     }
+    // A byte of a String is copied out of it, through the views, boxes,
+    // and handles it is reached by.
+    if (ownedText(self, obj_ty)) {
+        _ = try ViewCheck.reachThrough(self, object, obj_ty, sema.unwrapViews(self.ctx, obj_ty));
+        return ViewCheck.byteType(self);
+    }
     return rejectIndexed(self, e, obj_ty, idx_ty);
 }
 
@@ -1638,12 +1638,12 @@ pub fn ownedText(self: *Checker, obj_ty: TypeId) bool {
 /// Whether an integer indexes a value of type `obj_ty`: a vector, an
 /// array, a slice, text, a List, or a Cell's List.
 pub fn integerIndexed(self: *Checker, obj_ty: TypeId) bool {
-    if (sema.simdOf(self.ctx, obj_ty) != null or ownedText(self, obj_ty)) return true;
+    if (sema.simdOf(self.ctx, obj_ty) != null) return true;
     const peeled = sema.unwrapReadAccess(self.ctx, obj_ty);
     return switch (self.ctx.types.get(peeled)) {
         .array, .slice, .string_view, .static => true,
-        .parameterized_nominal => sema.listElem(self.ctx, peeled) != null or CompatCheck.cellListElement(self.ctx, peeled) != null,
-        else => false,
+        .parameterized_nominal => sema.listElem(self.ctx, peeled) != null or CompatCheck.cellListElement(self.ctx, peeled) != null or ownedText(self, obj_ty),
+        else => ownedText(self, obj_ty),
     };
 }
 
@@ -1791,7 +1791,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
     try checkSliceRange(self, range);
     if (self.isPoison(obj_ty)) return obj_ty;
     // What the slice views, which the ownership checker reads.
-    if (sema.sliceView(self.ctx, obj_ty)) |view| try self.ctx.record(.slice_views, e, view);
+    if (sema.sliceView(self.ctx, obj_ty)) |view| try self.ctx.recordSliceView(e, view);
     // A boxed String is sliced through its box.
     const peeled = CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, obj_ty));
     const elem: TypeId = switch (self.ctx.types.get(peeled)) {
