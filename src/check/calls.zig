@@ -111,7 +111,7 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
             .array, .slice, .string_view, .static => true,
             else => sema.listElem(self.ctx, peeled) != null,
         };
-        if (has_elems) if (std.meta.stringToEnum(sema.ElemOp, field)) |op| if (!op.isBits() and !op.isSimd() and !op.isTypeFn() and !op.isFloat() and !op.isNumber() and op != .hash and op != .order) {
+        if (has_elems) if (std.meta.stringToEnum(sema.ElemOp, field)) |op| if (!op.isBits() and !op.isSimd() and !op.isTypeFn() and !op.isFloat() and !op.isNumber() and op != .hash and op != .order and op != .push_bytes) {
             const shown = switch (op) {
                 .copy_from => "!xs.copy_from(src)",
                 .fill => "!xs.fill(v)",
@@ -120,7 +120,7 @@ pub fn memberOf(self: *Checker, e: Sexp, obj: Sexp, obj_ty: TypeId) Error!TypeId
                 .write => "!xs.write[U32, .little](at, v)",
                 .sum => "xs.sum()",
                 .prefetch => "xs.prefetch(i)",
-                .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order => unreachable,
+                .push_bytes, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order => unreachable,
             };
             try self.err(pos, "`{s}` is a method of `{s}`, only called: `{s}`", .{ field, try self.tyName(obj_ty), shown });
             return self.t().invalid_id;
@@ -5074,6 +5074,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
         };
         return StdFormCheck.noteMethod(self, callee, if (reads) .read else .write, ty);
     }
+    if (try StdFormCheck.listPushBytes(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .write, ty);
     if (try StdFormCheck.stringCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .write, ty);
     if (ct == null) if (try StdFormCheck.bitCall(self, callee, obj, obj_ty, method, pos, args)) |ty| return StdFormCheck.noteMethod(self, callee, .value, ty);
     if (ct == null) if (try StdFormCheck.floatCall(self, callee, obj, obj_ty, method, pos, args)) |ty| return StdFormCheck.noteMethod(self, callee, .value, ty);

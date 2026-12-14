@@ -1022,7 +1022,7 @@ fn namedNiche(comptime T: type) NicheAt {
     const offset = @offsetOf(T, T.__rig_none_field);
     return switch (@typeInfo(F)) {
         .int => .{ .offset = offset, .Word = F, .value = none, .spare = 1 },
-        .@"enum" => |e| .{ .offset = offset, .Word = e.tag_type, .value = @intFromEnum(none), .spare = 1 },
+        .@"enum" => |e| .{ .offset = offset, .Word = e.tag_type, .value = @backingInt(none), .spare = 1 },
         else => @compileError("rig: an object names its none by an integer or a plain enum"),
     };
 }
@@ -2484,10 +2484,10 @@ pub fn hashAs(comptime T: type, x: T) u64 {
         .@"union" => |u| {
             const Tag = u.tag_type orelse @compileError("rig.hash: no `.hash()` of " ++ @typeName(T));
             return switch (x) {
-                inline else => |v, tag| hashMix(hashInt(@intFromEnum(@as(Tag, tag))), hashAs(@TypeOf(v), v)),
+                inline else => |v, tag| hashMix(hashInt(@backingInt(@as(Tag, tag))), hashAs(@TypeOf(v), v)),
             };
         },
-        .@"enum" => return hashInt(@intFromEnum(x)),
+        .@"enum" => return hashInt(@backingInt(x)),
         .error_set => return hashInt(@intFromError(x)),
         .bool => return hashInt(@intFromBool(x)),
         .int, .comptime_int => return hashInt(x),
@@ -2542,7 +2542,7 @@ inline fn putWords(comptime T: type, x: T, w: []u64, next: *usize) void {
             next.* += 1;
         },
         .@"enum" => {
-            w[next.*] = hashWordOf(@intFromEnum(x));
+            w[next.*] = hashWordOf(@backingInt(x));
             next.* += 1;
         },
         .@"struct" => |st| inline for (st.field_names, st.field_types) |name, F| putWords(F, @field(x, name), w, next),
@@ -2727,7 +2727,7 @@ inline fn scalarRank(x: anytype) switch (@typeInfo(@TypeOf(x))) {
 } {
     return switch (@typeInfo(@TypeOf(x))) {
         .bool => @intFromBool(x),
-        .@"enum" => @intFromEnum(x),
+        .@"enum" => @backingInt(x),
         else => x,
     };
 }
@@ -2757,7 +2757,7 @@ pub fn order(a: anytype, b: @TypeOf(a)) std.math.Order {
         .int, .comptime_int => return intOrder(a, b),
         .float, .comptime_float => return std.math.order(a, b),
         .bool => return intOrder(@intFromBool(a), @intFromBool(b)),
-        .@"enum" => return intOrder(@intFromEnum(a), @intFromEnum(b)),
+        .@"enum" => return intOrder(@backingInt(a), @backingInt(b)),
         .optional => {
             const x = a orelse return if (b == null) .eq else .lt;
             const y = b orelse return .gt;
@@ -2777,7 +2777,7 @@ pub fn order(a: anytype, b: @TypeOf(a)) std.math.Order {
         },
         .@"union" => |u| {
             const Tag = u.tag_type orelse @compileError("rig.order: no order of " ++ @typeName(T));
-            const o = intOrder(@intFromEnum(@as(Tag, a)), @intFromEnum(@as(Tag, b)));
+            const o = intOrder(@backingInt(@as(Tag, a)), @backingInt(@as(Tag, b)));
             if (o != .eq) return o;
             switch (a) {
                 inline else => |x, tag| return order(x, @field(b, @tagName(tag))),
@@ -3875,6 +3875,22 @@ fn ListOf(comptime T: type, comptime inline_len_in: usize) type {
             self.len +%= 1;
         }
 
+        /// `!xs.push[V, e](v)` of a `List[U8]`: append the bytes of `v`, as
+        /// `writeInt` and `simdWrite` store them, in byte order `endian`.
+        pub fn pushBytes(self: *Self, comptime V: type, value: V, comptime endian: Endian) void {
+            comptime std.debug.assert(T == u8);
+            const vector = @typeInfo(V) == .vector;
+            const n = comptime if (vector) vectorBytes(V) else @divExact(@bitSizeOf(V), 8);
+            const used = self.len;
+            if (self.mem().len -% used < n) self.growTo(used +| n);
+            const m = self.mem();
+            // As `push`'s: after growing, the buffer holds `used + n`.
+            invariant(m.len -% used >= n);
+            const dst: *[n]u8 = m.ptr[used..][0..n];
+            if (vector) simdStore(V, dst, value, endian) else intStore(V, dst, value, endian);
+            self.len = used +% n;
+        }
+
         /// The element at `i`, or null when out of range. Plain-data `T` only.
         pub fn get(self: *const Self, i: Int) Opt(T) {
             const idx = heldOffset(i, self.len) orelse return pack(Opt(T), null);
@@ -4285,7 +4301,7 @@ fn recordFromBytes(comptime T: type, b: *const [recordSize(T)]u8) T {
     switch (@typeInfo(T)) {
         .int, .float => return @bitCast(b.*),
         .bool => return b[0] != 0,
-        .@"enum" => |e| return @enumFromInt(@as(e.tag_type, @intCast(@as(std.meta.Int(.unsigned, 8 * @sizeOf(T)), @bitCast(b.*))))),
+        .@"enum" => |e| return @fromBackingInt(@intCast(@as(e.tag_type, @intCast(@as(std.meta.Int(.unsigned, 8 * @sizeOf(T)), @bitCast(b.*)))))),
         .array => |a| {
             const each = comptime recordSize(a.child);
             for (&out, 0..) |*e, i| e.* = recordFromBytes(a.child, b[i * each ..][0..each]);
@@ -4744,7 +4760,7 @@ fn qualifier(comptime module: []const u8, comptime names: anytype) []const u8 {
 /// An error set, by one of its errors' names, which the emitter writes
 /// as `module.Set.error` (`Set.error` in the root).
 fn errorSetName(comptime error_name: []const u8, comptime names: anytype) []const u8 {
-    const set = error_name[0 .. std.mem.lastIndexOfScalar(u8, error_name, '.').?];
+    const set = error_name[0..std.mem.lastIndexOfScalar(u8, error_name, '.').?];
     const dot = std.mem.lastIndexOfScalar(u8, set, '.') orelse return set;
     return qualifier(set[0..dot], names) ++ set[dot + 1 ..];
 }
@@ -4982,7 +4998,7 @@ pub inline fn namedTag(e: anytype) @TypeOf(e) {
     if (comptime hi - lo + 1 != values.len or values.len == 1 << @bitSizeOf(info.tag_type)) return e;
     // `lo <= tag <= hi` by how safe Rig makes an enum (above).
     @setRuntimeSafety(false);
-    const v = @intFromEnum(e);
+    const v = @backingInt(e);
     if (v < lo or v > hi) unreachable;
     return e;
 }
@@ -5609,51 +5625,76 @@ fn rawTextPanic(byte: usize) noreturn {
     @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`, read by std I/O, or embedded)", .{byte}) catch "slice of text inside a rune: the text holds bytes that are not UTF-8 (made in `raw`, read by std I/O, or embedded)");
 }
 
-/// Whether the text a `raw` block lets out is checked to be UTF-8: in a
-/// debug build, as the emitter writes each block's exits (its value, a
-/// value a `return` inside it gives, and the text places outside it that
-/// it writes). A release build trusts the block, as Rust trusts `unsafe`.
+/// Whether a debug build's check of the text a `raw` block lets out is in
+/// this build (`Emitter.openRaw`). A release build trusts the block.
 pub const raw_text_checked = builtin.optimize == .debug;
+
+/// How control left a `raw` block: by a failure, or before it got to any
+/// mark; by a jump (`return`, `break`, `continue`); or off its end.
+pub const RawExit = enum(u8) { failed, left, ran };
 
 /// `v`, text leaving the `raw` block at `where` (`file.rig:L:C`), once it is
 /// checked to be UTF-8.
-pub inline fn rawText(v: anytype, comptime where: []const u8) @TypeOf(v) {
-    if (comptime raw_text_checked) rawTextIn(@TypeOf(v), &v, where);
+pub inline fn rawText(comptime T: type, v: T, comptime where: []const u8) T {
+    if (comptime raw_text_checked) if (!@inComptime()) if (rawBytes(T, &v)) |b| {
+        if (!std.unicode.utf8ValidateSlice(b)) rawTextPanicAt(firstNotUtf8(b), where);
+    };
     return v;
 }
 
-/// The text at `p`, a place the `raw` block at `where` wrote, checked to be
-/// UTF-8 as control leaves the block.
-pub fn rawTextAt(p: anytype, comptime where: []const u8) void {
-    if (comptime raw_text_checked) rawTextIn(@typeInfo(@TypeOf(p)).pointer.child, p, where);
-}
-
-/// Each text that `T` is or holds at `p`: a String, a `?String` or a
-/// `Static` (bytes), an optional one, or the elements of a List or an
-/// array of them, which the emitter chose by their Rig type.
-fn rawTextIn(comptime T: type, p: *const T, comptime where: []const u8) void {
-    if (T == String) return rawTextBytes(p.list.items, where);
-    switch (@typeInfo(T)) {
-        .optional => |o| if (p.*) |*x| rawTextIn(o.child, x, where),
-        .array => |a| for (p) |*x| rawTextIn(a.child, x, where),
-        .pointer => |ptr| switch (ptr.size) {
-            .slice => if (ptr.child == u8) rawTextBytes(p.*, where) else for (p.*) |*x| rawTextIn(ptr.child, x, where),
-            .one => switch (@typeInfo(ptr.child)) {
-                .array => |a| if (a.child == u8) rawTextBytes(p.*, where) else rawTextIn(ptr.child, p.*, where),
-                else => rawTextIn(ptr.child, p.*, where),
-            },
-            else => @compileError("rawText: a pointer of no length: " ++ @typeName(T)),
-        },
-        .@"struct" => if (@hasDecl(T, "items")) {
-            for (p.items()) |*x| rawTextIn(@TypeOf(x.*), x, where);
-        } else @compileError("rawText: no text in " ++ @typeName(T)),
-        else => @compileError("rawText: no text in " ++ @typeName(T)),
+/// Where to read the text at `p` from as a `raw` block that only adds to it
+/// ends: its end now, or `raw_skip` when its last bytes are a rune cut
+/// short, which the block may complete.
+pub fn rawTextEnd(p: anytype) usize {
+    if (comptime !raw_text_checked) return 0;
+    if (@inComptime()) return raw_skip;
+    const b = rawBytes(Pointee(@TypeOf(p)), p) orelse return 0;
+    var k = b.len;
+    while (k > 0 and b.len - k < 4) {
+        k -= 1;
+        if (b[k] & 0xC0 != 0x80) break;
     }
+    return if (std.unicode.utf8ValidateSlice(b[k..])) b.len else raw_skip;
 }
 
-fn rawTextBytes(b: []const u8, comptime where: []const u8) void {
-    if (std.unicode.utf8ValidateSlice(b)) return;
-    rawTextPanicAt(firstNotUtf8(b), where);
+/// The same for a block that may write all of it: the start, or
+/// `raw_skip` when it is not UTF-8 already (std's I/O gives text as it
+/// reads it), which the block is not to blame for.
+pub fn rawTextStart(p: anytype) usize {
+    if (comptime !raw_text_checked) return 0;
+    if (@inComptime()) return raw_skip;
+    const b = rawBytes(Pointee(@TypeOf(p)), p) orelse return 0;
+    return if (std.unicode.utf8ValidateSlice(b)) 0 else raw_skip;
+}
+
+const raw_skip = std.math.maxInt(usize);
+
+/// Panics when the text at `p`, which the `raw` block at `where` wrote, is
+/// not UTF-8 from byte `from` on, and is before it.
+pub fn rawTextAt(p: anytype, from: usize, comptime where: []const u8) void {
+    if (comptime !raw_text_checked) return;
+    if (from == raw_skip) return;
+    const b = rawBytes(Pointee(@TypeOf(p)), p) orelse return;
+    if (from > b.len or std.unicode.utf8ValidateSlice(b[from..])) return;
+    if (std.unicode.utf8ValidateSlice(b[0..from])) rawTextPanicAt(from + firstNotUtf8(b[from..]), where);
+}
+
+fn Pointee(comptime P: type) type {
+    return @typeInfo(P).pointer.child;
+}
+
+/// The bytes of the text at `p`: a String, a `?String` or a `Static`
+/// (bytes), or an optional or fallible one, or a view of one; null when
+/// it holds none.
+fn rawBytes(comptime T: type, p: *const T) ?[]const u8 {
+    if (T == String) return p.list.items;
+    if (T == []const u8) return p.*;
+    return switch (@typeInfo(T)) {
+        .optional => |o| if (p.*) |*x| rawBytes(o.child, x) else null,
+        .error_union => |e| if (p.*) |*x| rawBytes(e.payload, x) else |_| null,
+        .pointer => |ptr| rawBytes(ptr.child, p.*),
+        else => @compileError("rawText: no text in " ++ @typeName(T)),
+    };
 }
 
 /// The index of the first byte of `b` that starts no valid UTF-8
@@ -6060,14 +6101,18 @@ pub fn readInt(comptime T: type, bytes: anytype, offset: anytype, comptime endia
 pub fn writeInt(comptime T: type, bytes: anytype, offset: anytype, value: T, comptime endian: Endian) void {
     const n = @divExact(@bitSizeOf(T), 8);
     const i = byteOffset(bytes.len, offset, n) orelse bytesPanic("write", n, offset, bytes.len);
+    intStore(T, bytes[i..][0..n], value, endian);
+}
+
+/// Store the bytes of `value`, an integer or a float, at `dst`.
+inline fn intStore(comptime T: type, dst: *[@divExact(@bitSizeOf(T), 8)]u8, value: T, comptime endian: Endian) void {
     const Bits = @Int(.unsigned, @bitSizeOf(T));
     const raw: Bits = @bitCast(value);
-    const ordered = if (n > 1 and zigEndian(endian) != builtin.cpu.arch.endian()) @byteSwap(raw) else raw;
     // One store of the whole integer, through an unaligned pointer: a
     // vector store would be scalarized to byte stores where vectors
     // are not native.
-    const dst: *align(1) Bits = @ptrCast(bytes[i..][0..n]);
-    dst.* = ordered;
+    const word: *align(1) Bits = @ptrCast(dst);
+    word.* = if (@bitSizeOf(T) > 8 and zigEndian(endian) != builtin.cpu.arch.endian()) @byteSwap(raw) else raw;
 }
 
 /// `bytes.read[Simd[T, n], e](at)`: the `n` lanes of type `T` held in the
@@ -7732,7 +7777,7 @@ pub const MapTraceKey = struct {
                     self.bytesOf(@TypeOf(v), v);
                 },
             },
-            .@"enum" => self.add(std.mem.asBytes(&@intFromEnum(x))),
+            .@"enum" => self.add(std.mem.asBytes(&@backingInt(x))),
             .int, .bool => self.add(std.mem.asBytes(&x)),
             else => {},
         }
@@ -7884,7 +7929,7 @@ const MapTracer = struct {
         }
         const t = thread().* - 1;
         var rec: [48]u8 = undefined;
-        rec[0] = @as(u8, @intFromEnum(op)) | @as(u8, @truncate(t << 3));
+        rec[0] = @as(u8, @backingInt(op)) | @as(u8, @truncate(t << 3));
         rec[1] = @as(u8, @intFromBool(hit)) | @as(u8, @truncate((t >> 5) << 1));
         std.mem.writeInt(u16, rec[2..4], std.math.cast(u16, key.width) orelse std.math.maxInt(u16), .little);
         std.mem.writeInt(u32, rec[4..8], id, .little);
@@ -12595,20 +12640,19 @@ test "values print the way Rig writes them" {
 
 test "a float prints its shortest digits, in decimal from 1e-6 to below 1e21" {
     const cases = .{
-        .{ @as(f64, 0.0), "0.0" },              .{ @as(f64, -0.0), "-0.0" },
-        .{ @as(f64, 1.0), "1.0" },              .{ @as(f64, 100.0), "100.0" },
-        .{ @as(f64, 0.1), "0.1" },              .{ @as(f64, 123.5), "123.5" },
-        .{ @as(f64, -2.5), "-2.5" },            .{ @as(f64, 0.000001), "0.000001" },
-        .{ @as(f64, 1.5e-6), "0.0000015" },     .{ @as(f64, 1e-7), "1e-7" },
-        .{ @as(f64, -2.5e-7), "-2.5e-7" },      .{ @as(f64, 1e20), "100000000000000000000.0" },
-        .{ @as(f64, 1e21), "1e21" },            .{ @as(f64, 1.5e300), "1.5e300" },
-        .{ @as(f64, 123456789012345680000.0), "123456789012345680000.0" },
-        .{ @as(f64, 5e-324), "5e-324" },        .{ @as(f64, 1.7976931348623157e308), "1.7976931348623157e308" },
-        .{ @as(f64, 0.30000000000000004), "0.30000000000000004" },
-        .{ @as(f32, 0.1), "0.1" },              .{ @as(f32, 1e10), "10000000000.0" },
-        .{ @as(f32, 3.4028235e38), "3.4028235e38" },
-        .{ std.math.inf(f64), "inf" },          .{ -std.math.inf(f64), "-inf" },
-        .{ std.math.nan(f64), "nan" },          .{ 2.0, "2.0" },
+        .{ @as(f64, 0.0), "0.0" },                                         .{ @as(f64, -0.0), "-0.0" },
+        .{ @as(f64, 1.0), "1.0" },                                         .{ @as(f64, 100.0), "100.0" },
+        .{ @as(f64, 0.1), "0.1" },                                         .{ @as(f64, 123.5), "123.5" },
+        .{ @as(f64, -2.5), "-2.5" },                                       .{ @as(f64, 0.000001), "0.000001" },
+        .{ @as(f64, 1.5e-6), "0.0000015" },                                .{ @as(f64, 1e-7), "1e-7" },
+        .{ @as(f64, -2.5e-7), "-2.5e-7" },                                 .{ @as(f64, 1e20), "100000000000000000000.0" },
+        .{ @as(f64, 1e21), "1e21" },                                       .{ @as(f64, 1.5e300), "1.5e300" },
+        .{ @as(f64, 123456789012345680000.0), "123456789012345680000.0" }, .{ @as(f64, 5e-324), "5e-324" },
+        .{ @as(f64, 1.7976931348623157e308), "1.7976931348623157e308" },   .{ @as(f64, 0.30000000000000004), "0.30000000000000004" },
+        .{ @as(f32, 0.1), "0.1" },                                         .{ @as(f32, 1e10), "10000000000.0" },
+        .{ @as(f32, 3.4028235e38), "3.4028235e38" },                       .{ std.math.inf(f64), "inf" },
+        .{ -std.math.inf(f64), "-inf" },                                   .{ std.math.nan(f64), "nan" },
+        .{ 2.0, "2.0" },
     };
     inline for (cases) |c| {
         var buf: [64]u8 = undefined;

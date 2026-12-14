@@ -124,21 +124,36 @@ by APIs that say so:
   rune boundary at `pos + p.len`.
 - Binary records (Trig's prebuilt AST, `$embed` sections) are a
   `List[U8]`, grown with `resize` and written with `write[T, e]` and
-  read with `read[T, e]` in byte order. A `push[T, e]` of a `List[U8]`,
-  as a String has in `raw`, would save the `resize`; it is not here.
+  read with `read[T, e]` in byte order; `!xs.push[T, e](v)` appends one
+  number's bytes, with no `resize`.
 
 ## Leaving `raw`
 
-A debug build checks, as control leaves a `raw` block, the text the
-block lets out: its value, a value a `return` inside it gives, and each
-`String`, `?String`, or `Static` place declared before the block that
-the block assigns or writes in place (`!t.push(b)`, `t = s[..k]`), or,
-when a place is reached by an index the block itself makes, every text
-of the List or array holding it. Text that is not UTF-8 panics, naming
-the block: "text leaving `raw` is not UTF-8 (byte 3)", after the block's
-`file.rig:line:column`. A release build does not check. Text a `raw`
-block passes to a call, or keeps inside, is not checked: the contract
-is the writer's, as `unsafe`'s is, and Rig stays memory-safe when it is
-broken, since every slice of text still checks its bounds and its
-runes. Text std's I/O reads (`file.read`, `os.args`) is not checked
-until 0.8.
+A debug build checks text the outermost `raw` block of a function lets
+out, and panics naming the block: "text leaving `raw` is not UTF-8 (byte
+3)", after the block's `file.rig:line:column`. A release build does not
+check. [SPEC, Strings](../../SPEC.md#strings) lists what it sees and
+what it does not.
+
+One rule decides that list: the check must never reject, crash, or
+change a program whose text is UTF-8 as it leaves. A miss is
+acceptable, since the contract is the writer's, as `unsafe`'s is, and
+Rig stays memory-safe when it is broken. So:
+
+- **Only named places are read again**, a local or a field path of one,
+  and only where the block neither moves, drops, nor hands out a write
+  view of it. An index is never evaluated twice: after `!xs[i].push(b)`
+  and `i += 1`, `xs[i]` is another element, or none.
+- **Views are not read again.** A `?String` assigned in the block may
+  view a String the block drops before it ends.
+- **A failure checks nothing.** It may stop the block with half a rune
+  written, in text its handler throws away. A `return`, `break`, or
+  `continue` checks only what the caller keeps, text reached through a
+  `!T` parameter: a local may be dropped with its block unfinished.
+- **A block that only appends is checked from the end it found**, so a
+  byte at a time costs one read of each byte, not one of the whole
+  String for each block (400,000 one-byte blocks made 80 billion reads).
+- **Text that was already not UTF-8 is not the block's fault**, and the
+  block that made it so was told, if it could be seen.
+
+Text std's I/O reads (`file.read`, `os.args`) is not checked until 0.8.

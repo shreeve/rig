@@ -2828,6 +2828,24 @@ one value into many elements, so the element must copy: plain data,
 or a read view, whose copies view the same place. A List of owners is grown
 by a loop whose `+x` makes each element.
 
+A `List[U8]` is where binary data is built: `!v.push[T, e](x)` appends
+the bytes of a number `x`, an integer, a float, or a vector, in byte
+order `e`, as `!v.write[T, e](at, x)` stores them in place and
+`v.read[T, e](at)` reads them back ([SPEC §2](../SPEC.md#bytes)).
+
+```rig
+sub main()
+  v: List[U8] = List()
+  !v.push[U32, .big](0x52696721)
+  !v.push[U16, .little](513)
+  !v.push[U8](7)
+  print(v, v.read[U16, .little](4))
+```
+
+```output
+[82, 105, 103, 33, 1, 2, 7] 513
+```
+
 ```rig
 sub main()
   v: List[Int] = List()
@@ -3504,7 +3522,7 @@ and the rest, a byte's, `b.is_ascii_digit()` and its kin, and a List's
 | Function | Result |
 |---|---|
 | `count(s: ?String, pat: ?String) -> Int` | how many times `pat` occurs, counted from the left without overlaps (`count("aaaa", "aa")` is 2); `s.len + 1` for `""` |
-| `find_any[set: ?String](s: ?String, i: Int) -> Int?` | the first index at or after `i` where one of `set`'s runes starts, or `none`; `set` is a compile-time string, the first byte of each rune one compare per 16 bytes of `s`, a rune past ASCII then matched whole, and `""` holds no rune; panics unless `0 <= i <= s.len` |
+| `find_any[set: ?String](s: ?String, i: Int) -> Int?` | the first index at or after `i` where one of `set`'s runes starts, or `none`; `set` is a compile-time string, the first byte of each rune one compare per 16 bytes of `s`, a rune past ASCII then matched whole, so a lone continuation byte (`raw`'s `"\xa9"`) starts no rune and never matches, and `""` holds no rune; panics unless `0 <= i <= s.len` |
 | `class_end(s: ?String, i: Int, table: ?[256]U8, mask: U8) -> Int` | the first index at or after `i` whose byte's class, `table[b]`, has no bit of `mask`, or `s.len`; the caller's table gives each byte its class bits; panics unless `0 <= i <= s.len` |
 | `strip_prefix(s: ?String, prefix: ?String) -> (?String)? from s` | `s` after `prefix`, or `none` when `s` does not begin with it |
 | `strip_suffix(s: ?String, suffix: ?String) -> (?String)? from s` | `s` before `suffix`, or `none` when `s` does not end with it |

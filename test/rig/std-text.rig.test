@@ -565,14 +565,14 @@ test "text find any", release: true, '''
 
   # The bytes that fill a text around its matches: each set byte plus 1
   # that is not in the set, or `a`.
-  fun fillers(set: ?String) -> String
+  fun fillers(set: ?String) -> List[U8]
+    out: List[U8] = List()
     raw
-      out = String()
       for b in set
         c = U8((Int(b) + 1) & 0xFF)
         !out.push(c) if not in_set(set, c)
-      !out.append("a") if out.len == 0
-      out
+    !out.push(97) if out.len == 0
+    out
 
   fun differs[set: ?String](s: ?String, i: Int) -> Int
     got = text.find_any[set](s, i) ?? -1

@@ -28,7 +28,8 @@ use std.utf8
 # time, so each set is its own instance, with its bytes as constants. A
 # rune of the set past ASCII is found whole: `find_any["\n\u{2028}"]`
 # stops at a line feed or at U+2028, and at no other rune whose first
-# byte is U+2028's (`E2`), and never inside a rune.
+# byte is U+2028's (`E2`), and never inside a rune. A byte of the set
+# that starts no rune, a lone `\xa9` as `raw` may write, never matches.
 #
 # The search is for the first bytes of the set's runes (`first_of`); a
 # byte past ASCII found that way is a match when the rest of one of the

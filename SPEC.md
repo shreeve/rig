@@ -518,15 +518,40 @@ checker's boundary, code may write text's bytes: its escapes, `push`,
 and a `for` over text are allowed there, and its slices are not checked
 for runes. It must leave every String UTF-8, as Rust's `unsafe` must
 leave a `str` UTF-8: text in the middle of a `raw` block may hold any
-bytes, but what leaves the block is text. A debug build checks it as
-control leaves the block, and panics naming the block, "text leaving
-`raw` is not UTF-8 (byte 1)" after its `file.rig:line:column`: the block's
-value, a value a `return` inside it gives, and each `String`,
-`?String`, or `Static` place declared before it that it assigns or
-writes in place, read again at the exit (an element reached by an index
-the block makes is checked with every element of its List or array). A
-release build does not check, and text a `raw` block passes to a call
-or keeps inside is not checked. Text that is not UTF-8 and leaves
+bytes, but what leaves the block is text. A debug build checks what it
+can see of that and panics, "text leaving `raw` is not UTF-8 (byte 1)"
+after the block's `file.rig:line:column`; a release build checks
+nothing. The check rejects and changes no program whose text is UTF-8
+as it leaves, reads no place the block may have moved, dropped, or
+viewed, and evaluates nothing again. It sees, of the outermost `raw`
+block:
+
+- the block's value, and a value a `return` or a labeled `break` gives
+  from inside it, when that is text or an optional or fallible of it;
+- as control runs off the block's end, each `String` or `String?`
+  declared before the block that the block writes by name, a local or a
+  field of one (`!t.push(b)`, `@out = ...`): all of its text when the
+  block assigns or clears it, and only what was added when the block
+  only appends to it;
+- the same of text reached through a `!T` parameter, `self` included,
+  as a `return`, `break`, or `continue` leaves too, since the caller
+  keeps it.
+
+It does not see, and the contract holds there all the same:
+
+- an element, `!xs[i].push(b)`, or a field reached through an index, a
+  handle, or a view held in a local;
+- a write through a name of its own, `w = !t`, or through a write view
+  the block gives to a call or a closure;
+- an object or a List the block assigns, moves, or fills whole
+  (`p = Part(t: <t)`, `!xs.push(<t)`), or a place it moves or drops;
+- a `?String` place it assigns, text it passes to a call, and text that
+  stays inside it;
+- a local's text as a `return`, `break`, or `continue` leaves, and all
+  text as a failure (`!`, `?`, or an error returned) or a panic does;
+- what a block adds to text that was already not UTF-8.
+
+Text that is not UTF-8 and leaves
 anyway breaks the contract, never memory safety: `runes()` reads each
 bad byte as U+FFFD, `chars()` as a char of its own, and a slice whose
 end falls on a byte that continues a rune panics, except at an end the
@@ -1505,8 +1530,10 @@ must be in range, `0 <= at` and `at + $size(T) <= len`: a constant
 offset into an array is checked at compile time, and any other when the
 program runs, which panics in every build mode when it is not. A float
 is read and written by its bits, so a NaN's payload survives. `Endian`
-is a built-in name, like `List`, and is reserved. A String appends a
-number's bytes with `!t.push[T, e](v)` ([String](#string)).
+is a built-in name, like `List`, and is reserved. `!xs.push[T, e](v)`
+of a `List[U8]` appends the bytes `write[T, e]` would store, after the
+last, with the same `T` and `e`; a String appends an integer's, in
+`raw` ([String](#string)).
 
 ```rig
 sub main()
@@ -11545,6 +11572,7 @@ owns one), and read views.
 | `List(a)`, `List[T](a)` | a new List holding a copy of each element of the array or slice `a`, in one allocation of exactly their count, as `String("abc")` copies text: `List([1, 2, 3])`; typed by `a`, by context, or by brackets; the elements are plain data, which limit no place |
 | `List.filled(n, x)`, `List[T].filled(n, x)` | a List of `n` copies of `x` (typed by `x`, by context, or by brackets); `x` must copy (below); panics when `n` is negative |
 | `!v.push(x)` | append; an owning `x` is moved or cloned in |
+| `!v.push[T, e](x)` | of a `List[U8]`: append the bytes of the number `x`, a `T`, in byte order `e` ([Bytes](#bytes)) |
 | `v.len` | the number of elements, at most `2^62 - 1`: a List never grows past it, and growth that would panics ("length out of range"), so reading the length makes no test |
 | `v.is_empty()` | `v.len == 0`; it only reads, so `!v.is_empty()` is rejected (negate with `not`) |
 | `v[i]`, `v[i] = x` | the element at `i`, a place as a field is: read in place, viewed with `?v[i]` or `!v[i]`, taken with `<v[i]` when `T` is optional, and assigned, which drops the old value (bounds-checked) |

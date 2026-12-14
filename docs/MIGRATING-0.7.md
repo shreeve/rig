@@ -324,15 +324,18 @@ escapes, `push`, and `for b in s` are allowed there, and its slices of
 text are not checked for runes (a fuzzer's or a decoder's test that
 feeds bytes that are no text puts them in `raw`). Since 0.7.1 the
 text must be UTF-8 again as it leaves `raw`, as Rust's `unsafe` must
-leave a `str` UTF-8, and a debug build checks it, panicking "text
-leaving `raw` is not UTF-8 (byte N)" after the block's
+leave a `str` UTF-8, and a debug build checks what it can see of it
+([SPEC, Strings](../SPEC.md#strings) lists what it does not), panicking
+"text leaving `raw` is not UTF-8 (byte N)" after the block's
 `file.rig:line:column`; a release build does not check. Text that is
 not UTF-8 by design, JavaScript's with lone surrogates, is
 `std.wtf8`'s `Wtf8`; a byte search for a rune's first byte is
 `text.find_any` of the rune itself (`find_any["\n\u{2028}"]`, not
 `"\n\xe2"`), a byte test at an offset is `s.starts_with(p, at: i)`,
 and binary records go in a `List[U8]`, grown with `resize` and written
-with `write[T, e](at, v)`. Text that is not UTF-8 and leaves anyway breaks the contract,
+with `write[T, e](at, v)`, or appended to with `push[T, e](v)`. A byte
+of `0x80` or more alone in `find_any`'s set, as `raw` can write one,
+now never matches. Text that is not UTF-8 and leaves anyway breaks the contract,
 never memory safety. Outside `raw`, every operation on such text stays
 memory-safe: `runes()` reads each bad byte as U+FFFD,
 `chars()` as a char of its own, and a slice whose end falls on a byte
