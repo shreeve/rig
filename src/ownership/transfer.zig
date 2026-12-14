@@ -593,7 +593,10 @@ pub fn walkConsumedE(self: *Checker, e: lowered.Expr, sink: Sink) Error!Value {
     // A bare value viewed to read where a view is expected is walked as
     // `?expr` (`bareView`).
     if (self_check or self.sema.maybeBareView(expr)) if (lowered.implicitView(self, e)) |view| {
-        if (self_check) expectRole(self, e, .{ .use = .read_view, .implicit = true, .elems = viewsElements(self, expr) });
+        if (self_check) {
+            if (!self.sema.maybeBareView(expr)) noBareViewBit(self, expr);
+            expectRole(self, e, .{ .use = .read_view, .implicit = true, .elems = viewsElements(self, expr) });
+        }
         return walkImplicitView(self, e, view);
     };
     if (expr.isKind(.lambda)) {
@@ -1522,10 +1525,17 @@ pub fn viewsElements(self: *const Checker, e: Sexp) bool {
 /// construct reads it.
 pub inline fn bareView(self: *const Checker, e: Sexp) ?sema.View {
     if (!self.sema.maybeBareView(e)) {
-        if (self_check and bareViewIn(self, e) != null) std.debug.panic("internal error: `bare_views` leaves out a view at {d}", .{self.sema.startOf(e)});
+        if (self_check and bareViewIn(self, e) != null) noBareViewBit(self, e);
         return null;
     }
     return bareViewIn(self, e);
+}
+
+/// `e` is a bare view with no bit in `bare_views`, so a build that does
+/// not check itself would walk it as no view and lose its loan.
+fn noBareViewBit(self: *const Checker, e: Sexp) noreturn {
+    const at = diag.lineCol(self.source, self.sema.startOf(e));
+    std.debug.panic("{s}:{d}:{d}: internal error: `bare_views` leaves out a view", .{ self.sema.name, at.line, at.col });
 }
 
 fn bareViewIn(self: *const Checker, e: Sexp) ?sema.View {
