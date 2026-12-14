@@ -2455,6 +2455,11 @@ pub const Facts = struct {
     /// Every other slot is read, and is reached read-only, so a table
     /// held as it is written never grows for a read.
     table_writes: FastMap(NodeKey, void) = .empty,
+    /// `x.f` member nodes on the path of a write (`Checker.requireAccess`)
+    /// whose object is of an `obj` of this module, the written place
+    /// `x.f` itself or a part of it: the proof pass finds from them the
+    /// text fields whose ends a List field records (`proofs.EndsPair`).
+    field_writes: FastMap(NodeKey, void) = .empty,
     /// Variant pattern node -> the binding of each payload field of its
     /// variant, in field order (`SemContext.payloadBindings`).
     payload_binds: FastMap(NodeKey, []const Sexp) = .empty,
@@ -2492,6 +2497,32 @@ pub const Facts = struct {
         inline for (@typeInfo(Facts).@"struct".field_names) |f| @field(self, f).deinit(allocator);
     }
 };
+
+/// Whether an object declared in module `tree` has a field written
+/// `String` and one written `List[U32]` or `List[Int]` with the default
+/// `List()`, as written, before any name is resolved: the shape every
+/// `proofs.EndsPair` has (one spelled another way, through an alias, is
+/// no pair, since this says no).
+fn mayRecordEnds(tree: Sexp, source: []const u8) bool {
+    if (!tree.isKind(.module)) return false;
+    for (ir.Module.decls(tree)) |decl| {
+        const d = if (decl.isKind(.@"pub")) ir.Pub.decl(decl) else decl;
+        if (!d.isKind(.@"struct") and !d.isKind(.generic_struct)) continue;
+        var text = false;
+        var ends = false;
+        for (ir.rest(d, .members)) |m| {
+            const ty = if (m.isKind(.default)) ir.Default.type(m) else if (m.isKind(.@":")) ir.@":".type(m) else continue;
+            if (ty == .src and std.mem.eql(u8, identAt(source, ty) orelse "", "String")) text = true;
+            if (!m.isKind(.default) or !ty.isKind(.generic_inst)) continue;
+            const args = ir.GenericInst.args(ty);
+            if (args.len != 1 or !std.mem.eql(u8, identAt(source, ir.GenericInst.name(ty)) orelse "", "List")) continue;
+            const elem = identAt(source, args[0]) orelse continue;
+            if (std.mem.eql(u8, elem, "U32") or std.mem.eql(u8, elem, "Int")) ends = true;
+        }
+        if (text and ends) return true;
+    }
+    return false;
+}
 
 /// The passes that record facts about a module, in the order they run.
 /// `check` is the module's check: the resolver and the type checker,
@@ -4558,6 +4589,12 @@ pub const SemContext = struct {
     zig_file: []const u8 = "",
     /// A module of the standard library.
     is_std: bool = false,
+    /// Whether an object of the module may have a text field whose ends a
+    /// List field records (`mayRecordEnds`): only then does the type
+    /// checker record the writes of String and List fields
+    /// (`Facts.field_writes`), and the proof pass look for such pairs
+    /// (`proofs.EndsPair`).
+    ends_fields: bool = false,
     /// std.datetime's: the names file of its zone data (`ZoneNames`),
     /// which `TimeZone.named`'s check of a literal reads; empty in any
     /// other module.
@@ -4868,6 +4905,11 @@ pub const SemContext = struct {
     embed_sites: std.ArrayList(EmbedSite) = .empty,
     /// The embedded files calls make records from (`EmbedRecord`).
     embed_records: std.ArrayList(EmbedRecord) = .empty,
+    /// The `$embed` calls written where bytes go, as the argument of a
+    /// `[]U8` parameter or of `extend_from_bytes`, whose files may hold
+    /// any bytes; every other is text, which the module graph checks is
+    /// UTF-8 (`ModuleGraph.checkEmbeds`).
+    embed_bytes: std.ArrayList(NodeKey) = .empty,
     /// Each group made parameters before any body is checked
     /// (`typecheck.flattenGroups`), by the position of its name: its uses
     /// in the body are rewritten where typecheck finds them.
@@ -4992,6 +5034,7 @@ pub const SemContext = struct {
         self.group_params.deinit(self.allocator);
         self.embed_sites.deinit(self.allocator);
         self.embed_records.deinit(self.allocator);
+        self.embed_bytes.deinit(self.allocator);
         self.module_refs.deinit(self.allocator);
         self.file_uses.deinit(self.allocator);
         self.const_order.deinit(self.allocator);
@@ -6122,6 +6165,13 @@ pub const SemContext = struct {
         try self.embed_sites.append(self.allocator, .{ .node = id, .start = at.start, .end = at.end, .path = path });
     }
 
+    /// The `$embed` call `node` is written where bytes go
+    /// (`embed_bytes`); recorded once.
+    pub fn recordEmbedBytes(self: *SemContext, node: Sexp) !void {
+        const id = recordKey(node);
+        if (std.mem.findScalar(NodeKey, self.embed_bytes.items, id) == null) try self.embed_bytes.append(self.allocator, id);
+    }
+
     /// The `$embed` call `node`, whose file a call makes records from;
     /// recorded once for each size, as each instance of a generic body
     /// may read records of its own.
@@ -6269,6 +6319,11 @@ pub const SemContext = struct {
 
     pub fn isEnumText(self: *const SemContext, node: Sexp) bool {
         return self.facts.enum_texts.contains(nodeKey(node) orelse return false);
+    }
+
+    /// Whether a write reaches through member `x.f` (`field_writes`).
+    pub fn isFieldWrite(self: *const SemContext, node: Sexp) bool {
+        return self.facts.field_writes.contains(nodeKey(node) orelse return false);
     }
 
     /// Whether `t[s]`, a table's slot, is written (`table_writes`).
@@ -7479,6 +7534,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     ctx.name = opts.name;
     ctx.zig_file = opts.zig_file;
     ctx.is_std = opts.is_std;
+    ctx.ends_fields = !opts.is_std and mayRecordEnds(tree, source);
     ctx.zone_names = opts.zone_names;
     ctx.parts = opts.parts;
     // The caller's slice is temporary; the emitter reads the imports later.

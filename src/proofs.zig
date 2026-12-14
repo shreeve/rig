@@ -139,7 +139,11 @@ const At = union(enum) {
 /// `at` is a rune boundary of text `s`, an own `?String` or `Static`
 /// binding (0.7 item 17): a rune of `s` starts there, or it is outside
 /// `0..s.len`, where a slice's bounds test fails first. `s` is
-/// `any_text` for a boundary of all text, 0.
+/// `any_text` for a boundary of all text, 0, and an own object binding
+/// for one of the text field of its type's `EndsPair` (0.7.1 item 17b).
+/// It takes the text to be UTF-8: text made in `raw`, read by std I/O
+/// (unchecked until 0.8), or embedded (`$embed`) may not be, which a
+/// debug build asserts (`rig.rawTextPanic`).
 const Rune = struct { at: At, s: SymbolId };
 const any_text: SymbolId = std.math.maxInt(SymbolId);
 
@@ -533,6 +537,9 @@ const Pass = struct {
     /// Whether the body being walked may slice (`slicesText`), so the
     /// walk finds rune boundaries.
     runes_on: bool = false,
+    /// The module's text fields whose ends a List field records
+    /// (`EndsPair`).
+    ends: []const EndsPair = &.{},
 
     // ------------------------------------------------------------------
     // Subjects and bounds (positive lists)
@@ -1026,6 +1033,9 @@ const Pass = struct {
             if (c == 0) try out.add(p.a, .{ .rune = .{ .at = .{ .sym = .{ .i = i, .k = 0 } }, .s = any_text } }, 0);
             return;
         }
+        // `i = Int(x.ends[k])`, or `0 if c else Int(x.ends[k])`: a
+        // boundary of `x.text` (`EndsPair`).
+        if (p.endsValue(value)) |x| return out.add(p.a, .{ .rune = .{ .at = .{ .sym = .{ .i = i, .k = 0 } }, .s = x } }, 0);
         const j: SymbolId, const c: u64 = if (p.intLocal(value)) |j| .{ j, 0 } else if (p.plusConst(value, true)) |pc| .{ pc.i, pc.c } else return;
         if (j == i) return;
         for (before.facts.items) |f| if (f.flag == 0 and f.fact == .rune) {
@@ -1055,14 +1065,89 @@ const Pass = struct {
     /// `lower` the start and `upper` the end, whose run-time tests emit
     /// leaves out (`rig.textSliceProven`).
     fn recordSlice(p: *Pass, node: Sexp, range: Sexp, st: *const State) Error!void {
-        const s = p.textLocal(ir.Index.object(node)) orelse return;
+        const obj = ir.Index.object(node);
+        const s = p.textLocal(obj) orelse p.endsText(obj) orelse return;
         const lo = ir.get(range, .left);
         const hi = ir.get(range, .right);
-        const lo_ok = lo != .nil and if (p.atOf(lo, s)) |at| isRune(st, at, s) else false;
-        const hi_ok = hi != .nil and !rig.isInclusive(range) and if (p.atOf(hi, s)) |at| isRune(st, at, s) else false;
+        const lo_ok = lo != .nil and p.runeEnd(lo, s, st);
+        const hi_ok = hi != .nil and !rig.isInclusive(range) and p.runeEnd(hi, s, st);
         // Recorded on every visit, what it proves or not, so that a visit
         // proving less ends what another proved (`record`).
         try p.record(node, .{ .lower = lo_ok, .upper = hi_ok }, null);
+    }
+
+    /// Whether `e`, an end of a slice of text `s`, is a rune boundary:
+    /// as a `Rune` names it, or, of the text field of an `EndsPair` of
+    /// object binding `s`, a value read from its ends field.
+    fn runeEnd(p: *const Pass, e: Sexp, s: SymbolId, st: *const State) bool {
+        if (p.atOf(e, s)) |at| if (isRune(st, at, s)) return true;
+        return if (p.endsRead(e)) |x| x == s else false;
+    }
+
+    /// `x.text` of an own binding `x` whose type has an `EndsPair` of
+    /// that text field: `x`, which the pass's boundaries of it name.
+    fn endsText(p: *const Pass, e: Sexp) ?SymbolId {
+        if (!e.isKind(.member)) return null;
+        const x = ir.Member.object(e);
+        const pair = p.endsPairOf(x) orelse return null;
+        if (!std.mem.eql(u8, sema.identAt(p.source(), ir.Member.name(e)) orelse "", pair.text)) return null;
+        return p.ctx.symbolOf(x);
+    }
+
+    /// The `EndsPair` of the type own binding `x` holds or views.
+    fn endsPairOf(p: *const Pass, x: Sexp) ?EndsPair {
+        if (p.ends.len == 0 or x != .src) return null;
+        const sym = p.ctx.symbolOf(x) orelse return null;
+        if (!p.ownBinding(sym)) return null;
+        const ty = EndsFinder.objType(p.ctx, x) orelse return null;
+        for (p.ends) |pair| if (pair.ty == ty) return pair;
+        return null;
+    }
+
+    /// `Int(x.ends[k])` (or `x.ends[k]` of a `List[Int]`) of the ends
+    /// field of an `EndsPair` of own binding `x`: `x`.
+    fn endsRead(p: *const Pass, e: Sexp) ?SymbolId {
+        if (p.ends.len == 0 or p.ctx.typeOf(e) != p.ctx.types.int_id) return null;
+        var ix = e;
+        if (e.isKind(.call)) {
+            const callee = ir.Call.callee(e);
+            if (!conversion(p.ctx, callee, "Int")) return null;
+            const args = ir.Call.args(e);
+            if (args.len != 1) return null;
+            ix = args[0];
+            switch (p.ctx.types.get(p.ctx.typeOf(ix) orelse return null)) {
+                .int => {},
+                else => return null,
+            }
+        }
+        if (!ix.isKind(.index) or ir.Index.index(ix).isKind(.@"..")) return null;
+        const field = ir.Index.object(ix);
+        if (!field.isKind(.member)) return null;
+        const x = ir.Member.object(field);
+        const pair = p.endsPairOf(x) orelse return null;
+        if (!std.mem.eql(u8, sema.identAt(p.source(), ir.Member.name(field)) orelse "", pair.ends)) return null;
+        return p.ctx.symbolOf(x);
+    }
+
+    /// A value whose every branch is `0` or an `endsRead` of one binding
+    /// `x`: `x`.
+    fn endsValue(p: *const Pass, e: Sexp) ?SymbolId {
+        if (p.ends.len == 0) return null;
+        if (p.endsRead(e)) |x| return x;
+        if (!e.isKind(.@"if")) return null;
+        const arms = [2]Sexp{ ir.If.then(e), ir.If.@"else"(e) };
+        var x: ?SymbolId = null;
+        for (arms) |arm| {
+            if (arm == .nil) return null;
+            if (p.intLiteral(arm)) |c| {
+                if (c != 0) return null;
+                continue;
+            }
+            const y = p.endsRead(arm) orelse return null;
+            if (x) |prev| if (prev != y) return null;
+            x = y;
+        }
+        return x;
     }
 
     /// The rune facts at a loop's start (`entry`) that a write in it
@@ -1674,7 +1759,9 @@ const Pass = struct {
         // Rune boundaries are found only for a body that may slice text
         // whose ends are tested: not the standard library's, whose slices
         // are its own algorithms' (`Emitter.emitSlice`).
-        p.runes_on = (if (p.ctx.parser) |pr| pr.slices_text else true) and !p.ctx.is_std and slicesBody(p, body);
+        // A slice of a String field (`EndsPair`) is no `?String`'s, which
+        // `slices_text` notes.
+        p.runes_on = (if (p.ctx.parser) |pr| pr.slices_text or p.ends.len > 0 else true) and !p.ctx.is_std and slicesBody(p, body);
         var fresh: State = .{};
         if (body.isKind(.block)) return p.walkBlock(f.body, &fresh, true);
         try p.walkStmt(p.shapeOf(f.body, body), &fresh);
@@ -2464,7 +2551,8 @@ pub fn check(ctx: *SemContext, root: Sexp) Error!void {
     defer arena.deinit();
     var sums: Summaries = .{ .ctx = ctx, .a = arena.allocator() };
     try sums.all(root);
-    var p: Pass = .{ .ctx = ctx, .a = arena.allocator(), .fns = &sums.fns };
+    const ends = try EndsFinder.find(ctx, arena.allocator(), root);
+    var p: Pass = .{ .ctx = ctx, .a = arena.allocator(), .fns = &sums.fns, .ends = ends };
     try rig.eachBody(root, &p, Pass.walkBody);
     var it = p.proven.iterator();
     while (it.next()) |e| if (e.value_ptr.any()) try ctx.putIn(.proofs, .proven, e.key_ptr.*, e.value_ptr.*);
@@ -2720,6 +2808,302 @@ const Summaries = struct {
         return b.field(name);
     }
 };
+
+// ---------------------------------------------------------------------------
+// Text fields whose ends a List field records (0.7.1 item 17b)
+// ---------------------------------------------------------------------------
+
+/// An object type of this module with a `String` field `text` that only
+/// ever grows by whole texts, and a `List[U32]` or `List[Int]` field
+/// `ends` that only ever gets `U32(x.text.len)` (or `x.text.len`) of the
+/// same object pushed: each element is then a rune boundary of `text`,
+/// whatever was appended since, and so is a binding read from one, until
+/// the object's binding is written (`Rune.s` names that binding).
+///
+/// It holds of every value of the type when every write of either field,
+/// anywhere in the module, is one of a positive list, each read from the
+/// type checker's record of every write's path (`Facts.field_writes`,
+/// `Checker.requireAccess`):
+///
+/// - `text`: `!x.text.append(t)` of text `t`, `!x.text.reserve(n)`, and
+///   `x.text = String(x.text)`;
+/// - `ends`: `!x.ends.push(U32(x.text.len))` (`x.text.len` for a
+///   `List[Int]`), `!x.ends.reserve(n)`, `!x.ends.clear()`, `x.ends =
+///   +x.ends`, and `x.ends = List()`;
+///
+/// where `x` is one binding. No constructor names either field, the
+/// `ends` field's default is `List()`, and neither is `pub` to write, so
+/// no other module writes them or makes a value with them given. A write
+/// whose object's type is not known kills every field of its name. Text
+/// of bytes that are not UTF-8, made in `raw`, read by std I/O
+/// (`file.read`, `os.args`, unchecked until 0.8), or embedded
+/// (`$embed`), is outside this, as for every other boundary the pass
+/// proves (a debug build asserts it, `rig.rawTextPanic`).
+const EndsPair = struct {
+    /// The object's type: its symbol in this module.
+    ty: SymbolId,
+    text: []const u8,
+    ends: []const u8,
+};
+
+const EndsFinder = struct {
+    ctx: *SemContext,
+    a: std.mem.Allocator,
+    cands: std.ArrayList(Cand) = .empty,
+
+    const Cand = struct {
+        ty: SymbolId,
+        name: []const u8,
+        kind: enum { text, ends },
+        /// A `List[Int]` ends field, whose pushes are `x.text.len`.
+        int_elems: bool = false,
+        /// The text field every push of an ends field reads the length of.
+        pushes: ?[]const u8 = null,
+        bad: bool = false,
+    };
+
+    const Frame = struct { node: Sexp, up: [3]Sexp };
+
+    /// The pairs of module `root` (`EndsPair`).
+    fn find(ctx: *SemContext, a: std.mem.Allocator, root: Sexp) Error![]const EndsPair {
+        var f: EndsFinder = .{ .ctx = ctx, .a = a };
+        // Writes were recorded only where an object may have the shape.
+        if (!ctx.ends_fields) return &.{};
+        for (ir.Module.decls(root)) |decl| {
+            const d = if (decl.isKind(.@"pub")) ir.Pub.decl(decl) else decl;
+            if (!d.isKind(.@"struct") and !d.isKind(.generic_struct)) continue;
+            const name = ir.get(d, .name);
+            const ty = ctx.symbolOf(name) orelse continue;
+            try f.candidates(ty);
+        }
+        // A type needs a field of each kind; most have none, and then the
+        // module is not walked.
+        var kept: usize = 0;
+        for (f.cands.items) |c| {
+            const other = for (f.cands.items) |d| {
+                if (d.ty == c.ty and d.kind != c.kind) break true;
+            } else false;
+            if (!other) continue;
+            f.cands.items[kept] = c;
+            kept += 1;
+        }
+        f.cands.shrinkRetainingCapacity(kept);
+        if (f.cands.items.len == 0) return &.{};
+        try f.walk(root);
+
+        var out: std.ArrayList(EndsPair) = .empty;
+        for (f.cands.items) |e| {
+            if (e.kind != .ends or e.bad) continue;
+            const text = e.pushes orelse continue;
+            for (f.cands.items) |t| if (t.kind == .text and !t.bad and t.ty == e.ty and std.mem.eql(u8, t.name, text)) {
+                try out.append(a, .{ .ty = e.ty, .text = t.name, .ends = e.name });
+            };
+        }
+        // One text field a type: a boundary fact names the object, not
+        // which of its texts.
+        var n: usize = 0;
+        for (out.items) |x| {
+            const one = for (out.items) |y| {
+                if (y.ty == x.ty and !std.mem.eql(u8, y.text, x.text)) break false;
+            } else true;
+            if (!one) continue;
+            out.items[n] = x;
+            n += 1;
+        }
+        return out.items[0..n];
+    }
+
+    /// The fields of object type `ty` a pair may have: a `String`, and a
+    /// `List[U32]` or `List[Int]` whose default is `List()`; neither `pub`
+    /// to write.
+    fn candidates(f: *EndsFinder, ty: SymbolId) Error!void {
+        const fields = f.ctx.symbols.items[ty].fields orelse return;
+        for (fields) |fd| {
+            if (fd.is_method or fd.is_variant or fd.is_constant or fd.is_drop_method) continue;
+            if (fd.is_pub and !fd.read_only) continue;
+            switch (f.ctx.types.get(fd.ty)) {
+                .string => try f.cands.append(f.a, .{ .ty = ty, .name = fd.name, .kind = .text }),
+                .parameterized_nominal => |pn| {
+                    if (pn.sym != f.ctx.builtins.list or pn.args.len != 1) continue;
+                    const int_elems = pn.args[0] == f.ctx.types.int_id;
+                    const u32_elems = switch (f.ctx.types.get(pn.args[0])) {
+                        .int => |info| info.width() == 32 and !info.signed,
+                        else => false,
+                    };
+                    if (!int_elems and !u32_elems) continue;
+                    const d = fd.default orelse continue;
+                    if (!emptyList(f.ctx, d)) continue;
+                    try f.cands.append(f.a, .{ .ty = ty, .name = fd.name, .kind = .ends, .int_elems = int_elems });
+                },
+                else => {},
+            }
+        }
+    }
+
+    /// Every node of the module, with the three above it: each write of a
+    /// candidate field, and each call that names one.
+    fn walk(f: *EndsFinder, root: Sexp) Error!void {
+        var stack: std.ArrayList(Frame) = .empty;
+        try stack.append(f.a, .{ .node = root, .up = .{ .nil, .nil, .nil } });
+        while (stack.pop()) |fr| {
+            const n = fr.node;
+            if (n != .list) continue;
+            if (n.isKind(.member)) try f.member(n, fr.up);
+            if (n.isKind(.call)) try f.callNames(n);
+            for (n.list.items()) |c| try stack.append(f.a, .{ .node = c, .up = .{ n, fr.up[0], fr.up[1] } });
+        }
+    }
+
+    /// The object type a binding or value `x` holds or views, when it is an
+    /// object of this module: its symbol.
+    fn objType(ctx: *const SemContext, x: Sexp) ?SymbolId {
+        var ty = ctx.typeOf(x) orelse return null;
+        while (true) switch (ctx.types.get(ty)) {
+            .read_view, .write_view => |inner| ty = inner,
+            else => break,
+        };
+        return switch (ctx.types.get(ty)) {
+            .nominal => |r| if (r.module_id == ctx.module_id) r.sym else null,
+            .parameterized_nominal => |pn| if (pn.sym.module_id == ctx.module_id) pn.sym.sym else null,
+            else => null,
+        };
+    }
+
+    /// A member `x.name` a write reaches through: every candidate it may
+    /// be is bad unless the write is one of the positive list.
+    fn member(f: *EndsFinder, m: Sexp, up: [3]Sexp) Error!void {
+        if (!f.ctx.isFieldWrite(m)) return;
+        const name = sema.identAt(f.ctx.source, ir.Member.name(m)) orelse return;
+        const ty = objType(f.ctx, ir.Member.object(m));
+        for (f.cands.items) |*c| {
+            if (!std.mem.eql(u8, c.name, name)) continue;
+            if (ty) |t| if (t != c.ty) continue;
+            if (ty == null or !try f.allowed(c, m, up)) c.bad = true;
+        }
+    }
+
+    fn allowed(f: *EndsFinder, c: *Cand, m: Sexp, up: [3]Sexp) Error!bool {
+        const ctx = f.ctx;
+        const x = ir.Member.object(m);
+        if (x != .src) return false;
+        const xs = ctx.symbolOf(x) orelse return false;
+        // `!x.f.method(args)`.
+        if (up[0].isKind(.write) and sameNode(ir.Write.operand(up[0]), m) and up[1].isKind(.member) and sameNode(ir.Member.object(up[1]), up[0]) and up[2].isKind(.call) and sameNode(ir.Call.callee(up[2]), up[1])) {
+            const method = sema.identAt(ctx.source, ir.Member.name(up[1])) orelse return false;
+            const args = ir.Call.args(up[2]);
+            if (std.mem.eql(u8, method, "reserve")) return true;
+            switch (c.kind) {
+                .text => return std.mem.eql(u8, method, "append") and args.len == 1 and isText(ctx, args[0]),
+                .ends => {
+                    if (std.mem.eql(u8, method, "clear")) return true;
+                    if (!std.mem.eql(u8, method, "push") or args.len != 1) return false;
+                    const text = pushedLen(ctx, args[0], xs, c.int_elems) orelse return false;
+                    if (c.pushes) |prev| if (!std.mem.eql(u8, prev, text)) return false;
+                    c.pushes = text;
+                    return true;
+                },
+            }
+        }
+        // `x.f = value`.
+        if (up[0].isKind(.set) and sameNode(ir.Set.target(up[0]), m) and rig.bindingKindOf(ir.Set.op(up[0])) == .default) {
+            const v = ir.Set.value(up[0]);
+            switch (c.kind) {
+                // `x.text = String(x.text)`
+                .text => {
+                    if (!v.isKind(.call) or ctx.typeOf(v) != ctx.typeOf(m)) return false;
+                    const args = ir.Call.args(v);
+                    const callee = ir.Call.callee(v);
+                    if (!conversion(ctx, callee, "String")) return false;
+                    return args.len == 1 and fieldOfBinding(ctx, args[0], xs, c.name);
+                },
+                // `x.ends = +x.ends` or `x.ends = List()`
+                .ends => {
+                    if (v.isKind(.clone)) return fieldOfBinding(ctx, ir.Clone.operand(v), xs, c.name);
+                    return emptyList(ctx, v);
+                },
+            }
+        }
+        return false;
+    }
+
+    /// A call that names a candidate field by keyword: a constructor of
+    /// its type makes the candidate bad, as does one of a type not known.
+    fn callNames(f: *EndsFinder, call: Sexp) Error!void {
+        for (ir.Call.args(call)) |arg| {
+            if (!arg.isKind(.kwarg)) continue;
+            const name = sema.identAt(f.ctx.source, ir.Kwarg.name(arg)) orelse continue;
+            const ty = objType(f.ctx, call);
+            for (f.cands.items) |*c| {
+                if (!std.mem.eql(u8, c.name, name)) continue;
+                if (ty) |t| if (t != c.ty) continue;
+                c.bad = true;
+            }
+        }
+    }
+
+    /// `U32(x.text.len)` (`x.text.len` for a `List[Int]`), of binding
+    /// `xs`: the text field's name.
+    fn pushedLen(ctx: *const SemContext, arg: Sexp, xs: SymbolId, int_elems: bool) ?[]const u8 {
+        var len = arg;
+        if (!int_elems) {
+            if (!arg.isKind(.call)) return null;
+            const callee = ir.Call.callee(arg);
+            if (!conversion(ctx, callee, "U32")) return null;
+            const args = ir.Call.args(arg);
+            if (args.len != 1) return null;
+            len = args[0];
+        }
+        if (!len.isKind(.member) or ctx.typeOf(len) != ctx.types.int_id) return null;
+        if (!std.mem.eql(u8, sema.identAt(ctx.source, ir.Member.name(len)) orelse "", "len")) return null;
+        const field = ir.Member.object(len);
+        if (!field.isKind(.member)) return null;
+        const obj = ir.Member.object(field);
+        if (obj != .src or ctx.symbolOf(obj) != xs) return null;
+        if (ctx.types.get(ctx.typeOf(field) orelse return null) != .string) return null;
+        return sema.identAt(ctx.source, ir.Member.name(field));
+    }
+};
+
+/// The same list node.
+fn sameNode(x: Sexp, y: Sexp) bool {
+    return x == .list and y == .list and x.list.id == y.list.id;
+}
+
+/// `x.name` of binding `xs`.
+fn fieldOfBinding(ctx: *const SemContext, e: Sexp, xs: SymbolId, name: []const u8) bool {
+    if (!e.isKind(.member)) return false;
+    const obj = ir.Member.object(e);
+    if (obj != .src or ctx.symbolOf(obj) != xs) return false;
+    return std.mem.eql(u8, sema.identAt(ctx.source, ir.Member.name(e)) orelse "", name);
+}
+
+/// `List()`: an empty List.
+fn emptyList(ctx: *const SemContext, e: Sexp) bool {
+    if (!e.isKind(.call) or ir.Call.args(e).len != 0) return false;
+    return conversion(ctx, ir.Call.callee(e), "List");
+}
+
+/// `callee` names the built-in type `name`, as a conversion or a maker
+/// calls it: no symbol of the program's (a function may be named `U32`
+/// or `Int`).
+fn conversion(ctx: *const SemContext, callee: Sexp, name: []const u8) bool {
+    if (callee != .src) return false;
+    if (ctx.symbolOf(callee)) |id| if (id >= ctx.builtin_end) return false;
+    return std.mem.eql(u8, sema.identAt(ctx.source, callee) orelse "", name);
+}
+
+/// A text value: a `String`, a `?String`, or a `Static`.
+fn isText(ctx: *const SemContext, e: Sexp) bool {
+    var ty = ctx.typeOf(e) orelse return false;
+    while (true) switch (ctx.types.get(ty)) {
+        .read_view, .write_view => |inner| ty = inner,
+        else => break,
+    };
+    return switch (ctx.types.get(ty)) {
+        .string, .string_view, .static => true,
+        else => false,
+    };
+}
 
 fn contains(names: []const []const u8, name: []const u8) bool {
     for (names) |n| if (std.mem.eql(u8, n, name)) return true;
