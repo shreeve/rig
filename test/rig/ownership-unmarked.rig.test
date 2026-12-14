@@ -501,7 +501,7 @@ fail "what a chain over a slice of an owner gives is kept written `?`", "4:5: `a
   t = a[1..].reverse().collect()
   print(n, r.len, g ?? "", t.len)
 
-fail "a `match` that gives its slice keeps it written `?`", "4:10: `v` is for use: the `match` that binds it reads `s[1..]` with no `?`; to keep it in `r`, write `?v`, or `match ?s[1..]`", "9:12: `v` is for use: the `match` that binds it reads `q[1..]` with no `?`; to keep it in the value returned, write `?v`, or `match ?q[1..]`", errors: 2
+fail "a `match` that gives its slice keeps it written `?`", "4:8: `v` is for use: the `match` that binds it reads `s[1..]` with no `?`; to keep it in `r`, write `?v`, or `match ?s[1..]`", "9:10: `v` is for use: the `match` that binds it reads `q[1..]` with no `?`; to keep it in the value returned, write `?v`, or `match ?q[1..]`", errors: 2
   s = String("abc")
   r = match s[1..]
     "x" => ""

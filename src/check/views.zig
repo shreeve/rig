@@ -2640,7 +2640,7 @@ fn keptName(self: *Checker, e: Sexp, out: *std.ArrayList(KeptName)) Error!void {
         // A value of the owner's type that only views hold what `e`
         // views gives it nothing of its own.
         const owner = sema.unwrapViews(self.ctx, self.ctx.typeOf(u.at) orelse continue);
-        if (!rig.isRangeIndex(u.at) and !self.isPoison(owner) and try sema.viewReach(self.ctx, self.ctx.arena.allocator(), owner, ty) != .owned) continue;
+        if (!rig.isRangeIndex(u.at) and !self.isPoison(owner) and !try sema.ownsViewed(self.ctx, self.ctx.arena.allocator(), owner, ty)) continue;
         if (!u.own) return out.append(self.ctx.allocator, .{ .leaf = e, .by = u, .marks = marks });
         if (own == null) own = u;
     }

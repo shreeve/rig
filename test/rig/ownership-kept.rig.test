@@ -94,12 +94,12 @@ fail "the rest an array's pattern binds is a slice of the array", "6:9: cannot r
     a = [1, 2, 3]
     n = [4]
     match a
-      [_, ..r] => return r
+      [_, ..r] => return ?r
     ?n
 
   fun par(a: [3]Int) -> []Int
     match a
-      [_, ..r] => return r
+      [_, ..r] => return ?r
 
   fun mk() -> [3]Int
     [1, 2, 3]
@@ -107,7 +107,7 @@ fail "the rest an array's pattern binds is a slice of the array", "6:9: cannot r
   fun made() -> []Int
     n = [4]
     match mk()
-      [_, ..r] => return r
+      [_, ..r] => return ?r
     ?n
 
   sub main()
@@ -291,7 +291,7 @@ test "an element of a viewed List is a view, kept bare", "abc de abc abc abc\nde
       !out.push(x)
     print(out.len, out[0])
 
-fail "an element kept of a List holds the List", "5:13: cannot return a view of `l`, which belongs to this function", "10:13: cannot return a view of `l`: a parameter taken by value belongs to this function and ends with it; take `l: ?List[String]` to return a view of the caller's value", "17:13: cannot return a view of `l`, which belongs to this function", "27:3: cannot change `l` while a read view of it is still in use", "31:8: cannot move `l` while a read view of it is still in use", errors: 5, whole: true
+fail "an element kept of a List holds the List", "4:13: cannot return a view of `l`, which belongs to this function", "9:13: cannot return a view of `l`: a parameter taken by value belongs to this function and ends with it; take `l: ?List[String]` to return a view of the caller's value", "16:13: cannot return a view of `l`, which belongs to this function", "26:3: cannot change `l` while a read view of it is still in use", "30:8: cannot move `l` while a read view of it is still in use", errors: 5, whole: true
   fun local() -> ?String
     l = List[String]()
     !l.push(String("abc"))
@@ -324,11 +324,12 @@ fail "an element kept of a List holds the List", "5:13: cannot return a view of 
     m = <l
     print(keep, m.len)
 
-fail "an element of a List is not taken out of it", "4:8: cannot move `x`, an element of the List the loop walks, which keeps it: write `?x` to keep a view of it, or `+x` to clone it", "6:6: cannot drop `x`, an element of the List the loop walks, which keeps it", errors: 2
+fail "an element of a List is not taken out of it", "4:8: cannot move `x`, an element of the List the loop walks, which keeps it: write `?x` to keep a view of it, or `+x` to clone it", "7:4: cannot drop `x`, an element of the List the loop walks, which keeps it", errors: 2
   l = List[String]()
   !l.push(String("abc"))
   for x in ?l
     y = <x
+    print(y)
   for x in ?l
     <x
 
@@ -742,3 +743,45 @@ fail "an owned field of a header's name takes its own `?`", "14:10: a view of `p
       age += p.age
       print(name, label, age)
     one(?ps[0])
+
+test "a view a header finds in a generic body is kept bare", whole: true, '''
+  abc
+  abc de de
+'''
+  # `w`, `e.value`, `y`, and `v` are views the subject holds, whatever `T`
+  # is: nothing is viewed that the subject owns.
+  fun through[T](a: ?T, z: ?T) -> ?T
+    v: (?T)? = a
+    if v as w
+      return w
+    z
+
+  fun paired[T](a: ?T, z: ?T) -> ?T
+    o: Item[?T, ?T]? = Item(key: a, value: z)
+    if o as e
+      return e.value
+    z
+
+  fun last[T: Print](xs: ?List[?T], z: ?T) -> ?T
+    keep = z
+    ys: List[?T] = List()
+    for x in xs
+      !ys.push(x)
+    for y in ys
+      keep = y
+    m: Map[Int, ?T] = Map()
+    !m.put(1, keep)
+    for k, v in m
+      keep = v if k == 1
+    if m.get(1) as v
+      keep = v
+    print(keep)
+    z
+
+  sub main()
+    a = String("abc")
+    b = String("de")
+    xs: List[?String] = List()
+    !xs.push(?b)
+    !xs.push(?a)
+    print(through(a, b), paired(a, b), last(?xs, b))
