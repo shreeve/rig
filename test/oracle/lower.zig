@@ -510,8 +510,9 @@ const Lowerer = struct {
     defer_vars: VarId = 0,
     /// The payloads a pattern binds of a place the function owns.
     owned_payloads: std.AutoHashMapUnmanaged(VarId, void) = .empty,
-    /// The elements a `for` binds.
-    loop_elems: std.AutoHashMapUnmanaged(VarId, void) = .empty,
+    /// The elements a `for` binds, each with the var that views what the
+    /// loop walks, or null where the loop holds that itself.
+    loop_elems: std.AutoHashMapUnmanaged(VarId, ?VarId) = .empty,
     /// The locals a stack closure literal is bound to.
     closure_bindings: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// In a generic body: it copies a value whose type holds a type
@@ -2163,7 +2164,8 @@ const Lowerer = struct {
         if (var_leaf != .nil and !std.mem.eql(u8, leafText(var_leaf, self.src), "_")) {
             try self.bindHeld(var_leaf, .{ .v = src_var, .pos = pos, .ty = src_ty }, self.elementOf(src_ty));
             // An element of a source the loop moves is its own.
-            if (mode != .move) try self.loop_elems.put(self.a, @intCast(self.f.vars.items.len - 1), {});
+            const walks = self.f.vars.items[src_var].kind;
+            if (mode != .move) try self.loop_elems.put(self.a, @intCast(self.f.vars.items.len - 1), if (walks == .read_view or walks == .write_view) src_var else null);
         }
         const idx_leaf = ir.For.index(s);
         if (idx_leaf != .nil and !std.mem.eql(u8, leafText(idx_leaf, self.src), "_")) {
@@ -3431,15 +3433,30 @@ const Lowerer = struct {
         const pk = (try self.kinds.of(p.ty)).kind;
         // A view of a view the place holds hands over a copy of it; a view
         // of the place itself (`?p.s` as a `?String`, a slice) makes a loan.
-        const pointer = switch (self.ctx.types.get(ty)) {
+        // A read view of text or of a slice is that view (Core s4: a `?String`
+        // or a `[]T` is handed on by its value), so `?v` of a name that holds
+        // one points at no name.
+        const by_value = mode == .read and switch (self.ctx.types.get(p.ty)) {
+            .slice, .string_view => true,
+            else => false,
+        };
+        const pointer = !by_value and switch (self.ctx.types.get(ty)) {
             .read_view, .write_view => ty != p.ty,
             else => false,
         };
-        // A generic loop's element of a `?List[T]` is a copy the iteration
-        // holds (SPEC "Generic bodies"): `?x` views that copy, whose loan
-        // ends with the iteration.
+        // A generic loop's element of a `?List[T]` is read where the List
+        // holds it (SPEC "Names a header binds"): `?x` views the slot, and
+        // carries what the loop's view of the List does, with what a `T`
+        // that is a view carries. One of a value the loop holds is viewed
+        // in `x`, whose loan ends with the iteration.
         const loop_copy = p.path.len == 0 and mode == .read and self.loop_elems.contains(p.root) and self.genericLoopCopy(p.root);
         if (loop_copy) {
+            if (self.loop_elems.get(p.root).?) |walked| {
+                const t = try self.viewTemp(ty, kind, pos);
+                const from = try self.a.dupe(VarId, &.{ walked, p.root });
+                try self.emit(.{ .pos = pos, .what = .copy, .reads = from, .def = t, .access = .{ .root = p.root, .kind = .read } });
+                return t;
+            }
             const loan = try self.viewLoan(p, .read, false, pos);
             const t = try self.viewTemp(ty, kind, pos);
             try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(p.root), .def = t, .loan = loan, .access = .{ .root = p.root, .kind = .read } });

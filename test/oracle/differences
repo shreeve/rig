@@ -1,12 +1,3 @@
-
-# A `for x in ?v` element is a read view; a bare read view copies (Core
-# s1), so binding it inside the loop, or returning one that views only
-# what the function was given views of (s7), keeps every loan in order.
-test/reject/probes/review-box-p117.rig main prod-rejects prod-strict `y = x` of a `for x in ?v` element view
-test/reject/probes/review-box-p142.rig main prod-rejects prod-strict `new x = x` of a `for x in ?v` element view
-test/reject/probes/syntax-review-complete-g7.rig Map.find prod-rejects prod-strict returns a `for e in ?@es` element view of self
-test/reject/probes/syntax-review-complete-vw2.rig BagIter.next prod-rejects prod-strict returns a `for x in ?@bag.items` element view of what self views
-
 # Whether a `match !e` payload binding, a write view of the payload, may
 # be moved into a local (`y = <s`): SPEC §7 moves a write view with `<w`,
 # and the compiler reads `<s` as moving out of `e`.
@@ -17,11 +8,6 @@ test/reject/probes/review-take-p15.rig main prod-rejects core-gap `y = <s` of a 
 # the view also keeps the binding's own loan on what it views, which is
 # enough to keep that value from changing while the view lives (Core s7).
 test/reject/probes/review-assign-desugar-n33_repoint_at_outer_payload.rig main prod-rejects prod-strict `w = !p[0..1]` of a `match !o` binding re-points `w` past the arm
-test/reject/probes/review-syntax-b-2-v05_if_bang_as_escape_ok.rig f prod-rejects prod-strict `s = keep(r[1..])` of an `if !w as r` binding is used past the `if`
-test/reject/probes/review-syntax-b-2-v06_if_bang_as_escape_written.rig f prod-rejects prod-strict `s = keep(?r[1..])` of an `if !w as r` binding is used past the `if`
-test/reject/probes/review-syntax-b-2-v09_match_bang_escape_ok.rig main prod-rejects prod-strict `s = keep(t[1..])` of a `match !e` binding is used past the match
-test/reject/probes/review-syntax-b-2-v11_if_bang_as_owned_escape.rig main prod-rejects prod-strict `s = keep(r[1..])` of an `if !o as r` binding is used past the `if`
-test/reject/probes/review-syntax-b-2-v12_match_bang_param_escape.rig f prod-rejects prod-strict `s = keep(t[1..])` of a `match !e` binding is used past the match
 test/reject/probes/review-payload-view-3-f02_write_binding_break_out.rig main prod-rejects prod-strict a bare `break t` of a `match !e` binding, which must be written `<t`
 test/reject/probes/review-payload-view-3-f02b_write_binding_break_move.rig main prod-rejects prod-strict `break <t` of a `match !e` binding moves out of the view of `e`
 test/reject/probes/review-payload-view-3-f04_for_write_moved_out.rig main prod-rejects prod-strict a bare `break t` of a `for t in !v` binding, which must be written `<t`
@@ -37,12 +23,6 @@ test/reject/probes/review-payload-view-3-f04b_for_write_break_move.rig main prod
 # kept across loop passes keeps both unusable, though the passes
 # alternate.
 test/reject/probes/review-payload-view-4-e15_loop_hold_across.rig main prod-rejects prod-strict `keep = ?r.v[..]` held across passes of `match (!e if i % 2 == 0 else !d)`
-
-# A `for k in ?v` element over a List of handles is a read view of the
-# slot (Core §4); storing it in a binding declared before the loop keeps
-# the loan on `v`, which `v` outlives (Core s6).
-test/reject/probes/r3-review1-p33b_vec_store_opt.rig main prod-rejects prod-strict `saved = k` of a `for k in ?v` element view
-test/reject/probes/review-step1-p33b_vec_store_opt.rig main prod-rejects prod-strict `saved = k` of a `for k in ?v` element view
 
 # `<x` of a view copies it out (SPEC §7), so moving a view parameter
 # into a stack closure, which never leaves the function, holds the
@@ -277,6 +257,7 @@ test/reject/ownership/cell_vec_element_view.rig put prod-rejects ref-gap cannot 
 test/reject/ownership/cell_vec_element_view.rig main prod-rejects ref-gap cannot store a view of `t` in a `Cell`: every handle to it could reach the view
 test/reject/ownership/a_loop_over_a_read_view_binding_binds_slot_views,_as_one_over_?p_does.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
 test/reject/ownership/a_loop_over_?p_binds_slot_views.rig main prod-rejects prod-strict cannot move `y`, an element of the List the loop walks
+test/reject/ownership/an_element_of_a_List_is_not_taken_out_of_it.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
 test/reject/ownership/generic_payload_view_moved.rig returned prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
 test/reject/ownership/generic_payload_view_moved.rig whole prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
 test/reject/ownership/generic_value_from.rig pick prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
@@ -300,16 +281,12 @@ test/reject/probes/rev255-h07d_for_write_direct_store.rig main prod-rejects ref-
 test/reject/probes/rev255-q07_generic_swap_self.rig Bag.take_all prod-rejects ref-gap `take_all` stores a view of `@` in `other`, which its caller reaches, but its signature does not keep `@`
 test/reject/probes/rev255-v04_write_chain_keeps_17.rig put prod-rejects prod-strict this store is too complex for the ownership checker
 test/reject/probes/rev255-y01_self_view_via_keeps.rig main prod-rejects ref-gap cannot let this call store a view of `o.h2` in `o.h`: a value never holds a view of itself
-test/reject/probes/review-b4b-2-p22_store_vec_ok.rig main prod-rejects ref-gap `e` is dropped here, at the end of its scope, while a read view of it is still in use
-test/reject/probes/review-b4b-2-p24_nested_match_ok.rig deep prod-rejects ref-gap `r` does not live long enough
-test/reject/probes/review-b4b-2-p25_nested_on_binding.rig deep prod-rejects ref-gap `i` does not live long enough
 test/reject/probes/review-cell-mark-1-p72_view_into_holder_cellvec.rig put prod-rejects ref-gap cannot store a view of `s` in a `Cell`: every handle to it could reach the view
 test/reject/probes/review-cell-mark-1-p72_view_into_holder_cellvec.rig put2 prod-rejects ref-gap cannot store a view of `s` in a `Cell`: every handle to it could reach the view
 test/reject/probes/review-seam2-a14_match_header.rig main prod-rejects ref-gap this `match` reads the view its subject returns after its header drops the temporary `mk(1)` it points into
 test/reject/probes/review-step10-a01_leaf_made_coalesce.rig main prod-rejects ref-gap a view of the temporary `mko(5) ?? b` outlives its statement, which drops it
 test/reject/probes/review-step10-r2-c01_match_view_of_header_temp.rig main prod-rejects ref-gap this `match` reads the view its subject returns after its header drops the temporary `mkh(7)` it points into
 test/reject/probes/review-step10-r2-c03_match_view_dispatch_dead.rig main prod-rejects ref-gap this `match` reads the view its subject returns after its header drops the temporary `mkh(7)` it points into
-test/reject/probes/review-step3-r2-n10_nested_payload.rig deep prod-rejects ref-gap `i` does not live long enough
 test/reject/probes/review-step45-r2-a05_method_receiver_path.rig main prod-rejects ref-gap this `match` reads the view its subject returns after its header drops the temporary `!s` it points into
 test/reject/probes/review-syntax-b-1-d01_loop_paren_drop.rig main prod-rejects prod-strict cannot drop `x`, an element of the List the loop walks
 test/reject/probes/review-syntax-b-1-d02_loop_read_drop.rig main prod-rejects prod-strict cannot drop `x`, an element of the List the loop walks
@@ -339,11 +316,5 @@ gen.closure.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but it
 gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 viewpay.text.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 viewpay.int.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.int.param.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.int.write_param.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 viewpay.plain.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.plain.param.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.plain.write_param.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 viewpay.list.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.list.param.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.list.write_param.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`

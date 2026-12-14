@@ -474,6 +474,13 @@ const Checker = struct {
         if (op.kill) |k| {
             st.empty.set(k);
             st.holds[k].clear();
+            // A read view made through a write view limits the write
+            // view's uses (`Loan.deref`), which end with it: a loop's next
+            // pass binds another. What the write view sees stays viewed,
+            // by the loans the view carries of it.
+            if (op.scope_end) for (self.f.loans.items, 0..) |l, li| {
+                if (l.deref and l.mode == .read and !l.external and l.root == k) for (0..self.nv) |u| st.holds[u].unset(li);
+            };
         }
     }
 
