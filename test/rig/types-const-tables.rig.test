@@ -219,7 +219,7 @@ fail "constant table never changes", "12:3: cannot assign to constant `ITEMS`", 
     v = !ITEMS[..]
     print(v.len)
 
-fail "constant holding an optional of an object that names its none", "12:18: a module constant cannot hold a `NodeId?`: `NodeId` names its none, which Zig does not write at compile time; make the value in a function", "13:17: a module constant cannot hold a `NodeId?`", "14:20: a module constant cannot hold a `NodeId?`", "15:9: a module constant cannot hold a `NodeId?`", errors: 4, whole: true
+fail "constant holding an optional of an object that names its none", "12:18: a module constant cannot hold a `NodeId?` that is not `none`: `NodeId` names its none, which Zig does not write at compile time; make the value in a function", "14:20: a module constant cannot hold a `NodeId?` that is not `none`", "15:19: a module constant cannot hold", "16:21: a module constant cannot hold", "17:19: a module constant cannot hold", errors: 5, whole: true
   obj NodeId
     id: U32
     none id == 0
@@ -229,17 +229,20 @@ fail "constant holding an optional of an object that names its none", "12:18: a 
     n: Int
 
   # The object itself is plain data; its optional is laid out as the
-  # program runs.
+  # program runs, but for a `none`, which is no error (NONE, ROW).
   FIRST = NodeId(id: 1)
   MAYBE: NodeId? = NodeId(id: 3)
   NONE: NodeId? = none
+  WRAPPED: NodeId? = FIRST
+  PICKED: NodeId? = FIRST if true else NONE
   OPTS: [_]NodeId? = [FIRST, none, .(id: 4)]
   LINKS = [Link(to: FIRST, n: 1), Link(to: none, n: 2)]
+  ROW = [Link(to: none, n: 1), Link(to: NONE, n: 2)]
 
   sub main()
     print(FIRST.id)
 
-fail "constant holding a none-naming optional in a generic or another module's object", "13:5: a module constant cannot hold a `NodeId?`", "14:5: a module constant cannot hold a `NodeId?`", "15:5: a module constant cannot hold a `geo.NodeId?`", "16:5: a module constant cannot hold a `geo.NodeId?`", "17:5: a module constant cannot hold a `geo.NodeId?`", "18:5: a module constant cannot hold a `geo.NodeId?`", errors: 6, whole: true
+fail "constant holding a none-naming optional in a generic or another module's object", "13:21: a module constant cannot hold a `NodeId?`", "14:18: a module constant cannot hold a `geo.NodeId?`", "15:28: a module constant cannot hold a `geo.NodeId?`", "16:19: a module constant cannot hold a `geo.NodeId?`", errors: 4, whole: true
   use geo
 
   obj NodeId
@@ -252,15 +255,13 @@ fail "constant holding a none-naming optional in a generic or another module's o
   obj Mine
     l: geo.Link
 
-  B = Box[NodeId?](v: none)
   C = Box[NodeId?](v: NodeId(id: 2))
-  L = geo.Link(to: none, n: 1)
   M = geo.Link(to: geo.NodeId(id: 3), n: 1)
-  O = geo.Opt[geo.NodeId](v: none)
-  N = Mine(l: .(to: none, n: 1))
+  O = geo.Opt[geo.NodeId](v: geo.NodeId(id: 4))
+  N = Mine(l: .(to: .(id: 5), n: 1))
 
   sub main()
-    print(L.n)
+    print(M.n)
 
   file "geo.rig"
     pub obj NodeId
@@ -273,6 +274,112 @@ fail "constant holding a none-naming optional in a generic or another module's o
 
     pub obj Opt[T]
       pub v: T?
+
+# An optional keeps `none` in the bytes of an object that leaves some
+# free, not only of one that names its none: an object holding one, a
+# Bool's, an enum's, a text's. Zig does not write those bytes at compile
+# time, so a constant, or a field's default, holds only `none` of one.
+fail "constant holding an optional kept in its object's bytes", "29:12: a module constant cannot hold a `Wrap?` that is not `none`: the optional keeps its `none` in the bytes of the `Wrap`, which Zig does not write at compile time; make the value in a function", "30:17: a module constant cannot hold a `Box[Bool]?`", "31:14: a module constant cannot hold a `Tagged?`", "32:24: a module constant cannot hold a `Tagged?`", "33:12: a module constant cannot hold a `Text?`", "34:12: a module constant cannot hold a `Wrap?`", "35:30: a module constant cannot hold a `Wrap?`", "25:14: a field's default cannot hold a `Wrap?`", errors: 8, whole: true
+  enum Kind
+    a
+    b
+
+  obj Node
+    id: U32
+    none id == 0
+
+  obj Wrap
+    n: Node
+    c: Int
+
+  obj Box[T]
+    v: T
+
+  obj Tagged
+    k: Kind
+    n: Int
+
+  obj Text
+    s: Static
+    n: Int
+
+  obj Deep
+    w: Wrap? = WRAP
+    z: Int
+
+  WRAP = Wrap(n: Node(id: 1), c: 1)
+  A: Wrap? = Wrap(n: Node(id: 1), c: 1)
+  B: Box[Bool]? = Box(v: true)
+  C: Tagged? = Tagged(k: .a, n: 1)
+  D: [2]Tagged? = [none, .(k: .b, n: 2)]
+  E: Text? = Text(s: "a", n: 1)
+  F: Wrap? = WRAP
+  G: Wrap? = none if true else WRAP
+
+  sub main()
+    print(WRAP.c)
+
+test "constant none and optionals in tables", '''
+  none [none, none] Link(w: none, z: 3) [none, none, none]
+  Link(w: none, z: 1) Link(w: none, z: 2)
+  Box(v: 4) I(a: 1, b: 2) [none, I(a: 1, b: 2), I(a: 3, b: 4)]
+  Holds(i: I(a: 1, b: 2), w: none, z: 1) Box(v: none) Box(v: I(a: 1, b: 1))
+  none none true
+  Def(w: none, z: 2) Def(w: none, z: 3)
+'''
+  # `none` of any optional is laid out at compile time, in an array, an
+  # object, a generic instance, and a field's default too; and a value is
+  # where the optional holds a flag beside it.
+  obj Node
+    id: U32
+    none id == 0
+
+  obj Wrap
+    n: Node
+    c: Int
+
+  obj Box[T]
+    v: T
+
+  obj I
+    a: Int
+    b: Int
+
+  obj Link
+    w: Wrap?
+    z: Int
+
+  obj Holds
+    i: I?
+    w: Wrap?
+    z: Int
+
+  obj Def
+    w: Wrap? = NONE
+    z: Int
+
+  NONE: Wrap? = none
+  PAIR: [2]Wrap? = [none, NONE]
+  LINK = Link(w: none, z: 3)
+  FILL: [3]Wrap? = [3 of none]
+  LINKS = [Link(w: none, z: 1), Link(w: NONE, z: 2)]
+  INT: Box[Int]? = Box(v: 4)
+  SOME: I? = I(a: 1, b: 2)
+  SOMES: [_]I? = [none, I(a: 1, b: 2), .(a: 3, b: 4)]
+  HOLDS = Holds(i: I(a: 1, b: 2), w: none, z: 1)
+  GEN = Box[Wrap?](v: none)
+  GEN2 = Box[I?](v: I(a: 1, b: 1))
+  TWICE: (Wrap?)? = none
+  ARR: ([2]Wrap)? = none
+  DEF = Def(z: 2)
+
+  sub main()
+    print(NONE, PAIR, LINK, FILL)
+    print(LINKS[0], LINKS[1])
+    print(INT, SOME, SOMES)
+    print(HOLDS, GEN, GEN2)
+    print(TWICE, ARR, LINK.w == none)
+    print(DEF, Def(z: 3))
 
 fail "constant object of another module that owns", "3:19: an object in a module constant must be plain data, known at compile time, and field `name` of `geo.Pal` is a `String`, which owns memory: make the value in a function", "4:30: an object in a module constant must be plain data, known at compile time, and field `a` of `geo.Pair[String, Int]` is a `String`, which owns memory: make the value in a function", errors: 2, whole: true
   use geo

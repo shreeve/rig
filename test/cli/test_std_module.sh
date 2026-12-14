@@ -4,6 +4,7 @@
 # `*_test.rig` files, which see its private names. The modules it
 # imports, the library's included, have their test blocks checked and
 # not run. A path is a program's file, as ever.
+# timeout: 600
 source "$ROOT/test/cli/_lib.sh"
 
 cp -R "$ROOT/std" lib
@@ -59,3 +60,15 @@ expect_has "$out" "\`rig test std\` takes one module of the standard library: \`
 # Only `rig test` takes a module's name.
 out=$("$RIG" check std.utf8 2>&1); expect_rc $? 2 "rig check std.utf8"
 expect_has "$out" "\`std.utf8\` is not a .rig file" "rig check std.utf8"
+
+# Every module of the library builds and passes its own test blocks: a
+# module with a Zig shim names its errors by its own name, as the root
+# too (`error.@"std.file.Error.not_found"`). A directory's files are one
+# module, the directory's.
+mods=$(cd "$ROOT/std" && find . -name '*.rig' ! -name '*_test.rig' ! -name prelude.rig |
+    sed -e 's|^\./||' -e 's|/[^/]*$||' -e 's|\.rig$||' -e 's|/|.|g' | sort -u)
+[[ $mods == *std* || $mods != *file* ]] && fail "the library's modules: $mods"
+for m in $mods; do
+    out=$(RIG_OUT_DIR="$RIG_OUT_DIR/programs/std.$m" "$RIG" test "std.$m" 2>&1); expect_rc $? 0 "rig test std.$m: $out"
+    expect_has "$out" ' 0 failed' "rig test std.$m"
+done

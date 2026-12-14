@@ -159,11 +159,18 @@ cases = (file) ->
         else if /^\/.*\/[a-z]*$/.test(it)
           cur.args.push({ regex: it.slice(1, it.lastIndexOf('/')), flags: it.slice(it.lastIndexOf('/') + 1) })
         else if it is "'''"
+          # What no `'''` alone closes would take the cases after it as
+          # its text, which then never run, so it stops the run.
           text = []
+          opened = i + 1
           i++
           while i < lines.length and lines[i] isnt "'''"
-            text.push(lines[i].replace(/^  /, ''))
+            l = lines[i]
+            throw Error.new("#{basename(file)}:#{i + 1}: `'''` closes a result alone on its line; its case's options go before it, on the header's line") if l.startsWith("'''")
+            throw Error.new("#{basename(file)}:#{i + 1}: a case starts inside the result that `'''` opens at line #{opened}, which no `'''` alone closes") if /^(code|fail|fix|warn|test|bomb) "/.test(l)
+            text.push(l.replace(/^  /, ''))
             i++
+          throw Error.new("#{basename(file)}:#{opened}: no `'''` alone closes the result") if i >= lines.length
           cur.args.push({ heredoc: text.join('\n') })
         else
           cur.args.push({ text: it })
@@ -495,6 +502,8 @@ zigJobs = ->
 # another launcher it runs as a case's command does.
 # The task holds min(4, the pool's workers) of them (`-c` above the pool's
 # size is refused), and no `-c` where the pool's size is unknown.
+# `-m 16G`: rig and rig-oracle compile side by side, up to 4.2 GB each on
+# Linux, and a third compile can run beside them, so 8G killed some builds.
 poolWorkers = null
 buildWorkers = ->
   poolWorkers ?= Number(Bun.spawnSync({ cmd: ['mete', 'status', '--json'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().match(/"workers":(\d+)/)?[1] ?? 0)
@@ -502,7 +511,7 @@ buildWorkers = ->
 buildLauncher = ->
   return launcher unless launcher[0] is 'mete'
   k = buildWorkers()
-  ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '-m', '8G', '--max', '1', '-t', '30m', '--']
+  ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '-m', '16G', '--max', '1', '-t', '30m', '--']
 buildJobs = -> if launcher[0] is 'mete' and buildWorkers() > 1 then ["-j#{buildWorkers()}"] else zigJobs()
 
 # This runner's hash: what it writes changes with it.
@@ -698,7 +707,7 @@ setup = ->
   queued.sort((a, b) -> (if '--release' in b.flags then 3 else 1) * (2000 + 15 * b.cases.length) - (if '--release' in a.flags then 3 else 1) * (2000 + 15 * a.cases.length))
   for p, k in queued
     mode = if '--release' in p.flags then 'release' else 'debug'
-    todo("build.zig.#{String(k).padStart(3, '0')}.#{p.name}.#{mode}", JSON.stringify({ file: "#{p.name} (#{mode})", name: "#{p.name} #{mode} pack", verb: 'pack', line: 1, dir: p.dir, flags: p.flags, env: p.env, cases: p.cases.map((c) -> c.path), key: p.key, opts: { timeout: '1800' } }))
+    todo("build.zig.#{String(k).padStart(3, '0')}.#{p.name}.#{mode}", JSON.stringify({ file: "#{p.name} (#{mode})", name: "#{p.name} #{mode} pack", verb: 'pack', line: 1, dir: p.dir, flags: p.flags, env: p.env, cases: p.cases.map((c) -> c.path), own: p.cases.map(ownOf), key: p.key, opts: { timeout: '1800' } }))
     builds++
   process.stdout.write("rig.rip: #{builds} pack#{if builds is 1 then '' else 's'} to compile, as jobs\n") if builds > 0
   # Each case's packs.
@@ -709,7 +718,7 @@ setup = ->
       slots.get(c).push(p)
   for plan in plans
     for c, i in plan.all
-      job = { file: plan.label ?? basename(plan.file), name: c.name, verb: c.verb, line: c.line, bodyLine: c.bodyLine, args: c.args, opts: c.opts, map: c.map, path: c.path, out: c.out, err: c.err, given: c.given }
+      job = { file: plan.label ?? basename(plan.file), name: c.name, verb: c.verb, line: c.line, bodyLine: c.bodyLine, args: c.args, opts: c.opts, map: c.map, ...ownOf(c), out: c.out, err: c.err, given: c.given }
       id = "#{plan.area}.#{String(i).padStart(3, '0')}"
       unless c.verb in ['test', 'bomb']
         todo(id, JSON.stringify(job))
@@ -1102,11 +1111,40 @@ checkCode = (c) ->
     need = printed(a).split('\n').map(norm).filter((l) -> l isnt '').join('\n')
     throw Error.new("the emitted Zig has no #{JSON.stringify(need.split('\n')[0])}") unless got.includes(need)
 
+# What a case's program is, in one hash: its source and its other files.
+sumOf = (source, files) ->
+  h = Bun.CryptoHasher.new('sha256').update(source)
+  h.update("\0#{f.path}\0").update(f.text) for f in files
+  h.digest('hex')
+
+# What a job keeps of it, to check the files at its path (`notOwn`).
+ownOf = (c) -> { verb: c.verb, path: c.path, sum: sumOf(c.source, c.files), files: c.files.map((f) -> f.path) }
+
+# A job runs its own case's program: the files at its path hold what the
+# test file gave the case when the job was queued. A path that holds
+# another case's program fails here, and never passes or fails as it.
+checkOwn = (c) ->
+  return unless c.sum?
+  other = notOwn(c)
+  throw Error.new("#{other}: the case did not run") if other?
+
+# Why the files at case `c`'s path are not its program; null when they are.
+notOwn = (c) ->
+  home = dirname(c.path)
+  try
+    text = readFileSync(c.path, (if c.verb is 'torture' then 'latin1' else 'utf8'))
+    held = sumOf(text, c.files.map((p) -> { path: p, text: readFileSync(join(home, p)) }))
+  catch err
+    return "the case's program is not at #{relative(root, c.path)} (#{err.message})"
+  if held is c.sum then null else "#{relative(root, c.path)} holds another program than this case's"
+
 # A pack's job: one Zig compile of the cases of a file (`rig batch build`).
 # Its `state` says which build it records, and whether it built, for the
 # cases that wait on it. A pack none of whose cases rig accepts builds
 # nothing, and its cases run alone, each reporting its own error; a pack
-# Zig will not build fails here, and its cases run alone too.
+# Zig will not build fails here, and its cases run alone too. So does one
+# whose case's file holds another program once it is built: the pack may
+# hold that program, so no key records it, and a later run builds it again.
 checkPack = (c) ->
   build = (cases) -> run([rig, 'batch', 'build', ...c.flags, c.dir, ...cases], { ...c.env, RIG_BUILD_STORE: store }, Number(c.opts.timeout))
   r = build(c.cases)
@@ -1121,9 +1159,12 @@ checkPack = (c) ->
       r = build(c.cases.filter((_, n) -> not named.has(n)))
       r.err = first.err + r.err
   empty = r.code is 1 and r.err.includes('rig batch: no program to build')
-  writeFileSync(join(c.dir, 'key'), c.key) if r.code is 0
+  other = null
+  other ?= notOwn(o) for o in c.own
+  writeFileSync(join(c.dir, 'key'), c.key) if r.code is 0 and not other?
   mkdirSync(c.dir, { recursive: true })
-  writeFileSync(join(c.dir, 'state'), "#{c.key}\t#{if r.code is 0 then 'built' else if empty then 'empty' else 'failed'}\n")
+  writeFileSync(join(c.dir, 'state'), "#{c.key}\t#{if other? then 'failed' else if r.code is 0 then 'built' else if empty then 'empty' else 'failed'}\n")
+  throw Error.new("#{other}: the pack's build is not kept, so its cases run alone") if other?
   throw Error.new(r.ended) unless r.code?
   why = firstLine(r.err.split('\n').filter((l) -> /error/.test(l)).join('\n') or r.err)
   throw Error.new("#{left.length} of the pack's programs did not build, so they run alone: #{why}") if r.code is 0 and left.length > 0
@@ -1172,6 +1213,8 @@ checkRunWith = (c, seedEnv, seedNote) ->
   # the compiler's own error.
   number = if c.pack? then (await packed(c)).get(c.path) else undefined
   inPack = number?
+  # Its file may have changed while it waited for its pack.
+  checkOwn(c) if c.pack? and not inPack
   cmd = if inPack then [rig, 'batch', 'run', c.pack, number] else [rig, 'run', ...(if c.release then ['--release'] else []), c.path]
   # As the suite always has, a case that ends a program on purpose runs
   # with RIG_NO_CRASH_REPORT=1.
@@ -1453,6 +1496,7 @@ perform = (task, ctx) ->
   started = Date.now()
   failure = null
   try
+    checkOwn(c)
     switch c.verb
       when 'fail' then checkFail(c)
       when 'fix' then checkFix(c)

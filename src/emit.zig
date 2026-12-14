@@ -742,6 +742,9 @@ pub const Emitter = struct {
     rt_names: bool = false,
     /// Emitting a compile-time argument, which must stay compile-time known.
     keep_comptime: bool = false,
+    /// A module constant's value is being written (`emitConst`). It is in
+    /// no body the LIR lowers, so its lifts are read from the facts.
+    in_const: bool = false,
     /// Emitting an operand of arithmetic in a float type or a type
     /// parameter: an integer literal is a value of that type, so `7 / 2`
     /// in a `Float` is `3.5`, and in a `T` divides as `T`'s instance does.
@@ -1031,7 +1034,10 @@ pub const Emitter = struct {
     /// (`writeVectorOpen`), and LLVM still folds the never-written value.
     /// Its value is also the constant `__rig_init_<name>`, which a field's
     /// default reads (`emitDefault`), since Zig must know a default when
-    /// it compiles.
+    /// it compiles. A `none` of an optional held in its payload's bytes
+    /// (`Opt(Node)` of an object that names its none) is built by the
+    /// runtime's helper, which Zig runs as it compiles:
+    /// `rig.pack(rig.Opt(Node), null)`.
     fn emitConst(self: *Emitter, node: Sexp) Error!void {
         const target = ir.Set.target(node);
         const ty = self.typeOf(target) orelse return self.unsupported(node, "an untyped constant");
@@ -1044,6 +1050,8 @@ pub const Emitter = struct {
             const saved = self.keep_comptime;
             defer self.keep_comptime = saved;
             self.keep_comptime = true;
+            self.in_const = true;
+            defer self.in_const = false;
             try self.emitBare(ir.Set.value(node));
         }
         try self.w.writeAll(";\n");
@@ -1580,7 +1588,7 @@ pub const Emitter = struct {
         try self.w.writeAll("    __rig_weak_drop: " ++ rt(.ErasedWeak) ++ ",\n");
         try self.w.writeAll("    __rig_upgrade: " ++ rt(.ErasedUpgrade) ++ ",\n");
         // The API's name, for `$name` of an object's type (`rig.typeName`).
-        try self.w.print("\n    pub const " ++ runtime_names.decl(.name) ++ " = .{{ .module = \"{s}\", .name = \"{s}\" }};\n", .{ nameModule(self.facts), sym.name });
+        try self.w.print("\n    pub const " ++ runtime_names.decl(.name) ++ " = .{{ .module = \"{s}\", .name = \"{s}\" }};\n", .{ self.facts.nameModule(), sym.name });
         try self.w.writeAll("};\n\n");
         try self.w.print("pub fn __rig_table_{s}_of(comptime __rig_T: type, comptime __rig_W: type, comptime __rig_H: " ++ rt(.ApiHolding) ++ ") *const __rig_table_{s} {{\n", .{ sym.name, sym.name });
         try self.w.writeAll("    return &struct {\n");
@@ -2085,7 +2093,7 @@ pub const Emitter = struct {
 
     /// `pub const __rig_name = .{ .module = "geo", .name = .{ "Point" } };`:
     /// the type being emitted as sema's printer spells it, for `$name` of
-    /// a type parameter (`rig.typeName`): its module (`nameModule`), and
+    /// a type parameter (`rig.typeName`): its module (`Facts.nameModule`), and
     /// its spelling, a generic type's at the parameters of each instance
     /// (`.{ "Pair[", A, ", ", B, "]" }`).
     fn emitRigName(self: *Emitter, depth: u32) Error!void {
@@ -2096,7 +2104,7 @@ pub const Emitter = struct {
         else
             try self.facts.layout(.formatTypeValue, .{ a, facts.Type{ .nominal = self.facts.refOf(sym) } });
         try self.writeIndent(depth);
-        try self.w.print("pub const " ++ runtime_names.decl(.name) ++ " = .{{ .module = \"{s}\", .name = ", .{nameModule(self.facts)});
+        try self.w.print("pub const " ++ runtime_names.decl(.name) ++ " = .{{ .module = \"{s}\", .name = ", .{self.facts.nameModule()});
         try self.writeSpelling(spelling, .parts, null);
         try self.w.writeAll(" };\n");
         try self.emitRepr(depth);
@@ -6596,6 +6604,7 @@ pub const Emitter = struct {
             },
             .deref => deref = true,
         };
+        if (self.in_const and !want_ptr and !self.made(sexp, .lift)) if (self.facts.node(.liftOf, sexp)) |lift| return self.emitLift(sexp, lift, tail);
         // A part of the value whose use is known has that use; any other
         // value has the use its own context recorded.
         const saved_use = self.use;
@@ -9071,13 +9080,13 @@ pub const Emitter = struct {
 
     /// `const __rig_names = .{ ... };`: what `rig.typeName` needs to name
     /// a type parameter's instance as this module writes it, every name
-    /// from sema's printer: this module (`nameModule`), what each module
+    /// from sema's printer: this module (`Facts.nameModule`), what each module
     /// it imports qualifies its types with, each built-in type, and the
     /// spelling of each of the runtime's generic types.
     fn emitNamesTable(self: *Emitter) Error!void {
         const ctx = self.facts;
         const a = self.arena.allocator();
-        try self.w.print("\nconst __rig_names = .{{\n    .module = \"{s}\",\n    .imports = .{{\n", .{nameModule(ctx)});
+        try self.w.print("\nconst __rig_names = .{{\n    .module = \"{s}\",\n    .imports = .{{\n", .{ctx.nameModule()});
         for (0..ctx.importCount()) |i| {
             const imp = ctx.importAt(i);
             // The first import of a module names it, as in the printer.
@@ -12776,15 +12785,9 @@ fn exactIdent(name: []const u8) Ident {
 /// set and module; `rig.print` shows the last two parts, or three for a
 /// set named `Error` (`rig.errorShown`).
 fn writeErrorName(w: *Writer, owner: Facts, set: []const u8, name: []const u8) Error!void {
-    const module = nameModule(owner);
+    const module = owner.nameModule();
     if (module.len == 0) return w.print("@\"{s}.{s}\"", .{ set, name });
     try w.print("@\"{s}.{s}.{s}\"", .{ module, set, name });
-}
-
-/// The module a name the emitter writes carries (an error's, a type's
-/// `__rig_name`): its own, or none for the root.
-fn nameModule(ctx: Facts) []const u8 {
-    return if (ctx.is_root) "" else ctx.name;
 }
 
 /// A literal default value: a number, a string, `true` / `false`,

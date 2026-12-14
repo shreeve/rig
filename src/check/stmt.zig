@@ -889,6 +889,9 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         s.flags.comptime_known = true;
         s.flags.fixed = true;
     }
+    // A fixed local of an embedded file's bytes holds them, as a module
+    // constant does (`resolve.foldModuleConst`).
+    if (s.flags.comptime_known and s.scope != self.module_scope and sema.embedLeaf(self.ctx, rhs) != null) s.flags.embeds = true;
     // A fixed local of a value the target sets is set by it too.
     if (s.flags.comptime_known and s.scope != self.module_scope and sema.perTargetLeaf(self.ctx, rhs) != null) s.flags.per_target = true;
     // A fixed `k = n` stands for the compile-time parameter `n` where an

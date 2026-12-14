@@ -2201,6 +2201,8 @@ fn foldModuleConst(ctx: *SemContext, set: Sexp) Error!void {
         ctx.symbols.items[id].flags.per_target = true;
         return;
     }
+    // One whose value holds an embedded file's bytes holds them too.
+    if (sema.embedLeaf(ctx, ir.Set.value(set)) != null) ctx.symbols.items[id].flags.embeds = true;
     const ty = ir.Set.type(set);
     const declared: ?sema.IntInfo = if (ty == .nil) null else declaredIntType(ctx, ty) orelse return;
     const names: ConstNames = .{ .ctx = ctx, .scope = sema.module_scope, .literal = declared orelse .{}, .eval = ctx };

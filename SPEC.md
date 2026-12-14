@@ -675,7 +675,8 @@ Anywhere else, such as an operand of `==` or the object of `.len`, a
 template is rejected.
 
 A template whose every slot is an Int, a Bool, or a `Static` known when
-the program is compiled is **fixed text**, a `Static` built then: it
+the program is compiled (not an embedded file's bytes, `$embed`) is
+**fixed text**, a `Static` built then: it
 may stand where a `Static` goes, where a `?String` goes it needs no
 temporary, and a module's constant may be one. A slot of any other
 kind, a Float, an enum, or a show slot `{=e}` among them, is written
@@ -5650,8 +5651,11 @@ another's. It is a compile-time value, held in the program's read-only
 data and never built as the program runs: `for it in ITEMS`,
 `ITEMS[i].value`, and `?ITEMS[..]` read it where it is. An object that
 owns memory, views it, holds a handle, or is unique is rejected, naming
-the field that makes it so; so is an optional of an object that names
-its none (`NodeId?`), which is laid out as the program runs. A spread
+the field that makes it so; so is a value, not `none`, of an optional
+that keeps its `none` in the object's own bytes, which is laid out as
+the program runs: one of an object that names its none (`NodeId?`), or
+that holds one, a `Bool`, an enum, or text. (A field's default is held
+to the same.) A spread
 (`..base`) and a field given by a call are no compile-time values.
 
 ```rig
@@ -6938,7 +6942,9 @@ when it runs. A file that cannot be read, a directory, and a
 file of 2 GiB or more are rejected where the call is written. A build
 after the file's bytes change builds again. The call is a constant, so
 a module constant may be one, but a compile-time function, which holds
-no text, cannot make one.
+no text, cannot make one. Its bytes are placed as the program is linked,
+so a template that holds them is not fixed text, no module constant
+compares them (`G == "x"`), and `print` writes them as the program runs.
 
 ```rig file=greeting.txt
 hello
