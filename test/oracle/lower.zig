@@ -489,8 +489,6 @@ const Lowerer = struct {
     /// The label of the statement being lowered, from `(labeled ...)`.
     label: ?[]const u8 = null,
     write_params: std.ArrayList(VarId) = .empty,
-    /// The body is of a function declared `-> Never`.
-    never: bool = false,
     /// Roots whose places are being found while an index runs.
     finding: std.ArrayList(VarId) = .empty,
     /// The region of each binding.
@@ -559,8 +557,8 @@ const Lowerer = struct {
             }
         }
         // One declared `-> Never` gives no value, and never returns.
-        self.never = kind == .fun and self.ctx.declaredNever(ir.get(decl, .name).src.pos);
-        try self.lowerBody(ir.get(decl, .body), kind == .fun and !self.never);
+        self.f.never = kind == .fun and self.ctx.declaredNever(ir.get(decl, .name).src.pos);
+        try self.lowerBody(ir.get(decl, .body), kind == .fun and !self.f.never);
     }
 
     /// A body's statements, its last one its value when it `returns`.
@@ -2282,7 +2280,6 @@ const Lowerer = struct {
     }
 
     fn retPath(self: *Lowerer, r: []const VarId, pos: u32, fails: bool) Error!void {
-        if (self.never) return self.found(.N1, pos, "a function declared `-> Never` returns here", .{});
         try self.unwind(0, pos, fails);
         // A write parameter's caller sees what it holds (Core s7).
         try self.emit(.{ .pos = pos, .what = .ret, .reads = r, .keep = self.write_params.items });

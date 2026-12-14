@@ -306,6 +306,8 @@ pub const Func = struct {
     /// views, a bit each in `params`' order; null for a closure.
     keeps_named: ?u64 = null,
     viewed: u64 = 0,
+    /// The function is declared `-> Never`.
+    never: bool = false,
     /// Per var and loan (var-major, `loans.len` to a var): whether the
     /// var may carry the loan itself. A view carries the loans of only
     /// what could hold what it views (Core s7): a loan on a place whose
