@@ -2442,16 +2442,14 @@ pub fn checkKeptSet(self: *Checker, stmt: Sexp) Error!void {
         if (self.ctx.symbolOf(target)) |id| try self.header_names.put(self.ctx.allocator, id, .{ .subject = item, .form = .@"for", .whole = true, .made = false });
         return;
     }
-    try keptViews(self, value, keptIn(self, target));
+    try keptViews(self, value, .{ .binding = target });
 }
 
-/// What binding or assigning `target` keeps.
-pub fn keptIn(self: *Checker, target: Sexp) Checker.Kept {
-    const id = self.ctx.symbolOf(sema.pathRoot(target));
-    return .{ .binding = .{
-        .name = if (target == .src) self.text(target) else CallCheck.sourceText(self, target),
-        .declared = if (id) |i| self.ctx.symbols.items[i].decl_pos else 0,
-    } };
+/// Where the name that `target`, a name or a place in one, is of is
+/// declared.
+fn declaredAt(self: *Checker, target: Sexp) u32 {
+    const id = self.ctx.symbolOf(sema.pathRoot(target)) orelse return 0;
+    return self.ctx.symbols.items[id].decl_pos;
 }
 
 /// The one decider of a lasting view (Core sentence 4: a view kept
@@ -2657,7 +2655,7 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     // is kept past it, the ownership checker says so.
     if (n.by.own and (!n.marks or switch (kept) {
         .returned => true,
-        .binding => |b| b.declared < self.ctx.span(n.by.at).start,
+        .binding => |target| declaredAt(self, target) < self.ctx.span(n.by.at).start,
         .stored => false,
     })) return;
     const row = comptime fixits.byId("view.kept");
@@ -2668,7 +2666,7 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     const shown = CallCheck.sourceText(self, if (n.marks) of else n.leaf);
     const what = if (std.mem.eql(u8, name, shown)) "it" else try a.print("`{s}`", .{shown});
     const where = switch (kept) {
-        .binding => |b| try a.print("in `{s}`", .{b.name}),
+        .binding => |target| try a.print("in `{s}`", .{CallCheck.sourceText(self, target)}),
         .returned => "in the value returned",
         .stored => |callee| try a.print("in what `{s}` stores", .{callee}),
     };
@@ -2858,7 +2856,7 @@ pub fn reportKept(self: *Checker, call: Sexp, viewed: Sexp, kept: Checker.Kept) 
     const at = self.ctx.span(viewed).start;
     const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
     switch (kept) {
-        .binding => |b| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, b.name, fixed }),
+        .binding => |target| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, CallCheck.sourceText(self, target), fixed }),
         .returned => try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
         .stored => |callee| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
     }

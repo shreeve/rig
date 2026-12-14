@@ -3413,7 +3413,8 @@ pub const Checker = struct {
     /// Where a value that holds a view is kept past its statement: a
     /// binding or an assignment, named by its target, or a returned value.
     pub const Kept = union(enum) {
-        binding: struct { name: []const u8, declared: u32 },
+        /// Bound or assigned to this target.
+        binding: Sexp,
         returned,
         /// Stored by the call to this callee.
         stored: []const u8,
