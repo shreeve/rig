@@ -4963,6 +4963,8 @@ test/reject/ownership/assign_through_call_param_view.rig optional
 test/reject/ownership/assign_through_call_param_view.rig fallible
 test/reject/ownership/assign_through_call_stores_view.rig main
 test/reject/ownership/match_as_a_pattern_moves_and_views.rig main
+test/reject/ownership/match_guard_writes_the_subject_by_another_name.rig main
+test/reject/ownership/match_text_in_a_header_temporary.rig main
 test/reject/ownership/as_binding_viewed_through_body.rig main
 test/reject/ownership/if_header_view_escapes.rig main
 test/reject/ownership/joined_as_failing_part_stores.rig viaIf
@@ -5134,6 +5136,8 @@ test/reject/ownership/collected_String_views_do_not_outlive_their_source's_block
 test/reject/ownership/a_padded_closure_in_a_block_keeps_its_scope's_end_in_the_source.rig main
 test/reject/ownership/a_bare_for_in_a_block_keeps_its_scope's_end_in_the_source.rig main
 test/reject/ownership/a_kept_view_inside_a_nested_fallback_holds_its_owner.rig main
+test/reject/ownership/a_match_or_an_`as`_that_gives_a_value_does_not_view_what_its_arm_writes_by_another_name.rig main
+test/reject/ownership/a_place_another_name_writes_later_in_the_call_is_not_viewed_bare.rig main
 test/reject/ownership/for_iterator_kept_view.rig by_break
 test/reject/ownership/for_iterator_kept_view.rig by_loop
 test/reject/ownership/for_iterator_kept_view.rig by_if
@@ -5286,6 +5290,7 @@ test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig kept
 test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig headed
 test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig walked
 test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig walked_coalesced
+test/reject/ownership/a_write_view_held_where_its_view_is_passed_and_written_in_one_call.rig go
 doc/SPEC/d71ff7f36107 main
 doc/SPEC/f7a9361a30bc main
 doc/SPEC/4bdd63c44201 local

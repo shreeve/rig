@@ -1528,6 +1528,26 @@ const Lowerer = struct {
         return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner };
     }
 
+    /// The subject of a `match` with a guard, when it is a place of plain
+    /// data (`w[0]`): the arms read the place, not a copy, so the view
+    /// they read it through lives until one is chosen, and no guard
+    /// changes it by any name (Core §3).
+    fn guardedPlain(self: *Lowerer, match: Sexp) Error!?Held {
+        const guarded = for (ir.Match.arms(match)) |arm| {
+            if (ir.Arm.guard(arm) != .nil) break true;
+        } else false;
+        const value = ir.Match.subject(match);
+        if (!guarded or !self.isPlaceSyntax(value)) return null;
+        const ty = try self.typeOf(value);
+        if ((try self.kinds.of(ty)).kind != .plain) return null;
+        const pos = self.posOf(value);
+        try self.pushRegion();
+        const p = try self.place(value) orelse return abstain("an unusual guarded subject");
+        const h = try self.hold(try self.viewPlace(p, .read, value, ty), "the matched value", pos);
+        try self.popRegion(pos);
+        return .{ .v = h, .pos = pos, .ty = ty };
+    }
+
     /// What a header's subject hands over (Core §3), lowered inside the
     /// header's region; `bare` says what a bare place does.
     /// - A place is read, viewed, moved, or taken as written.
@@ -1753,7 +1773,7 @@ const Lowerer = struct {
         self.label = null;
         const pos = self.posOf(e);
         try self.pushRegion();
-        const h = try self.asHeader(ir.Match.subject(e), .read);
+        const h = try self.guardedPlain(e) orelse try self.asHeader(ir.Match.subject(e), .read);
         const x = try self.newBlock();
         try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = null, .depth = self.regions.items.len, .value = j });
         const arms = ir.Match.arms(e);
