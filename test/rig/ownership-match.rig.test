@@ -1693,6 +1693,44 @@ fail "match view into header temporary", "34:13: this `match` reads the view its
     .a(n) if n > k => print("a", n)
     _ => print("other")
 
+fail "match text in a header temporary", "17:13: this `match` reads the view its subject returns after its header drops the temporary `mk()` it points into; bind `mk()` to a name first", "21:9: this `match` reads the view", "24:17: this `match` reads the view", "27:14: this `match` reads the view", "30:31: this `match` reads the view", "33:13: this `matches` reads the view", "34:13: a view of the temporary `mk()` outlives its statement", errors: 7
+  # Text is compared where it is too, by each literal of the patterns, after
+  # the header: text in a temporary the header made is rejected whether or
+  # not a pattern names it.
+  fun mk() -> String
+    String("abc")
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun maybe(t: ?String) -> (?String)?
+    t
+
+  s = mk()
+  match tail(s)
+    "bc" => print("bc")
+    _ => print("other")
+  match tail(?mk())
+    "bc" => print("bc")
+    _ => print("other")
+  n = 2
+  match (?mk()).trim()
+    "abc" if n > 1 => print("abc")
+    _ => print("other")
+  k = match tail(?mk())
+    "bc" => 1
+    _ => 2
+  match maybe(?mk()) ?? "none"
+    "abc" => print("abc")
+    _ => print("other")
+  match "a" if n > 2 else tail(?mk())
+    "bc" => print("bc")
+    _ => print("other")
+  print(tail(?mk()) matches "bc", k)
+  match tail(?mk())
+    "bc" => print("bc")
+    t => print(t)
+
 fail "match view subject misuse", "16:9: `match <s` consumes an owned value, and `s` is a write view (`!Slot`); write the payload in place with `match !s`, or read it with `match s`", "21:10: cannot make a write view through a read view `?Slot`", "27:10: cannot assign to `x`: it is a read view of `s`; to change it in place, match with `match !s`"
   # `match <s` on a write view points at `match !s`; `match !s` through a
   # read view is one error, not a cascade; a bare match's binding of the

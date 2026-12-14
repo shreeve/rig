@@ -695,3 +695,14 @@ sub main()
     .a(s) => len(s, set(!w))
     .b => 0
   print(n)
+=== text in a temporary a match's header drops ! 8: this `match` reads the view its subject returns after its header drops the temporary `mk()` it points into; bind `mk()` to a name first
+fun mk() -> String
+  String("abc")
+
+fun tail(t: ?String) -> ?String
+  t[1..]
+
+sub main()
+  match tail(¿mk())
+    "bc" => print("bc")
+    _ => print("other")

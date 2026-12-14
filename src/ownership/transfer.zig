@@ -3753,7 +3753,7 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
     defer self.held = saved_held;
     const ctrl = lowered.controlAs(self, me, .match);
     const scrut_e = lowered.exprFor(self, scrut, ctrl.subject);
-    const subject = try walkSubject(self, match, scrut_e, "match");
+    const subject = try walkSubject(self, match, scrut_e);
     const info, const scrut_value, const header_temps = .{ subject.info, subject.value, subject.header_temps };
     var outlived = false;
     // The match reads its subject again after a guard runs, to test
@@ -3810,6 +3810,7 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
         acc = if (acc) |a| try self.join(a, s) else s;
         if (failed) |f| start = try self.join(start, f);
     }
+    if (!outlived) if (subject.dropped) |l| try readsDropped(self, match, l);
     // Without a catch-all arm, no arm may run, unless every arm leaves
     // and sema found that they cover every value: nothing goes on then.
     const all_leave = if (acc) |a| !a.reachable and self.sema.isExhaustive(match) else false;
@@ -3837,7 +3838,7 @@ pub fn walkAsMatch(self: *Checker, pe: lowered.Expr, body: Sexp) Error!void {
     // a scope the caller ends with the body's.
     const saved_held = self.held;
     defer self.held = saved_held;
-    const subject = try walkSubject(self, match, lowered.asMatchSubject(self, pe, match, scrut), "as");
+    const subject = try walkSubject(self, match, lowered.asMatchSubject(self, pe, match, scrut));
     const info, const scrut_value, const header_temps = .{ subject.info, subject.value, subject.header_temps };
     try self.pushScopeFor(.block, body);
     self.arm = .{ .subject = notes.spanText(self, scrut), .take = notes.takeableSubject(self, scrut) };
@@ -3846,6 +3847,7 @@ pub fn walkAsMatch(self: *Checker, pe: lowered.Expr, body: Sexp) Error!void {
     // A binding that views a temporary the subject made would outlive
     // it.
     if (tempOutlived(self, bound, header_temps)) |o| return notes.reportTempOutlived(self, o.l, o.id);
+    if (subject.dropped) |l| try readsDropped(self, match, l);
 }
 
 /// The first loan a binding made since var `bound` holds on one of
@@ -3859,15 +3861,30 @@ fn tempOutlived(self: *const Checker, bound: usize, temps: []const VarId) ?struc
 }
 
 /// A `match`'s subject, or an `as` match's, as its arms see it.
-const Subject = struct { info: Scrutinee, value: Value, header_temps: []const VarId };
+const Subject = struct {
+    info: Scrutinee,
+    value: Value,
+    header_temps: []const VarId,
+    /// The loan on one of `header_temps` a text subject holds
+    /// (`tail(mk())`): the patterns compare the text after the header
+    /// dropped it (`readsDropped`).
+    dropped: ?Loan = null,
+};
 
-/// Walk `scrut_e`, the subject of `match` (`word` names the construct
-/// in a message): a bare place is matched as `match ?p` is, and a part
+/// The patterns of `match` read the view its subject returns, which
+/// holds loan `l` on a temporary the header dropped.
+fn readsDropped(self: *Checker, match: Sexp, l: Loan) Error!void {
+    const word = if (rig.isMatchesTest(match)) "matches" else "match";
+    const temp = self.vars.items[l.root].name;
+    try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first", .{ word, temp, temp });
+}
+
+/// Walk `scrut_e`, the subject of `match`: a bare place is matched as `match ?p` is, and a part
 /// of a made value in a hidden var the construct holds, in a scope the
 /// caller ends (its `self.held` restored by the caller). The subject is
 /// a header: its temporaries end with it, and its loans with it, but
 /// for what the arms' bindings hold on what they view.
-fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr, word: []const u8) Error!Subject {
+fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject {
     const scrut = ir.Match.subject(match);
     const header = self.sema.headerOf(match);
     if (header == .held) try holdBase(self, match, scrut_e);
@@ -3904,18 +3921,21 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr, word: []const
     const value = if (header == .viewed) try walkView(self, scrut_e, .read) else try walkE(self, scrut_e);
     const header_temps = try lowered.endsAt(self, scrut_e, vars_mark, .header);
     // A view the subject yields, which the construct reads where it
-    // points (its tag, its payloads) after the header: one that carries
-    // a loan on a temporary the header made reads it after its drop.
-    if (lowering.holdsView(self.sema, match)) {
-        for (value.loans) |l| if (std.mem.findScalar(VarId, header_temps, l.root) != null) {
-            const temp = self.vars.items[l.root].name;
-            try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first", .{ word, temp, temp });
-            break;
-        };
-    }
+    // points (its tag, its payloads, its text) after the header: one
+    // that carries a loan on a temporary the header made reads it after
+    // its drop. Text a pattern's name keeps is reported at the name
+    // (`tempOutlived`), any other by the caller; a slice's patterns
+    // compare its length alone, which the match holds.
+    var dropped = loanOn(value, header_temps);
+    if (dropped) |l| if (lowering.holdsView(self.sema, match)) {
+        try readsDropped(self, match, l);
+        dropped = null;
+    } else if (if (types.exprType(self, scrut)) |t| types.typeData(self, t) != .string_view else true) {
+        dropped = null;
+    };
     try endTemps(self, header_temps);
     self.temps.shrinkRetainingCapacity(@min(scrut_temps, self.temps.items.len));
-    return .{ .info = info, .value = value, .header_temps = header_temps };
+    return .{ .info = info, .value = value, .header_temps = header_temps, .dropped = dropped };
 }
 
 /// Bind a pattern's names. Returns true for a catch-all pattern.
