@@ -119,7 +119,10 @@ test "review-box-p140", '''
   if find(?root, 7) as _
     print("bad")
 
-fail "review-box-p142", "a binding cannot take `x`, an element of the List the loop walks, which keeps it: write `?x` to keep a view of it, or `+x` to clone it"
+test "review-box-p142", '''
+  1
+  drop 1
+'''
   obj R
     n: Int
 

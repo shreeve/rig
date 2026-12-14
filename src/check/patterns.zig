@@ -809,7 +809,7 @@ pub fn checkPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Chec
                     // A binding that is no plain data of a copy of the
                     // subject, or captured as a copy, is usable in its
                     // arm only.
-                    const ty = try bindMatchView(self, pattern, mode, scrutinee);
+                    const ty = try bindMatchView(self, pattern, mode, scrutinee, .whole);
                     const copied = self.expect.arm_local or (mode == .read and !lowering.catchAllCaptured(self.ctx, pattern, self.expect.matching));
                     if (copied and mode == .read and sema.copies(self.ctx, sema.unwrapViews(self.ctx, scrutinee)) != .yes) (try self.ctx.symbolMut(sym)).flags.arm_view = true;
                     try self.ctx.recordType(pattern, ty);
@@ -964,7 +964,7 @@ pub fn checkSlicePattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: 
         // The rest is a `[]T`, or in a match that writes a `![]T`.
         const rest_ty = if (e.isKind(.rest_pattern)) try self.ctx.intern(.{ .slice = .{ .elem = elem } }) else null;
         const reached = if (rest_ty) |r| (if (writes) try self.ctx.intern(.{ .write_view = r }) else r) else elem;
-        const ty = try bindMatchView(self, b, mode, reached);
+        const ty = try bindMatchView(self, b, mode, reached, if (rest_ty != null) .rest else .part);
         try self.ctx.recordType(b, ty);
         // A binding that views a copy of the subject is usable in its
         // arm only.
@@ -1372,7 +1372,7 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
         const field_ty = if (tests != null and tests.?[i] == .some and self.ctx.types.get(f.ty) == .optional) self.ctx.types.get(f.ty).optional else f.ty;
         // The binding's type follows its access (`bindMatchView`).
         const view = !sema.isReadOrWriteView(self.ctx, field_ty) and self.ctx.types.get(field_ty) != .slice and !self.isPoison(field_ty);
-        const ty = try bindMatchView(self, b, mode, field_ty);
+        const ty = try bindMatchView(self, b, mode, field_ty, .part);
         try self.ctx.recordType(b, ty);
         if (!self.isPoison(field_ty)) try self.ctx.record(.payload_fields, b, field_ty);
         if (self.ctx.symbolOf(b)) |sym| {
@@ -1503,6 +1503,10 @@ pub fn matchReach(self: *Checker, mode: tc.MatchMode) Error!sema.MatchReach {
     };
 }
 
+/// What a `match` binding is of its subject: all of it, a part, or the
+/// elements a slice pattern leaves (`..rest`).
+const Bound = enum { whole, part, rest };
+
 /// Give a `match` binding `b`, of a field or of the whole subject of
 /// type `reached`, its access (`sema.decideBindingAccess`, recorded on
 /// its symbol) and the type that access gives it: a write view of what
@@ -1510,13 +1514,25 @@ pub fn matchReach(self: *Checker, mode: tc.MatchMode) Error!sema.MatchReach {
 /// or, with no access, the copy or owner of `reached`. The one place a
 /// match binding's mode is decided (docs/internals/INTERNALS.md, "Binding
 /// access").
-pub fn bindMatchView(self: *Checker, b: Sexp, mode: tc.MatchMode, reached: TypeId) Error!TypeId {
+pub fn bindMatchView(self: *Checker, b: Sexp, mode: tc.MatchMode, reached: TypeId, of: Bound) Error!TypeId {
     const access = if (self.isPoison(reached)) null else sema.decideBindingAccess(self.ctx, .{ .match = .{ .reach = try matchReach(self, mode), .reached = reached } });
     const ty = try viewOfAccess(self, access, reached);
     if (self.ctx.symbolOf(b)) |sym| {
         (try self.ctx.symbolMut(sym)).access = access;
         (try self.ctx.symbolMut(sym)).flags.access_decided = true;
         (try self.ctx.symbolMut(sym)).ty = ty;
+        const match = self.expect.matching;
+        if (match != .nil and mode != .consume) try self.header_names.put(self.ctx.allocator, sym, .{
+            .subject = ir.Match.subject(match),
+            .form = if (rig.isMatchesTest(match)) .matches else .match,
+            .last = if (rig.isMatchesTest(match)) ir.Arm.pattern(ir.Match.arms(match)[0]) else .nil,
+            .whole = of == .whole,
+            // A part that is a read view already is copied.
+            .made = of == .rest or (access != null and switch (self.ctx.types.get(reached)) {
+                .read_view, .string_view, .slice => false,
+                else => true,
+            }),
+        });
     }
     return ty;
 }

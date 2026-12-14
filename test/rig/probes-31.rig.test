@@ -30,7 +30,7 @@ test "review-step3-l14 handle in vec loop", '''
   v: List[*S] = List()
   !v.push(*S(n: 1, t: String("a")))
   for h in v
-    k = keep(h)
+    k = keep(?h)
     print(k.n)
   e: ?S = keep(?v[0])
   print(e.n)
@@ -938,7 +938,7 @@ fail "review-step3-r2-n12 view escape then mutate", "cannot reassign `e` while a
   keep = Res(n: 0, t: String("k"))
   saved = ?keep
   match e
-    .a(r) => saved = r
+    .a(r) => saved = ?r
     .b => pass
   e = E.b
   print(saved.n)
@@ -956,7 +956,7 @@ fail "review-step3-r2-n13 view escape then drop box", "cannot drop `b` while a r
   keep = Res(n: 0, t: String("k"))
   saved = ?keep
   match b
-    .a(r) if r.n > 0 => saved = r
+    .a(r) if r.n > 0 => saved = ?r
     _ => pass
   <b
   print(saved.n)

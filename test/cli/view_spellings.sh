@@ -6,6 +6,11 @@
 # (`=== name`) emits the same Zig, file for file; one that does not
 # (`=== name ! line: message`) is refused with the same message at the same
 # line.
+#
+# A name a header binds over an owner is kept with a `?`, at the keep (`¿`)
+# or on the header (`¡`): a case that marks both places emits one Zig, or is
+# refused alike, with either `?` and with both, and with neither every keep
+# is refused.
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir -p bare written
@@ -15,9 +20,25 @@ check() {
     [[ -n $name ]] || return 0
     count=$((count + 1))
     grep -q '¿' case.txt || fail "$name: no place marked"
-    sed 's/¿/ /g' case.txt > bare/case.rig
-    sed 's/¿/?/g' case.txt > written/case.rig
     local side rc
+    if grep -q '¡' case.txt; then
+        sed 's/[¿¡]/ /g' case.txt > bare/case.rig
+        (cd bare && RIG_OUT_DIR="$PWD/../out/none" "$RIG" emit case.rig > /dev/null 2> ../none.err) && fail "$name: compiles with no \`?\` written"
+        local keeps reports
+        keeps=$(grep -c '¿' case.txt) reports=$(grep -c ' is for use: ' none.err)
+        [[ -n $refused || $keeps -eq $reports ]] || fail "$name: $keeps keeps, $reports reports: $(cat none.err)"
+        pair 's/¿/?/g; s/¡/ /g' 's/¿/ /g; s/¡/?/g'
+        pair 's/¿/?/g; s/¡/ /g' 's/[¿¡]/?/g'
+    else
+        pair 's/¿/ /g' 's/¿/?/g'
+    fi
+}
+
+# The two spellings of case.txt that sed programs $1 and $2 give are one
+# program.
+pair() {
+    sed "$1" case.txt > bare/case.rig
+    sed "$2" case.txt > written/case.rig
     for side in bare written; do
         rm -rf "out/$side"; mkdir -p "out/$side"
         (cd "$side" && RIG_OUT_DIR="$PWD/../out/$side" "$RIG" emit case.rig > ../"$side.zig" 2> ../"$side.err"); rc=$?

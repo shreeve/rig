@@ -454,6 +454,15 @@ pub fn checkOptionalBinding(self: *Checker, node: Sexp) Error!void {
         (try self.ctx.symbolMut(sym)).ty = inner;
         // A read binding of a place's value, which `if !o as x` writes.
         if (access == .read and viewed) try self.read_subjects.put(self.ctx.allocator, sym, .{ .place = expr, .kind = .as });
+        // A `for` over an iterator is checked as the `while` it means.
+        const loop = rig.isHiddenLeaf(name) or (expr.isKind(.call) and ir.Call.callee(expr).isKind(.member) and rig.isHiddenLeaf(ir.Member.name(ir.Call.callee(expr))));
+        try self.header_names.put(self.ctx.allocator, sym, .{
+            .subject = expr,
+            .form = if (loop) .@"for" else .as,
+            .marked = loop and ViewCheck.markedBefore(self, expr),
+            .last = name,
+            .made = access != null,
+        });
         try self.ctx.recordType(name, inner);
         if (!through_view and !viewed and ViewCheck.hands(self, expr).hasStorage()) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = expr, .kind = .as });
     }
@@ -514,6 +523,7 @@ pub fn checkResultsBinding(self: *Checker, node: Sexp) Error!void {
         if (!n.isKind(.set)) continue;
         self.expect.part_ty = if (ok and j < parts.len) parts[j] else self.t().invalid_id;
         if (ok) try StmtCheck.checkSet(self, n) else try StmtCheck.poisonTarget(self, n);
+        if (self.ctx.symbolOf(ir.Set.target(n))) |sym| try self.header_names.put(self.ctx.allocator, sym, .{ .subject = value, .form = .as, .last = if (names[names.len - 1].isKind(.set)) ir.Set.target(names[names.len - 1]) else names[names.len - 1], .made = false });
     }
 }
 
@@ -793,6 +803,14 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             (try self.ctx.symbolMut(sym)).ty = elem_ty;
             try self.ctx.recordType(binding, elem_ty);
             if (sema.forViewsSlot(self.ctx, node)) (try self.ctx.symbolMut(sym)).flags.slot_view = true;
+            if (!source.isKind(.@"..")) try self.header_names.put(self.ctx.allocator, sym, .{
+                .subject = source,
+                .form = .@"for",
+                // A slice is walked as `?xs[a..b]` is, whether its `?` is
+                // written or not, so the source says.
+                .marked = mode == .write or mode == .move or ViewCheck.markedBefore(self, source),
+                .made = self.expect.loop_access != null,
+            });
             // An element of an array the loop takes is the body's own.
             if (eff == .move and !source.isKind(.@"..")) try self.owned_bindings.put(self.ctx.allocator, sym, {});
             if ((mode == .iter or mode == .read) and !source.isKind(.@"..") and ViewCheck.hands(self, source).hasStorage() and !sema.isReadOrWriteView(self.ctx, elem_ty)) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = source, .kind = .loop });

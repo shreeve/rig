@@ -738,7 +738,7 @@ fail "closure stores an enclosing view through a local", "12:5: cannot store a v
 
   pass
 
-fail "closure stores an enclosing view through a loop or a List", "9:7: cannot store a view of `s` in `dd[0]`: `dd` outlives it", "16:5: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 2
+fail "closure stores an enclosing view through a loop or a List", "9:7: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", "16:5: cannot store a view of `s` in `dd[0]`: a call of this closure keeps no view of the enclosing function's `s` in what it is given; capture the place it goes into as a write view instead, `|!d, +s|` for a `d` of the enclosing function", errors: 2
   # Why: a closure body is checked with its type parameters as read
   # views, so what reaches a `T` is tracked as a `?String`'s view is: a
   # loop element of a captured slice, and a closure-local List a `push`

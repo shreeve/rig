@@ -385,18 +385,18 @@ sub main()
 sub main()
   keep: ?String = ""
   s = String("abc")
-  match ¿s[1..]
+  match ¡s[1..]
     "x" => pass
-    v => keep = v
+    v => keep = ¿v
   <s
   print(keep)
 === a slice a `match` matches, pushed, and a change after ! 7: cannot reassign `s` while a read view of it is still in use
 sub main()
   s = String("ab;cd")
   o: List[?String] = List()
-  match ¿s[0..]
+  match ¡s[0..]
     "" => pass
-    v => !o.push(v)
+    v => !o.push(¿v)
   s = String("Z")
   print(o[0])
 === a slice of a held write view a `match` matches ! 4: cannot assign to `q[2]` while a read view of `q` is still in use
@@ -817,3 +817,341 @@ fun mk() -> String
 
 sub main()
   print(tok(¿mk()) matches .name)
+=== a place, a slice, and a call a match reads
+enum Item
+  named(n: String)
+  other
+
+enum Out
+  open(item: Item)
+  shut
+
+obj P
+  name: String
+  n: Int
+
+obj H
+  v: ?String
+
+fun same(x: ?String) -> ?String
+  x
+
+fun text() -> String
+  String("a long enough text:b\nand its second line")
+
+fun names() -> List[String]
+  l = List[String]()
+  !l.push(text())
+  !l.push(text())
+  <l
+
+sub main()
+  t = text()
+  a: ?String = "a"
+  b: ?String = "b"
+  c: ?String = "c"
+  match ¡t
+    v => a = ¿v
+  match ¡t[1..]
+    v => b = ¿v
+  match same(¡t)
+    v => c = ¿v
+  print(a, b, c)
+=== a payload, a nested payload, and a pattern's names
+enum Item
+  named(n: String)
+  other
+
+enum Out
+  open(item: Item)
+  shut
+
+obj P
+  name: String
+  n: Int
+
+obj H
+  v: ?String
+
+fun same(x: ?String) -> ?String
+  x
+
+fun text() -> String
+  String("a long enough text:b\nand its second line")
+
+fun names() -> List[String]
+  l = List[String]()
+  !l.push(text())
+  !l.push(text())
+  <l
+
+fun name(t: Out) -> Int
+  k: ?String = "none"
+  match ¡t
+    .open(item) => match item
+      .named(n) => k = ¿n
+      .other => pass
+    .shut => pass
+  if ¡t matches .open(item) and item matches .named(n)
+    k = ¿n
+  k.len
+
+sub main()
+  i = Item.named(n: text())
+  l = names()
+  nums = List([1, 2, 3])
+  a: ?String = "a"
+  e = ?l[..]
+  r = ?nums[..]
+  match ¡i
+    .named(n) => a = ¿n
+    .other => pass
+  if ¡i matches .named(n)
+    a = ¿n
+  match ¡l
+    [_, v, ..] => a = ¿v
+    _ => pass
+  match ¡l
+    [_, ..v] => e = ¿v
+    _ => pass
+  match ¡nums
+    [_, ..v] => r = ¿v
+    _ => pass
+  print(a, e.len, r, name(Out.open(item: Item.named(n: text()))))
+=== an optional's value
+enum Item
+  named(n: String)
+  other
+
+enum Out
+  open(item: Item)
+  shut
+
+obj P
+  name: String
+  n: Int
+
+obj H
+  v: ?String
+
+fun same(x: ?String) -> ?String
+  x
+
+fun text() -> String
+  String("a long enough text:b\nand its second line")
+
+fun names() -> List[String]
+  l = List[String]()
+  !l.push(text())
+  !l.push(text())
+  <l
+
+fun get(o: ?(String?)) -> ?String
+  if o as v
+    return v
+  "none"
+
+sub main()
+  o: String? = text()
+  a: ?String = "a"
+  b: ?String = "b"
+  if ¡o as v
+    a = ¿v
+  if ¡o as v and v.len > 2
+    a = ¿v
+  while ¡o as v
+    a = ¿v
+    break
+  if ¡o as l
+    for v in l.lines()
+      b = ¿v
+  t = text()
+  if ¡t.split_once(":") as x, y
+    print(x.len)
+    b = ¿y
+  print(a, b, get(?o))
+=== what a loop binds
+enum Item
+  named(n: String)
+  other
+
+enum Out
+  open(item: Item)
+  shut
+
+obj P
+  name: String
+  n: Int
+
+obj H
+  v: ?String
+
+fun same(x: ?String) -> ?String
+  x
+
+fun text() -> String
+  String("a long enough text:b\nand its second line")
+
+fun names() -> List[String]
+  l = List[String]()
+  !l.push(text())
+  !l.push(text())
+  <l
+
+sub main()
+  l = names()
+  t = text()
+  m = Map[String, String]()
+  !m.put(text(), text())
+  s = Set[String]()
+  !s.add(text())
+  a: ?String = "a"
+  h = H(v: ?t)
+  out: List[?String] = List()
+  for v in ¡l
+    a = ¿v
+  for i, v in ¡l
+    print(i)
+    !out.push(¿v)
+  for v in ¡l[1..]
+    h = H(v: ¿v)
+  for v in ¡t.lines()
+    a = same(¿v)
+  for i, v in ¡t.lines()
+    print(i)
+    a = ¿v[1..]
+  for k, v in ¡m
+    print(k.len)
+    a = ¿v
+  for k, v in ¡m
+    print(v.len)
+    a = ¿k
+  for e in ¡m
+    a = ¿e.key
+  for v in ¡s
+    a = ¿v
+  for v in ¡l.filter(|x| x.len > 2)
+    a = ¿v
+  for v in ¡l.reverse()
+    a = ¿v
+  for v, n in ¡l.zip([1, 2])
+    print(n)
+    a = ¿v
+  print(a, h.v, out.len, out[0])
+=== a name kept in the value a block gives
+enum Item
+  named(n: String)
+  other
+
+enum Out
+  open(item: Item)
+  shut
+
+obj P
+  name: String
+  n: Int
+
+obj H
+  v: ?String
+
+fun same(x: ?String) -> ?String
+  x
+
+fun text() -> String
+  String("a long enough text:b\nand its second line")
+
+fun names() -> List[String]
+  l = List[String]()
+  !l.push(text())
+  !l.push(text())
+  <l
+
+fun longest(p: ?P) -> ?String
+  match ¡p.name
+    "" => "none"
+    v => ¿v
+
+fun pick(p: ?P) -> ?String
+  if p.name[1..] matches "x"
+    return "x"
+  match ¡p.name[1..]
+    v => return ¿v
+
+sub main()
+  l = names()
+  a = match ¡l
+    [v, ..] => ¿v
+    _ => "none"
+  p = P(name: text(), n: 1)
+  print(a, longest(?p), pick(?p))
+=== a name kept while its owner changes ! 33: cannot change `l` while a read view of it is still in use
+enum Item
+  named(n: String)
+  other
+
+enum Out
+  open(item: Item)
+  shut
+
+obj P
+  name: String
+  n: Int
+
+obj H
+  v: ?String
+
+fun same(x: ?String) -> ?String
+  x
+
+fun text() -> String
+  String("a long enough text:b\nand its second line")
+
+fun names() -> List[String]
+  l = List[String]()
+  !l.push(text())
+  !l.push(text())
+  <l
+
+sub main()
+  l = names()
+  a: ?String = "a"
+  for v in ¡l
+    a = ¿v
+  !l.push(text())
+  print(a)
+=== a name of a local kept past the function ! 30: cannot return a view of `l`, which belongs to this function
+enum Item
+  named(n: String)
+  other
+
+enum Out
+  open(item: Item)
+  shut
+
+obj P
+  name: String
+  n: Int
+
+obj H
+  v: ?String
+
+fun same(x: ?String) -> ?String
+  x
+
+fun text() -> String
+  String("a long enough text:b\nand its second line")
+
+fun names() -> List[String]
+  l = List[String]()
+  !l.push(text())
+  !l.push(text())
+  <l
+
+fun first() -> ?String
+  l = names()
+  for v in ¡l
+    return ¿v
+  "none"
+
+sub main()
+  print(first())

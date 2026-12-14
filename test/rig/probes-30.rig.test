@@ -101,7 +101,7 @@ fail "review-step1-p2 store return readparam", "cannot change `v` while a read v
     !v.push(i)
   print(s[0])
 
-fail "review-step1-p33b vec store opt", "a binding cannot take `k`, an element of the List the loop walks, which keeps it: write `?k` to keep a view of it, or `+k` to clone it"
+test "review-step1-p33b vec store opt", "4"
   obj P
     n: Int
 

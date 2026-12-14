@@ -860,7 +860,7 @@ test "match on a text field", '''
   fun pick(r: ?Req) -> ?String
     match r.path
       "/" => "root"
-      p if p.len > 3 => p
+      p if p.len > 3 => ?p
       _ => "short"
 
   fun verb(r: ?Req) -> Int

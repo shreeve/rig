@@ -1018,11 +1018,11 @@ test "review-step45-r04 ifas elem move binding", '''
   a
   ["a"]
 '''
-  # if v[0] as t then <t: the binding views the element; reject
+  # if v[0] as t then ?t: the binding views the element
   v: List[String?] = List()
   !v.push(String("a"))
   if v[0] as t
-    k = <t
+    k = ?t
     print(k)
   print(v)
 

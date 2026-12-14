@@ -508,7 +508,7 @@ fail "review-b4b-1-p63 binding escapes", "cannot change `v` while a read view of
   !v.push(String("a"))
   r: (?String)? = none
   if v[idx(?String("a"))] as t
-    r = t
+    r = ?t
   for _ in 0..64
     !v.push(String("zzzzzzzzzzzzzzzzzzzzzzzzz"))
   print(r)
@@ -520,7 +520,7 @@ test "review-b4b-1-p64 binding returned", "2 a"
 
   fun get(v: ?List[String?]) -> (?String)? from v
     if v[idx(?String("a"))] as t
-      return t
+      return ?t
     none
 
   fun clobber(n: Int) -> Int
@@ -539,7 +539,7 @@ fail "review-b4b-1-p65 binding returned grow", "cannot change `v` while a read v
 
   fun get(v: ?List[String?]) -> (?String)? from v
     if v[idx(?String("a"))] as t
-      return t
+      return ?t
     none
 
   v: List[String?] = List()
@@ -2162,7 +2162,11 @@ fail "review-box-p11", "cannot reassign `cur` while a write view of it is still 
     cur = !n.next
   print(head)
 
-fail "review-box-p117", "a binding cannot take `x`, an element of the List the loop walks, which keeps it: write `?x` to keep a view of it, or `+x` to clone it"
+test "review-box-p117", '''
+  1
+  end
+  drop 1
+'''
   obj R
     n: Int
 

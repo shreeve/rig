@@ -1647,7 +1647,10 @@ fail "review-assign-desugar-n32 repoint at owned payload", "`p` is dropped here,
 
   run(0)
 
-fail "review-assign-desugar-n33 repoint at outer payload", "`p` is dropped here, at the end of its scope, while a write view of it is still in use"
+test "review-assign-desugar-n33 repoint at outer payload", '''
+  7
+  3
+'''
   # Valid: the value's last arm re-points the target at the payload of an
   # outer value (`match !o`); the store lands there.
   enum Bx
