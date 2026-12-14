@@ -838,11 +838,12 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # `seconds` limits the command, not its wait for a worker: mete gets it as
 # the task's own limit (`-t`, the last one counts), and `mete run`, which
 # waits in line too, gets `queueSeconds` more. A busy pool made a 0.2 s case
-# "time out" after 10 s in which it never started.
+# "time out" after 10 s in which it never started. (Inside a mete task,
+# `mete run` runs the command itself, with no limit and no wait.)
 queueSeconds = 3600
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) ->
   flags = []
-  viaMete = pooled and via[0] is 'mete'
+  viaMete = pooled and via[0] is 'mete' and not process.env.METE_WORKER?
   if via[0] is 'mete'
     flags.push('-t', "#{Math.ceil(seconds)}s")
     flags.push('--expect', String(mete.expect)) if mete.expect?
@@ -870,8 +871,8 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) 
     err = readFileSync(errFile, "utf8") if existsSync(errFile)
     rmSync(errFile, { force: true })
   code = if late then null else r.exitCode
-  if codeFile and not late
-    code = Number(readFileSync(codeFile, 'utf8').trim()) if existsSync(codeFile)
+  if codeFile
+    code = Number(readFileSync(codeFile, 'utf8').trim()) if existsSync(codeFile) and not late
     rmSync(codeFile, { force: true })
   mete = if errFile then r.stderr.toString().split('\n').filter((l) -> /^mete: (?!waiting)/.test(l)).map((l) -> l + '\n').join('') else ''
   mete += 'mete: out of memory (killed at the -m cap)\n' if code is 137 and mete is '' and via.includes('-m')
