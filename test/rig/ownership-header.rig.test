@@ -1907,3 +1907,25 @@ test "header over a branch of write views of a String", '''
     print(t.len, t[1..])
   if (!a if c else !b) as u
     print(u.len, u[1..])
+
+fail "a loop's made List of views outlives the header temporary they view", "15:19: a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first", "17:22: a view of the temporary `mk()` outlives", "19:20: a view of the temporary `mk()` outlives", errors: 3, whole: true
+  fun mk() -> String
+    String("some text ", "long enough for the heap")
+
+  fun words(t: ?String) -> List[?String]
+    out: List[?String] = List()
+    for w in t.split(" ")
+      !out.push(w)
+    out
+
+  sub main()
+    s = mk()
+    # What a name holds outlives the loop.
+    for w in words(?s)
+      print(w)
+    for w in words(?mk())
+      print(w)
+    for i, w in words(?mk())
+      print(i, w)
+    for w in <words(?mk())
+      print(w)

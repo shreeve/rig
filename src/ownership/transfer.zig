@@ -4183,6 +4183,14 @@ pub fn walkWhile(self: *Checker, e: lowered.Expr) Error!Value {
     });
 }
 
+/// The loans of `value`, the collection a `for` takes from its source
+/// `source_e`: its elements may not view a temporary of the header, made
+/// since `mark`, which ends before the body runs.
+fn takenLoans(self: *Checker, value: Value, source_e: lowered.Expr, mark: VarId) Error![]const Loan {
+    if (value.loans.len > 0) if (loanOn(value, try lowered.endsAt(self, source_e, mark, .header))) |l| try notes.reportTempOutlived(self, l, null);
+    return value.loans;
+}
+
 pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
     const node = e.node;
     const mode = ir.For.mode(node).tag;
@@ -4211,9 +4219,9 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
     // as emit hands its elements over.
     const consumes = lowering.forConsumes(self.sema, node);
     if (mode == .move) {
-        spec.moved = (try walkMove(self, source_e)).loans;
+        spec.moved = try takenLoans(self, try walkMove(self, source_e), source_e, vars_mark);
     } else if (header == .taken or consumes) {
-        spec.moved = (try walkConsumedE(self, source_e, .binding)).loans;
+        spec.moved = try takenLoans(self, try walkConsumedE(self, source_e, .binding), source_e, vars_mark);
     } else {
         spec.elem_view = true;
         const found = self.errors_found;

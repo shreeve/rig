@@ -748,3 +748,16 @@ sub main()
   t = List[String]()
   !t.push(String("abc"))
   show((¿t).reduce(String("z")[..], |a, x| x), eat(<t))
+=== a loop over a made List of views into a header temporary ! 11: a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first
+fun mk() -> String
+  String("a b ", "c")
+
+fun words(t: ?String) -> List[?String]
+  out: List[?String] = List()
+  for w in t.split(" ")
+    !out.push(w)
+  out
+
+sub main()
+  for w in words(¿mk())
+    print(w)
