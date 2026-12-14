@@ -53,7 +53,6 @@ never read as the library's.
 | [`std.text`](#stdtext) | searching, slicing, splitting, and parsing text |
 | [`std.utf8`](#stdutf8) | runes: reading, writing, counting, and checking UTF-8 |
 | [`std.utf16`](#stdutf16) | units: UTF-16 lengths and positions, and surrogate pairs |
-| [`std.wtf8`](#stdwtf8) | WTF-8: text that may hold lone surrogates, as JavaScript's does, and its views to and from text |
 | [`std.unicode`](#stdunicode) | rune properties: widths, white space, and identifier classes |
 | [`std.json`](#stdjson) | a JSON parser (experimental) |
 | [`std.terminal`](#stdterminal) | a terminal emulator as a library: bytes in, screen out (experimental) |
@@ -4017,74 +4016,6 @@ true false true
 ```
 
 The case `utf16 go` of `test/rig/std-misc.rig.test` runs Go's `unicode/utf16` test tables.
-
-## std.wtf8
-
-WTF-8 text ([the spec](https://simonsapin.github.io/wtf-8/)): UTF-8
-that may also hold lone surrogates, U+D800 to U+DFFF, each as its
-three bytes, `ED A0 80` to `ED BF BF`, as JavaScript's and Windows's
-strings may. A `String` is always UTF-8; text that may not be is a
-`wtf8.Wtf8`, as Rust has `Wtf8` beside `String`. A surrogate pair is
-never two surrogates in WTF-8 but the rune it encodes, so joining a
-text that ends with a lead surrogate (U+D800 to U+DBFF) to one that
-starts with a trail (U+DC00 to U+DFFF) makes one 4-byte rune of the
-two, and every way a Wtf8 grows does that.
-
-Text and WTF-8 view each other with no copy: UTF-8 is WTF-8, so
-`wtf8.view(s)` is a `View` of any `?String`, and a Wtf8 or a View with
-no lone surrogate is UTF-8, so its `as_string()` is a `?String` of the
-same bytes, in O(1): a Wtf8 counts its lone surrogates and a View
-flags them. A Wtf8 keeps its bytes to itself and lets them out only
-when they are text, so every String stays UTF-8.
-
-| Name | Meaning |
-|---|---|
-| `Wtf8()`, `Wtf8.from_utf16(units: []U16) -> Wtf8` | empty, or the text of UTF-16 units, lone surrogates and all |
-| `view(s: ?String) -> View` | a View of the text `s`, which views it |
-| `is_valid(b: []U8) -> Bool` | whether `b` is well-formed WTF-8: UTF-8, but that a surrogate may stand alone, and never a lead just before a trail |
-| `w.append(v: View)`, `w.append_text(s: ?String)` | adds `v` or `s`, joining a lead at the end of `w` and a trail at the start of `v` into one rune |
-| `w.append_code_point(c: Int)` | adds `c`: a surrogate as its three bytes (joined to a lead before it), any other value not a rune as U+FFFD |
-| `w.append_unit(u: Int)` | adds one UTF-16 unit, as `append_code_point`; a value past 0xFFFF is U+FFFD |
-| `w.reserve(n: Int)`, `w.clear()` | room for `n` more bytes; empties it |
-| `w.view() -> View`, `w.slice(a: Int, b: Int) -> View` | a View of the whole, or of the bytes from `a` to `b`, which must not fall inside a code point (it panics, "slice of WTF-8 text at byte N, inside a code point") |
-| `v.to_wtf8() -> Wtf8` | a Wtf8 of a copy of a View's bytes |
-| `x.len() -> Int` | its bytes |
-| `x.as_string() -> ?String?` | its text, no copy, or `none` when it holds a lone surrogate |
-| `x.to_string() -> String?`, `x.to_string_lossy() -> String` | a copy of its text, or `none`; or of its text with each lone surrogate U+FFFD |
-| `x.to_bytes() -> List[U8]` | a copy of its bytes |
-| `x.to_utf16() -> List[U16]`, `x.unit_count() -> Int` | its UTF-16 units, a lone surrogate one; how many |
-| `x.code_points() -> CodePoints`, `x.code_point_at(i: Int) -> utf8.Decoded` | each code point, a lone surrogate's its own; the one at byte `i` and its length in bytes |
-
-`x` is a `Wtf8` or a `View`. Both are `Eq`, `Ord`, and `Hash` by their
-bytes, and a Wtf8 and a View of the same bytes hash alike, so a
-`Map[wtf8.View, T]` is found by a View of a slice of other text with no
-copy. Both print their text with each lone surrogate escaped,
-`\u{d800}`.
-
-```rig
-use std.wtf8
-
-sub main()
-  w = wtf8.Wtf8()
-  !w.append_text("a")
-  !w.append_code_point(0xD83D)
-  print(w, w.len(), w.as_string() == none, w.to_string_lossy())
-  !w.append_unit(0xDE00)
-  print(w, w.len(), w.as_string() ?? "none", w.unit_count())
-  s = String("héllo")
-  v = wtf8.view(?s)
-  print(v.slice(1, 3), v.as_string() ?? "none", v == w.view())
-```
-
-```output
-a\u{d83d} 4 true a�
-a😀 5 a😀 3
-é héllo false
-```
-
-A Wtf8 cannot hold a lead and the trail after it apart; a program that
-must needs its own form. docs/design/wtf8.md is the design, and says
-when not to use it; `test/rig/std-wtf8.rig.test` holds the spec's cases.
 
 ## std.unicode
 

@@ -551,17 +551,15 @@ It does not see, and the contract holds there all the same:
   text as a failure (`!`, `?`, or an error returned) or a panic does;
 - what a block adds to text that was already not UTF-8.
 
-Text that is not UTF-8 and leaves
-anyway breaks the contract, never memory safety: `runes()` reads each
-bad byte as U+FFFD, `chars()` as a char of its own, and a slice whose
-end falls on a byte that continues a rune panics, except at an end the
-compiler proved a rune boundary, which a release build does not test
-(a debug build panics there, saying the text holds bytes made in
-`raw`). Every slice still checks its bounds. Text that is not UTF-8 by
-design, JavaScript's with its lone surrogates, is `std.wtf8`'s `Wtf8`
-([STD](docs/STD.md#stdwtf8)), and bytes are a `[]U8` or a `List[U8]`.
-The standard library's I/O gives text as it reads it, unchecked, until
-0.8.
+Text that is not UTF-8 and leaves anyway breaks the contract, never
+memory safety: `runes()` reads each bad byte as U+FFFD, `chars()` as a
+char of its own, and a slice whose end falls on a byte that continues a
+rune panics, except at an end the compiler proved a rune boundary, which
+a release build does not test (a debug build panics there, saying the
+text holds bytes made in `raw`). Every slice still checks its bounds.
+Text that is not UTF-8 stays in a `List[U8]` or a `[]U8`, or inside
+`raw`. The standard library's I/O gives text as it reads it, unchecked,
+until 0.8.
 
 Text is measured in four units, each with one name: a **byte**, what
 `s.len` counts; a **rune**, one code point; a **unit**, one UTF-16 code

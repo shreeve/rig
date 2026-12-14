@@ -5248,5 +5248,3 @@ test/reject/std/hash_ensure_keeps_a_view.rig main
 test/reject/std/hash_ensure_with_no_map.rig main
 test/reject/std/hash_get_keeps_a_view.rig main
 test/reject/std/hash_retain_no_map.rig main
-test/reject/std/wtf8_as_string_views.rig main
-test/reject/std/wtf8_view_views.rig main

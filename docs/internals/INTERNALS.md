@@ -15,7 +15,8 @@ Contents: [Pipeline](#pipeline), [Source map](#source-map), [Front end](#front-e
 [Modules](#modules), [Sema](#sema) ([the facts table](#the-facts-table),
 [proven checks](#proven-checks), [APIs](#apis-and-api-objects),
 [vectors](#vectors)),
-[Ownership](#ownership), [Emit](#emit), [The runtime](#the-runtime)
+[Ownership](#ownership), [Emit](#emit)
+([text leaving `raw`](#text-leaving-raw)), [The runtime](#the-runtime)
 ([tasks](#tasks), [the program's stack](#the-programs-stack)),
 [How `matches` is built](#how-matches-is-built),
 [Where Rig meets Zig 0.17](#where-rig-meets-zig-017),
@@ -6179,6 +6180,38 @@ that is a recorded fact.
 - **Tests.** `test "name"` becomes `fn __rig_test_<n>(__out: rig.ErrSlot) anyerror!void`,
   listed in the module's `pub const __rig_tests` table, which only
   `rig test` references.
+
+### Text leaving `raw`
+
+A debug build checks the text the outermost `raw` block of a function
+lets out ([SPEC, Strings](../../SPEC.md#strings) lists what it sees and
+what it does not). `openRaw` opens a Zig block around the body, whose
+`defer` calls `rig.rawTextAt` for each place `rawPlaces` found when the
+`rig.RawExit` state says the body ended or a jump left it (`leaveRaw`);
+a value that leaves goes through `rig.rawText`. `rig.raw_text_checked`
+is false in a release build, so none of it is left there.
+
+One rule decides what is checked: the check must never reject, crash,
+or change a program whose text is UTF-8 as it leaves. A miss is
+acceptable, since the contract is the writer's, as `unsafe`'s is, and
+Rig stays memory-safe when it is broken. So:
+
+- **Only named places are read again**, a local or a field path of one,
+  and only where the block neither moves, drops, nor hands out a write
+  view of it (`rawKeeps`). An index is never evaluated twice: after
+  `!xs[i].push(b)` and `i += 1`, `xs[i]` is another element, or none.
+- **Views are not read again.** A `?String` assigned in the block may
+  view a String the block drops before it ends.
+- **A failure checks nothing** (`rawFails`). It may stop the block with
+  half a rune written, in text its handler throws away. A `return`,
+  `break`, or `continue` checks only what the caller keeps, text reached
+  through a `!T` parameter: a local may be dropped with its block
+  unfinished.
+- **A block that only appends is checked from the end it found**, so a
+  byte at a time costs one read of each byte, not one of the whole
+  String for each block (400,000 one-byte blocks made 80 billion reads).
+- **Text that was already not UTF-8 is not the block's fault**, and the
+  block that made it so was told, if it could be seen.
 
 ### Errors that carry fields
 

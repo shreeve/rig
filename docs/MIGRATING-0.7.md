@@ -328,16 +328,16 @@ leave a `str` UTF-8, and a debug build checks what it can see of it
 ([SPEC, Strings](../SPEC.md#strings) lists what it does not), panicking
 "text leaving `raw` is not UTF-8 (byte N)" after the block's
 `file.rig:line:column`; a release build does not check. Text that is
-not UTF-8 by design, JavaScript's with lone surrogates, is
-`std.wtf8`'s `Wtf8`; a byte search for a rune's first byte is
-`text.find_any` of the rune itself (`find_any["\n\u{2028}"]`, not
-`"\n\xe2"`), a byte test at an offset is `s.starts_with(p, at: i)`,
-and binary records go in a `List[U8]`, grown with `resize` and written
-with `write[T, e](at, v)`, or appended to with `push[T, e](v)`. A
-continuation byte, `0x80` to `0xbf`, alone in `find_any`'s set, as `raw`
-can write one, now never matches. Text that is not UTF-8 and leaves anyway breaks the contract,
-never memory safety. Outside `raw`, every operation on such text stays
-memory-safe: `runes()` reads each bad byte as U+FFFD,
+not UTF-8 stays in a `List[U8]` or a `[]U8`, or inside `raw`; a byte
+search for a rune's first byte is `text.find_any` of the rune itself
+(`find_any["\n\u{2028}"]`, not `"\n\xe2"`), a byte test at an offset is
+`s.starts_with(p, at: i)`, and binary records go in a `List[U8]`, grown
+with `resize` and written with `write[T, e](at, v)`, or appended to with
+`push[T, e](v)`. A continuation byte, `0x80` to `0xbf`, alone in
+`find_any`'s set, as `raw` can write one, now never matches. Text that
+is not UTF-8 and leaves anyway breaks the contract, never memory safety.
+Outside `raw`, every operation on such text stays memory-safe: `runes()`
+reads each bad byte as U+FFFD,
 `chars()` as a char of its own, and a slice whose end falls on a byte
 that continues a rune panics, as in UTF-8 text, except at an end the
 compiler proved a rune boundary, which a release build does not test
