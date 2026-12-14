@@ -24,6 +24,7 @@ const GenericCheck = @import("generics.zig");
 const CallCheck = @import("calls.zig");
 const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
+const NeverCheck = @import("never.zig");
 const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const ViewCheck = @import("views.zig");
@@ -81,7 +82,7 @@ pub fn checkStmt(self: *Checker, stmt: Sexp) Error!void {
         },
         .@"break" => try FlowCheck.checkBreak(self, stmt),
         .@"continue" => _ = try FlowCheck.resolveJump(self, stmt),
-        .panic => _ = try StdFormCheck.checkPanic(self, stmt),
+        .panic => _ = try NeverCheck.checkPanic(self, stmt),
         .pass, .rarely => {},
         .@"defer", .@"errdefer" => {
             if (head == .@"errdefer") try checkErrdeferCanRun(self, stmt);

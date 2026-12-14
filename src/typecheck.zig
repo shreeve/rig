@@ -64,6 +64,7 @@ const CallCheck = @import("check/calls.zig");
 const ClosureCheck = @import("check/closures.zig");
 const ExprCheck = @import("check/expr.zig");
 const FlowCheck = @import("check/flow.zig");
+const NeverCheck = @import("check/never.zig");
 const PatternCheck = @import("check/patterns.zig");
 const StdFormCheck = @import("check/stdforms.zig");
 const StmtCheck = @import("check/stmt.zig");
@@ -93,7 +94,7 @@ pub fn checkModule(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) Error!vo
         .tree = tree,
     };
     defer c.deinit();
-    try StdFormCheck.placePanics(&c, tree, .value);
+    try NeverCheck.placePanics(&c, tree, .value);
     for (ctx.const_order.items) |*decl| try c.checkRewritten(decl, Checker.checkDecl, .{});
     // A compile-time function was checked before the constants that call
     // it (`resolve.ensureCtFun`, `checkCtFun`).
@@ -114,7 +115,7 @@ pub fn checkCtFun(ctx: *SemContext, decl: Sexp) Error!void {
         .in_ct_fun = true,
     };
     defer c.deinit();
-    try StdFormCheck.placePanics(&c, decl, .value);
+    try NeverCheck.placePanics(&c, decl, .value);
     try c.checkRewritten(&decl, Checker.checkDecl, .{});
     try ViewCheck.checkViewBases(&c, decl, decl, false, true);
 }
@@ -475,7 +476,7 @@ pub const Checker = struct {
     jump_targets: std.AutoHashMapUnmanaged(parser.NodeId, Sexp) = .empty,
     /// Where each `panic` of a body stands (`placePanics`); one absent
     /// stands where a value is needed.
-    panic_places: std.AutoHashMapUnmanaged(parser.NodeId, PanicPlace) = .empty,
+    panic_places: std.AutoHashMapUnmanaged(parser.NodeId, NeverCheck.PanicPlace) = .empty,
     /// The types inference found for arguments (`argType`).
     arg_types: std.AutoHashMapUnmanaged(parser.NodeId, TypeId) = .empty,
     /// The arguments `arg_types` holds, in the order it took them while a
@@ -3037,16 +3038,6 @@ pub const Checker = struct {
     /// How a value is hidden from the rules that wait for a task
     /// (`hidesNoTask`).
     pub const Hidden = enum { erased, isolated, captured };
-
-    /// Where a `panic` stands (`placePanics`).
-    pub const PanicPlace = enum {
-        /// A statement, or a branch's value: allowed.
-        statement,
-        /// Where a value is needed.
-        value,
-        /// In a `defer` or `errdefer`.
-        deferred,
-    };
 
     // ---- templates -------------------------------------------------------------
 
