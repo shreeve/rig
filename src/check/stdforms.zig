@@ -4027,7 +4027,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
 
 /// The type of a chain's source `src`, checked only to learn it: a slice
 /// written with no `?` is read where it stands.
-fn synthSource(self: *Checker, src: Sexp) Error!TypeId {
+pub fn synthSource(self: *Checker, src: Sexp) Error!TypeId {
     const saved = self.expect.view_used;
     defer self.expect.view_used = saved;
     self.expect.view_used = src;

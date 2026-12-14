@@ -491,6 +491,15 @@ fail "a `match` that gives its slice keeps it written `?`", "2:11: this `match` 
       v => v
   print(r, f(!s))
 
+fail "what a chain's `zip` gives is kept with both sources written `?`", "6:13: `?xs.zip(ys).map(|x, y| y).collect()` keeps a view of `ys` while `r` lives; write `?xs.zip(?ys).map(|x, y| y).collect()`", errors: 1
+  xs = List([1, 2])
+  ys: List[String] = List()
+  !ys.push(String("a"))
+  n = xs.zip(ys).map(|x, y| x + y.len).sum()
+  q = ?xs.zip(?ys).map(|x, y| y).collect()
+  r = ?xs.zip(ys).map(|x, y| y).collect()
+  print(n, q.len, r.len)
+
 fail "a chain's `reduce` that may give an item keeps its source written `?`", "5:5: `a.filter(|s| s.len > 0).reduce(e0(), |acc, s| s)` keeps a view of `a` while `r` lives; write `?a.filter(|s| s.len > 0).reduce(e0(), |acc, s| s)`", errors: 1
   fun e0() -> ?String
     ""

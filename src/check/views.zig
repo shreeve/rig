@@ -2538,7 +2538,14 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
     if (self.chain_views.count() > 0 and e.isKind(.call)) if (self.chain_views.get(CompatCheck.nodeId(e))) |source| {
         const root = source.root;
         if (self.ctx.kept_reported.contains(CompatCheck.nodeId(e))) return;
-        if (!try implicitSelfOf(self, root, source.ty) and !implicitArgument(self, root)) {
+        const second = source.others[0];
+        const viewed = if (try implicitSelfOf(self, root, source.ty) or implicitArgument(self, root))
+            root
+        else if (second != .nil and try implicitSelfOf(self, second, try StdFormCheck.synthSource(self, second)))
+            second
+        else
+            .nil;
+        if (viewed == .nil) {
             // A source that is a call was only tried so far (`chainSource`):
             // checked here, it records what its result views.
             const mark = self.ctx.diagnostics.items.len;
@@ -2552,7 +2559,7 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
         if (self.ctx.quiet != 0) return;
         try self.ctx.putIn(.check, .kept_reported, CompatCheck.nodeId(e), {});
         dropChain(self, e);
-        return reportKept(self, e, root, kept);
+        return reportKept(self, e, viewed, kept);
     };
     const ty = self.ctx.typeOf(e) orelse return;
     if (self.isPoison(ty) or !sema.mayHoldView(self.ctx, ty)) return;
