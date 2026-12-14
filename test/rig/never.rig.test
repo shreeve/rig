@@ -65,13 +65,14 @@ bomb "a call ends a function that gives a value", "no"
 
   print(f(0))
 
-test "os.exit ends a function that gives a value", "", exit: 3, release: true
+test "os.exit ends a function that gives a value", "2", exit: 3, release: true
   use std.os
 
   fun f(n: Int) -> Int
     return n if n > 0
     os.exit(3)
 
+  print(f(2))
   print(f(0))
 
 test "os.exit on the branches", "4", exit: 6
@@ -536,7 +537,7 @@ fail "code after a call", "6:3: unreachable code: this statement follows `os.exi
 
   f()
 
-test "code after branches that all end in a call is never run", "", exit: 1
+test "code after branches that all end in a call is never run", "start", exit: 1
   # As after branches that all `panic`: only code right after the call is
   # an error.
   use std.os
@@ -548,6 +549,7 @@ test "code after branches that all end in a call is never run", "", exit: 1
       os.exit(2)
     0
 
+  print("start")
   print(f(true))
 
 fail "a call where a value is needed", "5:7: `fail` never returns, so it gives no value here; write `fail(\"a\")` as a statement, or as a branch's value", "6:9: `fail` never returns, so it gives no value here; write `fail(\"b\")` as a statement, or as a branch's value", "7:7: `fail` never returns, so it gives no value here", errors: 3
@@ -576,7 +578,7 @@ fail "a call as an operand of and, or, and not", "gives no value here", "gives n
   b = not os.exit(2)
   print(a, b)
 
-fail "a call in deferred code", "3:7: `os.exit` cannot stand in deferred code, which runs as its scope ends; check before the scope ends instead", "5:5: `os.exit` cannot stand in deferred code", errors: 2
+fail "a call in deferred code", "3:7: `os.exit` cannot stand in deferred code, which runs as its scope ends; check before the scope ends instead", "5:3: `os.exit` cannot stand in deferred code", errors: 2
   use std.os
 
   defer os.exit(3)
@@ -586,7 +588,7 @@ fail "a call in deferred code", "3:7: `os.exit` cannot stand in deferred code, w
 
 # ---- Where `Never` may be written -------------------------------------------
 
-fail "Never is not a value's type", "1:4: `Never` stands only as a function's whole result, `-> Never`: no value has that type", "4:12: `Never` stands only as a function's whole result", "9:20: `Never` stands only", "12:18: `Never` stands only", errors: 5
+fail "Never is not a value's type", "1:4: `Never` stands only as a function's whole result, `-> Never`: no value has that type", "4:12: `Never` stands only as a function's whole result", "9:18: `Never` stands only", "12:18: `Never` stands only", errors: 4
   a: Never = 1
 
   obj A
@@ -633,7 +635,7 @@ fail "the name Never is taken", "`Never` is a reserved built-in nominal name and
 
   print(1)
 
-fail "an API asks for no method that never returns", "`Never`", errors: 1
+fail "an API asks for no method that never returns", "so an API asks for a `sub`: write `sub stop(...)`", errors: 1
   api Stop
     fun stop(?@) -> Never
 
