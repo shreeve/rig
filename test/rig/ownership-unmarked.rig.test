@@ -651,3 +651,106 @@ fail "a kept view inside a nested fallback holds its owner", "11:3: cannot chang
     r = head(?e) ?? (head(?s) ?? fail(s))
     !s.clear()
     print(r)
+
+# ---- A view of one operand, beside another that writes what it views ---------
+
+fail "a place another name writes later in the call is not viewed bare", "16:8: cannot use `s` while a write view of it is still in use", "18:9: cannot use `s` while a write view of it is still in use", "20:14: cannot use `s` while a write view of it is still in use", "22:11: cannot use `s` while a write view of it is still in use", "25:13: cannot use `s` while a write view of it is still in use", "28:10: cannot use `l` while a write view of it is still in use", "30:10: cannot use `s` while a write view of it is still in use", "32:9: cannot use `s` while a write view of it is still in use", "34:8: cannot use `s` while a write view of it is still in use", errors: 9, whole: true
+  fun grow(s: !String) -> Int
+    for _ in 0..100
+      !s.append("grow grow")
+    1
+
+  fun more(l: !List[Int]) -> Int
+    !l.push(1)
+    1
+
+  sub show(t: ?String, n: Int)
+    print(t, n)
+
+  sub main()
+    s = String("hello")
+    w = !s
+    show(s, grow(!w))
+    w2 = !s
+    print(s[1..], grow(!w2))
+    w3 = !s
+    x = String(s[1..], grow(!w3))
+    w4 = !s
+    print(`{s[1..]} {grow(!w4)}`)
+    w5 = !s
+    !x.append("", "")
+    !x.append(s[1..], grow(!w5))
+    l = List([1, 2, 3])
+    w6 = !l
+    print((l[1..]).contains(more(!w6)))
+    w7 = !s
+    print((s[1..]).starts_with("a" if grow(!w7) > 5 else "b"))
+    f = |!s| grow(!s)
+    print(s[1..], f())
+    g = |!s| grow(!s)
+    show(s, g())
+    print(x)
+
+fail "a write view held where its view is passed and written in one call", "11:8: cannot use `s` while a write view of it is still in use", errors: 1, whole: true
+  fun grow(s: !String) -> Int
+    for _ in 0..100
+      !s.append("grow grow")
+    1
+
+  sub show(t: ?String, n: Int)
+    print(t, n)
+
+  sub go(s: !String)
+    w = !s
+    show(s, grow(!w))
+
+  sub main()
+    s = String("hello")
+    go(!s)
+
+fail "a match or an `as` that gives a value does not view what its arm writes by another name", "22:13: cannot use `e` while a write view of it is still in use", "25:10: cannot use `o` while a write view of it is still in use", "30:9: cannot use `e` while a write view of it is still in use", errors: 3, whole: true
+  enum E
+    a(s: String)
+    b
+
+  fun set(e: !E) -> Int
+    e = E.b
+    1
+
+  fun drop_it(o: !String?) -> Int
+    o = none
+    1
+
+  fun len(s: ?String, n: Int) -> Int
+    print(s)
+    n
+
+  sub main()
+    e = E.a(s: String("hello"))
+    o: String? = String("hello")
+    w = !e
+    v = !o
+    n = match e
+      .a(s) => len(s, set(!w))
+      .b => 0
+    k = if o as s
+      len(s, drop_it(!v))
+    else
+      0
+    u = !e
+    print(e matches .a(s) and len(s, set(!u)) > 0)
+    print(n, k)
+
+fail "a write view passed on while a view through it goes on", "12:8: cannot change `o` while a read view of it is still in use", errors: 1, whole: true
+  sub fo(o: (!String)?, r: ?String)
+    if <o as w
+      for _ in 0..100
+        !w.append("grow grow grow")
+    print(r)
+
+  sub main()
+    t = String("hello")
+    o: (!String)? = !t
+    if o as q
+      r = ?q[..]
+      fo(o, r)

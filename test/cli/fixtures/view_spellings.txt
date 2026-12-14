@@ -623,3 +623,75 @@ sub main()
     print("yes")
   else
     fail(¿s)
+=== an argument another name writes later ! 11: cannot use `s` while a write view of it is still in use
+fun grow(s: !String) -> Int
+  !s.append(" grow grow grow")
+  1
+
+sub show(t: ?String, n: Int)
+  print(t, n)
+
+sub main()
+  s = String("hello")
+  w = !s
+  show(¿s, grow(!w))
+=== a slice in a template another name writes later ! 11: cannot use `s` while a write view of it is still in use
+fun grow(s: !String) -> Int
+  !s.append(" grow grow grow")
+  1
+
+sub show(t: ?String, n: Int)
+  print(t, n)
+
+sub main()
+  s = String("hello")
+  w = !s
+  print(`{¿s[1..]} {grow(!w)}`)
+=== a String split by what a call that writes it gives ! 11: cannot use `s` while a write view of it is still in use
+fun grow(s: !String) -> Int
+  !s.append(" grow grow grow")
+  1
+
+sub show(t: ?String, n: Int)
+  print(t, n)
+
+sub main()
+  s = String("a b")
+  w = !s
+  for x in (¿s).split("a" if grow(!w) > 1 else "b")
+    print(x)
+=== a slice whose method is given what a write of it gives ! 15: cannot use `l` while a write view of it is still in use
+fun grow(s: !String) -> Int
+  !s.append(" grow grow grow")
+  1
+
+sub show(t: ?String, n: Int)
+  print(t, n)
+
+fun more(l: !List[Int]) -> Int
+  !l.push(1)
+  1
+
+sub main()
+  l = List([1, 2])
+  w = !l
+  print((¿l[1..]).contains(more(!w)))
+=== a match that gives a value, its subject written by an arm ! 15: cannot use `e` while a write view of it is still in use
+enum E
+  a(s: String)
+  b
+
+fun set(e: !E) -> Int
+  e = E.b
+  1
+
+fun len(s: ?String, n: Int) -> Int
+  s.len + n
+
+sub main()
+  e = E.a(s: String("hello"))
+  w = !e
+  n = match¿e
+    .a(s) => len(s, set(!w))
+    .b => 0
+  print(n)

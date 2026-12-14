@@ -354,13 +354,8 @@ pub fn walkTailStmt(self: *Checker, e: lowered.Expr, t: ?Tail) Error!Value {
 /// LIR operation's.
 pub fn walkE(self: *Checker, ex: lowered.Expr) Error!Value {
     const sexp = ex.node;
-    // The checks of an expression are where it runs, after its
-    // operands; the walk goes on from there, or from the point of the
-    // operation it is an operand of.
-    const saved_point = self.point;
-    if (ex.id) |id| live.atExpr(self, id);
-    const own = self.point;
-    defer self.point = if (saved_point.kind == .expr) saved_point else own;
+    const back = live.enter(self, ex);
+    defer self.point = back;
     // An API object of a read view of plain data, or of a type
     // parameter's value, views a copy, a local of the erasing block
     // (`sema.Erasure.copy`): its loan is on that copy, which keeps
@@ -1566,6 +1561,8 @@ fn expectViewsWalked(self: *Checker, e: Sexp) void {
 /// the view `?e` would be: of its elements (`?a[..]`, `?t[..]`) when
 /// the view's first row is theirs, of the value otherwise.
 pub fn walkImplicitView(self: *Checker, e: lowered.Expr, view: sema.View) Error!Value {
+    const back = live.enter(self, e);
+    defer self.point = back;
     if (self_check) if (sema.decisionKeyOf(e.node)) |k| try self.views_walked.put(self.gpa, k, {});
     const saved = self.viewing;
     defer self.viewing = saved;
@@ -1579,6 +1576,8 @@ pub fn walkImplicitView(self: *Checker, e: lowered.Expr, view: sema.View) Error!
 }
 
 pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
+    const back = live.enter(self, ie);
+    defer self.point = back;
     const inner = ie.node;
     const saved = self.viewing;
     defer self.viewing = saved;
