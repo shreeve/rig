@@ -633,8 +633,10 @@ pub const Checker = struct {
     /// its type, and, where it gives one of its parts
     /// (`sema.yieldsThroughParts`), whether a leaf of it
     /// (`sema.yieldedLeaves`) is text and whether one is bytes. An
-    /// `$embed` is neither: it goes beside either.
-    pub const ArgFound = struct { ty: TypeId, text: bool = false, bytes: bool = false };
+    /// `$embed` is neither: it goes beside either. `text_first` where it
+    /// is text by a `??` or `catch` whose left side is text
+    /// (`CallCheck.givesTextFirst`).
+    pub const ArgFound = struct { ty: TypeId, text: bool = false, bytes: bool = false, text_first: bool = false };
 
     /// What the node being checked stands in, which its context sets for
     /// the check below it and puts back after: one value, saved and put

@@ -4056,9 +4056,20 @@ fn synthLeaves(self: *Checker, e: Sexp) Error!Checker.ArgFound {
             const ty = ViewCheck.liftTarget(self, self.ctx.typeOf(leaf) orelse continue);
             if (ViewCheck.isText(self, ty)) found.text = true else if (ViewCheck.listsBytes(self, ty)) found.bytes = true;
         }
+        found.text_first = ViewCheck.isText(self, found.ty) and givesTextFirst(self, e);
     }
     _ = try FlowCheck.endQuiet(self, m);
     return found;
+}
+
+/// Whether a value `e` may be (`sema.valueParts`), at any depth, is
+/// given by a `??` or `catch` whose left side is text, which makes it
+/// text whatever its fallback is.
+fn givesTextFirst(self: *Checker, e: Sexp) bool {
+    if (e.isKind(.@"??") or e.isKind(.@"catch")) if (self.ctx.typeOf(e)) |ty| if (ViewCheck.isText(self, ty)) return true;
+    var parts = sema.valueParts(e);
+    while (parts.next()) |p| if (p.node != .nil and givesTextFirst(self, p.node)) return true;
+    return false;
 }
 
 /// The literal or `none` a generic call binds like as an argument

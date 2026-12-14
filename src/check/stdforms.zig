@@ -2488,7 +2488,7 @@ fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!Typ
     const found = try CallCheck.argFound(self, arg);
     // `a ?? b` and `a catch b` are of the type of `a`: where that is text,
     // bytes in `b` are the mistake, and the argument is no second one.
-    const text = template or ViewCheck.isText(self, found.ty) or (found.text and !found.bytes);
+    const text = template or found.text_first or (!found.bytes and (found.text or ViewCheck.isText(self, found.ty)));
     // An `$embed(path)` passed here is the file's bytes, not text, beside
     // text or beside bytes (`ViewCheck.embeddedBytes`).
     for (leaves.items) |leaf| if (ViewCheck.isEmbedCall(self, leaf)) try self.ctx.recordEmbedBytes(leaf);
