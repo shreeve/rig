@@ -8361,7 +8361,12 @@ pub const Emitter = struct {
             const cond = self.provenIf(sexp);
             const checked = cond != null or proven != null;
             try self.w.print("{s}(", .{if (in_place) (if (checked) rt(.elemPtrProven) else rt(.elemPtr)) else if (checked) rt(.atProven) else rt(.at)});
-            try self.emitIndexBase(base, base_ty, .bare);
+            // A String's byte is read from its bytes where they are.
+            if (if (base_ty) |t| self.stringReach(t) else null) |reach| {
+                self.place_chain = false;
+                try self.emitBaseExpr(base);
+                try self.w.print("{s}.bytes()", .{reach});
+            } else try self.emitIndexBase(base, base_ty, .bare);
             try self.w.writeAll(", ");
             self.place_chain = false;
             try self.emitBare(index);

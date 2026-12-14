@@ -7,10 +7,9 @@ states the ownership model in full; [SYNTAX](SYNTAX.md) and
 **The forms first guesses miss most.** Writers new to Rig guess these
 wrong more than anything else:
 
-- A view of an owner is marked, a view of a view is not: `for line in
-  ?text.lines()` walks an owned `String`, and `for line in text.lines()`
-  a `?String` parameter. An owned `String` is indexed through a view,
-  `t = ?s`, then `t[i]`, a byte.
+- Write `?` to keep a view, and leave it out to use one: `for line in
+  text.lines()` and `size(v)` use one, `r = ?v` and `r = head(?v)` keep
+  one. `s[i]` is a byte of a `String`, copied out.
 - A bare owner becomes a read view where the parameter reads:
   `widest(report)`. Where the parameter owns, write `<x` to move or `+x`
   to clone.
@@ -39,8 +38,7 @@ sub main()
     print(i, line)
   at = report.index_of("c")
   new at = at ?? return
-  t = ?report
-  print(widest(report), at, t[at])
+  print(widest(report), at, report[at])
 ```
 
 ```output

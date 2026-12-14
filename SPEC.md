@@ -12307,6 +12307,7 @@ String. A `?String` is the view of text; a String is where text is built.
 | `!t.truncate(n)` | keep the first `n` bytes; panics unless `0 <= n <= t.len` and byte `n` starts a char |
 | `!t.clear()` | empty it |
 | `t.len` | its length in bytes, read-only |
+| `t[i]` | byte `i`, a `U8` copied out, bounds-checked, through a `!String`, a box, or a handle too; a byte is never assigned (`t[0] = 65`, `!t[0]`), so that `t` stays UTF-8 |
 | `?t[a..b]`, `?t[a..]`, `?t[..]` | a `?String` viewing its bytes from `a` up to `b`, bounds-checked like any slice ([§2](#slices)) |
 | `?t`, with or without a `?String` or `(?String)?` expected | `?t[..]`; a bare `t` argument too ([§7](#views)) |
 | a view `p: ?String` (a name, or a call's result) | a `?String`: `p[a..b]` is a view of its bytes, with no further `?` |

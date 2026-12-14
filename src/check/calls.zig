@@ -1582,6 +1582,12 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
         try StdFormCheck.checkLaneIndex(self, index, sema.unwrapViews(self.ctx, obj_ty));
         return v.elem;
     }
+    // A byte of a String is copied out of it, through the views, boxes,
+    // and handles it is reached by.
+    if (ownedText(self, obj_ty)) {
+        _ = try ViewCheck.reachThrough(self, object, obj_ty, sema.unwrapViews(self.ctx, obj_ty));
+        return ViewCheck.byteType(self);
+    }
     const peeled = sema.unwrapReadAccess(self.ctx, obj_ty);
     switch (self.ctx.types.get(peeled)) {
         .array => |a| {
@@ -1619,10 +1625,16 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
     return rejectIndexed(self, e, obj_ty, idx_ty);
 }
 
+/// Whether a value of type `obj_ty` is a String, or reaches one through
+/// views, boxes, and handles.
+pub fn ownedText(self: *Checker, obj_ty: TypeId) bool {
+    return CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, obj_ty)) == self.t().string_id;
+}
+
 /// Whether an integer indexes a value of type `obj_ty`: a vector, an
-/// array, a slice, a `?String` or `Static`, a List, or a Cell's List.
+/// array, a slice, text, a List, or a Cell's List.
 pub fn integerIndexed(self: *Checker, obj_ty: TypeId) bool {
-    if (sema.simdOf(self.ctx, obj_ty) != null) return true;
+    if (sema.simdOf(self.ctx, obj_ty) != null or ownedText(self, obj_ty)) return true;
     const peeled = sema.unwrapReadAccess(self.ctx, obj_ty);
     return switch (self.ctx.types.get(peeled)) {
         .array, .slice, .string_view, .static => true,
@@ -1636,10 +1648,6 @@ pub fn integerIndexed(self: *Checker, obj_ty: TypeId) bool {
 /// of doing what the program wrote (`hashFix`).
 pub fn rejectIndexed(self: *Checker, e: Sexp, obj_ty: TypeId, idx_ty: TypeId) Error!TypeId {
     const object = ir.get(e, .object);
-    if (sema.unwrapViews(self.ctx, obj_ty) == self.t().string_id) {
-        try self.errAt(object, "cannot index a value of type `{s}`; index its `?String` view: `(?{s}[..])[i]`", .{ try self.tyName(obj_ty), try ViewCheck.plainText(self, CompatCheck.stripSigil(object)) });
-        return self.t().invalid_id;
-    }
     if (try hashFix(self, e, obj_ty, idx_ty)) return self.t().invalid_id;
     try self.errAt(object, "cannot index a value of type `{s}`", .{try self.tyName(obj_ty)});
     return self.t().invalid_id;

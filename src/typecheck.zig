@@ -2654,6 +2654,8 @@ pub const Checker = struct {
         shared,
         slice,
         string,
+        /// A byte of a String, `s[i]`.
+        byte,
         len,
         /// `e.text`, the name of a plain enum value's variant.
         text,
@@ -2669,7 +2671,7 @@ pub const Checker = struct {
         pub fn rank(b: Block) u2 {
             return switch (b) {
                 .shared => 0,
-                .slice, .string, .len, .text, .symbol_text, .read_only, .none_field => 1,
+                .slice, .string, .byte, .len, .text, .symbol_text, .read_only, .none_field => 1,
                 .read_view => 2,
             };
         }

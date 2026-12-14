@@ -2533,15 +2533,14 @@ test "text friction", '''
     print(a.id, c.id, (maybe(0) ?? N(id: 30)).id)
     print("end")
 
-fail "text hints", "8:7: cannot index a value of type `String`; index its `?String` view: `(?t[..])[i]`", "9:3: `!t` here is read, not held: `f` only reads `t`; write `f(?t)`", errors: 2
-  # A Text is indexed through its String view, and viewed as a String to
-  # read with `?t`: a written `!t` there only reads.
+fail "text hints", "8:3: `!t` here is read, not held: `f` only reads `t`; write `f(?t)`", errors: 1
+  # A String is viewed as a `?String` to read: a written `!t` there only
+  # reads.
 
   sub f(s: ?String)
     print(s)
 
   t = String("abc")
-  print(t[0])
   f(!t)
 
 fail "text is owned", "3:5: `String` is a reserved built-in nominal name and cannot be redefined"

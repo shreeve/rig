@@ -676,3 +676,68 @@ test "an array view held where a slice goes, in each position", "10 50 2"
     k: [4]U8 = [1, 2, 3, 4]
     w: [2]String = [String("a"), String("b")]
     print(first(k), spans(k), strings(w))
+
+test "a byte of a String is read by its index, however the String is reached", '''
+  97 99
+  98
+  98
+  98
+  98
+  98
+  120
+  97 3
+  true
+'''
+  obj P
+    name: String
+
+  fun mk(n: Int) -> String
+    String("x{n}")
+
+  fun second(s: !String) -> U8
+    s[1]
+
+  s = String("abc")
+  print(s[0], s[s.len - 1])
+  print(second(!s))
+  p = P(name: String("abc"))
+  print(p.name[1])
+  xs: List[String] = List()
+  !xs.push(String("abc"))
+  print(xs[0][1])
+  bx = ^String("abc")
+  print(bx[1])
+  sh = *String("abc")
+  print(sh[1])
+  print(mk(7)[0])
+  b = s[0]
+  !s.clear()
+  !s.append("new")
+  print(b, s.len)
+  print(p.name[0] == "a"[0])
+
+fail "a byte of a String is never assigned", "8:1: a byte of `s` is read, never assigned, so that `s` stays valid UTF-8", "9:1: a byte of `s` is read, never assigned, so that `s` stays valid UTF-8", "10:7: a byte of `s` is read, never assigned, so that `s` stays valid UTF-8", "11:1: a byte of `p.name` is read, never assigned, so that `p.name` stays valid UTF-8", errors: 4
+  obj P
+    name: String
+
+  s = String("abc")
+  p = P(name: String("abc"))
+  sub bump(b: !U8)
+    b += 1
+  s[0] = 1
+  s[0] += 1
+  bump(!s[0])
+  p.name[0] = 1
+
+fail "a byte viewed holds its String", "6:12: cannot change `s` while a read view of it is still in use", errors: 1
+  sub see(b: ?U8, t: !String)
+    !t.clear()
+    print(b)
+
+  s = String("abc")
+  see(s[0], !s)
+
+bomb "a byte past the end of a String", "index out of bounds"
+  s = String("abc")
+  i = s.len
+  print(s[i])

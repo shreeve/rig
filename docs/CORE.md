@@ -1522,7 +1522,9 @@ and one `fun area(s: ?Shape)` serves a `Shape`, a `^Shape`, and a
 `*Shape`. A `String` gives a `?String`, its bytes, and that is its only
 read view: `?t`, a loop or pattern binding of a `String`, and a generic
 `?T` at `T = String` are all `?String` values, and a read view of a read
-view is that read view. A `?String` is a view, so nothing makes a write
+view is that read view. `s[i]` reads byte `i` through that view and copies
+it out, so it limits nothing, and a byte is never assigned. *(built)* A
+`?String` is a view, so nothing makes a write
 view of a `?String` place: assign to it to point it at other text, or hold
 a `String`. A `Static` is read as a `?String` where the text is only read;
 it never converts where the text can be written, and nothing converts a
