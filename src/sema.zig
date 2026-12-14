@@ -18604,8 +18604,8 @@ pub fn perTargetLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
 }
 
 /// The first `$embed(...)` in `e`, or name or `module.name` of a
-/// constant or a local whose value holds one (`SymbolFlags.embeds`).
-/// Null when `e` names none.
+/// constant or a local whose value holds one (`SymbolFlags.embeds`), or
+/// a field of a constant object, which may. Null when `e` names none.
 pub fn embedLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
     switch (e) {
         .src => {
@@ -18617,6 +18617,9 @@ pub fn embedLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
             if (e.isKind(.builtin) and std.mem.eql(u8, identAt(ctx.source, ir.Builtin.name(e)) orelse "", "embed")) return e;
             if (e.isKind(.member)) {
                 if (foreignMemberOf(ctx, e)) |f| return if (f.flags.embeds) e else null;
+                // A field of a constant object may hold its default's bytes,
+                // which the constant's own value does not write.
+                if (inModuleConst(ctx, ir.Member.object(e))) return e;
                 return embedLeaf(ctx, ir.Member.object(e));
             }
             for (e.items()) |c| if (embedLeaf(ctx, c)) |leaf| return leaf;
@@ -18624,6 +18627,20 @@ pub fn embedLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
         },
         else => return null,
     }
+}
+
+/// Whether the place `e` is a module constant, this module's or
+/// another's, or a field or an element of one.
+fn inModuleConst(ctx: *const SemContext, e: Sexp) bool {
+    if (e == .src) {
+        const s = ctx.symbols.items[ctx.symbolOf(e) orelse return false];
+        return s.kind == .local and s.scope == module_scope;
+    }
+    if (e.isKind(.member)) {
+        if (foreignMemberOf(ctx, e)) |f| return f.kind == .local and f.scope == module_scope;
+        return inModuleConst(ctx, ir.Member.object(e));
+    }
+    return e.isKind(.index) and inModuleConst(ctx, ir.Index.object(e));
 }
 
 /// Whether a value of `ty` may view an embedded file's bytes

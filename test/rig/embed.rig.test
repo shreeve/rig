@@ -111,6 +111,8 @@ test "printed, joined, and in a template, in a release build", '''
   hello hello
   <hello> hello! hello
   hello hello true
+  hello hello
+  hello hello hello hello
 ''', release: true
   # The assembler places the bytes, so Zig knows where they are as it
   # compiles but not what they hold: `print`, `String(...)`, and a
@@ -121,6 +123,12 @@ test "printed, joined, and in a template, in a release build", '''
   ALSO = GREETING
   PICKED = GREETING if FLAG else "other"
   FLAG = true
+
+  obj Page
+    body: Static = GREETING
+    n: Int
+
+  PAGE = Page(n: 1)
 
   sub main()
     print($embed("w.txt"))
@@ -133,9 +141,21 @@ test "printed, joined, and in a template, in a release build", '''
     !u.append(o)
     v: String = `{s}`
     print(u, `{lib.WORD}`, v == "hello")
+    w: Static? = GREETING
+    if w as x
+      print(x, `{x}`)
+    match GREETING
+      "no" => print("no")
+      x => print(x, PAGE.body, lib.PAGE.body, `{PAGE.body}`)
 
   file "lib.rig"
     pub WORD = $embed("w.txt")
+
+    pub obj Page
+      pub body: Static = WORD
+      pub n: Int
+
+    pub PAGE = Page(n: 1)
 
   file "w.txt", hex
     68 65 6c 6c 6f
