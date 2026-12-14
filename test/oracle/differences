@@ -268,6 +268,8 @@ test/reject/ownership/generic_value_from_a_viewed_parameter_through_a_local_into
 test/behavior/ownership/last_use_of_a_view_held_across_passes_of_a_match_on_a_branch.rig main prod-rejects ref-gap cannot change `e` while a write view of it is still in use
 test/behavior/ownership/last_use_of_a_write_view_re-pointed_while_a_closure_holds_what_it_saw.rig main prod-rejects ref-gap cannot reassign `w` while a write view of it is still in use
 test/reject/ownership/an_element_or_a_rest_of_a_List_a_made_value_holds_is_not_kept_past_the_header.rig part_of_the_rest prod-rejects ref-gap a view of the temporary `mkp()` outlives its statement: the oracle loses the header's temporary through `?r[..]` of a rest
+test/reject/ownership/a_name_for_a_String_a_match_reads_by_`?`_holds_its_owner.rig read prod-rejects ref-gap cannot reassign `p` while a read view of it is still in use: the oracle loses the place a `match ?p.name` reads, through the arm's catch-all name
+test/reject/ownership/a_name_for_a_String_a_match_reads_by_`?`_holds_its_owner.rig through_a_view prod-rejects ref-gap cannot reassign `p` while a read view of it is still in use: as `read`
 test/reject/ownership/static_slice_view_keeps_its_place.rig main prod-rejects ref-gap cannot change `l` while a read view of it is still in use
 test/reject/ownership/static_slice_view_origins.rig main prod-rejects ref-gap cannot change `a` while a read view of it is still in use
 test/reject/ownership/once_called_twice.rig twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
