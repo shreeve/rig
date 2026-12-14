@@ -755,7 +755,7 @@ fail "a write view passed on while a view through it goes on", "12:8: cannot cha
       r = ?q[..]
       fo(o, r)
 
-fail "what a chain's value views stays viewed beside a later operand", "19:42: cannot move `t` while a read view of it is still in use", "21:41: cannot move `t2` while", "23:61: cannot move `t3` while", "25:67: cannot change `t4` while", "27:65: cannot move `t5` while", "30:18: cannot move `t6` while", "33:24: cannot move `t7` while", errors: 7, whole: true
+fail "what a chain's value views stays viewed beside a later operand", "19:42: cannot move `t` while a read view of it is still in use", "21:41: cannot move `t2` while", "23:61: cannot move `t3` while", "25:67: cannot change `t4` while", "28:24: cannot move `t5` while", errors: 5, whole: true
   fun list() -> List[String]
     t: List[String] = List()
     !t.push(String("a text long enough for the heap"))
@@ -782,13 +782,28 @@ fail "what a chain's value views stays viewed beside a later operand", "19:42: c
     t4 = list()
     print(t4.filter(|x| x.len > 1).reduce(?z[..], |a, x| x), clear(!t4))
     t5 = list()
-    show(t5.reduce(z[..], |a, x| x if x.len > a.len else a), eat(<t5))
-    t6 = list()
-    r6 = ?t6.reduce(?z[..], |a, x| x if x.len > a.len else a)
-    print(r6, eat(<t6))
-    t7 = list()
-    r7 = ?t7.find(|x| x.len > 1)
-    print(r7 ?? "", eat(<t7))
+    r5 = ?t5.find(|x| x.len > 1)
+    print(r5 ?? "", eat(<t5))
+
+fail "what a List's `reduce` gives views its elements", "15:65: cannot move `t` while a read view of it is still in use", "18:18: cannot move `t2` while", errors: 2, whole: true
+  fun list() -> List[String]
+    t: List[String] = List()
+    !t.push(String("a text long enough for the heap"))
+    t
+
+  fun eat(t: List[String]) -> Int
+    t.len
+
+  sub show(t: ?String, n: Int)
+    print(t, n)
+
+  sub main()
+    z = String("zz")
+    t = list()
+    show(t.reduce(?z[..], |a, x| x if x.len > a.len else a), eat(<t))
+    t2 = list()
+    r2 = ?t2.reduce(?z[..], |a, x| x if x.len > a.len else a)
+    print(r2, eat(<t2))
 
 test "what a chain's value no longer views is free beside a later operand", "true 1\n[31] 1\naa text long enough for the heap 1", whole: true
   fun list() -> List[String]

@@ -5135,7 +5135,10 @@ test/reject/ownership/collected_views_do_not_outlive_their_source's_block.rig ma
 test/reject/ownership/collected_String_views_do_not_outlive_their_source's_block.rig main
 test/reject/ownership/a_padded_closure_in_a_block_keeps_its_scope's_end_in_the_source.rig main
 test/reject/ownership/a_bare_for_in_a_block_keeps_its_scope's_end_in_the_source.rig main
+test/reject/ownership/a_held_write_view_of_a_slice_is_read_where_it_is,_as_`?q`_is.rig add
+test/reject/ownership/a_held_write_view_of_a_slice_is_read_where_it_is,_as_`?q`_is.rig go
 test/reject/ownership/a_kept_view_inside_a_nested_fallback_holds_its_owner.rig main
+test/reject/ownership/a_loop's_made_List_of_views_outlives_the_header_temporary_they_view.rig main
 test/reject/ownership/a_match_or_an_`as`_that_gives_a_value_does_not_view_what_its_arm_writes_by_another_name.rig main
 test/reject/ownership/a_place_another_name_writes_later_in_the_call_is_not_viewed_bare.rig main
 test/reject/ownership/for_iterator_kept_view.rig by_break
@@ -5291,6 +5294,7 @@ test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig headed
 test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig walked
 test/reject/ownership/a_plain_value_viewed_bare_is_a_temporary.rig walked_coalesced
 test/reject/ownership/a_write_view_held_where_its_view_is_passed_and_written_in_one_call.rig go
+test/reject/ownership/what_a_chain's_value_views_stays_viewed_beside_a_later_operand.rig main
 doc/SPEC/d71ff7f36107 main
 doc/SPEC/f7a9361a30bc main
 doc/SPEC/4bdd63c44201 local
