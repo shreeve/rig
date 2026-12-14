@@ -502,7 +502,7 @@ buildWorkers = ->
 buildLauncher = ->
   return launcher unless launcher[0] is 'mete'
   k = buildWorkers()
-  ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '--max', '1', '-t', '30m', '--']
+  ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '-m', '8G', '--max', '1', '-t', '30m', '--']
 buildJobs = -> if launcher[0] is 'mete' and buildWorkers() > 1 then ["-j#{buildWorkers()}"] else zigJobs()
 
 # This runner's hash: what it writes changes with it.
@@ -824,12 +824,13 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # runs in a shell that writes its true code to a file, which is the code
 # returned; mete's own lines, "mete: timeout", "mete: signal 6", come back
 # as `mete`), and `memory`, a cap (`8G`) past which the kernel kills a runaway
-# task on Linux.
+# task on Linux; a unit task with none asked gets 4G (p99.9 is 0.8 GB).
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) ->
   flags = []
   if via[0] is 'mete'
     flags.push('--expect', String(mete.expect)) if mete.expect?
     flags.push('-m', mete.memory) if mete.memory?
+    flags.push('-m', '4G') unless mete.memory? or via.includes('-m')
   expect = if flags.includes('--expect') then mete.expect else null
   via = [...via.slice(0, -1), ...flags, '--'] if flags.length and via.at(-1) is '--'
   # Under a launcher the command's stderr goes to a file of its own: a
@@ -855,6 +856,7 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) 
     code = Number(readFileSync(codeFile, 'utf8').trim()) if existsSync(codeFile)
     rmSync(codeFile, { force: true })
   mete = if errFile then r.stderr.toString().split('\n').filter((l) -> /^mete: (?!waiting)/.test(l)).map((l) -> l + '\n').join('') else ''
+  mete += 'mete: out of memory (killed at the -m cap)\n' if code is 137 and mete is '' and via.includes('-m')
   { code, mete, ended, out: r.stdout.toString(), err }
 
 # How a signal ended a command, by its name and number: Bun names a
