@@ -2522,6 +2522,33 @@ not known when it is asked for. The bounds are found callees first, by a
 walk with a stack of its own (`Summaries.visit`), so a chain of calls
 as long as a program makes it does not nest the compiler's own stack.
 
+**Text ends.** A slice of text leaves out the test of an end that is a
+rune boundary (`rig.textSliceProven`). Besides the boundaries a body's
+own guards make, the pass finds, before it walks a module's bodies,
+each object type of the module with a `String` field `t` that only grows
+by whole texts and a `List[U32]` or `List[Int]` field `e` that only gets
+the text's length pushed (`proofs.EndsPair`): every element of `e` is
+then a boundary of `t`, whatever was appended since. It holds when every
+write of either field anywhere in the module, as the type checker
+records each write's path (`Facts.field_writes`, from
+`Checker.requireAccess`), is `!x.t.append(s)` of text `s`,
+`!x.t.reserve(n)`, `x.t = String(x.t)`, `!x.e.push(U32(x.t.len))`
+(`x.t.len` for a `List[Int]`), `!x.e.reserve(n)`, `!x.e.clear()`,
+`x.e = +x.e`, or `x.e = List()`, of one binding `x`; no call names
+either field by keyword; `e`'s default is `List()`; and neither field is
+`pub` to write, so no other module writes them or makes a value with
+them given. A write whose object's type is not known spoils every field
+of its name. In a body, `i = Int(x.e[k])` (or `x.e[k]`, or a value `if`
+whose arms are that or `0`) of an own binding `x` makes `i` a boundary
+of `x.t` until `i` or `x` is written, and `x.t[a..b]` leaves out the
+test of an end that is such a binding, such a read, or `0` (Trig's
+`Names.text` and `TextMap.key`, 0.7.1 item 17b). Every such proof takes
+the text to be UTF-8, which holds for text Rig code makes, but not yet
+for text made in `raw`, read by std I/O (`file.read`, `os.args`, which
+give bytes as read until 0.8), or embedded (`$embed`): a slice of such
+text at a proven end that is not a rune boundary is not caught in a
+release build, and a debug build asserts it (`rawTextPanic`).
+
 **Writes.** A binding changes only where an assignment or a `!` says so
 (Core sentences 4 and 9), and resolve and typecheck record each such
 site where they find it (`SemContext.recordWrite`, a `sema.WriteKind`):
