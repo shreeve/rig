@@ -1171,15 +1171,6 @@ pub fn constIntOf(ctx: *const SemContext, e: Sexp) ?Wide {
     };
 }
 
-/// `constIntOf` where a name of this module has no value: the same
-/// before and after `e` is checked, which is when a name in it is known.
-pub fn writtenInt(ctx: *const SemContext, e: Sexp) ?Wide {
-    return switch (constIntBy(ctx, e, CheckedNames{ .ctx = ctx, .named = false })) {
-        .value => |v| v,
-        else => null,
-    };
-}
-
 /// What `fold` knows of checked code, from the facts the checker
 /// recorded: the symbol a name is, a constant binding's value (known once
 /// its declaration is checked) and an imported constant's (`lib.N`), and
@@ -1192,9 +1183,6 @@ pub fn writtenInt(ctx: *const SemContext, e: Sexp) ?Wide {
 /// any other value is not.
 pub const CheckedNames = struct {
     ctx: *const SemContext,
-    /// Whether a name of this module has a value. Off for what must not
-    /// change once a name has been checked (`writtenInt`).
-    named: bool = true,
     partial: bool = false,
     tparams: []const Sexp = &.{},
     values: []const CtVal = &.{},
@@ -1204,7 +1192,6 @@ pub const CheckedNames = struct {
     }
 
     pub fn name(self: CheckedNames, e: Sexp) ?TypedInt {
-        if (!self.named) return null;
         const id = self.ctx.symbolOf(e) orelse return null;
         if (self.ctx.const_ints.get(id)) |c| return .{ .v = c.value };
         const v = self.param(id) orelse return null;

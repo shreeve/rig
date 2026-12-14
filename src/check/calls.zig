@@ -3340,6 +3340,49 @@ pub fn stdArgTypes(self: *Checker, module: ?u32, owner: []const u8, method: []co
     }
 }
 
+/// The value of increment `e` where it is a constant: integers, module
+/// constants, and arithmetic on them. A local's name is an increment
+/// known only as the program runs, whatever it is bound to.
+fn constIncrement(self: *Checker, e: Sexp) ?Wide {
+    return switch (sema.cteval.constIntBy(self.ctx, e, ModuleConsts{ .checker = self })) {
+        .value => |v| v,
+        else => null,
+    };
+}
+
+/// What `sema.cteval` knows of an expression that is not checked yet: a
+/// name is looked up where it stands, and has a value where it is a
+/// module constant's, this module's or an imported one's. It reads
+/// nothing the check of the expression records, so the answer is the
+/// same however often that is checked.
+const ModuleConsts = struct {
+    checker: *Checker,
+
+    pub fn symbol(self: ModuleConsts, e: Sexp) ?SymbolId {
+        return if (e == .src) lookupQuiet(self.checker, e) else null;
+    }
+
+    pub fn name(self: ModuleConsts, e: Sexp) ?sema.cteval.TypedInt {
+        const ctx = self.checker.ctx;
+        const id = self.symbol(e) orelse return null;
+        if (ctx.symbols.items[id].scope != sema.module_scope) return null;
+        const c = ctx.const_ints.get(id) orelse return null;
+        return .{ .v = c.value };
+    }
+
+    pub fn member(self: ModuleConsts, e: Sexp) ?sema.cteval.TypedInt {
+        const module = self.symbol(ir.Member.object(e)) orelse return null;
+        const f = foreignLookup(self.checker, module, self.checker.text(ir.Member.name(e))) orelse return null;
+        if (!f.sym.flags.is_public) return null;
+        const c = f.ctx.const_ints.get(f.id) orelse return null;
+        return .{ .v = c.value };
+    }
+
+    pub fn literalInt(_: ModuleConsts, _: Sexp) ?sema.IntInfo {
+        return null;
+    }
+};
+
 /// `round` or `floor` (`sema.ArgCheck.unit_increment` and its kin):
 /// exactly one unit's keyword and its increment; an increment written
 /// as a constant is from 1 to 1,000,000,000, and on a `Time` or a
@@ -3366,9 +3409,7 @@ pub fn checkUnitIncrement(self: *Checker, method: []const u8, args: []const Sexp
         return false;
     }
     const value = ir.Kwarg.value(args[0]);
-    // A name is an increment known as the program runs, whatever it is
-    // bound to: this is asked before the argument is checked.
-    const v = sema.cteval.writtenInt(self.ctx, value) orelse {
+    const v = constIncrement(self, value) orelse {
         // A `Time`'s `round` and `floor` cannot fail, so their
         // increment is a constant; a step known only as the program
         // runs rounds a `DateTime`, whose `round` can fail with
@@ -3431,7 +3472,7 @@ pub fn oneIncrement(self: *Checker, method: []const u8, args: []const Sexp, kind
             continue;
         };
         smallest = @min(smallest orelse unit, unit);
-        const v = sema.cteval.writtenInt(self.ctx, ir.Kwarg.value(kw));
+        const v = constIncrement(self, ir.Kwarg.value(kw));
         total = if (total != null and v != null and @abs(v.?) <= 1_000_000_000) total.? + @as(i128, @intCast(v.?)) * unit else null;
     }
     const u = smallest orelse return std.fmt.allocPrint(a, "name one unit and its increment, `{s}(minutes: 15)`", .{method});
@@ -3448,7 +3489,7 @@ pub fn oneIncrement(self: *Checker, method: []const u8, args: []const Sexp, kind
         // takes it, or the largest increment below it that it takes.
         const name = self.text(ir.Kwarg.name(args[0]));
         const unit = sema.duration.unitNs(name) orelse return std.fmt.allocPrint(a, "name one of them, `{s}({s})`", .{ method, try ViewCheck.plainText(self, args[0]) });
-        const v = sema.cteval.writtenInt(self.ctx, ir.Kwarg.value(args[0])) orelse return std.fmt.allocPrint(a, "name one of them, `{s}({s})`", .{ method, try ViewCheck.plainText(self, args[0]) });
+        const v = constIncrement(self, ir.Kwarg.value(args[0])) orelse return std.fmt.allocPrint(a, "name one of them, `{s}({s})`", .{ method, try ViewCheck.plainText(self, args[0]) });
         if (v >= 1 and v <= 1_000_000_000 and incrementAllowed(kind, unit, v)) return std.fmt.allocPrint(a, "name one of them, `{s}({s})`", .{ method, try ViewCheck.plainText(self, args[0]) });
         return std.fmt.allocPrint(a, "name one unit and an increment it takes, `{s}({s}: {d})`", .{ method, name, largestIncrement(kind, unit, v) });
     }

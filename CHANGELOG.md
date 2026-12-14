@@ -29,7 +29,7 @@ the `rig` to check with).
 ### Fixed
 
 - **Nested fallbacks check fast.** The time to check `a ?? (b ?? (c ?? d))`, or the same with `catch`, grew two to four times with each level, so a chain of thirty did not finish. A fallback's type is now found once, and the work grows with the square of the depth.
-- **`round(minutes: k)` is taken however often its statement is checked.** An increment a name gives, `k = 7`, is checked as the program runs, and fails with `invalid`. Beside a call the compiler rewrites (`t.trim()`), in a generic call's argument, or in a fallback, it was refused as a constant.
+- **An increment of `round` and `floor` is a constant or computed by what it names, not by where it stands.** A module constant, `STEP = 15` or an imported `lib.STEP`, is a constant: `t.round(minutes: STEP)` of a `Time` builds, and a constant the method does not take, `BAD = 7`, is an error as Rig compiles. A local, `k = 7`, is checked as the program runs. Which it was depended on the rest of the statement, since one checked again, beside a call the compiler rewrites (`s.trim()`), in a generic call's argument, or in a fallback, saw values the first check did not. A module constant that always failed with `invalid` as the program ran is now rejected.
 - **Bytes as the fallback of text are one error.** `count(text ?? ?bytes)`, where a `[]U8` goes, reported the bytes and then the whole argument, "type mismatch: expected `[]U8`, got `?String`".
 
 ## v0.7.1 (2026-12-14)
