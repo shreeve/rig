@@ -1596,6 +1596,12 @@ pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
     self.viewing = sema.decisionKeyOf(inner);
     if (rig.isRangeIndex(inner)) return walkElems(self, ie, lowered.operand(self, ie, 0), kind);
     if (kind == .read and origins.throughReadView(self, inner)) return origins.walkThroughView(self, ie);
+    // A field or an element that holds a read view is copied, as it is
+    // bare: the copy views what it views, never the place.
+    if (kind == .read and (inner.isKind(.member) or inner.isKind(.index))) if (types.exprType(self, inner)) |t| switch (types.typeData(self, t)) {
+        .read_view, .string_view, .slice => return walkE(self, ie),
+        else => {},
+    };
     const place = resolvePlace(self, inner) orelse {
         const start = self.vars.items.len;
         const v = try walkViewedPath(self, ie);
@@ -4120,9 +4126,9 @@ pub fn bindPayload(self: *Checker, node: Sexp, info: Scrutinee, scrut_value: Val
             // A payload reached through the read view a name holds is
             // what that view views, not the name, as `?item.field` is
             // (Core sentence 7).
-            const through = info.via == .viewed and on.kind == .read and types.refOfType(self, self.vars.items[r].ty) == .read;
+            const through = on.kind == .read and types.readsView(self, self.vars.items[r].ty);
             loans = if (through) &.{} else try self.oneLoan(if (info.via == .viewed) throughBinding(self, r, on) else on);
-            if (info.via == .viewed) loans = try self.unionLoans(loans, self.flows.items[r].loans);
+            if (through or info.via == .viewed) loans = try self.unionLoans(loans, self.flows.items[r].loans);
         } else {
             loans = scrut_value.loans;
         }
@@ -4310,10 +4316,10 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
         // A source already reported (used while a write loan is live) is
         // not reported again as a conflicting view.
         // A read view held in a binding or a part of a value (`all`,
-        // `s.names`, a `?List[T]`) is read as any view is, and its
+        // `s.names`, a `?List[T]` or a `[]T`) is read as any view is, and its
         // elements view what it views, not the place holding it: the
         // loop walks the view it read, as `?all[0]` does.
-        const held_view = if (resolvePlace(self, source) != null) mode != .write and types.refOfType(self, types.exprType(self, source)) == .read else false;
+        const held_view = if (resolvePlace(self, source) != null) mode != .write and types.readsView(self, types.exprType(self, source)) else false;
         if (held_view) {
             spec.moved = value.loans;
             // Its elements are slot views, as `for x in ?p`'s are.
