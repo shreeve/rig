@@ -2488,6 +2488,9 @@ pub const Facts = struct {
     /// against, in field order, `.nil` for a field it does not test
     /// so (`SemContext.payloadValues`).
     payload_values: FastMap(NodeKey, []const Sexp) = .empty,
+    /// Variant pattern nodes that test a payload field's value through a
+    /// view the field holds (`SemContext.testsViewedField`).
+    viewed_values: FastMap(NodeKey, void) = .empty,
     /// `break` and `continue` nodes -> where each goes (`JumpDest`),
     /// which the type checker resolves (`SemContext.jumpDestOf`).
     jump_dests: FastMap(NodeKey, JumpDest) = .empty,
@@ -7001,6 +7004,15 @@ pub const SemContext = struct {
     /// (`Facts.payload_values`); null for a pattern that tests none so.
     pub fn payloadValues(self: *const SemContext, pattern: Sexp) ?[]const Sexp {
         return self.facts.payload_values.get(nodeKey(pattern) orelse return null);
+    }
+
+    /// Whether variant pattern `pattern` tests the value of a field that is
+    /// a view (`readsThroughView`), as `.name("abc")` does where `name` holds
+    /// a `?String`: the test reads what the view reaches, not the payload
+    /// alone (`Facts.viewed_values`). The field's type is the matched
+    /// instance's.
+    pub fn testsViewedField(self: *const SemContext, pattern: Sexp) bool {
+        return self.facts.viewed_values.contains(nodeKey(pattern) orelse return false);
     }
 
     /// The binding of each payload field of the variant `pattern` matches,
@@ -12574,6 +12586,14 @@ pub fn isText(ctx: *const SemContext, ty: TypeId) bool {
     if (accessThroughShared(ctx, ty)) return false;
     const t = if (unwrapAccess(ctx, ty) == ctx.types.string_id) ctx.types.string_id else ty;
     return t == ctx.types.string_id or t == ctx.types.string_view_id or t == ctx.types.static_id;
+}
+
+/// Whether comparing a value of `ty` reads what a view reaches: `ty` is
+/// text, `?String`, or a view held as a pointer. A `?T` of a scalar or a
+/// plain enum holds a copy (`viewByValue`), and a `Static` reaches only a
+/// literal's bytes, which nothing frees.
+pub fn readsThroughView(ctx: *const SemContext, ty: TypeId) bool {
+    return unwrapViews(ctx, ty) == ctx.types.string_view_id or viewHeldAsPointer(ctx, ty);
 }
 
 /// Peel `?T` / `!T`.

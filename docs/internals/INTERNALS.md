@@ -1663,6 +1663,15 @@ but none moves out of it. A branch is a value, never a place (Core
 §3), so a header that reads one in place views it, and each leaf is
 viewed instead ([What an expression hands over](#what-an-expression-hands-over)).
 
+The arms run after the header dropped its temporaries, so a subject
+that views one may be tested only for what it holds itself: its tag, a
+plain field, whether an optional holds a value, a slice's length. The
+ownership checker rejects a match whose subject is a pointer into one, and
+one with a pattern that compares what a view in the subject reaches
+(`lower.comparesViewed`): text, or a value viewed by pointer, as the
+subject or as a payload field, at the matched instance, which typecheck
+records (`Facts.viewed_values`). What a name binds is checked as a view.
+
 A payload or element is bound by one rule, from its type: a copy of
 a value that copies (`sema.copies`), a view (`?F`) of anything else, captured
 by pointer, including the binding of a catch-all arm and a binding a

@@ -761,3 +761,59 @@ fun words(t: ?String) -> List[?String]
 sub main()
   for w in words(¿mk())
     print(w)
+=== a literal for text a payload holds in a header temporary ! 12: this `match` reads the view its subject returns after its header drops the temporary `mk()` it points into; bind `mk()` to a name first
+enum Tok
+  name(s: ?String)
+  eof
+
+fun tok(t: ?String) -> Tok
+  Tok.name(s: t)
+
+fun mk() -> String
+  String("a ", "b")
+
+sub main()
+  match tok(¿mk())
+    .eof, .name("a b") => print("same")
+    _ => print("other")
+=== a literal for text a generic payload holds in a header temporary ! 12: this `matches` reads the view its subject returns after its header drops the temporary `mk()` it points into; bind `mk()` to a name first
+enum Opt[T]
+  some(v: T)
+  empty
+
+fun some(t: ?String) -> Opt[?String]
+  Opt.some(v: t)
+
+fun mk() -> String
+  String("a ", "b")
+
+sub main()
+  print(some(¿mk()) matches .some("a b"))
+=== a literal for a payload of a value the match takes ! 12: this `match` reads the view its subject returns after its header drops the temporary `mk()` it points into; bind `mk()` to a name first
+enum Tok
+  name(s: ?String)
+  eof
+
+fun tok(t: ?String) -> Tok
+  Tok.name(s: t)
+
+fun mk() -> String
+  String("a ", "b")
+
+sub main()
+  match <tok(¿mk())
+    .name("a b") => print("same")
+    _ => print("other")
+=== a payload test that reads no text of a header temporary
+enum Tok
+  name(s: ?String)
+  eof
+
+fun tok(t: ?String) -> Tok
+  Tok.name(s: t)
+
+fun mk() -> String
+  String("a ", "b")
+
+sub main()
+  print(tok(¿mk()) matches .name)

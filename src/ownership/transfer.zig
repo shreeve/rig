@@ -3887,9 +3887,10 @@ const Subject = struct {
     /// of `value`, and of plain data it reads where it is
     /// (`walkReadInPlace`).
     read: []const Loan,
-    /// The loan on one of `header_temps` a text subject holds
-    /// (`tail(mk())`): the patterns compare the text after the header
-    /// dropped it (`readsDropped`).
+    /// The loan on one of `header_temps` the subject holds where a
+    /// pattern compares what a view in it reaches (`tail(mk())` with
+    /// `"abc"`, `tok(mk())` with `.name("abc")`): after the header dropped
+    /// it (`readsDropped`).
     dropped: ?Loan = null,
 };
 
@@ -3949,14 +3950,15 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
     // A view the subject yields, which the construct reads where it
     // points (its tag, its payloads, its text) after the header: one
     // that carries a loan on a temporary the header made reads it after
-    // its drop. Text a pattern's name keeps is reported at the name
-    // (`tempOutlived`), any other by the caller; a slice's patterns
-    // compare its length alone, which the match holds.
+    // its drop. What a pattern's name keeps is reported at the name
+    // (`tempOutlived`), and what a pattern compares through a view the
+    // subject holds by the caller; any other pattern reads what the match
+    // holds.
     var dropped = loanOn(value, header_temps);
     if (dropped) |l| if (lowering.holdsView(self.sema, match)) {
         try readsDropped(self, match, l);
         dropped = null;
-    } else if (if (types.exprType(self, scrut)) |t| types.typeData(self, t) != .string_view else true) {
+    } else if (!lowering.comparesViewed(self.sema, match)) {
         dropped = null;
     };
     try endTemps(self, header_temps);

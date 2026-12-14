@@ -3971,6 +3971,27 @@ pub fn holdsView(ctx: *const SemContext, match: Sexp) bool {
     return !hasStorage(ctx, subject) and isPtrViewExpr(ctx, subject);
 }
 
+/// Whether a pattern of `match` compares what a view held by its subject
+/// reaches (`sema.readsThroughView`), the subject itself or a payload field
+/// (`.name("abc")`). Any other test reads only what the subject holds: a
+/// tag, a plain field, whether an optional holds a value, or a slice's
+/// length. A name a pattern binds is a view of its own.
+pub fn comparesViewed(ctx: *const SemContext, match: Sexp) bool {
+    const ty = matchedType(ctx, match) orelse return false;
+    for (ir.Match.arms(match)) |arm| if (patternComparesViewed(ctx, ir.Arm.pattern(arm), ty)) return true;
+    return false;
+}
+
+fn patternComparesViewed(ctx: *const SemContext, pattern: Sexp, ty: TypeId) bool {
+    if (pattern.isKind(.alt_pattern)) {
+        for (ir.AltPattern.alts(pattern)) |alt| if (patternComparesViewed(ctx, alt, ty)) return true;
+        return false;
+    }
+    if (pattern.isKind(.variant_pattern)) return ctx.testsViewedField(pattern);
+    if (isCatchAll(ctx, pattern) or pattern.isKind(.slice_pattern) or pattern.isKind(.set_pattern)) return false;
+    return sema.readsThroughView(ctx, ty);
+}
+
 /// Whether a read `match` switches on its subject where it is, never on
 /// a copy: the subject reaches a place (`reachesPlace`), through its
 /// header's temporaries or not, is a part of the made value the match
