@@ -1015,10 +1015,20 @@ pub const Checker = struct {
         if (try self.checkConstObjects(value)) return;
         if (try self.reportSpareLift(value, "a module constant")) return;
         if (!vector and !self.isConstExpr(value)) {
+            if (self.embedCompared(value)) |leaf| return self.errAt(leaf, "`{s}` is an embedded file's text, which is read only as the program runs, so a module constant cannot compare it: compare it in a function", .{CallCheck.sourceText(self, leaf)});
             try self.errAt(value, "a module-level constant needs a value known at compile time: a literal, `.variant`, a constant, or operators, ternaries, arrays, and plain objects over them (`Item(weight: 1)`), or a vector of them (`Simd[T, n](array)`, `Simd[T, n].splat(x)`)", .{});
             return;
         }
         try self.checkConstArithmetic(value);
+    }
+
+    /// What names an embedded file's bytes in a comparison in `e`
+    /// (`CallCheck.comparedEmbed`).
+    fn embedCompared(self: *Checker, e: Sexp) ?Sexp {
+        if (e != .list) return null;
+        if (e.isKind(.@"==") or e.isKind(.@"!=") or e.isKind(.@"<") or e.isKind(.@">") or e.isKind(.@"<=") or e.isKind(.@">=")) if (CallCheck.comparedEmbed(self, e)) |leaf| return leaf;
+        for (e.items()) |c| if (self.embedCompared(c)) |leaf| return leaf;
+        return null;
     }
 
     /// A module constant's integer arithmetic is checked here, when Rig

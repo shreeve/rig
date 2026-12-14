@@ -6943,8 +6943,8 @@ file of 2 GiB or more are rejected where the call is written. A build
 after the file's bytes change builds again. The call is a constant, so
 a module constant may be one, but a compile-time function, which holds
 no text, cannot make one. Its bytes are placed as the program is linked,
-so a template that holds them is not fixed text, and `print` writes
-them as the program runs.
+so a template that holds them is not fixed text, no module constant
+compares them (`G == "x"`), and `print` writes them as the program runs.
 
 ```rig file=greeting.txt
 hello

@@ -4538,6 +4538,16 @@ pub fn sameGeneric(self: *Checker, at: sema.Type, sym: sema.SymbolRef) ?sema.Par
     return null;
 }
 
+/// What names an embedded file's bytes in the comparison `e`
+/// (`sema.embedLeaf`), which reads them; null when neither side does, or
+/// one is `none`, which Zig tells from text it has not read.
+pub fn comparedEmbed(self: *Checker, e: Sexp) ?Sexp {
+    const left = ir.get(e, .left);
+    const right = ir.get(e, .right);
+    if (sema.isNoneLeaf(self.ctx, left) or sema.isNoneLeaf(self.ctx, right)) return null;
+    return sema.embedLeaf(self.ctx, left) orelse sema.embedLeaf(self.ctx, right);
+}
+
 /// Values Zig can evaluate at compile time.
 pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
     switch (e) {
@@ -4565,7 +4575,10 @@ pub fn isComptimeKnown(self: *Checker, e: Sexp) bool {
                 // `target.has_feature(.avx2)`: a fact of the target.
                 .call => ExprCheck.constInt(self, e) != null or isTargetCall(self, e),
                 .not => isComptimeKnown(self, ir.get(e, .operand)),
-                .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"and", .@"or" => isComptimeKnown(self, ir.get(e, .left)) and isComptimeKnown(self, ir.get(e, .right)),
+                // Text compared with an embedded file's is known only as
+                // the program runs.
+                .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=" => isComptimeKnown(self, ir.get(e, .left)) and isComptimeKnown(self, ir.get(e, .right)) and comparedEmbed(self, e) == null,
+                .@"and", .@"or" => isComptimeKnown(self, ir.get(e, .left)) and isComptimeKnown(self, ir.get(e, .right)),
                 // Rig checks arithmetic only on constants: a compile-time
                 // parameter or a fixed local of one differs per call.
                 .neg, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"<<", .@"<<%", .@">>", .@"&", .@"|", .@"^" => ExprCheck.constInt(self, e) != null or (isCtArithmetic(self, e) and !mentionsCtLocal(self, e)),

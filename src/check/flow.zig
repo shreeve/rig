@@ -452,8 +452,6 @@ pub fn checkOptionalBinding(self: *Checker, node: Sexp) Error!void {
         (try self.ctx.symbolMut(sym)).access = access;
         (try self.ctx.symbolMut(sym)).flags.access_decided = true;
         (try self.ctx.symbolMut(sym)).ty = inner;
-        // One of an optional of an embedded file's bytes holds them.
-        if (sema.mayViewEmbed(self.ctx, inner) and sema.embedLeaf(self.ctx, expr) != null) (try self.ctx.symbolMut(sym)).flags.embeds = true;
         // A read binding of a place's value, which `if !o as x` writes.
         if (access == .read and viewed) try self.read_subjects.put(self.ctx.allocator, sym, .{ .place = expr, .kind = .as });
         try self.ctx.recordType(name, inner);

@@ -10177,12 +10177,23 @@ fn joined(comptime bytes: usize, comptime parts: []const ?[]const u8) []const u8
 /// The bytes `writeValue` writes for `v` at the top level, when they are
 /// known at compile time.
 fn constantText(comptime T: type, comptime v: T) ?[]const u8 {
-    if (comptime isStringView(T)) return v;
+    if (comptime isStringView(T)) return if (textKnown(v)) v else null;
     return switch (@typeInfo(T)) {
         .int, .comptime_int => std.fmt.comptimePrint("{d}", .{v}),
         .bool => if (v) "true" else "false",
         else => null,
     };
+}
+
+/// Whether what the text `v` holds is known at compile time, as a
+/// literal's is. An embedded file's is not: Zig knows where the assembler
+/// places it (`Embed`), so a constant, a field's default, or a constructor's
+/// field that names it is a compile-time value, but a byte of it is read
+/// as the program runs. Zig says which by the type of a tuple of one:
+/// its field is `comptime` only for a value it knows.
+fn textKnown(comptime v: []const u8) bool {
+    if (v.len == 0) return true;
+    return @typeInfo(@TypeOf(.{v[0]})).@"struct".field_attrs[0].@"comptime";
 }
 
 /// The one place a failed write to stdout lands. A closed pipe (`prog |

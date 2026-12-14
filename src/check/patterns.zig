@@ -1511,8 +1511,6 @@ pub fn bindMatchView(self: *Checker, b: Sexp, mode: tc.MatchMode, reached: TypeI
         (try self.ctx.symbolMut(sym)).access = access;
         (try self.ctx.symbolMut(sym)).flags.access_decided = true;
         (try self.ctx.symbolMut(sym)).ty = ty;
-        // One of an embedded file's bytes holds them.
-        if (sema.mayViewEmbed(self.ctx, ty) and sema.embedLeaf(self.ctx, ir.Match.subject(self.expect.matching)) != null) (try self.ctx.symbolMut(sym)).flags.embeds = true;
     }
     return ty;
 }

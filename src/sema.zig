@@ -1135,11 +1135,11 @@ pub const SymbolFlags = packed struct(u64) {
     /// (`target.has_feature`), whose call on constants is one. Rig knows its
     /// type, never its value, so its verdict is the same on every machine.
     per_target: bool = false,
-    /// A constant, or a local, whose value holds the bytes of a file
-    /// `$embed` gives (`embedLeaf`). Zig knows where those bytes are as
-    /// it compiles, since the assembler places them (`rig.Embed`), but
-    /// not what they hold, so `print` and a template read them as the
-    /// program runs.
+    /// A constant, the module's or a fixed local, whose value names the
+    /// bytes of a file `$embed` gives (`embedLeaf`). Zig knows where they
+    /// are as it compiles, not what they hold, since the assembler places
+    /// them (`rig.Embed`): no comparison or fixed template reads them at
+    /// compile time.
     embeds: bool = false,
     /// A function declared `inline fun`: it has no address, so it is only
     /// called, never a value.
@@ -2290,11 +2290,6 @@ pub const Facts = struct {
     /// Call of a generic function (or a statement `f[Int]` that is the
     /// call) -> its type arguments.
     generic_calls: FastMap(NodeKey, GenericCall) = .empty,
-    /// A value `print`, `String(...)`, or a template's slot writes that
-    /// holds an embedded file's bytes (`embedLeaf`): emit writes it as a
-    /// run-time value (`rig.rt`), so Zig never joins its bytes into the
-    /// text around it as it compiles.
-    embed_reads: FastMap(u64, void) = .empty,
     /// `$embed("path")` -> the file's place in the package,
     /// `__rig_embed/` and its path from the program's directory, set by
     /// the module graph once it found the file (`EmbedSite`).
@@ -5927,13 +5922,6 @@ pub const SemContext = struct {
     pub fn scopeOf(self: *const SemContext, node: Sexp) ?ScopeId {
         const key = nodeKey(node) orelse return null;
         return self.facts.scopes.get(key);
-    }
-
-    /// Whether `print`, `String(...)`, or a template writes `e`, which
-    /// holds an embedded file's bytes, as a run-time value
-    /// (`Facts.embed_reads`).
-    pub fn readsEmbed(self: *const SemContext, e: Sexp) bool {
-        return self.facts.embed_reads.contains(exprKey(e) orelse return false);
     }
 
     /// Whether a match's arms, without a default arm, cover every value
@@ -18605,8 +18593,8 @@ pub fn perTargetLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
 }
 
 /// The first `$embed(...)` in `e`, or name or `module.name` of a
-/// constant or a local whose value holds one (`SymbolFlags.embeds`), or
-/// a field of a constant object, which may. Null when `e` names none.
+/// constant whose value names one (`SymbolFlags.embeds`). Null when `e`
+/// names none.
 pub fn embedLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
     switch (e) {
         .src => {
@@ -18618,9 +18606,6 @@ pub fn embedLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
             if (e.isKind(.builtin) and std.mem.eql(u8, identAt(ctx.source, ir.Builtin.name(e)) orelse "", "embed")) return e;
             if (e.isKind(.member)) {
                 if (foreignMemberOf(ctx, e)) |f| return if (f.flags.embeds) e else null;
-                // A field of a constant object may hold its default's bytes,
-                // which the constant's own value does not write.
-                if (inModuleConst(ctx, ir.Member.object(e))) return e;
                 return embedLeaf(ctx, ir.Member.object(e));
             }
             for (e.items()) |c| if (embedLeaf(ctx, c)) |leaf| return leaf;
@@ -18628,35 +18613,6 @@ pub fn embedLeaf(ctx: *const SemContext, e: Sexp) ?Sexp {
         },
         else => return null,
     }
-}
-
-/// Whether the place `e` is a module constant, this module's or
-/// another's, or a field or an element of one.
-fn inModuleConst(ctx: *const SemContext, e: Sexp) bool {
-    if (e == .src) {
-        const s = ctx.symbols.items[ctx.symbolOf(e) orelse return false];
-        return s.kind == .local and s.scope == module_scope;
-    }
-    if (e.isKind(.member)) {
-        if (foreignMemberOf(ctx, e)) |f| return f.kind == .local and f.scope == module_scope;
-        return inModuleConst(ctx, ir.Member.object(e));
-    }
-    return e.isKind(.index) and inModuleConst(ctx, ir.Index.object(e));
-}
-
-/// Whether a value of `ty` may view an embedded file's bytes
-/// (`embedLeaf`): text, `Static` or `?String`, or a `[]U8`, through
-/// views and optionals.
-pub fn mayViewEmbed(ctx: *const SemContext, ty: TypeId) bool {
-    const t = unwrapOptionals(ctx, unwrapViews(ctx, ty));
-    if (t == ctx.types.static_id or t == ctx.types.string_view_id) return true;
-    return switch (ctx.types.get(t)) {
-        .slice => |sl| switch (ctx.types.get(sl.elem)) {
-            .int => |i| i.bits == 8 and !i.signed,
-            else => false,
-        },
-        else => false,
-    };
 }
 
 /// The symbol `module.name` names in an imported module; null when `e`
