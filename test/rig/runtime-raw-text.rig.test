@@ -1,0 +1,828 @@
+# A String is always UTF-8: `raw` may write any bytes, but must leave the
+# text that outlives it UTF-8. A debug build checks what it can see with
+# no risk to a valid program: the block's value, a value a `return` or a
+# `break` inside it gives, and the Strings of a local, or of a `!T`
+# parameter, that it writes by name. Each `bomb` here is a block that
+# breaks the rule; each `test` is a valid program the check must leave
+# alone, or text it is documented to miss (SPEC, Strings).
+
+bomb "raw text leaves through a write view", "raw_text_leaves_through_a_write_view.rig:2:3: text leaving `raw` is not UTF-8 (byte 1)", whole: true
+  sub put(out: !String, c: Int)
+    raw
+      !out.push(0xED)
+      !out.push(U8(0x80 | ((c >> 6) & 0x3F)))
+      !out.push(U8(0x80 | (c & 0x3F)))
+
+  sub main()
+    t = String("a")
+    put(!t, 0xD800)
+    print(t.len)
+
+test "raw text unchecked in release", "4", release: true
+  # A release build trusts the block; the debug run prints alone.
+  use std.target
+
+  sub put(out: !String, c: Int)
+    raw
+      !out.push(0xED)
+      !out.push(U8(0x80 | ((c >> 6) & 0x3F)))
+      !out.push(U8(0x80 | (c & 0x3F)))
+
+  t = String("a")
+  if target.is_debug
+    !t.append("bcd")
+  else
+    put(!t, 0xD800)
+  print(t.len)
+
+test "raw text written a byte at a time", "café 5"
+  # Text is checked as it leaves, not at each write: é's two bytes are
+  # UTF-8 together.
+  t = String("caf")
+  raw
+    !t.push(0xC3)
+    !t.push(0xA9)
+  print(t, t.len)
+
+bomb "raw text returned", "text leaving `raw` is not UTF-8 (byte 1)"
+  fun cut(s: ?String, n: Int) -> ?String
+    raw
+      return s[0..n]
+
+  print(cut("h\u{e9}", 2).len)
+
+bomb "raw text as the value", "text leaving `raw` is not UTF-8 (byte 0)"
+  fun tail(s: ?String) -> ?String
+    raw
+      s[1..]
+
+  print(tail("\u{e9}").len)
+
+bomb "raw text returned fallible", "text leaving `raw` is not UTF-8 (byte 0)"
+  fun g() -> String!
+    raw
+      t = String()
+      !t.push(0xFF)
+      return t
+
+  t = g() catch String()
+  print(t.len)
+
+bomb "raw text as a fallible value", "text leaving `raw` is not UTF-8 (byte 0)"
+  fun g() -> String!
+    raw
+      t = String()
+      !t.push(0xFF)
+      t
+
+  t = g() catch String()
+  print(t.len)
+
+bomb "raw text returned optional", "text leaving `raw` is not UTF-8 (byte 1)"
+  fun o(s: ?String, n: Int) -> (?String)?
+    raw
+      return none if n == 0
+      return s[..n]
+
+  print(o("a\u{e9}", 0) == none)
+  print(o("a\u{e9}", 2) == none)
+
+bomb "raw text returned among results", "text leaving `raw` is not UTF-8 (byte 0)"
+  fun two(s: ?String) -> (Int, ?String)
+    raw
+      return 1, s[1..]
+
+  n, t = two("\u{e9}")
+  print(n, t.len)
+
+bomb "raw text of a break", "text leaving `raw` is not UTF-8 (byte 0)"
+  s = "\u{e9}"
+  t = loop
+    raw
+      break s[1..]
+  print(t.len)
+
+bomb "raw text in a field", "text leaving `raw` is not UTF-8 (byte 0)"
+  obj Box
+    t: String
+
+  b = Box(t: String())
+  raw
+    !b.t.push(0xFF)
+  print(b.t.len)
+
+bomb "raw text in a field of self", "text leaving `raw` is not UTF-8 (byte 1)"
+  obj Lexer
+    at: Int
+    out: String
+
+    sub step(!@)
+      @at += 1
+
+    sub put(!@, b: U8)
+      raw
+        !@step()
+        !@out.push(b)
+        return
+
+  l = Lexer(at: 0, out: String("a"))
+  !l.put(0xFF)
+  print(l.out.len)
+
+bomb "raw text assigned a String", "text leaving `raw` is not UTF-8 (byte 0)"
+  t = String("abc")
+  raw
+    u = String()
+    !u.push(0xFF)
+    t = <u
+  print(t.len)
+
+bomb "raw text after a nested raw", "text leaving `raw` is not UTF-8 (byte 0)", prints: "inside"
+  t = String()
+  raw
+    raw
+      !t.push(0xFF)
+    print("inside")
+  print(t.len)
+
+bomb "raw text written before a value", "text leaving `raw` is not UTF-8 (byte 0)"
+  fun put(out: !String) -> Int
+    raw
+      !out.push(0xFF)
+      out.len
+
+  t = String()
+  print(put(!t))
+
+test "raw nested text is still raw", "1 2"
+  # An inner block's text stays in the outer one, which may hold it.
+  raw
+    s = "\u{e9}"
+    raw
+      !String().append(s[1..])
+    t = String()
+    raw
+      !t.push(0xC3)
+    n = t.len
+    !t.push(0xA9)
+    print(n, t.len)
+
+test "raw text none and errors", '''
+  none x
+  none ab none
+  Bad.no
+  ok
+'''
+  # `none` and an error leave with no text.
+  error Bad
+    no
+
+  fun a(n: Int) -> String?
+    raw
+      return none if n == 0
+      return String("x")
+
+  fun b(s: ?String, n: Int) -> (?String)?
+    raw
+      none if n == 0 else s[..n]
+
+  fun c() -> (?String)?
+    raw
+      return none
+
+  fun d(n: Int) -> String!Bad
+    raw
+      return Bad.no if n == 0
+      return String("ok")
+
+  print(a(0) ?? "none", a(1) ?? "none")
+  print(b("abc", 0) ?? "none", b("abc", 2) ?? "none", c() ?? "none")
+  for n in 0..2
+    t = d(n) catch |e|
+      print(e)
+      continue
+    print(t)
+
+test "raw text index moves on", '''
+  ["A", "A"]
+  ["B", "AB"] 5
+  ["C", "C"]
+  0
+'''
+  # The check runs no index again: each of these wrote an element by an
+  # index that is out of range as the block ends.
+  xs: List[String] = List()
+  !xs.push(String())
+  !xs.push(String())
+  i = 0
+  raw
+    while i < xs.len
+      !xs[i].push(0x41)
+      i += 1
+  print(xs)
+  k = 1
+  raw
+    !xs[k].push(0x42)
+    xs[0] = String("B")
+    k = 5
+  print(xs, k)
+  a: [2]String = [String(), String()]
+  i = 0
+  raw
+    while i < 2
+      !a[i].push(0x43)
+      i += 1
+  print(a)
+  raw
+    !xs[1].push(0x41)
+    !xs.clear()
+  print(xs.len)
+
+test "raw text moved out is not read again", '''
+  abc
+  7
+  heap text, long enough
+  ab
+  a+ 1
+'''
+  fun size(t: String) -> Int
+    t.len
+
+  fun h() -> String
+    t = String("a")
+    raw
+      !t.push(0x62)
+      return t
+
+  t = String("ab")
+  raw
+    !t.push(0x63)
+    s = <t
+    print(s)
+  # Moved on one path, and read behind its flag.
+  u = String("abcdef")
+  for n in 0..2
+    raw
+      !u.push(0x67)
+      if n == 0
+        print(size(<u))
+        u = String()
+  # A view of text dropped before the block ends.
+  w = String("heap text, long enough to be on the heap")
+  v = ?w[0..1]
+  raw
+    v = ?w[0..22]
+    print(v)
+    <w
+  print(h())
+  # Moved before the block, and made again in it.
+  x = String("long enough to be on the heap, and moved")
+  _ = size(<x)
+  raw
+    x = String("a")
+    !x.push(0x2B)
+  print(x, u.len)
+
+test "raw text through every exit", '''
+  0 ab 3
+  éèé 6
+  Oops.oops a
+  done
+'''
+  # A local is dropped by a `return`, and may be by a `break`, so a block
+  # left by one may leave its bytes unfinished, as a failure may.
+  error Oops
+    oops
+
+  fun f(n: Int) -> Int
+    t = String("a")
+    raw
+      !t.push(0xC3)
+      return 0 if n == 0
+      !t.push(0xA9)
+      t.len
+
+  sub fails(out: !String)!Oops
+    raw
+      !out.push(0xC3)
+      return Oops.oops
+
+  sub stop(out: !String)
+    raw
+      !out.push(0x62)
+      return
+
+  s = String("a")
+  stop(!s)
+  print(f(0), s, f(1))
+  t = String()
+  for i in 0..9
+    raw
+      !t.push(0xC3)
+      if i % 2 == 1
+        !t.push(0xA8)
+        continue
+      !t.push(0xA9)
+      break if i == 2
+  print(t, t.len)
+  o = String("a")
+  fails(!o) catch |e| print(e, o[..1])
+  loop
+    u = String()
+    raw
+      !u.push(0xFF)
+      break if u.len == 1
+  print("done")
+
+test "raw text that was not UTF-8 before", '''
+  é
+  é
+'''
+  # A block that only adds to text reads only what it added; one that
+  # found bytes that are not UTF-8 there is not to blame for them.
+  # Here the text comes whole from an element, which is not checked.
+  obj Part
+    t: String
+
+  fun half() -> Part
+    xs: List[String] = List()
+    !xs.push(String())
+    raw
+      !xs[0].push(0xC3)
+    Part(t: +xs[0])
+
+  p = half()
+  raw
+    !p.t.push(0xA9)
+  print(p.t)
+  q = half()
+  raw
+    !q.t.truncate(0)
+    !q.t.push(0xC3)
+    !q.t.push(0xA9)
+  print(q.t)
+  r = half()
+  raw
+    !r.t.append("b")
+
+test "raw text views and closures", '''
+  ab 2
+  abc
+  abcd
+'''
+  # A write view given on, a closure, and an outer view of text written.
+  sub put(out: !String)
+    !out.append("c")
+
+  t = String("a")
+  raw
+    f = |!t| !t.push(0x62)
+    f()
+  print(t, t.len)
+  raw
+    !t.push(0x64)
+    !t.truncate(2)
+    put(!t)
+  print(t)
+  raw
+    w = !t
+    !w.push(0x64)
+  print(t)
+
+test "raw text the check misses", '''
+  1 1 1 1 1
+  9001 2 1
+'''
+  # What SPEC says it does not see.
+  obj Box
+    t: String
+
+  obj Held[T]
+    v: T
+
+    sub set(!@, x: T)
+      raw
+        @v = <x
+
+  fun whole(s: ?String) -> ?String
+    raw
+      s[..]
+
+  xs: List[String] = List()
+  !xs.push(String())
+  ys: List[String] = List()
+  b = Box(t: String())
+  a = String()
+  s = String("\u{e9}")
+  v = ?s[..0]
+  raw
+    !xs[0].push(0xFF)
+    t = String()
+    !t.push(0xFF)
+    !ys.push(+t)
+    b = Box(t: <t)
+    w = !a
+    !w.push(0xFF)
+    v = ?s[1..]
+  print(xs[0].len, ys[0].len, b.t.len, a.len, v.len)
+  long = String()
+  for i in 0..9001
+    !long.append("a") if i != 4500
+    raw
+      x = !long
+      !x.push(0xFF) if i == 4500
+  w2 = whole(?long[..])
+  f = |!a|
+    raw
+      !a.push(0xFF)
+  f()
+  o = Held(v: String())
+  raw
+    c = String()
+    !c.push(0xFF)
+    !o.set(<c)
+  print(w2.len, a.len, o.v.len)
+
+test "raw text a byte at a time is read once", "1000000 1000000 1000000"
+  # Each block reads what it wrote, not the whole text: a million blocks
+  # over a megabyte would otherwise read 500 GB, and run out of time. So
+  # do the tests below, one shape of block in each.
+  obj Writer
+    out: String
+    other: String
+    n: Int
+
+    sub put(!@, b: U8)
+      raw
+        !@out.push(b)
+        @n += 1
+        !@other.push(b)
+
+  w = Writer(out: String(), other: String(), n: 0)
+  for i in 0..1000000
+    !w.put(U8(0x41 + i % 26))
+  print(w.out.len, w.other.len, w.n)
+
+test "raw text a byte at a time, the last replaced", "1000001"
+  sub put(out: !String, b: U8)
+    raw
+      !out.truncate(out.len - 1) if out.len > 0
+      !out.push(b)
+      !out.push(0x2E)
+
+  t = String()
+  for i in 0..1000000
+    put(!t, U8(0x41 + i % 26))
+  print(t.len)
+
+test "raw text a byte at a time, given and given back", "1000000"
+  fun add(given: String, b: U8) -> String
+    t = <given
+    raw
+      !t.push(b)
+      return <t if b == 0x41
+      t
+
+  t = String()
+  for i in 0..1000000
+    t = add(<t, U8(0x41 + i % 26))
+  print(t.len)
+
+test "raw text a byte at a time, emptied now and then", "1000000 1"
+  # An assignment or a `clear` that does not run costs nothing.
+  sub put(out: !String, b: U8)
+    raw
+      out = String() if b == 0
+      !out.clear() if b == 1
+      !out.push(b)
+
+  t = String()
+  for i in 0..1000000
+    put(!t, U8(0x41 + i % 26))
+  n = t.len
+  put(!t, 0)
+  print(n, t.len)
+
+test "raw view of the rest, at each byte", "1000000"
+  fun rest(s: ?String, i: Int) -> ?String
+    raw
+      s[i..]
+
+  t = String("x")
+  while t.len < 2000000
+    half = +t
+    !t.append(half)
+  n = 0
+  for i in 0..1000000
+    n += 1 if rest(t, i)[0] == 0x78
+  print(n)
+
+test "raw view of the whole, over and over", "1000000"
+  obj W
+    t: String
+
+    fun text(?@) -> ?String
+      raw
+        return ?@t
+
+  t = String("x")
+  while t.len < 1000000
+    half = +t
+    !t.append(half)
+  w = W(t: <t)
+  n = 0
+  for _ in 0..1000000
+    n += 1 if w.text().len > 1000000
+  print(n)
+
+test "raw text a byte at a time, taken and given back", "1000000 1000000 1000000 1000000 1000000"
+  # A String the block takes keeps the mark of the place it was in.
+  obj Box
+    s: String
+    o: String?
+    n: Int
+
+  fun named(t: String, b: U8) -> String
+    raw
+      new u = <t
+      !u.push(b)
+      return <u
+
+  fun assigned(t: String, b: U8) -> String
+    raw
+      u = String()
+      u = <t
+      !u.push(b)
+      u
+
+  fun field(s: String, b: U8) -> String
+    x = Box(s: <s, o: none, n: 0)
+    raw
+      x.n += 1
+      u = <x.s
+      !u.push(b)
+      return <u
+
+  sub back(x: !Box, b: U8)
+    raw
+      u = <x.o ?? String()
+      !u.push(b)
+      x.o = <u
+
+  fun kept(t: String, b: U8) -> String
+    raw
+      return <t if b == 0
+    named(<t, b)
+
+  x = Box(s: String(), o: none, n: 0)
+  t1 = String()
+  t2 = String()
+  t3 = String()
+  t4 = String()
+  for i in 0..1000000
+    b = U8(0x41 + i % 26)
+    t1 = named(<t1, b)
+    t2 = assigned(<t2, b)
+    t3 = field(<t3, b)
+    t4 = kept(<t4, 0)
+    back(!x, b)
+    !t4.append("x")
+  print(t1.len, t2.len, t3.len, t4.len, (x.o ?? "").len)
+
+bomb "raw text taken, shortened, and given back", "text leaving `raw` is not UTF-8 (byte 2)"
+  fun add(t: String) -> String
+    raw
+      new u = <t
+      !u.truncate(2)
+      !u.append("\xc3bcdefgh")
+      return <u
+
+  print(add(String("abcdef")).len)
+
+bomb "raw text written, then taken and given back", "text leaving `raw` is not UTF-8 (byte 1)"
+  fun add(given: String) -> String
+    t = <given
+    raw
+      !t.push(0xC3)
+      new u = <t
+      !u.push(0x41)
+      return <u
+
+  print(add(String("a")).len)
+
+bomb "raw text taken twice", "text leaving `raw` is not UTF-8 (byte 0)"
+  # The second time round, `u` is a String the block made.
+  fun add(t: String) -> String
+    raw
+      u = <t
+      n = u.len
+      v = String()
+      !v.append("\xffbcdefghijkl")
+      u = <v
+      return <u if n > 0
+      String()
+
+  print(add(String("abcdef")).len)
+
+bomb "raw text moved back by assignment", "text leaving `raw` is not UTF-8 (byte 3)"
+  obj Box
+    s: String
+
+  sub put(x: !Box, t: String)
+    raw
+      new u = <t
+      !u.push(0xFF)
+      x.s = <u
+
+  x = Box(s: String("long enough"))
+  put(!x, String("abc"))
+  print(x.s.len)
+
+bomb "raw text beside a field swapped out", "text leaving `raw` is not UTF-8 (byte 0)"
+  obj Box
+    a: String
+    b: String
+
+  sub f(x: !Box)
+    raw
+      !x.a.push(0x41)
+      c = swap(!x.a, String("\xff"))
+      x.b = <c
+      x.b = String("\xff")
+
+  x = Box(a: String("abcd"), b: String())
+  f(!x)
+  print(x.b.len)
+
+bomb "raw text of a call inside raw", "text leaving `raw` is not UTF-8 (byte 0)"
+  # A function's own `raw` is checked as it ends, wherever it is called.
+  sub put(out: !String, b: U8)
+    raw
+      !out.push(b)
+
+  raw
+    t = String()
+    put(!t, 0xC3)
+    put(!t, 0xA9)
+    print(t)
+
+bomb "raw text beside another field", "text leaving `raw` is not UTF-8 (byte 1)"
+  obj Writer
+    out: String
+    n: Int
+
+    sub put(!@, b: U8)
+      raw
+        !@out.push(b)
+        @n += 1
+
+  w = Writer(out: String("a"), n: 0)
+  !w.put(0xFF)
+  print(w.out.len)
+
+bomb "raw text shortened and added to", "text leaving `raw` is not UTF-8 (byte 2)"
+  t = String("abcdef")
+  raw
+    !t.push(0x41)
+    !t.truncate(2)
+    !t.push(0xC3)
+  print(t.len)
+
+bomb "raw text emptied and added to", "text leaving `raw` is not UTF-8 (byte 0)"
+  t = String("abcdef")
+  raw
+    !t.clear()
+    !t.append("\xa9bcdefghi")
+  print(t.len)
+
+bomb "raw text replaced on one path", "text leaving `raw` is not UTF-8 (byte 0)"
+  obj Box
+    t: String
+
+  b = Box(t: String("abcdef"))
+  raw
+    if b.t.len > 2
+      c = String()
+      !c.append("\xff23456789")
+      b.t = <c
+    !b.t.push(0x41)
+  print(b.t.len)
+
+bomb "raw text given and given back", "text leaving `raw` is not UTF-8 (byte 1)"
+  fun add(given: String, b: U8) -> String
+    t = <given
+    raw
+      !t.push(b)
+      return <t
+
+  print(add(String("a"), 0xFF).len)
+
+bomb "raw view cut at its end", "text leaving `raw` is not UTF-8 (byte 10000)", prints: "10002"
+  # A long view is read at its ends.
+  fun upto(s: ?String, n: Int) -> ?String
+    raw
+      s[..n]
+
+  t = String()
+  for _ in 0..10000
+    !t.append("a")
+  !t.append("\u{e9}")
+  print(upto(t, 10002).len)
+  print(upto(t, 10001).len)
+
+bomb "raw view cut at its start", "text leaving `raw` is not UTF-8 (byte 0)"
+  fun rest(s: ?String, i: Int) -> ?String
+    raw
+      s[i..]
+
+  t = String("\u{e9}")
+  for _ in 0..10000
+    !t.append("a")
+  print(rest(t, 1).len)
+
+test "raw views of every length", "11984"
+  # The parts of a long view that are read start and end between runes.
+  fun part(s: ?String, a: Int, b: Int) -> ?String
+    raw
+      s[a..b]
+
+  t = String()
+  for _ in 0..1500
+    !t.append("a\u{e9}\u{2028}\u{1f600}b")
+  n = 0
+  for skip in [0, 1, 3, 6, 10, 11, 12, 14]
+    for k in 0..1498
+      v = part(?t, skip, t.len - k * 11)
+      n += 1 if v.len == t.len - k * 11 - skip
+  print(n)
+
+test "raw text shortened, replaced, and whole", '''
+  aè
+  ………
+  è
+  é!
+'''
+  # Where a block's own text starts may fall inside a rune of what a call
+  # put there; the check reads from that rune's start.
+  obj Box
+    t: String
+
+    sub swap_in(!@)
+      @t = String("\u{2026}\u{2026}\u{2026}")
+
+  fun two() -> (String, String)
+    return String("\u{e9}"), String("b")
+
+  t = String("a\u{e9}")
+  raw
+    !t.truncate(1)
+    !t.push(0xC3)
+    !t.push(0xA8)
+  print(t)
+  for n in 1..6
+    b = Box(t: String("12345"[..n]))
+    raw
+      !b.t.push(0x41)
+      !b.swap_in()
+    print(b.t) if n == 5
+  u = String("\u{e9}")
+  raw
+    !u.truncate(0)
+    !u.push(0xC3)
+    !u.push(0xA8)
+  print(u)
+  a = String("x")
+  b = String("y")
+  raw
+    a, b = two()
+    !a.push(0x21)
+  print(a) if b.len == 1
+
+test "raw text kept inside", '''
+  1 true
+  1
+'''
+  # Text that is not UTF-8 may be made, passed to calls, and dropped in
+  # `raw`: only what leaves it is checked.
+  raw
+    b = "\xff"
+    print(b.len, b[0] == 0xFF)
+    t = String()
+    !t.push(0xFF)
+    print(t.len)
+
+test "bytes need no raw", '''
+  [68, 67, 66, 65, 255]
+  TextError.utf8
+  0
+'''
+  # Binary records go in a `List[U8]`, written and read by byte order.
+  b: List[U8] = List()
+  !b.resize(4, 0)
+  !b.write[U32, .little](0, 0x41424344)
+  !b.push(U8(0xFF))
+  print(b)
+  t = String.from_utf8(?b) catch |e|
+    print(e)
+    String()
+  print(t.len)

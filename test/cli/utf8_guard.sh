@@ -97,8 +97,8 @@ sub main()
   most = 201 if what == "full" else 141
   checked = 0
   wrong = 0
-  t = String()
   raw
+    t = String()
     for len in 0..most
       for e in endings()
         !t.clear()

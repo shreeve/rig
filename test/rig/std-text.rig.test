@@ -565,14 +565,14 @@ test "text find any", release: true, '''
 
   # The bytes that fill a text around its matches: each set byte plus 1
   # that is not in the set, or `a`.
-  fun fillers(set: ?String) -> String
+  fun fillers(set: ?String) -> List[U8]
+    out: List[U8] = List()
     raw
-      out = String()
       for b in set
         c = U8((Int(b) + 1) & 0xFF)
         !out.push(c) if not in_set(set, c)
-      !out.append("a") if out.len == 0
-      out
+    !out.push(97) if out.len == 0
+    out
 
   fun differs[set: ?String](s: ?String, i: Int) -> Int
     got = text.find_any[set](s, i) ?? -1
@@ -1391,3 +1391,33 @@ fail "text.cut outside an if-as is a suggestion", "3:10: no member `cut` in modu
   # `c.after` is written again whole; any other use is the writer's.
   c = text.cut("a=b", "=") ?? return
   print(c)
+
+test "text find_any runes", '''
+  6 6 10 12
+  3 2 -1
+  38 42
+  1 5 5 9
+  -1 2
+  true true true true false true
+'''
+  # A set's runes past ASCII are found whole: U+2026 shares U+2028's
+  # first byte, E2, and is passed by, as is the middle of a rune.
+  s = "ab\u{2026}c\u{2028}d\re"
+  print(text.find_any["\n\r\u{2028}\u{2029}"](s, 0) ?? -1, text.find_any["\n\r\u{2028}\u{2029}"](s, 6) ?? -1, text.find_any["\r"](s, 0) ?? -1, s.len)
+  print(text.find_any["x\u{e9}"]("caf\u{e9}x", 0) ?? -1, text.find_any["\u{e9}"]("\u{e8}\u{e9}", 0) ?? -1, text.find_any["\u{e9}"]("\u{1e9}", 0) ?? -1)
+  # Past 16 bytes, where the search reads 16 at a test.
+  long = String("0123456789abcdef0123456789abcdef\u{2026}\u{2026}\u{2029}z")
+  print(text.find_any["\u{2029}\u{2028}"](long, 0) ?? -1, long.len)
+  # A set made in `raw` with a byte that starts no whole rune of it
+  # matches that byte alone, as before.
+  t = "a\u{2026}b\u{2028}c`d"
+  raw
+    print(text.find_any["\n\xe2"](t, 0) ?? -1, text.find_any["\n\xe2"](t, 2) ?? -1, text.find_any["\n\r\xe2`{@"](t, 2) ?? -1, text.find_any["\n\r\xe2`{@"](t, 6) ?? -1)
+    # A byte that continues a rune starts none, so it never matches.
+    print(text.find_any["\xa9"]("\u{e9}", 0) ?? -1, text.find_any["\xa9x"]("\u{e9}x", 0) ?? -1)
+  # `starts_with` at an offset tests bytes.
+  print(s.starts_with("c", at: 5), s.starts_with("\u{2026}", at: 2), s.starts_with("ab"), s.starts_with("e", at: s.len - 1), s.starts_with("ee", at: s.len - 1), "".starts_with("", at: 0))
+
+bomb "text starts_with past the end", "index out of bounds"
+  s = "ab"
+  print(s.starts_with("", at: 3))

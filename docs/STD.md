@@ -2711,6 +2711,7 @@ total 3
 ```stderr exit=134
 slow: 2.5 s
 main.rig:4:3: panic: lost ["a\tb"]
+  main.rig:4:3 in main
 ```
 
 ## List
@@ -2826,6 +2827,24 @@ shrinks it to `n` as `keep` does; a negative `n` panics. Each copies
 one value into many elements, so the element must copy: plain data,
 or a read view, whose copies view the same place. A List of owners is grown
 by a loop whose `+x` makes each element.
+
+A `List[U8]` is where binary data is built: `!v.push[T, e](x)` appends
+the bytes of a number `x`, an integer, a float, or a vector, in byte
+order `e`, as `!v.write[T, e](at, x)` stores them in place and
+`v.read[T, e](at)` reads them back ([SPEC §2](../SPEC.md#bytes)).
+
+```rig
+sub main()
+  v: List[U8] = List()
+  !v.push[U32, .big](0x52696721)
+  !v.push[U16, .little](513)
+  !v.push[U8](7)
+  print(v, v.read[U16, .little](4))
+```
+
+```output
+[82, 105, 103, 33, 1, 2, 7] 513
+```
 
 ```rig
 sub main()
@@ -3309,7 +3328,7 @@ owns; and `append_rune` grows its self.
 | Method | Result |
 |---|---|
 | `s.contains(pat: ?String) -> Bool` | whether `pat` occurs in `s`; every text contains `""` |
-| `s.starts_with(prefix: ?String) -> Bool`, `s.ends_with(suffix: ?String) -> Bool` | whether `s` begins with `prefix`, or ends with `suffix` |
+| `s.starts_with(prefix: ?String, at: Int = 0) -> Bool`, `s.ends_with(suffix: ?String) -> Bool` | whether `s` begins with `prefix`, or ends with `suffix`; given `at`, whether the bytes of `s` from `at` are `prefix`'s (panics unless `0 <= at <= s.len`) |
 | `s.trim() -> ?String` | `s` without its leading and trailing ASCII whitespace |
 | `s.trim_start() -> ?String`, `s.trim_end() -> ?String` | `s` without its leading, or its trailing, ASCII whitespace |
 | `s.trim_prefix(p: ?String) -> ?String`, `s.trim_suffix(x: ?String) -> ?String` | `s` after `p`, or before `x`, removed once, or `s` unchanged when it does not start with `p`, or end with `x` |
@@ -3504,7 +3523,7 @@ and the rest, a byte's, `b.is_ascii_digit()` and its kin, and a List's
 | Function | Result |
 |---|---|
 | `count(s: ?String, pat: ?String) -> Int` | how many times `pat` occurs, counted from the left without overlaps (`count("aaaa", "aa")` is 2); `s.len + 1` for `""` |
-| `find_any[set: ?String](s: ?String, i: Int) -> Int?` | the first index at or after `i` whose byte is one of `set`'s, or `none`; `set` is a compile-time string, each byte of it one compare per 16 bytes of `s`, and `""` holds no byte; panics unless `0 <= i <= s.len` |
+| `find_any[set: ?String](s: ?String, i: Int) -> Int?` | the first index at or after `i` where one of `set`'s runes starts, or `none`; `set` is a compile-time string, the first byte of each rune one compare per 16 bytes of `s`, a rune past ASCII then matched whole, so a lone continuation byte (`raw`'s `"\xa9"`) starts no rune and never matches, and `""` holds no rune; panics unless `0 <= i <= s.len` |
 | `class_end(s: ?String, i: Int, table: ?[256]U8, mask: U8) -> Int` | the first index at or after `i` whose byte's class, `table[b]`, has no bit of `mask`, or `s.len`; the caller's table gives each byte its class bits; panics unless `0 <= i <= s.len` |
 | `strip_prefix(s: ?String, prefix: ?String) -> (?String)? from s` | `s` after `prefix`, or `none` when `s` does not begin with it |
 | `strip_suffix(s: ?String, suffix: ?String) -> (?String)? from s` | `s` before `suffix`, or `none` when `s` does not end with it |
@@ -3528,6 +3547,9 @@ sub main()
   print("main.rig".starts_with("main"), text.strip_suffix("main.rig", ".rig") ?? "?")
   print("banana".contains("nab"), text.strip_prefix("banana", "x") ?? "no prefix")
   print(text.find_any[",;"]("a b;c,d", 0) ?? -1, text.find_any[",;"]("a b;c,d", 4) ?? -1, text.find_any[",;"]("a b", 0) ?? -1)
+  # U+2026 shares U+2028's first byte, E2, and is passed by.
+  s = "a\u{2026}b\u{2028}c"
+  print(text.find_any["\n\u{2028}"](s, 0) ?? -1, s.starts_with("b", at: 4), s.starts_with("\u{2028}", at: 5))
   digits: [256]U8 = [256 of 0]
   for b in 0x30..0x3A
     digits[b] = 1
@@ -3540,6 +3562,7 @@ name is Ada Lovelace
 true main
 false no prefix
 3 5 -1
+5 true true
 4 7
 ```
 

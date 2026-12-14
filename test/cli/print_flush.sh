@@ -37,11 +37,13 @@ EOF2
 want=$'one\ntwo\nthree\nflush.rig:9:5: panic: four\nfive'
 for mode in "" "--release"; do
   how=${mode:-debug}
+  # A debug build adds the panic's trace (test/cli/panic_trace.sh).
+  trace=; [[ -n $mode ]] || trace=$'\n  flush.rig:9:5 in main'
   rig build $mode -o flush flush.rig >build.log 2>&1 || fail "build flush.rig $how: $(cat build.log)"
   out=$(quiet ./flush order 2>&1); expect_rc $? 134 "panic exit status $how"
-  expect_eq "$out" "$want" "print, warn, and panic in order $how"
+  expect_eq "$out" "$want$trace" "print, warn, and panic in order $how"
   err=$(quiet ./flush order 2>&1 >/dev/null)
-  expect_eq "$err" $'two\nflush.rig:9:5: panic: four\nfive' "warn and panic write stderr $how"
+  expect_eq "$err" $'two\nflush.rig:9:5: panic: four\nfive'"$trace" "warn and panic write stderr $how"
   out=$(quiet ./flush index 2>&1); expect_rc $? 134 "runtime panic exit status $how"
   expect_has "$out" $'before\npanic: index out of bounds' "runtime panic after the output $how"
 

@@ -18,7 +18,12 @@ EOF
 expect_has "$(cat main.zig)" '_shapes = @import("shapes.zig");' "emitted root module"
 expect_has "$(cat main.zig)" "pub fn main(__rig_init: std.process.Init.Minimal) void" "emitted root module"
 expect_has "$(cat err.txt)" "$RIG_OUT_DIR" "note naming the package directory"
-cmp -s main.zig "$RIG_OUT_DIR/__rig_main.zig" || fail "stdout differs from the written root module"
+# The written root module is what stdout shows, then the table of Rig
+# places a trace reads (`emit.writeSiteTable`), which every module with a
+# function carries.
+n=$(wc -c <main.zig)
+cmp -s main.zig <(head -c "$n" "$RIG_OUT_DIR/__rig_main.zig") || fail "stdout differs from the written root module"
+expect_has "$(tail -c "+$((n + 1))" "$RIG_OUT_DIR/__rig_main.zig" | head -2)" "fn __rig_sites_anchor()" "what follows it in the written module"
 [[ -f "$RIG_OUT_DIR/shapes.zig" ]] || fail "imported module not written"
 [[ -f "$RIG_OUT_DIR/rig/runtime.zig" ]] || fail "runtime not written"
 

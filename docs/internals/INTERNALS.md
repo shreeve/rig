@@ -15,7 +15,8 @@ Contents: [Pipeline](#pipeline), [Source map](#source-map), [Front end](#front-e
 [Modules](#modules), [Sema](#sema) ([the facts table](#the-facts-table),
 [proven checks](#proven-checks), [APIs](#apis-and-api-objects),
 [vectors](#vectors)),
-[Ownership](#ownership), [Emit](#emit), [The runtime](#the-runtime)
+[Ownership](#ownership), [Emit](#emit)
+([text leaving `raw`](#text-leaving-raw)), [The runtime](#the-runtime)
 ([tasks](#tasks), [the program's stack](#the-programs-stack)),
 [How `matches` is built](#how-matches-is-built),
 [Where Rig meets Zig 0.17](#where-rig-meets-zig-017),
@@ -6194,6 +6195,52 @@ that is a recorded fact.
   listed in the module's `pub const __rig_tests` table, which only
   `rig test` references.
 
+### Text leaving `raw`
+
+A debug build checks the text the outermost `raw` block of a function
+lets out ([SPEC, Strings](../../SPEC.md#strings) lists what it sees and
+what it does not). `openRaw` opens a Zig block around the body, whose
+`defer` calls `rig.rawTextAt` for each place `rawPlaces` found when the
+`rig.RawExit` state says the body ended or a jump left it (`leaveRaw`);
+a value that leaves goes through `rig.rawText`. `rig.raw_text_checked`
+is false in a release build, so none of it is left there.
+
+One rule decides what is checked: the check must never reject, crash,
+or change a program whose text is UTF-8 as it leaves. A miss is
+acceptable, since the contract is the writer's, as `unsafe`'s is, and
+Rig stays memory-safe when it is broken. So:
+
+- **Only named places are read again**, a local or a field path of one,
+  and only where the block neither moves, drops, nor hands out a write
+  view of it (`rawKeeps`). An index is never evaluated twice: after
+  `!xs[i].push(b)` and `i += 1`, `xs[i]` is another element, or none.
+- **Views are not read again.** A `?String` assigned in the block may
+  view a String the block drops before it ends.
+- **A failure checks nothing** (`rawFails`). It may stop the block with
+  half a rune written, in text its handler throws away. A `return`,
+  `break`, or `continue` checks only what the caller keeps, text reached
+  through a `!T` parameter: a local may be dropped with its block
+  unfinished.
+- **The check costs what the block wrote**, so a byte at a time costs
+  one read of each byte, not one of the whole text for each block (a
+  million one-byte blocks would read 500 GB). Each place has a mark,
+  where the block's own text starts: the end it found (`rawTextEnd`),
+  lowered to the new end by a `truncate` or `clear` (`rawCut`) and to 0
+  by an assignment (`rawAssigned`), as each runs. The check starts at
+  the rune the mark falls in, so text that is UTF-8 passes wherever the
+  mark is: a mark made wrong, by a call that changed the text, can only
+  miss. A String the block takes (`u = <t`) takes the mark with it, and
+  one it gives back by name (`return <u`) is read from there, so each
+  place it moves has a mark as well, and only `read` places are checked
+  where they are.
+- **A long view is read at its ends.** A view costs nothing to make, so
+  there is no work to charge its check to: of one longer than 4 KB
+  (`raw_view_end` twice) only the first and last 2 KB are read, each
+  from a rune to a rune. Its ends are what its maker chose; a String it
+  views is checked where a block writes it.
+- **Text that was already not UTF-8 is not the block's fault**, and the
+  block that made it so was told, if it could be seen.
+
 ### Errors that carry fields
 
 An error's representation follows its type alone; nothing reads a
@@ -6331,6 +6378,63 @@ runs what is named below:
   through its exported thunk, whose frame starts a trace of its own: it
   keeps a failure's sites in a thread-local (`rt.acrossTrace`), which
   `split.call` adds to the caller's trace.
+
+### Panic traces
+
+A debug build shows a panic with the Rig place of each frame it stands
+in (SPEC §17, "A panic's trace"). A release build, or a stripped one,
+compiles none of it (`rig.panic_traced`) and writes the report alone.
+
+- **Lines.** Emit marks each statement, call, `panic`, function's head,
+  and closure's head with its Rig place: a byte of 1, which Zig source
+  never holds, and the line and column in seven more
+  (`Emitter.enterLine`), or a byte of 2, the same, and the file and
+  function where they are not the last mark's. After each comes the
+  place it stands in again, or, after a function, line 0: code with no
+  Rig place (`leaveLine`); a statement's mark alone ends the one before
+  it, and a call that starts where its statement does has none. The call of another unit's copy that starts a function
+  a split build cuts (`emitCut`) has none either: the function's frame
+  is the one in the unit that owns it. `emit.placeSites` takes them out
+  with the sites and gives the module's lines: `N:C l:c` for each mark,
+  the Zig line, counted from the line before it, and column after it,
+  and the Rig place, under a line `=file.rig` and ` in NAME` (tab apart,
+  the file left out where it is the last one named) where the file or
+  function changes; of two marks with no code between them, the second.
+  `__rig_sites` carries them beside the sites (`SiteTable.lines`). Only
+  a debug build that is not stripped reads the sites or the lines, so
+  `rig build --release`, `--strip`, `--pgo`, and `--bolt` emit no mark
+  and no table (`PackageKind.places`).
+- **The frames.** `rig.writePanicTrace` walks the stack from where the
+  panic was raised, with the unwinder that cannot fault, as Zig's own
+  traces do (`captureCurrentStackTrace`), and reads each address's Zig
+  line and column. Zig's lookup names the innermost function's line
+  alone, so for a function Zig inlined (an `inline fn`, which Rig emits
+  for small functions, `inlining.zig`) `rig.inlinedCalls` reads the
+  unit's debug entries and takes the call of each
+  `DW_TAG_inlined_subroutine` that holds the address, outermost first,
+  each shown as a frame of its own. Each Zig place shows as the place of
+  the last line at or before it in its module's lines
+  (`writeRigPlace`); a place in the runtime, in Zig's library, or after
+  an empty mark matches none and is left out. `RIG_ZIG_TRACE=1` adds
+  Zig's own trace of the emitted Zig after it. `dwarfOf` reaches the
+  debug information Zig's lookup loaded for the address, which its
+  `SelfInfo` keeps private, on macOS and Linux (to recheck at each Zig
+  upgrade). It runs under Zig's own lock (`lockInfo`), and its answer
+  lasts only until the next call: on macOS each object file's DWARF (a
+  split build has one for each unit) is in a table that moves as it
+  grows. On macOS `rig.debugInfoReplaced` first compares the time of each
+  object file the executable names (its `N_OSO` symbols) with the file's:
+  a split build writes its units' objects where the last one did, so an
+  older executable's would describe another program, and a panic or a
+  failure then shows one line in the place of its trace.
+- **One panic at a time.** `rig.panics.lock` is held from a panic's
+  report to the end of its trace, so panics that stop at isolates on
+  several threads do not mix. A panic raised while the lock's holder shows
+  one came from showing it (damaged debug information, say): it writes
+  one line in the trace's place, lets the lock go, and the first panic
+  goes on where it would have (`panicWhileShown`); no later panic reads a
+  trace, since Zig's lock may be left taken. A fault there ends the
+  program (`onOverflow`).
 
 ### Symbols
 
@@ -6587,7 +6691,7 @@ context, `freeSlice`, and the allocator's `free` paths
 | `eql`, `compare` | `==` on anything but a number, `Bool`, plain enum, or error, and every `==` in a generic body: dispatched on the type at compile time, `bytesEql` for text and for slices of integers, Bools, and enums (`std.mem.eql` where a value has bits that do not count), element by element for arrays and other slices (floats included, so a NaN is never equal), field by field for structs, tag then payload for tagged unions, and presence then value for optionals. `compare` is an ordering operator in a generic body or on a plain enum: numbers by the operator, a plain enum's values by `@intFromEnum`, `?String` values by `textLess` (eight bytes at a time as big-endian words). Outside a generic body a `?String` or `[]U8` ordering is `textLess` or `textGreater` itself |
 | `bytesEql`, `textIs` | byte equality, for text `==`, a string pattern (`textIs`), the text keys of the built-in tables, and `E.from_text`: lengths first, then by size, 0-3 bytes by their first, middle, and last; 4-16 by two overlapping words; 17-32 by two overlapping 16-byte vectors; longer by the first 16 bytes, then 32 a step and the last 32. Each word and vector is one unaligned pointer load. An array `@bitCast`, `std.mem.eql`'s, is lowered byte by byte and folded into a load only where LLVM optimizes for speed, so in code a profile finds cold (`--pgo`) it stays byte by byte, through the stack. `bench/eql` times it against `std.mem.eql` by length |
 | `expectShim` | the compile-time check of a Zig-backed declaration: its Zig function's type is exactly the one the Rig signature lowers to, or that type called inline, except that a fallible one returns a named error set of the module's errors in place of `anyerror` |
-| `panic` | the root panic handler, for a runtime panic: flush `print` output, then `panic: msg` on stderr (and the stack trace in a debug build), then `abort`, as `fail` does |
+| `panic` | the root panic handler, for a runtime panic: flush `print` output, then `panic: msg` on stderr (and the trace of Rig places in a debug build, [Panic traces](#panic-traces)), then `abort`, as `fail` does |
 | `io` | the `std.Io` the runtime and the standard library's Zig files use, synchronous on the calling thread: `std.Io.Threaded.global_single_threaded`, or, in a program that makes tasks, a `Threaded` instance `start` sets up and `finish` tears down after its last flush, which the scheduler's threads call into and which runs no tasks |
 | `start`, `process`, `processArgs`, `exitStatus` | what the process started with, stored by the emitted `main` (and `rig test`'s): `std.process.Init.Minimal`, and the arguments as `?String` values, gathered once and freed by `finish`; in a package `rig run` or `rig test` built (whose root sets `Config.run_started`), `start` also creates the file `RIG_PROGRAM_STARTED` names, their evidence that the program ran; `exitStatus` checks the status of `fun main() -> Int`. With `RIG_NO_CRASH_REPORT=1` in its environment, in every build mode, on Linux `start` first sets its core limit to exactly 1 (`RLIMIT_CORE` {1, 1}), at which the kernel passes it to no `core_pattern` pipe (apport) and writes no core. On macOS the program does nothing itself: clearing its own crash handler would stop only the user's ReportCrash, and the system's would still file the crash in /Library/Logs/DiagnosticReports. The process that starts it answers its crash as handled instead: `rig run` and `rig test`, always, with or without the variable (`CrashCatcher` in main.zig, around their `zig run` child; a panic's message and trace are on stderr already). The trade-off: `zig run` compiles and runs in one process, so inside such a run a compiler crash files no .ips either; it still fails the run loudly (no `RIG_RUN_STARTED`, a nonzero status). It still dies by its signal, its stderr unchanged. A test harness sets it for programs that panic on purpose |
 | `sinceStartNs`, `memoryTotals` | `time.since_start` and `os.memory`, which only a program that names one pays for: typecheck notes the name (`sema.noteRuntimeRead`), and the program's root sets `Config.since_start`, for which `start` reads the clock, or `Config.memory`, for which each heap of `alloc.zig` counts what it hands out (`counts`) and the debug leak checker its peak and allocations. Any other program compiles to the runtime with neither the reading nor the counts, and a program that reaches either function without its flag fails to compile |

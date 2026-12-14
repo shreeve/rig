@@ -521,16 +521,72 @@ one argument are all text or all bytes. Lengths and indexes count bytes, and
 `s[i]` reads one, a `U8`. A slice of text ends on rune boundaries:
 `s[a..b]` panics, in every build mode, when `a` or `b` falls inside a
 rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
-checker's boundary, text may hold any bytes: its escapes, `push`, and
-a `for` over text are allowed there, and its slices are not checked for
-runes. Text `raw` made that is not UTF-8 may leave it, at its writer's
-risk; a String made outside `raw` is always UTF-8. Outside `raw`, every
-operation on such text is memory-safe: `runes()` reads each bad byte as
-U+FFFD, `chars()` as a char of its own, and a slice whose end falls on
-a byte that continues a rune panics, except at an end the compiler
-proved a rune boundary, which a release build does not test (a debug
-build panics there, saying the text holds bytes made in `raw`). Every
-slice still checks its bounds. The standard library's I/O gives text as it reads it
+checker's boundary, code may write text's bytes: its escapes, `push`,
+and a `for` over text are allowed there, and its slices are not checked
+for runes. It must leave every String UTF-8, as Rust's `unsafe` must
+leave a `str` UTF-8: text in the middle of a `raw` block may hold any
+bytes, but what leaves the block is text. A debug build checks what it
+can see of that and panics, "text leaving `raw` is not UTF-8 (byte 1)"
+after the block's `file.rig:line:column`; a release build checks
+nothing. The check rejects and changes no program whose text is UTF-8
+as it leaves, reads no place the block may have moved, dropped, or
+viewed, and evaluates nothing again. It sees, of the outermost `raw`
+block:
+
+- the block's value, and a value a `return` or a labeled `break` gives
+  from inside it, when that is text or an optional or fallible of it;
+- as control runs off the block's end, each `String` or `String?`
+  declared before the block that the block writes by name, a local or a
+  field of one (`!t.push(b)`, `@out = ...`): what the block wrote, which
+  is what it added, what follows the shortest it cut the text to
+  (`truncate`, `clear`), or all of it once assigned;
+- the same of text reached through a `!T` parameter, `self` included,
+  as a `return`, `break`, or `continue` leaves too, since the caller
+  keeps it.
+
+The check costs what the block wrote, not what the text holds, so a
+`raw` block that adds a byte may run once for each byte of a long text.
+That is so of text it writes where it is, and of a String it takes from
+a local or a field of one and gives back by name: `u = <t` (or
+`<t ?? String()`), then `return <u`, `t = <u`, or `u` as the block's
+value. A String it gets or
+gives any other way, from a call (`u = add(<t, b)`, `return add(<t, b)`)
+or a branch (`u = <t if c else String()`), is read whole as it leaves,
+and so is one whose text an assignment replaced by a new one.
+A function called from inside `raw` is checked at the exits of its own
+`raw` block: one that adds only `C3`, for the next call to finish the
+rune, panics.
+
+It does not see, and the contract holds there all the same:
+
+- an element, `!xs[i].push(b)`, or a field reached through an index, a
+  handle, or a view held in a local;
+- a write through a name of its own, `w = !t`, through a write view the
+  block gives to a call or a closure (`put(!t)`, `swap(!t, s)`), or of a
+  closure's capture by a `raw` block inside the closure;
+- text of a `!T` parameter the block also names alone, `print(out)`
+  (`print(out[..])` does not);
+- what the block adds after a call it makes, or a write view it gives,
+  shortens the text;
+- an object or a List the block assigns, moves, or fills whole
+  (`p = Part(t: <t)`, `!xs.push(<t)`), or a place it moves or drops;
+- text whose type is a type parameter there, `@v = <x` of a `T`;
+- a `?String` place it assigns, text it passes to a call, and text that
+  stays inside it;
+- the middle of a view longer than 4 KB, a `?String` or a `Static`,
+  which is read in its first and last 2 KB;
+- a local's text as a `return`, `break`, or `continue` leaves, and all
+  text as a failure (`!`, `?`, or an error returned) or a panic does;
+- what a block adds to text that was already not UTF-8.
+
+Text that is not UTF-8 and leaves anyway breaks the contract, never
+memory safety: `runes()` reads each bad byte as U+FFFD, `chars()` as a
+char of its own, and a slice whose end falls on a byte that continues a
+rune panics, except at an end the compiler proved a rune boundary, which
+a release build does not test (a debug build panics there, saying the
+text holds bytes made in `raw`). Every slice still checks its bounds.
+Text that is not UTF-8 stays in a `List[U8]` or a `[]U8`, or inside
+`raw`. The standard library's I/O gives text as it reads it, unchecked,
 until 0.8.
 
 Text is measured in four units, each with one name: a **byte**, what
@@ -1504,8 +1560,10 @@ must be in range, `0 <= at` and `at + $size(T) <= len`: a constant
 offset into an array is checked at compile time, and any other when the
 program runs, which panics in every build mode when it is not. A float
 is read and written by its bits, so a NaN's payload survives. `Endian`
-is a built-in name, like `List`, and is reserved. A String appends a
-number's bytes with `!t.push[T, e](v)` ([String](#string)).
+is a built-in name, like `List`, and is reserved. `!xs.push[T, e](v)`
+of a `List[U8]` appends the bytes `write[T, e]` would store, after the
+last, with the same `T` and `e`; a String appends an integer's, in
+`raw` ([String](#string)).
 
 ```rig
 sub main()
@@ -11550,6 +11608,7 @@ owns one), and read views.
 | `List(a)`, `List[T](a)` | a new List holding a copy of each element of the array or slice `a`, in one allocation of exactly their count, as `String("abc")` copies text: `List([1, 2, 3])`; typed by `a`, by context, or by brackets; the elements are plain data, which limit no place |
 | `List.filled(n, x)`, `List[T].filled(n, x)` | a List of `n` copies of `x` (typed by `x`, by context, or by brackets); `x` must copy (below); panics when `n` is negative |
 | `!v.push(x)` | append; an owning `x` is moved or cloned in |
+| `!v.push[T, e](x)` | of a `List[U8]`: append the bytes of the number `x`, a `T`, in byte order `e` ([Bytes](#bytes)) |
 | `v.len` | the number of elements, at most `2^62 - 1`: a List never grows past it, and growth that would panics ("length out of range"), so reading the length makes no test |
 | `v.is_empty()` | `v.len == 0`; it only reads, so `!v.is_empty()` is rejected (negate with `not`) |
 | `v[i]`, `v[i] = x` | the element at `i`, a place as a field is: read in place, viewed with `?v[i]` or `!v[i]`, taken with `<v[i]` when `T` is optional, and assigned, which drops the old value (bounds-checked) |
@@ -15016,7 +15075,31 @@ or stored as a value, even inside `raw`. Rig has no raw pointers yet ([roadmap](
 
 Everything else inside a `raw` block is still checked. A `raw` block
 can yield a value, and a safe function may wrap raw code, which is the
-intended pattern: its callers need no `raw`.
+intended pattern: its callers need no `raw`. Text may hold any bytes
+inside `raw`, but must be UTF-8 again as it leaves, which a debug build
+checks ([Strings](#strings)):
+
+```rig
+sub put_bytes(out: !String, bytes: []U8)
+  raw
+    for i in 0..bytes.len
+      !out.push(bytes[i])
+
+sub main()
+  t = String("caf")
+  e: [2]U8 = "\xc3\xa9"
+  put_bytes(!t, ?e[..])
+  print(t, t.len)
+```
+
+```output
+café 5
+```
+
+Given only `C3`, the first of é's bytes, `put_bytes` would leave `t`
+holding a byte that is no text, and a debug build would panic as the
+block ends: "text leaving `raw` is not UTF-8 (byte 3)", after the
+block's place in the file.
 
 ```rig
 extern fun abs(n: I32) -> I32
@@ -15515,7 +15598,8 @@ of several lines is written as it is after it. The program ends where it
 stands: no drop, `defer`, `errdefer`, or leak check runs. A runtime
 panic (an index out of range, an overflow) is the same event: it writes
 out the buffered output and writes `panic: ` and its message, with no
-location (and a stack trace in a debug build), and ends with status 134.
+location, and ends with status 134. In a debug build either is followed
+by its trace ("A panic's trace", below).
 In a test, a panic ends the run after `FAIL  name: panicked` and the
 count so far. Inside `task.isolate(f)`, a panic writes the same report
 and stops at that boundary instead, and the program goes on
@@ -15547,6 +15631,8 @@ sub main()
 
 ```stderr exit=134
 main.rig:2:28: panic: odd: 3
+  main.rig:2:28 in half
+  main.rig:9:9 in main
 ```
 
 ```rig reject
@@ -15557,6 +15643,69 @@ sub main()
 
 ```error
 `panic` ends the program and gives no value, so it stands as a statement or as a branch's value
+```
+
+### A panic's trace
+
+In a debug build (`rig run`, `rig test`, `rig build` without
+`--release`), a panic's report is followed by its trace: a line
+`  file.rig:L:C in NAME` for each frame the panic stands in, innermost
+first, the function named as in a failure's trace
+([§13](#a-failures-trace)). The first is where the panic stands: the
+`panic`, or for a runtime panic the call or statement whose check
+failed. Each after it is the call of the function before it, out to
+`main`, the function a task runs, or the test. A function the compiler
+made part of its caller (a small one, or one marked `inline`) shows as
+called all the same. A frame of std's code shows under std's file,
+`std/text.rig`; the runtime's frames, and Zig's, are left out. A status
+outside 0..255 that `fun main() -> Int` gives panics at `main` itself,
+where the function starts. A panic in a task shows the task's frames,
+out to the function it runs, and on through its waiter's when the task
+ran on the waiter's stack; the report `panic: a task this one waited for
+panicked`, which may follow, has no trace of its own. A line `  ...`
+stands for frames that could not be named. When panics stop at isolates
+on several threads at once ([§18](#isolating-a-panic)), each report is
+followed by its own trace before the next begins.
+
+The trace is read from the stack and the program's debug information, so
+only a debug build has one. A release build (`--release`) and a stripped
+one (`--strip`) write the report alone: to see where such a panic
+stands, build the program without those flags and run it again. On macOS
+the debug information stays in the object file the build left in Rig's
+cache, and the executable names it: with that file gone, a panic's trace
+is the one line `  (no trace: the program's debug information is gone)`,
+and building again brings it back. A build in several units (`--units`)
+writes those files where the last one did, so an executable kept from an
+earlier build shows, for a panic's trace or a failure's, the one line
+`  (no trace: the program was built again, which replaced its debug information)`.
+`RIG_ZIG_TRACE=1` adds the stack of
+the emitted Zig after the trace, for work on Rig itself.
+
+```rig
+fun at(xs: ?List[Int], i: Int) -> Int
+  xs[i]
+
+fun total(xs: ?List[Int], n: Int) -> Int
+  sum = 0
+  for i in 0..n
+    sum += at(xs, i)
+  sum
+
+sub main()
+  xs = List[Int]([1, 2, 3])
+  print(total(?xs, 3))
+  print(total(?xs, 4))
+```
+
+```output
+6
+```
+
+```stderr exit=134
+panic: index out of bounds
+  main.rig:2:3 in at
+  main.rig:7:12 in total
+  main.rig:13:9 in main
 ```
 
 ---
