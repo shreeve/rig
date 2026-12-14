@@ -333,9 +333,9 @@ not UTF-8 by design, JavaScript's with lone surrogates, is
 `text.find_any` of the rune itself (`find_any["\n\u{2028}"]`, not
 `"\n\xe2"`), a byte test at an offset is `s.starts_with(p, at: i)`,
 and binary records go in a `List[U8]`, grown with `resize` and written
-with `write[T, e](at, v)`, or appended to with `push[T, e](v)`. A byte
-of `0x80` or more alone in `find_any`'s set, as `raw` can write one,
-now never matches. Text that is not UTF-8 and leaves anyway breaks the contract,
+with `write[T, e](at, v)`, or appended to with `push[T, e](v)`. A
+continuation byte, `0x80` to `0xbf`, alone in `find_any`'s set, as `raw`
+can write one, now never matches. Text that is not UTF-8 and leaves anyway breaks the contract,
 never memory safety. Outside `raw`, every operation on such text stays
 memory-safe: `runes()` reads each bad byte as U+FFFD,
 `chars()` as a char of its own, and a slice whose end falls on a byte

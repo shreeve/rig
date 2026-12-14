@@ -1397,6 +1397,7 @@ test "text find_any runes", '''
   3 2 -1
   38 42
   1 5 5 9
+  -1 2
   true true true true false true
 '''
   # A set's runes past ASCII are found whole: U+2026 shares U+2028's
@@ -1412,6 +1413,8 @@ test "text find_any runes", '''
   t = "a\u{2026}b\u{2028}c`d"
   raw
     print(text.find_any["\n\xe2"](t, 0) ?? -1, text.find_any["\n\xe2"](t, 2) ?? -1, text.find_any["\n\r\xe2`{@"](t, 2) ?? -1, text.find_any["\n\r\xe2`{@"](t, 6) ?? -1)
+    # A byte that continues a rune starts none, so it never matches.
+    print(text.find_any["\xa9"]("\u{e9}", 0) ?? -1, text.find_any["\xa9x"]("\u{e9}x", 0) ?? -1)
   # `starts_with` at an offset tests bytes.
   print(s.starts_with("c", at: 5), s.starts_with("\u{2026}", at: 2), s.starts_with("ab"), s.starts_with("e", at: s.len - 1), s.starts_with("ee", at: s.len - 1), "".starts_with("", at: 0))
 
