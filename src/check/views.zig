@@ -4019,8 +4019,13 @@ pub fn writeViewOf(self: *Checker, ty: TypeId) Error!TypeId {
 pub fn spliced(self: *Checker, whole: Sexp, parts: []const Sexp, withs: []const []const u8) Error![]const u8 {
     const a = self.ctx.arena.allocator();
     var w = self.ctx.span(whole);
-    // A self's sigil is written before the call's own span.
-    if (whole.isKind(.call) and ir.Call.callee(whole).isKind(.member)) w.start = @min(w.start, self.ctx.span(ir.Member.object(ir.Call.callee(whole))).start);
+    // A self's sigil is written before the call's own span, and a
+    // chain's before its first stage's.
+    var first = whole;
+    while (first.isKind(.call) and ir.Call.callee(first).isKind(.member)) {
+        first = ir.Member.object(ir.Call.callee(first));
+        w.start = @min(w.start, self.ctx.span(first).start);
+    }
     const order = try a.alloc(usize, parts.len);
     for (order, 0..) |*o, i| o.* = i;
     try stable.sort(usize, a, order, Checker.SpanOrder{ .ctx = self.ctx, .parts = parts }, Checker.SpanOrder.less);

@@ -492,7 +492,7 @@ test "a view a held String's method gives is used with no `?`", "a 1 1\na\nab"
   f(!s)
   print(s)
 
-fail "what a chain over a slice of an owner gives is kept written `?`", "4:6: `a[1..].filter(|s| s.len > 0).collect()` keeps a view of `a[1..]` while `r` lives; write `?a[1..].filter(|s| s.len > 0).collect()`", "5:6: `a[1..].find(|s| s.len > 0)` keeps a view of `a[1..]` while `g` lives; write `?a[1..].find(|s| s.len > 0)`", "6:6: `a[1..].reverse().collect()` keeps a view of `a[1..]` while `t` lives; write `?a[1..].reverse().collect()`", errors: 3
+fail "what a chain over a slice of an owner gives is kept written `?`", "4:5: `a[1..].filter(|s| s.len > 0).collect()` keeps a view of `a[1..]` while `r` lives; write `?a[1..].filter(|s| s.len > 0).collect()`", "5:5: `a[1..].find(|s| s.len > 0)` keeps a view of `a[1..]` while `g` lives; write `?a[1..].find(|s| s.len > 0)`", "6:5: `a[1..].reverse().collect()` keeps a view of `a[1..]` while `t` lives; write `?a[1..].reverse().collect()`", errors: 3
   a: List[String] = List()
   !a.push(String("abc"))
   n = a[..].filter(|s| s.len > 0).count()
@@ -513,7 +513,7 @@ fail "a `match` that gives its slice keeps it written `?`", "2:11: this `match` 
       v => v
   print(r, f(!s))
 
-fail "what a chain's `zip` gives is kept with both sources written `?`", "6:13: `?xs.zip(ys).map(|x, y| y).collect()` keeps a view of `ys` while `r` lives; write `?xs.zip(?ys).map(|x, y| y).collect()`", errors: 1
+fail "what a chain's `zip` gives is kept with both sources written `?`", "6:13: `xs.zip(ys).map(|x, y| y).collect()` keeps a view of `ys` while `r` lives; write `?xs.zip(?ys).map(|x, y| y).collect()`", errors: 1
   xs = List([1, 2])
   ys: List[String] = List()
   !ys.push(String("a"))
