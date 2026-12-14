@@ -1061,6 +1061,29 @@ fix "view.kept", "r = head(?xs)", resolved: false, prints: "4"
   r = head(xs)
   print(r)
 
+fix "view.kept", "best = ?line if line.len > best.len", resolved: false, prints: "bcd"
+  t = String("a\nbcd\nef")
+  best: ?String = ""
+  for line in t.lines()
+    best = line if line.len > best.len
+  print(best)
+
+fix "view.kept", ".named(n) => return ?n", resolved: false, prints: "abc"
+  enum Item
+    named(n: String)
+    other
+
+  obj Out
+    item: Item
+
+  fun name(t: ?Out) -> ?String
+    match t.item
+      .named(n) => return n
+      .other => return ""
+
+  o = Out(item: .named(n: String("abc")))
+  print(name(o))
+
 fix "view.returned", "return ?@names[i]", resolved: false, prints: "b"
   obj P
     names: List[String]
