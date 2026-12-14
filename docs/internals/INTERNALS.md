@@ -1875,12 +1875,25 @@ while that view's loan lives, and what a `?String` or a `[]T` views, are
 not: the slice is a value carrying the view's loans. `synthSlice` types
 it as that view, whose own rows are the
 slice's (`sliceViewOf`), and the same branch records it implicit with no
-rows: it is the view already. The ownership checker walks an implicit
+rows: it is the view already. A slice that is only read where it
+stands (`Expect.view_used`: the subject of a `match` or `matches`, a side
+of a comparison, what a member reads, a method's self, a chain's source)
+is that view too (`viewedSlice`). The ownership checker walks an implicit
 view with no rows as `?e` (`walkImplicitView`), so the slice is walked
 exactly as `?xs[a..b]` is, and emit writes it as it writes
-`?xs[a..b]`: the slice. Where the parameter takes a write view or a
-value of its own, the argument is rejected with what to write
+`?xs[a..b]`: the slice. It asks for one wherever it walks an expression
+(`bareView`), not at each construct that may read one, and a self-checking
+build stops at an implicit view recorded in code it walked and never
+walked as a view (`expectViewsWalked`). Where the parameter takes a write
+view or a value of its own, the argument is rejected with what to write
 (`sliceArgRejected`); a slice anywhere else is written with its view.
+
+A view that is kept is written. `unmarkedView` reports a bare place, an
+owner or a held write view, where a read view of it is bound, stored in a
+field, a payload, or an element, assigned, or returned; `keptViews` reports
+one a call's result, a chain's, or a `match` over a slice carries out of
+its statement, and one a call stores. Both give the `?` as an exact fix
+(`view.kept`, `view.returned`).
 
 A variant literal whose enum comes from where it goes, `.v` or
 `.v(...)`, where a view held by address goes (a `?E` of an enum that is
