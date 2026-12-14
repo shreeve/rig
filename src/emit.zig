@@ -8499,13 +8499,13 @@ pub const Emitter = struct {
         }
         if (is_eq and self.comparesStructurally(operands)) {
             if (kind == .@"!=") try self.w.writeAll("!");
-            return self.emitCall2(rt(.eql) ++ "(", operands, ")");
+            return self.emitCall2(rt(.eql) ++ "(", .{ comparedPlace(operands[0]), comparedPlace(operands[1]) }, ")");
         }
         if (!is_eq) if (self.orderOperator(kind, operands)) |order| {
             // Strings and byte slices order by their bytes.
             if (order.bytes) {
                 if (!bare) try self.w.writeAll("(");
-                try self.emitCall2(order.test_, operands, ")");
+                try self.emitCall2(order.test_, .{ comparedPlace(operands[0]), comparedPlace(operands[1]) }, ")");
                 if (!bare) try self.w.writeAll(")");
                 return;
             }
@@ -8546,6 +8546,14 @@ pub const Emitter = struct {
         try self.w.print(" {s} ", .{op});
         try self.emitExpr(operands[1]);
         if (!bare) try self.w.writeAll(")");
+    }
+
+    /// Operand `o` of a comparison, read where it is: `s == ?t` compares
+    /// the place `t`, as `s == t` does.
+    fn comparedPlace(o: Sexp) Sexp {
+        if (!o.isKind(.read)) return o;
+        const p = ir.Read.operand(o);
+        return if (p == .src or p.isKind(.member)) p else o;
     }
 
     /// `a / b` and `a % b` (see `divBuiltin`).
