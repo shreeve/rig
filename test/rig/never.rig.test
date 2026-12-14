@@ -523,6 +523,67 @@ bomb "a select arm that ends in a call runs it", "got 7", prints: "before"
   )!
   print(x)
 
+test "a select whose arms all end in a call takes its value from a return", seeds: 20, "3 4 5"
+  use std.task
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+  sub main()!
+    a = *Chan[Int](1)
+    b = *Chan[Int](1)
+    !b.send(7)!
+    x = task.select(
+      (!a).on_recv(|v| fail("a")),
+      (!b).on_recv(|v|
+        return 3 if v == 7
+        fail("x")
+      ),
+    )!
+    !b.send(7)!
+    y = task.select(
+      (!a).on_recv(|v| panic("a")),
+      (!b).on_recv(|v|
+        return 4 if v == 7
+        panic("x")
+      ),
+    )!
+    !b.send(7)!
+    z = task.select(
+      (!b).on_recv(|v|
+        return 5 if v == 7
+        fail("x")
+      ),
+      (!a).on_recv(|v| panic("a")),
+    )!
+    print(x, y, z)
+
+# An arm whose last line goes on says what the value is, wherever it stands.
+test "a select arm that returns none beside a call takes another arm's type", seeds: 20, "none 8"
+  use std.task
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+  fun maybe(n: Int?) -> Int?
+    n
+  sub main()!
+    a = *Chan[Int](1)
+    b = *Chan[Int](1)
+    !a.send(7)!
+    x = task.select(
+      (!a).on_recv(|v|
+        return none if v == 7
+        fail("x")
+      ),
+      (!b).on_recv(|v| maybe(v)),
+    )!
+    !b.send(8)!
+    y = task.select(
+      (!a).on_recv(|v|
+        return none if v == 7
+        panic("x")
+      ),
+      (!b).on_recv(|v| maybe(v)),
+    )!
+    print(x, y ?? 0)
+
 # ---- The body ---------------------------------------------------------------
 
 fail "a body that can reach its end", "2:3: `fail` is declared `-> Never`, but it returns here; end this path with `panic(...)`, `os.exit(...)`, or a `loop` with no `break`", errors: 1
