@@ -2,7 +2,7 @@
 # keep a view; leave it out to use one. An accepted program here is the
 # accepted program with each `?` written.
 
-test "a held write view passed bare is only read, twice in one call", "6 6\n4 1\n3"
+test "a held write view passed bare is only read, twice in one call", "6 6\n4 2\n3"
   # `size(p, p)` is `size(?p, ?p)`: neither argument changes `p`, so a
   # read view of `p` made before still lives after it.
   obj Box
@@ -83,14 +83,14 @@ test "a task given a held write view to read holds a read view", "2 1"
     a.len + b.len
 
   sub f(p: !List[Int])
-    t = two(p, p)&
+    t = two(?p, ?p)&
     n = p.len
     print(>t, n)
 
   xs = List([1])
   f(!xs)
 
-fail "a held write view read and written in one call conflicts as `?p` does", "5:8: cannot change `p` while a read view of it is still in use"
+fail "a held write view read and written in one call conflicts as `?p` does", "5:9: cannot change `p` while a read view of it is still in use"
   sub g(a: ?List[Int], b: !List[Int])
     !b.push(a.len)
 
@@ -100,7 +100,7 @@ fail "a held write view read and written in one call conflicts as `?p` does", "5
   xs = List([1])
   f(!xs)
 
-fail "a change after a view kept of a bare held write view is rejected", "7:4: cannot change `p` while a read view of it is still in use"
+fail "a change after a view kept of a bare held write view is rejected", "7:3: cannot change `p` while a read view of it is still in use"
   fun head(a: ?List[String]) -> ?String
     ?a[0]
 
@@ -113,3 +113,96 @@ fail "a change after a view kept of a bare held write view is rejected", "7:4: c
   xs: List[String] = List()
   !xs.push(String("a"))
   f(!xs)
+
+test "a loop's header views what its call reads, unmarked", "a\nb c\n\na\nb\nc\n\na\nb\nc\n\nb c\n2 2\n3"
+  # The source itself, an argument, a nested call's, and a chain's: each
+  # is viewed while the loop walks it, as if its `?` were written.
+  fun words(t: ?String) -> List[?String]
+    out: List[?String] = List()
+    for line in t.lines()
+      for w in line.split(" ")
+        !out.push(w)
+    out
+
+  obj Doc
+    body: String
+
+  body = String("a\nb c")
+  sep = String("\n")
+  for line in body.split(sep)
+    print(line)
+  print("")
+  for w in words(body)
+    print(w)
+  print("")
+  d = Doc(body: String("a b c"))
+  for w in d.body.split(" ")
+    print(w)
+  print("")
+  for l in body.lines().filter(|l| l.len > 1)
+    print(l)
+  n = body.lines().count()
+  print(n, body.lines().count())
+  t = 0
+  for w in words(d.body)
+    t += w.len
+  print(t)
+
+fail "what a loop's header views is not changed in the loop", "5:3: cannot change `body` while a read view of it is still in use", "8:3: cannot change `sep` while a read view of it is still in use", errors: 2
+  body = String("a\nb c")
+  sep = String("\n")
+  for line in body.lines()
+    print(line)
+    !body.append("d")
+  for line in body.split(sep)
+    print(line)
+    !sep.append("d")
+
+fail "a loop over a view of a value made in its header names the value first", "4:10: the loop would view `mk()` after it is dropped; bind it to a name first: `t = mk()`, then `for l in t.lines()`", errors: 1
+  fun mk() -> String
+    String("a\nb")
+
+  for l in mk().lines()
+    print(l)
+
+fail "a chain's result that is kept keeps its `?`", "3:6: `t.lines()` keeps a view of `t` while `xs` lives; write `?t.lines()`", errors: 1
+  # `for l in t.lines()` and `t.lines().count()` use the view; `xs` keeps it.
+  t = String("a\nb")
+  xs = t.lines().collect()
+  print(xs.len)
+
+test "a view of a held write view that is only used needs none", "3 2\n2"
+  fun head(v: ?List[Int]) -> ?Int
+    ?v[0]
+
+  sub f(q: !List[Int])
+    print(head(q), q.len)
+    n = head(q) + 0
+    !q.push(n)
+    for x in q
+      print(x) if x == 2
+    !q.push(1)
+
+  xs = List([3, 2])
+  f(!xs)
+
+test "a slice is a read view already, so what a chain over it gives needs no `?`", "ab 2"
+  fun shortest(xs: []String) -> (?String)?
+    return xs.min_by(|s| s.len)
+
+  a: List[String] = List()
+  !a.push(String("abc"))
+  !a.push(String("ab"))
+  xs = ?a[..]
+  ys = xs.filter(|s| s.len > 0).collect()
+  print(shortest(?a) ?? "", ys.len)
+
+fail "what a chain over a slice gives views what the slice views", "7:1: cannot change `a` while a read view of it is still in use", errors: 1
+  # No `?` is written, and the List is still held.
+  a: List[String] = List()
+  !a.push(String("abc"))
+  xs = ?a[..]
+  ys = xs.filter(|s| s.len > 0).collect()
+
+  !a.clear()
+  print(ys.len)

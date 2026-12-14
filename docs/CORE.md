@@ -350,18 +350,22 @@ back to the operating system with the process. *(built)*
 **4. `?x` makes a read view of the place `x`, and `!x` a write view,
 whichever the context expects** ([§4](#4-one-view-table)). Nothing
 changes what a read view sees while it is in use, except a cell's own
-calls (sentence 9). A `?` may
-go unwritten where its view lasts only for the use: an argument, a
-method's self, or a header's subject (sentence 1), and `print` and
-`String` read their arguments the same way. The sigil is written wherever
-its view may outlast its statement: when it is kept in a binding or a
-field, kept by the call it is passed to (`!p.watch(?t)`), or kept by a
-call's result that is stored in a binding, a field, or a return, or
-handed to a call that keeps it (`r = head(?v)`, `xs = ?b.all()`,
-`!xs.push(head(?v))`). So is every `!`. A result used within its
-statement (`print(head(v).len)`) leaves it unwritten. `!` makes a write
-view of any value, named or temporary: `!mk().pop()` makes one of the
-value `mk()` makes, which lives until its statement ends ([§3](#3-temporaries)),
+calls (sentence 9). *(built)*
+
+**Write `?` to keep a view; leave it out to use one.** A view is kept by a
+name, a field, or a `return`, and by a call, closure, or task that holds on
+to it; and a result that holds a view is kept the same way: `r = ?v`,
+`r = head(?v)`, `xs = ?b.all()`, `!p.watch(?t)`, `!xs.push(head(?v))`.
+Returning a read view that is already one (`return v`, `v: ?T`) makes none,
+so it needs no `?`. Anywhere else a view is only used and needs no `?`: an
+argument, a method's self, what `print` and `String` read, and a header's
+subject with every place a call there reads (`for line in body.lines()`),
+which is read-only while the loop walks it. A `?` may be written for a use
+too, and no `?` lets a view outlive what it views. Every `!` is written, so
+a held write view given bare where a read view goes is only read. *(built)*
+
+`!` makes a write view of any value, named or temporary: `!mk().pop()` makes
+one of the value `mk()` makes, which lives until its statement ends ([§3](#3-temporaries)),
 so every change is still marked by `!`. *(built* for the rows of §4
 marked built.*)* A written `!` must make a write view: `!x` is rejected
 wherever `x` is only read: an operand, an index, `print`, a copy, or an

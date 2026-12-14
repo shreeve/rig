@@ -459,9 +459,11 @@ pub const Checker = struct {
     /// variant the checker knows, by name (`constVariant`).
     fixed_variants: std.AutoHashMapUnmanaged(SymbolId, []const u8) = .empty,
     /// The chains whose result holds views of the items of their source,
-    /// each a consumer's call to the source it walks and the source's
-    /// type, learned by a quiet check (`chainSource`, `chainTypes`).
-    chain_views: std.AutoHashMapUnmanaged(parser.NodeId, struct { root: Sexp, ty: TypeId }) = .empty,
+    /// each a consumer's call to the source it walks, the source's type,
+    /// and the calls whose results its own result may keep too: a
+    /// `zip`'s second source and a `reduce`'s start. Learned by a quiet
+    /// check (`chainSource`, `chainTypes`).
+    chain_views: std.AutoHashMapUnmanaged(parser.NodeId, struct { root: Sexp, ty: TypeId, others: [2]Sexp = .{ .nil, .nil } }) = .empty,
     /// The binding conditions whose `else` is being checked, innermost
     /// last: a name one binds is unbound there (`unboundHint`).
     else_conds: std.ArrayList(Sexp) = .empty,
@@ -730,6 +732,10 @@ pub const Checker = struct {
         /// view is expected (`viewByRows`), and a slice there as `?xs[a..b]`
         /// would be (`synthSlice`).
         view_arg: Sexp = .nil,
+        /// An operand that is only read where it stands: what a member is
+        /// read of, a side of a comparison, a match's subject. A slice
+        /// there is viewed as `?xs[a..b]` would be (`CallCheck.usedSlice`).
+        view_used: Sexp = .nil,
         /// The template whose context takes its value (`synthTemplate`): an
         /// unannotated binding's, or one where a `String` or `?String` goes.
         template_ok: Sexp = .nil,

@@ -628,6 +628,15 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
         // What checking the source records is taken back when the loop
         // is over an iterator (`elaborateFor`).
         const mark = self.ctx.mark();
+        // A slice walked where it stands is walked as `?xs[a..b]` is.
+        if (mode == .iter and rig.isRangeIndex(source)) {
+            const sliced = try synthQuiet(self, ir.Index.object(source));
+            if (!self.isPoison(sliced) and CallCheck.sliceViewsObject(self, sliced)) {
+                mode = .read;
+                eff = .read;
+                @constCast(node.items())[ir.slot(.@"for", .mode)] = .{ .tag = .read };
+            }
+        }
         var source_ty = if ((mode == .read or mode == .write) and rig.isRangeIndex(source))
             try ViewCheck.viewSlice(self, source, if (mode == .read) .read else .write)
         else
@@ -1510,6 +1519,7 @@ pub fn checkMatchSubject(self: *Checker, node: Sexp) Error!Checker.MatchSubject 
     // A header's subject is matched where it stands, which
     // `headerViewsBranch` decides for a branch.
     self.expect.in_place = subject;
+    self.expect.view_used = subject;
     var scrutinee = if (mode == .write) try ViewCheck.synthOperand(self, subject) else try PatternCheck.synthExpr(self, subject);
     const subject_hands = ViewCheck.hands(self, subject);
     if (mode == .read and !self.isPoison(scrutinee)) switch (subject_hands.kind) {

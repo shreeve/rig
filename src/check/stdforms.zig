@@ -3664,6 +3664,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
         innermost = ir.Call.callee(root);
         root = ir.Member.object(innermost);
     }
+    const for_source = self.expect.chain_for != .nil and CompatCheck.sameNode(call, ir.For.source(self.expect.chain_for));
     // A chain over a Map or a Set walks its entries or members, as a
     // `for` over it does: its root is written again as `?m.items()`
     // (`rig.Parser.itemsOf`), where it stands.
@@ -3697,7 +3698,6 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     const found = (try chainSource(self, root, method, stages)) orelse return null;
     const kind = found.kind;
     const consumer = rig.isChainConsumer(method);
-    const for_source = self.expect.chain_for != .nil and CompatCheck.sameNode(call, ir.For.source(self.expect.chain_for));
     if (try noEnumerate(self, call, for_source)) return self.t().invalid_id;
     if (!consumer and !for_source) {
         try self.errAt(call, "a chain is not a value: end it with a consumer (`.count()`, `.collect()`), or make it a `for` loop's source", .{});
@@ -3767,7 +3767,16 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     }
     var views = false;
     if (!try chainTypes(self, call, root, kind, zip, &views)) return self.t().invalid_id;
-    if (views and !for_source) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = root, .ty = found.ty });
+    if (views and !for_source) {
+        const second: Sexp = if (zips > 0) zipSource(self, call) else .nil;
+        try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = root, .ty = found.ty, .others = .{ second, .nil } });
+    } else if (!for_source and std.mem.eql(u8, method, "reduce")) {
+        // What a `reduce` gives may view its source's items, its `zip`'s,
+        // or what its start views.
+        const start = args[0];
+        const ty = try FlowCheck.synthQuiet(self, start);
+        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = if (madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call) else .nil, start } });
+    }
     const node = if (for_source) self.expect.chain_for else call;
     const id = node.list.id;
     if (self.ctx.parser == null) {
@@ -3867,6 +3876,15 @@ fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
     return false;
 }
 
+/// The second source of the `zip` in the chain `call`.
+fn zipSource(self: *Checker, call: Sexp) Sexp {
+    var at = call;
+    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+        if (std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(at))), "zip")) return ir.Call.args(at)[0];
+    }
+    return .nil;
+}
+
 /// Whether a stage of the chain that ends at `e` is a `zip`.
 fn zipBelow(self: *Checker, e: Sexp) bool {
     var at = e;
@@ -3888,7 +3906,11 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
     if (root.isKind(.@"..")) return .{ .kind = .range };
     // A module's or a type's function (`par.map`, `task.all`) is no chain.
     if ((try CallCheck.moduleNamed(self, root)) != null or (try CallCheck.namedType(self, root)) != null) return null;
+    // A chain reads a slice written with no `?` where it stands.
+    const saved = self.expect.view_used;
+    self.expect.view_used = root;
     const ty = try FlowCheck.synthQuiet(self, root);
+    self.expect.view_used = saved;
     if (self.isPoison(ty)) return null;
     const peeled = sema.unwrapViews(self.ctx, ty);
     const elem: ?TypeId = switch (self.ctx.types.get(peeled)) {

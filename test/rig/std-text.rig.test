@@ -1363,13 +1363,12 @@ test "text interner", '''
   !more.reserve(4, bytes: 16)
   print((!more).intern(""), (!more).intern("x"), (!more).intern(""), more.len)
 
-fail "a slice of a temporary as a self", "a slice of a String views it; write `(?mk()[1..])`"
-  # A method's self that slices a temporary takes its `?` inside
-  # parentheses: `?mk()[1..].trim()` puts it before the whole call.
+test "a slice of a temporary as a self", "abc abc"
+  # The temporary lives until its statement ends, and is dropped then.
   fun mk() -> String
     String(" abc ")
 
-  print(mk()[1..].trim())
+  print(mk()[1..].trim(), (?mk()[1..]).trim())
 
 fail "a program's own Words", "type mismatch: expected `Words`, got `std.prelude.Words`"
   # The iterator `s.words()` gives is named apart from a program's own

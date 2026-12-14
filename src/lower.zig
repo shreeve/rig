@@ -3763,10 +3763,11 @@ fn catchAllByAddress(ctx: *const SemContext, ty: TypeId, in_place: bool) bool {
 /// Whether a `print`, `String(...)`, or `append` argument `a` is read where it
 /// is, by address: a place that owns storage, or a view of one (a
 /// function's binding, or a field or element of a value, not a slice,
-/// which is a new value). Plain data is copied whole where it is read.
-/// Decided once: emit passes its address, and the ownership checker holds
+/// which is a new value), written with its `?` or not. Plain data is copied
+/// whole where it is read. Decided once: emit passes its address, and the ownership checker holds
 /// the place it reads while the later arguments run (`holdRead`).
 fn printsByAddress(ctx: *const SemContext, a: Sexp) bool {
+    if (a.isKind(.read)) return printsByAddress(ctx, ir.Read.operand(a));
     const place = switch (a) {
         .src => if (ctx.symbolOf(a)) |id| switch (ctx.symbols.items[id].kind) {
             .param, .local, .capture => ctx.symbols.items[id].scope != sema.module_scope and ctx.callableOf(a) == null,

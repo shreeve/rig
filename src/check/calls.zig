@@ -1765,7 +1765,8 @@ pub fn listSliceElem(self: *Checker, object: Sexp, obj_ty: TypeId, peeled: TypeI
 pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
     const object = ir.Index.object(e);
     const range = ir.Index.index(e);
-    const arg = !written and CompatCheck.sameExpr(e, self.expect.view_arg);
+    const used = !written and usedSlice(self, e);
+    const arg = !written and (used or CompatCheck.sameExpr(e, self.expect.view_arg));
     // A slice of a temporary is reported below, once. An argument's
     // is viewed only where the slice views what it slices.
     const obj_ty = if (ViewCheck.hands(self, object).hasStorage() or !(written or arg)) try ViewCheck.synthOperand(self, object) else if (written) try PatternCheck.synthExpr(self, object) else blk: {
@@ -1816,7 +1817,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
                 return self.t().invalid_id;
             }
             if (viewed and !StmtCheck.placeOf(self, object).named()) try ViewCheck.viewTempIn(self, object, e);
-            return self.t().string_view_id;
+            return viewedSlice(self, e, self.t().string_view_id, used and viewed);
         },
         else => (try listSliceElem(self, object, obj_ty, peeled)) orelse return self.t().invalid_id,
     };
@@ -1827,7 +1828,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
         return self.t().invalid_id;
     }
     if (!StmtCheck.placeOf(self, object).named()) try ViewCheck.viewTempIn(self, object, e);
-    return self.ctx.intern(.{ .slice = .{ .elem = elem } });
+    return viewedSlice(self, e, try self.ctx.intern(.{ .slice = .{ .elem = elem } }), used);
 }
 
 /// Whether a slice of a value of type `obj_ty` views that value, as
@@ -1854,6 +1855,25 @@ pub fn sliceViewsObject(self: *Checker, obj_ty: TypeId) bool {
         .string => self.ctx.types.get(obj_ty) != .read_view,
         else => true,
     };
+}
+
+/// Whether slice `e`, written with no sigil, is only read where it stands
+/// (`Expect.view_used`), as a method's self is.
+fn usedSlice(self: *Checker, e: Sexp) bool {
+    if (CompatCheck.sameExpr(e, self.expect.view_used)) return true;
+    const call = self.expect.current_call orelse return false;
+    const callee = ir.Call.callee(call);
+    return callee.isKind(.member) and CompatCheck.sameNode(ir.Member.object(callee), e);
+}
+
+/// Slice `e` of type `ty`, viewed as `?e` would view it: recorded as that
+/// view, when it is one its use makes (`used`).
+fn viewedSlice(self: *Checker, e: Sexp, ty: TypeId, used: bool) Error!TypeId {
+    if (used) {
+        try self.ctx.record(.uses, e, .view);
+        try self.ctx.recordView(e, .{ .ty = ty, .implicit = true });
+    }
+    return ty;
 }
 
 /// Whether `e` is a slice written with no sigil that an argument

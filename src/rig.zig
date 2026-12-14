@@ -3545,6 +3545,11 @@ pub fn hiddenIteratorName() []const u8 {
     return HiddenName.iterator.text();
 }
 
+/// The name of the binding that holds a chain's source.
+pub fn hiddenChainName() []const u8 {
+    return HiddenName.chain_source.text();
+}
+
 /// The last position a hidden leaf takes (`Parser.hiddenPos`): the two
 /// above it are sema's sentinels (`sema.imported_decl_pos`), and a leaf
 /// there ends with no overflow.

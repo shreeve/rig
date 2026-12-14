@@ -6837,15 +6837,19 @@ pub const Emitter = struct {
         // is, which is a pointer to its value or (a scalar's or a view's)
         // a copy of it.
         const written = sexp.isKind(.read) or sexp.isKind(.write);
-        if (view.implicit and rows.len == 0) {
-            // `?x` where a `?T` is expected: the address of `x`, or a copy
-            // of a scalar or a view.
-            if (!self.isPtrViewTy(view.ty)) {
+        const lifted: ?TypeId = if (rows.len == 0) view.ty else switch (self.facts.types.get(view.ty)) {
+            .optional => |inner| if (first == .lift and self.isPtrViewTy(inner) and !self.routesPayload(inner)) inner else null,
+            else => null,
+        };
+        if (view.implicit) if (lifted) |viewed| {
+            // `?x` where a `?T` or a `(?T)?` is expected: the address of
+            // `x`, or a copy of a scalar or a view.
+            if (!self.isPtrViewTy(viewed)) {
                 self.bare = true;
                 return self.emitValue(sexp, false);
             }
-            return self.emitReadView(sexp, self.genericReadView(view.ty) != null);
-        }
+            return self.emitReadView(sexp, self.genericReadView(viewed) != null);
+        };
         var buf: Writer.Allocating = .init(self.arena.allocator());
         var at: ViewAt = .{ .text = "", .ptr = true };
         var from: TypeId = facts.type_invalid;
@@ -11588,7 +11592,8 @@ pub const Emitter = struct {
             const saved_read = self.read_place;
             defer self.read_place = saved_read;
             self.read_place = true;
-            try self.emitAddressOf(a);
+            // `print(?x)` reads the place `print(x)` does.
+            try self.emitAddressOf(if (a.isKind(.read)) ir.Read.operand(a) else a);
         } else try self.emitBare(a);
     }
 

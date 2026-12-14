@@ -177,8 +177,11 @@ Porto and Gaia
 The signature is the whole contract. The result is a `?String`, and
 both arguments could hold one, so `r` is a view of `city` and of
 `town`, and both stay read-only until the last use of `r`. After the
-first `print`, `town` may change. The sigils are written where `r` keeps
-the result; in the last line it is used at once, so they go unwritten.
+first `print`, `town` may change. Write `?` to keep a view, and leave it
+out to use one: the sigils are written where `r` keeps the result, and in
+the last line it is used at once, so they go unwritten. A `for` uses what
+it walks, so `for line in city.lines()` needs none either, and `city` is
+read-only until the loop ends.
 
 A function may not return a view of something it owns, because that
 value drops when the function returns:

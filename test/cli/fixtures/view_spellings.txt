@@ -1,0 +1,335 @@
+=== arguments
+fun size(a: ?List[Int], b: ?List[Int]) -> Int
+  a.len + b.len
+
+sub main()
+  xs = List[Int]([1, 2])
+  print(size(¿xs, ¿xs))
+  !xs.push(3)
+  print(size(¿xs, ¿xs))
+=== an argument, and a change beside it ! 6: cannot change `xs` while a read view of it is still in use
+sub both(a: ?List[Int], b: !List[Int])
+  !b.push(a.len)
+
+sub main()
+  xs = List[Int]([1, 2])
+  both(¿xs, !xs)
+=== a text argument
+fun size(s: ?String) -> Int
+  s.len
+
+obj Named
+  name: String
+
+sub main()
+  s = String("abc")
+  n = Named(name: String("d"))
+  l: List[String] = List()
+  !l.push(String("ef"))
+  print(size(¿s), size(¿n.name), size(¿l[0]))
+=== an optional argument
+fun size(s: (?String)?, a: (?List[Int])?) -> Int
+  (s ?? "").len + (l.len if a as l else 0)
+
+sub main()
+  s = String("abc")
+  xs = List[Int]([1])
+  print(size(¿s, ¿xs))
+=== a slice of a List and of an array
+fun sum(a: []Int) -> Int
+  t = 0
+  for x in a
+    t += x
+  t
+
+sub main()
+  xs = List[Int]([1, 2])
+  ys = [3, 4]
+  print(sum(¿xs), sum(¿ys))
+=== a slice of a held write view
+fun sum(a: []Int, b: []Int) -> Int
+  a.len + b.len
+
+sub both(p: !List[Int], q: ![3]Int)
+  print(sum(¿p, ¿p), sum(¿q, ¿q))
+  !p.push(1)
+  q[0] = p.len
+
+sub main()
+  xs = List[Int]([1, 2])
+  ys = [3, 4, 5]
+  both(!xs, !ys)
+  print(xs.len, ys[0])
+=== a slice of a held write view, and a change beside it ! 5: cannot change `p` while a read view of it is still in use
+sub add(a: []Int, b: !List[Int])
+  !b.push(a.len)
+
+sub both(p: !List[Int])
+  add(¿p, !p)
+
+sub main()
+  xs = List[Int]([1, 2])
+  both(!xs)
+=== a held write view
+fun size(a: ?List[Int], b: ?List[Int]) -> Int
+  a.len + b.len
+
+sub both(p: !List[Int])
+  r = ?p
+  print(size(¿p, ¿p), r.len)
+  !p.push(3)
+
+sub main()
+  xs = List[Int]([1, 2])
+  both(!xs)
+=== a held write view, and a change beside it ! 5: cannot change `p` while a read view of it is still in use
+sub add(a: ?List[Int], b: !List[Int])
+  !b.push(a.len)
+
+sub both(p: !List[Int])
+  add(¿p, !p)
+
+sub main()
+  xs = List[Int]([1, 2])
+  both(!xs)
+=== a held write view of a String
+fun size(a: ?String, b: (?String)?) -> Int
+  a.len + (b ?? "").len
+
+fun same[T: Eq](a: ?T, b: ?T) -> Bool
+  a == b
+
+sub both(s: !String, m: !Map[String, Int])
+  print(size(¿s, ¿s), m.get(¿s) ?? 0, same(¿s, ¿s))
+  !s.append("!")
+
+sub main()
+  m: Map[String, Int] = Map()
+  !m.put(String("ab"), 7)
+  s = String("ab")
+  both(!s, !m)
+  print(s)
+=== a held write view of a String, and a change beside it ! 5: cannot change `s` while a read view of it is still in use
+sub add(a: ?String, b: !String)
+  !b.append("{a.len}")
+
+sub both(s: !String)
+  add(¿s, !s)
+
+sub main()
+  s = String("ab")
+  both(!s)
+=== a held write view of a box and of a handle
+obj B
+  n: Int
+
+fun two(a: ?B, b: ?B) -> Int
+  a.n + b.n
+
+sub boxed(p: !^B, q: !*B)
+  print(two(¿p, ¿p), two(¿q, ¿q))
+
+sub main()
+  b = ^B(n: 4)
+  h = *B(n: 5)
+  boxed(!b, !h)
+=== a held write view as an API
+api Shape
+  fun area(?@) -> Int
+
+obj Sq: Shape
+  n: Int
+
+  fun area(?@) -> Int
+    @n * @n
+
+fun areas(a: ?{Shape}, b: ?{Shape}) -> Int
+  a.area() + b.area()
+
+sub both(p: !Sq)
+  print(areas(¿p, ¿p))
+
+sub main()
+  s = Sq(n: 2)
+  both(!s)
+  print(areas(¿s, ¿s))
+=== a self
+obj Bag
+  xs: List[Int]
+
+  fun size(?@) -> Int
+    @xs.len
+
+  fun all(?@) -> []Int
+    ?@xs[..]
+
+sub both(p: !Bag)
+  print((¿p).size(), (¿p).all().len)
+
+sub main()
+  b = Bag(xs: List([1, 2]))
+  print((¿b).size(), (¿b).all().len)
+  both(!b)
+=== a self, and a change beside it ! 11: cannot change `b` while a read view of it is still in use
+obj Bag
+  xs: List[Int]
+
+  sub into(?@, b: !Bag)
+    !b.xs.push(@xs.len)
+
+sub main()
+  b = Bag(xs: List([1, 2]))
+  c = Bag(xs: List())
+  (¿b).into(!c)
+  (¿b).into(!b)
+=== printed
+obj P
+  x: Int
+  s: String
+
+  sub format(?@, out: !String)
+    !out.append(@s)
+
+sub main()
+  p = P(x: 1, s: String("a"))
+  print(¿p.s, ¿p.x)
+  t = String(¿p.s, "-", ¿p.x)
+  print(¿t, `{¿t}`)
+=== beside a task that reads
+fun two(a: ?List[Int], b: ?List[Int]) -> Int
+  a.len + b.len
+
+sub main()
+  xs = List[Int]([1])
+  a = two(?xs, ?xs)&
+  print(two(¿xs, ¿xs), >a)
+=== a loop's source
+sub main()
+  xs = List[Int]([1, 2])
+  s = String("a b")
+  for x in ¿xs
+    print(x)
+  for w in (¿s).split(" ")
+    print(w)
+=== a loop's source, changed in the loop ! 5: cannot change `s` while a read view of it is still in use
+sub main()
+  s = String("a b")
+  for w in (¿s).split(" ")
+    print(w)
+    !s.append("c")
+=== a loop's argument
+sub main()
+  s = String("a b")
+  sep = String(" ")
+  for w in (¿s).split(¿sep)
+    print(w)
+=== a loop's argument, changed in the loop ! 6: cannot change `sep` while a read view of it is still in use
+sub main()
+  s = String("a b")
+  sep = String(" ")
+  for w in (¿s).split(¿sep)
+    print(w)
+    !sep.append("c")
+=== a loop's nested calls
+fun words(t: ?String) -> List[?String]
+  out: List[?String] = List()
+  for w in (¿t).split(" ")
+    !out.push(w)
+  out
+
+fun tail(t: ?String) -> ?String
+  t[1..]
+
+sub main()
+  s = String("a b")
+  for w in words(¿s)
+    print(w)
+  for w in words(tail(¿s))
+    print(w)
+  for w in tail(¿s).split(" ")
+    print(w)
+=== a loop's nested call, its argument changed in the loop ! 11: cannot change `s` while a read view of it is still in use
+fun tail(t: ?String) -> ?String
+  t[1..]
+
+fun same(t: ?String) -> ?String
+  t
+
+sub main()
+  s = String("a b")
+  for w in same(tail(¿s)).split(" ")
+    print(w)
+    !s.append("c")
+=== a loop's slice
+sub main()
+  xs = List[Int]([1, 2, 3])
+  s = String("a b")
+  for x in ¿xs[1..]
+    print(x)
+  for w in (¿s[1..]).split(" ")
+    print(w)
+=== a loop over a held write view
+sub each(p: !String, q: !List[Int])
+  for w in (¿p).split(" ")
+    print(w)
+  for x in ¿q
+    print(x)
+  !p.append("c")
+  !q.push(1)
+
+sub main()
+  s = String("a b")
+  xs = List[Int]([1, 2])
+  each(!s, !xs)
+=== a loop over a held write view, changed in the loop ! 4: cannot change `p` while a read view of it is still in use
+sub each(p: !String)
+  for w in (¿p).split(" ")
+    print(w)
+    !p.append("c")
+
+sub main()
+  s = String("a b")
+  each(!s)
+=== a loop's chain
+sub main()
+  s = String("a\nbc")
+  xs = List[Int]([1, 2])
+  for l in (¿s).lines().filter(|l| l.len > 1)
+    print(l)
+  for i, x in (¿xs).map(|x| x + 1)
+    print(i, x)
+=== a loop's chain, its source changed in the loop ! 5: cannot change `s` while a read view of it is still in use
+sub main()
+  s = String("a\nbc")
+  for l in (¿s).lines().filter(|l| l.len > 1)
+    print(l)
+    !s.append("d")
+=== a chain consumed within its statement
+sub main()
+  s = String("a\nbc")
+  xs = List[Int]([1, 2])
+  n = (¿s).lines().count()
+  print(n, (¿s).lines().map(|l| l.len).sum(), (¿xs).filter(|x| x > 1).count())
+  if (¿s).lines().any(|l| l.len > 1)
+    !s.append("d")
+  print(s)
+=== a chain's other source
+sub main()
+  xs = List[Int]([1, 2])
+  s = String("a\nbc")
+  for x, l in (¿xs).zip((¿s).lines())
+    print(x, l)
+=== a slice's methods and comparisons
+sub main()
+  s = String(" ab c ")
+  xs = List[Int]([1, 2, 3])
+  if (¿s[1..]).starts_with("a") and (¿s[1..3]) == "ab"
+    print((¿s[1..]).len, (¿xs[1..]).len)
+  n = (¿xs[1..]).map(|x| x + 1).sum()
+  print(n, (¿s[1..]).lines().count())
+=== a slice's method in a loop's header, its source changed in the loop ! 5: cannot change `s` while a read view of it is still in use
+sub main()
+  s = String("a b")
+  for w in (¿s[1..]).split(" ")
+    print(w)
+    !s.append("c")

@@ -15,7 +15,7 @@ wrong more than anything else:
   `widest(report)`. Where the parameter owns, write `<x` to move or `+x`
   to clone.
 - `for i, x in xs` gives the index first, `for k, v in m` a `Map`'s
-  entries in insertion order, and `for i, line in ?text.lines()` counts
+  entries in insertion order, and `for i, line in text.lines()` counts
   any walk.
 - `x = x ?? return 1` would leave `x` a `T?`; `new x = x ?? return 1`
   binds the value. `??` takes one value or a jump, never a block.
@@ -35,7 +35,7 @@ fun widest(text: ?String) -> Int
 
 sub main()
   report = String("ab\nabcd")
-  for i, line in ?report.lines()
+  for i, line in report.lines()
     print(i, line)
   at = report.index_of("c")
   new at = at ?? return
@@ -138,8 +138,10 @@ while `r` is used later, `v` may not change, move, or drop. `for x in
 ?v` reads each element in place, and `for x in !v` lets the body change
 it. The same holds for a call whose result keeps a view of its argument:
 `r = head(?v)`, `xs = ?b.all()`, `vs = ?v.filter(f).collect()`, and
-`!xs.push(head(?v))` are written, while `print(head(v).len)` needs no
-mark, since its view ends with the statement.
+`!xs.push(head(?v))` are written, and so is the view a `return` makes,
+`return ?@name`. Where a view is only used it needs no mark:
+`print(head(v).len)`, `n = v.filter(f).count()`, `for line in s.lines()`.
+A `?` written there anyway means the same.
 
 **A call keeps only what it says.** A view passed to a call ends when the
 call returns, unless the function names that parameter in `keeps`:

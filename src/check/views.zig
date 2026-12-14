@@ -908,6 +908,7 @@ pub fn synthOperandValue(self: *Checker, e: Sexp) Error!TypeId {
 
 /// The value a view `e` reaches, or `e`'s own value.
 pub fn synthReached(self: *Checker, e: Sexp) Error!TypeId {
+    self.expect.view_used = e;
     const ty = try PatternCheck.synthExpr(self, e);
     return readThrough(self, e, ty, sema.unwrapViews(self.ctx, ty));
 }
@@ -1346,6 +1347,7 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     // statement drops the temporary. Taking an owning field out of it
     // is taking a part of its parent, which the ownership checker
     // rejects.
+    self.expect.view_used = obj;
     if (!hands(self, obj).hasStorage()) return CallCheck.memberOf(self, e, obj, try synthReadTemp(self, obj));
     // A field read of a group as written reads the field's parameter
     // once the group is rewritten (`rig.GroupUse`).
@@ -1973,7 +1975,7 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     // place holds is viewed where it is.
     if (kind == .read and actual == from and sema.errorValueViewed(self.ctx, from, expected) and hands(self, e).kind != .place) return false;
     const sliced = CallCheck.slicedArg(self, e);
-    var made = (if (sliced) CompatCheck.sliceArgView(self.ctx, actual, expected) else sema.viewAs(self.ctx, from, kind, expected)) orelse
+    var made = (if (sliced) CompatCheck.sliceArgView(self.ctx, actual, expected) else sema.viewAs(self.ctx, from, kind, expected) orelse try heldRead(self, e, kind, from, expected)) orelse
         return sliced and try sliceArgRejected(self, e, actual, expected);
     // `!h` of a handle views the handle itself where a `!*T` goes, and
     // makes a write view of the value it holds where the view goes
@@ -2057,6 +2059,15 @@ fn readsHeldWrite(self: *Checker, e: Sexp, kind: sema.ViewKind, expected: TypeId
         .place, .part_of_made => true,
         .made, .view, .branches, .jump, .none => false,
     };
+}
+
+/// The read view made of `e`, a write view of a `from` a place holds,
+/// given bare where `expected` goes, which no write view is viewed as:
+/// `s`, a `!String`, where a `?String` goes, as `?s` would be.
+fn heldRead(self: *Checker, e: Sexp, kind: sema.ViewKind, from: TypeId, expected: TypeId) Error!?sema.View {
+    if (kind != .write or !CompatCheck.sameExpr(e, self.expect.view_arg)) return null;
+    const made = sema.viewAs(self.ctx, from, .read, expected) orelse return null;
+    return if (readsHeldWrite(self, e, kind, expected, made)) made else null;
 }
 
 /// The type a value of `actual` is erased into where `expected` goes:
@@ -2371,6 +2382,11 @@ pub fn crossingLack(self: *Checker, reached: TypeId, shown_view: []const u8, how
 pub fn checkKeptSet(self: *Checker, stmt: Sexp) Error!void {
     const target = ir.Set.target(stmt);
     if (target == .src and std.mem.eql(u8, self.text(target), "_")) return;
+    // What a loop or a chain holds while it runs (`for l in t.lines()`,
+    // `n = t.lines().count()`) is used there, not kept: the program binds
+    // no name to it. What a chain's own result keeps is checked where
+    // that is kept (`keptLeaf`).
+    if (rig.isHiddenLeaf(target)) return;
     if (rig.bindingKindOf(ir.Set.op(stmt)).operator() != null) return;
     try keptViews(self, ir.Set.value(stmt), .{ .binding = if (target == .src) self.text(target) else CallCheck.sourceText(self, target) });
 }
@@ -2419,6 +2435,15 @@ pub fn copiedPayloadLeaves(self: *Checker, e: Sexp, out: *std.ArrayList(Sexp)) E
     for (e.items()) |c| try copiedPayloadLeaves(self, c, out);
 }
 
+/// The chain `call`, reported, is not rewritten into its loop, so the
+/// report is the last word on it.
+fn dropChain(self: *Checker, call: Sexp) void {
+    for (self.chains.items, 0..) |c, i| if (c.node == call.list.id) {
+        _ = self.chains.orderedRemove(i);
+        return;
+    };
+}
+
 pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
     if (e != .list) return;
     // A chain whose result holds views of its source's items keeps
@@ -2427,15 +2452,20 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
     if (self.chain_views.count() > 0 and e.isKind(.call)) if (self.chain_views.get(CompatCheck.nodeId(e))) |source| {
         const root = source.root;
         if (self.ctx.kept_reported.contains(CompatCheck.nodeId(e))) return;
-        if (!implicitSelfOf(self, root, source.ty)) return keptLeaf(self, root, kept);
+        if (!implicitSelfOf(self, root, source.ty) and !implicitArgument(self, root)) {
+            // A source that is a call was only tried so far (`chainSource`):
+            // checked here, it records what its result views.
+            const mark = self.ctx.diagnostics.items.len;
+            for ([_]Sexp{ root, source.others[0], source.others[1] }) |s| {
+                if (s.isKind(.call) and self.ctx.typeOf(s) == null) _ = try PatternCheck.synthExpr(self, s);
+                try keptLeaf(self, s, kept);
+            }
+            if (self.ctx.diagnostics.items.len > mark) dropChain(self, e);
+            return;
+        }
         if (self.ctx.quiet != 0) return;
         try self.ctx.putIn(.check, .kept_reported, CompatCheck.nodeId(e), {});
-        // A chain reported is not rewritten into its loop, so the
-        // report is the last word on it.
-        for (self.chains.items, 0..) |c, i| if (c.node == e.list.id) {
-            _ = self.chains.orderedRemove(i);
-            break;
-        };
+        dropChain(self, e);
         return reportKept(self, e, root, kept);
     };
     const ty = self.ctx.typeOf(e) orelse return;
@@ -2455,7 +2485,7 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
             const has_recv = if (params) |p| p.fills.len > 0 and p.fills[0] == .self else false;
             if (callee.isKind(.member) and has_recv and params.?.resultCarriesSelf()) {
                 const recv = ir.Member.object(callee);
-                if (implicitSelf(self, recv)) return reportKept(self, e, recv, kept);
+                if (implicitSelf(self, recv) or implicitArgument(self, recv)) return reportKept(self, e, recv, kept);
                 try keptLeaf(self, recv, kept);
             }
             for (ir.Call.args(e), 0..) |a, i| {
@@ -2488,7 +2518,11 @@ pub fn implicitSelf(self: *Checker, recv: Sexp) bool {
 /// `implicitSelf` of a `recv` of type `ty`.
 pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) bool {
     if (recv.isKind(.read) or recv.isKind(.write) or recv.isKind(.move)) return false;
-    if (self.isPoison(ty) or sema.isReadOrWriteView(self.ctx, ty)) return false;
+    if (self.isPoison(ty)) return false;
+    switch (self.ctx.types.get(ty)) {
+        .read_view, .write_view, .slice, .string_view, .static => return false,
+        else => {},
+    }
     return hands(self, recv).kind == .place and StmtCheck.placeOf(self, recv).named();
 }
 
@@ -2497,12 +2531,13 @@ pub fn reportKept(self: *Checker, call: Sexp, viewed: Sexp, kept: Checker.Kept) 
     const shown = try plainText(self, viewed);
     const fixed = try spliced(self, call, &.{viewed}, &.{try a.print("?{s}", .{shown})});
     const call_text = CallCheck.sourceText(self, call);
+    const row = comptime fixits.byId("view.kept");
+    const at = self.ctx.span(viewed).start;
+    const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
     switch (kept) {
-        .binding => |name| if (std.mem.eql(u8, name, rig.hiddenIteratorName())) {
-            try self.errAt(viewed, "`{s}` keeps a view of `{s}` while the loop walks it; write `for ... in {s}`", .{ call_text, shown, fixed });
-        } else try self.errAt(viewed, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, name, fixed }),
-        .returned => try self.errAt(viewed, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
-        .stored => |callee| try self.errAt(viewed, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
+        .binding => |name| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, name, fixed }),
+        .returned => try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
+        .stored => |callee| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
     }
 }
 
