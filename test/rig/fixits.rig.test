@@ -1507,6 +1507,8 @@ fix "error.moves", "a = +e", prints: "json.Error.eof(at: 1, line: 1, column: 2) 
 # call of one in its block never ran: the fix deletes it, and keeps a
 # comment on the call's line.
 fix "never.after", "os.exit(2)  # the status", resolved: false, prints: "1"
+  use std.os
+
   fun pick(n: Int) -> Int
     if n > 0
       n
@@ -1527,4 +1529,4 @@ fix "never.fails", "sub serve()!", prints: "served"
   fun serve() -> Never!
     print("served")
 
-  serve() catch pass
+  serve() catch print("failed")
