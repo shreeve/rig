@@ -2493,7 +2493,7 @@ fail "branch write view places passed", "9:7: cannot make a write view of `a if 
   y = 2
   f(!x, !y, true)
 
-fail "branch write views narrowed to read", "18:10: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", "19:13: a view of `a` is kept here, so it is written `?a`", "19:25: a view of `b` is kept here, so it is written `?b`", "25:10: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`", errors: 3
+fail "branch write views narrowed to read", "18:10: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", "19:13: a view of `a` is kept here, so it is written `?a`", "19:25: a view of `b` is kept here, so it is written `?b`", "25:10: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`", errors: 4
   # A write view that goes where a read view does becomes a read view where
   # it stands: a branch of names holding write views, or `o?` of one, gets
   # a read view through each branch, so the view of the name taken is kept.

@@ -5134,6 +5134,11 @@ test/reject/ownership/collected_String_views_do_not_outlive_their_source's_block
 test/reject/ownership/a_padded_closure_in_a_block_keeps_its_scope's_end_in_the_source.rig main
 test/reject/ownership/a_bare_for_in_a_block_keeps_its_scope's_end_in_the_source.rig main
 test/reject/ownership/a_kept_view_inside_a_nested_fallback_holds_its_owner.rig main
+test/reject/ownership/for_iterator_kept_view.rig by_break
+test/reject/ownership/for_iterator_kept_view.rig by_loop
+test/reject/ownership/for_iterator_kept_view.rig by_if
+test/reject/ownership/for_iterator_kept_view.rig by_label
+test/reject/ownership/for_iterator_kept_view.rig by_take
 test/reject/concurrency/frozen_viewed_by_a_task.rig main
 test/reject/concurrency/task_moved_keeps_its_views.rig main
 test/reject/concurrency/task_methods_through_a_handle_keep_it_viewed.rig main
