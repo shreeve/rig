@@ -1584,7 +1584,7 @@ test "a field std adds to a member of an open error set has a default" {
                     const i = for (before, 0..) |b, i| {
                         if (std.mem.eql(u8, b, name)) break i;
                     } else {
-                        std.debug.print("field `{s}` of std's open set has no default: give it one, so a program that builds the member by name keeps building\n", .{name});
+                        std.debug.print("field `{s}` of std's open set has no default: give it one, so a program that builds the member by name keeps building, or, if std adds the member itself here, add the field to `before`, as no program builds it yet\n", .{name});
                         return error.TestUnexpectedResult;
                     };
                     seen[i] = true;
