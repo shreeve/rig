@@ -1690,11 +1690,13 @@ pub fn checkSelfMode(self: *Checker, recv: Sexp, mode: SelfMode, kind: CompatChe
 }
 
 pub fn checkExpr(self: *Checker, e: Sexp, expected: TypeId) Error!void {
+    const mark = self.ctx.diagnostics.items.len;
     try checkExprAgainst(self, e, expected);
     // A branching value, or a path from one, that goes where it
     // stands as a view is viewed there (`viewedInPlace`); a function's
-    // result hands its views to the caller.
-    if (viewedBranch(e) == .nil or StmtCheck.isReturnLeaf(self, e)) return;
+    // result hands its views to the caller. A branch reported already
+    // names what to write.
+    if (viewedBranch(e) == .nil or StmtCheck.isReturnLeaf(self, e) or self.ctx.diagnostics.items.len > mark) return;
     if (viewedInPlace(self, e, expected)) |kind| {
         if (kind == .read and try plainArgCopy(self, e)) return;
         _ = try viewsBranch(self, e, .nil, kind);
@@ -2536,7 +2538,7 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
     if (self.chain_views.count() > 0 and e.isKind(.call)) if (self.chain_views.get(CompatCheck.nodeId(e))) |source| {
         const root = source.root;
         if (self.ctx.kept_reported.contains(CompatCheck.nodeId(e))) return;
-        if (!implicitSelfOf(self, root, source.ty) and !implicitArgument(self, root)) {
+        if (!try implicitSelfOf(self, root, source.ty) and !implicitArgument(self, root)) {
             // A source that is a call was only tried so far (`chainSource`):
             // checked here, it records what its result views.
             const mark = self.ctx.diagnostics.items.len;
@@ -2569,7 +2571,7 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
             const has_recv = if (params) |p| p.fills.len > 0 and p.fills[0] == .self else false;
             if (callee.isKind(.member) and has_recv and params.?.resultCarriesSelf()) {
                 const recv = ir.Member.object(callee);
-                if (implicitSelf(self, recv) or implicitArgument(self, recv)) return reportKept(self, e, recv, kept);
+                if (try implicitSelf(self, recv) or implicitArgument(self, recv)) return reportKept(self, e, recv, kept);
                 try keptLeaf(self, recv, kept);
             }
             for (ir.Call.args(e), 0..) |a, i| {
@@ -2597,16 +2599,18 @@ pub fn implicitArgument(self: *Checker, arg: Sexp) bool {
 /// Whether `recv`, the self of a method that reads it, is a place
 /// the call views to read with no `?` written: an owner, a held write
 /// view of one, or a slice of either, not a read view, which is copied.
-pub fn implicitSelf(self: *Checker, recv: Sexp) bool {
+pub fn implicitSelf(self: *Checker, recv: Sexp) Error!bool {
     return implicitSelfOf(self, recv, self.ctx.typeOf(recv) orelse return false);
 }
 
 /// `implicitSelf` of a `recv` of type `ty`.
-pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) bool {
+pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) Error!bool {
     if (recv.isKind(.read) or recv.isKind(.write) or recv.isKind(.move)) return false;
     if (self.isPoison(ty)) return false;
     if (rig.isRangeIndex(recv)) {
-        const sliced = self.ctx.typeOf(ir.Index.object(recv)) orelse return false;
+        // A chain's source was only tried so far (`chainSource`).
+        const object = ir.Index.object(recv);
+        const sliced = self.ctx.typeOf(object) orelse try FlowCheck.synthQuiet(self, object);
         return !self.isPoison(sliced) and CallCheck.sliceViewsObject(self, sliced) and StmtCheck.placeOf(self, recv).named();
     }
     switch (self.ctx.types.get(ty)) {

@@ -2978,7 +2978,7 @@ pub fn apiMethodCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, se
     // A self the method keeps is viewed with `?` written (Core
     // sentence 4).
     const o = m.field.origins;
-    if (self_mode == .read and !misplaced_sigil and self.ctx.diagnostics.items.len == mark and o.stores & o.viewed & sema.paramBit(0) != 0 and ViewCheck.implicitSelf(self, obj)) {
+    if (self_mode == .read and !misplaced_sigil and self.ctx.diagnostics.items.len == mark and o.stores & o.viewed & sema.paramBit(0) != 0 and try ViewCheck.implicitSelf(self, obj)) {
         if (self.expect.current_call) |call| try ViewCheck.reportKept(self, call, obj, .{ .stored = method });
     }
     switch (via) {

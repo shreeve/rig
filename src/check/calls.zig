@@ -5398,7 +5398,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     // A self the method keeps is viewed with `?` written (Core
     // sentence 4).
     const o = resolved.field.origins;
-    if (self_mode == .read and !misplaced_sigil and self.ctx.diagnostics.items.len == mark and o.stores & o.viewed & sema.paramBit(0) != 0 and ViewCheck.implicitSelf(self, obj)) {
+    if (self_mode == .read and !misplaced_sigil and self.ctx.diagnostics.items.len == mark and o.stores & o.viewed & sema.paramBit(0) != 0 and try ViewCheck.implicitSelf(self, obj)) {
         if (self.expect.current_call) |call| try ViewCheck.reportKept(self, call, obj, .{ .stored = method });
     }
     // std.datetime's `format` checks its string (§8.4); an argument

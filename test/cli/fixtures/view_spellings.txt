@@ -364,7 +364,7 @@ sub main()
     v =>
       !s.clear()
       print(v)
-=== a slice a `match` matches, returned ! 5: cannot return a view of `s`, which belongs to this function
+=== a slice a `match` matches, returned ! 3: cannot return a view of `s`, which belongs to this function
 fun f() -> ?String
   s = String("abc")
   match ¿s[1..]

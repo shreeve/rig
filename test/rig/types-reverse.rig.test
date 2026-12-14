@@ -191,7 +191,7 @@ fail "reverse in place gives nothing to loop over", "2:10: `!xs.reverse()` rever
   n = (!xs).reverse().count()
   print(n)
 
-fail "reverse is a chain's first stage, over a source with two ends", "3:28: `reverse` is a chain's first stage: write `xs.reverse().map(|x| x + 1)`", "5:21: `reverse` is a chain's first stage; to walk what the stages before it give backward, collect them first: `xs = xs.take(1).collect()`, then `xs.reverse()` in the `for`", "7:20: `s.lines()` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `xs = s.lines().collect()`, then `xs.reverse()` in the `for`", "10:15: `s.lines()` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `s.lines().collect().reverse()`", errors: 4
+fail "reverse is a chain's first stage, over a source with two ends", "3:28: `reverse` is a chain's first stage: write `xs.reverse().map(|x| x + 1)`", "5:21: `reverse` is a chain's first stage; to walk what the stages before it give backward, collect them first: `xs = xs.take(1).collect()`, then `xs.reverse()` in the `for`", "7:20: `s.lines()` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `xs = s.lines().collect()`, then `xs.reverse()` in the `for`", "9:15: `s.lines()` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `s.lines().collect().reverse()`", errors: 4
   xs = List([1, 2])
   s = String("a")
   for x in xs.map(|x| x + 1).reverse()
