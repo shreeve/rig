@@ -1700,8 +1700,17 @@ pub fn walkElems(self: *Checker, se: lowered.Expr, oe: lowered.Expr, kind: LoanK
     const id = place.root;
     const pos = notes.startOf(self, slice);
     const v = (try viewVar(self, id, place.path, kind, pos)) orelse return .{};
-    if (types.typeData(self, peeled) != .array or !inVarStorage(self, object)) return v;
-    return .{ .loans = try self.unionLoans(v.loans, try self.oneLoan(.{ .root = id, .path = place.path, .kind = kind, .pos = pos, .frame = true })) };
+    if (types.typeData(self, peeled) != .array) return v;
+    return inFrame(self, object, v, .{ .root = id, .path = place.path, .kind = kind, .pos = pos });
+}
+
+/// `v`, a slice of the array at place `object`, which `loan` views, with
+/// a frame loan on the var that stores the array (`walkElems`).
+fn inFrame(self: *Checker, object: Sexp, v: Value, loan: Loan) Error!Value {
+    if (!inVarStorage(self, object)) return v;
+    var frame = loan;
+    frame.frame = true;
+    return .{ .loans = try self.unionLoans(v.loans, try self.oneLoan(frame)) };
 }
 
 /// A slice walked as a plain value, or a whole-array view's operand.
@@ -3756,6 +3765,10 @@ pub const Scrutinee = struct {
     /// The place a match that reads it names, as written: `<` on it
     /// would give the bindings their fields (`Var.read_subject`).
     read_place: []const u8 = "",
+    /// The loans of the rest a pattern binds (`[_, ..rest]`) of an array
+    /// in a place: a slice of it, as `?a[1..]` is, though the array is
+    /// plain data the match copies.
+    rest: []const Loan = &.{},
 };
 
 /// Whether a `match` reads the value its subject `e` gives where
@@ -3942,7 +3955,13 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
             info.via = .shared;
         };
         if (!p.whole) info.path = try notes.placeText(self, node);
-        if (lowering.matchMode(self.sema, match) != .consume and !scrut.isKind(.write)) info.read_place = notes.spanText(self, node);
+        if (lowering.matchMode(self.sema, match) != .consume and !scrut.isKind(.write)) {
+            info.read_place = notes.spanText(self, node);
+            if (sema.matchesSlices(match)) if (types.exprType(self, node)) |t| if (types.typeData(self, types.pointee(self, t) orelse t) == .array) {
+                const on: Loan = .{ .root = p.root, .path = p.path, .kind = .read, .pos = notes.startOf(self, node) };
+                info.rest = (try inFrame(self, node, try viewOn(self, p.root, on), on)).loans;
+            };
+        }
     } else if (lowering.matchMode(self.sema, match) != .consume and readsInPlace(self, scrut)) {
         // A value no var holds, which the match reads where it is:
         // its bindings view it, as they view a place.
@@ -4035,7 +4054,8 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
             // payload's do: an element (or a copy of one) and the rest.
             if (pattern.isKind(.slice_pattern)) for (ir.SlicePattern.elems(pattern)) |e| {
                 const b = rig.sliceBinding(e);
-                if (b == .src and !std.mem.eql(u8, types.text(self, b), "_") and self.sema.symbolOf(b) != null) _ = try bindPayload(self, b, info, scrut_value);
+                if (b != .src or std.mem.eql(u8, types.text(self, b), "_") or self.sema.symbolOf(b) == null) continue;
+                _ = try bindPayload(self, b, info, if (e.isKind(.rest_pattern)) .{ .loans = try self.unionLoans(scrut_value.loans, info.rest) } else scrut_value);
             };
             // Alternatives that bind bind one symbol per name, at the
             // first alternative that binds it; every alternative binds

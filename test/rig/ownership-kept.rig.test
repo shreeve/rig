@@ -86,3 +86,49 @@ fail "a view of a name that holds text or a slice holds what the name views", "7
 
   sub main()
     pass
+
+fail "the rest an array's pattern binds is a slice of the array", "6:9: cannot return a view of `a`, which belongs to this function", "11:9: cannot return a view of `a`: a parameter taken by value belongs to this function and ends with it; take `a: ?[3]Int` to return a view of the caller's value", "20:11: a view of `r` does not outlive the `match` that reads `mk()`: use it in the arm, or keep an owner of what it holds: copy it with `+r`", "29:3: cannot assign to `a[1]` while a read view of `a` is still in use", "34:7: cannot assign to `b[1]` while a read view of `b` is still in use", "39:3: cannot assign to `h.arr[0]` while a read view of `h.arr` is still in use", errors: 6, whole: true
+  # Though the array is plain data, whose elements a `match` copies.
+
+  fun pattern() -> []Int
+    a = [1, 2, 3]
+    n = [4]
+    match a
+      [_, ..r] => return r
+    ?n
+
+  fun par(a: [3]Int) -> []Int
+    match a
+      [_, ..r] => return r
+
+  fun mk() -> [3]Int
+    [1, 2, 3]
+
+  fun made() -> []Int
+    n = [4]
+    match mk()
+      [_, ..r] => return r
+    ?n
+
+  sub main()
+    a = [1, 2, 3]
+    z = [4]
+    k = ?z[..]
+    match a
+      [_, ..r] => k = r
+    a[1] = 9
+    print(k)
+    b = [7, 8]
+    match b
+      [_, ..r] =>
+        b[1] = 5
+        print(r)
+    h = H(arr: [1, 2, 3], n: 4)
+    match h.arr
+      [_, ..r] => k = r
+    h.arr[0] = 2
+    print(k)
+
+  obj H
+    arr: [3]Int
+    n: Int
