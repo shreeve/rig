@@ -69,6 +69,7 @@ passed, and ends the program with status 1
 ([§13](#13-errors), "A failure's trace"). Everything `main` owns is dropped, its output
 flushed, and the leak check run before the program exits, unless it
 panics ([§17](#17-printing-and-stopping)) or ends by `os.exit(code)`,
+a function that [never returns](#functions-that-never-return),
 which ends it at once from anywhere, running none of them
 ([std.os](docs/STD.md#stdos)). Only the
 program calls `main`: Rig code cannot call it or use it as a value. The
@@ -15644,6 +15645,92 @@ sub main()
 ```error
 `panic` ends the program and gives no value, so it stands as a statement or as a branch's value
 ```
+
+### Functions that never return
+
+A function or method whose result is `Never` never returns: each path of
+its body ends in a `panic`, in a call of such a function, or in a `loop`
+no `break` leaves. `os.exit` ([std.os](docs/STD.md#stdos)) is one.
+
+```rig
+fun fail(what: ?String) -> Never
+  panic("no", what)
+
+fun half(n: Int) -> Int
+  if n % 2 == 0
+    n / 2
+  else
+    fail("half")
+
+sub main()
+  o: Int? = 6
+  print(half(o ?? fail("number")))
+  print(half(3))
+```
+
+```output
+3
+```
+
+```stderr exit=134
+main.rig:2:3: panic: no half
+  main.rig:2:3 in fail
+  main.rig:8:5 in half
+  main.rig:13:9 in main
+```
+
+A direct call of one ends its path as a `panic` does, and stands where a
+`panic` may: as a statement, as a branch of `if` or a ternary, as a
+`match` arm, on the right of `??`, and as a `catch` handler, where it
+fits the type the other branches give. Code after it in the same block is
+rejected, with a fix that deletes it, and it cannot stand in a `defer` or
+`errdefer`. What its path moved or viewed counts for nothing after the
+paths meet ([CORE](docs/CORE.md), sentence 3), and an index tested on the
+way to it is proved after it.
+
+```rig reject
+use std.os
+
+sub main()
+  os.exit(1)
+  print("after")
+```
+
+```error
+unreachable code: this statement follows `os.exit(1)`, which never returns
+```
+
+The body is checked: it may not `return`, pass a failure or a `none` on,
+or reach its end.
+
+```rig reject
+fun fail(hard: Bool) -> Never
+  if hard
+    panic("hard")
+
+sub main()
+  fail(true)
+```
+
+```error
+`fail` is declared `-> Never`, but it returns here; end this path with `panic(...)`, `os.exit(...)`, or a `loop` with no `break`
+```
+
+Only a direct call ends its path. As a value the function is a `sub`
+(`h: sub(Int) = os.exit`), a task of it is a `Task[Void]` and its caller
+goes on, and a method declared `-> Never` gives an API the `sub` it asks
+for, and an actor's caller a call that may return. So is a closure whose
+body is such a call; nothing infers `Never`.
+
+`Never` is the name of no value's type: it stands only as a function's
+whole result, not in a field, a parameter, `Never?`, `List[Never]`, or a
+function type, and no program declares a type of its name. A function that
+can fail does return, with its error, so `-> Never!` is rejected for
+`sub serve()!`, and `-> Int!Never` for `-> Int`. A C function (`extern
+fun`) is not declared `-> Never`, since nothing checks that it does not
+return: write `extern sub abort()`, and a `panic(...)` after a call of it.
+Nor is a [compile-time function](#compile-time-functions), which gives a
+value; it may `panic` itself.
 
 ### A panic's trace
 

@@ -306,8 +306,8 @@ sub main()
 nowhere
 ```
 
-`exit(code)` ends the program now, from `main` or from any task, with
-exit status `code`, from 0 to 255 (another value panics). Drops and
+`exit(code)`, declared `-> Never`, ends the program now, from `main` or
+from any task, with exit status `code`, from 0 to 255 (another value panics). Drops and
 `defer`s don't run; output written through std's `print` and `warn` is
 flushed. The program's other tasks end with it, wherever they are, and
 a debug build runs no leak check, since the memory goes with the
@@ -321,12 +321,14 @@ sub main()
   defer print("not printed")
   print("done early")
   os.exit(0)
-  print("not reached")
 ```
 
 ```output
 done early
 ```
+
+It never returns, so it fits any branch, `port ?? os.exit(2)`, and code
+right after it is an error ([SPEC §17](../SPEC.md#functions-that-never-return)).
 
 When stdout is a pipe whose reader has closed it (`prog | head -1`),
 the program ends quietly with status 0 by default ([SPEC

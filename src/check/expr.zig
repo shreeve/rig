@@ -31,6 +31,7 @@ const BuiltinCheck = @import("builtins.zig");
 const CallCheck = @import("calls.zig");
 const ClosureCheck = @import("closures.zig");
 const FlowCheck = @import("flow.zig");
+const NeverCheck = @import("never.zig");
 const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
@@ -547,7 +548,7 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
             try StmtCheck.checkStmt(self, e);
             break :blk self.t().noreturn_id;
         },
-        .panic => StdFormCheck.checkPanic(self, e),
+        .panic => NeverCheck.checkPanic(self, e),
         .as => blk: {
             try self.errAt(e, "`as` binds only in the condition of an `if` or `while` block or of a ternary, alone or joined to the rest by `and`", .{});
             _ = try PatternCheck.synthExpr(self, ir.As.value(e));

@@ -2431,6 +2431,10 @@ pub const Facts = struct {
     /// `T.name` reading a constant of type `T` (`Field.is_constant`),
     /// which emit writes as the call of its method.
     type_constants: FastMap(NodeKey, void) = .empty,
+    /// Direct calls of a function declared `-> Never` (`never_fns`),
+    /// standing where a `panic` may (check/never.zig): each ends its
+    /// path, as `SemContext.leaves` tells.
+    never_calls: FastMap(NodeKey, void) = .empty,
     /// `x == K.name` nodes whose side `K.name` names a variant of `x`'s
     /// enum: a test of which variant `x` holds, comparing no payload.
     member_tests: FastMap(NodeKey, void) = .empty,
@@ -4989,6 +4993,11 @@ pub const SemContext = struct {
     /// The parameters each function and method calls at most once, those
     /// written `f: once ?fun() -> T`, by where its name is declared.
     declared_once: FastMap(u32, ParamMask) = .empty,
+    /// Each function and method declared `-> Never`, by where its name is
+    /// declared. Its type gives `Void`, as a `sub`'s does, so as a value,
+    /// a task, or an API's or actor's method it is one; only a direct
+    /// call of it ends a path (`Facts.never_calls`).
+    never_fns: FastMap(u32, void) = .empty,
     /// Every `$embed` of the module (`EmbedSite`), recorded once each.
     embed_sites: std.ArrayList(EmbedSite) = .empty,
     /// The embedded files calls make records from (`EmbedRecord`).
@@ -5127,6 +5136,7 @@ pub const SemContext = struct {
         self.declared_origins.deinit(self.allocator);
         self.declared_keeps.deinit(self.allocator);
         self.declared_once.deinit(self.allocator);
+        self.never_fns.deinit(self.allocator);
         self.flat_groups.deinit(self.allocator);
         self.group_fields.deinit(self.allocator);
         self.group_params.deinit(self.allocator);
@@ -6478,6 +6488,25 @@ pub const SemContext = struct {
 
     pub fn isTypeConstant(self: *const SemContext, node: Sexp) bool {
         return self.facts.type_constants.contains(nodeKey(node) orelse return false);
+    }
+
+    /// Whether `e` is a direct call of a function declared `-> Never`.
+    pub fn neverReturns(self: *const SemContext, e: Sexp) bool {
+        if (self.facts.never_calls.count() == 0 or !e.isKind(.call)) return false;
+        return self.facts.never_calls.contains(nodeKey(e) orelse return false);
+    }
+
+    /// Whether `e` ends the code that follows it in its block: a
+    /// `return`, a jump, a `panic`, or a call that never returns. The
+    /// parse alone tells the rest (`rig.leaves`).
+    pub fn leaves(self: *const SemContext, e: Sexp) bool {
+        return rig.leaves(e) or self.neverReturns(e);
+    }
+
+    /// Whether the function whose name is declared at `pos` is declared
+    /// `-> Never`.
+    pub fn declaredNever(self: *const SemContext, pos: u32) bool {
+        return self.never_fns.count() != 0 and self.never_fns.contains(pos);
     }
 
     /// Whether `e` names an error member, `E.name` or `E.name(fields)`,
@@ -17856,6 +17885,7 @@ fn handsOverKind(source: []const u8, ctx: ?*const SemContext, node: Sexp) Hands.
     }
     // `f[Int]`: a function's instance is a value; a type's is none.
     if (ctx) |c| if (c.instanceOf(node)) |inst| return if (inst == .function) .made else .none;
+    if (ctx) |c| if (c.neverReturns(node)) return .jump;
     return switch (shapeOf(source, node)) {
         .made => .made,
         .view => .view,

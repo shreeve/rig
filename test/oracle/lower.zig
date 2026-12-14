@@ -556,7 +556,9 @@ const Lowerer = struct {
                 if (i < 64 and viewParamType(self.ctx, self.f.vars.items[p].ty)) self.f.viewed |= @as(u64, 1) << @intCast(i);
             }
         }
-        try self.lowerBody(ir.get(decl, .body), kind == .fun);
+        // One declared `-> Never` gives no value, and never returns.
+        self.f.never = kind == .fun and self.ctx.declaredNever(ir.get(decl, .name).src.pos);
+        try self.lowerBody(ir.get(decl, .body), kind == .fun and !self.f.never);
     }
 
     /// A body's statements, its last one its value when it `returns`.
@@ -679,6 +681,7 @@ const Lowerer = struct {
     /// the checker gave it, which a loop that gives none has not.
     fn isValue(self: *const Lowerer, s: Sexp) bool {
         const k = s.kind() orelse return true;
+        if (self.ctx.neverReturns(s)) return false;
         return switch (k) {
             .@"while" => self.loopValueType(s) != null,
             .labeled => self.loopValueType(ir.Labeled.stmt(s)) != null,
@@ -1158,7 +1161,7 @@ const Lowerer = struct {
             .@"??", .@"catch" => {
                 const left = if (k == .@"??") ir.get(value, .left) else ir.Catch.value(value);
                 const handler = if (k == .@"??") ir.get(value, .right) else ir.Catch.handler(value);
-                if (!rig.leaves(handler)) return abstain("a fallback of several results that does not jump");
+                if (!self.ctx.leaves(handler)) return abstain("a fallback of several results that does not jump");
                 const slot = if (k == .@"catch") try self.errorSlot(left, pos) else null;
                 const parts = try self.resultsValue(left, region);
                 const ok = try self.newBlock();
@@ -1167,7 +1170,7 @@ const Lowerer = struct {
                 self.cur = other;
                 // The error a `catch` binds lives in its handler.
                 const binds = if (slot) |sl| try self.catchError(sl, ir.Catch.name(value), pos) else false;
-                if (handler.isKind(.@"return") or handler.isKind(.panic)) try self.stmtIn(handler) else try self.jump(handler);
+                if (handler.isKind(.@"return") or handler.isKind(.panic) or self.ctx.neverReturns(handler)) try self.stmtIn(handler) else try self.jump(handler);
                 if (binds) try self.popRegion(pos);
                 self.cur = ok;
                 return parts;
@@ -2230,6 +2233,16 @@ const Lowerer = struct {
         var reads: std.ArrayList(VarId) = .empty;
         for (try self.flatArgs(ir.Panic.args(s))) |a| if (try self.eval(a, .read, null)) |v| try reads.append(self.a, v);
         try self.emit(.{ .pos = self.posOf(s), .what = .use, .reads = reads.items });
+        try self.endPath(self.posOf(s));
+    }
+
+    /// The path ends at `pos`, at a `panic` or a call that never returns,
+    /// with no exit: nothing is dropped, and a var whose drop reads what
+    /// it views, as a running task's does, keeps it to here (Core s3).
+    fn endPath(self: *Lowerer, pos: u32) Error!void {
+        var held: std.ArrayList(VarId) = .empty;
+        for (self.regions.items) |r| for (r.vars.items) |v| if (self.f.vars.items[v].drop_reads) try held.append(self.a, v);
+        if (held.items.len > 0) try self.emit(.{ .pos = pos, .what = .use, .keep = held.items });
         self.cur = null;
     }
 
@@ -2351,7 +2364,7 @@ const Lowerer = struct {
             },
             .@"return", .panic => try self.stmtIn(e),
             .@"break", .@"continue" => try self.jump(e),
-            else => try self.storeValue(e, how, j),
+            else => if (self.ctx.neverReturns(e)) try self.stmtIn(e) else try self.storeValue(e, how, j),
         }
     }
 
@@ -2502,7 +2515,12 @@ const Lowerer = struct {
                 const p = try self.place(e) orelse return abstain("an unusual access");
                 return try self.placeValue(p, how, want, e);
             },
-            .call => return self.call(e, how, &.{}),
+            .call => {
+                const v = try self.call(e, how, &.{});
+                if (!self.ctx.neverReturns(e)) return v;
+                try self.endPath(self.posOf(e));
+                return null;
+            },
             // A destructure's target takes its result, which leaves the
             // statement's hidden var of results (`destructure`).
             .result_part => {

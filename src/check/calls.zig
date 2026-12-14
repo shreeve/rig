@@ -27,6 +27,7 @@ const srcPos = sema.srcPos;
 const tc = @import("../typecheck.zig");
 const Checker = tc.Checker;
 const CompatCheck = @import("compat.zig");
+const NeverCheck = @import("never.zig");
 const GenericCheck = @import("generics.zig");
 const BuiltinCheck = @import("builtins.zig");
 const ClosureCheck = @import("closures.zig");
@@ -2137,7 +2138,7 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
             if (sym.decl_pos != sema.builtin_decl_pos) try self.note(sym.decl_pos, "`{s}` declared as fallible here", .{name});
         }
     }
-    return ty;
+    return if (ty == self.t().void_id) NeverCheck.checkCall(self, node, ty) else ty;
 }
 
 /// `f(x)&`: the call made a task, of type `Task[T]` for the call's

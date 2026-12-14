@@ -20,7 +20,6 @@ test "exit ends the program now", "before", exit: 3, stderr: "to stderr"
     print("before")
     warn("to stderr")
     os.exit(3)
-    print("after")
 
 test "exit ends the program now released", "before", exit: 3, release: true
   use std.os
@@ -105,7 +104,6 @@ test "exit with tasks parked", "exiting 64", exit: 4, release: true
     time.sleep(ms: 2)!
     print("exiting", keep.len)
     os.exit(4)
-    _ = >ts!
 
 test "exit with timers due during the teardown", "exiting 64", exit: 5, release: true
   # Tasks whose sleeps end as `os.exit` stops the workers are woken, but
@@ -138,7 +136,6 @@ test "exit with timers due during the teardown", "exiting 64", exit: 5, release:
     time.sleep(ms: 3)!
     print("exiting", keep.len)
     os.exit(5)
-    _ = >ts!
 
 test "exit while a task runs, with much to free", "exiting 64", exit: 6, release: true
   # A worker running a task cannot be stopped: the process ends as

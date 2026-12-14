@@ -16,6 +16,16 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Breaking
+
+- **`os.exit` never returns.** It is declared `-> Never` (below), so code after it in its block is an error, "unreachable code: this statement follows `os.exit(1)`, which never returns", whose exact fix (`never.after`) deletes the rest of the block, such as the `0` a function's type asked for; `defer os.exit(3)` is an error, as `defer panic(...)` is; and it stands only as a statement or as a branch's value, so `ok or os.exit(1)` is written `os.exit(1) if not ok`. As a value it is still a `sub(Int)`. `Never` is a reserved name: a type, an API, or a type parameter of that name is an error ([MIGRATING-0.7](docs/MIGRATING-0.7.md#osexit-never-returns)).
+
+### Added
+
+- **`-> Never`: a function that never returns.** `fun fail(msg: ?String) -> Never` declares that no path of the body returns, fails, or reaches its end, which the checker proves ("`fail` is declared `-> Never`, but it returns here; ..."). A direct call of one, or of a method, ends its path as a `panic` does: it fits any branch's type, `n ?? fail("no n")`, `.red => fail("red")`, the moves and views on its path count for nothing where paths meet, an index tested on the way to it is proved after it, and code after it is an error. It stands where `panic` may. As a function value, a task, or a method called through an API or an actor, it is a `sub`. `Never` stands only as a function's whole result: `Never!`, `T!Never`, `Never?`, `List[Never]`, a parameter, a function type, an API's method, and an `extern fun` each get one error that says what to write ([SPEC, Functions that never return](SPEC.md#functions-that-never-return), [CORE](docs/CORE.md) sentence 3). The check for tasks that can fail and are never waited for counts only the paths that reach their scope's end. A `match` whose arms cover every value and all leave ends its path too, as an `if` and `else` that both leave did.
+
 ## v0.7.1 (2026-12-14)
 
 The [release notes](docs/releases/v0.7.1.md) summarize it and say what to

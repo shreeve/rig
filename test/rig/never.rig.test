@@ -1,0 +1,798 @@
+# A function declared `-> Never` never returns (SPEC §17, "Functions that
+# never return"): a direct call of one ends its path, so it stands where
+# `panic` may and fits its branch's type, and the paths that get past it
+# are the only ones that count after it. Its body is proved never to
+# return, fail, or reach its end, and `Never` is no type of a value.
+
+# ---- What a call gives ------------------------------------------------------
+
+test "a call fits the other branches' type", "5 0 7 2 9"
+  fun fail(msg: ?String) -> Never
+    panic("stopped", msg)
+
+  enum Color
+    red
+    green
+
+  error Bad
+    no
+
+  fun parse(n: Int) -> Int!
+    return Bad.no if n < 0
+    n
+
+  fun by_if(n: Int) -> Int
+    if n > 0
+      n
+    else
+      fail("not positive")
+
+  fun by_match(c: Color) -> Int
+    match c
+      .red => 0
+      .green => fail("green")
+
+  fun by_orelse(n: Int?) -> Int
+    n ?? fail("none")
+
+  fun by_catch(n: Int) -> Int
+    parse(n) catch fail("bad")
+
+  fun by_handler(n: Int) -> Int
+    x = parse(n) catch |e|
+      print(e)
+      fail("bad")
+    x
+
+  print(by_if(5), by_match(.red), by_orelse(7), by_catch(2), by_handler(9))
+
+bomb "a call's message", "stopped none", prints: "before"
+  fun fail(msg: ?String) -> Never
+    panic("stopped", msg)
+
+  n: Int? = none
+  print("before")
+  x = n ?? fail("none")
+  print(x)
+
+bomb "a call ends a function that gives a value", "no"
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  fun f(n: Int) -> Int
+    return n if n > 0
+    fail("no")
+
+  print(f(0))
+
+test "os.exit ends a function that gives a value", "2", exit: 3, release: true
+  use std.os
+
+  fun f(n: Int) -> Int
+    return n if n > 0
+    os.exit(3)
+
+  print(f(2))
+  print(f(0))
+
+test "os.exit on the branches", "4", exit: 6
+  use std.os
+
+  fun pick(n: Int?) -> Int
+    x = n ?? os.exit(6)
+    x + 1
+
+  print(pick(3))
+  print(pick(none))
+
+bomb "a method", "account 7 closed", prints: "3"
+  obj Account
+    id: Int
+    cents: Int
+
+    fun fail(?@, why: ?String) -> Never
+      panic("account", @id, why)
+
+    fun take(!@, n: Int) -> Int
+      if n > @cents
+        @fail("closed")
+      @cents -= n
+      @cents
+
+  a = Account(id: 7, cents: 5)
+  print(!a.take(2))
+  print(!a.take(4))
+
+bomb "a generic function and a generic type's method", "empty", prints: "1"
+  fun no[T: Print](why: ?T) -> Never
+    panic(why)
+
+  obj Box[T: Copy]
+    v: T?
+
+    fun fail(?@) -> Never
+      panic("empty")
+
+    fun get(?@) -> T
+      @v ?? @fail()
+
+  b: Box[Int] = Box(v: 1)
+  print(b.get())
+  c: Box[Int] = Box(v: none)
+  no("early") if c.v != none
+  print(c.get())
+
+bomb "another module's function and method", "lib gone", prints: "2"
+  use lib
+
+  fun f(n: Int?) -> Int
+    n ?? lib.fail("gone")
+
+  h = lib.Hand(n: 1)
+  print(f(2))
+  h.drop_all() if h.n == 2
+  print(f(none))
+
+  file "lib.rig"
+    pub fun fail(msg: ?String) -> Never
+      panic("lib", msg)
+
+    pub obj Hand
+      pub n: Int
+
+      pub fun drop_all(?@) -> Never
+        fail("hand")
+
+test "a server's loop never returns", '''
+  0
+  1
+  2
+'''
+  use std.os
+
+  fun serve(stop: Int) -> Never
+    n = 0
+    loop
+      if n == stop
+        os.exit(0)
+      print(n)
+      n += 1
+
+  serve(3)
+
+bomb "a body ends in an if, a match, a call of itself", "done"
+  enum Way
+    up
+    down
+
+  fun go(w: Way, n: Int) -> Never
+    match w
+      .up =>
+        if n > 3
+          panic("done")
+        else
+          go(.down, n)
+      .down => go(.up, n + 1)
+
+  go(.up, 0)
+
+bomb "a proof past a call holds", "too few", prints: "3"
+  # Only the path on which the index is in bounds gets to the read.
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  fun third(xs: []Int) -> Int
+    if xs.len <= 2
+      fail("too few")
+    xs[2]
+
+  print(third([1, 2, 3]))
+  print(third([1]))
+
+# ---- Where paths meet -------------------------------------------------------
+
+test "a move on a path that ends in a call is none after it", "kept"
+  fun fail(msg: String) -> Never
+    panic(msg)
+
+  fun check(s: String, ok: Bool) -> String
+    if not ok
+      fail(<s)
+    s
+
+  print(check(String("kept"), true))
+
+test "a move in an arm, a fallback, and a handler that end in a call", "a b c1"
+  error Bad
+    no
+
+  fun fail(msg: String) -> Never
+    panic(msg)
+
+  fun parse(n: Int) -> Int!
+    return Bad.no if n < 0
+    n
+
+  fun one(s: String, n: Int) -> String
+    match n
+      0 => fail(<s)
+      _ => pass
+    s
+
+  fun two(s: String, n: Int?) -> String
+    k = n ?? fail(<s)
+    if k > 5
+      fail(<s)
+    s
+
+  fun three(s: String, n: Int) -> String
+    k = parse(n) catch fail(<s)
+    String(s, k)
+
+  print(one(String("a"), 1), two(String("b"), 1), three(String("c"), 1))
+
+test "a view made on a path that ends in a call is done", "3"
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  xs = List([1, 2])
+  if xs.len == 5
+    v = ?xs[0..1]
+    fail("five") if v.len == 1
+    fail("other")
+  !xs.push(3)
+  print(xs.len)
+
+fail "a continue on a branch that ends in a call still carries its move", "after move"
+  # Purist H1: the branch ends in a call that never returns, and its
+  # `continue` carries the move to the loop's head.
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  s = String("a")
+  i = 0
+  loop
+    i += 1
+    if i == 1
+      t = <s
+      continue if i < 5
+      fail(?t)
+    break
+  print(s)
+
+fail "a break on a branch that ends in a call still carries its move", "after move"
+  use std.os
+
+  s = String("a")
+  i = 0
+  loop
+    i += 1
+    if i == 1
+      t = <s
+      break if t.len < 5
+      os.exit(1)
+    break if i > 3
+  print(s)
+
+fail "a running task keeps its views on a path that ends in a call", "cannot"
+  # Purist H2: the task reads `v` on another core, and its handle's drop,
+  # which would wait for it, never comes.
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  fun total(xs: ?List[Int]) -> Int
+    xs.len
+
+  v = List([1, 2, 3])
+  t = total(?v)&
+  if v.len == 3
+    !v.push(4)
+    fail("pushed")
+  print(>t)
+
+fail "a running task keeps its views before os.exit", "cannot"
+  use std.os
+
+  fun total(xs: ?List[Int]) -> Int
+    xs.len
+
+  v = List([1, 2, 3])
+  t = total(?v)&
+  if v.len == 3
+    !v.push(4)
+    os.exit(1)
+  print(>t)
+
+fail "a drop body keeps its views on a path that ends in a call", "cannot"
+  # Veteran H5: the guard's drop never runs there, and the path is
+  # rejected as one that does run it.
+  use std.os
+
+  obj Guard
+    s: ?List[Int]
+
+    drop(!@)
+      print(@s.len)
+
+  v = List([1, 2])
+  g = Guard(s: ?v)
+  if g.s.len == 2
+    !v.push(3)
+    os.exit(1)
+  print(g.s.len)
+
+# ---- A task that nobody waits for -------------------------------------------
+
+test "a path that ends in a call leaves its tasks unwaited", "exiting", exit: 4, seeds: 5
+  # The check for a task that can fail and is never waited for counts
+  # only the paths that reach its scope's end.
+  use std.os
+
+  error Bad
+    no
+
+  fun work(n: Int) -> Int!
+    return Bad.no if n < 0
+    n
+
+  sub main()!
+    ts = Tasks[Int!]()
+    !ts.add(work(1)&)
+    print("exiting")
+    os.exit(4)
+
+fail "a path that reaches the scope's end still waits for its tasks", "without being waited for"
+  use std.os
+
+  error Bad
+    no
+
+  fun work(n: Int) -> Int!
+    return Bad.no if n < 0
+    n
+
+  sub main()!
+    ts = Tasks[Int!]()
+    !ts.add(work(1)&)
+    if ts.len == 2
+      os.exit(4)
+
+# ---- As a value, a task, a method of an API or an actor ---------------------
+
+fail "a task of one goes on", "after move"
+  # Veteran H3: `die()&` starts a task and returns, so the path goes on
+  # past it, carrying the move.
+  fun die() -> Never
+    panic("died")
+
+  s = String("a")
+  if s.len == 1
+    t = <s
+    d = die()&
+    print(t)
+    >d
+  print(s)
+
+fail "a wait for a task of one goes on", "returns here"
+  fun die() -> Never
+    panic("died")
+
+  fun f() -> Never
+    d = die()&
+    >d
+
+  f()
+
+test "os.exit in a task", "started", exit: 7, seeds: 10
+  use std.os
+
+  fun quit(code: Int) -> Never
+    os.exit(code)
+
+  t = quit(7)&
+  print("started")
+  >t
+
+bomb "as a value it is a sub", "boom 3", prints: "held"
+  fun boom(n: Int) -> Never
+    panic("boom", n)
+
+  sub run(f: ?sub(Int))
+    f(3)
+
+  h: sub(Int) = boom
+  print("held")
+  h(3) if 1 > 2
+  run(boom)
+
+test "os.exit as a value is a sub", "5", exit: 5
+  use std.os
+
+  sub run(f: ?sub(Int))
+    f(5)
+    print("not reached")
+
+  print(5)
+  run(os.exit)
+
+bomb "a closure whose body is a call is a sub", "shut 2"
+  fun boom(n: Int) -> Never
+    panic("shut", n)
+
+  sub run(f: ?sub(Int))
+    f(2)
+
+  run(|n| boom(n))
+
+fail "a call through an API goes on", "after move"
+  api Stop
+    sub stop(?@)
+
+  obj Hard: Stop
+    n: Int
+
+    fun stop(?@) -> Never
+      panic("hard", @n)
+
+  fun end[T: Stop](t: ?T, s: String) -> String
+    if s.len == 3
+      u = <s
+      t.stop()
+      print(u)
+    s
+
+  print(end(?Hard(n: 1), String("a")))
+
+bomb "a method that never returns meets an API's sub", "hard 1"
+  api Stop
+    sub stop(?@)
+
+  obj Hard: Stop
+    n: Int
+
+    fun stop(?@) -> Never
+      panic("hard", @n)
+
+  sub end[T: Stop](t: ?T)
+    t.stop()
+
+  end(?Hard(n: 1))
+
+fail "an actor's call goes on", "8:4: `f` is declared `-> Never`, but it returns here", errors: 1
+  obj Door
+    n: Int
+
+    fun slam(!@) -> Never
+      panic("slam")
+
+  fun f(d: *Actor[Door]) -> Never
+    !d.slam()
+
+  f(*Actor(Door(n: 1)))
+
+test "a select arm that ends in a call joins nothing", seeds: 20, "7 7 7"
+  # An arm that never returns gives no value, so it decides no type,
+  # wherever it stands and however its paths end.
+  use std.os
+  use std.task
+
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  fun ready() -> *Chan[Int]!
+    c = *Chan[Int](1)
+    !c.send(7)!
+    c
+
+  a = *Chan[Int](1)
+  b = ready()!
+  x = task.select(
+    (!a).on_recv(|v| fail("no")),
+    (!b).on_recv(|v| v ?? 0),
+  )!
+  c = ready()!
+  y = task.select(
+    (!c).on_recv(|v| v ?? 0),
+    (!a).on_recv(|v| os.exit(3)),
+  )!
+  d = ready()!
+  z = task.select(
+    (!a).on_recv(|v|
+      if v == none
+        os.exit(4)
+      else
+        panic("no")
+    ),
+    (!d).on_recv(|v| v ?? 0),
+  )!
+  print(x, y, z)
+
+bomb "a select arm that ends in a call runs it", "got 7", prints: "before"
+  use std.task
+
+  fun fail(n: Int) -> Never
+    panic("got", n)
+
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  !a.send(7)!
+  print("before")
+  x = task.select(
+    (!a).on_recv(|v| fail(v ?? 0)),
+    (!b).on_recv(|v| v ?? 0),
+  )!
+  print(x)
+
+test "a select whose arms all end in a call takes its value from a return", seeds: 20, "3 4 5"
+  use std.task
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+  sub main()!
+    a = *Chan[Int](1)
+    b = *Chan[Int](1)
+    !b.send(7)!
+    x = task.select(
+      (!a).on_recv(|v| fail("a")),
+      (!b).on_recv(|v|
+        return 3 if v == 7
+        fail("x")
+      ),
+    )!
+    !b.send(7)!
+    y = task.select(
+      (!a).on_recv(|v| panic("a")),
+      (!b).on_recv(|v|
+        return 4 if v == 7
+        panic("x")
+      ),
+    )!
+    !b.send(7)!
+    z = task.select(
+      (!b).on_recv(|v|
+        return 5 if v == 7
+        fail("x")
+      ),
+      (!a).on_recv(|v| panic("a")),
+    )!
+    print(x, y, z)
+
+# An arm whose last line goes on says what the value is, wherever it stands.
+test "a select arm that returns none beside a call takes another arm's type", seeds: 20, "none 8"
+  use std.task
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+  fun maybe(n: Int?) -> Int?
+    n
+  sub main()!
+    a = *Chan[Int](1)
+    b = *Chan[Int](1)
+    !a.send(7)!
+    x = task.select(
+      (!a).on_recv(|v|
+        return none if v == 7
+        fail("x")
+      ),
+      (!b).on_recv(|v| maybe(v)),
+    )!
+    !b.send(8)!
+    y = task.select(
+      (!a).on_recv(|v|
+        return none if v == 7
+        panic("x")
+      ),
+      (!b).on_recv(|v| maybe(v)),
+    )!
+    print(x, y ?? 0)
+
+# ---- The body ---------------------------------------------------------------
+
+fail "a body that can reach its end", "2:3: `fail` is declared `-> Never`, but it returns here; end this path with `panic(...)`, `os.exit(...)`, or a `loop` with no `break`", errors: 1
+  fun fail(c: Bool) -> Never
+    if c
+      panic("c")
+
+  fail(true)
+
+fail "a body that returns", "2:3: `fail` is declared `-> Never`, but it returns here", errors: 1
+  fun fail(c: Bool) -> Never
+    return if c
+    panic("c")
+
+  fail(true)
+
+fail "a body whose loop a break leaves", "`fail` is declared `-> Never`, but it returns here", errors: 1
+  fun fail(n: Int) -> Never
+    loop
+      break if n > 3
+
+  fail(1)
+
+fail "a body with a value", "`fail` is declared `-> Never`, but it returns here"
+  fun fail(n: Int) -> Never
+    return n
+
+  fail(1)
+
+fail "a body that passes a failure on", "requires the enclosing function `fail` to declare a fallible return type"
+  error Bad
+    no
+
+  fun work() -> Int!
+    return Bad.no
+
+  fun fail() -> Never
+    n = work()!
+    panic(n)
+
+  fail()
+
+fail "a method's body, and one never called", "`stop` is declared `-> Never`, but it returns here", "`f` is declared `-> Never`, but it returns here", errors: 2
+  obj A
+    n: Int
+
+    fun stop(?@) -> Never
+      print(@n)
+
+  fun f() -> Never
+    print(1)
+
+  print(A(n: 1).n)
+
+# ---- Where a call stands ----------------------------------------------------
+
+fail "code after a call", "6:3: unreachable code: this statement follows `os.exit(1)`, which never returns", errors: 1
+  use std.os
+
+  sub f()
+    print("a")
+    os.exit(1)
+    print("b")
+    print("c")
+
+  f()
+
+test "code after branches that all end in a call is never run", "start", exit: 1
+  # As after branches that all `panic`: only code right after the call is
+  # an error.
+  use std.os
+
+  fun f(c: Bool) -> Int
+    if c
+      os.exit(1)
+    else
+      os.exit(2)
+    0
+
+  print("start")
+  print(f(true))
+
+fail "a call where a value is needed", "5:7: `fail` never returns, so it gives no value here; write `fail(\"a\")` as a statement, or as a branch's value", "6:9: `fail` never returns, so it gives no value here; write `fail(\"b\")` as a statement, or as a branch's value", "7:7: `fail` never returns, so it gives no value here", errors: 3
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  sub main()
+    x = fail("a")
+    print(fail("b"))
+    y = fail("c") + 1
+    print(x, y)
+
+fail "a call returned", "`fail` never returns, so it gives no value here; write `fail(\"a\")` as a statement, or as a branch's value", errors: 1
+  fun fail(msg: ?String) -> Never
+    panic(msg)
+
+  fun f() -> Int
+    return fail("a")
+
+  print(f())
+
+fail "a call as an operand of and, or, and not", "gives no value here", "gives no value here", errors: 2
+  use std.os
+
+  a = true or os.exit(1)
+  b = not os.exit(2)
+  print(a, b)
+
+fail "a call in deferred code", "3:7: `os.exit` cannot stand in deferred code, which runs as its scope ends; check before the scope ends instead", "5:3: `os.exit` cannot stand in deferred code", errors: 2
+  use std.os
+
+  defer os.exit(3)
+  defer
+    os.exit(4)
+  print(1)
+
+# ---- Where `Never` may be written -------------------------------------------
+
+fail "Never is not a value's type", "1:4: `Never` stands only as a function's whole result, `-> Never`: no value has that type", "4:12: `Never` stands only as a function's whole result", "9:18: `Never` stands only", "12:18: `Never` stands only", errors: 4
+  a: Never = 1
+
+  obj A
+    xs: List[Never]
+
+  fun f() -> Int
+    1
+
+  fun g(n: Int, m: Never) -> Int
+    n
+
+  fun h(n: Int) -> Never?
+    none
+
+  print(1)
+
+fail "a function that fails is not Never", "a function that can fail does return, with its error, so it is not `Never`; write `sub serve()!`", "a function that can fail does return, with its error, so it is not `Never`; write `sub run(n: Int)!Bad`", errors: 2
+  error Bad
+    no
+
+  fun serve() -> Never!
+    panic("a")
+
+  fun run(n: Int) -> Never!Bad
+    panic(n)
+
+  print(1)
+
+fail "Never is not an error set", "`Never` is not an error set: a function that cannot fail returns `Int`; write `-> Int`", errors: 1
+  fun f() -> Int!Never
+    1
+
+  print(f())
+
+fail "a sub returns", "a `sub` returns, and one that never does is a `fun`: write `fun stop(n: Int) -> Never`", errors: 1
+  sub stop(n: Int) -> Never
+    panic(n)
+
+  stop(1)
+
+fail "a sub that fails", "a `sub` that can fail does return, with its error, so it is not `Never`: write `sub serve()!`"
+  sub serve()! -> Never
+    panic("x")
+
+  print(1)
+
+fail "a sub that fails with a set", "a `sub` that can fail does return, with its error, so it is not `Never`: write `sub serve(n: Int)!Bad`"
+  error Bad
+    low
+
+  sub serve(n: Int)!Bad -> Never
+    panic(n)
+
+  print(1)
+
+fail "a sub that keeps a view", "a `sub` returns, and one that never does is a `fun`: write `fun put(v: !List[?String], s: ?String) -> Never keeps s`"
+  sub put(v: !List[?String], s: ?String) keeps s -> Never
+    panic(s)
+
+  print(1)
+
+fail "a compile-time function", "1:22: compile-time function `cfail` cannot be `-> Never`: it gives an integer, a `Bool`, a plain enum, or an array of them; write the `panic(...)` where it is called", errors: 1
+  fun cfail[n: Int] -> Never
+    panic("ct")
+
+  fun cap[n: Int] -> Int
+    panic("too big") if n > 3
+    n * 2
+
+  print(cap[2])
+
+fail "the name Never is taken", "`Never` is a reserved built-in nominal name and cannot be redefined"
+  obj Never
+    n: Int
+
+  print(1)
+
+fail "an API asks for no method that never returns", "so an API asks for a `sub`: write `sub stop(...)`", errors: 1
+  api Stop
+    fun stop(?@) -> Never
+
+  print(1)
+
+fail "a C function that never returns", "1:23: nothing checks that a function outside Rig never returns, so it is not declared `-> Never`: write `extern sub abort(...)`, and a `panic(...)` after a call of it", errors: 1
+  extern fun abort() -> Never
+
+  print(1)
+
+fail "a function type", "`Never` stands only as a function's whole result", errors: 1
+  sub run(f: ?fun(Int) -> Never)
+    f(1)
+
+  print(1)

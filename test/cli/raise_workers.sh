@@ -108,7 +108,6 @@ sub main()
   r = raise(24)&
   print(xs.len)
   os.exit(3)
-  print(>r)
 RIG
 "$RIG" build --release -o exiting exiting.rig >build-e.txt 2>&1 || fail "build exiting.rig: $(cat build-e.txt)"
 for run in $(seq 1 30); do

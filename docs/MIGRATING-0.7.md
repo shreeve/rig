@@ -112,6 +112,7 @@ script does about it.
 | Constants, not calls | `Float.nan()`, `Float.inf()`, `time.Duration.max()`, `datetime.TimeZone.utc()`, … | `Float.nan`, `Float.inf`, `time.Duration.max`, `datetime.TimeZone.utc` (`constant.call`, exact), below |
 | Text is UTF-8 | `"\xff"` and `"\xc3\xa9"` as text; `!t.push(b)` of a byte, `push[T, e](v)`, `push(v, keep: k)`; `for b in s` over text's bytes | a run of byte escapes that is UTF-8 is written as its runes, `"\u{e9}"` (`utf8.escape`, exact), any other is `MANUAL`; `!t.push(33)` of an ASCII constant is `!t.append("!")` (`utf8.push`, exact), any other byte and every wider `push` `MANUAL`; `for b in s` over a `?String` or a `Static` named or written there is the index loop `for i in 0..s.len` with `b = s[i]` (`utf8.loop`, exact), any other `MANUAL`; see [Text is UTF-8](#text-is-utf-8) |
 | Bounds on every generic | `fun sum[T](xs: []T) -> T` adding `T`s, a private generic with no bound | `fun sum[T: Num](...)`, the bounds its body needs (`bounds.write`, exact); a method called on a `T`, `MANUAL` (`bounds.method`), below |
+| `os.exit` never returns (0.7.2) | code after `os.exit(n)` in its block; `defer os.exit(n)`; a type named `Never` | the code after it is deleted (`never.after`, exact); the other two are the writer's, below |
 
 An unused `use` is reported only once its module has no other error,
 and a fix that takes away a module's last name (`text.contains(s, x)`
@@ -475,6 +476,23 @@ element, as `T?`), `!xs.unshift(x)`, and `!xs.retain(f)`; a String's
 `!s.truncate(n)` (on a char boundary), `s.trim_prefix(p)`, and
 `s.trim_suffix(x)`, which give the text unchanged where `text.strip_prefix`
 and `text.strip_suffix` give `none`.
+
+## `os.exit` never returns
+
+From 0.7.2, `os.exit` is declared `-> Never`
+([SPEC §17](../SPEC.md#functions-that-never-return)), so a call of it ends
+its path as `panic` does.
+
+- **Code after it in its block** never ran, and is an error. The script
+  deletes it, such as the `0` that gave a function its value
+  (`os.exit(2)`, then `0`).
+- **`defer os.exit(n)`** is an error, as `defer panic(...)` is: it ended
+  the program in the middle of leaving a scope. Call it where the scope's
+  work is done, or return the status from `fun main() -> Int`.
+- **An `os.exit` whose value was used as a statement's** (`_ = os.exit(1)`,
+  `ok or os.exit(1)`) stands as a statement, or as a branch's value.
+- **A type, an API, or a type parameter named `Never`** takes another
+  name.
 
 ## Errors: context fields, open sets, `matches`
 
