@@ -313,7 +313,7 @@ test "a view of a held write view that is only used needs none", "3 2\n2"
   xs = List([3, 2])
   f(!xs)
 
-test "a slice is a read view already, so what a chain over it gives needs no `?`", "ab 2"
+test "a slice a name holds is a read view already, so what a chain over it gives needs no `?`", "ab 2"
   fun shortest(xs: []String) -> (?String)?
     return xs.min_by(|s| s.len)
 
@@ -333,3 +333,175 @@ fail "what a chain over a slice gives views what the slice views", "7:1: cannot 
 
   !a.clear()
   print(ys.len)
+
+test "a slice read where it stands is a view of what it slices", "bc\n2 2\nb\ntrue true\n0"
+  obj P
+    n: String
+
+  s = String("abc")
+  match s[1..]
+    "x" => pass
+    v => print(v)
+  xs = List([P(n: String("a")), P(n: String("b")), P(n: String("c"))])
+  match xs[1..]
+    [a, ..r] => print(a.n.len + 1, r.len + 1)
+    _ => pass
+  print(xs[1..][0].n)
+  print(s[1..] == "bc", s[..1] < s[1..])
+  !s.clear()
+  !xs.clear()
+  print(s.len + xs.len)
+
+fail "a slice a `match` matches is held through its arms", "5:7: cannot change `s` while a read view of it is still in use", "9:5: cannot change `xs` while a read view of it is still in use", errors: 2
+  s = String("abc")
+  match s[1..]
+    "x" => pass
+    v =>
+      !s.clear()
+      print(v)
+  xs = List([1, 2, 3])
+  if xs[1..] matches [a, ..r]
+    !xs.clear()
+    print(a, r[0])
+
+fail "a slice a `match` matches is not returned with its owner", "5:17: cannot return a view of `s`, which belongs to this function", errors: 1
+  fun f() -> ?String
+    s = String("abc")
+    match s[1..]
+      "x" => return "x"
+      v => return v
+
+  print(f())
+
+fail "a slice compared is held until both sides are read", "7:20: cannot change `s` while a read view of it is still in use", errors: 1
+  fun w(s: !String) -> Static
+    !s.clear()
+    "bc"
+
+  s = String("abc")
+  t = "bc"
+  print(s[1..] == w(!s), t)
+
+fail "a view of a held write view is written `?` wherever it is kept", "13:11: a view of `q` is kept here, so it is written `?q`", "14:14: a view of `q` is kept here, so it is written `?q`", "15:17: a view of `q` is kept here, so it is written `?q`", "16:12: a view of `q` is kept here, so it is written `?q`", "17:22: a view of `q` is kept here, so it is written `?q`", "18:9: a view of `q` is kept here, so it is written `?q`", "19:30: a view of `q` is kept here, so it is written `?q`", "22:10: returning a view of `q` keeps it, so it is written `?q`", "25:3: returning a view of `q` keeps it, so it is written `?q`", "25:10: returning a view of `t` keeps it, so it is written `?t`", "29:12: returning a view of `@` keeps it, so it is written `?@`", errors: 11
+  # A field, an optional one, a payload, a binding, an element, an
+  # assignment, a branch, and what a function returns.
+  obj H
+    v: ?List[Int]
+    o: (?List[Int])? = none
+
+  enum E
+    a(v: ?List[Int])
+    b
+
+  sub f(q: !List[Int], z: ?List[Int])
+    h = H(v: q)
+    i = H(v: z, o: q)
+    r: ?List[Int] = q
+    e = E.a(v: q)
+    l: [1]?List[Int] = [q]
+    h.v = q
+    c: ?List[Int] = z if z.len > 1 else q
+    print(h.v.len, i.v.len, r.len, e matches .b, l[0].len, c.len)
+  fun g(q: !List[Int]) -> ?List[Int]
+    return q
+  fun k(q: !List[Int], t: !List[Int]) -> ?List[Int]
+    q if q.len > 1 else t
+  obj S
+    n: Int
+    fun me(!@) -> ?S
+      return @
+
+  print(1)
+
+fail "a write slice and an object's write view are kept written `?` too", "11:11: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "12:10: `sum(q)&` keeps a view of `q` while `t` lives; write `sum(?q)&`", "13:14: a view of `q` is kept here, so it is written `?q`", "16:10: returning a view of `q` keeps it, so it is written `?q`", "20:10: returning a view of `q` keeps it, so it is written `?q`", errors: 5
+  api S
+    fun a(?@) -> Int
+
+  fun head(v: []Int) -> ?Int
+    ?v[0]
+  fun sum(v: []Int) -> Int
+    v.len
+
+  sub f(q: ![]Int)
+    print(head(q), sum(q))
+    r = head(q)
+    t = sum(q)&
+    b: []Int = q
+    print(r, >t, b.len)
+  fun g(q: ![]Int) -> []Int
+    return q
+
+  print(1)
+  fun o(q: !{S}) -> ?{S}
+    return q
+
+fail "a view a held String's method gives is kept written `?`", "2:7: `q.trim()` keeps a view of `q` while `r` lives; write `?q.trim()`", "3:8: `q.lines()` keeps a view of `q` while `it` lives; write `?q.lines()`", "5:12: `q.trim()` keeps a view of `q` in what `push` stores; write `?q.trim()`", "9:10: `q.trim()` keeps a view of `q` in the value it returns; write `?q.trim()`", errors: 4
+  sub f(q: !String)
+    r = q.trim()
+    it = q.lines()
+    l: List[?String] = List()
+    !l.push(q.trim())
+    print(q.trim(), r, (!it).next() ?? "", l.len)
+
+  fun g(q: !String) -> ?String
+    return q.trim()
+
+  print(1)
+
+test "a view a held String's method gives is used with no `?`", "a 1 1\na\nab"
+  sub f(q: !String)
+    print(q.trim(), q.lines().count(), q.trim().len)
+    for l in q.lines()
+      print(l.trim())
+    !q.clear()
+    !q.append("ab")
+
+  s = String(" a ")
+  f(!s)
+  print(s)
+
+fail "what a chain over a slice of an owner gives is kept written `?`", "4:6: `a[1..].filter(|s| s.len > 0).collect()` keeps a view of `a[1..]` while `r` lives; write `?a[1..].filter(|s| s.len > 0).collect()`", "5:6: `a[1..].find(|s| s.len > 0)` keeps a view of `a[1..]` while `g` lives; write `?a[1..].find(|s| s.len > 0)`", "6:6: `a[1..].reverse().collect()` keeps a view of `a[1..]` while `t` lives; write `?a[1..].reverse().collect()`", errors: 3
+  a: List[String] = List()
+  !a.push(String("abc"))
+  n = a[..].filter(|s| s.len > 0).count()
+  r = a[1..].filter(|s| s.len > 0).collect()
+  g = a[1..].find(|s| s.len > 0)
+  t = a[1..].reverse().collect()
+  print(n, r.len, g ?? "", t.len)
+
+fail "a `match` that gives its slice keeps it written `?`", "2:11: this `match` keeps a view of `s[1..]` while `r` lives; write `match ?s[1..]`", "7:9: this `match` keeps a view of `q[1..]` in the value it returns; write `match ?q[1..]`", errors: 2
+  s = String("abc")
+  r = match s[1..]
+    "x" => ""
+    v => v
+  fun f(q: !String) -> ?String
+    print("f")
+    match q[1..]
+      "x" => ""
+      v => v
+  print(r, f(!s))
+
+fail "a chain's `reduce` that may give an item keeps its source written `?`", "4:6: `a.filter(|s| s.len > 0).reduce(e0(), |acc, s| s)` keeps a view of `a` while `r` lives; write `?a.filter(|s| s.len > 0).reduce(e0(), |acc, s| s)`", errors: 1
+  fun e0() -> ?String
+    ""
+  a = List([String("a")])
+  r = a.filter(|s| s.len > 0).reduce(e0(), |acc, s| s)
+  n = a.filter(|s| s.len > 0).reduce(0, |acc, s| acc + s.len)
+  t = a.map(|s| s.len).reduce(e0(), |acc, s| acc)
+  print(r, n, t)
+
+test "a module's constant is returned by a view of it", "1"
+  obj K
+    n: Int
+  KK = K(n: 1)
+  fun f() -> ?K
+    return ?KK
+  print(f().n)
+
+fail "a module's constant returned bare needs its `?`", "5:10: returning a view of `KK` keeps it, so it is written `?KK`", errors: 1
+  obj K
+    n: Int
+  KK = K(n: 1)
+  fun f() -> ?K
+    return KK
+  print(f().n)

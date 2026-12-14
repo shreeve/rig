@@ -469,3 +469,23 @@ fun w(s: !List[P]) -> Int
 sub main()
   xs = List([P(n: "ab"), P(n: "cd")])
   print((¿xs[1..])[0].n, w(!xs))
+=== a held write slice, only used
+fun sum(a: []Int, b: []Int) -> Int
+  a.len + b.len
+
+sub f(q: ![]Int)
+  print(sum(¿q, ¿q))
+  q[0] = 5
+
+sub main()
+  a = [1, 2]
+  f(!a)
+  print(a[0])
+=== a held String's method, only used
+sub f(q: !String)
+  print((¿q).trim(), (¿q).lines().count())
+  !q.clear()
+
+sub main()
+  s = String(" a ")
+  f(!s)

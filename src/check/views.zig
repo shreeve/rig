@@ -2737,6 +2737,8 @@ fn unmarkedView(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error
         .write_view => |inner| .{ .write, inner },
         else => .{ .read, actual },
     };
+    // (A sigil on the path's base is reported as misplaced.)
+    if (sema.pathRoot(e) != .src) return false;
     const place = StmtCheck.placeOf(self, e);
     if (!place.named() or place.sym == null or hands(self, e).kind != .place) return false;
     const made = sema.viewAs(self.ctx, from, kind, want) orelse sema.viewAs(self.ctx, from, .read, want) orelse return false;
@@ -2812,7 +2814,7 @@ pub fn stringAsStringView(self: *Checker, e: Sexp, actual: TypeId, expected: Typ
     if (hands(self, e).kind == .place) {
         const at = self.ctx.span(e).start;
         const row = comptime fixits.byId("view.kept");
-        try self.ctx.errAtEdits(e, row, &.{.{ .start = at, .end = at, .text = "?" }}, "type mismatch: expected `?String`, got `{s}`; view it, `?{s}`", .{ try self.tyName(actual), shown });
+        try self.ctx.errAtEdits(e, row, &.{.{ .start = at, .end = at, .text = "?" }}, "type mismatch: expected `?String`, got `{s}`; pass it as a `?String` with `?{s}` or `?{s}[..]`", .{ try self.tyName(actual), shown, shown });
         return true;
     }
     try self.errAt(e, "type mismatch: expected `?String`, got `{s}`; pass it as a `?String` with `?{s}` or `?{s}[..]`", .{ try self.tyName(actual), shown, shown });
