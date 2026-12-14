@@ -2934,20 +2934,22 @@ pub fn pendingView(self: *Checker, set: Sexp, targets: []const Sexp, parts: []co
 pub fn holdRead(self: *Checker, operand: Sexp, reader: Reader) Error!void {
     const e = lowering.argValue(operand);
     const place = resolvePlace(self, e) orelse return holdBranchReads(self, e, reader);
-    return holdPlace(self, e, place, reader, true);
+    return holdPlace(self, e, place, reader);
 }
 
-/// `holdRead`'s hold of `e`, which is `place`: through a write view
-/// (`through_write`), of what the view reaches.
-fn holdPlace(self: *Checker, e: Sexp, place: Place, reader: Reader, through_write: bool) Error!void {
+/// `holdRead`'s hold of `e`, which is `place`: through a write view, of
+/// what the view reaches, which for a slice is its elements.
+fn holdPlace(self: *Checker, e: Sexp, place: Place, reader: Reader) Error!void {
     const ctx = self.sema;
     const v = self.vars.items[place.root];
     if (v.ref == .read or v.closure or !self.flowLive(place.root)) return;
     var ty = types.exprType(self, e) orelse return;
-    if (through_write) while (ctx.types.get(ty) == .write_view) {
+    var elems = false;
+    while (ctx.types.get(ty) == .write_view) {
         ty = ctx.types.get(ty).write_view;
-    };
-    if (!sema.readByAddress(ctx, ty)) return;
+        elems = ctx.types.get(ty) == .slice;
+    }
+    if (!elems and !sema.readByAddress(ctx, ty)) return;
     try live.addTemp(self, .{ .root = place.root, .path = place.path, .kind = .read, .pos = notes.startOf(self, e), .held_read = reader });
 }
 
@@ -2969,7 +2971,7 @@ pub fn holdBranchReads(self: *Checker, e: Sexp, reader: Reader) Error!void {
     var leaves: std.ArrayList(Sexp) = .empty;
     try sema.valueLeaves(self.arena(), e, &leaves);
     for (leaves.items) |leaf| {
-        if (isPartOfNoPlace(self, leaf)) try holdBranchReads(self, leaf, reader) else if (resolvePlace(self, leaf)) |p| try holdPlace(self, leaf, p, reader, false);
+        if (isPartOfNoPlace(self, leaf)) try holdBranchReads(self, leaf, reader) else if (resolvePlace(self, leaf)) |p| try holdPlace(self, leaf, p, reader);
     }
 }
 

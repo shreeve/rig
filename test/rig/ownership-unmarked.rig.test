@@ -806,3 +806,47 @@ test "what a chain's value no longer views is free beside a later operand", "tru
     print(t2.map(|x| x.len).collect(), eat(<t2))
     t3 = list()
     print(t3.reduce(String("a"), |a, x| String(a, x)), eat(<t3))
+
+fail "a held write view of a slice is read where it is, as `?q` is", "9:16: cannot change `q` while an earlier argument's read of it is still in use", "11:20: cannot change `q` while", "12:23: cannot change `q` while", "13:19: cannot change `q` while", "14:29: cannot change `q` while the left operand's read of it", "15:28: cannot change `q` while an earlier", "18:27: cannot change `l` while an earlier", errors: 7, whole: true
+  fun wr(a: ![]Int) -> Int
+    a[0] = 9
+    2
+
+  sub go(q: ![]Int, r: ![]Int, c: Bool)
+    t = String()
+    z = [1, 2, 3]
+    # A read copies nothing out, so it reads what `wr` wrote.
+    print(q, wr(!q))
+    # An element is copied where it is read.
+    !t.append(q, wr(!q))
+    print(String(q, wr(!q)), t)
+    print(`{q} {wr(!q)}`)
+    print(q[0], q == ?z[..wr(!q)])
+    print(q if c else r, wr(!q))
+
+  sub add(l: !List[Int], m: !List[Int], c: Bool)
+    print(l if c else m, wr(!l))
+
+  sub main()
+    a = [1, 2, 3]
+    b = [4, 5, 6]
+    go(!a, !b, true)
+    x = List([1])
+    y = List([2])
+    add(!x, !y, true)
+
+test "a held write view of a slice read beside operands that leave it alone", "[1, 2, 3] 3 1 [4, 5, 6]\n1 9\n[9, 2, 3] 9 [9, 5, 6]\n9", whole: true
+  fun wr(a: ![]Int) -> Int
+    a[0] = 9
+    a[0]
+
+  sub go(q: ![]Int, r: ![]Int)
+    print(q, q.len, q[0], r)
+    print(q[0], wr(!q))
+    print(q, wr(!r), r)
+    print(wr(!q))
+
+  sub main()
+    a = [1, 2, 3]
+    b = [4, 5, 6]
+    go(!a, !b)

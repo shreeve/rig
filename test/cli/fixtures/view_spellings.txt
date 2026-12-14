@@ -761,3 +761,26 @@ fun words(t: ?String) -> List[?String]
 sub main()
   for w in words(¿mk())
     print(w)
+=== a held write view of a slice, beside an argument that writes it ! 6: cannot change `q` while
+fun wr(a: ![]Int) -> Int
+  a[0] = 9
+  a[0]
+
+sub go(q: ![]Int)
+  print(¿q, wr(!q))
+
+sub main()
+  a = [1, 2, 3]
+  go(!a)
+=== a branch of held write views, beside an argument that writes one ! 6: cannot change `q` while
+fun wr(a: !List[Int]) -> Int
+  !a.clear()
+  a.len
+
+sub go(q: !List[Int], r: !List[Int], c: Bool)
+  print(¿q if c else ¿r, wr(!q))
+
+sub main()
+  a = List([1, 2, 3])
+  b = List([1, 2, 3])
+  go(!a, !b, true)
