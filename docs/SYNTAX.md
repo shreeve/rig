@@ -1170,7 +1170,9 @@ big 7 2.0
 ### Constants
 
 A binding at module level is a constant: `LIMIT = 10`,
-`names = ["low", "high"]`, `pub unit: U8 = 10`. It is written with `=`
+`names = ["low", "high"]`, `pub unit: U8 = 10`, a table of plain-data
+objects, `ITEMS: [_]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4)]`.
+It is written with `=`
 ([SPEC §3](../SPEC.md#constants)), and may name any constant
 of its module, before or after it.
 
