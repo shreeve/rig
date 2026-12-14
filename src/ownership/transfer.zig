@@ -4115,7 +4115,11 @@ pub fn bindPayload(self: *Checker, node: Sexp, info: Scrutinee, scrut_value: Val
             // view, which must not be reached twice), and a viewed
             // root passes on a view of what it holds.
             const on: Loan = .{ .root = r, .path = info.place, .kind = if (types.carriesWriteView(self, ty)) .write else .read, .pos = pos };
-            loans = try self.oneLoan(if (info.via == .viewed) throughBinding(self, r, on) else on);
+            // A payload reached through the read view a name holds is
+            // what that view views, not the name, as `?item.field` is
+            // (Core sentence 7).
+            const through = info.via == .viewed and on.kind == .read and types.refOfType(self, self.vars.items[r].ty) == .read;
+            loans = if (through) &.{} else try self.oneLoan(if (info.via == .viewed) throughBinding(self, r, on) else on);
             if (info.via == .viewed) loans = try self.unionLoans(loans, self.flows.items[r].loans);
         } else {
             loans = scrut_value.loans;

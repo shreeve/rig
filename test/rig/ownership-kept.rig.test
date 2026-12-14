@@ -132,3 +132,102 @@ fail "the rest an array's pattern binds is a slice of the array", "6:9: cannot r
   obj H
     arr: [3]Int
     n: Int
+
+test "a view found through two matches is a view of what the first reads", "one one one\ntrue\none\ntwo", whole: true
+  # `item` is a view, so what its match binds views what `item` views,
+  # not the name.
+
+  enum Item
+    named(n: String)
+    many(l: List[String])
+    other
+
+  enum Out
+    open(item: Item)
+    shut
+
+  fun name(t: ?Out) -> ?String
+    match t
+      .open(item) =>
+        match item
+          .named(n) => return n
+          .many(l) =>
+            match l
+              [a, ..] => return a
+              _ => return "none"
+          .other => return "other"
+      .shut => return "shut"
+
+  fun value(t: ?Out) -> ?String
+    match t
+      .open(item) => match item
+        .named(n) => n
+        _ => "other"
+      .shut => "shut"
+
+  fun inner(t: ?Out) -> (?Item)?
+    match t
+      .open(item) =>
+        match item
+          w => return w
+      .shut => none
+
+  fun through(t: ?Out) -> ?String
+    u = t
+    match u
+      .open(item) =>
+        v = item
+        match v
+          .named(n) => return n
+          _ => return "other"
+      .shut => "shut"
+
+  sub main()
+    o = Out.open(item: Item.named(n: String("one")))
+    print(name(o), value(o), through(o))
+    if inner(?o) as i
+      print(i matches .named)
+    r: ?String = match ?o
+      .open(item) => match item
+        .named(n) => n
+        _ => "other"
+      _ => "shut"
+    print(r)
+    l = List[String]()
+    !l.push(String("two"))
+    print(name(Out.open(item: Item.many(l: <l))))
+
+fail "a view found through two matches holds the owner the first reads", "12:11: cannot return a view of `t`, which belongs to this function", "20:11: cannot return a view of `t`: a parameter taken by value belongs to this function and ends with it; take `t: ?Out` to return a view of the caller's value", "32:3: cannot reassign `o` while a read view of it is still in use", errors: 3, whole: true
+  enum Item
+    named(n: String)
+    other
+
+  enum Out
+    open(item: Item)
+    shut
+
+  fun local() -> ?String
+    t = Out.open(item: Item.named(n: String("one")))
+    match ?t
+      .open(item) =>
+        match item
+          .named(n) => return n
+          .other => return "other"
+      .shut => return "shut"
+
+  fun owned(t: Out) -> ?String
+    match ?t
+      .open(item) => match item
+        .named(n) => n
+        _ => "other"
+      .shut => "shut"
+
+  sub main()
+    o = Out.open(item: Item.named(n: String("one")))
+    r: ?String = match ?o
+      .open(item) => match item
+        .named(n) => n
+        _ => "other"
+      _ => "shut"
+    o = Out.shut
+    print(r)
