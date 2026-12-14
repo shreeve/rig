@@ -3665,6 +3665,8 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
         root = ir.Member.object(innermost);
     }
     const for_source = self.expect.chain_for != .nil and CompatCheck.sameNode(call, ir.For.source(self.expect.chain_for));
+    // `!xs.reverse()` is the List's own method, which writes it.
+    if (stages == 0 and std.mem.eql(u8, method, "reverse") and root.isKind(.write) and !for_source) return null;
     // A chain over a Map or a Set walks its entries or members, as a
     // `for` over it does: its root is written again as `?m.items()`
     // (`rig.Parser.itemsOf`), where it stands.
@@ -3699,6 +3701,11 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     const kind = found.kind;
     const consumer = rig.isChainConsumer(method);
     if (try noEnumerate(self, call, for_source)) return self.t().invalid_id;
+    if (!try reverseStage(self, call, root, kind, for_source)) return self.t().invalid_id;
+    if (!for_source and !self.expect.discard_named and CompatCheck.sameNode(call, self.expect.discarded)) {
+        try unusedChain(self, call, root, kind, consumer);
+        return self.t().invalid_id;
+    }
     if (!consumer and !for_source) {
         try self.errAt(call, "a chain is not a value: end it with a consumer (`.count()`, `.collect()`), or make it a `for` loop's source", .{});
         return self.t().invalid_id;
@@ -3874,6 +3881,77 @@ fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
         at = ir.Member.object(callee);
     }
     return false;
+}
+
+/// Whether the chain `call` over `root` takes each `reverse` it has: as
+/// its first stage, over a source with two ends (a List, an array, a
+/// slice, or a range), which it walks from the last item to the first and
+/// leaves as it is. Reported when not.
+fn reverseStage(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource, for_source: bool) Error!bool {
+    var at = call;
+    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) {
+        const callee = ir.Call.callee(at);
+        const object = ir.Member.object(callee);
+        const name = ir.Member.name(callee);
+        if (!CompatCheck.sameNode(at, call) and !rig.isChainStage(self.text(name))) break;
+        defer at = object;
+        if (!std.mem.eql(u8, self.text(name), "reverse")) continue;
+        const shown = try ViewCheck.plainText(self, if (root.isKind(.write)) ir.Write.operand(root) else root);
+        if (!CompatCheck.sameSite(object, root)) {
+            // Each item a `map` or `filter` passes is the same from either
+            // end; what a `take`, a `skip`, or a `zip` passes is not.
+            const before = CallCheck.sourceText(self, object);
+            const each = std.mem.startsWith(u8, before, shown) and passesEach(self, object, root);
+            if (each) {
+                try self.errAt(name, "`reverse` is a chain's first stage: write `{s}.reverse(){s}`", .{ shown, before[shown.len..] });
+            } else try self.errAt(name, "`reverse` is a chain's first stage; to walk what the stages before it give backward, collect them first: `{s}.collect().reverse()`", .{before});
+            return false;
+        }
+        if (kind == .iterator) {
+            try self.errAt(name, "`{s}` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `{s}.collect().reverse()`", .{ shown, shown });
+            return false;
+        }
+        if (root.isKind(.write)) {
+            const lead: []const u8 = if (for_source) "for x in " else "";
+            try self.errAt(root, "`!{s}.reverse()` reverses `{s}` in place and gives nothing to loop over; to walk it backward, write `{s}{s}.reverse()`", .{ shown, shown, lead, shown });
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Whether every stage from `call` down to `root` passes or drops each
+/// item by itself: a `map` or a `filter`.
+fn passesEach(self: *Checker, call: Sexp, root: Sexp) bool {
+    var at = call;
+    while (!CompatCheck.sameSite(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
+        const n = self.text(ir.Member.name(ir.Call.callee(at)));
+        if (!std.mem.eql(u8, n, "map") and !std.mem.eql(u8, n, "filter")) return false;
+    }
+    return true;
+}
+
+/// The error for a chain that is a statement of its own, whose value
+/// nothing uses. `xs.reverse()` alone, where the code may write `xs`, has
+/// an exact fix: the method that reverses it in place.
+fn unusedChain(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource, consumer: bool) Error!void {
+    const shown = CallCheck.sourceText(self, call);
+    if (consumer) return self.errAt(call, "nothing uses the value of `{s}`: bind it to a name, or delete the line", .{shown});
+    const callee = ir.Call.callee(call);
+    if (std.mem.eql(u8, self.text(ir.Member.name(callee)), "reverse") and kind == .elements) {
+        const m = FlowCheck.beginQuiet(self);
+        _ = try PatternCheck.synthExpr(self, root);
+        const place = StmtCheck.placeOf(self, root);
+        const named = place.named();
+        if (named) _ = try StmtCheck.requireAccess(self, place, .write_viewed, root);
+        if (try FlowCheck.endQuiet(self, m) == 0 and named) {
+            const xs = try ViewCheck.plainText(self, root);
+            const at = self.startOf(call);
+            const row = comptime fixits.byId("chain.reverse_unused");
+            return self.ctx.errAtEdits(call, row, &.{.{ .start = at, .end = at, .text = "!" }}, "nothing uses `{s}`, which walks `{s}` backward and leaves it as it is; to reverse it in place, write `!{s}.reverse()`", .{ shown, xs, xs });
+        }
+    }
+    try self.errAt(call, "nothing uses `{s}`: loop over it, `for x in {s}`, or end it with `.collect()` or another consumer", .{ shown, shown });
 }
 
 /// The second source of the `zip` in the chain `call`.
@@ -4095,8 +4173,11 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
 /// not known.
 pub fn chainSourceItem(self: *Checker, src: Sexp, kind: rig.ChainSource) Error!?TypeId {
     if (kind == .range) {
-        // The rewrite holds the bounds; the item takes the first's type.
-        const ty = CompatCheck.readValue(self.ctx, try FlowCheck.synthQuiet(self, ir.get(src, .left)));
+        // The rewrite holds the bounds; the item takes the first's type,
+        // or the second's when the first is a number.
+        const from = ir.get(src, .left);
+        const typed = if (self.ctx.parser) |p| (if (p.isNumber(from)) ir.get(src, .right) else from) else from;
+        const ty = CompatCheck.readValue(self.ctx, try FlowCheck.synthQuiet(self, typed));
         if (self.isPoison(ty)) return null;
         return if (ty == self.t().int_literal_id) self.t().int_id else ty;
     }

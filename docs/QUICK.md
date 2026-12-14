@@ -213,7 +213,9 @@ repeats until a `break`, and is the one loop that gives one:
 `r = loop` ... `break v`. No loop has an `else`, and `??` takes one
 value or a jump, `o ?? return`, never a block. A search is a chain,
 `xs.find(|x| x > 3) ?? 0`, or `xs.index_of(x)` and `xs.contains(x)` on a
-List, an array, or a slice.
+List, an array, or a slice. `for x in xs.reverse()` and
+`for i in (0..n).reverse()` walk from the end; `!xs.reverse()` reverses a
+List in place.
 
 **Closures.** `|+n, x| x + n` names how it holds each outer value: `+n`
 copies or clones it, `?n` and `!n` make views of it, `<n` takes it, `~n` holds

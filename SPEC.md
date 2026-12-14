@@ -7546,6 +7546,7 @@ directly. A type's own method of the same name is called instead.
 
 | Stage | Gives each item |
 |---|---|
+| `reverse()` | of the source, from its last to its first; a chain's first stage only |
 | `filter(f)` | `x` where `f(x)` holds |
 | `map(f)` | `f(x)` |
 | `take(n)`, `skip(n)` | the first `n`, or all but them |
@@ -7591,8 +7592,40 @@ it does of a method call's self (`for x in !xs.filter(f)` walks
 rejected, and a `<` is written on the source it takes,
 `(<xs).filter(f)`.
 
+`reverse()` walks its source from the last item to the first, and leaves
+it as it is: `for x in xs.reverse()`, `(0..n).reverse()`. The source has
+two ends, a List, an array, a slice, or a range, and `reverse` comes
+first, so every later stage and consumer takes the items in that order:
+`take(2)` gives the last two, `find` finds the last that passes, and the
+count of `for i, x in xs.reverse()` runs from 0. It is the loop that
+counts down, and costs what one written by hand does; a range may start
+or end at its type's limit, `(0..=U8.max).reverse()`. A Map, a Set, and an
+iterator are walked one way: collect them first,
+`s.lines().collect().reverse()`. A range is written in parentheses, since
+`0..n.reverse()` reverses `n`. `!xs.reverse()` is the List's own method,
+which reverses it in place and gives nothing to loop over
+([§10](#list)).
+
+```rig
+sub main()
+  xs = List([1, 2, 3, 4])
+  for i, x in xs.reverse().take(2)
+    print(i, x)
+  print((0..4).reverse().collect(), xs.reverse().find(|x| x < 3) ?? 0)
+  !xs.reverse()
+  print(xs)
+```
+
+```output
+0 4
+1 3
+[3, 2, 1, 0] 2
+[4, 3, 2, 1]
+```
+
 A chain is not a value: bound, passed, or returned without a consumer,
-it is rejected with the ways to end it. A chain has at most 64
+it is rejected with the ways to end it, and so is a chain on a line of its
+own, which nothing uses. A chain has at most 64
 stages. `for x in xs.filter(f)` is a loop whose body runs for each
 item the stages pass; its `break` and `continue` are its own. With two
 names, `for i, x in xs.filter(f)`, the first counts the items that

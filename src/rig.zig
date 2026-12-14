@@ -3809,8 +3809,9 @@ pub const SpreadSigil = enum { none, move, clone };
 /// declares no method of the name. `enumerate` is found only to be
 /// rejected (`StdFormCheck.noEnumerate`): a `for` with two names counts
 /// its items, as a hidden `enumerate` at the chain's end
-/// (`Parser.lowerIterChain`).
-pub const chain_stages = [_][]const u8{ "map", "filter", "take", "skip", "enumerate", "zip" };
+/// (`Parser.lowerIterChain`). `reverse` is a chain's first stage alone,
+/// over a source with two ends (`StdFormCheck.reverseStage`).
+pub const chain_stages = [_][]const u8{ "map", "filter", "take", "skip", "enumerate", "zip", "reverse" };
 
 /// The consumers that end a chain.
 pub const chain_consumers = [_][]const u8{ "sum", "count", "reduce", "collect", "any", "all", "find", "min", "max", "min_by", "max_by" };
@@ -7421,6 +7422,10 @@ pub const Parser = struct {
         inclusive: bool = false,
         /// A `for k, v` over a Map's entries (`Chain.entries`).
         entries: bool = false,
+        /// The chain begins with `reverse`: the source is walked from its
+        /// end, an element source by a cursor, `chain index`, as a range
+        /// is by its end.
+        reversed: bool = false,
 
         fn leaf(l: *const ChainLowering, name: HiddenName) std.mem.Allocator.Error!Sexp {
             return l.p.synthLeaf(l.home, name);
@@ -7518,9 +7523,9 @@ pub const Parser = struct {
                     const value = try l.call(l.funs[i].?, try l.passed(i));
                     try body.append(a, if (l.readFrom(n)) try l.bind(.chain_item, .nil, value) else try l.assign(.discard, value));
                 } else if (eq(st.name, "take")) {
-                    // An iterator or a range stops before its next item
-                    // instead (`headWith`).
-                    if (l.source == .elements) try body.append(a, try l.when(try l.node(.@">=", &.{ try l.leaf(countName(n)), try l.leaf(limitName(n)) }), &.{try l.stop()}));
+                    // Any source but one a `for` walks stops before its
+                    // next item instead (`headWith`).
+                    if (l.walksFor()) try body.append(a, try l.when(try l.node(.@">=", &.{ try l.leaf(countName(n)), try l.leaf(limitName(n)) }), &.{try l.stop()}));
                     try body.append(a, try l.addTo(countName(n), try l.leaf(.one_value)));
                 } else if (eq(st.name, "skip")) {
                     try body.append(a, try l.when(try l.node(.@"<", &.{ try l.leaf(countName(n)), try l.leaf(limitName(n)) }), &.{ try l.addTo(countName(n), try l.leaf(.one_value)), try l.skip() }));
@@ -7556,8 +7561,9 @@ pub const Parser = struct {
         /// otherwise.
         /// A loop's head, made before its body so that the names it binds
         /// stand before their uses.
-        /// `pre`: what a range's loop does first with each step: bind the
-        /// item, and advance the cursor (`range_from`).
+        /// `pre`: what the loop of a cursor (`range_from`, `range_to`, or
+        /// `chain_index`) does first with each step: bind the item, and
+        /// move the cursor, in the order the walk needs.
         const Head = struct { item: Sexp, index: Sexp = .nil, src: Sexp, cond: Sexp, pre: [2]Sexp = .{ .nil, .nil } };
 
         fn head(l: *const ChainLowering) std.mem.Allocator.Error!Head {
@@ -7581,6 +7587,7 @@ pub const Parser = struct {
         /// A loop's head that also binds each element's index (an element
         /// source alone).
         fn headWith(l: *const ChainLowering, indexed: bool, reads: bool) std.mem.Allocator.Error!Head {
+            if (l.reversed) return l.headReversed(reads);
             if (l.source == .range) {
                 // A range is walked by a cursor every loop of the chain
                 // continues, as an iterator is, so the second loop of a
@@ -7600,7 +7607,7 @@ pub const Parser = struct {
                 const item: Sexp = if (reads) try l.bind(.chain_item, .nil, try l.leaf(.range_from)) else .nil;
                 return .{ .item = .nil, .src = .nil, .cond = cond, .pre = .{ item, try l.addTo(.range_from, try l.leaf(.one_value)) } };
             }
-            if (l.source != .iterator) {
+            if (l.walksFor()) {
                 const src = try l.leaf(.chain_source);
                 const item = try l.leaf(if (reads) .chain_item else .discard);
                 return .{ .item = item, .index = if (indexed) try l.leaf(.chain_index) else .nil, .src = src, .cond = .nil };
@@ -7615,6 +7622,41 @@ pub const Parser = struct {
             var i = rooms.items.len;
             while (i > 0) : (i -= 1) cond = try l.node(.@"and", &.{ rooms.items[i - 1], cond });
             return .{ .item = .nil, .src = .nil, .cond = cond };
+        }
+
+        /// The head of a loop from the source's end. A List is walked by the
+        /// index after the next item's, `while i > 0` with `i -= 1` first,
+        /// and a range by its end; an inclusive one stops at its start
+        /// rather than step past it, which overflows at its type's least
+        /// value.
+        fn headReversed(l: *const ChainLowering, reads: bool) std.mem.Allocator.Error!Head {
+            if (l.source == .elements) {
+                const cond = try l.withRooms(try l.node(.@">", &.{ try l.leaf(.chain_index), try l.leaf(.zero_value) }));
+                const step = try l.takeFrom(.chain_index);
+                return .{ .item = .nil, .src = .nil, .cond = cond, .pre = .{ step, if (reads) try l.bind(.chain_item, .nil, try l.elem(.chain_index)) else .nil } };
+            }
+            const item: Sexp = if (reads) try l.bind(.chain_item, .nil, try l.leaf(.range_to)) else .nil;
+            if (!l.inclusive) {
+                const cond = try l.withRooms(try l.node(.@"<", &.{ try l.leaf(.range_from), try l.leaf(.range_to) }));
+                return .{ .item = .nil, .src = .nil, .cond = cond, .pre = .{ try l.takeFrom(.range_to), item } };
+            }
+            const open = try l.node(.not, &.{try l.leaf(.chain_done)});
+            const cond = try l.withRooms(try l.node(.@"and", &.{ open, try l.node(.@"<=", &.{ try l.leaf(.range_from), try l.leaf(.range_to) }) }));
+            const at_start = try l.node(.@"==", &.{ try l.leaf(.range_from), try l.leaf(.range_to) });
+            const step = try l.node(.@"if", &.{ at_start, try l.block(&.{try l.assign(.chain_done, try l.leaf(.true_value))}), try l.block(&.{try l.takeFrom(.range_to)}) });
+            return .{ .item = .nil, .src = .nil, .cond = cond, .pre = .{ item, step } };
+        }
+
+        /// `name -= 1`.
+        fn takeFrom(l: *const ChainLowering, name: HiddenName) std.mem.Allocator.Error!Sexp {
+            return l.node(.set, &.{ .{ .tag = .@"-=" }, try l.leaf(name), .nil, try l.leaf(.one_value) });
+        }
+
+        /// Whether the loop is a `for` over the held source, which each loop
+        /// of the chain starts again; any other continues where the last
+        /// stopped.
+        fn walksFor(l: *const ChainLowering) bool {
+            return l.source == .elements and !l.reversed;
         }
 
         /// `cond` after each `take`'s test, so no loop takes a step it
@@ -7632,8 +7674,8 @@ pub const Parser = struct {
         /// `Parser.chain_body`.
         fn loop(l: *const ChainLowering, h: Head, body: Sexp) std.mem.Allocator.Error!Sexp {
             l.p.chain_body = body;
-            if (l.source == .elements) return l.node(.@"for", &.{ .{ .tag = .iter }, h.item, h.index, h.src, body, .nil, .nil });
-            if (h.pre[1] == .nil) return l.node(.@"while", &.{ h.cond, .nil, body, .nil });
+            if (l.walksFor()) return l.node(.@"for", &.{ .{ .tag = .iter }, h.item, h.index, h.src, body, .nil, .nil });
+            if (h.pre[0] == .nil and h.pre[1] == .nil) return l.node(.@"while", &.{ h.cond, .nil, body, .nil });
             var stmts: std.ArrayList(Sexp) = .empty;
             for (h.pre) |s| if (s != .nil) try stmts.append(l.p.allocator(), s);
             try stmts.appendSlice(l.p.allocator(), ir.rest(body, .stmts));
@@ -7749,6 +7791,10 @@ pub const Parser = struct {
         }
         std.mem.reverse(ChainStep, steps.items);
         const own_stages = steps.items.len;
+        // `reverse` is the first stage (`StdFormCheck.reverseStage`), and
+        // how the source is walked rather than a step each item takes.
+        const reversed = own_stages > 0 and eq(steps.items[0].name, "reverse");
+        const reverse_at = if (reversed) steps.orderedRemove(0).at else 0;
         // A `for` with two names counts the items that reach it, as an
         // `enumerate` stage at the chain's end, unless a `zip` gives the
         // second name or the two are a Map entry's key and value.
@@ -7764,7 +7810,7 @@ pub const Parser = struct {
         // so: `for i, x in <it` takes `it`.
         const root = if (is_for and ir.For.mode(node).tag == .move and own_stages == 0) try self.base.newNode(.move, &.{cur}, self.span(cur)) else cur;
         const extent = self.span(node);
-        const home = if (consumer) |cs| cs.at else if (steps.items.len > 0) steps.items[steps.items.len - 1].at else extent.start;
+        const home = if (consumer) |cs| cs.at else if (steps.items.len > 0) steps.items[steps.items.len - 1].at else if (reversed) reverse_at else extent.start;
         const n = steps.items.len;
         var l: ChainLowering = .{
             .p = self,
@@ -7781,6 +7827,7 @@ pub const Parser = struct {
             .zip = c.zip,
             .zip_copies = c.zip_copies,
             .entries = c.entries,
+            .reversed = reversed,
         };
         // Which second values are read: by a later `map` or `filter`
         // before another pair, or by the consumer's function or the
@@ -7808,8 +7855,17 @@ pub const Parser = struct {
         switch (source) {
             .range => {
                 l.inclusive = isInclusive(root);
-                try pre.append(a, try l.bind(.range_from, .nil, ir.get(root, .left)));
-                try pre.append(a, try l.bind(.range_to, .nil, ir.get(root, .right)));
+                // A bound that is a number takes the other's type, as in a
+                // `for` over the range.
+                const from = ir.get(root, .left);
+                const to = ir.get(root, .right);
+                if (self.isNumber(from) and !self.isNumber(to)) {
+                    try pre.append(a, try l.bind(.range_to, .nil, to));
+                    try pre.append(a, try l.bind(.range_from, try l.itemType(.range_to), from));
+                } else {
+                    try pre.append(a, try l.bind(.range_from, .nil, from));
+                    try pre.append(a, try l.bind(.range_to, if (self.isNumber(to) and !self.isNumber(from)) try l.itemType(.range_from) else .nil, to));
+                }
                 if (l.inclusive) try pre.append(a, try l.bind(.chain_done, .nil, try l.leaf(.false_value)));
                 l.item_of[0] = .range_from;
             },
@@ -7818,6 +7874,7 @@ pub const Parser = struct {
                 const made = root.isKind(.call) or root.isKind(.array) or root.isKind(.paren) or root.isKind(.write) or root.isKind(.read) or root.isKind(.move);
                 const held = if (made) root else try l.node(if (source == .iterator) .write else .read, &.{root});
                 try pre.append(a, try l.bind(.chain_source, .nil, held));
+                if (reversed) try pre.append(a, try l.bind(.chain_index, .nil, try l.node(.member, &.{ try l.leaf(.chain_source), try l.leaf(.len_name) })));
                 l.item_of[0] = .chain_source;
             },
         }
@@ -7855,6 +7912,12 @@ pub const Parser = struct {
         l.counts = !is_for and eq(consumer.?.name, "count");
         if (is_for) return self.lowerForChain(&l, node, &pre);
         return self.lowerConsumer(&l, consumer.?, &pre);
+    }
+
+    /// Whether `bound`, a range's, is written as an integer.
+    pub fn isNumber(self: *const Parser, bound: Sexp) bool {
+        const leaf = if (bound.isKind(.neg)) ir.Neg.operand(bound) else bound;
+        return leaf == .src and std.ascii.isDigit(leafText(self.base.source, leaf.src)[0]);
     }
 
     /// Stage function `f` for the stage at `i`, as a closure whose
@@ -8030,8 +8093,8 @@ pub const Parser = struct {
 
     /// `min`, `max`, `min_by`, `max_by` over an element source: the index
     /// of the first item the stages pass, then of the best of the rest,
-    /// whose element the result is. Each item before the first is passed
-    /// over in the second loop before any stage runs.
+    /// whose element the result is. A second loop that starts again passes
+    /// over each item before the first before any stage runs.
     fn lowerPeelIndex(self: *Parser, l: *ChainLowering, c: ChainStep, pre: *std.ArrayList(Sexp)) std.mem.Allocator.Error!Sexp {
         const a = self.allocator();
         const by = eq(c.name, "min_by") or eq(c.name, "max_by");
@@ -8049,7 +8112,7 @@ pub const Parser = struct {
         if (by) try pre.append(a, try l.bind(.chain_value, .nil, try l.callOn(.chain_key, try l.elem(.chain_best))));
         const rh = try l.headWith(true, true);
         var rb: std.ArrayList(Sexp) = .empty;
-        try rb.append(a, try l.when(try l.node(.@"<=", &.{ try l.leaf(.chain_index), try l.leaf(.chain_best) }), &.{try l.skip()}));
+        if (l.walksFor()) try rb.append(a, try l.when(try l.node(.@"<=", &.{ try l.leaf(.chain_index), try l.leaf(.chain_best) }), &.{try l.skip()}));
         try l.stages(&rb);
         const better: parser.Tag = if (is_min) .@"<" else .@">=";
         if (by) {
@@ -8086,8 +8149,8 @@ pub const Parser = struct {
         // The first item, or none. A List's loop starts again from its
         // first element, so the loop over the rest passes over each
         // element up to the first item's, `chain at`, before any stage
-        // runs (an iterator or a range continues where it stopped).
-        const indexed = l.source == .elements;
+        // runs (any other loop continues where it stopped).
+        const indexed = l.walksFor();
         if (indexed) try pre.append(a, try l.bind(.chain_at, .nil, try l.leaf(.zero_value)));
         const opt_ty = try l.node(.optional, &.{try l.itemType(item_ty)});
         const fh = try l.headWith(indexed, l.readFrom(0));

@@ -589,6 +589,25 @@ pub fn checkWhile(self: *Checker, node: Sexp) Error!void {
     self.body.loops = frame.parent;
 }
 
+/// `for i in 0..n.reverse()`, where the call is the bound's: reported,
+/// with the range in parentheses as the fix, and true.
+fn reversedBound(self: *Checker, range: Sexp) Error!bool {
+    const to = ir.get(range, .right);
+    if (!to.isKind(.call) or ir.Call.args(to).len != 0 or !ir.Call.callee(to).isKind(.member)) return false;
+    const callee = ir.Call.callee(to);
+    const name = ir.Member.name(callee);
+    if (name != .src or !std.mem.eql(u8, self.text(name), "reverse")) return false;
+    const bound = ir.Member.object(callee);
+    const ty = CompatCheck.readValue(self.ctx, try synthQuiet(self, bound));
+    if (self.isPoison(ty) or !sema.isInteger(self.ctx, ty)) return false;
+    const start = self.ctx.span(range).start;
+    const end = self.ctx.span(bound).end;
+    const row = comptime fixits.byId("chain.reverse_range");
+    const text = diag.textBetween(self.ctx.source, start, end);
+    try self.ctx.errAtEdits(name, row, &.{ .{ .start = start, .end = start, .text = "(" }, .{ .start = end, .end = end, .text = ")" } }, "a range is reversed in parentheses: write `({s}).reverse()`", .{text});
+    return true;
+}
+
 pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     var frame: Checker.LoopFrame = undefined;
     try enterLoop(self, &frame, node);
@@ -611,8 +630,10 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     // A loop over an iterator, checked as the `while` it means.
     var rewrite: ?struct { how: rig.IterSource, mark: sema.Mark } = null;
     if (source.isKind(.@"..")) {
-        // Both bounds are integers of one type, the element's.
-        elem_ty = try ExprCheck.checkIntDefaultOperands(self, source, if (rig.isInclusive(source)) "..=" else "..", .integer, null);
+        if (try reversedBound(self, source)) {
+            elem_ty = self.t().invalid_id;
+            elem_poisoned = true;
+        } else elem_ty = try ExprCheck.checkIntDefaultOperands(self, source, if (rig.isInclusive(source)) "..=" else "..", .integer, null);
         try self.ctx.recordType(source, try self.ctx.intern(.{ .range = elem_ty }));
     } else {
         const peeled_source = if (source.isKind(.read)) ir.Read.operand(source) else source;

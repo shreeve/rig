@@ -2778,7 +2778,9 @@ branch on what it read: bench/prefetch measures it.
 
 `xs.contains(x)` says whether some element equals `x`, and
 `xs.index_of(x)` is the index of the first element equal to `x`, or
-`none`; `!xs.reverse()` reverses the elements in place. `==` compares
+`none`; `!xs.reverse()` reverses the elements in place, and
+`for x in xs.reverse()` walks them from the last, changing nothing
+([SPEC, Chains](../SPEC.md#chains)). `==` compares
 them, a type's own `eq` included, so `T` is a type `==` takes, and each
 reads a view of what it looks for, `x: ?T`, so a List of Strings is
 searched without giving up or cloning the String sought. Each is a

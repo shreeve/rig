@@ -16432,7 +16432,8 @@ pub fn builtinOwnerType(ctx: *SemContext, o: rig.BuiltinOwner) std.mem.Allocator
 /// form here is one `Checker.synthMemberCall` tries before a method the
 /// prelude declares.
 pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []const u8) bool {
-    if (rig.isChainConsumer(name) or rig.isChainStage(name)) return true;
+    // `reverse` is also the List's own method, which writes it in place.
+    if (rig.isChainConsumer(name) or (rig.isChainStage(name) and !std.mem.eql(u8, name, "reverse"))) return true;
     for ([_][]const u8{ "hash", "order", "max", "min", "clamp", "reduce", "is_empty", "len" }) |n| if (std.mem.eql(u8, n, name)) return true;
     const op = std.meta.stringToEnum(ElemOp, name);
     switch (o) {
