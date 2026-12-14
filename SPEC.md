@@ -508,9 +508,16 @@ and `$embed(path)` of a file that is not UTF-8, as text
 ([§5](#5-expressions)). Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
 `String.from_utf8(bytes)` is the one way they become text: a new String
 of a copy of them, or the error `TextError.utf8` when they are not
-UTF-8. Text passes where bytes go: a `?String`, a `Static`, or a String
-is the `[]U8` argument of a call that keeps no view of it (its result
-and its write views hold none). Lengths and indexes count bytes, and
+UTF-8. Text passes where bytes go: any expression that gives a
+`?String`, a `Static`, or a String to read (a place, a slice, a call's
+result, `?a if c else ?b`, `a ?? b`), and a template
+([Templates](#templates)), is the `[]U8` argument of a call that keeps
+no view of it in its result or through a write view it is passed. It is
+not copied: the call reads the text's own bytes. A method may keep the
+bytes in its self, as `!xs.push(?t.trim())` of a `List[[]U8]` does:
+text passes there too, and stays read-only while the List is used, so a
+temporary, which its statement drops, is rejected ([§7](#temporaries)). The branches of
+one argument are all text or all bytes. Lengths and indexes count bytes, and
 `s[i]` reads one, a `U8`. A slice of text ends on rune boundaries:
 `s[a..b]` panics, in every build mode, when `a` or `b` falls inside a
 rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
@@ -719,10 +726,13 @@ Where a template stands decides what it becomes:
   straight to the output, with nothing allocated;
 - an argument of `String(...)` or `!t.append(...)`: its pieces, as that
   call's arguments;
-- where a `?String` is expected: a temporary of its statement
+- where a `?String` is expected, or a `[]U8` argument of a call that
+  keeps no view of it: a temporary of its statement
   ([§7](#temporaries)), built in 256 bytes of the caller's stack and
   then on the heap, and freed when the statement ends, so a view of it
-  cannot outlive the statement;
+  cannot outlive the statement. A template in a branch of such an
+  argument (`` "x" if c else `{n}` ``) passes only as fixed text, below; one
+  with any other slot is rejected there: bind its String to a name;
 - where a `String` is expected (a binding, a field, an array's element
   or one pushed into a List, a return, an owning parameter): a new String, one allocation of its
   length.
@@ -733,7 +743,7 @@ template is rejected.
 A template whose every slot is an Int, a Bool, or a `Static` known when
 the program is compiled (not an embedded file's bytes, `$embed`) is
 **fixed text**, a `Static` built then: it
-may stand where a `Static` goes, where a `?String` goes it needs no
+may stand where a `Static` goes, where a `?String` or a `[]U8` goes it needs no
 temporary, and a module's constant may be one. A slot of any other
 kind, a Float, an enum, or a show slot `{=e}` among them, is written
 as the program runs, even when its value is a constant, so a template
@@ -6992,9 +7002,10 @@ and rejects one that is not, naming the byte where it stops being
 UTF-8, `$embed: "table.bin" is no text: text is UTF-8, and byte 0
 (0xff) starts no rune`, unless the call is written where bytes go: as
 the argument of a `[]U8` parameter (of a call that keeps no view of
-it), or of `extend_from_bytes`, which makes records of the bytes and
-checks the values of their `Bool`s and enums ([List](#list)), or
-inside `raw`, where text may hold any bytes. `rig check` reads no other
+it) or a branch of one at any depth, beside text or bytes
+(`$embed("a") if c else ?xs`), as the argument of `extend_from_bytes`, which makes records of
+the bytes and checks the values of their `Bool`s and enums
+([List](#list)), or inside `raw`, where text may hold any bytes. `rig check` reads no other
 file it embeds, and the program checks nothing
 when it runs. A file that cannot be read, a directory, and a
 file of 2 GiB or more are rejected where the call is written. A build

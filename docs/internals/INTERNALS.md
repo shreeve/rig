@@ -1537,8 +1537,8 @@ elements, and method selves (`!(a if c else b).w`,
 `(!(o ?? d)).gvw()`). Making a view of it whole would view a copy of a leaf
 that is a place, which holds no loan on the place, and under `!` a
 write view of that copy. One decider answers it, once per branch, by a
-positive list (`Checker.viewsBranch`, recorded in `branch_views` only
-from a check that reports, never a quiet one's): a
+positive list (`Checker.viewsBranch`, recorded in `branch_views`, a
+column of the trail, so a check taken back decides and reports again): a
 view whose operand's base (`Checker.viewedBranch`) is a branching value
 is accepted only when every leaf (`sema.valueLeaves`) is made there, is
 a constant, is a view itself, or jumps; otherwise it is rejected with
@@ -1938,21 +1938,35 @@ list without an id stops the compiler.
 mark, and while one is open every write to a column goes on the trail
 with the value it replaced, the type checker's records of what it
 reported once and does not report again among them (`kept_reported`,
-`closures_reported`, `closures_in_error`, `uncaptured_reported`): a
-check taken back reports its errors again. `rollback` gives
+`closures_reported`, `closures_in_error`, `uncaptured_reported`,
+`branch_views`, `oversized`, `stated_errors`, `owner_stated_errors`): a
+check taken back reports its errors again. The types `argType` finds
+(`Checker.arg_types`) are not on it, since a quiet check keeps them so
+that nested calls are typed once; `checkUnderMark` forgets those of a
+statement it rewrites. `rollback` gives
 every column what it held at the mark, drops the diagnostics reported
 and the decisions asked since, and closes the mark; `commit` closes it
 and keeps them. Marks nest, and with none open the trail is empty and
 a write costs nothing more. A symbol written through
 `SemContext.symbolMut` goes on the trail whole, so a rollback gives back
 its type and flags; one made since the mark stays as it was written.
-Scopes, interned types, the symbol each name names (`names`, a kept
-column: the one in scope where it stands), and the lists of what a
-check makes for what it names (generic instances and uses, API calls,
-embedded files) are not taken back: each is made once for what it
-names, and asking again finds the same one. A rewrite of the tree, and the names and scopes of the
-nodes it makes, are written outside every mark (`pauseTrail`), since
-the tree keeps the rewrite.
+The lists a check adds to (`CheckList`: the generic instances and uses
+it makes, the API calls, what it requires of type parameters, the
+embedded files), with the sets and the index of what they hold, are on
+it too: an entry is added through `SemContext.add`, `addNew`, or
+`addInstance`, and a rollback cuts each list where it was at the mark.
+So an error reported where an instance is new is reported again by the
+check that is kept, and an instance made only by a check taken back,
+which may have typed an argument less well, is not checked. A new list
+or set a check writes belongs in `CheckList`, as a new map belongs in
+`ctx_columns`.
+Scopes, interned types, the types `task.select` declares
+(`select_types`), and the symbol each name names (`names`, a kept
+column: the one in scope where it stands) are not taken back: each is
+made once for what it names, and asking again finds the same one. A
+rewrite of the tree, and the names and scopes of the nodes it makes,
+are written outside every mark (`pauseTrail`), since the tree keeps the
+rewrite; nothing is added to a `CheckList` then.
 
 **Quiet checks.** A check run only to learn something, a type
 (`synthQuiet`), how many errors a closure has, or whether a place may

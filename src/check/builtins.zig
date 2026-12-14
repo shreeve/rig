@@ -621,7 +621,7 @@ pub fn synthBuiltin(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId 
         }
         break :blk target;
     };
-    if (expected) |e| if (!self.isPoison(ty) and !CompatCheck.compatible(self.ctx, ty, e)) try ViewCheck.mismatch(self, node, e, ty);
+    if (expected) |e| if (!self.isPoison(ty) and !CompatCheck.compatible(self.ctx, ty, e) and !try ViewCheck.embeddedBytes(self, node, e)) try ViewCheck.mismatch(self, node, e, ty);
     return ty;
 }
 
@@ -637,7 +637,7 @@ pub fn plainTest(self: *Checker, node: Sexp, args: []const Sexp, pos: u32) Error
     const of = if (a.isKind(.builtin) and ir.Builtin.args(a).len >= 1) ir.Builtin.args(a)[0] else a;
     const ty = self.ctx.typeOf(of) orelse return self.t().bool_id;
     if (self.isPoison(ty)) return self.t().bool_id;
-    try self.ctx.plain_tests.append(self.ctx.allocator, ty);
+    try self.ctx.add(.plain_tests, ty);
     const param = switch (self.ctx.types.get(ty)) {
         .type_var => |sym| sym,
         else => return self.t().bool_id,
@@ -647,10 +647,9 @@ pub fn plainTest(self: *Checker, node: Sexp, args: []const Sexp, pos: u32) Error
         if (CompatCheck.sameNode(o, node)) break true;
     } else false;
     if (!operand) return self.t().bool_id;
-    const regions = &self.ctx.plain_regions;
     const after = self.ctx.span(node).end;
-    if (after < cond.end) try regions.append(self.ctx.allocator, .{ .start = after, .end = cond.end, .param = self.ctx.localSym(param) });
-    for (cond.guarded) |g| if (g.start < g.end) try regions.append(self.ctx.allocator, .{ .start = g.start, .end = g.end, .param = self.ctx.localSym(param) });
+    if (after < cond.end) try self.ctx.add(.plain_regions, .{ .start = after, .end = cond.end, .param = self.ctx.localSym(param) });
+    for (cond.guarded) |g| if (g.start < g.end) try self.ctx.add(.plain_regions, .{ .start = g.start, .end = g.end, .param = self.ctx.localSym(param) });
     return self.t().bool_id;
 }
 

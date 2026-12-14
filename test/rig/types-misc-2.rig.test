@@ -4602,3 +4602,223 @@ fail "if ending a function with no else", "4:8: this `if` ends a function that r
 
   sub main()
     print(sign(3), pos(1))
+
+test "text where bytes go", release: true, '''
+  true true true true
+  true true true
+  true true true true true
+  true true true true
+  true true true true true true
+  true true true true
+  true true true true
+  true true true
+  true true
+  6 4
+  true
+'''
+  # Every expression that gives text passes where a `[]U8` argument goes,
+  # as it passes where a `?String` goes, and the call reads its bytes: a
+  # template, a call's result, a field, an element, a constant, and a
+  # branch or a `??` of them (a template there is fixed text).
+  NAME = "const"
+  ROW: [2]?String = ["r0", "r1"]
+
+  obj Doc
+    body: String
+    name: ?String
+    tag: Static
+
+    fun view(?@) -> ?String
+      ?@body
+
+    fun more(?@, b: []U8) -> Int
+      b.len + @body.len
+
+  fun same(b: []U8, want: ?String) -> Bool
+    return false if b.len != want.len
+    for i in 0..b.len
+      return false if b[i] != want[i]
+    true
+
+  fun both(a: []U8, b: []U8, want: ?String) -> Bool
+    same(a, want) and same(b, want)
+
+  fun shown[T: Print](x: T, want: ?String) -> Bool
+    same(`<{x}>`, want)
+
+  fun some(k: Int) -> String?
+    return none if k == 0
+    String("some")
+
+  fun part(s: ?String, k: Int) -> (?String)?
+    return none if k == 0
+    s
+
+  fun made(k: Int) -> String!
+    String("made ", k)
+
+  sub main()!
+    t = String("  Own  ")
+    v: ?String = ?t
+    k = 1
+    got = some(1) ?? return
+    d = Doc(body: String(" body "), name: "nm", tag: "tag")
+    xs: List[String] = List()
+    !xs.push(String("a"))
+    !xs.push(String("b"))
+    long = String()
+    for _ in 0..40
+      !long.append("0123456789")
+    print(same(`n {k}`, "n 1"), same(`{k:03}`, "001"), same(`{=k}`, "k = 1"), same(`{long}{k}`, `{long}1`))
+    print(both(`{k} {v.trim()}`, `1 {t.trim()}`, "1 Own"), shown(5, "<5>"), shown(true, "<true>"))
+    print(same(t.trim(), "Own"), same((?t).trim(), "Own"), same(v.trim(), "Own"), same(d.view().trim(), "body"), same(d.body.trim(), "body"))
+    print(same(t.replace(" ", "_"), "__Own__"), same(t.trim().ascii_upper(), "OWN"), same(xs.join(","), "a,b"), same(xs[1].trim(), "b"))
+    print(same(d.body, " body "), same(d.name, "nm"), same(d.tag, "tag"), same(xs[0], "a"), same(ROW[1], "r1"), same(NAME, "const"))
+    print(same(?t if k == 2 else ?d.body, " body "), same(v if k == 2 else "no", "no"), same("x" if k == 2 else `t{k}`, "t1"), same(`u{k}` if k == 1 else `t{k}`, "u1"))
+    print(same(t.trim() if k == 1 else "no", "Own"), same("x" if k == 2 else t.trim(), "Own"), same(part(v, 0) ?? t.trim(), "Own"), same(part(v, 0) ?? "none", "none"))
+    print(same(part(v, 1) ?? "none", "  Own  "), same(made(1)!, "made 1"), same(got, "some"))
+    print(same(want: "n 1", b: `n {k}`), same(b: t.trim(), want: "Own"))
+    print(d.more(`{k}`) - 1, d.more(t.trim()) - 5)
+    print(both(t.trim(), d.body.trim(), "Own") or both(t.trim(), t.trim(), "Own"))
+
+fail "a template where a call keeps the bytes it views", "a template stands where text is written"
+  # The bytes of text pass only to a call that keeps no view of them.
+  fun rest(b: []U8) -> []U8 from b
+    b[1..]
+
+  sub main()
+    k = 1
+    print(rest(`n{k}`).len)
+
+fail "text a method returns where a call keeps the bytes", "type mismatch: expected `[]U8`, got `?String`"
+  fun rest(b: []U8) -> []U8 from b
+    b[1..]
+
+  sub main()
+    t = String(" ab ")
+    print(rest(t.trim()).len)
+
+fail "a template with a run-time slot in a branch where bytes go", "a template is a `?String` only as an argument a parameter reads", "a template is a `?String` only as an argument a parameter reads", errors: 2
+  # In a branch a template passes only as fixed text, as where a
+  # `?String` goes.
+  fun count(b: []U8) -> Int
+    b.len
+
+  fun seen(s: ?String) -> Int
+    s.len
+
+  sub main()
+    n = [1, 2, 3].len
+    print(count("x" if n == 2 else `t{n}`))
+    print(seen("x" if n == 2 else `t{n}`))
+
+fail "text beside bytes in a branch", "`?xs` is bytes, and another branch of the argument is text; the branches of an argument are all text or all bytes, so choose between two calls", "`t.trim()` is text, and another branch of the argument is bytes", "`\"no\"` is text, and another branch of the argument is bytes", errors: 3
+  fun count(b: []U8) -> Int
+    b.len
+
+  sub main()
+    xs: List[U8] = List()
+    t = String(" a ")
+    k = 1
+    print(count(`n{k}` if t.len == 1 else ?xs))
+    print(count(?xs if t.len == 1 else t.trim()))
+    print(count(?xs if t.len == 1 else "no"))
+
+fail "text to view in a branch where bytes go", "type mismatch: expected `?String`, got `String`; pass it as a `?String` with `?t` or `?t[..]`", "cannot make a view of `t if t.len == 1 else \"b\"`", errors: 2
+  # No branch is bytes, so none is blamed on another.
+  fun count(b: []U8) -> Int
+    b.len
+
+  sub main()
+    t = String("a")
+
+    print(count(t if t.len == 1 else "b"))
+
+fail "text as the fallback of bytes", "`\"lit\"` is text, and another branch of the argument is bytes", "`?t` is text, and another branch of the argument is bytes", "`t.trim()` is text, and another branch of the argument is bytes", "`\"x\"` is text, and another branch of the argument is bytes", "`\"in\"` is text, and another branch of the argument is bytes", "`\"slot\"` is text, and another branch of the argument is bytes", errors: 6
+  fun count(b: []U8) -> Int
+    b.len
+
+  fun part(b: []U8, k: Int) -> ([]U8)? from b
+    return none if k == 0
+    b
+
+  sub main()
+    xs: List[U8] = List()
+    t = String(" own ")
+    s: []U8 = ?xs
+    print(count(part(s, 0) ?? "lit"))
+    print(count(part(s, 0) ?? ?t))
+    print(count(part(s, 0) ?? t.trim()))
+    print(count(part(s, 0) ?? (s if t.len == 1 else "x")))
+    print(count(s if count(part(s, 0) ?? "in") == 1 else s))
+    print(`{count(part(s, 0) ?? "slot")}`)
+
+test "text a method keeps in its self as bytes", "3 2 1"
+  obj Log
+    items: List[[]U8]
+
+    sub add(!@, b: []U8) keeps b
+      !@items.push(b)
+
+  sub main()
+    t = String(" ab ")
+    xs: List[[]U8] = List()
+    !xs.push(?t.trim())
+    !xs.push(?t)
+    !xs.push("lit")
+    log = Log(items: List())
+    !log.add(?t.trim())
+    print(xs.len, xs[0].len, log.items.len)
+
+fail "a temporary a method would keep as bytes", "a view of the temporary `made().trim()` outlives its statement", "a view of the temporary `n{k}` outlives its statement", errors: 2
+  fun made() -> String
+    String(" ab ")
+
+  sub main()
+    k = made().len
+    xs: List[[]U8] = List()
+    !xs.push(?made().trim())
+    !xs.push(`n{k}`)
+    print(xs.len)
+
+# A statement that holds a call of a text method is checked, rewritten,
+# and checked again: what the first check found is found again.
+
+fail "a view of a branch beside a text method", "cannot make a view of `t if k == 1 else u`: it may be `t`"
+  fun two(a: ?String, b: ?String) -> Int
+    a.len + b.len
+
+  sub main()
+    t = String(" a ")
+    u = String("bb")
+    k = t.len
+    print(two(?(t if k == 1 else u), t.trim()))
+
+fail "a write view of a branch beside a text method", "cannot make a write view of `a if t.len == 3 else b`: it may be `a`"
+  sub bump(n: !Int, by: Int)
+    n += by
+
+  sub main()
+    t = String(" a ")
+    a = 1
+    b = 2
+    bump(!(a if t.len == 3 else b), t.trim().len)
+    print(a, b)
+
+fail "a value too large beside a text method", "`[9000000]Int` takes 72000000 bytes"
+  fun two(a: Int, b: Int) -> Int
+    a + b
+
+  sub main()
+    t = String(" a ")
+    print(two([9000000 of 0].len, t.trim().len))
+
+fail "a bound not stated beside a text method", "`fun g[T]` names `Map[T, Int]`, which needs `K: Hash`: write `[T: Hash]`"
+  fun two(a: Int, b: Int) -> Int
+    a + b
+
+  fun g[T](x: ?T, t: ?String) -> Int
+    two(Map[T, Int]().len, t.trim().len)
+
+  sub main()
+    print(g(?5, "a"))
