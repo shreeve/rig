@@ -1311,7 +1311,7 @@ sub main()
 ```
 
 ```error
-type mismatch: expected `[]Int`, got `[3]Int`; write `?a` or `?a[..]`
+a view of `a` is kept here, so it is written `?a`
 ```
 
 ```rig reject
