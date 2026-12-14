@@ -3623,7 +3623,7 @@ pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const
         // (`checkGenericInstantiations`).
         for (own_args) |arg| if (sema.containsTypeVar(self.ctx, arg)) {
             _ = try sema.checkBounds(self.ctx, own.items, own_args, pos, .{ .func = inst });
-            try self.ctx.param_calls.append(self.ctx.allocator, .{ .params = try a.dupe(SymbolRef, own.items), .args = own_args, .pos = pos, .body = self.body_pos });
+            try self.ctx.add(.param_calls, .{ .params = try a.dupe(SymbolRef, own.items), .args = own_args, .pos = pos, .body = self.body_pos });
             break;
         };
         _ = try self.ctx.recordFnInstanceIn(inst, pos, StdFormCheck.bodyRef(self));
@@ -3962,25 +3962,54 @@ pub fn onlyLiterals(self: *Checker, inf: Checker.Inference, i: usize, arg: u32) 
 /// the argument again, and a generic call nested in its arguments
 /// would otherwise be synthesized twice at every level.
 pub fn argType(self: *Checker, e: Sexp) Error!TypeId {
+    return (try argFound(self, e)).ty;
+}
+
+/// `argType`, and the text and bytes among the argument's leaves.
+pub fn argFound(self: *Checker, e: Sexp) Error!Checker.ArgFound {
     self.tentative += 1;
     defer self.tentative -= 1;
     // A slice there is viewed as it is where the argument is checked.
     const saved_view = self.expect.view_arg;
     defer self.expect.view_arg = saved_view;
     self.expect.view_arg = e;
-    if (e != .list or e.list.id == 0) return FlowCheck.synthQuiet(self, e);
-    if (self.arg_types.get(e.list.id)) |ty| return ty;
-    var ty = try FlowCheck.synthQuiet(self, e);
-    if (literalResult(self, e)) |lit| ty = lit;
+    if (e != .list or e.list.id == 0) return .{ .ty = try FlowCheck.synthQuiet(self, e) };
+    if (self.arg_types.get(e.list.id)) |found| return found;
+    var found = try synthLeaves(self, e);
+    if (literalResult(self, e)) |lit| found.ty = lit;
     // A write view written here binds the value it reaches where that
     // is copied out, as the slot then reads it (`writeViewRead`), and
     // the view only where no copy could be meant.
-    if (ViewCheck.writtenWriteView(self, e, ty) != null) if (sema.copiedThrough(self.ctx, ty)) |value| {
-        ty = value;
+    if (ViewCheck.writtenWriteView(self, e, found.ty) != null) if (sema.copiedThrough(self.ctx, found.ty)) |value| {
+        found.ty = value;
     };
-    try self.arg_types.put(self.ctx.allocator, e.list.id, ty);
+    try self.arg_types.put(self.ctx.allocator, e.list.id, found);
     if (self.rewrites_open > 0) try self.arg_typed.append(self.ctx.allocator, e.list.id);
-    return ty;
+    return found;
+}
+
+/// `FlowCheck.synthQuiet` of `e`, with what its leaves are, whose types
+/// the check records until it is taken back.
+fn synthLeaves(self: *Checker, e: Sexp) Error!Checker.ArgFound {
+    const m = FlowCheck.beginQuiet(self);
+    var found: Checker.ArgFound = .{ .ty = try PatternCheck.synthExpr(self, e) };
+    if (sema.yieldsThroughParts(e)) {
+        var leaves: std.ArrayList(Sexp) = .empty;
+        defer leaves.deinit(self.ctx.allocator);
+        try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, e, &leaves);
+        for (leaves.items) |leaf| {
+            if (ViewCheck.isEmbedCall(self, leaf)) continue;
+            // A template is text wherever it goes, and has no type of its own.
+            if (leaf.isKind(.template)) {
+                found.text = true;
+                continue;
+            }
+            const ty = ViewCheck.liftTarget(self, self.ctx.typeOf(leaf) orelse continue);
+            if (ViewCheck.isText(self, ty)) found.text = true else if (ViewCheck.listsBytes(self, ty)) found.bytes = true;
+        }
+    }
+    _ = try FlowCheck.endQuiet(self, m);
+    return found;
 }
 
 /// The literal or `none` a generic call binds like as an argument

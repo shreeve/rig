@@ -4724,6 +4724,16 @@ fail "text beside bytes in a branch", "`?xs` is bytes, and another branch of the
     print(count(?xs if t.len == 1 else t.trim()))
     print(count(?xs if t.len == 1 else "no"))
 
+fail "text to view in a branch where bytes go", "type mismatch: expected `?String`, got `String`; pass it as a `?String` with `?t` or `?t[..]`", "cannot make a view of `t if t.len == 1 else \"b\"`", errors: 2
+  # No branch is bytes, so none is blamed on another.
+  fun count(b: []U8) -> Int
+    b.len
+
+  sub main()
+    t = String("a")
+
+    print(count(t if t.len == 1 else "b"))
+
 test "text a method keeps in its self as bytes", "3 2 1"
   obj Log
     items: List[[]U8]

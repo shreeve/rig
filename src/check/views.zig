@@ -1403,13 +1403,9 @@ pub fn instantiate(self: *Checker, gref: SymbolRef, args: []const TypeId, pos: u
     if (self.ctx.owns(gref)) if (try resolve.builtinElementError(self.ctx, gref.sym, args)) |msg| try self.err(pos, "{s}", .{msg});
     const ty = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = gref, .args = try self.ctx.dupeIds(args) } });
     if (!sema.containsTypeVar(self.ctx, ty)) {
-        const gop = try self.ctx.instantiation_sites.getOrPut(self.ctx.allocator, ty);
-        if (!gop.found_existing) {
-            gop.value_ptr.* = pos;
-            // An instance first made here, in an expression, is checked
-            // as a written one is (`resolve`'s `instance_stacking`).
-            try sema.checkInstanceStacked(self.ctx, ty, pos);
-        }
+        // An instance first made here, in an expression, is checked as a
+        // written one is (`resolve`'s `instance_stacking`).
+        if (try self.ctx.addInstance(ty, pos)) try sema.checkInstanceStacked(self.ctx, ty, pos);
     } else {
         // Made in a generic body at its type parameters: each instance of
         // the body makes this one, which meets its bounds by the body's
@@ -1903,8 +1899,9 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
         return self.errAt(e, "type mismatch: expected `{s}`, got `{s}`; a number is a duration only as an argument of a call that names its function: write `time.duration({s})`", .{ try self.tyName(expected), try self.tyName(actual), shown });
     }
     if (((isText(self, actual) and listsBytes(self, expected)) or (listsBytes(self, actual) and isText(self, expected))) and try bytesArgBranch(self, e)) {
+        const found = try CallCheck.argFound(self, self.expect.bytes_arg);
         const is, const other = if (isText(self, actual)) .{ "text", "bytes" } else .{ "bytes", "text" };
-        return self.errAt(e, "type mismatch: `{s}` is {s}, and another branch of the argument is {s}; the branches of an argument are all text or all bytes, so choose between two calls, one with the text and one with the bytes", .{ CallCheck.sourceText(self, e), is, other });
+        if (found.text and found.bytes) return self.errAt(e, "type mismatch: `{s}` is {s}, and another branch of the argument is {s}; the branches of an argument are all text or all bytes, so choose between two calls, one with the text and one with the bytes", .{ CallCheck.sourceText(self, e), is, other });
     }
     try mismatch(self, e, expected, actual);
 }
@@ -1917,7 +1914,7 @@ pub fn isText(self: *Checker, ty: TypeId) bool {
 
 /// Whether `ty` is bytes to read, and no text: a slice, an array, or a
 /// List of `U8`.
-fn listsBytes(self: *Checker, ty: TypeId) bool {
+pub fn listsBytes(self: *Checker, ty: TypeId) bool {
     const t = sema.unwrapViews(self.ctx, ty);
     return CompatCheck.isU8(self.ctx, switch (self.ctx.types.get(t)) {
         .slice => |sl| sl.elem,
@@ -1926,14 +1923,15 @@ fn listsBytes(self: *Checker, ty: TypeId) bool {
     });
 }
 
-/// Whether `e` is a branch (`sema.valueLeaves`) of the `[]U8` argument
-/// being checked, where text passes too (`Expect.bytes_arg`).
+/// Whether `e` is a branch (a leaf of `sema.yieldedLeaves`) of the
+/// `[]U8` argument being checked, where text passes too
+/// (`Expect.bytes_arg`).
 fn bytesArgBranch(self: *Checker, e: Sexp) Error!bool {
     const arg = self.expect.bytes_arg;
-    if (!sema.isBranchingForm(arg)) return false;
+    if (!sema.yieldsPart(arg)) return false;
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
-    try sema.valueLeaves(self.ctx.allocator, arg, &leaves);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, arg, &leaves);
     return for (leaves.items) |leaf| {
         if (CompatCheck.sameExpr(leaf, e)) break true;
     } else false;

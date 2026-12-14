@@ -477,7 +477,7 @@ pub const Checker = struct {
     /// stands where a value is needed.
     panic_places: std.AutoHashMapUnmanaged(parser.NodeId, PanicPlace) = .empty,
     /// The types inference found for arguments (`argType`).
-    arg_types: std.AutoHashMapUnmanaged(parser.NodeId, TypeId) = .empty,
+    arg_types: std.AutoHashMapUnmanaged(parser.NodeId, ArgFound) = .empty,
     /// The arguments `arg_types` holds, in the order it took them while a
     /// statement may be rewritten: those a check that found a rewrite
     /// typed are typed again (`checkUnderMark`).
@@ -602,6 +602,13 @@ pub const Checker = struct {
     /// the check below it and puts back after: one value, saved and put
     /// back whole or by field (docs/internals/INTERNALS.md, "Typecheck's
     /// context").
+    /// What a quiet check of an argument finds (`CallCheck.argFound`):
+    /// its type, and, where it gives one of its parts
+    /// (`sema.yieldsThroughParts`), whether a leaf of it
+    /// (`sema.yieldedLeaves`) is text and whether one is bytes. An
+    /// `$embed` is neither: it goes beside either.
+    pub const ArgFound = struct { ty: TypeId, text: bool = false, bytes: bool = false };
+
     pub const Expect = struct {
         /// The position of a name that is the object of a field read or a
         /// spread's operand being checked: a group's name there reads its

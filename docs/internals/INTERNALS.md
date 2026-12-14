@@ -1949,13 +1949,23 @@ and keeps them. Marks nest, and with none open the trail is empty and
 a write costs nothing more. A symbol written through
 `SemContext.symbolMut` goes on the trail whole, so a rollback gives back
 its type and flags; one made since the mark stays as it was written.
-Scopes, interned types, the symbol each name names (`names`, a kept
-column: the one in scope where it stands), and the lists of what a
-check makes for what it names (generic instances and uses, API calls,
-embedded files) are not taken back: each is made once for what it
-names, and asking again finds the same one. A rewrite of the tree, and the names and scopes of the
-nodes it makes, are written outside every mark (`pauseTrail`), since
-the tree keeps the rewrite.
+The lists a check adds to (`CheckList`: the generic instances and uses
+it makes, the API calls, what it requires of type parameters, the
+embedded files), with the sets and the index of what they hold, are on
+it too: an entry is added through `SemContext.add`, `addNew`, or
+`addInstance`, and a rollback cuts each list where it was at the mark.
+So an error reported where an instance is new is reported again by the
+check that is kept, and an instance made only by a check taken back,
+which may have typed an argument less well, is not checked. A new list
+or set a check writes belongs in `CheckList`, as a new map belongs in
+`ctx_columns`.
+Scopes, interned types, the types `task.select` declares
+(`select_types`), and the symbol each name names (`names`, a kept
+column: the one in scope where it stands) are not taken back: each is
+made once for what it names, and asking again finds the same one. A
+rewrite of the tree, and the names and scopes of the nodes it makes,
+are written outside every mark (`pauseTrail`), since the tree keeps the
+rewrite; nothing is added to a `CheckList` then.
 
 **Quiet checks.** A check run only to learn something, a type
 (`synthQuiet`), how many errors a closure has, or whether a place may

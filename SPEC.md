@@ -6944,8 +6944,8 @@ and rejects one that is not, naming the byte where it stops being
 UTF-8, `$embed: "table.bin" is no text: text is UTF-8, and byte 0
 (0xff) starts no rune`, unless the call is written where bytes go: as
 the argument of a `[]U8` parameter (of a call that keeps no view of
-it) or a branch of one, beside text or bytes (`$embed("a") if c else
-?xs`), as the argument of `extend_from_bytes`, which makes records of
+it) or a branch of one at any depth, beside text or bytes
+(`$embed("a") if c else ?xs`), as the argument of `extend_from_bytes`, which makes records of
 the bytes and checks the values of their `Bool`s and enums
 ([List](#list)), or inside `raw`, where text may hold any bytes. `rig check` reads no other
 file it embeds, and the program checks nothing

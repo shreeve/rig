@@ -97,3 +97,47 @@ fail "an uncaptured local beside a spread", "`m` is a local of the enclosing fun
   h = Http()
   get("/a", ..h)
   print(f())
+
+# An instance a check taken back makes is made, and checked, again by the
+# one that is kept.
+
+fail "an instance that stacks heap holdings beside a text method", "`Wrap[*Int]` holds `**Int`, which stacks one heap holding on another", errors: 1
+  obj Wrap[T]
+    v: T
+    h: (*T)?
+
+  sub main()
+    t = String(" a ")
+    print(Wrap(v: *3, h: none).v, t.trim().len)
+
+fail "an instance that stacks heap holdings in an argument whose type is inferred", "`Wrap[*Int]` holds `**Int`, which stacks one heap holding on another", errors: 1
+  obj Wrap[T]
+    v: T
+    h: (*T)?
+
+  fun id[T](x: T) -> T
+    x
+
+  sub main()
+    print(id(Wrap(v: *3, h: none).v))
+
+test "an instance only a check taken back makes is not checked", "4000000 4000000"
+  # `T` is `U8`; before the text method's call has a type, the literal
+  # alone makes it `Int`, whose array is too large.
+  fun big[T: Copy](a: T, b: T) -> Int
+    xs = [4000000 of a]
+    _ = b
+    return 1 if xs.len == 3
+    xs.len
+
+  fun large[T: Copy, U: Copy](a: T, b: T, c: U) -> Int
+    _ = c
+    big(a, b)
+
+  fun outer[U: Copy](x: U) -> Int
+    t = String(" a ")
+    large(1, t.trim()[0], x)
+
+  sub main()
+    t = String(" a ")
+    print(big(1, t.trim()[0]), outer(true))
