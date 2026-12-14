@@ -171,6 +171,110 @@ fail "a chain's result that is kept keeps its `?`", "3:6: `t.lines()` keeps a vi
   xs = t.lines().collect()
   print(xs.len)
 
+fail "a returned view is marked where it is made", "7:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "10:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "14:17: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "15:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", errors: 4
+  # As the function's last statement too, and on each branch.
+  obj B
+    l: List[String]
+  fun head(a: ?List[String]) -> ?String
+    ?a[0]
+  fun one(b: ?B) -> ?String
+    return head(b.l)
+  fun two(b: ?B) -> ?String
+    print("two")
+    return head(b.l)
+  fun each(b: ?B, c: Bool) -> ?String
+    if c
+      print("c")
+      return head(b.l)
+    return head(b.l)
+  b = B(l: List())
+  print(one(b), two(b), each(b, true))
+
+test "a read view held already is returned as it is", "ab ab ab ab"
+  # `?` marks a view made; `v` is one, and lives as long as the caller's.
+  fun same(v: ?String) -> ?String
+    return v
+
+  fun last(v: ?String) -> ?String
+    v
+
+  fun either(v: ?String, w: ?String, c: Bool) -> ?String
+    return v if c
+    w
+
+  fun branch(v: ?String, w: ?String, c: Bool) -> ?String
+    if c
+      v
+    else
+      w
+
+  s = String("ab")
+  t = String("cd")
+  print(same(s), last(s), either(s, t, true), branch(t, s, false))
+
+fail "a returned place is viewed with `?`, on each branch", "6:12: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "9:5: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "12:5: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "12:21: returning a view of `@n` keeps it, so it is written `?@n`", "16:12: returning a view of `@n` keeps it, so it is written `?@n`", "20:12: returning a view of `@n` keeps it, so it is written `?@n`", "21:12: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "24:12: returning a view of `@a` keeps it, so it is written `?@a`", errors: 8
+  obj P
+    a: List[String]
+    n: String
+
+    fun one(?@, i: Int) -> ?String
+      return @a[i]
+
+    fun two(?@, i: Int) -> ?String
+      @a[i]
+
+    fun three(?@, i: Int, c: Bool) -> ?String
+      @a[i] if c else @n
+
+    fun four(?@, i: Int) -> (?String)?
+      return none if i > 9
+      return @n
+
+    fun five(?@, i: Int) -> ?String
+      match i
+        0 => @n
+        _ => @a[i]
+
+    fun six(?@) -> ?List[String]
+      return @a
+
+  print(P(a: List(), n: String("a")).one(0))
+
+fail "a view of what the function owns is not returned, marked or not", "9:10: cannot return a view of `s`, which belongs to this function", "13:10: cannot return a view of `p`, which belongs to this function", "16:10: cannot return a view of `p`, which belongs to this function", "21:15: cannot return a view of `xs`, which belongs to this function", errors: 4
+  obj P
+    n: String
+
+  fun head(a: ?List[String]) -> ?String
+    ?a[0]
+
+  fun loc() -> ?String
+    s = String("a")
+    return s
+
+  fun part() -> ?String
+    p = P(n: String("b"))
+    return p.n
+
+  fun param(p: P) -> ?String
+    return p.n
+
+  fun kept() -> ?String
+    xs: List[String] = List()
+    !xs.push(String("a"))
+    return head(xs)
+
+  print(loc(), part(), param(P(n: String("c"))), kept())
+
+test "a returned view written `?` is made of a held write view's place", "b b"
+  obj P
+    n: String
+
+  fun name(p: !P) -> ?String
+    return ?p.n
+
+  p = P(n: String("b"))
+  print(name(!p), p.n)
+
 test "a view of a held write view that is only used needs none", "3 2\n2"
   fun head(v: ?List[Int]) -> ?Int
     ?v[0]

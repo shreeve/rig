@@ -2528,6 +2528,7 @@ pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) bool {
 
 pub fn reportKept(self: *Checker, call: Sexp, viewed: Sexp, kept: Checker.Kept) Error!void {
     const a = self.ctx.arena.allocator();
+    if (kept == .returned) if (try ownLocal(self, viewed)) |name| return self.errAt(viewed, "cannot return a view of `{s}`, which belongs to this function", .{name});
     const shown = try plainText(self, viewed);
     const fixed = try spliced(self, call, &.{viewed}, &.{try a.print("?{s}", .{shown})});
     const call_text = CallCheck.sourceText(self, call);
@@ -2625,6 +2626,58 @@ pub fn arrayAsSlice(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) E
     return false;
 }
 
+/// A place `e` returned bare, whole or by a branch, where the function
+/// returns a read view of one: the view is made there and kept, so it is
+/// written (Core sentence 4). True when reported.
+pub fn returnedUnmarked(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error!bool {
+    if (e.isKind(.read) or e.isKind(.write) or e.isKind(.move)) return false;
+    const place = StmtCheck.placeOf(self, e);
+    if (!place.named() or place.sym == null) return false;
+    const want = switch (self.ctx.types.get(expected)) {
+        .optional => |inner| inner,
+        else => expected,
+    };
+    _ = sema.viewAs(self.ctx, actual, .read, want) orelse return false;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    for ([_]Sexp{ self.expect.return_operand, self.expect.fn_tail }) |value| {
+        if (value != .nil) try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, value, &leaves);
+    }
+    for (leaves.items) |leaf| {
+        if (CompatCheck.sameSite(leaf, e)) break;
+    } else return false;
+    const shown = try plainText(self, e);
+    if (try ownLocal(self, e)) |name| {
+        try self.errAt(e, "cannot return a view of `{s}`, which belongs to this function", .{name});
+        return true;
+    }
+    const at = self.ctx.span(e).start;
+    try self.ctx.errAtEdits(e, comptime fixits.byId("view.returned"), &.{.{ .start = at, .end = at, .text = "?" }}, "returning a view of `{s}` keeps it, so it is written `?{s}`", .{ shown, shown });
+    return true;
+}
+
+/// The name of the local or parameter that owns place `e`, so that a view
+/// of `e` ends with the function; null when a view or a slice lies on the
+/// way to it.
+fn ownLocal(self: *Checker, e: Sexp) Error!?[]const u8 {
+    var p = e;
+    while (p.isKind(.member) or p.isKind(.index)) {
+        p = ir.get(p, .object);
+        const ty = self.ctx.typeOf(p) orelse return null;
+        if (sema.isReadOrWriteView(self.ctx, ty)) return null;
+        switch (self.ctx.types.get(ty)) {
+            .slice, .string_view, .static => return null,
+            else => {},
+        }
+    }
+    const id = self.ctx.symbolOf(p) orelse return null;
+    const sym = &self.ctx.symbols.items[id];
+    if (sym.kind != .local and sym.kind != .param) return null;
+    // What views something else may be returned while that lives.
+    if (sema.mayHoldView(self.ctx, self.ctx.typeOf(p) orelse return null)) return null;
+    return sym.name;
+}
+
 /// A String, or a write view of one, where a `?String` is expected: it
 /// is viewed as a `?String` to read, `?t`. True when handled.
 pub fn stringAsStringView(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error!bool {
@@ -2645,6 +2698,7 @@ pub fn stringAsStringView(self: *Checker, e: Sexp, actual: TypeId, expected: Typ
         try self.errAt(e, "a template is a `?String` only as an argument a parameter reads, a temporary of its statement; elsewhere bind its String to a name first", .{});
         return true;
     }
+    if (try returnedUnmarked(self, e, expected, actual)) return true;
     const shown = try plainText(self, CompatCheck.stripSigil(e));
     try self.errAt(e, "type mismatch: expected `?String`, got `{s}`; pass it as a `?String` with `?{s}` or `?{s}[..]`", .{ try self.tyName(actual), shown, shown });
     return true;
@@ -2685,6 +2739,7 @@ pub fn mismatch(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error
         const src = if (moved) try std.fmt.allocPrint(self.ctx.arena.allocator(), "<{s}", .{CallCheck.sourceText(self, e)}) else CallCheck.sourceText(self, e);
         return self.errAt(e, "type mismatch: expected `{s}`, got `{s}`; bind it first, `k: {s} = {s}`, then pass `?k`", .{ try self.tyName(expected), try self.tyName(actual), try self.tyName(set), src });
     }
+    if (try returnedUnmarked(self, e, expected, actual)) return;
     // A place where a view of it is expected: the sigil is missing.
     // (A literal is no place to view.)
     const place = StmtCheck.placeOf(self, e);

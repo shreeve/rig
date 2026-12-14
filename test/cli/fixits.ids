@@ -275,4 +275,5 @@ error.fields
 error.moves
 chain.reverse_unused
 chain.reverse_range
+view.returned
 view.kept

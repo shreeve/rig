@@ -680,6 +680,7 @@ pub const rows = [_]Row{
     .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
     // A view kept is written: `r = head(?v)`, `return ?@name`.
     .{ .id = "view.kept", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a view a call's result keeps is written `?`" },
+    .{ .id = "view.returned", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a view a function returns is written `?`" },
     // `reverse` is a chain's first stage, which walks a source from its
     // end, and, marked, the List's method that writes it.
     .{ .id = "chain.reverse_unused", .kind = .exact, .site = .computed, .shape = .edit, .says = "; to reverse it in place, mark the write: `!{self}.reverse()`" },

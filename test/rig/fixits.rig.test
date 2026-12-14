@@ -1060,6 +1060,18 @@ fix "view.kept", "r = head(?xs)", resolved: false, prints: "4"
   r = head(xs)
   print(r)
 
+fix "view.returned", "return ?@names[i]", resolved: false, prints: "b"
+  obj P
+    names: List[String]
+
+    fun at(?@, i: Int) -> ?String
+      return @names[i]
+
+  p = P(names: List())
+  !p.names.push(String("a"))
+  !p.names.push(String("b"))
+  print(p.at(1))
+
 fix "chain.reverse_unused", "!xs.reverse()", resolved: false, prints: "2"
   xs = List([1, 2])
   xs.reverse()

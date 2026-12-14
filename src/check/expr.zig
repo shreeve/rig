@@ -540,7 +540,7 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
             break :blk self.t().invalid_id;
         },
         .@"return" => blk: {
-            try StmtCheck.checkReturn(self, e);
+            try StmtCheck.checkStmt(self, e);
             break :blk self.t().noreturn_id;
         },
         .@"break", .@"continue" => blk: {
