@@ -1627,20 +1627,19 @@ fn withBound(a: std.mem.Allocator, sym: Symbol, add: StatedBound) std.mem.Alloca
 /// declaration, for the caller's own error.
 fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBound, does: []const u8) std.mem.Allocator.Error!bool {
     const a = ctx.arena.allocator();
-    const sym = &ctx.symbols.items[param];
+    const sym = ctx.symbols.items[param];
     if (!sym.flags.states_bounds) return false;
     // A type's parameter a method under bounds widens (`fun
     // Pair[T: Print].same`): the bounds the method's body needs are the
     // method's to state, in its own brackets.
     const owner: ?OwnerEntry = if (ownerWidened(ctx, param)) ownerEntryAt(ctx.source, at, sym.name) else null;
     const decl = if (owner) |o| o.decl else ctx.stated.get(param) orelse return false;
-    var shown = if (add) |b| try withBound(a, sym.*, b) else sym.*;
+    var shown = if (add) |b| try withBound(a, sym, b) else sym;
     if (add) |b| if (b == .api) {
-        sym.apis = shown.apis;
+        (try ctx.symbolMut(param)).apis = shown.apis;
     };
-    const errors = if (owner != null) &ctx.owner_stated_errors else &ctx.stated_errors;
     const key: u32 = if (owner) |o| o.start else param;
-    const prior = errors.getPtr(key);
+    const prior = if (owner != null) ctx.owner_stated_errors.get(key) else ctx.stated_errors.get(key);
     // The APIs of its own asked for before, which the symbol does not keep.
     if (prior) |p| for (p.users) |r| {
         shown = try withBound(a, shown, .{ .user = r });
@@ -1654,17 +1653,19 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     const api_says: ?[]const u8 = if (prior) |p| p.api else null;
     const kind: fixits.Kind = if (either or api_says != null or std.mem.startsWith(u8, decl, "pub ")) .suggestion else .exact;
     const bounds = try formatBounds(ctx, a, shown, null);
-    var entry = sym.*;
+    var entry = sym;
     if (owner) |o| entry.decl_pos = o.start;
     if (prior) |p| {
         const d = &ctx.diagnostics.items[p.index];
         const seen = for (p.does) |o| {
             if (std.mem.eql(u8, o, does)) break true;
         } else false;
-        if (!seen) p.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
-        p.users = users;
-        p.either = either;
-        d.message = try a.print("`{s}` {s}{s}{s}", .{ decl, try joinDoes(a, p.does), says, api_says orelse "" });
+        var now = p;
+        if (!seen) now.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
+        now.users = users;
+        now.either = either;
+        try putStatedError(ctx, owner != null, key, now);
+        d.message = try a.print("`{s}` {s}{s}{s}", .{ decl, try joinDoes(a, now.does), says, api_says orelse "" });
         d.fix = try boundsFix(a, ctx.source, entry, bounds, users.len == 0, kind);
         return true;
     }
@@ -1672,9 +1673,15 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     try ctx.err(entry.decl_pos, "`{s}` {s}{s}", .{ decl, does, says });
     if (ctx.diagnostics.items.len <= n) return true;
     ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, entry, bounds, users.len == 0, kind);
-    try errors.put(ctx.allocator, key, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
+    try putStatedError(ctx, owner != null, key, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
     try ctx.note(at, "here", .{});
     return true;
+}
+
+/// Keep `e` as the error reported for `key`: where a method's entry stands
+/// when `owned` (`owner_stated_errors`), or a type parameter.
+fn putStatedError(ctx: *SemContext, owned: bool, key: u32, e: StatedError) std.mem.Allocator.Error!void {
+    if (owned) try ctx.putIn(.check, .owner_stated_errors, key, e) else try ctx.putIn(.check, .stated_errors, key, e);
 }
 
 /// The bracket entry of type parameter `name` in the header of the method
@@ -2541,7 +2548,7 @@ pub const KeyKind = enum { node, expr, raw };
 pub const ColumnSpec = struct { writer: Pass = .check, key: ?KeyKind = null, kept: bool = false };
 
 /// The maps of `SemContext` outside `Facts` that are columns too.
-const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported" };
+const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported" };
 
 /// Every column of the recorder: each map of `Facts`, then each of
 /// `ctx_columns`. A column has one writer pass (`specs`), and every write
@@ -2591,6 +2598,9 @@ pub const specs: std.enums.EnumFieldStruct(Column, ColumnSpec, .{}) = .{
     .proven_if = .{ .writer = .proofs },
     .flags = .{ .writer = .proofs },
     .result_bounds = .{ .writer = .proofs, .key = .raw },
+    .oversized = .{ .key = .raw },
+    .stated_errors = .{ .key = .raw },
+    .owner_stated_errors = .{ .key = .raw },
     .uncaptured_reported = .{ .key = .raw },
 };
 
@@ -4519,7 +4529,11 @@ pub const SemContext = struct {
     /// diagnostic's hint reads it, so it is no fact.
     untakeable: FastMap(NodeKey, void) = .empty,
     // What the type checker reported once and does not report again: on
-    // the trail with the facts, so a check taken back reports it again.
+    // the trail with the facts, so a check taken back reports it again
+    // (`oversized`, `stated_errors`, and `owner_stated_errors` among them).
+    /// Whether a view of each branch (`?(a if c else b)`, or a path from
+    /// one) may stand (`viewsBranch`): decided, and reported, once.
+    branch_views: FastMap(NodeKey, bool) = .empty,
     /// The calls whose lasting views were reported (`keptViews`), so that
     /// one reached from two kept values is reported once.
     kept_reported: FastMap(NodeKey, void) = .empty,
@@ -4909,7 +4923,7 @@ pub const SemContext = struct {
     /// `[]U8` parameter or of `extend_from_bytes`, whose files may hold
     /// any bytes; every other is text, which the module graph checks is
     /// UTF-8 (`ModuleGraph.checkEmbeds`).
-    embed_bytes: std.ArrayList(NodeKey) = .empty,
+    embed_bytes: FastMap(NodeKey, void) = .empty,
     /// Each group made parameters before any body is checked
     /// (`typecheck.flattenGroups`), by the position of its name: its uses
     /// in the body are rewritten where typecheck finds them.
@@ -5020,6 +5034,7 @@ pub const SemContext = struct {
         self.diagnostics.deinit(self.allocator);
         self.reported.deinit(self.allocator);
         self.untakeable.deinit(self.allocator);
+        self.branch_views.deinit(self.allocator);
         self.kept_reported.deinit(self.allocator);
         self.closures_reported.deinit(self.allocator);
         self.closures_in_error.deinit(self.allocator);
@@ -6166,10 +6181,9 @@ pub const SemContext = struct {
     }
 
     /// The `$embed` call `node` is written where bytes go
-    /// (`embed_bytes`); recorded once.
+    /// (`embed_bytes`).
     pub fn recordEmbedBytes(self: *SemContext, node: Sexp) !void {
-        const id = recordKey(node);
-        if (std.mem.findScalar(NodeKey, self.embed_bytes.items, id) == null) try self.embed_bytes.append(self.allocator, id);
+        try self.record(.embed_bytes, node, {});
     }
 
     /// The `$embed` call `node`, whose file a call makes records from;
@@ -9825,7 +9839,7 @@ pub fn arrayOversized(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?u12
 
 /// Report that `ty` takes `bytes`, more than `max_value_bytes`.
 pub fn reportOversized(ctx: *SemContext, pos: u32, ty: TypeId, bytes: u128) std.mem.Allocator.Error!void {
-    try ctx.oversized.put(ctx.allocator, ty, {});
+    try ctx.putIn(.check, .oversized, ty, {});
     try ctx.err(pos, "`{s}` takes {d} bytes; a value takes at most {d} (8 MiB), since it may live on the stack. Keep larger data in a `List`", .{ try formatType(ctx, ty), bytes, max_value_bytes });
 }
 
@@ -9921,7 +9935,7 @@ pub fn tooDeepByItself(ctx: *SemContext, ty: TypeId, sym: SymbolRef, subst: Type
 /// Report that `ty` nests `depth` levels by value, more than
 /// `max_value_depth`.
 pub fn reportTooDeep(ctx: *SemContext, pos: u32, ty: TypeId, depth: u32) std.mem.Allocator.Error!void {
-    try ctx.oversized.put(ctx.allocator, ty, {});
+    try ctx.putIn(.check, .oversized, ty, {});
     try ctx.err(pos, "`{s}` nests {d} types deep by value; a value nests at most {d} deep. Hold a part in a box (`^T`) or a `List`", .{ try formatType(ctx, ty), depth, max_value_depth });
 }
 

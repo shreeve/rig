@@ -621,7 +621,7 @@ pub fn synthBuiltin(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId 
         }
         break :blk target;
     };
-    if (expected) |e| if (!self.isPoison(ty) and !CompatCheck.compatible(self.ctx, ty, e)) try ViewCheck.mismatch(self, node, e, ty);
+    if (expected) |e| if (!self.isPoison(ty) and !CompatCheck.compatible(self.ctx, ty, e) and !try ViewCheck.embeddedBytes(self, node, e)) try ViewCheck.mismatch(self, node, e, ty);
     return ty;
 }
 

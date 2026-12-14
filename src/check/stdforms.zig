@@ -807,7 +807,7 @@ pub fn synthTemplate(self: *Checker, tpl: Sexp) Error!TypeId {
         try self.ctx.recordType(tpl, self.t().invalid_id);
         return self.t().invalid_id;
     }
-    try self.errAt(tpl, "a template stands where text is written (`print`, `warn`, `panic`, `String(...)`, `!t.append(...)`) or where a `String` or `?String` goes; bind it to a name first", .{});
+    try self.errAt(tpl, "a template stands where text is written (`print`, `warn`, `panic`, `String(...)`, `!t.append(...)`) or where a `String`, a `?String`, or the `[]U8` argument of a call that keeps no view of it goes; bind it to a name first", .{});
     try self.ctx.recordType(tpl, self.t().invalid_id);
     return self.t().invalid_id;
 }
@@ -2504,14 +2504,17 @@ pub fn checkArg(self: *Checker, arg: Sexp, f: FunctionType, i: usize, views: boo
     const saved_callable = self.expect.viewed_callable;
     const saved_kept = self.expect.callable_kept;
     const saved_view = self.expect.view_arg;
+    const saved_bytes = self.expect.bytes_arg;
     defer {
         self.expect.view_arg = saved_view;
+        self.expect.bytes_arg = saved_bytes;
         self.expect.viewed_temp = saved;
         self.expect.viewed_callable = saved_callable;
         self.expect.callable_kept = saved_kept;
     }
     self.expect.viewed_temp = if (views) arg else .nil;
     self.expect.view_arg = arg;
+    self.expect.bytes_arg = .nil;
     self.expect.slot.value = arg;
     self.expect.slot.declared = if (i < self.expect.slot.params.len) self.expect.slot.params[i] else f.params[i];
     // A closure literal lives for the call, so the call's result may
@@ -2535,6 +2538,7 @@ fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!Typ
         else => return param,
     };
     if (!CompatCheck.isU8(self.ctx, elem) or arg.isKind(.array) or callRetains(self, f, null)) return param;
+    self.expect.bytes_arg = arg;
     // Each value the argument may be: itself, or the branches of one,
     // `a if c else b`.
     var leaves: std.ArrayList(Sexp) = .empty;
@@ -2544,13 +2548,10 @@ fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!Typ
     const template = for (leaves.items) |leaf| {
         if (leaf.isKind(.template)) break true;
     } else false;
-    const text = template or blk: {
-        const ty = sema.unwrapViews(self.ctx, try CallCheck.argType(self, arg));
-        const t = self.ctx.types.get(ty);
-        break :blk t == .string_view or t == .static or CompatCheck.stringOrBoxed(self.ctx, ty) == self.t().string_id;
-    };
-    // An `$embed(path)` passed here is the file's bytes, not text.
-    if (text) for (leaves.items) |leaf| if (ViewCheck.isEmbedCall(self, leaf)) try self.ctx.recordEmbedBytes(leaf);
+    const text = template or ViewCheck.isText(self, try CallCheck.argType(self, arg));
+    // An `$embed(path)` passed here is the file's bytes, not text, beside
+    // text or beside bytes (`ViewCheck.embeddedBytes`).
+    for (leaves.items) |leaf| if (ViewCheck.isEmbedCall(self, leaf)) try self.ctx.recordEmbedBytes(leaf);
     return if (text) self.t().string_view_id else param;
 }
 

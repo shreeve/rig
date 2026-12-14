@@ -1159,7 +1159,7 @@ pub const ModuleGraph = struct {
             // Where bytes do not go, the file is text, which is UTF-8:
             // checked here, once, so a program pays nothing for it when
             // it runs, and `rig build` writes these bytes it read.
-            if (std.mem.findScalar(sema.NodeKey, ctx.embed_bytes.items, site.node) == null) {
+            if (!ctx.embed_bytes.contains(site.node)) {
                 const bytes = site.bytes orelse std.Io.Dir.cwd().readFileAlloc(self.io, file, a, .limited(max_source_bytes + 1)) catch |err| {
                     if (err == error.OutOfMemory) return error.OutOfMemory;
                     try self.errorAt(id, at, "$embed: cannot read \"{f}\" ({s}), relative to {s}", .{ shown, fileError(err), naming });
