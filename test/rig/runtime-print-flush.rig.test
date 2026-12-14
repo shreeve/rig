@@ -3,14 +3,14 @@
 # (test/cli/print_flush.sh checks the order of stdout and stderr on one
 # pipe, and pipes and descriptors that close).
 
-bomb "print flush panic names its place", "panic: four", prints: "one\nthree", stderr: "two\norder.rig:5:3: panic: four\nfive", file: "order.rig", release: true
+bomb "print flush panic names its place", "panic: four", prints: "one\nthree", stderr: "two\norder.rig:5:3: panic: four\nfive\n  order.rig:5:3 in main", file: "order.rig", release: true
   sub main()
     print("one")
     warn("two")
     print("three")
     panic("four\nfive")
 
-bomb "print flush panic in a module names its file from the package root", "panic: stopped at 2", stderr: "m/b.rig:2:3: panic: stopped at 2", release: true
+bomb "print flush panic in a module names its file from the package root", "panic: stopped at 2", stderr: "m/b.rig:2:3: panic: stopped at 2\n  m/b.rig:2:3 in stop\n  main.rig:4:3 in main", release: true
   use m
 
   sub main()
