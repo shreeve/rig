@@ -512,6 +512,10 @@ pub const ReachKey = struct { holder: TypeId, view: TypeId };
 
 pub const Held = struct { base: Sexp, id: VarId };
 
+/// The steps of a path (`sema.decisionKeyOf`) that each start from a
+/// value, and the loans those values hold, read by `walkMember`.
+pub const PathReads = struct { steps: []const u64, loans: []const Loan = &.{} };
+
 pub const Checker = struct {
     gpa: std.mem.Allocator,
     /// Allocations that outlive a function: module-level walks and the
@@ -588,6 +592,10 @@ pub const Checker = struct {
     /// only that place (`takePlaceRead`), whose path is decided only where
     /// a write loan on the root could conflict (`checkReadable`).
     place_read: ?struct { base: Sexp, place: Sexp } = null,
+    /// The steps of the subject a match with a guard reads in place
+    /// whose values `walkMember` notes the loans of
+    /// (`transfer.walkReadInPlace`).
+    path_reads: ?*PathReads = null,
     /// A source position at or before the statement being walked, for
     /// statements without one of their own (`break`, `continue`).
     anchor: u32 = 0,

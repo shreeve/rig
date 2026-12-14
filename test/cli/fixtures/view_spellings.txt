@@ -706,3 +706,19 @@ sub main()
   match tail(¿mk())
     "bc" => print("bc")
     _ => print("other")
+=== a guard that writes the subject by another name ! 14: cannot change `l` while a write view of it is still in use
+enum E
+  a(x: Int)
+  b
+
+fun more(l: !List[E]) -> Bool
+  !l.push(.b)
+  false
+
+sub main()
+  l = List([E.a(x: 1), E.b])
+  w = !l
+  match¿w[0]
+    .b => print("b")
+    .a(x) if more(!l) => print("no", x)
+    .a(x) => print(x)

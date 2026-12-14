@@ -1029,6 +1029,9 @@ pub fn walkMember(self: *Checker, m: lowered.Expr) Error!Value {
         if (e.isKind(.index)) try walkIndexOf(self, object, lowered.operand(self, m, 1));
         break :blk v;
     };
+    if (self.path_reads) |r| if (std.mem.findScalar(u64, r.steps, sema.decisionKeyOf(e) orelse 0) != null) {
+        r.loans = try self.unionLoans(r.loans, obj.loans);
+    };
     if (!types.mayCarryLoan(self, types.exprType(self, e))) {
         generic.taintGeneric(self, types.exprType(self, e), obj);
         return .{};
@@ -3761,7 +3764,7 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
     // the arm is chosen, through every guard. (An arm's bindings hold
     // their own loans on it.)
     var held: std.ArrayList(Loan) = .empty;
-    for (scrut_value.loans) |l| if (std.mem.findScalar(VarId, header_temps, l.root) == null) try held.append(self.arena(), l);
+    for (subject.read) |l| if (std.mem.findScalar(VarId, header_temps, l.root) == null) try held.append(self.arena(), l);
     const hold = try self.addVar(.{ .name = "", .decl = notes.startOf(self, scrut), .kind = .hidden }, .{ .loans = held.items });
 
     const base = try self.here();
@@ -3865,6 +3868,10 @@ const Subject = struct {
     info: Scrutinee,
     value: Value,
     header_temps: []const VarId,
+    /// What a match with a guard reads its subject through: the loans
+    /// of `value`, and of plain data it reads where it is
+    /// (`walkReadInPlace`).
+    read: []const Loan,
     /// The loan on one of `header_temps` a text subject holds
     /// (`tail(mk())`): the patterns compare the text after the header
     /// dropped it (`readsDropped`).
@@ -3879,11 +3886,12 @@ fn readsDropped(self: *Checker, match: Sexp, l: Loan) Error!void {
     try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first", .{ word, temp, temp });
 }
 
-/// Walk `scrut_e`, the subject of `match`: a bare place is matched as `match ?p` is, and a part
-/// of a made value in a hidden var the construct holds, in a scope the
-/// caller ends (its `self.held` restored by the caller). The subject is
-/// a header: its temporaries end with it, and its loans with it, but
-/// for what the arms' bindings hold on what they view.
+/// Walk `scrut_e`, the subject of `match`: a bare place is matched as
+/// `match ?p` is, and a part of a made value in a hidden var the
+/// construct holds, in a scope the caller ends (its `self.held` restored
+/// by the caller). The subject is a header: its temporaries end with it,
+/// and its loans with it, but for what the arms' bindings hold on what
+/// they view.
 fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject {
     const scrut = ir.Match.subject(match);
     const header = self.sema.headerOf(match);
@@ -3918,7 +3926,10 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
     }
     const scrut_temps = self.temps.items.len;
     const vars_mark: VarId = @intCast(self.vars.items.len);
-    const value = if (header == .viewed) try walkView(self, scrut_e, .read) else try walkE(self, scrut_e);
+    const in_place = !viewed and hasGuard(match) and lowering.rereadsSubject(self.sema, match);
+    var read: []const Loan = &.{};
+    const value = if (header == .viewed) try walkView(self, scrut_e, .read) else if (in_place) try walkReadInPlace(self, scrut_e, &read) else try walkE(self, scrut_e);
+    read = try self.unionLoans(value.loans, read);
     const header_temps = try lowered.endsAt(self, scrut_e, vars_mark, .header);
     // A view the subject yields, which the construct reads where it
     // points (its tag, its payloads, its text) after the header: one
@@ -3935,7 +3946,38 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
     };
     try endTemps(self, header_temps);
     self.temps.shrinkRetainingCapacity(@min(scrut_temps, self.temps.items.len));
-    return .{ .info = info, .value = value, .header_temps = header_temps, .dropped = dropped };
+    return .{ .info = info, .value = value, .header_temps = header_temps, .read = read, .dropped = dropped };
+}
+
+fn hasGuard(match: Sexp) bool {
+    for (ir.Match.arms(match)) |arm| if (ir.Arm.guard(arm) != .nil) return true;
+    return false;
+}
+
+/// Walk `e`, plain data a match reads where it is (`rereadsSubject`),
+/// which copies and so keeps nothing viewed. What the match reads it
+/// through goes in `read`: the loans a view of each place `e` may be
+/// holds, and for a path from a value (`head(l).n`), that value's.
+fn walkReadInPlace(self: *Checker, e: lowered.Expr, read: *[]const Loan) Error!Value {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try sema.valueLeaves(self.arena(), e.node, &leaves);
+    var steps: std.ArrayList(u64) = .empty;
+    for (leaves.items) |leaf| if (isPartOfNoPlace(self, leaf)) {
+        var step = leaf;
+        while (isPartOfNoPlace(self, ir.get(step, .object))) step = ir.get(step, .object);
+        if (sema.decisionKeyOf(step)) |k| try steps.append(self.arena(), k);
+    };
+    const saved = self.path_reads;
+    defer self.path_reads = saved;
+    var reads: state.PathReads = .{ .steps = steps.items };
+    if (steps.items.len > 0) self.path_reads = &reads;
+    const v = try walkE(self, e);
+    read.* = reads.loans;
+    for (leaves.items) |leaf| if (resolvePlace(self, leaf)) |p| if (self.flowLive(p.root)) {
+        const on: Loan = .{ .root = p.root, .path = p.path, .kind = .read, .pos = notes.startOf(self, leaf) };
+        read.* = try self.unionLoans(read.*, (try viewOn(self, p.root, on)).loans);
+    };
+    return v;
 }
 
 /// Bind a pattern's names. Returns true for a catch-all pattern.

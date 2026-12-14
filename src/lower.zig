@@ -3717,6 +3717,13 @@ fn subjectHold(ctx: *const SemContext, match: Sexp) ?lir.StorageBy {
     return if (matchMode(ctx, match) == .consume) .owned else .copy;
 }
 
+/// Whether `match` reads its subject where it is each time it tests a
+/// pattern, as after a guard that failed, rather than a value it holds
+/// (`subjectHold`).
+pub fn rereadsSubject(ctx: *const SemContext, match: Sexp) bool {
+    return (subjectHold(ctx, match) orelse .pointer) == .pointer;
+}
+
 /// The payload fields of variant `vname` of an enum type.
 pub fn variantPayload(ctx: *const SemContext, enum_ty: TypeId, vname: []const u8) ?[]const sema.Field {
     const decl = sema.nominalDecl(ctx, enum_ty) orelse return null;
