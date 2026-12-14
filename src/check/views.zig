@@ -1991,7 +1991,7 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     // (A temporary array viewed as a `[]T` by a call that keeps no view
     // of it lives in a slot of the call: `arrayAsSlice`.)
     const temp_array = CompatCheck.sameNode(e, self.expect.viewed_temp) and self.ctx.types.get(from) == .array;
-    if (!view and CompatCheck.sameExpr(e, self.expect.view_arg) and !function and !temp_array) {
+    if ((!view or readsHeldWrite(self, e, kind, expected, made)) and CompatCheck.sameExpr(e, self.expect.view_arg) and !function and !temp_array) {
         switch (hands(self, e).kind) {
             .place, .part_of_made, .made => {},
             .branches => if (!try plainArgCopy(self, e)) return false,
@@ -2044,6 +2044,19 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     }
     try self.ctx.recordView(e, made);
     return true;
+}
+
+/// Whether `e`, a write view a place holds (`p`, a `!T` parameter), given
+/// bare where `expected`, a read view, goes, is only read there: it is
+/// viewed as `?p` views it (Core sentence 4), so two such arguments of
+/// one call only read. A `![]T` and a `!{A}` are passed on to read by
+/// their own row (`read_only`), and a callable as it is.
+fn readsHeldWrite(self: *Checker, e: Sexp, kind: sema.ViewKind, expected: TypeId, made: sema.View) bool {
+    if (kind != .write or e.isKind(.write) or made.has(.read_only) or made.callable() != null) return false;
+    return readViewSlot(self, expected) and switch (hands(self, e).kind) {
+        .place, .part_of_made => true,
+        .made, .view, .branches, .jump, .none => false,
+    };
 }
 
 /// The type a value of `actual` is erased into where `expected` goes:
@@ -2457,10 +2470,12 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
 }
 
 /// Whether `arg` is a place viewed to read where a view goes, with no
-/// `?` written (`View.implicit`).
+/// `?` written (`View.implicit`). A held write view is kept as it is
+/// (`r = head(q)`, `q: !List[Int]`).
 pub fn implicitArgument(self: *Checker, arg: Sexp) bool {
     const view = self.ctx.viewOf(arg) orelse return false;
-    return view.implicit and hands(self, arg).kind == .place;
+    if (!view.implicit or hands(self, arg).kind != .place) return false;
+    return self.ctx.types.get(self.ctx.typeOf(arg) orelse return true) != .write_view;
 }
 
 /// Whether `recv`, the self of a method that reads it, is a place

@@ -1,0 +1,115 @@
+# ownership: views with no `?` written (Core sentence 4). Write `?` to
+# keep a view; leave it out to use one. An accepted program here is the
+# accepted program with each `?` written.
+
+test "a held write view passed bare is only read, twice in one call", "6 6\n4 1\n3"
+  # `size(p, p)` is `size(?p, ?p)`: neither argument changes `p`, so a
+  # read view of `p` made before still lives after it.
+  obj Box
+    n: Int
+    name: String
+
+    fun both(!@) -> Int
+      pair(@, @)
+
+  fun pair(a: ?Box, b: ?Box) -> Int
+    a.n + b.n
+
+  fun size(a: ?List[Int], b: ?List[Int]) -> Int
+    a.len + b.len
+
+  sub f(p: !List[Int])
+    r = ?p
+    print(size(p, p), r.len)
+    !p.push(3)
+
+  sub g(p: !Box)
+    print(pair(p, p), (!p).both())
+
+  b = Box(n: 3, name: "x")
+  g(!b)
+  xs = List([1, 2])
+  f(!xs)
+  print(xs.len)
+
+test "a bare held write view is viewed as `?p` through a box, an optional, a loop's element, and an API", "8\n2 2\n4\n6\n8"
+  api Shape
+    fun area(?@) -> Int
+
+  obj B: Shape
+    n: Int
+
+    fun area(?@) -> Int
+      @n * @n
+
+  fun two(a: ?B, b: ?B) -> Int
+    a.n + b.n
+
+  fun lens(a: (?List[Int])?, b: (?List[Int])?) -> Int
+    n = 0
+    if a as x
+      n += x.len
+    if b as x
+      n += x.len
+    n
+
+  fun areas(a: ?{Shape}, b: ?{Shape}) -> Int
+    a.area() + b.area()
+
+  sub boxed(p: !^B)
+    print(two(p, p))
+
+  sub opts(p: !List[Int], q: !List[Int]?)
+    print(lens(p, p), lens(q, q))
+
+  sub shapes(p: !B)
+    print(areas(p, p))
+
+  b = ^B(n: 4)
+  boxed(!b)
+  xs = List([1])
+  ys: List[Int]? = List([1])
+  opts(!xs, !ys)
+  hs = [B(n: 2)]
+  for h in !hs
+    print(two(h, h))
+    h.n += 1
+    print(two(h, h))
+  c = B(n: 2)
+  shapes(!c)
+
+test "a task given a held write view to read holds a read view", "2 1"
+  fun two(a: ?List[Int], b: ?List[Int]) -> Int
+    a.len + b.len
+
+  sub f(p: !List[Int])
+    t = two(p, p)&
+    n = p.len
+    print(>t, n)
+
+  xs = List([1])
+  f(!xs)
+
+fail "a held write view read and written in one call conflicts as `?p` does", "5:8: cannot change `p` while a read view of it is still in use"
+  sub g(a: ?List[Int], b: !List[Int])
+    !b.push(a.len)
+
+  sub f(p: !List[Int])
+    g(p, !p)
+
+  xs = List([1])
+  f(!xs)
+
+fail "a change after a view kept of a bare held write view is rejected", "7:4: cannot change `p` while a read view of it is still in use"
+  fun head(a: ?List[String]) -> ?String
+    ?a[0]
+
+  sub f(p: !List[String])
+    r = head(?p)
+    head(p).len
+    !p.push(String("z"))
+    print(r)
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  f(!xs)

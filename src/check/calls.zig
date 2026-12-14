@@ -2200,6 +2200,8 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
             if (self.ctx.loanOf(part) == .write) break true;
             continue;
         }
+        // A held write view passed to read is only read (`View.implicit`).
+        if (self.ctx.viewOf(part)) |v| if (v.implicit) continue;
         if (self.ctx.typeOf(part)) |pt| if (self.ctx.types.get(pt) == .write_view) break true;
     } else false;
     if (views_write) {
