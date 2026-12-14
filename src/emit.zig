@@ -6771,8 +6771,12 @@ pub const Emitter = struct {
         }
         if (try self.viewsOptionalValue(value)) {
             // A name holding a view is emitted as the place it points to.
-            // `o` and `<o` of a name holding the view are the place.
-            const named = value == .src or (value.isKind(.move) and ir.Move.operand(value) == .src);
+            // `o` and `<o` of a name holding the view are the place, and
+            // `?o` of an optional's place is that place, as `if o as x`
+            // reads it.
+            const place = if (value.isKind(.read)) ir.Read.operand(value) else value;
+            const named = place == .src or (value.isKind(.move) and ir.Move.operand(value) == .src) or
+                (value.isKind(.read) and (place.isKind(.member) or place.isKind(.index)) and !self.facts.layout(.isReadOrWriteView, self.typeOf(place) orelse return self.unsupported(value, "an untyped `as` value")));
             if (points) {
                 // A place reached through temporaries is viewed where it is.
                 try self.w.writeAll(if (routed) "(" ++ rt(.somePtr) ++ "(" else "(");
@@ -6780,7 +6784,7 @@ pub const Emitter = struct {
                 try self.w.writeAll(if (routed) ")) " else ".*) ");
             } else if (named) {
                 try self.w.writeAll(if (routed) "(" ++ rt(.somePtr) ++ "(&(" else "(");
-                try self.emitBare(value);
+                try self.emitBare(place);
                 try self.w.writeAll(if (routed) "))) " else ") ");
             } else {
                 // Any other view, a field's or an element's included, is
