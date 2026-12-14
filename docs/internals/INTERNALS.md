@@ -6207,9 +6207,21 @@ Rig stays memory-safe when it is broken. So:
   `break`, or `continue` checks only what the caller keeps, text reached
   through a `!T` parameter: a local may be dropped with its block
   unfinished.
-- **A block that only appends is checked from the end it found**, so a
-  byte at a time costs one read of each byte, not one of the whole
-  String for each block (400,000 one-byte blocks made 80 billion reads).
+- **The check costs what the block wrote**, so a byte at a time costs
+  one read of each byte, not one of the whole text for each block (a
+  million one-byte blocks would read 500 GB). Each place has a mark,
+  where the block's own text starts: the end it found (`rawTextEnd`),
+  lowered to the new end by a `truncate` or `clear` (`rawCut`) and to 0
+  by an assignment (`rawAssigned`), as each runs. The check starts at
+  the rune the mark falls in, so text that is UTF-8 passes wherever the
+  mark is: a mark made wrong, by a call that changed the text, can only
+  miss. A String the block was given and gives back (`return <t`) is
+  read from its mark too.
+- **A long view is read at its ends.** A view costs nothing to make, so
+  there is no work to charge its check to: of one longer than 4 KB
+  (`raw_view_end` twice) only the first and last 2 KB are read, each
+  from a rune to a rune. Its ends are what its maker chose; a String it
+  views is checked where a block writes it.
 - **Text that was already not UTF-8 is not the block's fault**, and the
   block that made it so was told, if it could be seen.
 

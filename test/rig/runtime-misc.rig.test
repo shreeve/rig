@@ -108,7 +108,7 @@ test "list push bytes", release: true, '''
       !xs.push[U16, .big](9)
       print(xs[xs.len - 1], xs.len - e)
 
-fail "list push bytes misused", "3:3: `push[T, e](v)` appends the bytes of a number to a `List[U8]`; got `!List[Int]`, whose `push(x)` takes one element", "4:4: `push` of a `U32` takes a byte order too: `push[U32, .little](value)`", "5:16: `push` of a one-byte `U8` takes no byte order: `push[U8](value)`", "6:7: `push` takes one argument, the value to append; got 2 arguments", "7:12: `push` appends an integer or float type, or a `Simd` of them; got `String`", "8:3: `push` writes the elements; make a write view of `self` with `!`: `!xs.push(...)`", "9:26: integer value `70000` does not fit in `U16` (0..65535)", "10:26: `push` takes no keyword arguments", errors: 8
+fail "list push bytes misused", "3:1: `push[T, e](v)` appends the bytes of a number to a `List[U8]`; got `!List[Int]`, whose `push(x)` takes one element", "4:2: `push` of a `U32` takes a byte order too: `push[U32, .little](value)`", "5:14: `push` of a one-byte `U8` takes no byte order: `push[U8](value)`", "6:5: `push` takes one argument, the value to append; got 2 arguments", "7:10: `push` appends an integer or float type, or a `Simd` of them; got `String`", "8:1: `push` writes the elements; make a write view of `self` with `!`: `!xs.push(...)`", "9:24: integer value `70000` does not fit in `U16` (0..65535)", "10:24: `push` takes no keyword arguments", errors: 8
   xs: List[U8] = List()
   ns: List[Int] = List()
   !ns.push[U32, .little](1)

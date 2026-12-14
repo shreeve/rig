@@ -391,10 +391,22 @@ test "raw text views and closures", '''
 
 test "raw text the check misses", '''
   1 1 1 1 1
+  9001 2 1
 '''
   # What SPEC says it does not see.
   obj Box
     t: String
+
+  obj Held[T]
+    v: T
+
+    sub set(!@, x: T)
+      raw
+        @v = <x
+
+  fun whole(s: ?String) -> ?String
+    raw
+      s[..]
 
   xs: List[String] = List()
   !xs.push(String())
@@ -413,18 +425,259 @@ test "raw text the check misses", '''
     !w.push(0xFF)
     v = ?s[1..]
   print(xs[0].len, ys[0].len, b.t.len, a.len, v.len)
+  long = String()
+  for i in 0..9001
+    !long.append("a") if i != 4500
+    raw
+      x = !long
+      !x.push(0xFF) if i == 4500
+  w2 = whole(?long[..])
+  f = |!a|
+    raw
+      !a.push(0xFF)
+  f()
+  o = Held(v: String())
+  raw
+    c = String()
+    !c.push(0xFF)
+    !o.set(<c)
+  print(w2.len, a.len, o.v.len)
 
-test "raw text a byte at a time is read once", "400000"
-  # Each block reads what it added, not the whole text: 400,000 blocks
-  # over 400 KB would otherwise read 80 GB.
+test "raw text a byte at a time is read once", "1000000 1000000 1000000"
+  # Each block reads what it wrote, not the whole text: a million blocks
+  # over a megabyte would otherwise read 500 GB, and run out of time. So
+  # do the tests below, one shape of block in each.
+  obj Writer
+    out: String
+    other: String
+    n: Int
+
+    sub put(!@, b: U8)
+      raw
+        !@out.push(b)
+        @n += 1
+        !@other.push(b)
+
+  w = Writer(out: String(), other: String(), n: 0)
+  for i in 0..1000000
+    !w.put(U8(0x41 + i % 26))
+  print(w.out.len, w.other.len, w.n)
+
+test "raw text a byte at a time, the last replaced", "1000001"
+  sub put(out: !String, b: U8)
+    raw
+      !out.truncate(out.len - 1) if out.len > 0
+      !out.push(b)
+      !out.push(0x2E)
+
+  t = String()
+  for i in 0..1000000
+    put(!t, U8(0x41 + i % 26))
+  print(t.len)
+
+test "raw text a byte at a time, given and given back", "1000000"
+  fun add(given: String, b: U8) -> String
+    t = <given
+    raw
+      !t.push(b)
+      return <t if b == 0x41
+      t
+
+  t = String()
+  for i in 0..1000000
+    t = add(<t, U8(0x41 + i % 26))
+  print(t.len)
+
+test "raw text a byte at a time, emptied now and then", "1000000 1"
+  # An assignment or a `clear` that does not run costs nothing.
+  sub put(out: !String, b: U8)
+    raw
+      out = String() if b == 0
+      !out.clear() if b == 1
+      !out.push(b)
+
+  t = String()
+  for i in 0..1000000
+    put(!t, U8(0x41 + i % 26))
+  n = t.len
+  put(!t, 0)
+  print(n, t.len)
+
+test "raw view of the rest, at each byte", "1000000"
+  fun rest(s: ?String, i: Int) -> ?String
+    raw
+      s[i..]
+
+  t = String("x")
+  while t.len < 2000000
+    half = +t
+    !t.append(half)
+  n = 0
+  for i in 0..1000000
+    n += 1 if rest(t, i)[0] == 0x78
+  print(n)
+
+test "raw view of the whole, over and over", "1000000"
+  obj W
+    t: String
+
+    fun text(?@) -> ?String
+      raw
+        return ?@t
+
+  t = String("x")
+  while t.len < 1000000
+    half = +t
+    !t.append(half)
+  w = W(t: <t)
+  n = 0
+  for _ in 0..1000000
+    n += 1 if w.text().len > 1000000
+  print(n)
+
+bomb "raw text of a call inside raw", "text leaving `raw` is not UTF-8 (byte 0)"
+  # A function's own `raw` is checked as it ends, wherever it is called.
   sub put(out: !String, b: U8)
     raw
       !out.push(b)
 
-  t = String()
-  for i in 0..400000
-    put(!t, U8(0x41 + i % 26))
+  raw
+    t = String()
+    put(!t, 0xC3)
+    put(!t, 0xA9)
+    print(t)
+
+bomb "raw text beside another field", "text leaving `raw` is not UTF-8 (byte 1)"
+  obj Writer
+    out: String
+    n: Int
+
+    sub put(!@, b: U8)
+      raw
+        !@out.push(b)
+        @n += 1
+
+  w = Writer(out: String("a"), n: 0)
+  !w.put(0xFF)
+  print(w.out.len)
+
+bomb "raw text shortened and added to", "text leaving `raw` is not UTF-8 (byte 2)"
+  t = String("abcdef")
+  raw
+    !t.push(0x41)
+    !t.truncate(2)
+    !t.push(0xC3)
   print(t.len)
+
+bomb "raw text emptied and added to", "text leaving `raw` is not UTF-8 (byte 0)"
+  t = String("abcdef")
+  raw
+    !t.clear()
+    !t.append("\xa9bcdefghi")
+  print(t.len)
+
+bomb "raw text replaced on one path", "text leaving `raw` is not UTF-8 (byte 0)"
+  obj Box
+    t: String
+
+  b = Box(t: String("abcdef"))
+  raw
+    if b.t.len > 2
+      c = String()
+      !c.append("\xff23456789")
+      b.t = <c
+    !b.t.push(0x41)
+  print(b.t.len)
+
+bomb "raw text given and given back", "text leaving `raw` is not UTF-8 (byte 1)"
+  fun add(given: String, b: U8) -> String
+    t = <given
+    raw
+      !t.push(b)
+      return <t
+
+  print(add(String("a"), 0xFF).len)
+
+bomb "raw view cut at its end", "text leaving `raw` is not UTF-8 (byte 10000)", prints: "10002"
+  # A long view is read at its ends.
+  fun upto(s: ?String, n: Int) -> ?String
+    raw
+      s[..n]
+
+  t = String()
+  for _ in 0..10000
+    !t.append("a")
+  !t.append("\u{e9}")
+  print(upto(t, 10002).len)
+  print(upto(t, 10001).len)
+
+bomb "raw view cut at its start", "text leaving `raw` is not UTF-8 (byte 0)"
+  fun rest(s: ?String, i: Int) -> ?String
+    raw
+      s[i..]
+
+  t = String("\u{e9}")
+  for _ in 0..10000
+    !t.append("a")
+  print(rest(t, 1).len)
+
+test "raw views of every length", "11984"
+  # The parts of a long view that are read start and end between runes.
+  fun part(s: ?String, a: Int, b: Int) -> ?String
+    raw
+      s[a..b]
+
+  t = String()
+  for _ in 0..1500
+    !t.append("a\u{e9}\u{2028}\u{1f600}b")
+  n = 0
+  for skip in [0, 1, 3, 6, 10, 11, 12, 14]
+    for k in 0..1498
+      v = part(?t, skip, t.len - k * 11)
+      n += 1 if v.len == t.len - k * 11 - skip
+  print(n)
+
+test "raw text shortened, replaced, and whole", '''
+  aè
+  ………
+  è
+  é!
+'''
+  # Where a block's own text starts may fall inside a rune of what a call
+  # put there; the check reads from that rune's start.
+  obj Box
+    t: String
+
+    sub swap_in(!@)
+      @t = String("\u{2026}\u{2026}\u{2026}")
+
+  fun two() -> (String, String)
+    return String("\u{e9}"), String("b")
+
+  t = String("a\u{e9}")
+  raw
+    !t.truncate(1)
+    !t.push(0xC3)
+    !t.push(0xA8)
+  print(t)
+  for n in 1..6
+    b = Box(t: String("12345"[..n]))
+    raw
+      !b.t.push(0x41)
+      !b.swap_in()
+    print(b.t) if n == 5
+  u = String("\u{e9}")
+  raw
+    !u.truncate(0)
+    !u.push(0xC3)
+    !u.push(0xA8)
+  print(u)
+  a = String("x")
+  b = String("y")
+  raw
+    a, b = two()
+    !a.push(0x21)
+  print(a) if b.len == 1
 
 test "raw text kept inside", '''
   1 true

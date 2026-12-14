@@ -5634,49 +5634,83 @@ pub const raw_text_checked = builtin.optimize == .debug;
 pub const RawExit = enum(u8) { failed, left, ran };
 
 /// `v`, text leaving the `raw` block at `where` (`file.rig:L:C`), once it is
-/// checked to be UTF-8.
-pub inline fn rawText(comptime T: type, v: T, comptime where: []const u8) T {
-    if (comptime raw_text_checked) if (!@inComptime()) if (rawBytes(T, &v)) |b| {
-        if (!std.unicode.utf8ValidateSlice(b)) rawTextPanicAt(firstNotUtf8(b), where);
-    };
+/// checked to be UTF-8 from byte `from` on (`rawTextEnd`): 0, or where the
+/// block began to write a String it was given.
+pub inline fn rawText(comptime T: type, v: T, from: usize, comptime where: []const u8) T {
+    if (comptime raw_text_checked) if (!@inComptime()) rawTextAt(&v, from, where);
     return v;
 }
 
-/// Where to read the text at `p` from as a `raw` block that only adds to it
-/// ends: its end now, or `raw_skip` when its last bytes are a rune cut
-/// short, which the block may complete.
+/// Where the text the `raw` block being entered adds at `p` will start:
+/// its end now, or `raw_skip` when its last bytes are a rune cut short,
+/// which the block may complete.
 pub fn rawTextEnd(p: anytype) usize {
     if (comptime !raw_text_checked) return 0;
     if (@inComptime()) return raw_skip;
     const b = rawBytes(Pointee(@TypeOf(p)), p) orelse return 0;
-    var k = b.len;
-    while (k > 0 and b.len - k < 4) {
-        k -= 1;
-        if (b[k] & 0xC0 != 0x80) break;
-    }
-    return if (std.unicode.utf8ValidateSlice(b[k..])) b.len else raw_skip;
-}
-
-/// The same for a block that may write all of it: the start, or
-/// `raw_skip` when it is not UTF-8 already (std's I/O gives text as it
-/// reads it), which the block is not to blame for.
-pub fn rawTextStart(p: anytype) usize {
-    if (comptime !raw_text_checked) return 0;
-    if (@inComptime()) return raw_skip;
-    const b = rawBytes(Pointee(@TypeOf(p)), p) orelse return 0;
-    return if (std.unicode.utf8ValidateSlice(b)) 0 else raw_skip;
+    return if (std.unicode.utf8ValidateSlice(b[runeBefore(b, b.len -| 1)..])) b.len else raw_skip;
 }
 
 const raw_skip = std.math.maxInt(usize);
 
-/// Panics when the text at `p`, which the `raw` block at `where` wrote, is
-/// not UTF-8 from byte `from` on, and is before it.
+/// `v`, what the `truncate` or `clear` of the text at `p` gave, once
+/// `from`, where the block's own text starts, is no later than the end it
+/// left: what follows that end now is the block's too.
+pub inline fn rawCut(p: anytype, from: *usize, v: void) void {
+    if (comptime raw_text_checked) if (!@inComptime()) {
+        const b = rawBytes(Pointee(@TypeOf(p)), p) orelse return;
+        from.* = @min(from.*, b.len);
+    };
+    return v;
+}
+
+/// Panics when the text at `p`, which the `raw` block at `where` wrote from
+/// byte `from` on, is not UTF-8 there, and is before it. The check starts
+/// at a rune, so it finds nothing wrong with text that is UTF-8, wherever
+/// `from` falls in it.
 pub fn rawTextAt(p: anytype, from: usize, comptime where: []const u8) void {
     if (comptime !raw_text_checked) return;
-    if (from == raw_skip) return;
-    const b = rawBytes(Pointee(@TypeOf(p)), p) orelse return;
-    if (from > b.len or std.unicode.utf8ValidateSlice(b[from..])) return;
-    if (std.unicode.utf8ValidateSlice(b[0..from])) rawTextPanicAt(from + firstNotUtf8(b[from..]), where);
+    const T = Pointee(@TypeOf(p));
+    const b = rawBytes(T, p) orelse return;
+    if (from > b.len) return;
+    const k = runeBefore(b, from);
+    const bad = k + (notUtf8(b[k..], comptime rawOwned(T)) orelse return);
+    if (std.unicode.utf8ValidateSlice(b[0..k])) rawTextPanicAt(bad, where);
+}
+
+/// The index of the first byte of `b` that starts no valid UTF-8
+/// sequence, or null. A view costs nothing to make, so one longer than
+/// twice `raw_view_end` is read only at its ends, which its maker chose:
+/// a `raw` helper that gives the rest of a text, called at each byte,
+/// would otherwise read it all each time. An owned text, built a byte at a
+/// time, is read whole.
+fn notUtf8(b: []const u8, comptime whole: bool) ?usize {
+    if (!whole and b.len > 2 * raw_view_end) {
+        const head = b[0..runeBefore(b, raw_view_end)];
+        if (!std.unicode.utf8ValidateSlice(head)) return firstNotUtf8(head);
+        const k = runeBefore(b, b.len - raw_view_end);
+        return if (std.unicode.utf8ValidateSlice(b[k..])) null else k + firstNotUtf8(b[k..]);
+    }
+    return if (std.unicode.utf8ValidateSlice(b)) null else firstNotUtf8(b);
+}
+
+const raw_view_end = 2048;
+
+/// The start of the rune that byte `i` of `b` is in, or `i` at the end of
+/// `b`. In text that is not UTF-8, a byte at most three before `i`.
+fn runeBefore(b: []const u8, i: usize) usize {
+    var k = i;
+    while (k > 0 and i - k < 3 and k < b.len and continues(b[k])) k -= 1;
+    return k;
+}
+
+/// Whether a `T` that holds text owns it, rather than views it.
+fn rawOwned(comptime T: type) bool {
+    return T == String or switch (@typeInfo(T)) {
+        .optional => |o| rawOwned(o.child),
+        .error_union => |e| rawOwned(e.payload),
+        else => false,
+    };
 }
 
 fn Pointee(comptime P: type) type {

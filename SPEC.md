@@ -530,23 +530,36 @@ block:
   from inside it, when that is text or an optional or fallible of it;
 - as control runs off the block's end, each `String` or `String?`
   declared before the block that the block writes by name, a local or a
-  field of one (`!t.push(b)`, `@out = ...`): all of its text when the
-  block assigns or clears it, and only what was added when the block
-  only appends to it;
+  field of one (`!t.push(b)`, `@out = ...`): what the block wrote, which
+  is what it added, what follows the shortest it cut the text to
+  (`truncate`, `clear`), or all of it once assigned;
 - the same of text reached through a `!T` parameter, `self` included,
   as a `return`, `break`, or `continue` leaves too, since the caller
   keeps it.
+
+The check costs what the block wrote, not what the text holds, so a
+`raw` block that adds a byte may run once for each byte of a long text.
+A function called from inside `raw` is checked at the exits of its own
+`raw` block: one that adds only `C3`, for the next call to finish the
+rune, panics.
 
 It does not see, and the contract holds there all the same:
 
 - an element, `!xs[i].push(b)`, or a field reached through an index, a
   handle, or a view held in a local;
-- a write through a name of its own, `w = !t`, or through a write view
-  the block gives to a call or a closure;
+- a write through a name of its own, `w = !t`, through a write view the
+  block gives to a call or a closure, or of a closure's capture by a
+  `raw` block inside the closure;
+- text of a `!T` parameter the block also names alone, `print(out)`
+  (`print(out[..])` does not);
+- what the block adds after a call it makes shortens the text;
 - an object or a List the block assigns, moves, or fills whole
   (`p = Part(t: <t)`, `!xs.push(<t)`), or a place it moves or drops;
+- text whose type is a type parameter there, `@v = <x` of a `T`;
 - a `?String` place it assigns, text it passes to a call, and text that
   stays inside it;
+- the middle of a view longer than 4 KB, a `?String` or a `Static`,
+  which is read in its first and last 2 KB;
 - a local's text as a `return`, `break`, or `continue` leaves, and all
   text as a failure (`!`, `?`, or an error returned) or a panic does;
 - what a block adds to text that was already not UTF-8.
