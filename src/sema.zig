@@ -60,6 +60,7 @@ const resolve = @import("resolve.zig");
 const typecheck = @import("typecheck.zig");
 const lir = @import("lir.zig");
 const lowering = @import("lower.zig");
+pub const liftLevels = lir.liftLevels;
 const accounts = @import("accounts.zig");
 const timing = @import("timing.zig");
 pub const cteval = @import("cteval.zig");

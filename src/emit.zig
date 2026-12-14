@@ -526,6 +526,9 @@ pub const Emitter = struct {
     rt_names: bool = false,
     /// Emitting a compile-time argument, which must stay compile-time known.
     keep_comptime: bool = false,
+    /// A module constant's value is being written (`emitConst`). It is in
+    /// no body the LIR lowers, so its lifts are read from the facts.
+    in_const: bool = false,
     /// Emitting an operand of arithmetic in a float type or a type
     /// parameter: an integer literal is a value of that type, so `7 / 2`
     /// in a `Float` is `3.5`, and in a `T` divides as `T`'s instance does.
@@ -818,8 +821,9 @@ pub const Emitter = struct {
             const saved = self.keep_comptime;
             defer self.keep_comptime = saved;
             self.keep_comptime = true;
-            const value = ir.Set.value(node);
-            if (self.routedOptional(ty) and self.facts.node(.isNoneLeaf, value)) try self.emitValueAs(value, ty) else try self.emitBare(value);
+            self.in_const = true;
+            defer self.in_const = false;
+            try self.emitBare(ir.Set.value(node));
         }
         try self.w.writeAll(";\n");
         if (!vector) return;
@@ -6321,6 +6325,7 @@ pub const Emitter = struct {
             },
             .deref => deref = true,
         };
+        if (self.in_const and !want_ptr and !self.made(sexp, .lift)) if (self.facts.node(.liftOf, sexp)) |lift| return self.emitLift(sexp, lift, tail);
         // A part of the value whose use is known has that use; any other
         // value has the use its own context recorded.
         const saved_use = self.use;

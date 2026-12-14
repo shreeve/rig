@@ -5651,8 +5651,11 @@ another's. It is a compile-time value, held in the program's read-only
 data and never built as the program runs: `for it in ITEMS`,
 `ITEMS[i].value`, and `?ITEMS[..]` read it where it is. An object that
 owns memory, views it, holds a handle, or is unique is rejected, naming
-the field that makes it so; so is an optional of an object that names
-its none (`NodeId?`), which is laid out as the program runs. A spread
+the field that makes it so; so is a value, not `none`, of an optional
+that keeps its `none` in the object's own bytes, which is laid out as
+the program runs: one of an object that names its none (`NodeId?`), or
+that holds one, a `Bool`, an enum, or text. (A field's default is held
+to the same.) A spread
 (`..base`) and a field given by a call are no compile-time values.
 
 ```rig

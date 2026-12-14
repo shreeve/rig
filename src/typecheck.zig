@@ -1013,10 +1013,7 @@ pub const Checker = struct {
             return self.errAt(value, "a `String` is made as the program runs, which a module constant, known at compile time, is not: write `{s} = {s}`, a `Static`, or `{s}: ?String = {s}` to view it", .{ name, lit, name, lit });
         }
         if (try self.checkConstObjects(value)) return;
-        if (!try self.isNoneConst(value)) if (try self.namedNoneHeld(self.ctx.typeOf(target) orelse self.t().invalid_id, 0)) |obj| {
-            const shown = try self.tyName(obj);
-            return self.errAt(value, "a module constant cannot hold a `{s}?`: `{s}` names its none, which Zig does not write at compile time; make the value in a function", .{ shown, shown });
-        };
+        if (try self.reportSpareLift(value, "a module constant")) return;
         if (!vector and !self.isConstExpr(value)) {
             try self.errAt(value, "a module-level constant needs a value known at compile time: a literal, `.variant`, a constant, or operators, ternaries, arrays, and plain objects over them (`Item(weight: 1)`), or a vector of them (`Simd[T, n](array)`, `Simd[T, n].splat(x)`)", .{});
             return;
@@ -1149,40 +1146,76 @@ pub const Checker = struct {
         return .{ .fields = fields, .subst = subst, .std = decl.ctx.is_std };
     }
 
-    /// Whether a module constant's value `e` is `none` and nothing more,
-    /// which the runtime lays out at compile time even where an object
-    /// names its none (`emitConst`): `none`, a constant that is one, or a
-    /// ternary of them. A constant of a type that holds such an optional
-    /// is one, or is itself reported (`checkModuleConst`); one of the
-    /// object itself (`FIRST = NodeId(id: 1)`) would be wrapped here.
-    fn isNoneConst(self: *Checker, e: Sexp) Error!bool {
-        if (sema.isNoneLeaf(self.ctx, e)) return true;
-        if (e.isKind(.@"if")) return try self.isNoneConst(ir.If.then(e)) and try self.isNoneConst(ir.If.@"else"(e));
-        if (e != .src and !e.isKind(.member)) return false;
-        if (!self.isConstExpr(e)) return false;
-        return try self.namedNoneHeld(self.ctx.typeOf(e) orelse return false, 0) != null;
+    /// Report a value in `e`, the value of `what` (a module constant, a
+    /// field's default), which Zig knows when it compiles, that becomes
+    /// an optional that keeps `none` in the value's own bytes (runtime
+    /// `Niche`): Zig does not write an object's bytes at compile time.
+    /// `none` becomes one there, and a value does the optional of any
+    /// other object, which holds a flag beside it. True when reported.
+    pub fn reportSpareLift(self: *Checker, e: Sexp, what: []const u8) Error!bool {
+        if (self.ctx.liftOf(e)) |lift| if (lift.from != self.t().none_id) {
+            var into = lift.into;
+            for (0..sema.liftLevels(self.ctx.types, lift)) |_| {
+                const inner = self.ctx.types.get(into).optional;
+                if (try self.keepsNone(inner, 0)) {
+                    const shown = try self.tyName(inner);
+                    if (sema.namedNoneOf(self.ctx, inner) != null)
+                        try self.errAt(e, "{s} cannot hold a `{s}?` that is not `none`: `{s}` names its none, which Zig does not write at compile time; make the value in a function", .{ what, shown, shown })
+                    else
+                        try self.errAt(e, "{s} cannot hold a `{s}?` that is not `none`: the optional keeps its `none` in the bytes of the `{s}`, which Zig does not write at compile time; make the value in a function", .{ what, shown, shown });
+                    return true;
+                }
+                into = inner;
+            }
+        };
+        if (e != .list) return false;
+        for (e.items()) |c| if (try self.reportSpareLift(c, what)) return true;
+        return false;
     }
 
-    /// An object that names its none (`none id == 0`) that `ty` holds as
-    /// an optional, in itself, its elements, or the fields of its plain
-    /// objects (any module's, a generic instance's at its arguments): its
-    /// `T?` is laid out by the runtime (`rig.pack`), which Zig does not
-    /// run at compile time. Null when it holds none.
-    fn namedNoneHeld(self: *Checker, ty: TypeId, depth: u32) Error!?TypeId {
-        if (depth > 16) return null;
+    /// Whether a `T?` of the plain type `ty` keeps `none` in the `T`'s own
+    /// bytes (runtime `Opt`, its `Niche`): an object's, or an optional's
+    /// that does, where some of its bytes are no value of it.
+    fn keepsNone(self: *Checker, ty: TypeId, depth: u32) Error!bool {
+        const own = switch (self.ctx.types.get(ty)) {
+            .optional => |inner| try self.keepsNone(inner, depth + 1),
+            else => sema.isCompound(self.ctx, ty),
+        };
+        return own and try self.spareValues(ty, depth) > 0;
+    }
+
+    /// How many values the plain type `ty`'s bytes may hold that none of
+    /// it is, in the one place an optional of it would keep `none`: the
+    /// runtime's `nicheOf`, by Rig's types. One held as one word
+    /// (`wordBits`) has only numbers, so none.
+    fn spareValues(self: *Checker, ty: TypeId, depth: u32) Error!u64 {
+        if (depth > 32) return 0;
         switch (self.ctx.types.get(ty)) {
-            .optional => |inner| return if (sema.namedNoneOf(self.ctx, inner) != null) inner else self.namedNoneHeld(inner, depth + 1),
-            .array => |a| return self.namedNoneHeld(a.elem, depth + 1),
+            .bool => return 254,
+            .static, .string_view, .function, .slice, .read_view, .write_view => return 1,
+            .array => |a| return if (sema.arrayLen(self.ctx, a) == 0) 0 else self.spareValues(a.elem, depth + 1),
+            // An optional that keeps its `none` there leaves the rest.
+            .optional => |inner| return if (try self.keepsNone(inner, depth + 1)) try self.spareValues(inner, depth + 1) - 1 else 0,
             .nominal, .parameterized_nominal => {
-                if (!try sema.isPlain(self.ctx, ty)) return null;
-                const obj = self.objectFields(ty) orelse return null;
-                for (obj.fields) |f| {
-                    if (f.is_method) continue;
-                    if (try self.namedNoneHeld(try sema.substituteType(self.ctx, f.ty, obj.subst), depth + 1)) |held| return held;
+                if (sema.namedNoneOf(self.ctx, ty) != null) return 1;
+                if (sema.isPlainEnum(self.ctx, ty)) {
+                    const decl = sema.nominalDecl(self.ctx, ty) orelse return 0;
+                    const bytes = sema.enumBytes(decl.ctx, decl.sym) orelse return 0;
+                    if (bytes == 0) return 0;
+                    var top: sema.Wide = 0;
+                    for (decl.symbol().fields orelse &.{}, 0..) |f, i| if (f.is_variant) {
+                        top = @max(top, (f.value orelse @as(sema.Wide, @intCast(i))) + 1);
+                    };
+                    return @intCast(std.math.clamp((@as(sema.Wide, 1) << @intCast(8 * bytes)) - top, 0, 1 << 16));
                 }
-                return null;
+                const obj = self.objectFields(ty) orelse return 0;
+                var most: u64 = 0;
+                for (obj.fields) |f| if (!f.is_method) {
+                    most = @max(most, try self.spareValues(try sema.substituteType(self.ctx, f.ty, obj.subst), depth + 1));
+                };
+                return most;
             },
-            else => return null,
+            else => return 0,
         }
     }
 
@@ -2153,11 +2186,14 @@ pub const Checker = struct {
         }
         // A field's made as the program runs is made by each constructor
         // (`made_defaults`), never as a Zig default.
-        if (field and sema.madeDefault(self.ctx, value, ty)) try self.ctx.record(.made_defaults, value, {});
+        const made = field and sema.madeDefault(self.ctx, value, ty);
+        if (made) try self.ctx.record(.made_defaults, value, {});
         const saved_home = self.expect.cell_home;
         defer self.expect.cell_home = saved_home;
         if (field) self.expect.cell_home = value;
         try ViewCheck.checkExpr(self, value, ty);
+        // Any other field's is a Zig default, made at compile time.
+        if (field and !made) _ = try self.reportSpareLift(value, "a field's default");
     }
 
     /// `String("…")` of one string literal: the `String` a literal makes
