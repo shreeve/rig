@@ -9,7 +9,6 @@
 # test/rig/runtime-panic-trace.rig.test holds the trace of each kind of
 # panic.
 # timeout: 300
-# builds: shared
 source "$ROOT/test/cli/_lib.sh"
 export RIG_NO_CRASH_REPORT=1
 
