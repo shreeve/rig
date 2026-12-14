@@ -2618,7 +2618,7 @@ pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) Error!bool {
         // A chain's source was only tried so far (`chainSource`).
         const object = ir.Index.object(recv);
         const sliced = self.ctx.typeOf(object) orelse try FlowCheck.synthQuiet(self, object);
-        return !self.isPoison(sliced) and CallCheck.sliceViewsObject(self, sliced) and StmtCheck.placeOf(self, recv).named();
+        return !self.isPoison(sliced) and CallCheck.sliceViewsObject(self, sliced) and StmtCheck.placeOf(self, object).named();
     }
     switch (self.ctx.types.get(ty)) {
         .read_view, .slice, .string_view, .static => return false,

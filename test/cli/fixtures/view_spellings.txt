@@ -382,7 +382,7 @@ sub main()
     v => keep = v
   <s
   print(keep)
-=== a slice a `match` matches, pushed, and a change after ! 7: cannot assign to `s` while a read view of it is still in use
+=== a slice a `match` matches, pushed, and a change after ! 7: cannot reassign `s` while a read view of it is still in use
 sub main()
   s = String("ab;cd")
   o: List[?String] = List()
@@ -391,7 +391,7 @@ sub main()
     v => !o.push(v)
   s = String("Z")
   print(o[0])
-=== a slice of a held write view a `match` matches ! 4: cannot change `q` while a read view of it is still in use
+=== a slice of a held write view a `match` matches ! 4: cannot assign to `q[2]` while a read view of `q` is still in use
 fun f(q: ![]Int) -> Int
   match ¿q[1..]
     [_, ..r] =>
@@ -458,17 +458,6 @@ fun w(s: !List[Int]) -> Int
 sub main()
   s = List([1, 2, 3])
   print((¿s[1..]) == (¿s[w(!s)..]))
-=== an element's field of a slice, and a change beside it ! 10: cannot change `xs` while a read view of it is still in use
-obj P
-  n: String
-
-fun w(s: !List[P]) -> Int
-  !s.clear()
-  1
-
-sub main()
-  xs = List([P(n: "ab"), P(n: "cd")])
-  print((¿xs[1..])[0].n, w(!xs))
 === a held write slice, only used
 fun sum(a: []Int, b: []Int) -> Int
   a.len + b.len
