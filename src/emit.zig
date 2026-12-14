@@ -7693,10 +7693,16 @@ pub const Emitter = struct {
         try self.w.writeAll(", ");
     }
 
+    /// Whether `e`, yielded where a value of `ty` goes, is a view held by
+    /// pointer that stays one: `ty` is such a view, or an optional of one.
+    fn yieldsPointer(self: *Emitter, e: Sexp, ty: TypeId) bool {
+        return self.isPtrViewExpr(e) and self.isPtrViewTy(self.unwrapOptionals(ty));
+    }
+
     /// `e` yielded where a value of `ty` goes: a view yielded where a
     /// view or an optional view goes stays a view.
     fn emitValueAs(self: *Emitter, e: Sexp, ty: ?TypeId) Error!void {
-        if (ty) |t| if (self.isPtrViewExpr(e) and self.isPtrViewTy(self.unwrapOptionals(t))) return self.emitWriteViewPtr(e);
+        if (ty) |t| if (self.yieldsPointer(e, t)) return self.emitWriteViewPtr(e);
         // A branch's `none` has the optional type of the value: Zig would
         // otherwise give `null` a type of its own, which a branch beside
         // it, or a reference to the branch's value, does not share. A
@@ -8218,7 +8224,7 @@ pub const Emitter = struct {
                 try self.w.writeAll(" orelse ");
                 const some_right = packed_into != null and self.typeOf(right) != self.facts.types.noreturn_id;
                 if (some_right) try self.w.writeAll(rt(.some) ++ "(");
-                try self.emitValue(right, true);
+                try self.emitFallback(right, sexp);
                 if (some_right) try self.w.writeAll(")");
                 try self.w.writeAll(")");
                 if (packed_into != null) try self.w.writeAll(")");
@@ -8260,7 +8266,7 @@ pub const Emitter = struct {
                     // A catch that binds no error drops its fields first.
                     if (slot) |s| try self.w.print("|{s}_c| if (" ++ rt(.dropFailure) ++ "({s}_c, &{s})) ", .{ s.name, s.name, s.name });
                     if (some_handler) try self.w.writeAll(rt(.some) ++ "(");
-                    try self.emitValue(handler, true);
+                    try self.emitFallback(handler, sexp);
                     if (some_handler) try self.w.writeAll(")");
                     if (slot != null) try self.w.writeAll(" else unreachable");
                 }
@@ -9298,6 +9304,14 @@ pub const Emitter = struct {
             .read_view => |viewed| viewed == ty and self.facts.wordSized(ty),
             else => false,
         };
+    }
+
+    /// `fallback`, the `b` of `a ?? b` or `a catch b` (`form`): where the
+    /// form gives the view `a` holds by pointer, the pointer `b` is, also
+    /// where what reads the form follows a name to the value it views.
+    fn emitFallback(self: *Emitter, fallback: Sexp, form: Sexp) Error!void {
+        if (self.typeOf(form)) |t| if (self.yieldsPointer(fallback, t)) return self.emitWriteViewPtr(fallback);
+        try self.emitValue(fallback, true);
     }
 
     /// The optional type of `a catch b` (`e`) whose handler is a `T?` and
