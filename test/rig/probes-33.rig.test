@@ -568,7 +568,8 @@ fail "review-step45-r2-e15 take from opt", "`grab[String]` cannot use `T = Strin
   print(r)
 
 fail "review-step45-r2-e16b view of loop copy escape int", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
-  # same with T = Int, and non-generic Int (base-comparable)
+  # A `T` element is viewed where the List holds it; an Int of a loop over
+  # Ints is a copy, which the iteration holds.
   fun lastref[T](v: ?List[T]) -> ?T
     r = ?v[0]
     for x in v

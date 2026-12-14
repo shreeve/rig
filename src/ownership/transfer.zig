@@ -1735,6 +1735,7 @@ pub fn inVarStorage(self: *const Checker, e: Sexp) bool {
 /// is (`viewTarget`).
 pub fn viewOn(self: *Checker, id: VarId, loan: Loan) Error!Value {
     const held = self.flows.items[id].loans;
+    if (loan.kind == .read) if (self.vars.items[id].in_slot) |slot| return .{ .loans = try self.unionLoans(slot, held) };
     const whole_read = loan.kind == .read and loan.path == whole_path;
     const target: ViewTarget = if (whole_read and holdsTextOrSlice(self, id)) .read_view else viewTarget(self, self.vars.items[id]);
     const v: Value = switch (target) {
@@ -4180,6 +4181,8 @@ pub const LoopSpec = struct {
     resource_list: bool = false,
     /// The loop walks a collection it does not consume.
     elem_view: bool = false,
+    /// It binds each element where it stands (`lir.Step.each.in_place`).
+    in_place: bool = false,
 };
 
 /// `if f() as a, b`: each name is a new binding that takes its result,
@@ -4254,6 +4257,7 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
         .body = ir.For.body(node),
         .elem1 = ir.For.@"var"(node),
         .elem2 = ir.For.index(node),
+        .in_place = each.in_place,
     };
     // A bare place is walked as `for x in ?p`, an array made here as
     // `for x in <e`, and a part of a made value in a hidden var the
@@ -4495,6 +4499,7 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
             .loop_view = spec.resource_list,
             .elem_view = spec.elem_view,
             .elem_of = if (elem_loans.len > 0) spec.source_root else null,
+            .in_slot = if (spec.in_place) try self.unionLoans(elem_loans, spec.moved) else null,
         }, .{ .loans = if (types.mayCarryLoan(self, ty)) try self.unionLoans(elem_loans, spec.moved) else generic.taintedNone(self, ty, .{ .loans = try self.unionLoans(elem_loans, spec.moved) }) });
     }
     if (spec.elem2 == .src) {

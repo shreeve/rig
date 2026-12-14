@@ -5192,7 +5192,7 @@ pub const Emitter = struct {
         // A binding that is the bytes of a String element walks the elements
         // by address and takes each one's bytes.
         const string_bytes = (try self.stepOf(sexp)).each.string_bytes;
-        const by_ptr = mode == .write or owned or string_bytes or
+        const by_ptr = mode == .write or owned or string_bytes or (try self.stepOf(sexp)).each.in_place or
             (elem_ty != null and self.facts.types.get(elem_ty.?) == .read_view and !elem_is_view);
 
         // A value the loop holds, or the array it takes, lives in the

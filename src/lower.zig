@@ -1933,6 +1933,7 @@ const Lowerer = struct {
             .body = body_r,
             .fold = if (l.opts.checked) null else fold(ctx, loop),
             .string_bytes = !l.opts.checked and bindsStringBytes(ctx, loop),
+            .in_place = bindsInPlace(ctx, loop),
         } });
         try l.step(r, .{ .region = scope });
     }
@@ -3894,6 +3895,31 @@ fn loopBindsStringBytes(ctx: *const SemContext, loop: Sexp) bool {
         else => return false,
     };
     return sema.viewsStringBytes(ctx, elem, bound);
+}
+
+/// Whether a read `for` binds each element where it stands, though its
+/// type may copy (a `T` of a generic body): its body writes a view of the
+/// element or of a part of one (`?x`), which views the slot. Decided once:
+/// emit walks the elements by address, and the ownership checker views
+/// what the loop walks.
+fn bindsInPlace(ctx: *const SemContext, loop: Sexp) bool {
+    const mode = ir.For.mode(loop).tag;
+    const source = ir.For.source(loop);
+    if (mode == .write or mode == .move or source.isKind(.@"..") or forConsumes(ctx, loop)) return false;
+    const sym = ctx.symbolOf(ir.For.@"var"(loop)) orelse return false;
+    const bound = known(ctx, ctx.symbols.items[sym].ty) orelse return false;
+    if (sema.isViewType(ctx, bound) or sema.moves(ctx, bound) != .depends) return false;
+    // An array the header makes is the loop's own.
+    const made = if (ctx.headerOf(loop)) |how| how == .taken else !hasStorage(ctx, source) and !sema.isViewType(ctx, typeOf(ctx, source) orelse return false);
+    return !made and writesViewOf(ctx, ir.For.body(loop), sym);
+}
+
+/// Whether `node` writes a view of `sym` or of a part of it: `?x`, `?x.a`.
+fn writesViewOf(ctx: *const SemContext, node: Sexp, sym: SymbolId) bool {
+    if (node != .list) return false;
+    if (node.isKind(.read)) if (ctx.symbolOf(sema.pathRoot(ir.Read.operand(node)))) |s| if (s == sym) return true;
+    for (node.items()) |c| if (writesViewOf(ctx, c, sym)) return true;
+    return false;
 }
 
 /// Whether `if value as name` binds the bytes of a String that a write

@@ -1069,3 +1069,81 @@ fail "a loop over ?p binds slot views", "4:8: cannot move `y`, an element of the
   for y in ?a
     w = <y
     print(w)
+
+test "a generic loop's element is viewed where it stands", whole: true, '''
+  de abc abc
+  3 1 1
+  de 2
+  abc
+  de
+  1
+  2
+  3
+  2 3
+'''
+  obj Held[T]
+    v: ?T
+
+  fun last[T](xs: ?List[T]) -> (?T)?
+    keep: (?T)? = none
+    for x in xs
+      keep = ?x
+    keep
+
+  fun first[T](xs: []T) -> (?T)?
+    for x in xs
+      return ?x
+    none
+
+  fun head[T](xs: []T) -> (?T)?
+    match xs
+      [a, ..] => ?a
+      _ => none
+
+  fun hold[T](xs: ?List[T], d: ?T) -> Held[T]
+    h = Held(v: d)
+    for i, x in xs
+      h = Held(v: ?x) if i == 1
+    h
+
+  fun count[T: Print](xs: List[T]) -> Int
+    n = 0
+    for x in xs
+      w = ?x
+      print(w)
+      n += 1
+    n
+
+  sub main()
+    s = List[String]()
+    !s.push(String("abc"))
+    !s.push(String("de"))
+    n = List([1, 2, 3])
+    if last(?s) as v
+      print(v, first(?s[..]) ?? "", head(?s[..]) ?? "")
+    if last(?n) as v
+      print(v, first(?n[..]) ?? 0, head(?n[..]) ?? 0)
+    print(hold(?s, ?s[0]).v, hold(?n, ?n[0]).v)
+    print(count(<s), count(<n))
+
+fail "a view of a generic loop's element holds what the loop walks", "2:12: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?List[T]` to return a view of the caller's value", "9:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "16:3: cannot change `xs` while a read view of it is still in use", errors: 3, whole: true
+  fun own[T](xs: List[T], d: ?T) -> ?T
+    for x in xs
+      return ?x
+    d
+
+  fun taken[T](xs: List[T], d: ?T) -> ?T
+    k = d
+    for x in <xs
+      k = ?x
+    k
+
+  fun cleared[T](xs: !List[T]) -> Bool
+    k: (?T)? = none
+    for x in xs
+      k = ?x
+    !xs.clear()
+    k == none
+
+  sub main()
+    pass

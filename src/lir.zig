@@ -476,7 +476,7 @@ pub const Step = union(enum) {
     /// `step`.
     loop: struct { node: Sexp, cond: ExprId, body: RegionId, step: ?RegionId, step_point: StepPoint = .continue_expr },
     /// `for x in source`, running `body` once for each element.
-    each: struct { node: Sexp, source: ExprId, body: RegionId, fold: ?Fold = null, string_bytes: bool = false },
+    each: struct { node: Sexp, source: ExprId, body: RegionId, fold: ?Fold = null, string_bytes: bool = false, in_place: bool = false },
     /// `match`, running the arm its subject fits.
     match: Expr.Choice,
 
