@@ -75,14 +75,21 @@ fun first_of[set: ?String](s: ?String, i: Int) -> Int?
   none
 
 # Whether one of the runes of `set` of two bytes or more starts at byte
-# `k` of `s`.
+# `k` of `s`. A set made in `raw` may hold a byte past ASCII that starts
+# no whole rune of it (`"\n\xe2"`), which matches alone, as a byte.
 fun rune_in[set: ?String](s: ?String, k: Int) -> Bool
   j = 0
   while j < set.len
     b = set[j]
     n = 1 if b < 0xC0 else (2 if b < 0xE0 else (3 if b < 0xF0 else 4))
-    return true if n > 1 and k + n <= s.len and s[k..k + n] == set[j..j + n]
-    j += n
+    m = 1
+    while m < n and j + m < set.len and set[j + m] & 0xC0 == 0x80
+      m += 1
+    if m < n
+      return true if s[k] == b
+    else if k + n <= s.len and s[k..k + n] == set[j..j + n]
+      return true
+    j += m
   false
 
 # The lanes of `v` that hold a byte of `set` that starts a rune: one
