@@ -676,7 +676,9 @@ pub fn plainCondOf(self: *Checker, cond: Sexp, guarded: []const Sexp) Error!Chec
 }
 
 /// `$embed("path")`: the bytes of the file `path` names, from the
-/// directory of the file that names it, as a `Static`. The path is a
+/// directory of the file that names it, as a `Static`, text, which the
+/// module graph checks is UTF-8 but inside `raw` and where bytes go
+/// (`SemContext.embed_bytes`). The path is a
 /// string literal, so the file is known where the call is written;
 /// the module graph finds it once the module is checked
 /// (`ModuleGraph.checkEmbeds`).
@@ -696,6 +698,8 @@ pub fn embedOf(self: *Checker, node: Sexp, args: []const Sexp, pos: u32) Error!T
     _ = try PatternCheck.synthExpr(self, arg);
     const path = CompatCheck.textLiteralBytes(self.ctx.arena.allocator(), lit) orelse return self.t().invalid_id;
     try self.ctx.recordEmbed(node, arg, path);
+    // Inside `raw`, the checker's boundary, text may hold any bytes.
+    if (self.raw_depth > 0) try self.ctx.recordEmbedBytes(node);
     return self.t().static_id;
 }
 

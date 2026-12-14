@@ -1048,6 +1048,8 @@ pub fn meetsNeeds(self: *Checker, m: Field, owner_sym: SymbolId, args: []const T
 /// records: the file's size is known once the module graph finds it
 /// (`SemContext.recordEmbedRecord`). False after a diagnostic.
 pub fn readsRecords(self: *Checker, method: []const u8, elem: TypeId, pos: u32, bytes: ?Sexp) Error!bool {
+    // Bytes written `$embed(path)` here are the file's bytes, not text.
+    if (bytes) |b| if (isEmbedCall(self, b)) try self.ctx.recordEmbedBytes(b);
     if (self.ctx.types.get(elem) == .type_var) {
         try ExprCheck.require(self, self.ctx.localSym(self.ctx.types.get(elem).type_var), .records, pos, method);
         return true;

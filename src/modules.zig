@@ -1065,9 +1065,10 @@ pub const ModuleGraph = struct {
     /// names it, stays under the program's directory (`import_dir`), as a
     /// `use` does, so a program is the files under that directory and
     /// builds the same wherever it is copied. The file is opened, so it
-    /// can be read, and its size taken, never its bytes, which `rig
-    /// build` reads when it writes the package: checking a program with a
-    /// file of many megabytes reads none of them. Each found file is
+    /// can be read, and its size taken. A file embedded as text is read
+    /// and checked to be UTF-8 (`SemContext.embed_bytes`); a file embedded as
+    /// bytes is read only for the values of its records, else `rig
+    /// build` reads it when it writes the package. Each found file is
     /// recorded with its place in the package (`Facts.embeds`).
     fn checkEmbeds(self: *ModuleGraph, id: ModuleId) Error!void {
         const m = self.get(id);
@@ -1155,6 +1156,21 @@ pub const ModuleGraph = struct {
                     try self.errorAt(id, at, "`{s}` reads whole `{s}`s from \"{f}\": {s} (byte {d}) holds {d}, and {s}", .{ r.method, r.shown, shown, part, bad.at, bad.value, why });
                 }
             };
+            // Where bytes do not go, the file is text, which is UTF-8:
+            // checked here, once, so a program pays nothing for it when
+            // it runs, and `rig build` writes these bytes it read.
+            if (std.mem.findScalar(sema.NodeKey, ctx.embed_bytes.items, site.node) == null) {
+                const bytes = site.bytes orelse std.Io.Dir.cwd().readFileAlloc(self.io, file, a, .limited(max_source_bytes + 1)) catch |err| {
+                    if (err == error.OutOfMemory) return error.OutOfMemory;
+                    try self.errorAt(id, at, "$embed: cannot read \"{f}\" ({s}), relative to {s}", .{ shown, fileError(err), naming });
+                    continue;
+                };
+                site.bytes = bytes;
+                if (badUtf8(bytes)) |bad| {
+                    const why = try bad.say(a, bytes);
+                    try self.errorAt(id, at, "$embed: \"{f}\" is no text: text is UTF-8, and {s}; an `$embed` is bytes as an argument where a `[]U8` goes, or of `extend_from_bytes` (a `List[U8]`)", .{ shown, why });
+                }
+            }
             site.file = file;
             site.place = try a.print("{s}/{s}", .{ sema.embed_dir, rel });
             try ctx.putIn(.modules, .embeds, site.node, site.place);
@@ -1189,6 +1205,74 @@ pub const ModuleGraph = struct {
         };
         return null;
     }
+
+    /// Where `bytes` first stop being UTF-8: the byte a rune starts at,
+    /// and what is wrong with it. Null when they are UTF-8.
+    fn badUtf8(bytes: []const u8) ?BadUtf8 {
+        if (std.unicode.utf8ValidateSlice(bytes)) return null;
+        var i: usize = 0;
+        while (i < bytes.len) {
+            const c = bytes[i];
+            const n: usize = switch (c) {
+                0x00...0x7f => {
+                    i += 1;
+                    continue;
+                },
+                0xc0...0xdf => 2,
+                0xe0...0xef => 3,
+                0xf0...0xf4 => 4,
+                else => return .{ .at = i, .why = .starts_none },
+            };
+            for (1..n) |k| {
+                if (i + k == bytes.len) return .{ .at = i, .why = .ends_inside };
+                if (bytes[i + k] & 0xc0 != 0x80) return .{ .at = i, .why = .{ .cut = i + k } };
+            }
+            const seq = bytes[i..][0..n];
+            var cp: u32 = c & (@as(u8, 0x7f) >> @intCast(n));
+            for (seq[1..]) |b| cp = cp << 6 | (b & 0x3f);
+            const least: u32 = switch (n) {
+                2 => 0x80,
+                3 => 0x800,
+                else => 0x10000,
+            };
+            if (cp < least) return .{ .at = i, .why = .{ .overlong = cp } };
+            if (cp >= 0xd800 and cp <= 0xdfff) return .{ .at = i, .why = .{ .surrogate = cp } };
+            if (cp > 0x10ffff) return .{ .at = i, .why = .too_large };
+            i += n;
+        }
+        return null;
+    }
+
+    const BadUtf8 = struct {
+        at: usize,
+        why: union(enum) {
+            /// A byte no rune starts with: one that continues a rune, or
+            /// past `0xf4`.
+            starts_none,
+            /// The file ends before the rune's last byte.
+            ends_inside,
+            /// The byte, at this index, that does not continue the rune.
+            cut: usize,
+            /// A rune written in more bytes than it takes.
+            overlong: u32,
+            /// U+D800 to U+DFFF, UTF-16's halves, which UTF-8 never holds.
+            surrogate: u32,
+            /// Past U+10FFFF.
+            too_large,
+        },
+
+        fn say(bad: BadUtf8, a: std.mem.Allocator, bytes: []const u8) ![]const u8 {
+            const at = bad.at;
+            return switch (bad.why) {
+                .starts_none => a.print("byte {d} (0x{x:0>2}) starts no rune", .{ at, bytes[at] }),
+                .ends_inside => a.print("the file ends inside the rune that starts at byte {d} (0x{x:0>2})", .{ at, bytes[at] }),
+                .cut => |k| a.print("the rune that starts at byte {d} (0x{x:0>2}) is cut short at byte {d} (0x{x:0>2})", .{ at, bytes[at], k, bytes[k] }),
+                .overlong => |cp| a.print("byte {d} (0x{x:0>2}) starts an overlong rune, U+{X:0>4} in more bytes than it takes", .{ at, bytes[at], cp }),
+                .surrogate => |cp| a.print("byte {d} (0x{x:0>2}) starts a surrogate, U+{X:0>4}, which UTF-8 never holds", .{ at, bytes[at], cp }),
+                .too_large => a.print("byte {d} (0x{x:0>2}) starts a rune past U+10FFFF", .{ at, bytes[at] }),
+            };
+        }
+    };
 
     /// The size of the file at `path`, opened to read.
     fn embedSize(self: *ModuleGraph, path: []const u8) !u64 {

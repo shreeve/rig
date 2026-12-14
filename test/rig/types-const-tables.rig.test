@@ -1,0 +1,294 @@
+# types: module constants that hold plain-data objects, a table's rows,
+# `Item(...)` or `.(...)` where the type is known, each field a value
+# known at compile time; the whole value is a Zig `const`.
+
+test "constant table of objects", ''', whole: true
+  5
+  4 7 2
+  5 4
+  8
+'''
+  obj Item
+    weight: Int
+    value: Int
+
+  ITEMS: [_]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4)]
+  ONE = Item(weight: 5, value: 7)
+
+  fun sum(xs: []Item) -> Int
+    s = 0
+    for x in xs
+      s += x.value
+    s
+
+  fun best(items: []Item, room: Int) -> Int
+    match items
+      [] => 0
+      [item, ..rest] =>
+        skip = best(rest, room)
+        return skip if item.weight > room
+        max(skip, item.value + best(rest, room - item.weight))
+
+  sub main()
+    total = 0
+    for it in ITEMS
+      total += it.value
+    print(total)
+    print(ITEMS[1].value, ONE.value, ITEMS.len)
+    print(sum(?ITEMS[..]), sum(?ITEMS[1..]))
+    print(best(?[ONE, ITEMS[0], ITEMS[1]][..], 7) + 0 * ONE.weight)
+
+test "constant objects of every plain field", ''', whole: true
+  1.5 2.5 .red a :on true
+  0.5 1.0 .blue b :off false
+  b 6
+  13 14
+  0.5 3 true 9 2 1 8
+  2 7
+'''
+  obj Pos
+    x: Float
+    y: Float = 2.5
+
+  enum Tag
+    red
+    blue
+
+  obj Row
+    pos: Pos
+    tag: Tag
+    name: Static
+    mark: Symbol
+    on: Bool = true
+    count: Int? = none
+
+  obj Item
+    weight: Int
+    value: Int
+
+  obj Pair[A, B]
+    a: A
+    b: B
+
+  type It = Item
+
+  # A constant names a later one, and the rows of another table.
+  GRID: [_][_]Item = [[ONE, .(weight: LIMIT, value: LIMIT * 2)], [ONE, ONE]]
+  ONE = Item(weight: 5, value: 7)
+  LIMIT = 3
+  ROWS: [2]Row = [.(pos: .(x: 1.5), tag: .red, name: "a", mark: :on), Row(pos: Pos(x: 0.5, y: 1), tag: Tag.blue, name: "b", mark: :off, on: false, count: 2)]
+  PAIRS = [Pair[Int, Float](a: 1, b: 2.5), Pair[Int, Float](a: 2, b: 0.5)]
+  P: Pair[Int, Bool] = .(a: 3, b: true)
+  AL = It(weight: 9, value: 8)
+  FILL = [3 of Item(weight: 0, value: 2)]
+  PICK = Item(weight: 1, value: 1) if LIMIT > 2 else AL
+  BOTH = [[ONE, ONE], [ONE, ONE]] if LIMIT > 9 else GRID
+  OPT: Item? = ONE
+
+  fun sum(xs: []Item) -> Int
+    s = 0
+    for x in xs
+      s += x.value
+    s
+
+  fun show(it: ?Item) -> Int
+    it.value
+
+  sub main()
+    for r in ROWS
+      print(r.pos.x, r.pos.y, r.tag, r.name, r.mark, r.on)
+    i = 1
+    print(ROWS[i].name, GRID[0][1].value)
+    print(sum(?BOTH[0][..]), sum(?BOTH[1][..]))
+    x = AL
+    print(PAIRS[1].b, P.a, P.b, x.weight, FILL[2].value, PICK.weight, show(?AL))
+    print(ROWS[1].count ?? 0, (OPT ?? AL).value)
+
+test "constant table of another module's objects", "5 16 3 3 1 2", whole: true
+  use geo
+
+  MORE = [geo.ONE, geo.Item(weight: 2, value: 2)]
+  BOTH: [_]geo.Item = [geo.ONE, .(weight: 9, value: 9)]
+  N2 = [geo.NUMS, geo.NUMS]
+  ALL = geo.ITEMS
+  STEP = geo.Period(days: 2)
+
+  fun sum(xs: []geo.Item) -> Int
+    s = 0
+    for x in xs
+      s += x.value
+    s
+
+  sub main()
+    print(sum(?geo.ITEMS[..]), sum(?BOTH[..]), N2[1][2], ALL[1].weight, geo.ITEMS[0].weight + MORE.len - 2, STEP.days)
+
+  file "geo.rig"
+    pub obj Item
+      pub weight: Int
+      pub value: Int
+
+    pub obj Period
+      pub days: Int = 0
+      pub weeks: Int = 0
+
+    pub ITEMS: [_]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4)]
+    pub ONE = Item(weight: 5, value: 7)
+    pub NUMS = [1, 2, 3]
+
+code "constant table is a Zig constant", "pub const ITEMS: [2]Item = [_]Item{ Item{ .weight = 1, .value = 1 }, Item{ .weight = 3, .value = LIMIT } };", whole: true
+  obj Item
+    weight: Int
+    value: Int
+
+  LIMIT = 4
+  ITEMS: [_]Item = [.(weight: 1, value: 1), Item(weight: 3, value: LIMIT)]
+
+  sub main()
+    print(ITEMS[1].value)
+
+fail "constant object that owns, views, or is unique", "25:13: an object in a module constant must be plain data, known at compile time, and field `name` of `U` is a `String`, which owns memory: make the value in a function", "26:12: an object in a module constant must be plain data, known at compile time, and field `xs` of `L` is a `List[Int]`, which owns memory: make the value in a function", "27:10: an object in a module constant must be plain data, known at compile time, and field `s` of `V` is a `?String`, which views memory: make the value in a function", "28:5: an object in a module constant must be plain data, known at compile time, and `R` is unique, never copied: make the value in a function", "29:24: an object in a module constant must be plain data, known at compile time, and field `inner.name` of `Outer` is a `String`, which owns memory: make the value in a function", "30:10: an object in a module constant must be plain data, known at compile time, and field `h` of `H` is a `*Int`, which holds a handle: make the value in a function", "31:20: an object in a module constant must be plain data, known at compile time, and field `v` of `Box[String]` is a `String`, which owns memory: make the value in a function", "32:19: an object in a module constant must be plain data, known at compile time, and field `inner.name` of `Outer` is a `String`, which owns memory: make the value in a function", errors: 8, whole: true
+  # A constant is known at compile time and owns nothing: no object in
+  # it owns memory, views it, holds a handle, or is unique.
+  obj U
+    name: String
+
+  obj L
+    xs: List[Int]
+
+  obj V
+    s: ?String
+
+  obj R unique
+    n: Int
+
+  obj Outer
+    n: Int
+    inner: U
+
+  obj H
+    h: *Int
+
+  obj Box[T]
+    v: T
+
+  A = U(name: "a")
+  B = [L(xs: List[Int]())]
+  C = V(s: "x")
+  D = R(n: 1)
+  E = Outer(n: 1, inner: U(name: "b"))
+  F = H(h: *3)
+  I = Box[String](v: "s")
+  J = [Outer(inner: .(name: "q"), n: 2)]
+
+  sub main()
+    print(1)
+
+fail "constant object made as the program runs", "11:7: a module-level constant needs a value known at compile time: a literal, `.variant`, a constant, or operators, ternaries, arrays, and plain objects over them (`Item(weight: 1)`), or a vector of them (`Simd[T, n](array)`, `Simd[T, n].splat(x)`)", "12:7: a module-level constant needs a value known at compile time", "13:7: a module-level constant needs a value known at compile time", errors: 3, whole: true
+  obj Item
+    weight: Int
+    value: Int
+
+  fun heavy() -> Int
+    9
+
+  ONE = Item(weight: 1, value: 1)
+  # A field given by a call, a spread of a constant, and an element of a
+  # constant array, which is read as the program runs.
+  TWO = Item(weight: heavy(), value: 1)
+  SUM = Item(..ONE, value: 2)
+  ROW = [ONE, [ONE][0]][1]
+
+  sub main()
+    print(ONE.value)
+
+fail "constant table never changes", "12:3: cannot assign to constant `ITEMS`", "13:3: cannot assign to constant `ONE`", "14:9: cannot change constant `ONE`", "15:8: cannot change constant `ITEMS`", errors: 4, whole: true
+  obj Item
+    weight: Int
+    value: Int
+
+  ITEMS: [_]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4)]
+  ONE = Item(weight: 5, value: 7)
+
+  sub bump(it: !Item)
+    it.value += 1
+
+  sub main()
+    ITEMS[0].value = 3
+    ONE.value = 2
+    bump(!ONE)
+    v = !ITEMS[..]
+    print(v.len)
+
+fail "constant holding an optional of an object that names its none", "12:18: a module constant cannot hold a `NodeId?`: `NodeId` names its none, which Zig does not write at compile time; make the value in a function", "14:20: a module constant cannot hold a `NodeId?`", "15:19: a module constant cannot hold a `NodeId?`", "16:20: a module constant cannot hold a `NodeId?`", "17:9: a module constant cannot hold a `NodeId?`", errors: 5, whole: true
+  obj NodeId
+    id: U32
+    none id == 0
+
+  obj Link
+    to: NodeId?
+    n: Int
+
+  # The object itself is plain data; its optional is laid out as the
+  # program runs, but for a plain `none` (NONE, which is no error).
+  FIRST = NodeId(id: 1)
+  MAYBE: NodeId? = NodeId(id: 3)
+  NONE: NodeId? = none
+  WRAPPED: NodeId? = FIRST
+  PICKED: NodeId? = FIRST if true else NONE
+  OPTS: [_]NodeId? = [FIRST, none, .(id: 4)]
+  LINKS = [Link(to: FIRST, n: 1), Link(to: none, n: 2)]
+
+  sub main()
+    print(FIRST.id)
+
+fail "constant holding a none-naming optional in a generic or another module's object", "13:5: a module constant cannot hold a `NodeId?`", "14:5: a module constant cannot hold a `NodeId?`", "15:5: a module constant cannot hold a `geo.NodeId?`", "16:5: a module constant cannot hold a `geo.NodeId?`", "17:5: a module constant cannot hold a `geo.NodeId?`", "18:5: a module constant cannot hold a `geo.NodeId?`", errors: 6, whole: true
+  use geo
+
+  obj NodeId
+    id: U32
+    none id == 0
+
+  obj Box[T]
+    v: T
+
+  obj Mine
+    l: geo.Link
+
+  B = Box[NodeId?](v: none)
+  C = Box[NodeId?](v: NodeId(id: 2))
+  L = geo.Link(to: none, n: 1)
+  M = geo.Link(to: geo.NodeId(id: 3), n: 1)
+  O = geo.Opt[geo.NodeId](v: none)
+  N = Mine(l: .(to: none, n: 1))
+
+  sub main()
+    print(L.n)
+
+  file "geo.rig"
+    pub obj NodeId
+      pub id: U32
+      none id == 0
+
+    pub obj Link
+      pub to: NodeId?
+      pub n: Int
+
+    pub obj Opt[T]
+      pub v: T?
+
+fail "constant object of another module that owns", "3:19: an object in a module constant must be plain data, known at compile time, and field `name` of `geo.Pal` is a `String`, which owns memory: make the value in a function", "4:30: an object in a module constant must be plain data, known at compile time, and field `a` of `geo.Pair[String, Int]` is a `String`, which owns memory: make the value in a function", errors: 2, whole: true
+  use geo
+
+  P = geo.Pal(name: "x")
+  Q = geo.Pair[String, Int](a: "s", b: 1)
+
+  sub main()
+    print(1)
+
+  file "geo.rig"
+    pub obj Pal
+      pub name: String
+
+    pub obj Pair[A, B]
+      pub a: A
+      pub b: B

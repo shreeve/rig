@@ -1424,11 +1424,27 @@ pub fn requireAccess(self: *Checker, place_in: Checker.Place, access: Checker.Ac
 
 /// Every slot of a table on the path of place `e`, which a write
 /// reaches: reached to write (`Facts.table_writes`), where any
-/// other slot is reached read-only.
+/// other slot is reached read-only. And every field on the path that
+/// holds a String or a List, however its object is reached
+/// (`Facts.field_writes`): the proof pass reads which such fields are
+/// written, and how.
 pub fn recordTableWrites(self: *Checker, e: Sexp) Error!void {
     var p = CompatCheck.stripSigil(e);
     while (p.isKind(.member) or p.isKind(.index)) : (p = ir.get(p, .object)) {
-        if (!p.isKind(.index)) continue;
+        if (!p.isKind(.index)) {
+            if (!self.ctx.ends_fields) continue;
+            const fty = self.ctx.typeOf(p) orelse {
+                try self.ctx.record(.field_writes, p, {});
+                continue;
+            };
+            const held = switch (self.ctx.types.get(fty)) {
+                .string => true,
+                .parameterized_nominal => |pn| pn.sym == self.ctx.builtins.list,
+                else => false,
+            };
+            if (held) try self.ctx.record(.field_writes, p, {});
+            continue;
+        }
         const ty = self.ctx.typeOf(ir.get(p, .object)) orelse continue;
         if (sema.tableElem(self.ctx, sema.unwrapReadAccess(self.ctx, ty)) != null) try self.ctx.record(.table_writes, p, {});
     }

@@ -5609,8 +5609,8 @@ inline fn continues(c: u8) bool {
 
 fn rawTextPanic(byte: usize) noreturn {
     @branchHint(.cold);
-    var buf: [128]u8 = undefined;
-    @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)", .{byte}) catch "slice of text inside a rune: the text holds bytes that are not UTF-8 (made in `raw`)");
+    var buf: [192]u8 = undefined;
+    @panic(std.fmt.bufPrint(&buf, "slice of text at byte {d}, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`, read by std I/O, or embedded)", .{byte}) catch "slice of text inside a rune: the text holds bytes that are not UTF-8 (made in `raw`, read by std I/O, or embedded)");
 }
 
 fn runePanic(items: []const u8, b: [2]usize) noreturn {

@@ -259,8 +259,9 @@ no `use`: `s.trim()`, `s.contains(x)`, `for part in s.split(",")`,
 `s.index_of(x)`, `s.replace(old, new)`, and a List has
 `parts.join(", ")`, `!xs.sort()`, `!xs.sort_by(key)`, `!xs.sort_with(less)`, and `!xs.reverse()`;
 `$size(T)`, `$align(T)`, and
-`$name(T)` describe a type, and `$embed("data.bin")` is a file's bytes,
-read when the program is compiled. A literal takes its place's type: a
+`$name(T)` describe a type, and `$embed("notes.txt")` is a file's text,
+read when the program is compiled and checked to be UTF-8 (its bytes,
+unchecked, where a `[]U8` goes or in `extend_from_bytes`). A literal takes its place's type: a
 string literal where a `String` goes is one, allocated as `String("…")`
 is (`name: String = "ada"`, `User(name: "bob")`, `<o ?? ""`), and a bare
 `s = "a"` is a `Static`, fixed where it is first bound.
