@@ -3,7 +3,7 @@
 What changed in Rig, newest release first. An entry "Unreleased",
 when there is one, lists what `main` carries beyond the last tag; each
 release's notes, its summary, are in [docs/releases/](docs/releases/),
-0.7.0's in [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md). The
+0.7.1's in [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md). The
 "Breaking" and "Upgrading" sections go with the migration guide,
 [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md), whose last section,
 "From 0.4 to 0.5", takes a 0.4 program to 0.5.0 with
@@ -16,7 +16,10 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## Unreleased
+## v0.7.1 (2026-12-14)
+
+The [release notes](docs/releases/v0.7.1.md) summarize it and say what to
+look for when upgrading.
 
 ### Breaking
 
