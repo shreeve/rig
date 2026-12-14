@@ -479,7 +479,7 @@ pub const Checker = struct {
     /// stands where a value is needed.
     panic_places: std.AutoHashMapUnmanaged(parser.NodeId, PanicPlace) = .empty,
     /// The types inference found for arguments (`argType`).
-    arg_types: std.AutoHashMapUnmanaged(parser.NodeId, TypeId) = .empty,
+    arg_types: std.AutoHashMapUnmanaged(parser.NodeId, ArgFound) = .empty,
     /// The arguments `arg_types` holds, in the order it took them while a
     /// statement may be rewritten: those a check that found a rewrite
     /// typed are typed again (`checkUnderMark`).
@@ -494,9 +494,6 @@ pub const Checker = struct {
     expected: std.AutoHashMapUnmanaged(parser.NodeId, TypeId) = .empty,
     value_tails: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
     view_of: std.AutoHashMapUnmanaged(parser.NodeId, ?Sexp) = .empty,
-    /// Whether a view of each branch (`?(a if c else b)`, or a path from
-    /// one) may stand (`viewsBranch`), decided once.
-    branch_views: std.AutoHashMapUnmanaged(parser.NodeId, bool) = .empty,
     /// A loop element or `as` binding that copies from a place: the
     /// place, named when the binding is written (`checkBindingWritable`).
     copied_from: std.AutoHashMapUnmanaged(SymbolId, CopySource) = .empty,
@@ -607,6 +604,13 @@ pub const Checker = struct {
     /// the check below it and puts back after: one value, saved and put
     /// back whole or by field (docs/internals/INTERNALS.md, "Typecheck's
     /// context").
+    /// What a quiet check of an argument finds (`CallCheck.argFound`):
+    /// its type, and, where it gives one of its parts
+    /// (`sema.yieldsThroughParts`), whether a leaf of it
+    /// (`sema.yieldedLeaves`) is text and whether one is bytes. An
+    /// `$embed` is neither: it goes beside either.
+    pub const ArgFound = struct { ty: TypeId, text: bool = false, bytes: bool = false };
+
     pub const Expect = struct {
         /// The position of a name that is the object of a field read or a
         /// spread's operand being checked: a group's name there reads its
@@ -736,6 +740,10 @@ pub const Checker = struct {
         /// read of, a side of a comparison, a match's subject. A slice
         /// there is viewed as `?xs[a..b]` would be (`CallCheck.usedSlice`).
         view_used: Sexp = .nil,
+        /// The argument being checked, when text passes there as its bytes:
+        /// a `[]U8` argument of a call that keeps no view of it
+        /// (`StdFormCheck.bytesArg`).
+        bytes_arg: Sexp = .nil,
         /// The template whose context takes its value (`synthTemplate`): an
         /// unannotated binding's, or one where a `String` or `?String` goes.
         template_ok: Sexp = .nil,
@@ -837,7 +845,6 @@ pub const Checker = struct {
         self.value_tails.deinit(a);
         self.chain_views.deinit(a);
         self.view_of.deinit(a);
-        self.branch_views.deinit(a);
         self.copied_from.deinit(a);
         self.read_subjects.deinit(a);
         self.loop_pairs.deinit(a);

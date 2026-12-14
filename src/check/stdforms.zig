@@ -807,7 +807,7 @@ pub fn synthTemplate(self: *Checker, tpl: Sexp) Error!TypeId {
         try self.ctx.recordType(tpl, self.t().invalid_id);
         return self.t().invalid_id;
     }
-    try self.errAt(tpl, "a template stands where text is written (`print`, `warn`, `panic`, `String(...)`, `!t.append(...)`) or where a `String` or `?String` goes; bind it to a name first", .{});
+    try self.errAt(tpl, "a template stands where text is written (`print`, `warn`, `panic`, `String(...)`, `!t.append(...)`) or where a `String`, a `?String`, or the `[]U8` argument of a call that keeps no view of it goes; bind it to a name first", .{});
     try self.ctx.recordType(tpl, self.t().invalid_id);
     return self.t().invalid_id;
 }
@@ -2505,14 +2505,17 @@ pub fn checkArg(self: *Checker, arg: Sexp, f: FunctionType, i: usize, views: boo
     const saved_callable = self.expect.viewed_callable;
     const saved_kept = self.expect.callable_kept;
     const saved_view = self.expect.view_arg;
+    const saved_bytes = self.expect.bytes_arg;
     defer {
         self.expect.view_arg = saved_view;
+        self.expect.bytes_arg = saved_bytes;
         self.expect.viewed_temp = saved;
         self.expect.viewed_callable = saved_callable;
         self.expect.callable_kept = saved_kept;
     }
     self.expect.viewed_temp = if (views) arg else .nil;
     self.expect.view_arg = arg;
+    self.expect.bytes_arg = .nil;
     self.expect.slot.value = arg;
     self.expect.slot.declared = if (i < self.expect.slot.params.len) self.expect.slot.params[i] else f.params[i];
     // A closure literal lives for the call, so the call's result may
@@ -2527,7 +2530,9 @@ pub fn checkArg(self: *Checker, arg: Sexp, f: FunctionType, i: usize, views: boo
 /// The type argument `arg` is checked as for a parameter `param`: a
 /// `?String` where a `[]U8` goes and the argument is text, which is
 /// read as its bytes, the same bytes at run time (0.7 item 17); else
-/// `param`. Arguments only, to a call that keeps no view past its end
+/// `param`. A branching argument is what its leaves are, at any depth:
+/// text where one is a template, which goes only as text, else bytes
+/// where one is bytes, else text where one is text. Arguments only, to a call that keeps no view past its end
 /// (`callRetains`): it reads the bytes, and nothing it gives back views
 /// them.
 fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!TypeId {
@@ -2536,22 +2541,18 @@ fn bytesArg(self: *Checker, arg: Sexp, f: FunctionType, param: TypeId) Error!Typ
         else => return param,
     };
     if (!CompatCheck.isU8(self.ctx, elem) or arg.isKind(.array) or callRetains(self, f, null)) return param;
-    // Each value the argument may be: itself, or the branches of one,
-    // `a if c else b`.
+    self.expect.bytes_arg = arg;
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
-    try sema.valueLeaves(self.ctx.allocator, arg, &leaves);
-    // A template is text wherever it goes, and has no type of its own.
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, arg, &leaves);
     const template = for (leaves.items) |leaf| {
         if (leaf.isKind(.template)) break true;
     } else false;
-    const text = template or blk: {
-        const ty = sema.unwrapViews(self.ctx, try CallCheck.argType(self, arg));
-        const t = self.ctx.types.get(ty);
-        break :blk t == .string_view or t == .static or CompatCheck.stringOrBoxed(self.ctx, ty) == self.t().string_id;
-    };
-    // An `$embed(path)` passed here is the file's bytes, not text.
-    if (text) for (leaves.items) |leaf| if (ViewCheck.isEmbedCall(self, leaf)) try self.ctx.recordEmbedBytes(leaf);
+    const found = try CallCheck.argFound(self, arg);
+    const text = template or (!found.bytes and (found.text or ViewCheck.isText(self, found.ty)));
+    // An `$embed(path)` passed here is the file's bytes, not text, beside
+    // text or beside bytes (`ViewCheck.embeddedBytes`).
+    for (leaves.items) |leaf| if (ViewCheck.isEmbedCall(self, leaf)) try self.ctx.recordEmbedBytes(leaf);
     return if (text) self.t().string_view_id else param;
 }
 
@@ -2816,7 +2817,7 @@ pub fn typeParamCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, tv
     if (self.ctx.diagnostics.items.len != mark or self.ctx.quiet != 0) return returns;
     try self.ctx.record(.type_param_calls, call, {});
     for (self.ctx.generic_methods.items) |c| if (c.pos == self.startOf(call) and c.module_id == 0) return returns;
-    try self.ctx.generic_methods.append(self.ctx.allocator, .{
+    try self.ctx.add(.generic_methods, .{
         .param = param,
         .method = method,
         .self_mode = mode,

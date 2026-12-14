@@ -2711,6 +2711,7 @@ total 3
 ```stderr exit=134
 slow: 2.5 s
 main.rig:4:3: panic: lost ["a\tb"]
+  main.rig:4:3 in main
 ```
 
 ## List
@@ -3261,7 +3262,8 @@ sub main()
 a copy of them, or the error `TextError.utf8` when they are not UTF-8,
 the one way bytes become text (a String takes no byte alone, `push(b)`).
 A `?String`, a `Static`, a String, or a template passes where a `[]U8`
-argument goes, to a call that keeps no view of it, and is not copied.
+argument goes, to a call that keeps no view of it in its result or
+through a write view it is passed, and is not copied.
 
 ```rig
 fun high(b: []U8) -> Int

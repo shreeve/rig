@@ -204,23 +204,22 @@ pub fn viewedLeaves(self: *Checker, leaves: []const Sexp, sigil: u8) Error![]con
 /// place holds would view a copy of that leaf's value, a write view
 /// included (Core §3, planned). Each branch is viewed instead, which
 /// the error writes out in `whole` (the operand, or the slice it is
-/// the object of). Decided once per branch (`branch_views`), so a view
-/// that asks again, as a slice's object does, reports nothing new;
-/// a verdict reached quietly is not kept. False after reporting.
+/// the object of). Decided once per branch (`SemContext.branch_views`),
+/// so a view that asks again, as a slice's object does, reports nothing
+/// new; a verdict a check that is taken back reached goes with its error.
+/// False after reporting.
 pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.ViewKind) Error!bool {
     const viewed = viewedBranch(operand);
     if (viewed == .nil) return true;
     // A handle that changes by a marked call is viewed, not what holds
     // it: the branch is only read.
     if (kind == .write and StmtCheck.viewsPath(self, StmtCheck.placeOf(self, operand))) return true;
-    if (self.branch_views.get(CompatCheck.nodeId(viewed))) |ok| return ok;
+    if (self.ctx.branch_views.get(CompatCheck.nodeId(viewed))) |ok| return ok;
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
     try sema.valueLeaves(self.ctx.allocator, viewed, &leaves);
     const place = try heldLeaf(self, leaves.items);
-    // A verdict reached while diagnostics are dropped is not kept: the
-    // check that keeps them decides again, and reports.
-    if (self.ctx.quiet == 0) try self.branch_views.put(self.ctx.allocator, CompatCheck.nodeId(viewed), place == .nil);
+    try self.ctx.putIn(.check, .branch_views, CompatCheck.nodeId(viewed), place == .nil);
     if (place == .nil) return true;
     const a = self.ctx.arena.allocator();
     const sigil: u8 = if (kind == .write) '!' else '?';
@@ -1406,13 +1405,9 @@ pub fn instantiate(self: *Checker, gref: SymbolRef, args: []const TypeId, pos: u
     if (self.ctx.owns(gref)) if (try resolve.builtinElementError(self.ctx, gref.sym, args)) |msg| try self.err(pos, "{s}", .{msg});
     const ty = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = gref, .args = try self.ctx.dupeIds(args) } });
     if (!sema.containsTypeVar(self.ctx, ty)) {
-        const gop = try self.ctx.instantiation_sites.getOrPut(self.ctx.allocator, ty);
-        if (!gop.found_existing) {
-            gop.value_ptr.* = pos;
-            // An instance first made here, in an expression, is checked
-            // as a written one is (`resolve`'s `instance_stacking`).
-            try sema.checkInstanceStacked(self.ctx, ty, pos);
-        }
+        // An instance first made here, in an expression, is checked as a
+        // written one is (`resolve`'s `instance_stacking`).
+        if (try self.ctx.addInstance(ty, pos)) try sema.checkInstanceStacked(self.ctx, ty, pos);
     } else {
         // Made in a generic body at its type parameters: each instance of
         // the body makes this one, which meets its bounds by the body's
@@ -1905,7 +1900,51 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
         const shown = try plainText(self, e);
         return self.errAt(e, "type mismatch: expected `{s}`, got `{s}`; a number is a duration only as an argument of a call that names its function: write `time.duration({s})`", .{ try self.tyName(expected), try self.tyName(actual), shown });
     }
+    if (((isText(self, actual) and listsBytes(self, expected)) or (listsBytes(self, actual) and isText(self, expected))) and try bytesArgBranch(self, e)) {
+        const found = try CallCheck.argFound(self, self.expect.bytes_arg);
+        const is, const other = if (isText(self, actual)) .{ "text", "bytes" } else .{ "bytes", "text" };
+        if (found.text and found.bytes) return self.errAt(e, "type mismatch: `{s}` is {s}, and another branch of the argument is {s}; the branches of an argument are all text or all bytes, so choose between two calls, one with the text and one with the bytes", .{ CallCheck.sourceText(self, e), is, other });
+    }
     try mismatch(self, e, expected, actual);
+}
+
+/// Whether `ty` is text to read: a `String`, a `?String`, or a `Static`.
+pub fn isText(self: *Checker, ty: TypeId) bool {
+    const t = sema.unwrapViews(self.ctx, ty);
+    return t == self.t().string_view_id or t == self.t().static_id or CompatCheck.stringOrBoxed(self.ctx, t) == self.t().string_id;
+}
+
+/// Whether `ty` is bytes to read, and no text: a slice, an array, or a
+/// List of `U8`.
+pub fn listsBytes(self: *Checker, ty: TypeId) bool {
+    const t = sema.unwrapViews(self.ctx, ty);
+    return CompatCheck.isU8(self.ctx, switch (self.ctx.types.get(t)) {
+        .slice => |sl| sl.elem,
+        .array => |a| a.elem,
+        else => sema.listElem(self.ctx, t) orelse return false,
+    });
+}
+
+/// Whether `e` is a branch (a leaf of `sema.yieldedLeaves`) of the
+/// `[]U8` argument being checked, where text passes too
+/// (`Expect.bytes_arg`).
+fn bytesArgBranch(self: *Checker, e: Sexp) Error!bool {
+    const arg = self.expect.bytes_arg;
+    if (!sema.yieldsPart(arg)) return false;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, arg, &leaves);
+    return for (leaves.items) |leaf| {
+        if (CompatCheck.sameExpr(leaf, e)) break true;
+    } else false;
+}
+
+/// Whether `e` is an `$embed(path)` in a branch of an argument whose
+/// other branches are bytes: the file's bytes, which live as long as
+/// the program, so they are the `[]U8` expected there.
+pub fn embeddedBytes(self: *Checker, e: Sexp, expected: TypeId) Error!bool {
+    if (!isEmbedCall(self, e) or self.ctx.types.get(expected) != .slice or !listsBytes(self, expected)) return false;
+    return bytesArgBranch(self, e);
 }
 
 /// The set an error of set `from` widens to where a read view of it

@@ -510,10 +510,14 @@ and `$embed(path)` of a file that is not UTF-8, as text
 of a copy of them, or the error `TextError.utf8` when they are not
 UTF-8. Text passes where bytes go: any expression that gives a
 `?String`, a `Static`, or a String to read (a place, a slice, a call's
-result, `a if c else b`, `a ?? b`), and a template
+result, `?a if c else ?b`, `a ?? b`), and a template
 ([Templates](#templates)), is the `[]U8` argument of a call that keeps
-no view of it (its result and its write views hold none). It is not
-copied: the call reads the text's own bytes. Lengths and indexes count bytes, and
+no view of it in its result or through a write view it is passed. It is
+not copied: the call reads the text's own bytes. A method may keep the
+bytes in its self, as `!xs.push(?t.trim())` of a `List[[]U8]` does:
+text passes there too, and stays read-only while the List is used, so a
+temporary, which its statement drops, is rejected ([§7](#temporaries)). The branches of
+one argument are all text or all bytes. Lengths and indexes count bytes, and
 `s[i]` reads one, a `U8`. A slice of text ends on rune boundaries:
 `s[a..b]` panics, in every build mode, when `a` or `b` falls inside a
 rune ("slice of text at byte N, inside a rune"). Inside `raw`, the
@@ -542,6 +546,13 @@ block:
 
 The check costs what the block wrote, not what the text holds, so a
 `raw` block that adds a byte may run once for each byte of a long text.
+That is so of text it writes where it is, and of a String it takes from
+a local or a field of one and gives back by name: `u = <t` (or
+`<t ?? String()`), then `return <u`, `t = <u`, or `u` as the block's
+value. A String it gets or
+gives any other way, from a call (`u = add(<t, b)`, `return add(<t, b)`)
+or a branch (`u = <t if c else String()`), is read whole as it leaves,
+and so is one whose text an assignment replaced by a new one.
 A function called from inside `raw` is checked at the exits of its own
 `raw` block: one that adds only `C3`, for the next call to finish the
 rune, panics.
@@ -551,11 +562,12 @@ It does not see, and the contract holds there all the same:
 - an element, `!xs[i].push(b)`, or a field reached through an index, a
   handle, or a view held in a local;
 - a write through a name of its own, `w = !t`, through a write view the
-  block gives to a call or a closure, or of a closure's capture by a
-  `raw` block inside the closure;
+  block gives to a call or a closure (`put(!t)`, `swap(!t, s)`), or of a
+  closure's capture by a `raw` block inside the closure;
 - text of a `!T` parameter the block also names alone, `print(out)`
   (`print(out[..])` does not);
-- what the block adds after a call it makes shortens the text;
+- what the block adds after a call it makes, or a write view it gives,
+  shortens the text;
 - an object or a List the block assigns, moves, or fills whole
   (`p = Part(t: <t)`, `!xs.push(<t)`), or a place it moves or drops;
 - text whose type is a type parameter there, `@v = <x` of a `T`;
@@ -718,7 +730,9 @@ Where a template stands decides what it becomes:
   keeps no view of it: a temporary of its statement
   ([§7](#temporaries)), built in 256 bytes of the caller's stack and
   then on the heap, and freed when the statement ends, so a view of it
-  cannot outlive the statement;
+  cannot outlive the statement. A template in a branch of such an
+  argument (`` "x" if c else `{n}` ``) passes only as fixed text, below; one
+  with any other slot is rejected there: bind its String to a name;
 - where a `String` is expected (a binding, a field, an array's element
   or one pushed into a List, a return, an owning parameter): a new String, one allocation of its
   length.
@@ -6990,9 +7004,10 @@ and rejects one that is not, naming the byte where it stops being
 UTF-8, `$embed: "table.bin" is no text: text is UTF-8, and byte 0
 (0xff) starts no rune`, unless the call is written where bytes go: as
 the argument of a `[]U8` parameter (of a call that keeps no view of
-it), or a branch of one (`$embed("a") if c else $embed("b")`), or of `extend_from_bytes`, which makes records of the bytes and
-checks the values of their `Bool`s and enums ([List](#list)), or
-inside `raw`, where text may hold any bytes. `rig check` reads no other
+it) or a branch of one at any depth, beside text or bytes
+(`$embed("a") if c else ?xs`), as the argument of `extend_from_bytes`, which makes records of
+the bytes and checks the values of their `Bool`s and enums
+([List](#list)), or inside `raw`, where text may hold any bytes. `rig check` reads no other
 file it embeds, and the program checks nothing
 when it runs. A file that cannot be read, a directory, and a
 file of 2 GiB or more are rejected where the call is written. A build
@@ -15637,7 +15652,8 @@ of several lines is written as it is after it. The program ends where it
 stands: no drop, `defer`, `errdefer`, or leak check runs. A runtime
 panic (an index out of range, an overflow) is the same event: it writes
 out the buffered output and writes `panic: ` and its message, with no
-location (and a stack trace in a debug build), and ends with status 134.
+location, and ends with status 134. In a debug build either is followed
+by its trace ("A panic's trace", below).
 In a test, a panic ends the run after `FAIL  name: panicked` and the
 count so far. Inside `task.isolate(f)`, a panic writes the same report
 and stops at that boundary instead, and the program goes on
@@ -15669,6 +15685,8 @@ sub main()
 
 ```stderr exit=134
 main.rig:2:28: panic: odd: 3
+  main.rig:2:28 in half
+  main.rig:9:9 in main
 ```
 
 ```rig reject
@@ -15679,6 +15697,69 @@ sub main()
 
 ```error
 `panic` ends the program and gives no value, so it stands as a statement or as a branch's value
+```
+
+### A panic's trace
+
+In a debug build (`rig run`, `rig test`, `rig build` without
+`--release`), a panic's report is followed by its trace: a line
+`  file.rig:L:C in NAME` for each frame the panic stands in, innermost
+first, the function named as in a failure's trace
+([§13](#a-failures-trace)). The first is where the panic stands: the
+`panic`, or for a runtime panic the call or statement whose check
+failed. Each after it is the call of the function before it, out to
+`main`, the function a task runs, or the test. A function the compiler
+made part of its caller (a small one, or one marked `inline`) shows as
+called all the same. A frame of std's code shows under std's file,
+`std/text.rig`; the runtime's frames, and Zig's, are left out. A status
+outside 0..255 that `fun main() -> Int` gives panics at `main` itself,
+where the function starts. A panic in a task shows the task's frames,
+out to the function it runs, and on through its waiter's when the task
+ran on the waiter's stack; the report `panic: a task this one waited for
+panicked`, which may follow, has no trace of its own. A line `  ...`
+stands for frames that could not be named. When panics stop at isolates
+on several threads at once ([§18](#isolating-a-panic)), each report is
+followed by its own trace before the next begins.
+
+The trace is read from the stack and the program's debug information, so
+only a debug build has one. A release build (`--release`) and a stripped
+one (`--strip`) write the report alone: to see where such a panic
+stands, build the program without those flags and run it again. On macOS
+the debug information stays in the object file the build left in Rig's
+cache, and the executable names it: with that file gone, a panic's trace
+is the one line `  (no trace: the program's debug information is gone)`,
+and building again brings it back. A build in several units (`--units`)
+writes those files where the last one did, so an executable kept from an
+earlier build shows, for a panic's trace or a failure's, the one line
+`  (no trace: the program was built again, which replaced its debug information)`.
+`RIG_ZIG_TRACE=1` adds the stack of
+the emitted Zig after the trace, for work on Rig itself.
+
+```rig
+fun at(xs: ?List[Int], i: Int) -> Int
+  xs[i]
+
+fun total(xs: ?List[Int], n: Int) -> Int
+  sum = 0
+  for i in 0..n
+    sum += at(xs, i)
+  sum
+
+sub main()
+  xs = List[Int]([1, 2, 3])
+  print(total(?xs, 3))
+  print(total(?xs, 4))
+```
+
+```output
+6
+```
+
+```stderr exit=134
+panic: index out of bounds
+  main.rig:2:3 in at
+  main.rig:7:12 in total
+  main.rig:13:9 in main
 ```
 
 ---

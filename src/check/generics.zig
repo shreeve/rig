@@ -411,8 +411,8 @@ pub fn checkInstanceSizes(ctx: *SemContext, params: []const SymbolRef, args: []c
         const ty = try sema.substituteType(ctx, g.ty, subst);
         if (sema.containsTypeVar(ctx, ty) or sema.containsPoison(ctx, ty)) continue;
         const bytes = (try sema.arrayOversized(ctx, ty)) orelse continue;
-        try ctx.oversized.put(ctx.allocator, ty, {});
-        if (of == .type) try ctx.oversized.put(ctx.allocator, of.type, {});
+        try ctx.putIn(.check, .oversized, ty, {});
+        if (of == .type) try ctx.putIn(.check, .oversized, of.type, {});
         try ctx.err(at, "`{s}` makes `{s}`, which takes {d} bytes; a value takes at most {d} (8 MiB), since it may live on the stack. Keep larger data in a `List`", .{ try sema.rootName(ctx, of), try sema.formatType(ctx, ty), bytes, sema.max_value_bytes });
         try ctx.noteIn(e.module(ctx, g.module_id), g.pos, "the array is made here", .{});
         return;
