@@ -139,6 +139,104 @@ test "round before 1970", '''
   print(datetime.Timestamp.from_unix_s(-1800).round(hours: 1)!, datetime.Timestamp.from_unix_s(-1860).floor(hours: 1)!)
   print(datetime.Timestamp.from_unix_s(-43_200).round(hours: 24)!, datetime.Timestamp.from_unix_s(-3600).floor(hours: 24)!)
 
+test "an increment a local gives is checked as the program runs", '''
+  datetime.Error.invalid 1
+  datetime.Error.invalid 1
+  1970-01-01T00:00:00Z
+  1970-01-01T00:00:00Z
+'''
+  # A call checked more than once, beside one that is rewritten (`trim`),
+  # in a generic call's argument, or in a fallback, takes a local's
+  # increment as one checked once does.
+  fun same[T](v: T) -> T
+    v
+
+  k = 7
+  ts = datetime.Timestamp.from_unix_s(0)
+  ts.round(minutes: k) catch |e| print(e, "a".len)
+  ts.round(minutes: k) catch |e| print(e, "a".trim().len)
+  print(same(ts.round(minutes: k) catch ts))
+  print(ts.floor(minutes: k) catch (ts.round(minutes: k) catch ts))
+
+test "a module constant is an increment wherever its call is checked", '''
+  08:00:00 08:00:00 08:00:00 08:00:00 1
+  08:00:00 08:00:00 08:00:00 08:00:00 1
+  08:00:00 08:00:00
+  2026-01-31T08:00:00 2026-01-31T08:00:00 1
+  15m 15m 1
+  1970-01-01T08:00:00Z 1970-01-01T08:00:00Z 1
+'''
+  # This module's constant and an imported one's, alone and in arithmetic,
+  # in a statement checked once, in one checked again beside a rewritten
+  # call (`trim`), and in a generic call's argument. A `Time` takes no
+  # other name.
+  use lib
+
+  STEP = 15
+
+  fun same[T](v: T) -> T
+    v
+
+  sub main()!
+    t = datetime.Time.new(8, 7, 3)
+    print(t.round(minutes: STEP), t.floor(minutes: lib.STEP), t.round(minutes: STEP * 2), t.round(minutes: lib.STEP + STEP), "a".len)
+    print(t.round(minutes: STEP), t.floor(minutes: lib.STEP), t.round(minutes: STEP * 2), t.round(minutes: lib.STEP + STEP), "a".trim().len)
+    print(same(t.round(minutes: STEP)), same(t.round(minutes: lib.STEP)))
+    dt = datetime.Date.new(2026, 1, 31).at(t)
+    print(dt.round(minutes: STEP)!, dt.round(minutes: lib.STEP)!, "a".trim().len)
+    d = time.duration(minutes: 8)
+    print(d.round(minutes: STEP)!, d.round(minutes: lib.STEP)!, "a".trim().len)
+    ts = datetime.Timestamp.from_unix_s(29_223)
+    print(ts.round(minutes: STEP)!, ts.round(minutes: lib.STEP)!, "a".trim().len)
+
+  file "lib.rig"
+    pub STEP = 15
+
+fail "a module constant an increment refuses", "`BAD` is not", "`lib.BAD` is not", "`BAD` is not", "`lib.BAD` is not", "`BAD` is not", "`lib.BAD` is not", "`BAD` is not", "`lib.BAD` is not", "`BAD` does not", "`lib.BAD` does not", "`BAD` does not", "`lib.BAD` does not", "`NONE` is not", "`lib.NONE` is not", "`NONE` is not", "`lib.NONE` is not", errors: 16
+  # A statement checked once and one checked again refuse the same constants.
+  use lib
+
+  BAD = 7
+  NONE = 0
+
+  sub main()!
+    t = datetime.Time.new(8, 7, 3)
+    dt = datetime.Date.new(2026, 1, 31).at(t)
+    d = time.duration(minutes: 8)
+    ts = datetime.Timestamp.from_unix_s(0)
+    print(t.round(minutes: BAD), "a".len)
+    print(t.round(minutes: lib.BAD), "a".len)
+    print(t.round(minutes: BAD), "a".trim().len)
+    print(t.round(minutes: lib.BAD), "a".trim().len)
+    print(dt.round(minutes: BAD)!, "a".len)
+    print(dt.round(minutes: lib.BAD)!, "a".len)
+    print(dt.round(minutes: BAD)!, "a".trim().len)
+    print(dt.round(minutes: lib.BAD)!, "a".trim().len)
+    print(ts.round(minutes: BAD)!, "a".len)
+    print(ts.round(minutes: lib.BAD)!, "a".len)
+    print(ts.round(minutes: BAD)!, "a".trim().len)
+    print(ts.round(minutes: lib.BAD)!, "a".trim().len)
+    print(d.round(minutes: NONE)!, "a".len)
+    print(d.round(minutes: lib.NONE)!, "a".len)
+    print(d.round(minutes: NONE)!, "a".trim().len)
+    print(d.round(minutes: lib.NONE)!, "a".trim().len)
+
+  file "lib.rig"
+    pub BAD = 7
+    pub NONE = 0
+
+fail "a local's name is no increment of a time", "`k` is not one: a step known only as the program runs", "`k` is not one: a step known only as the program runs", "`STEP` is not one: a step known only as the program runs", errors: 3
+  # Nor is a local that hides a module constant.
+  STEP = 15
+
+  sub main()
+    t = datetime.Time.new(8, 7, 3)
+    k = 15
+    print(t.round(minutes: k))
+    print(t.round(minutes: k), "a".trim().len)
+    new STEP = k
+    print(t.round(minutes: STEP))
+
 test "round and floor fail", '''
   datetime.Error.range
   datetime.Error.range

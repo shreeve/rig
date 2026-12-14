@@ -4753,6 +4753,32 @@ fail "text as the fallback of bytes", "`\"lit\"` is text, and another branch of 
     print(count(s if count(part(s, 0) ?? "in") == 1 else s))
     print(`{count(part(s, 0) ?? "slot")}`)
 
+fail "bytes as the fallback of text", "`?xs` is bytes, and another branch of the argument is text", "`?xs` is bytes, and another branch of the argument is text", "`?xs` is bytes, and another branch of the argument is text", "`?xs` is bytes, and another branch of the argument is text", "`s` is bytes, and another branch of the argument is text", errors: 5
+  # The text left of `??` or `catch` is what the argument gives, so the
+  # bytes after it are the one mistake.
+  error Bad
+    no
+
+  fun count(b: []U8) -> Int
+    b.len
+
+  fun text(s: ?String, k: Int) -> (?String)? from s
+    return none if k == 0
+    s
+
+  fun tried(s: ?String, k: Int) -> (?String)!Bad from s
+    return Bad.no if k == 0
+    s
+
+  sub main()
+    xs: List[U8] = List()
+    t = String("a")
+    s: []U8 = ?xs
+    print(count(text(?t, t.len) ?? ?xs))
+    print(count(tried(?t, t.len) catch ?xs))
+    print(count((text(?t, 0) ?? ?xs) if t.len == 1 else (text(?t, 1) ?? ?xs)))
+    print(count(text(?t, 0) ?? (text(?t, 1) ?? s)))
+
 test "text a method keeps in its self as bytes", "3 2 1"
   obj Log
     items: List[[]U8]

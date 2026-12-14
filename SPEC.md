@@ -16530,7 +16530,13 @@ arithmetic (`d.add(ms: 5)!`, which fails past the range; there are no
 operators), its rounding, and its text ([std.time](docs/STD.md#stdtime)).
 `round` and `floor` take exactly one unit's keyword and an increment,
 not a duration's several, checked where they are called:
-`d.round(minutes: 15)!`; neither is taken as a value.
+`d.round(minutes: 15)!`; neither is taken as a value. A constant
+increment is integers, module-level constants, this module's or an
+imported one's, and arithmetic on them, and one the method does not take
+is a compile error. One that names a local, whatever it is bound to, is
+known only as the program runs, and fails with `invalid`; a `Time`, whose
+`round` and `floor` cannot fail, takes a constant one only. The same goes
+for the types of [std.datetime](docs/STD.md#stddatetime).
 
 ```rig
 use std.time

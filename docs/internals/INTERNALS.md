@@ -1943,7 +1943,9 @@ reported once and does not report again among them (`kept_reported`,
 check taken back reports its errors again. The types `argType` finds
 (`Checker.arg_types`) are not on it, since a quiet check keeps them so
 that nested calls are typed once; `checkUnderMark` forgets those of a
-statement it rewrites. `rollback` gives
+statement it rewrites. Nor are the types of the fallbacks inside the
+`??` or `catch` being checked (`Checker.fallbacks`), kept so that nested
+fallbacks are, until the outermost form is checked. `rollback` gives
 every column what it held at the mark, drops the diagnostics reported
 and the decisions asked since, and closes the mark; `commit` closes it
 and keeps them. Marks nest, and with none open the trail is empty and
