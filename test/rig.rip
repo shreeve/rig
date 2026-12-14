@@ -834,9 +834,18 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # returned; mete's own lines, "mete: timeout", "mete: signal 6", come back
 # as `mete`), and `memory`, a cap (`8G`) past which the kernel kills a runaway
 # task on Linux; a unit task with none asked gets 4G (p99.9 is 0.8 GB).
+#
+# `seconds` limits the command, not its wait for a worker: mete gets it as
+# the task's own limit (`-t`, the last one counts), and `mete run`, which
+# waits in line too, gets `queueSeconds` more. A busy pool made a 0.2 s case
+# "time out" after 10 s in which it never started. (Inside a mete task,
+# `mete run` runs the command itself, with no limit and no wait.)
+queueSeconds = 3600
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) ->
   flags = []
+  viaMete = pooled and via[0] is 'mete' and not process.env.METE_WORKER?
   if via[0] is 'mete'
+    flags.push('-t', "#{Math.ceil(seconds)}s")
     flags.push('--expect', String(mete.expect)) if mete.expect?
     flags.push('-m', mete.memory) if mete.memory?
     flags.push('-m', '4G') unless mete.memory? or via.includes('-m')
@@ -851,18 +860,19 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) 
   script = if codeFile then '"$@" 2>"$0"; c=$?; echo $c >"$0.code"; exit $c' else 'exec "$@" 2>"$0"'
   cmd = [...via, 'sh', '-c', script, errFile, ...cmd] if errFile
   start = performance.now()
-  r = Bun.spawnSync({ cmd, cwd, env: { ...baseEnv, ...env }, stdout: 'pipe', stderr: 'pipe', timeout: seconds * 1000 })
+  r = Bun.spawnSync({ cmd, cwd, env: { ...baseEnv, ...env }, stdout: 'pipe', stderr: 'pipe', timeout: (seconds + (if viaMete then queueSeconds else 0)) * 1000 })
   ended = null
-  unless r.exitCode?
+  late = viaMete and /^mete: timeout$/m.test(r.stderr.toString())
+  if late or not r.exitCode?
     took = ((performance.now() - start) / 1000).toFixed(1)
-    ended = if r.exitedDueToTimeout then "timed out after #{seconds}s" else signalEnd(r.signalCode, took)
+    ended = if r.exitedDueToTimeout and viaMete then "no worker of mete's pool ran it to its end in #{seconds + queueSeconds}s" else if late or r.exitedDueToTimeout then "timed out after #{seconds}s" else signalEnd(r.signalCode, took)
   err = r.stderr.toString()
   if errFile
     err = readFileSync(errFile, "utf8") if existsSync(errFile)
     rmSync(errFile, { force: true })
-  code = r.exitCode
+  code = if late then null else r.exitCode
   if codeFile
-    code = Number(readFileSync(codeFile, 'utf8').trim()) if existsSync(codeFile)
+    code = Number(readFileSync(codeFile, 'utf8').trim()) if existsSync(codeFile) and not late
     rmSync(codeFile, { force: true })
   mete = if errFile then r.stderr.toString().split('\n').filter((l) -> /^mete: (?!waiting)/.test(l)).map((l) -> l + '\n').join('') else ''
   mete += 'mete: out of memory (killed at the -m cap)\n' if code is 137 and mete is '' and via.includes('-m')
