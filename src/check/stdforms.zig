@@ -4937,10 +4937,13 @@ pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
     // the set of them that holds every other, else any error.
     var sets: std.ArrayList(TypeId) = .empty;
     for (arms) |arm| if (self.ctx.types.get(arm.gives) == .fallible) try sets.append(self.ctx.arena.allocator(), self.ctx.types.get(arm.gives).fallible.set);
-    // An arm that never returns, by a `panic` or a call of a function
-    // declared `-> Never`, gives no value to join.
+    // An arm whose last line never returns, a `panic` or a call of a
+    // function declared `-> Never`, gives a value only where it returns
+    // early, so it decides the join only when every arm ends so.
     const first = for (arms) |arm| {
         if (!arm.never) break arm.gives;
+    } else for (arms) |arm| {
+        if (!sema.returnsNothing(self.ctx, arm.gives)) break arm.gives;
     } else arms[0].gives;
     const value = if (self.ctx.types.get(first) == .fallible) self.ctx.types.get(first).fallible.ok else first;
     const returns = if (sets.items.len == 0) value else try self.ctx.intern(.{ .fallible = .{ .ok = value, .set = for (sets.items) |held| {
