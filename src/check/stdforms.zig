@@ -852,6 +852,8 @@ pub fn templateFolds(self: *Checker, tpl: Sexp) bool {
         if (v.isKind(.show) or v.isKind(.spec) or !CallCheck.isComptimeKnown(self, v)) return false;
         const ty = ExprCheck.canonical(self, self.ctx.typeOf(v) orelse return false);
         if (!(sema.isInteger(self.ctx, ty) or ty == self.t().bool_id or ty == self.t().static_id)) return false;
+        // An embedded file's bytes are known only as the program runs.
+        if (ty == self.t().static_id and sema.embedLeaf(self.ctx, v) != null) return false;
     }
     return true;
 }
@@ -2353,10 +2355,9 @@ pub fn durationFold(self: *Checker, returns: TypeId, datetime: bool) ?sema.FoldI
         else => return null,
     };
     if (fl.set == self.t().any_error_id) {
-        // Named as the line below names a root's own set: by "" in the
-        // module that is the root (`rig test std.datetime`).
-        const module = if (datetime) "std.datetime" else "std.time";
-        return .{ .module = if (self.ctx.is_root and std.mem.eql(u8, self.ctx.name, module)) "" else module, .set = "Error" };
+        // A module of the standard library is named as one even as the
+        // root (`SemContext.nameModule`).
+        return .{ .module = if (datetime) "std.datetime" else "std.time", .set = "Error" };
     }
     if (sema.isSetParam(self.ctx, fl.set)) return null;
     var leaves: std.ArrayList(sema.SetKey) = .empty;
@@ -2369,7 +2370,7 @@ pub fn durationFold(self: *Checker, returns: TypeId, datetime: bool) ?sema.FoldI
             range = range or std.mem.eql(u8, m.name, "range");
             invalid = invalid or std.mem.eql(u8, m.name, "invalid");
         }
-        if (range and invalid) return .{ .module = if (key.ctx.is_root) "" else key.ctx.name, .set = key.ctx.symbols.items[key.sym].name };
+        if (range and invalid) return .{ .module = key.ctx.nameModule(), .set = key.ctx.symbols.items[key.sym].name };
     }
     return null;
 }

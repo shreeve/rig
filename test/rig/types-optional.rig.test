@@ -543,6 +543,56 @@ bomb "optional named none made with its none", "a `Node` never holds `id` 0, whi
   n = Node(id: U32(os.args().len - 1))
   print(n.id)
 
+test "optional named none as a module constant", '''
+  true true true true
+  true false 4
+'''
+  # A constant `none` of an optional held in its object's bytes is built
+  # as Zig compiles, as an optional of it, one of an object holding it,
+  # and a field's default that reads it.
+  obj Node
+    id: U32
+    none id == 0
+
+  enum Kind
+    empty
+    full
+
+  obj Tagged
+    kind: Kind
+    none kind == .empty
+
+  obj Wrap
+    n: Node
+    k: Int
+
+  obj Holder
+    n: Node? = NONE
+    m: Int
+
+  NONE: Node? = none
+  NONE2: (Node?)? = none
+  NT: Tagged? = none
+  NW: Wrap? = none
+  INNER: (Node?)? = NONE
+  PICKED: Node? = none if FLAG else NONE
+  FLAG = true
+
+  sub main()
+    print(NONE == none, NONE2 == none, NT == none, NW == none)
+    h = Holder(m: 1)
+    print(h.n == none and PICKED == none, INNER == none, (NONE ?? Node(id: 4)).id)
+
+code "optional named none as a module constant", "pub const NONE: rig.Opt(Node) = rig.pack(rig.Opt(Node), null);"
+  obj Node
+    id: U32
+    none id == 0
+
+  NONE: Node? = none
+
+  sub main()
+    print(NONE == none)
+
 fail "optional named none misuse", "7:5: cannot assign to `n.id`: `id` names the none of `Node` (`none id == ...`), so only its constructor sets it; make a new `Node`", "8:16: a `Node` never holds `id` 0, which is what a `Node?` holds for `none`; write `none` where no `Node` is meant", "9:20: a `Tagged` never holds `kind` .empty", errors: 3
   obj Node
     id: U32

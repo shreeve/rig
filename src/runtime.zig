@@ -4203,7 +4203,11 @@ pub const embeds_aligned = builtin.zig_backend == .stage2_llvm and (builtin.obje
 /// weak definition marks the executable as binding weak symbols, which
 /// dyld then resolves at every launch, about 9 million instructions for
 /// Trig's 238 embeds (10% of a small project's run); each unit of a split
-/// build, a debug build, holds its own copy.
+/// build, a debug build, holds its own copy. Its section there,
+/// `__TEXT,__rig_embed`, holds only embeds: in `__TEXT,__const` the
+/// assembler would reach a constant of the compiler's that follows an
+/// embed from the embed's symbol, by an offset past the 8 MB an arm64
+/// relocation's addend holds ("addend too big for relocation").
 pub fn Embed(comptime Owner: type, comptime size: usize, comptime path: []const u8) type {
     @setEvalBranchQuota(100_000);
     const macho = builtin.object_format == .macho;
@@ -4212,7 +4216,7 @@ pub fn Embed(comptime Owner: type, comptime size: usize, comptime path: []const 
     const text = comptime blk: {
         var quoted: []const u8 = "";
         for (path) |c| quoted = quoted ++ (if (c == '"' or c == '\\') "\\" ++ [1]u8{c} else [1]u8{c});
-        break :blk (if (macho) ".pushsection __TEXT,__const\n" else ".pushsection .rodata." ++ name ++ ",\"aG\",@progbits," ++ name ++ ",comdat\n") ++
+        break :blk (if (macho) ".pushsection __TEXT,__rig_embed\n" else ".pushsection .rodata." ++ name ++ ",\"aG\",@progbits," ++ name ++ ",comdat\n") ++
             ".balign 16\n" ++
             (if (macho) "" else ".hidden " ++ symbol ++ "\n.weak " ++ symbol ++ "\n") ++
             symbol ++ ":\n" ++
@@ -10173,12 +10177,23 @@ fn joined(comptime bytes: usize, comptime parts: []const ?[]const u8) []const u8
 /// The bytes `writeValue` writes for `v` at the top level, when they are
 /// known at compile time.
 fn constantText(comptime T: type, comptime v: T) ?[]const u8 {
-    if (comptime isStringView(T)) return v;
+    if (comptime isStringView(T)) return if (textKnown(v)) v else null;
     return switch (@typeInfo(T)) {
         .int, .comptime_int => std.fmt.comptimePrint("{d}", .{v}),
         .bool => if (v) "true" else "false",
         else => null,
     };
+}
+
+/// Whether what the text `v` holds is known at compile time, as a
+/// literal's is. An embedded file's is not: Zig knows where the assembler
+/// places it (`Embed`), so a constant, a field's default, or a constructor's
+/// field that names it is a compile-time value, but a byte of it is read
+/// as the program runs. Zig says which by the type of a tuple of one:
+/// its field is `comptime` only for a value it knows.
+fn textKnown(comptime v: []const u8) bool {
+    if (v.len == 0) return true;
+    return @typeInfo(@TypeOf(.{v[0]})).@"struct".field_attrs[0].@"comptime";
 }
 
 /// The one place a failed write to stdout lands. A closed pipe (`prog |
