@@ -3896,7 +3896,7 @@ const Lowerer = struct {
                         shapes = &.{.view};
                         stored = &.{true};
                     },
-                    .swap, .read, .write, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => all_read = true,
+                    .swap, .read, .write, .push_bytes, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => all_read = true,
                 } else all_read = true;
                 // `get`, `pop`, `shift`, `remove_at`, and `swap_remove_at` hand back an
                 // element of a List: a value it held, which carries the
@@ -4873,11 +4873,11 @@ const Lowerer = struct {
             return .{ am.field.self_mode, .{ .ctx = am.ctx, .params = ft.function.params[1..], .full = ft.function, .builtin = false, .decl_pos = am.field.decl_pos } };
         }
         if (self.ctx.elemCallOf(callee)) |ec| {
-            // `copy_from`, `fill`, `swap`, and a byte `write` change the elements
+            // `copy_from`, `fill`, `swap`, `write`, and `push[T, e]` change the elements
             // of their self; every other such method reads it as a value,
             // `sum` and `prefetch` reading its elements.
             return .{ switch (ec.op) {
-                .copy_from, .fill, .swap, .write => .write,
+                .copy_from, .fill, .swap, .write, .push_bytes => .write,
                 .read, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => .read,
             }, null };
         }

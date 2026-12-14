@@ -4082,8 +4082,9 @@ a😀 5 a😀 3
 é héllo false
 ```
 
-docs/design/wtf8.md is the design, from Trig's needs, and
-`test/rig/std-wtf8.rig.test` holds the spec's cases.
+A Wtf8 cannot hold a lead and the trail after it apart; a program that
+must needs its own form. docs/design/wtf8.md is the design, and says
+when not to use it; `test/rig/std-wtf8.rig.test` holds the spec's cases.
 
 ## std.unicode
 

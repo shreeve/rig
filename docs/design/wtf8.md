@@ -9,7 +9,8 @@ type, `wtf8.Wtf8`, as Rust holds it in `OsString` and its `Wtf8`.
 
 [SPEC, Strings](../../SPEC.md#strings) states the rule, and
 [STD, std.wtf8](../STD.md#stdwtf8) lists the API. This page is why it is
-so, and how Trig, a TypeScript checker and the first user, uses it.
+so, and when another form serves better
+([When not to use it](#when-not-to-use-it)).
 
 ## WTF-8
 
@@ -91,29 +92,20 @@ follow std's rules: `to_` converts, `as_` views, `append` grows, a count
 names its unit (`unit_count`), and a code point is an `Int`, as a rune
 is (`utf8.Decoded`, `s.runes()`).
 
-## How Trig uses it
+## When not to use it
 
-1. **Build.** The scanner cooks a string, template, regular expression,
-   or JSX entity into a Wtf8: runs of source with `append_text`, each
-   escape with `append_code_point`, so `\uD800` goes in as its three
-   bytes and `😀` as one rune.
-2. **Join.** Literal types concatenated are `append`ed, which merges
-   the halves; `combine_surrogate_pairs` and its search for `ED` go.
-3. **Decode.** The printer, template inference, and JavaScript's
-   `toUpperCase` walk `code_points()` or `code_point_at(i)`, which give
-   a lone surrogate as its value.
-4. **Keys.** A cooked value is interned and looked up as a View;
-   `==` and `hash` read its bytes.
-5. **Output.** A lone surrogate is printed escaped, `\uXXXX`, by the
-   printer, which sees it as a code point from 0xD800 to 0xDFFF.
-
-An uncooked token value stays a slice of the source, `wtf8.view(s)` of
-it, so the scanner copies only what an escape changes.
+A Wtf8 always joins a lead surrogate and the trail after it into the
+rune they encode: WTF-8 has no other way to write the two. A program
+that must tell the halves from the rune needs a form of its own. tsc is
+one: it keeps the halves apart in the value of `"\uD83D\` + newline +
+`\uDE00"` and of the const template `${"\uD83D"}${"\uDE00"}`, where a
+Wtf8 would hold `😀`. So Trig, a TypeScript checker that gives what tsc
+gives, does not use this type: it marks each lone surrogate inside a
+String that stays valid UTF-8.
 
 ## Not WTF-8: bytes
 
-Trig's other `raw` blocks are byte work on valid text, and leave `raw`
-by APIs that say so:
+Byte work on valid text needs neither `raw` nor a Wtf8:
 
 - A search for line terminators, `find_any["\n\r\xe2"]` (the lead byte
   of U+2028 and U+2029), is `text.find_any["\n\r\u{2028}\u{2029}"]`:
@@ -122,7 +114,7 @@ by APIs that say so:
 - A prefix test at an offset, `text[pos..pos + p.len] == p`, is
   `text.starts_with(p, at: pos)`, which compares bytes and needs no
   rune boundary at `pos + p.len`.
-- Binary records (Trig's prebuilt AST, `$embed` sections) are a
+- Binary records (a prebuilt table, `$embed` sections) are a
   `List[U8]`, grown with `resize` and written with `write[T, e]` and
   read with `read[T, e]` in byte order; `!xs.push[T, e](v)` appends one
   number's bytes, with no `resize`.
