@@ -941,6 +941,9 @@ const Lowerer = struct {
             .pass, .rarely => {},
             .@"if" => try self.ifInto(s, .read, null),
             .match => try self.matchInto(s, .read, null),
+            // The loop of a `for` over a chain, with what it holds while
+            // it runs.
+            .block => try self.blockStmts(s),
             .@"while" => try self.whileStmt(s, null),
             .@"for" => try self.forStmt(s, null),
             .@"return" => {
@@ -1513,7 +1516,9 @@ const Lowerer = struct {
         const viewed_place: ?Sexp = if (value.isKind(.read)) ir.Read.operand(value) else if (is_place and bare == .read) value else null;
         if (viewed_place) |lp| if (self.rootVar(lp)) |r| {
             const rv = self.f.vars.items[r];
-            if (rv.kind != .write_view and !rv.alias) carry_from = r;
+            // A slice is a view itself, written `?` or not: a binding of
+            // it carries the loan it makes on what is sliced.
+            if (rv.kind != .write_view and !rv.alias and !isSlice(lp)) carry_from = r;
             of_owner = rv.kind == .owning and !rv.alias;
         };
         const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value);
@@ -1678,7 +1683,7 @@ const Lowerer = struct {
         };
         const held_view = hv.kind == .read_view or hv.kind == .write_view;
         if (!held_view) switch (self.ctx.types.get(xv.ty)) {
-            .read_view, .write_view, .string_view => if (views_string or (self.ctx.types.get(xv.ty) != .string_view and (stored == null or stored.? != xv.ty))) {
+            .read_view, .write_view, .string_view, .slice => if (views_string or (self.ctx.types.get(xv.ty) != .string_view and (stored == null or stored.? != xv.ty))) {
                 const mode: core.Mode = if (self.ctx.types.get(xv.ty) == .write_view) .write else .read;
                 const loan = try self.newLoan(self.rootPlace(h.v), mode, false, h.pos);
                 try self.emit(.{ .pos = h.pos, .what = .view, .reads = try self.one(h.v), .def = x, .loan = loan, .access = .{ .root = h.v, .kind = if (mode == .read) .read else .write } });
@@ -1806,6 +1811,10 @@ const Lowerer = struct {
         return self.isPlaceSyntax(ir.get(e, .object));
     }
 
+    fn isSlice(e: Sexp) bool {
+        return e.isKind(.index) and ir.Index.index(e).isKind(.@"..");
+    }
+
     fn irrefutable(self: *Lowerer, pattern: Sexp) bool {
         if (pattern != .src) return false;
         if (std.mem.eql(u8, leafText(pattern, self.src), "_")) return true;
@@ -1835,6 +1844,13 @@ const Lowerer = struct {
                 // are bound as it binds them.
                 .alt_pattern => for (ir.AltPattern.alts(pattern)) |alt| {
                     if (alt == .src and self.bindsName(alt)) return abstain("an alternative that binds the whole value");
+                    if (alt.isKind(.slice_pattern)) {
+                        for (ir.SlicePattern.elems(alt)) |el| {
+                            const b = rig.sliceBinding(el);
+                            if (b == .src and self.bindsName(b)) return self.bindPattern(alt, h);
+                        }
+                        continue;
+                    }
                     if (!alt.isKind(.variant_pattern)) continue;
                     const binds = self.ctx.payloadBindings(alt) orelse continue;
                     const binding = for (binds) |b| {
@@ -1848,6 +1864,12 @@ const Lowerer = struct {
                 // pattern binds a payload, a view of it under `match e`,
                 // the value itself under `match <e`.
                 .set_pattern => try self.bindHeld(ir.SetPattern.name(pattern), h, null),
+                // `[a, ..r]`: `a` is an element, bound as a payload stored
+                // there is, and `r` a slice of the rest, a view.
+                .slice_pattern => for (ir.SlicePattern.elems(pattern)) |el| {
+                    const rest = el.isKind(.rest_pattern);
+                    try self.bindHeld(rig.sliceBinding(el), h, if (rest) null else self.elementOf(sema.unwrapViews(self.ctx, h.ty)));
+                },
                 .enum_lit, .symbol, .member, .range_pattern, .neg => {},
                 else => return abstain("an unusual pattern"),
             },
@@ -2086,7 +2108,7 @@ const Lowerer = struct {
                     if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
                     break :blk try self.eval(source, .take, null);
                 } else if (try self.place(source)) |p| blk: {
-                    if ((try self.kinds.of(p.ty)).kind.copies()) break :blk try self.copy(p, p.ty, pos);
+                    if ((try self.kinds.of(p.ty)).kind.copies()) break :blk try self.placeValue(p, .read, null, source);
                     // A bare place is read where it stands (Core s1, planned).
                     if (!self.planned) return abstain("a `for` over a bare place (Core s1, planned)");
                     break :blk try self.viewPlace(p, .read, source, p.ty);
@@ -2981,7 +3003,9 @@ const Lowerer = struct {
                         if (ti.kind.copies() and !elems) return try self.copy(through, t_ty, pos);
                         return try self.viewPlace(through, .read, e, t_ty);
                     },
-                    .view => return abstain("a bare write view passed as a view"),
+                    // Passed bare where a read view goes, it gives one of
+                    // what it sees (Core §4: a write view may be read).
+                    .view => return try self.viewPlace(through, .read, e, t_ty),
                     .take, .ret => {
                         // A `!{A}` handed on bare is never copied, its
                         // value having no size of its own: it gives its
@@ -4078,7 +4102,13 @@ const Lowerer = struct {
             const arg_how: How = if (all_read) .read else if (shape == .view) .view else .take;
             // Where a write view goes, a bare one would be copied (SPEC §7).
             const wants_view = is_ctor and arg.isKind(.kwarg) and self.fieldIsWriteView(e, leafText(ir.Kwarg.name(arg), self.src));
-            var v = try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
+            const named: ?Place = if (arg_how == .view) try self.plainPlace(val) else null;
+            var v = if (named) |p|
+                // A bare place where a view goes is viewed there, plain
+                // data too, as `?x` is (Core s4).
+                try self.viewPlace(p, .read, val, p.ty)
+            else
+                try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
             const before = v;
             if ((arg_how == .take and (!is_ctor or cell_store)) or all_read) v = try self.readThrough(v, self.posOf(val));
             // Core §6: "Whatever else an earlier argument or operand hands
@@ -4235,6 +4265,14 @@ const Lowerer = struct {
             if (n > 0) try self.emit(.{ .pos = pos, .what = .assign, .reads = others[0..n], .weak = root, .paths = swapped.items });
         }
         return result;
+    }
+
+    /// The place `e` names, where its value is plain data; null for any
+    /// other expression.
+    fn plainPlace(self: *Lowerer, e: Sexp) Error!?Place {
+        if (!self.isPlaceSyntax(e)) return null;
+        if ((try self.kinds.of(try self.typeOf(e))).kind != .plain) return null;
+        return self.place(e);
     }
 
     /// The var holding the view a `print` or `String` argument hands
