@@ -1,6 +1,7 @@
 # A panic's trace, where a test case cannot see it: a panic in a test
 # under `rig test` shows the test's frames, named `test "name"`; a panic
-# in a module names the module's file from the package root;
+# in a module names the module's file from the package root, and one in
+# std code std's file;
 # RIG_ZIG_TRACE=1 adds Zig's trace of the emitted Zig after the Rig one;
 # a release build and a stripped one show the report alone; a program
 # built as several units shows the same trace; panics on several threads
@@ -62,6 +63,32 @@ for flag in --release --strip; do
     ./mod-bare >/dev/null 2>err.txt; expect_rc $? 134 "the panic of a $flag build"
     expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds' "what a $flag build writes for a panic"
 done
+
+# A panic in std code names std's file, then the program's calls; the
+# report names the `panic(...)` in every build. Its line is read from
+# std, whose lines move.
+cat >std.rig <<'EOF2'
+use std.os
+use std.text
+
+fun head(s: ?String, n: Int) -> String
+  String(text.first_chars(s, n))
+
+sub main()
+  print(head("abc", 2 - os.args().len * 3))
+EOF2
+at=$(grep -nF 'panic("text.first_chars: the count is negative")' "$ROOT/std/text.rig" | cut -d: -f1)
+[[ $at =~ ^[0-9]+$ ]] || fail "no one line of std/text.rig holds first_chars's panic: '$at'"
+report="std/text.rig:$at:5: panic: text.first_chars: the count is negative"
+rig build -o std std.rig >build.txt 2>&1 || fail "build std.rig: $(cat build.txt)"
+./std >/dev/null 2>err.txt; expect_rc $? 134 "the panic in std code"
+expect_eq "$(grep -v 'killed by signal' err.txt)" "$report
+  std/text.rig:$at:5 in first_chars
+  std.rig:5:10 in head
+  std.rig:8:9 in main" "the trace of a panic in std code"
+rig build --release -o std-bare std.rig >build.txt 2>&1 || fail "build --release std.rig: $(cat build.txt)"
+./std-bare >/dev/null 2>err.txt; expect_rc $? 134 "the panic in std code, release"
+expect_eq "$(grep -v 'killed by signal' err.txt)" "$report" "what a release build writes for a panic in std code"
 
 # Built as several units, each an object with debug information of its
 # own: the same frames, those of calls Zig inlined among them, and none

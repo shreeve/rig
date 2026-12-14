@@ -123,16 +123,6 @@ bomb "a panic in a task names its frames out to the task's function", "panic: in
     t = work(5)&
     print(>t)
 
-bomb "a panic in std code names std's file, then the program's calls", "panic: text.first_chars: the count is negative", file: "std.rig", stderr: "std/text.rig:139:5: panic: text.first_chars: the count is negative\n  std/text.rig:139:5 in first_chars\n  std.rig:5:10 in head\n  std.rig:8:9 in main", release: true
-  use std.os
-  use std.text
-
-  fun head(s: ?String, n: Int) -> String
-    String(text.first_chars(s, n))
-
-  sub main()
-    print(head("abc", 2 - os.args().len * 3))
-
 bomb "a panic in a task on its own fiber names its frames out to the task's function", "panic: index out of bounds\n  fiber.rig:4:3 in at\n  fiber.rig:10:10 in work\n", file: "fiber.rig"
   use std.time
 
