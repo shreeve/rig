@@ -195,6 +195,14 @@ sub main()
   print(¿p.s, ¿p.x)
   t = String(¿p.s, "-", ¿p.x)
   print(¿t, `{¿t}`)
+=== a slice printed, and a change beside it ! 7: cannot change `s` while a read view of it is still in use
+fun w(s: !String) -> Int
+  !s.clear()
+  1
+
+sub main()
+  s = String("abc")
+  print(¿s[1..], w(!s))
 === beside a task that reads
 fun two(a: ?List[Int], b: ?List[Int]) -> Int
   a.len + b.len
