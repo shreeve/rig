@@ -2275,7 +2275,7 @@ fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
             defer held.deinit(ctx.allocator);
             try sema.heldTypeVars(ctx, c.elem, &held, ctx.allocator);
             for (held.items) |param| {
-                try ctx.generic_requirements.append(ctx.allocator, .{ .param = param, .req = .no_cleanup, .pos = ctx.startOf(c.node), .op = "keeps in an array a value" });
+                try ctx.add(.generic_requirements, .{ .param = param, .req = .no_cleanup, .pos = ctx.startOf(c.node), .op = "keeps in an array a value" });
             }
         },
         .builtin => |c| if (try builtinElementError(ctx, c.sym, c.args)) |msg| try ctx.err(c.pos, "{s}", .{msg}),
@@ -3095,7 +3095,7 @@ pub const TypeResolver = struct {
             for (self.ctx.generic_requirements.items) |r| {
                 if (r.param == param and r.req == .error_set) return ty;
             }
-            try self.ctx.generic_requirements.append(self.ctx.allocator, .{ .param = param, .req = .error_set, .pos = self.ctx.startOf(node), .op = "`!`" });
+            try self.ctx.add(.generic_requirements, .{ .param = param, .req = .error_set, .pos = self.ctx.startOf(node), .op = "`!`" });
             return ty;
         }
         if (!sema.isErrorSet(self.ctx, ty)) {
@@ -3143,7 +3143,7 @@ pub const TypeResolver = struct {
             }
             // Each instance must give `T` a type that is not an error.
             if (self.ctx.types.get(inner) == .type_var) {
-                try self.ctx.generic_requirements.append(self.ctx.allocator, .{ .param = self.ctx.localSym(self.ctx.types.get(inner).type_var), .req = .not_error, .pos = self.ctx.startOf(node), .op = "`!`" });
+                try self.ctx.add(.generic_requirements, .{ .param = self.ctx.localSym(self.ctx.types.get(inner).type_var), .req = .not_error, .pos = self.ctx.startOf(node), .op = "`!`" });
             }
             const set = try self.resolveFailSet(ir.ErrorUnion.set(node));
             if (set == self.ctx.types.invalid_id) return set;
@@ -4846,7 +4846,7 @@ pub const TypeResolver = struct {
                     try self.ctx.errAt(node, "compile-time argument {d} of `{s}` is `{s}`, {s} `{s}`; `{s}` takes {s} `{s}`", .{ use.arg.index + 1, use.arg.owner, sema.symbolAt(self.ctx, sym).name, an(got), got, sema.symbolAt(self.ctx, use.arg.param).name, an(want), want });
                     return t.invalid_id;
                 }
-                if (use == .array_len) try self.ctx.generic_requirements.append(self.ctx.allocator, .{ .param = self.ctx.localSym(sym), .req = .array_len, .pos = self.ctx.startOf(node), .op = "an array length" });
+                if (use == .array_len) try self.ctx.add(.generic_requirements, .{ .param = self.ctx.localSym(sym), .req = .array_len, .pos = self.ctx.startOf(node), .op = "an array length" });
             },
             else => {},
         }
@@ -5354,8 +5354,7 @@ pub const TypeResolver = struct {
         if (gref == self.ctx.builtins.frozen and inst.args.len == 1) try sema.requireFrozen(self.ctx, inst.args[0], pos);
         if (!sema.containsTypeVar(self.ctx, ty)) {
             if (sym.decl_pos != sema.builtin_decl_pos) try self.checkWhenResolved(.{ .instance_stacking = .{ .pos = pos, .ty = ty } });
-            const gop = try self.ctx.instantiation_sites.getOrPut(self.ctx.allocator, ty);
-            if (!gop.found_existing) gop.value_ptr.* = pos;
+            _ = try self.ctx.addInstance(ty, pos);
         } else {
             // Spelled inside a generic declaration: each instantiation of
             // that generic instantiates this too, and meets its bounds by
@@ -5420,7 +5419,7 @@ pub fn simdInstance(ctx: *SemContext, args: []const TypeId, pos: u32) Error!Type
             try ctx.err(pos, "a lane count is a power of two from 2 to 64; got {d}", .{v.int});
             return t.invalid_id;
         },
-        .ct_param => |param| try ctx.generic_requirements.append(ctx.allocator, .{ .param = ctx.localSym(param), .req = .lane_count, .pos = pos, .op = "a lane count" }),
+        .ct_param => |param| try ctx.add(.generic_requirements, .{ .param = ctx.localSym(param), .req = .lane_count, .pos = pos, .op = "a lane count" }),
         else => return t.invalid_id,
     }
     return ctx.intern(.{ .simd = .{ .elem = elem, .len = len } });
@@ -5438,7 +5437,7 @@ pub fn slotInstance(ctx: *SemContext, args: []const TypeId, pos: u32) Error!Type
             try ctx.err(pos, "a `Slot` names one of `n` slots; `n` is at least 1 and at most {d}; got {d}", .{ sema.max_slot_count, v.int });
             return ctx.types.invalid_id;
         },
-        .ct_param => |param| try ctx.generic_requirements.append(ctx.allocator, .{ .param = ctx.localSym(param), .req = .slot_count, .pos = pos, .op = "a slot count" }),
+        .ct_param => |param| try ctx.add(.generic_requirements, .{ .param = ctx.localSym(param), .req = .slot_count, .pos = pos, .op = "a slot count" }),
         else => return ctx.types.invalid_id,
     }
     return ctx.intern(.{ .slot = args[0] });

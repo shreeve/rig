@@ -69,9 +69,9 @@ fi
 
 # On arm64 macOS a program built to be preempted is linked with its
 # program section folded into `__text` (`linkSealed`), whose functions
-# get the stabs of functions, so Zig's own traces place them with no
-# `.dSYM`: a panic in the program's code shows its source line, and no
-# build runs `dsymutil`.
+# get the stabs of functions, so traces place them with no `.dSYM`: a
+# panic in the program's code shows its Rig place, and with
+# RIG_ZIG_TRACE=1 Zig's line, and no build runs `dsymutil`.
 if [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] && command -v dsymutil >/dev/null; then
     cat > boom.rig <<'RIG'
 
@@ -89,8 +89,9 @@ sub main()
   print(>t)
 RIG
     "$RIG" build -o boom boom.rig >build.txt 2>&1 || fail "build boom.rig: $(cat build.txt)"
-    RIG_NO_CRASH_REPORT=1 "$TIMEOUT_CMD" 60 ./boom >boom.out 2>&1 && fail "boom.rig did not panic: $(cat boom.out)"
-    grep -qE '__rig_main\.zig:[0-9]+:[0-9]+: 0x[0-9a-f]+ in deep ' boom.out || fail "boom.rig: the trace has no line for deep: $(head -30 boom.out)"
+    RIG_NO_CRASH_REPORT=1 RIG_ZIG_TRACE=1 "$TIMEOUT_CMD" 60 ./boom >boom.out 2>&1 && fail "boom.rig did not panic: $(cat boom.out)"
+    grep -q '^  boom\.rig:3:3 in deep$' boom.out || fail "boom.rig: the trace has no place for deep: $(head -30 boom.out)"
+    grep -qE '__rig_main\.zig:[0-9]+:[0-9]+: 0x[0-9a-f]+ in deep ' boom.out || fail "boom.rig: Zig's trace has no line for deep: $(head -30 boom.out)"
     # No build runs `dsymutil`, the first or the same again, which copies
     # the kept executable.
     mkdir -p fake

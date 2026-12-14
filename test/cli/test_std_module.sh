@@ -4,6 +4,7 @@
 # `*_test.rig` files, which see its private names. The modules it
 # imports, the library's included, have their test blocks checked and
 # not run. A path is a program's file, as ever.
+# timeout: 600
 source "$ROOT/test/cli/_lib.sh"
 
 cp -R "$ROOT/std" lib

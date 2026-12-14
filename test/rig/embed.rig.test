@@ -336,6 +336,88 @@ test "bytes as a branch of an argument", "5 4"
   file "three.bin", hex
     ff fe 00
 
+test "bytes beside a []U8 in a branch", "2 1 1 2 2 3", release: true
+  # An `$embed` beside a branch that is bytes is the file's bytes.
+  fun count(b: []U8) -> Int
+    b.len
+
+  fun part(b: []U8, k: Int) -> ([]U8)? from b
+    return none if k == 0
+    b
+
+  sub main()
+    xs: List[U8] = List()
+    !xs.push(0xff)
+    s: []U8 = ?xs
+    four: [3]U8 = [1, 2, 3]
+    out: List[Int] = List()
+    for k in 0..2
+      !out.push(count(?xs if k == 1 else $embed("two.bin")))
+    for k in 0..2
+      !out.push(count($embed("two.bin") if k == 1 else s))
+    print(out[0], out[1], out[2], out[3], count(part(s, xs.len - 1) ?? $embed("two.bin")), count(?four[..] if xs.len == 1 else $embed("two.bin")))
+
+  file "two.bin", hex
+    ff fe
+
+test "bytes in a branch of a branch", release: true, '''
+  1 2 2
+  2 2 2 1
+  2 1 2
+  1 2 3
+'''
+  # An argument is bytes where a leaf of it is, at any depth.
+  fun count(b: []U8) -> Int
+    b.len
+
+  fun part(b: []U8, k: Int) -> ([]U8)? from b
+    return none if k == 0
+    b
+
+  sub main()
+    xs: List[U8] = List()
+    !xs.push(0xff)
+    s: []U8 = ?xs
+    n: List[Int] = List()
+    for k in 0..3
+      !n.push(count($embed("two.bin") if k == 1 else ($embed("two.bin") if k == 2 else s)))
+    print(n[0], n[1], n[2])
+    for k in 0..4
+      !n.push(count($embed("two.bin") if k < 2 else (s if k == 3 else $embed("two.bin"))))
+    print(n[3], n[4], n[5], n[6])
+    for k in 0..3
+      !n.push(count(($embed("two.bin") if k == 0 else s) if k < 2 else (($embed("two.bin")))))
+    print(n[7], n[8], n[9])
+    for k in 0..2
+      !n.push(count(s if k == 0 else (part(s, 0) ?? $embed("two.bin"))))
+    print(n[10], n[11], count("abc" if n.len == 12 else ("ab" if n.len == 2 else "b")))
+
+  file "two.bin", hex
+    ff fe
+
+fail "text beside bytes in a branch of a branch", "`\"a\"` is text, and another branch of the argument is bytes", errors: 1
+  fun count(b: []U8) -> Int
+    b.len
+
+  sub main()
+    xs: List[U8] = List()
+    s: []U8 = ?xs
+    print(count($embed("two.bin") if xs.len == 1 else ("a" if xs.len == 2 else s)))
+
+  file "two.bin", hex
+    ff fe
+
+fail "text beside bytes where a call keeps the bytes", "type mismatch: expected `[]U8`, got `Static`"
+  fun rest(b: []U8) -> []U8 from b
+    b[1..]
+
+  sub main()
+    xs: List[U8] = List()
+    print(rest($embed("two.txt") if xs.len == 1 else ?xs).len)
+
+  file "two.txt"
+    ab
+
 test "text of any bytes inside raw", "4 true"
   # Inside `raw`, the checker's boundary, text may hold any bytes, as a
   # byte escape there may.

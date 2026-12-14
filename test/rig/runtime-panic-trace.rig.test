@@ -1,0 +1,151 @@
+# A panic's trace. In a debug build a panic is shown with the Rig place of
+# each frame it stands in, innermost first: the statement, call, or
+# `panic` where it stands, then the call of each function out to `main`,
+# a task's function, or a test. A function Zig inlined shows as called,
+# std's code under its file, and the runtime's frames not at all. A
+# release build shows the message alone (the runner drops the trace's
+# lines from what it expects there, and the note that says how to get
+# one; test/cli/panic_trace.sh checks the note, `rig test`, and
+# RIG_ZIG_TRACE).
+
+bomb "a bounds panic three calls deep names each call out to main", "panic: index out of bounds", file: "deep.rig", prints: "6", stderr: "panic: index out of bounds\n  deep.rig:2:3 in c\n  deep.rig:5:7 in b\n  deep.rig:9:3 in a\n  deep.rig:16:9 in main", release: true
+  fun c(xs: ?List[Int], i: Int) -> Int
+    xs[i] + 1
+
+  fun b(xs: ?List[Int], i: Int) -> Int
+    y = c(xs, i)
+    y * 2
+
+  fun a(xs: ?List[Int], i: Int) -> Int
+    b(xs, i + 1)
+
+  sub main()
+    xs: List[Int] = List()
+    !xs.push(1)
+    !xs.push(2)
+    print(a(?xs, 0))
+    print(a(?xs, 2))
+
+bomb "an explicit panic names its place, then the calls out to main", "panic: bad n: 5", file: "explicit.rig", stderr: "explicit.rig:2:3: panic: bad n: 5\n  explicit.rig:2:3 in check\n  explicit.rig:6:3 in main", release: true
+  sub check(n: Int)
+    panic("bad n:", n) if n > 2
+
+  sub main()
+    check(1)
+    check(5)
+
+bomb "a panic on the right of `??` names the function the none reached", "panic: no port", file: "none.rig", stderr: "none.rig:5:8: panic: no port\n  none.rig:5:8 in port\n  none.rig:8:9 in main", release: true
+  use std.os
+
+  fun port(n: Int) -> Int
+    o: Int? = 80 if n > 3 else none
+    o ?? panic("no port")
+
+  sub main()
+    print(port(os.args().len))
+
+bomb "a panic in a drop names the drop, and those it runs in", "panic: inner 5", file: "dropped.rig", prints: "1\n5", stderr: "dropped.rig:5:5: panic: inner 5\n  dropped.rig:5:5 in Inner.drop\n  dropped.rig:11:5 in Res.drop\n  dropped.rig:15:3 in use_it\n  dropped.rig:19:3 in main", release: true
+  obj Inner
+    n: Int
+
+    drop(!@)
+      panic("inner", @n) if @n > 2
+
+  obj Res
+    n: Int
+
+    drop(!@)
+      i = Inner(n: @n)
+      print(i.n)
+
+  sub use_it(n: Int)
+    r = Res(n: n)
+
+  sub main()
+    use_it(1)
+    use_it(5)
+
+bomb "a panic in a method names the method", "panic: empty box", file: "method.rig", prints: "0", stderr: "method.rig:6:7: panic: empty box\n  method.rig:6:7 in Box.take\n  method.rig:12:9 in main", release: true
+  obj Box
+    n: Int
+
+    fun take(?@) -> Int
+      if @n == 0
+        panic("empty box")
+      @n
+
+  sub main()
+    b = Box(n: 0)
+    print(b.n)
+    print(b.take())
+
+bomb "a text slice inside a rune names the slice's statement", "inside a rune", file: "rune.rig", stderr: "panic: slice of text at byte 2, inside a rune\n  rune.rig:5:3 in upto\n  rune.rig:8:9 in main", release: true
+  fun upto(s: ?String) -> Int
+    j = 0
+    while j < s.len and s[j] != 0xA9
+      j += 1
+    s[..j].len
+
+  sub main()
+    print(upto("aé"))
+
+bomb "an overflow names its statement and the calls to it", "integer overflow", file: "overflow.rig", stderr: "panic: integer overflow\n  overflow.rig:2:3 in grow\n  overflow.rig:7:9 in main", release: true
+  fun grow(n: Int) -> Int
+    n * 4
+
+  sub main()
+    n = 1
+    while n > 0
+      n = grow(n)
+    print(n)
+
+bomb "a panic in a closure names the closure and the function that calls it", "panic: index out of bounds", file: "closure.rig", prints: "0\n1", stderr: "panic: index out of bounds\n  closure.rig:7:22 in a closure in main\n  closure.rig:3:5 in each\n  closure.rig:7:3 in main", release: true
+  sub each(xs: ?List[Int], f: ?sub(Int))
+    for x in xs
+      f(x)
+
+  sub main()
+    xs = List[Int]([0, 1, 5])
+    each(?xs, |?xs, i| print(xs[i]))
+
+bomb "a panic in a task names its frames out to the task's function", "panic: index out of bounds\n  task.rig:2:3 in at\n  task.rig:8:10 in work\n", file: "task.rig", seeds: 5
+  fun at(xs: ?List[Int], i: Int) -> Int
+    xs[i]
+
+  fun work(n: Int) -> Int
+    xs = List[Int]([1, 2, 3])
+    t = 0
+    for i in 0..n
+      t += at(?xs, i)
+    t
+
+  sub main()
+    t = work(5)&
+    print(>t)
+
+bomb "a panic in a task on its own fiber names its frames out to the task's function", "panic: index out of bounds\n  fiber.rig:4:3 in at\n  fiber.rig:10:10 in work\n", file: "fiber.rig"
+  use std.time
+
+  fun at(xs: ?List[Int], i: Int) -> Int
+    xs[i]
+
+  fun work(n: Int) -> Int
+    xs = List[Int]([1, 2, 3])
+    t = 0
+    for i in 0..n
+      t += at(?xs, i)
+    t
+
+  sub main()!
+    t = work(5)&
+    time.sleep(ms: 50)!
+    print(>t)
+
+test "a panic `task.isolate` stops shows its trace, and the program goes on", "-1", file: "isolated.rig", stderr: "panic: index out of bounds\n  isolated.rig:4:3 in at\n  isolated.rig:7:25 in a closure in main"
+  use std.task
+
+  fun at(xs: [3]Int, i: Int) -> Int
+    xs[i]
+
+  sub main()
+    print(task.isolate(|| at([1, 2, 3], 7)) catch -1)

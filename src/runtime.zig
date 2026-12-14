@@ -82,6 +82,10 @@ comptime {
         stdout_room_missed,
         stdout_left,
         panic_stage,
+        // Only a build that shows a panic's frames has it.
+        if (panic_traced) .{
+            panics,
+        } else {},
         current_test,
         test_false,
         tests_passed,
@@ -8854,6 +8858,11 @@ fn onOverflow(sig: std.posix.SIG, info: *const std.posix.siginfo_t, ctx: ?*anyop
     // Once an overflow is reported, a fault on the thread that reports it
     // came from the report (the trace's walk): it ends the program. One on
     // another thread waits for the report to.
+    if (comptime panic_traced) if (panics.here()) {
+        const msg = "  (no trace: reading the program's debug information failed)\n";
+        _ = std.posix.system.write(std.posix.STDERR_FILENO, msg.ptr, msg.len);
+        std.process.abort();
+    };
     const self = threadId();
     const reporter = overflow_reporter.load(.seq_cst);
     if (reporter != 0) if (reporter == self) std.process.abort() else awaitReport();
@@ -9153,6 +9162,9 @@ pub fn start(init: std.process.Init.Minimal) void {
     // unchanged. On macOS the process that starts it answers its crash
     // (`rig run`, `rig test`): clearing its
     // own handler here would stop only the user's report, and undo theirs.
+    if (comptime panic_traced) if (init.environ.getPosix("RIG_ZIG_TRACE")) |v| {
+        panics.zig_trace = std.mem.eql(u8, v, "1");
+    };
     if (builtin.os.tag == .linux) {
         if (init.environ.getPosix("RIG_NO_CRASH_REPORT")) |v| {
             if (std.mem.eql(u8, v, "1")) noCrashReport();
@@ -9580,6 +9592,11 @@ fn writeFailureTrace(w: *std.Io.Writer, live: ?*const std.lang.StackTrace) void 
 /// trace had no room for.
 fn writeTrace(w: *std.Io.Writer, addresses: []const usize, count: usize) void {
     if (comptime !traced) return;
+    if (comptime panic_traced) if (panics.broken.load(.seq_cst)) return;
+    if (count > 0 and debugInfoReplaced()) {
+        w.writeAll(info_replaced) catch {};
+        return;
+    }
     const debug_io = std.Options.debug_io;
     const info = std.debug.getSelfDebugInfo() catch return;
     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
@@ -9614,10 +9631,54 @@ fn writeTrace(w: *std.Io.Writer, addresses: []const usize, count: usize) void {
     if (count > n) w.print("  ({d} more)\n", .{count - n}) catch {};
 }
 
-/// A module's sites (`emit.writeSiteTable`): `text`, a line `L:C
-/// place` each, and `anchor`, a function of the module, whose address
-/// names its file.
-pub const SiteTable = struct { anchor: *const fn () callconv(.c) void, text: []const u8 };
+/// A module's sites and lines (`emit.writeSiteTable`): `text`, a line
+/// `L:C place` each, `lines`, the Rig place of each statement's Zig
+/// (`emit.placeSites`), and `anchor`, a function of the module, whose
+/// address names its file.
+pub const SiteTable = struct { anchor: *const fn () callconv(.c) void, text: []const u8, lines: []const u8 = "" };
+
+/// What stands for a trace `debugInfoReplaced` leaves out.
+const info_replaced = "  (no trace: the program was built again, which replaced its debug information)\n";
+
+/// Whether the debug information the executable names may describe another
+/// program. On macOS it stays in the object files, which the executable
+/// names with the time each was written, in seconds: a split build writes
+/// its units' where the last one did, so an executable of an earlier build
+/// names objects of a later one, whose places are not its own. An object
+/// that is gone, or one in an archive, replaces nothing.
+fn debugInfoReplaced() bool {
+    if (builtin.os.tag != .macos) return false;
+    const macho = std.macho;
+    const header = std.c._dyld_get_image_header_containing_address(@ptrCast(&debugInfoReplaced)) orelse return false;
+    const image: [*]const u8 = @ptrCast(header);
+    const head: *const macho.mach_header_64 = @ptrCast(@alignCast(image));
+    var commands = macho.LoadCommandIterator.init(head, image[@sizeOf(macho.mach_header_64)..][0..head.sizeofcmds]) catch return false;
+    // The symbol table is in the `__LINKEDIT` segment, which is loaded.
+    var text: ?u64 = null;
+    var linkedit: ?macho.segment_command_64 = null;
+    var symtab: ?macho.symtab_command = null;
+    while (commands.next() catch return false) |c| switch (c.hdr.cmd) {
+        .SYMTAB => symtab = c.cast(macho.symtab_command),
+        .SEGMENT_64 => if (c.cast(macho.segment_command_64)) |s| {
+            if (std.mem.eql(u8, s.segName(), "__TEXT")) text = s.vmaddr;
+            if (std.mem.eql(u8, s.segName(), "__LINKEDIT")) linkedit = s;
+        },
+        else => {},
+    };
+    const table = symtab orelse return false;
+    const segment = linkedit orelse return false;
+    if (table.symoff < segment.fileoff or table.stroff < segment.fileoff) return false;
+    const data = image + @as(usize, @intCast(segment.vmaddr - (text orelse return false)));
+    const symbols: [*]align(1) const macho.nlist_64 = @ptrCast(data + @as(usize, @intCast(table.symoff - segment.fileoff)));
+    const names = data + @as(usize, @intCast(table.stroff - segment.fileoff));
+    for (symbols[0..table.nsyms]) |sym| {
+        if (sym.n_type.bits.is_stab == 0 or sym.n_type.stab != .oso or sym.n_value == 0) continue;
+        const path = std.mem.span(@as([*:0]const u8, @ptrCast(names + sym.n_strx)));
+        const object = std.Io.Dir.cwd().statFile(std.Options.debug_io, path, .{}) catch continue;
+        if (object.mtime.toSeconds() != sym.n_value) return true;
+    }
+    return false;
+}
 
 /// The emitted Zig file holding the code at `addr`.
 fn fileAt(info: anytype, debug_io: std.Io, a: std.mem.Allocator, addr: usize) ?[]const u8 {
@@ -9653,6 +9714,486 @@ fn placeAt(sites: []const u8, line: u64, column: u64) ?[]const u8 {
     var lines = std.mem.splitScalar(u8, sites, '\n');
     while (lines.next()) |l| if (std.mem.startsWith(u8, l, key) and l.len > key.len) return l[key.len..];
     return null;
+}
+
+// Panic traces. In a debug build a panic is shown with the Rig place of
+// each frame it stands in, innermost first: `  file.rig:L:C in NAME`,
+// the place of the statement the frame's code is written for, in the
+// function it is in. The stack is walked from where the panic was
+// raised; the debug information names the line and column of emitted
+// Zig at each address, and, for a function Zig inlined, the call of it
+// in the function it was inlined into; the lines each module carries
+// (`emit.placeSites`) name the statement of each. A frame in the
+// runtime or in Zig's library has no Rig place and is left out.
+
+/// Whether a panic shows its frames: a debug build that keeps the debug
+/// information naming its lines, on a system whose debug information
+/// the runtime reads (`dwarfOf`).
+pub const panic_traced = builtin.mode == .debug and !builtin.strip_debug_info and std.debug.SelfInfo != void and
+    (builtin.os.tag == .macos or builtin.os.tag == .linux);
+
+/// The most frames a panic's trace walks.
+const panic_frames_max = 128;
+
+/// What the panics of a build that shows their frames share.
+const Panics = struct {
+    /// Held by the thread that shows a panic, over its report and its
+    /// trace, so those of panics that stop at isolates on several threads
+    /// follow one another whole, and one thread at a time reads the debug
+    /// information for a trace.
+    lock: std.Io.Mutex = .init,
+    /// The thread that holds `lock` (`holderId`), or 0: a panic or a fault
+    /// there came from showing the panic, and takes no lock again.
+    holder: std.atomic.Value(usize) = .init(0),
+    /// Showing a trace panicked, which may have left Zig's lock on the
+    /// debug information taken: no trace is read again.
+    broken: std.atomic.Value(bool) = .init(false),
+    /// `RIG_ZIG_TRACE=1`: a panic shows the stack of emitted Zig after its
+    /// Rig frames, for work on the compiler and the runtime.
+    zig_trace: bool = false,
+
+    fn take(self: *Panics) void {
+        if (preempt) sched.holdOff();
+        self.lock.lockUncancelable(io());
+        self.holder.store(holderId(), .seq_cst);
+    }
+
+    fn letGo(self: *Panics) void {
+        self.holder.store(0, .seq_cst);
+        self.lock.unlock(io());
+        if (preempt) sched.holdOn();
+    }
+
+    /// Whether the running thread is the one showing a panic.
+    fn here(self: *Panics) bool {
+        return self.holder.load(.seq_cst) == holderId();
+    }
+
+    fn holderId() usize {
+        return threadId() +% 1;
+    }
+};
+var panics_var: Panics = .{};
+const panics = split.cell(&panics_var, "runtime.panics");
+
+const native_endian = builtin.cpu.arch.endian();
+
+/// A place in emitted Zig, as the debug information names it.
+const ZigPlace = struct { file: []const u8, line: u64, column: u64 };
+
+/// One frame of a panic's stack: where its code stands, and the calls of
+/// the functions inlined there, outermost first (`inlinedCalls`).
+const PanicFrame = struct {
+    addr: usize,
+    at: ?ZigPlace = null,
+    /// The compile unit the code is in, and its address as the DWARF
+    /// gives it.
+    unit: ?*std.debug.Dwarf.CompileUnit = null,
+    pc: u64 = 0,
+    calls: std.ArrayList(ZigPlace) = .empty,
+    /// The unit's entries could not all be read: calls may be missing.
+    cut: bool = false,
+};
+
+/// The trace of a panic: the Rig place of each frame of the stack it is
+/// raised on, innermost first, on a line of `w` each (`writeRigPlace`).
+/// The frames of the panic's own steps, the runtime's, are left out with
+/// the rest of its, so the walk starts where it stands: a panic passed
+/// from a task may be raised past the frame that passed it
+/// (`sched.panicOnFiberStack`). `  ...` stands for frames the walk could
+/// not name. The caller holds `panics.lock`.
+fn writePanicTrace(w: *std.Io.Writer) void {
+    if (comptime !panic_traced) return;
+    if (debugInfoReplaced()) {
+        w.writeAll(info_replaced) catch {};
+        return;
+    }
+    var addresses: [panic_frames_max]usize = undefined;
+    const st = std.debug.captureCurrentStackTrace(.{}, &addresses);
+    const debug_io = std.Options.debug_io;
+    const info = std.debug.getSelfDebugInfo() catch return;
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const frames = a.alloc(PanicFrame, st.return_addresses.len) catch return;
+    // Whether the debug information names a line of any frame.
+    var named = false;
+    for (st.return_addresses, frames) |ret, *f| {
+        // A return address is the instruction after the call.
+        f.* = .{ .addr = ret -| 1 };
+        var symbols: std.ArrayList(std.debug.Symbol) = .empty;
+        info.getSymbols(debug_io, a, a, f.addr, false, &symbols) catch continue;
+        if (symbols.items.len > 0) if (symbols.items[0].source_location) |loc| {
+            f.at = .{ .file = loc.file_name, .line = loc.line, .column = loc.column };
+            named = true;
+        };
+    }
+    if (!named) {
+        w.writeAll("  (no trace: the program's debug information is gone)\n") catch {};
+        return;
+    }
+    {
+        // Zig's own lock: another thread may read the debug information
+        // for another report, and reading a file moves what it has read.
+        lockInfo(info, debug_io);
+        defer unlockInfo(info, debug_io);
+        for (frames) |*f| {
+            const d, f.pc = dwarfOf(info, f.addr) orelse continue;
+            f.unit = d.findCompileUnit(native_endian, f.pc) catch null;
+        }
+        // One walk of each compile unit's entries finds the inlined calls
+        // of every frame in it. `dwarfOf` may move the DWARF of every file
+        // read so far (a split build has one for each unit), so each walk
+        // asks for its own; a compile unit stays where it is.
+        for (frames, 0..) |f, i| {
+            const unit = f.unit orelse continue;
+            const seen = for (frames[0..i]) |g| {
+                if (g.unit == unit) break true;
+            } else false;
+            if (seen) continue;
+            const whole = if (dwarfOf(info, f.addr)) |found| inlinedCalls(found[0], unit, frames, a) else false;
+            if (!whole) for (frames[i..]) |*g| {
+                if (g.unit == unit) g.cut = true;
+            };
+        }
+    }
+    // The file each table's module is, by its anchor's address.
+    const tables = comptime siteTables();
+    var files: [tables.len]?[]const u8 = undefined;
+    for (tables, &files) |t, *file| file.* = fileAt(info, debug_io, a, @intFromPtr(t.anchor));
+    for (frames) |f| {
+        const shown = if (f.at) |p| writeRigPlace(w, tables, &files, p) else false;
+        if (f.cut) {
+            if (shown) w.writeAll("  ...\n") catch {};
+            continue;
+        }
+        var k = f.calls.items.len;
+        while (k > 0) {
+            k -= 1;
+            _ = writeRigPlace(w, tables, &files, f.calls.items[k]);
+        }
+    }
+    if (st.skipped != .none) w.writeAll("  ...\n") catch {};
+}
+
+/// Take the lock Zig reads and adds to the debug information under.
+/// Uncounted for preemption: the caller holds `panics.lock`, which is.
+fn lockInfo(info: *std.debug.SelfInfo, debug_io: std.Io) void {
+    if (builtin.os.tag == .macos) info.mutex.lockUncancelable(debug_io) else info.rwlock.lockUncancelable(debug_io);
+}
+
+fn unlockInfo(info: *std.debug.SelfInfo, debug_io: std.Io) void {
+    if (builtin.os.tag == .macos) info.mutex.unlock(debug_io) else info.rwlock.unlock(debug_io);
+}
+
+/// The Rig place of the statement Zig place `p` stands in, from the lines
+/// of its module's table, as `  file.rig:L:C in NAME` on a line of `w`;
+/// nothing, and false, for a place in no module's statement.
+fn writeRigPlace(w: *std.Io.Writer, tables: []const SiteTable, files: []const ?[]const u8, p: ZigPlace) bool {
+    for (tables, files) |t, file| {
+        if (!std.mem.eql(u8, file orelse continue, p.file)) continue;
+        // The last line at or before the place, under the file and
+        // function line it follows; each counts its Zig line from the one
+        // before it, and a function in the file of the one before it names
+        // none.
+        var of_file: []const u8 = "";
+        var in: []const u8 = "";
+        var line: u64 = 0;
+        var found: ?struct { file: []const u8, in: []const u8, at: []const u8 } = null;
+        var lines = std.mem.splitScalar(u8, t.lines, '\n');
+        while (lines.next()) |l| {
+            if (l.len == 0) continue;
+            if (l[0] == '=') {
+                const tab = std.mem.findScalar(u8, l, '\t') orelse continue;
+                if (tab > 1) of_file = l[1..tab];
+                in = l[tab + 1 ..];
+                continue;
+            }
+            const space = std.mem.findScalar(u8, l, ' ') orelse l.len;
+            const colon = std.mem.findScalar(u8, l[0..space], ':') orelse continue;
+            line += std.fmt.parseInt(u64, l[0..colon], 10) catch continue;
+            const column = std.fmt.parseInt(u64, l[colon + 1 .. space], 10) catch continue;
+            if (line > p.line or (line == p.line and column > p.column)) break;
+            found = if (space < l.len) .{ .file = of_file, .in = in, .at = l[space + 1 ..] } else null;
+        }
+        const place = found orelse return false;
+        w.print("  {s}:{s}{s}\n", .{ place.file, place.at, place.in }) catch {};
+        return true;
+    }
+    return false;
+}
+
+/// The DWARF that describes code address `addr`, and the address in its
+/// terms, once `getSymbols` has read the module holding it: Zig's own
+/// lookup, which keeps it private. The caller holds Zig's lock
+/// (`lockInfo`); the next call may move the DWARF.
+fn dwarfOf(info: *std.debug.SelfInfo, addr: usize) ?struct { *std.debug.Dwarf, u64 } {
+    switch (builtin.os.tag) {
+        .macos => {
+            const header = std.c._dyld_get_image_header_containing_address(@ptrFromInt(addr)) orelse return null;
+            const base = @intFromPtr(header);
+            for (info.modules.keys()) |*m| {
+                if (m.text_base != base) continue;
+                const loaded = if (m.file) |*f| f else return null;
+                const file = if (loaded.*) |*f| f else |_| return null;
+                const found = file.getDwarfForAddress(std.debug.getDebugInfoAllocator(), std.Options.debug_io, addr - (base - file.text_vmaddr)) catch return null;
+                return .{ found[0], found[1] };
+            }
+            return null;
+        },
+        .linux => {
+            for (info.ranges.items) |r| {
+                if (addr < r.start or addr - r.start >= r.len) continue;
+                const m = &info.modules.items[r.module_index];
+                const loaded = if (m.loaded_elf) |*l| l else return null;
+                const elf = if (loaded.*) |*l| l else |_| return null;
+                if (elf.dwarf != .ok) return null;
+                const d = if (elf.file.dwarf) |*d| d else return null;
+                return .{ d, addr - m.load_offset };
+            }
+            return null;
+        },
+        else => return null,
+    }
+}
+
+/// Add to each frame of `frames` in compile unit `unit` of `d` the call
+/// of each function inlined where it stands, outermost first: the place
+/// in the function it was inlined into of each `DW_TAG_inlined_subroutine`
+/// whose code holds the frame's address. Zig's lookup names only the
+/// innermost function's line. The entries are read one after another,
+/// each attribute as its form says; an entry's nesting is not needed, as
+/// only the entries the address passes through hold it. Whether every
+/// entry was read: false for calls that may be missing.
+fn inlinedCalls(d: *std.debug.Dwarf, unit: *std.debug.Dwarf.CompileUnit, frames: []PanicFrame, a: std.mem.Allocator) bool {
+    const AT = std.dwarf.AT;
+    const section = d.section(.debug_info) orelse return false;
+    var r: std.Io.Reader = .fixed(section);
+    r.seek = std.math.cast(usize, unit.offset) orelse return false;
+    const header = std.debug.Dwarf.readUnitHeader(&r, native_endian) catch return false;
+    const end = @min(section.len, unit.offset +| header.header_length +| header.unit_length);
+    // The rest of the unit's header: its version, then its unit type, its
+    // address size, and its abbreviations' offset, as the version orders
+    // them.
+    const offset_size: usize = if (unit.format == .@"64") 8 else 4;
+    _ = r.take(2 + offset_size + @as(usize, if (unit.version >= 5) 2 else 1)) catch return false;
+    const table = for (d.abbrev_table_list.items) |*t| {
+        if (t.offset == unit.abbrev_offset) break t;
+    } else return false;
+    while (r.seek < end) {
+        const code = r.takeLeb128(u64) catch return false;
+        if (code == 0) continue;
+        const abbrev = for (table.abbrevs) |*ab| {
+            if (ab.code == code) break ab;
+        } else return false;
+        const inlined = abbrev.tag_id == std.dwarf.TAG.inlined_subroutine;
+        var low: ?DieValue = null;
+        var high: ?DieValue = null;
+        var ranges: ?DieValue = null;
+        var call: [3]u64 = @splat(0);
+        for (abbrev.attrs) |attr| {
+            const v = readDieValue(&r, attr.form_id, attr.payload, unit) catch return false;
+            if (!inlined) continue;
+            switch (attr.id) {
+                AT.low_pc => low = v,
+                AT.high_pc => high = v,
+                AT.ranges => ranges = v,
+                AT.call_file => call[0] = v.v,
+                AT.call_line => call[1] = v.v,
+                AT.call_column => call[2] = v.v,
+                else => {},
+            }
+        }
+        if (!inlined) continue;
+        var place: ?ZigPlace = null;
+        for (frames) |*f| {
+            if (f.unit != unit or !dieHolds(d, unit, low, high, ranges, f.pc)) continue;
+            if (place == null) place = callPlace(unit, call, a) orelse return false;
+            f.calls.append(a, place.?) catch return false;
+        }
+    }
+    return true;
+}
+
+/// An attribute's value, as far as `inlinedCalls` reads one.
+const DieValue = struct {
+    form: enum { addr, addrx, data, sec_offset, rnglistx, other },
+    v: u64 = 0,
+};
+
+/// Read the value of an attribute of form `form` from `r`, in `unit`.
+fn readDieValue(r: *std.Io.Reader, form: u64, implicit: i64, unit: *const std.debug.Dwarf.CompileUnit) !DieValue {
+    const F = std.dwarf.FORM;
+    const offset_size: usize = if (unit.format == .@"64") 8 else 4;
+    return switch (form) {
+        F.addr => .{ .form = .addr, .v = try readSized(r, unit.addr_size_bytes) },
+        F.addrx1 => .{ .form = .addrx, .v = try r.takeByte() },
+        F.addrx2 => .{ .form = .addrx, .v = try r.takeInt(u16, native_endian) },
+        F.addrx3 => .{ .form = .addrx, .v = try r.takeInt(u24, native_endian) },
+        F.addrx4 => .{ .form = .addrx, .v = try r.takeInt(u32, native_endian) },
+        F.addrx => .{ .form = .addrx, .v = try r.takeLeb128(u64) },
+        F.data1 => .{ .form = .data, .v = try r.takeByte() },
+        F.data2 => .{ .form = .data, .v = try r.takeInt(u16, native_endian) },
+        F.data4 => .{ .form = .data, .v = try r.takeInt(u32, native_endian) },
+        F.data8 => .{ .form = .data, .v = try r.takeInt(u64, native_endian) },
+        F.udata => .{ .form = .data, .v = try r.takeLeb128(u64) },
+        F.sdata => .{ .form = .data, .v = @bitCast(try r.takeLeb128(i64)) },
+        F.implicit_const => .{ .form = .data, .v = @bitCast(implicit) },
+        F.sec_offset => .{ .form = .sec_offset, .v = try readSized(r, @intCast(offset_size)) },
+        F.rnglistx => .{ .form = .rnglistx, .v = try r.takeLeb128(u64) },
+        F.indirect => readDieValue(r, try r.takeLeb128(u64), implicit, unit),
+        else => {
+            const n: usize = switch (form) {
+                F.data16 => 16,
+                F.block1 => try r.takeByte(),
+                F.block2 => try r.takeInt(u16, native_endian),
+                F.block4 => try r.takeInt(u32, native_endian),
+                F.block, F.exprloc => try r.takeLeb128(usize),
+                F.flag, F.ref1, F.strx1 => 1,
+                F.ref2, F.strx2 => 2,
+                F.strx3 => 3,
+                F.ref4, F.strx4 => 4,
+                F.ref8, F.ref_sig8 => 8,
+                F.flag_present => 0,
+                F.ref_udata, F.strx, F.loclistx => {
+                    _ = try r.takeLeb128(u64);
+                    return .{ .form = .other };
+                },
+                F.ref_addr => if (unit.version == 2) unit.addr_size_bytes else offset_size,
+                F.strp, F.line_strp => offset_size,
+                F.string => {
+                    _ = try r.takeSentinel(0);
+                    return .{ .form = .other };
+                },
+                else => return error.InvalidDebugInfo,
+            };
+            _ = try r.take(n);
+            return .{ .form = .other };
+        },
+    };
+}
+
+fn readSized(r: *std.Io.Reader, size: u8) !u64 {
+    return switch (size) {
+        1 => try r.takeByte(),
+        2 => try r.takeInt(u16, native_endian),
+        4 => try r.takeInt(u32, native_endian),
+        8 => try r.takeInt(u64, native_endian),
+        else => error.InvalidDebugInfo,
+    };
+}
+
+/// Address number `index` of `unit`'s table in `.debug_addr`.
+fn debugAddr(d: *const std.debug.Dwarf, unit: *const std.debug.Dwarf.CompileUnit, n: u64) ?u64 {
+    const sec = d.section(.debug_addr) orelse return null;
+    if (unit.addr_base < 8 or unit.addr_base > sec.len) return null;
+    const size = @as(u64, sec[unit.addr_base - 2]) + sec[unit.addr_base - 1];
+    const from = unit.addr_base +| size *| n;
+    if (from >= sec.len) return null;
+    var r: std.Io.Reader = .fixed(sec[@intCast(from)..]);
+    return readSized(&r, sec[unit.addr_base - 2]) catch null;
+}
+
+/// An address attribute's address.
+fn dieAddr(d: *const std.debug.Dwarf, unit: *const std.debug.Dwarf.CompileUnit, v: DieValue) ?u64 {
+    return switch (v.form) {
+        .addr => v.v,
+        .addrx => debugAddr(d, unit, v.v),
+        else => null,
+    };
+}
+
+/// Whether the entry whose `low` and `high` addresses, or whose list of
+/// `ranges`, are given holds address `pc`.
+fn dieHolds(d: *const std.debug.Dwarf, unit: *const std.debug.Dwarf.CompileUnit, low: ?DieValue, high: ?DieValue, ranges: ?DieValue, pc: u64) bool {
+    if (low) |l| if (high) |h| {
+        const first = dieAddr(d, unit, l) orelse return false;
+        const stop = if (h.form == .data) first +| h.v else dieAddr(d, unit, h) orelse return false;
+        return pc >= first and pc < stop;
+    };
+    const list = ranges orelse return false;
+    const v5 = unit.version >= 5;
+    const sec = d.section(if (v5) .debug_rnglists else .debug_ranges) orelse return false;
+    const offset_size: u64 = if (unit.format == .@"64") 8 else 4;
+    const list_at: u64 = switch (list.form) {
+        .sec_offset, .data => list.v,
+        .rnglistx => at: {
+            const slot = unit.rnglists_base +| offset_size *| list.v;
+            if (slot >= sec.len) return false;
+            var r: std.Io.Reader = .fixed(sec[@intCast(slot)..]);
+            break :at unit.rnglists_base +| (readSized(&r, @intCast(offset_size)) catch return false);
+        },
+        else => return false,
+    };
+    if (list_at >= sec.len) return false;
+    // Addresses in the list are from the unit's base address, unless the
+    // list sets another.
+    var base: u64 = for (unit.die.attrs) |attr| {
+        if (attr.id != std.dwarf.AT.low_pc) continue;
+        break switch (attr.value) {
+            .addr => |x| x,
+            .addrx => |x| debugAddr(d, unit, x) orelse 0,
+            else => 0,
+        };
+    } else 0;
+    var r: std.Io.Reader = .fixed(sec[@intCast(list_at)..]);
+    const size = unit.addr_size_bytes;
+    if (!v5) while (true) {
+        const first = readSized(&r, size) catch return false;
+        const stop = readSized(&r, size) catch return false;
+        if (first == 0 and stop == 0) return false;
+        if (first == ~@as(u64, 0) >> @intCast(64 - @as(u7, @intCast(size)) * 8)) {
+            base = stop;
+            continue;
+        }
+        if (pc >= base +| first and pc < base +| stop) return true;
+    };
+    const RLE = std.dwarf.RLE;
+    while (true) {
+        const kind = r.takeByte() catch return false;
+        const first: u64, const stop: u64 = switch (kind) {
+            RLE.end_of_list => return false,
+            RLE.base_addressx => {
+                base = debugAddr(d, unit, r.takeLeb128(u64) catch return false) orelse return false;
+                continue;
+            },
+            RLE.base_address => {
+                base = readSized(&r, size) catch return false;
+                continue;
+            },
+            RLE.startx_endx => .{
+                debugAddr(d, unit, r.takeLeb128(u64) catch return false) orelse return false,
+                debugAddr(d, unit, r.takeLeb128(u64) catch return false) orelse return false,
+            },
+            RLE.startx_length => s: {
+                const s0 = debugAddr(d, unit, r.takeLeb128(u64) catch return false) orelse return false;
+                break :s .{ s0, s0 +| (r.takeLeb128(u64) catch return false) };
+            },
+            RLE.offset_pair => .{
+                base +| (r.takeLeb128(u64) catch return false),
+                base +| (r.takeLeb128(u64) catch return false),
+            },
+            RLE.start_end => .{ readSized(&r, size) catch return false, readSized(&r, size) catch return false },
+            RLE.start_length => s: {
+                const s0 = readSized(&r, size) catch return false;
+                break :s .{ s0, s0 +| (r.takeLeb128(u64) catch return false) };
+            },
+            else => return false,
+        };
+        if (pc >= first and pc < stop) return true;
+    }
+}
+
+/// The place of an inlined call, `call` its file's number, line, and
+/// column, named as Zig's lookup names a line's (`getLineNumberInfo`).
+fn callPlace(unit: *const std.debug.Dwarf.CompileUnit, call: [3]u64, a: std.mem.Allocator) ?ZigPlace {
+    const lines = unit.src_loc_cache orelse return null;
+    const n = call[0] -% @intFromBool(lines.version < 5);
+    if (n >= lines.files.len) return null;
+    const file = lines.files[@intCast(n)];
+    if (file.dir_index >= lines.directories.len) return null;
+    const path = std.fs.path.join(a, &.{ lines.directories[file.dir_index].path, file.path }) catch return null;
+    return .{ .file = path, .line = call[1], .column = call[2] };
 }
 
 /// A failure leaving `main` or a test with its fields in `data`: shown as
@@ -11049,20 +11590,22 @@ fn writePanic(w: *std.Io.Writer, msg: []const u8) std.Io.Writer.Error!void {
 /// runs. It is the same event as a runtime panic (`panicAfterFlush`).
 pub noinline fn fail(pieces: anytype) noreturn {
     @branchHint(.cold);
-    panicWith(pieces, writeArgs, null);
+    panicWith(pieces, writeArgs, if (comptime panic_traced) @returnAddress() else null);
 }
 
 /// Every panic: its report, `write(w, what)`, on stderr after what
-/// `print` has buffered, with the stack trace from `trace` in a debug
-/// build; then it stops at an actor's runner or an isolate
-/// (`stopPanic`), or ends the program by `abort` (status 134). The
-/// report is rendered first, with no lock held, since a value's own
-/// `print` method may run in it, as `warn` renders a line. A panic that
-/// ends the program takes the report before its actors die: an actor's
-/// death answers the calls queued on it, and a caller that panics at
-/// that answer, on another worker, must not be the one reported.
+/// `print` has buffered, with its trace in a debug build; then it stops
+/// at an actor's runner or an isolate (`stopPanic`), or ends the program
+/// by `abort` (status 134). The report is rendered first, with no lock
+/// held, since a value's own `print` method may run in it, as `warn`
+/// renders a line. A panic that ends the program takes the report before
+/// its actors die: an actor's death answers the calls queued on it, and a
+/// caller that panics at that answer, on another worker, must not be the
+/// one reported. `trace` is where the Zig trace `RIG_ZIG_TRACE=1` asks
+/// for starts.
 fn panicWith(what: anytype, comptime write: anytype, trace: ?usize) noreturn {
     if (scheduled) sched.panicOnFiberStack(panicWith, .{ what, write, trace });
+    if (comptime panic_traced) if (panics.here()) return panicWhileShown();
     const ends = if (comptime printRunsCode(@TypeOf(what), print_code_depth)) rendered: {
         var stack: [rendered_stack]u8 = undefined;
         var report: Spill = .init(&stack);
@@ -11070,23 +11613,62 @@ fn panicWith(what: anytype, comptime write: anytype, trace: ?usize) noreturn {
         write(&report.writer, what) catch unreachable;
         break :rendered reportPanic(report.writer.buffered(), writeText);
     } else reportPanic(what, write);
-    // The trace names emitted Zig lines. Only the unwinder that cannot
-    // fault walks it: the program runs on a stack the runtime maps
-    // (`onOwnStack`), which the other one faults on.
-    // A stripped build (`rig build --strip`) has no lines to name.
-    if (trace) |t| if (builtin.mode == .debug and !builtin.strip_debug_info and (!ends or panic_stage.load(.seq_cst) == 1)) {
-        std.debug.dumpCurrentStackTrace(.{ .first_address = t });
-    };
+    // The trace names the Rig place of each frame (`writePanicTrace`).
+    // Only the unwinder that cannot fault walks it: the program runs on a
+    // stack the runtime maps (`onOwnStack`), which the other one faults
+    // on. A stripped build (`rig build --strip`) and a release build
+    // have no lines to name, and compile none of this.
+    if (comptime panic_traced) {
+        if ((!ends or panic_stage.load(.seq_cst) == 1) and !panics.broken.load(.seq_cst)) {
+            var stack: [512]u8 = undefined;
+            var text: Spill = .init(&stack);
+            defer text.deinit();
+            writePanicTrace(&text.writer);
+            writeStderrLocked(text.writer.buffered());
+            if (panics.zig_trace) std.debug.dumpCurrentStackTrace(.{ .first_address = trace });
+        }
+        panics.letGo();
+    }
     stopPanic();
     std.process.abort();
 }
 
+/// A panic raised by showing another (`Panics`): reading the program's
+/// debug information, say, when it is damaged. The first panic goes on
+/// where it would have, without the rest of its trace, and no later one
+/// has a trace.
+fn panicWhileShown() noreturn {
+    panics.broken.store(true, .seq_cst);
+    writeStderrLocked("  (no trace: reading the program's debug information failed)\n");
+    panics.letGo();
+    stopPanic();
+    std.process.abort();
+}
+
+/// `text`, a panic's trace, on stderr under the lock Zig's own reports
+/// take, written on the worker's stack as the report is (`reportPanic`).
+fn writeStderrLocked(text: []const u8) void {
+    if (text.len == 0) return;
+    const Write = struct {
+        fn run(t: []const u8) void {
+            var buf: [1024]u8 = undefined;
+            const ls = std.debug.lockStderr(&buf);
+            defer std.debug.unlockStderr();
+            ls.file_writer.interface.writeAll(t) catch {};
+            ls.file_writer.interface.flush() catch {};
+        }
+    };
+    if (scheduled) sched.onWorkerStack(Write.run, .{text}) else Write.run(text);
+}
+
 /// A panic's report, `write(w, what)`, on stderr after what `print` has
 /// buffered, under the lock Zig's own reports take; whether the panic
-/// ends the program (`panicEnds`).
+/// ends the program (`panicEnds`). A build that shows a panic's frames
+/// returns with `panics.lock` held, for the trace to follow the report.
 fn reportPanic(what: anytype, comptime write: anytype) bool {
     const ends = panicEnds();
     if (ends) beginPanic() else flushForPanic();
+    if (comptime panic_traced) panics.take();
     // The report itself on the worker's stack (`sched.onWorkerStack`):
     // `what` is text, or a value whose writing runs no program code
     // (`panicWith` renders one that does first, on the task's stack).

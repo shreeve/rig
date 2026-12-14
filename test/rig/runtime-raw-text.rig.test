@@ -535,6 +535,125 @@ test "raw view of the whole, over and over", "1000000"
     n += 1 if w.text().len > 1000000
   print(n)
 
+test "raw text a byte at a time, taken and given back", "1000000 1000000 1000000 1000000 1000000"
+  # A String the block takes keeps the mark of the place it was in.
+  obj Box
+    s: String
+    o: String?
+    n: Int
+
+  fun named(t: String, b: U8) -> String
+    raw
+      new u = <t
+      !u.push(b)
+      return <u
+
+  fun assigned(t: String, b: U8) -> String
+    raw
+      u = String()
+      u = <t
+      !u.push(b)
+      u
+
+  fun field(s: String, b: U8) -> String
+    x = Box(s: <s, o: none, n: 0)
+    raw
+      x.n += 1
+      u = <x.s
+      !u.push(b)
+      return <u
+
+  sub back(x: !Box, b: U8)
+    raw
+      u = <x.o ?? String()
+      !u.push(b)
+      x.o = <u
+
+  fun kept(t: String, b: U8) -> String
+    raw
+      return <t if b == 0
+    named(<t, b)
+
+  x = Box(s: String(), o: none, n: 0)
+  t1 = String()
+  t2 = String()
+  t3 = String()
+  t4 = String()
+  for i in 0..1000000
+    b = U8(0x41 + i % 26)
+    t1 = named(<t1, b)
+    t2 = assigned(<t2, b)
+    t3 = field(<t3, b)
+    t4 = kept(<t4, 0)
+    back(!x, b)
+    !t4.append("x")
+  print(t1.len, t2.len, t3.len, t4.len, (x.o ?? "").len)
+
+bomb "raw text taken, shortened, and given back", "text leaving `raw` is not UTF-8 (byte 2)"
+  fun add(t: String) -> String
+    raw
+      new u = <t
+      !u.truncate(2)
+      !u.append("\xc3bcdefgh")
+      return <u
+
+  print(add(String("abcdef")).len)
+
+bomb "raw text written, then taken and given back", "text leaving `raw` is not UTF-8 (byte 1)"
+  fun add(given: String) -> String
+    t = <given
+    raw
+      !t.push(0xC3)
+      new u = <t
+      !u.push(0x41)
+      return <u
+
+  print(add(String("a")).len)
+
+bomb "raw text taken twice", "text leaving `raw` is not UTF-8 (byte 0)"
+  # The second time round, `u` is a String the block made.
+  fun add(t: String) -> String
+    raw
+      u = <t
+      n = u.len
+      v = String()
+      !v.append("\xffbcdefghijkl")
+      u = <v
+      return <u if n > 0
+      String()
+
+  print(add(String("abcdef")).len)
+
+bomb "raw text moved back by assignment", "text leaving `raw` is not UTF-8 (byte 3)"
+  obj Box
+    s: String
+
+  sub put(x: !Box, t: String)
+    raw
+      new u = <t
+      !u.push(0xFF)
+      x.s = <u
+
+  x = Box(s: String("long enough"))
+  put(!x, String("abc"))
+  print(x.s.len)
+
+bomb "raw text beside a field swapped out", "text leaving `raw` is not UTF-8 (byte 0)"
+  obj Box
+    a: String
+    b: String
+
+  sub f(x: !Box)
+    raw
+      !x.a.push(0x41)
+      c = swap(!x.a, String("\xff"))
+      x.b = <c
+      x.b = String("\xff")
+
+  x = Box(a: String("abcd"), b: String())
+  f(!x)
+  print(x.b.len)
+
 bomb "raw text of a call inside raw", "text leaving `raw` is not UTF-8 (byte 0)"
   # A function's own `raw` is checked as it ends, wherever it is called.
   sub put(out: !String, b: U8)

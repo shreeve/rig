@@ -988,7 +988,7 @@ pub fn require(self: *Checker, param: SymbolId, req: Requirement, pos: u32, op: 
         r.body = self.body_pos;
         r.index = index;
     };
-    try self.ctx.generic_requirements.append(self.ctx.allocator, r);
+    try self.ctx.add(.generic_requirements, r);
 }
 
 /// `param`'s place among the parameters the reach of the method being

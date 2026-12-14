@@ -1634,20 +1634,19 @@ fn withBound(a: std.mem.Allocator, sym: Symbol, add: StatedBound) std.mem.Alloca
 /// declaration, for the caller's own error.
 fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBound, does: []const u8) std.mem.Allocator.Error!bool {
     const a = ctx.arena.allocator();
-    const sym = &ctx.symbols.items[param];
+    const sym = ctx.symbols.items[param];
     if (!sym.flags.states_bounds) return false;
     // A type's parameter a method under bounds widens (`fun
     // Pair[T: Print].same`): the bounds the method's body needs are the
     // method's to state, in its own brackets.
     const owner: ?OwnerEntry = if (ownerWidened(ctx, param)) ownerEntryAt(ctx.source, at, sym.name) else null;
     const decl = if (owner) |o| o.decl else ctx.stated.get(param) orelse return false;
-    var shown = if (add) |b| try withBound(a, sym.*, b) else sym.*;
+    var shown = if (add) |b| try withBound(a, sym, b) else sym;
     if (add) |b| if (b == .api) {
-        sym.apis = shown.apis;
+        (try ctx.symbolMut(param)).apis = shown.apis;
     };
-    const errors = if (owner != null) &ctx.owner_stated_errors else &ctx.stated_errors;
     const key: u32 = if (owner) |o| o.start else param;
-    const prior = errors.getPtr(key);
+    const prior = if (owner != null) ctx.owner_stated_errors.get(key) else ctx.stated_errors.get(key);
     // The APIs of its own asked for before, which the symbol does not keep.
     if (prior) |p| for (p.users) |r| {
         shown = try withBound(a, shown, .{ .user = r });
@@ -1661,17 +1660,19 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     const api_says: ?[]const u8 = if (prior) |p| p.api else null;
     const kind: fixits.Kind = if (either or api_says != null or std.mem.startsWith(u8, decl, "pub ")) .suggestion else .exact;
     const bounds = try formatBounds(ctx, a, shown, null);
-    var entry = sym.*;
+    var entry = sym;
     if (owner) |o| entry.decl_pos = o.start;
     if (prior) |p| {
         const d = &ctx.diagnostics.items[p.index];
         const seen = for (p.does) |o| {
             if (std.mem.eql(u8, o, does)) break true;
         } else false;
-        if (!seen) p.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
-        p.users = users;
-        p.either = either;
-        d.message = try a.print("`{s}` {s}{s}{s}", .{ decl, try joinDoes(a, p.does), says, api_says orelse "" });
+        var now = p;
+        if (!seen) now.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
+        now.users = users;
+        now.either = either;
+        try putStatedError(ctx, owner != null, key, now);
+        d.message = try a.print("`{s}` {s}{s}{s}", .{ decl, try joinDoes(a, now.does), says, api_says orelse "" });
         d.fix = try boundsFix(a, ctx.source, entry, bounds, users.len == 0, kind);
         return true;
     }
@@ -1679,9 +1680,15 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     try ctx.err(entry.decl_pos, "`{s}` {s}{s}", .{ decl, does, says });
     if (ctx.diagnostics.items.len <= n) return true;
     ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, entry, bounds, users.len == 0, kind);
-    try errors.put(ctx.allocator, key, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
+    try putStatedError(ctx, owner != null, key, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
     try ctx.note(at, "here", .{});
     return true;
+}
+
+/// Keep `e` as the error reported for `key`: where a method's entry stands
+/// when `owned` (`owner_stated_errors`), or a type parameter.
+fn putStatedError(ctx: *SemContext, owned: bool, key: u32, e: StatedError) std.mem.Allocator.Error!void {
+    if (owned) try ctx.putIn(.check, .owner_stated_errors, key, e) else try ctx.putIn(.check, .stated_errors, key, e);
 }
 
 /// The bracket entry of type parameter `name` in the header of the method
@@ -2552,7 +2559,7 @@ pub const KeyKind = enum { node, expr, raw };
 pub const ColumnSpec = struct { writer: Pass = .check, key: ?KeyKind = null, kept: bool = false };
 
 /// The maps of `SemContext` outside `Facts` that are columns too.
-const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported" };
+const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported" };
 
 /// Every column of the recorder: each map of `Facts`, then each of
 /// `ctx_columns`. A column has one writer pass (`specs`), and every write
@@ -2602,6 +2609,9 @@ pub const specs: std.enums.EnumFieldStruct(Column, ColumnSpec, .{}) = .{
     .proven_if = .{ .writer = .proofs },
     .flags = .{ .writer = .proofs },
     .result_bounds = .{ .writer = .proofs, .key = .raw },
+    .oversized = .{ .key = .raw },
+    .stated_errors = .{ .key = .raw },
+    .owner_stated_errors = .{ .key = .raw },
     .uncaptured_reported = .{ .key = .raw },
 };
 
@@ -2626,6 +2636,58 @@ fn keyKindOf(comptime c: Column) KeyKind {
 
 const n_columns = @typeInfo(Column).@"enum".field_names.len;
 
+/// The lists checking a body adds to, each a field of `SemContext`, and
+/// the sets and the index of what they hold: the instances, uses, and
+/// calls it makes, and what it requires of type parameters. An entry is
+/// added through `SemContext.add`, `addNew`, or `addInstance`, which put
+/// it on the trail while a mark is open, so a rollback takes it back and
+/// the check that is kept finds it new, reports what it finds wrong with
+/// it, and adds it. They are read once every body is checked, or by the
+/// check that adds to them.
+///
+/// Any other list or set a check writes belongs here, as a map of facts
+/// belongs in `ctx_columns`: one in neither keeps what a check taken back
+/// added, and an error reported only where its entry is new is lost with
+/// that check. One is left out on purpose: `select_types`, each a symbol,
+/// which stays as it was made and is found again alike.
+const CheckList = enum {
+    instantiation_sites,
+    fn_instances,
+    fn_instance_set,
+    generic_fn_uses,
+    generic_fn_uses_in,
+    generic_fn_uses_guard,
+    generic_uses,
+    generic_uses_in,
+    generic_uses_at,
+    generic_uses_guard,
+    generic_arrays,
+    generic_frames,
+    generic_api_calls,
+    api_calls,
+    api_call_set,
+    generic_reaches,
+    erase_reaches,
+    body_reaches,
+    reach_set,
+    generic_index,
+    generic_requirements,
+    generic_methods,
+    param_calls,
+    plain_tests,
+    plain_regions,
+    text_tables,
+    embed_sites,
+    embed_records,
+};
+
+const n_lists = @typeInfo(CheckList).@"enum".field_names.len;
+
+/// The type of an entry of `list`, an `ArrayList`.
+fn ListEntry(comptime list: CheckList) type {
+    return @typeInfo(@FieldType(@FieldType(SemContext, @tagName(list)), "items")).pointer.child;
+}
+
 /// The trail: each fact a column took while a mark was open
 /// (`SemContext.mark`), with the value it replaced, so a rollback gives
 /// every column back what it held at the mark. Empty when no mark is
@@ -2636,11 +2698,19 @@ pub const FactTrail = struct {
     olds: std.ArrayList(u8) = .empty,
     /// How many marks are open.
     open: u32 = 0,
+    /// Marks are open, and what is recorded now is kept
+    /// (`SemContext.pauseTrail`).
+    paused: bool = false,
 
+    /// `key` is a column's key, a symbol's id, or, for a list, the index
+    /// of the entry added, or set where it has an `old`.
     const Entry = struct { column: u16, key: [16]u8, old: u32 };
     /// The `column` of an entry that holds a symbol as it was
     /// (`SemContext.symbolMut`), keyed by its id.
     const symbol_column: u16 = n_columns;
+    /// The `column` of an entry that a `CheckList` took is this and the
+    /// list's number.
+    const first_list: u16 = n_columns + 1;
     /// The `old` of an entry whose key had no value.
     const absent = std.math.maxInt(u32);
 
@@ -3954,7 +4024,7 @@ pub const GenericMethodCall = struct {
 /// give it a type that is no function (`Requirement.not_function`).
 pub fn requireHandleOf(ctx: *SemContext, inner: TypeId, pos: u32, op: []const u8) !void {
     switch (ctx.types.get(inner)) {
-        .type_var => |param| try ctx.generic_requirements.append(ctx.allocator, .{ .param = ctx.localSym(param), .req = .not_function, .pos = pos, .op = op }),
+        .type_var => |param| try ctx.add(.generic_requirements, .{ .param = ctx.localSym(param), .req = .not_function, .pos = pos, .op = op }),
         else => {},
     }
 }
@@ -4429,6 +4499,10 @@ pub const ItemView = struct { assoc: SymbolRef, base: TypeId };
 /// added through `SemContext.addGeneric`, which indexes it.
 pub const GenericList = enum(u8) { fn_uses, uses, arrays, frames, api_calls, reaches };
 
+/// A type or integer parameter and a list whose entries mention it
+/// (`SemContext.generic_index`).
+const IndexKey = struct { list: GenericList, param: SymbolId };
+
 /// A call through an API of a program's own (`t.look(?k)` on a bounded
 /// `T`, `c.look(?k)` on a type that provides the API, `Keyed.look(?c,
 /// ?k)`), as the instance it reaches is checked: that instance is the
@@ -4533,7 +4607,11 @@ pub const SemContext = struct {
     /// diagnostic's hint reads it, so it is no fact.
     untakeable: FastMap(NodeKey, void) = .empty,
     // What the type checker reported once and does not report again: on
-    // the trail with the facts, so a check taken back reports it again.
+    // the trail with the facts, so a check taken back reports it again
+    // (`oversized`, `stated_errors`, and `owner_stated_errors` among them).
+    /// Whether a view of each branch (`?(a if c else b)`, or a path from
+    /// one) may stand (`viewsBranch`): decided, and reported, once.
+    branch_views: FastMap(NodeKey, bool) = .empty,
     /// The calls whose lasting views were reported (`keptViews`), so that
     /// one reached from two kept values is reported once.
     kept_reported: FastMap(NodeKey, void) = .empty,
@@ -4768,7 +4846,7 @@ pub const SemContext = struct {
     /// positions of the list's entries that mention the parameter, in
     /// order: an instance visits only the entries over its own parameters
     /// (`genericEntries`).
-    generic_index: FastMap(struct { list: GenericList, param: SymbolId }, std.ArrayList(u32)) = .empty,
+    generic_index: FastMap(IndexKey, std.ArrayList(u32)) = .empty,
     /// Each generic type's parameters by ref (`paramRefs`), set with its
     /// `type_params` (`setTypeParams`).
     param_refs: FastMap(SymbolId, []const SymbolRef) = .empty,
@@ -4928,7 +5006,7 @@ pub const SemContext = struct {
     /// `[]U8` parameter or of `extend_from_bytes`, whose files may hold
     /// any bytes; every other is text, which the module graph checks is
     /// UTF-8 (`ModuleGraph.checkEmbeds`).
-    embed_bytes: std.ArrayList(NodeKey) = .empty,
+    embed_bytes: FastMap(NodeKey, void) = .empty,
     /// Each group made parameters before any body is checked
     /// (`typecheck.flattenGroups`), by the position of its name: its uses
     /// in the body are rewritten where typecheck finds them.
@@ -5048,6 +5126,7 @@ pub const SemContext = struct {
         self.diagnostics.deinit(self.allocator);
         self.reported.deinit(self.allocator);
         self.untakeable.deinit(self.allocator);
+        self.branch_views.deinit(self.allocator);
         self.kept_reported.deinit(self.allocator);
         self.closures_reported.deinit(self.allocator);
         self.closures_in_error.deinit(self.allocator);
@@ -6031,21 +6110,26 @@ pub const SemContext = struct {
     // ---- facts: the trail ----------------------------------------------
 
     /// A point to take the facts back to (`rollback`): every fact a
-    /// column of the trail holds, and the diagnostics. Marks nest; each is rolled back or kept (`commit`).
+    /// column of the trail holds, what each `CheckList` held, and the
+    /// diagnostics. Marks nest; each is rolled back or kept (`commit`).
     pub fn mark(self: *SemContext) Mark {
         self.trail.open += 1;
         return .{ .entries = @intCast(self.trail.entries.items.len), .olds = @intCast(self.trail.olds.items.len), .diagnostics = @intCast(self.diagnostics.items.len), .symbols = @intCast(self.symbols.items.len) };
     }
 
     /// Record outside every open mark until `resumeTrail`: what is
-    /// recorded then is kept, whatever is rolled back.
+    /// recorded then is kept, whatever is rolled back. It is the names
+    /// and scopes of a rewritten tree, and no entry of a `CheckList`,
+    /// whose rollback cuts the list where it was at the mark.
     pub fn pauseTrail(self: *SemContext) u32 {
         defer self.trail.open = 0;
+        if (self.trail.open > 0) self.trail.paused = true;
         return self.trail.open;
     }
 
     pub fn resumeTrail(self: *SemContext, open: u32) void {
         self.trail.open = open;
+        if (open > 0) self.trail.paused = false;
     }
 
     /// Close `m` and keep what was recorded since.
@@ -6058,8 +6142,9 @@ pub const SemContext = struct {
     }
 
     /// Close `m` and take back what was recorded since: each fact gets
-    /// the value it had at the mark, or none, and the diagnostics made
-    /// since are dropped. A symbol made since stays as it was made,
+    /// the value it had at the mark, or none, each entry added to a
+    /// `CheckList` is removed, and the diagnostics made since are
+    /// dropped. A symbol made since stays as it was made,
     /// with what was written to it since.
     pub fn rollback(self: *SemContext, m: Mark) std.mem.Allocator.Error!void {
         const entries = self.trail.entries.items;
@@ -6169,7 +6254,76 @@ pub const SemContext = struct {
                 const V = MapValue(M);
                 try map.put(self.allocator, key, std.mem.bytesToValue(V, self.trail.olds.items[e.old..][0..@sizeOf(V)]));
             },
+            inline FactTrail.first_list...FactTrail.first_list + n_lists - 1 => |i| self.undoAdd(@fromBackingInt(@intCast(i - FactTrail.first_list)), e),
             else => unreachable,
+        }
+    }
+
+    // ---- the lists a check adds to (`CheckList`) ------------------------
+
+    /// Append `entry` to `list`.
+    pub fn add(self: *SemContext, comptime list: CheckList, entry: ListEntry(list)) std.mem.Allocator.Error!void {
+        const items = &@field(self, @tagName(list));
+        try self.logAdd(list, @as(u32, @intCast(items.items.len)), @as(?u8, null));
+        try items.append(self.allocator, entry);
+    }
+
+    /// Add `key` to `set`. Whether it was new.
+    fn addNew(self: *SemContext, comptime set: CheckList, key: anytype) std.mem.Allocator.Error!bool {
+        const gop = try @field(self, @tagName(set)).getOrPut(self.allocator, key);
+        if (gop.found_existing) return false;
+        try self.logAdd(set, @as(u32, 0), @as(?@TypeOf(key), key));
+        return true;
+    }
+
+    /// Add instance `ty` of a generic type, every type known, first made
+    /// at `site`, to `instantiation_sites`. Whether it was new.
+    pub fn addInstance(self: *SemContext, ty: TypeId, site: u32) std.mem.Allocator.Error!bool {
+        const gop = try self.instantiation_sites.getOrPut(self.allocator, ty);
+        if (gop.found_existing) return false;
+        gop.value_ptr.* = site;
+        try self.logAdd(.instantiation_sites, ty, @as(?u8, null));
+        return true;
+    }
+
+    /// Narrow guard `i` of `list` to what `guard` narrows too.
+    fn meetGuard(self: *SemContext, comptime list: CheckList, i: usize, guard: ?[]const SymbolId) std.mem.Allocator.Error!void {
+        const g = &@field(self, @tagName(list)).items[i];
+        if (g.* == null) return;
+        const met = try meetGuards(self, g.*, guard);
+        try self.logAdd(list, @as(u32, @intCast(i)), @as(?ListEntry(list), g.*));
+        g.* = met;
+    }
+
+    /// Put on the trail, under an open mark, that `list` took an entry at
+    /// `key`; `old` is what it replaced there, or, for a set, its key.
+    fn logAdd(self: *SemContext, comptime list: CheckList, key: anytype, old: anytype) std.mem.Allocator.Error!void {
+        if (self.trail.open == 0) {
+            if (self_check and self.trail.paused) std.debug.panic("`{s}` took an entry while the trail is paused", .{@tagName(list)});
+            return;
+        }
+        try self.trail.log(self.allocator, FactTrail.first_list + @backingInt(list), key, old);
+    }
+
+    /// Take back what `logAdd` logged as `e`, the last thing `list` took.
+    fn undoAdd(self: *SemContext, comptime list: CheckList, e: FactTrail.Entry) void {
+        const field = &@field(self, @tagName(list));
+        switch (list) {
+            .instantiation_sites => {
+                const last = field.pop().?;
+                std.debug.assert(last.key == FactTrail.keyOf(TypeId, e.key));
+            },
+            .generic_index => _ = field.getPtr(FactTrail.keyOf(IndexKey, e.key)).?.pop(),
+            .fn_instance_set, .api_call_set, .reach_set => {
+                const K = @FieldType(@TypeOf(field.*).KV, "key");
+                _ = field.remove(std.mem.bytesToValue(K, self.trail.olds.items[e.old..][0..@sizeOf(K)]));
+            },
+            else => {
+                const at = FactTrail.keyOf(u32, e.key);
+                if (e.old == FactTrail.absent) return field.shrinkRetainingCapacity(at);
+                const V = ListEntry(list);
+                field.items[at] = std.mem.bytesToValue(V, self.trail.olds.items[e.old..][0..@sizeOf(V)]);
+            },
         }
     }
 
@@ -6191,14 +6345,13 @@ pub const SemContext = struct {
         const id = recordKey(node);
         for (self.embed_sites.items) |e| if (e.node == id) return;
         const at = self.span(arg);
-        try self.embed_sites.append(self.allocator, .{ .node = id, .start = at.start, .end = at.end, .path = path });
+        try self.add(.embed_sites, .{ .node = id, .start = at.start, .end = at.end, .path = path });
     }
 
     /// The `$embed` call `node` is written where bytes go
-    /// (`embed_bytes`); recorded once.
+    /// (`embed_bytes`).
     pub fn recordEmbedBytes(self: *SemContext, node: Sexp) !void {
-        const id = recordKey(node);
-        if (std.mem.findScalar(NodeKey, self.embed_bytes.items, id) == null) try self.embed_bytes.append(self.allocator, id);
+        try self.record(.embed_bytes, node, {});
     }
 
     /// The `$embed` call `node`, whose file a call makes records from;
@@ -6209,7 +6362,7 @@ pub const SemContext = struct {
         for (self.embed_records.items) |r| if (r.node == id and r.size == made.size) return;
         var r = made;
         r.node = id;
-        try self.embed_records.append(self.allocator, r);
+        try self.add(.embed_records, r);
     }
 
     pub fn recordType(self: *SemContext, node: Sexp, ty: TypeId) !void {
@@ -6383,7 +6536,7 @@ pub const SemContext = struct {
     /// module emits `E`'s table of names, marked once every module is
     /// checked (`modules.ModuleGraph.decide`).
     pub fn recordTextTable(self: *SemContext, decl: NominalDecl) !void {
-        try self.text_tables.append(self.allocator, .{ .module_id = decl.module_id orelse self.module_id, .sym = decl.sym });
+        try self.add(.text_tables, .{ .module_id = decl.module_id orelse self.module_id, .sym = decl.sym });
     }
 
     /// Whether the program table records decision `d` at `at`, a name's
@@ -6902,22 +7055,21 @@ pub const SemContext = struct {
         const same: FnInstance.Context = .{};
         for (self.generic_fn_uses.items, self.generic_fn_uses_in.items, 0..) |u, at, i| {
             if (!same.eql(u, inst)) continue;
-            const g = &self.generic_fn_uses_guard.items[i];
             const old = at orelse {
-                g.* = try meetGuards(self, g.*, guard);
+                try self.meetGuard(.generic_fn_uses_guard, i, guard);
                 return false;
             };
             const new = in orelse continue;
             if (old.module == new.module and old.pos == new.pos) {
-                g.* = try meetGuards(self, g.*, guard);
+                try self.meetGuard(.generic_fn_uses_guard, i, guard);
                 return false;
             }
         }
         const owned = try self.ownFnInstance(inst);
-        try self.fn_instance_set.put(self.allocator, owned, {});
+        _ = try self.addNew(.fn_instance_set, owned);
         try self.addGeneric(.fn_uses, owned);
-        try self.generic_fn_uses_in.append(self.allocator, in);
-        try self.generic_fn_uses_guard.append(self.allocator, guard);
+        try self.add(.generic_fn_uses_in, in);
+        try self.add(.generic_fn_uses_guard, guard);
         return true;
     }
 
@@ -6931,14 +7083,14 @@ pub const SemContext = struct {
     fn recordInstanceOf(self: *SemContext, inst: FnInstance, site: u32, via: ?InstanceRoot, through_api: bool) !bool {
         if (self.fn_instance_set.contains(inst)) return false;
         const owned = try self.ownFnInstance(inst);
-        try self.fn_instance_set.put(self.allocator, owned, {});
+        _ = try self.addNew(.fn_instance_set, owned);
         for (inst.args) |a| if (self.typeInfo(a).has_type_var) {
             try self.addGeneric(.fn_uses, owned);
-            try self.generic_fn_uses_in.append(self.allocator, null);
-            try self.generic_fn_uses_guard.append(self.allocator, null);
+            try self.add(.generic_fn_uses_in, null);
+            try self.add(.generic_fn_uses_guard, null);
             return true;
         };
-        try self.fn_instances.append(self.allocator, .{ .inst = owned, .site = site, .via = via, .through_api = through_api });
+        try self.add(.fn_instances, .{ .inst = owned, .site = site, .via = via, .through_api = through_api });
         return true;
     }
 
@@ -6950,12 +7102,12 @@ pub const SemContext = struct {
         var owned = call;
         owned.args = try self.arena.allocator().dupe(TypeId, call.args);
         owned.slots = try self.arena.allocator().dupe(u32, call.slots);
-        try self.api_call_set.put(self.allocator, owned, {});
+        _ = try self.addNew(.api_call_set, owned);
         const generic = for (call.args) |a| {
             if (self.typeInfo(a).has_type_var) break true;
         } else self.typeInfo(call.recv).has_type_var;
         if (generic) return self.addGeneric(.api_calls, owned);
-        try self.api_calls.append(self.allocator, owned);
+        try self.add(.api_calls, owned);
     }
 
     /// Record a method the program reaches (`BodyReach`): one over a
@@ -6976,15 +7128,14 @@ pub const SemContext = struct {
         // A table's methods are known once conformances are checked
         // (`expandInstantiations`).
         if (r.erase != null) {
-            try self.erase_reaches.append(self.allocator, owned);
+            try self.add(.erase_reaches, owned);
             return false;
         }
         var key: std.ArrayList(u8) = .empty;
         try key.appendSlice(a, std.mem.asBytes(&r.fun));
         try key.appendSlice(a, std.mem.sliceAsBytes(r.args));
-        const gop = try self.reach_set.getOrPut(self.allocator, key.items);
-        if (gop.found_existing) return false;
-        try self.body_reaches.append(self.allocator, owned);
+        if (!try self.addNew(.reach_set, @as([]const u8, key.items))) return false;
+        try self.add(.body_reaches, owned);
         return true;
     }
 
@@ -7001,28 +7152,26 @@ pub const SemContext = struct {
     pub fn addUseGuarded(self: *SemContext, ty: TypeId, in: ?FnRef, site: u32, guard: ?[]const SymbolId) !void {
         for (self.generic_uses.items, self.generic_uses_in.items, 0..) |u, at, i| {
             if (u != ty) continue;
-            const g = &self.generic_uses_guard.items[i];
             const old = at orelse {
-                g.* = try meetGuards(self, g.*, guard);
+                try self.meetGuard(.generic_uses_guard, i, guard);
                 return;
             };
             const new = in orelse continue;
             if (old.module == new.module and old.pos == new.pos) {
-                g.* = try meetGuards(self, g.*, guard);
+                try self.meetGuard(.generic_uses_guard, i, guard);
                 return;
             }
         }
         try self.addGeneric(.uses, ty);
-        try self.generic_uses_in.append(self.allocator, in);
-        try self.generic_uses_at.append(self.allocator, site);
-        try self.generic_uses_guard.append(self.allocator, guard);
+        try self.add(.generic_uses_in, in);
+        try self.add(.generic_uses_at, site);
+        try self.add(.generic_uses_guard, guard);
     }
 
     /// Add `entry` to `list`, indexed by the type and integer parameters
     /// it mentions (`addUse` for `uses`).
-    pub fn addGeneric(self: *SemContext, comptime list: GenericList, entry: @typeInfo(@FieldType(@FieldType(SemContext, "generic_" ++ @tagName(list)), "items")).pointer.child) !void {
-        const items = &@field(self, "generic_" ++ @tagName(list));
-        const at: u32 = @intCast(items.items.len);
+    pub fn addGeneric(self: *SemContext, comptime list: GenericList, entry: ListEntry(@field(CheckList, "generic_" ++ @tagName(list)))) !void {
+        const at: u32 = @intCast(@field(self, "generic_" ++ @tagName(list)).items.len);
         switch (list) {
             .uses => try self.indexParams(list, at, entry),
             .arrays => try self.indexParams(list, at, entry.ty),
@@ -7037,7 +7186,7 @@ pub const SemContext = struct {
                 for (entry.args) |ty| try self.indexParams(list, at, ty);
             },
         }
-        try items.append(self.allocator, entry);
+        try self.add(@field(CheckList, "generic_" ++ @tagName(list)), entry);
     }
 
     /// Index entry `at` of `list` under each parameter `ty` mentions.
@@ -7047,10 +7196,14 @@ pub const SemContext = struct {
             .type_var, .ct_param => |sym| {
                 // Another module's parameter is indexed by its own module.
                 if (!self.owns(sym)) return;
-                const gop = try self.generic_index.getOrPut(self.allocator, .{ .list = list, .param = sym.sym });
+                const key: IndexKey = .{ .list = list, .param = sym.sym };
+                const gop = try self.generic_index.getOrPut(self.allocator, key);
                 if (!gop.found_existing) gop.value_ptr.* = .empty;
                 const entries = gop.value_ptr;
-                if (entries.items.len == 0 or entries.getLast() != at) try entries.append(self.allocator, at);
+                if (entries.items.len == 0 or entries.getLast() != at) {
+                    try entries.append(self.allocator, at);
+                    try self.logAdd(.generic_index, key, @as(?u8, null));
+                }
                 return;
             },
             else => {},
@@ -8140,9 +8293,7 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
         if (reached) |r| {
             if (builtin or (try r.types.getOrPut(ctx.allocator, concrete)).found_existing) continue;
         } else {
-            const gop = try ctx.instantiation_sites.getOrPut(ctx.allocator, concrete);
-            if (gop.found_existing) continue;
-            gop.value_ptr.* = item.site;
+            if (!try ctx.addInstance(concrete, item.site)) continue;
             // A frozen value of a parameter is checked by its requirement
             // (`requireFrozen`), once for each parameter.
             if (builtin and inst.sym == ctx.builtins.frozen) continue;
@@ -9873,7 +10024,7 @@ pub fn arrayOversized(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?u12
 
 /// Report that `ty` takes `bytes`, more than `max_value_bytes`.
 pub fn reportOversized(ctx: *SemContext, pos: u32, ty: TypeId, bytes: u128) std.mem.Allocator.Error!void {
-    try ctx.oversized.put(ctx.allocator, ty, {});
+    try ctx.putIn(.check, .oversized, ty, {});
     try ctx.err(pos, "`{s}` takes {d} bytes; a value takes at most {d} (8 MiB), since it may live on the stack. Keep larger data in a `List`", .{ try formatType(ctx, ty), bytes, max_value_bytes });
 }
 
@@ -9969,7 +10120,7 @@ pub fn tooDeepByItself(ctx: *SemContext, ty: TypeId, sym: SymbolRef, subst: Type
 /// Report that `ty` nests `depth` levels by value, more than
 /// `max_value_depth`.
 pub fn reportTooDeep(ctx: *SemContext, pos: u32, ty: TypeId, depth: u32) std.mem.Allocator.Error!void {
-    try ctx.oversized.put(ctx.allocator, ty, {});
+    try ctx.putIn(.check, .oversized, ty, {});
     try ctx.err(pos, "`{s}` nests {d} types deep by value; a value nests at most {d} deep. Hold a part in a box (`^T`) or a `List`", .{ try formatType(ctx, ty), depth, max_value_depth });
 }
 
@@ -14657,7 +14808,7 @@ pub fn requireFrozen(ctx: *SemContext, ty: TypeId, pos: u32) std.mem.Allocator.E
     var held: std.ArrayList(SymbolId) = .empty;
     defer held.deinit(ctx.allocator);
     try reachedTypeVars(ctx, ty, &held, ctx.allocator);
-    for (held.items) |param| try ctx.generic_requirements.append(ctx.allocator, .{ .param = param, .req = .frozen, .pos = pos, .op = "freezes" });
+    for (held.items) |param| try ctx.add(.generic_requirements, .{ .param = param, .req = .frozen, .pos = pos, .op = "freezes" });
 }
 
 /// Why a frozen value cannot hold a `ty`, whose part `blocker` changes
@@ -19159,6 +19310,66 @@ test "trail: a rollback gives each fact and symbol the value it had at the mark,
     try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
     try ctx.recordType(plus, ctx.types.bool_id);
     try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
+}
+
+test "trail: a rollback takes back what each list a check adds to took since the mark" {
+    var r = try factsRun(
+        \\obj Pair[T]
+        \\  a: T
+        \\  b: T
+        \\
+        \\fun first[T: Copy](p: ?Pair[T]) -> T
+        \\  p.a
+        \\
+        \\sub main()
+        \\  print(first(Pair(a: 1, b: 2)))
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    const pair = for (ctx.instantiation_sites.keys()) |ty| {
+        if (ctx.types.get(ty) == .parameterized_nominal and ctx.owns(ctx.types.get(ty).parameterized_nominal.sym)) break ctx.types.get(ty).parameterized_nominal.sym;
+    } else unreachable;
+    const param = ctx.symbols.items[ctx.localSym(pair)].type_params.?[0];
+    const tv = try ctx.intern(.{ .type_var = ctx.ref(param) });
+    const known = try ctx.intern(.{ .parameterized_nominal = .{ .sym = pair, .args = try ctx.dupeIds(&.{ctx.types.bool_id}) } });
+    const open = try ctx.intern(.{ .parameterized_nominal = .{ .sym = pair, .args = try ctx.dupeIds(&.{try ctx.intern(.{ .optional = tv })}) } });
+    const refs = paramRefs(ctx, pair);
+    const inst: FnInstance = .{ .name = "f", .params = refs, .args = &.{ctx.types.bool_id}, .own = 1 };
+    const generic: FnInstance = .{ .name = "f", .params = refs, .args = &.{open}, .own = 1 };
+
+    // One use stands before the mark, whose guard the check narrows.
+    try ctx.addUseGuarded(open, null, 0, &.{param});
+    var lens: [n_lists]usize = undefined;
+    inline for (0..n_lists) |i| lens[i] = listLen(ctx, @fromBackingInt(@intCast(i)));
+    const indexed = ctx.paramEntries(.uses, param).len;
+    const guard = ctx.generic_uses_guard.getLast();
+
+    for (0..2) |_| {
+        const m = ctx.mark();
+        try std.testing.expect(try ctx.addInstance(known, 0));
+        try std.testing.expect(!try ctx.addInstance(known, 0));
+        try std.testing.expect(try ctx.recordFnInstance(inst, 0, null));
+        try std.testing.expect(try ctx.recordFnInstanceGuarded(generic, 0, null, null));
+        try std.testing.expect(!try ctx.recordFnInstanceGuarded(generic, 0, null, null));
+        try ctx.addUseGuarded(open, null, 0, null);
+        try ctx.addUseGuarded(try ctx.intern(.{ .parameterized_nominal = .{ .sym = pair, .args = try ctx.dupeIds(&.{open}) } }), null, 0, null);
+        try ctx.add(.generic_requirements, .{ .param = param, .req = .not_error, .pos = 0, .op = "!" });
+        try std.testing.expectEqual(null, ctx.generic_uses_guard.items[ctx.generic_uses_guard.items.len - 2]);
+        try std.testing.expectEqual(indexed + 1, ctx.paramEntries(.uses, param).len);
+        try ctx.rollback(m);
+
+        inline for (0..n_lists) |i| try std.testing.expectEqual(lens[i], listLen(ctx, @fromBackingInt(@intCast(i))));
+        try std.testing.expectEqual(indexed, ctx.paramEntries(.uses, param).len);
+        try std.testing.expectEqual(guard, ctx.generic_uses_guard.getLast());
+    }
+}
+
+/// How many entries `list` holds; 0 for `generic_index`, whose keys stay.
+fn listLen(ctx: *const SemContext, comptime list: CheckList) usize {
+    const field = &@field(ctx, @tagName(list));
+    if (list == .generic_index) return 0;
+    return if (@hasField(@TypeOf(field.*), "items")) field.items.len else field.count();
 }
 
 test "storage: a header points at a place its temporaries reach, never into one" {
