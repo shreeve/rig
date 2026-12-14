@@ -422,7 +422,7 @@ test "write slice as read", '''
   a = [1, 2, 3]
   w = !a[..]
   print(sum2(w, w))
-  r = id(w)
+  r = id(?w)
   print(w[0], r)
   w[0] = 5
   print(a)

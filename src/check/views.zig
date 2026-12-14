@@ -1694,9 +1694,10 @@ pub fn checkExpr(self: *Checker, e: Sexp, expected: TypeId) Error!void {
     try checkExprAgainst(self, e, expected);
     // A branching value, or a path from one, that goes where it
     // stands as a view is viewed there (`viewedInPlace`); a function's
-    // result hands its views to the caller. A branch reported already
-    // names what to write.
-    if (viewedBranch(e) == .nil or StmtCheck.isReturnLeaf(self, e) or self.ctx.diagnostics.items.len > mark) return;
+    // result hands its views to the caller. A branch reported with an
+    // exact fix names what to write.
+    if (viewedBranch(e) == .nil or StmtCheck.isReturnLeaf(self, e)) return;
+    for (self.ctx.diagnostics.items[@min(mark, self.ctx.diagnostics.items.len)..]) |d| if (d.fix) |f| if (f.kind == .exact) return;
     if (viewedInPlace(self, e, expected)) |kind| {
         if (kind == .read and try plainArgCopy(self, e)) return;
         _ = try viewsBranch(self, e, .nil, kind);
@@ -2739,7 +2740,11 @@ fn unmarkedView(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error
     var want = expected;
     while (true) switch (types.get(want)) {
         .optional => |inner| want = inner,
-        .fallible => |f| want = f.ok,
+        // (An error is returned as one.)
+        .fallible => |f| {
+            if (sema.isErrorSet(self.ctx, sema.unwrapViews(self.ctx, actual))) return false;
+            want = f.ok;
+        },
         .read_view, .slice, .string_view => break,
         else => return false,
     };

@@ -261,7 +261,7 @@ test "R15-p-qs", "true 0 999 2000"
       ok = false
   print(ok, v[0], v[v.len - 1], v.len)
 
-fail "R15-p-r5", "bare use of write view `w` in binding would copy it, and a write view never copies; use `<w` to move it"
+fail "R15-p-r5", "a view of `w` is kept here, so it is written `?w`"
   v: List[Int] = List()
   !v.push(1)
   w = !v[..]

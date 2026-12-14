@@ -354,6 +354,28 @@ test "a slice read where it stands is a view of what it slices", "bc\n2 2\n2\ntr
   !xs.clear()
   print(s.len + xs.len)
 
+test "a write view of a slice is the only view `for`, a method, and `copy_from` make", "[2, 4, 3]\n[4, 3, 3]\n[[1, 0], [0, 4]]\n[7, 3, 3]"
+  sub shift(to: ![]Int, from: ![]Int)
+    !to.copy_from(from)
+
+  a = [1, 2, 3]
+  for x in !a[..2]
+    x *= 2
+  print(a)
+  b = [4, 3]
+  !a[..2].copy_from(b)
+  print(a)
+  grid = [[1, 2], [3, 4]]
+  for x in !grid[0][1..]
+    x = 0
+  for x in !grid[a.len - 2][..1]
+    x = 0
+  print(grid)
+  c = [7, 8]
+  shift(!a[..1], !c[..1])
+  !a[2..].copy_from(b[1..])
+  print(a)
+
 fail "a slice a `match` matches is held through its arms", "9:5: cannot change `s` while a read view of it is still in use", "13:3: cannot change `xs` while a read view of it is still in use", errors: 2
   # The reference checker (test/oracle) reads a bare slice as a view too.
   #

@@ -258,16 +258,16 @@ test "review-copies-2-q13a-ret-write-as-read-fallible", '''
 
   fun ri(w: !Int, ok: Bool) -> (?Int)!
     return Bad.oops if not ok
-    w
+    ?w
 
   fun rp(w: !P, ok: Bool) -> (?P)!
     return Bad.oops if not ok
-    w
+    ?w
 
   fun ro(w: !P, k: Int) -> (?P)?!
     return Bad.oops if k == 0
     return none if k == 1
-    w
+    ?w
 
   n = 3
   m = 4
@@ -293,7 +293,7 @@ test "review-copies-2-q13b-ret-write-as-read-fallible-view", '''
 
   fun rp(w: !P, ok: Bool) -> (?P)!
     return Bad.oops if not ok
-    w
+    ?w
 
   a = P(x: 1)
   b = P(x: 2)

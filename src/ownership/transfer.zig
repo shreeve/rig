@@ -4137,7 +4137,14 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
         spec.elem_view = true;
         const found = self.errors_found;
         const temps_start = self.temps.items.len;
-        const value = try walkE(self, source_e);
+        // `for x in !xs[a..b]` writes the elements through the loan the
+        // loop takes below, not through a read view of the slice.
+        const value = value: {
+            const saved = self.viewing;
+            defer self.viewing = saved;
+            if (mode == .write) self.viewing = sema.decisionKeyOf(source);
+            break :value try walkE(self, source_e);
+        };
         // The type checker let the loop read a source a call gives in
         // place where the recorded fact says its loans name only places
         // (`sema.livesIn`, CORE §9); the loans walked here agree, or

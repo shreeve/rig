@@ -1536,7 +1536,7 @@ test "review-place-b14-n002 readptr match", "1 0"
     _ => ?a
   print(h.r.v.len, a.v.len)
 
-fail "review-place-b14-n003 readptr from wb", "bare use of write view `w` in field assignment would copy it, and a write view never copies; use `<w` to move it"
+fail "review-place-b14-n003 readptr from wb", "a view of `w` is kept here, so it is written `?w`"
   obj Big
     v: List[Int]
 

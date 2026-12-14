@@ -3569,6 +3569,9 @@ pub fn elemsCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method
             const saved = self.expect.viewed_temp;
             defer self.expect.viewed_temp = saved;
             self.expect.viewed_temp = args[0];
+            const saved_view = self.expect.view_arg;
+            defer self.expect.view_arg = saved_view;
+            self.expect.view_arg = args[0];
             try ViewCheck.checkExpr(self, args[0], params[1]);
         },
         .fill => try ViewCheck.checkExpr(self, args[0], params[1]),
