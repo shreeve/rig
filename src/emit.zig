@@ -802,7 +802,10 @@ pub const Emitter = struct {
     /// (`writeVectorOpen`), and LLVM still folds the never-written value.
     /// Its value is also the constant `__rig_init_<name>`, which a field's
     /// default reads (`emitDefault`), since Zig must know a default when
-    /// it compiles.
+    /// it compiles. A `none` of an optional held in its payload's bytes
+    /// (`Opt(Node)` of an object that names its none) is built by the
+    /// runtime's helper, which Zig runs as it compiles:
+    /// `rig.pack(rig.Opt(Node), null)`.
     fn emitConst(self: *Emitter, node: Sexp) Error!void {
         const target = ir.Set.target(node);
         const ty = self.typeOf(target) orelse return self.unsupported(node, "an untyped constant");
@@ -815,7 +818,8 @@ pub const Emitter = struct {
             const saved = self.keep_comptime;
             defer self.keep_comptime = saved;
             self.keep_comptime = true;
-            try self.emitBare(ir.Set.value(node));
+            const value = ir.Set.value(node);
+            if (self.routedOptional(ty) and self.facts.node(.isNoneLeaf, value)) try self.emitValueAs(value, ty) else try self.emitBare(value);
         }
         try self.w.writeAll(";\n");
         if (!vector) return;

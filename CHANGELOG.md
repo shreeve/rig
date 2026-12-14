@@ -27,6 +27,7 @@ the `rig` to check with).
 ### Fixed
 
 - **`rig test std.file` and `rig test std.net` build.** A module of the standard library tested as the root (`rig test std.NAME`) names its errors and types by its name, `error.@"std.file.Error.not_found"`, as its Zig shim does, where the root's own are unqualified; the two modules whose shims fail were rejected by Zig ("returns `error.std.file.Error.not_found`, which is not an error of module `std.file`"). Its errors print as its users see them, `datetime.Error.range`. `test/cli/test_std_module.sh` runs `rig test` on every module of the library.
+- **A module constant `none` of an object that names its none builds.** `NONE: NodeId? = none`, where `NodeId` names its none (`none id == 0`), is held in the object's bytes, and its constant is now built by the runtime's helper as Zig compiles, `rig.pack(rig.Opt(NodeId), null)`, where it was a Zig `null` Zig rejected ("expected type 'rig.runtime.Niche(...)', found '@TypeOf(null)'"); so is one of an object that holds such an object, an optional of it, and a ternary of them.
 
 ## v0.7.0 (2026-12-13)
 
