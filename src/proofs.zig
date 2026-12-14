@@ -578,9 +578,11 @@ const Pass = struct {
         };
     }
 
-    /// A `List[T]`, held by value.
+    /// A `List[T]` or a `String`, held by value: it owns its elements or
+    /// bytes, and only a write of it changes how many there are.
     fn isList(p: *const Pass, ty: sema.TypeId) bool {
         return switch (p.ctx.types.get(ty)) {
+            .string => true,
             .parameterized_nominal => |pn| pn.sym == p.ctx.builtins.list,
             else => false,
         };
@@ -605,10 +607,11 @@ const Pass = struct {
 
     /// `s` of a bound `len(s)` (a positive list): an own binding that is
     /// a slice view, whose length changes only when the binding is
-    /// assigned; an own binding that is a List or a view of one; or a
-    /// field path `d.f.g` from an own binding `d`, an object or a view of
-    /// one, through fields that hold objects by value, to a List, whose
-    /// length changes only where a write of `d` says so.
+    /// assigned; an own binding that is a List, a String, or a view of
+    /// one; or a field path `d.f.g` from an own binding `d`, an object or a
+    /// view of one, through fields that hold objects by value, to a List
+    /// or a String, whose length changes only where a write of `d` says
+    /// so.
     fn lenPlace(p: *Pass, e: Sexp) Error!?Place {
         if (e == .src) {
             const sym = p.ctx.symbolOf(e) orelse return null;

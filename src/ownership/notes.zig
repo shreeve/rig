@@ -693,6 +693,27 @@ pub fn reportCallHeld(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     if (hv.name.len > 0) try note(self, hv.decl, "`{s}` still holds it after the call", .{hv.name});
 }
 
+/// What holds the source of a `for` over an iterator, or of a chain,
+/// when `holder` is the hidden binding of one (`rig.HiddenName`).
+fn walkerOf(self: *const Checker, holder: ?VarId) ?[]const u8 {
+    const name = self.vars.items[holder orelse return null].name;
+    if (std.mem.eql(u8, name, rig.hiddenIteratorName())) return "loop";
+    return if (std.mem.eql(u8, name, rig.hiddenChainName())) "chain" else null;
+}
+
+/// `: `t = mk()`, then `for l in t.lines()``: the line at `pos`, where
+/// temporary `temp` is written, with a name in its place. Nothing for
+/// a statement of several lines.
+fn boundFirst(self: *Checker, pos: u32, temp: []const u8) Error![]const u8 {
+    const source = self.source;
+    if (pos >= source.len or !std.mem.startsWith(u8, source[pos..], temp) or std.mem.findScalar(u8, temp, '\n') != null) return "";
+    const start = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
+    const end = std.mem.findScalarPos(u8, source, pos, '\n') orelse source.len;
+    const line = std.mem.trim(u8, source[start..pos], " ");
+    const after = std.mem.trimEnd(u8, source[pos + temp.len .. end], " ");
+    return std.fmt.allocPrint(self.arena(), ": `t = {s}`, then `{s}{s}t{s}`", .{ temp, line, if (std.mem.endsWith(u8, source[start..pos], " ")) " " else "", after });
+}
+
 /// A view `l` of a statement's temporary that `holder` keeps past
 /// the statement.
 pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
@@ -710,6 +731,9 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // A view the statement holds owns nothing it could drop: what
     // it views is held only while the statement runs.
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
+    if (!is_view) if (walkerOf(self, holder)) |walker| {
+        return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, try boundFirst(self, l.pos, name) });
+    };
     if (is_view) {
         try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first", .{ name, name, name });
     } else try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it; bind the value to a name first", .{temp});

@@ -161,7 +161,7 @@ fn endsHere(self: *const Checker, b: *const Body, lv: lir.VarId, mark: state.Var
 
 /// The checker vars made since `mark` that end where expression `e`
 /// ends (`endsOf`): those of the region it is, under its coercions,
-/// holds, and a view sigil, of kind `kind` (a header that ends its
+/// holds, and a view or move sigil, of kind `kind` (a header that ends its
 /// temporaries, or the region a call holds its parts in); for a header
 /// that is a range, each bound's, the last one's first.
 pub fn endsAt(self: *Checker, e: Expr, mark: state.VarId, kind: lir.Region.Kind) Error![]const state.VarId {
@@ -173,7 +173,7 @@ pub fn endsAt(self: *Checker, e: Expr, mark: state.VarId, kind: lir.Region.Kind)
             if (reg.kind == kind or (kind == .call and reg.kind == .value)) return endsOf(self, r, mark, kind == .call);
             id = under(b, reg.value orelse return &.{});
         },
-        .op => |o| if (o.kind == .view and o.args.len == 1) {
+        .op => |o| if ((o.kind == .view or o.kind == .move) and o.args.len == 1) {
             id = under(b, o.args[0]);
         } else if (kind == .header and o.node.isKind(.@"..")) {
             var out: std.ArrayList(state.VarId) = .empty;

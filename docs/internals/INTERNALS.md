@@ -1663,6 +1663,15 @@ but none moves out of it. A branch is a value, never a place (Core
 §3), so a header that reads one in place views it, and each leaf is
 viewed instead ([What an expression hands over](#what-an-expression-hands-over)).
 
+The arms run after the header dropped its temporaries, so a subject
+that views one may be tested only for what it holds itself: its tag, a
+plain field, whether an optional holds a value, a slice's length. The
+ownership checker rejects a match whose subject is a pointer into one, and
+one with a pattern that compares what a view in the subject reaches
+(`lower.comparesViewed`): text, or a value viewed by pointer, as the
+subject or as a payload field, at the matched instance, which typecheck
+records (`Facts.viewed_values`). What a name binds is checked as a view.
+
 A payload or element is bound by one rule, from its type: a copy of
 a value that copies (`sema.copies`), a view (`?F`) of anything else, captured
 by pointer, including the binding of a catch-all arm and a binding a
@@ -1875,12 +1884,30 @@ while that view's loan lives, and what a `?String` or a `[]T` views, are
 not: the slice is a value carrying the view's loans. `synthSlice` types
 it as that view, whose own rows are the
 slice's (`sliceViewOf`), and the same branch records it implicit with no
-rows: it is the view already. The ownership checker walks an implicit
+rows: it is the view already. A slice that is only read where it
+stands (`Expect.view_used`: the subject of a `match` or `matches`, a side
+of a comparison, what a member reads, a method's self, a chain's source)
+is that view too (`viewedSlice`). The ownership checker walks an implicit
 view with no rows as `?e` (`walkImplicitView`), so the slice is walked
 exactly as `?xs[a..b]` is, and emit writes it as it writes
-`?xs[a..b]`: the slice. Where the parameter takes a write view or a
-value of its own, the argument is rejected with what to write
+`?xs[a..b]`: the slice. It asks for one wherever it walks an expression
+(`bareView`), not at each construct that may read one. A bit per node and
+leaf (`SemContext.bare_views`), set as a view is recorded and never
+cleared, answers no for nearly every expression before any table is read.
+A self-checking build stops at a view that bit leaves out, and at an
+implicit view recorded in code it walked and never walked as a view
+(`expectViewsWalked`). A view is checked at the point of the operand
+that makes it (`live.enter`), where what a later operand uses is still in
+use, not at the point of the call. Where the parameter takes a write
+view or a value of its own, the argument is rejected with what to write
 (`sliceArgRejected`); a slice anywhere else is written with its view.
+
+A view that is kept is written. `unmarkedView` reports a bare place, an
+owner or a held write view, where a read view of it is bound, stored in a
+field, a payload, or an element, assigned, or returned; `keptViews` reports
+one a call's result, a chain's, or a `match` over a slice carries out of
+its statement, and one a call stores. Both give the `?` as an exact fix
+(`view.kept`, `view.returned`).
 
 A variant literal whose enum comes from where it goes, `.v` or
 `.v(...)`, where a view held by address goes (a `?E` of an enum that is
@@ -2007,7 +2034,8 @@ walks as taking the source; and for each argument of `print`,
 (`print_by_address`: a function's binding, or a field or element, not a
 slice, of a type read by address), which emit passes as an address. The
 ownership checker holds every place an argument reads in place while the
-later arguments run (`holdRead`), a rule of loans that covers these;
+later arguments run (`holdRead`), through a write view what it reaches, a
+slice's elements included, a rule of loans that covers these;
 and for each operand of `==` or `!=` beside `none` or a bare `.variant`,
 whether the test drops it (`drops_when_tested`: a value made there that
 moves and that no statement slot keeps, which `rig.isNone` or

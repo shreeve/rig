@@ -7,15 +7,14 @@ states the ownership model in full; [SYNTAX](SYNTAX.md) and
 **The forms first guesses miss most.** Writers new to Rig guess these
 wrong more than anything else:
 
-- A view of an owner is marked, a view of a view is not: `for line in
-  ?text.lines()` walks an owned `String`, and `for line in text.lines()`
-  a `?String` parameter. An owned `String` is indexed through a view,
-  `t = ?s`, then `t[i]`, a byte.
+- Write `?` to keep a view, and leave it out to use one: `for line in
+  text.lines()` and `size(v)` use one, `r = ?v` and `r = head(?v)` keep
+  one. `s[i]` is a byte of a `String`, copied out.
 - A bare owner becomes a read view where the parameter reads:
   `widest(report)`. Where the parameter owns, write `<x` to move or `+x`
   to clone.
 - `for i, x in xs` gives the index first, `for k, v in m` a `Map`'s
-  entries in insertion order, and `for i, line in ?text.lines()` counts
+  entries in insertion order, and `for i, line in text.lines()` counts
   any walk.
 - `x = x ?? return 1` would leave `x` a `T?`; `new x = x ?? return 1`
   binds the value. `??` takes one value or a jump, never a block.
@@ -35,12 +34,11 @@ fun widest(text: ?String) -> Int
 
 sub main()
   report = String("ab\nabcd")
-  for i, line in ?report.lines()
+  for i, line in report.lines()
     print(i, line)
   at = report.index_of("c")
   new at = at ?? return
-  t = ?report
-  print(widest(report), at, t[at])
+  print(widest(report), at, report[at])
 ```
 
 ```output
@@ -138,8 +136,10 @@ while `r` is used later, `v` may not change, move, or drop. `for x in
 ?v` reads each element in place, and `for x in !v` lets the body change
 it. The same holds for a call whose result keeps a view of its argument:
 `r = head(?v)`, `xs = ?b.all()`, `vs = ?v.filter(f).collect()`, and
-`!xs.push(head(?v))` are written, while `print(head(v).len)` needs no
-mark, since its view ends with the statement.
+`!xs.push(head(?v))` are written, and so is the view a `return` makes,
+`return ?@name`. Where a view is only used it needs no mark:
+`print(head(v).len)`, `n = v.filter(f).count()`, `for line in s.lines()`.
+A `?` written there anyway means the same.
 
 **A call keeps only what it says.** A view passed to a call ends when the
 call returns, unless the function names that parameter in `keeps`:
@@ -211,7 +211,9 @@ repeats until a `break`, and is the one loop that gives one:
 `r = loop` ... `break v`. No loop has an `else`, and `??` takes one
 value or a jump, `o ?? return`, never a block. A search is a chain,
 `xs.find(|x| x > 3) ?? 0`, or `xs.index_of(x)` and `xs.contains(x)` on a
-List, an array, or a slice.
+List, an array, or a slice. `for x in xs.reverse()` and
+`for i in (0..n).reverse()` walk from the end; `!xs.reverse()` reverses a
+List in place.
 
 **Closures.** `|+n, x| x + n` names how it holds each outer value: `+n`
 copies or clones it, `?n` and `!n` make views of it, `<n` takes it, `~n` holds

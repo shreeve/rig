@@ -678,6 +678,13 @@ pub const rows = [_]Row{
     // two names. Exact where the loop then means what it meant.
     .{ .id = "loop.enumerate", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` with two names counts any source's items: `for i, x in xs`" },
     .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
+    // A view kept is written: `r = head(?v)`, `return ?@name`.
+    .{ .id = "view.kept", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a view a call's result keeps is written `?`" },
+    .{ .id = "view.returned", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a view a function returns is written `?`" },
+    // `reverse` is a chain's first stage, which walks a source from its
+    // end, and, marked, the List's method that writes it.
+    .{ .id = "chain.reverse_unused", .kind = .exact, .site = .computed, .shape = .edit, .says = "; to reverse it in place, mark the write: `!{self}.reverse()`" },
+    .{ .id = "chain.reverse_range", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a range is reversed in parentheses" },
     // An integer written as text in a base is a template's format spec.
     .{ .id = "text.format_int", .kind = .exact, .site = .member, .module = "std.text", .old = "format_int", .shape = .spec, .says = "; a template writes an integer in a base by a format spec in its slot: `` `{n:x}` `` for base 16 (`X` upper case), `o` for 8, `b` for 2, and no spec for 10" },
     // 0.7: std's error members renamed, and crypto's two sets folded into

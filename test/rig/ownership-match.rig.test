@@ -1693,6 +1693,300 @@ fail "match view into header temporary", "34:13: this `match` reads the view its
     .a(n) if n > k => print("a", n)
     _ => print("other")
 
+fail "match guard writes the subject by another name", "38:14: cannot change `l` while a write view of it is still in use", "42:14: cannot change `p` while a write view of it is still in use", "46:18: cannot change `p` while a write view of it is still in use", "50:14: cannot change `p` while a read view of it is still in use", "54:14: cannot change `l` while a write view of it is still in use", "58:14: cannot change `l` while a write view of it is still in use", "62:14: cannot change `l` while a write view of it is still in use", errors: 7
+  # A match reads plain data where it is (`w[0]`, `head(w).n`), again after
+  # a guard that failed: nothing the guard calls changes it, whatever name
+  # reaches it.
+  enum E
+    a(x: Int)
+    b
+
+  obj P
+    n: Int
+    e: E
+
+  fun grow(l: !List[Int]) -> Bool
+    for _ in 0..100
+      !l.push(1)
+    false
+
+  fun more(l: !List[P]) -> Bool
+    for _ in 0..100
+      !l.push(P(n: 1, e: .b))
+    false
+
+  fun head(l: ?List[P]) -> ?P
+    ?l[0]
+
+  fun all(l: ?List[Int]) -> []Int
+    ?l[0..]
+
+  fun last(s: ?String) -> Int
+    s.len - 1
+
+  fun name() -> String
+    String("a")
+
+  l = List([7, 8])
+  p = List([P(n: 7, e: .a(x: 3))])
+  w = !l
+  match w[0]
+    7 if grow(!l) => print("no")
+    _ => print("other")
+  w2 = !p
+  match w2[0].n
+    7 if more(!p) => print("no")
+    _ => print("other")
+  w3 = !p
+  match head(w3).e
+    .a(x) if more(!p) => print("no", x)
+    _ => print("other")
+  r = ?p
+  match r[0].n
+    7 if more(!p) => print("no")
+    _ => print("other")
+  w4 = !l
+  match all(w4)[0]
+    7 if grow(!l) => print("no")
+    _ => print("other")
+  w6 = !l
+  match w6[last(name())]
+    7 if grow(!l) => print("no")
+    _ => print("other")
+  w7 = !l
+  match w7[last(name())] if w7.len > 1 else w7[0]
+    7 if grow(!l) => print("no")
+    _ => print("other")
+
+test "match guard changes what the match does not read", "seven k1 101\nseven"
+  obj H
+    a: List[Int]
+    b: List[Int]
+
+  fun grow(l: !List[Int]) -> Bool
+    for _ in 0..100
+      !l.push(1)
+    false
+
+  l = List([7, 8])
+  k = List([1])
+  w = !l
+  match w[0]
+    7 if grow(!k) => print("no")
+    7 => print("seven", "k1", k.len)
+    _ => print("other")
+  h = H(a: List([7]), b: List([8]))
+  a = !h.a
+  match a[0]
+    7 if grow(!h.b) => print("no")
+    7 => print("seven")
+    _ => print("other")
+
+fail "match text in a header temporary", "17:13: this `match` reads the view its subject returns after its header drops the temporary `mk()` it points into; bind `mk()` to a name first", "21:9: this `match` reads the view", "24:17: this `match` reads the view", "27:14: this `match` reads the view", "30:31: this `match` reads the view", "33:13: this `matches` reads the view", "34:13: a view of the temporary `mk()` outlives its statement", errors: 7
+  # Text is compared where it is too, by each literal of the patterns, after
+  # the header: text in a temporary the header made is rejected whether or
+  # not a pattern names it.
+  fun mk() -> String
+    String("abc")
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun maybe(t: ?String) -> (?String)?
+    t
+
+  s = mk()
+  match tail(s)
+    "bc" => print("bc")
+    _ => print("other")
+  match tail(?mk())
+    "bc" => print("bc")
+    _ => print("other")
+  n = 2
+  match (?mk()).trim()
+    "abc" if n > 1 => print("abc")
+    _ => print("other")
+  k = match tail(?mk())
+    "bc" => 1
+    _ => 2
+  match maybe(?mk()) ?? "none"
+    "abc" => print("abc")
+    _ => print("other")
+  match "a" if n > 2 else tail(?mk())
+    "bc" => print("bc")
+    _ => print("other")
+  print(tail(?mk()) matches "bc", k)
+  match tail(?mk())
+    "bc" => print("bc")
+    t => print(t)
+
+fail "a pattern compares text a payload holds in a header temporary", "55:13: this `match` reads the view its subject returns after its header drops the temporary `mk()` it points into; bind `mk()` to a name first", "58:14: this `match` reads the view", "61:13: this `match` reads the view", "64:22: this `match` reads the view", "67:16: this `matches` reads the view", "69:14: this `matches` reads the view", "70:9: this `matches` reads the view", "72:14: this `matches` reads the view", "74:14: this `match` reads the view", "77:16: this `match` reads the view", "81:12: this `matches` reads the view", errors: 11, whole: true
+  # A literal for a field that is a view reads what the view reaches.
+  enum Tok
+    name(s: ?String)
+    two(a: ?String, b: Int)
+    num(n: Int)
+    opt(o: (?String)?)
+    eof
+
+  enum Mark
+    at(s: ?Shape)
+    hue(c: ?Color)
+    own(t: String)
+
+  enum Shape
+    dot
+    circle(r: Int)
+
+  enum Color
+    red
+    blue
+
+  enum Opt[T]
+    some(v: T)
+    none_
+
+  obj Lexer
+    text: String
+
+    fun tok(?@) -> Tok
+      Tok.name(s: ?@text)
+
+  fun mk() -> String
+    String("abcdefgh", " and more text")
+
+  fun tok(t: ?String) -> Tok
+    Tok.name(s: t)
+
+  fun two(t: ?String) -> Tok
+    Tok.two(a: t, b: 3)
+
+  fun some(t: ?String) -> Opt[?String]
+    Opt.some(v: t)
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun at(l: ?List[Shape]) -> Mark
+    Mark.at(s: ?l[0])
+
+  fun shapes() -> List[Shape]
+    List([Shape.dot, Shape.circle(r: 2)])
+
+  sub main()
+    c = mk().len > 2
+    match tok(mk())
+      .name("abcdefgh and more text") => print("same")
+      _ => print("other")
+    match tok(?mk())
+      .eof, .name(s: "abcdefgh and more text") if c => print("same")
+      _ => print("other")
+    match two(mk())
+      .two(a: "abcdefgh and more text", :b) => print(b)
+      _ => print("other")
+    k = match tok(tail(mk()))
+      .name("x"), .name("bcdefgh and more text") => 1
+      _ => 2
+    if c and tok(mk()) matches .name("abcdefgh and more text")
+      print(k)
+    print(tok(?mk()) matches (.eof, .name("abcdefgh and more text")))
+    print(Lexer(text: mk()).tok() matches .name("abcdefgh and more text"))
+    # The field's type is the instance's.
+    print(some(mk()) matches .some("abcdefgh and more text"))
+    # A match that takes a made value drops the header's temporaries too.
+    match <tok(mk())
+      .name("abcdefgh and more text") => print("same")
+      _ => print("other")
+    match <tail(?mk())
+      "bcdefgh and more text" => print("same")
+      _ => print("other")
+    # So does a tag read where a view points.
+    print(at(shapes()) matches .at(.dot))
+
+test "a pattern over a header temporary that reads only the payload", "name\nthree\nsmall 3\nsome\ntrue true\nred\nsame true", whole: true
+  enum Tok
+    name(s: ?String)
+    two(a: ?String, b: Int)
+    num(n: Int)
+    opt(o: (?String)?)
+    eof
+
+  enum Mark
+    at(s: ?Shape)
+    hue(c: ?Color)
+    own(t: String)
+
+  enum Shape
+    dot
+    circle(r: Int)
+
+  enum Color
+    red
+    blue
+
+  enum Opt[T]
+    some(v: T)
+    none_
+
+  obj Lexer
+    text: String
+
+    fun tok(?@) -> Tok
+      Tok.name(s: ?@text)
+
+  fun mk() -> String
+    String("abcdefgh", " and more text")
+
+  fun tok(t: ?String) -> Tok
+    Tok.name(s: t)
+
+  fun two(t: ?String) -> Tok
+    Tok.two(a: t, b: 3)
+
+  fun some(t: ?String) -> Opt[?String]
+    Opt.some(v: t)
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun num(t: ?String) -> Tok
+    return Tok.num(n: 3) if t.len > 2
+    Tok.name(s: t)
+
+  fun opt(t: ?String) -> Tok
+    Tok.opt(o: t)
+
+  fun hue(l: ?List[Color]) -> Mark
+    Mark.hue(c: ?l[0])
+
+  fun reds() -> List[Color]
+    List([Color.red, Color.blue])
+
+  sub main()
+    match tok(mk())
+      .name => print("name")
+      _ => print("other")
+    match num(?mk())
+      .num(3) => print("three")
+      _ => print("other")
+    match two(mk())
+      .two(b: 0..9) if mk().len > 2 => print("small", 3)
+      _ => print("other")
+    match opt(mk())
+      .opt(none) => print("none")
+      .opt(_?) => print("some")
+      _ => print("other")
+    print(Lexer(text: mk()).tok() matches .name, some(?mk()) matches .some)
+    # A view of a plain enum holds its value.
+    match hue(reds())
+      .hue(.red) => print("red")
+      _ => print("other")
+    # Text a name or the program holds outlives the match.
+    s = mk()
+    match tok(?s)
+      .name("abcdefgh and more text") => print("same", tok("abc") matches .name("abc"))
+      _ => print("other")
+
 fail "match view subject misuse", "16:9: `match <s` consumes an owned value, and `s` is a write view (`!Slot`); write the payload in place with `match !s`, or read it with `match s`", "21:10: cannot make a write view through a read view `?Slot`", "27:10: cannot assign to `x`: it is a read view of `s`; to change it in place, match with `match !s`"
   # `match <s` on a write view points at `match !s`; `match !s` through a
   # read view is one error, not a cascade; a bare match's binding of the
@@ -2353,7 +2647,7 @@ fail "match write payload viewed forms", "37:7: cannot change `t` while a read v
     e = ER.a(R(t: String("hello")))
     match !e
       .a(r) =>
-        s = r.head()
+        s = ?r.head()
         !r.t.append("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
         print(s)
       .b => pass

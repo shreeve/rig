@@ -512,6 +512,10 @@ pub const ReachKey = struct { holder: TypeId, view: TypeId };
 
 pub const Held = struct { base: Sexp, id: VarId };
 
+/// The steps of a path (`sema.decisionKeyOf`) that each start from a
+/// value, and the loans those values hold, read by `walkMember`.
+pub const PathReads = struct { steps: []const u64, loans: []const Loan = &.{} };
+
 pub const Checker = struct {
     gpa: std.mem.Allocator,
     /// Allocations that outlive a function: module-level walks and the
@@ -588,6 +592,10 @@ pub const Checker = struct {
     /// only that place (`takePlaceRead`), whose path is decided only where
     /// a write loan on the root could conflict (`checkReadable`).
     place_read: ?struct { base: Sexp, place: Sexp } = null,
+    /// The steps of the subject a match with a guard reads in place
+    /// whose values `walkMember` notes the loans of
+    /// (`transfer.walkReadInPlace`).
+    path_reads: ?*PathReads = null,
     /// A source position at or before the statement being walked, for
     /// statements without one of their own (`break`, `continue`).
     anchor: u32 = 0,
@@ -668,6 +676,14 @@ pub const Checker = struct {
     /// The call whose arguments are being walked, for the diagnostic of
     /// an argument that would copy a value that moves.
     arg_call: ?Sexp = null,
+    /// The value a view of it is being walked of (`walkView`, `walkElems`),
+    /// by its key: reached again on the way, it is the value viewed,
+    /// not another view of it (`bareView`).
+    viewing: ?u64 = null,
+    /// The implicit views walked, and the statements no path reaches, by
+    /// node: a self-checking build's record that no implicit view is
+    /// missed (`transfer.expectViewsWalked`).
+    views_walked: if (self_check) std.AutoHashMapUnmanaged(u64, void) else void = if (self_check) .empty else {},
     /// `checkNoImplicitCopy` is inside an expression whose context reads
     /// the value a view reaches (`SemContext.readsThrough`).
     copy_reads: bool = false,
@@ -759,6 +775,7 @@ pub const Checker = struct {
         self.syms.deinit(self.gpa);
         self.plain_reqs.deinit(self.gpa);
         self.old_nones.deinit(self.gpa);
+        if (self_check) self.views_walked.deinit(self.gpa);
         self.method_calls.deinit(self.gpa);
         self.items_seen.deinit(self.gpa);
         self.kept_views.deinit(self.gpa);

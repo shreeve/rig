@@ -1595,9 +1595,9 @@ fail "string push bytes outside raw", "6:4: `push[U16, .big]` gives a String byt
   x = !s[0..1]
   print(s)
 
-fail "string loop and byte run hints", "4:11: a `for` walks no text; walk its chars, `for c in t.chars()`, or its runes, `for r in t.runes()`; for its bytes, index its view, `v = ?t`, then `for i in 0..v.len` with `b = v[i]`", "6:8: `\\xed\\xa0\\x80` is no text: text is UTF-8, and these bytes are not; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them", "7:8: `\\xa9` is no text: text is UTF-8, and a byte past `\\x7f` alone is none; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them"
-  # A String is not indexed, so the hint indexes its view; a run of
-  # bytes that is not UTF-8 is named as a run.
+fail "string loop and byte run hints", "4:11: a `for` walks no text: walk its bytes by index, `for i in 0..t.len` with `c = t[i]`, or its chars, `for c in t.chars()`, or its runes, `for r in t.runes()`", "6:8: `\\xed\\xa0\\x80` is no text: text is UTF-8, and these bytes are not; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them", "7:8: `\\xa9` is no text: text is UTF-8, and a byte past `\\x7f` alone is none; bytes go in a `[N]U8` or a `List[U8]`, and `String.from_utf8(bytes)` makes text of them"
+  # A loop over a String's bytes indexes it; a run of bytes that is not
+  # UTF-8 is named as a run.
   t = String("ab")
   for c in ?t
     print(c)
@@ -2533,15 +2533,14 @@ test "text friction", '''
     print(a.id, c.id, (maybe(0) ?? N(id: 30)).id)
     print("end")
 
-fail "text hints", "8:7: cannot index a value of type `String`; index its `?String` view: `(?t[..])[i]`", "9:3: `!t` here is read, not held: `f` only reads `t`; write `f(?t)`", errors: 2
-  # A Text is indexed through its String view, and viewed as a String to
-  # read with `?t`: a written `!t` there only reads.
+fail "text hints", "8:3: `!t` here is read, not held: `f` only reads `t`; write `f(?t)`", errors: 1
+  # A String is viewed as a `?String` to read: a written `!t` there only
+  # reads.
 
   sub f(s: ?String)
     print(s)
 
   t = String("abc")
-  print(t[0])
   f(!t)
 
 fail "text is owned", "3:5: `String` is a reserved built-in nominal name and cannot be redefined"
@@ -4724,7 +4723,7 @@ fail "text beside bytes in a branch", "`?xs` is bytes, and another branch of the
     print(count(?xs if t.len == 1 else t.trim()))
     print(count(?xs if t.len == 1 else "no"))
 
-fail "text to view in a branch where bytes go", "type mismatch: expected `?String`, got `String`; pass it as a `?String` with `?t` or `?t[..]`", "cannot make a view of `t if t.len == 1 else \"b\"`", errors: 2
+fail "text to view in a branch where bytes go", "type mismatch: expected `?String`, got `String`; pass it as a `?String` with `?t` or `?t[..]`", errors: 1
   # No branch is bytes, so none is blamed on another.
   fun count(b: []U8) -> Int
     b.len

@@ -539,12 +539,15 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     }
     const id = call.list.id;
     for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
-    // A write view is read as the value is: the call takes `?s`. A write
-    // slice is read as the slice it is, as it passes where a List
-    // method's `[]T` is taken; `?xs` would be a view of the place.
-    const read_self = mode == .read and switch (self.ctx.types.get(obj_ty)) {
+    // A write view a place holds is viewed to read where it stands, as
+    // any argument is; one a call gives is read as the value is: the
+    // call takes `?f()`. A write slice is read as the slice it is.
+    const read_self = mode == .read and !obj.isKind(.read) and switch (self.ctx.types.get(obj_ty)) {
         .write_view => |inner| self.ctx.types.get(inner) != .slice,
         else => false,
+    } and switch (ViewCheck.hands(self, obj).kind) {
+        .place, .part_of_made => false,
+        else => true,
     };
     try self.prelude_calls.append(self.ctx.allocator, .{ .node = id, .owner = owner, .local = m.module == null, .read_self = read_self });
     return self.t().unknown_id;
@@ -1617,18 +1620,30 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
         },
         else => {},
     }
+    // A byte of a String is copied out of it, through the views, boxes,
+    // and handles it is reached by.
+    if (ownedText(self, obj_ty)) {
+        _ = try ViewCheck.reachThrough(self, object, obj_ty, sema.unwrapViews(self.ctx, obj_ty));
+        return ViewCheck.byteType(self);
+    }
     return rejectIndexed(self, e, obj_ty, idx_ty);
 }
 
+/// Whether a value of type `obj_ty` is a String, or reaches one through
+/// views, boxes, and handles.
+pub fn ownedText(self: *Checker, obj_ty: TypeId) bool {
+    return CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, obj_ty)) == self.t().string_id;
+}
+
 /// Whether an integer indexes a value of type `obj_ty`: a vector, an
-/// array, a slice, a `?String` or `Static`, a List, or a Cell's List.
+/// array, a slice, text, a List, or a Cell's List.
 pub fn integerIndexed(self: *Checker, obj_ty: TypeId) bool {
     if (sema.simdOf(self.ctx, obj_ty) != null) return true;
     const peeled = sema.unwrapReadAccess(self.ctx, obj_ty);
     return switch (self.ctx.types.get(peeled)) {
         .array, .slice, .string_view, .static => true,
-        .parameterized_nominal => sema.listElem(self.ctx, peeled) != null or CompatCheck.cellListElement(self.ctx, peeled) != null,
-        else => false,
+        .parameterized_nominal => sema.listElem(self.ctx, peeled) != null or CompatCheck.cellListElement(self.ctx, peeled) != null or ownedText(self, obj_ty),
+        else => ownedText(self, obj_ty),
     };
 }
 
@@ -1637,10 +1652,6 @@ pub fn integerIndexed(self: *Checker, obj_ty: TypeId) bool {
 /// of doing what the program wrote (`hashFix`).
 pub fn rejectIndexed(self: *Checker, e: Sexp, obj_ty: TypeId, idx_ty: TypeId) Error!TypeId {
     const object = ir.get(e, .object);
-    if (sema.unwrapViews(self.ctx, obj_ty) == self.t().string_id) {
-        try self.errAt(object, "cannot index a value of type `{s}`; index its `?String` view: `(?{s}[..])[i]`", .{ try self.tyName(obj_ty), try ViewCheck.plainText(self, CompatCheck.stripSigil(object)) });
-        return self.t().invalid_id;
-    }
     if (try hashFix(self, e, obj_ty, idx_ty)) return self.t().invalid_id;
     try self.errAt(object, "cannot index a value of type `{s}`", .{try self.tyName(obj_ty)});
     return self.t().invalid_id;
@@ -1766,7 +1777,8 @@ pub fn listSliceElem(self: *Checker, object: Sexp, obj_ty: TypeId, peeled: TypeI
 pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
     const object = ir.Index.object(e);
     const range = ir.Index.index(e);
-    const arg = !written and CompatCheck.sameExpr(e, self.expect.view_arg);
+    const used = !written and usedSlice(self, e);
+    const arg = !written and (used or CompatCheck.sameExpr(e, self.expect.view_arg));
     // A slice of a temporary is reported below, once. An argument's
     // is viewed only where the slice views what it slices.
     const obj_ty = if (ViewCheck.hands(self, object).hasStorage() or !(written or arg)) try ViewCheck.synthOperand(self, object) else if (written) try PatternCheck.synthExpr(self, object) else blk: {
@@ -1779,7 +1791,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
     try checkSliceRange(self, range);
     if (self.isPoison(obj_ty)) return obj_ty;
     // What the slice views, which the ownership checker reads.
-    if (sema.sliceView(self.ctx, obj_ty)) |view| try self.ctx.record(.slice_views, e, view);
+    if (sema.sliceView(self.ctx, obj_ty)) |view| try self.ctx.recordSliceView(e, view);
     // A boxed String is sliced through its box.
     const peeled = CompatCheck.stringOrBoxed(self.ctx, sema.unwrapViews(self.ctx, obj_ty));
     const elem: TypeId = switch (self.ctx.types.get(peeled)) {
@@ -1795,7 +1807,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
                 try self.errAt(e, "a slice of a `![]T` views it; write `?{s}` or `!{s}`", .{ try ViewCheck.plainText(self, e), try ViewCheck.plainText(self, e) });
                 return self.t().invalid_id;
             }
-            return peeled;
+            return viewedSlice(self, e, peeled, used and viewed);
         },
         .array => |a| a.elem,
         // A view of a String is a `?String` that views it.
@@ -1804,20 +1816,11 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
             // A slice of a view of a String views what that view does,
             // as a slice of a `?String` does.
             if (!viewed and sliceViewsObject(self, obj_ty)) {
-                // A method's receiver takes the `?` inside parentheses
-                // when it slices a temporary: `?mk()[1..].trim()` puts
-                // it before the whole call.
-                const receiver = if (self.expect.current_call) |c| blk: {
-                    const callee = ir.Call.callee(c);
-                    break :blk callee.isKind(.member) and CompatCheck.sameNode(ir.Member.object(callee), e);
-                } else false;
-                if (receiver and !StmtCheck.placeOf(self, object).named()) {
-                    try self.errAt(e, "a slice of a String views it; write `(?{s})`", .{try ViewCheck.plainText(self, e)});
-                } else try self.errAt(e, "a slice of a String views it; write `?{s}`", .{try ViewCheck.plainText(self, e)});
+                try self.errAt(e, "a slice of a String views it; write `?{s}`", .{try ViewCheck.plainText(self, e)});
                 return self.t().invalid_id;
             }
             if (viewed and !StmtCheck.placeOf(self, object).named()) try ViewCheck.viewTempIn(self, object, e);
-            return self.t().string_view_id;
+            return viewedSlice(self, e, self.t().string_view_id, used and viewed);
         },
         else => (try listSliceElem(self, object, obj_ty, peeled)) orelse return self.t().invalid_id,
     };
@@ -1828,7 +1831,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
         return self.t().invalid_id;
     }
     if (!StmtCheck.placeOf(self, object).named()) try ViewCheck.viewTempIn(self, object, e);
-    return self.ctx.intern(.{ .slice = .{ .elem = elem } });
+    return viewedSlice(self, e, try self.ctx.intern(.{ .slice = .{ .elem = elem } }), used);
 }
 
 /// Whether a slice of a value of type `obj_ty` views that value, as
@@ -1855,6 +1858,25 @@ pub fn sliceViewsObject(self: *Checker, obj_ty: TypeId) bool {
         .string => self.ctx.types.get(obj_ty) != .read_view,
         else => true,
     };
+}
+
+/// Whether slice `e`, written with no sigil, is only read where it stands
+/// (`Expect.view_used`), as a method's self is.
+fn usedSlice(self: *Checker, e: Sexp) bool {
+    if (CompatCheck.sameExpr(e, self.expect.view_used)) return true;
+    const call = self.expect.current_call orelse return false;
+    const callee = ir.Call.callee(call);
+    return callee.isKind(.member) and CompatCheck.sameNode(ir.Member.object(callee), e);
+}
+
+/// Slice `e` of type `ty`, viewed as `?e` would view it: recorded as that
+/// view, when it is one its use makes (`used`).
+fn viewedSlice(self: *Checker, e: Sexp, ty: TypeId, used: bool) Error!TypeId {
+    if (used) {
+        try self.ctx.record(.uses, e, .view);
+        try self.ctx.recordView(e, .{ .ty = ty, .implicit = true });
+    }
+    return ty;
 }
 
 /// Whether `e` is a slice written with no sigil that an argument
@@ -2201,6 +2223,8 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
             if (self.ctx.loanOf(part) == .write) break true;
             continue;
         }
+        // A held write view passed to read is only read (`View.implicit`).
+        if (self.ctx.viewOf(part)) |v| if (v.implicit) continue;
         if (self.ctx.typeOf(part)) |pt| if (self.ctx.types.get(pt) == .write_view) break true;
     } else false;
     if (views_write) {
@@ -5429,7 +5453,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     // A self the method keeps is viewed with `?` written (Core
     // sentence 4).
     const o = resolved.field.origins;
-    if (self_mode == .read and !misplaced_sigil and self.ctx.diagnostics.items.len == mark and o.stores & o.viewed & sema.paramBit(0) != 0 and ViewCheck.implicitSelf(self, obj)) {
+    if (self_mode == .read and !misplaced_sigil and self.ctx.diagnostics.items.len == mark and o.stores & o.viewed & sema.paramBit(0) != 0 and try ViewCheck.implicitSelf(self, obj)) {
         if (self.expect.current_call) |call| try ViewCheck.reportKept(self, call, obj, .{ .stored = method });
     }
     // std.datetime's `format` checks its string (§8.4); an argument

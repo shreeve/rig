@@ -3717,6 +3717,13 @@ fn subjectHold(ctx: *const SemContext, match: Sexp) ?lir.StorageBy {
     return if (matchMode(ctx, match) == .consume) .owned else .copy;
 }
 
+/// Whether `match` reads its subject where it is each time it tests a
+/// pattern, as after a guard that failed, rather than a value it holds
+/// (`subjectHold`).
+pub fn rereadsSubject(ctx: *const SemContext, match: Sexp) bool {
+    return (subjectHold(ctx, match) orelse .pointer) == .pointer;
+}
+
 /// The payload fields of variant `vname` of an enum type.
 pub fn variantPayload(ctx: *const SemContext, enum_ty: TypeId, vname: []const u8) ?[]const sema.Field {
     const decl = sema.nominalDecl(ctx, enum_ty) orelse return null;
@@ -3769,10 +3776,11 @@ fn catchAllByAddress(ctx: *const SemContext, ty: TypeId, in_place: bool) bool {
 /// Whether a `print`, `String(...)`, or `append` argument `a` is read where it
 /// is, by address: a place that owns storage, or a view of one (a
 /// function's binding, or a field or element of a value, not a slice,
-/// which is a new value). Plain data is copied whole where it is read.
-/// Decided once: emit passes its address, and the ownership checker holds
+/// which is a new value), written with its `?` or not. Plain data is copied
+/// whole where it is read. Decided once: emit passes its address, and the ownership checker holds
 /// the place it reads while the later arguments run (`holdRead`).
 fn printsByAddress(ctx: *const SemContext, a: Sexp) bool {
+    if (a.isKind(.read)) return printsByAddress(ctx, ir.Read.operand(a));
     const place = switch (a) {
         .src => if (ctx.symbolOf(a)) |id| switch (ctx.symbols.items[id].kind) {
             .param, .local, .capture => ctx.symbols.items[id].scope != sema.module_scope and ctx.callableOf(a) == null,
@@ -3961,6 +3969,27 @@ pub fn catchAllCaptured(ctx: *const SemContext, pattern: Sexp, match: Sexp) bool
 pub fn holdsView(ctx: *const SemContext, match: Sexp) bool {
     const subject = ir.Match.subject(match);
     return !hasStorage(ctx, subject) and isPtrViewExpr(ctx, subject);
+}
+
+/// Whether a pattern of `match` compares what a view held by its subject
+/// reaches (`sema.readsThroughView`), the subject itself or a payload field
+/// (`.name("abc")`). Any other test reads only what the subject holds: a
+/// tag, a plain field, whether an optional holds a value, or a slice's
+/// length. A name a pattern binds is a view of its own.
+pub fn comparesViewed(ctx: *const SemContext, match: Sexp) bool {
+    const ty = matchedType(ctx, match) orelse return false;
+    for (ir.Match.arms(match)) |arm| if (patternComparesViewed(ctx, ir.Arm.pattern(arm), ty)) return true;
+    return false;
+}
+
+fn patternComparesViewed(ctx: *const SemContext, pattern: Sexp, ty: TypeId) bool {
+    if (pattern.isKind(.alt_pattern)) {
+        for (ir.AltPattern.alts(pattern)) |alt| if (patternComparesViewed(ctx, alt, ty)) return true;
+        return false;
+    }
+    if (pattern.isKind(.variant_pattern)) return ctx.testsViewedField(pattern);
+    if (isCatchAll(ctx, pattern) or pattern.isKind(.slice_pattern) or pattern.isKind(.set_pattern)) return false;
+    return sema.readsThroughView(ctx, ty);
 }
 
 /// Whether a read `match` switches on its subject where it is, never on

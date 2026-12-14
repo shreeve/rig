@@ -1212,6 +1212,9 @@ pub fn placeOf(self: *Checker, e: Sexp) Checker.Place {
                     place.view_blocked = true;
                     if (place.view == null) place.view = .{ .ty = ty, .pos = self.startOf(p) };
                 }
+            } else if (CompatCheck.stringOrBoxed(self.ctx, inner) == self.t().string_id and !rig.isRangeIndex(step)) {
+                place.block(.byte, self.startOf(p));
+                if (!crossed) place.leaf_blocked = true;
             }
         } else if (if (sema.namedNoneOf(self.ctx, inner)) |n| std.mem.eql(u8, n.field, self.text(ir.Member.name(step))) else false) {
             place.block(.none_field, self.startOf(ir.Member.name(step)));
@@ -1400,6 +1403,7 @@ pub fn requireAccess(self: *Checker, place_in: Checker.Place, access: Checker.Ac
             } else try self.errAt(at, "cannot {s}{s} through a shared handle (`*T`); other handles may exist. To change a value that handles share, hold it in a `Cell[T]`.", .{ through.head, through.tail }),
             .slice => try self.err(b.pos, "cannot {s}{s} through a slice; a `[]T` is read-only{s}", .{ through.head, through.tail, try PatternCheck.readMatchHint(self, place.sym) }),
             .string => try self.err(b.pos, "cannot {s} a byte of a `?String`{s}; a `?String` is read-only", .{ verb.head, verb.tail }),
+            .byte => try self.err(b.pos, "a byte of `{s}` is read, never assigned, so that `{s}` stays valid UTF-8", .{ try byteOwner(self, place.node), try byteOwner(self, place.node) }),
             .len => try self.err(b.pos, "cannot {s} `.len`{s}; a length is read-only", .{ verb.head, verb.tail }),
             .text => try self.err(b.pos, "cannot {s} `.text`{s}; a variant's name is read-only", .{ verb.head, verb.tail }),
             .symbol_text => try self.err(b.pos, "cannot {s} `.text`{s}; a symbol's name is read-only", .{ verb.head, verb.tail }),
@@ -1430,6 +1434,15 @@ pub fn requireAccess(self: *Checker, place_in: Checker.Place, access: Checker.Ac
     // so the binding that holds it need not be writable.
     if (access == .write_viewed and self.expect.handle_exempt and place.steps == 0 and viewsHandle(self, place)) return true;
     return requireBinding(self, place, access);
+}
+
+/// The text `e`, a place that is a byte of a String, is a byte of.
+fn byteOwner(self: *Checker, e: Sexp) Error![]const u8 {
+    var p = e;
+    while (p.isKind(.member) or p.isKind(.index)) : (p = ir.get(p, .object)) {
+        if (p.isKind(.index) and !rig.isRangeIndex(p)) if (self.ctx.typeOf(ir.get(p, .object))) |ty| if (CallCheck.ownedText(self, ty)) return ViewCheck.plainText(self, ir.get(p, .object));
+    }
+    return ViewCheck.plainText(self, e);
 }
 
 /// Every slot of a table on the path of place `e`, which a write

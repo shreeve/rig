@@ -1226,8 +1226,10 @@ Where a `[]T` is expected, `?a` of an array or a List means `?a[..]`,
 and where a `![]T` is expected, `!a` means `!a[..]`, also through a box
 or a read view ([§7](#views) has every view). As an argument the `?`
 may go unwritten (`total(a)` is `total(?a)`), and a slice is viewed the
-way its name is (`total(a[1..])` is `total(?a[1..])`); anywhere else,
-such as a binding or a field, the sigil is written. A slice argument
+way its name is (`total(a[1..])` is `total(?a[1..])`), as one is whose
+bytes or elements are only read where it stands (`a[1..].len`,
+`for x in a[1..]`); one that is kept, in
+a binding or a field, is written with its sigil. A slice argument
 whose parameter takes no read view is rejected: `!a[1..]` makes a write
 view where a `![]T` goes, and a parameter that owns its value takes a
 copy (`String(?t[1..])`). A temporary array, a literal,
@@ -1310,7 +1312,7 @@ sub main()
 ```
 
 ```error
-type mismatch: expected `[]Int`, got `[3]Int`; write `?a` or `?a[..]`
+a view of `a` is kept here, so it is written `?a`
 ```
 
 ```rig reject
@@ -7560,6 +7562,7 @@ directly. A type's own method of the same name is called instead.
 
 | Stage | Gives each item |
 |---|---|
+| `reverse()` | of the source, from its last to its first; a chain's first stage only |
 | `filter(f)` | `x` where `f(x)` holds |
 | `map(f)` | `f(x)` |
 | `take(n)`, `skip(n)` | the first `n`, or all but them |
@@ -7585,7 +7588,8 @@ holds for the whole chain; a function that can fail is rejected for
 now. `take` stops before the item it does not need, so a chain on an
 iterator pulls no item past it. An iterator in a place advances, so a
 chain takes a write view of it, `!it.map(f).sum()`; a call whose result
-views its self takes a read view, `?m.keys().count()`. A chain is
+views its self takes a read view, `m.keys().count()`, written `?` where
+the chain's result keeps it. A chain is
 checked stage by stage before it becomes its loop, so an error names
 the stage and the items it meets: `` `sum` adds numbers, and these items
 are `String`s ``, `` `filter`'s function gives a `Bool` ``.
@@ -7604,8 +7608,40 @@ it does of a method call's self (`for x in !xs.filter(f)` walks
 rejected, and a `<` is written on the source it takes,
 `(<xs).filter(f)`.
 
+`reverse()` walks its source from the last item to the first, and leaves
+it as it is: `for x in xs.reverse()`, `(0..n).reverse()`. The source has
+two ends, a List, an array, a slice, or a range, and `reverse` comes
+first, so every later stage and consumer takes the items in that order:
+`take(2)` gives the last two, `find` finds the last that passes, and the
+count of `for i, x in xs.reverse()` runs from 0. It is the loop that
+counts down, and costs what one written by hand does; a range may start
+or end at its type's limit, `(0..=U8.max).reverse()`. A Map, a Set, and an
+iterator are walked one way: collect them first,
+`s.lines().collect().reverse()`. A range is written in parentheses, since
+`0..n.reverse()` reverses `n`. `!xs.reverse()` is the List's own method,
+which reverses it in place and gives nothing to loop over
+([§10](#list)).
+
+```rig
+sub main()
+  xs = List([1, 2, 3, 4])
+  for i, x in xs.reverse().take(2)
+    print(i, x)
+  print((0..4).reverse().collect(), xs.reverse().find(|x| x < 3) ?? 0)
+  !xs.reverse()
+  print(xs)
+```
+
+```output
+0 4
+1 3
+[3, 2, 1, 0] 2
+[4, 3, 2, 1]
+```
+
 A chain is not a value: bound, passed, or returned without a consumer,
-it is rejected with the ways to end it. A chain has at most 64
+it is rejected with the ways to end it, and so is a chain on a line of its
+own, which nothing uses. A chain has at most 64
 stages. `for x in xs.filter(f)` is a loop whose body runs for each
 item the stages pass; its `break` and `continue` are its own. With two
 names, `for i, x in xs.filter(f)`, the first counts the items that
@@ -8466,7 +8502,7 @@ sub main()
 
 Every owning value and handle has exactly one owner, which decides when
 it is released. The sigils mark ownership effects where they happen; a
-`?` may go unwritten where its view lasts only for the use, and a
+`?` is written to keep a view and left out to use one, and a
 value that is not moved is dropped where its scope ends, with no mark:
 
 | Sigil | Name | Effect |
@@ -8862,21 +8898,41 @@ types say the same thing: `b: ?Wrap` reads, `b: !Wrap` writes. A read
 view changes nothing: no field, element, or `Cell` changes through it,
 and a method that changes a `Cell` takes `!@` ([Changes and shared
 storage](#changes-and-shared-storage), [§10](#cell)). A `!` is always
-written. A `?` may go unwritten
-where its view lasts only for the use: an argument to a view parameter
-(`balance_of(acct)` is `balance_of(?acct)`, and a slice is viewed the
-way its name is: `total(w[1..3])` is `total(?w[1..3])`), a method's self
-([§3](#objects)), the subject of a `for`, `if … as`, or `match`
-([§6](#6-control-flow)), and a held view or a function name passed on
-as a read view ([§11](#callable-views)). `print(...)` and `String(...)`
-read their arguments, so a slice there goes unwritten too
-(`print(w[1..3])`). A view kept in a binding or a field is always
-written: `r = ?x`. So is a view a call's result keeps, when that result
-is kept in a binding, a field, a return, or a call that stores it:
-`r = head(?v)`, `xs = ?b.all()`, `!xs.push(head(?v))`. A result
-used within its statement (`print(head(v).len)`) makes its view
-unmarked, since the view ends with the statement. The place stays
-read-only, or unusable, for as long as the view is used, and a value
+written.
+
+**Write `?` to keep a view; leave it out to use one.** A view kept in a
+binding or a field is written: `r = ?x`. So is one a `return` makes, on
+each branch of a returned `if` or `match`, and one a call, a closure, or a
+task holds on to; and so is one a call's result keeps, when that result is
+kept: `r = head(?v)`, `xs = ?b.all()`, `!xs.push(head(?v))`,
+`return head(?b.l)`. A place that holds a write view makes a new view too, so it is marked as
+an owner is: with `q: !List[Int]`, `r: ?List[Int] = ?q`, `H(v: ?q)`,
+`return ?q`, and `t = sum(?q)&`. So is a slice a `match` gives a part of as
+its value, `r = match ?s[1..]`. Returning a read view that is already one
+(`return v` of a `v: ?T`) makes none, and needs no `?`.
+
+Anywhere else the view is only used, and the `?` may be left out:
+
+- an argument to a view parameter: `balance_of(acct)` is
+  `balance_of(?acct)`, `total(w[1..3])` is `total(?w[1..3])`, and a
+  function's name passed on as a read view is `?f`
+  ([§11](#callable-views));
+- a method's self ([§3](#objects)), a slice too: `w[1..3].contains(2)`;
+- what `print(...)` and `String(...)` read, and a part a path reads:
+  `print(w[1..3])`, `s[1..].len`, `s[1..] == "x"`;
+- the subject of a `for`, `if … as`, or `match` ([§6](#6-control-flow)),
+  and every place a call there reads, its self, its arguments, and those of
+  a chain: `for line in body.lines()`, `for a, b in xs.zip(ys)`;
+- a result used within its statement: `print(head(v).len)`,
+  `n = body.lines().count()`.
+
+The `?` may be written in each of these too, and means the same: the same
+checks, the same program. The place stays read-only, or unusable, for as
+long as the view is used, a `for` header's until its loop ends. A held
+write view given bare where a read view goes is only read, so `p: !List[T]`
+goes bare to a `?List[T]` or a `[]T`, twice in one call if need be, and a
+`!String` to a `?String`; a name that keeps what such a call gives is
+written `r = head(?p)`. A value
 made there (`balance_of(open())`) is viewed as a temporary of its
 statement. So is a value of plain data that branches, whatever its
 leaves are: `m.get(o ?? 2)` views a copy of `o`'s value or `2`, which
@@ -12270,6 +12326,7 @@ String. A `?String` is the view of text; a String is where text is built.
 | `!t.truncate(n)` | keep the first `n` bytes; panics unless `0 <= n <= t.len` and byte `n` starts a char |
 | `!t.clear()` | empty it |
 | `t.len` | its length in bytes, read-only |
+| `t[i]` | byte `i`, a `U8` copied out, bounds-checked, through a `!String`, a box, or a handle too; a byte is never assigned (`t[0] = 65`, `!t[0]`), so that `t` stays UTF-8 |
 | `?t[a..b]`, `?t[a..]`, `?t[..]` | a `?String` viewing its bytes from `a` up to `b`, bounds-checked like any slice ([§2](#slices)) |
 | `?t`, with or without a `?String` or `(?String)?` expected | `?t[..]`; a bare `t` argument too ([§7](#views)) |
 | a view `p: ?String` (a name, or a call's result) | a `?String`: `p[a..b]` is a view of its bytes, with no further `?` |

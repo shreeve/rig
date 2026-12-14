@@ -589,6 +589,27 @@ pub fn checkWhile(self: *Checker, node: Sexp) Error!void {
     self.body.loops = frame.parent;
 }
 
+/// `for i in 0..n.reverse()`, where the call is the bound's: reported,
+/// with the range in parentheses as the fix, and true.
+fn reversedBound(self: *Checker, range: Sexp) Error!bool {
+    const to = ir.get(range, .right);
+    if (!to.isKind(.call) or ir.Call.args(to).len != 0 or !ir.Call.callee(to).isKind(.member)) return false;
+    const callee = ir.Call.callee(to);
+    const name = ir.Member.name(callee);
+    if (name != .src or !std.mem.eql(u8, self.text(name), "reverse")) return false;
+    const bound = ir.Member.object(callee);
+    const ty = CompatCheck.readValue(self.ctx, try synthQuiet(self, bound));
+    if (self.isPoison(ty) or !sema.isInteger(self.ctx, ty)) return false;
+    // The bound's type has a `reverse` of its own (`add Int: Rev`).
+    if (!self.isPoison(try synthQuiet(self, to))) return false;
+    const start = self.ctx.span(range).start;
+    const end = self.ctx.span(bound).end;
+    const row = comptime fixits.byId("chain.reverse_range");
+    const text = diag.textBetween(self.ctx.source, start, end);
+    try self.ctx.errAtEdits(name, row, &.{ .{ .start = start, .end = start, .text = "(" }, .{ .start = end, .end = end, .text = ")" } }, "a range is reversed in parentheses: write `({s}).reverse()`", .{text});
+    return true;
+}
+
 pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     var frame: Checker.LoopFrame = undefined;
     try enterLoop(self, &frame, node);
@@ -611,8 +632,10 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     // A loop over an iterator, checked as the `while` it means.
     var rewrite: ?struct { how: rig.IterSource, mark: sema.Mark } = null;
     if (source.isKind(.@"..")) {
-        // Both bounds are integers of one type, the element's.
-        elem_ty = try ExprCheck.checkIntDefaultOperands(self, source, if (rig.isInclusive(source)) "..=" else "..", .integer, null);
+        if (try reversedBound(self, source)) {
+            elem_ty = self.t().invalid_id;
+            elem_poisoned = true;
+        } else elem_ty = try ExprCheck.checkIntDefaultOperands(self, source, if (rig.isInclusive(source)) "..=" else "..", .integer, null);
         try self.ctx.recordType(source, try self.ctx.intern(.{ .range = elem_ty }));
     } else {
         const peeled_source = if (source.isKind(.read)) ir.Read.operand(source) else source;
@@ -628,6 +651,15 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
         // What checking the source records is taken back when the loop
         // is over an iterator (`elaborateFor`).
         const mark = self.ctx.mark();
+        // A slice walked where it stands is walked as `?xs[a..b]` is.
+        if (mode == .iter and rig.isRangeIndex(source)) {
+            const sliced = try synthQuiet(self, ir.Index.object(source));
+            if (!self.isPoison(sliced) and CallCheck.sliceViewsObject(self, sliced)) {
+                mode = .read;
+                eff = .read;
+                @constCast(node.items())[ir.slot(.@"for", .mode)] = .{ .tag = .read };
+            }
+        }
         var source_ty = if ((mode == .read or mode == .write) and rig.isRangeIndex(source))
             try ViewCheck.viewSlice(self, source, if (mode == .read) .read else .write)
         else
@@ -1080,7 +1112,7 @@ fn countedLoop(self: *Checker, node: Sexp) Error!Checker.IterFor {
     }
     const id = node.list.id;
     for (self.chains.items) |c| if (c.node == id) return .counted;
-    try self.chains.append(self.ctx.allocator, .{ .node = id, .source = .iterator, .scope = self.scope, .entries = self.ctx.parser.?.marked(.entries_loop, node) });
+    try self.chains.append(self.ctx.allocator, .{ .node = id, .source = .iterator, .stages = 0, .scope = self.scope, .entries = self.ctx.parser.?.marked(.entries_loop, node) });
     return .counted;
 }
 
@@ -1291,25 +1323,20 @@ pub fn sharedLoopElement(self: *Checker, source: Sexp, inner_source: Sexp, walke
 
 /// A `for` over text, rejected (0.7 item 17): its bytes are no text's
 /// parts, and a reader may expect its chars. The suggestion names
-/// both walks and the bytes' (`utf8.loop`); over a `?String` or a
-/// `Static` (`indexed`, which `s[i]` reads), it is exact, the index
-/// loop the walk was (`byteLoop`). (The standard library
-/// walks bytes where it means bytes, as its Zig does, and so may code
-/// inside `raw`, the checker's boundary.)
-fn textLoop(self: *Checker, inner_source: Sexp, indexed: bool) Error!TypeId {
+/// both walks and the bytes' (`utf8.loop`), which is exact, the index
+/// loop the walk was (`byteLoop`), over text that has a name. (The
+/// standard library walks bytes where it means bytes, as its Zig does,
+/// and so may code inside `raw`, the checker's boundary.)
+fn textLoop(self: *Checker, inner_source: Sexp) Error!TypeId {
     const row = comptime fixits.byId("utf8.loop");
     const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(inner_source));
     const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = shown });
-    if (if (indexed) try byteLoop(self, shown) else null) |fix| {
+    if (try byteLoop(self, shown)) |fix| {
         if (std.mem.eql(u8, fix.byte, "_"))
             try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: count its bytes, `for {s} in 0..{s}.len`", .{ fix.index, shown })
         else
             try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: walk its bytes by index, `for {s} in 0..{s}.len` with `{s} = {s}[{s}]`, or its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`", .{ fix.index, shown, fix.byte, shown, fix.index, shown, shown });
-    } else if (indexed)
-        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says})
-    else
-        // A String is not indexed: its `?String` view is.
-        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text; walk its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`; for its bytes, index its view, `v = ?{s}`, then `for i in 0..v.len` with `b = v[i]`", .{ shown, shown, shown });
+    } else try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says});
     return self.t().invalid_id;
 }
 
@@ -1472,14 +1499,14 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
             }
             return switch (self.ctx.types.get(peeled)) {
                 .slice => |sl| try loopElement(self, .read, sl.elem),
-                else => if (self.ctx.is_std or self.raw_depth > 0) try ViewCheck.byteType(self) else try textLoop(self, inner_source, true),
+                else => if (self.ctx.is_std or self.raw_depth > 0) try ViewCheck.byteType(self) else try textLoop(self, inner_source),
             };
         },
         else => {},
     }
     // `for b in ?t` would walk the bytes of the `?String` `?t` makes.
     if (mode == .read and CompatCheck.stringOrBoxed(self.ctx, peeled) == self.t().string_id) {
-        if (!self.ctx.is_std and self.raw_depth == 0) return textLoop(self, inner_source, false);
+        if (!self.ctx.is_std and self.raw_depth == 0) return textLoop(self, inner_source);
         if (!StmtCheck.placeOf(self, source).named()) try ViewCheck.viewTemp(self, source);
         return ViewCheck.byteType(self);
     }
@@ -1510,6 +1537,7 @@ pub fn checkMatchSubject(self: *Checker, node: Sexp) Error!Checker.MatchSubject 
     // A header's subject is matched where it stands, which
     // `headerViewsBranch` decides for a branch.
     self.expect.in_place = subject;
+    self.expect.view_used = subject;
     var scrutinee = if (mode == .write) try ViewCheck.synthOperand(self, subject) else try PatternCheck.synthExpr(self, subject);
     const subject_hands = ViewCheck.hands(self, subject);
     if (mode == .read and !self.isPoison(scrutinee)) switch (subject_hands.kind) {

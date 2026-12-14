@@ -5168,7 +5168,7 @@ test "apis object of a copy in a branch of one line", "18.0 4.0 9.0"
 
 test "apis object a write view made a read view by a capture and a field", "12.0 4.0"
   # `|?w|` of a `!{Shape}` captures the read view it makes, and a field
-  # of type `?{Shape}` takes the one a bare `w` makes.
+  # of type `?{Shape}` takes the one `?w` makes.
 
   api Shape
     fun area(?@) -> Float
@@ -5191,7 +5191,7 @@ test "apis object a write view made a read view by a capture and a field", "12.0
     g(1.0) + g(2.0)
 
   fun held(w: !{Shape}) -> Float
-    p = Pair(s: w, n: 1)
+    p = Pair(s: ?w, n: 1)
     p.s.area()
 
   sq = Square(side: 2.0)
@@ -6798,7 +6798,7 @@ test "a write API view returned as an optional read view", "4.0\ntrue"
       @side * @side
 
   fun maybe(w: !{Shape}) -> (?{Shape})? from w
-    w
+    ?w
 
   sub main()
     sq = Square(side: 2.0)

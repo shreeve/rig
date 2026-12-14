@@ -716,6 +716,16 @@ pub fn atExpr(self: *Checker, id: lir.ExprId) void {
     self.point = .of(.expr, id);
 }
 
+/// The walk enters `e`, whose checks are where it runs, after its
+/// operands: an argument's view is checked there, not at the call. The
+/// point the walk goes on from once it leaves: the operation `e` is an
+/// operand of, or `e` itself.
+pub fn enter(self: *Checker, e: lowered.Expr) Loc {
+    const saved = self.point;
+    if (e.id) |id| atExpr(self, id);
+    return if (saved.kind == .expr) saved else self.point;
+}
+
 /// The walk is at step `s`, a store or a binding's declaration: the
 /// point after its value and target.
 pub fn atStep(self: *Checker, s: *const lir.Step) void {

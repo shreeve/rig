@@ -92,6 +92,8 @@ pub fn walkDecl(self: *Checker, sexp: Sexp) Error!void {
             lowered.dropConstants(self);
             self.decl_phase = .code;
             for (ir.Module.decls(sexp)) |c| if (!rig.isModuleConst(c)) try walkDecl(self, c);
+            // A body with an error in it may be walked in part.
+            if (self_check and self.errors_found == 0) expectViewsWalked(self, sexp);
         },
         .fun, .sub, .drop_decl, .@"test", .api, .api_add => if (self.decl_phase != .values) try walkCode(self, sexp),
         .@"struct", .@"enum", .errors, .generic_struct => {
@@ -288,7 +290,10 @@ pub fn walkStmtValueE(self: *Checker, e: lowered.Expr, sink: ?Sink) Error!Value 
     const stmt = e.node;
     const p = notes.span(self, stmt);
     if (!p.isEmpty()) self.anchor = p.start;
-    if (!self.reachable) return .{};
+    if (!self.reachable) {
+        if (self_check) try noteUnwalked(self, stmt);
+        return .{};
+    }
     // The temporaries from before stay first: every state the
     // statement reaches keeps them, and a scope it leaves is younger.
     const temps_len = self.temps.items.len;
@@ -349,13 +354,8 @@ pub fn walkTailStmt(self: *Checker, e: lowered.Expr, t: ?Tail) Error!Value {
 /// LIR operation's.
 pub fn walkE(self: *Checker, ex: lowered.Expr) Error!Value {
     const sexp = ex.node;
-    // The checks of an expression are where it runs, after its
-    // operands; the walk goes on from there, or from the point of the
-    // operation it is an operand of.
-    const saved_point = self.point;
-    if (ex.id) |id| live.atExpr(self, id);
-    const own = self.point;
-    defer self.point = if (saved_point.kind == .expr) saved_point else own;
+    const back = live.enter(self, ex);
+    defer self.point = back;
     // An API object of a read view of plain data, or of a type
     // parameter's value, views a copy, a local of the erasing block
     // (`sema.Erasure.copy`): its loan is on that copy, which keeps
@@ -378,6 +378,7 @@ pub fn walkUnerased(self: *Checker, e: lowered.Expr) Error!Value {
         // Plain data read through a view is copied where it stands,
         // and keeps nothing viewed (Core §6).
         .src => {
+            if (bareView(self, sexp)) |view| return walkImplicitView(self, e, view);
             if (ctx.readsThrough(sexp)) if (ctx.typeOf(sexp)) |ty| {
                 const reached = sema.unwrapViews(ctx, ty);
                 if (!types.mayCarryLoan(self, reached) and !generic.genericType(self, reached)) {
@@ -398,6 +399,7 @@ pub fn walkUnerased(self: *Checker, e: lowered.Expr) Error!Value {
         try rules.checkReadable(self, h.id, takePlaceRead(self, sexp), notes.startOf(self, sexp));
         return live.varValue(self, h.id);
     };
+    if (bareView(self, sexp)) |view| return walkImplicitView(self, e, view);
     // A temporary is taken into its statement's slot: a block or
     // `match` value's tail leaves its scope as it would for a binding.
     if (ctx.dropsTemp(sexp)) {
@@ -578,6 +580,9 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
 /// binding there was reported with it.
 pub fn walkRejectedView(self: *Checker, e: lowered.Expr) Error!Value {
     const operand = e.node;
+    const saved = self.viewing;
+    defer self.viewing = saved;
+    self.viewing = sema.decisionKeyOf(operand);
     if (operand == .src) if (self.find(operand)) |id| if (self.vars.items[id].closure) return .{};
     return walkE(self, e);
 }
@@ -586,11 +591,14 @@ pub fn walkRejectedView(self: *Checker, e: lowered.Expr) Error!Value {
 pub fn walkConsumedE(self: *Checker, e: lowered.Expr, sink: Sink) Error!Value {
     const expr = e.node;
     // A bare value viewed to read where a view is expected is walked as
-    // `?expr` (`View.implicit`).
-    if (lowered.implicitView(self, e)) |view| {
-        if (self_check) expectRole(self, e, .{ .use = .read_view, .implicit = true, .elems = viewsElements(self, expr) });
+    // `?expr` (`bareView`).
+    if (self_check or self.sema.maybeBareView(expr)) if (lowered.implicitView(self, e)) |view| {
+        if (self_check) {
+            if (!self.sema.maybeBareView(expr)) noBareViewBit(self, expr);
+            expectRole(self, e, .{ .use = .read_view, .implicit = true, .elems = viewsElements(self, expr) });
+        }
         return walkImplicitView(self, e, view);
-    }
+    };
     if (expr.isKind(.lambda)) {
         if (self_check) expectRole(self, e, .{ .use = .made });
         // A closure literal given to a call as a callable view
@@ -1023,6 +1031,9 @@ pub fn walkMember(self: *Checker, m: lowered.Expr) Error!Value {
         const v = try walkE(self, object_e);
         if (e.isKind(.index)) try walkIndexOf(self, object, lowered.operand(self, m, 1));
         break :blk v;
+    };
+    if (self.path_reads) |r| if (std.mem.findScalar(u64, r.steps, sema.decisionKeyOf(e) orelse 0) != null) {
+        r.loans = try self.unionLoans(r.loans, obj.loans);
     };
     if (!types.mayCarryLoan(self, types.exprType(self, e))) {
         generic.taintGeneric(self, types.exprType(self, e), obj);
@@ -1505,10 +1516,70 @@ pub fn viewsElements(self: *const Checker, e: Sexp) bool {
     return false;
 }
 
+/// The view bare value `e` is, wherever the walk meets it: one viewed to
+/// read with no `?` written (`View.implicit`), and a slice of what
+/// holds its elements, which views it however it is written
+/// (`SemContext.sliceViewOf`). Null for any other, and for the value a
+/// view is being walked of. Every walk of an expression asks here, so
+/// what a view keeps never depends on how it is spelled, or on which
+/// construct reads it.
+pub inline fn bareView(self: *const Checker, e: Sexp) ?sema.View {
+    if (!self.sema.maybeBareView(e)) {
+        if (self_check and bareViewIn(self, e) != null) noBareViewBit(self, e);
+        return null;
+    }
+    return bareViewIn(self, e);
+}
+
+/// `e` is a bare view with no bit in `bare_views`, so a build that does
+/// not check itself would walk it as no view and lose its loan.
+fn noBareViewBit(self: *const Checker, e: Sexp) noreturn {
+    const at = diag.lineCol(self.source, self.sema.startOf(e));
+    std.debug.panic("{s}:{d}:{d}: internal error: `bare_views` leaves out a view", .{ self.sema.name, at.line, at.col });
+}
+
+fn bareViewIn(self: *const Checker, e: Sexp) ?sema.View {
+    const ctx = self.sema;
+    if (self.viewing) |v| if (sema.decisionKeyOf(e) == v) return null;
+    if (ctx.viewOf(e)) |view| return if (view.implicit) view else null;
+    if (!rig.isRangeIndex(e)) return null;
+    const view = ctx.sliceViewOf(e) orelse return null;
+    return if (view.has(.elems) or view.has(.text) or view.has(.read_only)) view else null;
+}
+
+/// In a self-checking build, that no path reaches statement `stmt`, so
+/// the walk leaves it out (`expectViewsWalked`).
+pub fn noteUnwalked(self: *Checker, stmt: Sexp) Error!void {
+    if (self_check) if (sema.decisionKeyOf(stmt)) |k| try self.views_walked.put(self.gpa, k, {});
+}
+
+/// In a self-checking build, that every implicit view recorded in the code
+/// of `e` was walked as one (`walkImplicitView`): one the walk missed
+/// would view its value and keep nothing from changing it.
+fn expectViewsWalked(self: *Checker, e: Sexp) void {
+    if (!self_check) return;
+    const key = sema.decisionKeyOf(e);
+    const walked = if (key) |k| self.views_walked.contains(k) else false;
+    if (self.sema.viewOf(e)) |view| if (view.implicit and !walked) {
+        const at = diag.lineCol(self.sema.source, self.sema.startOf(e));
+        std.debug.panic("{s}:{d}:{d}: internal error: an implicit view the ownership checker never walked", .{ self.sema.name, at.line, at.col });
+    };
+    if (e != .list) return;
+    // A statement no path reaches is not walked.
+    if (walked and self.sema.viewOf(e) == null) return;
+    for (rig.children(e)) |c| expectViewsWalked(self, c);
+}
+
 /// `e`, a bare value viewed to read where a view is expected, walked as
 /// the view `?e` would be: of its elements (`?a[..]`, `?t[..]`) when
 /// the view's first row is theirs, of the value otherwise.
 pub fn walkImplicitView(self: *Checker, e: lowered.Expr, view: sema.View) Error!Value {
+    const back = live.enter(self, e);
+    defer self.point = back;
+    if (self_check) if (sema.decisionKeyOf(e.node)) |k| try self.views_walked.put(self.gpa, k, {});
+    const saved = self.viewing;
+    defer self.viewing = saved;
+    self.viewing = sema.decisionKeyOf(e.node);
     for (view.steps()) |step| switch (step) {
         .lift => {},
         .elems, .text => return walkElems(self, e, e, .read),
@@ -1518,7 +1589,12 @@ pub fn walkImplicitView(self: *Checker, e: lowered.Expr, view: sema.View) Error!
 }
 
 pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
+    const back = live.enter(self, ie);
+    defer self.point = back;
     const inner = ie.node;
+    const saved = self.viewing;
+    defer self.viewing = saved;
+    self.viewing = sema.decisionKeyOf(inner);
     if (rig.isRangeIndex(inner)) return walkElems(self, ie, lowered.operand(self, ie, 0), kind);
     if (kind == .read and origins.throughReadView(self, inner)) return origins.walkThroughView(self, ie);
     const place = resolvePlace(self, inner) orelse {
@@ -1559,6 +1635,8 @@ pub fn writeViewTemp(self: *Checker, v: Value, start: usize) Error!Value {
 /// what the path's start views, whatever the type of each step.
 pub fn walkViewedPath(self: *Checker, e: lowered.Expr) Error!Value {
     if (!e.node.isKind(.member) and !e.node.isKind(.index)) return walkE(self, e);
+    // A slice on the way is a view of its own (`?xs[1..][0]`).
+    if (bareView(self, e.node) != null) return walkE(self, e);
     const obj = try walkViewedPath(self, lowered.operand(self, e, 0));
     if (e.node.isKind(.index)) _ = try walkE(self, lowered.operand(self, e, 1));
     return obj;
@@ -2428,7 +2506,14 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             // as a viewed place's are.
             const mark = self.temps.items.len;
             try live.addTemp(self, .{ .root = p.root, .path = p.path, .kind = .read, .pos = notes.startOf(self, obj), .place_hold = true });
+            // `!xs[a..b].m()` and `?xs[a..b].m()` name the view the call
+            // makes of the slice, which `recv_loan` holds.
+            const saved = self.viewing;
+            defer self.viewing = saved;
+            const object = ir.Member.object(callee);
+            if (object.isKind(.write) or object.isKind(.read)) self.viewing = sema.decisionKeyOf(obj);
             const recv_val = try walkE(self, obj_e);
+            self.viewing = saved;
             if (mark < self.temps.items.len and self.temps.items[mark].place_hold) _ = self.temps.orderedRemove(mark);
             const id = p.root;
             // A self already reported (used while a write loan is live)
@@ -2439,11 +2524,9 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
                 try live.addTemp(self, .{ .root = id, .path = p.path, .kind = .read, .pos = pos, .reserved = recv_loan == .write });
                 recv_root = id;
                 recv_path = p.path;
-                // A built-in's methods hand out values, never views
-                // of self.
                 const kind = recv_loan;
                 recv_held = recv_val;
-                recv_value = if (actor_call or types.builtinName(self, types.exprType(self, obj)) != null) recv_val else try self.valueUnion(recv_val, try viewOn(self, id, .{ .root = id, .path = p.path, .kind = kind, .pos = pos }));
+                recv_value = if (actor_call or handsOutValues(self, node, obj)) recv_val else try self.valueUnion(recv_val, try viewOn(self, id, .{ .root = id, .path = p.path, .kind = kind, .pos = pos }));
             }
         } else if (recv_mode == .value) {
             // A consuming self is taken like an argument: a name
@@ -2453,9 +2536,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             recv_value = try walkE(self, object_e);
             recv_held = recv_value;
             if (self.errors_found == callee_found) try holdRead(self, ir.Member.object(callee), .self);
-            // A built-in's methods hand out values, never views of
-            // self.
-            if ((recv_mode == .read or recv_mode == .write) and !actor_call and !rules.namesType(self, callee) and types.builtinName(self, types.exprType(self, obj)) == null) {
+            if ((recv_mode == .read or recv_mode == .write) and !actor_call and !rules.namesType(self, callee) and !handsOutValues(self, node, obj)) {
                 const kind = recv_loan;
                 // A self the call holds in storage of its own is
                 // viewed from there; any other is viewed where its
@@ -2863,20 +2944,22 @@ pub fn pendingView(self: *Checker, set: Sexp, targets: []const Sexp, parts: []co
 pub fn holdRead(self: *Checker, operand: Sexp, reader: Reader) Error!void {
     const e = lowering.argValue(operand);
     const place = resolvePlace(self, e) orelse return holdBranchReads(self, e, reader);
-    return holdPlace(self, e, place, reader, true);
+    return holdPlace(self, e, place, reader);
 }
 
-/// `holdRead`'s hold of `e`, which is `place`: through a write view
-/// (`through_write`), of what the view reaches.
-fn holdPlace(self: *Checker, e: Sexp, place: Place, reader: Reader, through_write: bool) Error!void {
+/// `holdRead`'s hold of `e`, which is `place`: through a write view, of
+/// what the view reaches, which for a slice is its elements.
+fn holdPlace(self: *Checker, e: Sexp, place: Place, reader: Reader) Error!void {
     const ctx = self.sema;
     const v = self.vars.items[place.root];
     if (v.ref == .read or v.closure or !self.flowLive(place.root)) return;
     var ty = types.exprType(self, e) orelse return;
-    if (through_write) while (ctx.types.get(ty) == .write_view) {
+    var elems = false;
+    while (ctx.types.get(ty) == .write_view) {
         ty = ctx.types.get(ty).write_view;
-    };
-    if (!sema.readByAddress(ctx, ty)) return;
+        elems = ctx.types.get(ty) == .slice;
+    }
+    if (!elems and !sema.readByAddress(ctx, ty)) return;
     try live.addTemp(self, .{ .root = place.root, .path = place.path, .kind = .read, .pos = notes.startOf(self, e), .held_read = reader });
 }
 
@@ -2898,7 +2981,7 @@ pub fn holdBranchReads(self: *Checker, e: Sexp, reader: Reader) Error!void {
     var leaves: std.ArrayList(Sexp) = .empty;
     try sema.valueLeaves(self.arena(), e, &leaves);
     for (leaves.items) |leaf| {
-        if (isPartOfNoPlace(self, leaf)) try holdBranchReads(self, leaf, reader) else if (resolvePlace(self, leaf)) |p| try holdPlace(self, leaf, p, reader, false);
+        if (isPartOfNoPlace(self, leaf)) try holdBranchReads(self, leaf, reader) else if (resolvePlace(self, leaf)) |p| try holdPlace(self, leaf, p, reader);
     }
 }
 
@@ -2944,6 +3027,13 @@ pub fn selfLeaves(self: *Checker, obj: Sexp, kind: LoanKind) Error!Value {
         out = try self.valueUnion(out, .{ .loans = try self.oneLoan(loan) });
     }
     return out;
+}
+
+/// Whether the method `call` runs on `obj` gives values alone, never a
+/// view of self, as a built-in's methods do. A List's `reduce` gives what
+/// its function makes of the elements it is passed views of.
+fn handsOutValues(self: *const Checker, call: Sexp, obj: Sexp) bool {
+    return types.builtinName(self, types.exprType(self, obj)) != null and !self.sema.isReduceCall(call);
 }
 
 /// Whether `e` is a field or element of a value that is no place.
@@ -3681,7 +3771,7 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
     defer self.held = saved_held;
     const ctrl = lowered.controlAs(self, me, .match);
     const scrut_e = lowered.exprFor(self, scrut, ctrl.subject);
-    const subject = try walkSubject(self, match, scrut_e, "match");
+    const subject = try walkSubject(self, match, scrut_e);
     const info, const scrut_value, const header_temps = .{ subject.info, subject.value, subject.header_temps };
     var outlived = false;
     // The match reads its subject again after a guard runs, to test
@@ -3689,7 +3779,7 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
     // the arm is chosen, through every guard. (An arm's bindings hold
     // their own loans on it.)
     var held: std.ArrayList(Loan) = .empty;
-    for (scrut_value.loans) |l| if (std.mem.findScalar(VarId, header_temps, l.root) == null) try held.append(self.arena(), l);
+    for (subject.read) |l| if (std.mem.findScalar(VarId, header_temps, l.root) == null) try held.append(self.arena(), l);
     const hold = try self.addVar(.{ .name = "", .decl = notes.startOf(self, scrut), .kind = .hidden }, .{ .loans = held.items });
 
     const base = try self.here();
@@ -3738,6 +3828,7 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
         acc = if (acc) |a| try self.join(a, s) else s;
         if (failed) |f| start = try self.join(start, f);
     }
+    if (!outlived) if (subject.dropped) |l| try readsDropped(self, match, l);
     // Without a catch-all arm, no arm may run, unless every arm leaves
     // and sema found that they cover every value: nothing goes on then.
     const all_leave = if (acc) |a| !a.reachable and self.sema.isExhaustive(match) else false;
@@ -3765,7 +3856,7 @@ pub fn walkAsMatch(self: *Checker, pe: lowered.Expr, body: Sexp) Error!void {
     // a scope the caller ends with the body's.
     const saved_held = self.held;
     defer self.held = saved_held;
-    const subject = try walkSubject(self, match, lowered.asMatchSubject(self, pe, match, scrut), "as");
+    const subject = try walkSubject(self, match, lowered.asMatchSubject(self, pe, match, scrut));
     const info, const scrut_value, const header_temps = .{ subject.info, subject.value, subject.header_temps };
     try self.pushScopeFor(.block, body);
     self.arm = .{ .subject = notes.spanText(self, scrut), .take = notes.takeableSubject(self, scrut) };
@@ -3774,6 +3865,7 @@ pub fn walkAsMatch(self: *Checker, pe: lowered.Expr, body: Sexp) Error!void {
     // A binding that views a temporary the subject made would outlive
     // it.
     if (tempOutlived(self, bound, header_temps)) |o| return notes.reportTempOutlived(self, o.l, o.id);
+    if (subject.dropped) |l| try readsDropped(self, match, l);
 }
 
 /// The first loan a binding made since var `bound` holds on one of
@@ -3787,22 +3879,43 @@ fn tempOutlived(self: *const Checker, bound: usize, temps: []const VarId) ?struc
 }
 
 /// A `match`'s subject, or an `as` match's, as its arms see it.
-const Subject = struct { info: Scrutinee, value: Value, header_temps: []const VarId };
+const Subject = struct {
+    info: Scrutinee,
+    value: Value,
+    header_temps: []const VarId,
+    /// What a match with a guard reads its subject through: the loans
+    /// of `value`, and of plain data it reads where it is
+    /// (`walkReadInPlace`).
+    read: []const Loan,
+    /// The loan on one of `header_temps` the subject holds where a
+    /// pattern compares what a view in it reaches (`tail(mk())` with
+    /// `"abc"`, `tok(mk())` with `.name("abc")`): after the header dropped
+    /// it (`readsDropped`).
+    dropped: ?Loan = null,
+};
 
-/// Walk `scrut_e`, the subject of `match` (`word` names the construct
-/// in a message): a bare place is matched as `match ?p` is, and a part
-/// of a made value in a hidden var the construct holds, in a scope the
-/// caller ends (its `self.held` restored by the caller). The subject is
-/// a header: its temporaries end with it, and its loans with it, but
-/// for what the arms' bindings hold on what they view.
-fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr, word: []const u8) Error!Subject {
+/// The patterns of `match` read the view its subject returns, which
+/// holds loan `l` on a temporary the header dropped.
+fn readsDropped(self: *Checker, match: Sexp, l: Loan) Error!void {
+    const word = if (rig.isMatchesTest(match)) "matches" else "match";
+    const temp = self.vars.items[l.root].name;
+    try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first", .{ word, temp, temp });
+}
+
+/// Walk `scrut_e`, the subject of `match`: a bare place is matched as
+/// `match ?p` is, and a part of a made value in a hidden var the
+/// construct holds, in a scope the caller ends (its `self.held` restored
+/// by the caller). The subject is a header: its temporaries end with it,
+/// and its loans with it, but for what the arms' bindings hold on what
+/// they view.
+fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject {
     const scrut = ir.Match.subject(match);
     const header = self.sema.headerOf(match);
     if (header == .held) try holdBase(self, match, scrut_e);
     var info: Scrutinee = .{};
     var node = scrut;
     const written = scrut.isKind(.read) or scrut.isKind(.write);
-    const viewed = written or header == .viewed or header == .held;
+    const viewed = written or header == .viewed or header == .held or bareView(self, scrut) != null;
     if (viewed) {
         if (written) node = ir.get(scrut, .operand);
         info.via = .viewed;
@@ -3829,21 +3942,59 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr, word: []const
     }
     const scrut_temps = self.temps.items.len;
     const vars_mark: VarId = @intCast(self.vars.items.len);
-    const value = if (header == .viewed) try walkView(self, scrut_e, .read) else try walkE(self, scrut_e);
+    const in_place = !viewed and hasGuard(match) and lowering.rereadsSubject(self.sema, match);
+    var read: []const Loan = &.{};
+    const value = if (header == .viewed) try walkView(self, scrut_e, .read) else if (in_place) try walkReadInPlace(self, scrut_e, &read) else try walkE(self, scrut_e);
+    read = try self.unionLoans(value.loans, read);
     const header_temps = try lowered.endsAt(self, scrut_e, vars_mark, .header);
     // A view the subject yields, which the construct reads where it
-    // points (its tag, its payloads) after the header: one that carries
-    // a loan on a temporary the header made reads it after its drop.
-    if (lowering.holdsView(self.sema, match)) {
-        for (value.loans) |l| if (std.mem.findScalar(VarId, header_temps, l.root) != null) {
-            const temp = self.vars.items[l.root].name;
-            try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first", .{ word, temp, temp });
-            break;
-        };
-    }
+    // points (its tag, its payloads, its text) after the header: one
+    // that carries a loan on a temporary the header made reads it after
+    // its drop. What a pattern's name keeps is reported at the name
+    // (`tempOutlived`), and what a pattern compares through a view the
+    // subject holds by the caller; any other pattern reads what the match
+    // holds.
+    var dropped = loanOn(value, header_temps);
+    if (dropped) |l| if (lowering.holdsView(self.sema, match)) {
+        try readsDropped(self, match, l);
+        dropped = null;
+    } else if (!lowering.comparesViewed(self.sema, match)) {
+        dropped = null;
+    };
     try endTemps(self, header_temps);
     self.temps.shrinkRetainingCapacity(@min(scrut_temps, self.temps.items.len));
-    return .{ .info = info, .value = value, .header_temps = header_temps };
+    return .{ .info = info, .value = value, .header_temps = header_temps, .read = read, .dropped = dropped };
+}
+
+fn hasGuard(match: Sexp) bool {
+    for (ir.Match.arms(match)) |arm| if (ir.Arm.guard(arm) != .nil) return true;
+    return false;
+}
+
+/// Walk `e`, plain data a match reads where it is (`rereadsSubject`),
+/// which copies and so keeps nothing viewed. What the match reads it
+/// through goes in `read`: the loans a view of each place `e` may be
+/// holds, and for a path from a value (`head(l).n`), that value's.
+fn walkReadInPlace(self: *Checker, e: lowered.Expr, read: *[]const Loan) Error!Value {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try sema.valueLeaves(self.arena(), e.node, &leaves);
+    var steps: std.ArrayList(u64) = .empty;
+    for (leaves.items) |leaf| if (isPartOfNoPlace(self, leaf)) {
+        var step = leaf;
+        while (isPartOfNoPlace(self, ir.get(step, .object))) step = ir.get(step, .object);
+        if (sema.decisionKeyOf(step)) |k| try steps.append(self.arena(), k);
+    };
+    const saved = self.path_reads;
+    defer self.path_reads = saved;
+    var reads: state.PathReads = .{ .steps = steps.items };
+    if (steps.items.len > 0) self.path_reads = &reads;
+    const v = try walkE(self, e);
+    read.* = reads.loans;
+    for (leaves.items) |leaf| if (resolvePlace(self, leaf)) |p| if (self.flowLive(p.root)) {
+        const on: Loan = .{ .root = p.root, .path = p.path, .kind = .read, .pos = notes.startOf(self, leaf) };
+        read.* = try self.unionLoans(read.*, (try viewOn(self, p.root, on)).loans);
+    };
+    return v;
 }
 
 /// Bind a pattern's names. Returns true for a catch-all pattern.
@@ -4046,6 +4197,14 @@ pub fn walkWhile(self: *Checker, e: lowered.Expr) Error!Value {
     });
 }
 
+/// The loans of `value`, the collection a `for` takes from its source
+/// `source_e`: its elements may not view a temporary of the header, made
+/// since `mark`, which ends before the body runs.
+fn takenLoans(self: *Checker, value: Value, source_e: lowered.Expr, mark: VarId) Error![]const Loan {
+    if (value.loans.len > 0) if (loanOn(value, try lowered.endsAt(self, source_e, mark, .header))) |l| try notes.reportTempOutlived(self, l, null);
+    return value.loans;
+}
+
 pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
     const node = e.node;
     const mode = ir.For.mode(node).tag;
@@ -4074,14 +4233,21 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
     // as emit hands its elements over.
     const consumes = lowering.forConsumes(self.sema, node);
     if (mode == .move) {
-        spec.moved = (try walkMove(self, source_e)).loans;
+        spec.moved = try takenLoans(self, try walkMove(self, source_e), source_e, vars_mark);
     } else if (header == .taken or consumes) {
-        spec.moved = (try walkConsumedE(self, source_e, .binding)).loans;
+        spec.moved = try takenLoans(self, try walkConsumedE(self, source_e, .binding), source_e, vars_mark);
     } else {
         spec.elem_view = true;
         const found = self.errors_found;
         const temps_start = self.temps.items.len;
-        const value = try walkE(self, source_e);
+        // `for x in !xs[a..b]` writes the elements through the loan the
+        // loop takes below, not through a read view of the slice.
+        const value = value: {
+            const saved = self.viewing;
+            defer self.viewing = saved;
+            if (mode == .write) self.viewing = sema.decisionKeyOf(source);
+            break :value try walkE(self, source_e);
+        };
         // The type checker let the loop read a source a call gives in
         // place where the recorded fact says its loans name only places
         // (`sema.livesIn`, CORE §9); the loans walked here agree, or
@@ -4191,6 +4357,10 @@ pub fn walkLoop(self: *Checker, spec: LoopSpec) Error!Value {
     // A `loop` used as a value yields a `break` value.
     self.loop = ctx.parent;
     try self.joinAt(ctx.point, ctx.breaks.items, live.ctlOf(spec.node).exit);
+    // What that value views stays viewed while the statement goes on, as
+    // what a call's result views does: `(?t).find(f)` beside an operand
+    // that moves `t`. The loop's own temporaries ended with its body.
+    for (ctx.value.loans) |l| if (!l.ext) try live.addTemp(self, l);
     return ctx.value;
 }
 

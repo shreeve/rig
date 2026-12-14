@@ -6154,7 +6154,7 @@ fail "read view size", "5:5: `[20000]?Simd[Int, 64]` takes 10240000 bytes; a val
   c: [1000000](?Int)? = [1000000 of ?n]
   print(a[0][3], b[0], c[0])
 
-fail "missing view sigil", "16:9: type mismatch: expected `?S`, got `S`; make a read view of it: `?s`", "17:6: type mismatch: expected `!Int`, got `Int`; make a write view of it: `!x`"
+fail "missing view sigil", "16:9: a view of `s` is kept here, so it is written `?s`", "17:6: type mismatch: expected `!Int`, got `Int`; make a write view of it: `!x`"
   # A value where a view of it is expected, and the view is written (a
   # binding keeps it; a write view is always written): the message names
   # the sigil that views it.

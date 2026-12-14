@@ -161,6 +161,50 @@ pub fn DenseMap(comptime V: type) type {
     };
 }
 
+/// Keys of sema's `exprKey` that were ever added, a bit each: the nodes'
+/// and the leaves', as `DenseMap` holds them. Nothing leaves it, so it
+/// tells what a table certainly does not hold before the table is read.
+pub const KeySet = struct {
+    nodes: std.ArrayList(u64) = .empty,
+    leaves: std.ArrayList(u64) = .empty,
+
+    pub const empty: KeySet = .{};
+
+    pub fn deinit(self: *KeySet, a: std.mem.Allocator) void {
+        self.nodes.deinit(a);
+        self.leaves.deinit(a);
+    }
+
+    pub fn add(self: *KeySet, a: std.mem.Allocator, key: u64) std.mem.Allocator.Error!void {
+        std.debug.assert(key >> 32 <= 1);
+        const list = if (key >> 32 == 1) &self.nodes else &self.leaves;
+        const i: u32 = @truncate(key);
+        if (i >> 6 >= list.items.len) try list.appendNTimes(a, 0, (i >> 6) + 1 - list.items.len);
+        list.items[i >> 6] |= @as(u64, 1) << @truncate(i);
+    }
+
+    pub inline fn hasNode(self: *const KeySet, id: u32) bool {
+        return bit(self.nodes.items, id);
+    }
+
+    pub inline fn hasLeaf(self: *const KeySet, id: u32) bool {
+        return bit(self.leaves.items, id);
+    }
+
+    inline fn bit(words: []const u64, i: u32) bool {
+        return i >> 6 < words.len and words[i >> 6] >> @truncate(i) & 1 != 0;
+    }
+};
+
+test "fastmap: key set" {
+    var s: KeySet = .empty;
+    defer s.deinit(std.testing.allocator);
+    try s.add(std.testing.allocator, 1 << 32 | 200);
+    try s.add(std.testing.allocator, 63);
+    try std.testing.expect(s.hasNode(200) and s.hasLeaf(63));
+    try std.testing.expect(!s.hasNode(63) and !s.hasNode(199) and !s.hasNode(5000) and !s.hasLeaf(64) and !s.hasLeaf(200));
+}
+
 test "fastmap: integer and object keys" {
     var m: Map(u64, u32) = .empty;
     defer m.deinit(std.testing.allocator);

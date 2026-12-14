@@ -407,6 +407,7 @@ pub fn neverEnded(self: *Checker, name: Sexp, body: Sexp) Error!void {
 /// jump among them, or in a block inside one, is reported as
 /// `checkAfterJump` reports it.
 fn checkRestAfterJump(self: *Checker, stmts: lowered.Stmts, i: usize) Error!void {
+    if (self_check) for (i..stmts.len()) |j| try transfer.noteUnwalked(self, stmts.node(j));
     if (i > 0 and self.sema.leaves(stmts.node(i - 1))) return;
     for (i..stmts.len()) |j| {
         if (j > i) try checkAfterJump(self, stmts.node(j - 1), stmts.node(j), stmts.node(stmts.len() - 1));

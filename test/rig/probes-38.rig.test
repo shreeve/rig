@@ -82,7 +82,7 @@ fail "sb-r asfield", "cannot assign to `w[0]` while a read view of `w` is still 
 
   a = [1, 2]
   w = !a[..]
-  v = View(xs: w)
+  v = View(xs: ?w)
   w[0] = 5
   print(v.xs)
 

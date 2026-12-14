@@ -501,7 +501,7 @@ pub fn writeSlice(self: *Checker, slice: Sexp) Error!TypeId {
     const obj_ty = if (!hands(self, object).hasStorage()) try PatternCheck.synthExpr(self, object) else try synthOperand(self, object);
     try CallCheck.checkSliceRange(self, range);
     if (self.isPoison(obj_ty)) return obj_ty;
-    if (sema.sliceView(self.ctx, obj_ty)) |view| try self.ctx.record(.slice_views, slice, view);
+    if (sema.sliceView(self.ctx, obj_ty)) |view| try self.ctx.recordSliceView(slice, view);
     const peeled = sema.unwrapViews(self.ctx, obj_ty);
     var len: ?u64 = null;
     const elem: TypeId = switch (self.ctx.types.get(peeled)) {
@@ -907,6 +907,7 @@ pub fn synthOperandValue(self: *Checker, e: Sexp) Error!TypeId {
 
 /// The value a view `e` reaches, or `e`'s own value.
 pub fn synthReached(self: *Checker, e: Sexp) Error!TypeId {
+    self.expect.view_used = e;
     const ty = try PatternCheck.synthExpr(self, e);
     return readThrough(self, e, ty, sema.unwrapViews(self.ctx, ty));
 }
@@ -1345,6 +1346,7 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     // statement drops the temporary. Taking an owning field out of it
     // is taking a part of its parent, which the ownership checker
     // rejects.
+    self.expect.view_used = obj;
     if (!hands(self, obj).hasStorage()) return CallCheck.memberOf(self, e, obj, try synthReadTemp(self, obj));
     // A field read of a group as written reads the field's parameter
     // once the group is rewritten (`rig.GroupUse`).
@@ -1688,11 +1690,14 @@ pub fn checkSelfMode(self: *Checker, recv: Sexp, mode: SelfMode, kind: CompatChe
 }
 
 pub fn checkExpr(self: *Checker, e: Sexp, expected: TypeId) Error!void {
+    const mark = self.ctx.diagnostics.items.len;
     try checkExprAgainst(self, e, expected);
     // A branching value, or a path from one, that goes where it
     // stands as a view is viewed there (`viewedInPlace`); a function's
-    // result hands its views to the caller.
+    // result hands its views to the caller. A branch reported with an
+    // exact fix names what to write.
     if (viewedBranch(e) == .nil or StmtCheck.isReturnLeaf(self, e)) return;
+    for (self.ctx.diagnostics.items[@min(mark, self.ctx.diagnostics.items.len)..]) |d| if (d.fix) |f| if (f.kind == .exact) return;
     if (viewedInPlace(self, e, expected)) |kind| {
         if (kind == .read and try plainArgCopy(self, e)) return;
         _ = try viewsBranch(self, e, .nil, kind);
@@ -1835,6 +1840,7 @@ pub fn checkExprAgainstType(self: *Checker, e: Sexp, expected: TypeId) Error!voi
 pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error!void {
     // A written `!x` where a read view goes only reads.
     if (readViewSlot(self, expected) and try writeViewRead(self, e, actual, .{ .read_view = expected })) return;
+    if (actual != expected and try unmarkedView(self, e, actual, expected)) return;
     const into = erasureTarget(self, actual, expected);
     if (try viewByRows(self, e, actual, into)) return;
     if (try arrayAsSlice(self, e, actual, expected)) return;
@@ -2012,7 +2018,7 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     // place holds is viewed where it is.
     if (kind == .read and actual == from and sema.errorValueViewed(self.ctx, from, expected) and hands(self, e).kind != .place) return false;
     const sliced = CallCheck.slicedArg(self, e);
-    var made = (if (sliced) CompatCheck.sliceArgView(self.ctx, actual, expected) else sema.viewAs(self.ctx, from, kind, expected)) orelse
+    var made = (if (sliced) CompatCheck.sliceArgView(self.ctx, actual, expected) else sema.viewAs(self.ctx, from, kind, expected) orelse try heldRead(self, e, kind, from, expected)) orelse
         return sliced and try sliceArgRejected(self, e, actual, expected);
     // `!h` of a handle views the handle itself where a `!*T` goes, and
     // makes a write view of the value it holds where the view goes
@@ -2030,7 +2036,7 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     // (A temporary array viewed as a `[]T` by a call that keeps no view
     // of it lives in a slot of the call: `arrayAsSlice`.)
     const temp_array = CompatCheck.sameNode(e, self.expect.viewed_temp) and self.ctx.types.get(from) == .array;
-    if (!view and CompatCheck.sameExpr(e, self.expect.view_arg) and !function and !temp_array) {
+    if ((!view or readsHeldWrite(self, e, kind, expected, made)) and CompatCheck.sameExpr(e, self.expect.view_arg) and !function and !temp_array) {
         switch (hands(self, e).kind) {
             .place, .part_of_made, .made => {},
             .branches => if (!try plainArgCopy(self, e)) return false,
@@ -2083,6 +2089,28 @@ pub fn viewByRows(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Err
     }
     try self.ctx.recordView(e, made);
     return true;
+}
+
+/// Whether `e`, a write view a place holds (`p`, a `!T` parameter), given
+/// bare where `expected`, a read view, goes, is only read there: it is
+/// viewed as `?p` views it (Core sentence 4), so two such arguments of
+/// one call only read. A `![]T` and a `!{A}` are passed on to read by
+/// their own row (`read_only`), and a callable as it is.
+fn readsHeldWrite(self: *Checker, e: Sexp, kind: sema.ViewKind, expected: TypeId, made: sema.View) bool {
+    if (kind != .write or e.isKind(.write) or made.has(.read_only) or made.callable() != null) return false;
+    return readViewSlot(self, expected) and switch (hands(self, e).kind) {
+        .place, .part_of_made => true,
+        .made, .view, .branches, .jump, .none => false,
+    };
+}
+
+/// The read view made of `e`, a write view of a `from` a place holds,
+/// given bare where `expected` goes, which no write view is viewed as:
+/// `s`, a `!String`, where a `?String` goes, as `?s` would be.
+fn heldRead(self: *Checker, e: Sexp, kind: sema.ViewKind, from: TypeId, expected: TypeId) Error!?sema.View {
+    if (kind != .write or !CompatCheck.sameExpr(e, self.expect.view_arg)) return null;
+    const made = sema.viewAs(self.ctx, from, .read, expected) orelse return null;
+    return if (readsHeldWrite(self, e, kind, expected, made)) made else null;
 }
 
 /// The type a value of `actual` is erased into where `expected` goes:
@@ -2397,6 +2425,11 @@ pub fn crossingLack(self: *Checker, reached: TypeId, shown_view: []const u8, how
 pub fn checkKeptSet(self: *Checker, stmt: Sexp) Error!void {
     const target = ir.Set.target(stmt);
     if (target == .src and std.mem.eql(u8, self.text(target), "_")) return;
+    // What a loop or a chain holds while it runs (`for l in t.lines()`,
+    // `n = t.lines().count()`) is used there, not kept: the program binds
+    // no name to it. What a chain's own result keeps is checked where
+    // that is kept (`keptLeaf`).
+    if (rig.isHiddenLeaf(target)) return;
     if (rig.bindingKindOf(ir.Set.op(stmt)).operator() != null) return;
     try keptViews(self, ir.Set.value(stmt), .{ .binding = if (target == .src) self.text(target) else CallCheck.sourceText(self, target) });
 }
@@ -2428,8 +2461,52 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
     try copiedPayloadLeaves(self, value, &copied);
     leaf: for (leaves.items) |leaf| {
         for (copied.items) |c| if (CompatCheck.sameNode(c, leaf)) continue :leaf;
+        if (matchedSlice(self, value, sema.pathRoot(leaf))) |slice| {
+            try reportMatched(self, slice, kept);
+            continue;
+        }
         try keptLeaf(self, leaf, kept);
     }
+}
+
+/// The slice with no `?` written that a `match` in `value` matches and
+/// whose arm gives binding `name`, a view of it, as the value:
+/// `r = match s[1..]` with an arm `v => v` keeps the slice, which is
+/// written `?s[1..]`.
+fn matchedSlice(self: *Checker, value: Sexp, name: Sexp) ?Sexp {
+    if (value != .list or name != .src) return null;
+    const id = self.ctx.symbolOf(name) orelse return null;
+    const decl = self.ctx.symbols.items[id].decl_pos;
+    const ty = self.ctx.typeOf(name) orelse return null;
+    if (self.isPoison(ty) or !sema.mayHoldView(self.ctx, ty)) return null;
+    return matchedBy(self, value, decl);
+}
+
+fn matchedBy(self: *Checker, e: Sexp, decl: u32) ?Sexp {
+    if (e != .list) return null;
+    if (e.isKind(.match)) {
+        const subject = ir.Match.subject(e);
+        if (rig.isRangeIndex(subject)) if (self.ctx.viewOf(subject)) |view| if (view.implicit) for (ir.Match.arms(e)) |arm| {
+            const at = self.ctx.span(ir.Arm.pattern(arm));
+            if (at.start <= decl and decl < at.end) return subject;
+        };
+    }
+    for (e.items()) |c| if (matchedBy(self, c, decl)) |found| return found;
+    return null;
+}
+
+fn reportMatched(self: *Checker, slice: Sexp, kept: Checker.Kept) Error!void {
+    if (hands(self, slice).kind != .place) return;
+    if (kept == .returned and try endsWithFunction(self, slice)) return;
+    const a = self.ctx.arena.allocator();
+    const shown = try plainText(self, slice);
+    const at = self.ctx.span(slice).start;
+    const where = switch (kept) {
+        .binding => |name| try a.print("while `{s}` lives", .{name}),
+        .returned => "in the value it returns",
+        .stored => |callee| try a.print("in what `{s}` stores", .{callee}),
+    };
+    try self.ctx.errAtEdits(slice, comptime fixits.byId("view.kept"), &.{.{ .start = at, .end = at, .text = "?" }}, "this `match` keeps a view of `{s}` {s}; write `match ?{s}`", .{ shown, where, shown });
 }
 
 /// The leaves of every operand in `e` whose payload a `??` or `catch`
@@ -2445,6 +2522,15 @@ pub fn copiedPayloadLeaves(self: *Checker, e: Sexp, out: *std.ArrayList(Sexp)) E
     for (e.items()) |c| try copiedPayloadLeaves(self, c, out);
 }
 
+/// The chain `call`, reported, is not rewritten into its loop, so the
+/// report is the last word on it.
+fn dropChain(self: *Checker, call: Sexp) void {
+    for (self.chains.items, 0..) |c, i| if (c.node == call.list.id) {
+        _ = self.chains.orderedRemove(i);
+        return;
+    };
+}
+
 pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
     if (e != .list) return;
     // A chain whose result holds views of its source's items keeps
@@ -2453,16 +2539,28 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
     if (self.chain_views.count() > 0 and e.isKind(.call)) if (self.chain_views.get(CompatCheck.nodeId(e))) |source| {
         const root = source.root;
         if (self.ctx.kept_reported.contains(CompatCheck.nodeId(e))) return;
-        if (!implicitSelfOf(self, root, source.ty)) return keptLeaf(self, root, kept);
+        const second = source.others[0];
+        const viewed = if (try implicitSelfOf(self, root, source.ty) or implicitArgument(self, root))
+            root
+        else if (second != .nil and try implicitSelfOf(self, second, try StdFormCheck.synthSource(self, second)))
+            second
+        else
+            .nil;
+        if (viewed == .nil) {
+            // A source that is a call was only tried so far (`chainSource`):
+            // checked here, it records what its result views.
+            const mark = self.ctx.diagnostics.items.len;
+            for ([_]Sexp{ root, source.others[0], source.others[1] }) |s| {
+                if (s.isKind(.call) and self.ctx.typeOf(s) == null) _ = try PatternCheck.synthExpr(self, s);
+                try keptLeaf(self, s, kept);
+            }
+            if (self.ctx.diagnostics.items.len > mark) dropChain(self, e);
+            return;
+        }
         if (self.ctx.quiet != 0) return;
         try self.ctx.putIn(.check, .kept_reported, CompatCheck.nodeId(e), {});
-        // A chain reported is not rewritten into its loop, so the
-        // report is the last word on it.
-        for (self.chains.items, 0..) |c, i| if (c.node == e.list.id) {
-            _ = self.chains.orderedRemove(i);
-            break;
-        };
-        return reportKept(self, e, root, kept);
+        dropChain(self, e);
+        return reportKept(self, e, viewed, kept);
     };
     const ty = self.ctx.typeOf(e) orelse return;
     if (self.isPoison(ty) or !sema.mayHoldView(self.ctx, ty)) return;
@@ -2481,7 +2579,7 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
             const has_recv = if (params) |p| p.fills.len > 0 and p.fills[0] == .self else false;
             if (callee.isKind(.member) and has_recv and params.?.resultCarriesSelf()) {
                 const recv = ir.Member.object(callee);
-                if (implicitSelf(self, recv)) return reportKept(self, e, recv, kept);
+                if (try implicitSelf(self, recv) or implicitArgument(self, recv)) return reportKept(self, e, recv, kept);
                 try keptLeaf(self, recv, kept);
             }
             for (ir.Call.args(e), 0..) |a, i| {
@@ -2496,37 +2594,53 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
 }
 
 /// Whether `arg` is a place viewed to read where a view goes, with no
-/// `?` written (`View.implicit`).
+/// `?` written (`View.implicit`), a held write view (`head(q)`,
+/// `q: !List[Int]`) too.
 pub fn implicitArgument(self: *Checker, arg: Sexp) bool {
     const view = self.ctx.viewOf(arg) orelse return false;
-    return view.implicit and hands(self, arg).kind == .place;
+    if (hands(self, arg).kind != .place) return false;
+    if (view.implicit) return true;
+    // A `![]T`, or a `!{A}`, passed on to read by its own row.
+    return view.has(.read_only) and self.ctx.types.get(self.ctx.typeOf(arg) orelse return false) == .write_view;
 }
 
 /// Whether `recv`, the self of a method that reads it, is a place
-/// the call views to read with no `?` written: an owner, not a view
-/// that is copied.
-pub fn implicitSelf(self: *Checker, recv: Sexp) bool {
+/// the call views to read with no `?` written: an owner, a held write
+/// view of one, or a slice of either, not a read view, which is copied.
+pub fn implicitSelf(self: *Checker, recv: Sexp) Error!bool {
     return implicitSelfOf(self, recv, self.ctx.typeOf(recv) orelse return false);
 }
 
 /// `implicitSelf` of a `recv` of type `ty`.
-pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) bool {
+pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) Error!bool {
     if (recv.isKind(.read) or recv.isKind(.write) or recv.isKind(.move)) return false;
-    if (self.isPoison(ty) or sema.isReadOrWriteView(self.ctx, ty)) return false;
+    if (self.isPoison(ty)) return false;
+    if (rig.isRangeIndex(recv)) {
+        // A chain's source was only tried so far (`chainSource`).
+        const object = ir.Index.object(recv);
+        const sliced = self.ctx.typeOf(object) orelse try FlowCheck.synthQuiet(self, object);
+        return !self.isPoison(sliced) and CallCheck.sliceViewsObject(self, sliced) and StmtCheck.placeOf(self, object).named();
+    }
+    switch (self.ctx.types.get(ty)) {
+        .read_view, .slice, .string_view, .static => return false,
+        else => {},
+    }
     return hands(self, recv).kind == .place and StmtCheck.placeOf(self, recv).named();
 }
 
 pub fn reportKept(self: *Checker, call: Sexp, viewed: Sexp, kept: Checker.Kept) Error!void {
     const a = self.ctx.arena.allocator();
+    if (kept == .returned and try endsWithFunction(self, viewed)) return;
     const shown = try plainText(self, viewed);
     const fixed = try spliced(self, call, &.{viewed}, &.{try a.print("?{s}", .{shown})});
     const call_text = CallCheck.sourceText(self, call);
+    const row = comptime fixits.byId("view.kept");
+    const at = self.ctx.span(viewed).start;
+    const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
     switch (kept) {
-        .binding => |name| if (std.mem.eql(u8, name, rig.hiddenIteratorName())) {
-            try self.errAt(viewed, "`{s}` keeps a view of `{s}` while the loop walks it; write `for ... in {s}`", .{ call_text, shown, fixed });
-        } else try self.errAt(viewed, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, name, fixed }),
-        .returned => try self.errAt(viewed, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
-        .stored => |callee| try self.errAt(viewed, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
+        .binding => |name| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, name, fixed }),
+        .returned => try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
+        .stored => |callee| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
     }
 }
 
@@ -2614,6 +2728,92 @@ pub fn arrayAsSlice(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) E
     return false;
 }
 
+/// A place `e` given bare where a read view of it goes and is kept: bound,
+/// stored in a field, an element, or a payload, or returned, whole or by
+/// a branch. The view is made there, so it is written, whether the place
+/// owns its value or holds a write view of it (Core sentence 4). An
+/// argument's is only used (`viewByRows`), unless the call keeps it
+/// (`keptViews`). True when reported, with its `?` as the fix.
+fn unmarkedView(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error!bool {
+    if (e.isKind(.read) or e.isKind(.write) or e.isKind(.move)) return false;
+    const types = self.ctx.types;
+    var want = expected;
+    while (true) switch (types.get(want)) {
+        .optional => |inner| want = inner,
+        // (An error is returned as one.)
+        .fallible => |f| {
+            if (sema.isErrorSet(self.ctx, sema.unwrapViews(self.ctx, actual))) return false;
+            want = f.ok;
+        },
+        .read_view, .slice, .string_view => break,
+        else => return false,
+    };
+    const kind: sema.ViewKind, const from: TypeId = switch (types.get(actual)) {
+        .read_view, .slice, .string_view, .static => return false,
+        .write_view => |inner| .{ .write, inner },
+        else => .{ .read, actual },
+    };
+    // (A sigil on the path's base is reported as misplaced.)
+    if (sema.pathRoot(e) != .src) return false;
+    const place = StmtCheck.placeOf(self, e);
+    if (!place.named() or place.sym == null or hands(self, e).kind != .place) return false;
+    const made = sema.viewAs(self.ctx, from, kind, want) orelse sema.viewAs(self.ctx, from, .read, want) orelse return false;
+    // A function views itself, and an error's value is bound first.
+    if (made.callable() != null or made.has(.code) or sema.errorValueViewed(self.ctx, from, want)) return false;
+    if (self.expect.view_arg != .nil and try mayYield(self, self.expect.view_arg, e)) return false;
+    const shown = try plainText(self, e);
+    const at = self.ctx.span(e).start;
+    const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
+    if (try mayYield(self, self.expect.return_operand, e) or try mayYield(self, self.expect.fn_tail, e)) {
+        if (!try endsWithFunction(self, e)) try self.ctx.errAtEdits(e, comptime fixits.byId("view.returned"), &edits, "returning a view of `{s}` keeps it, so it is written `?{s}`", .{ shown, shown });
+    } else try self.ctx.errAtEdits(e, comptime fixits.byId("view.kept"), &edits, "a view of `{s}` is kept here, so it is written `?{s}`", .{ shown, shown });
+    return true;
+}
+
+/// Whether `value` is `e`, or a branch of it yields `e`.
+fn mayYield(self: *Checker, value: Sexp, e: Sexp) Error!bool {
+    if (value == .nil) return false;
+    if (CompatCheck.sameSite(value, e)) return true;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, value, &leaves);
+    for (leaves.items) |leaf| if (CompatCheck.sameSite(leaf, e)) return true;
+    return false;
+}
+
+/// Whether a view of `e`, which is returned, ends with the function: reports
+/// it, as the ownership checker reports the view written out
+/// (`checkEscape`).
+fn endsWithFunction(self: *Checker, e: Sexp) Error!bool {
+    const sym = try ownLocal(self, e) orelse return false;
+    if (sym.kind == .param) {
+        try self.errAt(e, "cannot return a view of `{s}`: a parameter taken by value belongs to this function and ends with it; take `{s}: ?{s}` to return a view of the caller's value", .{ sym.name, sym.name, try self.tyName(sym.ty) });
+    } else try self.errAt(e, "cannot return a view of `{s}`, which belongs to this function", .{sym.name});
+    return true;
+}
+
+/// The local or parameter that owns place `e`, so that a view of `e` ends
+/// with the function; null when a view or a slice lies on the way to it.
+fn ownLocal(self: *Checker, e: Sexp) Error!?*const sema.Symbol {
+    var p = e;
+    while (p.isKind(.member) or p.isKind(.index)) {
+        p = ir.get(p, .object);
+        const ty = self.ctx.typeOf(p) orelse return null;
+        if (sema.isReadOrWriteView(self.ctx, ty)) return null;
+        switch (self.ctx.types.get(ty)) {
+            .slice, .string_view, .static => return null,
+            else => {},
+        }
+    }
+    const id = self.ctx.symbolOf(p) orelse return null;
+    const sym = &self.ctx.symbols.items[id];
+    // A module's constant lasts.
+    if ((sym.kind != .local and sym.kind != .param) or sym.scope == sema.module_scope) return null;
+    // What views something else may be returned while that lives.
+    if (sema.mayHoldView(self.ctx, self.ctx.typeOf(p) orelse return null)) return null;
+    return sym;
+}
+
 /// A String, or a write view of one, where a `?String` is expected: it
 /// is viewed as a `?String` to read, `?t`. True when handled.
 pub fn stringAsStringView(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error!bool {
@@ -2635,6 +2835,12 @@ pub fn stringAsStringView(self: *Checker, e: Sexp, actual: TypeId, expected: Typ
         return true;
     }
     const shown = try plainText(self, CompatCheck.stripSigil(e));
+    if (hands(self, e).kind == .place) {
+        const at = self.ctx.span(e).start;
+        const row = comptime fixits.byId("view.kept");
+        try self.ctx.errAtEdits(e, row, &.{.{ .start = at, .end = at, .text = "?" }}, "type mismatch: expected `?String`, got `{s}`; pass it as a `?String` with `?{s}` or `?{s}[..]`", .{ try self.tyName(actual), shown, shown });
+        return true;
+    }
     try self.errAt(e, "type mismatch: expected `?String`, got `{s}`; pass it as a `?String` with `?{s}` or `?{s}[..]`", .{ try self.tyName(actual), shown, shown });
     return true;
 }
@@ -3821,8 +4027,13 @@ pub fn writeViewOf(self: *Checker, ty: TypeId) Error!TypeId {
 pub fn spliced(self: *Checker, whole: Sexp, parts: []const Sexp, withs: []const []const u8) Error![]const u8 {
     const a = self.ctx.arena.allocator();
     var w = self.ctx.span(whole);
-    // A self's sigil is written before the call's own span.
-    if (whole.isKind(.call) and ir.Call.callee(whole).isKind(.member)) w.start = @min(w.start, self.ctx.span(ir.Member.object(ir.Call.callee(whole))).start);
+    // A self's sigil is written before the call's own span, and a
+    // chain's before its first stage's.
+    var first = whole;
+    while (first.isKind(.call) and ir.Call.callee(first).isKind(.member)) {
+        first = ir.Member.object(ir.Call.callee(first));
+        w.start = @min(w.start, self.ctx.span(first).start);
+    }
     const order = try a.alloc(usize, parts.len);
     for (order, 0..) |*o, i| o.* = i;
     try stable.sort(usize, a, order, Checker.SpanOrder{ .ctx = self.ctx, .parts = parts }, Checker.SpanOrder.less);

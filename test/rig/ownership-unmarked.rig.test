@@ -1,0 +1,869 @@
+# ownership: views with no `?` written (Core sentence 4). Write `?` to
+# keep a view; leave it out to use one. An accepted program here is the
+# accepted program with each `?` written.
+
+test "a held write view passed bare is only read, twice in one call", "6 6\n4 2\n3"
+  # `size(p, p)` is `size(?p, ?p)`: neither argument changes `p`, so a
+  # read view of `p` made before still lives after it.
+  obj Box
+    n: Int
+    name: String
+
+    fun both(!@) -> Int
+      pair(@, @)
+
+  fun pair(a: ?Box, b: ?Box) -> Int
+    a.n + b.n
+
+  fun size(a: ?List[Int], b: ?List[Int]) -> Int
+    a.len + b.len
+
+  sub f(p: !List[Int])
+    r = ?p
+    print(size(p, p), r.len)
+    !p.push(3)
+
+  sub g(p: !Box)
+    print(pair(p, p), (!p).both())
+
+  b = Box(n: 3, name: "x")
+  g(!b)
+  xs = List([1, 2])
+  f(!xs)
+  print(xs.len)
+
+test "a bare held write view is viewed as `?p` through a box, an optional, a loop's element, and an API", "8\n2 2\n4\n6\n8"
+  api Shape
+    fun area(?@) -> Int
+
+  obj B: Shape
+    n: Int
+
+    fun area(?@) -> Int
+      @n * @n
+
+  fun two(a: ?B, b: ?B) -> Int
+    a.n + b.n
+
+  fun lens(a: (?List[Int])?, b: (?List[Int])?) -> Int
+    n = 0
+    if a as x
+      n += x.len
+    if b as x
+      n += x.len
+    n
+
+  fun areas(a: ?{Shape}, b: ?{Shape}) -> Int
+    a.area() + b.area()
+
+  sub boxed(p: !^B)
+    print(two(p, p))
+
+  sub opts(p: !List[Int], q: !List[Int]?)
+    print(lens(p, p), lens(q, q))
+
+  sub shapes(p: !B)
+    print(areas(p, p))
+
+  b = ^B(n: 4)
+  boxed(!b)
+  xs = List([1])
+  ys: List[Int]? = List([1])
+  opts(!xs, !ys)
+  hs = [B(n: 2)]
+  for h in !hs
+    print(two(h, h))
+    h.n += 1
+    print(two(h, h))
+  c = B(n: 2)
+  shapes(!c)
+
+test "a task given a held write view to read holds a read view", "2 1"
+  fun two(a: ?List[Int], b: ?List[Int]) -> Int
+    a.len + b.len
+
+  sub f(p: !List[Int])
+    t = two(?p, ?p)&
+    n = p.len
+    print(>t, n)
+
+  xs = List([1])
+  f(!xs)
+
+fail "a held write view read and written in one call conflicts as `?p` does", "5:9: cannot change `p` while a read view of it is still in use"
+  sub g(a: ?List[Int], b: !List[Int])
+    !b.push(a.len)
+
+  sub f(p: !List[Int])
+    g(p, !p)
+
+  xs = List([1])
+  f(!xs)
+
+fail "a change after a view kept of a bare held write view is rejected", "7:3: cannot change `p` while a read view of it is still in use"
+  fun head(a: ?List[String]) -> ?String
+    ?a[0]
+
+  sub f(p: !List[String])
+    r = head(?p)
+    head(p).len
+    !p.push(String("z"))
+    print(r)
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  f(!xs)
+
+test "a loop's header views what its call reads, unmarked", "a\nb c\n\na\nb\nc\n\na\nb\nc\n\nb c\n2 2\n3"
+  # The source itself, an argument, a nested call's, and a chain's: each
+  # is viewed while the loop walks it, as if its `?` were written.
+  fun words(t: ?String) -> List[?String]
+    out: List[?String] = List()
+    for line in t.lines()
+      for w in line.split(" ")
+        !out.push(w)
+    out
+
+  obj Doc
+    body: String
+
+  body = String("a\nb c")
+  sep = String("\n")
+  for line in body.split(sep)
+    print(line)
+  print("")
+  for w in words(body)
+    print(w)
+  print("")
+  d = Doc(body: String("a b c"))
+  for w in d.body.split(" ")
+    print(w)
+  print("")
+  for l in body.lines().filter(|l| l.len > 1)
+    print(l)
+  n = body.lines().count()
+  print(n, body.lines().count())
+  t = 0
+  for w in words(d.body)
+    t += w.len
+  print(t)
+
+fail "what a loop's header views is not changed in the loop", "5:3: cannot change `body` while a read view of it is still in use", "8:3: cannot change `sep` while a read view of it is still in use", errors: 2
+  body = String("a\nb c")
+  sep = String("\n")
+  for line in body.lines()
+    print(line)
+    !body.append("d")
+  for line in body.split(sep)
+    print(line)
+    !sep.append("d")
+
+fail "a loop over a view of a value made in its header names the value first", "4:10: the loop would view `mk()` after it is dropped; bind it to a name first: `t = mk()`, then `for l in t.lines()`", errors: 1
+  fun mk() -> String
+    String("a\nb")
+
+  for l in mk().lines()
+    print(l)
+
+fail "a chain's result that is kept keeps its `?`", "3:6: `t.lines()` keeps a view of `t` while `xs` lives; write `?t.lines()`", errors: 1
+  # `for l in t.lines()` and `t.lines().count()` use the view; `xs` keeps it.
+  t = String("a\nb")
+  xs = t.lines().collect()
+  print(xs.len)
+
+fail "a returned view is marked where it is made", "7:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "10:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "14:17: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "15:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", errors: 4
+  # As the function's last statement too, and on each branch.
+  obj B
+    l: List[String]
+  fun head(a: ?List[String]) -> ?String
+    ?a[0]
+  fun one(b: ?B) -> ?String
+    return head(b.l)
+  fun two(b: ?B) -> ?String
+    print("two")
+    return head(b.l)
+  fun each(b: ?B, c: Bool) -> ?String
+    if c
+      print("c")
+      return head(b.l)
+    return head(b.l)
+  b = B(l: List())
+  print(one(b), two(b), each(b, true))
+
+test "a read view held already is returned as it is", "ab ab ab ab"
+  # `?` marks a view made; `v` is one, and lives as long as the caller's.
+  fun same(v: ?String) -> ?String
+    return v
+
+  fun last(v: ?String) -> ?String
+    v
+
+  fun either(v: ?String, w: ?String, c: Bool) -> ?String
+    return v if c
+    w
+
+  fun branch(v: ?String, w: ?String, c: Bool) -> ?String
+    if c
+      v
+    else
+      w
+
+  s = String("ab")
+  t = String("cd")
+  print(same(s), last(s), either(s, t, true), branch(t, s, false))
+
+fail "a returned place is viewed with `?`, on each branch", "6:12: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "9:5: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "12:5: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "12:21: returning a view of `@n` keeps it, so it is written `?@n`", "16:12: returning a view of `@n` keeps it, so it is written `?@n`", "20:12: returning a view of `@n` keeps it, so it is written `?@n`", "21:12: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "24:12: returning a view of `@a` keeps it, so it is written `?@a`", errors: 8
+  obj P
+    a: List[String]
+    n: String
+
+    fun one(?@, i: Int) -> ?String
+      return @a[i]
+
+    fun two(?@, i: Int) -> ?String
+      @a[i]
+
+    fun three(?@, i: Int, c: Bool) -> ?String
+      @a[i] if c else @n
+
+    fun four(?@, i: Int) -> (?String)?
+      return none if i > 9
+      return @n
+
+    fun five(?@, i: Int) -> ?String
+      match i
+        0 => @n
+        _ => @a[i]
+
+    fun six(?@) -> ?List[String]
+      return @a
+
+  print(P(a: List(), n: String("a")).one(0))
+
+fail "a view of what the function owns is not returned, marked or not", "9:10: cannot return a view of `s`, which belongs to this function", "13:10: cannot return a view of `p`, which belongs to this function", "16:10: cannot return a view of `p`: a parameter taken by value belongs to this function and ends with it; take `p: ?P` to return a view of the caller's value", "21:15: cannot return a view of `xs`, which belongs to this function", errors: 4
+  obj P
+    n: String
+
+  fun head(a: ?List[String]) -> ?String
+    ?a[0]
+
+  fun loc() -> ?String
+    s = String("a")
+    return s
+
+  fun part() -> ?String
+    p = P(n: String("b"))
+    return p.n
+
+  fun param(p: P) -> ?String
+    return p.n
+
+  fun kept() -> ?String
+    xs: List[String] = List()
+    !xs.push(String("a"))
+    return head(xs)
+
+  print(loc(), part(), param(P(n: String("c"))), kept())
+
+test "a returned view written `?` is made of a held write view's place", "b b"
+  obj P
+    n: String
+
+  fun name(p: !P) -> ?String
+    return ?p.n
+
+  p = P(n: String("b"))
+  print(name(!p), p.n)
+
+fail "a view kept from a held write view is written `?`", "15:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "16:11: `h.keep(q)` keeps a view of `q` in what `keep` stores; write `!h.keep(?q)`", "17:7: `h.first()` keeps a view of `h` while `s` lives; write `?h.first()`", "19:15: `head(q)` keeps a view of `q` in the value it returns; write `head(?q)`", errors: 4
+  obj H
+    v: ?List[String]
+
+    sub keep(!@, w: ?List[String]) keeps w
+      @v = w
+
+    fun first(?@) -> ?String from @v
+      ?@v[0]
+
+  fun head(v: ?List[String]) -> ?String
+    ?v[0]
+
+  fun f(q: !List[String], h: !H) -> ?String
+    print(head(q))
+    r = head(q)
+    !h.keep(q)
+    s = h.first()
+    print(r, s)
+    return head(q)
+
+  print(1)
+
+test "a view of a held write view that is only used needs none", "3 2\n2"
+  fun head(v: ?List[Int]) -> ?Int
+    ?v[0]
+
+  sub f(q: !List[Int])
+    print(head(q), q.len)
+    n = head(q) + 0
+    !q.push(n)
+    for x in q
+      print(x) if x == 2
+    !q.push(1)
+
+  xs = List([3, 2])
+  f(!xs)
+
+test "a slice a name holds is a read view already, so what a chain over it gives needs no `?`", "ab 2"
+  fun shortest(xs: []String) -> (?String)?
+    return xs.min_by(|s| s.len)
+
+  a: List[String] = List()
+  !a.push(String("abc"))
+  !a.push(String("ab"))
+  xs = ?a[..]
+  ys = xs.filter(|s| s.len > 0).collect()
+  print(shortest(?a) ?? "", ys.len)
+
+fail "what a chain over a slice gives views what the slice views", "7:1: cannot change `a` while a read view of it is still in use", errors: 1
+  # No `?` is written, and the List is still held.
+  a: List[String] = List()
+  !a.push(String("abc"))
+  xs = ?a[..]
+  ys = xs.filter(|s| s.len > 0).collect()
+
+  !a.clear()
+  print(ys.len)
+
+test "a slice read where it stands is a view of what it slices", "bc\n2 2\n2\ntrue true\n0"
+  obj P
+    n: String
+
+  s = String("abc")
+  match s[1..]
+    "x" => pass
+    v => print(v)
+  xs: List[P] = List()
+  for c in ["a", "b", "c"]
+    !xs.push(P(n: String(c)))
+  match xs[1..]
+    [a, ..r] => print(a.n.len + 1, r.len + 1)
+    _ => pass
+  print(xs[1..].len)
+  print(s[1..] == "bc", s[..1] < s[1..])
+  !s.clear()
+  !xs.clear()
+  print(s.len + xs.len)
+
+test "a write view of a slice is the only view `for`, a method, and `copy_from` make", "[2, 4, 3]\n[4, 3, 3]\n[[1, 0], [0, 4]]\n[7, 3, 3]"
+  sub shift(to: ![]Int, from: ![]Int)
+    !to.copy_from(from)
+
+  a = [1, 2, 3]
+  for x in !a[..2]
+    x *= 2
+  print(a)
+  b = [4, 3]
+  !a[..2].copy_from(b)
+  print(a)
+  grid = [[1, 2], [3, 4]]
+  for x in !grid[0][1..]
+    x = 0
+  for x in !grid[a.len - 2][..1]
+    x = 0
+  print(grid)
+  c = [7, 8]
+  shift(!a[..1], !c[..1])
+  !a[2..].copy_from(b[1..])
+  print(a)
+
+fail "a slice a `match` matches is held through its arms", "9:5: cannot change `s` while a read view of it is still in use", "13:3: cannot change `xs` while a read view of it is still in use", errors: 2
+  # The reference checker (test/oracle) reads a bare slice as a view too.
+  #
+  # oracle: main reject C4
+
+  s = String("abc")
+  match s[1..]
+    "x" => pass
+    v =>
+      !s.clear()
+      print(v)
+  xs = List([1, 2, 3])
+  if xs[1..] matches [a, ..r]
+    !xs.clear()
+    print(a, r[0])
+
+fail "a slice a `match` matches is not returned with its owner", "5:9: cannot return a view of `s`, which belongs to this function", errors: 1
+  # oracle: f reject C5
+
+  fun f() -> ?String
+    s = String("abc")
+    match s[1..]
+      "x" => return "x"
+      v => return v
+
+  print(f())
+
+fail "a slice compared is held until both sides are read", "9:20: cannot change `s` while a read view of it is still in use", errors: 1
+  # oracle: main reject C4
+
+  fun w(s: !String) -> Static
+    !s.clear()
+    "bc"
+
+  s = String("abc")
+  t = "bc"
+  print(s[1..] == w(!s), t)
+
+fail "a view of a held write view is written `?` wherever it is kept", "12:12: a view of `q` is kept here, so it is written `?q`", "13:18: a view of `q` is kept here, so it is written `?q`", "14:19: a view of `q` is kept here, so it is written `?q`", "15:14: a view of `q` is kept here, so it is written `?q`", "16:23: a view of `q` is kept here, so it is written `?q`", "17:9: a view of `q` is kept here, so it is written `?q`", "18:39: a view of `q` is kept here, so it is written `?q`", "21:10: returning a view of `q` keeps it, so it is written `?q`", "23:3: returning a view of `q` keeps it, so it is written `?q`", "23:23: returning a view of `t` keeps it, so it is written `?t`", "27:12: returning a view of `@` keeps it, so it is written `?@`", errors: 11
+  # A field, an optional one, a payload, a binding, an element, an
+  # assignment, a branch, and what a function returns.
+  obj H
+    v: ?List[Int]
+    o: (?List[Int])? = none
+
+  enum E
+    a(v: ?List[Int])
+    b
+
+  sub f(q: !List[Int], z: ?List[Int])
+    h = H(v: q)
+    i = H(v: z, o: q)
+    r: ?List[Int] = q
+    e = E.a(v: q)
+    l: [1]?List[Int] = [q]
+    h.v = q
+    c: ?List[Int] = z if z.len > 1 else q
+    print(h.v.len, i.v.len, r.len, e matches .b, l[0].len, c.len)
+  fun g(q: !List[Int]) -> ?List[Int]
+    return q
+  fun k(q: !List[Int], t: !List[Int]) -> ?List[Int]
+    q if q.len > 1 else t
+  obj S
+    n: Int
+    fun me(!@) -> ?S
+      return @
+
+  print(1)
+
+fail "a write slice and an object's write view are kept written `?` too", "11:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "12:11: `sum(q)&` keeps a view of `q` while `t` lives; write `sum(?q)&`", "13:17: a view of `q` is kept here, so it is written `?q`", "16:10: returning a view of `q` keeps it, so it is written `?q`", "20:10: returning a view of `q` keeps it, so it is written `?q`", errors: 5
+  api S
+    fun a(?@) -> Int
+
+  fun head(v: []String) -> ?String
+    ?v[0]
+  fun sum(v: []String) -> Int
+    v.len
+
+  sub f(q: ![]String)
+    print(head(q), sum(q))
+    r = head(q)
+    t = sum(q)&
+    b: []String = q
+    print(r, >t, b.len)
+  fun g(q: ![]String) -> []String
+    return q
+
+  print(1)
+  fun o(q: !{S}) -> ?{S}
+    return q
+
+fail "a view a held String's method gives is kept written `?`", "2:7: `q.trim()` keeps a view of `q` while `r` lives; write `?q.trim()`", "3:8: `q.lines()` keeps a view of `q` while `it` lives; write `?q.lines()`", "5:11: `q.trim()` keeps a view of `q` in what `push` stores; write `?q.trim()`", "9:10: `q.trim()` keeps a view of `q` in the value it returns; write `?q.trim()`", errors: 4
+  sub f(q: !String)
+    r = q.trim()
+    it = q.lines()
+    l: List[?String] = List()
+    !l.push(q.trim())
+    print(q.trim(), r, (!it).next() ?? "", l.len)
+
+  fun g(q: !String) -> ?String
+    return q.trim()
+
+  print(1)
+
+test "a view a held String's method gives is used with no `?`", "a 1 1\na\nab"
+  sub f(q: !String)
+    print(q.trim(), q.lines().count(), q.trim().len)
+    for l in q.lines()
+      print(l.trim())
+    !q.clear()
+    !q.append("ab")
+
+  s = String(" a ")
+  f(!s)
+  print(s)
+
+fail "what a chain over a slice of an owner gives is kept written `?`", "4:5: `a[1..].filter(|s| s.len > 0).collect()` keeps a view of `a[1..]` while `r` lives; write `?a[1..].filter(|s| s.len > 0).collect()`", "5:5: `a[1..].find(|s| s.len > 0)` keeps a view of `a[1..]` while `g` lives; write `?a[1..].find(|s| s.len > 0)`", "6:5: `a[1..].reverse().collect()` keeps a view of `a[1..]` while `t` lives; write `?a[1..].reverse().collect()`", errors: 3
+  a: List[String] = List()
+  !a.push(String("abc"))
+  n = a[..].filter(|s| s.len > 0).count()
+  r = a[1..].filter(|s| s.len > 0).collect()
+  g = a[1..].find(|s| s.len > 0)
+  t = a[1..].reverse().collect()
+  print(n, r.len, g ?? "", t.len)
+
+fail "a `match` that gives its slice keeps it written `?`", "2:11: this `match` keeps a view of `s[1..]` while `r` lives; write `match ?s[1..]`", "7:9: this `match` keeps a view of `q[1..]` in the value it returns; write `match ?q[1..]`", errors: 2
+  s = String("abc")
+  r = match s[1..]
+    "x" => ""
+    v => v
+  fun f(q: !String) -> ?String
+    print("f")
+    match q[1..]
+      "x" => ""
+      v => v
+  print(r, f(!s))
+
+fail "what a chain's `zip` gives is kept with both sources written `?`", "6:13: `xs.zip(ys).map(|x, y| y).collect()` keeps a view of `ys` while `r` lives; write `?xs.zip(?ys).map(|x, y| y).collect()`", errors: 1
+  xs = List([1, 2])
+  ys: List[String] = List()
+  !ys.push(String("a"))
+  n = xs.zip(ys).map(|x, y| x + y.len).sum()
+  q = ?xs.zip(?ys).map(|x, y| y).collect()
+  r = ?xs.zip(ys).map(|x, y| y).collect()
+  print(n, q.len, r.len)
+
+fail "a chain's `reduce` that may give an item keeps its source written `?`", "5:5: `a.filter(|s| s.len > 0).reduce(e0(), |acc, s| s)` keeps a view of `a` while `r` lives; write `?a.filter(|s| s.len > 0).reduce(e0(), |acc, s| s)`", errors: 1
+  fun e0() -> ?String
+    ""
+  a: List[String] = List()
+  !a.push(String("a"))
+  r = a.filter(|s| s.len > 0).reduce(e0(), |acc, s| s)
+  n = a.filter(|s| s.len > 0).reduce(0, |acc, s| acc + s.len)
+  t = a.map(|s| s.len).reduce(e0(), |acc, s| acc)
+  print(r, n, t)
+
+test "a module's constant is returned by a view of it", "1", whole: true
+  obj K
+    n: Int
+  KK = K(n: 1)
+  fun f() -> ?K
+    return ?KK
+
+  sub main()
+    print(f().n)
+
+fail "a module's constant returned bare needs its `?`", "5:10: returning a view of `KK` keeps it, so it is written `?KK`", errors: 1, whole: true
+  obj K
+    n: Int
+  KK = K(n: 1)
+  fun f() -> ?K
+    return KK
+
+  sub main()
+    print(f().n)
+
+# ---- Beside a call that never returns, and inside nested fallbacks ----------
+
+fail "a kept view beside a call that never returns is written `?`", "14:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "15:12: a view of `q` is kept here, so it is written `?q`", "20:5: returning a view of `q` keeps it, so it is written `?q`", "26:10: `q.trim()` keeps a view of `q` in the value it returns; write `?q.trim()`", errors: 4, whole: true
+  obj H
+    v: ?String
+
+  fun fail(m: ?String) -> Never
+    panic("stopped ", m)
+
+  fun head(t: ?String) -> ?String
+    t
+
+  fun size(t: ?String) -> Int
+    t.len
+
+  sub f(q: !String, c: Bool)
+    r = head(q) if c else fail(q)
+    h = H(v: q if c else fail("no"))
+    print(r, h.v, size(q) if c else fail(q))
+
+  fun g(q: !String, c: Bool) -> ?String
+    if c
+      q
+    else
+      fail(q[..])
+
+  fun k(q: !String, n: Int) -> ?String
+    match n
+      0 => q.trim()
+      _ => fail(q)
+
+  sub main()
+    s = String("abc")
+    f(!s, true)
+    print(g(!s, true), k(!s, 0))
+
+fail "a kept view in each of nested fallbacks is written `?`", "15:12: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "15:24: `head(q)` keeps a view of `q` while `r` lives; write `head(?q)`", "16:28: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", "16:43: `find(q)` keeps a view of `q` while `t` lives; write `find(?q)`", errors: 4, whole: true
+  error Bad
+    no
+
+  fun fail(m: ?String) -> Never
+    panic("stopped ", m)
+
+  fun head(t: ?String) -> (?String)?
+    t
+
+  fun find(t: ?String) -> (?String)!
+    return Bad.no if t.len == 0
+    t
+
+  sub f(q: !String)
+    r = head(q) ?? (head(q) ?? fail(q))
+    t = find(?q) catch (find(q) catch (find(q) catch fail(q)))
+    print(r, t)
+
+  sub main()
+    s = String("abc")
+    f(!s)
+
+test "kept views beside a call that never returns, each written `?`", "abc abc\nabc\nx", whole: true
+  fun fail(m: ?String) -> Never
+    panic("stopped ", m)
+
+  fun head(t: ?String) -> (?String)?
+    t
+
+  fun g(q: !String, c: Bool) -> ?String
+    if c
+      ?q
+    else
+      fail(q)
+
+  sub f(q: !String)
+    r = head(?q) ?? (head(?q) ?? fail(q))
+    t = head(?q) ?? fail(q)
+    print(r, t)
+
+  sub main()
+    s = String("abc")
+    f(!s)
+    print(g(!s, true))
+    a: List[String] = List()
+    !a.push(String("x"))
+    r = ?a[..].find(|x| x.len > 9) ?? (?a[..].find(|x| x.len > 0) ?? fail("no"))
+    print(r)
+
+fail "a kept view inside a nested fallback holds its owner", "11:3: cannot change `s` while a read view of it is still in use", errors: 1, whole: true
+  fun fail(m: ?String) -> Never
+    panic("stopped ", m)
+
+  fun head(t: ?String) -> (?String)?
+    t
+
+  sub main()
+    s = String("abc")
+    e = String("e")
+    r = head(?e) ?? (head(?s) ?? fail(s))
+    !s.clear()
+    print(r)
+
+# ---- A view of one operand, beside another that writes what it views ---------
+
+fail "a place another name writes later in the call is not viewed bare", "16:8: cannot use `s` while a write view of it is still in use", "18:9: cannot use `s` while a write view of it is still in use", "20:14: cannot use `s` while a write view of it is still in use", "22:11: cannot use `s` while a write view of it is still in use", "25:13: cannot use `s` while a write view of it is still in use", "28:10: cannot use `l` while a write view of it is still in use", "30:10: cannot use `s` while a write view of it is still in use", "32:9: cannot use `s` while a write view of it is still in use", "34:8: cannot use `s` while a write view of it is still in use", errors: 9, whole: true
+  fun grow(s: !String) -> Int
+    for _ in 0..100
+      !s.append("grow grow")
+    1
+
+  fun more(l: !List[Int]) -> Int
+    !l.push(1)
+    1
+
+  sub show(t: ?String, n: Int)
+    print(t, n)
+
+  sub main()
+    s = String("hello")
+    w = !s
+    show(s, grow(!w))
+    w2 = !s
+    print(s[1..], grow(!w2))
+    w3 = !s
+    x = String(s[1..], grow(!w3))
+    w4 = !s
+    print(`{s[1..]} {grow(!w4)}`)
+    w5 = !s
+    !x.append("", "")
+    !x.append(s[1..], grow(!w5))
+    l = List([1, 2, 3])
+    w6 = !l
+    print((l[1..]).contains(more(!w6)))
+    w7 = !s
+    print((s[1..]).starts_with("a" if grow(!w7) > 5 else "b"))
+    f = |!s| grow(!s)
+    print(s[1..], f())
+    g = |!s| grow(!s)
+    show(s, g())
+    print(x)
+
+fail "a write view held where its view is passed and written in one call", "11:8: cannot use `s` while a write view of it is still in use", errors: 1, whole: true
+  fun grow(s: !String) -> Int
+    for _ in 0..100
+      !s.append("grow grow")
+    1
+
+  sub show(t: ?String, n: Int)
+    print(t, n)
+
+  sub go(s: !String)
+    w = !s
+    show(s, grow(!w))
+
+  sub main()
+    s = String("hello")
+    go(!s)
+
+fail "a match or an `as` that gives a value does not view what its arm writes by another name", "22:13: cannot use `e` while a write view of it is still in use", "25:10: cannot use `o` while a write view of it is still in use", "30:9: cannot use `e` while a write view of it is still in use", errors: 3, whole: true
+  enum E
+    a(s: String)
+    b
+
+  fun set(e: !E) -> Int
+    e = E.b
+    1
+
+  fun drop_it(o: !String?) -> Int
+    o = none
+    1
+
+  fun len(s: ?String, n: Int) -> Int
+    print(s)
+    n
+
+  sub main()
+    e = E.a(s: String("hello"))
+    o: String? = String("hello")
+    w = !e
+    v = !o
+    n = match e
+      .a(s) => len(s, set(!w))
+      .b => 0
+    k = if o as s
+      len(s, drop_it(!v))
+    else
+      0
+    u = !e
+    print(e matches .a(s) and len(s, set(!u)) > 0)
+    print(n, k)
+
+fail "a write view passed on while a view through it goes on", "12:8: cannot change `o` while a read view of it is still in use", errors: 1, whole: true
+  sub fo(o: (!String)?, r: ?String)
+    if <o as w
+      for _ in 0..100
+        !w.append("grow grow grow")
+    print(r)
+
+  sub main()
+    t = String("hello")
+    o: (!String)? = !t
+    if o as q
+      r = ?q[..]
+      fo(o, r)
+
+fail "what a chain's value views stays viewed beside a later operand", "19:42: cannot move `t` while a read view of it is still in use", "21:41: cannot move `t2` while", "23:61: cannot move `t3` while", "25:67: cannot change `t4` while", "28:24: cannot move `t5` while", errors: 5, whole: true
+  fun list() -> List[String]
+    t: List[String] = List()
+    !t.push(String("a text long enough for the heap"))
+    t
+
+  fun eat(t: List[String]) -> Int
+    t.len
+
+  fun clear(t: !List[String]) -> Int
+    !t.clear()
+    1
+
+  sub show(t: ?String, n: Int)
+    print(t, n)
+
+  sub main()
+    z = String("zz")
+    t = list()
+    show(t.find(|x| x.len > 1) ?? "", eat(<t))
+    t2 = list()
+    show(t2.min_by(|x| x.len) ?? "", eat(<t2))
+    t3 = list()
+    print(t3.map(|x| ?x[1..]).find(|x| x.len > 1) ?? "", eat(<t3))
+    t4 = list()
+    print(t4.filter(|x| x.len > 1).reduce(?z[..], |a, x| x), clear(!t4))
+    t5 = list()
+    r5 = ?t5.find(|x| x.len > 1)
+    print(r5 ?? "", eat(<t5))
+
+fail "what a List's `reduce` gives views its elements", "15:65: cannot move `t` while a read view of it is still in use", "18:18: cannot move `t2` while", errors: 2, whole: true
+  fun list() -> List[String]
+    t: List[String] = List()
+    !t.push(String("a text long enough for the heap"))
+    t
+
+  fun eat(t: List[String]) -> Int
+    t.len
+
+  sub show(t: ?String, n: Int)
+    print(t, n)
+
+  sub main()
+    z = String("zz")
+    t = list()
+    show(t.reduce(?z[..], |a, x| x if x.len > a.len else a), eat(<t))
+    t2 = list()
+    r2 = ?t2.reduce(?z[..], |a, x| x if x.len > a.len else a)
+    print(r2, eat(<t2))
+
+test "what a chain's value no longer views is free beside a later operand", "true 1\n[31] 1\naa text long enough for the heap 1", whole: true
+  fun list() -> List[String]
+    t: List[String] = List()
+    !t.push(String("a text long enough for the heap"))
+    t
+
+  fun eat(t: List[String]) -> Int
+    t.len
+
+  sub main()
+    t = list()
+    print(t.any(|x| x.len > 1), eat(<t))
+    t2 = list()
+    print(t2.map(|x| x.len).collect(), eat(<t2))
+    t3 = list()
+    print(t3.reduce(String("a"), |a, x| String(a, x)), eat(<t3))
+
+fail "a held write view of a slice is read where it is, as `?q` is", "9:16: cannot change `q` while an earlier argument's read of it is still in use", "11:20: cannot change `q` while", "12:23: cannot change `q` while", "13:19: cannot change `q` while", "14:29: cannot change `q` while the left operand's read of it", "15:28: cannot change `q` while an earlier", "16:17: cannot change `q` while a read view of it", "17:30: cannot change `q` while a read view of it", "20:27: cannot change `l` while an earlier", errors: 9, whole: true
+  fun wr(a: ![]Int) -> Int
+    a[0] = 9
+    2
+
+  sub go(q: ![]Int, r: ![]Int, c: Bool)
+    t = String()
+    z = [1, 2, 3]
+    # A read copies nothing out, so it reads what `wr` wrote.
+    print(q, wr(!q))
+    # An element is copied where it is read.
+    !t.append(q, wr(!q))
+    print(String(q, wr(!q)), t)
+    print(`{q} {wr(!q)}`)
+    print(q[0], q == ?z[..wr(!q)])
+    print(q if c else r, wr(!q))
+    print(?q, wr(!q))
+    print(?q if c else ?r, wr(!q))
+
+  sub add(l: !List[Int], m: !List[Int], c: Bool)
+    print(l if c else m, wr(!l))
+
+  sub main()
+    a = [1, 2, 3]
+    b = [4, 5, 6]
+    go(!a, !b, true)
+    x = List([1])
+    y = List([2])
+    add(!x, !y, true)
+
+test "a held write view of a slice read beside operands that leave it alone", "[1, 2, 3] 3 1 [4, 5, 6]\n1 9\n[9, 2, 3] 9 [9, 5, 6]\n9", whole: true
+  fun wr(a: ![]Int) -> Int
+    a[0] = 9
+    a[0]
+
+  sub go(q: ![]Int, r: ![]Int)
+    print(q, q.len, q[0], r)
+    print(q[0], wr(!q))
+    print(q, wr(!r), r)
+    print(wr(!q))
+
+  sub main()
+    a = [1, 2, 3]
+    b = [4, 5, 6]
+    go(!a, !b)

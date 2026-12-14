@@ -1052,6 +1052,36 @@ fix "loop.items", "for e in m", resolved: false, prints: "a 1"
   for e in ?m.items()
     print(e.key, e.value)
 
+fix "view.kept", "r = head(?xs)", resolved: false, prints: "4"
+  fun head(v: ?List[String]) -> ?String
+    ?v[0]
+
+  xs: List[String] = List()
+  !xs.push(String("4"))
+  r = head(xs)
+  print(r)
+
+fix "view.returned", "return ?@names[i]", resolved: false, prints: "b"
+  obj P
+    names: List[String]
+
+    fun at(?@, i: Int) -> ?String
+      return @names[i]
+
+  p = P(names: List())
+  !p.names.push(String("a"))
+  !p.names.push(String("b"))
+  print(p.at(1))
+
+fix "chain.reverse_unused", "!xs.reverse()", resolved: false, prints: "2"
+  xs = List([1, 2])
+  xs.reverse()
+  print(xs[0])
+
+fix "chain.reverse_range", "for i in (0..3).reverse()", resolved: false, prints: "2\n1\n0"
+  for i in 0..3.reverse()
+    print(i)
+
 fix "text.format_int", "print(`{n:x}`)", resolved: false, prints: "ff"
   # An integer in a base is written by a template's format spec.
 

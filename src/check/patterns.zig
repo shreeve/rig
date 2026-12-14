@@ -1435,7 +1435,13 @@ fn payloadValuesOf(self: *Checker, pattern: Sexp, binds: []const Sexp, fields: [
         b.* = .nil;
         if (!try checkFieldValue(self, v.*, f)) ok.* = false;
     }
-    if (ok.*) try self.ctx.record(.payload_values, pattern, values);
+    if (ok.*) {
+        try self.ctx.record(.payload_values, pattern, values);
+        for (values, fields) |v, f| if (v != .nil and sema.readsThroughView(self.ctx, f.ty)) {
+            try self.ctx.record(.viewed_values, pattern, {});
+            break;
+        };
+    }
     return out;
 }
 

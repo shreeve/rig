@@ -1682,7 +1682,7 @@ fail "write slice as read", "14:3: cannot assign to `w[0]` while a read view of 
   sub view()
     a = [1, 2, 3]
     w = !a[..]
-    r = id(w)
+    r = id(?w)
     w[0] = 5
     print(r)
 
@@ -2135,7 +2135,7 @@ test "write view passed as copied read", '''
   wn = !n
   wk = !k
   print(peek(wx), twice(wn))
-  g: [2]?Int = [wn, wk]
+  g: [2]?Int = [?wn, ?wk]
   print(g[0], g[1])
 
 fail "write view given bare", "13:5: write `!@bump()`: the call writes `@`", "26:8: write `!c`: the call writes through `c`", "30:3: `fill` writes the elements; make a write view of `self` with `!`: `!xs.fill(0)`", "33:14: write `!c`: the call writes through `c`", "38:1: write `!w.bump()`: the call writes `w`"

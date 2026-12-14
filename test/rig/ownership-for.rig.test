@@ -404,11 +404,11 @@ fail "for iterator kept view", "`for iterator` is dropped here, at the end of it
     if keep as k
       print(k.name)
 
-fail "for iterator made view", "38:10: `b.each()` keeps a view of `b` while the loop walks it; write `for ... in ?b.each()`", "40:10: `each` does not write `self`; remove the `!`", errors: 2
+fail "for iterator made view", "40:10: `each` does not write `self`; remove the `!`", errors: 1
   # An iterator a method returns views the place it came from, so the
-  # loop keeps a view of that place in use: the sigil is written on self, as
-  # `for x in ?b.each()`. A sigil before the call is its self's, as
-  # before any call: `!b.each()` is rejected for a method that reads its
+  # loop views that place while it runs, `for x in b.each()`, and it may
+  # write the `?`, `for x in ?b.each()`. A sigil before the call is its
+  # self's, as before any call: `!b.each()` is rejected for a method that reads its
   # self, and `!b.drain()` makes a write view of `b` for one that writes it
   # ("for iterator write self").
 

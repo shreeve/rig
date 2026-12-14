@@ -7170,15 +7170,19 @@ pub const Emitter = struct {
         // is, which is a pointer to its value or (a scalar's or a view's)
         // a copy of it.
         const written = sexp.isKind(.read) or sexp.isKind(.write);
-        if (view.implicit and rows.len == 0) {
-            // `?x` where a `?T` is expected: the address of `x`, or a copy
-            // of a scalar or a view.
-            if (!self.isPtrViewTy(view.ty)) {
+        const lifted: ?TypeId = if (rows.len == 0) view.ty else switch (self.facts.types.get(view.ty)) {
+            .optional => |inner| if (first == .lift and self.isPtrViewTy(inner) and !self.routesPayload(inner)) inner else null,
+            else => null,
+        };
+        if (view.implicit) if (lifted) |viewed| {
+            // `?x` where a `?T` or a `(?T)?` is expected: the address of
+            // `x`, or a copy of a scalar or a view.
+            if (!self.isPtrViewTy(viewed)) {
                 self.bare = true;
                 return self.emitValue(sexp, false);
             }
-            return self.emitReadView(sexp, self.genericReadView(view.ty) != null);
-        }
+            return self.emitReadView(sexp, self.genericReadView(viewed) != null);
+        };
         var buf: Writer.Allocating = .init(self.arena.allocator());
         var at: ViewAt = .{ .text = "", .ptr = true };
         var from: TypeId = facts.type_invalid;
@@ -8495,13 +8499,13 @@ pub const Emitter = struct {
         }
         if (is_eq and self.comparesStructurally(operands)) {
             if (kind == .@"!=") try self.w.writeAll("!");
-            return self.emitCall2(rt(.eql) ++ "(", operands, ")");
+            return self.emitCall2(rt(.eql) ++ "(", .{ comparedPlace(operands[0]), comparedPlace(operands[1]) }, ")");
         }
         if (!is_eq) if (self.orderOperator(kind, operands)) |order| {
             // Strings and byte slices order by their bytes.
             if (order.bytes) {
                 if (!bare) try self.w.writeAll("(");
-                try self.emitCall2(order.test_, operands, ")");
+                try self.emitCall2(order.test_, .{ comparedPlace(operands[0]), comparedPlace(operands[1]) }, ")");
                 if (!bare) try self.w.writeAll(")");
                 return;
             }
@@ -8542,6 +8546,14 @@ pub const Emitter = struct {
         try self.w.print(" {s} ", .{op});
         try self.emitExpr(operands[1]);
         if (!bare) try self.w.writeAll(")");
+    }
+
+    /// Operand `o` of a comparison, read where it is: `s == ?t` compares
+    /// the place `t`, as `s == t` does.
+    fn comparedPlace(o: Sexp) Sexp {
+        if (!o.isKind(.read)) return o;
+        const p = ir.Read.operand(o);
+        return if (p == .src or p.isKind(.member)) p else o;
     }
 
     /// `a / b` and `a % b` (see `divBuiltin`).
@@ -8694,7 +8706,12 @@ pub const Emitter = struct {
             const cond = self.provenIf(sexp);
             const checked = cond != null or proven != null;
             try self.w.print("{s}(", .{if (in_place) (if (checked) rt(.elemPtrProven) else rt(.elemPtr)) else if (checked) rt(.atProven) else rt(.at)});
-            try self.emitIndexBase(base, base_ty, .bare);
+            // A String's byte is read from its bytes where they are.
+            if (if (base_ty) |t| self.stringReach(t) else null) |reach| {
+                self.place_chain = false;
+                try self.emitBaseExpr(base);
+                try self.w.print("{s}.bytes()", .{reach});
+            } else try self.emitIndexBase(base, base_ty, .bare);
             try self.w.writeAll(", ");
             self.place_chain = false;
             try self.emitBare(index);
@@ -12040,7 +12057,8 @@ pub const Emitter = struct {
             const saved_read = self.read_place;
             defer self.read_place = saved_read;
             self.read_place = true;
-            try self.emitAddressOf(a);
+            // `print(?x)` reads the place `print(x)` does.
+            try self.emitAddressOf(if (a.isKind(.read)) ir.Read.operand(a) else a);
         } else try self.emitBare(a);
     }
 

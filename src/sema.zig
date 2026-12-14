@@ -2488,6 +2488,9 @@ pub const Facts = struct {
     /// against, in field order, `.nil` for a field it does not test
     /// so (`SemContext.payloadValues`).
     payload_values: FastMap(NodeKey, []const Sexp) = .empty,
+    /// Variant pattern nodes that test a payload field's value through a
+    /// view the field holds (`SemContext.testsViewedField`).
+    viewed_values: FastMap(NodeKey, void) = .empty,
     /// `break` and `continue` nodes -> where each goes (`JumpDest`),
     /// which the type checker resolves (`SemContext.jumpDestOf`).
     jump_dests: FastMap(NodeKey, JumpDest) = .empty,
@@ -4998,6 +5001,11 @@ pub const SemContext = struct {
     /// a task, or an API's or actor's method it is one; only a direct
     /// call of it ends a path (`Facts.never_calls`).
     never_fns: FastMap(u32, void) = .empty,
+    /// The expressions that were ever recorded as an implicit view
+    /// (`recordView`) or as a slice of what it views (`recordSliceView`).
+    /// A check taken back leaves them here, so one in it may be neither;
+    /// one that is not in it is neither (`maybeBareView`).
+    bare_views: fastmap.KeySet = .empty,
     /// Every `$embed` of the module (`EmbedSite`), recorded once each.
     embed_sites: std.ArrayList(EmbedSite) = .empty,
     /// The embedded files calls make records from (`EmbedRecord`).
@@ -5137,6 +5145,7 @@ pub const SemContext = struct {
         self.declared_keeps.deinit(self.allocator);
         self.declared_once.deinit(self.allocator);
         self.never_fns.deinit(self.allocator);
+        self.bare_views.deinit(self.allocator);
         self.flat_groups.deinit(self.allocator);
         self.group_fields.deinit(self.allocator);
         self.group_params.deinit(self.allocator);
@@ -6429,7 +6438,27 @@ pub const SemContext = struct {
     /// rows of the view table `view` names (`viewOf`).
     pub fn recordView(self: *SemContext, node: Sexp, view: View) !void {
         std.debug.assert(view.len > 0 or view.implicit);
-        try self.putIn(.check, .views, recordExprKey(node) orelse return, view);
+        const key = recordExprKey(node) orelse return;
+        if (view.implicit) try self.bare_views.add(self.allocator, key);
+        try self.putIn(.check, .views, key, view);
+    }
+
+    /// Slice `slice` views, by `view`, the value it slices (`sliceView`).
+    pub fn recordSliceView(self: *SemContext, slice: Sexp, view: View) !void {
+        const key = recordExprKey(slice) orelse return;
+        try self.bare_views.add(self.allocator, key);
+        try self.record(.slice_views, slice, view);
+    }
+
+    /// Whether `node`, with no sigil written, may be a view
+    /// (`bare_views`): false for nearly every expression, with no table
+    /// read.
+    pub inline fn maybeBareView(self: *const SemContext, node: Sexp) bool {
+        return switch (node) {
+            .src => |s| self.bare_views.hasLeaf(s.leaf),
+            .list => |l| self.bare_views.hasNode(l.id),
+            else => false,
+        };
     }
 
     /// What slice `slice` views of the value it slices (`sliceView`);
@@ -6975,6 +7004,15 @@ pub const SemContext = struct {
     /// (`Facts.payload_values`); null for a pattern that tests none so.
     pub fn payloadValues(self: *const SemContext, pattern: Sexp) ?[]const Sexp {
         return self.facts.payload_values.get(nodeKey(pattern) orelse return null);
+    }
+
+    /// Whether variant pattern `pattern` tests the value of a field that is
+    /// a view (`readsThroughView`), as `.name("abc")` does where `name` holds
+    /// a `?String`: the test reads what the view reaches, not the payload
+    /// alone (`Facts.viewed_values`). The field's type is the matched
+    /// instance's.
+    pub fn testsViewedField(self: *const SemContext, pattern: Sexp) bool {
+        return self.facts.viewed_values.contains(nodeKey(pattern) orelse return false);
     }
 
     /// The binding of each payload field of the variant `pattern` matches,
@@ -12550,6 +12588,14 @@ pub fn isText(ctx: *const SemContext, ty: TypeId) bool {
     return t == ctx.types.string_id or t == ctx.types.string_view_id or t == ctx.types.static_id;
 }
 
+/// Whether comparing a value of `ty` reads what a view reaches: `ty` is
+/// text, `?String`, or a view held as a pointer. A `?T` of a scalar or a
+/// plain enum holds a copy (`viewByValue`), and a `Static` reaches only a
+/// literal's bytes, which nothing frees.
+pub fn readsThroughView(ctx: *const SemContext, ty: TypeId) bool {
+    return unwrapViews(ctx, ty) == ctx.types.string_view_id or viewHeldAsPointer(ctx, ty);
+}
+
 /// Peel `?T` / `!T`.
 pub fn unwrapViews(ctx: *const SemContext, ty_id: TypeId) TypeId {
     var id = ty_id;
@@ -16612,7 +16658,8 @@ pub fn builtinOwnerType(ctx: *SemContext, o: rig.BuiltinOwner) std.mem.Allocator
 /// form here is one `Checker.synthMemberCall` tries before a method the
 /// prelude declares.
 pub fn builtinMethodNamed(ctx: *const SemContext, o: rig.BuiltinOwner, name: []const u8) bool {
-    if (rig.isChainConsumer(name) or rig.isChainStage(name)) return true;
+    // `reverse` is also the List's own method, which writes it in place.
+    if (rig.isChainConsumer(name) or (rig.isChainStage(name) and !std.mem.eql(u8, name, "reverse"))) return true;
     for ([_][]const u8{ "hash", "order", "max", "min", "clamp", "reduce", "is_empty", "len" }) |n| if (std.mem.eql(u8, n, name)) return true;
     const op = std.meta.stringToEnum(ElemOp, name);
     switch (o) {

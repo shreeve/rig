@@ -1,0 +1,257 @@
+# types: `reverse`, a chain's first stage, which walks a List, an array, a
+# slice, or a range from its end and leaves it as it is; `!xs.reverse()`
+# is the List's method, which reverses it in place.
+
+test "reverse walks each source with two ends from its last item", '''
+  3
+  2
+  1
+  z
+  y
+  3
+  2
+  4
+  3
+  2
+  1
+  0
+  5
+  4
+  3
+  a
+  b
+  0:3
+  1:2
+  2:1
+'''
+  xs = List([1, 2, 3])
+  for x in xs.reverse()
+    print(x)
+  for x in ["y", "z"].reverse()
+    print(x)
+  for x in xs[1..].reverse()
+    print(x)
+  for i in (0..5).reverse()
+    print(i)
+  for i in (3..=5).reverse()
+    print(i)
+  names: List[String] = List()
+  !names.push(String("b"))
+  !names.push(String("a"))
+  for n in names.reverse()
+    print(n)
+  for i, x in xs.reverse()
+    print(`{i}:{x}`)
+
+test "reverse of an empty source, and of a range at its type's ends", '''
+  0
+  0
+  255
+  254
+  253
+  -126
+  -127
+  -128
+  9223372036854775807
+  -9223372036854775808
+  7
+'''
+  empty: List[Int] = List()
+  t = 0
+  for x in empty.reverse()
+    t += x
+  for i in (5..0).reverse()
+    t += i
+  for i in (0..0).reverse()
+    t += i
+  for i in (1..=0).reverse()
+    t += i
+  print(t)
+  print((0..=U8.max).reverse().filter(|x| x == 0).count() - 1)
+  for x in (253..=U8.max).reverse()
+    print(x)
+  low: I8 = -128
+  for x in (low..=-126).reverse()
+    print(x)
+  for x in (Int.max..=Int.max).reverse()
+    print(x)
+  for x in (Int.min..=Int.min).reverse()
+    print(x)
+  n: U8 = 8
+  for x in (0..n).reverse().take(1)
+    print(x)
+
+test "reverse with break, continue, and a change of its bounds in the body", '''
+  9
+  7
+  5
+  2
+  1
+  0
+  2
+'''
+  for i in (0..10).reverse()
+    continue if i % 2 == 0
+    print(i)
+    break if i == 5
+  n = 3
+  for i in (0..n).reverse()
+    n = 0
+    print(i)
+  xs = List([1, 2, 3])
+  for x in xs.reverse()
+    continue if x == 3
+    print(x)
+    break
+
+test "stages and consumers after reverse take its items from the last", '''
+  60
+  50
+  0:60
+  1:40
+  4
+  60
+  50
+  40
+  30
+  20
+  10
+  210 6
+  cc bb
+  cc bb a
+  3 0
+  5
+  b2 b1
+  654321
+'''
+  xs = List([10, 20, 30, 40, 50, 60])
+  for x in xs.reverse().take(2)
+    print(x)
+  for i, x in xs.reverse().filter(|x| x % 20 == 0).take(2)
+    print(`{i}:{x}`)
+  print(xs.reverse().skip(2).count())
+  ys = xs.reverse().collect()
+  for y in ys
+    print(y)
+  print(xs.reverse().sum(), xs.reverse().count())
+  names: List[String] = List()
+  !names.push(String("a"))
+  !names.push(String("bb"))
+  !names.push(String("cc"))
+  last = ?names.reverse().find(|s| s.len == 2)
+  first = ?names.find(|s| s.len == 2)
+  print(last ?? "", first ?? "")
+  all = ?names.reverse().collect()
+  print(all[0], all[1], all[2])
+  print((0..4).reverse().max() ?? 9, (0..4).reverse().min() ?? 9)
+  print((0..10).reverse().find(|x| x < 6) ?? -1)
+  # `min` keeps the first of equal items and `max` the last, in the
+  # order walked.
+  obj P
+    n: Int
+    s: String
+  ps: List[P] = List()
+  !ps.push(P(n: 1, s: String("b1")))
+  !ps.push(P(n: 1, s: String("b2")))
+  if ps.reverse().min_by(|p| p.n) as lo and ps.reverse().max_by(|p| p.n) as hi
+    print(lo.s, hi.s)
+  print((1..7).reverse().reduce(0, |acc, x| acc * 10 + x))
+
+test "reverse beside the method that reverses in place", '''
+  3 1
+  1 3
+  2
+  1
+  own
+'''
+  obj Own
+    n: Int
+
+    fun reverse(?@) -> Static
+      "own"
+
+  sub turn(p: !List[Int])
+    for x in p.reverse()
+      print(x)
+    !p.reverse()
+
+  xs = List([3, 1])
+  ys = xs.reverse().collect()
+  print(ys[1], ys[0])
+  !xs.reverse()
+  print(xs[0], xs[1])
+  zs = List([1, 2])
+  turn(!zs)
+  print(Own(n: 1).reverse())
+
+fail "reverse in place gives nothing to loop over", "2:10: `!xs.reverse()` reverses `xs` in place and gives nothing to loop over; to walk it backward, write `for x in xs.reverse()`", "4:6: `!xs.reverse()` reverses `xs` in place and gives nothing to loop over; to walk it backward, write `xs.reverse()`", errors: 2
+  xs = List([1, 2])
+  for x in !xs.reverse()
+    print(x)
+  n = (!xs).reverse().count()
+  print(n)
+
+fail "reverse is a chain's first stage, over a source with two ends", "3:28: `reverse` is a chain's first stage: write `xs.reverse().map(|x| x + 1)`", "5:21: `reverse` is a chain's first stage; to walk what the stages before it give backward, collect them first: `xs = xs.take(1).collect()`, then `xs.reverse()` in the `for`", "7:20: `s.lines()` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `xs = s.lines().collect()`, then `xs.reverse()` in the `for`", "9:15: `s.lines()` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `s.lines().collect().reverse()`", errors: 4
+  xs = List([1, 2])
+  s = String("a")
+  for x in xs.map(|x| x + 1).reverse()
+    print(x)
+  for x in xs.take(1).reverse()
+    print(x)
+  for x in s.lines().reverse()
+    print(x)
+  n = s.lines().reverse().count()
+  print(n)
+
+fail "a chain nothing uses", "2:1: nothing uses `xs.reverse()`, which walks `xs` backward and leaves it as it is; to reverse it in place, write `!xs.reverse()`", "3:1: nothing uses `xs.map(|x| x)`: loop over it, `for x in xs.map(|x| x)`, or end it with `.collect()` or another consumer", "4:1: nothing uses the value of `xs.map(|x| x).count()`: bind it to a name, or delete the line", "5:1: nothing uses `(0..3).reverse()`: loop over it, `for x in (0..3).reverse()`, or end it with `.collect()` or another consumer", "6:6: a chain is not a value: end it with a consumer", errors: 5
+  xs = List([1, 2])
+  xs.reverse()
+  xs.map(|x| x)
+  xs.map(|x| x).count()
+  (0..3).reverse()
+  ys = xs.reverse()
+
+fail "what reverse walks is not changed in the loop", "4:3: cannot change `xs` while a read view of it is still in use", errors: 1
+  xs = List([1, 2])
+  for x in xs.reverse()
+    print(x)
+    !xs.push(x)
+
+test "an iterator's own reverse gives a chain its source", "2\n1\n0\n[4, 2, 0]\n2\n1\n0 2\n1 1\n2 0"
+  obj Span
+    lo: Int
+    hi: Int
+    back: Bool
+
+    fun next(!@) -> Int?
+      return none if @lo >= @hi
+      if @back
+        @hi -= 1
+        return @hi
+      @lo += 1
+      @lo - 1
+
+    fun reverse(?@) -> Span
+      Span(lo: @lo, hi: @hi, back: not @back)
+
+  s = Span(lo: 0, hi: 3, back: false)
+  for x in s.reverse()
+    print(x)
+  print(s.reverse().map(|x| x * 2).collect())
+  for x in s.reverse().filter(|x| x > 0)
+    print(x)
+  for i, x in s.reverse()
+    print(i, x)
+
+test "a bound's own reverse is the bound's", "4\n0\n1\n2\n3"
+  api Rev
+    fun reverse(?@) -> Int
+
+  add Int: Rev
+    fun reverse(?@) -> Int
+      @ + 1
+
+  n = 3
+  print(n.reverse())
+  for i in 0..n.reverse()
+    print(i)

@@ -493,17 +493,17 @@ CONTEXTS = {
     # A view a method returns of its receiver, kept while the receiver's
     # place has a write view: the view keeps every place the receiver may
     # have a view of, and one of a value made there ends with its statement.
-    "recv_view_then_write": dict(inline="r = (E).M\n  _ = poke(!W)\n  print(r.v)", write=True,
+    "recv_view_then_write": dict(inline="r = (E).M\n  _ = poke(!W)\n  print(r.v)", write=True, kept=True,
                                  recv={t: "me()" for t in ("shared", "box", "drop")}),
     "eq_then_write": dict(inline="print((E) == pokev(!W))", write=True, types=("int", "string", "static", "text")),
     "index_then_write": dict(inline="print((E)[poke(!W)])", write=True, types=("list",)),
     # A `?@` method returning a view of its receiver (`me`): the view
     # held past the statement, used after a later operand writes what the
     # form reads, or held while a later statement writes it.
-    "recv_view": dict(inline="x = (E).M", after="print(x.v)", recv={"drop": "me()", "shared": "me()"}),
+    "recv_view": dict(inline="x = (E).M", after="print(x.v)", kept=True, recv={"drop": "me()", "shared": "me()"}),
     "recv_view_arg_then_write": dict(inline="print((E).M.v, poke(!W))", write=True,
                                      recv={"drop": "me()", "shared": "me()"}),
-    "recv_view_held_then_write": dict(inline="x = (E).M", after="print(poke(!W), x.v)", write=True,
+    "recv_view_held_then_write": dict(inline="x = (E).M", after="print(poke(!W), x.v)", write=True, kept=True,
                                       recv={"drop": "me()", "shared": "me()"}),
     # A slice of the value, written with no sigil, as an argument where a
     # `[]T` or a ?String goes: it is viewed the way its name is, as
@@ -1850,7 +1850,7 @@ VIEWW_TYPES = {
                 write='@B = ^String("other")', show="print(@B)", out="other"),
     "struct": dict(ty="P", mk="P(xs: tail3())",
                    views=dict(whole=("?@B", "print(s.xs)", "[1, 2, 3]"), slice=("?@B.xs[1..]", "print(s)", "[2, 3]"),
-                              call=("@B.rest()", "print(s)", "[2, 3]")),
+                              call=("?@B.rest()", "print(s)", "[2, 3]")),
                    write=_VW_GROW.replace("@B.", "@B.xs."), show="print(@B.xs.len)", out="67"),
 }
 # Each binding: the declarations it needs, the lines before the body,
@@ -3350,6 +3350,10 @@ def program(tname, fname, cname):
         if ctx.get("write"):
             text = text.replace("!W", "!" + WRITE_TARGETS.get(fname, "a"))
         e = form
+        # A view a method gives of what a name views to write, kept past
+        # the statement, is written `?` (Core sentence 4).
+        if ctx.get("kept") and fname in ("write_view", "destructure_write"):
+            e = f"?{e}"
         if cname in ("view_arg", "for_source") and " " in e:
             e = f"({e})"
         # A slice's object is a path, or in parentheses.
