@@ -206,6 +206,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
         if (self.ctx.diagnostics.items.len == mark) try ViewCheck.keptViews(self, body, .returned);
     }
     ret = ExprCheck.canonical(self, ret);
+    const never = ret == self.t().noreturn_id or CompatCheck.lastStmt(body).isKind(.panic);
     if (ret == self.t().noreturn_id) ret = self.t().void_id;
     // A closure whose value is a write view it captured, of a value
     // that copies (`|!n| ... n`), gives that value, as a `-> Int`
@@ -218,6 +219,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
     };
     ret = try reconcileReturns(self, sites.items, ret, ends_in_return, body);
     if (fails and !self.isPoison(ret) and self.ctx.types.get(ret) != .fallible) ret = try self.ctx.intern(.{ .fallible = .{ .ok = ret } });
+    self.never_gives = never;
 
     return self.ctx.intern(.{ .function = .{ .params = try self.ctx.dupeIds(params.items), .returns = ret, .is_sub = sema.returnsNothing(self.ctx, ret) } });
 }

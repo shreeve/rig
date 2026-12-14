@@ -15727,7 +15727,10 @@ whole result, not in a field, a parameter, `Never?`, `List[Never]`, or a
 function type, and no program declares a type of its name. A function that
 can fail does return, with its error, so `-> Never!` is rejected for
 `sub serve()!`, and `-> Int!Never` for `-> Int`. A C function (`extern
-fun`) is not declared `-> Never`: nothing checks that it does not return.
+fun`) is not declared `-> Never`, since nothing checks that it does not
+return: write `extern sub abort()`, and a `panic(...)` after a call of it.
+Nor is a [compile-time function](#compile-time-functions), which gives a
+value; it may `panic` itself.
 
 ### A panic's trace
 

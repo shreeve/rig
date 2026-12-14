@@ -703,7 +703,7 @@ fail "a sub that keeps a view", "a `sub` returns, and one that never does is a `
 
   print(1)
 
-fail "a compile-time function", "1:24: compile-time function `cfail` cannot be `-> Never`: it gives an integer, a `Bool`, a plain enum, or an array of them; write the `panic(...)` where it is called", errors: 1
+fail "a compile-time function", "1:22: compile-time function `cfail` cannot be `-> Never`: it gives an integer, a `Bool`, a plain enum, or an array of them; write the `panic(...)` where it is called", errors: 1
   fun cfail[n: Int] -> Never
     panic("ct")
 

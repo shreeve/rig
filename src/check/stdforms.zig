@@ -4912,7 +4912,7 @@ pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
     const shape = "each arm of `task.select` is `(!ch).on_recv(|v| ...)` or `(!ch).on_send(<v, || ...)`";
     // Every arm's function first, each typed alone (`armResult`):
     // their join is what each must give, so no arm's order decides it.
-    const Arm = struct { recv: bool, elem: TypeId, given: []const TypeId, gives: TypeId, panics: bool };
+    const Arm = struct { recv: bool, elem: TypeId, given: []const TypeId, gives: TypeId, never: bool };
     const arms = try self.ctx.arena.allocator().alloc(Arm, args.len);
     for (args, arms) |arm, *out| {
         if (!arm.isKind(.call) or !ir.Call.callee(arm).isKind(.member)) return try CallCheck.badCall(self, args, arm, "{s}", .{shape});
@@ -4931,16 +4931,16 @@ pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
         const given: []const TypeId = if (recv) try self.ctx.dupeIds(&.{try self.ctx.intern(.{ .optional = elem })}) else &.{};
         const f = arm_args[arm_args.len - 1];
         const gives = (try armResult(self, f, given)) orelse return try CallCheck.skipCall(self, args);
-        const panics = gives == self.t().noreturn_id or (f.isKind(.lambda) and neverEnds(self, sema.tailOf(ir.Lambda.body(f))));
-        out.* = .{ .recv = recv, .elem = elem, .given = given, .gives = gives, .panics = panics };
+        out.* = .{ .recv = recv, .elem = elem, .given = given, .gives = gives, .never = f.isKind(.lambda) and self.never_gives };
     }
     // The join: the first returning arm's value, failing when any arm can, with
     // the set of them that holds every other, else any error.
     var sets: std.ArrayList(TypeId) = .empty;
     for (arms) |arm| if (self.ctx.types.get(arm.gives) == .fallible) try sets.append(self.ctx.arena.allocator(), self.ctx.types.get(arm.gives).fallible.set);
-    // An arm that never returns (`panic`) gives no value to join.
+    // An arm that never returns, by a `panic` or a call of a function
+    // declared `-> Never`, gives no value to join.
     const first = for (arms) |arm| {
-        if (!arm.panics) break arm.gives;
+        if (!arm.never) break arm.gives;
     } else arms[0].gives;
     const value = if (self.ctx.types.get(first) == .fallible) self.ctx.types.get(first).fallible.ok else first;
     const returns = if (sets.items.len == 0) value else try self.ctx.intern(.{ .fallible = .{ .ok = value, .set = for (sets.items) |held| {
@@ -4980,11 +4980,6 @@ pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
 pub fn taskPoll(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
     if (args.len == 0) return try CallCheck.badCall(self, args, pos, "`task.poll` takes the arms to try, each named: `task.poll(got: !ch.on_recv())`, and gives `none` when none can complete now", .{});
     return taskSelectNamed(self, .poll, pos, args);
-}
-
-/// Whether an arm's tail is a `panic` or a call that never returns.
-fn neverEnds(self: *const Checker, tail: Sexp) bool {
-    return tail.isKind(.panic) or self.ctx.neverReturns(tail);
 }
 
 /// Which named form a call is: `task.select`, which waits, or
@@ -5178,6 +5173,7 @@ pub fn stdModule(self: *Checker, module_sym: SymbolId) ?[]const u8 {
 /// written there (`closureType`), a closure's view, or a function's
 /// name.
 pub fn armResult(self: *Checker, f: Sexp, params: []const TypeId) Error!?TypeId {
+    self.never_gives = false;
     if (f.isKind(.lambda)) {
         const ty = try closureType(self, f, params, false);
         if (self.isPoison(ty) or self.ctx.types.get(ty) != .function) return null;

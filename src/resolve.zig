@@ -3382,7 +3382,9 @@ pub const TypeResolver = struct {
         // return").
         const never = self.in_zig_extern and self.namesNever(returns);
         if (never) try self.ctx.never_fns.put(self.ctx.allocator, name.src.pos, {});
-        const return_ty = if (returns == .nil or never) self.ctx.types.void_id else try self.resolveReturnType(returns);
+        const foreign = !never and self.namesNever(returns);
+        if (foreign) try self.ctx.errAt(returns, "nothing checks that a function outside Rig never returns, so it is not declared `-> Never`: write `extern sub {s}(...)`, and a `panic(...)` after a call of it", .{identAt(self.ctx.source, name) orelse "it"});
+        const return_ty = if (returns == .nil or never) self.ctx.types.void_id else if (foreign) self.ctx.types.invalid_id else try self.resolveReturnType(returns);
         // As for `fun`: an `extern fun` returns a value.
         if (!is_sub and !never and (returns == .nil or return_ty == self.ctx.types.void_id)) {
             try self.ctx.errAt(if (returns == .nil) name else returns, "an `extern fun` returns a value; declare `-> T`, or make `{s}` an `extern sub`", .{identAt(self.ctx.source, name) orelse "it"});

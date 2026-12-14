@@ -500,6 +500,11 @@ pub const Checker = struct {
     loop_pairs: std.AutoHashMapUnmanaged(SymbolId, LoopPair) = .empty,
     /// The bindings of a `match <x` arm: each owns what it binds.
     owned_bindings: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
+    /// Whether the last closure whose result was inferred ends in a
+    /// `panic` or a call that never returns, so it gives no value to
+    /// join: a quiet check of one takes its `never_calls` back
+    /// (`ClosureCheck.checkLambdaGiven`).
+    never_gives: bool = false,
     /// Inside `argType`, whose argument the call checks again with the
     /// type it is expected to have: the generic instances found there
     /// are not recorded.
