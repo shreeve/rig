@@ -607,10 +607,6 @@ pub const Checker = struct {
 
     pub const ReturnSite = struct { node: Sexp, ty: ?TypeId };
 
-    /// What the node being checked stands in, which its context sets for
-    /// the check below it and puts back after: one value, saved and put
-    /// back whole or by field (docs/internals/INTERNALS.md, "Typecheck's
-    /// context").
     /// What a quiet check of an argument finds (`CallCheck.argFound`):
     /// its type, and, where it gives one of its parts
     /// (`sema.yieldsThroughParts`), whether a leaf of it
@@ -618,6 +614,10 @@ pub const Checker = struct {
     /// `$embed` is neither: it goes beside either.
     pub const ArgFound = struct { ty: TypeId, text: bool = false, bytes: bool = false };
 
+    /// What the node being checked stands in, which its context sets for
+    /// the check below it and puts back after: one value, saved and put
+    /// back whole or by field (docs/internals/INTERNALS.md, "Typecheck's
+    /// context").
     pub const Expect = struct {
         /// The position of a name that is the object of a field read or a
         /// spread's operand being checked: a group's name there reads its
