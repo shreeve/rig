@@ -4005,11 +4005,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
     if (root.isKind(.@"..")) return .{ .kind = .range };
     // A module's or a type's function (`par.map`, `task.all`) is no chain.
     if ((try CallCheck.moduleNamed(self, root)) != null or (try CallCheck.namedType(self, root)) != null) return null;
-    // A chain reads a slice written with no `?` where it stands.
-    const saved = self.expect.view_used;
-    self.expect.view_used = root;
-    const ty = try FlowCheck.synthQuiet(self, root);
-    self.expect.view_used = saved;
+    const ty = try synthSource(self, root);
     if (self.isPoison(ty)) return null;
     const peeled = sema.unwrapViews(self.ctx, ty);
     const elem: ?TypeId = switch (self.ctx.types.get(peeled)) {
@@ -4027,6 +4023,15 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
     }
     if ((try sema.methodOfType(self.ctx, peeled, method)) != null) return null;
     return .{ .kind = .iterator, .ty = ty };
+}
+
+/// The type of a chain's source `src`, checked only to learn it: a slice
+/// written with no `?` is read where it stands.
+fn synthSource(self: *Checker, src: Sexp) Error!TypeId {
+    const saved = self.expect.view_used;
+    defer self.expect.view_used = saved;
+    self.expect.view_used = src;
+    return FlowCheck.synthQuiet(self, src);
 }
 
 /// Each stage and the consumer of a chain take the arguments they
@@ -4203,7 +4208,7 @@ pub fn chainSourceItem(self: *Checker, src: Sexp, kind: rig.ChainSource) Error!?
         if (self.isPoison(ty)) return null;
         return if (ty == self.t().int_literal_id) self.t().int_id else ty;
     }
-    const ty = try FlowCheck.synthQuiet(self, src);
+    const ty = try synthSource(self, src);
     if (self.isPoison(ty)) return null;
     const peeled = sema.unwrapViews(self.ctx, ty);
     if (kind == .iterator) return switch (try sema.iterItem(self.ctx, peeled)) {
