@@ -128,7 +128,9 @@ pub fn rejectConsumedView(self: *Checker, id: VarId, pos: u32, op: []const u8) E
         try generic.addRequirement(self, pos, v.ty.?, .{ .param = 0, .pos = pos, .as_view = true });
     };
     if (v.loop_view) {
-        try notes.err(self, pos, "cannot {s} loop view `{s}`; " ++ loop_view_rule, .{ op, v.name });
+        if (std.mem.eql(u8, op, "drop")) {
+            try notes.err(self, pos, "cannot drop `{s}`, " ++ notes.loop_elem, .{v.name});
+        } else try notes.err(self, pos, "cannot {s} `{s}`, " ++ loop_view_rule, .{ op, v.name, v.name, v.name });
         return true;
     }
     if (v.capture_resource) {
@@ -171,10 +173,12 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
             const pos = expr.src.pos;
             const name = v.name;
             if (v.closure) return; // reported by walkName
-            // A loop view passed to a call is passed on for the call, as
-            // `?x` passes it; anywhere else it would be copied out.
-            if (v.loop_view and !(sink == .argument and types.isView(self, v.ty))) {
-                try notes.err(self, pos, "bare use of loop view `{s}` in {s} would carry the viewed handle past the loop; " ++ loop_view_rule, .{ name, sink.text() });
+            // A loop's read view of an element is copied, as any read
+            // view is; a write view is passed on for a call, as `?x`
+            // passes it. An element no view type names would be copied
+            // out of the List.
+            if (v.loop_view and !(types.isView(self, v.ty) and (sink == .argument or !types.carriesWriteView(self, v.ty.?)))) {
+                try notes.err(self, pos, "a {s} cannot take `{s}`, " ++ loop_view_rule, .{ sink.text(), name, name, name });
                 return;
             }
             // A captured read view or Copy value is copied out, so is

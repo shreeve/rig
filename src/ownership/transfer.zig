@@ -46,7 +46,6 @@ const unsigiled = state.unsigiled;
 const whole_path = state.whole_path;
 const ExitTo = exits.ExitTo;
 const staticParamHint = generic.staticParamHint;
-const loop_view_rule = notes.loop_view_rule;
 const module_level_rule = notes.module_level_rule;
 const part_copies_rule = notes.part_copies_rule;
 
@@ -1468,7 +1467,7 @@ pub fn walkDrop(self: *Checker, e: lowered.Expr) Error!void {
             notes.err(self, pos, "cannot drop captured `{s}`: the closure keeps what it captures for every call", .{name})
         else
             notes.err(self, pos, "cannot drop captured `{s}`; the closure keeps what it captures for every call", .{name}),
-        .loop_slot => notes.err(self, pos, "cannot drop loop view `{s}`; " ++ loop_view_rule, .{name}),
+        .loop_slot => notes.err(self, pos, "cannot drop `{s}`, " ++ notes.loop_elem, .{name}),
     };
     if (try rules.rejectConsumedView(self, id, pos, "drop")) return;
     if (try rules.rejectGlobal(self, id, pos, "drop")) return;
@@ -3517,7 +3516,9 @@ pub fn walkReturnValueE(self: *Checker, e: lowered.Expr, part: ?TypeId) Error!Va
                 value = try walkName(self, expr, false);
             } else if (!v.capture_resource and leavesAsWriteView(self, v, expr, part orelse self.func.ret_ty)) {
                 value = try moveWriteView(self, id, expr.src.pos);
-            } else if (!v.loop_view and !v.capture_resource) {
+            } else if (v.loop_view) {
+                if (try rules.checkLive(self, id, expr.src.pos)) value = live.varValue(self, id);
+            } else if (!v.capture_resource) {
                 if (returnMoves(self, v)) {
                     value = try moveVar(self, id, expr.src.pos, .move);
                 } else if (try rules.checkLive(self, id, expr.src.pos)) {

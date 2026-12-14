@@ -861,7 +861,7 @@ test "review-step3-r2-i10 ifas view escape", '''
   print(clobber(1000))
   print(x.n, x.t, y.n, y.t)
 
-fail "review-step3-r2-n10 nested payload", "`i` does not live long enough"
+test "review-step3-r2-n10 nested payload", "3\n3 three"
   obj Res
     n: Int
     t: String

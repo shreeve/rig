@@ -38,8 +38,12 @@ pub const part_copies_rule = "cannot move out of `{s}`: it copies, so `<` would 
 /// Why a module's constant cannot be moved or dropped.
 pub const module_level_rule = "cannot {s} module-level `{s}` inside a function; later calls would still use it";
 
-/// Why a loop view cannot leave its slot, for diagnostics.
-pub const loop_view_rule = "a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored";
+/// What a loop's element is, after its name in a diagnostic.
+pub const loop_elem = "an element of the List the loop walks, which keeps it";
+
+/// `loop_elem`, and what to write for an element kept past the loop, its
+/// name given twice more.
+pub const loop_view_rule = loop_elem ++ ": write `?{s}` to keep a view of it, or `+{s}` to clone it";
 
 /// The article before a type's name in a message: "an `Int`", "an
 /// `R`" (said "ar").

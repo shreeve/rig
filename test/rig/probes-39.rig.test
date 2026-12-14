@@ -1117,7 +1117,7 @@ test "syntax-review-complete-g6", '''
   if m.val() as v
     print(v.n)
 
-fail "syntax-review-complete-g7", "bare use of loop view `e` in return value would carry the viewed handle past the loop; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "syntax-review-complete-g7", "a return value cannot take `e`, an element of the List the loop walks, which keeps it: write `?e` to keep a view of it, or `+e` to clone it"
   obj Val
     n: Int
     drop(!@)
@@ -1580,7 +1580,7 @@ test "syntax-review-complete-vw1", '''
   while (!it).next() as x
     print(x)
 
-fail "syntax-review-complete-vw2", "bare use of loop view `x` in return value would carry the viewed handle past the loop; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "syntax-review-complete-vw2", "a return value cannot take `x`, an element of the List the loop walks, which keeps it: write `?x` to keep a view of it, or `+x` to clone it"
   obj Node
     n: Int
 

@@ -231,3 +231,103 @@ fail "a view found through two matches holds the owner the first reads", "12:11:
       _ => "shut"
     o = Out.shut
     print(r)
+
+test "an element of a viewed List is a view, kept bare", "abc de abc abc abc\nde\nde\n2 abc", whole: true
+  # Of a List of owners, as of a List of anything: `for x in ?xs` binds
+  # `x` to a view of an element.
+
+  obj H
+    v: ?String
+
+  fun first(xs: ?List[String]) -> ?String
+    for x in ?xs
+      return x
+    "none"
+
+  fun last(xs: ?List[String]) -> ?String
+    v = xs
+    keep: ?String = "none"
+    for x in ?v
+      keep = x
+    keep
+
+  fun through(xs: ?List[String]) -> ?String
+    v = xs
+    for x in ?v
+      return x
+    "none"
+
+  fun at(xs: ?List[String], n: Int) -> (?String)?
+    for i, x in ?xs
+      return x if i == n
+    none
+
+  fun value(xs: ?List[String]) -> ?String
+    for x in ?xs
+      k = match x.len
+        1 => "one"
+        _ => x
+      return k
+    "none"
+
+  fun hold(xs: ?List[String]) -> H
+    for x in ?xs
+      return H(v: x)
+    H(v: "none")
+
+  sub main()
+    l = List[String]()
+    !l.push(String("abc"))
+    !l.push(String("de"))
+    print(first(l), last(l), through(l), value(l), hold(l).v)
+    if at(l, 1) as o
+      print(o)
+    keep: ?String = "none"
+    for x in ?l
+      keep = x
+    print(keep)
+    out = List[?String]()
+    for x in ?l
+      !out.push(x)
+    print(out.len, out[0])
+
+fail "an element kept of a List holds the List", "5:13: cannot return a view of `l`, which belongs to this function", "10:13: cannot return a view of `l`: a parameter taken by value belongs to this function and ends with it; take `l: ?List[String]` to return a view of the caller's value", "17:13: cannot return a view of `l`, which belongs to this function", "27:3: cannot change `l` while a read view of it is still in use", "31:8: cannot move `l` while a read view of it is still in use", errors: 5, whole: true
+  fun local() -> ?String
+    l = List[String]()
+    !l.push(String("abc"))
+    for x in ?l
+      return x
+    "none"
+
+  fun taken(l: List[String]) -> ?String
+    for x in ?l
+      return x
+    "none"
+
+  fun results() -> (?String, Int)
+    l = List[String]()
+    !l.push(String("abc"))
+    for x in ?l
+      return x, 1
+    return "none", 0
+
+  sub main()
+    l = List[String]()
+    !l.push(String("abc"))
+    keep: ?String = "none"
+    for x in ?l
+      keep = x
+    !l.push(String("b"))
+    print(keep)
+    for x in ?l
+      keep = x
+    m = <l
+    print(keep, m.len)
+
+fail "an element of a List is not taken out of it", "4:8: cannot move `x`, an element of the List the loop walks, which keeps it: write `?x` to keep a view of it, or `+x` to clone it", "6:6: cannot drop `x`, an element of the List the loop walks, which keeps it", errors: 2
+  l = List[String]()
+  !l.push(String("abc"))
+  for x in ?l
+    y = <x
+  for x in ?l
+    <x

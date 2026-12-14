@@ -1937,7 +1937,7 @@ test "vec for clone elem", '''
   <v
   print("held", held.n)
 
-fail "vec for drop elem", "cannot drop loop view `cb`"
+fail "vec for drop elem", "cannot drop `cb`, an element of the List"
   # Dropping the viewed element of `for cb in ?subs` is rejected.
 
   count: *Cell[Int] = *Cell(0)

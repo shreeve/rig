@@ -1621,7 +1621,7 @@ fail "r3-origins-pair", "cannot change `y` while a read view of it is still in u
   !y.push(1)
   print(p.a.len)
 
-fail "r3-review1-p33b vec store opt", "bare use of loop view `k` in binding would carry the viewed handle past the loop; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "r3-review1-p33b vec store opt", "a binding cannot take `k`, an element of the List the loop walks, which keeps it: write `?k` to keep a view of it, or `+k` to clone it"
   obj P
     n: Int
 
