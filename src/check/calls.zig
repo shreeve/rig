@@ -3973,6 +3973,11 @@ pub fn argFound(self: *Checker, e: Sexp) Error!Checker.ArgFound {
     const saved_view = self.expect.view_arg;
     defer self.expect.view_arg = saved_view;
     self.expect.view_arg = e;
+    // A branch's kind is asked of what this finds (`ViewCheck.checkActual`),
+    // so no branch is reported beside another while it is found.
+    const saved_bytes = self.expect.bytes_arg;
+    defer self.expect.bytes_arg = saved_bytes;
+    self.expect.bytes_arg = .nil;
     if (e != .list or e.list.id == 0) return .{ .ty = try FlowCheck.synthQuiet(self, e) };
     if (self.arg_types.get(e.list.id)) |found| return found;
     var found = try synthLeaves(self, e);
