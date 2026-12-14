@@ -24,6 +24,13 @@ the `rig` to check with).
 - **A chain's `reduce` that may give an item keeps its source written `?`**, as a List's own `reduce` does: `r = ?a.filter(f).reduce(start, |acc, s| s)`. So does what a `zip` pairs with it: `r = ?xs.zip(?ys).map(f).collect()` where `f` may give a part of either.
 - **A function's last statement is held to the same rule as any `return`.** `return head(b.l)` as the last statement kept a view unmarked where the same line earlier in the body was an error; write `return head(?b.l)` (the same fix; no known program has one).
 - **`os.exit` never returns.** It is declared `-> Never` (below), so code after it in its block is an error, "unreachable code: this statement follows `os.exit(1)`, which never returns", whose exact fix (`never.after`) deletes the rest of the block, such as the `0` a function's type asked for; `defer os.exit(3)` is an error, as `defer panic(...)` is; and it stands only as a statement or as a branch's value, so `ok or os.exit(1)` is written `os.exit(1) if not ok`. As a value it is still a `sub(Int)`. `Never` is a reserved name: a type, an API, or a type parameter of that name is an error ([MIGRATING-0.7](docs/MIGRATING-0.7.md#osexit-never-returns)).
+- **Six programs that read what was freed or changed are errors.** Both spellings were accepted, unless noted.
+  - A place viewed bare beside an operand that writes it by another name: `w = !s`, then `show(s, grow(!w))`, which read the text `grow` freed. `show(?s, grow(!w))` already was one. Run the write first: `n = grow(!w)`, then `show(s, n)`.
+  - A `match` or a `matches`, with only literal arms, of the text or slice a call returns from a temporary: `match tail(?mk())`. Bind `mk()` to a name first.
+  - A `match` guard that changes the subject by another name: `match w[0]`, where `w = !l`, with a guard `clear(!l)`. One that only reads `l` there is an error too, as it is under `match ?w[0]`; read it as `w`.
+  - What a chain gives, beside an operand that moves or changes its source: `show(t.find(f) ?? "", eat(<t))`. So is a view a List's `reduce` gives, there or kept in a name. Run the other operand first, or copy the item.
+  - A `for` over a made List of views into a temporary of its header: `for w in words(?mk())`. Bind `mk()` to a name first.
+  - A held `![]T`, or a branch of held write views, read bare beside an operand that writes it: `print(q, wr(!q))`, which printed what `wr` wrote. `print(?q, wr(!q))` already was one.
 
 ### Added
 
