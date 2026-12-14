@@ -157,6 +157,12 @@ pub const Facts = struct {
         return @ptrCast(@alignCast(f.sema_context));
     }
 
+    /// The module the names emitted for this module carry
+    /// (`SemContext.nameModule`).
+    pub fn nameModule(f: Facts) []const u8 {
+        return f.c().nameModule();
+    }
+
     /// What a checker recorded about a node, read from the module's
     /// record: a method of `SemContext`, or a helper of sema or lowering
     /// over recorded symbols, types, and constants (the test below lists
