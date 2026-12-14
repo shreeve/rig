@@ -1012,8 +1012,13 @@ pub const Checker = struct {
             const name = self.text(target);
             return self.errAt(value, "a `String` is made as the program runs, which a module constant, known at compile time, is not: write `{s} = {s}`, a `Static`, or `{s}: ?String = {s}` to view it", .{ name, lit, name, lit });
         }
+        if (try self.checkConstObjects(value)) return;
+        if (try self.namedNoneHeld(self.ctx.typeOf(target) orelse self.t().invalid_id, 0)) |obj| {
+            const shown = try self.tyName(obj);
+            return self.errAt(value, "a module constant cannot hold a `{s}?`: `{s}` names its none, which Zig does not write at compile time; make the value in a function", .{ shown, shown });
+        }
         if (!vector and !self.isConstExpr(value)) {
-            try self.errAt(value, "a module-level constant needs a value known at compile time: a literal, `.variant`, a constant, or operators, ternaries, and arrays over them, or a vector of them (`Simd[T, n](array)`, `Simd[T, n].splat(x)`)", .{});
+            try self.errAt(value, "a module-level constant needs a value known at compile time: a literal, `.variant`, a constant, or operators, ternaries, arrays, and plain objects over them (`Item(weight: 1)`), or a vector of them (`Simd[T, n](array)`, `Simd[T, n].splat(x)`)", .{});
             return;
         }
         try self.checkConstArithmetic(value);
@@ -1068,7 +1073,147 @@ pub const Checker = struct {
         if (e.isKind(.array_fill)) return self.isConstExpr(ir.ArrayFill.value(e));
         // A ternary `a if c else b` over constants.
         if (e.isKind(.@"if")) return self.isConstExpr(ir.If.cond(e)) and self.isConstExpr(ir.If.then(e)) and self.isConstExpr(ir.If.@"else"(e));
+        // In a module constant (a local's ternary over constants is a
+        // compile-time value only of scalars and array literals): another
+        // module constant, an array's or an object's too (a vector's is a
+        // Zig `var`, `emitConst`), and an object built from constants
+        // (`constObjectType`), whose type `checkConstObjects` holds to
+        // plain data.
+        if (self.scope != self.module_scope) return CallCheck.isComptimeKnown(self, e);
+        if (e == .src) if (self.ctx.symbolOf(e)) |id| {
+            const s = self.ctx.symbols.items[id];
+            if (s.kind == .local and s.scope == self.module_scope and self.ctx.types.get(s.ty) != .simd) return true;
+        };
+        if (e.isKind(.member) and ir.Member.object(e) == .src) if (CallCheck.lookupQuiet(self, ir.Member.object(e))) |m| if (CallCheck.foreignLookup(self, m, self.text(ir.Member.name(e)))) |f| {
+            if (f.sym.kind == .local and f.sym.scope == sema.module_scope and f.ctx.types.get(f.sym.ty) != .simd) return true;
+        };
+        if (self.constObjectType(e) != null) {
+            for (ir.Call.args(e)) |a| if (!self.isConstExpr(if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a)) return false;
+            return true;
+        }
         return CallCheck.isComptimeKnown(self, e);
+    }
+
+    /// A module constant's value `value` builds, through arrays and
+    /// ternaries, only objects of plain data (SPEC, "Kinds of value"):
+    /// one that owns, views, or is unique is reported, naming the field
+    /// that makes it so. True when reported.
+    pub fn checkConstObjects(self: *Checker, e: Sexp) Error!bool {
+        if (e.isKind(.array)) {
+            for (ir.Array.elems(e)) |x| if (try self.checkConstObjects(x)) return true;
+            return false;
+        }
+        if (e.isKind(.array_fill)) return self.checkConstObjects(ir.ArrayFill.value(e));
+        if (e.isKind(.@"if")) return try self.checkConstObjects(ir.If.then(e)) or try self.checkConstObjects(ir.If.@"else"(e));
+        const ty = self.constObjectType(e) orelse return false;
+        if (self.isPoison(ty) or try sema.isPlain(self.ctx, ty)) return false;
+        const rule = "an object in a module constant must be plain data, known at compile time";
+        var path: std.ArrayList(u8) = .empty;
+        defer path.deinit(self.ctx.allocator);
+        const field_ty = try self.notPlainField(ty, &path) orelse {
+            const unique = if (sema.isUnique(self.ctx, ty)) " unique, never copied" else " not plain data";
+            try self.errAt(e, rule ++ ", and `{s}` is{s}: make the value in a function", .{ try self.tyName(ty), unique });
+            return true;
+        };
+        const why = if (sema.mayHoldView(self.ctx, field_ty))
+            "views memory"
+        else if (sema.isUnique(self.ctx, field_ty))
+            "is unique, never copied"
+        else if (sema.holdsHandle(self.ctx, field_ty))
+            "holds a handle"
+        else
+            "owns memory";
+        // The field's own argument, when it is given by name.
+        const first = path.items[0 .. std.mem.indexOfScalar(u8, path.items, '.') orelse path.items.len];
+        const at = for (ir.Call.args(e)) |a| {
+            if (a.isKind(.kwarg) and std.mem.eql(u8, self.text(ir.Kwarg.name(a)), first)) break ir.Kwarg.value(a);
+        } else e;
+        try self.errAt(at, rule ++ ", and field `{s}` of `{s}` is a `{s}`, which {s}: make the value in a function", .{ path.items, try self.tyName(ty), try self.tyName(field_ty), why });
+        return true;
+    }
+
+    /// The data fields of the object type `ty`, this module's or
+    /// another's, with the substitution that gives a generic instance's
+    /// their types at its arguments (every module's types share one
+    /// store); null for any other type. `std` is whether the standard
+    /// library declares it, whose fields a message does not name.
+    const ObjectFields = struct { fields: []const sema.Field, subst: sema.TypeSubst, std: bool };
+    fn objectFields(self: *Checker, ty: TypeId) ?ObjectFields {
+        const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
+        const fields = decl.symbol().fields orelse return null;
+        for (fields) |f| if (f.is_variant) return null;
+        const subst: sema.TypeSubst = switch (self.ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| .{ .params = sema.paramRefs(self.ctx, pn.sym), .args = pn.args },
+            else => .empty,
+        };
+        return .{ .fields = fields, .subst = subst, .std = decl.ctx.is_std };
+    }
+
+    /// An object that names its none (`none id == 0`) that `ty` holds as
+    /// an optional, in itself, its elements, or the fields of its plain
+    /// objects (any module's, a generic instance's at its arguments): its
+    /// `T?` is laid out by the runtime (`rig.pack`), which Zig does not
+    /// run at compile time. Null when it holds none.
+    fn namedNoneHeld(self: *Checker, ty: TypeId, depth: u32) Error!?TypeId {
+        if (depth > 16) return null;
+        switch (self.ctx.types.get(ty)) {
+            .optional => |inner| return if (sema.namedNoneOf(self.ctx, inner) != null) inner else self.namedNoneHeld(inner, depth + 1),
+            .array => |a| return self.namedNoneHeld(a.elem, depth + 1),
+            .nominal, .parameterized_nominal => {
+                if (!try sema.isPlain(self.ctx, ty)) return null;
+                const obj = self.objectFields(ty) orelse return null;
+                for (obj.fields) |f| {
+                    if (f.is_method) continue;
+                    if (try self.namedNoneHeld(try sema.substituteType(self.ctx, f.ty, obj.subst), depth + 1)) |held| return held;
+                }
+                return null;
+            },
+            else => return null,
+        }
+    }
+
+    /// The type of the first field of the object type `ty` that is not
+    /// plain data, through fields of object types, with the field names
+    /// to it written in `path` (`pos.name`); null for a standard library
+    /// type.
+    fn notPlainField(self: *Checker, ty: TypeId, path: *std.ArrayList(u8)) Error!?TypeId {
+        const obj = self.objectFields(ty) orelse return null;
+        if (obj.std) return null;
+        for (obj.fields) |f| {
+            if (f.is_method) continue;
+            const fty = try sema.substituteType(self.ctx, f.ty, obj.subst);
+            if (try sema.isPlain(self.ctx, fty)) continue;
+            if (path.items.len > 0) try path.append(self.ctx.allocator, '.');
+            try path.appendSlice(self.ctx.allocator, f.name);
+            return try self.notPlainField(fty, path) orelse fty;
+        }
+        return null;
+    }
+
+    /// The object type `e` constructs, when it is a constructor call
+    /// with no spread: `Item(weight: 1, value: 4)`, `.(weight: 1,
+    /// value: 4)` where an `Item` goes, `lib.Item(...)`, `Pair[Int,
+    /// Float](...)`, or through an alias of the type. Null for any other
+    /// call, a variant's among them.
+    pub fn constObjectType(self: *Checker, e: Sexp) ?TypeId {
+        if (!e.isKind(.call)) return null;
+        var callee = ir.Call.callee(e);
+        if (!callee.isKind(.dot_type)) {
+            if (rig.isBracketList(callee)) callee = ir.get(callee, .object);
+            const kind = if (callee == .src)
+                self.ctx.symbols.items[CallCheck.lookupQuiet(self, callee) orelse return null].kind
+            else if (callee.isKind(.member))
+                (CallCheck.foreignMember(self, callee) orelse return null).kind
+            else
+                return null;
+            switch (kind) {
+                .nominal_type, .generic_type, .type_alias => {},
+                else => return null,
+            }
+        }
+        for (ir.Call.args(e)) |a| if (a.isKind(.spread)) return null;
+        const ty = self.ctx.typeOf(e) orelse return null;
+        return if (self.objectFields(ty) != null) ty else null;
     }
 
     /// A call that makes a vector of its one argument: `Simd[T, n](a)`,

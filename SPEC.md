@@ -503,8 +503,9 @@ long as the program ([Static](#static)); one taken from a `String`
 **Text is UTF-8.** What would put other bytes in a `String`, a
 `?String`, or a `Static` is rejected: a byte escape past `\x7f` in text
 ([byte literals](#byte-literals)), `push` of bytes on a String
-(`push(b)`, `push[T, e](v)`, `push(v, keep: k)`), and a `for` over
-text. Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
+(`push(b)`, `push[T, e](v)`, `push(v, keep: k)`), a `for` over text,
+and `$embed(path)` of a file that is not UTF-8, as text
+([§5](#5-expressions)). Bytes are a `[]U8`, a `[N]U8`, or a `List[U8]`, and
 `String.from_utf8(bytes)` is the one way they become text: a new String
 of a copy of them, or the error `TextError.utf8` when they are not
 UTF-8. Text passes where bytes go: a `?String`, a `Static`, or a String
@@ -5619,7 +5620,7 @@ A binding at module level is a constant, `name = value` or
 compile time: a literal, `.variant`, a constant, a compile-time
 function's value (`TABLE = squares[16]`,
 [§16](#compile-time-functions)), or operators, ternaries
-(`a if c else b`), and array literals over them. Every function, type, and constant in the module
+(`a if c else b`), array literals, and plain-data objects over them. Every function, type, and constant in the module
 reads it, wherever it is declared; nothing can reassign or move it,
 and a local or parameter may not reuse its name (`new` shadows it on
 purpose).
@@ -5650,6 +5651,55 @@ sub main()
 
 ```output
 10 5 high true
+```
+
+A **table** is a constant of plain-data objects
+([Kinds of value](#kinds-of-value)): an object built from constants,
+`Item(weight: 1, value: 1)`, or `.(...)` where its type is known (an
+annotation such as `[_]Item`, or a field's type), and arrays, fields,
+and ternaries of them, other constants among them, this module's or
+another's. It is a compile-time value, held in the program's read-only
+data and never built as the program runs: `for it in ITEMS`,
+`ITEMS[i].value`, and `?ITEMS[..]` read it where it is. An object that
+owns memory, views it, holds a handle, or is unique is rejected, naming
+the field that makes it so; so is an optional of an object that names
+its none (`NodeId?`), which is laid out as the program runs. A spread
+(`..base`) and a field given by a call are no compile-time values.
+
+```rig
+obj Item
+  weight: Int
+  value: Int
+
+ITEMS: [_]Item = [.(weight: 1, value: 1), .(weight: 3, value: 4), .(weight: 4, value: 5)]
+LIGHT = Item(weight: 0, value: 2)
+
+fun value_of(items: []Item) -> Int
+  total = 0
+  for it in items
+    total += it.value
+  total
+
+sub main()
+  print(value_of(?ITEMS[..]), ITEMS[2].weight, LIGHT.value)
+```
+
+```output
+10 4 2
+```
+
+```rig reject
+obj User
+  name: String
+
+ADMIN = User(name: "root")
+
+sub main()
+  print(ADMIN.name)
+```
+
+```error
+an object in a module constant must be plain data, known at compile time, and field `name` of `User` is a `String`, which owns memory: make the value in a function
 ```
 
 Constants are folded in the order they name each other, and the
@@ -6885,10 +6935,18 @@ It may not be absolute, and may not leave the program's directory, the
 one its root's imports are found in ([§1](#1-programs)), so a program
 is the files under that directory, wherever it is copied, as a Zig
 module is. The bytes are taken as they are: nothing in them is escaped
-or read as Rig, and Zig builds them into the program, so `rig check`
-reads none of them, but for the records of `Bool`s and enums a call
-makes of them, whose values it checks ([List](#list)), and a file of
-many megabytes costs a build about what copying it costs. A file that cannot be read, a directory, and a
+or read as Rig, and Zig builds them into the program, so a file of many
+megabytes costs a build about what copying it costs. A `Static` is
+text, which is UTF-8 ([§2](#2-types)), so the compiler reads the file
+and rejects one that is not, naming the byte where it stops being
+UTF-8, `$embed: "table.bin" is no text: text is UTF-8, and byte 0
+(0xff) starts no rune`, unless the call is written where bytes go: as
+the argument of a `[]U8` parameter (of a call that keeps no view of
+it), or of `extend_from_bytes`, which makes records of the bytes and
+checks the values of their `Bool`s and enums ([List](#list)), or
+inside `raw`, where text may hold any bytes. `rig check` reads no other
+file it embeds, and the program checks nothing
+when it runs. A file that cannot be read, a directory, and a
 file of 2 GiB or more are rejected where the call is written. A build
 after the file's bytes change builds again. The call is a constant, so
 a module constant may be one, but a compile-time function, which holds
