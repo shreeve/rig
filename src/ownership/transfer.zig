@@ -2479,7 +2479,14 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             // as a viewed place's are.
             const mark = self.temps.items.len;
             try live.addTemp(self, .{ .root = p.root, .path = p.path, .kind = .read, .pos = notes.startOf(self, obj), .place_hold = true });
+            // `!xs[a..b].m()` and `?xs[a..b].m()` name the view the call
+            // makes of the slice, which `recv_loan` holds.
+            const saved = self.viewing;
+            defer self.viewing = saved;
+            const object = ir.Member.object(callee);
+            if (object.isKind(.write) or object.isKind(.read)) self.viewing = sema.decisionKeyOf(obj);
             const recv_val = try walkE(self, obj_e);
+            self.viewing = saved;
             if (mark < self.temps.items.len and self.temps.items[mark].place_hold) _ = self.temps.orderedRemove(mark);
             const id = p.root;
             // A self already reported (used while a write loan is live)

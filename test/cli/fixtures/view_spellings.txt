@@ -373,7 +373,7 @@ fun f() -> ?String
 
 sub main()
   print(f())
-=== a slice a `match` matches, kept past its source ! 7: cannot move `s` while a read view of it is still in use
+=== a slice a `match` matches, kept past its source ! 7: cannot drop `s` while a read view of it is still in use
 sub main()
   keep: ?String = ""
   s = String("abc")
