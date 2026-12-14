@@ -2422,8 +2422,9 @@ pub const Facts = struct {
     /// Element reads on the path of a self a method call views, which
     /// are reached where they are whatever their type.
     elem_viewed: FastMap(NodeKey, void) = .empty,
-    /// Payload bindings of a variant pattern -> the type of the field
-    /// each binds, at the matched instance and in this module's types.
+    /// Payload bindings of a variant pattern, and the values it tests ->
+    /// the type of the field each binds or tests, at the matched instance
+    /// and in this module's types.
     payload_fields: FastMap(u64, TypeId) = .empty,
     /// `E.name` nodes that name a member of an error set `E`, through
     /// its module or an alias.
@@ -6696,8 +6697,9 @@ pub const SemContext = struct {
         return self.facts.write_throughs.contains(nodeKey(node) orelse return false);
     }
 
-    /// The type of the field payload binding `node` binds
-    /// (`Facts.payload_fields`); null for a binding sema did not type.
+    /// The type of the field payload binding `node` binds, or payload
+    /// value `node` tests (`Facts.payload_fields`); null for a binding
+    /// sema did not type.
     pub fn payloadFieldOf(self: *const SemContext, node: Sexp) ?TypeId {
         return self.facts.payload_fields.get(exprKey(node) orelse return null);
     }

@@ -60,6 +60,8 @@ the `rig` to check with).
 - **Nested fallbacks check fast.** The time to check `a ?? (b ?? (c ?? d))`, or the same with `catch`, grew two to four times with each level, so a chain of thirty did not finish. A fallback's type is now found once, and the work grows with the square of the depth.
 - **An increment of `round` and `floor` is a constant or computed by what it names, not by where it stands.** A module constant, `STEP = 15` or an imported `lib.STEP`, is a constant: `t.round(minutes: STEP)` of a `Time` builds, and a constant the method does not take, `BAD = 7`, is an error as Rig compiles. A local, `k = 7`, is checked as the program runs. Which it was depended on the rest of the statement, since one checked again, beside a call the compiler rewrites (`s.trim()`), in a generic call's argument, or in a fallback, saw values the first check did not. A module constant that always failed with `invalid` as the program ran is now rejected.
 - **Bytes as the fallback of text are one error.** `count(text ?? ?bytes)`, where a `[]U8` goes, reported the bytes and then the whole argument, "type mismatch: expected `[]U8`, got `?String`".
+- **A pattern tests the value a payload field views.** With `at(s: ?Shape)`, where `Shape` has payloads, an arm `.at(.dot)` passed the check and Zig rejected the program, "incompatible types"; so did the same in a `matches`, in a nested pattern, and in a generic enum whose field is a `?T`.
+- **The fallback of `??` and of `catch` may be a name that holds a view.** With `z: ?List[Int]`, `(f(q) ?? z).len` passed the check and Zig rejected the program, "expected type '*const T', found 'T'"; so did an element, a field, or a method of one, and a fallback that is a field or an element holding a view.
 
 ## v0.7.1 (2026-12-14)
 

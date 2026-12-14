@@ -2039,6 +2039,69 @@ test "read of a fallback over places of a unique value", "2 9 2 9"
   d = Pt(x: 9, y: 9)
   print((mkp(1) catch d).y, (mkp(-1) catch d).y, (mko(2) ?? d).x, (mko(-2) ?? d).x)
 
+test "read of a fallback of a held view", '''
+  3 1 [2, 3] false 1 1
+  2 5 [6] false 5 5
+  3 1 3 3
+  2 5 2 2
+  2 ab 1 true
+  8 c 4 false
+  [1, 2, 3] 3 [1, 2, 3]
+  [5, 6] 2 [5, 6]
+'''
+  # The fallback of a `??` or a `catch` is a name, a field, or an element
+  # that holds a view, beside a call that gives one: what reads the form (a
+  # length, an element, a slice, a method, a pattern) reads the pointer
+  # each side is, never one side's value.
+  error E
+    bad
+
+  enum Shape
+    dot
+    circle(r: Int)
+
+  obj H
+    n: Int
+    t: String
+    s: Shape
+
+    fun twice(?@) -> Int
+      @n * 2
+
+  obj Hold
+    v: ?List[Int]
+
+  fun mko[T](v: ?T, k: Bool) -> (?T)?
+    v if k else none
+
+  fun mkf[T](v: ?T, k: Bool) -> (?T)!E
+    return E.bad if not k
+    v
+
+  fun pick[T](v: (?List[T])?, w: ?List[T]) -> Int
+    (v ?? w).len
+
+  xs = List([1, 2, 3])
+  ys = List([5, 6])
+  z = ?ys
+  h = Hold(v: ?ys)
+  l: List[?List[Int]] = List()
+  !l.push(?ys)
+  for k in [true, false]
+    print((mko(?xs, k) ?? z).len, (mko(?xs, k) ?? z)[0], (mko(?xs, k) ?? z)[1..], (mko(?xs, k) ?? z).is_empty(), (mko(?xs, k) ?? h.v)[0], (mko(?xs, k) ?? l[0])[0])
+  for k in [true, false]
+    print((mkf(?xs, k) catch z).len, (mkf(?xs, k) catch h.v)[0], (mkf(?xs, false) catch (mko(?xs, k) ?? z)).len, pick(mko(?xs, k), z))
+
+  a = H(n: 1, t: String("ab"), s: .dot)
+  b = H(n: 4, t: String("c"), s: .circle(r: 2))
+  w = ?b
+  d = ?b.s
+  for k in [true, false]
+    print((mko(?a, k) ?? w).twice(), (mkf(?a, k) catch w).t, (mko(?a, k) ?? w).n, (mko(?a.s, k) ?? d) matches .dot)
+  for k in [true, false]
+    c = +(mko(?xs, k) ?? z)
+    print(c, `{(mkf(?xs, k) catch z).len} {mko(?xs, k) ?? z}`)
+
 test "immediately invoked closures with captures", '''
   15
   2
