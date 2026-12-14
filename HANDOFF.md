@@ -48,19 +48,19 @@ A new session, human or agent, takes these steps in order:
 
 ## Current state
 
-- **Release:** `v0.7.0` (2026-12-13) is the latest tag (Zig 0.17.0,
-  Nexus 2.4.0): the "syntax and errors" release of the plan to 1.0
-  (0.6 names, 0.7 syntax, 0.8 std, 0.9 freeze, 1.0): loops with the
-  index first, format specs checked at compile time, bounds on every
-  generic, UTF-8 text, std's deferred renames, and std errors that
-  carry context. Its summary is
-  [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md); 0.6.0's and
-  0.5.1's are beside it. Every form 0.6.0 accepted that 0.7.0 rejects
-  is in [CHANGELOG.md](CHANGELOG.md), and
+- **Release:** `v0.7.1` (2026-12-14) is the latest tag (Zig 0.17.0,
+  Nexus 2.4.0). It adds to 0.7.0: `.rig` lines for a panic in a debug
+  build, literals that take their place's type, tables in module
+  constants, patterns that test a field, and byte writes in std; and
+  text that leaves `raw` must be UTF-8, which a debug build checks. Its
+  summary is [docs/releases/v0.7.1.md](docs/releases/v0.7.1.md);
+  0.7.0's, the "syntax and errors" release of the plan to 1.0 (0.6
+  names, 0.7 syntax, 0.8 std, 0.9 freeze, 1.0), is beside it. Every
+  form 0.6.0 accepted that 0.7 rejects is in
+  [CHANGELOG.md](CHANGELOG.md), and
   [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md) migrates a 0.6
-  program to 0.7.0 with `tools/migrate-0.7.py`
-  ([docs/MIGRATING-0.6.md](docs/MIGRATING-0.6.md) takes a 0.5 program
-  to 0.6.0). 0.7.1 follows with additive items and speed.
+  program with `tools/migrate-0.7.py`. 0.7.2 follows with the rule for
+  views and `-> Never`.
 - **Trig against tsrs:** Trig beats tsrs in all 64 cells on pup, on one
   full board (slot 777: 64 win, 0 level, 0 loss), and in every cell of
   the Mac board of the same build (56 of 56 exact cells, 7 of 7 fast
