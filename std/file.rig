@@ -108,7 +108,7 @@ pub obj File
 
   # Write all of `bytes`, with nothing added. On stdout they go through
   # `print`'s buffer; on stderr, after what `print` buffered.
-  pub sub write(!@, bytes: ?String)!Failure
+  pub sub write(!@, bytes: []U8)!Failure
     write_to(@fd, bytes)!
 
   # Write out what `print` has buffered, when this is stdout; nothing
@@ -220,12 +220,12 @@ pub fun create(path: ?String, parents: Bool = false) -> File!Failure
 # it holds. With `parents: true` it makes each missing directory on the
 # way to it first; without, a missing one fails with
 # `Error.not_found`.
-pub sub write(path: ?String, data: ?String, parents: Bool = false)!Failure
+pub sub write(path: ?String, data: []U8, parents: Bool = false)!Failure
   write_file(path, data, false, parents)!
 
 # Write `data` at the end of the file at `path`, creating it when it is
 # not there; `parents:` as for `write`.
-pub sub append(path: ?String, data: ?String, parents: Bool = false)!Failure
+pub sub append(path: ?String, data: []U8, parents: Bool = false)!Failure
   write_file(path, data, true, parents)!
 
 # Make the directory `path`; a directory there already is fine. With
@@ -247,7 +247,7 @@ extern zig "file.zig"
 
   # Write `data` as the file at `path`, emptied first, or at its end;
   # making the directories on the way to it when `parents`.
-  sub write_file(path: ?String, data: ?String, at_end: Bool, parents: Bool)!Failure
+  sub write_file(path: ?String, data: []U8, at_end: Bool, parents: Bool)!Failure
 
   # Move what is at `from` to `to`, replacing a file at `to`.
   pub sub rename(from: ?String, to: ?String)!Failure
@@ -304,7 +304,7 @@ extern zig "file.zig"
   fun create_fd(path: ?String, parents: Bool) -> Int!Failure
 
   fun read_from(fd: Int, into: !String, max: Int) -> Int!Failure
-  sub write_to(fd: Int, bytes: ?String)!Failure
+  sub write_to(fd: Int, bytes: []U8)!Failure
   sub flush_fd(fd: Int)!Failure
   # `sync` (0), `sync_data` (1), or `sync_fs` (2) of `fd`.
   sub sync_fd(fd: Int, how: Int)!Failure

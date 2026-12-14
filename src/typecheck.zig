@@ -478,6 +478,10 @@ pub const Checker = struct {
     panic_places: std.AutoHashMapUnmanaged(parser.NodeId, PanicPlace) = .empty,
     /// The types inference found for arguments (`argType`).
     arg_types: std.AutoHashMapUnmanaged(parser.NodeId, TypeId) = .empty,
+    /// The arguments `arg_types` holds, in the order it took them while a
+    /// statement may be rewritten: those a check that found a rewrite
+    /// typed are typed again (`checkUnderMark`).
+    arg_typed: std.ArrayList(parser.NodeId) = .empty,
     /// What typing found that the walk over paths reads
     /// (`checkViewBases`): the members a call resolved as a method, with
     /// how it takes its self and what it returns; the type each
@@ -821,6 +825,7 @@ pub const Checker = struct {
         self.spreads.deinit(a);
         self.refused.deinit(a);
         self.arg_types.deinit(a);
+        self.arg_typed.deinit(a);
         self.methods.deinit(a);
         self.expected.deinit(a);
         self.value_tails.deinit(a);
@@ -2375,7 +2380,10 @@ pub const Checker = struct {
     /// mark, checked again as long as the check finds a rewrite.
     pub fn checkUnderMark(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
         self.rewrites_open += 1;
-        defer self.rewrites_open -= 1;
+        defer {
+            self.rewrites_open -= 1;
+            if (self.rewrites_open == 0) self.arg_typed.clearRetainingCapacity();
+        }
         // A group's uses and a spread are rewritten with the module's
         // declaration that holds them: a group used whole is bound at its
         // function's start, which changes how each of its field reads is
@@ -2393,6 +2401,7 @@ pub const Checker = struct {
             const owned = self.owned_strings.items.len;
             const chains = self.chains.items.len;
             const prelude_calls = self.prelude_calls.items.len;
+            const typed = self.arg_typed.items.len;
             const maker_calls = self.maker_calls.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
@@ -2403,6 +2412,9 @@ pub const Checker = struct {
             }
             try self.ctx.rollback(m);
             if (self.body.returns) |r| r.shrinkRetainingCapacity(returns);
+            // A call to be rewritten has no type yet (`preludeMethod`).
+            for (self.arg_typed.items[typed..]) |id| _ = self.arg_types.remove(id);
+            self.arg_typed.shrinkRetainingCapacity(typed);
             const p = self.ctx.parser.?;
             try p.byteLiterals(slot, self.bytes.items[bytes..]);
             self.bytes.shrinkRetainingCapacity(bytes);

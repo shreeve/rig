@@ -4602,3 +4602,98 @@ fail "if ending a function with no else", "4:8: this `if` ends a function that r
 
   sub main()
     print(sign(3), pos(1))
+
+test "text where bytes go", release: true, '''
+  true true true true
+  true true true
+  true true true true true
+  true true true true
+  true true true true true true
+  true true true true
+  true true true true
+  true true true
+  true true
+  6 4
+  true
+'''
+  # Every expression that gives text passes where a `[]U8` argument goes,
+  # as it passes where a `?String` goes, and the call reads its bytes: a
+  # template, a call's result, a field, an element, a constant, and a
+  # branch or a `??` of them.
+  NAME = "const"
+  ROW: [2]?String = ["r0", "r1"]
+
+  obj Doc
+    body: String
+    name: ?String
+    tag: Static
+
+    fun view(?@) -> ?String
+      ?@body
+
+    fun more(?@, b: []U8) -> Int
+      b.len + @body.len
+
+  fun same(b: []U8, want: ?String) -> Bool
+    return false if b.len != want.len
+    for i in 0..b.len
+      return false if b[i] != want[i]
+    true
+
+  fun both(a: []U8, b: []U8, want: ?String) -> Bool
+    same(a, want) and same(b, want)
+
+  fun shown[T: Print](x: T, want: ?String) -> Bool
+    same(`<{x}>`, want)
+
+  fun some(k: Int) -> String?
+    return none if k == 0
+    String("some")
+
+  fun part(s: ?String, k: Int) -> (?String)?
+    return none if k == 0
+    s
+
+  fun made(k: Int) -> String!
+    String("made ", k)
+
+  sub main()!
+    t = String("  Own  ")
+    v: ?String = ?t
+    k = 1
+    got = some(1) ?? return
+    d = Doc(body: String(" body "), name: "nm", tag: "tag")
+    xs: List[String] = List()
+    !xs.push(String("a"))
+    !xs.push(String("b"))
+    long = String()
+    for _ in 0..40
+      !long.append("0123456789")
+    print(same(`n {k}`, "n 1"), same(`{k:03}`, "001"), same(`{=k}`, "k = 1"), same(`{long}{k}`, `{long}1`))
+    print(both(`{k} {v.trim()}`, `1 {t.trim()}`, "1 Own"), shown(5, "<5>"), shown(true, "<true>"))
+    print(same(t.trim(), "Own"), same((?t).trim(), "Own"), same(v.trim(), "Own"), same(d.view().trim(), "body"), same(d.body.trim(), "body"))
+    print(same(t.replace(" ", "_"), "__Own__"), same(t.trim().ascii_upper(), "OWN"), same(xs.join(","), "a,b"), same(xs[1].trim(), "b"))
+    print(same(d.body, " body "), same(d.name, "nm"), same(d.tag, "tag"), same(xs[0], "a"), same(ROW[1], "r1"), same(NAME, "const"))
+    print(same(?t if k == 2 else ?d.body, " body "), same(v if k == 2 else "no", "no"), same("x" if k == 2 else `t{k}`, "t1"), same(`u{k}` if k == 1 else `t{k}`, "u1"))
+    print(same(t.trim() if k == 1 else "no", "Own"), same("x" if k == 2 else t.trim(), "Own"), same(part(v, 0) ?? t.trim(), "Own"), same(part(v, 0) ?? "none", "none"))
+    print(same(part(v, 1) ?? "none", "  Own  "), same(made(1)!, "made 1"), same(got, "some"))
+    print(same(want: "n 1", b: `n {k}`), same(b: t.trim(), want: "Own"))
+    print(d.more(`{k}`) - 1, d.more(t.trim()) - 5)
+    print(both(t.trim(), d.body.trim(), "Own") or both(t.trim(), t.trim(), "Own"))
+
+fail "a template where a call keeps the bytes it views", "a template stands where text is written"
+  # The bytes of text pass only to a call that keeps no view of them.
+  fun rest(b: []U8) -> []U8 from b
+    b[1..]
+
+  sub main()
+    k = 1
+    print(rest(`n{k}`).len)
+
+fail "text a method returns where a call keeps the bytes", "type mismatch: expected `[]U8`, got `?String`"
+  fun rest(b: []U8) -> []U8 from b
+    b[1..]
+
+  sub main()
+    t = String(" ab ")
+    print(rest(t.trim()).len)

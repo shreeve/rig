@@ -34,6 +34,12 @@ the `rig` to check with).
 ### Fixed
 
 - **Bytes read from a List a call returns are no longer leaked.** `made().read[U16, .little](0)` of a `List[U8]` never dropped the List; its statement now does.
+- **A template passes where a `[]U8` argument goes**, as it does where a `?String` goes: `count(`n={n}`)` of a `fun count(b: []U8) -> Int` builds the text as a temporary of the statement, in 256 bytes of its stack and then on the heap, for a call that keeps no view of it.
+- **std.file and std.net write bytes.** `file.write`, `file.append`, `File.write`, and the `write` of a `net.Stream` and a `net.Writer` take a `[]U8`, where they took a `?String`, so a `List[U8]` or an array is written as it is, `file.write("a.bin", ?bytes)`, and so is `$embed("x.bin")` of a file that is not UTF-8. Every text that could be written still is, as before, with no copy.
+
+### Fixed
+
+- **Text a method returns passes where a `[]U8` argument goes.** `count(s.trim())`, and any other call of a method of text or a List (`s.replace(a, b)`, `xs.join(",")`), was "type mismatch: expected `[]U8`, got `?String`", though the same text bound to a name passed.
 - **An embedded file is checked as UTF-8 text** (0.7.1 item 17c). `$embed(path)` gives a `Static`, which is text, but its bytes were never checked, so a program could embed bytes that are not UTF-8 as text outside `raw`, where its methods could print half a rune. The compiler now reads the file and rejects one that is not UTF-8, at the path, naming the first byte that is not: `$embed: "data.bin" is no text: text is UTF-8, and byte 2 (0xff) starts no rune` (also a file that ends inside a rune, a rune cut short, an overlong rune, a surrogate, and a rune past U+10FFFF). This rejects programs that embedded such files as text. An `$embed` written where bytes go is bytes and is not checked: the argument of a `[]U8` parameter (of a call that keeps no view of it) or of `extend_from_bytes`, which reads binary data into a `List[U8]` or a List of records, and inside `raw`, where text may hold any bytes; elsewhere a module constant, a binding, a `Static` parameter, or a `List[Static]` is text. The check runs once, when the program is compiled: the emitted program is unchanged, and `rig build` writes the bytes it read rather than read the file again.
 
 ## v0.7.0 (2026-12-13)

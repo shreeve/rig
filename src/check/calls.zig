@@ -3979,6 +3979,7 @@ pub fn argType(self: *Checker, e: Sexp) Error!TypeId {
         ty = value;
     };
     try self.arg_types.put(self.ctx.allocator, e.list.id, ty);
+    if (self.rewrites_open > 0) try self.arg_typed.append(self.ctx.allocator, e.list.id);
     return ty;
 }
 
