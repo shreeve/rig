@@ -3983,7 +3983,7 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
     const vars_mark: VarId = @intCast(self.vars.items.len);
     const in_place = !viewed and hasGuard(match) and lowering.rereadsSubject(self.sema, match);
     var read: []const Loan = &.{};
-    const value = if (header == .viewed) try walkView(self, scrut_e, .read) else if (in_place) try walkReadInPlace(self, scrut_e, &read) else try walkE(self, scrut_e);
+    const value = if (header == .viewed or (header == .held and !written)) try walkView(self, scrut_e, .read) else if (in_place) try walkReadInPlace(self, scrut_e, &read) else try walkE(self, scrut_e);
     read = try self.unionLoans(value.loans, read);
     const header_temps = try lowered.endsAt(self, scrut_e, vars_mark, .header);
     // A view the subject yields, which the construct reads where it
