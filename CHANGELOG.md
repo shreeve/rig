@@ -20,7 +20,8 @@ the `rig` to check with).
 
 ### Breaking
 
-- **A view kept from a held write view is written `?`.** With `q: !List[Int]`, `r = head(q)`, `!h.keep(q)`, and a task's `f(q)&` kept a view of what `q` writes with no mark; each is now an error with an exact fix, `head(?q)`, as it was for an owner. Used within its statement it needs none: `print(head(q))`. `tools/migrate-0.7.py --apply PATH` writes the marks (Trig has 4 such places).
+- **A view kept from a held write view is written `?`**, wherever one kept from an owner is. With `q: !List[Int]`, each of these kept a view of what `q` writes with no mark, and is now an error with an exact fix: a call's result or what a call stores, `r = head(q)`, `!h.keep(q)`; a task's argument, `sum(q)&`; a field, a payload, or an element, `H(v: q)`, `E.a(q)`, `[q]`; a typed binding or an assignment, `r: ?List[Int] = q`; what a function returns, `return q`, on each branch; and what a method of a `!String` gives, `r = q.trim()`. A `![]T` and a `!{A}` are held to it too. Used within its statement it needs none: `print(head(q), q.trim())`. `tools/migrate-0.7.py --apply PATH` writes the marks.
+- **A chain's `reduce` that may give an item keeps its source written `?`**, as a List's own `reduce` does: `r = ?a.filter(f).reduce(start, |acc, s| s)`.
 - **A function's last statement is held to the same rule as any `return`.** `return head(b.l)` as the last statement kept a view unmarked where the same line earlier in the body was an error; write `return head(?b.l)` (the same fix; no known program has one).
 
 ### Added
@@ -33,6 +34,8 @@ the `rig` to check with).
 
 - **A held write view passed bare to be read makes a read view.** `size(p, p)` with `p: !List[Int]` was "cannot change `p`", since each bare `p` made a write view, though `size(?p, ?p)` passed.
 - **A returned view's missing `?` has an exact fix.** `return @names[i]` where a `?String` goes says "returning a view of `@names[i]` keeps it, so it is written `?@names[i]`", on each branch of a returned `if` or `match` too, and a view of what the function owns says so at once, "cannot return a view of `s`, which belongs to this function", not to add a `?` that could not help.
+- **A module constant returned bare as a view names its `?`.** `return KK` where a `?K` goes is fixed by `return ?KK`.
+- **A String stored or returned bare where a `?String` goes has an exact fix**, `h = H(v: ?s)`, `u: ?String = ?s`, where the error said to pass it as an argument, or to move it. So has a `for` over a String: it walks the bytes by index, `c = t[i]`.
 - **A range takes the type of its typed bound.** `(0..n).map(f)` with `n: U8` was "operator `<` operands have different types".
 
 ## v0.7.1 (2026-12-14)

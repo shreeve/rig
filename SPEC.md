@@ -8904,8 +8904,11 @@ binding or a field is written: `r = ?x`. So is one a `return` makes, on
 each branch of a returned `if` or `match`, and one a call, a closure, or a
 task holds on to; and so is one a call's result keeps, when that result is
 kept: `r = head(?v)`, `xs = ?b.all()`, `!xs.push(head(?v))`,
-`return head(?b.l)`. Returning a read view that is already one (`return v`
-of a `v: ?T`) makes none, and needs no `?`.
+`return head(?b.l)`. A place that holds a write view makes a new view too, so it is marked as
+an owner is: with `q: !List[Int]`, `r: ?List[Int] = ?q`, `H(v: ?q)`,
+`return ?q`, and `t = sum(?q)&`. So is a slice a `match` gives a part of as
+its value, `r = match ?s[1..]`. Returning a read view that is already one
+(`return v` of a `v: ?T`) makes none, and needs no `?`.
 
 Anywhere else the view is only used, and the `?` may be left out:
 
