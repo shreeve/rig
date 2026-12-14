@@ -722,3 +722,29 @@ sub main()
     .b => print("b")
     .a(x) if more(!l) => print("no", x)
     .a(x) => print(x)
+=== an item a chain finds, beside an argument that takes the list ! 14: cannot move `t` while a read view of it is still in use
+fun eat(t: List[String]) -> Int
+  t.len
+
+sub show(t: ?String, n: Int)
+  print(t, n)
+
+fun z() -> ?String
+  "z"
+
+sub main()
+  t = List[String]()
+  !t.push(String("abc"))
+  # The item is a view of `t`.
+  show((¿t).find(|x| x.len > 1) ?? "", eat(<t))
+=== what a List's `reduce` gives, beside an argument that takes the list ! 10: cannot move `t` while a read view of it is still in use
+fun eat(t: List[String]) -> Int
+  t.len
+
+sub show(t: ?String, n: Int)
+  print(t, n)
+
+sub main()
+  t = List[String]()
+  !t.push(String("abc"))
+  show((¿t).reduce(String("z")[..], |a, x| x), eat(<t))

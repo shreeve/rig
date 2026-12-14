@@ -2514,11 +2514,9 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
                 try live.addTemp(self, .{ .root = id, .path = p.path, .kind = .read, .pos = pos, .reserved = recv_loan == .write });
                 recv_root = id;
                 recv_path = p.path;
-                // A built-in's methods hand out values, never views
-                // of self.
                 const kind = recv_loan;
                 recv_held = recv_val;
-                recv_value = if (actor_call or types.builtinName(self, types.exprType(self, obj)) != null) recv_val else try self.valueUnion(recv_val, try viewOn(self, id, .{ .root = id, .path = p.path, .kind = kind, .pos = pos }));
+                recv_value = if (actor_call or handsOutValues(self, node, obj)) recv_val else try self.valueUnion(recv_val, try viewOn(self, id, .{ .root = id, .path = p.path, .kind = kind, .pos = pos }));
             }
         } else if (recv_mode == .value) {
             // A consuming self is taken like an argument: a name
@@ -2528,9 +2526,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             recv_value = try walkE(self, object_e);
             recv_held = recv_value;
             if (self.errors_found == callee_found) try holdRead(self, ir.Member.object(callee), .self);
-            // A built-in's methods hand out values, never views of
-            // self.
-            if ((recv_mode == .read or recv_mode == .write) and !actor_call and !rules.namesType(self, callee) and types.builtinName(self, types.exprType(self, obj)) == null) {
+            if ((recv_mode == .read or recv_mode == .write) and !actor_call and !rules.namesType(self, callee) and !handsOutValues(self, node, obj)) {
                 const kind = recv_loan;
                 // A self the call holds in storage of its own is
                 // viewed from there; any other is viewed where its
@@ -3019,6 +3015,13 @@ pub fn selfLeaves(self: *Checker, obj: Sexp, kind: LoanKind) Error!Value {
         out = try self.valueUnion(out, .{ .loans = try self.oneLoan(loan) });
     }
     return out;
+}
+
+/// Whether the method `call` runs on `obj` gives values alone, never a
+/// view of self, as a built-in's methods do. A List's `reduce` gives what
+/// its function makes of the elements it is passed views of.
+fn handsOutValues(self: *const Checker, call: Sexp, obj: Sexp) bool {
+    return types.builtinName(self, types.exprType(self, obj)) != null and !self.sema.isReduceCall(call);
 }
 
 /// Whether `e` is a field or element of a value that is no place.
@@ -4332,6 +4335,10 @@ pub fn walkLoop(self: *Checker, spec: LoopSpec) Error!Value {
     // A `loop` used as a value yields a `break` value.
     self.loop = ctx.parent;
     try self.joinAt(ctx.point, ctx.breaks.items, live.ctlOf(spec.node).exit);
+    // What that value views stays viewed while the statement goes on, as
+    // what a call's result views does: `(?t).find(f)` beside an operand
+    // that moves `t`. The loop's own temporaries ended with its body.
+    for (ctx.value.loans) |l| if (!l.ext) try live.addTemp(self, l);
     return ctx.value;
 }
 
