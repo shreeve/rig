@@ -776,6 +776,7 @@ int.write_held.call run
 int.write_held.clone run
 int.write_held.ctor run
 int.write_held.move run
+iter.moved.nested run
 keeps.fnval.arg.said.change main
 keeps.fnval.arg.unsaid.change m
 keeps.fnval.arg.unsaid.change main
@@ -1666,6 +1667,7 @@ string.as_temp.read_view run
 string.as_temp.ternary run
 string.eq.move run
 string.eq_then_write.move run
+string.for_source.clone run
 string.match_subject_temp.call run
 string.match_subject_temp.catch run
 string.match_subject_temp.clone run
@@ -2397,7 +2399,10 @@ test/reject/probes/rev203-c02_view_local_in_block.rig main
 test/reject/probes/rev203-e10_loop_break_continue.rig main
 test/reject/probes/rev203-h04_put_back_then_drop_viewed.rig main
 test/reject/probes/rev203-h06_swap_after_take.rig main
+test/reject/probes/rev206-b09_chain.rig main
 test/reject/probes/rev206-d08_defer_slice_cond_only.rig main
+test/reject/probes/rev206-f01_fallible_each.rig go
+test/reject/probes/rev206-x09_viewed_drop_break.rig main
 test/reject/probes/review-arm-temps-2-m11_name_writeview_compound.rig main
 test/reject/probes/review-arm-temps-2-m12_nested_set_owner_reassigned.rig main
 test/reject/probes/review-arm-temps-2-m17_defer_set_match.rig main
@@ -2848,7 +2853,9 @@ test/reject/probes/review-step3-t03_for_views_temp.rig main
 test/reject/probes/review-step3-t04_ifas_views_temp.rig main
 test/reject/probes/review-step3-v01_for_unused_push.rig main
 test/reject/probes/review-step3-v02_for_unused_reassign.rig main
+test/reject/probes/review-step3-v03_for_unused_drop.rig main
 test/reject/probes/review-step3-v04_for_field_write.rig main
+test/reject/probes/review-step3-v07_for_text_add.rig main
 test/reject/probes/review-step3-v10_match_box_drop.rig main
 test/reject/probes/review-step3-v11_match_place_move.rig main
 test/reject/probes/review-step3-w01_while_move.rig main
@@ -3018,7 +3025,9 @@ test/reject/probes/review-syntax-b-2-e07_struct_temp_field.rig main
 test/reject/probes/review-syntax-b-2-e08_writeview_of_temp.rig main
 test/reject/probes/review-syntax-b-2-f02_trim_writeview_slice.rig f
 test/reject/probes/review-syntax-b-2-f03_split_writeview.rig f
+test/reject/probes/review-syntax-b-2-g01_for_bytes_writeview_add.rig f
 test/reject/probes/review-syntax-b-2-g02_for_vec_writeview_push.rig f
+test/reject/probes/review-syntax-b-2-g03_for_bytes_box_writeview.rig f
 test/reject/probes/review-syntax-b-2-m02_match_bang_bound_written.rig main
 test/reject/probes/review-syntax-b-2-m03_match_bang_readview.rig main
 test/reject/probes/review-syntax-b-2-m04_match_bang_vec_payload.rig main
@@ -3266,6 +3275,8 @@ test/reject/ownership/defer_ends_view_at_propagate.rig f
 test/reject/ownership/defer_fallthrough_stores.rig main
 test/reject/ownership/defer_in_loop_keeps_a_view.rig advanced
 test/reject/ownership/defer_in_loop_keeps_a_view.rig cond
+test/reject/ownership/defer_in_loop_keeps_a_view.rig held
+test/reject/ownership/defer_in_loop_keeps_a_view.rig viewed
 test/reject/ownership/defer_moves_and_assigns_again.rig main
 test/reject/ownership/defer_moves_outer.rig main
 test/reject/ownership/defer_reads_moved.rig main
@@ -3355,6 +3366,11 @@ test/reject/ownership/field_through_whole_self_method.rig main
 test/reject/ownership/field_view_escapes_by_method_result.rig main
 test/reject/ownership/field_write_param_whole_assign.rig reset
 test/reject/ownership/for_consuming_iteration_moves.rig main
+test/reject/ownership/for_held_iterator_keeps_a_view.rig labeled
+test/reject/ownership/for_held_iterator_keeps_a_view.rig made
+test/reject/ownership/for_held_iterator_keeps_a_view.rig taken
+test/reject/ownership/for_held_iterator_keeps_a_view.rig viewed
+test/reject/ownership/for_iterator_view_keeps_its_place.rig main
 test/reject/ownership/for_loop_move.rig main
 test/reject/ownership/for_move_element_keeps_view.rig main
 test/reject/ownership/for_over_a_call's_view:_no_drop_of_the_owner.rig main
@@ -3364,6 +3380,7 @@ test/reject/ownership/for_over_a_call_keeps_its_origin_viewed_past_the_element's
 test/reject/ownership/for_over_a_from-path_view_keeps_that_field_viewed.rig main
 test/reject/ownership/for_temporary_source_views.rig main
 test/reject/ownership/for_through_a_shared_handle_holds_it.rig main
+test/reject/ownership/for_viewed_iterator_write.rig main
 test/reject/ownership/for_write_iteration_conflicts_ownership.rig main
 test/reject/ownership/generic_as_keeps_the_optional_viewed.rig clear
 test/reject/ownership/generic_payload_view_moved.rig dropped
@@ -3489,6 +3506,7 @@ test/reject/ownership/match_write_payload_viewed.rig write_slice_payload
 test/reject/ownership/match_write_payload_viewed.rig write_view_payload
 test/reject/ownership/match_write_payload_viewed_forms.rig capture
 test/reject/ownership/match_write_payload_viewed_forms.rig if_as
+test/reject/ownership/match_write_payload_viewed_forms.rig loop_over
 test/reject/ownership/match_write_payload_viewed_forms.rig method
 test/reject/ownership/match_write_payload_viewed_forms.rig optional
 test/reject/ownership/match_write_payload_viewed_forms.rig pushed
@@ -3835,6 +3853,8 @@ test/reject/ownership/write_slice_aliasing.rig reader
 test/reject/ownership/write_slice_aliasing.rig reslice
 test/reject/ownership/write_slice_aliasing.rig root
 test/reject/ownership/write_slice_aliasing.rig two
+test/reject/ownership/write_slice_as_read.rig main
+test/reject/ownership/write_slice_as_read.rig view
 test/reject/ownership/write_slice_escape_ownership.rig copy
 test/reject/ownership/write_slice_escape_ownership.rig local
 test/reject/ownership/write_through_moved_view.rig g
@@ -3871,6 +3891,8 @@ test/reject/types/names_alternatives_bind_take_the_views_one_pattern_takes.rig m
 test/reject/types/names_alternatives_bind_take_the_views_one_pattern_takes.rig twice
 test/reject/types/names_alternatives_bind_take_the_views_one_pattern_takes.rig taken
 test/reject/types/names_alternatives_bind_take_the_views_one_pattern_takes.rig written
+test/reject/types/slice_pattern_rest_is_a_view_of_the_subject.rig main
+test/reject/types/what_reverse_walks_is_not_changed_in_the_loop.rig main
 test/reject/types/apis_bounded_copy.rig twice
 test/reject/types/apis_pub_states_its_bounds_cell.rig boxed
 test/reject/types/apis_pub_states_its_bounds_adds_to_its_bounds.rig total
@@ -4037,6 +4059,10 @@ text.for_literal.nullish run
 text.for_literal.optional run
 text.for_literal.place run
 text.for_literal.ternary run
+text.for_source.call run
+text.for_source.clone run
+text.for_source.ctor run
+text.for_source.move run
 text.match_part.catch run
 text.match_part.destructure run
 text.match_part.destructure_branch run
@@ -4585,8 +4611,11 @@ clos.view.wholder.plain.use main
 clos.view.wholder.view.conflict main
 clos.view.wholder.view.use main
 dloop.list.defer main
+dloop.made.defer main
+dloop.moved.defer main
 dloop.place.defer main
 dloop.slice.defer main
+dloop.viewed.defer main
 dloop.while_as.defer main
 dloop.while_cond.defer main
 test/reject/probes/R11a-n1-lib.rig maker
@@ -4823,6 +4852,8 @@ test/reject/ownership/error_argument_copied.rig main
 test/reject/ownership/error_binding_copied.rig main
 test/reject/ownership/error_binding_moved.rig main
 test/reject/ownership/weak_upgrade_taken.rig main
+test/reject/ownership/what_a_chain_over_a_slice_gives_views_what_the_slice_views.rig main
+test/reject/ownership/what_a_loop's_header_views_is_not_changed_in_the_loop.rig main
 rootidx.array.recv.root main
 rootidx.array.wrecv.root main
 rootidx.box.recv.root main
@@ -5020,6 +5051,9 @@ test/reject/ownership/write_view_passed_through_a_binding_stays_in_use.rig walke
 test/reject/ownership/a_view_through_an_owned_field_of_self_views_self.rig Checker.look
 test/reject/ownership/a_view_through_a_held_read_view_views_what_it_views.rig main
 test/reject/ownership/a_read_through_a_read-view_field_of_self_while_self_is_under_a_write_view.rig Checker.look
+test/reject/ownership/a_slice_a_`match`_matches_is_held_through_its_arms.rig main
+test/reject/ownership/a_slice_a_`match`_matches_is_not_returned_with_its_owner.rig f
+test/reject/ownership/a_slice_compared_is_held_until_both_sides_are_read.rig main
 test/reject/ownership/a_call_through_a_sub_value_may_store_a_view_of_its_write_argument.rig Checker.run
 test/reject/ownership/partial_branches_and_exits_reject.rig branch_use
 test/reject/ownership/partial_branches_and_exits_reject.rig loop_twice
@@ -5078,6 +5112,9 @@ test/reject/ownership/generic_value_of_an_enum_payload.rig main
 test/reject/ownership/generic_value_of_optionals_of_a_view.rig main
 test/reject/ownership/a_view_handed_to_a_call_that_writes_what_it_views.rig main
 test/reject/ownership/a_chain_in_a_block_keeps_its_scope's_end_in_the_source.rig main
+test/reject/ownership/a_change_after_a_view_kept_of_a_bare_held_write_view.rig f
+test/reject/ownership/a_held_write_view_read_and_written_in_one_call_conflicts_as_`?p`_does.rig f
+test/reject/ownership/a_loop_over_a_view_of_a_value_made_in_its_header_names_the_value_first.rig main
 test/reject/ownership/collected_views_do_not_outlive_their_source's_block.rig main
 test/reject/ownership/collected_String_views_do_not_outlive_their_source's_block.rig main
 test/reject/ownership/a_padded_closure_in_a_block_keeps_its_scope's_end_in_the_source.rig main
@@ -5134,6 +5171,7 @@ test/reject/concurrency/sets_in_a_closure_keep_their_views.rig main
 test/reject/concurrency/sets_through_a_generic_keep_their_views.rig main
 test/reject/concurrency/sets_stored_by_a_generic_keep_their_views.rig main
 test/reject/templates/template_view_outlives_its_statement.rig main
+test/reject/types/a_byte_viewed_holds_its_String.rig main
 test/reject/templates/template_view_kept_by_a_task.rig main
 test/reject/templates/template_view_in_a_header_binding.rig main
 test/reject/templates/template_slot_read_and_given_a_write_view_later.rig main
@@ -5248,4 +5286,5 @@ test/reject/std/hash_ensure_by_view_keys_stay_viewed.rig main
 test/reject/std/hash_ensure_keeps_a_view.rig main
 test/reject/std/hash_ensure_with_no_map.rig main
 test/reject/std/hash_get_keeps_a_view.rig main
+test/reject/std/hash_items_then_put.rig main
 test/reject/std/hash_retain_no_map.rig main

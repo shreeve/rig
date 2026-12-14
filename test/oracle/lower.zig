@@ -4268,9 +4268,9 @@ const Lowerer = struct {
     }
 
     /// The place `e` names, where its value is plain data; null for any
-    /// other expression.
+    /// other expression. A slice of a `Static` is a `Static` of its own.
     fn plainPlace(self: *Lowerer, e: Sexp) Error!?Place {
-        if (!self.isPlaceSyntax(e)) return null;
+        if (!self.isPlaceSyntax(e) or isSlice(e)) return null;
         if ((try self.kinds.of(try self.typeOf(e))).kind != .plain) return null;
         return self.place(e);
     }
