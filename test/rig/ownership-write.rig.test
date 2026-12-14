@@ -2853,14 +2853,14 @@ test "write view passed through a binding is returned", '''
     .full(s) => print(s.value)
     .empty => pass
 
-fail "write view passed through a binding stays in use", "24:7: cannot assign to `@slots[j]` while a write view of `@slots` is still in use", "31:7: cannot reassign `s` while a write view of `s.items` is still in use", "37:14: `other` returns a view of `@p`, but its signature says it views only `@o`", "42:13: cannot reassign `s` while a write view of `s.items` is still in use", "50:15: cannot change `s.items` while a write view of `s` is still in use", "56:15: cannot change `s.items` while a write view of `s` is still in use", "61:13: cannot reassign `s` while a write view of `s.items` is still in use", "69:15: cannot reassign `s` while a write view of `s.items` is still in use", "79:12: a write view of `s.items` is made here", "84:11: cannot reassign `s` while a write view of `s.items` is still in use", "90:13: cannot reassign `s` while a write view of `s.items` is still in use", "98:8: cannot return a view of `x`, which belongs to this function", "103:9: cannot return a view of `xs`, which belongs to this function", errors: 12
+fail "write view passed through a binding stays in use", "24:7: cannot assign to `@slots[j]` while a write view of `@slots` is still in use", "31:7: cannot reassign `s` while a write view of `s.items` is still in use", "37:14: `other` returns a view of `@p`, but its signature says it views only `@o`", "42:13: cannot reassign `s` while a write view of `s.items` is still in use", "50:15: cannot change `s.items` while a write view of `s` is still in use", "56:15: cannot change `s.items` while a write view of `s` is still in use", "61:13: cannot reassign `s` while a write view of `s.items` is still in use", "69:15: cannot reassign `s` while a write view of `s.items` is still in use", "`s` is dropped here, at the end of its scope, while a write view of `s.items` is still in use", "79:12: a write view of `s.items` is made here", "84:11: cannot reassign `s` while a write view of `s.items` is still in use", "90:13: cannot reassign `s` while a write view of `s.items` is still in use", "98:8: cannot return a view of `x`, which belongs to this function", "103:9: cannot return a view of `xs`, which belongs to this function", errors: 13
   # What a returned view sees stays in use while it lives, and the binding
   # it was viewed through is not used while it lives, by a defer, a
   # closure a defer calls, or a task, at a `return`, a block's value, or
   # a `break`. A view made through a binding of a local (`s = !x`, a
-  # `for` over `lv = !xs`) is the local's, and a `from @o` method returns
-  # no view of `@p`. A view made in one pass of a loop outlives that pass's
-  # binding, as it views what the binding views (`earlier`).
+  # `for` over `lv = !xs`) is the local's, a `from @o` method returns no
+  # view of `@p`, and a view made in one pass of a loop does not outlive
+  # that pass's binding.
   obj Slot
     key: Int
     items: List[Int]

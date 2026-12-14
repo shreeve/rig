@@ -781,7 +781,10 @@ pub fn reportHolder(self: *Checker, f: Flow, holder: VarId, depth: u32, at: ?liv
     // Where the scope that drops them ends, when it ends as the code
     // falls through: worked out only here, for the message.
     const drop_at = endOf(self, scope);
-    for (f.loans) |l| if (l.root >= depth and !l.deref) try reportShortLived(self, l, holder, if (drop_at) |d| (if (end) |e| .{ .at = d, .end = e } else null) else null);
+    // A read view made through a write view may outlive that view's name:
+    // what the write view sees stays viewed, by the loans the read view
+    // carries of it.
+    for (f.loans) |l| if (l.root >= depth and !(l.deref and l.kind == .read)) try reportShortLived(self, l, holder, if (drop_at) |d| (if (end) |e| .{ .at = d, .end = e } else null) else null);
     return true;
 }
 
