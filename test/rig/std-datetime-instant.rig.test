@@ -139,6 +139,25 @@ test "round before 1970", '''
   print(datetime.Timestamp.from_unix_s(-1800).round(hours: 1)!, datetime.Timestamp.from_unix_s(-1860).floor(hours: 1)!)
   print(datetime.Timestamp.from_unix_s(-43_200).round(hours: 24)!, datetime.Timestamp.from_unix_s(-3600).floor(hours: 24)!)
 
+test "an increment a name gives is checked as the program runs", '''
+  datetime.Error.invalid 1
+  datetime.Error.invalid 1
+  1970-01-01T00:00:00Z
+  1970-01-01T00:00:00Z
+'''
+  # A call checked more than once, beside one that is rewritten (`trim`),
+  # in a generic call's argument, or in a fallback, takes a name's
+  # increment as one checked once does.
+  fun same[T](v: T) -> T
+    v
+
+  k = 7
+  ts = datetime.Timestamp.from_unix_s(0)
+  ts.round(minutes: k) catch |e| print(e, "a".len)
+  ts.round(minutes: k) catch |e| print(e, "a".trim().len)
+  print(same(ts.round(minutes: k) catch ts))
+  print(ts.floor(minutes: k) catch (ts.round(minutes: k) catch ts))
+
 test "round and floor fail", '''
   datetime.Error.range
   datetime.Error.range
