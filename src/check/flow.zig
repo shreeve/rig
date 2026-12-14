@@ -600,6 +600,8 @@ fn reversedBound(self: *Checker, range: Sexp) Error!bool {
     const bound = ir.Member.object(callee);
     const ty = CompatCheck.readValue(self.ctx, try synthQuiet(self, bound));
     if (self.isPoison(ty) or !sema.isInteger(self.ctx, ty)) return false;
+    // The bound's type has a `reverse` of its own (`add Int: Rev`).
+    if (!self.isPoison(try synthQuiet(self, to))) return false;
     const start = self.ctx.span(range).start;
     const end = self.ctx.span(bound).end;
     const row = comptime fixits.byId("chain.reverse_range");
@@ -1110,7 +1112,7 @@ fn countedLoop(self: *Checker, node: Sexp) Error!Checker.IterFor {
     }
     const id = node.list.id;
     for (self.chains.items) |c| if (c.node == id) return .counted;
-    try self.chains.append(self.ctx.allocator, .{ .node = id, .source = .iterator, .scope = self.scope, .entries = self.ctx.parser.?.marked(.entries_loop, node) });
+    try self.chains.append(self.ctx.allocator, .{ .node = id, .source = .iterator, .stages = 0, .scope = self.scope, .entries = self.ctx.parser.?.marked(.entries_loop, node) });
     return .counted;
 }
 
@@ -1321,25 +1323,20 @@ pub fn sharedLoopElement(self: *Checker, source: Sexp, inner_source: Sexp, walke
 
 /// A `for` over text, rejected (0.7 item 17): its bytes are no text's
 /// parts, and a reader may expect its chars. The suggestion names
-/// both walks and the bytes' (`utf8.loop`); over a `?String` or a
-/// `Static` (`indexed`, which `s[i]` reads), it is exact, the index
-/// loop the walk was (`byteLoop`). (The standard library
-/// walks bytes where it means bytes, as its Zig does, and so may code
-/// inside `raw`, the checker's boundary.)
-fn textLoop(self: *Checker, inner_source: Sexp, indexed: bool) Error!TypeId {
+/// both walks and the bytes' (`utf8.loop`), which is exact, the index
+/// loop the walk was (`byteLoop`), over text that has a name. (The
+/// standard library walks bytes where it means bytes, as its Zig does,
+/// and so may code inside `raw`, the checker's boundary.)
+fn textLoop(self: *Checker, inner_source: Sexp) Error!TypeId {
     const row = comptime fixits.byId("utf8.loop");
     const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(inner_source));
     const says = try fixits.says(self.ctx.arena.allocator(), row, .{ .self = shown });
-    if (if (indexed) try byteLoop(self, shown) else null) |fix| {
+    if (try byteLoop(self, shown)) |fix| {
         if (std.mem.eql(u8, fix.byte, "_"))
             try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: count its bytes, `for {s} in 0..{s}.len`", .{ fix.index, shown })
         else
             try self.ctx.errAtEdits(inner_source, row, fix.edits, "a `for` walks no text: walk its bytes by index, `for {s} in 0..{s}.len` with `{s} = {s}[{s}]`, or its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`", .{ fix.index, shown, fix.byte, shown, fix.index, shown, shown });
-    } else if (indexed)
-        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says})
-    else
-        // A String is not indexed: its `?String` view is.
-        try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text; walk its chars, `for c in {s}.chars()`, or its runes, `for r in {s}.runes()`; for its bytes, index its view, `v = ?{s}`, then `for i in 0..v.len` with `b = v[i]`", .{ shown, shown, shown });
+    } else try self.ctx.errAtEdits(inner_source, row, &.{}, "a `for` walks no text{s}", .{says});
     return self.t().invalid_id;
 }
 
@@ -1502,14 +1499,14 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
             }
             return switch (self.ctx.types.get(peeled)) {
                 .slice => |sl| try loopElement(self, .read, sl.elem),
-                else => if (self.ctx.is_std or self.raw_depth > 0) try ViewCheck.byteType(self) else try textLoop(self, inner_source, true),
+                else => if (self.ctx.is_std or self.raw_depth > 0) try ViewCheck.byteType(self) else try textLoop(self, inner_source),
             };
         },
         else => {},
     }
     // `for b in ?t` would walk the bytes of the `?String` `?t` makes.
     if (mode == .read and CompatCheck.stringOrBoxed(self.ctx, peeled) == self.t().string_id) {
-        if (!self.ctx.is_std and self.raw_depth == 0) return textLoop(self, inner_source, false);
+        if (!self.ctx.is_std and self.raw_depth == 0) return textLoop(self, inner_source);
         if (!StmtCheck.placeOf(self, source).named()) try ViewCheck.viewTemp(self, source);
         return ViewCheck.byteType(self);
     }

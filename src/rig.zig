@@ -3485,8 +3485,8 @@ pub const BuiltinOwner = enum {
 /// the object without its module.
 /// A call of a method the prelude declares on a built-in type
 /// (`Parser.preludeCalls`): `read_self` when it reads its self, `?@`,
-/// through a write view (`s: !String`), which the call it becomes takes
-/// as `?s`, as a method of an object reads one.
+/// through a write view no place holds (a call's `!String`), which the
+/// call it becomes takes as `?f()`, as a method of an object reads one.
 /// A call std writes through a function of the type (`Checker.makerCall`):
 /// a type call, `Map[K, V](capacity: n)`, is `Map[K, V].new(capacity: n)`,
 /// and `BigInt(n)` is `BigInt.from_int(n)`; a conversion, `Float(a)` of a
@@ -3760,7 +3760,7 @@ pub const ChainSource = enum { iterator, elements, range };
 /// `scope`: the scope it stands in, where its loop's names are declared.
 /// `entries`: a `for k, v` over a Map's entries, whose two names are each
 /// entry's key and value rather than a count and the item.
-pub const Chain = struct { node: parser.NodeId, source: ChainSource, copies: bool = true, zip: ChainSource = .elements, zip_copies: bool = true, scope: u32 = 0, entries: bool = false };
+pub const Chain = struct { node: parser.NodeId, source: ChainSource, stages: usize, copies: bool = true, zip: ChainSource = .elements, zip_copies: bool = true, scope: u32 = 0, entries: bool = false };
 
 /// A group typecheck found (`Parser.flattenGroups`), `..net: Net` in a
 /// function's parameters, whose fields become the function's name-only
@@ -7784,7 +7784,7 @@ pub const Parser = struct {
             cur = ir.Member.object(callee);
         }
         var steps: std.ArrayList(ChainStep) = .empty;
-        while (cur.isKind(.call) and ir.Call.callee(cur).isKind(.member) and isChainStage(leafText(self.base.source, ir.Member.name(ir.Call.callee(cur)).src))) {
+        while (steps.items.len < c.stages) {
             const callee = ir.Call.callee(cur);
             try steps.append(a, .{ .name = leafText(self.base.source, ir.Member.name(callee).src), .args = ir.Call.args(cur), .at = ir.Member.name(callee).src.pos });
             cur = ir.Member.object(callee);

@@ -3660,8 +3660,12 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var first = method;
     var innermost = callee;
     while (root.isKind(.call) and ir.Call.callee(root).isKind(.member) and rig.isChainStage(self.text(ir.Member.name(ir.Call.callee(root))))) {
+        const stage = self.text(ir.Member.name(ir.Call.callee(root)));
+        // An iterator with a `reverse` of its own gives the chain's
+        // source by it.
+        if (std.mem.eql(u8, stage, "reverse") and try ownReverse(self, ir.Member.object(ir.Call.callee(root)))) break;
         stages += 1;
-        first = self.text(ir.Member.name(ir.Call.callee(root)));
+        first = stage;
         innermost = ir.Call.callee(root);
         root = ir.Member.object(innermost);
     }
@@ -3711,7 +3715,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
         try self.errAt(call, "a chain is not a value: end it with a consumer (`.count()`, `.collect()`), or make it a `for` loop's source", .{});
         return self.t().invalid_id;
     }
-    if (!try chainShape(self, callee, method, args)) return self.t().invalid_id;
+    if (!try chainShape(self, callee, method, args, root)) return self.t().invalid_id;
     // Each stage binds hidden names of its own (`Parser.stageName`).
     const count = if (consumer) stages else stages + 1;
     if (count > rig.max_chain_stages) {
@@ -3775,7 +3779,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     }
     var views = false;
     if (!try chainTypes(self, call, root, kind, zip, &views)) return self.t().invalid_id;
-    if (views and !for_source) {
+    if (views and !for_source and !std.mem.eql(u8, method, "reduce")) {
         const second: Sexp = if (zips > 0) zipSource(self, call) else .nil;
         try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = root, .ty = found.ty, .others = .{ second, .nil } });
     } else if (!for_source and std.mem.eql(u8, method, "reduce")) {
@@ -3783,7 +3787,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
         // or what its start views.
         const start = args[0];
         const ty = try FlowCheck.synthQuiet(self, start);
-        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = if (madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call) else .nil, start } });
+        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = if (views or madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call) else .nil, start } });
     }
     const node = if (for_source) self.expect.chain_for else call;
     const id = node.list.id;
@@ -3798,8 +3802,19 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
         return self.t().invalid_id;
     }
     for (self.chains.items) |c| if (c.node == id) return self.t().unknown_id;
-    try self.chains.append(self.ctx.allocator, .{ .node = id, .source = kind, .copies = found.copies, .zip = zip, .zip_copies = zip_copies, .scope = self.scope });
+    try self.chains.append(self.ctx.allocator, .{ .node = id, .source = kind, .stages = count, .copies = found.copies, .zip = zip, .zip_copies = zip_copies, .scope = self.scope });
     return self.t().unknown_id;
+}
+
+/// Whether `e.reverse()` is a method `e`'s own type gives, not the
+/// chain's stage: an iterator's. (A List's writes it in place, and is
+/// called with `!`.)
+fn ownReverse(self: *Checker, e: Sexp) Error!bool {
+    const ty = try FlowCheck.synthQuiet(self, e);
+    if (self.isPoison(ty)) return false;
+    const peeled = sema.unwrapViews(self.ctx, ty);
+    if (sema.listElem(self.ctx, peeled) != null) return false;
+    return (try sema.methodOfType(self.ctx, peeled, "reverse")) != null;
 }
 
 /// Whether a chain's `root` is a Map or a Set, which has no method
@@ -3890,7 +3905,7 @@ fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
 /// leaves as it is. Reported when not.
 fn reverseStage(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource, for_source: bool) Error!bool {
     var at = call;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) {
+    while (!CompatCheck.sameSite(at, root) and at.isKind(.call) and ir.Call.callee(at).isKind(.member)) {
         const callee = ir.Call.callee(at);
         const object = ir.Member.object(callee);
         const name = ir.Member.name(callee);
@@ -3905,11 +3920,16 @@ fn reverseStage(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource, f
             const each = std.mem.startsWith(u8, before, shown) and passesEach(self, object, root);
             if (each) {
                 try self.errAt(name, "`reverse` is a chain's first stage: write `{s}.reverse(){s}`", .{ shown, before[shown.len..] });
+            } else if (for_source) {
+                try self.errAt(name, "`reverse` is a chain's first stage; to walk what the stages before it give backward, collect them first: `xs = {s}.collect()`, then `xs.reverse()` in the `for`", .{before});
             } else try self.errAt(name, "`reverse` is a chain's first stage; to walk what the stages before it give backward, collect them first: `{s}.collect().reverse()`", .{before});
             return false;
         }
         if (kind == .iterator) {
-            try self.errAt(name, "`{s}` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `{s}.collect().reverse()`", .{ shown, shown });
+            if (for_source)
+                try self.errAt(name, "`{s}` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `xs = {s}.collect()`, then `xs.reverse()` in the `for`", .{ shown, shown })
+            else
+                try self.errAt(name, "`{s}` is walked one way, and `reverse` walks a List, an array, a slice, or a range from its end: collect it first, `{s}.collect().reverse()`", .{ shown, shown });
             return false;
         }
         if (root.isKind(.write)) {
@@ -4011,10 +4031,10 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
 
 /// Each stage and the consumer of a chain take the arguments they
 /// name, reported where they do not.
-pub fn chainShape(self: *Checker, callee: Sexp, method: []const u8, args: []const Sexp) Error!bool {
+pub fn chainShape(self: *Checker, callee: Sexp, method: []const u8, args: []const Sexp, root: Sexp) Error!bool {
     var ok = try chainArgs(self, callee, method, args);
     var obj = ir.Member.object(callee);
-    while (obj.isKind(.call) and ir.Call.callee(obj).isKind(.member)) {
+    while (!CompatCheck.sameSite(obj, root) and obj.isKind(.call) and ir.Call.callee(obj).isKind(.member)) {
         const c = ir.Call.callee(obj);
         const name = self.text(ir.Member.name(c));
         if (!rig.isChainStage(name)) break;
@@ -4074,7 +4094,8 @@ pub fn failsIn(e: Sexp) ?Sexp {
 /// one is reported. An item whose type is not known (a function whose
 /// own errors its loop reports) is checked no further. `views`: the
 /// consumer gives items that may hold views (`collect`, `find`, `min`,
-/// `max`, `min_by`, `max_by`), which keep the source viewed.
+/// `max`, `min_by`, `max_by`), which keep the source viewed, or hands
+/// them to the function whose last value it gives (`reduce`).
 pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource, zip: rig.ChainSource, views: *bool) Error!bool {
     const a = self.ctx.arena.allocator();
     var calls: std.ArrayList(Sexp) = .empty;
@@ -4082,7 +4103,7 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
     while (true) {
         try calls.append(a, at);
         const obj = ir.Member.object(ir.Call.callee(at));
-        if (!(obj.isKind(.call) and ir.Call.callee(obj).isKind(.member) and rig.isChainStage(self.text(ir.Member.name(ir.Call.callee(obj)))))) break;
+        if (CompatCheck.sameSite(obj, root) or !(obj.isKind(.call) and ir.Call.callee(obj).isKind(.member) and rig.isChainStage(self.text(ir.Member.name(ir.Call.callee(obj)))))) break;
         at = obj;
     }
     std.mem.reverse(Sexp, calls.items);
@@ -4159,7 +4180,7 @@ pub fn chainTypes(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource,
         }
     }
     const last = self.text(ir.Member.name(ir.Call.callee(call)));
-    const gives_items = for ([_][]const u8{ "collect", "find", "min", "max", "min_by", "max_by" }) |c| {
+    const gives_items = for ([_][]const u8{ "collect", "find", "min", "max", "min_by", "max_by", "reduce" }) |c| {
         if (std.mem.eql(u8, last, c)) break true;
     } else false;
     if (gives_items) if (item) |it| {

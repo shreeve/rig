@@ -538,10 +538,13 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
     }
     const id = call.list.id;
     for (self.prelude_calls.items) |c| if (c.node == id) return self.t().unknown_id;
-    // A write view is read as the value is: the call takes `?s`. A write
-    // slice is read as the slice it is, as it passes where a List
-    // method's `[]T` is taken; `?xs` would be a view of the place.
-    const read_self = mode == .read and switch (self.ctx.types.get(obj_ty)) {
+    // A write view a place holds is viewed to read where it stands, as
+    // any argument is; one a call gives is read as the value is: the
+    // call takes `?f()`. A write slice is read as the slice it is.
+    const read_self = mode == .read and !obj.isKind(.read) and switch (ViewCheck.hands(self, obj).kind) {
+        .place, .part_of_made => false,
+        else => true,
+    } and switch (self.ctx.types.get(obj_ty)) {
         .write_view => |inner| self.ctx.types.get(inner) != .slice,
         else => false,
     };
