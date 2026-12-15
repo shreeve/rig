@@ -4439,7 +4439,7 @@ pub fn bindArg(self: *Checker, inf: *Checker.Inference, pattern: TypeId, actual:
         },
         // A value where a `T?` goes is lifted; a value where a view
         // goes is matched as its view would be.
-        .optional => |p| try bindArg(self, inf, p, if (at == .optional) at.optional else actual, arg, depth + 1),
+        .optional => |p| try bindArg(self, inf, p, if (at == .optional) at.optional else if (sema.projection) try Projection.viewOfOptional(self, actual) else actual, arg, depth + 1),
         .read_view, .write_view => |p| {
             const held: u8 = @intFromBool(self.ctx.types.get(pattern) == .write_view);
             inf.exact += held;

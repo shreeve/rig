@@ -353,3 +353,25 @@ fail "a generic call given a projected place: the error offers a clone", "+r.nam
   sub main()
     rr = R(name: String("a"))
     print(f(?rr))
+
+test "an optional place where a generic optional view goes", "2 2"
+  obj O
+    paths: List[String]?
+
+  fun n[T](p: (?List[T])?) -> Int
+    if p as v
+      return v.len
+    0
+
+  fun f(o: ?O) -> Int
+    n(o.paths)
+
+  fun g(o: ?O) -> Int
+    n(?o.paths)
+
+  sub main()
+    xs = List[String]()
+    !xs.push(String("a"))
+    !xs.push(String("b"))
+    o = O(paths: <xs)
+    print(f(?o), g(?o))
