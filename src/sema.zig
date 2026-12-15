@@ -10743,8 +10743,17 @@ pub fn optionalRouted(ctx: *const SemContext, inner: TypeId, strict: bool) bool 
         // A read view of a word-sized object is the object (`wordBits`),
         // so its optional is the object's. So may a read view of a type
         // parameter be (`rig.ReadView`): its optional is `rig.Opt` of
-        // the view, which is a `?T` wherever the instance's is.
-        .read_view => |viewed| ctx.types.get(viewed) == .type_var or wordBits(ctx, viewed) != null,
+        // the view, which is a `?T` wherever the instance's is. A read
+        // view of an optional that goes through the helpers may be that
+        // optional (a copy of `W?`), so its optional is written as a type
+        // parameter's at that instance, `rig.Opt(rig.ReadView(rig.Opt(W)))`:
+        // `(?W?)?` and `(?V)?` at `V = W?` are then one Zig type, which
+        // under `strict` is `rig.Strict` of the inner `rig.Strict`.
+        .read_view => |viewed| switch (ctx.types.get(viewed)) {
+            .type_var => true,
+            .optional => |payload| optionalRouted(ctx, payload, strict),
+            else => wordBits(ctx, viewed) != null,
+        },
         .parameterized_nominal => |pn| if (pn.sym == ctx.builtins.box) objectHeld(ctx, inner) == null else isCompound(ctx, inner),
         else => isCompound(ctx, inner),
     };
