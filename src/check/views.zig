@@ -2497,6 +2497,16 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
 /// in the header views.
 const Unmarked = struct { at: Sexp, header: tc.HeaderName, own: bool };
 
+/// Whether header subject `e` is a view already: a read view, a slice,
+/// or a `?String` (Core sentence 4).
+pub fn viewedSubject(self: *const Checker, e: Sexp) bool {
+    const ty = self.ctx.typeOf(e) orelse return false;
+    return switch (self.ctx.types.get(ty)) {
+        .read_view, .slice, .string_view => true,
+        else => false,
+    };
+}
+
 /// Whether the source writes `?` right before `e`: a `for`'s own, which
 /// its mode holds.
 pub fn markedBefore(self: *const Checker, e: Sexp) bool {
@@ -2979,6 +2989,17 @@ fn unmarkedView(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error
     // A function views itself, and an error's value is bound first.
     if (made.callable() != null or made.has(.code) or sema.errorValueViewed(self.ctx, from, want)) return false;
     if (self.expect.view_arg != .nil and try mayYield(self, self.expect.view_arg, e)) return false;
+    // A type parameter's value a header binds over a view is a view of
+    // its place already, read where it stands: forwarded bare, viewed as
+    // `?x` views it.
+    if (e == .src and kind == .read and sema.copies(self.ctx, actual) == .depends) if (self.header_names.get(place.sym.?)) |h| if (h.views) {
+        (try self.ctx.symbolMut(place.sym.?)).flags.kept_bare = true;
+        var view = sema.viewAs(self.ctx, from, .read, expected) orelse return false;
+        view.implicit = true;
+        try self.ctx.record(.uses, e, .view);
+        try self.ctx.recordView(e, view);
+        return true;
+    };
     const shown = try plainText(self, e);
     const at = self.ctx.span(e).start;
     const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};

@@ -460,6 +460,7 @@ pub fn checkOptionalBinding(self: *Checker, node: Sexp) Error!void {
             .subject = expr,
             .form = if (loop) .@"for" else .as,
             .marked = loop and ViewCheck.markedBefore(self, expr),
+            .views = expr.isKind(.read) or ViewCheck.viewedSubject(self, expr),
             .last = name,
             .made = access != null,
         });
@@ -809,6 +810,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
                 // A slice is walked as `?xs[a..b]` is, whether its `?` is
                 // written or not, so the source says.
                 .marked = mode == .write or mode == .move or ViewCheck.markedBefore(self, source),
+                .views = mode != .write and mode != .move and (ViewCheck.markedBefore(self, source) or ViewCheck.viewedSubject(self, source)),
                 .made = self.expect.loop_access != null,
             });
             // An element of an array the loop takes is the body's own.

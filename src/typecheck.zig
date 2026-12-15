@@ -396,6 +396,10 @@ pub const HeaderName = struct {
     last: Sexp = .nil,
     /// A `for` whose source has a sigil: its names are views.
     marked: bool = false,
+    /// Its subject is a view: read with `?`, or one already. Its names
+    /// are views, forwarded bare (Core sentence 4), a type parameter's
+    /// value among them, which is no view type (`ViewCheck.unmarkedView`).
+    views: bool = false,
     /// The name is the subject whole (`v => ..`), not a part of it.
     whole: bool = false,
     /// The header makes the view the name holds, of a place in the
