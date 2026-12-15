@@ -509,7 +509,10 @@ fn headerViews(self: *Checker, name: Sexp, depth: u8) Error!bool {
     if (h.marked) return true;
     if (try isStart(self, h.subject, depth + 1)) return true;
     // A part the subject holds that is itself a read view is one,
-    // whatever holds it (Q2): `for v in vs` of a `List[?R]`.
+    // whatever holds it (Q2): `for v in vs` of a `List[?R]`. Held, not
+    // made: a call's result is a start only by its inputs (Q1), so
+    // `if s.find(f) as v` over an owner `s` read bare binds for use.
+    if (sema.handsOver(self.ctx, h.subject).kind != .place) return false;
     return partViews(self, h.subject);
 }
 

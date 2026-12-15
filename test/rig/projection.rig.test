@@ -1055,3 +1055,20 @@ fail "an error at a projected place names it as written, with no `?` the program
     r = ?rr
     m = <r.name
     print(m)
+
+fail "a header over a call's view result of an owner read bare binds for use: its parts take a `?`", "a view of `v.q.name` is kept here, so it is written `?v.q.name`"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    q: P
+    n: Int
+
+  sub main()
+    s = List[R]()
+    !s.push(R(q: P(name: String("a"), n: 1), n: 5))
+    k: ?String = "none"
+    if s.find(|q| q.n > 2) as v
+      k = v.q.name
+    print(k)
