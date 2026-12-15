@@ -60,6 +60,9 @@ const Context = union(enum) { skip, value, for_source, receiver: []const u8 };
 pub fn place(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
     const root = self.stmt_root orelse return null;
     if (e.list.id == 0 or self.isPoison(obj_ty)) return null;
+    // Whether it is reached through a read view first: most places are
+    // not, and are left before their own type is looked up.
+    if (!try throughTyped(self, e, obj_ty)) return null;
     const ty = (try placeType(self, e, obj_ty)) orelse return null;
     if (!try plainless(self, ty)) return null;
     return decide(self, root, e, obj_ty, ty);
@@ -70,11 +73,12 @@ pub fn place(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
 pub fn slicePlace(self: *Checker, slice: Sexp, obj_ty: TypeId) Error!?TypeId {
     const root = self.stmt_root orelse return null;
     if (slice.list.id == 0 or self.isPoison(obj_ty) or !CallCheck.sliceViewsObject(self, obj_ty)) return null;
+    if (!try through(self, slice)) return null;
     return decide(self, root, slice, obj_ty, obj_ty);
 }
 
+/// What a place reached through a read view (`through`) is read as.
 fn decide(self: *Checker, root: *Sexp, e: Sexp, obj_ty: TypeId, ty: TypeId) Error!?TypeId {
-    if (!try through(self, e)) return null;
     // A part of a value a header's subject makes is walked in it
     // (`PatternCheck.madeBase`), as `?` would not have it: left as written.
     if (self.expect.held_base != .nil and CompatCheck.sameSite(sema.pathRoot(e), self.expect.held_base)) return null;
@@ -408,15 +412,29 @@ fn projectable(self: *Checker, e: Sexp, ty: TypeId) Error!bool {
 /// view: the first part of it on the way to its root that is a view is
 /// an existing read view (`isStart`).
 fn through(self: *Checker, e: Sexp) Error!bool {
-    var p = ir.get(e, .object);
+    const p = ir.get(e, .object);
+    const ty = self.ctx.typeOf(p) orelse return false;
+    return throughFrom(self, p, ty);
+}
+
+/// `through` of `e`, whose object is typed `obj_ty`.
+fn throughTyped(self: *Checker, e: Sexp, obj_ty: TypeId) Error!bool {
+    return throughFrom(self, ir.get(e, .object), obj_ty);
+}
+
+/// `through` from object `p` of type `ty` toward its root. A root that
+/// is no view (a name, a call) ends it before a Cell is looked for.
+fn throughFrom(self: *Checker, first: Sexp, first_ty: TypeId) Error!bool {
+    var p = first;
+    var ty = first_ty;
     var depth: u32 = 0;
     while (depth < 64) : (depth += 1) {
-        const ty = self.ctx.typeOf(p) orelse return false;
         if (self.isPoison(ty)) return false;
         if (isViewType(self, ty)) return isStart(self, p, 0);
-        if (isCellValue(self, ty)) return false;
         if (!p.isKind(.member) and !p.isKind(.index)) return false;
+        if (isCellValue(self, ty)) return false;
         p = ir.get(p, .object);
+        ty = self.ctx.typeOf(p) orelse return false;
     }
     return false;
 }
