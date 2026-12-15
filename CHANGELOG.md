@@ -21,6 +21,7 @@ the `rig` to check with).
 ### Fixed
 
 - **A name a header binds over a held write view is kept with a `?` in either place.** With `hw = !t`, `match hw` with `v => keep = ?v` said "a view of `v` does not outlive the `match` that reads `hw`", while `match ?hw` with `keep = v` was accepted. `hw` given bare is only read, so the `match` reads `t` where it stands: both keep the same view, with the same Zig, and a change of `t` or `hw` while `keep` lives is still an error.
+- **A name a header binds over a call that holds only views is a view, forwarded bare.** `for v in pass(?m).values()`, `for v in vw.values()` with `vw = ?m`, and `for v in pass(vw).values()` with `k = v` said "`v` is for use", though the first is the header fix the error for `for v in pass(m).values()` offers. What the call makes holds only the views it was given, so its names are views (Core sentence 4); a change of `m` while `k` lives is still an error.
 - **A type parameter's value a header binds over a view is forwarded bare.** `for x in xs` over `xs: ?List[T]` with `return x`, the same over `?xs`, `if o as v` over `o: ?(T?)` with `return v`, and `k = x` over `?xs` said "cannot return a view of `x`, which belongs to this function" or asked for `?x`. Their names are views of their places, as they are for a concrete type; over an owner (`for x in xs` of `xs: List[T]`) the `?` is still asked for.
 - **`?bs[..].len` checks.** A length read through a slice made with no `?` stopped a self-checking build with "an implicit view the ownership checker never walked".
 
