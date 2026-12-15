@@ -591,6 +591,44 @@ expect_eq "$(sed -n 2p seven/old.rig)" "  for i, x in [1]" "a 0.6 file beside it
 grep -q ' new.rig$' seven/migrate-0.7.ledger && fail "the held file was entered in the ledger"
 grep -q ' old.rig$' seven/migrate-0.7.ledger || fail "the swapped file was not entered"
 
+# rig warns of a loop it reads in 0.6's order (`loop.index_name`, under
+# "warnings"): a 0.7 loop whose body checks either way is held by that.
+mkdir -p seven2
+( cd seven2 && git init -q . )
+printf 'sub main()\n  for i, x in [10, 20]\n    print(i, x)\n' >seven2/z.rig
+cp seven2/z.rig seven2/z.before
+out=$(mig --apply seven2 2>/dev/null)
+expect_eq "$(cat seven2/z.rig)" "$(cat seven2/z.before)" "a 0.7 loop that checks either way is not swapped back"
+expect_has "$out" "READS-0.7 seven2/z.rig:2:" "its warning holds it"
+
+# A 0.6 file whose misread loop hides later errors: the swap unmasks two
+# use-after-move errors elsewhere, which are no sign of 0.7.
+mkdir -p masked
+( cd masked && git init -q . )
+cat >masked/a.rig <<'RIG'
+sub main()
+  names = ["ab", "cde"]
+  for name, i in names
+    print(name.len, i)
+  s = "x"
+  t = <s
+  print(s)
+  u = "y"
+  v = <u
+  print(u)
+RIG
+mig --apply masked >/dev/null 2>&1
+expect_eq "$(sed -n 3p masked/a.rig)" "  for i, name in names" "errors the swap unmasks elsewhere do not hold a 0.6 file"
+
+# A run stopped while the swapped files are checked leaves them as they were.
+mkdir -p stopped
+( cd stopped && git init -q . )
+printf 'sub main()\n  for x, i in [10, 20]\n    print(i, x)\n' >stopped/a.rig
+printf '#!/bin/bash\nkill -INT $PPID\nsleep 5\n' >stop-rig
+chmod +x stop-rig
+mig --apply --rig "$PWD/stop-rig" stopped >/dev/null 2>&1
+expect_eq "$(sed -n 2p stopped/a.rig)" "  for x, i in [10, 20]" "a stop during the check restores the file"
+
 # ---- the loops of 0.6 as 0.7 reads them: the swap, then the fix loop.
 # A `zip`'s two names keep their order; a last `.enumerate()` is dropped,
 # so `for x, i in xs.enumerate()` counts as it did; a Map's or a Set's
