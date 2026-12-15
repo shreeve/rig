@@ -59,11 +59,12 @@ last run's shards covered, so a fix that ends a finding removes its
 line, and a known.txt without that line is the fix's failing test.
 
 The sample (`--set sample`, the core's `views.N` jobs) is every trap,
-then families of the generated programs in a fixed shuffled order, each
-taken while it shows a pair of header, source, part, keep, or next step
-not yet seen, up to SAMPLE programs; the traps and the first RUN_FAMILIES
-of those families are also built and run. The full set (`--set full`,
-`views-full.N` in `all`) is every program, every step.
+then the fewest families that show every feature of a family (header,
+depth, source, part, keep, next step, and a loop's parts), then those
+that show the most new pairs of features, up to SAMPLE programs, a
+`part.*` family always with its `parm.*` twin; the traps and the
+families that show every feature are also built and run. The full set
+(`--set full`, `views-full.N` in `all`) is every program, every step.
 
 Programs are generated once per change to the generators and
 filter.txt, into RIG_VIEWS_DIR (default .zig-cache/rig-tests/views),
@@ -76,6 +77,7 @@ import fcntl
 import fnmatch
 import gzip
 import hashlib
+import heapq
 import itertools
 import json
 import os
@@ -102,10 +104,8 @@ GENERATORS = ["gen.py", "twins.py", "loops.py", "traps.py", "filter.txt"]
 # list of other values, and want OK.
 CHANGED = ("loop:*:point:*",)
 
-# The sample: about this many programs checked, the traps and the
-# first RUN_FAMILIES families of it built and run.
-SAMPLE = 1000
-RUN_FAMILIES = 40
+# The sample: about this many programs besides the traps checked (pick).
+SAMPLE = 800
 PACK = 200            # programs a `rig batch build`
 CHECK_SECONDS = 120   # each `rig check` and `rig emit`
 RUN_SECONDS = 60      # each program's run
@@ -183,45 +183,72 @@ def shard_key(r):
     return r["fam"].replace("parm.", "part.", 1)
 
 
-def pairs_of(fam):
-    """The pairs of a family's features, for the sample's cover: its
-    headers, depth, source, part, keep, and next step."""
+def features(fam):
+    """A family's features, for the sample's cover: its headers, depth,
+    source, part, keep, and next step (a loop's: each of its parts)."""
     head, _, rest = fam.partition(":")
     if fam.startswith("loop:"):
-        feats = [("loop", i, v) for i, v in enumerate(rest.split(":"))]
-    else:
-        lv = head.split("/")
-        a = rest.split(":")
-        feats = [("h", lv[-1]), ("o", lv[0]), ("d", len(lv))] + [(k, v) for k, v in zip("spkn", a)]
-    return itertools.combinations(feats, 2)
+        return [("loop", i, v) for i, v in enumerate(rest.split(":"))]
+    lv = head.split("/")
+    return [("h", lv[-1]), ("o", lv[0]), ("d", len(lv))] + [(k, v) for k, v in zip("spkn", rest.split(":"))]
+
+
+def twin(fam):
+    """A `part.*` family's `parm.*` twin, and the other way round."""
+    return {"part.": "parm.", "parm.": "part."}.get(fam[:5], "") + fam[5:] if fam[:5] in ("part.", "parm.") else None
+
+
+def cover(fams, size, gain, seen, took, n, budget):
+    """Take families while n < budget, each time the one with the most
+    of `gain` not yet seen for each of its programs (ties: the order of
+    fams), and with each its twin. A lazy greedy: a family's gain only
+    falls as more is seen."""
+    heap = [(-len(gain[f]) / size[f], i, f) for i, f in enumerate(fams)]
+    heapq.heapify(heap)
+    taken = set(took)
+    while heap and n < budget:
+        _, i, f = heapq.heappop(heap)
+        g = gain[f] - seen
+        if f in taken or not g:
+            continue
+        if heap and -len(g) / size[f] > heap[0][0]:
+            heapq.heappush(heap, (-len(g) / size[f], i, f))
+            continue
+        for x in (f, twin(f)):
+            if x in size and x not in taken:
+                seen |= gain[x]
+                took.append(x)
+                taken.add(x)
+                n += size[x]
+    return n
 
 
 def pick(rows):
     """The sample's families, in order, and those of them to run: every
-    trap family, then families in a fixed shuffled order, each taken while
-    it shows a new pair (pairs_of), up to SAMPLE programs."""
-    fams = defaultdict(int)
+    trap family; then, in a fixed shuffled order, the fewest programs
+    that show every feature (features); then, while under SAMPLE
+    programs, those that show the most new pairs of features. A `part.*`
+    family comes with its `parm.*` twin, so class 9 can show. The traps
+    and the families that show every feature are built and run."""
+    size = defaultdict(int)
     for r in rows:
-        fams[r["fam"]] += 1
-    traps = [f for f in fams if f.startswith("trap:")]
-    rest = sorted(f for f in fams if not f.startswith("trap:"))
+        size[r["fam"]] += 1
+    traps = [f for f in size if f.startswith("trap:")]
+    rest = sorted(f for f in size if not f.startswith("trap:"))
     random.Random(7).shuffle(rest)
-    seen, took, n = set(), [], 0
-    for f in rest:
-        if n >= SAMPLE:
-            break
-        ps = set(pairs_of(f))
-        if ps - seen:
-            seen |= ps
-            took.append(f)
-            n += fams[f]
-    return traps + took, set(traps + took[:RUN_FAMILIES])
+    feats = {f: set(features(f)) for f in rest}
+    pairs = {f: set(itertools.combinations(features(f), 2)) for f in rest}
+    took = []
+    n = cover(rest, size, feats, set(), took, 0, float("inf"))
+    shown = len(took)
+    n = cover(rest, size, pairs, set().union(*(pairs[f] for f in took)), took, n, SAMPLE)
+    return traps + took, set(traps + took[:shown])
 
 
 def prepare():
     """The rows file (every program, a `KEY<TAB>JSON` line each) and the
     sample's, made once per change to the generators: (rows, sample)."""
-    key = sha256(*[read(os.path.join(HERE, f)) for f in GENERATORS], SAMPLE, RUN_FAMILIES, "views 1")[:16]
+    key = sha256(*[read(os.path.join(HERE, f)) for f in GENERATORS], SAMPLE, "views 2")[:16]
     rows_path = os.path.join(WORK, f"rows-{key}.txt")
     sample_path = os.path.join(WORK, f"sample-{key}.txt")
     os.makedirs(WORK, exist_ok=True)

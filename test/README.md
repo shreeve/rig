@@ -367,9 +367,12 @@ lists a safety finding, `0`, `1`, `1b`, `run`, or `out`: `--update` and
 changes with review.
 
 The core runs a sample, in shards (`views.1`, `views.2`): every trap,
-then families that show a new pair of header, source, part, keep, or
-next step: 1,528 programs, of which the traps and the first 40
-families, about 200, are built and run, for about 25 CPU seconds.
+then the fewest families that show every feature (each header, depth,
+source, part, keep, next step, and part of a loop: 290), then those
+that show the most new pairs of them, a `part.*` family always with its
+`parm.*` twin: 1,323 programs, of which the traps and the families that
+show every feature, 336 accepted, are built and run, for about 30 CPU
+seconds (burst, with the build store warm).
 `views-full`, in `all` and not in the core, runs every program in 256
 shards of about 50 CPU seconds each, 3.5 CPU hours in all, for burst
 (`tools/burst-core`, which prints the full set's report). A shard

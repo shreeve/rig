@@ -467,10 +467,12 @@ on a listed one it covered and no longer finds (`- CLASS ID`, to take
 out). It never lists a safety finding (`0`, `1`, `1b`, `run`, `out`):
 `--update` and `--apply` refuse one, which is fixed, or the generator
 or the spec changes with review. The core's
-`views.N` jobs run a sample: every trap, then families in a fixed order
-while each shows a new pair of header, source, part, keep, or next step,
-1,528 programs, of which the traps and the first 40 families are built
-and run, about 25 CPU seconds. `views-full.N`, in `all` and not in the core, runs every
+`views.N` jobs run a sample: every trap, then the fewest families that
+show every feature (each header, depth, source, part, keep, next step,
+and part of a loop), then those that show the most new pairs of them,
+each `part.*` family with its `parm.*` twin, 1,323 programs, of which
+the traps and the families that show every feature are built and run,
+about 30 CPU seconds. `views-full.N`, in `all` and not in the core, runs every
 program in 256 shards, about 3.5 CPU hours, for burst: `tools/burst-core` prints the full
 set's report before it deletes its folder. A shard whose compilers, Zig,
 RIG_ settings, and test/views files are as they were when it last
