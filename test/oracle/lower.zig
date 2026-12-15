@@ -513,6 +513,9 @@ const Lowerer = struct {
     /// The elements a `for` binds, each with the var that views what the
     /// loop walks, or null where the loop holds that itself.
     loop_elems: std.AutoHashMapUnmanaged(VarId, ?VarId) = .empty,
+    /// The elements a bare `for` binds over an owned place, which are for
+    /// use: keeping one is a copy, not a view forwarded (Core s4).
+    for_use: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// The locals a stack closure literal is bound to.
     closure_bindings: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// In a generic body: it copies a value whose type holds a type
@@ -2124,6 +2127,8 @@ const Lowerer = struct {
         // The loop's own scope holds what the header binds: the source.
         try self.pushRegion();
         var src_var: VarId = undefined;
+        // A bare `for` over an owned place: its names are for use (Core s4).
+        var for_use = false;
         {
             try self.pushRegion();
             const v: ?VarId = switch (mode) {
@@ -2165,6 +2170,7 @@ const Lowerer = struct {
                     if ((try self.kinds.of(p.ty)).kind.copies()) break :blk try self.placeValue(p, .read, null, source);
                     // A bare place is read where it stands (Core s1, planned).
                     if (!self.planned) return abstain("a `for` over a bare place (Core s1, planned)");
+                    for_use = (try self.kinds.of(p.ty)).kind == .owning;
                     break :blk try self.viewPlace(p, .read, source, p.ty);
                 } else try self.eval(source, .take, null),
                 else => return abstain("an unusual `for`"),
@@ -2196,6 +2202,7 @@ const Lowerer = struct {
             // An element of a source the loop moves is its own.
             const walks = self.f.vars.items[src_var].kind;
             if (mode != .move) try self.loop_elems.put(self.a, @intCast(self.f.vars.items.len - 1), if (walks == .read_view or walks == .write_view) src_var else null);
+            if (for_use) try self.for_use.put(self.a, @intCast(self.f.vars.items.len - 1), {});
         }
         const idx_leaf = ir.For.index(s);
         if (idx_leaf != .nil and !std.mem.eql(u8, leafText(idx_leaf, self.src), "_")) {
@@ -3115,8 +3122,9 @@ const Lowerer = struct {
                 // A name that sees a value through a read view, kept where
                 // a read view of it goes (`k = x` of a `?T` `k`, over
                 // `for x in ?xs`), forwards that view bare (Core §2,
-                // sentence 4): no copy is made.
-                if (how == .take and p.via == .read) if (want) |w| switch (self.ctx.types.get(w)) {
+                // sentence 4): no copy is made. One a bare `for` binds over
+                // an owned value is for use, and keeping it is a copy.
+                if (how == .take and p.via == .read and !self.for_use.contains(p.root)) if (want) |w| switch (self.ctx.types.get(w)) {
                     .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
                     else => {},
                 };
