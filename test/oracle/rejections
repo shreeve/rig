@@ -5615,3 +5615,5 @@ test/reject/ownership/names_h_hole4.rig first
 test/reject/ownership/names_h_hole5.rig main
 test/reject/ownership/names_h_loopslice.rig main
 test/reject/ownership/names_h_orcmiss.rig main
+test/reject/ownership/a_name_for_a_String_a_match_reads_by_`?`_holds_its_owner.rig read
+test/reject/ownership/a_name_for_a_String_a_match_reads_by_`?`_holds_its_owner.rig through_a_view
