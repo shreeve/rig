@@ -129,7 +129,13 @@ fi
 # starting the others (`sched.startRest`): a worker whose thread has not
 # yet run, started or never to be, is claimed as one waiting in its
 # poller is, so the teardown never waits out its 2 ms for threads the
-# system has yet to schedule. It may still end plainly while a task runs. The program
+# system has yet to schedule. It may still end plainly while a task runs.
+# On a loaded machine a worker the system does not schedule within the
+# 2 ms wait also ends the exit plainly ("the workers did not stop"):
+# correct, as the `awake` half below accepts, but it must not be the
+# rule, which a quiet machine shows. So a round that ends so is tried
+# again, up to 5 times in all, and fails only if every try does: a
+# teardown that always waited out its 2 ms would. The program
 # names `task.set_worker_count`, so its workers start at its first task, not as
 # `main` starts.
 {
@@ -139,12 +145,16 @@ fi
 rig build --release -o sudden sudden.rig >build.log 2>&1 || fail "build sudden: $(cat build.log)"
 for workers in 8 10; do
     for round in 1 2 3 4 5; do
-        RIG_SCHED_STATS=1 RIG_WORKERS=$workers ./sudden >out.txt 2>err.txt; expect_rc $? 4 "sudden on $workers"
-        expect_eq "$(cat out.txt)" "exiting 64" "sudden's output on $workers"
-        if [[ $td == 1 ]]; then
+        for try in 1 2 3 4 5; do
+            RIG_SCHED_STATS=1 RIG_WORKERS=$workers ./sudden >out.txt 2>err.txt; expect_rc $? 4 "sudden on $workers"
+            expect_eq "$(cat out.txt)" "exiting 64" "sudden's output on $workers"
+            [[ $td == 1 ]] || break
             exits=$(grep '^rig: exit:' err.txt)
+            [[ $exits == "rig: exit: plain, the workers did not stop" ]] || break
+        done
+        if [[ $td == 1 ]]; then
             [[ $exits == "rig: exit: torn down on "* || $exits == "rig: exit: plain, a task runs" ]] ||
-                fail "sudden on $workers workers: $exits"
+                fail "sudden on $workers workers, $try tries: $exits"
         fi
     done
 done
