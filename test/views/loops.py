@@ -1,9 +1,21 @@
 #!/usr/bin/env python3
 """The loop family of the generated ownership tests: `for` (and one-pass headers) over a part or a slice of a held view, where the body changes the owner, or something else.
 rows(): gen.py's row shape. The verdict is from CORE: a loop reads its source on every pass, so what the source views stays as it is until the loop ends.
-want OWN: the body changes what the loop reads. OK: it changes something else, or reads only. LEN: safe by the paths, though today's rules may reject (a view is of the whole value its `?` names)."""
+want OWN: the body changes what the loop reads. OK: it changes something else, or reads only, or re-points the view the
+header read (`point`: the loop read its source once, so it goes on with the old one; the new source holds other values,
+which the program must not print, `absent`). LEN: safe by the paths, though today's rules may reject (a view is of the
+whole value its `?` names)."""
 import json, sys
 E = {'Int': ('4', '9', 'i'), 'String': ('mk()', 'mk()', 's'), 'P': ('mkp()', 'mkp()', 'p')}
+# What a `point` body's new source holds: values no other list has, and the text of them the program must not print.
+Z = {'Int': ('100', '100'), 'String': ('String("zeta eta", " theta iota kappa")', 'zeta'), 'P': ('P(name: String("zeta eta", " theta iota kappa"), n: 8)', 'zeta')}
+MKZ = '''fun mkz() -> List[T]
+  l = List[T]()
+  for _ in 0..5
+    !l.push(W)
+  <l
+
+'''
 HEAD = '''obj P
   name: String
   n: Int
@@ -82,13 +94,15 @@ def rows():
                                 use = {'x': use, '_': 'c += 1', 'i, x': f'print(i)\n{use}'}[vn]
                                 if ord_ == 'chg' and (vn == '_' or bd in ('none', 'after')): continue
                                 w = want
-                                pre = setup.replace('[T]', f'[{t}]') + '\nz = mkl()\nc = 0' + ('\nb2 = mkb()' if bd == 'point' and '?b2' in b else '') + (f'\ng2 = List[List[{t}]]()\n!g2.push(mkl())' if bd == 'point' and '?g2' in b else '')
+                                pt = bd == 'point'
+                                pre = setup.replace('[T]', f'[{t}]') + ('\nz = mkz()' if pt else '\nz = mkl()') + '\nc = 0' + ('\nb2 = B(l: mkz(), m: mkz(), n: 2)' if pt and '?b2' in b else '') + (f'\ng2 = List[List[{t}]]()\n!g2.push(mkz())' if pt and '?g2' in b else '')
                                 after = f'\nre(!{own})\n' if bd == 'after' else '\n'
                                 # What the body reads after its change is its own matter: with `chg` first, an element that views the owner is read after it.
                                 body = f'{use}\n{b2}' if ord_ == 'use' else f'{b2}\n{use}'
                                 m = 'sub main()\n' + ind(pre) + f'  for {vn} in {q}{e}{cut}\n' + ind('c += 1\n' + body, 2) + ind(after + '\nprint(c, z.len)')
                                 fam = f'loop:{t}:{s}:{cn}:{bd}:{vn.replace(", ", "")}:{ord_}'
-                                r.append(dict(id=f'{fam}:{q or "-"}', fam=fam, mark=(q or '-'), want={'SIB': 'LEN', 'BRK': 'LEN', 'POINT': 'LEN'}.get(w, w), line=None, fixes=[], cls='loop', src=h + m))
+                                hz = h + MKZ.replace('[T]', f'[{t}]').replace('W)', Z[t][0] + ')') if pt else h
+                                r.append(dict(id=f'{fam}:{q or "-"}', fam=fam, mark=(q or '-'), want={'SIB': 'LEN', 'BRK': 'LEN', 'POINT': 'OK'}.get(w, w), line=None, fixes=[], cls='loop', src=hz + m, **({'absent': Z[t][1]} if pt else {})))
     return r
 if __name__ == '__main__':
     R = rows()

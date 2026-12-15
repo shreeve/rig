@@ -23,9 +23,10 @@ into findings, one `CLASS ID` each:
   check   `rig check`; the verdict against the program's `want`
           (classes 0 to 9, and `place`: below)
   run     every accepted program built in debug with RIG_SANITIZE=1 and
-          with --release, and run: both must exit 0 and print the same
-          (`run`). A build is made once per distinct emitted Zig, so
-          placements that emit the same Zig cost one build.
+          with --release, and run: both must exit 0 and print the same,
+          and print nothing the program's `absent` names (`run`). A build
+          is made once per distinct emitted Zig, so placements that emit
+          the same Zig cost one build.
   oracle  the reference ownership checker (bin/rig-oracle) over every
           accepted program: a function it rejects is a finding (`oracle`)
   zig     the placements of a family the spec gives one meaning must
@@ -92,6 +93,10 @@ WORK = os.environ.get("RIG_VIEWS_DIR") or os.path.join(ROOT, ".zig-cache", "rig-
 KNOWN = os.path.join(HERE, "known.txt")
 FILTER = os.path.join(HERE, "filter.txt")
 GENERATORS = ["gen.py", "twins.py", "loops.py", "traps.py", "filter.txt"]
+# The families changed on purpose since the review's corpus, which
+# --compare leaves out: loops.py's `point` bodies re-point the view to a
+# list of other values, and want OK.
+CHANGED = ("loop:*:point:*",)
 
 # The sample: about this many programs checked, the traps and the
 # first RUN_FAMILIES families of it built and run.
@@ -501,12 +506,18 @@ def judge_check(rows, V):
     return F
 
 
-def judge_run(R):
+def judge_run(R, rows):
+    """The run step's findings: a run that is not exit 0 in both modes
+    with the same output, or that prints what the program's `absent`
+    names (a value only a source the loop must not read again holds)."""
     F = {}
+    absent = {r["id"]: r["absent"] for r in rows if r.get("absent")}
     for i, v in R.items():
         x = [tuple(v.get(m, ["GONE", "", ""])[:2]) for m in ("debug", "rel")]
         if not (x[0] == x[1] and x[0][0] == 0):
             F["run", i] = "; ".join(f"{m} {v[m][0]} {v[m][2][-160:].strip()!r}" for m in ("debug", "rel") if m in v)
+        elif i in absent and absent[i] in x[0][1]:
+            F["run", i] = f"prints `{absent[i]}`, which only the source the body re-points to holds"
     return F
 
 
@@ -638,12 +649,15 @@ def compare(path):
     import gen
     rows = {r["id"]: r for r in settled(gen.programs())}
     _, new, pats, _, _ = read_filter()
-    seen, bad = set(), 0
+    seen, bad, changed = set(), 0, 0
     with gzip.open(path, "rt") as f:
         for line in f:
             c = json.loads(line)
             r = rows.get(c["id"])
             seen.add(c["id"])
+            if any(fnmatch.fnmatchcase(c["fam"], p) for p in CHANGED):
+                changed += 1
+                continue
             diff = [k for k in ("fam", "mark", "want", "line", "fixes", "cls", "src") if r is None or r[k] != c[k]] + (["bv"] if r and r["bv"] != c["bv"] and c["want"] in ("OK", "REF") else [])
             if diff:
                 bad += 1
@@ -651,7 +665,7 @@ def compare(path):
                     print(f"differs: {c['id']}: {', '.join(diff)}")
     extra = [i for i in rows if i not in seen]
     unseen = [i for i in extra if not (rows[i]["fam"] in new or any(fnmatch.fnmatchcase(rows[i]["fam"], p) for p in pats))]
-    print(f"views: {len(seen)} programs of the corpus, {bad} differ; {len(extra)} more, of families marked new, {len(unseen)} not")
+    print(f"views: {len(seen)} programs of the corpus, {bad} differ, {changed} of families changed since (CHANGED); {len(extra)} more, of families marked new, {len(unseen)} not")
     return 1 if bad or unseen else 0
 
 
@@ -684,7 +698,7 @@ def show(args):
                 print(f"# {'debug, RIG_SANITIZE=1' if m == 'debug' else '--release'}: exit {code}")
                 for line in (out + err).rstrip("\n").split("\n"):
                     print("#   " + line)
-            F.update(judge_run(R))
+            F.update(judge_run(R, [r]))
             for line in oracle(args, [r], tmp).get(r["id"], []):
                 print(f"# oracle: {line}")
         for (c, i), t in sorted(F.items()):
@@ -744,7 +758,7 @@ def shard(args):
             lap("oracle")
         if "run" in args.steps:
             torun = [r for r in accepted if args.set == "full" or r.get("run")]
-            F.update(judge_run(run(args, torun, tmp, plain)))
+            F.update(judge_run(run(args, torun, tmp, plain), torun))
             domain["run"] = [r["id"] for r in torun]
             lap("run")
     finally:

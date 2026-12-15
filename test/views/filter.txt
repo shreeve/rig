@@ -18,7 +18,9 @@
 #
 # Regenerating the programs, dropping the drop lines' families and the
 # new ones, and settling REF by the ok lines gives exactly the review's
-# corpus (`views.py --compare CORPUS.jsonl.gz`).
+# corpus (`views.py --compare CORPUS.jsonl.gz`), but for the families
+# changed since (views.py's CHANGED): loops.py's `point` bodies now
+# re-point to a list of other values and want OK, so their ok lines went.
 
 new part.*
 new parm.*
@@ -6088,8 +6090,6 @@ ok loop:Int:fview:-:m:x:chg - ?
 ok loop:Int:fview:-:m:x:use - ?
 ok loop:Int:fview:-:n:x:chg - ?
 ok loop:Int:fview:-:n:x:use - ?
-ok loop:Int:fview:-:point:x:chg - ?
-ok loop:Int:fview:-:point:x:use - ?
 ok loop:Int:fview:s0:m:x:chg - ?
 ok loop:Int:fview:s0:m:x:use - ?
 ok loop:Int:fview:s0:n:x:chg - ?
@@ -6098,8 +6098,6 @@ ok loop:Int:fview:s1:m:x:chg - ?
 ok loop:Int:fview:s1:m:x:use - ?
 ok loop:Int:fview:s1:n:x:chg - ?
 ok loop:Int:fview:s1:n:x:use - ?
-ok loop:Int:name:-:point:x:chg - ?
-ok loop:Int:name:-:point:x:use - ?
 ok loop:Int:ofield:-:m:x:chg - ?
 ok loop:Int:ofield:-:m:x:use - ?
 ok loop:Int:ofield:-:n:x:chg - ?
@@ -6116,8 +6114,6 @@ ok loop:P:fview:-:m:x:chg - ?
 ok loop:P:fview:-:m:x:use - ?
 ok loop:P:fview:-:n:x:chg - ?
 ok loop:P:fview:-:n:x:use - ?
-ok loop:P:fview:-:point:x:chg - ?
-ok loop:P:fview:-:point:x:use - ?
 ok loop:P:fview:s0:m:x:chg - ?
 ok loop:P:fview:s0:m:x:use - ?
 ok loop:P:fview:s0:n:x:chg - ?
@@ -6126,8 +6122,6 @@ ok loop:P:fview:s1:m:x:chg - ?
 ok loop:P:fview:s1:m:x:use - ?
 ok loop:P:fview:s1:n:x:chg - ?
 ok loop:P:fview:s1:n:x:use - ?
-ok loop:P:name:-:point:x:chg - ?
-ok loop:P:name:-:point:x:use - ?
 ok loop:P:ofield:-:m:x:chg - ?
 ok loop:P:ofield:-:m:x:use - ?
 ok loop:P:ofield:-:n:x:chg - ?
@@ -6144,8 +6138,6 @@ ok loop:String:fview:-:m:x:chg - ?
 ok loop:String:fview:-:m:x:use - ?
 ok loop:String:fview:-:n:x:chg - ?
 ok loop:String:fview:-:n:x:use - ?
-ok loop:String:fview:-:point:x:chg - ?
-ok loop:String:fview:-:point:x:use - ?
 ok loop:String:fview:s0:m:x:chg - ?
 ok loop:String:fview:s0:m:x:use - ?
 ok loop:String:fview:s0:n:x:chg - ?
@@ -6154,8 +6146,6 @@ ok loop:String:fview:s1:m:x:chg - ?
 ok loop:String:fview:s1:m:x:use - ?
 ok loop:String:fview:s1:n:x:chg - ?
 ok loop:String:fview:s1:n:x:use - ?
-ok loop:String:name:-:point:x:chg - ?
-ok loop:String:name:-:point:x:use - ?
 ok loop:String:ofield:-:m:x:chg - ?
 ok loop:String:ofield:-:m:x:use - ?
 ok loop:String:ofield:-:n:x:chg - ?
