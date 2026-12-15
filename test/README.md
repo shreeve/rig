@@ -378,6 +378,8 @@ mete run -l rig:views -n 64 -t 60m -- test/views/views.py --set full --shard met
 test/views/views.py --set full --report    # the last run's shards: + new, - gone
 test/views/views.py --set full --update    # rewrite known.txt's lines they covered
 test/views/views.py --apply FILE           # apply a report's +/- lines (burst's)
+test/views/views.py --show ID              # one program: its text, verdict, and what it got
+test/views/views.py --set full --only 'loop:*:point:*'   # only those programs
 ```
 
 A fix that ends a finding takes its line out of known.txt (`--update`

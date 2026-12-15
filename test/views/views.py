@@ -12,6 +12,8 @@ gives it, held to that verdict and to test/views/known.txt.
                                              # every shard's: `+ CLASS ID  # what` new, `- CLASS ID` gone
     test/views/views.py --update             # rewrite known.txt from the last run's shards
     test/views/views.py --apply FILE         # apply the +/- lines a report printed (burst's)
+    test/views/views.py --show ID            # one program: its text, its verdict, what it got
+    test/views/views.py --set full --only PATTERN   # only the programs whose id or family matches
     test/views/views.py --compare CORPUS.jsonl.gz   # regenerate and compare with a corpus
     test/views/views.py --rig BIN --oracle BIN      # another compiler and reference checker
 
@@ -232,14 +234,17 @@ def prepare():
     return rows_path, sample_path
 
 
-def rows_of(path, k, n):
-    """The rows of shard k of n (from 1)."""
+def rows_of(path, k, n, only=None):
+    """The rows of shard k of n (from 1), less those whose id and family
+    `only`, a pattern (fnmatch), does not match."""
     out = []
     with open(path) as f:
         for line in f:
             key, _, js = line.partition("\t")
             if zlib.crc32(key.encode()) % n == k - 1:
-                out.append(json.loads(js))
+                r = json.loads(js)
+                if only is None or fnmatch.fnmatchcase(r["id"], only) or fnmatch.fnmatchcase(r["fam"], only):
+                    out.append(r)
     return out
 
 
@@ -650,6 +655,45 @@ def compare(path):
     return 1 if bad or unseen else 0
 
 
+def show(args):
+    """One program: its text, what it wants, and what each step gives it."""
+    rows_path, _ = prepare()
+    rows = [r for r in rows_of(rows_path, 1, 1, args.show) if r["id"] == args.show]
+    if not rows:
+        raise SystemExit(f"views: no program has the id {args.show}")
+    r = rows[0]
+    print(r["src"].rstrip("\n"))
+    print(f"\n# {r['id']}: family {r['fam']}, mark {r['mark']}, wants {r['want']}"
+          + (f" (the mark at line {r['line']}, fixes {r['fixes']})" if r["line"] or r["fixes"] else "")
+          + f", the base gave {r.get('bv')}" + (f", twin {r['twin']}" if r.get("twin") else ""))
+    tmp = Scratch()
+    try:
+        path = tmp.write(r["src"])
+        p = subprocess.run([args.rig, "check", path], capture_output=True, text=True, errors="replace", timeout=CHECK_SECONDS,
+                           env=dict(os.environ, RIG_OUT_DIR=os.path.join(tmp.dir, "out")), stdin=subprocess.DEVNULL)
+        print(f"# rig check: exit {p.returncode}")
+        for line in (p.stderr + p.stdout).strip().split("\n"):
+            if line:
+                print("#   " + line.replace(path, "v.rig"))
+        V = check(args, [r], tmp)
+        F = judge_check([r], V)
+        if V[r["id"]] == []:
+            R = run(args, [r], tmp, {})
+            for m in ("debug", "rel"):
+                code, out, err = R[r["id"]][m]
+                print(f"# {'debug, RIG_SANITIZE=1' if m == 'debug' else '--release'}: exit {code}")
+                for line in (out + err).rstrip("\n").split("\n"):
+                    print("#   " + line)
+            F.update(judge_run(R))
+            for line in oracle(args, [r], tmp).get(r["id"], []):
+                print(f"# oracle: {line}")
+        for (c, i), t in sorted(F.items()):
+            print(f"# finding: {c} {i}  # {t}")
+    finally:
+        tmp.close()
+    return 0
+
+
 def cpu():
     """CPU seconds this process and the commands it ran have used."""
     a, b = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -673,7 +717,7 @@ def shard(args):
         print(f"views: {args.set} {k}/{n}: unchanged since it passed")
         return 0
     rows_path, sample_path = prepare()
-    rows = rows_of(sample_path if args.set == "sample" else rows_path, k, n)
+    rows = rows_of(sample_path if args.set == "sample" else rows_path, k, n, args.only)
     tmp = Scratch()
     try:
         F, domain, plain, took = {}, {}, {}, {}
@@ -709,11 +753,13 @@ def shard(args):
     mine = {l for l in known if in_domain(l, {s: set(v) for s, v in domain.items()})}
     new = sorted(set(F) - known)
     gone = sorted(mine - set(F))
-    os.makedirs(out_dir(args), exist_ok=True)
-    out = os.path.join(out_dir(args), f"{n:04d}-{k:04d}.json.gz")
-    with gzip.open(out + ".tmp", "wt") as f:
-        json.dump({"found": sorted(F), "domain": domain, "details": [[c, i, F[c, i]] for c, i in sorted(F)]}, f)
-    os.rename(out + ".tmp", out)
+    # A run of some programs (--only) is not a shard of its set.
+    if not args.only:
+        os.makedirs(out_dir(args), exist_ok=True)
+        out = os.path.join(out_dir(args), f"{n:04d}-{k:04d}.json.gz")
+        with gzip.open(out + ".tmp", "wt") as f:
+            json.dump({"found": sorted(F), "domain": domain, "details": [[c, i, F[c, i]] for c, i in sorted(F)]}, f)
+        os.rename(out + ".tmp", out)
     counts = Counter(c for c, _ in F)
     print(f"views: {args.set} {k}/{n}: {len(rows)} programs, {len(accepted)} accepted, {len(domain.get('run', []))} run, "
           f"{len(domain.get('zig', []))} families' Zig compared; {len(F)} findings ({', '.join(f'{c} {counts[c]}' for c in sorted(counts))}), "
@@ -723,8 +769,9 @@ def shard(args):
     for c, i in new[:40]:
         print(f"+ {c} {i}  # {F[c, i]}")
     if new:
+        print(f"views: `test/views/views.py --show ID` prints a program, its verdict, and what it got")
         return 1
-    if key:
+    if key and not args.only:
         os.makedirs(os.path.dirname(pass_file), exist_ok=True)
         with open(pass_file, "w") as f:
             f.write(key)
@@ -743,6 +790,8 @@ def main():
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--apply", metavar="FILE")
     ap.add_argument("--compare", metavar="CORPUS")
+    ap.add_argument("--show", metavar="ID", help="one program, its verdict, and what each step gives it")
+    ap.add_argument("--only", metavar="PATTERN", help="only the programs whose id or family matches (fnmatch)")
     args = ap.parse_args()
     if args.compare:
         return compare(args.compare)
@@ -762,6 +811,8 @@ def main():
     args.k, args.n = int(m[1]), int(m[2])
     args.rig, args.oracle = os.path.abspath(args.rig), os.path.abspath(args.oracle)
     args.store = store()
+    if args.show:
+        return show(args)
     return shard(args)
 
 
