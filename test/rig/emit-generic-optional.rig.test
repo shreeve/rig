@@ -1170,3 +1170,37 @@ test "genopt class a view held by pointer into a generic optional", whole: true,
     j: Int? = none
     print(fall(?j, ?is) ?? 0, fall(?i, ?is) ?? 0, (fall(?w, ?ws) ?? W(n: 0)).n, fall(?s, ?ss) ?? "-")
     print(param(7) ?? 0, param(E.a) == E.a, (param(W(n: 6)) ?? W(n: 0)).n, param("t") ?? "-")
+
+test "genopt class a generic and a concrete view of an optional from a table", whole: true, release: true, '''
+  4 6
+  -1 -1
+  -2 -2
+'''
+  # A `(?T?)?` a generic gives from a table whose value is `T?`, and a
+  # concrete `(?W?)?` given one: one Zig type at `T = W` (one word), also
+  # under RIG_STRICT_OPTIONALS.
+  obj W
+    n: Int
+
+  fun pick[T](m: ?Map[Int, T?], k: Int) -> (?T?)? from m
+    m.get(k)
+
+  fun hpick[T](m: ?HashMap[Int, T?], k: Int) -> (?T?)? from m
+    m.get(k)
+
+  fun show(o: (?W?)?) -> Int
+    if o as inner
+      if inner as w
+        return w.n
+      return -1
+    -2
+
+  sub main()
+    m = Map[Int, W?]()
+    h = HashMap[Int, W?]()
+    !m.put(1, W(n: 4))
+    !m.put(2, none)
+    !h.put(1, W(n: 6))
+    !h.put(2, none)
+    for k in [1, 2, 3]
+      print(show(pick(?m, k)), show(hpick(?h, k)))

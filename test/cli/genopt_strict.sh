@@ -31,7 +31,7 @@ for e in exp/*.txt; do
     names+=("$n")
     progs+=("$p")
 done
-expect_eq "${#names[@]}" 33 "cases read from $file"
+expect_eq "${#names[@]}" 34 "cases read from $file"
 
 out=$(RIG_STRICT_OPTIONALS=1 RIG_SANITIZE=1 "$RIG" batch build pack "${progs[@]}" 2>&1)
 expect_rc $? 0 "the strict batch build: $out"
