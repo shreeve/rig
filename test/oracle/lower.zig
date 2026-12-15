@@ -4566,6 +4566,18 @@ const Lowerer = struct {
             const kind = try self.kinds.of(v.ty);
             if (!kind.holds_views or kind.holds_writes) continue;
             const info = self.ctx.typeInfo(v.ty);
+            // A value of a type parameter bounded `Copy` is plain data
+            // or a read view at each instance: it owns nothing, and no
+            // place here holds what it views, since a generic body makes
+            // a `T` only of a `T` (Core s7): a copy of one out of a List
+            // carries what the element carries, never a loan on the List.
+            if (self.ctx.types.get(v.ty) == .type_var and kind.kind == .read_view) {
+                for (self.f.loans.items, 0..) |l, li| {
+                    if (l.external or l.deref or l.ty == sema.type_invalid) continue;
+                    keep[vi * nl + li] = false;
+                }
+                continue;
+            }
             if (info.holds_type_var or info.has_type_var or info.poison) continue;
             for (self.f.loans.items, 0..) |l, li| {
                 // A loan through a write view is on memory the view may
