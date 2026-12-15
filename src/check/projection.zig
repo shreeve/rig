@@ -67,6 +67,17 @@ pub fn chainRoot(self: *Checker, root: Sexp) Error!void {
     }
 }
 
+/// Whether statement `s` has, outside the blocks it holds (whose
+/// statements are checked each on its own), a field, an element, or a
+/// slice: only such a statement may be rewritten, and so is checked under
+/// a mark (`Checker.checkRewritten`).
+pub fn mayFind(s: Sexp) bool {
+    if (s != .list or s.isKind(.block)) return false;
+    if (s.isKind(.member) or s.isKind(.index) or s.isKind(.inst)) return true;
+    for (s.items()) |c| if (mayFind(c)) return true;
+    return false;
+}
+
 /// Whether `e`, just typed, is a place the projection reads as a view.
 pub fn reads(self: *Checker, e: Sexp) Error!bool {
     if (!sema.projection or e != .list or e.list.id == 0) return false;

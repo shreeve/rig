@@ -2521,7 +2521,11 @@ pub const Checker = struct {
     /// statement the parser found may hold one (`rig.Parser.Mark.rewrite`)
     /// is checked under a mark.
     pub inline fn checkRewritten(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
-        if (!self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
+        // The projection rewrites a statement's own fields and elements;
+        // the statements of the blocks it holds are checked each on its own.
+        const decl = comptime isDeclCheck(check);
+        const projects = sema.projection and !decl and Projection.mayFind(slot.*);
+        if (!projects and !self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
         return self.checkUnderMark(slot, check, args);
     }
 
@@ -2660,7 +2664,7 @@ pub const Checker = struct {
     pub fn mayRewrite(self: *Checker, s: Sexp) bool {
         return switch (s) {
             .src => sema.isStringLiteralText(self.text(s)),
-            .list => if (self.ctx.parser) |p| sema.projection or p.marked(.rewrite, s) else false,
+            .list => if (self.ctx.parser) |p| p.marked(.rewrite, s) else false,
             else => false,
         };
     }
