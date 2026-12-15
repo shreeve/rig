@@ -3112,6 +3112,14 @@ const Lowerer = struct {
                 // the function owns, as its result, which would move out
                 // of that place.
                 const payload = how == .ret and self.owned_payloads.contains(p.root);
+                // A name that sees a value through a read view, kept where
+                // a read view of it goes (`k = x` of a `?T` `k`, over
+                // `for x in ?xs`), forwards that view bare (Core §2,
+                // sentence 4): no copy is made.
+                if (how == .take and p.via == .read) if (want) |w| switch (self.ctx.types.get(w)) {
+                    .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
+                    else => {},
+                };
                 if (info.generic_copy and !payload) {
                     self.copies_t = true;
                     return try self.copy(p, p.ty, pos);
