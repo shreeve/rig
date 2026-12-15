@@ -804,3 +804,16 @@ test "a view a header finds in a generic body is kept bare", whole: true, '''
     !xs.push(?b)
     !xs.push(?a)
     print(through(a, b), paired(a, b), last(?xs, b))
+
+fail "a name a bare for binds over an owned List of a type parameter is for use", "7:9: a view of `x` is kept here, so it is written `?x`", whole: true
+  # The reference checker's own verdict: a name a bare `for` binds over an
+  # owned List is for use (Core s4), so keeping it is a copy of an owner.
+  # oracle: f_bare_for_gen reject C2
+  sub f_bare_for_gen[T: Print](xs: List[T], d: ?T)
+    k = d
+    for x in xs
+      k = x
+    print(k)
+
+  sub main()
+    pass
