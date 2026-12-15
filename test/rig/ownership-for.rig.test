@@ -1016,12 +1016,12 @@ fail "for through a shared handle holds it", "6:3: cannot reassign `h` while a r
     print(x)
     <h
 
-fail "for over a part of a view a call gives holds what the view views", "44:5: cannot change `rs` while a read view of it is still in use", "50:5: cannot reassign `rs` while a read view of it is still in use", "56:5: cannot assign to `rs[0].ins` while a read view of `rs` is still in use", "62:5: cannot change `rs` while a read view of it is still in use", "70:3: cannot change `rs` while a read view of it is still in use", "76:5: cannot reassign `s` while a read view of it is still in use", errors: 6, whole: true
+fail "for over a part of a view a call gives holds what the view views", "44:5: cannot change `rs` while a read view of it is still in use", "50:5: cannot reassign `rs` while a read view of it is still in use", "56:5: cannot assign to `rs[0].ins` while a read view of `rs` is still in use", "62:5: cannot change `rs` while a read view of it is still in use", "70:3: cannot change `rs` while a read view of it is still in use", "76:5: cannot reassign `s` while a read view of it is still in use", "82:5: cannot change `rs` while a read view of it is still in use", "90:3: cannot change `rs` while a read view of it is still in use", errors: 8, whole: true
   # A loop over a part of a view a call gives (`first(?rs).ins`) walks
   # that view's place, so it holds what the view views, as `for x in
   # ?first(?rs).ins` does, whatever the type of the part: the owner may
   # not change while the loop or a view of its element lives, through a
-  # shared handle too.
+  # shared handle too, and with the `?` written on the header.
 
   obj In
     name: String
@@ -1094,6 +1094,20 @@ fail "for over a part of a view a call gives holds what the view views", "44:5: 
     for x in pass(?s).ins
       s = mksh()
       print(x.name)
+
+  sub explicit()
+    rs = mkrs()
+    for x in ?first(?rs).ins
+      !rs.clear()
+      print(x.name)
+
+  sub explicit_kept()
+    rs = mkrs()
+    k: ?String = "x"
+    for x in ?first(?rs).ins
+      k = x.nam()
+    !rs.clear()
+    print(k)
 
   sub main()
     pass
