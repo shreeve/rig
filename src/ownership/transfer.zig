@@ -4328,6 +4328,9 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
             if (mode == .write) self.viewing = sema.decisionKeyOf(source);
             // A part of a view a call gives (`first(?rs).ins`) is walked
             // where that view points, so the loop holds what it views.
+            // A source the header copies (plain data, a read view; not
+            // bound in place) keeps only what the copy holds (Core §1).
+            if (!each.in_place and types.copies(self, types.exprType(self, source))) break :value try walkE(self, source_e);
             break :value try walkThroughViews(self, source_e, source);
         };
         // The type checker let the loop read a source a call gives in
