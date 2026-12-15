@@ -11622,7 +11622,6 @@ oracle pn:cview:trim:tsk:none:?- main C5 32:5 a loan of a temporary the header m
 oracle pn:cview:trim:tsk:none:?? main C5 32:5 a loan of a temporary the header made outlives its statement
 oracle pn:cview:trim:val:none:?- main C5 28:5 a loan of a temporary the header made outlives its statement
 oracle pn:cview:trim:val:none:?? main C5 28:5 a loan of a temporary the header made outlives its statement
-oracle trap:gen_copy last C5 67:3 `xs` does not live long enough: a loan of it is still live
 place mv/ic:call:call:new:none
 place mv/mw.sl:call:self:new:none
 place mv/mw.sl:cview:self:new:none
