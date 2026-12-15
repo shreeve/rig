@@ -99,13 +99,31 @@ WORK = os.environ.get("RIG_VIEWS_DIR") or os.path.join(ROOT, ".zig-cache", "rig-
 KNOWN = os.path.join(HERE, "known.txt")
 FILTER = os.path.join(HERE, "filter.txt")
 GENERATORS = ["gen.py", "twins.py", "loops.py", "traps.py", "filter.txt"]
-# The families changed on purpose since the review's corpus, which
-# --compare leaves out: loops.py's `point` bodies re-point the view to a
-# list of other values, and want OK.
-CHANGED = ("loop:*:point:*",)
+
+
+def changed(c):
+    """Why a program of the review's corpus is changed on purpose since,
+    or None. --compare counts these apart from the rest."""
+    f = c["fam"]
+    if fnmatch.fnmatchcase(f, "loop:*:point:*"):
+        return "loops.py's `point` re-points to other values, and wants OK"
+    head, _, rest = f.partition(":")
+    src = rest.split(":")[0]
+    if head.split("/")[0] in ("mx", "pn") and not f.startswith("loop:"):
+        if src in ("call", "cview") and c["mark"][0] == "?":
+            return "gen.py's header `?` of `match pass_xs(xs)[0]` is on the subject"
+        if src in ("view", "par", "cview") and c["mark"][0] == "-":
+            return "gen.py's bare header over `vw[0]` reads an owned part (clarification 1)"
+        if src == "call":
+            return "gen.py's fixes offer the header's `?` on the subject"
+    return None
 
 # The sample: about this many programs besides the traps checked (pick).
 SAMPLE = 800
+# Families the sample always has, and runs: header and keep placements
+# that must agree, which a generator once got wrong (`match pass_xs(?xs)[0]`).
+PINNED = ["mx:call:self:new:none", "mx:call:self:new:chg", "pn:cview:self:new:none", "pn:cview:self:psh:chg", "pn:call:self:stf:none",
+          "mx/mc:call:call:new:none", "mx/mw.sl:cview:sl:psh:none", "mx/ic/mc:cview:trim:new:none", "pn/sp:call:self:psh:drop", "pn/so/mw:call:call:new:re"]
 PACK = 200            # programs a `rig batch build`
 CHECK_SECONDS = 120   # each `rig check` and `rig emit`
 RUN_SECONDS = 60      # each program's run
@@ -228,8 +246,9 @@ def pick(rows):
     trap family; then, in a fixed shuffled order, the fewest programs
     that show every feature (features); then, while under SAMPLE
     programs, those that show the most new pairs of features. A `part.*`
-    family comes with its `parm.*` twin, so class 9 can show. The traps
-    and the families that show every feature are built and run."""
+    family comes with its `parm.*` twin, so class 9 can show. PINNED
+    comes first. The traps, PINNED, and the families that show every
+    feature are built and run."""
     size = defaultdict(int)
     for r in rows:
         size[r["fam"]] += 1
@@ -238,8 +257,11 @@ def pick(rows):
     random.Random(7).shuffle(rest)
     feats = {f: set(features(f)) for f in rest}
     pairs = {f: set(itertools.combinations(features(f), 2)) for f in rest}
-    took = []
-    n = cover(rest, size, feats, set(), took, 0, float("inf"))
+    missing = [f for f in PINNED if f not in size]
+    if missing:
+        raise SystemExit(f"views: PINNED names families the generators no longer make: {', '.join(missing)}")
+    took = list(PINNED)
+    n = cover(rest, size, feats, set().union(*(feats[f] for f in took)), took, sum(size[f] for f in took), float("inf"))
     shown = len(took)
     n = cover(rest, size, pairs, set().union(*(pairs[f] for f in took)), took, n, SAMPLE)
     return traps + took, set(traps + took[:shown])
@@ -275,14 +297,14 @@ def prepare():
 
 def rows_of(path, k, n, only=None):
     """The rows of shard k of n (from 1), less those whose id and family
-    `only`, a pattern (fnmatch), does not match."""
+    no pattern (fnmatch) of `only`, a comma-separated list, matches."""
     out = []
     with open(path) as f:
         for line in f:
             key, _, js = line.partition("\t")
             if zlib.crc32(key.encode()) % n == k - 1:
                 r = json.loads(js)
-                if only is None or fnmatch.fnmatchcase(r["id"], only) or fnmatch.fnmatchcase(r["fam"], only):
+                if only is None or any(fnmatch.fnmatchcase(r["id"], p) or fnmatch.fnmatchcase(r["fam"], p) for p in only.split(",")):
                     out.append(r)
     return out
 
@@ -706,23 +728,26 @@ def compare(path):
     import gen
     rows = {r["id"]: r for r in settled(gen.programs())}
     _, new, pats, _, _ = read_filter()
-    seen, bad, changed = set(), 0, 0
+    seen, bad, why = set(), 0, defaultdict(Counter)
     with gzip.open(path, "rt") as f:
         for line in f:
             c = json.loads(line)
             r = rows.get(c["id"])
             seen.add(c["id"])
-            if any(fnmatch.fnmatchcase(c["fam"], p) for p in CHANGED):
-                changed += 1
-                continue
-            diff = [k for k in ("fam", "mark", "want", "line", "fixes", "cls", "src") if r is None or r[k] != c[k]] + (["bv"] if r and r["bv"] != c["bv"] and c["want"] in ("OK", "REF") else [])
-            if diff:
+            diff = [k for k in ("fam", "mark", "want", "line", "fixes", "cls", "src") if r is None or r[k] != c[k]]
+            # The base's verdict is compared where the program wants what it did.
+            diff += ["bv"] if r and r["want"] == c["want"] and r["bv"] != c["bv"] and c["want"] in ("OK", "REF") else []
+            if diff and changed(c):
+                why[changed(c)][", ".join(diff)] += 1
+            elif diff:
                 bad += 1
                 if bad <= 10:
                     print(f"differs: {c['id']}: {', '.join(diff)}")
+    for w, n in sorted(why.items()):
+        print(f"changed: {sum(n.values())} programs: {w} ({'; '.join(f'{k}: {v}' for k, v in sorted(n.items()))})")
     extra = [i for i in rows if i not in seen]
     unseen = [i for i in extra if not (rows[i]["fam"] in new or any(fnmatch.fnmatchcase(rows[i]["fam"], p) for p in pats))]
-    print(f"views: {len(seen)} programs of the corpus, {bad} differ, {changed} of families changed since (CHANGED); {len(extra)} more, of families marked new, {len(unseen)} not")
+    print(f"views: {len(seen)} programs of the corpus, {bad} differ, {sum(sum(n.values()) for n in why.values())} changed on purpose; {len(extra)} more, of families marked new, {len(unseen)} not")
     return 1 if bad or unseen else 0
 
 
@@ -838,9 +863,10 @@ def shard(args):
     print(f"views: {args.set} {k}/{n}: {len(rows)} programs, {len(accepted)} accepted, {ran} run, "
           f"{len(domain.get('zig', []))} families' Zig compared; {len(F)} findings ({', '.join(f'{c} {counts[c]}' for c in sorted(counts))}), "
           f"{len(new)} new, {len(gone)} gone; seconds: {', '.join(f'{s} {v:.1f}' for s, v in took.items())}; CPU {cpu():.1f} s")
-    for c, i in gone[:40]:
+    most = None if args.only else 40
+    for c, i in gone[:most]:
         print(f"- {c} {i}  # gone: take the line out of known.txt")
-    for c, i in new[:40]:
+    for c, i in new[:most]:
         print(f"+ {c} {i}  # {F[c, i]}")
     if new or gone:
         print(f"views: `test/views/views.py --show ID` prints a program, its verdict, and what it got")

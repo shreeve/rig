@@ -470,9 +470,10 @@ or the spec changes with review. The core's
 `views.N` jobs run a sample: every trap, then the fewest families that
 show every feature (each header, depth, source, part, keep, next step,
 and part of a loop), then those that show the most new pairs of them,
-each `part.*` family with its `parm.*` twin, 1,323 programs, of which
-the traps and the families that show every feature are built and run,
-about 30 CPU seconds. `views-full.N`, in `all` and not in the core, runs every
+each `part.*` family with its `parm.*` twin, and ten families whose
+header and keep placements must agree (`PINNED`), 1,322 programs, of
+which the traps, those ten, and the families that show every feature
+are built and run, about 30 CPU seconds. `views-full.N`, in `all` and not in the core, runs every
 program in 256 shards, about 3.5 CPU hours, for burst: `tools/burst-core` prints the full
 set's report before it deletes its folder. A shard whose compilers, Zig,
 RIG_ settings, and test/views files are as they were when it last

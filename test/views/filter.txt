@@ -18,9 +18,10 @@
 #
 # Regenerating the programs, dropping the drop lines' families and the
 # new ones, and settling REF by the ok lines gives exactly the review's
-# corpus (`views.py --compare CORPUS.jsonl.gz`), but for the families
-# changed since (views.py's CHANGED): loops.py's `point` bodies now
-# re-point to a list of other values and want OK, so their ok lines went.
+# corpus (`views.py --compare CORPUS.jsonl.gz`), but for the programs
+# changed on purpose since (views.py's `changed`): loops.py's `point`
+# bodies now re-point to a list of other values and want OK, so their ok
+# lines went, and gen.py's `match S[0]` headers of a call or a view.
 
 new part.*
 new parm.*

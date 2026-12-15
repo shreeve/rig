@@ -162,6 +162,7 @@ def source(s, k):
     return {'view': (f'vw = ?{k}\n', 'vw', '?vw', 'VIEW'), 'fview': (f'vw = ?b.{k}\n', 'vw', '?vw', 'VIEW'), 'par': ('', 'vw', '?vw', 'VIEW'), 'held': (f'hw = !{k}\n', 'hw', '?hw', 'PLACE'),
      'call': ('', f'pass_{k}({k})', f'pass_{k}(?{k})', 'PLACE'), 'cview': (f'vw = ?{k}\n', f'pass_{k}(vw)', f'pass_{k}(?vw)', 'VIEW'),
      'slc': ('', f'{k}[0..]', f'?{k}[0..]', 'PLACE'), 'sview': (f'vw = ?{k}\n', 'vw[0..]', '?vw[0..]', 'VIEW'), 'temp': ('', f'mk{k}()', f'?mk{k}()', 'TEMP')}[s]
+VWS = ('view', 'par', 'cview')  # sources that are a view held in a name
 SRC = ['own', 'fld', 'self', 'qpar', 'view', 'fview', 'par', 'held', 'call', 'cview', 'slc', 'sview', 'bang'] + TEMPS
 ind = lambda s, n: ''.join('  ' * n + l + '\n' for l in s.split('\n') if l)
 def put(text, body):
@@ -182,8 +183,14 @@ def program(levels, src, part, keep, nxt, marks):
     # The headers
     texts, vals, fixes = [], True, []
     if src in ('slc', 'sview', 'tsl', 'tfs') and levels[0][0] in ('mx', 'pn'): return
+    # `match S[0]` and `match S[0].name` of a call: the header's `?` goes on the subject, `?pass_xs(xs)[0]`; on the
+    # argument, `pass_xs(?xs)`, it changes nothing, as the parameter is a view already.
+    if levels[0][0] in ('mx', 'pn') and src in ('call', 'cview'): marked = '?' + bare
     subj = marked if marks[0] == '?' else bare; fixes.append(marked)
     if marks[0] == '?' and st != 'TEMP': st = 'VIEW'
+    # An element of what a view views is an owned part (CORE §2, clarification 1): with no `?` on the header, the
+    # name `match vw[0]` binds is for use, as it is over an owner's element.
+    elif levels[0][0] in ('mx', 'pn') and src in VWS: st = 'PLACE'
     top = st
     for i, (fm, via) in enumerate(levels):
         fo = F[fm]
