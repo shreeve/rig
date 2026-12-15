@@ -573,6 +573,24 @@ expect_eq "$(sed -n 2p unnamed/main.rig)" "  for x, i in [1]" "--once-steps=off 
 mig --apply unnamed >/dev/null 2>&1 || fail "the swap by default"
 expect_eq "$(sed -n 2p unnamed/main.rig)" "  for i, x in [1]" "the swap is on by default"
 
+# A repository with no ledger takes every file for 0.6's, and the swap
+# would turn a 0.7 file's loops back: `rig check` of the swapped file
+# tells, for `name.len` of a String element reads `Int` there. That file
+# is held (READS-0.7, not entered) while a 0.6 file beside it, which
+# checks the same way in both orders, is swapped; `--swap` runs the step
+# on the held file when its loops are 0.6's after all.
+mkdir -p seven
+( cd seven && git init -q . )
+printf 'sub main()\n  names = ["ab", "cde"]\n  for i, name in names\n    print(i, name.len)\n' >seven/new.rig
+printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >seven/old.rig
+cp seven/new.rig seven/new.before
+out=$(mig --apply seven 2>/dev/null)
+expect_eq "$(cat seven/new.rig)" "$(cat seven/new.before)" "a 0.7 file's loops are not swapped back"
+expect_has "$out" "READS-0.7 seven/new.rig:3: for i, name in (loops): not run" "the held file is named"
+expect_eq "$(sed -n 2p seven/old.rig)" "  for i, x in [1]" "a 0.6 file beside it is swapped"
+grep -q ' new.rig$' seven/migrate-0.7.ledger && fail "the held file was entered in the ledger"
+grep -q ' old.rig$' seven/migrate-0.7.ledger || fail "the swapped file was not entered"
+
 # ---- the loops of 0.6 as 0.7 reads them: the swap, then the fix loop.
 # A `zip`'s two names keep their order; a last `.enumerate()` is dropped,
 # so `for x, i in xs.enumerate()` counts as it did; a Map's or a Set's
