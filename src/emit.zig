@@ -8979,6 +8979,14 @@ pub const Emitter = struct {
             try self.emitCellPtr(obj);
             return self.w.writeAll(".listLen()");
         }
+        // `?s.f.is_empty()`: the self, a read view of a String place, is
+        // emitted as the place (`emitMemberBase`), so its length is the
+        // place's own.
+        if (std.mem.eql(u8, field, "len") and obj.isKind(.read)) if (self.typeOf(ir.Read.operand(obj))) |place_ty| if (self.facts.layout(.unwrapAccess, place_ty) == self.facts.types.string_id) {
+            try self.emitMemberBase(ir.Read.operand(obj), place_ty);
+            try self.writeReach(place_ty);
+            return self.w.writeAll(".length()");
+        };
         if (std.mem.eql(u8, field, "len") and obj_ty != null and self.facts.layout(.unwrapAccess, obj_ty.?) == self.facts.types.string_id) {
             try self.emitMemberBase(obj, obj_ty);
             try self.writeReach(obj_ty.?);
