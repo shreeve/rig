@@ -134,8 +134,10 @@ fi
 # 2 ms wait also ends the exit plainly ("the workers did not stop"):
 # correct, as the `awake` half below accepts, but it must not be the
 # rule, which a quiet machine shows. So a round that ends so is tried
-# again, up to 5 times in all, and fails only if every try does: a
-# teardown that always waited out its 2 ms would. The program
+# again, up to 5 times in all, and fails if every try does: a teardown
+# that always waited out its 2 ms would. Each fallback is printed, and
+# more than 2 of the 10 rounds needing a retry fails too, so a teardown
+# that only sometimes stops its workers still shows. The program
 # names `task.set_worker_count`, so its workers start at its first task, not as
 # `main` starts.
 {
@@ -143,6 +145,7 @@ fi
     awk '/ts = Tasks\[Int!\]\(\)/ { print "  _ = task.set_worker_count(task.worker_count())" } !/time.sleep\(ms: 5\)!/' parked.rig
 } >sudden.rig
 rig build --release -o sudden sudden.rig >build.log 2>&1 || fail "build sudden: $(cat build.log)"
+retried=0
 for workers in 8 10; do
     for round in 1 2 3 4 5; do
         for try in 1 2 3 4 5; do
@@ -151,13 +154,16 @@ for workers in 8 10; do
             [[ $td == 1 ]] || break
             exits=$(grep '^rig: exit:' err.txt)
             [[ $exits == "rig: exit: plain, the workers did not stop" ]] || break
+            echo "note: sudden on $workers workers, round $round, try $try: $exits" >&2
         done
+        (( try > 1 )) && retried=$((retried + 1))
         if [[ $td == 1 ]]; then
             [[ $exits == "rig: exit: torn down on "* || $exits == "rig: exit: plain, a task runs" ]] ||
                 fail "sudden on $workers workers, $try tries: $exits"
         fi
     done
 done
+(( retried <= 2 )) || fail "sudden: $retried of 10 rounds fell back plainly and needed a retry"
 
 # `os.exit` at once after the first tasks of a program whose workers
 # started as `main` did: every worker is awake, taking a task or going
