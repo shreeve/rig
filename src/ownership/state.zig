@@ -595,9 +595,11 @@ pub const Checker = struct {
     /// only that place (`takePlaceRead`), whose path is decided only where
     /// a write loan on the root could conflict (`checkReadable`).
     place_read: ?struct { base: Sexp, place: Sexp } = null,
-    /// The steps of the subject a match with a guard reads in place
-    /// whose values `walkMember` notes the loans of
-    /// (`transfer.walkReadInPlace`).
+    /// The steps whose objects start a path from a value that is no
+    /// place, whose loans `walkMember` notes as it walks them: of the
+    /// subject a match with a guard reads in place
+    /// (`transfer.walkReadInPlace`), and of a method's self or a `for`'s
+    /// source reached through a view (`transfer.walkThroughViews`).
     path_reads: ?*PathReads = null,
     /// A source position at or before the statement being walked, for
     /// statements without one of their own (`break`, `continue`).

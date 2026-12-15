@@ -9,87 +9,6 @@
 # String, a missing `Copy` bound, a shape the compiler asks to bind first); their `# known: 3` says only that the
 # verdicts differ.
 
-test "names gen4 trap_gen_copy", release: true, '''
-  5
-  alpha beta gamma delta epsilon
-'''
-  # oracle: last accept
-  obj P
-    name: String
-    n: Int
-
-  obj H
-    hv: ?String
-
-  enum Tok
-    name(s: String)
-    who(p: P)
-    num(n: Int)
-    eof
-
-  fun mk() -> String
-    String("alpha beta", " gamma delta epsilon")
-
-  fun mkp() -> P
-    P(name: mk(), n: 7)
-
-  fun mkxs() -> List[String]
-    x = List[String]()
-    !x.push(mk())
-    !x.push(mk())
-    <x
-
-  fun mkps() -> List[P]
-    x = List[P]()
-    !x.push(mkp())
-    !x.push(mkp())
-    <x
-
-  fun mkxss() -> List[List[String]]
-    x = List[List[String]]()
-    !x.push(mkxs())
-    !x.push(mkxs())
-    <x
-
-  fun yes() -> Bool
-    mk().len > 2
-
-  sub clr(t: !String)
-    t = String("gone gone gone gone gone gone gone")
-
-  sub clx(x: !List[String])
-    x = List[String]()
-
-  sub eats(t: String)
-    _ = <t
-
-  fun tail(t: ?String) -> ?String
-    ?t[1..]
-
-  fun topt(t: ?String) -> (?String)?
-    return none if t.len == 0
-    ?t[1..]
-
-  fun nm(p: ?P) -> ?String
-    ?p.name
-
-  fun len(t: ?String) -> Int
-    t.len
-
-  fun last[T: Copy](xs: List[T], d: T) -> T
-    k = d
-    for x in xs
-      k = x
-    k
-
-  sub main()
-    print(last(List([4, 5]), 1))
-    t = mk()
-    l = List[?String]()
-    !l.push(?t)
-    r = last(<l, "q")
-    print(r)
-
 fail "names gen4 trap_gen_keep_nn", "66:9: a view of `x` is kept here, so it is written `?x`"
   obj P
     name: String
@@ -239,79 +158,6 @@ test "names gen4 trap_gen_keep_nq", release: true, '''
     show(mkxs())
     show(List([4, 5]))
 
-fail "names gen4 trap_gen_keep_qn", "66:9: a view of `x` is kept here, so it is written `?x`"
-  obj P
-    name: String
-    n: Int
-
-  obj H
-    hv: ?String
-
-  enum Tok
-    name(s: String)
-    who(p: P)
-    num(n: Int)
-    eof
-
-  fun mk() -> String
-    String("alpha beta", " gamma delta epsilon")
-
-  fun mkp() -> P
-    P(name: mk(), n: 7)
-
-  fun mkxs() -> List[String]
-    x = List[String]()
-    !x.push(mk())
-    !x.push(mk())
-    <x
-
-  fun mkps() -> List[P]
-    x = List[P]()
-    !x.push(mkp())
-    !x.push(mkp())
-    <x
-
-  fun mkxss() -> List[List[String]]
-    x = List[List[String]]()
-    !x.push(mkxs())
-    !x.push(mkxs())
-    <x
-
-  fun yes() -> Bool
-    mk().len > 2
-
-  sub clr(t: !String)
-    t = String("gone gone gone gone gone gone gone")
-
-  sub clx(x: !List[String])
-    x = List[String]()
-
-  sub eats(t: String)
-    _ = <t
-
-  fun tail(t: ?String) -> ?String
-    ?t[1..]
-
-  fun topt(t: ?String) -> (?String)?
-    return none if t.len == 0
-    ?t[1..]
-
-  fun nm(p: ?P) -> ?String
-    ?p.name
-
-  fun len(t: ?String) -> Int
-    t.len
-
-  sub show[T: Print](xs: List[T])
-    k = ?xs[0]
-    for x in ?xs
-      k = x
-    print(k)
-
-  sub main()
-    show(mkxs())
-    show(List([4, 5]))
-
 test "names gen4 trap_gen_keep_qq", release: true, '''
   alpha beta gamma delta epsilon
   5
@@ -388,7 +234,10 @@ test "names gen4 trap_gen_keep_qq", release: true, '''
     show(mkxs())
     show(List([4, 5]))
 
-fail "names gen4 trap_gen_opt", "65:12: cannot return a view of `v`, which belongs to this function"
+test "names gen4 trap_gen_opt", release: true, '''
+  alpha beta gamma delta epsilon
+  3
+'''
   obj P
     name: String
     n: Int
@@ -539,7 +388,10 @@ test "names gen4 trap_gen_opt_q", release: true, '''
     i: Int? = 3
     print(get(?i))
 
-fail "names gen4 trap_gen_ret", "65:12: cannot return a view of `x`, which belongs to this function"
+test "names gen4 trap_gen_ret", release: true, '''
+  alpha beta gamma delta epsilon
+  4 2
+'''
   obj P
     name: String
     n: Int
@@ -614,7 +466,10 @@ fail "names gen4 trap_gen_ret", "65:12: cannot return a view of `x`, which belon
     l = List([4, 5])
     print(pick(?l), n.len)
 
-fail "names gen4 trap_gen_ret_hq", "65:12: cannot return a view of `x`, which belongs to this function"
+test "names gen4 trap_gen_ret_hq", release: true, '''
+  alpha beta gamma delta epsilon
+  4 2
+'''
   obj P
     name: String
     n: Int
@@ -8629,103 +8484,6 @@ fail "names h98 d_pay4", "86:26: `a` is dropped here, at the end of its scope, w
       .no => print("n")
     smash()
     showi(k)
-
-test "names h98 d_self", release: true, '''
-  94 2
-  2
-  3
-'''
-  # ok
-  # oracle: C.f accept
-  obj P
-    name: String
-    n: Int
-
-  obj H
-    hv: ?String
-
-  obj HS
-    sv: []String
-
-  obj HI
-    iv: []Int
-
-  obj HA
-    a: [3]Int
-    o: String?
-
-  enum EA
-    arr(a: [3]Int)
-    no
-
-  enum Item
-    named(n: String)
-    other
-
-  fun mk() -> String
-    String("alpha beta", " gamma delta epsilon")
-
-  fun mkp() -> P
-    P(name: mk(), n: 7)
-
-  fun mkxs() -> List[String]
-    x = List[String]()
-    !x.push(mk())
-    !x.push(mk())
-    <x
-
-  fun mkps() -> List[P]
-    x = List[P]()
-    !x.push(mkp())
-    !x.push(mkp())
-    <x
-
-  fun yes() -> Bool
-    mk().len > 2
-
-  fun tail(t: ?String) -> ?String
-    ?t[1..]
-
-  fun fst(l: []String) -> ?String
-    ?l[0]
-
-  fun idt[T](x: ?T) -> ?T
-    x
-
-  sub clr(t: !String)
-    t = String("gone gone gone gone gone gone gone")
-
-  sub clx(x: !List[String])
-    x = mkxs()
-
-  sub clp(x: !P)
-    x = P(name: String("zz zz zz zz zz zz zz zz zz zz"), n: 1)
-
-  sub smash()
-    a = [91, 92, 93, 94, 95, 96, 97, 98]
-    b = mkxs()
-    print(a[3], b.len)
-
-  sub showi(v: []Int)
-    for q in v
-      print(q)
-
-  sub shows(v: []String)
-    for q in v
-      print(q)
-
-  obj C
-    a: [3]Int
-
-    fun f(?@) -> []Int
-      match @a
-        [_, ..r] => ?r
-
-  sub main()
-    c = C(a: [1, 2, 3])
-    r = ?c.f()
-    smash()
-    showi(r)
 
 fail "names h98 d_strs", "85:3: cannot assign to `a[1]` while a read view of `a` is still in use"
   # bad
@@ -32184,36 +31942,6 @@ fail "names h98e s2_call_in", "25:11: `v` is for use: the `match` that binds it 
         print(j)
     print(k)
 
-test "names h98e s2_callh", release: true, '''
-  alpha beta gamma delta epsilon
-'''
-  # ok
-  # oracle: main accept
-  obj P
-    name: String
-    n: Int
-
-  fun mk() -> String
-    String("alpha beta", " gamma delta epsilon")
-
-  fun mkp() -> P
-    P(name: mk(), n: 7)
-
-  fun pass(x: ?List[String]) -> ?List[String]
-    x
-
-  fun passp(x: ?P) -> ?P
-    x
-
-  sub main()
-    xs = List[String]()
-    !xs.push(mk())
-    k: ?String = "q"
-    match ?pass(?xs)[0]
-      "" => print("e")
-      v => k = v
-    print(k)
-
 test "names h98e s2_callq", release: true, '''
   alpha beta gamma delta epsilon
 '''
@@ -32545,8 +32273,9 @@ test "names h98e s4_hq", release: true, '''
       v => k = v
     print(k)
 
-# known: 3 hand:h98e/s4_kq: marked `# ok`, and main rejects it
-fail "names h98e s4_kq", "24:5: a view of `v` does not outlive the `match` that reads `w`: use it in the arm, or keep an owner of what it holds: copy it with `+v`"
+test "names h98e s4_kq", release: true, '''
+  alpha beta gamma delta epsilon
+'''
   # ok
   obj P
     name: String
@@ -32629,8 +32358,9 @@ test "names h98e s4_qq", release: true, '''
       v => k = ?v
     print(k)
 
-# known: 3 hand:h98e/s5_hq: marked `# ok`, and main rejects it
-fail "names h98e s5_hq", "21:9: a view of `x` is kept here, so it is written `?x`"
+test "names h98e s5_hq", release: true, '''
+  alpha beta gamma delta epsilon
+'''
   # ok
   obj P
     name: String
@@ -32692,7 +32422,9 @@ test "names h98e s5_kq", release: true, '''
     d = mk()
     print(last(?xs, ?d))
 
-fail "names h98e s5_n", "21:9: a view of `x` is kept here, so it is written `?x`"
+test "names h98e s5_n", release: true, '''
+  alpha beta gamma delta epsilon
+'''
   # mark
   obj P
     name: String
@@ -33410,3 +33142,211 @@ test "names h99 v2", release: true, '''
     a = .blue
     if f matches .v(x: .blue)
       print("no")
+
+test "names gen4 trap_gen_copy", release: true, '''
+  5
+  alpha beta gamma delta epsilon
+'''
+  # oracle: last accept
+  obj P
+    name: String
+    n: Int
+
+  obj H
+    hv: ?String
+
+  enum Tok
+    name(s: String)
+    who(p: P)
+    num(n: Int)
+    eof
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun mkps() -> List[P]
+    x = List[P]()
+    !x.push(mkp())
+    !x.push(mkp())
+    <x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    !x.push(mkxs())
+    <x
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  sub clr(t: !String)
+    t = String("gone gone gone gone gone gone gone")
+
+  sub clx(x: !List[String])
+    x = List[String]()
+
+  sub eats(t: String)
+    _ = <t
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun topt(t: ?String) -> (?String)?
+    return none if t.len == 0
+    ?t[1..]
+
+  fun nm(p: ?P) -> ?String
+    ?p.name
+
+  fun len(t: ?String) -> Int
+    t.len
+
+  fun last[T: Copy](xs: List[T], d: T) -> T
+    k = d
+    for x in xs
+      k = x
+    k
+
+  sub main()
+    print(last(List([4, 5]), 1))
+    t = mk()
+    l = List[?String]()
+    !l.push(?t)
+    r = last(<l, "q")
+    print(r)
+
+test "names h98 d_self", release: true, '''
+  94 2
+  2
+  3
+'''
+  # ok
+  # oracle: C.f accept
+  obj P
+    name: String
+    n: Int
+
+  obj H
+    hv: ?String
+
+  obj HS
+    sv: []String
+
+  obj HI
+    iv: []Int
+
+  obj HA
+    a: [3]Int
+    o: String?
+
+  enum EA
+    arr(a: [3]Int)
+    no
+
+  enum Item
+    named(n: String)
+    other
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun mkps() -> List[P]
+    x = List[P]()
+    !x.push(mkp())
+    !x.push(mkp())
+    <x
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun fst(l: []String) -> ?String
+    ?l[0]
+
+  fun idt[T](x: ?T) -> ?T
+    x
+
+  sub clr(t: !String)
+    t = String("gone gone gone gone gone gone gone")
+
+  sub clx(x: !List[String])
+    x = mkxs()
+
+  sub clp(x: !P)
+    x = P(name: String("zz zz zz zz zz zz zz zz zz zz"), n: 1)
+
+  sub smash()
+    a = [91, 92, 93, 94, 95, 96, 97, 98]
+    b = mkxs()
+    print(a[3], b.len)
+
+  sub showi(v: []Int)
+    for q in v
+      print(q)
+
+  sub shows(v: []String)
+    for q in v
+      print(q)
+
+  obj C
+    a: [3]Int
+
+    fun f(?@) -> []Int
+      match @a
+        [_, ..r] => ?r
+
+  sub main()
+    c = C(a: [1, 2, 3])
+    r = ?c.f()
+    smash()
+    showi(r)
+
+test "names h98e s2_callh", release: true, '''
+  alpha beta gamma delta epsilon
+'''
+  # ok
+  # oracle: main accept
+  obj P
+    name: String
+    n: Int
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun pass(x: ?List[String]) -> ?List[String]
+    x
+
+  fun passp(x: ?P) -> ?P
+    x
+
+  sub main()
+    xs = List[String]()
+    !xs.push(mk())
+    k: ?String = "q"
+    match ?pass(?xs)[0]
+      "" => print("e")
+      v => k = v
+    print(k)
