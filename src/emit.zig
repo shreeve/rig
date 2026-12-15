@@ -7336,7 +7336,9 @@ pub const Emitter = struct {
             .optional => break,
             else => {},
         };
-        var text = try self.viewChainRows(node, start, start_from, rows, start_view, as_ptr);
+        // A packed view is the payload `rig.ReadView(T)` holds: the view
+        // itself (`rig.readView`), never the pointer its context takes.
+        var text = try self.viewChainRows(node, start, start_from, rows, start_view, as_ptr and packs.items.len == 0);
         var i = packs.items.len;
         while (i > 0) {
             i -= 1;
