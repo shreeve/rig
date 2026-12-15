@@ -449,6 +449,25 @@ fail "a name a header binds over an owner is for use in a value it gives", "17:1
     p = P(name: String("a"))
     print(r, s, w, p.label(), short(?p), nested(?p, none))
 
+test "a type parameter's value a loop binds over a view is kept bare", whole: true, ''', known: "a view of `x` is kept here, so it is written `?x`"
+  de
+  5
+'''
+  # `for x in ?xs` gives its names as views of the elements, whatever `T`
+  # is, so `k`, a `?T`, keeps one with no `?`.
+  sub show[T: Print](xs: List[T])
+    k = ?xs[0]
+    for x in ?xs
+      k = x
+    print(k)
+
+  sub main()
+    u = List[String]()
+    !u.push(String("a"))
+    !u.push(String("de"))
+    show(<u)
+    show(List([4, 5]))
+
 test "a name over what is already a view is kept bare", whole: true, '''
   bcd one abc a
   bcd
