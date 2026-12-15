@@ -3587,3 +3587,17 @@ test "generic view parameter takes a literal beside a String", '''
 
   print(keep(String("own"), "lit"))
   print(keep2("lit", String("own")))
+
+test "a view of an optional where a generic optional view goes infers its element", "2"
+  # `?o` of an `o: List[String]?` meets `(?List[T])?` as it meets a
+  # concrete `(?List[String])?`: `T` is `String`.
+  fun n[T](p: (?List[T])?) -> Int
+    if p as v
+      return v.len
+    0
+
+  xs = List[String]()
+  !xs.push(String("a"))
+  !xs.push(String("b"))
+  o: List[String]? = <xs
+  print(n(?o))

@@ -738,22 +738,6 @@ pub fn noteWritten(self: *Checker, e: Sexp, ty: TypeId) Error!TypeId {
     return ty;
 }
 
-/// `?o` of an `o: T?` where a generic `(?P)?` goes: the view of an
-/// optional meets an optional view, as it does a concrete one
-/// (`CompatCheck.compatible`), so `f(?r.o)` infers what `f(r.o)` does,
-/// the bare place viewed where the view goes. `?T` for `?(T?)`; any
-/// other type as it is. (On main a written `?r.o`
-/// there infers nothing: the projection's twin would be rejected.)
-pub fn viewOfOptional(self: *Checker, actual: TypeId) Error!TypeId {
-    return switch (self.ctx.types.get(actual)) {
-        .read_view => |inner| switch (self.ctx.types.get(inner)) {
-            .optional => |o| try self.ctx.intern(.{ .read_view = o }),
-            else => actual,
-        },
-        else => actual,
-    };
-}
-
 /// A `?` written over a value that is one of its parts, or over a field,
 /// element, or method call of one, is a `?` on each part it may give:
 /// `?(a if c else b).name` is `?(?a if c else ?b).name`, and an arm's

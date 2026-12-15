@@ -4422,6 +4422,21 @@ pub fn noteMismatch(self: *Checker, inf: *Checker.Inference, pattern: TypeId, ac
     inf.mismatch = .{ .arg = arg, .pattern = pattern, .actual = actual };
 }
 
+/// `?o` of an `o: T?` where a generic `(?P)?` goes: the view of an
+/// optional meets an optional view, as it does a concrete one
+/// (`CompatCheck.compatible`), so `f(?r.o)` infers what `f(r.o)` does,
+/// the bare place viewed where the view goes. `?T` for `?(T?)`; any
+/// other type as it is.
+fn viewOfOptional(self: *Checker, actual: TypeId) Error!TypeId {
+    return switch (self.ctx.types.get(actual)) {
+        .read_view => |inner| switch (self.ctx.types.get(inner)) {
+            .optional => |o| try self.ctx.intern(.{ .read_view = o }),
+            else => actual,
+        },
+        else => actual,
+    };
+}
+
 pub fn bindArg(self: *Checker, inf: *Checker.Inference, pattern: TypeId, actual: TypeId, arg: u32, depth: u8) Error!void {
     if (depth > 32 or self.isPoison(actual)) return;
     const at = self.ctx.types.get(actual);
@@ -4463,7 +4478,7 @@ pub fn bindArg(self: *Checker, inf: *Checker.Inference, pattern: TypeId, actual:
         },
         // A value where a `T?` goes is lifted; a value where a view
         // goes is matched as its view would be.
-        .optional => |p| try bindArg(self, inf, p, if (at == .optional) at.optional else if (sema.projection) try Projection.viewOfOptional(self, actual) else actual, arg, depth + 1),
+        .optional => |p| try bindArg(self, inf, p, if (at == .optional) at.optional else try viewOfOptional(self, actual), arg, depth + 1),
         .read_view, .write_view => |p| {
             const held: u8 = @intFromBool(self.ctx.types.get(pattern) == .write_view);
             inf.exact += held;
