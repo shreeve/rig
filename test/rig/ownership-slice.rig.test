@@ -541,7 +541,7 @@ fail "slice write while live", "6:1: cannot assign to `a[0]` while a read view o
   a[0] = 9
   print(s)
 
-test "a length read through a slice viewed with no `?` is a use", "1 3 3 0 1\n2 4"
+test "slice length read through a bare slice with `?` is a use", "1 3 3 0 1\n2 4"
   # `?bs[..].len` views the `Int` the slice `bs[..]` gives, which views
   # `bs` for its statement: a use, which keeps nothing.
   bs: List[U8] = List()
