@@ -60,6 +60,7 @@ pub fn recordLoan(self: *Checker, e: Sexp, view: TypeId) Error!void {
 
 pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId {
     const operand = ir.get(e, .operand);
+    if (sema.projection) try Projection.distribute(self, operand, kind);
     try recordUse(self, operand, .view);
     const saved_in_place = self.expect.in_place;
     defer self.expect.in_place = saved_in_place;
@@ -175,9 +176,16 @@ pub fn readViewOf(self: *Checker, e: Sexp, base: TypeId) Error!TypeId {
 /// there, a view, a jump, or a constant (`Color.red`), which no
 /// binding holds. `.nil` when there is none.
 pub fn heldLeaf(self: *Checker, leaves: []const Sexp) Error!Sexp {
+    return heldLeafIn(self, leaves, false);
+}
+
+/// `heldLeaf`; with `views_ok` (a read view of the branch), a leaf that
+/// is a read view already holds no value the view would copy
+/// (`Projection.viewLeaf`).
+fn heldLeafIn(self: *Checker, leaves: []const Sexp, views_ok: bool) Error!Sexp {
     for (leaves) |leaf| switch (hands(self, leaf).kind) {
         .made, .view, .jump => {},
-        .place, .part_of_made, .branches, .none => if (!try isConstant(self, leaf)) return leaf,
+        .place, .part_of_made, .branches, .none => if (!try isConstant(self, leaf) and !(views_ok and Projection.viewLeaf(self, leaf))) return leaf,
     };
     return .nil;
 }
@@ -219,7 +227,8 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
     try sema.valueLeaves(self.ctx.allocator, viewed, &leaves);
-    const place = try heldLeaf(self, leaves.items);
+    const views_ok = kind == .read;
+    const place = try heldLeafIn(self, leaves.items, views_ok);
     try self.ctx.putIn(.check, .branch_views, CompatCheck.nodeId(viewed), place == .nil);
     if (place == .nil) return true;
     const a = self.ctx.arena.allocator();
@@ -231,7 +240,7 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
     var opened: std.ArrayList([]const u8) = .empty;
     var others: std.ArrayList([]const u8) = .empty;
     for (leaves.items) |leaf| {
-        if (try heldLeaf(self, &.{leaf}) == .nil) continue;
+        if (try heldLeafIn(self, &.{leaf}, views_ok) == .nil) continue;
         const shown = CallCheck.sourceText(self, leaf);
         if (unwrapped(self, leaf) or coalescedLeaf(self, viewed, leaf)) {
             try opened.append(a, try a.print("`if {c}{s} as x`", .{ sigil, shown }));

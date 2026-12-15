@@ -646,3 +646,180 @@ fail "a handle of a Cell reached through a read view is left as written, as a Ce
     h = *Cell(1)
     s = S(h: +h)
     show(?s, +h)
+
+test "a field of a join of read views kept takes no `?`: each branch's view is kept", "b b a"
+  obj R
+    name: String
+
+  sub show(a: ?R, b: ?R, c: Bool, o: (?R)?)
+    k = (a if c else b).name
+    j = ?(a if c else b).name
+    m = (o ?? b).name
+    print(k, j, m)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(?x, ?y, false, ?x)
+
+test "a `?` written over a join of owners is a `?` on each branch", "b"
+  obj R
+    name: String
+
+  sub main()
+    a = R(name: String("a"))
+    b = R(name: String("b"))
+    c = a.name.len > 3
+    k = ?(a if c else b).name
+    print(k)
+
+test "a `?` written over a join of an owner and a read view views each", "a b"
+  obj R
+    name: String
+
+  sub show(a: R, b: ?R, c: Bool)
+    k = ?(a if c else b).name
+    print(k, ?(b if c else a).name)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(<x, ?y, true)
+
+fail "a join of an owner and a read view, bare, is today's type error", "incompatible types `?R` and `R`"
+  obj R
+    name: String
+
+  sub show(a: R, b: ?R, c: Bool)
+    k = (b if c else a).name
+    print(k)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(<x, ?y, true)
+
+fail "a view kept of a join loans every branch's source: the second", "cannot reassign `y` while a read view of it is still in use"
+  obj R
+    name: String
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    a = ?x
+    b = ?y
+    c = x.name.len > 5
+    k = (a if c else b).name
+    y = R(name: String("c"))
+    print(k)
+
+fail "a view kept of a join loans every branch's source: the first, `?` written over owners", "cannot reassign `x` while a read view of it is still in use"
+  obj R
+    name: String
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    c = x.name.len > 5
+    k = ?(x if c else y).name
+    x = R(name: String("c"))
+    print(k)
+
+fail "a value made in a join under a `?` is viewed where it is: kept, the view of the temporary is named", "a view of the temporary `mk()` outlives its statement"
+  obj R
+    name: String
+
+  fun mk() -> R
+    R(name: String("m"))
+
+  sub main()
+    b = R(name: String("b"))
+    c = b.name.len > 3
+    print(?(mk() if c else b).name)
+    k = ?(mk() if c else b).name
+    print(k)
+
+test "a join of joins of read views, a join given to a call, and a call's view of one kept", "c 1 b"
+  obj R
+    name: String
+
+  fun id(s: ?String) -> ?String
+    s
+
+  sub show(a: ?R, b: ?R, e: ?R, c: Bool, d: Bool)
+    k = ((a if c else b) if d else e).name
+    n = (a if c else b).name.len
+    j = id((a if c else b).name)
+    print(k, n, j)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    z = R(name: String("c"))
+    show(?x, ?y, ?z, false, false)
+
+test "a join in a loop over a read view, and one with a name a `match` binds from read views", "r1 b"
+  obj R
+    name: String
+
+  sub show(rs: ?List[R], a: ?R, b: ?R, n: Int)
+    k: ?String = "none"
+    for r in rs
+      k = (r if r.name.len > 1 else a).name
+    v = match n
+      1 => a
+      _ => b
+    j = v.name
+    print(k, j)
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("r1")))
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(?rs, ?x, ?y, 2)
+
+test "a join of read views in a generic body", "2 y"
+  obj Box[T]
+    value: T
+
+  fun pick[T](a: ?Box[T], b: ?Box[T], c: Bool) -> ?T
+    k = (a if c else b).value
+    k
+
+  sub main()
+    p = Box(value: 1)
+    q = Box(value: 2)
+    s = Box(value: String("x"))
+    t = Box(value: String("y"))
+    print(pick(?p, ?q, false), pick(?s, ?t, false))
+
+test "a join with a name a loop binds over an owner is only read bare", "a"
+  obj R
+    name: String
+
+  sub show(a: ?R, rs: List[R], c: Bool)
+    for r in rs
+      print((a if c else r).name)
+
+  sub main()
+    x = R(name: String("a"))
+    rs = List[R]()
+    !rs.push(R(name: String("b")))
+    show(?x, <rs, true)
+
+fail "a join with a name a loop binds over an owner, kept, takes a `?`", "?(a if c else r).name"
+  obj R
+    name: String
+
+  sub show(a: ?R, rs: List[R], c: Bool)
+    k: ?String = "none"
+    for r in rs
+      k = (a if c else r).name
+    print(k)
+
+  sub main()
+    x = R(name: String("a"))
+    rs = List[R]()
+    !rs.push(R(name: String("b")))
+    show(?x, <rs, true)
