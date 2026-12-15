@@ -229,7 +229,7 @@ sub main()
 ```
 
 ```output
-[Lisbon, Porto] [Faro]
+["Lisbon", "Porto"] ["Faro"]
 ```
 
 A header's `?` covers the views the header makes; a new view of an owned

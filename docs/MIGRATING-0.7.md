@@ -516,7 +516,7 @@ sub main()
 ```
 
 ```output
-a [a:b, ccc]
+a ["a:b", "ccc"]
 ```
 
 The fix loop writes the `?` at each keep. Where a loop keeps several, one
