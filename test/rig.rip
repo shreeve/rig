@@ -1502,7 +1502,7 @@ checkViews = (c) ->
   throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
   unless r.code is 0
     all = (r.out + r.err).split('\n')
-    found = all.filter((l) -> /^(views: |\+ )/.test(l))
+    found = all.filter((l) -> /^(views: |[+-] )/.test(l))
     throw Error.new(if found.length > 0 then found.slice(0, 12).join('\n') else all.filter((l) -> l.trim() isnt '').pop() ?? "exit #{r.code}")
 
 # The oracle reads no ownership classification of the compiler's (comments

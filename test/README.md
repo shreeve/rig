@@ -356,10 +356,14 @@ a twin's other verdict, `place` a family whose placements disagree,
 `run` a run that is not clean or not the same in both modes, `oracle`
 a function of an accepted program the reference checker rejects, and
 `zig` a family whose placements emit different Zig (the docstring of
-views.py has each). `test/views/known.txt` lists every finding on
-main, sorted. A run fails on a finding it does not list, naming it
-`+ CLASS ID` with what was found, and lists those it lists that are
-gone (`- CLASS ID`).
+views.py has each). `test/views/known.txt` lists exactly the findings
+main gives, sorted (an oracle finding with its function, rule, and
+message). A run fails on a finding it does not list, naming it
+`+ CLASS ID` with what was found, and on a line it lists that it
+covered and no longer finds (`- CLASS ID`, to take out). It never
+lists a safety finding, `0`, `1`, `1b`, or `run`: `--update` and
+`--apply` refuse one, which is fixed, or the generator or the spec
+changes with review.
 
 The core runs a sample, in shards (`views.1`, `views.2`): every trap,
 then families that show a new pair of header, source, part, keep, or
@@ -383,10 +387,10 @@ test/views/views.py --set full --only 'loop:*:point:*'   # only those programs
 ```
 
 A fix that ends a finding takes its line out of known.txt (`--update`
-after a run); a known.txt without the line is the fix's failing test.
-A new ownership rule adds its family to the generators before its code
-is written, and its findings to known.txt only as what the rule leaves
-to a later change.
+after a run) in the same change; a known.txt without the line is the
+fix's failing test. A new ownership rule adds its family to the
+generators before its code is written, and its findings to known.txt
+only as what the rule leaves to a later change, never a safety one.
 
 ## Whether a change changes emit
 

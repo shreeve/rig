@@ -48,11 +48,14 @@ generators numbered them:
   9   a `part.*` program's verdict is not its twin's (twins.py)
   place  a family whose marked placements want one verdict and get two
 
-A run fails on a finding known.txt does not list, and lists the known
-ones it no longer finds (`--report` shows both). `--update` rewrites the
-lines of known.txt that the last run's shards covered, so a fix that
-ends a finding removes its line, and a known.txt without that line is
-the fix's failing test.
+known.txt is exactly what main gives: a run fails on a finding it does
+not list (`+ CLASS ID`) and on a line it lists that the run covered and
+no longer finds (`- CLASS ID`, to remove). It never lists a finding of
+REFUSED, which `--update` and `--apply` refuse to add. An oracle finding
+is one function's rejection, matched by its rule and message too:
+`oracle ID FUNCTION RULE L:C MESSAGE`. `--update` rewrites the lines the
+last run's shards covered, so a fix that ends a finding removes its
+line, and a known.txt without that line is the fix's failing test.
 
 The sample (`--set sample`, the core's `views.N` jobs) is every trap,
 then families of the generated programs in a fixed shuffled order, each
@@ -108,6 +111,9 @@ RUN_SECONDS = 60      # each program's run
 STEPS = ("check", "run", "oracle", "zig")
 CHECK_CLASSES = ("0", "1", "1b", "2", "3", "4", "5", "6", "7", "8", "9", "place")
 STEP_OF = {**{c: "check" for c in CHECK_CLASSES}, "run": "run", "oracle": "oracle", "zig": "zig"}
+# Safety findings: known.txt never lists one. Each is fixed, or the
+# generator or the spec changes, with review.
+REFUSED = ("0", "1", "1b", "run")
 
 
 def sha256(*parts):
@@ -428,7 +434,7 @@ def oracle(args, rows, tmp):
         if p.returncode not in (0, 1) or (p.returncode == 1 and not diffs) or not re.search(r"^oracle: \d+ programs", t, re.M):
             raise SystemExit(f"rig-oracle failed (exit {p.returncode}): {t[-600:]}")
         for j, line in diffs:
-            got.setdefault(part[int(j)]["id"], []).append(line[:300])
+            got.setdefault(part[int(j)]["id"], []).append(" ".join(line.replace("prod=accept ref=reject ", "").split())[:300])
         shutil.rmtree(os.path.join(tmp.dir, "p"), ignore_errors=True)
     return got
 
@@ -555,15 +561,25 @@ def read_known(path=KNOWN):
     head, found = [], set()
     if os.path.exists(path):
         for line in open(path):
-            w = line.split()
+            w = line.split(None, 1)
             if not w or line.startswith("#"):
                 if not found:
                     head.append(line.rstrip("\n"))
                 continue
-            if len(w) != 2 or w[0] not in STEP_OF:
-                raise SystemExit(f"test/views/known.txt: not `CLASS ID`: {line.strip()}")
-            found.add((w[0], w[1]))
+            if len(w) != 2 or w[0] not in STEP_OF or (w[0] == "oracle") != (" " in w[1].strip()):
+                raise SystemExit(f"test/views/known.txt: not `CLASS ID` (`oracle ID FUNCTION RULE L:C MESSAGE`): {line.strip()}")
+            if w[0] in REFUSED:
+                raise SystemExit(f"test/views/known.txt lists a safety finding, which is fixed, never listed: {line.strip()}")
+            found.add((w[0], w[1].strip()))
     return head, found
+
+
+def refuse(lines):
+    """Refuse, before known.txt changes, to list a finding of REFUSED."""
+    bad = sorted(l for l in lines if l[0] in REFUSED)
+    for c, i in bad:
+        print(f"views: refused: `{c} {i}` is a safety finding: fix it, or change the generator or the spec, with review", file=sys.stderr)
+    return bool(bad)
 
 
 def write_known(head, found):
@@ -575,7 +591,7 @@ def write_known(head, found):
 
 
 def in_domain(line, domain):
-    return line[1] in domain.get(STEP_OF[line[0]], ())
+    return line[1].split(" ", 1)[0] in domain.get(STEP_OF[line[0]], ())
 
 
 def out_dir(args):
@@ -615,13 +631,15 @@ def report(args):
     for c, i in gone:
         print(f"- {c} {i}")
     print(f"views: {len(found)} findings, {len(new)} new, {len(gone)} gone, of {len(known)} known", file=sys.stderr)
-    return 1 if new else 0
+    return 1 if new or gone else 0
 
 
 def update(args):
     head, known = read_known()
     found, domain, _ = merged(args)
     keep = {l for l in known if not in_domain(l, domain)}
+    if refuse(found):
+        return 1
     write_known(head, keep | found)
     print(f"views: known.txt: {len(keep | found)} findings ({len(found - known)} added, {len(known - found - keep)} removed)")
     return 0
@@ -631,9 +649,11 @@ def apply(args):
     head, known = read_known()
     text = sys.stdin.read() if args.apply == "-" else open(args.apply).read()
     add, rm = set(), set()
-    for m in re.finditer(r"^\s*([+-]) (\S+) (\S+)(\s+#.*)?$", text, re.M):
+    for m in re.finditer(r"^\s*([+-]) (\S+) (.+?)(?:  # .*)?$", text, re.M):
         if m[2] in STEP_OF:
-            (add if m[1] == "+" else rm).add((m[2], m[3]))
+            (add if m[1] == "+" else rm).add((m[2], m[3].strip()))
+    if refuse(add):
+        return 1
     write_known(head, (known - rm) | add)
     print(f"views: known.txt: {len(add - known)} added, {len(known & rm)} removed")
     return 0
@@ -753,7 +773,8 @@ def shard(args):
             lap("zig")
         if "oracle" in args.steps:
             for i, lines in oracle(args, accepted, tmp).items():
-                F["oracle", i] = lines[0]
+                for line in lines:
+                    F["oracle", f"{i} {line}"] = "the reference checker rejects it"
             domain["oracle"] = [r["id"] for r in accepted]
             lap("oracle")
         if "run" in args.steps:
@@ -778,11 +799,11 @@ def shard(args):
     print(f"views: {args.set} {k}/{n}: {len(rows)} programs, {len(accepted)} accepted, {len(domain.get('run', []))} run, "
           f"{len(domain.get('zig', []))} families' Zig compared; {len(F)} findings ({', '.join(f'{c} {counts[c]}' for c in sorted(counts))}), "
           f"{len(new)} new, {len(gone)} gone; seconds: {', '.join(f'{s} {v:.1f}' for s, v in took.items())}; CPU {cpu():.1f} s")
-    for c, i in gone[:20]:
-        print(f"- {c} {i}")
+    for c, i in gone[:40]:
+        print(f"- {c} {i}  # gone: take the line out of known.txt")
     for c, i in new[:40]:
         print(f"+ {c} {i}  # {F[c, i]}")
-    if new:
+    if new or gone:
         print(f"views: `test/views/views.py --show ID` prints a program, its verdict, and what it got")
         return 1
     if key and not args.only:

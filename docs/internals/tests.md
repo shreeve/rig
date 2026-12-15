@@ -460,9 +460,13 @@ judge turns their answers into findings, `CLASS ID` a line:
 | `bin/rig-oracle` over each accepted program | `oracle`: a function it rejects |
 | the Zig of a family's accepted placements that want OK | `zig`: not the same, comments aside |
 
-`test/views/known.txt` lists every finding main gives, sorted. A shard
-fails on a finding it does not list (`+ CLASS ID`, with what was found)
-and lists the listed ones it no longer finds (`- CLASS ID`). The core's
+`test/views/known.txt` lists exactly the findings main gives, sorted,
+an oracle finding with its function, rule, and message. A shard fails
+on a finding it does not list (`+ CLASS ID`, with what was found) and
+on a listed one it covered and no longer finds (`- CLASS ID`, to take
+out). It never lists a safety finding (`0`, `1`, `1b`, `run`):
+`--update` and `--apply` refuse one, which is fixed, or the generator
+or the spec changes with review. The core's
 `views.N` jobs run a sample: every trap, then families in a fixed order
 while each shows a new pair of header, source, part, keep, or next step,
 1,528 programs, of which the traps and the first 40 families are built

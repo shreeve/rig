@@ -1,10 +1,13 @@
 # Every finding test/views/views.py gives on main, one `CLASS ID` a line,
-# sorted. A shard fails on a finding not here and lists the ones here it
-# no longer finds. The classes are views.py's judge_check, judge_run,
-# judge_zig, and oracle (test/README.md, "The generated ownership
-# tests"). A fix that ends a finding takes its line out; `views.py --set
-# full --update` rewrites the lines its last full run covered, and
-# `--apply FILE` applies a report's `+`/`-` lines.
+# sorted; an oracle finding is `oracle ID FUNCTION RULE L:C MESSAGE`. It
+# is exactly what main gives: a shard fails on a finding not here, and on
+# a line here it covered and no longer finds, which comes out in the same
+# change. It never lists a safety finding (classes 0, 1, 1b, and run, the
+# REFUSED of views.py): one is fixed, or the generator or the spec changes
+# with review. The classes are views.py's (test/README.md, "The generated
+# ownership tests"). `views.py --set full --update` rewrites the lines its
+# last full run covered, and `--apply FILE` applies a report's `+`/`-`
+# lines; both refuse a safety finding.
 2 fd/ic/mc:held:self:ctr:none:----
 2 fd/ic:fld:call:ctr:none:---
 2 fd/ic:fld:call:ctr:sib:---
@@ -11102,8 +11105,8 @@
 9 part.while:own:vtr:ret:none:-?
 9 part.while:own:vtr:ret:none:?-
 9 part.while:own:vtr:ret:none:??
-oracle trap:arr_rest_ok
-oracle trap:gen_copy
+oracle trap:arr_rest_ok main C5 66:3 a loan of a temporary outlives its statement
+oracle trap:gen_copy last C5 67:3 `xs` does not live long enough: a loan of it is still live
 place mv/ic:call:call:new:none
 place mv/mw.sl:call:self:new:none
 place mv/mw.sl:cview:self:new:none
