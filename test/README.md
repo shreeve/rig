@@ -5,15 +5,19 @@
 `test/rig/*.rig.test` (every behavior and rejection test), every
 ```` ```rig ```` block of the docs, `examples/`, `test/torture/`, the
 unit tests, the reference ownership checker's sets, the scripts of
-`test/cli/` (alone as `cli`), and the probes of past reviews,
-`test/rig/probes-*.rig.test` (alone as `probes`), all in its core. Run it from the Rig directory:
+`test/cli/` (alone as `cli`), the probes of past reviews,
+`test/rig/probes-*.rig.test` (alone as `probes`), and a sample of the
+generated ownership tests, `test/views/` (alone as `views`), all in its
+core. Run it from the Rig directory:
 
 ```bash
 swarm test/rig.rip                 # the core
 swarm test/rig.rip cli             # the scripts of test/cli alone
 swarm test/rig.rip probes          # the probes of past reviews alone
 swarm test/rig.rip matrix          # the matrix's programs whose own Zig changed, built and run
-swarm test/rig.rip all             # the core and the matrix: the full suite, before a release
+swarm test/rig.rip views           # the sample of the generated ownership tests alone
+swarm test/rig.rip views-full      # every generated ownership test (hours of CPU: burst)
+swarm test/rig.rip all             # the core, the matrix, and views-full: the full suite, before a release
 swarm test/rig.rip std-text        # test/rig/std-text.rig.test alone
 swarm test/rig.rip doc             # the doc examples alone (doc-SPEC: SPEC.md's)
 swarm test/rig.rip cli.lsp         # one script of test/cli, by its name
@@ -41,6 +45,7 @@ A case that fails lands in `.swarm/died`, with its reason in
 | `test/oracle/` | the reference ownership checker and its lists (docs/internals/tests.md) |
 | `test/lanes/` | the SIMD lane grids `test/cli/lane_grid.sh` generates and checks |
 | `test/matrix.py`, `test/hints.py` | the matrix and the view hints' check (below) |
+| `test/views/` | the generated ownership tests: generators, the base's frozen verdicts, the known findings, and the driver (below) |
 
 Beside them, by hand: `bench/json/check/` compares `std.json` with
 Python's `json` module, and `tools/equiv.py` proves a refactor changed
@@ -321,6 +326,65 @@ The build store is kept small by tools/store-trim, which the runner and
 matrix.py run before they build: an entry unused for 5 days goes, and
 the least recently used while the store is over
 `RIG_BUILD_STORE_MAX_GB` gigabytes (default 40).
+
+## The generated ownership tests
+
+`test/views/` holds the generators of the 0.7.2 safety review, which
+write 324,137 programs that keep a view through a name a header
+binds (`match`, `if … as`, `while … as`, `for`, `matches`), each with
+the verdict the header-names rule gives it (docs/CORE.md §2), in every
+placement of the mark: `gen.py` (one header or a nest of two or three,
+each way of reaching the owner or making a value in the header, each
+part of the name, each way of keeping it, each next step), `twins.py`
+(the same body as a header's name and as a `v: ?R` parameter, which
+must agree), `loops.py` (loops over a part or a slice of a held view),
+and `traps.py` (hand-written traps). `filter.txt` freezes what the
+review asked a base compiler (934b7f0f1): the families it rejects for
+a reason the rule does not lift, which are dropped, the REF placements
+it settles, and its verdicts where the judge reads them, so no run
+needs that compiler.
+
+`test/views/views.py` takes each program through `rig check`, builds
+every accepted one in debug with `RIG_SANITIZE=1` and with `--release`
+and runs both (once per distinct emitted Zig), runs the reference
+ownership checker over every accepted one, and compares the Zig of a
+family's placements, which must be the same. Its judge turns what they
+say into findings, a `CLASS ID` line each: `0` a crash, `1` accepted
+where the rule rejects, `2` no mark asked for, `3` a safe program
+rejected, `4` to `8` the spelling rule's place, reports, and fixes, `9`
+a twin's other verdict, `place` a family whose placements disagree,
+`run` a run that is not clean or not the same in both modes, `oracle`
+a function of an accepted program the reference checker rejects, and
+`zig` a family whose placements emit different Zig (the docstring of
+views.py has each). `test/views/known.txt` lists every finding on
+main, sorted. A run fails on a finding it does not list, naming it
+`+ CLASS ID` with what was found, and lists those it lists that are
+gone (`- CLASS ID`).
+
+The core runs a sample, in shards (`views.1`, `views.2`): every trap,
+then families that show a new pair of header, source, part, keep, or
+next step: 1,528 programs, of which the traps and the first 40
+families, about 200, are built and run, for about 25 CPU seconds.
+`views-full`, in `all` and not in the core, runs every program in 256
+shards of about 50 CPU seconds each, 3.5 CPU hours in all, for burst
+(`tools/burst-core`, which prints the full set's report). A shard
+whose compilers, Zig, RIG_ settings, and test/views files are as they
+were when it last passed is not run again. The review's hand programs
+are cases of `test/rig/ownership-names.rig.test`. By hand:
+
+```bash
+test/views/views.py                        # the sample, one shard
+mete run -l rig:views -n 64 -t 60m -- test/views/views.py --set full --shard mete
+test/views/views.py --set full --report    # the last run's shards: + new, - gone
+test/views/views.py --set full --update    # rewrite known.txt's lines they covered
+test/views/views.py --apply FILE           # apply a report's +/- lines (burst's)
+```
+
+A fix that ends a finding takes its line out of known.txt (`--update`
+after a run); a known.txt without the line is the fix's failing test.
+A new ownership rule adds its family to the generators before its code
+is written, and its findings to known.txt only as what the rule leaves
+to a later change.
 
 ## Whether a change changes emit
 
