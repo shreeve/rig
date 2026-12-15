@@ -456,7 +456,7 @@ judge turns their answers into findings, `CLASS ID` a line:
 | Step | Finding |
 |---|---|
 | `rig check`, against the program's verdict | `0` a crash; `1` accepted where the rule rejects (`1b` where the base's loan check did); `2` no mark asked for; `3` a safe program rejected; `4` to `8` the spelling rule's error by another rule, at another line, in another number of reports, without the keep's fix, or offering a header's `?` that is not enough; `9` a `part.*` program whose verdict is not its `v: ?R` twin's; `place` a family whose placements, wanting one verdict, get two |
-| each accepted program built in debug with `RIG_SANITIZE=1` and with `--release`, once per distinct emitted Zig, and run | `run`: not exit 0 in both, or not the same output |
+| each accepted program built in debug with `RIG_SANITIZE=1` and with `--release`, once per distinct emitted Zig, and run | `run`: not exit 0 in both, or not the same output; `out`: a family whose placements print different things |
 | `bin/rig-oracle` over each accepted program | `oracle`: a function it rejects |
 | the Zig of a family's accepted placements that want OK | `zig`: not the same, comments aside |
 
@@ -464,7 +464,7 @@ judge turns their answers into findings, `CLASS ID` a line:
 an oracle finding with its function, rule, and message. A shard fails
 on a finding it does not list (`+ CLASS ID`, with what was found) and
 on a listed one it covered and no longer finds (`- CLASS ID`, to take
-out). It never lists a safety finding (`0`, `1`, `1b`, `run`):
+out). It never lists a safety finding (`0`, `1`, `1b`, `run`, `out`):
 `--update` and `--apply` refuse one, which is fixed, or the generator
 or the spec changes with review. The core's
 `views.N` jobs run a sample: every trap, then families in a fixed order

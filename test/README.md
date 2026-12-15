@@ -353,7 +353,8 @@ say into findings, a `CLASS ID` line each: `0` a crash, `1` accepted
 where the rule rejects, `2` no mark asked for, `3` a safe program
 rejected, `4` to `8` the spelling rule's place, reports, and fixes, `9`
 a twin's other verdict, `place` a family whose placements disagree,
-`run` a run that is not clean or not the same in both modes, `oracle`
+`run` a run that is not clean or not the same in both modes, `out` a
+family whose placements print different things, `oracle`
 a function of an accepted program the reference checker rejects, and
 `zig` a family whose placements emit different Zig (the docstring of
 views.py has each). `test/views/known.txt` lists exactly the findings
@@ -361,7 +362,7 @@ main gives, sorted (an oracle finding with its function, rule, and
 message). A run fails on a finding it does not list, naming it
 `+ CLASS ID` with what was found, and on a line it lists that it
 covered and no longer finds (`- CLASS ID`, to take out). It never
-lists a safety finding, `0`, `1`, `1b`, or `run`: `--update` and
+lists a safety finding, `0`, `1`, `1b`, `run`, or `out`: `--update` and
 `--apply` refuse one, which is fixed, or the generator or the spec
 changes with review.
 

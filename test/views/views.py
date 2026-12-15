@@ -24,9 +24,10 @@ into findings, one `CLASS ID` each:
           (classes 0 to 9, and `place`: below)
   run     every accepted program built in debug with RIG_SANITIZE=1 and
           with --release, and run: both must exit 0 and print the same,
-          and print nothing the program's `absent` names (`run`). A build
-          is made once per distinct emitted Zig, so placements that emit
-          the same Zig cost one build.
+          and print nothing the program's `absent` names (`run`); and the
+          placements of a family that run must print the same (`out`, by
+          family). A build is made once per distinct emitted Zig, so
+          placements that emit the same Zig cost one build.
   oracle  the reference ownership checker (bin/rig-oracle) over every
           accepted program: a function it rejects is a finding (`oracle`)
   zig     the placements of a family the spec gives one meaning must
@@ -110,10 +111,10 @@ CHECK_SECONDS = 120   # each `rig check` and `rig emit`
 RUN_SECONDS = 60      # each program's run
 STEPS = ("check", "run", "oracle", "zig")
 CHECK_CLASSES = ("0", "1", "1b", "2", "3", "4", "5", "6", "7", "8", "9", "place")
-STEP_OF = {**{c: "check" for c in CHECK_CLASSES}, "run": "run", "oracle": "oracle", "zig": "zig"}
+STEP_OF = {**{c: "check" for c in CHECK_CLASSES}, "run": "run", "out": "run", "oracle": "oracle", "zig": "zig"}
 # Safety findings: known.txt never lists one. Each is fixed, or the
 # generator or the spec changes, with review.
-REFUSED = ("0", "1", "1b", "run")
+REFUSED = ("0", "1", "1b", "run", "out")
 
 
 def sha256(*parts):
@@ -515,9 +516,18 @@ def judge_check(rows, V):
 def judge_run(R, rows):
     """The run step's findings: a run that is not exit 0 in both modes
     with the same output, or that prints what the program's `absent`
-    names (a value only a source the loop must not read again holds)."""
+    names (a value only a source the loop must not read again holds); and
+    a family whose placements that run do not all print the same."""
     F = {}
     absent = {r["id"]: r["absent"] for r in rows if r.get("absent")}
+    fam = defaultdict(dict)
+    for r in rows:
+        if r["id"] in R:
+            fam[r["fam"]][r["mark"]] = tuple(R[r["id"]].get("debug", ["GONE", "", ""])[:2])
+    for f, x in fam.items():
+        if len(set(x.values())) > 1:
+            a, b = sorted(x.items())[0], next(v for v in sorted(x.items()) if v[1] != sorted(x.items())[0][1])
+            F["out", f] = f"{a[0]} prints {a[1][1][:80]!r} (exit {a[1][0]}), {b[0]} {b[1][1][:80]!r} (exit {b[1][0]})"
     for i, v in R.items():
         x = [tuple(v.get(m, ["GONE", "", ""])[:2]) for m in ("debug", "rel")]
         if not (x[0] == x[1] and x[0][0] == 0):
@@ -755,6 +765,7 @@ def shard(args):
     tmp = Scratch()
     try:
         F, domain, plain, took = {}, {}, {}, {}
+        ran = 0
         t = time.monotonic()
 
         def lap(step):
@@ -779,8 +790,9 @@ def shard(args):
             lap("oracle")
         if "run" in args.steps:
             torun = [r for r in accepted if args.set == "full" or r.get("run")]
+            ran = len(torun)
             F.update(judge_run(run(args, torun, tmp, plain), torun))
-            domain["run"] = [r["id"] for r in torun]
+            domain["run"] = [r["id"] for r in torun] + sorted({r["fam"] for r in torun})
             lap("run")
     finally:
         tmp.close()
@@ -796,7 +808,7 @@ def shard(args):
             json.dump({"found": sorted(F), "domain": domain, "details": [[c, i, F[c, i]] for c, i in sorted(F)]}, f)
         os.rename(out + ".tmp", out)
     counts = Counter(c for c, _ in F)
-    print(f"views: {args.set} {k}/{n}: {len(rows)} programs, {len(accepted)} accepted, {len(domain.get('run', []))} run, "
+    print(f"views: {args.set} {k}/{n}: {len(rows)} programs, {len(accepted)} accepted, {ran} run, "
           f"{len(domain.get('zig', []))} families' Zig compared; {len(F)} findings ({', '.join(f'{c} {counts[c]}' for c in sorted(counts))}), "
           f"{len(new)} new, {len(gone)} gone; seconds: {', '.join(f'{s} {v:.1f}' for s, v in took.items())}; CPU {cpu():.1f} s")
     for c, i in gone[:40]:
