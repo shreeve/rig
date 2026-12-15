@@ -1021,3 +1021,37 @@ fail "a `?` over a call's plain field keeps a view of it: not the same program a
     k = ?first(rs).age
     rs = List[P]()
     print(k)
+
+test "one generic body projects at T = Int and T = String, in either order, and through a nested generic", '''
+  7 s 7
+  n 3
+  s 7 s
+'''
+  obj Box[T]
+    value: T
+
+  fun get[T](b: ?Box[T]) -> ?T
+    b.value
+
+  fun deep[T](b: ?Box[Box[T]]) -> ?T
+    x = b.value
+    x.value
+
+  sub main()
+    i = Box(value: 7)
+    s = Box(value: String("s"))
+    print(get(?i), get(?s), get(?i))
+    bb = Box(value: Box(value: String("n")))
+    bi = Box(value: Box(value: 3))
+    print(deep(?bb), deep(?bi))
+    print(get(?s), get(?i), get(?s))
+
+fail "an error at a projected place names it as written, with no `?` the program did not write", "cannot move out of `r.name`: `r` is a view"
+  obj R
+    name: String
+
+  sub main()
+    rr = R(name: String("a"))
+    r = ?rr
+    m = <r.name
+    print(m)
