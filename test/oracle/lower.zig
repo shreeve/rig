@@ -1530,7 +1530,11 @@ const Lowerer = struct {
             const rv = self.f.vars.items[r];
             // A slice is a view itself, written `?` or not: a binding of
             // it carries the loan it makes on what is sliced.
-            if (rv.kind != .write_view and !rv.alias and !isSlice(lp)) carry_from = r;
+            // A view of a String's own bytes (`match ?p.name`) is no
+            // stored `?String`: a name that binds the whole subject views
+            // the String, and carries the loan on it.
+            const own_bytes = (try self.typeOf(lp)) == self.ctx.types.string_id;
+            if (rv.kind != .write_view and !rv.alias and !isSlice(lp) and !own_bytes) carry_from = r;
             of_owner = rv.kind == .owning and !rv.alias;
         };
         const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value) and !self.partOfHeldView(value);
