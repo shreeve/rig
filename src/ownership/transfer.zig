@@ -2560,7 +2560,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             // it yields through a branch is moved with `<`.
             recv_value = try walkConsumedE(self, object_e, .argument);
         } else {
-            recv_value = try walkE(self, object_e);
+            recv_value = try walkThroughViews(self, object_e, obj);
             recv_held = recv_value;
             if (self.errors_found == callee_found) try holdRead(self, ir.Member.object(callee), .self);
             if ((recv_mode == .read or recv_mode == .write) and !actor_call and !rules.namesType(self, callee) and !handsOutValues(self, node, obj)) {
@@ -3054,6 +3054,48 @@ pub fn selfLeaves(self: *Checker, obj: Sexp, kind: LoanKind) Error!Value {
         out = try self.valueUnion(out, .{ .loans = try self.oneLoan(loan) });
     }
     return out;
+}
+
+/// `e`, a value read where it stands that is no place (`node`, without
+/// its sigils: a method's self, a `for`'s source), walked. A part reached
+/// through a view on its path (`first(?l).inn`, `head(mk()).m`, a
+/// shared handle's target) is that view's place, which the reader
+/// views where it is: so its value keeps what each such leaf's start
+/// keeps, as `?first(?l).inn` does (`walkViewedPath`), and not only
+/// what the part's own type can hold (`walkMember`). The walk is
+/// `walkE`'s; the starts' values are noted on the way (`walkNotingStarts`).
+pub fn walkThroughViews(self: *Checker, e: lowered.Expr, node: Sexp) Error!Value {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try sema.valueLeaves(self.arena(), node, &leaves);
+    const steps = try startSteps(self, leaves.items, true);
+    if (steps.len == 0) return walkE(self, e);
+    const w = try walkNotingStarts(self, e, steps);
+    return .{ .loans = try self.unionLoans(w.value.loans, w.starts) };
+}
+
+/// For each of `leaves` that is a part of no place, the step of its
+/// path whose object is no part: the value the path starts from, whose
+/// loans `walkMember` notes there (`path_reads`). With `viewed`, only
+/// the leaves reached through a view or a shared handle (`viewOnPath`).
+fn startSteps(self: *Checker, leaves: []const Sexp, viewed: bool) Error![]const u64 {
+    var steps: std.ArrayList(u64) = .empty;
+    for (leaves) |leaf| if (isPartOfNoPlace(self, leaf) and (!viewed or viewOnPath(self, leaf) != null)) {
+        var step = leaf;
+        while (isPartOfNoPlace(self, ir.get(step, .object))) step = ir.get(step, .object);
+        if (sema.decisionKeyOf(step)) |k| try steps.append(self.arena(), k);
+    };
+    return steps.items;
+}
+
+/// `walkE` of `e`, noting the loans of the value each path start of
+/// `steps` (`startSteps`) gives on the way.
+fn walkNotingStarts(self: *Checker, e: lowered.Expr, steps: []const u64) Error!struct { value: Value, starts: []const Loan } {
+    const saved = self.path_reads;
+    defer self.path_reads = saved;
+    var reads: state.PathReads = .{ .steps = steps };
+    self.path_reads = if (steps.len > 0) &reads else null;
+    const v = try walkE(self, e);
+    return .{ .value = v, .starts = reads.loans };
 }
 
 /// Whether the method `call` runs on `obj` gives values alone, never a
@@ -4018,18 +4060,9 @@ fn hasGuard(match: Sexp) bool {
 fn walkReadInPlace(self: *Checker, e: lowered.Expr, read: *[]const Loan) Error!Value {
     var leaves: std.ArrayList(Sexp) = .empty;
     try sema.valueLeaves(self.arena(), e.node, &leaves);
-    var steps: std.ArrayList(u64) = .empty;
-    for (leaves.items) |leaf| if (isPartOfNoPlace(self, leaf)) {
-        var step = leaf;
-        while (isPartOfNoPlace(self, ir.get(step, .object))) step = ir.get(step, .object);
-        if (sema.decisionKeyOf(step)) |k| try steps.append(self.arena(), k);
-    };
-    const saved = self.path_reads;
-    defer self.path_reads = saved;
-    var reads: state.PathReads = .{ .steps = steps.items };
-    if (steps.items.len > 0) self.path_reads = &reads;
-    const v = try walkE(self, e);
-    read.* = reads.loans;
+    const w = try walkNotingStarts(self, e, try startSteps(self, leaves.items, false));
+    const v = w.value;
+    read.* = w.starts;
     for (leaves.items) |leaf| if (resolvePlace(self, leaf)) |p| if (self.flowLive(p.root)) {
         const on: Loan = .{ .root = p.root, .path = p.path, .kind = .read, .pos = notes.startOf(self, leaf) };
         read.* = try self.unionLoans(read.*, (try viewOn(self, p.root, on)).loans);
@@ -4294,7 +4327,12 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
             const saved = self.viewing;
             defer self.viewing = saved;
             if (mode == .write) self.viewing = sema.decisionKeyOf(source);
-            break :value try walkE(self, source_e);
+            // A part of a view a call gives (`first(?rs).ins`) is walked
+            // where that view points, so the loop holds what it views.
+            // A source the header copies (plain data, a read view; not
+            // bound in place) keeps only what the copy holds (Core §1).
+            if (!each.in_place and types.copies(self, types.exprType(self, source))) break :value try walkE(self, source_e);
+            break :value try walkThroughViews(self, source_e, source);
         };
         // The type checker let the loop read a source a call gives in
         // place where the recorded fact says its loans name only places

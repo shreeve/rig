@@ -16,7 +16,11 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## Unreleased
+## Unreleased (0.7.3)
+
+### Breaking
+
+- **A method called through a view a call returns keeps what that view views.** v0.7.1 and v0.7.2 accepted a method's result, `Map.get`'s included, through a field or an element of a call's view result and dropped what that view views, so `k = first(mkrs(?t)).inn.nam()`, `k = pass(mk()).m.get(1) ?? "none"`, `!l.push(first(mkrs(?t)).inn.nam())`, and `if first(mkrs(?t)).m.get(1) as z` read the freed `mkrs(?t)`, and `k = first(?l).inn.nam()` let `<l` run while `k` viewed it; each is now an error ("a view of the temporary `mkrs(?t)` outlives its statement", "cannot drop `l` while a read view of it is still in use"), and the same used within its statement, `print(first(mkrs(?t)).inn.nam())`, or kept while its owner lives stays.
 
 ### Fixed
 
