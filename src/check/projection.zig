@@ -253,6 +253,27 @@ pub fn argHint(self: *Checker, call: Sexp, arg: u32, ty: TypeId, wanted: TypeId)
     return try self.ctx.arena.allocator().print("`{s}` is reached through a read view, so it is one: write `+{s}` to clone it", .{ shown, shown });
 }
 
+/// `e`, a `?x` of type `ty`: with `RIG_PROJECTION_STATS=1`, printed when
+/// the source writes its `?` and the projection would read `x` so
+/// without it (a count of the marks it makes redundant; nothing else
+/// changes). A statement checked again prints again: the count is of
+/// distinct places.
+pub fn noteWritten(self: *Checker, e: Sexp, ty: TypeId) Error!TypeId {
+    if (!sema.projection_stats or made(self, e)) return ty;
+    const at = self.ctx.span(e).start;
+    if (at >= self.ctx.source.len or self.ctx.source[at] != '?') return ty;
+    const place = ir.Read.operand(e);
+    if (place != .list or place.list.id == 0) return ty;
+    const place_ty = self.ctx.typeOf(place) orelse return ty;
+    if (!try projectable(self, place, place_ty)) return ty;
+    const src = self.ctx.source;
+    const line = 1 + std.mem.count(u8, src[0..at], "\n");
+    const start = if (std.mem.lastIndexOfScalar(u8, src[0..at], '\n')) |i| i + 1 else 0;
+    const end = std.mem.indexOfScalarPos(u8, src, at, '\n') orelse src.len;
+    std.debug.print("projection: redundant ? {d}:{d}:{d}: {s}\n", .{ src.len, line, at - start + 1, std.mem.trim(u8, src[start..end], " ") });
+    return ty;
+}
+
 /// `?o` of an `o: T?` where a generic `(?P)?` goes: the view of an
 /// optional meets an optional view, as it does a concrete one
 /// (`CompatCheck.compatible`), so `f(?r.o)` infers what `f(r.o)` does,

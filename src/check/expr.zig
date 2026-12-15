@@ -478,7 +478,7 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
             defer self.raw_depth -= 1;
             break :blk PatternCheck.synthExpr(self, ir.RawBlock.body(e));
         },
-        .read => synthView(self, e, .read),
+        .read => Projection.noteWritten(self, e, try synthView(self, e, .read)),
         .write => synthView(self, e, .write),
         .move => ViewCheck.synthMove(self, e),
         .share => ViewCheck.synthShare(self, e),
