@@ -3899,7 +3899,8 @@ fn loopBindsStringBytes(ctx: *const SemContext, loop: Sexp) bool {
 
 /// Whether a read `for` binds each element where it stands, though its
 /// type may copy (a `T` of a generic body): its body writes a view of the
-/// element or of a part of one (`?x`), which views the slot. Decided once:
+/// element or of a part of one (`?x`), or keeps the element bare over a
+/// view (`SymbolFlags.kept_bare`), which views the slot. Decided once:
 /// emit walks the elements by address, and the ownership checker views
 /// what the loop walks.
 fn bindsInPlace(ctx: *const SemContext, loop: Sexp) bool {
@@ -3911,7 +3912,7 @@ fn bindsInPlace(ctx: *const SemContext, loop: Sexp) bool {
     if (sema.isViewType(ctx, bound) or sema.moves(ctx, bound) != .depends) return false;
     // An array the header makes is the loop's own.
     const made = if (ctx.headerOf(loop)) |how| how == .taken else !hasStorage(ctx, source) and !sema.isViewType(ctx, typeOf(ctx, source) orelse return false);
-    return !made and writesViewOf(ctx, ir.For.body(loop), sym);
+    return !made and (ctx.symbols.items[sym].flags.kept_bare or writesViewOf(ctx, ir.For.body(loop), sym));
 }
 
 /// Whether `node` writes a view of `sym` or of a part of it: `?x`, `?x.a`.

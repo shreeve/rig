@@ -2499,6 +2499,16 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
 /// in the header views.
 const Unmarked = struct { at: Sexp, header: tc.HeaderName, own: bool };
 
+/// Whether header subject `e` is a view already: a read view, a slice,
+/// or a `?String` (Core sentence 4).
+pub fn viewedSubject(self: *const Checker, e: Sexp) bool {
+    const ty = self.ctx.typeOf(e) orelse return false;
+    return switch (self.ctx.types.get(ty)) {
+        .read_view, .slice, .string_view => true,
+        else => false,
+    };
+}
+
 /// Whether the source writes `?` right before `e`: a `for`'s own, which
 /// its mode holds.
 pub fn markedBefore(self: *const Checker, e: Sexp) bool {
@@ -2551,7 +2561,7 @@ fn unmarkedIn(self: *Checker, e: Sexp, of: ?tc.HeaderName, inside: bool, depth: 
         .clone => return unmarkedIn(self, ir.Clone.operand(e), of, inside, d, out),
         .array => for (ir.Array.elems(e)) |el| try unmarkedIn(self, el, of, inside, d, out),
         .call => {
-            if (!inside) if (of) |h| if (hands(self, e).kind == .made) if (self.ctx.typeOf(e)) |ty| if (!self.isPoison(ty) and !sema.isViewType(self.ctx, sema.unwrapOptionals(self.ctx, ty)) and sema.tableElem(self.ctx, ty) == null) try readBare(self, e, h, out);
+            if (!inside) if (of) |h| if (hands(self, e).kind == .made and !carriesOnlyViews(self, e)) if (self.ctx.typeOf(e)) |ty| if (!self.isPoison(ty) and !sema.isViewType(self.ctx, sema.unwrapOptionals(self.ctx, ty)) and sema.tableElem(self.ctx, ty) == null) try readBare(self, e, h, out);
             const callee = ir.Call.callee(e);
             const params = self.ctx.callParamsOf(e);
             const has_recv = if (params) |p| p.fills.len > 0 and p.fills[0] == .self else false;
@@ -2616,6 +2626,26 @@ fn holdsOnlyView(self: *Checker, e: Sexp) bool {
     return sema.isViewType(self.ctx, self.ctx.typeOf(e) orelse return true);
 }
 
+/// Whether call `e`'s result holds only views it was given: it carries a
+/// receiver or an argument, and each it carries is a view (`vw.values()`,
+/// `f(?m).values()`). It holds only existing views, so the names a header
+/// binds over it are views, forwarded bare (Core sentence 4).
+fn carriesOnlyViews(self: *Checker, e: Sexp) bool {
+    const params = self.ctx.callParamsOf(e) orelse return false;
+    const callee = ir.Call.callee(e);
+    var any = false;
+    if (callee.isKind(.member) and params.fills.len > 0 and params.fills[0] == .self and params.resultCarriesSelf()) {
+        if (!holdsOnlyView(self, ir.Member.object(callee))) return false;
+        any = true;
+    }
+    for (ir.Call.args(e), 0..) |arg, i| {
+        if (!params.resultCarries(i)) continue;
+        if (!holdsOnlyView(self, if (arg.isKind(.kwarg)) ir.Kwarg.value(arg) else arg)) return false;
+        any = true;
+    }
+    return any;
+}
+
 /// A leaf of a kept value that keeps a view a header's name holds, and
 /// whether a `?` before it, or in place of its `<`, keeps it: a name that
 /// holds a view among other things (`?Pair` of a `Pair`) would be viewed
@@ -2678,9 +2708,25 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     const binds = if (self.ctx.symbolOf(sema.pathRoot(of))) |id| (if (self.header_names.get(id)) |h| CompatCheck.sameSite(h.subject, n.by.header.subject) or rig.isHiddenLeaf(sema.pathRoot(h.subject)) else false) else false;
     const reads = try a.print("the `{s}` {s} reads `{s}` with no `?`", .{ @tagName(n.by.header.form), if (binds) "that binds it" else "it comes from", try plainText(self, n.by.at) });
     const marked = try a.print("`?{s}`", .{shown});
-    const header = if (n.by.own) "" else try a.print("`{s}`", .{try headerMarked(self, n.by)});
-    const fix = if (n.by.own) marked else if (n.marks) try a.print("{s}, or {s}", .{ marked, header }) else header;
+    // A part of a view a call returns (`pass(xs)[0]`) is a place of what
+    // the view views, which the header's `?` keeps as well.
+    const by_header = !n.by.own or callView(self, n.by.at);
+    const header = if (by_header) try a.print("`{s}`", .{try headerMarked(self, n.by)}) else "";
+    const fix = if (!by_header) marked else if (n.marks) try a.print("{s}, or {s}", .{ marked, header }) else header;
     try self.ctx.errAtEdits(n.leaf, row, &edits, "`{s}` is for use: {s}; to keep {s} {s}, write {s}", .{ name, reads, what, where, fix });
+}
+
+/// Whether place `e` is a part of a read view a call returns, which views
+/// only places, with no `<` before it: `pass(xs)[0]`, `pass(ps)[0].name`.
+/// One of a temporary (`pass(mk())[0]`) ends with the header, `?` or not.
+fn callView(self: *Checker, e: Sexp) bool {
+    if (!e.isKind(.member) and !e.isKind(.index)) return false;
+    const start = self.ctx.span(e).start;
+    if (start > 0 and self.ctx.source[start - 1] == '<') return false;
+    const root = sema.pathRoot(e);
+    if (!root.isKind(.call)) return false;
+    const ty = self.ctx.typeOf(root) orelse return false;
+    return self.ctx.types.get(ty) == .read_view and sema.livesIn(self.ctx, root).onlyPlaces();
 }
 
 /// The header of `u` as it is written, with its `?`: `match ?t`,
@@ -2982,6 +3028,17 @@ fn unmarkedView(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error
     // A function views itself, and an error's value is bound first.
     if (made.callable() != null or made.has(.code) or sema.errorValueViewed(self.ctx, from, want)) return false;
     if (self.expect.view_arg != .nil and try mayYield(self, self.expect.view_arg, e)) return false;
+    // A type parameter's value a header binds over a view is a view of
+    // its place already, read where it stands: forwarded bare, viewed as
+    // `?x` views it.
+    if (e == .src and kind == .read and sema.copies(self.ctx, actual) == .depends) if (self.header_names.get(place.sym.?)) |h| if (h.views) {
+        (try self.ctx.symbolMut(place.sym.?)).flags.kept_bare = true;
+        var view = sema.viewAs(self.ctx, from, .read, expected) orelse return false;
+        view.implicit = true;
+        try self.ctx.record(.uses, e, .view);
+        try self.ctx.recordView(e, view);
+        return true;
+    };
     const shown = try plainText(self, e);
     const at = self.ctx.span(e).start;
     const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};

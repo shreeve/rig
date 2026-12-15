@@ -22,6 +22,14 @@ the `rig` to check with).
 
 - **A method called through a view a call returns keeps what that view views.** v0.7.1 and v0.7.2 accepted a method's result, `Map.get`'s included, through a field or an element of a call's view result and dropped what that view views, so `k = first(mkrs(?t)).inn.nam()`, `k = pass(mk()).m.get(1) ?? "none"`, `!l.push(first(mkrs(?t)).inn.nam())`, and `if first(mkrs(?t)).m.get(1) as z` read the freed `mkrs(?t)`, and `k = first(?l).inn.nam()` let `<l` run while `k` viewed it; each is now an error ("a view of the temporary `mkrs(?t)` outlives its statement", "cannot drop `l` while a read view of it is still in use"), and the same used within its statement, `print(first(mkrs(?t)).inn.nam())`, or kept while its owner lives stays.
 
+### Fixed
+
+- **A write through a held write view in an arm over it is an error.** With `hw = !t`, `match hw` with `v => !hw.append("…")` and then `print(v)` was accepted and read the freed text; so did `hw = String(..)` in the arm, `!hl.clear()` in a `[x, ..]` arm, a `hw: !String` parameter, and `hw2 = !hw`. `v` views `t` now, so each is "cannot change `hw` while a read view of it is still in use".
+- **A name a header binds over a held write view is kept with a `?` in either place.** With `hw = !t`, `match hw` with `v => keep = ?v` said "a view of `v` does not outlive the `match` that reads `hw`", while `match ?hw` with `keep = v` was accepted. `hw` given bare is only read, so the `match` reads `t` where it stands: both keep the same view, with the same Zig, and a change of `t` or `hw` while `keep` lives is still an error.
+- **A name a header binds over a call that holds only views is a view, forwarded bare.** `for v in pass(?m).values()`, `for v in vw.values()` with `vw = ?m`, and `for v in pass(vw).values()` with `k = v` said "`v` is for use", though the first is the header fix the error for `for v in pass(m).values()` offers. What the call makes holds only the views it was given, so its names are views (Core sentence 4); a change of `m` while `k` lives is still an error.
+- **A type parameter's value a header binds over a view is forwarded bare.** `for x in xs` over `xs: ?List[T]` with `return x`, the same over `?xs`, `if o as v` over `o: ?(T?)` with `return v`, and `k = x` over `?xs` said "cannot return a view of `x`, which belongs to this function" or asked for `?x`. Their names are views of their places, as they are for a concrete type; over an owner (`for x in xs` of `xs: List[T]`) the `?` is still asked for.
+- **`?bs[..].len` checks.** A length read through a slice made with no `?` stopped a self-checking build with "an implicit view the ownership checker never walked".
+
 ## v0.7.2 (2026-12-15)
 
 The [release notes](docs/releases/v0.7.2.md) summarize it and say what to

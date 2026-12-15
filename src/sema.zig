@@ -1126,6 +1126,10 @@ pub const SymbolFlags = packed struct(u64) {
     /// A `for` element that views a slot of the List the loop walks in
     /// place (`forViewsSlot`).
     slot_view: bool = false,
+    /// A type parameter's value a header binds over a view, kept bare as
+    /// the view it is (`ViewCheck.unmarkedView`): a `for` binds it where it
+    /// stands (`lower.bindsInPlace`), as it does for `?x`.
+    kept_bare: bool = false,
     /// Typecheck decided the binding's access (`Symbol.access`, null
     /// included): a `match`, `as`, or loop binding.
     access_decided: bool = false,
@@ -1187,7 +1191,7 @@ pub const SymbolFlags = packed struct(u64) {
     open_set: bool = false,
     _: u5 = 0,
     /// Room for flags to come.
-    spare: u29 = 0,
+    spare: u28 = 0,
 };
 
 /// How a method takes its self, from the declared first parameter.

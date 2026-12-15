@@ -3553,9 +3553,10 @@ pub fn walkReturn(self: *Checker, e: lowered.Expr) Error!void {
 pub fn walkReturnValueE(self: *Checker, e: lowered.Expr, part: ?TypeId) Error!Value {
     const expr = e.node;
     var value: Value = .{};
-    if (expr == .src and types.erasesCopy(self, expr)) {
+    if (expr == .src and (types.erasesCopy(self, expr) or bareView(self, expr) != null)) {
         // A read view erased to an API object of a copy, a local of
-        // this block (`walk`).
+        // this block (`walk`), and a name viewed where it stands
+        // (`ViewCheck.unmarkedView`), which does not move.
         value = try walkE(self, e);
     } else if (expr == .src) {
         try rules.checkNoImplicitCopy(self, expr, .ret, true);

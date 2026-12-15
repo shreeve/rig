@@ -313,6 +313,219 @@ test "a view of a held write view that is only used needs none", "3 2\n2"
   xs = List([3, 2])
   f(!xs)
 
+test "a name a header binds over a held write view is kept with a `?` in either place", "abc abc abc\nabc abc abc\nab ab\nab ab", whole: true
+  # `hw` is only read: its names stand for the place it views, `t`, so
+  # `match hw` / `?v` and `match ?hw` / `v` keep the same view.
+
+  enum Tok
+    name(s: String)
+    num(n: Int)
+
+  obj P
+    name: String
+
+  sub main()
+    t = String("abc")
+    hw = !t
+    a: ?String = ""
+    b: ?String = ""
+    c: ?String = ""
+    match hw
+      "" => pass
+      v => a = ?v
+    match ?hw
+      "" => pass
+      v => b = v
+    for x in hw.split(" ")
+      c = ?x
+    print(a, b, c)
+    p = P(name: String("abc"))
+    hp = !p
+    match hp.name
+      "" => pass
+      v => a = ?v
+    match ?hp.name
+      "" => pass
+      v => b = v
+    for x in hp.name.split(" ")
+      c = ?x
+    print(a, b, c)
+    k = Tok.name(s: String("ab"))
+    hk = !k
+    if hk matches .name(s)
+      a = ?s
+    match ?hk
+      .name(s) => b = s
+      _ => pass
+    print(a, b)
+    l = List[String]()
+    !l.push(String("ab"))
+    hl = !l
+    match hl
+      [x, ..] => a = ?x
+      _ => pass
+    match ?hl
+      [x, ..] => b = x
+      _ => pass
+    print(a, b)
+
+fail "a name kept over a held write view keeps its place viewed", "16:3: cannot change `hw` while a read view of it is still in use", "22:4: cannot use `u` while a write view of it is still in use", "28:3: cannot reassign `hk` while a read view of it is still in use", errors: 3, whole: true
+  enum Tok
+    name(s: String)
+    num(n: Int)
+
+  sub main()
+    t = String("abc")
+    hw = !t
+    a: ?String = ""
+    b: ?String = ""
+    match hw
+      "" => pass
+      v => a = ?v
+    match ?hw
+      "" => pass
+      v => b = v
+    !hw.append("x")
+    print(a, b)
+    u = String("abc")
+    hu = !u
+    match hu
+      v => a = ?v
+    !u.append("x")
+    print(a)
+    k = Tok.name(s: String("ab"))
+    hk = !k
+    if hk matches .name(s)
+      a = ?s
+    hk = Tok.num(n: 1)
+    print(a)
+
+fail "a name bound over a held write view is viewed while the arm writes through it", "5:7: cannot change `hw` while a read view of it is still in use", "14:7: cannot change `hw` while a read view of it is still in use", "21:7: cannot reassign `hu` while a read view of it is still in use", "28:7: cannot change `hl` while a read view of it is still in use", "37:7: cannot change `hw2` while a read view of it is still in use", errors: 5, whole: true
+  sub param(hw: !String)
+    match hw
+      "" => pass
+      v =>
+        !hw.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        print(v)
+
+  sub main()
+    t = String("abc")
+    hw = !t
+    match hw
+      "" => pass
+      v =>
+        !hw.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        print(v)
+    u = String("abc")
+    hu = !u
+    match hu
+      "" => pass
+      v =>
+        hu = String("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        print(v)
+    l = List[String]()
+    !l.push(String("ab"))
+    hl = !l
+    match hl
+      [x, ..] =>
+        !hl.clear()
+        print(x)
+      _ => pass
+    w = String("abc")
+    hw1 = !w
+    hw2 = !hw1
+    match hw2
+      "" => pass
+      v =>
+        !hw2.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        print(v)
+    s = String("abc")
+    param(!s)
+
+test "a name a header binds over a call that holds only views is a view, forwarded bare", "b\nb\nb\nb\nb\nb"
+  # `pass(?m)` gives a view, and `.values()` of it holds only that view:
+  # the names the `for` binds are views (Core sentence 4), as over `?m`.
+  # The `?` the bare `for v in pass(m).values()` asks for is enough.
+  fun pass(x: ?Map[Int, String]) -> ?Map[Int, String]
+    x
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("b"))
+    vw = ?m
+    for v in pass(?m).values()
+      k = v
+      print(k)
+    for v in pass(vw).values()
+      k = v
+      print(k)
+    for v in vw.values()
+      k = v
+      print(k)
+    for v in pass(m).values()
+      k = ?v
+      print(k)
+    for v in ?m.values()
+      k = v
+      print(k)
+    for v in (?pass(m)).values()
+      k = v
+      print(k)
+
+fail "a name kept over a call that holds only views keeps what they view", "11:3: cannot change `m` while a read view of it is still in use", "17:3: cannot change `m` while a read view of it is still in use", "25:3: cannot change `n` while a read view of it is still in use", errors: 3, whole: true
+  fun pass(x: ?Map[Int, String]) -> ?Map[Int, String]
+    x
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("b"))
+    a: ?String = ""
+    for v in pass(?m).values()
+      k = v
+      a = k
+    !m.put(2, String("c"))
+    print(a)
+    vw = ?m
+    for v in vw.values()
+      k = v
+      a = k
+    !m.put(3, String("c"))
+    print(a)
+    n = Map[Int, String]()
+    !n.put(1, String("d"))
+    vn = ?n
+    for v in pass(vn).values()
+      k = v
+      a = k
+    !n.put(2, String("e"))
+    print(a)
+
+fail "a part of a view a call returns is kept with a `?` at the keep or on the header", "16:11: `v` is for use: the `match` that binds it reads `pass_xs(xs)[0]` with no `?`; to keep it in `k`, write `?v`, or `match ?pass_xs(xs)[0]`", "23:11: `v` is for use: the `match` that binds it reads `pass_ps(ps)[0].name` with no `?`; to keep it in `k`, write `?v`, or `match ?pass_ps(ps)[0].name`", errors: 2, whole: true
+  obj P
+    name: String
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  fun pass_ps(x: ?List[P]) -> ?List[P]
+    x
+
+  sub main()
+    xs = List[String]()
+    !xs.push(String("a"))
+    match pass_xs(xs)[0]
+      "" => pass
+      v =>
+        k = v
+        print(k)
+    ps = List[P]()
+    !ps.push(P(name: String("b")))
+    match pass_ps(ps)[0].name
+      "" => pass
+      v =>
+        k = v
+        print(k)
+
 test "a slice a name holds is a read view already, so what a chain over it gives needs no `?`", "ab 2"
   fun shortest(xs: []String) -> (?String)?
     return xs.min_by(|s| s.len)
