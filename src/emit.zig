@@ -3056,6 +3056,12 @@ pub const Emitter = struct {
 
     /// `emitStmt` after the mark of its place (`beginLine`).
     fn emitMarkedStmt(self: *Emitter, sexp: Sexp) Error!void {
+        // A statement inside a block whose value is a view held by
+        // pointer (`emitWriteViewPtr`) is not that value: what it yields,
+        // a `break` or a `return`, says itself whether it is a pointer.
+        const saved_ptr = self.ptr_tail;
+        defer self.ptr_tail = saved_ptr;
+        self.ptr_tail = false;
         try self.emitFlag(sexp);
         const erased = self.erased_slots.items.len;
         defer self.erased_slots.shrinkRetainingCapacity(erased);
