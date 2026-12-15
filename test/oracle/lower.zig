@@ -1533,7 +1533,7 @@ const Lowerer = struct {
             if (rv.kind != .write_view and !rv.alias and !isSlice(lp)) carry_from = r;
             of_owner = rv.kind == .owning and !rv.alias;
         };
-        const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value);
+        const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value) and !self.partOfHeldView(value);
         return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner };
     }
 
@@ -1644,6 +1644,24 @@ const Lowerer = struct {
         if (!operand.isKind(.call)) return false;
         const ty = self.ctx.typeOf(operand) orelse return false;
         return self.ctx.types.get(ty) == .read_view;
+    }
+
+    /// Whether `value` is a read view of a part of a view a call returns,
+    /// `?pass(xs)[0]`: the part is in what the view sees (Core §3, "A
+    /// loop reads a view a call returns where it points"), not in a
+    /// temporary the header made, so the names it binds may be kept
+    /// while what the call viewed lives.
+    fn partOfHeldView(self: *Lowerer, value: Sexp) bool {
+        if (!value.isKind(.read)) return false;
+        const operand = ir.Read.operand(value);
+        if (!operand.isKind(.member) and !operand.isKind(.index)) return false;
+        const root = chainRoot(operand);
+        if (!root.isKind(.call)) return false;
+        const ty = self.ctx.typeOf(root) orelse return false;
+        return switch (self.ctx.types.get(ty)) {
+            .read_view, .slice, .string_view => true,
+            else => false,
+        };
     }
 
     fn madeSubject(self: *Lowerer, named: Sexp) bool {
