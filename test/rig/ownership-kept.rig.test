@@ -785,3 +785,61 @@ test "a view a header finds in a generic body is kept bare", whole: true, '''
     !xs.push(?b)
     !xs.push(?a)
     print(through(a, b), paired(a, b), last(?xs, b))
+
+test "a type parameter's value a header binds over a view is kept bare", whole: true, '''
+  abc
+  4
+  abc
+  3
+  de
+  5
+'''
+  # `xs`, `?xs`, and `o` are views: each name they give is a view of its
+  # place, whatever `T` is, so it is returned or kept with no `?`.
+
+  fun pick[T](xs: ?List[T]) -> ?T
+    for x in xs
+      return x
+    panic("none")
+
+  fun first[T](xs: ?List[T]) -> ?T
+    for x in ?xs
+      return x
+    panic("none")
+
+  fun get[T](o: ?(T?)) -> ?T
+    if o as v
+      return v
+    panic("none")
+
+  sub show[T: Print](xs: List[T])
+    k = ?xs[0]
+    for x in ?xs
+      k = x
+    print(k)
+
+  sub main()
+    t = List[String]()
+    !t.push(String("abc"))
+    l = List([4, 5])
+    print(pick(?t))
+    print(first(?l))
+    o: String? = String("abc")
+    print(get(?o))
+    i: Int? = 3
+    print(get(?i))
+    u = List[String]()
+    !u.push(String("a"))
+    !u.push(String("de"))
+    show(<u)
+    show(List([4, 5]))
+
+fail "a type parameter's value a header binds over an owner is kept with a `?`", "4:9: a view of `x` is kept here, so it is written `?x`", errors: 1, whole: true
+  sub show[T: Print](xs: List[T])
+    k = ?xs[0]
+    for x in xs
+      k = x
+    print(k)
+
+  sub main()
+    show(List([4, 5]))
