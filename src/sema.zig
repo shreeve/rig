@@ -16017,6 +16017,10 @@ pub var projection: bool = false;
 /// With the projection on, `RIG_PROJECTION_STATS=1` prints each written
 /// `?` it makes redundant (`Projection.noteWritten`): a count, no more.
 pub var projection_stats: bool = false;
+/// With the projection on, `RIG_PROJECTION_VERIFY=1` checks each place it
+/// decides against the rule as the whole statement finds it, and prints
+/// each that disagrees (`Projection.verify`).
+pub var projection_verify: bool = false;
 
 pub const Answer = enum { no, yes, depends };
 

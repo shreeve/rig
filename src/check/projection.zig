@@ -1,13 +1,18 @@
 //! The implicit read-view projection, behind `RIG_PROJECTION=1`
 //! (`sema.projection`): a place reached through a read view is itself a
 //! read view, and plain data is still copied. It is a spelling only:
-//! such a place `x` is read as if written `?x`. A statement is checked
-//! as written; each place the check finds so is then written `?x` in
-//! the tree (`rewrite`), what the check recorded is taken back, and the
-//! statement is checked again (`Checker.checkUnderMark`). Every later
+//! such a place `x` is read as if written `?x`. It is decided in one
+//! pass, where the place is checked: once its object is typed, and
+//! before anything of the place itself (`place`, `slicePlace`), from
+//! the place's type, its path, and where it stands in its statement
+//! (`contextOf`, the slots a `?x` could be written in). A place found
+//! so is made `?x` where it stands, in the node every holder of it
+//! has, and checked as that `?x` is (`project`): its object's type is
+//! taken as it was found, and nothing is checked twice. Every later
 //! pass, the loan check and emit among them, sees the `?x` a program
 //! could have written, so the two mean one program: the same verdict,
-//! the same loans, the same Zig.
+//! the same loans, the same Zig. `RIG_PROJECTION_VERIFY=1` checks the
+//! decision against the rule as the whole statement finds it (`verify`).
 //!
 //! A place is reached through a read view when its path starts at a
 //! value whose type is a read view (a `?T` parameter or name, `@` of a
@@ -29,35 +34,280 @@ const Checker = tc.Checker;
 const CallCheck = @import("calls.zig");
 const CompatCheck = @import("compat.zig");
 const ViewCheck = @import("views.zig");
+const ExprCheck = @import("expr.zig");
+const FlowCheck = @import("flow.zig");
+const StdFormCheck = @import("stdforms.zig");
+const PatternCheck = @import("patterns.zig");
 
-/// A place found to be a read view, to be written `?x`: as a value, or
-/// as the self of a method that reads it (`?x.m()`, whose `?` is the
-/// self's).
+/// A place the rule finds to be a read view as the whole statement is
+/// checked (`RIG_PROJECTION_VERIFY=1`): as a value, or as the self of a
+/// method that reads it (`?x.m()`, whose `?` is the self's).
 pub const Found = struct { node: parser.NodeId, self: bool };
 
-/// `e`, a field, element, or slice just typed `ty`, as a value: noted
-/// when it is reached through a read view and is no plain data.
-pub fn noteValue(self: *Checker, e: Sexp, ty: TypeId) Error!TypeId {
-    if (!sema.projection or e != .list or e.list.id == 0) return ty;
-    if (try projectable(self, e, ty)) try self.projections.append(self.ctx.allocator, .{ .node = e.list.id, .self = false });
-    return ty;
+/// Where a place stands in its statement: the slot that holds it, what
+/// holds it there, and what holds that.
+const At = struct { slot: *Sexp, parent: Sexp, at: usize, grand: Sexp, gat: usize };
+
+/// What a place reached through a read view is read as where it stands
+/// (`contextOf`): left as written, `?x`, a `for` that reads it, or the
+/// self of method `receiver`, `?x.m()` when `m` reads it.
+const Context = union(enum) { skip, value, for_source, receiver: []const u8 };
+
+/// `e`, a field or an element, once its object is typed `obj_ty`: when
+/// it is reached through a read view and is no plain data, made `?e`
+/// and checked so (`project`), its type that view's. Null for a place
+/// left as written, checked on as it is.
+pub fn place(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
+    const root = self.stmt_root orelse return null;
+    if (e.list.id == 0 or self.isPoison(obj_ty)) return null;
+    const ty = (try placeType(self, e, obj_ty)) orelse return null;
+    if (!plainless(self, ty)) return null;
+    return decide(self, root, e, obj_ty, ty);
 }
 
-/// `recv`, the self of a method that reads it, written bare: noted when
-/// it is reached through a read view and is no plain data.
-pub fn noteSelf(self: *Checker, recv: Sexp) Error!void {
-    if (!sema.projection or recv != .list or recv.list.id == 0) return;
-    if (!recv.isKind(.member) and !recv.isKind(.index)) return;
+/// `slice`, `xs[a..b]`, once its object is typed `obj_ty`: as `place`,
+/// for a slice of a value a slice views.
+pub fn slicePlace(self: *Checker, slice: Sexp, obj_ty: TypeId) Error!?TypeId {
+    const root = self.stmt_root orelse return null;
+    if (slice.list.id == 0 or self.isPoison(obj_ty) or !CallCheck.sliceViewsObject(self, obj_ty)) return null;
+    return decide(self, root, slice, obj_ty, obj_ty);
+}
+
+fn decide(self: *Checker, root: *Sexp, e: Sexp, obj_ty: TypeId, ty: TypeId) Error!?TypeId {
+    if (!try through(self, e)) return null;
+    // A part of a value a header's subject makes is walked in it
+    // (`PatternCheck.madeBase`), as `?` would not have it: left as written.
+    if (self.expect.held_base != .nil and CompatCheck.sameSite(sema.pathRoot(e), self.expect.held_base)) return null;
+    const a = locate(root, .nil, 0, .nil, 0, e.list.ptr, 0) orelse return null;
+    switch (contextOf(self, a)) {
+        .skip => return null,
+        .value => return try project(self, e, a, obj_ty, ty, false),
+        .for_source => {
+            @constCast(a.parent.items())[ir.slot(.@"for", .mode)] = .{ .tag = .read };
+            try self.projected.put(self.ctx.allocator, e.list.id, {});
+            return null;
+        },
+        .receiver => |method| {
+            // A chain's source is found while it is typed to learn its
+            // type, and is the chain's self (`chainRoot`).
+            if (!CompatCheck.sameNode(e, self.expect.self_obj)) {
+                if (rig.isChainStage(method) or rig.isChainConsumer(method)) self.chain_root = e;
+                return null;
+            }
+            if ((try selfMode(self, ty, method)) != .read) return null;
+            return try project(self, e, a, obj_ty, ty, true);
+        },
+    }
+}
+
+/// The type of field or element `e` of an object of type `obj_ty`, as
+/// `CallCheck.memberOf` or `CallCheck.indexInto` gives it, recording
+/// nothing: a data field's, or a List's, an array's, or a slice's
+/// element's. Null for anything else, which is left as written.
+fn placeType(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
+    if (e.isKind(.member)) {
+        const name = self.text(ir.Member.name(e));
+        if (try sema.lookupDataField(self.ctx, obj_ty, name)) |f| return f.ty;
+        const decl = sema.nominalDecl(self.ctx, sema.unwrapAccess(self.ctx, obj_ty)) orelse return null;
+        const module_id = decl.module_id orelse return null;
+        const f = (try CompatCheck.findDataField(self.ctx, decl.symbol().fields orelse &.{}, name)) orelse return null;
+        return try sema.importType(self.ctx, self.ctx.foreign_semas.get(module_id).?, f.ty, module_id);
+    }
+    const peeled = sema.unwrapReadAccess(self.ctx, obj_ty);
+    if (sema.tableElem(self.ctx, peeled) != null) return null;
+    return switch (self.ctx.types.get(peeled)) {
+        .array => |a| a.elem,
+        .slice => |sl| sl.elem,
+        else => sema.listElem(self.ctx, peeled),
+    };
+}
+
+/// Whether a place of type `ty` is no plain data: no view, no `Cell`,
+/// and no value that copies.
+fn plainless(self: *Checker, ty: TypeId) bool {
+    if (self.isPoison(ty)) return false;
+    switch (self.ctx.types.get(ty)) {
+        .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
+        else => {},
+    }
+    if (sema.isCell(self.ctx, sema.unwrapViews(self.ctx, ty))) return false;
+    return sema.copies(self.ctx, ty) != .yes;
+}
+
+/// Where the node `target` stands in what `slot` holds.
+fn locate(slot: *Sexp, parent: Sexp, at: usize, grand: Sexp, gat: usize, target: [*]const Sexp, depth: u16) ?At {
+    if (slot.* != .list) return null;
+    if (slot.list.ptr == target) return .{ .slot = slot, .parent = parent, .at = at, .grand = grand, .gat = gat };
+    if (depth > 1024) return null;
+    for (@constCast(slot.items()), 0..) |*child, i| if (locate(child, slot.*, i, parent, at, target, depth + 1)) |found| return found;
+    return null;
+}
+
+/// What a place is read as where `a` says it stands: left as written
+/// where `?x` would mean something else (the object of a path, the
+/// operand of a sigil, an assignment's target, what `??` unwraps, what
+/// a closure captures), a `for`'s source read (`for v in ?x`), the self
+/// of a method, or `?x` anywhere else.
+fn contextOf(self: *Checker, a: At) Context {
+    const kind = a.parent.kind() orelse return .value;
+    switch (kind) {
+        .member => if (a.at == ir.slot(.member, .object)) {
+            if (a.grand.isKind(.call) and a.gat == ir.slot(.call, .callee)) return .{ .receiver = self.text(ir.Member.name(a.parent)) };
+            return .skip;
+        },
+        .index, .inst => if (a.at == ir.slot(.member, .object)) return .skip,
+        .read, .write, .move, .share, .weak, .box, .drop, .propagate, .propagate_none, .paren, .spread, .destructure => return .skip,
+        .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .captures => return .skip,
+        .@"??" => if (a.at == ir.slot(.@"??", .left)) return .skip,
+        .set => if (a.at == ir.slot(.set, .target)) return .skip,
+        .@"for" => if (a.at == ir.slot(.@"for", .source)) {
+            const mode = a.parent.items()[ir.slot(.@"for", .mode)];
+            if (mode != .nil and !(mode == .tag and mode.tag == .iter)) return .skip;
+            return .for_source;
+        },
+        else => {},
+    }
+    return .value;
+}
+
+/// How method `method` of a value of type `ty` takes its self, found
+/// as `CallCheck.methodOn` finds the method, recording nothing. Null
+/// where that is not known here: the self is then left as written.
+fn selfMode(self: *Checker, ty: TypeId, method: []const u8) Error!?sema.SelfMode {
+    if (std.mem.eql(u8, method, "wait") or sema.actorOfHandle(self.ctx, ty) != null) return null;
+    if (std.mem.eql(u8, method, "reduce")) return .read;
+    const peeled = sema.unwrapViews(self.ctx, ty);
+    if (std.meta.stringToEnum(sema.ElemOp, method)) |op| if (!(op.isBits() or op.isSimd() or op.isTypeFn() or op.isFloat() or op.isNumber() or op == .hash or op == .order or op == .push_bytes)) {
+        const elems = switch (self.ctx.types.get(peeled)) {
+            .slice, .array, .string_view, .static => true,
+            .string => op == .prefetch,
+            else => sema.listElem(self.ctx, peeled) != null,
+        };
+        if (elems) return switch (op) {
+            .read, .sum, .prefetch => .read,
+            else => .write,
+        };
+    };
+    if (std.mem.eql(u8, method, "push_bytes")) return null;
+    var held = peeled;
+    while (sema.boxedType(self.ctx, held)) |inner| held = sema.unwrapViews(self.ctx, inner);
+    if (held == self.t().string_id) if (std.meta.stringToEnum(sema.StringCall, method)) |op| switch (op) {
+        .new, .push_int, .push_keep, .printer_value, .hasher_add => {},
+        else => return .write,
+    };
+    if (try CallCheck.findMethod(self, ty, method)) |m| return m.field.self_mode;
+    if (std.mem.eql(u8, method, "hash") or std.mem.eql(u8, method, "order")) return .read;
+    if (try CallCheck.builtinOwnerOfValue(self, ty)) |owner| if (try CallCheck.preludeMethodOf(self, owner, method)) |m| return m.field.self_mode;
+    // A sequence's `get` and a length's `is_empty` read it.
+    if (std.mem.eql(u8, method, "is_empty") and StdFormCheck.hasBuiltinLen(self, sema.unwrapAccess(self.ctx, ty))) return .read;
+    if (std.mem.eql(u8, method, "get")) switch (self.ctx.types.get(peeled)) {
+        .slice, .array, .string_view, .static => return .read,
+        else => if (sema.listElem(self.ctx, peeled) != null) return .read,
+    };
+    return null;
+}
+
+/// Makes place `e`, which `a` says where it stands, the `?e` it is read
+/// as, in place: the node every holder of `e` has becomes the read, and
+/// a new node, the place as written, its operand; then checks it as
+/// that `?e` is checked (`ExprCheck.synthView`), the place's object
+/// typed `obj_ty` as it was found (`typedObject`). As a method's self
+/// (`self_sigil`), its `?` is the self's, `?e.m()`.
+fn project(self: *Checker, e: Sexp, a: At, obj_ty: TypeId, ty: TypeId, as_self: bool) Error!TypeId {
+    const p = self.ctx.parser.?;
+    const items = @constCast(e.list.items());
+    const inner = try p.base.newNode(e.kind().?, items[1..], p.span(e));
+    // A holder keeps its length: the read's slots past its operand are
+    // nil there; its own slot in the statement has the read's length.
+    items[0] = .{ .tag = .read };
+    items[1] = inner;
+    for (items[2..]) |*rest| rest.* = .nil;
+    const read: Sexp = .{ .list = .{ .ptr = e.list.ptr, .len = 2, .id = e.list.id } };
+    a.slot.* = read;
+    try self.projected.put(self.ctx.allocator, read.list.id, {});
+    try self.projected.put(self.ctx.allocator, inner.list.id, {});
+    if (as_self) {
+        const bits = p.marks.getPtr(.self_sigil);
+        if (read.list.id >= bits.bit_length) try bits.resize(p.base.allocator(), @max(read.list.id + 1, 2 * bits.bit_length), false);
+        bits.set(read.list.id);
+    }
+    const saved = self.pretyped;
+    const saved_ty = self.pretyped_ty;
+    defer {
+        self.pretyped = saved;
+        self.pretyped_ty = saved_ty;
+    }
+    self.pretyped = ir.get(inner, .object);
+    self.pretyped_ty = obj_ty;
+    const view = try ExprCheck.synthView(self, read, .read);
+    if (sema.projection_verify) if (self.ctx.typeOf(inner)) |got| if (got != ty and !(rig.isRangeIndex(inner))) try report(self, inner, "type");
+    return view;
+}
+
+/// The type `project` found the object `obj` of the place it made a
+/// read view of to have, taken once in place of checking it again.
+pub fn typedObject(self: *Checker, obj: Sexp) ?TypeId {
+    if (self.pretyped == .nil or !CompatCheck.sameSite(obj, self.pretyped)) return null;
+    self.pretyped = .nil;
+    return self.pretyped_ty;
+}
+
+/// `root`, a chain's source, typed to learn its type
+/// (`StdFormCheck.synthSource`): when it was found to be a read view
+/// there (`decide`), made the chain's self, `?xs.filter(..)`, where it
+/// stands, and checked as that when the chain is.
+pub fn chainRoot(self: *Checker, root: Sexp) Error!void {
+    if (sema.projection_verify) try verifyChainRoot(self, root);
+    const found = self.chain_root;
+    self.chain_root = .nil;
+    if (found == .nil or !CompatCheck.sameNode(root, found)) return;
+    const stmt = self.stmt_root orelse return;
+    const a = locate(stmt, .nil, 0, .nil, 0, root.list.ptr, 0) orelse return;
+    const p = self.ctx.parser.?;
+    const items = @constCast(root.list.items());
+    const inner = try p.base.newNode(root.kind().?, items[1..], p.span(root));
+    items[0] = .{ .tag = .read };
+    items[1] = inner;
+    for (items[2..]) |*rest| rest.* = .nil;
+    const read: Sexp = .{ .list = .{ .ptr = root.list.ptr, .len = 2, .id = root.list.id } };
+    a.slot.* = read;
+    try self.projected.put(self.ctx.allocator, read.list.id, {});
+    try self.projected.put(self.ctx.allocator, inner.list.id, {});
+    const bits = p.marks.getPtr(.self_sigil);
+    if (read.list.id >= bits.bit_length) try bits.resize(p.base.allocator(), @max(read.list.id + 1, 2 * bits.bit_length), false);
+    bits.set(read.list.id);
+}
+
+/// `e`, a field, element, or slice just typed `ty`, as a value, as the
+/// rule finds it (`RIG_PROJECTION_VERIFY=1`): noted when it is reached
+/// through a read view and is no plain data.
+pub fn noteValue(self: *Checker, e: Sexp, ty: TypeId) Error!void {
+    if (e != .list or e.list.id == 0 or !(e.isKind(.member) or e.isKind(.index) or e.isKind(.inst))) return;
+    if (try projectable(self, e, ty)) try self.projections.append(self.ctx.allocator, .{ .node = e.list.id, .self = false });
+}
+
+/// The method `callee` names, found to take its self `self_mode`, as
+/// the rule finds it (`RIG_PROJECTION_VERIFY=1`): a self that reads,
+/// written bare, is noted when it is reached through a read view and is
+/// no plain data; a self made `?x` that does not read is reported.
+pub fn verifyMethod(self: *Checker, callee: Sexp, self_mode: sema.SelfMode) Error!void {
+    if (!callee.isKind(.member)) return;
+    const recv = ir.Member.object(callee);
+    if (recv != .list or recv.list.id == 0) return;
+    if (recv.isKind(.read) and made(self, recv) and ViewCheck.isSelfSigil(self, recv)) {
+        if (self_mode != .read) try report(self, recv, "over-self");
+        return;
+    }
+    if (self_mode != .read or !(recv.isKind(.member) or recv.isKind(.index))) return;
     const ty = self.ctx.typeOf(recv) orelse return;
     if (try projectable(self, recv, ty)) try self.projections.append(self.ctx.allocator, .{ .node = recv.list.id, .self = true });
 }
 
-/// `root`, the source of a chain (`xs.filter(..)`, a loop over it),
-/// checked only to learn its type (`StdFormCheck.synthSource`, whose
-/// facts are taken back): a place found to be a read view as it was
-/// typed (`noteValue`) is the chain's self, `?xs.filter(..)`.
-pub fn chainRoot(self: *Checker, root: Sexp) Error!void {
-    if (!sema.projection or root != .list or root.list.id == 0) return;
+/// `chainRoot`'s check (`RIG_PROJECTION_VERIFY=1`): a source the rule
+/// finds to be a read view as it was typed (`noteValue`) is the
+/// chain's self.
+fn verifyChainRoot(self: *Checker, root: Sexp) Error!void {
+    if (root != .list or root.list.id == 0) return;
     var i = self.projections.items.len;
     while (i > 0) {
         i -= 1;
@@ -68,22 +318,26 @@ pub fn chainRoot(self: *Checker, root: Sexp) Error!void {
     }
 }
 
-/// Whether statement `s` has, outside the blocks it holds (whose
-/// statements are checked each on its own), a field, an element, or a
-/// slice: only such a statement may be rewritten, and so is checked under
-/// a mark (`Checker.checkRewritten`).
-pub fn mayFind(s: Sexp) bool {
-    if (s != .list or s.isKind(.block)) return false;
-    if (s.isKind(.member) or s.isKind(.index) or s.isKind(.inst)) return true;
-    for (s.items()) |c| if (mayFind(c)) return true;
-    return false;
+/// The base of header subject `subject` (`PatternCheck.madeBase`): a
+/// value the subject is a part of, made there, which the header holds.
+/// A place there is decided as its `?` twin's would be, with no such
+/// base, before the subject is checked (a quiet check, whose facts are
+/// taken back; the `?x` it makes stays): as `?x`, the subject is no
+/// part of a made value.
+pub fn madeBase(self: *Checker, subject: Sexp) Error!Sexp {
+    const base = PatternCheck.madeBase(self, subject);
+    if (base == .nil or self.stmt_root == null) return base;
+    const saved = self.expect.held_base;
+    defer self.expect.held_base = saved;
+    self.expect.held_base = .nil;
+    _ = try FlowCheck.synthQuiet(self, subject);
+    return PatternCheck.madeBase(self, subject);
 }
 
-/// Whether `e`, just typed, is a place the projection reads as a view.
-pub fn reads(self: *Checker, e: Sexp) Error!bool {
-    if (!sema.projection or e != .list or e.list.id == 0) return false;
-    const ty = self.ctx.typeOf(e) orelse return false;
-    return projectable(self, e, ty);
+/// Whether the projection reads `e`, just typed, as a view: a `?x` it
+/// made of a place found so.
+pub fn reads(self: *Checker, e: Sexp) bool {
+    return made(self, e);
 }
 
 /// `loop`, a Map's or a Set's loop over a place the projection reads as
@@ -321,45 +575,34 @@ fn viewedInput(self: *Checker, a: Sexp, depth: u8) Error!bool {
     return a == .list and (a.isKind(.member) or a.isKind(.index)) and try projectable(self, a, ty);
 }
 
-/// Writes each place of `found` in what `slot` holds as the read view it
-/// is: `?x` where it stands, or a `for`'s source read (`for v in ?x`),
-/// or the self of a method that reads it (`?x.m()`). A place that stands
-/// where `?x` means something else is left as written: the object of a
-/// path, the operand of a sigil, an assignment's target, what `??` or a
-/// postfix `?` unwraps, what a closure captures. How many it wrote.
-pub fn rewrite(self: *Checker, slot: *const Sexp, found: []const Found) Error!u32 {
-    if (found.len == 0) return 0;
-    var n: u32 = 0;
-    try walk(self, @constCast(slot), .nil, 0, found, &n);
-    return n;
+/// `RIG_PROJECTION_VERIFY=1`: each place of `found`, what the rule
+/// finds in statement `slot` as it was checked, that stands where the
+/// rule writes `?x` but was left as written, is reported (`miss`): the
+/// one-pass decision and the rule as the whole statement finds it must
+/// agree. A place `project` made `?x` is no place there.
+pub fn verify(self: *Checker, slot: *const Sexp, from: usize) Error!void {
+    defer self.projections.shrinkRetainingCapacity(from);
+    if (self.projections.items.len == from) return;
+    try missed(self, slot.*, .nil, 0, self.projections.items[from..]);
 }
 
-fn walk(self: *Checker, slot: *Sexp, parent: Sexp, at: usize, found: []const Found, n: *u32) Error!void {
-    if (slot.* != .list) return;
-    for (@constCast(slot.items()), 0..) |*child, i| try walk(self, child, slot.*, i, found, n);
-    const id = slot.list.id;
+fn missed(self: *Checker, node: Sexp, parent: Sexp, at: usize, found: []const Found) Error!void {
+    if (node != .list) return;
+    for (node.items(), 0..) |child, i| try missed(self, child, node, i, found);
+    const id = node.list.id;
     if (id == 0) return;
-    // A self found so is a value found so too (`noteValue`): the self wins.
     var hit: ?Found = null;
     for (found) |f| if (f.node == id and (hit == null or f.self)) {
         hit = f;
     };
     const f = hit orelse return;
-    // A statement that is the place, as a function's last value is.
+    if (!node.isKind(.member) and !node.isKind(.index)) return;
     const kind = parent.kind() orelse {
-        if (f.self) return;
-        _ = try wrap(self, slot);
-        n.* += 1;
+        if (!f.self) try report(self, node, "miss");
         return;
     };
     if (f.self) {
-        if (kind != .member or at != ir.slot(.member, .object)) return;
-        const read = try wrap(self, slot);
-        const p = self.ctx.parser.?;
-        const bits = p.marks.getPtr(.self_sigil);
-        if (read.list.id >= bits.bit_length) try bits.resize(p.base.allocator(), @max(read.list.id + 1, 2 * bits.bit_length), false);
-        bits.set(read.list.id);
-        n.* += 1;
+        if (kind == .member and at == ir.slot(.member, .object)) try report(self, node, "miss-self");
         return;
     }
     switch (kind) {
@@ -369,29 +612,24 @@ fn walk(self: *Checker, slot: *Sexp, parent: Sexp, at: usize, found: []const Fou
         .@"??" => if (at == ir.slot(.@"??", .left)) return,
         .set => if (at == ir.slot(.set, .target)) return,
         .@"for" => if (at == ir.slot(.@"for", .source)) {
-            const items = @constCast(parent.items());
-            const mode = items[ir.slot(.@"for", .mode)];
+            const mode = parent.items()[ir.slot(.@"for", .mode)];
             if (mode != .nil and !(mode == .tag and mode.tag == .iter)) return;
-            items[ir.slot(.@"for", .mode)] = .{ .tag = .read };
-            try self.projected.put(self.ctx.allocator, id, {});
-            n.* += 1;
+            try report(self, node, "miss-for");
             return;
         },
         else => {},
     }
-    _ = try wrap(self, slot);
-    n.* += 1;
+    try report(self, node, "miss");
 }
 
-/// `?x` of the place `slot` holds, spanning it, in its place.
-fn wrap(self: *Checker, slot: *Sexp) Error!Sexp {
-    const p = self.ctx.parser.?;
-    const place = slot.*;
-    const read = try p.base.newNode(.read, &.{place}, p.span(place));
-    try self.projected.put(self.ctx.allocator, place.list.id, {});
-    try self.projected.put(self.ctx.allocator, read.list.id, {});
-    slot.* = read;
-    return read;
+fn report(self: *Checker, node: Sexp, what: []const u8) Error!void {
+    const src = self.ctx.source;
+    const at = self.ctx.span(node).start;
+    if (at >= src.len) return;
+    const line = 1 + std.mem.count(u8, src[0..at], "\n");
+    const start = if (std.mem.lastIndexOfScalar(u8, src[0..at], '\n')) |i| i + 1 else 0;
+    const end = std.mem.indexOfScalarPos(u8, src, at, '\n') orelse src.len;
+    std.debug.print("projection-verify: {s} {d}:{d}: {s}\n", .{ what, line, at - start + 1, std.mem.trim(u8, src[start..end], " ") });
 }
 
 /// A place the projection reads as a view, or a call's result that views
@@ -455,10 +693,10 @@ pub fn noteWritten(self: *Checker, e: Sexp, ty: TypeId) Error!TypeId {
     if (!sema.projection_stats or made(self, e)) return ty;
     const at = self.ctx.span(e).start;
     if (at >= self.ctx.source.len or self.ctx.source[at] != '?') return ty;
-    const place = ir.Read.operand(e);
-    if (place != .list or place.list.id == 0) return ty;
-    const place_ty = self.ctx.typeOf(place) orelse return ty;
-    if (!try projectable(self, place, place_ty)) return ty;
+    const operand = ir.Read.operand(e);
+    if (operand != .list or operand.list.id == 0) return ty;
+    const place_ty = self.ctx.typeOf(operand) orelse return ty;
+    if (!try projectable(self, operand, place_ty)) return ty;
     const src = self.ctx.source;
     const line = 1 + std.mem.count(u8, src[0..at], "\n");
     const start = if (std.mem.lastIndexOfScalar(u8, src[0..at], '\n')) |i| i + 1 else 0;

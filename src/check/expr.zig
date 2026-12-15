@@ -465,8 +465,16 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
     const head = e.kind().?;
     return switch (head) {
         .call => CallCheck.synthCall(self, e),
-        .member => Projection.noteValue(self, e, try ViewCheck.synthMember(self, e)),
-        .index, .inst => Projection.noteValue(self, e, try CallCheck.synthIndex(self, e)),
+        .member => blk: {
+            const ty = try ViewCheck.synthMember(self, e);
+            if (sema.projection_verify) try Projection.noteValue(self, e, ty);
+            break :blk ty;
+        },
+        .index, .inst => blk: {
+            const ty = try CallCheck.synthIndex(self, e);
+            if (sema.projection_verify) try Projection.noteValue(self, e, ty);
+            break :blk ty;
+        },
         .ct_call => CallCheck.synthCtCall(self, e),
         .propagate => synthPropagate(self, e),
         .propagate_none => synthPropagateNone(self, e),

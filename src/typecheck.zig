@@ -471,11 +471,18 @@ pub const Checker = struct {
     spreads: std.ArrayList(rig.SpreadSite) = .empty,
     refused: std.AutoHashMapUnmanaged(u32, void) = .empty,
     rewrites_open: u32 = 0,
-    /// The places found to be read views (`check/projection.zig`), written
-    /// `?x` and checked again (`checkUnderMark`), and the nodes of each
-    /// `?x` the projection wrote, which count as written ones.
-    projections: std.ArrayList(Projection.Found) = .empty,
+    /// The projection (`check/projection.zig`): the statement being
+    /// checked, where a place stands is found; the nodes of each `?x` it
+    /// made, which count as written ones; the object of the place it made
+    /// `?x` of, with its type, taken once; a chain's source found to be a
+    /// read view; and, with `RIG_PROJECTION_VERIFY=1`, the places the
+    /// rule finds in the statement.
+    stmt_root: ?*Sexp = null,
     projected: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    pretyped: Sexp = .nil,
+    pretyped_ty: TypeId = sema.type_invalid,
+    chain_root: Sexp = .nil,
+    projections: std.ArrayList(Projection.Found) = .empty,
     /// Enclosing `raw` blocks.
     raw_depth: u32 = 0,
     /// The index names `utf8.loop`'s exact fixes gave, each with its
@@ -2521,12 +2528,21 @@ pub const Checker = struct {
     /// statement the parser found may hold one (`rig.Parser.Mark.rewrite`)
     /// is checked under a mark.
     pub inline fn checkRewritten(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
-        // The projection rewrites a statement's own fields and elements;
-        // the statements of the blocks it holds are checked each on its own.
-        const decl = comptime isDeclCheck(check);
-        const projects = sema.projection and !decl and Projection.mayFind(slot.*);
-        if (!projects and !self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
+        if (sema.projection and comptime !isDeclCheck(check)) return self.checkProjecting(slot, check, args);
+        if (!self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
         return self.checkUnderMark(slot, check, args);
+    }
+
+    /// `checkRewritten` with the projection on: the statement is the one
+    /// a place's slot is found in (`Projection.place`).
+    fn checkProjecting(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
+        const saved = self.stmt_root;
+        defer self.stmt_root = saved;
+        self.stmt_root = @constCast(slot);
+        const from = self.projections.items.len;
+        const result = if (!self.mayRewrite(slot.*)) try @call(.auto, check, .{ self, slot.* } ++ args) else try self.checkUnderMark(slot, check, args);
+        if (sema.projection_verify) try Projection.verify(self, slot, from);
+        return result;
     }
 
     /// `checkRewritten` of a statement that may be rewritten: under a
@@ -2557,31 +2573,7 @@ pub const Checker = struct {
             const typed = self.arg_typed.items.len;
             const maker_calls = self.maker_calls.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
-            const projections = self.projections.items.len;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
-            // A place found to be a read view is written `?x` first, alone:
-            // every other rewrite is found again in the statement checked so.
-            if (self.projections.items.len > projections) {
-                const wrote = try Projection.rewrite(self, slot, self.projections.items[projections..]);
-                self.projections.shrinkRetainingCapacity(projections);
-                if (wrote > 0) {
-                    try self.ctx.rollback(m);
-                    if (self.body.returns) |r| r.shrinkRetainingCapacity(returns);
-                    for (self.arg_typed.items[typed..]) |id| _ = self.arg_types.remove(id);
-                    self.arg_typed.shrinkRetainingCapacity(typed);
-                    self.fallbacks.types.clearRetainingCapacity();
-                    self.bytes.shrinkRetainingCapacity(bytes);
-                    self.owned_strings.shrinkRetainingCapacity(owned);
-                    self.chains.shrinkRetainingCapacity(chains);
-                    self.prelude_calls.shrinkRetainingCapacity(prelude_calls);
-                    self.maker_calls.shrinkRetainingCapacity(maker_calls);
-                    if (decl) {
-                        self.group_uses.shrinkRetainingCapacity(uses);
-                        self.spreads.shrinkRetainingCapacity(spreads);
-                    }
-                    continue;
-                }
-            }
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
             if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and !options) {
                 self.ctx.commit(m);

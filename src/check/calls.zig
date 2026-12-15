@@ -1530,6 +1530,8 @@ pub fn synthIndex(self: *Checker, e: Sexp) Error!TypeId {
     if (e.isKind(.index) and ir.Index.index(e).isKind(.@"..")) return synthSlice(self, e, false);
     if (try instTarget(self, object)) |target| {
         if (target != .value_member) return misusedInstance(self, e, target);
+        // The place the projection made `?e` of, its object typed as found.
+        if (sema.projection and e.isKind(.index)) if (Projection.typedObject(self, object)) |obj_ty| return indexInto(self, e, obj_ty);
         // `value.name[...]`: a method's compile-time arguments, which
         // only a call takes, or an element of a field.
         const inner = ir.Member.object(object);
@@ -1543,12 +1545,15 @@ pub fn synthIndex(self: *Checker, e: Sexp) Error!TypeId {
         };
         const field_ty = try memberOf(self, object, inner, inner_ty);
         try self.ctx.recordType(object, field_ty);
+        if (sema.projection and e.isKind(.index)) if (try Projection.place(self, e, field_ty)) |ty| return ty;
         return indexInto(self, e, field_ty);
     }
+    if (sema.projection and e.isKind(.index)) if (Projection.typedObject(self, object)) |obj_ty| return indexInto(self, e, obj_ty);
     // An element of a temporary is read where it stands, and the
     // statement drops the temporary.
-    if (!ViewCheck.hands(self, object).hasStorage() and e.isKind(.index)) return indexInto(self, e, try ViewCheck.synthReadTemp(self, object));
-    return indexInto(self, e, try ViewCheck.synthOperand(self, object));
+    const obj_ty = if (!ViewCheck.hands(self, object).hasStorage() and e.isKind(.index)) try ViewCheck.synthReadTemp(self, object) else try ViewCheck.synthOperand(self, object);
+    if (sema.projection and e.isKind(.index)) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
+    return indexInto(self, e, obj_ty);
 }
 
 /// Element `e` (an `index` node) of a value of type `obj_ty`.
@@ -1780,14 +1785,18 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
     const range = ir.Index.index(e);
     const used = !written and usedSlice(self, e);
     const arg = !written and (used or CompatCheck.sameExpr(e, self.expect.view_arg));
+    // The slice the projection made `?e` of, its object typed as found.
+    const found: ?TypeId = if (sema.projection and written) Projection.typedObject(self, object) else null;
+    const storage = found == null and ViewCheck.hands(self, object).hasStorage();
     // A slice of a temporary is reported below, once. An argument's
     // is viewed only where the slice views what it slices.
-    const obj_ty = if (ViewCheck.hands(self, object).hasStorage() or !(written or arg)) try ViewCheck.synthOperand(self, object) else if (written) try PatternCheck.synthExpr(self, object) else blk: {
+    const obj_ty = if (found) |t| t else if (storage or !(written or arg)) try ViewCheck.synthOperand(self, object) else if (written) try PatternCheck.synthExpr(self, object) else blk: {
         if (try ViewCheck.rejectSharedTemporary(self, object)) break :blk self.t().invalid_id;
         const ty = try PatternCheck.synthExpr(self, object);
         if (!self.isPoison(ty) and !sliceViewsObject(self, ty)) try ViewCheck.rejectResourceTemporary(self, object, ty);
         break :blk ty;
     };
+    if (sema.projection and storage and !written) if (try Projection.slicePlace(self, e, obj_ty)) |ty| return ty;
     const viewed = written or (arg and !self.isPoison(obj_ty) and sliceViewsObject(self, obj_ty));
     try checkSliceRange(self, range);
     if (self.isPoison(obj_ty)) return obj_ty;

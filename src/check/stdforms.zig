@@ -3412,7 +3412,7 @@ pub fn bodyRef(self: *Checker) ?sema.FnRef {
 /// `returns`.
 pub fn noteMethod(self: *Checker, callee: Sexp, self_mode: sema.SelfMode, returns: TypeId) Error!TypeId {
     if (callee == .list) try self.methods.put(self.ctx.allocator, CompatCheck.nodeId(callee), .{ .self_mode = self_mode, .returns = returns });
-    if (self_mode == .read and callee.isKind(.member)) try Projection.noteSelf(self, ir.Member.object(callee));
+    if (sema.projection_verify) try Projection.verifyMethod(self, callee, self_mode);
     // A self the method views is viewed where it is: each element on
     // its path is reached in place, not copied (`sema.copiesElem`).
     if ((self_mode == .read or self_mode == .write) and callee.isKind(.member)) {
@@ -3959,7 +3959,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
     };
     if (elem) |e| {
         if (stages == 0 and (std.mem.eql(u8, method, "sum") or std.mem.eql(u8, method, "reduce"))) return null;
-        try Projection.chainRoot(self, root);
+        if (sema.projection) try Projection.chainRoot(self, root);
         return .{ .kind = .elements, .copies = sema.copies(self.ctx, e) == .yes, .ty = ty };
     }
     switch (try sema.iterItem(self.ctx, peeled)) {
@@ -3967,7 +3967,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
         else => return null,
     }
     if ((try sema.methodOfType(self.ctx, peeled, method)) != null) return null;
-    try Projection.chainRoot(self, root);
+    if (sema.projection) try Projection.chainRoot(self, root);
     return .{ .kind = .iterator, .ty = ty };
 }
 

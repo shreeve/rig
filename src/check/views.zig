@@ -1348,7 +1348,13 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     // is taking a part of its parent, which the ownership checker
     // rejects.
     self.expect.view_used = obj;
-    if (!hands(self, obj).hasStorage()) return CallCheck.memberOf(self, e, obj, try synthReadTemp(self, obj));
+    // The place the projection made `?e` of, its object typed as found.
+    if (sema.projection) if (Projection.typedObject(self, obj)) |obj_ty| return CallCheck.memberOf(self, e, obj, obj_ty);
+    if (!hands(self, obj).hasStorage()) {
+        const obj_ty = try synthReadTemp(self, obj);
+        if (sema.projection) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
+        return CallCheck.memberOf(self, e, obj, obj_ty);
+    }
     // A field read of a group as written reads the field's parameter
     // once the group is rewritten (`rig.GroupUse`).
     if (self.in_group_body and obj == .src) if (CallCheck.lookupQuiet(self, obj)) |id| if (self.ctx.symbols.items[id].flags.group) {
@@ -1361,7 +1367,9 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
         try self.group_uses.append(self.ctx.allocator, .{ .group = self.ctx.symbols.items[id].decl_pos, .pos = obj.src.pos, .member = if (read) e.list.id else 0 });
         return ty;
     };
-    return CallCheck.memberOf(self, e, obj, try synthOperand(self, obj));
+    const obj_ty = try synthOperand(self, obj);
+    if (sema.projection) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
+    return CallCheck.memberOf(self, e, obj, obj_ty);
 }
 
 /// `U8.max`, `Int.min`, `F64.max`: the greatest or least value of a
