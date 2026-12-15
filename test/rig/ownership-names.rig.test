@@ -5,14 +5,6 @@
 # classes (test/views/views.py): `1` accepted where the review rejects, `3` rejected where it accepts, `run` a run
 # that is not clean in both modes. The review's generated programs are test/views's.
 #
-# Four of the review's programs are not here: main accepts them and the reference ownership checker rejects a
-# function of each, a difference test/oracle/differences cannot allow. They are known.txt-style findings for the
-# oracle (docs/internals/tests.md, "The reference ownership checker"):
-#   oracle hand:gen4/trap_gen_keep_qn: `show`, C2 a bare `x` owns a resource and would be copied (test/views has it as
-#     trap:gen_keep#?-)
-#   oracle hand:gen4/trap_gen_copy: `last`, C5 `xs` does not live long enough (test/views has it as trap:gen_copy)
-#   oracle hand:h98/d_self: `C.f`, C5 a loan of a temporary outlives its statement
-#   oracle hand:h98e/s2_callh: `main`, C5 a loan of a temporary the header made outlives its statement
 # Some `# ok` programs main rejects fail for a reason other than ownership (an unbound name, `push` of a byte to a
 # String, a missing `Copy` bound, a shape the compiler asks to bind first); their `# known: 3` says only that the
 # verdicts differ.
@@ -33150,3 +33142,211 @@ test "names h99 v2", release: true, '''
     a = .blue
     if f matches .v(x: .blue)
       print("no")
+
+test "names gen4 trap_gen_copy", release: true, '''
+  5
+  alpha beta gamma delta epsilon
+'''
+  # oracle: last accept
+  obj P
+    name: String
+    n: Int
+
+  obj H
+    hv: ?String
+
+  enum Tok
+    name(s: String)
+    who(p: P)
+    num(n: Int)
+    eof
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun mkps() -> List[P]
+    x = List[P]()
+    !x.push(mkp())
+    !x.push(mkp())
+    <x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    !x.push(mkxs())
+    <x
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  sub clr(t: !String)
+    t = String("gone gone gone gone gone gone gone")
+
+  sub clx(x: !List[String])
+    x = List[String]()
+
+  sub eats(t: String)
+    _ = <t
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun topt(t: ?String) -> (?String)?
+    return none if t.len == 0
+    ?t[1..]
+
+  fun nm(p: ?P) -> ?String
+    ?p.name
+
+  fun len(t: ?String) -> Int
+    t.len
+
+  fun last[T: Copy](xs: List[T], d: T) -> T
+    k = d
+    for x in xs
+      k = x
+    k
+
+  sub main()
+    print(last(List([4, 5]), 1))
+    t = mk()
+    l = List[?String]()
+    !l.push(?t)
+    r = last(<l, "q")
+    print(r)
+
+test "names h98 d_self", release: true, '''
+  94 2
+  2
+  3
+'''
+  # ok
+  # oracle: C.f accept
+  obj P
+    name: String
+    n: Int
+
+  obj H
+    hv: ?String
+
+  obj HS
+    sv: []String
+
+  obj HI
+    iv: []Int
+
+  obj HA
+    a: [3]Int
+    o: String?
+
+  enum EA
+    arr(a: [3]Int)
+    no
+
+  enum Item
+    named(n: String)
+    other
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun mkps() -> List[P]
+    x = List[P]()
+    !x.push(mkp())
+    !x.push(mkp())
+    <x
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun fst(l: []String) -> ?String
+    ?l[0]
+
+  fun idt[T](x: ?T) -> ?T
+    x
+
+  sub clr(t: !String)
+    t = String("gone gone gone gone gone gone gone")
+
+  sub clx(x: !List[String])
+    x = mkxs()
+
+  sub clp(x: !P)
+    x = P(name: String("zz zz zz zz zz zz zz zz zz zz"), n: 1)
+
+  sub smash()
+    a = [91, 92, 93, 94, 95, 96, 97, 98]
+    b = mkxs()
+    print(a[3], b.len)
+
+  sub showi(v: []Int)
+    for q in v
+      print(q)
+
+  sub shows(v: []String)
+    for q in v
+      print(q)
+
+  obj C
+    a: [3]Int
+
+    fun f(?@) -> []Int
+      match @a
+        [_, ..r] => ?r
+
+  sub main()
+    c = C(a: [1, 2, 3])
+    r = ?c.f()
+    smash()
+    showi(r)
+
+test "names h98e s2_callh", release: true, '''
+  alpha beta gamma delta epsilon
+'''
+  # ok
+  # oracle: main accept
+  obj P
+    name: String
+    n: Int
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun pass(x: ?List[String]) -> ?List[String]
+    x
+
+  fun passp(x: ?P) -> ?P
+    x
+
+  sub main()
+    xs = List[String]()
+    !xs.push(mk())
+    k: ?String = "q"
+    match ?pass(?xs)[0]
+      "" => print("e")
+      v => k = v
+    print(k)

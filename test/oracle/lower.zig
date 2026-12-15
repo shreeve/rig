@@ -513,6 +513,9 @@ const Lowerer = struct {
     /// The elements a `for` binds, each with the var that views what the
     /// loop walks, or null where the loop holds that itself.
     loop_elems: std.AutoHashMapUnmanaged(VarId, ?VarId) = .empty,
+    /// The elements a bare `for` binds over an owned place, which are for
+    /// use: keeping one is a copy, not a view forwarded (Core s4).
+    for_use: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// The locals a stack closure literal is bound to.
     closure_bindings: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// In a generic body: it copies a value whose type holds a type
@@ -1500,7 +1503,15 @@ const Lowerer = struct {
         }
         const bare: How = if (how == .take and self.planned and is_place) .read else how;
         try self.pushRegion();
-        var v = try self.subject(value, bare, "the `as` value");
+        // A bare `match` subject that is a place of a plain array is read
+        // where it stands (Core s1): a rest a slice pattern binds views
+        // the array, not a copy of it, as under `match ?a`.
+        const in_place_array = how == .read and is_place and !value.isKind(.read) and
+            self.ctx.types.get(sema.unwrapViews(self.ctx, ty)) == .array and (try self.kinds.of(ty)).kind == .plain;
+        var v = if (in_place_array) blk: {
+            const p = try self.place(value) orelse return abstain("an unusual match subject");
+            break :blk try self.viewPlace(p, .read, value, ty);
+        } else try self.subject(value, bare, "the `as` value");
         // A read view of plain data that is no place's, written `?mk()`
         // or a call's result, is read as its value in the header, which
         // carries no loan (Core §4).
@@ -1522,10 +1533,14 @@ const Lowerer = struct {
             const rv = self.f.vars.items[r];
             // A slice is a view itself, written `?` or not: a binding of
             // it carries the loan it makes on what is sliced.
-            if (rv.kind != .write_view and !rv.alias and !isSlice(lp)) carry_from = r;
+            // A view of a String's own bytes (`match ?p.name`) is no
+            // stored `?String`: a name that binds the whole subject views
+            // the String, and carries the loan on it.
+            const own_bytes = (try self.typeOf(lp)) == self.ctx.types.string_id;
+            if (rv.kind != .write_view and !rv.alias and !isSlice(lp) and !own_bytes) carry_from = r;
             of_owner = rv.kind == .owning and !rv.alias;
         };
-        const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value);
+        const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value) and !self.partOfHeldView(value);
         return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner };
     }
 
@@ -1635,6 +1650,24 @@ const Lowerer = struct {
         const operand = ir.Read.operand(value);
         if (!operand.isKind(.call)) return false;
         const ty = self.ctx.typeOf(operand) orelse return false;
+        return self.ctx.types.get(ty) == .read_view;
+    }
+
+    /// Whether `value` is a read view of a part of a view a call returns,
+    /// `?pass(xs)[0]`: the part is in what the view sees (Core §3, "A
+    /// loop reads a view a call returns where it points"), not in a
+    /// temporary the header made, so the names it binds may be kept
+    /// while what the call viewed lives.
+    fn partOfHeldView(self: *Lowerer, value: Sexp) bool {
+        if (!value.isKind(.read)) return false;
+        const operand = ir.Read.operand(value);
+        if (!operand.isKind(.member) and !operand.isKind(.index)) return false;
+        const root = chainRoot(operand);
+        if (!root.isKind(.call)) return false;
+        const ty = self.ctx.typeOf(root) orelse return false;
+        // Only a read view (Core §3's `?pass(xs)[0]`): a part of a slice
+        // or a `?String` a call returns is a copy the header holds, as
+        // the compiler has it.
         return self.ctx.types.get(ty) == .read_view;
     }
 
@@ -2094,6 +2127,8 @@ const Lowerer = struct {
         // The loop's own scope holds what the header binds: the source.
         try self.pushRegion();
         var src_var: VarId = undefined;
+        // A bare `for` over an owned place: its names are for use (Core s4).
+        var for_use = false;
         {
             try self.pushRegion();
             const v: ?VarId = switch (mode) {
@@ -2135,6 +2170,7 @@ const Lowerer = struct {
                     if ((try self.kinds.of(p.ty)).kind.copies()) break :blk try self.placeValue(p, .read, null, source);
                     // A bare place is read where it stands (Core s1, planned).
                     if (!self.planned) return abstain("a `for` over a bare place (Core s1, planned)");
+                    for_use = (try self.kinds.of(p.ty)).kind == .owning;
                     break :blk try self.viewPlace(p, .read, source, p.ty);
                 } else try self.eval(source, .take, null),
                 else => return abstain("an unusual `for`"),
@@ -2166,6 +2202,7 @@ const Lowerer = struct {
             // An element of a source the loop moves is its own.
             const walks = self.f.vars.items[src_var].kind;
             if (mode != .move) try self.loop_elems.put(self.a, @intCast(self.f.vars.items.len - 1), if (walks == .read_view or walks == .write_view) src_var else null);
+            if (for_use) try self.for_use.put(self.a, @intCast(self.f.vars.items.len - 1), {});
         }
         const idx_leaf = ir.For.index(s);
         if (idx_leaf != .nil and !std.mem.eql(u8, leafText(idx_leaf, self.src), "_")) {
@@ -2948,7 +2985,13 @@ const Lowerer = struct {
             .string_view => {
                 if (via == .own) via = .read;
             },
-            .slice => if (via != .read or !carry) {
+            // A slice of a name holding a slice views the same elements:
+            // it is that slice, carrying all its loans, the made value's a
+            // header holds too (`?r[..]` of a rest).
+            .slice => if (slice and base.path.len == 0) {
+                if (via == .write) under_write = true;
+                via = .read;
+            } else if (via != .read or !carry) {
                 if (via == .write) under_write = true;
                 via = .read;
                 carry = true;
@@ -3076,6 +3119,15 @@ const Lowerer = struct {
                 // the function owns, as its result, which would move out
                 // of that place.
                 const payload = how == .ret and self.owned_payloads.contains(p.root);
+                // A name that sees a value through a read view, kept where
+                // a read view of it goes (`k = x` of a `?T` `k`, over
+                // `for x in ?xs`), forwards that view bare (Core §2,
+                // sentence 4): no copy is made. One a bare `for` binds over
+                // an owned value is for use, and keeping it is a copy.
+                if (how == .take and p.via == .read and !self.for_use.contains(p.root)) if (want) |w| switch (self.ctx.types.get(w)) {
+                    .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
+                    else => {},
+                };
                 if (info.generic_copy and !payload) {
                     self.copies_t = true;
                     return try self.copy(p, p.ty, pos);
@@ -4303,6 +4355,14 @@ const Lowerer = struct {
         if (elem_from) |from| if (result) |r| {
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r });
         };
+        // A slice the call returns views the elements of what its
+        // arguments view, so a view reached through it carries their
+        // loans (Core s7): a loan the result carries is on those
+        // elements, not a pointer at their holder that the step into an
+        // element leaves out.
+        if (result != null and self.slicesOf(rt)) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+            if (std.mem.findScalar(VarId, whole.no_result, v) == null) self.unpointViews(v, 8);
+        };
         // A `from` that names paths of self (Core s7): the result carries
         // the loans self holds, and a loan on each path that is no read
         // view, not one on all of self.
@@ -4369,6 +4429,33 @@ const Lowerer = struct {
     }
 
     const Carry = struct { no_result: []const VarId, result_loan: bool, by_paths: bool = false };
+
+    /// Whether a value of `ty` is a slice, or an optional of one.
+    fn slicesOf(self: *Lowerer, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .slice => true,
+            .optional => |inner| self.ctx.types.get(inner) == .slice,
+            else => false,
+        };
+    }
+
+    /// The loans of the views `v` was made from, through copies of it,
+    /// are on what those views see: a slice a call returned carries
+    /// them onto its elements (`call`).
+    fn unpointViews(self: *Lowerer, v: VarId, depth: u8) void {
+        if (depth == 0) return;
+        for (self.f.blocks.items) |b| for (b.ops.items) |op| {
+            if (op.def != v) continue;
+            switch (op.what) {
+                .view => if (op.loan) |l| {
+                    if (!self.f.loans.items[l].external) self.f.loans.items[l].pointer = false;
+                },
+                .copy => if (op.reads.len == 1 and !op.carry) self.unpointViews(op.reads[0], depth - 1),
+                .move => if (op.moves.len == 1) self.unpointViews(op.moves[0], depth - 1),
+                else => {},
+            }
+        };
+    }
 
     /// `a` and each of `b` not in it.
     fn withAll(self: *Lowerer, a: []const VarId, b: []const VarId) Error![]const VarId {
@@ -4558,6 +4645,18 @@ const Lowerer = struct {
             const kind = try self.kinds.of(v.ty);
             if (!kind.holds_views or kind.holds_writes) continue;
             const info = self.ctx.typeInfo(v.ty);
+            // A value of a type parameter bounded `Copy` is plain data
+            // or a read view at each instance: it owns nothing, and no
+            // place here holds what it views, since a generic body makes
+            // a `T` only of a `T` (Core s7): a copy of one out of a List
+            // carries what the element carries, never a loan on the List.
+            if (self.ctx.types.get(v.ty) == .type_var and kind.kind == .read_view) {
+                for (self.f.loans.items, 0..) |l, li| {
+                    if (l.external or l.deref or l.ty == sema.type_invalid) continue;
+                    keep[vi * nl + li] = false;
+                }
+                continue;
+            }
             if (info.holds_type_var or info.has_type_var or info.poison) continue;
             for (self.f.loans.items, 0..) |l, li| {
                 // A loan through a write view is on memory the view may
