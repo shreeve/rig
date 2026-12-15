@@ -12,7 +12,6 @@ obj R
   xs: List[String]
   hv: ?String
   n: Int
-  c: (Int, Int)
 
 obj H_text
   hv: ?String
@@ -33,7 +32,7 @@ fun tail(t: ?String) -> ?String
 fun mkr(t: ?String) -> R
   x = List[String]()
   !x.push(mk())
-  R(name: mk(), q: P(name: mk(), n: 4), xs: <x, hv: t, n: 5, c: (1, 2))
+  R(name: mk(), q: P(name: mk(), n: 4), xs: <x, hv: t, n: 5)
 
 fun mkrs(t: ?String) -> List[R]
   x = List[R]()
