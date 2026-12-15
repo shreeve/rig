@@ -3007,6 +3007,9 @@ pub fn declaredParams(self: *Checker, m: Field, module: ?u32, skip: usize) ?[]co
 /// Each argument given bare as a branch where a read view goes is
 /// viewed branch by branch (`Projection.distributeArgs`).
 fn argBranches(self: *Checker, args: []const Sexp, f: FunctionType, info: Checker.ParamInfo) Error!void {
+    for (args) |a| {
+        if (Projection.spreads(if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a)) break;
+    } else return;
     const slots = try argSlots(self, args, f, info);
     try Projection.distributeArgs(self, slots.values, slots.types);
 }

@@ -824,7 +824,7 @@ fn branchRoot(operand: Sexp) Sexp {
 
 /// Whether a `?` over `e` goes on to its parts: an `if` with an `else`,
 /// or a `match`.
-fn spreads(e: Sexp) bool {
+pub fn spreads(e: Sexp) bool {
     if (e.isKind(.match)) return true;
     return e.isKind(.@"if") and ir.If.@"else"(e) != .nil;
 }
