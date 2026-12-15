@@ -5,9 +5,11 @@
 # classes (test/views/views.py): `1` accepted where the review rejects, `3` rejected where it accepts, `run` a run
 # that is not clean in both modes. The review's generated programs are test/views's.
 #
-# Three of the review's programs are not here: main accepts them and the reference ownership checker rejects a
+# Four of the review's programs are not here: main accepts them and the reference ownership checker rejects a
 # function of each, a difference test/oracle/differences cannot allow. They are known.txt-style findings for the
 # oracle (docs/internals/tests.md, "The reference ownership checker"):
+#   oracle hand:gen4/trap_gen_keep_qn: `show`, C2 a bare `x` owns a resource and would be copied (test/views has it as
+#     trap:gen_keep#?-)
 #   oracle hand:gen4/trap_gen_copy: `last`, C5 `xs` does not live long enough (test/views has it as trap:gen_copy)
 #   oracle hand:h98/d_self: `C.f`, C5 a loan of a temporary outlives its statement
 #   oracle hand:h98e/s2_callh: `main`, C5 a loan of a temporary the header made outlives its statement
@@ -164,79 +166,6 @@ test "names gen4 trap_gen_keep_nq", release: true, '''
     show(mkxs())
     show(List([4, 5]))
 
-fail "names gen4 trap_gen_keep_qn", "66:9: a view of `x` is kept here, so it is written `?x`"
-  obj P
-    name: String
-    n: Int
-
-  obj H
-    hv: ?String
-
-  enum Tok
-    name(s: String)
-    who(p: P)
-    num(n: Int)
-    eof
-
-  fun mk() -> String
-    String("alpha beta", " gamma delta epsilon")
-
-  fun mkp() -> P
-    P(name: mk(), n: 7)
-
-  fun mkxs() -> List[String]
-    x = List[String]()
-    !x.push(mk())
-    !x.push(mk())
-    <x
-
-  fun mkps() -> List[P]
-    x = List[P]()
-    !x.push(mkp())
-    !x.push(mkp())
-    <x
-
-  fun mkxss() -> List[List[String]]
-    x = List[List[String]]()
-    !x.push(mkxs())
-    !x.push(mkxs())
-    <x
-
-  fun yes() -> Bool
-    mk().len > 2
-
-  sub clr(t: !String)
-    t = String("gone gone gone gone gone gone gone")
-
-  sub clx(x: !List[String])
-    x = List[String]()
-
-  sub eats(t: String)
-    _ = <t
-
-  fun tail(t: ?String) -> ?String
-    ?t[1..]
-
-  fun topt(t: ?String) -> (?String)?
-    return none if t.len == 0
-    ?t[1..]
-
-  fun nm(p: ?P) -> ?String
-    ?p.name
-
-  fun len(t: ?String) -> Int
-    t.len
-
-  sub show[T: Print](xs: List[T])
-    k = ?xs[0]
-    for x in ?xs
-      k = x
-    print(k)
-
-  sub main()
-    show(mkxs())
-    show(List([4, 5]))
-
 test "names gen4 trap_gen_keep_qq", release: true, '''
   alpha beta gamma delta epsilon
   5
@@ -313,7 +242,10 @@ test "names gen4 trap_gen_keep_qq", release: true, '''
     show(mkxs())
     show(List([4, 5]))
 
-fail "names gen4 trap_gen_opt", "65:12: cannot return a view of `v`, which belongs to this function"
+test "names gen4 trap_gen_opt", release: true, '''
+  alpha beta gamma delta epsilon
+  3
+'''
   obj P
     name: String
     n: Int
@@ -464,7 +396,10 @@ test "names gen4 trap_gen_opt_q", release: true, '''
     i: Int? = 3
     print(get(?i))
 
-fail "names gen4 trap_gen_ret", "65:12: cannot return a view of `x`, which belongs to this function"
+test "names gen4 trap_gen_ret", release: true, '''
+  alpha beta gamma delta epsilon
+  4 2
+'''
   obj P
     name: String
     n: Int
@@ -539,7 +474,10 @@ fail "names gen4 trap_gen_ret", "65:12: cannot return a view of `x`, which belon
     l = List([4, 5])
     print(pick(?l), n.len)
 
-fail "names gen4 trap_gen_ret_hq", "65:12: cannot return a view of `x`, which belongs to this function"
+test "names gen4 trap_gen_ret_hq", release: true, '''
+  alpha beta gamma delta epsilon
+  4 2
+'''
   obj P
     name: String
     n: Int
@@ -32343,8 +32281,9 @@ test "names h98e s4_hq", release: true, '''
       v => k = v
     print(k)
 
-# known: 3 hand:h98e/s4_kq: marked `# ok`, and main rejects it
-fail "names h98e s4_kq", "24:5: a view of `v` does not outlive the `match` that reads `w`: use it in the arm, or keep an owner of what it holds: copy it with `+v`"
+test "names h98e s4_kq", release: true, '''
+  alpha beta gamma delta epsilon
+'''
   # ok
   obj P
     name: String
@@ -32427,8 +32366,9 @@ test "names h98e s4_qq", release: true, '''
       v => k = ?v
     print(k)
 
-# known: 3 hand:h98e/s5_hq: marked `# ok`, and main rejects it
-fail "names h98e s5_hq", "21:9: a view of `x` is kept here, so it is written `?x`"
+test "names h98e s5_hq", release: true, '''
+  alpha beta gamma delta epsilon
+'''
   # ok
   obj P
     name: String
@@ -32490,7 +32430,9 @@ test "names h98e s5_kq", release: true, '''
     d = mk()
     print(last(?xs, ?d))
 
-fail "names h98e s5_n", "21:9: a view of `x` is kept here, so it is written `?x`"
+test "names h98e s5_n", release: true, '''
+  alpha beta gamma delta epsilon
+'''
   # mark
   obj P
     name: String

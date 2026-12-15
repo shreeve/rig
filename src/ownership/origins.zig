@@ -158,6 +158,19 @@ pub fn throughReadView(self: *const Checker, e: Sexp) bool {
     return false;
 }
 
+/// Whether place `e` reaches its value through a view the type checker
+/// made of a bare value on its path (`bs[..]` in `?bs[..].len`): that
+/// view is walked as one (`transfer.walkViewedPath`), not passed over as
+/// a step of the place.
+fn throughBareView(self: *const Checker, e: Sexp) bool {
+    var p = e;
+    while (p.isKind(.member) or p.isKind(.index)) {
+        p = ir.get(p, .object);
+        if (transfer.bareView(self, p) != null) return true;
+    }
+    return false;
+}
+
 /// A view of place `e` through a read view (`throughReadView`),
 /// which is the view through a copy of that view (`?c.items[0]` is
 /// `t = c.items` then `?t[0]`): it keeps what the view keeps, which
@@ -165,6 +178,7 @@ pub fn throughReadView(self: *const Checker, e: Sexp) bool {
 /// The var is held while the place's indexes run, as for any view.
 pub fn walkThroughView(self: *Checker, ex: lowered.Expr) Error!Value {
     const e = ex.node;
+    if (throughBareView(self, e)) return transfer.walkViewedPath(self, ex);
     const place = transfer.resolvePlace(self, e) orelse return transfer.walkViewedPath(self, ex);
     try transfer.walkIndicesHeld(self, ex, place.root, place.path);
     try rules.checkReadable(self, place.root, e, notes.startOf(self, e));

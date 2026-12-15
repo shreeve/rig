@@ -1526,6 +1526,7 @@ pub fn bindMatchView(self: *Checker, b: Sexp, mode: tc.MatchMode, reached: TypeI
         if (match != .nil and mode != .consume) try self.header_names.put(self.ctx.allocator, sym, .{
             .subject = ir.Match.subject(match),
             .form = if (rig.isMatchesTest(match)) .matches else .match,
+            .views = ir.Match.subject(match).isKind(.read) or ViewCheck.viewedSubject(self, ir.Match.subject(match)),
             .last = if (rig.isMatchesTest(match)) ir.Arm.pattern(ir.Match.arms(match)[0]) else .nil,
             .whole = of == .whole,
             // A part that is a read view already is copied.
