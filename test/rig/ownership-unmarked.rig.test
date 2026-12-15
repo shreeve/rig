@@ -400,6 +400,64 @@ fail "a name kept over a held write view keeps its place viewed", "16:3: cannot 
     hk = Tok.num(n: 1)
     print(a)
 
+test "a name a header binds over a call that holds only views is a view, forwarded bare", "b\nb\nb\nb\nb\nb"
+  # `pass(?m)` gives a view, and `.values()` of it holds only that view:
+  # the names the `for` binds are views (Core sentence 4), as over `?m`.
+  # The `?` the bare `for v in pass(m).values()` asks for is enough.
+  fun pass(x: ?Map[Int, String]) -> ?Map[Int, String]
+    x
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("b"))
+    vw = ?m
+    for v in pass(?m).values()
+      k = v
+      print(k)
+    for v in pass(vw).values()
+      k = v
+      print(k)
+    for v in vw.values()
+      k = v
+      print(k)
+    for v in pass(m).values()
+      k = ?v
+      print(k)
+    for v in ?m.values()
+      k = v
+      print(k)
+    for v in (?pass(m)).values()
+      k = v
+      print(k)
+
+fail "a name kept over a call that holds only views keeps what they view", "11:3: cannot change `m` while a read view of it is still in use", "17:3: cannot change `m` while a read view of it is still in use", "25:3: cannot change `n` while a read view of it is still in use", errors: 3, whole: true
+  fun pass(x: ?Map[Int, String]) -> ?Map[Int, String]
+    x
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("b"))
+    a: ?String = ""
+    for v in pass(?m).values()
+      k = v
+      a = k
+    !m.put(2, String("c"))
+    print(a)
+    vw = ?m
+    for v in vw.values()
+      k = v
+      a = k
+    !m.put(3, String("c"))
+    print(a)
+    n = Map[Int, String]()
+    !n.put(1, String("d"))
+    vn = ?n
+    for v in pass(vn).values()
+      k = v
+      a = k
+    !n.put(2, String("e"))
+    print(a)
+
 test "a slice a name holds is a read view already, so what a chain over it gives needs no `?`", "ab 2"
   fun shortest(xs: []String) -> (?String)?
     return xs.min_by(|s| s.len)
