@@ -200,6 +200,15 @@ until its rule is built. docs/internals/tests.md has the rest.
    trig on Trig's six cli projects four ways
    each (own config, Trig's, `--pretty`, `--checkers 4`),
    byte-identical to tsc, in about a minute, and ends GREEN or RED.
+   A change to the compiler also passes Trig's unit job, which caught
+   what the light gate missed in 0.7.2 (rig#1503): from a Trig checkout
+   on main, `tools/gate-rig --unit SHA BRANCH` (the full commit and its
+   branch on Rig's origin) builds that Rig on burst and runs Trig main's
+   light gate and unit suite with it, ending `gate-rig GREEN` or `RED`
+   with the jobs that died (about 10 minutes; burst must be up, and the
+   commit must have no `~/cpuq/worktrees/rig-<sha10>` there yet). It runs
+   debug builds without the sanitizer, so it does not replace Trig's
+   full gate before a release.
    Trig's tools refuse a Rig other than the one in its `tools/rig-pin`
    unless `TRIG_RIG_OVERRIDE=1` says the Rig under test is meant (with
    `PUP_RIG` on pup, or `RIG` on the Mac).
