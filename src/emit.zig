@@ -7027,9 +7027,19 @@ pub const Emitter = struct {
                 return self.w.writeAll("))");
             },
             // A `T` or `none` that becomes an optional going through the
-            // helpers is packed into it, unless its context takes the
-            // pointer.
-            .lift => |lift| if (!want_ptr and !self.made(sexp, .lift)) return self.emitLift(sexp, lift, tail),
+            // helpers is packed into it; where its context takes the
+            // pointer, the pointer is (a view in `rig.Opt(rig.ReadView(T))`).
+            .lift => |lift| if (!self.made(sexp, .lift)) {
+                if (!want_ptr) return self.emitLift(sexp, lift, tail);
+                if (self.packsOptional(lift.into)) {
+                    const saved = self.making(sexp, .lift);
+                    defer self.coercing = saved;
+                    const opened = try self.openPacks(lift.into, facts.liftLevels(self.facts.types, lift));
+                    try self.emitValueWant(sexp, tail, true);
+                    for (0..opened) |_| try self.w.writeAll(")");
+                    return;
+                }
+            },
             // An error of a set without fields where one that carries
             // fields goes: a `rig.ErrorValue` of its code and none (inside
             // the optional it is lifted into).
@@ -7326,7 +7336,9 @@ pub const Emitter = struct {
             .optional => break,
             else => {},
         };
-        var text = try self.viewChainRows(node, start, start_from, rows, start_view, as_ptr);
+        // A packed view is the payload `rig.ReadView(T)` holds: the view
+        // itself (`rig.readView`), never the pointer its context takes.
+        var text = try self.viewChainRows(node, start, start_from, rows, start_view, as_ptr and packs.items.len == 0);
         var i = packs.items.len;
         while (i > 0) {
             i -= 1;
@@ -7706,6 +7718,9 @@ pub const Emitter = struct {
     /// Whether `e`, yielded where a value of `ty` goes, is a view held by
     /// pointer that stays one: `ty` is such a view, or an optional of one.
     fn yieldsPointer(self: *Emitter, e: Sexp, ty: TypeId) bool {
+        // An optional that goes through the helpers is packed (`emitLift`):
+        // a generic read view in `rig.Opt(rig.ReadView(T))` is one.
+        if (self.packsOptional(ty)) return false;
         return self.isPtrViewExpr(e) and self.isPtrViewTy(self.unwrapOptionals(ty));
     }
 
@@ -7763,6 +7778,15 @@ pub const Emitter = struct {
     /// Whether a `T?` of payload `inner` goes through the helpers.
     fn routesPayload(self: *Emitter, inner: TypeId) bool {
         return self.facts.layout(.optionalRouted, .{ inner, self.strict_optionals });
+    }
+
+    /// Whether `ty` itself, not a view of it, is an optional that goes
+    /// through the helpers.
+    fn packsOptional(self: *Emitter, ty: TypeId) bool {
+        return switch (self.facts.types.get(ty)) {
+            .optional => |inner| self.routesPayload(inner),
+            else => false,
+        };
     }
 
     /// Whether `ty`, through any views, is an optional whose payload goes

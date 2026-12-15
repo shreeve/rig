@@ -1,0 +1,1206 @@
+# emit: a generic `(?T)?`, which goes through the optional helpers as
+# `rig.Opt(rig.ReadView(T))`, at each kind of `T`: the 32 probes of the
+# review of generic-opt (r074, `genopt pNN`), and each way a view held by
+# pointer goes into one. Every case is built in debug with the sanitizer
+# and with `--release`; test/cli/genopt_strict.sh builds each one again
+# under RIG_STRICT_OPTIONALS=1 and checks it prints the same.
+
+test "genopt p01 word map generic", whole: true, release: true, '''
+  10
+  0 20
+  true true
+'''
+  # One-word object through a generic lookup wrapper over Map.get.
+  obj W
+    n: Int
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  sub main()
+    m = Map[Int, W]()
+    !m.put(1, W(n: 10))
+    !m.put(2, W(n: 20))
+    z = W(n: 0)
+    if look(?m, 1) as w
+      print(w.n)
+    else
+      print("miss")
+    print((look(?m, 3) ?? ?z).n, (look(?m, 2) ?? ?z).n)
+    print(look(?m, 2) != none, look(?m, 9) == none)
+
+test "genopt p02 word2 hashmap", whole: true, release: true, '''
+  12 -1
+  true
+  30
+'''
+  # Two-I32 one-word object; HashMap.get through generic code and values().
+  obj P
+    x: I32
+    y: I32
+
+  fun look[K, V](m: ?HashMap[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun sum_x(m: ?HashMap[Int, P]) -> Int
+    t = 0
+    for p in m.values()
+      t += Int(p.x)
+    t
+
+  sub main()
+    h = HashMap[Int, P]()
+    for i in 0..<5
+      !h.put(i, P(x: I32(i * 3), y: -1))
+    if look(?h, 4) as p
+      print(p.x, p.y)
+    print(look(?h, 7) == none)
+    print(sum_x(?h))
+
+test "genopt p03 u8 word", whole: true, release: true, '''
+  200
+  true
+  7
+  200
+'''
+  # Eight-bit one-word object, generic passthrough of (?T)?.
+  obj B8
+    v: U8
+
+  fun pass[T](o: (?T)?) -> (?T)?
+    o
+
+  fun pick[T: Eq](a: ?T, b: ?T, first: Bool) -> (?T)?
+    return none if not first and a == b
+    a if first else b
+
+  sub main()
+    a = B8(v: 7)
+    b = B8(v: 200)
+    m = Map[String, B8]()
+    !m.put(String("k"), ?b)
+    if pass(m.get("k")) as x
+      print(x.v)
+    print(pass(m.get("q")) == none)
+    if pick(?a, ?b, true) as x
+      print(x.v)
+    if pick(?a, ?b, false) as x
+      print(x.v)
+
+test "genopt p04 niche string obj", whole: true, release: true, '''
+  two 2
+  zero one
+  true true 3
+'''
+  # Object with a niche (a String field): Map.get through generic code, an
+  # explicit (?N)? binding, `if as`, `??`, and values().
+  obj N
+    name: String
+    n: Int
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun total(m: ?Map[Int, N]) -> Int
+    t = 0
+    for v in m.values()
+      t += v.n
+    t
+
+  sub main()
+    m = Map[Int, N]()
+    !m.put(1, N(name: String("one"), n: 1))
+    !m.put(2, N(name: String("two"), n: 2))
+    z = N(name: String("zero"), n: 0)
+    o: (?N)? = look(?m, 2)
+    if o as v
+      print(v.name, v.n)
+    print((look(?m, 5) ?? ?z).name, (look(?m, 1) ?? ?z).name)
+    print(look(?m, 5) == none, o != none, total(?m))
+
+test "genopt p05 bool niche obj", whole: true, release: true, '''
+  0 true 0 false 0
+  1 false 10 true 100
+  3 false 30 true 300
+  9 false -1 false -1
+  false 200
+'''
+  # Object with a Bool niche (Bool + Int), Map and HashMap, generic get.
+  obj B
+    on: Bool
+    n: Int
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun hlook[K, V](m: ?HashMap[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  sub main()
+    m = Map[Int, B]()
+    h = HashMap[Int, B]()
+    for i in 0..<4
+      !m.put(i, B(on: i % 2 == 0, n: i * 10))
+      !h.put(i, B(on: i % 2 == 1, n: i * 100))
+    z = B(on: false, n: -1)
+    for k in [0, 1, 3, 9]
+      a = look(?m, k) ?? ?z
+      b = hlook(?h, k) ?? ?z
+      print(k, a.on, a.n, b.on, b.n)
+    o: (?B)? = hlook(?h, 2)
+    if o as v
+      print(v.on, v.n)
+
+test "genopt p06 int values", whole: true, release: true, '''
+  1 42
+  -5 false
+  -10 99
+  70 0
+'''
+  # Int values: generic get, ??, ternary with as, explicit (?Int)?.
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  sub main()
+    m = Map[String, Int]()
+    !m.put(String("a"), 1)
+    !m.put(String("b"), -5)
+    print(look(?m, "a") ?? 0, look(?m, "c") ?? 42)
+    o: (?Int)? = look(?m, "b")
+    print(o ?? 0, o == none)
+    x = v * 2 if look(?m, "b") as v else 99
+    y = v * 2 if look(?m, "zz") as v else 99
+    print(x, y)
+    h = HashMap[Int, Int]()
+    !h.put(7, 70)
+    print(h.get(7) ?? 0, h.get(8) ?? 0)
+
+test "genopt p07 string values", whole: true, release: true, '''
+  dos 3
+  none-here uno
+  v true
+'''
+  # String values: generic get gives (?String)?.
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun hlook[K, V](m: ?HashMap[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("uno"))
+    !m.put(2, String("dos"))
+    if look(?m, 2) as s
+      print(s, s.len)
+    print(look(?m, 3) ?? "none-here", look(?m, 1) ?? "x")
+    h = HashMap[String, String]()
+    !h.put(String("k"), String("v"))
+    o: (?String)? = hlook(?h, "k")
+    print(o ?? "-", hlook(?h, "q") == none)
+
+test "genopt p08 plain enum", whole: true, release: true, '''
+  1 r
+  2 b
+  3 missing
+  g
+  false true
+'''
+  # Plain enum values; match on the value taken out.
+  enum Color
+    red
+    green
+    blue
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun name(c: Color) -> ?String
+    match c
+      .red => "r"
+      .green => "g"
+      .blue => "b"
+
+  sub main()
+    m = Map[Int, Color]()
+    !m.put(1, Color.red)
+    !m.put(2, Color.blue)
+    for k in [1, 2, 3]
+      if look(?m, k) as c
+        print(k, name(c))
+      else
+        print(k, "missing")
+    print(name(look(?m, 3) ?? Color.green))
+    o: (?Color)? = look(?m, 2)
+    print(o == none, (o ?? Color.red) == Color.blue)
+
+test "genopt p09 payload enum", whole: true, release: true, '''
+  1 12 false
+  2 12 true
+  3 0 false
+  4 none
+  0
+  true
+'''
+  # Payload enum values through generic get, matched after `if as`.
+  enum Shape
+    circle(r: Int)
+    rect(w: Int, h: Int)
+    empty
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun area(s: ?Shape) -> Int
+    match s
+      .circle(r) => 3 * r * r
+      .rect(:w, :h) => w * h
+      .empty => 0
+
+  sub main()
+    m = HashMap[Int, Shape]()
+    h = Map[Int, Shape]()
+    !h.put(1, Shape.circle(r: 2))
+    !h.put(2, Shape.rect(w: 3, h: 4))
+    !h.put(3, Shape.empty)
+    for k in [1, 2, 3, 4]
+      if look(?h, k) as s
+        print(k, area(s), s matches .rect)
+      else
+        print(k, "none")
+    e = Shape.empty
+    print(area(look(?h, 9) ?? ?e))
+    print(m.get(1) == none)
+
+test "genopt p10 shared handle", whole: true, release: true, '''
+  5
+  9
+  true
+  11
+'''
+  # A `*T` handle as the value: Map[Int, *Cell[Int]] through generic get.
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  sub main()
+    m = Map[Int, *Cell[Int]]()
+    c = *Cell(5)
+    !m.put(1, +c)
+    !m.put(2, *Cell(9))
+    if look(?m, 1) as h
+      print(h.get())
+    if look(?m, 2) as h
+      print(h.get())
+    print(look(?m, 3) == none)
+    !c.set(11)
+    print((look(?m, 1) ?? ?c).get())
+
+test "genopt p11 opt of opt int", whole: true, release: true, '''
+  1 val val
+  2 stored-none stored-none
+  3 neg neg
+  4 missing missing
+'''
+  # Map[Int, Int?]: get gives (?Int?)?, three states.
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun show(o: (?Int?)?) -> ?String
+    if o as inner
+      if inner as v
+        return "val" if v >= 0 else "neg"
+      return "stored-none"
+    "missing"
+
+  sub main()
+    m = Map[Int, Int?]()
+    !m.put(1, 7)
+    !m.put(2, none)
+    !m.put(3, -1)
+    for k in [1, 2, 3, 4]
+      print(k, show(look(?m, k)), show(m.get(k)))
+
+test "genopt p12 opt of word", whole: true, release: true, '''
+  1 0 5 0
+  2 -1 -1 -1
+  3 -2 -2 -2
+'''
+  # Map[Int, W?] with W one word: get gives (?W?)?, three states.
+  obj W
+    n: Int
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun hlook[K, V](m: ?HashMap[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun show(o: (?W?)?) -> Int
+    if o as inner
+      if inner as w
+        return w.n
+      return -1
+    -2
+
+  sub main()
+    m = Map[Int, W?]()
+    h = HashMap[Int, W?]()
+    !m.put(1, W(n: 0))
+    !m.put(2, none)
+    !h.put(1, W(n: 5))
+    !h.put(2, none)
+    for k in [1, 2, 3]
+      print(k, show(look(?m, k)), show(hlook(?h, k)), show(m.get(k)))
+
+test "genopt p13 nested generics", whole: true, release: true, '''
+  3 -1 -1
+  8 eight
+  true
+  3
+'''
+  # Nested generics: a Map of Maps, a generic object value, a generic
+  # function calling a generic function.
+  obj W
+    n: Int
+
+  obj Pair[A, B]
+    a: A
+    b: B
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun look2[K, J, V](m: ?Map[K, Map[J, V]], k: ?K, j: ?J) -> (?V)? from m
+    if look(m, k) as inner
+      return look(inner, j)
+    none
+
+  sub main()
+    outer = Map[Int, Map[String, W]]()
+    a = Map[String, W]()
+    !a.put(String("x"), W(n: 3))
+    !outer.put(1, <a)
+    z = W(n: -1)
+    print((look2(?outer, 1, "x") ?? ?z).n, (look2(?outer, 1, "y") ?? ?z).n, (look2(?outer, 2, "x") ?? ?z).n)
+    pm = Map[Int, Pair[W, String]]()
+    !pm.put(4, Pair(a: W(n: 8), b: String("eight")))
+    if look(?pm, 4) as p
+      print(p.a.n, p.b)
+    print(look(?pm, 5) == none)
+    wm = Map[Int, Pair[Int, Int]]()
+    !wm.put(1, Pair(a: 1, b: 2))
+    if look(?wm, 1) as p
+      print(p.a + p.b)
+
+test "genopt p14 catch none", whole: true, release: true, '''
+  0 0 zz dflt 0
+  1 0 zz dflt 0
+  2 4 en str 5
+'''
+  # `catch none` over a generic ((?T)?)!E at a one-word object, Int,
+  # a niche object, and String.
+  error E
+    bad
+
+  obj W
+    n: Int
+
+  obj N
+    s: String
+
+  fun g[T](v: ?T, k: Int) -> ((?T)?)!E
+    return E.bad if k == 0
+    return none if k == 1
+    v
+
+  sub main()
+    w = W(n: 4)
+    w0 = W(n: 0)
+    n = N(s: String("en"))
+    n0 = N(s: String("zz"))
+    s = String("str")
+    for k in [0, 1, 2]
+      a = (g(?w, k) catch none) ?? ?w0
+      b = (g(?n, k) catch none) ?? ?n0
+      c = (g(?s, k) catch none) ?? "dflt"
+      d = (g(5, k) catch none) ?? 0
+      print(k, a.n, b.s, c, d)
+
+test "genopt p15 count present", whole: true, release: true, '''
+  6 4 10
+  90
+'''
+  # A generic count of present keys and a sum over values() in generic code.
+  obj W
+    n: Int
+
+  fun present[K, V](m: ?Map[K, V], keys: ?List[K]) -> Int
+    c = 0
+    for k in keys
+      c += 1 if m.get(k) != none
+    c
+
+  fun hpresent[K, V](m: ?HashMap[K, V], keys: ?List[K]) -> Int
+    c = 0
+    for k in keys
+      if m.get(k) as _
+        c += 1
+    c
+
+  fun firsts[K, V](m: ?Map[K, V]) -> Int
+    c = 0
+    for _ in m.values()
+      c += 1
+    c
+
+  sub main()
+    m = Map[Int, W]()
+    h = HashMap[Int, W]()
+    for i in 0..<10
+      !m.put(i * 2, W(n: i))
+      !h.put(i * 3, W(n: i))
+    ks = List[Int]()
+    for i in 0..<12
+      !ks.push(i)
+    print(present(?m, ?ks), hpresent(?h, ?ks), firsts(?m))
+    t = 0
+    for v in m.values()
+      t += v.n
+    for v in h.values()
+      t += v.n
+    print(t)
+
+test "genopt p16 view of opt", whole: true, release: true, '''
+  3 -9 3 -9
+  true true true true
+  12 12
+'''
+  # `?o` of a `T?` where a `(?T)?` goes, in generic code, at many T.
+  obj W
+    n: Int
+
+  obj N
+    s: String
+
+  fun view[T](o: ?T?) -> (?T)? from o
+    if o as v
+      return v
+    none
+
+  fun keep[T](o: ?T?) -> (?T)? from o
+    ?o
+
+  sub main()
+    a: W? = W(n: 3)
+    b: W? = none
+    z = W(n: -9)
+    print((view(?a) ?? ?z).n, (view(?b) ?? ?z).n, (keep(?a) ?? ?z).n, (keep(?b) ?? ?z).n)
+    c: N? = N(s: String("c"))
+    d: N? = none
+    print(view(?c) != none, view(?d) == none, keep(?c) != none, keep(?d) == none)
+    i: Int? = 12
+    print(view(?i) ?? 0, keep(?i) ?? 0)
+
+test "genopt p17 ternary lift", whole: true, release: true, '''
+  1 en 7 s
+  2 tw 0 -
+  0 1 3
+  1 2 4
+  2 1 3
+'''
+  # `v if k else none` into a generic (?T)? (the lifted pointer path).
+  obj W
+    n: Int
+
+  obj N
+    s: String
+    n: Int
+
+  fun mko[T](v: ?T, k: Bool) -> (?T)? from v
+    v if k else none
+
+  fun mko2[T](v: ?T, w: ?T, k: Int) -> (?T)? from v, w
+    return v if k == 0
+    return w if k == 1
+    none
+
+  sub main()
+    w = W(n: 1)
+    w2 = W(n: 2)
+    n = N(s: String("en"), n: 3)
+    n2 = N(s: String("tw"), n: 4)
+    for k in [true, false]
+      print((mko(?w, k) ?? ?w2).n, (mko(?n, k) ?? ?n2).s, mko(7, k) ?? 0, mko("s", k) ?? "-")
+    for k in [0, 1, 2]
+      print(k, (mko2(?w, ?w2, k) ?? ?w).n, (mko2(?n, ?n2, k) ?? ?n).n)
+
+test "genopt p18 generic wrapper", whole: true, release: true, '''
+  30 0 50
+  true
+  1 0
+'''
+  # A generic object wrapping a Map, whose methods give (?V)?.
+  obj W
+    n: Int
+
+  obj Cache[K, V]
+    m: Map[K, V]
+
+    fun get(?@, k: ?K) -> (?V)? from @
+      ?@m.get(k)
+
+    fun first_of(?@, keys: ?List[K]) -> (?V)? from @, keys
+      for k in keys
+        if ?@m.get(k) as v
+          return v
+      none
+
+  sub main()
+    c = Cache[Int, W](m: Map[Int, W]())
+    !c.m.put(3, W(n: 30))
+    !c.m.put(5, W(n: 50))
+    ks = List([1, 5, 3])
+    z = W(n: 0)
+    print((c.get(3) ?? ?z).n, (c.get(4) ?? ?z).n, (c.first_of(?ks) ?? ?z).n)
+    e = List[Int]()
+    print(c.first_of(?e) == none)
+    s = Cache[String, Int](m: Map[String, Int]())
+    !s.m.put(String("a"), 1)
+    print(s.get("a") ?? 0, s.get("b") ?? 0)
+
+test "genopt p19 shared map", whole: true, release: true, '''
+  1 11 nn 101 true
+  2 0 - 0 false
+  vv -
+'''
+  # std.shared Map at a one-word object, a niche object, Int, and String,
+  # through a generic function.
+  use std.shared
+
+  obj W
+    n: Int
+
+  obj N
+    s: String
+
+  fun slook[K, V](m: ?shared.Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  sub main()
+    a = *shared.Map[Int, W]()
+    !a.put_if_absent(1, W(n: 11))
+    b = *shared.Map[Int, N]()
+    !b.put_if_absent(1, N(s: String("nn")))
+    c = *shared.Map[Int, Int]()
+    !c.put_if_absent(1, 101)
+    d = *shared.Map[String, String]()
+    !d.put_if_absent(String("k"), String("vv"))
+    w0 = W(n: 0)
+    n0 = N(s: String("-"))
+    for k in [1, 2]
+      print(k, (slook(?a, k) ?? ?w0).n, (slook(?b, k) ?? ?n0).s, slook(?c, k) ?? 0, a.get(k) != none)
+    print(slook(?d, "k") ?? "-", slook(?d, "z") ?? "-")
+
+test "genopt p20 fallback chain", whole: true, release: true, '''
+  20 10 0
+  20 0 0
+  a -
+  10
+'''
+  # `??` whose fallback is another (?V)?, then a value; and `?` in a generic.
+  obj W
+    n: Int
+
+  obj N
+    s: String
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun either[K, V](m: ?Map[K, V], a: ?K, b: ?K) -> (?V)? from m
+    look(m, a) ?? look(m, b)
+
+  fun both[K, V](m: ?Map[K, V], a: ?K, b: ?K) -> (?V)? from m
+    _ = m.get(a)?
+    m.get(b)
+
+  sub main()
+    m = Map[Int, W]()
+    !m.put(1, W(n: 10))
+    !m.put(2, W(n: 20))
+    z = W(n: 0)
+    print((either(?m, 5, 2) ?? ?z).n, (either(?m, 1, 2) ?? ?z).n, (either(?m, 5, 6) ?? ?z).n)
+    print((both(?m, 1, 2) ?? ?z).n, (both(?m, 5, 2) ?? ?z).n, (both(?m, 1, 7) ?? ?z).n)
+    q = Map[Int, N]()
+    !q.put(1, N(s: String("a")))
+    n0 = N(s: String("-"))
+    print((either(?q, 9, 1) ?? ?n0).s, (both(?q, 9, 1) ?? ?n0).s)
+    print((look(?m, 9) ?? look(?m, 1) ?? ?z).n)
+
+test "genopt p21 word keys", whole: true, release: true, '''
+  3 2
+  200 0
+  4
+  40
+  40
+'''
+  # One-word keys: Map[W, Int] keys() iterator gives (?W)?, and get by a W.
+  obj W
+    n: Int
+
+  fun keysum[K, V](m: ?Map[K, V]) -> Int
+    c = 0
+    for _ in m.keys()
+      c += 1
+    c
+
+  sub main()
+    m = Map[W, Int]()
+    !m.put(W(n: 1), 100)
+    !m.put(W(n: 2), 200)
+    t = 0
+    for k in m.keys()
+      t += k.n
+    print(t, keysum(?m))
+    print(m.get(W(n: 2)) ?? 0, m.get(W(n: 3)) ?? 0)
+    h = HashMap[W, W]()
+    !h.put(W(n: 4), W(n: 40))
+    for k in h.keys()
+      print(k.n)
+    for v in h.values()
+      print(v.n)
+    z = W(n: 0)
+    print((h.get(W(n: 4)) ?? ?z).n)
+
+test "genopt p22 named none", whole: true, release: true, '''
+  1 id id
+  2 stored-none stored-none
+  3 id id
+  4 missing missing
+  1 1
+  2 4294967295
+  3 9
+  4294967295
+'''
+  # An object that names its none, and its optional, as Map values:
+  # missing, a stored none, and real values near the none.
+  obj Node
+    id: U32
+    none id == 0
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun hlook[K, V](m: ?HashMap[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun show(o: (?Node?)?) -> ?String
+    if o as inner
+      if inner as n
+        return "id" if n.id > 0 else "zero?"
+      return "stored-none"
+    "missing"
+
+  sub main()
+    m = Map[Int, Node?]()
+    !m.put(1, Node(id: 1))
+    !m.put(2, none)
+    !m.put(3, Node(id: 4294967295))
+    h = HashMap[Int, Node]()
+    !h.put(1, Node(id: 1))
+    !h.put(2, Node(id: 4294967295))
+    for k in [1, 2, 3, 4]
+      print(k, show(look(?m, k)), show(m.get(k)))
+    z = Node(id: 9)
+    for k in [1, 2, 3]
+      print(k, (hlook(?h, k) ?? ?z).id)
+    if look(?m, 3) as o and o as n
+      print(n.id)
+
+test "genopt p23 opt enum bool", whole: true, release: true, '''
+  1 true blue on on
+  2 false red off nil
+  3 nil nil nil inner-nil
+  4 miss miss miss miss
+'''
+  # Map values whose optional uses a niche: Bool?, enum?, an object with a
+  # Bool niche (B?), and (B?)?: missing vs stored none vs values at the edge.
+  enum Color
+    red
+    green
+    blue
+
+  obj B
+    on: Bool
+    n: Int
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun sb(o: (?Bool?)?) -> ?String
+    if o as i
+      if i as v
+        return "true" if v else "false"
+      return "nil"
+    "miss"
+
+  fun sc(o: (?Color?)?) -> ?String
+    if o as i
+      if i as v
+        return match v
+          .red => "red"
+          .green => "green"
+          .blue => "blue"
+      return "nil"
+    "miss"
+
+  fun sbo(o: (?B?)?) -> ?String
+    if o as i
+      if i as v
+        return "on" if v.on else "off"
+      return "nil"
+    "miss"
+
+  fun sbb(o: (?(B?)?)?) -> ?String
+    if o as i
+      if i as j
+        if j as v
+          return "on" if v.on else "off"
+        return "inner-nil"
+      return "nil"
+    "miss"
+
+  sub main()
+    mb = Map[Int, Bool?]()
+    !mb.put(1, true)
+    !mb.put(2, false)
+    !mb.put(3, none)
+    mc = Map[Int, Color?]()
+    !mc.put(1, Color.blue)
+    !mc.put(2, Color.red)
+    !mc.put(3, none)
+    mo = Map[Int, B?]()
+    !mo.put(1, B(on: true, n: 0))
+    !mo.put(2, B(on: false, n: 0))
+    !mo.put(3, none)
+    mm = HashMap[Int, (B?)?]()
+    !mm.put(1, B(on: true, n: 1))
+    !mm.put(2, none)
+    inner: B? = none
+    !mm.put(3, inner)
+    for k in [1, 2, 3, 4]
+      print(k, sb(look(?mb, k)), sc(look(?mc, k)), sbo(look(?mo, k)), sbb(mm.get(k)))
+
+test "genopt p24 list at", whole: true, release: true, '''
+  9 -1 qq -
+  a 5
+  9
+  a
+  true
+  qq
+'''
+  # Generic functions over a List giving (?T)?: by index and a best scan.
+  obj W
+    n: Int
+
+  obj N
+    s: String
+    n: Int
+
+  fun at[T](xs: ?List[T], i: Int) -> (?T)? from xs
+    return none if i < 0 or i >= xs.len
+    ?xs[i]
+
+  fun best[T](xs: ?List[T], key: ?fun(?T) -> Int) -> (?T)? from xs
+    r: (?T)? = none
+    top = -1000000
+    for x in xs
+      k = key(x)
+      if k > top
+        top = k
+        r = x
+    r
+
+  sub main()
+    ws = List([W(n: 3), W(n: 9), W(n: 1)])
+    ns = List[N]()
+    !ns.push(N(s: String("a"), n: 5))
+    !ns.push(N(s: String("b"), n: 2))
+    ss = List[String]()
+    !ss.push(String("p"))
+    !ss.push(String("qq"))
+    z = W(n: -1)
+    print((at(?ws, 1) ?? ?z).n, (at(?ws, 3) ?? ?z).n, at(?ss, 1) ?? "-", at(?ss, -1) ?? "-")
+    if at(?ns, 0) as n
+      print(n.s, n.n)
+    print((best(?ws, |w| w.n) ?? ?z).n)
+    if best(?ns, |n| n.n) as n
+      print(n.s)
+    e = List[W]()
+    print(best(?e, |w| w.n) == none)
+    print(best(?ss, |s| s.len) ?? "-")
+
+test "genopt p25 nested opt view", whole: true, release: true, '''
+  0 0 0 0 0
+  1 1 1 1 1
+  2 2 2 2 2
+  1
+'''
+  # A generic ((?T)?)? and a generic (?T?)? at several T.
+  obj W
+    n: Int
+
+  obj N
+    s: String
+
+  fun wrap[T](v: ?T, k: Int) -> ((?T)?)? from v
+    return none if k == 0
+    inner: (?T)? = none
+    return inner if k == 1
+    v
+
+  fun show[T](o: ((?T)?)?) -> Int
+    if o as i
+      if i as _
+        return 2
+      return 1
+    0
+
+  sub main()
+    w = W(n: 1)
+    n = N(s: String("x"))
+    for k in [0, 1, 2]
+      print(k, show(wrap(?w, k)), show(wrap(?n, k)), show(wrap(5, k)), show(wrap("s", k)))
+    if wrap(?w, 2) as i and i as v
+      print(v.n)
+
+test "genopt p26 list box values", whole: true, release: true, '''
+  3 3
+  true
+  77
+  88
+  true
+'''
+  # List and box values: get gives a view by address.
+  obj W
+    n: Int
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  sub main()
+    m = Map[Int, List[Int]]()
+    !m.put(1, List([1, 2, 3]))
+    if look(?m, 1) as l
+      print(l.len, l[2])
+    print(look(?m, 2) == none)
+    b = HashMap[Int, ^W]()
+    !b.put(1, ^W(n: 77))
+    if b.get(1) as x
+      print(x.n)
+    bm = Map[Int, ^W]()
+    !bm.put(2, ^W(n: 88))
+    if look(?bm, 2) as x
+      print(x.n)
+    print(look(?bm, 3) == none)
+
+test "genopt p27 noderef", whole: true, release: true, '''
+  5
+  1 4294967295 4294967295 false
+  2 0 0 false
+  3 7 7 true
+  5
+'''
+  # A Trig-like NodeRef (two U32, one 64-bit word) as key and value.
+  obj NodeRef
+    file: U32
+    idx: U32
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun hlook[K, V](m: ?HashMap[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  fun parent_chain(m: ?HashMap[NodeRef, NodeRef], start: NodeRef) -> Int
+    n = 0
+    cur = start
+    while hlook(m, ?cur) as p
+      cur = p
+      n += 1
+    n
+
+  sub main()
+    h = HashMap[NodeRef, NodeRef]()
+    for i in 1..<6
+      !h.put(NodeRef(file: 1, idx: U32(i)), NodeRef(file: 1, idx: U32(i - 1)))
+    print(parent_chain(?h, NodeRef(file: 1, idx: 5)))
+    m = Map[Int, NodeRef]()
+    !m.put(1, NodeRef(file: 4294967295, idx: 4294967295))
+    !m.put(2, NodeRef(file: 0, idx: 0))
+    z = NodeRef(file: 7, idx: 7)
+    for k in [1, 2, 3]
+      r = look(?m, k) ?? ?z
+      print(k, r.file, r.idx, look(?m, k) == none)
+    t = 0
+    for v in m.values()
+      t += Int(v.idx % 10)
+    print(t)
+
+test "genopt p28 edit then get", whole: true, release: true, '''
+  101 0
+  a 50
+'''
+  # edit then get, at a one-word object and a niche object, in generic code.
+  obj W
+    n: Int
+
+  obj N
+    s: String
+    n: Int
+
+  sub bump[K](m: !Map[K, W], k: ?K)
+    if !m.edit(k) as w
+      w.n += 100
+
+  fun look[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    m.get(k)
+
+  sub main()
+    m = Map[Int, W]()
+    !m.put(1, W(n: 1))
+    bump(!m, 1)
+    bump(!m, 2)
+    z = W(n: 0)
+    print((look(?m, 1) ?? ?z).n, (look(?m, 2) ?? ?z).n)
+    q = HashMap[Int, N]()
+    !q.put(1, N(s: String("a"), n: 1))
+    if !q.edit(1) as v
+      v.n = 50
+    if q.get(1) as v
+      print(v.s, v.n)
+
+test "genopt p29 generic opt value", whole: true, release: true, '''
+  1 2 2 2 2
+  2 1 1 1 1
+  3 0 0 0 0
+  1
+'''
+  # Generic code over a Map whose value is itself optional: (?V?)? at a
+  # one-word object, a niche object, Int, and a plain enum.
+  obj W
+    n: Int
+
+  obj N
+    s: String
+
+  enum Color
+    red
+    blue
+
+  fun look2[K, V](m: ?Map[K, V?], k: ?K) -> (?V?)? from m
+    m.get(k)
+
+  fun hlook2[K, V](m: ?HashMap[K, V?], k: ?K) -> (?V?)? from m
+    m.get(k)
+
+  fun state[T](o: (?T?)?) -> Int
+    if o as i
+      if i as _
+        return 2
+      return 1
+    0
+
+  sub main()
+    a = Map[Int, W?]()
+    !a.put(1, W(n: 1))
+    !a.put(2, none)
+    b = HashMap[Int, N?]()
+    !b.put(1, N(s: String("x")))
+    !b.put(2, none)
+    c = Map[Int, Int?]()
+    !c.put(1, 0)
+    !c.put(2, none)
+    d = HashMap[Int, Color?]()
+    !d.put(1, Color.blue)
+    !d.put(2, none)
+    for k in [1, 2, 3]
+      print(k, state(look2(?a, k)), state(hlook2(?b, k)), state(look2(?c, k)), state(hlook2(?d, k)))
+    if look2(?a, 1) as i and i as w
+      print(w.n)
+
+test "genopt p30 repro return bound", whole: true, release: true, '''
+  12
+'''
+  # Minimal: return a name `if o as v` binds over a generic `?T?`, into (?T)?.
+  fun view[T](o: ?T?) -> (?T)? from o
+    if o as v
+      return v
+    none
+
+  sub main()
+    i: Int? = 12
+    print(view(?i) ?? 0)
+
+test "genopt p31 for return", whole: true, release: true, '''
+  9 7
+  4 0
+'''
+  # Return an element a generic `for` binds, and an `as`-bound name over a
+  # generic Map get, into (?T)?, at a one-word object and Int.
+  obj W
+    n: Int
+
+  fun first_big[T](xs: ?List[T], key: ?fun(?T) -> Int) -> (?T)? from xs
+    for x in xs
+      if key(x) > 5
+        return x
+    none
+
+  fun found[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    if m.get(k) as v
+      return v
+    none
+
+  sub main()
+    ws = List([W(n: 3), W(n: 9)])
+    z = W(n: 0)
+    print((first_big(?ws, |w| w.n) ?? ?z).n, first_big(List([1, 7]), |i| i) ?? 0)
+    m = Map[Int, W]()
+    !m.put(1, W(n: 4))
+    print((found(?m, 1) ?? ?z).n, (found(?m, 2) ?? ?z).n)
+
+test "genopt p32 found only", whole: true, release: true, '''
+  4 0
+  6
+'''
+  # Return the name `if m.get(k) as v` binds, in generic code, into (?V)?.
+  obj W
+    n: Int
+
+  fun found[K, V](m: ?Map[K, V], k: ?K) -> (?V)? from m
+    if m.get(k) as v
+      return v
+    none
+
+  sub main()
+    m = Map[Int, W]()
+    !m.put(1, W(n: 4))
+    z = W(n: 0)
+    print((found(?m, 1) ?? ?z).n, (found(?m, 2) ?? ?z).n)
+    n = Map[Int, Int]()
+    !n.put(1, 6)
+    print(found(?n, 1) ?? 0)
+
+test "genopt class a view held by pointer into a generic optional", whole: true, release: true, '''
+  12 true 3 s true
+  2 true 5 y true
+  2 2 2 2 1
+  1 true 4 x true
+  1 12 3 s
+  7 true 6 t
+'''
+  # Every way a name bound by pointer, or a parameter's view, goes into a
+  # generic `(?T)?`: a return, an assignment, an argument, a branch's value,
+  # `??`, at a copied view (Int, an enum, a one-word object, String) and a
+  # pointer one (an object holding a String).
+  enum E
+    a
+    b
+
+  obj W
+    n: Int
+
+  obj N
+    s: String
+
+  fun ret[T](o: ?T?) -> (?T)? from o
+    if o as v
+      return v
+    none
+
+  fun last[T](xs: ?List[T]) -> (?T)? from xs
+    r: (?T)? = none
+    for x in xs
+      r = x
+    r
+
+  fun has[T](x: (?T)?) -> Bool
+    x != none
+
+  fun arg[T](xs: ?List[T]) -> Int
+    k = 0
+    for x in xs
+      k += 1 if has(x) else 0
+    k
+
+  fun branch[T](xs: ?List[T], k: Bool) -> (?T)? from xs
+    for x in xs
+      return ?x if k else none
+    none
+
+  fun fall[T](o: ?T?, xs: ?List[T]) -> (?T)? from o, xs
+    for x in xs
+      if o as v
+        return ret(o) ?? ?x
+      return x
+    none
+
+  fun param[T](x: ?T) -> (?T)? from x
+    x
+
+  sub main()
+    i: Int? = 12
+    e: E? = E.b
+    w: W? = W(n: 3)
+    s: String? = String("s")
+    n: N? = N(s: String("n"))
+    print(ret(?i) ?? 0, ret(?e) == E.b, (ret(?w) ?? W(n: 0)).n, ret(?s) ?? "-", ret(?n) != none)
+    is = List([1, 2])
+    es = List([E.a, E.b])
+    ws = List([W(n: 4), W(n: 5)])
+    ss = List[String]()
+    !ss.push(String("x"))
+    !ss.push(String("y"))
+    ns = List[N]()
+    !ns.push(N(s: String("p")))
+    print(last(?is) ?? 0, last(?es) == E.b, (last(?ws) ?? W(n: 0)).n, last(?ss) ?? "-", last(?ns) != none)
+    print(arg(?is), arg(?es), arg(?ws), arg(?ss), arg(?ns))
+    print(branch(?is, true) ?? 0, branch(?es, false) == none, (branch(?ws, true) ?? W(n: 0)).n, branch(?ss, true) ?? "-", branch(?ns, false) == none)
+    j: Int? = none
+    print(fall(?j, ?is) ?? 0, fall(?i, ?is) ?? 0, (fall(?w, ?ws) ?? W(n: 0)).n, fall(?s, ?ss) ?? "-")
+    print(param(7) ?? 0, param(E.a) == E.a, (param(W(n: 6)) ?? W(n: 0)).n, param("t") ?? "-")
+
+test "genopt class a generic and a concrete view of an optional from a table", whole: true, release: true, '''
+  4 6
+  -1 -1
+  -2 -2
+'''
+  # A `(?T?)?` a generic gives from a table whose value is `T?`, and a
+  # concrete `(?W?)?` given one: one Zig type at `T = W` (one word), also
+  # under RIG_STRICT_OPTIONALS.
+  obj W
+    n: Int
+
+  fun pick[T](m: ?Map[Int, T?], k: Int) -> (?T?)? from m
+    m.get(k)
+
+  fun hpick[T](m: ?HashMap[Int, T?], k: Int) -> (?T?)? from m
+    m.get(k)
+
+  fun show(o: (?W?)?) -> Int
+    if o as inner
+      if inner as w
+        return w.n
+      return -1
+    -2
+
+  sub main()
+    m = Map[Int, W?]()
+    h = HashMap[Int, W?]()
+    !m.put(1, W(n: 4))
+    !m.put(2, none)
+    !h.put(1, W(n: 6))
+    !h.put(2, none)
+    for k in [1, 2, 3]
+      print(show(pick(?m, k)), show(hpick(?h, k)))

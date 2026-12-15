@@ -2194,6 +2194,79 @@ test "a copy chosen by a branch inside a block that yields a view", whole: true,
         false => y
       print(v.a, w.a, u.a, s.a, tl(?a, y, z, t).a)
 
+test "an optional of a read view a generic function gives, at a one-word object", whole: true, '''
+  1
+  2 0
+  2 0
+  1 1
+  1 1
+  5 1
+'''
+  # `(?T)?` at a one-word `W` is the instance's `(?W)?`, held as the
+  # object's optional, in a result and an argument alike.
+  error E
+    bad
+
+  obj W
+    n: Int
+
+  fun m[T](v: ?T) -> (?T)?
+    v
+
+  fun g[T](v: ?T, k: Int) -> ((?T)?)!E
+    return E.bad if k == 0
+    return none if k == 1
+    v
+
+  fun cnt[T](o: (?T)?) -> Int
+    1 if o != none else 0
+
+  sub main()
+    a = W(n: 1)
+    b = W(n: 2)
+    o: (?W)? = m(?a)
+    if o as v
+      print(v.n)
+    for k in [0, 1, 2]
+      q = (g(?a, k) catch none) ?? ?b
+      print(q.n, cnt(g(?a, k) catch none))
+    print(cnt(o), cnt(m(?b)))
+    i = 5
+    print(m(?i) ?? ?i, cnt(m(?i)))
+
+test "a Map, a HashMap, and a shared Map whose value is a one-word object give it by `get`", whole: true, '''
+  1
+  9 1
+  2
+  9 2
+  4
+  9 4
+'''
+  # `get` gives a `(?W)?` at a one-word `W`, which is `rig.Opt` of the view:
+  # the tables' Zig gives it as such, read through `if ... as` and `??`.
+  use std.shared
+
+  obj W
+    n: Int
+
+  sub main()
+    z = W(n: 9)
+    m = Map[String, W]()
+    !m.put(String("a"), W(n: 1))
+    if m.get("a") as w
+      print(w.n)
+    print((m.get("b") ?? ?z).n, (m.get("a") ?? ?z).n)
+    h = HashMap[Int, W]()
+    !h.put(1, W(n: 2))
+    if h.get(1) as w
+      print(w.n)
+    print((h.get(5) ?? ?z).n, (h.get(1) ?? ?z).n)
+    s = *shared.Map[Int, W]()
+    !s.put_if_absent(3, W(n: 4))
+    if s.get(3) as w
+      print(w.n)
+    print((s.get(7) ?? ?z).n, (s.get(3) ?? ?z).n)
+
 test "immediately invoked closures with captures", '''
   15
   2
