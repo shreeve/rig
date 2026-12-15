@@ -2102,6 +2102,31 @@ test "read of a fallback of a held view", '''
     c = +(mko(?xs, k) ?? z)
     print(c, `{(mkf(?xs, k) catch z).len} {mko(?xs, k) ?? z}`)
 
+test "a `none` handler inside a fallback read by address", '''
+  2
+  2 2 1 1
+  1
+  1 1 1 1
+'''
+  # A `catch` whose handler is `none`, inside a `??`: the form is read by
+  # address (an element, a loop, a length), so the `none` has the form's
+  # optional type, as a branch's `none` does.
+  error E
+    bad
+
+  fun f(v: ?List[Int], k: Int) -> ((?List[Int])?)!E
+    return E.bad if k == 0
+    return none if k == 1
+    v
+
+  a = List([1])
+  b = List([2])
+  z = ?b
+  for k in [0, 2]
+    for x in (f(?a, k) catch none) ?? z
+      print(x)
+    print(((f(?a, k) catch none) ?? z)[0], ((f(?a, k) catch |_| none) ?? z)[0], ((f(?a, 1) catch none) ?? z).len, ((f(?a, k) catch none) ?? z)[0..1].len)
+
 test "immediately invoked closures with captures", '''
   15
   2
