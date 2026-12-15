@@ -60,6 +60,9 @@ const Context = union(enum) { skip, value, for_source, receiver: []const u8 };
 pub fn place(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
     const root = self.stmt_root orelse return null;
     if (e.list.id == 0 or self.isPoison(obj_ty)) return null;
+    // The object of a field or element being checked is read as that
+    // path's object (`contextOf`), unless it is a method's self.
+    if (CompatCheck.sameNode(e, self.expect.path_object) and !CompatCheck.sameNode(e, self.expect.self_obj)) return null;
     // Whether it is reached through a read view first: most places are
     // not, and are left before their own type is looked up.
     if (!try throughTyped(self, e, obj_ty)) return null;

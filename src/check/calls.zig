@@ -1551,7 +1551,10 @@ pub fn synthIndex(self: *Checker, e: Sexp) Error!TypeId {
     if (sema.projection and e.isKind(.index)) if (Projection.typedObject(self, object)) |obj_ty| return indexInto(self, e, obj_ty);
     // An element of a temporary is read where it stands, and the
     // statement drops the temporary.
+    const saved_path_object = self.expect.path_object;
+    self.expect.path_object = object;
     const obj_ty = if (!ViewCheck.hands(self, object).hasStorage() and e.isKind(.index)) try ViewCheck.synthReadTemp(self, object) else try ViewCheck.synthOperand(self, object);
+    self.expect.path_object = saved_path_object;
     if (sema.projection and e.isKind(.index)) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
     return indexInto(self, e, obj_ty);
 }

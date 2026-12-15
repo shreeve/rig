@@ -1359,8 +1359,12 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     self.expect.view_used = obj;
     // The place the projection made `?e` of, its object typed as found.
     if (sema.projection) if (Projection.typedObject(self, obj)) |obj_ty| return CallCheck.memberOf(self, e, obj, obj_ty);
+    const saved_path_object = self.expect.path_object;
+    defer self.expect.path_object = saved_path_object;
+    self.expect.path_object = obj;
     if (!hands(self, obj).hasStorage()) {
         const obj_ty = try synthReadTemp(self, obj);
+        self.expect.path_object = saved_path_object;
         if (sema.projection) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
         return CallCheck.memberOf(self, e, obj, obj_ty);
     }
@@ -1377,6 +1381,7 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
         return ty;
     };
     const obj_ty = try synthOperand(self, obj);
+    self.expect.path_object = saved_path_object;
     if (sema.projection) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
     return CallCheck.memberOf(self, e, obj, obj_ty);
 }
