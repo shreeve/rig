@@ -130,7 +130,7 @@ fn plainless(self: *Checker, ty: TypeId) bool {
         .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
         else => {},
     }
-    if (sema.isCell(self.ctx, sema.unwrapAccess(self.ctx, ty))) return false;
+    if (isCellValue(self, ty)) return false;
     return sema.copies(self.ctx, ty) != .yes;
 }
 
@@ -384,7 +384,7 @@ fn projectable(self: *Checker, e: Sexp, ty: TypeId) Error!bool {
         .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
         else => {},
     }
-    if (sema.isCell(self.ctx, sema.unwrapAccess(self.ctx, ty))) return false;
+    if (isCellValue(self, ty)) return false;
     if (sema.copies(self.ctx, ty) == .yes) return false;
     return through(self, e);
 }
@@ -399,11 +399,25 @@ fn through(self: *Checker, e: Sexp) Error!bool {
         const ty = self.ctx.typeOf(p) orelse return false;
         if (self.isPoison(ty)) return false;
         if (isViewType(self, ty)) return isStart(self, p, 0);
-        if (sema.isCell(self.ctx, sema.unwrapAccess(self.ctx, ty))) return false;
+        if (isCellValue(self, ty)) return false;
         if (!p.isKind(.member) and !p.isKind(.index)) return false;
         p = ir.get(p, .object);
     }
     return false;
+}
+
+/// Whether a value of type `ty` is a `Cell`, read through views,
+/// handles, boxes, and optionals (`Cell[T]`, `*Cell[T]`, `(*Cell[T])?`):
+/// the rule never makes a view of one or reaches through one.
+fn isCellValue(self: *Checker, ty: TypeId) bool {
+    var t = ty;
+    var n: u8 = 0;
+    while (n < 16) : (n += 1) {
+        const peeled = sema.unwrapAccess(self.ctx, sema.unwrapOptionals(self.ctx, t));
+        if (peeled == t) break;
+        t = peeled;
+    }
+    return sema.isCell(self.ctx, t);
 }
 
 fn isViewType(self: *Checker, ty: TypeId) bool {

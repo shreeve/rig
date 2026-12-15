@@ -847,3 +847,131 @@ fail "a join of owners given bare, the call's view of it kept, takes the `?`s", 
     c = a.len > 5
     k = id(a if c else b)
     print(k)
+
+fail "a Cell field of a local handle (no read view) kept bare is still rejected, offering `?s.c`", "write `?s.c` to view it"
+  obj C
+    c: Cell[Int]
+
+  sub main()
+    s = *C(c: Cell(1))
+    h = +s
+    k = s.c
+    !h.c.set(5)
+    print(k.get())
+
+fail "a Cell reached through a handle and a field held by a handle (`s.i.c`) is left as written", "write `?s.i.c` to view it"
+  obj In
+    c: Cell[Int]
+
+  obj C
+    i: *In
+
+  sub show(s: ?C, h: *C)
+    k = s.i.c
+    !h.i.c.set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(i: *In(c: Cell(1)))
+    show(?h, +h)
+
+test "a Cell reached through a handle in a field, `?` written, is a view: a change shows", "5"
+  obj In
+    c: Cell[Int]
+
+  obj C
+    i: *In
+
+  sub show(s: ?C, h: *C)
+    k = ?s.i.c
+    !h.i.c.set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(i: *In(c: Cell(1)))
+    show(?h, +h)
+
+fail "an optional handle of a Cell reached through a read view is left as written", "write `+s.oc` for another handle or `?s.oc` to view it"
+  obj C
+    oc: (*Cell[Int])?
+
+  sub show(s: ?C, h: *C)
+    k = s.oc
+    if k as c
+      print(c.get())
+    print(0)
+
+  sub main()
+    h = *C(oc: *Cell(1))
+    show(?h, +h)
+
+fail "a handle of a Cell in a List reached through a read view is left as written", "write `+s.cs[0]` for another handle or `?s.cs[0]` to view it"
+  fun mkl() -> List[*Cell[Int]]
+    l = List[*Cell[Int]]()
+    !l.push(*Cell(1))
+    l
+
+  obj C
+    cs: List[*Cell[Int]]
+
+  sub show(s: ?C, h: *C)
+    k = s.cs[0]
+    !h.cs[0].set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(cs: mkl())
+    show(?h, +h)
+
+test "a List of Cells reached through a read view is a read view: no Cell is copied, and a change shows", "5"
+  fun mkl() -> List[*Cell[Int]]
+    l = List[*Cell[Int]]()
+    !l.push(*Cell(1))
+    l
+
+  obj C
+    cs: List[*Cell[Int]]
+
+  sub show(s: ?C, h: *C)
+    k = s.cs
+    !h.cs[0].set(5)
+    print(k[0].get())
+
+  sub main()
+    h = *C(cs: mkl())
+    show(?h, +h)
+
+test "a Map of Cells reached through a read view is a read view", "1"
+  fun mkm() -> Map[Int, *Cell[Int]]
+    m = Map[Int, *Cell[Int]]()
+    !m.put(1, *Cell(1))
+    m
+
+  obj C
+    m: Map[Int, *Cell[Int]]
+
+  sub show(s: ?C, h: *C)
+    k = s.m
+    print(k.len)
+
+  sub main()
+    h = *C(m: mkm())
+    show(?h, +h)
+
+fail "an element of a Cell's List reached through a read view is today's error: nothing reaches inside a Cell", "cannot read or overwrite an element of a `Cell[List[String]]` in place"
+  fun mkh() -> *Cell[List[String]]
+    l = List[String]()
+    !l.push(String("x"))
+    *Cell(<l)
+
+  obj C
+    hl: *Cell[List[String]]
+
+  sub show(s: ?C, h: *C)
+    k = s.hl[0]
+    print(1)
+    print(k)
+
+  sub main()
+    h = *C(hl: mkh())
+    show(?h, +h)
