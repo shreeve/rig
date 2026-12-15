@@ -9,7 +9,7 @@ gives it, held to that verdict and to test/views/known.txt.
     test/views/views.py --shard mete         # shard METE_INDEX of METE_COUNT (mete run -n)
     test/views/views.py --steps check,zig    # only those steps (check, run, oracle, zig)
     test/views/views.py --report             # the last run's findings against known.txt,
-                                             # every shard's: `+ CLASS ID` new, `- CLASS ID` gone
+                                             # every shard's: `+ CLASS ID  # what` new, `- CLASS ID` gone
     test/views/views.py --update             # rewrite known.txt from the last run's shards
     test/views/views.py --apply FILE         # apply the +/- lines a report printed (burst's)
     test/views/views.py --compare CORPUS.jsonl.gz   # regenerate and compare with a corpus
@@ -74,6 +74,7 @@ import json
 import os
 import random
 import re
+import resource
 import shutil
 import subprocess
 import sys
@@ -509,7 +510,9 @@ def judge_zig(rows, V, args, tmp, plain):
     must emit the Zig the first does. Returns (findings, families)."""
     fam = defaultdict(list)
     for r in rows:
-        if V.get(r["id"]) == [] and r["mark"] and r["want"] == "OK":
+        # A `?` on plain data makes a view: twins.py's `plain` parts are
+        # not placements of one program.
+        if V.get(r["id"]) == [] and r["mark"] and r["want"] == "OK" and r["cls"] != "plain":
             fam[r["fam"]].append(r)
     F, done = {}, []
     for f, rs in sorted(fam.items()):
@@ -567,29 +570,32 @@ def merged(args):
     """Every shard's last findings and domains for this set, which must be
     one run's shards, all of them."""
     d = out_dir(args)
-    files = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    files = [f for f in os.listdir(d) if re.fullmatch(r"\d+-\d+\.json\.gz", f)] if os.path.isdir(d) else []
     if not files:
         raise SystemExit(f"views: no shard of `{args.set}` has run (in {d})")
-    found, domain, ns = set(), defaultdict(set), set()
+    # The shards of the newest run's count.
+    n = max(files, key=lambda f: os.path.getmtime(os.path.join(d, f))).split("-")[0]
+    files = sorted(f for f in files if f.split("-")[0] == n)
+    if len(files) != int(n):
+        raise SystemExit(f"views: {d} holds {len(files)} of the {int(n)} shards of `{args.set}`; run every one")
+    found, domain, details = set(), defaultdict(set), {}
     for f in files:
         with gzip.open(os.path.join(d, f), "rt") as fi:
             x = json.load(fi)
-        ns.add(x["n"])
         found |= {tuple(l) for l in x["found"]}
+        details.update({(c, i): t for c, i, t in x.get("details", [])})
         for s, keys in x["domain"].items():
             domain[s].update(keys)
-    if len(ns) != 1 or len(files) != ns.pop():
-        raise SystemExit(f"views: {d} holds {len(files)} shards of different runs; run every shard of one")
-    return found, domain
+    return found, domain, details
 
 
 def report(args):
     head, known = read_known()
-    found, domain = merged(args)
+    found, domain, details = merged(args)
     new = sorted(found - known)
     gone = sorted(l for l in known - found if in_domain(l, domain))
     for c, i in new:
-        print(f"+ {c} {i}")
+        print(f"+ {c} {i}  # {details.get((c, i), '')}")
     for c, i in gone:
         print(f"- {c} {i}")
     print(f"views: {len(found)} findings, {len(new)} new, {len(gone)} gone, of {len(known)} known", file=sys.stderr)
@@ -598,7 +604,7 @@ def report(args):
 
 def update(args):
     head, known = read_known()
-    found, domain = merged(args)
+    found, domain, _ = merged(args)
     keep = {l for l in known if not in_domain(l, domain)}
     write_known(head, keep | found)
     print(f"views: known.txt: {len(keep | found)} findings ({len(found - known)} added, {len(known - found - keep)} removed)")
@@ -609,7 +615,7 @@ def apply(args):
     head, known = read_known()
     text = sys.stdin.read() if args.apply == "-" else open(args.apply).read()
     add, rm = set(), set()
-    for m in re.finditer(r"^\s*([+-]) (\S+) (\S+)\s*$", text, re.M):
+    for m in re.finditer(r"^\s*([+-]) (\S+) (\S+)(\s+#.*)?$", text, re.M):
         if m[2] in STEP_OF:
             (add if m[1] == "+" else rm).add((m[2], m[3]))
     write_known(head, (known - rm) | add)
@@ -644,24 +650,30 @@ def compare(path):
     return 1 if bad or unseen else 0
 
 
+def cpu():
+    """CPU seconds this process and the commands it ran have used."""
+    a, b = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
+    return a.ru_utime + a.ru_stime + b.ru_utime + b.ru_stime
+
+
 def passed_key(args):
     """What a shard's verdict depends on: the compilers, Zig, the RIG_
     settings, this folder's files, and the shard."""
     zig = subprocess.run([os.environ.get("ZIG", "zig"), "version"], capture_output=True, text=True).stdout
     settings = sorted(f"{k}={v}" for k, v in os.environ.items() if k.startswith("RIG_") and k not in ("RIG_OUT_DIR", "RIG_VIEWS_DIR", "RIG_BUILD_STORE"))
     files = [read(os.path.join(HERE, f)) for f in sorted(os.listdir(HERE)) if os.path.isfile(os.path.join(HERE, f))]
-    return sha256(read(args.rig), read(args.oracle), zig, *settings, *files, args.set, args.shard, ",".join(args.steps))
+    return sha256(read(args.rig), read(args.oracle), zig, *settings, *files, args.set, args.k, args.n, ",".join(args.steps))
 
 
 def shard(args):
-    rows_path, sample_path = prepare()
     k, n = args.k, args.n
-    rows = rows_of(sample_path if args.set == "sample" else rows_path, k, n)
     pass_file = os.path.join(WORK, "passed", f"{args.set}-{k}-{n}")
     key = passed_key(args) if args.cached else None
     if key and os.path.exists(pass_file) and read(pass_file).decode() == key:
         print(f"views: {args.set} {k}/{n}: unchanged since it passed")
         return 0
+    rows_path, sample_path = prepare()
+    rows = rows_of(sample_path if args.set == "sample" else rows_path, k, n)
     tmp = Scratch()
     try:
         F, domain, plain, took = {}, {}, {}, {}
@@ -698,18 +710,18 @@ def shard(args):
     new = sorted(set(F) - known)
     gone = sorted(mine - set(F))
     os.makedirs(out_dir(args), exist_ok=True)
-    out = os.path.join(out_dir(args), f"{k:04d}.json.gz")
+    out = os.path.join(out_dir(args), f"{n:04d}-{k:04d}.json.gz")
     with gzip.open(out + ".tmp", "wt") as f:
-        json.dump({"n": n, "found": sorted(F), "domain": domain}, f)
+        json.dump({"found": sorted(F), "domain": domain, "details": [[c, i, F[c, i]] for c, i in sorted(F)]}, f)
     os.rename(out + ".tmp", out)
     counts = Counter(c for c, _ in F)
     print(f"views: {args.set} {k}/{n}: {len(rows)} programs, {len(accepted)} accepted, {len(domain.get('run', []))} run, "
           f"{len(domain.get('zig', []))} families' Zig compared; {len(F)} findings ({', '.join(f'{c} {counts[c]}' for c in sorted(counts))}), "
-          f"{len(new)} new, {len(gone)} gone; seconds: {', '.join(f'{s} {v:.1f}' for s, v in took.items())}")
+          f"{len(new)} new, {len(gone)} gone; seconds: {', '.join(f'{s} {v:.1f}' for s, v in took.items())}; CPU {cpu():.1f} s")
     for c, i in gone[:20]:
         print(f"- {c} {i}")
     for c, i in new[:40]:
-        print(f"+ {c} {i}: {F[c, i]}")
+        print(f"+ {c} {i}  # {F[c, i]}")
     if new:
         return 1
     if key:
