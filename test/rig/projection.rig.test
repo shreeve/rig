@@ -559,3 +559,25 @@ test "a Map loop over an owner with its `?` written binds views", "a!"
     for _, v in ?m
       k = v.name
     print(k)
+
+test "a Map loop over a read view held in a field of an owner or a write view binds views (Q2)", "a! a!"
+  obj In
+    name: String
+
+  obj HV
+    m: ?Map[Int, In]
+
+  fun f(w: !HV) -> ?String
+    k: ?String = "q"
+    for _, v in w.m
+      k = v.name
+    k
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a!")))
+    hv = HV(m: ?m)
+    k: ?String = "q"
+    for _, v in hv.m
+      k = v.name
+    print(k, f(!hv))

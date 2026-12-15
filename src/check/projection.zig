@@ -220,7 +220,11 @@ fn readStarts(self: *Checker, read: Sexp, depth: u8) Error!bool {
     // (`rig.Parser.tableLoop`) reads `m` again: it stands before `m`.
     if ((at < self.ctx.source.len and self.ctx.source[at] == '?') or made(self, read) or ViewCheck.markedBefore(self, o)) return true;
     if (o.isKind(.call)) return callViews(self, o, depth + 1);
-    if (o.isKind(.member) or o.isKind(.index)) return through(self, o);
+    if (o.isKind(.member) or o.isKind(.index)) {
+        // A field or element that holds a view is one (Q2): `?hv.m`.
+        if (self.ctx.typeOf(o)) |ty| if (!self.isPoison(ty) and isViewType(self, sema.unwrapOptionals(self.ctx, ty))) return isStart(self, o, depth + 1);
+        return through(self, o);
+    }
     return isStart(self, o, depth + 1);
 }
 
