@@ -500,6 +500,32 @@ fail "a name kept over a call that holds only views keeps what they view", "11:3
     !n.put(2, String("e"))
     print(a)
 
+fail "a part of a view a call returns is kept with a `?` at the keep or on the header", "16:11: `v` is for use: the `match` that binds it reads `pass_xs(xs)[0]` with no `?`; to keep it in `k`, write `?v`, or `match ?pass_xs(xs)[0]`", "23:11: `v` is for use: the `match` that binds it reads `pass_ps(ps)[0].name` with no `?`; to keep it in `k`, write `?v`, or `match ?pass_ps(ps)[0].name`", errors: 2, whole: true
+  obj P
+    name: String
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  fun pass_ps(x: ?List[P]) -> ?List[P]
+    x
+
+  sub main()
+    xs = List[String]()
+    !xs.push(String("a"))
+    match pass_xs(xs)[0]
+      "" => pass
+      v =>
+        k = v
+        print(k)
+    ps = List[P]()
+    !ps.push(P(name: String("b")))
+    match pass_ps(ps)[0].name
+      "" => pass
+      v =>
+        k = v
+        print(k)
+
 test "a slice a name holds is a read view already, so what a chain over it gives needs no `?`", "ab 2"
   fun shortest(xs: []String) -> (?String)?
     return xs.min_by(|s| s.len)

@@ -2705,9 +2705,25 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     const binds = if (self.ctx.symbolOf(sema.pathRoot(of))) |id| (if (self.header_names.get(id)) |h| CompatCheck.sameSite(h.subject, n.by.header.subject) or rig.isHiddenLeaf(sema.pathRoot(h.subject)) else false) else false;
     const reads = try a.print("the `{s}` {s} reads `{s}` with no `?`", .{ @tagName(n.by.header.form), if (binds) "that binds it" else "it comes from", try plainText(self, n.by.at) });
     const marked = try a.print("`?{s}`", .{shown});
-    const header = if (n.by.own) "" else try a.print("`{s}`", .{try headerMarked(self, n.by)});
-    const fix = if (n.by.own) marked else if (n.marks) try a.print("{s}, or {s}", .{ marked, header }) else header;
+    // A part of a view a call returns (`pass(xs)[0]`) is a place of what
+    // the view views, which the header's `?` keeps as well.
+    const by_header = !n.by.own or callView(self, n.by.at);
+    const header = if (by_header) try a.print("`{s}`", .{try headerMarked(self, n.by)}) else "";
+    const fix = if (!by_header) marked else if (n.marks) try a.print("{s}, or {s}", .{ marked, header }) else header;
     try self.ctx.errAtEdits(n.leaf, row, &edits, "`{s}` is for use: {s}; to keep {s} {s}, write {s}", .{ name, reads, what, where, fix });
+}
+
+/// Whether place `e` is a part of a read view a call returns, which views
+/// only places, with no `<` before it: `pass(xs)[0]`, `pass(ps)[0].name`.
+/// One of a temporary (`pass(mk())[0]`) ends with the header, `?` or not.
+fn callView(self: *Checker, e: Sexp) bool {
+    if (!e.isKind(.member) and !e.isKind(.index)) return false;
+    const start = self.ctx.span(e).start;
+    if (start > 0 and self.ctx.source[start - 1] == '<') return false;
+    const root = sema.pathRoot(e);
+    if (!root.isKind(.call)) return false;
+    const ty = self.ctx.typeOf(root) orelse return false;
+    return self.ctx.types.get(ty) == .read_view and sema.livesIn(self.ctx, root).onlyPlaces();
 }
 
 /// The header of `u` as it is written, with its `?`: `match ?t`,
