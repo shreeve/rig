@@ -519,7 +519,9 @@ sub main()
 a ["a:b", "ccc"]
 ```
 
-The fix loop writes the `?` at each keep. Where a loop keeps several, one
+The fix loop writes the `?` at each keep: on code that is already 0.7's,
+run `tools/migrate-0.7.py --once-steps=off --apply PATH`, since the
+`loops` step would turn `for i, x` back into `for x, i`. Where a loop keeps several, one
 `?` on its header reads better; both make the same program. The header's `?`
 compiles in 0.7.1 too, so a program that must build with both is marked
 there. ([SPEC, Names a header binds](../SPEC.md#names-a-header-binds))
