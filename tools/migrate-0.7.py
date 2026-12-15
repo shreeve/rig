@@ -47,6 +47,15 @@ would change is entered silently. The steps
             (`loop.enumerate`) and walks a Map or a Set itself
             (`loop.items`).
 
+On a first run (no ledger row for the step), each file is taken for 0.6's;
+a file that is 0.7's already is not swapped back: after the swaps `rig
+check` runs again, and a file that now has an error or a loop-order
+warning (`loop.index_name`, `loop.indexes_source`) it did not have is
+left unswapped and printed `READS-0.7`, to run with `--swap` if it is
+0.6's. A file whose loops check either way (`print(i, x)`, Int elements)
+shows nothing and is swapped: for 0.7 code of that kind use
+`--once-steps=off`.
+
 The fix loop: `rig check --fixes=json` of each program under the PATHs
 (a directory module, a `.rig` file of a program's directory, a case of
 a `.rig.test` file, a ```rig block with the ```rig file= blocks before
@@ -87,6 +96,7 @@ Lines it prints besides the diff:
   KEPT PATH:LINE: MESSAGE        an exact fix on a `# migrate: keep` line
   ERROR PATH:LINE: MESSAGE       an error that has no fix
   UNSEEN, CHANGED PATH:LINE: ... a step not run on a file (above)
+  READS-0.7 PATH:LINE: ...       a step not run on a first run: the file is 0.7's
   OUTSIDE PATH: ...              a link out of the PATH, left
 
 It exits 0 when every program checks and nothing is left, 1 when
@@ -706,8 +716,9 @@ class OnceSteps:
     """The once-steps over the tree, and what each has entered: a file is
     entered at the hash it has when the run ends, or stops."""
 
-    def __init__(self, tree, steps, swap, mark, report):
+    def __init__(self, tree, steps, swap, mark, report, rig=None, jobs=1):
         self.tree, self.steps, self.swap, self.mark, self.report = tree, steps, swap, mark, report
+        self.rig, self.jobs = rig, jobs
         self.entered = []
         # The files whose loops a step held back (UNSEEN or CHANGED): the
         # fix loop makes no loop fix in them, which would read 0.6's order
@@ -733,6 +744,7 @@ class OnceSteps:
 
     def run(self):
         tree, report = self.tree, self.report
+        pending = []
         for step in self.steps:
             for real in tree.files:
                 data = tree.read(real)
@@ -759,17 +771,59 @@ class OnceSteps:
                         report.remain(doubt, "%s:%d" % (show, line), "%s (%s): would be %s; not run. If this file is still 0.6 order: --once-steps=%s --swap %s"
                                       % (old.strip(), step.name, now.strip(), step.name, show))
                     continue
+                if state == "first" and notes and real not in self.swap and step.name in VERIFIED:
+                    pending.append((step, real, text, new, notes, left))
+                else:
+                    self.commit(step, real, text, new, notes, left)
+        if pending:
+            self.verify(pending)
+
+    def commit(self, step, real, text, new, notes, left, written=False):
+        tree, report = self.tree, self.report
+        show = tree.show(real)
+        for line, old, now in notes:
+            report.edit(show, line, old.strip(), now.strip(), step.name)
+        for line, old, *why in left:
+            if why:
+                report.remain("MANUAL", "%s:%d" % (show, line), "%s (%s): left as it is; a loop over a chain with a `zip` keeps its names' order (`for x, y in xs.zip(ys)`), and one where the `zip` is not the source's own stage may need the swap: check it by hand"
+                              % (old.strip(), step.name))
+            else:
+                print("CHECK %s:%d: %s (%s): left as it is" % (show, line, old.strip(), step.name))
+        if new != text and not written:
+            tree.write(real, bytes_of(new))
+        self.entered.append((step, real))
+
+    def verify(self, pending):
+        """A step's first run in a repository takes every file for 0.6's,
+        and a file that is 0.7's already would be swapped back. `rig`
+        tells: after the swaps, each file is checked again, and one that
+        now has an error or a loop-order warning (`loop.index_name`,
+        `loop.indexes_source`) it did not have is 0.7's: its swap is
+        undone, and it is held as an UNSEEN file is. A file whose loops
+        check both ways (`print(i, x)`, Int elements) shows nothing
+        either way, and is swapped as it was."""
+        tree, report = self.tree, self.report
+        try:
+            before = diagnostics(tree, self.rig, self.jobs)
+        except OSError:
+            # No rig to ask: swap as before; the fix loop reports it.
+            for p in pending:
+                self.commit(*p)
+            return
+        for step, real, text, new, notes, left in pending:
+            if new != text:
+                tree.write(real, bytes_of(new))
+        after = diagnostics(tree, self.rig, self.jobs)
+        for step, real, text, new, notes, left in pending:
+            if after.get(real, 0) > before.get(real, 0):
+                tree.write(real, bytes_of(text))
+                self.held.add(real)
+                show = tree.show(real)
                 for line, old, now in notes:
-                    report.edit(show, line, old.strip(), now.strip(), step.name)
-                for line, old, *why in left:
-                    if why:
-                        report.remain("MANUAL", "%s:%d" % (show, line), "%s (%s): left as it is; a loop over a chain with a `zip` keeps its names' order (`for x, y in xs.zip(ys)`), and one where the `zip` is not the source's own stage may need the swap: check it by hand"
-                                      % (old.strip(), step.name))
-                    else:
-                        print("CHECK %s:%d: %s (%s): left as it is" % (show, line, old.strip(), step.name))
-                if new != text:
-                    tree.write(real, bytes_of(new))
-                self.entered.append((step, real))
+                    report.remain("READS-0.7", "%s:%d" % (show, line), "%s (%s): not run: the swapped file checks worse (%d against %d errors and loop-order warnings), so it reads as 0.7 already. If it is 0.6 order: --once-steps=%s --swap %s"
+                                  % (old.strip(), step.name, after.get(real, 0), before.get(real, 0), step.name, show))
+            else:
+                self.commit(step, real, text, new, notes, left, written=True)
 
     def record(self):
         """Enters each file visited at its hash now, and writes the
@@ -950,6 +1004,31 @@ class Report:
 
 # The fixes that read a loop's names in 0.7's order.
 LOOP_FIXES = ("loop.enumerate", "loop.items")
+# What rig says of a loop it reads in 0.6's order, and the steps whose
+# first run in a repository is checked against it (OnceSteps.verify).
+LOOP_WARNINGS = ("loop.index_name", "loop.indexes_source")
+VERIFIED = ("loops",)
+
+
+def diagnostics(tree, rig, jobs):
+    """Per file, how many errors and loop-order warnings `rig check`
+    reports in it now."""
+    scratch = tempfile.mkdtemp(prefix="migrate-0.7-units-")
+    try:
+        roots = rig_roots(tree) + unit_roots(tree, scratch)
+        places = Places(tree)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+            results = list(pool.map(lambda r: check(rig, r), roots))
+        count = {}
+        for root, doc in zip(roots, results):
+            items = [e for e in doc.get("errors", [])] + [f for f in doc.get("fixes", []) if f.get("rule") in LOOP_WARNINGS]
+            for item in items:
+                at = places.line(root, item.get("file", ""), item.get("line", 0))
+                if at is not None:
+                    count[at[0]] = count.get(at[0], 0) + 1
+        return count
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def fix_round(tree, rig, jobs, scratch, rnd, held=frozenset()):
@@ -1173,7 +1252,7 @@ def main(argv):
     except Refused as e:
         return usage(str(e))
     swapped = {canonical(f) for f in swap}
-    once = OnceSteps(tree, steps, swapped, mark, report)
+    once = OnceSteps(tree, steps, swapped, mark, report, rig, jobs)
     for f in swap:
         for step in steps:
             state = once.status(step, canonical(f))
