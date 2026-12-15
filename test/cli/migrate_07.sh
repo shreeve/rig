@@ -160,7 +160,7 @@ expect_eq "$(sed -n 19,25p kept/main.rig)" '    !seen.push(?line)
     !seen.push(?key)
     !seen.push(?rest[..1])
   print(lib.longest(text), seen, name(Out(item: .named(n: String("x")))))' "each keep of one, a marked header left"
-expect_eq "$("$RIG" run kept/main.rig 2>&1)" "ccc [a:b, ccc, d, a:b, ccc, d, a, b] x" "the migrated program"
+expect_eq "$("$RIG" run kept/main.rig 2>&1)" 'a:b ["a:b", "ccc", "d", "a:b", "ccc", "d", "a", "b"] x' "the migrated program"
 
 # ---- CRLF and UTF-8: byte offsets, and line ends kept.
 mkdir -p bytes
