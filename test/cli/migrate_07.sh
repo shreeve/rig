@@ -448,11 +448,13 @@ if [[ -d LOOPS ]]; then
     grep -q ' SRC/' loops/migrate-0.7.ledger && fail "a row in another case"
 fi
 
-# Without its ledger the step would swap the loop back: the ledger is
-# what stops it.
+# Without its ledger the step takes the file for 0.6's, but rig warns of
+# the swapped loop (`for x, i in xs`, the index named last), so the file
+# is held as 0.7's: READS-0.7, nothing swapped back.
 rm loops/migrate-0.7.ledger
-mig --apply --once-steps=loops loops >/dev/null 2>&1
-expect_eq "$(sed -n 3p loops/src/moved.rig)" "  for x, i in xs" "with no ledger the loop swaps again"
+out=$(mig --apply --once-steps=loops loops 2>/dev/null)
+expect_eq "$(sed -n 3p loops/src/moved.rig)" "  for i, x in xs" "with no ledger rig holds the 0.7 loop"
+expect_has "$out" "READS-0.7 loops/src/moved.rig:3:" "the held loop is named"
 
 # A run stopped after the once-steps (here: no rig to run) has written
 # the ledger, so the next run swaps nothing back. It exits 3.

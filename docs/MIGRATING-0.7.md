@@ -78,13 +78,14 @@ runs none, `all` every one, and `loops` that one.
 On a repository's first run, which takes every file for 0.6's, a file
 that is 0.7's already is not swapped back: `rig check` is run on the
 swapped files, and one that then has an error or a loop-order warning
-it did not have (`for i, name in names` with `name.len` swapped reads
-`name` as an `Int`) is left, and printed `READS-0.7` with its
-`--once-steps=loops --swap FILE` for the case that it is 0.6's after
-all. A file whose loops check either way (`print(i, x)`, `Int`
-elements) shows nothing, and is swapped as before: for 0.7 code of that
-kind, in a repository with no ledger, run with `--once-steps=off`, or
-`--mark` the files first.
+it did not have, in the swapped loops' own lines, is left (`for i, name
+in names` with `name.len`, swapped, reads `name` as an `Int`; `for i, x in
+xs` with `print(i, x)` draws rig's loop-order warning), and printed
+`READS-0.7` with its `--once-steps=loops --swap FILE` for the case that
+it is 0.6's after all. A loop rig cannot tell either way (a body that
+uses neither name as a type, names that do not read as an index) is
+swapped as before: for 0.7 code of that kind, in a repository with no
+ledger, run with `--once-steps=off`, or `--mark` the files first.
 
 It prints a line for each place:
 
@@ -531,10 +532,10 @@ a ["a:b", "ccc"]
 ```
 
 The fix loop writes the `?` at each keep: on code that is already 0.7's,
-run `tools/migrate-0.7.py --apply PATH`: a file whose loops are 0.7's is
-left by the `loops` step (`READS-0.7`; see the steps above), and a loop
-that `rig check` cannot tell (`for i, x in [1]`) is best kept from it with
-`--once-steps=off`. Where a loop keeps several, one
+run `tools/migrate-0.7.py --once-steps=off --apply PATH`: the `loops` step
+would turn `for i, x` back into `for x, i`, and on a first run it holds
+only the files `rig check` shows are 0.7's (`READS-0.7`, above), not
+every one. Where a loop keeps several, one
 `?` on its header reads better; both make the same program. The header's `?`
 compiles in 0.7.1 too, so a program that must build with both is marked
 there. ([SPEC, Names a header binds](../SPEC.md#names-a-header-binds))

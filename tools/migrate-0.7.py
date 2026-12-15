@@ -52,9 +52,11 @@ a file that is 0.7's already is not swapped back: after the swaps `rig
 check` runs again, and a file that now has an error or a loop-order
 warning (`loop.index_name`, `loop.indexes_source`) it did not have is
 left unswapped and printed `READS-0.7`, to run with `--swap` if it is
-0.6's. A file whose loops check either way (`print(i, x)`, Int elements)
-shows nothing and is swapped: for 0.7 code of that kind use
-`--once-steps=off`.
+0.6's. Only the swapped loops' own lines are compared. rig warns of
+most loops it reads in 0.6's order, `print(i, x)` too, so these are
+held; a loop it cannot tell (a body that reads neither name as a
+type, over elements named like indexes) is swapped: for 0.7 code of
+that kind use `--once-steps=off`.
 
 The fix loop: `rig check --fixes=json` of each program under the PATHs
 (a directory module, a `.rig` file of a program's directory, a case of
@@ -799,28 +801,41 @@ class OnceSteps:
         tells: after the swaps, each file is checked again, and one that
         now has an error or a loop-order warning (`loop.index_name`,
         `loop.indexes_source`) it did not have is 0.7's: its swap is
-        undone, and it is held as an UNSEEN file is. A file whose loops
-        check both ways (`print(i, x)`, Int elements) shows nothing
-        either way, and is swapped as it was."""
+        undone, and it is held as an UNSEEN file is. Only the swapped
+        loops' own lines count. A loop that checks both ways and draws no
+        warning (rig warns of most: `print(i, x)` does) is swapped as it
+        was."""
         tree, report = self.tree, self.report
+        watch = {}
+        for step, real, text, new, notes, left in pending:
+            watch[real] = watch.get(real, set()) | loop_lines(text, notes)
         try:
-            before = diagnostics(tree, self.rig, self.jobs)
+            before = diagnostics(tree, self.rig, self.jobs, watch)
         except OSError:
             # No rig to ask: swap as before; the fix loop reports it.
             for p in pending:
                 self.commit(*p)
             return
-        for step, real, text, new, notes, left in pending:
-            if new != text:
-                tree.write(real, bytes_of(new))
-        after = diagnostics(tree, self.rig, self.jobs)
+        written = []
+        try:
+            for step, real, text, new, notes, left in pending:
+                if new != text:
+                    tree.write(real, bytes_of(new))
+                    written.append((real, text))
+            after = diagnostics(tree, self.rig, self.jobs, watch)
+        except BaseException:
+            # Stopped: every file is as it was, never swapped and out of
+            # the ledger.
+            for real, text in written:
+                tree.write(real, bytes_of(text))
+            raise
         for step, real, text, new, notes, left in pending:
             if after.get(real, 0) > before.get(real, 0):
                 tree.write(real, bytes_of(text))
                 self.held.add(real)
                 show = tree.show(real)
                 for line, old, now in notes:
-                    report.remain("READS-0.7", "%s:%d" % (show, line), "%s (%s): not run: the swapped file checks worse (%d against %d errors and loop-order warnings), so it reads as 0.7 already. If it is 0.6 order: --once-steps=%s --swap %s"
+                    report.remain("READS-0.7", "%s:%d" % (show, line), "%s (%s): not run: the swapped loop checks worse (%d against %d errors and loop-order warnings in it), so it reads as 0.7 already. If it is 0.6 order: --once-steps=%s --swap %s"
                                   % (old.strip(), step.name, after.get(real, 0), before.get(real, 0), step.name, show))
             else:
                 self.commit(step, real, text, new, notes, left, written=True)
@@ -1010,9 +1025,12 @@ LOOP_WARNINGS = ("loop.index_name", "loop.indexes_source")
 VERIFIED = ("loops",)
 
 
-def diagnostics(tree, rig, jobs):
+def diagnostics(tree, rig, jobs, watch):
     """Per file, how many errors and loop-order warnings `rig check`
-    reports in it now."""
+    reports now at the lines `watch` names for it ({file: set of lines}:
+    the swapped loops, headers and bodies). Errors elsewhere are no
+    sign: a misread loop's type error can hide later ones that its
+    swap shows."""
     scratch = tempfile.mkdtemp(prefix="migrate-0.7-units-")
     try:
         roots = rig_roots(tree) + unit_roots(tree, scratch)
@@ -1021,14 +1039,31 @@ def diagnostics(tree, rig, jobs):
             results = list(pool.map(lambda r: check(rig, r), roots))
         count = {}
         for root, doc in zip(roots, results):
-            items = [e for e in doc.get("errors", [])] + [f for f in doc.get("fixes", []) if f.get("rule") in LOOP_WARNINGS]
+            items = list(doc.get("errors", []))
+            items += [w for w in doc.get("warnings", []) + doc.get("fixes", []) if w.get("rule") in LOOP_WARNINGS]
             for item in items:
                 at = places.line(root, item.get("file", ""), item.get("line", 0))
-                if at is not None:
+                if at is not None and at[1] in watch.get(at[0], ()):
                     count[at[0]] = count.get(at[0], 0) + 1
         return count
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def loop_lines(text, notes):
+    """The lines of the loops `notes` swapped: each header, and the
+    indented lines after it."""
+    lines = text.split("\n")
+    out = set()
+    for k, _, _ in notes:
+        out.add(k)
+        head = lines[k - 1]
+        indent = len(head) - len(head.lstrip())
+        j = k
+        while j < len(lines) and (not lines[j].strip() or len(lines[j]) - len(lines[j].lstrip()) > indent):
+            j += 1
+            out.add(j)
+    return out
 
 
 def fix_round(tree, rig, jobs, scratch, rnd, held=frozenset()):
