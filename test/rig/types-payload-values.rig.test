@@ -207,6 +207,142 @@ test "payload value text field", '''
   show(?(Msg.say(text: String("hi"))))
   show(?(Msg.say(text: String("ho"))))
 
+test "payload value behind a view", '''
+  dot
+  other
+  named 7
+  other
+  2 true false
+  guard 7
+  off or sq 3
+  0 1 2 13 23
+  true false
+  true false
+'''
+  # A field that is a `?T` of an enum with payloads is held as a pointer:
+  # the value tested is what it views, in every form that tests one, at
+  # any depth, and in a generic enum.
+
+  enum Shape
+    dot
+    sq
+    circle(r: Int)
+
+  enum Mark
+    at(s: ?Shape)
+    off
+
+  enum Pin
+    on(s: ?Shape, n: Int)
+    off
+
+  enum Color
+    red
+    green
+
+  enum Slot[T]
+    held(v: ?T, n: Int)
+    free
+
+  enum Opt[T]
+    nil
+    some(v: T)
+
+  enum Tree
+    leaf
+    one(a: ?Tree)
+    two(a: ?Tree, b: ?Tree)
+
+  fun at(l: ?List[Shape], i: Int) -> Mark
+    Mark.at(s: ?l[i])
+
+  fun code[T](s: ?Slot[Opt[T]]) -> Int
+    match s
+      .held(v: .nil, :n) => n
+      _ => 0
+
+  fun sum(t: ?Tree) -> Int
+    match t
+      .leaf => 0
+      .one(.leaf) => 1
+      .two(a: .leaf, b: .leaf) => 2
+      .two(a: .leaf, :b) => 12 + sum(b)
+      .one(a) => 10 + sum(a)
+      .two(:a, :b) => sum(a) + sum(b)
+
+  ks = List([Shape.dot, Shape.circle(r: 2)])
+  for i in 0..2
+    match at(?ks, i)
+      .at(.dot) => print("dot")
+      _ => print("other")
+
+  d = Shape.dot
+  p = Pin.on(s: ?d, n: 7)
+  match p
+    .on(s: .sq) => print("sq")
+    .on(s: .dot, :n) => print("named", n)
+    _ => print("other")
+  boxed = ^(+p)
+  match ?boxed
+    .on(s: .sq) => print("sq")
+    _ => print("other")
+  k = match ?p
+    .on(s: .sq) => 1
+    .on(s: .dot, n: 7) => 2
+    _ => 3
+  print(k, p matches .on(s: .dot), p matches .on(s: .sq))
+  match p
+    .on(s: .dot, :n) if n > 7 => print("more", n)
+    .on(s: .dot, :n) if n > 3 => print("guard", n)
+    _ => print("other")
+  q: Opt[Int] = .nil
+  match <p
+    .off, .on(s: .sq), .on(s: .dot, n: 7) => print("off or sq", code(?(Slot.held(v: ?q, n: 3))))
+    _ => print("other")
+
+  l = Tree.leaf
+  a = Tree.one(?l)
+  b = Tree.two(a: ?l, b: ?a)
+  c = Tree.one(?b)
+  e = Tree.two(a: ?l, b: ?l)
+  print(sum(?l), sum(?a), sum(?e), sum(?b), sum(?c))
+
+  # The field's type is the matched instance's: a `T` that is a view, and a
+  # `?T` of a plain enum, which is a copy.
+  ds = ?d
+  o = Opt[?Shape].some(v: ds)
+  print(o matches .some(.dot), o matches .some(.sq))
+  g = Color.green
+  h = Slot.held(v: ?g, n: 1)
+  print(h matches .held(v: .green), h matches .held(v: .red))
+
+test "payload value behind a view of an imported enum", "true false true false true false"
+  use lib
+
+  d = lib.Shape.dot
+  c = lib.Color.red
+  m = lib.Mark.at(s: ?d, c: ?c)
+  o = lib.Slot.held(v: ?d)
+  print(m matches .at(s: .dot), m matches .at(s: .sq), m matches .at(c: .red), m matches .at(c: .green), o matches .held(.dot), o matches .held(.sq))
+
+  file "lib.rig"
+    pub enum Shape
+      dot
+      sq
+      circle(r: Int)
+
+    pub enum Color
+      red
+      green
+
+    pub enum Mark
+      at(s: ?Shape, c: ?Color)
+      off
+
+    pub enum Slot[T]
+      held(v: ?T)
+      free
+
 fail "payload value covers nothing", "9:9: `match` is not exhaustive: it misses `.a` (its arm tests a field's value); add an arm for it, or `_ =>` for the rest", "12:9: `match` is not exhaustive: it misses `.a` (its arm tests a field's value); add an arm for it, or `_ =>` for the rest", errors: 2
   # A field's value covers none of its variant, as a guard does: not even
   # both values of a `Bool`.

@@ -6286,16 +6286,20 @@ pub const Emitter = struct {
             const fields = self.variantPayload(enum_ty, vname) orelse return self.unsupported(pattern, "this payload pattern");
             const payload = if (err_value) try self.errorFieldsText(pattern, info, whole) else try self.fmt("{s}.{f}", .{ whole, ident(vname) });
             for (vs, fields) |v, f| if (v != .nil) {
+                // A field that holds a view tests the value it reaches: its
+                // type is the matched instance's, not the one declared.
+                const ty = self.facts.node(.payloadFieldOf, v) orelse return self.unsupported(v, "a payload value of no field");
                 try self.w.writeAll(" and ");
-                try self.writeValueTest(v, try self.fmt("{s}.{f}", .{ payload, ident(f.name) }));
+                try self.writeValueTest(v, try self.fmt("{s}.{f}{s}", .{ payload, ident(f.name), try self.viewDerefs(ty) }));
             };
         }
         if (tests != null or values != null) try self.w.writeAll(")");
     }
 
-    /// A Zig condition that holds when the field read as `field` holds
-    /// payload value `v` (`Facts.payloadValues`): equals its literal,
-    /// enum value, or symbol, its text, or is in its range.
+    /// A Zig condition that holds when the field read as `field`, through
+    /// any view it holds, holds payload value `v` (`Facts.payloadValues`):
+    /// equals its literal, enum value, or symbol, its text, or is in its
+    /// range.
     fn writeValueTest(self: *Emitter, v: Sexp, field: []const u8) Error!void {
         if (v.isKind(.range_pattern)) {
             const b = try self.rangeBounds(v);
@@ -7689,10 +7693,16 @@ pub const Emitter = struct {
         try self.w.writeAll(", ");
     }
 
+    /// Whether `e`, yielded where a value of `ty` goes, is a view held by
+    /// pointer that stays one: `ty` is such a view, or an optional of one.
+    fn yieldsPointer(self: *Emitter, e: Sexp, ty: TypeId) bool {
+        return self.isPtrViewExpr(e) and self.isPtrViewTy(self.unwrapOptionals(ty));
+    }
+
     /// `e` yielded where a value of `ty` goes: a view yielded where a
     /// view or an optional view goes stays a view.
     fn emitValueAs(self: *Emitter, e: Sexp, ty: ?TypeId) Error!void {
-        if (ty) |t| if (self.isPtrViewExpr(e) and self.isPtrViewTy(self.unwrapOptionals(t))) return self.emitWriteViewPtr(e);
+        if (ty) |t| if (self.yieldsPointer(e, t)) return self.emitWriteViewPtr(e);
         // A branch's `none` has the optional type of the value: Zig would
         // otherwise give `null` a type of its own, which a branch beside
         // it, or a reference to the branch's value, does not share. A
@@ -8214,7 +8224,7 @@ pub const Emitter = struct {
                 try self.w.writeAll(" orelse ");
                 const some_right = packed_into != null and self.typeOf(right) != self.facts.types.noreturn_id;
                 if (some_right) try self.w.writeAll(rt(.some) ++ "(");
-                try self.emitValue(right, true);
+                try self.emitFallback(right, sexp);
                 if (some_right) try self.w.writeAll(")");
                 try self.w.writeAll(")");
                 if (packed_into != null) try self.w.writeAll(")");
@@ -8256,7 +8266,7 @@ pub const Emitter = struct {
                     // A catch that binds no error drops its fields first.
                     if (slot) |s| try self.w.print("|{s}_c| if (" ++ rt(.dropFailure) ++ "({s}_c, &{s})) ", .{ s.name, s.name, s.name });
                     if (some_handler) try self.w.writeAll(rt(.some) ++ "(");
-                    try self.emitValue(handler, true);
+                    try self.emitFallback(handler, sexp);
                     if (some_handler) try self.w.writeAll(")");
                     if (slot != null) try self.w.writeAll(" else unreachable");
                 }
@@ -9294,6 +9304,14 @@ pub const Emitter = struct {
             .read_view => |viewed| viewed == ty and self.facts.wordSized(ty),
             else => false,
         };
+    }
+
+    /// `fallback`, the `b` of `a ?? b` or `a catch b` (`form`): where the
+    /// form gives the view `a` holds by pointer, the pointer `b` is, also
+    /// where what reads the form follows a name to the value it views.
+    fn emitFallback(self: *Emitter, fallback: Sexp, form: Sexp) Error!void {
+        if (self.typeOf(form)) |t| if (self.yieldsPointer(fallback, t)) return self.emitWriteViewPtr(fallback);
+        try self.emitValue(fallback, true);
     }
 
     /// The optional type of `a catch b` (`e`) whose handler is a `T?` and
@@ -12930,14 +12948,20 @@ pub const Emitter = struct {
     /// of one, is above the handle: Zig reaches a field through a
     /// pointer to the handle's box, never through one to the handle.
     fn derefToHandle(self: *Emitter, ty: ?TypeId) Error!void {
-        var t = ty orelse return;
-        if (!self.reachesHandle(t)) return;
+        if (self.reachesHandle(ty)) try self.w.writeAll(try self.viewDerefs(ty.?));
+    }
+
+    /// `.*` for each view of `ty` held as a pointer: what reaches the
+    /// value a `ty` views, which Zig compares with no pointer to it.
+    fn viewDerefs(self: *Emitter, ty: TypeId) Error![]const u8 {
+        var derefs: []const u8 = "";
+        var t = ty;
         while (true) switch (self.facts.types.get(t)) {
             .read_view, .write_view => |inner| {
-                if (self.isPtrViewTy(t)) try self.w.writeAll(".*");
+                if (self.isPtrViewTy(t)) derefs = try self.fmt("{s}.*", .{derefs});
                 t = inner;
             },
-            else => return,
+            else => return derefs,
         };
     }
 

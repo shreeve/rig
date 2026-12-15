@@ -1418,7 +1418,8 @@ pub fn payloadTestsOf(self: *Checker, pattern: Sexp, written: []const Sexp, fiel
 /// The bindings `binds` of variant pattern `pattern`, in the order of
 /// `fields`, with each test of a field's value (`.bad(at: 2)`) `.nil`,
 /// recording the value each field is tested against
-/// (`sema.SemContext.payloadValues`). Each value is checked as the
+/// (`sema.SemContext.payloadValues`), and that field's type
+/// (`payloadFieldOf`). Each value is checked as the
 /// same pattern of a `match` on the field would be; `ok` is cleared
 /// when one is rejected.
 fn payloadValuesOf(self: *Checker, pattern: Sexp, binds: []const Sexp, fields: []const Field, ok: *bool) Error![]const Sexp {
@@ -1437,9 +1438,9 @@ fn payloadValuesOf(self: *Checker, pattern: Sexp, binds: []const Sexp, fields: [
     }
     if (ok.*) {
         try self.ctx.record(.payload_values, pattern, values);
-        for (values, fields) |v, f| if (v != .nil and sema.readsThroughView(self.ctx, f.ty)) {
-            try self.ctx.record(.viewed_values, pattern, {});
-            break;
+        for (values, fields) |v, f| if (v != .nil) {
+            try self.ctx.record(.payload_fields, v, f.ty);
+            if (sema.readsThroughView(self.ctx, f.ty)) try self.ctx.record(.viewed_values, pattern, {});
         };
     }
     return out;
