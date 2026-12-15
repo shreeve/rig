@@ -10737,10 +10737,8 @@ pub fn optionalRouted(ctx: *const SemContext, inner: TypeId, strict: bool) bool 
         .optional => |payload| optionalRouted(ctx, payload, strict),
         .weak => objectHeld(ctx, inner) == null,
         // A read view of a word-sized object is the object (`wordBits`),
-        // so its optional is the object's. So may a read view of a type
-        // parameter be (`rig.ReadView`): its optional is `rig.Opt` of
-        // the view, which is a `?T` wherever the instance's is.
-        .read_view => |viewed| ctx.types.get(viewed) == .type_var or wordBits(ctx, viewed) != null,
+        // so its optional is the object's.
+        .read_view => |viewed| wordBits(ctx, viewed) != null,
         .parameterized_nominal => |pn| if (pn.sym == ctx.builtins.box) objectHeld(ctx, inner) == null else isCompound(ctx, inner),
         else => isCompound(ctx, inner),
     };
