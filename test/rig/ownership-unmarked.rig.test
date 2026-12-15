@@ -313,6 +313,93 @@ test "a view of a held write view that is only used needs none", "3 2\n2"
   xs = List([3, 2])
   f(!xs)
 
+test "a name a header binds over a held write view is kept with a `?` in either place", "abc abc abc\nabc abc abc\nab ab\nab ab", whole: true
+  # `hw` is only read: its names stand for the place it views, `t`, so
+  # `match hw` / `?v` and `match ?hw` / `v` keep the same view.
+
+  enum Tok
+    name(s: String)
+    num(n: Int)
+
+  obj P
+    name: String
+
+  sub main()
+    t = String("abc")
+    hw = !t
+    a: ?String = ""
+    b: ?String = ""
+    c: ?String = ""
+    match hw
+      "" => pass
+      v => a = ?v
+    match ?hw
+      "" => pass
+      v => b = v
+    for x in hw.split(" ")
+      c = ?x
+    print(a, b, c)
+    p = P(name: String("abc"))
+    hp = !p
+    match hp.name
+      "" => pass
+      v => a = ?v
+    match ?hp.name
+      "" => pass
+      v => b = v
+    for x in hp.name.split(" ")
+      c = ?x
+    print(a, b, c)
+    k = Tok.name(s: String("ab"))
+    hk = !k
+    if hk matches .name(s)
+      a = ?s
+    match ?hk
+      .name(s) => b = s
+      _ => pass
+    print(a, b)
+    l = List[String]()
+    !l.push(String("ab"))
+    hl = !l
+    match hl
+      [x, ..] => a = ?x
+      _ => pass
+    match ?hl
+      [x, ..] => b = x
+      _ => pass
+    print(a, b)
+
+fail "a name kept over a held write view keeps its place viewed", "16:3: cannot change `hw` while a read view of it is still in use", "22:4: cannot use `u` while a write view of it is still in use", "28:3: cannot reassign `hk` while a read view of it is still in use", errors: 3, whole: true
+  enum Tok
+    name(s: String)
+    num(n: Int)
+
+  sub main()
+    t = String("abc")
+    hw = !t
+    a: ?String = ""
+    b: ?String = ""
+    match hw
+      "" => pass
+      v => a = ?v
+    match ?hw
+      "" => pass
+      v => b = v
+    !hw.append("x")
+    print(a, b)
+    u = String("abc")
+    hu = !u
+    match hu
+      v => a = ?v
+    !u.append("x")
+    print(a)
+    k = Tok.name(s: String("ab"))
+    hk = !k
+    if hk matches .name(s)
+      a = ?s
+    hk = Tok.num(n: 1)
+    print(a)
+
 test "a slice a name holds is a read view already, so what a chain over it gives needs no `?`", "ab 2"
   fun shortest(xs: []String) -> (?String)?
     return xs.min_by(|s| s.len)
