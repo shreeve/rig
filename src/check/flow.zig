@@ -1578,16 +1578,20 @@ pub fn checkMatchSubject(self: *Checker, node: Sexp) Error!Checker.MatchSubject 
             if (subject_hands.kind == .part_of_made and plain) try PatternCheck.releaseHeld(self);
             if (!held) try ViewCheck.readLeaf(self, subject);
             const views_inner = reached != sema.unwrapViews(self.ctx, scrutinee);
+            // A held write view given bare is only read (Core sentence
+            // 4): what it views is the place, matched where it stands
+            // as `match ?w` matches it.
+            const through_write = !plain and self.ctx.types.get(scrutinee) == .write_view;
             if (held and !try PatternCheck.holdsHeld(self, subject)) {
                 scrutinee = self.t().invalid_id;
-            } else if (held or views_inner or (!plain and !sema.isReadOrWriteView(self.ctx, scrutinee))) {
+            } else if (held or views_inner or through_write or (!plain and !sema.isReadOrWriteView(self.ctx, scrutinee))) {
                 try self.ctx.recordHeader(node, if (held) .held else .viewed, if (held) self.expect.held_base else .nil);
                 // A box or a handle gives a view of the value it holds:
                 // plain data is read as its value, anything else
                 // viewed.
                 if (plain and views_inner) {
                     scrutinee = reached;
-                } else if (!sema.isReadOrWriteView(self.ctx, scrutinee) or views_inner) scrutinee = try self.ctx.intern(.{ .read_view = reached });
+                } else if (!sema.isReadOrWriteView(self.ctx, scrutinee) or views_inner or through_write) scrutinee = try self.ctx.intern(.{ .read_view = reached });
             }
         } else try ViewCheck.readLeaf(self, subject),
         .view, .branches, .jump, .none => try ViewCheck.readLeaf(self, subject),
