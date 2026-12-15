@@ -2338,3 +2338,15 @@ test "a `?` on an ordered text operand reads the text the bare name does", '''
   match e
     .named(n) => print(?n > ?p.name, t >= ?n)
     .other => pass
+
+test "the length of a read view of a String place: `?s.f.is_empty()`", "false true true"
+  obj K
+    value: String
+
+  fun K.empty(?@) -> Bool
+    ?@value.is_empty()
+
+  sub main()
+    k = K(value: String("x"))
+    z = K(value: String())
+    print(k.empty(), z.empty(), ?z.value.is_empty())
