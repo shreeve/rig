@@ -581,3 +581,68 @@ test "a Map loop over a read view held in a field of an owner or a write view bi
     for _, v in hv.m
       k = v.name
     print(k, f(!hv))
+
+test "a field of a join of read views, only read, takes no `?`", "a a"
+  obj R
+    name: String
+
+  sub show(a: ?R, b: ?R, c: Bool, o: (?R)?)
+    print((a if c else b).name, (o ?? a).name)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(?x, ?y, true, ?x)
+
+test "a loop over a List of read views binds views (Q2), as its elements are", "a"
+  obj R
+    name: String
+
+  sub main()
+    x = R(name: String("a"))
+    vs = List[?R]()
+    !vs.push(?x)
+    k: ?String = "none"
+    for v in vs
+      k = v.name
+    print(k)
+
+fail "a Cell reached through a read view is left as written: it is not copied, and keeping it takes a `?`", "write `?s.c` to view it"
+  obj C
+    c: Cell[Int]
+
+  sub show(s: ?C, h: *C)
+    k = s.c
+    !h.c.set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(c: Cell(1))
+    show(?h, +h)
+
+test "a Cell kept with its `?` written is a view: a change through the handle shows", "5"
+  obj C
+    c: Cell[Int]
+
+  sub show(s: ?C, h: *C)
+    k = ?s.c
+    !h.c.set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(c: Cell(1))
+    show(?h, +h)
+
+fail "a handle of a Cell reached through a read view is left as written, as a Cell is", "write `+s.h` for another handle or `?s.h` to view it"
+  obj S
+    h: *Cell[Int]
+
+  sub show(s: ?S, h: *Cell[Int])
+    k = s.h
+    !h.set(5)
+    print(k.get())
+
+  sub main()
+    h = *Cell(1)
+    s = S(h: +h)
+    show(?s, +h)

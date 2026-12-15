@@ -130,7 +130,7 @@ fn plainless(self: *Checker, ty: TypeId) bool {
         .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
         else => {},
     }
-    if (sema.isCell(self.ctx, sema.unwrapViews(self.ctx, ty))) return false;
+    if (sema.isCell(self.ctx, sema.unwrapAccess(self.ctx, ty))) return false;
     return sema.copies(self.ctx, ty) != .yes;
 }
 
@@ -384,7 +384,7 @@ fn projectable(self: *Checker, e: Sexp, ty: TypeId) Error!bool {
         .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
         else => {},
     }
-    if (sema.isCell(self.ctx, sema.unwrapViews(self.ctx, ty))) return false;
+    if (sema.isCell(self.ctx, sema.unwrapAccess(self.ctx, ty))) return false;
     if (sema.copies(self.ctx, ty) == .yes) return false;
     return through(self, e);
 }
@@ -399,7 +399,7 @@ fn through(self: *Checker, e: Sexp) Error!bool {
         const ty = self.ctx.typeOf(p) orelse return false;
         if (self.isPoison(ty)) return false;
         if (isViewType(self, ty)) return isStart(self, p, 0);
-        if (sema.isCell(self.ctx, sema.unwrapViews(self.ctx, ty))) return false;
+        if (sema.isCell(self.ctx, sema.unwrapAccess(self.ctx, ty))) return false;
         if (!p.isKind(.member) and !p.isKind(.index)) return false;
         p = ir.get(p, .object);
     }
@@ -493,7 +493,26 @@ fn headerViews(self: *Checker, name: Sexp, depth: u8) Error!bool {
     if (self.hidden_values.get(id)) |held| return isStart(self, held, depth + 1);
     const h = self.header_names.get(id) orelse return true;
     if (h.marked) return true;
-    return isStart(self, h.subject, depth + 1);
+    if (try isStart(self, h.subject, depth + 1)) return true;
+    // A part the subject holds that is itself a read view is one,
+    // whatever holds it (Q2): `for v in vs` of a `List[?R]`.
+    return partViews(self, h.subject);
+}
+
+/// Whether what a header binds from `subject` is a read view the
+/// subject holds: its element (a List, an array, a slice) or the value
+/// inside it (an optional) is typed one.
+fn partViews(self: *Checker, subject: Sexp) bool {
+    const ty = self.ctx.typeOf(subject) orelse return false;
+    if (self.isPoison(ty)) return false;
+    const peeled = sema.unwrapViews(self.ctx, ty);
+    const part = switch (self.ctx.types.get(peeled)) {
+        .slice => |sl| sl.elem,
+        .array => |a| a.elem,
+        .optional => |o| o,
+        else => sema.listElem(self.ctx, peeled) orelse return false,
+    };
+    return isViewType(self, sema.unwrapOptionals(self.ctx, part));
 }
 
 /// Whether `name` is a loop's hidden name, or a name a loop binds to
