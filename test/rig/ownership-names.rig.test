@@ -5,10 +5,6 @@
 # classes (test/views/views.py): `1` accepted where the review rejects, `3` rejected where it accepts, `run` a run
 # that is not clean in both modes. The review's generated programs are test/views's.
 #
-# One of the review's programs is not here yet: main accepts it and the reference ownership checker rejects a
-# function of it, a difference test/oracle/differences cannot allow. It is a known.txt-style finding for the oracle
-# (docs/internals/tests.md, "The reference ownership checker"):
-#   oracle hand:h98e/s2_callh: `main`, C5 a loan of a temporary the header made outlives its statement
 # Some `# ok` programs main rejects fail for a reason other than ownership (an unbound name, `push` of a byte to a
 # String, a missing `Copy` bound, a shape the compiler asks to bind first); their `# known: 3` says only that the
 # verdicts differ.
@@ -32186,6 +32182,36 @@ fail "names h98e s2_call_in", "25:11: `v` is for use: the `match` that binds it 
       v =>
         j = v
         print(j)
+    print(k)
+
+test "names h98e s2_callh", release: true, '''
+  alpha beta gamma delta epsilon
+'''
+  # ok
+  # oracle: main accept
+  obj P
+    name: String
+    n: Int
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun pass(x: ?List[String]) -> ?List[String]
+    x
+
+  fun passp(x: ?P) -> ?P
+    x
+
+  sub main()
+    xs = List[String]()
+    !xs.push(mk())
+    k: ?String = "q"
+    match ?pass(?xs)[0]
+      "" => print("e")
+      v => k = v
     print(k)
 
 test "names h98e s2_callq", release: true, '''

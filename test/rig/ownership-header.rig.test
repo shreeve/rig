@@ -2377,6 +2377,103 @@ fail "an element or a rest of a List a made value holds is not kept past the hea
   sub main()
     pass
 
+fail "a name a header binds over a part of a view a call returns, or of a plain array, views what it reaches", "54:3: cannot change `xs` while a read view of it is still in use", "59:13: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?List[T]` to return a view of the caller's value", "75:3: cannot assign to `a[1]` while a read view of `a` is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: `?pass(?xs)[0]` is `xs[0]` where it
+  # is, a rest of `match a` views `a`, and a copy of a `T: Copy` out of a
+  # List carries no loan on the List; a write while the view lives, and a
+  # view kept past what it views, are still rejected.
+  # oracle: ok_call accept
+  # oracle: ok_name accept
+  # oracle: bad_write reject C4
+  # oracle: lastc accept
+  # oracle: lastv reject C5
+  # oracle: arr_bad reject C4
+  # oracle: arr_ok accept
+  # oracle: C.f accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun pass(x: ?List[String]) -> ?List[String]
+    x
+
+  obj P
+    name: String
+
+  fun pass_p(x: ?List[P]) -> ?List[P]
+    x
+
+  sub ok_call()
+    xs = mkxs()
+    k: ?String = "q"
+    match ?pass(?xs)[0]
+      "" => print("e")
+      v => k = v
+    print(k)
+
+  sub ok_name()
+    ps = List[P]()
+    !ps.push(P(name: mk()))
+    k: ?String = "q"
+    match ?pass_p(?ps)[0].name
+      "" => print("e")
+      v => k = v
+    print(k)
+
+  sub bad_write()
+    xs = mkxs()
+    k: ?String = "q"
+    match ?pass(?xs)[0]
+      "" => print("e")
+      v => k = v
+    !xs.push(mk())
+    print(k)
+
+  fun lastv[T: Copy](xs: List[T], d: ?T) -> ?T
+    k = d
+    for x in ?xs
+      k = ?x
+    k
+
+  fun lastc[T: Copy](xs: List[T], d: T) -> T
+    k = d
+    for x in xs
+      k = x
+    k
+
+  sub arr_bad()
+    a = [1, 2, 3]
+    z = [4]
+    k = ?z[..]
+    match a
+      [_, ..r] => k = ?r
+    a[1] = 9
+    print(k)
+
+  sub arr_ok()
+    a = [1, 2, 3]
+    z = [4]
+    k = ?z[..]
+    match a
+      [_, ..r] => k = ?r
+    print(k)
+    a[1] = 9
+
+  obj C
+    a: [3]Int
+
+    fun f(?@) -> []Int
+      match @a
+        [_, ..r] => ?r
+
+  sub main()
+    pass
+
 fail "an element or a rest of a List a made value holds, marked on the header", "19:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "22:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "25:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "28:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "31:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "33:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "36:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", errors: 7
   # A `?` or a `!` on the header keeps no value it makes.
   obj P
