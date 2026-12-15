@@ -761,6 +761,31 @@ pub fn distribute(self: *Checker, operand: Sexp, kind: Checker.ViewKind) Error!v
     try spread(self, root, true);
 }
 
+/// A branch given bare where a read view goes, `ln(a if c else b)` with
+/// `ln(s: ?String)`, is `ln(?a if c else ?b)`, as a bare name there is
+/// `ln(?a)`: each part is viewed for the call (a `?T` of a `T` that
+/// does not copy, or a `?String`). The `?`s are not written,
+/// so a result kept that may view the argument still asks for them, as
+/// for a bare owner (`id(a)`: "write `id(?a)`"). Each argument in
+/// `values` whose parameter in `params` is a read view, before it is
+/// checked.
+pub fn distributeArgs(self: *Checker, values: []const Sexp, params: []const TypeId) Error!void {
+    if (!sema.projection) return;
+    for (values, params) |v, param| {
+        if (!spreads(v) or v.list.id == 0) continue;
+        // A view of plain data takes a branch of it as a copy, as today.
+        if (self.isPoison(param)) continue;
+        switch (self.ctx.types.get(param)) {
+            .string_view => {},
+            .read_view => |inner| if (sema.copies(self.ctx, inner) == .yes) continue,
+            else => continue,
+        }
+        // Typed already (a generic call's inference): left as it is.
+        if (self.ctx.typeOf(v) != null or self.arg_types.contains(v.list.id)) continue;
+        try spread(self, v, false);
+    }
+}
+
 /// The `?` on each part of `root` (`distribute`): `written` when the
 /// program wrote it over the branch, so it counts as written there.
 fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
@@ -778,7 +803,9 @@ fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
         if (partKind(self, s.*) == .keep) continue;
         const read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
         s.* = read;
-        if (written) try self.projected.put(self.ctx.allocator, read.list.id, {});
+        if (written) {
+            try self.projected.put(self.ctx.allocator, read.list.id, {});
+        } else try self.bare_parts.put(self.ctx.allocator, read.list.id, {});
     }
 }
 
@@ -864,3 +891,12 @@ pub fn viewLeaf(self: *Checker, leaf: Sexp) bool {
     return self.ctx.types.get(viewed) == .static or isViewType(self, viewed);
 }
 
+/// The parts of `arg`, a branch given bare where a read view goes, that
+/// it views with no `?` written (`distributeArgs`), appended to `out`.
+pub fn bareParts(self: *Checker, arg: Sexp, out: *std.ArrayList(Sexp)) Error!void {
+    if (self.bare_parts.count() == 0 or !spreads(arg)) return;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, arg, &leaves);
+    for (leaves.items) |leaf| if (leaf == .list and self.bare_parts.contains(leaf.list.id)) try out.append(self.ctx.allocator, ir.Read.operand(leaf));
+}

@@ -823,3 +823,27 @@ fail "a join with a name a loop binds over an owner, kept, takes a `?`", "?(a if
     rs = List[R]()
     !rs.push(R(name: String("b")))
     show(?x, <rs, true)
+
+test "a join of owners given bare where a read view goes is viewed branch by branch, for the call", "3 bbb"
+  fun ln(s: ?String) -> Int
+    s.len
+
+  fun id(s: ?String) -> ?String
+    s
+
+  sub main()
+    a = String("aa")
+    b = String("bbb")
+    c = a.len > 5
+    print(ln(a if c else b), id(a if c else b))
+
+fail "a join of owners given bare, the call's view of it kept, takes the `?`s", "write `id(?a if c else ?b)`"
+  fun id(s: ?String) -> ?String
+    s
+
+  sub main()
+    a = String("aa")
+    b = String("bbb")
+    c = a.len > 5
+    k = id(a if c else b)
+    print(k)

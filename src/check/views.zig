@@ -2870,6 +2870,12 @@ fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept, names: *std.ArrayList(K
                 if (params) |p| if (!p.resultCarries(i)) continue;
                 const arg = if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a;
                 if (implicitArgument(self, arg)) return reportKept(self, e, arg, kept);
+                if (sema.projection) {
+                    var parts: std.ArrayList(Sexp) = .empty;
+                    defer parts.deinit(self.ctx.allocator);
+                    try Projection.bareParts(self, arg, &parts);
+                    if (parts.items.len > 0) return reportKeptParts(self, e, parts.items, kept);
+                }
                 try keptLeaf(self, arg, kept, names);
             }
         },
@@ -2913,18 +2919,30 @@ pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) Error!bool {
 }
 
 pub fn reportKept(self: *Checker, call: Sexp, viewed: Sexp, kept: Checker.Kept) Error!void {
+    return reportKeptParts(self, call, &.{viewed}, kept);
+}
+
+/// `reportKept` of a call that keeps views of each of `parts`, read
+/// with no `?` written: the fix writes the `?` on each.
+pub fn reportKeptParts(self: *Checker, call: Sexp, parts: []const Sexp, kept: Checker.Kept) Error!void {
     const a = self.ctx.arena.allocator();
+    const viewed = parts[0];
     if (kept == .returned and try endsWithFunction(self, viewed)) return;
     const shown = try plainText(self, viewed);
-    const fixed = try spliced(self, call, &.{viewed}, &.{try a.print("?{s}", .{shown})});
+    const withs = try a.alloc([]const u8, parts.len);
+    const edits = try a.alloc(diag.Edit, parts.len);
+    for (parts, withs, edits) |p, *w, *ed| {
+        w.* = try a.print("?{s}", .{try plainText(self, p)});
+        const at = self.ctx.span(p).start;
+        ed.* = .{ .start = at, .end = at, .text = "?" };
+    }
+    const fixed = try spliced(self, call, parts, withs);
     const call_text = CallCheck.sourceText(self, call);
     const row = comptime fixits.byId("view.kept");
-    const at = self.ctx.span(viewed).start;
-    const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
     switch (kept) {
-        .binding => |target| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, CallCheck.sourceText(self, target), fixed }),
-        .returned => try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
-        .stored => |callee| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
+        .binding => |target| try self.ctx.errAtEdits(viewed, row, edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, CallCheck.sourceText(self, target), fixed }),
+        .returned => try self.ctx.errAtEdits(viewed, row, edits, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
+        .stored => |callee| try self.ctx.errAtEdits(viewed, row, edits, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
     }
 }
 

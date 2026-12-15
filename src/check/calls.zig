@@ -2539,6 +2539,7 @@ pub fn checkArgs(self: *Checker, args: []const Sexp, f: FunctionType, info_group
     const mark = self.ctx.diagnostics.items.len;
     const saved_slot = self.expect.slot;
     defer self.expect.slot = saved_slot;
+    if (sema.projection) try argBranches(self, args, f, info);
     self.expect.slot = .{ .call = call orelse .nil, .params = site.declared, .views = try argViews(self, args, f, info) };
     const retains = StdFormCheck.callRetains(self, f, self.expect.view_recv);
     const recv_param = self.expect.view_recv;
@@ -3003,7 +3004,21 @@ pub fn declaredParams(self: *Checker, m: Field, module: ?u32, skip: usize) ?[]co
 
 /// The arguments of a call to `f` whose `!` their parameters ignore
 /// (`plainSlotViews`), by position or by name.
+/// Each argument given bare as a branch where a read view goes is
+/// viewed branch by branch (`Projection.distributeArgs`).
+fn argBranches(self: *Checker, args: []const Sexp, f: FunctionType, info: Checker.ParamInfo) Error!void {
+    const slots = try argSlots(self, args, f, info);
+    try Projection.distributeArgs(self, slots.values, slots.types);
+}
+
 pub fn argViews(self: *Checker, args: []const Sexp, f: FunctionType, info: Checker.ParamInfo) Error![]const Sexp {
+    const slots = try argSlots(self, args, f, info);
+    return ViewCheck.plainSlotViews(self, slots.values, slots.types);
+}
+
+/// Each argument's value and the type of the parameter it fills
+/// (`.nil` and invalid where none).
+fn argSlots(self: *Checker, args: []const Sexp, f: FunctionType, info: Checker.ParamInfo) Error!struct { values: []Sexp, types: []TypeId } {
     const a = self.ctx.arena.allocator();
     const values = try a.alloc(Sexp, args.len);
     const types = try a.alloc(TypeId, args.len);
@@ -3027,7 +3042,7 @@ pub fn argViews(self: *Checker, args: []const Sexp, f: FunctionType, info: Check
             ty.* = f.params[i];
         }
     }
-    return ViewCheck.plainSlotViews(self, values, types);
+    return .{ .values = values, .types = types };
 }
 
 /// Whether `args[i]` is a closure written as the call's last
