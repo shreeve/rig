@@ -446,3 +446,27 @@ fail "a loop over a call given an owner bare binds names for use", "?v.name"
     for v in pass(rs)
       k = v.name
       print(k)
+
+fail "an owner type expected for a method's result on a projected place: a clone", "write `+r.name.trim()` to clone it"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> Int
+    s: String = r.name.trim()
+    s.len
+
+  sub main()
+    rr = R(name: String(" a "))
+    print(f(?rr))
+
+test "the clone that error offers", "1"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> Int
+    s: String = +r.name.trim()
+    s.len
+
+  sub main()
+    rr = R(name: String(" a "))
+    print(f(?rr))

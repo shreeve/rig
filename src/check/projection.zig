@@ -323,20 +323,33 @@ fn wrap(self: *Checker, slot: *Sexp) Error!Sexp {
     return read;
 }
 
-/// A place the projection reads as a view, where a value of its own is
-/// expected (`String`, not `?String`): a clone is the way out, never a
-/// view. True when reported.
+/// A place the projection reads as a view, or a call's result that views
+/// one, where a value of its own is expected (`String`, not `?String`):
+/// a clone is the way out, never a view (Q11). True when reported.
 pub fn ownerExpected(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error!bool {
-    if (!e.isKind(.read) or !made(self, e)) return false;
+    if (self.projected.count() == 0 or !viewsProjected(self, e)) return false;
     const inner = switch (self.ctx.types.get(actual)) {
         .read_view => |t| t,
         .string_view => self.t().string_id,
         else => return false,
     };
     if (!CompatCheck.compatible(self.ctx, inner, expected)) return false;
-    const shown = CallCheck.sourceText(self, ir.Read.operand(e));
+    const shown = CallCheck.sourceText(self, if (e.isKind(.read)) ir.Read.operand(e) else e);
     try self.errAt(e, "type mismatch: expected `{s}`, got `{s}`; `{s}` is reached through a read view, so it is one: write `+{s}` to clone it", .{ try self.tyName(expected), try self.tyName(actual), shown, shown });
     return true;
+}
+
+/// Whether `e` is a view the projection made, or a call's result that
+/// views one: its self or an argument (`r.name.trim()`, `first(r.xs)`).
+fn viewsProjected(self: *Checker, e: Sexp) bool {
+    if (e.isKind(.read)) return made(self, e);
+    if (!e.isKind(.call)) return false;
+    // A generic call's result says what to clone itself (`argHint`).
+    if (e.list.id != 0 and self.result_hints.contains(e.list.id)) return false;
+    const callee = ir.Call.callee(e);
+    if (callee.isKind(.member) and made(self, ir.Member.object(callee))) return true;
+    for (ir.Call.args(e)) |a| if (made(self, if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a)) return true;
+    return false;
 }
 
 /// Where a generic call's argument `arg` (counted from 1), a place the
