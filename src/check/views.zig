@@ -2558,7 +2558,7 @@ fn unmarkedIn(self: *Checker, e: Sexp, of: ?tc.HeaderName, inside: bool, depth: 
         .clone => return unmarkedIn(self, ir.Clone.operand(e), of, inside, d, out),
         .array => for (ir.Array.elems(e)) |el| try unmarkedIn(self, el, of, inside, d, out),
         .call => {
-            if (!inside) if (of) |h| if (hands(self, e).kind == .made) if (self.ctx.typeOf(e)) |ty| if (!self.isPoison(ty) and !sema.isViewType(self.ctx, sema.unwrapOptionals(self.ctx, ty)) and sema.tableElem(self.ctx, ty) == null) try readBare(self, e, h, out);
+            if (!inside) if (of) |h| if (hands(self, e).kind == .made and !carriesOnlyViews(self, e)) if (self.ctx.typeOf(e)) |ty| if (!self.isPoison(ty) and !sema.isViewType(self.ctx, sema.unwrapOptionals(self.ctx, ty)) and sema.tableElem(self.ctx, ty) == null) try readBare(self, e, h, out);
             const callee = ir.Call.callee(e);
             const params = self.ctx.callParamsOf(e);
             const has_recv = if (params) |p| p.fills.len > 0 and p.fills[0] == .self else false;
@@ -2621,6 +2621,26 @@ fn readBare(self: *Checker, e: Sexp, h: tc.HeaderName, out: *std.ArrayList(Unmar
 /// views; any other value goes into the result, with the views it holds.
 fn holdsOnlyView(self: *Checker, e: Sexp) bool {
     return sema.isViewType(self.ctx, self.ctx.typeOf(e) orelse return true);
+}
+
+/// Whether call `e`'s result holds only views it was given: it carries a
+/// receiver or an argument, and each it carries is a view (`vw.values()`,
+/// `f(?m).values()`). It holds only existing views, so the names a header
+/// binds over it are views, forwarded bare (Core sentence 4).
+fn carriesOnlyViews(self: *Checker, e: Sexp) bool {
+    const params = self.ctx.callParamsOf(e) orelse return false;
+    const callee = ir.Call.callee(e);
+    var any = false;
+    if (callee.isKind(.member) and params.fills.len > 0 and params.fills[0] == .self and params.resultCarriesSelf()) {
+        if (!holdsOnlyView(self, ir.Member.object(callee))) return false;
+        any = true;
+    }
+    for (ir.Call.args(e), 0..) |arg, i| {
+        if (!params.resultCarries(i)) continue;
+        if (!holdsOnlyView(self, if (arg.isKind(.kwarg)) ir.Kwarg.value(arg) else arg)) return false;
+        any = true;
+    }
+    return any;
 }
 
 /// A leaf of a kept value that keeps a view a header's name holds, and
