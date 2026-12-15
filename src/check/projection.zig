@@ -66,39 +66,9 @@ pub fn place(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
     // Whether it is reached through a read view first: most places are
     // not, and are left before their own type is looked up.
     if (!try throughTyped(self, e, obj_ty)) return null;
-    const ty = (try heldType(self, e, obj_ty)) orelse return null;
+    const ty = (try placeType(self, e, obj_ty)) orelse return null;
+    if (!try plainless(self, ty)) return null;
     return decide(self, root, e, obj_ty, ty);
-}
-
-/// A field of a type, by its name: what `field_places` keeps.
-pub const FieldKey = struct {
-    ty: TypeId,
-    name: []const u8,
-
-    pub const Hashing = struct {
-        pub fn hash(_: Hashing, k: FieldKey) u64 {
-            return std.hash.Wyhash.hash(k.ty, k.name);
-        }
-        pub fn eql(_: Hashing, a: FieldKey, b: FieldKey) bool {
-            return a.ty == b.ty and std.mem.eql(u8, a.name, b.name);
-        }
-    };
-};
-
-/// The type of place `e` of an object typed `obj_ty` when it is no
-/// plain data (`placeType`, `plainless`); null otherwise. A field's is
-/// found once for its object's type and name (`field_places`).
-fn heldType(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
-    if (!e.isKind(.member)) {
-        const ty = (try placeType(self, e, obj_ty)) orelse return null;
-        return if (try plainless(self, ty)) ty else null;
-    }
-    const key: FieldKey = .{ .ty = obj_ty, .name = self.text(ir.Member.name(e)) };
-    if (self.field_places.get(key)) |found| return found;
-    const ty = try placeType(self, e, obj_ty);
-    const held: ?TypeId = if (ty) |t| (if (try plainless(self, t)) t else null) else null;
-    try self.field_places.put(self.ctx.allocator, key, held);
-    return held;
 }
 
 /// `slice`, `xs[a..b]`, once its object is typed `obj_ty`: as `place`,
