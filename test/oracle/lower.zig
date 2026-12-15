@@ -1500,7 +1500,15 @@ const Lowerer = struct {
         }
         const bare: How = if (how == .take and self.planned and is_place) .read else how;
         try self.pushRegion();
-        var v = try self.subject(value, bare, "the `as` value");
+        // A bare `match` subject that is a place of a plain array is read
+        // where it stands (Core s1): a rest a slice pattern binds views
+        // the array, not a copy of it, as under `match ?a`.
+        const in_place_array = how == .read and is_place and !value.isKind(.read) and
+            self.ctx.types.get(sema.unwrapViews(self.ctx, ty)) == .array and (try self.kinds.of(ty)).kind == .plain;
+        var v = if (in_place_array) blk: {
+            const p = try self.place(value) orelse return abstain("an unusual match subject");
+            break :blk try self.viewPlace(p, .read, value, ty);
+        } else try self.subject(value, bare, "the `as` value");
         // A read view of plain data that is no place's, written `?mk()`
         // or a call's result, is read as its value in the header, which
         // carries no loan (Core §4).
