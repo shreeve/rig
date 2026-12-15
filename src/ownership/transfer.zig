@@ -2560,7 +2560,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             // it yields through a branch is moved with `<`.
             recv_value = try walkConsumedE(self, object_e, .argument);
         } else {
-            recv_value = try walkE(self, object_e);
+            recv_value = try walkSelfOfNoPlace(self, object_e, obj);
             recv_held = recv_value;
             if (self.errors_found == callee_found) try holdRead(self, ir.Member.object(callee), .self);
             if ((recv_mode == .read or recv_mode == .write) and !actor_call and !rules.namesType(self, callee) and !handsOutValues(self, node, obj)) {
@@ -3054,6 +3054,31 @@ pub fn selfLeaves(self: *Checker, obj: Sexp, kind: LoanKind) Error!Value {
         out = try self.valueUnion(out, .{ .loans = try self.oneLoan(loan) });
     }
     return out;
+}
+
+/// `e`, a method's self `obj` that is no place, walked. A self reached
+/// through a view on its path (`first(?l).inn`, `head(mk()).m`, a
+/// shared handle's target) is that view's place, which the method
+/// views where it is: so its value keeps what each such leaf's start
+/// keeps, as `?first(?l).inn` does (`walkViewedPath`), and not only
+/// what the part's own type can hold (`walkMember`). The walk is
+/// `walkE`'s; the starts' values are noted on the way (`path_reads`).
+fn walkSelfOfNoPlace(self: *Checker, e: lowered.Expr, obj: Sexp) Error!Value {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try sema.valueLeaves(self.arena(), obj, &leaves);
+    var steps: std.ArrayList(u64) = .empty;
+    for (leaves.items) |leaf| if (isPartOfNoPlace(self, leaf) and viewOnPath(self, leaf) != null) {
+        var step = leaf;
+        while (isPartOfNoPlace(self, ir.get(step, .object))) step = ir.get(step, .object);
+        if (sema.decisionKeyOf(step)) |k| try steps.append(self.arena(), k);
+    };
+    if (steps.items.len == 0) return walkE(self, e);
+    const saved = self.path_reads;
+    defer self.path_reads = saved;
+    var reads: state.PathReads = .{ .steps = steps.items };
+    self.path_reads = &reads;
+    const v = try walkE(self, e);
+    return .{ .loans = try self.unionLoans(v.loans, reads.loans) };
 }
 
 /// Whether the method `call` runs on `obj` gives values alone, never a
