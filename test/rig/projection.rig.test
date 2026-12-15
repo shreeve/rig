@@ -470,3 +470,81 @@ test "the clone that error offers", "1"
   sub main()
     rr = R(name: String(" a "))
     print(f(?rr))
+
+fail "a Map loop over an owner, bare, binds its values for use", "?v.name"
+  obj In
+    name: String
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a")))
+    k: ?String = "q"
+    for a, v in m
+      k = v.name
+      print(a)
+    print(k)
+
+fail "a Map loop over an owner's field, bare, binds its values for use", "?v.name"
+  obj In
+    name: String
+
+  obj MH
+    m: Map[Int, In]
+
+  sub main()
+    mh = MH(m: Map[Int, In]())
+    !mh.m.put(1, In(name: String("a")))
+    k: ?String = "q"
+    for a, v in mh.m
+      print(a)
+      k = v.name
+    print(k)
+
+fail "a Map loop over a write view binds its values for use", "?v.name"
+  obj In
+    name: String
+
+  sub f(m: !Map[Int, In], out: !List[?String]) keeps m
+    for a, v in m
+      print(a)
+      !out.push(v.name)
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a")))
+    l = List[?String]()
+    f(!m, !l)
+    print(l[0])
+
+test "a Map loop over a read view, or with its `?` written, binds views", "a! a!"
+  obj In
+    name: String
+
+  fun f(m: ?Map[Int, In]) -> ?String
+    k: ?String = "q"
+    for _, v in m
+      k = v.name
+    k
+
+  fun g(m: ?Map[Int, In]) -> ?String
+    k: ?String = "q"
+    for _, v in ?m
+      k = v.name
+    k
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a!")))
+    print(f(?m), g(?m))
+
+test "a Map loop over an owner with its `?` written binds views", "a!"
+  obj In
+    name: String
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a!")))
+    k: ?String = "q"
+    for _, v in ?m
+      k = v.name
+    print(k)

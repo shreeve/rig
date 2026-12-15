@@ -28,6 +28,7 @@ const tc = @import("../typecheck.zig");
 const Checker = tc.Checker;
 const CallCheck = @import("calls.zig");
 const CompatCheck = @import("compat.zig");
+const ViewCheck = @import("views.zig");
 
 /// A place found to be a read view, to be written `?x`: as a value, or
 /// as the self of a method that reads it (`?x.m()`, whose `?` is the
@@ -162,10 +163,11 @@ fn isViewType(self: *Checker, ty: TypeId) bool {
 /// view a path may start at: one written `?x`; a name (a parameter, a
 /// local view, `@`) but one a header binds reading an owner bare
 /// (`headerViews`); a field or element that holds a view, whatever holds
-/// it (Q2); a slice of a read view, or of a place reached through one; a
-/// call's result whose every viewed input is one (Q1, `callViews`). A
-/// slice or a call's result made of an owner read bare (`s[0..]`,
-/// `pass(rs)`, `s.reverse()`) is not.
+/// it (Q2), but a part of a loop's hidden item, which is its loop's
+/// (`hiddenViews`); a slice of a read view, or of a place reached
+/// through one; a call's result whose every viewed input is one (Q1,
+/// `callViews`). A slice or a call's result made of an owner read bare
+/// (`s[0..]`, `pass(rs)`, `s.reverse()`) is not.
 fn isStart(self: *Checker, p: Sexp, depth: u8) Error!bool {
     if (depth > 16) return false;
     if (p.isKind(.read)) return readStarts(self, p, depth);
@@ -183,7 +185,14 @@ fn isStart(self: *Checker, p: Sexp, depth: u8) Error!bool {
         if (self.isPoison(oty)) return false;
         return if (isViewType(self, oty)) isStart(self, object, depth + 1) else through(self, p);
     }
-    if (p.isKind(.member) or p.isKind(.index)) return true;
+    if (p.isKind(.member) or p.isKind(.index)) {
+        // A part of a loop's hidden item (`for k, v in m` binds `v` to
+        // `item.value`) is what the loop reads: Q2 is for a view a field
+        // or an element holds, not one a loop's elaboration does.
+        const root = sema.pathRoot(p);
+        if (elaborated(self, root)) return hiddenViews(self, root, depth + 1);
+        return true;
+    }
     // A value that branches or a loop used as one (a chain's consumer
     // `find`, an `if`): every value it may give is (`none` aside).
     var leaves: std.ArrayList(Sexp) = .empty;
@@ -206,8 +215,10 @@ fn isStart(self: *Checker, p: Sexp, depth: u8) Error!bool {
 /// inputs are (`callViews`), or a place reached through one.
 fn readStarts(self: *Checker, read: Sexp, depth: u8) Error!bool {
     const at = self.ctx.span(read).start;
-    if ((at < self.ctx.source.len and self.ctx.source[at] == '?') or made(self, read)) return true;
     const o = ir.Read.operand(read);
+    // The `?` of `for k, v in ?m` goes to the loop, whose rewrite
+    // (`rig.Parser.tableLoop`) reads `m` again: it stands before `m`.
+    if ((at < self.ctx.source.len and self.ctx.source[at] == '?') or made(self, read) or ViewCheck.markedBefore(self, o)) return true;
     if (o.isKind(.call)) return callViews(self, o, depth + 1);
     if (o.isKind(.member) or o.isKind(.index)) return through(self, o);
     return isStart(self, o, depth + 1);
@@ -225,6 +236,47 @@ fn headerViews(self: *Checker, name: Sexp, depth: u8) Error!bool {
     const h = self.header_names.get(id) orelse return true;
     if (h.marked) return true;
     return isStart(self, h.subject, depth + 1);
+}
+
+/// Whether `name` is a loop's hidden name, or a name a loop binds to
+/// what its hidden iterator gives (`for e in m` walks `?m.items()`):
+/// the view fields of such an item are the loop's, not views a program
+/// holds (Q2).
+fn elaborated(self: *Checker, name: Sexp) bool {
+    if (name != .src) return false;
+    if (rig.isHiddenLeaf(name)) return true;
+    const id = self.ctx.symbolOf(name) orelse return false;
+    const h = self.header_names.get(id) orelse return false;
+    var s = h.subject;
+    if (s.isKind(.call)) {
+        const callee = ir.Call.callee(s);
+        if (!callee.isKind(.member)) return false;
+        if (rig.isHiddenLeaf(ir.Member.name(callee))) return true;
+        s = ir.Member.object(callee);
+    }
+    if (s.isKind(.read)) s = ir.Read.operand(s);
+    return rig.isHiddenLeaf(sema.pathRoot(s));
+}
+
+/// Whether `item`, a name `elaborated` finds, is a read view: what its
+/// loop holds or walks reads one, or writes its `?`. An iterator is no
+/// view itself, so what it was made of is asked (`sourceViews`).
+fn hiddenViews(self: *Checker, item: Sexp, depth: u8) Error!bool {
+    if (depth > 16) return false;
+    const id = self.ctx.symbolOf(item) orelse return true;
+    if (self.hidden_values.get(id)) |held| return sourceViews(self, held, depth + 1);
+    const h = self.header_names.get(id) orelse return true;
+    if (h.marked) return true;
+    return sourceViews(self, h.subject, depth + 1);
+}
+
+/// Whether what a loop walks, or its hidden name holds, reads a read
+/// view: a call (`?m.items()`, `it.next()`) whose viewed inputs do, a
+/// `?x`, or a start.
+fn sourceViews(self: *Checker, e: Sexp, depth: u8) Error!bool {
+    if (e.isKind(.call)) return callViews(self, e, depth);
+    if (e.isKind(.read)) return readStarts(self, e, depth);
+    return isStart(self, e, depth);
 }
 
 /// Whether `call`'s read view result is an existing read view: each
@@ -254,6 +306,10 @@ fn isNamespace(self: *Checker, e: Sexp) Error!bool {
 
 fn viewedInput(self: *Checker, a: Sexp, depth: u8) Error!bool {
     if (a.isKind(.read)) return readStarts(self, a, depth);
+    // A loop's hidden iterator, advanced as `(!it).next()`, views what
+    // it was made of.
+    const it = if (a.isKind(.write)) ir.Write.operand(a) else a;
+    if (it == .src and rig.isHiddenLeaf(it)) return hiddenViews(self, it, depth + 1);
     const ty = self.ctx.typeOf(a) orelse return false;
     if (self.isPoison(ty)) return false;
     const viewed = sema.unwrapOptionals(self.ctx, ty);
