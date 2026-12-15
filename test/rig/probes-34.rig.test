@@ -16,7 +16,7 @@ test "review-syntax-b-1-d07 capture clone drop", "2"
   print(f())
   <t
 
-fail "review-syntax-b-1-d11 loop index drop", "cannot drop loop view `x`; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "review-syntax-b-1-d11 loop index drop", "cannot drop `x`, an element of the List the loop walks, which keeps it"
   vv: List[List[String]] = List()
   v: List[String] = List()
   !v.push(String("a"))
@@ -25,7 +25,7 @@ fail "review-syntax-b-1-d11 loop index drop", "cannot drop loop view `x`; a `for
     <x
   print(vv)
 
-fail "review-syntax-b-1-d12 loop param bang drop", "cannot drop loop view `x`; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "review-syntax-b-1-d12 loop param bang drop", "cannot drop `x`, an element of the List the loop walks, which keeps it"
   sub f(v: !List[String])
     for x in v
       <x
@@ -955,7 +955,7 @@ fail "review-syntax-b-2-a06 for readview push", "cannot change `texts` while a r
 fail "review-syntax-b-2-a08 if as read then reassign", "cannot reassign `o` while a read view of it is still in use"
   o: String? = String("hello")
   if o as r
-    s = r[1..]
+    s = ?r[1..]
     o = none
     print(s)
 

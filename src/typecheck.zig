@@ -383,6 +383,26 @@ pub const CopySource = struct {
     pattern: Sexp = .nil,
 };
 
+/// A header and one name it binds (`header_names`): what it reads, and
+/// what the name is of it, from which `ViewCheck.unmarked` finds the
+/// owners a view kept of the name views with no `?` written.
+pub const HeaderName = struct {
+    /// What the header reads, its `?` with it, but a `for`'s, which
+    /// `marked` holds.
+    subject: Sexp,
+    form: enum { match, matches, as, @"for" },
+    /// The last name an `as` binds, or the pattern of a `matches`, where
+    /// the header ends.
+    last: Sexp = .nil,
+    /// A `for` whose source has a sigil: its names are views.
+    marked: bool = false,
+    /// The name is the subject whole (`v => ..`), not a part of it.
+    whole: bool = false,
+    /// The header makes the view the name holds, of a place in the
+    /// subject; otherwise the name copies or takes what is there.
+    made: bool,
+};
+
 /// How a match reaches its subject: `match e` and `match ?e` read it,
 /// `match !e` writes its fields in place, and `match <e` consumes it.
 pub const MatchMode = enum { read, write, consume };
@@ -470,6 +490,12 @@ pub const Checker = struct {
     /// records none for: the subject, for the hint that names the match
     /// that writes (`readMatchHint`).
     read_subjects: std.AutoHashMapUnmanaged(SymbolId, CopySource) = .empty,
+    /// Each name a header binds, for the views kept of it
+    /// (`ViewCheck.unmarked`).
+    header_names: std.AutoHashMapUnmanaged(SymbolId, HeaderName) = .empty,
+    /// The value each hidden name a rewrite binds holds: the iterator a
+    /// `for` walks (`elaborateFor`), whose items view what it views.
+    hidden_values: std.AutoHashMapUnmanaged(SymbolId, Sexp) = .empty,
     /// Each `break` and `continue` that names a construct being checked,
     /// and that construct (`sema.eachJumpTo`), recorded as the construct
     /// is entered (`enterFrame`).
@@ -881,6 +907,8 @@ pub const Checker = struct {
         self.view_of.deinit(a);
         self.copied_from.deinit(a);
         self.read_subjects.deinit(a);
+        self.header_names.deinit(a);
+        self.hidden_values.deinit(a);
         self.loop_pairs.deinit(a);
         self.owned_bindings.deinit(a);
         self.literal_results.deinit(a);
@@ -3385,7 +3413,8 @@ pub const Checker = struct {
     /// Where a value that holds a view is kept past its statement: a
     /// binding or an assignment, named by its target, or a returned value.
     pub const Kept = union(enum) {
-        binding: []const u8,
+        /// Bound or assigned to this target.
+        binding: Sexp,
         returned,
         /// Stored by the call to this callee.
         stored: []const u8,

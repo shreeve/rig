@@ -1055,7 +1055,7 @@ test "for over a read view binding views what it views", "1 1"
     !ws.push(?s[0])
   print(vs.len, ws.len)
 
-fail "a loop over a read view binding binds slot views, as one over ?p does", "5:8: cannot move loop view `x`; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "a loop over a read view binding binds slot views, as one over ?p does", "5:8: cannot move `x`, an element of the List the loop walks, which keeps it: write `?x` to keep a view of it, or `+x` to clone it"
   a = List[String]()
   !a.push(String("a String long enough to be held on the heap"))
   src = ?a
@@ -1063,9 +1063,179 @@ fail "a loop over a read view binding binds slot views, as one over ?p does", "5
     z = <x
     print(z)
 
-fail "a loop over ?p binds slot views", "4:8: cannot move loop view `y`; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "a loop over ?p binds slot views", "4:8: cannot move `y`, an element of the List the loop walks, which keeps it: write `?y` to keep a view of it, or `+y` to clone it"
   a = List[String]()
   !a.push(String("a String long enough to be held on the heap"))
   for y in ?a
     w = <y
     print(w)
+
+test "a generic loop's element is viewed where it stands", whole: true, '''
+  de abc abc
+  3 1 1
+  de 2
+  abc
+  de
+  1
+  2
+  3
+  2 3
+'''
+  obj Held[T]
+    v: ?T
+
+  fun last[T](xs: ?List[T]) -> (?T)?
+    keep: (?T)? = none
+    for x in xs
+      keep = ?x
+    keep
+
+  fun first[T](xs: []T) -> (?T)?
+    for x in xs
+      return ?x
+    none
+
+  fun head[T](xs: []T) -> (?T)?
+    match xs
+      [a, ..] => ?a
+      _ => none
+
+  fun hold[T](xs: ?List[T], d: ?T) -> Held[T]
+    h = Held(v: d)
+    for i, x in xs
+      h = Held(v: ?x) if i == 1
+    h
+
+  fun count[T: Print](xs: List[T]) -> Int
+    n = 0
+    for x in xs
+      w = ?x
+      print(w)
+      n += 1
+    n
+
+  sub main()
+    s = List[String]()
+    !s.push(String("abc"))
+    !s.push(String("de"))
+    n = List([1, 2, 3])
+    if last(?s) as v
+      print(v, first(?s[..]) ?? "", head(?s[..]) ?? "")
+    if last(?n) as v
+      print(v, first(?n[..]) ?? 0, head(?n[..]) ?? 0)
+    print(hold(?s, ?s[0]).v, hold(?n, ?n[0]).v)
+    print(count(<s), count(<n))
+
+fail "a view of a generic loop's element holds what the loop walks", "2:12: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?List[T]` to return a view of the caller's value", "9:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "16:3: cannot change `xs` while a read view of it is still in use", errors: 3, whole: true
+  fun own[T](xs: List[T], d: ?T) -> ?T
+    for x in xs
+      return ?x
+    d
+
+  fun taken[T](xs: List[T], d: ?T) -> ?T
+    k = d
+    for x in <xs
+      k = ?x
+    k
+
+  fun cleared[T](xs: !List[T]) -> Bool
+    k: (?T)? = none
+    for x in xs
+      k = ?x
+    !xs.clear()
+    k == none
+
+  sub main()
+    pass
+
+fail "a loop over a slice of a view holds what the view views", "24:12: cannot change `xs` while a read view of it is still in use", "31:5: cannot reassign `xs` while a read view of it is still in use", "39:12: cannot change `w` while a read view of it is still in use", "46:12: cannot change `p.xs` while a read view of `p` is still in use", "53:5: cannot reassign `p` while a read view of it is still in use", "61:5: cannot change `xs` while a read view of it is still in use", errors: 6
+  # The loop reads its source again on each pass, so what `v` views stays
+  # as it is until the loop ends, whatever name changes it.
+  obj P
+    xs: List[String]
+    row: [2]String
+
+  fun mk() -> List[String]
+    x = List[String]()
+    !x.push(String("one"))
+    !x.push(String("two"))
+    <x
+
+  fun mkp() -> P
+    P(xs: mk(), row: [String("a"), String("b")])
+
+  sub clear(x: !List[String])
+    !x.clear()
+
+  sub by_a_call()
+    xs = mk()
+    v = ?xs
+    for x in v[0..]
+      print(x)
+      clear(!xs)
+
+  sub by_assignment()
+    xs = mk()
+    v = ?xs
+    for i, x in ?v[..]
+      print(i, x)
+      xs = mk()
+
+  sub by_another_name()
+    xs = mk()
+    w = !xs
+    v = ?w
+    for x in v[0..1]
+      print(x)
+      clear(!w)
+
+  sub a_field()
+    p = mkp()
+    v = ?p
+    for x in v.xs[..]
+      print(x)
+      clear(!p.xs)
+
+  sub an_array_field()
+    p = mkp()
+    v = ?p
+    for x in v.row[0..]
+      print(x)
+      p = mkp()
+
+  sub an_element()
+    xs = List[List[String]]()
+    !xs.push(mk())
+    v = ?xs[..]
+    for x in v[0][0..]
+      print(x)
+      !xs.clear()
+
+  sub main()
+    pass
+
+test "a loop over a slice of a view lets the view be re-pointed, and its owner change after", "one 2\ntwo 2\ntwo\n0 0"
+  obj P
+    xs: List[String]
+
+  fun mk() -> List[String]
+    x = List[String]()
+    !x.push(String("one"))
+    !x.push(String("two"))
+    <x
+
+  sub main()
+    xs = mk()
+    p = P(xs: mk())
+    v = ?xs
+    for x in v[0..]
+      print(x, xs.len)
+      v = ?p.xs
+    !xs.clear()
+    w = !p
+    r = ?w
+    for x in r.xs[1..]
+      print(x)
+    clear = !w.xs
+    !clear.clear()
+    print(xs.len, p.xs.len)

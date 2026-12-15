@@ -883,7 +883,7 @@ test "as read write view value", release: true, '''
   sub params(o: (!P)?, so: (![]Int)?, no: (!Int)?)
     if o as x
       g = |?x| x.n
-      arr = [x]
+      arr = [?x]
       print(g(), arr[0].n, show(x), x.t[1..])
     if so as s
       print(total(s), total(s[1..]), s.len)
@@ -891,7 +891,7 @@ test "as read write view value", release: true, '''
       g = |?k| k == 5
       h = |+k| k + 1
       m: Int = k
-      arr = [k, k]
+      arr = [?k, ?k]
       print(g(), h(), m, k + 1, arr[1])
     while no as k
       print(k * 2)

@@ -2429,9 +2429,27 @@ pub fn checkKeptSet(self: *Checker, stmt: Sexp) Error!void {
     // `n = t.lines().count()`) is used there, not kept: the program binds
     // no name to it. What a chain's own result keeps is checked where
     // that is kept (`keptLeaf`).
-    if (rig.isHiddenLeaf(target)) return;
+    if (rig.isHiddenLeaf(target)) {
+        if (self.ctx.symbolOf(target)) |id| try self.hidden_values.put(self.ctx.allocator, id, ir.Set.value(stmt));
+        return;
+    }
     if (rig.bindingKindOf(ir.Set.op(stmt)).operator() != null) return;
-    try keptViews(self, ir.Set.value(stmt), .{ .binding = if (target == .src) self.text(target) else CallCheck.sourceText(self, target) });
+    // The names of `for i, x in t.lines()` and `for k, v in m` are bound
+    // to the hidden item, or its parts: the loop binds them.
+    const value = ir.Set.value(stmt);
+    const item = if (value.isKind(.read)) ir.Read.operand(value) else value;
+    if (rig.isHiddenLeaf(sema.pathRoot(item))) {
+        if (self.ctx.symbolOf(target)) |id| try self.header_names.put(self.ctx.allocator, id, .{ .subject = item, .form = .@"for", .whole = true, .made = false });
+        return;
+    }
+    try keptViews(self, value, .{ .binding = target });
+}
+
+/// Where the name that `target`, a name or a place in one, is of is
+/// declared.
+fn declaredAt(self: *Checker, target: Sexp) u32 {
+    const id = self.ctx.symbolOf(sema.pathRoot(target)) orelse return 0;
+    return self.ctx.symbols.items[id].decl_pos;
 }
 
 /// The one decider of a lasting view (Core sentence 4: a view kept
@@ -2443,7 +2461,12 @@ pub fn checkKeptSet(self: *Checker, stmt: Sexp) Error!void {
 /// used only within its statement views implicitly, since its loan
 /// ends with the statement.
 pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
-    if (value != .list or self.expect.under_poison) return;
+    if (value == .src) {
+        // A name keeps no view but one its header made.
+        const id = self.ctx.symbolOf(value) orelse return;
+        if (!self.header_names.contains(id)) return;
+    } else if (value != .list) return;
+    if (self.expect.under_poison) return;
     // A value that holds no view keeps no loan, whatever views were
     // read to make it: `m.get(k) ?? 0`, or a view read through where
     // its value is expected.
@@ -2459,54 +2482,244 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
     var copied: std.ArrayList(Sexp) = .empty;
     defer copied.deinit(self.ctx.allocator);
     try copiedPayloadLeaves(self, value, &copied);
+    var names: std.ArrayList(KeptName) = .empty;
+    defer names.deinit(self.ctx.allocator);
     leaf: for (leaves.items) |leaf| {
-        for (copied.items) |c| if (CompatCheck.sameNode(c, leaf)) continue :leaf;
-        if (matchedSlice(self, value, sema.pathRoot(leaf))) |slice| {
-            try reportMatched(self, slice, kept);
-            continue;
+        for (copied.items) |c| if (CompatCheck.sameSite(c, leaf)) continue :leaf;
+        try keptLeaf(self, leaf, kept, &names);
+    }
+    for (names.items) |n| try reportKeptName(self, n, kept);
+}
+
+/// An owner a header reads with no `?` written: the place, slice, or
+/// argument `?` goes before, in the header that binds `name`. `own` is
+/// one its header makes or takes, which ends with it, and which no `?`
+/// in the header views.
+const Unmarked = struct { at: Sexp, header: tc.HeaderName, own: bool };
+
+/// Whether the source writes `?` right before `e`: a `for`'s own, which
+/// its mode holds.
+pub fn markedBefore(self: *const Checker, e: Sexp) bool {
+    const at = self.ctx.span(e).start;
+    return at > 0 and self.ctx.source[at - 1] == '?' and (at == 1 or self.ctx.source[at - 2] != '?');
+}
+
+/// The owners that `e`, a name a header binds, a slice of one, or a
+/// value that holds what one views, views with no `?` written: those its
+/// header reads so, and, where that reads another header's name, those
+/// that one reads so. None for a name that is no header's, whose own
+/// binding has its `?`. Only a spelling: the ownership checker never
+/// asks.
+fn unmarked(self: *Checker, e: Sexp, out: *std.ArrayList(Unmarked)) Error!void {
+    return unmarkedIn(self, e, null, false, 0, out);
+}
+
+/// `unmarked` of `e`, which header `of` reads when it is a subject, or
+/// a part of one; with `inside`, of the views held in what `e` reaches,
+/// not of one made of `e`.
+fn unmarkedIn(self: *Checker, e: Sexp, of: ?tc.HeaderName, inside: bool, depth: u8, out: *std.ArrayList(Unmarked)) Error!void {
+    if (depth == 32) return;
+    const a = self.ctx.allocator;
+    const d = depth + 1;
+    if (e == .src) {
+        const id = self.ctx.symbolOf(e) orelse return;
+        if (self.hidden_values.get(id)) |held| return unmarkedIn(self, held, of, inside, d, out);
+        if (self.header_names.get(id)) |h| {
+            if (h.marked) return;
+            if (h.made and !inside) try unmarkedIn(self, h.subject, h, false, d, out);
+            return unmarkedIn(self, h.subject, h, inside or h.made or !h.whole, d, out);
         }
-        try keptLeaf(self, leaf, kept);
+    }
+    if (e != .src and e != .list) return;
+    switch (if (e == .list) e.kind() orelse return else @as(parser.Tag, .member)) {
+        // A sigil a rewrite wrote marks nothing: `?m.items()`, which a Map's
+        // loop walks (`rig.Parser.tableLoop`), and the `!` of the iterator a
+        // loop holds, `(!h).next()`.
+        .read => {
+            if (self.ctx.source[self.ctx.span(e).start] == '?') return;
+            return unmarkedIn(self, ir.Read.operand(e), of, inside, d, out);
+        },
+        .write => if (rig.isHiddenLeaf(ir.Write.operand(e))) return unmarkedIn(self, ir.Write.operand(e), of, inside, d, out),
+        .move => {
+            const from = out.items.len;
+            try unmarkedIn(self, ir.Move.operand(e), of, inside, d, out);
+            for (out.items[from..]) |*u| u.own = u.own or CompatCheck.sameNode(u.at, ir.Move.operand(e));
+        },
+        .clone => return unmarkedIn(self, ir.Clone.operand(e), of, inside, d, out),
+        .array => for (ir.Array.elems(e)) |el| try unmarkedIn(self, el, of, inside, d, out),
+        .call => {
+            if (!inside) if (of) |h| if (hands(self, e).kind == .made) if (self.ctx.typeOf(e)) |ty| if (!self.isPoison(ty) and !sema.isViewType(self.ctx, sema.unwrapOptionals(self.ctx, ty)) and sema.tableElem(self.ctx, ty) == null) try readBare(self, e, h, out);
+            const callee = ir.Call.callee(e);
+            const params = self.ctx.callParamsOf(e);
+            const has_recv = if (params) |p| p.fills.len > 0 and p.fills[0] == .self else false;
+            if (callee.isKind(.member) and has_recv and params.?.resultCarriesSelf()) {
+                const recv = ir.Member.object(callee);
+                if (of != null and (try implicitSelf(self, recv) or implicitArgument(self, recv))) {
+                    try readBare(self, recv, of.?, out);
+                } else try unmarkedIn(self, recv, of, inside and !holdsOnlyView(self, recv), d, out);
+            }
+            for (ir.Call.args(e), 0..) |arg, i| {
+                if (params) |p| if (!p.resultCarries(i)) continue;
+                const value = if (arg.isKind(.kwarg)) ir.Kwarg.value(arg) else arg;
+                if (of != null and implicitArgument(self, value)) {
+                    try readBare(self, value, of.?, out);
+                } else try unmarkedIn(self, value, of, inside and !holdsOnlyView(self, value), d, out);
+            }
+        },
+        .member, .index => {
+            const ty = self.ctx.typeOf(e) orelse return;
+            if (self.isPoison(ty)) return;
+            if (rig.isRangeIndex(e)) {
+                const object = ir.Index.object(e);
+                const sliced = self.ctx.typeOf(object) orelse return;
+                if (!inside and !self.isPoison(sliced) and CallCheck.sliceViewsObject(self, sliced)) {
+                    if (of) |h| try readBare(self, e, h, out);
+                    return;
+                }
+                return unmarkedIn(self, object, of, inside, d, out);
+            }
+            // An owner, or a held write view, whose views are written. An
+            // element of what a rewritten loop holds is read where that is.
+            if (!inside and (e == .src or !rig.isHiddenLeaf(sema.pathRoot(e))) and (self.ctx.types.get(ty) == .write_view or !sema.isViewType(self.ctx, ty))) {
+                if (of) |h| try readBare(self, e, h, out);
+                return;
+            }
+            // A part that is a view is copied: it views what the value
+            // that holds it was made to.
+            if (e == .list) try unmarkedIn(self, ir.get(e, .object), of, inside or sema.isViewType(self.ctx, ty), d, out);
+        },
+        else => {
+            var leaves: std.ArrayList(Sexp) = .empty;
+            defer leaves.deinit(a);
+            try sema.yieldedLeaves(a, self.ctx.source, e, &leaves);
+            for (leaves.items) |leaf| if (!CompatCheck.sameNode(leaf, e)) try unmarkedIn(self, leaf, of, inside, d, out);
+        },
     }
 }
 
-/// The slice with no `?` written that a `match` in `value` matches and
-/// whose arm gives binding `name`, a view of it, as the value:
-/// `r = match s[1..]` with an arm `v => v` keeps the slice, which is
-/// written `?s[1..]`.
-fn matchedSlice(self: *Checker, value: Sexp, name: Sexp) ?Sexp {
-    if (value != .list or name != .src) return null;
-    const id = self.ctx.symbolOf(name) orelse return null;
-    const decl = self.ctx.symbols.items[id].decl_pos;
-    const ty = self.ctx.typeOf(name) orelse return null;
-    if (self.isPoison(ty) or !sema.mayHoldView(self.ctx, ty)) return null;
-    return matchedBy(self, value, decl);
+/// Adds to `out` the owner `at` header `h` reads, unless the source writes
+/// its `?`, which a rewritten loop holds apart from it.
+fn readBare(self: *Checker, e: Sexp, h: tc.HeaderName, out: *std.ArrayList(Unmarked)) Error!void {
+    const at = if (e.isKind(.read)) ir.Read.operand(e) else e;
+    if (markedBefore(self, at)) return;
+    const start = self.ctx.span(at).start;
+    const taken = start > 0 and self.ctx.source[start - 1] == '<';
+    try out.append(self.ctx.allocator, .{ .at = at, .header = h, .own = taken or sema.pathRoot(at) != .src });
 }
 
-fn matchedBy(self: *Checker, e: Sexp, decl: u32) ?Sexp {
-    if (e != .list) return null;
-    if (e.isKind(.match)) {
-        const subject = ir.Match.subject(e);
-        if (rig.isRangeIndex(subject)) if (self.ctx.viewOf(subject)) |view| if (view.implicit) for (ir.Match.arms(e)) |arm| {
-            const at = self.ctx.span(ir.Arm.pattern(arm));
-            if (at.start <= decl and decl < at.end) return subject;
-        };
+/// Whether `e` is a view, so what a call's result keeps of it is what it
+/// views; any other value goes into the result, with the views it holds.
+fn holdsOnlyView(self: *Checker, e: Sexp) bool {
+    return sema.isViewType(self.ctx, self.ctx.typeOf(e) orelse return true);
+}
+
+/// A leaf of a kept value that keeps a view a header's name holds, and
+/// whether a `?` before it, or in place of its `<`, keeps it: a name that
+/// holds a view among other things (`?Pair` of a `Pair`) would be viewed
+/// itself.
+const KeptName = struct { leaf: Sexp, by: Unmarked, marks: bool };
+
+/// Adds to `out` leaf `e`, a name or a slice, when it keeps a view a
+/// header made with no `?` written.
+fn keptName(self: *Checker, e: Sexp, out: *std.ArrayList(KeptName)) Error!void {
+    if (self.header_names.count() == 0 or (e != .src and !rig.isRangeIndex(e) and !e.isKind(.member) and !e.isKind(.index) and !e.isKind(.move) and !e.isKind(.clone))) return;
+    const ty = self.ctx.typeOf(e) orelse return;
+    if (self.isPoison(ty) or !sema.mayHoldView(self.ctx, ty) or self.ctx.readsThrough(e)) return;
+    // What a chain's result keeps is checked where its source is read.
+    if (rig.isHiddenLeaf(sema.pathRoot(e))) return;
+    const marks = sema.isViewType(self.ctx, ty) and !e.isKind(.clone);
+    var found: std.ArrayList(Unmarked) = .empty;
+    defer found.deinit(self.ctx.allocator);
+    try unmarked(self, e, &found);
+    // A value the header made is named last: what the header read to make
+    // it is what a `?` there views.
+    var own: ?Unmarked = null;
+    for (found.items) |u| {
+        // A value of the owner's type that only views hold what `e`
+        // views gives it nothing of its own.
+        const owner = sema.unwrapViews(self.ctx, self.ctx.typeOf(u.at) orelse continue);
+        if (!rig.isRangeIndex(u.at) and !self.isPoison(owner) and !try sema.ownsViewed(self.ctx, self.ctx.arena.allocator(), owner, ty)) continue;
+        if (!u.own) return out.append(self.ctx.allocator, .{ .leaf = e, .by = u, .marks = marks });
+        if (own == null) own = u;
     }
-    for (e.items()) |c| if (matchedBy(self, c, decl)) |found| return found;
-    return null;
+    if (own) |u| try out.append(self.ctx.allocator, .{ .leaf = e, .by = u, .marks = marks });
 }
 
-fn reportMatched(self: *Checker, slice: Sexp, kept: Checker.Kept) Error!void {
-    if (hands(self, slice).kind != .place) return;
-    if (kept == .returned and try endsWithFunction(self, slice)) return;
+/// Reports leaf `n`, a header's name or a part of one that a value keeps
+/// with no `?` written: the `?` that keeps it goes before the leaf, or on
+/// the header.
+fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     const a = self.ctx.arena.allocator();
-    const shown = try plainText(self, slice);
-    const at = self.ctx.span(slice).start;
+    if (kept == .returned and try endsWithFunction(self, n.by.at)) return;
+    // A view of what the header made or took never outlives it: where one
+    // is kept past it, the ownership checker says so.
+    if (n.by.own and (!n.marks or switch (kept) {
+        .returned => true,
+        .binding => |target| declaredAt(self, target) < self.ctx.span(n.by.at).start,
+        .stored => false,
+    })) return;
+    const row = comptime fixits.byId("view.kept");
+    const at = self.ctx.span(if (n.marks) n.leaf else n.by.at).start;
+    const edits = [_]diag.Edit{.{ .start = at, .end = if (n.marks and n.leaf.isKind(.move)) at + 1 else at, .text = "?" }};
+    const of = if (n.leaf.isKind(.move) or n.leaf.isKind(.clone)) ir.get(n.leaf, .operand) else n.leaf;
+    const name = CallCheck.sourceText(self, sema.pathRoot(of));
+    const shown = CallCheck.sourceText(self, if (n.marks) of else n.leaf);
+    const what = if (std.mem.eql(u8, name, shown)) "it" else try a.print("`{s}`", .{shown});
     const where = switch (kept) {
-        .binding => |name| try a.print("while `{s}` lives", .{name}),
-        .returned => "in the value it returns",
+        .binding => |target| try a.print("in `{s}`", .{CallCheck.sourceText(self, target)}),
+        .returned => "in the value returned",
         .stored => |callee| try a.print("in what `{s}` stores", .{callee}),
     };
-    try self.ctx.errAtEdits(slice, comptime fixits.byId("view.kept"), &.{.{ .start = at, .end = at, .text = "?" }}, "this `match` keeps a view of `{s}` {s}; write `match ?{s}`", .{ shown, where, shown });
+    // A name whose header reads another header's name is a part of what
+    // that one reads.
+    const binds = if (self.ctx.symbolOf(sema.pathRoot(of))) |id| (if (self.header_names.get(id)) |h| CompatCheck.sameSite(h.subject, n.by.header.subject) or rig.isHiddenLeaf(sema.pathRoot(h.subject)) else false) else false;
+    const reads = try a.print("the `{s}` {s} reads `{s}` with no `?`", .{ @tagName(n.by.header.form), if (binds) "that binds it" else "it comes from", try plainText(self, n.by.at) });
+    const marked = try a.print("`?{s}`", .{shown});
+    const header = if (n.by.own) "" else try a.print("`{s}`", .{try headerMarked(self, n.by)});
+    const fix = if (n.by.own) marked else if (n.marks) try a.print("{s}, or {s}", .{ marked, header }) else header;
+    try self.ctx.errAtEdits(n.leaf, row, &edits, "`{s}` is for use: {s}; to keep {s} {s}, write {s}", .{ name, reads, what, where, fix });
+}
+
+/// The header of `u` as it is written, with its `?`: `match ?t`,
+/// `for x in ?xs`, `?t matches .name(n)`, `?o as v`.
+fn headerMarked(self: *Checker, u: Unmarked) Error![]const u8 {
+    const source = self.ctx.source;
+    const at = self.ctx.span(u.at).start;
+    var from = at;
+    var to = self.ctx.span(u.at).end;
+    switch (u.header.form) {
+        // Back to the keyword, over a `for`'s names. A loop's subject may
+        // be one a rewrite made, so its header ends where its line does,
+        // outside brackets.
+        .match, .@"for" => {
+            const word = @tagName(u.header.form);
+            while (from > 0) {
+                from -= 1;
+                if (std.mem.startsWith(u8, source[from..], word) and !rig.isIdentStart(source[from + word.len]) and (from == 0 or !rig.isIdentStart(source[from - 1]))) break;
+            }
+            to = if (u.header.form == .@"for") headerEnd(source, to) else self.ctx.span(u.header.subject).end;
+        },
+        .as, .matches => {
+            from = self.ctx.span(u.header.subject).start;
+            to = self.ctx.span(u.header.last).end;
+        },
+    }
+    return self.ctx.arena.allocator().print("{s}?{s}", .{ source[from..at], source[at..to] });
+}
+
+/// The end of a loop's header that goes on from `start`: before its
+/// `=>`, its comment, or the end of its line, outside brackets.
+fn headerEnd(source: []const u8, start: u32) u32 {
+    var i = start;
+    var depth: u32 = 0;
+    while (i < source.len) : (i += 1) switch (source[i]) {
+        '(', '[', '{' => depth += 1,
+        ')', ']', '}' => depth -|= 1,
+        '\n', '#' => if (depth == 0) break,
+        '=' => if (depth == 0 and std.mem.startsWith(u8, source[i..], "=>")) break,
+        else => {},
+    };
+    return @intCast(std.mem.trimEnd(u8, source[0..i], " \r").len);
 }
 
 /// The leaves of every operand in `e` whose payload a `??` or `catch`
@@ -2531,7 +2744,11 @@ fn dropChain(self: *Checker, call: Sexp) void {
     };
 }
 
-pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
+/// Reports leaf `e` of a kept value where it keeps a view no `?` is
+/// written for, and adds to `names` those a header's name holds, which
+/// `keptViews` reports once.
+fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept, names: *std.ArrayList(KeptName)) Error!void {
+    if (e == .src) return keptName(self, e, names);
     if (e != .list) return;
     // A chain whose result holds views of its source's items keeps
     // the source viewed, as a call keeps an argument it carries:
@@ -2552,7 +2769,7 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
             const mark = self.ctx.diagnostics.items.len;
             for ([_]Sexp{ root, source.others[0], source.others[1] }) |s| {
                 if (s.isKind(.call) and self.ctx.typeOf(s) == null) _ = try PatternCheck.synthExpr(self, s);
-                try keptLeaf(self, s, kept);
+                try keptLeaf(self, s, kept, names);
             }
             if (self.ctx.diagnostics.items.len > mark) dropChain(self, e);
             return;
@@ -2567,8 +2784,9 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
     switch (e.kind() orelse return) {
         // A part of a value a call made keeps what the call's
         // result carries.
-        .member, .index => try keptLeaf(self, ir.get(e, .object), kept),
-        .array => for (ir.Array.elems(e)) |el| try keptLeaf(self, el, kept),
+        .member, .index => if (sema.pathRoot(e) == .src) try keptName(self, e, names) else try keptLeaf(self, ir.get(e, .object), kept, names),
+        .move, .clone => try keptName(self, e, names),
+        .array => for (ir.Array.elems(e)) |el| try keptLeaf(self, el, kept, names),
         .call => {
             // Marked reported only where the report is kept: a quiet
             // check's is dropped, and the check that keeps it reports.
@@ -2580,13 +2798,13 @@ pub fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept) Error!void {
             if (callee.isKind(.member) and has_recv and params.?.resultCarriesSelf()) {
                 const recv = ir.Member.object(callee);
                 if (try implicitSelf(self, recv) or implicitArgument(self, recv)) return reportKept(self, e, recv, kept);
-                try keptLeaf(self, recv, kept);
+                try keptLeaf(self, recv, kept, names);
             }
             for (ir.Call.args(e), 0..) |a, i| {
                 if (params) |p| if (!p.resultCarries(i)) continue;
                 const arg = if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a;
                 if (implicitArgument(self, arg)) return reportKept(self, e, arg, kept);
-                try keptLeaf(self, arg, kept);
+                try keptLeaf(self, arg, kept, names);
             }
         },
         else => {},
@@ -2638,7 +2856,7 @@ pub fn reportKept(self: *Checker, call: Sexp, viewed: Sexp, kept: Checker.Kept) 
     const at = self.ctx.span(viewed).start;
     const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
     switch (kept) {
-        .binding => |name| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, name, fixed }),
+        .binding => |target| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, CallCheck.sourceText(self, target), fixed }),
         .returned => try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
         .stored => |callee| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
     }

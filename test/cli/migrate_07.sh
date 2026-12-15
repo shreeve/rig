@@ -111,6 +111,57 @@ out=$(fixes --apply broken 2>/dev/null)
 expect_rc $? 1 "a run that leaves an error"
 expect_has "$out" "ERROR broken/main.rig:2: " "the error"
 
+# ---- a name a header binds, kept: the `?` goes at each keep, in an
+# imported module first and then in what imports it.
+mkdir -p kept
+cat >kept/lib.rig <<'RIG'
+pub fun longest(text: ?String) -> String
+  body = +text
+  best: ?String = ""
+  for line in body.lines()
+    best = line if line.len > best.len
+  +best
+RIG
+cat >kept/main.rig <<'RIG'
+use lib
+
+enum Item
+  named(n: String)
+  other
+
+obj Out
+  item: Item
+
+fun name(o: ?Out) -> ?String
+  match o.item
+    .named(n) => return n
+    .other => return ""
+
+sub main()
+  text = String("a:b\nccc\nd")
+  seen: List[?String] = List()
+  for line in text.lines()
+    !seen.push(line)
+  for line in ?text.lines()
+    !seen.push(line)
+  if text.split_once(":") as key, rest
+    !seen.push(key)
+    !seen.push(rest[..1])
+  print(lib.longest(text), seen, name(Out(item: .named(n: String("x")))))
+RIG
+out=$(fixes --apply kept 2>err.txt)
+expect_rc $? 0 "names kept from a header: $(cat err.txt)"
+expect_eq "$(sed -n 5p kept/lib.rig)" "    best = ?line if line.len > best.len" "a name kept in a module"
+expect_eq "$(sed -n 12p kept/main.rig)" "    .named(n) => return ?n" "a payload returned"
+expect_eq "$(sed -n 19,25p kept/main.rig)" '    !seen.push(?line)
+  for line in ?text.lines()
+    !seen.push(line)
+  if text.split_once(":") as key, rest
+    !seen.push(?key)
+    !seen.push(?rest[..1])
+  print(lib.longest(text), seen, name(Out(item: .named(n: String("x")))))' "each keep of one, a marked header left"
+expect_eq "$("$RIG" run kept/main.rig 2>&1)" 'a:b ["a:b", "ccc", "d", "a:b", "ccc", "d", "a", "b"] x' "the migrated program"
+
 # ---- CRLF and UTF-8: byte offsets, and line ends kept.
 mkdir -p bytes
 printf 'use std.math\r\n\r\nsub main()\r\n  print("h\xc3\xa9llo \xe2\x9c\x93", math.PI)\r\n' >bytes/crlf.rig

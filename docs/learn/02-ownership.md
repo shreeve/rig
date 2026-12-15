@@ -181,11 +181,62 @@ Porto and Gaia
 The signature is the whole contract. The result is a `?String`, and
 both arguments could hold one, so `r` is a view of `city` and of
 `town`, and both stay read-only until the last use of `r`. After the
-first `print`, `town` may change. Write `?` to keep a view, and leave it
-out to use one: the sigils are written where `r` keeps the result, and in
-the last line it is used at once, so they go unwritten. A `for` uses what
-it walks, so `for line in city.lines()` needs none either, and `city` is
-read-only until the loop ends.
+first `print`, `town` may change. Write `?` to keep a view. Leave it out
+to use one. The sigils are written where `r` keeps the result, and in the
+last line it is used at once, so they go unwritten. `longest` itself writes
+none: an existing read view can be forwarded without another `?`. On plain
+data, `?` creates a view instead of copying the value.
+
+## Keeping what a loop finds
+
+A `for` uses what it walks, so `for line in text.lines()` needs no `?`, and
+`text` is read-only until the loop ends. Its name is for use as well:
+
+```rig
+sub main()
+  text = String("Faro\nLisbon\nPorto")
+  best: ?String = ""
+  for line in text.lines()
+    best = ?line if line.len > best.len
+  print(best)
+```
+
+```output
+Lisbon
+```
+
+`best` outlives the pass, so its view is kept, and the `?` says so. When a
+header reads an owned value with no `?`, the names it binds are for use: to
+keep one, or a part of one, write the `?` there (`best = ?line`) or on the
+header (`for line in ?text.lines()`). A `match`, a `matches`, and an `if` or
+`while` with `as` are headers too.
+
+Both spellings make the same program. Mark the keep for one kept view, where
+the reader sees what stays; mark the header when several are kept, or when
+the loop is there to collect them:
+
+```rig
+sub main()
+  text = String("Faro\nLisbon\nPorto")
+  long: List[?String] = List()
+  short: List[?String] = List()
+  for line in ?text.lines()
+    if line.len > 4
+      !long.push(line)
+    else
+      !short.push(line)
+  print(long, short)
+```
+
+```output
+["Lisbon", "Porto"] ["Faro"]
+```
+
+A header's `?` covers the views the header makes; a new view of an owned
+field takes its own. After `for p in ?people`, `p` is a view, kept bare, and
+its name is kept by `first = ?p.name`.
+
+## What a view cannot outlive
 
 A function may not return a view of something it owns, because that
 value drops when the function returns:

@@ -89,6 +89,15 @@ pub fn refOfType(self: *const Checker, ty: ?TypeId) Ref {
     };
 }
 
+/// Whether a value of type `ty` is a read view of what a place holds: a
+/// `?T`, or a `[]T`.
+pub fn readsView(self: *const Checker, ty: ?TypeId) bool {
+    return switch (typeData(self, ty orelse return false)) {
+        .read_view, .slice => true,
+        else => false,
+    };
+}
+
 /// Whether `ty` is a view (`sema.isViewType`).
 pub fn isView(self: *const Checker, ty: ?TypeId) bool {
     const ctx = self.sema;

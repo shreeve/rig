@@ -1485,7 +1485,7 @@ sub main()
   total = Map[String, Int]()
   for seen in ?states
     for e in seen
-      (!total).ensure_by(e.key, |s| +s, 0) += e.value
+      (!total).ensure_by(?e.key, |s| +s, 0) += e.value
   print(runs.len, total.len, total.get("user0"), total.get("user2"))
 ```
 

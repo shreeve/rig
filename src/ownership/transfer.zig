@@ -46,7 +46,6 @@ const unsigiled = state.unsigiled;
 const whole_path = state.whole_path;
 const ExitTo = exits.ExitTo;
 const staticParamHint = generic.staticParamHint;
-const loop_view_rule = notes.loop_view_rule;
 const module_level_rule = notes.module_level_rule;
 const part_copies_rule = notes.part_copies_rule;
 
@@ -1468,7 +1467,7 @@ pub fn walkDrop(self: *Checker, e: lowered.Expr) Error!void {
             notes.err(self, pos, "cannot drop captured `{s}`: the closure keeps what it captures for every call", .{name})
         else
             notes.err(self, pos, "cannot drop captured `{s}`; the closure keeps what it captures for every call", .{name}),
-        .loop_slot => notes.err(self, pos, "cannot drop loop view `{s}`; " ++ loop_view_rule, .{name}),
+        .loop_slot => notes.err(self, pos, "cannot drop `{s}`, " ++ notes.loop_elem, .{name}),
     };
     if (try rules.rejectConsumedView(self, id, pos, "drop")) return;
     if (try rules.rejectGlobal(self, id, pos, "drop")) return;
@@ -1597,6 +1596,12 @@ pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
     self.viewing = sema.decisionKeyOf(inner);
     if (rig.isRangeIndex(inner)) return walkElems(self, ie, lowered.operand(self, ie, 0), kind);
     if (kind == .read and origins.throughReadView(self, inner)) return origins.walkThroughView(self, ie);
+    // A field or an element that holds a read view is copied, as it is
+    // bare: the copy views what it views, never the place.
+    if (kind == .read and (inner.isKind(.member) or inner.isKind(.index))) if (types.exprType(self, inner)) |t| switch (types.typeData(self, t)) {
+        .read_view, .string_view, .slice => return walkE(self, ie),
+        else => {},
+    };
     const place = resolvePlace(self, inner) orelse {
         const start = self.vars.items.len;
         const v = try walkViewedPath(self, ie);
@@ -1700,8 +1705,17 @@ pub fn walkElems(self: *Checker, se: lowered.Expr, oe: lowered.Expr, kind: LoanK
     const id = place.root;
     const pos = notes.startOf(self, slice);
     const v = (try viewVar(self, id, place.path, kind, pos)) orelse return .{};
-    if (types.typeData(self, peeled) != .array or !inVarStorage(self, object)) return v;
-    return .{ .loans = try self.unionLoans(v.loans, try self.oneLoan(.{ .root = id, .path = place.path, .kind = kind, .pos = pos, .frame = true })) };
+    if (types.typeData(self, peeled) != .array) return v;
+    return inFrame(self, object, v, .{ .root = id, .path = place.path, .kind = kind, .pos = pos });
+}
+
+/// `v`, a slice of the array at place `object`, which `loan` views, with
+/// a frame loan on the var that stores the array (`walkElems`).
+fn inFrame(self: *Checker, object: Sexp, v: Value, loan: Loan) Error!Value {
+    if (!inVarStorage(self, object)) return v;
+    var frame = loan;
+    frame.frame = true;
+    return .{ .loans = try self.unionLoans(v.loans, try self.oneLoan(frame)) };
 }
 
 /// A slice walked as a plain value, or a whole-array view's operand.
@@ -1727,12 +1741,25 @@ pub fn inVarStorage(self: *const Checker, e: Sexp) bool {
 /// is (`viewTarget`).
 pub fn viewOn(self: *Checker, id: VarId, loan: Loan) Error!Value {
     const held = self.flows.items[id].loans;
-    const v: Value = switch (viewTarget(self, self.vars.items[id])) {
+    if (loan.kind == .read) if (self.vars.items[id].in_slot) |slot| return .{ .loans = try self.unionLoans(slot, held) };
+    const whole_read = loan.kind == .read and loan.path == whole_path;
+    const target: ViewTarget = if (whole_read and holdsTextOrSlice(self, id)) .read_view else viewTarget(self, self.vars.items[id]);
+    const v: Value = switch (target) {
         .write_view => .{ .loans = try self.unionLoans(try self.oneLoan(throughBinding(self, id, loan)), held) },
         .read_view => .{ .loans = held },
         .owner => .{ .loans = try self.oneLoan(loan) },
     };
     return if (origins.isSelfVar(self, id)) origins.tagSelf(self, v, id, loan.path) else v;
+}
+
+/// Whether var `id` holds a `?String` or a `[]T`. A view of it whole,
+/// `?v`, is a copy of it, as `v` is, whatever the binding's access: it
+/// reaches the bytes or elements, never the name.
+fn holdsTextOrSlice(self: *const Checker, id: VarId) bool {
+    return switch (types.typeData(self, self.vars.items[id].ty orelse return false)) {
+        .string_view, .slice => true,
+        else => false,
+    };
 }
 
 /// `loan`, on var `id`, marked a loan on the binding only
@@ -3496,7 +3523,9 @@ pub fn walkReturnValueE(self: *Checker, e: lowered.Expr, part: ?TypeId) Error!Va
                 value = try walkName(self, expr, false);
             } else if (!v.capture_resource and leavesAsWriteView(self, v, expr, part orelse self.func.ret_ty)) {
                 value = try moveWriteView(self, id, expr.src.pos);
-            } else if (!v.loop_view and !v.capture_resource) {
+            } else if (v.loop_view) {
+                if (try rules.checkLive(self, id, expr.src.pos)) value = live.varValue(self, id);
+            } else if (!v.capture_resource) {
                 if (returnMoves(self, v)) {
                     value = try moveVar(self, id, expr.src.pos, .move);
                 } else if (try rules.checkLive(self, id, expr.src.pos)) {
@@ -3744,6 +3773,10 @@ pub const Scrutinee = struct {
     /// The place a match that reads it names, as written: `<` on it
     /// would give the bindings their fields (`Var.read_subject`).
     read_place: []const u8 = "",
+    /// The loans of the rest a pattern binds (`[_, ..rest]`) of an array
+    /// in a place: a slice of it, as `?a[1..]` is, though the array is
+    /// plain data the match copies.
+    rest: []const Loan = &.{},
 };
 
 /// Whether a `match` reads the value its subject `e` gives where
@@ -3930,7 +3963,13 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
             info.via = .shared;
         };
         if (!p.whole) info.path = try notes.placeText(self, node);
-        if (lowering.matchMode(self.sema, match) != .consume and !scrut.isKind(.write)) info.read_place = notes.spanText(self, node);
+        if (lowering.matchMode(self.sema, match) != .consume and !scrut.isKind(.write)) {
+            info.read_place = notes.spanText(self, node);
+            if (sema.matchesSlices(match)) if (types.exprType(self, node)) |t| if (types.typeData(self, types.pointee(self, t) orelse t) == .array) {
+                const on: Loan = .{ .root = p.root, .path = p.path, .kind = .read, .pos = notes.startOf(self, node) };
+                info.rest = (try inFrame(self, node, try viewOn(self, p.root, on), on)).loans;
+            };
+        }
     } else if (lowering.matchMode(self.sema, match) != .consume and readsInPlace(self, scrut)) {
         // A value no var holds, which the match reads where it is:
         // its bindings view it, as they view a place.
@@ -3944,7 +3983,7 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
     const vars_mark: VarId = @intCast(self.vars.items.len);
     const in_place = !viewed and hasGuard(match) and lowering.rereadsSubject(self.sema, match);
     var read: []const Loan = &.{};
-    const value = if (header == .viewed) try walkView(self, scrut_e, .read) else if (in_place) try walkReadInPlace(self, scrut_e, &read) else try walkE(self, scrut_e);
+    const value = if (header == .viewed or (header == .held and !written)) try walkView(self, scrut_e, .read) else if (in_place) try walkReadInPlace(self, scrut_e, &read) else try walkE(self, scrut_e);
     read = try self.unionLoans(value.loans, read);
     const header_temps = try lowered.endsAt(self, scrut_e, vars_mark, .header);
     // A view the subject yields, which the construct reads where it
@@ -4023,7 +4062,8 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
             // payload's do: an element (or a copy of one) and the rest.
             if (pattern.isKind(.slice_pattern)) for (ir.SlicePattern.elems(pattern)) |e| {
                 const b = rig.sliceBinding(e);
-                if (b == .src and !std.mem.eql(u8, types.text(self, b), "_") and self.sema.symbolOf(b) != null) _ = try bindPayload(self, b, info, scrut_value);
+                if (b != .src or std.mem.eql(u8, types.text(self, b), "_") or self.sema.symbolOf(b) == null) continue;
+                _ = try bindPayload(self, b, info, if (e.isKind(.rest_pattern)) .{ .loans = try self.unionLoans(scrut_value.loans, info.rest) } else scrut_value);
             };
             // Alternatives that bind bind one symbol per name, at the
             // first alternative that binds it; every alternative binds
@@ -4083,8 +4123,12 @@ pub fn bindPayload(self: *Checker, node: Sexp, info: Scrutinee, scrut_value: Val
             // view, which must not be reached twice), and a viewed
             // root passes on a view of what it holds.
             const on: Loan = .{ .root = r, .path = info.place, .kind = if (types.carriesWriteView(self, ty)) .write else .read, .pos = pos };
-            loans = try self.oneLoan(if (info.via == .viewed) throughBinding(self, r, on) else on);
-            if (info.via == .viewed) loans = try self.unionLoans(loans, self.flows.items[r].loans);
+            // A payload reached through the read view a name holds is
+            // what that view views, not the name, as `?item.field` is
+            // (Core sentence 7).
+            const through = on.kind == .read and types.readsView(self, self.vars.items[r].ty);
+            loans = if (through) &.{} else try self.oneLoan(if (info.via == .viewed) throughBinding(self, r, on) else on);
+            if (through or info.via == .viewed) loans = try self.unionLoans(loans, self.flows.items[r].loans);
         } else {
             loans = scrut_value.loans;
         }
@@ -4134,15 +4178,17 @@ pub const LoopSpec = struct {
     /// held, which its elements carry.
     moved: []const Loan = &.{},
     /// A source made in the header and walked in place (a call's
-    /// view): the loans its value carries, which the loop holds for
-    /// its whole run, as it holds a place's loan, while the header's
-    /// own loans end with it (Core §3).
+    /// view), or a view held in a place: the loans its value carries,
+    /// which the loop holds for its whole run, as it holds a place's
+    /// loan, while the header's own loans end with it (Core §3).
     held: []const Loan = &.{},
     source_loan: LoanKind = .read,
     source_pos: u32 = 0,
     resource_list: bool = false,
     /// The loop walks a collection it does not consume.
     elem_view: bool = false,
+    /// It binds each element where it stands (`lir.Step.each.in_place`).
+    in_place: bool = false,
 };
 
 /// `if f() as a, b`: each name is a new binding that takes its result,
@@ -4217,6 +4263,7 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
         .body = ir.For.body(node),
         .elem1 = ir.For.@"var"(node),
         .elem2 = ir.For.index(node),
+        .in_place = each.in_place,
     };
     // A bare place is walked as `for x in ?p`, an array made here as
     // `for x in <e`, and a part of a made value in a hidden var the
@@ -4269,12 +4316,15 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
         // A source already reported (used while a write loan is live) is
         // not reported again as a conflicting view.
         // A read view held in a binding or a part of a value (`all`,
-        // `s.names`, a `?List[T]`) is read as any view is, and its
+        // `s.names`, a `?List[T]` or a `[]T`) is read as any view is, and its
         // elements view what it views, not the place holding it: the
-        // loop walks the view it read, as `?all[0]` does.
-        const held_view = if (resolvePlace(self, source) != null) mode != .write and types.refOfType(self, types.exprType(self, source)) == .read else false;
+        // loop walks the view it read, as `?all[0]` does, and holds what
+        // that views until it ends.
+        const held_view = if (resolvePlace(self, source) != null) mode != .write and types.readsView(self, types.exprType(self, source)) else false;
         if (held_view) {
             spec.moved = value.loans;
+            spec.held = value.loans;
+            spec.source_pos = notes.startOf(self, source);
             // Its elements are slot views, as `for x in ?p`'s are.
             spec.resource_list = sema.forViewsSlot(self.sema, node);
         }
@@ -4458,6 +4508,7 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
             .loop_view = spec.resource_list,
             .elem_view = spec.elem_view,
             .elem_of = if (elem_loans.len > 0) spec.source_root else null,
+            .in_slot = if (spec.in_place) try self.unionLoans(elem_loans, spec.moved) else null,
         }, .{ .loans = if (types.mayCarryLoan(self, ty)) try self.unionLoans(elem_loans, spec.moved) else generic.taintedNone(self, ty, .{ .loans = try self.unionLoans(elem_loans, spec.moved) }) });
     }
     if (spec.elem2 == .src) {

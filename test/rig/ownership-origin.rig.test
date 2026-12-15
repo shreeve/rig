@@ -1095,7 +1095,7 @@ test "origin from self of a Map's get", '''
       while i > 0
         i -= 1
         if @layers[i].get(k) as v
-          return v
+          return ?v
       none
 
   obj Multi[K: Hash, V]

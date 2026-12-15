@@ -3270,3 +3270,280 @@ test "write self inside a read argument", '''
   sh = Shelf(bags: List())
   !sh.bags.push(Bag(xs: List([1, 2])))
   !sh.go(0)
+
+test "a view through a write view outlives the name it was made through", whole: true, '''
+  abc
+  de
+  hi
+'''
+  obj P
+    name: String
+    n: Int
+
+  enum E
+    one(p: P)
+    nil
+
+  sub main()
+    o: P? = P(name: String("abc"), n: 1)
+    r: ?String = "x"
+    if !o as w
+      w.n += 1
+      r = ?w.name
+    print(r)
+    ps = [P(name: String("de"), n: 1), P(name: String("fg"), n: 2)]
+    for w in !ps
+      w.n += 1
+      r = ?w.name if w.n == 2
+    print(r)
+    e = E.one(p: P(name: String("hi"), n: 1))
+    match !e
+      .one(w) => r = ?w.name
+      .nil => pass
+    print(r)
+    e = E.nil
+
+fail "a view through a write view holds what the write view reaches", "10:5: cannot assign to `w.name` while a read view of it is still in use", "12:7: cannot change `o` while a read view of it is still in use", "14:3: cannot reassign `o` while a read view of it is still in use", errors: 3, whole: true
+  obj P
+    name: String
+    n: Int
+
+  sub main()
+    o: P? = P(name: String("abc"), n: 1)
+    r: ?String = "x"
+    if !o as w
+      r = ?w.name
+      w.name = String("new")
+      print(r)
+    if !o as w
+      r = ?w.name
+    o = none
+    print(r)
+
+fail "a read view of a held write view keeps what it views", "26:4: cannot use `xs` while a write view of it is still in use", "33:3: cannot reassign `a` while a write view of it is still in use", "41:3: cannot reassign `p` while a write view of `p.xs` is still in use", "49:4: cannot use `xs` while a write view of it is still in use", "56:4: cannot use `xs` while a write view of it is still in use", "63:4: cannot use `xs` while a write view of it is still in use", "70:4: cannot use `xs` while a write view of it is still in use", "78:4: cannot use `xs` while a write view of it is still in use", "85:3: cannot reassign `s` while a write view of it is still in use", "92:3: cannot reassign `p` while a write view of it is still in use", "99:3: cannot reassign `p` while a write view of it is still in use", "106:3: cannot reassign `a` while a write view of it is still in use", errors: 12
+  # `?r` of a write view `r` reads what `r` views, of every kind, so the
+  # owner stays as it is while the read view is used.
+  api Named
+    fun name(?@) -> ?String from @
+
+  obj P: Named
+    text: String
+    xs: List[String]
+
+    pub fun name(?@) -> ?String
+      ?@text
+
+  fun mk() -> List[String]
+    x = List[String]()
+    !x.push(String("one"))
+    !x.push(String("two"))
+    <x
+
+  fun mkp() -> P
+    P(text: String("p"), xs: mk())
+
+  sub list_slice()
+    xs = mk()
+    r = !xs[0..]
+    k = ?r
+    !xs.clear()
+    print(k[0])
+
+  sub array_slice()
+    a = [String("a"), String("b")]
+    r = !a[..]
+    k = ?r
+    a = [String("c"), String("d")]
+    print(k[0])
+
+  sub field_slice()
+    p = mkp()
+    r = !p.xs[..]
+    w = ?r
+    k = ?w
+    p = mkp()
+    print(k[0])
+
+  sub element_slice()
+    xs = List[List[String]]()
+    !xs.push(mk())
+    r = !xs[0][..]
+    k = ?r
+    !xs.clear()
+    print(k[0])
+
+  sub in_an_array()
+    xs = mk()
+    r = !xs[..]
+    k = [?r]
+    !xs.clear()
+    print(k[0][0])
+
+  sub in_a_closure()
+    xs = mk()
+    r = !xs[..]
+    f = |?r| print(r[0])
+    !xs.clear()
+    f()
+
+  sub optional_slice()
+    xs = mk()
+    r: (![]String)? = !xs[..]
+    k = ?r
+    !xs.clear()
+    if k as z
+      print(z[0])
+
+  sub list()
+    xs = mk()
+    r = !xs
+    k = ?r
+    !xs.clear()
+    print(k[0])
+
+  sub text()
+    s = String("a")
+    r = !s
+    k = ?r
+    s = String("b")
+    print(k)
+
+  sub object()
+    p = mkp()
+    r = !p
+    k = ?r
+    p = mkp()
+    print(k.text)
+
+  sub api_view()
+    p = mkp()
+    r: !{Named} = !p
+    k = ?r
+    p = mkp()
+    print(k.name())
+
+  sub array()
+    a = [[String("a")]]
+    r = !a[0]
+    k = ?r
+    a = [[String("b")]]
+    print(k[0])
+
+  sub main()
+    pass
+
+fail "a read view of a name a `!` header binds keeps the header's owner", "22:8: cannot use `xs` while a write view of it is still in use", "32:4: cannot use `xs` while a write view of it is still in use", "41:8: cannot use `xs` while a write view of it is still in use", "50:7: cannot reassign `a` while a write view of it is still in use", "58:7: cannot reassign `p` while a write view of `p.xs` is still in use", "67:7: cannot reassign `e` while a write view of it is still in use", "77:9: cannot reassign `e` while a write view of it is still in use", "86:5: cannot reassign `o` while a write view of it is still in use", "94:6: cannot use `xs` while a write view of it is still in use", "101:6: cannot use `xs` while a write view of it is still in use", "110:6: cannot use `xs` while a write view of it is still in use", errors: 11
+  # So does one of a name a `!` header binds: a rest, an element, a
+  # payload, an unwrapped value, a loop element.
+  obj P
+    name: String
+    xs: List[String]
+
+  enum E
+    e(xs: List[String])
+    n
+
+  fun mk() -> List[String]
+    x = List[String]()
+    !x.push(String("one"))
+    !x.push(String("two"))
+    <x
+
+  sub rest()
+    xs = mk()
+    match !xs
+      [_, ..r] =>
+        k = ?r
+        !xs.clear()
+        print(k.len)
+      _ => pass
+
+  sub rest_kept_past()
+    xs = mk()
+    k: ([]String)? = none
+    match !xs
+      [_, ..r] => k = ?r
+      _ => pass
+    !xs.clear()
+    if k as z
+      print(z.len)
+
+  sub element()
+    xs = mk()
+    match !xs
+      [a, ..] =>
+        k = ?a
+        !xs.clear()
+        print(k)
+      _ => pass
+
+  sub array_rest()
+    a = [String("a"), String("b")]
+    match !a
+      [..r, _] =>
+        k = ?r
+        a = [String("c"), String("d")]
+        print(k[0])
+
+  sub field_rest()
+    p = P(name: String("p"), xs: mk())
+    match !p.xs
+      [_, ..r] =>
+        k = ?r
+        p = P(name: String("q"), xs: mk())
+        print(k.len)
+      _ => pass
+
+  sub payload()
+    e = E.e(xs: mk())
+    match !e
+      .e(xs) =>
+        k = ?xs
+        e = E.n
+        print(k[0])
+      .n => pass
+
+  sub nested_rest()
+    e = E.e(xs: mk())
+    match !e
+      .e(xs) => match !xs
+        [_, ..r] =>
+          k = ?r
+          e = E.n
+          print(k.len)
+        _ => pass
+      .n => pass
+
+  sub unwrapped()
+    o: List[String]? = mk()
+    if !o as w
+      k = ?w[..]
+      o = none
+      print(k[0])
+
+  sub unwrapped_slice()
+    xs = mk()
+    o: (![]String)? = !xs[..]
+    if o as w
+      k = ?w
+      !xs.clear()
+      print(k[0])
+
+  sub loop_element()
+    xs = mk()
+    for x in !xs
+      k = ?x
+      !xs.clear()
+      print(k)
+
+  sub loop_part()
+    xs = List[List[String]]()
+    !xs.push(mk())
+    for x in !xs
+      r = !x[..]
+      k = ?r
+      !xs.clear()
+      print(k[0])
+
+  sub main()
+    pass

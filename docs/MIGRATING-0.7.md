@@ -477,6 +477,53 @@ element, as `T?`), `!xs.unshift(x)`, and `!xs.retain(f)`; a String's
 `s.trim_suffix(x)`, which give the text unchanged where `text.strip_prefix`
 and `text.strip_suffix` give `none`.
 
+## A name a header binds is kept by a `?`
+
+When a header reads an owned value with no `?`, the names it binds are for
+use: to keep one, or a part of one, write the `?` there (`best = ?line`) or
+on the header (`for line in ?text.lines()`). The header is a `for`, a
+`match`, a `matches`, or an `if` or `while ... as`. Through 0.7.1 these kept a
+view with no mark, and each is now an error with an exact fix:
+
+```rig reject
+sub main()
+  text = String("a:b\nccc")
+  best: ?String = ""
+  seen: List[?String] = List()
+  for line in text.lines()
+    best = line
+    !seen.push(line)
+  if text.split_once(":") as key, _
+    best = key
+  print(best, seen)
+```
+
+```error
+`line` is for use: the `for` that binds it reads `text` with no `?`; to keep it in `best`, write `?line`, or `for line in ?text.lines()`
+```
+
+```rig
+sub main()
+  text = String("a:b\nccc")
+  best: ?String = ""
+  seen: List[?String] = List()
+  for line in ?text.lines()
+    best = line
+    !seen.push(line)
+  if text.split_once(":") as key, _
+    best = ?key
+  print(best, seen)
+```
+
+```output
+a ["a:b", "ccc"]
+```
+
+The fix loop writes the `?` at each keep. Where a loop keeps several, one
+`?` on its header reads better; both make the same program. The header's `?`
+compiles in 0.7.1 too, so a program that must build with both is marked
+there. ([SPEC, Names a header binds](../SPEC.md#names-a-header-binds))
+
 ## `os.exit` never returns
 
 From 0.7.2, `os.exit` is declared `-> Never`

@@ -15152,6 +15152,7 @@ fn viewAtom(ctx: *const SemContext, ty: TypeId) u64 {
             if (sym.decl_pos == builtin_decl_pos) break :blk .{ .module = 0, .sym = pn.sym.sym };
             break :blk .{ .module = pn.sym.module_id, .sym = pn.sym.sym };
         },
+        .type_var => |r| .{ .module = r.module_id, .sym = r.sym },
         else => null,
     };
     if (decl) |d| return 1 << 63 | @as(u64, d.module) << 32 | d.sym;
@@ -15224,6 +15225,18 @@ pub fn viewTargets(ctx: *const SemContext, a: std.mem.Allocator, view: TypeId) s
     return w.out;
 }
 
+/// Whether memory a view of type `view` points into is `holder`'s own,
+/// each type parameter of the body read as a type of its own: a `?T`
+/// views a `T` that a `List[T]` owns, and none of a `List[?T]`. A
+/// question of how a view is spelled only (`check/views.zig`), since a
+/// parameter may stand for any type (`viewReach`).
+pub fn ownsViewed(ctx: *const SemContext, a: std.mem.Allocator, holder: TypeId, view: TypeId) std.mem.Allocator.Error!bool {
+    var w: TargetWalk = .{ .a = a, .by_name = true };
+    try w.walk(.{ .ctx = ctx, .ty = view });
+    var r: ReachWalk = .{ .a = a, .targets = w.out, .from = .all, .by_name = true };
+    return try r.run(ctx, holder) == .owned;
+}
+
 /// Each walk visits a type and those it holds in the order a recursive
 /// walk would, but with a stack of its own (`todo`): a chain of types,
 /// each holding the next, is as long as the program makes it.
@@ -15234,6 +15247,8 @@ const TargetWalk = struct {
     /// Only the views of written memory: storage a write view leads to.
     written_only: bool = false,
     written: bool = false,
+    /// A type parameter is a type of its own (`ownsViewed`).
+    by_name: bool = false,
     /// The types still to visit, the next on top, each with whether a
     /// write view leads to it.
     todo: std.ArrayList(Pending) = .empty,
@@ -15273,7 +15288,10 @@ const TargetWalk = struct {
         switch (ctx.types.get(node.ty)) {
             .type_var => if (node.args) |args| {
                 for (args.tys) |t| switch (args.ctx.types.get(t)) {
-                    .type_var, .invalid, .unknown => self.out.any = true,
+                    .type_var => if (self.by_name) try self.target(.{ .ctx = args.ctx, .ty = t, .elem = node.elem }) else {
+                        self.out.any = true;
+                    },
+                    .invalid, .unknown => self.out.any = true,
                     else => {
                         try self.target(.{ .ctx = args.ctx, .ty = t, .elem = node.elem });
                         // A read view of a `T` that is `String` is a
@@ -15281,6 +15299,8 @@ const TargetWalk = struct {
                         if (!node.elem and t == args.ctx.types.string_id) self.out.bytes = true;
                     },
                 };
+            } else if (self.by_name) {
+                try self.out.add(self.a, viewAtom(ctx, node.ty) | if (node.elem) elem_view else 0);
             } else {
                 self.out.any = true;
             },
@@ -15293,6 +15313,17 @@ const TargetWalk = struct {
                 // (`readsAsStringView`).
                 if (node.elem and node.ty == ctx.types.string_view_id) try self.out.add(self.a, viewAtom(ctx, ctx.types.static_id) | elem_view);
             },
+        }
+    }
+
+    /// What a `?T` of a `T` that is `ty` views through the copy it holds
+    /// (`copiedByReadView`): a `?[]Int` is the slice, and views its
+    /// elements.
+    fn copied(self: *TargetWalk, node: ViewNode) std.mem.Allocator.Error!void {
+        switch (node.ctx.types.get(node.ty)) {
+            .slice, .function, .callable => try self.visit(node),
+            .optional => |inner| try self.copied(.{ .ctx = node.ctx, .ty = inner, .args = node.args }),
+            else => {},
         }
     }
 
@@ -15310,7 +15341,11 @@ const TargetWalk = struct {
                 .slice => |sl| .{ .ctx = ctx, .ty = sl.elem, .args = node.args, .elem = true },
                 else => .{ .ctx = ctx, .ty = inner, .args = node.args },
             }),
-            .read_view => |inner| try self.target(.{ .ctx = ctx, .ty = inner, .args = node.args }),
+            .read_view => |inner| {
+                try self.target(.{ .ctx = ctx, .ty = inner, .args = node.args });
+                try self.copied(.{ .ctx = ctx, .ty = inner, .args = node.args });
+                if (ctx.types.get(inner) == .type_var) if (node.args) |args| for (args.tys) |arg| try self.copied(.{ .ctx = args.ctx, .ty = arg });
+            },
             .slice => |sl| try self.target(.{ .ctx = ctx, .ty = sl.elem, .args = node.args, .elem = true }),
             .string_view => self.out.bytes = true,
             else => self.out.any = true,
@@ -15392,20 +15427,16 @@ pub fn viewReach(ctx: *const SemContext, a: std.mem.Allocator, holder: TypeId, v
 /// How a value of type `holder` leads to memory `targets` names,
 /// counting the memory `from` says.
 pub fn reachTargets(ctx: *const SemContext, a: std.mem.Allocator, holder: TypeId, targets: ViewTargets, from: ReachFrom) std.mem.Allocator.Error!ViewReach {
-    if (targets.isEmpty()) return .none;
     var w: ReachWalk = .{ .a = a, .targets = targets, .from = from };
-    try w.push(.{ .ctx = ctx, .ty = holder }, .{});
-    while (w.queue.pop()) |item| {
-        try w.step(item);
-        if (w.found == .owned) return .owned;
-    }
-    return w.found;
+    return w.run(ctx, holder);
 }
 
 const ReachWalk = struct {
     a: std.mem.Allocator,
     targets: ViewTargets,
     from: ReachFrom,
+    /// A type parameter is a type of its own (`ownsViewed`).
+    by_name: bool = false,
     found: ViewReach = .none,
     queue: std.ArrayList(Item) = .empty,
     seen: FastMap(SeenKey, void) = .empty,
@@ -15416,6 +15447,17 @@ const ReachWalk = struct {
     const Path = struct { read: bool = false, viewed: bool = false };
     const Item = struct { node: ViewNode, path: Path };
     const SeenKey = struct { ctx: usize, ty: TypeId, path: Path, generic: bool, elem: bool };
+
+    /// How a value of type `holder` leads to the targets.
+    fn run(self: *ReachWalk, ctx: *const SemContext, holder: TypeId) std.mem.Allocator.Error!ViewReach {
+        if (self.targets.isEmpty()) return .none;
+        try self.push(.{ .ctx = ctx, .ty = holder }, .{});
+        while (self.queue.pop()) |item| {
+            try self.step(item);
+            if (self.found == .owned) return .owned;
+        }
+        return self.found;
+    }
 
     /// Memory of a target type is reached by `path`; `viewed` when it
     /// may be a view's.
@@ -15454,8 +15496,8 @@ const ReachWalk = struct {
             // A type parameter stands for anything; in a generic type's
             // field, for the instance's arguments, which are walked apart.
             .type_var => {
-                if (node.args == null) self.reached(path, true);
-                return;
+                if (node.args != null) return;
+                if (!self.by_name) return self.reached(path, true);
             },
             else => {},
         }

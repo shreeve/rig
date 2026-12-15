@@ -245,7 +245,7 @@ test "a clone ends a view before the call writes what it views", "2 60"
       while @entries.len > 2 or @bytes > 100
         oldest: Item[?String, ?Entry]? = none
         touched = 0
-        for e in @entries
+        for e in ?@entries
           if e.value.ready and (oldest == none or e.value.touched < touched)
             oldest = e
             touched = e.value.touched

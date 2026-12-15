@@ -391,11 +391,9 @@ test "r3-or-formal-strip", "bc ax"
   !p.append("x")
   print(r ?? "", p)
 
-fail "r3-or-generic-loopcopy", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
-  # A generic loop over a `?List[T]` binds a copy of each element, which
-  # the iteration holds (SPEC "Generic bodies"): `?x` views that copy, so
-  # a view of it may not outlive the iteration (Core s6); one used within
-  # the iteration is fine.
+test "r3-or-generic-loopcopy", "1"
+  # `?x`, of an element of type `T` a generic loop binds, views the
+  # element where the List holds it, so the view outlives the iteration.
 
   fun lastref[T](v: ?List[T]) -> ?T
     r = ?v[0]
@@ -1621,7 +1619,7 @@ fail "r3-origins-pair", "cannot change `y` while a read view of it is still in u
   !y.push(1)
   print(p.a.len)
 
-fail "r3-review1-p33b vec store opt", "bare use of loop view `k` in binding would carry the viewed handle past the loop; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+test "r3-review1-p33b vec store opt", "4"
   obj P
     n: Int
 

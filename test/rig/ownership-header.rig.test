@@ -1929,3 +1929,514 @@ fail "a loop's made List of views outlives the header temporary they view", "15:
       print(i, w)
     for w in <words(?mk())
       print(w)
+
+fail "a name over a value its header makes is not kept past it", "18:9: cannot return a view of `mk()`, which belongs to this function", "23:9: a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first", errors: 2, whole: true
+  enum Item
+    named(n: String)
+    other
+
+  obj H
+    v: ?String
+
+  fun tail(x: ?String) -> ?String
+    x[1..]
+
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  fun out() -> ?String
+    match mk().name
+      v => return v
+
+  sub main()
+    k: ?String = "none"
+    match mk().name
+      v => k = v
+    print(k, out())
+
+fail "a view of a part of a made value is not kept past its header, where the header cannot read it", "18:9: the pattern's bindings would outlive the temporary `mkp()`, which the `match` subject drops; bind it to a name first", "24:9: the pattern's bindings would outlive the temporary `mkp()`, which the `match` subject drops; bind it to a name first", "30:7: a call that gives several results stands only where each result is bound: `a, b = mkp().name.split_once(\":\")`", "36:7: a call that gives several results stands only where each result is bound: `a, b = mkp().name.split_once(\":\")`", "42:13: `for v in ?mkp().name.lines()` would only read an iterator made here, which `next` cannot advance; write `for v in mkp().name.lines()`, which holds it for the loop", "48:13: `for v in ?mkp().name.lines()` would only read an iterator made here, which `next` cannot advance; write `for v in mkp().name.lines()`, which holds it for the loop", "54:12: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkp()` to a name first", "60:12: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkp()` to a name first", "66:13: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkp()` to a name first", "72:13: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkp()` to a name first", "78:12: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first", "84:12: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first", "90:13: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first", "96:13: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first", "102:13: the `?` before this chain reaches no place and does nothing: remove it; the chain walks `mkp().tags` as a `for` over it would", "108:13: the `?` before this chain reaches no place and does nothing: remove it; the chain walks `mkp().tags` as a `for` over it would", errors: 16, whole: true
+  enum Item
+    named(n: String)
+    other
+
+  obj P
+    name: String
+    item: Item
+    tags: List[String]
+
+  fun mkp() -> P
+    tags = List[String]()
+    !tags.push(String("one"))
+    !tags.push(String("two"))
+    P(name: String("a:b"), item: Item.named(n: String("n")), tags: <tags)
+
+  sub f17()
+    keep: ?String = ""
+    match mkp().name[1..]
+      v => keep = v
+    print(keep)
+
+  sub f18()
+    keep: ?String = ""
+    match mkp().name[1..]
+      v => keep = ?v
+    print(keep)
+
+  sub f27()
+    keep: ?String = ""
+    if ?mkp().name.split_once(":") as v, _
+      keep = v
+    print(keep)
+
+  sub f28()
+    keep: ?String = ""
+    if ?mkp().name.split_once(":") as v, _
+      keep = ?v
+    print(keep)
+
+  sub f31()
+    keep: ?String = ""
+    for v in ?mkp().name.lines()
+      keep = v
+    print(keep)
+
+  sub f32()
+    keep: ?String = ""
+    for v in ?mkp().name.lines()
+      keep = ?v
+    print(keep)
+
+  sub f33()
+    keep: ?String = ""
+    for v in mkp().tags
+      keep = v
+    print(keep)
+
+  sub f34()
+    keep: ?String = ""
+    for v in mkp().tags
+      keep = ?v
+    print(keep)
+
+  sub f35()
+    keep: ?String = ""
+    for v in ?mkp().tags
+      keep = v
+    print(keep)
+
+  sub f36()
+    keep: ?String = ""
+    for v in ?mkp().tags
+      keep = ?v
+    print(keep)
+
+  sub f37()
+    keep: ?String = ""
+    for v in mkp().tags[1..]
+      keep = v
+    print(keep)
+
+  sub f38()
+    keep: ?String = ""
+    for v in mkp().tags[1..]
+      keep = ?v
+    print(keep)
+
+  sub f39()
+    keep: ?String = ""
+    for v in ?mkp().tags[1..]
+      keep = v
+    print(keep)
+
+  sub f40()
+    keep: ?String = ""
+    for v in ?mkp().tags[1..]
+      keep = ?v
+    print(keep)
+
+  sub f43()
+    keep: ?String = ""
+    for v in ?mkp().tags.filter(|x| x.len > 1)
+      keep = v
+    print(keep)
+
+  sub f44()
+    keep: ?String = ""
+    for v in ?mkp().tags.filter(|x| x.len > 1)
+      keep = ?v
+    print(keep)
+
+  sub main()
+    pass
+
+fail "a view of a part of a made value is not kept past its header, marked on the header", "18:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "24:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "30:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "37:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "44:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "51:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "58:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "64:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "70:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "76:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "82:7: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "88:7: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", errors: 12, whole: true
+  enum Item
+    named(n: String)
+    other
+
+  obj P
+    name: String
+    item: Item
+    tags: List[String]
+
+  fun mkp() -> P
+    tags = List[String]()
+    !tags.push(String("one"))
+    !tags.push(String("two"))
+    P(name: String("a:b"), item: Item.named(n: String("n")), tags: <tags)
+
+  sub f3()
+    keep: ?String = ""
+    match ?mkp().name
+      v => keep = v
+    print(keep)
+
+  sub f4()
+    keep: ?String = ""
+    match ?mkp().name
+      v => keep = ?v
+    print(keep)
+
+  sub f7()
+    keep: ?String = ""
+    match ?mkp().item
+      .named(v) => keep = v
+      .other => pass
+    print(keep)
+
+  sub f8()
+    keep: ?String = ""
+    match ?mkp().item
+      .named(v) => keep = ?v
+      .other => pass
+    print(keep)
+
+  sub f11()
+    keep: ?String = ""
+    match ?mkp().tags
+      [v, ..] => keep = v
+      _ => pass
+    print(keep)
+
+  sub f12()
+    keep: ?String = ""
+    match ?mkp().tags
+      [v, ..] => keep = ?v
+      _ => pass
+    print(keep)
+
+  sub f15()
+    keep: ?String = ""
+    match ?mkp().tags[1]
+      v => keep = v
+    print(keep)
+
+  sub f16()
+    keep: ?String = ""
+    match ?mkp().tags[1]
+      v => keep = ?v
+    print(keep)
+
+  sub f19()
+    keep: ?String = ""
+    match ?mkp().name[1..]
+      v => keep = v
+    print(keep)
+
+  sub f20()
+    keep: ?String = ""
+    match ?mkp().name[1..]
+      v => keep = ?v
+    print(keep)
+
+  sub f23()
+    keep: ?String = ""
+    if ?mkp().item matches .named(v)
+      keep = v
+    print(keep)
+
+  sub f24()
+    keep: ?String = ""
+    if ?mkp().item matches .named(v)
+      keep = ?v
+    print(keep)
+
+  sub main()
+    pass
+
+fail "a view of a part of a made value is not kept past its header, marked at the keep or nowhere", "18:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "24:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "31:12: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "38:12: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "44:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "51:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "58:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "64:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "70:32: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "76:32: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "82:6: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "88:6: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "94:12: the loop would view `mkp()` after it is dropped; bind it to a name first: `t = mkp()`, then `for v in t.name.lines()`", "100:12: the loop would view `mkp()` after it is dropped; bind it to a name first: `t = mkp()`, then `for v in t.name.lines()`", "106:12: the chain would view `mkp()` after it is dropped; bind it to a name first: `t = mkp()`, then `for v in t.tags.filter(|x| x.len > 1)`", "112:12: the chain would view `mkp()` after it is dropped; bind it to a name first: `t = mkp()`, then `for v in t.tags.filter(|x| x.len > 1)`", errors: 16, whole: true
+  enum Item
+    named(n: String)
+    other
+
+  obj P
+    name: String
+    item: Item
+    tags: List[String]
+
+  fun mkp() -> P
+    tags = List[String]()
+    !tags.push(String("one"))
+    !tags.push(String("two"))
+    P(name: String("a:b"), item: Item.named(n: String("n")), tags: <tags)
+
+  sub f1()
+    keep: ?String = ""
+    match mkp().name
+      v => keep = v
+    print(keep)
+
+  sub f2()
+    keep: ?String = ""
+    match mkp().name
+      v => keep = ?v
+    print(keep)
+
+  sub f5()
+    keep: ?String = ""
+    match mkp().item
+      .named(v) => keep = v
+      .other => pass
+    print(keep)
+
+  sub f6()
+    keep: ?String = ""
+    match mkp().item
+      .named(v) => keep = ?v
+      .other => pass
+    print(keep)
+
+  sub f9()
+    keep: ?String = ""
+    match mkp().tags
+      [v, ..] => keep = v
+      _ => pass
+    print(keep)
+
+  sub f10()
+    keep: ?String = ""
+    match mkp().tags
+      [v, ..] => keep = ?v
+      _ => pass
+    print(keep)
+
+  sub f13()
+    keep: ?String = ""
+    match mkp().tags[1]
+      v => keep = v
+    print(keep)
+
+  sub f14()
+    keep: ?String = ""
+    match mkp().tags[1]
+      v => keep = ?v
+    print(keep)
+
+  sub f21()
+    keep: ?String = ""
+    if mkp().item matches .named(v)
+      keep = v
+    print(keep)
+
+  sub f22()
+    keep: ?String = ""
+    if mkp().item matches .named(v)
+      keep = ?v
+    print(keep)
+
+  sub f25()
+    keep: ?String = ""
+    if mkp().name.split_once(":") as v, _
+      keep = v
+    print(keep)
+
+  sub f26()
+    keep: ?String = ""
+    if mkp().name.split_once(":") as v, _
+      keep = ?v
+    print(keep)
+
+  sub f29()
+    keep: ?String = ""
+    for v in mkp().name.lines()
+      keep = v
+    print(keep)
+
+  sub f30()
+    keep: ?String = ""
+    for v in mkp().name.lines()
+      keep = ?v
+    print(keep)
+
+  sub f41()
+    keep: ?String = ""
+    for v in mkp().tags.filter(|x| x.len > 1)
+      keep = v
+    print(keep)
+
+  sub f42()
+    keep: ?String = ""
+    for v in mkp().tags.filter(|x| x.len > 1)
+      keep = ?v
+    print(keep)
+
+  sub main()
+    pass
+
+fail "an element or a rest of a List a made value holds is not kept past the header", "27:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "34:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "42:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "50:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "58:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "66:9: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", "73:9: a view of the temporary `rows()` outlives its statement, which drops it; bind the value to a name first", "82:8: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first", errors: 8
+  # The header drops what `mkp()` makes, and the List in it.
+  enum E
+    e(xs: List[String])
+    n
+
+  obj P
+    xs: List[String]
+    row: [2]String
+    e: E
+
+  fun mk() -> List[String]
+    x = List[String]()
+    !x.push(String("one"))
+    !x.push(String("two"))
+    <x
+
+  fun mkp() -> P
+    P(xs: mk(), row: [String("a"), String("b")], e: E.e(xs: mk()))
+
+  fun rows() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mk())
+    <x
+
+  sub element()
+    k: ?String = ""
+    match mkp().xs
+      [a, ..] => k = ?a
+      _ => pass
+    print(k)
+
+  sub element_bare()
+    k: ?String = ""
+    match mkp().xs
+      [a, ..] => k = a
+      _ => pass
+    print(k)
+
+  sub rest()
+    base = mk()
+    k = ?base[..]
+    match mkp().xs
+      [_, ..r] => k = ?r
+      _ => pass
+    print(k.len)
+
+  sub rest_bare()
+    base = mk()
+    k = ?base[..]
+    match mkp().xs
+      [_, ..r] => k = r
+      _ => pass
+    print(k.len)
+
+  sub part_of_the_rest()
+    base = mk()
+    k = ?base[..]
+    match mkp().xs
+      [_, ..r] => k = ?r[..]
+      _ => pass
+    print(k.len)
+
+  sub row()
+    base = mk()
+    k = ?base[..]
+    match mkp().row
+      [..r, _] => k = ?r
+    print(k.len)
+
+  sub list_element()
+    base = mk()
+    k = ?base[..]
+    match rows()[0]
+      [_, ..r] => k = ?r
+      _ => pass
+    print(k.len)
+
+  sub nested()
+    base = mk()
+    k = ?base[..]
+    match mkp().e
+      .e(xs) => match xs
+        [_, ..r] => k = ?r
+        _ => pass
+      .n => pass
+    print(k.len)
+
+  sub main()
+    pass
+
+fail "an element or a rest of a List a made value holds, marked on the header", "19:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "22:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "25:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "28:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "31:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "33:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "36:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", errors: 7
+  # A `?` or a `!` on the header keeps no value it makes.
+  obj P
+    xs: List[String]
+    row: [2]String
+
+  fun mk() -> List[String]
+    x = List[String]()
+    !x.push(String("one"))
+    !x.push(String("two"))
+    <x
+
+  fun mkp() -> P
+    P(xs: mk(), row: [String("a"), String("b")])
+
+  sub main()
+    k: ?String = ""
+    base = mk()
+    r = ?base[..]
+    match ?mkp().xs
+      [a, ..] => k = a
+      _ => pass
+    match ?mkp().xs
+      [a, ..] => k = ?a
+      _ => pass
+    match ?mkp().xs
+      [_, ..v] => r = v
+      _ => pass
+    match ?mkp().xs
+      [_, ..v] => r = ?v
+      _ => pass
+    match ?mkp().row
+      [..v, _] => r = ?v
+    match !mkp().xs
+      [a, ..] => k = ?a
+      _ => pass
+    match !mkp().xs
+      [_, ..v] => r = ?v
+      _ => pass
+    print(k, r.len)
+
+test "an element and a rest of a List a made value holds are kept within the header", "one 1 two\na b"
+  obj P
+    xs: List[String]
+    row: [2]String
+
+  fun mkp() -> P
+    x = List[String]()
+    !x.push(String("one"))
+    !x.push(String("two"))
+    P(xs: <x, row: [String("a"), String("b")])
+
+  sub main()
+    match mkp().xs
+      [a, ..r] =>
+        k = ?a
+        v = ?r
+        print(k, v.len, r[0])
+      _ => pass
+    match mkp().row
+      [..r, b] =>
+        v = ?r
+        print(v[0], b)

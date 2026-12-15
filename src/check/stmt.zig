@@ -468,7 +468,7 @@ pub fn checkDestructure(self: *Checker, node: Sexp) Error!void {
             break;
         }
     }
-    if (keeper != .nil) try ViewCheck.keptViews(self, value, .{ .binding = self.text(ir.Set.target(keeper)) });
+    if (keeper != .nil) try ViewCheck.keptViews(self, value, .{ .binding = ir.Set.target(keeper) });
 }
 
 /// The targets of a destructure: names or `_`, each named once. A

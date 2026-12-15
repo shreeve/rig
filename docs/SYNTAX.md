@@ -1458,7 +1458,7 @@ sub main()
 
 | Loop | Element |
 |---|---|
-| `for x in xs`, `for x in ?xs` | each element read in place: a copy of plain data, a view of anything else; also of a List or array a shared handle holds (`h: *List[T]`) |
+| `for x in xs`, `for x in ?xs` | each element read in place: a copy of plain data, a view of anything else, kept by `?x` or by the header's `?` ([SPEC](../SPEC.md#names-a-header-binds)); also of a List or array a shared handle holds (`h: *List[T]`) |
 | `for x in !xs` | a write view of each element |
 | `for x in <v` | each element of a List, owned; `v` is consumed |
 | `for x in !it`, `for x in mk()` | each value an iterator gives, advancing `it` where it stands, or a value made here |
@@ -1613,7 +1613,9 @@ stop
 
 The subject takes a sigil the way a `for` source does: `match e` and
 `match ?e` read the payloads, `match !e` binds write views of them,
-and `match <e` consumes `e` ([SPEC §6](../SPEC.md#match)).
+and `match <e` consumes `e` ([SPEC §6](../SPEC.md#match)). A payload kept
+past its use is written `?v`, or `match ?e`
+([SPEC §7](../SPEC.md#names-a-header-binds)).
 
 ### defer and errdefer
 

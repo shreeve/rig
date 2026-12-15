@@ -7186,10 +7186,11 @@ loop written element first gives a binding the other's type, the error
 says so. A `for` gives no value, and no loop
 has an `else`: to act when nothing matched, test first (`if not
 xs.any(f)`), or take a chain's result (`xs.find(f) ?? d`). A
-source that is a place is walked where it stands: `for x in v` is
-`for x in ?v`, which makes a read view of `v` for the whole loop ([§10](#list)),
+source that is a place is walked where it stands: `for x in v`, as
+`for x in ?v`, makes a read view of `v` for the whole loop ([§10](#list)),
 so an element of plain data is a copy and any other element a view of
-its slot (`?E`). A value the source makes is taken: a List a call
+its slot (`?E`), which `x` names for use, or to keep where the header says
+`?v` ([Names a header binds](#names-a-header-binds)). A value the source makes is taken: a List a call
 returns is consumed, and an array made there whose elements move is
 held for the loop, which owns its elements. A part of a value made
 there (`mk().arr`) is walked in that value, which the loop holds until
@@ -8502,8 +8503,8 @@ sub main()
 
 Every owning value and handle has exactly one owner, which decides when
 it is released. The sigils mark ownership effects where they happen; a
-`?` is written to keep a view and left out to use one, and a
-value that is not moved is dropped where its scope ends, with no mark:
+`?` is written to keep a view and left out to use one ([Views](#views)),
+and a value that is not moved is dropped where its scope ends, with no mark:
 
 | Sigil | Name | Effect |
 |---|---|---|
@@ -8900,16 +8901,16 @@ and a method that changes a `Cell` takes `!@` ([Changes and shared
 storage](#changes-and-shared-storage), [§10](#cell)). A `!` is always
 written.
 
-**Write `?` to keep a view; leave it out to use one.** A view kept in a
+**Write `?` to keep a view. Leave it out to use one.** A view kept in a
 binding or a field is written: `r = ?x`. So is one a `return` makes, on
 each branch of a returned `if` or `match`, and one a call, a closure, or a
 task holds on to; and so is one a call's result keeps, when that result is
 kept: `r = head(?v)`, `xs = ?b.all()`, `!xs.push(head(?v))`,
 `return head(?b.l)`. A place that holds a write view makes a new view too, so it is marked as
 an owner is: with `q: !List[Int]`, `r: ?List[Int] = ?q`, `H(v: ?q)`,
-`return ?q`, and `t = sum(?q)&`. So is a slice a `match` gives a part of as
-its value, `r = match ?s[1..]`. Returning a read view that is already one
-(`return v` of a `v: ?T`) makes none, and needs no `?`.
+`return ?q`, and `t = sum(?q)&`. An existing read view can be forwarded
+without another `?`: `return v` of a `v: ?T`. On plain data, `?` creates a
+view instead of copying the value.
 
 Anywhere else the view is only used, and the `?` may be left out:
 
@@ -9209,6 +9210,109 @@ sub main()
 
 ```error
 `(!arr)[0]`: put the sigil on the whole path, not its base: `arr[0] += 7`
+```
+
+#### Names a header binds
+
+**When a header reads an owned value with no `?`, the names it binds are for
+use: to keep one, or a part of one, write the `?` there (`best = ?line`) or
+on the header (`for line in ?text.lines()`).** A header is a `for`
+([for](#for)), a `match` ([match](#match)), a `matches`, or an `if … as` or
+`while … as`. Such a name stands for a place in what the header reads, so it
+is held to the rule of any place. It is kept by what keeps a view: another
+name, inside the block too, a field, a `return`, the value of the `match` or
+`if`, and a call that stores it or whose kept result holds it
+(`!xs.push(?line)`, `w = first_word(?line)`).
+
+| The header reads | A name it binds | Kept by |
+|---|---|---|
+| an owner: `for x in xs`, `match t`, `match t[1..]`, `if o as v`, `for line in t.lines()` | is for use | `?x` |
+| an owner by `?`: `for x in ?xs`, `match ?t`, `for line in ?t.lines()` | is a view | `x` |
+| a view: a `t: ?String`, a `xs: ?List[String]`, a `List[?String]`'s items | is a view | `x` |
+| a value it makes or takes: `match mk()`, `match mk().name`, `for x in <xs` | owns what it binds, or views a part of it until the header ends | `?x`, within the header |
+| plain data | is a copy | `x` |
+
+The first two make the same program, with the same checks. A part of a name
+is held to the rule as the name is: `?line[1..]`, `?e.value`. A header's `?`
+covers the views the header makes; a new view of an owned field takes its
+own, whichever way the header reads, as one of a field of any `p: ?P` does.
+A field that is a view is forwarded bare, and one of plain data copied:
+
+```rig
+obj Pet
+  name: String
+  kind: ?String
+  age: Int
+
+sub main()
+  pets: List[Pet] = List()
+  !pets.push(Pet(name: String("Rex"), kind: "dog", age: 3))
+  name: ?String = ""
+  kind: ?String = ""
+  age = 0
+  for p in ?pets
+    name = ?p.name
+    kind = p.kind
+    age = p.age
+  print(name, kind, age)
+```
+
+```output
+Rex dog 3
+```
+
+Where a header reads another header's name, the `?` belongs to the one that
+reads the owner: in `for p in pets`, `for w in p.name.words()`, `w` is kept
+by `?w`, or by `for w in ?p.name.words()`.
+
+```rig reject
+enum Item
+  named(n: String)
+  other
+
+obj Out
+  item: Item
+
+fun name(t: ?Out) -> ?String
+  match t.item
+    .named(n) => return n
+    .other => return ""
+
+sub main()
+  print(name(Out(item: .other)))
+```
+
+```error
+`n` is for use: the `match` that binds it reads `t.item` with no `?`; to keep it in the value returned, write `?n`, or `match ?t.item`
+```
+
+One of the two fits where the other cannot:
+
+- an item that holds views among other things, an `Item[?K, ?V]` of `for e
+  in m` kept whole (`last = e`), or a clone of a name that views, is marked
+  on the header, `for e in ?m`, since `?e` would view the item, which each
+  pass makes anew;
+- an element of type `T` in a generic body is kept by `?x`, a `?T` that views
+  it where the List holds it, and a bare `x` is a `T`;
+- what the header makes or takes is kept by `?x`, and no longer than the
+  header: no `?` in either place lets a view outlive what it views.
+
+```rig reject
+obj Pet
+  name: String
+
+fun mk() -> Pet
+  Pet(name: String("Rex"))
+
+sub main()
+  keep: ?String = ""
+  match mk().name
+    v => keep = ?v
+  print(keep)
+```
+
+```error
+a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first
 ```
 
 #### Write views

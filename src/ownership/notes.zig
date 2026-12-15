@@ -38,8 +38,12 @@ pub const part_copies_rule = "cannot move out of `{s}`: it copies, so `<` would 
 /// Why a module's constant cannot be moved or dropped.
 pub const module_level_rule = "cannot {s} module-level `{s}` inside a function; later calls would still use it";
 
-/// Why a loop view cannot leave its slot, for diagnostics.
-pub const loop_view_rule = "a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored";
+/// What a loop's element is, after its name in a diagnostic.
+pub const loop_elem = "an element of the List the loop walks, which keeps it";
+
+/// `loop_elem`, and what to write for an element kept past the loop, its
+/// name given twice more.
+pub const loop_view_rule = loop_elem ++ ": write `?{s}` to keep a view of it, or `+{s}` to clone it";
 
 /// The article before a type's name in a message: "an `Int`", "an
 /// `R`" (said "ar").
@@ -777,7 +781,10 @@ pub fn reportHolder(self: *Checker, f: Flow, holder: VarId, depth: u32, at: ?liv
     // Where the scope that drops them ends, when it ends as the code
     // falls through: worked out only here, for the message.
     const drop_at = endOf(self, scope);
-    for (f.loans) |l| if (l.root >= depth) try reportShortLived(self, l, holder, if (drop_at) |d| (if (end) |e| .{ .at = d, .end = e } else null) else null);
+    // A read view made through a write view may outlive that view's name:
+    // what the write view sees stays viewed, by the loans the read view
+    // carries of it.
+    for (f.loans) |l| if (l.root >= depth and !(l.deref and l.kind == .read)) try reportShortLived(self, l, holder, if (drop_at) |d| (if (end) |e| .{ .at = d, .end = e } else null) else null);
     return true;
 }
 

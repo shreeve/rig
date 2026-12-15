@@ -219,6 +219,9 @@ pub const Var = struct {
     /// Element of a loop that does not consume its collection: a view of
     /// a slot the collection still owns.
     elem_view: bool = false,
+    /// An element a loop binds where it stands, though its type may copy
+    /// (`lir.Step.each.in_place`): the loans of a view of the slot.
+    in_slot: ?[]const Loan = null,
     /// A type parameter's value an `as` binds where it stands, inside an
     /// optional a read view reaches (`bindNew`).
     as_view: bool = false,

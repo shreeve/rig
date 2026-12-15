@@ -540,7 +540,7 @@ test "drop statement takes", '''
   print("closure", w.n)
   print("end")
 
-fail "drop statement undroppable", "10:4: cannot drop view parameter `o`; the caller owns what it views", "18:4: cannot drop captured view `v`; the closure holds it for every call", "22:4: cannot drop captured `s`: the closure keeps what it captures for every call", "26:4: cannot drop loop view `x`"
+fail "drop statement undroppable", "10:4: cannot drop view parameter `o`; the caller owns what it views", "18:4: cannot drop captured view `v`; the closure holds it for every call", "22:4: cannot drop captured `s`: the closure keeps what it captures for every call", "26:4: cannot drop `x`, an element of the List"
   # `<x` does not drop a view parameter, a closure's capture, or a `for`
   # element that views a slot of the List it walks: the same rule the hint
   # for a statement `-x` follows. A write view of an element, and a local

@@ -119,7 +119,10 @@ test "review-box-p140", '''
   if find(?root, 7) as _
     print("bad")
 
-fail "review-box-p142", "bare use of loop view `x` in binding would carry the viewed handle past the loop; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+test "review-box-p142", '''
+  1
+  drop 1
+'''
   obj R
     n: Int
 

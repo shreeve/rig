@@ -2855,3 +2855,28 @@ test "match on text arm assigns its subject", "b"
     "a" => s = String("b")
     _ => pass
   print(s)
+
+fail "a name for a String a match reads by `?` holds its owner", "10:7: cannot reassign `p` while a read view of `p.name` is still in use", "19:7: cannot reassign `p` while a read view of it is still in use", errors: 2
+  # Neither `p` nor a view of it changes while `n` is used.
+  obj P
+    name: String
+
+  sub read()
+    p = P(name: String("one"))
+    match ?p.name
+      "two" => pass
+      n =>
+        p = P(name: String("three"))
+        print(n)
+
+  sub through_a_view()
+    p = P(name: String("one"))
+    v = ?p
+    match ?v.name
+      "two" => pass
+      n =>
+        p = P(name: String("three"))
+        print(n)
+
+  sub main()
+    pass

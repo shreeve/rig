@@ -101,7 +101,7 @@ fail "review-step1-p2 store return readparam", "cannot change `v` while a read v
     !v.push(i)
   print(s[0])
 
-fail "review-step1-p33b vec store opt", "bare use of loop view `k` in binding would carry the viewed handle past the loop; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+test "review-step1-p33b vec store opt", "4"
   obj P
     n: Int
 

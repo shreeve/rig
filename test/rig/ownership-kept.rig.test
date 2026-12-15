@@ -1,0 +1,787 @@
+# ownership: views that are kept: a view of a name that holds one, and
+# the names a header binds.
+
+test "a view of a name that holds text or a slice is the view it holds", "bc bc cd\n[2, 3] [2, 3] 2\ndef\n1 2", whole: true
+  # `?v` of a `?String` or a `[]T` is a copy of it, as `v` is: it may
+  # outlive the name, and the name may be changed.
+
+  fun tail(t: ?String) -> ?String
+    v = ?t[1..]
+    w = ?v
+    ?w
+
+  fun rest(xs: []Int) -> []Int
+    r = ?xs[1..]
+    ?r
+
+  fun after(t: ?String) -> ?String
+    match t
+      v => return ?v
+
+  sub main()
+    t = String("abc")
+    v = ?t[1..]
+    w = v
+    k = ?w
+    inner: ?String = "q"
+    if t.len > 2
+      u = ?t[1..]
+      inner = ?u
+    print(k, inner, tail("bcd"))
+    a = [1, 2, 3]
+    s = rest(?a)
+    n = ?s
+    q = rest(?a)
+    print(n, q, n[0])
+    # The name is changed while a view made of it lives.
+    cur: ?String = "def"
+    was = ?cur
+    cur = "g"
+    print(was)
+    match a
+      [_, ..r] =>
+        m = ?r
+        print(a[0], m[0])
+
+fail "a view of a name that holds text or a slice holds what the name views", "7:3: cannot change `t` while a read view of it is still in use", "14:3: cannot assign to `a[1]` while a read view of `a` is still in use", "21:8: cannot move `t` while a read view of it is still in use", "26:8: cannot return a view of `t`, which belongs to this function", "31:8: cannot return a view of `a`, which belongs to this function", "38:3: cannot change `l` while a read view of it is still in use", errors: 6, whole: true
+  # An array's own storage is what its slice views, and stays viewed.
+
+  sub text()
+    t = String("abc")
+    v = ?t[1..]
+    k = ?v
+    !t.append("d")
+    print(k)
+
+  sub slice()
+    a = [1, 2, 3]
+    s = ?a[1..]
+    k = ?s
+    a[1] = 9
+    print(k)
+
+  sub moved()
+    t = String("abc")
+    v = ?t[1..]
+    k = ?v
+    u = <t
+    print(k, u)
+
+  fun local() -> ?String
+    t = String("abc")
+    v = ?t[1..]
+    return ?v
+
+  fun array() -> []Int
+    a = [1, 2, 3]
+    s = ?a[1..]
+    return ?s
+
+  sub list()
+    l = List([1, 2, 3])
+    s = ?l[1..]
+    k = ?s
+    !l.push(4)
+    print(k)
+
+  sub main()
+    pass
+
+fail "the rest an array's pattern binds is a slice of the array", "6:9: cannot return a view of `a`, which belongs to this function", "11:9: cannot return a view of `a`: a parameter taken by value belongs to this function and ends with it; take `a: ?[3]Int` to return a view of the caller's value", "20:11: a view of `r` does not outlive the `match` that reads `mk()`: use it in the arm, or keep an owner of what it holds: copy it with `+r`", "29:3: cannot assign to `a[1]` while a read view of `a` is still in use", "34:7: cannot assign to `b[1]` while a read view of `b` is still in use", "39:3: cannot assign to `h.arr[0]` while a read view of `h.arr` is still in use", errors: 6, whole: true
+  # Though the array is plain data, whose elements a `match` copies.
+
+  fun pattern() -> []Int
+    a = [1, 2, 3]
+    n = [4]
+    match a
+      [_, ..r] => return ?r
+    ?n
+
+  fun par(a: [3]Int) -> []Int
+    match a
+      [_, ..r] => return ?r
+
+  fun mk() -> [3]Int
+    [1, 2, 3]
+
+  fun made() -> []Int
+    n = [4]
+    match mk()
+      [_, ..r] => return ?r
+    ?n
+
+  sub main()
+    a = [1, 2, 3]
+    z = [4]
+    k = ?z[..]
+    match a
+      [_, ..r] => k = ?r
+    a[1] = 9
+    print(k)
+    b = [7, 8]
+    match b
+      [_, ..r] =>
+        b[1] = 5
+        print(r)
+    h = H(arr: [1, 2, 3], n: 4)
+    match h.arr
+      [_, ..r] => k = ?r
+    h.arr[0] = 2
+    print(k)
+
+  obj H
+    arr: [3]Int
+    n: Int
+
+test "a view found through two matches is a view of what the first reads", "one one one\ntrue\none\ntwo", whole: true
+  # `item` is a view, so what its match binds views what `item` views,
+  # not the name.
+
+  enum Item
+    named(n: String)
+    many(l: List[String])
+    other
+
+  enum Out
+    open(item: Item)
+    shut
+
+  fun name(t: ?Out) -> ?String
+    match t
+      .open(item) =>
+        match item
+          .named(n) => return n
+          .many(l) =>
+            match l
+              [a, ..] => return a
+              _ => return "none"
+          .other => return "other"
+      .shut => return "shut"
+
+  fun value(t: ?Out) -> ?String
+    match t
+      .open(item) => match item
+        .named(n) => n
+        _ => "other"
+      .shut => "shut"
+
+  fun inner(t: ?Out) -> (?Item)?
+    match t
+      .open(item) =>
+        match item
+          w => return w
+      .shut => none
+
+  fun through(t: ?Out) -> ?String
+    u = t
+    match u
+      .open(item) =>
+        v = item
+        match v
+          .named(n) => return n
+          _ => return "other"
+      .shut => "shut"
+
+  sub main()
+    o = Out.open(item: Item.named(n: String("one")))
+    print(name(o), value(o), through(o))
+    if inner(?o) as i
+      print(i matches .named)
+    r: ?String = match ?o
+      .open(item) => match item
+        .named(n) => n
+        _ => "other"
+      _ => "shut"
+    print(r)
+    l = List[String]()
+    !l.push(String("two"))
+    print(name(Out.open(item: Item.many(l: <l))))
+
+fail "a view found through two matches holds the owner the first reads", "12:11: cannot return a view of `t`, which belongs to this function", "20:11: cannot return a view of `t`: a parameter taken by value belongs to this function and ends with it; take `t: ?Out` to return a view of the caller's value", "32:3: cannot reassign `o` while a read view of it is still in use", errors: 3, whole: true
+  enum Item
+    named(n: String)
+    other
+
+  enum Out
+    open(item: Item)
+    shut
+
+  fun local() -> ?String
+    t = Out.open(item: Item.named(n: String("one")))
+    match ?t
+      .open(item) =>
+        match item
+          .named(n) => return n
+          .other => return "other"
+      .shut => return "shut"
+
+  fun owned(t: Out) -> ?String
+    match ?t
+      .open(item) => match item
+        .named(n) => n
+        _ => "other"
+      .shut => "shut"
+
+  sub main()
+    o = Out.open(item: Item.named(n: String("one")))
+    r: ?String = match ?o
+      .open(item) => match item
+        .named(n) => n
+        _ => "other"
+      _ => "shut"
+    o = Out.shut
+    print(r)
+
+test "an element of a viewed List is a view, kept bare", "abc de abc abc abc\nde\nde\n2 abc", whole: true
+  # Of a List of owners, as of a List of anything: `for x in ?xs` binds
+  # `x` to a view of an element.
+
+  obj H
+    v: ?String
+
+  fun first(xs: ?List[String]) -> ?String
+    for x in ?xs
+      return x
+    "none"
+
+  fun last(xs: ?List[String]) -> ?String
+    v = xs
+    keep: ?String = "none"
+    for x in ?v
+      keep = x
+    keep
+
+  fun through(xs: ?List[String]) -> ?String
+    v = xs
+    for x in ?v
+      return x
+    "none"
+
+  fun at(xs: ?List[String], n: Int) -> (?String)?
+    for i, x in ?xs
+      return x if i == n
+    none
+
+  fun value(xs: ?List[String]) -> ?String
+    for x in ?xs
+      k = match x.len
+        1 => "one"
+        _ => x
+      return k
+    "none"
+
+  fun hold(xs: ?List[String]) -> H
+    for x in ?xs
+      return H(v: x)
+    H(v: "none")
+
+  sub main()
+    l = List[String]()
+    !l.push(String("abc"))
+    !l.push(String("de"))
+    print(first(l), last(l), through(l), value(l), hold(l).v)
+    if at(l, 1) as o
+      print(o)
+    keep: ?String = "none"
+    for x in ?l
+      keep = x
+    print(keep)
+    out = List[?String]()
+    for x in ?l
+      !out.push(x)
+    print(out.len, out[0])
+
+fail "an element kept of a List holds the List", "4:13: cannot return a view of `l`, which belongs to this function", "9:13: cannot return a view of `l`: a parameter taken by value belongs to this function and ends with it; take `l: ?List[String]` to return a view of the caller's value", "16:13: cannot return a view of `l`, which belongs to this function", "26:3: cannot change `l` while a read view of it is still in use", "30:8: cannot move `l` while a read view of it is still in use", errors: 5, whole: true
+  fun local() -> ?String
+    l = List[String]()
+    !l.push(String("abc"))
+    for x in ?l
+      return x
+    "none"
+
+  fun taken(l: List[String]) -> ?String
+    for x in ?l
+      return x
+    "none"
+
+  fun results() -> (?String, Int)
+    l = List[String]()
+    !l.push(String("abc"))
+    for x in ?l
+      return x, 1
+    return "none", 0
+
+  sub main()
+    l = List[String]()
+    !l.push(String("abc"))
+    keep: ?String = "none"
+    for x in ?l
+      keep = x
+    !l.push(String("b"))
+    print(keep)
+    for x in ?l
+      keep = x
+    m = <l
+    print(keep, m.len)
+
+fail "an element of a List is not taken out of it", "4:8: cannot move `x`, an element of the List the loop walks, which keeps it: write `?x` to keep a view of it, or `+x` to clone it", "7:4: cannot drop `x`, an element of the List the loop walks, which keeps it", errors: 2
+  l = List[String]()
+  !l.push(String("abc"))
+  for x in ?l
+    y = <x
+    print(y)
+  for x in ?l
+    <x
+
+fail "a name a header binds over an owner is for use", "24:17: `v` is for use: the `match` that binds it reads `t` with no `?`; to keep it in `keep`, write `?v`, or `match ?t`", "26:17: `v` is for use: the `match` that binds it reads `t[1..]` with no `?`; to keep it in `keep`, write `?v`, or `match ?t[1..]`", "28:17: `v` is for use: the `match` that binds it reads `t` with no `?`; to keep it in `keep`, write `?v`, or `match tail(?t)`", "30:25: `n` is for use: the `match` that binds it reads `i` with no `?`; to keep it in `keep`, write `?n`, or `match ?i`", "33:12: `n` is for use: the `matches` that binds it reads `i` with no `?`; to keep it in `keep`, write `?n`, or `?i matches .named(n)`", "36:14: `a` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `keep`, write `?a`, or `match ?l`", "37:14: `rest` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `most`, write `?rest`, or `match ?l`", "41:12: `v` is for use: the `as` that binds it reads `o` with no `?`; to keep it in `keep`, write `?v`, or `?o as v`", "43:12: `v` is for use: the `as` that binds it reads `o` with no `?`; to keep `v[1..]` in `keep`, write `?v[1..]`, or `?o as v`", "47:12: `b` is for use: the `as` that binds it reads `t` with no `?`; to keep it in `keep`, write `?b`, or `?t.split_once(\":\") as a, b`", "49:12: `line` is for use: the `for` that binds it reads `t` with no `?`; to keep it in `keep`, write `?line`, or `for line in ?t.lines()`", "52:15: `x` is for use: the `for` that binds it reads `l` with no `?`; to keep it in what `push` stores, write `?x`, or `for n, x in ?l`", "54:14: `x` is for use: the `for` that binds it reads `l` with no `?`; to keep it in `h`, write `?x`, or `for x in ?l`", "57:12: `e` is for use: the `for` that binds it reads `m` with no `?`; to keep `e.value` in `keep`, write `?e.value`, or `for e in ?m`", "60:12: `k` is for use: the `for` that binds it reads `m` with no `?`; to keep it in `keep`, write `?k`, or `for k, v in ?m`", "62:17: `x` is for use: the `for` that binds it reads `l` with no `?`; to keep it in `keep`, write `?x`, or `for x in ?l.filter(|x| x.len > 1)`", errors: 16, whole: true
+  # The `?` that keeps it goes before the kept name or on the header.
+
+  enum Item
+    named(n: String)
+    other
+
+  obj H
+    v: ?String
+
+  fun tail(x: ?String) -> ?String
+    x[1..]
+
+  sub main()
+    t = String("a:b")
+    i = Item.named(n: String("abc"))
+    l = List[String]()
+    !l.push(String("one"))
+    o: String? = String("opt")
+    m = Map[String, String]()
+    !m.put(String("k"), String("v"))
+    keep: ?String = "none"
+    out: List[?String] = List()
+    match t
+      v => keep = v
+    match t[1..]
+      v => keep = v
+    match tail(t)
+      v => keep = v
+    match i
+      .named(n) => keep = n
+      .other => pass
+    if i matches .named(n)
+      keep = n
+    match l
+      [a, ..rest] =>
+        keep = a
+        most = rest
+        print(most.len)
+      _ => pass
+    if o as v
+      keep = v
+    while o as v
+      keep = v[1..]
+      break
+    if t.split_once(":") as a, b
+      print(a)
+      keep = b
+    for line in t.lines()
+      keep = line
+    for n, x in l
+      print(n)
+      !out.push(x)
+    for x in l
+      h = H(v: x)
+      print(h.v)
+    for e in m
+      keep = e.value
+    for k, v in m
+      print(v)
+      keep = k
+    for x in l.filter(|x| x.len > 1)
+      keep = tail(x)
+    print(keep, out.len)
+
+fail "a name a header binds over an owner is for use in a value it gives", "17:12: `v` is for use: the `match` that binds it reads `@name` with no `?`; to keep it in the value returned, write `?v`, or `match ?@name`", "21:12: `a` is for use: the `as` that binds it reads `p.name` with no `?`; to keep it in the value returned, write `?a`, or `?p.name.split_once(\":\") as a, _`", "31:19: `v` is for use: the `for` it comes from reads `p.name` with no `?`; to keep it in the value returned, write `?v`, or `for line in ?p.name.lines()`", "38:16: `a` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `r`, write `?a`, or `match ?l`", "41:5: `v` is for use: the `as` that binds it reads `o` with no `?`; to keep `v[1..]` in `s`, write `?v[1..]`, or `?o as v`", "45:32: `b` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `w`, write `?b`, or `match ?l`", "46:16: `a` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `w`, write `?a`, or `match ?l`", errors: 7, whole: true
+  enum Item
+    named(n: String)
+    other
+
+  obj H
+    v: ?String
+
+  fun tail(x: ?String) -> ?String
+    x[1..]
+
+  obj P
+    name: String
+
+    fun label(?@) -> ?String
+      match @name
+        "" => "none"
+        v => v
+
+  fun short(p: ?P) -> ?String
+    if p.name.split_once(":") as a, _
+      return a
+    "none"
+
+  fun nested(p: ?P, o: (?Item)?) -> ?String
+    if o as i
+      match i
+        .named(n) => return n
+        .other => pass
+    for line in p.name.lines()
+      match line[1..]
+        v => return v
+    "none"
+
+  sub main()
+    l = List[String]()
+    o: String? = String("opt")
+    r = match l
+      [a, ..] => a
+      _ => "none"
+    s = if o as v
+      v[1..]
+    else
+      "none"
+    w = match l
+      [a, b, ..] if a.len > 2 => b
+      [a, ..] => a
+      _ => "none"
+    p = P(name: String("a"))
+    print(r, s, w, p.label(), short(?p), nested(?p, none))
+
+test "a name over what is already a view is kept bare", whole: true, '''
+  bcd one abc a
+  bcd
+  e one a 4 abc
+'''
+  # An existing read view is forwarded without another `?`, and plain data
+  # is copied.
+
+  enum Item
+    named(n: String)
+    other
+
+  obj H
+    v: ?String
+
+  fun tail(x: ?String) -> ?String
+    x[1..]
+
+  fun most(t: ?String) -> ?String
+    best: ?String = ""
+    for line in t.lines()
+      best = line if line.len > best.len
+    best
+
+  fun first(l: ?List[String]) -> ?String
+    match l
+      [a, ..] => a
+      _ => "none"
+
+  fun value(i: ?Item) -> ?String
+    if i matches .named(n)
+      return n
+    "none"
+
+  fun some(o: (?String)?) -> ?String
+    if o as v
+      return v
+    "none"
+
+  fun last(xs: []String) -> ?String
+    r: ?String = "none"
+    for x in xs
+      r = x
+    r
+
+  sub main()
+    t = String("a\nbcd\ne")
+    l = List[String]()
+    !l.push(String("one"))
+    i = Item.named(n: String("abc"))
+    views: List[?String] = List()
+    !views.push(?t)
+    kept: ?String = "none"
+    for v in views
+      kept = v
+    h = H(v: ?t)
+    match h.v
+      v => kept = v
+    q = ?t
+    if q.split_once("\n") as a, _
+      kept = a
+    best = 0
+    for n in [3, 1, 2]
+      best = n if n > best
+    o: Int? = 4
+    if o as n
+      best = n
+    copy = match i
+      .named(n) => +n
+      .other => String("x")
+    print(most(?t), first(?l), value(?i), some(?t), last(?l[..]), kept, best, copy)
+
+test "a name over an owner is used bare", whole: true, '''
+  abc! abc bc
+  de! de e
+  4
+  opt 8
+'''
+  # A call that keeps nothing past its statement, a comparison, a clone,
+  # and a template only use it.
+
+  enum Item
+    named(n: String)
+    other
+
+  obj H
+    v: ?String
+
+  fun tail(x: ?String) -> ?String
+    x[1..]
+
+  sub main()
+    t = String("abc\nde")
+    i = Item.named(n: String("abc"))
+    o: String? = String("opt")
+    n = 0
+    for line in t.lines()
+      n += line.len
+      n += tail(line).len if line != "x"
+      s = `{line}!`
+      c = +line
+      print(s, c, line[1..])
+    match i
+      .named(v) if v.starts_with("a") => print(v.len + tail(tail(v)).len)
+      _ => pass
+    if o as v and v.len > 2
+      print(v, n)
+
+fail "a name over a value its header makes is kept with its own `?`", "28:11: `v` is for use: the `match` that binds it reads `mk().name` with no `?`; to keep it in `w`, write `?v`", errors: 1, whole: true
+  # The value ends with the header's statement: kept in it, the name takes
+  # its `?`; kept past it, no `?` helps.
+
+  enum Item
+    named(n: String)
+    other
+
+  obj H
+    v: ?String
+
+  fun tail(x: ?String) -> ?String
+    x[1..]
+
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  fun out() -> ?String
+    match mk().name
+      v => return ?v
+
+  sub main()
+    k: ?String = "none"
+    match mk().name
+      v =>
+        w = v
+        print(w)
+    match mk().name
+      v => k = ?v
+    print(k, out())
+
+fail "a name that holds views is kept through its header", "8:11: `e` is for use: the `for` that binds it reads `m` with no `?`; to keep it in `big`, write `for e in ?m`", errors: 1, whole: true
+  # `?e` would view the entry, not what it holds.
+
+  sub main()
+    m = Map[String, Int]()
+    !m.put(String("k"), 1)
+    big: Item[?String, ?Int]? = none
+    for e in m
+      big = e
+    for e in ?m
+      big = e
+    print(big == none)
+
+test "a field of a header's name is kept as a field of a `?P` is", whole: true, '''
+  ann label 3
+  bob label 7
+  cy label 12
+  ann label 15
+  bob label 19
+  cy label 24
+  ann label 3
+'''
+  # A header's `?` covers the views the header makes: an owned field takes
+  # its own `?`, a field that is a view is forwarded bare, and a plain
+  # field is copied, whichever way the header reads its subject.
+
+  obj P
+    name: String
+    label: ?String
+    age: Int
+
+  enum E
+    has(p: P)
+    none_of
+
+  sub one(p: ?P)
+    name: ?String = ""
+    label: ?String = ""
+    age = 0
+    name = ?p.name
+    label = p.label
+    age += p.age
+    print(name, label, age)
+
+  sub main()
+    t = String("label")
+    ps = List[P]()
+    !ps.push(P(name: String("ann"), label: ?t, age: 3))
+    e = E.has(p: P(name: String("bob"), label: ?t, age: 4))
+    o: P? = P(name: String("cy"), label: ?t, age: 5)
+    name: ?String = ""
+    label: ?String = ""
+    age = 0
+    for p in ps
+      name = ?p.name
+      label = p.label
+      age += p.age
+      print(name, label, age)
+    match e
+      .has(p) =>
+        name = ?p.name
+        label = p.label
+        age += p.age
+        print(name, label, age)
+      .none_of => pass
+    if o as p
+      name = ?p.name
+      label = p.label
+      age += p.age
+      print(name, label, age)
+    for p in ?ps
+      name = ?p.name
+      label = p.label
+      age += p.age
+      print(name, label, age)
+    match ?e
+      .has(p) =>
+        name = ?p.name
+        label = p.label
+        age += p.age
+        print(name, label, age)
+      .none_of => pass
+    if ?o as p
+      name = ?p.name
+      label = p.label
+      age += p.age
+      print(name, label, age)
+    one(?ps[0])
+
+fail "an owned field of a header's name takes its own `?`", "14:10: a view of `p.name` is kept here, so it is written `?p.name`", "29:12: a view of `p.name` is kept here, so it is written `?p.name`", "35:14: a view of `p.name` is kept here, so it is written `?p.name`", "41:12: a view of `p.name` is kept here, so it is written `?p.name`", "46:12: a view of `p.name` is kept here, so it is written `?p.name`", "52:14: a view of `p.name` is kept here, so it is written `?p.name`", "58:12: a view of `p.name` is kept here, so it is written `?p.name`", errors: 7, whole: true
+  obj P
+    name: String
+    label: ?String
+    age: Int
+
+  enum E
+    has(p: P)
+    none_of
+
+  sub one(p: ?P)
+    name: ?String = ""
+    label: ?String = ""
+    age = 0
+    name = p.name
+    label = p.label
+    age += p.age
+    print(name, label, age)
+
+  sub main()
+    t = String("label")
+    ps = List[P]()
+    !ps.push(P(name: String("ann"), label: ?t, age: 3))
+    e = E.has(p: P(name: String("bob"), label: ?t, age: 4))
+    o: P? = P(name: String("cy"), label: ?t, age: 5)
+    name: ?String = ""
+    label: ?String = ""
+    age = 0
+    for p in ps
+      name = p.name
+      label = p.label
+      age += p.age
+      print(name, label, age)
+    match e
+      .has(p) =>
+        name = p.name
+        label = p.label
+        age += p.age
+        print(name, label, age)
+      .none_of => pass
+    if o as p
+      name = p.name
+      label = p.label
+      age += p.age
+      print(name, label, age)
+    for p in ?ps
+      name = p.name
+      label = p.label
+      age += p.age
+      print(name, label, age)
+    match ?e
+      .has(p) =>
+        name = p.name
+        label = p.label
+        age += p.age
+        print(name, label, age)
+      .none_of => pass
+    if ?o as p
+      name = p.name
+      label = p.label
+      age += p.age
+      print(name, label, age)
+    one(?ps[0])
+
+test "a view a header finds in a generic body is kept bare", whole: true, '''
+  abc
+  abc de de
+'''
+  # `w`, `e.value`, `y`, and `v` are views the subject holds, whatever `T`
+  # is: nothing is viewed that the subject owns.
+  fun through[T](a: ?T, z: ?T) -> ?T
+    v: (?T)? = a
+    if v as w
+      return w
+    z
+
+  fun paired[T](a: ?T, z: ?T) -> ?T
+    o: Item[?T, ?T]? = Item(key: a, value: z)
+    if o as e
+      return e.value
+    z
+
+  fun last[T: Print](xs: ?List[?T], z: ?T) -> ?T
+    keep = z
+    ys: List[?T] = List()
+    for x in xs
+      !ys.push(x)
+    for y in ys
+      keep = y
+    m: Map[Int, ?T] = Map()
+    !m.put(1, keep)
+    for k, v in m
+      keep = v if k == 1
+    if m.get(1) as v
+      keep = v
+    print(keep)
+    z
+
+  sub main()
+    a = String("abc")
+    b = String("de")
+    xs: List[?String] = List()
+    !xs.push(?b)
+    !xs.push(?a)
+    print(through(a, b), paired(a, b), last(?xs, b))

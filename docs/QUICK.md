@@ -7,9 +7,11 @@ states the ownership model in full; [SYNTAX](SYNTAX.md) and
 **The forms first guesses miss most.** Writers new to Rig guess these
 wrong more than anything else:
 
-- Write `?` to keep a view, and leave it out to use one: `for line in
+- Write `?` to keep a view. Leave it out to use one. `for line in
   text.lines()` and `size(v)` use one, `r = ?v` and `r = head(?v)` keep
-  one. `s[i]` is a byte of a `String`, copied out.
+  one. A name a header binds over an owner is for use too: keep it with
+  `best = ?line`, or by `for line in ?text.lines()`. `s[i]` is a byte of a
+  `String`, copied out.
 - A bare owner becomes a read view where the parameter reads:
   `widest(report)`. Where the parameter owns, write `<x` to move or `+x`
   to clone.
@@ -139,7 +141,14 @@ it. The same holds for a call whose result keeps a view of its argument:
 `!xs.push(head(?v))` are written, and so is the view a `return` makes,
 `return ?@name`. Where a view is only used it needs no mark:
 `print(head(v).len)`, `n = v.filter(f).count()`, `for line in s.lines()`.
-A `?` written there anyway means the same.
+A `?` written there anyway means the same. An existing read view can be
+forwarded without another `?`. On plain data, `?` creates a view instead of
+copying the value.
+
+**A header's names are for use.** When a header (`for`, `match`, `matches`,
+`as`) reads an owned value with no `?`, the names it binds are for use: to
+keep one, or a part of one, write the `?` there (`best = ?line`) or on the
+header (`for line in ?text.lines()`).
 
 **A call keeps only what it says.** A view passed to a call ends when the
 call returns, unless the function names that parameter in `keeps`:

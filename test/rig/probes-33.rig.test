@@ -568,7 +568,8 @@ fail "review-step45-r2-e15 take from opt", "`grab[String]` cannot use `T = Strin
   print(r)
 
 fail "review-step45-r2-e16b view of loop copy escape int", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
-  # same with T = Int, and non-generic Int (base-comparable)
+  # A `T` element is viewed where the List holds it; an Int of a loop over
+  # Ints is a copy, which the iteration holds.
   fun lastref[T](v: ?List[T]) -> ?T
     r = ?v[0]
     for x in v
@@ -1723,21 +1724,21 @@ test "review-subctor-z1", '''
   e = *Signal[Float](1)
   print(e.get())
 
-fail "review-syntax-b-1-d01 loop paren drop", "cannot drop loop view `x`; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "review-syntax-b-1-d01 loop paren drop", "cannot drop `x`, an element of the List the loop walks, which keeps it"
   v: List[String] = List()
   !v.push(String("a"))
   for x in (v)
     <x
   print(v)
 
-fail "review-syntax-b-1-d02 loop read drop", "cannot drop loop view `x`; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "review-syntax-b-1-d02 loop read drop", "cannot drop `x`, an element of the List the loop walks, which keeps it"
   v: List[String] = List()
   !v.push(String("a"))
   for x in ?v
     <x
   print(v)
 
-fail "review-syntax-b-1-d03 loop param drop", "cannot drop loop view `x`; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "review-syntax-b-1-d03 loop param drop", "cannot drop `x`, an element of the List the loop walks, which keeps it"
   sub f(v: ?List[String])
     for x in v
       <x
@@ -1747,7 +1748,7 @@ fail "review-syntax-b-1-d03 loop param drop", "cannot drop loop view `x`; a `for
   f(?v)
   print(v)
 
-fail "review-syntax-b-1-d04 loop field drop", "cannot drop loop view `x`; a `for x in ?list` element is a read view of the List slot and cannot be cloned, moved, dropped, or stored"
+fail "review-syntax-b-1-d04 loop field drop", "cannot drop `x`, an element of the List the loop walks, which keeps it"
   obj B
     items: List[String]
 
