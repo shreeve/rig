@@ -362,10 +362,12 @@ pub fn make(comptime K: type, comptime V: type, capacity: i64) i64 {
     return @intCast(@intFromPtr(&t.header));
 }
 
-pub fn find(comptime K: type, comptime V: type, m: anytype, k: rig.ReadView(K)) ?rig.ReadView(V) {
+/// The value of `k`, viewed where the table holds it: `rig.Opt` of the
+/// view, as an optional of a type parameter's view is (`sema.optionalRouted`).
+pub fn find(comptime K: type, comptime V: type, m: anytype, k: rig.ReadView(K)) rig.Opt(rig.ReadView(V)) {
     const T = Table(K, V);
-    const e = T.lookup(T.of(m), T.hashKey(k), k) orelse return null;
-    return rig.readView(&e.value);
+    const e = T.lookup(T.of(m), T.hashKey(k), k) orelse return rig.pack(rig.Opt(rig.ReadView(V)), null);
+    return rig.pack(rig.Opt(rig.ReadView(V)), rig.readView(&e.value));
 }
 
 pub fn holds(comptime K: type, comptime V: type, m: anytype, k: rig.ReadView(K)) bool {
