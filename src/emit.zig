@@ -7706,6 +7706,9 @@ pub const Emitter = struct {
     /// Whether `e`, yielded where a value of `ty` goes, is a view held by
     /// pointer that stays one: `ty` is such a view, or an optional of one.
     fn yieldsPointer(self: *Emitter, e: Sexp, ty: TypeId) bool {
+        // An optional that goes through the helpers is packed (`emitLift`):
+        // a generic read view in `rig.Opt(rig.ReadView(T))` is one.
+        if (self.facts.types.get(ty) == .optional and self.routesPayload(self.facts.types.get(ty).optional)) return false;
         return self.isPtrViewExpr(e) and self.isPtrViewTy(self.unwrapOptionals(ty));
     }
 
