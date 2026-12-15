@@ -1,0 +1,328 @@
+# env: RIG_PROJECTION=1
+# The implicit read-view projection, an experiment behind RIG_PROJECTION=1:
+# a place reached through a read view is itself a read view, read as if
+# written `?x`; plain data is still copied. Each case here is checked,
+# built, and run with the switch set (test/rig.rip, "# env:").
+
+test "a field of a read view parameter, returned", "a!"
+  obj R
+    name: String
+    n: Int
+
+  fun nm(r: ?R) -> ?String
+    r.name
+
+  sub main()
+    r = R(name: String("a!"), n: 1)
+    print(nm(?r))
+
+test "a field kept in a binding, then the owner changes after its last use", "a! b!"
+  obj R
+    name: String
+
+  fun first(r: ?R) -> ?String
+    k = r.name
+    k
+
+  sub main()
+    rr = R(name: String("a!"))
+    k = first(?rr)
+    a = +k
+    rr = R(name: String("b!"))
+    print(a, rr.name)
+
+test "an element's field through a loop over a read view", "r1!"
+  obj R
+    name: String
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("r0!")))
+    !rs.push(R(name: String("r1!")))
+    k: ?String = "q"
+    for r in ?rs
+      k = r.name
+    print(k)
+    !rs.clear()
+
+test "an index then a field, and a slice of a field", "x1 1!"
+  obj R
+    xs: List[String]
+    name: String
+
+  fun f(rs: ?List[R]) -> ?String
+    rs[0].xs[1]
+
+  fun g(r: ?R) -> ?String
+    r.name[1..]
+
+  sub main()
+    rs = List[R]()
+    xs = List[String]()
+    !xs.push(String("x0"))
+    !xs.push(String("x1"))
+    !rs.push(R(xs: <xs, name: String("a1!")))
+    print(f(?rs), g(?rs[0]))
+
+test "a method of a field of self, in a read method", "i! x!"
+  obj In
+    name: String
+
+    fun nam(?@) -> ?String
+      ?@name
+
+  obj Q
+    inn: In
+    xs: List[String]
+
+    fun g(?@) -> ?String
+      @inn.nam()
+
+    fun h(?@) -> ?String
+      @xs[0]
+
+  sub main()
+    q = Q(inn: In(name: String("i!")), xs: List[String]())
+    !q.xs.push(String("x!"))
+    print(?q.g(), ?q.h())
+
+test "a field given to a call, and a method on a field, kept", "a! a"
+  obj In
+    name: String
+
+  obj R
+    inn: In
+    name: String
+
+  fun nm(i: ?In) -> ?String
+    ?i.name
+
+  fun f(r: ?R) -> ?String
+    k = nm(r.inn)
+    k
+
+  fun g(r: ?R) -> ?String
+    k = r.name.trim_end("!")
+    k
+
+  sub main()
+    r = R(inn: In(name: String("a!")), name: String("a!"))
+    print(f(?r), g(?r))
+
+test "an array of projected places", "a i"
+  obj In
+    name: String
+
+  obj R
+    name: String
+    inn: In
+
+  sub main()
+    rr = R(name: String("a"), inn: In(name: String("i")))
+    r = ?rr
+    a = [r.name, r.inn.name]
+    print(a[0], a[1])
+
+test "a generic body over a read view of a Box", "7 s!"
+  obj Box[T]
+    value: T
+
+  fun get[T](b: ?Box[T]) -> ?T
+    b.value
+
+  sub main()
+    bi = Box(value: 7)
+    bs = Box(value: String("s!"))
+    print(get(?bi), get(?bs))
+
+test "a Map's value through a read view", "m1"
+  obj R
+    m: Map[Int, String]
+
+  fun f(r: ?R) -> ?String
+    r.m.get(1) ?? "none"
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("m1"))
+    r = R(m: <m)
+    print(f(?r))
+
+test "a header over a projected place binds views", "o! who!"
+  obj In
+    name: String
+
+  enum Tok
+    who(p: In)
+    num(n: Int)
+
+  obj R
+    o: String?
+    tk: Tok
+
+  fun f(r: ?R) -> ?String
+    if r.o as v
+      return v
+    "none"
+
+  fun g(r: ?R) -> ?String
+    match r.tk
+      .who(p) => p.name
+      .num(n) => "num"
+
+  sub main()
+    r = R(o: String("o!"), tk: Tok.who(p: In(name: String("who!"))))
+    print(f(?r), g(?r))
+
+test "a view held in a field starts a path with that view's loans", "a b"
+  obj R
+    name: String
+
+  obj W
+    r: ?R
+
+  sub main()
+    a = R(name: String("a"))
+    b = R(name: String("b"))
+    w = W(r: ?a)
+    k = w.r.name
+    w = W(r: ?b)
+    print(k, w.r.name)
+
+test "plain data is copied: an Int and a plain object", "1 2 9 9"
+  obj Pt
+    x: Int
+    y: Int
+
+  obj R
+    n: Int
+    pt: Pt
+
+  sub main()
+    rr = R(n: 1, pt: Pt(x: 2, y: 3))
+    r = ?rr
+    n = r.n
+    pt = r.pt
+    rr = R(n: 9, pt: Pt(x: 9, y: 9))
+    print(n, pt.x, rr.n, rr.pt.x)
+
+test "a closure and a task capture a projected place", "3 3"
+  obj R
+    name: String
+
+  fun work(v: ?String) -> Int
+    v.len
+
+  sub main()
+    rr = R(name: String("abc"))
+    r = ?rr
+    k = r.name
+    c = |?k| k.len
+    j = work(r.name)&
+    print(c(), >j)
+
+test "a clone of a projected slice", "bc"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> String
+    +r.name[1..]
+
+  sub main()
+    r = R(name: String("abc"))
+    print(f(?r))
+
+fail "the owner changes while a projected view is in use", "while a read view of it is still in use"
+  obj R
+    name: String
+
+  fun nm(r: ?R) -> ?String
+    r.name
+
+  sub main()
+    rr = R(name: String("a"))
+    k = nm(?rr)
+    rr = R(name: String("b"))
+    print(k)
+
+fail "a loop's list cleared while a projected element is kept", "still in use"
+  obj R
+    name: String
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    k: ?String = "q"
+    for r in ?rs
+      k = r.name
+    !rs.clear()
+    print(k)
+
+fail "from an owner, keeping a view still takes a `?`", "?rr.name"
+  obj R
+    name: String
+
+  sub main()
+    rr = R(name: String("a"))
+    k = rr.name
+    print(k)
+
+fail "from a write view, a kept read view still takes a `?`", "?w.name"
+  obj R
+    name: String
+
+  sub f(w: !R)
+    k = w.name
+    print(k)
+
+  sub main()
+    rr = R(name: String("a"))
+    f(!rr)
+
+fail "a call given an owner bare is no read view to start from", "`?first(rs).name`"
+  obj R
+    name: String
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    k = first(rs).name
+    print(k)
+
+fail "a local handle is no read view", "?s.name"
+  obj In
+    name: String
+
+  sub main()
+    s = *In(name: String("a"))
+    k = s.name
+    print(k)
+
+fail "no projection rescues a temporary", "pass(mkr()).name"
+  obj R
+    name: String
+
+  fun pass(r: ?R) -> ?R
+    r
+
+  fun mkr() -> R
+    R(name: String("a"))
+
+  sub main()
+    k = pass(mkr()).name
+    print(k)
+
+fail "an owner type expected: the error offers a clone, not a view", "+r.name"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> Int
+    s: String = r.name
+    s.len
+
+  sub main()
+    rr = R(name: String("a"))
+    print(f(?rr))
