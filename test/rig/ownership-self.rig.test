@@ -573,6 +573,116 @@ fail "self view of temporary outlives statement", "31:5: a view of the temporary
   u = (ps if c else qs)[1].arr()
   print(r, s.n, t, u)
 
+fail "self through a view result keeps what it views", "41:11: a view of the temporary `mkrs()` outlives its statement", "42:11: a view of the temporary `mkrs()` outlives its statement", "43:11: a view of the temporary `mkr(\"c\")` outlives its statement", "44:11: a view of the temporary `mkrs()` outlives its statement", "45:10: a view of the temporary `mkr(\"e\")` outlives its statement", "47:15: a view of the temporary `mkrs()` outlives its statement", "48:10: a view of the temporary `mkrs()` outlives its statement", "52:2: cannot drop `rs` while a read view of it is still in use", errors: 8
+  # A method's self reached through a view a call returns is that
+  # view's place: the method's result keeps what the view keeps, as
+  # `?first(mkrs()).inn` does, here a temporary its statement drops,
+  # whatever the type of the part the path reaches (an object, a Map, a
+  # List's element, a shared handle's target). Through a view of a
+  # named owner, the result keeps a view of the owner.
+
+  obj In
+    name: String
+
+    fun nam(?@) -> ?String
+      ?@name
+
+  obj R
+    inn: In
+    ins: List[In]
+    m: Map[Int, String]
+    sh: *In
+
+  fun mki(s: Static) -> In
+    In(name: String(s, "!"))
+
+  fun mkr(s: Static) -> R
+    ins = List[In]()
+    !ins.push(mki("i0"))
+    m = Map[Int, String]()
+    !m.put(1, String(s, "?"))
+    R(inn: mki(s), ins: <ins, m: <m, sh: *mki("sh"))
+
+  fun mkrs() -> List[R]
+    x = List[R]()
+    !x.push(mkr("r0"))
+    <x
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun pass(r: ?R) -> ?R
+    r
+
+  a = first(mkrs()).inn.nam()
+  b = first(mkrs()).m.get(1) ?? "none"
+  c = ?pass(mkr("c")).inn.nam()
+  d = first(mkrs()).ins[0].nam()
+  e = pass(mkr("e")).sh.nam()
+  l = List[?String]()
+  !l.push(first(mkrs()).inn.nam())
+  if first(mkrs()).m.get(1) as z
+    print(z)
+  rs = mkrs()
+  f = pass(first(?rs)).inn.nam()
+  <rs
+  print(a, b, c, d, e, l.len, f)
+
+test "self through a view result used in its statement", '''
+  r0!
+  r0?
+  c! i0! sh!
+  r0?
+  r0! r0? i0! sh!
+'''
+  # A method's self reached through a view a call returns may be
+  # used within its statement, and through a view of a named owner
+  # while the owner lives.
+
+  obj In
+    name: String
+
+    fun nam(?@) -> ?String
+      ?@name
+
+  obj R
+    inn: In
+    ins: List[In]
+    m: Map[Int, String]
+    sh: *In
+
+  fun mki(s: Static) -> In
+    In(name: String(s, "!"))
+
+  fun mkr(s: Static) -> R
+    ins = List[In]()
+    !ins.push(mki("i0"))
+    m = Map[Int, String]()
+    !m.put(1, String(s, "?"))
+    R(inn: mki(s), ins: <ins, m: <m, sh: *mki("sh"))
+
+  fun mkrs() -> List[R]
+    x = List[R]()
+    !x.push(mkr("r0"))
+    <x
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun pass(r: ?R) -> ?R
+    r
+  print(first(mkrs()).inn.nam())
+  print(first(mkrs()).m.get(1) ?? "none")
+  print(?pass(mkr("c")).inn.nam(), first(mkrs()).ins[0].nam(), pass(mkr("e")).sh.nam())
+  rs = mkrs()
+  f = pass(first(?rs)).inn.nam()
+  g = first(?rs).m.get(1) ?? "none"
+  h = first(?rs).ins[0].nam()
+  i = first(?rs).sh.nam()
+  if first(?rs).m.get(1) as z
+    print(z)
+  print(f, g, h, i)
+
 fail "self view stored in argument", "36:3: cannot reassign `h` while a write view of it is still in use", "44:4: cannot use `h.v` while a write view of `h` is still in use", "53:6: cannot use `h.v` while a write view of `h` is still in use", "63:6: cannot use `h.v` while a write view of `h` is still in use", errors: 4
   # A `!@` method may store a view of its self in another `!`
   # argument, which keeps a view of self in use while the argument holds it
