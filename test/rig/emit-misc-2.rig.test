@@ -2134,3 +2134,42 @@ test "closure clones an optional handle", '''
   print(f())
   if o as q
     print(q.n)
+
+test "a `?` on an ordered text operand reads the text the bare name does", '''
+  greater
+  true false true false
+  true true false true
+  true false
+'''
+  # `?x < y` orders the bytes `x` holds, whether `x` owns its text, views
+  # it, is a field, or is bound by a `for`, an `as` or a `match`.
+  obj P
+    name: String
+
+  enum E
+    named(n: String)
+    other
+
+  fun later(s: ?String, t: ?String) -> Bool
+    ?s > ?t
+
+  words: List[String] = List()
+  !words.push(String("b"))
+  !words.push(String("a"))
+  prev = String()
+  count = 0
+  for w in ?words
+    print("greater") if count > 0 and ?prev > w
+    prev = +w
+    count += 1
+  a = String("b")
+  t = ?words[1]
+  p = P(name: String("c"))
+  print(?a > t, ?a < t, t <= ?p.name, ?p.name <= ?a)
+  o: String? = String("b")
+  e = E.named(n: String("d"))
+  if o as x
+    print(?x >= t, later(?x, t), ?words[0] < ?x, ?x != t)
+  match e
+    .named(n) => print(?n > ?p.name, t >= ?n)
+    .other => pass
