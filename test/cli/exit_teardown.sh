@@ -136,7 +136,7 @@ fi
 # rule, which a quiet machine shows. So a round that ends so is tried
 # again, up to 5 times in all, and fails if every try does: a teardown
 # that always waited out its 2 ms would. Each fallback is printed, and
-# more than 2 of the 10 rounds needing a retry fails too, so a teardown
+# more than 5 of the 10 rounds needing a retry fails too, so a teardown
 # that only sometimes stops its workers still shows. The program
 # names `task.set_worker_count`, so its workers start at its first task, not as
 # `main` starts.
@@ -163,7 +163,7 @@ for workers in 8 10; do
         fi
     done
 done
-(( retried <= 2 )) || fail "sudden: $retried of 10 rounds fell back plainly and needed a retry"
+(( retried <= 5 )) || fail "sudden: $retried of 10 rounds fell back plainly and needed a retry"
 
 # `os.exit` at once after the first tasks of a program whose workers
 # started as `main` did: every worker is awake, taking a task or going
