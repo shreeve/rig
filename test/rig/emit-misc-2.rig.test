@@ -2127,6 +2127,73 @@ test "a `none` handler inside a fallback read by address", '''
       print(x)
     print(((f(?a, k) catch none) ?? z)[0], ((f(?a, k) catch |_| none) ?? z)[0], ((f(?a, 1) catch none) ?? z).len, ((f(?a, k) catch none) ?? z)[0..1].len)
 
+test "a copy chosen by a branch inside a block that yields a view", whole: true, '''
+  3 2
+  3 true
+  2
+  3
+  3
+  2 3 3 2 2
+  2 3
+  2 true
+  2
+  2 3 2 3 2
+'''
+  # A handler's block, an `if` block, and an arm's block yield a view
+  # held by pointer; the statements before the value copy a `Q` that a
+  # branch chooses, which is the value each view sees.
+  error E
+    bad
+    worse
+
+  obj Q
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+
+  fun mkf(v: ?Q, k: Bool) -> (?Q)!E
+    return E.bad if not k
+    v
+
+  fun tl(a: ?Q, y: ?Q, z: ?Q, t: Bool) -> ?Q
+    mkf(a, false) catch |_|
+      r: Q = y if t else z
+      print(r.a)
+      z
+
+  sub main()
+    a = Q(a: 1, b: 1, c: 1, d: 1)
+    b = Q(a: 2, b: 2, c: 2, d: 2)
+    c = Q(a: 3, b: 3, c: 3, d: 3)
+    z = ?b
+    y = ?c
+    for t in [true, false]
+      v = mkf(?a, false) catch |_|
+        r: Q = y if t else z
+        m: Q = match r.a
+          3 => z
+          _ => y
+        print(r.a, m.a)
+        z
+      w = mkf(?a, false) catch |e|
+        r: Q = y if t else z
+        print(r.a, e matches .bad)
+        y
+      u: ?Q = if t
+        r: Q = z if t else y
+        print(r.a)
+        y
+      else
+        z
+      s: ?Q = match t
+        true =>
+          r: Q = y if t else z
+          print(r.a)
+          z
+        false => y
+      print(v.a, w.a, u.a, s.a, tl(?a, y, z, t).a)
+
 test "immediately invoked closures with captures", '''
   15
   2
