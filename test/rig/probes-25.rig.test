@@ -1214,7 +1214,7 @@ fail "review-payload-view-5-d01 branch of views part live", "cannot change `a.e`
   y = W(e: mk(2))
   f(!x, !y, true)
 
-fail "review-payload-view-5-d02b hint followthrough", "`!a if c else !b.e` owns an `E`, which can't be copied by `=`: write `+!a if c else !b.e` to clone it or `?!a if c else !b.e` to view it"
+fail "review-payload-view-5-d02b hint followthrough", "`(!a if c else !b).e` owns an `E`, which can't be copied by `=`: write `+(!a if c else !b).e` to clone it or `?(!a if c else !b).e` to view it"
   obj Res
     n: Int
     v: List[Int]
