@@ -22,13 +22,13 @@ check() {
     grep -q '¿' case.txt || fail "$name: no place marked"
     local side rc
     if grep -q '¡' case.txt; then
-        sed 's/[¿¡]/ /g' case.txt > bare/case.rig
+        sed 's/¿/ /g; s/¡/ /g' case.txt > bare/case.rig
         (cd bare && RIG_OUT_DIR="$PWD/../out/none" "$RIG" emit case.rig > /dev/null 2> ../none.err) && fail "$name: compiles with no \`?\` written"
         local keeps reports
         keeps=$(grep -c '¿' case.txt) reports=$(grep -c ' is for use: ' none.err)
         [[ -n $refused || $keeps -eq $reports ]] || fail "$name: $keeps keeps, $reports reports: $(cat none.err)"
         pair 's/¿/?/g; s/¡/ /g' 's/¿/ /g; s/¡/?/g'
-        pair 's/¿/?/g; s/¡/ /g' 's/[¿¡]/?/g'
+        pair 's/¿/?/g; s/¡/ /g' 's/¿/?/g; s/¡/?/g'
     else
         pair 's/¿/ /g' 's/¿/?/g'
     fi
