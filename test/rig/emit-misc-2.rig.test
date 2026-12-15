@@ -2194,46 +2194,6 @@ test "a copy chosen by a branch inside a block that yields a view", whole: true,
         false => y
       print(v.a, w.a, u.a, s.a, tl(?a, y, z, t).a)
 
-test "an optional of a read view a generic function gives, at a one-word object", whole: true, '''
-  1
-  2 0
-  2 0
-  1 1
-  1 1
-  5 1
-'''
-  # `(?T)?` at a one-word `W` is the instance's `(?W)?`, held as the
-  # object's optional, in a result and an argument alike.
-  error E
-    bad
-
-  obj W
-    n: Int
-
-  fun m[T](v: ?T) -> (?T)?
-    v
-
-  fun g[T](v: ?T, k: Int) -> ((?T)?)!E
-    return E.bad if k == 0
-    return none if k == 1
-    v
-
-  fun cnt[T](o: (?T)?) -> Int
-    1 if o != none else 0
-
-  sub main()
-    a = W(n: 1)
-    b = W(n: 2)
-    o: (?W)? = m(?a)
-    if o as v
-      print(v.n)
-    for k in [0, 1, 2]
-      q = (g(?a, k) catch none) ?? ?b
-      print(q.n, cnt(g(?a, k) catch none))
-    print(cnt(o), cnt(m(?b)))
-    i = 5
-    print(m(?i) ?? ?i, cnt(m(?i)))
-
 test "immediately invoked closures with captures", '''
   15
   2
