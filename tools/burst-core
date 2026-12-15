@@ -66,6 +66,9 @@ if [ -n "$dead" ]; then
   echo "burst-core: $(printf '%s\n' $dead | wc -l) died on the first run:"; sed 's/^/  /' .swarm/errors.log | cut -c1-240
   # Each death's area, as test/rig.rip names one; a pack's build and a
   # matrix shard have none of their own, so they are not rerun and count.
+  # A shard of the generated ownership tests (views, views-full) is rerun
+  # once with its area: the shards that passed skip (views.py --cached),
+  # so only the dead ones run again, and one a load killed passes.
   areas=""; stuck=""
   for n in $dead; do case $n in
     (build.unit) areas="$areas unit";;
@@ -86,6 +89,13 @@ if [ -n "$dead" ]; then
   dead=$(printf '%s\n' $dead $stuck | grep .)
 fi
 echo "burst-core: $(( $(date +%s) - start )) s in all"
+# Every generated ownership test against test/views/known.txt: `+ CLASS ID`
+# a finding it does not list, `- CLASS ID` one it lists that is gone;
+# `test/views/views.py --apply FILE` applies the lines to known.txt.
+if [ -d .zig-cache/rig-tests/views/out/full ]; then
+  echo "burst-core: views-full against test/views/known.txt:"
+  python3 test/views/views.py --set full --report 2>&1 | head -400 | sed 's/^/  /'
+fi
 if [ -n "$dead" ]; then
   echo "burst-core: died twice, or not rerun:"; printf '  %s\n' $dead
   [ -f .swarm/errors.log ] && sed 's/^/  /' .swarm/errors.log | cut -c1-240
