@@ -3,7 +3,7 @@
 What changed in Rig, newest release first. An entry "Unreleased",
 when there is one, lists what `main` carries beyond the last tag; each
 release's notes, its summary, are in [docs/releases/](docs/releases/),
-0.7.2's in [docs/releases/v0.7.2.md](docs/releases/v0.7.2.md). The
+0.7.3's in [docs/releases/v0.7.3.md](docs/releases/v0.7.3.md). The
 "Breaking" and "Upgrading" sections go with the migration guide,
 [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md), whose last section,
 "From 0.4 to 0.5", takes a 0.4 program to 0.5.0 with
@@ -16,11 +16,13 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## Unreleased (0.7.3)
+## v0.7.3 (2026-12-15)
+
+The [release notes](docs/releases/v0.7.3.md) summarize it.
 
 ### Breaking
 
-- **A method called through a view a call returns keeps what that view views.** v0.7.1 and v0.7.2 accepted a method's result, `Map.get`'s included, through a field or an element of a call's view result and dropped what that view views, so `k = first(mkrs(?t)).inn.nam()`, `k = pass(mk()).m.get(1) ?? "none"`, `!l.push(first(mkrs(?t)).inn.nam())`, and `if first(mkrs(?t)).m.get(1) as z` read the freed `mkrs(?t)`, and `k = first(?l).inn.nam()` let `<l` run while `k` viewed it; each is now an error ("a view of the temporary `mkrs(?t)` outlives its statement", "cannot drop `l` while a read view of it is still in use"), and the same used within its statement, `print(first(mkrs(?t)).inn.nam())`, or kept while its owner lives stays.
+- **A method called through a view a call returns keeps what that view views.** v0.7.1 and v0.7.2 accepted a method's result, `Map.get`'s included, through a field or an element of a call's view result and dropped what that view views, so `k = first(mkrs(?t)).inn.nam()`, `k = pass(mk()).m.get(1) ?? "none"`, `!l.push(first(mkrs(?t)).inn.nam())`, and `if first(mkrs(?t)).m.get(1) as z` read the freed `mkrs(?t)`, and `k = first(?l).inn.nam()` let `<l` run while `k` viewed it; each is now an error ("a view of the temporary `mkrs(?t)` outlives its statement", "cannot drop `l` while a read view of it is still in use"), and the same used within its statement, `print(first(mkrs(?t)).inn.nam())`, or kept while its owner lives stays. So does a `for` over such a part: `for x in first(?rs).ins` with `!rs.clear()` in the body, or `k = x.nam()` kept past the loop, read the freed `rs` and is now an error ("cannot change `rs` while a read view of it is still in use"), with the `?` on the header too; a loop over a part the header copies (plain data) holds only what the copy holds.
 
 ### Fixed
 
@@ -29,6 +31,13 @@ the `rig` to check with).
 - **A name a header binds over a call that holds only views is a view, forwarded bare.** `for v in pass(?m).values()`, `for v in vw.values()` with `vw = ?m`, and `for v in pass(vw).values()` with `k = v` said "`v` is for use", though the first is the header fix the error for `for v in pass(m).values()` offers. What the call makes holds only the views it was given, so its names are views (Core sentence 4); a change of `m` while `k` lives is still an error.
 - **A type parameter's value a header binds over a view is forwarded bare.** `for x in xs` over `xs: ?List[T]` with `return x`, the same over `?xs`, `if o as v` over `o: ?(T?)` with `return v`, and `k = x` over `?xs` said "cannot return a view of `x`, which belongs to this function" or asked for `?x`. Their names are views of their places, as they are for a concrete type; over an owner (`for x in xs` of `xs: List[T]`) the `?` is still asked for.
 - **`?bs[..].len` checks.** A length read through a slice made with no `?` stopped a self-checking build with "an implicit view the ownership checker never walked".
+- **Two programs that passed `rig check` failed to build.** A `none` handler read in place, `((f(?a, 0) catch none) ?? z)[0]` (also `catch |_| none` and a `for` over it), and a copy an `if` or a `match` chooses inside a block that yields a view, `r: Q = y if t else z` there; both build and run.
+- **`tools/migrate-0.7.py`** reads `rig check`'s loop-order warnings where they are, so a 0.7 file is no longer swapped back with no word; holds a swap only for errors on the swapped loops' own lines; and puts its files back when it is stopped during the check.
+
+### Tests
+
+- **The generated ownership tests are in the suite.** `test/views/` generates every combination of header, value, and keep that 0.7.2's rule was written from, about 324,000 programs, each with the verdict the rule gives it: checked, built, and run with freed memory detected, its Zig compared with its twin's, and compared with the reference ownership checker. A sample runs in the core suite (`swarm test/rig.rip views`) and all of them before each release (`views-full`); `test/views/known.txt` lists what is known and not yet fixed, and refuses any safety finding.
+- **The reference ownership checker (`rig-oracle`) follows CORE in six more places** where it was too strict, and keeps a slice's loans on its elements, which it lost.
 
 ## v0.7.2 (2026-12-15)
 
