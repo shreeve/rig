@@ -10864,7 +10864,6 @@
 9 part.while:own:vtr:ret:none:-?
 9 part.while:own:vtr:ret:none:?-
 9 part.while:own:vtr:ret:none:??
-oracle trap:gen_keep#?- show C2 66:9 a bare `x` owns a resource and would be copied; write `<` or `+`
 place part.arr:own:dint:new:none
 place part.arr:own:int:new:none
 place part.find:own:dint:new:none
