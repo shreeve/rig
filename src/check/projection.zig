@@ -51,6 +51,50 @@ pub fn noteSelf(self: *Checker, recv: Sexp) Error!void {
     if (try projectable(self, recv, ty)) try self.projections.append(self.ctx.allocator, .{ .node = recv.list.id, .self = true });
 }
 
+/// `root`, the source of a chain (`xs.filter(..)`, a loop over it),
+/// checked only to learn its type (`StdFormCheck.synthSource`, whose
+/// facts are taken back): a place found to be a read view as it was
+/// typed (`noteValue`) is the chain's self, `?xs.filter(..)`.
+pub fn chainRoot(self: *Checker, root: Sexp) Error!void {
+    if (!sema.projection or root != .list or root.list.id == 0) return;
+    var i = self.projections.items.len;
+    while (i > 0) {
+        i -= 1;
+        const f = self.projections.items[i];
+        if (f.node != root.list.id) continue;
+        if (!f.self) try self.projections.append(self.ctx.allocator, .{ .node = f.node, .self = true });
+        return;
+    }
+}
+
+/// Whether `e`, just typed, is a place the projection reads as a view.
+pub fn reads(self: *Checker, e: Sexp) Error!bool {
+    if (!sema.projection or e != .list or e.list.id == 0) return false;
+    const ty = self.ctx.typeOf(e) orelse return false;
+    return projectable(self, e, ty);
+}
+
+/// `loop`, a Map's or a Set's loop over a place the projection reads as
+/// a view (`for v in r.m`), now walking `?r.m.items()`
+/// (`rig.Parser.tableLoop`): its `?` and its source count as written, as
+/// for `for v in ?r.m`, so its names are views.
+pub fn noteTableLoop(self: *Checker, loop: Sexp) Error!void {
+    const source = ir.For.source(loop);
+    if (!source.isKind(.call)) return;
+    const read = ir.Member.object(ir.Call.callee(source));
+    if (!read.isKind(.read)) return;
+    for ([_]Sexp{ source, read, ir.Read.operand(read) }) |n| if (n == .list and n.list.id != 0) try self.projected.put(self.ctx.allocator, n.list.id, {});
+}
+
+/// `source`, a slice a `for` walks where it stands, which the loop reads
+/// as `?xs[a..b]` (its mode made `read`): its header's names are views
+/// when the slice is of a place reached through a read view, as for the
+/// `?` written (`made`).
+pub fn noteSource(self: *Checker, source: Sexp) Error!void {
+    if (!sema.projection or source != .list or source.list.id == 0) return;
+    if (try through(self, source)) try self.projected.put(self.ctx.allocator, source.list.id, {});
+}
+
 /// Whether the source writes `e` as a view the projection made: a `?x`
 /// it wrote, its place, or a `for`'s source it made read (`rewrite`).
 pub fn made(self: *const Checker, e: Sexp) bool {
@@ -80,17 +124,15 @@ fn projectable(self: *Checker, e: Sexp, ty: TypeId) Error!bool {
 }
 
 /// Whether the path of `e`, a field, element, or slice, starts at a read
-/// view: a part of it on the way to its root is one.
+/// view: the first part of it on the way to its root that is a view is
+/// an existing read view (`isStart`).
 fn through(self: *Checker, e: Sexp) Error!bool {
     var p = ir.get(e, .object);
     var depth: u32 = 0;
     while (depth < 64) : (depth += 1) {
         const ty = self.ctx.typeOf(p) orelse return false;
         if (self.isPoison(ty)) return false;
-        switch (self.ctx.types.get(ty)) {
-            .read_view, .slice, .string_view => return if (p.isKind(.call)) try callViews(self, p) else headerViews(self, p),
-            else => {},
-        }
+        if (isViewType(self, ty)) return isStart(self, p, 0);
         if (sema.isCell(self.ctx, sema.unwrapViews(self.ctx, ty))) return false;
         if (!p.isKind(.member) and !p.isKind(.index)) return false;
         p = ir.get(p, .object);
@@ -98,48 +140,113 @@ fn through(self: *Checker, e: Sexp) Error!bool {
     return false;
 }
 
-/// Whether `name`, when a header binds it, is a view: its header reads
-/// a view, or writes its `?` (`for r in ?rs`, `if ?r.o as v`), as the
-/// projection does for a place it reads as one. A name a header binds
-/// reading an owner bare is for use (B+), no read view to start from.
-fn headerViews(self: *Checker, name: Sexp) bool {
-    if (name != .src) return true;
-    const id = self.ctx.symbolOf(name) orelse return true;
-    const h = self.header_names.get(id) orelse return true;
-    if (h.marked) return true;
-    if (h.form != .@"for" and h.subject.isKind(.read)) return true;
-    const ty = self.ctx.typeOf(h.subject) orelse return false;
+fn isViewType(self: *Checker, ty: TypeId) bool {
     return switch (self.ctx.types.get(ty)) {
         .read_view, .slice, .string_view => true,
         else => false,
     };
 }
 
+/// Whether `p`, a value whose type is a read view, is an existing read
+/// view a path may start at: one written `?x`; a name (a parameter, a
+/// local view, `@`) but one a header binds reading an owner bare
+/// (`headerViews`); a field or element that holds a view, whatever holds
+/// it (Q2); a slice of a read view, or of a place reached through one; a
+/// call's result whose every viewed input is one (Q1, `callViews`). A
+/// slice or a call's result made of an owner read bare (`s[0..]`,
+/// `pass(rs)`, `s.reverse()`) is not.
+fn isStart(self: *Checker, p: Sexp, depth: u8) Error!bool {
+    if (depth > 16) return false;
+    if (p.isKind(.read)) return readStarts(self, p, depth);
+    const ty = self.ctx.typeOf(p) orelse return false;
+    if (self.isPoison(ty)) return false;
+    // A header's `as` unwraps what it reads: a `(?T)?` is a read view too.
+    const viewed = sema.unwrapOptionals(self.ctx, ty);
+    if (self.ctx.types.get(viewed) == .static) return true;
+    if (!isViewType(self, viewed)) return false;
+    if (p == .src) return headerViews(self, p, depth);
+    if (p.isKind(.call)) return callViews(self, p, depth);
+    if (rig.isRangeIndex(p)) {
+        const object = ir.Index.object(p);
+        const oty = self.ctx.typeOf(object) orelse return false;
+        if (self.isPoison(oty)) return false;
+        return if (isViewType(self, oty)) isStart(self, object, depth + 1) else through(self, p);
+    }
+    if (p.isKind(.member) or p.isKind(.index)) return true;
+    // A value that branches or a loop used as one (a chain's consumer
+    // `find`, an `if`): every value it may give is (`none` aside).
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, p, &leaves);
+    var any = false;
+    for (leaves.items) |leaf| {
+        if (CompatCheck.sameNode(leaf, p)) return false;
+        const lty = self.ctx.typeOf(leaf) orelse return false;
+        if (self.ctx.types.get(lty) == .none_literal) continue;
+        if (!try isStart(self, leaf, depth + 1)) return false;
+        any = true;
+    }
+    return any;
+}
+
+/// Whether `read`, a `?x`, is an existing read view: one the source
+/// writes, or the projection does. One a rewrite made (the iterator a
+/// `for` holds, `?s.reverse()`) is what it reads: a call's result whose
+/// inputs are (`callViews`), or a place reached through one.
+fn readStarts(self: *Checker, read: Sexp, depth: u8) Error!bool {
+    const at = self.ctx.span(read).start;
+    if ((at < self.ctx.source.len and self.ctx.source[at] == '?') or made(self, read)) return true;
+    const o = ir.Read.operand(read);
+    if (o.isKind(.call)) return callViews(self, o, depth + 1);
+    if (o.isKind(.member) or o.isKind(.index)) return through(self, o);
+    return isStart(self, o, depth + 1);
+}
+
+/// Whether `name`, a view, is an existing read view: one no header
+/// binds, or one whose header reads a read view, or writes its `?`
+/// (`for r in ?rs`, `if ?r.o as v`, `match ?e`), as the projection does
+/// for a place it reads as one. A name a header binds reading an owner
+/// bare is for use (B+), no read view to start from.
+fn headerViews(self: *Checker, name: Sexp, depth: u8) Error!bool {
+    const id = self.ctx.symbolOf(name) orelse return true;
+    // A name a rewritten loop holds its source in is that source.
+    if (self.hidden_values.get(id)) |held| return isStart(self, held, depth + 1);
+    const h = self.header_names.get(id) orelse return true;
+    if (h.marked) return true;
+    return isStart(self, h.subject, depth + 1);
+}
+
 /// Whether `call`'s read view result is an existing read view: each
-/// input its result may view is a view, or written with `?`, or a place
-/// the projection reads as one.
-fn callViews(self: *Checker, call: Sexp) Error!bool {
+/// input its result may view is one, or written with `?`, or a place
+/// the projection reads as one (Q1).
+fn callViews(self: *Checker, call: Sexp, depth: u8) Error!bool {
     const params = self.ctx.callParamsOf(call);
     const callee = ir.Call.callee(call);
-    const has_recv = if (params) |p| p.fills.len > 0 and p.fills[0] == .self else false;
-    if (callee.isKind(.member) and has_recv and params.?.resultCarriesSelf()) {
-        if (!try viewedInput(self, ir.Member.object(callee))) return false;
+    // A call with no parameters recorded (a chain's stage, a built-in
+    // method) may view its self and each argument.
+    const carries_self = if (params) |p| p.fills.len > 0 and p.fills[0] == .self and p.resultCarriesSelf() else true;
+    if (callee.isKind(.member) and carries_self and !try isNamespace(self, ir.Member.object(callee))) {
+        if (!try viewedInput(self, ir.Member.object(callee), depth)) return false;
     }
     for (ir.Call.args(call), 0..) |a, i| {
         if (params) |p| if (!p.resultCarries(i)) continue;
-        if (!try viewedInput(self, if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a)) return false;
+        if (!try viewedInput(self, if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a, depth)) return false;
     }
     return true;
 }
 
-fn viewedInput(self: *Checker, a: Sexp) Error!bool {
-    if (a.isKind(.read)) return true;
+/// Whether `e`, the object of a call's callee, names a module or a type
+/// (`m.f(x)`, `T.f(x)`): no self.
+fn isNamespace(self: *Checker, e: Sexp) Error!bool {
+    return (try CallCheck.moduleNamed(self, e)) != null or (try CallCheck.namedType(self, e)) != null;
+}
+
+fn viewedInput(self: *Checker, a: Sexp, depth: u8) Error!bool {
+    if (a.isKind(.read)) return readStarts(self, a, depth);
     const ty = self.ctx.typeOf(a) orelse return false;
     if (self.isPoison(ty)) return false;
-    switch (self.ctx.types.get(ty)) {
-        .read_view, .slice, .string_view, .static => return true,
-        else => {},
-    }
+    const viewed = sema.unwrapOptionals(self.ctx, ty);
+    if (self.ctx.types.get(viewed) == .static or isViewType(self, viewed)) return isStart(self, a, depth + 1);
     return a == .list and (a.isKind(.member) or a.isKind(.index)) and try projectable(self, a, ty);
 }
 

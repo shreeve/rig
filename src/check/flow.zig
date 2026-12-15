@@ -25,6 +25,7 @@ const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
+const Projection = @import("projection.zig");
 
 /// `e`'s type, checked only to learn it (`beginQuiet`).
 pub fn synthQuiet(self: *Checker, e: Sexp) Error!TypeId {
@@ -675,16 +676,21 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             try ViewCheck.viewSlice(self, source, if (mode == .read) .read else .write)
         else
             try PatternCheck.synthExpr(self, source);
+        // A slice walked as `?xs[a..b]` is, of a place reached through a
+        // read view, is one (`check/projection.zig`).
+        if (mode == .read and rig.isRangeIndex(source)) try Projection.noteSource(self, source);
         // A Map or a Set is walked by the iterator its `items()` gives:
         // the loop is checked again over it (`tableLoop`).
         switch (try tableFor(self, node, source, mode, source_ty)) {
             .no => {},
             .rejected => source_ty = self.t().invalid_id,
             .rewrite => {
+                const projected = mode == .iter and try Projection.reads(self, source);
                 try self.ctx.rollback(mark);
                 const open = self.ctx.pauseTrail();
                 try self.ctx.parser.?.tableLoop(node, (try CallCheck.hashTable(self, sema.unwrapViews(self.ctx, source_ty))) == .map);
                 self.ctx.resumeTrail(open);
+                if (projected) try Projection.noteTableLoop(self, node);
                 leaveLoop(self, &frame);
                 return checkFor(self, node);
             },

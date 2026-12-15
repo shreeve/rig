@@ -375,3 +375,74 @@ test "an optional place where a generic optional view goes", "2 2"
     !xs.push(String("b"))
     o = O(paths: <xs)
     print(f(?o), g(?o))
+
+test "a loop over a Map, a slice, and a chain, each reached through a read view", "v1 x1 x0"
+  obj R
+    m: Map[Int, String]
+    xs: List[String]
+
+  fun fm(r: ?R) -> ?String
+    k: ?String = "none"
+    for v in r.m
+      k = v.value
+    k
+
+  fun fs(r: ?R) -> ?String
+    k: ?String = "none"
+    for v in r.xs[1..]
+      k = v
+    k
+
+  fun fc(r: ?R) -> ?String
+    k: ?String = "none"
+    for v in r.xs.reverse()
+      k = v
+    k
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("v1"))
+    xs = List[String]()
+    !xs.push(String("x0"))
+    !xs.push(String("x1"))
+    r = R(m: <m, xs: <xs)
+    print(fm(?r), fs(?r), fc(?r))
+
+test "a header over a found element read with a `?` binds a view", "b!"
+  obj P
+    name: String
+    n: Int
+
+  sub main()
+    ps = List[P]()
+    !ps.push(P(name: String("a!"), n: 1))
+    !ps.push(P(name: String("b!"), n: 3))
+    k: ?String = "none"
+    if ?ps.find(|q| q.n > 2) as v
+      k = v.name
+    print(k)
+
+fail "a chain over an owner, bare, is no read view to start from", "?v.name"
+  obj R
+    name: String
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    for v in rs.reverse()
+      k = v.name
+      print(k)
+
+fail "a loop over a call given an owner bare binds names for use", "?v.name"
+  obj R
+    name: String
+
+  fun pass(rs: ?List[R]) -> ?List[R]
+    rs
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    for v in pass(rs)
+      k = v.name
+      print(k)
