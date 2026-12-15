@@ -4569,8 +4569,7 @@ pub const Emitter = struct {
     fn emitResultValue(self: *Emitter, value: Sexp, result: ?TypeId) Error!void {
         // A result that is a view held as a pointer, or an optional or a
         // fallible one, returns the pointer; an error value is itself.
-        // One that goes through the helpers is packed (`emitLift`).
-        if (result) |r| if (!self.packsOptional(self.unwrapFallible(r)) and self.isPtrViewTy(self.unwrapOptionals(self.unwrapFallible(r)))) {
+        if (result) |r| if (self.isPtrViewTy(self.unwrapOptionals(self.unwrapFallible(r)))) {
             const error_value = if (self.typeOf(value)) |t| self.facts.layout(.isErrorValue, t) else false;
             if (!error_value) return self.emitWriteViewPtr(value);
         };
@@ -7028,9 +7027,19 @@ pub const Emitter = struct {
                 return self.w.writeAll("))");
             },
             // A `T` or `none` that becomes an optional going through the
-            // helpers is packed into it, unless its context takes the
-            // pointer.
-            .lift => |lift| if (!want_ptr and !self.made(sexp, .lift)) return self.emitLift(sexp, lift, tail),
+            // helpers is packed into it; where its context takes the
+            // pointer, the pointer is (a view in `rig.Opt(rig.ReadView(T))`).
+            .lift => |lift| if (!self.made(sexp, .lift)) {
+                if (!want_ptr) return self.emitLift(sexp, lift, tail);
+                if (self.packsOptional(lift.into)) {
+                    const saved = self.making(sexp, .lift);
+                    defer self.coercing = saved;
+                    const opened = try self.openPacks(lift.into, facts.liftLevels(self.facts.types, lift));
+                    try self.emitValueWant(sexp, tail, true);
+                    for (0..opened) |_| try self.w.writeAll(")");
+                    return;
+                }
+            },
             // An error of a set without fields where one that carries
             // fields goes: a `rig.ErrorValue` of its code and none (inside
             // the optional it is lifted into).
