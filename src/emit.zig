@@ -3056,6 +3056,12 @@ pub const Emitter = struct {
 
     /// `emitStmt` after the mark of its place (`beginLine`).
     fn emitMarkedStmt(self: *Emitter, sexp: Sexp) Error!void {
+        // A statement inside a block whose value is a view held by
+        // pointer (`emitWriteViewPtr`) is not that value: what it yields,
+        // a `break` or a `return`, says itself whether it is a pointer.
+        const saved_ptr = self.ptr_tail;
+        defer self.ptr_tail = saved_ptr;
+        self.ptr_tail = false;
         try self.emitFlag(sexp);
         const erased = self.erased_slots.items.len;
         defer self.erased_slots.shrinkRetainingCapacity(erased);
@@ -9316,7 +9322,16 @@ pub const Emitter = struct {
     /// form gives the view `a` holds by pointer, the pointer `b` is, also
     /// where what reads the form follows a name to the value it views.
     fn emitFallback(self: *Emitter, fallback: Sexp, form: Sexp) Error!void {
-        if (self.typeOf(form)) |t| if (self.yieldsPointer(fallback, t)) return self.emitWriteViewPtr(fallback);
+        if (self.typeOf(form)) |t| {
+            if (self.yieldsPointer(fallback, t)) return self.emitWriteViewPtr(fallback);
+            // A `none` has the form's optional type, as a branch's does
+            // (`emitValueAs`): Zig would give `null` a type of its own,
+            // which a read of the form by address does not share.
+            if (self.facts.node(.isNoneLeaf, fallback) and self.facts.types.get(t) == .optional and !self.routesPayload(self.facts.types.get(t).optional)) {
+                try self.writeAsOpen(t);
+                return self.w.writeAll("null)");
+            }
+        }
         try self.emitValue(fallback, true);
     }
 
