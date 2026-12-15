@@ -65,6 +65,10 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
     const saved_in_place = self.expect.in_place;
     defer self.expect.in_place = saved_in_place;
     self.expect.in_place = operand;
+    // A sigil's operand is read as written, never as `?x`.
+    const saved_path_object = self.expect.path_object;
+    defer self.expect.path_object = saved_path_object;
+    self.expect.path_object = operand;
     if (rig.isRangeIndex(operand)) {
         return viewSlice(self, operand, kind);
     }

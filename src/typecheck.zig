@@ -735,8 +735,9 @@ pub const Checker = struct {
         /// (`cellMadeAway`).
         in_place: Sexp = .nil,
         /// With the projection on, the object of the field or element
-        /// being checked, which is read as its path's object, never as
-        /// `?x` (`Projection.place` leaves it before finding its slot).
+        /// being checked, or the operand of the view being made: read as
+        /// its path's object or as written, never as `?x`
+        /// (`Projection.place` leaves it before finding its slot).
         path_object: Sexp = .nil,
         /// How the element `index_use.at` is used (`indexUse`), so the error
         /// for a type with no index names the form that fits that use.
