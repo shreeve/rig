@@ -11,6 +11,10 @@
 # through mete itself), reruns the areas whose jobs died with 8 workers,
 # prints the verdict, and deletes the folder. It exits 0 only when every
 # job ran and none died. Burst is for correctness: never time anything.
+# A run that is stopped (its ssh dropped, ^C, a kill) leaves its folder,
+# marked `.stopped`: mete tasks of its suite may still be finishing in
+# it, and deleting it under them makes them fail on missing build files.
+# Each run first deletes the folders of runs stopped over an hour ago.
 #
 # RIG_SUITE_W sets the workers (default 64); a heavy load on burst only
 # slows the run, as mete shares the CPUs fairly between projects.
@@ -28,8 +32,11 @@ unset RIG_NO_CRASH_REPORT
 for t in bun rip swarm zig mete; do command -v $t >/dev/null || { echo "burst-core: no $t on burst"; return 2; }; done
 [ -x "$NEXUS" ] || { echo "burst-core: no nexus at $NEXUS"; return 2; }
 mkdir -p "$TMPDIR"
+find "$HOME/cpuq/worktrees" -maxdepth 2 -path '*/rig-core-*/.stopped' -mmin +60 2>/dev/null | while read -r f; do rm -rf "${f%/.stopped}"; done
 S10=${SHA:0:10}; D=$HOME/cpuq/worktrees/rig-core-$S10-$$
-trap 'cd ~; rm -rf "$D"' EXIT
+stopped=0
+trap 'stopped=1; exit 130' INT TERM HUP
+trap 'cd ~; if [ $stopped = 1 ]; then touch "$D/.stopped" 2>/dev/null; else rm -rf "$D"; fi' EXIT
 git clone -q git@github.com:shreeve/rig.git "$D/rig" || return 1
 git -C "$D/rig" fetch -q origin "$SHA" 2>/dev/null
 git -C "$D/rig" checkout -q --detach "$SHA" || { echo "burst-core: no commit $SHA"; return 1; }
