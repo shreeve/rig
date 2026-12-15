@@ -4569,7 +4569,8 @@ pub const Emitter = struct {
     fn emitResultValue(self: *Emitter, value: Sexp, result: ?TypeId) Error!void {
         // A result that is a view held as a pointer, or an optional or a
         // fallible one, returns the pointer; an error value is itself.
-        if (result) |r| if (self.isPtrViewTy(self.unwrapOptionals(self.unwrapFallible(r)))) {
+        // One that goes through the helpers is packed (`emitLift`).
+        if (result) |r| if (!self.packsOptional(self.unwrapFallible(r)) and self.isPtrViewTy(self.unwrapOptionals(self.unwrapFallible(r)))) {
             const error_value = if (self.typeOf(value)) |t| self.facts.layout(.isErrorValue, t) else false;
             if (!error_value) return self.emitWriteViewPtr(value);
         };
@@ -7708,7 +7709,7 @@ pub const Emitter = struct {
     fn yieldsPointer(self: *Emitter, e: Sexp, ty: TypeId) bool {
         // An optional that goes through the helpers is packed (`emitLift`):
         // a generic read view in `rig.Opt(rig.ReadView(T))` is one.
-        if (self.facts.types.get(ty) == .optional and self.routesPayload(self.facts.types.get(ty).optional)) return false;
+        if (self.packsOptional(ty)) return false;
         return self.isPtrViewExpr(e) and self.isPtrViewTy(self.unwrapOptionals(ty));
     }
 
@@ -7766,6 +7767,15 @@ pub const Emitter = struct {
     /// Whether a `T?` of payload `inner` goes through the helpers.
     fn routesPayload(self: *Emitter, inner: TypeId) bool {
         return self.facts.layout(.optionalRouted, .{ inner, self.strict_optionals });
+    }
+
+    /// Whether `ty` itself, not a view of it, is an optional that goes
+    /// through the helpers.
+    fn packsOptional(self: *Emitter, ty: TypeId) bool {
+        return switch (self.facts.types.get(ty)) {
+            .optional => |inner| self.routesPayload(inner),
+            else => false,
+        };
     }
 
     /// Whether `ty`, through any views, is an optional whose payload goes
