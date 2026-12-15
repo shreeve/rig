@@ -241,10 +241,12 @@ every test file, the doc examples, the examples, the torture input,
 the unit tests, the reference ownership checker, the scripts of
 `test/cli`, which `cli` runs alone, and the cases of
 `test/rig/probes-*.rig.test`, the probes of past reviews, which
-`probes` runs alone. The scripts add under a minute to the core warm
+`probes` runs alone, and a sample of the generated ownership tests,
+which `views` runs alone (below). The scripts add under a minute to the core warm
 (none takes more than about 20 seconds) and the probes about 20
 seconds; both run beside the cases. The core gates each
-change; `all`, the full suite, runs before each major or minor Rig
+change; `all`, the full suite, with the matrix and `views-full`, every
+generated ownership test, runs before each major or minor Rig
 release, and optionally before a patch, never on a schedule. `proofs`,
 the differential run of the proven checks, builds each program three
 times, and runs only when named, by hand, after a change to the proofs:
@@ -253,7 +255,8 @@ times, and runs only when named, by hand, after a change to the proofs:
 swarm test/rig.rip              # core, the scripts of test/cli among it
 swarm test/rig.rip cli          # the scripts of test/cli alone
 swarm test/rig.rip probes       # the probes of past reviews alone
-swarm test/rig.rip all          # core and matrix: the full suite
+swarm test/rig.rip views        # the sample of the generated ownership tests
+swarm test/rig.rip all          # core, matrix, and views-full: the full suite
 swarm test/rig.rip std-text     # test/rig/std-text.rig.test alone
 swarm test/rig.rip doc-SPEC     # SPEC.md's examples alone (doc: every doc's)
 swarm test/rig.rip tree         # only write the cases out as programs (below)
@@ -439,6 +442,50 @@ A change that may move speed is judged by time, not by a count:
 The measurements behind these rules are records:
 [rig-notes.md](../history/records/2026-10/json/rig-notes.md) and
 [json-results.md](../history/records/2026-10/json/json-results.md).
+
+## The generated ownership tests
+
+`test/views/` generates the programs of the 0.7.2 safety review:
+about 300,000 that keep a view through a name a header binds, each in
+every placement of the mark and with the verdict the header-names rule
+gives it (docs/CORE.md §2), and hand-written traps. `filter.txt` holds
+what a base compiler settled about them, frozen, so a run needs none.
+`test/views/views.py` takes each program through four steps, and its
+judge turns their answers into findings, `CLASS ID` a line:
+
+| Step | Finding |
+|---|---|
+| `rig check`, against the program's verdict | `0` a crash; `1` accepted where the rule rejects (`1b` where the base's loan check did); `2` no mark asked for; `3` a safe program rejected; `4` to `8` the spelling rule's error by another rule, at another line, in another number of reports, without the keep's fix, or offering a header's `?` that is not enough; `9` a `part.*` program whose verdict is not its `v: ?R` twin's; `place` a family whose placements, wanting one verdict, get two |
+| each accepted program built in debug with `RIG_SANITIZE=1` and with `--release`, once per distinct emitted Zig, and run | `run`: not exit 0 in both, or not the same output; `out`: a family whose placements print different things |
+| `bin/rig-oracle` over each accepted program | `oracle`: a function it rejects |
+| the Zig of a family's accepted placements that want OK | `zig`: not the same, comments aside |
+
+`test/views/known.txt` lists exactly the findings main gives, sorted,
+an oracle finding with its function, rule, and message. A shard fails
+on a finding it does not list (`+ CLASS ID`, with what was found) and
+on a listed one it covered and no longer finds (`- CLASS ID`, to take
+out). It never lists a safety finding (`0`, `1`, `1b`, `run`, `out`):
+`--update` and `--apply` refuse one, which is fixed, or the generator
+or the spec changes with review. The core's
+`views.N` jobs run a sample: every trap, then the fewest families that
+show every feature (each header, depth, source, part, keep, next step,
+and part of a loop), then those that show the most new pairs of them,
+each `part.*` family with its `parm.*` twin, and ten families whose
+header and keep placements must agree (`PINNED`), 1,322 programs, of
+which the traps, those ten, and the families that show every feature
+are built and run, about 30 CPU seconds. `views-full.N`, in `all` and not in the core, runs every
+program in 256 shards, about 3.5 CPU hours, for burst: `tools/burst-core` prints the full
+set's report before it deletes its folder. A shard whose compilers, Zig,
+RIG_ settings, and test/views files are as they were when it last
+passed is not run again. Each shard keeps its findings and what it
+covered in `.zig-cache/rig-tests/views/out/`: `views.py --set full
+--report` prints the last run's against known.txt, `--update` rewrites
+the lines its shards covered, and `--apply FILE` applies a report's
+lines (burst's output). A fix that ends a finding takes its line out of
+known.txt, and a known.txt without it is the fix's failing test. A new
+ownership rule adds its family to the generators before its code is
+written. The review's hand programs are the cases of
+`test/rig/ownership-names.rig.test`, each as main gives it.
 
 ## The reference ownership checker
 

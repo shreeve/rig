@@ -77,6 +77,7 @@ The compiler is one pipeline; [docs/internals/INTERNALS.md](docs/internals/INTER
 | `std/` | the standard library (`.rig`, with Zig shims), embedded in `bin/rig`; `std/prelude.rig` is the built-in `Map` and `Set`, which no program imports |
 | `test/rig/*.rig.test` | the behavior and rejection cases, one file per area |
 | `test/cli/*.sh`, `test/torture/`, `test/oracle/` | command-line scripts, bad input, the reference ownership checker |
+| `test/views/` | the generated ownership tests: the generators of programs that keep views through the names headers bind, each with the verdict its rule gives, the base compiler's verdicts frozen (`filter.txt`), today's findings (`known.txt`), and the driver, `views.py` |
 | `examples/` | whole programs, each run by the suite against its `# expect:` block |
 | `bench/` | benchmarks against Zig, Tokio, Go, serde_json and others; each has a README, and the concurrency ones a PROGRESS.md |
 | `tools/` | generators, migration scripts (`migrate-0.3.py`, `migrate-builtin-map.py`, `rename-interner.py`, `rarely-body.py`, `rename-task-bounds.py`, `state-bounds.py`, `migrate-float-min.py`, `migrate-matches.py`, `drop-write-parens.py`, `migrate-select.py`, `migrate-patterns.py`, `migrate-durations.py`, `migrate-loops.py`, `migrate-datetime.py`, `migrate-constant-makers.py`, `migrate-options.py`, `migrate-tov.py`; docs/MIGRATING-0.3.md says which to run; `migrate-0.7.py`, which applies every exact fix `rig check --fixes=json` gives until none is left and runs the once-steps, each file once by its committed `migrate-0.7.ledger`: docs/MIGRATING-0.7.md), `equiv.py`, the generators and their `--check`s (`gen-unicode.py`, `verify-unicode.py`, `x25519-table.zig`), the oracles the tests run (`terminal_ghostty.*`, `text_go.py`, `text_int_go.go`, `utf8_zig.zig`, `markers.py`, `map-trace.py`, `inline_budget.py`, `inline_grid.py`, `to-rig-test.py`, `zig-next.py`), `fetch-json-data.sh`, `json-undecided.py` (the JSON numbers std.json's Eisel-Lemire leaves undecided, found exactly), `fp-diff.py` (src/fp, Zig std's float parse and print, and Rig's `print` of a float, `math.shortest`, `Float.parse`, and float literals, against an exact reference; its halves `fp_diff.zig` and `fp_diff.rig`), `basecheck` (HANDOFF's base check), `gitdir`, which finds Rig's git directory for the suite's build store and `baseline`, `baseline SHA`, the path of a `rig` built at a commit (cached), and `emit-diff BASE`, whether `bin/rig` emits the same Zig as `BASE` for the examples, benches, std, and Trig: an identical emit skips the timing round (docs/internals/tests.md, "Emit diffs"); and `store-trim`, which keeps the build store under 40 GB |
@@ -134,7 +135,9 @@ swarm test/rig.rip                 # the core: every test file (the probes too),
 swarm test/rig.rip std-text        # one file: test/rig/std-text.rig.test
 swarm test/rig.rip doc-SPEC        # one doc's examples (doc: every doc's)
 swarm test/rig.rip cli.lsp         # one script of test/cli
-swarm test/rig.rip all             # core and the matrix: the full suite, before a release
+swarm test/rig.rip views           # the sample of the generated ownership tests (test/views)
+swarm test/rig.rip all             # core, the matrix, and `views-full`, every generated
+                                   #   ownership test: the full suite, before a release
 swarm test/rig.rip proofs          # by hand, after a change to src/proofs.zig
 swarm test/rig.rip all -q          # -q, after the script, whenever the run is backgrounded or piped
 ```
@@ -189,8 +192,11 @@ until its rule is built. docs/internals/tests.md has the rest.
    the change, and HANDOFF the status.
 6. **The gates.** Rig's core suite, `swarm test/rig.rip`, the scripts
    of `test/cli` among it, green; the
-   full suite (`all`) runs before each major or minor Rig release
-   (optional for a patch), not per change.
+   full suite (`all`, with `views-full`, every generated ownership
+   test, among it) runs before each major or minor Rig release
+   (optional for a patch), not per change. A change to an ownership
+   rule adds its family to test/views's generators before its code is
+   written, and a finding it ends comes out of test/views/known.txt.
    A change to the compiler, the runtime, or std also passes Trig's
    light gate before it merges: from a Trig checkout, `tools/pup-rig
    COMMIT` builds the Rig under test on pup in its own folder,
