@@ -3,10 +3,13 @@
 #   swarm test/rig.rip             the core (or `core`): every test/rig/*.rig.test,
 #                                  the probes' among them, the docs' ```rig examples,
 #                                  examples/, test/torture, the unit tests, the oracle,
-#                                  and the scripts of test/cli, a job per CPU at once
+#                                  the scripts of test/cli, and the sample of the
+#                                  generated ownership tests, a job per CPU at once
 #   swarm test/rig.rip cli         the scripts of test/cli alone
 #   swarm test/rig.rip probes      test/rig/probes-*.rig.test alone, the probes of past reviews
-#   swarm test/rig.rip all         the core and the matrix
+#   swarm test/rig.rip all         the core, the matrix, and every generated
+#                                  ownership test (`views-full`)
+#   swarm test/rig.rip views       the sample of the generated ownership tests alone
 #   swarm test/rig.rip proofs      by hand: the proven checks' differential runs
 #                                  (`proofs-all`: of every program)
 #   swarm test/rig.rip std-text    test/rig/std-text.rig.test alone
@@ -566,11 +569,13 @@ setup = ->
   # `probes`, the cases of test/rig/probes-*.rig.test, the probes of past
   # reviews, among them; the docs' examples, examples/, torture, the
   # unit tests, the oracle, and `cli`, the scripts of test/cli; the
-  # probes and the scripts also run alone); `matrix`, the matrix's
-  # programs built and run where their own Zig changed; `all`, both; and `proofs`, which only a run that names it checks.
+  # probes and the scripts also run alone, and `views`, the sample of the
+  # generated ownership tests); `matrix`, the matrix's programs built and
+  # run where their own Zig changed, and `views-full`, every generated
+  # ownership test; `all`, both; and `proofs`, which only a run that names it checks.
   everything = names.includes('all')
   core = names.length is 0 or names.includes('core')
-  wanted = (n) -> names.includes(n) or (everything and n not in ['proofs', 'proofs-all']) or (core and n not in ['matrix', 'proofs', 'proofs-all'])
+  wanted = (n) -> names.includes(n) or (everything and n not in ['proofs', 'proofs-all']) or (core and n not in ['matrix', 'views-full', 'proofs', 'proofs-all'])
   sources = []
   for f in readdirSync(dir).filter((f) -> f.endsWith('.rig.test')).sort()
     area = f.slice(0, -'.rig.test'.length)
@@ -581,7 +586,7 @@ setup = ->
   for doc in docFiles()
     sources.push({ area: doc.area, label: doc.rel, inputs: [doc.file], read: ((file) -> -> docs(file))(doc.file) }) if wanted(doc.area) or names.includes('doc')
   scripts = readdirSync(join(root, 'test', 'cli')).filter((f) -> f.endsWith('.sh') and not f.startsWith('_')).map((f) -> "cli.#{f.slice(0, -3)}")
-  unknown = names.filter((n) -> n not in ['all', 'core', 'cli', 'probes', 'matrix', 'unit', 'oracle', 'generated', 'doc', 'full', 'proofs', 'proofs-all'] and n not in scripts and not sources.some((s) -> s.area is n))
+  unknown = names.filter((n) -> n not in ['all', 'core', 'cli', 'probes', 'matrix', 'views', 'views-full', 'unit', 'oracle', 'generated', 'doc', 'full', 'proofs', 'proofs-all'] and n not in scripts and not sources.some((s) -> s.area is n))
   throw Error.new((if unknown[0].startsWith('cli.') then "no script test/cli/#{unknown[0].slice(4)}.sh" else "no test file test/rig/#{unknown[0]}.rig.test")) if unknown.length > 0
   init()
   trimStore()
@@ -762,6 +767,14 @@ setup = ->
   if wanted('matrix')
     for i in [1..matrixShards]
       todo("matrix.run.#{i}", JSON.stringify({ file: 'test/matrix.py', name: "run #{i}/#{matrixShards}", verb: 'matrix-run', line: 1, shard: "#{i}/#{matrixShards}", opts: { timeout: '3600' } }))
+  # The generated ownership tests (test/views/views.py), a shard a job:
+  # the sample in the core (`views`), every program in `all`
+  # (`views-full`). A shard whose inputs are as they were when it last
+  # passed is not checked again.
+  for [set, area, shards, seconds] in [['sample', 'views', viewsShards, 900], ['full', 'views-full', viewsFullShards, 3600]]
+    continue unless wanted(area)
+    for i in [1..shards]
+      todo("#{area}.#{i}", JSON.stringify({ file: 'test/views/views.py', name: "#{set} #{i}/#{shards}", verb: 'views', line: 1, set, shard: "#{i}/#{shards}", opts: { timeout: String(seconds) } }))
   # The proven checks' differential runs: each program of the tests and
   # examples/ that the compiler proves a check of (with
   # `proofs-all`, every one) runs in debug, with --release, and with
@@ -1477,6 +1490,21 @@ checkMatrixRun = (c) ->
     all = (r.out + r.err).split('\n')
     throw Error.new(all.find((l) -> /^fail /.test(l))?.replace(/\s+/g, ' ') ?? all.filter((l) -> l.trim() isnt '').pop() ?? "exit #{r.code}")
 
+# The generated ownership tests (test/views/views.py), a shard a job:
+# a finding test/views/known.txt does not list fails it. The sample's
+# packs build in the build store; the full set's outside it, as the
+# matrix's do, since few of its builds are ever made again.
+viewsShards = 2
+viewsFullShards = 256
+checkViews = (c) ->
+  r = run(['python3', join(root, 'test', 'views', 'views.py'), '--set', c.set, '--shard', c.shard, '--rig', rig, '--oracle', join(root, 'bin', 'rig-oracle'), '--cached'], { RIG_BUILD_STORE: (if c.set is 'full' then '' else store) }, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
+  throw Error.new(r.ended) unless r.code?
+  throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
+  unless r.code is 0
+    all = (r.out + r.err).split('\n')
+    found = all.filter((l) -> /^(views: |[+-] )/.test(l))
+    throw Error.new(if found.length > 0 then found.slice(0, 12).join('\n') else all.filter((l) -> l.trim() isnt '').pop() ?? "exit #{r.code}")
+
 # The oracle reads no ownership classification of the compiler's (comments
 # aside), and the compiler never imports the oracle.
 forbidden = RegExp.new("ownership\\.zig|typecheck\\.zig|storage\\.zig|\\b(storageOf|recordStorage|Storage|StorageKind|StorageBy|StorageLife|copiesHeader|header_copies|dropsTemp|temp_drops|readsInPlace|in_place_reads|takesSubject|taken_subjects|readsThrough|readsAsView|unboxes|unboxed|arrayViewOf|array_views|takes|recordTake|moveSource|MoveSource|moveLeaves|MoveLeaf|writesThrough|through_writes|cell_temps|handsOver|livesIn|madeIn|LoanRoots)\\b|sema\\.viewsOf\\b|facts\\.(reads|views)")
@@ -1521,6 +1549,7 @@ perform = (task, ctx) ->
       when 'generated' then checkGenerated(c)
       when 'matrix' then checkMatrix(c)
       when 'matrix-run' then checkMatrixRun(c)
+      when 'views' then checkViews(c)
       when 'accept' then checkAccept(c)
       when 'parse' then checkParse(c)
       when 'facts' then checkFacts(c)

@@ -448,11 +448,13 @@ if [[ -d LOOPS ]]; then
     grep -q ' SRC/' loops/migrate-0.7.ledger && fail "a row in another case"
 fi
 
-# Without its ledger the step would swap the loop back: the ledger is
-# what stops it.
+# Without its ledger the step takes the file for 0.6's, but rig warns of
+# the swapped loop (`for x, i in xs`, the index named last), so the file
+# is held as 0.7's: READS-0.7, nothing swapped back.
 rm loops/migrate-0.7.ledger
-mig --apply --once-steps=loops loops >/dev/null 2>&1
-expect_eq "$(sed -n 3p loops/src/moved.rig)" "  for x, i in xs" "with no ledger the loop swaps again"
+out=$(mig --apply --once-steps=loops loops 2>/dev/null)
+expect_eq "$(sed -n 3p loops/src/moved.rig)" "  for i, x in xs" "with no ledger rig holds the 0.7 loop"
+expect_has "$out" "READS-0.7 loops/src/moved.rig:3:" "the held loop is named"
 
 # A run stopped after the once-steps (here: no rig to run) has written
 # the ledger, so the next run swaps nothing back. It exits 3.
@@ -572,6 +574,62 @@ expect_eq "$(sed -n 2p unnamed/main.rig)" "  for x, i in [1]" "--once-steps=off 
 [[ ! -e unnamed/migrate-0.7.ledger ]] || fail "a run with no once-step wrote a ledger"
 mig --apply unnamed >/dev/null 2>&1 || fail "the swap by default"
 expect_eq "$(sed -n 2p unnamed/main.rig)" "  for i, x in [1]" "the swap is on by default"
+
+# A repository with no ledger takes every file for 0.6's, and the swap
+# would turn a 0.7 file's loops back: `rig check` of the swapped file
+# tells, for `name.len` of a String element reads `Int` there. That file
+# is held (READS-0.7, not entered) while a 0.6 file beside it, which
+# checks the same way in both orders, is swapped; `--swap` runs the step
+# on the held file when its loops are 0.6's after all.
+mkdir -p seven
+( cd seven && git init -q . )
+printf 'sub main()\n  names = ["ab", "cde"]\n  for i, name in names\n    print(i, name.len)\n' >seven/new.rig
+printf 'sub main()\n  for x, i in [1]\n    print(i, x)\n' >seven/old.rig
+cp seven/new.rig seven/new.before
+out=$(mig --apply seven 2>/dev/null)
+expect_eq "$(cat seven/new.rig)" "$(cat seven/new.before)" "a 0.7 file's loops are not swapped back"
+expect_has "$out" "READS-0.7 seven/new.rig:3: for i, name in (loops): not run" "the held file is named"
+expect_eq "$(sed -n 2p seven/old.rig)" "  for i, x in [1]" "a 0.6 file beside it is swapped"
+grep -q ' new.rig$' seven/migrate-0.7.ledger && fail "the held file was entered in the ledger"
+grep -q ' old.rig$' seven/migrate-0.7.ledger || fail "the swapped file was not entered"
+
+# rig warns of a loop it reads in 0.6's order (`loop.index_name`, under
+# "warnings"): a 0.7 loop whose body checks either way is held by that.
+mkdir -p seven2
+( cd seven2 && git init -q . )
+printf 'sub main()\n  for i, x in [10, 20]\n    print(i, x)\n' >seven2/z.rig
+cp seven2/z.rig seven2/z.before
+out=$(mig --apply seven2 2>/dev/null)
+expect_eq "$(cat seven2/z.rig)" "$(cat seven2/z.before)" "a 0.7 loop that checks either way is not swapped back"
+expect_has "$out" "READS-0.7 seven2/z.rig:2:" "its warning holds it"
+
+# A 0.6 file whose misread loop hides later errors: the swap unmasks two
+# use-after-move errors elsewhere, which are no sign of 0.7.
+mkdir -p masked
+( cd masked && git init -q . )
+cat >masked/a.rig <<'RIG'
+sub main()
+  names = ["ab", "cde"]
+  for name, i in names
+    print(name.len, i)
+  s = "x"
+  t = <s
+  print(s)
+  u = "y"
+  v = <u
+  print(u)
+RIG
+mig --apply masked >/dev/null 2>&1
+expect_eq "$(sed -n 3p masked/a.rig)" "  for i, name in names" "errors the swap unmasks elsewhere do not hold a 0.6 file"
+
+# A run stopped while the swapped files are checked leaves them as they were.
+mkdir -p stopped
+( cd stopped && git init -q . )
+printf 'sub main()\n  for x, i in [10, 20]\n    print(i, x)\n' >stopped/a.rig
+printf '#!/bin/bash\nkill -INT $PPID\nsleep 5\n' >stop-rig
+chmod +x stop-rig
+mig --apply --rig "$PWD/stop-rig" stopped >/dev/null 2>&1
+expect_eq "$(sed -n 2p stopped/a.rig)" "  for x, i in [10, 20]" "a stop during the check restores the file"
 
 # ---- the loops of 0.6 as 0.7 reads them: the swap, then the fix loop.
 # A `zip`'s two names keep their order; a last `.enumerate()` is dropped,

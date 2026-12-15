@@ -11,6 +11,10 @@
 # through mete itself), reruns the areas whose jobs died with 8 workers,
 # prints the verdict, and deletes the folder. It exits 0 only when every
 # job ran and none died. Burst is for correctness: never time anything.
+# A run that is stopped (its ssh dropped, ^C, a kill) leaves its folder,
+# marked `.stopped`: mete tasks of its suite may still be finishing in
+# it, and deleting it under them makes them fail on missing build files.
+# Each run first deletes the folders of runs stopped over an hour ago.
 #
 # RIG_SUITE_W sets the workers (default 64); a heavy load on burst only
 # slows the run, as mete shares the CPUs fairly between projects.
@@ -28,8 +32,17 @@ unset RIG_NO_CRASH_REPORT
 for t in bun rip swarm zig mete; do command -v $t >/dev/null || { echo "burst-core: no $t on burst"; return 2; }; done
 [ -x "$NEXUS" ] || { echo "burst-core: no nexus at $NEXUS"; return 2; }
 mkdir -p "$TMPDIR"
+find "$HOME/cpuq/worktrees" -maxdepth 2 -path '*/rig-core-*/.stopped' -mmin +60 2>/dev/null | while read -r f; do rm -rf "${f%/.stopped}"; done
 S10=${SHA:0:10}; D=$HOME/cpuq/worktrees/rig-core-$S10-$$
-trap 'cd ~; rm -rf "$D"' EXIT
+# The folder is deleted only when no swarm of this run can still have mete
+# tasks in it: `finished` is 1 before the first swarm starts, 0 while one
+# runs, and 1 again once its summary was read (`ran`). A run that ends
+# any other way (INT, TERM, HUP, PIPE after an ssh drop, a killed swarm,
+# a failed `ran`) leaves its folder, marked .stopped, for the next run to
+# sweep after an hour.
+finished=1
+trap 'exit 130' INT TERM HUP PIPE
+trap 'cd ~; if [ $finished = 1 ]; then rm -rf "$D"; else mkdir -p "$D"; touch "$D/.stopped" 2>/dev/null; fi' EXIT
 git clone -q git@github.com:shreeve/rig.git "$D/rig" || return 1
 git -C "$D/rig" fetch -q origin "$SHA" 2>/dev/null
 git -C "$D/rig" checkout -q --detach "$SHA" || { echo "burst-core: no commit $SHA"; return 1; }
@@ -44,13 +57,18 @@ ran() {
   grep " jobs by " "$1" | tail -1 | grep . || { echo "burst-core: the suite DID NOT RUN"; tail -20 "$1"; return 1; }
   [ -z "$(ls .swarm/todo 2>/dev/null)" ] || { echo "burst-core: the run stopped with $(ls .swarm/todo | wc -l) jobs left"; return 1; }
 }
+finished=0
 swarm test/rig.rip "$@" -w "${RIG_SUITE_W:-64}" -q > suite.out 2>&1
 ran suite.out || return 1
+finished=1
 dead=$(ls .swarm/died 2>/dev/null)
 if [ -n "$dead" ]; then
   echo "burst-core: $(printf '%s\n' $dead | wc -l) died on the first run:"; sed 's/^/  /' .swarm/errors.log | cut -c1-240
   # Each death's area, as test/rig.rip names one; a pack's build and a
   # matrix shard have none of their own, so they are not rerun and count.
+  # A shard of the generated ownership tests (views, views-full) is rerun
+  # once with its area: the shards that passed skip (views.py --cached),
+  # so only the dead ones run again, and one a load killed passes.
   areas=""; stuck=""
   for n in $dead; do case $n in
     (build.unit) areas="$areas unit";;
@@ -62,13 +80,22 @@ if [ -n "$dead" ]; then
   dead=""
   if [ -n "${areas// /}" ]; then
     echo "burst-core: rerunning alone (8 workers): $areas"; rm -rf .swarm
+    finished=0
     swarm test/rig.rip $areas -w 8 -q > rerun.out 2>&1
     ran rerun.out || return 1
+    finished=1
     dead=$(ls .swarm/died 2>/dev/null)
   fi
   dead=$(printf '%s\n' $dead $stuck | grep .)
 fi
 echo "burst-core: $(( $(date +%s) - start )) s in all"
+# Every generated ownership test against test/views/known.txt: `+ CLASS ID`
+# a finding it does not list, `- CLASS ID` one it lists that is gone;
+# `test/views/views.py --apply FILE` applies the lines to known.txt.
+if [ -d .zig-cache/rig-tests/views/out/full ]; then
+  echo "burst-core: views-full against test/views/known.txt:"
+  python3 test/views/views.py --set full --report 2>&1 | head -400 | sed 's/^/  /'
+fi
 if [ -n "$dead" ]; then
   echo "burst-core: died twice, or not rerun:"; printf '  %s\n' $dead
   [ -f .swarm/errors.log ] && sed 's/^/  /' .swarm/errors.log | cut -c1-240
