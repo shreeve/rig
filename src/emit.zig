@@ -9316,7 +9316,16 @@ pub const Emitter = struct {
     /// form gives the view `a` holds by pointer, the pointer `b` is, also
     /// where what reads the form follows a name to the value it views.
     fn emitFallback(self: *Emitter, fallback: Sexp, form: Sexp) Error!void {
-        if (self.typeOf(form)) |t| if (self.yieldsPointer(fallback, t)) return self.emitWriteViewPtr(fallback);
+        if (self.typeOf(form)) |t| {
+            if (self.yieldsPointer(fallback, t)) return self.emitWriteViewPtr(fallback);
+            // A `none` has the form's optional type, as a branch's does
+            // (`emitValueAs`): Zig would give `null` a type of its own,
+            // which a read of the form by address does not share.
+            if (self.facts.node(.isNoneLeaf, fallback) and self.facts.types.get(t) == .optional and !self.routesPayload(self.facts.types.get(t).optional)) {
+                try self.writeAsOpen(t);
+                return self.w.writeAll("null)");
+            }
+        }
         try self.emitValue(fallback, true);
     }
 
