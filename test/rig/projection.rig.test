@@ -607,7 +607,7 @@ test "a loop over a List of read views binds views (Q2), as its elements are", "
       k = v.name
     print(k)
 
-fail "a Cell reached through a read view is left as written: it is not copied, and keeping it takes a `?`", "write `?s.c` to view it"
+test "a Cell reached through a read view is a read view of it, as `?s.c` is: a change through the handle shows", "5"
   obj C
     c: Cell[Int]
 
@@ -633,7 +633,7 @@ test "a Cell kept with its `?` written is a view: a change through the handle sh
     h = *C(c: Cell(1))
     show(?h, +h)
 
-fail "a handle of a Cell reached through a read view is left as written, as a Cell is", "write `+s.h` for another handle or `?s.h` to view it"
+test "a handle of a Cell reached through a read view is a read view of it, as `?s.h` is", "5"
   obj S
     h: *Cell[Int]
 
@@ -859,7 +859,7 @@ fail "a Cell field of a local handle (no read view) kept bare is still rejected,
     !h.c.set(5)
     print(k.get())
 
-fail "a Cell reached through a handle and a field held by a handle (`s.i.c`) is left as written", "write `?s.i.c` to view it"
+test "a Cell reached through a read view and a field held by a handle (`s.i.c`) is a read view of it", "5"
   obj In
     c: Cell[Int]
 
@@ -891,7 +891,10 @@ test "a Cell reached through a handle in a field, `?` written, is a view: a chan
     h = *C(i: *In(c: Cell(1)))
     show(?h, +h)
 
-fail "an optional handle of a Cell reached through a read view is left as written", "write `+s.oc` for another handle or `?s.oc` to view it"
+test "an optional handle of a Cell reached through a read view is a read view of it", '''
+  1
+  0
+'''
   obj C
     oc: (*Cell[Int])?
 
@@ -905,7 +908,7 @@ fail "an optional handle of a Cell reached through a read view is left as writte
     h = *C(oc: *Cell(1))
     show(?h, +h)
 
-fail "a handle of a Cell in a List reached through a read view is left as written", "write `+s.cs[0]` for another handle or `?s.cs[0]` to view it"
+test "a handle of a Cell in a List reached through a read view is a read view of it", "5"
   fun mkl() -> List[*Cell[Int]]
     l = List[*Cell[Int]]()
     !l.push(*Cell(1))
@@ -975,3 +978,46 @@ fail "an element of a Cell's List reached through a read view is today's error: 
   sub main()
     h = *C(hl: mkh())
     show(?h, +h)
+
+test "a Cell's own call on a Cell reached through a read view reads it, as before", "1 5"
+  obj C
+    c: Cell[Int]
+
+  sub show(s: ?C, h: *C)
+    a = s.c.get()
+    !h.c.set(5)
+    print(a, s.c.get())
+
+  sub main()
+    h = *C(c: Cell(1))
+    show(?h, +h)
+
+test "a plain field of a call given `?rs` is copied: the owner may change after", "30"
+  obj P
+    name: String
+    age: Int
+
+  fun first(xs: ?List[P]) -> ?P
+    ?xs[0]
+
+  sub main()
+    rs = List[P]()
+    !rs.push(P(name: String("ann"), age: 30))
+    k = first(?rs).age
+    rs = List[P]()
+    print(k)
+
+fail "a `?` over a call's plain field keeps a view of it: not the same program as `first(?rs).age`", "cannot reassign `rs` while a read view of it is still in use"
+  obj P
+    name: String
+    age: Int
+
+  fun first(xs: ?List[P]) -> ?P
+    ?xs[0]
+
+  sub main()
+    rs = List[P]()
+    !rs.push(P(name: String("ann"), age: 30))
+    k = ?first(rs).age
+    rs = List[P]()
+    print(k)

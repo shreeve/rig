@@ -122,7 +122,7 @@ fn placeType(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
     };
 }
 
-/// Whether a place of type `ty` is no plain data: no view, no `Cell`,
+/// Whether a place of type `ty` is no plain data: no view,
 /// and no value that copies.
 fn plainless(self: *Checker, ty: TypeId) bool {
     if (self.isPoison(ty)) return false;
@@ -130,7 +130,6 @@ fn plainless(self: *Checker, ty: TypeId) bool {
         .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
         else => {},
     }
-    if (isCellValue(self, ty)) return false;
     return sema.copies(self.ctx, ty) != .yes;
 }
 
@@ -368,7 +367,7 @@ pub fn made(self: *const Checker, e: Sexp) bool {
 }
 
 /// Whether place `e`, of type `ty`, is read as `?e`: a field or element
-/// that is no plain data, no view, and no `Cell`, or a slice of a value
+/// that is no plain data, and no view, or a slice of a value
 /// a slice views, reached through a read view.
 fn projectable(self: *Checker, e: Sexp, ty: TypeId) Error!bool {
     // A slice a view must be written for is reported and typed invalid
@@ -384,7 +383,6 @@ fn projectable(self: *Checker, e: Sexp, ty: TypeId) Error!bool {
         .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
         else => {},
     }
-    if (isCellValue(self, ty)) return false;
     if (sema.copies(self.ctx, ty) == .yes) return false;
     return through(self, e);
 }
@@ -408,7 +406,9 @@ fn through(self: *Checker, e: Sexp) Error!bool {
 
 /// Whether a value of type `ty` is a `Cell`, read through views,
 /// handles, boxes, and optionals (`Cell[T]`, `*Cell[T]`, `(*Cell[T])?`):
-/// the rule never makes a view of one or reaches through one.
+/// the rule never reaches through one. A Cell's value is reached only
+/// by its own calls; the Cell itself, reached through a read view, is a
+/// read view of it, as `?r.c` is.
 fn isCellValue(self: *Checker, ty: TypeId) bool {
     var t = ty;
     var n: u8 = 0;
