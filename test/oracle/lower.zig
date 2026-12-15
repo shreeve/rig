@@ -2978,7 +2978,13 @@ const Lowerer = struct {
             .string_view => {
                 if (via == .own) via = .read;
             },
-            .slice => if (via != .read or !carry) {
+            // A slice of a name holding a slice views the same elements:
+            // it is that slice, carrying all its loans, the made value's a
+            // header holds too (`?r[..]` of a rest).
+            .slice => if (slice and base.path.len == 0) {
+                if (via == .write) under_write = true;
+                via = .read;
+            } else if (via != .read or !carry) {
                 if (via == .write) under_write = true;
                 via = .read;
                 carry = true;
