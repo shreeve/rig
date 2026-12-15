@@ -537,6 +537,17 @@ test "a Map loop over a read view, or with its `?` written, binds views", "a! a!
     !m.put(1, In(name: String("a!")))
     print(f(?m), g(?m))
 
+fail "a generic body returning a projected field as its type parameter: the twin's message", "write `[T: Copy]`"
+  obj Bx[T]
+    value: T
+
+  fun cp[T](b: ?Bx[T]) -> T
+    b.value
+
+  sub main()
+    b = Bx(value: 3)
+    print(cp(?b))
+
 test "a Map loop over an owner with its `?` written binds views", "a!"
   obj In
     name: String

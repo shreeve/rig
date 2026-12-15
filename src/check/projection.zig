@@ -395,6 +395,8 @@ fn wrap(self: *Checker, slot: *Sexp) Error!Sexp {
 /// a clone is the way out, never a view (Q11). True when reported.
 pub fn ownerExpected(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error!bool {
     if (self.projected.count() == 0 or !viewsProjected(self, e)) return false;
+    // A type parameter's bound says how a `T` is had (`[T: Copy]`).
+    if (self.ctx.types.get(expected) == .type_var) return false;
     const inner = switch (self.ctx.types.get(actual)) {
         .read_view => |t| t,
         .string_view => self.t().string_id,
