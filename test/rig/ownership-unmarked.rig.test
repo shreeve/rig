@@ -400,6 +400,48 @@ fail "a name kept over a held write view keeps its place viewed", "16:3: cannot 
     hk = Tok.num(n: 1)
     print(a)
 
+fail "a name bound over a held write view is viewed while the arm writes through it", "5:7: cannot change `hw` while a read view of it is still in use", "14:7: cannot change `hw` while a read view of it is still in use", "21:7: cannot reassign `hu` while a read view of it is still in use", "28:7: cannot change `hl` while a read view of it is still in use", "37:7: cannot change `hw2` while a read view of it is still in use", errors: 5, whole: true
+  sub param(hw: !String)
+    match hw
+      "" => pass
+      v =>
+        !hw.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        print(v)
+
+  sub main()
+    t = String("abc")
+    hw = !t
+    match hw
+      "" => pass
+      v =>
+        !hw.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        print(v)
+    u = String("abc")
+    hu = !u
+    match hu
+      "" => pass
+      v =>
+        hu = String("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        print(v)
+    l = List[String]()
+    !l.push(String("ab"))
+    hl = !l
+    match hl
+      [x, ..] =>
+        !hl.clear()
+        print(x)
+      _ => pass
+    w = String("abc")
+    hw1 = !w
+    hw2 = !hw1
+    match hw2
+      "" => pass
+      v =>
+        !hw2.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        print(v)
+    s = String("abc")
+    param(!s)
+
 test "a name a header binds over a call that holds only views is a view, forwarded bare", "b\nb\nb\nb\nb\nb"
   # `pass(?m)` gives a view, and `.values()` of it holds only that view:
   # the names the `for` binds are views (Core sentence 4), as over `?m`.
