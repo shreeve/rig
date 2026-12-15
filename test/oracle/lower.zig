@@ -1662,10 +1662,10 @@ const Lowerer = struct {
         const root = chainRoot(operand);
         if (!root.isKind(.call)) return false;
         const ty = self.ctx.typeOf(root) orelse return false;
-        return switch (self.ctx.types.get(ty)) {
-            .read_view, .slice, .string_view => true,
-            else => false,
-        };
+        // Only a read view (Core §3's `?pass(xs)[0]`): a part of a slice
+        // or a `?String` a call returns is a copy the header holds, as
+        // the compiler has it.
+        return self.ctx.types.get(ty) == .read_view;
     }
 
     fn madeSubject(self: *Lowerer, named: Sexp) bool {
