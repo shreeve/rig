@@ -206,9 +206,9 @@ until its rule is built. docs/internals/tests.md has the rest.
    branch on Rig's origin) builds that Rig on burst and runs Trig main's
    light gate and unit suite with it, ending `gate-rig GREEN` or `RED`
    with the jobs that died (about 10 minutes; burst must be up, and the
-   commit must have no `~/cpuq/worktrees/rig-<sha10>` there yet). It runs
-   debug builds without the sanitizer, so it does not replace Trig's
-   full gate before a release.
+   commit must have no `~/cpuq/worktrees/rig-<sha10>` there yet). Its unit
+   tests run under RIG_SANITIZE=1. It does not replace Trig's full gate
+   (its other suites and corpus) before a release.
    Trig's tools refuse a Rig other than the one in its `tools/rig-pin`
    unless `TRIG_RIG_OVERRIDE=1` says the Rig under test is meant (with
    `PUP_RIG` on pup, or `RIG` on the Mac).
