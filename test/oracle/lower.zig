@@ -4347,6 +4347,14 @@ const Lowerer = struct {
         if (elem_from) |from| if (result) |r| {
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r });
         };
+        // A slice the call returns views the elements of what its
+        // arguments view, so a view reached through it carries their
+        // loans (Core s7): a loan the result carries is on those
+        // elements, not a pointer at their holder that the step into an
+        // element leaves out.
+        if (result != null and self.slicesOf(rt)) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+            if (std.mem.findScalar(VarId, whole.no_result, v) == null) self.unpointViews(v, 8);
+        };
         // A `from` that names paths of self (Core s7): the result carries
         // the loans self holds, and a loan on each path that is no read
         // view, not one on all of self.
@@ -4413,6 +4421,33 @@ const Lowerer = struct {
     }
 
     const Carry = struct { no_result: []const VarId, result_loan: bool, by_paths: bool = false };
+
+    /// Whether a value of `ty` is a slice, or an optional of one.
+    fn slicesOf(self: *Lowerer, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .slice => true,
+            .optional => |inner| self.ctx.types.get(inner) == .slice,
+            else => false,
+        };
+    }
+
+    /// The loans of the views `v` was made from, through copies of it,
+    /// are on what those views see: a slice a call returned carries
+    /// them onto its elements (`call`).
+    fn unpointViews(self: *Lowerer, v: VarId, depth: u8) void {
+        if (depth == 0) return;
+        for (self.f.blocks.items) |b| for (b.ops.items) |op| {
+            if (op.def != v) continue;
+            switch (op.what) {
+                .view => if (op.loan) |l| {
+                    if (!self.f.loans.items[l].external) self.f.loans.items[l].pointer = false;
+                },
+                .copy => if (op.reads.len == 1 and !op.carry) self.unpointViews(op.reads[0], depth - 1),
+                .move => if (op.moves.len == 1) self.unpointViews(op.moves[0], depth - 1),
+                else => {},
+            }
+        };
+    }
 
     /// `a` and each of `b` not in it.
     fn withAll(self: *Lowerer, a: []const VarId, b: []const VarId) Error![]const VarId {
