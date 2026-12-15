@@ -1,0 +1,757 @@
+#!/usr/bin/env python3
+"""The generated ownership tests: every program test/views/gen.py and
+test/views/traps.py write, each with the verdict the header-names rule
+gives it, held to that verdict and to test/views/known.txt.
+
+    test/views/views.py                      # the sample, every step, one shard
+    test/views/views.py --set full           # every program (by hand: hours of CPU)
+    test/views/views.py --shard 3/8          # the families that hash to shard 3 of 8
+    test/views/views.py --shard mete         # shard METE_INDEX of METE_COUNT (mete run -n)
+    test/views/views.py --steps check,zig    # only those steps (check, run, oracle, zig)
+    test/views/views.py --report             # the last run's findings against known.txt,
+                                             # every shard's: `+ CLASS ID` new, `- CLASS ID` gone
+    test/views/views.py --update             # rewrite known.txt from the last run's shards
+    test/views/views.py --apply FILE         # apply the +/- lines a report printed (burst's)
+    test/views/views.py --compare CORPUS.jsonl.gz   # regenerate and compare with a corpus
+    test/views/views.py --rig BIN --oracle BIN      # another compiler and reference checker
+
+Each program goes through four steps, and the judge turns what they say
+into findings, one `CLASS ID` each:
+
+  check   `rig check`; the verdict against the program's `want`
+          (classes 0 to 9, and `place`: below)
+  run     every accepted program built in debug with RIG_SANITIZE=1 and
+          with --release, and run: both must exit 0 and print the same
+          (`run`). A build is made once per distinct emitted Zig, so
+          placements that emit the same Zig cost one build.
+  oracle  the reference ownership checker (bin/rig-oracle) over every
+          accepted program: a function it rejects is a finding (`oracle`)
+  zig     the placements of a family the spec gives one meaning must
+          emit the same Zig, comments aside (`zig`, by family)
+
+The classes of `check`, worst first, as the review that wrote the
+generators numbered them:
+
+  0   rig crashed, or rejected with no position
+  1   accepted, where the spec wants it rejected (OWN, ANY)
+  1b  accepted, wants REF, and the base compiler's loan check rejects it
+  2   accepted, where the spelling rule should ask for a mark (MARK)
+  3   safe (OK), rejected
+  4   wants MARK, rejected by another rule
+  5   the mark's error is not at the keep's line
+  6   not one report for each place (traps' `nrep`)
+  7   the keep's fix is not in the message
+  8   the message offers a header's `?` that is not enough by itself
+  9   a `part.*` program's verdict is not its twin's (twins.py)
+  place  a family whose marked placements want one verdict and get two
+
+A run fails on a finding known.txt does not list, and lists the known
+ones it no longer finds (`--report` shows both). `--update` rewrites the
+lines of known.txt that the last run's shards covered, so a fix that
+ends a finding removes its line, and a known.txt without that line is
+the fix's failing test.
+
+The sample (`--set sample`, the core's `views.N` jobs) is every trap,
+then families of the generated programs in a fixed shuffled order, each
+taken while it shows a pair of header, source, part, keep, or next step
+not yet seen, up to SAMPLE programs; the traps and the first RUN_FAMILIES
+of those families are also built and run. The full set (`--set full`,
+`views-full.N` in `all`) is every program, every step.
+
+Programs are generated once per change to the generators and
+filter.txt, into RIG_VIEWS_DIR (default .zig-cache/rig-tests/views),
+and each shard's findings are kept there for --report and --update.
+Programs build in the build store (RIG_BUILD_STORE, test/README.md;
+empty: in each pack's directory)."""
+
+import argparse
+import fcntl
+import fnmatch
+import gzip
+import hashlib
+import itertools
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+from collections import Counter, defaultdict
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+WORK = os.environ.get("RIG_VIEWS_DIR") or os.path.join(ROOT, ".zig-cache", "rig-tests", "views")
+KNOWN = os.path.join(HERE, "known.txt")
+FILTER = os.path.join(HERE, "filter.txt")
+GENERATORS = ["gen.py", "twins.py", "loops.py", "traps.py", "filter.txt"]
+
+# The sample: about this many programs checked, the traps and the
+# first RUN_FAMILIES families of it built and run.
+SAMPLE = 1000
+RUN_FAMILIES = 40
+PACK = 200            # programs a `rig batch build`
+CHECK_SECONDS = 120   # each `rig check` and `rig emit`
+RUN_SECONDS = 60      # each program's run
+STEPS = ("check", "run", "oracle", "zig")
+CHECK_CLASSES = ("0", "1", "1b", "2", "3", "4", "5", "6", "7", "8", "9", "place")
+STEP_OF = {**{c: "check" for c in CHECK_CLASSES}, "run": "run", "oracle": "oracle", "zig": "zig"}
+
+
+def sha256(*parts):
+    h = hashlib.sha256()
+    for p in parts:
+        p = p if isinstance(p, bytes) else str(p).encode()
+        h.update(b"%d:" % len(p) + p)
+    return h.hexdigest()
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+# ---- The programs ------------------------------------------------------------
+
+def read_filter():
+    """filter.txt: the families to drop, the patterns of families with no
+    base verdict, the REF placements the base settles as OK, and the base's
+    verdicts that are not the default."""
+    drop, new, pats, ok, bv = set(), set(), [], defaultdict(set), defaultdict(dict)
+    for line in open(FILTER):
+        w = line.split()
+        if not w or w[0].startswith("#"):
+            continue
+        if w[0] == "drop":
+            drop.add(w[1])
+        elif w[0] == "new":
+            (pats.append(w[1]) if any(c in w[1] for c in "*?[") else new.add(w[1]))
+        elif w[0] == "ok":
+            ok[w[1]].update(w[2:])
+        elif w[0] == "bv":
+            for x in w[2:]:
+                m, _, v = x.rpartition("=")
+                bv[w[1]][m] = v
+        else:
+            raise SystemExit(f"test/views/filter.txt: no such line: {line.strip()}")
+    return drop, new, pats, ok, bv
+
+
+def settled(rows):
+    """The generated rows less the dropped families, each REF the base
+    accepts made OK, and each with `bv`, the base's verdict where the judge
+    reads one (None where the base never saw the family)."""
+    drop, new, pats, ok, bv = read_filter()
+    out = []
+    for r in rows:
+        f = r["fam"]
+        if f in drop:
+            continue
+        if f in new or any(fnmatch.fnmatchcase(f, p) for p in pats):
+            r["bv"] = None
+        else:
+            if r["mark"] in ok.get(f, ()):
+                assert r["want"] == "REF", r["id"]
+                r["want"] = "OK"
+            r["bv"] = bv.get(f, {}).get(r["mark"]) or {"OK": "OK", "REF": "MARK"}.get(r["want"])
+        out.append(r)
+    return out
+
+
+def shard_key(r):
+    """Rows with one key go to one shard: a family's placements, and a
+    `part.*` family with its `parm.*` twin."""
+    return r["fam"].replace("parm.", "part.", 1)
+
+
+def pairs_of(fam):
+    """The pairs of a family's features, for the sample's cover: its
+    headers, depth, source, part, keep, and next step."""
+    head, _, rest = fam.partition(":")
+    if fam.startswith("loop:"):
+        feats = [("loop", i, v) for i, v in enumerate(rest.split(":"))]
+    else:
+        lv = head.split("/")
+        a = rest.split(":")
+        feats = [("h", lv[-1]), ("o", lv[0]), ("d", len(lv))] + [(k, v) for k, v in zip("spkn", a)]
+    return itertools.combinations(feats, 2)
+
+
+def pick(rows):
+    """The sample's families, in order, and those of them to run: every
+    trap family, then families in a fixed shuffled order, each taken while
+    it shows a new pair (pairs_of), up to SAMPLE programs."""
+    fams = defaultdict(int)
+    for r in rows:
+        fams[r["fam"]] += 1
+    traps = [f for f in fams if f.startswith("trap:")]
+    rest = sorted(f for f in fams if not f.startswith("trap:"))
+    random.Random(7).shuffle(rest)
+    seen, took, n = set(), [], 0
+    for f in rest:
+        if n >= SAMPLE:
+            break
+        ps = set(pairs_of(f))
+        if ps - seen:
+            seen |= ps
+            took.append(f)
+            n += fams[f]
+    return traps + took, set(traps + took[:RUN_FAMILIES])
+
+
+def prepare():
+    """The rows file (every program, a `KEY<TAB>JSON` line each) and the
+    sample's, made once per change to the generators: (rows, sample)."""
+    key = sha256(*[read(os.path.join(HERE, f)) for f in GENERATORS], SAMPLE, RUN_FAMILIES, "views 1")[:16]
+    rows_path = os.path.join(WORK, f"rows-{key}.txt")
+    sample_path = os.path.join(WORK, f"sample-{key}.txt")
+    os.makedirs(WORK, exist_ok=True)
+    with open(os.path.join(WORK, "generate.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not os.path.exists(sample_path):
+            sys.path.insert(0, HERE)
+            import gen, traps
+            rows = settled(gen.programs()) + [dict(r, bv=None) for r in traps.rows()]
+            sys.path.remove(HERE)
+            for f in os.listdir(WORK):
+                if re.match(r"(rows|sample)-[0-9a-f]{16}\.txt", f):
+                    os.remove(os.path.join(WORK, f))
+            fams, run = pick(rows)
+            order = {f: i for i, f in enumerate(fams)}
+            chosen = sorted((dict(r, run=r["fam"] in run) for r in rows if r["fam"] in order), key=lambda r: order[r["fam"]])
+            for path, rs in ((rows_path, rows), (sample_path, chosen)):
+                with open(path + ".tmp", "w") as fo:
+                    for r in rs:
+                        fo.write(shard_key(r) + "\t" + json.dumps(r) + "\n")
+                os.rename(path + ".tmp", path)
+    return rows_path, sample_path
+
+
+def rows_of(path, k, n):
+    """The rows of shard k of n (from 1)."""
+    out = []
+    with open(path) as f:
+        for line in f:
+            key, _, js = line.partition("\t")
+            if zlib.crc32(key.encode()) % n == k - 1:
+                out.append(json.loads(js))
+    return out
+
+
+# ---- The steps ---------------------------------------------------------------
+
+class Scratch:
+    """A temporary directory under TMPDIR; each program is written as
+    `v.rig` in a folder of its own, so every program's Zig names the same
+    module and placements that mean the same emit the same."""
+
+    def __init__(self):
+        self.dir = tempfile.mkdtemp(prefix="rig-views-")
+        self.n = 0
+
+    def write(self, src):
+        self.n += 1
+        d = os.path.join(self.dir, "p", str(self.n))
+        os.makedirs(d)
+        path = os.path.join(d, "v.rig")
+        with open(path, "w") as f:
+            f.write(src)
+        return path
+
+    def close(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+ERROR = re.compile(r"^[^\n:]*?:(\d+):\d+: error: (.*)$", re.M)
+
+
+def check(args, rows, tmp):
+    """`rig check` of each: id -> [] (accepted), [[line, text], ...], or
+    [["CRASH", text]]."""
+    V = {}
+    path = os.path.join(tmp.dir, "c", "v.rig")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    env = dict(os.environ, RIG_OUT_DIR=os.path.join(tmp.dir, "c", "out"))
+    for r in rows:
+        with open(path, "w") as f:
+            f.write(r["src"])
+        try:
+            p = subprocess.run([args.rig, "check", path], capture_output=True, text=True, errors="replace", timeout=CHECK_SECONDS, env=env, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            V[r["id"]] = [["CRASH", "timeout"]]
+            continue
+        e = p.stderr + p.stdout
+        if p.returncode == 0:
+            V[r["id"]] = []
+            continue
+        m = ERROR.findall(e)
+        if p.returncode != 1 or "panic" in e or "internal" in e or not m:
+            V[r["id"]] = [["CRASH", f"{p.returncode} {e[:500]}"]]
+            continue
+        V[r["id"]] = [[int(a), t] for a, t in m]
+    return V
+
+
+def emit(args, src, tmp, sanitize):
+    """The root module's Zig, `//` comments taken off; None when emit fails."""
+    path = tmp.write(src)
+    env = dict(os.environ, RIG_OUT_DIR=os.path.join(os.path.dirname(path), "out"))
+    env.pop("RIG_SANITIZE", None)
+    if sanitize:
+        env["RIG_SANITIZE"] = "1"
+    try:
+        p = subprocess.run([args.rig, "emit", path], capture_output=True, text=True, errors="replace", timeout=CHECK_SECONDS, env=env, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None
+    shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+    if p.returncode != 0:
+        return None
+    return "\n".join(re.sub(r"\s*//.*", "", x) for x in p.stdout.split("\n"))
+
+
+def store():
+    """Where packs build: RIG_BUILD_STORE, else the store in the
+    repository's git directory (tools/gitdir)."""
+    if "RIG_BUILD_STORE" in os.environ:
+        return os.environ["RIG_BUILD_STORE"]
+    r = subprocess.run([os.path.join(ROOT, "tools", "gitdir"), "test/views/views.py"], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.stderr.write(r.stderr)
+        sys.exit(2)
+    return os.path.join(r.stdout.strip(), "rig-build-store")
+
+
+def build_and_run(args, srcs, mode, tmp):
+    """Build each source (key -> source) in packs with `mode` (debug: with
+    RIG_SANITIZE=1; rel: --release) and run it: key -> [exit, stdout,
+    stderr], or a build failure in place of the exit."""
+    res = {}
+    env = dict(os.environ, RIG_NO_CRASH_REPORT="1", RIG_BUILD_STORE=args.store)
+    env.pop("RIG_SANITIZE", None)
+    if mode == "debug":
+        env["RIG_SANITIZE"] = "1"
+    keys = sorted(srcs)
+    for a in range(0, len(keys), PACK):
+        part = keys[a:a + PACK]
+        d = os.path.join(tmp.dir, f"{mode}{a}")
+        env["RIG_OUT_DIR"] = os.path.join(d, "out")
+        cases = []
+        for j, k in enumerate(part):
+            os.makedirs(os.path.join(d, "s", str(j)))
+            cases.append(os.path.join(d, "s", str(j), "v.rig"))
+            with open(cases[-1], "w") as f:
+                f.write(srcs[k])
+        name = dict(zip(cases, part))
+        # A pack Zig will not build is built again without the programs its
+        # errors name (`pN/`, program N's own files).
+        for _ in range(12):
+            r = subprocess.run([args.rig, "batch", "build"] + (["--release"] if mode == "rel" else []) + [os.path.join(d, "pack")] + cases,
+                               capture_output=True, text=True, env=env, errors="replace", stdin=subprocess.DEVNULL, timeout=3600)
+            if r.returncode == 0 or "no program to build" in r.stderr:
+                break
+            bad = {int(x) for x in re.findall(r"(?:^|[/\s])p(\d+)/[^\s:]*\.zig:\d+", r.stderr, re.M)}
+            if not bad:
+                for c in cases:
+                    res[name[c]] = ["BUILD", "", r.stderr[-600:]]
+                cases = []
+                break
+            for x in bad:
+                if x < len(cases):
+                    res[name[cases[x]]] = ["ZIG", "", "\n".join(l for l in r.stderr.split("\n") if f"p{x}/" in l or "error" in l)[:800]]
+            cases = [c for x, c in enumerate(cases) if x not in bad]
+            if not cases:
+                break
+        listing = os.path.join(d, "pack", "programs")
+        if cases and os.path.exists(listing):
+            for line in open(listing).read().split("\n"):
+                if not line:
+                    continue
+                x, f = line.split("\t")
+                try:
+                    p = subprocess.run([args.rig, "batch", "run", os.path.join(d, "pack"), x], capture_output=True, text=True, timeout=RUN_SECONDS, env=env, errors="replace", stdin=subprocess.DEVNULL)
+                    res[name[f]] = [p.returncode, p.stdout[:2000], p.stderr[:1200]]
+                except subprocess.TimeoutExpired:
+                    res[name[f]] = ["TIMEOUT", "", ""]
+        for c in cases:
+            res.setdefault(name[c], ["BUILD", "", "the pack left it out"])
+        shutil.rmtree(d, ignore_errors=True)
+    return res
+
+
+def run(args, rows, tmp, plain):
+    """Build and run each row, debug and --release, once per distinct
+    emitted Zig of that mode: id -> {mode: [exit, stdout, stderr]}."""
+    out = {}
+    for mode in ("debug", "rel"):
+        by, srcs = {}, {}
+        for r in rows:
+            z = emit(args, r["src"], tmp, True) if mode == "debug" else plain.get(r["id"]) or emit(args, r["src"], tmp, False)
+            if z is None:
+                out.setdefault(r["id"], {})[mode] = ["EMIT", "", ""]
+                continue
+            k = sha256(z)
+            by[r["id"]] = k
+            srcs.setdefault(k, r["src"])
+        res = build_and_run(args, srcs, mode, tmp)
+        for i, k in by.items():
+            out.setdefault(i, {})[mode] = res[k]
+    return out
+
+
+def oracle(args, rows, tmp):
+    """The reference checker over the rows: id -> its DIFF lines."""
+    got = {}
+    for a in range(0, len(rows), 200):
+        part = rows[a:a + 200]
+        listing = os.path.join(tmp.dir, "oracle.list")
+        with open(listing, "w") as f:
+            for j, r in enumerate(part):
+                f.write(f"q{j}\t{tmp.write(r['src'])}\n")
+        p = subprocess.run([args.oracle, "--list", listing], capture_output=True, text=True, errors="replace", timeout=1800, stdin=subprocess.DEVNULL)
+        t = p.stdout + p.stderr
+        diffs = re.findall(r"^DIFF q(\d+) (.*)$", t, re.M)
+        if p.returncode not in (0, 1) or (p.returncode == 1 and not diffs) or not re.search(r"^oracle: \d+ programs", t, re.M):
+            raise SystemExit(f"rig-oracle failed (exit {p.returncode}): {t[-600:]}")
+        for j, line in diffs:
+            got.setdefault(part[int(j)]["id"], []).append(line[:300])
+        shutil.rmtree(os.path.join(tmp.dir, "p"), ignore_errors=True)
+    return got
+
+
+# ---- The judge ---------------------------------------------------------------
+
+LIFT = re.compile(r"does not live long enough|cannot return a view of|is dropped here, at the end of its scope|bare use of loop view|does not outlive")
+MARK = re.compile(r"is kept here, so it is written|keeps a view of|keeps it, so it is written|views it; write|bare use of loop view|write `[^`]*\?|header|to view it")
+OWN = re.compile(r"(still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk)")
+
+
+def kind(e):
+    """A check result's verdict: OK, CRASH, OWN, MARK, or OTHER."""
+    if e is None:
+        return "GONE"
+    if not e:
+        return "OK"
+    if e[0][0] == "CRASH":
+        return "CRASH"
+    t = " ".join(x[1] for x in e)
+    return "OWN" if OWN.search(t) and not re.search(r"is written|views it; write|keeps a view", t) else "MARK" if MARK.search(t) else "OTHER"
+
+
+def shape(text):
+    return re.sub(r"`[^`]*`", "_", text)[:90]
+
+
+def judge_check(rows, V):
+    """The check step's findings: (class, id or family) -> what it is."""
+    F = {}
+    wantof = defaultdict(dict)
+    for r in rows:
+        wantof[r["fam"]][r["mark"]] = r["want"]
+    for r in rows:
+        e = V.get(r["id"])
+        k, w, i = kind(e), r["want"], r["id"]
+        if k == "GONE":
+            continue
+        first = e and f"{e[0][0]}: {e[0][1][:200]}"
+        if k == "CRASH":
+            F["0", i] = first
+        elif k == "OK" and w in ("OWN", "ANY"):
+            F["1", i] = f"accepted; wants {w}"
+        elif k == "OK" and w == "REF" and r.get("bv") == "OWN":
+            F["1b", i] = "accepted; the base's loan check rejects it"
+        elif k == "OK" and w == "MARK":
+            F["2", i] = f"accepted; wants the mark at line {r['line']}"
+        elif k != "OK" and w == "OK":
+            F["3", i] = f"base {r.get('bv')}: {first}"
+        elif w == "MARK" and k != "MARK":
+            F["4", i] = f"{k}: {first}"
+        if w == "MARK" and k == "MARK":
+            if r["line"] and e[0][0] != r["line"]:
+                F["5", i] = f"at line {e[0][0]}, the keep is at {r['line']}"
+            elif len(e) != r.get("nrep", 1):
+                F["6", i] = f"{len(e)} reports, wants {r.get('nrep', 1)}"
+            elif r["fixes"] and "`" + r["fixes"][0] not in e[0][1] and r["fixes"][0] not in e[0][1]:
+                F["7", i] = f"wants `{r['fixes'][0]}`: {first}"
+            # A header's `?` that the message offers must be enough by itself.
+            for j, x in enumerate(r["fixes"][1:]):
+                m = "".join("?" if q == j else "-" for q in range(len(r["mark"])))
+                if x and wantof[r["fam"]].get(m) == "MARK" and re.search(r"(?<![\w.])" + re.escape(x) + r"(?![\w.\[(]*\.(name|value)|\[|\()", e[0][1].replace(r["fixes"][0], "")):
+                    F["8", i] = f"offers `{x}`, and {m} wants MARK"
+    for r in rows:
+        if r.get("twin") in V and r["id"] in V and kind(V[r["id"]]) != kind(V[r["twin"]]):
+            F["9", r["id"]] = f"{kind(V[r['id']])}, twin {r['twin']} {kind(V[r['twin']])}"
+    # A family's marked placements, which want one verdict, get one.
+    fam = defaultdict(dict)
+    for r in rows:
+        if "?" in r["mark"] and r["id"] in V:
+            fam[r["fam"]][r["mark"]] = (kind(V[r["id"]]), r["want"])
+    for f, x in fam.items():
+        if len({v[0] for v in x.values()}) > 1 and len({v[1] for v in x.values()}) == 1 and not any(v[1] in ("ANY", "REF") for v in x.values()):
+            F["place", f] = " ".join(f"{m}={v[0]}" for m, v in sorted(x.items()))
+    return F
+
+
+def judge_run(R):
+    F = {}
+    for i, v in R.items():
+        x = [tuple(v.get(m, ["GONE", "", ""])[:2]) for m in ("debug", "rel")]
+        if not (x[0] == x[1] and x[0][0] == 0):
+            F["run", i] = "; ".join(f"{m} {v[m][0]} {v[m][2][-160:].strip()!r}" for m in ("debug", "rel") if m in v)
+    return F
+
+
+def judge_zig(rows, V, args, tmp, plain):
+    """Families with two or more accepted placements that want OK: each
+    must emit the Zig the first does. Returns (findings, families)."""
+    fam = defaultdict(list)
+    for r in rows:
+        if V.get(r["id"]) == [] and r["mark"] and r["want"] == "OK":
+            fam[r["fam"]].append(r)
+    F, done = {}, []
+    for f, rs in sorted(fam.items()):
+        if len(rs) < 2:
+            continue
+        done.append(f)
+        z = []
+        for r in rs:
+            if r["id"] not in plain:
+                plain[r["id"]] = emit(args, r["src"], tmp, False)
+            z.append((r["mark"], plain[r["id"]] or "EMIT"))
+        for m, t in z[1:]:
+            if t != z[0][1]:
+                d = next(([a.strip(), b.strip()] for a, b in zip(z[0][1].split("\n"), t.split("\n")) if a != b), ["length"])
+                F["zig", f] = f"{z[0][0]} and {m}: {' | '.join(d)[:200]}"
+                break
+    return F, done
+
+
+# ---- Known findings ----------------------------------------------------------
+
+def read_known(path=KNOWN):
+    """known.txt's findings, and its comment lines (kept by --update)."""
+    head, found = [], set()
+    if os.path.exists(path):
+        for line in open(path):
+            w = line.split()
+            if not w or line.startswith("#"):
+                if not found:
+                    head.append(line.rstrip("\n"))
+                continue
+            if len(w) != 2 or w[0] not in STEP_OF:
+                raise SystemExit(f"test/views/known.txt: not `CLASS ID`: {line.strip()}")
+            found.add((w[0], w[1]))
+    return head, found
+
+
+def write_known(head, found):
+    with open(KNOWN + ".tmp", "w") as f:
+        f.write("\n".join(head) + "\n" if head else "")
+        for c, i in sorted(found):
+            f.write(f"{c} {i}\n")
+    os.rename(KNOWN + ".tmp", KNOWN)
+
+
+def in_domain(line, domain):
+    return line[1] in domain.get(STEP_OF[line[0]], ())
+
+
+def out_dir(args):
+    return os.path.join(WORK, "out", args.set)
+
+
+def merged(args):
+    """Every shard's last findings and domains for this set, which must be
+    one run's shards, all of them."""
+    d = out_dir(args)
+    files = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    if not files:
+        raise SystemExit(f"views: no shard of `{args.set}` has run (in {d})")
+    found, domain, ns = set(), defaultdict(set), set()
+    for f in files:
+        with gzip.open(os.path.join(d, f), "rt") as fi:
+            x = json.load(fi)
+        ns.add(x["n"])
+        found |= {tuple(l) for l in x["found"]}
+        for s, keys in x["domain"].items():
+            domain[s].update(keys)
+    if len(ns) != 1 or len(files) != ns.pop():
+        raise SystemExit(f"views: {d} holds {len(files)} shards of different runs; run every shard of one")
+    return found, domain
+
+
+def report(args):
+    head, known = read_known()
+    found, domain = merged(args)
+    new = sorted(found - known)
+    gone = sorted(l for l in known - found if in_domain(l, domain))
+    for c, i in new:
+        print(f"+ {c} {i}")
+    for c, i in gone:
+        print(f"- {c} {i}")
+    print(f"views: {len(found)} findings, {len(new)} new, {len(gone)} gone, of {len(known)} known", file=sys.stderr)
+    return 1 if new else 0
+
+
+def update(args):
+    head, known = read_known()
+    found, domain = merged(args)
+    keep = {l for l in known if not in_domain(l, domain)}
+    write_known(head, keep | found)
+    print(f"views: known.txt: {len(keep | found)} findings ({len(found - known)} added, {len(known - found - keep)} removed)")
+    return 0
+
+
+def apply(args):
+    head, known = read_known()
+    text = sys.stdin.read() if args.apply == "-" else open(args.apply).read()
+    add, rm = set(), set()
+    for m in re.finditer(r"^\s*([+-]) (\S+) (\S+)\s*$", text, re.M):
+        if m[2] in STEP_OF:
+            (add if m[1] == "+" else rm).add((m[2], m[3]))
+    write_known(head, (known - rm) | add)
+    print(f"views: known.txt: {len(add - known)} added, {len(known & rm)} removed")
+    return 0
+
+
+# ---- A run -------------------------------------------------------------------
+
+def compare(path):
+    """Regenerate and compare with a corpus (the review's corpus.jsonl.gz):
+    every one of its programs must come out the same, and every other
+    program must be of a family filter.txt marks `new`."""
+    sys.path.insert(0, HERE)
+    import gen
+    rows = {r["id"]: r for r in settled(gen.programs())}
+    _, new, pats, _, _ = read_filter()
+    seen, bad = set(), 0
+    with gzip.open(path, "rt") as f:
+        for line in f:
+            c = json.loads(line)
+            r = rows.get(c["id"])
+            seen.add(c["id"])
+            diff = [k for k in ("fam", "mark", "want", "line", "fixes", "cls", "src") if r is None or r[k] != c[k]] + (["bv"] if r and r["bv"] != c["bv"] and c["want"] in ("OK", "REF") else [])
+            if diff:
+                bad += 1
+                if bad <= 10:
+                    print(f"differs: {c['id']}: {', '.join(diff)}")
+    extra = [i for i in rows if i not in seen]
+    unseen = [i for i in extra if not (rows[i]["fam"] in new or any(fnmatch.fnmatchcase(rows[i]["fam"], p) for p in pats))]
+    print(f"views: {len(seen)} programs of the corpus, {bad} differ; {len(extra)} more, of families marked new, {len(unseen)} not")
+    return 1 if bad or unseen else 0
+
+
+def passed_key(args):
+    """What a shard's verdict depends on: the compilers, Zig, the RIG_
+    settings, this folder's files, and the shard."""
+    zig = subprocess.run([os.environ.get("ZIG", "zig"), "version"], capture_output=True, text=True).stdout
+    settings = sorted(f"{k}={v}" for k, v in os.environ.items() if k.startswith("RIG_") and k not in ("RIG_OUT_DIR", "RIG_VIEWS_DIR", "RIG_BUILD_STORE"))
+    files = [read(os.path.join(HERE, f)) for f in sorted(os.listdir(HERE)) if os.path.isfile(os.path.join(HERE, f))]
+    return sha256(read(args.rig), read(args.oracle), zig, *settings, *files, args.set, args.shard, ",".join(args.steps))
+
+
+def shard(args):
+    rows_path, sample_path = prepare()
+    k, n = args.k, args.n
+    rows = rows_of(sample_path if args.set == "sample" else rows_path, k, n)
+    pass_file = os.path.join(WORK, "passed", f"{args.set}-{k}-{n}")
+    key = passed_key(args) if args.cached else None
+    if key and os.path.exists(pass_file) and read(pass_file).decode() == key:
+        print(f"views: {args.set} {k}/{n}: unchanged since it passed")
+        return 0
+    tmp = Scratch()
+    try:
+        F, domain, plain, took = {}, {}, {}, {}
+        t = time.monotonic()
+
+        def lap(step):
+            nonlocal t
+            took[step] = time.monotonic() - t
+            t = time.monotonic()
+        V = check(args, rows, tmp)
+        lap("check")
+        if "check" in args.steps:
+            F.update(judge_check(rows, V))
+            domain["check"] = [r["id"] for r in rows] + sorted({r["fam"] for r in rows})
+        accepted = [r for r in rows if V.get(r["id"]) == []]
+        if "zig" in args.steps:
+            z, domain["zig"] = judge_zig(rows, V, args, tmp, plain)
+            F.update(z)
+            lap("zig")
+        if "oracle" in args.steps:
+            for i, lines in oracle(args, accepted, tmp).items():
+                F["oracle", i] = lines[0]
+            domain["oracle"] = [r["id"] for r in accepted]
+            lap("oracle")
+        if "run" in args.steps:
+            torun = [r for r in accepted if args.set == "full" or r.get("run")]
+            F.update(judge_run(run(args, torun, tmp, plain)))
+            domain["run"] = [r["id"] for r in torun]
+            lap("run")
+    finally:
+        tmp.close()
+    head, known = read_known()
+    mine = {l for l in known if in_domain(l, {s: set(v) for s, v in domain.items()})}
+    new = sorted(set(F) - known)
+    gone = sorted(mine - set(F))
+    os.makedirs(out_dir(args), exist_ok=True)
+    out = os.path.join(out_dir(args), f"{k:04d}.json.gz")
+    with gzip.open(out + ".tmp", "wt") as f:
+        json.dump({"n": n, "found": sorted(F), "domain": domain}, f)
+    os.rename(out + ".tmp", out)
+    counts = Counter(c for c, _ in F)
+    print(f"views: {args.set} {k}/{n}: {len(rows)} programs, {len(accepted)} accepted, {len(domain.get('run', []))} run, "
+          f"{len(domain.get('zig', []))} families' Zig compared; {len(F)} findings ({', '.join(f'{c} {counts[c]}' for c in sorted(counts))}), "
+          f"{len(new)} new, {len(gone)} gone; seconds: {', '.join(f'{s} {v:.1f}' for s, v in took.items())}")
+    for c, i in gone[:20]:
+        print(f"- {c} {i}")
+    for c, i in new[:40]:
+        print(f"+ {c} {i}: {F[c, i]}")
+    if new:
+        return 1
+    if key:
+        os.makedirs(os.path.dirname(pass_file), exist_ok=True)
+        with open(pass_file, "w") as f:
+            f.write(key)
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--set", choices=("sample", "full"), default="sample")
+    ap.add_argument("--shard", default="1/1", help="K/N, or `mete` for METE_INDEX/METE_COUNT")
+    ap.add_argument("--steps", default=",".join(STEPS))
+    ap.add_argument("--rig", default=os.path.join(ROOT, "bin", "rig"))
+    ap.add_argument("--oracle", default=os.path.join(ROOT, "bin", "rig-oracle"))
+    ap.add_argument("--cached", action="store_true", help="skip a shard whose inputs are as they were when it last passed (test/rig.rip)")
+    ap.add_argument("--report", action="store_true")
+    ap.add_argument("--update", action="store_true")
+    ap.add_argument("--apply", metavar="FILE")
+    ap.add_argument("--compare", metavar="CORPUS")
+    args = ap.parse_args()
+    if args.compare:
+        return compare(args.compare)
+    if args.report:
+        return report(args)
+    if args.update:
+        return update(args)
+    if args.apply:
+        return apply(args)
+    args.steps = [s for s in args.steps.split(",") if s]
+    if set(args.steps) - set(STEPS):
+        ap.error(f"--steps: each is one of {', '.join(STEPS)}")
+    sh = f"{os.environ['METE_INDEX']}/{os.environ['METE_COUNT']}" if args.shard == "mete" else args.shard
+    m = re.fullmatch(r"(\d+)/(\d+)", sh)
+    if not m or not 1 <= int(m[1]) <= int(m[2]):
+        ap.error("--shard is K/N, 1 <= K <= N")
+    args.k, args.n = int(m[1]), int(m[2])
+    args.rig, args.oracle = os.path.abspath(args.rig), os.path.abspath(args.oracle)
+    args.store = store()
+    return shard(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
