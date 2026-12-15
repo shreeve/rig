@@ -1057,12 +1057,36 @@ pub fn pathText(self: *Checker, root: VarId, path: PathId) Error![]const u8 {
     return out.items;
 }
 
+/// `placeText` of `obj`, the object of a field or an element: in
+/// parentheses where it is no name, path, or call (`(a if c else b).name`),
+/// as the parser drops them and the text must read back as one value.
+fn objectText(self: *Checker, obj: Sexp) Error![]const u8 {
+    const text = try placeText(self, obj);
+    var inner = obj;
+    while (inner == .list and isSigil(inner)) inner = ir.get(inner, .operand);
+    const bare = switch (inner) {
+        .list => switch (inner.kind() orelse return text) {
+            .member, .index, .call, .inst, .paren, .array => true,
+            else => false,
+        },
+        else => true,
+    };
+    return if (bare) text else self.arena().print("({s})", .{text});
+}
+
+fn isSigil(e: Sexp) bool {
+    return switch (e.kind() orelse return false) {
+        .read, .write, .move, .clone, .share, .box, .weak => true,
+        else => false,
+    };
+}
+
 pub fn placeText(self: *Checker, e: Sexp) Error![]const u8 {
     switch (e) {
         .src => return types.text(self, e),
         .list => switch (e.kind() orelse return "expression") {
-            .member => return sema.memberText(self.arena(), try placeText(self, ir.Member.object(e)), types.text(self, ir.Member.name(e))),
-            .index => return self.arena().print("{s}[{s}]", .{ try placeText(self, ir.Index.object(e)), spanText(self, ir.Index.index(e)) }),
+            .member => return sema.memberText(self.arena(), try objectText(self, ir.Member.object(e)), types.text(self, ir.Member.name(e))),
+            .index => return self.arena().print("{s}[{s}]", .{ try objectText(self, ir.Index.object(e)), spanText(self, ir.Index.index(e)) }),
             // A sigil: the place it wraps.
             .read, .write, .move, .clone, .share, .box, .weak => return placeText(self, ir.get(e, .operand)),
             // Any other value (`mk()`): as written.
