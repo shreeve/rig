@@ -486,6 +486,7 @@ pub fn main(init: std.process.Init) !void {
     const allocator = std.heap.smp_allocator;
     const io = init.io;
     const env: Env = .{ .map = init.environ_map };
+    sema.projection = env.flag("RIG_PROJECTION");
     const args = try init.minimal.args.toSlice(allocator);
     // `rig lsp` serves an editor until it says `exit`.
     if (args.len > 1 and eql(args[1], "lsp")) {

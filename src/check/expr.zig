@@ -36,6 +36,7 @@ const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
+const Projection = @import("projection.zig");
 
 /// An optional field or element that moves, which a diagnostic may
 /// offer to take with `<e`: recorded when the take's own check
@@ -464,8 +465,8 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
     const head = e.kind().?;
     return switch (head) {
         .call => CallCheck.synthCall(self, e),
-        .member => ViewCheck.synthMember(self, e),
-        .index, .inst => CallCheck.synthIndex(self, e),
+        .member => Projection.noteValue(self, e, try ViewCheck.synthMember(self, e)),
+        .index, .inst => Projection.noteValue(self, e, try CallCheck.synthIndex(self, e)),
         .ct_call => CallCheck.synthCtCall(self, e),
         .propagate => synthPropagate(self, e),
         .propagate_none => synthPropagateNone(self, e),

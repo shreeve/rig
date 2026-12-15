@@ -38,6 +38,7 @@ const FlowCheck = @import("flow.zig");
 const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
+const Projection = @import("projection.zig");
 
 /// What `!x`, `e`, puts on `x`, given the view it makes (Core §4): a
 /// read loan when that is a write view of a value that changes by a
@@ -1852,6 +1853,7 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
         try recordAdapted(self, e, actual, expected);
         return;
     }
+    if (try Projection.ownerExpected(self, e, actual, expected)) return;
     if (try eraseBox(self, e, actual, into)) return;
     if (try eraseShared(self, e, actual, into)) return;
     if (try handleThroughView(self, e, actual, into)) return;
@@ -2500,6 +2502,7 @@ const Unmarked = struct { at: Sexp, header: tc.HeaderName, own: bool };
 /// Whether the source writes `?` right before `e`: a `for`'s own, which
 /// its mode holds.
 pub fn markedBefore(self: *const Checker, e: Sexp) bool {
+    if (Projection.made(self, e)) return true;
     const at = self.ctx.span(e).start;
     return at > 0 and self.ctx.source[at - 1] == '?' and (at == 1 or self.ctx.source[at - 2] != '?');
 }
@@ -2536,7 +2539,7 @@ fn unmarkedIn(self: *Checker, e: Sexp, of: ?tc.HeaderName, inside: bool, depth: 
         // loop walks (`rig.Parser.tableLoop`), and the `!` of the iterator a
         // loop holds, `(!h).next()`.
         .read => {
-            if (self.ctx.source[self.ctx.span(e).start] == '?') return;
+            if (self.ctx.source[self.ctx.span(e).start] == '?' or Projection.made(self, e)) return;
             return unmarkedIn(self, ir.Read.operand(e), of, inside, d, out);
         },
         .write => if (rig.isHiddenLeaf(ir.Write.operand(e))) return unmarkedIn(self, ir.Write.operand(e), of, inside, d, out),

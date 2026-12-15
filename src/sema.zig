@@ -16007,6 +16007,10 @@ pub fn maybeDropGlue(ctx: *const SemContext, ty: TypeId) bool {
 
 /// An answer about a type that may hold a type parameter by value:
 /// `depends` when each instance answers for itself.
+/// The implicit read-view projection (`check/projection.zig`), an
+/// experiment the switch `RIG_PROJECTION=1` turns on for the process.
+pub var projection: bool = false;
+
 pub const Answer = enum { no, yes, depends };
 
 /// Whether dropping a value of `ty` may run a user `drop` body: one of

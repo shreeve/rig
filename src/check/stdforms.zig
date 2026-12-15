@@ -41,6 +41,7 @@ const FlowCheck = @import("flow.zig");
 const PatternCheck = @import("patterns.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
+const Projection = @import("projection.zig");
 
 /// Whether `part`, of type `part_ty`, an argument of the task `call`
 /// or its method's self (taken as `as_self` says), may go to the task
@@ -3411,6 +3412,7 @@ pub fn bodyRef(self: *Checker) ?sema.FnRef {
 /// `returns`.
 pub fn noteMethod(self: *Checker, callee: Sexp, self_mode: sema.SelfMode, returns: TypeId) Error!TypeId {
     if (callee == .list) try self.methods.put(self.ctx.allocator, CompatCheck.nodeId(callee), .{ .self_mode = self_mode, .returns = returns });
+    if (self_mode == .read and callee.isKind(.member)) try Projection.noteSelf(self, ir.Member.object(callee));
     // A self the method views is viewed where it is: each element on
     // its path is reached in place, not copied (`sema.copiesElem`).
     if ((self_mode == .read or self_mode == .write) and callee.isKind(.member)) {

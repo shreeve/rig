@@ -86,7 +86,7 @@ test "a method of a field of self, in a read method", "i! x!"
     !q.xs.push(String("x!"))
     print(?q.g(), ?q.h())
 
-test "a field given to a call, and a method on a field, kept", "a! a"
+test "a field given to a call, and a method on a field, kept", "a! a!"
   obj In
     name: String
 
@@ -102,7 +102,7 @@ test "a field given to a call, and a method on a field, kept", "a! a"
     k
 
   fun g(r: ?R) -> ?String
-    k = r.name.trim_end("!")
+    k = r.name.trim()
     k
 
   sub main()
@@ -168,7 +168,7 @@ test "a header over a projected place binds views", "o! who!"
   fun g(r: ?R) -> ?String
     match r.tk
       .who(p) => p.name
-      .num(n) => "num"
+      .num => "num"
 
   sub main()
     r = R(o: String("o!"), tk: Tok.who(p: In(name: String("who!"))))
@@ -321,6 +321,33 @@ fail "an owner type expected: the error offers a clone, not a view", "+r.name"
 
   fun f(r: ?R) -> Int
     s: String = r.name
+    s.len
+
+  sub main()
+    rr = R(name: String("a"))
+    print(f(?rr))
+
+fail "a loop over an owner, bare, binds names for use: no read view to start from", "?r.name"
+  obj R
+    name: String
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    k: ?String = "q"
+    for r in rs
+      k = r.name
+    print(k)
+
+fail "a generic call given a projected place: the error offers a clone", "+r.name"
+  obj R
+    name: String
+
+  fun idv[T](x: T) -> T
+    x
+
+  fun f(r: ?R) -> Int
+    s: String = idv(r.name)
     s.len
 
   sub main()

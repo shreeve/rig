@@ -37,6 +37,7 @@ const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
+const Projection = @import("projection.zig");
 
 /// `module.Byte`: an imported alias of a number type.
 pub fn importedNumberAlias(self: *Checker, obj: Sexp) Error!?TypeId {
@@ -4184,7 +4185,7 @@ pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef
     const inf = try inferBindings(self, own, args, .{ .params = .{ .params = f.params[@min(skip, f.params.len)..], .names = info.names, .defaults = info.defaults } }, expectedResult(self, f.returns));
     const result = try self.ctx.arena.allocator().alloc(TypeId, own.len);
     for (inf.bound, result) |b, *r| r.* = b.ty;
-    if (call == .list and call.list.id != 0) try noteResultBinding(self, call.list.id, f, own, inf, callee, brackets_offered);
+    if (call == .list and call.list.id != 0) try noteResultBinding(self, call, f, own, inf, callee, brackets_offered);
     const parens = if (f.params.len > skip) "(...)" else "()";
     var ok = true;
     var lambdas_reported: u64 = 0;
@@ -4299,7 +4300,8 @@ pub fn inferredTypeFits(self: *Checker, b: Checker.Bound, args: []const Sexp) Er
 /// argument gives the parameter another type than the expected one,
 /// the fix for the mismatch that follows (`result_hints`): converting
 /// the result.
-pub fn noteResultBinding(self: *Checker, id: parser.NodeId, f: FunctionType, own: []const SymbolRef, inf: Checker.Inference, callee: []const u8, brackets_offered: bool) Error!void {
+pub fn noteResultBinding(self: *Checker, call: Sexp, f: FunctionType, own: []const SymbolRef, inf: Checker.Inference, callee: []const u8, brackets_offered: bool) Error!void {
+    const id = call.list.id;
     _ = self.literal_results.remove(id);
     _ = self.result_hints.remove(id);
     const path: Checker.ResultPath, const value = switch (self.ctx.types.get(f.returns)) {
@@ -4329,6 +4331,10 @@ pub fn noteResultBinding(self: *Checker, id: parser.NodeId, f: FunctionType, own
     if (b.wanted == sema.type_invalid) return;
     const a = self.ctx.arena.allocator();
     const took = try a.print("`{s}` takes `{s} = {s}` from argument {d}", .{ callee, sema.symbolAt(self.ctx, tv).name, try self.tyName(b.ty), b.arg });
+    if (try Projection.argHint(self, call, b.arg, b.ty, b.wanted)) |clone| {
+        try self.result_hints.put(self.ctx.allocator, id, try a.print("{s}; {s}", .{ took, clone }));
+        return;
+    }
     if (sema.isNumeric(self.ctx, b.ty) and sema.isNumeric(self.ctx, b.wanted)) {
         try self.result_hints.put(self.ctx.allocator, id, try a.print("{s}; convert its result with `{s}(...)`", .{ took, try self.tyName(b.wanted) }));
         return;
