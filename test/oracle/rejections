@@ -3669,6 +3669,7 @@ test/reject/ownership/self_stored_in_argument_siblings.rig through_handle
 test/reject/ownership/self_stored_in_argument_siblings.rig view_of_self
 test/reject/ownership/self_stored_in_argument_siblings.rig write_receiver
 test/reject/ownership/self_temporary_view_outlives_statement.rig main
+test/reject/ownership/self_through_a_view_result_keeps_what_it_views.rig main
 test/reject/ownership/self_view_of_branch_views_it.rig main
 test/reject/ownership/self_view_of_temporary_leaves_tail.rig main
 test/reject/ownership/self_view_of_temporary_leaves_tail.rig read_tail
