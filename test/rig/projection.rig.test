@@ -1072,3 +1072,30 @@ fail "a header over a call's view result of an owner read bare binds for use: it
     if s.find(|q| q.n > 2) as v
       k = v.q.name
     print(k)
+
+test "a generic value whose parameters are all bounded `Copy` is plain data: reached through a read view, it copies", "3 2"
+  # The packed fill copies an `Entry[K, V]`; with both plain, it copies.
+  obj Entry[K, V]
+    key: K
+    val: V
+
+  pub fun spread[K: Copy + Owned, V: Copy + Owned](es: ?List[Entry[K, V]], n: Int) -> List[Entry[K, V]]
+    filler = es[0]
+    List.filled(n, filler)
+
+  fun spread_private[K, V](es: ?List[Entry[K, V]], n: Int) -> Int
+    if $plain(K) and $plain(V)
+      a = es[0]
+      b = a
+      c = a
+      _ = b
+      _ = c
+    n
+
+  sub main()
+    v: List[Entry[Int, Bool]] = List()
+    !v.push(Entry(key: 1, val: true))
+    w: List[Entry[String, Bool]] = List()
+    !w.push(Entry(key: String("k"), val: true))
+    s = spread(?v, 3)
+    print(s.len, spread_private(?w, 2))
