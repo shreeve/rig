@@ -8516,10 +8516,11 @@ pub const Emitter = struct {
             return self.emitCall2(rt(.eql) ++ "(", .{ comparedPlace(operands[0]), comparedPlace(operands[1]) }, ")");
         }
         if (!is_eq) if (self.orderOperator(kind, operands)) |order| {
-            // Strings and byte slices order by their bytes.
+            // Strings and byte slices order by their bytes: `?s` of a
+            // String is them, as its place is not.
             if (order.bytes) {
                 if (!bare) try self.w.writeAll("(");
-                try self.emitCall2(order.test_, .{ comparedPlace(operands[0]), comparedPlace(operands[1]) }, ")");
+                try self.emitCall2(order.test_, operands, ")");
                 if (!bare) try self.w.writeAll(")");
                 return;
             }
@@ -8562,8 +8563,9 @@ pub const Emitter = struct {
         if (!bare) try self.w.writeAll(")");
     }
 
-    /// Operand `o` of a comparison, read where it is: `s == ?t` compares
-    /// the place `t`, as `s == t` does.
+    /// Operand `o` of an `==` or `!=`, read where it is: `s == ?t` compares
+    /// the place `t`, as `s == t` does. An ordering of text takes the
+    /// bytes `?t` gives instead.
     fn comparedPlace(o: Sexp) Sexp {
         if (!o.isKind(.read)) return o;
         const p = ir.Read.operand(o);
