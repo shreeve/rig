@@ -59,10 +59,10 @@ last run's shards covered, so a fix that ends a finding removes its
 line, and a known.txt without that line is the fix's failing test.
 A line may end in `  # REASON`, one word saying why it is expected
 (`--apply FILE --reason REASON` tags the lines it adds); a line keeps its
-reason while it stays, so the lines of one cause stay countable apart:
-`projection` marks the class 2 rows the read-view projection accepts
-bare (a place reached through a read view is one), which the generator
-still wants marked; an untagged class 2 line is a missing mark.
+reason while it stays, so the lines of one cause stay countable apart.
+The generators want what the read-view projection gives (CORE §2): a
+place reached through a read view is one, so a keep of it wants no `?`;
+a class 2 line is a missing mark.
 
 The sample (`--set sample`, the core's `views.N` jobs) is every trap,
 then the fewest families that show every feature of a family (header,
@@ -107,10 +107,13 @@ FILTER = os.path.join(HERE, "filter.txt")
 GENERATORS = ["gen.py", "twins.py", "loops.py", "traps.py", "filter.txt"]
 
 
-def changed(c):
+def changed(c, r=None):
     """Why a program of the review's corpus is changed on purpose since,
     or None. --compare counts these apart from the rest."""
     f = c["fam"]
+    if r is not None and r["want"] != c["want"] and c["want"] == "MARK" and r["want"] in ("OK", "OWN") \
+            and all(r[k] == c[k] for k in ("fam", "mark", "line", "fixes", "cls", "src")):
+        return "the projection's wants (CORE §2): a place reached through a read view needs no `?`"
     if fnmatch.fnmatchcase(f, "loop:*:point:*"):
         return "loops.py's `point` re-points to other values, and wants OK"
     head, _, rest = f.partition(":")
@@ -119,7 +122,7 @@ def changed(c):
         if src in ("call", "cview") and c["mark"][0] == "?":
             return "gen.py's header `?` of `match pass_xs(xs)[0]` is on the subject"
         if src in ("view", "par", "cview") and c["mark"][0] == "-":
-            return "gen.py's bare header over `vw[0]` reads an owned part (clarification 1)"
+            return "gen.py's fixes of a bare header over a view's element (clarification 1)"
         if src == "call":
             return "gen.py's fixes offer the header's `?` on the subject"
     return None
@@ -756,8 +759,8 @@ def compare(path):
             diff = [k for k in ("fam", "mark", "want", "line", "fixes", "cls", "src") if r is None or r[k] != c[k]]
             # The base's verdict is compared where the program wants what it did.
             diff += ["bv"] if r and r["want"] == c["want"] and r["bv"] != c["bv"] and c["want"] in ("OK", "REF") else []
-            if diff and changed(c):
-                why[changed(c)][", ".join(diff)] += 1
+            if diff and changed(c, r):
+                why[changed(c, r)][", ".join(diff)] += 1
             elif diff:
                 bad += 1
                 if bad <= 10:
