@@ -8466,8 +8466,11 @@ pub const Emitter = struct {
         const op = @tagName(kind);
         const is_eq = kind == .@"==" or kind == .@"!=";
         // A comparison reads its operands in place: the projection's `?`
-        // of a place written bare compares the place.
+        // of a place written bare compares the place, as written, where
+        // the place makes the same comparison (not an ordering by bytes:
+        // `order.bytes` below).
         const compares = is_eq or kind == .@"<" or kind == .@"<=" or kind == .@">" or kind == .@">=";
+        const written = [2]Sexp{ ir.get(sexp, .left), ir.get(sexp, .right) };
         const operands: [2]Sexp = if (compares)
             .{ self.seeProjected(ir.get(sexp, .left)), self.seeProjected(ir.get(sexp, .right)) }
         else
@@ -8525,8 +8528,10 @@ pub const Emitter = struct {
             return self.w.writeAll(")");
         };
         // `x == K.name`, a member test: which variant `x` holds.
+        // The variant is the side that names one: `K.name`, its object a
+        // type, not a value (`r.name`).
         if (is_eq and self.facts.node(.isMemberTest, sexp)) {
-            const i: usize = if (operands[1].isKind(.member)) 1 else 0;
+            const i: usize = if (self.namesVariant(operands[1])) 1 else if (self.namesVariant(operands[0])) 0 else if (operands[1].isKind(.member)) 1 else 0;
             const temp = try self.dropsWhenTested(operands[1 - i]);
             if (kind == .@"!=") try self.w.writeAll("!");
             try self.w.writeAll(if (temp) rt(.isVariantDiscard) ++ "(" else rt(.isVariant) ++ "(");
@@ -8555,10 +8560,11 @@ pub const Emitter = struct {
         }
         if (!is_eq) if (self.orderOperator(kind, operands)) |order| {
             // Strings and byte slices order by their bytes: `?s` of a
-            // String is them, as its place is not.
+            // String is them, as its place is not, so the operands are
+            // as written.
             if (order.bytes) {
                 if (!bare) try self.w.writeAll("(");
-                try self.emitCall2(order.test_, operands, ")");
+                try self.emitCall2(order.test_, written, ")");
                 if (!bare) try self.w.writeAll(")");
                 return;
             }
@@ -12920,6 +12926,15 @@ pub const Emitter = struct {
     // -------------------------------------------------------------------------
     // Type queries (all from sema's facts)
     // -------------------------------------------------------------------------
+
+    /// Whether `e` names a variant as `K.name`: a member whose object is
+    /// a type, which has no value's type (`check/expr.zig`,
+    /// `namesVariantOf`).
+    fn namesVariant(self: *Emitter, e: Sexp) bool {
+        if (!e.isKind(.member)) return false;
+        const obj = ir.Member.object(e);
+        return obj == .src and self.typeOf(obj) == null;
+    }
 
     /// `e`, or, where `e` is the projection's `?` of a place written
     /// bare (`SemContext.isProjected`), that place: read in place, by a clone,

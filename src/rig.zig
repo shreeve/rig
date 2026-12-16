@@ -3964,7 +3964,8 @@ pub const Parser = struct {
         /// key and value (`Chain.entries`).
         entries_loop,
         /// A `(read place)` the read-view projection made of a place
-        /// written bare (`check/projection.zig`, `project`): where the
+        /// written bare (`check/projection.zig`, `project` and
+        /// `chainRoot`): where the
         /// place is read in place (a clone, a comparison, a hash), emit
         /// writes the bare place's code (`isProjected`).
         projected,
