@@ -202,7 +202,7 @@ waits only for its own pack. Each job checks one case and lands in
 `done/` or, with its reason in `errors.log`, in `died/`. Swarm runs a
 job per CPU at once (`-w N` chooses another number; more than the CPUs
 is slower, as each job waits on a process of its own), and each job's
-time goes to `.swarm/times`. On the Mac run `swarm test/rig.rip -w 8 -q`.
+time goes to `.swarm/times`. On the Mac run `swarm test/rig.rip -w 4 -q`.
 On burst run `ssh burst bash -s SHA < tools/burst-core` at a pushed
 commit. The default on burst is 64 workers. Leave the Swarm driver
 outside the pool so the runner can submit individual cases.
@@ -212,9 +212,17 @@ timeout. Queue time does not count against its attempt limit. A build
 of `rig` uses the `rig:build` label with one active build at a time and a
 30-minute attempt timeout. Zig chooses its own parallelism. Ripsaw
 measures the whole process family, including CPU-wide CLI tests.
-An unavailable Ripsaw executable stops the suite. A custom launcher
-overrides the default. An explicitly empty value opts out for local
-development. Avoid that setting on shared machines.
+The driver needs the Ripsaw executable on PATH. It can start a cold
+pool. On Linux, `tools/baseline` limits each `rig:baseline` build to
+16 GiB and runs one such build at a time. Builds already inside a
+Ripsaw attempt share the outer job's limits.
+
+Setting `RIG_UNIT_LAUNCHER` to a non-Ripsaw command changes two things.
+The runner passes `-j1` to Zig, and any queue time counts against the
+command deadline. A queued case can then report `timed out` before it
+starts. The native launcher allows up to one extra hour for queueing.
+An explicitly empty value opts out for local development. Avoid that
+setting on shared machines.
 
 Beside the test files, the runner reads the docs' examples, each
 ```` ```rig ```` block of a Markdown file a case (below), and two

@@ -32,7 +32,9 @@ the checker or the language. Every change updates this page.
 - **Toolchain:** Zig 0.17.0 (`mise.toml`) and Nexus 2.4 beside the
   checkout. Machines: the Mac (pop), pup and burst all on
   Ripsaw since 2026-12-15; mete is retired
-  ([machines.md](docs/internals/process/machines.md)).
+  ([machines.md](docs/internals/process/machines.md)). On Linux, standalone
+  baseline builds share one `rig:baseline` slot and each has a 16 GiB
+  limit. Leave `RIG_UNIT_LAUNCHER` unset for per-case queue handling.
 - **Nothing runs on a schedule:** no CI, no crons, no nightlies. Gates
   run when a change asks for them ([gates.md](docs/internals/process/gates.md)).
 
