@@ -6,10 +6,11 @@ program emits stays the same.
 
 A PATH is a directory (every `.rig` and `.md` file under it), a `.rig`
 file, or a Markdown file, whose ```rig blocks alone are read and edited.
-Anything under a folder named `test` is skipped: the suite keeps both
-spellings there as twins. Anything under docs/history or docs/releases
-is skipped too (superseded), however the PATH names it (`docs`, `.`,
-`docs/history`), as are hidden folders, `.zig-cache`, and `zig-out`.
+Anything under a folder named `test`, a `*_test.rig` file, and a
+`test` block are skipped: the suite keeps both spellings there as
+twins. Anything under docs/history or docs/releases is skipped too
+(superseded), however the PATH names it (`docs`, `.`, `docs/history`),
+as are hidden folders, `.zig-cache`, and `zig-out`.
 
 Which marks: the compiler says. With RIG_PROJECTION=1 and
 RIG_PROJECTION_STATS=1, checking a program prints each written `?` the
@@ -34,8 +35,11 @@ byte-identical, with one exception that is checked exactly, not loosely:
 a debug package's site table, and any `FILE.rig:LINE:COL` text, name Rig
 columns, and a removed `?` moves the columns after it on its line one to
 the left. The old package is first rewritten by exactly that move; then
-the two must be equal byte for byte. A file whose edit changes anything
-else, or makes a program fail its check, is put back whole (found by
+the two must be equal byte for byte. While RIG_PROJECTION=0 is kept (to
+compare and to bisect), each root that checks with the rule off before
+any edit must still check so after it (`rig emit`, rule off). A file whose
+edit changes anything else, or makes a program fail either check, is put
+back whole (found by
 halving the set of edited files), and reported with why. Removing marks
 can make others redundant: rounds repeat until none is found (at most
 --rounds).
@@ -134,13 +138,35 @@ def walk(path):
             keep.append(x)
         dirs[:] = keep
         for n in sorted(names):
-            if n.endswith(".rig") or n.endswith(".md"):
+            if n.endswith("_test.rig"):
+                tests.append(os.path.join(d, n))
+            elif n.endswith(".rig") or n.endswith(".md"):
                 out.append(os.path.join(d, n))
     return out, tests
 
 
 def under_test(path):
-    return "test" in os.path.normpath(os.path.abspath(path)).split(os.sep)
+    """Whether `path` is a test: under a folder named `test`, or a
+    `*_test.rig` file."""
+    return "test" in os.path.normpath(os.path.abspath(path)).split(os.sep) or path.endswith("_test.rig")
+
+
+TEST_BLOCK = re.compile(rb"^test\b")
+TEST_MARKS = [0]
+
+
+def test_lines(text):
+    """The lines (from 1) of `text` in a top-level `test` block: its
+    header and each line after it that is blank or indented."""
+    out, inside = set(), False
+    for n, line in enumerate(text.split(b"\n"), 1):
+        if TEST_BLOCK.match(line):
+            inside = True
+        elif line.strip() and not line[:1].isspace():
+            inside = False
+        if inside:
+            out.add(n)
+    return out
 
 
 def md_blocks(path):
@@ -177,9 +203,11 @@ class Runner:
         os.chmod(self.fake, 0o755)
         self.n = 0
 
-    def env(self, tree, out, fake):
+    def env(self, tree, out, fake, off=False):
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_STD", "RIG_BUILD_STORE", "ZIG", "RIG_SEED")}
         env.update(RIG_PROJECTION="1", RIG_PROJECTION_STATS="1", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", RIG_NO_CPUQ="1")
+        if off:
+            env.update(RIG_PROJECTION="0", RIG_PROJECTION_STATS="0")
         if fake:
             env["ZIG"] = self.fake
         if tree.std:
@@ -187,20 +215,21 @@ class Runner:
         return env
 
     def one(self, tree, root, mode):
-        """Emit `root` of `tree` in `mode` (debug or release) into a new
-        folder: (folder, the package's root file was written, stderr)."""
+        """Emit `root` of `tree` in `mode` (debug or release; off: debug
+        with the rule off, RIG_PROJECTION=0) into a new folder: (folder,
+        the package's root file was written, stderr)."""
         how, target = root
         self.n += 1
         out = os.path.join(self.work, "out", "%d" % self.n)
         os.makedirs(out)
         if how == "build":
-            cmd = [self.rig, "emit", target] if mode == "debug" else [self.rig, "build", "--release", "-o", os.path.join(out, "bin"), target]
+            cmd = [self.rig, "emit", target] if mode != "release" else [self.rig, "build", "--release", "-o", os.path.join(out, "bin"), target]
             main = "__rig_main.zig"
         else:
             cmd = [self.rig, "test"] + (["--release"] if mode == "release" else []) + [target]
             main = "__rig_test.zig"
         cwd = tree.work if how == "test" and tree.std else os.path.dirname(target)
-        p = subprocess.run(cmd, cwd=cwd, env=self.env(tree, out, how == "test" or mode == "release"),
+        p = subprocess.run(cmd, cwd=cwd, env=self.env(tree, out, how == "test" or mode == "release", mode == "off"),
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
         written = os.path.isfile(os.path.join(out, main))
         return out, written, p.stderr
@@ -454,12 +483,15 @@ def process(tree, runner, rounds, log):
     why = {}
     outside = set()
 
-    base = runner.run(tree, ["debug"])
+    base = runner.run(tree, ["debug", "off"])
     for r in tree.roots:
         out, written, err = base[r]["debug"]
         if not written:
             tree.refused.append((r, "does not check before any edit: %s" % "; ".join(errors_of(err)[:2])))
     tree.roots = [r for r in tree.roots if base[r]["debug"][1]]
+    # The roots that check with the rule off before any edit, which every
+    # edit must leave so; one that already needs the rule is not held to it.
+    offs = {r for r in tree.roots if base[r]["off"][1]}
     if not tree.roots:
         return found, removed, reverted, why, set(tree.files), outside
     reached = reached_by(tree, base)
@@ -474,7 +506,18 @@ def process(tree, runner, rounds, log):
     have_release = False
     settled = set()
     for rnd in range(rounds):
-        cand = {p: s for p, s in marks.items() if p in tree.edit and p not in settled and s}
+        cand = {}
+        for p, s in marks.items():
+            if p not in tree.edit or p in settled or not s:
+                continue
+            # A `test` block is a test, as a file under test/ is: its
+            # marks stay.
+            t = test_lines(tree.text[p])
+            if rnd == 0:
+                TEST_MARKS[0] += sum(1 for line, _ in s if line in t)
+            s = {m for m in s if m[0] not in t}
+            if s:
+                cand[p] = s
         if not cand:
             break
         for p, s in cand.items():
@@ -501,10 +544,15 @@ def process(tree, runner, rounds, log):
             for p in tree.files:
                 with open(p, "wb") as f:
                     f.write(render(tree.text[p], cand[p]) if p in files else tree.text[p])
-            res = runner.run(tree, ["debug", "release"])
+            res = runner.run(tree, ["debug", "release", "off"])
             shift = Shift(tree, {p: cand[p] for p in files})
             reason = None
             for r in tree.roots:
+                # While RIG_PROJECTION=0 is kept to compare and to
+                # bisect, an edit must leave the program checking with
+                # the rule off too.
+                if r in offs and not res[r]["off"][1]:
+                    reason = reason or "the program no longer checks with RIG_PROJECTION=0: %s" % "; ".join(errors_of(res[r]["off"][2])[:2])
                 for m in ("debug", "release"):
                     out, written, err = res[r][m]
                     if not written:
@@ -766,7 +814,9 @@ def main():
     if unchecked:
         print("NOT EDITED: %d redundant marks in blocks that are not emitted (listed above)" % unchecked)
     if skipped_tests:
-        print("SKIPPED: %d test files (under test/)" % len(skipped_tests))
+        print("SKIPPED: %d test files (under test/, or named *_test.rig)" % len(skipped_tests))
+    if TEST_MARKS[0]:
+        print("SKIPPED: %d redundant marks in `test` blocks" % TEST_MARKS[0])
     if outside_n:
         print("OUTSIDE: %d redundant marks in files not given, counted once per tree (std's, read by the programs)" % outside_n)
     if a.verbose:
