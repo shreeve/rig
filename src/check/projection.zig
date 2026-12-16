@@ -736,7 +736,8 @@ fn report(self: *Checker, node: Sexp, what: []const u8) Error!void {
 
 /// A place the projection reads as a view, or a call's result that views
 /// one, where a value of its own is expected (`String`, not `?String`):
-/// a clone is the way out, never a view (Q11). True when reported.
+/// a clone is the way out, never a view (Q11), and for a type with no
+/// clone (`random.Random`) there is none to offer. True when reported.
 pub fn ownerExpected(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Error!bool {
     if (self.projected.count() == 0 or !viewsProjected(self, e)) return false;
     // A type parameter's bound says how a `T` is had (`[T: Copy]`).
@@ -748,6 +749,10 @@ pub fn ownerExpected(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) 
     };
     if (!CompatCheck.compatible(self.ctx, inner, expected)) return false;
     const shown = CallCheck.sourceText(self, if (e.isKind(.read)) ir.Read.operand(e) else e);
+    if (sema.cloneable(self.ctx, inner) == .no) {
+        try self.errAt(e, "type mismatch: expected `{s}`, got `{s}`; `{s}` is reached through a read view, so it is one, and a `{s}` has no clone", .{ try self.tyName(expected), try self.tyName(actual), shown, try self.tyName(inner) });
+        return true;
+    }
     try self.errAt(e, "type mismatch: expected `{s}`, got `{s}`; `{s}` is reached through a read view, so it is one: write `+{s}` to clone it", .{ try self.tyName(expected), try self.tyName(actual), shown, shown });
     return true;
 }
@@ -783,6 +788,7 @@ pub fn argHint(self: *Checker, call: Sexp, arg: u32, ty: TypeId, wanted: TypeId)
     };
     if (!CompatCheck.compatible(self.ctx, inner, wanted)) return null;
     const shown = CallCheck.sourceText(self, ir.Read.operand(value));
+    if (sema.cloneable(self.ctx, inner) == .no) return try self.ctx.arena.allocator().print("`{s}` is reached through a read view, so it is one, and a `{s}` has no clone", .{ shown, try self.tyName(inner) });
     return try self.ctx.arena.allocator().print("`{s}` is reached through a read view, so it is one: write `+{s}` to clone it", .{ shown, shown });
 }
 

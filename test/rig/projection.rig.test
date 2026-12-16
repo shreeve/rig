@@ -1194,3 +1194,13 @@ fail "a bare join of owners kept by a call asks for each `?`, as a bare owner do
     vs = List[?R]()
     !vs.push(a if c else b)
     print(vs.len)
+
+fail "a place reached through a read view, of a type with no clone, is not told to clone", "`s[0]` is reached through a read view, so it is one, and a `random.Random` has no clone"
+  use std.random
+
+  fun firsts(s: []random.Random) -> random.Random
+    s[0]
+
+  sub main()
+    a = [random.Random.new(1), random.Random.new(2)]
+    print(firsts(?a[..]))
