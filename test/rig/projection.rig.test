@@ -1229,3 +1229,47 @@ test "a view of a join of `?String` views is the join, as a `?` on each branch i
     x = String("x")
     y = String("y")
     print(pick(?x, ?y, true), pick(?x, ?y, false), pick2(?x, ?y, true))
+
+fail "a generic body that orders and copies a `T` reached through a view names both bounds at once", "`fun largest[T]` copies a `T` and orders `T`s: write `[T: Copy + Ord]`"
+  fun largest[T](xs: []T) -> T?
+    return none if xs.len == 0
+    best = xs[0]
+    for x in xs
+      best = x if x > best else best
+    best
+
+  sub main()
+    print(largest([3, 9, 4]))
+
+fail "a generic body that adds and copies a `T` reached through a view names both bounds at once", "`fun total[T]` copies a `T` and adds `T`s: write `[T: Copy + Num]`"
+  fun total[T](xs: ?List[T]) -> T
+    s = xs[0]
+    for x in ?xs[1..]
+      s = s + x
+    s
+
+  sub main()
+    l: List[Int] = List()
+    !l.push(1)
+    print(total(?l))
+
+test "a field of a call's result that views a read view's element is a read view", '''
+  ab
+  ab 2
+'''
+  obj R
+    name: String
+
+  fun first(rs: ?List[R]) -> ?R
+    rs[0]
+
+  sub show(rs: ?List[R])
+    print(first(rs).name)
+    k = first(rs).name
+    n = first(rs).name.len
+    print(k, n)
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("ab")))
+    show(?rs)
