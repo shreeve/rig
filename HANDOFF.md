@@ -84,7 +84,10 @@ the bar is never relaxed without the owner.
    merged onto, by a per-type "may hold a view" answer keyed by the
    full specialized type (its permission decided after the lookup) and
    a cheaper `project`. Before items 2-4 build on
-   the rule. When `RIG_PROJECTION=0` goes, rerun
+   the rule. With it, the emitted-code side (slow-rows row 9b): a
+   String clone of a projected place emits `place.clone()` again, and
+   projected reads leave the inlining count (Trig's binary 0.065%).
+   When `RIG_PROJECTION=0` goes, rerun
    `tools/drop-redundant-views`: the 47 marks 0.7.4 kept are there only
    so the rule-off build still checks.
 2. **Item 1, missing marks** (breaking, approved): 388 programs main
