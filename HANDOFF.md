@@ -95,7 +95,10 @@ still open. Their branches and worktrees go once they land.
   each with a failing test first. Burst all was GREEN (15,143 jobs,
   views 18,309, 0 new, 0 gone) and Trig's `gate-rig --unit` GREEN on
   9766d6369, one commit back; the final commit only adds that fix and
-  its test. Rerun burst all and Trig's gate on 77f6be941, then merge.
+  its test. Rerun burst all on 77f6be941 and, from Trig main, Trig's
+  gate (`tools/gate-rig --unit 77f6be941c6831af9837f3aa387bd4f7178d4219
+  proj-cost`; Trig stopped its run partway at the wind-down, with no
+  verdict), then merge.
   The reviews: [item10/REVIEW-1526.md](docs/history/records/2026-12/v075-plan/item10/REVIEW-1526.md).
 - **#1527, the agents' private notes moved into the docs** (branch
   `memory-docs`). An independent check found nothing private and no
