@@ -43,12 +43,18 @@ gh pr merge N --merge --match-head-commit RELEASE_SHA
 git fetch -q; M=$(git rev-parse origin/main)
 test "$(git rev-parse $M^{tree})" = "$(git rev-parse RELEASE_SHA^{tree})"   # main's tree is the tested tree
 test -z "$(git ls-remote --tags origin vX.Y.Z)"                             # the tag is new
+git show $M:build.zig | grep -qF 'const version = "X.Y.Z";'                  # the binary says X.Y.Z
+git show $M:README.md | grep -qF '`vX.Y.Z` ([its summary]'                  # README names it
 git tag -a vX.Y.Z "$M" -m "Rig X.Y.Z"
 git push origin refs/tags/vX.Y.Z
 ```
 
 Always `--merge` (a merge commit), never a squash or a rebase, so the
 tested commits are the ones on main.
+
+v0.7.4 was first tagged with `build.zig` still at 0.7.3, and its tag
+was moved to the fix (#1518) the same night; the two version checks
+above stop that.
 
 ## 4. The GitHub release
 
