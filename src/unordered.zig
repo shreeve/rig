@@ -856,14 +856,16 @@ fn Unordered(comptime K: type, comptime V: type) type {
 
         /// `get(?@, k: ?K) -> (?V)? from @`: the value of `k`, viewed
         /// where the slot that holds it was found.
+        /// It is `rt.Opt` of the view, as an optional of a type parameter's
+        /// view is wherever Rig writes one (`sema.optionalRouted`).
         ///
         /// Its origin is narrowed to self (`resolve.fromSelf`), which holds
         /// only because `k` is hashed and compared, never returned or
         /// stored: returning anything reached through `k` would make that
         /// narrowing unsound.
-        pub inline fn get(self: *const Self, k: KeyView) ?rt.ReadView(V) {
-            const f = self.locate(k, hashKey(k)) orelse return null;
-            return rt.readView(&f.p.value);
+        pub inline fn get(self: *const Self, k: KeyView) rt.Opt(rt.ReadView(V)) {
+            const f = self.locate(k, hashKey(k)) orelse return rt.pack(rt.Opt(rt.ReadView(V)), null);
+            return rt.pack(rt.Opt(rt.ReadView(V)), rt.readView(&f.p.value));
         }
 
         /// `edit(!@, k: ?K) -> (!V)? from @`: the value of `k`, given as
