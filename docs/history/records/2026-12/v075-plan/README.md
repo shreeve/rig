@@ -7,8 +7,10 @@ The probes they name (`scout-probes/`, `missing-marks/`,
 `soundness-probes/`, `usability-probes/`) are in
 `~/Data/Code/Claude/rig/rig/v1/r075/`.
 
-<!-- TODO(post-tag): refresh these copies from v1/r075/ if they changed
-after 2026-12-15 21:05. -->
+The copies were checked against `v1/r075/` on 2026-12-16 and match it,
+except for paths and the notes added to PLAN.md (item 1's reconciled
+count, item 10's final cost, item 6's link to the copied projection
+spec).
 
 | File | What |
 |---|---|

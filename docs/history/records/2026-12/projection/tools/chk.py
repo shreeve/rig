@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """chk.py CORPUS.jsonl OUT BIN: `rig check` of each row -> OUT.KKK, a JSON line each: [id, errs], errs = [[line, text], ...] or [["CRASH", text]].
-Shards by METE_INDEX of METE_COUNT (mete run -n). Run it through mete: mete run -l rig:projrev -n N -t 30m -- python3 chk.py ..."""
+Shards by METE_INDEX of METE_COUNT (names kept from mete). Run it through Ripsaw:
+ripsaw run -l rig:proj -n N -t 30m -- sh -c 'METE_INDEX=$RIPSAW_INDEX METE_COUNT=$RIPSAW_COUNT python3 chk.py ...'"""
 import sys, os, json, subprocess, re, tempfile, shutil
 corpus, out, b = sys.argv[1:4]
 k = int(os.environ.get('METE_INDEX', 1)); n = int(os.environ.get('METE_COUNT', 1))

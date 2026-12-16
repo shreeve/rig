@@ -47,7 +47,7 @@ ripsaw run -l rig:instructions --solo --why 'instruction count' --on 6 -t 30m --
 
 burst is stopped almost all the time and costs money while up.
 
-- **One starter.** Only one session (the Rig lead) starts and stops it,
+- **One starter.** Only the lead ([rules.md](rules.md#roles)) starts and stops it,
   with the runbook in `~/Data/Code/runbooks/host-gcp-burst/`:
   `./start` (refreshes the `ssh burst` alias; a new IP every start),
   `./stop` (refuses while jobs run), `./verify`. Others ask the starter
@@ -58,7 +58,8 @@ burst is stopped almost all the time and costs money while up.
   `journalctl -t burst-idle-stop` says when and why it stopped.
 - **Correctness only.** Its numbers are never quiet; time on pup or
   the Mac.
-- **ZFS mounts only** for work folders (`~/cpuq/worktrees/...`).
+- **ZFS mounts only** for work folders (`~/cpuq/worktrees/...`; the
+  folders keep the name of cpuq, the scheduler before mete).
   Release builds fill the build store: scripts call `store-trim`
   (tools/store-trim) to keep it at 40 GB. A build that fails with no
   error logged: check `zfs list burst` first.
@@ -67,7 +68,11 @@ burst is stopped almost all the time and costs money while up.
 - `tools/burst-core` clones Rig at a commit and Trig's main into a
   folder of its own, runs the suite through Ripsaw, and deletes the
   folder; a stopped run leaves it marked `.stopped`. A red run keeps
-  its failure list; `--bisect` finds the first failing commit.
+  its failure list. `--bisect SHA AREA...` does not search for a
+  commit: it runs the named areas at one older commit (one that
+  predates the per-case runner) as a single Ripsaw job with eight
+  workers, so you can test commits one by one; never use it for a
+  release gate.
 - Copy files to burst with `COPYFILE_DISABLE=1` (macOS AppleDouble
   files break tools there).
 
@@ -92,6 +97,14 @@ The method (owner, 2026-12-15) for any cost under a few percent:
 5. **Report the mean with a 95% confidence interval,** paired by round
    against the base (t with n-1 degrees of freedom); fewest-of-N
    should agree with the mean.
+
+Run it as pup's rules (`/zfs/trig-pup/PUP-RULES.md`) say: every timed run is
+`ripsaw run -l PROJECT:timing --on 6 --solo --why "WHY" -t LIMIT -- KIT`,
+on CPU 6 with its sibling 7 idle, over binaries built beforehand (copied
+into a folder of your own in `/tmp`, removed after). Split the rounds
+into short solo requests with gaps between them, since every other
+project waits while one runs, and before each check the host from
+outside the pool (`uptime`, nothing heavy running outside Ripsaw).
 
 The scripts that did this for 0.7.4 are kept:
 [records/2026-12/projection/cost/](../../history/records/2026-12/projection/README.md#cost)

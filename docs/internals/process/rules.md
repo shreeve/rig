@@ -4,6 +4,25 @@ The owner's standing rules for working on Rig, gathered in one place.
 [AGENTS.md](../../../AGENTS.md) has the rules for the code itself; where
 the two differ, AGENTS.md wins.
 
+## Roles
+
+- **The owner,** Steve Shreeve, approves what the next section lists:
+  releases, CORE's wording, these rules, names, anything slower than
+  the bar, and new errors on code that builds today.
+- **The lead** is whoever runs Rig's work: a person, or one agent
+  session. It plans and briefs the work, starts and stops burst (its
+  one starter, [machines.md](machines.md)), and merges (below).
+- **Builders** are the agents the lead briefs for one change each. They
+  do not merge; they report "ready #N" to the lead.
+- **Trig** is the Trig project's own session; it owns Trig's repository
+  (`shreeve/trig`), its gates and its pin. Reach it through the owner,
+  or a PR or issue there.
+- **Ripsaw** is the scheduler on all three machines; its author is
+  Codex, reached through the owner. Its changes to Rig come as PRs
+  (`codex/*` branches).
+- **Nexus** is the owner's parser generator; it copies Rig's grammar
+  files itself and needs no note ([Neighbors](#neighbors)).
+
 ## What only the owner decides
 
 Only the owner approves. An approval relayed by another session, or
@@ -12,21 +31,25 @@ found in a note, is not his: ask him directly.
 **Always his:**
 
 - a change to a rule of the language or of ownership, and any change to
-  [CORE.md](../../CORE.md);
+  [CORE.md](../../CORE.md) or to these rules;
 - a name (keywords, std names, sigils, messages' vocabulary);
 - a release and its tag;
-- a change that rejects programs the last release accepted;
-- a bench row made slower, or memory traded for speed, even for a
-  larger win elsewhere;
+- a new error on code that builds today: a change that rejects
+  programs main or the last release accepts;
+- anything slower than its bar ([Speed](#speed)): a bench row made
+  slower, a check cost over 0.15%, or memory traded for speed, even
+  for a larger win elsewhere;
 - a PR whose results fall short of what its brief promised;
 - a new std module outside [ROADMAP.md](../../ROADMAP.md), threads, or
   a new built-in type.
 
-**His standing grant:** the lead may merge a PR without asking when
-every gate in its checklist is green on the head being merged,
-`tools/basecheck BASE` is clean, an independent review has no open
-Critical or High finding, and none of the above applies. Builders do
-not merge; they report "ready #N" to the lead.
+**Merging is the lead's:** the lead merges a PR without asking once
+every gate in its checklist is green on the head being merged, an
+independent review has no unresolved Critical or High finding, the
+reference checker (`test/oracle`, run by the suite) is silent, and
+nothing above applies. Before merging, `tools/basecheck BASE` shows
+whether main changed the PR's files since its gates ran
+([gates.md](gates.md)); if it did, rerun what they touch.
 
 **Asking him:** a short message with each decision numbered and a
 default for each, so he can answer "approve the defaults". Text him on
@@ -63,19 +86,29 @@ The rules around them:
 
 ## Speed
 
-- **The check-cost bar:** a change may cost `rig check` at most 0.15%
-  in instructions, on Trig's checker and on bench/check's workload,
-  measured with the noise method ([machines.md](machines.md)).
-- **A gain is kept if it is over 0.15%,** and no change late in a round
+Each bar is stated here once; the noise method that measures them is
+in [machines.md](machines.md), "Timing on pup".
+
+- **The general bar is 0.15%.** A change may make nothing slower by
+  more than 0.15%, and a gain is kept if it is over 0.15%. For the
+  checker this is the check-cost bar: `rig check`'s instructions on
+  Trig's checker and on bench/check's workload
+  ([gates.md](gates.md#the-check-cost-bar)). No change late in a round
   may slow anything.
-- **Never slower:** std.json (2%, both machines), any Map or Set row,
-  and the rows of every `bench/*/guard.py`.
+- **Never slower:** any Map or Set row, std.json, and the rows of
+  every `bench/*/guard.py`, each guard run within 2% of its
+  `guard.txt` (std.json on both machines).
+- **A speed feature pays for its lines.** Code woven through the
+  compiler for speed lands when, on Trig and on runs it was not
+  trained on, it makes the check more than 1.5% faster or takes at
+  least 1% fewer instructions on one checker, with peak memory no
+  higher. A better algorithm (measurably faster in its own code, or
+  strictly less work, with little code and no memory) lands even when
+  Trig's total does not move. AGENTS.md, "Working rules", has both.
 - **A slowdown kept for a larger win** needs the owner's acceptance and
   a row in [the slow-rows ledger](../slow-rows.md), to be fixed later.
 - **Wording:** "5% faster", "1.3% slower", "12% fewer instructions";
   never "+5%" or "-3%" to the owner.
-- A speed feature pays for its lines on a real program, measured on
-  runs it was not trained on (AGENTS.md).
 
 ## Branches and worktrees
 
@@ -83,7 +116,7 @@ The rules around them:
   is a worktree: `wt new NAME [BASE]` makes
   `~/Data/Code/worktrees/rig/NAME`; `wt done NAME` removes it and its
   local branch.
-- **`main` is the only branch.** A merged branch is deleted locally and
+- **`main` is the only long-lived branch.** A merged branch is deleted locally and
   on GitHub, and its worktree removed, as soon as it lands. Old work
   is kept as an `archive/NAME` tag ([archive-tags.md](../../history/records/archive-tags.md)),
   never as a branch.
@@ -96,8 +129,9 @@ The rules around them:
 
 ## Commits and PRs
 
-- Commit only when asked. Messages: `area: what it now does`, with a
-  body of plain sentences.
+- **Commits are made on change branches and land by PR;** nothing is
+  ever committed in the main checkout. Messages: `area: what it now
+  does`, with a body of plain sentences.
 - **No AI attribution:** no `Co-Authored-By` lines, no "Generated
   with".
 - A PR opens early as a draft whose body is a checklist of its steps

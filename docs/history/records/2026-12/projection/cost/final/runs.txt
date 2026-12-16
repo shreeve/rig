@@ -1,0 +1,9 @@
+# LABEL BIN FLAG FILE
+mainA rig-42dce1f74 0 trig/src/checkdriver.rig
+mainA2 rig-42dce1f74 0 trig/src/checkdriver.rig
+final-on rig-3ef47bb5a 1 trig/src/checkdriver.rig
+final-off rig-3ef47bb5a 0 trig/src/checkdriver.rig
+wl-mainA rig-42dce1f74 0 workload/main.rig
+wl-mainA2 rig-42dce1f74 0 workload/main.rig
+wl-final-on rig-3ef47bb5a 1 workload/main.rig
+wl-final-off rig-3ef47bb5a 0 workload/main.rig

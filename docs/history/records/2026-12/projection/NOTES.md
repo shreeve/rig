@@ -2,7 +2,7 @@
 
 Branch `projection` on origin (no PR), worktree ~/Data/Code/worktrees/rig/projection.
 Rule: a place reached through a read view is itself a read view; plain data is still copied.
-Spec: ~/Data/Code/Claude/rig/rig/v1/r073/PROJECTION-spec.md (+ Clarifications Q0-Q14). Corpus: ../r073/proj-review/.
+Spec: [PROJECTION-spec.md](PROJECTION-spec.md) (+ Clarifications Q0-Q14), copied from ~/Data/Code/Claude/rig/rig/v1/r073/. Corpus: ../r073/proj-review/.
 
 ## The switch
 

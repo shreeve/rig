@@ -1,11 +1,11 @@
 #!/bin/sh
 # tools/basecheck BASE [FILE...]: run from a Rig worktree before starting
-# work, before each gate run, and before asking to merge. BASE is the main
-# commit the work was written against (its row's base in the work queue).
+# work, before each gate run, and before merging. BASE is the main
+# commit the work was written against (the one its branch was cut from).
 # With no FILE, the files the branch changes against BASE are used. Prints
 # main's commits since BASE that touch those files and exits 1 when there
-# are any: read them, rebase, rerun the affected tests, and give the
-# queue's keeper the new base. Exits 0 when main has not touched them.
+# are any: read them, merge main, and rerun the affected tests; main's
+# head is then the new BASE. Exits 0 when main has not touched them.
 set -eu
 [ $# -ge 1 ] || { echo "usage: tools/basecheck BASE [FILE...]" >&2; exit 2; }
 base=$1; shift

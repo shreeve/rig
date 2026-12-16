@@ -9,7 +9,7 @@ Teaching model (fixed): Use a value without a mark. Write `?` to keep a read vie
 flows naturally through subsequent reads. Plain data is copied. No view outlives what it views.
 
 ## Items
-1. Missing-marks fix (~345 programs that should be asked for a `?`; breaking): with migration assistance (verified
+1. Missing-marks fix (~345 programs that should be asked for a `?`; 388 on main since 81ca860fb, 256 still under 0.7.4's rule: MISSING-MARKS.md; breaking): with migration assistance (verified
    automatic fixes where possible) and clear upgrade docs. First reconcile the 345 with the 355 wrongly accepted
    rows found in the 0.7.4 gating (8c179f497): overlap, causes classified, permanent regressions kept.
 2-4. ONE design problem, by a panel: read-view propagation across value-producing expressions.
@@ -20,7 +20,7 @@ flows naturally through subsequent reads. Plain data is copied. No view outlives
    allocation, ownership transfer, or write access. The design and representative examples go to the owner BEFORE
    any new syntax is committed.
 5. All outstanding diagnostics: #1507's three Low wordings; generic "copies a T"; the iterator message.
-6. All identified false rejections: safe loop g01; projection spec Q6/Q13; and any found since.
+6. All identified false rejections: safe loop g01; projection spec Q6/Q13 ([PROJECTION-spec.md](../projection/PROJECTION-spec.md), Clarifications); and any found since.
 7. Reference checker (rig-oracle) corrections: `match ?pass1(?t)[1..]` and others listed.
    - Final review M1 (0.7.4): a generic body returning a `match` binding read in place over a view of a local
      (`lv = ?l; match lv.o`, `?(a if c else ?l).o`, `getw(?l).o`; probes g13/g05/r01) is accepted by the oracle; carry
@@ -54,7 +54,7 @@ which is the owner-approved breaking change with counts; check cost bar 0.15% me
     nested variant patterns ("come later" error).
 
 ## Added 2026-12-15 (owner: "Ship 0.7.4 with it, fix in 0.7.5")
-10. Projection check cost: bring Trig's `rig check` from +0.53% to <=0.15% vs 0.7.3-era main (per-type "may hold a
+10. Projection check cost: bring Trig's `rig check` from 0.53% more (final: 0.515 ± 0.005% at 3ef47bb5a vs main 42dce1f74, slow-rows row 9) to <=0.15% vs 0.7.3-era main (per-type "may hold a
     view" answer keyed by the full specialized type, permission after lookup; cheaper `project`). In the slow-rows
     ledger. Same noise/CI method. First in 0.7.5, before items 2-4 build on the rule.
 

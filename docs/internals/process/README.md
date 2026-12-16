@@ -12,7 +12,7 @@ code in [AGENTS.md](../../../AGENTS.md), and where things stand in
 | [gates.md](gates.md) | Every check a change or a release passes: command, where it runs, how long, and its pass bar |
 | [machines.md](machines.md) | The three machines (pop, the Mac; pup; burst), all on Ripsaw, starting and stopping burst, and timing on pup with its noise method |
 | [release.md](release.md) | A release, step by step: notes, gates, merge, tag, GitHub release, Trig's pin, cleanup |
-| [rules.md](rules.md) | The rules of work: what only the owner decides, the speed bar, reviews, worktrees, commits, vocabulary, messages |
+| [rules.md](rules.md) | The rules of work: roles, what only the owner decides, who merges, the speed bars, reviews, worktrees, commits, vocabulary, messages |
 | [../slow-rows.md](../slow-rows.md) | The ledger of benchmark rows kept slower for a larger win, each to be fixed |
 
 Records of past decisions and measurements are under
@@ -41,6 +41,36 @@ outside it, and each is described where it is used:
   (`round-031-queue.md`), each round's scratch work, and the probes of
   reviews. Everything decided in them is in this repository; they are
   history, not instructions.
-- **The owner's standing preferences** in Claude's memory
-  (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`). The ones
-  that govern the work are restated in [rules.md](rules.md).
+- **Claude's memory** for this project
+  (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`): history,
+  like the notes. Some of it is stale (mete, `--auto` merges); where it
+  differs from these pages, these pages win. The rules that govern the
+  work are in [rules.md](rules.md).
+
+## Terms
+
+- **owner, lead, builders, Trig, Ripsaw, Nexus:** the roles, in
+  [rules.md](rules.md#roles).
+- **pop, pup, burst:** the Mac, the x86-64 timing machine, and the
+  96-CPU correctness VM ([machines.md](machines.md)).
+- **mete, cpuq:** the schedulers before Ripsaw, both retired. mete ran
+  until 2026-12-15 (old scripts still read `METE_INDEX` and
+  `METE_COUNT`); cpuq came before it (burst's `~/cpuq/` folders and
+  `RIG_NO_CPUQ` keep its name).
+- **slot:** a block of pup time booked under the retired pup-slot. pup
+  is now shared through Ripsaw, timing by `--solo` requests.
+- **pack:** one executable the suite builds from many `test` cases;
+  each case still runs alone ([tests.md](../tests.md)).
+- **the matrix:** `test/matrix.py`'s generated programs, each form in
+  each context at each type; part of `all`.
+- **light gate:** Trig's (or loco's) quick check that a Rig commit
+  builds it and its output is unchanged ([gates.md](gates.md)).
+- **the reference checker, the oracle:** `bin/rig-oracle`, a second
+  ownership checker written from CORE alone (`test/oracle/`); "silent"
+  means the suite's oracle jobs pass: nothing the compiler accepts is
+  rejected by it, and its rejections and coverage are unchanged.
+- **basecheck:** `tools/basecheck BASE`, whether main has touched the
+  branch's files since BASE ([gates.md](gates.md)).
+- **the noise method:** interleaved rounds, an A/A arm, a mean with a
+  95% confidence interval ([machines.md](machines.md#timing-on-pup)).
+- **tsrs, Bun's check:** the TypeScript checkers Trig competes with.

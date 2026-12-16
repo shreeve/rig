@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""proj.py OUT.jsonl [BPLUS_SAMPLE]: the safety review's corpus for the 0.7.3 projection experiment (r073/PROJECTION-spec.md).
+"""proj.py OUT.jsonl [BPLUS_SAMPLE]: the safety review's corpus for the 0.7.3 projection experiment (../PROJECTION-spec.md).
 
 One JSON object a line:
   id, fam, src,
@@ -8,7 +8,7 @@ One JSON object a line:
   twin       the id of the row that writes the `?` (every `?` the bare row leaves out), where one exists
   equiv      true when the spec makes the row and its twin one program: same verdict, same loans, same Zig
   line       the line an error should be on (MARK rows), fix (text the message should offer), nofix (text it must not offer)
-  q          the QUESTIONS.md item a verdict depends on, if any
+  q          the ../PROJECTION-questions.md item a verdict depends on, if any
   why        one line
 Verdicts: OK accepted; MARK rejected by the spelling rule (a `?` is missing); OWN rejected by the loan check; ANY rejected,
 by any check (a made value, or an owner type expected); REF today's verdict stands, whatever it is.
@@ -21,9 +21,10 @@ Families:
   bp.*     the B+ corpus (bplus/gen.py, patched by bplus/patch.py), the rows the rule changes and a sample of the rest
   bptrap.* the B+ traps (bplus/traps.py), relabelled
 
-Running it (all through mete, on the Mac):
+Running it (every shard through Ripsaw; METE_INDEX and METE_COUNT are the names kept from mete):
   python3 proj.py corpus.jsonl && python3 traps.py traps.jsonl && cat corpus.jsonl traps.jsonl > all.jsonl
-  mete run -l rig:projrev -n 8 -t 40m -- python3 chk.py all.jsonl out/now BIN; cat out/now.0* > out/now.res
+  ripsaw run -l rig:proj -n 8 -t 40m -- sh -c 'METE_INDEX=$RIPSAW_INDEX METE_COUNT=$RIPSAW_COUNT python3 chk.py all.jsonl out/now BIN'
+  cat out/now.0* > out/now.res
   python3 sanity.py all.jsonl out/now.res final.jsonl       # v0.7.2: want_now, and each pair's `?` twin; marks `drop`
   The builder: the same chk.py run with a rule-on BIN, then judge.py final.jsonl RES --proj (skip rows with `drop`),
   run.py (sanitizer + --release; accepted rows must print what their twin printed), zig.py (same Zig for each pair).
@@ -168,7 +169,7 @@ PATH = {
  'hv': ('S.hv', '?S.hv', 'vw', '?String'), 'hvs': ('S.hv[1..]', '?S.hv[1..]', 'vw', '?String'), 'hhv': ('S.h.hv', '?S.h.hv', 'vw', '?String'), 'h': ('S.h', None, 'hcopy', 'H'),
  'self': ('S', '?S', 'sv', '?R'),
 }
-Q_OPT = {'oq', 'oiq'}  # no legal `?` form today: QUESTIONS.md Q4
+Q_OPT = {'oq', 'oiq'}  # no legal `?` form today: ../PROJECTION-questions.md Q4
 # Starts: id -> dict. cls: view (an existing read view: the rule applies), write, owner, temp, ocall (Q1)
 #  fn: the keep is in a function `f` taking `sig`, called by `call` from main; else it is in main. head: lines that open a block, the keep inside.
 #  pre: lines before; S: the start's text; own: the owner's place, for `chg`; rep: what re-points the start, for `rep`

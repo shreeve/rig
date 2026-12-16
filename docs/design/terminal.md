@@ -149,8 +149,6 @@ How to measure:
 - Other sessions load the machine. The variants run interleaved and the
   fastest run counts, so ratios hold under load while absolute numbers
   do not. Record the load average with any table.
-- Check for `~/Data/Code/mumps-compare/.mac-quiet` first, and hold off
-  while it exists.
 - Measure CPU cycles (`/usr/bin/time -l`) for small differences.
 
 What speed taught:

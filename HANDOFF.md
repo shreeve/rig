@@ -14,39 +14,62 @@ the checker or the language. Every change updates this page.
    the repository and has to be carried over by hand.
 2. Run [How to verify the state](#how-to-verify-the-state) below. Every
    line should hold.
-3. Read the [rules](docs/internals/process/rules.md): what only the
-   owner decides, the speed bar (0.15%), independent review of every
-   change, no AI attribution in commits.
-4. Start on **item 10** of 0.7.5 (below). Nothing else is in flight.
+3. Read the [rules](docs/internals/process/rules.md): the
+   [roles](docs/internals/process/rules.md#roles) (taking over, you are
+   the lead: you merge on green gates and a clean review, and you
+   start and stop burst), what only the owner decides, the speed bars
+   (0.15% in general), independent review of every change, no AI
+   attribution in commits.
+4. Once #1520 (below) has landed, start on **item 10** of 0.7.5.
+   Nothing else of Rig's is in flight besides the open PRs listed.
 
 ## State (2026-12-16)
 
-- **Release:** `v0.7.4` = main 9624b1b38 (PR #1515, 2026-12-15; tag
-  moved the same night to #1518, which set `build.zig`'s version to
-  0.7.4; the first tag, bba976654, still said 0.7.3). The read-view
+- **Release:** `v0.7.4` = main 9624b1b38, the merge of #1518. The
+  release PR, #1515, merged as bba976654 on 2026-12-15 and was tagged
+  there, but its `build.zig` still said 0.7.3; #1517 (these process
+  docs) merged on top, then #1518 set the version to 0.7.4 and the tag
+  moved to it (2026-12-16 00:11, owner-approved). So the tag holds
+  #1515, #1517 and #1518. A clone fetched before the move keeps the
+  old tag until `git fetch --tags --force`. The read-view
   projection: a place reached through an established read view is
   itself a read view ([notes](docs/releases/v0.7.4.md),
   [record](docs/history/records/2026-12/projection/README.md)). On by
   default; `RIG_PROJECTION=0` turns it off for this release only.
   `v0.7.3` is 7a571aa52.
 - **Since the tag** (on main, not in a release): #1516 (the test runner
-  uses Ripsaw only; mete's fallback is gone), #1517 and #1519 (these
-  process docs; release.md checks the version before tagging).
+  uses Ripsaw only; mete's fallback is gone) and #1519 (release.md
+  checks the version before tagging).
+- **Open PRs:** #1520 (draft, branch `codex/ripsaw-baseline`, from
+  Ripsaw's author through the owner's account): bounds Linux baseline
+  builds (16 GiB, one at a time), rewords AGENTS.md's "submit
+  directly", makes AGENTS.md, tests.md and machines.md say
+  `swarm test/rig.rip -q -w 4` with `RIG_UNIT_LAUNCHER` unset, moves pup
+  timing in machines.md onto Ripsaw `--solo`, and documents a custom
+  launcher's `-j1`. It closes the low findings of #1516's review. Land
+  it before 0.7.5 work; it edits pages this handoff edits, so whichever
+  lands second merges main and keeps both. Until it lands, where
+  AGENTS.md (`-w 8`), tests.md or machines.md disagree with
+  [gates.md](docs/internals/process/gates.md) on running the suite or
+  timing on pup, gates.md and this page are right.
 - **The plan to 1.0:** 0.7.x the language, 0.8 the standard library,
   0.9 freeze and tooling, then 1.0. 0.7.5 is the last 0.7.x.
-- **Branches:** `main` only. A change gets a short-lived branch and
+- **Branches:** `main`, plus `codex/ripsaw-baseline` until #1520
+  lands. A change gets a short-lived branch and
   worktree (`wt new NAME origin/main`), deleted when it lands. Old work
   is kept as `archive/*` tags
   ([archive-tags.md](docs/history/records/archive-tags.md)).
 - **Trig** (the TypeScript checker written in Rig, Rig's main workload)
   is pinned to Rig main 236252c0a (trig#697). Its move to `v0.7.4` is
-  trig#701, in Trig's own session; its timing goes to the owner before
-  it merges. Trig beats tsrs in all 64 cells on pup and the Mac
-  ([record](docs/history/records/2026-11/64-of-64/README.md);
+  trig#701, in Trig's own session: #701 first named bba976654, the
+  first tag, and Trig moves the pin to 9624b1b38, the moved tag, as it
+  confirmed. Its timing goes to the owner before it merges. Trig beats
+  tsrs in all 64 cells on pup and the Mac ([record](docs/history/records/2026-11/64-of-64/README.md);
   [trig-speed.md](docs/internals/trig-speed.md)).
 - **One slowdown accepted for 0.7.4:** Trig's `rig check` runs 0.515 ±
-  0.005% more instructions with the rule on (no change in wall time),
-  against a 0.15% bar; the owner said "Ship 0.7.4 with it, fix in
+  0.005% more instructions with the rule on (no change in wall time;
+  v0.7.4's compiler, 3ef47bb5a, against main 42dce1f74), against a
+  0.15% bar; the owner said "Ship 0.7.4 with it, fix in
   0.7.5" ([slow-rows row 9](docs/internals/slow-rows.md)).
 - **Toolchain:** Zig 0.17.0 (`mise.toml`) and Nexus 2.4 beside the
   checkout. **Machines:** the Mac (pop), pup and burst, all on Ripsaw
@@ -66,9 +89,10 @@ measured with the noise method (CIs, absolute times, an A/A arm), and
 the bar is never relaxed without the owner.
 
 1. **Item 10, the projection's cost, first:** Trig's `rig check` from
-   0.515% to at most 0.15% over 0.7.3, by a per-type "may hold a view"
-   answer keyed by the full specialized type (its permission decided
-   after the lookup) and a cheaper `project`. Before items 2-4 build on
+   0.515% to at most 0.15% over main 42dce1f74, the base the rule
+   merged onto, by a per-type "may hold a view" answer keyed by the
+   full specialized type (its permission decided after the lookup) and
+   a cheaper `project`. Before items 2-4 build on
    the rule. When `RIG_PROJECTION=0` goes, rerun
    `tools/drop-redundant-views`: the 47 marks 0.7.4 kept are there only
    so the rule-off build still checks.
@@ -90,9 +114,11 @@ the bar is never relaxed without the owner.
    [SWEEP-loop-views.md](docs/history/records/2026-12/v075-plan/SWEEP-loop-views.md));
    SPEC's table row and the reference checker change with it.
 5. **Item 7, the reference checker's corrections,** first the final
-   review's M1: a generic body returning a `match` binding read in
-   place over a view of a local is accepted by test/oracle; carry the
-   view's loans into the `return`.
+   review's
+   [M1](docs/history/records/2026-12/projection/reviews/REVIEW-final.md#m1-the-oracle-accepts-a-generic-body-that-returns-a-match-binding-viewing-a-local-this-predates-1f0fe9331)
+   (REVIEW-final.md, not the earlier reviews' M1s): a generic body
+   returning a `match` binding read in place over a view of a local is
+   accepted by test/oracle; carry the view's loans into the `return`.
 6. **Item 5,** every outstanding diagnostic; **item 8** is closed (a
    call's `?Int` is a copy by design, sound); **item 9,** the earlier
    handoffs' 7 open rows
@@ -107,17 +133,6 @@ language, `rig lsp` on Nexus's server, and the LLVM backend
 ([ROADMAP.md](docs/ROADMAP.md), [backlog.md](docs/internals/backlog.md),
 [weak-spots.md](docs/internals/weak-spots.md)).
 
-## Small follow-ups
-
-- Four low findings from #1516's review, for Ripsaw's author:
-  AGENTS.md's "submit directly" reads as "bypass the pool";
-  `tools/baseline` lacks the build's memory cap and label limit on
-  Linux; a custom queueing launcher gets no queue allowance and builds
-  under it get `-j1` (undocumented in tests.md); AGENTS.md lost its
-  pointer to pup's timing rules (now in machines.md).
-- `/zfs/trig-pup/PUP-RULES.md` on pup still describes the retired
-  pup-slot; it is Trig's to update.
-
 ## Open decisions for the owner, with defaults
 
 1. Nested closures' exponential check time and nested variant patterns
@@ -130,15 +145,23 @@ language, `rig lsp` on Nexus's server, and the LLVM backend
 
 ## How to verify the state
 
+Run this from a fresh worktree of `origin/main` (`wt new verify
+origin/main`, then `cd` into it), never the main checkout:
+
 ```sh
-git ls-remote --heads origin           # only main
-git worktree list                      # only the main checkout
-gh pr list                             # open PRs, if any
+git fetch --tags --force origin        # takes the moved v0.7.4 tag
+git ls-remote --heads origin           # main, plus the branches of the open PRs above
+git worktree list                      # the main checkout, plus this one
+gh pr list                             # the open PRs above
 git describe --tags origin/main        # v0.7.4, or past it
-zig build && bin/rig --version         # builds; prints "rig 0.7.4" until 0.7.5's release commit
-RIG_UNIT_LAUNCHER="ripsaw run -l rig:unit -t 5m --" swarm test/rig.rip -q -w 4   # the core suite on the Mac, green
-ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core           # the core suite on burst, GREEN
+git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...
+ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.4" until 0.7.5's release commit
+swarm test/rig.rip -q -w 4             # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
+# optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
+ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN
 ```
+
+Then `wt done verify` removes the worktree.
 
 In Trig's checkout, `tools/rig-pin` names the Rig commit Trig uses.
 
