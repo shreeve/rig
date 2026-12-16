@@ -8528,7 +8528,7 @@ pub const Emitter = struct {
             return self.w.writeAll(")");
         };
         // `x == K.name`, a member test: which variant `x` holds.
-        // The variant is the side that names one: `K.name`, its object a
+        // The variant is the side that names one: `K.name` or `m.K.name`, its object a
         // type, not a value (`r.name`).
         if (is_eq and self.facts.node(.isMemberTest, sexp)) {
             const i: usize = if (self.namesVariant(operands[1])) 1 else if (self.namesVariant(operands[0])) 0 else if (operands[1].isKind(.member)) 1 else 0;
@@ -12927,13 +12927,12 @@ pub const Emitter = struct {
     // Type queries (all from sema's facts)
     // -------------------------------------------------------------------------
 
-    /// Whether `e` names a variant as `K.name`: a member whose object is
-    /// a type, which has no value's type (`check/expr.zig`,
-    /// `namesVariantOf`).
+    /// Whether `e` names a variant as `K.name` or `m.K.name`: a member
+    /// whose object is a type, by name or through a module, which has no
+    /// value's type (`check/expr.zig`, `namesVariantOf`).
     fn namesVariant(self: *Emitter, e: Sexp) bool {
         if (!e.isKind(.member)) return false;
-        const obj = ir.Member.object(e);
-        return obj == .src and self.typeOf(obj) == null;
+        return self.typeOf(ir.Member.object(e)) == null;
     }
 
     /// `e`, or, where `e` is the projection's `?` of a place written

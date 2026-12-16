@@ -1689,3 +1689,29 @@ test "a member test with the variant on either side", "true true false true true
   sub main()
     a = R(tk: Tok.eof, k: K.a, name: Tok.eof)
     print(m1(?a), m2(?a), m3(?a), m4(?a), m5(?a), m6(?a), Tok.eof != a.name, a.name != Tok.eof, Tok.eof == a.name, a.name == Tok.eof)
+
+# The same with the variant qualified by a module, `net.Ip.v4`: its
+# object, a module's type, has no value's type either (review of #1526,
+# round 2, probes mod/).
+test "a module-qualified member test with the variant on either side", "true true true true true true true"
+  use std.net
+
+  obj R
+    v6: net.Ip
+    k: Int
+
+  fun m1(r: ?R) -> Bool
+    net.Ip.v4 == r.v6
+
+  fun m2(r: ?R) -> Bool
+    r.v6 == net.Ip.v4
+
+  fun m3(r: ?R) -> Bool
+    net.Ip.v6 != r.v6
+
+  fun m4(r: ?R) -> Bool
+    r.v6 != net.Ip.v6
+
+  sub main()
+    a = R(v6: net.Ip.v4(bits: 1), k: 1)
+    print(m1(?a), m2(?a), m3(?a), m4(?a), net.Ip.v4 == a.v6, a.v6 == net.Ip.v4, net.Ip.v6 != a.v6)
