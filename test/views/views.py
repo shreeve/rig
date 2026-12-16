@@ -627,12 +627,12 @@ def read_known(path=KNOWN):
     head, found, why = [], set(), {}
     if os.path.exists(path):
         for line in open(path):
-            line, _, reason = line.partition("  # ")
-            w = line.split(None, 1)
-            if not w or line.startswith("#"):
+            if not line.split() or line.startswith("#"):
                 if not found:
                     head.append(line.rstrip("\n"))
                 continue
+            line, _, reason = line.partition("  # ")
+            w = line.split(None, 1)
             if len(w) != 2 or w[0] not in STEP_OF or (w[0] == "oracle") != (" " in w[1].strip()):
                 raise SystemExit(f"test/views/known.txt: not `CLASS ID` (`oracle ID FUNCTION RULE L:C MESSAGE`): {line.strip()}")
             if w[0] in REFUSED:
@@ -724,6 +724,13 @@ def apply(args):
     if refuse(add):
         return 1
     if args.reason:
+        # A reason says why a check finding is expected; an oracle, Zig,
+        # or run finding is never tagged as one.
+        odd = sorted(l for l in add - known if l[0] not in ("2", "4", "9"))
+        for c, i in odd:
+            print(f"views: refused: --reason tags classes 2, 4, and 9 only, not `{c} {i}`", file=sys.stderr)
+        if odd:
+            return 1
         why.update({l: args.reason for l in add - known})
     write_known(head, (known - rm) | add, why)
     print(f"views: known.txt: {len(add - known)} added, {len(known & rm)} removed")
