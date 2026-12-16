@@ -16,13 +16,13 @@ the checker or the language. Every change updates this page.
   by default; `RIG_PROJECTION=0` turns it off. `v0.7.3` is 7a571aa52.
   The plan to 1.0: 0.7.x the language, 0.8 the standard library, 0.9
   freeze and tooling, then 1.0.
-- **Branches:** `main` only, and no worktrees (checked after the
-  tag; a change gets a short-lived branch and worktree, deleted when it lands).
+- **Branches:** `main`, plus short-lived PR branches; no worktrees
+  but a PR's own, deleted when it lands (checked after the tag).
   Old work is kept as `archive/*` tags
   ([archive-tags.md](docs/history/records/archive-tags.md)).
 - **Trig** (the TypeScript checker written in Rig, Rig's main workload)
-  is pinned to `v0.7.3`'s successor main 236252c0a (trig#697); its pin to
-  `v0.7.4` follows the release (Trig's pin PR).
+  is pinned to Rig main 236252c0a (trig#697); its pin to `v0.7.4` is
+  trig#701, gated, with its timing for the owner before it merges.
   It beats tsrs in all 64 cells on pup and the Mac
   ([record](docs/history/records/2026-11/64-of-64/README.md);
   [trig-speed.md](docs/internals/trig-speed.md) says what is known).

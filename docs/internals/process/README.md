@@ -10,7 +10,7 @@ code in [AGENTS.md](../../../AGENTS.md), and where things stand in
 |---|---|
 | [setup.md](setup.md) | A new machine from nothing to a green core suite: toolchain, repositories, environment, what the owner carries over |
 | [gates.md](gates.md) | Every check a change or a release passes: command, where it runs, how long, and its pass bar |
-| [machines.md](machines.md) | The Mac (pop, Ripsaw), pup and burst (mete), starting and stopping burst, and timing on pup with its noise method |
+| [machines.md](machines.md) | The three machines (pop, the Mac; pup; burst), all on Ripsaw, starting and stopping burst, and timing on pup with its noise method |
 | [release.md](release.md) | A release, step by step: notes, gates, merge, tag, GitHub release, Trig's pin, cleanup |
 | [rules.md](rules.md) | The rules of work: what only the owner decides, the speed bar, reviews, worktrees, commits, vocabulary, messages |
 | [../slow-rows.md](../slow-rows.md) | The ledger of benchmark rows kept slower for a larger win, each to be fixed |
@@ -30,8 +30,7 @@ outside it, and each is described where it is used:
 
 - **The machines' own setup:** burst's runbook,
   `~/Data/Code/runbooks/host-gcp-burst/` (create, start, stop, idle
-  stop), and the schedulers' guides, mete's `~/Data/Code/mete/GUIDE.md`
-  and Ripsaw's on pop.
+  stop), and Ripsaw's guide (`ripsaw help`) on each machine.
 - **Trig's checkout and its gates** (`tools/pup-rig`, `tools/light`,
   `tools/gate-rig`, `tools/release-check`, `tools/rig-pin`), in Trig's
   repository.
