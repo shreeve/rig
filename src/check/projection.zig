@@ -803,7 +803,7 @@ pub fn argHint(self: *Checker, call: Sexp, arg: u32, ty: TypeId, wanted: TypeId)
 
 /// `e`, a `?x` of type `ty`: with `RIG_PROJECTION_STATS=1`, printed when
 /// the source writes its `?` and the projection would read `x` so
-/// without it (a count of the marks it makes redundant; nothing else
+/// without it, where it stands (`redundant`) (a count of the marks it makes redundant; nothing else
 /// changes). A statement checked again prints again: the count is of
 /// distinct places.
 pub fn noteWritten(self: *Checker, e: Sexp, ty: TypeId) Error!TypeId {
@@ -813,13 +813,31 @@ pub fn noteWritten(self: *Checker, e: Sexp, ty: TypeId) Error!TypeId {
     const operand = ir.Read.operand(e);
     if (operand != .list or operand.list.id == 0) return ty;
     const place_ty = self.ctx.typeOf(operand) orelse return ty;
-    if (!try projectable(self, operand, place_ty)) return ty;
+    if (!try redundant(self, e, operand, place_ty)) return ty;
     const src = self.ctx.source;
     const line = 1 + std.mem.count(u8, src[0..at], "\n");
     const start = if (std.mem.lastIndexOfScalar(u8, src[0..at], '\n')) |i| i + 1 else 0;
     const end = std.mem.indexOfScalarPos(u8, src, at, '\n') orelse src.len;
     std.debug.print("projection: redundant ? {d}:{d}:{d}: {s}\n", .{ src.len, line, at - start + 1, std.mem.trim(u8, src[start..end], " ") });
     return ty;
+}
+
+/// Whether `read`, a written `?x` of place `operand` (typed `ty`), is
+/// one the projection makes redundant: `x` written bare where `?x`
+/// stands is a place it reads as `?x` there, as `place` and `decide`
+/// find it. A closure's capture, a path's object, and a header's subject
+/// a made value holds are left as written, so their `?` is not.
+fn redundant(self: *Checker, read: Sexp, operand: Sexp, ty: TypeId) Error!bool {
+    const root = self.stmt_root orelse return false;
+    if (!try projectable(self, operand, ty)) return false;
+    if (self.header_subjects.contains(read.list.id) and heldByMade(self, operand)) return false;
+    if (self.expect.held_base != .nil and CompatCheck.sameSite(sema.pathRoot(operand), self.expect.held_base)) return false;
+    const a = locate(root, .nil, 0, .nil, 0, read.list.ptr, 0) orelse return false;
+    return switch (contextOf(self, a)) {
+        .skip => false,
+        .value, .for_source => true,
+        .receiver => |method| !isCellValue(self, ty) and (try selfMode(self, ty, method)) == .read,
+    };
 }
 
 /// A `?` written over a value that is one of its parts, or over a field,
