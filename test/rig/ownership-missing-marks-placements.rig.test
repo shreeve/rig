@@ -3022,3 +3022,3764 @@ fail "a header over a name a `while` header owns, `?` on the header, returned pa
 
   sub main()
     print(pick())
+
+# The same keeps over a name a moving `for` binds (`for v in <xs`, an owner
+# of each item, as `if mko() as v0` is), and over a name a `!` header binds
+# (`if !o as v`, `for v in !xs`, a write view, as a local `hw = !xs` is): a
+# header over it with no `?` binds names for use.
+
+fail "a header over a name a moving `for` binds, kept bare", "45:13: `w` is for use: the `match` that binds it reads `v` with no `?`; to keep it in `k`, write `?w`, or `match ?v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in <xs
+      match v
+        "" => print("e")
+        w =>
+          k = w
+          print(k)
+
+test "a header over a name a moving `for` binds, `?` on the keep", '''
+  alpha
+  gamma
+'''
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in <xs
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+          print(k)
+
+fail "a header over a name a moving `for` binds, `?` on the keep, the owner moved while it is kept", "47:16: cannot move `v` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    for v in <xs
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+          sinks(<v)
+    print(k)
+
+fail "a header over a name a moving `for` binds, `?` on the keep, the owner dropped while it is kept", "46:15: `v` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    xs = mkxs()
+    for v in <xs
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+    print(k)
+
+fail "a header over a name a moving `for` binds, `?` on the keep, stored past the owner", "46:20: `v` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    xs = mkxs()
+    for v in <xs
+      match v
+        "" => print("e")
+        w =>
+          !l.push(?w)
+    print(l)
+
+fail "a header over a name a moving `for` binds, `?` on the keep, returned past the owner", "42:11: cannot return a view of `v`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    xs = mkxs()
+    for v in <xs
+      match v
+        "" => print("e")
+        w =>
+          return ?w
+    "none"
+
+  sub main()
+    print(pick())
+
+test "a header over a name a moving `for` binds, `?` on the header", '''
+  alpha
+  gamma
+'''
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in <xs
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+          print(k)
+
+fail "a header over a name a moving `for` binds, `?` on the header, the owner moved while it is kept", "47:16: cannot move `v` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    for v in <xs
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+          sinks(<v)
+    print(k)
+
+fail "a header over a name a moving `for` binds, `?` on the header, the owner dropped while it is kept", "46:14: `v` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    xs = mkxs()
+    for v in <xs
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+    print(k)
+
+fail "a header over a name a moving `for` binds, `?` on the header, stored past the owner", "46:19: `v` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    xs = mkxs()
+    for v in <xs
+      match ?v
+        "" => print("e")
+        w =>
+          !l.push(w)
+    print(l)
+
+fail "a header over a name a moving `for` binds, `?` on the header, returned past the owner", "42:11: cannot return a view of `v`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    xs = mkxs()
+    for v in <xs
+      match ?v
+        "" => print("e")
+        w =>
+          return w
+    "none"
+
+  sub main()
+    print(pick())
+
+fail "`find` over a name a moving `for` binds, kept bare", "43:11: `w` is for use: the `as` that binds it reads `v` with no `?`; to keep it in `k`, write `?w`, or `?v.find(|q| q.len > 2) as w`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    for v in <xss
+      if v.find(|q| q.len > 2) as w
+        k = w
+        print(k)
+
+test "`find` over a name a moving `for` binds, `?` on the keep", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    for v in <xss
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+        print(k)
+
+fail "`find` over a name a moving `for` binds, `?` on the keep, the owner moved while it is kept", "45:13: cannot move `v` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    k: ?String = "none"
+    for v in <xss
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+        sink(<v)
+    print(k)
+
+fail "`find` over a name a moving `for` binds, `?` on the keep, the owner dropped while it is kept", "44:13: `v` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    xss = mkxss()
+    for v in <xss
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+    print(k)
+
+fail "`find` over a name a moving `for` binds, `?` on the keep, stored past the owner", "44:18: `v` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    xss = mkxss()
+    for v in <xss
+      if v.find(|q| q.len > 2) as w
+        !l.push(?w)
+    print(l)
+
+fail "`find` over a name a moving `for` binds, `?` on the keep, returned past the owner", "42:8: cannot return a view of `v`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    xss = mkxss()
+    for v in <xss
+      if v.find(|q| q.len > 2) as w
+        return ?w
+    "none"
+
+  sub main()
+    print(pick())
+
+test "`find` over a name a moving `for` binds, `?` on the header", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    for v in <xss
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+        print(k)
+
+fail "`find` over a name a moving `for` binds, `?` on the header, the owner moved while it is kept", "45:13: cannot move `v` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    k: ?String = "none"
+    for v in <xss
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+        sink(<v)
+    print(k)
+
+fail "`find` over a name a moving `for` binds, `?` on the header, the owner dropped while it is kept", "44:12: `v` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    xss = mkxss()
+    for v in <xss
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+    print(k)
+
+fail "`find` over a name a moving `for` binds, `?` on the header, stored past the owner", "44:17: `v` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    xss = mkxss()
+    for v in <xss
+      if ?v.find(|q| q.len > 2) as w
+        !l.push(w)
+    print(l)
+
+fail "`find` over a name a moving `for` binds, `?` on the header, returned past the owner", "42:9: cannot return a view of `v`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    xss = mkxss()
+    for v in <xss
+      if ?v.find(|q| q.len > 2) as w
+        return w
+    "none"
+
+  sub main()
+    print(pick())
+
+fail "a header over a name a moving `for` binds, kept in a task, kept bare", "45:23: `w` is for use: the `match` that binds it reads `v` with no `?`; to keep it in `j`, write `?w`, or `match ?v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in <xs
+      match v
+        "" => print("e")
+        w =>
+          j = work(tail(w))&
+          print(>j)
+
+test "a header over a name a moving `for` binds, kept in a task, `?` on the keep", '''
+  4
+  4
+'''
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in <xs
+      match v
+        "" => print("e")
+        w =>
+          j = work(tail(?w))&
+          print(>j)
+
+test "a header over a name a moving `for` binds, kept in a task, `?` on the header", '''
+  4
+  4
+'''
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in <xs
+      match ?v
+        "" => print("e")
+        w =>
+          j = work(tail(w))&
+          print(>j)
+
+fail "a header over a name an `if !o as` header binds, kept bare", "45:13: `w` is for use: the `match` that binds it reads `v` with no `?`; to keep it in `k`, write `?w`, or `match ?v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mko()
+    if !o as v
+      match v
+        "" => print("e")
+        w =>
+          k = w
+          print(k)
+
+test "a header over a name an `if !o as` header binds, `?` on the keep", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mko()
+    if !o as v
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+          print(k)
+
+fail "a header over a name an `if !o as` header binds, `?` on the keep, the owner changed while it is kept", "47:3: cannot reassign `o` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mko()
+    k: ?String = "none"
+    if !o as v
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+    o = mko()
+    print(k)
+
+fail "a header over a name an `if !o as` header binds, `?` on the keep, the owner moved while it is kept", "47:10: cannot move `o` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mko()
+    k: ?String = "none"
+    if !o as v
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+    sinko(<o)
+    print(k)
+
+fail "a header over a name an `if !o as` header binds, `?` on the keep, the owner dropped while it is kept", "47:17: `o` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    if yes()
+      o = mko()
+      if !o as v
+        match v
+          "" => print("e")
+          w =>
+            k = ?w
+    print(k)
+
+fail "a header over a name an `if !o as` header binds, `?` on the keep, stored past the owner", "47:22: `o` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    if yes()
+      o = mko()
+      if !o as v
+        match v
+          "" => print("e")
+          w =>
+            !l.push(?w)
+    print(l)
+
+fail "a header over a name an `if !o as` header binds, `?` on the keep, returned past the owner", "41:7: cannot return a view of `o`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    o = mko()
+    if !o as v
+      match v
+        "" => print("e")
+        w =>
+          return ?w
+    "none"
+
+  sub main()
+    print(pick())
+
+test "a header over a name an `if !o as` header binds, `?` on the header", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mko()
+    if !o as v
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+          print(k)
+
+fail "a header over a name an `if !o as` header binds, `?` on the header, the owner changed while it is kept", "47:3: cannot reassign `o` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mko()
+    k: ?String = "none"
+    if !o as v
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+    o = mko()
+    print(k)
+
+fail "a header over a name an `if !o as` header binds, `?` on the header, the owner moved while it is kept", "47:10: cannot move `o` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mko()
+    k: ?String = "none"
+    if !o as v
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+    sinko(<o)
+    print(k)
+
+fail "a header over a name an `if !o as` header binds, `?` on the header, the owner dropped while it is kept", "47:16: `o` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    if yes()
+      o = mko()
+      if !o as v
+        match ?v
+          "" => print("e")
+          w =>
+            k = w
+    print(k)
+
+fail "a header over a name an `if !o as` header binds, `?` on the header, stored past the owner", "47:21: `o` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    if yes()
+      o = mko()
+      if !o as v
+        match ?v
+          "" => print("e")
+          w =>
+            !l.push(w)
+    print(l)
+
+fail "a header over a name an `if !o as` header binds, `?` on the header, returned past the owner", "41:7: cannot return a view of `o`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    o = mko()
+    if !o as v
+      match ?v
+        "" => print("e")
+        w =>
+          return w
+    "none"
+
+  sub main()
+    print(pick())
+
+fail "`find` over a name an `if !o as` header binds, kept bare", "43:11: `w` is for use: the `as` that binds it reads `v` with no `?`; to keep it in `k`, write `?w`, or `?v.find(|q| q.len > 2) as w`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mkxso()
+    if !o as v
+      if v.find(|q| q.len > 2) as w
+        k = w
+        print(k)
+
+test "`find` over a name an `if !o as` header binds, `?` on the keep", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mkxso()
+    if !o as v
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+        print(k)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the keep, the owner changed while it is kept", "45:3: cannot reassign `o` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mkxso()
+    k: ?String = "none"
+    if !o as v
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+    o = mkxso()
+    print(k)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the keep, the owner moved while it is kept", "45:10: cannot move `o` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mkxso()
+    k: ?String = "none"
+    if !o as v
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+    print(<o)
+    print(k)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the keep, the owner dropped while it is kept", "45:15: `o` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    if yes()
+      o = mkxso()
+      if !o as v
+        if v.find(|q| q.len > 2) as w
+          k = ?w
+    print(k)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the keep, stored past the owner", "45:20: `o` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    if yes()
+      o = mkxso()
+      if !o as v
+        if v.find(|q| q.len > 2) as w
+          !l.push(?w)
+    print(l)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the keep, returned past the owner", "41:7: cannot return a view of `o`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    o = mkxso()
+    if !o as v
+      if v.find(|q| q.len > 2) as w
+        return ?w
+    "none"
+
+  sub main()
+    print(pick())
+
+test "`find` over a name an `if !o as` header binds, `?` on the header", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mkxso()
+    if !o as v
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+        print(k)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the header, the owner changed while it is kept", "45:3: cannot reassign `o` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mkxso()
+    k: ?String = "none"
+    if !o as v
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+    o = mkxso()
+    print(k)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the header, the owner moved while it is kept", "45:10: cannot move `o` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    o = mkxso()
+    k: ?String = "none"
+    if !o as v
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+    print(<o)
+    print(k)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the header, the owner dropped while it is kept", "45:14: `o` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    if yes()
+      o = mkxso()
+      if !o as v
+        if ?v.find(|q| q.len > 2) as w
+          k = w
+    print(k)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the header, stored past the owner", "45:19: `o` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    if yes()
+      o = mkxso()
+      if !o as v
+        if ?v.find(|q| q.len > 2) as w
+          !l.push(w)
+    print(l)
+
+fail "`find` over a name an `if !o as` header binds, `?` on the header, returned past the owner", "41:7: cannot return a view of `o`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    o = mkxso()
+    if !o as v
+      if ?v.find(|q| q.len > 2) as w
+        return w
+    "none"
+
+  sub main()
+    print(pick())
+
+fail "a header over a name a `for ... in !xs` binds, kept bare", "45:13: `w` is for use: the `match` that binds it reads `v` with no `?`; to keep it in `k`, write `?w`, or `match ?v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in !xs
+      match v
+        "" => print("e")
+        w =>
+          k = w
+          print(k)
+
+test "a header over a name a `for ... in !xs` binds, `?` on the keep", '''
+  alpha
+  gamma
+'''
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in !xs
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+          print(k)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the keep, the owner changed while it is kept", "47:3: cannot change `xs` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    for v in !xs
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+    !xs.push(mk("beta"))
+    print(k)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the keep, the owner moved while it is kept", "47:9: cannot move `xs` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    for v in !xs
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+    sink(<xs)
+    print(k)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the keep, the owner dropped while it is kept", "47:17: `xs` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    if yes()
+      xs = mkxs()
+      for v in !xs
+        match v
+          "" => print("e")
+          w =>
+            k = ?w
+    print(k)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the keep, stored past the owner", "47:22: `xs` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    if yes()
+      xs = mkxs()
+      for v in !xs
+        match v
+          "" => print("e")
+          w =>
+            !l.push(?w)
+    print(l)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the keep, returned past the owner", "41:13: cannot return a view of `xs`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    xs = mkxs()
+    for v in !xs
+      match v
+        "" => print("e")
+        w =>
+          return ?w
+    "none"
+
+  sub main()
+    print(pick())
+
+test "a header over a name a `for ... in !xs` binds, `?` on the header", '''
+  alpha
+  gamma
+'''
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    for v in !xs
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+          print(k)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the header, the owner changed while it is kept", "47:3: cannot change `xs` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    for v in !xs
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+    !xs.push(mk("beta"))
+    print(k)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the header, the owner moved while it is kept", "47:9: cannot move `xs` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    for v in !xs
+      match ?v
+        "" => print("e")
+        w =>
+          k = w
+    sink(<xs)
+    print(k)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the header, the owner dropped while it is kept", "47:16: `xs` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    if yes()
+      xs = mkxs()
+      for v in !xs
+        match ?v
+          "" => print("e")
+          w =>
+            k = w
+    print(k)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the header, stored past the owner", "47:21: `xs` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    if yes()
+      xs = mkxs()
+      for v in !xs
+        match ?v
+          "" => print("e")
+          w =>
+            !l.push(w)
+    print(l)
+
+fail "a header over a name a `for ... in !xs` binds, `?` on the header, returned past the owner", "41:13: cannot return a view of `xs`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    xs = mkxs()
+    for v in !xs
+      match ?v
+        "" => print("e")
+        w =>
+          return w
+    "none"
+
+  sub main()
+    print(pick())
+
+fail "`find` over a name a `for ... in !xss` binds, kept bare", "43:11: `w` is for use: the `as` that binds it reads `v` with no `?`; to keep it in `k`, write `?w`, or `?v.find(|q| q.len > 2) as w`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    for v in !xss
+      if v.find(|q| q.len > 2) as w
+        k = w
+        print(k)
+
+test "`find` over a name a `for ... in !xss` binds, `?` on the keep", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    for v in !xss
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+        print(k)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the keep, the owner changed while it is kept", "45:3: cannot change `xss` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    k: ?String = "none"
+    for v in !xss
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+    !xss.push(mkxs())
+    print(k)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the keep, the owner moved while it is kept", "45:10: cannot move `xss` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    k: ?String = "none"
+    for v in !xss
+      if v.find(|q| q.len > 2) as w
+        k = ?w
+    print(<xss)
+    print(k)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the keep, the owner dropped while it is kept", "45:15: `xss` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    if yes()
+      xss = mkxss()
+      for v in !xss
+        if v.find(|q| q.len > 2) as w
+          k = ?w
+    print(k)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the keep, stored past the owner", "45:20: `xss` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    if yes()
+      xss = mkxss()
+      for v in !xss
+        if v.find(|q| q.len > 2) as w
+          !l.push(?w)
+    print(l)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the keep, returned past the owner", "41:13: cannot return a view of `xss`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    xss = mkxss()
+    for v in !xss
+      if v.find(|q| q.len > 2) as w
+        return ?w
+    "none"
+
+  sub main()
+    print(pick())
+
+test "`find` over a name a `for ... in !xss` binds, `?` on the header", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    for v in !xss
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+        print(k)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the header, the owner changed while it is kept", "45:3: cannot change `xss` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    k: ?String = "none"
+    for v in !xss
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+    !xss.push(mkxs())
+    print(k)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the header, the owner moved while it is kept", "45:10: cannot move `xss` while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    xss = mkxss()
+    k: ?String = "none"
+    for v in !xss
+      if ?v.find(|q| q.len > 2) as w
+        k = w
+    print(<xss)
+    print(k)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the header, the owner dropped while it is kept", "45:14: `xss` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    k: ?String = "none"
+    if yes()
+      xss = mkxss()
+      for v in !xss
+        if ?v.find(|q| q.len > 2) as w
+          k = w
+    print(k)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the header, stored past the owner", "45:19: `xss` is dropped here, at the end of its scope, while a read view of it is still in use"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  sub main()
+    l = List[?String]()
+    if yes()
+      xss = mkxss()
+      for v in !xss
+        if ?v.find(|q| q.len > 2) as w
+          !l.push(w)
+    print(l)
+
+fail "`find` over a name a `for ... in !xss` binds, `?` on the header, returned past the owner", "41:13: cannot return a view of `xss`, which belongs to this function"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxso() -> List[String]?
+    mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun yes() -> Bool
+    mk("a").len > 0
+
+  sub sinks(x: String)
+    print(x)
+
+  sub sink(x: List[String])
+    print(x.len)
+
+  sub sinko(x: String?)
+    print(x ?? mk("none"))
+
+  fun pick() -> ?String
+    xss = mkxss()
+    for v in !xss
+      if ?v.find(|q| q.len > 2) as w
+        return w
+    "none"
+
+  sub main()
+    print(pick())
