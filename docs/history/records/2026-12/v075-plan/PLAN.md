@@ -84,3 +84,13 @@ which is the owner-approved breaking change with counts; check cost bar 0.15% me
 ## Owner 2026-12-15: before any AI transition
 Finish 0.7.4 -> then: one `main` branch, no worktrees, EVERYTHING documented in clean repo docs, one very clear
 HANDOFF.md (the owner may move this work to another AI after the 0.7.4 tag).
+
+## OWNER APPROVED (2026-12-15 21:05, typed in the lead session): "approve the defaults" -> the propagation design's six decisions
+1. Adopt the rule (leaf by leaf; unwrapping through a read view is a read; a kept view holds every leaf's loan).
+2. Add `?if`, `?match`, `?loop` ("a `?` views what follows it").
+3. Every literal is static data; where an owned String is expected, a literal still becomes a String.
+4. `+` of a made value takes it (no clone), in or out of a join.
+5. In a generic body, a `T` without `T: Copy` joins and unwraps as `?T`.
+6. Three PRs (A unwrapping, B joins, C grammar) after 0.7.4's rule is default and after item 10 (cost).
+Gates for each PR: every offered fix compiles; nothing accepted today is rejected (except item 1); new spellings emit
+the same Zig as the per-branch spelling; independent review per PR.

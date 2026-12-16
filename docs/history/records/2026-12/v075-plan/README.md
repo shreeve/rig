@@ -8,12 +8,12 @@ The probes they name (`scout-probes/`, `missing-marks/`,
 `~/Data/Code/Claude/rig/rig/v1/r075/`.
 
 <!-- TODO(post-tag): refresh these copies from v1/r075/ if they changed
-after 2026-12-15 20:45. -->
+after 2026-12-15 21:05. -->
 
 | File | What |
 |---|---|
-| [PLAN.md](PLAN.md) | The owner-approved plan: items 1-10, closing 0.7.x, process, the scout's results, item 1's findings |
-| [DESIGN-propagation.md](DESIGN-propagation.md) | Items 2-4 as one design, read-view propagation across value-producing expressions; its first page is the owner's, with six decisions, pending |
+| [PLAN.md](PLAN.md) | The owner-approved plan: items 1-10, closing 0.7.x, process, the scout's results, item 1's findings, the design's approval |
+| [DESIGN-propagation.md](DESIGN-propagation.md) | Items 2-4 as one design, read-view propagation across value-producing expressions; its first page is the owner's, with six decisions, approved at their defaults on 2026-12-15 |
 | [REVIEW-design-soundness.md](REVIEW-design-soundness.md), [REVIEW-design-usability.md](REVIEW-design-usability.md) | The two independent reviews of that design; the design's section 8 answers them |
 | [MISSING-MARKS.md](MISSING-MARKS.md) | Item 1: the 388 programs main accepts without the `?` they need, by cause, and their migration |
 | [SCOUT.md](SCOUT.md) | Item 9: the 31 rows of earlier handoffs, 23 done, 7 open, 1 obsolete; item 8's finding (sound, by design) |

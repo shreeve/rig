@@ -53,9 +53,12 @@ first.
    Migration takes the `?` each error offers
    ([MISSING-MARKS.md](docs/history/records/2026-12/v075-plan/MISSING-MARKS.md)).
 3. **Items 2-4, read-view propagation** through `if`, `match`, `loop`,
-   `??`, `e?`, and `catch`, as one design
-   ([DESIGN-propagation.md](docs/history/records/2026-12/v075-plan/DESIGN-propagation.md)):
-   built only after the owner decides below, as three PRs.
+   `??`, `e?`, and `catch`, as one design. The owner approved its six
+   decisions at their defaults on 2026-12-15 ("approve the defaults"):
+   adopt the rule; add `?if`, `?match`, `?loop`; every literal is static
+   data; `+` of a made value takes it; a generic `T` without `Copy` joins
+   as `?T`; build as three PRs (unwrapping, joins, grammar) after item 10
+   ([DESIGN-propagation.md](docs/history/records/2026-12/v075-plan/DESIGN-propagation.md)).
 4. **Item 5,** every outstanding diagnostic; **item 6,** every known
    false rejection; **item 7,** the reference checker's corrections;
    **item 8** is closed (a call's `?Int` is a copy by design, sound);
@@ -73,24 +76,12 @@ language, `rig lsp` on Nexus's server, and the LLVM backend
 
 ## Open decisions for the owner, with defaults
 
-1. Propagation design 1: adopt the rule (a `?` over a value-producing
-   expression establishes read intent for each value reaching it).
-   Default: yes.
-2. Design 2: add `?if`, `?match`, `?loop`. Default: yes.
-3. Design 3: every literal is static data, so `?(oi ?? 0)` works.
-   Default: yes.
-4. Design 4: `+` of a made value takes it, in or out of a join, with no
-   clone. Default: yes.
-5. Design 5: in a generic body, a `T` without `T: Copy` joins and
-   unwraps as `?T`. Default: yes.
-6. Design 6: build as three PRs (unwrapping, joins, grammar) after item
-   10. Default: yes.
-7. Nested closures' exponential check time and nested variant patterns
+1. Nested closures' exponential check time and nested variant patterns
    (SCOUT rows 29 and 30): 0.7.5 or 0.8. Default: a scope estimate to
    the owner first, then 0.7.5 if small.
-8. Slow row 3, the small-pages memory trade (fix4), still unlanded.
+2. Slow row 3, the small-pages memory trade (fix4), still unlanded.
    Default: measure fix5 before deciding.
-9. The projection corpus (3.2 MB) lives outside the repository. Default:
+3. The projection corpus (3.2 MB) lives outside the repository. Default:
    attach it to the v0.7.4 GitHub release.
 
 ## How to verify the state

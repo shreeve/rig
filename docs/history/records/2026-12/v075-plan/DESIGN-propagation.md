@@ -1,5 +1,7 @@
 # Rig 0.7.5 items 2-4: read-view propagation across value-producing expressions
 
+**Status: APPROVED by the owner 2026-12-15 21:05 ("approve the defaults"): decisions 1-6 on the owner page, as written.**
+
 ## For the owner (one page)
 
 **Your question:** can one outer `?` set read intent across branching, matching, unwrapping and recovery? **Yes**:
