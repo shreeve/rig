@@ -461,13 +461,22 @@ fn throughFrom(self: *Checker, first: Sexp, first_ty: TypeId) Error!bool {
     var depth: u32 = 0;
     while (depth < 64) : (depth += 1) {
         if (self.isPoison(ty)) return false;
-        if (isViewType(self, ty)) return isStart(self, p, 0);
+        if (isViewType(self, ty)) return !sigilBase(self, p) and try isStart(self, p, 0);
         if (!p.isKind(.member) and !p.isKind(.index)) return false;
         if (isCellValue(self, ty)) return false;
         p = ir.get(p, .object);
         ty = self.ctx.typeOf(p) orelse return false;
     }
     return false;
+}
+
+/// Whether `p`, a path's object, is a view of a place the source writes
+/// as that path's base (`(?p).items`): the path is reported as written
+/// (`ViewCheck.checkViewBases`), its hint the one `?` would give, so
+/// nothing is read through it.
+fn sigilBase(self: *Checker, p: Sexp) bool {
+    if (!p.isKind(.read) or made(self, p)) return false;
+    return ViewCheck.viewOf(self, p) != null;
 }
 
 /// Whether a value of type `ty` is a `Cell`, read through views,

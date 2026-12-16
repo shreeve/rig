@@ -1204,3 +1204,16 @@ fail "a place reached through a read view, of a type with no clone, is not told 
   sub main()
     a = [random.Random.new(1), random.Random.new(2)]
     print(firsts(?a[..]))
+
+fail "a sigil on a path's base is reported as written, its hint the one `?` would give", "`(?p).items`: put the sigil on the whole path, not its base: `print(own(+p.items))`", "`(?p).items`: put the sigil on the whole path, not its base: `x = ?p.items`"
+  obj P
+    items: List[Int]
+
+  fun own(v: List[Int]) -> Int
+    v.len
+
+  sub main()
+    p = P(items: List())
+    print(own((?p).items))
+    x = (?p).items
+    print(x.len)
