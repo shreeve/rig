@@ -34,9 +34,10 @@ outside it, and each is described where it is used:
 - **Trig's checkout and its gates** (`tools/pup-rig`, `tools/light`,
   `tools/gate-rig`, `tools/release-check`, `tools/rig-pin`), in Trig's
   repository.
-- **The projection corpus,** 100,247 programs,
-  `~/Data/Code/Claude/rig/rig/v1/r073/proj-review/final.jsonl.gz`
-  (3.2 MB; its generator is in the record's tools).
+- **The projection corpus,** 100,247 programs (3.2 MB), attached to the
+  v0.7.4 release with its SHA-256; how to retrieve, verify, and
+  regenerate it is in the
+  [record](../../history/records/2026-12/projection/README.md#the-corpus).
 - **Session notes** in `~/Data/Code/Claude/rig/rig/`: the running log
   (`round-031-queue.md`), each round's scratch work, and the probes of
   reviews. Everything decided in them is in this repository; they are

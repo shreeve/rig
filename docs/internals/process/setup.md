@@ -101,10 +101,11 @@ These live in no repository and are the owner's to move:
   entries for pup; **gcloud credentials** for burst; **gh**'s login.
 - **`~/bin/wt`** and **`send-imessage`** (texts to the owner; macOS
   Messages only).
-- **The projection corpus,**
-  `~/Data/Code/Claude/rig/rig/v1/r073/proj-review/final.jsonl.gz`
-  (3.2 MB), which the projection gates read
-  ([gates.md](gates.md)); its generator is in the record.
+- **The projection corpus** (3.2 MB), which the projection gates read
+  ([gates.md](gates.md)): download it from the v0.7.4 release and check
+  its SHA-256, as the
+  [record](../../history/records/2026-12/projection/README.md#the-corpus)
+  shows; its generator is in the record's tools.
 - **The notes folder** `~/Data/Code/Claude/rig/rig/`: session logs,
   probes, raw gate output. What was decided from it is in this
   repository; it is history.

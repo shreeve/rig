@@ -128,15 +128,19 @@ language, `rig lsp` on Nexus's server, and the LLVM backend
 ([ROADMAP.md](docs/ROADMAP.md), [backlog.md](docs/internals/backlog.md),
 [weak-spots.md](docs/internals/weak-spots.md)).
 
-## Open decisions for the owner, with defaults
+## Decided by the owner on 2026-12-16 (the former open decisions)
 
 1. Nested closures' exponential check time and nested variant patterns
-   (SCOUT rows 29 and 30): 0.7.5 or 0.8. Default: a scope estimate to
-   the owner first, then 0.7.5 if small.
-2. Slow row 3, the small-pages memory trade (fix4), still unlanded.
-   Default: measure fix5 before deciding.
-3. The projection corpus (3.2 MB) lives outside the repository. Default:
-   attach it to the v0.7.4 GitHub release.
+   (SCOUT rows 29 and 30): estimate both; the closures' root cause and
+   its architectural lesson are written up even if the full fix waits;
+   nested variant patterns go into 0.7.5 if straightforward and
+   low-risk.
+2. Slow row 3, the small-pages memory trade (fix4): fix5 is measured
+   against the current base and fix4 on matched hardware and
+   workloads, memory and time with their confidence intervals together.
+3. The projection corpus: attached to the v0.7.4 release with its
+   SHA-256; retrieval, checking, and regeneration are in the
+   [record](docs/history/records/2026-12/projection/README.md#the-corpus).
 
 ## How to verify the state
 

@@ -142,6 +142,46 @@ Each script's first lines give its arguments; they shard by
 | `tools/vchk.py` | `RIG_PROJECTION_VERIFY=1` over rows |
 | `cost/` | the cost rounds' script, runs, samples, and analysis |
 | `release-tag.sh` | how v0.7.3 was merged, tagged, and published ([release.md](../../../../internals/process/release.md)) |
+| `tools/sanity.py` | the sanity run on v0.7.2: adds each row's `today` verdict and marks the pairs that test nothing (`drop`) |
+| `tools/bplus/` | the 0.7.2 reviewer's B+ generators (`gen.py`, `twins.py`, `loops.py`, `traps.py`) that `proj.py` runs for the `bp.*` and `bptrap.*` rows, already patched by `patch.py` (kept to show the change) |
 
-The corpus itself, `final.jsonl.gz` (3.2 MB), stays in
-`~/Data/Code/Claude/rig/rig/v1/r073/proj-review/`.
+### The corpus
+
+The corpus (100,247 rows, 3.2 MB gzipped) is attached to the
+[v0.7.4 release](https://github.com/shreeve/rig/releases/tag/v0.7.4)
+as `projection-corpus-v0.7.4.jsonl.gz`, with its checksum:
+
+```
+c03dd70fffaf3327accde8dc1d58a47c141a86e8aee04eb78cebe23c8f09b883  projection-corpus-v0.7.4.jsonl.gz
+```
+
+Retrieve and verify it:
+
+```sh
+gh release download v0.7.4 --repo shreeve/rig -p 'projection-corpus-*'
+shasum -a 256 -c projection-corpus-v0.7.4.jsonl.gz.sha256
+```
+
+Regenerate it from `tools/` (any machine with Python 3; the generators
+are seeded, so the output is the same each time). Write outside `tools/`,
+whose `traps.jsonl` is a different, committed file:
+
+```sh
+mkdir -p /tmp/corpus && python3 proj.py /tmp/corpus/corpus.jsonl && python3 traps.py /tmp/corpus/traps.jsonl
+cat /tmp/corpus/corpus.jsonl /tmp/corpus/traps.jsonl > /tmp/corpus/all.jsonl
+```
+
+That gives the same 100,247 rows, in the same order, with the same
+`id`, `fam`, `src`, `want_now`, `want_proj`, `twin`, `equiv`, `line`,
+`fix`, `nofix`, `nrep`, `q` and `why` (checked on 2026-12-16). Two kinds
+of field come from running a compiler, not from the generators:
+
+- `today` and `drop`: `chk.py` with a v0.7.2 `rig`, then `sanity.py`,
+  as `proj.py`'s first lines show.
+- `out` on 75 trap rows: what each accepted trap printed under v0.7.2,
+  recorded once from a `run.py` pass. No script writes it back; take it
+  from the published file.
+
+The essential cases also live in the suites: the traps in
+`tools/traps.jsonl` and `tools/traps-m1.jsonl`, the projection's own
+tests under the repository's `test/`, and test/views' permanent rows.
