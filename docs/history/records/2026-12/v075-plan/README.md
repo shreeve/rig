@@ -6,7 +6,8 @@ gives the order of work and the open decisions; these give the detail.
 The probes they name are in `probes/` (`scout-probes/`, `missing-marks/`,
 `soundness-probes/`, `usability-probes/`, `sweep-loop-views-probes/`),
 copied from the previous lead's notes folder (`v1/r075/`; a path written
-`notes:` points there); the 2026-12-16 investigations keep their probes
+`notes:` points there; on the owner's Mac that folder is
+`misc/agents/rig/` in the main checkout, git-excluded); the 2026-12-16 investigations keep their probes
 and patches beside their pages (`closures/`, `fix5/`, `item10/`, `item1/`).
 
 The copies were checked against `v1/r075/` on 2026-12-16 and match it,
