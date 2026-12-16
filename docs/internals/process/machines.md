@@ -33,13 +33,13 @@ swarm test/rig.rip -w 4 -q
 ```sh
 ssh burst 'cd DIR && ripsaw run -l rig:JOB -t LIMIT -- CMD'
 ssh burst bash -s FULL_SHA [areas] < tools/burst-core      # the core gate
-ripsaw run -l rig:instructions --solo --why 'instruction count' --on 6 -t 30m -- perf stat -e instructions:u -- CMD   # pup, P-core 6
+ripsaw run -l rig:timing --on 6 --solo --why 'instruction count' -t 15m -- perf stat -e instructions:u -- CMD   # pup, P-core 6
 ```
 
 - Always give `-t`; label jobs `rig:JOB`. Kill only your own jobs.
-- For pup timing, use `--solo` with a prebuilt binary on P-core thread 6.
-  Verify its sibling 7 is idle. Work outside the pool can still interfere.
-  Keep each timing interval short so other projects can run.
+- For [timing on pup](#timing-on-pup), prebuild the binary. Use short
+  solo intervals with gaps between them. Check the host outside the pool
+  before and after each interval.
 - burst is billed per minute: shut it down when idle (the idle guard
   does), and never time on it.
 
@@ -87,10 +87,12 @@ The method (owner, 2026-12-15) for any cost under a few percent:
 
 1. **Build every arm first,** on burst or pup's E-cores, then copy the
    binaries to tmpfs (`/tmp`), so file-cache state does not move RSS.
-2. **Count on one P-core thread with its sibling idle.** Pin perf and
-   its children with the same request that holds the pool.
-   `ripsaw run -l rig:instructions --on 6 --solo --why 'instruction count' -t 30m -- perf stat --no-scale -x, -e cpu_core/instructions/u,task-clock BIN ...`.
-   Instructions are the measure; milliseconds only when pup is quiet.
+2. **Count on CPU 6 with sibling 7 idle.** Before and after each part,
+   check `uptime` and `top` outside the pool for competing work. Record
+   those checks with the results. Run perf and the prebuilt program
+   together in a single short request.
+   `ripsaw run -l rig:timing --on 6 --solo --why 'instruction count' -t 15m -- perf stat --no-scale -x, -e cpu_core/instructions/u,task-clock -- BIN ...`.
+   Count instructions. Report milliseconds only when pup is quiet.
 3. **Interleave:** every arm once per round, in a freshly shuffled
    order, 15 rounds or more (60 for projects of about 25 ms).
 4. **An A/A arm:** the base twice per round. A difference inside the
@@ -99,21 +101,17 @@ The method (owner, 2026-12-15) for any cost under a few percent:
    against the base (t with n-1 degrees of freedom); fewest-of-N
    should agree with the mean.
 
-Run it as pup's rules (`/zfs/trig-pup/PUP-RULES.md`) say: every timed run is
-`ripsaw run -l PROJECT:timing --on 6 --solo --why "WHY" -t LIMIT -- KIT`,
-on CPU 6 with its sibling 7 idle, over binaries built beforehand (copied
-into a folder of your own in `/tmp`, removed after). Split the rounds
-into short solo requests with gaps between them, since every other
-project waits while one runs, and before each check the host from
-outside the pool (`uptime`, nothing heavy running outside Ripsaw).
+Follow `/zfs/trig-pup/PUP-RULES.md` on pup. Split the rounds into short
+solo requests with gaps between them so other projects get a turn.
+The timeout is an upper bound. Use your own directory in `/tmp` for
+the prebuilt binaries and remove it after the measurement.
 
 The scripts that did this for 0.7.4 are kept:
 [records/2026-12/projection/cost/](../../history/records/2026-12/projection/README.md#cost)
 (`stat.sh N` runs the rounds, `an.py stat.out` prints the table). For
 Trig wall-clock work, Trig's shared harness
 `/zfs/trig-pup/trial/time-ab.sh` shuffles and warms up the same way.
-Use a single short Ripsaw solo request for the measurement interval.
-Record the CPU, sibling activity and any load outside the pool with the results.
+Record the CPU and sibling activity along with the host checks.
 
 On the Mac, instruction counts from `/usr/bin/time -l` include kernel
 work that grows with load: take the fewest of several runs. Hot loops

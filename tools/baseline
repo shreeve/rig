@@ -40,7 +40,9 @@ fi
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/rig-baseline.XXXXXX")
+pending=
 cleanup() {
+    if [[ -n $pending ]]; then rm -f "$pending" || true; fi
     git --git-dir="$G" worktree remove --force "$tmp/src" >/dev/null 2>&1 || true
     rm -rf "$tmp"
 }
@@ -65,6 +67,8 @@ git --git-dir="$G" worktree add --detach --quiet "$tmp/src" "$sha"
 # Another caller may have built the same commit meanwhile: either copy
 # serves, and the rename makes the cached rig whole or absent.
 mkdir -p "$cache"
-cp "$tmp/src/bin/rig" "$cache/rig.$$"
-mv -f "$cache/rig.$$" "$cache/rig"
+pending=$(mktemp "$cache/rig.XXXXXX")
+cp -p "$tmp/src/bin/rig" "$pending"
+mv -f "$pending" "$cache/rig"
+pending=
 echo "$cache/rig"
