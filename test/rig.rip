@@ -475,57 +475,22 @@ put = (path, text) ->
 # burst-core: native-ripsaw-runner 1
 # RIG_UNIT_LAUNCHER can name a custom launcher. An empty value explicitly
 # selects direct execution. On a managed host even a cold pool accepts a run.
-meteLauncher = ->
-  return '' unless Bun.which('mete')
-  first = (Bun.spawnSync({ cmd: ['mete', 'status'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().split('\n')[0] ?? '')
-  if first.startsWith('pool: running') then 'mete run -l rig:unit -t 5m --' else ''
 defaultLauncher = ->
-  # A staged client must never start a second pool beside a live release.
-  if Bun.which('mete') and process.env.RIPSAW_ACTIVE isnt '1'
-    previous = meteLauncher()
-    return previous if previous.length
-    throw Error.new('rig.rip: Mete installed but its pool is down, refusing an unpooled suite.')
   return 'ripsaw run -l rig:unit --' if Bun.which('ripsaw')
-  throw Error.new('rig.rip: neither Ripsaw nor a running Mete pool is available, refusing an unpooled suite. Set RIG_UNIT_LAUNCHER= explicitly for local execution.')
+  throw Error.new('rig.rip: Ripsaw unavailable, refusing an unpooled suite. Set RIG_UNIT_LAUNCHER= explicitly for local execution.')
 launcher = (process.env.RIG_UNIT_LAUNCHER ?? defaultLauncher()).trim().split(/\s+/).filter(Boolean)
 isRipsaw = (via) -> via.length > 0 and basename(via[0]) is 'ripsaw'
 if isRipsaw(launcher) and process.env.RIPSAW_ACTIVE is '1'
   process.stderr.write('rig.rip: inside a Ripsaw task. The suite shares one attempt. Start Swarm outside Ripsaw for per-case scheduling.\n')
   launcher = []
+zigJobs = -> if launcher.length and not isRipsaw(launcher) then ['-j1'] else []
+# Serialize builds sharing the label. A Linux attempt includes all descendants.
+# The two main compiles plus a third can exceed 8 GiB.
 memoryArgs = (limit) -> if process.platform is 'linux' then ['--memory-max', limit] else []
-# A zig build's -j: Zig's own, but one under a launcher whose task holds
-# one CPU, as mete's did before 0.6.0 (zig build would start a thread for
-# every CPU); mete 0.6.0 shares the CPUs between projects, so a build
-# there takes Zig's own too.
-meteShares = ->
-  return false unless launcher[0] is 'mete' and Bun.which('mete')
-  v = (Bun.spawnSync({ cmd: ['mete', '--version'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().match(/^mete (\d+)\.(\d+)/) ?? [])
-  Number(v[1]) > 0 or Number(v[2]) >= 6
-oneCpu = null
-zigJobs = ->
-  return [] if isRipsaw(launcher) or not launcher.length
-  oneCpu ?= not meteShares()
-  if oneCpu then ["-j1"] else []
-
-# A zig build is a job of its own under mete, `rig:build`, one at a time
-# (`--max 1`), its task holding 4 workers (`-c 4`, with zig's -j4), so
-# builds never fill the pool's workers that the cases wait on; under
-# another launcher it runs as a case's command does.
-# The task holds min(4, the pool's workers) of them (`-c` above the pool's
-# size is refused), and no `-c` where the pool's size is unknown.
-# `-m 16G`: rig and rig-oracle compile side by side, up to 4.2 GB each on
-# Linux, and a third compile can run beside them, so 8G killed some builds.
-poolWorkers = null
-buildWorkers = ->
-  poolWorkers ?= Number(Bun.spawnSync({ cmd: ['mete', 'status', '--json'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().match(/"workers":(\d+)/)?[1] ?? 0)
-  Math.min(4, poolWorkers)
 buildLauncher = ->
-  if isRipsaw(launcher)
-    return [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--max-label', '1', '-t', '30m', '--']
-  return launcher unless launcher[0] is 'mete'
-  k = buildWorkers()
-  ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '-m', '16G', '--max', '1', '-t', '30m', '--']
-buildJobs = -> if launcher[0] is 'mete' and buildWorkers() > 1 then ["-j#{buildWorkers()}"] else zigJobs()
+  return launcher unless isRipsaw(launcher)
+  [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--max-label', '1', '-t', '30m', '--']
+buildJobs = -> zigJobs()
 
 # This runner's hash: what it writes changes with it.
 runner = Bun.CryptoHasher.new('sha256').update(readFileSync(join(root, 'test', 'rig.rip'))).digest('hex')
@@ -855,45 +820,7 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # bounds queue time. Keep program diagnostics separate so a real exit 124 or
 # text that resembles a scheduler error is reported as program output.
 queueSeconds = 3600
-runMete = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) ->
-  flags = []
-  viaMete = pooled and via[0] is 'mete' and not process.env.METE_WORKER?
-  if via[0] is 'mete'
-    flags.push('-t', "#{Math.ceil(seconds)}s")
-    flags.push('--expect', String(mete.expect)) if mete.expect?
-    flags.push('-m', mete.memory) if mete.memory?
-    flags.push('-m', '4G') unless mete.memory? or via.includes('-m')
-  expect = if flags.includes('--expect') then mete.expect else null
-  via = [...via.slice(0, -1), ...flags, '--'] if flags.length and via.at(-1) is '--'
-  # Under a launcher the command's stderr goes to a file of its own: a
-  # launcher may merge it into stdout, and writes lines of its own to
-  # stderr (mete's "waiting for a free worker"), which are no part of
-  # the command's output and are kept only when the command never ran.
-  errFile = if pooled and via.length then join(tmpdir(), "rig-run-#{crypto.randomUUID()}.err") else null
-  codeFile = if errFile and expect? then errFile + '.code' else null
-  script = if codeFile then '"$@" 2>"$0"; c=$?; echo $c >"$0.code"; exit $c' else 'exec "$@" 2>"$0"'
-  cmd = [...via, 'sh', '-c', script, errFile, ...cmd] if errFile
-  start = performance.now()
-  r = Bun.spawnSync({ cmd, cwd, env: { ...baseEnv, ...env }, stdout: 'pipe', stderr: 'pipe', timeout: (seconds + (if viaMete then queueSeconds else 0)) * 1000 })
-  ended = null
-  late = viaMete and /^mete: timeout$/m.test(r.stderr.toString())
-  if late or not r.exitCode?
-    took = ((performance.now() - start) / 1000).toFixed(1)
-    ended = if r.exitedDueToTimeout and viaMete then "no worker of mete's pool ran it to its end in #{seconds + queueSeconds}s" else if late or r.exitedDueToTimeout then "timed out after #{seconds}s" else signalEnd(r.signalCode, took)
-  err = r.stderr.toString()
-  if errFile
-    err = readFileSync(errFile, "utf8") if existsSync(errFile)
-    rmSync(errFile, { force: true })
-  code = if late then null else r.exitCode
-  if codeFile
-    code = Number(readFileSync(codeFile, 'utf8').trim()) if existsSync(codeFile) and not late
-    rmSync(codeFile, { force: true })
-  mete = if errFile then r.stderr.toString().split('\n').filter((l) -> /^mete: (?!waiting)/.test(l)).map((l) -> l + '\n').join('') else ''
-  mete += 'mete: out of memory (killed at the -m cap)\n' if code is 137 and mete is '' and via.includes('-m')
-  { code, scheduler: mete, ended, out: r.stdout.toString(), err }
-
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}) ->
-  return runMete(cmd, env, seconds, cwd, pooled, via, limits) if via[0] is 'mete'
   managed = pooled and isRipsaw(via)
   if managed
     throw Error.new('Ripsaw launcher must end in --') unless via.at(-1) is '--'
@@ -1466,8 +1393,6 @@ trigStubs =
 # Linux cap is 48G. Other oracle tasks keep 8G. Run one Trig oracle at a
 # time under its own label. Each case supplies its own timeout.
 trigLauncher = ->
-  if launcher[0] is 'mete'
-    return ['mete', 'run', '-l', 'rig:oracle-trig', '--max', '1', '-m', '48G', '-t', '5m', '--']
   return launcher unless isRipsaw(launcher)
   [launcher[0], 'run', '-l', 'rig:oracle-trig', '--max-label', '1', ...memoryArgs('48G'), '--']
 

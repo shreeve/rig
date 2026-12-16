@@ -333,16 +333,13 @@ until its rule is built. docs/internals/tests.md has the rest.
 
 Machine-specific practice (the owner's machines):
 
-- **Running work.** On pup, a build runs as a plain command
-  (`zig build`), which a timing slot pauses and resumes; pup has no
-  swarm or rip, so Rig's suite does not run there, and test/rig.rip,
-  where it does, stops with 75 while a board slot is open or waits.
+- **Running work.** Use `~/.local/bin/ripsaw` on the Mac, pup and burst.
   On the Mac run `swarm test/rig.rip -w 8 -q` outside the pool.
   Leave `RIG_UNIT_LAUNCHER` unset so the driver submits each build and
   case to Ripsaw. On burst, `tools/burst-core` runs the release at a
-  commit. During the Linux handoff keep using the original running pool
-  until the host is reopened. An unavailable pool is an error. Setting
-  `RIG_UNIT_LAUNCHER=""` explicitly opts out for local development.
+  commit. An unavailable scheduler is an error. An explicitly empty
+  `RIG_UNIT_LAUNCHER` opts out for local development. Pup has no Swarm
+  or Rip. Submit its supported builds and gates directly.
   Every command test/rig.rip and tools/baseline start
   runs with none of git's variables that name a repository, so a script
   that makes a scratch repository never writes into Rig's. The suite's
@@ -358,15 +355,14 @@ Machine-specific practice (the owner's machines):
   `bench/tasks`, `bench/actors`, `bench/net`, and `bench/http`, whose
   PROGRESS.md files get a row for the Mac and for pup. Time arm64 on the
   Mac and x86 on pup, never on burst, a shared VM.
-- **Sharing pup:** mete runs pup's work; its rules are
-  `~/Data/Code/Claude/rig/rig/pup-rules.md`. Every build, gate, and
-  suite there is a `mete run` task, never a plain process over ssh. mete shares the CPUs fairly between
-  projects, so a task runs with the tool's default jobs (`METE_NCPUS` is
-  a fair `-j`). The unit tests build and run apart:
-  `mete run -l rig:unit-build -t 20m -- zig build test-bin -Doptimize=…`,
-  then `mete run -l rig:unit -t 30m -- tools/unit-run`. A timed
-  run is `mete run -l rig:JOB --alone --on timing -t LIMIT -- KIT` with
-  prebuilt binaries, pinned with `taskset` to P-cores (6, or 0, 6, 8, 10), with the
+- **Sharing pup.** Run each build, gate or suite in the shared pool
+  using the tool's default parallelism. The unit tests build and run
+  apart. Use `ripsaw run -l rig:unit-build -t 20m -- zig build test-bin -Doptimize=…`,
+  then `ripsaw run -l rig:unit -t 30m -- tools/unit-run`. For a short
+  timing interval use prebuilt binaries and a specific CPU or mask, e.g.
+  `ripsaw run -l rig:timing --on 6 --solo --why "scheduler timings" -t 15m -- KIT`.
+  Solo drains this pool before starting the command. Check for other
+  activity on the host before accepting a measurement. Keep the
   Mac otherwise idle. `/tmp` is a 16 GB tmpfs shared with other projects'
   gates: binaries and outputs go on `/zfs`. `tools/pup-rig COMMIT` builds
   the Rig under test in its own folder. Never pause a running job
@@ -376,11 +372,13 @@ Machine-specific practice (the owner's machines):
   work. Keep Swarm outside the pool to allow per-case scheduling.
 - **burst** (`ssh burst`) is a 96-CPU x86-64 Linux VM, shared, and
   billed by the minute: use it in short bursts, for correctness only,
-  never timing; it powers off when mete has had no task for 10 minutes.
+  never timing. With healthy status and no other activity its timer
+  allows shutdown after ten quiet minutes. A queued or sleeping job
+  keeps it up.
   `ssh burst bash -s SHA [AREA...] < tools/burst-core` runs the core
   suite there at a pushed commit: a fresh clone of Rig and of Trig's
   main (for the oracle) on burst's ZFS, the build and every job through
-  mete, deaths rerun alone, then the folder deleted; it ends `GREEN` or
+  Ripsaw, deaths rerun with eight workers. It ends `GREEN` or
   lists what died twice. burst's bun, rip, and swarm are in
   `~/.bun/bin`, which a plain ssh command's `PATH` lacks. Work there
   only on its ZFS mounts (`~/cpuq/worktrees`, `~/cpuq-spill`,

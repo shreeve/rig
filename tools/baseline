@@ -45,11 +45,15 @@ cleanup() {
     rm -rf "$tmp"
 }
 trap cleanup EXIT
-# The build runs with no git variable that names a repository.
-pool="env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE"
+# Clear repository overrides. Inside a task the parent already accounts for Zig.
+pool=(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE)
+if [[ ${RIPSAW_ACTIVE:-} != 1 ]]; then
+    command -v ripsaw >/dev/null || { echo "tools/baseline: ripsaw is required to build a baseline" >&2; exit 2; }
+    pool+=(ripsaw run -l rig:baseline --)
+fi
 echo "tools/baseline: building rig at ${sha:0:12} (once; then cached in $cache)" >&2
 git --git-dir="$G" worktree add --detach --quiet "$tmp/src" "$sha"
-(cd "$tmp/src" && $pool zig build -Dnexus="$nexus") >"$tmp/build.log" 2>&1 || {
+(cd "$tmp/src" && "${pool[@]}" zig build -Dnexus="$nexus") >"$tmp/build.log" 2>&1 || {
     tail -20 "$tmp/build.log" >&2
     echo "tools/baseline: the build at ${sha:0:12} failed" >&2
     exit 1

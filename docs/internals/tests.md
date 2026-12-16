@@ -202,23 +202,19 @@ waits only for its own pack. Each job checks one case and lands in
 `done/` or, with its reason in `errors.log`, in `died/`. Swarm runs a
 job per CPU at once (`-w N` chooses another number; more than the CPUs
 is slower, as each job waits on a process of its own), and each job's
-time goes to `.swarm/times`. On the Mac and burst it runs through
-mete, which pools the work: the Mac's pool has 8 tokens and no pinning,
-so `swarm test/rig.rip -w 8 -q` there (pup's pool, one token pinned to
-each E-core, takes the suite where swarm is installed; pup has none
-today), and on burst `swarm test/rig.rip -w 64 -q`, run plainly there:
-`ssh burst bash -s SHA < tools/burst-core` runs it at a pushed commit,
-in a fresh clone (AGENTS.md, "burst").
-`RIG_UNIT_LAUNCHER` names the pool: its words start each command a case
-runs, the pack compiles among them, and the build of `rig` (which takes
-a later `-t 30m` in place of the launcher's own limit). The build of
-`rig` and the unit tests takes `-j1` under a mete before 0.6.0, whose
-task holds one CPU, and Zig's own jobs under mete 0.6.0 and later, which
-shares the CPUs between projects. Unset, it is that same mete
-launcher where `mete` is on `PATH` and the first line of `mete status`
-starts with `pool: running` (asked once per run); set but empty, it
-forces plain runs. A script marked `# cpus: N`, which measures work spread over
-several CPUs, runs plain, since one pooled CPU cannot show it.
+time goes to `.swarm/times`. On the Mac run `swarm test/rig.rip -w 8 -q`.
+On burst run `ssh burst bash -s SHA < tools/burst-core` at a pushed
+commit. The default on burst is 64 workers. Leave the Swarm driver
+outside the pool so the runner can submit individual cases.
+
+Leave `RIG_UNIT_LAUNCHER` unset to use Ripsaw. Each case keeps its own
+timeout. Queue time does not count against its attempt limit. A build
+of `rig` uses the `rig:build` label with one active build at a time and a
+30-minute attempt timeout. Zig chooses its own parallelism. Ripsaw
+measures the whole process family, including CPU-wide CLI tests.
+An unavailable Ripsaw executable stops the suite. A custom launcher
+overrides the default. An explicitly empty value opts out for local
+development. Avoid that setting on shared machines.
 
 Beside the test files, the runner reads the docs' examples, each
 ```` ```rig ```` block of a Markdown file a case (below), and two
