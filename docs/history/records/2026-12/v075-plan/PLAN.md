@@ -22,6 +22,9 @@ flows naturally through subsequent reads. Plain data is copied. No view outlives
 5. All outstanding diagnostics: #1507's three Low wordings; generic "copies a T"; the iterator message.
 6. All identified false rejections: safe loop g01; projection spec Q6/Q13; and any found since.
 7. Reference checker (rig-oracle) corrections: `match ?pass1(?t)[1..]` and others listed.
+   - Final review M1 (0.7.4): a generic body returning a `match` binding read in place over a view of a local
+     (`lv = ?l; match lv.o`, `?(a if c else ?l).o`, `getw(?l).o`; probes g13/g05/r01) is accepted by the oracle; carry
+     the view's loans into the `return`, then drop the 3 ref-gap lines and add `# oracle: pick reject` verdict tests.
 8. The `?Int` result holding no loan: investigate (started early, during 0.7.4).
 9. Verify every outstanding item from previous handoffs (0.7.3 HANDOFF follow-ups (2)-(6), #1499's leftovers, the
    round-031 queue): done, still open, or obsolete, each with evidence.
@@ -94,3 +97,22 @@ HANDOFF.md (the owner may move this work to another AI after the 0.7.4 tag).
 6. Three PRs (A unwrapping, B joins, C grammar) after 0.7.4's rule is default and after item 10 (cost).
 Gates for each PR: every offered fix compiles; nothing accepted today is rejected (except item 1); new spellings emit
 the same Zig as the per-branch spelling; independent review per PR.
+- Item 10 add (2026-12-15): when RIG_PROJECTION=0 (the one-release off switch) is removed in 0.7.5, rerun
+  tools/drop-redundant-views: the 47 marks kept in 0.7.4 (std 29 incl. prelude.rig's `?@t.get(k)` family, SPEC 5,
+  CORE 2, design/apis 3, learn/08-apis 4, bench shared/par-push 4) were kept only so the rule-off build still checks.
+- Item 6 add (2026-12-15, probes in scratchpad side/): `for x in xs` over `xs: ?[3]T` then `return ?x`:
+  main ACCEPTS at generic `T: Copy` (emits |*x|, sound) and at a resource P, but REJECTS at concrete Int
+  ("cannot return a view of `x`, which belongs to this function"). The oracle rejects the generic one.
+  Lead recommendation to the owner: x names the element in place; bare use copies plain data; `?x` keeps a view of
+  the element (like `?xs[0]`). Non-breaking (newly accepts Int), Int = generic = resource; oracle follows.
+  Alternative: make the generic reject like Int (breaking). Owner decides.
+  SWEEP (SWEEP-loop-views.md, 2026-12-15): verdict (b) SOUND for every T. Typecheck makes `x` a copy at generic and
+  Int alike; lower.bindsInPlace (src/lower.zig ~3908) binds a read loop in place when the body writes `?x`, the header
+  didn't make the source, and moves(bound) == .depends (only a type parameter passes); emit (|*x|) and ownership
+  (in_slot) read that one IR decision. Tested 10 element kinds x 5 sources, real frames (recursion, function values),
+  stack clobbered, debug+release+sanitizer, main and rule074. Header-made/owned/local/handle/!it sources and
+  `x = xs[0]` correctly rejected. Proposed (owner): bind concrete Copy elements in place too (SPEC row + oracle);
+  oracle strictness does not block 0.7.4 (logged).
+  OWNER APPROVED (2026-12-15 22:49, typed in the lead session: "approve the default"): in 0.7.5 (item 6), bind concrete Copy
+  loop elements over a read view in place too, so `for x in xs: return ?x` is accepted at Int as it is generically;
+  bare use still copies plain data; update the SPEC table row and the oracle to match. Non-breaking.

@@ -4,8 +4,12 @@ The rule 0.7.4 turns on: a place reached through an established read
 view is itself a read view, and means exactly its `?` twin. CORE §2 has
 the wording; [v0.7.4's notes](../../../../releases/v0.7.4.md) the
 release. This record is how it was decided, built, verified, and what it
-costs. The working notes (each builder's log, every probe, every gate's
-raw output) are in `~/Data/Code/Claude/rig/rig/v1/r073/` and `v1/r074/`.
+costs. The reviews, the CORE panel, the decision and owner-input pages, the
+builder's notes and the drop-views report are copied here (`reviews/`,
+`core-panel/`, `NOTES.md`, `DECISION.md`, `OWNER-INPUT-1215*.md`,
+`HANDOFF-onepass.md`, `DROPVIEWS.md`). The raw working notes (probes,
+gate output) stayed in the lead's notes folder, `~/Data/Code/Claude/rig/rig/v1/r073/`
+and `v1/r074/`, outside the repository.
 
 ## Decisions
 
@@ -76,7 +80,7 @@ At 70b3ff74a, on burst, all green:
 ## Reviews
 
 All independent, with probes run under the sanitizer and `--release`;
-the reports are in `v1/r074/review/`.
+the reports are in [reviews/](reviews/).
 
 | Review | Head | Verdict | Findings and outcome |
 |---|---|---|---|
