@@ -2521,9 +2521,34 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
     defer names.deinit(self.ctx.allocator);
     leaf: for (leaves.items) |leaf| {
         for (copied.items) |c| if (CompatCheck.sameSite(c, leaf)) continue :leaf;
+        if (try keptWriteName(self, value, leaf)) continue;
         try keptLeaf(self, leaf, kept, &names);
     }
     for (names.items) |n| try reportKeptName(self, n, kept);
+}
+
+/// Reports `leaf`, a branch of kept value `value`, when it is the write
+/// view a `!` header binds (`if !o as v`, `match !xs`) and the branches
+/// meet as a read view (`keep = if !o as v: v else ?d`): the read view
+/// kept is made there, so it is written `?v` (Core sentence 4), as where
+/// the binding's type is given. True when reported.
+fn keptWriteName(self: *Checker, value: Sexp, leaf: Sexp) Error!bool {
+    if (leaf != .src or CompatCheck.sameSite(value, leaf)) return false;
+    const id = self.ctx.symbolOf(leaf) orelse return false;
+    const h = self.header_names.get(id) orelse return false;
+    if (!h.subject.isKind(.write)) return false;
+    const ty = self.ctx.typeOf(leaf) orelse return false;
+    const joined = self.ctx.typeOf(value) orelse return false;
+    if (self.isPoison(ty) or self.isPoison(joined) or self.ctx.types.get(ty) != .write_view) return false;
+    switch (self.ctx.types.get(sema.unwrapOptionals(self.ctx, joined))) {
+        .read_view, .slice, .string_view => {},
+        else => return false,
+    }
+    const shown = try plainText(self, leaf);
+    const at = self.ctx.span(leaf).start;
+    const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
+    try self.ctx.errAtEdits(leaf, comptime fixits.byId("view.kept"), &edits, "a view of `{s}` is kept here, so it is written `?{s}`", .{ shown, shown });
+    return true;
 }
 
 /// An owner a header reads with no `?` written: the place, slice, or
@@ -2572,8 +2597,16 @@ fn unmarkedIn(self: *Checker, e: Sexp, of: ?tc.HeaderName, inside: bool, depth: 
         if (self.hidden_values.get(id)) |held| return unmarkedIn(self, held, of, inside, d, out);
         if (self.header_names.get(id)) |h| {
             if (h.marked) return;
-            if (h.made and !inside) try unmarkedIn(self, h.subject, h, false, d, out);
-            return unmarkedIn(self, h.subject, h, inside or h.made or !h.whole, d, out);
+            // A name that owns or copies what its header took (`if mko()
+            // as v0`) is an owner, which a header over it reads (`match v0`).
+            if (of != null and !inside and !h.made) if (self.ctx.typeOf(e)) |ty| if (!self.isPoison(ty) and !sema.isViewType(self.ctx, ty)) return readBare(self, e, of.?, out);
+            // A chain's result (`xs.find(f)`, rewritten into its loop; no
+            // header's subject is a `while` otherwise) is a view the loop
+            // makes of an item of what it walks: the name holds it as one
+            // its header made.
+            const made = h.made or h.subject.isKind(.@"while");
+            if (made and !inside) try unmarkedIn(self, h.subject, h, false, d, out);
+            return unmarkedIn(self, h.subject, h, inside or made or !h.whole, d, out);
         }
     }
     if (e != .src and e != .list) return;
@@ -2718,8 +2751,10 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     const a = self.ctx.arena.allocator();
     if (kept == .returned and try endsWithFunction(self, n.by.at)) return;
     // A view of what the header made or took never outlives it: where one
-    // is kept past it, the ownership checker says so.
-    if (n.by.own and (!n.marks or switch (kept) {
+    // is kept past it, the ownership checker says so. A part of a view a
+    // call returns is a place of what that view views, which outlives
+    // the header.
+    if (n.by.own and !callView(self, n.by.at) and (!n.marks or switch (kept) {
         .returned => true,
         .binding => |target| declaredAt(self, target) < self.ctx.span(n.by.at).start,
         .stored => false,
