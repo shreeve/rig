@@ -12,8 +12,8 @@ that changes:
 
 - **`build.zig`:** the version.
 - **`README.md`:** the version it names.
-- **`CHANGELOG.md`:** "## Unreleased (X.Y.Z)" becomes "## X.Y.Z
-  (DATE)". Every form the last release accepted that this one rejects
+- **`CHANGELOG.md`:** "## Unreleased (X.Y.Z)" becomes "## vX.Y.Z
+  (DATE)", as the earlier headings are. Every form the last release accepted that this one rejects
   is listed, with its migration script.
 - **`docs/releases/vX.Y.Z.md`:** the notes, one page: what the release
   brings, what it rejects that the last accepted, how to upgrade, and
@@ -29,8 +29,8 @@ The gates of a release ([gates.md](gates.md)), every one on the
 release commit itself:
 
 - `all` on burst (`ssh burst bash -s FULL_SHA all < tools/burst-core`)
-  and on the Mac (`swarm test/rig.rip all -q -w 4`, with Ripsaw's
-  launcher);
+  and on the Mac (`swarm test/rig.rip all -q -w 4`, with
+  `RIG_UNIT_LAUNCHER` unset);
 - Trig's unit gate and release-check;
 - Trig's full gate, and **Trig's sign-off** before the tag;
 - loco's light gate and the bench guards;
@@ -53,8 +53,10 @@ Always `--merge` (a merge commit), never a squash or a rebase, so the
 tested commits are the ones on main.
 
 v0.7.4 was first tagged with `build.zig` still at 0.7.3, and its tag
-was moved to the fix (#1518) the same night; the two version checks
-above stop that.
+was moved to the fix (#1518) the same night, with the owner's approval;
+the two version checks above stop that. A tag is never moved
+otherwise. A clone that fetched the old tag keeps it until
+`git fetch --tags --force`.
 
 ## 4. The GitHub release
 
@@ -63,14 +65,33 @@ link rewritten to `https://github.com/shreeve/rig/blob/vX.Y.Z/PATH`
 (checking each file exists), become the release body:
 
 ```sh
-gh release create vX.Y.Z --verify-tag --title "Rig X.Y.Z" --notes-file NOTES
+V=X.Y.Z; NOTES=$(mktemp)
+python3 -I - "$V" > "$NOTES" <<'PY'
+import os, re, sys
+v = sys.argv[1]
+t = open(f'docs/releases/v{v}.md').read()
+t = re.sub(r'\A# Rig ' + re.escape(v) + r'\n\n', '', t)
+def link(m):
+    u = m[1]
+    if re.match(r'(https?:|#)', u): return m[0]
+    p, _, a = u.partition('#')
+    if not p.endswith('.md'): return m[0]
+    q = os.path.normpath(os.path.join('docs/releases', p)); assert os.path.exists(q), q
+    return f'](https://github.com/shreeve/rig/blob/v{v}/{q}' + ('#' + a if a else '') + ')'
+print(re.sub(r'\]\(([^)\s]+)\)', link, t), end='')
+PY
+gh release create "v$V" --verify-tag --title "Rig $V" --notes-file "$NOTES"
+gh release view "v$V" --json body -q .body |
+  grep -o "https://github.com/shreeve/rig/blob/v$V/[^)#]*" | sort -u |
+  while read -r u; do git cat-file -e "v$V:${u#*blob/v$V/}" || echo "MISSING $u"; done
 ```
 
-Then read the body back (`gh release view vX.Y.Z --json body`) and
-check each link's file exists at the tag (`git cat-file -e vX.Y.Z:PATH`).
-The script that did this for 0.7.3 is
-[records/2026-12/projection/release-tag.sh](../../history/records/2026-12/projection/release-tag.sh);
-change its version and commits before use.
+Run it from the release worktree at the tag. The last line prints
+nothing when every link's file exists at the tag. The script that
+published 0.7.3,
+[records/2026-12/projection/release-tag.sh](../../history/records/2026-12/projection/release-tag.sh),
+is history: it has 0.7.3's commits built in and lacks step 3's version
+checks; use the steps on this page instead.
 
 ## 5. Trig onto the release
 
@@ -78,9 +99,10 @@ change its version and commits before use.
   rejects a form the last release accepted, send Trig one line naming
   what breaks and the migration script, and wait for its answer.
 - **The pin.** After the tag, a Trig PR changes only `tools/rig-pin`
-  to the release commit, with Trig's full gates and a confirming
-  timing of the old pin against the new one (two builds a side). Trig's
-  lead merges it on pass. Trig's builds print the Rig commit they use.
+  to the release commit (the commit the tag names), with Trig's full
+  gate ([gates.md](gates.md)) and a confirming timing of the old pin
+  against the new one (two builds a side). Trig merges it on pass.
+  Trig's builds print the Rig commit they use.
 - pup's default Rig moves to the release (`/zfs/trig-pup/rig-<sha>`).
 
 ## 6. Cleanup

@@ -315,7 +315,7 @@ About 3-4 builder-days plus an independent review per PR, in the order A, B, C. 
 
 ## 7. Evidence (probes)
 
-Files: /private/tmp/claude-501/s/323570147689/scratchpad/p075 and p075r (scratch, summarized here); the reviews'
+Files: <scratchpad, not kept>/p075 and p075r (scratch, summarized here); the reviews'
 probes are in soundness-probes/ and usability-probes/ beside this file.
 
 | probe | what | main | projection | design |

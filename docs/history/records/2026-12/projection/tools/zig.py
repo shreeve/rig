@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """zig.py CORPUS.jsonl RESULTS OUT BIN: spec item 4. For each equiv pair (a bare row and its `?` twin) that BIN accepts both of,
 compare their Zig -> OUT.KKK, a JSON line each: [id, twin, {"debug": same?, "rel": same?, "rel_emit": same?}, {arm: first
-differing lines}]. Shards by METE_INDEX of METE_COUNT; run it through mete. RESULTS: chk.py's output for BIN (a build with
+differing lines}]. Shards by METE_INDEX of METE_COUNT (names kept from mete); run it through Ripsaw:
+ripsaw run -l rig:proj -n N -t 60m -- sh -c 'METE_INDEX=$RIPSAW_INDEX METE_COUNT=$RIPSAW_COUNT python3 zig.py ...'.
+RESULTS: chk.py's output for BIN (a build with
 the rule on).
 
 - debug: `rig emit` stdout (the root module, place marks taken out), comments stripped, as before.

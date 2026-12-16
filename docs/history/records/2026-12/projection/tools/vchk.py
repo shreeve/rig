@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """vchk.py CORPUS.jsonl OUT BIN: `rig check` of each row with RIG_PROJECTION=1 RIG_PROJECTION_VERIFY=1 -> OUT.KKK,
-a JSON line per row that prints any `projection-verify:` line: [id, [lines]]. Shards by METE_INDEX of METE_COUNT."""
+a JSON line per row that prints any `projection-verify:` line: [id, [lines]]. Shards by METE_INDEX of METE_COUNT (names kept
+from mete); run it through Ripsaw:
+ripsaw run -l rig:proj -n N -t 30m -- sh -c 'METE_INDEX=$RIPSAW_INDEX METE_COUNT=$RIPSAW_COUNT python3 vchk.py ...'"""
 import sys, os, json, subprocess, tempfile, shutil
 corpus, out, b = sys.argv[1:4]
 k = int(os.environ.get('METE_INDEX', 1)); n = int(os.environ.get('METE_COUNT', 1))

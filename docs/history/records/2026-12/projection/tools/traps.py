@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""traps.py OUT.jsonl: hand-written programs where an implementation of the projection (r073/PROJECTION-spec.md) is most likely to go
+"""traps.py OUT.jsonl: hand-written programs where an implementation of the projection (../PROJECTION-spec.md) is most likely to go
 wrong, unsoundness first. Rows in proj.py's format. A trap written `Q` is the bare program with each `?` the rule makes redundant
 written as `?Q`; its `?` twin is the same text with `?Q` -> `?`, and its bare form with `?Q` -> ``.
 `out`: the expected output of an accepted program under the rule (filled by outs.py from the twin's run on v0.7.2 where the twin is

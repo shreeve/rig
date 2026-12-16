@@ -4,14 +4,21 @@ The rule 0.7.4 turns on: a place reached through an established read
 view is itself a read view, and means exactly its `?` twin. CORE §2 has
 the wording; [v0.7.4's notes](../../../../releases/v0.7.4.md) the
 release. This record is how it was decided, built, verified, and what it
-costs. The working notes (each builder's log, every probe, every gate's
-raw output) are in `~/Data/Code/Claude/rig/rig/v1/r073/` and `v1/r074/`.
+costs. The approved spec with its clarifications Q0-Q14
+([PROJECTION-spec.md](PROJECTION-spec.md)) and the safety review's
+questions they answer ([PROJECTION-questions.md](PROJECTION-questions.md)),
+the reviews, the CORE panel, the decision and owner-input pages, the
+builder's notes and the drop-views report are copied here (`reviews/`,
+`core-panel/`, `NOTES.md`, `DECISION.md`, `OWNER-INPUT-1215*.md`,
+`HANDOFF-onepass.md`, `DROPVIEWS.md`). The raw working notes (probes,
+gate output) stayed in the lead's notes folder, `~/Data/Code/Claude/rig/rig/v1/r073/`
+and `v1/r074/`, outside the repository.
 
 ## Decisions
 
 - **12-14, owner:** 0.7.3 ships the generated ownership tests and
   fixes; the projection experiment moves to 0.7.4. Its spec was written
-  first (`v1/r073/PROJECTION-spec.md`), and the safety review's corpus
+  first ([PROJECTION-spec.md](PROJECTION-spec.md)), and the safety review's corpus
   and traps from the spec, before any code.
 - **12-15, the experiment's results** (prototype at 8d24183be, behind
   `RIG_PROJECTION=1`): 14,831 corpus programs main rejected became
@@ -33,7 +40,8 @@ raw output) are in `~/Data/Code/Claude/rig/rig/v1/r073/` and `v1/r074/`.
   owner and a read view stays a type error in 0.7.4 (now 0.7.5 item 2);
   (4) accept both `first(?rs).name` and `?first(rs).name`, teach the
   first, and have errors offer it only where the two are equal.
-- **12-15, cost:** Trig 0.53% over main against a 0.15% bar. Owner:
+- **12-15, cost:** Trig 0.53% over main against a 0.15% bar (0.515%
+  at the final compiler, [Cost](#cost)). Owner:
   "Ship 0.7.4 with it, fix in 0.7.5" ([slow-rows row 9](../../../../internals/slow-rows.md)).
 - **12-15, owner, after:** one `main`, no worktrees, everything in the
   repository's docs, before work moves to another AI after the tag.
@@ -76,7 +84,7 @@ At 70b3ff74a, on burst, all green:
 ## Reviews
 
 All independent, with probes run under the sanitizer and `--release`;
-the reports are in `v1/r074/review/`.
+the reports are in [reviews/](reviews/).
 
 | Review | Head | Verdict | Findings and outcome |
 |---|---|---|---|
@@ -84,9 +92,7 @@ the reports are in `v1/r074/review/`.
 | The one-pass build | d392220d9 | no unsoundness; 189 probes | H1-H3: three new rejections of code 0.7.3 accepts (`$plain(T)` branches, a header through a made value, a `Cell[List[T]]` `get`): fixed in 4ec6d3098, 6e9c2216d, 1712f293a; M1: a bare join a callee keeps took no `?` (fixed, 70b3ff74a) |
 | #1510, `.len` of a read view of a String | 384a4c73a | CLEAR | an emit bug the experiment found on main; merged as dfb9f1643 |
 | #1511, generic optional views | 2545eb23b, bfa36c722 | NOT CLEAR, then CLEAR | HIGH: a pointer-held name returned into a generic `(?T)?` stopped building (fixed 124229d0b); MEDIUM: strict optionals (fixed); merged as 236252c0a |
-
-<!-- TODO(post-tag): the review of rule074 (the rule on by default) and of
-tools/drop-redundant-views, with their verdicts and heads. -->
+| The final review: rule074 (the rule on by default) and `tools/drop-redundant-views` | 61000565b; 7a85dec2b, 950dfa83f | CLEAR | [M1](reviews/REVIEW-final.md#m1-the-oracle-accepts-a-generic-body-that-returns-a-match-binding-viewing-a-local-this-predates-1f0fe9331): the oracle accepts a generic body returning a `match` binding that views a local (0.7.5 item 7); M2: once the tool has run on std, `RIG_PROJECTION=0` stops working (fixed: the tool puts back any file whose edit fails the `RIG_PROJECTION=0` check); L1-L3 |
 
 ## Cost
 
@@ -106,7 +112,14 @@ About 18 ms of Trig's 3,762 ms check; peak RSS 0.22% more. Where the
 rest goes and how to cut it (a per-type answer to "may this hold a
 view", keyed by the full specialized type) is 0.7.5's item 10.
 
-<!-- TODO(post-tag): the cost at the tagged commit, if it was measured again. -->
+**The final figure,** measured again at 3ef47bb5a (rule074's last
+compiler change; v0.7.4's compiler is the same) against main 42dce1f74,
+the base it merged onto, the same way: **Trig's checker 0.515 ± 0.005%
+more, the workload 0.128 ± 0.004% more**; task-clock 1,888 ms against
+1,881 ms, within noise; peak RSS 0.08% more. With `RIG_PROJECTION=0`:
+0.044 ± 0.006% and none. This is the figure the CHANGELOG, the slow-rows
+ledger and HANDOFF give ([cost/final/](cost/final/an.txt): runs and
+analysis).
 
 `cost/stat.sh N` ran the rounds (`cost/stat-runs.txt`: label, binary,
 rule on or off, input); `python3 cost/an.py cost/stat.out` prints the

@@ -7,8 +7,10 @@ The probes they name (`scout-probes/`, `missing-marks/`,
 `soundness-probes/`, `usability-probes/`) are in
 `~/Data/Code/Claude/rig/rig/v1/r075/`.
 
-<!-- TODO(post-tag): refresh these copies from v1/r075/ if they changed
-after 2026-12-15 21:05. -->
+The copies were checked against `v1/r075/` on 2026-12-16 and match it,
+except for paths and the notes added to PLAN.md (item 1's reconciled
+count, item 10's final cost, item 6's link to the copied projection
+spec).
 
 | File | What |
 |---|---|
@@ -18,3 +20,4 @@ after 2026-12-15 21:05. -->
 | [MISSING-MARKS.md](MISSING-MARKS.md) | Item 1: the 388 programs main accepts without the `?` they need, by cause, and their migration |
 | [SCOUT.md](SCOUT.md) | Item 9: the 31 rows of earlier handoffs, 23 done, 7 open, 1 obsolete; item 8's finding (sound, by design) |
 | [QINT-EXAMPLES.md](QINT-EXAMPLES.md) | A call's `?Int` result is a copy; a kept `?Int` view holds its loan |
+| [SWEEP-loop-views.md](SWEEP-loop-views.md) | Item 6: `for x in xs` then `return ?x` over a read view is sound for every `T` (10 element kinds, 5 sources, real frames, sanitizer); the owner approved binding concrete copied elements in place too, so `Int` matches the generic form |

@@ -14,8 +14,8 @@ The layout below is the one the tools assume: every repository under
 | **Rip and Swarm** | Rip's main | `git clone git@github.com:shreeve/rip ~/Data/Code/rip`, then in it `bun install && bun run global`, which links `rip` and `swarm` into `~/.bun/bin` | `swarm test/rig.rip`, the test runner |
 | **bash, GNU `timeout`** (or `gtimeout`), **perl** | any recent | the system, or Homebrew's coreutils on macOS | the scripts of `test/cli` |
 | **Python 3** | 3.15 is what runs here | the system or Homebrew | `test/views/views.py`, `tools/*.py`, the projection and cost tools in the records |
-| **A scheduler** | Ripsaw (all three machines) | Ripsaw: Go 1.24+, `go build -o ~/.local/bin/ripsaw ./cmd/ripsaw` in `~/Data/Code/ripsaw` | every CPU-heavy job ([machines.md](machines.md)) |
-| **`wt`** | the owner's script | a bash script in `~/bin/wt`, kept in no repository: copy it over | `wt new NAME [BASE]`, `wt done NAME` |
+| **A scheduler** | Ripsaw (all three machines) | Go 1.24+; clone it (step 2), then `go build -o ~/.local/bin/ripsaw ./cmd/ripsaw` in `~/Data/Code/ripsaw` | every CPU-heavy job ([machines.md](machines.md)) |
+| **`wt`** | the owner's script | a bash script in `~/bin/wt`, kept in no repository: copy it over. It puts worktrees under `$WT_ROOT/{project}/{branch}` and defaults `WT_ROOT` to the owner's `/Users/shreeve/Data/Code/worktrees`: another user sets `WT_ROOT=~/Data/Code/worktrees` | `wt new NAME [BASE]`, `wt done NAME` |
 | **gh** | any | GitHub's CLI, logged in | PRs, merges, releases |
 
 Without `wt`, `git worktree add ~/Data/Code/worktrees/rig/NAME -b NAME
@@ -30,6 +30,8 @@ git clone git@github.com:shreeve/nexus.git    # required: the build finds ../nex
 (cd nexus && git checkout v2.4.0 && zig build -Doptimize=safe)
 git clone git@github.com:shreeve/trig.git     # optional: the suite's oracle.trig job and tools/emit-diff read it
 git clone git@github.com:shreeve/loc.git      # optional: loco's light gate
+git clone git@github.com:shreeve/ripsaw.git   # the scheduler: build it as section 1 says
+git clone git@github.com:shreeve/runbooks.git # optional: burst's runbook, host-gcp-burst/
 ```
 
 How the build finds Nexus: `zig build -Dnexus=PATH`, else `$NEXUS`,
@@ -45,7 +47,7 @@ the compiler's:
 
 | Variable | What |
 |---|---|
-| `RIG_UNIT_LAUNCHER` | the command each suite unit runs under; on a Ripsaw machine `ripsaw run -l rig:unit -t 5m --`. Unset, the runner uses Ripsaw when its pool runs and stops with an error otherwise |
+| `RIG_UNIT_LAUNCHER` | leave it unset: the runner then sends each build and case through Ripsaw (`ripsaw` on `PATH`; a cold pool starts on demand) and stops with an error when Ripsaw is missing. Another command replaces Ripsaw (its builds then get `-j1`, and queue time counts against each case's limit); an empty value runs everything directly, for local development only |
 | `RIG_OUT_DIR` | where `rig` writes the emitted package and its Zig; give each parallel job its own |
 | `RIG_BUILD_STORE` | a build store shared by every program and checkout (the suite sets its own) |
 | `RIG_STD` | read `std/` from this folder instead of the copy built into `bin/rig` |
@@ -60,18 +62,24 @@ among them); the compiler no longer reads it.
 
 ## 4. Verify
 
+In a fresh worktree, never in the main checkout:
+
 ```sh
-cd ~/Data/Code/rig
+git -C ~/Data/Code/rig fetch -q --tags --force origin
+git -C ~/Data/Code/rig worktree add --detach ~/Data/Code/worktrees/rig/verify origin/main
+cd ~/Data/Code/worktrees/rig/verify
 mise install                                             # Zig 0.17.0
 ripsaw run -l rig:build -t 30m -- zig build -j1          # bin/rig
 bin/rig --version                                        # rig 0.7.x
 RIG_OUT_DIR=$(mktemp -d) bin/rig run examples/hello.rig  # hello, rig
-RIG_UNIT_LAUNCHER="ripsaw run -l rig:unit -t 5m --" swarm test/rig.rip -q -w 4
+swarm test/rig.rip -q -w 4                               # RIG_UNIT_LAUNCHER unset
 ```
 
 The last line is the core suite; it is green when it ends with no job
 died (`.swarm/died` empty). The first run builds every pack and takes
-longer than the two to three minutes of a warm run.
+longer than the two to three minutes of a warm run. Afterwards
+`git -C ~/Data/Code/rig worktree remove --force ~/Data/Code/worktrees/rig/verify`
+removes the worktree.
 
 ## 5. The other machines (optional)
 
@@ -101,5 +109,7 @@ These live in no repository and are the owner's to move:
   probes, raw gate output. What was decided from it is in this
   repository; it is history.
 - **Claude's memory** for this project
-  (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`); the rules
-  that govern the work are restated in [rules.md](rules.md).
+  (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`). It is
+  history: some of its rules are stale (mete, `--auto` merges), and
+  where it differs from this repository's docs, the docs win. The
+  rules that govern the work are in [rules.md](rules.md).

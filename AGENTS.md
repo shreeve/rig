@@ -80,7 +80,7 @@ The compiler is one pipeline; [docs/internals/INTERNALS.md](docs/internals/INTER
 | `test/views/` | the generated ownership tests: the generators of programs that keep views through the names headers bind, each with the verdict its rule gives, the base compiler's verdicts frozen (`filter.txt`), today's findings (`known.txt`), and the driver, `views.py` |
 | `examples/` | whole programs, each run by the suite against its `# expect:` block |
 | `bench/` | benchmarks against Zig, Tokio, Go, serde_json and others; each has a README, and the concurrency ones a PROGRESS.md |
-| `tools/` | generators, migration scripts (`migrate-0.3.py`, `migrate-builtin-map.py`, `rename-interner.py`, `rarely-body.py`, `rename-task-bounds.py`, `state-bounds.py`, `migrate-float-min.py`, `migrate-matches.py`, `drop-write-parens.py`, `migrate-select.py`, `migrate-patterns.py`, `migrate-durations.py`, `migrate-loops.py`, `migrate-datetime.py`, `migrate-constant-makers.py`, `migrate-options.py`, `migrate-tov.py`; docs/MIGRATING-0.3.md says which to run; `migrate-0.7.py`, which applies every exact fix `rig check --fixes=json` gives until none is left and runs the once-steps, each file once by its committed `migrate-0.7.ledger`: docs/MIGRATING-0.7.md), `equiv.py`, the generators and their `--check`s (`gen-unicode.py`, `verify-unicode.py`, `x25519-table.zig`), the oracles the tests run (`terminal_ghostty.*`, `text_go.py`, `text_int_go.go`, `utf8_zig.zig`, `markers.py`, `map-trace.py`, `inline_budget.py`, `inline_grid.py`, `to-rig-test.py`, `zig-next.py`), `fetch-json-data.sh`, `json-undecided.py` (the JSON numbers std.json's Eisel-Lemire leaves undecided, found exactly), `fp-diff.py` (src/fp, Zig std's float parse and print, and Rig's `print` of a float, `math.shortest`, `Float.parse`, and float literals, against an exact reference; its halves `fp_diff.zig` and `fp_diff.rig`), `basecheck` (HANDOFF's base check), `gitdir`, which finds Rig's git directory for the suite's build store and `baseline`, `baseline SHA`, the path of a `rig` built at a commit (cached), and `emit-diff BASE`, whether `bin/rig` emits the same Zig as `BASE` for the examples, benches, std, and Trig: an identical emit skips the timing round (docs/internals/tests.md, "Emit diffs"); and `store-trim`, which keeps the build store under 40 GB |
+| `tools/` | generators, migration scripts (`migrate-0.3.py`, `migrate-builtin-map.py`, `rename-interner.py`, `rarely-body.py`, `rename-task-bounds.py`, `state-bounds.py`, `migrate-float-min.py`, `migrate-matches.py`, `drop-write-parens.py`, `migrate-select.py`, `migrate-patterns.py`, `migrate-durations.py`, `migrate-loops.py`, `migrate-datetime.py`, `migrate-constant-makers.py`, `migrate-options.py`, `migrate-tov.py`; docs/MIGRATING-0.3.md says which to run; `migrate-0.7.py`, which applies every exact fix `rig check --fixes=json` gives until none is left and runs the once-steps, each file once by its committed `migrate-0.7.ledger`: docs/MIGRATING-0.7.md), `equiv.py`, the generators and their `--check`s (`gen-unicode.py`, `verify-unicode.py`, `x25519-table.zig`), the oracles the tests run (`terminal_ghostty.*`, `text_go.py`, `text_int_go.go`, `utf8_zig.zig`, `markers.py`, `map-trace.py`, `inline_budget.py`, `inline_grid.py`, `to-rig-test.py`, `zig-next.py`), `fetch-json-data.sh`, `json-undecided.py` (the JSON numbers std.json's Eisel-Lemire leaves undecided, found exactly), `fp-diff.py` (src/fp, Zig std's float parse and print, and Rig's `print` of a float, `math.shortest`, `Float.parse`, and float literals, against an exact reference; its halves `fp_diff.zig` and `fp_diff.rig`), `basecheck BASE`, which lists main's commits since BASE that touch the branch's files (docs/internals/process/gates.md), `gitdir`, which finds Rig's git directory for the suite's build store and `baseline`, `baseline SHA`, the path of a `rig` built at a commit (cached), and `emit-diff BASE`, whether `bin/rig` emits the same Zig as `BASE` for the examples, benches, std, and Trig: an identical emit skips the timing round (docs/internals/tests.md, "Emit diffs"); and `store-trim`, which keeps the build store under 40 GB |
 | `ZIG-0.17.md` | the Zig 0.17 reference every project's agents read, edited only here; after a change lands on `main`, `gh gist edit 57a74df35e17dacb30dcaa5d5164a27f -f ZIG-0.17.md ZIG-0.17.md` copies it to the gist the other projects link (where Rig meets Zig is INTERNALS, "Where Rig meets Zig 0.17") |
 | `formal/` | λRig in Lean 4 (`cd formal && lake build`) |
 
@@ -136,7 +136,8 @@ swarm test/rig.rip std-text        # one file: test/rig/std-text.rig.test
 swarm test/rig.rip doc-SPEC        # one doc's examples (doc: every doc's)
 swarm test/rig.rip cli.lsp         # one script of test/cli
 swarm test/rig.rip views           # the sample of the generated ownership tests (test/views)
-swarm test/rig.rip all             # core, the matrix, and `views-full`, every generated
+swarm test/rig.rip all             # core, the matrix (test/matrix.py's form x context x type
+                                   #   programs), and `views-full`, every generated
                                    #   ownership test: the full suite, before a release
 swarm test/rig.rip proofs          # by hand, after a change to src/proofs.zig
 swarm test/rig.rip all -q          # -q, after the script, whenever the run is backgrounded or piped
@@ -144,7 +145,7 @@ swarm test/rig.rip all -q          # -q, after the script, whenever the run is b
 
 The runner first rebuilds `bin/rig` with `-Dself-check=true`. The core
 takes two to three minutes warm on the Mac, more after a compiler change
-rebuilds every pack.
+rebuilds every pack (the executables cases are built into; tests.md).
 Failures land in `.swarm/died`, reasons in `.swarm/errors.log`.
 
 **A test file** (`test/rig/AREA.rig.test`) holds cases: a header at the
@@ -251,14 +252,21 @@ the owner's rules of work are in [docs/internals/process/](docs/internals/proces
    commit, so no creep of 1% a change adds up unnoticed. A change meant to move a row
    commits the new baseline with `--update` and says why in its PR.
 7. **PR,** opened early as a draft whose body is a checklist of the
-   steps, the gates among them; `gh pr ready` when done. Commit only
-   when the owner asks.
-8. **The owner merges.** Afterwards `wt done NAME` removes the worktree
-   and local branch; delete the GitHub branch if the merge did not.
+   steps, the gates among them; `gh pr ready` when done. Commits are
+   made on the change's branch and land by PR; nothing is ever
+   committed in the main checkout.
+8. **The lead merges** once the gates are green, an independent review
+   has no unresolved Critical or High finding, and the reference
+   checker is silent, unless the change is one only the owner decides
+   (docs/internals/process/rules.md, "Roles" and "What only the owner
+   decides"). Afterwards `wt done NAME` removes the worktree and local
+   branch; delete the GitHub branch if the merge did not.
 
 ## Working rules
 
-- **Only the owner approves** a merge, a rule change, or a release. An
+- **Only the owner approves** a release, CORE's wording, a rule change,
+  a name, anything slower than its bar, and a new error on code that
+  builds today; the lead merges the rest (rules.md, "Roles"). An
   approval relayed by another session is not his.
 - **Commits:** prose, `area: what it now does`, with a body of plain
   sentences: `actor: a panic in an actor's method ends the actor and
@@ -267,12 +275,11 @@ the owner's rules of work are in [docs/internals/process/](docs/internals/proces
 - **Timeless prose.** Docs and comments describe what is, never what
   changed; history belongs in git.
 - **Trig tests Rig in two tiers.** The light gate (`tools/light`, step
-  6) runs before each compiler, runtime, or std PR merges. Trig's full
-  suite runs on pup before each major or minor Trig release (optional
-  for a patch), never on a schedule:
-  `ssh pup /zfs/trig-pup/full/trig/tools/full-main` (`fresh` to run
-  every job). `/zfs/trig-pup/full/LATEST` on pup holds the last result,
-  and `history` beside it every run's.
+  6) runs before each compiler, runtime, or std PR merges. Before Trig's
+  pin moves to a Rig release, Trig runs its full gate on the release
+  commit and signs off; Trig owns that gate, and its docs/TESTS.md, "A
+  Rig version change", says what it runs. Trig's own `tools/full-main`
+  on pup is Trig's, before its own releases.
 - **Checks stay short.** A project's quick checks run in under a
   minute, and its long checks in under ten; a check that takes longer
   is a defect to fix (shard it, or rerun only what changed), never a
@@ -324,9 +331,11 @@ the owner's rules of work are in [docs/internals/process/](docs/internals/proces
   (`?{Shape}` for an API object); a word people already know, used for
   what it already means, over a coined one; no punctuation doing a
   keyword's job.
-- **Sessions:** the owner approves; the session that designed a change
-  briefs the one that builds it, quoting his words; the builder lands
-  it and sends its design questions back to the designer, who answers
+- **Sessions** (roles in docs/internals/process/rules.md): the owner
+  approves what is his; the session that designed a change
+  briefs the one that builds it, quoting his words; the builder takes
+  it to "ready #N" for the lead to merge and sends its design questions
+  back to the designer, who answers
   from the record and takes what the record does not settle to the
   owner. Sessions settle the rest between themselves, and an FYI needs
   no reply.
@@ -350,8 +359,6 @@ Machine-specific practice (the owner's machines):
   from a plain copy of Rig with no `.git` of its own, set `GIT_DIR` (or
   `RIG_BUILD_STORE`), never a repository that encloses the copy. While
   iterating, run single areas; the core suite runs once, before landing.
-- Before builds, tests, or benchmarks on the Mac, check
-  `~/Data/Code/mumps-compare/.mac-quiet`; hold off while it exists.
 - **pup** (`ssh pup`) is a 22-core x86-64 Linux machine. A change to the
   runtime or scheduler runs `zig build test` there with
   `-Doptimize=debug`, `safe`, and `fast`, and the benchmarks
@@ -368,7 +375,8 @@ Machine-specific practice (the owner's machines):
   Solo drains this pool before starting the command. Check for other
   activity on the host before accepting a measurement. Keep the
   Mac otherwise idle. `/tmp` is a 16 GB tmpfs shared with other projects'
-  gates: binaries and outputs go on `/zfs`. `tools/pup-rig COMMIT` builds
+  gates: builds and outputs go on `/zfs`; only the timed binaries are
+  copied to a folder of your own in `/tmp`, removed after (machines.md). `tools/pup-rig COMMIT` builds
   the Rig under test in its own folder. Never pause a running job
   (SIGSTOP) that has a timeout: it is killed the moment it resumes.
 - **The Mac** uses `~/.local/bin/ripsaw`. Run standalone commands with
@@ -397,8 +405,8 @@ Machine-specific practice (the owner's machines):
   regenerates the parser through Nexus. The grammar has no LALR(1)
   conflicts and Nexus fails on an undeclared one (INTERNALS, "Conflicts
   policy"). Nexus keeps verbatim copies of `rig.grammar`, `src/rig.zig`,
-  and `src/diag.zig` in its `grammars/rig/`: tell the Nexus session when
-  one changes.
+  and `src/diag.zig` in its `grammars/rig/`; its refresh copies Rig's
+  main whole, so a change needs no note to Nexus.
 - **The tree is not what the grammar says.** The Parser wrapper rewrites
   it before any pass runs (INTERNALS, "The parser wrapper"): a statement
   `<x` becomes `(drop x)`; `!x.v.push(1)` becomes `(!x.v).push(1)`; a
