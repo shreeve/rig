@@ -213,15 +213,13 @@ sub main()
 ```
 
 ```error
-`fun largest[T]` orders `T`s: write `[T: Ord]`
+`fun largest[T]` copies a `T` and orders `T`s: write `[T: Copy + Ord]`
 ```
 
-A note under it points at the body line that needs it, `x > best`.
-`rig check --fixes=json` carries the fix, and a script may write it.
-The copy is found by the ownership check, which runs after the types,
-so with `[T: Ord]` written the next error is "`fun largest[T: Ord]`
-copies a `T`: write `[T: Copy + Ord]`". A body that does several
-things with one `T` gets one error that names them all.
+A note under it points at the body line that needs it.
+`rig check --fixes=json` carries the fix, and a script may write it. A
+body that does several things with one `T` gets one error that names
+them all, so one run gives the whole bound.
 
 `T: Ord + Copy` reads "any `T` that can be ordered and copied". `Ord`
 and `Copy` are two of the built-in APIs, the named sets of

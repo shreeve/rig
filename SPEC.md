@@ -4336,8 +4336,8 @@ the bound written is `Num`, which a float provides, and else `Ord`. A
 method called on a `T` names an API, which the writer chooses
 (`bounds.method`, a suggestion). The check goes on as though the bounds
 were written, so a module that imports the generic is checked against
-them too; a copy of a `T` is the ownership check's, which runs after,
-so its bound comes in a second round. What no API names (a literal's
+them too. A copy of a `T` is named in the same error, so one run gives
+the whole bound. What no API names (a literal's
 fit, a table's default, freezing) is checked at each instance.
 
 ```rig
@@ -4381,7 +4381,7 @@ sub main()
 ```
 
 ```error
-`fun total[T]` adds `T`s: write `[T: Num]`
+`fun total[T]` copies a `T` and adds `T`s: write `[T: Copy + Num]`
 ```
 
 ```rig
