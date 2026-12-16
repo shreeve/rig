@@ -12,7 +12,7 @@ code in [AGENTS.md](../../../AGENTS.md), and where things stand in
 | [gates.md](gates.md) | Every check a change or a release passes: command, where it runs, how long, and its pass bar |
 | [machines.md](machines.md) | The three machines (pop, the Mac; pup; burst), all on Ripsaw, starting and stopping burst, and timing on pup with its noise method |
 | [release.md](release.md) | A release, step by step: notes, gates, merge, tag, GitHub release, Trig's pin, cleanup |
-| [rules.md](rules.md) | The rules of work: roles, what only the owner decides, who merges, the speed bars, reviews, worktrees, commits, vocabulary, messages |
+| [rules.md](rules.md) | The rules of work: roles, what only the owner decides, who merges, the speed bars, reviews, worktrees, commits, vocabulary, messages, and the owner's principles |
 | [../slow-rows.md](../slow-rows.md) | The ledger of benchmark rows kept slower for a larger win, each to be fixed |
 
 Records of past decisions and measurements are under
@@ -44,9 +44,10 @@ outside it, and each is described where it is used:
   history, not instructions.
 - **Claude's memory** for this project
   (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`): history,
-  like the notes. Some of it is stale (mete, `--auto` merges); where it
-  differs from these pages, these pages win. The rules that govern the
-  work are in [rules.md](rules.md).
+  like the notes. Its lasting rules were moved into these pages on
+  2026-12-16; some of the rest is stale (mete, `--auto` merges), and
+  where it differs from these pages, these pages win. The rules that
+  govern the work are in [rules.md](rules.md).
 
 ## Terms
 

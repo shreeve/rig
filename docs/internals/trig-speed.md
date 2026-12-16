@@ -51,6 +51,30 @@ order, are in [HANDOFF.md](../../HANDOFF.md) ("Next, in order").
    cost ([mem-census.md](../history/records/2026-10/memory/mem-census.md),
    [mem-walk.md](../history/records/2026-10/memory/mem-walk.md)).
 
+## The competitors
+
+- **tsrs** ([oxc-project/tsrs](https://github.com/oxc-project/tsrs)), a
+  Rust port of tsgo, is the bar on one thread: it runs the same
+  algorithm as Trig, so its lead is in what each operation costs. Its
+  `docs/RUST.md`, "Techniques", and its `notes/` are a measured ledger of
+  speed techniques (PGO and BOLT, mimalloc, per-thread arenas never
+  freed, 32-bit handles, lazy members) with a "measured and rejected"
+  list: read them before a Trig speed experiment. Run it on one thread as
+  `RAYON_NUM_THREADS=1 tsrs -p P --noEmit --singleThreaded`; its call
+  totals are off by about 40% without `--singleThreaded`.
+- **Bun's `bun check`** (since Bun 1.4.3, a port of typescript-go) is the
+  bar for completeness: by Bun's figures it passes all 51,210 checks of
+  TypeScript 7.0.2's suite (errors, types, symbols, declarations, module
+  resolution) and runs 3 to 6.4 times as fast as tsc 7. Score Trig's
+  completeness in those five categories and its speed against `bun
+  check` on real projects. Check any claim about a competitor before
+  stating it.
+- **Extra calls or cost per call?** Count both sides: counters patched
+  into Trig's emitted Zig (a global array bumped at each checker
+  method's entry, printed at exit) and into a copy of tsrs's source,
+  both run with the same flags. The scripts are in the session notes'
+  `counts/` folder ([process/setup.md](process/setup.md), section 6).
+
 ## Where things are
 
 - **Trig:** `~/Data/Code/trig`, the owner's checkout, never edited;

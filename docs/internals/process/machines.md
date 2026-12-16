@@ -11,6 +11,42 @@ fairly and nothing runs unseen.
 | **burst** | GCP Spot VM, 96 CPUs, 192 GB, billed per minute | Ripsaw | correctness at scale: core and `all` suites, views-full, Trig's unit gate and release-check, the projection gates. Never timing |
 
 All three moved from mete to Ripsaw on 2026-12-15; mete is retired.
+Sharing CPUs and disk between projects is Ripsaw's job: bring it a
+constraint (Rig keeps wins as small as 0.15%, so a timing's noise must
+stay under that) rather than settling rules project to project.
+
+`ripsaw status` shows the pool; `ripsaw cancel ID` only for your own
+jobs. Many pieces of one job are `-n N` (the command reads
+`RIPSAW_INDEX`, 1-based, and `RIPSAW_COUNT`), never one task that
+loops. A timeout prints `ripsaw: timeout` and exits 124; other exit
+codes pass through.
+
+## Scheduling by load
+
+The owner (2026-11-10): "Instead of planning time windows, just run
+things sequentially, so you are never sitting there idle while there is
+work to do." No planned gaps: when a job ends, start the next ready
+one, and build the next arms while the current measurement runs. A
+machine at load 1 with work waiting is as wrong as one at load 40.
+
+## Before a long job
+
+Before anything that runs more than a few minutes (owner, 2026-11-15:
+"When we mess up a 50 minute task, that hurts"):
+
+1. **Timeouts go inside** the scheduler (`ripsaw run -t`), sized from a
+   measured time with margin, never wrapped around it, where they
+   count the queue's wait.
+2. **The remote shell is zsh** on pup and burst: write scripts as bash
+   files and pipe them (`ssh HOST bash -s ARGS < script`).
+3. **Dry-run the exact command:** echo it, `bash -n`, one tiny case.
+4. **Output survives a kill:** append as it goes; nothing lives only in
+   a temporary folder.
+5. **No collision** with a release, a timing, or another gate.
+6. **The wait is bounded.**
+
+Any new harness gets a one-round dry run, and a second reading of its
+script against this list.
 
 ## pop: Ripsaw
 
@@ -26,7 +62,8 @@ swarm test/rig.rip -w 4 -q
   case separately. A cold pool starts on demand. A missing Ripsaw
   executable stops the suite. Start Swarm outside the pool.
 
-- Check `uptime` before a suite; wait while the load is over 12.
+- Check `uptime` before a suite; wait while the load is over 12. When
+  the load is high, group `ps` by project before blaming Rig's jobs.
 
 ## pup and burst: Ripsaw
 
@@ -42,6 +79,22 @@ ripsaw run -l rig:timing --on 6 --solo --why 'instruction count' -t 15m -- perf 
   before and after each interval.
 - burst is billed per minute: shut it down when idle (the idle guard
   does), and never time on it.
+- **pup's own housekeeping:** its Ubuntu timers (apt-daily,
+  apt-daily-upgrade, man-db, motd-news, anacron, fwupd-refresh) are
+  disabled, since they fired inside timings (owner, 2026-11-16). It
+  gets no unattended security updates: offer the owner a manual
+  `sudo apt upgrade` now and then, outside any timing. ZFS trim and
+  scrub still run from `/etc/cron.d` at 00:24 on a month's first and
+  second Sunday; time nothing then.
+- **pup runs hot:** under load its package has reached 100 °C and
+  throttled (2026-11-23). Record throttle counts and the package
+  temperature before and after a long timing, and treat a difference
+  of 2% or less in one cell as unproven.
+- **A binary built on burst for pup** must target pup's CPU: one built
+  for burst's AMD CPU dies on pup with exit 132 (illegal instruction).
+  Run each binary once on pup before timing it, and have every timing
+  script refuse an arm that dies on a signal (arms that all crash
+  "match" with empty output).
 
 ## burst
 
@@ -75,7 +128,11 @@ burst is stopped almost all the time and costs money while up.
   workers, so you can test commits one by one; never use it for a
   release gate.
 - Copy files to burst with `COPYFILE_DISABLE=1` (macOS AppleDouble
-  files break tools there).
+  files break tools there). Fetch large data on burst itself; uploads
+  from the Mac are slow.
+- Stopping a local `ssh burst ... < tools/burst-core` does not stop the
+  suite on burst: find its processes there
+  (`ps -eo pid,ppid,args | grep "bash -s SHA"`) and stop those PIDs.
 
 ## Timing on pup
 
@@ -118,6 +175,33 @@ work that grows with load: take the fewest of several runs. Hot loops
 are timed on both machines (arm64 on the Mac, x86-64 on pup);
 [tests.md](../tests.md), "Timing", has the layout traps.
 
+Traps that each produced a false finding:
+
+- **A suite leaves a checking compiler.** `swarm test/rig.rip` rebuilds
+  `bin/rig` with `-Dself-check=true`, which runs 3-4% more instructions
+  in `bench/check/guard.py`. Rebuild plainly (`zig build`) before a
+  guard or a timing of `bin/rig`.
+- **perf starts the program itself,** pinned, with `--no-scale`, as in
+  step 2: with perf on another core and `taskset` after it, the program
+  started on an E-core and perf scaled its counts.
+- **A ceiling measured as an arm of one binary** (switched by an
+  environment variable) changes inlining and layout for every arm. Time
+  the real change as its own binary against a plain main build before
+  building on the estimate; a win only in counters (faults, stalls,
+  misses) is a hypothesis until cycles move.
+- **Peak RSS is bimodal on Linux,** by whether the allocator got huge
+  pages. Report how many runs fell in each mode and each mode's median,
+  and record the free 2 MiB blocks (`/proc/buddyinfo`) with the result.
+- **Memory per task** is quoted by footprint, page tables included,
+  never by `ru_maxrss` alone. To find what grew a peak, build with
+  `RIG_HEAP_PROFILE=1` ([INTERNALS](../INTERNALS.md)); a program that
+  ends with `os.exit` skips `finish` and prints no report.
+- **The Mac's first program after an idle spell** runs bench/tasks'
+  `spawn` row in about 9 ms against 14-21 ms otherwise: use medians
+  there, not fewest-of-N, and shuffle which arm runs first.
+- **Two builds of identical code** have differed by 5% on 25 ms
+  projects from layout alone; the A/A arm is what catches it.
+
 ## Process hygiene
 
 - Never `pkill`; kill only processes you started, by PID.
@@ -126,3 +210,18 @@ are timed on both machines (arm64 on the Mac, x86-64 on pup);
   every wait.
 - Builds and probes write to `RIG_OUT_DIR` in a scratch folder, so
   parallel jobs do not share a cache.
+- Never order jobs by `pgrep -f` or by waiting on another job's log:
+  a pattern matches any command line holding it (the waiter's own
+  shell, an ssh wrapper, another session's job). Use a `flock` on a
+  named lock, the scheduler, or a done-file the earlier job writes.
+  Over ssh, write a pattern with a character class (`[b]ench-tasks`)
+  so it cannot match its own command.
+- Run a sequence of gates as one script, not a chain of background
+  waits; never compute a waited-on path from a worktree that may be
+  removed.
+- Killing a wrapper's PID does not kill its child, which is re-parented
+  and runs on. A test that starts background load gives it its own end
+  (`perl -e '$e = time + 20; 1 while time < $e'`), and afterwards check
+  for leftovers by exact command string.
+- Before saying nothing is running, check your own background tasks
+  too; unbounded waits have run for hours unseen.

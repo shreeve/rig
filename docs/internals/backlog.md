@@ -410,3 +410,39 @@ built; their code is kept as archive tags (records/archive-tags.md).
   Mac, makes the row stable but about 2% above main's best placement
   (`archive/fanout-fix`, `archive/fanout-fix-16k`). Zig has no
   loop-alignment control; a real fix places hot loops on purpose.
+
+Decided by the owner and not yet started, moved here from the agents'
+notes on 2026-12-16:
+
+- **Drops at a panic's boundary** (owner, 2026-11-09, the panic-memory
+  panel's defaults). Today a panic stopped by `task.isolate` abandons
+  what the frames own (SPEC "Isolating a panic"), 165 KB a panic as
+  measured, and a handler's open files leak; the goal is cleanup like
+  BEAM's. Its own round: run real drops at the boundary, accepting 1-4%
+  in code a boundary reaches, with the hash rows' case reduced before it
+  lands; SPEC §18's text and one CORE paragraph change when it is built,
+  through the CORE process. A panic budget, `task.panics()`, and a
+  default restart limit wait on it.
+- **Inlining, a narrower rule.** Trig keeps the 366 functions the
+  inlining-measure change made inline (owner, 2026-11-28): they cost
+  about 130 s of a 900 s Mac release build and buy about 1% on
+  ts-pattern. A short design round on a narrower rule follows (one
+  idea: leave out the 113 that hold a value with a drop), measured on
+  pup and the Mac.
+- **Overflow checks removed by proof.** Rig keeps its overflow and
+  conversion checks in release builds (owner, 2026-11-24; Rust's
+  wrapping was measured at 0.4-1.0% on Trig and three proofs rely on
+  the trap). The proof pass may remove the checks it proves cannot fire;
+  a census put them at 0.35-0.55% of cycles.
+- **Bounds checks, no language change** (owner, 2026-11-28, "Route A"):
+  more proof rules in the compiler, each measured by what it removes on
+  Trig first; refined parameters and invariants on fields stay parked.
+- **Features kept and frozen** (owner, 2026-10-28): a census found weak
+  handles, API objects' holding forms, `*Frozen`, `once ?fun`, and boxes
+  little used, and a panel of three still cut nothing, since each is the
+  only safe way to do something (`~T` breaks a `*T` cycle, `^T` owns a
+  recursive type that changes in place, `*Frozen` shares across tasks).
+  `*{A}`, `~{A}`, `once ?fun`, and user `api`/`add` get no new forms
+  until a program needs one; do not propose cutting them again without
+  new evidence
+  ([feature-cut/](../history/records/2026-10/feature-cut/)).
