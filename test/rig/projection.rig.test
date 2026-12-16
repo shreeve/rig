@@ -1251,6 +1251,38 @@ fail "a generic body that adds and copies a `T` reached through a view names bot
     !l.push(1)
     print(total(?l))
 
+fail "beside a generic body's bound error, another function's ownership errors show", "`fun cp[T]` copies a `T`: write `[T: Copy]`", "use of `s` after move", errors: 2
+  # The bound error stands alone in `cp`'s body, but the ownership
+  # check still runs, so `helper`'s use after a move is reported now,
+  # not once `[T: Copy]` is written.
+  obj Box[T]
+    value: T
+
+  fun cp[T](b: ?Box[T]) -> T
+    b.value
+
+  fun helper(s: String) -> Int
+    t = <s
+    print(s)
+    1
+
+  sub main()
+    i = Box(value: 7)
+    print(cp(?i), helper(String("x")))
+
+fail "beside a generic body's bound error, the same body's ownership errors show", "`fun cp[T]` copies a `T`: write `[T: Copy]`", "use of `s` after move", errors: 2
+  obj Box[T]
+    value: T
+
+  fun cp[T](b: ?Box[T], s: String) -> T
+    t = <s
+    print(s)
+    b.value
+
+  sub main()
+    i = Box(value: 7)
+    print(cp(?i, String("x")))
+
 test "a field of a call's result that views a read view's element is a read view", '''
   ab
   ab 2

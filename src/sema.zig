@@ -5241,6 +5241,35 @@ pub const SemContext = struct {
         self.arena.deinit();
     }
 
+    /// With the projection on, whether this module's only errors are
+    /// stated bounds a body's copies asked for, each a resolved fix (and
+    /// lints): the check went on as though the bounds were written, so
+    /// the types are settled, and the ownership checker still runs, so
+    /// that each function's own errors show beside the bound
+    /// (`ModuleGraph.check`).
+    pub fn onlyCopyBoundErrors(self: *const SemContext) bool {
+        if (!projection) return false;
+        var any = false;
+        for (self.diagnostics.items, 0..) |d, i| {
+            if (d.severity != .@"error" or d.lint) continue;
+            const fix = d.fix orelse return false;
+            if (!fix.resolved or !self.copyBoundAt(i)) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    fn copyBoundAt(self: *const SemContext, index: usize) bool {
+        inline for (.{ &self.stated_errors, &self.owner_stated_errors }) |map| {
+            var it = map.valueIterator();
+            while (it.next()) |e| if (e.index == index) {
+                for (e.does) |does| if (std.mem.startsWith(u8, does, "copies a `")) return true;
+                return false;
+            };
+        }
+        return false;
+    }
+
     pub fn hasErrors(self: *const SemContext) bool {
         return diag.hasErrorsIn(self.diagnostics.items);
     }

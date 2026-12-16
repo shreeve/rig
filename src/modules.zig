@@ -130,8 +130,10 @@ pub const Module = struct {
     /// `fixed`. Its declarations and types are as sound as a checked
     /// module's, so its importers are checked too, and one
     /// `rig check --fixes=json` finds the fixes of the whole import
-    /// graph; but neither ownership nor proofs ran on it, so nothing
-    /// lowers or emits it (`ModuleGraph.hasErrors`).
+    /// graph; but proofs did not run on it, nor ownership, unless its
+    /// only errors are stated bounds a body's copies asked for
+    /// (`SemContext.onlyCopyBoundErrors`), so nothing lowers or emits it
+    /// (`ModuleGraph.hasErrors`).
     pub const State = enum { loading, checked, fixed, failed };
 };
 
@@ -1006,7 +1008,8 @@ pub const ModuleGraph = struct {
         // Ownership reads the types sema settled, so a module whose types
         // are wrong is not checked for ownership: its errors would follow
         // from the type errors, or be about code that means nothing yet.
-        if (diag.hasTypeErrorsIn(m.sema.diagnostics.items) or below_fixed) {
+        const copy_bounds = m.sema.onlyCopyBoundErrors();
+        if ((diag.hasTypeErrorsIn(m.sema.diagnostics.items) and !copy_bounds) or below_fixed) {
             m.state = if (onlyResolvedFixes(m.sema.diagnostics.items)) .fixed else .failed;
             return;
         }
@@ -1046,7 +1049,7 @@ pub const ModuleGraph = struct {
         own.deinit();
         own_live = false;
 
-        m.state = if (m.sema.hasErrors()) .failed else .checked;
+        m.state = if (!m.sema.hasErrors()) .checked else if (copy_bounds and onlyResolvedFixes(m.sema.diagnostics.items)) .fixed else .failed;
         // Which tests are known to pass rests on the ownership checker's
         // acceptance (docs/internals/INTERNALS.md, "Proven checks").
         const t1 = timing.start(self.timing);

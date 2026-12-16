@@ -298,10 +298,12 @@ pub fn lowerChecked(ctx: *SemContext, tree: Sexp) !void {
     ctx.moved.deinit(ctx.allocator);
     ctx.moved = try .initEmpty(ctx.allocator, ctx.symbols.items.len);
     try markMoved(ctx, tree);
-    // Below a `fixed` import no checker runs (`modules.Module.State`).
-    if (diag.hasTypeErrorsIn(ctx.diagnostics.items) or ctx.below_fixed) return;
+    // Below a `fixed` import no checker runs (`modules.Module.State`);
+    // a module whose only errors are stated copy bounds is checked as
+    // though they were written (`SemContext.onlyCopyBoundErrors`).
+    if ((diag.hasTypeErrorsIn(ctx.diagnostics.items) and !ctx.onlyCopyBoundErrors()) or ctx.below_fixed) return;
     var m = try lowerModule(ctx.allocator, ctx, tree, .{ .checked = true });
-    if (diag.hasTypeErrorsIn(ctx.diagnostics.items)) return m.deinit();
+    if (diag.hasTypeErrorsIn(ctx.diagnostics.items) and !ctx.onlyCopyBoundErrors()) return m.deinit();
     ctx.lowered = m;
 }
 

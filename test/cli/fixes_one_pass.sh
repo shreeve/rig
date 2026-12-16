@@ -268,3 +268,28 @@ json pat2.json '[(e["line"], e["col"], e["message"]) for e in d["errors"]]' >pat
 expect_eq "$(cat pat.before)" "$(cat pat.after)" "a renamed constant as a pattern, and its new name"
 expect_has "$(cat pat.after)" "(6, 5, " "the \`Static\` constant's own error"
 expect_eq "$(json pat2.json 'len(d["errors"])')" "1" "the one real error"
+
+# A generic body's stated copy bound is a resolved fix, and the module is
+# still checked for ownership, so another function's real error is among
+# `errors`, not found only once the bound is written.
+cat >bound.rig <<'RIG'
+obj Box[T]
+  value: T
+
+fun cp[T](b: ?Box[T]) -> T
+  b.value
+
+fun helper(s: String) -> Int
+  t = <s
+  print(s)
+  1
+
+sub main()
+  i = Box(value: 7)
+  print(cp(?i), helper(String("x")))
+RIG
+"$RIG" check --fixes=json bound.rig >bound.json 2>/dev/null
+expect_rc $? 1 "rig check --fixes=json of a bound and a use after a move"
+expect_eq "$(json bound.json '[(f["rule"], f["resolved"]) for f in d["fixes"]]')" "[('bounds.write', True)]" "the bound's fix"
+expect_eq "$(json bound.json '[(e["line"], e["message"]) for e in d["errors"]]')" "[(9, 'use of \`s\` after move')]" "helper's error"
+
