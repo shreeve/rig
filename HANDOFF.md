@@ -1,277 +1,119 @@
 # HANDOFF: where Rig stands
 
-This is the resume point for anyone, human or agent, picking up Rig
-work. Read it first, then [AGENTS.md](AGENTS.md) (the rules) and
-[docs/CORE.md](docs/CORE.md) (the ownership model every rule derives
-from). What changed is in [CHANGELOG.md](CHANGELOG.md), and what is
-planned is in [docs/ROADMAP.md](docs/ROADMAP.md). Why it was decided,
-and what was measured, is in the records,
-[docs/history/records/](docs/history/records/INDEX.md), whose ledger's
-newest entry summarizes the latest rounds.
+The resume point for anyone, human or agent, taking over Rig. Read this
+page, then [AGENTS.md](AGENTS.md) (the code's rules and the map of the
+compiler), then [how work is done](docs/internals/process/README.md)
+(gates, machines, releases, the owner's rules). [docs/CORE.md](docs/CORE.md)
+is the ownership model every rule derives from; read it before touching
+the checker or the language. Every change updates this page.
 
-## Start here
+## State
 
-A new session, human or agent, takes these steps in order:
+- **Release:** `v0.7.4` <!-- TODO(post-tag): commit, date, PR number -->,
+  the read-view projection: a place reached through an established read
+  view is itself a read view ([notes](docs/releases/v0.7.4.md),
+  [record](docs/history/records/2026-12/projection/README.md)). It is on
+  by default; `RIG_PROJECTION=0` turns it off. `v0.7.3` is 7a571aa52.
+  The plan to 1.0: 0.7.x the language, 0.8 the standard library, 0.9
+  freeze and tooling, then 1.0.
+- **Branches:** `main` only, and no worktrees
+  <!-- TODO(post-tag): confirm rule074, projection, docs074, dropviews and every worktree are gone -->.
+  Old work is kept as `archive/*` tags
+  ([archive-tags.md](docs/history/records/archive-tags.md)).
+- **Trig** (the TypeScript checker written in Rig, Rig's main workload)
+  is pinned to <!-- TODO(post-tag): Trig's pin to v0.7.4, its PR -->.
+  It beats tsrs in all 64 cells on pup and the Mac
+  ([record](docs/history/records/2026-11/64-of-64/README.md);
+  [trig-speed.md](docs/internals/trig-speed.md) says what is known).
+- **One slowdown accepted for 0.7.4:** Trig's `rig check` costs 0.53%
+  more instructions with the rule on, against a 0.15% bar; the owner
+  said "Ship 0.7.4 with it, fix in 0.7.5" ([slow-rows row 9](docs/internals/slow-rows.md)).
+- **Toolchain:** Zig 0.17.0 (`mise.toml`) and Nexus 2.4 beside the
+  checkout. Machines: the Mac (pop) on Ripsaw; pup and burst on mete
+  ([machines.md](docs/internals/process/machines.md))
+  <!-- TODO(post-tag): pup and burst after their move to Ripsaw -->.
+- **Nothing runs on a schedule:** no CI, no crons, no nightlies. Gates
+  run when a change asks for them ([gates.md](docs/internals/process/gates.md)).
 
-1. **Read** this file to the end, then [AGENTS.md](AGENTS.md) (the
-   rules, the map of the compiler, and how a change is made, its gates
-   included), then the newest "RESUME HERE" entry of the
-   [ledger](docs/history/records/ledger.md). [docs/CORE.md](docs/CORE.md)
-   is the ownership model every rule derives from; read it before any
-   change to the checker or the language.
-2. **The speed brief.** Read
-   [docs/internals/trig-speed.md](docs/internals/trig-speed.md): the
-   goal and bar against tsrs, what is already known, the paths on pup,
-   and what was measured and is not to be redone. The owner's standing
-   preferences are in
-   `~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/MEMORY.md`.
-   The work queue (`queue.md`, kept by Rig - Swiss) and the beat-tsrs
-   list (`beat-tsrs-list.md`) are session notes outside the repository,
-   in `~/Data/Code/Claude/rig/rig/`.
-3. **See what is open:** `gh pr list` (drafts are being measured or
-   wait on the owner), "In flight" below, and `git log --oneline -20
-   origin/main` for what landed last.
-4. **Work** in a worktree (`wt new NAME`, AGENTS.md "How a change is
-   made"), never in the main checkout. Run `tools/basecheck BASE`
-   before starting, before each gate run, and before asking to merge:
-   it lists main's commits since BASE that touch the branch's files.
-   Each compiler, emit, runtime, or std change passes the gates of AGENTS.md step 6, std.json's guard
-   among them, and a speed change meets Trig's bar (AGENTS.md, "A speed
-   feature pays for its lines").
-5. **Ask the owner** what the record does not settle: a short message,
-   with each decision numbered and a default for each. Only the owner
-   approves a merge, a rule change, a name, or a release; an approval
-   relayed by another session is not his.
-6. **Leave it current.** A change updates its docs, CHANGELOG, and this
-   file's status in the same PR; a session that ends adds a "RESUME
-   HERE" entry to the ledger.
+## Next, in order: 0.7.5, the language cleanup
 
-## Current state
+The owner approved the plan on 2026-12-15
+([PLAN.md](docs/history/records/2026-12/v075-plan/PLAN.md)). The goal:
+enter 0.8 with the language, ownership model, grammar, and diagnostics
+in excellent condition. Any soundness issue found on the way comes
+first.
 
-- **Release:** `v0.7.3` (2026-12-15) is the latest tag (Zig 0.17.0,
-  Nexus 2.4.0). It holds the checker to 0.7.2's rule for views with
-  generated tests in the suite (about 324,000 programs, a sample in the
-  core suite and all of them before each release), and rejects two
-  more kinds of program that read freed memory. Its summary is
-  [docs/releases/v0.7.3.md](docs/releases/v0.7.3.md); 0.7.2's, 0.7.1's and
-  0.7.0's, the "syntax and errors" release of the plan to 1.0 (0.6
-  names, 0.7 syntax, 0.8 std, 0.9 freeze, 1.0), are beside it. Every
-  form 0.6.0 accepted that 0.7 rejects is in
-  [CHANGELOG.md](CHANGELOG.md), and
-  [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md) migrates a 0.6
-  program with `tools/migrate-0.7.py`. 0.7.4, the last 0.7.x, follows
-  with an experiment: a place reached through a read view as a read
-  view itself.
-- **Trig against tsrs:** Trig beats tsrs in all 64 cells on pup, on one
-  full board (slot 777: 64 win, 0 level, 0 loss), and in every cell of
-  the Mac board of the same build (56 of 56 exact cells, 7 of 7 fast
-  cells) ([record](docs/history/records/2026-11/64-of-64/README.md)).
-  What is known about Trig's speed, and what is not to be redone, is in
-  [docs/internals/trig-speed.md](docs/internals/trig-speed.md).
-- **Releases:** every change, fixes included, ships in the current
-  line, `v0.7.x`; an earlier line gets no further releases. Work lands
-  on `main` untagged until the next tag; its release notes list each
-  form the release rejects that the last one accepted, with its
-  migration script.
-- **The compiler** was rebuilt in place, pass by pass, from the tag
-  `revamp-base` ([docs/internals/rebuild.md](docs/internals/rebuild.md)):
-  one type store, names keyed by leaf id, one constant evaluator, each
-  module checked once and lowered to LIR, which the ownership checker,
-  the proofs, frame accounts, inlining, and emit read. `rig check` of
-  Trig is 2.07x faster than at `revamp-base` on the Mac and 1.93x on
-  pup, in 40% and 36% less memory; building Rig takes 18% longer on the
-  Mac and 6% on pup
-  ([record](docs/history/records/2026-11/v0.4.0-rc1-vs-revamp-base/README.md)).
-  Emit with facts and ownership stand at their line budgets
-  (architecture.md, "Line budgets").
-- **Build modes:** debug (the default, leak-checked) and `--release`
-  (Zig's safe mode). No mode drops a check; a program opts out only in
-  its source, with `+%`, `-%`, `*%`, or a `raw` block. Release builds
-  can be laid out by a workload with BOLT (`--bolt`, Linux) and
-  optimized by a profile (`--pgo`, Linux and the Mac); `--strip` leaves
-  out debug information, most of a large release build's time.
-- **Branches:** `main` is the one long-lived branch. Work lands through
-  short-lived branches and pull requests: plain git, with no CI,
-  gates, or required checks.
-- **Toolchain:** Zig 0.17.0, pinned in `mise.toml`. Nexus 2.4.0
-  generates the parser at every build, from the sibling checkout's
-  `nexus/bin/nexus` (AGENTS.md, "Workflow").
-  [ZIG-0.17.md](ZIG-0.17.md) covers the Zig APIs Rig uses, and
-  INTERNALS, ["Where Rig meets Zig 0.17"](docs/internals/INTERNALS.md#where-rig-meets-zig-017),
-  where Rig depends on them. Its `@intCast` from a signed type to a narrower
-  unsigned one miscompiles in release builds (LLVM `trunc nsw`); Rig's
-  emitted Zig and runtime cast through the unsigned type of the source's
-  width instead, until Zig fixes it.
-- **Health:** a change lands on a green core suite (`swarm test/rig.rip`:
-  the test files, the doc examples, their pending examples the planned
-  Core rules, the examples, the unit tests, the oracle floors in
-  `test/oracle/coverage`, the scripts of test/cli, and the probes of past
-  reviews). A change to the compiler, the runtime, or std
-  also passes Trig's and loco's light gates (AGENTS.md step 6). The
-  full suite (`swarm test/rig.rip all`) and Trig's full suite
-  (`tools/full-main` on pup; the last result is in
-  `/zfs/trig-pup/full/LATEST`) run before each major or minor release,
-  optionally before a patch. Nothing runs on a schedule: there are no
-  crons and no nightlies. A quick check takes under a minute a repo and
-  a long one under ten; one that takes longer is a defect to fix. No
-  case is marked `known:`; a `known:` names the failure it waits for.
+1. **Item 10, the projection's cost, first:** Trig's `rig check` from
+   0.53% to at most 0.15% over 0.7.3, by a per-type "may hold a view"
+   answer keyed by the full specialized type (its permission decided
+   after the lookup) and a cheaper `project`. Measured with the noise
+   method. Before items 2-4 build on the rule.
+2. **Item 1, missing marks** (breaking, approved): 388 programs main
+   accepts without the `?` they need; 256 still need the fix under 0.7.4.
+   Migration takes the `?` each error offers
+   ([MISSING-MARKS.md](docs/history/records/2026-12/v075-plan/MISSING-MARKS.md)).
+3. **Items 2-4, read-view propagation** through `if`, `match`, `loop`,
+   `??`, `e?`, and `catch`, as one design
+   ([DESIGN-propagation.md](docs/history/records/2026-12/v075-plan/DESIGN-propagation.md)):
+   built only after the owner decides below, as three PRs.
+4. **Item 5,** every outstanding diagnostic; **item 6,** every known
+   false rejection; **item 7,** the reference checker's corrections;
+   **item 8** is closed (a call's `?Int` is a copy by design, sound);
+   **item 9,** the earlier handoffs' 7 open rows
+   ([SCOUT.md](docs/history/records/2026-12/v075-plan/SCOUT.md)).
+5. **Closing 0.7.x:** an independent audit of the whole series, the
+   first-try usability exercise again, and every release gate on the
+   final source, with an account of anything left and why. Then 0.8.
 
-## In flight
+After 0.7.x: bounds-check proofs through handles, the slow rows, the
+HashMap layout for text keys, the std pass against the best in each
+language, `rig lsp` on Nexus's server, and the LLVM backend
+([ROADMAP.md](docs/ROADMAP.md), [backlog.md](docs/internals/backlog.md),
+[weak-spots.md](docs/internals/weak-spots.md)).
 
-- **Bounds checks** (Route A): they cost Trig 3.3 to 4.8% of its wall
-  time in a build with `--pgo` and BOLT, and 3.4 to 5.2% in one with no
-  profile. Trig's single node store (its item 16) is closed: a parallel
-  parse cannot fill one store in place. Rig's proof steps come next, in
-  a design round that first measures how many hot checks they reach, as
-  a handle read from data is not provable by them.
-- **0.7's fix-its** (item 10): the table, a diagnostic's fix, `rig
-  check --fixes=json`, and resolution (an old spelling checks on as the
-  new one, and a `fixed` module's importers are checked, so one run
-  gives every fix) are built (docs/internals/INTERNALS.md, "Fix-its").
-  The habit rows (another language's methods on built-in types, a
-  module named with no `use`, `pair.0`) are built, and
-  `tools/migrate-0.7.py` applies the exact fixes until none is left.
+## Open decisions for the owner, with defaults
 
-Nothing else is on a branch. Decided and not built:
+1. Propagation design 1: adopt the rule (a `?` over a value-producing
+   expression establishes read intent for each value reaching it).
+   Default: yes.
+2. Design 2: add `?if`, `?match`, `?loop`. Default: yes.
+3. Design 3: every literal is static data, so `?(oi ?? 0)` works.
+   Default: yes.
+4. Design 4: `+` of a made value takes it, in or out of a join, with no
+   clone. Default: yes.
+5. Design 5: in a generic body, a `T` without `T: Copy` joins and
+   unwraps as `?T`. Default: yes.
+6. Design 6: build as three PRs (unwrapping, joins, grammar) after item
+   10. Default: yes.
+7. Nested closures' exponential check time and nested variant patterns
+   (SCOUT rows 29 and 30): 0.7.5 or 0.8. Default: a scope estimate to
+   the owner first, then 0.7.5 if small.
+8. Slow row 3, the small-pages memory trade (fix4), still unlanded.
+   Default: measure fix5 before deciding.
+9. The projection corpus (3.2 MB) lives outside the repository. Default:
+   attach it to the v0.7.4 GitHub release.
 
-- **The view vocabulary, PRs 3 to 5** (owner, 2026-11-20): the words
-  of the docs and the messages are built; the compiler's identifiers,
-  the tests' names, and the names the runtime and the emitted Zig carry
-  are not (records/2026-11/loan-vocabulary/decisions.md).
-- **The oracle's model of the hidden `E?`** (errors track 2's R3-3)
-  ([round-report.md](docs/history/records/2026-10/consolidation/round-report.md)).
-- **The hash race's open items** ([hash-race/](docs/history/records/2026-10/hash-race/)):
-  the owner confirms the iterator names (`HashItems` and the rest);
-  text-key rows trail zig-hash 1.2 to 2.6 times (a String key's slot is
-  40 bytes, with no prefetch); and std's Map using a write view returned
-  `from @` (`find` handing back the entry), a 1.3 to 1.9% ceiling on
-  ts-pattern.
-- **Deferred by the owner** ([records/2026-10/chains/](docs/history/records/2026-10/chains/)):
-  a chain's function that can fail and `catch` on a chain, `T` meeting
-  `none` as `T?` in loop and `if` values, and range values.
-- **Slow rows kept for larger wins,** to fix now that the push has
-  landed: `~/Data/Code/Claude/rig/rig/slow-rows-ledger.md`.
+## How to verify the state
 
-## Next, in order
+```sh
+git ls-remote --heads origin           # only main
+git worktree list                      # only the main checkout
+gh pr list                             # open PRs, if any
+git describe --tags origin/main        # v0.7.4, or past it
+zig build && bin/rig --version         # builds, and names the version
+swarm test/rig.rip -q -w 4             # the core suite, green (on the Mac with Ripsaw's launcher)
+```
 
-1. **Mac builds past 128 MiB of code:** fixed in 0.5.0. A preempted
-   program is linked with its code in `__text` and preempted at any
-   size (`linkSealed`); a `--strip` debug build past the reach builds
-   without preemption (`pastReach`). Left: a report to Zig, its text
-   shown to the owner first
-   (`~/Data/Code/Claude/rig/rig/zig-macho-thunks-report.md`).
-2. **The v1.0 language list,** under review by the owner
-   (`~/Data/Code/Claude/rig/rig/v1-review/SYNTHESIS.md`, not yet
-   approved): did-you-mean errors that name the std function, one
-   spelling each for constructors and membership, `for k, v` over a
-   Map, typed std error sets, checked format specs in templates, and
-   the rest of its list.
-3. **The slow rows** kept for larger wins
-   (`~/Data/Code/Claude/rig/rig/slow-rows-ledger.md`), each back to
-   level or better.
-4. **HashMap's layout:** a String key's slot of 40 bytes and no
-   prefetch, where text-key rows trail zig-hash 1.2 to 2.6 times.
-5. **Checks the checker proves,** through handles into stores
-   (docs/ROADMAP.md).
-6. **The LLVM backend,** planned for December 2026 (docs/ROADMAP.md).
+In Trig's checkout, `tools/rig-pin` names the Rig commit Trig uses.
 
-Waiting on the owner's go, each in a fresh session:
+## Where things are
 
-- **Maps second to none.** A new race standing on both machines
-  against every competitor in `bench/hash`, then the gaps by size, text
-  keys first. No Map row may get slower.
-- **The std pass:** each module of std against the best implementation
-  in any language (yyjson for std.json, Ghostty for std.terminal), with
-  the gap, then the gaps one at a time, each behind a speed guard.
-- **The oracle's value loops:** `test/oracle/lower.zig` decides no
-  function whose `while` yields a value, the shape a chain's rewrite
-  makes. Measure its share, then lower that loop; its floors rise.
-- **`rig lsp` on Nexus's generated server** (`nexus --editor --lang
-  src/rig.zig rig.grammar DIR`): Rig fills in the generated `hooks.zig`,
-  and analysis needs an entry to the checker that takes source in
-  memory.
-
-Where the rest stands:
-
-- **APIs,** `api Shape` ([docs/design/apis.md](docs/design/apis.md)),
-  are built in all five stages; what remains is in
-  [docs/ROADMAP.md](docs/ROADMAP.md), "APIs, the rest".
-- **`std.terminal`** matches Ghostty (pinned at `31bdcd5a7963`) on 416
-  recorded cases and its fuzzer, and beats it on every corpus of
-  bench/terminal ([docs/design/terminal.md](docs/design/terminal.md)).
-  The next piece (a reading API for renderers, OSC, resize, or
-  `std.tty`) is the owner's choice.
-- **Compile-time functions** (`fun cap[n: Int] -> Int`, called
-  `cap[8]`) run in the checker over integers, `Bool`, plain enums, and
-  fixed arrays of them; the next forms are in docs/ROADMAP.md.
-- **Learn Rig** ([docs/learn/](docs/learn/README.md)) has journeys 01
-  to 12; how a journey is written is in
-  [docs/internals/journeys.md](docs/internals/journeys.md). What the
-  journeys and the docs found in the compiler is at the end of
-  [docs/internals/backlog.md](docs/internals/backlog.md).
-- **Everything else planned** is in [docs/ROADMAP.md](docs/ROADMAP.md);
-  the decided engineering items, with their probe cases, are in
-  [docs/internals/backlog.md](docs/internals/backlog.md).
-
-## Scope
-
-The North Star (AGENTS.md) and `docs/CORE.md` are fixed points.
-
-**In scope:**
-
-- **Building the Core's planned rules.** Each is marked *(planned)* in
-  `docs/CORE.md` and shown by a `rig pending` example. Building one
-  turns its pending example into an ordinary one, in the same change.
-- **The weak spots and open questions** in
-  [docs/internals/weak-spots.md](docs/internals/weak-spots.md), bug
-  fixes, docs, tests, and speed.
-- **Language and library work toward the next release and Trig,**
-  listed in [docs/ROADMAP.md](docs/ROADMAP.md). Each fits the Core.
-
-**Needs the design owner first:**
-
-- **A change to a rule.** It goes through `docs/CORE.md` first, as its
-  own reviewed change, and needs the owner's agreement.
-- **New library modules** beyond those in the roadmap, such as threads,
-  and a new type built into the language.
-
-A change that rejects programs a release accepted lists them in the
-release notes.
-
-## Conventions
-
-- **Vocabulary:** *a sigil on a place makes a view.*
-  - place: a variable, a field, or an element;
-  - read view, write view: what `?x` and `!x` make;
-  - read-only: what any view leaves its place until its last use;
-  - unusable: what a write view of an ordinary value leaves its place;
-  - cell: a `Cell`, or a value that holds one, which a write view leaves
-    read-only. "Loan" is only the compiler's record; never "lend" or
-    "borrow".
-
-- **Commits:** prose, "area: what it now does", with a body of plain
-  sentences and no AI attribution (AGENTS.md).
-- **Comments:** timeless, describing the code as it is. History belongs
-  in git.
-- **The parser:** `src/parser.zig` is generated by `zig build` from
-  `rig.grammar` and is not tracked; edit the grammar.
-  `rig.grammar`, `src/rig.zig`, and `src/diag.zig` are mirrored
-  byte-for-byte in Nexus's `grammars/rig`, so a change to them needs a Nexus
-  re-sync.
-- **Builtins:** a builtin call is `$name(...)`; Rig's own are `$size`,
-  `$align`, `$type`, `$name`, `$plain`, `$variants`, and `$embed`. Rig's raw builtins track
-  Zig's names exactly (`$fromBackingInt`, `$trunc`). A raw builtin's old
-  spelling is rejected with a hint.
-- **Speed work:** a speed feature lands when its gain on a real program,
-  measured on runs it was not trained on, pays for its lines
-  (AGENTS.md, "Working rules").
-- **Merging:** after a branch merges, delete it locally and on GitHub,
-  and remove its worktree. `main` stays the only branch.
-
-## Who to ask
-
-This file, AGENTS.md, and the records state the current facts, and are
-enough to start from. Design intent and Core questions go to the owner,
-as decisions with a default each; the records under
-[docs/history/records/](docs/history/records/INDEX.md) hold the panels
-and measurements behind every past decision.
+| Need | Page |
+|---|---|
+| The language | [SPEC.md](SPEC.md), [CORE.md](docs/CORE.md), [SYNTAX.md](docs/SYNTAX.md), [STD.md](docs/STD.md); every doc in [docs/README.md](docs/README.md) |
+| What changed | [CHANGELOG.md](CHANGELOG.md), [docs/releases/](docs/releases/) |
+| The compiler | [INTERNALS.md](docs/internals/INTERNALS.md), [architecture.md](docs/internals/architecture.md), [tests.md](docs/internals/tests.md) |
+| Gates, machines, releases, rules | [docs/internals/process/](docs/internals/process/README.md) |
+| Slowdowns to fix | [slow-rows.md](docs/internals/slow-rows.md) |
+| Why things are as they are | [records INDEX](docs/history/records/INDEX.md) |
+| Decided, not built | the view vocabulary in compiler identifiers ([decisions](docs/history/records/2026-11/loan-vocabulary/decisions.md)); the hash race's open items ([hash-race/](docs/history/records/2026-10/hash-race/)); chains' deferred forms ([chains/](docs/history/records/2026-10/chains/)) |

@@ -174,6 +174,9 @@ until its rule is built. docs/internals/tests.md has the rest.
 
 ## How a change is made
 
+The gates' commands and pass bars, the machines, the release steps, and
+the owner's rules of work are in [docs/internals/process/](docs/internals/process/README.md).
+
 1. **Worktree.** `wt new NAME` makes `~/Data/Code/worktrees/rig/NAME`,
    branched from `origin/main`. Never work in the main checkout.
 2. **Design first,** for anything beyond a small fix: what it fits in
@@ -431,3 +434,11 @@ Machine-specific practice (the owner's machines):
   decision it needs is a recorded fact. Never take the address of a Zig
   temporary no storage fact names (docs/internals/weak-spots.md).
 - **Timeouts under load** are not failures until a case times out alone.
+- **Zig's `@intCast` from a signed type to a narrower unsigned one
+  miscompiles in release builds** (LLVM `trunc nsw`). Rig's emitted Zig
+  and runtime cast through the unsigned type of the source's width
+  instead, until Zig fixes it.
+- **Builtins.** A builtin call is `$name(...)`. Rig's own are `$size`,
+  `$align`, `$type`, `$name`, `$plain`, `$variants`, and `$embed`; its
+  raw builtins track Zig's names exactly (`$fromBackingInt`, `$trunc`),
+  and a raw builtin's old spelling is rejected with a hint.
