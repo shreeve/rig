@@ -337,11 +337,13 @@ Machine-specific practice (the owner's machines):
   (`zig build`), which a timing slot pauses and resumes; pup has no
   swarm or rip, so Rig's suite does not run there, and test/rig.rip,
   where it does, stops with 75 while a board slot is open or waits.
-  On the Mac and burst, mete pools the suite's work: on the Mac the suite
-  runs as `swarm test/rig.rip -w 8 -q`; on burst, `tools/burst-core`
-  runs it at a commit (below). Where `mete` is on `PATH` and the first line of its status
-  starts `pool: running`, the runner uses that launcher unset;
-  `RIG_UNIT_LAUNCHER=""` forces plain runs (docs/internals/tests.md). Every command test/rig.rip and tools/baseline start
+  On the Mac run `swarm test/rig.rip -w 8 -q` outside the pool.
+  Leave `RIG_UNIT_LAUNCHER` unset so the driver submits each build and
+  case to Ripsaw. On burst, `tools/burst-core` runs the release at a
+  commit. During the Linux handoff keep using the original running pool
+  until the host is reopened. An unavailable pool is an error. Setting
+  `RIG_UNIT_LAUNCHER=""` explicitly opts out for local development.
+  Every command test/rig.rip and tools/baseline start
   runs with none of git's variables that name a repository, so a script
   that makes a scratch repository never writes into Rig's. The suite's
   build store lives in Rig's git directory, which `tools/gitdir` finds:
@@ -369,7 +371,9 @@ Machine-specific practice (the owner's machines):
   gates: binaries and outputs go on `/zfs`. `tools/pup-rig COMMIT` builds
   the Rig under test in its own folder. Never pause a running job
   (SIGSTOP) that has a timeout: it is killed the moment it resumes.
-- **The Mac:** suites run through mete, with `-w 8`.
+- **The Mac** uses `~/.local/bin/ripsaw`. Run standalone commands with
+  `ripsaw run -l rig:build -- zig build`. Only the outer driver submits
+  work. Keep Swarm outside the pool to allow per-case scheduling.
 - **burst** (`ssh burst`) is a 96-CPU x86-64 Linux VM, shared, and
   billed by the minute: use it in short bursts, for correctness only,
   never timing; it powers off when mete has had no task for 10 minutes.

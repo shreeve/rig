@@ -1,0 +1,20 @@
+#!/bin/sh
+# Preserve Rig's Linux test policy inside the newly created attempt only.
+# Ripsaw has already set memory.max and memory.oom.group before launch.
+set -eu
+fail() { echo "rig: could not enforce the attempt swap limit" >&2; exit 125; }
+[ "${RIPSAW_ACTIVE:-}" = 1 ] || fail
+path=$(sed -n 's|^0::/||p' /proc/self/cgroup)
+case "$path" in *..*|*//*|'') fail ;; esac
+case "$path" in */ripsaw-work-*/project-*/attempt-*|ripsaw-work-*/project-*/attempt-*) ;; *) fail ;; esac
+dir=/sys/fs/cgroup/$path
+[ "$(cat "$dir/memory.oom.group")" = 1 ] || fail
+cap=$(cat "$dir/memory.max") || fail
+case "$cap" in ''|*[!0-9]*|0) fail ;; esac
+if [ -e "$dir/memory.swap.max" ]; then
+  printf '0' > "$dir/memory.swap.max" || fail
+  [ "$(cat "$dir/memory.swap.max")" = 0 ] || fail
+else
+  [ "$(wc -l < /proc/swaps)" -eq 1 ] || fail
+fi
+exec "$@"

@@ -472,19 +472,26 @@ put = (path, text) ->
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, text) unless existsSync(path) and readFileSync(path, 'utf8') is text
 
-# RIG_UNIT_LAUNCHER (say `mete run -l rig:unit -t 5m --`) is a command's words
-# that start every command a case or a pack compile runs: the work is then
-# pooled by that launcher, one CPU a command, at one job (the build of rig
-# is queued apart: `buildLauncher` below).
-# Unset, it is `mete run -l rig:unit -t 5m --` where `mete` is on PATH and
-# the first line of `mete status` says a pool runs (asked once per run); set
-# but empty, it forces plain runs.
+# RIG_UNIT_LAUNCHER can name a custom launcher. An empty value explicitly
+# selects direct execution. On a managed host even a cold pool accepts a run.
 meteLauncher = ->
   return '' unless Bun.which('mete')
   first = (Bun.spawnSync({ cmd: ['mete', 'status'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().split('\n')[0] ?? '')
   if first.startsWith('pool: running') then 'mete run -l rig:unit -t 5m --' else ''
-launcher = (process.env.RIG_UNIT_LAUNCHER ?? meteLauncher()).trim().split(/\s+/).filter(Boolean)
-
+defaultLauncher = ->
+  # A staged client must never start a second pool beside a live release.
+  if Bun.which('mete') and process.env.RIPSAW_ACTIVE isnt '1'
+    previous = meteLauncher()
+    return previous if previous.length
+    throw Error.new('rig.rip: Mete installed but its pool is down, refusing an unpooled suite.')
+  return 'ripsaw run -l rig:unit --' if Bun.which('ripsaw')
+  throw Error.new('rig.rip: neither Ripsaw nor a running Mete pool is available, refusing an unpooled suite. Set RIG_UNIT_LAUNCHER= explicitly for local execution.')
+launcher = (process.env.RIG_UNIT_LAUNCHER ?? defaultLauncher()).trim().split(/\s+/).filter(Boolean)
+isRipsaw = (via) -> via.length > 0 and basename(via[0]) is 'ripsaw'
+if isRipsaw(launcher) and process.env.RIPSAW_ACTIVE is '1'
+  process.stderr.write('rig.rip: inside a Ripsaw task. The suite shares one attempt. Start Swarm outside Ripsaw for per-case scheduling.\n')
+  launcher = []
+memoryArgs = (limit) -> if process.platform is 'linux' then ['--memory-max', limit] else []
 # A zig build's -j: Zig's own, but one under a launcher whose task holds
 # one CPU, as mete's did before 0.6.0 (zig build would start a thread for
 # every CPU); mete 0.6.0 shares the CPUs between projects, so a build
@@ -495,7 +502,7 @@ meteShares = ->
   Number(v[1]) > 0 or Number(v[2]) >= 6
 oneCpu = null
 zigJobs = ->
-  return [] unless launcher.length
+  return [] if isRipsaw(launcher) or not launcher.length
   oneCpu ?= not meteShares()
   if oneCpu then ["-j1"] else []
 
@@ -512,6 +519,8 @@ buildWorkers = ->
   poolWorkers ?= Number(Bun.spawnSync({ cmd: ['mete', 'status', '--json'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().match(/"workers":(\d+)/)?[1] ?? 0)
   Math.min(4, poolWorkers)
 buildLauncher = ->
+  if isRipsaw(launcher)
+    return [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--max-label', '1', '-t', '30m', '--']
   return launcher unless launcher[0] is 'mete'
   k = buildWorkers()
   ['mete', 'run', '-l', 'rig:build', ...(if k > 0 then ['-c', String(k)] else []), '-m', '16G', '--max', '1', '-t', '30m', '--']
@@ -604,6 +613,7 @@ setup = ->
   zigBuild = (steps) ->
     cmd = ['zig', 'build', '-Dself-check=true', ...buildJobs(), ...steps]
     via = buildLauncher()
+    cmd = [join(root, 'tools', 'no-swap'), ...cmd] if isRipsaw(via) and process.platform is 'linux'
     cmd = [...via, ...cmd] if via.length
     zb = Bun.spawn({ cmd, cwd: root, stdout: 'pipe', stderr: 'pipe' })
     text = await Response.new(zb.stderr).text()
@@ -840,21 +850,11 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # ("timed out after 120s"), or a signal did ("killed by signal SIGABRT
 # (6) after 0.4s").
 #
-# `mete` is what a case asks of mete 0.13 (ignored under another launcher):
-# `expect`, the exit code that passes, so a pass is a pass and mete's
-# "died" counts real deaths only (mete then answers 0 or 1, so the command
-# runs in a shell that writes its true code to a file, which is the code
-# returned; mete's own lines, "mete: timeout", "mete: signal 6", come back
-# as `mete`), and `memory`, a cap (`8G`) past which the kernel kills a runaway
-# task on Linux; a unit task with none asked gets 4G (p99.9 is 0.8 GB).
-#
-# `seconds` limits the command, not its wait for a worker: mete gets it as
-# the task's own limit (`-t`, the last one counts), and `mete run`, which
-# waits in line too, gets `queueSeconds` more. A busy pool made a 0.2 s case
-# "time out" after 10 s in which it never started. (Inside a mete task,
-# `mete run` runs the command itself, with no limit and no wait.)
+# Ripsaw applies the attempt timeout after queueing. The outer clock also
+# bounds queue time. Keep program diagnostics separate so a real exit 124 or
+# text that resembles a scheduler error is reported as program output.
 queueSeconds = 3600
-run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) ->
+runMete = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) ->
   flags = []
   viaMete = pooled and via[0] is 'mete' and not process.env.METE_WORKER?
   if via[0] is 'mete'
@@ -889,7 +889,44 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, mete = {}) 
     rmSync(codeFile, { force: true })
   mete = if errFile then r.stderr.toString().split('\n').filter((l) -> /^mete: (?!waiting)/.test(l)).map((l) -> l + '\n').join('') else ''
   mete += 'mete: out of memory (killed at the -m cap)\n' if code is 137 and mete is '' and via.includes('-m')
-  { code, mete, ended, out: r.stdout.toString(), err }
+  { code, scheduler: mete, ended, out: r.stdout.toString(), err }
+
+run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}) ->
+  return runMete(cmd, env, seconds, cwd, pooled, via, limits) if via[0] is 'mete'
+  managed = pooled and isRipsaw(via)
+  if managed
+    throw Error.new('Ripsaw launcher must end in --') unless via.at(-1) is '--'
+    cap = if via.includes('--memory-max') or via.some((a) -> a.startsWith('--memory-max=')) then [] else memoryArgs(limits.memory ?? '4G')
+    via = [...via.slice(0, -1), ...cap, '-t', "#{Math.ceil(seconds * 1000)}ms", '--']
+    cmd = [join(root, 'tools', 'no-swap'), ...cmd] if process.platform is 'linux'
+  errFile = if pooled and via.length then join(tmpdir(), "rig-run-#{crypto.randomUUID()}.err") else null
+  # An intentional failure is successful work for the pool. Keep its real
+  # code for the assertion below. Unrelated failures must remain failures.
+  codeFile = if managed and limits.expect? then errFile + '.code' else null
+  if codeFile
+    script = 'want=$1; shift; "$@" 2>"$0"; c=$?; if [ "$c" -eq "$want" ]; then echo "$c" >"$0.code" || exit 125; exit 0; fi; exit "$c"'
+    cmd = [...via, 'sh', '-c', script, errFile, String(limits.expect), ...cmd]
+  else if errFile
+    cmd = [...via, 'sh', '-c', 'exec "$@" 2>"$0"', errFile, ...cmd]
+  start = performance.now()
+  try
+    r = Bun.spawnSync({ cmd, cwd, env: { ...baseEnv, ...env }, stdout: 'pipe', stderr: 'pipe', timeout: (seconds + (if managed then queueSeconds else 0)) * 1000 })
+    diag = r.stderr.toString()
+    late = managed and r.exitCode is 124 and /^ripsaw: timeout$/m.test(diag)
+    code = if late or r.exitedDueToTimeout then null else r.exitCode
+    code = Number(readFileSync(codeFile, 'utf8').trim()) if code is 0 and codeFile and existsSync(codeFile)
+    ended = null
+    unless code?
+      took = ((performance.now() - start) / 1000).toFixed(1)
+      ended = if r.exitedDueToTimeout and managed then "queue and run deadline exceeded after #{took}s" else if late or r.exitedDueToTimeout then "timed out after #{seconds}s" else signalEnd(r.signalCode, took)
+    err = if errFile and existsSync(errFile) then readFileSync(errFile, 'utf8') else diag
+    notices = diag.split('\n').filter((l) -> /^ripsaw: SOLO job /.test(l))
+    process.stderr.write(notices.join('\n') + '\n') if managed and notices.length
+    scheduler = if managed then diag.split('\n').filter((l) -> /^ripsaw: (?!SOLO job )/.test(l)).map((l) -> l + '\n').join('') else ''
+    { code, scheduler, ended, out: r.stdout.toString(), err }
+  finally
+    rmSync(errFile, { force: true }) if errFile
+    rmSync(codeFile, { force: true }) if codeFile
 
 # How a signal ended a command, by its name and number: Bun names a
 # signal it knows, and gives the number of one it does not.
@@ -911,10 +948,10 @@ bodyAt = (c, file, line, col) ->
 
 checkFail = (c) ->
   r = run([rig, 'check', c.path], {}, 120, root, true, launcher, { expect: 1 })
-  all = r.mete + r.out + r.err
+  all = r.scheduler + r.out + r.err
   throw Error.new(r.ended) unless r.code?
   throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
-  throw Error.new("ended with no verdict: #{r.mete.trim()}") if r.mete isnt ''
+  throw Error.new("ended with no verdict: #{r.scheduler.trim()}") if r.scheduler isnt ''
   throw Error.new('accepted (a `fail` case must be rejected)') if r.code is 0
   msgs = []
   for l in all.split('\n')
@@ -1246,7 +1283,7 @@ checkRunWith = (c, seedEnv, seedNote) ->
   r = run(cmd, { RIG_SANITIZE: '1', RIG_OUT_DIR: outDirOf(c, (if c.release then '.release' else '.debug')), ...quiet, ...seedEnv }, seconds, root, true, launcher, { expect: expectExit })
   mode = (if c.release then ' (release)' else '') + seedNote
   throw Error.new("#{r.ended}#{mode}") unless r.code?
-  throw Error.new("#{r.mete.trim()}#{mode}") if r.mete isnt ''
+  throw Error.new("#{r.scheduler.trim()}#{mode}") if r.scheduler isnt ''
   rejected = r.err.match(/(\S+\.rig):(\d+):(\d+): error: (.*)/)
   throw Error.new("rejected by rig at #{bodyAt(c, rejected[1], Number(rejected[2]), Number(rejected[3]))}: #{rejected[4]}") if rejected and r.code is 1 and not inPack
   throw Error.new("did not run#{mode}: #{firstLine(r.err)}") if r.code is 125 or r.err.includes('rig: the program did not run')
@@ -1348,11 +1385,13 @@ checkScript = (c) ->
   mkdirSync(join(out, 'work'), { recursive: true })
   seconds = Number(c.opts.timeout)
   timeoutCmd = (Bun.which('timeout') ?? Bun.which('gtimeout')) ?? 'timeout'
-  r = run(['bash', c.path], { ROOT: root, RIG: rig, ZIG: 'zig', RIG_OUT_DIR: out, RIG_TESTS: join(work, 'tree'), TIMEOUT_CMD: timeoutCmd, ...(c.env ?? {}) }, seconds, join(out, 'work'), (c.opts.cpus ?? 1) <= 1)
+  r = run(['bash', c.path], { ROOT: root, RIG: rig, ZIG: 'zig', RIG_OUT_DIR: out, RIG_TESTS: join(work, 'tree'), TIMEOUT_CMD: timeoutCmd, ...(c.env ?? {}) }, seconds, join(out, 'work'), isRipsaw(launcher) or (c.opts.cpus ?? 1) <= 1)
   throw Error.new(r.ended) unless r.code?
   unless r.code is 0
     all = r.out + r.err
-    throw Error.new(all.split('\n').find((l) -> l.startsWith('FAIL')) ?? "exit #{r.code}: #{all.trim().split('\n').pop()}")
+    last = all.trim().split('\n').pop()
+    last = "program stderr: #{last}" if r.code is 124 and not r.scheduler and /^ripsaw:/.test(last)
+    throw Error.new(all.split('\n').find((l) -> l.startsWith('FAIL')) ?? "exit #{r.code}: #{last}")
 
 # The reference ownership checker (test/oracle) over one set: every function it
 # decides gets the compiler's verdict, or is listed in test/oracle/differences;
@@ -1392,17 +1431,17 @@ oracleInputs = (parts, programs) ->
 passedBefore = (c, key) -> existsSync(join(work, 'oracle', "#{c.name}.passed")) and readFileSync(join(work, 'oracle', "#{c.name}.passed"), 'utf8') is key
 passedNow = (c, key) -> writeFileSync(join(work, 'oracle', "#{c.name}.passed"), key)
 
-# A task the kernel killed (137: out of memory past its `-m` cap) or mete
-# ended says so, with mete's own reason, never a bare status.
+# A task the kernel killed (137: out of memory past its memory cap) or Ripsaw
+# ended says so, with the scheduler's reason, never a bare status.
 endedBy = (r) ->
-  "exit #{r.code}" + (if r.code is 137 then ' (SIGKILL: out of memory past the -m cap, or killed from outside)' else '') + (if r.mete isnt '' then ': ' + r.mete.trim() else '')
+  "exit #{r.code}" + (if r.code is 137 then ' (SIGKILL: out of memory or external kill)' else '') + (if r.scheduler isnt '' then ': ' + r.scheduler.trim() else '')
 
 checkOracle = (c) ->
   key = oracleInputs([c.name, readFileSync(c.path, 'utf8')], readFileSync(c.path, 'utf8').split('\n').filter((l) -> l isnt '').map((l) -> l.split('\t')[1]))
   return if passedBefore(c, key)
   r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', '--coverage', 'test/oracle/coverage', '--list', c.path], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
-  throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
+  throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   unless r.code is 0
     all = (r.out + r.err).split('\n')
     bad = all.filter((l) -> /^(DIFF|STRICTER|FIXED|FAIL|LOST|UNLISTED)/.test(l))
@@ -1422,13 +1461,14 @@ trigStubs =
   libtrees: 'use ast\n\npub fun sections(name: ?String) -> List[Static]\n  List()\n\npub fun node_records(name: ?String) -> List[ast.NodeRec]\n  List()\n'
 
 # Trig's peak is 12.5 GB on the Mac (`/usr/bin/time -l`) but about 45 GB on
-# Linux (burst's mete log: 45.8 GB), a bug to fix; until then its task's
-# `-m` cap is 48G. The other oracle tasks keep 8G.
-# Its own job under mete, one at a time (`--max 1`), with the cap above and
-# the time limit the task has had (5m).
+# Linux (a 45.8 GB peak on burst), a bug to fix; until then its task's
+# Linux cap is 48G. Other oracle tasks keep 8G. Run one Trig oracle at a
+# time under its own label. Each case supplies its own timeout.
 trigLauncher = ->
-  return launcher unless launcher[0] is 'mete'
-  ['mete', 'run', '-l', 'rig:oracle-trig', '--max', '1', '-m', '48G', '-t', '5m', '--']
+  if launcher[0] is 'mete'
+    return ['mete', 'run', '-l', 'rig:oracle-trig', '--max', '1', '-m', '48G', '-t', '5m', '--']
+  return launcher unless isRipsaw(launcher)
+  [launcher[0], 'run', '-l', 'rig:oracle-trig', '--max-label', '1', ...memoryArgs('48G'), '--']
 
 checkTrig = (c) ->
   src = join(c.path, 'src')
@@ -1453,7 +1493,7 @@ checkTrig = (c) ->
     writeFileSync(join(dir, name, "#{name}.rig"), text)
   r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, trigLauncher())
   throw Error.new(r.ended) unless r.code?
-  throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
+  throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   all = (r.out + r.err).split('\n')
   unless r.code is 0
     # A function the compiler accepts and the oracle rejects comes first.
@@ -1471,7 +1511,7 @@ checkMatrix = (c) ->
   return if passedBefore(c, key)
   r = run(['python3', join(root, 'test', 'matrix.py'), '--oracle'], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
-  throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
+  throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   unless r.code is 0
     all = (r.out + r.err).split('\n')
     bad = all.filter((l) -> /^(DIFF|STRICTER|FIXED|FAIL|LOST|UNLISTED)/.test(l))
@@ -1499,7 +1539,7 @@ viewsFullShards = 256
 checkViews = (c) ->
   r = run(['python3', join(root, 'test', 'views', 'views.py'), '--set', c.set, '--shard', c.shard, '--rig', rig, '--oracle', join(root, 'bin', 'rig-oracle'), '--cached'], { RIG_BUILD_STORE: (if c.set is 'full' then '' else store) }, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
-  throw Error.new(endedBy(r)) if r.code is 137 or r.mete isnt ''
+  throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   unless r.code is 0
     all = (r.out + r.err).split('\n')
     found = all.filter((l) -> /^(views: |[+-] )/.test(l))
