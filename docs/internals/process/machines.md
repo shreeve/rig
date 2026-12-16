@@ -7,11 +7,10 @@ fairly and nothing runs unseen.
 | Machine | What it is | Scheduler | Use it for |
 |---|---|---|---|
 | **pop** (the Mac) | the owner's laptop, Apple M-series, arm64 | Ripsaw (`~/.local/bin/ripsaw`) | builds, suites at `-w 4` at most, arm64 timing, loco's gate |
-| **pup** | Linux, Intel Core Ultra 9 185H, x86-64 | mete | x86-64 timing on a P-core, Trig's light gate, Trig's release builds |
-| **burst** | GCP Spot VM, 96 CPUs, 192 GB, billed per minute | mete | correctness at scale: core and `all` suites, views-full, Trig's unit gate and release-check, the projection gates. Never timing |
+| **pup** | Linux, Intel Core Ultra 9 185H, x86-64 | Ripsaw | x86-64 timing on a P-core, Trig's light gate, Trig's release builds |
+| **burst** | GCP Spot VM, 96 CPUs, 192 GB, billed per minute | Ripsaw | correctness at scale: core and `all` suites, views-full, Trig's unit gate and release-check, the projection gates. Never timing |
 
-<!-- TODO(post-tag): pup and burst move from mete to Ripsaw after 0.7.4;
-update this table and the commands below when the move is confirmed. -->
+All three moved from mete to Ripsaw on 2026-12-15; mete is retired.
 
 ## pop: Ripsaw
 
@@ -25,24 +24,24 @@ RIG_UNIT_LAUNCHER="ripsaw run -l rig:unit -t 5m --" swarm test/rig.rip -q -w 4
 - `-l project:job` labels a job (`rig:JOB`); `-t` is always given;
   `-n N` makes N tasks (each sees its index); `-solo` and `-max` are
   rare.
-- **Without `RIG_UNIT_LAUNCHER`** test/rig.rip finds no mete and runs
-  its units outside the pool, unseen, with no warning.
+- test/rig.rip sends its units through Ripsaw and stops with an error
+  when no pool is running; `RIG_UNIT_LAUNCHER` names the launcher.
+  Never wrap a whole swarm run as one Ripsaw task.
 - Check `uptime` before a suite; wait while the load is over 12.
 
-## pup and burst: mete
+## pup and burst: Ripsaw
 
 ```sh
-ssh burst 'cd DIR && mete run -l rig:JOB -t LIMIT -- CMD'
-mete run -l rig:JOB -n 64 -t 60m -- python3 shard.py ...   # 64 tasks, METE_INDEX 1..64 of METE_COUNT
+ssh burst 'cd DIR && ripsaw run -l rig:JOB -t LIMIT -- CMD'
+ssh burst bash -s FULL_SHA [areas] < tools/burst-core      # the core gate
+ripsaw run -l rig:instructions --solo --why 'instruction count' --on 6 -t 30m -- perf stat -e instructions:u -- CMD   # pup, P-core 6
 ```
 
-- One task is one CPU: `zig build -j1`, never `-j` on mete, no thread
-  fan-out inside a task. Give jobs as lists with `-n`, always with
-  `-t`. `--detach` or a background tool for long runs; killing `mete
-  run` cancels its tasks. `mete kill` only your own `rig:` labels.
-  Never edit `~/.mete/config`.
-- Never wrap `mete run` in `timeout`; give `-t` instead.
-- The guide is `~/Data/Code/mete/GUIDE.md`.
+- Always give `-t`; label jobs `rig:JOB`. Kill only your own jobs.
+- Timing on pup is `--solo` on a P-core (6; its SMT sibling 7 is kept
+  idle). Don't chain solo requests: other projects wait behind them.
+- burst is billed per minute: shut it down when idle (the idle guard
+  does), and never time on it.
 
 ## burst
 
@@ -53,9 +52,9 @@ burst is stopped almost all the time and costs money while up.
   `./start` (refreshes the `ssh burst` alias; a new IP every start),
   `./stop` (refuses while jobs run), `./verify`. Others ask the starter
   and say when their last job ends.
-- **Idle stop.** burst powers itself off after 10 minutes with no mete
+- **Idle stop.** burst powers itself off after 10 minutes with no Ripsaw
   job running or waiting and no interactive login; plain ssh does not
-  count. Wrap every batch in `mete run`, never hold it across waits.
+  count. Wrap every batch in `ripsaw run`, never hold it across waits.
   `journalctl -t burst-idle-stop` says when and why it stopped.
 - **Correctness only.** Its numbers are never quiet; time on pup or
   the Mac.
@@ -66,8 +65,9 @@ burst is stopped almost all the time and costs money while up.
 - **Its login shell is zsh.** Pipe scripts as `ssh burst bash -s ARGS
   < script`. Give an ssh that runs a full suite a cap over an hour.
 - `tools/burst-core` clones Rig at a commit and Trig's main into a
-  folder of its own, runs the suite through mete, and deletes the
-  folder; a stopped run leaves it marked `.stopped`.
+  folder of its own, runs the suite through Ripsaw, and deletes the
+  folder; a stopped run leaves it marked `.stopped`. A red run keeps
+  its failure list; `--bisect` finds the first failing commit.
 - Copy files to burst with `COPYFILE_DISABLE=1` (macOS AppleDouble
   files break tools there).
 
