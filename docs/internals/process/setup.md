@@ -1,0 +1,106 @@
+# Setting up a machine
+
+From nothing to a green core suite on a new machine (macOS or Linux).
+The layout below is the one the tools assume: every repository under
+`~/Data/Code/`, Rig's worktrees under `~/Data/Code/worktrees/rig/`.
+
+## 1. Toolchain
+
+| Tool | Version | How | Used by |
+|---|---|---|---|
+| **Zig** | 0.17.0, pinned in `mise.toml` | `mise install` in the checkout (or Zig's own download) | building `bin/rig`; `rig` runs the `zig` on `PATH`, or `$ZIG` |
+| **Nexus** | 2.4.0 | clone and build it beside Rig (step 2) | every build: the parser is generated from `rig.grammar` |
+| **Bun** | 1.4 or later | Bun's installer (bun.sh) | Rip and Swarm run on it |
+| **Rip and Swarm** | Rip's main | `git clone git@github.com:shreeve/rip ~/Data/Code/rip`, then in it `bun install && bun run global`, which links `rip` and `swarm` into `~/.bun/bin` | `swarm test/rig.rip`, the test runner |
+| **bash, GNU `timeout`** (or `gtimeout`), **perl** | any recent | the system, or Homebrew's coreutils on macOS | the scripts of `test/cli` |
+| **Python 3** | 3.15 is what runs here | the system or Homebrew | `test/views/views.py`, `tools/*.py`, the projection and cost tools in the records |
+| **A scheduler** | Ripsaw (the Mac) or mete (pup, burst) | Ripsaw: Go 1.24+, `go build -o ~/.local/bin/ripsaw ./cmd/ripsaw` in `~/Data/Code/ripsaw`; mete: its repository's guide | every CPU-heavy job ([machines.md](machines.md)) |
+| **`wt`** | the owner's script | a bash script in `~/bin/wt`, kept in no repository: copy it over | `wt new NAME [BASE]`, `wt done NAME` |
+| **gh** | any | GitHub's CLI, logged in | PRs, merges, releases |
+
+Without `wt`, `git worktree add ~/Data/Code/worktrees/rig/NAME -b NAME
+origin/main` makes the same worktree.
+
+## 2. Repositories
+
+```sh
+mkdir -p ~/Data/Code && cd ~/Data/Code
+git clone git@github.com:shreeve/rig.git      # the main checkout: never work in it
+git clone git@github.com:shreeve/nexus.git    # required: the build finds ../nexus/bin/nexus
+(cd nexus && git checkout v2.4.0 && zig build -Doptimize=safe)
+git clone git@github.com:shreeve/trig.git     # optional: the suite's oracle.trig job and tools/emit-diff read it
+git clone git@github.com:shreeve/loc.git      # optional: loco's light gate
+```
+
+How the build finds Nexus: `zig build -Dnexus=PATH`, else `$NEXUS`,
+else `nexus/bin/nexus` in the nearest parent directory of the checkout
+(`build.zig`). Trig is read from `$TRIG`, default `~/Data/Code/trig`;
+the suite skips its job when it is absent. Nothing else outside the
+checkout is read by the build or the core suite.
+
+## 3. Environment variables
+
+The ones the tools and the suite read; `bin/rig --help` lists most of
+the compiler's:
+
+| Variable | What |
+|---|---|
+| `RIG_UNIT_LAUNCHER` | the command each suite unit runs under; on a Ripsaw machine `ripsaw run -l rig:unit -t 5m --`. Unset, the runner uses mete when a mete pool runs, and otherwise runs units outside any pool, with no warning |
+| `RIG_OUT_DIR` | where `rig` writes the emitted package and its Zig; give each parallel job its own |
+| `RIG_BUILD_STORE` | a build store shared by every program and checkout (the suite sets its own) |
+| `RIG_STD` | read `std/` from this folder instead of the copy built into `bin/rig` |
+| `NEXUS`, `ZIG`, `TRIG` | the Nexus binary, the Zig binary `rig` runs, a Trig checkout |
+| `RIG_SANITIZE=1`, `RIG_LEAK_TRACE=1`, `RIG_SEED=N` | crash on freed memory, leaks with stacks, a test seed |
+| `RIG_PROJECTION=0`, `RIG_PROJECTION_VERIFY=1`, `RIG_PROJECTION_STATS=1` | the read-view projection off, checked, or its redundant `?`s printed |
+| `RIG_NO_CRASH_REPORT=1` | no crash report (scripts that expect crashes) |
+| `RIG_SUITE_W` | `tools/burst-core`'s worker count (64) |
+
+`RIG_NO_CPUQ` is still set by older scripts (`tools/generic-diff.py`
+among them); the compiler no longer reads it.
+
+## 4. Verify
+
+```sh
+cd ~/Data/Code/rig
+mise install                                             # Zig 0.17.0
+ripsaw run -l rig:build -t 30m -- zig build -j1          # bin/rig (mete run on a mete machine)
+bin/rig --version                                        # rig 0.7.x
+RIG_OUT_DIR=$(mktemp -d) bin/rig run examples/hello.rig  # hello, rig
+RIG_UNIT_LAUNCHER="ripsaw run -l rig:unit -t 5m --" swarm test/rig.rip -q -w 4
+```
+
+The last line is the core suite; it is green when it ends with no job
+died (`.swarm/died` empty). On a mete machine, leave
+`RIG_UNIT_LAUNCHER` unset. The first run builds every pack and takes
+longer than the two to three minutes of a warm run.
+
+## 5. The other machines (optional)
+
+- **pup:** `ssh pup`, an alias in `~/.ssh/config` for an address on the
+  owner's local network; reachable only from there. Its work goes
+  through mete ([machines.md](machines.md)).
+- **burst:** a GCP Spot VM. Starting and stopping it needs the runbook
+  (`git@github.com:shreeve/runbooks`, folder `host-gcp-burst/`), the
+  `gcloud` CLI logged in to an account with rights on its GCP project,
+  and the ssh key the runbook's config names. `./start` writes the
+  `burst` alias into `~/.ssh/config.d/burst` (a new address every
+  start); `./stop` stops it. Its tools are in the runbook's README.
+
+## 6. What the owner carries over
+
+These live in no repository and are the owner's to move:
+
+- **ssh keys** for GitHub, pup, and burst, and the `~/.ssh/config`
+  entries for pup; **gcloud credentials** for burst; **gh**'s login.
+- **`~/bin/wt`** and **`send-imessage`** (texts to the owner; macOS
+  Messages only).
+- **The projection corpus,**
+  `~/Data/Code/Claude/rig/rig/v1/r073/proj-review/final.jsonl.gz`
+  (3.2 MB), which the projection gates read
+  ([gates.md](gates.md)); its generator is in the record.
+- **The notes folder** `~/Data/Code/Claude/rig/rig/`: session logs,
+  probes, raw gate output. What was decided from it is in this
+  repository; it is history.
+- **Claude's memory** for this project
+  (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`); the rules
+  that govern the work are restated in [rules.md](rules.md).

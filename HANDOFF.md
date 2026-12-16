@@ -104,6 +104,7 @@ In Trig's checkout, `tools/rig-pin` names the Rig commit Trig uses.
 | The language | [SPEC.md](SPEC.md), [CORE.md](docs/CORE.md), [SYNTAX.md](docs/SYNTAX.md), [STD.md](docs/STD.md); every doc in [docs/README.md](docs/README.md) |
 | What changed | [CHANGELOG.md](CHANGELOG.md), [docs/releases/](docs/releases/) |
 | The compiler | [INTERNALS.md](docs/internals/INTERNALS.md), [architecture.md](docs/internals/architecture.md), [tests.md](docs/internals/tests.md) |
+| Setting up a new machine | [setup.md](docs/internals/process/setup.md) |
 | Gates, machines, releases, rules | [docs/internals/process/](docs/internals/process/README.md) |
 | Slowdowns to fix | [slow-rows.md](docs/internals/slow-rows.md) |
 | Why things are as they are | [records INDEX](docs/history/records/INDEX.md) |

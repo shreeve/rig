@@ -8,6 +8,7 @@ code in [AGENTS.md](../../../AGENTS.md), and where things stand in
 
 | Page | What it answers |
 |---|---|
+| [setup.md](setup.md) | A new machine from nothing to a green core suite: toolchain, repositories, environment, what the owner carries over |
 | [gates.md](gates.md) | Every check a change or a release passes: command, where it runs, how long, and its pass bar |
 | [machines.md](machines.md) | The Mac (pop, Ripsaw), pup and burst (mete), starting and stopping burst, and timing on pup with its noise method |
 | [release.md](release.md) | A release, step by step: notes, gates, merge, tag, GitHub release, Trig's pin, cleanup |
