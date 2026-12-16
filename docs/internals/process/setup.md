@@ -14,7 +14,7 @@ The layout below is the one the tools assume: every repository under
 | **Rip and Swarm** | Rip's main | `git clone git@github.com:shreeve/rip ~/Data/Code/rip`, then in it `bun install && bun run global`, which links `rip` and `swarm` into `~/.bun/bin` | `swarm test/rig.rip`, the test runner |
 | **bash, GNU `timeout`** (or `gtimeout`), **perl** | any recent | the system, or Homebrew's coreutils on macOS | the scripts of `test/cli` |
 | **Python 3** | 3.15 is what runs here | the system or Homebrew | `test/views/views.py`, `tools/*.py`, the projection and cost tools in the records |
-| **A scheduler** | Ripsaw (the Mac) or mete (pup, burst) | Ripsaw: Go 1.24+, `go build -o ~/.local/bin/ripsaw ./cmd/ripsaw` in `~/Data/Code/ripsaw`; mete: its repository's guide | every CPU-heavy job ([machines.md](machines.md)) |
+| **A scheduler** | Ripsaw (all three machines) | Ripsaw: Go 1.24+, `go build -o ~/.local/bin/ripsaw ./cmd/ripsaw` in `~/Data/Code/ripsaw` | every CPU-heavy job ([machines.md](machines.md)) |
 | **`wt`** | the owner's script | a bash script in `~/bin/wt`, kept in no repository: copy it over | `wt new NAME [BASE]`, `wt done NAME` |
 | **gh** | any | GitHub's CLI, logged in | PRs, merges, releases |
 
@@ -45,7 +45,7 @@ the compiler's:
 
 | Variable | What |
 |---|---|
-| `RIG_UNIT_LAUNCHER` | the command each suite unit runs under; on a Ripsaw machine `ripsaw run -l rig:unit -t 5m --`. Unset, the runner uses mete when a mete pool runs, and otherwise runs units outside any pool, with no warning |
+| `RIG_UNIT_LAUNCHER` | the command each suite unit runs under; on a Ripsaw machine `ripsaw run -l rig:unit -t 5m --`. Unset, the runner uses Ripsaw when its pool runs and stops with an error otherwise |
 | `RIG_OUT_DIR` | where `rig` writes the emitted package and its Zig; give each parallel job its own |
 | `RIG_BUILD_STORE` | a build store shared by every program and checkout (the suite sets its own) |
 | `RIG_STD` | read `std/` from this folder instead of the copy built into `bin/rig` |
@@ -63,22 +63,21 @@ among them); the compiler no longer reads it.
 ```sh
 cd ~/Data/Code/rig
 mise install                                             # Zig 0.17.0
-ripsaw run -l rig:build -t 30m -- zig build -j1          # bin/rig (mete run on a mete machine)
+ripsaw run -l rig:build -t 30m -- zig build -j1          # bin/rig
 bin/rig --version                                        # rig 0.7.x
 RIG_OUT_DIR=$(mktemp -d) bin/rig run examples/hello.rig  # hello, rig
 RIG_UNIT_LAUNCHER="ripsaw run -l rig:unit -t 5m --" swarm test/rig.rip -q -w 4
 ```
 
 The last line is the core suite; it is green when it ends with no job
-died (`.swarm/died` empty). On a mete machine, leave
-`RIG_UNIT_LAUNCHER` unset. The first run builds every pack and takes
+died (`.swarm/died` empty). The first run builds every pack and takes
 longer than the two to three minutes of a warm run.
 
 ## 5. The other machines (optional)
 
 - **pup:** `ssh pup`, an alias in `~/.ssh/config` for an address on the
   owner's local network; reachable only from there. Its work goes
-  through mete ([machines.md](machines.md)).
+  through Ripsaw ([machines.md](machines.md)).
 - **burst:** a GCP Spot VM. Starting and stopping it needs the runbook
   (`git@github.com:shreeve/runbooks`, folder `host-gcp-burst/`), the
   `gcloud` CLI logged in to an account with rights on its GCP project,

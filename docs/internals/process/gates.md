@@ -70,8 +70,9 @@ For a change to the view checker or the read-view projection, the
 0.7.4 gates run again. Their tools are kept with the record,
 [records/2026-12/projection/tools/](../../history/records/2026-12/projection/README.md);
 each script's first lines say its arguments. They shard by
-`METE_INDEX` of `METE_COUNT`, so they run on burst through
-`mete run -l rig:proj -n N -t LIMIT -- python3 SCRIPT ...`.
+`METE_INDEX` of `METE_COUNT` (names kept from mete); on burst, run
+`ripsaw run -l rig:proj -n N -t LIMIT -- sh -c 'METE_INDEX=$RIPSAW_INDEX
+METE_COUNT=$RIPSAW_COUNT python3 SCRIPT ...'`.
 
 | Gate | What runs | Pass bar (as at 0.7.4's 70b3ff74a) |
 |---|---|---|

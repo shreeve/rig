@@ -9,19 +9,20 @@ the checker or the language. Every change updates this page.
 
 ## State
 
-- **Release:** `v0.7.4` <!-- TODO(post-tag): commit, date, PR number -->,
+- **Release:** `v0.7.4` (main bba976654, 2026-12-15, PR #1515),
   the read-view projection: a place reached through an established read
   view is itself a read view ([notes](docs/releases/v0.7.4.md),
   [record](docs/history/records/2026-12/projection/README.md)). It is on
   by default; `RIG_PROJECTION=0` turns it off. `v0.7.3` is 7a571aa52.
   The plan to 1.0: 0.7.x the language, 0.8 the standard library, 0.9
   freeze and tooling, then 1.0.
-- **Branches:** `main` only, and no worktrees
-  <!-- TODO(post-tag): confirm rule074, projection, docs074, dropviews and every worktree are gone -->.
+- **Branches:** `main`, plus short-lived PR branches; no worktrees
+  but a PR's own, deleted when it lands (checked after the tag).
   Old work is kept as `archive/*` tags
   ([archive-tags.md](docs/history/records/archive-tags.md)).
 - **Trig** (the TypeScript checker written in Rig, Rig's main workload)
-  is pinned to <!-- TODO(post-tag): Trig's pin to v0.7.4, its PR -->.
+  is pinned to Rig main 236252c0a (trig#697); its pin to `v0.7.4` is
+  trig#701, gated, with its timing for the owner before it merges.
   It beats tsrs in all 64 cells on pup and the Mac
   ([record](docs/history/records/2026-11/64-of-64/README.md);
   [trig-speed.md](docs/internals/trig-speed.md) says what is known).
@@ -29,9 +30,9 @@ the checker or the language. Every change updates this page.
   more instructions with the rule on, against a 0.15% bar; the owner
   said "Ship 0.7.4 with it, fix in 0.7.5" ([slow-rows row 9](docs/internals/slow-rows.md)).
 - **Toolchain:** Zig 0.17.0 (`mise.toml`) and Nexus 2.4 beside the
-  checkout. Machines: the Mac (pop) on Ripsaw; pup and burst on mete
-  ([machines.md](docs/internals/process/machines.md))
-  <!-- TODO(post-tag): pup and burst after their move to Ripsaw -->.
+  checkout. Machines: the Mac (pop), pup and burst all on
+  Ripsaw since 2026-12-15; mete is retired
+  ([machines.md](docs/internals/process/machines.md)).
 - **Nothing runs on a schedule:** no CI, no crons, no nightlies. Gates
   run when a change asks for them ([gates.md](docs/internals/process/gates.md)).
 
