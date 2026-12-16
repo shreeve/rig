@@ -139,6 +139,9 @@ fn decide(self: *Checker, root: *Sexp, e: Sexp, obj_ty: TypeId, ty: TypeId) Erro
 fn placeType(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
     if (e.isKind(.member)) {
         const name = self.text(ir.Member.name(e));
+        // A type of no parameters, local or imported: its field's type
+        // as declared, which nothing substitutes.
+        if (self.ctx.types.get(sema.unwrapAccess(self.ctx, obj_ty)) == .nominal) return if (sema.lookupDataFieldConst(self.ctx, obj_ty, name)) |f| f.ty else null;
         if (try sema.lookupDataField(self.ctx, obj_ty, name)) |f| return f.ty;
         const decl = sema.nominalDecl(self.ctx, sema.unwrapAccess(self.ctx, obj_ty)) orelse return null;
         const module_id = decl.module_id orelse return null;
