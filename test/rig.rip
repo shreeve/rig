@@ -472,6 +472,7 @@ put = (path, text) ->
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, text) unless existsSync(path) and readFileSync(path, 'utf8') is text
 
+# burst-core: native-ripsaw-runner 1
 # RIG_UNIT_LAUNCHER can name a custom launcher. An empty value explicitly
 # selects direct execution. On a managed host even a cold pool accepts a run.
 meteLauncher = ->
