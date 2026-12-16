@@ -548,11 +548,13 @@ chain's `find`, `min`, `max`, `min_by`, or `max_by` gives over an owner
 of a call's view of an owner kept in a name declared before the header
 (`match pass(xs)[0]` with `v => k = v`), a `!` header's name as a branch
 of a value that is a read view (`keep = if !op as v` with `v` and `else
-?dp`), and a header over a name that owns what its own header took (`if
-mko() as v0` or `while !xs.pop() as v0`, with `match v0`). Each is an
-error with an exact fix, and the program with the `?` emits the same Zig.
-Over a read view (`@xs` in a `?@` method, `qb.xs` of a `qb: ?Box`,
-`pass(vw)[0]` of a `vw = ?xs`) the names are read views and need no mark.
+?dp`), and a header over a name another header bound that owns what it
+took (`if mko() as v0`, `while !xs.pop() as v0`, `for v0 in <xs`) or is a
+write view (`if !o as v0`, `for v0 in !xs`), with `match v0` or
+`v0.find(f) as w`. Each is an error with an exact fix, and the program
+with the `?` emits the same Zig. Over a read view (`@xs` in a `?@` method,
+`qb.xs` of a `qb: ?Box`, `pass(vw)[0]` of a `vw = ?xs`) the names are read
+views and need no mark.
 
 ```rig reject
 sub main()
