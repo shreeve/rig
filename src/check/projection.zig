@@ -63,11 +63,15 @@ pub fn place(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
     // The object of a field or element being checked is read as that
     // path's object (`contextOf`), unless it is a method's self.
     if (CompatCheck.sameNode(e, self.expect.path_object) and !CompatCheck.sameNode(e, self.expect.self_obj)) return null;
-    // Whether it is reached through a read view first: most places are
-    // not, and are left before their own type is looked up.
-    if (!try throughTyped(self, e, obj_ty)) return null;
+    // An object that is a view is mostly a read view a path starts at,
+    // and its place mostly plain data: that is looked up first. Any
+    // other object is mostly no read view's part, left before its
+    // place's type is looked up.
+    const viewed = isViewType(self, obj_ty);
+    if (!viewed and !try throughTyped(self, e, obj_ty)) return null;
     const ty = (try placeType(self, e, obj_ty)) orelse return null;
     if (!try plainless(self, ty, self.ctx.span(e).start)) return null;
+    if (viewed and !try throughTyped(self, e, obj_ty)) return null;
     return decide(self, root, e, obj_ty, ty);
 }
 
@@ -139,6 +143,9 @@ fn decide(self: *Checker, root: *Sexp, e: Sexp, obj_ty: TypeId, ty: TypeId) Erro
 fn placeType(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
     if (e.isKind(.member)) {
         const name = self.text(ir.Member.name(e));
+        // A type of no parameters, local or imported: its field's type
+        // as declared, which nothing substitutes.
+        if (self.ctx.types.get(sema.unwrapAccess(self.ctx, obj_ty)) == .nominal) return if (sema.lookupDataFieldConst(self.ctx, obj_ty, name)) |f| f.ty else null;
         if (try sema.lookupDataField(self.ctx, obj_ty, name)) |f| return f.ty;
         const decl = sema.nominalDecl(self.ctx, sema.unwrapAccess(self.ctx, obj_ty)) orelse return null;
         const module_id = decl.module_id orelse return null;
