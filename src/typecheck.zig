@@ -2542,7 +2542,9 @@ pub const Checker = struct {
     /// statement the parser found may hold one (`rig.Parser.Mark.rewrite`)
     /// is checked under a mark.
     pub inline fn checkRewritten(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
-        if (sema.projection and comptime !isDeclCheck(check)) return self.checkProjecting(slot, check, args);
+        // The projection rewrites the tree through the parser: a check
+        // given none (a unit test's) checks the program as written.
+        if (sema.projection and comptime !isDeclCheck(check)) if (self.ctx.parser != null) return self.checkProjecting(slot, check, args);
         if (!self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
         return self.checkUnderMark(slot, check, args);
     }
