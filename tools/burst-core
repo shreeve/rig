@@ -9,7 +9,9 @@
 #   ssh burst bash -s -- --bisect SHA AREA... < tools/burst-core
 #
 # That mode runs the selected tests as one Ripsaw job with eight workers.
-# Its verdict identifies the shared job. It is not a release gate.
+# RIG_BISECT_T sets the timeout per run (default 2h). This diagnostic
+# shares 48 GiB across workers. Oracle areas can exceed that limit and
+# compare against a different Trig pin. Use a native gate for releases.
 #
 # SHA is a full commit (on any branch or PR of the repository); AREAs
 # narrow the run as `swarm test/rig.rip AREA...` does. It clones Rig at
@@ -61,12 +63,9 @@ setup() { ripsaw run -l rig:setup -t 20m -- "$@"; }
 mkdir -p "$TMPDIR" || return 1
 S10=${SHA:0:10}; D=$HOME/cpuq/worktrees/rig-core-$S10-$$
 mkdir -m 700 "$D" || return 1
-# The folder is deleted only when no swarm of this run can still have Ripsaw
-# tasks in it: `finished` is 1 before the first swarm starts, 0 while one
-# runs, and 1 again once its summary was read (`ran`). A run that ends
-# any other way (INT, TERM, HUP, PIPE after an ssh drop, a killed swarm,
-# a failed `ran`) leaves its folder, marked .stopped, for the next run to
-# sweep after an hour.
+# The EXIT trap retains a directory while a submission is in flight or
+# the driver cannot confirm completion. A returned setup call or a
+# complete Swarm report allows cleanup even when the verdict is red.
 finished=0
 trap 'exit 130' INT TERM HUP PIPE
 trap 'cd ~; if [ $finished = 1 ]; then rm -rf -- "${D:?}"; else touch "${D:?}/.stopped" 2>/dev/null; fi' EXIT
@@ -76,8 +75,10 @@ setup bash -c '
   git clone -q git@github.com:shreeve/rig.git "$D/rig" || exit 1
   git -C "$D/rig" fetch -q origin "$SHA" 2>/dev/null
   git -C "$D/rig" checkout -q --detach "$SHA" || { echo "burst-core: no commit $SHA"; exit 1; }
-' _ "$D" "$SHA" || { echo "burst-core: Ripsaw setup failed" >&2; return 1; }
+' _ "$D" "$SHA"
+rc=$?
 finished=1
+((rc == 0)) || { echo "burst-core: Ripsaw setup failed" >&2; return 1; }
 find "$HOME/cpuq/worktrees" -maxdepth 2 -type f -path '*/rig-core-*/.stopped' -mmin +60 -print0 2>/dev/null |
   while IFS= read -r -d '' f; do
     d=${f%/.stopped}
@@ -93,8 +94,10 @@ elif ! grep -Fq '# burst-core: native-ripsaw-runner 1' "$D/rig/test/rig.rip" &&
   return 2
 fi
 finished=0
-setup git clone -q --depth 1 git@github.com:shreeve/trig.git "$D/trig" || return 1
+setup git clone -q --depth 1 git@github.com:shreeve/trig.git "$D/trig"
+rc=$?
 finished=1
+((rc == 0)) || { echo "burst-core: Trig setup failed" >&2; return 1; }
 export TRIG=$D/trig RIG_BUILD_STORE=$D/store
 cd "$D/rig" || return 1
 echo "burst-core: Ripsaw, rig $(git rev-parse --short=10 HEAD), trig main $(git -C "$D/trig" rev-parse --short=10 HEAD) (pins rig $(cut -c1-10 < "$D/trig/tools/rig-pin"))"
@@ -111,20 +114,30 @@ suite() {
   local workers=$1
   shift
   if ((bisect)); then
-    ripsaw run -l rig:bisect --max-label 1 --memory-max 48G -t 2h -- \
+    ripsaw run -l rig:bisect --max-label 1 --memory-max 48G -t "${RIG_BISECT_T:-2h}" -- \
       swarm test/rig.rip "$@" -w 8 -q
   else
     swarm test/rig.rip "$@" -w "$workers" -q
   fi
 }
-finished=0
-suite "${RIG_SUITE_W:-64}" "$@" > suite.out 2>&1
-rc=$?
-ran suite.out || return 1
-if ((rc != 0)) && [[ -z $(ls .swarm/died 2>/dev/null) ]]; then
-  echo "burst-core: suite exited $rc without a failed area"; return 1
-fi
-finished=1
+# A failed area makes Swarm exit nonzero. Keep the area report and
+# views comparison in that case. Driver errors can have no failed area.
+run_suite() {
+  local label=$1 rc
+  shift
+  finished=0
+  suite "$@" > "$label.out" 2>&1
+  rc=$?
+  ran "$label.out" || return 1
+  finished=1
+  if ((rc != 0)) && [[ -z $(ls .swarm/died 2>/dev/null) ]]; then
+    echo "burst-core: $label exited $rc without a failed area"
+    tail -20 "$label.out"
+    return 1
+  fi
+  return 0
+}
+run_suite suite "${RIG_SUITE_W:-64}" "$@" || return 1
 dead=$(ls .swarm/died 2>/dev/null)
 if [ -n "$dead" ]; then
   echo "burst-core: $(printf '%s\n' $dead | wc -l) died on the first run:"; sed 's/^/  /' .swarm/errors.log | cut -c1-240
@@ -144,12 +157,7 @@ if [ -n "$dead" ]; then
   dead=""
   if [ -n "${areas// /}" ]; then
     echo "burst-core: rerunning (8 workers): $areas"; rm -rf .swarm
-    finished=0
-    suite 8 $areas > rerun.out 2>&1
-    rc=$?
-    ran rerun.out || return 1
-    ((rc == 0)) || { echo "burst-core: rerun failed ($rc)"; tail -20 rerun.out; return 1; }
-    finished=1
+    run_suite rerun 8 $areas || return 1
     dead=$(ls .swarm/died 2>/dev/null)
   fi
   dead=$(printf '%s\n' $dead $stuck | grep .)
