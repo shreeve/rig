@@ -138,16 +138,16 @@ for m, h, e in (('-?', 't', '?v'), ('?-', '?t', 'v')):
 t('loop_value#-?', 'OWN', 't = mk()\nk = loop\n  if topt(t) as v\n    break ?v\nclr(!t)\nprint(k)')
 t('loop_value#?-', 'OWN', 't = mk()\nk = loop\n  if topt(?t) as v\n    break v\nclr(!t)\nprint(k)')
 t('loop_value#--', 'MARK', 't = mk()\nk = loop\n  if topt(t) as v\n    break v\nprint(k)', 'break v')
-# 5. A part of a name
+# 5. A part of a name: over `?ps`, `x` is a read view, and so is `x.name` (the projection, CORE §2)
 for m, h, e in (('--', 'ps', 'x.name'), ('-?', 'ps', '?x.name'), ('?-', '?ps', 'x.name'), ('??', '?ps', '?x.name')):
-    t(f'part_fld#{m}', {'--': 'MARK', '?-': 'MARK'}.get(m, 'OK'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e}\nprint(k)', f'k = {e}')
-    t(f'part_fld_own#{m}', {'--': 'MARK', '?-': 'MARK'}.get(m, 'OWN'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e}\nps = mkps()\nprint(k)', f'k = {e}')
+    t(f'part_fld#{m}', {'--': 'MARK'}.get(m, 'OK'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e}\nprint(k)', f'k = {e}')
+    t(f'part_fld_own#{m}', {'--': 'MARK'}.get(m, 'OWN'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e}\nps = mkps()\nprint(k)', f'k = {e}')
     e2 = e.replace('x.name', 'x.name[1..4]')
-    t(f'part_sl#{m}', {'--': 'MARK', '?-': 'MARK'}.get(m, 'OK'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e2}\nprint(k)', f'k = {e2}')
+    t(f'part_sl#{m}', {'--': 'MARK'}.get(m, 'OK'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e2}\nprint(k)', f'k = {e2}')
     e3 = f'nm({"?" if m[1] == "?" else ""}x)'
     t(f'part_call#{m}', {'--': 'MARK'}.get(m, 'OK'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e3}\nprint(k)', f'k = {e3}')
     e4 = f'tail({"?" if m[1] == "?" else ""}x.name)'
-    t(f'part_call2#{m}', {'--': 'MARK', '?-': 'MARK'}.get(m, 'OK'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e4}\nprint(k)', f'k = {e4}')
+    t(f'part_call2#{m}', {'--': 'MARK'}.get(m, 'OK'), f'ps = mkps()\nk: ?String = "q"\nfor x in {h}\n  k = {e4}\nprint(k)', f'k = {e4}')
     e5 = e3.replace('nm', 'len').replace('x)', 'x.name)')
     t(f'part_plain#{m}', 'OK', f'ps = mkps()\nk = 0\nfor x in {h}\n  k = {e5}\nps = mkps()\nprint(k)')
 t('part_n', 'OK', 'ps = mkps()\nk = 0\nfor x in ps\n  k = x.n\nps = mkps()\nprint(k)')
@@ -227,16 +227,17 @@ for i, b in enumerate(('v', '?v', '?v[1..]', 'tail(?v)')): t(f'made_part{i}', 'A
 t('made_elem', 'ANY', 'k: ?String = "q"\nmatch mkxs()[0]\n  "" => print("e")\n  v => k = ?v\nprint(k)')
 t('made_headq', 'ANY', 'k: ?String = "q"\nmatch ?mkp().name\n  "" => print("e")\n  v => k = v\nprint(k)')
 t('made_use', 'OK', 'match mkp().name\n  "" => print("e")\n  v => print(v, v[1..])')
-# 13. self
+# 13. self: in a `?@` method `@xs` is a read view (the projection, CORE §2); in a `!@` method it is not
 S = 'obj Box\n  name: String\n  tk: Tok\n  xs: List[String]\n\n  fun f(?@) -> ?String\nBODY    "q"\n\nsub main()\n  b = Box(name: mk(), tk: Tok.name(s: mk()), xs: mkxs())\n  r = ?b.f()\n  print(r)\n'
 def s(id, want, b, at=None): t(id, want, S.replace('BODY', ''.join('    ' + l + '\n' for l in b.split('\n'))), at)
-s('self_fld#--', 'MARK', 'match @tk\n  .name(s) => return s\n  _ => print("o")', '.name(s) => return s'); s('self_fld#-?', 'OK', 'match @tk\n  .name(s) => return ?s\n  _ => print("o")'); s('self_fld#?-', 'OK', 'match ?@tk\n  .name(s) => return s\n  _ => print("o")')
-s('self_for#--', 'MARK', 'for x in @xs\n  return x', 'return x'); s('self_for#-?', 'OK', 'for x in @xs\n  return ?x'); s('self_for#?-', 'OK', 'for x in ?@xs\n  return x')
-s('self_lines', 'MARK', 'for x in @name.lines()\n  return x', 'return x'); s('self_lines_q', 'OK', 'for x in ?@name.lines()\n  return x')
+s('self_fld#--', 'OK', 'match @tk\n  .name(s) => return s\n  _ => print("o")', '.name(s) => return s'); s('self_fld#-?', 'OK', 'match @tk\n  .name(s) => return ?s\n  _ => print("o")'); s('self_fld#?-', 'OK', 'match ?@tk\n  .name(s) => return s\n  _ => print("o")')
+s('self_for#--', 'OK', 'for x in @xs\n  return x', 'return x'); s('self_for#-?', 'OK', 'for x in @xs\n  return ?x'); s('self_for#?-', 'OK', 'for x in ?@xs\n  return x')
+s('self_lines', 'OK', 'for x in @name.lines()\n  return x', 'return x'); s('self_lines_q', 'OK', 'for x in ?@name.lines()\n  return x')
 t('self_whole', 'OK', 'enum V\n  a(s: String)\n  z\n\n  fun f(?@) -> ?String\n    match @\n      .a(s) => return s\n      .z => return "q"\n\nsub main()\n  v = V.a(s: mk())\n  r = ?v.f()\n  print(r)\n')
 t('self_write', 'MARK', 'obj Box\n  xs: List[String]\n\n  fun f(!@) -> ?String\n    for x in @xs\n      return x\n    "q"\n\nsub main()\n  b = Box(xs: mkxs())\n  r = !b.f()\n  print(r)\n')
 # 14. Twins: no header
-TW = dict.fromkeys('view_fld_b view_fsl_b view_idx_b view_lidx_b view_lsub_b write_text_b write_fld_b'.split(), 'MARK')
+# A place reached through a read view is one (the projection, CORE §2); through a write view it takes its `?`.
+TW = dict.fromkeys('write_text_b write_fld_b'.split(), 'MARK')
 def tw(id, sig, e, ty='?String', arg=None): t('tw_' + id, TW.get(id, 'OK'), f'sub g({sig})\n  k = {e}\n  print(k)\n\nsub main()\n  ps = mkps()\n  xs = mkxs()\n  xss = mkxss()\n  h = H(hv: ?xs[0])\n  print(ps.len, xs.len, xss.len, h.hv)\n  g({arg})\n', f'k = {e}')
 for q in ('', '?'):
     n = 'q' if q else 'b'

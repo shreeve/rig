@@ -139,7 +139,8 @@ f('mh_el', 'mh', 'match [?t[0..], ?t[2..]][0]\n  "" => print("e")\n  v =>\n    B
 for k, b in (('vs', 'fr'), ('vs', 'p1'), ('ov', 'io'), ('vt', 'tm')): f(b + '_' + k, k, F[b]['text'], 'text', F[b]['val'], loop=F[b]['loop'])
 f('mw_hh', 'hh', 'match S.hv\n  "" => print("e")\n  v =>\n    BODY\n', 'text', True)
 
-# Parts of a name: part -> (text, marked text, class of the result, 1: an owned place, so a view of it takes its own `?` even where the name is a view; 2: an existing view, forwarded bare)
+# Parts of a name: part -> (text, marked text, class of the result, 1: an owned place, a view where the name is one (the
+# projection, CORE §2); 2: an existing view, forwarded bare)
 PART = {
  'text': {'self': ('v', '?v', 'text', 0), 'sl': ('v[1..]', '?v[1..]', 'text', 0), 'call': ('tail(v)', 'tail(?v)', 'text', 0), 'trim': ('v.trim()', '?v.trim()', 'text', 0)},
  'P': {'self': ('v', '?v', 'P', 0), 'fld': ('v.name', '?v.name', 'text', 1), 'fsl': ('v.name[1..]', '?v.name[1..]', 'text', 1), 'call': ('nm(v)', 'nm(?v)', 'text', 0)},
@@ -154,7 +155,8 @@ INB = ('new', 'tsk', 'clo', 'use')
 # Sources: how the header reaches the owner. (decl after the owner, subject with no mark, marked, status)
 def source(s, k):
     X = {'own': k, 'fld': 'b.' + k, 'self': '@' + k, 'qpar': 'qb.' + k}.get(s)
-    if X: return '', X, '?' + X, 'PLACE'
+    # A field of self in a `?@` method, or of a read view parameter, is a read view (the projection, CORE §2).
+    if X: return '', X, '?' + X, 'VIEW' if s in ('self', 'qpar') else 'PLACE'
     P = {'tfld': f'mkbox().{k}', 'tel': f'mkL{k}()[0]', 'tch': f'mkbb().b.{k}', 'tce': f'mkbl()[0].{k}', 'tme': f'mkbox().g_{k}()', 'tsl': f'mk{k}()[0..]', 'tfs': f'mkbox().{k}[0..]', 'tnn': f'(mkn{k}() ?? mk{k}())'}.get(s)
     if P: return '', P, '?' + P, 'TEMP'
     if s == 'tcl': return '', f'pass_{k}(mkbox().{k})', f'pass_{k}(?mkbox().{k})', 'TEMP'
@@ -162,7 +164,6 @@ def source(s, k):
     return {'view': (f'vw = ?{k}\n', 'vw', '?vw', 'VIEW'), 'fview': (f'vw = ?b.{k}\n', 'vw', '?vw', 'VIEW'), 'par': ('', 'vw', '?vw', 'VIEW'), 'held': (f'hw = !{k}\n', 'hw', '?hw', 'PLACE'),
      'call': ('', f'pass_{k}({k})', f'pass_{k}(?{k})', 'PLACE'), 'cview': (f'vw = ?{k}\n', f'pass_{k}(vw)', f'pass_{k}(?vw)', 'VIEW'),
      'slc': ('', f'{k}[0..]', f'?{k}[0..]', 'PLACE'), 'sview': (f'vw = ?{k}\n', 'vw[0..]', '?vw[0..]', 'VIEW'), 'temp': ('', f'mk{k}()', f'?mk{k}()', 'TEMP')}[s]
-VWS = ('view', 'par', 'cview')  # sources that are a view held in a name
 SRC = ['own', 'fld', 'self', 'qpar', 'view', 'fview', 'par', 'held', 'call', 'cview', 'slc', 'sview', 'bang'] + TEMPS
 ind = lambda s, n: ''.join('  ' * n + l + '\n' for l in s.split('\n') if l)
 def put(text, body):
@@ -187,10 +188,8 @@ def program(levels, src, part, keep, nxt, marks):
     # argument, `pass_xs(?xs)`, it changes nothing, as the parameter is a view already.
     if levels[0][0] in ('mx', 'pn') and src in ('call', 'cview'): marked = '?' + bare
     subj = marked if marks[0] == '?' else bare; fixes.append(marked)
+    # An element of what a view views is reached through it, so a view too (`match vw[0]`, `match pass_xs(vw)[0]`).
     if marks[0] == '?' and st != 'TEMP': st = 'VIEW'
-    # An element of what a view views is an owned part (CORE §2, clarification 1): with no `?` on the header, the
-    # name `match vw[0]` binds is for use, as it is over an owner's element.
-    elif levels[0][0] in ('mx', 'pn') and src in VWS: st = 'PLACE'
     top = st
     for i, (fm, via) in enumerate(levels):
         fo = F[fm]
@@ -199,9 +198,7 @@ def program(levels, src, part, keep, nxt, marks):
             if p is None: return
             nt = 'v%d' % i; texts[-1] = re.sub(r'\bv\b(?!\()', nt, texts[-1]) if 0 else texts[-1]
             if marks[i] == '?': subj = p[1]; st = 'VIEW'
-            else:
-                subj = p[0]
-                if p[3] == 1 and st == 'VIEW': st = 'PLACE'
+            else: subj = p[0]
             fixes.append(re.sub(r'\bv\b', 'v%d' % (i - 1), p[1])); subj = re.sub(r'\bv\b', 'v%d' % (i - 1), subj)
         t = fo['text'].replace('S0', k if src in ('own', 'slc', 'call') else 'mk()').replace('S', subj) if 'S0' not in fo['text'] else fo['text'].replace('S0', 'zz').replace('S', subj)
         t = re.sub(r'\bv\b', 'v%d' % i, t); t = re.sub(r'\bw\b', 'w%d' % i, t); t = re.sub(r'\bi\b', 'i%d' % i, t)
@@ -309,7 +306,7 @@ def program(levels, src, part, keep, nxt, marks):
     for i, l in enumerate(srctext.split('\n'), 1):
         if l.strip() == body_key(keep, e, R, n): keepline = i
     if R == 'int' or marks[-1] == '?' or keep == 'use' or p[3] == 2: mark = False
-    elif st == 'PLACE' or p[3] == 1: mark = True
+    elif st == 'PLACE': mark = True
     else: mark = False
     # Does the loan check reject it, whatever the marks?
     own = False

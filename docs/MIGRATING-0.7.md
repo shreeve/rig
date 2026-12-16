@@ -540,6 +540,55 @@ every one. Where a loop keeps several, one
 compiles in 0.7.1 too, so a program that must build with both is marked
 there. ([SPEC, Names a header binds](../SPEC.md#names-a-header-binds))
 
+## The keeps 0.7.4 let stand bare (0.7.5)
+
+0.7.5 asks for the same `?` in four places 0.7.4 missed: a text element a
+chain's `find`, `min`, `max`, `min_by`, or `max_by` gives over an owner
+(`if xs.find(f) as v` of an `xs: List[String]`, kept as `k = v`), a part
+of a call's view of an owner kept in a name declared before the header
+(`match pass(xs)[0]` with `v => k = v`), a `!` header's name as a branch
+of a value that is a read view (`keep = if !op as v` with `v` and `else
+?dp`), and a header over a name another header bound that owns what it
+took (`if mko() as v0`, `while !xs.pop() as v0`, `for v0 in <xs`) or is a
+write view (`if !o as v0`, `for v0 in !xs`), with `match v0` or
+`v0.find(f) as w`. Each is an error with an exact fix, and the program
+with the `?` emits the same Zig. Over a read view (`@xs` in a `?@` method,
+`qb.xs` of a `qb: ?Box`, `pass(vw)[0]` of a `vw = ?xs`) the names are read
+views and need no mark.
+
+```rig reject
+sub main()
+  xs = List[String]()
+  !xs.push(String("alpha"))
+  k: ?String = "none"
+  if xs.find(|q| q.len > 2) as v
+    k = v
+  print(k)
+```
+
+```error
+`v` is for use: the `as` that binds it reads `xs` with no `?`; to keep it in `k`, write `?v`, or `?xs.find(|q| q.len > 2) as v`
+```
+
+```rig
+sub main()
+  xs = List[String]()
+  !xs.push(String("alpha"))
+  k: ?String = "none"
+  if xs.find(|q| q.len > 2) as v
+    k = ?v
+  print(k)
+```
+
+```output
+alpha
+```
+
+`tools/migrate-marks.sh --apply PATH` writes each `?` these errors
+offer (the fix loop of `tools/migrate-0.7.py`, with `--once-steps=off`
+and only the rules `view.kept` and `view.returned`); without `--apply` it
+prints the diff. The marked program also builds with 0.7.4.
+
 ## `os.exit` never returns
 
 From 0.7.2, `os.exit` is declared `-> Never`

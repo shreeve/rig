@@ -78,6 +78,8 @@ Options:
   --dry-run            print the diff and change nothing (the default)
   --once-steps=WHICH   `all`, `off`, or a comma list of step names; by
                        default every step not marked "not yet"
+  --only=RULES         make only the fixes of these rules (a comma list of
+                       src/fixits.zig ids); any other is printed MANUAL
   --swap FILE          run the steps named on FILE, UNSEEN or CHANGED in
                        its ledger, and enter it (repeat for each file)
   --mark               enter the files in the ledger for the steps named,
@@ -135,6 +137,8 @@ M6 = _load("migrate06", "migrate-0.6.py")
 
 LEDGER = "migrate-0.7.ledger"
 ROUNDS = 10
+# The rules whose fixes are made (`--only`); empty: every exact fix.
+ONLY = set()
 KEEP = M6.KEEP
 ENC = "surrogateescape"  # bytes that are not UTF-8 survive a round trip
 
@@ -1101,6 +1105,9 @@ def fix_round(tree, rig, jobs, scratch, rnd, held=frozenset()):
             if fx.get("kind") != "exact":
                 left.append(("MANUAL", w, fx["message"]))
                 continue
+            if ONLY and fx["rule"] not in ONLY:
+                left.append(("MANUAL", w, fx["message"] + " (%s, not among --only's rules)" % fx["rule"]))
+                continue
             mapped = []
             for e in fx["edits"]:
                 a, b = places.offset(root, e["file"], e["start"]), places.offset(root, e["file"], e["end"], end=e["end"] > e["start"])
@@ -1221,6 +1228,8 @@ def main(argv):
             mark = True
         elif a.startswith("--once-steps="):
             which = a.split("=", 1)[1]
+        elif a.startswith("--only="):
+            ONLY.update(r for r in a.split("=", 1)[1].split(",") if r)
         elif a in ("--rig", "--ledger", "--swap", "-j") and i + 1 < len(argv):
             i += 1
             if a == "--swap":

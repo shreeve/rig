@@ -97,9 +97,14 @@ def rows():
             for hm, km in itertools.product('-?', '-?'):
                 e = q if km == '?' else b; x = keep(k, e, kind == 'plain', km == '?')
                 if not x: continue
-                dec, line, use = x; mark = kind == 'own' and km == '-'
-                want = 'MARK' if mark else 'OK'
-                if k == 'ret' and nxt != 'none' and not mark and kind != 'plain': want = 'OWN' if kind == 'own' or nxt == 'chgt' else 'REF'
+                # An owned part of a name a bare header binds over a local owner is for use; over a read view (the
+                # twin's `v: ?R`, or `ret`'s `s: ?…`) it is a read view (the projection, CORE §2).
+                dec, line, use = x; mark = kind == 'own' and km == '-' and hm == '-' and k != 'ret'
+                def wf(mark):
+                    want = 'MARK' if mark else 'OK'
+                    if k == 'ret' and nxt != 'none' and not mark and kind != 'plain': want = 'OWN' if kind == 'own' or nxt == 'chgt' else 'REF'
+                    return want
+                want, wtw = wf(mark), wf(False)
                 hd = lambda s: text.replace('S', ('?' if hm == '?' else '') + s, 1)
                 act = {'none': '', 'chgo': f's = {mk}(?t)\n', 'chgt': 'clr(!t)\n'}[nxt]; pre = R + (MKE if mk == 'mke' else '')
                 if k == 'ret':
@@ -113,5 +118,5 @@ def rows():
                 at = lambda s: next(i for i, l in enumerate(s.split('\n'), 1) if l.strip() == line)
                 fam = f'part.{hn}:own:{pn}:{k}:{nxt}'; tfam = f'parm.{hn}:own:{pn}:{k}:{nxt}'; fx = [q, '?s']
                 out.append(dict(id=f'{fam}:{hm}{km}', fam=fam, mark=hm + km, want=want, line=at(h), fixes=fx, cls=kind, src=h, twin=f'{tfam}:{km}'))
-                if hm == '-': out.append(dict(id=f'{tfam}:{km}', fam=tfam, mark=km, want=want, line=at(tw), fixes=fx[:1], cls=kind, src=tw))
+                if hm == '-': out.append(dict(id=f'{tfam}:{km}', fam=tfam, mark=km, want=wtw, line=at(tw), fixes=fx[:1], cls=kind, src=tw))
     return out

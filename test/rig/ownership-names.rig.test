@@ -31721,9 +31721,7 @@ fail "names h98e s1_filter", "23:9: `v` is for use: the `for` that binds it read
       k = v
     print(k)
 
-test "names h98e s1_find", release: true, '''
-  alpha beta gamma delta epsilon
-'''
+fail "names h98e s1_find", "23:9: `v` is for use: the `as` that binds it reads `xs` with no `?`; to keep it in `k`, write `?v`, or `?xs.find(|q| q.len > 2) as v`"
   # mark
   obj P
     name: String
@@ -31884,9 +31882,7 @@ fail "names h98e s1_plain", "23:9: a view of `xs[0]` is kept here, so it is writ
       k = xs[0]
     print(k)
 
-test "names h98e s2_call", release: true, '''
-  alpha beta gamma delta epsilon
-'''
+fail "names h98e s2_call", "24:14: `v` is for use: the `match` that binds it reads `pass(xs)[0]` with no `?`; to keep it in `k`, write `?v`, or `match ?pass(xs)[0]`"
   # mark
   obj P
     name: String
@@ -31971,9 +31967,7 @@ test "names h98e s2_callq", release: true, '''
       v => k = v
     print(k)
 
-test "names h98e s2_fld", release: true, '''
-  alpha beta gamma delta epsilon
-'''
+fail "names h98e s2_fld", "23:14: `v` is for use: the `match` that binds it reads `passp(p).name` with no `?`; to keep it in `k`, write `?v`, or `match ?passp(p).name`"
   # mark
   obj P
     name: String
