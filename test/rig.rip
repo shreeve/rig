@@ -480,9 +480,10 @@ meteLauncher = ->
   if first.startsWith('pool: running') then 'mete run -l rig:unit -t 5m --' else ''
 defaultLauncher = ->
   # A staged client must never start a second pool beside a live release.
-  unless process.env.RIPSAW_ACTIVE is '1'
+  if Bun.which('mete') and process.env.RIPSAW_ACTIVE isnt '1'
     previous = meteLauncher()
     return previous if previous.length
+    throw Error.new('rig.rip: Mete installed but its pool is down, refusing an unpooled suite.')
   return 'ripsaw run -l rig:unit --' if Bun.which('ripsaw')
   throw Error.new('rig.rip: neither Ripsaw nor a running Mete pool is available, refusing an unpooled suite. Set RIG_UNIT_LAUNCHER= explicitly for local execution.')
 launcher = (process.env.RIG_UNIT_LAUNCHER ?? defaultLauncher()).trim().split(/\s+/).filter(Boolean)
