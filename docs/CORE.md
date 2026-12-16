@@ -388,9 +388,7 @@ Plain data is copied; on plain data, `?` makes a view instead. No view
 outlives what it views, whatever is written. A `?` may be written for a use
 too, or on a read view already established, and changes nothing there.
 Every `!` is written, so a held write view given bare where a read view
-goes is only read. *(built*, but for a `?` over a returned branch of read
-views: `return ?(a if c else b)` of `a, b: ?String` is rejected today,
-where `return ?a if c else ?b` is accepted*)*
+goes is only read. *(built)*
 
 **A read view is established where its `?` is written: in a type or on a
 value.** In a type: a `?T` parameter, field, or element, a name declared

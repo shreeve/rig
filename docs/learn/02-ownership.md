@@ -192,6 +192,22 @@ a `p: ?Person`. A kept read view has one `?` between it and its owner, here
 the one at the call. Plain data is copied; on plain data, `?` makes a view
 instead.
 
+A `?` over a branching value views each branch: `?(city if c else town)`
+is `?city if c else ?town`. It works over owners, as below, and over read
+views such as `a` and `b` in `longest`, where it changes nothing:
+
+```rig
+sub main()
+  city = String("Lisbon")
+  town = String("Porto")
+  r = ?(city if city.len > 5 else town)
+  print(r)
+```
+
+```output
+Lisbon
+```
+
 ## Keeping what a loop finds
 
 A `for` uses what it walks, so `for line in text.lines()` needs no `?`, and
@@ -765,8 +781,6 @@ checked against the value it came from.**
   rejected. A function called as a value, `f(?x, ?y)`, is known only
   by its type, which has no `from` or `keeps`: its result views every
   argument that could hold it.
-- `?(a if c else b)` is planned. Today, put a sigil on each branch:
-  `?a if c else ?b`.
 - A `for` over a `List` of owners that a call makes, `for x in
   names()`, is planned. Today, bind the list to a name first.
 - A cycle is reported at exit in a debug build, but not found or
