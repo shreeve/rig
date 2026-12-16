@@ -1,0 +1,5 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a21_map_get_hold.rig:4:7: error: `m.get(1)` keeps a view of `m` while `o` lives; write `?m.get(1)`
+  o = m.get(1)
+      ^
+exit=1

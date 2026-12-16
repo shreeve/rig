@@ -1,0 +1,30 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c9b.rig
+c9b.rig:1:7: error: `fun g[T]` copies a `T`: write `[T: Copy]`
+fun g[T](o: ?(T?), d: ?T) -> ?T from o, d
+      ^
+c9b.rig:3:5:   note: here
+    x
+    ^
+c9b.rig:12:9: error: `g[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns
+  print(g(?os, ?d))
+        ^
+c9b.rig:3:5:   note: a `T` is taken here from inside an optional that still owns it, where `as` binds it
+    x
+    ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c9b.rig
+c9b.rig:1:7: error: `fun g[T]` copies a `T`: write `[T: Copy]`
+fun g[T](o: ?(T?), d: ?T) -> ?T from o, d
+      ^
+c9b.rig:3:5:   note: here
+    x
+    ^
+c9b.rig:12:9: error: `g[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns
+  print(g(?os, ?d))
+        ^
+c9b.rig:3:5:   note: a `T` is taken here from inside an optional that still owns it, where `as` binds it
+    x
+    ^
+[exit 1]

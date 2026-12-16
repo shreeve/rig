@@ -1,0 +1,15 @@
+diff --git a/src/alloc.zig b/src/alloc.zig
+index dfc97d480..5367dff39 100644
+--- a/src/alloc.zig
++++ b/src/alloc.zig
+@@ -573,7 +573,9 @@ pub const Heap = struct {
+         // segment, as a server's worker's, up to 2 MiB it has not
+         // written. A worker started ahead of the work keeps small pages
+         // for its first segment's first 2 MiB (`startSmall`).
+-        const first_small = h.start_small and h.segment == null;
++        // half (slow row 3): a heap that does not lead keeps its first
++        // segment's first 2 MiB in small pages, as `startSmall` gives.
++        const first_small = h.segment == null and (h.start_small or !leads(h));
+         const huge = builtin.os.tag == .linux and if (first_small) firstHalfSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge);
+         // The header's page, of a segment of small pages: with the
+         // segment's first window, or alone, each page then faulting in

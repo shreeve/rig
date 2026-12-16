@@ -1,0 +1,17 @@
+enum E
+  num(n: Int)
+  pair(a: Int, b: Int)
+
+fun at(xs: ?List[E]) -> ?E
+  ?xs[0]
+
+sub main()
+  xs = List[E]()
+  !xs.push(E.num(n: 11))
+  e = at(?xs)
+  !xs.clear()
+  for i in 0..200
+    !xs.push(E.pair(a: i, b: i))
+  match e
+    .num(n) => print(n)
+    .pair(:a, :b) => print(a, b)

@@ -1,0 +1,6 @@
+obj R
+  name: String
+
+sub main()
+  r = R(name: "lit")
+  print(r.name)

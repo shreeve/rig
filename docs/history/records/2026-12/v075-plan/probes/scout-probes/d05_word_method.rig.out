@@ -1,0 +1,5 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d05_word_method.rig:13:7: error: `b.first()` keeps a view of `b` while `w` lives; write `?b.first()`
+  w = b.first()
+      ^
+exit=1

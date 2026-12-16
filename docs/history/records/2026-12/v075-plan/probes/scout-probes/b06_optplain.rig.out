@@ -1,0 +1,20 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b06_optplain.rig:8:3: error: cannot change `xs` while a read view of it is still in use
+  !xs.clear()
+  ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b06_optplain.rig:7:10:   note: a read view of `xs` is made here
+  x = g(?xs)
+         ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b06_optplain.rig:11:9:   note: still used here
+  print(x ?? 0)
+        ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b06_optplain.rig:10:5: error: cannot change `xs` while a read view of it is still in use
+    !xs.push(none)
+    ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b06_optplain.rig:7:10:   note: a read view of `xs` is made here
+  x = g(?xs)
+         ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b06_optplain.rig:11:9:   note: still used here
+  print(x ?? 0)
+        ^
+exit=1

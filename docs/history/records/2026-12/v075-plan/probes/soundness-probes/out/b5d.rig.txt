@@ -1,0 +1,12 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b5d.rig
+b5d.rig:11:6: error: `push` gives a String a byte; a String is text: write `append("x")`
+  !a.push("x")
+     ^~~~
+[exit 1]
+### main RIG_SANITIZE=1
+=== b5d.rig
+b5d.rig:11:6: error: `push` gives a String a byte; a String is text: write `append("x")`
+  !a.push("x")
+     ^~~~
+[exit 1]

@@ -1,0 +1,12 @@
+obj R
+  name: String
+
+sub main()
+  o: R? = R(name: String("oh"))
+  d = R(name: String("dee"))
+  k = if o as x
+    x
+  else
+    ?d
+  o = none
+  print(k.name)

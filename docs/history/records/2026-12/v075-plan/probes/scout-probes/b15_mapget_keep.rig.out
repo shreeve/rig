@@ -1,0 +1,5 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b15_mapget_keep.rig:7:12: error: `v` is for use: the `as` that binds it reads `m` with no `?`; to keep it in `keep`, write `?v`, or `?m.get(1) as v`
+    keep = v
+           ^
+exit=1

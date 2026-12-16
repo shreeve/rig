@@ -1,0 +1,23 @@
+obj Large
+  a: Int
+  h: Int
+
+obj VO
+  s: ?String
+  n: Int
+
+api Shape
+  fun area(?@) -> Float
+
+type A4 = [4]Int
+type SV = ?{Shape}
+
+fun f(xs: ?[3]Int) -> ?Int
+  for x in xs
+    return ?x
+  ?xs[0]
+
+fun g(xs: ?List[Int]) -> ?Int
+  for x in xs
+    return ?x
+  ?xs[0]

@@ -1,0 +1,9 @@
+sub main()
+  a = String("ay")
+  c = a.len > 0
+  k = if c
+    t = String("tee")
+    ?t
+  else
+    ?a
+  print(k)

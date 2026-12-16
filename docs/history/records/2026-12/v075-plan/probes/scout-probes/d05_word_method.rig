@@ -1,0 +1,17 @@
+obj W
+  n: Int
+
+obj B
+  ws: List[W]
+
+  fun first(?@) -> ?W
+    ?@ws[0]
+
+sub main()
+  b = B(ws: List[W]())
+  !b.ws.push(W(n: 11))
+  w = b.first()
+  !b.ws.clear()
+  for i in 0..200
+    !b.ws.push(W(n: 900 + i))
+  print(w.n)

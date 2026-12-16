@@ -1,0 +1,4 @@
+sub main()
+  so: String? = none
+  k = +(so ?? String("none"))
+  print(k)

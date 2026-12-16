@@ -1,0 +1,11 @@
+obj P
+  name: String
+
+sub f(w: !P, b: P, c: Bool)
+  k = ?(w if c else b).name
+  w.name = String("zz")
+  print(k)
+
+sub main()
+  x = P(name: String("ay"))
+  f(!x, P(name: String("bee")), true)

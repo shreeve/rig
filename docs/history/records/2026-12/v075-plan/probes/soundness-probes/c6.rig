@@ -1,0 +1,12 @@
+obj R
+  name: String
+
+  drop(!@)
+    print("drop", @name)
+
+sub main()
+  o: R? = R(name: String("oh"))
+  d = R(name: String("dee"))
+  print((o ?? d).name)
+  print((o ?? d).name)
+  print("end")

@@ -1,0 +1,5 @@
+fun pick(t: String, c: Bool) -> String
+  t if c else "lit"
+
+sub main()
+  print(pick(String("tee"), false))

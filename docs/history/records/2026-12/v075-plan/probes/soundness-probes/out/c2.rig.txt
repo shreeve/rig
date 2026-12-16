@@ -1,0 +1,34 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c2.rig
+c2.rig:9:7: error: cannot change `m` while a read view of it is still in use
+      !m.put(String("b"), none)
+      ^
+c2.rig:7:6:   note: a read view of `m` is made here
+  if m.get("a") as x
+     ^
+c2.rig:12:13:   note: still used here
+      print(y.name)
+            ^
+c2.rig:10:7: error: cannot change `m` while a read view of it is still in use
+      !m.put(String("c"), none)
+      ^
+c2.rig:7:6:   note: a read view of `m` is made here
+  if m.get("a") as x
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c2.rig
+c2.rig:9:7: error: cannot change `m` while a read view of it is still in use
+      !m.put(String("b"), none)
+      ^
+c2.rig:7:6:   note: a read view of `m` is made here
+  if m.get("a") as x
+     ^
+c2.rig:12:13:   note: still used here
+      print(y.name)
+            ^
+c2.rig:10:7: error: cannot change `m` while a read view of it is still in use
+      !m.put(String("c"), none)
+      ^
+c2.rig:7:6:   note: a read view of `m` is made here
+  if m.get("a") as x
+[exit 1]

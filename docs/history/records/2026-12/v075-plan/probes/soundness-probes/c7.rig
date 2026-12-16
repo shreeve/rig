@@ -1,0 +1,14 @@
+error E
+  bad
+
+obj R
+  name: String
+
+fun mk(ok: Bool) -> R!
+  return E.bad if not ok
+  R(name: String("made"))
+
+sub main()
+  r = mk(true)
+  d = R(name: String("dee"))
+  print((r catch d).name)

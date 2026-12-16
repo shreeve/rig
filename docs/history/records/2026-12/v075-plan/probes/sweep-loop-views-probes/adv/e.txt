@@ -1,0 +1,3 @@
+bare5/d3b.rig:7:5: error: `f` stores a view of `xs` in `out`, which its caller reaches, but its signature does not keep `xs`; say so: `keeps xs`
+    !out.push(?x)
+    ^

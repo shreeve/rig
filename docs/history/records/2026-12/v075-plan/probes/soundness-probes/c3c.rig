@@ -1,0 +1,12 @@
+obj H
+  name: String
+
+sub clear(h: *H)
+  h.name = String("zz")
+
+sub main()
+  h = *H(name: String("oh"))
+  h2 = h
+  k = ?h.name
+  clear(h2)
+  print(k)

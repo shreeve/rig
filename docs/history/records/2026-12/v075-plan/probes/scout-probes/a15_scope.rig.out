@@ -1,0 +1,14 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a15_scope.rig:7:7: error: `k` is bound but never read; name it `_` to ignore the value
+  for k in 0..1
+      ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a15_scope.rig:9:16: error: `ys` is dropped here, at the end of its scope, while a read view of it is still in use
+    x = at(?ys)
+               ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a15_scope.rig:9:13:   note: a read view of `ys` is made here
+    x = at(?ys)
+            ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a15_scope.rig:11:9:   note: still used here
+  print(x, junk.len)
+        ^
+exit=1

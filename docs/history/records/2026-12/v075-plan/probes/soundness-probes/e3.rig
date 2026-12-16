@@ -1,0 +1,5 @@
+sub main()
+  oi: Int? = 3
+  k = ?(oi ?? 0)
+  oi = none
+  print(k)

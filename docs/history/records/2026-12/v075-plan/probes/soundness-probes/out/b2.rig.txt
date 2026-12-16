@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b2.rig
+b2.rig:6:5: error: `t` does not live long enough
+    ?t
+    ^
+b2.rig:5:5:   note: `t` goes out of scope while a view of it is still in use
+    t = String("tee")
+    ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== b2.rig
+b2.rig:6:5: error: `t` does not live long enough
+    ?t
+    ^
+b2.rig:5:5:   note: `t` goes out of scope while a view of it is still in use
+    t = String("tee")
+    ^
+[exit 1]

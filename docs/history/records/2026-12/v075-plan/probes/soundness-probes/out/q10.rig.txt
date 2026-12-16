@@ -1,0 +1,6 @@
+### projection + the 3 grammar lines, RIG_PROJECTION=1 RIG_SANITIZE=1
+=== q10.rig
+q10.rig:8:10: error: a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first
+    1 => mk()
+         ^
+[exit 1]

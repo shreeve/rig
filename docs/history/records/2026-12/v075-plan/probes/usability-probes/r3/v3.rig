@@ -1,0 +1,4 @@
+sub main()
+  nick: String? = none
+  label = nick ?? String("anon")
+  print(label)

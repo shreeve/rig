@@ -1,0 +1,14 @@
+obj R
+  n: Int
+
+  drop(!@)
+    print("drop", @n)
+
+obj W
+  r: R
+  name: String
+
+sub main()
+  w = W(r: R(n: 1), name: String("w"))
+  v = +w
+  print(v.name)

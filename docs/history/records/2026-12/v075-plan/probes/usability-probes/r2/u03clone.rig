@@ -1,0 +1,10 @@
+obj R
+  name: String
+
+sub main()
+  cache = Map[Int, R]()
+  !cache.put(1, R(name: String("cached")))
+  x = +cache.get(1)
+  !cache.put(1, R(name: String("new")))
+  if x as y
+    print(y.name)

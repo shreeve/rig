@@ -1,0 +1,17 @@
+obj R
+  name: String
+
+obj H
+  o: R?
+
+sub reset(w: !H)
+  w.o = none
+
+sub f(w: !H)
+  if ?w.o as x
+    reset(!w)
+    print(x.name)
+
+sub main()
+  h = H(o: R(name: String("oh")))
+  f(!h)

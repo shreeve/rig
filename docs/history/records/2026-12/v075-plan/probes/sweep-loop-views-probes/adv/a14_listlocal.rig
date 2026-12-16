@@ -1,0 +1,10 @@
+fun f[T: Copy](xs: ?[3]T) -> ?T
+  l = List[T]()
+  !l.push(xs[0])
+  for x in ?l
+    return ?x
+  ?xs[0]
+
+sub main()
+  a = [1, 2, 3]
+  print(f(?a))

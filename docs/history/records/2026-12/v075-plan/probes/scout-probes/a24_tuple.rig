@@ -1,0 +1,12 @@
+obj C
+  a: Int
+  b: Int
+
+  fun two(!@) -> (!Int, ?Int)
+    (!@a, ?@b)
+
+sub main()
+  c = C(a: 1, b: 2)
+  (w, r) = c.two()
+  c = C(a: 8, b: 9)
+  print(r)

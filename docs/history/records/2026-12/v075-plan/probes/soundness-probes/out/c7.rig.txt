@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c7.rig
+c7.rig:12:7: error: fallible call to `mk` must be wrapped with `!` (propagate) or `catch` (handle)
+  r = mk(true)
+      ^~
+c7.rig:7:5:   note: `mk` declared as fallible here
+fun mk(ok: Bool) -> R!
+    ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c7.rig
+c7.rig:12:7: error: fallible call to `mk` must be wrapped with `!` (propagate) or `catch` (handle)
+  r = mk(true)
+      ^~
+c7.rig:7:5:   note: `mk` declared as fallible here
+fun mk(ok: Bool) -> R!
+    ^
+[exit 1]

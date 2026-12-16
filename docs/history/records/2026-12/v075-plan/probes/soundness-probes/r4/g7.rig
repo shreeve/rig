@@ -1,0 +1,21 @@
+error E
+  bad
+
+obj R
+  name: String
+
+  drop(!@)
+    print("drop", @name)
+
+fun mk(ok: Bool) -> R!
+  return E.bad if not ok
+  R(name: String("made"))
+
+sub show(r: ?R, ok: Bool)
+  print((mk(ok) catch ?r).name)
+
+sub main()
+  d = R(name: String("dee"))
+  show(?d, true)
+  show(?d, false)
+  print("end")

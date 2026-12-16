@@ -1,0 +1,10 @@
+sub main()
+  a = String("ay")
+  b = String("bee")
+  n = 1
+  k = ?match n
+    1 => ?match n + 1
+      2 => a
+      _ => b
+    _ => b
+  print(k)

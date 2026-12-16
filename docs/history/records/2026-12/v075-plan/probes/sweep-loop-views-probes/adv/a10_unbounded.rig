@@ -1,0 +1,8 @@
+fun f[T](xs: ?[3]T) -> ?T
+  for x in xs
+    return ?x
+  ?xs[0]
+
+sub main()
+  a = [String("a"), String("b"), String("c")]
+  print(f(?a))

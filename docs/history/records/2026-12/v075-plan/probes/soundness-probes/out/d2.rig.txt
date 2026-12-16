@@ -1,0 +1,24 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== d2.rig
+d2.rig:12:31: error: cannot change `b` while a read view of it is still in use
+  f(?(?a if c else ?b).name, !b)
+                              ^
+d2.rig:12:21:   note: a read view of `b` is made here
+  f(?(?a if c else ?b).name, !b)
+                    ^
+d2.rig:12:3:   note: still used here, by the call, which runs after its arguments
+  f(?(?a if c else ?b).name, !b)
+  ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== d2.rig
+d2.rig:12:31: error: cannot change `b` while a read view of it is still in use
+  f(?(?a if c else ?b).name, !b)
+                              ^
+d2.rig:12:21:   note: a read view of `b` is made here
+  f(?(?a if c else ?b).name, !b)
+                    ^
+d2.rig:12:3:   note: still used here, by the call, which runs after its arguments
+  f(?(?a if c else ?b).name, !b)
+  ^
+[exit 1]

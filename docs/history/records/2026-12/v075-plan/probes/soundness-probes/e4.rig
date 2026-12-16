@@ -1,0 +1,6 @@
+sub main()
+  x = 3
+  c = x > 1
+  k = ?(x if c else 0)
+  x = 9
+  print(k)

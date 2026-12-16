@@ -1,0 +1,10 @@
+sub main()
+  a = String("ay")
+  b = String("bee")
+  n = 1
+  k = match n
+    1 =>
+      defer a = String("zz")
+      ?a
+    _ => ?b
+  print(k)

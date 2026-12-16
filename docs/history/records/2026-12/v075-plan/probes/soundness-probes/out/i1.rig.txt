@@ -1,0 +1,12 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== i1.rig
+i1.rig:5:5: error: `if` used as a value requires an `else` branch
+    ?a
+    ^~
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== i1.rig
+i1.rig:5:5: error: `if` used as a value requires an `else` branch
+    ?a
+    ^~
+[exit 1]

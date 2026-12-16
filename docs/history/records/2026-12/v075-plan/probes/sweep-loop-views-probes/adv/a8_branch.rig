@@ -1,0 +1,9 @@
+fun f[T: Copy](a: ?[3]T, b: ?[3]T, c: Bool) -> ?T
+  for x in (a if c else b)
+    return ?x
+  ?a[0]
+
+sub main()
+  p = [1, 2, 3]
+  q = [4, 5, 6]
+  print(f(?p, ?q, false))

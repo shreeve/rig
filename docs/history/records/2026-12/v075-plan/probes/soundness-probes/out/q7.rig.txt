@@ -1,0 +1,6 @@
+### projection + the 3 grammar lines, RIG_PROJECTION=1 RIG_SANITIZE=1
+=== q7.rig
+q7.rig:5:5: error: `if` used as a value requires an `else` branch
+    a
+    ^
+[exit 1]

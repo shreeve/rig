@@ -1,0 +1,15 @@
+obj L
+  a: Int
+  h: Int
+
+fun mk3[T: Copy](v: ?T) -> [3]T
+  [v, v, v]
+
+fun f[T: Copy](v: ?T) -> ?T
+  for x in ?mk3(v)
+    return ?x
+  v
+
+sub main()
+  l = L(a: 1, h: 2)
+  print(f(?l).h)

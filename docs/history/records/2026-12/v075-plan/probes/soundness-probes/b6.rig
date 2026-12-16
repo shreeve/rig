@@ -1,0 +1,13 @@
+enum E
+  v(s: String)
+  w
+
+fun mk() -> E
+  E.v(s: String("made"))
+
+sub main()
+  a = String("ay")
+  k = match mk()
+    .v(s) => ?s
+    _ => ?a
+  print(k)

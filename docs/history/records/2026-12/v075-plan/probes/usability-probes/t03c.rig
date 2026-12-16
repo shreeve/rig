@@ -1,0 +1,11 @@
+obj R
+  name: String
+
+fun load(k: Int) -> R
+  print("load")
+  R(name: String("fresh"))
+
+sub main()
+  cache = Map[Int, R]()
+  !cache.put(1, R(name: String("cached")))
+  print((cache.get(2) ?? load(2)).name)

@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b6.rig
+b6.rig:11:14: error: `s` does not live long enough
+    .v(s) => ?s
+             ^
+b6.rig:11:8:   note: `s` goes out of scope while a view of it is still in use
+    .v(s) => ?s
+       ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== b6.rig
+b6.rig:11:14: error: `s` does not live long enough
+    .v(s) => ?s
+             ^
+b6.rig:11:8:   note: `s` goes out of scope while a view of it is still in use
+    .v(s) => ?s
+       ^
+[exit 1]

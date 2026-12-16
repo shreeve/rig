@@ -1,0 +1,16 @@
+obj R
+  name: String
+
+  drop(!@)
+    print("drop", @name)
+
+fun mk(some: Bool) -> R?
+  print("mk")
+  return none if not some
+  R(name: String("made"))
+
+sub main()
+  d = R(name: String("dee"))
+  print((mk(true) ?? d).name)
+  print((mk(false) ?? d).name)
+  print("end")

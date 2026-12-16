@@ -1,0 +1,7 @@
+obj R
+  name: String
+
+sub main()
+  o: (R?)? = R(name: String("oh"))
+  if ?o as x
+    n: Int = x

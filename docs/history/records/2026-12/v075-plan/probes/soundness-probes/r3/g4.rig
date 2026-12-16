@@ -1,0 +1,9 @@
+obj P
+  name: String
+
+sub main()
+  b = P(name: String("bee"))
+  xs = List[?P]()
+  !xs.push(b)
+  b = P(name: String("new"))
+  print(xs[0].name)

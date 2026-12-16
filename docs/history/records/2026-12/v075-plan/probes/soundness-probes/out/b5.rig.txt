@@ -1,0 +1,24 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b5.rig
+b5.rig:11:3: error: cannot reassign `e` while a read view of it is still in use
+  e = E.w
+  ^
+b5.rig:9:8:   note: a read view of `e` is made here
+    .v(s) => ?s
+       ^
+b5.rig:12:9:   note: still used here
+  print(k)
+        ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== b5.rig
+b5.rig:11:3: error: cannot reassign `e` while a read view of it is still in use
+  e = E.w
+  ^
+b5.rig:9:8:   note: a read view of `e` is made here
+    .v(s) => ?s
+       ^
+b5.rig:12:9:   note: still used here
+  print(k)
+        ^
+[exit 1]

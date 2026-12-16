@@ -1,0 +1,12 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b7d.rig
+b7d.rig:8:5: error: `x` is for use: the `as` that binds it reads `o` with no `?`; to keep it in `k`, write `?x`, or `?o as x`
+    x
+    ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== b7d.rig
+b7d.rig:8:5: error: `x` is for use: the `as` that binds it reads `o` with no `?`; to keep it in `k`, write `?x`, or `?o as x`
+    x
+    ^
+[exit 1]

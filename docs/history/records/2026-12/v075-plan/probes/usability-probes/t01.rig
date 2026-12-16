@@ -1,0 +1,7 @@
+sub main()
+  counts = Map[String, Int]()
+  !counts.put(String("fish"), 2)
+  n = counts.get("fish") ?? 0
+  m = counts.get("cat") ?? 0
+  !counts.put(String("fish"), n + 1)
+  print(n, m, counts.get("fish") ?? 0)

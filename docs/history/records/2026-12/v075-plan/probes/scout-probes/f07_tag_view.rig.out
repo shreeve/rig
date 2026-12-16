@@ -1,0 +1,8 @@
+== CHECK
+exit=0
+== DEBUG+SAN
+dot
+exit=0
+== RELEASE
+dot
+exit=0

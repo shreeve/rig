@@ -1,0 +1,12 @@
+### projection + grammar lines, RIG_SANITIZE=1
+bee
+end
+drop bee
+drop ay
+exit 0
+### --release
+bee
+end
+drop bee
+drop ay
+exit 0

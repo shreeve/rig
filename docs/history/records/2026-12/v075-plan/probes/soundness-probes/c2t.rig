@@ -1,0 +1,8 @@
+obj R
+  name: String
+
+sub main()
+  m = Map[String, R?]()
+  !m.put(String("a"), R(name: String("oh")))
+  if m.get("a") as x
+    n: Int = x

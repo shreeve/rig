@@ -1,0 +1,12 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== g4b.rig
+g4b.rig:7:12: error: `xs.push(b)` keeps a view of `b` in what `push` stores; write `!xs.push(?b)`
+  !xs.push(b)
+           ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== g4b.rig
+g4b.rig:7:12: error: `xs.push(b)` keeps a view of `b` in what `push` stores; write `!xs.push(?b)`
+  !xs.push(b)
+           ^
+[exit 1]

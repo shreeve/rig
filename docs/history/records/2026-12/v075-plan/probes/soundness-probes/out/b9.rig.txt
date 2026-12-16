@@ -1,0 +1,15 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b9.rig
+ay
+ok
+[exit 0]
+### main 236252c0a RIG_SANITIZE=1
+=== b9.rig
+ay
+ok
+[exit 0]
+### projection --release
+=== b9.rig
+ay
+ok
+[exit 0]

@@ -1,0 +1,24 @@
+error E
+  bad
+
+obj Q
+  a: Int
+  b: Int
+  c: Int
+
+fun mkf(v: ?Q, k: Bool) -> (?Q)!E
+  return E.bad if not k
+  v
+
+sub main()
+  a = Q(a: 1, b: 1, c: 1)
+  b = Q(a: 2, b: 2, c: 2)
+  c = Q(a: 3, b: 3, c: 3)
+  z = ?b
+  y = ?c
+  t = c.a == 3
+  v = mkf(?a, false) catch |_|
+    r: Q = y if t else z
+    print(r.a)
+    z
+  print(v.a)

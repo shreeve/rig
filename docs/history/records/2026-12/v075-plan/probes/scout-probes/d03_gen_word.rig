@@ -1,0 +1,14 @@
+obj W
+  n: Int
+
+fun at[T](xs: ?List[T]) -> ?T
+  ?xs[0]
+
+sub main()
+  ws = List[W]()
+  !ws.push(W(n: 11))
+  w = at(?ws)
+  !ws.clear()
+  for i in 0..200
+    !ws.push(W(n: 900 + i))
+  print(w.n)

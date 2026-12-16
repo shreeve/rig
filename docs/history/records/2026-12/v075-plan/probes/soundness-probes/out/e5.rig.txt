@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== e5.rig
+e5.rig:7:7: error: `o` owns an `R?`, which can't be copied by `=`: write `<o` to move it, `+o` to clone it, or `?o` to view it
+  x = o ?? d
+      ^
+e5.rig:7:12: error: `d` owns an `R`, which can't be copied by `=`: write `<d` to move it, `+d` to clone it, or `?d` to view it
+  x = o ?? d
+           ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== e5.rig
+e5.rig:7:7: error: `o` owns an `R?`, which can't be copied by `=`: write `<o` to move it, `+o` to clone it, or `?o` to view it
+  x = o ?? d
+      ^
+e5.rig:7:12: error: `d` owns an `R`, which can't be copied by `=`: write `<d` to move it, `+d` to clone it, or `?d` to view it
+  x = o ?? d
+           ^
+[exit 1]

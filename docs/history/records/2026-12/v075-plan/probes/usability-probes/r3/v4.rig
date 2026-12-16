@@ -1,0 +1,9 @@
+obj P
+  name: String
+  age: Int
+
+sub main()
+  a = P(name: String("ada"), age: 36)
+  b = P(name: String("bob"), age: 12)
+  n = ?(a if a.age > b.age else b).age
+  print(n)

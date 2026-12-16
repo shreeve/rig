@@ -1,0 +1,7 @@
+sub f(s: ?String, c: Bool)
+  k = s if c else "lit"
+  print(k)
+
+sub main()
+  t = String("tee")
+  f(?t, false)

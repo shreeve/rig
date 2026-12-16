@@ -1,0 +1,12 @@
+obj U
+  name: String
+  nick: String?
+
+fun nick_len(u: ?U) -> Int?
+  if u.nick as n
+    return n.len
+  none
+
+sub main()
+  u = U(name: String("Ada"), nick: String("ada"))
+  print(nick_len(?u) ?? 0)

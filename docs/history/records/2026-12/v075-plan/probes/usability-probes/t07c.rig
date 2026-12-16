@@ -1,0 +1,11 @@
+obj U
+  name: String
+  nick: String?
+
+sub greet(u: ?U)
+  shown = u.nick ?? "friend"
+  print(shown)
+
+sub main()
+  u = U(name: String("Ada Lovelace"), nick: none)
+  greet(?u)

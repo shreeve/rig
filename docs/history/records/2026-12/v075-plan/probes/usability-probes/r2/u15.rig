@@ -1,0 +1,4 @@
+sub main()
+  oi: Int? = 3
+  a = ?oi ?? 0
+  print(a)

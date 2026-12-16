@@ -1,0 +1,12 @@
+obj P
+  name: String
+  score: Int
+
+sub show(a: ?P)
+  local = P(name: String("local"), score: 4)
+  w = a if a.score >= local.score else local
+  print(w.name)
+
+sub main()
+  x = P(name: String("x"), score: 3)
+  show(?x)

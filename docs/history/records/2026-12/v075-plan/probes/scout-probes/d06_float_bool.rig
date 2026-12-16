@@ -1,0 +1,17 @@
+fun at(xs: ?List[Float]) -> ?Float
+  ?xs[0]
+
+fun bt(xs: ?List[Bool]) -> ?Bool
+  ?xs[0]
+
+sub main()
+  xs = List([1.5, 2.5])
+  bs = List([true])
+  x = at(?xs)
+  b = bt(?bs)
+  !xs.clear()
+  !bs.clear()
+  for _ in 0..200
+    !xs.push(9.0)
+    !bs.push(false)
+  print(x, b)

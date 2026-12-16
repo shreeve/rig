@@ -1,0 +1,7 @@
+sub main()
+  xs = List[String]()
+  !xs.push(String("a"))
+  !xs.push(String("bb"))
+  k = for x in ?xs
+    break x if x.len > 1
+  print(k ?? "none")

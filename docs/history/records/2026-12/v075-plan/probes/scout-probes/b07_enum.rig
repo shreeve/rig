@@ -1,0 +1,15 @@
+enum Color
+  red
+  green
+
+fun c(xs: ?List[Color]) -> ?Color
+  ?xs[0]
+
+sub main()
+  xs = List[Color]()
+  !xs.push(Color.green)
+  x = c(?xs)
+  !xs.clear()
+  for _ in 0..200
+    !xs.push(Color.red)
+  print(x == Color.green)

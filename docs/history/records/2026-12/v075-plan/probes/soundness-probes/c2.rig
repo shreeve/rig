@@ -1,0 +1,12 @@
+obj R
+  name: String
+
+sub main()
+  m = Map[String, R?]()
+  !m.put(String("a"), R(name: String("oh")))
+  if m.get("a") as x
+    if x as y
+      !m.put(String("b"), none)
+      !m.put(String("c"), none)
+      !m.put(String("d"), none)
+      print(y.name)

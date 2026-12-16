@@ -1,0 +1,10 @@
+sub main()
+  a = String("ay")
+  b = String("bee")
+  c = a.len > 0
+  k = if c
+    defer a = String("zz")
+    ?a
+  else
+    ?b
+  print(k)

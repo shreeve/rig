@@ -1,0 +1,15 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== g2.rig
+g2.rig:5:3: error: `f` returns a view of `a`, but its signature says it views only `z`
+  (a if c else z).name
+  ^
+g2.rig:4:33:   note: say so: `-> ?String from a, z`, or return a view of what it names only
+fun f(a: ?P, z: ?P, c: Bool) -> ?String from z
+                                ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== g2.rig
+g2.rig:5:3: error: type mismatch: expected `?String`, got `String`; pass it as a `?String` with `?(a if c else z).name` or `?(a if c else z).name[..]`
+  (a if c else z).name
+  ^~~~~~~~~~~~~~~~~~~~
+[exit 1]

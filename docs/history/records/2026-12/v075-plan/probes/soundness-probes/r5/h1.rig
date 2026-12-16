@@ -1,0 +1,12 @@
+sub show(r: ?String, c: Bool)
+  k = if c
+    t = String("tee")
+    v = ?t
+    v
+  else
+    r
+  print(k)
+
+sub main()
+  s = String("ess")
+  show(?s, true)

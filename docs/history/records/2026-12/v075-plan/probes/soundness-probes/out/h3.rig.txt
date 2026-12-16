@@ -1,0 +1,12 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== h3.rig
+h3.rig:9:7: error: a view cannot give up the resource inside it; make a view of the value inside with `if v as value`
+      v ?? r
+      ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== h3.rig
+h3.rig:9:7: error: a view cannot give up the resource inside it; make a view of the value inside with `if v as value`
+      v ?? r
+      ^
+[exit 1]

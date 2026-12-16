@@ -1,0 +1,13 @@
+obj L
+  a: Int
+  h: Int
+
+sub f[T: Copy](xs: ?[3]T, out: !List[?T]) keeps xs
+  for x in xs
+    !out.push(?x)
+
+sub main()
+  p = [L(a: 1, h: 2), L(a: 3, h: 4), L(a: 5, h: 6)]
+  o = List[?L]()
+  !f(?p, !o)
+  print(o[2].h)

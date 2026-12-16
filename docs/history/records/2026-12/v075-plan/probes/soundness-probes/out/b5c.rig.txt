@@ -1,0 +1,12 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b5c.rig
+b5c.rig:9:14: error: `s` is for use: the `match` that binds it reads `e` with no `?`; to keep it in `k`, write `?s`, or `match ?e`
+    .v(s) => s
+             ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== b5c.rig
+b5c.rig:9:14: error: `s` is for use: the `match` that binds it reads `e` with no `?`; to keep it in `k`, write `?s`, or `match ?e`
+    .v(s) => s
+             ^
+[exit 1]

@@ -1,0 +1,16 @@
+enum Shape
+  dot
+  circle(r: Int)
+
+enum Mark
+  at(s: ?Shape)
+  off
+
+fun at(l: ?List[Shape]) -> Mark
+  Mark.at(s: ?l[0])
+
+sub main()
+  ks = List([Shape.dot, Shape.circle(r: 2)])
+  match at(?ks)
+    .at(.dot) => print("dot")
+    _ => print("other")

@@ -1,0 +1,25 @@
+obj L
+  a: Int
+  h: Int
+
+fun la[T: Copy](xs: ?[3]T) -> ?T
+  for x in xs
+    return ?x
+  ?xs[0]
+
+fun viaL(xs: ?[3]L) -> ?L from xs
+  la(xs)
+
+called fun clobber(n: Int) -> Int
+  buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+  s = 0
+  for v in buf
+    s += v
+  s + (clobber(n - 1) if n > 0 else 0)
+
+sub main()
+  p = [L(a: 1, h: 2), L(a: 3, h: 4), L(a: 5, h: 6)]
+  g: fun(?[3]L) -> ?L = viaL
+  r = g(?p)
+  k = clobber(10)
+  print(r.a, r.h, k)

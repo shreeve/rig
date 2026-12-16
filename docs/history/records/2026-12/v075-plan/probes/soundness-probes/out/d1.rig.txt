@@ -1,0 +1,28 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== d1.rig
+ay
+mid
+drop bee
+bee
+drop bee
+mid
+end
+drop ay
+[exit 0]
+### main 236252c0a RIG_SANITIZE=1
+=== d1.rig
+d1.rig:9:23: error: incompatible types `?P` and `P`
+  print(?(a if c else <b).name)
+                      ^
+[exit 1]
+### projection --release
+=== d1.rig
+ay
+mid
+drop bee
+bee
+drop bee
+mid
+end
+drop ay
+[exit 0]

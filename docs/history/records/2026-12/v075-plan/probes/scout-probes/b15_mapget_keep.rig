@@ -1,0 +1,10 @@
+sub main()
+  z = 0
+  m = Map[Int, Int]()
+  !m.put(1, 11)
+  keep: ?Int = ?z
+  if m.get(1) as v
+    keep = v
+  for i in 2..300
+    !m.put(i, i)
+  print(keep)

@@ -1,0 +1,8 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+sub main()
+  xs = List([11])
+  for _ in 0..200
+    !xs.push(at(?xs))
+  print(xs.len, xs[150])

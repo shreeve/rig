@@ -1,0 +1,13 @@
+error E
+  bad
+
+fun f(v: ?List[Int], k: Int) -> ((?List[Int])?)!E
+  return E.bad if k == 0
+  return none if k == 1
+  v
+
+sub main()
+  a = List([1])
+  b = List([2])
+  z = ?b
+  print(((f(?a, 0) catch none) ?? z)[0])

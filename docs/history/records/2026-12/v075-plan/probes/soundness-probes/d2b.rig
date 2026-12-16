@@ -1,0 +1,10 @@
+obj P
+  name: String
+
+sub f(s: ?String, w: !P)
+  w.name = String("zz")
+  print(s)
+
+sub main()
+  b = P(name: String("bee"))
+  f(b.name, !b)

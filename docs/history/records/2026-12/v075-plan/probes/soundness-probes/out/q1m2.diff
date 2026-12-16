@@ -1,0 +1,12 @@
+20c20
+<     var __rig_tmp_1: []const u8 = undefined; var __rig_tmp_1_live = false; defer if (__rig_tmp_1_live) rig.drop(&__rig_tmp_1); __rig_tmp_1 = switch (rig.rt(@as(i64, n))) {
+---
+>     const k: []const u8 = switch (rig.rt(@as(i64, n))) {
+23c23
+<     }; __rig_tmp_1_live = true; const k: []const u8 = __rig_tmp_1; if (__rig_tmp_1_live) { __rig_tmp_1_live = false; rig.drop(&__rig_tmp_1); }
+---
+>     };
+28c28
+< note: the package (every module and the runtime, rig/runtime.zig) is in $HOME/.cache/rig/q1-1285fc2c8484065f
+---
+> note: the package (every module and the runtime, rig/runtime.zig) is in $HOME/.cache/rig/m2-4e9edb1fcd52d308

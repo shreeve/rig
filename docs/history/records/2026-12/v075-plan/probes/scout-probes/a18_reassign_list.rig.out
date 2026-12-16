@@ -1,0 +1,11 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a18_reassign_list.rig:7:3: error: cannot reassign `xs` while a read view of it is still in use
+  xs = List([1])
+  ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a18_reassign_list.rig:6:17:   note: a read view of `xs` is made here
+  x: ?Int = at(?xs)
+                ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a18_reassign_list.rig:8:9:   note: still used here
+  print(x)
+        ^
+exit=1

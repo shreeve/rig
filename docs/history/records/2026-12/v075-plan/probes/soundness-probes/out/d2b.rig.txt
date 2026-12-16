@@ -1,0 +1,24 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== d2b.rig
+d2b.rig:10:14: error: cannot change `b` while a read view of `b.name` is still in use
+  f(b.name, !b)
+             ^
+d2b.rig:10:5:   note: a read view of `b.name` is made here
+  f(b.name, !b)
+    ^
+d2b.rig:10:3:   note: still used here, by the call, which runs after its arguments
+  f(b.name, !b)
+  ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== d2b.rig
+d2b.rig:10:14: error: cannot change `b` while a read view of `b.name` is still in use
+  f(b.name, !b)
+             ^
+d2b.rig:10:5:   note: a read view of `b.name` is made here
+  f(b.name, !b)
+    ^
+d2b.rig:10:3:   note: still used here, by the call, which runs after its arguments
+  f(b.name, !b)
+  ^
+[exit 1]

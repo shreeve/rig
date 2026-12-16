@@ -1,0 +1,223 @@
+diff --git i/docs/history/records/2026-12/v075-plan/REDESIGN-projection-cost.md w/docs/history/records/2026-12/v075-plan/REDESIGN-projection-cost.md
+index d2223f773..ec7031932 100644
+--- i/docs/history/records/2026-12/v075-plan/REDESIGN-projection-cost.md
++++ w/docs/history/records/2026-12/v075-plan/REDESIGN-projection-cost.md
+@@ -116,12 +116,11 @@ The final measurement is in [slow-rows rows 9 and 9b](../../../../internals/slow
+ - A new parser mark, `projected`, is set on each `(read place)` the projection makes. Emit reads it through `SemContext.isProjected`.
+ - Emit writes the bare place where it is read in place: a clone (`x.clone()`, the 133 String sites), a comparison, and `hash`.
+ 
+-**Not landed: the inlining count.** A projected read still counts as one operation, so 11 of Trig's functions still change `inline` status, rule on vs off.
+-- An exact fix walked each body that holds a projected read with a second instance of the accounts walker. That instance counts the read as the place.
+-- It made Trig's Zig equal to rule-off output, except 4 temporaries whose drop does nothing.
+-- But it cost about 0.13% more check instructions with the rule on, and 0.04% with it off. In rule-off mode the cost is codegen alone: with the second instance compiled out, rule-off cost returned to main's.
+-- The way to land it at no cost is to keep one walker and give it a rewritten copy of the LIR, only for bodies that hold a projected read:
+-  - an in-place argument becomes the place;
+-  - a coercion of a projected read becomes the read;
+-  - a choice subject becomes the place;
+-  - a projected self of a method is not counted, as the bare self is not.
++**The inlining count** (`accounts.zig`, `Bare`). In 0.7.4 a projected read counted as one more operation, so 11 of Trig's functions changed `inline` status.
++- Where a body holds a projected read, the one walker walks a copy of the body's LIR, made for that walk:
++  - where the context reads in place (an argument of a clone, a comparison, `as`, a template, `print` or a String call, or a `match` subject), the `?` becomes the place;
++  - the count then leaves out each remaining coercion of a projected read, and a projected read that is a method's self (`uncounted`).
++- The body then counts and keeps what the bare place's body does.
++- Bodies without a projected read, and every body with the rule off, walk the LIR as it is, with the walker as it was.
++- Result: Trig's rule-on release Zig equals the rule-off output, except 4 temporaries whose drop does nothing. All functions have the same `inline` status.
++- An earlier exact version made the walker generic over `projected`, with a second instance for those bodies. It produced the same Zig, but cost about 0.13% more check instructions with the rule on and 0.04% with it off. Compiling the second instance changed how LLVM optimized the first ([measured](../projection/cost/item10/README.md)).
+diff --git i/src/accounts.zig w/src/accounts.zig
+index 0e7a3ed30..49e9da0d5 100644
+--- i/src/accounts.zig
++++ w/src/accounts.zig
+@@ -96,7 +96,9 @@ fn inlineFrame(ctx: *SemContext, m: *const lowering.Module, pos: u32, depth: u32
+     try ctx.inline_frames.put(ctx.allocator, pos, null);
+     const oi = m.roots.get(sema.decisionKeyOf(node).?) orelse return null;
+     const f = m.owners[oi].func orelse return null;
+-    var w: Walker = .{ .ctx = ctx, .m = m, .f = f, .depth = depth };
++    var bare: Bare = .{};
++    defer bare.deinit();
++    var w: Walker = .{ .ctx = ctx, .m = m, .f = try bare.of(ctx, f), .depth = depth };
+     defer w.deinit();
+     try w.func();
+     try w.paramCopies(&w.slots);
+@@ -113,10 +115,12 @@ fn inlineFrame(ctx: *SemContext, m: *const lowering.Module, pos: u32, depth: u32
+ fn ownerFrame(ctx: *SemContext, m: *const lowering.Module, index: u32) Error!void {
+     const owner = ctx.frame_owners.items[index];
+     const f = m.owners[index].func orelse return;
+-    var w: Walker = .{ .ctx = ctx, .m = m, .f = f };
++    var bare: Bare = .{};
++    defer bare.deinit();
++    var w: Walker = .{ .ctx = ctx, .m = m, .f = try bare.of(ctx, f) };
+     defer w.deinit();
+     try w.func();
+-    ctx.frame_owners.items[index].ops = w.ops;
++    ctx.frame_owners.items[index].ops = w.ops - bare.uncounted;
+     ctx.frame_owners.items[index].drops = w.drops;
+     // A function's parameters, copied where the rule inlines it.
+     var params: Walker.Slots = .empty;
+@@ -159,6 +163,122 @@ fn ownerFrame(ctx: *SemContext, m: *const lowering.Module, index: u32) Error!voi
+     ctx.frame_owners.items[index].params = counted.params;
+ }
+ 
++/// A body as its walk counts it. The projection makes a place written
++/// bare through a read view the `?` it means (`SemContext.isProjected`);
++/// where a body holds such a `?`, its walk is of a copy of its LIR in
++/// which the `?` is the place where its context reads it in place (an
++/// argument of `takesInPlace`, a `match` subject), and its count leaves
++/// out the `?`'s coercions and a `?` that is a method's self
++/// (`uncounted`): the body counts, and keeps, what the bare place's does,
++/// so the rule changes no inlining decision.
++const Bare = struct {
++    arena: ?std.heap.ArenaAllocator = null,
++    f: lir.Func = undefined,
++    /// The operations the walk of the copy counts that the bare place's
++    /// body does not.
++    uncounted: u32 = 0,
++
++    fn deinit(b: *Bare) void {
++        if (b.arena) |*a| a.deinit();
++    }
++
++    /// `f`, or the copy its walk counts (`Bare`).
++    fn of(b: *Bare, ctx: *SemContext, f: *const lir.Func) Error!*const lir.Func {
++        if (!f.projected) return f;
++        b.arena = std.heap.ArenaAllocator.init(ctx.allocator);
++        const a = b.arena.?.allocator();
++        const src = f.exprs.items;
++        const exprs = try a.dupe(lir.Expr, src);
++        // The `?`s read in place, with their coercions: no longer walked.
++        var passed = try std.DynamicBitSetUnmanaged.initEmpty(a, src.len);
++        for (exprs) |*e| switch (e.*) {
++            .op => |o| {
++                var args: ?[]lir.ExprId = null;
++                for (o.args, 0..) |x, i| if (placeOf(ctx, src, x)) |place| {
++                    if (args == null) {
++                        const kind = o.node.kind() orelse break;
++                        if (kind == .box or !takesInPlace(ctx, o.node, kind)) break;
++                        args = try a.dupe(lir.ExprId, o.args);
++                    }
++                    args.?[i] = place;
++                    pass(src, x, &passed);
++                };
++                if (args) |new| e.op.args = new;
++            },
++            .choice => |c| if (placeOf(ctx, src, c.subject)) |place| {
++                e.choice.subject = place;
++                pass(src, c.subject, &passed);
++            },
++            else => {},
++        };
++        b.f = f.*;
++        b.f.exprs = .fromOwnedSlice(exprs);
++        // A `match` statement's subject.
++        var regions: ?[]lir.Region = null;
++        for (f.regions.items, 0..) |r, ri| for (r.steps.items, 0..) |st, si| switch (st) {
++            .match => |c| if (placeOf(ctx, src, c.subject)) |place| {
++                if (regions == null) regions = try a.dupe(lir.Region, f.regions.items);
++                const rs = regions.?;
++                if (rs[ri].steps.items.ptr == r.steps.items.ptr) {
++                    const steps = try a.dupe(lir.Step, r.steps.items);
++                    rs[ri].steps = .fromOwnedSlice(steps);
++                }
++                rs[ri].steps.items[si].match.subject = place;
++                pass(src, c.subject, &passed);
++            },
++            else => {},
++        };
++        if (regions) |rs| b.f.regions = .fromOwnedSlice(rs);
++        for (src, 0..) |e, id| if (!passed.isSet(id)) switch (e) {
++            .coerce => |c| if (placeOf(ctx, src, c.value) != null) {
++                b.uncounted += 1;
++            },
++            .op => |o| if (o.kind == .view and o.node.isKind(.read) and ctx.isProjected(o.node) and ctx.isSelfSigil(o.node)) {
++                b.uncounted += 1;
++            },
++            else => {},
++        };
++        return &b.f;
++    }
++
++    /// The place the projection's `?` of a place written bare reads,
++    /// where `id` is that `?` or a coercion of it; null for any other
++    /// expression.
++    fn placeOf(ctx: *const SemContext, exprs: []const lir.Expr, id: lir.ExprId) ?lir.ExprId {
++        var e = id;
++        while (true) switch (exprs[e]) {
++            .coerce => |c| e = c.value,
++            .op => |o| return if (o.kind == .view and o.node.isKind(.read) and o.args.len == 1 and ctx.isProjected(o.node)) o.args[0] else null,
++            else => return null,
++        };
++    }
++
++    /// Marks `id`, a `?` read in place or a coercion of one, and the
++    /// coercions and `?` under it, as no longer walked.
++    fn pass(exprs: []const lir.Expr, id: lir.ExprId, passed: *std.DynamicBitSetUnmanaged) void {
++        var e = id;
++        while (true) {
++            passed.set(e);
++            switch (exprs[e]) {
++                .coerce => |c| e = c.value,
++                else => return,
++            }
++        }
++    }
++
++    /// Whether `node`, of kind `kind`, reads its operands in place: a
++    /// clone, a comparison, a test, a template, and the values `print`
++    /// and String's calls write. Emit makes the place's code for the `?`
++    /// there (`emit.zig`, `seeProjected`).
++    fn takesInPlace(ctx: *SemContext, node: Sexp, kind: Tag) bool {
++        return switch (kind) {
++            .clone, .@"==", .@"!=", .@"<", .@"<=", .@">", .@">=", .as, .template => true,
++            .call => ctx.isPrintCall(node) or lowering.stringCall(ctx, node) != null,
++            else => false,
++        };
++    }
++};
++
+ /// One walk of a body's LIR, in the order it runs, collecting its slots.
+ const Walker = struct {
+     ctx: *SemContext,
+diff --git i/src/lir.zig w/src/lir.zig
+index 8880cab02..6f488fcea 100644
+--- i/src/lir.zig
++++ w/src/lir.zig
+@@ -601,6 +601,10 @@ pub const Func = struct {
+     /// its op (`Op.aux - 1`); filled in a self-checking build.
+     places: Checked(Place) = if (self_check) .empty else .{},
+     body: RegionId = 0,
++    /// The body holds a `?` the read-view projection made of a place
++    /// written bare (`SemContext.isProjected`), which its count walks as
++    /// the place (`accounts.zig`, `Bare`).
++    projected: bool = false,
+ 
+     pub fn addVar(f: *Func, a: std.mem.Allocator, v: Var) !VarId {
+         try f.vars.append(a, v);
+diff --git i/src/lower.zig w/src/lower.zig
+index a2a152d5e..9db598dd6 100644
+--- i/src/lower.zig
++++ w/src/lower.zig
+@@ -1558,6 +1558,7 @@ const Lowerer = struct {
+             if (written == .list and c == .list and c.list.ptr == written.list.ptr) try l.selfTemps(e);
+         }
+         var o: lir.Expr.Op = .{ .node = e, .args = args, .kind = opKind(e) };
++        if (o.kind == .view and l.ctx.isProjected(e)) l.f.projected = true;
+         if (o.kind == .call) {
+             o.aux = @intCast(l.f.calls.items.len);
+             try l.f.calls.append(l.a, l.callRecord(e));
+diff --git i/src/sema.zig w/src/sema.zig
+index 3f6ad98b2..0def6177c 100644
+--- i/src/sema.zig
++++ w/src/sema.zig
+@@ -6054,6 +6054,13 @@ pub const SemContext = struct {
+         return p.marked(.projected, node);
+     }
+ 
++    /// Whether `node` is a view a method's self is written with, its `?`
++    /// or `!` the self's (`?x.m()`; `rig.Parser.Mark.self_sigil`).
++    pub fn isSelfSigil(self: *const SemContext, node: Sexp) bool {
++        const p = self.parser orelse return false;
++        return p.marked(.self_sigil, node);
++    }
++
+     /// Whether `node` yields a view whose value its context reads
+     /// (`Facts.reads`).
+     pub fn readsThrough(self: *const SemContext, node: Sexp) bool {

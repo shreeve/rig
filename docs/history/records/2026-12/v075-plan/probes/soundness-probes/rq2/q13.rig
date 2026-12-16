@@ -1,0 +1,16 @@
+obj R
+  name: String
+
+  drop(!@)
+    print("drop", @name)
+
+sub main()
+  o: R? = R(name: String("oh"))
+  d = R(name: String("dee"))
+  k = ?if o as x
+    x
+  else
+    d
+  print(k.name)
+  o = none
+  print("end")

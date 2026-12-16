@@ -1,0 +1,5 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b10_for_keep.rig:6:12: error: a view of `x` is kept here, so it is written `?x`
+    keep = x
+           ^
+exit=1

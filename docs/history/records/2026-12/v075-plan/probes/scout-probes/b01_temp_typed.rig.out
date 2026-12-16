@@ -1,0 +1,8 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b01_temp_typed.rig:8:17: error: a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first
+  x: ?Int = at(?mk())
+                ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b01_temp_typed.rig:8:3:   note: `x` still holds it after the statement
+  x: ?Int = at(?mk())
+  ^
+exit=1

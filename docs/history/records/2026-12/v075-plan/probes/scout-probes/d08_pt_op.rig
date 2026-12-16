@@ -1,0 +1,17 @@
+obj Pt
+  x: Int
+  y: Int
+
+fun at(ps: ?List[Pt]) -> ?Pt
+  ?ps[0]
+
+fun grow(ps: !List[Pt]) -> Int
+  !ps.clear()
+  for i in 0..200
+    !ps.push(Pt(x: 900 + i, y: i))
+  ps.len
+
+sub main()
+  ps = List[Pt]()
+  !ps.push(Pt(x: 11, y: 2))
+  print(at(?ps).x + grow(!ps))

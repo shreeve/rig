@@ -1,0 +1,13 @@
+fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+  g(f(x))
+
+fun ap2[T, U](f: ?fun(Int) -> T, g: ?fun(T) -> U, x: Int) -> U
+  g(f(x))
+
+fun id[V](v: V) -> V
+  v
+
+sub main()
+  n = "ab".len
+  r = ap3(|c| id(c.len + 1), |b| String("q"), n)
+  print(r)

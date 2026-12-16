@@ -1,0 +1,12 @@
+obj P
+  name: String
+
+sub f(s: ?String, w: !P)
+  w.name = String("zz")
+  print(s)
+
+sub main()
+  a = P(name: String("ay"))
+  b = P(name: String("bee"))
+  c = a.name.len > 5
+  f(?(?a if c else ?b).name, !b)

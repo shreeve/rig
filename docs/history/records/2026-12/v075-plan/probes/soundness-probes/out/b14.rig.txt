@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b14.rig
+b14.rig:8:11: error: cannot reassign `o` while a read view of it is still in use
+    defer o = none
+          ^
+b14.rig:7:11:   note: a read view of `o` is made here
+  k = if ?o as x
+          ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== b14.rig
+b14.rig:8:11: error: cannot reassign `o` while a read view of it is still in use
+    defer o = none
+          ^
+b14.rig:7:11:   note: a read view of `o` is made here
+  k = if ?o as x
+          ^
+[exit 1]

@@ -1,0 +1,24 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b7c.rig
+b7c.rig:11:3: error: cannot reassign `o` while a read view of it is still in use
+  o = R(name: String("new"))
+  ^
+b7c.rig:7:10:   note: a read view of `o` is made here
+  k = if o as x
+         ^
+b7c.rig:12:9:   note: still used here
+  print(k)
+        ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== b7c.rig
+b7c.rig:11:3: error: cannot reassign `o` while a read view of it is still in use
+  o = R(name: String("new"))
+  ^
+b7c.rig:7:10:   note: a read view of `o` is made here
+  k = if o as x
+         ^
+b7c.rig:12:9:   note: still used here
+  print(k)
+        ^
+[exit 1]

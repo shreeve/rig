@@ -1,0 +1,11 @@
+obj W
+  n: Int
+
+fun m[T](v: ?T) -> (?T)?
+  v
+
+sub main()
+  a = W(n: 1)
+  o: (?W)? = m(?a)
+  if o as v
+    print(v.n)

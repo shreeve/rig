@@ -1,0 +1,143 @@
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t01.rig
+t01.rig:3:3: error: cannot index a value of type `Map[String, Int]`: a key may be absent, so `counts[k]` is no place; an assignment would hide an insertion, so it is written: `!counts.put(String("fish"), 2)`
+  counts["fish"] = 2
+  ^~~~~~
+t01.rig:6:3: error: cannot index a value of type `Map[String, Int]`: a key may be absent, so `counts[k]` is no place; an assignment would hide an insertion, so it is written: `!counts.put(String("fish"), n + 1)`
+  counts["fish"] = n + 1
+  ^~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t02.rig
+t02.rig:6:3: error: cannot index a value of type `Map[Int, P]`: a key may be absent, so `people[k]` is no place; an assignment would hide an insertion, so it is written: `!people.put(1, P(name: String("ada")))`
+  people[1] = P(name: String("ada"))
+  ^~~~~~
+t02.rig:8:7: error: `people.get(7) ?? guest` would copy out the `P` that `people.get(7)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and a `P` owns a resource: make the fallback a view, so the result is one, and clone that for a `P` of its own: `+(people.get(7) ?? ?guest)`
+  p = people.get(7) ?? guest
+      ^~~~~~~~~~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t02b.rig
+t02b.rig:6:3: error: cannot index a value of type `Map[Int, P]`: a key may be absent, so `people[k]` is no place; an assignment would hide an insertion, so it is written: `!people.put(1, P(name: String("ada")))`
+  people[1] = P(name: String("ada"))
+  ^~~~~~
+t02b.rig:8:9: error: `people.get(7) ?? guest` would copy out the `P` that `people.get(7)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and a `P` owns a resource: make the fallback a view, so the result is one, and clone that for a `P` of its own: `+(people.get(7) ?? ?guest)`
+  p = ?(people.get(7) ?? guest)
+        ^~~~~~~~~~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t02c.rig
+t02c.rig:6:3: error: cannot index a value of type `Map[Int, P]`: a key may be absent, so `people[k]` is no place; an assignment would hide an insertion, so it is written: `!people.put(1, P(name: String("ada")))`
+  people[1] = P(name: String("ada"))
+  ^~~~~~
+t02c.rig:7:7: error: `people.get(1)` keeps a view of `people` while `p` lives; write `?people.get(1)`
+  p = people.get(1)
+      ^~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t02d.rig
+t02d.rig:6:3: error: cannot index a value of type `Map[Int, P]`: a key may be absent, so `people[k]` is no place; an assignment would hide an insertion, so it is written: `!people.put(1, P(name: String("ada")))`
+  people[1] = P(name: String("ada"))
+  ^~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t03.rig
+t03.rig:10:3: error: cannot index a value of type `Map[Int, R]`: a key may be absent, so `cache[k]` is no place; an assignment would hide an insertion, so it is written: `!cache.put(1, R(name: String("cached")))`
+  cache[1] = R(name: String("cached"))
+  ^~~~~
+t03.rig:11:9: error: `cache.get(1) ?? load(1)` would copy out the `R` that `cache.get(1)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and a `R` owns a resource: make the fallback a view, so the result is one, and clone that for a `R` of its own: `+(cache.get(1) ?? ?load(1))`
+  rec = cache.get(1) ?? load(1)
+        ^~~~~~~~~~~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t03b.rig
+t03b.rig:10:3: error: cannot index a value of type `Map[Int, R]`: a key may be absent, so `cache[k]` is no place; an assignment would hide an insertion, so it is written: `!cache.put(1, R(name: String("cached")))`
+  cache[1] = R(name: String("cached"))
+  ^~~~~
+t03b.rig:11:11: error: `cache.get(1) ?? load(1)` would copy out the `R` that `cache.get(1)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and a `R` owns a resource: make the fallback a view, so the result is one, and clone that for a `R` of its own: `+(cache.get(1) ?? ?load(1))`
+  rec = +(cache.get(1) ?? load(1))
+          ^~~~~~~~~~~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t03c.rig
+t03c.rig:10:3: error: cannot index a value of type `Map[Int, R]`: a key may be absent, so `cache[k]` is no place; an assignment would hide an insertion, so it is written: `!cache.put(1, R(name: String("cached")))`
+  cache[1] = R(name: String("cached"))
+  ^~~~~
+t03c.rig:11:10: error: `cache.get(2) ?? load(2)` would copy out the `R` that `cache.get(2)` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and a `R` owns a resource: make the fallback a view, so the result is one, and clone that for a `R` of its own: `+(cache.get(2) ?? ?load(2))`
+  print((cache.get(2) ?? load(2)).name)
+         ^~~~~~~~~~~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t04.rig
+y
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t04b.rig
+t04b.rig:7:40: error: incompatible types `?P` and `P`
+  w = a if a.score >= local.score else local
+                                       ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t05.rig
+t05.rig:9:5: error: `a` owns a `P`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it
+    a
+    ^
+t05.rig:11:5: error: `b` owns a `P`, which can't be copied by `=`: write `<b` to move it, `+b` to clone it, or `?b` to view it
+    b
+    ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t06.rig
+t06.rig:10:17: error: incompatible types `?String` and `String`
+    .missing => dflt
+                ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t06b.rig
+t06b.rig:10:17: error: incompatible types `?String` and `String`
+    .missing => dflt
+                ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t06c.rig
+ada
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t07.rig
+t07.rig:7:11: error: `u.nick` owns a `String?`, which can't be copied by `=`: write `<u.nick` to take it out (leaving `none`), `+u.nick` to clone it, or `?u.nick` to view it
+  shown = u.nick ?? u.name
+          ^
+t07.rig:7:21: error: `u.name` owns a `String`, which can't be copied by `=`: write `+u.name` to clone it or `?u.name` to view it
+  shown = u.nick ?? u.name
+                    ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t07b.rig
+t07b.rig:6:21: error: type mismatch: expected `String`, got `?String`; `u.name` is reached through a read view, so it is one: write `+u.name` to clone it
+  shown = u.nick ?? u.name
+                    ^~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t07c.rig
+t07c.rig:6:11: error: `u.nick` owns a `String?`, which can't be copied by `=`: write `+u.nick` to clone it or `?u.nick` to view it
+  shown = u.nick ?? "friend"
+          ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t08.rig
+t08.rig:6:7: error: `u.nick` owns a `String?`, which can't be copied by `=`: write `+u.nick` to clone it or `?u.nick` to view it
+  n = u.nick?
+      ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t09.rig
+8080 localhost
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t10.rig
+t10.rig:14:24: error: `dflt` owns a `C`, which can't be copied by `=`: write `<dflt` to move it, `+dflt` to clone it, or `?dflt` to view it
+  cfg = load("") catch dflt
+                       ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t10b.rig
+8080 localhost
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t10c.rig
+8080 localhost
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t11.rig
+t11.rig:3:11: error: `nick` owns a `String?`, which can't be copied by `=`: write `<nick` to move it, `+nick` to clone it, or `?nick` to view it
+  label = nick ?? "anon"
+          ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t11b.rig
+0
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t12.rig
+t12.rig:9:10: error: `(u.addr ?? home).city` owns a `String`, which can't be copied by `=`: write `+(u.addr ?? home).city` to clone it or `?(u.addr ?? home).city` to view it
+  city = (u.addr ?? home).city
+         ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/t12b.rig
+Paris
+[exit 0]

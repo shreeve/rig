@@ -1,0 +1,5 @@
+sub main()
+  s = String("ess")
+  c = s.len > 5
+  k = ?(s if c else "lit")
+  print(k)

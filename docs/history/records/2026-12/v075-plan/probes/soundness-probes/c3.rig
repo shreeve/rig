@@ -1,0 +1,15 @@
+obj R
+  name: String
+
+obj H
+  o: R?
+
+sub clear(h: *H)
+  h.o = none
+
+sub main()
+  h = *H(o: R(name: String("oh")))
+  h2 = h
+  if ?h.o as x
+    clear(h2)
+    print(x.name)

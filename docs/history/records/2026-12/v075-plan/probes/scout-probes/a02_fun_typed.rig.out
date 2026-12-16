@@ -1,0 +1,20 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a02_fun_typed.rig:7:3: error: cannot change `xs` while a read view of it is still in use
+  !xs.clear()
+  ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a02_fun_typed.rig:6:17:   note: a read view of `xs` is made here
+  x: ?Int = at(?xs)
+                ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a02_fun_typed.rig:10:9:   note: still used here
+  print(x)
+        ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a02_fun_typed.rig:9:5: error: cannot change `xs` while a read view of it is still in use
+    !xs.push(900 + i)
+    ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a02_fun_typed.rig:6:17:   note: a read view of `xs` is made here
+  x: ?Int = at(?xs)
+                ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a02_fun_typed.rig:10:9:   note: still used here
+  print(x)
+        ^
+exit=1

@@ -1,0 +1,5 @@
+sub main()
+  bs = List[U8]()
+  !bs.push(1)
+  !bs.push(2)
+  print(?bs[..].len)

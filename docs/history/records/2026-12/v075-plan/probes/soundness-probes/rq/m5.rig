@@ -1,0 +1,9 @@
+sub main()
+  a = String("ay")
+  b = String("bee")
+  n = 2
+  k = if n == 1
+    ?a
+  else
+    ?b
+  print(k)

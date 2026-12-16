@@ -1,0 +1,12 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c3b.rig
+c3b.rig:11:5: error: cannot assign through a shared handle (`*T`); other handles may exist. To change a value that handles share, hold it in a `Cell[T]`.
+    h2.o = none
+    ^~~~
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c3b.rig
+c3b.rig:11:5: error: cannot assign through a shared handle (`*T`); other handles may exist. To change a value that handles share, hold it in a `Cell[T]`.
+    h2.o = none
+    ^~~~
+[exit 1]

@@ -1,0 +1,30 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c9.rig
+c9.rig:1:7: error: `fun g[T]` copies a `T`: write `[T: Copy]`
+fun g[T](o: ?(T?), d: ?T) -> ?T from o, d
+      ^
+c9.rig:2:8:   note: here
+  o ?? d
+       ^
+c9.rig:2:3: error: type mismatch: expected `?T`, got `T`
+  o ?? d
+  ^~~~~~
+c9.rig:9:9: error: `g[String]` cannot use `T = String`: `String` cannot be copied
+  print(g(?os, ?d))
+        ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c9.rig
+c9.rig:1:7: error: `fun g[T]` copies a `T`: write `[T: Copy]`
+fun g[T](o: ?(T?), d: ?T) -> ?T from o, d
+      ^
+c9.rig:2:8:   note: here
+  o ?? d
+       ^
+c9.rig:2:3: error: type mismatch: expected `?T`, got `T`
+  o ?? d
+  ^~~~~~
+c9.rig:9:9: error: `g[String]` cannot use `T = String`: `String` cannot be copied
+  print(g(?os, ?d))
+        ^
+[exit 1]

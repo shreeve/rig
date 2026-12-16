@@ -1,0 +1,9 @@
+obj P
+  name: String
+  score: Int
+
+sub main()
+  a = P(name: String("a"), score: 3)
+  b = P(name: String("b"), score: 5)
+  w = a if a.score >= b.score else b
+  print(w.name)

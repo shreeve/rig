@@ -1,0 +1,24 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== d2c.rig
+d2c.rig:9:14: error: cannot move `b` while a read view of `b.name` is still in use
+  g(b.name, <b)
+             ^
+d2c.rig:9:5:   note: a read view of `b.name` is made here
+  g(b.name, <b)
+    ^
+d2c.rig:9:3:   note: still used here, by the call, which runs after its arguments
+  g(b.name, <b)
+  ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== d2c.rig
+d2c.rig:9:14: error: cannot move `b` while a read view of `b.name` is still in use
+  g(b.name, <b)
+             ^
+d2c.rig:9:5:   note: a read view of `b.name` is made here
+  g(b.name, <b)
+    ^
+d2c.rig:9:3:   note: still used here, by the call, which runs after its arguments
+  g(b.name, <b)
+  ^
+[exit 1]

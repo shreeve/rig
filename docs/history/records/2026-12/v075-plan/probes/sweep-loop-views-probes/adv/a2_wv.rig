@@ -1,0 +1,16 @@
+obj L
+  a: Int
+  h: Int
+
+fun f[T: Copy + Print](xs: ![3]T, y: T) -> Int
+  keep: (?T)? = none
+  for x in xs
+    keep = ?x
+  xs[2] = y
+  if keep as k
+    print(k)
+  0
+
+sub main()
+  a = [L(a: 1, h: 2), L(a: 3, h: 4), L(a: 5, h: 6)]
+  _ = f(!a, L(a: 9, h: 9))

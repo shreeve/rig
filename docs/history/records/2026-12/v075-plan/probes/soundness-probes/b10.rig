@@ -1,0 +1,14 @@
+fun f(n: Int) -> Int
+  a = String("ay")
+  b = String("bee")
+  k = match n
+    1 => return 7
+    2 =>
+      return 8 if a.len > 1
+      ?b
+    _ => ?a
+  print(k)
+  0
+
+sub main()
+  print(f(1), f(2), f(3))
