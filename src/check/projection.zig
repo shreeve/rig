@@ -67,7 +67,7 @@ pub fn place(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
     // not, and are left before their own type is looked up.
     if (!try throughTyped(self, e, obj_ty)) return null;
     const ty = (try placeType(self, e, obj_ty)) orelse return null;
-    if (!try plainless(self, ty)) return null;
+    if (!try plainless(self, ty, self.ctx.span(e).start)) return null;
     return decide(self, root, e, obj_ty, ty);
 }
 
@@ -131,24 +131,26 @@ fn placeType(self: *Checker, e: Sexp, obj_ty: TypeId) Error!?TypeId {
 
 /// Whether a place of type `ty` is no plain data: no view,
 /// and no value that copies.
-fn plainless(self: *Checker, ty: TypeId) Error!bool {
+fn plainless(self: *Checker, ty: TypeId, pos: u32) Error!bool {
     if (self.isPoison(ty)) return false;
     switch (self.ctx.types.get(ty)) {
         .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
         else => {},
     }
-    return !try copiesAlways(self, ty);
+    return !try copiesAlways(self, ty, pos);
 }
 
-/// Whether a value of `ty` copies in every instance: it copies, or each
-/// instance decides and every type parameter it holds is bounded `Copy`
-/// (an `Entry[K, V]` of `K, V: Copy`), which today's checker copies.
-fn copiesAlways(self: *Checker, ty: TypeId) Error!bool {
+/// Whether a value of `ty` copies in every instance at `pos`: it copies,
+/// or each instance decides and every type parameter it holds is bounded
+/// `Copy` (an `Entry[K, V]` of `K, V: Copy`) or narrowed plain there
+/// (`if $plain(T)`, `sema.copiesNarrowed`), which today's checker copies.
+fn copiesAlways(self: *Checker, ty: TypeId, pos: u32) Error!bool {
     switch (sema.copies(self.ctx, ty)) {
         .yes => return true,
         .no => return false,
         .depends => {},
     }
+    if (try sema.copiesNarrowed(self.ctx, ty, pos, self.ctx.allocator)) return true;
     var held: std.ArrayList(sema.SymbolId) = .empty;
     defer held.deinit(self.ctx.allocator);
     try sema.heldTypeVars(self.ctx, ty, &held, self.ctx.allocator);
@@ -407,7 +409,7 @@ fn projectable(self: *Checker, e: Sexp, ty: TypeId) Error!bool {
         .read_view, .write_view, .slice, .string_view, .static, .function, .callable => return false,
         else => {},
     }
-    if (try copiesAlways(self, ty)) return false;
+    if (try copiesAlways(self, ty, self.ctx.span(e).start)) return false;
     return through(self, e);
 }
 
@@ -816,7 +818,7 @@ pub fn distributeArgs(self: *Checker, values: []const Sexp, params: []const Type
         if (self.isPoison(param)) continue;
         switch (self.ctx.types.get(param)) {
             .string_view => {},
-            .read_view => |inner| if (try copiesAlways(self, inner)) continue,
+            .read_view => |inner| if (try copiesAlways(self, inner, self.ctx.span(v).start)) continue,
             else => continue,
         }
         // Typed already (a generic call's inference): left as it is.

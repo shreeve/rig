@@ -1099,3 +1099,39 @@ test "a generic value whose parameters are all bounded `Copy` is plain data: rea
     !w.push(Entry(key: String("k"), val: true))
     s = spread(?v, 3)
     print(s.len, spread_private(?w, 2))
+
+test "a read through a view in a `$plain(T)` branch copies, as without the rule", "7 d 7 7 1"
+  obj Box[T]
+    value: T
+
+  fun cp[T](b: ?Box[T], d: T) -> T
+    if $plain(T)
+      return b.value
+    d
+
+  fun typed[T](b: ?Box[T], d: T) -> T
+    if $plain(T)
+      x: T = b.value
+      return x
+    d
+
+  fun kept[T](b: ?Box[T], d: T) -> T
+    if $plain(T)
+      k = b.value
+      return k
+    d
+
+  fun listed[T](xs: ?List[T]) -> Int
+    if $plain(T)
+      a = xs[0]
+      ys = List[T]()
+      !ys.push(a)
+      return ys.len
+    0
+
+  sub main()
+    i = Box(value: 7)
+    s = Box(value: String("s"))
+    l = List[Int]()
+    !l.push(4)
+    print(cp(?i, 3), cp(?s, String("d")), typed(?i, 3), kept(?i, 3), listed(?l))
