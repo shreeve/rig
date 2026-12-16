@@ -483,6 +483,9 @@ pub const Checker = struct {
     /// one per part (`Projection.distributeArgs`): viewed for the call,
     /// with no `?` written, so a result kept that views one asks for it.
     bare_parts: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    /// With the projection on, each header's subject (`Projection.madeBase`):
+    /// one reached through a view a made value holds is left as written.
+    header_subjects: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
     pretyped: Sexp = .nil,
     pretyped_ty: TypeId = sema.type_invalid,
     chain_root: Sexp = .nil,
@@ -923,6 +926,7 @@ pub const Checker = struct {
         self.projections.deinit(a);
         self.projected.deinit(a);
         self.bare_parts.deinit(a);
+        self.header_subjects.deinit(a);
         self.group_uses.deinit(a);
         self.spreads.deinit(a);
         self.refused.deinit(a);

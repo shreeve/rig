@@ -1135,3 +1135,38 @@ test "a read through a view in a `$plain(T)` branch copies, as without the rule"
     l = List[Int]()
     !l.push(4)
     print(cp(?i, 3), cp(?s, String("d")), typed(?i, 3), kept(?i, 3), listed(?l))
+
+test "a header subject reached through a view a made value holds is left as written", '''
+  a
+  a
+'''
+  obj In
+    name: String
+
+  enum Tok
+    who(p: In)
+    num(n: Int)
+
+  obj R
+    o: In?
+    tk: Tok
+
+  obj W
+    r: ?R
+
+  fun wrap(r: ?R) -> W
+    W(r: r)
+
+  sub show(r: ?R)
+    if wrap(r).r.o as v
+      print(v.name)
+
+  sub showm(r: ?R)
+    match W(r: r).r.tk
+      .who(p) => print(p.name)
+      .num(n) => print(n)
+
+  sub main()
+    a = R(o: In(name: String("a")), tk: Tok.who(p: In(name: String("a"))))
+    show(?a)
+    showm(?a)

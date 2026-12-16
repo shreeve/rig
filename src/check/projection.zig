@@ -80,8 +80,30 @@ pub fn slicePlace(self: *Checker, slice: Sexp, obj_ty: TypeId) Error!?TypeId {
     return decide(self, root, slice, obj_ty, obj_ty);
 }
 
+/// Whether the read view place `e` is reached through is a field or an
+/// element of a value made where it stands (`wrap(r).r`), not a view a
+/// call gives (`first(rs)`, Q1).
+fn heldByMade(self: *Checker, e: Sexp) bool {
+    var p = ir.get(e, .object);
+    var depth: u32 = 0;
+    while (depth < 64) : (depth += 1) {
+        const ty = self.ctx.typeOf(p) orelse return false;
+        if (isViewType(self, ty)) {
+            if (!p.isKind(.member) and !p.isKind(.index)) return false;
+            return sema.handsOver(self.ctx, sema.pathRoot(p)).kind == .made;
+        }
+        if (!p.isKind(.member) and !p.isKind(.index)) return false;
+        p = ir.get(p, .object);
+    }
+    return false;
+}
+
 /// What a place reached through a read view (`through`) is read as.
 fn decide(self: *Checker, root: *Sexp, e: Sexp, obj_ty: TypeId, ty: TypeId) Error!?TypeId {
+    // A header's subject reached through a view a made value holds
+    // (`if wrap(r).r.o as v`, `match W(r: r).r.tk`) is left as written:
+    // the header holds that value, which `?` would view as a temporary.
+    if (self.header_subjects.contains(e.list.id) and heldByMade(self, e)) return null;
     // A part of a value a header's subject makes is walked in it
     // (`PatternCheck.madeBase`), as `?` would not have it: left as written.
     if (self.expect.held_base != .nil and CompatCheck.sameSite(sema.pathRoot(e), self.expect.held_base)) return null;
@@ -350,6 +372,7 @@ fn verifyChainRoot(self: *Checker, root: Sexp) Error!void {
 /// taken back; the `?x` it makes stays): as `?x`, the subject is no
 /// part of a made value.
 pub fn madeBase(self: *Checker, subject: Sexp) Error!Sexp {
+    if (subject == .list and subject.list.id != 0) try self.header_subjects.put(self.ctx.allocator, subject.list.id, {});
     const base = PatternCheck.madeBase(self, subject);
     if (base == .nil or self.stmt_root == null) return base;
     const saved = self.expect.held_base;
